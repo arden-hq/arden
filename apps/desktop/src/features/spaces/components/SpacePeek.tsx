@@ -21,7 +21,6 @@ import { SpaceMutationContext } from "./SpaceMutationContext";
 import { SpaceRules } from "./SpaceSetup";
 import { useSpaceLinks } from "./useSpaceLinks";
 import { SpaceLoadState } from "./SpaceLoadState";
-import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const SPACE_TAB = {
@@ -139,8 +138,8 @@ function SpaceTabBody({
   const { current, finished } = useMemo(() => {
     const tasks = detail.work.work_items.toSorted(byState);
     return {
-      current: tasks.filter((item) => item.status === SPACE_TASK_STATUS.open),
-      finished: tasks.filter((item) => item.status !== SPACE_TASK_STATUS.open)
+      current: tasks.filter((item) => item.status === "open"),
+      finished: tasks.filter((item) => item.status !== "open")
     };
   }, [detail]);
   if (tab === SPACE_TAB.chats)

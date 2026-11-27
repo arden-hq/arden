@@ -8,7 +8,7 @@ import {
 } from "@arden-hq/protocol/runs";
 import { resolutionOf } from "@/domain/run/runQuestion";
 import { savedPlace } from "@/lib/format/savedIn";
-import { RUN_QUESTION_ANSWER_KIND } from "@/lib/protocolValues/runs";
+import { RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND } from "@arden-hq/protocol/runs";
 
 export const OFFER_CLOSE = "Not now";
 

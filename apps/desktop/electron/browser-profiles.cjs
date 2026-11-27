@@ -1,5 +1,4 @@
 const { mayLoadFile } = require("./browser-url-policy.cjs");
-const { ELECTRON_PERMISSION } = require("./permission-values.cjs");
 const { isOneOf } = require("./unknown.cjs");
 const { isSecureServerUrl } = require("./vendor/std.cjs");
 
@@ -68,7 +67,7 @@ function createProfile(
   browserSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     const site = permissions.check(webContents, permission, requestingOrigin, details);
     if (site !== undefined) return site;
-    if (permission === ELECTRON_PERMISSION.storageAccess) {
+    if (permission === "storage-access") {
       return isSecureBrowserUrl(requestingOrigin) && isSecureBrowserUrl(details?.embeddingOrigin);
     }
     if (isOneOf(WEBAUTHN_PERMISSIONS, permission)) {
@@ -78,7 +77,7 @@ function createProfile(
   });
   browserSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
     if (permissions.request(webContents, permission, details, callback)) return;
-    if (permission === ELECTRON_PERMISSION.storageAccess) {
+    if (permission === "storage-access") {
       callback(
         isSecureBrowserUrl(details?.requestingUrl) && isSecureBrowserUrl(webContents?.getURL())
       );

@@ -1,12 +1,6 @@
-import { readFileSync, writeFileSync } from "node:fs"
 import { join, relative } from "node:path"
-import { readJsonFileSync } from "./json-edge.mjs"
-import { PUNCTUATION } from "./node-values.mjs"
 
 const MOTION_TOKEN_SOURCE = "motion"
-
-export const LAYOUT_FOREIGN = /visualization\.css$/
-export const FEATURE_CSS = /^apps\/desktop\/src\/(?:features|app)\//
 
 const EXTERNAL = new Map([
   ["--available-height", "Base UI popup positioner"],
@@ -36,8 +30,8 @@ export async function reportTokenReferences({ css, ts, text, lineOf, src, root }
       let depth = 1
       let at = match.index + match[0].length
       while (depth > 0 && at < body.length) {
-        if (body[at] === PUNCTUATION.openBrace) depth++
-        else if (body[at] === PUNCTUATION.closeBrace) depth--
+        if (body[at] === "{") depth++
+        else if (body[at] === "}") depth--
         at++
       }
       spans.push([match.index, at])
@@ -93,111 +87,6 @@ export const rulesOf = (body) =>
     index: match.index
   }))
 
-export const selectorsOf = (list) => {
-  const out = []
-  let depth = 0
-  let start = 0
-  for (let i = 0; i < list.length; i++) {
-    const c = list[i]
-    if (c === PUNCTUATION.openParen || c === PUNCTUATION.openBracket) depth++
-    else if (c === PUNCTUATION.closeParen || c === PUNCTUATION.closeBracket) depth--
-    else if (c === PUNCTUATION.comma && depth === 0) {
-      out.push(list.slice(start, i))
-      start = i + 1
-    }
-  }
-  out.push(list.slice(start))
-  return out
-}
-export const subjectOf = (selector, { conditions = false } = {}) => {
-  let depth = 0
-  let start = 0
-  const s = selector.trim()
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i]
-    if (c === PUNCTUATION.openParen || c === PUNCTUATION.openBracket) depth++
-    else if (c === PUNCTUATION.closeParen || c === PUNCTUATION.closeBracket) depth--
-    else if (depth === 0 && /[\s>+~]/.test(c)) start = i + 1
-  }
-  let subject = s.slice(start)
-  if (conditions) return subject
-  for (let at = subject.search(/:(?:has|not)\(/); at !== -1; at = subject.search(/:(?:has|not)\(/)) {
-    let end = at + 5
-    for (let level = 1; end < subject.length && level > 0; end++) {
-      if (subject[end] === PUNCTUATION.openParen) level++
-      else if (subject[end] === PUNCTUATION.closeParen) level--
-    }
-    subject = subject.slice(0, at) + subject.slice(end)
-  }
-  return subject
-}
-
-export const shrinkOnly = ({ root, forbidden }, name, counts, over) => {
-  const path = join(root, `tooling/baselines/${name}.json`)
-  const baseline = readJsonFileSync(path)
-  if (process.argv.includes(`--reseed=${name}`))
-    writeFileSync(path, `${JSON.stringify(Object.fromEntries(Object.entries(counts).sort()), null, 2)}\n`)
-  else if (process.argv.includes("--update")) {
-    const lowered = Object.fromEntries(
-      Object.entries(baseline)
-        .map(([file, was]) => [file, Math.min(was, counts[file] ?? 0)])
-        .filter(([, now]) => now > 0)
-    )
-    writeFileSync(path, `${JSON.stringify(lowered, null, 2)}\n`)
-  }
-  for (const [file, now] of Object.entries(counts)) {
-    const was = baseline[file] ?? 0
-    if (now > was) forbidden.push(over(file, now, was))
-  }
-  const total = Object.values(counts).reduce((sum, count) => sum + count, 0)
-  const was = Object.values(baseline).reduce((sum, count) => sum + count, 0)
-  if (total < was && !process.argv.includes("--update"))
-    console.log(`css:tokens: ${name} ${total}, baseline ${was}: run \`just ratchet\` to lower it.`)
-  return baseline
-}
-
-export function reportLayoutBudgets({ root, css, ts, text, forbidden }) {
-  const LAYOUT_OWNERS = /^apps\/desktop\/src\/components\/layout\//
-  const LAYOUT_CSS =
-    /(?<![-\w])(?:(?:padding|margin|inset)(?:-[a-z]+)*|gap|row-gap|column-gap|border(?:-[a-z]+)*-radius)\s*:|clip-path\s*:[^;]*\binset\([^;)]*\bround\b/g
-  const LAYOUT_TW =
-    /(?<![-\w:[])-?(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy])-(?:\[[^\]\s]+\]|\d+(?:\.\d+)?|px|auto)(?![-\w])|(?<![-\w:[])rounded(?:-[a-z]+)*(?:-\[[^\]\s]+\])?(?![-\w])/g
-  const layoutCounts = {}
-  for (const path of [...css, ...ts]) {
-    const name = relative(root, path)
-    if (LAYOUT_OWNERS.test(name) || LAYOUT_FOREIGN.test(name)) continue
-    const body = text(path)
-    const count = (body.match(path.endsWith(".css") ? LAYOUT_CSS : LAYOUT_TW) ?? []).length
-    if (count > 0) layoutCounts[name] = count
-  }
-  shrinkOnly(
-    { root, forbidden },
-    "layout",
-    layoutCounts,
-    (name, now, was) =>
-      `${name}  ${now} padding/margin/gap/radius declarations (baseline ${was}): layout belongs to the primitives (components/layout/, exploration/references/layout-foundation.md); build this from Surface, Section, Card, Row and Stack instead of writing spacing.`
-  )
-
-  const DECLARATION = /(?:^|[;{\s])-{0,2}[a-z][\w-]*\s*:[^;{}]+;/g
-  const featureCss = {}
-  for (const path of css) {
-    const name = relative(root, path)
-    if (FEATURE_CSS.test(name)) featureCss[name] = (text(path).match(DECLARATION) ?? []).length
-  }
-  const featureCssBaseline = shrinkOnly(
-    { root, forbidden },
-    "feature-css",
-    featureCss,
-    (name, now, was) =>
-      `${name}  ${now} declarations (baseline ${was}): feature stylesheets only shrink; move the style to the shared component in components/ (apps/desktop/src/components/README.md).`
-  )
-  for (const name of Object.keys(featureCss))
-    if (featureCssBaseline[name] === undefined)
-      forbidden.push(
-        `${name}  a stylesheet in feature code: style the shared component in components/ (catalog: apps/desktop/src/components/README.md), or add the role there first.`
-      )
-}
-
 const VALUE_OWNERS =
   /^apps\/desktop\/src\/(?:design\/|dev\/|components\/brand\/logos\.tsx$|lib\/theme\/palettes\.ts$|components\/domain\/space-mark\/spacePalette\.ts$)/
 const RAW_COLOUR =
@@ -208,71 +97,116 @@ const INLINE_SPACING = /style=\{\{[^}]*\b(?:padding|margin|gap|borderRadius)\w*\
 const ADHOC_FIX = {
   colour: "use a colour role from design/base.css (--ink, --muted, --line, --accent, --control-bg, …)",
   size: "use a size token (--control-size-*, a layout piece) or add the step to the shared piece",
-  "inline spacing": "spacing and corners come from Stack, Card, Section and the corner rungs, never an inline style"
+  "inline spacing": "use design tokens or Tailwind spacing utilities instead of inline style spacing"
 }
+
 export function reportAdhocValues({ root, ts, css, text, forbidden }) {
-  const adhocCounts = {}
-  const adhoc = (kind, name, found) => {
-    if (found !== null) adhocCounts[`${kind}|${name}`] = found.length
+  const report = (kind, name, found) => {
+    if (found !== null && found.length > 0)
+      forbidden.push(`${name}  ${found.length} raw ${kind}: ${ADHOC_FIX[kind]}.`)
   }
   for (const path of ts) {
     const name = relative(root, path)
     if (VALUE_OWNERS.test(name)) continue
     const body = text(path).replace(/^\s*\/\/.*$/gm, "")
-    adhoc("colour", name, body.match(RAW_COLOUR))
-    adhoc("size", name, body.match(RAW_SIZE))
-    adhoc("inline spacing", name, body.match(INLINE_SPACING))
+    report("colour", name, body.match(RAW_COLOUR))
+    report("size", name, body.match(RAW_SIZE))
+    report("inline spacing", name, body.match(INLINE_SPACING))
   }
   for (const path of css) {
     const name = relative(root, path)
     if (VALUE_OWNERS.test(name)) continue
     const found = rulesOf(text(path)).flatMap((rule) => rule.declarations.match(RAW_COLOUR) ?? [])
-    adhoc("colour", name, found.length > 0 ? found : null)
+    report("colour", name, found.length > 0 ? found : null)
   }
-  shrinkOnly({ root, forbidden }, "adhoc", adhocCounts, (key, now, was) => {
-    const [kind, name] = key.split("|")
-    return `${name}  ${now} raw ${kind} (baseline ${was}): ${ADHOC_FIX[kind]}.`
-  })
 }
 
-export function reportHandMadeCopies({ root, ts, css, text, forbidden }) {
-  const inFeature = (name) => FEATURE_CSS.test(name)
-  const copyCounts = {}
-  const copy = (kind, name, n = 1) => {
-    if (n > 0) copyCounts[`${kind}|${name}`] = (copyCounts[`${kind}|${name}`] ?? 0) + n
+export function reportDesignTokenSafety({ root, src, css, ts, text, lineOf, forbidden }) {
+  const resetStyles = text(join(src, "design/reset.css"))
+  if (!/:where\(:focus-visible\)\s*\{[^}]*outline:\s*2px solid/.test(resetStyles)) {
+    forbidden.push(
+      "apps/desktop/src/design/reset.css  the :where(:focus-visible) safety net is missing: a focusable without a house rule would show the browser outline."
+    )
   }
-  for (const path of ts) {
+
+  for (const path of [...css, ...ts]) {
     const name = relative(root, path)
-    if (!inFeature(name) || /\.test\.tsx?$/.test(name)) continue
     const body = text(path)
-    copy("head", name, (body.match(/<header\b/g) ?? []).length + (body.match(/className=["'`{][^"'`]*(?:__head|-header)(?![\w-])/g) ?? []).length)
-    copy("close", name, (body.match(/<X\s[^>]*size=|aria-label=["']Close/g) ?? []).length)
-    copy("push", name, (body.match(/(?<![-\w:[])(?:ml|ms)-auto(?![-\w])/g) ?? []).length)
+    if (!name.endsWith("design/base.css")) {
+      for (const match of body.matchAll(/--(ramp-(?:shadow-)?\d|surface-[1-8]\b|shadow-[678]\b)/g))
+        forbidden.push(
+          `${name}:${lineOf(body, match.index)}  --${match[1]} is the raw ramp: read a role token instead.`
+        )
+    }
+    for (const match of body.matchAll(
+      /(?<![-\w])(?:(?:animation|scroll|view)-timeline(?:-[a-z]+)?|timeline-scope|(?:animation|scroll|view)Timeline(?:Name|Axis|Inset)?|timelineScope)(?![-\w])|\bnew (?:Scroll|View)Timeline\b/g
+    ))
+      forbidden.push(
+        `${name}:${lineOf(body, match.index)}  a scroll-driven animation (${match[0]}) crashes the Electron 43 renderer with text selected: write the value from the scroll handler (components/ui/scrollFade.ts).`
+      )
   }
+
+  const PLACEHOLDER_OWN = [
+    ".inline-edit",
+    "[data-proposed]",
+    "visualization.css"
+  ]
   for (const path of css) {
     const name = relative(root, path)
-    if (/visualization\.css$|components\/layout\//.test(name)) continue
-    for (const rule of rulesOf(text(path))) {
-      const declarations = rule.declarations
-      if (inFeature(name)) {
-        if (/(?:^|[;\s])background(?:-color)?\s*:/.test(declarations) && /(?:^|[;\s])padding(?:-[a-z]+)*\s*:/.test(declarations)) copy("card", name)
-        if (/(?:^|[;\s])(?:min-)?height\s*:/.test(declarations) && /(?:^|[;\s])padding(?:-[a-z]+)*\s*:/.test(declarations)) copy("row", name)
-      }
-      copy("push", name, (declarations.match(/(?:^|[;\s])margin-(?:inline-start|left)\s*:\s*auto/g) ?? []).length)
-      if (
-        /(?:^|[;\s])(?:inset|top|right|bottom|left)(?:-[a-z]+)*\s*:\s*-/.test(declarations) &&
-        (/position\s*:\s*absolute/.test(declarations) || /::?(?:before|after)/.test(rule.selector))
+    if (name.endsWith("visualization.css")) continue
+    const body = text(path)
+    const where = (index) => `${name}:${lineOf(body, index)}`
+    for (const match of body.matchAll(/prefers-reduced-motion/g))
+      forbidden.push(
+        `${where(match.index)}  reduced motion is read from the OS alone: write :where(:root[data-reduce-motion="true"]) { … } (or "false" for the no-preference case), which is the app setting or the OS.`
       )
-        copy("outward", name)
+    for (const rule of rulesOf(body)) {
+      if (
+        !name.endsWith("design/base.css") &&
+        /:disabled|\[disabled\]|aria-disabled|is-disabled/.test(
+          rule.selector.replace(/:where\(\s*:not\([^)]*\)\s*\)|:not\([^)]*\)/g, "")
+        ) &&
+        /(?<![-\w])opacity\s*:\s*0?\.\d+/.test(rule.declarations)
+      )
+        forbidden.push(
+          `${where(rule.index)}  a disabled rule writes its own opacity: use var(--opacity-disabled); base.css already dims every disabled control.`
+        )
+      for (const declaration of rule.declarations.matchAll(
+        /(?<![-\w])(?:transition|animation)(?:-duration|-delay|-timing-function)?\s*:\s*([^;]+)/g
+      )) {
+        const times = [...declaration[1].matchAll(/(?<![-\w.])(\d*\.?\d+)(ms|s)\b/g)].filter(
+          (time) => Number(time[1]) !== 0 && time[0] !== "1ms"
+        )
+        if (times.length > 0 || /cubic-bezier\(|linear\(/.test(declaration[1]))
+          forbidden.push(
+            `${where(rule.index)}  a raw length or curve in "${declaration[0].trim()}": read var(--motion-*) and var(--smooth-out) / --ease-snap / --ease-move (lib/motion/tokens.ts).`
+          )
+      }
+      if (
+        /^:root\[data-theme=["'](?:dark|light)["']\]$/.test(rule.selector) &&
+        /(?:^|[;\s])--[\w-]+\s*:/.test(rule.declarations)
+      )
+        forbidden.push(
+          `${where(rule.index)}  a theme block declares tokens: write light-dark(light, dark) on the token itself.`
+        )
+      if (
+        !name.endsWith("design/base.css") &&
+        /color-mix\(in oklab, var\(--(?:danger|success|warning)\) \d+%, (?:transparent|var\(--(?:paper|panel)\))\)/.test(
+          rule.declarations
+        )
+      )
+        forbidden.push(
+          `${where(rule.index)}  a status tint is mixed by hand: use --danger-bg / --danger-line (and the success and warning pairs).`
+        )
+      if (/(?:::placeholder|\[data-placeholder\])/.test(rule.selector)) {
+        if (!PLACEHOLDER_OWN.some((part) => name.endsWith(part) || rule.selector.includes(part))) {
+          const color = /(?:^|[;\s])color:\s*([^;]+)/.exec(rule.declarations)
+          if (color !== null && color[1].trim() !== "var(--placeholder)")
+            forbidden.push(
+              `${where(rule.index)}  ${rule.selector.slice(0, 60)}: a placeholder colour of its own. Use var(--placeholder) (design/base.css).`
+            )
+        }
+      }
     }
   }
-  shrinkOnly(
-    { root, forbidden },
-    "copies",
-    copyCounts,
-    (key, now, was) => {
-      const [kind, name] = key.split("|")
-      return `${name}  ${now} hand-made ${kind} (baseline ${was}): use the shared piece (src/components/README.md) or add the role there first; a second recipe is a bug.`
-    }
-  )
 }

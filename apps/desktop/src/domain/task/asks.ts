@@ -1,6 +1,6 @@
 import { RUN_TASK_BINDING } from "@arden-hq/protocol/runs";
 import type { RunQuestion } from "@arden-hq/protocol/runs";
-import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
+import { RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs";
 
 export function openAsks(questions: readonly RunQuestion[]): readonly RunQuestion[] {
   const open = questions.filter((question) => question.status === RUN_QUESTION_STATUS.open);

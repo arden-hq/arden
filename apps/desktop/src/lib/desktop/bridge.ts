@@ -52,3 +52,5 @@ export const feedbackBridge = (): Bridge["feedback"] | undefined => window.arden
 export const terminalBridge = (): Bridge["terminal"] | undefined => window.ardenDesktop?.terminal;
 export const faviconsBridge = (): Bridge["favicons"] | undefined =>
   typeof window === "undefined" ? undefined : window.ardenDesktop?.favicons;
+
+export type VaultSaveAnswer = "saved" | "exists";

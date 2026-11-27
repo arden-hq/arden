@@ -8,7 +8,6 @@ import { useViewportPlacements } from "./viewportRect";
 import { useTimeout } from "@/lib/react/useTimeout";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { useEventListener } from "@/lib/react/useEventListener";
-import { VIEWPORT_SURFACE } from "@/features/browser/lib/viewportRect";
 
 const REFRESH_MS = 4000;
 const SETTLE_CAPTURE_MS = 250;
@@ -53,7 +52,7 @@ export function usePaneStill({
   loading: boolean;
   url: string;
 }): string | null {
-  const placed = useViewportPlacements().find((item) => item.surface === VIEWPORT_SURFACE.pane);
+  const placed = useViewportPlacements().find((item) => item.surface === "pane");
   const rect = placed?.rect;
   const frameWidth = rect?.width;
   const frameHeight = rect?.height;

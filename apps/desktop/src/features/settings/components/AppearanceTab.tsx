@@ -35,8 +35,6 @@ import {
   SettingsPageAction,
   SettingsSettingRow
 } from "@/features/settings/components/SettingsPage";
-import { KEY } from "@/lib/dom/keys";
-import { SLIDER_UNIT } from "@/components/ui/sliderGeometry";
 
 const APPEARANCE_KEYS = [
   "theme",
@@ -81,8 +79,7 @@ const DICTATION_ENGINES: { id: DictationEngine; label: string }[] = [
   { id: "mac", label: "On this Mac" }
 ];
 
-const HAND_SHORTCUT_MODE = { both: "both", custom: "custom", off: "off" } as const;
-type HandShortcutMode = (typeof HAND_SHORTCUT_MODE)[keyof typeof HAND_SHORTCUT_MODE];
+type HandShortcutMode = "both" | "custom" | "off";
 const HAND_SHORTCUT_MODES: { id: HandShortcutMode; label: string }[] = [
   { id: "both", label: "⇧ + both ⌘" },
   { id: "custom", label: "Custom" },
@@ -254,7 +251,7 @@ export function AppearanceTab(): React.JSX.Element {
                 min={INTERFACE_SIZE_RANGE.min}
                 max={INTERFACE_SIZE_RANGE.max}
                 step={INTERFACE_SIZE_RANGE.step}
-                unit={SLIDER_UNIT.percent}
+                unit="percent"
                 onChange={interfaceZoom.setPercent}
               />
             }
@@ -395,7 +392,7 @@ function ShortcutRecorder({
     const record = async (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopPropagation();
-      if (event.key === KEY.escape) {
+      if (event.key === "Escape") {
         setRecording(false);
         onDone?.(false);
         return;
@@ -464,13 +461,13 @@ function HandCaptureShortcut() {
   const mode = choosingCustom ? "custom" : bound;
 
   const choose = async (next: HandShortcutMode) => {
-    if (next === HAND_SHORTCUT_MODE.custom) {
+    if (next === "custom") {
       reset();
-      if (bound !== HAND_SHORTCUT_MODE.custom) setChoosingCustom(true);
+      if (bound !== "custom") setChoosingCustom(true);
       return;
     }
     setChoosingCustom(false);
-    const shortcut = next === HAND_SHORTCUT_MODE.both ? HAND_CAPTURE_BOTH_COMMAND : "";
+    const shortcut = next === "both" ? HAND_CAPTURE_BOTH_COMMAND : "";
     await run(async () => {
       if (!(await bindHandCapture(shortcut).catch(() => false)))
         throw new Error("The shortcut could not be set.");
@@ -493,7 +490,7 @@ function HandCaptureShortcut() {
           </HandShortcutTabs.Tab>
         ))}
       </HandShortcutTabs.Tabs>
-      {mode === HAND_SHORTCUT_MODE.custom && (
+      {mode === "custom" && (
         <ShortcutRecorder
           key={choosingCustom ? "choosing" : "bound"}
           value={value}

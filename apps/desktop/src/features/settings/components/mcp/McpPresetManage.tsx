@@ -21,7 +21,6 @@ import {
 } from "@/features/settings/components/SettingsPage";
 import { openPendingAuthorization, serverAccountIdentity } from "@/features/settings/lib/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
-import { MCP_CONNECTION_STATUS, MCP_PRESET_ID } from "@/lib/protocolValues/mcp";
 
 export function McpPresetManage({
   preset,
@@ -57,7 +56,7 @@ export function McpPresetManage({
   }
 
   const account = (signIn: ReactNode): JSX.Element => (
-    <Section label={preset.id === MCP_PRESET_ID.slack ? "Workspace" : "Account"}>
+    <Section label={preset.id === "slack" ? "Workspace" : "Account"}>
       {error !== null && <SettingsError title="Couldn’t update connection" message={error} />}
       <SettingsRows>
         <SettingsDataRow
@@ -71,10 +70,7 @@ export function McpPresetManage({
           end={
             <>
               {(server === undefined || servers.some(mcpServerNeedsSignIn)) && signIn}
-              {servers.some(
-                (candidate) =>
-                  candidate.enabled && candidate.status === MCP_CONNECTION_STATUS.failed
-              ) && (
+              {servers.some((candidate) => candidate.enabled && candidate.status === "failed") && (
                 <Button
                   size="sm"
                   disabled={busy}
@@ -113,7 +109,7 @@ export function McpPresetManage({
   return (
     <Stack gap="view">
       <SettingsSubPage title={preset.title} backLabel="Connections" onBack={onClose} />
-      {preset.id === MCP_PRESET_ID.slack ? (
+      {preset.id === "slack" ? (
         <McpClientSetup preset={preset} hasAccount={server !== undefined} onChanged={onChanged}>
           {account}
         </McpClientSetup>

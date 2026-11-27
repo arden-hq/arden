@@ -1,4 +1,3 @@
-import { MARKDOWN_VIEW } from "@/stores/peek-types";
 import { appendError } from "@/actions/_shared";
 import { fetchSkillContent, listSkills } from "@/api/skills";
 import { getState } from "@/stores";
@@ -17,7 +16,7 @@ export async function viewSkill(name: string): Promise<void> {
   try {
     const data = await fetchSkillContent(name);
     viewState().setViewingMarkdown({
-      kind: MARKDOWN_VIEW.skill,
+      kind: "skill",
       title: data.name,
       subtitle: data.description,
       content: data.content

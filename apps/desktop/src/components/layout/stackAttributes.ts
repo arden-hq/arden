@@ -1,4 +1,4 @@
-import { type AxisAlign, PLACEMENT } from "@/lib/dom/placement";
+import { type AxisAlign } from "@/lib/dom/placement";
 export interface StackLayout {
   gap?: "hair" | "xs" | "snug" | "sm" | "md" | "lg" | "view" | "section" | undefined;
   row?: boolean | undefined;
@@ -41,7 +41,7 @@ export function stackAttributes({
     "data-gap": gap,
     "data-row": row || undefined,
     "data-nowrap": (row && nowrap) || undefined,
-    "data-align": row && align === PLACEMENT.start ? "start" : undefined,
+    "data-align": row && align === "start" ? "start" : undefined,
     "data-centered": (!row && centered) || undefined,
     "data-end": end || undefined,
     "data-spread": (row && spread) || undefined,

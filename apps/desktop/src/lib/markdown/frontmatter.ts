@@ -72,21 +72,15 @@ export function frontmatterValue(value: unknown): FrontmatterValue {
   throw new Error(`Unsupported frontmatter value: ${typeof value}`);
 }
 
-export const MARKDOWN_FILE_KIND = {
-  invalid: "invalid",
-  plain: "plain",
-  properties: "properties"
-} as const;
-
 export type MarkdownFile =
-  | { readonly kind: typeof MARKDOWN_FILE_KIND.plain; readonly body: string }
+  | { readonly kind: "plain"; readonly body: string }
   | {
-      readonly kind: typeof MARKDOWN_FILE_KIND.properties;
+      readonly kind: "properties";
       readonly properties: Frontmatter;
       readonly body: string;
     }
   | {
-      readonly kind: typeof MARKDOWN_FILE_KIND.invalid;
+      readonly kind: "invalid";
       readonly yaml: string;
       readonly body: string;
     };

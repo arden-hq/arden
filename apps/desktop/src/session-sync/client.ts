@@ -17,12 +17,7 @@ import {
   type SessionSyncTransportAdapter
 } from "@/session-sync/runtimeTypes";
 import { createSessionSyncReducer } from "@/session-sync/stateMachine";
-import {
-  type SessionDocument,
-  type SessionSyncState,
-  SESSION_SYNC_STATE_PHASE,
-  SESSION_PROJECTION_KIND
-} from "@/session-sync/stateMachineTypes";
+import { type SessionDocument, type SessionSyncState } from "@/session-sync/stateMachineTypes";
 import {
   createDesktopSessionSyncTransport,
   type DesktopSessionSyncConnection,
@@ -218,11 +213,7 @@ function retainTemporaryRetry({
 function isRetrySettled(
   state: SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>
 ): boolean {
-  return (
-    state.phase === SESSION_SYNC_STATE_PHASE.live ||
-    state.phase === SESSION_SYNC_STATE_PHASE.failed ||
-    state.phase === SESSION_SYNC_STATE_PHASE.closed
-  );
+  return state.phase === "live" || state.phase === "failed" || state.phase === "closed";
 }
 
 function createDefaultSessionSyncClient(): SessionSyncClient {
@@ -242,10 +233,7 @@ function createDefaultSessionSyncClient(): SessionSyncClient {
     lifecycle: serviceLifecycle,
     onError,
     onTransition: (transition) => {
-      if (
-        transition.current.phase === SESSION_SYNC_STATE_PHASE.failed &&
-        transition.previous.phase !== SESSION_SYNC_STATE_PHASE.failed
-      ) {
+      if (transition.current.phase === "failed" && transition.previous.phase !== "failed") {
         console.error("[arden] Session sync failed", {
           sessionId: transition.sessionId,
           generation: transition.generation,
@@ -271,19 +259,18 @@ function hasCurrentAuthoritativeSnapshot(
   state: SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>
 ): boolean {
   return (
-    (state.phase === SESSION_SYNC_STATE_PHASE.catchingUp ||
-      state.phase === SESSION_SYNC_STATE_PHASE.live) &&
-    state.projection.kind === SESSION_PROJECTION_KIND.authoritative
+    (state.phase === "catching_up" || state.phase === "live") &&
+    state.projection.kind === "authoritative"
   );
 }
 
 function syncWaitFailure(
   state: SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>
 ): Error | undefined {
-  if (state.phase === SESSION_SYNC_STATE_PHASE.failed) {
+  if (state.phase === "failed") {
     return new Error(`Session sync failed before history navigation: ${state.failure.message}`);
   }
-  if (state.phase === SESSION_SYNC_STATE_PHASE.closed) {
+  if (state.phase === "closed") {
     return new Error("Session sync closed before history navigation");
   }
   return undefined;

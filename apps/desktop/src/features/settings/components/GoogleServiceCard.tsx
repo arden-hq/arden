@@ -12,14 +12,14 @@ import {
   accountsForGoogleService,
   GOOGLE_SERVICE_META
 } from "@/features/settings/components/googleServices";
-import { GOOGLE_AUTHORIZATION_STATUS } from "@/lib/protocolValues/google";
 
 function needsSignIn(accounts: ReadonlyArray<GoogleAccount>, service: GoogleServiceId): boolean {
   return accounts.some((account) =>
     account.authorizations.some(
       (authorization) =>
         authorization.service === service &&
-        authorization.status === GOOGLE_AUTHORIZATION_STATUS.needsAuth
+        // oxlint-disable-next-line arden/restricted-syntax -- Google OAuth authorization status, not MCP server status
+        authorization.status === "needs_auth"
     )
   );
 }

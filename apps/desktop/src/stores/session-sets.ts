@@ -5,7 +5,6 @@ import { isActiveAgentStatus } from "@/domain/run/agentStatus";
 import { isAgentSession } from "@/domain/chat/sessionPresentation";
 import { isSystemRun } from "@arden-hq/protocol/views";
 import { delegatedWorkState, selectAgentActivityRows } from "./background-agent-domain";
-import { DELEGATED_WORK_STATE } from "@/stores/background-agent-domain";
 import { selectIsSessionRunning } from "@/stores/run-lifecycle";
 
 export function sessionById<Row extends { readonly session_id: string }>(
@@ -108,8 +107,7 @@ const workingChatIds = memoizedIdSet(
     const seeds = new Set([...working].filter((id) => !childIds.has(id)));
     for (const sessionId of new Set(roster.map((agent) => agent.sessionId))) {
       const status = delegatedWorkState({ rows: agents, sessionId });
-      if (status === DELEGATED_WORK_STATE.running || status === DELEGATED_WORK_STATE.stopping)
-        seeds.add(sessionId);
+      if (status === "running" || status === "stopping") seeds.add(sessionId);
     }
     const ids = new Set<string>();
     for (const id of seeds) {

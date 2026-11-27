@@ -1,13 +1,12 @@
 const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 const { isOneOf, isRecord } = require("./unknown.cjs");
-const { URL_PROTOCOL } = require("./http-values.cjs");
 
 const PROFILE_REF = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const TAB_REF = /^[A-Za-z0-9_-]{1,128}$/;
 const NODE_REF = /^@e[1-9][0-9]*$/;
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const SECRET_NAME = /^[a-z][a-z0-9_]{0,47}$/;
-const HTTP_PROTOCOLS = new Set([URL_PROTOCOL.http, URL_PROTOCOL.https]);
+const HTTP_PROTOCOLS = new Set(["http:", "https:"]);
 
 /** @param {unknown} value @returns {Record<string, unknown> | null} */
 function record(value) {

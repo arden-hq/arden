@@ -1,5 +1,4 @@
 import type { RunEvent } from "@arden-hq/protocol/runs";
-import { CHAT_PROJECTION_EVENT_TYPE } from "@/lib/protocolValues/chat";
 
 export interface RunEventRow {
   readonly firstSequence: number;
@@ -18,8 +17,8 @@ const subjectOf = (event: RunEvent["event"]): string | undefined => {
 };
 
 const toolOf = (event: RunEvent["event"]): string | undefined => {
-  if (event.type === CHAT_PROJECTION_EVENT_TYPE.TOOL_CALL_START) return event.tool_call_name;
-  if (event.type === CHAT_PROJECTION_EVENT_TYPE.TOOL_CALL_RESULT) return event.name;
+  if (event.type === "TOOL_CALL_START") return event.tool_call_name;
+  if (event.type === "TOOL_CALL_RESULT") return event.name;
   return undefined;
 };
 

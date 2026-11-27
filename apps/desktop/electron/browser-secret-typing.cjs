@@ -7,8 +7,6 @@ const {
   topFrameId,
   typedIntoChecked
 } = require("./browser-field-check.cjs");
-const { TAB_OWNER } = require("./browser-tab-values.cjs");
-const { CDP_METHOD } = require("./cdp-values.cjs");
 
 /**
  * @typedef {{ executeJavaScriptInIsolatedWorld(worldId: number, scripts: import("electron").WebSource[]): Promise<unknown> }} MarkedPage
@@ -91,7 +89,7 @@ async function typeSiteSecret({
   if (!contents || !debuggerApi?.isAttached()) {
     throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.unavailable);
   }
-  if (tab.ownership !== TAB_OWNER.agent) {
+  if (tab.ownership !== "agent") {
     throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.user);
   }
   const topFrame = await topFrameId(debuggerApi);
@@ -109,7 +107,7 @@ async function typeSiteSecret({
       focused?.field === FIELD_KIND.frame ? SECRET_REFUSALS.frame : SECRET_REFUSALS.field
     );
   }
-  if (tab.ownership !== TAB_OWNER.agent) {
+  if (tab.ownership !== "agent") {
     throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.user);
   }
   try {
@@ -119,7 +117,7 @@ async function typeSiteSecret({
   }
   let typed = false;
   try {
-    await debuggerApi.sendCommand(CDP_METHOD.insertText, { text: value });
+    await debuggerApi.sendCommand("Input.insertText", { text: value });
     typed = true;
   } catch {
   } finally {

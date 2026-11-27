@@ -8,7 +8,6 @@ import { X } from "@/components/icons";
 import { formatMessageTime } from "@/lib/format/format";
 import { ICON } from "@/lib/theme/icons";
 import "@/components/ui/property-value.css";
-import { PUBLIC_WEB_URL_KIND } from "@/lib/protocolValues/std-url";
 
 export function PropertyValue({
   value,
@@ -19,7 +18,7 @@ export function PropertyValue({
 }): JSX.Element {
   const raw = frontmatterValueText(value);
   const web = links && typeof value === "string" ? publicWebUrl(value) : undefined;
-  if (web?.kind === PUBLIC_WEB_URL_KIND.ok) {
+  if (web?.kind === "ok") {
     return (
       <span className="property-value md typeset typeset-compact">
         <ProseLink href={raw} title={raw}>

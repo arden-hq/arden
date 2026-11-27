@@ -4,9 +4,7 @@ import type { AutomationEvent } from "@/api/automationEvents";
 import { fetchInbox } from "@/actions/inbox-view";
 import { refreshSessions } from "@/actions/session-roster";
 import { serviceBridge } from "@/lib/desktop/bridge";
-import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
 import { serviceLifecycle } from "@/lib/desktop/serviceLifecycle";
-import { AUTOMATION_EVENT_TYPE_2 } from "@/lib/protocolValues/events";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useStore } from "@/stores";
 import { refreshPlanLimits } from "@/stores/plan-limits";
@@ -57,9 +55,9 @@ function keepCursorOnProjectionFailure(): void {}
 function shouldApplyDesktopAutomationEventAfterSnapshot(event: AutomationEvent): boolean {
   return (
     !("replay" in event && event.replay) ||
-    (event.type !== AUTOMATION_EVENT_TYPE_2.sessionCreated &&
-      event.type !== AUTOMATION_EVENT_TYPE_2.sessionActivity &&
-      event.type !== AUTOMATION_EVENT_TYPE_2.sessionBlockingWork)
+    (event.type !== "session_created" &&
+      event.type !== "session_activity" &&
+      event.type !== "session_blocking_work")
   );
 }
 
@@ -84,13 +82,10 @@ export function useAutomationEvents(): () => void {
       },
       onApplied: (event) => {
         if (restartingAfterReset) return;
-        const seq =
-          event.type === AUTOMATION_EVENT_TYPE_2.streamKeepalive ? event.latest_seq : event.seq;
+        const seq = event.type === "stream_keepalive" ? event.latest_seq : event.seq;
         if (seq !== undefined) {
           cursorRef.current =
-            event.type === AUTOMATION_EVENT_TYPE_2.streamReset
-              ? seq
-              : Math.max(cursorRef.current ?? 0, seq);
+            event.type === "stream_reset" ? seq : Math.max(cursorRef.current ?? 0, seq);
         }
       },
       onFailure: (error) => {
@@ -104,7 +99,7 @@ export function useAutomationEvents(): () => void {
 
     const handle = (event: AutomationEvent): boolean => {
       if (restartingAfterReset) return false;
-      if (event.type === AUTOMATION_EVENT_TYPE_2.streamReset) {
+      if (event.type === "stream_reset") {
         restartingAfterReset = true;
         sequencer.enqueue(event);
         void sequencer.settled().then(() => {
@@ -170,7 +165,7 @@ export function useAutomationEvents(): () => void {
   return useCallback(() => {
     permanentFailureRef.current = false;
     setReconnectNonce((nonce) => nonce + 1);
-    if (serviceLifecycle.getSnapshot()?.status === SERVICE_STATUS.failed) {
+    if (serviceLifecycle.getSnapshot()?.status === "failed") {
       void serviceBridge()
         .restart()
         .catch((error: unknown) => {

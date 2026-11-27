@@ -35,7 +35,6 @@ import { RedactedText } from "@/components/layout/RedactedText";
 import { InlineError } from "@/components/ui/InlineError";
 import { cutText } from "@arden-hq/std/text";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { FEEDBACK_RECEIPT_STATUS } from "@/features/feedback/model";
@@ -288,7 +287,7 @@ export function ProblemReport(): React.JSX.Element | null {
               />
               {preview && log !== undefined && (
                 <CheckboxPreview>
-                  <EdgeScroll look={EDGE_SCROLL_LOOK.logBody} aria-label="Log as sent">
+                  <EdgeScroll look="logBody" aria-label="Log as sent">
                     {log.map((line, index) => (
                       <RedactedText key={index} text={line} />
                     ))}

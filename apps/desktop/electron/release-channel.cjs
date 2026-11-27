@@ -1,5 +1,3 @@
-const { RELEASE_CHANNEL } = require("./release-channel-values.cjs");
-
 const RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-beta\.(0|[1-9]\d*))?$/;
 
 /**
@@ -9,7 +7,7 @@ const RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-beta\.(0|[1-
 function releaseChannel(version) {
   const match = RELEASE_VERSION.exec(version);
   if (match === null) return undefined;
-  return match[4] === undefined ? RELEASE_CHANNEL.latest : RELEASE_CHANNEL.beta;
+  return match[4] === undefined ? "latest" : "beta";
 }
 
 const DOWNLOADS_ORIGIN = "https://downloads.fromarden.com";

@@ -1,7 +1,6 @@
 import "./shot-image.css";
 
-const SHOT_IMAGE_SIZE = { frame: "frame", thumb: "thumb" } as const;
-type ShotImageSize = (typeof SHOT_IMAGE_SIZE)[keyof typeof SHOT_IMAGE_SIZE];
+type ShotImageSize = "frame" | "thumb";
 
 export function ShotImage({
   src,

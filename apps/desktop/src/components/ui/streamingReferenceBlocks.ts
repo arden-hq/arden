@@ -2,7 +2,6 @@ import type { Definition, Root } from "mdast";
 import { visit } from "unist-util-visit";
 import { healStreamingTail } from "@/components/ui/streamingMarkdownTail";
 import type { MarkdownProcessor } from "@/lib/markdown/markdownProcessor";
-import { ROOT_CONTENT_TYPE, ROOT_TYPE } from "@/lib/protocolValues/misc";
 
 export interface ReferenceBlock {
   readonly content: string;
@@ -30,13 +29,13 @@ export function createReferenceBlocks({
     const probe = incremental ? context + source.slice(offset) : source;
     const syntax = initialSyntax ?? processor.parse(probe);
     const allDefinitions = syntax.children.filter(
-      (node): node is Definition => node.type === ROOT_CONTENT_TYPE.definition
+      (node): node is Definition => node.type === "definition"
     );
     let definitionCount = 0;
     let hasFootnotes = false;
     visit(syntax, (node) => {
-      if (node.type === ROOT_TYPE.definition) definitionCount++;
-      if (node.type === ROOT_TYPE.footnoteDefinition || node.type === ROOT_TYPE.footnoteReference)
+      if (node.type === "definition") definitionCount++;
+      if (node.type === "footnoteDefinition" || node.type === "footnoteReference")
         hasFootnotes = true;
     });
     if (hasFootnotes || allDefinitions.length === 0 || definitionCount !== allDefinitions.length) {
@@ -68,7 +67,7 @@ export function createReferenceBlocks({
       context = "";
       return split({ source, healTail });
     }
-    const nodes = syntax.children.filter((node) => node.type !== ROOT_CONTENT_TYPE.definition);
+    const nodes = syntax.children.filter((node) => node.type !== "definition");
     const last = nodes.at(-1);
     const tailStart = last?.position?.start.offset;
     if (last === undefined || tailStart === undefined) {

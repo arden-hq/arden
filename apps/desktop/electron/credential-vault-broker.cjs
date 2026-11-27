@@ -5,7 +5,6 @@ const {
   validateJson
 } = require("./credential-vault-values.cjs");
 const { isOneOf } = require("./unknown.cjs");
-const { DAEMON_MESSAGE_TYPE } = require("./daemon-message-values.cjs");
 const { SITE_SECRETS_DOCUMENT_KEY } = require("./site-secrets.cjs");
 const { VAULT_KEYS_DOCUMENT_KEY } = require("./vault-keys.cjs");
 const { VAULT_CONTACTS_DOCUMENT_KEY } = require("./vault-contacts.cjs");
@@ -83,8 +82,7 @@ const MAX_FIND_CHARS = 256 * 1_024;
  * @returns {{ kind: "request", request: CredentialVaultRequest } | { kind: "invalid", requestId: string } | null}
  */
 function parseCredentialVaultRequest(input) {
-  if (!isPlainObject(input) || input.type !== DAEMON_MESSAGE_TYPE.credentialVaultRequest)
-    return null;
+  if (!isPlainObject(input) || input.type !== "credential_vault_request") return null;
   if (typeof input.requestId !== "string" || !REQUEST_ID_PATTERN.test(input.requestId)) return null;
   if (serializedSize(input) > MAX_MESSAGE_BYTES) {
     return { kind: "invalid", requestId: input.requestId };

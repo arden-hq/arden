@@ -1,28 +1,21 @@
 import { serviceBridge } from "@/lib/desktop/bridge";
 import type { ServiceState as ServiceLifecycleState } from "../../../electron/ipc-payloads.cjs";
 import { toError } from "@arden-hq/std/errors";
-import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
 
 export type {
   ServiceMigration,
   ServiceState as ServiceLifecycleState
 } from "../../../electron/ipc-payloads.cjs";
 
-export const DESKTOP_STREAM_FAILURE_KIND = {
-  http: "http",
-  transport: "transport",
-  protocol: "protocol"
-} as const;
-
 export type DesktopStreamFailure =
-  | { readonly kind: typeof DESKTOP_STREAM_FAILURE_KIND.transport; readonly message: string }
+  | { readonly kind: "transport"; readonly message: string }
   | {
-      readonly kind: typeof DESKTOP_STREAM_FAILURE_KIND.http;
+      readonly kind: "http";
       readonly status: number;
       readonly retryable: boolean;
       readonly message: string;
     }
-  | { readonly kind: typeof DESKTOP_STREAM_FAILURE_KIND.protocol; readonly message: string };
+  | { readonly kind: "protocol"; readonly message: string };
 
 export interface ServiceLifecycle {
   readonly getSnapshot: () => ServiceLifecycleState | undefined;
@@ -97,7 +90,7 @@ export function openStreamsMayContinue(state: ServiceLifecycleState | undefined)
   return (
     state !== undefined &&
     !state.suspended &&
-    (state.status === SERVICE_STATUS.ready || state.status === SERVICE_STATUS.draining)
+    (state.status === "ready" || state.status === "draining")
   );
 }
 
@@ -136,11 +129,11 @@ export function waitForServiceReady({
       }
       const state = lifecycle.getSnapshot();
       if (state === undefined || state.suspended) return;
-      if (state.status === SERVICE_STATUS.ready) {
+      if (state.status === "ready") {
         cleanup();
         resolve(state);
       }
-      if (state.status === SERVICE_STATUS.failed) {
+      if (state.status === "failed") {
         cleanup();
         reject(new ServiceUnavailableError(state));
       }
@@ -160,8 +153,8 @@ export function serviceNotReady(lifecycle: ServiceLifecycle = serviceLifecycle):
   const state = lifecycle.getSnapshot();
   return (
     state !== undefined &&
-    state.status !== SERVICE_STATUS.failed &&
-    (state.status !== SERVICE_STATUS.ready || state.suspended)
+    state.status !== "failed" &&
+    (state.status !== "ready" || state.suspended)
   );
 }
 

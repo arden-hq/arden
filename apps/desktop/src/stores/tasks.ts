@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { countOf } from "@arden-hq/std/count";
 import { retryWhenServiceReady, serviceNotReady } from "@/lib/desktop/serviceLifecycle";
 import { useMemo } from "react";
@@ -29,12 +28,6 @@ import {
 import { refreshQuestions } from "@/stores/questions";
 import { useStore } from "@/stores/index";
 import { userErrorText } from "@/lib/format/userErrorText";
-import {
-  SPACE_TASK_SOURCE_KIND,
-  STOP_SPACE_TASK_RESPONSE_STATE,
-  STOP_SPACE_TASK_RUN_RESULT_OUTCOME
-} from "@/lib/protocolValues/spaces";
-import { TASK_WORK_CHANGED_EVENT_STATE } from "@/lib/protocolValues/events";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 interface TaskPage {
@@ -48,21 +41,11 @@ export type TaskStopState =
   | { readonly phase: "conflict" }
   | { readonly phase: "failed"; readonly error: string };
 
-export const TASK_STOP_STATE_PHASE: ValueTable<TaskStopState["phase"]> = {
-  failed: "failed",
-  conflict: "conflict",
-  requested: "requested",
-  acknowledged: "acknowledged",
-  partial: "partial"
-};
-
 export function stopFailure(after: TaskStopState | undefined): string | null {
-  if (after?.phase === TASK_STOP_STATE_PHASE.partial)
+  if (after?.phase === "partial")
     return `Stop did not reach ${countOf(after.failed, "run")}. Press Stop again to retry.`;
-  if (after?.phase === TASK_STOP_STATE_PHASE.conflict)
-    return "The Task changed under Stop. Press Stop again to retry.";
-  if (after?.phase === TASK_STOP_STATE_PHASE.failed)
-    return `Stop failed: ${after.error}. Press Stop again to retry.`;
+  if (after?.phase === "conflict") return "The Task changed under Stop. Press Stop again to retry.";
+  if (after?.phase === "failed") return `Stop failed: ${after.error}. Press Stop again to retry.`;
   return null;
 }
 export interface TaskState {
@@ -275,9 +258,7 @@ export async function refreshTasks(change?: TaskChange): Promise<void> {
               .pages.get(key)
               ?.page?.items.some((item) => item.item_id === change.itemId) ||
             task?.sources.some(
-              (source) =>
-                source.kind === SPACE_TASK_SOURCE_KIND.chat &&
-                source.session_id === scope.options.sessionId
+              (source) => source.kind === "chat" && source.session_id === scope.options.sessionId
             ) ||
             (task?.home_chat.kind === HOME_CHAT.chat &&
               task.home_chat.session_id === scope.options.sessionId)
@@ -338,8 +319,7 @@ export function useTaskPage(
 export function applyTaskWorkChanged(event: TaskWorkChangedEvent): void {
   useTaskStore.setState((state) => {
     const live = new Map(state.live).set(event.item_id, event);
-    if (event.state !== TASK_WORK_CHANGED_EVENT_STATE.ended || !state.stops.has(event.item_id))
-      return { live };
+    if (event.state !== "ended" || !state.stops.has(event.item_id)) return { live };
     const stops = new Map(state.stops);
     stops.delete(event.item_id);
     return { live, stops };
@@ -365,14 +345,12 @@ function setStop(itemId: string, stop: TaskStopState | null): void {
 
 export async function stopTask(item: SpaceTask): Promise<StopSpaceTaskResponse | null> {
   const current = useTaskStore.getState().stops.get(item.item_id);
-  if (current?.phase === TASK_STOP_STATE_PHASE.requested) return null;
+  if (current?.phase === "requested") return null;
   setStop(item.item_id, { phase: "requested" });
   try {
     const response = await stopSpaceTask(useTaskStore.getState().tasks.get(item.item_id) ?? item);
     ingest([response.task], ++requestSequence);
-    const failed = response.runs.filter(
-      (run) => run.outcome === STOP_SPACE_TASK_RUN_RESULT_OUTCOME.failed
-    ).length;
+    const failed = response.runs.filter((run) => run.outcome === "failed").length;
     setStop(item.item_id, stopAfterReceipt(response.state, failed));
     return response;
   } catch (error) {
@@ -492,6 +470,6 @@ function stopAfterReceipt(
   state: StopSpaceTaskResponse["state"],
   failed: number
 ): TaskStopState | null {
-  if (state === STOP_SPACE_TASK_RESPONSE_STATE.partial) return { phase: "partial", failed };
-  return state === STOP_SPACE_TASK_RESPONSE_STATE.finished ? null : { phase: "acknowledged" };
+  if (state === "partial") return { phase: "partial", failed };
+  return state === "finished" ? null : { phase: "acknowledged" };
 }

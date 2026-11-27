@@ -1,10 +1,8 @@
 import type { TaskProposal } from "@arden-hq/protocol/proposals";
 
-export const PROPOSAL_PLACE_KIND = { turn: "turn", head: "head" } as const;
-
 export type ProposalPlace =
-  | { readonly kind: typeof PROPOSAL_PLACE_KIND.head }
-  | { readonly kind: typeof PROPOSAL_PLACE_KIND.turn; readonly turnKey: string };
+  | { readonly kind: "head" }
+  | { readonly kind: "turn"; readonly turnKey: string };
 
 export interface PlacedProposals {
   readonly key: string;

@@ -1,7 +1,5 @@
 import { deflateSync } from "node:zlib";
 
-import { RUN_START_TAG } from "../../../../tooling/engine-values.mjs";
-
 const DAY = 86_400_000;
 const BASE = Date.parse("2026-11-20T09:00:00.000Z");
 let tick = 0;
@@ -130,7 +128,7 @@ export async function seedChats(engine, ids) {
         assistantMessageId: `${name}-answer`,
         message: first
       });
-      if (started._tag !== RUN_START_TAG.started)
+      if (started._tag !== "Started")
         throw new Error(`Chat ${name} did not start: ${started._tag}`);
       return { sessionId: session.sessionId, started, chat };
     });
@@ -457,8 +455,7 @@ export async function seedChats(engine, ids) {
       message: first,
       continuesTask: { itemId: task.item_id }
     });
-    if (started._tag !== RUN_START_TAG.started)
-      throw new Error(`Task run did not start: ${started._tag}`);
+    if (started._tag !== "Started") throw new Error(`Task run did not start: ${started._tag}`);
     yield* chat.fail({
       runId: started.runId,
       code: "provider_error",

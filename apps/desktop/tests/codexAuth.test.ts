@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createCodexAuth, STATUS_STATE, type CodexSafeStorage } from "../electron/codex-auth.ts";
+import { createCodexAuth, type CodexSafeStorage } from "../electron/codex-auth.ts";
 
 function fakeSafeStorage(available = true): CodexSafeStorage {
   return {
@@ -26,7 +26,7 @@ describe("codex-auth", () => {
         fetch: async () => new Response("{}"),
         openExternal: async () => undefined
       });
-      expect(await auth.status()).toEqual({ state: STATUS_STATE.disconnected });
+      expect(await auth.status()).toEqual({ state: "disconnected" });
       expect(await auth.getCredential()).toBeNull();
 
       const broken = createCodexAuth({
@@ -36,7 +36,7 @@ describe("codex-auth", () => {
         openExternal: async () => undefined
       });
       const state = await broken.status();
-      expect(state.state).toBe(STATUS_STATE.unavailable);
+      expect(state.state).toBe("unavailable");
       auth.dispose();
       broken.dispose();
     } finally {
@@ -70,13 +70,13 @@ describe("codex-auth", () => {
         openExternal: async () => undefined,
         onStatusChange: (next) => states.push(next.state)
       });
-      expect(await auth.status()).toEqual({ state: STATUS_STATE.connected });
+      expect(await auth.status()).toEqual({ state: "connected" });
       expect(await auth.getCredential()).toEqual({
         accessToken: "tok-access-1",
         accountId: "acct-42"
       });
-      expect(await auth.signOut()).toEqual({ state: STATUS_STATE.disconnected });
-      expect(states).toContain(STATUS_STATE.disconnected);
+      expect(await auth.signOut()).toEqual({ state: "disconnected" });
+      expect(states).toContain("disconnected");
       expect(await auth.getCredential()).toBeNull();
       auth.dispose();
     } finally {
@@ -113,7 +113,7 @@ describe("codex-auth", () => {
         openExternal: async () => undefined
       });
       await expect(auth.getCredential()).rejects.toThrow();
-      expect(await auth.status()).toEqual({ state: STATUS_STATE.disconnected });
+      expect(await auth.status()).toEqual({ state: "disconnected" });
       auth.dispose();
     } finally {
       await fs.rm(dir, { recursive: true, force: true });

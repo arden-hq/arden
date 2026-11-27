@@ -1,6 +1,5 @@
 const { isRecord } = require("./unknown.cjs");
 const { clipLine, cutText } = require("./vendor/std.cjs");
-const { DAEMON_MESSAGE_TYPE } = require("./daemon-message-values.cjs");
 
 const READY_KIND = Object.freeze({ ready: "ready", failure: "failure" });
 
@@ -37,7 +36,7 @@ const START_FAILURE_REASONS = new Map([
  * @returns {{ kind: "ready", serverUrl: string } | { kind: "failure", reason: LaunchFailureReason, detail: string } | null}
  */
 function daemonReady(message, appVersion) {
-  if (!isRecord(message) || message.type !== DAEMON_MESSAGE_TYPE.ready) return null;
+  if (!isRecord(message) || message.type !== "ready") return null;
   const capabilities = message.capabilities;
 
   if (
@@ -88,7 +87,7 @@ function daemonReady(message, appVersion) {
  * @returns {{ reason: LaunchFailureReason, detail: string | null } | null}
  */
 function daemonStartFailure(message) {
-  if (!isRecord(message) || message.type !== DAEMON_MESSAGE_TYPE.error) return null;
+  if (!isRecord(message) || message.type !== "error") return null;
   const detail = diagnosticDetail(message.detail);
   const reason =
     typeof message.code === "string" ? START_FAILURE_REASONS.get(message.code) : undefined;

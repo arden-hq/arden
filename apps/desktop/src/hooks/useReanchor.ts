@@ -3,20 +3,12 @@ import { autoUpdate } from "@floating-ui/dom";
 import { useLatest } from "@/lib/react/useLatest";
 import { useElementBinding } from "@/lib/react/observeLayout";
 
-const VIEWPORT_CHANGE_RESPONSE = { ignore: "ignore", reposition: "reposition" } as const;
-
-type ViewportChangeResponse =
-  (typeof VIEWPORT_CHANGE_RESPONSE)[keyof typeof VIEWPORT_CHANGE_RESPONSE];
-
-export const ANCHOR_VIEWPORT_CHANGE_KIND = {
-  resize: "resize",
-  scroll: "scroll"
-} as const;
+type ViewportChangeResponse = "ignore" | "reposition";
 
 type AnchorViewportChange =
-  | { readonly kind: typeof ANCHOR_VIEWPORT_CHANGE_KIND.resize }
+  | { readonly kind: "resize" }
   | {
-      readonly kind: typeof ANCHOR_VIEWPORT_CHANGE_KIND.scroll;
+      readonly kind: "scroll";
       readonly target: EventTarget | null;
     };
 
@@ -36,12 +28,11 @@ export function useReanchor(options: {
       const frame = oncePerFrame(run);
       const schedule = frame.request;
       const viewport = (change: AnchorViewportChange) => {
-        if (latest.current.onViewportChange?.(change) === VIEWPORT_CHANGE_RESPONSE.ignore) return;
+        if (latest.current.onViewportChange?.(change) === "ignore") return;
         schedule();
       };
-      const resize = () => viewport({ kind: ANCHOR_VIEWPORT_CHANGE_KIND.resize });
-      const scroll = (event: Event) =>
-        viewport({ kind: ANCHOR_VIEWPORT_CHANGE_KIND.scroll, target: event.target });
+      const resize = () => viewport({ kind: "resize" });
+      const scroll = (event: Event) => viewport({ kind: "scroll", target: event.target });
       window.addEventListener("resize", resize);
       window.addEventListener("scroll", scroll, true);
       const observer = new ResizeObserver(schedule);

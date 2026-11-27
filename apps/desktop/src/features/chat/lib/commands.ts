@@ -1,6 +1,6 @@
 import { SKILL_PLACE } from "@arden-hq/protocol/skills";
 import { nameText } from "@arden-hq/protocol/sessions";
-import { type EntityReference, ENTITY_REFERENCE_KIND } from "@/lib/navigation/entityReferences";
+import { type EntityReference } from "@/lib/navigation/entityReferences";
 import { useMemo } from "react";
 
 import { BUILTIN_COMMANDS } from "@/actions/builtins";
@@ -9,17 +9,10 @@ import type { SessionListItem } from "@/api/types";
 import { formatRelativePast } from "@/lib/format/format";
 import { filterChatTargets } from "@/features/chat/lib/chatMentions";
 
-export const COMMAND_ENTRY_KIND = {
-  builtin: "builtin",
-  skill: "skill",
-  chat: "chat",
-  reference: "reference"
-} as const;
-
 export interface CommandEntry {
   name: string;
   description: string;
-  kind: (typeof COMMAND_ENTRY_KIND)[keyof typeof COMMAND_ENTRY_KIND];
+  kind: "builtin" | "skill" | "chat" | "reference";
   reference?: EntityReference | undefined;
   session?: SessionListItem | undefined;
 }
@@ -72,11 +65,7 @@ export function mentionEntries(
   skills: CommandEntry[],
   chats: CommandEntry[]
 ): CommandEntry[] {
-  const entities = references.filter(
-    (entry) => entry.reference?.kind !== ENTITY_REFERENCE_KIND.place
-  );
-  const places = references.filter(
-    (entry) => entry.reference?.kind === ENTITY_REFERENCE_KIND.place
-  );
+  const entities = references.filter((entry) => entry.reference?.kind !== "place");
+  const places = references.filter((entry) => entry.reference?.kind === "place");
   return [...entities, ...skills, ...places, ...chats];
 }

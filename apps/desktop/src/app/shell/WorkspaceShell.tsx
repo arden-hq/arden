@@ -5,7 +5,6 @@ import { AnimatePresence } from "motion/react";
 import { openBrowserPage } from "@/actions/browserPane";
 import { AppSidebar, AppSidebarCard } from "@/app/AppSidebar";
 import { RailDock } from "@/components/layout/RailDock";
-import { RAIL_DOCK_PLACE } from "@/components/layout/RailDockValues";
 import { SIDEBAR_TRANSITION } from "@/lib/motion/tokens";
 import type { useNativePreview } from "@/app/shell/useNativePreview";
 import type { ShellState } from "@/app/shell/useShellState";
@@ -28,16 +27,14 @@ import { WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
 import type { Route } from "@/lib/shell/route";
 import type { ServiceScreen } from "@/lib/desktop/serviceScreen";
 import { useStore } from "@/stores";
-import { SHELL_WORKSPACE } from "@/lib/shell/shellOwnership";
-import { AUTOMATION_STREAM_PHASE } from "@/stores/automation-domain";
 import { SERVICE_SCREEN_KIND } from "@/lib/desktop/serviceScreen";
 
 function workspacePage(route: Route): ReactNode {
   if (route.panel) return <PreparedRouteView route={WORKSPACE_ROUTES[route.panel].route} />;
-  if (route.workspace === SHELL_WORKSPACE.space && route.spaceKey) {
+  if (route.workspace === "space" && route.spaceKey) {
     return <SpaceRoom spaceKey={route.spaceKey} renderChat={(props) => <Chat {...props} />} />;
   }
-  return route.workspace === SHELL_WORKSPACE.home ? <MainLanding /> : <Chat />;
+  return route.workspace === "home" ? <MainLanding /> : <Chat />;
 }
 
 export function WorkspaceShell({
@@ -56,9 +53,7 @@ export function WorkspaceShell({
   const { route, sidebar, browser } = shell;
   const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
-  const liveUpdatesFailed = useStore(
-    (s) => s.automationStream.phase === AUTOMATION_STREAM_PHASE.failed
-  );
+  const liveUpdatesFailed = useStore((s) => s.automationStream.phase === "failed");
   const sidebarDockSide = useStore((s) => s.prefs.sidebarDock.side);
   const browserAutoScale = useStore((s) => s.prefs.browserAutoScale);
   const browserPreviewPosition = useStore((s) => s.prefs.browserPreviewPosition);
@@ -80,9 +75,7 @@ export function WorkspaceShell({
       <div className="window-drag-region" aria-hidden />
       <RailDock
         ref={sidebarPeekRef}
-        place={
-          browser.active && shell.browserFullBleed ? RAIL_DOCK_PLACE.overlay : RAIL_DOCK_PLACE.dock
-        }
+        place={browser.active && shell.browserFullBleed ? "overlay" : "dock"}
         collapsed={sidebar.collapsed}
         onMoveStart={() => sidebar.setDrawerSettled(false)}
         onMoveEnd={() => sidebar.setDrawerSettled(sidebar.collapsed)}

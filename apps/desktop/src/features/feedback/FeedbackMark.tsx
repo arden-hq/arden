@@ -1,19 +1,9 @@
 import { AnnotationMark } from "@/components/layout/Annotation";
-import type { ValueTable } from "@/lib/valueTable";
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { moveRegion, resizeRegion, type Frame, type Handle } from "./capture";
-import { REGION_KIND, type Region } from "./model";
-import { KEY } from "@/lib/dom/keys";
+import { type Region } from "./model";
 
 type DragHandle = Handle | "move";
-
-const DRAG_HANDLE: ValueTable<DragHandle> = {
-  ne: "ne",
-  nw: "nw",
-  sw: "sw",
-  se: "se",
-  move: "move"
-};
 
 const MINIMUM = 0.008;
 
@@ -56,7 +46,7 @@ export function FeedbackMark({
     const dx = (event.clientX - origin.x) / frame.width;
     const dy = (event.clientY - origin.y) / frame.height;
     const next =
-      origin.handle === DRAG_HANDLE.move
+      origin.handle === "move"
         ? moveRegion(origin.region, dx, dy)
         : resizeRegion(origin.region, origin.handle, dx, dy, MINIMUM);
     latest.current = next;
@@ -69,7 +59,7 @@ export function FeedbackMark({
     if (latest.current !== region) onCommit(latest.current);
   }
   const box =
-    region.kind === REGION_KIND.area
+    region.kind === "area"
       ? { x: region.x, y: region.y, width: region.width, height: region.height }
       : { x: region.x, y: region.y };
   return (
@@ -90,7 +80,7 @@ export function FeedbackMark({
       onPointerUp={finish}
       onPointerCancel={finish}
       onKeyDown={(event) => {
-        if (event.key === KEY.enter || event.key === KEY.space) {
+        if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onActivate();
           return;
@@ -110,13 +100,13 @@ export function FeedbackMark({
 
 function arrowDelta(key: string, step: number): { x: number; y: number } {
   switch (key) {
-    case KEY.arrowLeft:
+    case "ArrowLeft":
       return { x: -step, y: 0 };
-    case KEY.arrowRight:
+    case "ArrowRight":
       return { x: step, y: 0 };
-    case KEY.arrowUp:
+    case "ArrowUp":
       return { x: 0, y: -step };
-    case KEY.arrowDown:
+    case "ArrowDown":
       return { x: 0, y: step };
     default:
       return { x: 0, y: 0 };

@@ -1,4 +1,3 @@
-import { AUTOMATION_KIND } from "@/domain/automation/automationKinds";
 import { upperFirst } from "@arden-hq/std/text";
 import { type ReactNode } from "react";
 import type { Automation } from "@/api/types";
@@ -13,7 +12,6 @@ import {
   triggerLine,
   type HomeTile
 } from "@/features/automations/lib/home";
-import { AUTOMATION_WAITING_ON } from "@/lib/protocolValues/automations";
 import { automationChatId } from "@/domain/automation/automationFilters";
 import {
   lastResultText,
@@ -50,10 +48,7 @@ export function TileSub({
   const chatId = automationChatId(a);
   switch (tile.tag) {
     case HOME_TAG.needs: {
-      const request =
-        waitingOn(a) === AUTOMATION_WAITING_ON.connection
-          ? "connection required"
-          : "approval required";
+      const request = waitingOn(a) === "connection" ? "connection required" : "approval required";
       return (
         <GlanceSub>
           {chatId === null ? "open to continue" : link(a, request, () => onOpenChannel(chatId))}
@@ -76,7 +71,7 @@ export function TileSub({
     case HOME_TAG.now:
       return (
         <GlanceSub>
-          {chatId !== null && a.kind === AUTOMATION_KIND.user
+          {chatId !== null && a.kind === "user"
             ? link(a, runningFor(a, now), () => onOpenChannel(chatId))
             : runningFor(a, now)}
         </GlanceSub>

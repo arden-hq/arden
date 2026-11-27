@@ -3,8 +3,7 @@ import { parseIntervalMinutes } from "@arden-hq/protocol/automations";
 import { wallClockWords } from "@arden-hq/std/time";
 import { DAY_LABELS } from "@/lib/format/calendarWords";
 
-export const INTERVAL_UNIT = { minutes: "minutes", hours: "hours", days: "days" } as const;
-export type IntervalUnit = (typeof INTERVAL_UNIT)[keyof typeof INTERVAL_UNIT];
+export type IntervalUnit = "minutes" | "hours" | "days";
 
 export interface Interval {
   readonly n: number;
@@ -13,11 +12,7 @@ export interface Interval {
 
 const MINUTES_PER: Record<IntervalUnit, number> = { minutes: 1, hours: 60, days: 1_440 };
 const UNIT_WORD: Record<IntervalUnit, string> = { minutes: "minute", hours: "hour", days: "day" };
-export const INTERVAL_UNITS: readonly IntervalUnit[] = [
-  INTERVAL_UNIT.minutes,
-  INTERVAL_UNIT.hours,
-  INTERVAL_UNIT.days
-];
+export const INTERVAL_UNITS: readonly IntervalUnit[] = ["minutes", "hours", "days"];
 
 export const DAY_MINUTES = 1_440;
 const DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
@@ -96,17 +91,15 @@ export function clockOf(minute: number): string {
 
 export const clockWords = (minute: number): string => wallClockWords(clockOf(minute));
 
-export const TIME_CADENCE_MODE = { every: "every", at: "at" } as const;
-
 export type TimeCadence =
   | {
-      readonly mode: typeof TIME_CADENCE_MODE.at;
+      readonly mode: "at";
       readonly at: string;
       readonly days: string;
       readonly on: string;
     }
   | {
-      readonly mode: typeof TIME_CADENCE_MODE.every;
+      readonly mode: "every";
       readonly every: string;
       readonly days: string;
       readonly start: string;
@@ -114,12 +107,12 @@ export type TimeCadence =
     };
 
 export function fireMinutes(cadence: TimeCadence, anchor?: number): number[] {
-  if (cadence.mode === TIME_CADENCE_MODE.at) {
+  if (cadence.mode === "at") {
     const at = minuteOf(cadence.at);
     return at === undefined ? [] : [at];
   }
   const interval = intervalOf(cadence.every);
-  if (interval === undefined || interval.unit === INTERVAL_UNIT.days) return [];
+  if (interval === undefined || interval.unit === "days") return [];
   const step = interval.n * MINUTES_PER[interval.unit];
   const allDay = !cadence.start && !cadence.end;
   const from = allDay ? 0 : (minuteOf(cadence.start) ?? 0);
@@ -137,7 +130,7 @@ export interface FireSentence {
 }
 
 export function fireSentence(cadence: TimeCadence, anchor?: number): FireSentence {
-  if (cadence.mode === TIME_CADENCE_MODE.at) {
+  if (cadence.mode === "at") {
     if (cadence.on)
       return {
         before: `Runs once on ${cadence.on}, at `,
@@ -153,7 +146,7 @@ export function fireSentence(cadence: TimeCadence, anchor?: number): FireSentenc
     };
   }
   const interval = intervalOf(cadence.every);
-  if (interval?.unit === INTERVAL_UNIT.days) {
+  if (interval?.unit === "days") {
     return {
       before: `Runs every ${countOf(interval.n, "day")}, counted from the last run.`,
       strong: "",

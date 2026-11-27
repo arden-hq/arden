@@ -36,7 +36,6 @@ import { acquireSessionSync, waitForAuthoritativeSessionSync } from "@/session-s
 import { materializeSessionSyncState } from "@/session-sync/materializer";
 import { beginChatOpen, failChatOpen, markChatOpen } from "@/lib/dom/chatOpenPerformance";
 import { hydrateAgentRoster, refreshSessions, resolveSessionId } from "@/actions/session-roster";
-import { SESSION_PROJECTION_KIND } from "@/session-sync/stateMachineTypes";
 
 let releaseHeldSessionLease: (() => void) | null = null;
 
@@ -114,7 +113,7 @@ export async function loadHistoryAround(
     const authoritative = waitForAuthoritativeSessionSync({ sync: lease.sync })
       .then((state) => {
         materializeSessionSyncState(state);
-        if (state.projection.kind !== SESSION_PROJECTION_KIND.authoritative) {
+        if (state.projection.kind !== "authoritative") {
           throw new Error("Session sync authority resolved without an authoritative document");
         }
         return new Set(

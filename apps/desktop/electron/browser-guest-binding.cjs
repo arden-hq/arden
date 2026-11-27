@@ -2,11 +2,10 @@ const { handOver } = require("./browser-cdp-adapter.ts");
 const { normalizeBrowserUrl, tabUrl } = require("./browser-url-policy.cjs");
 const { bindLocalTab } = require("./browser-local-tab.cjs");
 const { pagePreferences, syncMenuShortcuts } = require("./browser-tab.cjs");
-const { URL_PROTOCOL } = require("./http-values.cjs");
 const { isOneOf } = require("./unknown.cjs");
 
 const FAVICON_URL_LIMIT = 2_048;
-const FAVICON_PROTOCOLS = new Set([URL_PROTOCOL.http, URL_PROTOCOL.https]);
+const FAVICON_PROTOCOLS = new Set(["http:", "https:"]);
 const WINDOW_DISPOSITION = Object.freeze({ other: "other", backgroundTab: "background-tab" });
 const WINDOW_ACTION = Object.freeze({ allow: "allow", deny: "deny" });
 

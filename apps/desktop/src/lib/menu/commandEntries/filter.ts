@@ -1,9 +1,5 @@
 import { UI_ROLE } from "@/stores/message-types";
-import {
-  SECTION_ORDER,
-  type CommandEntry,
-  COMMAND_ENTRY_SECTION
-} from "@/lib/menu/commandEntries/types";
+import { SECTION_ORDER, type CommandEntry } from "@/lib/menu/commandEntries/types";
 
 export function lastAssistantId(
   order: string[],
@@ -22,7 +18,7 @@ export function filterEntries(entries: CommandEntry[], query: string): CommandEn
   if (!q) {
     const HIDDEN_BY_DEFAULT = new Set(["session", "space", "automation"]);
     const acts = entries.filter((e) => !HIDDEN_BY_DEFAULT.has(e.section));
-    const sess = entries.filter((e) => e.section === COMMAND_ENTRY_SECTION.session).slice(0, 6);
+    const sess = entries.filter((e) => e.section === "session").slice(0, 6);
     filtered = [...acts, ...sess];
   } else {
     const tokens = q.split(/\s+/);

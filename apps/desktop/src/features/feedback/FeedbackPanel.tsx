@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { useCallback, useRef, useState } from "react";
 import { useMirror } from "@/lib/react/useMirror";
 import { useLatest } from "@/lib/react/useLatest";
@@ -58,12 +57,6 @@ type Operation =
   | { kind: "idle" }
   | { kind: "busy"; label: string }
   | { kind: "error"; message: string };
-
-const OPERATION_KIND: ValueTable<Operation["kind"]> = {
-  error: "error",
-  busy: "busy",
-  idle: "idle"
-};
 
 export function FeedbackPanel(): React.JSX.Element | null {
   const [phase, setPhase] = useState<Phase>("closed");
@@ -269,7 +262,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
   useShortcut(
     "sendFeedback",
     (event) => {
-      if (!sendable || operation.kind === OPERATION_KIND.busy) return false;
+      if (!sendable || operation.kind === "busy") return false;
       event.preventDefault();
       void send();
       return true;
@@ -277,7 +270,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
     phase === PHASE.review
   );
   if (phase === PHASE.closed || phase === PHASE.capturing) return null;
-  const busy = operation.kind === OPERATION_KIND.busy;
+  const busy = operation.kind === "busy";
   const composing = phase === PHASE.review || phase === PHASE.editing;
   let placeholder = "Write your feedback…";
   if (draft.notes.length) placeholder = "Anything else?";
@@ -393,7 +386,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
                     setReplyOpen={setReplyOpen}
                     emailField={emailField}
                     message={message}
-                    busyLabel={operation.kind === OPERATION_KIND.busy ? operation.label : undefined}
+                    busyLabel={operation.kind === "busy" ? operation.label : undefined}
                     change={change}
                     selectCapture={(index) => {
                       setCapture(index);
@@ -420,9 +413,7 @@ export function FeedbackPanel(): React.JSX.Element | null {
             {composing && !bridge && (
               <InlineError tone="muted">Restart Arden to send feedback.</InlineError>
             )}
-            {operation.kind === OPERATION_KIND.error && (
-              <InlineError>{operation.message}</InlineError>
-            )}
+            {operation.kind === "error" && <InlineError>{operation.message}</InlineError>}
           </FeedbackBody>
         </FeedbackSheet>
       </OverlayLayerScope>

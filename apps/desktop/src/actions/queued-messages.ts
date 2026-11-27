@@ -6,8 +6,7 @@ import {
   persistQueuedMove,
   queueRestoreVerdict,
   runQueueWrite,
-  waitForQueueWrites,
-  QUEUE_VERDICT
+  waitForQueueWrites
 } from "@/actions/queue";
 import { cancelQueuedMessageApi, enqueueMessageApi } from "@/api/chat";
 import { isApiRejection } from "@/api/core";
@@ -81,8 +80,8 @@ export function cancelQueuedMessageUndoable(clientId: string, notice: { title: s
           alreadyQueued: latest.queuedMessages.some((item) => item.clientId === clientId),
           queueLength: latest.queuedMessages.length
         });
-        if (verdict === QUEUE_VERDICT.stale) return;
-        if (verdict === QUEUE_VERDICT.full) {
+        if (verdict === "stale") return;
+        if (verdict === "full") {
           showNotice({ title: "The queue is full, so it stays where it is" });
           return;
         }

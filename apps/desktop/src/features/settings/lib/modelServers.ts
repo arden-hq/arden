@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import {
   MODEL_ENDPOINT_RESULT,
   type ChatEndpointCheck,
@@ -21,17 +20,11 @@ import {
 } from "@/features/settings/lib/endpointCheck";
 import { listWords } from "@arden-hq/std/count";
 import { ENDPOINT_PRESETS } from "@/features/settings/lib/endpointForm";
-import {
-  CHAT_ENDPOINT_SERVICE,
-  CHAT_ENDPOINT_SKIP_REASON,
-  CHAT_MODEL_ENDPOINT_AUTH_KIND,
-  MODEL_ENDPOINT_HEALTH_STATE
-} from "@/lib/protocolValues/model-endpoints";
 
 export const SERVER_SERVICES: ReadonlyArray<ChatEndpointService> = [
-  CHAT_ENDPOINT_SERVICE.llamaCpp,
-  CHAT_ENDPOINT_SERVICE.openrouter,
-  CHAT_ENDPOINT_SERVICE.custom
+  "llama.cpp",
+  "openrouter",
+  "custom"
 ];
 
 export const SERVER_SERVICE_LABEL: Record<ChatEndpointService, string> = {
@@ -48,14 +41,6 @@ type ServerCheck =
   | { readonly kind: "removing" }
   | { readonly kind: "failed"; readonly failure: ChatEndpointCheckFailure; readonly host: string }
   | { readonly kind: "error"; readonly message: string };
-
-export const SERVER_CHECK_KIND: ValueTable<ServerCheck["kind"]> = {
-  failed: "failed",
-  error: "error",
-  idle: "idle",
-  checking: "checking",
-  removing: "removing"
-};
 
 export interface ServerForm {
   readonly service: ChatEndpointService;
@@ -74,10 +59,7 @@ export function openServerForm(saved: ChatModelEndpoint | undefined): ServerForm
     service: saved.service,
     address: saved.baseUrl,
     key: "",
-    models:
-      saved.service === CHAT_ENDPOINT_SERVICE.llamaCpp
-        ? ""
-        : saved.models.map((model) => model.id).join(", "),
+    models: saved.service === "llama.cpp" ? "" : saved.models.map((model) => model.id).join(", "),
     check: IDLE
   };
 }
@@ -111,28 +93,23 @@ export type ReadForm =
   | { readonly kind: "draft"; readonly draft: ChatEndpointDraft }
   | { readonly kind: "missing"; readonly missing: ReadonlyArray<string> };
 
-export const READ_FORM_KIND: ValueTable<ReadForm["kind"]> = { draft: "draft", missing: "missing" };
-
 export function readServerForm(form: ServerForm, saved: ChatModelEndpoint | undefined): ReadForm {
   const baseUrl = baseUrlOf(form);
-  const hasKeyField = form.service !== CHAT_ENDPOINT_SERVICE.llamaCpp;
+  const hasKeyField = form.service !== "llama.cpp";
   const key = keyAuth({
     key: hasKeyField ? form.key : "",
     url: baseUrl,
-    savedKeyAt:
-      hasKeyField || saved?.service === CHAT_ENDPOINT_SERVICE.llamaCpp
-        ? savedKeyAt(saved)
-        : undefined
+    savedKeyAt: hasKeyField || saved?.service === "llama.cpp" ? savedKeyAt(saved) : undefined
   });
   const auth = key ?? { kind: "none" as const };
-  if (form.service === CHAT_ENDPOINT_SERVICE.llamaCpp)
+  if (form.service === "llama.cpp")
     return baseUrl === ""
       ? { kind: "missing", missing: ["the address"] }
       : { kind: "draft", draft: { service: "llama.cpp", baseUrl, auth } };
   const models = parseModelNames(form.models);
   const missing = [
     ...(baseUrl === "" ? ["the address"] : []),
-    ...(form.service === CHAT_ENDPOINT_SERVICE.openrouter && key === undefined ? ["the key"] : []),
+    ...(form.service === "openrouter" && key === undefined ? ["the key"] : []),
     ...(models.length === 0 ? ["a model"] : [])
   ];
   if (missing.length > 0) return { kind: "missing", missing };
@@ -143,32 +120,30 @@ export const serverKeepsKey = (form: ServerForm, saved: ChatModelEndpoint | unde
   keepsKey({ url: baseUrlOf(form), savedKeyAt: savedKeyAt(saved) });
 
 const baseUrlOf = (form: ServerForm): string =>
-  form.service === CHAT_ENDPOINT_SERVICE.openrouter
-    ? SERVICE_ADDRESS.openrouter
-    : form.address.trim();
+  form.service === "openrouter" ? SERVICE_ADDRESS.openrouter : form.address.trim();
 
 const savedKeyAt = (saved: ChatModelEndpoint | undefined): string | undefined =>
-  saved?.auth.kind === CHAT_MODEL_ENDPOINT_AUTH_KIND.bearer ? saved.baseUrl : undefined;
+  saved?.auth.kind === "bearer" ? saved.baseUrl : undefined;
 
 export function serverFormWords(
   form: ServerForm,
   saved: ChatModelEndpoint | undefined
 ): CheckWords | undefined {
   switch (form.check.kind) {
-    case SERVER_CHECK_KIND.checking:
+    case "checking":
       return CHECKING;
-    case SERVER_CHECK_KIND.removing:
+    case "removing":
       return undefined;
-    case SERVER_CHECK_KIND.failed:
+    case "failed":
       return checkWords(form.check.failure, form.check.host);
-    case SERVER_CHECK_KIND.error:
+    case "error":
       return badWords(form.check.message);
-    case SERVER_CHECK_KIND.idle: {
+    case "idle": {
       const read = readServerForm(form, saved);
-      if (read.kind === READ_FORM_KIND.missing) return missingWords(read.missing);
+      if (read.kind === "missing") return missingWords(read.missing);
       if (saved !== undefined && saved.skipped.length > 0)
         return hintWords(saved.skipped.map(skipWords).join(" "));
-      return form.service === CHAT_ENDPOINT_SERVICE.llamaCpp
+      return form.service === "llama.cpp"
         ? hintWords("Arden reads the model list from the server.")
         : undefined;
     }
@@ -221,15 +196,15 @@ const ADDRESS_REFUSED: Record<
 
 function skipWords(skip: ChatEndpointSkip): string {
   switch (skip.reason) {
-    case CHAT_ENDPOINT_SKIP_REASON.noToolCalls:
+    case "no_tool_calls":
       return `${skip.id} cannot call tools.`;
-    case CHAT_ENDPOINT_SKIP_REASON.windowTooSmall:
+    case "window_too_small":
       return `${skip.id} has ${aWindow(skip.window)}.`;
-    case CHAT_ENDPOINT_SKIP_REASON.windowUnknown:
+    case "window_unknown":
       return `The server does not report the window of ${skip.id}.`;
-    case CHAT_ENDPOINT_SKIP_REASON.modelTaken:
+    case "model_taken":
       return `${skip.id} is already in Arden’s model list.`;
-    case CHAT_ENDPOINT_SKIP_REASON.wrongFormat:
+    case "wrong_format":
       return `The server does not describe ${skip.id} as llama.cpp does.`;
   }
 }
@@ -247,7 +222,7 @@ const modelCount = (count: number): string => `${count} ${count === 1 ? "model" 
 
 export function serverDetail(server: ChatModelEndpoint): string {
   const offered =
-    server.service === CHAT_ENDPOINT_SERVICE.llamaCpp
+    server.service === "llama.cpp"
       ? `${modelCount(server.models.length)} on ${server.host}.`
       : `${listWords(server.models.map((model) => model.id))} on ${server.host}.`;
   return server.skipped.length === 0
@@ -255,12 +230,7 @@ export function serverDetail(server: ChatModelEndpoint): string {
     : `${offered} ${server.skipped.length} cannot be used.`;
 }
 
-export const SERVER_HEALTH = {
-  works: "works",
-  unreachable: "unreachable",
-  keyRefused: "key_refused"
-} as const;
-export type ServerHealth = (typeof SERVER_HEALTH)[keyof typeof SERVER_HEALTH];
+export type ServerHealth = "works" | "unreachable" | "key_refused";
 
 export const serverHealth = (server: ChatModelEndpoint): ServerHealth =>
-  server.health.state === MODEL_ENDPOINT_HEALTH_STATE.works ? "works" : server.health.reason;
+  server.health.state === "works" ? "works" : server.health.reason;

@@ -12,13 +12,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
 import { peekChanges } from "@/domain/work/peekChanges";
-import {
-  WORK_PEEK_SHOWN,
-  helperRefreshKey,
-  peekHelpers,
-  stepState,
-  STEP_STATE
-} from "@/domain/work/workPeek";
+import { WORK_PEEK_SHOWN, helperRefreshKey, peekHelpers, stepState } from "@/domain/work/workPeek";
 import { useHelperSteps, useHelpersSteps } from "@/hooks/useHelperSteps";
 import { elapsedSince, useTimeTicker } from "@/hooks/useTimeTicker";
 import { ICON } from "@/lib/theme/icons";
@@ -42,18 +36,16 @@ import { ChangeRows, HelperRows, StepRows } from "./PeekRows";
 import { stepLabel } from "./stepLabel";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
-const PEEK_VIEW_KIND = { helper: "helper", first: "first", step: "step" } as const;
-
 type View =
-  | { readonly kind: typeof PEEK_VIEW_KIND.first }
-  | { readonly kind: typeof PEEK_VIEW_KIND.helper; readonly child: string }
+  | { readonly kind: "first" }
+  | { readonly kind: "helper"; readonly child: string }
   | {
-      readonly kind: typeof PEEK_VIEW_KIND.step;
+      readonly kind: "step";
       readonly id: string;
       readonly child: string | null;
     };
 
-const FIRST: View = { kind: PEEK_VIEW_KIND.first };
+const FIRST: View = { kind: "first" };
 
 export function WorkPeek(): React.JSX.Element | null {
   const peek = useStore((state) => state.workPeek);
@@ -97,11 +89,11 @@ function PeekTurn({
   const said = useWorkingStripText({ sessionId, runId });
   const stepLive = steps.some((item) => {
     const state = stepState(item);
-    return state === STEP_STATE.running || state === STEP_STATE.waiting;
+    return state === "running" || state === "waiting";
   });
   const live = running && !stepLive && helpers.working.length === 0 ? (said ?? null) : null;
-  const child = view.kind === PEEK_VIEW_KIND.first ? null : view.child;
-  const ownStep = view.kind === PEEK_VIEW_KIND.step && view.child === null ? view.id : null;
+  const child = view.kind === "first" ? null : view.child;
+  const ownStep = view.kind === "step" && view.child === null ? view.id : null;
   const stepTurnId = useStore((state) =>
     ownStep === null ? undefined : selectStepTurnId(state, ownStep)
   );
@@ -119,27 +111,25 @@ function PeekTurn({
   const changes = peekChanges([...steps, ...helperSteps]);
 
   const found =
-    view.kind === PEEK_VIEW_KIND.step
+    view.kind === "step"
       ? (view.child === null ? steps : helper.steps).find((item) => item.id === view.id)
       : undefined;
   let shown: View = view;
-  if (view.kind === PEEK_VIEW_KIND.step && found === undefined)
-    shown = view.child === null ? FIRST : { kind: PEEK_VIEW_KIND.helper, child: view.child };
+  if (view.kind === "step" && found === undefined)
+    shown = view.child === null ? FIRST : { kind: "helper", child: view.child };
   const toFirst = () => setView(FIRST);
   const openStep = (item: ActivityItem, from: string | null) =>
-    setView({ kind: PEEK_VIEW_KIND.step, id: item.id, child: from });
+    setView({ kind: "step", id: item.id, child: from });
 
   let head: ReactNode;
   let body: ReactNode;
-  if (shown.kind === PEEK_VIEW_KIND.step && found !== undefined) {
+  if (shown.kind === "step" && found !== undefined) {
     const from = shown.child;
     head = (
       <SurfaceHead
         back={
           <BackButton
-            onBack={
-              from === null ? toFirst : () => setView({ kind: PEEK_VIEW_KIND.helper, child: from })
-            }
+            onBack={from === null ? toFirst : () => setView({ kind: "helper", child: from })}
           />
         }
         title={stepLabel(found)}
@@ -150,7 +140,7 @@ function PeekTurn({
     if (from !== null)
       origin = helper.turnId === null ? null : { sessionId: from, turnId: helper.turnId };
     body = <StepBody key={found.id} item={found} origin={origin} />;
-  } else if (shown.kind === PEEK_VIEW_KIND.helper) {
+  } else if (shown.kind === "helper") {
     const from = shown.child;
     head = (
       <SurfaceHead
@@ -174,7 +164,7 @@ function PeekTurn({
     head = (
       <FirstHead
         turn={turn}
-        waiting={steps.some((item) => stepState(item) === STEP_STATE.waiting)}
+        waiting={steps.some((item) => stepState(item) === "waiting")}
         active={running || stepLive || helpers.working.length > 0}
       />
     );
@@ -202,7 +192,7 @@ function PeekTurn({
           working={helpers.working}
           finished={helpers.finished}
           onOpen={(row) => {
-            setView({ kind: PEEK_VIEW_KIND.helper, child: row.childSessionId });
+            setView({ kind: "helper", child: row.childSessionId });
           }}
         />
       </>

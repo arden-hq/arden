@@ -7,7 +7,6 @@ import { traceChatRowMeasurement } from "@/lib/dom/chatOpenPerformance";
 import type { ScrollEngine, ScrollWindowPort } from "@/lib/dom/scrollEngineTypes";
 import { chatRowHeights } from "@/features/chat/lib/chatRowHeights";
 import {
-  CHAT_WINDOW_OPENING_KIND,
   type ChatGapLadder,
   type ChatRowEdges,
   type ChatVirtualEntry,
@@ -111,9 +110,7 @@ export function useChatWindow({
             layout,
             heightPx: lastViewportPx ?? window.innerHeight,
             at:
-              opening.kind === CHAT_WINDOW_OPENING_KIND.row && opening.index < layout.keys.length
-                ? opening
-                : TAIL_OPENING
+              opening.kind === "row" && opening.index < layout.keys.length ? opening : TAIL_OPENING
           });
     return [...new Set([...base, ...pinned])].sort((left, right) => left - right);
   }, [drawnKeys, layout, opening, pinned]);

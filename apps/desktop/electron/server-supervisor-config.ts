@@ -9,21 +9,11 @@ import { resolveArdenDir } from "./vendor/std.cjs";
 
 export type { ProviderChange };
 
-export const SERVER_STATUS = {
-  stopped: "stopped",
-  starting: "starting",
-  ready: "ready",
-  restarting: "restarting",
-  draining: "draining",
-  failed: "failed"
-} as const;
-export type ServerStatus = (typeof SERVER_STATUS)[keyof typeof SERVER_STATUS];
+export type ServerStatus = "stopped" | "starting" | "ready" | "restarting" | "draining" | "failed";
 
-export const STOP_REASON = { quit: "quit", restart: "restart" } as const;
-export type StopReason = (typeof STOP_REASON)[keyof typeof STOP_REASON];
+export type StopReason = "quit" | "restart";
 
-export const SERVER_START_ERROR = { stopped: "stopped", startFailed: "start_failed" } as const;
-type ServerStartError = (typeof SERVER_START_ERROR)[keyof typeof SERVER_START_ERROR];
+type ServerStartError = "stopped" | "start_failed";
 
 export interface ServerState {
   status: ServerStatus;
@@ -86,11 +76,7 @@ export class ServerSupervisorError extends Error {
   readonly code: ServerStartError | (string & {});
 
   constructor(code: ServerStartError | (string & {})) {
-    super(
-      code === SERVER_START_ERROR.stopped
-        ? "Arden server start was stopped"
-        : "Arden server failed to start"
-    );
+    super(code === "stopped" ? "Arden server start was stopped" : "Arden server failed to start");
     this.name = "ServerSupervisorError";
     this.code = code;
   }

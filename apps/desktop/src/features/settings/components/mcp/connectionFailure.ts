@@ -1,13 +1,10 @@
 import type { McpServer } from "@arden-hq/protocol/mcp";
 import { serverDetailText } from "@/features/settings/lib/mcpSetup";
-import { MCP_CONNECTION_STATUS } from "@/lib/protocolValues/mcp";
 
 const GENERIC_CONNECTION_FAILURE = "Couldn’t connect. Try again in a moment.";
 
 export function connectionFailure(servers: ReadonlyArray<McpServer>): string | null {
-  const failed = servers.find(
-    (server) => server.enabled && server.status === MCP_CONNECTION_STATUS.failed
-  );
+  const failed = servers.find((server) => server.enabled && server.status === "failed");
   return failed === undefined ? null : (serverDetailText(failed) ?? null);
 }
 

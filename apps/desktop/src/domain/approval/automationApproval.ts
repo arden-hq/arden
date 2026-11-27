@@ -10,18 +10,8 @@ import { type CallArguments } from "@/domain/approval/approvalEdits";
 import { isRecord, sameJson } from "@arden-hq/std/json";
 import { decodeJsonText } from "@/lib/data/jsonText";
 import { formatDayClock } from "@arden-hq/std/time";
-import { AUTOMATION_EVENT_TYPE, AUTOMATION_TRIGGER_TYPE } from "@/lib/protocolValues/automations";
 
-const AUTOMATION_CARD_ROW = {
-  name: "name",
-  prompt: "prompt",
-  reports: "reports",
-  model: "model",
-  mode: "mode",
-  when: "when"
-} as const;
-
-export type AutomationCardRow = (typeof AUTOMATION_CARD_ROW)[keyof typeof AUTOMATION_CARD_ROW];
+export type AutomationCardRow = "name" | "prompt" | "reports" | "model" | "mode" | "when";
 
 export const AUTOMATION_CARD_ROWS = {
   name: ["name"],
@@ -34,31 +24,25 @@ export const AUTOMATION_CARD_ROWS = {
 
 export const LEAD_CHOICES: ReadonlyArray<number> = [0, 15, 30, 60, 120];
 
-export const DESTINATION_KIND = {
-  chat: "chat",
-  own: "own",
-  current: "current"
-} as const;
-
 export type Destination =
-  | { readonly kind: typeof DESTINATION_KIND.current }
-  | { readonly kind: typeof DESTINATION_KIND.own }
-  | { readonly kind: typeof DESTINATION_KIND.chat; readonly ref: string };
+  | { readonly kind: "current" }
+  | { readonly kind: "own" }
+  | { readonly kind: "chat"; readonly ref: string };
 
 export function destinationOf(args: CallArguments): Destination {
   const ref = args["chat_ref"];
   if (typeof ref === "string") return { kind: "chat", ref };
-  return args["chat"] === DESTINATION_KIND.current ? { kind: "current" } : { kind: "own" };
+  return args["chat"] === "current" ? { kind: "current" } : { kind: "own" };
 }
 
 export function withDestination(args: CallArguments, destination: Destination): CallArguments {
   const { chat: _chat, chat_ref: _ref, approval_mode: mode, ...rest } = args;
   switch (destination.kind) {
-    case DESTINATION_KIND.current:
+    case "current":
       return { ...rest, chat: "current" };
-    case DESTINATION_KIND.own:
+    case "own":
       return { ...rest, chat: "own", ...(mode === undefined ? {} : { approval_mode: mode }) };
-    case DESTINATION_KIND.chat:
+    case "chat":
       return { ...rest, chat_ref: destination.ref };
   }
 }
@@ -84,7 +68,7 @@ export function cardTriggers(
   return raw;
 }
 
-const TRIGGER_TYPES: ReadonlySet<string> = new Set(Object.values(AUTOMATION_TRIGGER_TYPE));
+const TRIGGER_TYPES: ReadonlySet<string> = new Set(["event", "idle", "count", "time"]);
 
 function isTriggerSpecJson(value: unknown): value is AutomationTriggerSpec {
   return isRecord(value) && typeof value["type"] === "string" && TRIGGER_TYPES.has(value["type"]);
@@ -134,7 +118,7 @@ export function resetRow(
   current: CallArguments
 ): CallArguments {
   const fields: ReadonlyArray<string> =
-    row === AUTOMATION_CARD_ROW.reports
+    row === "reports"
       ? [...AUTOMATION_CARD_ROWS.reports, "approval_mode"]
       : AUTOMATION_CARD_ROWS[row];
   const next: Record<string, JsonValue> = { ...current };
@@ -163,8 +147,7 @@ function loneEventTrigger(args: CallArguments): Readonly<Record<string, JsonValu
   if (!Array.isArray(triggers) || triggers.length !== 1) return undefined;
   const [trigger] = triggers;
   if (typeof trigger !== "object" || trigger === null || Array.isArray(trigger)) return undefined;
-  return trigger["type"] === AUTOMATION_TRIGGER_TYPE.event &&
-    trigger["event_type"] === AUTOMATION_EVENT_TYPE.eventApproaching
+  return trigger["type"] === "event" && trigger["event_type"] === "event_approaching"
     ? trigger
     : undefined;
 }

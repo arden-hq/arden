@@ -1,6 +1,5 @@
 const { errorText, isRecord } = require("./unknown.cjs");
 const { cutText } = require("./vendor/std.cjs");
-const { DAEMON_MESSAGE_TYPE } = require("./daemon-message-values.cjs");
 
 const STARTUP_PHASE = Object.freeze({
   schemaConversionStarted: "schema_conversion_started",
@@ -53,7 +52,7 @@ function loadOperationalDecoder() {
 
 /** @param {unknown} message */
 function isOperationalFrame(message) {
-  return isRecord(message) && message.type === DAEMON_MESSAGE_TYPE.operationalEvent;
+  return isRecord(message) && message.type === "operational_event";
 }
 
 /** @param {unknown} cause */
@@ -83,7 +82,7 @@ function operationalEventKey(event) {
 function daemonCredentialRequest(message) {
   if (
     !isRecord(message) ||
-    message.type !== DAEMON_MESSAGE_TYPE.credentialRequest ||
+    message.type !== "credential_request" ||
     typeof message.requestId !== "string" ||
     !/^[A-Za-z0-9_-]{1,128}$/.test(message.requestId) ||
     typeof message.forceRefresh !== "boolean"
@@ -94,11 +93,7 @@ function daemonCredentialRequest(message) {
 
 /** @param {unknown} message @returns {boolean | null} */
 function daemonKeepAwake(message) {
-  if (
-    !isRecord(message) ||
-    message.type !== DAEMON_MESSAGE_TYPE.keepAwake ||
-    typeof message.hold !== "boolean"
-  )
+  if (!isRecord(message) || message.type !== "keep_awake" || typeof message.hold !== "boolean")
     return null;
   return message.hold;
 }
@@ -108,7 +103,7 @@ function daemonKeepAwake(message) {
  * @returns {string | null}
  */
 function daemonLoginPath(message) {
-  if (!isRecord(message) || message.type !== DAEMON_MESSAGE_TYPE.loginPath) return null;
+  if (!isRecord(message) || message.type !== "login_path") return null;
   const { path } = message;
   if (typeof path !== "string" || path.length < 1 || path.length > 16_384) return null;
   if (/[\0\r\n]/.test(path)) return null;
@@ -131,7 +126,7 @@ function deliverHostSignal(message, { onKeepAwake, onLoginPath }) {
 function daemonStartupPhase(message) {
   if (
     !isRecord(message) ||
-    message.type !== DAEMON_MESSAGE_TYPE.startupPhase ||
+    message.type !== "startup_phase" ||
     typeof message.phase !== "string" ||
     !STARTUP_PHASES.has(message.phase) ||
     typeof message.elapsedMs !== "number" ||
@@ -180,12 +175,8 @@ function daemonProviderChange(message) {
     !PROVIDER_ROUTE.test(message.route)
   )
     return null;
-  if (message.type === DAEMON_MESSAGE_TYPE.providerChanged)
-    return { ok: true, route: message.route };
-  if (
-    message.type === DAEMON_MESSAGE_TYPE.providerChangeFailed &&
-    typeof message.detail === "string"
-  )
+  if (message.type === "provider_changed") return { ok: true, route: message.route };
+  if (message.type === "provider_change_failed" && typeof message.detail === "string")
     return { ok: false, route: message.route, detail: decodeFailureDetail(message.detail) };
   return null;
 }

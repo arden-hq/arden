@@ -6,14 +6,13 @@ import clsx from "clsx";
 import { ICON } from "@/lib/theme/icons";
 import { EASE_OUT, MOTION } from "@/lib/motion/tokens";
 
-const SAVE_STATE = { idle: "idle", saving: "saving", saved: "saved" } as const;
-type SaveState = (typeof SAVE_STATE)[keyof typeof SAVE_STATE];
-type ShownSaveState = Exclude<SaveState, typeof SAVE_STATE.idle>;
+type SaveState = "idle" | "saving" | "saved";
+type ShownSaveState = Exclude<SaveState, "idle">;
 
-const WIDTH_SIZER_STATES: readonly ShownSaveState[] = [SAVE_STATE.saving, SAVE_STATE.saved];
+const WIDTH_SIZER_STATES: readonly ShownSaveState[] = ["saving", "saved"];
 
 const label = (state: ShownSaveState) =>
-  state === SAVE_STATE.saving ? (
+  state === "saving" ? (
     <Stack row nowrap gap="xs">
       <Spinner size={ICON.XS} />
       Saving…
@@ -34,8 +33,8 @@ export function SaveStatus({
   saved: boolean;
   className?: string;
 }): React.JSX.Element {
-  const settledState: SaveState = saved ? SAVE_STATE.saved : SAVE_STATE.idle;
-  const state: SaveState = busy ? SAVE_STATE.saving : settledState;
+  const settledState: SaveState = saved ? "saved" : "idle";
+  const state: SaveState = busy ? "saving" : settledState;
   const CELL = "col-start-1 row-start-1 inline-flex items-center whitespace-nowrap";
   return (
     <div
@@ -48,7 +47,7 @@ export function SaveStatus({
         </span>
       ))}
       <AnimatePresence mode="wait" initial={false}>
-        {state !== SAVE_STATE.idle && (
+        {state !== "idle" && (
           <motion.span
             key={state}
             className={clsx(CELL, "tabular-nums")}

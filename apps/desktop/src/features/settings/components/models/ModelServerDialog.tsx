@@ -24,15 +24,9 @@ import {
   serverFormWords,
   serverKeepsKey,
   withServerService,
-  type ServerForm,
-  SERVER_CHECK_KIND,
-  READ_FORM_KIND
+  type ServerForm
 } from "@/features/settings/lib/modelServers";
 import { userErrorText } from "@/lib/format/userErrorText";
-import {
-  CHAT_ENDPOINT_SAVE_RESULT,
-  CHAT_ENDPOINT_SERVICE
-} from "@/lib/protocolValues/model-endpoints";
 
 export function ModelServerDialog({
   open,
@@ -54,9 +48,7 @@ export function ModelServerDialog({
   const [serviceSwitched, setServiceSwitched] = useState(false);
   const latestAsk = useRef(0);
   const read = readServerForm(form, saved);
-  const checking =
-    form.check.kind === SERVER_CHECK_KIND.checking ||
-    form.check.kind === SERVER_CHECK_KIND.removing;
+  const checking = form.check.kind === "checking" || form.check.kind === "removing";
   const cancel = () => {
     latestAsk.current += 1;
     onClose();
@@ -68,7 +60,7 @@ export function ModelServerDialog({
   };
 
   const save = () => {
-    if (read.kind !== READ_FORM_KIND.draft || checking) return;
+    if (read.kind !== "draft" || checking) return;
     const { draft } = read;
     const ask = ++latestAsk.current;
     const typed = form;
@@ -78,7 +70,7 @@ export function ModelServerDialog({
     };
     (saved === undefined ? addModelServerApi(draft) : replaceModelServerApi(saved.id, draft)).then(
       (result) => {
-        if (result.result === CHAT_ENDPOINT_SAVE_RESULT.saved) {
+        if (result.result === "saved") {
           onChanged();
           if (latestAsk.current === ask) onSaved();
           return;
@@ -133,7 +125,7 @@ export function ModelServerDialog({
             variant="primary"
             type="submit"
             form={formId}
-            disabled={read.kind !== READ_FORM_KIND.draft || checking}
+            disabled={read.kind !== "draft" || checking}
           >
             Check and save
           </Button>
@@ -160,7 +152,7 @@ export function ModelServerDialog({
             setForm(withServerService(service, saved));
           }}
         />
-        {form.service !== CHAT_ENDPOINT_SERVICE.openrouter && (
+        {form.service !== "openrouter" && (
           <Input
             label="Address"
             size="sm"
@@ -171,13 +163,13 @@ export function ModelServerDialog({
             onChange={(event) => edit({ address: event.currentTarget.value })}
           />
         )}
-        {form.service !== CHAT_ENDPOINT_SERVICE.llamaCpp && (
+        {form.service !== "llama.cpp" && (
           <>
             <KeyField
-              autoFocus={!serviceSwitched && form.service === CHAT_ENDPOINT_SERVICE.openrouter}
+              autoFocus={!serviceSwitched && form.service === "openrouter"}
               value={form.key}
               keeps={serverKeepsKey(form, saved)}
-              optional={form.service === CHAT_ENDPOINT_SERVICE.custom}
+              optional={form.service === "custom"}
               onChange={(key) => edit({ key })}
             />
             <Input

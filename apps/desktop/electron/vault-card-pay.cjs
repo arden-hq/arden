@@ -1,5 +1,4 @@
 const { cardTitle, isLoopbackHost, readAmount } = require("./vendor/std.cjs");
-const { URL_PROTOCOL } = require("./http-values.cjs");
 const { isStdReadOk } = require("./std-values.cjs");
 
 const TOUCH_ID_STANDIN = Object.freeze({ approve: "approve", deny: "deny" });
@@ -14,10 +13,8 @@ function secureOrigin(value) {
   if (typeof value !== "string" || !URL.canParse(value)) return undefined;
   const url = new URL(value);
   if (url.origin !== value) return undefined;
-  if (url.protocol === URL_PROTOCOL.https) return url.origin;
-  return url.protocol === URL_PROTOCOL.http && isLoopbackHost(url.hostname)
-    ? url.origin
-    : undefined;
+  if (url.protocol === "https:") return url.origin;
+  return url.protocol === "http:" && isLoopbackHost(url.hostname) ? url.origin : undefined;
 }
 
 /**

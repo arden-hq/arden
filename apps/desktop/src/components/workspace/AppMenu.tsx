@@ -30,7 +30,6 @@ import { BlurSwap } from "@/components/ui/BlurSwap";
 import { actOnUpdate, useUpdateState } from "@/lib/desktop/appUpdate";
 import { useReleaseHistory } from "@/lib/desktop/releaseHistory";
 import { StatusMark } from "@/components/ui/StatusMark";
-import { UPDATE_ROW_ICON, UPDATE_STATE_KIND } from "@/lib/desktop/bridgeValues";
 import { SIDEBAR_DOCK_SIDE, THEME_CHOICE } from "@/stores/pref-types";
 
 const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = {
@@ -67,7 +66,7 @@ export function AppMenu({
   const isDark = useIsDark();
   const { state: updateState, row: update } = useUpdateState();
   const readyLine =
-    updateState.kind === UPDATE_STATE_KIND.ready
+    updateState.kind === "ready"
       ? `Arden ${updateState.version} is ready. Restart to update`
       : undefined;
 
@@ -138,7 +137,7 @@ export function AppMenu({
             tabIndex={-1}
             className="app-menu__update"
             data-attention={update.attention || undefined}
-            data-tone={update.icon === UPDATE_ROW_ICON.alert ? "danger" : undefined}
+            data-tone={update.icon === "alert" ? "danger" : undefined}
             leading={
               <span className="app-menu__update-icon">
                 <DynamicIconSwap swapKey={update.icon}>

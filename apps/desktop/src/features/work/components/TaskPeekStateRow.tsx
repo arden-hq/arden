@@ -17,13 +17,11 @@ import { formatRelativePast } from "@/lib/format/format";
 import {
   STATE_LABEL,
   WAIT_TITLE,
-  WORK_STATE,
   stateTone,
   waitOf,
   type WorkState
 } from "@/domain/work/workState";
 import { stopKindOf, stopLabel, taskRunning } from "./taskPeekText";
-import { SPACE_TASK_OWNER } from "@/lib/protocolValues/spaces";
 import { TaskStateBar, TaskStateMark } from "@/components/layout/TaskStateBar";
 import { TaskPeekMenu } from "./TaskPeekMenu";
 
@@ -64,7 +62,7 @@ export function TaskPeekStateRow({
   live: ReactNode;
   rule: boolean;
 }): React.JSX.Element {
-  const wait = state === WORK_STATE.needsYou ? "you" : waitOf(item);
+  const wait = state === "needs_you" ? "you" : waitOf(item);
   const stopKind = stopKindOf(item);
   const retryScheduled = item.next_attempt.kind === TASK_NEXT_ATTEMPT.at;
   const finishedAt =
@@ -81,7 +79,7 @@ export function TaskPeekStateRow({
       badge={
         wait ? (
           <Badge tone="warn" size="lg" icon={<TaskStateMark />}>
-            {state === WORK_STATE.needsYou ? STATE_LABEL.needs_you : WAIT_TITLE[wait]}
+            {state === "needs_you" ? STATE_LABEL.needs_you : WAIT_TITLE[wait]}
             <small>{formatRelativePast(item.updated_at)}</small>
           </Badge>
         ) : (
@@ -97,7 +95,7 @@ export function TaskPeekStateRow({
         )
       }
     >
-      {state === WORK_STATE.onHold && item.hold.kind === TASK_HOLD.held && !asking && (
+      {state === "on_hold" && item.hold.kind === TASK_HOLD.held && !asking && (
         <Button
           size="sm"
           variant="ghost"
@@ -109,7 +107,7 @@ export function TaskPeekStateRow({
           Resume Task
         </Button>
       )}
-      {state === WORK_STATE.stopped && item.owner === SPACE_TASK_OWNER.worker && !asking && (
+      {state === "stopped" && item.owner === "worker" && !asking && (
         <Button
           size="sm"
           variant="ghost"

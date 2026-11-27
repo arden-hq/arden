@@ -1,15 +1,12 @@
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 
-export const INSPECTOR_PANE = { links: "links", activity: "activity" } as const;
-export type MemoryInspectorPane = (typeof INSPECTOR_PANE)[keyof typeof INSPECTOR_PANE];
+export type MemoryInspectorPane = "links" | "activity";
 
 const PANE_STORAGE_KEY = "arden.desktop.memory.ctxPane";
 
 export function loadMemoryInspectorPane(): MemoryInspectorPane {
   const value = readStoredText(PANE_STORAGE_KEY);
-  return value === INSPECTOR_PANE.links || value === INSPECTOR_PANE.activity
-    ? value
-    : INSPECTOR_PANE.links;
+  return value === "links" || value === "activity" ? value : "links";
 }
 
 export function persistMemoryInspectorPane(value: MemoryInspectorPane): void {

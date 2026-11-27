@@ -7,7 +7,6 @@ import { ICON } from "@/lib/theme/icons";
 import { NestedViewLayers } from "./NestedViewLayers";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { useMirror } from "@/lib/react/useMirror";
-import { KEY } from "@/lib/dom/keys";
 
 export interface NestedView {
   readonly id: string;
@@ -45,7 +44,7 @@ export function NestedViews({
       for (const opener of rootRef.current?.querySelectorAll<HTMLElement>("[data-nested-opener]") ??
         []) {
         if (opener.dataset["nestedOpener"] === leaving) {
-          opener.focus({ preventScroll: kind === NESTED_VIEWS_KIND.peek });
+          opener.focus({ preventScroll: kind === "peek" });
           break;
         }
       }
@@ -77,7 +76,7 @@ export function NestedViews({
       data-reduced={reducedMotion ? "" : undefined}
       data-escape-scope={depth > 0 ? "" : undefined}
       onKeyDown={(event) => {
-        if (event.key !== KEY.escape || depth === 0) return;
+        if (event.key !== "Escape" || depth === 0) return;
         event.stopPropagation();
         event.preventDefault();
         back();
@@ -118,5 +117,4 @@ export function NestedViews({
   );
 }
 
-const NESTED_VIEWS_KIND = { menu: "menu", peek: "peek" } as const;
-type NestedViewsKind = (typeof NESTED_VIEWS_KIND)[keyof typeof NESTED_VIEWS_KIND];
+type NestedViewsKind = "menu" | "peek";

@@ -3,11 +3,7 @@ const path = require("node:path");
 const { isRecord } = require("./unknown.cjs");
 const { isMissingFile } = require("./errno-values.cjs");
 const { parseJsonText } = require("./api-response.cjs");
-const {
-  CLIENT_IMPORT_FAILURE,
-  CLIENT_IMPORT_STATUS,
-  OAUTH_CLIENT_FIELDS
-} = require("./oauth-client-values.cjs");
+const OAUTH_CLIENT_FIELDS = Object.freeze(["clientId", "clientSecret"]);
 
 const GOOGLE_CLIENT_CONFIGURED_STATUS = Object.freeze({
   configured: "configured",
@@ -86,7 +82,7 @@ async function loadGoogleOAuthClient({ isPackaged, resourcesPath, appRoot }) {
  */
 async function importGoogleOAuthClient({ chooseFile, decodeClient, configure }) {
   const filename = await chooseFile();
-  if (filename === undefined) return { status: CLIENT_IMPORT_STATUS.cancelled };
+  if (filename === undefined) return { status: "cancelled" };
   /** @type {{ clientId: string, clientSecret: string }} */
   let client;
   try {
@@ -99,8 +95,7 @@ async function importGoogleOAuthClient({ chooseFile, decodeClient, configure }) 
         if (chunk.bytesRead === 0) break;
         bytesRead += chunk.bytesRead;
       }
-      if (bytesRead > 65_536)
-        return { status: CLIENT_IMPORT_STATUS.failed, reason: CLIENT_IMPORT_FAILURE.invalidFile };
+      if (bytesRead > 65_536) return { status: "failed", reason: "invalid_file" };
       const downloaded = decodeClient(
         parseJsonText(buffer.subarray(0, bytesRead).toString("utf8"))
       );
@@ -112,15 +107,15 @@ async function importGoogleOAuthClient({ chooseFile, decodeClient, configure }) 
       await file.close();
     }
   } catch {
-    return { status: CLIENT_IMPORT_STATUS.failed, reason: CLIENT_IMPORT_FAILURE.invalidFile };
+    return { status: "failed", reason: "invalid_file" };
   }
   try {
     const receipt = await configure(client);
     if (receipt.status === GOOGLE_CLIENT_CONFIGURED_STATUS.blocked)
-      return { status: CLIENT_IMPORT_STATUS.failed, reason: receipt.reason };
-    return { status: CLIENT_IMPORT_STATUS.configured };
+      return { status: "failed", reason: receipt.reason };
+    return { status: "configured" };
   } catch {
-    return { status: CLIENT_IMPORT_STATUS.failed, reason: CLIENT_IMPORT_FAILURE.storage };
+    return { status: "failed", reason: "storage" };
   }
 }
 

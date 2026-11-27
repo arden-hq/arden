@@ -4,7 +4,6 @@ import { RichTextField } from "@/components/ui/RichTextField";
 import { useMergedRef } from "@/hooks/useMergedRef";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
 import { readPlainText } from "@/lib/dom/plainText";
-import { INPUT_EVENT_TYPE } from "@/lib/dom/inputEventType";
 
 export function PlainTextField({
   ref,
@@ -44,7 +43,7 @@ export function PlainTextField({
           event.preventDefault();
           return;
         }
-        if (event.nativeEvent.inputType === INPUT_EVENT_TYPE.insertParagraph) {
+        if (event.nativeEvent.inputType === "insertParagraph") {
           event.preventDefault();
           document.execCommand("insertLineBreak");
         }

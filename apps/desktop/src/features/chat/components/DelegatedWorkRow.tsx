@@ -2,11 +2,7 @@ import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { toggleWorkPeek } from "@/actions/workPeek";
 import { useStore } from "@/stores";
 import { selectLatestTurnId } from "@/stores/work-peek";
-import {
-  delegatedWorkState,
-  selectAgentActivityRows,
-  DELEGATED_WORK_STATE
-} from "@/stores/background-agent-domain";
+import { delegatedWorkState, selectAgentActivityRows } from "@/stores/background-agent-domain";
 import { LiveTraceRowView } from "@/features/chat/components/LiveTraceRow";
 
 export function DelegatedWorkRow({
@@ -23,10 +19,7 @@ export function DelegatedWorkRow({
     sessionId,
     runId: null,
     live: {
-      control:
-        status === undefined || status === DELEGATED_WORK_STATE.running
-          ? { kind: "none" }
-          : { kind: status },
+      control: status === undefined || status === "running" ? { kind: "none" } : { kind: status },
       work: "tool",
       reading: false,
       call: null,

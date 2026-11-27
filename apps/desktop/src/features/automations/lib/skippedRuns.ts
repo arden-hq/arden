@@ -1,5 +1,3 @@
-import { RUN_STATUS, RUN_WITH_EVENT_KIND } from "@/domain/automation/automationKinds";
-import type { ValueTable } from "@/lib/valueTable";
 import {
   AUTOMATION_EVENT_LINK,
   type AutomationEventType,
@@ -8,19 +6,15 @@ import {
   type AutomationSkippedEvent,
   type SkippedAutomationRun
 } from "@arden-hq/protocol/automations";
-import { AUTOMATION_RUN_SKIP_BACKEND } from "@/lib/protocolValues/automations";
 
 type SkippedRun = SkippedAutomationRun;
 
 function isSkipped(run: AutomationRun): run is SkippedRun {
-  return run.status === RUN_STATUS.skipped;
+  return run.status === "skipped";
 }
 
 export function isRunWithEventStarted(skip: AutomationRunSkip): boolean {
-  return (
-    skip.run_with_event.kind === RUN_WITH_EVENT_KIND.queued ||
-    skip.run_with_event.kind === RUN_WITH_EVENT_KIND.started
-  );
+  return skip.run_with_event.kind === "queued" || skip.run_with_event.kind === "started";
 }
 
 export type LedgerEntry =
@@ -30,8 +24,6 @@ export type LedgerEntry =
       readonly key: string;
       readonly runs: readonly [SkippedRun, SkippedRun, ...SkippedRun[]];
     };
-
-export const LEDGER_ENTRY_KIND: ValueTable<LedgerEntry["kind"]> = { run: "run", skips: "skips" };
 
 export function foldSkips(runs: readonly AutomationRun[]): LedgerEntry[] {
   const entries: LedgerEntry[] = [];
@@ -78,15 +70,13 @@ export function skippedEventWords(event: AutomationSkippedEvent): {
   return { subject: event.title, predicate: EVENT_PREDICATE[event.event_type] };
 }
 
-export const SKIP_ACTION = {
-  runWithEvent: "run_with_event",
-  openRun: "open_run",
-  openChat: "open_chat",
-  openPage: "open_page",
-  openTask: "open_task",
-  openItem: "open_item"
-} as const;
-export type SkipAction = (typeof SKIP_ACTION)[keyof typeof SKIP_ACTION];
+export type SkipAction =
+  | "run_with_event"
+  | "open_run"
+  | "open_chat"
+  | "open_page"
+  | "open_task"
+  | "open_item";
 
 export function skipActions(skip: AutomationRunSkip): SkipAction[] {
   const run = ranActions(skip.run_with_event);
@@ -108,12 +98,12 @@ export function skipActions(skip: AutomationRunSkip): SkipAction[] {
 
 function ranActions(runWithEvent: AutomationRunSkip["run_with_event"]): SkipAction[] {
   switch (runWithEvent.kind) {
-    case RUN_WITH_EVENT_KIND.notAsked:
-    case RUN_WITH_EVENT_KIND.cancelled:
+    case "not_asked":
+    case "cancelled":
       return ["run_with_event"];
-    case RUN_WITH_EVENT_KIND.queued:
+    case "queued":
       return [];
-    case RUN_WITH_EVENT_KIND.started:
+    case "started":
       return ["open_run"];
   }
 }
@@ -122,7 +112,7 @@ export function checkedBy(
   backend: string,
   localModels: ReadonlyArray<{ readonly id: string; readonly name: string }>
 ): string {
-  if (backend === AUTOMATION_RUN_SKIP_BACKEND.llm) return "the Helper";
-  if (backend === AUTOMATION_RUN_SKIP_BACKEND.endpoint) return "your endpoint";
+  if (backend === "llm") return "the Helper";
+  if (backend === "endpoint") return "your endpoint";
   return localModels.find((model) => model.id === backend)?.name ?? "the decision model";
 }

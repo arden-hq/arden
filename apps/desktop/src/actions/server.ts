@@ -11,7 +11,6 @@ import {
 } from "@arden-hq/protocol/models";
 import { patchModelSettings, resetModelSettings } from "@/api/settings";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
-import { MODEL_RESET_SCOPE } from "@/lib/protocolValues/models";
 
 interface ConfigPatch {
   readonly owner: "models";
@@ -139,7 +138,7 @@ function previousModelScope(
   scope: ModelResetScope,
   current: ModelSettingsResponse
 ): ModelSettingsPatch {
-  if (scope === MODEL_RESET_SCOPE.roles)
+  if (scope === "roles")
     return Object.values(MODEL_ROLE).flatMap((role): ModelSettingsPatch => {
       const assignment = current.roles[role];
       return [

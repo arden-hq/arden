@@ -1,14 +1,7 @@
 import { liveTurnPhase } from "@/features/chat/lib/liveTurnPhase";
 import { ActivityLane } from "@/features/chat/components/ActivityLane";
-import {
-  CHAT_WINDOW_SEGMENT_KIND,
-  TAIL_OPENING,
-  chatTurnRows
-} from "@/features/chat/lib/chatVirtualizer";
-import {
-  useChatEntryDestination,
-  CHAT_ENTRY_DESTINATION_KIND
-} from "@/features/chat/hooks/useChatEntryDestination";
+import { TAIL_OPENING, chatTurnRows } from "@/features/chat/lib/chatVirtualizer";
+import { useChatEntryDestination } from "@/features/chat/hooks/useChatEntryDestination";
 import { abandonMessageJump, jumpToLatest } from "@/actions/messageJump";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { recordRender } from "@/lib/dom/devRenderCounts";
@@ -21,10 +14,7 @@ import { useStore } from "@/stores";
 import { selectCurrentSessionRunning } from "@/stores/run-lifecycle";
 import { messageSegmentKey } from "@/domain/chat/messageSegments";
 import { createSenderRunsSelector } from "@/domain/chat/senderRuns";
-import {
-  firstMessageIdInSourceFocus,
-  MESSAGE_SOURCE_FOCUS_PHASE
-} from "@/domain/chat/messageSourceFocus";
+import { firstMessageIdInSourceFocus } from "@/domain/chat/messageSourceFocus";
 import { loadNewerHistory, loadOlderHistory } from "@/actions/history";
 import { ForkedFromRow } from "@/features/chat/components/ForkedFromRow";
 import { ThreadFromRow } from "@/features/chat/components/ThreadFromRow";
@@ -72,13 +62,11 @@ import { useChatOpenPaint } from "@/features/chat/hooks/useChatOpenPaint";
 import { useSessionSyncFailed } from "@/session-sync/useSessionSync";
 import { countOf } from "@arden-hq/std/count";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { CHAT_BOTTOM_READER, readChatBottom } from "@/features/chat/lib/chatBottom";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useUnreadCount } from "@/features/chat/hooks/useUnreadCount";
 import { useChatSegments } from "@/features/chat/hooks/useChatSegments";
-import { DRAWN_PLACE_KIND } from "@/lib/navigation/chatLanding";
 import { CHAT_ENTRY_PLACING } from "@/lib/dom/chatOpenPerformance";
 
 const NO_LANDING: Landing = { kind: "none" };
@@ -222,7 +210,7 @@ export function Messages(): React.JSX.Element {
       ? continuity.newLineBefore
       : null;
   const hostSegmentIndex =
-    host !== null && host.place.kind === DRAWN_PLACE_KIND.segment
+    host !== null && host.place.kind === "segment"
       ? (segmentIndexByTurn.get(host.place.turnKey) ?? -1)
       : -1;
   const lastIndex = runs.length - 1;
@@ -258,28 +246,26 @@ export function Messages(): React.JSX.Element {
     engine,
     pinnedKey: running && activeTurnIndex >= 0 ? runs[activeTurnIndex]?.key : undefined,
     opening:
-      entryDestination.kind === CHAT_ENTRY_DESTINATION_KIND.target &&
-      entryDestination.index !== undefined
+      entryDestination.kind === "target" && entryDestination.index !== undefined
         ? { kind: "row", index: entryDestination.index }
         : TAIL_OPENING
   });
   const waitsForData =
     !sessionReady ||
-    entryDestination.kind === CHAT_ENTRY_DESTINATION_KIND.pending ||
-    entryDestination.kind === CHAT_ENTRY_DESTINATION_KIND.navigationLoading;
+    entryDestination.kind === "pending" ||
+    entryDestination.kind === "navigation-loading";
   const [opened, setOpened] = useState(false);
   if (!opened && !waitsForData) setOpened(true);
   const transcriptSlot = useLoadingSlot(currentSessionId !== null && !syncFailed && !opened);
   const entryKeyRef = useRef<string | undefined>(undefined);
   useAfterLayout(() => {
     if (entryKeyRef.current !== undefined || waitsForData) return;
-    if (entryDestination.kind === CHAT_ENTRY_DESTINATION_KIND.navigationPending) {
+    if (entryDestination.kind === "navigation-pending") {
       entryDestination.onAbandon();
       return;
     }
-    entryKeyRef.current =
-      entryDestination.kind === CHAT_ENTRY_DESTINATION_KIND.target ? entryDestination.key : "";
-    if (entryDestination.kind !== CHAT_ENTRY_DESTINATION_KIND.target) return;
+    entryKeyRef.current = entryDestination.kind === "target" ? entryDestination.key : "";
+    if (entryDestination.kind !== "target") return;
     engine.land({
       ...entryDestination.land,
       motion: "instant",
@@ -361,7 +347,7 @@ export function Messages(): React.JSX.Element {
       entryKeyRef.current === undefined ||
       !sourceFocus ||
       sourceFocus.sessionId !== currentSessionId ||
-      sourceFocus.phase !== MESSAGE_SOURCE_FOCUS_PHASE.ready ||
+      sourceFocus.phase !== "ready" ||
       entryKeyRef.current === `source:${sourceFocus.nonce}`
     )
       return;
@@ -412,7 +398,7 @@ export function Messages(): React.JSX.Element {
         ref={attachScroller}
         onScroll={handleScroll}
         data-entry={placed || currentSessionId === null ? undefined : CHAT_ENTRY_PLACING}
-        look={EDGE_SCROLL_LOOK.transcript}
+        look="transcript"
       >
         <ActivityLane
           ref={attachContent}
@@ -443,13 +429,13 @@ export function Messages(): React.JSX.Element {
             {sessionReady && !historyPaging.hasMoreBefore && <ThreadFromRow />}
             {sessionReady && <ChatHeadAsks />}
             {sessionReady && <ChatProposals at={PROPOSALS_HEAD} />}
-            {sessionReady && host?.place.kind === DRAWN_PLACE_KIND.head && (
+            {sessionReady && host?.place.kind === "head" && (
               <NewLine label={continuity.newLineLabel} />
             )}
             {sessionReady && (
               <div ref={attachWindow} className="flex flex-col">
                 {windowSegments.map((segment) =>
-                  segment.kind === CHAT_WINDOW_SEGMENT_KIND.spacer ? (
+                  segment.kind === "spacer" ? (
                     <div
                       key={segment.key}
                       aria-hidden

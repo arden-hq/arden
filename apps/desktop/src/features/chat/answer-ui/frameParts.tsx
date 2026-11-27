@@ -13,7 +13,6 @@ import { VisualizationAction } from "@/features/chat/components/Visualization";
 import {
   useVisualizationFrame,
   VISUALIZATION_FRAME_SRC,
-  FRAME_EVENT_KIND,
   BRIDGE_METHOD
 } from "@/features/chat/hooks/useVisualizationFrame";
 import {
@@ -34,8 +33,7 @@ import { downloadText } from "@/lib/dom/sessionExport";
 import { cutText, foldSpace } from "@arden-hq/std/text";
 import { useMirror } from "@/lib/react/useMirror";
 
-const SPEC_KIND = { chart: "chart", diagram: "diagram" } as const;
-type SpecKind = (typeof SPEC_KIND)[keyof typeof SPEC_KIND];
+type SpecKind = "chart" | "diagram";
 
 const NO_LIBRARIES: readonly VisualizationLibrary[] = [];
 
@@ -92,7 +90,7 @@ function SpecFrame({
   const streaming = useIsStreaming();
   const srcdoc = useSrcdoc(SPEC_HOSTS[kind], NO_LIBRARIES);
   const checked = useMemo(
-    () => (kind === SPEC_KIND.chart ? ChartSpec.safeParse(spec) : DiagramSpec.safeParse(spec)),
+    () => (kind === "chart" ? ChartSpec.safeParse(spec) : DiagramSpec.safeParse(spec)),
     [kind, spec]
   );
   const shown = streaming || !checked.success ? undefined : checked.data;
@@ -104,9 +102,9 @@ function SpecFrame({
   const { frame, height, initialize, post } = useVisualizationFrame({
     srcdoc,
     onEvent: (event) => {
-      if (event.kind === FRAME_EVENT_KIND.drawn) sizing.current = true;
-      if (event.kind === FRAME_EVENT_KIND.resized && sizing.current) setDrawn(true);
-      if (event.kind !== FRAME_EVENT_KIND.ready) return;
+      if (event.kind === "drawn") sizing.current = true;
+      if (event.kind === "resized" && sizing.current) setDrawn(true);
+      if (event.kind !== "ready") return;
       ready.current = true;
       if (shownRef.current !== undefined)
         post(BRIDGE_METHOD.specChanged, { kind, spec: shownRef.current });
@@ -177,9 +175,9 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
   const { frame, height, initialize } = useVisualizationFrame({
     srcdoc,
     onEvent: (event) => {
-      if (event.kind === FRAME_EVENT_KIND.error) setFailure(event.message);
-      else if (event.kind === FRAME_EVENT_KIND.prompt) setPromptText(event.text);
-      else if (event.kind === FRAME_EVENT_KIND.openLink) setLinkUrl(event.url);
+      if (event.kind === "error") setFailure(event.message);
+      else if (event.kind === "prompt") setPromptText(event.text);
+      else if (event.kind === "open-link") setLinkUrl(event.url);
     }
   });
   const reserved =

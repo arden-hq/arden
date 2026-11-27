@@ -1,8 +1,3 @@
-import {
-  INBOX_FAILURE_ORIGIN,
-  INBOX_TASK_ASK,
-  INBOX_TASK_NUMBERING
-} from "@/lib/protocolValues/states";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { upperFirst } from "@arden-hq/std/text";
 import { previewMarkup } from "@arden-hq/protocol/chat";
@@ -27,8 +22,6 @@ import { ticketLabel } from "@/lib/format/ticket";
 import { toolTitle } from "@/domain/activity/toolTitle";
 import { resetPhrase, windowName } from "@/lib/planLimits";
 import { quoted } from "@arden-hq/std/count";
-import { INBOX_ITEM_SOURCE, INBOX_PLAN_LIMIT_ITEM_LEVEL } from "@/lib/protocolValues/inbox";
-import { RUN_APPROVAL_KIND } from "@/lib/protocolValues/runs";
 
 function isNeededFromYou(item: InboxItem): boolean {
   return item.counted;
@@ -44,7 +37,7 @@ export function groupsFor(view: InboxView): InboxGroup[] {
 }
 
 function isFailure(item: InboxItem): boolean {
-  return item.source === INBOX_ITEM_SOURCE.failure;
+  return item.source === "failure";
 }
 
 export function failuresOf(view: InboxView): InboxView {
@@ -77,7 +70,7 @@ function keepOnly(view: InboxView, keep: (item: InboxItem) => boolean): InboxVie
 export function approvalsOf(view: InboxView): InboxApprovalItem[] {
   return view.groups
     .flatMap((group) => group.items)
-    .filter((item): item is InboxApprovalItem => item.source === INBOX_ITEM_SOURCE.approval)
+    .filter((item): item is InboxApprovalItem => item.source === "approval")
     .sort((left, right) => right.at.localeCompare(left.at));
 }
 
@@ -85,17 +78,17 @@ export type InboxRowKind = "question" | "approval" | "blocked" | "failure" | "in
 
 export function rowKind(item: InboxItem): InboxRowKind {
   switch (item.source) {
-    case INBOX_ITEM_SOURCE.question:
+    case "question":
       return "question";
-    case INBOX_ITEM_SOURCE.approval:
+    case "approval":
       return "approval";
-    case INBOX_ITEM_SOURCE.blockedTask:
+    case "blocked_task":
       return "blocked";
-    case INBOX_ITEM_SOURCE.failure:
+    case "failure":
       return "failure";
-    case INBOX_ITEM_SOURCE.incident:
+    case "incident":
       return "incident";
-    case INBOX_ITEM_SOURCE.planLimit:
+    case "plan_limit":
       return "limit";
   }
 }
@@ -152,14 +145,14 @@ function approvalFallbackTitle(item: InboxApprovalItem): string {
   const subject = oneLine(runApprovalText(item.subject) ?? "");
   if (!subject) return `${DECISION_WORD.allow} ${quoted(toolTitle(item.tool_name))}?`;
   const connection = runApprovalConnection(item);
-  if (item.kind === RUN_APPROVAL_KIND.integrationConnection && connection !== null) {
+  if (item.kind === "integration_connection" && connection !== null) {
     return `${CONNECTION_VERB[connection.reason]} ${subject}`;
   }
   return subject;
 }
 
 function blockedTitle(item: InboxBlockedTaskItem): string {
-  return oneLine(item.ask.kind === INBOX_TASK_ASK.asked ? item.ask.text : "") || oneLine(item.text);
+  return oneLine(item.ask.kind === "asked" ? item.ask.text : "") || oneLine(item.text);
 }
 
 const LEGACY_BLOCKER_PREFIXES = ["capability: ", "dependency: ", "needs_input: ", "transient: "];
@@ -235,37 +228,37 @@ function planLimitTitle(item: InboxPlanLimitItem): string {
   const resets = resetPhrase(item.resets_at, Date.parse(item.at));
   const reached = item.reached;
   switch (reached.level) {
-    case INBOX_PLAN_LIMIT_ITEM_LEVEL.background:
+    case "background":
       return `Background work paused at ${reached.limit_percent}%, resumes ${resets}`;
-    case INBOX_PLAN_LIMIT_ITEM_LEVEL.arden:
+    case "arden":
       return `Paused at ${reached.limit_percent}%, resumes ${resets}`;
-    case INBOX_PLAN_LIMIT_ITEM_LEVEL.usedUp:
+    case "used_up":
       return `Codex limit used up, resumes ${resets}`;
   }
 }
 
 export function rowTitle(item: InboxItem): string {
   switch (item.source) {
-    case INBOX_ITEM_SOURCE.question:
+    case "question":
       return oneLine(item.question.content.prompt);
-    case INBOX_ITEM_SOURCE.blockedTask:
+    case "blocked_task":
       return blockedTitle(item);
-    case INBOX_ITEM_SOURCE.approval:
+    case "approval":
       return approvalTitle(item);
-    case INBOX_ITEM_SOURCE.failure:
+    case "failure":
       return failureTitle(item.cause);
-    case INBOX_ITEM_SOURCE.incident:
+    case "incident":
       return oneLine(item.summary);
-    case INBOX_ITEM_SOURCE.planLimit:
+    case "plan_limit":
       return planLimitTitle(item);
   }
 }
 
 function failureWhere(item: InboxFailureGroupItem, lookup: InboxLookup): string {
   if (item.space.kind === INBOX_SPACE.space) return item.space.title;
-  if (item.origin.kind === INBOX_FAILURE_ORIGIN.automation)
+  if (item.origin.kind === "automation")
     return lookup.automationName(item.origin.automation_task_id) ?? "An automation";
-  return item.origin.kind === INBOX_FAILURE_ORIGIN.workflow ? "Workflow" : "Worker";
+  return item.origin.kind === "workflow" ? "Workflow" : "Worker";
 }
 
 function approvalWhere(item: InboxApprovalItem, lookup: InboxLookup): string | null {
@@ -279,7 +272,7 @@ function runCountLabel(count: number): string {
 
 export function rowMeta(item: InboxItem, lookup: InboxLookup = EMPTY_LOOKUP): InboxMetaPart[] {
   switch (item.source) {
-    case INBOX_ITEM_SOURCE.question: {
+    case "question": {
       const sessionId = item.question.destination_session_id;
       return [
         {
@@ -288,17 +281,17 @@ export function rowMeta(item: InboxItem, lookup: InboxLookup = EMPTY_LOOKUP): In
         }
       ];
     }
-    case INBOX_ITEM_SOURCE.blockedTask:
+    case "blocked_task":
       return [
         {
           text: ticketLabel(
             item.space.kind === INBOX_SPACE.space ? item.space.title : null,
-            item.numbering.kind === INBOX_TASK_NUMBERING.numbered ? item.numbering.seq : null
+            item.numbering.kind === "numbered" ? item.numbering.seq : null
           ),
           mono: true
         }
       ];
-    case INBOX_ITEM_SOURCE.approval: {
+    case "approval": {
       const where = approvalWhere(item, lookup);
       const presentation = runApprovalPresentation(item);
       const argument = oneLine(presentation?.fields[0]?.value ?? "");
@@ -308,17 +301,17 @@ export function rowMeta(item: InboxItem, lookup: InboxLookup = EMPTY_LOOKUP): In
         ...(argument && presentation?.title ? [{ text: argument, mono }] : [])
       ];
     }
-    case INBOX_ITEM_SOURCE.failure:
+    case "failure":
       return [
         { text: failureWhere(item, lookup), mono: false },
         ...(item.run_count > 1 ? [{ text: runCountLabel(item.run_count), mono: false }] : [])
       ];
-    case INBOX_ITEM_SOURCE.incident:
+    case "incident":
       return [
         { text: "Delivery", mono: false },
         { text: item.delivery_id, mono: true }
       ];
-    case INBOX_ITEM_SOURCE.planLimit:
+    case "plan_limit":
       return [
         { text: `Codex ${windowName(item)}`, mono: false },
         { text: `${Math.round(item.used_percent)}% used`, mono: false }

@@ -1,4 +1,3 @@
-import { AUTOMATION_KIND, DESCRIPTION_KIND } from "@/domain/automation/automationKinds";
 import { previewLine } from "@arden-hq/protocol/chat";
 import type {
   AutomationChange,
@@ -21,7 +20,6 @@ import {
 } from "@/domain/automation/triggerSchedule";
 import { chosenModelId, descriptionText } from "@/domain/automation/automationFacts";
 import { cutText } from "@arden-hq/std/text";
-import { AUTOMATION_CHAT_CHOICE_KIND, AUTOMATION_HISTORY } from "@/lib/protocolValues/automations";
 import { UNTITLED_AUTOMATION_NAME } from "@/domain/automation/automationName";
 import type { AutomationPreset } from "@/features/automations/lib/templates";
 
@@ -40,10 +38,7 @@ export interface AutomationSetup {
 }
 
 export function followsChatModel(setup: AutomationSetup | null): boolean {
-  return (
-    setup?.chat.kind === AUTOMATION_CHAT_CHOICE_KIND.yours &&
-    setup.history === AUTOMATION_HISTORY.chat
-  );
+  return setup?.chat.kind === "yours" && setup.history === "chat";
 }
 
 export function emptyForm(): FormState {
@@ -64,8 +59,7 @@ function modelOf(id: string | null): AutomationModel {
 export function formFromPreset(p: AutomationPreset): FormState {
   const f = emptyForm();
   f.name = p.name;
-  f.description =
-    p.description.kind === DESCRIPTION_KIND.manual ? p.description.text.trim() || null : null;
+  f.description = p.description.kind === "manual" ? p.description.text.trim() || null : null;
   f.prompt = p.prompt;
   f.setup = { chat: { kind: "own" }, history: p.history };
   const [trigger, ...otherTriggers] = p.triggers;
@@ -81,11 +75,11 @@ export function formFromAutomation(a: Automation): FormState {
   f.prompt = a.prompt;
   f.model = chosenModelId(a.model);
   f.setup =
-    a.kind === AUTOMATION_KIND.system
+    a.kind === "system"
       ? null
       : {
           chat:
-            a.chat.kind === AUTOMATION_CHAT_CHOICE_KIND.own
+            a.chat.kind === "own"
               ? { kind: "own" }
               : { kind: "yours", session_id: a.chat.session_id },
           history: a.history

@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { responseJson } from "../../tooling/json-edge.mjs"
-import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
 
 const CLEAN_TITLE = "clean";
 
@@ -25,7 +24,7 @@ for (let i = 0; i < 50 && !version; i++) {
   await sleep(200);
   version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => responseJson(r)).catch(() => undefined);
 }
-const title = async () => (await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => responseJson(r))).find((t) => t.type === CDP_TARGET_TYPE.page)?.title;
+const title = async () => (await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => responseJson(r))).find((t) => t.type === "page")?.title;
 
 const adapter = new AgentBrowserAdapter({ binaryPath: DEV_APP_AGENT_BROWSER, browserManager: {}, userDataPath: work, bridge: { issue() {} } });
 await adapter.initialize();

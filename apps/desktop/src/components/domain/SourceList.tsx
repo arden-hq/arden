@@ -29,7 +29,6 @@ import { markdownUrlTransform } from "@/lib/navigation/appDestination";
 import { formatMessageTime } from "@/lib/format/format";
 import { navigateToRun, navigateToAutomations } from "@/actions/navigation";
 import { ARDEN_SOURCE_KIND, readKind, SOURCE_PROVIDER } from "@/domain/activity/sourceKinds";
-import { SOURCE_METADATA_STATUS } from "@/lib/protocolValues/source-titles";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 type SourceListView =
@@ -110,9 +109,7 @@ function SourceRow({
 }): JSX.Element {
   const { Icon, label } = readKind({ provider: source.provider, kind: source.kind });
   const address =
-    source.status === SOURCE_METADATA_STATUS.resolved
-      ? sourceHref(source.link)
-      : browserOpenableSourceUrl(source.ref);
+    source.status === "resolved" ? sourceHref(source.link) : browserOpenableSourceUrl(source.ref);
   const host = faviconHost(address ?? undefined);
   const lead =
     host && source.provider === SOURCE_PROVIDER.web ? (
@@ -121,15 +118,12 @@ function SourceRow({
       <Icon aria-hidden size={ICON.SM} />
     );
   let name = host ?? `${label} unavailable`;
-  if (source.status === SOURCE_METADATA_STATUS.resolved) {
+  if (source.status === "resolved") {
     name = source.title;
     if (source.date.kind === SOURCE_DATE.dated)
       name += `, ${formatMessageTime(Date.parse(source.date.at))}`;
   }
-  const detail =
-    source.status === SOURCE_METADATA_STATUS.unavailable
-      ? UNAVAILABLE_REASON[source.reason]
-      : undefined;
+  const detail = source.status === "unavailable" ? UNAVAILABLE_REASON[source.reason] : undefined;
   const evidence = (
     <Tooltip label={`${detail === undefined ? "Original reference" : detail}\n${source.ref}`}>
       <Button iconOnly size="2xs" aria-label="Source details">
@@ -138,7 +132,7 @@ function SourceRow({
     </Tooltip>
   );
   const href = markdownUrlTransform(
-    (source.status === SOURCE_METADATA_STATUS.resolved
+    (source.status === "resolved"
       ? sourceHref(source.link)
       : browserOpenableSourceUrl(source.ref)) ?? ""
   );
@@ -162,7 +156,7 @@ function SourceRow({
       );
     } else content = <ProseLink href={href}>{name}</ProseLink>;
   }
-  if (presentation === SOURCE_ROW_PRESENTATION.value)
+  if (presentation === "value")
     return (
       <LinkGlyphContext value={false}>
         <ExternalLinkFaviconContext value={false}>
@@ -184,11 +178,10 @@ function SourceRow({
   );
 }
 
-const SOURCE_ROW_PRESENTATION = { row: "row", value: "value" } as const;
-type SourceRowPresentation = (typeof SOURCE_ROW_PRESENTATION)[keyof typeof SOURCE_ROW_PRESENTATION];
+type SourceRowPresentation = "row" | "value";
 
 const UNAVAILABLE_REASON: Record<
-  Extract<SourceMetadata, { status: typeof SOURCE_METADATA_STATUS.unavailable }>["reason"],
+  Extract<SourceMetadata, { status: "unavailable" }>["reason"],
   string
 > = {
   not_connected: "Original account is not connected.",

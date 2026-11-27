@@ -4,7 +4,6 @@ const { ardenWindowArguments } = require("./renderer-frames.cjs");
 const { rendererUrl } = require("./renderer-protocol.ts");
 const { watchWindowPresentation } = require("./window-presentation.cjs");
 const { ipcContract: ipc } = require("./ipc-contract.cjs");
-const { URL_PROTOCOL } = require("./http-values.cjs");
 
 const TRAFFIC_LIGHT_INSET = { x: 18, y: 18 };
 const TRAFFIC_LIGHT_SIZE = 14;
@@ -115,7 +114,7 @@ function createMainWindow({
     contents.on("will-frame-navigate", (event) => {
       if (
         !event.isMainFrame &&
-        !event.url.startsWith(URL_PROTOCOL.about) &&
+        !event.url.startsWith("about:") &&
         !trust.isVisualizationFrameUrl(event.url)
       ) {
         event.preventDefault();

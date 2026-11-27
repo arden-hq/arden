@@ -40,12 +40,10 @@ import { NewSpaceModal } from "@/features/sessions/components/NewSpaceModal";
 import { SpaceLookPicker } from "@/features/sessions/components/SpaceLookPicker";
 import { useSpaces, type SpaceItem } from "@/features/sessions/lib/useSpaces";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { railDot, type RailStatus } from "@/components/workspace/RailDot";
 import { RailRow } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 import { CORNER } from "@/components/layout/corners";
-import { SPACE_KIND } from "@/lib/protocolValues/spaces";
 import { SPACE_MARK_STATE } from "@/components/domain/space-mark/causticRenderer";
 
 export function SpacesPlace(): React.JSX.Element {
@@ -176,10 +174,10 @@ export function SpacesPlace(): React.JSX.Element {
           slot={dragged !== null && !dragged.space.pinned}
           openMenu={openMenu}
         />
-        <EdgeScroll look={EDGE_SCROLL_LOOK.rail}>
+        <EdgeScroll look="rail">
           <SpaceList>
             {rest.map((space) =>
-              space.space.kind === SPACE_KIND.main ? (
+              space.space.kind === "main" ? (
                 <SpaceRow
                   key={space.space.key}
                   space={space}

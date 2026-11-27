@@ -2,7 +2,6 @@ const { noteBrowserUse } = require("./browser-downloads.ts");
 const { isOneOf } = require("./unknown.cjs");
 const { cutText } = require("./vendor/std.cjs");
 const { POINTER_TYPE, POINTER_TYPES, syncMenuShortcuts } = require("./browser-tab.cjs");
-const { TAB_OWNER } = require("./browser-tab-values.cjs");
 
 const DEFAULT_ACTION = "Working in browser";
 const ACTION_LIMIT = 120;
@@ -69,7 +68,7 @@ function createAgentActivity({ tabs, emit, view, onPointerChange }) {
 
   /** @param {BrowserTab} tab @param {{ x?: unknown, y?: unknown, type?: unknown }} [event] */
   function reportPointer(tab, event = {}) {
-    if (!tab.agentActive || tab.ownership === TAB_OWNER.user) return;
+    if (!tab.agentActive || tab.ownership === "user") return;
     const x = Number(event.x);
     const y = Number(event.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;

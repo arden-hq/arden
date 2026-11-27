@@ -3,12 +3,7 @@ import { useRef, useState, type RefObject } from "react";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout, useMutationObserver, useResizeObserver } from "@/lib/react/observeLayout";
 
-export const SELECTION_KIND = {
-  segmented: "segmented",
-  sidebar: "sidebar",
-  instruments: "instruments"
-} as const;
-export type SelectionKind = (typeof SELECTION_KIND)[keyof typeof SELECTION_KIND];
+export type SelectionKind = "segmented" | "sidebar" | "instruments";
 
 export interface SelectionGeometry {
   x: number;

@@ -42,7 +42,6 @@ import {
   SettingsSubPage
 } from "@/features/settings/components/SettingsPage";
 import { useMutationState } from "@/hooks/useMutationState";
-import { MCP_CONNECTION_STATUS } from "@/lib/protocolValues/mcp";
 import {
   connectedGitHub,
   openPendingAuthorization,
@@ -198,9 +197,7 @@ export function GitHubManage({
           end={
             <>
               {(!connected || servers.some(mcpServerNeedsSignIn)) && signIn}
-              {servers.some(
-                (server) => server.enabled && server.status === MCP_CONNECTION_STATUS.failed
-              ) && (
+              {servers.some((server) => server.enabled && server.status === "failed") && (
                 <Button size="sm" disabled={busy} onClick={retry}>
                   Retry
                 </Button>

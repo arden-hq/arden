@@ -1,4 +1,3 @@
-const { CDP_METHOD, CDP_MOUSE_BUTTON, CDP_MOUSE_EVENT } = require("./cdp-values.cjs");
 const { fieldOf, isRecord } = require("./unknown.cjs");
 
 const FACTS = `function (element) {
@@ -82,7 +81,7 @@ const WORLD_NAME = "arden-field-check";
 
 /** @param {Debugger} debuggerApi @returns {Promise<string | undefined>} */
 async function topFrameId(debuggerApi) {
-  const tree = await debuggerApi.sendCommand(CDP_METHOD.getFrameTree).catch(() => undefined);
+  const tree = await debuggerApi.sendCommand("Page.getFrameTree").catch(() => undefined);
   const id = fieldOf(fieldOf(fieldOf(tree, "frameTree"), "frame"), "id");
   return typeof id === "string" ? id : undefined;
 }
@@ -94,20 +93,20 @@ async function topFrameId(debuggerApi) {
 async function checkFocus(debuggerApi, frameId, session) {
   try {
     const world = await debuggerApi.sendCommand(
-      CDP_METHOD.createIsolatedWorld,
+      "Page.createIsolatedWorld",
       { frameId, worldName: WORLD_NAME },
       session
     );
     const contextId = fieldOf(world, "executionContextId");
     const read = await debuggerApi.sendCommand(
-      CDP_METHOD.evaluate,
+      "Runtime.evaluate",
       { expression: FIELD_CHECK, contextId, returnByValue: true },
       session
     );
     const value = fieldOf(fieldOf(read, "result"), "value");
     const facts = isRecord(value) ? value : null;
     const handle = await debuggerApi.sendCommand(
-      CDP_METHOD.evaluate,
+      "Runtime.evaluate",
       { expression: FOCUSED, contextId, returnByValue: false },
       session
     );
@@ -124,7 +123,7 @@ async function checkFocus(debuggerApi, frameId, session) {
  */
 async function onElement(debuggerApi, session, element, declaration) {
   const called = await debuggerApi.sendCommand(
-    CDP_METHOD.callFunctionOn,
+    "Runtime.callFunctionOn",
     { objectId: element, functionDeclaration: declaration, returnByValue: true },
     session
   );
@@ -157,7 +156,7 @@ async function frameSession(contents, debuggerApi, frameId) {
   const kept = known.get(frameId);
   if (kept !== undefined) {
     const alive = await debuggerApi
-      .sendCommand(CDP_METHOD.evaluate, { expression: "1", returnByValue: true }, kept)
+      .sendCommand("Runtime.evaluate", { expression: "1", returnByValue: true }, kept)
       .then(
         () => true,
         () => false
@@ -166,7 +165,7 @@ async function frameSession(contents, debuggerApi, frameId) {
     known.delete(frameId);
   }
   const attached = await debuggerApi
-    .sendCommand(CDP_METHOD.attachToTarget, { targetId: frameId, flatten: true })
+    .sendCommand("Target.attachToTarget", { targetId: frameId, flatten: true })
     .catch(() => undefined);
   const sessionId = fieldOf(attached, "sessionId");
   if (typeof sessionId !== "string") return undefined;
@@ -181,7 +180,7 @@ async function frameSession(contents, debuggerApi, frameId) {
 async function frameOf(debuggerApi, element, session = undefined) {
   if (element === undefined) return undefined;
   const described = await debuggerApi
-    .sendCommand(CDP_METHOD.describeNode, { objectId: element }, session)
+    .sendCommand("DOM.describeNode", { objectId: element }, session)
     .catch(() => undefined);
   const frameId = fieldOf(fieldOf(described, "node"), "frameId");
   return typeof frameId === "string" ? frameId : undefined;
@@ -194,7 +193,7 @@ async function frameOf(debuggerApi, element, session = undefined) {
 async function nodeOf(debuggerApi, session, element) {
   if (element === undefined) return undefined;
   const described = await debuggerApi
-    .sendCommand(CDP_METHOD.describeNode, { objectId: element }, session)
+    .sendCommand("DOM.describeNode", { objectId: element }, session)
     .catch(() => undefined);
   const node = fieldOf(fieldOf(described, "node"), "backendNodeId");
   return typeof node === "number" ? node : undefined;
@@ -209,12 +208,12 @@ async function elementOf(debuggerApi, frameId, session, node) {
   if (node === undefined) return undefined;
   try {
     const world = await debuggerApi.sendCommand(
-      CDP_METHOD.createIsolatedWorld,
+      "Page.createIsolatedWorld",
       { frameId, worldName: WORLD_NAME },
       session
     );
     const resolved = await debuggerApi.sendCommand(
-      CDP_METHOD.resolveNode,
+      "DOM.resolveNode",
       { backendNodeId: node, executionContextId: fieldOf(world, "executionContextId") },
       session
     );
@@ -249,7 +248,7 @@ async function clickElement(debuggerApi, { topFrame, frameId, session, element, 
   try {
     let owner;
     if (frameId !== topFrame) {
-      const found = await debuggerApi.sendCommand(CDP_METHOD.getFrameOwner, { frameId });
+      const found = await debuggerApi.sendCommand("DOM.getFrameOwner", { frameId });
       const ownerNode = fieldOf(found, "backendNodeId");
       if (typeof ownerNode !== "number") return false;
       owner = await elementOf(debuggerApi, topFrame, undefined, ownerNode);
@@ -262,7 +261,7 @@ async function clickElement(debuggerApi, { topFrame, frameId, session, element, 
     if (owner === undefined) point = inner;
     else {
       const outer = await debuggerApi.sendCommand(
-        CDP_METHOD.callFunctionOn,
+        "Runtime.callFunctionOn",
         {
           objectId: owner,
           functionDeclaration: IN_FRAME,
@@ -280,17 +279,13 @@ async function clickElement(debuggerApi, { topFrame, frameId, session, element, 
   }
   if (point === undefined || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
   const at = { x: point.x * scale, y: point.y * scale };
-  for (const type of [
-    CDP_MOUSE_EVENT.mouseMoved,
-    CDP_MOUSE_EVENT.mousePressed,
-    CDP_MOUSE_EVENT.mouseReleased
-  ])
-    await debuggerApi.sendCommand(CDP_METHOD.dispatchMouseEvent, {
+  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+    await debuggerApi.sendCommand("Input.dispatchMouseEvent", {
       type,
       ...at,
-      button: type === CDP_MOUSE_EVENT.mouseMoved ? CDP_MOUSE_BUTTON.none : CDP_MOUSE_BUTTON.left,
-      buttons: type === CDP_MOUSE_EVENT.mousePressed ? 1 : 0,
-      clickCount: type === CDP_MOUSE_EVENT.mouseMoved ? 0 : 1
+      button: type === "mouseMoved" ? "none" : "left",
+      buttons: type === "mousePressed" ? 1 : 0,
+      clickCount: type === "mouseMoved" ? 0 : 1
     });
   return true;
 }

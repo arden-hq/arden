@@ -1,4 +1,3 @@
-import { HAST_NODE_TYPE } from "@/lib/markdown/hastTags";
 import { cloneElement, isValidElement, type ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { Components } from "react-markdown";
@@ -112,10 +111,10 @@ function createMarkdownProcessor(options: MarkdownProcessorOptions): MarkdownPro
       const syntax = preparsed ?? processor.parse(source);
       const tree = processor.runSync(syntax, new VFile(source));
       visit(tree, (node, index, parent) => {
-        if (node.type === HAST_NODE_TYPE.raw && parent && index !== undefined) {
+        if (node.type === "raw" && parent && index !== undefined) {
           parent.children[index] = { type: "text", value: node.value };
         }
-        if (node.type !== HAST_NODE_TYPE.element) return;
+        if (node.type !== "element") return;
         for (const [key, tags] of Object.entries(urlAttributes)) {
           if (
             Object.hasOwn(node.properties, key) &&

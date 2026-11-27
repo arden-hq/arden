@@ -40,7 +40,6 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { useMirror } from "@/lib/react/useMirror";
-import { KEY } from "@/lib/dom/keys";
 import { withCssVars } from "@/lib/dom/cssVars";
 import "@/components/layout/lead.css";
 
@@ -240,7 +239,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                   tabIndex={0}
                   onKeyDown={(event) => {
                     if (
-                      event.key !== KEY.enter ||
+                      event.key !== "Enter" ||
                       !(event.metaKey || event.ctrlKey) ||
                       event.shiftKey ||
                       event.altKey ||

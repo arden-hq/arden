@@ -1,6 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { CSS_SRC_FILE } from "./css-token-values.mjs";
 import { LAYER_ORDER, isFeatureCssInDesign, layerOf } from "../apps/desktop/css-layers.mjs";
 
 const SURFACES_LAYER = "surfaces"
@@ -25,7 +24,7 @@ for (const file of css) {
   if (isFeatureCssInDesign(file)) findings.push(`${file}  feature CSS in design/: move it beside its feature.`);
   const text = readFileSync(join(src, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   for (const match of text.matchAll(/@layer\s+([\w-]+)\s*\{/g))
-    if (!(file === CSS_SRC_FILE.app && match[1] === SURFACES_LAYER))
+    if (!(file === "design/app.css" && match[1] === SURFACES_LAYER))
       findings.push(`${file}  a hand-written @layer ${match[1]} block: the wrapper owns layers.`);
 }
 

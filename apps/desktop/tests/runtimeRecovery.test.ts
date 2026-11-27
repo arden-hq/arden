@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
 import type { ServiceLifecycle, ServiceLifecycleState } from "@/lib/desktop/serviceLifecycle";
 import { SessionSyncRegistry } from "@/session-sync/registry";
 import { SessionSyncRuntime } from "@/session-sync/runtime";
@@ -8,11 +7,7 @@ import type {
   SessionSyncTransportOpenOptions
 } from "@/session-sync/runtimeTypes";
 import { createSessionSyncReducer } from "@/session-sync/stateMachine";
-import {
-  SESSION_SYNC_FAILURE_REASON,
-  SESSION_SYNC_STATE_PHASE,
-  type SessionProjectionResult
-} from "@/session-sync/stateMachineTypes";
+import { type SessionProjectionResult } from "@/session-sync/stateMachineTypes";
 
 interface FakeTimer {
   readonly id: number;
@@ -78,7 +73,7 @@ function createHarness(options?: {
   const timers: FakeTimer[] = [];
   const connections: OpenedConnection[] = [];
   const lifecycleCtl = createFakeLifecycle(
-    options?.initialService ?? serviceState(SERVICE_STATUS.ready, 1)
+    options?.initialService ?? serviceState("ready", 1)
   );
 
   const runtime = new SessionSyncRuntime<string, string, OpenedConnection, FakeTimer>({
@@ -178,7 +173,7 @@ describe("SessionSyncRuntime non-transport recovery", () => {
     let shouldThrow = true;
     const h = createHarness({
       onTransition: (phase) => {
-        if (phase === SESSION_SYNC_STATE_PHASE.live && shouldThrow) {
+        if (phase === "live" && shouldThrow) {
           shouldThrow = false;
           throw new Error("bad projection");
         }
@@ -188,13 +183,13 @@ describe("SessionSyncRuntime non-transport recovery", () => {
     expect(h.connections).toHaveLength(1);
 
     h.makeLive(h.connectionAt(0), 1, "v1");
-    expect(lease.sync.getSnapshot().phase).toBe(SESSION_SYNC_STATE_PHASE.failed);
+    expect(lease.sync.getSnapshot().phase).toBe("failed");
 
     h.advanceBy(250);
     expect(h.connections).toHaveLength(2);
 
     h.makeLive(h.connectionAt(1), 2, "v2");
-    expect(lease.sync.getSnapshot().phase).toBe(SESSION_SYNC_STATE_PHASE.live);
+    expect(lease.sync.getSnapshot().phase).toBe("live");
 
     shouldThrow = true;
     lease.sync.dispatch({
@@ -203,13 +198,13 @@ describe("SessionSyncRuntime non-transport recovery", () => {
       generation: lease.sync.getSnapshot().generation,
       message: "second transient error"
     });
-    expect(lease.sync.getSnapshot().phase).toBe(SESSION_SYNC_STATE_PHASE.failed);
+    expect(lease.sync.getSnapshot().phase).toBe("failed");
 
     h.advanceBy(250);
     expect(h.connections).toHaveLength(3);
     shouldThrow = false;
     h.makeLive(h.connectionAt(2), 3, "v3");
-    expect(lease.sync.getSnapshot().phase).toBe(SESSION_SYNC_STATE_PHASE.live);
+    expect(lease.sync.getSnapshot().phase).toBe("live");
 
     lease.release();
     h.runtime.dispose();
@@ -222,20 +217,20 @@ describe("SessionSyncRuntime non-transport recovery", () => {
 
     h.connectionAt(0).emit({ type: "overflow" });
     const firstFailed = lease.sync.getSnapshot();
-    expect(firstFailed.phase).toBe(SESSION_SYNC_STATE_PHASE.failed);
-    if (firstFailed.phase === SESSION_SYNC_STATE_PHASE.failed) {
-      expect(firstFailed.failure.reason).toBe(SESSION_SYNC_FAILURE_REASON.overflow);
+    expect(firstFailed.phase).toBe("failed");
+    if (firstFailed.phase === "failed") {
+      expect(firstFailed.failure.reason).toBe("overflow");
     }
 
     h.advanceBy(250);
     expect(h.connections).toHaveLength(2);
     h.connectionAt(1).emit({ type: "overflow" });
-    expect(lease.sync.getSnapshot().phase).toBe(SESSION_SYNC_STATE_PHASE.failed);
+    expect(lease.sync.getSnapshot().phase).toBe("failed");
 
     h.advanceBy(1_000);
     expect(h.connections).toHaveLength(3);
     h.connectionAt(2).emit({ type: "overflow" });
-    expect(lease.sync.getSnapshot().phase).toBe(SESSION_SYNC_STATE_PHASE.failed);
+    expect(lease.sync.getSnapshot().phase).toBe("failed");
 
     h.advanceBy(120_000);
     expect(h.connections).toHaveLength(3);
@@ -258,7 +253,7 @@ describe("SessionSyncRuntime non-transport recovery", () => {
     expect(h.connections).toHaveLength(3);
 
     h.makeLive(h.connectionAt(2), 5, "recovered");
-    expect(lease.sync.getSnapshot().phase).toBe(SESSION_SYNC_STATE_PHASE.live);
+    expect(lease.sync.getSnapshot().phase).toBe("live");
 
     lease.release();
     h.runtime.dispose();
@@ -270,23 +265,23 @@ describe("SessionSyncRuntime non-transport recovery", () => {
 
     h.connectionAt(0).emit({ type: "protocol_error", message: "corrupt frame" });
     const failed = lease.sync.getSnapshot();
-    expect(failed.phase).toBe(SESSION_SYNC_STATE_PHASE.failed);
-    if (failed.phase === SESSION_SYNC_STATE_PHASE.failed) {
-      expect(failed.failure.reason).toBe(SESSION_SYNC_FAILURE_REASON.protocol);
+    expect(failed.phase).toBe("failed");
+    if (failed.phase === "failed") {
+      expect(failed.failure.reason).toBe("protocol");
     }
 
     h.advanceBy(60_000);
     expect(h.connections).toHaveLength(1);
 
-    h.lifecycle.set(SERVICE_STATUS.starting);
-    h.lifecycle.set(SERVICE_STATUS.ready);
+    h.lifecycle.set("starting");
+    h.lifecycle.set("ready");
     expect(h.connections).toHaveLength(2);
 
     h.connectionAt(1).emit({ type: "protocol_error", message: "still corrupt" });
-    expect(lease.sync.getSnapshot().phase).toBe(SESSION_SYNC_STATE_PHASE.failed);
+    expect(lease.sync.getSnapshot().phase).toBe("failed");
 
-    h.lifecycle.set(SERVICE_STATUS.starting);
-    h.lifecycle.set(SERVICE_STATUS.ready);
+    h.lifecycle.set("starting");
+    h.lifecycle.set("ready");
     expect(h.connections).toHaveLength(2);
 
     lease.release();
@@ -303,10 +298,10 @@ describe("SessionSyncRuntime non-transport recovery", () => {
     h.advanceBy(1_000);
     h.connectionAt(2).emit({ type: "overflow" });
     expect(h.connections).toHaveLength(3);
-    expect(lease.sync.getSnapshot().phase).toBe(SESSION_SYNC_STATE_PHASE.failed);
+    expect(lease.sync.getSnapshot().phase).toBe("failed");
 
-    h.lifecycle.set(SERVICE_STATUS.starting);
-    h.lifecycle.set(SERVICE_STATUS.ready);
+    h.lifecycle.set("starting");
+    h.lifecycle.set("ready");
     expect(h.connections).toHaveLength(4);
     h.connectionAt(3).emit({ type: "overflow" });
     h.advanceBy(10_000);
@@ -319,7 +314,7 @@ describe("SessionSyncRuntime non-transport recovery", () => {
     expect(h.connections).toHaveLength(6);
 
     h.makeLive(h.connectionAt(5), 10, "live again");
-    expect(lease.sync.getSnapshot().phase).toBe(SESSION_SYNC_STATE_PHASE.live);
+    expect(lease.sync.getSnapshot().phase).toBe("live");
 
     lease.release();
     h.runtime.dispose();

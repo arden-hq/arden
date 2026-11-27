@@ -14,11 +14,9 @@ import { createTabs } from "@/components/ui/Tabs";
 import { Card, Section } from "@/components/layout/Layout";
 import { countOf } from "@arden-hq/std/count";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 
-const EDITOR_TAB = { write: "write", preview: "preview" } as const;
-type EditorTab = (typeof EDITOR_TAB)[keyof typeof EDITOR_TAB];
+type EditorTab = "write" | "preview";
 const { Tabs, Tab } = createTabs<EditorTab>();
 
 export function AutomationInstructions({
@@ -183,7 +181,7 @@ function InstructionsEditor({
             </>
           }
         >
-          {tab === EDITOR_TAB.write ? (
+          {tab === "write" ? (
             <SourceTextarea
               ref={textRef}
               place="overlay"
@@ -193,7 +191,7 @@ function InstructionsEditor({
               onChange={(event) => setText(event.target.value)}
             />
           ) : (
-            <EdgeScroll look={EDGE_SCROLL_LOOK.instructionsPreview}>
+            <EdgeScroll look="instructionsPreview">
               <Markdown content={text} />
             </EdgeScroll>
           )}

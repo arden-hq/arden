@@ -13,7 +13,6 @@ import { IconTile } from "@/components/layout/IconTile";
 import { Text } from "@/components/layout/Text";
 import { ViewFill } from "@/components/layout/ViewFill";
 import { ICON } from "@/lib/theme/icons";
-import { CANT_START_ACTION } from "@/features/service-status/copy";
 
 export function ServiceCantStart({
   screen
@@ -26,7 +25,7 @@ export function ServiceCantStart({
   const details = failureDetails(screen.failure, about);
   const attempt = screen.retrying ? attemptLabel(screen.attempt) : undefined;
   const act = (): void => {
-    if (copy.primary.action === CANT_START_ACTION.download) void serviceBridge().download();
+    if (copy.primary.action === "download") void serviceBridge().download();
     else void serviceBridge().restart();
   };
   return (

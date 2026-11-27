@@ -17,8 +17,7 @@ export interface LandCommand {
   readonly opening?: boolean | undefined;
 }
 
-export const SCROLL_COMMAND_MOTION = { instant: "instant", glide: "glide" } as const;
-type ScrollCommandMotion = (typeof SCROLL_COMMAND_MOTION)[keyof typeof SCROLL_COMMAND_MOTION];
+type ScrollCommandMotion = "instant" | "glide";
 
 export interface FollowCommand {
   readonly motion: ScrollCommandMotion;
@@ -64,8 +63,7 @@ export interface Landing {
   reached: LandingReached;
 }
 
-export const LANDING_REACHED = { none: "none", key: "key", target: "target" } as const;
-type LandingReached = (typeof LANDING_REACHED)[keyof typeof LANDING_REACHED];
+type LandingReached = "none" | "key" | "target";
 
 export interface Gliding {
   state: Glide;

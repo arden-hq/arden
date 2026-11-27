@@ -1,6 +1,5 @@
 import type { SessionListItem } from "@/api/types";
 import { sessionById } from "@/stores/session-sets";
-import { SESSION_OWNER_KIND, SESSION_PRESENTATION_KIND } from "@/lib/protocolValues/sessions";
 
 export interface BrowserPreviewGroup {
   readonly id: string;
@@ -9,17 +8,9 @@ export interface BrowserPreviewGroup {
   readonly lifecycle: BrowserPreviewGroupLifecycle;
 }
 
-export const BROWSER_PREVIEW_GROUP_LIFECYCLE = {
-  active: "active",
-  settled: "settled",
-  unknown: "unknown"
-} as const;
-type BrowserPreviewGroupLifecycle =
-  (typeof BROWSER_PREVIEW_GROUP_LIFECYCLE)[keyof typeof BROWSER_PREVIEW_GROUP_LIFECYCLE];
+type BrowserPreviewGroupLifecycle = "active" | "settled" | "unknown";
 
-const BROWSER_PREVIEW_OWNER_MODE = { following: "following", chosen: "chosen" } as const;
-type BrowserPreviewOwnerMode =
-  (typeof BROWSER_PREVIEW_OWNER_MODE)[keyof typeof BROWSER_PREVIEW_OWNER_MODE];
+type BrowserPreviewOwnerMode = "following" | "chosen";
 
 export interface BrowserPreviewSelection {
   readonly owner: { readonly id: string; readonly mode: BrowserPreviewOwnerMode } | undefined;
@@ -53,14 +44,8 @@ export function browserPreviewGroups({
   return [...owners].map(([id, pages]) => {
     const sessionId = pages[0]?.session_ref ?? undefined;
     const session = sessionById(sessions, sessionId);
-    const owner =
-      session?.presentation?.kind === SESSION_PRESENTATION_KIND.execution
-        ? session.presentation.owner
-        : null;
-    const name =
-      owner?.kind === SESSION_OWNER_KIND.task || owner?.kind === SESSION_OWNER_KIND.automation
-        ? owner.name
-        : undefined;
+    const owner = session?.presentation?.kind === "execution" ? session.presentation.owner : null;
+    const name = owner?.kind === "task" || owner?.kind === "automation" ? owner.name : undefined;
     const active =
       pages.some((tab) => tab.agent_active) ||
       (sessionId !== undefined && workingSessionIds.has(sessionId));
@@ -108,19 +93,16 @@ export function reconcilePreviewSelection({
   });
   const current = groups.find((group) => group.id === selection.owner?.id);
   const otherActive = groups.filter(
-    (group) =>
-      group.id !== current?.id && group.lifecycle === BROWSER_PREVIEW_GROUP_LIFECYCLE.active
+    (group) => group.id !== current?.id && group.lifecycle === "active"
   );
   const keep =
     current !== undefined &&
-    (selection.owner?.mode === BROWSER_PREVIEW_OWNER_MODE.chosen ||
-      current.lifecycle !== BROWSER_PREVIEW_GROUP_LIFECYCLE.settled ||
+    (selection.owner?.mode === "chosen" ||
+      current.lifecycle !== "settled" ||
       otherActive.length === 0);
   const next = keep ? current : latestGroup(otherActive.length > 0 ? otherActive : groups);
   let owner = selection.owner;
-  if (!keep)
-    owner =
-      next === undefined ? undefined : { id: next.id, mode: BROWSER_PREVIEW_OWNER_MODE.following };
+  if (!keep) owner = next === undefined ? undefined : { id: next.id, mode: "following" };
   if (
     owner?.id === selection.owner?.id &&
     owner?.mode === selection.owner?.mode &&
@@ -149,8 +131,7 @@ function latestGroup(groups: readonly BrowserPreviewGroup[]): BrowserPreviewGrou
     if (tab === undefined || tab.agent_activity_sequence === 0) return latest;
     if (latest === undefined) return group;
     const previous = latestTab(latest.tabs);
-    if (group.lifecycle !== latest.lifecycle)
-      return group.lifecycle === BROWSER_PREVIEW_GROUP_LIFECYCLE.active ? group : latest;
+    if (group.lifecycle !== latest.lifecycle) return group.lifecycle === "active" ? group : latest;
     return tab.agent_activity_at > (previous?.agent_activity_at ?? 0) ? group : latest;
   }, undefined);
 }

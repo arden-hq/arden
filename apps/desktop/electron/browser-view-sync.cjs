@@ -1,7 +1,6 @@
 const { resolvePlacements, parsePlacements, visiblePanes } = require("./browser-placements.ts");
 const { CAST_MODE, createScreencast, castMode } = require("./browser-screencast.cjs");
 const { captureBrowserPane, captureBrowserStill } = require("./browser-capture.cjs");
-const { TAB_OWNER } = require("./browser-tab-values.cjs");
 
 const STILL_TIMEOUT_MS = 1500;
 
@@ -118,7 +117,7 @@ class BrowserViewSync {
     }
     for (const [tabRef, placement] of visiblePanes(this._placements)) {
       const tab = this._tabs.get(tabRef);
-      if (!tab?.surface || tab.sleeping || tab.ownership !== TAB_OWNER.agent) continue;
+      if (!tab?.surface || tab.sleeping || tab.ownership !== "agent") continue;
       overlay.prepareForDrive();
       if (!tab.agentActive || !tab.agentPointer) continue;
       overlay.show({

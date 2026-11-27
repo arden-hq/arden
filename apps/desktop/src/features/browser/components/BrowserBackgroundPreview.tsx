@@ -15,7 +15,6 @@ import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useStore } from "@/stores";
 import { selectWorkingSessionIds } from "@/stores/session-sets";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { readCssLength } from "@/lib/motion/boardMotion";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { createTabs } from "@/components/ui/Tabs";
@@ -34,8 +33,6 @@ import { shrinkImage } from "../lib/shrinkImage";
 import { agentUsesTab } from "@/domain/browser/openPages";
 import { useRunEngaged } from "@/hooks/useRunEngagement";
 import { useThrottledRun } from "@/lib/react/useTimeout";
-import { BROWSER_PREVIEW_GROUP_LIFECYCLE } from "@/features/browser/lib/previewSelection";
-import { BROWSER_TAB_OWNERSHIP } from "@/lib/desktop/bridgeValues";
 
 const { Tabs: TaskTabs, Tab: TaskTab } = createTabs<string>();
 
@@ -121,9 +118,7 @@ export function BrowserBackgroundPreview({
       .map((page) => `${page.tab_ref}:${page.agent_activity_sequence}`)
       .sort()
       .join("|") || null;
-  const agentActive = groups.some(
-    (group) => group.lifecycle === BROWSER_PREVIEW_GROUP_LIFECYCLE.active
-  );
+  const agentActive = groups.some((group) => group.lifecycle === "active");
   const activityAt = Math.max(...tabs.map((page) => page.agent_activity_at));
   useAfterLayout(() => {
     if (activityKey === null || activityAt === undefined || dismissedActivity === activityKey) {
@@ -154,9 +149,9 @@ export function BrowserBackgroundPreview({
   const currentGroup = groups.find((group) => group.tabs.some((page) => page.tab_ref === tabRef));
   const working = liveTab?.agent_active === true;
   let doing: string | undefined;
-  if (liveTab?.ownership === BROWSER_TAB_OWNERSHIP.user) doing = "You have control";
+  if (liveTab?.ownership === "user") doing = "You have control";
   else if (working) doing = liveTab.agent_action ?? "Working";
-  else if (currentGroup?.lifecycle === BROWSER_PREVIEW_GROUP_LIFECYCLE.active) doing = "Working";
+  else if (currentGroup?.lifecycle === "active") doing = "Working";
 
   const [glow, setGlow] = useState<
     { owner: Pick<BrowserTab, "tab_ref" | "session_ref">; image: string } | undefined
@@ -224,7 +219,7 @@ export function BrowserBackgroundPreview({
                 data-plate="tray"
                 data-tone="floating"
               >
-                <EdgeScroll horizontal look={EDGE_SCROLL_LOOK.tabStrip}>
+                <EdgeScroll horizontal look="tabStrip">
                   <TaskTabs
                     label="Browser tasks"
                     variant="pill"
@@ -243,11 +238,7 @@ export function BrowserBackgroundPreview({
                         lead={
                           <StatusMark
                             kind="dot"
-                            tone={
-                              group.lifecycle === BROWSER_PREVIEW_GROUP_LIFECYCLE.active
-                                ? "ink"
-                                : "quiet"
-                            }
+                            tone={group.lifecycle === "active" ? "ink" : "quiet"}
                           />
                         }
                       />
@@ -276,17 +267,11 @@ export function BrowserBackgroundPreview({
               }}
             >
               <div className="browser-preview__tray" data-plate="tray" data-tone="glass">
-                <EdgeScroll
-                  horizontal
-                  look={EDGE_SCROLL_LOOK.tabStrip}
-                  role="group"
-                  aria-label="Task pages"
-                >
+                <EdgeScroll horizontal look="tabStrip" role="group" aria-label="Task pages">
                   {pages.map((item) => {
                     const page = item.title || siteHost(item.url);
                     const agent =
-                      selectedGroup?.lifecycle === BROWSER_PREVIEW_GROUP_LIFECYCLE.active &&
-                      agentUsesTab(item, engaged);
+                      selectedGroup?.lifecycle === "active" && agentUsesTab(item, engaged);
                     return (
                       <Button
                         variant="bare"

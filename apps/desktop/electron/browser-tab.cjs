@@ -1,4 +1,3 @@
-const { TAB_OWNER } = require("./browser-tab-values.cjs");
 const { permissionView } = require("./browser-permissions.ts");
 
 /** @typedef {import("electron").WebContents} WebContents */
@@ -70,7 +69,7 @@ function pagePreferences(profile, plugins) {
 
 /** @param {BrowserTab} tab */
 function agentOwnsKeyboard(tab) {
-  return tab.agentActive && tab.ownership === TAB_OWNER.agent;
+  return tab.agentActive && tab.ownership === "agent";
 }
 
 /** @param {BrowserTab} tab */
@@ -128,7 +127,7 @@ function newTabRecord({
     guest: null,
     surface: null,
     selected: false,
-    ownership: opener?.ownership ?? TAB_OWNER.agent,
+    ownership: opener?.ownership ?? "agent",
     revision: 0,
     openerTabId,
     faviconUrl: null,

@@ -21,7 +21,6 @@ import {
   INLINE_ROWS_MAX_LINES,
   parseInlineRows,
   type InlineRowRef,
-  INLINE_ROW_REF_KIND,
   APP_DESTINATION_REF_KIND
 } from "@/lib/navigation/appDestination";
 import { entityHref } from "@/lib/navigation/entityReferences";
@@ -36,7 +35,7 @@ import { sessionMenuEntries } from "@/components/domain/session-menu/SessionCont
 import { sessionMenuHandlers } from "@/components/domain/session-menu/useSessionMenu";
 import { taskMenuEntries, type TaskMenuHandlers } from "@/actions/taskMenu";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
-import { stateOf, WORK_STATE } from "@/domain/work/workState";
+import { stateOf } from "@/domain/work/workState";
 import { chatSpaceName } from "@/domain/chat/chatPlace";
 import { showNotice } from "@/lib/toast/toast";
 import { switchSession } from "@/actions/sessions";
@@ -46,7 +45,6 @@ import "@/components/ui/work-rows.css";
 import { useLatest } from "@/lib/react/useLatest";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { useMirror } from "@/lib/react/useMirror";
-import { SPACE_TASK_SOURCE_KIND } from "@/lib/protocolValues/spaces";
 import {
   SESSION_MENU_ENTRY_ID,
   isSessionMenuEntry
@@ -121,7 +119,7 @@ export const InlineRows = memo(function InlineRows({ body }: { readonly body: st
           const sessions = useStore.getState().sessions;
           const carried = refs.flatMap(
             (ref): { readonly item: DragPayload; readonly label: string }[] => {
-              if (ref.kind !== INLINE_ROW_REF_KIND.ref) return [];
+              if (ref.kind !== "ref") return [];
               const destination = ref.destination;
               const label = names.current.get(ref.href) ?? ref.href;
               if (destination.kind !== APP_DESTINATION_REF_KIND.session)
@@ -142,7 +140,7 @@ export const InlineRows = memo(function InlineRows({ body }: { readonly body: st
         <WorkList ref={scroller}>
           {shown.map((ref, index) => (
             <InlineRow
-              key={ref.kind === INLINE_ROW_REF_KIND.ref ? `${ref.href}:${index}` : `bad:${index}`}
+              key={ref.kind === "ref" ? `${ref.href}:${index}` : `bad:${index}`}
               row={ref}
             />
           ))}
@@ -153,8 +151,7 @@ export const InlineRows = memo(function InlineRows({ body }: { readonly body: st
 });
 
 function InlineRow({ row }: { readonly row: InlineRowRef }) {
-  if (row.kind === INLINE_ROW_REF_KIND.unreadable)
-    return <UnresolvedRow label={row.text} state="Unreadable" />;
+  if (row.kind === "unreadable") return <UnresolvedRow label={row.text} state="Unreadable" />;
   if (
     row.destination.kind === APP_DESTINATION_REF_KIND.task ||
     row.destination.kind === APP_DESTINATION_REF_KIND.taskFile
@@ -205,7 +202,7 @@ function inlineTaskHandlers(item: SpaceTask): TaskMenuHandlers {
         }
       }),
     openSource: () => {
-      const origin = item.sources.find((source) => source.kind === SPACE_TASK_SOURCE_KIND.chat);
+      const origin = item.sources.find((source) => source.kind === "chat");
       if (origin) void navigateToTaskSource(origin);
     }
   };
@@ -249,7 +246,7 @@ function InlineWorkRow({ itemId }: { readonly itemId: string }) {
             ? taskMenuEntries({
                 item,
                 state: stateOf(item),
-                running: stateOf(item) === WORK_STATE.working,
+                running: stateOf(item) === "working",
                 surface: "elsewhere",
                 mutable: true,
                 handlers: inlineTaskHandlers(item)

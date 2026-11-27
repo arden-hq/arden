@@ -1,5 +1,4 @@
 import { WIKI_CONFLICT_CURRENT } from "@arden-hq/protocol/wiki";
-import type { ValueTable } from "@/lib/valueTable";
 import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { wikiRevisionConflict } from "@/api/wiki";
@@ -28,7 +27,6 @@ import { useEventListener } from "@/lib/react/useEventListener";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useNoteFocusReturn } from "@/features/memory/hooks/useNoteFocusReturn";
 import { useMounted } from "@/lib/react/useMounted";
-import { KEY } from "@/lib/dom/keys";
 
 interface EditingSession {
   path: string;
@@ -41,11 +39,6 @@ interface EditingSession {
 type ReviewState =
   | { kind: "preview"; generation: number; snapshot: EditSnapshot; preview: PageEditPreview }
   | { kind: "conflict"; generation: number; snapshot: EditSnapshot; conflict: MemoryConflict };
-
-export const REVIEW_STATE_KIND: ValueTable<ReviewState["kind"]> = {
-  preview: "preview",
-  conflict: "conflict"
-};
 
 interface EditSnapshot {
   requestGeneration: number;
@@ -244,8 +237,7 @@ export function useMemoryEditing({
       return;
     }
     setReview((current) =>
-      current?.kind === REVIEW_STATE_KIND.conflict &&
-      current.conflict.currentRevision === detail.revision
+      current?.kind === "conflict" && current.conflict.currentRevision === detail.revision
         ? current
         : conflictFromDrift(editing, detail, requestGeneration.current, ++reviewGeneration.current)
     );
@@ -385,7 +377,7 @@ export function useMemoryEditing({
   }, [requestReviewExit, reviewPending, setError]);
 
   const rebaseConflict = useCallback(() => {
-    if (!editing || review?.kind !== REVIEW_STATE_KIND.conflict) return;
+    if (!editing || review?.kind !== "conflict") return;
     const { currentRevision, currentContent } = review.conflict;
     const { snapshot } = review;
     requestReviewExit(() => {
@@ -405,12 +397,7 @@ export function useMemoryEditing({
 
   const applyReview = useCallback(async () => {
     const activeReview = reviewRef.current;
-    if (
-      !activeReview ||
-      activeReview.kind === REVIEW_STATE_KIND.conflict ||
-      mutationPendingRef.current
-    )
-      return;
+    if (!activeReview || activeReview.kind === "conflict" || mutationPendingRef.current) return;
     const transactionGeneration = ++applyGeneration.current;
     const activeReviewGeneration = activeReview.generation;
     mutationPendingRef.current = true;
@@ -456,7 +443,7 @@ export function useMemoryEditing({
     window,
     "keydown",
     (event) => {
-      if (event.key !== KEY.escape || !editingRef.current || reviewRef.current) return;
+      if (event.key !== "Escape" || !editingRef.current || reviewRef.current) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       closeEditor();

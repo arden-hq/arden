@@ -21,15 +21,7 @@ import {
 import { DEFAULT_APPROVAL_MODE } from "@arden-hq/protocol/permissions";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 
-export const BUSY_ACTION = {
-  create: "create",
-  delete: "delete",
-  reset: "reset",
-  run: "run",
-  stop: "stop",
-  toggle: "toggle"
-} as const;
-export type BusyAction = (typeof BUSY_ACTION)[keyof typeof BUSY_ACTION];
+export type BusyAction = "create" | "delete" | "reset" | "run" | "stop" | "toggle";
 
 export interface AutomationActionsContext {
   readonly mutable: boolean;

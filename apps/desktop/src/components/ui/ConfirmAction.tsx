@@ -34,9 +34,7 @@ interface ConfirmActionProps {
   anchor?: RefObject<HTMLElement | null>;
 }
 
-const CONFIRM_ACTION_PROPS_TONE = { danger: "danger", neutral: "neutral" } as const;
-type ConfirmActionPropsTone =
-  (typeof CONFIRM_ACTION_PROPS_TONE)[keyof typeof CONFIRM_ACTION_PROPS_TONE];
+type ConfirmActionPropsTone = "danger" | "neutral";
 
 const ICON_SIZE = {
   xs: { footprint: "inline", icon: ICON.XS },
@@ -80,7 +78,7 @@ export function ConfirmAction({
           {
             label: confirmLabel,
             onSelect: onConfirm,
-            ...(tone === CONFIRM_ACTION_PROPS_TONE.danger ? { tone } : {})
+            ...(tone === "danger" ? { tone } : {})
           }
         ]
       : []);
@@ -108,7 +106,7 @@ export function ConfirmAction({
             iconOnly
             size="sm"
             iconFootprint={sz.footprint}
-            danger={tone === CONFIRM_ACTION_PROPS_TONE.danger}
+            danger={tone === "danger"}
             active={open}
             aria-label={label}
             className={className}
@@ -123,7 +121,7 @@ export function ConfirmAction({
             aria-label={label}
             size={triggerSize}
             variant={triggerVariant}
-            tone={tone === CONFIRM_ACTION_PROPS_TONE.danger ? "danger" : undefined}
+            tone={tone === "danger" ? "danger" : undefined}
             active={open}
             className={className}
           >

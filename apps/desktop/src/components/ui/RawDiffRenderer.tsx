@@ -14,11 +14,9 @@ import "@/components/layout/diff-layout.css";
 import { withCssVars } from "@/lib/dom/cssVars";
 import { onThemeChange } from "@/lib/theme/themeChanges";
 import { rootThemeIsDark } from "@/lib/theme/rootTheme";
-import { KEY } from "@/lib/dom/keys";
-import { WORD_DIFF_CHANGE } from "@/components/ui/DiffMarkValues";
-import { RELATIVE_SIDE, type RelativeSide } from "@/lib/relativeSide";
+import { type RelativeSide } from "@/lib/relativeSide";
 
-type Change = (typeof WORD_DIFF_CHANGE)[keyof typeof WORD_DIFF_CHANGE];
+type Change = "added" | "removed";
 
 const COLLAPSE_THRESHOLD = 7;
 const LEADING_CONTEXT = 1;
@@ -53,8 +51,8 @@ function RawCell({
       aria-label={placeholder ? `No ${side} line` : undefined}
       className={clsx(
         "font-mono text-[length:var(--code-font-size)] leading-[var(--leading-metadata)]",
-        change === WORD_DIFF_CHANGE.removed && "bg-bad-soft",
-        change === WORD_DIFF_CHANGE.added && "bg-ok-soft",
+        change === "removed" && "bg-bad-soft",
+        change === "added" && "bg-ok-soft",
         placeholder && "bg-surface-soft/35"
       )}
     >
@@ -72,8 +70,8 @@ function RawCell({
           data-raw-line
           className={clsx(
             "block min-w-0 break-words text-ink",
-            change === WORD_DIFF_CHANGE.removed && "border-l-2 border-bad/70",
-            change === WORD_DIFF_CHANGE.added && "border-l-2 border-ok/70"
+            change === "removed" && "border-l-2 border-bad/70",
+            change === "added" && "border-l-2 border-ok/70"
           )}
           style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
         >
@@ -85,7 +83,7 @@ function RawCell({
 }
 
 function lineNumber(group: DiffLineGroup, side: RelativeSide, index: number) {
-  return (side === RELATIVE_SIDE.before ? group.beforeStart : group.afterStart) + index + 1;
+  return (side === "before" ? group.beforeStart : group.afterStart) + index + 1;
 }
 
 function pairedLine(group: DiffLineGroup, index: number) {
@@ -159,7 +157,7 @@ function ExpandRow({
           aria-expanded={expanded}
           onClick={onToggle}
           onKeyDown={(event) => {
-            if (event.key !== KEY.enter && event.key !== KEY.space) return;
+            if (event.key !== "Enter" && event.key !== " ") return;
             event.preventDefault();
             onToggle();
           }}
@@ -250,7 +248,7 @@ function StackedLine({
   side: RelativeSide;
   index: number;
 }) {
-  const line = side === RELATIVE_SIDE.before ? group.beforeLines[index] : group.afterLines[index];
+  const line = side === "before" ? group.beforeLines[index] : group.afterLines[index];
   const change = group.kind === DIFF_LINE_GROUP_KIND.changed ? SIDE_CHANGE[side] : undefined;
   return (
     <div role="row" key={`${group.id}:${side}:${index}`}>
@@ -270,7 +268,7 @@ function StackedLines({
   from?: number;
   to?: number;
 }) {
-  const lines = side === RELATIVE_SIDE.before ? group.beforeLines : group.afterLines;
+  const lines = side === "before" ? group.beforeLines : group.afterLines;
   return (
     <>
       {lines.slice(from, to).map((_, offset) => (
@@ -296,7 +294,7 @@ function StackedGroup({
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const sideLines = side === RELATIVE_SIDE.before ? group.beforeLines : group.afterLines;
+  const sideLines = side === "before" ? group.beforeLines : group.afterLines;
   if (group.kind === DIFF_LINE_GROUP_KIND.changed || sideLines.length < COLLAPSE_THRESHOLD)
     return <StackedLines group={group} side={side} />;
   const hidden = sideLines.length - LEADING_CONTEXT - TRAILING_CONTEXT;
@@ -328,11 +326,11 @@ function StackedPane({
   expanded: ReadonlySet<string>;
   onToggle: (id: string) => void;
 }) {
-  const label = side === RELATIVE_SIDE.before ? "Before raw Markdown" : "After raw Markdown";
+  const label = side === "before" ? "Before raw Markdown" : "After raw Markdown";
   return (
     <section role="table" aria-label={label} className="min-w-0 bg-bg-main">
       <h2 className="scroll-head z-[var(--z-sticky)] border-b border-line bg-surface diff-layout__raw-heading text-2xs font-semibold text-muted">
-        {side === RELATIVE_SIDE.before ? "Before" : "After"}
+        {side === "before" ? "Before" : "After"}
       </h2>
       <div role="rowgroup" data-raw-diff-lines>
         {groups.map((group) => (
@@ -458,6 +456,6 @@ export function RawDiffRenderer({
 }
 
 const SIDE_CHANGE: Record<RelativeSide, Change> = {
-  before: WORD_DIFF_CHANGE.removed,
-  after: WORD_DIFF_CHANGE.added
+  before: "removed",
+  after: "added"
 };

@@ -1,8 +1,3 @@
-import {
-  LAST_RESULT_KIND,
-  LAST_RUN_KIND,
-  PENDING_APPROVALS_KIND
-} from "@/domain/automation/automationKinds";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 import { formatRelativeFromNow } from "@/lib/format/format";
 import { lastCompletedLine } from "@/domain/automation/agentRun";
@@ -14,7 +9,6 @@ import {
 } from "@arden-hq/protocol/automations";
 import { markdownLines } from "@arden-hq/protocol/chat";
 import { countOf } from "@arden-hq/std/count";
-import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
 
 export function headline(markdown: string): string {
   const lines = markdownLines(markdown);
@@ -41,26 +35,26 @@ function firstSentence(text: string): string {
 }
 
 export function outcomeLabel(automation: Automation): string {
-  if (automation.pending_approvals.kind === PENDING_APPROVALS_KIND.pending) {
+  if (automation.pending_approvals.kind === "pending") {
     return `${countOf(automation.pending_approvals.count, "request")} to review`;
   }
   const state = automationState(automation);
-  if (state === AUTOMATION_STATE.askingConnection || state === AUTOMATION_STATE.askingApproval)
+  if (state === "asking_connection" || state === "asking_approval")
     return AUTOMATION_STATE_WORDS[state];
-  if (state === AUTOMATION_STATE.running) return "running now";
+  if (state === "running") return "running now";
   const success = lastCompletedLine(automation);
   const latest =
-    automation.last_result.kind === LAST_RESULT_KIND.text
+    automation.last_result.kind === "text"
       ? firstSentence(headline(automation.last_result.text)) || null
       : null;
-  if (state === AUTOMATION_STATE.failed) {
+  if (state === "failed") {
     const failed = latest ? `failed, ${latest}` : "failed";
     if (!automation.enabled) return success ? `paused, ${failed}, ${success}` : `paused, ${failed}`;
     return success ? `${failed}, ${success}` : failed;
   }
-  if (state === AUTOMATION_STATE.blocked) {
+  if (state === "blocked") {
     const when =
-      automation.last_run.kind === LAST_RUN_KIND.ran
+      automation.last_run.kind === "ran"
         ? `blocked ${formatRelativeFromNow(automation.last_run.at)}`
         : "blocked";
     const reason = latest?.replace(/^blocked:\s*/i, "");
@@ -68,12 +62,10 @@ export function outcomeLabel(automation: Automation): string {
     return automation.enabled ? blocked : `paused, ${blocked}`;
   }
   if (!automation.enabled) return pausedLine(automation);
-  if (state === AUTOMATION_STATE.cancelled) return success ? `cancelled, ${success}` : "cancelled";
-  if (state === AUTOMATION_STATE.stopped) return success ? `stopped, ${success}` : "stopped";
+  if (state === "cancelled") return success ? `cancelled, ${success}` : "cancelled";
+  if (state === "stopped") return success ? `stopped, ${success}` : "stopped";
   const ago =
-    automation.last_run.kind === LAST_RUN_KIND.ran
-      ? formatRelativeFromNow(automation.last_run.at)
-      : null;
+    automation.last_run.kind === "ran" ? formatRelativeFromNow(automation.last_run.at) : null;
   if (latest && ago) return `${latest}, ${ago}`;
   if (latest) return latest;
   if (ago) return `ran ${ago}`;

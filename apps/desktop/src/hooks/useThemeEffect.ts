@@ -4,7 +4,6 @@ import { useStore } from "@/stores";
 import { useIsDark } from "@/components/domain/ThemeToggle";
 import { applyAccentPalette } from "@/lib/theme/palettes";
 import { setRootSwitch } from "@/lib/dom/rootRules";
-import { ROOT_THEME } from "@/lib/theme/rootTheme";
 
 let settleTheme: Cancel | undefined;
 
@@ -20,7 +19,7 @@ function repaintWithoutTransitions(mutate: () => void): void {
 function applyDarkMode(dark: boolean): void {
   const root = document.documentElement;
   repaintWithoutTransitions(() => {
-    root.dataset.theme = dark ? ROOT_THEME.dark : ROOT_THEME.light;
+    root.dataset.theme = dark ? "dark" : "light";
   });
 }
 

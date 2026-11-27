@@ -47,13 +47,7 @@ export type ApprovalDecisionRowProps = {
     }
 );
 
-const APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION = {
-  approve: "approve",
-  reject: "reject",
-  alwaysAllow: "always_allow"
-} as const;
-type ApprovalDecisionRowPropsFocusDecision =
-  (typeof APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION)[keyof typeof APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION];
+type ApprovalDecisionRowPropsFocusDecision = "approve" | "reject" | "always_allow";
 
 export function ApprovalDecisionRow(props: ApprovalDecisionRowProps): React.JSX.Element {
   return <DecisionRow key={decisionIdentity(props)} {...props} />;
@@ -85,7 +79,7 @@ function DecisionRow({
       size="sm"
       variant="primary"
       disabled={disabled || allowDisabled}
-      autoFocus={focusDecision === APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION.approve}
+      autoFocus={focusDecision === "approve"}
       shortcut={chordShown ? shortcut : undefined}
       onClick={() => onDecision("approve")}
     >
@@ -97,7 +91,7 @@ function DecisionRow({
       places={always}
       primary={devicePermission !== undefined}
       disabled={disabled || !canApprove || allowDisabled}
-      autoFocus={focusDecision === APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION.alwaysAllow}
+      autoFocus={focusDecision === "always_allow"}
       covers={
         approval?.presentation ? presentationText(approval.presentation.grant_rule) : undefined
       }
@@ -109,7 +103,7 @@ function DecisionRow({
       size="sm"
       variant="quiet"
       disabled={disabled}
-      autoFocus={focusDecision === APPROVAL_DECISION_ROW_PROPS_FOCUS_DECISION.reject}
+      autoFocus={focusDecision === "reject"}
       onClick={() => onDecision("reject")}
     >
       {labels.reject}

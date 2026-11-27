@@ -1,4 +1,3 @@
-import { CDP_METHOD, CDP_MOUSE_BUTTON, CDP_MOUSE_EVENT } from "./cdp-values.cjs";
 import { fieldOf, isRecord } from "./unknown.cjs";
 import { sleep } from "./vendor/std.cjs";
 import { EXTRA_CDP, parseAxNodes, resolveObjectId, type CdpDebugger } from "./browser-cdp-dom.ts";
@@ -81,7 +80,7 @@ async function centerPoint(
   backendNodeId: number
 ): Promise<{ x: number; y: number }> {
   const objectId = await resolveObjectId(debuggerApi, backendNodeId);
-  const called = await debuggerApi.sendCommand(CDP_METHOD.callFunctionOn, {
+  const called = await debuggerApi.sendCommand("Runtime.callFunctionOn", {
     objectId,
     functionDeclaration: `function () {
       this.scrollIntoView({ block: "center", inline: "center" });
@@ -99,7 +98,7 @@ async function centerPoint(
 
 async function sendMouse(
   debuggerApi: CdpDebugger,
-  type: (typeof CDP_MOUSE_EVENT)[keyof typeof CDP_MOUSE_EVENT],
+  type: "mouseMoved" | "mousePressed" | "mouseReleased" | "mouseWheel",
   point: { x: number; y: number },
   viewScale: number,
   options: {
@@ -111,12 +110,12 @@ async function sendMouse(
     onInput?: ((event: AgentInputEvent) => void) | undefined;
   } = {}
 ): Promise<void> {
-  const button = options.button ?? CDP_MOUSE_BUTTON.none;
+  const button = options.button ?? "none";
   const pointerTypes: Readonly<Record<string, AgentInputEvent["type"]>> = {
-    [CDP_MOUSE_EVENT.mouseMoved]: "move",
-    [CDP_MOUSE_EVENT.mousePressed]: "press",
-    [CDP_MOUSE_EVENT.mouseReleased]: "release",
-    [CDP_MOUSE_EVENT.mouseWheel]: "scroll"
+    ["mouseMoved"]: "move",
+    ["mousePressed"]: "press",
+    ["mouseReleased"]: "release",
+    ["mouseWheel"]: "scroll"
   };
   const inputType = pointerTypes[type];
   if (inputType !== undefined) {
@@ -124,7 +123,7 @@ async function sendMouse(
       options.onInput?.({ x: point.x, y: point.y, type: inputType, button });
     } catch {}
   }
-  await debuggerApi.sendCommand(CDP_METHOD.dispatchMouseEvent, {
+  await debuggerApi.sendCommand("Input.dispatchMouseEvent", {
     type,
     x: point.x * viewScale,
     y: point.y * viewScale,
@@ -143,16 +142,16 @@ async function clickPoint(
   clicks: number,
   onInput: ((event: AgentInputEvent) => void) | undefined
 ): Promise<void> {
-  await sendMouse(debuggerApi, CDP_MOUSE_EVENT.mouseMoved, point, viewScale, { onInput });
+  await sendMouse(debuggerApi, "mouseMoved", point, viewScale, { onInput });
   for (let count = 1; count <= clicks; count += 1) {
-    await sendMouse(debuggerApi, CDP_MOUSE_EVENT.mousePressed, point, viewScale, {
-      button: CDP_MOUSE_BUTTON.left,
+    await sendMouse(debuggerApi, "mousePressed", point, viewScale, {
+      button: "left",
       buttons: 1,
       clickCount: count,
       onInput
     });
-    await sendMouse(debuggerApi, CDP_MOUSE_EVENT.mouseReleased, point, viewScale, {
-      button: CDP_MOUSE_BUTTON.left,
+    await sendMouse(debuggerApi, "mouseReleased", point, viewScale, {
+      button: "left",
       buttons: 0,
       clickCount: count,
       onInput
@@ -180,7 +179,7 @@ export async function dispatchElementAction(
   }
   if (action === ACTION.hover) {
     const point = await centerPoint(debuggerApi, backendNodeId);
-    await sendMouse(debuggerApi, CDP_MOUSE_EVENT.mouseMoved, point, options.viewScale, {
+    await sendMouse(debuggerApi, "mouseMoved", point, options.viewScale, {
       onInput: options.onInput
     });
     return { hovered: true };
@@ -201,7 +200,7 @@ export async function dispatchElementAction(
     const objectId = await resolveObjectId(debuggerApi, backendNodeId);
     await debuggerApi.sendCommand(EXTRA_CDP.focus, { backendNodeId }).catch(() => undefined);
     if (action === ACTION.fill) {
-      await debuggerApi.sendCommand(CDP_METHOD.callFunctionOn, {
+      await debuggerApi.sendCommand("Runtime.callFunctionOn", {
         objectId,
         functionDeclaration: `function () {
           if (typeof this.focus === "function") this.focus();
@@ -215,13 +214,13 @@ export async function dispatchElementAction(
         returnByValue: true
       });
     }
-    if (text.length > 0) await debuggerApi.sendCommand(CDP_METHOD.insertText, { text });
+    if (text.length > 0) await debuggerApi.sendCommand("Input.insertText", { text });
     return { filled: true };
   }
   if (action === ACTION.check || action === ACTION.uncheck) {
     const desired = action === ACTION.check;
     const objectId = await resolveObjectId(debuggerApi, backendNodeId);
-    const state = await debuggerApi.sendCommand(CDP_METHOD.callFunctionOn, {
+    const state = await debuggerApi.sendCommand("Runtime.callFunctionOn", {
       objectId,
       functionDeclaration:
         'function () { return Boolean(this.checked || this.getAttribute("aria-checked") === "true"); }',
@@ -235,7 +234,7 @@ export async function dispatchElementAction(
   }
   if (action === ACTION.select) {
     const objectId = await resolveObjectId(debuggerApi, backendNodeId);
-    await debuggerApi.sendCommand(CDP_METHOD.callFunctionOn, {
+    await debuggerApi.sendCommand("Runtime.callFunctionOn", {
       objectId,
       functionDeclaration: `function (wanted) {
         const set = new Set(wanted);
@@ -311,19 +310,17 @@ export async function dispatchScroll(
     [TOKENS.down]: [0, amount]
   };
   const [deltaX, deltaY] = deltaByDirection[direction] ?? [0, 0];
-  const metrics = await debuggerApi.sendCommand(CDP_METHOD.getLayoutMetrics).catch(() => undefined);
+  const metrics = await debuggerApi.sendCommand("Page.getLayoutMetrics").catch(() => undefined);
   const view = fieldOf(metrics, "cssVisualViewport");
   const width =
     typeof fieldOf(view, "clientWidth") === "number" ? Number(fieldOf(view, "clientWidth")) : 800;
   const height =
     typeof fieldOf(view, "clientHeight") === "number" ? Number(fieldOf(view, "clientHeight")) : 600;
-  await sendMouse(
-    debuggerApi,
-    CDP_MOUSE_EVENT.mouseWheel,
-    { x: width / 2, y: height / 2 },
-    viewScale,
-    { deltaX, deltaY, onInput }
-  );
+  await sendMouse(debuggerApi, "mouseWheel", { x: width / 2, y: height / 2 }, viewScale, {
+    deltaX,
+    deltaY,
+    onInput
+  });
   return { scrolled: direction, amount };
 }
 
@@ -373,7 +370,7 @@ export async function findAndAct(
     }
     backendNodeId = matches[0]?.backendDOMNodeId;
   } else {
-    const found = await debuggerApi.sendCommand(CDP_METHOD.evaluate, {
+    const found = await debuggerApi.sendCommand("Runtime.evaluate", {
       expression: `(() => {
         const kind = ${JSON.stringify(kind)};
         const value = ${JSON.stringify(targetValue)};
@@ -399,7 +396,7 @@ export async function findAndAct(
         error: `No element found matching ${kind} ${JSON.stringify(targetValue)}`
       };
     }
-    const described = await debuggerApi.sendCommand(CDP_METHOD.describeNode, { objectId });
+    const described = await debuggerApi.sendCommand("DOM.describeNode", { objectId });
     const node = fieldOf(fieldOf(described, "node"), "backendNodeId");
     if (typeof node !== "number") {
       return {
@@ -467,7 +464,7 @@ export async function waitForCondition(
     if (isToken(flag, TOKENS.url)) {
       if (globMatches(value, getUrl())) return { url: getUrl() };
     } else if (isToken(flag, TOKENS.load)) {
-      const ready = await debuggerApi.sendCommand(CDP_METHOD.evaluate, {
+      const ready = await debuggerApi.sendCommand("Runtime.evaluate", {
         expression: "document.readyState",
         returnByValue: true
       });
@@ -480,13 +477,13 @@ export async function waitForCondition(
       )
         return { load: value };
     } else if (isToken(flag, TOKENS.text)) {
-      const found = await debuggerApi.sendCommand(CDP_METHOD.evaluate, {
+      const found = await debuggerApi.sendCommand("Runtime.evaluate", {
         expression: `(document.body?.innerText || "").includes(${JSON.stringify(value)})`,
         returnByValue: true
       });
       if (fieldOf(fieldOf(found, "result"), "value") === true) return { text: value };
     } else {
-      const found = await debuggerApi.sendCommand(CDP_METHOD.evaluate, {
+      const found = await debuggerApi.sendCommand("Runtime.evaluate", {
         expression: `Boolean(document.querySelector(${JSON.stringify(value)}))`,
         returnByValue: true
       });

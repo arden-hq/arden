@@ -1,4 +1,3 @@
-import { AUTOMATION_KIND, PENDING_APPROVALS_KIND } from "@/domain/automation/automationKinds";
 import { useMemo, useState } from "react";
 import {
   DetailCrumb,
@@ -41,11 +40,7 @@ import {
   waitingOn
 } from "@/domain/automation/automationFacts";
 import { runChatSessionId } from "@/features/automations/lib/runFacts";
-import {
-  useAutomationForm,
-  type DetailSeed,
-  DETAIL_SEED_KIND
-} from "@/features/automations/hooks/useAutomationForm";
+import { useAutomationForm, type DetailSeed } from "@/features/automations/hooks/useAutomationForm";
 import { useAutomationLedger } from "@/features/automations/hooks/useAutomationLedger";
 import { useAutomationPermission } from "@/features/automations/hooks/useAutomationPermission";
 import { ContextMenu } from "@/components/ui/ContextMenu";
@@ -73,13 +68,8 @@ import {
 import { useAutomationRunMenus } from "@/features/automations/hooks/useAutomationRunMenus";
 import {
   useAutomationActions,
-  type BusyAction,
-  BUSY_ACTION
+  type BusyAction
 } from "@/features/automations/hooks/useAutomationActions";
-import {
-  AUTOMATION_CHAT_CHOICE_KIND,
-  AUTOMATION_RUN_STATUS
-} from "@/lib/protocolValues/automations";
 import { UNTITLED_AUTOMATION_NAME } from "@/domain/automation/automationName";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
@@ -116,10 +106,10 @@ export function AutomationDetail({
   openLatestRun?: boolean | undefined;
   onLatestRunConsumed?: (() => void) | undefined;
 }): React.JSX.Element {
-  const automation = seed.kind === DETAIL_SEED_KIND.existing ? seed.automation : null;
+  const automation = seed.kind === "existing" ? seed.automation : null;
   const foldKey = automation?.task_id ?? "new";
   const builtin = Boolean(automation?.builtin);
-  const system = automation?.kind === AUTOMATION_KIND.system ? automation.settings : null;
+  const system = automation?.kind === "system" ? automation.settings : null;
   const openRunChat = system === null ? onOpenRunChannel : undefined;
   const sessions = useStore((state) => state.sessions);
   const spaceRecords = useStore((state) => state.spaces.recordsById);
@@ -172,8 +162,7 @@ export function AutomationDetail({
     ? (sessions.find((session) => originAutomationId(session) === automation.task_id) ?? null)
     : null;
   const setup = form.setup;
-  const yourChatId =
-    setup?.chat.kind === AUTOMATION_CHAT_CHOICE_KIND.yours ? setup.chat.session_id : null;
+  const yourChatId = setup?.chat.kind === "yours" ? setup.chat.session_id : null;
   const sharedChat = followsChatModel(setup);
   const draftPermissionChatId = sharedChat ? yourChatId : null;
   const permissionChatId = automation
@@ -205,7 +194,7 @@ export function AutomationDetail({
     restartOn: [running]
   });
 
-  const liveRun = runs?.find((row) => row.status === AUTOMATION_RUN_STATUS.running) ?? null;
+  const liveRun = runs?.find((row) => row.status === "running") ?? null;
   const stopTarget = stopTargetOf(
     liveRun,
     automation === null ? null : automationChatId(automation)
@@ -214,10 +203,10 @@ export function AutomationDetail({
   if (runningChanged && !running) setStopSent(false);
   const canStop = running && !waiting && mutable && stopTarget !== null;
   const toggleLabel = automation?.enabled ? "Pause" : "Resume";
-  const pauseLabel = busy === BUSY_ACTION.toggle ? "Updating" : toggleLabel;
-  const activeState = running || busy === BUSY_ACTION.run ? "running" : "idle";
+  const pauseLabel = busy === "toggle" ? "Updating" : toggleLabel;
+  const activeState = running || busy === "run" ? "running" : "idle";
   const runVisualState = runCompleted ? "completed" : activeState;
-  const stopping = stopSent || busy === BUSY_ACTION.stop;
+  const stopping = stopSent || busy === "stop";
   const runLabel = runButtonLabel({
     state: runVisualState,
     waitingOn: automation === null ? null : waitingOn(automation),
@@ -230,7 +219,7 @@ export function AutomationDetail({
 
   const { persist, create, toggle, run, stop, reset, remove } = useAutomationActions({
     mutable,
-    existing: seed.kind === DETAIL_SEED_KIND.existing,
+    existing: seed.kind === "existing",
     automation,
     taskId,
     form,
@@ -301,9 +290,7 @@ export function AutomationDetail({
       : "Description unavailable.";
   const summaryText =
     form.description?.trim() ||
-    (seed.kind === DETAIL_SEED_KIND.draft
-      ? "Choose instructions and a trigger."
-      : pendingDescription);
+    (seed.kind === "draft" ? "Choose instructions and a trigger." : pendingDescription);
   const trigger = triggerSummary(form.schedule, dueAt);
   const planHold = useAutomationPlanHold(automation?.task_id ?? null);
   const timing = automation ? automationTimingStatus(automation, trigger, planHold) : null;
@@ -320,14 +307,14 @@ export function AutomationDetail({
             placeholder={UNTITLED_AUTOMATION_NAME}
             onChange={(name) => updateForm({ name })}
             onCommit={() => {
-              if (seed.kind === DETAIL_SEED_KIND.existing && dirty && !saving) void persist({});
+              if (seed.kind === "existing" && dirty && !saving) void persist({});
             }}
             readOnly={builtin}
-            autoFocus={seed.kind === DETAIL_SEED_KIND.draft && !seed.preset}
+            autoFocus={seed.kind === "draft" && !seed.preset}
           />
         }
         actions={
-          seed.kind === DETAIL_SEED_KIND.existing ? (
+          seed.kind === "existing" ? (
             <AutomationDetailActions
               automation={automation}
               busy={Boolean(busy)}
@@ -348,7 +335,7 @@ export function AutomationDetail({
                     unsaved ||
                     Boolean(busy)
               }
-              stopGlyph={canStop && !stopSent && busy !== BUSY_ACTION.stop}
+              stopGlyph={canStop && !stopSent && busy !== "stop"}
               runVisualState={runVisualState}
               runLabel={runLabel}
               onRunOrStop={() => void (canStop ? stop() : run())}
@@ -368,7 +355,7 @@ export function AutomationDetail({
             </MetaText>
           )}
         </DetailIntro>
-        {pendingApprovals?.kind === PENDING_APPROVALS_KIND.pending && (
+        {pendingApprovals?.kind === "pending" && (
           <AutomationApprovalCallout pending={pendingApprovals} />
         )}
         {(system === null || system.settable.includes("prompt")) && (
@@ -384,7 +371,7 @@ export function AutomationDetail({
           />
         )}
         {system !== null && <DetailNote>{systemNote(system)}</DetailNote>}
-        {seed.kind === DETAIL_SEED_KIND.draft && !form.prompt.trim() && (
+        {seed.kind === "draft" && !form.prompt.trim() && (
           <AutomationTemplates
             templates={TEMPLATES}
             onPick={(template) => {
@@ -461,9 +448,9 @@ export function AutomationDetail({
         </AnimatePresence>
       </SurfaceBody>
 
-      {seed.kind === DETAIL_SEED_KIND.draft && (
+      {seed.kind === "draft" && (
         <AutomationDraftFoot
-          creating={busy === BUSY_ACTION.create}
+          creating={busy === "create"}
           canCreate={mutable && valid}
           onDiscard={onDiscardDraft}
           onCreate={() => void create()}
@@ -485,7 +472,7 @@ export function AutomationDetail({
 
       <AutomationDeleteDialog
         open={deleteConfirmOpen}
-        deleting={busy === BUSY_ACTION.delete}
+        deleting={busy === "delete"}
         mutable={mutable}
         onCancel={() => setDeleteConfirmOpen(false)}
         onConfirm={() => void remove()}

@@ -17,11 +17,10 @@ export function DetailNote({ children }: { children: ReactNode }): ReactElement 
   return <p className="detail-note">{children}</p>;
 }
 
-const META_TEXT_TAG = { p: "p", span: "span", time: "time" } as const;
-type MetaTextTag = (typeof META_TEXT_TAG)[keyof typeof META_TEXT_TAG];
+type MetaTextTag = "p" | "span" | "time";
 
 export function MetaText({
-  as = META_TEXT_TAG.span,
+  as = "span",
   id,
   dateTime,
   children
@@ -33,7 +32,7 @@ export function MetaText({
 }): ReactElement {
   const Tag = as;
   return (
-    <Tag id={id} className="meta-text" dateTime={as === META_TEXT_TAG.time ? dateTime : undefined}>
+    <Tag id={id} className="meta-text" dateTime={as === "time" ? dateTime : undefined}>
       {children}
     </Tag>
   );

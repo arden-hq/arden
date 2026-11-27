@@ -1,4 +1,3 @@
-import { PENDING_APPROVALS_KIND } from "@/domain/automation/automationKinds";
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import { RailContent } from "@/components/layout/RailPlace";
 import type { MenuEntry } from "@/lib/menu/model";
@@ -30,7 +29,6 @@ import { outcomeLabel } from "@/domain/automation/automationOutcome";
 import { RailRow, RailSearchLabel, RailSearchMeta } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 import { Section } from "@/components/layout/Layout";
-import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 interface AutomationContextMenuState extends ContextMenuPosition {
@@ -48,14 +46,14 @@ function byRecency(a: Automation, b: Automation): number {
 function outcomeTone(automation: Automation): "live" | "need" | undefined {
   const state = automationState(automation);
   if (
-    automation.pending_approvals.kind === PENDING_APPROVALS_KIND.pending ||
-    state === AUTOMATION_STATE.askingConnection ||
-    state === AUTOMATION_STATE.askingApproval ||
-    state === AUTOMATION_STATE.failed ||
-    state === AUTOMATION_STATE.blocked
+    automation.pending_approvals.kind === "pending" ||
+    state === "asking_connection" ||
+    state === "asking_approval" ||
+    state === "failed" ||
+    state === "blocked"
   )
     return "need";
-  if (state === AUTOMATION_STATE.running) return "live";
+  if (state === "running") return "live";
   return undefined;
 }
 
@@ -130,7 +128,7 @@ function AutomationRow({
         </BlurSwap>
       }
       detailTone={
-        automation.pending_approvals.kind === PENDING_APPROVALS_KIND.pending || automation.enabled
+        automation.pending_approvals.kind === "pending" || automation.enabled
           ? outcomeTone(automation)
           : undefined
       }
@@ -191,8 +189,7 @@ function stableOrder(
 
 type Section = { label: SectionLabel; items: Automation[] };
 
-const SECTION_LABEL = { yours: "Yours", system: "System" } as const;
-type SectionLabel = (typeof SECTION_LABEL)[keyof typeof SECTION_LABEL];
+type SectionLabel = "Yours" | "System";
 
 export function AutomationRail({
   automations,
@@ -376,11 +373,7 @@ export function AutomationRail({
           label={label}
           meta={items.length}
           variant="rail"
-          fold={
-            label === SECTION_LABEL.system
-              ? { open: systemOpen, onOpenChange: setSystemOpen }
-              : undefined
-          }
+          fold={label === "System" ? { open: systemOpen, onOpenChange: setSystemOpen } : undefined}
         >
           {rows(items)}
         </Section>

@@ -36,7 +36,6 @@ import {
 } from "@/features/settings/lib/usageSeries";
 import { CompositionBar, StackedChart } from "./UsageCharts";
 import { compactCount, groupedCount } from "@arden-hq/std/count";
-import { MODEL_CALL_KIND, USAGE_DAILY_CELL_ORIGIN } from "@/lib/protocolValues/runs";
 
 const RANGES: ReadonlyArray<{ days: RangeDays; label: string }> = [
   { days: 1, label: "Today" },
@@ -72,8 +71,7 @@ interface BackgroundRow {
 function backgroundWork(daily: ReadonlyArray<UsageDailyCell>): BackgroundRow[] {
   const byPlace = new Map<string, BackgroundRow>();
   for (const cell of daily) {
-    if (cell.origin !== USAGE_DAILY_CELL_ORIGIN.automation || cell.kind !== MODEL_CALL_KIND.chat)
-      continue;
+    if (cell.origin !== "automation" || cell.kind !== "chat") continue;
     const name = cell.space.kind === USAGE_SPACE.space ? cell.space.name : "Outside Spaces";
     const current = byPlace.get(name) ?? {
       spaceId: cell.space.kind === USAGE_SPACE.space ? cell.space.space_id : null,

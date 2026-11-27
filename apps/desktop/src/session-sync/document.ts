@@ -3,8 +3,6 @@ import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import { nextReadingRunId } from "@/lib/readingMessage";
 import {
-  SESSION_PROJECTION_RESULT_KIND,
-  SESSION_RUN_STATE_KIND,
   type SessionDocument,
   type SessionProjectionResult,
   type SessionRunTransition,
@@ -23,8 +21,6 @@ import {
   type SessionDocumentLimits,
   type SessionDocumentSelection
 } from "@/session-sync/documentTypes";
-import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
-import { ANSWER_RETRY_STATE } from "@/session-sync/answerRetry";
 
 const defaultLimits = {
   maxTransientBytes: 4 * 1_024 * 1_024,
@@ -58,7 +54,7 @@ export function createSessionStreamEvent({
 }
 
 function sessionRunTransition(event: FramedChatProjectionEvent): SessionRunTransition {
-  if (event.type === SERVER_EVENT_TYPE.RUN_STARTED)
+  if (event.type === "RUN_STARTED")
     return { kind: "started", runId: event.run_id, turnId: event.turn_id };
   if (isRunTerminalEvent(event))
     return { kind: "terminal", runId: event.run_id, turnId: event.turn_id };
@@ -82,11 +78,9 @@ export function selectSessionDocument(
 }
 
 export function selectReadingMessage(selection: SessionDocumentSelection): boolean {
-  if (selection.run.kind !== SESSION_RUN_STATE_KIND.running) return false;
+  if (selection.run.kind !== "running") return false;
   const runId = selection.run.runId;
-  return selection.events.some(
-    (event) => event.type === SERVER_EVENT_TYPE.inputTaken && event.run_id === runId
-  );
+  return selection.events.some((event) => event.type === "input_taken" && event.run_id === runId);
 }
 
 export function createSessionDocument({
@@ -145,8 +139,7 @@ export function createSessionDocument({
       );
     }
     const projected = applySessionDocumentEvent(document.content, event);
-    if (projected.kind === SESSION_PROJECTION_RESULT_KIND.failed)
-      throw new Error(projected.message);
+    if (projected.kind === "failed") throw new Error(projected.message);
     document = { ...document, content: projected.content };
   }
 
@@ -177,85 +170,85 @@ export function applySessionDocumentEvent(
   content = evictSupersededInputTaken(content, event);
 
   switch (event.type) {
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_START:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_END:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE:
+    case "TEXT_MESSAGE_START":
+    case "TEXT_MESSAGE_CONTENT":
+    case "TEXT_MESSAGE_END":
+    case "TEXT_MESSAGE_PHASE":
       if (content.activeTurnId === null) return missingActiveTurn("text", event.message_id);
       return appendTranscriptEvent(content, event, { reviveMessageId: event.message_id });
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_START:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_END:
+    case "REASONING_MESSAGE_START":
+    case "REASONING_MESSAGE_CONTENT":
+    case "REASONING_MESSAGE_END":
       if (content.activeTurnId === null) return missingActiveTurn("reasoning", event.message_id);
       return appendTranscriptEvent(content, event, { reviveMessageId: event.message_id });
-    case SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS:
+    case "TOOL_CALL_PROGRESS":
       if (content.activeTurnId === null && !hasToolEvent(content.events, event)) {
         return { kind: "applied", content: { ...content, throughSequence: event.seq } };
       }
       return appendTranscriptEvent(content, event, { reviveToolCallId: event.tool_call_id });
-    case SERVER_EVENT_TYPE.TOOL_CALL_START:
-    case SERVER_EVENT_TYPE.TOOL_CALL_ARGS:
-    case SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA:
-    case SERVER_EVENT_TYPE.TOOL_CALL_WAITING:
-    case SERVER_EVENT_TYPE.TOOL_CALL_END:
-    case SERVER_EVENT_TYPE.TOOL_CALL_RESULT:
+    case "TOOL_CALL_START":
+    case "TOOL_CALL_ARGS":
+    case "TOOL_CALL_OUTPUT_DELTA":
+    case "TOOL_CALL_WAITING":
+    case "TOOL_CALL_END":
+    case "TOOL_CALL_RESULT":
       if (content.activeTurnId === null && !hasToolEvent(content.events, event)) {
         return missingActiveTurn("tool", event.tool_call_id);
       }
       return appendTranscriptEvent(content, event, { reviveToolCallId: event.tool_call_id });
-    case SERVER_EVENT_TYPE.modelResponseReset:
+    case "model_response_reset":
       return applyModelResponseReset(content, event.seq, event.message_ids, event.tool_call_ids);
-    case SERVER_EVENT_TYPE.finalTextSuperseded:
+    case "final_text_superseded":
       return withAnswerRetry(
-        event.state === ANSWER_RETRY_STATE.retrying
+        event.state === "retrying"
           ? { kind: "applied", content: { ...content, throughSequence: event.seq } }
           : applyModelResponseReset(content, event.seq, event.message_ids, []),
         content.answerRetry,
         event
       );
-    case SERVER_EVENT_TYPE.RUN_STARTED: {
+    case "RUN_STARTED": {
       const projected = withAnswerRetry(
         upsertSemanticEvent(content, event.seq, event),
         content.answerRetry,
         event
       );
-      return projected.kind === SESSION_PROJECTION_RESULT_KIND.failed
+      return projected.kind === "failed"
         ? projected
         : {
             kind: "applied",
             content: { ...projected.content, activeTurnId: event.turn_id }
           };
     }
-    case SERVER_EVENT_TYPE.RUN_FINISHED:
-    case SERVER_EVENT_TYPE.runCancelled:
-    case SERVER_EVENT_TYPE.RUN_ERROR:
-    case SERVER_EVENT_TYPE.approvalNeeded:
-    case SERVER_EVENT_TYPE.connectionNeeded:
+    case "RUN_FINISHED":
+    case "run_cancelled":
+    case "RUN_ERROR":
+    case "approval_needed":
+    case "connection_needed":
       return withAnswerRetry(
         upsertSemanticEvent(content, event.seq, event),
         content.answerRetry,
         event
       );
-    case SERVER_EVENT_TYPE.sessionUpdated:
-    case SERVER_EVENT_TYPE.tokenUsage:
-    case SERVER_EVENT_TYPE.thinking:
-    case SERVER_EVENT_TYPE.runActivity:
-    case SERVER_EVENT_TYPE.approvalResolved:
-    case SERVER_EVENT_TYPE.connectionResolved:
-    case SERVER_EVENT_TYPE.messageIngested:
-    case SERVER_EVENT_TYPE.compactionStarted:
-    case SERVER_EVENT_TYPE.compactionFinished:
-    case SERVER_EVENT_TYPE.focusUpdated:
-    case SERVER_EVENT_TYPE.focusCleared:
-    case SERVER_EVENT_TYPE.todoUpdated:
+    case "session_updated":
+    case "token_usage":
+    case "thinking":
+    case "run_activity":
+    case "approval_resolved":
+    case "connection_resolved":
+    case "message_ingested":
+    case "compaction_started":
+    case "compaction_finished":
+    case "focus_updated":
+    case "focus_cleared":
+    case "todo_updated":
       return upsertSemanticEvent(content, event.seq, event);
-    case SERVER_EVENT_TYPE.inputTaken:
+    case "input_taken":
       return nextReadingRunId({ current: undefined, currentRunId: event.run_id, event }) ===
         undefined
         ? { kind: "applied", content: { ...content, throughSequence: event.seq } }
         : upsertSemanticEvent(content, event.seq, event);
-    case SERVER_EVENT_TYPE.streamRetry:
-    case SERVER_EVENT_TYPE.transcriptChanged:
+    case "stream_retry":
+    case "transcript_changed":
       return { kind: "applied", content: { ...content, throughSequence: event.seq } };
     default: {
       const unhandled: never = event;
@@ -271,7 +264,7 @@ function evictSupersededInputTaken(
   let removedBytes = 0;
   const events = content.events.filter((candidate) => {
     if (
-      candidate.type === SERVER_EVENT_TYPE.inputTaken &&
+      candidate.type === "input_taken" &&
       nextReadingRunId({ current: candidate.run_id, currentRunId: candidate.run_id, event }) !==
         candidate.run_id
     ) {

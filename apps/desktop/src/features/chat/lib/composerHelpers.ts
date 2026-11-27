@@ -3,12 +3,11 @@ import {
   splitAttachedFiles,
   withAttachedFiles as joinAttachedFiles
 } from "@arden-hq/protocol/chat";
-import { type AttachedFile, ATTACHED_FILE_ENTRY } from "@/stores/composer-draft";
+import { type AttachedFile } from "@/stores/composer-draft";
 import { blobBase64 } from "@/lib/dom/blobBase64";
-import { HISTORY_IMAGE_MEDIA_TYPE } from "@/lib/protocolValues/chat";
 
 const isImageType = (type: string): type is UiMessageImage["mediaType"] =>
-  type === HISTORY_IMAGE_MEDIA_TYPE.imagePng || type === HISTORY_IMAGE_MEDIA_TYPE.imageJpeg;
+  type === "image/png" || type === "image/jpeg";
 
 export function isInlineImage(file: Pick<File, "type">): boolean {
   return isImageType(file.type);
@@ -19,7 +18,7 @@ export function withAttachedFiles(text: string, files: ReadonlyArray<AttachedFil
     text,
     files.map((file) => ({
       path: file.path,
-      directory: file.entry === ATTACHED_FILE_ENTRY.directory
+      directory: file.entry === "directory"
     }))
   );
 }

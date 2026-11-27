@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { familyOfProperty, utilityFamilies } from "./tailwind-families.mjs";
-import { PUNCTUATION } from "./node-values.mjs";
 
 const ATTRIBUTE_PREFIX = Object.freeze({ data: "data", aria: "aria" });
 
@@ -34,11 +33,11 @@ function* rules(text) {
   let line = 1;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (ch === PUNCTUATION.newline) line++;
-    if (ch === PUNCTUATION.openBrace) {
+    if (ch === "\n") line++;
+    if (ch === "{") {
       stack.push(current.trim());
       current = "";
-    } else if (ch === PUNCTUATION.closeBrace) {
+    } else if (ch === "}") {
       const selector = stack.pop() ?? "";
       if (!selector.startsWith("@") && selector !== "") yield { selector, body: current, line, at: stack.filter((s) => s.startsWith("@")).join(" ") };
       current = "";
@@ -105,15 +104,15 @@ function* classNames(code) {
   for (const match of code.matchAll(/\bclassName\s*=\s*/g)) {
     let i = match.index + match[0].length;
     let expression = "";
-    if (code[i] === PUNCTUATION.doubleQuote || code[i] === PUNCTUATION.singleQuote) {
+    if (code[i] === "\"" || code[i] === "'") {
       const end = code.indexOf(code[i], i + 1);
       expression = code.slice(i, end + 1);
-    } else if (code[i] === PUNCTUATION.openBrace) {
+    } else if (code[i] === "{") {
       let depth = 0;
       let j = i;
       for (; j < code.length && j - i < 4000; j++) {
-        if (code[j] === PUNCTUATION.openBrace) depth++;
-        else if (code[j] === PUNCTUATION.closeBrace && --depth === 0) break;
+        if (code[j] === "{") depth++;
+        else if (code[j] === "}" && --depth === 0) break;
       }
       expression = code.slice(i + 1, j);
     }
@@ -132,7 +131,7 @@ function* classNames(code) {
           previous = "lit";
           continue;
         }
-        const branch = previous === PUNCTUATION.question || previous === PUNCTUATION.colon ? stack.at(-1) : undefined;
+        const branch = previous === "?" || previous === ":" ? stack.at(-1) : undefined;
         const group = branch ? `${branch.id}:${branch.side}` : undefined;
         for (const token of m[2].replace(/\$\{[^}]*\}/g, " ").split(/\s+/).filter(Boolean)) tokens.push({ token, group });
         previous = "lit";
@@ -146,9 +145,9 @@ function* classNames(code) {
           previous = ":";
         } else previous = "";
       } else if (m[6]) {
-        if (m[6] === PUNCTUATION.openParen) depth++;
-        else if (m[6] === PUNCTUATION.closeParen) depth--;
-        while (stack.length > 0 && (stack.at(-1).depth > depth || (m[6] === PUNCTUATION.comma && stack.at(-1).depth === depth && stack.at(-1).side === 1))) stack.pop();
+        if (m[6] === "(") depth++;
+        else if (m[6] === ")") depth--;
+        while (stack.length > 0 && (stack.at(-1).depth > depth || (m[6] === "," && stack.at(-1).depth === depth && stack.at(-1).side === 1))) stack.pop();
         previous = "";
       } else previous = "";
     }

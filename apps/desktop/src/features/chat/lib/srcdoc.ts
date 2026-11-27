@@ -6,7 +6,7 @@ import {
 } from "@/components/ui/charts/chartLayoutRecipe";
 import { SERIES_COUNT } from "@/components/ui/charts/series";
 import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
-import { ROOT_THEME, type RootTheme } from "@/lib/theme/rootTheme";
+import { type RootTheme } from "@/lib/theme/rootTheme";
 import { createScrollFadeRuntime, SCROLL_FADE_OPTIONS } from "@/components/ui/scrollFadeRuntime";
 import { after, oncePerFrame } from "@/lib/dom/schedule";
 import { VISUALIZATION_RUNTIME_VERSION, type VisualizationLibrary } from "@arden-hq/protocol";
@@ -129,7 +129,7 @@ export function snapshotThemeVars(root: Element): string {
 }
 
 export function hostTheme(root: Element): RootTheme {
-  return root.getAttribute("data-theme") === ROOT_THEME.dark ? ROOT_THEME.dark : ROOT_THEME.light;
+  return root.getAttribute("data-theme") === "dark" ? "dark" : "light";
 }
 
 export function hostContext(root: Element, maxHeight: number): VisualizationHostContext {

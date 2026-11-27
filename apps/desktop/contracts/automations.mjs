@@ -167,7 +167,7 @@ export default [
   },
   {
     files: ["src/features/automations/components/NewAutomationMenu.tsx"],
-    require: "SwitchCase[test.property.name='event']",
+    require: "SwitchCase[test.value='event']",
     message: "A template's cadence names every runtime trigger, event included."
   },
   {

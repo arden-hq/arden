@@ -10,7 +10,6 @@ import { useComposerLayout } from "@/features/chat/hooks/useComposerLayout";
 import { useComposerDraft } from "@/features/chat/hooks/useComposerDraft";
 import { useStore } from "@/stores";
 import {
-  COMPOSER_DRAFT_MODE,
   composerDraftKey,
   selectComposerDraft,
   selectPendingFiles,
@@ -37,7 +36,7 @@ import { useEventListener } from "@/lib/react/useEventListener";
 import { draftOfMessage } from "@/features/chat/lib/composerHelpers";
 import { pasteIntoComposer } from "@/features/chat/lib/composerAttachments";
 import { usePromptHistory } from "@/features/chat/hooks/usePromptHistory";
-import { carriesDragPayload, readDragPayload, DRAG_PAYLOAD_KIND } from "@/lib/dom/drag";
+import { carriesDragPayload, readDragPayload } from "@/lib/dom/drag";
 import {
   caretOffset,
   insertChatMention,
@@ -62,7 +61,6 @@ import { useComposerPicker } from "@/features/chat/hooks/useComposerPicker";
 import { useComposerSend } from "@/features/chat/hooks/useComposerSend";
 import { handleComposerKey } from "@/features/chat/lib/composerKeys";
 import { ComposerBanners } from "@/features/chat/components/ComposerBanners";
-import { INPUT_EVENT_TYPE } from "@/lib/dom/inputEventType";
 import { answerInComposer } from "@/stores/questions";
 
 export function Composer(): React.JSX.Element {
@@ -76,7 +74,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
   const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
   const editingId = useStore((s) => s.editingId);
-  const queueEdit = useStore((s) => selectComposerDraft(s).mode === COMPOSER_DRAFT_MODE.queueEdit);
+  const queueEdit = useStore((s) => selectComposerDraft(s).mode === "queue-edit");
   const setEditingId = useStore((s) => s.setEditingId);
   const replyTo = useStore(selectReplyTo);
   const setReplyTo = useStore((s) => s.setReplyTo);
@@ -165,7 +163,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
     setDraft("");
     clearPendingImages();
     patchComposerDraft(composerDraftKey(sessionId), {
-      mode: COMPOSER_DRAFT_MODE.message,
+      mode: "message",
       files: []
     });
   }
@@ -177,7 +175,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
       setEditingId(null);
       answerInComposer(null);
       patchComposerDraft(composerDraftKey(sessionId), {
-        mode: COMPOSER_DRAFT_MODE.queueEdit,
+        mode: "queue-edit",
         text,
         files,
         images,
@@ -253,7 +251,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
               if (!el) return;
               for (const item of dropped) {
                 const end = serializeEditor(el).length;
-                if (item.kind === DRAG_PAYLOAD_KIND.chat) {
+                if (item.kind === "chat") {
                   const session = sessionById(sessions, item.session_id);
                   if (session?.public_ref) insertChatMention(el, end, end, session);
                 } else {
@@ -355,7 +353,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                       const at = caretOffset(el);
                       const native = e.nativeEvent;
                       if (
-                        native.inputType === INPUT_EVENT_TYPE.insertText &&
+                        native.inputType === "insertText" &&
                         native.data &&
                         /\s/.test(native.data)
                       ) {
@@ -379,7 +377,7 @@ function SessionComposer({ sessionId }: { sessionId: string | null }) {
                     onBlur={flushDraft}
                     onBeforeInput={(e) => {
                       const native = e.nativeEvent;
-                      if (native.inputType === INPUT_EVENT_TYPE.insertParagraph) {
+                      if (native.inputType === "insertParagraph") {
                         e.preventDefault();
                         document.execCommand("insertLineBreak");
                       }

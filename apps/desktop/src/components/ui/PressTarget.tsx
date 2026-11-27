@@ -2,9 +2,7 @@ import { createElement } from "react";
 import type { ComponentPropsWithoutRef, KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
 import { pressableRow } from "@/lib/dom/rowButton";
 
-const PRESS_ELEMENT = { div: "div", tr: "tr" } as const;
-
-type PressElement = (typeof PRESS_ELEMENT)[keyof typeof PRESS_ELEMENT];
+type PressElement = "div" | "tr";
 
 type PressTargetProps = Omit<
   ComponentPropsWithoutRef<"div">,
@@ -20,7 +18,7 @@ type PressTargetProps = Omit<
 };
 
 export function PressTarget({
-  as = PRESS_ELEMENT.div,
+  as = "div",
   onPress,
   pressed,
   onKeyDown,

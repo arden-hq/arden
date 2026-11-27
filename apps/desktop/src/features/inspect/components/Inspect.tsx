@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/Button";
 import { createTabs } from "@/components/ui/Tabs";
 import { useRef, useState } from "react";
 import { Portal } from "@/components/ui/Portal";
-import { PORTAL_TARGET } from "@/components/ui/PortalValues";
 import { ReanchorOnViewport } from "@/components/ui/ReanchorOnViewport";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { InspectOverlay, type InspectTarget } from "@/features/inspect/components/InspectOverlay";
@@ -13,7 +12,6 @@ import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { resolveInspectTarget, type InspectMode } from "@/features/inspect/lib/target";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useOnMount } from "@/lib/react/useOnMount";
-import { KEY } from "@/lib/dom/keys";
 import { INSPECT_HOVER_COLOUR, INSPECT_PIN_COLOURS } from "@/lib/theme/palettes";
 
 const { Tabs, Tab } = createTabs<InspectMode>();
@@ -78,7 +76,7 @@ export function Inspect({
     window,
     "keydown",
     (e) => {
-      if (e.key === KEY.enter || e.key === KEY.space) pinTarget(e);
+      if (e.key === "Enter" || e.key === " ") pinTarget(e);
     },
     { capture: true }
   );
@@ -97,7 +95,7 @@ export function Inspect({
   return (
     <>
       <ReanchorOnViewport onReposition={() => forceRemeasure((n) => n + 1)} />
-      <Portal into={PORTAL_TARGET.app}>
+      <Portal into="app">
         <div data-overlay-layer="inspect" data-inspect-ui>
           <InspectOverlay targets={targets} centers={centers} />
         </div>

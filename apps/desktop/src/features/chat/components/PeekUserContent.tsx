@@ -14,7 +14,7 @@ export function PeekUserContent({
 }): React.JSX.Element {
   const sent = useMemo(() => splitAttachedFiles(content), [content]);
   return (
-    <MessageContent kind={kind === PEEK_USER_CONTENT_KIND.brief ? "brief" : "end"}>
+    <MessageContent kind={kind === "brief" ? "brief" : "end"}>
       {sent.files.length > 0 && (
         <div className="board-user__files">
           {sent.files.map((file) => (
@@ -32,12 +32,11 @@ export function PeekUserContent({
   );
 }
 
-const PEEK_USER_CONTENT_KIND = { steer: "steer", brief: "brief" } as const;
-type PeekUserContentKind = (typeof PEEK_USER_CONTENT_KIND)[keyof typeof PEEK_USER_CONTENT_KIND];
+type PeekUserContentKind = "steer" | "brief";
 
 function ClampedBubble({ content, kind }: { content: string; kind: ClampedBubbleKind }) {
   return (
-    <Bubble kind={kind === PEEK_USER_CONTENT_KIND.brief ? "peek-brief" : "peek-steer"}>
+    <Bubble kind={kind === "brief" ? "peek-brief" : "peek-steer"}>
       <ClampedText lines={15}>
         <Markdown content={content} className="typeset-verbatim break-words" />
       </ClampedText>
@@ -45,4 +44,4 @@ function ClampedBubble({ content, kind }: { content: string; kind: ClampedBubble
   );
 }
 
-type ClampedBubbleKind = (typeof PEEK_USER_CONTENT_KIND)[keyof typeof PEEK_USER_CONTENT_KIND];
+type ClampedBubbleKind = "steer" | "brief";

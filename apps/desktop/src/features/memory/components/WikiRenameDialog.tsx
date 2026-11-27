@@ -9,11 +9,7 @@ import { Fact, FactList } from "@/components/ui/FactList";
 import { InlineError } from "@/components/ui/InlineError";
 import { Input } from "@/components/ui/Input";
 import { useMutationState } from "@/hooks/useMutationState";
-import {
-  type WikiRenameAsk,
-  type WikiRenameStep,
-  WIKI_RENAME_STEP_KIND
-} from "@/features/memory/hooks/useWikiRename";
+import { type WikiRenameAsk, type WikiRenameStep } from "@/features/memory/hooks/useWikiRename";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 const RENAME_FORM_ID = "wiki-rename-form";
@@ -78,7 +74,7 @@ export function WikiRenameDialog({
   useFocusWhen(
     step !== null && !pending,
     () =>
-      (step?.kind === WIKI_RENAME_STEP_KIND.edit ? titleRef.current : actionRef.current)?.focus({
+      (step?.kind === "edit" ? titleRef.current : actionRef.current)?.focus({
         preventScroll: true
       }),
     { restartOn: [step] }
@@ -86,7 +82,7 @@ export function WikiRenameDialog({
 
   if (shown === null) return null;
   const { ask } = shown;
-  const review = shown.kind === WIKI_RENAME_STEP_KIND.review ? shown : null;
+  const review = shown.kind === "review" ? shown : null;
 
   return (
     <Dialog

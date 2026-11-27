@@ -2,7 +2,6 @@ import { PROVIDER_COST, type EventUsage } from "@arden-hq/protocol";
 import { CONTEXT_SIZE, RUN_USAGE, RUN_STATUS, type ContextSize } from "@arden-hq/protocol/chat";
 import { SESSION_ACTIVITY, SESSION_RUN } from "@arden-hq/protocol/sessions";
 import { runActivityOf, sessionActivityOf } from "@/stores/background-agent-domain";
-import type { ValueTable } from "@/lib/valueTable";
 import { type UsageReading } from "@/stores/usage-types";
 import { selectSettledSession } from "@/stores/session-sets";
 import { approvalFromEvent } from "@/domain/approval/approvalSnapshot";
@@ -19,7 +18,6 @@ import {
 } from "@arden-hq/protocol/chat";
 import { getState, setState } from "@/stores/index";
 import { applyTranscriptUiEvent } from "@/stores/transcript-ui-event";
-import { TOKEN_USAGE_SCOPE } from "@/lib/protocolValues/chat";
 import {
   isCurrentRunIdentity,
   reduceRunCompleted,
@@ -33,10 +31,7 @@ import { toolDataOf, type ToolResultEvent } from "@/stores/tool-result-event";
 import { toolDisplay, type ToolFacts } from "@/domain/tool-display";
 import { turnMeta } from "@/stores/turn-meta";
 import { userRow } from "@/stores/ui-message";
-import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
-import { TOOL_DISPLAY_REFRESH } from "@/lib/protocolValues/tools";
-import { DOCUMENT_VISIBILITY_STATE } from "@/lib/desktop/bridgeValues";
-import { RUN_ACTIVITY_EVENT_TYPE } from "@/lib/protocolValues/chat";
+import { TOOL_DISPLAY_REFRESH } from "@arden-hq/protocol/tools";
 
 export type ServerEventEffect =
   | { type: "mark_read"; sessionId: string }
@@ -51,21 +46,12 @@ export type ServerEventEffect =
       arguments: string | null;
     };
 
-export const SERVER_EVENT_EFFECT_TYPE: ValueTable<ServerEventEffect["type"]> = {
-  desktopTool: "desktop_tool",
-  markRead: "mark_read",
-  refreshAutomations: "refresh_automations",
-  refreshSessions: "refresh_sessions",
-  refreshTerminals: "refresh_terminals"
-};
-
 type DesktopToolApp = NonNullable<ToolFacts["app"]>;
 
 const noEffects: readonly ServerEventEffect[] = [];
 
 function provesRunProgressed(event: FramedChatProjectionEvent, runId: string | null): boolean {
-  if (isRunTerminalEvent(event) || event.type === SERVER_EVENT_TYPE.thinking)
-    return event.run_id === runId;
+  if (isRunTerminalEvent(event) || event.type === "thinking") return event.run_id === runId;
   return RUN_OUTPUT_TYPES.has(event.type);
 }
 
@@ -153,21 +139,14 @@ function applyTokenUsage(
 ): void {
   const s = getState();
   if (s.currentRunId && s.currentRunId !== event.run_id) return;
-  if (
-    event.scope !== TOKEN_USAGE_SCOPE.tool &&
-    event.session_id != null &&
-    event.session_id !== s.currentSessionId
-  )
+  if (event.scope !== "tool" && event.session_id != null && event.session_id !== s.currentSessionId)
     return;
-  if (event.replay && event.scope === TOKEN_USAGE_SCOPE.tool) return;
+  if (event.replay && event.scope === "tool") return;
   s.updateLiveUsage({
     ...usageReading(event.usage),
     contextInputTokens: contextTokens(event.context),
     messageCount: event.message_count,
-    scope:
-      event.scope === TOKEN_USAGE_SCOPE.run || event.scope === TOKEN_USAGE_SCOPE.tool
-        ? event.scope
-        : null
+    scope: event.scope === "run" || event.scope === "tool" ? event.scope : null
   });
 }
 
@@ -178,19 +157,19 @@ export function applyAcceptedServerEvent(
   if (!event.replay && s.compacting && provesRunProgressed(event, s.currentRunId)) {
     s.setCompacting(false);
   }
-  if (s.inputTakenRunId !== null || event.type === SERVER_EVENT_TYPE.inputTaken) {
+  if (s.inputTakenRunId !== null || event.type === "input_taken") {
     setState((state) => reduceReadingMessage(state, event));
   }
   if (
     !event.replay &&
     s.runStatusLine !== null &&
-    event.type !== SERVER_EVENT_TYPE.thinking &&
+    event.type !== "thinking" &&
     provesRunProgressed(event, s.currentRunId)
   ) {
     setState({ runStatusLine: null });
   }
   const acceptedEffects = (accepted: FramedChatProjectionEvent): readonly ServerEventEffect[] => {
-    if (accepted.type === SERVER_EVENT_TYPE.todoUpdated) {
+    if (accepted.type === "todo_updated") {
       applyTranscriptUiEvent(
         {
           mergeActivityItem: () => {},
@@ -209,7 +188,7 @@ export function applyAcceptedServerEvent(
     if (
       sessionId !== null &&
       sessionId === getState().currentSessionId &&
-      document.visibilityState === DOCUMENT_VISIBILITY_STATE.visible &&
+      document.visibilityState === "visible" &&
       document.hasFocus()
     ) {
       effects.push({ type: "mark_read", sessionId });
@@ -218,14 +197,14 @@ export function applyAcceptedServerEvent(
   };
 
   switch (event.type) {
-    case SERVER_EVENT_TYPE.streamRetry:
+    case "stream_retry":
       return noEffects;
-    case SERVER_EVENT_TYPE.inputTaken:
+    case "input_taken":
       return noEffects;
-    case SERVER_EVENT_TYPE.runActivity:
+    case "run_activity":
       applyActivityEvent(event);
       return noEffects;
-    case SERVER_EVENT_TYPE.thinking: {
+    case "thinking": {
       const runId = event.run_id;
       const sessionId = event.session_id;
       if (!runId || !sessionId) return noEffects;
@@ -238,22 +217,22 @@ export function applyAcceptedServerEvent(
       }));
       return noEffects;
     }
-    case SERVER_EVENT_TYPE.approvalNeeded:
+    case "approval_needed":
       s.addPendingApproval(approvalFromEvent(event), event.replay === true);
       return noEffects;
-    case SERVER_EVENT_TYPE.approvalResolved:
+    case "approval_resolved":
       s.resolvePendingApproval({ runId: event.run_id, toolId: event.tool_id });
       return noEffects;
-    case SERVER_EVENT_TYPE.connectionNeeded:
+    case "connection_needed":
       s.addPendingConnection(pendingConnectionFromEvent(event), event.replay === true);
       return noEffects;
-    case SERVER_EVENT_TYPE.connectionResolved:
+    case "connection_resolved":
       s.resolvePendingConnection(event.run_id, event.tool_id, event.connection_id);
       return noEffects;
-    case SERVER_EVENT_TYPE.tokenUsage:
+    case "token_usage":
       applyTokenUsage(event);
       return noEffects;
-    case SERVER_EVENT_TYPE.messageIngested: {
+    case "message_ingested": {
       const queued = s.queuedMessages.find((item) => item.clientId === event.client_id);
       if (queued === undefined) return noEffects;
       s.removeQueuedMessage(event.client_id);
@@ -275,12 +254,12 @@ export function applyAcceptedServerEvent(
       }
       return noEffects;
     }
-    case SERVER_EVENT_TYPE.finalTextSuperseded:
+    case "final_text_superseded":
       return noEffects;
-    case SERVER_EVENT_TYPE.sessionUpdated:
+    case "session_updated":
       setState((state) => reduceSessionRenamed(state, event));
       return noEffects;
-    case SERVER_EVENT_TYPE.RUN_FINISHED:
+    case "RUN_FINISHED":
       applyRunFinishedUsage(event);
       if (!event.replay)
         setState((state) =>
@@ -291,23 +270,23 @@ export function applyAcceptedServerEvent(
           })
         );
       return acceptedEffects(event);
-    case SERVER_EVENT_TYPE.compactionStarted:
+    case "compaction_started":
       if (event.replay) return noEffects;
       if (event.run_id !== getState().currentRunId) return noEffects;
       s.setCompacting(true);
       return noEffects;
-    case SERVER_EVENT_TYPE.compactionFinished:
+    case "compaction_finished":
       if (event.replay) return noEffects;
       if (event.run_id !== getState().currentRunId) return noEffects;
       s.setCompacting(false);
       return noEffects;
-    case SERVER_EVENT_TYPE.focusUpdated:
-    case SERVER_EVENT_TYPE.focusCleared:
+    case "focus_updated":
+    case "focus_cleared":
       return noEffects;
-    case SERVER_EVENT_TYPE.TOOL_CALL_RESULT:
+    case "TOOL_CALL_RESULT":
       applyActivityEvent(event);
       return [...acceptedEffects(event), ...toolResultEffects(event)];
-    case SERVER_EVENT_TYPE.RUN_STARTED:
+    case "RUN_STARTED":
       if (!event.replay) {
         setState((state) =>
           reduceRunStarted(state, {
@@ -318,7 +297,7 @@ export function applyAcceptedServerEvent(
         );
       }
       return noEffects;
-    case SERVER_EVENT_TYPE.runCancelled:
+    case "run_cancelled":
       if (!event.replay)
         setState((state) =>
           reduceRunCompleted(state, {
@@ -328,7 +307,7 @@ export function applyAcceptedServerEvent(
           })
         );
       return acceptedEffects(event);
-    case SERVER_EVENT_TYPE.RUN_ERROR:
+    case "RUN_ERROR":
       if (!event.replay)
         setState((state) =>
           reduceRunFailed(state, {
@@ -338,24 +317,24 @@ export function applyAcceptedServerEvent(
           })
         );
       return acceptedEffects(event);
-    case SERVER_EVENT_TYPE.modelResponseReset:
-    case SERVER_EVENT_TYPE.TOOL_CALL_START:
+    case "model_response_reset":
+    case "TOOL_CALL_START":
       applyActivityEvent(event);
       return noEffects;
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_START:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_END:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_START:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_END:
-    case SERVER_EVENT_TYPE.TOOL_CALL_ARGS:
-    case SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA:
-    case SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS:
-    case SERVER_EVENT_TYPE.TOOL_CALL_WAITING:
-    case SERVER_EVENT_TYPE.TOOL_CALL_END:
-    case SERVER_EVENT_TYPE.transcriptChanged:
-    case SERVER_EVENT_TYPE.todoUpdated:
+    case "TEXT_MESSAGE_START":
+    case "TEXT_MESSAGE_CONTENT":
+    case "TEXT_MESSAGE_END":
+    case "TEXT_MESSAGE_PHASE":
+    case "REASONING_MESSAGE_START":
+    case "REASONING_MESSAGE_CONTENT":
+    case "REASONING_MESSAGE_END":
+    case "TOOL_CALL_ARGS":
+    case "TOOL_CALL_OUTPUT_DELTA":
+    case "TOOL_CALL_PROGRESS":
+    case "TOOL_CALL_WAITING":
+    case "TOOL_CALL_END":
+    case "transcript_changed":
+    case "todo_updated":
       return acceptedEffects(event);
   }
 }
@@ -377,8 +356,7 @@ function applyActivityEvent(
   const state = getState();
   if (!state.running || state.currentRunId === null || event.seq === undefined) return;
   if (event.session_id != null && event.session_id !== state.currentSessionId) return;
-  if (event.type === RUN_ACTIVITY_EVENT_TYPE.runActivity && event.run_id !== state.currentRunId)
-    return;
+  if (event.type === "run_activity" && event.run_id !== state.currentRunId) return;
   const session = selectSettledSession(state);
   if (session === undefined) return;
   const activity = runActivityOf(session.current_activity);

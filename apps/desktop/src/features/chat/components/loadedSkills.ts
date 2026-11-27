@@ -1,7 +1,7 @@
 import type { ActivityItem } from "@/stores";
 import { parseCallArgs } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_ROW } from "@/lib/protocolValues/tools";
+import { TOOL_DISPLAY_ROW } from "@arden-hq/protocol/tools";
 
 export function loadedSkillNames(items: ReadonlyArray<ActivityItem>): string[] {
   const names = new Set<string>();

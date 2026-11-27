@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { useAfterFrames } from "@/lib/react/useFrames";
 import { useRef, useState } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
@@ -23,7 +22,6 @@ import { hasBlockingOverlay } from "@/lib/dom/overlayStack";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { ICON } from "@/lib/theme/icons";
 import { useViewStore } from "@/stores/view";
-import { CHAT_SEARCH_CHAT_MATCH } from "@/lib/protocolValues/sessions";
 
 const SEARCH_DEBOUNCE_MS = 150;
 
@@ -31,10 +29,8 @@ type Searched =
   | { readonly kind: "found"; readonly query: string; readonly response: ChatSearchResponse }
   | { readonly kind: "failed"; readonly query: string };
 
-const SEARCHED_KIND: ValueTable<Searched["kind"]> = { failed: "failed", found: "found" };
-
 function searchLine(chat: ChatSearchChat): ChatSearchHit | null {
-  if (chat.match === CHAT_SEARCH_CHAT_MATCH.message) return chat.hit;
+  if (chat.match === "message") return chat.hit;
   return chat.preview.kind === SEARCH_PREVIEW.message ? chat.preview.hit : null;
 }
 
@@ -71,7 +67,7 @@ function ChatSearchBody({
   const inputRef = useRef<HTMLInputElement>(null);
   const trimmed = query.trim();
   const ready = trimmed.length >= ALL_CHATS_MIN_CHARS;
-  const response = ready && searched?.kind === SEARCHED_KIND.found ? searched.response : undefined;
+  const response = ready && searched?.kind === "found" ? searched.response : undefined;
 
   useAfterFrames(() => inputRef.current?.select(), 1);
 
@@ -90,7 +86,7 @@ function ChatSearchBody({
 
   const openChat = (chat: ChatSearchChat) => {
     onClose();
-    if (chat.match === CHAT_SEARCH_CHAT_MATCH.name) {
+    if (chat.match === "name") {
       void navigateToSession(chat.session_id);
       return;
     }
@@ -141,7 +137,7 @@ function ChatSearchBody({
 function emptyText(ready: boolean, searched: Searched | undefined, query: string): string {
   if (!ready) return "Type two letters or more to find chats.";
   if (searched === undefined || searched.query !== query) return "Searching…";
-  if (searched.kind === SEARCHED_KIND.failed) return "Search failed. Try again.";
+  if (searched.kind === "failed") return "Search failed. Try again.";
   return "Nothing matches.";
 }
 

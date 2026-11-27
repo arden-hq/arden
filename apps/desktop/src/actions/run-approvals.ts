@@ -4,7 +4,6 @@ import {
   runApprovalPresentation
 } from "@/domain/approval/approvalFields";
 import type { RunApproval } from "@arden-hq/protocol/runs";
-import { RUN_APPROVAL_KIND } from "@/lib/protocolValues/runs";
 import { getChatHistoryApi } from "@/api/chat";
 import {
   APPROVAL_DECISION,
@@ -47,7 +46,7 @@ function runApprovalMutation(
     decision === RUN_APPROVAL_DECISION.declineConnection
   ) {
     const snapshot = runApprovalConnection(item);
-    if (item.kind !== RUN_APPROVAL_KIND.integrationConnection || snapshot === null)
+    if (item.kind !== "integration_connection" || snapshot === null)
       throw new Error("This request is not a connection decision.");
     const connection = pendingConnectionFromSnapshot(snapshot);
     return () =>
@@ -116,8 +115,7 @@ export async function resolveRunApproval(
   decision: RunApprovalDecision
 ): Promise<void> {
   const mutate = runApprovalMutation(item, decision);
-  if (item.kind === RUN_APPROVAL_KIND.integrationConnection)
-    await reconcileConnection(item, mutate);
+  if (item.kind === "integration_connection") await reconcileConnection(item, mutate);
   else await mutate();
 }
 

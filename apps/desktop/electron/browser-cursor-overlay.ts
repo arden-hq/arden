@@ -34,8 +34,7 @@ export interface CursorOverlay {
 
 const THEME_VALUE = /^[\w\s#%.,()/"'-]{1,200}$/;
 const MAX_LABEL = 120;
-const MOUSE_INPUT_TYPE = { mouseDown: "mouseDown" } as const;
-type MouseInputType = (typeof MOUSE_INPUT_TYPE)[keyof typeof MOUSE_INPUT_TYPE];
+type MouseInputType = "mouseDown";
 
 function isMouseInputType(value: string, expected: MouseInputType): boolean {
   return value === expected;
@@ -136,7 +135,7 @@ export function createCursorOverlay({
       } catch {}
     };
     created.webContents.on("before-mouse-event", (event, mouse) => {
-      if (!isMouseInputType(mouse.type, MOUSE_INPUT_TYPE.mouseDown)) return;
+      if (!isMouseInputType(mouse.type, "mouseDown")) return;
       event.preventDefault();
       handOver();
     });

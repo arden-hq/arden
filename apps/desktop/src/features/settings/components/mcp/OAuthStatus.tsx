@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/Button";
 import { LabeledField } from "@/components/ui/LabeledField";
 import { SettingsSettingRow } from "@/features/settings/components/SettingsPage";
 import { serverDetailText } from "@/features/settings/lib/mcpSetup";
-import { MCP_CONNECTION_STATUS } from "@/lib/protocolValues/mcp";
 
 export function OAuthStatus({
   server,
@@ -17,7 +16,7 @@ export function OAuthStatus({
   busy: boolean;
   onReauthenticate: () => void;
 }): React.JSX.Element {
-  const connected = server.status === MCP_CONNECTION_STATUS.connected;
+  const connected = server.status === "connected";
   const status = statusWord(connected ? "connected" : "signedOut", {
     signedOut: "Sign in required"
   });

@@ -1,4 +1,3 @@
-import { HTML_TAG } from "@/lib/dom/htmlTags";
 export function readPlainText(root: HTMLElement): string {
   let out = "";
   let lastWasBr = false;
@@ -9,7 +8,7 @@ export function readPlainText(root: HTMLElement): string {
       if (value.length > 0) lastWasBr = false;
       return;
     }
-    if (node.nodeName === HTML_TAG.br) {
+    if (node.nodeName === "BR") {
       out += "\n";
       lastWasBr = true;
       return;

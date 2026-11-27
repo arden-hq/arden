@@ -9,16 +9,9 @@ import {
 import { chatName as protocolChatName } from "@arden-hq/protocol/views";
 import type { SessionListItem } from "@/api/types";
 import { UNTITLED_AUTOMATION_NAME } from "@/domain/automation/automationName";
-import {
-  SESSION_LIST_ITEM_ORIGIN,
-  SESSION_OWNER_KIND,
-  SESSION_PRESENTATION_KIND,
-  SESSION_PRESENTATION_ROLE,
-  SESSION_TYPE
-} from "@/lib/protocolValues/sessions";
 
 export function isConversationSession(session: SessionListItem): boolean {
-  return session.presentation.kind === SESSION_PRESENTATION_KIND.conversation;
+  return session.presentation.kind === "conversation";
 }
 
 export function isMentionableChat(session: SessionListItem): boolean {
@@ -30,24 +23,21 @@ export function isMainChat(session: SessionListItem, mainId: string | null): boo
     mainId !== null &&
     spaceIdOf(session.space) === mainId &&
     isConversationSession(session) &&
-    session.session_type !== SESSION_TYPE.channel &&
+    session.session_type !== "channel" &&
     !isSpaceConversation(session)
   );
 }
 
 export function isAgentSession(session: SessionListItem | undefined): boolean {
-  return session?.session_type === SESSION_TYPE.agent;
+  return session?.session_type === "agent";
 }
 
 export function isOnboardingChat(session: SessionListItem | undefined): boolean {
-  return session?.origin === SESSION_LIST_ITEM_ORIGIN.onboarding;
+  return session?.origin === "onboarding";
 }
 
 export function isSpaceConversation(session: SessionListItem): boolean {
-  return (
-    session.presentation?.kind === SESSION_PRESENTATION_KIND.conversation &&
-    session.presentation.role === SESSION_PRESENTATION_ROLE.space
-  );
+  return session.presentation?.kind === "conversation" && session.presentation.role === "space";
 }
 
 export function isAtSpaceHome(input: {
@@ -96,10 +86,10 @@ export function isRunCopy(session: SessionListItem): boolean {
 function runCopyOwner(session: SessionListItem): RunCopyHost | null {
   const presentation = session.presentation;
   if (
-    session.session_type !== SESSION_TYPE.chat ||
+    session.session_type !== "chat" ||
     session.parent.kind === SESSION_PARENT.none ||
-    presentation.kind !== SESSION_PRESENTATION_KIND.execution ||
-    presentation.owner.kind !== SESSION_OWNER_KIND.automation
+    presentation.kind !== "execution" ||
+    presentation.owner.kind !== "automation"
   )
     return null;
   return {

@@ -5,7 +5,7 @@ import { selectSettledSession } from "@/stores/session-sets";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { Collapse } from "@/components/ui/Collapse";
 import { useStore } from "@/stores";
-import { triageSuggestion, TRIAGE_SUGGESTION_KIND } from "@/stores/triage-domain";
+import { triageSuggestion } from "@/stores/triage-domain";
 import { selectMainSpaceId } from "@/stores/session-space";
 
 export function TriageChip(): React.JSX.Element {
@@ -48,12 +48,10 @@ export function TriageChip(): React.JSX.Element {
                   className="triage-chip__accept"
                 >
                   <span className="shrink-0">
-                    {suggestion.kind === TRIAGE_SUGGESTION_KIND.move
-                      ? "Move to"
-                      : "Make it a space:"}
+                    {suggestion.kind === "move" ? "Move to" : "Make it a space:"}
                   </span>
                   <span className="flex min-w-0">
-                    {suggestion.kind === TRIAGE_SUGGESTION_KIND.move ? (
+                    {suggestion.kind === "move" ? (
                       <SpaceName spaceKey={suggestion.spaceId} className="font-medium text-ink">
                         {suggestion.title}
                       </SpaceName>
@@ -61,9 +59,7 @@ export function TriageChip(): React.JSX.Element {
                       <span className="truncate font-medium text-ink">{suggestion.title}</span>
                     )}
                     <span className="truncate">
-                      ?
-                      {suggestion.kind === TRIAGE_SUGGESTION_KIND.move &&
-                        " Uses that Space’s local folders."}
+                      ?{suggestion.kind === "move" && " Uses that Space’s local folders."}
                     </span>
                   </span>
                 </Button>

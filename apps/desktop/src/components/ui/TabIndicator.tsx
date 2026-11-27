@@ -1,8 +1,4 @@
-import {
-  type SelectionGeometry,
-  type SelectionKind,
-  SELECTION_KIND
-} from "@/components/ui/useSelectionIndicator";
+import { type SelectionGeometry, type SelectionKind } from "@/components/ui/useSelectionIndicator";
 import "@/components/layout/selection-track.css";
 import { CORNER } from "@/components/layout/corners";
 
@@ -31,8 +27,7 @@ export function TabIndicator({
               width: `${geometry.width}px`,
               height: `${geometry.height}px`,
               transform: `translate(${geometry.x}px, ${geometry.y}px)`,
-              transition:
-                variant === SELECTION_KIND.sidebar || !ready || reducedMotion ? "none" : undefined
+              transition: variant === "sidebar" || !ready || reducedMotion ? "none" : undefined
             }
           : { transition: "none" }
       }

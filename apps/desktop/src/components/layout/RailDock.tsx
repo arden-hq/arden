@@ -1,7 +1,6 @@
 import type { ReactElement, ReactNode, Ref } from "react";
 import { motion } from "motion/react";
 import { SIDEBAR_TRANSITION } from "@/lib/motion/tokens";
-import { RAIL_DOCK_PLACE, type RailDockPlace } from "./RailDockValues";
 import "./rail-dock.css";
 
 export function RailDock({
@@ -23,7 +22,7 @@ export function RailDock({
     <motion.div
       ref={ref}
       className={
-        place === RAIL_DOCK_PLACE.overlay
+        place === "overlay"
           ? "rail-dock surface-panel surface-sidebar surface-radius-lg"
           : "rail-dock"
       }
@@ -42,3 +41,5 @@ export function RailDock({
     </motion.div>
   );
 }
+
+export type RailDockPlace = "dock" | "overlay";

@@ -16,7 +16,6 @@ import { useStore } from "@/stores";
 import { InboxRow } from "@/components/domain/inbox/InboxRow";
 import { dismissInboxGroup, dismissInboxItem } from "@/actions/inbox";
 import { groupsFor, inboxLookupOf, type InboxLookup } from "@/domain/inbox/inboxView";
-import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 function clockTime(value: string): string {
@@ -127,7 +126,7 @@ export function InboxPeek({
         <GooglePermissionIssues
           approvals={groups.flatMap((group) =>
             group.items.flatMap((item) =>
-              item.source === INBOX_ITEM_SOURCE.approval
+              item.source === "approval"
                 ? [{ toolName: item.tool_name, presentation: runApprovalPresentation(item) }]
                 : []
             )

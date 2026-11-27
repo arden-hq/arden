@@ -7,11 +7,7 @@ import { localFileView } from "@/lib/navigation/localFileView";
 import { copy } from "@/lib/menu/fileMenuItems";
 import { fileName } from "@/lib/navigation/fileLocation";
 import { LINK_OPEN_BEHAVIOR } from "@/stores/pref-types";
-import {
-  LOCAL_FILE_READ_ERROR,
-  LOCAL_FILE_READ_KIND,
-  type LocalFileRead
-} from "@/lib/desktop/localFileRead";
+import { LOCAL_FILE_READ_ERROR, type LocalFileRead } from "@/lib/desktop/localFileRead";
 
 export const LOCAL_FILE_FAILURE_REASON = {
   ...LOCAL_FILE_READ_ERROR,
@@ -34,8 +30,7 @@ export async function openLocalPath(
   return openLocal(path, isViewable(path) ? "page" : "source", signal);
 }
 
-const AS = { page: "page", source: "source" } as const;
-type As = (typeof AS)[keyof typeof AS];
+type As = "page" | "source";
 
 async function openLocal(
   path: string,
@@ -46,20 +41,20 @@ async function openLocal(
   const result: LocalFileRead = await filesBridge().readText(path);
   signal?.throwIfAborted();
   if (
-    as === AS.page &&
-    (result.kind === LOCAL_FILE_READ_KIND.text ||
-      (result.kind === LOCAL_FILE_READ_KIND.error &&
+    as === "page" &&
+    (result.kind === "text" ||
+      (result.kind === "error" &&
         (result.reason === LOCAL_FILE_READ_ERROR.tooLarge ||
           result.reason === LOCAL_FILE_READ_ERROR.binary)))
   ) {
     return openPage(path);
   }
-  if (result.kind === LOCAL_FILE_READ_KIND.text) {
+  if (result.kind === "text") {
     viewState().setViewingMarkdown(localFileView(path, result.content));
     return null;
   }
   if (
-    result.kind === LOCAL_FILE_READ_KIND.directory ||
+    result.kind === "directory" ||
     result.reason === LOCAL_FILE_READ_ERROR.binary ||
     result.reason === LOCAL_FILE_READ_ERROR.tooLarge
   ) {

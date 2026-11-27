@@ -29,7 +29,7 @@ export function RailList({
     "data-fill": fill || undefined,
     ...data
   };
-  return as === RAIL_LIST_AS.nav ? (
+  return as === "nav" ? (
     <nav {...shared} ref={ref} aria-label={label}>
       {children}
     </nav>
@@ -40,5 +40,4 @@ export function RailList({
   );
 }
 
-const RAIL_LIST_AS = { nav: "nav", div: "div" } as const;
-type RailListAs = (typeof RAIL_LIST_AS)[keyof typeof RAIL_LIST_AS];
+type RailListAs = "nav" | "div";

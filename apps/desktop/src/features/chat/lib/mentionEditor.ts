@@ -15,8 +15,7 @@ import {
 } from "@/lib/navigation/entityReferences";
 import type { Skill } from "@arden-hq/protocol/skills";
 import type { SessionListItem } from "@/api/types";
-import { splitMentions, MENTION_SEGMENT_KIND } from "@/features/chat/lib/chatMentions";
-import { HTML_TAG } from "@/lib/dom/htmlTags";
+import { splitMentions } from "@/features/chat/lib/chatMentions";
 
 const BOX_ICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
@@ -88,7 +87,7 @@ export function serializeEditor(root: HTMLElement | DocumentFragment): string {
       lastWasBr = false;
       return;
     }
-    if (node.nodeName === HTML_TAG.br) {
+    if (node.nodeName === "BR") {
       out += "\n";
       lastWasBr = true;
       return;
@@ -138,7 +137,7 @@ function domPosition(root: HTMLElement, target: number): { node: Node; offset: n
       acc += tokenLength;
       return false;
     }
-    if (node.nodeName === HTML_TAG.br) {
+    if (node.nodeName === "BR") {
       if (acc + 1 >= target) {
         found = boundaryAfter(node, target > acc);
         return true;
@@ -197,7 +196,7 @@ export function renderDraft(
     (splitMentions(text, skills, sessions) ?? [text])
       .map((segment) => {
         if (typeof segment === "string") return escapeHtml(segment);
-        return segment.kind === MENTION_SEGMENT_KIND.skill
+        return segment.kind === "skill"
           ? mentionHtml(segment.skill)
           : chatMentionHtml(segment.session);
       })

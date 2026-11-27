@@ -33,8 +33,7 @@ import {
   type TourAnchor,
   type TourState,
   type TourStop,
-  type TourTargets,
-  TOUR_STATE_KIND
+  type TourTargets
 } from "@/features/onboarding/tour/tourMachine";
 import type { TourRequest } from "@/actions/tour";
 import { useEventListener } from "@/lib/react/useEventListener";
@@ -42,7 +41,6 @@ import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
-import { KEY } from "@/lib/dom/keys";
 
 type OpenTour = Extract<TourState, { kind: "open" }>;
 
@@ -68,7 +66,7 @@ export function TourHost(): React.JSX.Element | null {
   const act = useCallback((action: TourAction) => {
     const current = tourRef.current;
     const next = reduceTour(current, action);
-    if (current.kind === TOUR_STATE_KIND.open && next.kind === TOUR_STATE_KIND.closed) {
+    if (current.kind === "open" && next.kind === "closed") {
       setLeaving(current);
       const last = current.stops[current.index];
       if (last && RINGED_ON_END.has(last.anchor)) ringPlace(last.anchor, MOTION.tourEndRing);
@@ -87,12 +85,12 @@ export function TourHost(): React.JSX.Element | null {
     [act]
   );
 
-  const shown = tour.kind === TOUR_STATE_KIND.open ? tour : leaving;
+  const shown = tour.kind === "open" ? tour : leaving;
   if (shown === null) return null;
   return (
     <TourStep
       tour={shown}
-      leaving={tour.kind !== TOUR_STATE_KIND.open}
+      leaving={tour.kind !== "open"}
       act={act}
       retarget={() => act({ type: "retarget", stops: buildTourStops(request, domTargets) })}
       onGone={() => setLeaving(null)}
@@ -258,13 +256,13 @@ function TourStep({
     "keydown",
     (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey || isTextEntry(event.target)) return;
-      if (event.key === KEY.arrowRight) {
+      if (event.key === "ArrowRight") {
         event.preventDefault();
         act({ type: "next" });
-      } else if (event.key === KEY.arrowLeft) {
+      } else if (event.key === "ArrowLeft") {
         event.preventDefault();
         act({ type: "back" });
-      } else if (event.key === KEY.tab && pop.current) {
+      } else if (event.key === "Tab" && pop.current) {
         const buttons = [...pop.current.querySelectorAll<HTMLButtonElement>("button")].filter(
           (button) => !button.disabled
         );

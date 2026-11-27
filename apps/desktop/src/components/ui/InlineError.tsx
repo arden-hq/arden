@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import clsx from "clsx";
 import { Button } from "@/components/ui/Button";
-import { TEXT_TONE, type TextTone } from "@/lib/theme/textTone";
+import { type TextTone } from "@/lib/theme/textTone";
 
 export function InlineError({
   children,
@@ -23,7 +23,7 @@ export function InlineError({
   return (
     <p
       id={id}
-      role={role ?? (tone === TEXT_TONE.bad ? "alert" : "status")}
+      role={role ?? (tone === "bad" ? "alert" : "status")}
       data-tone={tone}
       className={clsx("inline-error", className)}
     >

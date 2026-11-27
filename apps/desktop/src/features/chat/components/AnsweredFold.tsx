@@ -1,7 +1,7 @@
 import { QUESTION_TEXT } from "@arden-hq/protocol/runs";
 import { resolutionOf, timerOf } from "@/domain/run/runQuestion";
 import { Button } from "@/components/ui/Button";
-import { RUN_QUESTION_ANSWER_KIND } from "@/lib/protocolValues/runs";
+import { RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND } from "@arden-hq/protocol/runs";
 import { startedGroupMark } from "@/domain/chat/chatGroups";
 import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
 import { Fragment, useRef, useState } from "react";
@@ -23,7 +23,6 @@ import { MessageActionTray, MessageTimestamp } from "./MessageActions";
 import { NewLineFor } from "./CommunicationRow";
 import { ChatDoorLine } from "./ChatDoorLine";
 import { useResizeObserver } from "@/lib/react/observeLayout";
-import { FOCUS_CHOICE_STATUS, FOCUS_CHOICE_TARGET_KIND } from "@/lib/protocolValues/sessions";
 
 export function AnsweredFold({
   questions,
@@ -96,9 +95,7 @@ function ContinuedLine({
     >
       <ChatDoorLine
         verb="Continued in"
-        sessionRef={
-          choice?.status === FOCUS_CHOICE_STATUS.settled ? choice.result_session_ref : null
-        }
+        sessionRef={choice?.status === "settled" ? choice.result_session_ref : null}
         name={choice === null ? undefined : focusTargetName(choice.target)}
         recordKeys={recordKeys}
         fresh={fresh}
@@ -108,7 +105,7 @@ function ContinuedLine({
 }
 
 function focusTargetName(target: FocusChoice["target"]): string {
-  return target.kind === FOCUS_CHOICE_TARGET_KIND.existing ? target.label : target.name;
+  return target.kind === "existing" ? target.label : target.name;
 }
 
 function AnsweredRow({ question, name }: { question: Question; name: string | undefined }) {

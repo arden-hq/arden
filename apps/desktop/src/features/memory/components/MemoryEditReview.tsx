@@ -5,9 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { DiffReview } from "@/components/ui/DiffReview";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useResizeObserver } from "@/lib/react/observeLayout";
-import { REVIEW_STATE_KIND } from "@/features/memory/hooks/useMemoryEditing";
 
 const REVISION_LABEL_LENGTH = 8;
 
@@ -58,7 +56,7 @@ export function MemoryEditReview({
     { immediate: true }
   );
 
-  const shown = kind === REVIEW_STATE_KIND.conflict ? conflict : undefined;
+  const shown = kind === "conflict" ? conflict : undefined;
   return (
     <Dialog
       open={!closing}
@@ -119,7 +117,7 @@ export function MemoryEditReview({
             <p role="status" aria-live="polite" className="sr-only">
               Conflict {reviewId} detected for {path}. Your draft is preserved.
             </p>
-            <EdgeScroll look={EDGE_SCROLL_LOOK.conflict} data-inset="review">
+            <EdgeScroll look="conflict" data-inset="review">
               <section
                 aria-label="Current page"
                 className="flex min-h-[var(--review-pane-height)] min-w-0 flex-col"
@@ -174,4 +172,4 @@ export function MemoryEditReview({
   );
 }
 
-type MemoryEditReviewKind = (typeof REVIEW_STATE_KIND)[keyof typeof REVIEW_STATE_KIND];
+type MemoryEditReviewKind = "preview" | "conflict";

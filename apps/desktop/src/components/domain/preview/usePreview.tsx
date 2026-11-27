@@ -9,11 +9,7 @@ import { useMergedRef } from "@/hooks/useMergedRef";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useMirror } from "@/lib/react/useMirror";
 import "./preview.css";
-import {
-  PREVIEW_PHASE_KIND,
-  type PreviewPhase
-} from "@/components/domain/preview/PreviewCardValues";
-import { KEY } from "@/lib/dom/keys";
+import type { PreviewPhase } from "@/components/domain/preview/PreviewCard";
 
 interface PreviewOptions {
   readonly label: ReactNode;
@@ -47,13 +43,9 @@ export function usePreview(target: PreviewTarget | undefined, options: PreviewOp
   const anchor = useMemo(() => ({ current: element }), [element]);
   const id = useId();
   const generation = useRef(0);
-  const [phase, setPhase] = useState<PreviewPhase>({ kind: PREVIEW_PHASE_KIND.loading });
+  const [phase, setPhase] = useState<PreviewPhase>({ kind: "loading" });
   const settle = (result: PreviewResult) =>
-    setPhase(
-      result === undefined
-        ? { kind: PREVIEW_PHASE_KIND.none }
-        : { kind: PREVIEW_PHASE_KIND.ready, data: result }
-    );
+    setPhase(result === undefined ? { kind: "none" } : { kind: "ready", data: result });
   const hover = useHoverPeek(() => {
     options.warm?.();
     if (target === undefined) return;
@@ -63,7 +55,7 @@ export function usePreview(target: PreviewTarget | undefined, options: PreviewOp
       settle(cached.result);
       return;
     }
-    setPhase({ kind: PREVIEW_PHASE_KIND.loading });
+    setPhase({ kind: "loading" });
     loadPreview(target).then(
       (result) => generation.current === gen && settle(result),
       (error: unknown) =>
@@ -73,11 +65,11 @@ export function usePreview(target: PreviewTarget | undefined, options: PreviewOp
   });
   const previewable =
     target !== undefined &&
-    phase.kind !== PREVIEW_PHASE_KIND.none &&
-    (phase.kind !== PREVIEW_PHASE_KIND.loading || opensBeforeRead(target.kind));
+    phase.kind !== "none" &&
+    (phase.kind !== "loading" || opensBeforeRead(target.kind));
   const labelHint = options.revealTruncatedLabel === true && wholeLabel !== null;
   const open = hover.open && (previewable || labelHint);
-  const nothing = hover.open && phase.kind === PREVIEW_PHASE_KIND.none && !labelHint;
+  const nothing = hover.open && phase.kind === "none" && !labelHint;
   useMirror(
     nothing,
     (empty) => {
@@ -89,7 +81,7 @@ export function usePreview(target: PreviewTarget | undefined, options: PreviewOp
     document,
     "keydown",
     (event) => {
-      if (event.key === KEY.escape) hover.close();
+      if (event.key === "Escape") hover.close();
     },
     { enabled: open }
   );

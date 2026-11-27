@@ -10,7 +10,6 @@ import { chatName, isConversationSession } from "@/domain/chat/sessionPresentati
 import { chatRowLabel } from "@/features/automations/hooks/useRunSetupReads";
 import { SEPARATOR } from "@/lib/menu/model";
 import { SetupMenuRow } from "./AutomationSetupRows";
-import { AUTOMATION_CHAT_CHOICE_KIND } from "@/lib/protocolValues/automations";
 
 const LISTED_CHATS = 8;
 
@@ -31,9 +30,7 @@ export function AutomationChatRow({
 }): JSX.Element {
   const [query, setQuery] = useState("");
   const chosen =
-    choice.kind === AUTOMATION_CHAT_CHOICE_KIND.yours
-      ? (sessionById(sessions, choice.session_id) ?? null)
-      : null;
+    choice.kind === "yours" ? (sessionById(sessions, choice.session_id) ?? null) : null;
   const spaceOf = (session: SessionListItem): string | undefined =>
     chatSpaceName(chatName(session), spaceNameOf(session)) ?? undefined;
   const spaceNameOf = (session: SessionListItem): string | undefined => {
@@ -55,7 +52,7 @@ export function AutomationChatRow({
     setQuery("");
     if (
       next.kind !== choice.kind ||
-      (next.kind === AUTOMATION_CHAT_CHOICE_KIND.yours && chosen?.session_id !== next.session_id)
+      (next.kind === "yours" && chosen?.session_id !== next.session_id)
     )
       onChange(next);
   };
@@ -64,7 +61,7 @@ export function AutomationChatRow({
     <SetupMenuRow
       icon={MessageSquare}
       label="Chat"
-      set={choice.kind === AUTOMATION_CHAT_CHOICE_KIND.yours}
+      set={choice.kind === "yours"}
       value={
         <>
           {label}
@@ -79,7 +76,7 @@ export function AutomationChatRow({
           id: "own",
           label: "Its own chat",
           hint: "Just for this automation",
-          checked: choice.kind === AUTOMATION_CHAT_CHOICE_KIND.own,
+          checked: choice.kind === "own",
           run: () => pick({ kind: "own" })
         },
         SEPARATOR,
@@ -101,9 +98,7 @@ export function AutomationChatRow({
           id: session.session_id,
           label: chatName(session),
           suffix: spaceOf(session),
-          checked:
-            choice.kind === AUTOMATION_CHAT_CHOICE_KIND.yours &&
-            choice.session_id === session.session_id,
+          checked: choice.kind === "yours" && choice.session_id === session.session_id,
           run: () => pick({ kind: "yours", session_id: session.session_id })
         })),
         ...(chats.length === 0

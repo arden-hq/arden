@@ -4,7 +4,7 @@ import { Message } from "@/features/chat/components/Message";
 import { ConversationCardView } from "@/features/chat/components/ConversationCard";
 import type { ConversationCard } from "@/features/chat/components/conversationCards";
 import { TurnQuestions } from "@/features/chat/components/ChatQuestions";
-import { type TurnPhase, TURN_PHASE_ENTRY_KIND } from "@/features/chat/lib/turnPhases";
+import { type TurnPhase } from "@/features/chat/lib/turnPhases";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 export interface WorkPagingProps {
   readonly owner: boolean;
@@ -61,7 +61,7 @@ export const TurnPhaseView = memo(function TurnPhaseView({
     >
       {phase.ownerId && !hideOwner && <Message id={phase.ownerId} />}
       {phase.entries.flatMap((entry) => {
-        if (entry.kind === TURN_PHASE_ENTRY_KIND.message)
+        if (entry.kind === "message")
           return [
             <Message
               key={entry.id}

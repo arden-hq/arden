@@ -31,7 +31,6 @@ import { colourPair, type Rgb } from "@/components/domain/space-mark/spacePalett
 import { useSpaceLook } from "@/components/domain/space-mark/spaceStates";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
-import { SLIDER_UNIT } from "@/components/ui/sliderGeometry";
 
 const PREVIEW_MARK_SIZE = 112;
 
@@ -220,7 +219,7 @@ export function SpaceLookPicker({
                 label={lens.name}
                 min={0}
                 max={100}
-                unit={SLIDER_UNIT.percent}
+                unit="percent"
                 readout="caller"
                 value={Math.round(draft[lens.key] * 100)}
                 onChange={(value) => edit({ [lens.key]: value / 100 })}

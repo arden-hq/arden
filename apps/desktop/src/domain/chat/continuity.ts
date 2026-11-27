@@ -18,12 +18,10 @@ import type {
   ResolveFocusChoiceInput
 } from "@arden-hq/protocol/sessions/focus-choices";
 import { canonicalJson } from "@arden-hq/std/json";
-import { RENDERED_CONTINUITY_RECORD_KIND } from "@/lib/protocolValues/spaces";
-import { DRAWN_PLACE_KIND } from "@/lib/navigation/chatLanding";
 import {
-  RUN_QUESTION_ANSWER_KIND,
-  RUN_QUESTION_CONTINUATION_KIND
-} from "@/lib/protocolValues/runs";
+  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_CONTINUATION as RUN_QUESTION_CONTINUATION_KIND
+} from "@arden-hq/protocol/runs";
 
 type FocusOutcomeForNews = Pick<
   RunQuestion,
@@ -111,9 +109,9 @@ function renderedRecord(envelope: CommunicationEnvelope): RenderedContinuityReco
 
 export function recordKey(record: RenderedContinuityRecord): string {
   switch (record.kind) {
-    case RENDERED_CONTINUITY_RECORD_KIND.arrival:
+    case "arrival":
       return `arrival:${record.arrival_id}`;
-    case RENDERED_CONTINUITY_RECORD_KIND.question:
+    case "question":
       return `question:${record.question_id}:${record.revision}`;
   }
 }
@@ -144,9 +142,9 @@ type RecordedDrawnQuestion = DrawnQuestion & { readonly record: RenderedContinui
 type SourceLane = "communication" | "question";
 function sourceLane(record: RenderedContinuityRecord): SourceLane {
   switch (record.kind) {
-    case RENDERED_CONTINUITY_RECORD_KIND.arrival:
+    case "arrival":
       return "communication";
-    case RENDERED_CONTINUITY_RECORD_KIND.question:
+    case "question":
       return "question";
   }
 }
@@ -190,7 +188,7 @@ export function continuityLane(
     return record === null ? [] : [{ ...item, record }];
   });
   for (const item of records)
-    if (item.place.kind === DRAWN_PLACE_KIND.head)
+    if (item.place.kind === "head")
       push(questionRow(item), isUnseenQuestion(item.question, state ?? EMPTY_STATE));
   const byTurn = new Map<string, number>();
   const byRequest = new Map<string, number>();
@@ -202,7 +200,7 @@ export function continuityLane(
   });
   const after = new Map<number, RecordedDrawnQuestion[]>();
   for (const item of records) {
-    if (item.place.kind !== DRAWN_PLACE_KIND.segment) continue;
+    if (item.place.kind !== "segment") continue;
     const at =
       byTurn.get(item.place.turnKey) ??
       (item.viaRequest ? byRequest.get(item.place.turnKey) : undefined);
@@ -239,9 +237,7 @@ export function continuityLane(
     })
   );
   const news = unseen.filter(
-    (row) =>
-      row.record.kind !== RENDERED_CONTINUITY_RECORD_KIND.question ||
-      !ownQuestions.has(row.record.question_id)
+    (row) => row.record.kind !== "question" || !ownQuestions.has(row.record.question_id)
   );
   return { rows, unseen, news };
 }
@@ -249,9 +245,9 @@ export function continuityLane(
 export function laneIdentity(row: LaneRecord): string {
   const record = row.record;
   switch (record.kind) {
-    case RENDERED_CONTINUITY_RECORD_KIND.question:
+    case "question":
       return `question:${record.question_id}`;
-    case RENDERED_CONTINUITY_RECORD_KIND.arrival:
+    case "arrival":
       return row.key;
   }
 }
@@ -264,27 +260,21 @@ const EMPTY_STATE: SpaceContinuityStateResponse = {
   }
 };
 
-export const LANDING_KIND = {
-  row: "row",
-  none: "none",
-  mounted: "mounted"
-} as const;
-
 export type Landing =
-  | { readonly kind: typeof LANDING_KIND.row; readonly index: number }
-  | { readonly kind: typeof LANDING_KIND.mounted }
-  | { readonly kind: typeof LANDING_KIND.none };
+  | { readonly kind: "row"; readonly index: number }
+  | { readonly kind: "mounted" }
+  | { readonly kind: "none" };
 export function landingSegment(
   place: LanePlace,
   segmentIndexByTurn: ReadonlyMap<string, number>,
   lastIndex: number
 ): Landing {
   switch (place.kind) {
-    case DRAWN_PLACE_KIND.segment: {
+    case "segment": {
       const index = segmentIndexByTurn.get(place.turnKey);
       return index === undefined ? { kind: "none" } : { kind: "row", index };
     }
-    case DRAWN_PLACE_KIND.head:
+    case "head":
       return lastIndex < 0 ? { kind: "mounted" } : { kind: "row", index: 0 };
   }
 }

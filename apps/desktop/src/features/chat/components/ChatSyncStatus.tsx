@@ -6,11 +6,6 @@ import { serviceLifecycle } from "@/lib/desktop/serviceLifecycle";
 import { useHeldForOutage } from "@/lib/desktop/serviceScreen";
 import { retrySessionSync } from "@/session-sync/client";
 import { useSessionSync } from "@/session-sync/useSessionSync";
-import {
-  SESSION_SYNC_FAILURE_REASON,
-  SESSION_SYNC_STATE_PHASE
-} from "@/session-sync/stateMachineTypes";
-import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
 
 export function ChatSyncStatus({
   sessionId
@@ -20,16 +15,16 @@ export function ChatSyncStatus({
   const sync = useSessionSync({ sessionId });
   const retryAfterOutage = useCallback(() => retrySessionSync({ sessionId }), [sessionId]);
   const held = useHeldForOutage({
-    failed: sync?.phase === SESSION_SYNC_STATE_PHASE.failed,
+    failed: sync?.phase === "failed",
     retry: retryAfterOutage
   });
-  if (held || sync?.phase !== SESSION_SYNC_STATE_PHASE.failed) return null;
+  if (held || sync?.phase !== "failed") return null;
   const invalid =
-    sync.failure.reason === SESSION_SYNC_FAILURE_REASON.protocol ||
-    sync.failure.reason === SESSION_SYNC_FAILURE_REASON.projection ||
-    sync.failure.reason === SESSION_SYNC_FAILURE_REASON.http;
+    sync.failure.reason === "protocol" ||
+    sync.failure.reason === "projection" ||
+    sync.failure.reason === "http";
   const retry = (): void => {
-    if (serviceLifecycle.getSnapshot()?.status === SERVICE_STATUS.failed) {
+    if (serviceLifecycle.getSnapshot()?.status === "failed") {
       void serviceBridge()
         .restart()
         .catch((error: unknown) => {

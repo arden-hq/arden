@@ -3,7 +3,6 @@ import { codexHint, useCodexAccount } from "@/hooks/useCodexAccount";
 import { Button } from "@/components/ui/Button";
 import { Section } from "@/components/layout/Layout";
 import { SettingsSettingRow, SettingsSkeleton } from "@/features/settings/components/SettingsPage";
-import { CODEX_AUTH_STATE } from "@/lib/desktop/bridgeValues";
 
 export function CodexAccountSection(): React.JSX.Element {
   const { status, busy, changeConnection } = useCodexAccount();
@@ -20,11 +19,9 @@ export function CodexAccountSection(): React.JSX.Element {
               <SettingsSkeleton width={80} />
             ) : (
               <Button
-                variant={
-                  state === CODEX_AUTH_STATE.connected || status.canReset ? "secondary" : "primary"
-                }
+                variant={state === "connected" || status.canReset ? "secondary" : "primary"}
                 onClick={() => void changeConnection()}
-                disabled={busy || (state === CODEX_AUTH_STATE.unavailable && !status.canReset)}
+                disabled={busy || (state === "unavailable" && !status.canReset)}
               >
                 {codexAction(status, busy)}
               </Button>
@@ -37,7 +34,7 @@ export function CodexAccountSection(): React.JSX.Element {
 }
 
 function codexAction(status: CodexAuthStatus, busy: boolean): string {
-  if (status.state === CODEX_AUTH_STATE.connected) return "Sign out";
+  if (status.state === "connected") return "Sign out";
   if (status.canReset) return "Clear saved login";
   return busy ? "Waiting…" : "Sign in";
 }

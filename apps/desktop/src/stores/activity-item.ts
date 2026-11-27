@@ -4,12 +4,11 @@ import {
   type ActivityItem,
   type ActivityItemDraft,
   type ScriptCallItem,
-  type SemanticKind,
-  SEMANTIC_KIND
+  type SemanticKind
 } from "@/stores/activity-types";
 import type { ActivityMessage, UiMessage } from "@/stores/message-types";
 import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_ROW } from "@/lib/protocolValues/tools";
+import { TOOL_DISPLAY_ROW } from "@arden-hq/protocol/tools";
 
 export function semanticKindOf(
   kind: string | undefined,
@@ -74,7 +73,7 @@ export function activityItemOf(draft: ActivityItemDraft): ActivityItem {
     taskStatus: null,
     ...draft
   };
-  if (semanticKind === SEMANTIC_KIND.agent) {
+  if (semanticKind === "agent") {
     return {
       ...base,
       semanticKind,
@@ -82,7 +81,7 @@ export function activityItemOf(draft: ActivityItemDraft): ActivityItem {
       taskStatus
     };
   }
-  if (semanticKind === SEMANTIC_KIND.code) return { ...base, semanticKind };
+  if (semanticKind === "code") return { ...base, semanticKind };
   return { ...base, semanticKind };
 }
 

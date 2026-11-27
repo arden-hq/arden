@@ -1,4 +1,3 @@
-import { PROPOSAL_PUT_OFF } from "@/lib/protocolValues/states";
 import {
   TASK_PROPOSAL_ORIGIN,
   TASK_PROPOSAL_PLACEMENT,
@@ -28,8 +27,7 @@ export function proposalSettledAt(proposal: TaskProposal): string | null {
 }
 
 export function proposalPutOffUntil(proposal: TaskProposal): string | null {
-  return proposal.status === TASK_PROPOSAL_STATUS.offered &&
-    proposal.put_off.kind === PROPOSAL_PUT_OFF.put_off
+  return proposal.status === TASK_PROPOSAL_STATUS.offered && proposal.put_off.kind === "put_off"
     ? proposal.put_off.until
     : null;
 }

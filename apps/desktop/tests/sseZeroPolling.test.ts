@@ -7,8 +7,6 @@ import { inboxRoutes } from "@arden-hq/protocol/inbox";
 import { runRoutes } from "@arden-hq/protocol/runs";
 import { sessionRoutes } from "@arden-hq/protocol/sessions";
 import { limitSettingsRoutes } from "@arden-hq/protocol/settings";
-import { DAEMON_ACCESS_STATUS } from "@/api/daemonAccess";
-import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const EVENTS_PATH = "/automations/events";
@@ -37,7 +35,7 @@ afterAll(async () => {
 
 function installServiceBridge(): void {
   const readyState = {
-    status: SERVICE_STATUS.ready,
+    status: "ready",
     revision: 1,
     suspended: false,
     detail: null,
@@ -46,7 +44,7 @@ function installServiceBridge(): void {
   Reflect.set(window, "ardenDesktop", {
     service: {
       access: async () => ({
-        status: DAEMON_ACCESS_STATUS.ready,
+        status: "ready",
         serverUrl: "http://127.0.0.1:41999",
         capability: "test-capability"
       }),

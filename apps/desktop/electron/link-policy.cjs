@@ -1,5 +1,3 @@
-const { URL_PROTOCOL } = require("./http-values.cjs");
-
 const LINK_OPEN_BEHAVIOR = Object.freeze({ system: "system", arden: "arden" });
 /** @typedef {(typeof LINK_OPEN_BEHAVIOR)[keyof typeof LINK_OPEN_BEHAVIOR]} LinkOpenBehavior */
 /** @typedef {{ createTab(options: { url: string, select: boolean }): Promise<unknown>, openLocalPage(filePath: string): Promise<unknown> }} LinkTabOpener */
@@ -16,7 +14,7 @@ function normalizeLinkOpenBehavior(value) {
 function isHttpLink(value) {
   try {
     const url = new URL(String(value));
-    return url.protocol === URL_PROTOCOL.http || url.protocol === URL_PROTOCOL.https;
+    return url.protocol === "http:" || url.protocol === "https:";
   } catch {
     return false;
   }

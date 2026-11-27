@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { useMemo, useState, type ReactNode } from "react";
 import { linksBridge } from "@/lib/desktop/bridge";
 import clsx from "clsx";
@@ -24,8 +23,7 @@ import {
 } from "@/features/chat/lib/srcdoc";
 import {
   useVisualizationFrame,
-  VISUALIZATION_FRAME_SRC,
-  FRAME_EVENT_KIND
+  VISUALIZATION_FRAME_SRC
 } from "@/features/chat/hooks/useVisualizationFrame";
 import {
   loadVisualizationFontFaces,
@@ -35,7 +33,6 @@ import type { VisualizationReference } from "@/features/chat/lib/visualizationRe
 import { PresenceRise } from "@/components/ui/PresenceRise";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { VISUALIZATION_KIND, VISUALIZATION_MODE } from "@/lib/protocolValues/visualizations";
 
 type LoadedVisualization =
   | {
@@ -46,11 +43,6 @@ type LoadedVisualization =
       readonly fontFaces: string;
     }
   | { readonly kind: "image"; readonly manifest: VisualizationManifest; readonly url: string };
-
-const LOADED_VISUALIZATION_KIND: ValueTable<LoadedVisualization["kind"]> = {
-  image: "image",
-  html: "html"
-};
 
 type SettledRead =
   | { readonly request: string; readonly loaded: LoadedVisualization }
@@ -69,7 +61,7 @@ export function Visualization({
   readonly reference: VisualizationReference;
   readonly variant?: VisualizationVariant;
 }): React.JSX.Element {
-  const inModal = variant === VISUALIZATION_VARIANT.modal;
+  const inModal = variant === "modal";
   const request = `${sessionId}\u0000${reference.ref}`;
   const [settled, setSettled] = useState<SettledRead | null>(null);
   const [frameFailure, setFrameFailure] = useState<FrameFailure | null>(null);
@@ -89,7 +81,7 @@ export function Visualization({
       ])
         .then(async ([manifest, content]) => {
           if (signal.aborted) return;
-          if (manifest.kind === VISUALIZATION_KIND.html) {
+          if (manifest.kind === "html") {
             const [html, librarySources, fontFaces] = await Promise.all([
               content.text(),
               loadVisualizationLibrarySources(manifest.libraries),
@@ -118,7 +110,7 @@ export function Visualization({
 
   const srcdoc = useMemo(
     () =>
-      loaded?.kind === LOADED_VISUALIZATION_KIND.html
+      loaded?.kind === "html"
         ? buildSrcdoc({
             html: loaded.html,
             themeVars: snapshotThemeVars(document.documentElement),
@@ -133,10 +125,9 @@ export function Visualization({
   const { frame, height, initialize } = useVisualizationFrame({
     srcdoc,
     onEvent: (event) => {
-      if (event.kind === FRAME_EVENT_KIND.error)
-        setFrameFailure({ request, message: event.message });
-      else if (event.kind === FRAME_EVENT_KIND.openLink) setLinkUrl(event.url);
-      else if (event.kind === FRAME_EVENT_KIND.prompt) setPromptText(event.text);
+      if (event.kind === "error") setFrameFailure({ request, message: event.message });
+      else if (event.kind === "open-link") setLinkUrl(event.url);
+      else if (event.kind === "prompt") setPromptText(event.text);
     }
   });
 
@@ -161,13 +152,13 @@ export function Visualization({
     if (frameError !== null) {
       return (
         <Callout tone="bad" title={title}>
-          {loaded.kind === LOADED_VISUALIZATION_KIND.image
+          {loaded.kind === "image"
             ? "This image could not be loaded."
             : summary || "This visualization could not be displayed."}
         </Callout>
       );
     }
-    if (loaded.kind === LOADED_VISUALIZATION_KIND.image) {
+    if (loaded.kind === "image") {
       return (
         <img
           src={loaded.url}
@@ -191,7 +182,7 @@ export function Visualization({
   };
   const content = renderContent();
 
-  const modal = !inModal && loaded !== null && loaded.kind !== LOADED_VISUALIZATION_KIND.image && (
+  const modal = !inModal && loaded !== null && loaded.kind !== "image" && (
     <ExpandSheet open={expanded} onClose={() => setExpanded(false)} title={title} fill>
       <Visualization sessionId={sessionId} reference={reference} variant="modal" />
     </ExpandSheet>
@@ -201,8 +192,7 @@ export function Visualization({
     <section
       className={clsx(
         "board-visualization relative min-w-0",
-        (loaded?.manifest.mode ?? reference.mode) === VISUALIZATION_MODE.wide &&
-          "board-visualization--wide",
+        (loaded?.manifest.mode ?? reference.mode) === "wide" && "board-visualization--wide",
         inModal && "h-full"
       )}
       aria-label={title}
@@ -211,7 +201,7 @@ export function Visualization({
     >
       {!inModal && loaded !== null && (
         <HoverActions>
-          {loaded.kind === LOADED_VISUALIZATION_KIND.image ? (
+          {loaded.kind === "image" ? (
             <ImageGroup>
               <ImageExpandButton src={loaded.url} alt={summary || title} />
             </ImageGroup>
@@ -264,8 +254,7 @@ export function Visualization({
   );
 }
 
-const VISUALIZATION_VARIANT = { inline: "inline", modal: "modal" } as const;
-type VisualizationVariant = (typeof VISUALIZATION_VARIANT)[keyof typeof VISUALIZATION_VARIANT];
+type VisualizationVariant = "inline" | "modal";
 
 export function VisualizationAction({
   label,

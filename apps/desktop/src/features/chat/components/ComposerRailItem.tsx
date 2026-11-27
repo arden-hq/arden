@@ -5,8 +5,7 @@ import { Stack } from "@/components/layout/Layout";
 import { CloseButton } from "@/components/ui/CloseButton";
 import { composerSectionMotion } from "@/features/chat/lib/composerMotion";
 
-const RAIL_TONE = { plain: "plain", accent: "accent" } as const;
-type RailTone = (typeof RAIL_TONE)[keyof typeof RAIL_TONE];
+type RailTone = "plain" | "accent";
 
 export function ComposerRailItem({
   tone = "plain",
@@ -31,11 +30,11 @@ export function ComposerRailItem({
       {...composerSectionMotion(reducedMotion)}
       role={role}
       data-tone={tone}
-      data-lead={icon || leading === COMPOSER_RAIL_ITEM_LEADING.glyph ? "glyph" : "text"}
+      data-lead={icon || leading === "glyph" ? "glyph" : "text"}
       className={clsx(
         "board-composer__rail flex min-w-0 items-center gap-2 text-xs",
-        tone === RAIL_TONE.accent && "text-accent-strong bg-accent-soft/40",
-        tone === RAIL_TONE.plain && "text-muted"
+        tone === "accent" && "text-accent-strong bg-accent-soft/40",
+        tone === "plain" && "text-muted"
       )}
     >
       {icon}
@@ -49,6 +48,4 @@ export function ComposerRailItem({
   );
 }
 
-const COMPOSER_RAIL_ITEM_LEADING = { glyph: "glyph" } as const;
-type ComposerRailItemLeading =
-  (typeof COMPOSER_RAIL_ITEM_LEADING)[keyof typeof COMPOSER_RAIL_ITEM_LEADING];
+type ComposerRailItemLeading = "glyph";

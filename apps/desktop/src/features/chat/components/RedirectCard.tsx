@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { useState } from "react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import { navigateToAppDestinationRef } from "@/actions/navigation";
@@ -24,13 +23,6 @@ type CardState =
   | { phase: "opened" }
   | { phase: "dismissed" }
   | { phase: "unavailable"; error: string };
-
-const CARD_STATE_PHASE: ValueTable<CardState["phase"]> = {
-  unavailable: "unavailable",
-  offered: "offered",
-  opened: "opened",
-  dismissed: "dismissed"
-};
 
 function usePhaseMotion() {
   const reducedMotion = useReducedMotionConfig();
@@ -117,8 +109,7 @@ export function RedirectCard({
   const openedLive = useOpenedNavigationStore(
     (s) => toolCallId !== undefined && s.toolCallIds.has(toolCallId)
   );
-  const state: CardState =
-    openedLive && picked.phase === CARD_STATE_PHASE.offered ? { phase: "opened" } : picked;
+  const state: CardState = openedLive && picked.phase === "offered" ? { phase: "opened" } : picked;
 
   const take = async () => {
     const result = await navigate(request.destination);
@@ -127,12 +118,12 @@ export function RedirectCard({
 
   return (
     <AnimatePresence mode="wait" initial={false}>
-      {state.phase === CARD_STATE_PHASE.opened && <OpenedPill key="opened" label={request.label} />}
-      {state.phase !== CARD_STATE_PHASE.opened && state.phase !== CARD_STATE_PHASE.dismissed && (
+      {state.phase === "opened" && <OpenedPill key="opened" label={request.label} />}
+      {state.phase !== "opened" && state.phase !== "dismissed" && (
         <OfferCard
           key="offer"
           request={request}
-          error={state.phase === CARD_STATE_PHASE.unavailable ? state.error : undefined}
+          error={state.phase === "unavailable" ? state.error : undefined}
           onOpen={() => void take()}
           onDismiss={() => setState({ phase: "dismissed" })}
         />

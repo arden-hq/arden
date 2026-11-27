@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { ROUTE_FADE_TRANSITION, EXIT_FAST, MOTION } from "@/lib/motion/tokens";
-import { type WorkState, WORK_STATE } from "@/domain/work/workState";
+import { type WorkState } from "@/domain/work/workState";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { CONTENT_LINE } from "@/components/ui/ListRow";
 import "./task-state-bar.css";
@@ -44,7 +44,7 @@ export function TaskStateMark({ state }: { readonly state?: WorkState }): React.
   return (
     <span
       className="task-peek__mark"
-      data-working={state === WORK_STATE.working ? "true" : undefined}
+      data-working={state === "working" ? "true" : undefined}
       aria-hidden
     >
       <TaskStateGlyph state={state} />

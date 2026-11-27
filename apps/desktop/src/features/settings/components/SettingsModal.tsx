@@ -5,7 +5,7 @@ import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useMirror } from "@/lib/react/useMirror";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { useStore } from "@/stores";
-import { panelOf, WORKSPACE_PANEL } from "@/stores/workspace";
+import { panelOf } from "@/stores/workspace";
 import { isAppSettingsTab } from "@/lib/navigation/appDestination";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
 import { fetchServerConfig } from "@/actions/server";
@@ -20,7 +20,6 @@ import { TabPanels } from "@/components/ui/TabPanels";
 import { useTabDirection } from "@/components/ui/useTabDirection";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import {
   SETTINGS_NAV_GROUPS,
   SETTINGS_TABS,
@@ -52,7 +51,7 @@ function loadLastTab(): TabId | null {
 
 export function SettingsModal(): React.JSX.Element {
   const requestedTab = useStore((s) => panelOf(s.workspace, "settings")?.tab ?? null);
-  const open = useStore((s) => s.workspace?.panel === WORKSPACE_PANEL.settings);
+  const open = useStore((s) => s.workspace?.panel === "settings");
   const closePanel = useStore((s) => s.closePanel);
   const closeSettings = useCallback(() => closePanel("settings"), [closePanel]);
   const contentRef = useRef<HTMLElement>(null);
@@ -89,7 +88,7 @@ export function SettingsModal(): React.JSX.Element {
         nav={
           <>
             <SurfaceHead title="Settings" row />
-            <EdgeScroll look={EDGE_SCROLL_LOOK.navigation} data-surface-line="surface">
+            <EdgeScroll look="navigation" data-surface-line="surface">
               <Tabs
                 value={active}
                 onChange={selectSection}

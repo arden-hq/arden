@@ -1,10 +1,4 @@
-import { KEY } from "@/lib/dom/keys";
-import { HTML_TAG } from "@/lib/dom/htmlTags";
-const TEXT_ENTRY_TAGS: ReadonlySet<string> = new Set([
-  HTML_TAG.input,
-  HTML_TAG.textarea,
-  HTML_TAG.select
-]);
+const TEXT_ENTRY_TAGS: ReadonlySet<string> = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
 export function isTextEntry(target: EventTarget | null): boolean {
   return (
@@ -36,7 +30,7 @@ export function redirectsTypingToComposer(event: KeyboardEvent, focused: Element
     return false;
   if (event.key.length !== 1) return false;
   if (isTextEntry(focused)) return false;
-  if (event.key === KEY.space && spaceActivates(focused)) return false;
+  if (event.key === " " && spaceActivates(focused)) return false;
   return true;
 }
 
@@ -51,8 +45,8 @@ export function rovingIndex({
   count: number;
   forward: string;
 }): number {
-  if (key === KEY.home) return 0;
-  if (key === KEY.end) return count - 1;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
   if (key === forward) return (current + 1) % count;
   return (current - 1 + count) % count;
 }

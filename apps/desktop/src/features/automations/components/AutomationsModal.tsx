@@ -1,5 +1,4 @@
 import { ViewFill } from "@/components/layout/ViewFill";
-import type { ValueTable } from "@/lib/valueTable";
 import { EmptyMessage } from "@/components/layout/EmptyMessage";
 import { useMutationState } from "@/hooks/useMutationState";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
@@ -10,7 +9,7 @@ import { useViewStore } from "@/stores/view";
 import { automationsRemote } from "@/stores/server-lists";
 import { ArrowLeft02, TimeSchedule } from "@/components/icons";
 import { useStore } from "@/stores";
-import { panelOf, AUTOMATION_TARGET_RUN } from "@/stores/workspace";
+import { panelOf } from "@/stores/workspace";
 import {
   deleteAutomation,
   duplicateAutomation,
@@ -34,7 +33,7 @@ import { AutomationRail } from "@/features/automations/components/AutomationRail
 import { groupAutomations } from "@/features/automations/components/automationGroups";
 import { AutomationsPlaceHead } from "@/features/automations/components/AutomationsPlaceHead";
 import { AutomationDetail } from "@/features/automations/components/AutomationDetail";
-import { type DetailSeed, DETAIL_SEED_KIND } from "@/features/automations/hooks/useAutomationForm";
+import { type DetailSeed } from "@/features/automations/hooks/useAutomationForm";
 import {
   AutomationRunPeek,
   type RunPeek
@@ -52,7 +51,6 @@ import "@/features/automations/components/automations-workspace.css";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useOnMount } from "@/lib/react/useOnMount";
 
 type Draft = { key: number; preset: AutomationPreset | null };
@@ -66,17 +64,6 @@ type Intent =
   | { kind: "select"; taskId: string }
   | { kind: "overview" }
   | { kind: "leave"; resume: () => void };
-
-const INTENT_KIND: ValueTable<Intent["kind"]> = {
-  channel: "channel",
-  back: "back",
-  overview: "overview",
-  select: "select",
-  new: "new",
-  close: "close",
-  discardDraft: "discard-draft",
-  leave: "leave"
-};
 
 const RUNS_READ = 50;
 
@@ -148,34 +135,34 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
       setPendingIntent(null);
       setRunPeek(null);
 
-      if (intent.kind === INTENT_KIND.back) return;
+      if (intent.kind === "back") return;
       setDetailDirty(false);
-      if (intent.kind === INTENT_KIND.close) {
+      if (intent.kind === "close") {
         void goBack();
         return;
       }
-      if (intent.kind === INTENT_KIND.leave) {
+      if (intent.kind === "leave") {
         intent.resume();
         return;
       }
-      if (intent.kind === INTENT_KIND.channel) {
+      if (intent.kind === "channel") {
         void switchSession(intent.sessionId);
         return;
       }
-      if (intent.kind === INTENT_KIND.discardDraft) {
+      if (intent.kind === "discard-draft") {
         setDetailAxis("y");
         setDetailDirection(1);
         setDraft(null);
         return;
       }
-      if (intent.kind === INTENT_KIND.overview) {
+      if (intent.kind === "overview") {
         setDetailAxis("y");
         setDetailDirection(-1);
         setDraft(null);
         setSelectedId(null);
         return;
       }
-      if (intent.kind === INTENT_KIND.select) {
+      if (intent.kind === "select") {
         const currentIndex =
           automations?.findIndex((automation) => automation.task_id === selectedId) ?? -1;
         const nextIndex =
@@ -197,7 +184,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
 
   const requestIntent = useCallback(
     (intent: Intent) => {
-      if (intent.kind === INTENT_KIND.back) {
+      if (intent.kind === "back") {
         executeIntent(intent);
         return;
       }
@@ -338,7 +325,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
     setDetailAxis("y");
     setDetailDirection(1);
     setSelectedId(target.id);
-    setOpenLatestRun(target.run === AUTOMATION_TARGET_RUN.latest);
+    setOpenLatestRun(target.run === "latest");
     clearPanelTarget("automations");
   }, [automations, clearPanelTarget, target]);
 
@@ -387,7 +374,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
             search={search}
             onSearch={setSearch}
           />
-          <EdgeScroll look={EDGE_SCROLL_LOOK.rail}>
+          <EdgeScroll look="rail">
             <AutomationRail
               automations={automations}
               selectedId={draft ? null : selectedId}
@@ -433,7 +420,7 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
               onOpenChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
               onOpenRunChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
               onDuplicate={
-                seed.kind === DETAIL_SEED_KIND.existing
+                seed.kind === "existing"
                   ? () => void duplicateRailAutomation(seed.automation)
                   : undefined
               }

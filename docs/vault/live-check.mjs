@@ -1,6 +1,5 @@
 import { writeFileSync } from "node:fs";
 import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
-import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
 import { EVALUATE_RESULT } from "./check-values.mjs"
 
 const PORT = Number(process.argv[2] ?? 9333);
@@ -8,7 +7,7 @@ const OUT = process.argv[3] ?? ".";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const targets = await responseJson((await fetch(`http://127.0.0.1:${PORT}/json/list`)));
-const page = targets.find((t) => t.type === CDP_TARGET_TYPE.page && t.url.endsWith("/"));
+const page = targets.find((t) => t.type === "page" && t.url.endsWith("/"));
 if (!page) throw new Error(`no page target: ${JSON.stringify(targets.map((t) => [t.type, t.url]))}`);
 console.log("page:", page.url);
 

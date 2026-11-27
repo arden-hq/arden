@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import type { ChartHover } from "@/components/ui/charts/useChartHover";
 import { withCssVars } from "@/lib/dom/cssVars";
 import "@/components/ui/charts/charts.css";
-import { KEY } from "@/lib/dom/keys";
 
 interface ChartHitProps {
   as: "g" | "div";
@@ -44,7 +43,7 @@ export function ChartHit({
         onPress === undefined
           ? undefined
           : (event) => {
-              if (event.key !== KEY.enter && event.key !== KEY.space) return;
+              if (event.key !== "Enter" && event.key !== " ") return;
               event.preventDefault();
               onPress();
             }

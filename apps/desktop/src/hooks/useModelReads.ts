@@ -5,22 +5,13 @@ import { getEmbeddingStatusApi } from "@/api/embeddings";
 import { getLocalModelsApi } from "@/api/localModels";
 import { getModelEndpointsApi } from "@/api/modelEndpoints";
 import { usePolledRead, type PolledRead } from "@/hooks/usePolledRead";
-import {
-  EMBEDDING_INDEX_STATUS_PHASE,
-  EMBEDDING_INDEX_STATUS_STATE
-} from "@/lib/protocolValues/embeddings";
-import { LOCAL_MODEL_INSTALL_STATE } from "@/lib/protocolValues/local-models";
 
-const embeddingRunning = (status: EmbeddingIndexStatus): boolean =>
-  status.state === EMBEDDING_INDEX_STATUS_STATE.indexing;
+const embeddingRunning = (status: EmbeddingIndexStatus): boolean => status.state === "indexing";
 const downloading = (status: LocalModelsStatus): boolean =>
-  status.models.some((model) => model.install.state === LOCAL_MODEL_INSTALL_STATE.downloading);
+  status.models.some((model) => model.install.state === "downloading");
 
 const embeddingEveryMs = (status: EmbeddingIndexStatus, movingMs: number): number =>
-  status.state === EMBEDDING_INDEX_STATUS_STATE.indexing &&
-  (status.phase === EMBEDDING_INDEX_STATUS_PHASE.loading || movingMs < 10_000)
-    ? 500
-    : 1_500;
+  status.state === "indexing" && (status.phase === "loading" || movingMs < 10_000) ? 500 : 1_500;
 
 export type UseEmbeddingStatusResult = {
   readonly state: PolledRead<EmbeddingIndexStatus>;

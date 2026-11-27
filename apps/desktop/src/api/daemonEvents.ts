@@ -3,8 +3,7 @@ import {
   daemonHeaders,
   daemonUrl,
   type DaemonAccess,
-  type DaemonFetch,
-  DAEMON_ACCESS_STATUS
+  type DaemonFetch
 } from "@/api/daemonAccess";
 import { retryableStatus } from "@arden-hq/std/retry";
 import { createServerEventParser } from "@/api/serverEventParser";
@@ -56,8 +55,7 @@ function readChatOpenServerTimings(
 const MAX_SESSION_EVENT_STREAMS = 4;
 const EVENT_BATCH_WINDOW_MS = 16;
 
-const STREAM_PARTITION = { session: "session", automation: "automation" } as const;
-type StreamPartition = (typeof STREAM_PARTITION)[keyof typeof STREAM_PARTITION];
+type StreamPartition = "session" | "automation";
 
 function streamHttpFailure(status: number): DesktopStreamFailure {
   return {
@@ -109,7 +107,7 @@ export function createDaemonEvents({
     });
     try {
       const current = await access();
-      if (current.status === DAEMON_ACCESS_STATUS.unavailable)
+      if (current.status === "unavailable")
         return { connectionId, failure: streamHttpFailure(503) };
       let response: Response;
       try {
@@ -174,7 +172,7 @@ export function createDaemonEvents({
     requestId?: string
   ): Promise<string> => {
     const open = [...streams.values()].filter((stream) => stream.partition === partition).length;
-    if (partition === STREAM_PARTITION.session && open >= MAX_SESSION_EVENT_STREAMS) {
+    if (partition === "session" && open >= MAX_SESSION_EVENT_STREAMS) {
       return Promise.reject(
         new Error(`Event stream limit reached for ${partition}: ${MAX_SESSION_EVENT_STREAMS}`)
       );

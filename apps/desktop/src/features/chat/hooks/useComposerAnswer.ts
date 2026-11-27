@@ -1,4 +1,4 @@
-import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
+import { RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs";
 import { resolveQuestion } from "@/actions/questions";
 import { useMutationState } from "@/hooks/useMutationState";
 import { pickedAnswer, questionAnswerFailureMessage } from "@/domain/run/runQuestion";

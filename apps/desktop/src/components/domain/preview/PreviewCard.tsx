@@ -5,11 +5,7 @@ import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { Skeleton, SkeletonGroup } from "@/components/ui/Skeleton";
 import { AgentLinkPeek } from "./AgentLinkPeek";
 import type { PreviewKind } from "./previewTarget";
-import {
-  PREVIEW_PHASE_KIND,
-  type PreviewPhase
-} from "@/components/domain/preview/PreviewCardValues";
-import { PREVIEW_DATA_KIND } from "@/components/domain/preview/previewSources";
+import type { PreviewData } from "./previewSources";
 
 export interface PreviewCitation {
   readonly link: string;
@@ -70,12 +66,9 @@ export function PreviewCard({
   phase: PreviewPhase;
   citations?: readonly PreviewCitation[] | undefined;
 }): React.JSX.Element {
-  if (phase.kind === PREVIEW_PHASE_KIND.ready && phase.data.kind === PREVIEW_DATA_KIND.agent)
+  if (phase.kind === "ready" && phase.data.kind === "agent")
     return <AgentLinkPeek key={phase.data.session.session_id} session={phase.data.session} />;
-  const data =
-    phase.kind === PREVIEW_PHASE_KIND.ready && phase.data.kind === PREVIEW_DATA_KIND.object
-      ? phase.data
-      : undefined;
+  const data = phase.kind === "ready" && phase.data.kind === "object" ? phase.data : undefined;
   const cited = (citations ?? []).flatMap((citation) => {
     const line = citedLine(data?.source, citation);
     return line === undefined ? [] : [{ line, mention: citation.mention }];
@@ -97,16 +90,16 @@ export function PreviewCard({
       ))}
       {cited.length === 0 && (data === undefined || data.body !== undefined) && (
         <BlurSwap variant="block" swapKey={phase.kind}>
-          {phase.kind === PREVIEW_PHASE_KIND.loading && (
+          {phase.kind === "loading" && (
             <SkeletonGroup className="object-preview__lines">
               <Skeleton height="0.75rem" />
               <Skeleton height="0.75rem" width="72%" />
             </SkeletonGroup>
           )}
-          {phase.kind === PREVIEW_PHASE_KIND.missing && (
+          {phase.kind === "missing" && (
             <p className="object-preview__state">Couldn’t find this {NOUN[kind]}.</p>
           )}
-          {phase.kind === PREVIEW_PHASE_KIND.error && (
+          {phase.kind === "error" && (
             <p className="object-preview__state">Couldn’t load this {NOUN[kind]}.</p>
           )}
           {data?.body && <p className="object-preview__excerpt">{data.body}</p>}
@@ -122,3 +115,10 @@ export function PreviewCard({
     </>
   );
 }
+
+export type PreviewPhase =
+  | { readonly kind: "loading" }
+  | { readonly kind: "ready"; readonly data: PreviewData }
+  | { readonly kind: "none" }
+  | { readonly kind: "missing" }
+  | { readonly kind: "error" };

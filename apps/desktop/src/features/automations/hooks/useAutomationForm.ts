@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { useMemo, useRef, useState } from "react";
 import { useLatest } from "@/lib/react/useLatest";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
@@ -18,11 +17,6 @@ import { LOAD_PHASE } from "@/lib/data/loadView";
 export type DetailSeed =
   | { kind: "existing"; automation: Automation }
   | { kind: "draft"; preset: AutomationPreset | null };
-
-export const DETAIL_SEED_KIND: ValueTable<DetailSeed["kind"]> = {
-  draft: "draft",
-  existing: "existing"
-};
 
 type DescriptionState =
   | typeof LOAD_PHASE.idle
@@ -45,7 +39,7 @@ function cloneForm(form: FormState): FormState {
 }
 
 function seedForm(seed: DetailSeed): FormState {
-  if (seed.kind === DETAIL_SEED_KIND.existing) return formFromAutomation(seed.automation);
+  if (seed.kind === "existing") return formFromAutomation(seed.automation);
   return seed.preset ? formFromPreset(seed.preset) : emptyForm();
 }
 
@@ -54,7 +48,7 @@ function samePayload(left: FormState, right: FormState): boolean {
 }
 
 export function useAutomationForm(seed: DetailSeed, mutable: boolean): AutomationForm {
-  const automation = seed.kind === DETAIL_SEED_KIND.existing ? seed.automation : null;
+  const automation = seed.kind === "existing" ? seed.automation : null;
   const taskId = automation?.task_id ?? null;
   const [forms, setForms] = useState(() => {
     const seeded = seedForm(seed);
@@ -84,7 +78,7 @@ export function useAutomationForm(seed: DetailSeed, mutable: boolean): Automatio
     if (
       !mutable ||
       !taskId ||
-      seed.kind !== DETAIL_SEED_KIND.existing ||
+      seed.kind !== "existing" ||
       form.description ||
       descriptionRequestTaskRef.current === taskId
     )

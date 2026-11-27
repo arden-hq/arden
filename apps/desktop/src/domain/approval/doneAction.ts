@@ -8,10 +8,7 @@ import { appDestinationHref } from "@/lib/navigation/appDestination";
 import { activityOutcomeState, OUTCOME_LABEL } from "@/domain/activity/outcomeState";
 import { toolDisplay } from "@/domain/tool-display";
 import type { ActivityItem } from "@/stores";
-import { TOOL_APPROVAL_FACT_BY, TOOL_APPROVAL_FACT_DECISION } from "@/stores/approval-fact";
-import { AMOUNT_READ_KIND } from "@/lib/protocolValues/std-vault-contact";
-import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
-import { CONNECTION_ARRIVAL_OUTCOME } from "@/lib/protocolValues/chat";
+import { TOOL_DISPLAY_CARD } from "@arden-hq/protocol/tools";
 import type { ConnectionArrival } from "@arden-hq/protocol/chat";
 
 export interface DoneAction {
@@ -29,9 +26,7 @@ export function connectionDoneAction(
 ): DoneAction {
   const server = escapeInline(quoted(connection.server));
   return said(
-    connection.outcome === CONNECTION_ARRIVAL_OUTCOME.connected
-      ? `Connected ${server}`
-      : `Not connected ${server}`,
+    connection.outcome === "connected" ? `Connected ${server}` : `Not connected ${server}`,
     connection.at
   );
 }
@@ -48,14 +43,14 @@ export function chatDoorDoneAction(
 
 export function doneActionOf(item: ActivityItem): DoneAction | null {
   const approval = item.approval;
-  if (approval?.by !== TOOL_APPROVAL_FACT_BY.user) return null;
+  if (approval?.by !== "user") return null;
   const display = toolDisplay(item.kind);
   const changes = approval.edits.length > 0;
   const withChanges = changes ? " with your changes" : "";
   if (display.mail !== undefined) {
     const to = argument(item, "recipient") ?? item.mailSent?.receipt.recipient ?? null;
     const plain = to === null ? "Email" : `Email to ${escapeInline(to)}`;
-    if (approval.decision === TOOL_APPROVAL_FACT_DECISION.rejected) return said(`${plain}, denied`);
+    if (approval.decision === "rejected") return said(`${plain}, denied`);
     if (item.mailDraft !== null) {
       const name = link(to ?? "Email", gmailDraftsUrl(item.mailDraft));
       return said(`${to === null ? name : `Email to ${name}`}, saved as a draft`);
@@ -85,13 +80,13 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
     }
   }
   if (display.card === TOOL_DISPLAY_CARD.vaultCardPay)
-    return paymentDone(item, approval.decision === TOOL_APPROVAL_FACT_DECISION.rejected);
+    return paymentDone(item, approval.decision === "rejected");
   if (display.card === TOOL_DISPLAY_CARD.vaultCardFrame) {
     const frame = hostOf(argument(item, "frame"));
     if (frame === null) return null;
     return said(
       escapeInline(
-        approval.decision === TOOL_APPROVAL_FACT_DECISION.rejected
+        approval.decision === "rejected"
           ? `${frame}, denied`
           : `${DECISION_WORD.allowed} ${frame} once`
       )
@@ -100,7 +95,7 @@ export function doneActionOf(item: ActivityItem): DoneAction | null {
   if (display.card === TOOL_DISPLAY_CARD.automation) {
     const created = item.automationCreated;
     if (created === null) {
-      if (approval.decision !== TOOL_APPROVAL_FACT_DECISION.rejected) return null;
+      if (approval.decision !== "rejected") return null;
       const name = argument(item, "name");
       const note = approval.feedback === null ? "" : `: ${escapeInline(quoted(approval.feedback))}`;
       return said(`${escapeInline(name ?? "Automation")}, denied${note}`);
@@ -123,7 +118,7 @@ function paymentDone(item: ActivityItem, denied: boolean): DoneAction | null {
   }
   const amount = readAmount(argument(item, "amount") ?? "", argument(item, "currency") ?? "");
   const shop = hostOf(argument(item, "shop"));
-  if (amount.kind !== AMOUNT_READ_KIND.ok || shop === null) return null;
+  if (amount.kind !== "ok" || shop === null) return null;
   return said(escapeInline(`Pay ${amount.text} at ${shop}, denied`));
 }
 

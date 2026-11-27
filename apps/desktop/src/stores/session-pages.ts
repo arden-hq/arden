@@ -27,8 +27,7 @@ interface Entry {
   request: Promise<void> | null;
 }
 
-const MODE = { next: "next", refresh: "refresh" } as const;
-type Mode = (typeof MODE)[keyof typeof MODE];
+type Mode = "next" | "refresh";
 
 class SessionPages {
   private readonly entries = new Map<SessionPageKey, Entry>();
@@ -65,9 +64,9 @@ class SessionPages {
     const entry = this.entry(key);
     if (entry.request) return entry.request;
     const before = entry.snapshot;
-    if (mode === MODE.next && before.loaded && before.cursor === null) return Promise.resolve();
+    if (mode === "next" && before.loaded && before.cursor === null) return Promise.resolve();
     const baseline = this.readRows();
-    const cursor = mode === MODE.next ? before.cursor : null;
+    const cursor = mode === "next" ? before.cursor : null;
     const options: SessionQuery = {
       scope: "primary",
       limit: 64,
@@ -91,7 +90,7 @@ class SessionPages {
         return {
           loaded: true,
           status: { kind: "ready" },
-          cursor: mode === MODE.refresh && before.loaded ? before.cursor : next
+          cursor: mode === "refresh" && before.loaded ? before.cursor : next
         } satisfies SessionPageSnapshot;
       })
       .catch((error: unknown) => {

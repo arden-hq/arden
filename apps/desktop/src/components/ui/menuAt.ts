@@ -10,12 +10,7 @@ interface TriggerMenuPosition {
 
 export type MenuAt = ContextMenuPosition | TriggerMenuPosition;
 
-export const MENU_SOURCE = {
-  pointer: "pointer",
-  keyboard: "keyboard"
-} as const;
-
-export type MenuSource = (typeof MENU_SOURCE)[keyof typeof MENU_SOURCE];
+export type MenuSource = "pointer" | "keyboard";
 
 export const MENU_TRIGGER_GAP = 4;
 
@@ -28,6 +23,6 @@ export function menuUnder(
     under: trigger.getBoundingClientRect(),
     align,
     trigger,
-    source: event.detail === 0 ? MENU_SOURCE.keyboard : MENU_SOURCE.pointer
+    source: event.detail === 0 ? "keyboard" : "pointer"
   };
 }

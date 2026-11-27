@@ -1,7 +1,6 @@
 import { useCallback, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useMirror } from "@/lib/react/useMirror";
 import { useLatest } from "@/lib/react/useLatest";
-import { KEY } from "@/lib/dom/keys";
 
 export function useListNav(
   length: number,
@@ -30,17 +29,17 @@ export function useListNav(
 
   const onKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLElement>) => {
-      if (e.key === KEY.arrowDown) {
+      if (e.key === "ArrowDown") {
         e.preventDefault();
         setIndex(Math.min(index + 1, last));
         return;
       }
-      if (e.key === KEY.arrowUp) {
+      if (e.key === "ArrowUp") {
         e.preventDefault();
         setIndex(Math.max(index - 1, 0));
         return;
       }
-      if (e.key === KEY.enter) {
+      if (e.key === "Enter") {
         e.preventDefault();
         enterRef.current(index);
       }

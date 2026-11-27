@@ -22,7 +22,6 @@ import {
   CONNECTION_ACTION_LABEL,
   type ConnectionActionLabel
 } from "@/features/settings/components/mcp/connectionStatusValues";
-import { MCP_SERVERS_STATE } from "@/lib/protocolValues/mcp";
 
 export function ConnectionAction({
   label,
@@ -72,11 +71,10 @@ export function ConnectionStatus({
   servers: ReadonlyArray<McpServer>;
 }): JSX.Element | null {
   const state = mcpServersState(servers);
-  if (state === MCP_SERVERS_STATE.absent) return <SettingsStatus word="Not connected" />;
-  if (state === MCP_SERVERS_STATE.off) return <SettingsStatus word="Off" />;
-  if (state === MCP_SERVERS_STATE.needsAuth)
-    return <SettingsStatus word={MCP_NEEDS_SIGN_IN_WORD} tone="warn" />;
-  if (state === MCP_SERVERS_STATE.failed)
+  if (state === "absent") return <SettingsStatus word="Not connected" />;
+  if (state === "off") return <SettingsStatus word="Off" />;
+  if (state === "needs_auth") return <SettingsStatus word={MCP_NEEDS_SIGN_IN_WORD} tone="warn" />;
+  if (state === "failed")
     return (
       <SettingsStatus
         word="Couldn’t connect"
@@ -84,7 +82,7 @@ export function ConnectionStatus({
         title={connectionFailure(servers) ?? undefined}
       />
     );
-  if (state === MCP_SERVERS_STATE.ready) return null;
+  if (state === "ready") return null;
   return <SettingsSkeleton width={80} />;
 }
 

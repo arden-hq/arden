@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
-import { LIVE_STEP, type LiveReadout } from "@/domain/run/liveStatus";
+import { type LiveReadout } from "@/domain/run/liveStatus";
 
 const HOLD_MS = 800;
 
@@ -22,8 +22,7 @@ export function useHeldLiveReadout({
     shown.readout.waiting === readout.waiting &&
     shown.readout.title === readout.title;
   const expiredCall = shown.readout.callId !== null && readout.callId === null;
-  const readingBoundary =
-    (shown.readout.step === LIVE_STEP.reading) !== (readout.step === LIVE_STEP.reading);
+  const readingBoundary = (shown.readout.step === "reading") !== (readout.step === "reading");
   const controlEnded =
     shown.readout.step.startsWith("control:") && !readout.step.startsWith("control:");
   const replace =

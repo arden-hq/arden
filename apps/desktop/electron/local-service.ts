@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { IpcMain, utilityProcess as UtilityProcess } from "electron";
 import { parseApiResponseBody } from "./api-response.cjs";
-import { STATUS_STATE, type CodexAuth } from "./codex-auth.ts";
+import { type CodexAuth } from "./codex-auth.ts";
 import { defineHandlers, ipcContract as ipc } from "./ipc-contract.cjs";
 import type { TrustPolicies } from "./ipc-contract-types.cjs";
 import {
@@ -12,7 +12,6 @@ import {
   serviceUrl
 } from "./local-service-transport.ts";
 import {
-  SERVER_STATUS,
   type BrowserBrokerRequest,
   type CredentialBrokerRequest,
   type ServerState
@@ -153,10 +152,7 @@ export function createLocalService({
         return (await codexAuth.getCredential(credentialRequest)) ?? null;
       } catch (error) {
         const status = await codexAuth.status().catch(() => null);
-        if (
-          status?.state === STATUS_STATE.disconnected &&
-          supervisor?.getState().status === SERVER_STATUS.ready
-        ) {
+        if (status?.state === "disconnected" && supervisor?.getState().status === "ready") {
           setImmediate(() => {
             void restart().catch(() => {});
           });
@@ -188,7 +184,7 @@ export function createLocalService({
       onStateChange: (state) => {
         lifecycle.observe(state);
         onStateChange(state);
-        if (state.status === SERVER_STATUS.failed && state.detail) {
+        if (state.status === "failed" && state.detail) {
           console.error(`[arden server] ${state.detail}`);
         }
       }
@@ -199,7 +195,7 @@ export function createLocalService({
   }
 
   async function activeRuns(): Promise<number | undefined> {
-    if (supervisor?.getState().status === SERVER_STATUS.stopped) return 0;
+    if (supervisor?.getState().status === "stopped") return 0;
     const response = await request({ path: "/chat/runs/status", method: "GET", timeout: 2_000 });
     if (!response.ok) return undefined;
     const { chatDecoders } = await import("@arden-hq/protocol/chat");

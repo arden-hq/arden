@@ -12,7 +12,6 @@ import { developerBridge } from "@/lib/desktop/bridge";
 import { ToolPanel } from "@/components/layout/ToolPanel";
 import { Text } from "@/components/layout/Text";
 import { Portal } from "@/components/ui/Portal";
-import { PORTAL_TARGET } from "@/components/ui/PortalValues";
 import { Button } from "@/components/ui/Button";
 import { SurfaceBody, SurfaceHead, SurfaceNav, Section, Stack } from "@/components/layout/Layout";
 import { SurfaceKindScope } from "@/components/layout/SurfaceKind";
@@ -21,14 +20,12 @@ import { TurnUsageSection } from "@/features/inspect/components/TurnUsageSection
 import {
   type DeveloperCommand,
   type DeveloperState,
-  type DeveloperView,
-  DEVELOPER_VIEW
+  type DeveloperView
 } from "@/features/inspect/lib/developer";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
-import { KEY } from "@/lib/dom/keys";
 
 const { Tabs, Tab } = createTabs<DeveloperView>();
 
@@ -76,7 +73,7 @@ export function DeveloperPanel(): React.JSX.Element | null {
     window,
     "keydown",
     (event) => {
-      if (event.repeat || event.key !== KEY.escape || !openRef.current) return;
+      if (event.repeat || event.key !== "Escape" || !openRef.current) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       close();
@@ -89,7 +86,7 @@ export function DeveloperPanel(): React.JSX.Element | null {
   useAfterLayout(() => body.current?.scrollTo({ top: 0 }), [view]);
 
   return (
-    <Portal into={PORTAL_TARGET.app}>
+    <Portal into="app">
       <ToolPanel
         ref={panel}
         hidden={!open}
@@ -116,7 +113,7 @@ export function DeveloperPanel(): React.JSX.Element | null {
               controls={
                 <Section label="Display" variant="plain">
                   <Stack>
-                    <DeveloperControls visible={open && view === DEVELOPER_VIEW.controls} />
+                    <DeveloperControls visible={open && view === "controls"} />
                   </Stack>
                 </Section>
               }

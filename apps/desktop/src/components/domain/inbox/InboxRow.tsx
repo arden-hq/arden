@@ -23,7 +23,7 @@ import {
 } from "@/domain/inbox/inboxView";
 import { InboxRowActions } from "@/components/domain/inbox/InboxRowActions";
 import { useAfterLayout } from "@/lib/react/observeLayout";
-import { ICON_SWAP_STATE, type IconSwapState } from "@/components/ui/IconSwapValues";
+import type { IconSwapState } from "@/components/ui/IconSwap";
 
 const KIND_TONE: Record<InboxRowKind, string | undefined> = {
   question: "accent",
@@ -90,7 +90,7 @@ export function InboxRow({
   const Kind = KIND_ICON[kind];
   const dismissWord = KIND_DISMISS_WORD[kind];
   const shell = useRef<HTMLLIElement>(null);
-  const [slot, setSlot] = useState<IconSwapState>(ICON_SWAP_STATE.a);
+  const [slot, setSlot] = useState<IconSwapState>("a");
   const [menu, setMenu] = useState<ContextMenuPosition | null>(null);
 
   useAfterLayout(() => {
@@ -107,12 +107,12 @@ export function InboxRow({
   }, [leaving]);
 
   const onBlur = (event: FocusEvent<HTMLLIElement>) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setSlot(ICON_SWAP_STATE.a);
+    if (!event.currentTarget.contains(event.relatedTarget)) setSlot("a");
   };
 
   const end = (
     <span className="inbox-row__slot t-icon-swap" data-state={slot}>
-      <time className="inbox-row__when t-icon" data-icon={ICON_SWAP_STATE.a} dateTime={item.at}>
+      <time className="inbox-row__when t-icon" data-icon="a" dateTime={item.at}>
         {formatRelativePast(item.at)}
       </time>
       {dismissWord === null ? (
@@ -123,9 +123,9 @@ export function InboxRow({
           className="inbox-row__dismiss t-icon"
           data-hit="24"
           data-hit-reach="inbox"
-          data-icon={ICON_SWAP_STATE.b}
+          data-icon="b"
           title="Dismiss"
-          tabIndex={slot === ICON_SWAP_STATE.a ? -1 : 0}
+          tabIndex={slot === "a" ? -1 : 0}
           disabled={!mutable}
           onClick={() => void onDismiss(item)}
         >
@@ -138,8 +138,8 @@ export function InboxRow({
           className="inbox-row__dismiss t-icon"
           data-hit="24"
           data-hit-reach="inbox"
-          data-icon={ICON_SWAP_STATE.b}
-          tabIndex={slot === ICON_SWAP_STATE.a ? -1 : 0}
+          data-icon="b"
+          tabIndex={slot === "a" ? -1 : 0}
           disabled={!mutable}
           onClick={() => void onDismiss(item)}
         >
@@ -154,18 +154,18 @@ export function InboxRow({
       as="li"
       ref={shell}
       interactive
-      highlighted={slot === ICON_SWAP_STATE.b}
+      highlighted={slot === "b"}
       className="inbox-row-shell rail-track-row"
       data-rail-end=""
       data-rail-mark=""
-      data-rail-dot={lane === INBOX_ROW_LANE.dot ? "" : undefined}
+      data-rail-dot={lane === "dot" ? "" : undefined}
       end={{ kind: "value", node: end }}
       data-kind={kind}
-      data-lane={lane === INBOX_ROW_LANE.dot ? "dot" : undefined}
+      data-lane={lane === "dot" ? "dot" : undefined}
       data-actions={actionsEnabled || undefined}
-      onMouseEnter={() => setSlot(ICON_SWAP_STATE.b)}
-      onMouseLeave={() => setSlot(ICON_SWAP_STATE.a)}
-      onFocus={() => setSlot(ICON_SWAP_STATE.b)}
+      onMouseEnter={() => setSlot("b")}
+      onMouseLeave={() => setSlot("a")}
+      onFocus={() => setSlot("b")}
       onBlur={onBlur}
     >
       <div
@@ -190,7 +190,7 @@ export function InboxRow({
           setMenu(menuAtPointer(e));
         }}
       >
-        {lane === INBOX_ROW_LANE.dot ? (
+        {lane === "dot" ? (
           <span className="inbox-row__visual" data-lane="dot" aria-hidden="true">
             {railDot(inboxStatus(item, kind)).mark}
           </span>
@@ -236,8 +236,7 @@ export function InboxRow({
   );
 }
 
-const INBOX_ROW_LANE = { kind: "kind", dot: "dot" } as const;
-type InboxRowLane = (typeof INBOX_ROW_LANE)[keyof typeof INBOX_ROW_LANE];
+type InboxRowLane = "kind" | "dot";
 
 function menuEntries(
   item: InboxItem,

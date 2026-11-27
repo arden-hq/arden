@@ -7,8 +7,7 @@ import {
   serviceScreenStore,
   useServiceScreen,
   type ServiceScreen,
-  SERVICE_SCREEN_KIND,
-  SERVICE_OUTAGE_PHASE
+  SERVICE_SCREEN_KIND
 } from "@/lib/desktop/serviceScreen";
 import { Button } from "@/components/ui/Button";
 import { BannerText, TopBanner } from "@/components/layout/TopBanner";
@@ -64,7 +63,7 @@ function BannerBody({
     </Button>
   );
   switch (screen.phase) {
-    case SERVICE_OUTAGE_PHASE.stopped:
+    case "stopped":
       return (
         <>
           <StatusMark kind="dot" tone="warn" />
@@ -75,7 +74,7 @@ function BannerBody({
           {restart("Restart")}
         </>
       );
-    case SERVICE_OUTAGE_PHASE.restarting: {
+    case "restarting": {
       const attempt = attemptLabel(screen.attempt);
       return (
         <>
@@ -86,7 +85,7 @@ function BannerBody({
         </>
       );
     }
-    case SERVICE_OUTAGE_PHASE.gaveup:
+    case "gaveup":
       return (
         <>
           <StatusMark kind="dot" tone="warn" />

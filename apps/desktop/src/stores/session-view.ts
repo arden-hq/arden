@@ -1,7 +1,7 @@
 import { pageAfter, pageBefore } from "@/api/chat";
 import type { HistoryPage } from "@/api/chat";
 import type { HistoryPhase } from "@/stores/domains";
-import { RELATIVE_SIDE, type RelativeSide } from "@/lib/relativeSide";
+import { type RelativeSide } from "@/lib/relativeSide";
 
 export interface SessionViewState {
   currentSessionId: string | null;
@@ -19,13 +19,7 @@ export interface SessionViewState {
   historyLoadingAfter: boolean;
 }
 
-export const HISTORY_PAGE_MERGE_MODE = {
-  replace: "replace",
-  prepend: "prepend",
-  append: "append"
-} as const;
-export type HistoryPageMergeMode =
-  (typeof HISTORY_PAGE_MERGE_MODE)[keyof typeof HISTORY_PAGE_MERGE_MODE];
+export type HistoryPageMergeMode = "replace" | "prepend" | "append";
 
 export function createInitialSessionViewState(): SessionViewState {
   return {
@@ -79,7 +73,7 @@ export function reduceHistoryLoadSucceeded(
   state: SessionViewState,
   sessionId: string,
   page?: HistoryPage,
-  mode: HistoryPageMergeMode = HISTORY_PAGE_MERGE_MODE.replace
+  mode: HistoryPageMergeMode = "replace"
 ): SessionViewState {
   return {
     ...state,
@@ -120,7 +114,7 @@ export function reduceHistoryPageLoading(
   direction: RelativeSide,
   loading: boolean
 ): SessionViewState {
-  return direction === RELATIVE_SIDE.before
+  return direction === "before"
     ? { ...state, historyLoadingBefore: loading }
     : { ...state, historyLoadingAfter: loading };
 }
@@ -130,8 +124,7 @@ function historyHasMoreBeforeAfterSuccess(
   page: HistoryPage | undefined,
   mode: HistoryPageMergeMode
 ): boolean {
-  if (mode === HISTORY_PAGE_MERGE_MODE.append)
-    return state.historyHasMoreBefore || Boolean(page?.has_more_before);
+  if (mode === "append") return state.historyHasMoreBefore || Boolean(page?.has_more_before);
   return page?.has_more_before ?? false;
 }
 
@@ -140,8 +133,7 @@ function historyHasMoreAfterAfterSuccess(
   page: HistoryPage | undefined,
   mode: HistoryPageMergeMode
 ): boolean {
-  if (mode === HISTORY_PAGE_MERGE_MODE.prepend)
-    return state.historyHasMoreAfter || Boolean(page?.has_more_after);
+  if (mode === "prepend") return state.historyHasMoreAfter || Boolean(page?.has_more_after);
   return page?.has_more_after ?? false;
 }
 
@@ -150,7 +142,7 @@ function historyBeforeCursorAfterSuccess(
   page: HistoryPage | undefined,
   mode: HistoryPageMergeMode
 ): string | null {
-  if (mode === HISTORY_PAGE_MERGE_MODE.append) return state.historyBeforeCursor ?? pageBefore(page);
+  if (mode === "append") return state.historyBeforeCursor ?? pageBefore(page);
   return pageBefore(page) ?? state.historyBeforeCursor ?? null;
 }
 
@@ -159,6 +151,6 @@ function historyAfterCursorAfterSuccess(
   page: HistoryPage | undefined,
   mode: HistoryPageMergeMode
 ): string | null {
-  if (mode === HISTORY_PAGE_MERGE_MODE.prepend) return state.historyAfterCursor ?? pageAfter(page);
+  if (mode === "prepend") return state.historyAfterCursor ?? pageAfter(page);
   return pageAfter(page) ?? state.historyAfterCursor ?? null;
 }

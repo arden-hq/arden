@@ -1,6 +1,5 @@
 import { listWords, quoted } from "@arden-hq/std/count";
 import { fitsCard, keyName, onThisMachine, readAddresses } from "@arden-hq/std/vault-key";
-import { ADDRESSES_READ_KIND } from "@/lib/protocolValues/std-vault-key";
 
 const addressRefused = (entry: string): string =>
   `${quoted(entry)} is not an address. Use a host such as api.todoist.com, or localhost:11434.`;
@@ -53,14 +52,10 @@ export type AddKeyRead =
 export function readAddKeyForm(form: AddKeyForm): AddKeyRead {
   const name = keyName(form.name);
   const addresses = readAddresses(form.addresses);
-  if (addresses.kind === ADDRESSES_READ_KIND.refused)
+  if (addresses.kind === "refused")
     return { kind: KEY_READ_KIND.addressRefused, entry: addresses.entry };
-  if (addresses.kind === ADDRESSES_READ_KIND.tooMany) return { kind: KEY_READ_KIND.tooMany };
-  if (
-    name === undefined ||
-    form.key.trim().length === 0 ||
-    addresses.kind === ADDRESSES_READ_KIND.empty
-  )
+  if (addresses.kind === "too_many") return { kind: KEY_READ_KIND.tooMany };
+  if (name === undefined || form.key.trim().length === 0 || addresses.kind === "empty")
     return { kind: KEY_READ_KIND.incomplete };
   return {
     kind: KEY_READ_KIND.ready,
@@ -79,10 +74,10 @@ export function readEditKeyForm(
   form: { readonly key: string; readonly addresses: string }
 ): EditKeyRead {
   const addresses = readAddresses(form.addresses);
-  if (addresses.kind === ADDRESSES_READ_KIND.refused)
+  if (addresses.kind === "refused")
     return { kind: KEY_READ_KIND.addressRefused, entry: addresses.entry };
-  if (addresses.kind === ADDRESSES_READ_KIND.tooMany) return { kind: KEY_READ_KIND.tooMany };
-  if (addresses.kind === ADDRESSES_READ_KIND.empty) return { kind: KEY_READ_KIND.incomplete };
+  if (addresses.kind === "too_many") return { kind: KEY_READ_KIND.tooMany };
+  if (addresses.kind === "empty") return { kind: KEY_READ_KIND.incomplete };
   const key = form.key.trim();
   const sameAddresses = addressesShown(addresses.addresses) === addressesShown(saved.addresses);
   if (key.length === 0 && sameAddresses) return { kind: KEY_READ_KIND.unchanged };
@@ -119,15 +114,15 @@ const OVER_CARD = "A key from a chat card goes to at most 3 addresses of up to 8
 export function readAskAddresses(text: string): AskAddressesRead {
   const read = readAddresses(text);
   switch (read.kind) {
-    case ADDRESSES_READ_KIND.ok:
+    case "ok":
       return fitsCard(read.addresses)
         ? { kind: KEY_READ_KIND.ok, addresses: read.addresses }
         : { kind: KEY_READ_KIND.overCard };
-    case ADDRESSES_READ_KIND.empty:
+    case "empty":
       return { kind: KEY_READ_KIND.incomplete };
-    case ADDRESSES_READ_KIND.refused:
+    case "refused":
       return { kind: KEY_READ_KIND.addressRefused, entry: read.entry };
-    case ADDRESSES_READ_KIND.tooMany:
+    case "too_many":
       return { kind: KEY_READ_KIND.tooMany };
   }
 }

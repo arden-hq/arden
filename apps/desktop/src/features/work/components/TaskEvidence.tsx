@@ -14,11 +14,7 @@ import {
   type SpaceWorkPage
 } from "@arden-hq/protocol/spaces/work";
 import { fetchBinary } from "@/api/core";
-import {
-  attachmentTextFormat,
-  type AttachmentTextFormat,
-  ATTACHMENT_TEXT_FORMAT
-} from "@/domain/work/attachmentFormat";
+import { attachmentTextFormat, type AttachmentTextFormat } from "@/domain/work/attachmentFormat";
 import { createSpaceTaskAttachment } from "@/api/spaces";
 import { clearTaskPeekFile, refreshTasks, useTaskStore } from "@/stores/tasks";
 import { Download, File01 } from "@/components/icons";
@@ -311,7 +307,7 @@ function AttachmentPreview({
           aria-label={attachment.name}
           tabIndex={0}
         >
-          {format === ATTACHMENT_TEXT_FORMAT.markdown ? (
+          {format === "markdown" ? (
             <WikiLinks>
               <MarkdownDocument content={state.content} className="typeset-compact" />
             </WikiLinks>

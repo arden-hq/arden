@@ -1,4 +1,3 @@
-import { PROMISE_SETTLED_STATUS } from "@/lib/desktop/bridgeValues";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import type { RecordTold } from "@/api/automationEvents";
 import { decodeAutomationEvent } from "@/api/automationEvents";
@@ -11,7 +10,6 @@ import {
   runningChatsOf,
   type NotchSnapshot
 } from "./notchView";
-import { AUTOMATION_EVENT_TYPE_2 } from "@/lib/protocolValues/events";
 
 const RECENT_CHATS = 64;
 
@@ -62,7 +60,7 @@ export function watchNotchWork({
         conversations: new Map(
           read.flatMap((result, index) => {
             const id = ids[index];
-            return result.status === PROMISE_SETTLED_STATUS.fulfilled && id !== undefined
+            return result.status === "fulfilled" && id !== undefined
               ? [[id, result.value] as const]
               : [];
           })
@@ -128,8 +126,8 @@ function engineActivity(onActivity: (told: RecordTold | undefined) => void): {
         continue;
       }
       const event = decoded(raw);
-      if (event === undefined || event.type === AUTOMATION_EVENT_TYPE_2.streamKeepalive) continue;
-      onActivity(event.type === AUTOMATION_EVENT_TYPE_2.recordTold ? event : undefined);
+      if (event === undefined || event.type === "stream_keepalive") continue;
+      onActivity(event.type === "record_told" ? event : undefined);
     }
   });
   const close = (id: string | undefined) => {

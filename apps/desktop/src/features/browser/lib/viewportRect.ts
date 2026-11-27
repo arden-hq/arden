@@ -7,8 +7,7 @@ interface ViewportRect {
   height: number;
 }
 
-export const VIEWPORT_SURFACE = { pane: "pane" } as const;
-export type ViewportSurface = (typeof VIEWPORT_SURFACE)[keyof typeof VIEWPORT_SURFACE];
+export type ViewportSurface = "pane";
 
 export interface Placement {
   tabRef: string;

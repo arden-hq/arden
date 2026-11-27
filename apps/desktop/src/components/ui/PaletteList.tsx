@@ -4,7 +4,6 @@ import { ListRow } from "@/components/ui/ListRow";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
-import { KEY } from "@/lib/dom/keys";
 
 export interface PaletteListRow {
   readonly lead?: ReactNode;
@@ -71,13 +70,13 @@ export function PaletteList<T>({
             "aria-activedescendant": current === undefined ? undefined : optionId(current),
             spellCheck: false,
             onKeyDown: (event) => {
-              if (event.key === KEY.arrowDown) {
+              if (event.key === "ArrowDown") {
                 event.preventDefault();
                 setHighlighted(Math.min(active + 1, Math.max(0, items.length - 1)));
-              } else if (event.key === KEY.arrowUp) {
+              } else if (event.key === "ArrowUp") {
                 event.preventDefault();
                 setHighlighted(Math.max(active - 1, 0));
-              } else if (event.key === KEY.enter) {
+              } else if (event.key === "Enter") {
                 event.preventDefault();
                 if (current !== undefined) onOpen(current);
               }

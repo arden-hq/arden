@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/layout/Layout";
 import { TabPanel } from "@/components/ui/TabPanels";
-import { TAB_PANEL_KIND } from "@/components/ui/TabPanelsValues";
 import { useCopy } from "@/hooks/useCopy";
 import { useState } from "react";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
@@ -10,7 +9,6 @@ import { type AgentTerminalEntry, AGENT_TERMINAL_STATUS } from "@/features/chat/
 import { formatDurationFine } from "@arden-hq/std/time";
 import { fileName } from "@/lib/navigation/fileLocation";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 
 const FOLDED_LINES = 8;
 
@@ -35,18 +33,13 @@ export function AgentTerminalPanel({
   };
 
   return (
-    <TabPanel
-      kind={TAB_PANEL_KIND.agentTerminal}
-      active={visible}
-      id="agent-terminal-panel"
-      label="History"
-    >
+    <TabPanel kind="agentTerminal" active={visible} id="agent-terminal-panel" label="History">
       {visible && entries.length === 0 && <EmptyLine>No commands in this chat yet.</EmptyLine>}
       {visible && entries.length > 0 && (
         <>
           <EdgeScroll
             ref={attachScroller}
-            look={EDGE_SCROLL_LOOK.terminalHistory}
+            look="terminalHistory"
             tabIndex={0}
             aria-label="Command history"
           >

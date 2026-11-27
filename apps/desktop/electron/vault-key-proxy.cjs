@@ -25,7 +25,6 @@ const {
   originForm,
   targetOf
 } = require("./key-proxy-targets.cjs");
-const { CONTENT_TYPE, URL_PROTOCOL } = require("./http-values.cjs");
 const { KEY_REACH } = require("./credential-vault-values.cjs");
 
 const PROXY_USER = "arden";
@@ -329,7 +328,7 @@ function createKeyProxy({
     if (!URL.canParse(request.url ?? ""))
       return refuse(response, 400, "The key proxy needs a full http address.");
     const url = new URL(request.url ?? "");
-    if (url.protocol !== URL_PROTOCOL.http)
+    if (url.protocol !== "http:")
       return refuse(response, 400, "The key proxy needs a full http address.");
     const at = targetOf(url.host, 80);
     if (at === undefined) return refuse(response, 400, "The key proxy needs a full http address.");
@@ -482,7 +481,7 @@ function statusLine(status, message) {
 /** @param {http.ServerResponse} response @param {number} status @param {string} message */
 function refuse(response, status, message) {
   if (response.headersSent) return response.destroy();
-  response.writeHead(status, { "content-type": CONTENT_TYPE.textPlain, connection: "close" });
+  response.writeHead(status, { "content-type": "text/plain", connection: "close" });
   response.end(`${message}\n`);
 }
 

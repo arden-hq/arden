@@ -12,22 +12,14 @@ import "./data-table.css";
 
 const ColumnsContext = createContext(1);
 
-const DATA_COLUMN_KIND = { text: "text", number: "number", action: "action" } as const;
-type DataColumnKind = (typeof DATA_COLUMN_KIND)[keyof typeof DATA_COLUMN_KIND];
+type DataColumnKind = "text" | "number" | "action";
 
 interface DataColumn {
   readonly label: string;
   readonly kind: DataColumnKind;
 }
 
-const DATA_CELL_KIND = {
-  text: "text",
-  number: "number",
-  share: "share",
-  detail: "detail",
-  action: "action"
-} as const;
-type DataCellKind = (typeof DATA_CELL_KIND)[keyof typeof DATA_CELL_KIND];
+type DataCellKind = "text" | "number" | "share" | "detail" | "action";
 
 const REVEAL: ScrollIntoViewOptions & { container: "nearest" } = {
   block: "nearest",
@@ -54,7 +46,7 @@ export function DataTable({
     columns ??
     (head ?? []).map((name, index) => ({
       label: name,
-      kind: index === 0 ? DATA_COLUMN_KIND.text : DATA_COLUMN_KIND.number
+      kind: index === 0 ? "text" : "number"
     }));
   const table = (
     <table
@@ -68,8 +60,8 @@ export function DataTable({
           {cells.map((column, index) => (
             <th
               key={`${column.label}-${index}`}
-              data-number={column.kind === DATA_COLUMN_KIND.number || undefined}
-              data-action={column.kind === DATA_COLUMN_KIND.action || undefined}
+              data-number={column.kind === "number" || undefined}
+              data-action={column.kind === "action" || undefined}
             >
               {column.label}
             </th>
@@ -153,7 +145,7 @@ export function DataLine({
 }
 
 export function DataCell({
-  kind = DATA_CELL_KIND.text,
+  kind = "text",
   span,
   children
 }: {

@@ -1,4 +1,3 @@
-import { RUN_STATUS } from "@/domain/automation/automationKinds";
 import { SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { SkippedRunPeekBody } from "@/features/automations/components/SkippedRunPeek";
 import { APP_DESTINATION } from "@arden-hq/protocol";
@@ -48,10 +47,8 @@ export function AutomationRunPeek({
   if (!visibleView) return null;
   const fresh = latestRuns?.find((run) => run.id === visibleView.run.id);
   const run =
-    fresh?.status === RUN_STATUS.skipped && isRunWithEventStarted(fresh.skip)
-      ? fresh
-      : visibleView.run;
-  const skip = run.status === RUN_STATUS.skipped ? run.skip : null;
+    fresh?.status === "skipped" && isRunWithEventStarted(fresh.skip) ? fresh : visibleView.run;
+  const skip = run.status === "skipped" ? run.skip : null;
   const title = `${skip === null ? "" : "Skipped, "}${visibleView.runTitle}`;
 
   const content = RUN_FAILED[run.status]

@@ -23,7 +23,7 @@ import type {
 } from "@arden-hq/protocol/sessions/focus-choices";
 import { readStored, writeStored } from "@/lib/data/storage";
 import { isRecord } from "@arden-hq/std/json";
-import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
+import { RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs";
 
 const OWN_FOCUS_OUTCOMES_KEY = "arden.desktop.ownFocusOutcomes.v1";
 

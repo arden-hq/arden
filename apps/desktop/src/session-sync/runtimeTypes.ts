@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { RecoveryDeadline } from "@/lib/data/recoveryPolicy";
 import { type ServiceLifecycle } from "@/lib/desktop/serviceLifecycle";
 import type { SessionSync } from "@/session-sync/registry";
@@ -30,21 +29,6 @@ export type SessionSyncTransportFrame<Content, EventPayload> =
 export type SessionSyncRuntimeTransitionFrame<Content, EventPayload> =
   | SessionSyncTransportFrame<Content, EventPayload>
   | { readonly type: "watchdog" };
-
-export const SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE: ValueTable<
-  SessionSyncRuntimeTransitionFrame<unknown, unknown>["type"]
-> = {
-  closed: "closed",
-  event: "event",
-  activity: "activity",
-  snapshot: "snapshot",
-  overflow: "overflow",
-  live: "live",
-  invalidate: "invalidate",
-  protocolError: "protocol_error",
-  fatal: "fatal",
-  watchdog: "watchdog"
-};
 
 export interface SessionSyncTransportOpenOptions<Content, EventPayload> {
   readonly sessionId: string;
@@ -92,12 +76,6 @@ type TransportSlotState<Connection> =
   | { readonly kind: "open"; readonly connection: Connection }
   | { readonly kind: "failed" };
 
-export const TRANSPORT_SLOT_STATE_KIND: ValueTable<TransportSlotState<unknown>["kind"]> = {
-  failed: "failed",
-  opening: "opening",
-  open: "open"
-};
-
 export interface SessionSyncSlot<Content, EventPayload> {
   readonly sessionId: string;
   readonly generation: number;
@@ -141,26 +119,26 @@ export function sessionFrameInput<Content, EventPayload>(
   frame: DispatchedFrame<Content, EventPayload>
 ): SessionSyncInput<Content, EventPayload> {
   switch (frame.type) {
-    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.snapshot:
+    case "snapshot":
       return { type: "snapshot_received", ...base, snapshot: frame.snapshot };
-    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.event:
+    case "event":
       return { type: "event_received", ...base, event: frame.event };
-    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.live:
+    case "live":
       return { type: "live_received", ...base, caughtUpThrough: frame.caughtUpThrough };
-    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.invalidate:
+    case "invalidate":
       return { type: "invalidation_received", ...base, sequence: frame.sequence };
-    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.overflow:
+    case "overflow":
       return {
         type: "overflow_received",
         ...base,
         ...(frame.reason === undefined ? {} : { reason: frame.reason }),
         ...(frame.cursor === undefined ? {} : { cursor: frame.cursor })
       };
-    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.protocolError:
+    case "protocol_error":
       return { type: "protocol_error_received", ...base, message: frame.message };
-    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.fatal:
+    case "fatal":
       return { type: "recovery_failed", ...base, failure: frame.failure };
-    case SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.closed:
+    case "closed":
       return { type: "transport_closed", ...base, failure: frame.failure };
   }
 }

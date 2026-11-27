@@ -4,10 +4,7 @@ import { ImageGroup } from "@/components/ui/ImageGroup";
 import { Markdown } from "@/components/ui/Markdown";
 import { AnswerBlockHostContext } from "@/features/chat/answer-ui/blockHost";
 import { Visualization } from "@/features/chat/components/Visualization";
-import {
-  splitVisualizationProse,
-  VISUALIZATION_PROSE_PART_KIND
-} from "@/features/chat/lib/visualizationReference";
+import { splitVisualizationProse } from "@/features/chat/lib/visualizationReference";
 
 export const AssistantProse = memo(function AssistantProse({
   content,
@@ -35,7 +32,7 @@ export const AssistantProse = memo(function AssistantProse({
       <ImageGroup>
         <div className="board-assistant__content" data-answer-host="" data-column="">
           {parts.map((part, index) => {
-            if (part.kind === VISUALIZATION_PROSE_PART_KIND.markdown) {
+            if (part.kind === "markdown") {
               return (
                 <Markdown
                   key={`markdown:${index}`}

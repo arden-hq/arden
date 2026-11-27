@@ -22,8 +22,6 @@ import { semanticKindOf } from "@/stores/activity-item";
 import { normalizeTodoItems } from "@/stores/transcript-projection-helpers";
 import type { ActivityItemPatch } from "@/stores/activity-types";
 import type { TodoMessage } from "@/stores/message-types";
-import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
-import { HISTORY_TOOL_CALL_EXECUTION, TOOL_CALL_RESULT_KIND } from "@/lib/protocolValues/chat";
 
 type ProjectableEvent = Extract<
   FramedChatProjectionEvent,
@@ -45,13 +43,13 @@ export function applyTranscriptUiEvent(
   event: ProjectableEvent
 ): void {
   switch (event.type) {
-    case SERVER_EVENT_TYPE.TOOL_CALL_RESULT:
+    case "TOOL_CALL_RESULT":
       target.mergeActivityItem(
         [activityToolId(event.tool_call_id, event.execution)],
         toolResultPatchFrom(event)
       );
       return;
-    case SERVER_EVENT_TYPE.todoUpdated:
+    case "todo_updated":
       target.upsertTodo(
         todoRow({
           id: `todo:${event.tool_call_id}`,
@@ -69,7 +67,7 @@ export function applyTranscriptUiEvent(
 }
 
 function activityToolId(toolCallId: string, execution: unknown): string {
-  return execution === HISTORY_TOOL_CALL_EXECUTION.provider ? `provider:${toolCallId}` : toolCallId;
+  return execution === "provider" ? `provider:${toolCallId}` : toolCallId;
 }
 
 export function toolResultPatchFrom(wire: ToolResultEvent): ActivityItemPatch {
@@ -85,8 +83,7 @@ export function toolResultPatchFrom(wire: ToolResultEvent): ActivityItemPatch {
   if (sourceRefs.length > 0) patch.sourceRefs = sourceRefs;
   const semanticKind = semanticKindOf(event.kind, event.name);
   if (semanticKind) patch.semanticKind = semanticKind;
-  if (event.display_name && event.kind === TOOL_CALL_RESULT_KIND.tool)
-    patch.displayName = event.display_name;
+  if (event.display_name && event.kind === "tool") patch.displayName = event.display_name;
   if (event.is_error) patch.error = true;
   if (event.retry !== TOOL_RETRY.unstated) patch.retryable = event.retry === TOOL_RETRY.retryable;
   if (event.duration_ms > 0) patch.durationMs = event.duration_ms;
@@ -124,7 +121,7 @@ export function historyToolResultEvent({
     type: "TOOL_CALL_RESULT",
     tool_call_id: toolCallId,
     name,
-    execution: call?.execution ?? HISTORY_TOOL_CALL_EXECUTION.runtime,
+    execution: call?.execution ?? "runtime",
     content: content ?? "",
     preview: "",
     display_name: call?.display_name ?? name,
@@ -152,7 +149,7 @@ export function historyCallResultEvent({
     toolCallId: call.id,
     name: call.name,
     call,
-    row: call.execution === HISTORY_TOOL_CALL_EXECUTION.provider ? null : result,
+    row: call.execution === "provider" ? null : result,
     frame
   });
 }

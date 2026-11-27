@@ -12,9 +12,7 @@ import type {
   AutomationWaitingOn,
   SystemAutomationSettings
 } from "@arden-hq/protocol/automations";
-import { AUTOMATION_RUN_STATUS, AUTOMATION_WAITING_ON } from "@/lib/protocolValues/automations";
 import { runChatRunId, runChatSessionId, runEndedAt } from "@/features/automations/lib/runFacts";
-import { LEDGER_ENTRY_KIND } from "@/features/automations/lib/skippedRuns";
 
 export function groupLabel(automation: Automation | null): string {
   if (!automation) return "automations / new";
@@ -56,7 +54,7 @@ export function runMenuEntries({
           copyLinkEntry({ kind: "session", session_ref: publicRef })
         ]
       : []),
-    ...(menuRun.status === AUTOMATION_RUN_STATUS.running && (chatRunId || sessionId)
+    ...(menuRun.status === "running" && (chatRunId || sessionId)
       ? [
           { id: "divider:stop", type: "separator" as const },
           {
@@ -98,7 +96,7 @@ export function ledgerKeyOf({
   return (
     ledger
       .map((entry) =>
-        entry.kind === LEDGER_ENTRY_KIND.skips
+        entry.kind === "skips"
           ? `${entry.key}:${entry.runs.length}`
           : `run:${entry.run.id}:${entry.run.status}:${runEndedAt(entry.run) ?? ""}`
       )
@@ -127,17 +125,12 @@ export function runButtonLabel({
   canStop: boolean;
   stopping: boolean;
 }): string {
-  if (state === RUN_BUTTON_LABEL_STATE.completed) return "Completed";
-  if (waitingOn === AUTOMATION_WAITING_ON.approval) return "Review";
-  if (waitingOn === AUTOMATION_WAITING_ON.connection) return "Reconnect";
-  if (state === RUN_BUTTON_LABEL_STATE.idle) return "Run now";
+  if (state === "completed") return "Completed";
+  if (waitingOn === "approval") return "Review";
+  if (waitingOn === "connection") return "Reconnect";
+  if (state === "idle") return "Run now";
   if (!canStop) return "Running";
   return stopping ? "Stopping" : "Stop";
 }
 
-export const RUN_BUTTON_LABEL_STATE = {
-  completed: "completed",
-  running: "running",
-  idle: "idle"
-} as const;
-type RunButtonLabelState = (typeof RUN_BUTTON_LABEL_STATE)[keyof typeof RUN_BUTTON_LABEL_STATE];
+type RunButtonLabelState = "completed" | "running" | "idle";

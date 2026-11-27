@@ -1,11 +1,6 @@
 import { PERMISSION_RULE_ORIGIN } from "@arden-hq/protocol/permissions";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 import type { PermissionRuleDecision, PermissionRuleItem } from "@arden-hq/protocol/permissions";
-import {
-  PERMISSION_RULE_LIST_KIND,
-  PERMISSION_RULE_SUBJECT_KIND
-} from "@/lib/protocolValues/permissions";
-import { CHAT_APPROVAL_MODE } from "@/lib/protocolValues/chat";
 
 export const RULE_DECISIONS: readonly PermissionRuleDecision[] = ["allow", "ask", "never"];
 
@@ -28,8 +23,6 @@ const compiledFrom = (
   );
 
 export const ruleState = (rule: PermissionRuleItem, mode: ChatApprovalMode): string | undefined =>
-  rule.subject.kind === PERMISSION_RULE_SUBJECT_KIND.words &&
-  rule.list.kind !== PERMISSION_RULE_LIST_KIND.system &&
-  mode !== CHAT_APPROVAL_MODE.safe
+  rule.subject.kind === "words" && rule.list.kind !== "system" && mode !== "safe"
     ? "Off outside Auto"
     : undefined;

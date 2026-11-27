@@ -6,9 +6,9 @@ import { continuationText, resolutionOf } from "@/domain/run/runQuestion";
 import { Check, Clock } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import {
-  RUN_QUESTION_ANSWER_KIND,
-  RUN_QUESTION_CONTINUATION_KIND
-} from "@/lib/protocolValues/runs";
+  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_CONTINUATION as RUN_QUESTION_CONTINUATION_KIND
+} from "@arden-hq/protocol/runs";
 
 const CONTINUATION_IS_NEWS_MS = 10 * 60_000;
 

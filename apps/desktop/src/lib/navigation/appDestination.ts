@@ -151,18 +151,13 @@ export const INLINE_CHART_FENCE = "arden:chart";
 export const INLINE_ROWS_MAX_LINES = 50;
 const INLINE_ROWS_MAX_BYTES = 4_000;
 
-export const INLINE_ROW_REF_KIND = {
-  ref: "ref",
-  unreadable: "unreadable"
-} as const;
-
 export type InlineRowRef =
   | {
-      readonly kind: typeof INLINE_ROW_REF_KIND.ref;
+      readonly kind: "ref";
       readonly href: string;
       readonly destination: AppDestinationRef;
     }
-  | { readonly kind: typeof INLINE_ROW_REF_KIND.unreadable; readonly text: string };
+  | { readonly kind: "unreadable"; readonly text: string };
 
 export function parseInlineRows(body: string): readonly InlineRowRef[] | null {
   if (body.length > INLINE_ROWS_MAX_BYTES) return null;

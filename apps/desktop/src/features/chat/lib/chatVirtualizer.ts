@@ -1,6 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
-import { CHAT_ROLE } from "@/domain/chat/chatRole";
-import { CSS_POSITION } from "@/lib/dom/cssValues";
 import {
   equalChatGroupMarks,
   readChatGroupMark,
@@ -9,18 +6,13 @@ import {
 } from "@/domain/chat/chatGroups";
 import type { SenderRun } from "@/domain/chat/senderRuns";
 import type { MessageSegment } from "@/domain/chat/messageSegments";
-import { RELATIVE_SIDE, type RelativeSide } from "@/lib/relativeSide";
+import { type RelativeSide } from "@/lib/relativeSide";
 
 export type ChatWindowOpening =
   | { readonly kind: "tail" }
   | { readonly kind: "row"; readonly index: number };
 
-export const CHAT_WINDOW_OPENING_KIND: ValueTable<ChatWindowOpening["kind"]> = {
-  row: "row",
-  tail: "tail"
-};
-
-export const TAIL_OPENING: ChatWindowOpening = { kind: CHAT_WINDOW_OPENING_KIND.tail };
+export const TAIL_OPENING: ChatWindowOpening = { kind: "tail" };
 
 const CHAT_VIRTUAL_ESTIMATED_HEIGHT_PX = 280;
 const CHAT_VIRTUAL_OVERSCAN = 4;
@@ -108,8 +100,7 @@ export interface ChatVirtualEntry {
   blockKeys?: readonly string[];
 }
 
-const CHAT_ROW_EDGE = { bubble: "bubble", card: "card", user: "user" } as const;
-type ChatRowEdge = (typeof CHAT_ROW_EDGE)[keyof typeof CHAT_ROW_EDGE] | null;
+type ChatRowEdge = "bubble" | "card" | "user" | null;
 export interface ChatRowEdges {
   readonly top: ChatRowEdge;
   readonly bottom: ChatRowEdge;
@@ -138,12 +129,12 @@ export function chatRowEdges(row: HTMLElement): ChatRowEdges {
 
 function nothingBeside(row: HTMLElement, surface: HTMLElement, side: RelativeSide): boolean {
   const step = (element: Element): Element | null =>
-    side === RELATIVE_SIDE.after ? element.nextElementSibling : element.previousElementSibling;
+    side === "after" ? element.nextElementSibling : element.previousElementSibling;
   for (let node: HTMLElement = surface; node !== row;) {
     for (let sibling = step(node); sibling !== null; sibling = step(sibling)) {
       if (!(sibling instanceof HTMLElement) || sibling.offsetHeight === 0) continue;
       const position = getComputedStyle(sibling).position;
-      if (position !== CSS_POSITION.absolute && position !== CSS_POSITION.fixed) return false;
+      if (position !== "absolute" && position !== "fixed") return false;
     }
     if (node.parentElement === null) return false;
     node = node.parentElement;
@@ -153,8 +144,8 @@ function nothingBeside(row: HTMLElement, surface: HTMLElement, side: RelativeSid
 
 function edgeOf(element: HTMLElement): ChatRowEdge {
   const role = element.dataset["chatRole"];
-  if (role === CHAT_ROLE.user) return "user";
-  return role === CHAT_ROLE.system ? "card" : "bubble";
+  if (role === "user") return "user";
+  return role === "system" ? "card" : "bubble";
 }
 
 export function sameChatRowEdges(a: ChatRowEdges | undefined, b: ChatRowEdges): boolean {
@@ -237,8 +228,8 @@ export function buildChatVirtualLayout(
 }
 
 function roleOfEdge(edge: Exclude<ChatRowEdge, null>): "user" | "agent" | "system" {
-  if (edge === CHAT_ROW_EDGE.user) return "user";
-  if (edge === CHAT_ROW_EDGE.card) return "system";
+  if (edge === "user") return "user";
+  if (edge === "card") return "system";
   return "agent";
 }
 
@@ -275,11 +266,6 @@ export type ChatWindowSegment =
       readonly joinAbove: boolean;
       readonly joinBelow: boolean;
     };
-
-export const CHAT_WINDOW_SEGMENT_KIND: ValueTable<ChatWindowSegment["kind"]> = {
-  row: "row",
-  spacer: "spacer"
-};
 
 export function chatWindowSegments(
   layout: ChatVirtualLayout,
@@ -385,7 +371,7 @@ export function chatOpeningIndexes({
   readonly at: ChatWindowOpening;
 }): number[] {
   const topPx =
-    at.kind === CHAT_WINDOW_OPENING_KIND.tail
+    at.kind === "tail"
       ? layout.totalHeightPx - heightPx
       : (layout.topOffsetsPx[at.index] ?? 0) - heightPx / 2;
   return rangeIndexes(

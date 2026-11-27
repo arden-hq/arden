@@ -15,10 +15,7 @@ import { settingsErrorMessage } from "@/features/settings/lib/settingsLoadState"
 import { ICON } from "@/lib/theme/icons";
 import { compactCount, quoted } from "@arden-hq/std/count";
 import { ExternalLink } from "@/components/ui/ExternalLink";
-import {
-  MARKETPLACE_STATE_KIND,
-  type MarketplaceState
-} from "@/features/settings/lib/marketplaceState";
+import { type MarketplaceState } from "@/features/settings/lib/marketplaceState";
 
 export function MarketplaceSkills({
   state,
@@ -32,9 +29,9 @@ export function MarketplaceSkills({
   readonly onRetry: () => void;
 }): ReactElement {
   switch (state.kind) {
-    case MARKETPLACE_STATE_KIND.tooShort:
+    case "too_short":
       return <SettingsEmpty title="Search skills.sh" detail="Type at least 2 characters." />;
-    case MARKETPLACE_STATE_KIND.error:
+    case "error":
       return (
         <SettingsError
           title="Couldn’t search skills.sh"
@@ -42,7 +39,7 @@ export function MarketplaceSkills({
           onRetry={onRetry}
         />
       );
-    case MARKETPLACE_STATE_KIND.loading:
+    case "loading":
       return (
         <Section label="Results">
           <SettingsRows>
@@ -57,7 +54,7 @@ export function MarketplaceSkills({
           </SettingsRows>
         </Section>
       );
-    case MARKETPLACE_STATE_KIND.ready:
+    case "ready":
       if (state.skills.length === 0) {
         return <SettingsEmpty title={`No skills on skills.sh match ${quoted(state.query)}`} />;
       }

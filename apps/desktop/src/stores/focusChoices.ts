@@ -16,7 +16,6 @@ import {
   type RemoteEntry
 } from "@/lib/data/remoteCollection";
 import { refreshQuestions, rememberOwnFocusChoice, useQuestionStore } from "@/stores/questions";
-import { FOCUS_CHOICE_STATUS } from "@/lib/protocolValues/sessions";
 
 export type FocusDecision = ResolveFocusChoiceInput["decision"];
 
@@ -72,7 +71,7 @@ export function useOpenedChatRefs(questionIds: readonly string[]): readonly stri
     useShallow((state) =>
       questionIds.flatMap((id) => {
         const choice = state.entries.get(id)?.value;
-        return choice?.status === FOCUS_CHOICE_STATUS.settled && choice.result_session_ref !== null
+        return choice?.status === "settled" && choice.result_session_ref !== null
           ? [choice.result_session_ref]
           : [];
       })

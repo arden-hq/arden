@@ -37,7 +37,7 @@ import {
 } from "@/stores/navigation-request";
 import type { ChildAgentRef, SemanticKind } from "@/stores/activity-types";
 import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_RESULT } from "@/lib/protocolValues/tools";
+import { TOOL_DISPLAY_RESULT } from "@arden-hq/protocol/tools";
 
 export interface ConversationExtensionMap {
   capabilityProposal: CapabilityProposal;

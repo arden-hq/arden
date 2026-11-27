@@ -3,11 +3,10 @@ import { EndSlot } from "@/components/ui/EndSlot";
 import { endMarks, type LineEnd } from "@/components/ui/lineEnd";
 import "./rail-list.css";
 
-const RAIL_HEAD_KIND = { search: "search", heading: "heading", controls: "controls" } as const;
-type RailHeadKind = (typeof RAIL_HEAD_KIND)[keyof typeof RAIL_HEAD_KIND];
+type RailHeadKind = "search" | "heading" | "controls";
 
 type Heading = {
-  kind: typeof RAIL_HEAD_KIND.heading;
+  kind: "heading";
   title: string;
   mark: ReactNode;
   markData?: Readonly<Record<`data-${string}`, string | undefined>>;
@@ -19,7 +18,7 @@ type Heading = {
 };
 
 type Controls = {
-  kind: Exclude<RailHeadKind, typeof RAIL_HEAD_KIND.heading>;
+  kind: Exclude<RailHeadKind, "heading">;
   children: ReactNode;
   swapKey?: string;
 };
@@ -29,15 +28,15 @@ export function RailPlaceHead({
   end,
   ref,
   barRef,
-  density = RAIL_HEAD_KIND.heading
+  density = "heading"
 }: {
   content: Heading | Controls;
   end?: LineEnd | undefined;
   ref?: Ref<HTMLDivElement> | undefined;
   barRef?: Ref<HTMLDivElement> | undefined;
-  density?: Exclude<RailHeadKind, typeof RAIL_HEAD_KIND.search>;
+  density?: Exclude<RailHeadKind, "search">;
 }): ReactNode {
-  const heading = content.kind === RAIL_HEAD_KIND.heading ? content : undefined;
+  const heading = content.kind === "heading" ? content : undefined;
   const clickable = heading?.onClick !== undefined;
   const Tag = clickable ? "button" : "div";
   return (
@@ -46,14 +45,14 @@ export function RailPlaceHead({
         ref={barRef}
         className="rail-place-head__bar"
         {...endMarks(end ?? { kind: "value", node: undefined })}
-        data-escape-scope={content.kind === RAIL_HEAD_KIND.search ? "" : undefined}
+        data-escape-scope={content.kind === "search" ? "" : undefined}
       >
         {heading === undefined ? (
           <div
             className="rail-place-head__content"
-            key={content.kind === RAIL_HEAD_KIND.heading ? undefined : content.swapKey}
+            key={content.kind === "heading" ? undefined : content.swapKey}
           >
-            {content.kind === RAIL_HEAD_KIND.heading ? undefined : content.children}
+            {content.kind === "heading" ? undefined : content.children}
           </div>
         ) : (
           <Tag

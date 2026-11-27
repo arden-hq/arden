@@ -10,7 +10,6 @@ import {
   type ReactNode,
   type RefObject
 } from "react";
-import { KEY } from "@/lib/dom/keys";
 
 export type ScrimTone = "default" | "media";
 
@@ -309,7 +308,7 @@ function escapeLayer(): OverlayEntry | undefined {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-  if (event.key !== KEY.escape) return;
+  if (event.key !== "Escape") return;
   const top = escapeLayer();
   if (!top) return;
   if (claimsEscape(event.target, top)) return;
@@ -320,7 +319,7 @@ function onKeyDown(event: KeyboardEvent): void {
 }
 
 function onEscapeUnclaimed(event: KeyboardEvent): void {
-  if (event.key !== KEY.escape || event.defaultPrevented || event.isComposing) return;
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
   const top = escapeLayer();
   if (!top || top.dismissDisabled) return;
   if (ownsPress(top, event.target instanceof Node ? event.target : null)) return;

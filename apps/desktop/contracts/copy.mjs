@@ -35,7 +35,7 @@ export default [
   },
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/**/*.test.{ts,tsx}", "src/dev/**", "src/lib/protocolValues/**"],
+    ignores: ["src/**/*.test.{ts,tsx}", "src/dev/**"],
     forbid: anyText(threeDots),
     message: threeDotsMessage
   }

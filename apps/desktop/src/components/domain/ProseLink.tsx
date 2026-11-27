@@ -15,7 +15,7 @@ import {
 } from "@/lib/desktop/favicons";
 import { WikiLinkContext } from "@/lib/markdown/wikilink";
 import { isAppDestinationHref, parseAppDestinationHref } from "@/lib/navigation/appDestination";
-import { resolveProseLinkTarget, PROSE_LINK_TARGET_KIND } from "@/lib/navigation/proseLinkTarget";
+import { resolveProseLinkTarget } from "@/lib/navigation/proseLinkTarget";
 
 export function ProseLink({
   href,
@@ -78,7 +78,7 @@ export function ProseLink({
     );
   }
   const fileTarget = resolveProseLinkTarget(href, wiki && (wiki.existsInline ?? wiki.exists));
-  if (fileTarget.kind === PROSE_LINK_TARGET_KIND.file) {
+  if (fileTarget.kind === "file") {
     return (
       <LocalFileLink
         path={fileTarget.path}
@@ -90,10 +90,10 @@ export function ProseLink({
       </LocalFileLink>
     );
   }
-  if (fileTarget.kind === PROSE_LINK_TARGET_KIND.unresolved) {
+  if (fileTarget.kind === "unresolved") {
     return <span className={rest.className}>{children}</span>;
   }
-  if (wiki && fileTarget.kind === PROSE_LINK_TARGET_KIND.memory) {
+  if (wiki && fileTarget.kind === "memory") {
     const artifact = fileTarget;
     const navigate = () => {
       if (wiki.onNavigateInline) wiki.onNavigateInline(artifact.path, artifact.anchor);

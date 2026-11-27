@@ -1,7 +1,6 @@
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { fieldOf } = require("./unknown.cjs");
 const { clipLine, cutText } = require("./vendor/std.cjs");
-const { MENU_ITEM_TYPE, MENU_ROLE } = require("./menu-values.cjs");
 
 const GO_MENU_ID = "go";
 const NAME_MAX = 40;
@@ -97,7 +96,7 @@ function createGoMenu({ Menu, MenuItem, showMainWindow }) {
       label: "Go",
       submenu: Menu.buildFromTemplate(
         items.map((entry) =>
-          entry.type === MENU_ITEM_TYPE.separator
+          entry.type === "separator"
             ? { type: "separator" }
             : {
                 label: entry.label,
@@ -111,7 +110,7 @@ function createGoMenu({ Menu, MenuItem, showMainWindow }) {
     });
     const rest = menu.items.filter((entry) => entry.id !== GO_MENU_ID);
     const view = rest.findIndex(
-      (entry) => /** @type {string | undefined} */ (entry.role) === MENU_ROLE.viewmenu
+      (entry) => /** @type {string | undefined} */ (entry.role) === "viewmenu"
     );
     const at = view === -1 ? rest.length : view + 1;
     Menu.setApplicationMenu(Menu.buildFromTemplate([...rest.slice(0, at), go, ...rest.slice(at)]));

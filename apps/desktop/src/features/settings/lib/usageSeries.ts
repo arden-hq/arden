@@ -8,13 +8,10 @@ import {
 } from "@arden-hq/protocol/runs";
 import { SERIES_COUNT } from "@/components/ui/charts/series";
 import { modelTail } from "@/lib/models/modelNames";
-import { MODEL_CALL_KIND } from "@/lib/protocolValues/runs";
 
 export type RangeDays = 1 | 7 | 30;
-const GROUP_BY = { source: "source", model: "model", kind: "kind" } as const;
-export type GroupBy = (typeof GROUP_BY)[keyof typeof GROUP_BY];
-const METRIC = { total: "total", uncached: "uncached", output: "output" } as const;
-export type Metric = (typeof METRIC)[keyof typeof METRIC];
+export type GroupBy = "source" | "model" | "kind";
+export type Metric = "total" | "uncached" | "output";
 
 export interface SeriesRow {
   total: number;
@@ -65,11 +62,11 @@ export const windowDays = (since: string, count: number): string[] => {
 export const metricOf = (row: SeriesRow | undefined, metric: Metric): number => {
   if (row === undefined) return 0;
   switch (metric) {
-    case METRIC.output:
+    case "output":
       return row.output;
-    case METRIC.uncached:
+    case "uncached":
       return row.total - row.cacheRead;
-    case METRIC.total:
+    case "total":
       return row.total;
   }
 };
@@ -86,7 +83,7 @@ const addCell = (target: SeriesRow, cell: UsageDailyCell): void => {
   target.total += cell.total;
   target.output += cell.output;
   target.cacheRead += cell.cache_read;
-  if (cell.kind === MODEL_CALL_KIND.chat) target.runs += cell.runs;
+  if (cell.kind === "chat") target.runs += cell.runs;
 };
 
 export const addRow = (target: SeriesRow, row: SeriesRow): SeriesRow => {
@@ -110,11 +107,11 @@ const sourceLabel = (cell: UsageDailyCell): string => {
 
 const cellLabel = (cell: UsageDailyCell, groupBy: GroupBy): string => {
   switch (groupBy) {
-    case GROUP_BY.model:
+    case "model":
       return cell.model.kind === RUN_MODEL.model ? modelTail(cell.model.model_id) : "unknown";
-    case GROUP_BY.kind:
+    case "kind":
       return GROUP_LABELS[cellGroup(cell)];
-    case GROUP_BY.source:
+    case "source":
       return sourceLabel(cell);
   }
 };
@@ -132,11 +129,11 @@ const sourceKey = (cell: UsageDailyCell): string => {
 
 const cellKey = (cell: UsageDailyCell, groupBy: GroupBy): string => {
   switch (groupBy) {
-    case GROUP_BY.model:
+    case "model":
       return cell.model.kind === RUN_MODEL.model ? `model:${cell.model.model_id}` : "unknown-model";
-    case GROUP_BY.kind:
+    case "kind":
       return `group:${cellGroup(cell)}`;
-    case GROUP_BY.source:
+    case "source":
       return sourceKey(cell);
   }
 };
@@ -149,9 +146,7 @@ export const buildSeries = (cells: ReadonlyArray<UsageDailyCell>, groupBy: Group
       key,
       label: cellLabel(cell, groupBy),
       spaceId:
-        groupBy === GROUP_BY.source && cell.space.kind === USAGE_SPACE.space
-          ? cell.space.space_id
-          : null,
+        groupBy === "source" && cell.space.kind === USAGE_SPACE.space ? cell.space.space_id : null,
       rows: new Map<string, SeriesRow>(),
       window: zeroRow()
     };

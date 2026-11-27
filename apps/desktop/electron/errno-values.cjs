@@ -1,28 +1,19 @@
 const { errorCode } = require("./unknown.cjs");
 
-const ERRNO = Object.freeze({
-  eexist: "EEXIST",
-  enoent: "ENOENT",
-  enotdir: "ENOTDIR",
-  eacces: "EACCES",
-  eperm: "EPERM",
-  eaddrinuse: "EADDRINUSE"
-});
-
 /** @param {unknown} error @returns {boolean} */
 function isExistingFileError(error) {
-  return errorCode(error) === ERRNO.eexist;
+  return errorCode(error) === "EEXIST";
 }
 
 /** @param {unknown} error @returns {boolean} */
 function isMissingFile(error) {
-  return errorCode(error) === ERRNO.enoent;
+  return errorCode(error) === "ENOENT";
 }
 
 /** @param {unknown} error @returns {boolean} */
 function isAccessDenied(error) {
   const code = errorCode(error);
-  return code === ERRNO.eacces || code === ERRNO.eperm;
+  return code === "EACCES" || code === "EPERM";
 }
 
-module.exports = { ERRNO, isAccessDenied, isExistingFileError, isMissingFile };
+module.exports = { isAccessDenied, isExistingFileError, isMissingFile };

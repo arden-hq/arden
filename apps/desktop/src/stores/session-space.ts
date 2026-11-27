@@ -4,7 +4,6 @@ import type { SpaceKind } from "@arden-hq/protocol/spaces";
 import type { State } from "@/stores/types";
 import { selectViewedSessionId, sessionById } from "@/stores/session-sets";
 import { isAtSpaceHome } from "@/domain/chat/sessionPresentation";
-import { SPACE_KIND } from "@/lib/protocolValues/spaces";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function selectSessionSpaceKey(
@@ -35,7 +34,7 @@ export function selectAtSpaceHome(
 
 export function selectMainSpaceId(state: Pick<State, "spaces">): string | null {
   const { recordOrder, recordsById } = state.spaces;
-  return recordOrder.find((spaceId) => recordsById[spaceId]?.kind === SPACE_KIND.main) ?? null;
+  return recordOrder.find((spaceId) => recordsById[spaceId]?.kind === "main") ?? null;
 }
 
 export function selectAtMainChat(

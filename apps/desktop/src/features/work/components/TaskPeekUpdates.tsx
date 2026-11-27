@@ -16,8 +16,7 @@ import { Section } from "@/components/layout/Layout";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { Markdown } from "@/components/ui/Markdown";
 import { MoreRow } from "@/components/ui/PanelRows";
-import { WORK_STATE, type WorkState } from "@/domain/work/workState";
-import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
+import { type WorkState } from "@/domain/work/workState";
 import { DatedEntries } from "@/components/layout/DatedEntries";
 import { TaskEvidence, type TaskEvidenceHandle } from "./TaskEvidence";
 import { TaskMoveChat } from "./TaskMoveChat";
@@ -66,15 +65,15 @@ export function TaskPeekUpdates({
   const stopReason = stopReasonOf(item);
   return (
     <>
-      {state === WORK_STATE.onHold && (
+      {state === "on_hold" && (
         <p className="task-peek__muted">On hold. Arden won’t check again until you resume it.</p>
       )}
-      {state === WORK_STATE.stopped && stopReason && (
+      {state === "stopped" && stopReason && (
         <p className="task-peek__muted">
           <InlineMarkup text={previewMarkup(stopReason) ?? stopReason} />
         </p>
       )}
-      {state === WORK_STATE.stopped && stoppedRunWords && (
+      {state === "stopped" && stoppedRunWords && (
         <div className="task-peek__muted">
           <WikiLinks>
             <Markdown content={stoppedRunWords} className="typeset-compact" />
@@ -86,7 +85,7 @@ export function TaskPeekUpdates({
           <Card>
             {latest !== null &&
               taskLatestUpdate({
-                title: item.status === SPACE_TASK_STATUS.done ? "Result" : "Latest update",
+                title: item.status === "done" ? "Result" : "Latest update",
                 at: latest.at,
                 copied,
                 onCopy: () => onCopy(latest.text),

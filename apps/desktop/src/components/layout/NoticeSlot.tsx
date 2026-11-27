@@ -11,9 +11,7 @@ export function NoticeSlot({
   return (
     <div
       className={
-        kind === NOTICE_SLOT_KIND.terminalFill
-          ? "notice-slot chat-terminal__placeholder"
-          : "notice-slot"
+        kind === "terminal-fill" ? "notice-slot chat-terminal__placeholder" : "notice-slot"
       }
       data-notice-slot={kind}
     >
@@ -22,12 +20,10 @@ export function NoticeSlot({
   );
 }
 
-const NOTICE_SLOT_KIND = {
-  terminal: "terminal",
-  terminalFill: "terminal-fill",
-  activity: "activity",
-  memoryReview: "memory-review",
-  memoryEditor: "memory-editor",
-  permissionList: "permission-list"
-} as const;
-type NoticeSlotKind = (typeof NOTICE_SLOT_KIND)[keyof typeof NOTICE_SLOT_KIND];
+type NoticeSlotKind =
+  | "terminal"
+  | "terminal-fill"
+  | "activity"
+  | "memory-review"
+  | "memory-editor"
+  | "permission-list";

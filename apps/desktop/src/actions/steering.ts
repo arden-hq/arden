@@ -1,6 +1,5 @@
 import { appendError } from "@/actions/_shared";
 import { sendChatMessageApi } from "@/api/chat";
-import { CHAT_RECEIPT_STATUS } from "@/lib/protocolValues/chat";
 import { isApiRejection } from "@/api/core";
 import type { ChatReplyContext, ChatSentFrom } from "@arden-hq/protocol/chat";
 import { getState, type UiMessageImage } from "@/stores";
@@ -94,7 +93,7 @@ async function recoverPendingSteer(identity: PendingSteerIdentity): Promise<void
     if (getState().currentSessionId === identity.sessionId) {
       getState().removeQueuedMessage(identity.clientId);
     }
-    if (response.status === CHAT_RECEIPT_STATUS.queued) {
+    if (response.status === "queued") {
       steerRecovery().retries.settled(identity);
       return;
     }
@@ -214,7 +213,7 @@ export async function steerMessage(
       ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
       ...(options.sentFrom === undefined ? {} : { sentFrom: options.sentFrom })
     });
-    if (response.status === CHAT_RECEIPT_STATUS.queued) {
+    if (response.status === "queued") {
       steerRecovery().retries.settled({ sessionId, clientId });
       return true;
     }

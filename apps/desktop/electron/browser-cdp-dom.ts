@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import { CDP_METHOD } from "./cdp-values.cjs";
 import { fieldOf, isRecord } from "./unknown.cjs";
 
 export interface CdpDebugger {
@@ -66,14 +65,7 @@ type SnapshotFlag = (typeof SNAPSHOT_FLAG)[keyof typeof SNAPSHOT_FLAG];
 const SCREENSHOT_FLAG = { annotate: "--annotate" } as const;
 type ScreenshotFlag = (typeof SCREENSHOT_FLAG)[keyof typeof SCREENSHOT_FLAG];
 
-const ROLE_VALUE_TYPE = {
-  ignored: "ignored",
-  none: "none",
-  generic: "generic",
-  rootWebArea: "RootWebArea",
-  inlineTextBox: "InlineTextBox"
-} as const;
-type RoleValueType = (typeof ROLE_VALUE_TYPE)[keyof typeof ROLE_VALUE_TYPE];
+type RoleValueType = "ignored" | "none" | "generic" | "RootWebArea" | "InlineTextBox";
 
 const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
   "button",
@@ -177,7 +169,7 @@ async function resolveScopeBackendNodeId(
   const nodeId = fieldOf(queried, "nodeId");
   if (typeof nodeId !== "number" || nodeId === 0) return undefined;
   const described = await debuggerApi
-    .sendCommand(CDP_METHOD.describeNode, { nodeId })
+    .sendCommand("DOM.describeNode", { nodeId })
     .catch(() => undefined);
   const backend = fieldOf(fieldOf(described, "node"), "backendNodeId");
   return typeof backend === "number" ? backend : undefined;
@@ -215,10 +207,10 @@ export async function buildSnapshot(
     const isInteractive = INTERACTIVE_ROLES.has(roleLower);
     const skip =
       node.ignored ||
-      isRoleType(roleLower, ROLE_VALUE_TYPE.ignored) ||
-      isRoleType(roleLower, ROLE_VALUE_TYPE.none) ||
-      isRoleType(node.role, ROLE_VALUE_TYPE.inlineTextBox) ||
-      (compact && isRoleType(roleLower, ROLE_VALUE_TYPE.generic) && !node.name && !node.value);
+      isRoleType(roleLower, "ignored") ||
+      isRoleType(roleLower, "none") ||
+      isRoleType(node.role, "InlineTextBox") ||
+      (compact && isRoleType(roleLower, "generic") && !node.name && !node.value);
 
     const include = interactive ? isInteractive && !node.ignored : !skip;
     let nextLevel = level;
@@ -239,7 +231,7 @@ export async function buildSnapshot(
       const label = node.name ? ` ${JSON.stringify(node.name)}` : "";
       const val =
         node.value && node.value !== node.name ? ` value=${JSON.stringify(node.value)}` : "";
-      if (!isRoleType(node.role, ROLE_VALUE_TYPE.rootWebArea) || node.name.length > 0) {
+      if (!isRoleType(node.role, "RootWebArea") || node.name.length > 0) {
         lines.push(`${indent}- ${node.role}${label}${val}${refTag}`);
         nextLevel = level + 1;
       }
@@ -255,7 +247,7 @@ export async function resolveObjectId(
   debuggerApi: CdpDebugger,
   backendNodeId: number
 ): Promise<string> {
-  const resolved = await debuggerApi.sendCommand(CDP_METHOD.resolveNode, { backendNodeId });
+  const resolved = await debuggerApi.sendCommand("DOM.resolveNode", { backendNodeId });
   const objectId = fieldOf(fieldOf(resolved, "object"), "objectId");
   if (typeof objectId !== "string") throw new Error("Element is no longer attached to the page");
   return objectId;
@@ -266,7 +258,7 @@ export async function resolveElementBox(
   backendNodeId: number
 ): Promise<ElementBox | null> {
   const objectId = await resolveObjectId(debuggerApi, backendNodeId);
-  const called = await debuggerApi.sendCommand(CDP_METHOD.callFunctionOn, {
+  const called = await debuggerApi.sendCommand("Runtime.callFunctionOn", {
     objectId,
     functionDeclaration: `function () {
       const r = this.getBoundingClientRect();
@@ -309,7 +301,7 @@ export async function captureScreenshotToFile(
     }
     if (badges.length > 0) {
       await debuggerApi
-        .sendCommand(CDP_METHOD.evaluate, {
+        .sendCommand("Runtime.evaluate", {
           expression: `(() => {
             const root = document.createElement("div");
             root.id = "__arden-annotate-overlay";
@@ -331,7 +323,7 @@ export async function captureScreenshotToFile(
     }
   }
   try {
-    const reply = await debuggerApi.sendCommand(CDP_METHOD.captureScreenshot, { format: "png" });
+    const reply = await debuggerApi.sendCommand("Page.captureScreenshot", { format: "png" });
     const base64 = fieldOf(reply, "data");
     if (typeof base64 !== "string" || base64.length === 0) {
       throw new Error("Screenshot capture returned no image");
@@ -341,7 +333,7 @@ export async function captureScreenshotToFile(
   } finally {
     if (overlayAdded) {
       await debuggerApi
-        .sendCommand(CDP_METHOD.evaluate, {
+        .sendCommand("Runtime.evaluate", {
           expression: 'document.getElementById("__arden-annotate-overlay")?.remove()',
           returnByValue: true
         })

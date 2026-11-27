@@ -2,7 +2,6 @@ import { execFileSync, spawnSync } from "node:child_process"
 import net from "node:net"
 import path from "node:path"
 import { engineInUse, install, staleReason } from "./install.mjs"
-import { ERRNO } from "./node-values.mjs"
 
 const root = path.resolve(import.meta.dirname, "..")
 const DEV_PORT = 5175
@@ -40,7 +39,7 @@ const portHolders = (port) =>
 const portTaken = (port) =>
   new Promise((resolve) => {
     const probe = net.createServer()
-    probe.once("error", (error) => resolve(error.code === ERRNO.eaddrinuse))
+    probe.once("error", (error) => resolve(error.code === "EADDRINUSE"))
     probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(false)))
   })
 

@@ -1,4 +1,3 @@
-import { ENTITY_TARGET } from "@/lib/protocolValues/misc";
 import type { EntityChangedEvent, EntityKind } from "@arden-hq/protocol";
 import { fetchAutomations } from "@/actions/automations";
 import { fetchSpaceDetail, fetchSpacesOverview, refreshSpaces } from "@/actions/spaces/records";
@@ -40,5 +39,5 @@ const rereads: Record<EntityKind, (id: string | null) => void> = {
 };
 
 export function applyEntityChanged(event: EntityChangedEvent): void {
-  rereads[event.kind](event.target.kind === ENTITY_TARGET.one ? event.target.id : null);
+  rereads[event.kind](event.target.kind === "one" ? event.target.id : null);
 }

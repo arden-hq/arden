@@ -1,4 +1,3 @@
-import { MCP_AUTH_MODE, MCP_OFFER_OUTCOME } from "@/lib/protocolValues/mcp";
 import { useState } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import { MCP_SIGN_IN_ACTION, type McpServer } from "@arden-hq/protocol/mcp";
@@ -26,11 +25,9 @@ import {
   candidateAction,
   connectedCandidateTitle,
   presetConnectionState,
-  urlConnectionState,
-  CANDIDATE_CONNECTION_STATE
+  urlConnectionState
 } from "@/stores/mcp-connections";
 import { CORNER } from "@/components/layout/corners";
-import { CAPABILITY_CANDIDATE_KIND, CONNECTION_ARRIVAL_OUTCOME } from "@/lib/protocolValues/chat";
 
 export function CapabilityCard({
   toolCallId,
@@ -55,7 +52,7 @@ export function CapabilityCard({
   const answered =
     answer !== undefined ||
     justDeclined ||
-    (record !== undefined && record !== null && record.outcome !== MCP_OFFER_OUTCOME.open) ||
+    (record !== undefined && record !== null && record.outcome !== "open") ||
     liveTitle !== undefined;
   if (!answered && !seenOpen) setSeenOpen(true);
 
@@ -65,8 +62,8 @@ export function CapabilityCard({
       liveTitle ??
       proposal.candidates.map((candidate) => candidate.title).join(", ");
     let chosen = liveTitle;
-    if (record?.outcome === MCP_OFFER_OUTCOME.connected) chosen = title;
-    if (answer?.outcome === CONNECTION_ARRIVAL_OUTCOME.connected) chosen = answer.server;
+    if (record?.outcome === "connected") chosen = title;
+    if (answer?.outcome === "connected") chosen = answer.server;
     return (
       <OfferedCard
         proposal={proposal}
@@ -89,9 +86,9 @@ export function CapabilityCard({
   const openIntegrations = () => openPanel({ panel: "settings", tab: "integrations" });
   const choice = (candidate: CapabilityCandidate) => {
     switch (candidate.kind) {
-      case CAPABILITY_CANDIDATE_KIND.mcpPreset:
+      case "mcp_preset":
         return <PresetChoice candidate={candidate} servers={servers} connect={connect} />;
-      case CAPABILITY_CANDIDATE_KIND.mcpCustom:
+      case "mcp_custom":
         return (
           <CustomChoice
             candidate={candidate}
@@ -150,7 +147,7 @@ function OfferedCard({
   return (
     <SettledCard fresh={fresh}>
       <SettledCardSection>
-        {outcome === MCP_OFFER_OUTCOME.expired && (
+        {outcome === "expired" && (
           <SettledCardPart kind="note">
             <p className="ask-fold__note">Offer expired</p>
           </SettledCardPart>
@@ -170,7 +167,7 @@ function OfferedCard({
               label: candidate.title,
               chosen: candidate.title === chosen
             })),
-            { label: "Not now", chosen: outcome === MCP_OFFER_OUTCOME.declined }
+            { label: "Not now", chosen: outcome === "declined" }
           ]}
         />
       </SettledCardSection>
@@ -233,8 +230,7 @@ function CustomChoice({
   const { busy: connecting, run } = useMutationState();
   const url = splitUrl(candidate.url);
   const state = urlConnectionState(servers, candidate.url);
-  const connectLabel =
-    state === CANDIDATE_CONNECTION_STATE.needsAuth ? MCP_SIGN_IN_ACTION : "Connect";
+  const connectLabel = state === "needs_auth" ? MCP_SIGN_IN_ACTION : "Connect";
 
   const start = async (auth: "oauth" | "none") => {
     await run(async () => {
@@ -264,7 +260,7 @@ function CustomChoice({
             Not now
           </Button>
         )}
-        {candidate.auth === MCP_AUTH_MODE.headers ? (
+        {candidate.auth === "headers" ? (
           <Button size="sm" onClick={onOpen}>
             Add in Settings
           </Button>
@@ -273,7 +269,7 @@ function CustomChoice({
             size="sm"
             variant="primary"
             disabled={connecting}
-            onClick={() => void start(candidate.auth === MCP_AUTH_MODE.none ? "none" : "oauth")}
+            onClick={() => void start(candidate.auth === "none" ? "none" : "oauth")}
           >
             {connecting ? "Opening…" : connectLabel}
           </Button>

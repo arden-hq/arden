@@ -1,6 +1,4 @@
-import { PROGRESS_PURPOSE } from "@/lib/protocolValues/states";
 import { TOOL_TITLE } from "@arden-hq/protocol/chat";
-import type { ValueTable } from "@/lib/valueTable";
 import { previewLine } from "@arden-hq/protocol/chat";
 import {
   isActiveRunStatus,
@@ -17,17 +15,8 @@ export type RunProgressState =
   | { readonly kind: "stale"; readonly value: RunProgress }
   | { readonly kind: "unavailable" };
 
-const RUN_PROGRESS_STATE_KIND: ValueTable<RunProgressState["kind"]> = {
-  unavailable: "unavailable",
-  fresh: "fresh",
-  stale: "stale",
-  loading: "loading"
-};
-
 const valueOf = (state: RunProgressState): RunProgress | undefined =>
-  state.kind === RUN_PROGRESS_STATE_KIND.fresh || state.kind === RUN_PROGRESS_STATE_KIND.stale
-    ? state.value
-    : undefined;
+  state.kind === "fresh" || state.kind === "stale" ? state.value : undefined;
 
 const staleOf = (state: RunProgressState): RunProgressState => {
   const value = valueOf(state);
@@ -51,17 +40,15 @@ interface Entry {
 
 const INVALIDATE_DELAY_MS = 100;
 
-export const RUN_PROGRESS_TARGET = { run: "run", session: "session" } as const;
-
 export type RunProgressTarget =
-  | { readonly kind: typeof RUN_PROGRESS_TARGET.run; readonly runId: string }
-  | { readonly kind: typeof RUN_PROGRESS_TARGET.session; readonly sessionId: string };
+  | { readonly kind: "run"; readonly runId: string }
+  | { readonly kind: "session"; readonly sessionId: string };
 
 function targets(target: RunProgressTarget, id: string, value: RunProgress | undefined): boolean {
   switch (target.kind) {
-    case RUN_PROGRESS_TARGET.run:
+    case "run":
       return id === target.runId;
-    case RUN_PROGRESS_TARGET.session:
+    case "session":
       return value !== undefined && value.session_id === target.sessionId;
   }
 }
@@ -69,7 +56,7 @@ function targets(target: RunProgressTarget, id: string, value: RunProgress | und
 function statedPurpose(
   value: { readonly purpose: { readonly kind: string; readonly text?: string } } | undefined
 ): string | null {
-  return value?.purpose.kind === PROGRESS_PURPOSE.stated ? (value.purpose.text ?? null) : null;
+  return value?.purpose.kind === "stated" ? (value.purpose.text ?? null) : null;
 }
 
 export function createRunProgressStore({
@@ -86,8 +73,7 @@ export function createRunProgressStore({
   };
   const current = (runId: string, entry: Entry) => entries.get(runId) === entry;
   const terminal = (entry: Entry) =>
-    entry.state.kind === RUN_PROGRESS_STATE_KIND.fresh &&
-    !isActiveRunStatus(entry.state.value.status);
+    entry.state.kind === "fresh" && !isActiveRunStatus(entry.state.value.status);
   const schedule = (runId: string, entry: Entry) => {
     if (entry.cancel !== null) return;
     entry.cancel = after(INVALIDATE_DELAY_MS, () => {
@@ -150,7 +136,7 @@ export function createRunProgressStore({
     invalidate(target: RunProgressTarget): void {
       for (const [id, entry] of entries) {
         if (!targets(target, id, valueOf(entry.state))) continue;
-        if (entry.state.kind === RUN_PROGRESS_STATE_KIND.fresh && !terminal(entry))
+        if (entry.state.kind === "fresh" && !terminal(entry))
           publish(entry, { kind: "stale", value: entry.state.value });
         if (entry.controller) entry.dirty = true;
         else if (visible() && !terminal(entry)) schedule(id, entry);
@@ -164,7 +150,7 @@ export function createRunProgressStore({
         else {
           entry.controller?.abort();
           entry.controller = null;
-          if (entry.state.kind === RUN_PROGRESS_STATE_KIND.fresh && !terminal(entry))
+          if (entry.state.kind === "fresh" && !terminal(entry))
             publish(entry, { kind: "stale", value: entry.state.value });
         }
       }
@@ -184,7 +170,7 @@ export function selectRunProgress({ state }: { readonly state: RunProgressState 
   const value = state === null ? undefined : valueOf(state);
   const terminal = value !== undefined && !isActiveRunStatus(value.status);
   const current =
-    terminal || state?.kind !== RUN_PROGRESS_STATE_KIND.fresh
+    terminal || state?.kind !== "fresh"
       ? undefined
       : value?.active_tools
           .flatMap((tool) => {
@@ -195,15 +181,12 @@ export function selectRunProgress({ state }: { readonly state: RunProgressState 
           })
           .at(-1);
   return {
-    purpose:
-      !terminal && state?.kind === RUN_PROGRESS_STATE_KIND.fresh ? statedPurpose(value) : null,
+    purpose: !terminal && state?.kind === "fresh" ? statedPurpose(value) : null,
     line: current?.line ?? null,
     callId: current?.callId ?? null,
     sessionId: value?.session_id ?? null,
     startedAt: value?.started_at ?? null,
-    stale:
-      state?.kind === RUN_PROGRESS_STATE_KIND.stale ||
-      state?.kind === RUN_PROGRESS_STATE_KIND.unavailable,
+    stale: state?.kind === "stale" || state?.kind === "unavailable",
     terminal
   };
 }

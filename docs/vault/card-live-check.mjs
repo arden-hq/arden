@@ -6,7 +6,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
 import { TOOL_NAME, CHAT_ROLE, SAVE_RESULT, SERVICE_STATUS, DECISION_ANSWER } from "./check-values.mjs"
-import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
 import { CODE, MODEL, NUMBER, OUT, PORT, START_THE_APP_FIRST, check, results, sleep } from "./card-live-common.mjs"
 import { FRAME, GUESSES, SHOP, setCardId, field, page, seen, shopA, shopB, shopC, shopM, shopT } from "./card-live-shops.mjs"
 import { AT, checkout, checkoutTab, memory, model, modelPort, modelRequests, open, snapshot, toolText } from "./card-live-model.mjs"
@@ -23,7 +22,7 @@ const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
     throw new Error(START_THE_APP_FIRST);
   });
 
-const appWindowNotShopTab = targets.find((target) => target.type === CDP_TARGET_TYPE.page && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
+const appWindowNotShopTab = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
 
 if (!appWindowNotShopTab) throw new Error("no app page on the debugging port");
 

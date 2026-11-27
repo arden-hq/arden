@@ -1,4 +1,3 @@
-import { RUN_WITH_EVENT_KIND } from "@/domain/automation/automationKinds";
 import { type JSX } from "react";
 import { useMutationState } from "@/hooks/useMutationState";
 import type { AutomationRunSkip } from "@arden-hq/protocol/automations";
@@ -9,12 +8,7 @@ import { useLocalModels } from "@/hooks/useModelReads";
 import { linksBridge } from "@/lib/desktop/bridge";
 import { openTaskPeek } from "@/stores/tasks";
 import { RUN_STAMP_TODAY, runStampParts } from "@/features/automations/components/runStampParts";
-import {
-  checkedBy,
-  skipActions,
-  skippedEventWords,
-  SKIP_ACTION
-} from "@/features/automations/lib/skippedRuns";
+import { checkedBy, skipActions, skippedEventWords } from "@/features/automations/lib/skippedRuns";
 import { quoted } from "@arden-hq/std/count";
 import { AUTOMATION_EVENT_LINK } from "@arden-hq/protocol/automations";
 import { LOAD_PHASE } from "@/lib/data/loadView";
@@ -52,11 +46,10 @@ export function SkippedRunPeekBody({
             : ` ${sentences.map((sentence) => quoted(sentence)).join(" or ")}.`}
         </p>
         <p className="text-muted">Checked by {checkedBy(skip.backend, models)}.</p>
-        {(runWithEvent.kind === RUN_WITH_EVENT_KIND.queued ||
-          runWithEvent.kind === RUN_WITH_EVENT_KIND.started) && (
+        {(runWithEvent.kind === "queued" || runWithEvent.kind === "started") && (
           <p>You ran it with this event {ranWhen(runWithEvent.at)}.</p>
         )}
-        {runWithEvent.kind === RUN_WITH_EVENT_KIND.cancelled && (
+        {runWithEvent.kind === "cancelled" && (
           <p>
             Your run with this event was cancelled {ranWhen(runWithEvent.at)}, before it started.
           </p>
@@ -65,7 +58,7 @@ export function SkippedRunPeekBody({
       <Stack row>
         {skipActions(skip).map((action) => {
           switch (action) {
-            case SKIP_ACTION.runWithEvent:
+            case "run_with_event":
               return (
                 <Button
                   key={action}
@@ -77,9 +70,8 @@ export function SkippedRunPeekBody({
                   Run with this event
                 </Button>
               );
-            case SKIP_ACTION.openRun: {
-              const runId =
-                runWithEvent.kind === RUN_WITH_EVENT_KIND.started ? runWithEvent.run_id : null;
+            case "open_run": {
+              const runId = runWithEvent.kind === "started" ? runWithEvent.run_id : null;
               return (
                 runId !== null && (
                   <Button
@@ -94,7 +86,7 @@ export function SkippedRunPeekBody({
                 )
               );
             }
-            case SKIP_ACTION.openChat:
+            case "open_chat":
               return (
                 link.kind === AUTOMATION_EVENT_LINK.chat && (
                   <Button
@@ -108,7 +100,7 @@ export function SkippedRunPeekBody({
                   </Button>
                 )
               );
-            case SKIP_ACTION.openPage:
+            case "open_page":
               return (
                 link.kind === AUTOMATION_EVENT_LINK.memory_page && (
                   <Button
@@ -122,7 +114,7 @@ export function SkippedRunPeekBody({
                   </Button>
                 )
               );
-            case SKIP_ACTION.openTask:
+            case "open_task":
               return (
                 link.kind === AUTOMATION_EVENT_LINK.task && (
                   <Button
@@ -136,7 +128,7 @@ export function SkippedRunPeekBody({
                   </Button>
                 )
               );
-            case SKIP_ACTION.openItem: {
+            case "open_item": {
               const url =
                 link.kind === AUTOMATION_EVENT_LINK.connection_item_with_page ? link.url : null;
               return (

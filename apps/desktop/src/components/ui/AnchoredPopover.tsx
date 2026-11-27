@@ -30,7 +30,7 @@ import {
 } from "@/lib/dom/overlayStack";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useScrollFade } from "@/components/ui/scrollFade";
-import { useReanchor, ANCHOR_VIEWPORT_CHANGE_KIND } from "@/hooks/useReanchor";
+import { useReanchor } from "@/hooks/useReanchor";
 import "@/components/layout/layout.css";
 import "@/components/ui/anchored-popover.css";
 import {
@@ -44,7 +44,6 @@ import {
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
-import { KEY } from "@/lib/dom/keys";
 import "@/components/layout/menu-list.css";
 
 const CONTEXT_MENU_EDGE = 8;
@@ -84,13 +83,9 @@ interface AnchoredPopoverBaseProps extends Pick<
   children: ReactNode;
 }
 
-const ANCHORED_POPOVER_PROPS_SIDE = { block: "block", inline: "inline" } as const;
-type AnchoredPopoverPropsSide =
-  (typeof ANCHORED_POPOVER_PROPS_SIDE)[keyof typeof ANCHORED_POPOVER_PROPS_SIDE];
+type AnchoredPopoverPropsSide = "block" | "inline";
 
-const ANCHORED_POPOVER_PROPS_ROLE = { dialog: "dialog", tooltip: "tooltip" } as const;
-type AnchoredPopoverPropsRole =
-  (typeof ANCHORED_POPOVER_PROPS_ROLE)[keyof typeof ANCHORED_POPOVER_PROPS_ROLE];
+type AnchoredPopoverPropsRole = "dialog" | "tooltip";
 
 const MENU_SIZE_CLASS = {
   min: "anchored-popover-menu-min",
@@ -99,18 +94,17 @@ const MENU_SIZE_CLASS = {
   broad: "w-80 max-w-[calc(100vw-2rem)] !bg-[var(--floating)] !shadow-[var(--shadow-3)]"
 } as const;
 
-const POPOVER_VARIANT = { popover: "popover", menu: "menu", contextMenu: "context-menu" } as const;
-type PopoverVariant = (typeof POPOVER_VARIANT)[keyof typeof POPOVER_VARIANT];
+type PopoverVariant = "popover" | "menu" | "context-menu";
 
 type AnchoredPopoverProps = AnchoredPopoverBaseProps &
   (
     | {
-        variant?: typeof POPOVER_VARIANT.popover;
+        variant?: "popover";
         padding?: "default" | "tight";
         title?: string;
       }
     | {
-        variant: Exclude<PopoverVariant, typeof POPOVER_VARIANT.popover>;
+        variant: Exclude<PopoverVariant, "popover">;
         padding?: never;
         title?: never;
       }
@@ -214,7 +208,7 @@ export function AnchoredPopover({
   gap = ANCHORED_POPOVER_GAP,
   cap,
   matchAnchorWidth = false,
-  variant = POPOVER_VARIANT.popover,
+  variant = "popover",
   ariaLabel,
   id,
   role: roleProp,
@@ -231,7 +225,7 @@ export function AnchoredPopover({
   onMouseLeave,
   children
 }: AnchoredPopoverProps): React.ReactPortal | null {
-  const role = dialog ? ANCHORED_POPOVER_PROPS_ROLE.dialog : roleProp;
+  const role = dialog ? "dialog" : roleProp;
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const body = useRef<HTMLDivElement>(null);
@@ -246,9 +240,9 @@ export function AnchoredPopover({
     width?: number;
     maxHeight?: number;
   }>({ left: 0, top: 0, transformOrigin: "top left", ready: false });
-  const isContextMenu = variant === POPOVER_VARIANT.contextMenu;
+  const isContextMenu = variant === "context-menu";
   const openInstantly = instant || isContextMenu;
-  const isMenu = variant === POPOVER_VARIANT.menu || isContextMenu;
+  const isMenu = variant === "menu" || isContextMenu;
   const dismiss = useCallback(
     (restoreFocus = true) => {
       if (isContextMenu) restoreFocusOnClose.current = restoreFocus;
@@ -261,10 +255,7 @@ export function AnchoredPopover({
     blocksInput: false,
     passive
   });
-  useFocusTrap(
-    ref,
-    !isContextMenu && !passive && open && role !== ANCHORED_POPOVER_PROPS_ROLE.tooltip
-  );
+  useFocusTrap(ref, !isContextMenu && !passive && open && role !== "tooltip");
   const nested =
     useHasBlockingOverlay() ||
     (isRefAnchor(anchor) && Boolean(anchor.current?.closest("[data-overlay-layer]")));
@@ -307,7 +298,7 @@ export function AnchoredPopover({
     const placeAtPoint = isContextMenu ? placeContextMenu : placePointPopover;
     const placeAtRect = () => {
       if (!rect) return null;
-      if (side === ANCHORED_POPOVER_PROPS_SIDE.inline)
+      if (side === "inline")
         return placeSidePopover(rect, el.offsetWidth, el.offsetHeight, viewport, gap);
       const width = matchAnchorWidth ? rect.width : el.offsetWidth;
       const scrolled = body.current ? body.current.scrollHeight - body.current.clientHeight : 0;
@@ -349,7 +340,7 @@ export function AnchoredPopover({
     anchor: () => (isRefAnchor(anchor) ? anchor.current : null),
     onViewportChange: (change) => {
       const liveAnchor = isRefAnchor(anchor) ? anchor.current : null;
-      if (change.kind === ANCHOR_VIEWPORT_CHANGE_KIND.resize) {
+      if (change.kind === "resize") {
         if (liveAnchor && !isContextMenu) return "reposition";
         dismiss(false);
         return "ignore";
@@ -407,7 +398,7 @@ export function AnchoredPopover({
       if (event.defaultPrevented || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
         return;
       if (
-        (event.key === KEY.home || event.key === KEY.end) &&
+        (event.key === "Home" || event.key === "End") &&
         event.target instanceof Element &&
         event.target.closest("input, textarea, [contenteditable]")
       )
@@ -419,7 +410,7 @@ export function AnchoredPopover({
 
   const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!isMenu) return;
-    if (e.key === KEY.escape) {
+    if (e.key === "Escape") {
       e.preventDefault();
       dismiss(true);
       return;
@@ -476,7 +467,7 @@ export function AnchoredPopover({
             }}
             onContextMenu={isMenu ? (e) => e.preventDefault() : undefined}
             role={isMenu ? (role ?? (holdsForm ? "dialog" : "menu")) : role}
-            tabIndex={role === ANCHORED_POPOVER_PROPS_ROLE.tooltip ? undefined : -1}
+            tabIndex={role === "tooltip" ? undefined : -1}
             data-popover-group={dismissGroup}
             aria-label={ariaLabel}
             aria-labelledby={title !== undefined && ariaLabel === undefined ? titleId : undefined}
@@ -503,9 +494,9 @@ export function AnchoredPopover({
 }
 
 function menuFocusIndex(key: string, current: number, count: number): number {
-  if (key === KEY.home) return 0;
-  if (key === KEY.end) return count - 1;
-  if (key === KEY.arrowDown) return (current + 1) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "ArrowDown") return (current + 1) % count;
   return current <= 0 ? count - 1 : current - 1;
 }
 

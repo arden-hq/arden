@@ -22,11 +22,7 @@ export type WorkMainTrigger = Pick<
   | "aria-describedby"
 > & { ref?: Ref<HTMLButtonElement>; "data-preview"?: string | undefined };
 
-const WORK_MAIN_KIND = { action: "action", static: "static" } as const;
-
-type WorkMain =
-  | { kind: typeof WORK_MAIN_KIND.action; trigger: WorkMainTrigger }
-  | { kind: typeof WORK_MAIN_KIND.static };
+type WorkMain = { kind: "action"; trigger: WorkMainTrigger } | { kind: "static" };
 
 export function WorkList({
   children,
@@ -88,7 +84,7 @@ export function WorkListRow({
       {...drag}
     >
       <div role="gridcell" className="work-table__cell-main">
-        {main.kind === WORK_MAIN_KIND.action ? (
+        {main.kind === "action" ? (
           <button type="button" className="work-table__main" data-grid-cell="" {...main.trigger}>
             {content}
           </button>

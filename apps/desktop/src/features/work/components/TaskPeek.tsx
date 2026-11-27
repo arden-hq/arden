@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
+import { RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs";
 import { useId, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import {
@@ -28,7 +28,6 @@ import { Markdown } from "@/components/ui/Markdown";
 import { PresenceRise } from "@/components/ui/PresenceRise";
 import { createTabs } from "@/components/ui/Tabs";
 import { TabPanel } from "@/components/ui/TabPanels";
-import { TAB_PANEL_KIND } from "@/components/ui/TabPanelsValues";
 import { useFold } from "@/components/ui/useFold";
 import { useCopy } from "@/hooks/useCopy";
 import { useMutationState } from "@/hooks/useMutationState";
@@ -41,22 +40,14 @@ import { ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
 import { toggleTaskItem } from "@/lib/markdown/markdownTasks";
 import { useStore } from "@/stores";
 import { useQuestionScope } from "@/stores/questions";
-import {
-  changeTask,
-  closeTaskPeek,
-  stopFailure,
-  stopTask,
-  useTaskStore,
-  TASK_STOP_STATE_PHASE
-} from "@/stores/tasks";
+import { changeTask, closeTaskPeek, stopFailure, stopTask, useTaskStore } from "@/stores/tasks";
 import {
   navigateToRun,
   navigateToSession,
   navigateToTaskAnswer,
   navigateToTaskSource
 } from "@/actions/navigation";
-import { taskMeaning, TASK_MEANING_KIND } from "@/domain/task/taskTruth";
-import { WORK_STATE } from "@/domain/work/workState";
+import { taskMeaning } from "@/domain/task/taskTruth";
 import "@/features/work/task-chat.css";
 import { parseTaskNote, taskBodyText, unrepeatedRunWords } from "@/features/work/lib/taskNote";
 import {
@@ -78,14 +69,7 @@ import {
 import { TaskPeekStateRow } from "./TaskPeekStateRow";
 import { TaskPeekUpdates } from "./TaskPeekUpdates";
 import {
-  SPACE_TASK_OWNER,
-  SPACE_TASK_SOURCE_KIND,
-  SPACE_TASK_STATUS
-} from "@/lib/protocolValues/spaces";
-import {
-  TASK_PEEK_TAB,
   type TaskPeekTab,
-  TASK_PEEK_CONTENT_TO,
   type TaskPeekContentTo,
   isSpaceChat
 } from "@/features/work/components/taskPeekValues";
@@ -136,7 +120,7 @@ export function TaskPeekContent({
   const bodyRef = useRef<HTMLDivElement>(null);
   const stepsRef = useRef<HTMLDivElement>(null);
   const criteriaRef = useRef<HTMLDivElement>(null);
-  const origin = item.sources.find((source) => source.kind === SPACE_TASK_SOURCE_KIND.chat);
+  const origin = item.sources.find((source) => source.kind === "chat");
   const run = page.runs.find((attempt) => attempt.item_id === item.item_id);
   const meaning = recordNextMeaning(
     item,
@@ -149,7 +133,7 @@ export function TaskPeekContent({
     })
   );
   const state = meaning.state;
-  const asking = meaning.kind === TASK_MEANING_KIND.actionable;
+  const asking = meaning.kind === "actionable";
   const pending = asking ? pendingQuestions : [];
   const approvals = asking ? taskApprovals : [];
   const result = page.results.find((entry) => entry.item_id === item.item_id);
@@ -160,7 +144,7 @@ export function TaskPeekContent({
   const note = useMemo(() => parseTaskNote(item.body), [item.body]);
   const progress = useSessionLiveStatus({
     sessionId: run?.session_id ?? null,
-    runId: state === WORK_STATE.working && run ? taskRunChatId(run) : null
+    runId: state === "working" && run ? taskRunChatId(run) : null
   });
   const progressIcon = progress.line ? iconKeyForText(progress.line) : null;
   const context = note.description?.split(/\n\s*\n/)[0]?.trim() || null;
@@ -193,26 +177,26 @@ export function TaskPeekContent({
   const stoppedRunWords = unrepeatedRunWords(taskRunResultText(run), stopReason, result?.text);
   const saidSomething =
     history.length > 0 ||
-    state === WORK_STATE.onHold ||
-    (state === WORK_STATE.stopped && (Boolean(stopReason) || stoppedRunWords !== null));
+    state === "on_hold" ||
+    (state === "stopped" && (Boolean(stopReason) || stoppedRunWords !== null));
   const record = taskRecord(item);
   const latest = record ?? (result ? { text: result.text, at: result.created_at } : null);
   const runs = run?.attempt_count ?? 0;
   const next =
-    item.owner === SPACE_TASK_OWNER.worker &&
-    item.status === SPACE_TASK_STATUS.open &&
+    item.owner === "worker" &&
+    item.status === "open" &&
     item.block.kind === TASK_BLOCK.unblocked &&
     item.next_attempt.kind === TASK_NEXT_ATTEMPT.at
       ? item.next_attempt.at
       : null;
   const stepsDone = note.steps.filter((step) => step.done).length;
   const stopState = useTaskStore((state) => state.stops.get(item.item_id));
-  const stopInFlight = stopState?.phase === TASK_STOP_STATE_PHASE.requested;
-  const stopLocked = stopInFlight || stopState?.phase === TASK_STOP_STATE_PHASE.acknowledged;
+  const stopInFlight = stopState?.phase === "requested";
+  const stopLocked = stopInFlight || stopState?.phase === "acknowledged";
   useAfterLayout(() => bodyRef.current?.scrollTo({ top: 0 }), [item.item_id]);
   useAfterLayout(() => {
     if (jump.n > 0)
-      (jump.to === TASK_PEEK_CONTENT_TO.steps ? stepsRef : criteriaRef).current?.scrollIntoView({
+      (jump.to === "steps" ? stepsRef : criteriaRef).current?.scrollIntoView({
         block: "start"
       });
   }, [jump]);
@@ -321,7 +305,7 @@ export function TaskPeekContent({
         }}
         invalidWake={() => setError("Choose a future wake date.")}
         live={
-          state === WORK_STATE.working &&
+          state === "working" &&
           !progress.terminal &&
           run &&
           !asking &&
@@ -380,12 +364,7 @@ export function TaskPeekContent({
         </Tabs>
       </div>
       <SurfaceBody kind="peek" ref={bodyRef}>
-        <TabPanel
-          id={`${panelId}-updates`}
-          label="Updates"
-          kind={TAB_PANEL_KIND.task}
-          active={tab === TASK_PEEK_TAB.updates}
-        >
+        <TabPanel id={`${panelId}-updates`} label="Updates" kind="task" active={tab === "updates"}>
           <TaskPeekUpdates
             item={item}
             state={state}
@@ -406,12 +385,7 @@ export function TaskPeekContent({
             closeMove={() => setChoosingChat(false)}
           />
         </TabPanel>
-        <TabPanel
-          id={`${panelId}-note`}
-          label="Description"
-          kind={TAB_PANEL_KIND.task}
-          active={tab === TASK_PEEK_TAB.note}
-        >
+        <TabPanel id={`${panelId}-note`} label="Description" kind="task" active={tab === "note"}>
           {taskNoteSection({
             item,
             note,

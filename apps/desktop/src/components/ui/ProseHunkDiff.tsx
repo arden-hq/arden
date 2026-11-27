@@ -7,7 +7,7 @@ import {
   parseUnifiedPatch,
   DIFF_LINE_GROUP_KIND
 } from "@/components/ui/diffReviewTypes";
-import type { WordDiffChange } from "@/components/ui/DiffMarkValues";
+import type { WordDiffChange } from "@/components/ui/DiffMark";
 import {
   mergedWordDiff,
   sharedWordCount,

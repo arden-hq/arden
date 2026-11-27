@@ -20,9 +20,6 @@ import { getState, type PendingConnection } from "@/stores";
 import { connectionAddress, connectionsStillAsked, sameDecision } from "@/stores/decision-receipts";
 import { serverForUrl } from "@/stores/mcp-connections";
 import { mcpServersRemote } from "@/stores/server-lists";
-import { MCP_CONNECTION_STATUS, MCP_PRESET_ID, MCP_TRANSPORT_TYPE } from "@/lib/protocolValues/mcp";
-import { MCP_AUTH_MODE } from "@/lib/protocolValues/mcp";
-import { RUN_APPROVAL_DECISION_DELIVERY } from "@/lib/protocolValues/runs";
 
 export async function resolveConnection(
   connection: PendingConnection,
@@ -40,7 +37,7 @@ export async function resolveConnection(
       connectionId: connection.connectionId,
       approved,
       result:
-        connection.decisionDelivery === RUN_APPROVAL_DECISION_DELIVERY.deferred
+        connection.decisionDelivery === "deferred"
           ? { kind: CONNECTION_RESULT.cardDefault }
           : { kind: CONNECTION_RESULT.stated, text: approved ? "connected" : "not now" }
     })
@@ -100,7 +97,7 @@ function isMcpPresetId(id: string): id is McpPresetId {
 
 export async function connectMcpPreset(presetId: string): Promise<void> {
   if (!isMcpPresetId(presetId)) throw new Error(`Unknown MCP preset: ${presetId}`);
-  if (presetId === MCP_PRESET_ID.github) {
+  if (presetId === "github") {
     getState().openPanel({ panel: "settings", tab: "integrations" });
     return;
   }
@@ -133,9 +130,9 @@ function watchMcpSignIn(name: string): void {
     let connected = false;
     for (const [watched, deadline] of signingIn) {
       const status = servers?.find((server) => server.name === watched)?.status;
-      if (servers !== null && (status === undefined || status === MCP_CONNECTION_STATUS.failed)) {
+      if (servers !== null && (status === undefined || status === "failed")) {
         signingIn.delete(watched);
-      } else if (status === MCP_CONNECTION_STATUS.connected) {
+      } else if (status === "connected") {
         signingIn.delete(watched);
         connected = true;
       } else if (Date.now() >= deadline) {
@@ -179,10 +176,7 @@ export async function connectMcpServer(server: {
   const known = mcpServersRemote.get() ?? [...(await listMcpServers())];
   const existing = serverForUrl(known, server.url);
   if (existing !== undefined) {
-    if (
-      existing.transport.type !== MCP_TRANSPORT_TYPE.http ||
-      existing.transport.auth !== MCP_AUTH_MODE.oauth
-    ) {
+    if (existing.transport.type !== "http" || existing.transport.auth !== "oauth") {
       getState().openPanel({ panel: "settings", tab: "integrations" });
       return;
     }
@@ -202,7 +196,7 @@ export async function connectMcpServer(server: {
       })
     ).name;
   try {
-    if (existing !== undefined || server.auth === MCP_AUTH_MODE.oauth) {
+    if (existing !== undefined || server.auth === "oauth") {
       const started = await startMcpOAuth(name);
       if (started.status === MCP_OAUTH_START.pending) {
         await openAuthorization(started.authorizationUrl);

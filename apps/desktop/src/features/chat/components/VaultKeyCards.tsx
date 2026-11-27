@@ -19,7 +19,7 @@ import {
 } from "@/domain/vault/vaultKeys";
 import { vaultBridge } from "@/lib/desktop/bridge";
 import type { ApprovalState } from "@/stores";
-import { VAULT_SAVE_ANSWER, type VaultSaveAnswer } from "@/lib/desktop/bridgeValues";
+import type { VaultSaveAnswer } from "@/lib/desktop/bridge";
 
 type VaultKeyDetail = Extract<
   ApprovalCardDetail,
@@ -113,7 +113,7 @@ export function KeyAskCard({
       });
     });
     if (!saved) return;
-    if (reply.answer === VAULT_SAVE_ANSWER.exists) {
+    if (reply.answer === "exists") {
       setTaken(true);
       return;
     }

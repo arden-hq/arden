@@ -7,7 +7,7 @@ import { ICON } from "@/lib/theme/icons";
 import { reportSentenceText, senderReportSentence } from "@/domain/chat/reportPresentation";
 import { SenderPeek } from "@/features/chat/components/SenderPeek";
 import { entryAnimation, useMessage } from "@/features/chat/lib/messageShared";
-import { senderTone, SENDER_KIND } from "@/domain/chat/senders";
+import { senderTone } from "@/domain/chat/senders";
 import { useStore } from "@/stores";
 import { workflowTitle } from "@/stores/workflow-trace";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
@@ -30,7 +30,7 @@ export function SenderRow({ id }: { id: string }): React.JSX.Element | null {
   );
   if (!message || !sender) return null;
 
-  if (sender.kind === SENDER_KIND.agent) return null;
+  if (sender.kind === "agent") return null;
 
   const Glyph = GLYPH[sender.kind];
   const name = workflowName ?? (sender.name.length > 0 && sender.name !== ref ? sender.name : null);

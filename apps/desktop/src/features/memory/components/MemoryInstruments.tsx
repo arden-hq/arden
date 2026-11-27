@@ -12,10 +12,7 @@ import {
 } from "@/components/icons";
 import { IconSwap } from "@/components/ui/IconSwap";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
-import {
-  type MemoryInspectorPane,
-  INSPECTOR_PANE
-} from "@/features/memory/components/memoryInspectorPane";
+import { type MemoryInspectorPane } from "@/features/memory/components/memoryInspectorPane";
 import type { MemoryArtifactDetail } from "@/features/memory/lib/notebookTypes";
 import { useRef, type ReactNode } from "react";
 import { useReducedMotionConfig } from "motion/react";
@@ -92,17 +89,16 @@ export function MemoryInstruments({
           variant="bare"
           className={clsx(
             "oinst mw-instrument",
-            inspectorOpen && inspectorPane === INSPECTOR_PANE.links && "on"
+            inspectorOpen && inspectorPane === "links" && "on"
           )}
           disabled={reviewPending}
           data-selection-value="links"
           {...CORNER.fill}
           title="Links"
           aria-label={`Links, ${outgoingLinks}`}
-          aria-pressed={inspectorOpen && inspectorPane === INSPECTOR_PANE.links}
+          aria-pressed={inspectorOpen && inspectorPane === "links"}
           onClick={() => {
-            if (inspectorOpen && inspectorPane === INSPECTOR_PANE.links)
-              setInspectorVisibility(false);
+            if (inspectorOpen && inspectorPane === "links") setInspectorVisibility(false);
             else openInspectorPane("links");
           }}
         >
@@ -114,16 +110,15 @@ export function MemoryInstruments({
           variant="bare"
           className={clsx(
             "oinst mw-instrument",
-            inspectorOpen && inspectorPane === INSPECTOR_PANE.activity && "on"
+            inspectorOpen && inspectorPane === "activity" && "on"
           )}
           disabled={reviewPending}
           data-selection-value="activity"
           {...CORNER.fill}
           aria-label="Activity"
-          aria-pressed={inspectorOpen && inspectorPane === INSPECTOR_PANE.activity}
+          aria-pressed={inspectorOpen && inspectorPane === "activity"}
           onClick={() => {
-            if (inspectorOpen && inspectorPane === INSPECTOR_PANE.activity)
-              setInspectorVisibility(false);
+            if (inspectorOpen && inspectorPane === "activity") setInspectorVisibility(false);
             else openInspectorPane("activity");
           }}
         >

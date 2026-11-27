@@ -12,8 +12,7 @@ import { settingsErrorMessage } from "@/features/settings/lib/settingsLoadState"
 import {
   serverDetail,
   serverHealth,
-  type ServerHealth,
-  SERVER_HEALTH
+  type ServerHealth
 } from "@/features/settings/lib/modelServers";
 import { useModelEndpoints } from "@/hooks/useModelReads";
 import { LOAD_PHASE } from "@/lib/data/loadView";
@@ -91,7 +90,7 @@ function ServerRow({ server, onEdit }: { server: ChatModelEndpoint; onEdit: () =
       sub={rowDetail(server, health)}
       status={<ModelStatus {...STATUS[health]} />}
       end={
-        health === SERVER_HEALTH.keyRefused ? (
+        health === "key_refused" ? (
           <Button size="sm" onClick={onEdit}>
             Fix
           </Button>
@@ -113,11 +112,11 @@ const STATUS: Record<ServerHealth, { readonly word: string; readonly tone?: "bad
 
 function rowDetail(server: ChatModelEndpoint, health: ServerHealth): ReactNode {
   switch (health) {
-    case SERVER_HEALTH.works:
+    case "works":
       return serverDetail(server);
-    case SERVER_HEALTH.unreachable:
+    case "unreachable":
       return "The server could not be reached. Its models fail until it answers.";
-    case SERVER_HEALTH.keyRefused:
+    case "key_refused":
       return (
         <Text as="span" size="label" tone="bad">
           The service refused the key. Its models fail until you fix it.

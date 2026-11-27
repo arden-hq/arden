@@ -2,9 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { DownloadItem, Event } from "electron";
 import type { BrowserTab } from "./browser-tab.cjs";
-import { TAB_OWNER } from "./browser-tab-values.cjs";
 import { BrowserToolHostError, hostError } from "./browser-tool-errors.cjs";
-import { CONTENT_TYPE, URL_PROTOCOL } from "./http-values.cjs";
 import { formatBytes } from "./vendor/std.cjs";
 
 const DOWNLOAD_LIMITS = Object.freeze({
@@ -97,7 +95,7 @@ function savesForAgent({
   waiting: boolean;
   now: number;
 }): boolean {
-  if (ownership !== TAB_OWNER.agent || sessionId === null) return false;
+  if (ownership !== "agent" || sessionId === null) return false;
   if (agentActive || waiting) return true;
   return lastAgentUseAt !== undefined && now - lastAgentUseAt <= AGENT_DOWNLOAD_WINDOW_MS;
 }
@@ -130,7 +128,7 @@ function uniqueDownloadPath(
 function downloadSource(url: string): string {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol === URL_PROTOCOL.http || parsed.protocol === URL_PROTOCOL.https) {
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
       return `${parsed.origin}${parsed.pathname}`.slice(0, 2_048);
     }
     return `${parsed.protocol} URL`;
@@ -230,7 +228,7 @@ export function createDownloadRegistry({
       filename: name,
       path: "",
       source: downloadSource(item.getURL()),
-      mimeType: item.getMimeType() || CONTENT_TYPE.octetStream,
+      mimeType: item.getMimeType() || "application/octet-stream",
       state: DOWNLOAD_STATE.progressing,
       bytes: 0,
       totalBytes,

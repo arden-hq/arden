@@ -9,8 +9,7 @@ import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import { endPaneResize, startPaneResize } from "@/lib/dom/paneResizing";
 import { DEFAULT_PREFS, useStore } from "@/stores";
 import { useAfterLayout } from "@/lib/react/observeLayout";
-import { KEY } from "@/lib/dom/keys";
-import { type InlineEdge, PLACEMENT } from "@/lib/dom/placement";
+import { type InlineEdge } from "@/lib/dom/placement";
 
 export interface WidthStore {
   readonly origin: WidthStoreOrigin;
@@ -20,8 +19,7 @@ export interface WidthStore {
   reset(): void;
 }
 
-const WIDTH_STORE_ORIGIN = { prefs: "prefs", local: "local" } as const;
-type WidthStoreOrigin = (typeof WIDTH_STORE_ORIGIN)[keyof typeof WIDTH_STORE_ORIGIN];
+type WidthStoreOrigin = "prefs" | "local";
 
 type PrefsWidthKey = "sidebarWidth" | "browserPaneWidth";
 
@@ -75,10 +73,10 @@ function widthAfterKey(
   current: number,
   limits: { min: number; max: number; step: number }
 ): number | undefined {
-  if (key === KEY.home) return limits.min;
-  if (key === KEY.end) return limits.max;
-  if (key !== KEY.arrowLeft && key !== KEY.arrowRight) return undefined;
-  const grows = (key === KEY.arrowRight) === (edge === PLACEMENT.end);
+  if (key === "Home") return limits.min;
+  if (key === "End") return limits.max;
+  if (key !== "ArrowLeft" && key !== "ArrowRight") return undefined;
+  const grows = (key === "ArrowRight") === (edge === "end");
   return clamp(current + (grows ? limits.step : -limits.step), limits.min, limits.max);
 }
 
@@ -118,7 +116,7 @@ export function useDragWidth({
   measure: () => { width: number; min: number; max: number };
 } {
   useAfterLayout(() => {
-    if (store.origin !== WIDTH_STORE_ORIGIN.local) return;
+    if (store.origin !== "local") return;
     const restore = (): void => {
       const element = target();
       const stored = store.read();
@@ -135,8 +133,7 @@ export function useDragWidth({
   const maxNow = useCallback(() => (typeof max === "number" ? max : max()), [max]);
   const widthNow = useCallback(
     (element: HTMLElement): number =>
-      (store.origin === WIDTH_STORE_ORIGIN.prefs ? store.read() : readWidth(element, cssVar)) ??
-      store.defaultWidth,
+      (store.origin === "prefs" ? store.read() : readWidth(element, cssVar)) ?? store.defaultWidth,
     [cssVar, store]
   );
   const measure = useCallback(() => {
@@ -168,7 +165,7 @@ export function useDragWidth({
       const frame = oncePerFrame(paint);
       const onMove = (moveEvent: MouseEvent) => {
         const dx = moveEvent.clientX - startX;
-        live = clamp(edge === PLACEMENT.end ? startWidth + dx : startWidth - dx, min, maxWidth);
+        live = clamp(edge === "end" ? startWidth + dx : startWidth - dx, min, maxWidth);
         frame.request();
       };
       const end = () => {
@@ -189,7 +186,7 @@ export function useDragWidth({
         store.write(final);
       };
       const onKey = (keyEvent: KeyboardEvent) => {
-        if (keyEvent.key !== KEY.escape) return;
+        if (keyEvent.key !== "Escape") return;
         keyEvent.preventDefault();
         keyEvent.stopPropagation();
         end();

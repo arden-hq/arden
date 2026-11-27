@@ -10,7 +10,6 @@ import { useLocalModels } from "@/hooks/useModelReads";
 import { Text } from "@/components/layout/Text";
 import { Badge } from "@/components/ui/Badge";
 import { formatBytes } from "@arden-hq/std/count";
-import { LOCAL_MODEL_INFO_KIND } from "@/lib/protocolValues/local-models";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function ModelsStep(): React.JSX.Element {
@@ -19,7 +18,7 @@ export function ModelsStep(): React.JSX.Element {
   const next = () => setPref("onboarding", "kickoff");
   const [downloadSearch, setDownloadSearch] = useState(true);
   const status = state.kind === LOAD_PHASE.ready ? state.value : undefined;
-  const search = status?.models.find((model) => model.kind === LOCAL_MODEL_INFO_KIND.embedding);
+  const search = status?.models.find((model) => model.kind === "embedding");
   const any = downloadSearch && search !== undefined;
   const download = () => {
     if (search !== undefined && downloadSearch)

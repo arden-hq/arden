@@ -6,7 +6,6 @@ import { EventEmitter } from "node:events";
 import { spawn, execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
-import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
 
 const CHECKOUT_PAGE = Object.freeze({
   stepper: "stepper",
@@ -84,7 +83,7 @@ const raw = (method, params = {}, sessionId) =>
     socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
   });
 const targets = await raw("Target.getTargets");
-const pageTarget = targets.targetInfos.find((info) => info.type === CDP_TARGET_TYPE.page);
+const pageTarget = targets.targetInfos.find((info) => info.type === "page");
 const { sessionId: pageSession } = await raw("Target.attachToTarget", { targetId: pageTarget.targetId, flatten: true });
 await raw("Page.enable", {}, pageSession);
 const electronWebContentsDebugger = {

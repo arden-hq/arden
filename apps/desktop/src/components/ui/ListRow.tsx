@@ -16,7 +16,6 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { useTruncatedWithin } from "@/hooks/useTruncated";
 import { pressableRow } from "@/lib/dom/rowButton";
 import { withCssVars } from "@/lib/dom/cssVars";
-import { LIST_ROW_PROPS_SIZING, type ListRowPropsSizing } from "@/components/ui/ListRowValues";
 
 type DataAttributes = { readonly [name: `data-${string}`]: string | undefined };
 
@@ -32,11 +31,7 @@ export const LIST_ROWS_CAP = 5;
 const has = (node: ReactNode): boolean =>
   node !== undefined && node !== null && node !== false && node !== "";
 
-type RowElement = "button" | "a";
-const ROW_ELEMENT: { readonly [Name in RowElement]: Name } = { button: "button", a: "a" };
-
-const LIST_ROW_DENSITY = { compact: "compact", regular: "regular", tall: "tall" } as const;
-type ListRowDensity = (typeof LIST_ROW_DENSITY)[keyof typeof LIST_ROW_DENSITY];
+type ListRowDensity = "compact" | "regular" | "tall";
 
 export type RowBinding = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> | undefined };
 
@@ -130,27 +125,23 @@ export function ListRow({
     ) : (
       (whole ?? tooltip)
     );
-  const acts =
-    as === ROW_ELEMENT.button ||
-    as === ROW_ELEMENT.a ||
-    onClick !== undefined ||
-    interactive === true;
+  const acts = as === "button" || as === "a" || onClick !== undefined || interactive === true;
   const beside = end?.place !== undefined;
   const inRow = beside ? undefined : end;
   const own = {
-    ...(as === ROW_ELEMENT.button ? { type: type ?? "button", disabled } : {}),
-    ...(as !== ROW_ELEMENT.button && disabled ? { "aria-disabled": true } : {}),
+    ...(as === "button" ? { type: type ?? "button", disabled } : {}),
+    ...(as !== "button" && disabled ? { "aria-disabled": true } : {}),
     onClick,
     ...(pressable ? pressableRow(onKeyDown) : { onKeyDown }),
     "data-reveal-scope": reveal && !has(panel) && !beside ? "" : undefined,
     "data-wrap": wrap || undefined,
-    "data-density": density === LIST_ROW_DENSITY.regular ? undefined : density,
-    "data-sizing": sizing === LIST_ROW_PROPS_SIZING.content ? sizing : undefined,
+    "data-density": density === "regular" ? undefined : density,
+    "data-sizing": sizing === "content" ? sizing : undefined,
     "data-selected": selected ? "true" : undefined,
     "data-highlighted": highlighted ? "" : undefined,
     "data-tone": tone,
     "data-quiet": quiet ? "" : undefined,
-    "data-interactive": acts && as !== ROW_ELEMENT.button && as !== ROW_ELEMENT.a ? "" : undefined,
+    "data-interactive": acts && as !== "button" && as !== "a" ? "" : undefined,
     ...endMarks(inRow)
   };
   const rowEl = createElement(
@@ -233,3 +224,5 @@ export function ListRow({
     </div>
   );
 }
+
+export type ListRowPropsSizing = "fill" | "content";

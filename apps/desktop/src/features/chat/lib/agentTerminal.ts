@@ -1,7 +1,7 @@
 import { UI_ROLE } from "@/stores/message-types";
 import { agentTaskStatus } from "@/domain/activity/agent";
 import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
+import { TOOL_DISPLAY_CARD } from "@arden-hq/protocol/tools";
 import {
   type ActivityItem,
   type ApprovalState,
@@ -11,10 +11,7 @@ import {
 } from "@/stores/activity-types";
 import type { UiMessage } from "@/stores/message-types";
 import { parseCallArgs } from "@arden-hq/protocol/views";
-import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
-import { SESSION_TERMINAL_ACCESS } from "@/lib/protocolValues/sessions";
 import type { SessionTerminal } from "@arden-hq/protocol/sessions/terminals";
-import { TOOL_APPROVAL_FACT_DECISION } from "@/stores/approval-fact";
 
 export const AGENT_TERMINAL_STATUS = {
   running: "running",
@@ -65,7 +62,7 @@ export function projectAgentTerminals({
     return activity.items.flatMap((item) => {
       if (
         toolDisplay(item.kind).card !== TOOL_DISPLAY_CARD.command ||
-        item.toolExecution === HISTORY_TOOL_CALL_EXECUTION.provider
+        item.toolExecution === "provider"
       )
         return [];
       const toolCallId = item.toolCallId ?? item.id;
@@ -141,7 +138,7 @@ function terminalStatus({
   if (
     taskStatus === ACTIVITY_ITEM_TASK_STATUS.failed ||
     item.error === true ||
-    item.approval?.decision === TOOL_APPROVAL_FACT_DECISION.rejected
+    item.approval?.decision === "rejected"
   )
     return "failed";
   if (taskStatus === ACTIVITY_ITEM_TASK_STATUS.interrupted) return "unknown";
@@ -157,9 +154,7 @@ function terminalStatus({
 }
 
 const isTerminalAccess = (value: unknown): value is SessionTerminal["access"] =>
-  value === SESSION_TERMINAL_ACCESS.host ||
-  value === SESSION_TERMINAL_ACCESS.network ||
-  value === SESSION_TERMINAL_ACCESS.sandbox;
+  value === "host" || value === "network" || value === "sandbox";
 
 function parseArguments(raw: string | undefined):
   | {

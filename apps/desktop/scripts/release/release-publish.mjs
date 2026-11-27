@@ -4,7 +4,6 @@ import path from "node:path";
 import { AwsClient } from "aws4fetch";
 import { compareVersions } from "./update-smoke-plan.mjs";
 import { parseJson } from "../../../../tooling/json-edge.mjs";
-import { RELEASE_CHANNEL } from "../../../../tooling/node-values.mjs";
 import {
   bucket,
   r2Endpoint,
@@ -41,10 +40,10 @@ export function stagePlan(version) {
 
 export function publishChannels({ version, liveBeta }) {
   const { channel } = releaseVersion(version);
-  if (channel === RELEASE_CHANNEL.beta) return ["beta"];
+  if (channel === "beta") return ["beta"];
   const betaAhead =
     liveBeta !== undefined &&
-    releaseChannel(liveBeta) === RELEASE_CHANNEL.beta &&
+    releaseChannel(liveBeta) === "beta" &&
     compareVersions(liveBeta, version) > 0;
   return betaAhead ? ["latest"] : ["latest", "beta"];
 }

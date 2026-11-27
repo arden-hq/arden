@@ -8,7 +8,6 @@ import { splitFrontmatter } from "@/lib/markdown/frontmatter";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { useEventListener } from "@/lib/react/useEventListener";
-import { KEY } from "@/lib/dom/keys";
 
 export function MemoryEditor({
   path,
@@ -33,7 +32,7 @@ export function MemoryEditor({
   useScrollFade(scrollerRef, true);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   useEventListener(sourceRef, "keydown", (event) => {
-    if (event.key !== KEY.escape) return;
+    if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
     onClose();

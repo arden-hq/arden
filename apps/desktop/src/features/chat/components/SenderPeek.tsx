@@ -7,7 +7,7 @@ import { ReadingPeek } from "@/components/workspace/ReadingPeek";
 import { Markdown } from "@/components/ui/Markdown";
 import { Button } from "@/components/ui/Button";
 import { type ReactNode } from "react";
-import { type SenderRowModel, SENDER_KIND } from "@/domain/chat/senders";
+import { type SenderRowModel } from "@/domain/chat/senders";
 import { splitLeadingJson } from "@arden-hq/protocol/chat";
 import { CodeWell } from "@/components/ui/CodeWell";
 
@@ -22,9 +22,7 @@ export function SenderPeek({
 }): React.JSX.Element {
   const namedTitle = sender.name ? `${sender.label}, ${sender.name}` : sender.label;
   const title =
-    sender.kind === SENDER_KIND.agent && sender.isReport
-      ? `Report from ${sender.name}`
-      : namedTitle;
+    sender.kind === "agent" && sender.isReport ? `Report from ${sender.name}` : namedTitle;
   const footer = senderDoor(sender, onClose);
   return (
     <ReadingPeek
@@ -52,7 +50,7 @@ function SenderBody({ body }: { body: string }) {
 }
 
 function senderDoor(sender: SenderRowModel, onClose: () => void): ReactNode {
-  if (sender.kind === SENDER_KIND.agent && sender.sessionId !== null) {
+  if (sender.kind === "agent" && sender.sessionId !== null) {
     const sessionId = sender.sessionId;
     return (
       <Button
@@ -67,7 +65,7 @@ function senderDoor(sender: SenderRowModel, onClose: () => void): ReactNode {
       </Button>
     );
   }
-  if (sender.kind === SENDER_KIND.agent && sender.sessionRef !== null) {
+  if (sender.kind === "agent" && sender.sessionRef !== null) {
     const sessionRef = sender.sessionRef;
     return (
       <Button
@@ -82,7 +80,7 @@ function senderDoor(sender: SenderRowModel, onClose: () => void): ReactNode {
       </Button>
     );
   }
-  if (sender.kind === SENDER_KIND.automation && sender.taskId !== null) {
+  if (sender.kind === "automation" && sender.taskId !== null) {
     const taskId = sender.taskId;
     return (
       <Button

@@ -17,11 +17,6 @@ engine mode *args:
 app mode="dev" *flags:
     @node tooling/app.mjs "$@"
 
-# Drive an app started with `--drive`: status, stop, go, run, click, hover, type, key, tree, text, shot, film, measure, theme, size, console, trace, eval (`just drive help`).
-[positional-arguments]
-drive *args:
-    @node tooling/drive.mjs "$@"
-
 # New worktree ../app-<name> on tim/<name> from origin/main, with the engine and dependencies installed.
 new name:
     @node tooling/worktree.mjs new {{name}}
@@ -42,7 +37,6 @@ check:
     bun run --cwd landing typecheck
     bun run --cwd landing test
     bun run css:tokens
-    bun run css:rows
     bun run check:ios
     bun run css:spin
     bun run css:loops
@@ -54,16 +48,9 @@ check:
     bun run knip
     bun run depcruise
 
-# Run the CI checks before every git push from this clone: baselines may not rise, then just check.
+# Run the CI checks before every git push from this clone.
 hooks:
     git config core.hooksPath .githooks
-
-# Lower the checked-in baselines to the current counts (never raises one).
-ratchet:
-    node tooling/css-tokens.mjs --update
-    node tooling/contract-ratchet.mjs
-    bun run depcruise --baseline --baseline-mode shrink-only
-    bun run lint
 
 # Build the Desktop app (its server bundle comes from the @arden-hq/server package).
 build:

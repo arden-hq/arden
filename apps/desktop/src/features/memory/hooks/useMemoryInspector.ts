@@ -4,8 +4,7 @@ import { getPageLinks } from "@/api/memoryPageLinks";
 import {
   loadMemoryInspectorPane,
   type MemoryInspectorPane,
-  persistMemoryInspectorPane,
-  INSPECTOR_PANE
+  persistMemoryInspectorPane
 } from "@/features/memory/components/memoryInspectorPane";
 import type {
   MemoryArtifactDetail,
@@ -107,7 +106,7 @@ export function useMemoryInspector({
     "\u0000"
   );
   const links = linksSettled?.request === linksRequest ? linksSettled : null;
-  const loadsHistory = Boolean(selectedPath) && open && pane === INSPECTOR_PANE.activity;
+  const loadsHistory = Boolean(selectedPath) && open && pane === "activity";
   const historyRequest = [selectedPath, open, pane, contentRefreshKey].join("\u0000");
   const history = historySettled?.request === historyRequest ? historySettled : null;
   const currentRequests = useLatest({ links: linksRequest, history: historyRequest });
@@ -129,7 +128,7 @@ export function useMemoryInspector({
 
   useAsyncWork(
     (signal) => {
-      if (!selectedPath || !open || pane !== INSPECTOR_PANE.activity) return;
+      if (!selectedPath || !open || pane !== "activity") return;
       const requestId = ++historyRequestId.current;
       const settle = (value: PageEditHistory | null, error: string | null) => {
         if (!signal.aborted && historyRequestId.current === requestId)

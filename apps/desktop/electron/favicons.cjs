@@ -3,7 +3,6 @@ const path = require("node:path");
 const { ipcContract, defineHandlers } = require("./ipc-contract.cjs");
 const { parseJsonText } = require("./api-response.cjs");
 const { fieldOf } = require("./unknown.cjs");
-const { URL_PROTOCOL } = require("./http-values.cjs");
 
 const HIT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 3 * 24 * 60 * 60 * 1000;
@@ -145,8 +144,7 @@ async function resolveIcon(fetchImpl, host) {
   } catch {
     return null;
   }
-  if (declared.protocol !== URL_PROTOCOL.https && declared.protocol !== URL_PROTOCOL.http)
-    return null;
+  if (declared.protocol !== "https:" && declared.protocol !== "http:") return null;
 
   return asDataUrl(await fetchBounded(fetchImpl, declared.toString(), MAX_ICON_BYTES));
 }

@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import path from "node:path";
 import { readJsonFile } from "../../../../tooling/json-edge.mjs";
-import { ARCH, RELEASE_CHANNEL } from "../../../../tooling/node-values.mjs";
 import { bucket, releaseChannel, team } from "./release-context.mjs";
 import { NOTARIZATION } from "./release-context.mjs";
 
@@ -13,7 +12,7 @@ export function releaseVersion(value) {
       `Release version must be X.Y.Z or X.Y.Z-beta.N (got ${JSON.stringify(value)}); see docs/releasing.md`
     );
   }
-  return { version: value, prerelease: channel === RELEASE_CHANNEL.beta, channel };
+  return { version: value, prerelease: channel === "beta", channel };
 }
 
 export function assertNoBundledGoogleClient(document) {
@@ -32,7 +31,7 @@ export function expectedAssets(version) {
     `Arden-${version}-arm64.dmg.blockmap`,
     `Arden-${version}-arm64.zip.blockmap`,
     `${channel}-mac.yml`,
-    ...(channel === RELEASE_CHANNEL.latest ? ["beta-mac.yml"] : [])
+    ...(channel === "latest" ? ["beta-mac.yml"] : [])
   ];
 }
 
@@ -47,7 +46,7 @@ export async function verifyManifest(directory) {
   const expected = expectedAssets(manifest.version);
   if (
     manifest.schema !== 2 ||
-    manifest.arch !== ARCH.arm64 ||
+    manifest.arch !== "arm64" ||
     manifest.bucket !== bucket ||
     !/^[a-f0-9]{40}$/.test(manifest.sourceCommit) ||
     !Array.isArray(manifest.assets) ||

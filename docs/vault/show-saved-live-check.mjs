@@ -1,7 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
 import { EVALUATE_RESULT, INPUT_TYPE } from "./check-values.mjs"
-import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
 
 const PORT = Number(process.argv[2] ?? 9341);
 const OUT = process.argv[3] ?? ".";
@@ -15,7 +14,7 @@ const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
   .catch(() => {
     throw new Error(START_THE_APP_FIRST);
   });
-const page = targets.find((t) => t.type === CDP_TARGET_TYPE.page && t.url.endsWith("/"));
+const page = targets.find((t) => t.type === "page" && t.url.endsWith("/"));
 if (!page) throw new Error(`no page target; ${START_THE_APP_FIRST}`);
 const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));

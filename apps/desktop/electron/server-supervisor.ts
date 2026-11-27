@@ -4,9 +4,6 @@ import { createRequestRelay } from "./daemon-request-relay.cjs";
 import { awaitDaemonExit } from "./daemon-stop.cjs";
 import type { ProviderChange } from "./daemon-messages.cjs";
 import {
-  SERVER_START_ERROR,
-  SERVER_STATUS,
-  STOP_REASON,
   ServerSupervisorError,
   prepareDatabaseFile,
   resolveDesktopDataRoot,
@@ -70,7 +67,7 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
     current: null,
     connection: null,
     state: Object.freeze({
-      status: SERVER_STATUS.stopped,
+      status: "stopped",
       restartAttempt: 0,
       reason: null,
       detail: null
@@ -96,7 +93,7 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
 
   function failState(attempt: number, reason: string, detail: string | null = null): void {
     run.connection = null;
-    publish({ status: SERVER_STATUS.failed, restartAttempt: attempt, reason, detail });
+    publish({ status: "failed", restartAttempt: attempt, reason, detail });
   }
 
   function settleProviderWaiters(
@@ -166,12 +163,12 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
 
     while (run.desired) {
       if (nextAttempt > DEFAULT_RESTART_DELAYS_MS.length) {
-        failState(nextAttempt - 1, reason ?? SERVER_START_ERROR.startFailed, detail);
-        throw new ServerSupervisorError(reason ?? SERVER_START_ERROR.startFailed);
+        failState(nextAttempt - 1, reason ?? "start_failed", detail);
+        throw new ServerSupervisorError(reason ?? "start_failed");
       }
       if (nextAttempt > 0) {
         publish({
-          status: SERVER_STATUS.restarting,
+          status: "restarting",
           restartAttempt: nextAttempt,
           reason: reason ?? "crashed",
           detail
@@ -180,7 +177,7 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
         const shouldContinue = await waitForRestart(delay);
         if (!shouldContinue) throw STOPPED;
       } else {
-        publish({ status: SERVER_STATUS.starting, restartAttempt: 0, reason: null, detail: null });
+        publish({ status: "starting", restartAttempt: 0, reason: null, detail: null });
       }
 
       try {
@@ -188,7 +185,7 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
       } catch (failure) {
         const failureReason = fieldOf(failure, "reason");
         const failureDetail = fieldOf(failure, "detail");
-        reason = typeof failureReason === "string" ? failureReason : SERVER_START_ERROR.startFailed;
+        reason = typeof failureReason === "string" ? failureReason : "start_failed";
         detail = typeof failureDetail === "string" ? failureDetail : null;
         if (FINAL_LAUNCH_FAILURES.has(reason)) {
           failState(nextAttempt, reason, detail);
@@ -206,8 +203,7 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
     run.connection = null;
     recoveryPromise = runUntilReady(attempt, reason)
       .catch((error) => {
-        if (error !== STOPPED && run.state.status !== SERVER_STATUS.failed)
-          failState(attempt, reason);
+        if (error !== STOPPED && run.state.status !== "failed") failState(attempt, reason);
       })
       .finally(() => {
         recoveryPromise = null;
@@ -219,21 +215,19 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
     if (startPromise !== null) return startPromise;
     if (recoveryPromise !== null) return recoveryPromise.then(() => run.state);
     if (stopPromise !== null) return stopPromise.then(start);
-    if (run.state.status === SERVER_STATUS.failed) {
-      return Promise.reject(
-        new ServerSupervisorError(run.state.reason ?? SERVER_START_ERROR.startFailed)
-      );
+    if (run.state.status === "failed") {
+      return Promise.reject(new ServerSupervisorError(run.state.reason ?? "start_failed"));
     }
 
     run.desired = true;
     startPromise = prepareDatabaseFile(daemon.databasePath)
       .then(() => runUntilReady(0))
       .catch((error) => {
-        if (error === STOPPED) throw new ServerSupervisorError(SERVER_START_ERROR.stopped);
-        if (run.state.status !== SERVER_STATUS.failed) failState(0, SERVER_START_ERROR.startFailed);
+        if (error === STOPPED) throw new ServerSupervisorError("stopped");
+        if (run.state.status !== "failed") failState(0, "start_failed");
         throw error instanceof ServerSupervisorError
           ? error
-          : new ServerSupervisorError(SERVER_START_ERROR.startFailed);
+          : new ServerSupervisorError("start_failed");
       })
       .finally(() => {
         startPromise = null;
@@ -243,9 +237,9 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
 
   function stop({
     between = false,
-    reason = STOP_REASON.quit
+    reason = "quit"
   }: { between?: boolean; reason?: StopReason | undefined } = {}): Promise<void> {
-    if (!between && restartPromise !== null && restartPhase === SERVER_STATUS.draining) {
+    if (!between && restartPromise !== null && restartPhase === "draining") {
       quitDuringRestart = true;
       return restartPromise.then(
         () => undefined,
@@ -274,7 +268,7 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
         try {
           running.child.postMessage({
             type: "stop",
-            reason: between ? STOP_REASON.restart : reason,
+            reason: between ? "restart" : reason,
             budgetMs: Math.max(0, STOP_TIMEOUT_MS - 500)
           });
         } catch {
@@ -286,9 +280,9 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
           log: (event) => daemonLog.append(event)
         });
         if (run.current?.generation === running.generation) run.current = null;
-        if (between && run.state.status === SERVER_STATUS.draining && !quitDuringRestart) {
+        if (between && run.state.status === "draining" && !quitDuringRestart) {
           publish({
-            status: SERVER_STATUS.restarting,
+            status: "restarting",
             restartAttempt: 0,
             reason: null,
             detail: null
@@ -299,8 +293,7 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
         activeStart?.catch(() => undefined),
         activeRecovery?.catch(() => undefined)
       ]);
-      if (!between)
-        publish({ status: SERVER_STATUS.stopped, restartAttempt: 0, reason: null, detail: null });
+      if (!between) publish({ status: "stopped", restartAttempt: 0, reason: null, detail: null });
       await daemonLog.flush();
     })().finally(() => {
       stopPromise = null;
@@ -312,19 +305,19 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
     if (restartPromise !== null) return restartPromise;
     if (stopPromise !== null && stopIsFinal) return stopPromise;
     publish({
-      status: run.current !== null ? SERVER_STATUS.draining : SERVER_STATUS.restarting,
+      status: run.current !== null ? "draining" : "restarting",
       restartAttempt: 0,
       reason: null,
       detail: null
     });
-    restartPhase = SERVER_STATUS.draining;
+    restartPhase = "draining";
     const restarting = (async () => {
       await stop({ between: true });
       if (quitDuringRestart) {
-        publish({ status: SERVER_STATUS.stopped, restartAttempt: 0, reason: null, detail: null });
+        publish({ status: "stopped", restartAttempt: 0, reason: null, detail: null });
         return;
       }
-      restartPhase = SERVER_STATUS.starting;
+      restartPhase = "starting";
       await start();
     })();
     restartPromise = restarting;

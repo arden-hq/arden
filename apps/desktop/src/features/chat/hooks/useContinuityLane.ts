@@ -1,7 +1,6 @@
 import { spaceIdOf } from "@arden-hq/protocol/sessions";
 import { questionOptions } from "@/api/questions";
 import { RUN_QUESTION_STATE } from "@arden-hq/protocol/runs";
-import type { ValueTable } from "@/lib/valueTable";
 import { after, oncePerFrame, type Cancel } from "@/lib/dom/schedule";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import { sessionById } from "@/stores/session-sets";
@@ -31,7 +30,6 @@ import { mutationTouches } from "@/lib/dom/mutationTouches";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useElementBinding, useMutationObserver } from "@/lib/react/observeLayout";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { DOCUMENT_VISIBILITY_STATE } from "@/lib/desktop/bridgeValues";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const NONE: readonly LaneRecord[] = [];
@@ -45,9 +43,8 @@ export interface MarkerHost {
 }
 export type NewLineAnchor = LaneRecord | MarkerHost;
 
-const MARKER_HOST_KIND: ValueTable<MarkerHost["kind"]> = { host: "host" };
 export const isHost = (anchor: NewLineAnchor): anchor is MarkerHost =>
-  "kind" in anchor && anchor.kind === MARKER_HOST_KIND.host;
+  "kind" in anchor && anchor.kind === "host";
 
 export interface ContinuityLane {
   readonly ready: boolean;
@@ -207,7 +204,7 @@ export function useAcknowledgeContinuity(
         retries = 0;
       };
       const currentPrefix = (): readonly LaneRecord[] =>
-        document.visibilityState === DOCUMENT_VISIBILITY_STATE.visible
+        document.visibilityState === "visible"
           ? seenPrefix(unseen, visibleContinuityKeys(root))
           : NONE;
       const signatureOf = (prefix: readonly LaneRecord[]): string =>

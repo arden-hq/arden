@@ -2,7 +2,6 @@ import { useState } from "react";
 import clsx from "clsx";
 import { appDestinationRefResolvesIn } from "@/actions/appDestinationRef";
 import { navigateToAppDestinationRef } from "@/actions/navigation";
-import { APP_NAVIGATION_FAILURE_REASON } from "@/actions/navigationResult";
 import {
   BookOpen01,
   Bot,
@@ -101,7 +100,7 @@ export function DestinationLink({
         onClick={(event) => {
           event.preventDefault();
           void navigateToAppDestinationRef(destinationRef).then((result) => {
-            if (!result.ok && result.reason === APP_NAVIGATION_FAILURE_REASON.unavailable) {
+            if (!result.ok && result.reason === "unavailable") {
               setUnavailableHref(href);
             }
           });

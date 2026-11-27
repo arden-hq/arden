@@ -1,7 +1,5 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { quoted } from "@arden-hq/std/count";
 import { serverUrlIssue } from "@arden-hq/std/url";
-import { SERVER_URL_ISSUE } from "@/lib/protocolValues/std-url";
 
 export const PASSWORD_NAME = "password";
 
@@ -28,7 +26,7 @@ export function siteOriginOf(typed: string): string | undefined {
   const hasScheme = SCHEME_NOT_PORT.test(text);
   const address = hasScheme ? text : `https://${text}`;
   const issue = serverUrlIssue(address, { http: "never" });
-  const onlyPageFragment = issue === SERVER_URL_ISSUE.fragment;
+  const onlyPageFragment = issue === "fragment";
   if (issue !== undefined && !onlyPageFragment) return undefined;
   const url = new URL(address);
   if (url.hostname.endsWith(".")) url.hostname = url.hostname.replace(TRAILING_ROOT_DOTS, "");
@@ -56,12 +54,6 @@ export type AddRead =
   | { readonly kind: "incomplete" }
   | { readonly kind: "site_refused" }
   | { readonly kind: "ready"; readonly request: SaveRequest };
-
-export const ADD_READ_KIND: ValueTable<AddRead["kind"]> = {
-  ready: "ready",
-  incomplete: "incomplete",
-  siteRefused: "site_refused"
-};
 
 export function readAddForm(form: AddForm): AddRead {
   if (form.site.trim().length === 0 || form.password.length === 0) {

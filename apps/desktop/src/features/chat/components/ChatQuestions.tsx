@@ -2,7 +2,7 @@ import { nameText, spaceIdOf, type SessionName } from "@arden-hq/protocol/sessio
 import { QUESTION_PART, RUN_TASK_BINDING } from "@arden-hq/protocol/runs";
 import { questionOptions } from "@/api/questions";
 import { RUN_QUESTION_STATE } from "@arden-hq/protocol/runs";
-import { RUN_ORIGIN_KIND, RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
+import { RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs";
 import { UI_ROLE } from "@/stores/message-types";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import type { ChatGroupMark } from "@/domain/chat/chatGroups";
@@ -35,17 +35,11 @@ import { ProposalFold, type SettledProposalState } from "./ProposalFold";
 import { QuestionTimeline } from "./QuestionStack";
 import { observeChatSurfaceBoundaries } from "@/features/chat/lib/chatSurfaceBoundaries";
 import { AnsweredFold } from "./AnsweredFold";
-import {
-  useProposalRows,
-  useSpaceProposals,
-  type ProposalRowState,
-  PROPOSAL_ROW_STATE
-} from "@/stores/proposals";
+import { useProposalRows, useSpaceProposals, type ProposalRowState } from "@/stores/proposals";
 import {
   placeProposals,
   type PlacedProposals,
-  type ProposalPlace,
-  PROPOSAL_PLACE_KIND
+  type ProposalPlace
 } from "@/domain/chat/proposalPlacement";
 import { useTranscriptTurnPlacement } from "@/features/chat/hooks/useTranscriptTurnPlacement";
 import { useSpaceContinuity } from "@/stores/continuity";
@@ -394,7 +388,7 @@ function foreignSourceRef(state: State, question: Question): string | undefined 
 }
 
 function foreignOrigin(question: Question): string {
-  return question.context.origin.kind === RUN_ORIGIN_KIND.chat
+  return question.context.origin.kind === "chat"
     ? question.context.origin.session_id
     : question.session_id;
 }
@@ -423,14 +417,12 @@ export function ChatProposals({ at }: { at: ProposalPlace }): React.JSX.Element 
     if (node === null || node.closest(".chat-row") !== null) return;
     return observeChatSurfaceBoundaries(node);
   }, []);
-  const key = at.kind === PROPOSAL_PLACE_KIND.head ? "head" : `turn:${at.turnKey}`;
+  const key = at.kind === "head" ? "head" : `turn:${at.turnKey}`;
   const group = useChatWork((work) => work?.proposals.find((entry) => entry.key === key));
   const [seen, setSeen] = useState<ReadonlySet<string>>(NO_HELD);
   const rows = useProposalRows(group?.proposals ?? NO_OFFERS);
   const waiting = rows
-    .filter(
-      (row) => row.state === PROPOSAL_ROW_STATE.offered || row.state === PROPOSAL_ROW_STATE.starting
-    )
+    .filter((row) => row.state === "offered" || row.state === "starting")
     .map((row) => row.proposal.proposal_id);
   if (waiting.some((id) => !seen.has(id))) setSeen(new Set([...seen, ...waiting]));
   const settled = rows.flatMap(({ proposal, state }) => {
@@ -454,15 +446,15 @@ export function ChatProposals({ at }: { at: ProposalPlace }): React.JSX.Element 
 
 function settledState(state: ProposalRowState): SettledProposalState | undefined {
   switch (state) {
-    case PROPOSAL_ROW_STATE.offered:
-    case PROPOSAL_ROW_STATE.starting:
+    case "offered":
+    case "starting":
       return undefined;
-    case PROPOSAL_ROW_STATE.started:
-    case PROPOSAL_ROW_STATE.later:
-    case PROPOSAL_ROW_STATE.skipping:
-    case PROPOSAL_ROW_STATE.skipped:
-    case PROPOSAL_ROW_STATE.expired:
-    case PROPOSAL_ROW_STATE.retired:
+    case "started":
+    case "later":
+    case "skipping":
+    case "skipped":
+    case "expired":
+    case "retired":
       return state;
   }
 }

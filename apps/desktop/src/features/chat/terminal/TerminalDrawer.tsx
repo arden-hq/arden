@@ -1,4 +1,3 @@
-import { TOOLBAR_CHROME } from "@/components/ui/ToolbarValues";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { UI_ROLE } from "@/stores/message-types";
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
@@ -26,7 +25,6 @@ import { AgentTerminalPanel } from "./AgentTerminalPanel";
 import { useAgentTerminalEntries, useAgentTerminalCount } from "./useAgentTerminalEntries";
 import { TerminalSurface } from "./TerminalSurface";
 import { ArdenTerminalSurface } from "./ArdenTerminalSurface";
-import { TERMINAL_EXIT } from "@/lib/protocolValues/states";
 import { closeTerminalApi, stopTerminalApi, type SessionTerminal } from "@/api/terminals";
 import { refreshArdenTerminals, useArdenTerminalsStore } from "@/stores/arden-terminals";
 import { takeTerminalInput, useTerminalInputStore } from "@/stores/terminal-input";
@@ -40,8 +38,6 @@ import { ICON } from "@/lib/theme/icons";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { terminalMenuEntries } from "@/features/chat/terminal/terminalMenu";
-import { SELECTED_KIND } from "@/features/chat/terminal/terminalSelection";
-import { SESSION_TERMINAL_STATE } from "@/lib/protocolValues/sessions";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 function tabIdOf(
@@ -49,10 +45,8 @@ function tabIdOf(
   ardenId: number | undefined,
   manualId: string | undefined
 ): string | undefined {
-  if (selected.kind === SELECTED_KIND.arden)
-    return ardenId === undefined ? undefined : `arden-${ardenId}`;
-  if (selected.kind === SELECTED_KIND.manual)
-    return manualId === undefined ? undefined : `manual-${manualId}`;
+  if (selected.kind === "arden") return ardenId === undefined ? undefined : `arden-${ardenId}`;
+  if (selected.kind === "manual") return manualId === undefined ? undefined : `manual-${manualId}`;
   return "agent";
 }
 
@@ -103,9 +97,7 @@ function ConnectedTerminalDrawer({
     store.sessionId === sessionId ? store.terminals : NO_TERMINALS
   );
   const ardenTerminals = allArdenTerminals.filter(
-    (item) =>
-      item.state === SESSION_TERMINAL_STATE.running ||
-      (selected.kind === SELECTED_KIND.arden && selected.id === item.id)
+    (item) => item.state === "running" || (selected.kind === "arden" && selected.id === item.id)
   );
   const selectTitles = useMemo(() => titlesSelector(allArdenTerminals), [allArdenTerminals]);
   const titles = useStore(useShallow((store) => (visible ? selectTitles(store) : NO_TITLES)));
@@ -113,9 +105,7 @@ function ConnectedTerminalDrawer({
     (store) => store.currentSessionId === sessionId && store.currentRunId !== null
   );
   const ardenActive =
-    selected.kind === SELECTED_KIND.arden
-      ? ardenTerminals.find((item) => item.id === selected.id)
-      : undefined;
+    selected.kind === "arden" ? ardenTerminals.find((item) => item.id === selected.id) : undefined;
   const ardenAction = async (
     action: (sessionId: string, id: number) => Promise<void>,
     id: number
@@ -129,8 +119,7 @@ function ConnectedTerminalDrawer({
   };
   const historyVisible =
     visible &&
-    (selected.kind === SELECTED_KIND.agent ||
-      (selected.kind === SELECTED_KIND.arden && ardenActive === undefined));
+    (selected.kind === "agent" || (selected.kind === "arden" && ardenActive === undefined));
   const history = useAgentTerminalEntries(sessionId, historyVisible);
   const historyCount = useAgentTerminalCount(sessionId, visible);
   const { busy, error, run, fail: setError } = useMutationState();
@@ -141,7 +130,7 @@ function ConnectedTerminalDrawer({
   const exits = useRef(new Map<string, number>());
   const terminals = state.kind === LOAD_PHASE.ready ? state.terminals : [];
   const active =
-    selected.kind === SELECTED_KIND.manual
+    selected.kind === "manual"
       ? (terminals.find((item) => item.id === selected.id) ?? terminals[0])
       : undefined;
 
@@ -239,7 +228,7 @@ function ConnectedTerminalDrawer({
 
   return (
     <section className="chat-terminal" aria-label="Terminal">
-      <Toolbar label="Terminal" chrome={TOOLBAR_CHROME.terminal}>
+      <Toolbar label="Terminal" chrome="terminal">
         <DocumentTabs
           label="Terminals"
           tabs={[
@@ -262,15 +251,14 @@ function ConnectedTerminalDrawer({
               panelId: `arden-terminal-panel-${terminal.id}`,
               lead: <Terminal size={ICON.SM} aria-hidden />,
               trail:
-                terminal.state === SESSION_TERMINAL_STATE.running ? (
+                terminal.state === "running" ? (
                   <StatusMark kind="dot" tone="ok" label="Running" />
                 ) : (
                   <StatusMark kind="word" tone="quiet">
                     {exitLabel(terminal)}
                   </StatusMark>
                 ),
-              closeLabel:
-                terminal.state === SESSION_TERMINAL_STATE.running ? "Stop and close" : "Close"
+              closeLabel: terminal.state === "running" ? "Stop and close" : "Close"
             })),
             ...terminals.map((terminal) => ({
               id: `manual-${terminal.id}`,
@@ -291,15 +279,15 @@ function ConnectedTerminalDrawer({
           onSelect={(id) => setSelected(selectionOf(id))}
           onClose={(id) => {
             const target = selectionOf(id);
-            if (target.kind === SELECTED_KIND.arden) {
-              if (selected.kind === SELECTED_KIND.arden && selected.id === target.id)
+            if (target.kind === "arden") {
+              if (selected.kind === "arden" && selected.id === target.id)
                 setSelected({ kind: "agent" });
               void ardenAction(closeTerminalApi, target.id);
-            } else if (target.kind === SELECTED_KIND.manual) void closeTerminal(target.id);
+            } else if (target.kind === "manual") void closeTerminal(target.id);
           }}
           onMenu={(id, at) => {
             const target = selectionOf(id);
-            if (target.kind === SELECTED_KIND.manual) setTabMenu({ ...at, id: target.id });
+            if (target.kind === "manual") setTabMenu({ ...at, id: target.id });
           }}
         />
         <ContextMenu
@@ -334,7 +322,7 @@ function ConnectedTerminalDrawer({
           <InlineError>{error}</InlineError>
         </NoticeSlot>
       )}
-      {selected.kind === SELECTED_KIND.manual && state.kind === LOAD_PHASE.loading && (
+      {selected.kind === "manual" && state.kind === LOAD_PHASE.loading && (
         <EmptyLine centered fill>
           <Spinner label="Loading terminals" />
         </EmptyLine>
@@ -351,21 +339,19 @@ function ConnectedTerminalDrawer({
           </InlineError>
         </NoticeSlot>
       )}
-      {selected.kind === SELECTED_KIND.manual &&
-        state.kind === LOAD_PHASE.ready &&
-        terminals.length === 0 && (
-          <EmptyLine
-            centered
-            fill
-            action={
-              <Button disabled={busy} onClick={() => void openTerminal(false)}>
-                {busy ? "Opening…" : "Open terminal"}
-              </Button>
-            }
-          >
-            No terminals.
-          </EmptyLine>
-        )}
+      {selected.kind === "manual" && state.kind === LOAD_PHASE.ready && terminals.length === 0 && (
+        <EmptyLine
+          centered
+          fill
+          action={
+            <Button disabled={busy} onClick={() => void openTerminal(false)}>
+              {busy ? "Opening…" : "Open terminal"}
+            </Button>
+          }
+        >
+          No terminals.
+        </EmptyLine>
+      )}
       <div className="chat-terminal__content">
         <AgentTerminalPanel entries={history} visible={historyVisible} />
         {ardenTerminals.map((terminal) => (
@@ -444,10 +430,8 @@ function commandLabel(command: string): string {
   return next !== undefined && /^[a-z][\w:-]*$/i.test(next) ? `${program} ${next}` : program;
 }
 
-function exitLabel(
-  terminal: Extract<SessionTerminal, { readonly state: typeof SESSION_TERMINAL_STATE.exited }>
-): string {
-  return terminal.exit.kind === TERMINAL_EXIT.code ? `Exited ${terminal.exit.code}` : "Stopped";
+function exitLabel(terminal: Extract<SessionTerminal, { readonly state: "exited" }>): string {
+  return terminal.exit.kind === "code" ? `Exited ${terminal.exit.code}` : "Stopped";
 }
 
 function startingDirectory(sessionId: string): string | undefined {
@@ -469,7 +453,7 @@ async function closeShell(scope: CloseScope, id: string): Promise<void> {
     await bridge.close(id);
     if (alive())
       setSelected((previous) =>
-        previous.kind === SELECTED_KIND.manual && previous.id === id ? { kind: "agent" } : previous
+        previous.kind === "manual" && previous.id === id ? { kind: "agent" } : previous
       );
     if (alive())
       setState((previous) =>

@@ -19,7 +19,7 @@ import {
   type AddKeyForm,
   KEY_READ_KIND
 } from "@/domain/vault/vaultKeys";
-import { VAULT_SAVE_ANSWER, type VaultSaveAnswer } from "@/lib/desktop/bridgeValues";
+import type { VaultSaveAnswer } from "@/lib/desktop/bridge";
 
 interface DialogProps {
   open: boolean;
@@ -50,7 +50,7 @@ export function AddKeyDialog({ open, onClose, onChanged }: DialogProps): React.J
       reply.answer = await vaultBridge().saveKey({ ...request, addresses: [...request.addresses] });
     });
     if (!done) return;
-    if (reply.answer === VAULT_SAVE_ANSWER.exists) {
+    if (reply.answer === "exists") {
       setTakenName(request.name);
       return;
     }

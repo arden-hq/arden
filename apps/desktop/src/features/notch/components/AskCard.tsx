@@ -1,10 +1,4 @@
-import { MOBILE_DETAIL } from "@/lib/protocolValues/states";
 import { QUESTION_TEXT } from "@arden-hq/protocol/runs";
-import {
-  MOBILE_DIFF_LINE_KIND,
-  MOBILE_CHANGE_KIND,
-  MOBILE_ASK_KIND
-} from "@/lib/protocolValues/mobile";
 import { useState } from "react";
 import type { MobileAsk } from "@arden-hq/protocol/mobile";
 import {
@@ -64,7 +58,7 @@ export function AskCard({
     if (!ok) setPicked([]);
     return ok;
   };
-  if (ask.kind === MOBILE_ASK_KIND.approval) {
+  if (ask.kind === "approval") {
     const decide = (approved: boolean) => {
       const attempt = crypto.randomUUID();
       const tell = (phase: DecisionPhase) =>
@@ -135,16 +129,14 @@ export function AskCard({
   return (
     <>
       <NotchInfo name={ask.place} question={ask.prompt} />
-      {ask.detail.kind === MOBILE_DETAIL.detailed && <NotchSaid quiet>{ask.detail.text}</NotchSaid>}
+      {ask.detail.kind === "detailed" && <NotchSaid quiet>{ask.detail.text}</NotchSaid>}
       {ask.options.length > 0 && (
         <NotchChoices label="Choices" failed={failed ? FAILED : undefined}>
           {ask.options.map((option) => (
             <NotchChoice
               key={option.id}
               label={option.label}
-              detail={
-                option.detail.kind === MOBILE_DETAIL.detailed ? option.detail.text : undefined
-              }
+              detail={option.detail.kind === "detailed" ? option.detail.text : undefined}
               picked={picked.includes(option.id)}
               disabled={busy}
               onPick={() => {
@@ -191,16 +183,16 @@ const answerLabel = (ask: Question): string => `Answer ${ask.place}`;
 function changeText(ask: Approval): { readonly text: string; readonly mono: boolean } | undefined {
   const { change } = ask;
   switch (change.kind) {
-    case MOBILE_CHANGE_KIND.summary:
+    case "summary":
       return change.text === ask.title ? undefined : { text: change.text, mono: false };
-    case MOBILE_CHANGE_KIND.command:
+    case "command":
       return { text: change.command, mono: true };
-    case MOBILE_CHANGE_KIND.diff: {
+    case "diff": {
       const lines = change.files.flatMap((file) => [
         file.file,
         ...file.lines
-          .filter((line) => line.kind !== MOBILE_DIFF_LINE_KIND.context)
-          .map((line) => `${line.kind === MOBILE_DIFF_LINE_KIND.added ? "+" : "-"} ${line.text}`)
+          .filter((line) => line.kind !== "context")
+          .map((line) => `${line.kind === "added" ? "+" : "-"} ${line.text}`)
       ]);
       return { text: lines.slice(0, DIFF_LINES).join("\n"), mono: true };
     }

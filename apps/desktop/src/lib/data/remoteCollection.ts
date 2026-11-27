@@ -40,9 +40,7 @@ export interface RemoteCollectionSpec<R, V> {
   readonly share?: (held: V, landed: V) => V;
 }
 
-const REMOTE_COLLECTION_SPEC_REFRESHING = { loading: "loading", held: "held" } as const;
-type RemoteCollectionSpecRefreshing =
-  (typeof REMOTE_COLLECTION_SPEC_REFRESHING)[keyof typeof REMOTE_COLLECTION_SPEC_REFRESHING];
+type RemoteCollectionSpecRefreshing = "loading" | "held";
 
 export interface RemoteCollection<R, V> {
   readonly useStore: UseBoundStore<StoreApi<RemoteCollectionState<V>>>;
@@ -83,8 +81,7 @@ export function createRemoteCollection<R, V>(
         if (request === undefined) return;
         const before = get(id);
         if (!before) put(id, { value: spec.initial, phase: "loading" });
-        else if (spec.refreshing === REMOTE_COLLECTION_SPEC_REFRESHING.loading)
-          put(id, { value: before.value, phase: "loading" });
+        else if (spec.refreshing === "loading") put(id, { value: before.value, phase: "loading" });
         const fence = owner.receipts.get(id) ?? 0;
         while (!owner.controller.signal.aborted) {
           try {

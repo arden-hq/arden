@@ -1,4 +1,3 @@
-import { CSS_PROPERTY } from "./css-token-values.mjs"
 
 const TAILWIND_HEAD = Object.freeze({
   p: "p",
@@ -85,13 +84,13 @@ export const familyOfProperty = (property) => {
   if (box) return sideFamilies(box[1], propertySides(box[2]));
   if (/^(top|right|bottom|left)$/.test(property)) return sideFamilies("inset", property[0]);
   if (/^inset/.test(property)) return sideFamilies("inset", propertySides(property.slice("inset".length)));
-  if (property === CSS_PROPERTY.overflow) return ["overflow-x", "overflow-y"];
+  if (property === "overflow") return ["overflow-x", "overflow-y"];
   if (/^border(-[a-z]+)*-radius$/.test(property)) return ["radius"];
   if (/^border/.test(property)) return ["border"];
   if (/^(gap|row-gap|column-gap)$/.test(property)) return ["gap"];
-  if (property === CSS_PROPERTY.font) return ["font-size", "font-weight", "line-height", "font-family"];
+  if (property === "font") return ["font-size", "font-weight", "line-height", "font-family"];
   if (/^background/.test(property)) return ["background"];
-  if (property === CSS_PROPERTY.boxShadow) return ["shadow"];
+  if (property === "box-shadow") return ["shadow"];
   if (/^(flex-grow|flex-shrink|flex-basis|flex)$/.test(property)) return ["flex"];
   if (/^transition/.test(property)) return ["transition"];
   if (/^(width|height|min-width|max-width|min-height|max-height)$/.test(property)) return [property];

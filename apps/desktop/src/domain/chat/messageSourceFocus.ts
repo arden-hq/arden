@@ -8,13 +8,7 @@ export interface MessageSourceFocus {
   readonly nonce: number;
 }
 
-export const MESSAGE_SOURCE_FOCUS_PHASE = {
-  loading: "loading",
-  ready: "ready",
-  settled: "settled"
-} as const;
-type MessageSourceFocusPhase =
-  (typeof MESSAGE_SOURCE_FOCUS_PHASE)[keyof typeof MESSAGE_SOURCE_FOCUS_PHASE];
+type MessageSourceFocusPhase = "loading" | "ready" | "settled";
 
 export type SourceIndexedMessage = Pick<UiMessage, "sourceMessageId">;
 

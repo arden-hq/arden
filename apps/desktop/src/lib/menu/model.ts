@@ -30,17 +30,11 @@ export type MenuSubmenu = {
   children: readonly MenuAction[];
 };
 
-export const MENU_DIVIDER_TYPE = {
-  heading: "heading",
-  separator: "separator",
-  field: "field"
-} as const;
+export type MenuSeparator = { id: string; type: "separator" };
 
-export type MenuSeparator = { id: string; type: typeof MENU_DIVIDER_TYPE.separator };
+type MenuHeading = { id: string; type: "heading"; label: string };
 
-type MenuHeading = { id: string; type: typeof MENU_DIVIDER_TYPE.heading; label: string };
-
-type MenuField = { id: string; type: typeof MENU_DIVIDER_TYPE.field; node: ReactNode };
+type MenuField = { id: string; type: "field"; node: ReactNode };
 
 export type MenuEntry = MenuAction | MenuSubmenu | MenuSeparator | MenuHeading | MenuField;
 

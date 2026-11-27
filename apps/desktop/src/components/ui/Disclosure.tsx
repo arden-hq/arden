@@ -6,7 +6,7 @@ import { Collapse } from "@/components/ui/Collapse";
 import type { LineEnd } from "@/components/ui/lineEnd";
 import { ListRow } from "@/components/ui/ListRow";
 import { ICON } from "@/lib/theme/icons";
-import { type AxisAlign, PLACEMENT } from "@/lib/dom/placement";
+import { type AxisAlign } from "@/lib/dom/placement";
 
 export function Disclosure({
   label,
@@ -67,38 +67,36 @@ export function Disclosure({
     </span>
   );
   const tailEnd: LineEnd | undefined =
-    chevron === DISCLOSURE_PLACE.end && end === undefined
+    chevron === "end" && end === undefined
       ? {
           kind: "chevron",
           node: tail
         }
       : undefined;
-  const rowMeta = chevron === DISCLOSURE_PLACE.end ? tail : meta;
+  const rowMeta = chevron === "end" ? tail : meta;
   const head = (
     <ListRow
       as="button"
       density={density}
-      sizing={metaPosition === DISCLOSURE_PLACE.label ? "content" : undefined}
+      sizing={metaPosition === "label" ? "content" : undefined}
       wrap={wrap}
       end={end === undefined ? tailEnd : { ...end, place: "beside" }}
       tabIndex={tabIndex}
-      hang={skin !== DISCLOSURE_SKIN.trail}
+      hang={skin !== "trail"}
       className="disclosure__head"
       aria-expanded={disabled ? undefined : open}
       aria-controls={disabled ? undefined : bodyId}
       disabled={disabled}
       tag={
-        chevron === DISCLOSURE_PLACE.label ? (
+        chevron === "label" ? (
           <>
-            {metaPosition === DISCLOSURE_PLACE.label && (
-              <span className="list-row__meta">{meta}</span>
-            )}
+            {metaPosition === "label" && <span className="list-row__meta">{meta}</span>}
             {arrow}
           </>
         ) : undefined
       }
       label={<span className="disclosure__label">{label}</span>}
-      meta={tailEnd === undefined && metaPosition === DISCLOSURE_PLACE.end ? rowMeta : undefined}
+      meta={tailEnd === undefined && metaPosition === "end" ? rowMeta : undefined}
       onClick={() => setOpen(!open)}
     />
   );
@@ -111,7 +109,7 @@ export function Disclosure({
         note && "text-xs text-muted agent-chat-peek__context",
         className
       )}
-      data-align={align === PLACEMENT.center ? "center" : undefined}
+      data-align={align === "center" ? "center" : undefined}
       data-skin={skin}
       data-chevron={chevron}
     >
@@ -129,10 +127,8 @@ export function Disclosure({
   );
 }
 
-const DISCLOSURE_SKIN = { trail: "trail", section: "section" } as const;
-type DisclosureSkin = (typeof DISCLOSURE_SKIN)[keyof typeof DISCLOSURE_SKIN];
+type DisclosureSkin = "trail" | "section";
 
-const DISCLOSURE_PLACE = { end: "end", label: "label" } as const;
-type DisclosureMetaPosition = (typeof DISCLOSURE_PLACE)[keyof typeof DISCLOSURE_PLACE];
+type DisclosureMetaPosition = "end" | "label";
 
-type DisclosureChevron = (typeof DISCLOSURE_PLACE)[keyof typeof DISCLOSURE_PLACE];
+type DisclosureChevron = "end" | "label";

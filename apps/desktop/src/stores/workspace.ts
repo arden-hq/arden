@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import type { SettingsTabId } from "@/stores/pref-types";
 import type { State } from "@/stores/types";
 
@@ -7,8 +6,7 @@ interface AutomationTarget {
   readonly run: AutomationTargetRun | null;
 }
 
-export const AUTOMATION_TARGET_RUN = { latest: "latest" } as const;
-type AutomationTargetRun = (typeof AUTOMATION_TARGET_RUN)[keyof typeof AUTOMATION_TARGET_RUN];
+type AutomationTargetRun = "latest";
 interface MemoryTarget {
   readonly path: string;
   readonly anchor: string | null;
@@ -28,11 +26,6 @@ interface Opens {
 
 export type WorkspacePanel = keyof Panels;
 
-export const WORKSPACE_PANEL: ValueTable<WorkspacePanel> = {
-  memory: "memory",
-  settings: "settings",
-  automations: "automations"
-};
 type PanelStates = { [K in WorkspacePanel]: { readonly panel: K } & Panels[K] };
 type PanelOpens = { [K in WorkspacePanel]: { readonly panel: K } & Opens[K] };
 export type Workspace = PanelStates[WorkspacePanel];
@@ -61,22 +54,22 @@ export function reduceOpenPanel(
 ): Pick<State, "workspace"> {
   const previous = state.workspace;
   switch (open.panel) {
-    case WORKSPACE_PANEL.settings:
+    case "settings":
       return { workspace: open };
-    case WORKSPACE_PANEL.automations:
+    case "automations":
       return {
         workspace: {
           panel: "automations",
           target: open.target,
-          current: previous?.panel === WORKSPACE_PANEL.automations ? previous.current : null
+          current: previous?.panel === "automations" ? previous.current : null
         }
       };
-    case WORKSPACE_PANEL.memory:
+    case "memory":
       return {
         workspace: {
           panel: "memory",
           target: open.target,
-          current: previous?.panel === WORKSPACE_PANEL.memory ? previous.current : null
+          current: previous?.panel === "memory" ? previous.current : null
         }
       };
   }

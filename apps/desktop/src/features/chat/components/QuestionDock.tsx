@@ -8,11 +8,10 @@ import { AskBlock, type OptionKeys } from "@/components/domain/AskBlock";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
 import { ProposalRow } from "@/components/domain/ProposalRow";
 import { TaskApproval } from "@/components/domain/TaskApproval";
-import { resolveProposal, useProposalRows, PROPOSAL_ROW_STATE } from "@/stores/proposals";
+import { resolveProposal, useProposalRows } from "@/stores/proposals";
 import type { TaskProposal } from "@arden-hq/protocol/proposals";
 import type { PlacedProposals } from "@/domain/chat/proposalPlacement";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { CardHead } from "@/components/ui/CardParts";
 import { formatPastInWords } from "@/lib/format/format";
 import { subscribeDockLanding, type DrawnQuestion } from "@/lib/navigation/chatLanding";
@@ -26,7 +25,6 @@ import { RepliesDock } from "./MessageReplies";
 import { DockCard } from "@/components/layout/DockCard";
 import "@/features/chat/components/ask-dock.css";
 import { useSubscription } from "@/lib/react/useSubscription";
-import { DOCK_PAGE_KIND } from "@/features/chat/components/dockPages";
 
 const NO_PROPOSALS: readonly PlacedProposals[] = [];
 
@@ -112,7 +110,7 @@ export function QuestionDock({
       onGone={() => setHeld(undefined)}
       pager={pager}
     >
-      <EdgeScroll look={EDGE_SCROLL_LOOK.dockPage} tabIndex={0} key={page.key}>
+      <EdgeScroll look="dockPage" tabIndex={0} key={page.key}>
         <DockedPage page={page} sessionId={sessionId} live={shown?.key === page.key} />
       </EdgeScroll>
     </DockCard>
@@ -130,9 +128,9 @@ function DockedPage({
 }) {
   const mutable = useChatWork((work) => work?.mutable ?? false);
   switch (page.kind) {
-    case DOCK_PAGE_KIND.approval:
+    case "approval":
       return <ApprovalBanner docked={{ approval: page.approval, shortcut: live }} />;
-    case DOCK_PAGE_KIND.taskConnection:
+    case "task-connection":
       return (
         <>
           <GooglePermissionIssues
@@ -147,24 +145,24 @@ function DockedPage({
           <TaskApproval approval={page.approval} mutable={mutable} />
         </>
       );
-    case DOCK_PAGE_KIND.question:
+    case "question":
       return <DockedAsk item={page.item} sessionId={sessionId} live={live} />;
-    case DOCK_PAGE_KIND.offer:
+    case "offer":
       return <DockedOffer proposal={page.proposal} state={page.state} sessionId={sessionId} />;
-    case DOCK_PAGE_KIND.replies:
+    case "replies":
       return <RepliesDock messageId={page.messageId} />;
   }
 }
 
 function dockLabel(page: DockPage): string {
   switch (page.kind) {
-    case DOCK_PAGE_KIND.replies:
+    case "replies":
       return "Replies";
-    case DOCK_PAGE_KIND.offer:
+    case "offer":
       return "Suggested task";
-    case DOCK_PAGE_KIND.approval:
-    case DOCK_PAGE_KIND.taskConnection:
-    case DOCK_PAGE_KIND.question:
+    case "approval":
+    case "task-connection":
+    case "question":
       return "Arden’s question";
   }
 }
@@ -173,7 +171,7 @@ function useWaitingOffers(): DockPage[] {
   const groups = useChatWork((work) => work?.proposals ?? NO_PROPOSALS);
   return useProposalRows(groups.flatMap((group) => group.proposals)).flatMap(
     ({ proposal, state }): DockPage[] =>
-      state === PROPOSAL_ROW_STATE.offered || state === PROPOSAL_ROW_STATE.starting
+      state === "offered" || state === "starting"
         ? [{ kind: "offer", key: `proposal:${proposal.proposal_id}`, proposal, state }]
         : []
   );

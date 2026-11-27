@@ -9,7 +9,6 @@ import { parseBuiltinCommand, runBuiltinCommand } from "@/actions/builtins";
 import { useStore } from "@/stores";
 import {
   composerDraftKey,
-  COMPOSER_DRAFT_MODE,
   selectAnswerSentFrom,
   selectComposerDraft,
   selectDraftAt,
@@ -20,8 +19,7 @@ import { QUEUE_CAP } from "@/stores/queue-cap";
 import { readAttachments } from "@/features/chat/lib/composerAttachments";
 import { withAttachedFiles } from "@/features/chat/lib/composerHelpers";
 
-export const DELIVERY = { queue: "queue", steer: "steer" } as const;
-export type Delivery = (typeof DELIVERY)[keyof typeof DELIVERY];
+export type Delivery = "queue" | "steer";
 
 interface SendAnswer {
   readonly active: boolean;
@@ -58,7 +56,7 @@ export function useComposerSend({
   const [attachmentPendingCount, setAttachmentPendingCount] = useState(0);
   const { error: attachmentError, fail: setAttachmentError } = useMutationState();
 
-  function submit(delivery: Delivery = DELIVERY.queue) {
+  function submit(delivery: Delivery = "queue") {
     if (attachmentTasksRef.current > 0) {
       pendingSubmitRef.current = delivery;
       return;
@@ -66,8 +64,7 @@ export function useComposerSend({
     flushDraft();
     const snapshot = useStore.getState();
     const draft = selectComposerDraft(snapshot);
-    const canInterpretText =
-      draft.mode === COMPOSER_DRAFT_MODE.message && snapshot.editingId === null;
+    const canInterpretText = draft.mode === "message" && snapshot.editingId === null;
     const { files, images, replyTo } = draft;
     const text = withAttachedFiles(draft.text, files);
     if (text.trim().length > CHAT_MESSAGE_MAX_LENGTH) {
@@ -83,7 +80,7 @@ export function useComposerSend({
       answer.send(
         text.trim(),
         snapshot.consumeComposerDraft(key, {
-          mode: COMPOSER_DRAFT_MODE.message,
+          mode: "message",
           text: "",
           files: []
         })
@@ -123,9 +120,9 @@ export function useComposerSend({
     }
     const isRunning = snapshot.running;
     const isQueueFull = snapshot.queuedMessages.length >= QUEUE_CAP;
-    if (isRunning && delivery === DELIVERY.queue && isQueueFull) return;
+    if (isRunning && delivery === "queue" && isQueueFull) return;
     patchComposerDraft(key, {
-      mode: COMPOSER_DRAFT_MODE.message,
+      mode: "message",
       text: "",
       replyTo: null,
       files: []
@@ -137,7 +134,7 @@ export function useComposerSend({
       return;
     }
     if (isRunning) {
-      void (delivery === DELIVERY.steer || replyTo !== null
+      void (delivery === "steer" || replyTo !== null
         ? steerMessage(text, { ...sent, ...(replyTo === null ? {} : { replyTo }) })
         : enqueueMessage(text, sent));
       inputRef.current?.focus({ preventScroll: true });

@@ -11,12 +11,7 @@ import { createKeyedSelector } from "@/lib/data/keyedSelector";
 import { compareProjectedItems } from "@/stores/history-response";
 import { recordRender } from "@/lib/dom/devRenderCounts";
 import { TurnPhaseView, type WorkPagingProps } from "@/features/chat/components/TurnPhase";
-import {
-  buildTurnPhases,
-  turnEnded,
-  turnQuestionsPlace,
-  TURN_QUESTIONS_PLACE_KIND
-} from "@/features/chat/lib/turnPhases";
+import { buildTurnPhases, turnEnded, turnQuestionsPlace } from "@/features/chat/lib/turnPhases";
 import { turnAnswerId } from "@/domain/chat/turnAnswer";
 import {
   type ConversationCard,
@@ -167,15 +162,11 @@ export const TurnGroup = memo(function TurnGroup({
           physicalTurnDone={isDone}
           workPaging={pagingOwnerKey === phase.key ? ownerPaging : otherPaging}
           hideOwner={false}
-          drawsTurnQuestions={
-            questionsAt.kind === TURN_QUESTIONS_PLACE_KIND.stretch && questionsAt.index === index
-          }
+          drawsTurnQuestions={questionsAt.kind === "stretch" && questionsAt.index === index}
           userId={userId}
         />
       ))}
-      {questionsAt.kind === TURN_QUESTIONS_PLACE_KIND.after && (
-        <TurnQuestions turnId={turnId} userId={userId} />
-      )}
+      {questionsAt.kind === "after" && <TurnQuestions turnId={turnId} userId={userId} />}
     </section>
   );
 });

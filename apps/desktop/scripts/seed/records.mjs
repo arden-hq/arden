@@ -1,5 +1,3 @@
-import { RUN_START_TAG } from "../../../../tooling/engine-values.mjs";
-
 export const seedModelEndpoint = (modelUrl) => ({
   id: "local-chat",
   service: "custom",
@@ -60,7 +58,7 @@ export async function seedRecords(engine, automations, endpoint) {
         automationPrompt: text,
         automationContextMode: lease.payload.contextMode
       });
-      if (started._tag !== RUN_START_TAG.started)
+      if (started._tag !== "Started")
         throw new Error(`Automation run did not start: ${started._tag}`);
       return { chat, id, started };
     });

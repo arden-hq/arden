@@ -12,12 +12,6 @@ import {
 } from "react";
 import { AnimatePresence, useIsPresent } from "motion/react";
 import { useMergedRef } from "@/hooks/useMergedRef";
-import {
-  CSS_COLUMN_GAP,
-  CSS_DISPLAY,
-  CSS_GRID_LINE,
-  CSS_GRID_TEMPLATE_COLUMNS
-} from "@/lib/dom/cssValues";
 
 interface PoppedBox {
   readonly width: number;
@@ -43,20 +37,18 @@ class PopMeasure extends Component<{
       const columnOwner =
         parent &&
         style.gridTemplateColumns.startsWith("subgrid") &&
-        style.gridColumnStart === CSS_GRID_LINE.first &&
-        style.gridColumnEnd === CSS_GRID_LINE.last
+        style.gridColumnStart === "1" &&
+        style.gridColumnEnd === "-1"
           ? getComputedStyle(parent)
           : undefined;
       const columns =
         columnOwner &&
-        (columnOwner.display === CSS_DISPLAY.grid ||
-          columnOwner.display === CSS_DISPLAY.inlineGrid) &&
-        columnOwner.gridTemplateColumns !== CSS_GRID_TEMPLATE_COLUMNS.none &&
+        (columnOwner.display === "grid" || columnOwner.display === "inline-grid") &&
+        columnOwner.gridTemplateColumns !== "none" &&
         !columnOwner.gridTemplateColumns.startsWith("subgrid")
           ? {
               template: columnOwner.gridTemplateColumns,
-              gap:
-                style.columnGap === CSS_COLUMN_GAP.normal ? columnOwner.columnGap : style.columnGap
+              gap: style.columnGap === "normal" ? columnOwner.columnGap : style.columnGap
             }
           : undefined;
       this.props.box.current = {

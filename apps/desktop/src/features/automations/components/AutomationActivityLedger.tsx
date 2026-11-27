@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { MetaText, RunSummary } from "@/components/layout/DetailText";
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import { useState, type ReactNode } from "react";
@@ -28,24 +27,10 @@ import type { StatusTone } from "@/lib/theme/statusTone";
 import { formatDuration } from "@arden-hq/std/time";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 import { runStampParts } from "@/features/automations/components/runStampParts";
-import {
-  skippedEventWords,
-  type LedgerEntry,
-  LEDGER_ENTRY_KIND
-} from "@/features/automations/lib/skippedRuns";
+import { skippedEventWords, type LedgerEntry } from "@/features/automations/lib/skippedRuns";
 import { ICON } from "@/lib/theme/icons";
 
 type RunGlyphStatus = AutomationRun["status"];
-
-const RUN_GLYPH_STATUS: ValueTable<RunGlyphStatus> = {
-  failed: "failed",
-  cancelled: "cancelled",
-  running: "running",
-  interrupted: "interrupted",
-  completed: "completed",
-  blocked: "blocked",
-  skipped: "skipped"
-};
 
 interface RowHandlers {
   summarize: (run: AutomationRun) => string;
@@ -114,7 +99,7 @@ export function AutomationActivityLedger({
   return (
     <RowList columns={LEDGER_COLUMNS} rowSize="comfortable">
       {ledger.map((entry) =>
-        entry.kind === LEDGER_ENTRY_KIND.run ? (
+        entry.kind === "run" ? (
           <RunRow key={entry.run.id} run={entry.run} {...handlers} />
         ) : (
           <SkipFold
@@ -142,8 +127,7 @@ function RunRow({
 }: RowHandlers & { run: AutomationRun }) {
   const stamp = runStampParts(run.started_at);
   const runTitle = `${stamp.day} ${stamp.time}`.trim();
-  const skipped =
-    run.status === RUN_GLYPH_STATUS.skipped ? skippedEventWords(run.skip.event) : null;
+  const skipped = run.status === "skipped" ? skippedEventWords(run.skip.event) : null;
   const summary = skipped === null ? summarize(run) : `${skipped.subject} ${skipped.predicate}`;
   return (
     <ListRow
@@ -269,7 +253,7 @@ const RUN_STATUS_TONES: Record<RunGlyphStatus, StatusTone> = {
 };
 
 function RunStatusGlyph({ status }: { status: RunGlyphStatus }) {
-  if (status === RUN_GLYPH_STATUS.skipped) {
+  if (status === "skipped") {
     return (
       <StatusMark kind="glyph" tone={RUN_STATUS_TONES.skipped}>
         <DashedCircle size={ICON.SM} aria-hidden />
@@ -279,17 +263,13 @@ function RunStatusGlyph({ status }: { status: RunGlyphStatus }) {
   const StatusIcon = RUN_STATUS_ICONS[status];
   return (
     <StatusMark kind="glyph" tone={RUN_STATUS_TONES[status]}>
-      <StatusIcon
-        size={ICON.SM}
-        spin={status === RUN_GLYPH_STATUS.running ? "loader" : undefined}
-        aria-hidden
-      />
+      <StatusIcon size={ICON.SM} spin={status === "running" ? "loader" : undefined} aria-hidden />
     </StatusMark>
   );
 }
 
 function runDuration(run: AutomationRun): string {
-  if (run.status === RUN_GLYPH_STATUS.running) return "in progress";
+  if (run.status === "running") return "in progress";
   const milliseconds = Date.parse(run.ended_at) - Date.parse(run.started_at);
   return Number.isFinite(milliseconds) && milliseconds >= 1000
     ? formatDuration(milliseconds, { units: 1 })

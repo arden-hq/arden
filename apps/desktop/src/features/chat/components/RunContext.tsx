@@ -1,7 +1,6 @@
 import type { RunLocalInstructionSource } from "@arden-hq/protocol/runs";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { fileName } from "@/lib/navigation/fileLocation";
-import { RUN_LOCAL_INSTRUCTION_SOURCE_STATUS } from "@/lib/protocolValues/runs";
 
 export function RunContextDisclosure({
   skills,
@@ -30,9 +29,7 @@ export function RunContextDisclosure({
         {sources.map((source) => (
           <li key={source.path}>
             <span className="break-all">{source.path}</span>
-            {source.status !== RUN_LOCAL_INSTRUCTION_SOURCE_STATUS.loaded && (
-              <span>, {source.status}</span>
-            )}
+            {source.status !== "loaded" && <span>, {source.status}</span>}
           </li>
         ))}
       </ul>

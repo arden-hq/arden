@@ -3,7 +3,6 @@ import type { ComponentType, ReactNode } from "react";
 import { Inbox } from "@/components/icons";
 import clsx from "clsx";
 import "@/components/layout/empty-message.css";
-import { CHIP_SIZE } from "@/components/ui/ChipValues";
 
 type EmptyStateProps = {
   icon?:
@@ -22,7 +21,7 @@ function EmptyState({
   size = "md",
   height
 }: EmptyStateProps) {
-  const sm = size === CHIP_SIZE.sm;
+  const sm = size === "sm";
   return (
     <div
       className="placeholder-layout"

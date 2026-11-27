@@ -1,6 +1,5 @@
-export const ROOT_THEME = { light: "light", dark: "dark" } as const;
-export type RootTheme = (typeof ROOT_THEME)[keyof typeof ROOT_THEME];
+export type RootTheme = "light" | "dark";
 
 export function rootThemeIsDark(): boolean {
-  return document.documentElement.dataset.theme === ROOT_THEME.dark;
+  return document.documentElement.dataset.theme === "dark";
 }

@@ -1,9 +1,5 @@
 import type { CSSProperties } from "react";
-import {
-  measureElement,
-  type ElementMetrics,
-  GAP_STRIP_AXIS
-} from "@/features/inspect/lib/measure";
+import { measureElement, type ElementMetrics } from "@/features/inspect/lib/measure";
 
 type ColorVarStyle = CSSProperties & { "--inspect-color": string; "--inspect-radius": string };
 
@@ -173,7 +169,7 @@ function GapStrips({ metrics }: { metrics: ElementMetrics }) {
           className="inspect-gap-strip"
           style={{ left: g.rect.left, top: g.rect.top, width: g.rect.width, height: g.rect.height }}
         >
-          {(g.axis === GAP_STRIP_AXIS.row ? g.rect.width > 18 : g.rect.height > 14) && (
+          {(g.axis === "row" ? g.rect.width > 18 : g.rect.height > 14) && (
             <span className="inspect-strip-label">{Number(g.size.toFixed(2))}</span>
           )}
         </div>

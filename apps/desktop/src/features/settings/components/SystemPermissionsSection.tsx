@@ -30,7 +30,6 @@ import {
   type SystemPermissionSnapshot
 } from "@/lib/desktop/systemPermissions";
 import { useSubscription } from "@/lib/react/useSubscription";
-import { GUARDED_FOLDER_STATUS, SYSTEM_PERMISSION_STATUS } from "@/lib/desktop/bridgeValues";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 type State =
@@ -47,16 +46,7 @@ const FOLDER_NAMES: Record<GuardedFolderId, string> = {
   downloads: "Downloads"
 };
 
-const MARK = {
-  allowed: "allowed",
-  denied: "denied",
-  notAsked: "notAsked",
-  asking: "asking",
-  off: "off",
-  reopen: "reopen",
-  unknown: "unknown"
-} as const;
-type Mark = (typeof MARK)[keyof typeof MARK];
+type Mark = "allowed" | "denied" | "notAsked" | "asking" | "off" | "reopen" | "unknown";
 const MARKS: Record<Mark, { icon: ArdenIcon; label: string; tone: StatusTone }> = {
   allowed: { icon: CheckCircle2, label: DECISION_WORD.allowed, tone: "ok" },
   denied: { icon: AlertCircle, label: "Not allowed", tone: "warn" },
@@ -71,7 +61,7 @@ function StateMark({ mark }: { mark: Mark }) {
   const { icon: Glyph, label, tone } = MARKS[mark];
   return (
     <StatusMark kind="glyph" tone={tone} label={label}>
-      <Glyph size={ICON.MD} spin={mark === MARK.asking ? "ring" : undefined} aria-hidden />
+      <Glyph size={ICON.MD} spin={mark === "asking" ? "ring" : undefined} aria-hidden />
     </StatusMark>
   );
 }
@@ -115,12 +105,11 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
     );
   };
   const snapshot = state.kind === LOAD_PHASE.ready ? state.value : undefined;
-  const asking =
-    snapshot?.folders.some((folder) => folder.status === GUARDED_FOLDER_STATUS.asking) ?? false;
+  const asking = snapshot?.folders.some((folder) => folder.status === "asking") ?? false;
   const locked = mutation.busy || asking;
   const statusOf = (id: SystemPermissionId) =>
     snapshot?.permissions.find((item) => item.id === id)?.status;
-  const fullDisk = statusOf("fullDiskAccess") === SYSTEM_PERMISSION_STATUS.granted;
+  const fullDisk = statusOf("fullDiskAccess") === "granted";
   const reopening = (id: "fullDiskAccess" | "screenRecording") =>
     snapshot?.reopen.includes(id) ?? false;
 
@@ -150,7 +139,7 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
     state.kind === LOAD_PHASE.ready ? control : <SettingsSkeleton width={90} />;
 
   const folderRows = (snapshot?.folders ?? [])
-    .filter((folder) => folder.status !== GUARDED_FOLDER_STATUS.missing)
+    .filter((folder) => folder.status !== "missing")
     .map((folder) => {
       const title = FOLDER_NAMES[folder.id];
       if (fullDisk)
@@ -163,7 +152,7 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
           />
         );
       switch (folder.status) {
-        case GUARDED_FOLDER_STATUS.granted:
+        case "granted":
           return (
             <SettingsSubRow
               key={folder.id}
@@ -172,7 +161,7 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
               control={settings("files", "Turn off", false)}
             />
           );
-        case GUARDED_FOLDER_STATUS.denied:
+        case "denied":
           return (
             <SettingsSubRow
               key={folder.id}
@@ -181,7 +170,7 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
               control={settings("files", "Turn on", true)}
             />
           );
-        case GUARDED_FOLDER_STATUS.asking:
+        case "asking":
           return (
             <SettingsSubRow
               key={folder.id}
@@ -194,8 +183,8 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
               }
             />
           );
-        case GUARDED_FOLDER_STATUS.notDetermined:
-        case GUARDED_FOLDER_STATUS.missing:
+        case "notDetermined":
+        case "missing":
           return (
             <SettingsSubRow
               key={folder.id}
@@ -218,29 +207,29 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
     });
   const fullDiskRow = (() => {
     switch (statusOf("fullDiskAccess")) {
-      case SYSTEM_PERMISSION_STATUS.granted:
+      case "granted":
         return { mark: "allowed" as const, control: settings("fullDiskAccess", "Turn off", false) };
-      case SYSTEM_PERMISSION_STATUS.denied:
+      case "denied":
         if (reopening("fullDiskAccess")) return { mark: "reopen" as const, control: reopen };
         return { mark: "off" as const, control: settings("fullDiskAccess", "Turn on", false) };
-      case SYSTEM_PERMISSION_STATUS.notDetermined:
-      case SYSTEM_PERMISSION_STATUS.unknown:
-      case SYSTEM_PERMISSION_STATUS.unavailable:
+      case "notDetermined":
+      case "unknown":
+      case "unavailable":
       case undefined:
         return { mark: "unknown" as const, control: settings("fullDiskAccess", "Turn on", false) };
     }
   })();
   const screenRow = (() => {
     switch (statusOf("screenRecording")) {
-      case SYSTEM_PERMISSION_STATUS.granted:
+      case "granted":
         return {
           mark: "allowed" as const,
           control: settings("screenRecording", "Turn off", false)
         };
-      case SYSTEM_PERMISSION_STATUS.denied:
+      case "denied":
         if (reopening("screenRecording")) return { mark: "reopen" as const, control: reopen };
         return { mark: "denied" as const, control: settings("screenRecording", "Turn on", true) };
-      case SYSTEM_PERMISSION_STATUS.notDetermined:
+      case "notDetermined":
         return {
           mark: "notAsked" as const,
           control: (
@@ -254,33 +243,33 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
             </Button>
           )
         };
-      case SYSTEM_PERMISSION_STATUS.unknown:
-      case SYSTEM_PERMISSION_STATUS.unavailable:
+      case "unknown":
+      case "unavailable":
       case undefined:
         return { mark: "unknown" as const, control: settings("screenRecording", "Turn on", false) };
     }
   })();
   const notificationsRow = (() => {
     switch (statusOf("notifications")) {
-      case SYSTEM_PERMISSION_STATUS.granted:
+      case "granted":
         return { mark: "allowed" as const, control: settings("notifications", "Turn off", false) };
-      case SYSTEM_PERMISSION_STATUS.denied:
+      case "denied":
         return { mark: "denied" as const, control: settings("notifications", "Turn on", true) };
-      case SYSTEM_PERMISSION_STATUS.notDetermined:
+      case "notDetermined":
         return { mark: "notAsked" as const, control: settings("notifications", "Turn on", false) };
-      case SYSTEM_PERMISSION_STATUS.unknown:
-      case SYSTEM_PERMISSION_STATUS.unavailable:
+      case "unknown":
+      case "unavailable":
       case undefined:
         return { mark: "unknown" as const, control: settings("notifications", "Turn on", false) };
     }
   })();
   const microphoneRow = (() => {
     switch (statusOf("microphone")) {
-      case SYSTEM_PERMISSION_STATUS.granted:
+      case "granted":
         return { mark: "allowed" as const, control: settings("microphone", "Turn off", false) };
-      case SYSTEM_PERMISSION_STATUS.denied:
+      case "denied":
         return { mark: "denied" as const, control: settings("microphone", "Turn on", true) };
-      case SYSTEM_PERMISSION_STATUS.notDetermined:
+      case "notDetermined":
         return {
           mark: "notAsked" as const,
           control: (
@@ -295,8 +284,8 @@ export function SystemPermissionsSection(): React.JSX.Element | null {
             </Button>
           )
         };
-      case SYSTEM_PERMISSION_STATUS.unknown:
-      case SYSTEM_PERMISSION_STATUS.unavailable:
+      case "unknown":
+      case "unavailable":
       case undefined:
         return { mark: "unknown" as const, control: settings("microphone", "Turn on", false) };
     }

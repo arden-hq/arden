@@ -5,7 +5,6 @@ import path from "node:path";
 import { serveShops } from "./stripe-shop.mjs";
 import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
 import { TOOL_NAME, CHAT_ROLE, SAVE_RESULT, SERVICE_STATUS, DECISION_ANSWER } from "./check-values.mjs"
-import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
 
 const PORT = Number(process.argv[2] ?? 9336);
 const OUT = path.resolve(process.argv[3] ?? mkdtempSync(path.join(tmpdir(), "arden-stripe-")));
@@ -149,7 +148,7 @@ const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
   .catch(() => {
     throw new Error(START_THE_APP_FIRST);
   });
-const appWindowNotShopTab = targets.find((target) => target.type === CDP_TARGET_TYPE.page && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
+const appWindowNotShopTab = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
 if (!appWindowNotShopTab) throw new Error("no app page on the debugging port");
 const socket = new WebSocket(appWindowNotShopTab.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
@@ -251,7 +250,7 @@ const offset = agentLoopRequest.messages.some((message) => (message.tool_calls ?
 const after = (index) => toolResults[index + offset] ?? "";
 
 const stripeAnswerAndPaneStill = async (shop) => {
-  const target = (await responseJson((await fetch(`http://127.0.0.1:${PORT}/json/list`)))).find((item) => item.type === CDP_TARGET_TYPE.page && item.url.startsWith(shop));
+  const target = (await responseJson((await fetch(`http://127.0.0.1:${PORT}/json/list`)))).find((item) => item.type === "page" && item.url.startsWith(shop));
   if (!target) return { text: "(tab not found)" };
   const tab = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => ((tab.onopen = resolve), (tab.onerror = reject)));

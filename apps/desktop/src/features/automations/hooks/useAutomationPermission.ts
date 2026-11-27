@@ -5,7 +5,6 @@ import type { SessionPermission } from "@arden-hq/protocol/permissions";
 import { getSessionPermission, setSessionPermission } from "@/api/permissions";
 import { useMutationState } from "@/hooks/useMutationState";
 import { reportActionFailure } from "@/lib/format/actionFailure";
-import { SESSION_PERMISSION_KIND } from "@/lib/protocolValues/permissions";
 
 export interface AutomationPermission {
   readonly permission: SessionPermission | null;
@@ -39,7 +38,7 @@ export function useAutomationPermission(
   );
 
   const changeMode = async (next: ChatApprovalMode) => {
-    if (!executionId || permission?.kind !== SESSION_PERMISSION_KIND.chat || mutation.busy) return;
+    if (!executionId || permission?.kind !== "chat" || mutation.busy) return;
     setLoaded({ chat: executionId, permission: { ...permission, approval_mode: next } });
     await mutation.run(
       async () => {

@@ -4,12 +4,6 @@ import { decodeJsonText } from "@/lib/data/jsonText";
 const MAX_EVENT_CHARS = 10 * 1024 * 1024;
 const LINE_BREAK = /\r\n|\r|\n/g;
 const CARRIAGE_RETURN = "\r";
-type SseField = "data" | "event" | "id";
-const SSE_FIELD: { readonly [Field in SseField]: Field } = {
-  data: "data",
-  event: "event",
-  id: "id"
-};
 
 export interface ServerEventParser {
   readonly push: (chunk: Uint8Array) => ReadonlyArray<unknown>;
@@ -78,13 +72,13 @@ export function createServerEventParser({
     const value =
       colon < 0 ? "" : text.slice(text.charCodeAt(colon + 1) === 32 ? colon + 2 : colon + 1);
     switch (field) {
-      case SSE_FIELD.data:
+      case "data":
         data = data === undefined ? value : `${data}\n${value}`;
         return;
-      case SSE_FIELD.event:
+      case "event":
         eventName = value;
         return;
-      case SSE_FIELD.id:
+      case "id":
         if (!value.includes("\u0000")) lastEventId = value;
         return;
     }

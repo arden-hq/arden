@@ -1,5 +1,5 @@
 import type { BrowserWindow, IpcMain } from "electron";
-import { UPDATE_STATE_KIND, type AutoUpdaterController, type UpdateState } from "./auto-updater.ts";
+import { type AutoUpdaterController, type UpdateState } from "./auto-updater.ts";
 import { defineHandlers, ipcContract as ipc } from "./ipc-contract.cjs";
 import type { TrustPolicies } from "./ipc-contract-types.cjs";
 import type { ReleaseNotes, UpdateNotes } from "./release-notes.cjs";
@@ -36,7 +36,7 @@ interface UpdateStatus {
 
 function updateView(state: UpdateState | undefined): UpdateView {
   if (state === undefined) return { kind: "disabled" };
-  if (state.kind === UPDATE_STATE_KIND.error) return { kind: "error", manual: state.manual };
+  if (state.kind === "error") return { kind: "error", manual: state.manual };
   return state;
 }
 

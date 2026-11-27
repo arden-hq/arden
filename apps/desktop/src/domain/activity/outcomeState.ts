@@ -3,7 +3,7 @@ import { activityItemStatus, agentTaskStatus } from "@/domain/activity/agent";
 import type { ActivityItem } from "@/stores";
 import { parseCallArgs } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
-import { REPORT_TOOL_EVENT, TOOL_DISPLAY_ROW } from "@/lib/protocolValues/tools";
+import { TOOL_DISPLAY_ROW } from "@arden-hq/protocol/tools";
 import { ACTIVITY_ITEM_STATUS, ACTIVITY_ITEM_TASK_STATUS } from "@/stores/activity-types";
 
 export const OUTCOME_LABEL = {
@@ -45,5 +45,5 @@ export function activityOutcomeState(
 
 function isBlockedReport(item: ActivityItem): boolean {
   if (toolDisplay(item.kind).row !== TOOL_DISPLAY_ROW.report || item.args === null) return false;
-  return parseCallArgs(item.args ?? undefined)?.event === REPORT_TOOL_EVENT.blocked;
+  return parseCallArgs(item.args ?? undefined)?.event === "blocked";
 }

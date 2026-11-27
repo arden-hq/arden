@@ -1,11 +1,8 @@
-import type { ValueTable } from "@/lib/valueTable";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 
-export const MARKDOWN_VIEW = { skill: "skill", file: "file" } as const;
-
 export type MarkdownViewState = { title: string; content: string } & (
-  | { kind: typeof MARKDOWN_VIEW.skill; subtitle: string }
-  | { kind: typeof MARKDOWN_VIEW.file; path: string }
+  | { kind: "skill"; subtitle: string }
+  | { kind: "file"; path: string }
 );
 
 export interface WorkPeekState {
@@ -43,11 +40,3 @@ export type ChildChatDraftState =
       readonly submittedText: string;
       readonly approvalMode: ChatApprovalMode;
     });
-
-export const CHILD_CHAT_PHASE: ValueTable<ChildChatDraftState["phase"]> = {
-  open: "open",
-  retry: "retry",
-  closing: "closing",
-  editing: "editing",
-  sending: "sending"
-};

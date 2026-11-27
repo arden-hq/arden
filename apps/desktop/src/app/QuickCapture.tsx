@@ -40,10 +40,8 @@ import { useReduceMotionPref } from "@/hooks/useReduceMotion";
 import { loadPrefs } from "@/stores/prefs";
 import { chatName, isConversationSession } from "@/domain/chat/sessionPresentation";
 import { useSubscription } from "@/lib/react/useSubscription";
-import { KEY } from "@/lib/dom/keys";
 
-const PHASE = { compose: "compose", exitSubmit: "exit-submit", exitCancel: "exit-cancel" } as const;
-type Phase = (typeof PHASE)[keyof typeof PHASE];
+type Phase = "compose" | "exit-submit" | "exit-cancel";
 
 const MAX_PICKER_SESSIONS = 6;
 const PANEL_FOCUS_RACE_RETRY_FRAMES = 60;
@@ -124,7 +122,7 @@ export function QuickCapture(): React.JSX.Element {
 
   const onSubmit = useCallback(async () => {
     const trimmed = text.trim();
-    if (!trimmed || phase !== PHASE.compose || submitting) return;
+    if (!trimmed || phase !== "compose" || submitting) return;
     const candidateClientId = crypto.randomUUID();
     const deliver = async () => {
       let sessionId = target?.session_id ?? retrySessionIdRef.current;
@@ -156,7 +154,7 @@ export function QuickCapture(): React.JSX.Element {
   }, [text, target, phase, submitting, runSend]);
 
   const onClose = useCallback(() => {
-    if (phase !== PHASE.compose || submitting) return;
+    if (phase !== "compose" || submitting) return;
     if (pickerOpen) {
       closePicker();
       return;
@@ -185,7 +183,7 @@ export function QuickCapture(): React.JSX.Element {
   );
 
   const onCardAnimationComplete = useCallback(() => {
-    if (phase === PHASE.compose) return;
+    if (phase === "compose") return;
     setText("");
     setTarget(null);
     retrySessionIdRef.current = null;
@@ -193,7 +191,7 @@ export function QuickCapture(): React.JSX.Element {
     void quickCaptureBridge().close();
   }, [phase]);
 
-  const exiting = phase !== PHASE.compose;
+  const exiting = phase !== "compose";
 
   return (
     <MotionPolicy>
@@ -245,19 +243,19 @@ export function QuickCapture(): React.JSX.Element {
                     clearDeliveryError();
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === KEY.tab && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                    if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
                       e.preventDefault();
                       if (pickerOpen) closePicker();
                       else openPicker();
                       return;
                     }
-                    if (pickerOpen && (e.key === KEY.arrowDown || e.key === KEY.arrowUp)) {
+                    if (pickerOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                       e.preventDefault();
-                      const delta = e.key === KEY.arrowDown ? 1 : -1;
+                      const delta = e.key === "ArrowDown" ? 1 : -1;
                       setPickerIndex((index) => (index + delta + items.length) % items.length);
                       return;
                     }
-                    if (e.key !== KEY.enter) return;
+                    if (e.key !== "Enter") return;
                     if (e.shiftKey && !e.metaKey && !e.ctrlKey) return;
                     e.preventDefault();
                     if (!pickerOpen) {

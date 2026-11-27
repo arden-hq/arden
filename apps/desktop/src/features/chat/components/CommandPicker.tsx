@@ -23,8 +23,7 @@ import {
   mentionEntries,
   useChatTargetList,
   useCommandList,
-  type CommandEntry,
-  COMMAND_ENTRY_KIND
+  type CommandEntry
 } from "@/features/chat/lib/commands";
 import { PickerRow } from "@/components/ui/PickerRow";
 import {
@@ -36,10 +35,8 @@ import {
 } from "@/components/layout/ComposerPickerLayout";
 import { quoted } from "@arden-hq/std/count";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useAfterLayout } from "@/lib/react/observeLayout";
-import { ENTITY_REFERENCE_KIND } from "@/lib/navigation/entityReferences";
 import { MENTION_TRIGGER } from "@/features/chat/lib/composerHelpers";
 
 const BUILTIN_ICONS: Record<string, ArdenIcon> = {
@@ -54,12 +51,12 @@ const BUILTIN_ICONS: Record<string, ArdenIcon> = {
 };
 
 function iconFor(entry: CommandEntry): ArdenIcon {
-  if (entry.kind === COMMAND_ENTRY_KIND.reference && entry.reference)
+  if (entry.kind === "reference" && entry.reference)
     return DESTINATION_ICONS[
       (parseAppDestinationHref(entry.reference.href) ?? { kind: "home" }).kind
     ];
-  if (entry.kind === COMMAND_ENTRY_KIND.builtin) return BUILTIN_ICONS[entry.name] ?? HelpCircle;
-  if (entry.kind === COMMAND_ENTRY_KIND.chat) return MessageCircle;
+  if (entry.kind === "builtin") return BUILTIN_ICONS[entry.name] ?? HelpCircle;
+  if (entry.kind === "chat") return MessageCircle;
   return Sparkles;
 }
 
@@ -91,13 +88,11 @@ export function CommandPicker({
     if (trigger === MENTION_TRIGGER.entity)
       return mentionEntries(
         referenceTargets,
-        filterCommands(all, query).filter((entry) => entry.kind === COMMAND_ENTRY_KIND.skill),
+        filterCommands(all, query).filter((entry) => entry.kind === "skill"),
         chatTargets
       );
     const matches = filterCommands(all, query);
-    return skillsOnly
-      ? matches.filter((entry) => entry.kind === COMMAND_ENTRY_KIND.skill)
-      : matches;
+    return skillsOnly ? matches.filter((entry) => entry.kind === "skill") : matches;
   }, [all, referenceTargets, chatTargets, query, skillsOnly, trigger]);
   const containerRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -109,22 +104,18 @@ export function CommandPicker({
       entries: filtered.filter(keep)
     });
     const isPlace = (entry: CommandEntry) =>
-      entry.kind === COMMAND_ENTRY_KIND.reference &&
-      entry.reference?.kind === ENTITY_REFERENCE_KIND.place;
+      entry.kind === "reference" && entry.reference?.kind === "place";
     const list =
       trigger === MENTION_TRIGGER.entity
         ? [
-            cut(
-              "References",
-              (entry) => entry.kind === COMMAND_ENTRY_KIND.reference && !isPlace(entry)
-            ),
-            cut("Skills", (entry) => entry.kind === COMMAND_ENTRY_KIND.skill),
+            cut("References", (entry) => entry.kind === "reference" && !isPlace(entry)),
+            cut("Skills", (entry) => entry.kind === "skill"),
             cut("Places", isPlace),
-            cut("Chats", (entry) => entry.kind === COMMAND_ENTRY_KIND.chat)
+            cut("Chats", (entry) => entry.kind === "chat")
           ]
         : [
-            cut("Commands", (entry) => entry.kind === COMMAND_ENTRY_KIND.builtin),
-            cut("Skills", (entry) => entry.kind === COMMAND_ENTRY_KIND.skill)
+            cut("Commands", (entry) => entry.kind === "builtin"),
+            cut("Skills", (entry) => entry.kind === "skill")
           ];
     let startIndex = 0;
     return list
@@ -156,7 +147,7 @@ export function CommandPicker({
 
   return (
     <ComposerPickerLayout ref={rootRef}>
-      <EdgeScroll ref={containerRef} look={EDGE_SCROLL_LOOK.picker}>
+      <EdgeScroll ref={containerRef} look="picker">
         {sections.map((section) => (
           <Section
             key={section.title}
@@ -213,8 +204,7 @@ function Section({
             quiet
             lead={<Icon size={ICON.XS} />}
           >
-            {entry.kind === COMMAND_ENTRY_KIND.chat ||
-            entry.kind === COMMAND_ENTRY_KIND.reference ? (
+            {entry.kind === "chat" || entry.kind === "reference" ? (
               <span className="text-sm font-medium text-ink truncate min-w-0">{entry.name}</span>
             ) : (
               <span className="font-mono text-sm font-medium text-ink shrink-0">/{entry.name}</span>
@@ -250,8 +240,8 @@ export function PickerFooter({ action }: { action: string }): React.JSX.Element 
 }
 
 function entryKey(entry: CommandEntry): string | undefined {
-  if (entry.kind === COMMAND_ENTRY_KIND.reference) return entry.reference?.href;
-  if (entry.kind === COMMAND_ENTRY_KIND.chat) return `chat:${entry.session?.session_id}`;
+  if (entry.kind === "reference") return entry.reference?.href;
+  if (entry.kind === "chat") return `chat:${entry.session?.session_id}`;
   return `${entry.kind}:${entry.name}`;
 }
 

@@ -25,7 +25,6 @@ import { extractText } from "@/lib/markdown/nodeText";
 import { isLongCell, isWholeToken } from "@/lib/table/longCell";
 import { tableCsv, tableMarkdown, type TableText } from "@/lib/markdown/tableText";
 import { ICON } from "@/lib/theme/icons";
-import { HAST_TAG } from "@/lib/markdown/hastTags";
 
 const WideTableContext = createContext(false);
 
@@ -229,8 +228,8 @@ function readTable(children: ReactNode): {
   const sections = Children.toArray(children).filter(isValidElement) as React.ReactElement<{
     children?: ReactNode;
   }>[];
-  const thead = sections.find((node) => node.type === HAST_TAG.thead);
-  const tbody = sections.find((node) => node.type === HAST_TAG.tbody);
+  const thead = sections.find((node) => node.type === "thead");
+  const tbody = sections.find((node) => node.type === "tbody");
   if (thead === undefined || tbody === undefined || sections.length !== 2) return null;
   const headRows = Children.toArray(thead.props.children).filter(
     isValidElement

@@ -1,47 +1,46 @@
-import { HTML_TAG } from "@/lib/dom/htmlTags";
 const MAX_HTML_LENGTH = 200_000;
 const STRUCTURE = "a[href], ul, ol, h1, h2, h3, h4, h5, h6, pre, table, blockquote";
 const SKIPPED: ReadonlySet<string> = new Set([
-  HTML_TAG.script,
-  HTML_TAG.style,
-  HTML_TAG.meta,
-  HTML_TAG.link,
-  HTML_TAG.head,
-  HTML_TAG.title,
-  HTML_TAG.noscript,
-  HTML_TAG.template
+  "SCRIPT",
+  "STYLE",
+  "META",
+  "LINK",
+  "HEAD",
+  "TITLE",
+  "NOSCRIPT",
+  "TEMPLATE"
 ]);
 const BLOCKS: ReadonlySet<string> = new Set([
-  HTML_TAG.address,
-  HTML_TAG.article,
-  HTML_TAG.aside,
-  HTML_TAG.blockquote,
-  HTML_TAG.dd,
-  HTML_TAG.details,
-  HTML_TAG.div,
-  HTML_TAG.dl,
-  HTML_TAG.dt,
-  HTML_TAG.figcaption,
-  HTML_TAG.figure,
-  HTML_TAG.footer,
-  HTML_TAG.h1,
-  HTML_TAG.h2,
-  HTML_TAG.h3,
-  HTML_TAG.h4,
-  HTML_TAG.h5,
-  HTML_TAG.h6,
-  HTML_TAG.header,
-  HTML_TAG.hr,
-  HTML_TAG.li,
-  HTML_TAG.main,
-  HTML_TAG.nav,
-  HTML_TAG.ol,
-  HTML_TAG.p,
-  HTML_TAG.pre,
-  HTML_TAG.section,
-  HTML_TAG.summary,
-  HTML_TAG.table,
-  HTML_TAG.ul
+  "ADDRESS",
+  "ARTICLE",
+  "ASIDE",
+  "BLOCKQUOTE",
+  "DD",
+  "DETAILS",
+  "DIV",
+  "DL",
+  "DT",
+  "FIGCAPTION",
+  "FIGURE",
+  "FOOTER",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "HEADER",
+  "HR",
+  "LI",
+  "MAIN",
+  "NAV",
+  "OL",
+  "P",
+  "PRE",
+  "SECTION",
+  "SUMMARY",
+  "TABLE",
+  "UL"
 ]);
 
 export function clipboardMarkdown(data: DataTransfer): string | undefined {
@@ -78,18 +77,18 @@ function block(el: HTMLElement): string[] {
     return text.length === 0 ? [] : [`${"#".repeat(Number(heading[1]))} ${text}`];
   }
   switch (el.tagName) {
-    case HTML_TAG.ul:
-    case HTML_TAG.ol: {
+    case "UL":
+    case "OL": {
       const items = list(el);
       return items.length === 0 ? [] : [items];
     }
-    case HTML_TAG.pre:
+    case "PRE":
       return [fence(el)];
-    case HTML_TAG.blockquote:
+    case "BLOCKQUOTE":
       return quoteBlock(blocksIn(el).join("\n\n"));
-    case HTML_TAG.table:
+    case "TABLE":
       return table(el);
-    case HTML_TAG.hr:
+    case "HR":
       return ["---"];
     default:
       return blocksIn(el);
@@ -101,23 +100,23 @@ function inline(node: Node): string {
   if (!(node instanceof HTMLElement) || SKIPPED.has(node.tagName)) return "";
   const inner = () => [...node.childNodes].map(inline).join("");
   switch (node.tagName) {
-    case HTML_TAG.br:
+    case "BR":
       return "\n";
-    case HTML_TAG.a:
+    case "A":
       return link(inner().trim(), node.getAttribute("href") ?? "");
-    case HTML_TAG.b:
-    case HTML_TAG.strong:
+    case "B":
+    case "STRONG":
       return /^(normal|400)$/.test(node.style.fontWeight) ? inner() : marked(inner(), "**");
-    case HTML_TAG.i:
-    case HTML_TAG.em:
+    case "I":
+    case "EM":
       return marked(inner(), "*");
-    case HTML_TAG.s:
-    case HTML_TAG.del:
-    case HTML_TAG.strike:
+    case "S":
+    case "DEL":
+    case "STRIKE":
       return marked(inner(), "~~");
-    case HTML_TAG.code:
+    case "CODE":
       return marked(node.textContent, "`");
-    case HTML_TAG.img:
+    case "IMG":
       return image(node.getAttribute("alt") ?? "", node.getAttribute("src") ?? "");
     default:
       return inner();
@@ -152,12 +151,12 @@ function oneLine(el: HTMLElement): string {
 }
 
 function list(el: HTMLElement): string {
-  const ordered = el.tagName === HTML_TAG.ol;
+  const ordered = el.tagName === "OL";
   const lines: string[] = [];
   let number = Number(el.getAttribute("start") ?? "1") || 1;
   for (const item of el.children) {
     if (!(item instanceof HTMLElement)) continue;
-    if (item.tagName === HTML_TAG.ul || item.tagName === HTML_TAG.ol) {
+    if (item.tagName === "UL" || item.tagName === "OL") {
       lines.push(...indented(list(item), "  "));
       continue;
     }
@@ -186,7 +185,7 @@ function itemParts(item: HTMLElement): string[] {
       continue;
     }
     flush();
-    if (child.tagName === HTML_TAG.ul || child.tagName === HTML_TAG.ol) {
+    if (child.tagName === "UL" || child.tagName === "OL") {
       if (parts.length === 0) parts.push("");
       parts.push(list(child));
     } else parts.push(...block(child));

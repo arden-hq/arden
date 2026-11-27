@@ -1,4 +1,3 @@
-import { RESULT_SUMMARY_STATE } from "@/lib/protocolValues/states";
 import { useState, type ReactNode } from "react";
 import type { SpaceTaskResult } from "@arden-hq/protocol/spaces/work";
 import { Disclosure } from "@/components/ui/Disclosure";
@@ -6,12 +5,11 @@ import { Markdown } from "@/components/ui/Markdown";
 import { WikiLinks } from "@/components/domain/WikiLinks";
 import { useTaskResultRead, type TaskResultSurface } from "@/hooks/useTaskResultRead";
 import { InlineError } from "@/components/ui/InlineError";
-import { SPACE_TASK_RESULT_KIND } from "@/lib/protocolValues/spaces";
 
 function taskResultSummary(result: SpaceTaskResult): string | null {
   return (
-    (result.summary.kind === RESULT_SUMMARY_STATE.summary ? result.summary.text : null) ??
-    (result.source.kind === SPACE_TASK_RESULT_KIND.attempt ? result.text : null)
+    (result.summary.kind === "summary" ? result.summary.text : null) ??
+    (result.source.kind === "attempt" ? result.text : null)
   );
 }
 

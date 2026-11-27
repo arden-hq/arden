@@ -9,7 +9,6 @@ import { ICON } from "@/lib/theme/icons";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { FieldGroup } from "@/components/ui/FieldGroup";
 import "@/components/layout/field-controls.css";
-import { KEY } from "@/lib/dom/keys";
 
 interface SelectOption<T extends string> {
   value: T;
@@ -30,8 +29,7 @@ interface SelectProps<T extends string> {
   appearance?: SelectPropsAppearance;
 }
 
-const SELECT_PROPS_APPEARANCE = { field: "field", sentenceWord: "sentence-word" } as const;
-type SelectPropsAppearance = (typeof SELECT_PROPS_APPEARANCE)[keyof typeof SELECT_PROPS_APPEARANCE];
+type SelectPropsAppearance = "field" | "sentence-word";
 
 export function Select<T extends string>({
   value,
@@ -77,10 +75,7 @@ export function Select<T extends string>({
   const onTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (
       !open &&
-      (e.key === KEY.arrowDown ||
-        e.key === KEY.arrowUp ||
-        e.key === KEY.enter ||
-        e.key === KEY.space)
+      (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ")
     ) {
       e.preventDefault();
       setOpen(true);
@@ -100,19 +95,19 @@ export function Select<T extends string>({
     );
     const idx = current === -1 ? 0 : current;
 
-    if (e.key === KEY.arrowDown) {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
       focusOption((idx + 1) % count);
-    } else if (e.key === KEY.arrowUp) {
+    } else if (e.key === "ArrowUp") {
       e.preventDefault();
       focusOption((idx - 1 + count) % count);
-    } else if (e.key === KEY.home) {
+    } else if (e.key === "Home") {
       e.preventDefault();
       focusOption(0);
-    } else if (e.key === KEY.end) {
+    } else if (e.key === "End") {
       e.preventDefault();
       focusOption(count - 1);
-    } else if (e.key === KEY.enter || e.key === KEY.space) {
+    } else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       const option = options[current];
       if (option !== undefined) select(option.value);
@@ -161,7 +156,7 @@ export function Select<T extends string>({
 
   return (
     <>
-      {label === undefined || appearance !== SELECT_PROPS_APPEARANCE.field ? (
+      {label === undefined || appearance !== "field" ? (
         trigger()
       ) : (
         <FieldGroup kind="input" size={size} appearance="field" label={label}>

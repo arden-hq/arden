@@ -9,14 +9,12 @@ import {
   type WikiPage,
   type WikiPageSummary
 } from "@/api/wiki";
-import { DOM_EXCEPTION_NAME } from "@/lib/dom/domErrors";
 import { frontmatterValue, parseMarkdownFile, type Frontmatter } from "@/lib/markdown/frontmatter";
 import {
   type MemoryArtifactDetailResponse,
   type MemoryArtifactSummariesResponse,
   type MemoryArtifactSummary
 } from "@/api/memoryArtifactTypes";
-import { WIKI_RESOURCE_STATE } from "@/lib/protocolValues/wiki";
 
 let inFlightPages: Promise<WikiPageSummary[]> | null = null;
 
@@ -73,7 +71,7 @@ function artifactSummary(page: WikiPageSummary): MemoryArtifactSummary {
     snippet: wikiExcerptText(page.excerpt),
     summary,
     revision: page.version,
-    editable: page.resourceState === WIKI_RESOURCE_STATE.active,
+    editable: page.resourceState === "active",
     updatedAt: wikiMomentAt(page.updated),
     createdAt: wikiMomentAt(page.created),
     pageId: page.pageId,
@@ -117,8 +115,7 @@ export async function loadPages(signal?: AbortSignal): Promise<WikiPageSummary[]
   const pending = inFlightPages;
   if (signal === undefined) return pending;
   return new Promise<WikiPageSummary[]>((resolve, reject) => {
-    const onAbort = () =>
-      reject(signal.reason ?? new DOMException("Aborted", DOM_EXCEPTION_NAME.abortError));
+    const onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
     signal.addEventListener("abort", onAbort, { once: true });
     pending.then(
       (pages) => {

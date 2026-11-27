@@ -3,8 +3,6 @@ const { targetMiss } = require("./browser-targets.cjs");
 const { cardPlaces, frameDecision } = require("./vault-card-pay.cjs");
 const { isOneOf, isRecord } = require("./unknown.cjs");
 const { onLeavingPage } = require("./leaving-page.cjs");
-const { TAB_OWNER } = require("./browser-tab-values.cjs");
-const { CDP_METHOD } = require("./cdp-values.cjs");
 const {
   FIELD_KIND,
   checkFocus,
@@ -192,7 +190,7 @@ async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
     await pointAt(adapter, tab, "click", nodeRef, signal);
     const own = ownDebugger(tab);
     if (!own) throw refuse("unavailable");
-    if (tab.ownership !== TAB_OWNER.agent) throw refuse("user");
+    if (tab.ownership !== "agent") throw refuse("user");
     const located = await locateCardField(own.contents, own.debuggerApi, shop, grant.allowedFrames);
     if (located.kind === LOCATED_KIND.refused) throw located.error;
     const facts = located.focus.facts;
@@ -295,7 +293,7 @@ async function typeCardField({
   left,
   onKeystroke
 }) {
-  if (tab.ownership !== TAB_OWNER.agent) throw refuse("user");
+  if (tab.ownership !== "agent") throw refuse("user");
   const found = await findKept(tab, kept);
   if (found === undefined) throw refuse("moved");
   const { own } = found;
@@ -317,7 +315,7 @@ async function typeCardField({
   };
   if ((await stillThere()) === undefined) throw refuse("moved");
   if (!cardPlaces(grant, [kept]).ok) throw refuse("place");
-  if (tab.ownership !== TAB_OWNER.agent) throw refuse("user");
+  if (tab.ownership !== "agent") throw refuse("user");
   try {
     await beforeTyping();
   } catch {
@@ -330,7 +328,7 @@ async function typeCardField({
   onKeystroke();
   let typed = false;
   try {
-    await own.debuggerApi.sendCommand(CDP_METHOD.insertText, { text }, again.session);
+    await own.debuggerApi.sendCommand("Input.insertText", { text }, again.session);
     typed = true;
   } catch {}
   const landed =
@@ -347,7 +345,7 @@ async function typeCardField({
  */
 async function clickPay(tab, pay, left) {
   const found = await findKept(tab, pay);
-  if (found === undefined || tab.ownership !== TAB_OWNER.agent || left() || !(await found.click()))
+  if (found === undefined || tab.ownership !== "agent" || left() || !(await found.click()))
     throw unconfirmed();
 }
 
