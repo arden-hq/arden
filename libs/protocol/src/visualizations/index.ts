@@ -1,10 +1,3 @@
-import { projectedDecoderFor } from "../common/boundary.js"
-import {
-  VisualizationListResponseSchema,
-  VisualizationManifestResponseSchema,
-  toVisualizationManifest
-} from "./schema.js"
-
 export {
   ARTIFACT_OPERATION,
   ARTIFACT_PRODUCER,
@@ -16,16 +9,3 @@ export {
   type VisualizationLibrary,
   type VisualizationManifest
 } from "./schema.js"
-
-export const visualizationDecoders = {
-  manifest: projectedDecoderFor(
-    VisualizationManifestResponseSchema,
-    toVisualizationManifest,
-    "Invalid visualization manifest"
-  ),
-  list: projectedDecoderFor(
-    VisualizationListResponseSchema,
-    (manifests) => manifests.map(toVisualizationManifest),
-    "Invalid visualization list"
-  )
-} as const

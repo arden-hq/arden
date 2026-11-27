@@ -1,5 +1,5 @@
 import type { ModelProvider } from "@arden-hq/loop"
-import type { ChatAcknowledgement } from "@arden-hq/protocol/chat"
+import type { ChatAcknowledgementReceipt } from "./message-shape.js"
 import { RUN_EXECUTION } from "@arden-hq/protocol/daemon"
 import { randomUUID } from "node:crypto"
 import {
@@ -563,7 +563,7 @@ export const makeResolveTool = ({
                 .pipe(Effect.mapError(mapWriteError))
               if (claimed !== null) yield* launch(claimed)
             }
-            return { status: "ok" } satisfies ChatAcknowledgement
+            return { status: "ok" } satisfies ChatAcknowledgementReceipt
           })
         )
       })

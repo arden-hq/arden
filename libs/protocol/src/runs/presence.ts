@@ -6,4 +6,3 @@ export const OwnerPresenceInputSchema = Schema.Struct({
   active: Schema.Boolean
 })
 export type OwnerPresenceInput = typeof OwnerPresenceInputSchema.Type
-export const OwnerPresenceResponseSchema = Schema.Struct({ ok: Schema.Literal(true) })

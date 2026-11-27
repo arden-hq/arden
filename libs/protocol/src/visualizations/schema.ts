@@ -1,5 +1,4 @@
 import { Schema } from "effect"
-import type { Mapped } from "../common/json.js"
 import { NonNegativeIntSchema } from "../common/schema.js"
 
 export const VISUALIZATION_RUNTIME_VERSION = 2 as const
@@ -61,36 +60,4 @@ export const VisualizationManifestResponseSchema = Schema.Union([
   })
 ])
 
-export const VisualizationListResponseSchema = Schema.Array(VisualizationManifestResponseSchema)
-
-const producerOf = (producer: (typeof VisualizationManifestResponseSchema.Type)["producer"]) => {
-  if (producer.kind === ARTIFACT_PRODUCER.unrecorded) return producer
-  if (producer.kind === ARTIFACT_PRODUCER.run)
-    return { kind: producer.kind, runId: producer.run_id }
-  return { kind: producer.kind, runId: producer.run_id, turnId: producer.turn_id }
-}
-
-const mapVisualizationManifest = (manifest: typeof VisualizationManifestResponseSchema.Type) => {
-  const facts = {
-    runtimeVersion: manifest.runtime_version,
-    libraries: manifest.libraries,
-    ref: manifest.ref,
-    title: manifest.title,
-    summary: manifest.summary,
-    mode: manifest.mode,
-    mediaType: manifest.media_type,
-    byteLength: manifest.byte_length,
-    createdAt: manifest.created_at,
-    producer: producerOf(manifest.producer),
-    operation: manifest.operation,
-    role: manifest.role
-  }
-  return manifest.kind === VISUALIZATION_KIND.file
-    ? { ...facts, kind: manifest.kind, filename: manifest.filename }
-    : { ...facts, kind: manifest.kind }
-}
-export type VisualizationManifest = Mapped<typeof mapVisualizationManifest>
-
-export const toVisualizationManifest = (
-  manifest: typeof VisualizationManifestResponseSchema.Type
-): VisualizationManifest => mapVisualizationManifest(manifest)
+export type VisualizationManifest = typeof VisualizationManifestResponseSchema.Type

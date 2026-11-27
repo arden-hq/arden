@@ -1,12 +1,10 @@
 import { decoderFor } from "../common/boundary.js"
-import { MobileConversationSchema, MobileSpacesSchema, MobileHomeSchema } from "./schema.js"
+import { MobileSpacesSchema } from "./schema.js"
 
 export * from "./schema.js"
 
 export const mobileDecoders = {
-  home: decoderFor(MobileHomeSchema, "Invalid phone Home"),
-  spaces: decoderFor(MobileSpacesSchema, "Invalid phone Spaces"),
-  conversation: decoderFor(MobileConversationSchema, "Invalid phone conversation")
+  spaces: decoderFor(MobileSpacesSchema, "Invalid phone Spaces")
 } as const
 
 export const mobileRoutes = {

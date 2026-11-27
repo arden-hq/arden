@@ -1,6 +1,3 @@
-import { decoderFor } from "../common/boundary.js"
-import { CliToolsReportSchema } from "./schema.js"
-
 export {
   CLI_TOOL_LOGIN,
   CLI_TOOL_SIGN_IN,
@@ -14,10 +11,6 @@ export {
   type CliToolsPathSource,
   type CliToolsReport
 } from "./schema.js"
-
-export const cliToolDecoders = {
-  report: decoderFor(CliToolsReportSchema, "Invalid command-line tools response")
-} as const
 
 export const cliToolRoutes = {
   list: "/cli-tools",

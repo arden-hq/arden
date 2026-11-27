@@ -1,33 +1,13 @@
-import { routeFor, strictDecoderFor, strictEncoderFor } from "../common/boundary.js"
+import { routeFor, strictEncoderFor } from "../common/boundary.js"
 import {
   MarketplaceSkillInstallInputSchema,
-  MarketplaceSkillListResponseSchema,
   MarketplaceSkillSearchTextSchema,
   SetSkillEnabledInputSchema,
   SKILL_NAME_PATTERN,
-  SkillContentSchema,
-  SkillInstallReceiptSchema,
-  SkillListResponseSchema,
-  SkillNameSchema,
-  SkillRemoveReceiptSchema,
-  SkillSchema,
-  SkillToggleReceiptSchema
+  SkillNameSchema
 } from "./schema.js"
 
 export * from "./schema.js"
-
-export const skillDecoders = {
-  list: strictDecoderFor(SkillListResponseSchema, "Invalid skill list"),
-  skill: strictDecoderFor(SkillSchema, "Invalid skill"),
-  marketplace: strictDecoderFor(
-    MarketplaceSkillListResponseSchema,
-    "Invalid skill marketplace response"
-  ),
-  content: strictDecoderFor(SkillContentSchema, "Invalid skill content"),
-  installed: strictDecoderFor(SkillInstallReceiptSchema, "Invalid skill install response"),
-  toggled: strictDecoderFor(SkillToggleReceiptSchema, "Invalid skill toggle response"),
-  removed: strictDecoderFor(SkillRemoveReceiptSchema, "Invalid skill removal response")
-} as const
 
 const encodeInstall = strictEncoderFor(
   MarketplaceSkillInstallInputSchema,

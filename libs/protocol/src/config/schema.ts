@@ -1,10 +1,8 @@
-import { withExtras } from "../common/schema.js"
 import {
   mapSettings,
   ModelSettingsPatchRequestSchema,
-  modelSettingsConsistency,
-  modelSettingsResponseFields,
-  type ModelSettingsResponse
+  type ModelSettingsResponse,
+  type ModelSettingsWire
 } from "../models/schema.js"
 
 export type ConfigSettings = {
@@ -13,10 +11,6 @@ export type ConfigSettings = {
 
 export const ConfigPatchRequestSchema = ModelSettingsPatchRequestSchema
 
-export const ConfigResponseSchema = withExtras(modelSettingsResponseFields).check(
-  modelSettingsConsistency
-)
-
-export const toConfigSettings = (config: typeof ConfigResponseSchema.Type): ConfigSettings => ({
+export const toConfigSettings = (config: ModelSettingsWire): ConfigSettings => ({
   models: mapSettings(config)
 })

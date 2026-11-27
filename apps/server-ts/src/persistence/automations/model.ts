@@ -45,6 +45,16 @@ export type SystemTriggerScope = (typeof SYSTEM_TRIGGER_SCOPE)[keyof typeof SYST
 export const TRIGGERS_SOURCE = { manual: "manual" } as const
 export type TriggersSource = (typeof TRIGGERS_SOURCE)[keyof typeof TRIGGERS_SOURCE]
 
+export const ITEM_EVENTS = [
+  "email.received",
+  "github.received",
+  "calendar.changed"
+] as const satisfies ReadonlyArray<AutomationEventType>
+export type ItemEventType = (typeof ITEM_EVENTS)[number]
+
+export const isItemEventType = (value: string): value is ItemEventType =>
+  ITEM_EVENTS.some((type) => type === value)
+
 export interface SystemAutomationSpec {
   readonly automationId: AutomationId
   readonly name: string

@@ -218,10 +218,10 @@ export const RunQuestionSchema = Schema.Struct({
   )
 )
 
-export const RunQuestionListSchema = Schema.Struct({
-  questions: Schema.Array(RunQuestionSchema),
-  next: RunCursorPageNextSchema
-})
+export interface RunQuestionList {
+  readonly questions: ReadonlyArray<RunQuestion>
+  readonly next: typeof RunCursorPageNextSchema.Type
+}
 export const ResolveRunQuestionInputSchema = Schema.Struct({
   client_id: identity,
   answer: Schema.Union([
@@ -277,7 +277,6 @@ export const answerWords = (said: AnswerSaid): string =>
 
 export type RunQuestion = typeof RunQuestionSchema.Type
 export type RunQuestionAnswerValue = RunQuestionAnswer
-export type RunQuestionList = typeof RunQuestionListSchema.Type
 export type ResolveRunQuestionInput = typeof ResolveRunQuestionInputSchema.Type
 
 export const settledQuestionDrawn = (

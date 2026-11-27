@@ -168,6 +168,7 @@ export const CommunicationEnvelopeSchema = Schema.Union([
   })
 ]).pipe(Schema.toTaggedUnion("kind"))
 export type CommunicationDoor = typeof CommunicationDoorSchema.Type
+export type ContinuitySourceCursor = typeof ContinuitySourceCursorSchema.Type
 export type CommunicationArrival = typeof CommunicationArrivalSchema.Type
 export type ArrivalEvent = (typeof ARRIVAL_EVENT)[keyof typeof ARRIVAL_EVENT]
 export type ChatUpdate = typeof ChatUpdateSchema.Type

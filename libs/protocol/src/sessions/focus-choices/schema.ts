@@ -57,22 +57,15 @@ export const ResolveFocusChoiceInputSchema = Schema.Struct({
   decision: FocusChoiceDecisionSchema
 })
 
-export const ResolveFocusChoiceResponseSchema = withExtras({
-  choice: SettledFocusChoiceSchema,
-  session_ref: identity,
-  created: Schema.Boolean
-}).check(
-  Schema.makeFilter((response) =>
-    response.choice.result_session_ref === response.session_ref
-      ? undefined
-      : "Focus choice response must match its settled Session"
-  )
-)
+export interface ResolveFocusChoiceResponse {
+  readonly choice: typeof SettledFocusChoiceSchema.Type
+  readonly session_ref: string
+  readonly created: boolean
+}
 
 export type FocusChoiceTarget = typeof FocusChoiceTargetSchema.Type
 export type FocusChoice = typeof FocusChoiceSchema.Type
 export type ResolveFocusChoiceInput = typeof ResolveFocusChoiceInputSchema.Type
-export type ResolveFocusChoiceResponse = typeof ResolveFocusChoiceResponseSchema.Type
 
 const CHOICE_LABEL_MAX = 160
 

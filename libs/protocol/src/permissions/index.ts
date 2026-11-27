@@ -1,23 +1,12 @@
 import { decoderFor, routeFor } from "../common/boundary.js"
-import {
-  CommandSandboxStatusSchema,
-  DefaultApprovalModeSchema,
-  PermissionIdSchema,
-  PermissionRuleListResponseSchema,
-  PermissionWordsCompiledSchema,
-  SessionPermissionSchema
-} from "./schema.js"
+import { PermissionIdSchema, PermissionRuleListResponseSchema } from "./schema.js"
 
 export * from "./schema.js"
 export * from "./modes.js"
 export * from "./words.js"
 
 export const permissionDecoders = {
-  session: decoderFor(SessionPermissionSchema, "Invalid session permission response"),
-  defaultMode: decoderFor(DefaultApprovalModeSchema, "Invalid default approval mode response"),
-  rules: decoderFor(PermissionRuleListResponseSchema, "Invalid permission rules response"),
-  commandSandbox: decoderFor(CommandSandboxStatusSchema, "Invalid command sandbox response"),
-  wordsCompiled: decoderFor(PermissionWordsCompiledSchema, "Invalid compiled rule response")
+  rules: decoderFor(PermissionRuleListResponseSchema, "Invalid permission rules response")
 } as const
 
 export const permissionRoutes = {

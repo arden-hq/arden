@@ -1,18 +1,9 @@
-import { decoderFor, routeFor, strictEncoderFor } from "../../common/boundary.js"
+import { routeFor, strictEncoderFor } from "../../common/boundary.js"
 import { encodeSegment, routeSegment } from "../../common/routes.js"
-import {
-  AcknowledgeSpaceContinuityRequestSchema,
-  SpaceContinuitySeenStateSchema,
-  SpaceContinuityStateResponseSchema
-} from "./schema.js"
+import { AcknowledgeSpaceContinuityRequestSchema } from "./schema.js"
 
 export { RENDERED_CONTINUITY_RECORD, SEEN_ACKNOWLEDGEMENT } from "./schema.js"
 export type * from "./schema.js"
-
-export const spaceContinuityDecoders = {
-  seen: decoderFor(SpaceContinuitySeenStateSchema, "Invalid Space continuity seen state"),
-  state: decoderFor(SpaceContinuityStateResponseSchema, "Invalid Space continuity state")
-} as const
 
 export const spaceContinuityRequests = {
   acknowledge: strictEncoderFor(

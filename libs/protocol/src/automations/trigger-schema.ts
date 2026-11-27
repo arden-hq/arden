@@ -109,8 +109,6 @@ const AutomationValueOperatorSchema = Schema.Literals(
   )
 )
 
-export const AutomationConditionOperatorSchema = Schema.Literals(Object.values(CONDITION_OPERATOR))
-
 const conditionSchema = (
   struct: StructOf,
   self: () => Schema.Codec<AutomationCondition>

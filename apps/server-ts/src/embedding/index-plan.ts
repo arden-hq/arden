@@ -214,7 +214,7 @@ export const etaSeconds = ({
 const modelRef = (index: WikiEmbeddingIndexRecord | undefined): EmbeddingModelRef =>
   index === undefined
     ? { kind: EMBEDDING_MODEL_REF.none }
-    : { kind: EMBEDDING_MODEL_REF.model, modelId: index.modelId }
+    : { kind: EMBEDDING_MODEL_REF.model, model_id: index.modelId }
 
 export const indexStatus = ({
   plan,
@@ -244,12 +244,15 @@ export const indexStatus = ({
   readonly sizes: ReadonlyMap<string, number>
 }): EmbeddingIndexStatus => {
   const stored = indexes.map((index) => ({
-    modelId: index.modelId,
+    model_id: index.modelId,
     role: index.role,
     bytes: sizes.get(index.indexVersion) ?? 0
   }))
-  const models = catalog.map((entry) => ({ modelId: entry.modelId, dimensions: entry.dimensions }))
-  const pages = { indexedPages: Math.min(indexedPages, totalPages), totalPages }
+  const models = catalog.map((entry) => ({
+    model_id: entry.modelId,
+    dimensions: entry.dimensions
+  }))
+  const pages = { indexed_pages: Math.min(indexedPages, totalPages), total_pages: totalPages }
   const usable = (index: WikiEmbeddingIndexRecord | undefined) =>
     index !== undefined &&
     catalog.some(
@@ -273,7 +276,7 @@ export const indexStatus = ({
     case INDEX_PLAN.unavailable:
       return {
         state: EMBEDDING_STATE.unavailable,
-        modelId: plan.modelId,
+        model_id: plan.modelId,
         models,
         indexes: stored
       }
@@ -281,14 +284,14 @@ export const indexStatus = ({
       return error === undefined
         ? {
             state: EMBEDDING_STATE.done,
-            modelId: plan.target.modelId,
+            model_id: plan.target.modelId,
             ...pages,
             models,
             indexes: stored
           }
         : {
             state: EMBEDDING_STATE.failed,
-            modelId: plan.target.modelId,
+            model_id: plan.target.modelId,
             previous: { kind: EMBEDDING_MODEL_REF.none },
             ...pages,
             error,
@@ -297,7 +300,7 @@ export const indexStatus = ({
           }
     case INDEX_PLAN.build: {
       const job = {
-        modelId: plan.target.modelId,
+        model_id: plan.target.modelId,
         previous: modelRef(usable(plan.serving)),
         ...pages,
         models,
@@ -307,13 +310,13 @@ export const indexStatus = ({
         return {
           state: EMBEDDING_STATE.paused,
           ...job,
-          startedAt: building?.startedAt ?? now
+          started_at: building?.startedAt ?? now
         }
       if (error !== undefined) return { state: EMBEDDING_STATE.failed, ...job, error }
       return {
         state: EMBEDDING_STATE.indexing,
         ...job,
-        startedAt: building?.startedAt ?? now,
+        started_at: building?.startedAt ?? now,
         phase: loading ? "loading" : "pages",
         eta: eta === undefined ? { kind: "estimating" } : { kind: "estimated", seconds: eta }
       }

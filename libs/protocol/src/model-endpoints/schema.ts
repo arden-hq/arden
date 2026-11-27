@@ -463,10 +463,6 @@ export const chatEndpointSaveResponse = (
     ? { result: MODEL_ENDPOINT_RESULT.saved, endpoint: chatEndpointResponse(result.endpoint) }
     : result
 
-export const mapModelEndpointSave = (
-  wire: typeof ModelEndpointSaveResponseSchema.Type
-): ModelEndpointSaveResult => mapModelEndpointSaveValue(wire)
-
 export const modelEndpointSaveResponse = (
   result: ModelEndpointSaveResult
 ): typeof ModelEndpointSaveResponseSchema.Type =>

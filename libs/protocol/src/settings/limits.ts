@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
 import { strict } from "../common/boundary.js"
-import { IsoDateTimeStringSchema, withExtras } from "../common/schema.js"
+import { IsoDateTimeStringSchema } from "../common/schema.js"
 
 export const PLAN_STOP = { unlimited: "unlimited", at: "at" } as const
 export const TOKEN_CAP = { uncapped: "uncapped", capped: "capped" } as const
@@ -46,12 +46,17 @@ export const LimitSettingsSchema = Schema.Struct({
   automationLimits: Schema.Record(Schema.String, AutomationLimitSchema)
 })
 
-export const LimitSettingsResponseSchema = withExtras({
-  arden_limit: PlanStopSchema,
-  background_limit: PlanStopSchema,
-  keep_going: KeepGoingSchema,
-  automation_limits: Schema.Record(Schema.String, AutomationLimitSchema)
-})
+export type PlanStop = typeof PlanStopSchema.Type
+export type TokenCap = typeof TokenCapSchema.Type
+export type KeepGoing = typeof KeepGoingSchema.Type
+export type AutomationLimit = typeof AutomationLimitSchema.Type
+
+export interface LimitSettingsWire {
+  readonly arden_limit: PlanStop
+  readonly background_limit: PlanStop
+  readonly keep_going: KeepGoing
+  readonly automation_limits: Readonly<Record<string, AutomationLimit>>
+}
 
 const LimitSettingsChangeSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(LIMIT_SETTINGS_CHANGE.ardenLimit), value: PlanStopSchema }),
@@ -71,9 +76,6 @@ export const LimitSettingsPatchRequestSchema = Schema.Struct({
   changes: Schema.NonEmptyArray(LimitSettingsChangeSchema)
 })
 
-export type PlanStop = typeof PlanStopSchema.Type
-export type TokenCap = typeof TokenCapSchema.Type
-export type AutomationLimit = typeof AutomationLimitSchema.Type
 export type LimitSettings = typeof LimitSettingsSchema.Type
 export type LimitSettingsChange = typeof LimitSettingsChangeSchema.Type
 export type LimitSettingsPatch = ReadonlyArray<LimitSettingsChange>
@@ -85,12 +87,20 @@ export const DEFAULT_LIMIT_SETTINGS: LimitSettings = Object.freeze({
   automationLimits: {}
 })
 
-export const effectiveBackgroundLimit = (settings: LimitSettings): PlanStop => {
-  const { ardenLimit, backgroundLimit } = settings
+export const effectiveBackgroundLimitOf = (
+  ardenLimit: PlanStop,
+  backgroundLimit: PlanStop
+): PlanStop => {
   if (ardenLimit.kind === PLAN_STOP.unlimited) return backgroundLimit
   if (backgroundLimit.kind === PLAN_STOP.unlimited) return ardenLimit
   return backgroundLimit.percent <= ardenLimit.percent ? backgroundLimit : ardenLimit
 }
+
+export const effectiveBackgroundLimit = (settings: LimitSettings): PlanStop =>
+  effectiveBackgroundLimitOf(settings.ardenLimit, settings.backgroundLimit)
+
+export const effectiveBackgroundLimitWire = (settings: LimitSettingsWire): PlanStop =>
+  effectiveBackgroundLimitOf(settings.arden_limit, settings.background_limit)
 
 const isUnlimited = (limit: AutomationLimit): boolean =>
   limit.pause.kind === PLAN_STOP.unlimited && limit.cap.kind === TOKEN_CAP.uncapped
@@ -119,15 +129,6 @@ export const applyLimitSettingsPatch = (
   settings: LimitSettings,
   patch: LimitSettingsPatch
 ): LimitSettings => patch.reduce(applyLimitChange, settings)
-
-type LimitSettingsWire = typeof LimitSettingsResponseSchema.Type
-
-export const mapLimitSettings = (wire: LimitSettingsWire): LimitSettings => ({
-  ardenLimit: wire.arden_limit,
-  backgroundLimit: wire.background_limit,
-  keepGoing: wire.keep_going,
-  automationLimits: wire.automation_limits
-})
 
 export const limitSettingsResponse = (settings: LimitSettings): LimitSettingsWire => ({
   arden_limit: settings.ardenLimit,

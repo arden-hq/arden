@@ -1,9 +1,4 @@
-import {
-  decodeEmbeddingModelChoiceRequestEffect,
-  EmbeddingModelChoiceRequestSchema,
-  embeddingStatusResponse
-} from "@arden-hq/protocol/effect/embeddings"
-import { localModelsStatusResponse } from "@arden-hq/protocol/effect/local-models"
+import { EmbeddingModelChoiceRequestSchema } from "@arden-hq/protocol/effect/embeddings"
 import {
   chatEndpointCheckResponse,
   ChatEndpointDraftRequestSchema,
@@ -22,7 +17,7 @@ import {
   TranscribeInputSchema,
   type ModelSettingsResponseSchema
 } from "@arden-hq/protocol/effect/models"
-import { EMBEDDING_MODEL_CHOICE, isEmbeddingSearchStopped } from "@arden-hq/protocol/embeddings"
+import { isEmbeddingSearchStopped } from "@arden-hq/protocol/embeddings"
 import {
   MODEL_ENDPOINT_KIND,
   MODEL_ENDPOINT_RESULT,
@@ -42,14 +37,7 @@ import { ModelEndpoints, type ModelEndpointsError } from "../../models/endpoints
 import { ModelProviderService } from "../../models/provider.js"
 import { STORE_REASON } from "../../persistence/errors.js"
 import type { ModelSettingsSnapshot } from "../../persistence/models/store.js"
-import {
-  badRequest,
-  conflict,
-  internalError,
-  notFound,
-  serviceUnavailable,
-  unprocessable
-} from "../errors.js"
+import { conflict, internalError, notFound, serviceUnavailable, unprocessable } from "../errors.js"
 import { defineRoutes } from "../route.js"
 
 type ModelSettingsWire = typeof ModelSettingsResponseSchema.Type
@@ -129,18 +117,20 @@ export const modelRoutes = defineRoutes(
     const endpoints = yield* ModelEndpoints
 
     const controlEmbeddings = (request: EmbeddingControl) =>
-      embeddings.control(request).pipe(
-        Effect.map(embeddingStatusResponse),
-        Effect.catchTag("EmbeddingControlRejected", (rejected) =>
-          Effect.fail(
-            rejected.reason === CONTROL_REJECTION.unknownModel ? unprocessable() : conflict()
+      embeddings
+        .control(request)
+        .pipe(
+          Effect.catchTag("EmbeddingControlRejected", (rejected) =>
+            Effect.fail(
+              rejected.reason === CONTROL_REJECTION.unknownModel ? unprocessable() : conflict()
+            )
           )
         )
-      )
 
     const searchUsesEndpoint = embeddings.status().pipe(
       Effect.map(
-        (status) => !isEmbeddingSearchStopped(status) && status.modelId === SEARCH_ENDPOINT_MODEL_ID
+        (status) =>
+          !isEmbeddingSearchStopped(status) && status.model_id === SEARCH_ENDPOINT_MODEL_ID
       ),
       Effect.orElseSucceed(() => false)
     )
@@ -210,27 +200,22 @@ export const modelRoutes = defineRoutes(
         Effect.tapError((cause) => Effect.logWarning("Transcription failed", { cause }))
       )
     }),
-    r.get("/local-models", (_req, { localModels }) =>
-      localModels.status().pipe(Effect.map(localModelsStatusResponse))
-    ),
+    r.get("/local-models", (_req, { localModels }) => localModels.status()),
     r.post(
       "/local-models/:id/install",
       { params: localModelParams },
       ({ params }, { localModels }) =>
-        localModels.install(params.id).pipe(
-          Effect.map(localModelsStatusResponse),
-          Effect.catchTag("LocalModelNotFound", () => Effect.fail(notFound()))
-        )
+        localModels
+          .install(params.id)
+          .pipe(Effect.catchTag("LocalModelNotFound", () => Effect.fail(notFound())))
     ),
     r.post("/local-models/:id/stop", { params: localModelParams }, ({ params }, { localModels }) =>
-      localModels.stop(params.id).pipe(
-        Effect.map(localModelsStatusResponse),
-        Effect.catchTag("LocalModelNotFound", () => Effect.fail(notFound()))
-      )
+      localModels
+        .stop(params.id)
+        .pipe(Effect.catchTag("LocalModelNotFound", () => Effect.fail(notFound())))
     ),
     r.delete("/local-models/:id", { params: localModelParams }, ({ params }, { localModels }) =>
       localModels.remove(params.id).pipe(
-        Effect.map(localModelsStatusResponse),
         Effect.catchTags({
           LocalModelNotFound: () => Effect.fail(notFound()),
           LocalModelInUse: () => Effect.fail(conflict()),
@@ -241,22 +226,15 @@ export const modelRoutes = defineRoutes(
         })
       )
     ),
-    r.get("/embeddings/status", (_req, { embeddings }) =>
-      embeddings.status().pipe(Effect.map(embeddingStatusResponse))
-    ),
+    r.get("/embeddings/status", (_req, { embeddings }) => embeddings.status()),
     r.put(
       "/embeddings/model",
       { payload: EmbeddingModelChoiceRequestSchema },
       ({ payload }, { controlEmbeddings }) =>
-        decodeEmbeddingModelChoiceRequestEffect(payload).pipe(
-          Effect.mapError(badRequest),
-          Effect.flatMap((choice) =>
-            controlEmbeddings(
-              choice.kind === EMBEDDING_MODEL_CHOICE.off
-                ? { kind: EMBEDDING_CONTROL.off, keepIndex: choice.keepIndex }
-                : { kind: EMBEDDING_CONTROL.choose, modelId: choice.modelId }
-            )
-          )
+        controlEmbeddings(
+          "keep_index" in payload
+            ? { kind: EMBEDDING_CONTROL.off, keepIndex: payload.keep_index }
+            : { kind: EMBEDDING_CONTROL.choose, modelId: payload.model_id }
         )
     ),
     r.post("/embeddings/pause", (_req, { controlEmbeddings }) =>

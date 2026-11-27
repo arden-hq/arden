@@ -1,5 +1,4 @@
 import { Schema } from "effect"
-import { ContextBudgetSnapshotSchema } from "../chat/schema.js"
 import { ImageDataSchema, ImageMediaTypeSchema } from "../chat/schema-fields.js"
 import { QueryBooleanTextSchema, routeSegment } from "../common/routes.js"
 import {
@@ -22,7 +21,8 @@ import {
   SessionOriginSchema,
   SessionParentSchema,
   SessionSpaceInputSchema,
-  SessionSpaceSchema
+  SessionSpaceSchema,
+  type SessionName
 } from "./state-schema.js"
 
 export * from "./state-schema.js"
@@ -159,25 +159,23 @@ export const HandCaptureRequestSchema = Schema.Struct({
   note: Schema.String.check(Schema.isMaxLength(4_000))
 })
 
-const CaptureLineSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(CAPTURE_LINE.none) }),
-  Schema.Struct({ kind: Schema.Literal(CAPTURE_LINE.line), text: Schema.String })
-])
+type CaptureLine =
+  | { readonly kind: typeof CAPTURE_LINE.none }
+  | { readonly kind: typeof CAPTURE_LINE.line; readonly text: string }
 
-export const HandCaptureResponseSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("moved"),
-    session_id: Schema.NonEmptyString,
-    name: Schema.String,
-    line: Schema.String,
-    client_id: Schema.NonEmptyString
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("kept"),
-    session_id: Schema.NonEmptyString,
-    line: CaptureLineSchema
-  })
-])
+export type HandCaptureResponse =
+  | {
+      readonly kind: "moved"
+      readonly session_id: string
+      readonly name: string
+      readonly line: string
+      readonly client_id: string
+    }
+  | {
+      readonly kind: "kept"
+      readonly session_id: string
+      readonly line: CaptureLine
+    }
 
 export const CreateSessionResponseSchema = withExtras({
   session_id: Schema.NonEmptyString,
@@ -216,19 +214,8 @@ export const BranchSessionResponseSchema = withExtras({
 
 export const RenameSessionRequestSchema = Schema.Struct({ name: TrimmedTextSchema })
 
-export const RenameSessionResponseSchema = withExtras({
-  session_id: Schema.NonEmptyString,
-  name: Schema.String
-})
-
 export const UpdateSessionModelRequestSchema = Schema.Struct({
   chat_model: SessionChatModelInputSchema
-})
-
-export const UpdateSessionModelResponseSchema = withExtras({
-  session_id: Schema.NonEmptyString,
-  chat_model: SessionChatModelSchema,
-  context_budget: ContextBudgetSnapshotSchema
 })
 
 const ArchivedSessionSchema = withExtras({
@@ -249,18 +236,6 @@ const ArchivedSessionSchema = withExtras({
 
 export const ArchivedSessionsResponseSchema = withExtras({
   sessions: Schema.Array(ArchivedSessionSchema)
-})
-
-const SessionLifecycleStatusSchema = Schema.Literals([
-  "archived",
-  "restored",
-  "continued",
-  "deleted"
-] as const)
-
-export const SessionLifecycleResponseSchema = withExtras({
-  status: SessionLifecycleStatusSchema,
-  session_id: Schema.NonEmptyString
 })
 
 const RunningCountSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -292,14 +267,6 @@ const SessionTargetSchema = Schema.Union([
 
 export const ClearSessionRequestSchema = Schema.Struct({ target: SessionTargetSchema })
 
-export const ClearSessionResponseSchema = withExtras({
-  status: Schema.Literal("cleared"),
-  cleared: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(CLEARED.none) }),
-    Schema.Struct({ kind: Schema.Literal(CLEARED.session), session_id: Schema.String })
-  ])
-})
-
 export const RevertSessionRequestSchema = Schema.Struct({
   target: SessionTargetSchema,
   to: Schema.Union([
@@ -308,53 +275,29 @@ export const RevertSessionRequestSchema = Schema.Struct({
   ])
 })
 
-export const RevertSessionResponseSchema = withExtras({
-  user_message: Schema.String,
-  reverted_count: PositiveIntSchema
-})
-
 export const MoveSessionToSpaceRequestSchema = Schema.Struct({ space: SessionSpaceInputSchema })
 
-export const StartOnboardingResponseSchema = withExtras({
-  session_id: Schema.NonEmptyString,
-  started: Schema.Boolean
-})
-
-export const MoveSessionToSpaceResponseSchema = withExtras({
-  session_id: Schema.NonEmptyString,
-  space: SessionSpaceSchema
-})
+export interface StartOnboardingResponse {
+  readonly session_id: string
+  readonly started: boolean
+}
 
 export const SessionExportFormatSchema = Schema.Literals(Object.values(SESSION_EXPORT_FORMAT))
 export const SessionExportQuerySchema = withExtras({ format: SessionExportFormatSchema })
 
-const EXPORT_MEDIA_BY_FORMAT: Readonly<Record<SessionExportFormat, SessionExportMediaType>> = {
-  archive: "application/vnd.arden.session+json",
-  json: "application/json",
-  jsonl: "application/x-ndjson",
-  markdown: "text/markdown"
+export type SessionExportMediaType =
+  | "application/vnd.arden.session+json"
+  | "application/json"
+  | "application/x-ndjson"
+  | "text/markdown"
+
+export interface SessionExportResponse {
+  readonly format: SessionExportFormat
+  readonly filename: string
+  readonly media_type: SessionExportMediaType
+  readonly content: string
+  readonly warnings: ReadonlyArray<string>
 }
-
-const SessionExportMediaTypeSchema = Schema.Literals([
-  "application/vnd.arden.session+json",
-  "application/json",
-  "application/x-ndjson",
-  "text/markdown"
-] as const)
-
-export const SessionExportResponseSchema = withExtras({
-  format: SessionExportFormatSchema,
-  filename: Schema.NonEmptyString,
-  media_type: SessionExportMediaTypeSchema,
-  content: Schema.String,
-  warnings: Schema.Array(Schema.String)
-}).check(
-  Schema.makeFilter((response) =>
-    response.media_type === EXPORT_MEDIA_BY_FORMAT[response.format]
-      ? undefined
-      : "session export format and media type must match"
-  )
-)
 
 export const FindQueryTextSchema = Schema.Trimmed.check(
   Schema.isMinLength(1),
@@ -363,58 +306,55 @@ export const FindQueryTextSchema = Schema.Trimmed.check(
 
 export const ChatFindQuerySchema = withExtras({ q: FindQueryTextSchema })
 
-const ChatFindHitSchema = withExtras({
-  message_id: Schema.NonEmptyString,
-  seq: NonNegativeIntSchema,
-  count: PositiveIntSchema
-})
+interface ChatFindHit {
+  readonly message_id: string
+  readonly seq: number
+  readonly count: number
+}
 
-export const ChatFindResponseSchema = withExtras({
-  hits: Schema.Array(ChatFindHitSchema),
-  truncated: Schema.Boolean
-})
+export interface ChatFindResponse {
+  readonly hits: ReadonlyArray<ChatFindHit>
+  readonly truncated: boolean
+}
 
 export const ChatSearchQuerySchema = withExtras({ q: FindQueryTextSchema })
 
-const RangesSchema = Schema.Array(Schema.Tuple([NonNegativeIntSchema, NonNegativeIntSchema]))
+type Ranges = ReadonlyArray<readonly [number, number]>
 
-const ChatSearchHitSchema = withExtras({
-  message_id: Schema.NonEmptyString,
-  snippet: Schema.String,
-  ranges: RangesSchema,
-  created_at: IsoDateTimeStringSchema
-})
-
-const chatSearchBase = {
-  session_id: Schema.NonEmptyString,
-  session_name: SessionNameSchema,
-  name_ranges: RangesSchema,
-  last_activity: IsoDateTimeStringSchema
+export interface ChatSearchHit {
+  readonly message_id: string
+  readonly snippet: string
+  readonly ranges: Ranges
+  readonly created_at: string
 }
 
-const ChatSearchPreviewSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(SEARCH_PREVIEW.none) }),
-  Schema.Struct({ kind: Schema.Literal(SEARCH_PREVIEW.message), hit: ChatSearchHitSchema })
-])
+interface ChatSearchBase {
+  readonly session_id: string
+  readonly session_name: SessionName
+  readonly name_ranges: Ranges
+  readonly last_activity: string
+}
 
-const ChatSearchByMessageSchema = withExtras({
-  ...chatSearchBase,
-  match: Schema.Literal(CHAT_SEARCH_MATCH.message),
-  hit: ChatSearchHitSchema
-})
+type ChatSearchPreview =
+  | { readonly kind: typeof SEARCH_PREVIEW.none }
+  | { readonly kind: typeof SEARCH_PREVIEW.message; readonly hit: ChatSearchHit }
 
-const ChatSearchByNameSchema = withExtras({
-  ...chatSearchBase,
-  match: Schema.Literal(CHAT_SEARCH_MATCH.name),
-  preview: ChatSearchPreviewSchema
-})
+export interface ChatSearchByMessage extends ChatSearchBase {
+  readonly match: typeof CHAT_SEARCH_MATCH.message
+  readonly hit: ChatSearchHit
+}
 
-const ChatSearchChatSchema = Schema.Union([ChatSearchByMessageSchema, ChatSearchByNameSchema])
+export interface ChatSearchByName extends ChatSearchBase {
+  readonly match: typeof CHAT_SEARCH_MATCH.name
+  readonly preview: ChatSearchPreview
+}
 
-export const ChatSearchResponseSchema = withExtras({
-  chats: Schema.Array(ChatSearchChatSchema),
-  has_more: Schema.Boolean
-})
+export type ChatSearchChat = ChatSearchByMessage | ChatSearchByName
+
+export interface ChatSearchResponse {
+  readonly chats: ReadonlyArray<ChatSearchChat>
+  readonly has_more: boolean
+}
 
 export const SessionTriageActionRequestSchema = Schema.Struct({
   action: Schema.Literals(Object.values(SESSION_TRIAGE_ACTION))
@@ -429,24 +369,16 @@ export type SessionListCursor = typeof SessionListCursorSchema.Type
 export type SessionListResponse = typeof SessionListResponseSchema.Type
 export type CreateSessionRequest = typeof CreateSessionRequestSchema.Type
 export type HandCaptureRequest = typeof HandCaptureRequestSchema.Type
-export type HandCaptureResponse = typeof HandCaptureResponseSchema.Type
 export type CreateSessionResponse = typeof CreateSessionResponseSchema.Type
 export type BranchSessionRequest = typeof BranchSessionRequestSchema.Type
 export type BranchSessionResponse = typeof BranchSessionResponseSchema.Type
 export type ArchivedSession = typeof ArchivedSessionSchema.Type
+export type ArchivedSessionsResponse = typeof ArchivedSessionsResponseSchema.Type
 export type ChatRunningWork = typeof ChatRunningWorkSchema.Type
 export type SessionTarget = typeof SessionTargetSchema.Type
 export type RevertSessionRequest = typeof RevertSessionRequestSchema.Type
-export type StartOnboardingResponse = typeof StartOnboardingResponseSchema.Type
 export type SessionExportFormat = typeof SessionExportFormatSchema.Type
-export type SessionExportMediaType = typeof SessionExportMediaTypeSchema.Type
-export type SessionExportResponse = typeof SessionExportResponseSchema.Type
-export type ChatFindResponse = typeof ChatFindResponseSchema.Type
-export type ChatSearchHit = typeof ChatSearchHitSchema.Type
-export type ChatSearchByMessage = typeof ChatSearchByMessageSchema.Type
-export type ChatSearchByName = typeof ChatSearchByNameSchema.Type
-export type ChatSearchChat = typeof ChatSearchChatSchema.Type
-export type ChatSearchResponse = typeof ChatSearchResponseSchema.Type
+export type ClearedKind = (typeof CLEARED)[keyof typeof CLEARED]
 export type SessionTriageAction = (typeof SESSION_TRIAGE_ACTION)[keyof typeof SESSION_TRIAGE_ACTION]
 
 export const keptCapture = (sessionId: string): HandCaptureResponse => ({

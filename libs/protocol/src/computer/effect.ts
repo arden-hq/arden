@@ -1,1 +1,1 @@
-export { ComputerStatusSchema, ComputerPreviewSchema, ComputerSetupSchema } from "./schema.js"
+export { ComputerStepSchema } from "./schema.js"

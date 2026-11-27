@@ -1,11 +1,16 @@
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import {
   AUTOMATION_RUN_OUTCOME,
-  automationRepeats,
+  TRIGGER_STATE,
+  TRIGGER_TYPE,
+  decodeTimeTrigger,
   type AutomationRunOutcome
 } from "@arden-hq/protocol/automations"
-import { AUTOMATION_TRIGGER_SOURCE } from "@arden-hq/protocol/effect/automations"
-import { Effect, Schema } from "effect"
+import {
+  AUTOMATION_TRIGGER_SOURCE,
+  AutomationTriggerSchema
+} from "@arden-hq/protocol/effect/automations"
+import { Effect, Option, Schema } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { isTerminalRunStatus, RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
@@ -590,6 +595,15 @@ const automationRunRepeats = Effect.fn("RunEnding.repeats")(function* (
     (row.triggers !== null && automationRepeats(parseJsonTextOrUndefined(row.triggers)))
   )
 })
+
+const decodeStoredTriggers = Schema.decodeUnknownOption(Schema.Array(AutomationTriggerSchema))
+
+const automationRepeats = (triggers: unknown): boolean =>
+  Option.getOrElse(decodeStoredTriggers(triggers), () => []).some((trigger) => {
+    if (trigger.type !== TRIGGER_TYPE.time) return true
+    const kind = decodeTimeTrigger(trigger.schedule)?.schedule.kind
+    return kind === TRIGGER_STATE.daily || kind === TRIGGER_STATE.interval
+  })
 
 const StoredEndingSchema = Schema.Struct({
   purpose: EndingPurposeSchema,

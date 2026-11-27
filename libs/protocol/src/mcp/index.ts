@@ -1,22 +1,14 @@
-import {
-  routeFor,
-  strictDecoderFor,
-  strictEncoderFor,
-  strictProjectedDecoderFor
-} from "../common/boundary.js"
+import { routeFor, strictEncoderFor, strictProjectedDecoderFor } from "../common/boundary.js"
 import {
   GitHubConnectRequestSchema,
   GitHubConnectionStateSchema,
   GitHubReadOnlyRequestSchema,
   McpCreateServerRequestSchema,
   McpOAuthStartResponseSchema,
-  McpOfferDeclineReceiptSchema,
   McpOfferDeclineRequestSchema,
-  McpOfferListSchema,
   McpPresetIdSchema,
   McpPresetInstallResponseSchema,
   McpPresetListResponseSchema,
-  McpRemoveReceiptSchema,
   McpServerListResponseSchema,
   McpServerNameSchema,
   McpServerSchema,
@@ -68,9 +60,6 @@ export const mcpDecoders = {
     toMcpOAuthStart,
     "Invalid MCP OAuth response"
   ),
-  removed: strictDecoderFor(McpRemoveReceiptSchema, "Invalid MCP removal response"),
-  offers: strictDecoderFor(McpOfferListSchema, "Invalid MCP offer list"),
-  offerDeclined: strictDecoderFor(McpOfferDeclineReceiptSchema, "Invalid MCP offer response"),
   github: strictProjectedDecoderFor(
     GitHubConnectionStateSchema,
     toGitHubConnectionState,

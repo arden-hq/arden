@@ -1,5 +1,4 @@
 import { Schema } from "effect"
-import { IsoDateTimeStringSchema } from "../common/schema.js"
 
 export const SOURCE_INPUT = { ref: "ref", place: "place" } as const
 export const SOURCE_LINK = { linked: "linked", unlinked: "unlinked" } as const
@@ -51,31 +50,26 @@ const SourceInput = Schema.Union([
 export const SourceTitleRequestSchema = Schema.Struct({
   sources: Schema.Array(SourceInput).check(Schema.isMaxLength(50))
 })
-const Identity = {
-  ref: Schema.String,
-  provider: Schema.String,
-  kind: Schema.String
-}
-export const SourceMetadataSchema = Schema.Union([
-  Schema.Struct({
-    ...Identity,
-    status: Schema.Literal(SOURCE_METADATA_STATUS.resolved),
-    title: Schema.NonEmptyString,
-    date: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal(SOURCE_DATE.dated), at: IsoDateTimeStringSchema }),
-      Schema.Struct({ kind: Schema.Literal(SOURCE_DATE.undated) })
-    ]),
-    link: SourceLinkSchema
-  }),
-  Schema.Struct({
-    ...Identity,
-    status: Schema.Literal(SOURCE_METADATA_STATUS.unavailable),
-    reason: Schema.Literals(Object.values(SOURCE_UNAVAILABLE))
-  })
-])
-export const SourceTitleResponseSchema = Schema.Struct({
-  sources: Schema.Array(SourceMetadataSchema)
-})
 export type SourceLink = typeof SourceLinkSchema.Type
 export type SourceMetadataInput = typeof SourceInput.Type
-export type SourceMetadata = typeof SourceMetadataSchema.Type
+export type SourceDate =
+  | { readonly kind: typeof SOURCE_DATE.dated; readonly at: string }
+  | { readonly kind: typeof SOURCE_DATE.undated }
+export type SourceUnavailableReason = (typeof SOURCE_UNAVAILABLE)[keyof typeof SOURCE_UNAVAILABLE]
+export type SourceMetadata =
+  | {
+      readonly ref: string
+      readonly provider: string
+      readonly kind: string
+      readonly status: typeof SOURCE_METADATA_STATUS.resolved
+      readonly title: string
+      readonly date: SourceDate
+      readonly link: SourceLink
+    }
+  | {
+      readonly ref: string
+      readonly provider: string
+      readonly kind: string
+      readonly status: typeof SOURCE_METADATA_STATUS.unavailable
+      readonly reason: SourceUnavailableReason
+    }

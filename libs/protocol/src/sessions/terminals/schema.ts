@@ -66,6 +66,7 @@ export const TerminalActionResponseSchema = withExtras({
 
 export type TerminalAccess = (typeof TERMINAL_ACCESS)[keyof typeof TERMINAL_ACCESS]
 export type SessionTerminal = typeof SessionTerminalSchema.Type
+export type SessionTerminalsResponse = typeof SessionTerminalsResponseSchema.Type
 export type TerminalOutputResponse = typeof TerminalOutputResponseSchema.Type
 export type TerminalInputRequest = typeof TerminalInputRequestSchema.Type
 export type TerminalInputResponse = typeof TerminalInputResponseSchema.Type

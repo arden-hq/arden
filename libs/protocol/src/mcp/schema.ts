@@ -209,19 +209,15 @@ export const McpOfferDeclineRequestSchema = Schema.Struct({
   tool_call_id: Schema.NonEmptyString
 })
 
-const McpOfferOutcomeSchema = Schema.Literals(["open", "connected", "declined", "expired"] as const)
-export const McpOfferListSchema = Schema.Struct({
-  offers: Schema.Array(
-    Schema.Struct({
-      tool_call_id: Schema.NonEmptyString,
-      outcome: McpOfferOutcomeSchema,
-      offered_at: Schema.NonEmptyString
-    })
-  )
-})
+export interface McpOfferRecord {
+  readonly tool_call_id: string
+  readonly outcome: "open" | "connected" | "declined" | "expired"
+  readonly offered_at: string
+}
 
-const McpOfferDeclineSchema = Schema.Literals(["declined", "already_answered"] as const)
-export const McpOfferDeclineReceiptSchema = Schema.Struct({ outcome: McpOfferDeclineSchema })
+export interface McpOfferList {
+  readonly offers: ReadonlyArray<McpOfferRecord>
+}
 
 const McpConnectionStatusSchema = Schema.Literals(Object.values(MCP_CONNECTION_STATUS))
 
@@ -376,11 +372,6 @@ export const McpOAuthStartResponseSchema = Schema.Union([
     authorization_url: McpUrlSchema
   })
 ])
-
-export const McpRemoveReceiptSchema = Schema.Struct({
-  status: Schema.Literal("removed"),
-  name: McpServerNameSchema
-})
 
 export const GitHubConnectionStateSchema = Schema.Struct({
   connection: Schema.Union([

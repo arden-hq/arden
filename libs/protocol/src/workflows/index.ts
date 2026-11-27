@@ -1,6 +1,6 @@
-import { decoderFor, routeFor } from "../common/boundary.js"
+import { routeFor } from "../common/boundary.js"
 import { appendSearch, encodeSegment } from "../common/routes.js"
-import { ScriptDetailSchema, ScriptSummarySchema, WorkflowRouteTargetSchema } from "./schema.js"
+import { WorkflowRouteTargetSchema } from "./schema.js"
 
 export * from "./schema.js"
 export * from "./status.js"
@@ -12,11 +12,6 @@ const scriptRoute = (action: "" | "/retry" | "/cancel", message: string) =>
       appendSearch(`/scripts/${encodeSegment(workflowRef)}${action}`, [["session_id", sessionId]]),
     message
   )
-
-export const scriptDecoders = {
-  detail: decoderFor(ScriptDetailSchema, "Invalid script-detail response"),
-  summary: decoderFor(ScriptSummarySchema, "Invalid script response")
-} as const
 
 export const scriptRoutes = {
   item: scriptRoute("", "Invalid script route"),

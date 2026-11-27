@@ -1,23 +1,7 @@
-import { decoderFor, strictEncoderFor } from "../common/boundary.js"
-import {
-  BrowserProcedureSummarySchema,
-  BrowserProcedureDetailSchema,
-  BrowserProcedureListSchema,
-  BrowserProcedureEnabledSchema,
-  BrowserProcedureMutationSchema
-} from "./schema.js"
+import { strictEncoderFor } from "../common/boundary.js"
+import { BrowserProcedureEnabledSchema } from "./schema.js"
 
 export * from "./schema.js"
-
-export type BrowserProcedureSummary = typeof BrowserProcedureSummarySchema.Type
-export type BrowserProcedureDetail = typeof BrowserProcedureDetailSchema.Type
-export type BrowserProcedureList = typeof BrowserProcedureListSchema.Type
-
-export const browserProcedureDecoders = {
-  list: decoderFor(BrowserProcedureListSchema, "Invalid browser procedures"),
-  detail: decoderFor(BrowserProcedureDetailSchema, "Invalid browser procedure"),
-  mutation: decoderFor(BrowserProcedureMutationSchema, "Invalid browser procedure change")
-}
 
 export const browserProcedureRequests = {
   setEnabled: strictEncoderFor(BrowserProcedureEnabledSchema, "Invalid browser procedure setting")

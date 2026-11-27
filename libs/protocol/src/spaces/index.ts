@@ -4,13 +4,9 @@ import { encodeSegment, routeSegment } from "../common/routes.js"
 import {
   CreateSpaceInputSchema,
   PinnedSpacesInputSchema,
-  SpaceArchiveResponseSchema,
-  SpaceConversationResponseSchema,
-  SpaceDetailSchema,
   SpaceEndConflictSchema,
   SpaceListResponseSchema,
   SpaceSchema,
-  SpacesOverviewSchema,
   UpdateSpaceInputSchema
 } from "./schema.js"
 
@@ -19,12 +15,8 @@ export * from "./schema.js"
 export const isSpaceEndConflict = Schema.is(SpaceEndConflictSchema)
 
 export const spaceDecoders = {
-  conversation: decoderFor(SpaceConversationResponseSchema, "Invalid Space conversation"),
   space: decoderFor(SpaceSchema, "Invalid Space response"),
-  list: decoderFor(SpaceListResponseSchema, "Invalid Space-list response"),
-  overview: decoderFor(SpacesOverviewSchema, "Invalid Spaces overview"),
-  detail: decoderFor(SpaceDetailSchema, "Invalid Space detail"),
-  archived: decoderFor(SpaceArchiveResponseSchema, "Invalid Space archive response")
+  list: decoderFor(SpaceListResponseSchema, "Invalid Space-list response")
 } as const
 
 export const spaceRequests = {
