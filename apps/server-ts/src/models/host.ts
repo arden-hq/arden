@@ -20,10 +20,7 @@ const ModelContextLimitsSchema = Schema.Struct({
 const ModelDefinitionSchema = Schema.Struct({
   id: TextSchema,
   name: TextSchema,
-  provider: Schema.Struct({
-    id: TextSchema,
-    name: TextSchema
-  }),
+  provider: Schema.Struct({ id: TextSchema, name: TextSchema }),
   reasoningEfforts: Schema.UniqueArray(EffortSchema),
   context: ModelContextLimitsSchema
 })
@@ -51,23 +48,17 @@ const ModelHostSchema = Schema.Struct({
     if (models.size !== host.models.length) {
       return { path: ["models"], issue: "model IDs must be unique" }
     }
-
     const providers = new Map<string, string>()
     for (const model of host.models) {
       const providerName = providers.get(model.provider.id)
       if (providerName !== undefined && providerName !== model.provider.name) {
-        return {
-          path: ["models"],
-          issue: `provider ${model.provider.id} must have one name`
-        }
+        return { path: ["models"], issue: `provider ${model.provider.id} must have one name` }
       }
       providers.set(model.provider.id, model.provider.name)
     }
-
     if (host.defaults.chatModelId !== null && !models.has(host.defaults.chatModelId)) {
       return { path: ["defaults", "chatModelId"], issue: "must reference a host model" }
     }
-
     for (const [modelId, effort] of Object.entries(host.defaults.reasoningEfforts)) {
       const model = models.get(modelId)
       if (model === undefined) {
@@ -83,7 +74,6 @@ const ModelHostSchema = Schema.Struct({
         }
       }
     }
-
     for (const [role, assignment] of Object.entries(host.defaults.roles)) {
       if (assignment.modelId === null) {
         if (assignment.reasoningEffort !== null) {
@@ -111,16 +101,9 @@ const ModelHostSchema = Schema.Struct({
         }
       }
     }
-
     return undefined
   })
 )
-
-const freezeAssignment = (assignment: ModelAssignment): ModelAssignment =>
-  Object.freeze({
-    modelId: assignment.modelId,
-    reasoningEffort: assignment.reasoningEffort
-  })
 
 export type ModelContextLimits = typeof ModelContextLimitsSchema.Type
 export type ModelDefinition = typeof ModelDefinitionSchema.Type
@@ -133,56 +116,21 @@ export type ModelHostSource =
   | { readonly kind: typeof MODEL_HOST_SOURCE.ready; readonly host: ModelHost }
   | { readonly kind: typeof MODEL_HOST_SOURCE.discovering; readonly host: Promise<ModelHost> }
 
-const NO_MODEL_ASSIGNMENT: ModelAssignment = Object.freeze({
-  modelId: null,
-  reasoningEffort: null
-})
+const NO_MODEL_ASSIGNMENT: ModelAssignment = { modelId: null, reasoningEffort: null }
 
-const EMPTY_MODEL_HOST: ModelHost = Object.freeze({
-  models: Object.freeze([]),
-  defaults: Object.freeze({
+const EMPTY_MODEL_HOST: ModelHost = {
+  models: [],
+  defaults: {
     chatModelId: null,
-    reasoningEfforts: Object.freeze({}),
-    roles: Object.freeze({
-      background: NO_MODEL_ASSIGNMENT,
-      helper: NO_MODEL_ASSIGNMENT
-    })
-  })
-})
-
-export const EMPTY_MODEL_HOST_SOURCE: ModelHostSource = Object.freeze({
-  kind: "ready",
-  host: EMPTY_MODEL_HOST
-})
-
-const freezeHost = (host: ModelHost): ModelHost => {
-  const roles: Readonly<Record<ModelRole, ModelAssignment>> = Object.freeze({
-    background: freezeAssignment(host.defaults.roles.background),
-    helper: freezeAssignment(host.defaults.roles.helper)
-  })
-  const defaults = Object.freeze({
-    chatModelId: host.defaults.chatModelId,
-    reasoningEfforts: Object.freeze({ ...host.defaults.reasoningEfforts }),
-    roles
-  })
-  const models = Object.freeze(
-    host.models.map((model) =>
-      Object.freeze({
-        id: model.id,
-        name: model.name,
-        provider: Object.freeze({ ...model.provider }),
-        reasoningEfforts: Object.freeze([...model.reasoningEfforts]),
-        context: Object.freeze({ ...model.context })
-      })
-    )
-  )
-  return Object.freeze({ models, defaults })
+    reasoningEfforts: {},
+    roles: { background: NO_MODEL_ASSIGNMENT, helper: NO_MODEL_ASSIGNMENT }
+  }
 }
 
+export const EMPTY_MODEL_HOST_SOURCE: ModelHostSource = { kind: "ready", host: EMPTY_MODEL_HOST }
+
 export const decodeModelHost = (value: unknown): Effect.Effect<ModelHost, Schema.SchemaError> =>
-  Schema.decodeUnknownEffect(ModelHostSchema)(value, { onExcessProperty: "error" }).pipe(
-    Effect.map(freezeHost)
-  )
+  Schema.decodeUnknownEffect(ModelHostSchema)(value, { onExcessProperty: "error" })
 
 export const decodeModelHostSource = (
   input: ModelHost | Promise<ModelHost> | undefined

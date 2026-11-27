@@ -1,5 +1,4 @@
 import { HISTORY_WINDOW, TURN_WORK_VIEW } from "@arden-hq/protocol/chat"
-import { HttpApi } from "effect/unstable/httpapi"
 import { expect, it } from "vitest"
 import { automationRoutes } from "@arden-hq/protocol/automations"
 import { browserProcedureRoutes } from "@arden-hq/protocol/browser-procedures"
@@ -34,7 +33,7 @@ import { storageRoutes } from "@arden-hq/protocol/storage"
 import { toolRoutes } from "@arden-hq/protocol/tools"
 import { wikiRoutes } from "@arden-hq/protocol/wiki"
 import { scriptRoutes } from "@arden-hq/protocol/workflows"
-import { ArdenApi } from "../src/http/api.js"
+import { ardenEndpoints } from "../src/http/routes/index.js"
 
 type Builders<R> = {
   readonly [K in keyof R as R[K] extends string ? never : K]: () => string
@@ -264,22 +263,16 @@ const tables: Readonly<Record<string, RouteTable>> = {
   })
 }
 
-const endpointPatterns = (): ReadonlyArray<RegExp> => {
-  const patterns: Array<RegExp> = []
-  HttpApi.reflect(ArdenApi, {
-    onGroup: () => {},
-    onEndpoint: ({ endpoint }) => {
-      const source = endpoint.path
-        .split("/")
-        .map((segment) =>
-          segment.startsWith(":") ? "[^/]+" : segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-        )
-        .join("/")
-      patterns.push(new RegExp(`^${source}$`))
-    }
+const endpointPatterns = (): ReadonlyArray<RegExp> =>
+  ardenEndpoints.map((endpoint) => {
+    const source = endpoint.path
+      .split("/")
+      .map((segment) =>
+        segment.startsWith(":") ? "[^/]+" : segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      )
+      .join("/")
+    return new RegExp(`^${source}$`)
   })
-  return patterns
-}
 
 it("matches every protocol route to an ArdenApi endpoint path", () => {
   const patterns = endpointPatterns()

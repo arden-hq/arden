@@ -2,9 +2,8 @@ import { newChat } from "../fixtures/new-chat.js"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { HttpApi } from "effect/unstable/httpapi"
 import { expect, it } from "vitest"
-import { ArdenApi } from "../../src/http/api.js"
+import { ardenEndpoints } from "../../src/http/routes/index.js"
 import { startServer, type ServerHandle } from "../../src/index.js"
 
 it(
@@ -22,13 +21,9 @@ it(
         body: JSON.stringify(newChat({ name: "Sweep" }))
       })
       const session = (await created.json()) as { readonly session_id: string }
-      const routes: Array<string> = []
-      HttpApi.reflect(ArdenApi, {
-        onGroup: () => undefined,
-        onEndpoint: ({ endpoint }) => {
-          if (endpoint.method === "GET") routes.push(endpoint.path)
-        }
-      })
+      const routes = ardenEndpoints
+        .filter((endpoint) => endpoint.method === "GET")
+        .map((endpoint) => endpoint.path)
       expect(routes.length).toBeGreaterThan(50)
       const answered: Array<string> = []
       for (const route of routes) {

@@ -1,15 +1,11 @@
 import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/unstable/http"
-import { HttpApi, HttpApiBuilder } from "effect/unstable/httpapi"
 import { expect, it } from "vitest"
 import { taskProposalDecoders, type TaskProposal } from "@arden-hq/protocol/proposals"
 import { TaskProposalStore } from "../src/persistence/proposals/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
-import { TaskProposalHandlers } from "../src/http/task-proposals/handlers.js"
-import { TaskProposalsApi } from "../src/http/task-proposals/api.js"
+import { taskProposalRoutes } from "../src/http/routes/spaces.js"
 import { Wiki } from "../src/wiki/service.js"
-
-class ProposalTestApi extends HttpApi.make("arden-server").add(TaskProposalsApi) {}
 
 const proposal: TaskProposal = {
   proposal_id: "p1",
@@ -72,8 +68,8 @@ it("encodes stale Memory conflicts through the Task proposals HTTP contract", as
       } as unknown as Wiki["Service"])
     )
   )
-  const app = HttpApiBuilder.layer(ProposalTestApi).pipe(
-    Layer.provide(TaskProposalHandlers.pipe(Layer.provide(services))),
+  const app = taskProposalRoutes.layer.pipe(
+    Layer.provide(services),
     Layer.provide(HttpServer.layerServices)
   )
 

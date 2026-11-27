@@ -1,5 +1,5 @@
 import { Effect, Predicate, Schema } from "effect"
-import { HttpApiError } from "effect/unstable/httpapi"
+import { HttpServerResponse } from "effect/unstable/http"
 import {
   STRUCTURED_COMPLETION_FAILURE,
   type StructuredCompletionError
@@ -10,43 +10,66 @@ import { SessionStoreError } from "../persistence/sessions/store.js"
 import { ModelStoreError } from "../persistence/models/store.js"
 import { WIKI_ERROR_REASON, type WikiError } from "../wiki/errors.js"
 
-export class StoreConflict extends Schema.Error<StoreConflict>("StoreConflict")(
-  { detail: Schema.optionalKey(Schema.String) },
-  { httpApiStatus: 409 }
-) {}
+const STORE_REASONS: ReadonlySet<string> = new Set(Object.values(STORE_REASON))
 
-export class StoreInvalid extends Schema.Error<StoreInvalid>("StoreInvalid")(
-  { detail: Schema.optionalKey(Schema.String) },
-  { httpApiStatus: 422 }
-) {}
+export const isStoreReason = (value: unknown): value is StoreReason =>
+  Predicate.isString(value) && STORE_REASONS.has(value)
+
+export class HttpReplyError extends Schema.Error<HttpReplyError>("HttpReplyError")({
+  status: Schema.Number,
+  body: Schema.optionalKey(Schema.Unknown)
+}) {}
+
+export const httpError = (status: number, body?: unknown): HttpReplyError =>
+  body === undefined ? new HttpReplyError({ status }) : new HttpReplyError({ status, body })
+
+export const badRequest = (): HttpReplyError => httpError(400)
+export const forbidden = (): HttpReplyError => httpError(403)
+export const notFound = (): HttpReplyError => httpError(404)
+export const conflict = (body?: unknown): HttpReplyError => httpError(409, body)
+export const unprocessable = (body?: unknown): HttpReplyError => httpError(422, body)
+export const serviceUnavailable = (body?: unknown): HttpReplyError => httpError(503, body)
+export const internalError = (): HttpReplyError => httpError(500)
+
+export class StoreConflict extends Schema.Error<StoreConflict>("StoreConflict")({
+  detail: Schema.optionalKey(Schema.String)
+}) {}
+
+export class StoreInvalid extends Schema.Error<StoreInvalid>("StoreInvalid")({
+  detail: Schema.optionalKey(Schema.String)
+}) {}
+
+export class OutputSchemaRejected extends Schema.Error<OutputSchemaRejected>(
+  "OutputSchemaRejected"
+)({ detail: Schema.String }) {}
+
+export class CompletionUnavailable extends Schema.Error<CompletionUnavailable>(
+  "CompletionUnavailable"
+)({ detail: Schema.String }) {}
+
+export class CompletionInvalidOutput extends Schema.Error<CompletionInvalidOutput>(
+  "CompletionInvalidOutput"
+)({ detail: Schema.String }) {}
 
 export interface StoreReasonHttp {
   readonly invalid: StoreInvalid
-  readonly not_found: HttpApiError.NotFound
+  readonly not_found: HttpReplyError
   readonly conflict: StoreConflict
-  readonly corrupt: HttpApiError.InternalServerError
-  readonly unavailable: HttpApiError.ServiceUnavailable
-  readonly storage: HttpApiError.InternalServerError
+  readonly corrupt: HttpReplyError
+  readonly unavailable: HttpReplyError
+  readonly storage: HttpReplyError
 }
 
 const statuses: {
   readonly [R in StoreReason]: (detail: string | undefined) => StoreReasonHttp[R]
 } = {
   invalid: (detail) => new StoreInvalid(detail === undefined ? {} : { detail }),
-  not_found: () => new HttpApiError.NotFound({}),
+  not_found: () => notFound(),
   conflict: (detail) => new StoreConflict(detail === undefined ? {} : { detail }),
-  corrupt: () => new HttpApiError.InternalServerError({}),
-  unavailable: () => new HttpApiError.ServiceUnavailable({}),
-  storage: () => new HttpApiError.InternalServerError({})
+  corrupt: () => internalError(),
+  unavailable: () => serviceUnavailable(),
+  storage: () => internalError()
 }
-
-export const storeErrors = [
-  StoreInvalid,
-  HttpApiError.NotFoundNoContent,
-  StoreConflict,
-  HttpApiError.ServiceUnavailableNoContent,
-  HttpApiError.InternalServerErrorNoContent
-] as const
 
 export const storeErrorToHttp = <R extends StoreReason>(error: {
   readonly reason: R
@@ -84,16 +107,11 @@ export const logStoreFailure = (error: StoreFailure): Effect.Effect<void> =>
     : Effect.void
 
 export const failInternal =
-  (what: string): ((error: unknown) => Effect.Effect<never, HttpApiError.InternalServerError>) =>
-  (error: unknown): Effect.Effect<never, HttpApiError.InternalServerError> =>
+  (what: string): ((error: unknown) => Effect.Effect<never, HttpReplyError>) =>
+  (error: unknown): Effect.Effect<never, HttpReplyError> =>
     Effect.logError(`${what} answered 500`, error).pipe(
-      Effect.andThen(Effect.fail(new HttpApiError.InternalServerError({})))
+      Effect.andThen(Effect.fail(internalError()))
     )
-
-export const failStore = <R extends StoreReason>(
-  error: StoreFailure<R> & { readonly message: string }
-): Effect.Effect<never, StoreReasonHttp[R]> =>
-  logStoreFailure(error).pipe(Effect.andThen(Effect.fail(storeErrorToHttp(error))))
 
 const causeKind = (cause: unknown): string => {
   if (!Predicate.isObject(cause)) return cause === undefined ? "none" : typeof cause
@@ -105,37 +123,19 @@ export const wikiErrorToHttp = (
   error: WikiError
 ):
   | StoreConflict
-  | HttpApiError.ServiceUnavailable
+  | HttpReplyError
   | StoreReasonHttp[Exclude<
       WikiError["reason"],
       typeof WIKI_ERROR_REASON.blocked | typeof WIKI_ERROR_REASON.closed
     >] => {
-  if (error.reason === WIKI_ERROR_REASON.closed) return new HttpApiError.ServiceUnavailable({})
+  if (error.reason === WIKI_ERROR_REASON.closed) return serviceUnavailable()
   return statuses[
     error.reason === WIKI_ERROR_REASON.blocked ? STORE_REASON.conflict : error.reason
   ](error.message)
 }
 
-export const orNotFound = <A>(
-  value: A | null | undefined
-): Effect.Effect<A, HttpApiError.NotFound> =>
-  value === null || value === undefined
-    ? Effect.fail(new HttpApiError.NotFound({}))
-    : Effect.succeed(value)
-
-export class OutputSchemaRejected extends Schema.Error<OutputSchemaRejected>(
-  "OutputSchemaRejected"
-)({ detail: Schema.String }, { httpApiStatus: 422 }) {}
-
-export class CompletionUnavailable extends Schema.Error<CompletionUnavailable>(
-  "CompletionUnavailable"
-)({ detail: Schema.String }, { httpApiStatus: 503 }) {}
-
-export class CompletionInvalidOutput extends Schema.Error<CompletionInvalidOutput>(
-  "CompletionInvalidOutput"
-)({ detail: Schema.String }, { httpApiStatus: 502 }) {}
-
-export const completionErrors = [CompletionUnavailable, CompletionInvalidOutput] as const
+export const orNotFound = <A>(value: A | null | undefined): Effect.Effect<A, HttpReplyError> =>
+  value === null || value === undefined ? Effect.fail(notFound()) : Effect.succeed(value)
 
 export const completionErrorToHttp = (
   error: StructuredCompletionError
@@ -147,4 +147,26 @@ export const completionErrorToHttp = (
     case STRUCTURED_COMPLETION_FAILURE.invalid_output:
       return new CompletionInvalidOutput({ detail: error.message })
   }
+}
+
+const jsonStatus = (status: number, body: unknown): HttpServerResponse.HttpServerResponse =>
+  HttpServerResponse.jsonUnsafe(body, { status })
+
+export const failureToResponse = (error: unknown): HttpServerResponse.HttpServerResponse | null => {
+  if (HttpServerResponse.isHttpServerResponse(error)) return error
+  if (error instanceof HttpReplyError) {
+    return error.body === undefined
+      ? HttpServerResponse.empty({ status: error.status })
+      : jsonStatus(error.status, error.body)
+  }
+  if (error instanceof StoreConflict) {
+    return jsonStatus(409, error.detail === undefined ? {} : { detail: error.detail })
+  }
+  if (error instanceof StoreInvalid) {
+    return jsonStatus(422, error.detail === undefined ? {} : { detail: error.detail })
+  }
+  if (error instanceof OutputSchemaRejected) return jsonStatus(422, { detail: error.detail })
+  if (error instanceof CompletionUnavailable) return jsonStatus(503, { detail: error.detail })
+  if (error instanceof CompletionInvalidOutput) return jsonStatus(502, { detail: error.detail })
+  return null
 }

@@ -1,0 +1,319 @@
+import {
+  DefaultApprovalModeSchema,
+  NewPermissionRuleSchema,
+  NewWordsRuleSchema,
+  PermissionIdSchema,
+  PermissionRuleDecisionPatchSchema,
+  PermissionWordsSchema,
+  SessionPermissionPatchRequestSchema
+} from "@arden-hq/protocol/effect/permissions"
+import {
+  PERMISSION_RULE_LIST,
+  PERMISSION_RULE_ORIGIN,
+  PERMISSION_RULE_SUBJECT,
+  PERMISSION_TOOL_OWNER,
+  type PermissionRuleItem,
+  type PermissionRuleList,
+  type PermissionRuleSubject
+} from "@arden-hq/protocol/permissions"
+import { Effect, Schema } from "effect"
+import { sameList } from "../../execution/rules.js"
+import { AutomationCatalog } from "../../persistence/automations/catalog.js"
+import { AutomationId } from "../../persistence/automations/model.js"
+import { ApprovalPolicyStore } from "../../persistence/permissions/approval-policy.js"
+import { commandWords } from "../../persistence/permissions/command-policy.js"
+import {
+  PermissionRules,
+  PermissionRulesError,
+  wordsRuleText,
+  type PermissionRule,
+  type RuleList,
+  type RuleSubject
+} from "../../persistence/permissions/rules.js"
+import { SpaceStore } from "../../persistence/spaces/store.js"
+import { resolveCommandSandbox } from "../../runtime/command-sandbox.js"
+import { ServerToolRegistry } from "../../tools/registry.js"
+import type { RuleNames } from "../../tools/registry-profile.js"
+import { checkCompiled } from "../../tools/rule-compile.js"
+import { defineRoutes } from "../route.js"
+
+const RULE_PAGE = { settings: "settings", space: "space", automation: "automation" } as const
+type RulePage =
+  | { readonly kind: typeof RULE_PAGE.settings }
+  | { readonly kind: typeof RULE_PAGE.space; readonly spaceId: string }
+  | { readonly kind: typeof RULE_PAGE.automation; readonly automationId: string }
+
+const pageOf = (list: RuleList): RulePage => {
+  if (list.kind === PERMISSION_RULE_LIST.space)
+    return { kind: RULE_PAGE.space, spaceId: list.spaceId }
+  if (list.kind === PERMISSION_RULE_LIST.automation)
+    return { kind: RULE_PAGE.automation, automationId: list.automationId }
+  return { kind: RULE_PAGE.settings }
+}
+
+const onPage = (list: RuleList, page: RulePage): boolean => {
+  if (page.kind === RULE_PAGE.settings)
+    return list.kind === PERMISSION_RULE_LIST.global || list.kind === PERMISSION_RULE_LIST.system
+  if (page.kind === RULE_PAGE.space)
+    return list.kind === PERMISSION_RULE_LIST.space && list.spaceId === page.spaceId
+  return list.kind === PERMISSION_RULE_LIST.automation && list.automationId === page.automationId
+}
+
+const listItem = (list: RuleList): PermissionRuleList => {
+  if (list.kind === PERMISSION_RULE_LIST.space)
+    return { kind: PERMISSION_RULE_LIST.space, space_id: list.spaceId }
+  if (list.kind === PERMISSION_RULE_LIST.automation)
+    return { kind: PERMISSION_RULE_LIST.automation, automation_id: list.automationId }
+  return list
+}
+
+const subjectItem = (subject: RuleSubject, names: RuleNames): PermissionRuleSubject => {
+  switch (subject.kind) {
+    case PERMISSION_RULE_SUBJECT.tool:
+      return {
+        kind: "tool",
+        tool: subject.tool,
+        title: names.tool(subject.tool)?.title ?? subject.tool,
+        owner:
+          subject.server === null
+            ? { kind: PERMISSION_TOOL_OWNER.arden }
+            : {
+                kind: PERMISSION_TOOL_OWNER.connector,
+                server: subject.server,
+                title: names.connector(subject.server) ?? subject.server
+              }
+      }
+    case PERMISSION_RULE_SUBJECT.site:
+      return {
+        kind: "site",
+        tool: subject.tool,
+        origin: subject.origin,
+        title: names.tool(subject.tool)?.title ?? subject.tool
+      }
+    case PERMISSION_RULE_SUBJECT.connector:
+      return {
+        kind: "connector",
+        server: subject.server,
+        title: names.connector(subject.server) ?? subject.server
+      }
+    case PERMISSION_RULE_SUBJECT.command:
+      return { kind: "command", words: commandWords(subject.executable, subject.argumentPrefix) }
+    case PERMISSION_RULE_SUBJECT.vaultKey:
+      return { kind: "vault_key", name: subject.name, key_id: subject.keyId }
+    case PERMISSION_RULE_SUBJECT.hostCommands:
+    case PERMISSION_RULE_SUBJECT.words:
+    case PERMISSION_RULE_SUBJECT.path:
+      return subject
+  }
+}
+
+const ruleItems = (
+  rules: ReadonlyArray<PermissionRule>,
+  names: RuleNames,
+  page: RulePage
+): ReadonlyArray<PermissionRuleItem> =>
+  rules
+    .filter((rule) => onPage(rule.list, page))
+    .map((rule) => ({
+      id: rule.id,
+      list: listItem(rule.list),
+      decision: rule.decision,
+      subject: subjectItem(rule.subject, names),
+      from:
+        rule.fromRuleId === null
+          ? { kind: PERMISSION_RULE_ORIGIN.standalone }
+          : { kind: PERMISSION_RULE_ORIGIN.words, rule_id: rule.fromRuleId }
+    }))
+
+const ruleNotFound = (message: string) =>
+  new PermissionRulesError({ operation: "save", reason: "not_found", message })
+
+const sessionIdParam = { sessionId: Schema.NonEmptyString }
+const ruleIdParam = { ruleId: PermissionIdSchema }
+
+export const permissionRoutes = defineRoutes(
+  Effect.gen(function* () {
+    const policy = yield* ApprovalPolicyStore
+    const rules = yield* PermissionRules
+    const tools = yield* ServerToolRegistry
+    const spaces = yield* SpaceStore
+    const automations = yield* AutomationCatalog
+
+    const listed = Effect.fn("PermissionRoutes.listed")(function* (page: RulePage) {
+      const [saved, names] = yield* Effect.all([rules.list(), tools.ruleNames()])
+      return { rules: ruleItems(saved, names, page) }
+    })
+
+    const listOf = Effect.fn("PermissionRoutes.listOf")(function* (
+      list: PermissionRuleList
+    ): Effect.fn.Return<RuleList, PermissionRulesError> {
+      switch (list.kind) {
+        case PERMISSION_RULE_LIST.global:
+        case PERMISSION_RULE_LIST.system:
+          return list
+        case PERMISSION_RULE_LIST.space: {
+          const space = yield* spaces.get(list.space_id).pipe(Effect.orElseSucceed(() => null))
+          if (space === null) return yield* ruleNotFound("That Space was not found")
+          return { kind: PERMISSION_RULE_LIST.space, spaceId: list.space_id }
+        }
+        case PERMISSION_RULE_LIST.automation: {
+          const automation = yield* automations
+            .get(AutomationId.make(list.automation_id))
+            .pipe(Effect.orElseSucceed(() => null))
+          if (automation === null) return yield* ruleNotFound("That Automation was not found")
+          return { kind: PERMISSION_RULE_LIST.automation, automationId: list.automation_id }
+        }
+      }
+    })
+
+    const saveRule = Effect.fn("PermissionRoutes.saveRule")(function* (
+      payload: typeof NewPermissionRuleSchema.Type
+    ) {
+      const list = yield* listOf(payload.list)
+      const subjects = yield* tools.settingsRuleSubjects(payload.subject)
+      const held = (yield* rules.list()).filter((rule) => sameList(rule.list, list))
+      const same = (subject: RuleSubject) =>
+        held.some((rule) => JSON.stringify(rule.subject) === JSON.stringify(subject))
+      if (subjects.some(same))
+        return yield* new PermissionRulesError({
+          operation: "save",
+          reason: "conflict",
+          message: "That rule is already on the list"
+        })
+      for (const subject of subjects)
+        yield* rules.save({
+          subject,
+          list,
+          decision: payload.decision,
+          source: { kind: "settings" }
+        })
+      return yield* listed(pageOf(list))
+    })
+
+    const compileWords = Effect.fn("PermissionRoutes.compileWords")(function* (
+      payload: typeof PermissionWordsSchema.Type
+    ) {
+      yield* listOf(payload.list)
+      const compiled = yield* tools.compileWords({
+        text: wordsRuleText(payload.text),
+        sessionId: null
+      })
+      const names = yield* tools.ruleNames()
+      return {
+        decision: compiled.decision,
+        rules: compiled.rules.map((rule) => ({
+          decision: rule.decision,
+          subject: rule.wire,
+          shown: subjectItem(rule.subject, names)
+        })),
+        dropped: compiled.dropped
+      }
+    })
+
+    const saveWords = Effect.fn("PermissionRoutes.saveWords")(function* (
+      payload: typeof NewWordsRuleSchema.Type
+    ) {
+      const list = yield* listOf(payload.list)
+      const { kept, dropped } = yield* checkCompiled(
+        payload.rules.map((rule) => ({ decision: rule.decision, wire: rule.subject })),
+        tools.settingsRuleSubjects
+      )
+      if (dropped.length > 0)
+        return yield* new PermissionRulesError({
+          operation: "save",
+          reason: "invalid",
+          message: dropped.join("; ")
+        })
+      yield* rules.saveWords({
+        text: payload.text,
+        list,
+        decision: payload.decision,
+        rules: kept.map((rule) => ({ subject: rule.subject, decision: rule.decision })),
+        source: { kind: "settings" },
+        replaces: payload.replaces
+      })
+      return yield* listed(pageOf(list))
+    })
+
+    return { policy, rules, listed, listOf, saveRule, compileWords, saveWords }
+  }),
+  (r) => [
+    r.get(
+      "/permissions/sessions/:sessionId",
+      { params: sessionIdParam },
+      ({ params }, { policy }) => policy.session(params.sessionId)
+    ),
+    r.patch(
+      "/permissions/sessions/:sessionId",
+      { params: sessionIdParam, payload: SessionPermissionPatchRequestSchema },
+      ({ params, payload }, { policy }) =>
+        policy.setSession({ sessionId: params.sessionId, mode: payload.approval_mode })
+    ),
+    r.get("/permissions/default-mode", (_req, { policy }) =>
+      policy.defaultMode().pipe(Effect.map((mode) => ({ approval_mode: mode })))
+    ),
+    r.put(
+      "/permissions/default-mode",
+      { payload: DefaultApprovalModeSchema },
+      ({ payload }, { policy }) =>
+        policy
+          .setDefaultMode(payload.approval_mode)
+          .pipe(Effect.map((mode) => ({ approval_mode: mode })))
+    ),
+    r.get("/permissions/rules", (_req, { listed }) => listed({ kind: "settings" })),
+    r.get(
+      "/permissions/rules/spaces/:spaceId",
+      { params: { spaceId: PermissionIdSchema } },
+      ({ params }, { listOf, listed }) =>
+        listOf({ kind: "space", space_id: params.spaceId }).pipe(
+          Effect.flatMap((list) => listed(pageOf(list)))
+        )
+    ),
+    r.get(
+      "/permissions/rules/automations/:automationId",
+      { params: { automationId: PermissionIdSchema } },
+      ({ params }, { listOf, listed }) =>
+        listOf({ kind: "automation", automation_id: params.automationId }).pipe(
+          Effect.flatMap((list) => listed(pageOf(list)))
+        )
+    ),
+    r.post(
+      "/permissions/rules",
+      { payload: NewPermissionRuleSchema },
+      ({ payload }, { saveRule }) => saveRule(payload)
+    ),
+    r.post(
+      "/permissions/rules/compile",
+      { payload: PermissionWordsSchema },
+      ({ payload }, { compileWords }) => compileWords(payload)
+    ),
+    r.post(
+      "/permissions/rules/words",
+      { payload: NewWordsRuleSchema },
+      ({ payload }, { saveWords }) => saveWords(payload)
+    ),
+    r.patch(
+      "/permissions/rules/:ruleId",
+      { params: ruleIdParam, payload: PermissionRuleDecisionPatchSchema },
+      ({ params, payload }, { rules, listed }) =>
+        rules
+          .change({
+            ruleId: params.ruleId,
+            decision: payload.decision,
+            source: { kind: "settings" }
+          })
+          .pipe(Effect.flatMap((rule) => listed(pageOf(rule.list))))
+    ),
+    r.delete(
+      "/permissions/rules/:ruleId",
+      { params: ruleIdParam },
+      ({ params }, { rules, listed }) =>
+        rules
+          .change({ ruleId: params.ruleId, decision: "remove", source: { kind: "settings" } })
+          .pipe(Effect.flatMap((rule) => listed(pageOf(rule.list))))
+    ),
+    r.get("/permissions/command-sandbox", () =>
+      Effect.promise(resolveCommandSandbox).pipe(Effect.map((status) => ({ status })))
+    )
+  ]
+)
