@@ -1,8 +1,6 @@
 import { sessionAncestorsText } from "../sqlite/tree-walk.js"
 import { disposableForkSql } from "./fork-disposition.js"
 
-export { decisionRecipientTriggers } from "./decision-visibility-released.js"
-
 export const decisionLineageSql = (sourceId: "NEW.session_id" | "?"): string => `
   WITH RECURSIVE ${sessionAncestorsText({
     name: "lineage",

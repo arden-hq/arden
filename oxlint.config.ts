@@ -446,7 +446,7 @@ export default defineConfig({
       rules: { "max-lines": "off" }
     },
     {
-      files: ["apps/server-ts/src/persistence/migrations/0001_baseline.ts"],
+      files: ["apps/server-ts/src/persistence/migrations/0173_baseline.ts"],
       rules: { "max-lines": "off" }
     },
     {

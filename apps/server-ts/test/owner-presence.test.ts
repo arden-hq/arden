@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { baselineStatements } from "../src/persistence/migrations/0001_baseline.js"
+import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
 import {
   BASELINE_VERSION,
   LATEST_SCHEMA_VERSION,
@@ -123,10 +123,7 @@ describe("owner presence and home retirement", () => {
       for (const statement of baselineStatements) database.exec(statement)
       database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
       const before = migrations.filter((migration) => migration.version < 202)
-      for (const step of pendingMigrationSteps(
-        { kind: "pending", from: BASELINE_VERSION, bridge: undefined },
-        before
-      ))
+      for (const step of pendingMigrationSteps({ kind: "pending", from: BASELINE_VERSION }, before))
         step.run(database)
 
       database.exec(`INSERT INTO scheduled_tasks (
@@ -153,10 +150,7 @@ describe("owner presence and home retirement", () => {
           ('2026-11-26', '', 'user', 'chat', 'gpt-5', 'chat', 2000, 300, 0, 0, 3, 0.05)`)
 
       const upgrade = migrations.filter((migration) => migration.version >= 202)
-      for (const step of pendingMigrationSteps(
-        { kind: "pending", from: 201, bridge: undefined },
-        upgrade
-      ))
+      for (const step of pendingMigrationSteps({ kind: "pending", from: 201 }, upgrade))
         step.run(database)
 
       expect(database.prepare("PRAGMA user_version").get()).toEqual({

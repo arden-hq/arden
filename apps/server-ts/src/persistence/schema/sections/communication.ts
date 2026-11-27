@@ -4,7 +4,7 @@ import {
   DELIVERY_MESSAGE_INDEX
 } from "../../migrations/0186_delivery_message_id.js"
 
-export const communicationSequenceColumnSql = `ALTER TABLE automation_deliveries ADD COLUMN
+const communicationSequenceColumnSql = `ALTER TABLE automation_deliveries ADD COLUMN
       communication_sequence INTEGER CHECK(
         communication_sequence IS NULL OR communication_sequence > 0
       )`

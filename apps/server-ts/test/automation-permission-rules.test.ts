@@ -18,7 +18,7 @@ import {
   type RunRules
 } from "../src/execution/rules.js"
 import { startServer } from "../src/index.js"
-import { baselineStatements } from "../src/persistence/migrations/0001_baseline.js"
+import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
 import { automationPermissionRules } from "../src/persistence/migrations/0204_automation_permission_rules.js"
 import { BASELINE_VERSION, migrations } from "../src/persistence/migrations/index.js"
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
@@ -226,7 +226,7 @@ describe("automation permission rule storage and migration 0204", () => {
       for (const statement of baselineStatements) database.exec(statement)
       database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
       for (const step of pendingMigrationSteps(
-        { kind: "pending", from: BASELINE_VERSION, bridge: undefined },
+        { kind: "pending", from: BASELINE_VERSION },
         migrations
       ))
         step.run(database)

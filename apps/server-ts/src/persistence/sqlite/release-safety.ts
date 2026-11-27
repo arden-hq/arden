@@ -112,6 +112,7 @@ export const migrateAtStartup = Effect.fn("SqlitePersistence.migrateAtStartup")(
     catch: (cause) => initError("Could not read the SQLite schema version", cause)
   })
   if (plan.kind === MIGRATION_PLAN.newer) return yield* newerDataError(plan.version)
+  if (plan.kind === MIGRATION_PLAN.unsupported) return yield* unsupportedDataError(plan.problems)
   if (plan.kind !== MIGRATION_PLAN.pending) return
   yield* diagnostics.startupPhase("schema_conversion_started")
   yield* flushHostPort
@@ -144,6 +145,8 @@ export const migrateAtStartup = Effect.fn("SqlitePersistence.migrateAtStartup")(
     })
   }
   if (outcome.plan.kind === MIGRATION_PLAN.newer) return yield* newerDataError(outcome.plan.version)
+  if (outcome.plan.kind === MIGRATION_PLAN.unsupported)
+    return yield* unsupportedDataError(outcome.plan.problems)
   if (outcome.plan.kind === MIGRATION_PLAN.pending) {
     yield* Effect.logInfo("Migrated the database", {
       from: outcome.plan.from,
@@ -192,6 +195,12 @@ const newerDataError = (version: number): StorageStartupError =>
   new StorageStartupError({
     operation: NEWER_DATA_OPERATION,
     message: `This data was written by a newer Arden (database version ${version}; this Arden reads up to ${LATEST_SCHEMA_VERSION}). Install the newest Arden.`
+  })
+
+const unsupportedDataError = (problems: ReadonlyArray<string>): StorageStartupError =>
+  new StorageStartupError({
+    operation: "initialize",
+    message: problems.join("; ")
   })
 
 const initError = (message: string, cause: unknown): StorageStartupError =>

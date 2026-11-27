@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { availableAutomationEvents } from "../src/automations/event-producers.js"
 import { SYSTEM_HANDLERS } from "../src/automations/system.js"
 import { ChatEventStore } from "../src/persistence/events/store.js"
-import { baselineStatements } from "../src/persistence/migrations/0001_baseline.js"
+import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
 import { BASELINE_VERSION, migrations } from "../src/persistence/migrations/index.js"
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
 import { SessionLifecycleEvents } from "../src/persistence/sessions/events.js"
@@ -284,7 +284,7 @@ describe("I-10c Tell consolidation and dead weight removal", () => {
       database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
       const through205 = migrations.filter((migration) => migration.version <= 205)
       for (const step of pendingMigrationSteps(
-        { kind: "pending", from: BASELINE_VERSION, bridge: undefined },
+        { kind: "pending", from: BASELINE_VERSION },
         through205
       ))
         step.run(database)
@@ -300,10 +300,7 @@ describe("I-10c Tell consolidation and dead weight removal", () => {
           rehydration_state, created_at
         ) VALUES ('c-1', 's-1', 1, 10, 2, '{"legacy":true}', '${T}')`)
 
-      for (const step of pendingMigrationSteps(
-        { kind: "pending", from: 205, bridge: undefined },
-        migrations
-      ))
+      for (const step of pendingMigrationSteps({ kind: "pending", from: 205 }, migrations))
         step.run(database)
 
       const compactionColumns = (
@@ -332,7 +329,7 @@ describe("I-10c Tell consolidation and dead weight removal", () => {
       database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
       const through207 = migrations.filter((migration) => migration.version <= 207)
       for (const step of pendingMigrationSteps(
-        { kind: "pending", from: BASELINE_VERSION, bridge: undefined },
+        { kind: "pending", from: BASELINE_VERSION },
         through207
       ))
         step.run(database)
@@ -346,10 +343,7 @@ describe("I-10c Tell consolidation and dead weight removal", () => {
       database.exec(`INSERT INTO entity_events (key, entity, entity_id, event, run_id, text, place, place_kind, occurred_at, shown)
         VALUES ('automation-failed:1', 'automation', 'auto-1', 'failed', 'r-1', 'Failed.', 's-1', 'chat', '${T}', 1)`)
 
-      for (const step of pendingMigrationSteps(
-        { kind: "pending", from: 207, bridge: undefined },
-        migrations
-      ))
+      for (const step of pendingMigrationSteps({ kind: "pending", from: 207 }, migrations))
         step.run(database)
 
       const migration208 = migrations.find((migration) => migration.version === 208)

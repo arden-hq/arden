@@ -1,6 +1,5 @@
 import { DatabaseSync } from "node:sqlite"
 import { databaseSchema } from "./database.js"
-import { sha256Hex } from "@arden-hq/std/hash"
 
 export const SQLITE_OBJECT_TYPE = {
   table: "table",
@@ -48,9 +47,6 @@ export type SchemaManifestVerdict =
 export const schemaIdentity = (row: Pick<SchemaManifestRow, "type" | "name">): string =>
   `${row.type}:${row.name}`
 
-export const schemaManifestFingerprint = (rows: ReadonlyArray<SchemaManifestRow>): string =>
-  sha256Hex(JSON.stringify(rows))
-
 export const readSchemaManifest = (database: DatabaseSync): ReadonlyArray<SchemaManifestRow> =>
   database
     .prepare(
@@ -65,27 +61,7 @@ export const readSchemaManifest = (database: DatabaseSync): ReadonlyArray<Schema
       sql: typeof row.sql === "string" ? row.sql : null
     }))
 
-export const readForeignTableReferences = (
-  database: DatabaseSync,
-  referenceRows: ReadonlyArray<SchemaManifestRow>,
-  liveRows: ReadonlyArray<SchemaManifestRow>
-): ReadonlyMap<string, ReadonlyArray<string>> => {
-  const reference = new Set(referenceRows.map(schemaIdentity))
-  const tables = liveRows.filter(
-    (row) => row.type === SQLITE_OBJECT_TYPE.table && !reference.has(schemaIdentity(row))
-  )
-  return new Map(
-    tables.map((row) => [
-      row.name,
-      database
-        .prepare('SELECT "table" AS target FROM pragma_foreign_key_list(?) ORDER BY id, seq')
-        .all(row.name)
-        .map((reference) => String(reference.target))
-    ])
-  )
-}
-
-export const manifestOf = (statements: ReadonlyArray<string>): ReadonlyArray<SchemaManifestRow> => {
+const manifestOf = (statements: ReadonlyArray<string>): ReadonlyArray<SchemaManifestRow> => {
   const database = new DatabaseSync(":memory:")
   try {
     for (const statement of statements) database.exec(statement)

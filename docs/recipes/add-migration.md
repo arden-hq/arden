@@ -1,8 +1,8 @@
 # Add a database migration
 
 Use this when a change adds, changes or removes a table, column, index or trigger.
-It is one real change shown file by file: migration 166 added three columns to
-`scheduled_tasks` (commit `afe086d`). Copy its shape.
+It is one real change shown file by file: migration 178 added `hold_started_at` to
+`automation_event_queue`. Copy its shape.
 
 ## 1. Write the migration
 
@@ -10,19 +10,18 @@ Take the next number: the last entry of `migrations` in
 `apps/server-ts/src/persistence/migrations/index.ts` plus one. The file name is
 that number in four digits and the name in snake case.
 
-`apps/server-ts/src/persistence/migrations/0166_automation_failure_streak.ts`:
+`apps/server-ts/src/persistence/migrations/0178_task_hold_started_at.ts`:
 
 ```ts
 import type { Migration } from "./index.js"
 
-export const automationFailureStreak: Migration = {
-  version: 166,
-  name: "automation_failure_streak",
+export const taskHoldStartedAt: Migration = {
+  version: 178,
+  name: "task_hold_started_at",
   foreignKeys: { kind: "enforced" },
   up: (database) =>
-    database.exec(`ALTER TABLE scheduled_tasks ADD COLUMN failed_runs INTEGER NOT NULL DEFAULT 0;
-      ALTER TABLE scheduled_tasks ADD COLUMN failed_item TEXT;
-      ALTER TABLE scheduled_tasks ADD COLUMN failed_attempt INTEGER;`)
+    database.exec(`ALTER TABLE automation_event_queue ADD COLUMN hold_started_at TEXT
+      CHECK(hold_started_at IS NULL OR claimed_at IS NOT NULL)`)
 }
 ```
 
@@ -35,14 +34,13 @@ migration.
 ## 2. Register it
 
 In `apps/server-ts/src/persistence/migrations/index.ts`, add the import after the
-import of the migration before yours (the imports are not in number order) and
-the name at the end of `migrations`:
+import of the migration before yours and the name at the end of `migrations`:
 
 ```ts
-import { automationFailureStreak } from "./0166_automation_failure_streak.js"
+import { taskHoldStartedAt } from "./0178_task_hold_started_at.js"
 …
-  messageAuthors,
-  automationFailureStreak
+  interactionRole,
+  taskHoldStartedAt
 ]
 ```
 
@@ -53,10 +51,8 @@ The schema of a new database is declared in
 table and add the same statements, one string each. In `automation.ts`:
 
 ```ts
-    "ALTER TABLE scheduled_tasks ADD COLUMN paused_at TEXT",
-    "ALTER TABLE scheduled_tasks ADD COLUMN failed_runs INTEGER NOT NULL DEFAULT 0",
-    "ALTER TABLE scheduled_tasks ADD COLUMN failed_item TEXT",
-    "ALTER TABLE scheduled_tasks ADD COLUMN failed_attempt INTEGER",
+    `ALTER TABLE automation_event_queue ADD COLUMN hold_started_at TEXT
+      CHECK(hold_started_at IS NULL OR claimed_at IS NOT NULL)`,
 ```
 
 If `apps/server-ts/test/persistence-schema.test.ts` lists the table's columns,
@@ -68,7 +64,7 @@ Run the check below once. It fails and prints the hash of your migration's SQL.
 Add it under your number, after the last line of `apps/server-ts/test/fixtures/migration-sql-pins.ts`:
 
 ```ts
-  166: "28d44b72b0927fc2a6f55e4e10aef09b08048995548c2bae2f59ef3c48df7b3f",
+  178: "e7054e2316d5445e65d9e7d828ec4dfc5511db1296ddd8541abd3285137672fd",
 ```
 
 Never change the pin or the file of a migration that is already on `main`. Write
