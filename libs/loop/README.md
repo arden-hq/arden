@@ -4,7 +4,7 @@ A runtime for tool-calling agents. It works with any model provider.
 
 The loop takes a model provider, a toolset and a message history. It runs model turns and tool calls until the model ends its turn or a budget stops the run. It gives every event to the host as a typed stream.
 
-The package is plain TypeScript. It has no Effect and no schema library. Its one runtime dependency is `eventsource-parser`. It is ESM only and needs Node.js 20.19 or later.
+The package is plain TypeScript. It has no Effect and no schema library. Its one runtime dependency is `openai`. It is ESM only and needs Node.js 20.19 or later.
 
 ## Exports
 

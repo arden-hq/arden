@@ -30,10 +30,8 @@ import {
   reportedCost,
   RetryableProviderError,
   SemanticResponseError,
-  SSE_DONE,
   TOOL_SEARCH_TOOL_NAME,
-  type SseEvent,
-  type SseEventMapper
+  type OpenAiStreamMapper
 } from "../kit/index.js"
 
 export const API = "chat-completions"
@@ -103,7 +101,7 @@ export const makeChunkMapper = (options: {
   readonly generateId: () => string
   readonly toolSearch: ToolSearch | undefined
   readonly callsAllowed: boolean
-}): SseEventMapper => {
+}): OpenAiStreamMapper<unknown> => {
   let text = ""
   let reasoning = ""
   let finish: string | undefined
@@ -299,16 +297,7 @@ export const makeChunkMapper = (options: {
   }
 
   return {
-    event: (event: SseEvent) => {
-      const data = event.data.trim()
-      if (data === SSE_DONE) return terminal()
-      if (data.length === 0) return []
-      let value: unknown
-      try {
-        value = parseJsonText(data)
-      } catch {
-        throw new SemanticResponseError(`${options.label} returned an invalid SSE event`)
-      }
+    chunk: (value: unknown) => {
       if (!isRecord(value))
         throw new SemanticResponseError(`${options.label} returned an invalid stream chunk`)
       if (value.error !== undefined && value.error !== null)

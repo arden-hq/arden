@@ -9,8 +9,8 @@ import {
 } from "@arden-hq/std/retry"
 import { sleep } from "@arden-hq/std/sleep"
 import { clipLine } from "@arden-hq/std/text"
-import { abortAfter, after } from "@arden-hq/std/timer"
-import { createParser, type EventSourceParser } from "eventsource-parser"
+import { after } from "@arden-hq/std/timer"
+import OpenAI, { APIConnectionError, APIError, APIUserAbortError, OpenAIError } from "openai"
 import { abortError, hasAbortName, isAbortError, raceAbort } from "../../abort.js"
 import type { ModelStreamItem } from "../../contracts/index.js"
 import { isCompletionResponse } from "../../contracts/helpers.js"
@@ -288,77 +288,19 @@ export const retrying = async <T>(
   }
 }
 
-export interface SseEvent {
-  readonly event: string
-  readonly data: string
-}
-
-export const SSE_DONE = "[DONE]"
-
-export class SseParser {
-  #events: SseEvent[] = []
-  #parser: EventSourceParser
-  retryDelayMs: number | undefined
-  constructor() {
-    this.#parser = createParser({
-      onEvent: (m) => {
-        this.#events.push({ event: m.event ?? "message", data: m.data })
-      },
-      onRetry: (ms) => {
-        this.retryDelayMs = ms
-      }
-    })
-  }
-  feed(chunk: string): SseEvent[] {
-    this.#parser.feed(chunk)
-    const events = this.#events
-    this.#events = []
-    return events
-  }
-}
-
-export async function* readSseEvents(
-  body: ReadableStream<Uint8Array>,
-  parser: SseParser,
-  options: {
-    readonly idleTimeoutMs: number
-    readonly streamName: string
-    readonly signal?: AbortSignal
-  }
-): AsyncGenerator<SseEvent> {
-  const reader = body.getReader()
-  const decoder = new TextDecoder()
-  try {
-    while (true) {
-      const read = new Promise<Awaited<ReturnType<typeof reader.read>>>((resolve, reject) => {
-        const timer = after(options.idleTimeoutMs, () =>
-          reject(new RetryableProviderError(`${options.streamName} became idle`))
-        )
-        reader.read().then(
-          (v) => {
-            timer.cancel()
-            resolve(v)
-          },
-          (cause: unknown) => {
-            timer.cancel()
-            reject(
-              isAbortError(cause) || (cause instanceof DOMException && hasAbortName(cause))
-                ? cause
-                : new RetryableProviderError(errorMessage(cause, `${options.streamName} failed`))
-            )
-          }
-        )
-      })
-      read.catch(() => undefined)
-      const next = await raceAbort(read, options.signal)
-      if (next.done) break
-      yield* parser.feed(decoder.decode(next.value, { stream: true }))
-    }
-    yield* parser.feed(decoder.decode())
-  } finally {
-    void reader.cancel().catch(() => undefined)
-  }
-}
+export const makeOpenAiClient = (options: {
+  readonly baseUrl: string
+  readonly fetch: typeof globalThis.fetch
+  readonly headers?: Readonly<Record<string, string>>
+}): OpenAI =>
+  new OpenAI({
+    apiKey: "unused",
+    baseURL: options.baseUrl,
+    fetch: options.fetch,
+    maxRetries: 0,
+    dangerouslyAllowBrowser: true,
+    defaultHeaders: { authorization: null, ...options.headers }
+  })
 
 export interface ProviderAuthHeadersOptions {
   readonly signal: AbortSignal
@@ -368,14 +310,12 @@ export interface ProviderAuth {
   readonly headers: (options: ProviderAuthHeadersOptions) => Promise<Record<string, string>>
 }
 export type ProviderErrorClass = new (message: string, code?: ProviderErrorCode) => ProviderError
-export interface SseEventMapper {
-  readonly event: (event: SseEvent) => ReadonlyArray<ModelStreamItem>
+export interface OpenAiStreamMapper<Chunk> {
+  readonly chunk: (chunk: Chunk) => ReadonlyArray<ModelStreamItem>
   readonly end: () => ReadonlyArray<ModelStreamItem>
 }
-export interface SseRequest {
+export interface OpenAiStreamRequest<Chunk> {
   readonly url: string
-  readonly body: string
-  readonly fetch: typeof globalThis.fetch
   readonly auth: ProviderAuth | undefined
   readonly headers: Readonly<Record<string, string>>
   readonly idleTimeoutMs: number
@@ -384,7 +324,12 @@ export interface SseRequest {
   readonly label: string
   readonly errorClass: ProviderErrorClass
   readonly classifyStatus: (status: number, detail: string | undefined) => ProviderErrorCode
-  readonly mapper: () => SseEventMapper
+  readonly mapStreamError?: (error: APIError) => ProviderError
+  readonly open: (options: {
+    readonly headers: Readonly<Record<string, string>>
+    readonly signal: AbortSignal
+  }) => Promise<AsyncIterable<Chunk>>
+  readonly mapper: () => OpenAiStreamMapper<Chunk>
 }
 
 export const abortReason = (signal: AbortSignal): unknown =>
@@ -431,37 +376,94 @@ export const unreachableMessage = (url: string, cause: unknown): string => {
   )
 }
 
-const readErrorDetail = async (
-  body: ReadableStream<Uint8Array> | null,
-  signal: AbortSignal,
-  idleTimeoutMs: number
-): Promise<string | undefined> => {
-  if (body === null) return undefined
-  const reader = body.getReader()
-  const timeout = abortAfter(Math.min(idleTimeoutMs, 5_000))
-  const readSignal = AbortSignal.any([signal, timeout.signal])
-  const decoder = new TextDecoder()
-  let detail = ""
-  let bytes = 0
-  try {
-    while (bytes < 16_384) {
-      const chunk = await raceAbort(reader.read(), readSignal)
-      if (chunk.done) return detail + decoder.decode()
-      const slice = chunk.value.subarray(0, 16_384 - bytes)
-      detail += decoder.decode(slice, { stream: true })
-      bytes += slice.byteLength
-    }
-    return detail + decoder.decode()
-  } catch {
-    if (signal.aborted) throw abortReason(signal)
-    return detail || undefined
-  } finally {
-    timeout.cancel()
-    void reader.cancel().catch(() => undefined)
+const apiErrorDetail = (error: APIError): string | undefined => {
+  if (error.error !== undefined) {
+    if (isRecord(error.error) && ("detail" in error.error || "error" in error.error))
+      return JSON.stringify(error.error)
+    return JSON.stringify({ error: error.error })
   }
+  if (error.status === undefined) return error.message || undefined
+  if (error.message === `${error.status} status code (no body)`) return undefined
+  const prefix = `${error.status} `
+  return error.message.startsWith(prefix) ? error.message.slice(prefix.length) : error.message
 }
 
-export const streamSse = async function* (request: SseRequest): AsyncGenerator<ModelStreamItem> {
+const readNextChunk = async <Chunk>(
+  iterator: AsyncIterator<Chunk>,
+  options: {
+    readonly idleTimeoutMs: number
+    readonly streamName: string
+    readonly label: string
+    readonly signal?: AbortSignal
+  }
+): Promise<IteratorResult<Chunk>> => {
+  const next = new Promise<IteratorResult<Chunk>>((resolve, reject) => {
+    const timer = after(options.idleTimeoutMs, () =>
+      reject(new RetryableProviderError(`${options.streamName} became idle`))
+    )
+    iterator.next().then(
+      (result) => {
+        timer.cancel()
+        resolve(result)
+      },
+      (cause: unknown) => {
+        timer.cancel()
+        if (isAbortError(cause) || (cause instanceof DOMException && hasAbortName(cause))) {
+          reject(cause)
+          return
+        }
+        if (cause instanceof APIError) {
+          reject(cause)
+          return
+        }
+        if (cause instanceof SyntaxError) {
+          reject(new SemanticResponseError(`${options.label} returned an invalid SSE event`))
+          return
+        }
+        if (cause instanceof OpenAIError) {
+          reject(new RetryableProviderError(`${options.label} returned an empty response body`))
+          return
+        }
+        reject(new RetryableProviderError(errorMessage(cause, `${options.streamName} failed`)))
+      }
+    )
+  })
+  next.catch(() => undefined)
+  return raceAbort(next, options.signal)
+}
+
+const normalizeStreamFailure = <Chunk>(
+  error: unknown,
+  request: OpenAiStreamRequest<Chunk>
+): unknown => {
+  if (error instanceof APIUserAbortError)
+    return new RetryableProviderError(`${request.label} response stream aborted`)
+  if (error instanceof APIConnectionError)
+    return new RetryableProviderError(
+      `${request.label}: ${unreachableMessage(request.url, error.cause ?? error)}`
+    )
+  if (error instanceof APIError) {
+    if (error.status !== undefined) {
+      const hints =
+        error.headers === undefined
+          ? { retryAfter: null, retryAfterMs: null }
+          : retryAfterHints(error.headers)
+      return new ProviderStatusError({
+        label: request.label,
+        status: error.status,
+        ...hints,
+        detail: apiErrorDetail(error),
+        classify: request.classifyStatus
+      })
+    }
+    if (request.mapStreamError !== undefined) return request.mapStreamError(error)
+  }
+  return error
+}
+
+export const streamOpenAi = async function* <Chunk>(
+  request: OpenAiStreamRequest<Chunk>
+): AsyncGenerator<ModelStreamItem> {
   let forceRefresh = false
   let authRetried = false
   for (let attempts = 1; ; attempts += 1) {
@@ -484,42 +486,21 @@ export const streamSse = async function* (request: SseRequest): AsyncGenerator<M
       if (request.signal !== undefined) attempt.abort(abortReason(request.signal))
     }
     request.signal?.addEventListener("abort", propagateAbort, { once: true })
-    const parser = new SseParser()
     const mapper = request.mapper()
+    let iterator: AsyncIterator<Chunk> | undefined
     try {
-      let response: Response
-      try {
-        response = await request.fetch(request.url, {
-          method: "POST",
-          headers: { ...headers, accept: "text/event-stream", "content-type": "application/json" },
-          body: request.body,
-          signal: attempt.signal
-        })
-      } catch (cause) {
-        if (attempt.signal.aborted) throw cause
-        throw new RetryableProviderError(
-          `${request.label}: ${unreachableMessage(request.url, cause)}`
-        )
-      }
-      if (!response.ok) {
-        const detail = await readErrorDetail(response.body, attempt.signal, request.idleTimeoutMs)
-        throw new ProviderStatusError({
+      const stream = await request.open({ headers, signal: attempt.signal })
+      iterator = stream[Symbol.asyncIterator]()
+      while (true) {
+        const next = await readNextChunk(iterator, {
+          idleTimeoutMs: request.idleTimeoutMs,
+          streamName: `${request.label} response stream`,
           label: request.label,
-          status: response.status,
-          ...retryAfterHints(response.headers),
-          detail,
-          classify: request.classifyStatus
+          ...(request.signal === undefined ? {} : { signal: request.signal })
         })
-      }
-      if (response.body === null)
-        throw new RetryableProviderError(`${request.label} returned an empty response body`)
-      for await (const event of readSseEvents(response.body, parser, {
-        idleTimeoutMs: request.idleTimeoutMs,
-        streamName: `${request.label} response stream`,
-        ...(request.signal === undefined ? {} : { signal: request.signal })
-      })) {
+        if (next.done) break
         if (request.signal?.aborted) throw abortReason(request.signal)
-        for (const item of mapper.event(event)) {
+        for (const item of mapper.chunk(next.value)) {
           emitted = true
           yield item
           if (isCompletionResponse(item)) return
@@ -536,29 +517,27 @@ export const streamSse = async function* (request: SseRequest): AsyncGenerator<M
     } catch (error) {
       if (request.signal?.aborted) throw abortReason(request.signal)
       attempt.abort()
+      const failure = normalizeStreamFailure(error, request)
       if (
         !emitted &&
         !authRetried &&
         request.auth !== undefined &&
-        error instanceof HttpStatusError &&
-        error.status === 401
+        failure instanceof HttpStatusError &&
+        failure.status === 401
       ) {
         authRetried = true
         forceRefresh = true
         attempts -= 1
         continue
       }
-      const delayMs = nextRetry(attempts, error, {
-        maxAttempts: request.maxAttempts,
-        wireHintMs: parser.retryDelayMs
-      })
+      const delayMs = nextRetry(attempts, failure, { maxAttempts: request.maxAttempts })
       if (delayMs !== undefined) {
         yield {
           _tag: "ProviderStreamRetry",
           attempt: attempts,
           maxAttempts: request.maxAttempts,
           delayMs,
-          reason: errorMessage(error, "Stream failed")
+          reason: errorMessage(failure, "Stream failed")
         }
         try {
           await backoffSleep(delayMs, request.signal)
@@ -568,12 +547,14 @@ export const streamSse = async function* (request: SseRequest): AsyncGenerator<M
         }
         continue
       }
-      if (error instanceof request.errorClass) throw error
-      if (error instanceof ProviderError) throw new request.errorClass(error.message, error.code)
+      if (failure instanceof request.errorClass) throw failure
+      if (failure instanceof ProviderError)
+        throw new request.errorClass(failure.message, failure.code)
       throw new request.errorClass(`${request.label} response stream failed`)
     } finally {
       request.signal?.removeEventListener("abort", propagateAbort)
       attempt.abort()
+      await iterator?.return?.().catch(() => undefined)
     }
   }
 }

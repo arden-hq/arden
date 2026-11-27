@@ -65,7 +65,7 @@
   },
   "dependencies": {
     "@arden-hq/std": "workspace:*",
-    "eventsource-parser": "4.1.0"
+    "openai": "7.65.0"
   },
   "repository": {
     "type": "git",

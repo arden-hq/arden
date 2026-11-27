@@ -20,6 +20,7 @@ import {
   answerToolSearch,
   MAX_STATUS_DETAIL_CHARS,
   pendingToolSearch,
+  ProviderError,
   reportedCost,
   RetryableProviderError,
   SemanticResponseError
@@ -351,6 +352,15 @@ export const responseFailureMessage = (event: RawResponseEvent): string => {
   return message.length === 0 ? label : `${label}: ${message}`
 }
 
+export const responseStreamError = (event: RawResponseEvent): ProviderError => {
+  const message = responseFailureMessage(event)
+  const declared = TERMINAL_RESPONSE_CODES[responseCode(event) ?? ""]
+  if (declared !== undefined) return new SemanticResponseError(message, declared)
+  if (responseErrorType(event) === INVALID_REQUEST_ERROR_TYPE)
+    return new SemanticResponseError(message, PROVIDER_ERROR_CODE.requestInvalid)
+  return new RetryableProviderError(message)
+}
+
 export const makeEventMapper = ({
   requestedModel,
   toolSearch,
@@ -589,14 +599,8 @@ export const makeEventMapper = ({
         throw new SemanticResponseError("OpenAI returned an incomplete response")
       }
       case "response.failed":
-      case "error": {
-        const message = responseFailureMessage(event)
-        const declared = TERMINAL_RESPONSE_CODES[responseCode(event) ?? ""]
-        if (declared !== undefined) throw new SemanticResponseError(message, declared)
-        if (responseErrorType(event) === INVALID_REQUEST_ERROR_TYPE)
-          throw new SemanticResponseError(message, PROVIDER_ERROR_CODE.requestInvalid)
-        throw new RetryableProviderError(message)
-      }
+      case "error":
+        throw responseStreamError(event)
       default:
         return []
     }
