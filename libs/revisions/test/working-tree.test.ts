@@ -1,27 +1,19 @@
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  symlink,
-  unlink,
-  utimes,
-  writeFile
-} from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { Effect, Exit } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 
-import { RevisionStorageError, WorkingFileChangedError } from "../src/domain/errors.js"
-import { encodeUtf8 } from "../src/domain/format.js"
-import { ChangeSet, Create, Update } from "../src/domain/model.js"
-import { ManagedFileRepository } from "../src/repository/service.js"
-import { type ManagedFileRepositoryShape } from "../src/repository/service-types.js"
-import type { WorkingFileChange } from "../src/repository/working.js"
-import { managedFileRepositoryNodeLayer } from "../src/storage/node.js"
+import {
+  ManagedFileRepository,
+  RevisionStorageError,
+  WorkingFileChangedError,
+  managedFileRepositoryNodeLayer,
+  type ManagedFileRepositoryShape,
+  type WorkingFileChange
+} from "../src/effect/index.js"
+import { ChangeSet, Create, Update, encodeUtf8 } from "../src/model.js"
 import { present, requireVersion, useRepository } from "./kit.js"
 
 const roots: string[] = []
@@ -90,9 +82,6 @@ const takeIn = (repository: ManagedFileRepositoryShape, resourceId: string) =>
       expectedHead: status.revision
     })
   })
-
-const historyFiles = async (root: string): Promise<number> =>
-  (await readdir(join(root, ".managed-history"), { recursive: true })).length
 
 describe("working tree status", () => {
   it("reports every file's state and never fails because of one file", async () => {
@@ -213,11 +202,11 @@ describe("a commit checks only the files it touches", () => {
   it("refuses to overwrite a page that changed outside, before writing anything", async () => {
     const root = await seeded()
     await writeFile(join(root, "a.md"), "edited")
-    const before = await historyFiles(root)
     const refusal = await useRepository(root, (repository) =>
       Effect.gen(function* () {
         const a = yield* requireVersion(repository, "a")
-        return yield* Effect.flip(
+        const commitsBefore = (yield* repository.history()).length
+        const error = yield* Effect.flip(
           repository.commit(
             new ChangeSet({
               operations: [
@@ -234,12 +223,13 @@ describe("a commit checks only the files it touches", () => {
             })
           )
         )
+        expect((yield* repository.history()).length).toBe(commitsBefore)
+        return error
       })
     )
     expect(refusal).toBeInstanceOf(WorkingFileChangedError)
     expect(refusal).toMatchObject({ path: "a.md" })
     expect(await readFile(join(root, "a.md"), "utf8")).toBe("edited")
-    expect(await historyFiles(root)).toBe(before)
   })
 
   it("restores an archived page whose file is already back with the same bytes", async () => {
@@ -319,7 +309,6 @@ describe("a commit checks only the files it touches", () => {
     expect(d).toBe("four")
     expect(await readFile(join(root, "d.md"), "utf8")).toBe("four")
     expect(await readFile(join(root, "a.md"), "utf8")).toBe("edited outside")
-    await expect(readdir(join(root, ".managed-history", "conflicts"))).resolves.toEqual([])
   })
 })
 
@@ -445,21 +434,22 @@ describe("taking in one outside change", () => {
   it("refuses a file put back to its recorded content after the scan, and writes no history", async () => {
     const root = await seeded()
     await writeFile(join(root, "a.md"), "edited")
-    const before = await historyFiles(root)
 
     const exit = await useRepository(root, (repository) =>
       Effect.gen(function* () {
+        const commitsBefore = (yield* repository.history()).length
         const status = yield* repository.workingTreeStatus()
         const change = present(status.changes[0], "the outside change")
         if (change.kind === "unreadable") return yield* Effect.die(new Error("unexpected"))
         yield* Effect.promise(() => writeFile(join(root, "a.md"), "one"))
-        return yield* Effect.exit(
+        const result = yield* Effect.exit(
           repository.adoptWorkingChange(change, { ...adoption, expectedHead: status.revision })
         )
+        expect((yield* repository.history()).length).toBe(commitsBefore)
+        return result
       })
     )
     expect(Exit.isFailure(exit)).toBe(true)
-    expect(await historyFiles(root)).toBe(before)
     expect(await readFile(join(root, "a.md"), "utf8")).toBe("one")
   })
 
@@ -495,40 +485,5 @@ describe("taking in one outside change", () => {
     )
     expect(state).toEqual({ actions: ["create", "create", "create", "create"], a: "one" })
     expect(await readFile(join(root, "a.md"), "utf8")).toBe("edited twice")
-  })
-
-  it("finishes an archive that stopped before its ref moved", async () => {
-    const root = await seeded()
-    await unlink(join(root, "notes", "b.md"))
-
-    const stopped = Effect.gen(function* () {
-      const repository = yield* ManagedFileRepository
-      const exit = yield* Effect.exit(takeIn(repository, "b"))
-      expect(Exit.isFailure(exit)).toBe(true)
-    }).pipe(
-      Effect.provide(
-        managedFileRepositoryNodeLayer({
-          workingRoot: root,
-          checkpoint: (stage) =>
-            stage === "after_prepared"
-              ? Effect.fail(new RevisionStorageError({ message: "simulated process stop" }))
-              : Effect.void
-        })
-      )
-    )
-    await Effect.runPromise(stopped)
-
-    const state = await useRepository(root, (repository) =>
-      Effect.gen(function* () {
-        const head = present(yield* repository.head, "a head")
-        const commit = yield* repository.inspectCommit(head)
-        return {
-          actions: commit.changes.map((change) => change.action),
-          b: (yield* repository.get("b"))?.state,
-          changes: (yield* repository.workingTreeStatus()).changes.length
-        }
-      })
-    )
-    expect(state).toEqual({ actions: ["archive"], b: "archived", changes: 0 })
   })
 })

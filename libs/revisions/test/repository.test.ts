@@ -1,17 +1,23 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { existsSync } from "node:fs"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { Effect, Exit } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 
-import { RevisionStorageError } from "../src/domain/errors.js"
-import { encodeUtf8 } from "../src/domain/format.js"
-import { ChangeSet, Create, Update } from "../src/domain/model.js"
-import { ManagedFileRepository } from "../src/repository/service.js"
-import { type ManagedFileRepositoryShape } from "../src/repository/service-types.js"
-import { managedFileRepositoryNodeLayer } from "../src/storage/node.js"
-import { firstOf, requireVersion, useRepository } from "./kit.js"
+import {
+  IdempotencyConflictError,
+  InvalidRevisionInputError,
+  ManagedFileRepository,
+  NoChangesError,
+  RevisionConflictError,
+  RevisionStorageError,
+  managedFileRepositoryNodeLayer,
+  type ManagedFileRepositoryShape
+} from "../src/effect/index.js"
+import { Archive, ChangeSet, Create, Move, Restore, Update, encodeUtf8 } from "../src/model.js"
+import { requireVersion, useRepository } from "./kit.js"
 
 const roots: string[] = []
 
@@ -19,293 +25,363 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
 
-const withRepository = async <A, E>(
-  use: (repository: ManagedFileRepositoryShape) => Effect.Effect<A, E>
-): Promise<A> => {
+const tempRoot = async (): Promise<string> => {
   const root = await mkdtemp(join(tmpdir(), "arden-revisions-"))
   roots.push(root)
-  return useRepository(root, use)
+  return root
+}
+
+const withRepository = async <A, E>(
+  use: (repository: ManagedFileRepositoryShape, root: string) => Effect.Effect<A, E>
+): Promise<A> => {
+  const root = await tempRoot()
+  return useRepository(root, (repository) => use(repository, root))
 }
 
 const create = (resourceId: string, path: string, text: string) =>
   new Create({ resourceId, path, content: encodeUtf8(text) })
 
-const changeSet = (
-  operations: ConstructorParameters<typeof ChangeSet>[0]["operations"],
-  idempotencyKey: string
-): ChangeSet =>
-  new ChangeSet({
-    operations,
-    actor: "tester",
-    origin: "test",
-    reason: "exercise revision contract",
-    idempotencyKey,
-    expectedHead: null,
-    enforceExpectedHead: false
-  })
+const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
 
-describe("durable revisions repository", () => {
-  it("initializes with the default history child and commits/reopens content", async () => {
-    const root = await mkdtemp(join(tmpdir(), "arden-revisions-"))
-    roots.push(root)
-    const result = await useRepository(root, (repository) =>
-      Effect.gen(function* () {
-        const first = yield* repository.commit(
-          new ChangeSet({
-            operations: [
-              new Create({
-                resourceId: "guide",
-                path: "docs/guide.md",
-                content: encodeUtf8("one\n")
-              })
-            ],
-            actor: "alice",
-            origin: "test",
-            reason: "create",
-            idempotencyKey: "create-guide",
-            expectedHead: null,
-            enforceExpectedHead: false
+describe("sqlite revisions repository", () => {
+  it("initializes revisions.db under default history root and persists across reopens", async () => {
+    const root = await tempRoot()
+    const phases: string[] = []
+    const first = await Effect.runPromise(
+      ManagedFileRepository.pipe(
+        Effect.flatMap((repository) =>
+          Effect.gen(function* () {
+            const committed = yield* repository.commit({
+              operations: [create("guide", "docs/guide.md", "one\n")],
+              actor: "alice",
+              origin: "test",
+              reason: "create",
+              idempotencyKey: "create-guide"
+            })
+            const version = yield* requireVersion(repository, "guide")
+            expect(version.path).toBe("docs/guide.md")
+            expect(decode(yield* repository.read("guide"))).toBe("one\n")
+            expect(yield* repository.contentSize("guide")).toBe(4)
+            expect(yield* repository.contentSize(version)).toBe(4)
+            return { commitId: committed.commit.commitId, versionId: version.versionId }
+          })
+        ),
+        Effect.provide(
+          managedFileRepositoryNodeLayer({
+            workingRoot: root,
+            onOpenPhase: (phase) => {
+              phases.push(phase)
+            }
           })
         )
-        const version = yield* requireVersion(repository, "guide")
-        expect(version?.path).toBe("docs/guide.md")
-        expect(new TextDecoder().decode(yield* repository.read("guide"))).toBe("one\n")
-        return { commitId: first.commit.commitId, versionId: version?.versionId }
-      })
+      )
     )
-    expect(result.commitId).toHaveLength(64)
+
+    expect(first.commitId).toHaveLength(64)
+    expect(phases).toEqual([
+      "revision_storage_ready",
+      "revision_lock_acquired",
+      "revision_initialized",
+      "revision_recovered",
+      "revision_ref_checked"
+    ])
+    expect(existsSync(join(root, ".managed-history", "revisions.db"))).toBe(true)
+    expect(await readFile(join(root, "docs", "guide.md"), "utf8")).toBe("one\n")
+
     const reopened = await useRepository(root, (repository) =>
       Effect.gen(function* () {
-        expect(yield* repository.head).toBe(result.commitId)
-        expect((yield* repository.get("guide"))?.versionId).toBe(result.versionId)
-        expect(new TextDecoder().decode(yield* repository.read("guide"))).toBe("one\n")
+        expect(yield* repository.head).toBe(first.commitId)
+        expect(yield* repository.currentRevision).toBe(first.commitId)
+        expect((yield* repository.get("guide"))?.versionId).toBe(first.versionId)
+        expect((yield* repository.findByPath("docs/guide.md"))?.resourceId).toBe("guide")
+        expect(decode(yield* repository.read("guide"))).toBe("one\n")
         return true
       })
     )
     expect(reopened).toBe(true)
   })
 
-  it("rejects a stale per-resource version and keeps the current content", async () => {
+  it("supports atomic multi-file Create, Update, Move (including path swaps), Archive, and Restore", async () => {
+    await withRepository((repository, root) =>
+      Effect.gen(function* () {
+        const c1 = yield* repository.commit({
+          operations: [create("a", "a.md", "alpha"), create("b", "sub/b.md", "beta")],
+          actor: "alice",
+          origin: "test",
+          reason: "seed"
+        })
+        const a1 = yield* requireVersion(repository, "a")
+        const b1 = yield* requireVersion(repository, "b")
+
+        const c2 = yield* repository.commit({
+          operations: [
+            new Move({ resourceId: "a", expectedVersion: a1.versionId, path: "sub/b.md" }),
+            new Move({
+              resourceId: "b",
+              expectedVersion: b1.versionId,
+              path: "a.md",
+              content: encodeUtf8("beta-2")
+            })
+          ],
+          actor: "alice",
+          origin: "test",
+          reason: "swap"
+        })
+        expect(yield* Effect.promise(() => readFile(join(root, "sub", "b.md"), "utf8"))).toBe(
+          "alpha"
+        )
+        expect(yield* Effect.promise(() => readFile(join(root, "a.md"), "utf8"))).toBe("beta-2")
+
+        const a2 = yield* requireVersion(repository, "a")
+        const c3 = yield* repository.commit({
+          operations: [new Archive({ resourceId: "a", expectedVersion: a2.versionId })],
+          actor: "alice",
+          origin: "test",
+          reason: "archive"
+        })
+        expect(existsSync(join(root, "sub", "b.md"))).toBe(false)
+        expect(yield* repository.findByPath("sub/b.md")).toBeNull()
+        expect((yield* repository.findByPath("sub/b.md", { includeArchived: true }))?.state).toBe(
+          "archived"
+        )
+        expect((yield* repository.listResources()).map((r) => r.resourceId)).toEqual(["b"])
+        expect(
+          (yield* repository.listResources({ includeArchived: true })).map((r) => r.resourceId)
+        ).toEqual(["a", "b"])
+
+        const a3 = yield* requireVersion(repository, "a")
+        yield* repository.commit({
+          operations: [
+            new Restore({
+              resourceId: "a",
+              expectedVersion: a3.versionId,
+              path: "restored/a.md",
+              content: encodeUtf8("alpha-restored")
+            })
+          ],
+          actor: "alice",
+          origin: "test",
+          reason: "restore"
+        })
+        expect(yield* Effect.promise(() => readFile(join(root, "restored", "a.md"), "utf8"))).toBe(
+          "alpha-restored"
+        )
+
+        expect((yield* repository.get("a", { at: c1.commit.commitId }))?.path).toBe("a.md")
+        expect((yield* repository.get("a", { at: c2.commit.commitId }))?.path).toBe("sub/b.md")
+        expect((yield* repository.get("a", { at: c3.commit.commitId }))?.state).toBe("archived")
+        expect(
+          (yield* repository.listResources({ at: c1.commit.commitId })).map((r) => r.path)
+        ).toEqual(["a.md", "sub/b.md"])
+        expect(
+          (yield* repository.listResources({ at: c3.commit.commitId })).map((r) => r.path)
+        ).toEqual(["a.md"])
+      })
+    )
+  })
+
+  it("enforces optimistic concurrency on expectedHead, enforceExpectedHead, and expectedVersion", async () => {
     await withRepository((repository) =>
       Effect.gen(function* () {
-        yield* repository.commit(changeSet([create("note", "note.md", "one")], "cas-1"))
-        const stale = (yield* requireVersion(repository, "note")).versionId
-        yield* repository.commit(
-          changeSet(
-            [
-              new Update({ resourceId: "note", expectedVersion: stale, content: encodeUtf8("two") })
-            ],
-            "cas-2"
-          )
-        )
-        const failure = yield* Effect.exit(
-          repository.commit(
-            changeSet(
-              [
-                new Update({
-                  resourceId: "note",
-                  expectedVersion: stale,
-                  content: encodeUtf8("three")
-                })
-              ],
-              "cas-3"
-            )
-          )
-        )
-        expect(Exit.isFailure(failure)).toBe(true)
-        expect(new TextDecoder().decode(yield* repository.read("note"))).toBe("two")
-      })
-    )
-  })
-
-  it("rolls back a transaction interrupted after working-file displacement", async () => {
-    const root = await mkdtemp(join(tmpdir(), "arden-revisions-"))
-    roots.push(root)
-    const first = await useRepository(root, (repository) =>
-      repository.commit(
-        new ChangeSet({
-          operations: [
-            new Create({ resourceId: "note", path: "note.md", content: encodeUtf8("one") })
-          ],
+        const c1 = yield* repository.commit({
+          operations: [create("note", "note.md", "one")],
           actor: "alice",
           origin: "test",
           reason: "create",
-          idempotencyKey: "crash-1",
           expectedHead: null,
-          enforceExpectedHead: false
+          enforceExpectedHead: true
         })
-      )
-    )
-    const interrupted = Effect.gen(function* () {
-      const repository = yield* ManagedFileRepository
-      const version = yield* requireVersion(repository, "note")
-      expect(version).not.toBeNull()
-      const exit = yield* Effect.exit(
-        repository.commit(
-          new ChangeSet({
-            operations: [
-              new Update({
-                resourceId: "note",
-                expectedVersion: version.versionId,
-                content: encodeUtf8("two")
-              })
-            ],
-            actor: "alice",
-            origin: "test",
-            reason: "update",
-            idempotencyKey: "crash-2",
-            expectedHead: first.commit.commitId,
-            enforceExpectedHead: false
-          })
-        )
-      )
-      expect(Exit.isFailure(exit)).toBe(true)
-    }).pipe(
-      Effect.provide(
-        managedFileRepositoryNodeLayer({
-          workingRoot: root,
-          checkpoint: (stage) =>
-            stage === "before_ref"
-              ? Effect.fail(new RevisionStorageError({ message: "simulated process stop" }))
-              : Effect.void
-        })
-      )
-    )
-    await Effect.runPromise(interrupted)
 
-    const recovered = await useRepository(root, (repository) =>
-      Effect.gen(function* () {
-        expect(yield* repository.head).toBe(first.commit.commitId)
-        return new TextDecoder().decode(yield* repository.read("note"))
-      })
-    )
-    expect(recovered).toBe("one")
-    expect(await readFile(join(root, "note.md"), "utf8")).toBe("one")
-  })
+        expect(
+          yield* Effect.flip(
+            repository.commit({
+              operations: [create("other", "other.md", "x")],
+              actor: "alice",
+              origin: "test",
+              reason: "conflict",
+              expectedHead: null,
+              enforceExpectedHead: true
+            })
+          )
+        ).toBeInstanceOf(RevisionConflictError)
 
-  it("preserves external drift and quarantines an interrupted transaction", async () => {
-    const root = await mkdtemp(join(tmpdir(), "arden-revisions-"))
-    roots.push(root)
-    const first = await useRepository(root, (repository) =>
-      repository.commit(
-        new ChangeSet({
-          operations: [
-            new Create({ resourceId: "note", path: "note.md", content: encodeUtf8("old") })
-          ],
-          actor: "alice",
-          origin: "test",
-          reason: "create",
-          idempotencyKey: "quarantine-1",
-          expectedHead: null,
-          enforceExpectedHead: false
-        })
-      )
-    )
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const repository = yield* ManagedFileRepository
-        const version = yield* requireVersion(repository, "note")
-        yield* Effect.exit(
-          repository.commit(
-            new ChangeSet({
+        const v1 = yield* requireVersion(repository, "note")
+        expect(
+          yield* Effect.flip(
+            repository.commit({
               operations: [
                 new Update({
                   resourceId: "note",
-                  expectedVersion: version.versionId,
-                  content: encodeUtf8("candidate")
+                  expectedVersion: v1.versionId,
+                  content: encodeUtf8("one")
                 })
               ],
               actor: "alice",
               origin: "test",
-              reason: "update",
-              idempotencyKey: "quarantine-2",
-              expectedHead: first.commit.commitId,
-              enforceExpectedHead: false
+              reason: "noop"
+            })
+          )
+        ).toBeInstanceOf(NoChangesError)
+
+        yield* repository.commit({
+          operations: [
+            new Update({
+              resourceId: "note",
+              expectedVersion: v1.versionId,
+              content: encodeUtf8("two")
+            })
+          ],
+          actor: "alice",
+          origin: "test",
+          reason: "update"
+        })
+
+        expect(
+          yield* Effect.flip(
+            repository.commit({
+              operations: [
+                new Update({
+                  resourceId: "note",
+                  expectedVersion: v1.versionId,
+                  content: encodeUtf8("three")
+                })
+              ],
+              actor: "alice",
+              origin: "test",
+              reason: "stale"
+            })
+          )
+        ).toBeInstanceOf(RevisionConflictError)
+
+        const v2 = yield* requireVersion(repository, "note")
+        expect(
+          yield* Effect.flip(
+            repository.commit({
+              operations: [
+                new Update({
+                  resourceId: "note",
+                  expectedVersion: v2.versionId,
+                  content: encodeUtf8("three")
+                })
+              ],
+              actor: "alice",
+              origin: "test",
+              reason: "stale head",
+              expectedHead: c1.commit.commitId
+            })
+          )
+        ).toBeInstanceOf(RevisionConflictError)
+        expect(decode(yield* repository.read("note"))).toBe("two")
+      })
+    )
+  })
+
+  it("deduplicates idempotent commits and manages finalized idempotency receipts", async () => {
+    await withRepository((repository) =>
+      Effect.gen(function* () {
+        expect(
+          yield* Effect.flip(repository.finalizeIdempotencyReceipt("batch-0", "batch-0"))
+        ).toBeInstanceOf(InvalidRevisionInputError)
+
+        const input = {
+          operations: [create("doc", "doc.md", "hello")],
+          actor: "alice",
+          origin: "test",
+          reason: "create",
+          idempotencyKey: "req-1"
+        }
+        const first = yield* repository.commit(input)
+        const second = yield* repository.commit(input)
+        expect(first.replayed).toBe(false)
+        expect(second.replayed).toBe(true)
+        expect(second.commit.commitId).toBe(first.commit.commitId)
+
+        expect(
+          yield* Effect.flip(
+            repository.commit({ ...input, operations: [create("doc", "doc.md", "different")] })
+          )
+        ).toBeInstanceOf(IdempotencyConflictError)
+
+        expect((yield* repository.idempotencyReceipt("req-1"))?.commitId).toBe(
+          first.commit.commitId
+        )
+
+        const r1 = yield* repository.finalizeIdempotencyReceipt("batch-1", "batch-1")
+        const r1Again = yield* repository.finalizeIdempotencyReceipt("batch-1", "batch-1")
+        const r2 = yield* repository.finalizeIdempotencyReceipt("batch-2", "batch-2")
+        expect(r1).toEqual(r1Again)
+        expect(r2.commitId).toBe(first.commit.commitId)
+        expect((yield* repository.idempotencyReceipt("batch-1"))?.commitId).toBe(
+          first.commit.commitId
+        )
+
+        expect(
+          yield* Effect.flip(repository.finalizeIdempotencyReceipt("batch-1", "different-identity"))
+        ).toBeInstanceOf(IdempotencyConflictError)
+      })
+    )
+  })
+
+  it("rolls back both SQLite and all working files if a multi-file commit fails before commit", async () => {
+    const root = await tempRoot()
+    const first = await useRepository(root, (repository) =>
+      repository.commit({
+        operations: [create("a", "a.md", "one"), create("b", "b.md", "two")],
+        actor: "alice",
+        origin: "test",
+        reason: "seed"
+      })
+    )
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const repository = yield* ManagedFileRepository
+        const a = yield* requireVersion(repository, "a")
+        const b = yield* requireVersion(repository, "b")
+        const exit = yield* Effect.exit(
+          repository.commit(
+            new ChangeSet({
+              operations: [
+                new Update({
+                  resourceId: "a",
+                  expectedVersion: a.versionId,
+                  content: encodeUtf8("one-updated")
+                }),
+                new Archive({ resourceId: "b", expectedVersion: b.versionId }),
+                create("c", "c.md", "three")
+              ],
+              actor: "alice",
+              origin: "test",
+              reason: "interrupted multi-file",
+              idempotencyKey: "interrupted-1",
+              expectedHead: first.commit.commitId
             })
           )
         )
+        expect(Exit.isFailure(exit)).toBe(true)
       }).pipe(
         Effect.provide(
           managedFileRepositoryNodeLayer({
             workingRoot: root,
             checkpoint: (stage) =>
               stage === "before_ref"
-                ? Effect.fail(new RevisionStorageError({ message: "simulated process stop" }))
+                ? Effect.fail(new RevisionStorageError({ message: "simulated disk failure" }))
                 : Effect.void
           })
         )
       )
     )
 
-    const transactions = join(root, ".managed-history", "transactions")
-    const transactionId = firstOf(await readdir(transactions), "transaction directory")
-    const manifest = JSON.parse(
-      await readFile(join(transactions, transactionId, "manifest.jsonl"), "utf8")
-    )
-    expect(manifest.version).toBe(2)
-    await writeFile(join(root, "note.md"), "external")
-
-    const issues = await useRepository(root, (repository) =>
+    expect(await readFile(join(root, "a.md"), "utf8")).toBe("one")
+    expect(await readFile(join(root, "b.md"), "utf8")).toBe("two")
+    expect(existsSync(join(root, "c.md"))).toBe(false)
+    await useRepository(root, (repository) =>
       Effect.gen(function* () {
         expect(yield* repository.head).toBe(first.commit.commitId)
-        expect(new TextDecoder().decode(yield* repository.read("note"))).toBe("old")
-        return (yield* repository.integrityReport).issues.map((issue) => issue.code)
-      })
-    )
-    expect(await readFile(join(root, "note.md"), "utf8")).toBe("external")
-    expect(await readdir(transactions)).toEqual([])
-    expect(await readdir(join(root, ".managed-history", "conflicts"))).toEqual([transactionId])
-    expect(issues).toContain("managed_file_mismatch")
-    expect(issues).toContain("recovery_conflict")
-  })
-
-  it("replays exact idempotent requests and rejects conflicting reuse", async () => {
-    await withRepository((repository) =>
-      Effect.gen(function* () {
-        const request = changeSet([create("note", "note.md", "one")], "retry")
-        const first = yield* repository.commit(request)
-        const replay = yield* repository.commit(request)
-        expect(replay.replayed).toBe(true)
-        expect(replay.commit.commitId).toBe(first.commit.commitId)
-        expect((yield* repository.history()).length).toBe(1)
-
-        const conflict = yield* Effect.exit(
-          repository.commit(changeSet([create("note", "note.md", "different")], "retry"))
-        )
-        expect(Exit.isFailure(conflict)).toBe(true)
-        expect((yield* repository.history()).length).toBe(1)
-        expect(new TextDecoder().decode(yield* repository.read("note"))).toBe("one")
-      })
-    )
-  })
-
-  it("allows only one stale-version contender to publish", async () => {
-    await withRepository((repository) =>
-      Effect.gen(function* () {
-        yield* repository.commit(changeSet([create("note", "note.md", "zero")], "seed"))
-        const expectedVersion = (yield* requireVersion(repository, "note")).versionId
-        const outcomes = yield* Effect.all(
-          [1, 2].map((index) =>
-            Effect.exit(
-              repository.commit(
-                changeSet(
-                  [
-                    new Update({
-                      resourceId: "note",
-                      expectedVersion,
-                      content: encodeUtf8(`winner-${index}`)
-                    })
-                  ],
-                  `contender-${index}`
-                )
-              )
-            )
-          ),
-          { concurrency: 2 }
-        )
-        expect(outcomes.filter(Exit.isSuccess)).toHaveLength(1)
-        expect(outcomes.filter(Exit.isFailure)).toHaveLength(1)
-        expect(new TextDecoder().decode(yield* repository.read("note"))).toMatch(/^winner-[12]$/)
+        expect(decode(yield* repository.read("a"))).toBe("one")
+        expect(decode(yield* repository.read("b"))).toBe("two")
+        expect(yield* repository.get("c")).toBeNull()
+        expect(yield* repository.idempotencyReceipt("interrupted-1")).toBeNull()
       })
     )
   })

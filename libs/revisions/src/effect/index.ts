@@ -1,20 +1,21 @@
-export { ManagedFileRepository } from "../repository/service.js"
-export type {
-  ManagedFileRepositoryOptions,
-  ManagedFileRepositoryShape,
-  RepositoryError,
-  RepositoryOpenPhase
-} from "../repository/service-types.js"
-export { UNTRACKED_FILE_KIND, WORKING_FILE_CHANGE_KIND } from "../repository/working.js"
-export type {
-  AdoptableWorkingChange,
-  UntrackedFile,
-  WorkingFileChange,
-  WorkingTreeStatus,
-  WorkingTreeStatusOptions
-} from "../repository/working.js"
-export type { AdoptWorkingChangeOptions, CommitInput, CommitResult } from "../repository/commit.js"
-export { managedFileRepositoryNodeLayer } from "../storage/node.js"
+export {
+  ManagedFileRepository,
+  managedFileRepositoryNodeLayer,
+  type ManagedFileRepositoryOptions,
+  type ManagedFileRepositoryShape,
+  type RepositoryError,
+  type RepositoryOpenPhase
+} from "../service.js"
+export {
+  UNTRACKED_FILE_KIND,
+  WORKING_FILE_CHANGE_KIND,
+  type AdoptableWorkingChange,
+  type UntrackedFile,
+  type WorkingFileChange,
+  type WorkingTreeStatus,
+  type WorkingTreeStatusOptions
+} from "../working.js"
+export type { AdoptWorkingChangeOptions, CommitInput, CommitResult } from "../change-set.js"
 export {
   CorruptRepositoryError,
   IdempotencyConflictError,
@@ -25,20 +26,19 @@ export {
   WorkingFileChangedError,
   RevisionContentLimitError,
   RevisionStorageError,
-  UnsafePathError
-} from "../domain/errors.js"
-export type { RevisionError } from "../domain/errors.js"
-export { CHANGE_ACTION, isDotSegment, PATH_SEGMENT, RESOURCE_STATE } from "../domain/model.js"
-export type {
-  ChangeAction,
-  Commit,
-  ResourceChange,
-  ResourceState,
-  ResourceVersion
-} from "../domain/model.js"
-export type { ResourceDiff, ResourceDiffPage } from "../domain/query.js"
-export type {
-  CollectionReport,
-  IntegrityReport,
-  StorageReport
-} from "../storage/maintenance-types.js"
+  UnsafePathError,
+  type RevisionError
+} from "../errors.js"
+export {
+  CHANGE_ACTION,
+  isDotSegment,
+  PATH_SEGMENT,
+  RESOURCE_STATE,
+  type ChangeAction,
+  type Commit,
+  type ResourceChange,
+  type ResourceState,
+  type ResourceVersion
+} from "../model.js"
+export type { ResourceDiff, ResourceDiffPage } from "../diff.js"
+export type { CollectionReport } from "../store.js"
