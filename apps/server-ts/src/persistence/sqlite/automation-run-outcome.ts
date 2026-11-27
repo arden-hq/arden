@@ -4,7 +4,7 @@ import {
   runStatusOf,
   type AutomationRunOutcome
 } from "@arden-hq/protocol/automations"
-import { linkedChat } from "./event-links.js"
+import { linkedChat } from "./events.js"
 import { AutomationRunOutcomeSchema } from "@arden-hq/protocol/effect/automations"
 import { Effect, Schema } from "effect"
 import { SqlClient, type Statement } from "effect/unstable/sql"
@@ -66,9 +66,7 @@ export const shownRunStatus = (
     ? Effect.succeed("running" as const)
     : Schema.decodeUnknownEffect(AutomationRunOutcomeSchema)(outcome).pipe(Effect.map(runStatusOf))
 
-const storedStatus = (
-  outcome: AutomationRunOutcome
-): "completed" | "failed" | "cancelled" | "interrupted" => {
+const storedStatus = (outcome: AutomationRunOutcome) => {
   if (ranOutcome(outcome)) return "completed"
   if (
     outcome === AUTOMATION_RUN_OUTCOME.cancelled ||

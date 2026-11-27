@@ -33,7 +33,7 @@ import {
   type ScriptAgentRequest,
   type ScriptHost
 } from "./runtime/contract.js"
-import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-derive.js"
+import { AGENT_REUSE, NESTED_RETRY } from "../persistence/sqlite/script-store.js"
 import { executeScript } from "./runtime/script-runtime.js"
 import { type ScriptOptions } from "./runtime/script-run.js"
 import {

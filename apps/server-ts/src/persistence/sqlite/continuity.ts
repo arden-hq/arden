@@ -1,25 +1,211 @@
-import { parseJsonText } from "@arden-hq/protocol/common"
-import type { CommunicationEnvelope } from "@arden-hq/protocol/chat"
+import type { ChatProjectionEvent } from "@arden-hq/protocol"
+import type {
+  CommunicationArrival,
+  CommunicationDoor,
+  CommunicationEnvelope
+} from "@arden-hq/protocol/chat"
+import type { SqlClient } from "effect/unstable/sql"
+import { Clock, DateTime, Effect, Schema } from "effect"
+import { CommunicationEnvelopeSchema } from "@arden-hq/protocol/effect/chat"
+import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
 import {
   RENDERED_CONTINUITY_RECORD,
-  SEEN_ACKNOWLEDGEMENT,
-  type SpaceContinuitySeenState
+  SEEN_ACKNOWLEDGEMENT
 } from "@arden-hq/protocol/spaces/continuity"
-import { Clock, DateTime, Effect } from "effect"
-import type { SqlClient } from "effect/unstable/sql"
-import { journalRecordsSql } from "@arden-hq/journal/effect"
-
-import type { ChatProjectionEvent } from "@arden-hq/protocol"
-import { CommunicationStore, CommunicationStoreError } from "../continuity/store.js"
-import { SESSION_LIFECYCLE_STREAM_ID } from "../sessions/events.js"
-import { communicationError } from "./continuity-route.js"
-import { writeCommunicationEnvelopeInTransaction } from "./chat-communication-write.js"
-import type { PersistenceDeps } from "./deps.js"
-import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
-import { type CommunicationDeliveryPayload } from "./continuity-payload.js"
-import { iso } from "../../runtime/clock.js"
+import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { canonicalJson } from "@arden-hq/std/json"
+import { journalRecordsSql } from "@arden-hq/journal/effect"
+import { parseJsonText } from "@arden-hq/protocol/common"
 import { sha256Hex } from "@arden-hq/std/hash"
+
+import type { PersistenceDeps } from "./deps.js"
+import type { RunContext } from "../runs/stored-context.js"
+import type { TellDeliveryMeta } from "../deliveries/model.js"
+import { CommunicationStore, CommunicationStoreError } from "../continuity/store.js"
+import { SESSION_LIFECYCLE_STREAM_ID, type SessionLifecycleEvents } from "../sessions/events.js"
+import { chatHref } from "../../sessions/chat-href.js"
+import { iso } from "../../runtime/clock.js"
+import { hideFromActiveContext, liftChat } from "./session-rows.js"
+import { messageAuthor, StoredMessageEnvelopeSchema } from "../transcript/model.js"
+import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
+
+export interface SourceRunRow {
+  readonly run_id: string
+  readonly session_id: string
+  readonly source_ref: string
+  readonly source_name: string | null
+  readonly status: string
+  readonly context_json: string
+}
+
+export const communicationError = (
+  reason: "invalid" | "not_found" | "conflict" | "storage",
+  message: string,
+  cause?: unknown
+): CommunicationStoreError =>
+  new CommunicationStoreError({
+    reason,
+    message,
+    ...(cause === undefined ? {} : { cause })
+  })
+
+export const runDoor = Effect.fn(function* (
+  sql: SqlClient.SqlClient,
+  label: string,
+  source: SourceRunRow,
+  context: RunContext
+) {
+  const href = chatHref({ publicRef: source.source_ref })
+  const owner = context.belongs_to ?? context.origin
+  const automationId = owner.kind === RUN_ORIGIN.automation ? owner.automation_id : undefined
+  const automation =
+    automationId === undefined
+      ? undefined
+      : (yield* sql<{ readonly name: string; readonly automation_ref: string }>`
+          SELECT name, automation_ref FROM scheduled_tasks
+          WHERE task_id = ${automationId}`)[0]
+  if (automation === undefined)
+    return {
+      kind: "run",
+      label,
+      run_id: source.run_id,
+      session_ref: source.source_ref,
+      href
+    } satisfies CommunicationDoor
+  return {
+    kind: "automation_run",
+    label: automation.name.trim().slice(0, 160),
+    automation_ref: automation.automation_ref,
+    run_id: source.run_id,
+    session_ref: source.source_ref,
+    href
+  } satisfies CommunicationDoor
+})
+
+export interface CommunicationDeliveryPayload {
+  readonly kind: "communication"
+  readonly event:
+    | "finished"
+    | "blocked"
+    | "needs_you"
+    | "failed"
+    | "paused"
+    | "told"
+    | "met"
+    | "no_change"
+  readonly occurrenceKey: string
+  readonly requestHash: string
+  readonly payloadHash: string
+  readonly sourceSequence: number
+  readonly sourceRunId: string
+  readonly sourceSessionRef: string
+  readonly destinationSessionId: string
+  readonly destinationSpaceId: string | null
+  readonly visible: boolean
+  readonly shown?: boolean
+  readonly tell?: TellDeliveryMeta
+  readonly arrival?: CommunicationArrival
+  readonly evidence?: string
+}
+
+export const allocateSequence = Effect.fn(function* (sql: SqlClient.SqlClient) {
+  const rows = yield* sql<{ readonly sequence: number }>`
+    UPDATE communication_sequence_clock
+    SET current_sequence = current_sequence + 1
+    WHERE singleton_id = 1
+    RETURNING current_sequence AS sequence`
+  const sequence = rows[0]?.sequence
+  if (sequence === undefined)
+    return yield* communicationError("storage", "Communication clock is unavailable")
+  return sequence
+})
+
+const writeCommunicationEnvelopeInTransaction = Effect.fn(
+  "SqliteTranscript.writeCommunicationEnvelope"
+)(function* (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly sessionEvents: Pick<
+    SessionLifecycleEvents["Service"],
+    "appendEventInTransaction" | "appendInTransaction"
+  >
+  readonly sessionId: string
+  readonly messageId: string
+  readonly envelope: CommunicationEnvelope
+  readonly createdAt: string
+  readonly replace: boolean
+  readonly quiet: boolean
+}) {
+  const communication = yield* Schema.decodeUnknownEffect(CommunicationEnvelopeSchema)(
+    options.envelope
+  )
+  const message = yield* Schema.decodeUnknownEffect(StoredMessageEnvelopeSchema)({
+    message_id: options.messageId,
+    turn_id: options.messageId,
+    role: ROLE.interaction,
+    from: { source: INTERACTION_SOURCE.harness, id: "communication" },
+    kind: INTERACTION_KIND.event,
+    content: "",
+    communication,
+    created_at: options.createdAt
+  })
+  const messageJson = JSON.stringify(message)
+  const existing = yield* options.sql<{ readonly message_json: string; readonly seq: number }>`
+    SELECT message_json, seq FROM session_messages
+    WHERE session_id = ${options.sessionId} AND message_id = ${options.messageId}
+  `
+  const stored = existing[0]
+  if (stored !== undefined) {
+    if (stored.message_json === messageJson) return "unchanged" as const
+    if (!options.replace) throw new Error("Static communication message identity changed")
+    yield* options.sql`UPDATE session_messages
+      SET message_json = ${messageJson}, created_at = ${options.createdAt}, search_text = NULL
+      WHERE session_id = ${options.sessionId} AND message_id = ${options.messageId}`
+    yield* options.sql`UPDATE session_turns
+      SET started_at = ${options.createdAt}, ended_at = ${options.createdAt}
+      WHERE session_id = ${options.sessionId} AND turn_id = ${options.messageId}`
+    if (!options.quiet)
+      yield* liftChat(options.sql, options.sessionEvents, {
+        sessionId: options.sessionId,
+        at: options.createdAt
+      })
+    return "replaced" as const
+  }
+
+  const session = yield* options.sql`SELECT 1 FROM sessions
+    WHERE session_id = ${options.sessionId} AND archived_at IS NULL
+      AND session_type IN ('chat', 'channel')`
+  if (session.length === 0) throw new Error("Static communication destination is unavailable")
+  const sequences = yield* options.sql<{ readonly sequence: number; readonly turn_index: number }>`
+    SELECT
+      COALESCE((SELECT MAX(seq) + 1 FROM session_messages
+        WHERE session_id = ${options.sessionId}), 0) AS sequence,
+      COALESCE((SELECT MAX(turn_index) + 1 FROM session_turns
+        WHERE session_id = ${options.sessionId}), 0) AS turn_index
+  `
+  const sequence = sequences[0]?.sequence ?? 0
+  const turnIndex = sequences[0]?.turn_index ?? 0
+  yield* options.sql`INSERT INTO session_messages (
+      session_id, message_id, seq, role, message_json, client_id, created_at, search_text, author
+    ) VALUES (
+      ${options.sessionId}, ${options.messageId}, ${sequence}, 'interaction', ${messageJson}, NULL,
+      ${options.createdAt}, NULL, ${messageAuthor(message)}
+    )`
+  yield* hideFromActiveContext(options.sql, options.sessionId, sequence)
+  yield* options.sql`INSERT INTO session_turns (
+      session_id, turn_id, turn_index, user_message_id, message_start_id, message_end_id,
+      message_start_seq, message_end_seq, started_at, ended_at
+    ) VALUES (
+      ${options.sessionId}, ${options.messageId}, ${turnIndex}, ${options.messageId},
+      ${options.messageId}, ${options.messageId}, ${sequence}, ${sequence},
+      ${options.createdAt}, ${options.createdAt}
+    )`
+  if (!options.quiet)
+    yield* liftChat(options.sql, options.sessionEvents, {
+      sessionId: options.sessionId,
+      at: options.createdAt
+    })
+  return "inserted" as const
+})
 
 interface SeenRow {
   readonly state_version: number
@@ -29,9 +215,7 @@ interface SeenRow {
   readonly acknowledged_at: string | null
 }
 
-const decodePayload = (
-  value: string
-): Effect.Effect<CommunicationDeliveryPayload, CommunicationStoreError> => {
+const decodePayload = (value: string) => {
   const parsed: unknown = parseJsonText(value)
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     return Effect.fail(
@@ -41,7 +225,7 @@ const decodePayload = (
   return Effect.succeed(parsed as CommunicationDeliveryPayload)
 }
 
-const seenState = (row: SeenRow): SpaceContinuitySeenState => ({
+const seenState = (row: SeenRow) => ({
   state_version: row.state_version,
   seen_through: {
     arrivals_through: row.arrivals_through,
@@ -67,9 +251,7 @@ const ensureSeenRow = Effect.fn(function* (sql: SqlClient.SqlClient, spaceId: st
   return row
 })
 
-const mapStorage = <A, E, R>(
-  effect: Effect.Effect<A, E, R>
-): Effect.Effect<A, CommunicationStoreError, R> =>
+const mapStorage = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.mapError((cause) =>
       cause instanceof CommunicationStoreError

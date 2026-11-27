@@ -3,7 +3,7 @@ import {
   OFFER_NEEDS_ANCHOR,
   offerAnchorRefusal,
   storedOfferStands
-} from "../src/persistence/sqlite/offer-rules.js"
+} from "../src/persistence/sqlite/permission-rules.js"
 
 it("an offer is anchored by a chat turn, a Task or a mail item; a Memory page never", () => {
   expect(offerAnchorRefusal([{ kind: "connection_item" }])).toBeUndefined()

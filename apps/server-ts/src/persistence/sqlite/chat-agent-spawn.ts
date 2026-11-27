@@ -1,62 +1,498 @@
-import { AGENT_MODE } from "@arden-hq/protocol/chat"
-import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
-import { type RunContext } from "../runs/stored-context.js"
-import { delegatedCauses } from "../transcript/run-causes.js"
-import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
-import { countOf } from "@arden-hq/std/count"
-import { storedSender } from "../transcript/interaction.js"
+import path from "node:path"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
-import { DateTime, Effect } from "effect"
+import type { ToolResult } from "@arden-hq/loop"
+import { AGENT_MODE, type PersistedChildAgentMetadata } from "@arden-hq/protocol/chat"
+import { DateTime, Effect, Schema } from "effect"
+import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
+import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
+import { countOf } from "@arden-hq/std/count"
+import { isActiveRunStatus } from "@arden-hq/protocol/runs"
+import { isDeepStrictEqual } from "node:util"
+import { isWithin } from "@arden-hq/std/paths"
+import { journalHeadSequenceSql } from "@arden-hq/journal/effect"
+import { sha256Hex } from "@arden-hq/std/hash"
+
+import type { ChatRules } from "../chat/rules.js"
+import type { IntelligenceSettingsStore } from "../settings/store.js"
+import type { RunContext } from "../runs/stored-context.js"
 import {
-  type ChatWriteStore,
+  ChatAgentSpawnError,
+  ChatWriteConflictError,
+  ChatWriteError,
+  type ChatWriteSpawnAgentFailure,
   type ChatWriteSpawnAgentInput,
   type ChatWriteSpawnAgentResult,
-  type ChatWriteSpawnAgentFailure
+  type ChatWriteStore
 } from "../chat/store.js"
-import type { IntelligenceSettingsStore } from "../settings/store.js"
-import type { ChatRules } from "../chat/rules.js"
 import { JsonObjectSchema } from "../json.js"
-import { StoredMessageEnvelopeSchema, type StoredMessageEnvelope } from "../transcript/model.js"
+import { SPAWN_AGENT_TOOL } from "../tools/tool-roles.js"
+import { STORED_RUN_STATUS } from "./status-sets.js"
+import { STORE_REASON } from "../errors.js"
+import { ToolExecutionStoreError } from "../tools/store.js"
 import {
-  agentSessionMetadata,
-  readAgentSessionMetadata,
-  type NewAgentSessionMetadata
-} from "../../sessions/agent-mode.js"
-import { friendlySessionRef } from "../public-ref.js"
+  appendMessagesInTransaction,
+  assistantTextStart,
+  insertChatKey,
+  loadActiveMessages,
+  loadMintedMessageIds,
+  schedulingForSession
+} from "./chat-transcript.js"
 import { captureChildTask, recordChildAttempt, withCausedBelongsTo } from "./run-context.js"
-import { delegateAuthority } from "./run-authority.js"
 import { captureRunPolicy, workerScopes } from "./run-policy.js"
+import { chatHref } from "../../sessions/chat-href.js"
+import { decodeJson, encodeJson } from "./json.js"
+import { delegateAuthority } from "./run-authority.js"
+import { delegatedCauses } from "../transcript/run-causes.js"
+import { detachedWorkflowCalls } from "./run-cause.js"
+import { friendlySessionRef } from "../public-ref.js"
+import {
+  insertSession,
+  makeSessionForkOrigin,
+  prepareForkContext,
+  sessionForkOriginMetadata,
+  validateInput,
+  writeError
+} from "./session-rows.js"
+import { nextId, type PersistenceDeps } from "./deps.js"
 import {
   requireRunningToolExecutionInTransaction,
   settleToolExecutionInTransaction
 } from "./tool-receipts.js"
-import { decodeJson, encodeJson } from "./json.js"
-import { writeError, validateInput } from "./chat-write-errors.js"
-import { setCheckpoint } from "./chat-run.js"
-import { appendMessagesInTransaction } from "./chat-transcript.js"
-import { nextId } from "./deps.js"
 import {
-  makeSessionForkOrigin,
-  prepareForkContext,
-  sessionForkOriginMetadata
-} from "./session-fork.js"
-import { spawnAgentInputSchema } from "./chat-agent-spawn-input.js"
-import type { PersistenceDeps } from "./deps.js"
-import { insertSession } from "./session-insert.js"
+  runAutomationContextMode,
+  runAutomationOrigin,
+  runOutputSchema,
+  type RunRow,
+  setCheckpoint
+} from "./chat-queue.js"
 import { sessionAncestors } from "./tree-walk.js"
-import { textBefore } from "../../lib/text.js"
 import { spawnClientId } from "../sessions/lineage.js"
-import { sha256Hex } from "@arden-hq/std/hash"
-import { insertChatKey } from "./chat-key-message.js"
-import { assistantTextStart } from "./assistant-text-start.js"
+import { storedSender } from "../transcript/interaction.js"
+import { textBefore } from "../../lib/text.js"
 import {
-  type SpawnLineageRow,
-  agentSpawnResult,
-  mapSpawnFailure,
-  spawnError
-} from "./chat-agent-spawn-rows.js"
-import { loadSpawnParent } from "./chat-spawn-parent.js"
-import { existingSpawnChild } from "./chat-spawn-existing.js"
+  type AgentMode,
+  agentSessionMetadata,
+  type NewAgentSessionMetadata,
+  readAgentSessionMetadata
+} from "../../sessions/agent-mode.js"
+import { type MutationOperationIdentity, mutationReceiptHost } from "../tools/mutation-receipt.js"
+import { type StoredMessageEnvelope, StoredMessageEnvelopeSchema } from "../transcript/model.js"
+
+interface SpawnParentRow extends RunRow {
+  readonly public_ref: string
+  readonly name: string
+  readonly space_id: string | null
+  readonly origin_automation_id: string | null
+  readonly archived_at: string | null
+  readonly session_type: string
+  readonly session_metadata: string | null
+}
+
+interface SpawnLineageRow {
+  readonly root_session_id: string
+  readonly agent_depth: number
+}
+
+interface ExistingChildRow {
+  readonly output_schema: string | null
+  readonly space_id: string | null
+  readonly session_id: string
+  readonly public_ref: string
+  readonly name: string | null
+  readonly metadata: string | null
+  readonly chat_model: string | null
+  readonly session_type: string
+  readonly run_id: string
+  readonly status: string
+  readonly assistant_message_id: string
+  readonly model_id: string | null
+  readonly reasoning_effort: string | null
+  readonly last_seq: number | null
+  readonly head_sequence: number | null
+  readonly automation_task_id: string | null
+  readonly automation_name: string | null
+  readonly automation_context_mode: string | null
+  readonly turn_id: string
+}
+
+const spawnError = (
+  reason: "invalid_parent" | "max_depth" | "working_directory",
+  message: string,
+  input?: Pick<ChatWriteSpawnAgentInput["parent"], "runId" | "toolCallId">,
+  cause?: unknown
+) =>
+  new ChatAgentSpawnError({
+    reason,
+    retryable: false,
+    message,
+    ...(input === undefined ? {} : { runId: input.runId, toolCallId: input.toolCallId }),
+    ...(cause === undefined ? {} : { cause })
+  })
+
+const mapSpawnFailure =
+  (input: Pick<ChatWriteSpawnAgentInput["parent"], "runId" | "toolCallId">) =>
+  (cause: unknown): ChatWriteSpawnAgentFailure => {
+    if (
+      cause instanceof ChatAgentSpawnError ||
+      cause instanceof ChatWriteError ||
+      cause instanceof ChatWriteConflictError
+    )
+      return cause
+    if (cause instanceof ToolExecutionStoreError) {
+      return cause.reason === STORE_REASON.storage
+        ? writeError("spawn_agent", "storage", "Could not settle the spawn tool", {
+            runId: input.runId,
+            cause
+          })
+        : spawnError("invalid_parent", cause.message, input, cause)
+    }
+    return writeError("spawn_agent", "storage", "Could not spawn agent", {
+      runId: input.runId,
+      cause
+    })
+  }
+
+export const agentSpawnResult = (
+  child: {
+    readonly sessionId: string
+    readonly sessionRef: string
+    readonly name: string | null
+  },
+  runId: string,
+  mode: AgentMode,
+  spawn: MutationOperationIdentity
+): ToolResult => {
+  const { sessionId, sessionRef } = child
+  const childAgent = {
+    session_id: sessionId,
+    session_ref: sessionRef,
+    run_id: runId,
+    status: "running",
+    mode
+  } satisfies PersistedChildAgentMetadata
+
+  return {
+    content: [
+      `Started independent ${mode} agent [${sessionRef}](${chatHref({ publicRef: sessionRef })}).`,
+      "Continue independent work. Use agent_message with this reference to coordinate or nudge. Its final result is delivered here automatically; do not claim its findings before that notification arrives."
+    ].join(" "),
+    preview: "Agent started",
+    data: {
+      child_agent: childAgent
+    },
+    host: mutationReceiptHost({
+      identity: spawn,
+      outcome: "applied",
+      resource: {
+        kind: "target",
+        resourceRef: `session:${sessionId}`,
+        domain: "session",
+        title: child.name?.trim() || sessionRef,
+        href: chatHref({ publicRef: sessionRef })
+      }
+    })
+  }
+}
+
+const SpawnAgentInputBaseSchema = Schema.Struct({
+  taskItemId: Schema.optionalKey(Schema.NonEmptyString),
+  outputSchema: Schema.optionalKey(JsonObjectSchema),
+  parent: Schema.Struct({
+    runId: Schema.NonEmptyString,
+    sessionId: Schema.NonEmptyString,
+    toolCallId: Schema.NonEmptyString,
+    toolName: Schema.NonEmptyString,
+    arguments: JsonObjectSchema,
+    changesState: Schema.Boolean
+  }),
+  name: Schema.optionalKey(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(80))),
+  task: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(20_000)),
+  model: Schema.optionalKey(Schema.NonEmptyString),
+  reasoningEffort: Schema.optionalKey(Schema.NonEmptyString),
+  defaultModel: Schema.optionalKey(
+    Schema.Struct({
+      model: Schema.NonEmptyString,
+      reasoningEffort: Schema.NullOr(Schema.NonEmptyString)
+    })
+  ),
+  forkHistory: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.Unknown)))
+})
+
+const spawnAgentInputSchema = Schema.Union([
+  Schema.Struct({
+    ...SpawnAgentInputBaseSchema.fields,
+    mode: Schema.Literal(AGENT_MODE.research)
+  }),
+  Schema.Struct({
+    ...SpawnAgentInputBaseSchema.fields,
+    mode: Schema.Literal(AGENT_MODE.work)
+  }),
+  Schema.Struct({
+    ...SpawnAgentInputBaseSchema.fields,
+    mode: Schema.Literal(AGENT_MODE.code),
+    requestedWorkingDirectory: Schema.optionalKey(Schema.NonEmptyString),
+    workspace: Schema.Struct({
+      root: Schema.NonEmptyString,
+      cwd: Schema.NonEmptyString
+    })
+  })
+]).check(
+  Schema.makeFilter((input) => {
+    const argumentTask = input.parent.arguments.task
+    const argumentName = input.parent.arguments.name
+    const argumentMode = input.parent.arguments.mode
+    const argumentWorkingDirectory = input.parent.arguments.working_directory
+    const argumentModel = input.parent.arguments.model
+    const argumentReasoningEffort = input.parent.arguments.reasoning_effort
+    const issues: Array<Schema.FilterIssue> = []
+    if (input.parent.arguments.task_item_id !== input.taskItemId) {
+      issues.push({
+        path: ["parent", "arguments", "task_item_id"],
+        issue: "must match the attached Task"
+      })
+    }
+    if (!isDeepStrictEqual(input.parent.arguments.output_schema, input.outputSchema)) {
+      issues.push({
+        path: ["parent", "arguments", "output_schema"],
+        issue: "must match output schema"
+      })
+    }
+    if (input.parent.toolName !== SPAWN_AGENT_TOOL) {
+      issues.push({ path: ["parent", "toolName"], issue: "must be spawn_agent" })
+    }
+    if (!input.parent.changesState) {
+      issues.push({ path: ["parent", "changesState"], issue: "must be true" })
+    }
+    if (typeof argumentTask !== "string" || argumentTask.trim() !== input.task) {
+      issues.push({
+        path: ["parent", "arguments", "task"],
+        issue: "must match task after trimming"
+      })
+    }
+    if (
+      (input.name === undefined && argumentName !== undefined) ||
+      (input.name !== undefined &&
+        (typeof argumentName !== "string" || argumentName.trim() !== input.name))
+    ) {
+      issues.push({
+        path: ["parent", "arguments", "name"],
+        issue: "must match name after trimming"
+      })
+    }
+    if (argumentMode !== input.mode) {
+      issues.push({ path: ["parent", "arguments", "mode"], issue: "must match mode" })
+    }
+    if ((input.parent.arguments.fork_context === true) !== (input.forkHistory !== undefined)) {
+      issues.push({
+        path: ["parent", "arguments", "fork_context"],
+        issue: "must be true exactly when the parent's history is forked"
+      })
+    }
+    if (argumentModel !== input.model) {
+      issues.push({ path: ["parent", "arguments", "model"], issue: "must match model" })
+    }
+    if (input.forkHistory !== undefined && input.model !== undefined) {
+      issues.push({ path: ["model"], issue: "a forked child inherits the parent model" })
+    }
+    if (argumentReasoningEffort !== input.reasoningEffort) {
+      issues.push({
+        path: ["parent", "arguments", "reasoning_effort"],
+        issue: "must match reasoning effort"
+      })
+    }
+    if (input.mode !== AGENT_MODE.code) {
+      if (argumentWorkingDirectory !== undefined) {
+        issues.push({
+          path: ["parent", "arguments", "working_directory"],
+          issue: "is available only when mode is code"
+        })
+      }
+    } else {
+      if (
+        (input.requestedWorkingDirectory === undefined && argumentWorkingDirectory !== undefined) ||
+        (input.requestedWorkingDirectory !== undefined &&
+          argumentWorkingDirectory !== input.requestedWorkingDirectory)
+      ) {
+        issues.push({
+          path: ["parent", "arguments", "working_directory"],
+          issue: "must match requestedWorkingDirectory"
+        })
+      }
+      if (!path.isAbsolute(input.workspace.root) || !path.isAbsolute(input.workspace.cwd)) {
+        issues.push({ path: ["workspace"], issue: "must contain absolute paths" })
+      } else if (!isWithin(input.workspace.root, input.workspace.cwd)) {
+        issues.push({ path: ["workspace", "cwd"], issue: "must be inside workspace.root" })
+      }
+    }
+    return issues
+  })
+)
+
+const existingSpawnChild = Effect.fn("SqliteChatWriteStore.existingSpawnChild")(function* (
+  sql: PersistenceDeps["writer"]["sql"],
+  valid: typeof spawnAgentInputSchema.Type,
+  controls: Effect.Success<ReturnType<IntelligenceSettingsStore["Service"]["settings"]>>
+) {
+  const existingRows = yield* sql<ExistingChildRow>`
+        SELECT session.session_id, session.public_ref, session.name, session.metadata, session.chat_model,
+               session.session_type, session.space_id,
+               run.run_id, run.status, run.assistant_message_id, run.model_id,
+               run.reasoning_effort, run.last_seq,
+               ${journalHeadSequenceSql(sql, sql.literal("session.session_id"))} AS head_sequence,
+               json_extract(run.metadata_json, '$.turn_id') AS turn_id,
+               json_extract(run.metadata_json, '$.output_schema') AS output_schema,
+               json_extract(run.metadata_json, '$.automation.task_id') AS automation_task_id,
+               json_extract(run.metadata_json, '$.automation.name') AS automation_name,
+               json_extract(run.metadata_json, '$.automation.context_mode') AS automation_context_mode
+        FROM sessions AS session
+        JOIN chat_runs AS run ON run.session_id = session.session_id
+        WHERE session.session_type = 'agent'
+          AND session.parent_run_id = ${valid.parent.runId}
+          AND session.parent_tool_call_id = ${valid.parent.toolCallId}
+          AND session.archived_at IS NULL
+        ORDER BY run.started_at, run.run_id
+        LIMIT 1
+      `
+  const existing = existingRows[0]
+  if (existing !== undefined) {
+    if (!isActiveRunStatus(existing.status)) {
+      return yield* spawnError(
+        "invalid_parent",
+        "The existing child agent run is no longer active",
+        valid.parent
+      )
+    }
+    const existingMetadata = yield* decodeJson(JsonObjectSchema, existing.metadata ?? "{}").pipe(
+      Effect.mapError((cause) =>
+        writeError("spawn_agent", "corrupt", "Agent metadata is corrupt", {
+          sessionId: existing.session_id,
+          runId: existing.run_id,
+          cause
+        })
+      )
+    )
+    const agent = readAgentSessionMetadata(existingMetadata)
+    if (
+      agent === null ||
+      agent.mode !== valid.mode ||
+      (agent.mode === AGENT_MODE.code && agent.workspace === null)
+    ) {
+      return yield* writeError("spawn_agent", "corrupt", "Agent sandbox metadata is invalid", {
+        sessionId: existing.session_id,
+        runId: existing.run_id
+      })
+    }
+    const result = agentSpawnResult(
+      {
+        sessionId: existing.session_id,
+        sessionRef: existing.public_ref,
+        name: existing.name
+      },
+      existing.run_id,
+      agent.mode,
+      valid.parent
+    )
+    const settled = yield* settleToolExecutionInTransaction(
+      sql,
+      valid.parent,
+      result,
+      DateTime.formatIso(yield* DateTime.now)
+    )
+    const activeMessages = yield* loadActiveMessages(sql, existing.session_id, "spawn_agent")
+    const automation = yield* runAutomationOrigin(existing, "spawn_agent")
+    const automationContextMode = yield* runAutomationContextMode(existing, "spawn_agent")
+    const scheduling = yield* schedulingForSession(
+      sql,
+      existing.session_id,
+      existing.session_type,
+      controls.maxConcurrentAgents,
+      "spawn_agent"
+    )
+    const mintedMessageIds = yield* loadMintedMessageIds(
+      sql,
+      existing.session_id,
+      existing.turn_id,
+      "spawn_agent"
+    )
+    return {
+      result: settled,
+      child: {
+        runId: existing.run_id,
+        sessionId: existing.session_id,
+        assistantMessageId: existing.assistant_message_id,
+        mintedMessageIds,
+        model: existing.model_id,
+        reasoningEffort: existing.reasoning_effort,
+        approvalMode: "allow",
+        outputSchema: yield* runOutputSchema(existing, "spawn_agent"),
+        automation,
+        automationContextMode,
+        turnId: existing.turn_id,
+        activeMessages,
+        eventSequence: existing.head_sequence ?? existing.last_seq ?? 0,
+        scheduling
+      }
+    } satisfies ChatWriteSpawnAgentResult
+  }
+  return undefined
+})
+
+const loadSpawnParent = Effect.fn("SqliteChatWriteStore.loadSpawnParent")(function* (
+  sql: PersistenceDeps["writer"]["sql"],
+  valid: typeof spawnAgentInputSchema.Type
+) {
+  const parentRows = yield* sql<SpawnParentRow>`
+        SELECT run.run_id, run.session_id, run.status, run.client_id,
+               json_extract(run.metadata_json, '$.turn_id') AS turn_id,
+               run.assistant_message_id, run.model_id, run.reasoning_effort,
+               run.last_seq,
+               json_extract(run.metadata_json, '$.automation.task_id') AS automation_task_id,
+               json_extract(run.metadata_json, '$.automation.name') AS automation_name,
+               json_extract(run.metadata_json, '$.automation.context_mode') AS automation_context_mode,
+               session.public_ref, session.name, session.space_id, session.origin_automation_id,
+               session.archived_at, session.session_type,
+               session.metadata AS session_metadata
+        FROM chat_runs AS run
+        JOIN sessions AS session ON session.session_id = run.session_id
+        WHERE run.run_id = ${valid.parent.runId}
+          AND run.session_id = ${valid.parent.sessionId}
+        LIMIT 1
+      `
+  const parent = parentRows[0]
+  const detached =
+    parent === undefined
+      ? new Set<string>()
+      : yield* detachedWorkflowCalls(sql, valid.parent.runId, [valid.parent.toolCallId]).pipe(
+          Effect.mapError((cause) =>
+            writeError("spawn_agent", "storage", "Could not verify the detached workflow owner", {
+              runId: valid.parent.runId,
+              sessionId: valid.parent.sessionId,
+              cause
+            })
+          )
+        )
+  const activeParent = parent?.status === STORED_RUN_STATUS.running || detached.size > 0
+  if (parent === undefined || !activeParent || parent.archived_at !== null) {
+    return yield* spawnError("invalid_parent", "The parent agent run is not active", valid.parent)
+  }
+  if (typeof parent.turn_id !== "string" || parent.turn_id.length === 0) {
+    return yield* writeError("spawn_agent", "corrupt", "Parent Chat run has no durable turn id", {
+      runId: parent.run_id,
+      sessionId: parent.session_id
+    })
+  }
+  const parentAutomation = yield* runAutomationOrigin(parent, "spawn_agent")
+  const parentAutomationContextMode = yield* runAutomationContextMode(parent, "spawn_agent")
+  if (parentAutomation !== null && parentAutomationContextMode === null) {
+    return yield* writeError(
+      "spawn_agent",
+      "corrupt",
+      "Parent Automation run has no captured context mode",
+      { runId: parent.run_id, sessionId: parent.session_id }
+    )
+  }
+  return { parent, parentAutomation, parentAutomationContextMode }
+})
 
 export const makeAgentSpawner = ({
   writer,
@@ -71,10 +507,7 @@ export const makeAgentSpawner = ({
   const sql = writer.sql
   const prepareSpawnAgent = Effect.fn("SqliteChatWriteStore.prepareSpawnAgent")(function* (
     input: ChatWriteSpawnAgentInput
-  ): Effect.fn.Return<
-    Effect.Effect<ChatWriteSpawnAgentResult, ChatWriteSpawnAgentFailure>,
-    ChatWriteSpawnAgentFailure
-  > {
+  ) {
     const valid = yield* validateInput(spawnAgentInputSchema, input, "spawn_agent")
 
     return writer

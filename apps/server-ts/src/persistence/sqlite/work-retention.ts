@@ -4,7 +4,7 @@ import {
   openPendingApprovalSql,
   unresolvedToolStatusList
 } from "./status-sets.js"
-import { countsAsRun } from "./automation-skip-record.js"
+import { countsAsRun } from "./automation-rows.js"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import { taskUnfinishedSql } from "./task-status-sql.js"
 import { sessionAncestors } from "./tree-walk.js"

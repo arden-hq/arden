@@ -12,10 +12,14 @@ import {
   readSchemaManifest,
   schemaIdentity
 } from "../src/persistence/schema/manifest.js"
-import { askerOf, workOf } from "../src/persistence/sqlite/run-approvals.js"
-import { readRunAuthority, storedAuthority } from "../src/persistence/sqlite/run-authority.js"
-import { addressOfRun, RUN_RECORD } from "../src/persistence/sqlite/run-destination.js"
-import { backgroundUsage } from "../src/persistence/sqlite/usage-background.js"
+import {
+  askerOf,
+  readRunAuthority,
+  storedAuthority,
+  workOf
+} from "../src/persistence/sqlite/run-authority.js"
+import { addressOfRun, RUN_RECORD } from "../src/persistence/sqlite/run-context.js"
+import { backgroundUsage } from "../src/persistence/sqlite/usage.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const AT = "2026-11-26T10:00:00.000Z"

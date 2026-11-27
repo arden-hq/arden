@@ -3,7 +3,7 @@ import { SqlClient } from "effect/unstable/sql"
 import { dirname, join } from "node:path"
 import { searchSchemaSection, searchSchemaUpgrades } from "../schema/search.js"
 import { timerSleep } from "../../lib/timer-sleep.js"
-import { pauseBetweenBatches, runIsActive } from "./background-pause.js"
+import { pauseBetweenBatches, runIsActive } from "./run-cause.js"
 import { SQLITE_MEMORY_FILENAME, SQLITE_SEARCH_FILENAME, type Writer } from "./deps.js"
 
 const CHANGES_PER_INDEX_WRITE = 100

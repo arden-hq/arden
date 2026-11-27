@@ -1,9 +1,8 @@
 import { Effect, Schema } from "effect"
-import type { SqlClient, SqlError, Statement } from "effect/unstable/sql"
-import { runAuthorityState } from "./run-context.js"
-import { runColumns } from "./run-destination.js"
+import type { SqlClient, Statement } from "effect/unstable/sql"
+import { runAuthorityState, runColumns } from "./run-context.js"
 import { runPolicyRevoked } from "./run-policy.js"
-import { RUN_LIVENESS, runMayAct, type RunLiveness } from "../runs/liveness.js"
+import { RUN_LIVENESS, runMayAct } from "../runs/liveness.js"
 import { activeRunStatusList, openDeferredCallStatusList } from "./status-sets.js"
 import type { Row } from "effect/unstable/sql/SqlConnection"
 
@@ -24,7 +23,7 @@ export const runHoldsWorkSql = (sql: SqlClient.SqlClient, alias: string): Statem
   return sql`(${run.status} IN ${activeRunStatusList} OR ${runOwnsLiveWork(sql, run.runId)})`
 }
 
-const runLivenessSql = (sql: SqlClient.SqlClient, alias: string): Statement.Fragment => {
+const runLivenessSql = (sql: SqlClient.SqlClient, alias: string) => {
   const run = runColumns(sql, alias)
   return sql`(CASE
     WHEN ${runAuthorityState(sql, run.metadata, run.runId, run.sessionId)} != 'active'
@@ -41,7 +40,7 @@ export const runMayActSql = (sql: SqlClient.SqlClient, alias: string): Statement
 export const readRunLiveness = Effect.fn("RunLiveness.read")(function* (
   sql: SqlClient.SqlClient,
   runId: string
-): Effect.fn.Return<RunLiveness | undefined, SqlError.SqlError | Schema.SchemaError> {
+) {
   const rows = yield* sql<{ readonly liveness: unknown }>`
     SELECT ${runLivenessSql(sql, "run")} AS liveness FROM chat_runs AS run
     WHERE run.run_id = ${runId}`

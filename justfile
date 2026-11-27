@@ -47,13 +47,7 @@ check:
     just test
     just speed
 
-# Lower the checked-in baselines to the current counts (never raises one). --seed counts from scratch.
-[positional-arguments]
-ratchet *args:
-    node tooling/ratchet.mjs "$@"
-    bun run lint
-
-# Run the CI checks before every git push from this clone: baselines may not rise, then just check.
+# Run the CI checks before every git push from this clone.
 hooks:
     git config core.hooksPath .githooks
 

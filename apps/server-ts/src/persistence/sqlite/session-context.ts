@@ -1,31 +1,146 @@
+import type { SqlClient } from "effect/unstable/sql"
 import { CONTENT_BLOCK_TYPE } from "@arden-hq/loop"
-import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { DateTime, Effect, Schema } from "effect"
-import {
-  SessionStoreError,
-  type RevertedTurns,
-  type RevertOptions,
-  type SessionStore
-} from "../sessions/store.js"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+
+import type { SessionLifecycleEvents } from "../sessions/events.js"
 import {
   COMPACTION_KIND,
-  StoredMessageEnvelopeSchema,
-  type StoredMessageEnvelope
+  type StoredMessageEnvelope,
+  StoredMessageEnvelopeSchema
 } from "../transcript/model.js"
 import { JsonObjectSchema } from "../json.js"
-import { decodeJson, encodeJson } from "./json.js"
-import { rebuildSessionTurns } from "./turns.js"
-import { deleteGoneTurnRecordsInTransaction, turnIdsOf } from "./turn-records.js"
-import { nextId } from "./deps.js"
-import type { PersistenceDeps } from "./deps.js"
-import { OptionalInputTokens, storeError, sessionIdSchema } from "./session-rows.js"
-import { ActiveContextError, loadActiveContext, replaceActiveContext } from "./active-context.js"
-import { restoreKeyMessageCopies } from "./chat-key-message.js"
 import {
-  makeLoadMutableSession,
-  type ContextMutation,
-  type MutableSessionRow
-} from "./session-context-load.js"
+  ActiveContextError,
+  loadActiveContext,
+  OptionalInputTokens,
+  replaceActiveContext,
+  sessionIdSchema,
+  storeError
+} from "./session-rows.js"
+import { activeSessionExternalWorkPredicate, activeSessionRunPredicate } from "./session-archive.js"
+import { appendQuestionChanges } from "./run-question-read.js"
+import { decodeJson, encodeJson } from "./json.js"
+import { nextId, type PersistenceDeps } from "./deps.js"
+import { messageTurnIdSql, rebuildSessionTurns } from "./turns.js"
+import { restoreKeyMessageCopies } from "./chat-transcript.js"
+import { type RevertOptions, type SessionStore, SessionStoreError } from "../sessions/store.js"
+
+type ContextMutation = "clear" | "revert"
+
+interface MutableSessionRow {
+  readonly session_id: string
+  readonly context_generation: number
+  readonly metadata: string | null
+  readonly has_active_run: number
+  readonly has_active_external_work: number
+  readonly has_pending_approval: number
+  readonly has_compaction: number
+}
+
+const makeLoadMutableSession = (sql: PersistenceDeps["writer"]["sql"]) =>
+  Effect.fn("SqliteSessionStore.loadMutableSession")(function* (
+    sessionId: string | null,
+    operation: ContextMutation
+  ) {
+    const target =
+      sessionId === null
+        ? sql`WHERE s.archived_at IS NULL ORDER BY s.last_activity DESC, s.session_id DESC`
+        : sql`WHERE s.session_id = ${sessionId}`
+    const rows = yield* sql<MutableSessionRow>`
+      SELECT s.session_id, s.context_generation,
+             s.metadata,
+             ${activeSessionRunPredicate(sql)} AS has_active_run,
+             ${activeSessionExternalWorkPredicate(sql)} AS has_active_external_work,
+             EXISTS (
+               SELECT 1 FROM pending_approvals AS approval
+               WHERE approval.session_id = s.session_id AND approval.delivery_mode = 'pause'
+                 AND approval.status = 'pending'
+             ) AS has_pending_approval,
+             EXISTS(SELECT 1 FROM chat_compactions WHERE session_id = s.session_id) AS has_compaction
+      FROM sessions AS s
+      ${target}
+      LIMIT 1
+    `.pipe(
+      Effect.mapError((cause) =>
+        storeError(
+          operation,
+          "storage",
+          "Could not load the session",
+          sessionId ?? undefined,
+          cause
+        )
+      )
+    )
+    const row = rows[0]
+    if (row === undefined) return null
+    if (
+      ![
+        row.has_active_run,
+        row.has_active_external_work,
+        row.has_pending_approval,
+        row.has_compaction
+      ].every((value) => value === 0 || value === 1)
+    ) {
+      return yield* storeError(
+        operation,
+        "storage",
+        "Session context flags are corrupt",
+        row.session_id
+      )
+    }
+    if (row.has_active_run === 1 || row.has_active_external_work === 1) {
+      return yield* storeError(
+        operation,
+        "conflict",
+        row.has_pending_approval === 1
+          ? "Arden is waiting on an approval in this chat. Answer it first."
+          : "Arden is still finishing work in this chat. Try again when it stops.",
+        row.session_id
+      )
+    }
+    return row
+  })
+
+const turnIdsOf = Effect.fn("Sqlite.turnIdsOf")(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string,
+  messageIds: ReadonlyArray<string>
+) {
+  if (messageIds.length === 0) return []
+  const rows = yield* sql<{ readonly turn_id: string }>`
+    SELECT DISTINCT ${messageTurnIdSql(sql, "session_messages")} AS turn_id
+    FROM session_messages
+    WHERE session_id = ${sessionId} AND message_id IN ${sql.in(messageIds)}
+      AND ${messageTurnIdSql(sql, "session_messages")} IS NOT NULL`
+  return rows.map((row) => row.turn_id)
+})
+
+const deleteGoneTurnRecordsInTransaction = Effect.fn("Sqlite.deleteGoneTurnRecords")(
+  function* (options: {
+    readonly sql: SqlClient.SqlClient
+    readonly sessionEvents: Pick<SessionLifecycleEvents["Service"], "appendEventInTransaction">
+    readonly sessionId: string
+    readonly turnIds: ReadonlyArray<string>
+  }) {
+    const { sql } = options
+    if (options.turnIds.length === 0) return
+    const questions = yield* sql<{ readonly question_id: string }>`SELECT question.question_id
+      FROM run_questions AS question
+      JOIN chat_runs AS run ON run.run_id = question.run_id
+      WHERE run.session_id = ${options.sessionId}
+        AND json_extract(run.metadata_json, '$.turn_id') IN ${sql.in(options.turnIds)}
+        AND json_extract(run.metadata_json, '$.run_context.task') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM session_turns AS turn
+          WHERE turn.session_id = run.session_id
+            AND turn.turn_id = json_extract(run.metadata_json, '$.turn_id'))`
+    const questionIds = questions.map((question) => question.question_id)
+    if (questionIds.length === 0) return
+    yield* appendQuestionChanges({ sql, sessionEvents: options.sessionEvents, questionIds })
+    yield* sql`DELETE FROM space_task_holds WHERE question_id IN ${sql.in(questionIds)}`
+    yield* sql`DELETE FROM run_questions WHERE question_id IN ${sql.in(questionIds)}`
+  }
+)
 
 const RevertOptionsSchema = Schema.Struct({
   sessionId: Schema.optionalKey(Schema.UndefinedOr(Schema.NonEmptyString)),
@@ -66,9 +181,7 @@ export const makeSessionContext = ({
       )
     )
 
-  const clear = Effect.fn("SqliteSessionStore.clear")(function* (
-    sessionIdInput?: string
-  ): Effect.fn.Return<string | undefined, SessionStoreError> {
+  const clear = Effect.fn("SqliteSessionStore.clear")(function* (sessionIdInput?: string) {
     const sessionId =
       sessionIdInput === undefined
         ? null
@@ -142,9 +255,7 @@ export const makeSessionContext = ({
       )
   })
 
-  const revert = Effect.fn("SqliteSessionStore.revert")(function* (
-    options: RevertOptions
-  ): Effect.fn.Return<RevertedTurns | undefined, SessionStoreError> {
+  const revert = Effect.fn("SqliteSessionStore.revert")(function* (options: RevertOptions) {
     const valid = yield* Schema.decodeUnknownEffect(RevertOptionsSchema)(options, {
       onExcessProperty: "error"
     }).pipe(
@@ -233,7 +344,7 @@ export const makeSessionContext = ({
               .slice(handoffIndex + 1)
               .map((message) => message.message_id)
             const compactionId = yield* nextId
-            const copyStrings = (value: unknown): ReadonlyArray<string> | undefined =>
+            const copyStrings = (value: unknown) =>
               Array.isArray(value) && value.every((item) => typeof item === "string")
                 ? [...new Set(value)]
                 : undefined

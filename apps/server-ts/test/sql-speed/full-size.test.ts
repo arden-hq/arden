@@ -8,7 +8,7 @@ import { HttpApi } from "effect/unstable/httpapi"
 import { expect, it } from "vitest"
 import { ArdenApi } from "../../src/http/api.js"
 import { startServer, type ServerHandle } from "../../src/index.js"
-import { BREAKDOWN_QUERIES } from "../../src/persistence/sqlite/storage-breakdown-queries.js"
+import { BREAKDOWN_QUERIES } from "../../src/persistence/sqlite/storage.js"
 import { seedFullSizeDatabase, type FullSizeIds } from "../fixtures/full-size-database.js"
 
 const LARGE_SCALE = 4

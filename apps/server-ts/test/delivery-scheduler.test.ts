@@ -2,7 +2,7 @@ import { Deferred, Effect, Layer } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
 import { CommunicationDeliveryRuntime } from "../src/continuity/delivery-runtime.js"
-import { enqueueRunDelivery } from "../src/persistence/sqlite/work-delivery-routing.js"
+import { enqueueRunDelivery } from "../src/persistence/sqlite/work-records.js"
 import { makeWriter } from "../src/persistence/sqlite/deps.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import {

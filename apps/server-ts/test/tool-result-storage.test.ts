@@ -18,7 +18,7 @@ import { computerStepStates } from "../src/persistence/migrations/0192_computer_
 import { SessionLifecycleEvents } from "../src/persistence/sessions/events.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { deleteSessionTree } from "../src/persistence/sqlite/session-tree-deletion.js"
-import { readScriptExecutions } from "../src/persistence/sqlite/script-executions.js"
+import { readScriptExecutions } from "../src/persistence/sqlite/script-store.js"
 import { settleTerminalToolsInTransaction } from "../src/persistence/sqlite/tool-terminal.js"
 import { ToolHistoryQueries } from "../src/persistence/tools/history-queries.js"
 import { ToolExecutionStore, type ToolExecutionIdentity } from "../src/persistence/tools/store.js"

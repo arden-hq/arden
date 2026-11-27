@@ -3,7 +3,6 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } fro
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { parseJson, readJsonFileSync } from "./json-edge.mjs"
-import { CI_REF_TYPE, ENV_FLAG, NPM_ACCESS, RELEASE_MODE } from "./value-tables.mjs"
 
 const root = path.resolve(import.meta.dirname, "..")
 const rootPackage = readJsonFileSync(path.join(root, "package.json"))
@@ -82,16 +81,16 @@ const publish = () => {
   const versions = new Set(workspaces().map(({ json }) => json.version))
   if (versions.size !== 1) fail(`Packages have different versions: ${[...versions].join(", ")}.`)
   const [version] = versions
-  const tag = process.env.GITHUB_REF_TYPE === CI_REF_TYPE.tag ? process.env.GITHUB_REF_NAME : undefined
+  const tag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : undefined
   if (tag !== undefined && tag !== `v${version}`) fail(`Tag ${tag} does not match version ${version}.`)
   for (const { dir, json } of packages) {
     const own = path.join(root, dir, "LICENSE")
     if (!existsSync(own) || readFileSync(own, "utf8") !== license) fail(`${dir}/LICENSE must be a copy of LICENSE.`)
-    if (json.private !== true && json.publishConfig?.access !== NPM_ACCESS.public)
+    if (json.private !== true && json.publishConfig?.access !== "public")
       fail(`${json.name} needs "publishConfig": { "access": "public" }.`)
   }
   const out = mkdtempSync(path.join(tmpdir(), "arden-engine-pack-"))
-  const provenance = process.env.GITHUB_ACTIONS === ENV_FLAG.true ? ["--provenance"] : []
+  const provenance = process.env.GITHUB_ACTIONS === "true" ? ["--provenance"] : []
   for (const { dir, json } of packages) {
     if (onNpm(json.name, version)) {
       console.log(`${json.name}@${version} is already on npm.`)
@@ -124,6 +123,6 @@ const publish = () => {
 }
 
 const [mode, argument] = process.argv.slice(2)
-if (mode === RELEASE_MODE.version) setVersion(argument)
-else if (mode === RELEASE_MODE.publish) publish()
+if (mode === "version") setVersion(argument)
+else if (mode === "publish") publish()
 else fail("Usage: node tooling/release.mjs version X.Y.Z | publish")

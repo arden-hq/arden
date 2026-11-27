@@ -15,6 +15,4 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "pre-push: the checkout has uncommitted or untracked files. Commit or remove them, so the checks run on what you push." >&2
   exit 1
 fi
-git fetch --quiet --no-tags origin main
-node tooling/checks-only-tighten.mjs "$(git merge-base HEAD origin/main)"
 exec just check

@@ -5,10 +5,7 @@ import { Cause, Effect, Exit } from "effect"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { NEWER_DATA_OPERATION, StorageStartupError } from "../src/persistence/service.js"
-import {
-  prepareReleaseStorage,
-  recordDataVersion
-} from "../src/persistence/sqlite/release-safety.js"
+import { prepareReleaseStorage, recordDataVersion } from "../src/persistence/sqlite/schema-init.js"
 
 let directory = ""
 beforeEach(async () => {

@@ -88,9 +88,7 @@ const earlier = (left: string, right: string): string => {
 export const unread = (at: string, readAt: string | undefined): boolean =>
   readAt === undefined || timeValue(readAt) < timeValue(at)
 
-const pausesByAutomation = (
-  rows: ReadonlyArray<PauseRow>
-): ReadonlyMap<string, { readonly resumedThrough: number; readonly pausedThrough?: number }> => {
+const pausesByAutomation = (rows: ReadonlyArray<PauseRow>) => {
   const pauses = new Map<string, { resumedThrough: number; pausedThrough?: number }>()
   for (const row of rows) {
     const pause = pauses.get(row.task_id) ?? { resumedThrough: 0 }
@@ -101,25 +99,19 @@ const pausesByAutomation = (
   return pauses
 }
 
-const failureSpace = (
-  spaceId: string | null,
-  titles: ReadonlyMap<string, string>
-): InboxFailureEntry["space"] => {
+const failureSpace = (spaceId: string | null, titles: ReadonlyMap<string, string>) => {
   const title = spaceId === null ? undefined : titles.get(spaceId)
   return spaceId === null || title === undefined
-    ? { kind: "loose" }
-    : { kind: "space", space_id: spaceId, title }
+    ? { kind: "loose" as const }
+    : { kind: "space" as const, space_id: spaceId, title }
 }
 
-const failureOrigin = (
-  automationId: string | null,
-  runId: string | null
-): InboxFailureEntry["origin"] => {
+const failureOrigin = (automationId: string | null, runId: string | null) => {
   const run: InboxFailureRun =
     runId === null ? { kind: "unstarted" } : { kind: "started", run_id: runId }
   return automationId === null
-    ? { kind: "task", run }
-    : { kind: "automation", automation_task_id: automationId, run }
+    ? { kind: "task" as const, run }
+    : { kind: "automation" as const, automation_task_id: automationId, run }
 }
 
 const failureDigest = (cause: string): string => sha256Hex(cause).slice(0, 16)

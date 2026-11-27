@@ -1,22 +1,186 @@
+import type { SqlError as TaskProposalSupportSqlError } from "effect/unstable/sql/SqlError"
+import { DateTime, Effect, Schema } from "effect"
 import { SOURCE_KIND } from "@arden-hq/protocol/spaces/work"
 import { TASK_PROPOSAL_STATUS } from "@arden-hq/protocol/proposals"
-import { TaskSourceRecordSchema } from "../work/task-record.js"
-import { type TaskSourceRecord } from "../work/task-record.js"
-import { assertCurrentTaskRevision } from "./work-history.js"
 import { TaskInferencePolicySchema } from "@arden-hq/protocol/effect/spaces"
-import { Effect, Schema } from "effect"
-import type { SqlClient, SqlError } from "effect/unstable/sql"
-import type { TaskInferenceReview } from "../work/inference.js"
-import { WorkStoreError } from "../work/store.js"
-import { workError } from "./work-records.js"
-import { decodeJson } from "./json.js"
-import { runMayActSql } from "./run-liveness.js"
-import { openProposalStatusList, refusedProposalStatusList } from "./status-sets.js"
-import { ownerTurnFingerprint, readChatSettled, userChatSql } from "./chat-ownership.js"
-import { citedTurnFinished, offerAnchorRefusal, UNFINISHED_TURN } from "./offer-rules.js"
-import { assertItemEvidence } from "./connection-item-evidence.js"
-import { assertOpenProposalRoom } from "./proposal-room.js"
 import { sha256Hex } from "@arden-hq/std/hash"
+import { type SqlClient, type SqlError, Statement } from "effect/unstable/sql"
+
+import type { TaskInferenceReview } from "../work/inference.js"
+import { TaskProposalStoreError } from "../proposals/store.js"
+import { WorkStoreError } from "../work/store.js"
+import { assertCurrentTaskRevision } from "./work-items.js"
+import { assertItemEvidence } from "./permissions.js"
+import {
+  citedTurnFinished,
+  OFFER_EXPIRY_HOURS,
+  OFFER_LATER_HOURS,
+  offerAnchorRefusal,
+  UNFINISHED_TURN
+} from "./permission-rules.js"
+import { decodeJson } from "./json.js"
+import { openProposalStatusList, refusedProposalStatusList } from "./status-sets.js"
+import { ownerPresentSql } from "./owner-update.js"
+import { ownerTurnFingerprint, readChatSettled, userChatSql } from "./chat-ownership.js"
+import { runMayActSql } from "./run-liveness.js"
+import { type TaskSourceRecord, TaskSourceRecordSchema } from "../work/task-record.js"
+import { workError } from "./work-records.js"
+
+export const sourceIdentity = (source: typeof TaskSourceRecordSchema.Type): string => {
+  switch (source.kind) {
+    case SOURCE_KIND.chat:
+      return JSON.stringify([source.kind, source.session_id, source.turn_id])
+    case SOURCE_KIND.memory:
+      return JSON.stringify([source.kind, source.page_ref])
+    case SOURCE_KIND.task:
+      return JSON.stringify([source.kind, source.item_id])
+    case SOURCE_KIND.space:
+      return JSON.stringify([source.kind, source.space_id])
+    case SOURCE_KIND.connection_item:
+      return JSON.stringify([source.kind, source.item_id])
+  }
+}
+
+const sourceRevision = (source: typeof TaskSourceRecordSchema.Type): string =>
+  JSON.stringify([sourceIdentity(source), source.revision])
+
+export const normalized = (
+  sources: ReadonlyArray<typeof TaskSourceRecordSchema.Type>,
+  key: (source: typeof TaskSourceRecordSchema.Type) => string
+): ReadonlyArray<string> => [...new Set(sources.map(key))].sort()
+
+export const evidenceKey = (sources: ReadonlyArray<typeof TaskSourceRecordSchema.Type>): string =>
+  sha256Hex(JSON.stringify(normalized(sources, sourceRevision)))
+
+export const TASK_PROPOSAL_ID_PREFIX = "task-proposal:"
+
+export const proposalHash = (value: unknown): string => sha256Hex(JSON.stringify(value))
+
+export interface ProposalRow {
+  readonly proposal_id: string
+  readonly place: "space" | "chat"
+  readonly space_id: string | null
+  readonly chat_session_id: string | null
+  readonly dedupe_key: string
+  readonly stable_key: string
+  readonly text: string
+  readonly body: string | null
+  readonly owner: "worker" | "user" | "external"
+  readonly capture_json: string
+  readonly sources_json: string
+  readonly signal_json: string | null
+  readonly evidence_revision_key: string
+  readonly candidate_hash: string
+  readonly source_run_id: string | null
+  readonly source_session_id: string | null
+  readonly source_turn_id: string | null
+  readonly source_tool_call_id: string | null
+  readonly capture_policy_json: string | null
+  readonly revision: number
+  readonly seq: number
+  readonly status: "held" | "offered" | "accepted" | "rejected" | "expired" | "retired"
+  readonly retirement_json: string | null
+  readonly item_id: string | null
+  readonly settlement_client_id: string | null
+  readonly settlement_decision: string | null
+  readonly settlement_task_json: string | null
+  readonly created_at: string
+  readonly updated_at: string
+  readonly settled_at: string | null
+  readonly put_off_until: string | null
+  readonly waiting_since: string | null
+}
+
+export const failure = (
+  reason: TaskProposalStoreError["reason"],
+  message: string,
+  cause?: unknown
+): TaskProposalStoreError =>
+  new TaskProposalStoreError({
+    reason,
+    message,
+    ...(cause === undefined ? {} : { cause })
+  })
+
+export const canonicalizeSources = (
+  sources: ReadonlyArray<typeof TaskSourceRecordSchema.Type>
+): Effect.Effect<ReadonlyArray<typeof TaskSourceRecordSchema.Type>, TaskProposalStoreError> => {
+  const byIdentity = new Map<string, typeof TaskSourceRecordSchema.Type>()
+  for (const source of sources) {
+    const identity = sourceIdentity(source)
+    const prior = byIdentity.get(identity)
+    if (prior !== undefined && sourceRevision(prior) !== sourceRevision(source)) {
+      return Effect.fail(
+        failure("invalid", "Task proposal evidence contains conflicting revisions for one source")
+      )
+    }
+    byIdentity.set(identity, source)
+  }
+  return Effect.succeed(
+    [...byIdentity.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([, source]) => source)
+  )
+}
+
+export const decided = (status: string): boolean =>
+  status === TASK_PROPOSAL_STATUS.accepted || status === TASK_PROPOSAL_STATUS.rejected
+
+const SPACE_OPEN_PROPOSAL_CAP = 3
+
+const assertOpenProposalRoom = Effect.fn("Work.assertOpenProposalRoom")(function* (
+  sql: SqlClient.SqlClient,
+  options: { readonly spaceId: string; readonly proposalId: string | undefined }
+) {
+  const open = yield* sql<{ readonly count: number }>`SELECT COUNT(*) AS count
+    FROM task_proposals WHERE place = 'space' AND space_id = ${options.spaceId} AND status = 'offered'
+      AND (${options.proposalId ?? null} IS NULL OR proposal_id != ${options.proposalId ?? null})`
+  if ((open[0]?.count ?? 0) >= SPACE_OPEN_PROPOSAL_CAP)
+    return yield* workError(
+      "conflict",
+      `This Space already has ${SPACE_OPEN_PROPOSAL_CAP} open proposals; a new one waits until the person settles one. Finish without proposing it.`
+    )
+})
+
+export const restartOfferWait = Statement.fragment([
+  Statement.literal("put_off_until = NULL, waiting_since = NULL")
+])
+
+const offerInSightSql = (sql: SqlClient.SqlClient, alias: string | undefined, at: string) => {
+  const column = (name: string) =>
+    Statement.fragment([Statement.literal(alias === undefined ? name : `${alias}.${name}`)])
+  return sql`(${column("status")} = 'offered'
+    AND (${column("put_off_until")} IS NULL OR ${column("put_off_until")} <= ${at}))`
+}
+
+export const putOfferOff = (
+  sql: SqlClient.SqlClient,
+  proposalId: string,
+  now: DateTime.Utc
+): Effect.Effect<void, TaskProposalSupportSqlError, never> =>
+  sql`UPDATE task_proposals SET revision = revision + 1, updated_at = ${DateTime.formatIso(now)},
+    ${restartOfferWait},
+    put_off_until = ${DateTime.formatIso(DateTime.add(now, { hours: OFFER_LATER_HOURS }))}
+    WHERE proposal_id = ${proposalId} AND status = 'offered'`.pipe(Effect.asVoid)
+
+export const expireOverdueOffers = Effect.fn("Work.expireOverdueOffers")(function* (
+  sql: SqlClient.SqlClient,
+  now: DateTime.Utc
+) {
+  const at = DateTime.formatIso(now)
+  const cutoff = DateTime.formatIso(DateTime.subtract(now, { hours: OFFER_EXPIRY_HOURS }))
+  yield* sql`UPDATE task_proposals SET waiting_since = ${at}
+    WHERE ${offerInSightSql(sql, undefined, at)} AND waiting_since IS NULL
+      AND ${ownerPresentSql(sql, at)}`
+  const overdue = yield* sql<ProposalRow>`SELECT * FROM task_proposals
+    WHERE status = 'offered' AND waiting_since <= ${cutoff}
+    ORDER BY seq`
+  if (overdue.length === 0) return overdue
+  yield* sql`UPDATE task_proposals SET status = 'expired', revision = revision + 1,
+    updated_at = ${at}, settled_at = ${at}
+    WHERE proposal_id IN ${sql.in(overdue.map((row) => row.proposal_id))}`
+  return overdue
+})
 
 const WORK_CHANGED =
   "Space work changed since review; inspect the new Tasks and rejections before inferring again"
@@ -32,7 +196,7 @@ export const readInferenceReview = Effect.fn("Work.inferenceReview")(function* (
     ) => Effect.Effect<A, E | SqlError.SqlError>
   },
   spaceId: string
-): Effect.fn.Return<TaskInferenceReview, WorkStoreError> {
+) {
   const { sql } = read
   return yield* read
     .consistent(
@@ -152,7 +316,7 @@ export const assertInferenceAdmission = Effect.fn("Work.admitInference")(functio
     readonly sources: ReadonlyArray<TaskSourceRecord>
     readonly proposalId?: string
   }
-): Effect.fn.Return<void, WorkStoreError> {
+) {
   yield* Effect.gen(function* () {
     const rows = yield* sql<{
       readonly inference_policy: string
@@ -237,7 +401,7 @@ export const assertMainProposalAdmission = Effect.fn("Work.admitMainProposal")(f
     readonly sources: ReadonlyArray<TaskSourceRecord>
     readonly proposalId: string
   }
-): Effect.fn.Return<void, WorkStoreError> {
+) {
   yield* Effect.gen(function* () {
     const rows = yield* sql<{
       readonly session_id: string

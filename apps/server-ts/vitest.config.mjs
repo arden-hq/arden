@@ -2,7 +2,6 @@ import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config"
 
-import { FLAG, MEMORY_TEST_HALF } from "../../tooling/value-tables.mjs"
 import root from "../../vitest.config.mjs"
 
 const testDirectory = new URL("./test/", import.meta.url)
@@ -15,13 +14,13 @@ const boot = readdirSync(testDirectory)
 
 const speed = ["test/sql-speed/**/*.test.ts"]
 const speedProject =
-  process.env.ARDEN_SQL_SPEED === FLAG.on
+  process.env.ARDEN_SQL_SPEED === "1"
     ? [{ extends: true, test: { name: "speed", include: speed, testTimeout: 1_200_000 } }]
     : []
 
 const memoryTestHalf = process.env.ARDEN_MEMORY_TEST
 const memoryTestProject =
-  memoryTestHalf === MEMORY_TEST_HALF.sent || memoryTestHalf === MEMORY_TEST_HALF.answered
+  memoryTestHalf === "sent" || memoryTestHalf === "answered"
     ? [
         {
           extends: true,
@@ -31,7 +30,7 @@ const memoryTestProject =
     : []
 
 const outsideEditsProject =
-  process.env.ARDEN_OUTSIDE_EDITS === FLAG.on
+  process.env.ARDEN_OUTSIDE_EDITS === "1"
     ? [
         {
           extends: true,
@@ -41,7 +40,7 @@ const outsideEditsProject =
     : []
 
 const memoryShapeProject =
-  process.env.ARDEN_MEMORY_SHAPE === FLAG.on
+  process.env.ARDEN_MEMORY_SHAPE === "1"
     ? [{ extends: true, test: { name: "memory-shape", include: ["scripts/memory-shape.ts"] } }]
     : []
 

@@ -11,30 +11,34 @@ import {
 } from "../tools/deferred.js"
 import type { PersistenceDeps } from "./deps.js"
 import { decodeJson, encodeJson } from "./json.js"
-import { journalAskChange } from "./ask-changes.js"
-import { appendEscalatedApprovalDraft, approvalInput } from "./tool-approvals.js"
-import { approvalPayload, cardStanding, pendingDecisionDraft } from "./tool-approval-drafts.js"
-import { APPROVAL_STATUS, TOOL_APPROVAL_KIND, decodeResult, toolError } from "./tool-rows.js"
-import { PersistedToolResultSchema } from "./tool-result-storage.js"
+import { journalAskChange } from "./run-question-read.js"
+import {
+  appendEscalatedApprovalDraft,
+  approvalInput,
+  approvalPayload,
+  approvedEdits,
+  cardStanding,
+  pendingDecisionDraft,
+  saveCardRule
+} from "./tool-approvals.js"
+import {
+  APPROVAL_STATUS,
+  decodeResult,
+  PersistedToolResultSchema,
+  TOOL_APPROVAL_KIND,
+  toolError
+} from "./tool-rows.js"
 import { assertRunTaskBinding } from "./run-context.js"
-import { noApprovalForRun } from "./approval-policy.js"
 import { loadPendingDecisionRoutes } from "./decision-route-journal.js"
 import { COMMAND_TOOL } from "../permissions/command-policy.js"
-import { approvalPermissionContext } from "./permissions.js"
+import { approvalPermissionContext, noApprovalForRun } from "./permissions.js"
 import { keepCommandResult } from "./tool-approval-resolve.js"
-import { approvedEdits, saveCardRule } from "./tool-approval-rules.js"
 import { followUpRecordableStatusList } from "./status-sets.js"
-import { CALL_PLAN, needsReview, readCallPlan } from "./task-direction.js"
+import { CALL_PLAN, needsReview, readCallPlan } from "./task-next-move.js"
 import type { SqlError } from "effect/unstable/sql/SqlError"
 import { ToolExecutionStoreError } from "../tools/store.js"
 import type { SessionLifecycleEventError } from "../sessions/events.js"
 import type { UnitOfWork } from "../unit-of-work.js"
-
-const DEFERRED_DECISION = {
-  notDeferred: "not_deferred",
-  settled: "settled",
-  approved: "approved"
-} as const
 
 interface DeferredRow {
   readonly run_id: string
@@ -50,7 +54,7 @@ interface DeferredRow {
 
 const decodeObject = Schema.decodeUnknownOption(Schema.fromJsonString(JsonObjectSchema))
 
-const deferredCall = (row: DeferredRow): DeferredToolCall | undefined => {
+const deferredCall = (row: DeferredRow) => {
   const args = Option.getOrUndefined(decodeObject(row.arguments_json))
   const payload = Option.getOrUndefined(decodeObject(row.payload_json))
   if (args === undefined || payload === undefined) return undefined
@@ -190,9 +194,7 @@ export const makeDeferredToolCalls = ({
       .transact(
         decideInTransaction(input).pipe(
           Effect.tap((decision) =>
-            decision.kind === DEFERRED_DECISION.notDeferred
-              ? Effect.void
-              : keepCommandResult(sql, input)
+            decision.kind === "not_deferred" ? Effect.void : keepCommandResult(sql, input)
           )
         )
       )
@@ -318,9 +320,9 @@ export const makeDeferredDecisionInTransaction = ({
 }): ((
   input: DeferredDecisionInput
 ) => Effect.Effect<
-  | { kind: typeof DEFERRED_DECISION.notDeferred; call?: never }
-  | { kind: typeof DEFERRED_DECISION.settled; call?: never }
-  | { kind: typeof DEFERRED_DECISION.approved; call: DeferredToolCall },
+  | { kind: "not_deferred"; call?: never }
+  | { kind: "settled"; call?: never }
+  | { kind: "approved"; call: DeferredToolCall },
   SqlError | ToolExecutionStoreError | SessionLifecycleEventError,
   UnitOfWork
 >) =>
@@ -334,7 +336,7 @@ FROM pending_approvals
 WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}
   AND delivery_mode = 'deferred'`
     const row = rows[0]
-    if (row === undefined) return { kind: DEFERRED_DECISION.notDeferred } satisfies DeferredDecision
+    if (row === undefined) return { kind: "not_deferred" } satisfies DeferredDecision
     if (input.askedAt !== undefined && input.askedAt !== row.requested_at)
       return yield* toolError(
         "resolve",
@@ -413,7 +415,7 @@ WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}
           "This card was already decided the other way",
           identity
         )
-      return { kind: DEFERRED_DECISION.settled } satisfies DeferredDecision
+      return { kind: "settled" } satisfies DeferredDecision
     }
     if (input.alternative !== undefined && !input.alternative.offeredBy(row.tool_name))
       return yield* toolError(
@@ -467,12 +469,12 @@ WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}
     yield* sql`UPDATE sessions SET last_activity = ${at}
   WHERE session_id = ${row.session_id}`
     yield* sessionEvents.appendInTransaction("session_activity", row.session_id)
-    if (!input.approved) return { kind: DEFERRED_DECISION.settled } satisfies DeferredDecision
+    if (!input.approved) return { kind: "settled" } satisfies DeferredDecision
     const nextRow = { ...row, resolution_json: resolutionJson }
     const call = deferredCall(
       input.grantStanding === true ? yield* keepCardRule(sql, nextRow, input.grantList) : nextRow
     )
     if (call === undefined)
       return yield* toolError("resolve", "corrupt", "The deferred call is unreadable", identity)
-    return { kind: DEFERRED_DECISION.approved, call } satisfies DeferredDecision
+    return { kind: "approved", call } satisfies DeferredDecision
   })

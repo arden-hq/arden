@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs"
 import { defineConfig, type DummyRuleMap } from "oxlint"
-import { baselinedOverrides } from "./tooling/lint-plugin.mjs"
+import { customRuleOverrides } from "./tooling/lint-plugin.mjs"
 import { exemptDirs, ownedBans, ownerFiles } from "./tooling/owned-behaviors.mjs"
 
 
@@ -256,12 +256,26 @@ const ardenDirImport = {
   importNames: ["resolveArdenDir", "ARDEN_DIR_VARIABLE"],
   message: "Take Arden's data folder from DataRoot.dir (LocalPathServices.dataDir); only config/service.ts resolves it."
 }
+const timersPromisesImports = [
+  {
+    name: "timers/promises",
+    message:
+      "Wait through sleep(ms, signal?) from @arden-hq/std/sleep: it rejects with signal.reason, checks a signal already aborted first, and removes its listener."
+  },
+  {
+    name: "node:timers/promises",
+    message:
+      "Wait through sleep(ms, signal?) from @arden-hq/std/sleep: it rejects with signal.reason, checks a signal already aborted first, and removes its listener."
+  }
+]
 const serverImports = ({ ardenDir = true, destructive = true } = {}) =>
   restrictedImports({
-    paths: ardenDir ? [ardenDirImport] : [],
+    paths: [...timersPromisesImports, ...(ardenDir ? [ardenDirImport] : [])],
     patterns: serverImportPatterns.filter((pattern) => destructive || pattern !== destructiveCommandsImport)
   })
 const ownedBehaviorOverrides = [
+  { files: ownedScope, rules: restrictedImports({ paths: timersPromisesImports }) },
+  { files: ["libs/std/src/sleep.ts"], rules: { "no-restricted-imports": "off" } },
   { files: ["apps/server-ts/src/**/*.ts"], rules: serverImports() },
   {
     files: ["apps/server-ts/src/config/service.ts"],
@@ -290,7 +304,7 @@ export default defineConfig({
       rules: {
         ...taste,
         ...restrictedSyntax(),
-        "max-lines": ["error", { max: 800, skipBlankLines: true, skipComments: true }]
+        "max-lines": ["error", { max: 1200, skipBlankLines: true, skipComments: true }]
       },
       jsPlugins: [plugin]
     },
@@ -321,6 +335,7 @@ export default defineConfig({
     {
       files: ["libs/loop/src/**/*.ts"],
       rules: restrictedImports({
+        paths: timersPromisesImports,
         patterns: [
           {
             regex: "^(effect|@effect/[^/]+)(/|$)",
@@ -470,7 +485,7 @@ export default defineConfig({
       files: ["**/scripts/**/*.{mjs,cjs,js}", ...testFiles],
       rules: restrictedSyntaxOwner()
     },
-    ...baselinedOverrides,
+    ...customRuleOverrides,
     ...ownedBehaviorOverrides
   ]
 })

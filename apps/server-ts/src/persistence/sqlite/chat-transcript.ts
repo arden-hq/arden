@@ -1,28 +1,290 @@
-import { ROLE } from "@arden-hq/std/message-vocabulary"
+import type { ChatProjectionEvent } from "@arden-hq/protocol"
+import type { Row } from "effect/unstable/sql/SqlConnection"
 import { Effect, Predicate, Schema } from "effect"
-import type { SqlClient, SqlError } from "effect/unstable/sql"
-import type { ChatCheckpointAnchor, ChatWriteError } from "../chat/store.js"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
+import { STREAM_RECORD } from "@arden-hq/protocol/chat"
+import { SqlClient, type SqlError, type Statement } from "effect/unstable/sql"
+
+import type { Backfill } from "./backfills/backfill.js"
+import { appendSessionTurn } from "./turns.js"
+import { decodeJson, encodeJson } from "./json.js"
 import {
   messageAuthor,
   MessageRoleSchema,
+  type StoredMessageEnvelope,
   StoredMessageEnvelopeSchema,
   visibleMessageCount,
-  withoutTurnStamp,
-  type StoredMessageEnvelope
+  withoutTurnStamp
 } from "../transcript/model.js"
+import { sessionAncestors } from "./tree-walk.js"
 import { transcriptSearchText } from "../transcript/search-text.js"
-import { decodeJson, encodeJson } from "./json.js"
-import { appendSessionTurn } from "./turns.js"
-import { writeError, type ChatWriteOperation } from "./chat-write-errors.js"
 import {
   ActiveContextError,
+  type ChatWriteOperation,
   loadActiveContext,
   loadActiveIds,
+  loadActiveTail,
   loadLastActiveMessage,
-  loadActiveTail
-} from "./active-context.js"
-import { turnTouchesRecencySql } from "./session-unread.js"
-import { releaseKeyMessageCopies } from "./chat-key-message.js"
+  turnTouchesRecencySql,
+  writeError
+} from "./session-rows.js"
+import {
+  type ChatCheckpointAnchor,
+  type ChatWriteError,
+  REQUEST_HASH_VERSION
+} from "../chat/store.js"
+import { uploadIdsIn } from "../sessions/chat-uploads.js"
+
+export const assistantTextStart = (messageId: string): ChatProjectionEvent => ({
+  type: "TEXT_MESSAGE_START",
+  message_id: messageId,
+  record: { kind: STREAM_RECORD.part, record_id: messageId },
+  role: ROLE.assistant
+})
+
+interface SessionRow {
+  readonly space_id: string | null
+  readonly session_id: string
+  readonly active_message_count: number
+  readonly metadata: string | null
+  readonly chat_model: string | null
+  readonly session_type: string
+}
+
+export interface LiveSessionRow extends SessionRow {
+  readonly origin_automation_id: string | null
+}
+
+export const loadLiveSession = Effect.fn("SqliteChatWriteStore.loadLiveSession")(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string
+) {
+  const rows = yield* sql<LiveSessionRow>`
+    SELECT session_id, active_message_count, metadata, chat_model, session_type, space_id,
+      origin_automation_id
+    FROM sessions
+    WHERE session_id = ${sessionId} AND archived_at IS NULL
+    LIMIT 1
+  `.pipe(
+    Effect.mapError((cause) =>
+      writeError("start", "storage", "Could not load live session", {
+        sessionId,
+        cause
+      })
+    )
+  )
+  const row = rows[0]
+  return row === undefined
+    ? yield* writeError("start", "not_found", "Live session was not found", { sessionId })
+    : row
+})
+
+export const loadSession = Effect.fn("SqliteChatWriteStore.loadSession")(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string,
+  operation: ChatWriteOperation
+) {
+  const rows = yield* sql<SessionRow>`
+    SELECT session_id, active_message_count, metadata, chat_model, session_type, space_id
+    FROM sessions
+    WHERE session_id = ${sessionId}
+    LIMIT 1
+  `.pipe(
+    Effect.mapError((cause) =>
+      writeError(operation, "storage", "Could not load session", {
+        sessionId,
+        cause
+      })
+    )
+  )
+  const row = rows[0]
+  return row === undefined
+    ? yield* writeError(operation, "not_found", "Session was not found", { sessionId })
+    : row
+})
+
+export const schedulingForSession = Effect.fn("SqliteChatWriteStore.schedulingForSession")(
+  function* (
+    sql: SqlClient.SqlClient,
+    sessionId: string,
+    sessionType: string,
+    maxConcurrentAgents: number,
+    operation: ChatWriteOperation
+  ) {
+    if (sessionType !== SESSION_TYPE.agent) return { kind: "unrestricted" as const }
+    return {
+      kind: "agent_tree" as const,
+      treeRootSessionId: yield* sessionTreeRoot(sql, sessionId, operation),
+      maxConcurrentAgents
+    }
+  }
+)
+
+export const sessionTreeRoot = Effect.fn("SqliteChatWriteStore.sessionTreeRoot")(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string,
+  operation: ChatWriteOperation
+) {
+  const rows = yield* sql<{ readonly root_session_id: string }>`
+    WITH RECURSIVE ${sessionAncestors(sql, {
+      name: "lineage",
+      from: sql`SELECT session_id FROM sessions WHERE session_id = ${sessionId}`,
+      depth: { max: 64 }
+    })}
+    SELECT session_id AS root_session_id
+    FROM lineage
+    ORDER BY depth DESC
+    LIMIT 1
+  `.pipe(
+    Effect.mapError((cause) =>
+      writeError(operation, "storage", "Could not resolve the Session tree", {
+        sessionId,
+        cause
+      })
+    )
+  )
+  const root = rows[0]
+  return root === undefined
+    ? yield* writeError(operation, "corrupt", "Session lineage is invalid", { sessionId })
+    : root.root_session_id
+})
+
+export const CHAT_UPLOAD_MESSAGES_BACKFILL = "chat_upload_messages"
+
+export const chatUploadMessagesBackfill: Backfill = {
+  name: CHAT_UPLOAD_MESSAGES_BACKFILL,
+  landed: "2026-11-09",
+  chunk: Effect.fn("ChatUploadMessages.backfillChunk")(function* ({ cursor, limit }) {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<{ readonly message_rowid: number; readonly names: number }>`
+      SELECT message_rowid,
+        (role IN (${ROLE.user}, ${ROLE.interaction}) AND instr(message_json, '/uploads/') > 0) AS names
+      FROM session_messages
+      WHERE message_rowid > ${Number(cursor ?? 0)}
+      ORDER BY message_rowid LIMIT ${limit}
+    `
+    let converted = 0
+    for (const row of rows) {
+      if (row.names !== 1) continue
+      yield* sql`INSERT OR IGNORE INTO chat_upload_unlisted (message_rowid)
+        VALUES (${row.message_rowid})`
+      converted += 1
+    }
+    const last = rows.at(-1)
+    return {
+      converted,
+      next: rows.length < limit || last === undefined ? undefined : String(last.message_rowid)
+    }
+  }),
+  remaining: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<{ readonly n: number }>`
+      SELECT CASE
+        WHEN state.finished_at IS NOT NULL THEN 0
+        ELSE max(0, COALESCE((SELECT max(message_rowid) FROM session_messages), 0)
+          - COALESCE(CAST(state.cursor AS INTEGER), 0))
+      END AS n
+      FROM (SELECT 1) LEFT JOIN data_backfills AS state
+        ON state.name = ${CHAT_UPLOAD_MESSAGES_BACKFILL}
+    `
+    return rows[0]?.n ?? 0
+  })
+}
+
+const UNLISTED_CHUNK = 64
+
+export const listUploadRefsChunk = Effect.fn("ChatUploadRefs.listChunk")(function* (
+  sql: SqlClient.SqlClient
+) {
+  const noted = yield* sql<{ readonly message_rowid: number }>`
+    SELECT message_rowid FROM chat_upload_unlisted ORDER BY message_rowid LIMIT ${UNLISTED_CHUNK}`
+  if (noted.length === 0) return false
+  const ids = noted.map((row) => row.message_rowid)
+  const messages = yield* sql<{
+    readonly message_rowid: number
+    readonly role: string
+    readonly message_json: string
+  }>`SELECT message_rowid, role, message_json FROM session_messages
+    WHERE message_rowid IN ${sql.in(ids)}`
+  yield* sql`DELETE FROM chat_upload_refs WHERE message_rowid IN ${sql.in(ids)}`
+  for (const message of messages) {
+    if (message.role !== ROLE.user && message.role !== ROLE.interaction) continue
+    for (const uploadId of uploadIdsIn(message.message_json)) {
+      yield* sql`INSERT OR IGNORE INTO chat_upload_refs (upload_id, message_rowid)
+        VALUES (${uploadId}, ${message.message_rowid})`
+    }
+  }
+  yield* sql`DELETE FROM chat_upload_unlisted WHERE message_rowid IN ${sql.in(ids)}`
+  return noted.length === UNLISTED_CHUNK
+})
+
+export const keyMessageJson = (sql: SqlClient.SqlClient, alias: string): Statement.Fragment =>
+  sql`COALESCE(${sql(alias)}.message_json, (
+    SELECT transcript.message_json FROM session_messages AS transcript
+    WHERE transcript.session_id = ${sql(alias)}.session_id
+      AND transcript.message_id = ${sql(alias)}.message_id
+  ))`
+
+export const insertChatKey = (
+  sql: SqlClient.SqlClient,
+  key: {
+    readonly sessionId: string
+    readonly clientId: string
+    readonly requestHash: string
+    readonly runId: string | null
+    readonly messageId: string
+    readonly messageJson: string
+    readonly status: "accepted" | "queued" | "running"
+    readonly at: string
+  }
+): Statement.Statement<Row> => sql`
+  INSERT INTO chat_idempotency_keys (
+    session_id, client_id, request_hash, request_hash_version, run_id, message_id, message_json,
+    status, created_at, updated_at
+  ) VALUES (
+    ${key.sessionId}, ${key.clientId}, ${key.requestHash}, ${REQUEST_HASH_VERSION}, ${key.runId},
+    ${key.messageId},
+    CASE WHEN EXISTS (
+      SELECT 1 FROM session_messages
+      WHERE session_id = ${key.sessionId} AND message_id = ${key.messageId}
+    ) THEN NULL ELSE ${key.messageJson} END,
+    ${key.status}, ${key.at}, ${key.at}
+  )
+`
+
+export const releaseKeyMessageCopies = Effect.fn("SqlitePersistence.releaseKeyMessageCopies")(
+  function* (
+    sql: SqlClient.SqlClient,
+    sessionId: string,
+    messages: ReadonlyArray<{ readonly message_id: string; readonly client_id?: string }>
+  ) {
+    for (const message of messages) {
+      if (message.client_id === undefined) continue
+      yield* sql`
+        UPDATE chat_idempotency_keys SET message_json = NULL
+        WHERE session_id = ${sessionId} AND client_id = ${message.client_id}
+          AND message_id = ${message.message_id} AND message_json IS NOT NULL
+      `
+    }
+  }
+)
+
+export const restoreKeyMessageCopies = Effect.fn("SqlitePersistence.restoreKeyMessageCopies")(
+  function* (sql: SqlClient.SqlClient, sessionId: string, messageIds?: ReadonlyArray<string>) {
+    if (messageIds !== undefined && messageIds.length === 0) return
+    const only =
+      messageIds === undefined ? sql`` : sql`AND receipt.message_id IN ${sql.in([...messageIds])}`
+    yield* sql`
+      UPDATE chat_idempotency_keys AS receipt
+      SET message_json = (
+        SELECT transcript.message_json FROM session_messages AS transcript
+        WHERE transcript.session_id = receipt.session_id AND transcript.message_id = receipt.message_id
+      )
+      WHERE receipt.session_id = ${sessionId} AND receipt.message_json IS NULL ${only}
+    `
+  }
+)
 
 export const MessageListSchema = Schema.Array(StoredMessageEnvelopeSchema)
 const envelopeEquivalent = Schema.toEquivalence(StoredMessageEnvelopeSchema)
@@ -70,7 +332,7 @@ export const historyTail = Effect.fn("SqliteChatWriteStore.historyTail")(functio
   ids: { readonly sessionId: string; readonly runId: string },
   messages: ReadonlyArray<StoredMessageEnvelope>,
   operation: ChatWriteOperation
-): Effect.fn.Return<ReadonlyArray<StoredMessageEnvelope>, ChatWriteError> {
+) {
   const activeIds = yield* loadActiveIds(sql, ids.sessionId).pipe(
     Effect.mapError(contextError(operation, ids.sessionId))
   )
@@ -95,7 +357,7 @@ export const appendedHistoryTail = Effect.fn("SqliteChatWriteStore.appendedHisto
   ids: { readonly sessionId: string; readonly runId: string },
   anchor: ChatCheckpointAnchor,
   messages: ReadonlyArray<StoredMessageEnvelope>
-): Effect.fn.Return<ReadonlyArray<StoredMessageEnvelope>, ChatWriteError> {
+) {
   const rewritten = () =>
     writeError(
       "checkpoint",
@@ -151,7 +413,7 @@ const rejectExistingMessageId = Effect.fn("SqliteChatWriteStore.rejectExistingMe
     sessionId: string,
     message: StoredMessageEnvelope,
     operation: ChatWriteOperation
-  ): Effect.fn.Return<void, ChatWriteError> {
+  ) {
     const rows = yield* sql<{ readonly present: number }>`
     SELECT 1 AS present
     FROM session_messages
@@ -183,7 +445,7 @@ export const loadTranscriptEnvelopesById = Effect.fn(
   sessionId: string,
   messageIds: ReadonlyArray<string>,
   operation: ChatWriteOperation
-): Effect.fn.Return<ReadonlyArray<StoredMessageEnvelope>, ChatWriteError> {
+) {
   if (messageIds.length === 0) return []
   const rows = yield* sql<TranscriptEnvelopeRow>`
     SELECT seq, message_id, role, message_json, client_id, created_at
@@ -207,7 +469,7 @@ export const rejectTranscriptIds = Effect.fn("SqliteChatWriteStore.rejectTranscr
   run: { readonly session_id: string; readonly run_id: string },
   appended: ReadonlyArray<StoredMessageEnvelope>,
   operation: ChatWriteOperation
-): Effect.fn.Return<void, ChatWriteError> {
+) {
   if (appended.length === 0) return
   const known = yield* sql<{ readonly present: number }>`
       SELECT 1 AS present FROM session_messages
@@ -239,7 +501,7 @@ export const loadMintedMessageIds = Effect.fn("SqliteChatWriteStore.loadMintedMe
     sessionId: string,
     turnId: string,
     operation: ChatWriteOperation
-  ): Effect.fn.Return<ReadonlyArray<string>, ChatWriteError> {
+  ) {
     const rows = yield* sql<{ readonly message_id: string }>`
       SELECT message.message_id
       FROM message_turns AS turn
@@ -264,7 +526,7 @@ const decodeTranscriptRows = Effect.fn("SqliteChatWriteStore.decodeTranscriptRow
   rows: ReadonlyArray<TranscriptEnvelopeRow>,
   sessionId: string,
   operation: ChatWriteOperation
-): Effect.fn.Return<ReadonlyArray<StoredMessageEnvelope>, ChatWriteError> {
+) {
   const messages: Array<StoredMessageEnvelope> = []
   let previousSequence = -1
   for (const row of rows) {
@@ -323,7 +585,7 @@ export const appendMessagesInTransaction = Effect.fn("SqliteChatWriteStore.appen
     timestamp: string,
     operation: ChatWriteOperation,
     turnId: string
-  ): Effect.fn.Return<ReadonlyArray<StoredMessageEnvelope>, ChatWriteError> {
+  ) {
     const first = batch[0]
     if (first === undefined) return []
     const nextMessageSequence = yield* sql<{ readonly value: number }>`

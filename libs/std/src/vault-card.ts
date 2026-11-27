@@ -252,11 +252,9 @@ export function readAmount(amount: string, currency: string): AmountRead {
   if (!/^[A-Z]{3}$/.test(code) || !knownCurrency(code)) return { kind: "refused" }
   const match = /^([0-9]{1,9})(?:\.([0-9]+))?$/.exec(amount.trim())
   if (match === null) return { kind: "refused" }
-  // oxlint-disable-next-line arden/restricted-owner -- a money amount in its currency, which count does not format
   const format = new Intl.NumberFormat("en-US", { style: "currency", currency: code })
   const decimals = match[2]?.length ?? 0
   const value = Number(amount.trim())
-  // oxlint-disable-next-line arden/restricted-owner -- the currency's decimals, not a time zone
   if (decimals > (format.resolvedOptions().maximumFractionDigits ?? 2) || !(value > 0))
     return { kind: "refused" }
   return { kind: "ok", text: format.format(value) }

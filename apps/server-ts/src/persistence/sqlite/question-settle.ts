@@ -1,7 +1,7 @@
 import { type StoredResolveAnswer } from "../runs/stored-question.js"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
-import { settlePermissionOfferInTransaction } from "./permission-offers.js"
+import { settlePermissionOfferInTransaction } from "./permission-rules.js"
 import { settleContractProposalInTransaction } from "./task-contract.js"
 
 export const closeQuestionInTransaction = Effect.fn("StoredRunQuestion.close")(function* (options: {

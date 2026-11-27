@@ -1,78 +1,358 @@
-import { openRunSince } from "./automation-running.js"
-import { countsAsRun } from "./automation-skip-record.js"
-import { outcomeSql, shownRunStatus } from "./automation-run-outcome.js"
 import type {
   Automation,
-  AutomationActivity,
   AutomationContextMode,
   AutomationFields,
-  AutomationDescription,
-  AutomationLastResult,
   AutomationToolScope,
   AutomationWaitingOn,
   SystemAutomation,
   SystemAutomationChat,
   UserAutomation
 } from "@arden-hq/protocol/automations"
+import type { JobLeaseRef } from "@arden-hq/jobs"
+import type { Row } from "effect/unstable/sql/SqlConnection"
+import type { SqlClient, Statement } from "effect/unstable/sql"
 import {
   AutomationSchema,
   AutomationToolScopeSchema,
   SystemAutomationChatSchema
 } from "@arden-hq/protocol/effect/automations"
-import { Effect, Schema } from "effect"
-import { freshRow } from "./automation-enqueue.js"
-import { pendingDecisionCards } from "./pending-decision-cards.js"
-import { causingAutomation } from "./run-cause.js"
-import { type AutomationRules } from "../automations/model.js"
-import { changedSystemSettings, systemSettable } from "../automations/system-settings.js"
+import { Clock, Effect, Schema } from "effect"
+import { isActiveRunStatus, RUN_STATUS } from "@arden-hq/protocol/runs"
+
+import type { AutomationRules } from "../automations/model.js"
+import type { SessionLifecycleEvents } from "../sessions/events.js"
+import { AUTOMATION_BLOCKED_KIND, isAutomationBlockedKind } from "../automations/queue.js"
+import { AutomationHandlerItems } from "../automations/handler-items.js"
 import { AutomationStoreError } from "../automations/store.js"
-import { decodeJson } from "./json.js"
-import { AutomationTriggersSchema } from "./automation-schedule.js"
-import type { PersistenceDeps } from "./deps.js"
-import type { SqlClient, Statement } from "effect/unstable/sql"
-import { inArdenWords } from "../restart-notice.js"
-import { oldConditions } from "../automations/event-words.js"
-import type { Row } from "effect/unstable/sql/SqlConnection"
+import { AutomationTriggersSchema } from "./automation-trigger-arming.js"
 import {
-  DESCRIPTION_SOURCE,
-  type StoreOperation,
-  type AutomationRow,
-  storeError,
+  HANDLER_ITEM_KIND,
+  HANDLER_ITEM_PHASE,
+  type HandlerItem,
+  handlerItemClientId,
+  type HandlerItemData,
+  type HandlerItemInput,
+  HandlerItemInputSchema,
+  type HandlerItemRef,
+  HandlerItemRefSchema,
+  HandlerItemSchema,
+  MAX_HANDLER_ITEM_ATTEMPTS
+} from "../automations/handler-item.js"
+import { JOB_PURPOSE } from "../job-classification.js"
+import {
   automationIdEffect,
+  type AutomationRow,
+  countsAsRun,
+  DESCRIPTION_SOURCE,
+  hasOwner,
+  openRunSince,
+  ownerJoin,
+  type QueueContext,
+  QueueContextSchema,
   skipCorrupt,
+  storeError,
+  type StoreOperation,
   systemSpecOf
 } from "./automation-rows.js"
-import { JOB_PURPOSE } from "../job-classification.js"
+import { causingAutomation } from "./run-cause.js"
+import { changedSystemSettings, systemSettable } from "../automations/system-settings.js"
+import { decodeJson, encodeJson } from "./json.js"
+import { endStreak, givesUp, giveUpReason, ITEM_GIVE_UP } from "./automation-auto-pause.js"
+import { freshRow, parseLease } from "./automation-enqueue.js"
+import { inArdenWords } from "../restart-notice.js"
+import { iso } from "../../runtime/clock.js"
+import { nextId, type PersistenceDeps, type Writer } from "./deps.js"
+import { oldConditions } from "../automations/event-words.js"
+import { outcomeSql, shownRunStatus } from "./automation-run-outcome.js"
+import { pendingDecisionCards } from "./run-question-read.js"
+import { recordAutomationEvent } from "./notices.js"
+
+const failure = (message: string, cause?: unknown) =>
+  new AutomationStoreError({
+    operation: "handler_item",
+    reason: "conflict",
+    message,
+    ...(cause === undefined ? {} : { cause })
+  })
+
+const load = Effect.fn("HandlerItem.load")(function* (
+  sql: SqlClient.SqlClient,
+  lease: JobLeaseRef
+) {
+  const parsed = parseLease(lease)
+  const rows = yield* sql<{ readonly context: string; readonly handler: string | null }>`
+    SELECT queue.context, task.handler FROM automation_event_queue AS queue
+    ${ownerJoin(sql)}
+    JOIN automation_runs AS run ON run.id = ${parsed.runId} AND run.task_id = queue.task_id
+    WHERE queue.id = ${parsed.queueId} AND queue.claimed_at IS NOT NULL
+      AND run.claim_count = ${parsed.claimAttempt}
+      AND queue.lease_expires_at > ${iso(yield* Clock.currentTimeMillis)} AND run.status = 'running'
+      AND json_extract(queue.context, '$.automation_run_id') = run.id
+      AND ${hasOwner(sql)}`
+  const row = rows[0]
+  if (!row) return yield* failure("The handler lease is no longer current")
+  return {
+    ...parsed,
+    handler: row.handler,
+    context: yield* decodeJson(QueueContextSchema, row.context)
+  }
+})
+
+const save = Effect.fn("HandlerItem.save")(function* (
+  sql: SqlClient.SqlClient,
+  current: { readonly queueId: number; readonly context: QueueContext },
+  item: HandlerItem
+) {
+  const encoded = yield* encodeJson(QueueContextSchema, { ...current.context, handler_item: item })
+  yield* sql`UPDATE automation_event_queue SET context = ${encoded} WHERE id = ${current.queueId}`
+  return item
+})
+type HandlerTransition = "settle" | "retry"
+
+const blockedReport = (kind: string | null, reason: string | null) => {
+  if (!isAutomationBlockedKind(kind)) return undefined
+  const trimmed = reason?.trim()
+  return { kind, reason: trimmed === undefined || trimmed === "" ? "No reason given." : trimmed }
+}
+
+const streakItem = (data: HandlerItemData): string =>
+  data.kind === HANDLER_ITEM_KIND.memory
+    ? JSON.stringify([data.batch.identity.sessionId, data.batch.identity.start])
+    : String(data.kind === HANDLER_ITEM_KIND.daily ? data.date : data.processedHead)
+
+export const makeHandlerItems = ({
+  writer,
+  rules,
+  sessionEvents
+}: {
+  readonly writer: Writer
+  readonly rules: Pick<AutomationRules["Service"], "itemOwner">
+  readonly sessionEvents: SessionLifecycleEvents["Service"]
+}): AutomationHandlerItems["Service"] => {
+  const sql = writer.sql
+  const prepareHandlerItem: AutomationHandlerItems["Service"]["prepareHandlerItem"] = Effect.fn(
+    "HandlerItem.prepare"
+  )(
+    function* (lease, input) {
+      const valid = yield* Schema.decodeUnknownEffect(HandlerItemInputSchema)(input)
+      return yield* writer.transact(
+        Effect.gen(function* () {
+          const current = yield* load(sql, lease)
+          if (current.handler !== rules.itemOwner(valid.data.kind))
+            return yield* failure("The handler does not own this item kind")
+          if (current.context.handler_item?.phase === HANDLER_ITEM_PHASE.pending)
+            return current.context.handler_item
+          return yield* save(sql, current, {
+            id: yield* nextId,
+            attempt: 1,
+            phase: "pending",
+            runId: null,
+            reviewed: current.context.handler_item?.reviewed ?? 0,
+            skipped: current.context.handler_item?.skipped ?? 0,
+            previousRunId:
+              current.context.handler_item?.runId ??
+              current.context.handler_item?.previousRunId ??
+              null,
+            input: valid
+          })
+        })
+      )
+    },
+    Effect.mapError((cause) =>
+      cause instanceof AutomationStoreError
+        ? cause
+        : failure("Could not prepare handler input", cause)
+    )
+  )
+
+  const transition = (kind: HandlerTransition) =>
+    Effect.fn("HandlerItem.transition")(
+      function* (lease: JobLeaseRef, ref: HandlerItemRef) {
+        const valid = yield* Schema.decodeUnknownEffect(HandlerItemRefSchema)(ref)
+        return yield* writer.transact(
+          Effect.gen(function* () {
+            const current = yield* load(sql, lease)
+            const item = current.context.handler_item
+            if (!item || item.id !== valid.id) return yield* failure("The handler item changed")
+            if (kind === "retry" && item.attempt === valid.attempt + 1) return item
+            if (item.attempt !== valid.attempt || item.runId === null)
+              return yield* failure("The handler execution changed")
+            if (kind === "settle" && item.phase === HANDLER_ITEM_PHASE.settled) return item
+            if (item.phase !== HANDLER_ITEM_PHASE.pending)
+              return yield* failure("The handler item already settled")
+            const observed = yield* sql<{
+              readonly status: string
+              readonly blocked_kind: string | null
+              readonly blocked_reason: string | null
+              readonly detail: string | null
+            }>`
+        SELECT run.status, json_extract(sidecar.evidence_json, '$.automation_outcome.kind') AS blocked_kind,
+          json_extract(sidecar.evidence_json, '$.automation_outcome.reason') AS blocked_reason,
+          COALESCE(json_extract(sidecar.evidence_json, '$.automation_outcome.reason'), run.error_message, run.stop_reason) AS detail
+        FROM chat_runs AS run LEFT JOIN run_sidecars AS sidecar ON sidecar.run_id = run.run_id
+        WHERE run.run_id = ${item.runId} AND run.session_id = ${item.input.sessionId}`
+            const run = observed[0]
+            if (!run || isActiveRunStatus(run.status))
+              return yield* failure("The handler Run has not finished")
+            if (run.status === RUN_STATUS.cancelled)
+              return yield* failure("Cancelled handler work cannot retry or consume evidence")
+            if (kind === "settle") {
+              const completed = run.status === RUN_STATUS.completed
+              const blocked = completed
+                ? blockedReport(run.blocked_kind, run.blocked_reason)
+                : undefined
+              if (blocked !== undefined)
+                return yield* save(sql, current, {
+                  ...item,
+                  phase: "settled",
+                  runId: item.runId,
+                  failure: null,
+                  blocked
+                })
+              return yield* save(sql, current, {
+                ...item,
+                phase: "settled",
+                runId: item.runId,
+                reviewed: item.reviewed + (completed ? 1 : 0),
+                skipped: item.skipped + (completed ? 0 : 1),
+                failure: completed ? null : (run.detail ?? `Handler Run ${run.status}`)
+              })
+            }
+            if (
+              run.status === RUN_STATUS.completed &&
+              run.blocked_kind !== AUTOMATION_BLOCKED_KIND.transient
+            )
+              return yield* failure("Completed handler work cannot be retried")
+            if (item.attempt >= MAX_HANDLER_ITEM_ATTEMPTS)
+              return yield* failure("Handler execution attempts are exhausted")
+            return yield* save(sql, current, {
+              ...item,
+              attempt: item.attempt + 1,
+              phase: "pending",
+              previousRunId: item.runId,
+              runId: null
+            })
+          })
+        )
+      },
+      Effect.mapError((cause) =>
+        cause instanceof AutomationStoreError
+          ? cause
+          : failure("Could not checkpoint handler work", cause)
+      )
+    )
+
+  const giveUp: AutomationHandlerItems["Service"]["giveUp"] = Effect.fn("HandlerItem.giveUp")(
+    function* (lease, runId, tell) {
+      const { runId: attemptId } = parseLease(lease)
+      const automationId = lease.payload.automationId
+      const data = (yield* load(sql, lease)).context.handler_item?.input.data
+      const cause = yield* givesUp(sql, {
+        automationId,
+        attemptId,
+        chatRunId: runId,
+        item: data === undefined ? null : streakItem(data)
+      })
+      if (cause === undefined) return undefined
+      const text = yield* tell({ then: ITEM_GIVE_UP[cause.kind], reason: giveUpReason(cause) })
+      yield* writer.transact(
+        Effect.andThen(
+          endStreak(sql, automationId),
+          recordAutomationEvent(sql, {
+            sessionEvents,
+            automationId,
+            attemptId,
+            event: "failed",
+            text
+          })
+        )
+      )
+      return text
+    },
+    Effect.mapError((cause) =>
+      cause instanceof Error ? cause : failure("Could not give up on the handler item", cause)
+    )
+  )
+
+  return AutomationHandlerItems.of({
+    prepareHandlerItem,
+    settleHandlerItem: transition("settle"),
+    retryHandlerItem: transition("retry"),
+    giveUp
+  })
+}
+
+export const bindHandlerItem = Effect.fn("HandlerItem.bind")(function* (
+  sql: SqlClient.SqlClient,
+  options: {
+    readonly lease: JobLeaseRef
+    readonly item?: HandlerItemRef
+    readonly runId: string
+    readonly sessionId: string
+    readonly clientId: string
+    readonly name: string
+    readonly prompt: string
+    readonly itemPrompt: (input: HandlerItemInput) => string
+  }
+) {
+  const current = yield* load(sql, options.lease)
+  const item = current.context.handler_item
+  if (item === undefined && options.item === undefined) return
+  if (
+    !item ||
+    options.item === undefined ||
+    item.phase !== HANDLER_ITEM_PHASE.pending ||
+    item.runId !== null ||
+    item.id !== options.item.id ||
+    item.attempt !== options.item.attempt ||
+    item.input.sessionId !== options.sessionId ||
+    item.input.name !== options.name ||
+    handlerItemClientId(item) !== options.clientId ||
+    options.itemPrompt(item.input) !== options.prompt
+  ) {
+    return yield* failure("Chat admission does not match the frozen handler item")
+  }
+  const bound = yield* Schema.decodeUnknownEffect(HandlerItemSchema)({
+    ...item,
+    runId: options.runId
+  })
+  yield* save(sql, current, bound)
+  if (bound.input.data.kind === HANDLER_ITEM_KIND.memory) {
+    const identity = JSON.stringify(bound.input.data.batch.identity)
+    yield* sql`UPDATE chat_runs
+      SET metadata_json = json_set(metadata_json, '$.memory_capture_batch', json(${identity}))
+      WHERE run_id = ${options.runId} AND session_id = ${options.sessionId}`
+  }
+})
 
 const CONTINUE_CONTEXT: AutomationContextMode = "continue"
 
-const automationChat = (row: AutomationRow): SystemAutomationChat => {
-  if (row.thread_id === null) return { kind: "none" }
+const automationChat = (row: AutomationRow) => {
+  if (row.thread_id === null) return { kind: "none" as const }
   if (row.thread_origin_automation_id === row.task_id)
-    return { kind: "own", session_id: row.thread_id }
+    return { kind: "own" as const, session_id: row.thread_id }
   return {
-    kind: "yours",
+    kind: "yours" as const,
     session_id: row.thread_id,
     own_chat:
-      row.own_chat_id === null ? { kind: "none" } : { kind: "chat", session_id: row.own_chat_id }
+      row.own_chat_id === null
+        ? { kind: "none" as const }
+        : { kind: "chat" as const, session_id: row.own_chat_id }
   }
 }
 
-const automationDescription = (row: AutomationRow): AutomationDescription => {
-  if (row.description === null) return { kind: "none" }
+const automationDescription = (row: AutomationRow) => {
+  if (row.description === null) return { kind: "none" as const }
   return row.description_source === DESCRIPTION_SOURCE.manual
-    ? { kind: "manual", text: row.description }
-    : { kind: "generated", text: row.description }
+    ? { kind: "manual" as const, text: row.description }
+    : { kind: "generated" as const, text: row.description }
 }
 
-const automationActivity = (
-  row: AutomationRow,
-  waitingOn: AutomationWaitingOn | undefined
-): AutomationActivity => {
-  if (row.running_since === null) return { kind: "idle" }
+const automationActivity = (row: AutomationRow, waitingOn: AutomationWaitingOn | undefined) => {
+  if (row.running_since === null) return { kind: "idle" as const }
   return waitingOn === undefined
-    ? { kind: "running", since: row.running_since }
-    : { kind: "waiting", since: row.running_since, on: waitingOn }
+    ? { kind: "running" as const, since: row.running_since }
+    : { kind: "waiting" as const, since: row.running_since, on: waitingOn }
 }
 
 const SCOPE_LABELS: Record<AutomationToolScope, string> = {
@@ -85,8 +365,8 @@ const SCOPE_LABELS: Record<AutomationToolScope, string> = {
   chat_summary: "Chat summary"
 }
 
-const lastResultOf = (text: string | null): AutomationLastResult =>
-  text === null ? { kind: "none" } : { kind: "text", text }
+const lastResultOf = (text: string | null) =>
+  text === null ? { kind: "none" as const } : { kind: "text" as const, text }
 
 const systemProjection = Effect.fn("SqliteAutomationStore.systemProjection")(function* (
   rules: Pick<AutomationRules["Service"], "systemSpec">,
@@ -167,7 +447,7 @@ export const makeAutomationRowReads = ({
   const project = Effect.fn("SqliteAutomationStore.project")(function* (
     row: AutomationRow,
     operation: StoreOperation
-  ): Effect.fn.Return<Automation, AutomationStoreError> {
+  ) {
     const triggers = yield* decodeJson(AutomationTriggersSchema, row.triggers).pipe(
       Effect.mapError((cause) =>
         storeError(

@@ -1,45 +1,524 @@
-import { RunOriginSchema } from "../runs/stored-context.js"
-import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { makeTurnInputs } from "./transcript-turn-inputs.js"
-import { makeResolveReference } from "./transcript-reference.js"
-import { makeOwnerMessagesAfter, makeOwnerWordsIn } from "./transcript-owner-messages.js"
-import { TRANSCRIPT_RESULT_PREVIEW_CHARS } from "../transcript/model.js"
+import type { SqlClient, Statement } from "effect/unstable/sql"
 import { Effect, Schema } from "effect"
-import { makeTranscriptSearches } from "./transcript-search.js"
-import { makeToolResultInSession, type TranscriptRow } from "./transcript-tool-result.js"
-import { makeToolCallCounts } from "./transcript-tool-calls.js"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { TOOL_COUNT_NAME, type TurnToolCallCount } from "@arden-hq/protocol/chat"
+
+import type { PersistenceDeps } from "./deps.js"
+import { RunOriginSchema } from "../runs/stored-context.js"
+import {
+  StoredMessageEnvelopeSchema,
+  TRANSCRIPT_RESULT_PREVIEW_CHARS,
+  type TranscriptMessageRecord,
+  TranscriptMessageRecordSchema,
+  type TranscriptPageQuery,
+  TranscriptPageQuerySchema,
+  TranscriptPageSchema,
+  type TranscriptTurnWorkPageQuery,
+  TranscriptTurnWorkPageQuerySchema
+} from "../transcript/model.js"
 import {
   TRANSCRIPT_RESULT_VIEW,
   TranscriptDataCorruptionError,
   TranscriptQueries,
   TranscriptQueryError,
+  type TranscriptQueryFailure,
   type TranscriptResultView
 } from "../transcript/queries.js"
-import {
-  TranscriptPageSchema,
-  TranscriptPageQuerySchema,
-  type TranscriptPageQuery
-} from "../transcript/model.js"
-import type { PersistenceDeps } from "./deps.js"
+import { agentResultPresentation } from "./agent-result-presentation.js"
 import { decodeJson } from "./json.js"
-import { messageTurnIdSql } from "./message-turns.js"
+import { makeTranscriptSearches } from "./transcript-search.js"
 import {
   conversationCallPredicate,
-  workCarrierMessagePredicate,
+  conversationMessagePredicate,
+  makeOwnerMessagesAfter,
+  makeOwnerWordsIn,
+  makeToolResultInSession,
+  messageTurnIdSql,
   toolWorkCarrierMessagePredicate,
-  conversationMessagePredicate
-} from "./transcript-predicates.js"
-import { makeDecodeRow } from "./transcript-rows.js"
-import { makePage } from "./transcript-page.js"
-import { makeTurnWorkReads } from "./transcript-turn-work.js"
-import {
-  type CountRow,
-  type SequenceRow,
-  type TurnIdRow,
-  type TurnOriginRow,
-  corruption,
-  queryError
-} from "./transcript-rows.js"
+  type TranscriptRow,
+  workCarrierMessagePredicate
+} from "./turns.js"
+
+interface CountRow {
+  readonly count: number
+}
+
+interface SequenceRow {
+  readonly seq: number
+}
+
+interface TurnIdRow {
+  readonly turn_id: string
+}
+
+interface TurnOriginRow {
+  readonly turn_id: string
+  readonly origin_json: string
+}
+
+const queryError = (
+  operation: "resolve" | "page",
+  sessionId: string,
+  message: string,
+  cause?: unknown
+) =>
+  new TranscriptQueryError({
+    operation,
+    sessionId,
+    message,
+    ...(cause === undefined ? {} : { cause })
+  })
+
+const corruption = (sessionId: string, message: string, cause?: unknown) =>
+  new TranscriptDataCorruptionError({
+    sessionId,
+    message,
+    ...(cause === undefined ? {} : { cause })
+  })
+
+type DecodeRow = (
+  row: TranscriptRow
+) => Effect.Effect<TranscriptMessageRecord, TranscriptDataCorruptionError>
+
+const makeDecodeRow = (sql: PersistenceDeps["reader"]): DecodeRow => {
+  const decodeRow = Effect.fn("SqliteTranscriptQueries.decodeRow")(function* (row: TranscriptRow) {
+    const envelope = yield* decodeJson(StoredMessageEnvelopeSchema, row.message_json).pipe(
+      Effect.mapError((cause) =>
+        corruption(row.session_id, "Transcript message JSON is corrupt", cause)
+      )
+    )
+    const agentResult =
+      row.role === ROLE.interaction
+        ? yield* agentResultPresentation(sql, row.session_id, row.message_id).pipe(
+            Effect.mapError((cause) =>
+              corruption(row.session_id, "Could not read agent result", cause)
+            )
+          )
+        : undefined
+    const createdAt = yield* Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString)(
+      row.created_at
+    ).pipe(
+      Effect.mapError((cause) =>
+        corruption(row.session_id, "Transcript message timestamp is corrupt", cause)
+      )
+    )
+    return yield* Schema.decodeUnknownEffect(TranscriptMessageRecordSchema)({
+      sessionId: row.session_id,
+      messageId: row.message_id,
+      sequence: row.seq,
+      role: row.role,
+      clientId: row.client_id,
+      createdAt,
+      envelope: agentResult === undefined ? envelope : { ...envelope, agent_result: agentResult }
+    }).pipe(
+      Effect.mapError((cause) =>
+        corruption(row.session_id, "Transcript message row is corrupt", cause)
+      )
+    )
+  })
+  return decodeRow
+}
+
+interface TurnWorkReads {
+  readonly resolveTurnWorkReference: TranscriptQueries["Service"]["resolveTurnWorkReference"]
+  readonly turnWorkPage: TranscriptQueries["Service"]["turnWorkPage"]
+}
+
+const makeTurnWorkReads = ({
+  sql,
+  workCarrierPredicate,
+  decodeRow
+}: {
+  readonly sql: PersistenceDeps["reader"]
+  readonly workCarrierPredicate: ReturnType<typeof workCarrierMessagePredicate>
+  readonly decodeRow: ReturnType<typeof makeDecodeRow>
+}): TurnWorkReads => {
+  const resolveTurnWorkReference = Effect.fn("SqliteTranscriptQueries.resolveTurnWorkReference")(
+    function* (sessionId: string, turnId: string, messageId: string) {
+      const rows = yield* sql<SequenceRow>`
+      SELECT m.seq
+      FROM session_turns AS t
+      JOIN session_messages AS m
+        ON m.session_id = t.session_id
+        AND m.seq BETWEEN t.message_start_seq AND t.message_end_seq
+      WHERE t.session_id = ${sessionId}
+        AND t.turn_id = ${turnId}
+        AND m.message_id = ${messageId}
+        AND ${messageTurnIdSql(sql, "m")} = ${turnId}
+        AND ${workCarrierPredicate}
+      LIMIT 1
+    `.pipe(
+        Effect.mapError((cause) =>
+          queryError("resolve", sessionId, "Could not resolve turn-work cursor", cause)
+        )
+      )
+      return rows[0]?.seq ?? null
+    }
+  )
+
+  const turnWorkPageRaw = Effect.fn("SqliteTranscriptQueries.turnWorkPage")(function* (
+    input: TranscriptTurnWorkPageQuery
+  ) {
+    const query = yield* Schema.decodeUnknownEffect(TranscriptTurnWorkPageQuerySchema)(input).pipe(
+      Effect.mapError((cause) =>
+        queryError("page", input.sessionId, "Invalid turn-work page query", cause)
+      )
+    )
+    const pageRows = () => {
+      if (TranscriptTurnWorkPageQuerySchema.guards.Latest(query)) {
+        return sql<TranscriptRow>`
+          SELECT m.session_id, m.message_id, m.seq, m.role, m.message_json,
+                 m.client_id, m.created_at
+          FROM session_turns AS t
+          JOIN session_messages AS m
+            ON m.session_id = t.session_id
+            AND m.seq BETWEEN t.message_start_seq AND t.message_end_seq
+          WHERE t.session_id = ${query.sessionId}
+            AND t.turn_id = ${query.turnId}
+            AND ${messageTurnIdSql(sql, "m")} = ${query.turnId}
+            AND ${workCarrierPredicate}
+          ORDER BY m.seq DESC
+          LIMIT ${query.limit}
+        `.pipe(Effect.map((items) => Array.from(items).reverse()))
+      }
+      if (TranscriptTurnWorkPageQuerySchema.guards.After(query)) {
+        return sql<TranscriptRow>`
+          SELECT m.session_id, m.message_id, m.seq, m.role, m.message_json,
+                 m.client_id, m.created_at
+          FROM session_turns AS t
+          JOIN session_messages AS m
+            ON m.session_id = t.session_id
+            AND m.seq BETWEEN t.message_start_seq AND t.message_end_seq
+          WHERE t.session_id = ${query.sessionId}
+            AND t.turn_id = ${query.turnId}
+            AND m.seq > ${query.sequence}
+            AND ${messageTurnIdSql(sql, "m")} = ${query.turnId}
+            AND ${workCarrierPredicate}
+          ORDER BY m.seq ASC
+          LIMIT ${query.limit}
+        `
+      }
+      return sql<TranscriptRow>`
+          SELECT m.session_id, m.message_id, m.seq, m.role, m.message_json,
+                 m.client_id, m.created_at
+          FROM session_turns AS t
+          JOIN session_messages AS m
+            ON m.session_id = t.session_id
+            AND m.seq BETWEEN t.message_start_seq AND t.message_end_seq
+          WHERE t.session_id = ${query.sessionId}
+            AND t.turn_id = ${query.turnId}
+            AND m.seq < ${query.sequence}
+            AND ${messageTurnIdSql(sql, "m")} = ${query.turnId}
+            AND ${workCarrierPredicate}
+          ORDER BY m.seq DESC
+          LIMIT ${query.limit}
+        `.pipe(Effect.map((items) => Array.from(items).reverse()))
+    }
+    const rows = yield* pageRows()
+    const records = yield* Effect.forEach(rows, decodeRow)
+    const firstSequence = records[0]?.sequence ?? null
+    const lastSequence = records[records.length - 1]?.sequence ?? null
+    const hasMoreBefore =
+      firstSequence === null
+        ? false
+        : (yield* sql<SequenceRow>`
+          SELECT m.seq
+          FROM session_turns AS t
+          JOIN session_messages AS m
+            ON m.session_id = t.session_id
+            AND m.seq BETWEEN t.message_start_seq AND t.message_end_seq
+          WHERE t.session_id = ${query.sessionId}
+            AND t.turn_id = ${query.turnId}
+            AND m.seq < ${firstSequence}
+            AND ${messageTurnIdSql(sql, "m")} = ${query.turnId}
+            AND ${workCarrierPredicate}
+          LIMIT 1
+        `).length > 0
+    const hasMoreAfter =
+      lastSequence === null
+        ? false
+        : (yield* sql<SequenceRow>`
+          SELECT m.seq
+          FROM session_turns AS t
+          JOIN session_messages AS m
+            ON m.session_id = t.session_id
+            AND m.seq BETWEEN t.message_start_seq AND t.message_end_seq
+          WHERE t.session_id = ${query.sessionId}
+            AND t.turn_id = ${query.turnId}
+            AND m.seq > ${lastSequence}
+            AND ${messageTurnIdSql(sql, "m")} = ${query.turnId}
+            AND ${workCarrierPredicate}
+          LIMIT 1
+        `).length > 0
+
+    return yield* Schema.decodeUnknownEffect(TranscriptPageSchema)({
+      records,
+      hasMoreBefore,
+      hasMoreAfter,
+      firstSequence,
+      lastSequence
+    }).pipe(
+      Effect.mapError((cause) => corruption(query.sessionId, "Turn-work page is corrupt", cause))
+    )
+  })
+
+  const turnWorkPage = (input: TranscriptTurnWorkPageQuery) =>
+    turnWorkPageRaw(input).pipe(
+      Effect.mapError((cause) =>
+        cause instanceof TranscriptQueryError || cause instanceof TranscriptDataCorruptionError
+          ? cause
+          : queryError("page", input.sessionId, "Could not read turn-work page", cause)
+      )
+    )
+  return { resolveTurnWorkReference, turnWorkPage }
+}
+
+const makePage = ({
+  sql,
+  decodeRow
+}: {
+  readonly sql: PersistenceDeps["reader"]
+  readonly decodeRow: ReturnType<typeof makeDecodeRow>
+}) => {
+  const pageRaw = Effect.fn("SqliteTranscriptQueries.page")(function* (input: TranscriptPageQuery) {
+    const query = yield* Schema.decodeUnknownEffect(TranscriptPageQuerySchema)(input).pipe(
+      Effect.mapError((cause) =>
+        queryError("page", input.sessionId, "Invalid transcript page query", cause)
+      )
+    )
+    const rows: ReadonlyArray<TranscriptRow> = yield* TranscriptPageQuerySchema.match(query, {
+      Latest: (query) =>
+        sql<TranscriptRow>`
+          SELECT session_id, message_id, seq, role, message_json, client_id, created_at
+          FROM session_messages
+          WHERE session_id = ${query.sessionId}
+          ORDER BY seq DESC
+          LIMIT ${query.limit}
+        `.pipe(Effect.map((items) => Array.from(items).reverse())),
+      Before: (query) =>
+        sql<TranscriptRow>`
+          SELECT session_id, message_id, seq, role, message_json, client_id, created_at
+          FROM session_messages
+          WHERE session_id = ${query.sessionId} AND seq < ${query.sequence}
+          ORDER BY seq DESC
+          LIMIT ${query.limit}
+        `.pipe(Effect.map((items) => Array.from(items).reverse())),
+      After: (query) =>
+        sql<TranscriptRow>`
+          SELECT session_id, message_id, seq, role, message_json, client_id, created_at
+          FROM session_messages
+          WHERE session_id = ${query.sessionId} AND seq > ${query.sequence}
+          ORDER BY seq ASC
+          LIMIT ${query.limit}
+        `,
+      Around: (query) =>
+        sql<TranscriptRow>`
+          SELECT session_id, message_id, seq, role, message_json, client_id, created_at
+          FROM session_messages
+          WHERE session_id = ${query.sessionId}
+            AND seq >= ${Math.max(0, query.sequence - Math.floor(query.limit / 2))}
+          ORDER BY seq ASC
+          LIMIT ${query.limit}
+        `
+    })
+
+    const records = yield* Effect.forEach(rows, decodeRow)
+    const firstSequence = records[0]?.sequence ?? null
+    const lastSequence = records[records.length - 1]?.sequence ?? null
+    const hasMoreBefore =
+      firstSequence === null
+        ? false
+        : (yield* sql<{ readonly present: number }>`
+        SELECT 1 AS present FROM session_messages
+        WHERE session_id = ${query.sessionId} AND seq < ${firstSequence}
+        LIMIT 1
+      `).length > 0
+    const hasMoreAfter =
+      lastSequence === null
+        ? false
+        : (yield* sql<{ readonly present: number }>`
+        SELECT 1 AS present FROM session_messages
+        WHERE session_id = ${query.sessionId} AND seq > ${lastSequence}
+        LIMIT 1
+      `).length > 0
+
+    return yield* Schema.decodeUnknownEffect(TranscriptPageSchema)({
+      records,
+      hasMoreBefore,
+      hasMoreAfter,
+      firstSequence,
+      lastSequence
+    }).pipe(
+      Effect.mapError((cause) => corruption(query.sessionId, "Transcript page is corrupt", cause))
+    )
+  })
+
+  const page = (input: TranscriptPageQuery) =>
+    pageRaw(input).pipe(
+      Effect.mapError((cause) =>
+        cause instanceof TranscriptQueryError || cause instanceof TranscriptDataCorruptionError
+          ? cause
+          : queryError("page", input.sessionId, "Could not read transcript page", cause)
+      )
+    )
+  return page
+}
+
+interface ToolCallCountRow {
+  readonly turn_id: string
+  readonly name: string
+  readonly display_name: string | null
+  readonly count: number
+  readonly rejected: number
+  readonly seqs: string
+}
+
+const makeToolCallCounts = (sql: SqlClient.SqlClient, conversationCall: Statement.Fragment) =>
+  Effect.fn("SqliteTranscriptQueries.toolCallCounts")(function* (sessionId, turnIds) {
+    const counts = new Map<string, Array<TurnToolCallCount>>()
+    if (turnIds.length === 0) return counts
+    const rows = yield* sql<ToolCallCountRow>`
+      SELECT turn_id, name, display_name, COUNT(*) AS count, SUM(rejected) AS rejected,
+             group_concat(seq) AS seqs
+      FROM (
+        SELECT t.turn_id AS turn_id,
+               json_extract(call.value, '$.function.name') AS name,
+               json_extract(call.value, '$.display_name') AS display_name,
+               m.seq AS seq,
+               EXISTS (
+                 SELECT 1
+                 FROM pending_approvals AS a
+                 WHERE a.session_id = t.session_id
+                   AND a.tool_call_id = json_extract(call.value, '$.id')
+                   AND a.kind = 'tool_approval'
+                   AND a.status = 'rejected'
+               ) AS rejected
+        FROM session_turns AS t
+        CROSS JOIN session_messages AS m
+          ON m.session_id = t.session_id
+         AND m.seq BETWEEN t.message_start_seq AND t.message_end_seq
+        JOIN json_each(m.message_json, '$.tool_calls') AS call
+        WHERE t.session_id = ${sessionId}
+          AND t.turn_id IN ${sql.in(turnIds)}
+          AND m.role = ${ROLE.assistant}
+          AND ${messageTurnIdSql(sql, "m")} = t.turn_id
+          AND NOT ${conversationCall}
+        UNION ALL
+        SELECT t.turn_id,
+               json_extract(call.value, '$.name'),
+               NULL,
+               m.seq,
+               0
+        FROM session_turns AS t
+        CROSS JOIN session_messages AS m
+          ON m.session_id = t.session_id
+         AND m.seq BETWEEN t.message_start_seq AND t.message_end_seq
+        JOIN json_each(m.message_json, '$.provider_tool_calls') AS call
+        WHERE t.session_id = ${sessionId}
+          AND t.turn_id IN ${sql.in(turnIds)}
+          AND m.role = ${ROLE.assistant}
+          AND ${messageTurnIdSql(sql, "m")} = t.turn_id
+      )
+      WHERE name IS NOT NULL
+      GROUP BY turn_id, name, display_name
+      ORDER BY turn_id, MIN(seq), name
+    `.pipe(
+      Effect.mapError(
+        (cause) =>
+          new TranscriptQueryError({
+            operation: "page",
+            sessionId,
+            message: "Could not count turn tool calls",
+            cause
+          })
+      )
+    )
+    for (const row of rows) {
+      const list = counts.get(row.turn_id) ?? []
+      list.push({
+        name: row.name,
+        display_name:
+          row.display_name === null
+            ? { kind: TOOL_COUNT_NAME.unnamed }
+            : { kind: TOOL_COUNT_NAME.named, text: row.display_name },
+        count: row.count,
+        rejected: row.rejected,
+        seqs: row.seqs
+          .split(",")
+          .map(Number)
+          .sort((left, right) => left - right)
+      })
+      counts.set(row.turn_id, list)
+    }
+    return counts
+  })
+
+const makeTurnInputs = ({
+  sql,
+  decodeRow
+}: {
+  readonly sql: SqlClient.SqlClient
+  readonly decodeRow: (
+    row: TranscriptRow
+  ) => Effect.Effect<TranscriptMessageRecord, TranscriptQueryFailure>
+}) =>
+  Effect.fn("SqliteTranscriptQueries.turnInputs")(function* ({ sessionId, turnId }) {
+    const rows = yield* sql<TranscriptRow>`
+      SELECT m.session_id, m.message_id, m.seq, m.role, m.message_json,
+             m.client_id, m.created_at
+      FROM session_messages AS m
+      WHERE m.session_id = ${sessionId}
+        AND ${messageTurnIdSql(sql, "m")} = ${turnId}
+        AND m.role IN (${ROLE.user}, ${ROLE.interaction})
+        AND json_extract(m.message_json, '$.superseded') IS NULL
+        AND (m.message_id = ${turnId}
+          OR json_extract(m.message_json, '$.applied_at') IS NOT NULL)
+      ORDER BY m.seq ASC
+    `.pipe(
+      Effect.mapError(
+        (cause) =>
+          new TranscriptQueryError({
+            operation: "page",
+            sessionId,
+            message: "Could not read accepted turn inputs",
+            cause
+          })
+      )
+    )
+    return (yield* Effect.forEach(rows, decodeRow)).map((record) => record.envelope)
+  })
+
+const makeResolveReference = (sql: SqlClient.SqlClient) => {
+  return Effect.fn("SqliteTranscriptQueries.resolveReference")(function* (
+    sessionId: string,
+    messageOrClientId: string
+  ) {
+    const rows = yield* sql<{ readonly seq: number }>`
+      SELECT seq
+      FROM (
+        SELECT seq, 0 AS priority FROM session_messages
+        WHERE session_id = ${sessionId}
+          AND (message_id = ${messageOrClientId} OR client_id = ${messageOrClientId})
+        UNION ALL
+        SELECT message_start_seq AS seq, 1 AS priority FROM session_turns
+        WHERE session_id = ${sessionId} AND turn_id = ${messageOrClientId}
+      )
+      ORDER BY priority, seq DESC
+      LIMIT 1
+    `.pipe(
+      Effect.mapError(
+        (cause) =>
+          new TranscriptQueryError({
+            operation: "resolve",
+            sessionId,
+            message: "Could not resolve message reference",
+            cause
+          })
+      )
+    )
+    return rows[0]?.seq ?? null
+  })
+}
 
 export const makeTranscriptQueries = ({
   reader,

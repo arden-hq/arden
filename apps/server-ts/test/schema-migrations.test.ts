@@ -24,7 +24,7 @@ import {
   schemaIdentity
 } from "../src/persistence/schema/manifest.js"
 import { StorageStartupError } from "../src/persistence/service.js"
-import { migrateAtStartup } from "../src/persistence/sqlite/release-safety.js"
+import { migrateAtStartup } from "../src/persistence/sqlite/schema-init.js"
 import { releasedMigrationSql } from "./fixtures/migration-sql-pins.js"
 
 const runMigrations = (

@@ -23,7 +23,7 @@ export interface ToolExecutionOutcome {
   readonly result: ToolResult
 }
 
-export interface ToolExecutionApprovalContext {
+interface ToolExecutionApprovalContext {
   readonly approved: true
   readonly feedback: string | null
   readonly grantStanding?: boolean

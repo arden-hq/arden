@@ -1,14 +1,207 @@
-import { RETENTION } from "@arden-hq/protocol/storage"
-import { journalRecordsSql, retainFromInTransaction } from "@arden-hq/journal/effect"
+import type { Row } from "effect/unstable/sql/SqlConnection"
+import type { Statement as JournalWindowsStatement, SqlClient } from "effect/unstable/sql"
+import type { Statement } from "effect/unstable/sql/Statement"
 import { DateTime, Effect } from "effect"
-import type { SqlClient } from "effect/unstable/sql"
+import { RETENTION } from "@arden-hq/protocol/storage"
+import {
+  journalRecordsSql,
+  retainFromInTransaction,
+  truncateBeforeInTransaction
+} from "@arden-hq/journal/effect"
+
+import type { PersistenceDeps } from "./deps.js"
 import type { StoragePolicyStore } from "../storage/store.js"
 import { SESSION_LIFECYCLE_STREAM_ID } from "../sessions/events.js"
-import type { PersistenceDeps } from "./deps.js"
-import { journalRunIdSql, RUN_BOUNDARY_TYPES } from "./journal-run-boundary.js"
-import { batchPause, walkJournal, type WalkDecision, type WalkRow } from "./journal-walk.js"
-import { deleteJournalSequences, scanJournalWindows } from "./journal-windows.js"
 import { activeRunStatusList } from "./status-sets.js"
+import { pauseBetweenBatches, runIsActive } from "./run-cause.js"
+
+const JOURNAL_SEQUENCES_PER_SCAN = 10_000
+
+export const scanJournalWindows = Effect.fn("Journal.scanWindows")(function* <Row, E>(input: {
+  readonly sql: SqlClient.SqlClient
+  readonly streamId: string
+  readonly afterSequence: number
+  readonly throughSequence: number
+  readonly columns: JournalWindowsStatement.Fragment
+  readonly where: JournalWindowsStatement.Fragment
+  readonly window?: number
+  readonly read?: <A, F>(effect: Effect.Effect<A, F>) => Effect.Effect<A, F>
+  readonly onPage: (page: ReadonlyArray<Row>) => Effect.Effect<void, E>
+}) {
+  const { sql } = input
+  const window = input.window ?? JOURNAL_SEQUENCES_PER_SCAN
+  const read = input.read ?? ((effect) => effect)
+  for (let after = input.afterSequence; after < input.throughSequence; after += window) {
+    const page = yield* read(
+      sql<Row & object>`
+        SELECT ${input.columns} FROM ${journalRecordsSql(sql)}
+        WHERE stream_id = ${input.streamId}
+          AND sequence > ${after} AND sequence <= ${after + window}
+          AND (${input.where})
+        ORDER BY sequence
+      `
+    )
+    yield* input.onPage(page)
+  }
+})
+
+export const deleteJournalSequences = Effect.fn("Journal.deleteSequences")(function* (input: {
+  readonly writer: PersistenceDeps["writer"]
+  readonly streamId: string
+  readonly beforeSequence: number
+  readonly sequences: ReadonlyArray<number>
+  readonly batchSize: number
+  readonly where: JournalWindowsStatement.Fragment
+  readonly pause?: Effect.Effect<void, unknown>
+}) {
+  const { writer } = input
+  let deleted = 0
+  for (let start = 0; start < input.sequences.length; start += input.batchSize) {
+    const batch = input.sequences.slice(start, start + input.batchSize)
+    deleted += yield* writer.transact(
+      truncateBeforeInTransaction(writer.sql, {
+        streamId: input.streamId,
+        beforeSequence: input.beforeSequence,
+        where: writer.sql`sequence IN ${writer.sql.in(batch)} AND (${input.where})`
+      })
+    )
+    if (input.pause !== undefined) yield* input.pause
+  }
+  return deleted
+})
+
+const RUN_BOUNDARY_TYPES = ["RUN_STARTED", "RUN_FINISHED", "RUN_ERROR", "run_cancelled"]
+
+export const journalRunIdSql = (sql: SqlClient.SqlClient): Statement<Row> =>
+  sql`COALESCE(json_extract(attributes_json, '$.runId'), json_extract(data_json, '$.run_id'))`
+
+export const readLatestRunBoundary = (
+  sql: SqlClient.SqlClient,
+  sessionId: string
+): Statement<{ readonly event_type: unknown; readonly run_id: unknown }> =>
+  sql<{ readonly event_type: unknown; readonly run_id: unknown }>`
+    SELECT
+      event_type,
+      ${journalRunIdSql(sql)} AS run_id
+    FROM ${journalRecordsSql(sql)}
+    WHERE stream_id = ${sessionId}
+      AND sequence <= COALESCE((
+        SELECT checkpoint_seq
+        FROM session_event_checkpoints
+        WHERE session_id = ${sessionId}
+      ), 0)
+      AND event_type IN ${sql.in(RUN_BOUNDARY_TYPES)}
+    ORDER BY sequence DESC
+    LIMIT 1
+  `
+
+const WALK_ROWS_PER_WRITE = 2_000
+
+interface WalkRow {
+  readonly rowid: number
+  readonly stream_id: string
+  readonly sequence: number
+  readonly event_type: string
+  readonly run_id: string | null
+  readonly before_cutoff: number
+}
+
+interface WalkDecision {
+  readonly remove: ReadonlyArray<WalkRow>
+  readonly after: (removed: ReadonlyArray<WalkRow>) => Effect.Effect<void, unknown>
+}
+
+interface CursorRow {
+  readonly after_rowid: number
+  readonly stream_id: string | null
+  readonly sequence: number | null
+}
+
+const batchPause = (reader: SqlClient.SqlClient) =>
+  runIsActive(reader).pipe(Effect.flatMap(pauseBetweenBatches))
+
+const resolveCursor = Effect.fn("Journal.resolveWalkCursor")(function* (
+  sql: SqlClient.SqlClient,
+  name: string
+) {
+  const saved = (yield* sql<CursorRow>`
+    SELECT after_rowid, stream_id, sequence FROM journal_retention_cursors WHERE name = ${name}
+  `)[0]
+  if (saved === undefined) return 0
+  if (saved.stream_id === null || saved.sequence === null) return saved.after_rowid
+  const at = (yield* sql<{ readonly stream_id: string; readonly sequence: number }>`
+    SELECT stream_id, sequence FROM journal_records WHERE rowid = ${saved.after_rowid}
+  `)[0]
+  if (at?.stream_id === saved.stream_id && at.sequence === saved.sequence) return saved.after_rowid
+  const moved = (yield* sql<{ readonly rowid: number }>`
+    SELECT rowid FROM journal_records
+    WHERE stream_id = ${saved.stream_id} AND sequence = ${saved.sequence}
+  `)[0]
+  if (moved !== undefined) return moved.rowid
+  return (
+    (yield* sql<{ readonly rowid: number | null }>`
+    SELECT MAX(rowid) AS rowid FROM journal_records WHERE rowid < ${saved.after_rowid}
+  `)[0]?.rowid ?? 0
+  )
+})
+
+const walkJournal = Effect.fn("Journal.walk")(function* (input: {
+  readonly writer: PersistenceDeps["writer"]
+  readonly name: string
+  readonly cutoff: string
+  readonly stop?: (row: WalkRow) => boolean
+  readonly decide: (
+    sql: SqlClient.SqlClient,
+    rows: ReadonlyArray<WalkRow>
+  ) => Effect.Effect<WalkDecision, unknown>
+}) {
+  const { writer, name, cutoff } = input
+  const { sql } = writer
+  let cursor = yield* resolveCursor(writer.reader, name)
+  let deleted = 0
+  for (;;) {
+    const step = yield* writer.transact(
+      Effect.gen(function* () {
+        const page = yield* sql<WalkRow>`
+          SELECT rowid, stream_id, sequence, event_type, ${journalRunIdSql(sql)} AS run_id,
+            created_at < ${cutoff} AS before_cutoff
+          FROM journal_records WHERE rowid > ${cursor} ORDER BY rowid LIMIT ${WALK_ROWS_PER_WRITE}
+        `
+        const end = page.findIndex((row) => row.before_cutoff !== 1 || input.stop?.(row) === true)
+        const rows = end === -1 ? page : page.slice(0, end)
+        const last = rows.at(-1)
+        if (last === undefined) return { done: true, deleted: 0, cursor }
+        const decision = yield* input.decide(sql, rows)
+        const gone =
+          decision.remove.length === 0
+            ? new Set<number>()
+            : new Set(
+                (yield* sql<{ readonly rowid: number }>`
+                  DELETE FROM journal_records
+                  WHERE rowid IN ${sql.in(decision.remove.map((row) => row.rowid))}
+                  RETURNING rowid
+                `).map((row) => row.rowid)
+              )
+        yield* decision.after(decision.remove.filter((row) => gone.has(row.rowid)))
+        yield* sql`
+          INSERT INTO journal_retention_cursors (name, after_rowid, stream_id, sequence)
+          VALUES (${name}, ${last.rowid}, ${last.stream_id}, ${last.sequence})
+          ON CONFLICT(name) DO UPDATE SET after_rowid = excluded.after_rowid,
+            stream_id = excluded.stream_id, sequence = excluded.sequence
+        `
+        return {
+          done: end !== -1 || page.length < WALK_ROWS_PER_WRITE,
+          deleted: gone.size,
+          cursor: last.rowid
+        }
+      })
+    )
+    deleted += step.deleted
+    cursor = step.cursor
+    if (step.done) return deleted
+    yield* batchPause(writer.reader)
+  }
+})
 
 const RELEASE_BATCH_ROWS = 2_000
 

@@ -1,42 +1,172 @@
-import { BROWSER_SCOPE } from "@arden-hq/protocol/browser-scope"
+import type { ChatActionRetirementSource } from "@arden-hq/protocol/proposals"
+import type { SqlClient } from "effect/unstable/sql"
+import {
+  BROWSER_SCOPE,
+  type BrowserScope,
+  type BrowserScopeInput
+} from "@arden-hq/protocol/browser-scope"
+import { CHANGE_ENTRY_OUTCOME } from "@arden-hq/protocol/chat"
 import { CONTENT_BLOCK_TYPE } from "@arden-hq/loop"
+import { Effect, Option, Predicate, Schema } from "effect"
+import { cutText } from "@arden-hq/std/text"
+import { engineOrderedJson } from "@arden-hq/std/json"
 import { isImageMediaType, ROLE } from "@arden-hq/std/message-vocabulary"
 import { journalHeadSequenceSql } from "@arden-hq/journal/effect"
-import { isWrittenByPerson } from "../transcript/model.js"
-import { SESSION_LIFECYCLE_STREAM_ID } from "../sessions/events.js"
-import type {
-  BrowserScope,
-  BrowserScopeInput,
-  BrowserScopeSnapshot
-} from "@arden-hq/protocol/browser-scope"
-import { cutText } from "@arden-hq/std/text"
-import { readSessionToolEvidence } from "./chat-action-evidence.js"
+import { sha256Hex } from "@arden-hq/std/hash"
+
 import type { JobPurpose } from "../job-classification.js"
-import { Effect, Schema } from "effect"
-import {
-  SessionQueries,
-  SessionDataCorruptionError,
-  SessionQueryError
-} from "../sessions/queries.js"
+import type { PersistenceDeps } from "./deps.js"
+import type { SessionToolEvidenceInput } from "../sessions/tool-evidence.js"
 import {
   ActiveSessionSnapshotSchema,
   AgentChildReferenceSchema,
   SessionHistoryHeaderSchema,
-  type SessionHeaderSnapshot,
-  type SessionNameImage,
-  type SessionNameSeed
+  type SessionNameImage
 } from "../sessions/model.js"
-import { StoredMessageEnvelopeSchema, type StoredMessageEnvelope } from "../transcript/model.js"
 import { JsonObjectSchema } from "../json.js"
-import { readCapture } from "../sessions/capture.js"
+import { ActiveContextError, loadActiveContext, OptionalInputTokens } from "./session-rows.js"
+import { SESSION_LIFECYCLE_STREAM_ID } from "../sessions/events.js"
+import {
+  SessionDataCorruptionError,
+  SessionQueries,
+  SessionQueryError
+} from "../sessions/queries.js"
+import { activeRunStatusList, TOOL_STATUS } from "./status-sets.js"
 import { decodeJson } from "./json.js"
-import { sessionBlockingWorkPredicate } from "./session-blocking-work.js"
-import type { PersistenceDeps } from "./deps.js"
-import { OptionalInputTokens } from "./session-rows.js"
-import { ActiveContextError, loadActiveContext } from "./active-context.js"
-import { activeRunStatusList } from "./status-sets.js"
+import { fullResultJson, PersistedToolResultSchema } from "./tool-rows.js"
+import {
+  isWrittenByPerson,
+  type StoredMessageEnvelope,
+  StoredMessageEnvelopeSchema
+} from "../transcript/model.js"
+import { keyMessageJson } from "./chat-transcript.js"
+import { mutationOperationId, readMutationReceipt } from "../tools/mutation-receipt.js"
+import { readCapture } from "../sessions/capture.js"
+import { sessionBlockingWorkPredicate } from "./session-archive.js"
 import { sessionForkOriginFromMetadata } from "../sessions/fork-origin.js"
-import { keyMessageJson } from "./chat-key-message.js"
+
+interface ChatToolEvidenceRow {
+  readonly cursor: number
+  readonly session_id: string
+  readonly turn_id: string | null
+  readonly run_id: string
+  readonly tool_call_id: string
+  readonly tool_name: string
+  readonly arguments_json: string
+  readonly result_json: string | null
+  readonly changes_state: number
+  readonly status: string
+  readonly effect: string | null
+  readonly started_at: string
+  readonly ended_at: string | null
+}
+
+const readSessionToolEvidence = Effect.fn("Session.toolEvidence")(function* (
+  sql: SqlClient.SqlClient,
+  input: SessionToolEvidenceInput
+) {
+  const limit = Math.max(1, Math.min(50, Math.trunc(input.limit)))
+  const offset = Math.max(0, Math.trunc(input.contentOffset ?? 0))
+  const maxChars = Math.max(1, Math.trunc(input.contentChars ?? 400))
+  const rows = yield* sql<ChatToolEvidenceRow>`SELECT call.rowid AS cursor, call.*,
+    json_extract(run.metadata_json, '$.turn_id') AS turn_id
+    FROM tool_calls AS call JOIN chat_runs AS run
+      ON run.run_id = call.run_id AND run.session_id = call.session_id
+    WHERE call.session_id = ${input.sessionId}
+      AND (${input.turnId ?? null} IS NULL OR json_extract(run.metadata_json, '$.turn_id') = ${input.turnId ?? null})
+      AND call.rowid < ${input.before ?? Number.MAX_SAFE_INTEGER}
+    ORDER BY call.rowid DESC LIMIT ${limit + 1}`
+  const items = yield* Effect.forEach(
+    rows.slice(0, limit),
+    Effect.fn("Session.toolEvidenceItem")(function* (row: ChatToolEvidenceRow) {
+      const evidence = yield* decodeChatToolEvidence(row)
+      const payload = engineOrderedJson({ arguments: evidence.arguments, result: evidence.result })
+      return {
+        cursor: row.cursor,
+        turn_id: row.turn_id,
+        tool_call_id: row.tool_call_id,
+        tool_name: row.tool_name,
+        status: row.status,
+        changes_state: row.changes_state === 1,
+        source: evidence.source,
+        payload: {
+          text: payload.slice(offset, offset + maxChars),
+          total_chars: payload.length,
+          next_offset: offset + maxChars < payload.length ? offset + maxChars : undefined
+        }
+      }
+    })
+  )
+  return { items, next_before: rows.length > limit ? items.at(-1)?.cursor : undefined }
+})
+
+const decodeChatToolEvidence = Effect.fn("Chat.decodeToolEvidence")(function* (
+  row: ChatToolEvidenceRow
+) {
+  const arguments_ = yield* decodeJson(JsonObjectSchema, row.arguments_json).pipe(
+    Effect.orElseSucceed(() => row.arguments_json)
+  )
+  const resultJson =
+    row.result_json === null
+      ? null
+      : yield* fullResultJson(row.result_json).pipe(Effect.orElseSucceed(() => row.result_json))
+  const rawResult =
+    resultJson === null
+      ? null
+      : yield* decodeJson(Schema.Json, resultJson).pipe(Effect.orElseSucceed(() => resultJson))
+  let result: unknown = rawResult
+  if (
+    Predicate.isObject(rawResult) &&
+    Predicate.isObject(rawResult.data) &&
+    !Array.isArray(rawResult.data)
+  ) {
+    const { approval: _approval, ...data } = rawResult.data
+    result = { ...Object.fromEntries(Object.entries(rawResult)), data }
+  }
+  const revision = sha256Hex(
+    engineOrderedJson({
+      session_id: row.session_id,
+      turn_id: row.turn_id,
+      run_id: row.run_id,
+      tool_call_id: row.tool_call_id,
+      tool_name: row.tool_name,
+      arguments: arguments_,
+      result,
+      changes_state: row.changes_state,
+      status: row.status,
+      effect: row.effect,
+      started_at: row.started_at,
+      ended_at: row.ended_at
+    })
+  )
+  const receipt = readMutationReceipt(Predicate.isObject(result) ? result.host : undefined)
+  const operationId = mutationOperationId({ runId: row.run_id, toolCallId: row.tool_call_id })
+  const validResult = Option.getOrUndefined(
+    Schema.decodeUnknownOption(PersistedToolResultSchema)(result)
+  )
+  const source: ChatActionRetirementSource | undefined =
+    row.status === TOOL_STATUS.completed &&
+    row.changes_state === 1 &&
+    Predicate.isObject(arguments_) &&
+    row.ended_at !== null &&
+    row.turn_id !== null &&
+    row.turn_id.length > 0 &&
+    validResult !== undefined &&
+    validResult.is_error !== true &&
+    receipt?.outcome === CHANGE_ENTRY_OUTCOME.applied &&
+    receipt.operation_id === operationId &&
+    receipt.receipt_ref === operationId
+      ? {
+          kind: "chat_action",
+          session_id: row.session_id,
+          turn_id: row.turn_id,
+          run_id: row.run_id,
+          tool_call_id: row.tool_call_id,
+          revision
+        }
+      : undefined
+  return { arguments: arguments_, result, revision, receipt, source }
+})
 
 interface SessionRow {
   readonly session_id: string
@@ -59,11 +189,7 @@ interface SessionRow {
   readonly active_message_count: number
 }
 
-const corruption = (
-  sessionId: string,
-  message: string,
-  cause?: unknown
-): SessionDataCorruptionError =>
+const corruption = (sessionId: string, message: string, cause?: unknown) =>
   new SessionDataCorruptionError({
     sessionId,
     message,
@@ -128,7 +254,7 @@ export const makeSessionQueries = ({
 
   const headerSnapshot = Effect.fn("SqliteSessionQueries.headerSnapshot")(function* (
     row: SessionRow
-  ): Effect.fn.Return<SessionHeaderSnapshot, SessionDataCorruptionError> {
+  ) {
     const startedAt = yield* Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString)(
       row.started_at
     ).pipe(
@@ -286,7 +412,7 @@ export const makeSessionQueries = ({
     }
   )
 
-  const nameSeed = (envelope: StoredMessageEnvelope): SessionNameSeed | null => {
+  const nameSeed = (envelope: StoredMessageEnvelope) => {
     if (!isWrittenByPerson(envelope)) return null
     const content = envelope.content
     const blocks: ReadonlyArray<Readonly<Record<string, unknown>>> = Array.isArray(content)
@@ -388,7 +514,7 @@ export const makeSessionQueries = ({
 
   const browserScope = Effect.fn("SqliteSessionQueries.browserScope")(function* (
     input: BrowserScopeInput
-  ): Effect.fn.Return<BrowserScopeSnapshot | undefined, SessionQueryError> {
+  ) {
     return yield* snapshot(
       Effect.gen(function* () {
         let scope: BrowserScope

@@ -2,10 +2,7 @@ import type { ChatProjectionEvent, TodoListItem } from "@arden-hq/protocol"
 import {
   SESSION_TODO,
   TODO_STATUS,
-  type EffectiveSessionTodoResponse,
-  type SetTodoOverrideRequest,
-  type TodoLifecycleResponse,
-  type TodoSnapshot
+  type SetTodoOverrideRequest
 } from "@arden-hq/protocol/sessions/todos"
 import {
   SetTodoOverrideRequestSchema,
@@ -61,7 +58,7 @@ const decodeSnapshot = Effect.fn("SqliteTodoStore.decodeSnapshot")(function* (
   row: TodoRow,
   operation: "get" | "set_agent" | "set_override",
   id: string
-): Effect.fn.Return<TodoSnapshot, TodoStoreError> {
+) {
   const items = yield* decodeJson(TodoItemsSchema, row.items_json).pipe(
     Effect.mapError((cause) =>
       todoError(operation, "storage", "Stored todo items are corrupt", id, cause)
@@ -81,13 +78,13 @@ const decodeSnapshot = Effect.fn("SqliteTodoStore.decodeSnapshot")(function* (
 const decodeEffective = Effect.fn("SqliteTodoStore.decodeEffective")(function* (
   row: EffectiveTodoRow,
   id: string
-): Effect.fn.Return<EffectiveSessionTodoResponse, TodoStoreError> {
+) {
   const snapshot = yield* decodeSnapshot(row, "get", id)
   return { ...snapshot, kind: SESSION_TODO.list, edited: row.edited !== 0 }
 })
 
-const lifecycle = (id: string, cleared: boolean): TodoLifecycleResponse => ({
-  status: cleared ? "cleared" : "noop",
+const lifecycle = (id: string, cleared: boolean) => ({
+  status: cleared ? ("cleared" as const) : ("noop" as const),
   session_id: id
 })
 
@@ -100,9 +97,7 @@ export const makeTodoStore = ({
   chatEvents
 }: Pick<PersistenceDeps, "writer" | "chatEvents">): TodoStore["Service"] => {
   const sql = writer.sql
-  const get = Effect.fn("SqliteTodoStore.get")(function* (
-    value: string
-  ): Effect.fn.Return<EffectiveSessionTodoResponse, TodoStoreError> {
+  const get = Effect.fn("SqliteTodoStore.get")(function* (value: string) {
     const id = yield* sessionId(value, "get")
     const rows = yield* sql<EffectiveTodoRow>`
       SELECT items_json, explanation, updated_at, edited
@@ -137,9 +132,7 @@ export const makeTodoStore = ({
     return assignTodoIds({ previous, next: items, newId: ids.next })
   })
 
-  const getOverride = Effect.fn("SqliteTodoStore.getOverride")(function* (
-    value: string
-  ): Effect.fn.Return<TodoSnapshot | null, TodoStoreError> {
+  const getOverride = Effect.fn("SqliteTodoStore.getOverride")(function* (value: string) {
     const id = yield* sessionId(value, "get")
     const rows = yield* sql<TodoRow>`
       SELECT items_json, explanation, updated_at
@@ -159,7 +152,7 @@ export const makeTodoStore = ({
     runId: string,
     toolCallId: string,
     request: SetTodoOverrideRequest
-  ): Effect.fn.Return<TodoSnapshot, TodoStoreError> {
+  ) {
     const id = yield* sessionId(value, "set_agent")
     const [input, validRunId, validToolCallId] = yield* Effect.all([
       Schema.decodeUnknownEffect(SetTodoOverrideRequestSchema)(request),
@@ -263,7 +256,7 @@ export const makeTodoStore = ({
   const setOverride = Effect.fn("SqliteTodoStore.setOverride")(function* (
     value: string,
     request: SetTodoOverrideRequest
-  ): Effect.fn.Return<TodoSnapshot, TodoStoreError> {
+  ) {
     const id = yield* sessionId(value, "set_override")
     const input = yield* Schema.decodeUnknownEffect(SetTodoOverrideRequestSchema)(request).pipe(
       Effect.mapError((cause) =>
@@ -317,9 +310,7 @@ export const makeTodoStore = ({
       )
   })
 
-  const clear = Effect.fn("SqliteTodoStore.clear")(function* (
-    value: string
-  ): Effect.fn.Return<TodoLifecycleResponse, TodoStoreError> {
+  const clear = Effect.fn("SqliteTodoStore.clear")(function* (value: string) {
     const id = yield* sessionId(value, "clear")
     return yield* writer
       .transact(
@@ -335,9 +326,7 @@ export const makeTodoStore = ({
       .pipe(Effect.mapError(preserveTodoError("clear", id, "Could not complete todo clear")))
   })
 
-  const clearOverride = Effect.fn("SqliteTodoStore.clearOverride")(function* (
-    value: string
-  ): Effect.fn.Return<TodoLifecycleResponse, TodoStoreError> {
+  const clearOverride = Effect.fn("SqliteTodoStore.clearOverride")(function* (value: string) {
     const id = yield* sessionId(value, "clear_override")
     const rows = yield* sql<{ readonly session_id: string }>`
       DELETE FROM session_todos WHERE session_id = ${id} AND edited = 1 RETURNING session_id

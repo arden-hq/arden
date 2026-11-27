@@ -1,6 +1,6 @@
 import { SQLITE_MEMORY_FILENAME } from "./deps.js"
 import { OwnerPresenceStore } from "../presence/store.js"
-import { makeOwnerPresenceStore } from "./owner-presence.js"
+import { makeOwnerPresenceStore } from "./owner-update.js"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { Reactivity } from "effect/unstable/reactivity"
@@ -31,8 +31,6 @@ import { makeChatEventStore } from "./events.js"
 import { makeSpaceStore } from "./spaces.js"
 import { makeWorkStore } from "./work.js"
 import { makeTaskProposalStore } from "./task-proposals.js"
-import { makeConnectionItemStore } from "./connection-items.js"
-import { makeCapabilityOfferStore } from "./capability-offers.js"
 import { CapabilityOfferStore } from "../capability-offers/store.js"
 import { ConnectionItemStore } from "../connections/store.js"
 import { makeFocusChoiceStore } from "./focus-choices.js"
@@ -41,21 +39,19 @@ import { makePostStore } from "./run-post.js"
 import { makeRunQueries } from "./runs.js"
 import { makeSessionQueries } from "./session-queries.js"
 import { makeSessionStore } from "./sessions.js"
-import { makeSessionReadState } from "./read-state.js"
+import { makeSessionReadState } from "./session-rows.js"
 import { makeTranscriptQueries } from "./transcript.js"
-import { makeSessionTurnQueries } from "./turn-queries.js"
+import { makeSessionTurnQueries } from "./turns.js"
 import { makeChatWriteStore } from "./chat.js"
 import { makeTodoStore } from "./todos.js"
-import { makeAnswerBlockStore } from "./answer-blocks.js"
-import { makeSummaryStore } from "./summaries.js"
+import { makeAnswerBlockStore } from "./chat-events.js"
 import { makeInboxStore } from "./inbox.js"
 import { makeToolStores } from "./tools.js"
 import { ApprovalPolicyStore } from "../permissions/approval-policy.js"
-import { makeApprovalPolicyStore } from "./approval-policy.js"
 import { DeferredToolCalls } from "../tools/deferred.js"
 import { makeDeferredToolCalls } from "./deferred-tool-calls.js"
 import { PermissionRules } from "../permissions/rules.js"
-import { makePermissionRules } from "./permission-rules.js"
+import { makeCapabilityOfferStore, makePermissionRules } from "./permission-rules.js"
 import { PersistenceWriteQueue } from "../write-queue.js"
 import { BackfillStore } from "../backfills/store.js"
 import { makeBackfillRuntime } from "./backfills/runtime.js"
@@ -65,10 +61,10 @@ import { makeModelDefaultsSeed, makeModelStore } from "./models.js"
 import { ModelCatalog, makeModelCatalog } from "../../models/catalog.js"
 import { ChatRules } from "../chat/rules.js"
 import { ContextCompactionStore } from "../compaction/store.js"
-import { makeContextCompactionStore } from "./compaction.js"
+import { makeContextCompactionStore, makeSummaryStore } from "./compaction.js"
 import type { ModelHost, ModelHostSource } from "../../models/host.js"
 import { ReaderPositions } from "../reader-position.js"
-import { makeReaderPositions } from "./reader-position.js"
+import { makeReaderPositions } from "./recorded-history.js"
 import { AutomationCatalog } from "../automations/catalog.js"
 import { AutomationRules } from "../automations/model.js"
 import { WikiEventOutbox } from "../automations/wiki-event-outbox.js"
@@ -79,18 +75,20 @@ import { AutomationQueue } from "../automations/queue.js"
 import { makeAutomationStores } from "./automations.js"
 import { MemoryCaptureStore } from "../memory/store.js"
 import { WikiEmbeddingStore } from "../memory/embedding-store.js"
-import { makeMemoryCaptureStore } from "./memory.js"
-import { makeWikiEmbeddingStore } from "./wiki-embeddings.js"
+import { makeMemoryCaptureStore, makeWikiEmbeddingStore } from "./memory.js"
 import { McpStore } from "../mcp/store.js"
 import { makeMcpStore } from "./mcp.js"
 import { PermissionStore } from "../permissions/store.js"
-import { makePermissionStore } from "./permissions.js"
+import {
+  makeApprovalPolicyStore,
+  makeConnectionItemStore,
+  makePermissionStore
+} from "./permissions.js"
 import { AuthorityHistoryStore } from "../permissions/history.js"
-import { makeAuthorityHistoryStore } from "./authority-history.js"
+import { makeAuthorityHistoryStore } from "./run-authority.js"
 import { StoragePolicyStore } from "../storage/store.js"
-import { makeStoragePolicyStore } from "./storage.js"
+import { makeStoragePolicyStore, makeStorageSessionStore } from "./storage.js"
 import { StorageSessionStore } from "../storage/session-store.js"
-import { makeStorageSessionStore } from "./storage-sessions.js"
 import { compactExpiredAgentSessions } from "./agent-retention.js"
 import { trimJournals } from "./journal-retention.js"
 import {
@@ -98,25 +96,25 @@ import {
   IntelligenceSettingsStore,
   LimitSettingsStore
 } from "../settings/store.js"
-import { makeIntelligenceSettingsStore } from "./intelligence-settings.js"
-import { makeEmbeddingSettingsStore } from "./embedding-settings.js"
+import {
+  makeEmbeddingSettingsStore,
+  makeIntelligenceSettingsStore,
+  makeLimitSettingsStore,
+  makeModelEndpointStore
+} from "./settings-document.js"
 import { ModelEndpointStore } from "../model-endpoints/store.js"
-import { makeModelEndpointStore } from "./model-endpoints.js"
-import { makeLimitSettingsStore } from "./limit-settings.js"
 import { UsageStore } from "../usage/store.js"
 import { BrowserProcedureStore } from "../browser-procedures/store.js"
 import { makeBrowserProcedureStore } from "./browser-procedures.js"
 import { DriveUploadStore } from "../drive-uploads/store.js"
-import { makeDriveUploadStore } from "./drive-uploads.js"
 import { makeUsageStore } from "./usage.js"
 import { RelayStore } from "../relay/store.js"
 import { makeRelayStore } from "./relay.js"
 import { ScriptStore } from "../scripts/store.js"
-import { makeScriptStore } from "./script-store.js"
+import { makeScriptResults, makeScriptStore } from "./script-store.js"
 import { ScriptResults } from "../scripts/results.js"
 import { ScriptJournal } from "../scripts/journal.js"
 import { makeScriptJournal } from "./script-journal.js"
-import { makeScriptResults } from "./script-results.js"
 import { Persistence, StorageStartupError } from "../service.js"
 import { makeWriter, READER_CONNECTIONS, type PersistenceDeps } from "./deps.js"
 import { installCapture } from "./tells/capture.js"
@@ -130,14 +128,22 @@ import {
 import { sqliteWriterLayer } from "./writer-client.js"
 import { makeSqliteThreadClient } from "@arden-hq/sqlite-thread"
 import { ManagedOutputLifecycleStore } from "../managed-output/lifecycle-store.js"
-import { makeManagedOutputLifecycleStore } from "./managed-output-lifecycle.js"
+import {
+  makeDriveUploadStore,
+  makeManagedOutputLifecycleStore
+} from "./managed-output-lifecycle.js"
 import {
   makeToolResultObjects,
   type ToolResultObjectStore
 } from "../managed-output/tool-result-objects.js"
 import { Diagnostics } from "../../runtime/diagnostics.js"
-import { migrateAtStartup, recordDataVersion, type ReleaseStorage } from "./release-safety.js"
-import { initError, initializeSchema } from "./schema-init.js"
+import {
+  initError,
+  initializeSchema,
+  migrateAtStartup,
+  recordDataVersion,
+  type ReleaseStorage
+} from "./schema-init.js"
 
 export interface SqlitePersistenceOptions {
   readonly filename: string

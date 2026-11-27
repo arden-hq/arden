@@ -1,33 +1,335 @@
-import {
-  PERMISSION_RULE_LIST,
-  PERMISSION_RULE_DECISION,
-  PERMISSION_RULE_SUBJECT,
-  WORDS_RULE_REPLACES,
-  type PermissionPathAccess
-} from "@arden-hq/protocol/permissions"
-import { homedir } from "node:os"
 import path from "node:path"
+import type { Row } from "effect/unstable/sql/SqlConnection"
+import type { SqlClient, Statement } from "effect/unstable/sql"
+import type { Statement as DefaultApprovalModeStatement } from "effect/unstable/sql/Statement"
+import { ApprovalModeSchema } from "@arden-hq/protocol/effect/permissions"
+import { CONNECTION_ARRIVAL } from "@arden-hq/protocol/chat"
 import { DateTime, Effect, Schema } from "effect"
-import { tooWide } from "../../fs/protected-paths.js"
-import type { SqlClient } from "effect/unstable/sql"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { SOURCE_KIND } from "@arden-hq/protocol/spaces/work"
+import { TASK_PROPOSAL_STATUS } from "@arden-hq/protocol/proposals"
+import { homedir } from "node:os"
+import { isActiveRunStatus, RUN_QUESTION_ANSWER } from "@arden-hq/protocol/runs"
 import {
-  RULE_SOURCE,
-  RULE_CHANGE,
+  type ApprovalMode,
+  DEFAULT_APPROVAL_MODE,
+  PERMISSION_RULE_DECISION,
+  PERMISSION_RULE_LIST,
+  PERMISSION_RULE_SUBJECT,
+  type PermissionPathAccess,
+  WORDS_RULE_REPLACES
+} from "@arden-hq/protocol/permissions"
+
+import type { ProposalRow } from "./work-inference.js"
+import type { StoredResolveAnswer } from "../runs/stored-question.js"
+import type { TaskSourceRecord } from "../work/task-record.js"
+import type { WorkStoreError } from "../work/store.js"
+import {
+  CAPABILITY_OFFER_DECLINE,
+  type CapabilityOfferStore,
+  CapabilityOfferStoreError
+} from "../capability-offers/store.js"
+import { STORE_REASON } from "../errors.js"
+import {
+  allowSubjects,
+  changeJson,
+  OFFER_SOURCE,
+  type OfferChoice,
+  offerChoiceList,
+  OfferChoiceSchema,
+  PERMISSION_CHANGE,
+  type PermissionChange,
+  PermissionChangeSchema,
+  type PermissionOfferRecord
+} from "../permissions/offer.js"
+import { candidateConnected, type OfferCandidate } from "../capability-offers/match.js"
+import { currentIso } from "../../runtime/clock.js"
+import { decodeJson } from "./json.js"
+import { enqueueRunDelivery, workError } from "./work-records.js"
+import { nextId, type PersistenceDeps } from "./deps.js"
+import { ownerWordsSql } from "./turns.js"
+import { tooWide } from "../../fs/protected-paths.js"
+import {
+  type PermissionRule,
   PermissionRules,
   PermissionRulesError,
-  RuleInputSchema,
-  RuleSubjectSchema,
-  type PermissionRule,
   type PermissionRulesOperation,
+  RULE_CHANGE,
+  RULE_SOURCE,
   type RuleChange,
   type RuleInput,
+  RuleInputSchema,
   type RuleList,
+  ruleOfSetting,
   type RuleSource,
   type RuleSubject,
+  RuleSubjectSchema,
   type WordsInput,
   wordsRuleText
 } from "../permissions/rules.js"
-import { nextId, type PersistenceDeps } from "./deps.js"
+import { type RunContext, RunContextSchema } from "../runs/stored-context.js"
+
+const CandidatesSchema = Schema.Array(
+  Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("preset"),
+      id: Schema.NonEmptyString,
+      title: Schema.NonEmptyString
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("url"),
+      url: Schema.NonEmptyString,
+      title: Schema.NonEmptyString
+    })
+  ])
+)
+
+interface OfferRow {
+  readonly session_id: string
+  readonly tool_call_id: string
+  readonly run_id: string
+  readonly candidates_json: string
+  readonly offered_at: string
+}
+
+const UNRECORDED: RunContext = { origin: { kind: "unrecorded" }, task: null }
+
+const connectionBody = (server: string, outcome: "connected" | "declined"): string =>
+  `<connection_result>${JSON.stringify({
+    server,
+    outcome,
+    instruction:
+      outcome === CONNECTION_ARRIVAL.connected
+        ? `The user connected ${server}. Its tools are available now; continue the task.`
+        : `The user chose not to connect ${server}. Continue without it; do not offer it again.`
+  })}</connection_result>`
+
+const settle = Effect.fn("CapabilityOffers.settle")(function* (
+  sql: SqlClient.SqlClient,
+  row: OfferRow,
+  outcome: "connected" | "declined",
+  server: string,
+  at: string
+) {
+  const latest = yield* sql<{
+    readonly run_id: string
+  }>`SELECT run_id FROM chat_runs WHERE session_id = ${row.session_id}
+    ORDER BY started_at DESC, run_id DESC LIMIT 1`
+  if (latest[0]?.run_id !== row.run_id) {
+    yield* sql`UPDATE capability_offers SET outcome = 'expired', outcome_at = ${at}
+      WHERE session_id = ${row.session_id} AND tool_call_id = ${row.tool_call_id}
+        AND outcome IS NULL`
+    return false
+  }
+  const updated = yield* sql`UPDATE capability_offers SET outcome = ${outcome}, outcome_at = ${at}
+    WHERE session_id = ${row.session_id} AND tool_call_id = ${row.tool_call_id}
+      AND outcome IS NULL RETURNING tool_call_id`
+  if (updated.length === 0) return false
+  const stored = yield* sql<{
+    readonly context: string | null
+  }>`SELECT json_extract(metadata_json, '$.run_context') AS context
+    FROM chat_runs WHERE run_id = ${row.run_id}`
+  const storedContext = stored[0]?.context
+  const context =
+    storedContext === null || storedContext === undefined
+      ? UNRECORDED
+      : yield* decodeJson(RunContextSchema, storedContext).pipe(
+          Effect.catch(() => Effect.succeed(UNRECORDED))
+        )
+  yield* enqueueRunDelivery({
+    sql,
+    eventId: `capability-offer:${row.session_id}:${row.tool_call_id}`,
+    now: at,
+    subject: outcome === CONNECTION_ARRIVAL.connected ? "Connection made" : "Connection declined",
+    body: connectionBody(server, outcome),
+    payload: {
+      kind: "connection",
+      sessionId: row.session_id,
+      context,
+      runIds: [row.run_id],
+      questionId: null,
+      connection: {
+        tool_call_id: row.tool_call_id,
+        server,
+        outcome,
+        offered_at: row.offered_at,
+        at
+      }
+    }
+  })
+  return true
+})
+
+const titlesOf = (candidates: ReadonlyArray<OfferCandidate>): string =>
+  candidates.map((candidate) => candidate.title).join(", ")
+
+export const makeCapabilityOfferStore = ({
+  writer
+}: Pick<PersistenceDeps, "writer">): CapabilityOfferStore["Service"] => {
+  const sql = writer.sql
+  const now = Effect.sync(currentIso)
+
+  const failed = (message: string) => (cause: unknown) =>
+    new CapabilityOfferStoreError({ reason: "storage", message, cause })
+
+  const record: CapabilityOfferStore["Service"]["record"] = (input) =>
+    now.pipe(
+      Effect.flatMap((at) => {
+        const satisfied = input.connected.some(
+          (server) => candidateConnected(input.candidates, server) !== undefined
+        )
+        return writer.run(
+          sql`INSERT INTO capability_offers (session_id, tool_call_id, run_id, candidates_json,
+          offered_at, outcome, outcome_at)
+        VALUES (${input.sessionId}, ${input.toolCallId}, ${input.runId},
+          ${JSON.stringify(input.candidates)}, ${at},
+          ${satisfied ? "connected" : null}, ${satisfied ? at : null})
+        ON CONFLICT(session_id, tool_call_id) DO NOTHING`
+        )
+      }),
+      Effect.mapError(failed("Could not keep the connection offer")),
+      Effect.asVoid
+    )
+
+  const connected: CapabilityOfferStore["Service"]["connected"] = (server) =>
+    writer
+      .transact(
+        Effect.gen(function* () {
+          const at = yield* now
+          const open =
+            yield* sql<OfferRow>`SELECT session_id, tool_call_id, run_id, candidates_json,
+          offered_at FROM capability_offers WHERE outcome IS NULL ORDER BY offered_at`
+          const answered: Array<string> = []
+          for (const row of open) {
+            const candidates = yield* decodeJson(CandidatesSchema, row.candidates_json).pipe(
+              Effect.catch(() => Effect.succeed([]))
+            )
+            const match = candidateConnected(candidates, server)
+            if (match === undefined) continue
+            if (yield* settle(sql, row, "connected", match.title, at))
+              answered.push(row.tool_call_id)
+          }
+          return answered
+        })
+      )
+      .pipe(Effect.mapError(failed("Could not answer the connection offers")))
+
+  const decline: CapabilityOfferStore["Service"]["decline"] = (input) =>
+    writer
+      .transact(
+        Effect.gen(function* () {
+          const at = yield* now
+          const rows = yield* sql<OfferRow & { readonly outcome: string | null }>`SELECT session_id,
+          tool_call_id, run_id, candidates_json, offered_at, outcome FROM capability_offers
+          WHERE session_id = ${input.sessionId} AND tool_call_id = ${input.toolCallId}`
+          const row = rows[0]
+          if (row === undefined) return CAPABILITY_OFFER_DECLINE.unknown
+          if (row.outcome !== null) return CAPABILITY_OFFER_DECLINE.alreadyAnswered
+          const candidates = yield* decodeJson(CandidatesSchema, row.candidates_json).pipe(
+            Effect.catch(() => Effect.succeed([]))
+          )
+          const settled = yield* settle(sql, row, "declined", titlesOf(candidates) || "it", at)
+          return settled
+            ? CAPABILITY_OFFER_DECLINE.declined
+            : CAPABILITY_OFFER_DECLINE.alreadyAnswered
+        })
+      )
+      .pipe(Effect.mapError(failed("Could not decline the connection offer")))
+
+  const list: CapabilityOfferStore["Service"]["list"] = (sessionId) =>
+    writer
+      .run(
+        sql<{
+          readonly tool_call_id: string
+          readonly outcome: "connected" | "declined" | "expired" | null
+          readonly offered_at: string
+        }>`SELECT tool_call_id, outcome, offered_at FROM capability_offers
+        WHERE session_id = ${sessionId} ORDER BY offered_at`
+      )
+      .pipe(
+        Effect.map((rows) =>
+          rows.map((row) => ({
+            toolCallId: row.tool_call_id,
+            outcome: row.outcome,
+            offeredAt: row.offered_at
+          }))
+        ),
+        Effect.mapError(failed("Could not read the connection offers"))
+      )
+
+  return { record, connected, decline, list }
+}
+
+export const OFFER_EXPIRY_HOURS = 48
+
+export const OFFER_LATER_HOURS = 24
+
+export const citedTurnFinished = (runStatuses: ReadonlyArray<string>): boolean =>
+  runStatuses.length > 0 && !runStatuses.some(isActiveRunStatus)
+
+export const UNFINISHED_TURN =
+  "That chat turn has not finished, or is not a turn of one of your chats; wait for its outcome and review again"
+
+const anchors = (kind: TaskSourceRecord["kind"]): boolean => {
+  switch (kind) {
+    case SOURCE_KIND.chat:
+    case SOURCE_KIND.task:
+    case SOURCE_KIND.connection_item:
+      return true
+    case SOURCE_KIND.memory:
+    case SOURCE_KIND.space:
+      return false
+  }
+}
+
+export const OFFER_NEEDS_ANCHOR =
+  "A Memory page is background, not a reason to offer a Task. Cite the chat turn or the mail item that asks for this outcome (a Task's worker may cite its own Task); if none does, offer nothing."
+
+export const offerAnchorRefusal = (
+  sources: ReadonlyArray<{ readonly kind: TaskSourceRecord["kind"] }>
+): string | undefined =>
+  sources.some((source) => anchors(source.kind)) ? undefined : OFFER_NEEDS_ANCHOR
+
+export const storedOfferStands = (
+  stored: Pick<ProposalRow, "status" | "evidence_revision_key" | "candidate_hash"> & {
+    readonly retired_evidence_key: string | null
+  },
+  call: { readonly evidenceKey: string; readonly candidateHash: string }
+): boolean => {
+  switch (stored.status) {
+    case TASK_PROPOSAL_STATUS.accepted:
+    case TASK_PROPOSAL_STATUS.rejected:
+    case TASK_PROPOSAL_STATUS.expired:
+      return true
+    case TASK_PROPOSAL_STATUS.retired:
+      return (
+        stored.evidence_revision_key === call.evidenceKey ||
+        stored.retired_evidence_key === call.evidenceKey
+      )
+    case TASK_PROPOSAL_STATUS.offered:
+      return stored.candidate_hash === call.candidateHash
+    case TASK_PROPOSAL_STATUS.held:
+      return false
+  }
+}
+
+export const defaultModeSql = (sql: SqlClient.SqlClient): DefaultApprovalModeStatement<Row> =>
+  sql`COALESCE((SELECT default_mode FROM permission_settings WHERE singleton_id = 1),
+    ${DEFAULT_APPROVAL_MODE})`
+
+export const readDefaultApprovalMode = Effect.fn("DefaultApprovalMode.read")(function* (
+  sql: SqlClient.SqlClient
+) {
+  const rows = yield* sql<{ readonly mode: string }>`SELECT ${defaultModeSql(sql)} AS mode`
+  return yield* Schema.decodeUnknownEffect(ApprovalModeSchema)(rows[0]?.mode)
+})
+
+export const writeDefaultApprovalMode = (
+  sql: SqlClient.SqlClient,
+  mode: ApprovalMode
+): DefaultApprovalModeStatement<Row> =>
+  sql`INSERT INTO permission_settings (singleton_id, default_mode) VALUES (1, ${mode})
+    ON CONFLICT (singleton_id) DO UPDATE SET default_mode = excluded.default_mode`
 
 interface RuleRow {
   readonly rule_id: string
@@ -112,7 +414,7 @@ const ruleFromRow = Effect.fn("SqlitePermissionRules.fromRow")(function* (row: R
 const decodeRuleList = (
   row: Pick<RuleRow, "list_kind" | "space_id" | "automation_id">,
   corrupt: (cause: unknown) => PermissionRulesError
-): Effect.Effect<RuleList, PermissionRulesError> => {
+) => {
   switch (row.list_kind) {
     case PERMISSION_RULE_LIST.global:
       return Effect.succeed({ kind: PERMISSION_RULE_LIST.global })
@@ -239,7 +541,7 @@ export const saveRuleInTransaction = Effect.fn("SqlitePermissionRules.saveInTran
   (effect) => effect.pipe(Effect.mapError(storage("save", "Could not save the permission rule")))
 )
 
-export const saveWordsInTransaction = Effect.fn("SqlitePermissionRules.saveWordsInTransaction")(
+const saveWordsInTransaction = Effect.fn("SqlitePermissionRules.saveWordsInTransaction")(
   function* (sql: SqlClient.SqlClient, input: WordsInput) {
     if (input.replaces.kind === WORDS_RULE_REPLACES.rule) {
       const replaced = yield* sql<{
@@ -281,7 +583,7 @@ export const saveWordsInTransaction = Effect.fn("SqlitePermissionRules.saveWords
   (effect) => effect.pipe(Effect.mapError(storage("save", "Could not save the rule")))
 )
 
-export const changeRuleInTransaction = Effect.fn("SqlitePermissionRules.changeInTransaction")(
+const changeRuleInTransaction = Effect.fn("SqlitePermissionRules.changeInTransaction")(
   function* (
     sql: SqlClient.SqlClient,
     input: {
@@ -456,3 +758,252 @@ export const makePermissionRules = ({
 
   return PermissionRules.of({ list, inLists, save, saveWords, change })
 }
+
+const OfferChoicesSchema = Schema.Array(OfferChoiceSchema)
+
+const StoredPermissionOfferSchema = Schema.Struct({
+  session_id: Schema.NonEmptyString,
+  tool_name: Schema.NullOr(Schema.String),
+  server_name: Schema.NullOr(Schema.String),
+  change: PermissionChangeSchema,
+  source_kind: Schema.Literals(Object.values(OFFER_SOURCE)),
+  source_message_id: Schema.NullOr(Schema.String),
+  choices: OfferChoicesSchema,
+  decision: Schema.NullOr(
+    Schema.Literals(["chat", "space", "automation", "system", "everywhere", "no"] as const)
+  ),
+  settled_at: Schema.NullOr(Schema.String)
+})
+
+const deliveredSql = (sql: SqlClient.SqlClient, message: Statement.Fragment) =>
+  sql`(${message}.role = ${ROLE.interaction}
+    AND json_extract(${message}.message_json, '$.from.source') IN ('agent', 'workflow', 'tool')
+    AND json_extract(${message}.message_json, '$.from_chat') IS NULL
+    AND json_extract(${message}.message_json, '$.sent_from') IS NULL)`
+
+export const ownMessageThisTurn = (
+  sql: SqlClient.SqlClient,
+  runId: string
+): Effect.Effect<string | undefined, WorkStoreError, never> =>
+  Effect.gen(function* () {
+    const inTurn = yield* sql<{ readonly message_id: string }>`
+      SELECT message.message_id FROM chat_runs AS run
+      JOIN session_messages AS turn ON turn.session_id = run.session_id
+        AND turn.message_id = json_extract(run.metadata_json, '$.turn_id')
+      JOIN session_messages AS message ON message.session_id = run.session_id
+        AND message.seq >= turn.seq
+      WHERE run.run_id = ${runId} AND ${ownerWordsSql(sql, sql`message`)}
+      ORDER BY message.seq DESC LIMIT 1
+    `
+    if (inTurn[0] !== undefined) return inTurn[0].message_id
+    const delivered = yield* sql<{ readonly message_id: string }>`
+      SELECT message.message_id FROM chat_runs AS run
+      JOIN session_messages AS turn ON turn.session_id = run.session_id
+        AND turn.message_id = json_extract(run.metadata_json, '$.turn_id')
+      JOIN session_messages AS message ON message.session_id = run.session_id
+        AND message.seq < turn.seq
+      WHERE run.run_id = ${runId}
+        AND json_extract(run.metadata_json, '$.run_context.origin.kind') = 'chat'
+        AND json_extract(run.metadata_json, '$.run_context.origin.session_id') = run.session_id
+        AND ${deliveredSql(sql, sql`turn`)}
+        AND ${ownerWordsSql(sql, sql`message`)}
+        AND NOT EXISTS (
+          SELECT 1 FROM session_messages AS between_
+          WHERE between_.session_id = run.session_id
+            AND between_.role IN (${ROLE.user}, ${ROLE.interaction})
+            AND between_.seq > message.seq AND between_.seq <= turn.seq
+            AND NOT ${deliveredSql(sql, sql`between_`)}
+        )
+      ORDER BY message.seq DESC LIMIT 1
+    `
+    return delivered[0]?.message_id
+  }).pipe(
+    Effect.mapError((cause) => workError("storage", "Could not read the person's message", cause))
+  )
+
+export const recordPermissionOfferInTransaction = Effect.fn("PermissionOffer.record")(
+  function* (options: {
+    readonly sql: SqlClient.SqlClient
+    readonly questionId: string
+    readonly runId: string
+    readonly offer: PermissionOfferRecord
+  }) {
+    const { sql, offer } = options
+    const runs = yield* sql<{ readonly session_id: string }>`
+      SELECT session_id FROM chat_runs WHERE run_id = ${options.runId}
+    `.pipe(Effect.mapError((cause) => workError("storage", "Could not read the asking Run", cause)))
+    const sessionId = runs[0]?.session_id
+    if (sessionId === undefined) return yield* workError("not_found", "The asking Run is gone")
+    const messageId =
+      offer.source.kind === OFFER_SOURCE.message
+        ? yield* ownMessageThisTurn(sql, options.runId)
+        : undefined
+    if (offer.source.kind === OFFER_SOURCE.message && messageId === undefined)
+      return yield* workError(
+        "invalid",
+        "A permission is offered only after the person's own message in this turn"
+      )
+    const toolName =
+      offer.change.kind === PERMISSION_CHANGE.tool || offer.change.kind === PERMISSION_CHANGE.site
+        ? offer.change.tool
+        : null
+    yield* sql`UPDATE run_questions
+      SET permission_offer_json = json_object(
+        'session_id', ${sessionId},
+        'tool_name', ${toolName},
+        'server_name', ${offer.serverName},
+        'change', json(${changeJson(offer.change)}),
+        'source_kind', ${offer.source.kind},
+        'source_message_id', ${messageId ?? null},
+        'choices', json(${JSON.stringify(offer.choices)}),
+        'decision', NULL,
+        'settled_at', NULL
+      )
+      WHERE question_id = ${options.questionId}`.pipe(
+      Effect.mapError((cause) => workError("storage", "Could not record the offer", cause))
+    )
+  }
+)
+
+export const offerAnswerMisfit = (answer: StoredResolveAnswer): string | undefined =>
+  answer.kind === RUN_QUESTION_ANSWER.choice || answer.kind === RUN_QUESTION_ANSWER.dismiss
+    ? undefined
+    : "A permission offer takes one of its choices, or Not now"
+
+const fail = (message: string) => (cause: unknown) => workError("storage", message, cause)
+
+export const settlePermissionOfferInTransaction = Effect.fn("PermissionOffer.settle")(
+  function* (options: {
+    readonly sql: SqlClient.SqlClient
+    readonly questionId: string
+    readonly answer: StoredResolveAnswer
+    readonly now: string
+  }) {
+    const { sql, now } = options
+    const rows = yield* sql<{ readonly permission_offer_json: string }>`
+      SELECT permission_offer_json
+      FROM run_questions
+      WHERE question_id = ${options.questionId}
+        AND permission_offer_json IS NOT NULL
+        AND json_extract(permission_offer_json, '$.decision') IS NULL`.pipe(
+      Effect.mapError(fail("Could not read the offer"))
+    )
+    const raw = rows[0]
+    if (raw === undefined) return
+    const offer = yield* decodeJson(StoredPermissionOfferSchema, raw.permission_offer_json).pipe(
+      Effect.mapError((cause) => workError("storage", "Stored offer is corrupt", cause))
+    )
+    const answer = options.answer
+    const chosen =
+      answer.kind === RUN_QUESTION_ANSWER.choice
+        ? offer.choices.find((choice) => choice.id === answer.choice_id)
+        : undefined
+    if (answer.kind === RUN_QUESTION_ANSWER.choice && chosen === undefined)
+      return yield* workError("invalid", "That scope was not offered")
+    if (chosen !== undefined)
+      yield* saveChange({
+        sql,
+        change: offer.change,
+        chosen,
+        questionId: options.questionId,
+        serverName: offer.server_name
+      })
+    yield* sql`UPDATE run_questions
+      SET permission_offer_json = json_set(
+        permission_offer_json,
+        '$.decision', ${chosen?.id ?? "no"},
+        '$.settled_at', ${now}
+      )
+      WHERE question_id = ${options.questionId}`.pipe(
+      Effect.mapError(fail("Could not settle the offer"))
+    )
+  }
+)
+
+const saveChange = Effect.fn("PermissionOffer.saveChange")(function* (input: {
+  readonly sql: SqlClient.SqlClient
+  readonly change: PermissionChange
+  readonly chosen: OfferChoice
+  readonly questionId: string
+  readonly serverName: string | null
+}) {
+  const { sql, change, chosen } = input
+  const source = { kind: "offer", questionId: input.questionId } as const
+  if (change.kind === PERMISSION_CHANGE.mode) {
+    if (chosen.principal?.startsWith("chat:") !== true) return
+    const sessionId = chosen.principal.slice("chat:".length)
+    yield* sql`UPDATE sessions
+      SET metadata = json_set(COALESCE(metadata, '{}'), '$.approval_mode', ${change.mode})
+      WHERE session_id = ${sessionId}`.pipe(
+      Effect.mapError(fail("Could not change the chat's approval mode"))
+    )
+    return
+  }
+  const list = offerChoiceList(chosen)
+  if (list === undefined) return
+  if (change.kind === PERMISSION_CHANGE.rule) {
+    yield* changeRuleInTransaction(sql, {
+      ruleId: change.ruleId,
+      decision: change.decision,
+      source,
+      list
+    }).pipe(
+      Effect.mapError((cause) =>
+        cause.reason === STORE_REASON.not_found
+          ? workError("not_found", "That rule is gone. Nothing changed.", cause)
+          : workError("storage", "Could not change the permission", cause)
+      )
+    )
+    return
+  }
+  if (
+    change.kind === PERMISSION_CHANGE.path &&
+    change.decision === PERMISSION_RULE_DECISION.never
+  ) {
+    yield* settleGone(
+      saveRuleInTransaction(sql, {
+        subject: { kind: "path", path: change.path, access: change.access },
+        list,
+        decision: "never",
+        source
+      })
+    )
+    return
+  }
+  if (change.kind === PERMISSION_CHANGE.words) {
+    yield* settleGone(
+      saveWordsInTransaction(sql, {
+        text: change.text,
+        list,
+        decision: change.decision,
+        rules: change.rules ?? [],
+        source,
+        replaces: { kind: WORDS_RULE_REPLACES.nothing }
+      })
+    )
+    return
+  }
+  const subjects = allowSubjects(change, input.serverName)
+  if (subjects !== undefined) {
+    yield* settleGone(saveAllowsInTransaction(sql, { subjects, list, source }))
+    return
+  }
+  if (change.kind !== PERMISSION_CHANGE.tool) return
+  yield* settleGone(
+    saveRuleInTransaction(sql, {
+      subject: { kind: "tool", tool: change.tool, server: input.serverName },
+      list,
+      decision: ruleOfSetting(change.decision),
+      source
+    })
+  )
+})
+
+const settleGone = <A, R>(save: Effect.Effect<A, PermissionRulesError, R>) =>
+  save.pipe(
+    Effect.catchIf(
+      (cause) => cause.reason === STORE_REASON.not_found,
+      () => Effect.void
+    ),
+    Effect.mapError(fail("Could not save the permission"))
+  )

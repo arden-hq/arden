@@ -5,7 +5,7 @@ import { expect, it } from "vitest"
 import type { EndedAutomationRun } from "../src/persistence/sqlite/automation-run-outcome.js"
 import { recentNotices } from "../src/persistence/sqlite/notices.js"
 import { reconcileEndings, recordEnding } from "../src/persistence/sqlite/run-ending.js"
-import { recordTell } from "../src/persistence/sqlite/run-tell.js"
+import { recordTell } from "../src/persistence/sqlite/work-page.js"
 import { TELL_LIMIT } from "../src/persistence/work/store.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 

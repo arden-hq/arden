@@ -92,7 +92,7 @@ export const makeWriter = (options: {
   const withDeliveryScheduler = Effect.fn("SqliteWriter.withDeliveryScheduler")(function* <A, E>(
     run: <B, F>(operation: Effect.Effect<B, F>) => Effect.Effect<B, F>,
     operation: Effect.Effect<A, E>
-  ): Effect.fn.Return<A, E> {
+  ) {
     const scheduler = yield* DeliveryScheduler
     return yield* run(
       isDefaultDeliveryScheduler(scheduler)

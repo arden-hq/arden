@@ -12,7 +12,7 @@ import type { StoredProcedure } from "../browser-procedures/model.js"
 export const statusSqlList = (statuses: ReadonlyArray<string>): string =>
   `(${statuses.map((status) => `'${status}'`).join(", ")})`
 
-const statusList = (statuses: ReadonlyArray<string>): Statement.Fragment =>
+const statusList = (statuses: ReadonlyArray<string>) =>
   Statement.fragment([Statement.literal(statusSqlList(statuses))])
 
 export const activeRunStatusList = statusList(ACTIVE_RUN_STATUSES)

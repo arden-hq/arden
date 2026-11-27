@@ -72,7 +72,7 @@ export const CriterionEvidenceSchema = Schema.Struct({
   evidence: RecordedEvidenceSchema,
   recorded_at: Schema.String
 })
-export type CriterionEvidence = typeof CriterionEvidenceSchema.Type
+type CriterionEvidence = typeof CriterionEvidenceSchema.Type
 
 export type ContractLine =
   | (ContractLineBase & { readonly kind: "rule" })

@@ -17,7 +17,7 @@ import { iso } from "../../runtime/clock.js"
 import { makeSettingsDocument } from "./settings-document.js"
 import { modelTurnRunStatusList } from "./status-sets.js"
 import { recentNotices } from "./notices.js"
-import { ownerPresentSql } from "./owner-presence.js"
+import { ownerPresentSql } from "./owner-update.js"
 import type { Statement } from "effect/unstable/sql/Statement"
 
 interface DeviceRow {

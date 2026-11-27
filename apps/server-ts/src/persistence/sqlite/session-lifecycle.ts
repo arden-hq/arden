@@ -1,25 +1,93 @@
-import { captureMutationVersions } from "./mutation-links.js"
-import type { MutationOperationIdentity } from "../tools/mutation-receipt.js"
+import type { Row } from "effect/unstable/sql/SqlConnection"
+import type { Statement } from "effect/unstable/sql/Statement"
 import { DateTime, Effect, Schema } from "effect"
-import { SqlClient } from "effect/unstable/sql"
 import { IsoDateTimeStringSchema } from "@arden-hq/protocol/effect/common"
-import {
-  SessionStoreError,
-  type CreatedSession,
-  type NewSession,
-  type OwnChatMove,
-  type SessionStore
-} from "../sessions/store.js"
+import { SqlClient } from "effect/unstable/sql"
+
+import type { MutationOperationIdentity } from "../tools/mutation-receipt.js"
 import { SessionLifecycleEvents } from "../sessions/events.js"
-import { friendlySessionRef } from "../public-ref.js"
-import { nextId } from "./deps.js"
-import { insertSession } from "./session-insert.js"
-import type { PersistenceDeps } from "./deps.js"
-import { storeError, sessionIdSchema, sessionNameSchema } from "./session-rows.js"
-import { CONVERSATION_MOVE, moveConversationInTransaction } from "./session-space-move.js"
-import { sessionOriginQuery } from "./session-origin.js"
-import { mainSpaceId } from "./main-space.js"
 import { SpaceId } from "../space-job-id.js"
+import { captureMutationVersions } from "./mutation-links.js"
+import {
+  chatHasActiveWork,
+  CONVERSATION_MOVE,
+  moveConversationInTransaction
+} from "./session-archive.js"
+import { friendlySessionRef } from "../public-ref.js"
+import {
+  insertSession,
+  sessionIdSchema,
+  sessionNameSchema,
+  sessionOriginQuery,
+  storeError
+} from "./session-rows.js"
+import { mainSpaceId, mainSpaceIdSql } from "./space-row.js"
+import { nextId, type PersistenceDeps } from "./deps.js"
+import {
+  type NewSession,
+  onboardingClientId,
+  type SessionStore,
+  SessionStoreError
+} from "../sessions/store.js"
+import { userChatSql } from "./chat-ownership.js"
+
+export const onboardingRefusal = Effect.fn("Onboarding.refusal")(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string
+) {
+  const rows = yield* sql<{ readonly eligible: number; readonly busy: number }>`
+    SELECT ${userChatSql("session")} AND session.parent_session_id IS NULL
+        AND session.space_id = ${mainSpaceIdSql(sql)}
+        AND json_type(session.metadata, '$.capture') IS NULL AS eligible,
+      ${chatHasActiveWork(sql, sql`session`)} AS busy
+    FROM sessions AS session WHERE session.session_id = ${sessionId}`
+  const row = rows[0]
+  if (row?.eligible !== 1) return "Getting started runs only in an ordinary chat in the Main Space"
+  if (row.busy === 1) return "This chat is busy; try again once it is idle"
+  return undefined
+})
+
+export const markOnboarding = (
+  sql: SqlClient.SqlClient,
+  sessionId: string,
+  at: string
+): Statement<Row> =>
+  sql`UPDATE sessions SET metadata = json_set(COALESCE(metadata, '{}'), '$.onboarding',
+      json_object('at', ${at}))
+    WHERE session_id = ${sessionId} AND json_type(metadata, '$.onboarding') IS NULL`
+
+export const makeSessionOnboarding = ({
+  writer,
+  reader
+}: Pick<PersistenceDeps, "writer" | "reader">): Pick<
+  SessionStore["Service"],
+  "onboardingKickedOff" | "finishOnboarding"
+> => ({
+  onboardingKickedOff: (sessionId) =>
+    reader<{ readonly kicked_off: number }>`SELECT EXISTS (SELECT 1 FROM chat_idempotency_keys
+        WHERE session_id = ${sessionId} AND client_id = ${onboardingClientId(sessionId)})
+      AS kicked_off`.pipe(
+      Effect.map((rows) => rows[0]?.kicked_off === 1),
+      Effect.mapError((cause) =>
+        storeError("onboarding", "storage", "Could not read Getting started", sessionId, cause)
+      )
+    ),
+  finishOnboarding: Effect.fn("SqliteSessionStore.finishOnboarding")(function* (sessionId: string) {
+    const updated = yield* writer
+      .transact(
+        writer.sql<{ readonly session_id: string }>`
+          UPDATE sessions SET metadata = json_remove(metadata, '$.onboarding')
+          WHERE session_id = ${sessionId} AND json_type(metadata, '$.onboarding') IS NOT NULL
+          RETURNING session_id`
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          storeError("onboarding", "storage", "Could not end Getting started", sessionId, cause)
+        )
+      )
+    return updated.length > 0
+  })
+})
 
 const SessionCreateRowSchema = Schema.Struct({
   session_id: Schema.NonEmptyString,
@@ -36,7 +104,7 @@ type SessionCreateRow = (typeof SessionCreateRowSchema)["Encoded"]
 
 const createdSession = Effect.fn("SqliteSessionStore.createdSession")(function* (
   raw: SessionCreateRow
-): Effect.fn.Return<CreatedSession, SessionStoreError> {
+) {
   const row = yield* Schema.decodeUnknownEffect(SessionCreateRowSchema)(raw).pipe(
     Effect.mapError((cause) =>
       storeError(
@@ -161,7 +229,7 @@ export const makeSessionLifecycle = ({
       | { readonly sessionId: string }
       | { readonly runId: string }
       | { readonly questionId: string }
-  ): Effect.fn.Return<boolean, SessionStoreError> {
+  ) {
     const query = () => {
       if ("sessionId" in target)
         return sql<{ readonly cli: number }>`
@@ -186,9 +254,7 @@ export const makeSessionLifecycle = ({
     )
     return rows[0]?.cli === 1
   })
-  const create = Effect.fn("SqliteSessionStore.create")(function* (
-    session: NewSession
-  ): Effect.fn.Return<CreatedSession, SessionStoreError> {
+  const create = Effect.fn("SqliteSessionStore.create")(function* (session: NewSession) {
     const sessionId = yield* nextId
     const now = yield* DateTime.now
     const timestamp = DateTime.formatIso(now)
@@ -221,7 +287,7 @@ export const makeSessionLifecycle = ({
     sessionId: string,
     name: string,
     mutation?: MutationOperationIdentity
-  ): Effect.fn.Return<string | undefined, SessionStoreError> {
+  ) {
     const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
       Effect.mapError((cause) =>
         storeError("rename", "invalid", "Session id must not be empty", sessionId, cause)
@@ -289,7 +355,7 @@ export const makeSessionLifecycle = ({
   const renameIfEmpty = Effect.fn("SqliteSessionStore.renameIfEmpty")(function* (
     sessionId: string,
     name: string
-  ): Effect.fn.Return<boolean, SessionStoreError> {
+  ) {
     const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
       Effect.mapError((cause) =>
         storeError("rename", "invalid", "Session id must not be empty", sessionId, cause)
@@ -343,7 +409,7 @@ export const makeSessionLifecycle = ({
   const moveToSpace = Effect.fn("SqliteSessionStore.moveToSpace")(function* (
     sessionId: string,
     spaceId: string | undefined
-  ): Effect.fn.Return<string | undefined, SessionStoreError> {
+  ) {
     const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
       Effect.mapError((cause) =>
         storeError("move", "invalid", "Session id must not be empty", sessionId, cause)
@@ -374,7 +440,7 @@ export const makeSessionLifecycle = ({
     runId: string,
     spaceId: string | undefined,
     toolCallId?: string
-  ): Effect.fn.Return<OwnChatMove | undefined, SessionStoreError> {
+  ) {
     const runs = yield* sql<{ readonly session_id: string }>`
       SELECT session_id FROM chat_runs WHERE run_id = ${runId} LIMIT 1
     `.pipe(
@@ -399,9 +465,9 @@ export const makeSessionLifecycle = ({
       case CONVERSATION_MOVE.missing:
         return undefined
       case CONVERSATION_MOVE.moved:
-        return { when: "now", spaceId: moved.spaceId, spaceName: moved.spaceName }
+        return { when: "now" as const, spaceId: moved.spaceId, spaceName: moved.spaceName }
       case CONVERSATION_MOVE.onRunEnd:
-        return { when: "run_end", spaceId: moved.spaceId, spaceName: moved.spaceName }
+        return { when: "run_end" as const, spaceId: moved.spaceId, spaceName: moved.spaceName }
     }
   })
 

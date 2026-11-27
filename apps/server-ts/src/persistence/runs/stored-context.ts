@@ -46,7 +46,6 @@ export const RunContextSchema = Schema.Struct({
 })
 
 export type RunOrigin = typeof RunOriginSchema.Type
-export type RunTaskBinding = typeof RunTaskBindingSchema.Type
 export type RunContext = typeof RunContextSchema.Type
 
 const wireRunOrigin = (origin: RunOrigin): WireRunOrigin =>

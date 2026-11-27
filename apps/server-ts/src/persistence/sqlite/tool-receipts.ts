@@ -1,37 +1,34 @@
 import { RUN_TERMINAL, type RunTerminal } from "../runs/ending.js"
 import { STORE_REASON } from "../errors.js"
 import { stripChangeEvidence } from "../tools/change-evidence.js"
-import { descendantCalls, detachedWorkflowCalls } from "./detached-workflow-calls.js"
-import { withChangeEvidence, refreshChangeEvidence } from "./change-evidence.js"
+import { descendantCalls, detachedWorkflowCalls } from "./run-cause.js"
+import { withChangeEvidence, refreshChangeEvidence } from "./mutation-links.js"
 import type { ToolResult } from "@arden-hq/loop"
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
-import type { UnitOfWork } from "../unit-of-work.js"
 import { JsonObjectSchema, type JsonObject } from "../json.js"
 import { ToolExecutionStoreError, type ToolExecutionIdentity } from "../tools/store.js"
 import { attachMutationReceipt, ensureMutationReceipt } from "../tools/mutation-receipt.js"
 import { decodeJson, encodeJson } from "./json.js"
 import {
-  type ToolOperation,
-  type ChatRunRow,
-  type UpdatedToolRow,
-  resultEquivalent,
   canonicalToolArguments,
-  toolError,
+  type ChatRunRow,
   decodeIdentity,
   decodeResult,
   decodeStoredResult,
-  requireRow
-} from "./tool-rows.js"
-import {
   loadFullResult,
+  type PersistedToolResult,
+  requireRow,
   resultDigest,
+  resultEquivalent,
   storedResultDigest,
   storedResultJson,
-  withoutChangeEvidence,
-  type PersistedToolResult,
-  type StoredToolResultError
-} from "./tool-result-storage.js"
+  type StoredToolResultError,
+  toolError,
+  type ToolOperation,
+  type UpdatedToolRow,
+  withoutChangeEvidence
+} from "./tool-rows.js"
 import type { ManagedObjectDescriptor } from "../managed-output/descriptor.js"
 import {
   answeredApprovalStatusList,
@@ -66,7 +63,7 @@ export interface SettledRunToolExecution {
   readonly confirmedOutcome: boolean
 }
 
-const withoutApprovalFact = (result: PersistedToolResult): PersistedToolResult => {
+const withoutApprovalFact = (result: PersistedToolResult) => {
   if (result.data === undefined || result.data === null || !("approval" in result.data))
     return result
   const { approval: _approval, ...data } = result.data
@@ -86,10 +83,7 @@ const storageError =
 
 export const requireRunningToolExecutionInTransaction = Effect.fn(
   "SqliteToolExecutionStore.requireRunningInTransaction"
-)(function* (
-  sql: SqlClient.SqlClient,
-  input: ToolExecutionIdentity
-): Effect.fn.Return<void, ToolExecutionStoreError> {
+)(function* (sql: SqlClient.SqlClient, input: ToolExecutionIdentity) {
   const identity = yield* decodeIdentity(input, "complete")
   const current = yield* requireRow(sql, identity, "complete")
   if (current.status !== TOOL_STATUS.running) {
@@ -107,7 +101,7 @@ export const settleToolExecutionInTransaction = Effect.fn(
   options: {
     readonly published?: ManagedObjectDescriptor | undefined
   } = {}
-): Effect.fn.Return<ToolResult, ToolExecutionStoreError> {
+) {
   const identity = yield* decodeIdentity(input, "complete")
   const result = yield* decodeResult(
     identity.changesState
@@ -222,10 +216,7 @@ export const settleToolExecutionInTransaction = Effect.fn(
 
 export const loadSettledRunToolExecutionsInTransaction = Effect.fn(
   "SqliteToolExecutionStore.loadSettledRunToolExecutionsInTransaction"
-)(function* (
-  sql: SqlClient.SqlClient,
-  runId: string
-): Effect.fn.Return<ReadonlyArray<SettledRunToolExecution>, ToolExecutionStoreError> {
+)(function* (sql: SqlClient.SqlClient, runId: string) {
   const rows = yield* sql<SettledRunToolRow>`
     SELECT call.tool_call_id, call.tool_name, call.arguments_json, call.changes_state,
            call.result_json, call.ended_at,
@@ -251,11 +242,7 @@ export const loadSettledRunToolExecutionsInTransaction = Effect.fn(
 })
 
 const decodeSettledRunToolRow = Effect.fn("SqliteToolExecutionStore.decodeSettledRunToolRow")(
-  function* (
-    sql: SqlClient.SqlClient,
-    runId: string,
-    row: SettledRunToolRow
-  ): Effect.fn.Return<SettledRunToolExecution, ToolExecutionStoreError> {
+  function* (sql: SqlClient.SqlClient, runId: string, row: SettledRunToolRow) {
     const identity = { runId, toolCallId: row.tool_call_id }
     const arguments_ = yield* decodeJson(JsonObjectSchema, row.arguments_json).pipe(
       Effect.mapError((cause) =>
@@ -312,7 +299,7 @@ export const settleUnstartedToolWorkForTerminalInTransaction = Effect.fn(
   endedAt: string,
   terminal: RunTerminal["status"],
   owner?: { readonly scriptToolCallId: string }
-): Effect.fn.Return<void, ToolExecutionStoreError, UnitOfWork> {
+) {
   const scope =
     owner === undefined
       ? sql`1 = 1`
