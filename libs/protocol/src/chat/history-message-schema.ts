@@ -286,33 +286,25 @@ export const ContextBudgetSnapshotSchema = Schema.Union([
     message_count: Schema.Int
   })
 ])
-
-export type ContextText = (typeof ContextBlockSchema.Type)["content"]
 export type HistoryContextBlock = typeof ContextBlockSchema.Type
 export type AssistantTextPhase = typeof TEXT_PHASE.commentary | typeof TEXT_PHASE.finalAnswer
 export type OutputTextPhase = typeof OutputTextPhaseSchema.Type
 export type HistoryAssistantOutputPart = typeof HistoryAssistantOutputPartSchema.Type
-export type MessageClient = typeof MessageClientSchema.Type
-export type SteerStamp = typeof SteerStampSchema.Type
 export type QuotedMessage = typeof ReplyContextSchema.Type
-export type QuestionAnswerRow = typeof QuestionAnswerRowSchema.Type
 export type SentFrom = typeof SentFromSchema.Type
 export type ForwardedFrom = typeof ForwardedFromSchema.Type
 export type FromChat = typeof FromChatSchema.Type
 export type ConnectionRow = typeof ConnectionRowSchema.Type
 export type CommunicationRow = typeof CommunicationRowSchema.Type
 export type UpdateRow = typeof UpdateRowSchema.Type
-export type AgentResultRow = typeof AgentResultRowSchema.Type
 export type AutomationRow = typeof AutomationRowSchema.Type
 export type ReasoningRow = typeof ReasoningRowSchema.Type
 export type HistoryImage = typeof HistoryImageSchema.Type
 export type ChatSentFrom = typeof ChatSentFromSchema.Type
 export type ChatCaptureVia = typeof ChatCaptureViaSchema.Type
-export type ConnectionArrivalOutcome = (typeof CONNECTION_ARRIVAL)[keyof typeof CONNECTION_ARRIVAL]
 export type ConnectionArrival = typeof ConnectionArrivalSchema.Type
 export type ContextBudgetSnapshot = typeof ContextBudgetSnapshotSchema.Type
 export type HistoryUserMessage = typeof HistoryUserMessageSchema.Type
 export type HistoryInteractionMessage = typeof HistoryInteractionMessageSchema.Type
 export type HistoryAssistantMessage = typeof HistoryAssistantMessageSchema.Type
-export type HistoryToolMessage = typeof HistoryToolMessageSchema.Type
 export type HistoryMessage = typeof HistoryMessageSchema.Type

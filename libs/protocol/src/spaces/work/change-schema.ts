@@ -154,12 +154,6 @@ export const UpdateSpaceTaskRequestSchema = Schema.Struct({
     )
   )
 })
-
-export type TaskCompletionEvidence = typeof CompletionEvidenceSchema.Type
 export type TaskStateSection = typeof TaskStateSectionSchema.Type
-export type TaskStateRecordChange = typeof TaskStateRecordChangeSchema.Type
-export type CompletionNote = typeof CompletionNoteSchema.Type
-export type BlockReason = typeof BlockReasonSchema.Type
 export type TaskBlock = typeof TaskBlockSchema.Type
 export type TaskChange = typeof TaskChangeSchema.Type
-export type UpdateSpaceTaskRequest = typeof UpdateSpaceTaskRequestSchema.Type

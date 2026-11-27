@@ -1,22 +1,11 @@
 import { Schema } from "effect"
-import { routeFor, strictDecoderFor, strictProjectedDecoderFor } from "../common/boundary.js"
+import { routeFor, strictDecoderFor } from "../common/boundary.js"
 import { encodeSegment } from "../common/routes.js"
-import {
-  GoogleClientConfiguredSchema,
-  GoogleClientReplacementSchema,
-  GoogleDesktopClientFileSchema,
-  GoogleOAuthCancelledSchema
-} from "./client.js"
+import { GoogleClientConfiguredSchema, GoogleDesktopClientFileSchema } from "./client.js"
 import {
   GoogleAccountIdSchema,
-  GoogleAccountListResponseSchema,
-  GoogleDisconnectReceiptSchema,
   GoogleGrantSchema,
-  GoogleOAuthStartResponseSchema,
   GoogleServiceIdSchema,
-  toGoogleAccountList,
-  toGoogleDisconnectReceipt,
-  toGoogleOAuthStart,
   type GoogleGrant,
   type GoogleServiceId
 } from "./schema.js"
@@ -27,31 +16,11 @@ export { GOOGLE_GRANTS, googleAccountHasGrant } from "./grants.js"
 export { currentGmailUrl, gmailThreadUrl, gmailViewUrl } from "./gmail-links.js"
 
 export const googleDecoders = {
-  cancelled: strictDecoderFor(GoogleOAuthCancelledSchema, "Invalid Google cancellation response"),
-  replacement: strictDecoderFor(
-    GoogleClientReplacementSchema,
-    "Invalid Google replacement response"
-  ),
   clientFile: strictDecoderFor(
     GoogleDesktopClientFileSchema,
     "Choose a Google Desktop app client file"
   ),
-  configured: strictDecoderFor(GoogleClientConfiguredSchema, "Invalid Google setup response"),
-  accounts: strictProjectedDecoderFor(
-    GoogleAccountListResponseSchema,
-    toGoogleAccountList,
-    "Invalid Google account list"
-  ),
-  oauth: strictProjectedDecoderFor(
-    GoogleOAuthStartResponseSchema,
-    toGoogleOAuthStart,
-    "Invalid Google OAuth response"
-  ),
-  removed: strictProjectedDecoderFor(
-    GoogleDisconnectReceiptSchema,
-    toGoogleDisconnectReceipt,
-    "Invalid Google disconnect receipt"
-  )
+  configured: strictDecoderFor(GoogleClientConfiguredSchema, "Invalid Google setup response")
 } as const
 
 const accountRoute = routeFor(

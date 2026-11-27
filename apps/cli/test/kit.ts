@@ -30,7 +30,7 @@ type CancelResponse = Awaited<ReturnType<CliClient["cancel"]>>
 
 export const cancelling = (input: CancelInput): CancelResponse => {
   if (input.runId === undefined) throw new Error("the CLI cancels by run id")
-  return { status: "cancelling", runId: input.runId, cancelRequested: true }
+  return { status: "cancelling", run_id: input.runId, cancel_requested: true, found: true }
 }
 
 export const approvalNeeded = (toolId: string, runId = "run-1"): HeadlessRunEvent => ({

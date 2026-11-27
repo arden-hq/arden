@@ -259,8 +259,8 @@ export class HeadlessClient {
       throw new HeadlessProtocolError("Arden accepted no Run for the submitted message")
     }
     return {
-      runId: receipt.run.runId,
-      sessionId: receipt.sessionId,
+      runId: receipt.run.run_id,
+      sessionId: receipt.session_id,
       clientId: prepared.clientId,
       status: receipt.status,
       delivery: receipt.delivery

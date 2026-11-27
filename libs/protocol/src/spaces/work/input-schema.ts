@@ -48,8 +48,5 @@ export const CreateLooseTaskInputSchema = Schema.Struct({
   ...newTaskInputFields,
   home: LooseTaskHomeSchema
 })
-
-export type LooseTaskHome = typeof LooseTaskHomeSchema.Type
 export type NewTaskInput = typeof NewTaskInputSchema.Type
 export type CreateChatTaskInput = typeof CreateChatTaskInputSchema.Type
-export type CreateLooseTaskInput = typeof CreateLooseTaskInputSchema.Type

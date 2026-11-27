@@ -1,6 +1,5 @@
 import { Effect, Schema } from "effect"
 import { strict } from "../common/boundary.js"
-import { withExtras } from "../common/schema.js"
 
 export const INTELLIGENCE_SETTINGS_CHANGE = {
   assistantName: "assistant_name",
@@ -52,15 +51,15 @@ export const IntelligenceSettingsSchema = Schema.Struct({
   summaryMaxTokens: SummaryMaxTokensSchema
 })
 
-export const IntelligenceSettingsResponseSchema = withExtras({
-  assistant_name: AssistantNameSchema,
-  max_agent_depth: MaxAgentDepthSchema,
-  max_concurrent_agents: MaxConcurrentAgentsSchema,
-  max_concurrent_workers: MaxConcurrentWorkersSchema,
-  compaction_threshold: CompactionThresholdSchema,
-  compaction_keep_ratio: CompactionKeepRatioSchema,
-  summary_max_tokens: SummaryMaxTokensSchema
-})
+export interface IntelligenceSettingsWire {
+  readonly assistant_name: string
+  readonly max_agent_depth: number
+  readonly max_concurrent_agents: number
+  readonly max_concurrent_workers: number
+  readonly compaction_threshold: number
+  readonly compaction_keep_ratio: number
+  readonly summary_max_tokens: number
+}
 
 const IntelligenceSettingsChangeSchema = Schema.Union([
   Schema.Struct({
@@ -136,18 +135,6 @@ export const DEFAULT_INTELLIGENCE_SETTINGS: IntelligenceSettings = Object.freeze
   compactionThreshold: 0.8,
   compactionKeepRatio: 0.2,
   summaryMaxTokens: 1_500
-})
-
-export const mapSettings = (
-  settings: typeof IntelligenceSettingsResponseSchema.Type
-): IntelligenceSettings => ({
-  assistantName: settings.assistant_name,
-  maxAgentDepth: settings.max_agent_depth,
-  maxConcurrentAgents: settings.max_concurrent_agents,
-  maxConcurrentWorkers: settings.max_concurrent_workers,
-  compactionThreshold: settings.compaction_threshold,
-  compactionKeepRatio: settings.compaction_keep_ratio,
-  summaryMaxTokens: settings.summary_max_tokens
 })
 
 export const decodeIntelligenceSettingsPatchRequestEffect = (

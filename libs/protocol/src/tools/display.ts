@@ -28,8 +28,10 @@ export const TOOL_DISPLAY_RESULT = {
   chatSent: "chat_sent",
   toolList: "tool_list"
 } as const
+export type ToolDisplayResult = (typeof TOOL_DISPLAY_RESULT)[keyof typeof TOOL_DISPLAY_RESULT]
 
 export const TOOL_DISPLAY_REFRESH = { automations: "automations", terminals: "terminals" } as const
+export type ToolDisplayRefresh = (typeof TOOL_DISPLAY_REFRESH)[keyof typeof TOOL_DISPLAY_REFRESH]
 
 export const TOOL_DISPLAY_ROW = {
   code: "code",
@@ -39,18 +41,16 @@ export const TOOL_DISPLAY_ROW = {
   report: "report",
   blocked: "blocked"
 } as const
+export type ToolDisplayRow = (typeof TOOL_DISPLAY_ROW)[keyof typeof TOOL_DISPLAY_ROW]
 
 export const TOOL_DISPLAY_TRAIL = { hidden: "hidden", plan: "plan" } as const
+export type ToolDisplayTrail = (typeof TOOL_DISPLAY_TRAIL)[keyof typeof TOOL_DISPLAY_TRAIL]
 
 export const TOOL_DISPLAY_APP = { tour: "tour" } as const
+export type ToolDisplayApp = (typeof TOOL_DISPLAY_APP)[keyof typeof TOOL_DISPLAY_APP]
 
 export type ToolDisplayMail = (typeof TOOL_DISPLAY_MAIL)[keyof typeof TOOL_DISPLAY_MAIL]
 export type ToolDisplayCard = (typeof TOOL_DISPLAY_CARD)[keyof typeof TOOL_DISPLAY_CARD]
-export type ToolDisplayResult = (typeof TOOL_DISPLAY_RESULT)[keyof typeof TOOL_DISPLAY_RESULT]
-export type ToolDisplayRefresh = (typeof TOOL_DISPLAY_REFRESH)[keyof typeof TOOL_DISPLAY_REFRESH]
-export type ToolDisplayRow = (typeof TOOL_DISPLAY_ROW)[keyof typeof TOOL_DISPLAY_ROW]
-export type ToolDisplayTrail = (typeof TOOL_DISPLAY_TRAIL)[keyof typeof TOOL_DISPLAY_TRAIL]
-export type ToolDisplayApp = (typeof TOOL_DISPLAY_APP)[keyof typeof TOOL_DISPLAY_APP]
 
 export const TOOL_DISPLAY_FACTS = {
   mail: Object.values(TOOL_DISPLAY_MAIL),

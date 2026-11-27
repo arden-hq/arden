@@ -46,7 +46,7 @@ const DISK_HEADROOM_BYTES = 1024 * 1024 * 1024
 const INSTALLED_MARKER = "installed.json"
 
 type Live =
-  | { readonly state: "downloading"; readonly receivedBytes: number; readonly totalBytes: number }
+  | { readonly state: "downloading"; readonly received_bytes: number; readonly total_bytes: number }
   | Extract<LocalModelInstall, { state: "failed" | "no_space" }>
 
 const totalBytesOf = (manifest: ModelManifest) =>
@@ -223,8 +223,8 @@ export const localModelsLayer = (options: {
           ? ({ state: "absent" } as const)
           : ({
               state: "stopped",
-              receivedBytes: received,
-              totalBytes: totalBytesOf(manifest)
+              received_bytes: received,
+              total_bytes: totalBytesOf(manifest)
             } as const)
       })
 
@@ -238,9 +238,9 @@ export const localModelsLayer = (options: {
                 kind: manifest.kind,
                 name: manifest.name,
                 license: manifest.license.name,
-                licenseUrl: manifest.license.url,
+                license_url: manifest.license.url,
                 input: manifest.input,
-                totalBytes: totalBytesOf(manifest),
+                total_bytes: totalBytesOf(manifest),
                 install
               }))
             )
@@ -249,7 +249,7 @@ export const localModelsLayer = (options: {
         const free = yield* freeBytesAt(options.root)
         return {
           models,
-          freeSpace:
+          free_space:
             free === undefined
               ? { kind: "unmeasured" as const }
               : { kind: "measured" as const, bytes: free },
@@ -289,15 +289,15 @@ export const localModelsLayer = (options: {
         if (noSpace) {
           live.set(manifest.id, {
             state: "no_space",
-            neededBytes: totalBytes - receivedBytes + DISK_HEADROOM_BYTES,
-            freeBytes: (yield* freeBytesAt(options.root)) ?? 0
+            needed_bytes: totalBytes - receivedBytes + DISK_HEADROOM_BYTES,
+            free_bytes: (yield* freeBytesAt(options.root)) ?? 0
           })
         } else {
           live.set(manifest.id, {
             state: "failed",
             reason: failureReason(error.reason),
-            receivedBytes,
-            totalBytes
+            received_bytes: receivedBytes,
+            total_bytes: totalBytes
           })
         }
         if (noSpace || failureReason(error.reason) !== LOCAL_MODEL_INSTALL_REASON.network)
@@ -309,11 +309,15 @@ export const localModelsLayer = (options: {
         const totalBytes = totalBytesOf(manifest)
         live.set(manifest.id, {
           state: "downloading",
-          receivedBytes: yield* bytesOnDisk(manifest, options.root),
-          totalBytes
+          received_bytes: yield* bytesOnDisk(manifest, options.root),
+          total_bytes: totalBytes
         })
         yield* installModel(manifest, options.root, (receivedBytes) =>
-          live.set(manifest.id, { state: "downloading", receivedBytes, totalBytes })
+          live.set(manifest.id, {
+            state: "downloading",
+            received_bytes: receivedBytes,
+            total_bytes: totalBytes
+          })
         ).pipe(
           Effect.matchEffect({
             onSuccess: () => markInstalled(manifest),
@@ -331,16 +335,16 @@ export const localModelsLayer = (options: {
         if (free !== undefined && free < neededBytes + DISK_HEADROOM_BYTES) {
           live.set(manifest.id, {
             state: "no_space",
-            neededBytes: neededBytes + DISK_HEADROOM_BYTES,
-            freeBytes: free
+            needed_bytes: neededBytes + DISK_HEADROOM_BYTES,
+            free_bytes: free
           })
           return
         }
         yield* writeResume((ids) => ids.add(manifest.id))
         live.set(manifest.id, {
           state: "downloading",
-          receivedBytes: totalBytesOf(manifest) - neededBytes,
-          totalBytes: totalBytesOf(manifest)
+          received_bytes: totalBytesOf(manifest) - neededBytes,
+          total_bytes: totalBytesOf(manifest)
         })
         yield* FiberMap.run(downloads, manifest.id, { onlyIfMissing: true })(download(manifest))
       })

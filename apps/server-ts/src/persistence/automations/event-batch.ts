@@ -1,6 +1,7 @@
 import type { JsonValue } from "@arden-hq/protocol"
-import { AUTOMATION_EVENT_TYPE, isItemEventType } from "@arden-hq/protocol/automations"
+import { AUTOMATION_EVENT_TYPE } from "@arden-hq/protocol/automations"
 import { Predicate } from "effect"
+import { isItemEventType } from "./model.js"
 
 export const KEPT_EVENTS = 50
 export const EVENTS_PER_SOURCE = 128

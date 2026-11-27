@@ -3,12 +3,12 @@ import { NonNegativeIntSchema, withExtras } from "../common/schema.js"
 import { APPROVAL_MODES } from "../permissions/modes.js"
 import { AUTOMATION_RUN_STATUS } from "./outcome.js"
 import {
-  AutomationConditionOperatorSchema,
   AutomationTriggerInputSchema,
   AutomationTriggerSpecInputSchema,
-  AutomationTriggerSpecSchema
+  AutomationTriggerSpecSchema,
+  type AutomationConditionOperator
 } from "./trigger-schema.js"
-import { AUTOMATION_EVENT_TYPE } from "./triggers.js"
+import type { AutomationEventType } from "./triggers.js"
 
 export const AUTOMATION_HISTORY = { fresh: "fresh", chat: "chat" } as const
 export const AUTOMATION_CHAT_CHOICE = { own: "own", yours: "yours" } as const
@@ -23,14 +23,6 @@ const TrimmedTextSchema = Schema.Trim.check(Schema.isMinLength(1))
 const DescriptionSchema = TrimmedTextSchema.check(Schema.isMaxLength(220))
 export const AutomationTextSchema = TrimmedTextSchema
 export const AutomationDescriptionTextSchema = DescriptionSchema
-const AutomationEventTypeSchema = Schema.Literals(Object.values(AUTOMATION_EVENT_TYPE))
-
-const SettableAutomationToolScopeSchema = Schema.Literals([
-  "read_only",
-  "reports",
-  "browser",
-  "all"
-] as const)
 
 export const AutomationToolScopeSchema = Schema.Literals([
   "read_only",
@@ -131,51 +123,37 @@ export const ResetAutomationSettingInputSchema = Schema.Struct({
   setting: SystemAutomationSettingSchema
 })
 
-const AutomationCatalogFieldTypeSchema = Schema.Literals([
-  "int",
-  "float",
-  "str",
-  "bool",
-  "list"
-] as const)
+export interface AutomationEventCatalogField {
+  readonly field: string
+  readonly label: string
+  readonly hint: string
+  readonly type: "int" | "float" | "str" | "bool" | "list"
+  readonly operators: ReadonlyArray<AutomationConditionOperator>
+}
 
-const AutomationEventCatalogFieldSchema = withExtras({
-  field: Schema.NonEmptyString,
-  label: Schema.NonEmptyString,
-  hint: Schema.String,
-  type: AutomationCatalogFieldTypeSchema,
-  operators: Schema.Array(AutomationConditionOperatorSchema)
-})
+export interface AutomationEventCatalogEntry {
+  readonly event_type: AutomationEventType
+  readonly label: string
+  readonly fields: ReadonlyArray<AutomationEventCatalogField>
+}
 
-const AutomationEventCatalogEntrySchema = withExtras({
-  event_type: AutomationEventTypeSchema,
-  label: Schema.NonEmptyString,
-  fields: Schema.Array(AutomationEventCatalogFieldSchema)
-})
+export interface ToggleAutomationResponse {
+  readonly enabled: boolean
+}
 
-export const AutomationEventCatalogResponseSchema = withExtras({
-  events: Schema.Array(AutomationEventCatalogEntrySchema)
-})
+export interface RunAutomationResponse {
+  readonly status: "started"
+}
 
-export const ToggleAutomationResponseSchema = withExtras({ enabled: Schema.Boolean })
-export const RunAutomationResponseSchema = withExtras({ status: Schema.Literal("started") })
-export const DeleteAutomationResponseSchema = withExtras({ status: Schema.Literal("deleted") })
+export interface DeleteAutomationResponse {
+  readonly status: "deleted"
+}
 
-export type SettableAutomationToolScope = typeof SettableAutomationToolScopeSchema.Type
 export type AutomationToolScope = typeof AutomationToolScopeSchema.Type
 export type AutomationHistory = typeof AutomationHistorySchema.Type
 export type AutomationChatChoice = typeof AutomationChatChoiceSchema.Type
-export type AutomationDescriptionInput = typeof AutomationDescriptionInputSchema.Type
 export type CreateAutomationInput = typeof CreateAutomationInputSchema.Type
 export type AutomationChange = typeof AutomationChangeSchema.Type
 export type UpdateAutomationInput = typeof UpdateAutomationInputSchema.Type
 export type SystemAutomationSetting = typeof SystemAutomationSettingSchema.Type
 export type SystemAutomationSettings = typeof SystemAutomationSettingsSchema.Type
-export type ResetAutomationSettingInput = typeof ResetAutomationSettingInputSchema.Type
-export type AutomationCatalogFieldType = typeof AutomationCatalogFieldTypeSchema.Type
-export type AutomationEventCatalogField = typeof AutomationEventCatalogFieldSchema.Type
-export type AutomationEventCatalogEntry = typeof AutomationEventCatalogEntrySchema.Type
-export type AutomationEventCatalogResponse = typeof AutomationEventCatalogResponseSchema.Type
-export type ToggleAutomationResponse = typeof ToggleAutomationResponseSchema.Type
-export type RunAutomationResponse = typeof RunAutomationResponseSchema.Type
-export type DeleteAutomationResponse = typeof DeleteAutomationResponseSchema.Type

@@ -1,11 +1,6 @@
 import { Effect, Schema, SchemaTransformation } from "effect"
 import { strict } from "../../common/boundary.js"
-import {
-  IsoDateTimeStringSchema,
-  NonNegativeIntSchema,
-  PositiveIntSchema,
-  withExtras
-} from "../../common/schema.js"
+import { IsoDateTimeStringSchema, withExtras } from "../../common/schema.js"
 import { checkRunApprovalConnection, runApprovalFields } from "../../runs/approval-schema.js"
 import { WikiPageIdSchema } from "../../wiki/schema/shared.js"
 
@@ -268,354 +263,295 @@ export const SpaceTaskSourceSchema = Schema.Union([
   })
 ]).pipe(Schema.toTaggedUnion("kind"))
 
-const SpaceTaskEvidenceSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal(EVIDENCE_KIND.tool_call),
-    tool_call_id: NonEmptyStringSchema,
-    tool_name: NonEmptyStringSchema,
-    exit: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal(TOOL_EXIT.unknown) }),
-      Schema.Struct({ kind: Schema.Literal(TOOL_EXIT.exited), code: Schema.Int })
-    ]).pipe(Schema.toTaggedUnion("kind"))
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(EVIDENCE_KIND.file),
-    path: NonEmptyStringSchema,
-    size: NonNegativeIntSchema,
-    modified_at: Schema.String
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(EVIDENCE_KIND.attachment),
-    attachment_id: PositiveIntSchema,
-    name: NonEmptyStringSchema
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(EVIDENCE_KIND.url),
-    url: NonEmptyStringSchema,
-    tool_call_id: NonEmptyStringSchema
-  })
-]).pipe(Schema.toTaggedUnion("kind"))
+export type SpaceTaskEvidence =
+  | {
+      readonly kind: typeof EVIDENCE_KIND.tool_call
+      readonly tool_call_id: string
+      readonly tool_name: string
+      readonly exit:
+        | { readonly kind: typeof TOOL_EXIT.unknown }
+        | { readonly kind: typeof TOOL_EXIT.exited; readonly code: number }
+    }
+  | {
+      readonly kind: typeof EVIDENCE_KIND.file
+      readonly path: string
+      readonly size: number
+      readonly modified_at: string
+    }
+  | {
+      readonly kind: typeof EVIDENCE_KIND.attachment
+      readonly attachment_id: number
+      readonly name: string
+    }
+  | {
+      readonly kind: typeof EVIDENCE_KIND.url
+      readonly url: string
+      readonly tool_call_id: string
+    }
 
-const SpaceTaskContractLineSchema = Schema.Union([
-  Schema.Struct({
-    line_id: PositiveIntSchema,
-    kind: Schema.Literal(CONTRACT_LINE.rule),
-    text: NonEmptyStringSchema
-  }),
-  Schema.Struct({
-    line_id: PositiveIntSchema,
-    kind: Schema.Literal(CONTRACT_LINE.criterion),
-    text: NonEmptyStringSchema,
-    met: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal(CRITERION_MET.unmet) }),
-      Schema.Struct({
-        kind: Schema.Literal(CRITERION_MET.met),
-        evidence: SpaceTaskEvidenceSchema,
-        recorded_at: Schema.String
-      })
-    ]).pipe(Schema.toTaggedUnion("kind"))
-  }),
-  Schema.Struct({
-    line_id: PositiveIntSchema,
-    kind: Schema.Literal(CONTRACT_LINE.decision),
-    text: NonEmptyStringSchema,
-    rejected: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal(DECISION_REJECTED.none) }),
-      Schema.Struct({
-        kind: Schema.Literal(DECISION_REJECTED.rejected),
-        option: NonEmptyStringSchema
-      })
-    ]).pipe(Schema.toTaggedUnion("kind"))
-  })
-])
+export type SpaceTaskContractLine =
+  | { readonly line_id: number; readonly kind: typeof CONTRACT_LINE.rule; readonly text: string }
+  | {
+      readonly line_id: number
+      readonly kind: typeof CONTRACT_LINE.criterion
+      readonly text: string
+      readonly met:
+        | { readonly kind: typeof CRITERION_MET.unmet }
+        | {
+            readonly kind: typeof CRITERION_MET.met
+            readonly evidence: SpaceTaskEvidence
+            readonly recorded_at: string
+          }
+    }
+  | {
+      readonly line_id: number
+      readonly kind: typeof CONTRACT_LINE.decision
+      readonly text: string
+      readonly rejected:
+        | { readonly kind: typeof DECISION_REJECTED.none }
+        | { readonly kind: typeof DECISION_REJECTED.rejected; readonly option: string }
+    }
 
-const TaskBodyReadSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(TASK_BODY.plain) }),
-  Schema.Struct({ kind: Schema.Literal(TASK_BODY.detailed), text: Schema.String })
-]).pipe(Schema.toTaggedUnion("kind"))
+export type TaskBody =
+  | { readonly kind: typeof TASK_BODY.plain }
+  | { readonly kind: typeof TASK_BODY.detailed; readonly text: string }
 
-const JobHandleSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(JOB_HANDLE.untracked) }),
-  Schema.Struct({ kind: Schema.Literal(JOB_HANDLE.tracked), handle: Schema.String })
-]).pipe(Schema.toTaggedUnion("kind"))
+interface TaskJob {
+  readonly what: string
+  readonly handle:
+    | { readonly kind: typeof JOB_HANDLE.untracked }
+    | { readonly kind: typeof JOB_HANDLE.tracked; readonly handle: string }
+}
 
-export const TaskJobSchema = Schema.Struct({
-  what: Schema.String,
-  handle: JobHandleSchema
-})
+export interface TaskStateRejected {
+  readonly option: string
+  readonly why: string
+}
 
-const TaskStateRejectedSchema = Schema.Struct({ option: Schema.String, why: Schema.String })
+export interface SpaceTaskState {
+  readonly done: ReadonlyArray<string>
+  readonly in_progress: ReadonlyArray<TaskJob>
+  readonly decided: ReadonlyArray<string>
+  readonly rejected: ReadonlyArray<TaskStateRejected>
+  readonly next: ReadonlyArray<string>
+  readonly written_at: string
+}
 
-const SpaceTaskStateFields = {
-  done: Schema.Array(Schema.String),
-  in_progress: Schema.Array(TaskJobSchema),
-  decided: Schema.Array(Schema.String),
-  rejected: Schema.Array(TaskStateRejectedSchema),
-  next: Schema.Array(Schema.String),
-  written_at: Schema.String
-} as const
+export type TaskSpace =
+  | { readonly kind: typeof TASK_SPACE.loose }
+  | { readonly kind: typeof TASK_SPACE.space; readonly space_id: string }
 
-const SpaceTaskStateSchema = Schema.Struct(SpaceTaskStateFields)
+type TaskStop =
+  | { readonly kind: typeof TASK_STOP.unrecorded }
+  | {
+      readonly kind: typeof TASK_STOP.recorded
+      readonly stop_kind: SpaceTaskStopKind
+      readonly reason: string
+    }
 
-const TaskSpaceSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(TASK_SPACE.loose) }),
-  Schema.Struct({ kind: Schema.Literal(TASK_SPACE.space), space_id: NonEmptyStringSchema })
-]).pipe(Schema.toTaggedUnion("kind"))
+type TaskActivityState =
+  | {
+      readonly kind:
+        | typeof TASK_ACTIVITY.idle
+        | typeof TASK_ACTIVITY.working
+        | typeof TASK_ACTIVITY.needs_you
+        | typeof TASK_ACTIVITY.waiting
+        | typeof TASK_ACTIVITY.on_hold
+    }
+  | { readonly kind: typeof TASK_ACTIVITY.stopped; readonly stop: TaskStop }
 
-const TaskStopSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(TASK_STOP.unrecorded) }),
-  Schema.Struct({
-    kind: Schema.Literal(TASK_STOP.recorded),
-    stop_kind: SpaceTaskStopKindSchema,
-    reason: Schema.String
-  })
-]).pipe(Schema.toTaggedUnion("kind"))
+type TaskBlockState =
+  | { readonly kind: typeof TASK_BLOCK.unblocked }
+  | { readonly kind: typeof TASK_BLOCK.blocked; readonly waiting_on: SpaceTaskWaitingOn }
 
-const TaskActivityStateSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literals([
-      TASK_ACTIVITY.idle,
-      TASK_ACTIVITY.working,
-      TASK_ACTIVITY.needs_you,
-      TASK_ACTIVITY.waiting,
-      TASK_ACTIVITY.on_hold
-    ])
-  }),
-  Schema.Struct({ kind: Schema.Literal(TASK_ACTIVITY.stopped), stop: TaskStopSchema })
-])
+type TaskDue =
+  | { readonly kind: typeof TASK_DUE.none }
+  | { readonly kind: typeof TASK_DUE.due; readonly at: string }
 
-const TaskBlockStateSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(TASK_BLOCK.unblocked) }),
-  Schema.Struct({ kind: Schema.Literal(TASK_BLOCK.blocked), waiting_on: TaskWaitingOnSchema })
-]).pipe(Schema.toTaggedUnion("kind"))
+export type TaskNextAttempt =
+  | { readonly kind: typeof TASK_NEXT_ATTEMPT.none }
+  | { readonly kind: typeof TASK_NEXT_ATTEMPT.at; readonly at: string }
 
-const TaskDueSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(TASK_DUE.none) }),
-  Schema.Struct({ kind: Schema.Literal(TASK_DUE.due), at: DueAtSchema })
-]).pipe(Schema.toTaggedUnion("kind"))
+interface SpaceTaskBase {
+  readonly history:
+    | { readonly kind: typeof TASK_HISTORY.unrecorded }
+    | { readonly kind: typeof TASK_HISTORY.recorded; readonly revision: string }
+  readonly item_id: string
+  readonly space: TaskSpace
+  readonly home_chat:
+    | { readonly kind: typeof HOME_CHAT.none }
+    | { readonly kind: typeof HOME_CHAT.chat; readonly session_id: string }
+  readonly stable_key: string
+  readonly text: string
+  readonly body: TaskBody
+  readonly activity: TaskActivityState
+  readonly hold:
+    | { readonly kind: typeof TASK_HOLD.none }
+    | {
+        readonly kind: typeof TASK_HOLD.held
+        readonly question_id: string
+        readonly acknowledged_at: string
+      }
+  readonly owner: typeof TaskOwnerSchema.Type
+  readonly runs_in: SpaceTaskRunsIn
+  readonly token_budget:
+    | { readonly kind: "uncapped" }
+    | { readonly kind: "capped"; readonly tokens: number }
+  readonly block: TaskBlockState
+  readonly due: TaskDue
+  readonly next_attempt: TaskNextAttempt
+  readonly created_at: string
+  readonly updated_at: string
+  readonly created_by:
+    | { readonly kind: typeof TASK_CREATOR.unrecorded }
+    | { readonly kind: typeof TASK_CREATOR.recorded; readonly by: SpaceTaskActor }
+  readonly seq:
+    | { readonly kind: typeof TASK_SEQ.unnumbered }
+    | { readonly kind: typeof TASK_SEQ.numbered; readonly seq: number }
+  readonly block_count: number
+  readonly sources: ReadonlyArray<SpaceTaskSource>
+  readonly capture: typeof SpaceTaskCaptureSchema.Type
+  readonly contract: ReadonlyArray<SpaceTaskContractLine>
+  readonly state:
+    | { readonly kind: typeof TASK_STATE.unwritten }
+    | ({ readonly kind: typeof TASK_STATE.written } & SpaceTaskState)
+}
 
-const TaskNextAttemptSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(TASK_NEXT_ATTEMPT.none) }),
-  Schema.Struct({ kind: Schema.Literal(TASK_NEXT_ATTEMPT.at), at: WorkTimestampSchema })
-]).pipe(Schema.toTaggedUnion("kind"))
-
-const spaceTaskFields = {
-  history: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(TASK_HISTORY.unrecorded) }),
-    Schema.Struct({ kind: Schema.Literal(TASK_HISTORY.recorded), revision: NonEmptyStringSchema })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  item_id: NonEmptyStringSchema,
-  space: TaskSpaceSchema,
-  home_chat: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(HOME_CHAT.none) }),
-    Schema.Struct({ kind: Schema.Literal(HOME_CHAT.chat), session_id: NonEmptyStringSchema })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  stable_key: NonEmptyStringSchema,
-  text: NonEmptyStringSchema,
-  body: TaskBodyReadSchema,
-  activity: TaskActivityStateSchema,
-  hold: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(TASK_HOLD.none) }),
-    Schema.Struct({
-      kind: Schema.Literal(TASK_HOLD.held),
-      question_id: NonEmptyStringSchema,
-      acknowledged_at: WorkTimestampSchema
+export type SpaceTask =
+  | (SpaceTaskBase & {
+      readonly status: typeof TASK_STATUS.open | typeof TASK_STATUS.deferred
     })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  owner: TaskOwnerSchema,
-  runs_in: TaskRunsInSchema,
-  token_budget: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal("uncapped") }),
-    Schema.Struct({ kind: Schema.Literal("capped"), tokens: PositiveIntSchema })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  block: TaskBlockStateSchema,
-  due: TaskDueSchema,
-  next_attempt: TaskNextAttemptSchema,
-  created_at: WorkTimestampSchema,
-  updated_at: WorkTimestampSchema,
-  created_by: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(TASK_CREATOR.unrecorded) }),
-    Schema.Struct({ kind: Schema.Literal(TASK_CREATOR.recorded), by: SpaceTaskCreatedBySchema })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  seq: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(TASK_SEQ.unnumbered) }),
-    Schema.Struct({ kind: Schema.Literal(TASK_SEQ.numbered), seq: NonNegativeIntSchema })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  block_count: NonNegativeIntSchema,
-  sources: Schema.Array(SpaceTaskSourceSchema),
-  capture: SpaceTaskCaptureSchema,
-  contract: Schema.Array(SpaceTaskContractLineSchema),
-  state: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(TASK_STATE.unwritten) }),
-    Schema.Struct({ kind: Schema.Literal(TASK_STATE.written), ...SpaceTaskStateFields })
-  ]).pipe(Schema.toTaggedUnion("kind"))
-} as const
-
-const SpaceTaskFieldsSchema = withExtras(spaceTaskFields)
-
-export const SpaceTaskSchema = Schema.Union([
-  withExtras({
-    ...spaceTaskFields,
-    status: Schema.Literals([TASK_STATUS.open, TASK_STATUS.deferred])
-  }),
-  withExtras({
-    ...spaceTaskFields,
-    status: Schema.Literals([TASK_STATUS.done, TASK_STATUS.cancelled]),
-    completed_at: WorkTimestampSchema
-  })
-])
-
-export const SpaceTaskAttachmentSchema = withExtras({
-  attachment_id: PositiveIntSchema,
-  space: TaskSpaceSchema,
-  item_id: NonEmptyStringSchema,
-  name: NonEmptyStringSchema,
-  media_type: NonEmptyStringSchema,
-  size: PositiveIntSchema.check(Schema.isLessThanOrEqualTo(WORK_ATTACHMENT_MAX_BYTES)),
-  created_by: NonEmptyStringSchema,
-  created_at: WorkTimestampSchema
-}).check(
-  Schema.makeFilter((attachment) =>
-    Object.hasOwn(attachment, "path")
-      ? { path: ["path"], issue: "is not part of the Work attachment API" }
-      : undefined
-  )
-)
-
-export const SpaceTaskCommentSchema = withExtras({
-  comment_id: PositiveIntSchema,
-  space: TaskSpaceSchema,
-  item_id: NonEmptyStringSchema,
-  author: NonEmptyStringSchema,
-  body: NonEmptyStringSchema,
-  created_at: WorkTimestampSchema,
-  kind: TaskCommentKindSchema
-})
-
-export const SpaceTaskEventSchema = withExtras({
-  event_id: PositiveIntSchema,
-  space: TaskSpaceSchema,
-  item: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(EVENT_ITEM.space_wide) }),
-    Schema.Struct({ kind: Schema.Literal(EVENT_ITEM.item), item_id: Schema.String })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  run: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(EVENT_RUN.none) }),
-    Schema.Struct({ kind: Schema.Literal(EVENT_RUN.run), run_ref: Schema.String })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  event_type: SpaceTaskEventTypeSchema,
-  content: Schema.Struct({
-    kind: SpaceTaskEventContentKindSchema,
-    text: NonEmptyStringSchema
-  }),
-  source_refs: Schema.Array(EvidenceSourceRefSchema),
-  created_at: WorkTimestampSchema
-}).check(
-  Schema.makeFilter((ev) =>
-    ev.content.kind === EVENT_CONTENT.result && ev.event_type !== SPACE_TASK_EVENT_TYPE.done
-      ? { path: ["content"], issue: "a completion result requires a Done event" }
-      : undefined
-  )
-)
-
-const RunRefSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(RUN_REF.none) }),
-  Schema.Struct({ kind: Schema.Literal(RUN_REF.run), run_id: NonEmptyStringSchema })
-]).pipe(Schema.toTaggedUnion("kind"))
-
-const SpaceTaskResultSchema = withExtras({
-  result_key: NonEmptyStringSchema,
-  summary: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(RESULT_SUMMARY.none) }),
-    Schema.Struct({ kind: Schema.Literal(RESULT_SUMMARY.summary), text: boundedTrimmed(500) })
-  ]).pipe(Schema.toTaggedUnion("kind")),
-  unseen: Schema.Boolean,
-  item_id: NonEmptyStringSchema,
-  text: NonEmptyStringSchema,
-  created_at: WorkTimestampSchema,
-  source: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(RESULT_SOURCE.event), event_id: PositiveIntSchema }),
-    Schema.Struct({
-      kind: Schema.Literal(RESULT_SOURCE.attempt),
-      attempt_id: PositiveIntSchema,
-      run: RunRefSchema
+  | (SpaceTaskBase & {
+      readonly status: typeof TASK_STATUS.done | typeof TASK_STATUS.cancelled
+      readonly completed_at: string
     })
-  ]).pipe(Schema.toTaggedUnion("kind"))
-})
 
-export const SpaceSnapshotSchema = withExtras({
-  results: Schema.Array(SpaceTaskResultSchema),
-  work_items: Schema.Array(SpaceTaskSchema),
-  events: Schema.Array(SpaceTaskEventSchema),
-  comments: Schema.Array(SpaceTaskCommentSchema),
-  attachments: Schema.Array(SpaceTaskAttachmentSchema)
-})
+export interface SpaceTaskAttachment {
+  readonly attachment_id: number
+  readonly space: TaskSpace
+  readonly item_id: string
+  readonly name: string
+  readonly media_type: string
+  readonly size: number
+  readonly created_by: string
+  readonly created_at: string
+}
 
-const TaskRunStateSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(TASK_RUN.none) }),
-  Schema.Struct({
-    kind: Schema.Literal(TASK_RUN.running),
-    run_id: PositiveIntSchema,
-    chat_run: RunRefSchema,
-    started_at: WorkTimestampSchema
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(TASK_RUN.ended),
-    run_id: PositiveIntSchema,
-    chat_run: RunRefSchema,
-    started_at: WorkTimestampSchema,
-    ended_at: WorkTimestampSchema,
-    result: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal(RUN_RESULT.none) }),
-      Schema.Struct({ kind: Schema.Literal(RUN_RESULT.result), text: Schema.String })
-    ]).pipe(Schema.toTaggedUnion("kind"))
-  })
-]).pipe(Schema.toTaggedUnion("kind"))
+export interface SpaceTaskComment {
+  readonly comment_id: number
+  readonly space: TaskSpace
+  readonly item_id: string
+  readonly author: string
+  readonly body: string
+  readonly created_at: string
+  readonly kind: typeof TaskCommentKindSchema.Type
+}
 
-const SpaceTaskRunSchema = withExtras({
-  attempt_count: NonNegativeIntSchema,
-  item_id: NonEmptyStringSchema,
-  session_id: NonEmptyStringSchema,
-  run: TaskRunStateSchema
-})
+export interface SpaceTaskEvent {
+  readonly event_id: number
+  readonly space: TaskSpace
+  readonly item:
+    | { readonly kind: typeof EVENT_ITEM.space_wide }
+    | { readonly kind: typeof EVENT_ITEM.item; readonly item_id: string }
+  readonly run:
+    | { readonly kind: typeof EVENT_RUN.none }
+    | { readonly kind: typeof EVENT_RUN.run; readonly run_ref: string }
+  readonly event_type: SpaceTaskEventType
+  readonly content: {
+    readonly kind: typeof SpaceTaskEventContentKindSchema.Type
+    readonly text: string
+  }
+  readonly source_refs: ReadonlyArray<typeof EvidenceSourceRefSchema.Type>
+  readonly created_at: string
+}
+
+export type RunRef =
+  | { readonly kind: typeof RUN_REF.none }
+  | { readonly kind: typeof RUN_REF.run; readonly run_id: string }
+
+export interface SpaceTaskResult {
+  readonly result_key: string
+  readonly summary:
+    | { readonly kind: typeof RESULT_SUMMARY.none }
+    | { readonly kind: typeof RESULT_SUMMARY.summary; readonly text: string }
+  readonly unseen: boolean
+  readonly item_id: string
+  readonly text: string
+  readonly created_at: string
+  readonly source:
+    | { readonly kind: typeof RESULT_SOURCE.event; readonly event_id: number }
+    | {
+        readonly kind: typeof RESULT_SOURCE.attempt
+        readonly attempt_id: number
+        readonly run: RunRef
+      }
+}
+
+export interface SpaceSnapshot {
+  readonly results: ReadonlyArray<SpaceTaskResult>
+  readonly work_items: ReadonlyArray<SpaceTask>
+  readonly events: ReadonlyArray<SpaceTaskEvent>
+  readonly comments: ReadonlyArray<SpaceTaskComment>
+  readonly attachments: ReadonlyArray<SpaceTaskAttachment>
+}
+
+type TaskRunState =
+  | { readonly kind: typeof TASK_RUN.none }
+  | {
+      readonly kind: typeof TASK_RUN.running
+      readonly run_id: number
+      readonly chat_run: RunRef
+      readonly started_at: string
+    }
+  | {
+      readonly kind: typeof TASK_RUN.ended
+      readonly run_id: number
+      readonly chat_run: RunRef
+      readonly started_at: string
+      readonly ended_at: string
+      readonly result:
+        | { readonly kind: typeof RUN_RESULT.none }
+        | { readonly kind: typeof RUN_RESULT.result; readonly text: string }
+    }
+
+export interface SpaceTaskRun {
+  readonly attempt_count: number
+  readonly item_id: string
+  readonly session_id: string
+  readonly run: TaskRunState
+}
 
 export const MoveTaskToChatInputSchema = Schema.Struct({ session_id: NonEmptyStringSchema })
 export const AcknowledgeTaskResultInputSchema = Schema.Struct({ result_key: NonEmptyStringSchema })
 export const StopSpaceTaskInputSchema = Schema.Struct({ expected_updated_at: WorkTimestampSchema })
-const StopSpaceTaskRunResultSchema = Schema.Struct({
-  run_id: NonEmptyStringSchema,
-  outcome: Schema.Literals(["acknowledged", "finished", "failed"] as const)
-})
-export const StopSpaceTaskResponseSchema = withExtras({
-  task: SpaceTaskSchema,
-  authority: Schema.Literal("revoked"),
-  state: Schema.Literals(["acknowledged", "finished", "partial"] as const),
-  runs: Schema.Array(StopSpaceTaskRunResultSchema)
-})
+
+export interface StopSpaceTaskResponse {
+  readonly task: SpaceTask
+  readonly authority: "revoked"
+  readonly state: "acknowledged" | "finished" | "partial"
+  readonly runs: ReadonlyArray<{
+    readonly run_id: string
+    readonly outcome: "acknowledged" | "finished" | "failed"
+  }>
+}
 
 export const TaskApprovalSchema = withExtras({
   ...runApprovalFields,
   item_id: Schema.String
 }).check(Schema.makeFilter(checkRunApprovalConnection))
 
-export const WorkOkResponseSchema = Schema.Struct({ ok: Schema.Literal(true) })
-
-export const SpaceWorkPageSchema = withExtras({
-  items: Schema.Array(SpaceTaskSchema),
-  events: Schema.Array(SpaceTaskEventSchema),
-  comments: Schema.Array(SpaceTaskCommentSchema),
-  attachments: Schema.Array(SpaceTaskAttachmentSchema),
-  runs: Schema.Array(SpaceTaskRunSchema),
-  results: Schema.Array(SpaceTaskResultSchema),
-  approvals: Schema.Array(TaskApprovalSchema),
-  next: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(PAGE_NEXT.end) }),
-    Schema.Struct({
-      kind: Schema.Literal(PAGE_NEXT.more),
-      cursor: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024))
-    })
-  ]).pipe(Schema.toTaggedUnion("kind"))
-})
+export interface SpaceWorkPage {
+  readonly items: ReadonlyArray<SpaceTask>
+  readonly events: ReadonlyArray<SpaceTaskEvent>
+  readonly comments: ReadonlyArray<SpaceTaskComment>
+  readonly attachments: ReadonlyArray<SpaceTaskAttachment>
+  readonly runs: ReadonlyArray<SpaceTaskRun>
+  readonly results: ReadonlyArray<SpaceTaskResult>
+  readonly approvals: ReadonlyArray<typeof TaskApprovalSchema.Type>
+  readonly next:
+    | { readonly kind: typeof PAGE_NEXT.end }
+    | { readonly kind: typeof PAGE_NEXT.more; readonly cursor: string }
+}
 
 export const CreateSpaceTaskCommentInputSchema = Schema.Struct({
   body: commentBodyInputSchema
@@ -653,67 +589,17 @@ export const encodeCreateSpaceTaskAttachmentRequestEffect = (
   )
 
 export type SpaceTaskStatus = typeof SpaceTaskStatusSchema.Type
-export type UnfinishedTaskStatus = typeof TASK_STATUS.open | typeof TASK_STATUS.deferred
-export type FinishedTaskStatus = typeof TASK_STATUS.done | typeof TASK_STATUS.cancelled
-export type SpaceTaskEventType = typeof SpaceTaskEventTypeSchema.Type
-export type SpaceTaskActor = (typeof SPACE_TASK_CREATED_BY)[keyof typeof SPACE_TASK_CREATED_BY]
-export type SpaceTaskCreatedBy = typeof SpaceTaskCreatedBySchema.Type
 export type SpaceTaskActivity = typeof SpaceTaskActivitySchema.Type
-export type SpaceTaskEventContentKind = typeof SpaceTaskEventContentKindSchema.Type
+export type UnfinishedTaskStatus = typeof TASK_STATUS.open | typeof TASK_STATUS.deferred
+export type SpaceTaskEventType = typeof SpaceTaskEventTypeSchema.Type
+export type SpaceTaskActor = typeof SpaceTaskCreatedBySchema.Type
 export type SpaceTaskStopKind = typeof SpaceTaskStopKindSchema.Type
 export type SpaceTaskWaitingOn = typeof TaskWaitingOnSchema.Type
-export type SpaceTaskOwner = typeof TaskOwnerSchema.Type
 export type SpaceTaskRunsIn = typeof TaskRunsInSchema.Type
-export type SpaceTaskCommentKind = typeof TaskCommentKindSchema.Type
-export type SpaceTaskCaptureBasis = Exclude<
-  (typeof SPACE_TASK_CAPTURE_BASIS)[keyof typeof SPACE_TASK_CAPTURE_BASIS],
-  typeof SPACE_TASK_CAPTURE_BASIS.unrecorded
->
 export type SpaceTaskCaptureInput = typeof SpaceTaskCaptureInputSchema.Type
 export type SourceRevision = typeof SourceRevisionSchema.Type
-export type SourceTurn = typeof SourceTurnSchema.Type
 export type SpaceTaskSource = typeof SpaceTaskSourceSchema.Type
-export type TaskSpace = typeof TaskSpaceSchema.Type
-export type TaskStop = typeof TaskStopSchema.Type
-export type TaskActivityState = typeof TaskActivityStateSchema.Type
-export type TaskBlockState = typeof TaskBlockStateSchema.Type
-export type SpaceTaskFields = typeof SpaceTaskFieldsSchema.Type
-export type SpaceTaskProgress =
-  | { readonly status: UnfinishedTaskStatus }
-  | { readonly status: FinishedTaskStatus; readonly completed_at: string }
-export type SpaceTask = typeof SpaceTaskSchema.Type
-export type SpaceTaskEvidence = typeof SpaceTaskEvidenceSchema.Type
-export type SpaceTaskContractLine = typeof SpaceTaskContractLineSchema.Type
-export type SpaceTaskState = typeof SpaceTaskStateSchema.Type
-export type SpaceTaskAttachment = typeof SpaceTaskAttachmentSchema.Type
-export type SpaceTaskComment = typeof SpaceTaskCommentSchema.Type
-export type SpaceTaskEvent = typeof SpaceTaskEventSchema.Type
-export type RunRef = typeof RunRefSchema.Type
-export type SpaceTaskResult = typeof SpaceTaskResultSchema.Type
-export type SpaceSnapshot = typeof SpaceSnapshotSchema.Type
-export type TaskRunState = typeof TaskRunStateSchema.Type
-export type SpaceTaskRun = typeof SpaceTaskRunSchema.Type
-export type SpaceWorkPage = typeof SpaceWorkPageSchema.Type
-export type TaskBody = typeof TaskBodyReadSchema.Type
-export type TaskStateRejected = typeof TaskStateRejectedSchema.Type
-export type JobHandle = typeof JobHandleSchema.Type
-export type TaskJob = typeof TaskJobSchema.Type
-export type TaskDue = typeof TaskDueSchema.Type
-export type TaskNextAttempt = typeof TaskNextAttemptSchema.Type
 export type CreateSpaceTaskCommentInput = typeof CreateSpaceTaskCommentInputSchema.Type
 export type CreateSpaceTaskAttachmentRequest = typeof CreateSpaceTaskAttachmentInputSchema.Type
 export type CreateSpaceTaskAttachmentInput =
   typeof CreateSpaceTaskAttachmentConsumerInputSchema.Type
-export type MoveTaskToChatInput = typeof MoveTaskToChatInputSchema.Type
-export type AcknowledgeTaskResultInput = typeof AcknowledgeTaskResultInputSchema.Type
-export type StopSpaceTaskRunOutcome = (typeof StopSpaceTaskRunResultSchema.Type)["outcome"]
-export type StopSpaceTaskState = (typeof StopSpaceTaskResponseSchema.Type)["state"]
-export type StopSpaceTaskResponse = typeof StopSpaceTaskResponseSchema.Type
-
-const FINISHED_TASK_STATUSES: ReadonlySet<SpaceTaskStatus> = new Set([
-  TASK_STATUS.done,
-  TASK_STATUS.cancelled
-])
-
-export const isFinishedTaskStatus = (status: SpaceTaskStatus): status is FinishedTaskStatus =>
-  FINISHED_TASK_STATUSES.has(status)

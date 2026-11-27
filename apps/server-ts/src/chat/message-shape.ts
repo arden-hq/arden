@@ -1,4 +1,3 @@
-import type { CancelResponse, ChatAcknowledgement } from "@arden-hq/protocol/chat"
 import type { Effect, Exit, Stream } from "effect"
 import type {
   ChatSendReceipt,
@@ -11,6 +10,16 @@ import type { ChatAutomationStartInput, ChatSendInput } from "./message-input.js
 import type { TaskContinuationInput } from "./run-driver-support.js"
 import type { ServerToolRun } from "./runner-contract.js"
 
+export interface ChatCancelReceipt {
+  readonly status: "cancelling"
+  readonly runId: string
+  readonly cancelRequested: boolean
+}
+
+export interface ChatAcknowledgementReceipt {
+  readonly status: "ok"
+}
+
 export interface ChatMessageShape {
   readonly runnerAvailability: Stream.Stream<boolean>
   readonly send: (input: ChatSendInput) => Effect.Effect<ChatSendReceipt, ChatMessageFailure>
@@ -20,14 +29,14 @@ export interface ChatMessageShape {
   readonly startAutomation: (
     input: ChatAutomationStartInput
   ) => Effect.Effect<ChatSendReceipt, ChatMessageFailure>
-  readonly cancel: (input: RunCancelTarget) => Effect.Effect<CancelResponse, ChatMessageFailure>
+  readonly cancel: (input: RunCancelTarget) => Effect.Effect<ChatCancelReceipt, ChatMessageFailure>
   readonly stopRuns: (runIds: ReadonlyArray<string>) => Effect.Effect<void, ChatMessageFailure>
   readonly resolveTool: (
     input: Omit<ToolDecisionFields, "alternative"> & {
       readonly edits?: ApprovalEditsInput
       readonly alternative?: ApprovalAlternativeInput
     }
-  ) => Effect.Effect<ChatAcknowledgement, ChatMessageFailure>
+  ) => Effect.Effect<ChatAcknowledgementReceipt, ChatMessageFailure>
   readonly continueTask: (input: TaskContinuationInput) => Effect.Effect<void>
   readonly detachedRun: (input: {
     readonly sessionId: string

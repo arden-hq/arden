@@ -58,14 +58,6 @@ export const WikiPagePageSchema = Schema.Union([
   )
 ])
 
-export const WikiArchiveResponseSchema = withExtras({
-  page_id: WikiPageIdSchema,
-  path: boundedText(4_096),
-  resource_state: Schema.Literal("archived"),
-  version: WikiRevisionIdSchema,
-  repository_head: WikiRevisionIdSchema
-})
-
 const WikiResourceVersionSchema = withExtras({
   resource_id: WikiPageIdSchema,
   path: boundedText(4_096),
@@ -210,42 +202,19 @@ export const WikiRenamePlanSchema = withExtras({
   page_count: NonNegativeIntSchema
 })
 
-const WikiConflictCurrentSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(WIKI_CONFLICT_CURRENT.unavailable) }),
-  Schema.Struct({
-    kind: Schema.Literal(WIKI_CONFLICT_CURRENT.page),
-    version: WikiRevisionIdSchema,
-    content: Schema.String
-  })
-])
-
-const WikiRevisionConflictDetailSchema = withExtras({
-  error: Schema.Literal("page_revision_conflict"),
-  message: Schema.String,
-  current: WikiConflictCurrentSchema
-})
-
-export const WikiRevisionConflictEnvelopeSchema = withExtras({
-  detail: WikiRevisionConflictDetailSchema
-})
-
-export const WikiRevisionConflictResponseSchema = Schema.Union([
-  WikiRevisionConflictEnvelopeSchema,
-  WikiRevisionConflictDetailSchema
-])
-
-export type WikiNextPage = typeof WikiNextPageSchema.Type
 export type WikiEditAction = typeof WikiEditActionSchema.Type
-export type WikiCommitParent = typeof WikiCommitParentSchema.Type
-export type WikiLinkStatus = (typeof WIKI_LINK_STATUS)[keyof typeof WIKI_LINK_STATUS]
-export type WikiLinkAnchor = typeof WikiLinkAnchorSchema.Type
-export type WikiLinkLabel = typeof WikiLinkLabelSchema.Type
-export type WikiChatName = typeof WikiChatNameSchema.Type
-export type WikiChatSpace = typeof WikiChatSpaceSchema.Type
-export type WikiChatSource = typeof WikiChatSourceSchema.Type
-export type WikiChatSummary = typeof WikiChatSummarySchema.Type
-export type WikiConflictCurrent = typeof WikiConflictCurrentSchema.Type
-export type WikiRevisionConflict = typeof WikiRevisionConflictDetailSchema.Type
+
+export interface WikiRevisionConflict {
+  readonly error: "page_revision_conflict"
+  readonly message: string
+  readonly current:
+    | { readonly kind: typeof WIKI_CONFLICT_CURRENT.unavailable }
+    | {
+        readonly kind: typeof WIKI_CONFLICT_CURRENT.page
+        readonly version: string
+        readonly content: string
+      }
+}
 
 const mapPageSummary = (page: typeof WikiPageSummarySchema.Type | typeof WikiPageSchema.Type) => {
   const {
@@ -377,24 +346,12 @@ const mapPagePage = (page: typeof WikiPagePageSchema.Type) =>
         next: page.next
       }
 
-const mapArchiveResponse = (response: typeof WikiArchiveResponseSchema.Type) => {
-  const {
-    page_id,
-    path,
-    resource_state,
-    version,
-    repository_head,
-    projection_pending: _projectionPending,
-    ...extras
-  } = response
-  return {
-    ...extras,
-    pageId: page_id,
-    path,
-    resourceState: resource_state,
-    version,
-    repositoryHead: repository_head
-  }
+export interface WikiArchiveResponse {
+  readonly pageId: string
+  readonly path: string
+  readonly resourceState: "archived"
+  readonly version: string
+  readonly repositoryHead: string
 }
 
 const mapPageHistoryResponse = ({
@@ -409,10 +366,10 @@ const mapPageHistoryResponse = ({
   commits: commits.map(mapHistoryCommit)
 })
 
-const mapVersionDiff = ({ has_more, unified_diff }: typeof WikiResourceDiffPageSchema.Type) => ({
-  hasMore: has_more,
-  unifiedDiff: unified_diff
-})
+export interface WikiVersionDiff {
+  readonly hasMore: boolean
+  readonly unifiedDiff: string
+}
 
 const mapPageDiff = ({
   base,
@@ -461,13 +418,11 @@ const mapPageLinks = ({
 export type WikiPageSummary = Mapped<typeof mapPageSummary>
 export type WikiPage = Mapped<typeof mapWikiPage>
 export type WikiPagePage = Mapped<typeof mapPagePage>
-export type WikiArchiveResponse = Mapped<typeof mapArchiveResponse>
 export type WikiResourceVersion = Mapped<typeof mapResourceVersion>
 export type WikiHistoryChange = Mapped<typeof mapHistoryChange>
 export type WikiHistoryCommit = Mapped<typeof mapHistoryCommit>
 export type WikiPageHistoryResponse = Mapped<typeof mapPageHistoryResponse>
 export type WikiPageDiff = Mapped<typeof mapPageDiff>
-export type WikiVersionDiff = Mapped<typeof mapVersionDiff>
 export type WikiLink = Mapped<typeof mapLink>
 export type WikiPageChat = Mapped<typeof mapPageChat>
 export type WikiPageLinks = Mapped<typeof mapPageLinks>
@@ -478,21 +433,10 @@ export const toWikiRenamePlan = (plan: typeof WikiRenamePlanSchema.Type): WikiRe
   mapRenamePlan(plan)
 export const toWikiPagePage = (page: typeof WikiPagePageSchema.Type): WikiPagePage =>
   mapPagePage(page)
-export const toWikiArchiveResponse = (
-  response: typeof WikiArchiveResponseSchema.Type
-): WikiArchiveResponse => mapArchiveResponse(response)
 export const toWikiPageHistoryResponse = (
   response: typeof WikiPageHistoryResponseSchema.Type
 ): WikiPageHistoryResponse => mapPageHistoryResponse(response)
-export const toWikiVersionDiff = (diff: typeof WikiResourceDiffPageSchema.Type): WikiVersionDiff =>
-  mapVersionDiff(diff)
 export const toWikiPageDiff = (response: typeof WikiPageDiffResponseSchema.Type): WikiPageDiff =>
   mapPageDiff(response)
 export const toWikiPageLinks = (links: typeof WikiPageLinksSchema.Type): WikiPageLinks =>
   mapPageLinks(links)
-
-const isRevisionConflictEnvelope = Schema.is(WikiRevisionConflictEnvelopeSchema)
-
-export const toWikiRevisionConflict = (
-  response: typeof WikiRevisionConflictResponseSchema.Type
-): WikiRevisionConflict => (isRevisionConflictEnvelope(response) ? response.detail : response)

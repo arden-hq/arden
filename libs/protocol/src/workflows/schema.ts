@@ -1,12 +1,7 @@
 import { Schema } from "effect"
-import {
-  IsoDateTimeStringSchema,
-  PositiveIntSchema,
-  RuntimeRunStatusSchema,
-  withExtras
-} from "../common/schema.js"
+import { PositiveIntSchema, RuntimeRunStatusSchema, withExtras } from "../common/schema.js"
 import { routeSegment } from "../common/routes.js"
-import { WORKFLOW_STATUS } from "./status.js"
+import { WORKFLOW_STATUS, type WorkflowStatus } from "./status.js"
 
 export const WORKFLOW_EFFECT = {
   none: "none",
@@ -67,62 +62,55 @@ export const WorkflowErrorSchema = withExtras({
   preview: WorkflowPreviewSchema
 })
 
-const ScriptEndSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(SCRIPT_END.open) }),
-  Schema.Struct({ kind: Schema.Literal(SCRIPT_END.ended), at: IsoDateTimeStringSchema })
-])
+export type ScriptSummary = {
+  readonly workflow_ref: string
+  readonly version: number
+  readonly status: WorkflowStatus
+  readonly attempt: number
+  readonly origin_session_ref: string
+  readonly origin_run_id: string
+  readonly origin_tool_call_id: string
+  readonly failure:
+    | { readonly kind: typeof SCRIPT_FAILURE.none }
+    | { readonly kind: typeof SCRIPT_FAILURE.failed; readonly error: WorkflowError }
+  readonly created_at: string
+  readonly updated_at: string
+  readonly end:
+    | { readonly kind: typeof SCRIPT_END.open }
+    | { readonly kind: typeof SCRIPT_END.ended; readonly at: string }
+}
 
-const ScriptFailureSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(SCRIPT_FAILURE.none) }),
-  Schema.Struct({ kind: Schema.Literal(SCRIPT_FAILURE.failed), error: WorkflowErrorSchema })
-])
+export type ScriptAgentAttempt = {
+  readonly session_ref: string
+  readonly tool_call_id: string
+  readonly run:
+    | { readonly kind: typeof AGENT_RUN.none }
+    | {
+        readonly kind: typeof AGENT_RUN.run
+        readonly run_id: string
+        readonly status: typeof RuntimeRunStatusSchema.Type
+      }
+}
 
-export const ScriptSummarySchema = withExtras({
-  workflow_ref: IdentifierSchema,
-  version: PositiveIntSchema,
-  status: WorkflowStatusSchema,
-  attempt: PositiveIntSchema,
-  origin_session_ref: IdentifierSchema,
-  origin_run_id: IdentifierSchema,
-  origin_tool_call_id: IdentifierSchema,
-  failure: ScriptFailureSchema,
-  created_at: IsoDateTimeStringSchema,
-  updated_at: IsoDateTimeStringSchema,
-  end: ScriptEndSchema
-})
+export type ScriptAgent = {
+  readonly key: string
+  readonly attempts: ReadonlyArray<ScriptAgentAttempt>
+  readonly label: string
+  readonly mode: "research" | "code" | "work" | "unrecorded"
+  readonly status: "running" | "completed" | "failed"
+  readonly session_ref: string
+}
 
-const ScriptAgentAttemptSchema = withExtras({
-  session_ref: IdentifierSchema,
-  tool_call_id: IdentifierSchema,
-  run: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(AGENT_RUN.none) }),
-    Schema.Struct({
-      kind: Schema.Literal(AGENT_RUN.run),
-      run_id: IdentifierSchema,
-      status: RuntimeRunStatusSchema
-    })
-  ])
-})
+export type ScriptExecution = {
+  readonly attempt: number
+  readonly data: Readonly<Record<string, unknown>>
+}
 
-const ScriptAgentSchema = withExtras({
-  key: IdentifierSchema,
-  attempts: Schema.Array(ScriptAgentAttemptSchema),
-  label: Schema.String,
-  mode: Schema.Literals(["research", "code", "work", "unrecorded"] as const),
-  status: Schema.Literals(["running", "completed", "failed"] as const),
-  session_ref: IdentifierSchema
-})
-
-const ScriptExecutionSchema = withExtras({
-  attempt: PositiveIntSchema,
-  data: Schema.Record(Schema.String, Schema.Unknown)
-})
-
-export const ScriptDetailSchema = withExtras({
-  script: ScriptSummarySchema,
-  agents: Schema.Array(ScriptAgentSchema),
-  executions: Schema.Array(ScriptExecutionSchema)
-})
+export type ScriptDetail = {
+  readonly script: ScriptSummary
+  readonly agents: ReadonlyArray<ScriptAgent>
+  readonly executions: ReadonlyArray<ScriptExecution>
+}
 
 export const WorkflowRefSchema = routeSegment()
 
@@ -145,15 +133,6 @@ export type WorkflowSourceRef = typeof WorkflowSourceRefSchema.Type
 export type WorkflowRecovery = typeof WorkflowRecoverySchema.Type
 export type WorkflowPreview = typeof WorkflowPreviewSchema.Type
 export type WorkflowError = typeof WorkflowErrorSchema.Type
-export type ScriptEnd = typeof ScriptEndSchema.Type
-export type ScriptFailure = typeof ScriptFailureSchema.Type
-export type ScriptSummary = typeof ScriptSummarySchema.Type
-export type ScriptAgentAttempt = typeof ScriptAgentAttemptSchema.Type
-export type ScriptAgent = typeof ScriptAgentSchema.Type
-export type ScriptExecution = typeof ScriptExecutionSchema.Type
-export type ScriptDetail = typeof ScriptDetailSchema.Type
-export type WorkflowRouteTarget = typeof WorkflowRouteTargetSchema.Type
-export type ScriptRetryRequest = typeof ScriptRetryRequestSchema.Type
 
 export const NO_RECOVERY: WorkflowRecovery = { kind: WORKFLOW_RECOVERY.none }
 export const MESSAGE_PREVIEW: WorkflowPreview = { kind: WORKFLOW_PREVIEW.message }

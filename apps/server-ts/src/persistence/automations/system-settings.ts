@@ -1,5 +1,4 @@
 import {
-  isItemEventType,
   TRIGGER_STATE,
   TRIGGER_TYPE,
   type AutomationTrigger,
@@ -7,6 +6,7 @@ import {
   type AutomationTriggerSpec
 } from "@arden-hq/protocol/automations"
 import {
+  isItemEventType,
   SYSTEM_PROMPT_EDIT,
   SYSTEM_TRIGGER_SCOPE,
   TRIGGERS_SOURCE,

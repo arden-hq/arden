@@ -3,7 +3,6 @@ import { projectedDecoderFor, routeFor, strictEncoderFor } from "../common/bound
 import {
   WIKI_DIFF_BASE,
   WIKI_LIST_START,
-  WikiArchiveResponseSchema,
   WikiDiffRouteOptionsSchema,
   WikiHistoryRestoreRequestSchema,
   WikiHistoryRouteOptionsSchema,
@@ -17,21 +16,16 @@ import {
   WikiPageSchema,
   WikiRenamePlanSchema,
   WikiRenameRequestSchema,
-  WikiResourceDiffPageSchema,
-  WikiRevisionConflictResponseSchema,
   WikiRevisionIdSchema,
   WikiUpdateRequestSchema,
   WikiVersionDiffRouteOptionsSchema,
   WikiVersionRequestSchema,
-  toWikiArchiveResponse,
   toWikiPage,
   toWikiPageDiff,
   toWikiPageHistoryResponse,
   toWikiPageLinks,
   toWikiPagePage,
   toWikiRenamePlan,
-  toWikiRevisionConflict,
-  toWikiVersionDiff,
   type RenameWikiPageInput,
   type WikiDiffRouteOptions,
   type WikiHistoryRouteOptions,
@@ -70,29 +64,14 @@ const validateGuard = (page: WikiPageGuard, message: string): WikiPageGuard => {
 export const wikiDecoders = {
   pages: projectedDecoderFor(WikiPagePageSchema, toWikiPagePage, "Invalid Wiki page list"),
   page: projectedDecoderFor(WikiPageSchema, toWikiPage, "Invalid Wiki page"),
-  archived: projectedDecoderFor(
-    WikiArchiveResponseSchema,
-    toWikiArchiveResponse,
-    "Invalid Wiki archive response"
-  ),
   history: projectedDecoderFor(
     WikiPageHistoryResponseSchema,
     toWikiPageHistoryResponse,
     "Invalid Wiki history"
   ),
   diff: projectedDecoderFor(WikiPageDiffResponseSchema, toWikiPageDiff, "Invalid Wiki diff"),
-  versionDiff: projectedDecoderFor(
-    WikiResourceDiffPageSchema,
-    toWikiVersionDiff,
-    "Invalid Wiki version diff"
-  ),
   links: projectedDecoderFor(WikiPageLinksSchema, toWikiPageLinks, "Invalid Wiki links"),
-  rename: projectedDecoderFor(WikiRenamePlanSchema, toWikiRenamePlan, "Invalid Wiki rename"),
-  revisionConflict: projectedDecoderFor(
-    WikiRevisionConflictResponseSchema,
-    toWikiRevisionConflict,
-    "Invalid Wiki revision conflict"
-  )
+  rename: projectedDecoderFor(WikiRenamePlanSchema, toWikiRenamePlan, "Invalid Wiki rename")
 } as const
 
 export const wikiRequests = {

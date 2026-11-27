@@ -1,4 +1,4 @@
-import { decoderFor, makeEncoder, routeFor, strictEncoderFor } from "../../common/boundary.js"
+import { makeEncoder, routeFor, strictEncoderFor } from "../../common/boundary.js"
 import { encodeSegment, routeSegment } from "../../common/routes.js"
 import { PositiveIntSchema } from "../../common/schema.js"
 import { UpdateSpaceTaskRequestSchema, type TaskChange } from "./change-schema.js"
@@ -12,13 +12,7 @@ import {
   AcknowledgeTaskResultInputSchema,
   CreateSpaceTaskCommentInputSchema,
   MoveTaskToChatInputSchema,
-  SpaceTaskAttachmentSchema,
-  SpaceTaskCommentSchema,
-  SpaceTaskSchema,
-  SpaceWorkPageSchema,
   StopSpaceTaskInputSchema,
-  StopSpaceTaskResponseSchema,
-  WorkOkResponseSchema,
   encodeCreateSpaceTaskAttachmentRequestEffect,
   type CreateSpaceTaskAttachmentInput,
   type SpaceTask
@@ -29,15 +23,6 @@ export * from "./input-schema.js"
 export * from "./change-schema.js"
 export * from "./page-schema.js"
 export * from "./words.js"
-
-export const workDecoders = {
-  ok: decoderFor(WorkOkResponseSchema, "Invalid Work response"),
-  task: decoderFor(SpaceTaskSchema, "Invalid Space task response"),
-  stop: decoderFor(StopSpaceTaskResponseSchema, "Invalid Task stop response"),
-  comment: decoderFor(SpaceTaskCommentSchema, "Invalid Space task comment response"),
-  attachment: decoderFor(SpaceTaskAttachmentSchema, "Invalid Space task attachment response"),
-  page: decoderFor(SpaceWorkPageSchema, "Invalid Work page response")
-} as const
 
 const encodeUpdate = strictEncoderFor(UpdateSpaceTaskRequestSchema, "Invalid update-work request")
 const encodeStop = strictEncoderFor(StopSpaceTaskInputSchema, "Invalid Task stop request")

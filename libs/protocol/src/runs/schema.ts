@@ -58,11 +58,6 @@ const RunTerminalResultSchema = withExtras({
   context: ContextSizeSchema
 })
 
-const RunErrorSchema = withExtras({
-  code: IdentifierSchema,
-  message: Schema.String
-})
-
 const localInstructionPlace = { root: Schema.String, path: Schema.String, scope: Schema.String }
 
 const RunLocalInstructionSourceSchema = Schema.Union([
@@ -274,27 +269,15 @@ export const PlanLimitsReportSchema = withExtras({
 })
 
 export type RunTerminalResult = typeof RunTerminalResultSchema.Type
-export type RunError = typeof RunErrorSchema.Type
 export type RunLocalInstructionSource = typeof RunLocalInstructionSourceSchema.Type
-export type RunStopReason = typeof RunStopReasonSchema.Type
 export type RunResultState = typeof RunResultStateSchema.Type
-export type RunFailure = typeof RunFailureSchema.Type
-export type RunEventsSeen = typeof RunEventsSeenSchema.Type
 export type RunModel = typeof RunModelSchema.Type
-export type RunReasoning = typeof RunReasoningSchema.Type
-export type RunClient = typeof RunClientSchema.Type
-export type ActiveRunDetail = typeof ActiveRunDetailSchema.Type
 export type EndedRunDetail = typeof EndedRunDetailSchema.Type
 export type RunDetail = typeof RunDetailSchema.Type
 export type RunEvent = typeof RunEventSchema.Type
-export type RunTrace = typeof RunTraceSchema.Type
 export type RunEventPage = typeof RunEventPageSchema.Type
 export type RunList = typeof RunListSchema.Type
-export type PlanLimitReached = typeof PlanLimitReachedSchema.Type
-export type PlanWindowPace = typeof PlanWindowPaceSchema.Type
 export type PlanWindow = typeof PlanWindowSchema.Type
-export type PlanCreditBalance = typeof PlanCreditBalanceSchema.Type
 export type PlanCredits = typeof PlanCreditsSchema.Type
-export type PlanName = typeof PlanNameSchema.Type
 export type PlanLimits = typeof PlanLimitsSchema.Type
 export type PlanLimitsReport = typeof PlanLimitsReportSchema.Type

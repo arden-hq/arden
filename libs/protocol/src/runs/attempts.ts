@@ -42,6 +42,4 @@ export const WorkerAttemptPageSchema = Schema.Struct({
   attempts: Schema.Array(WorkerAttemptSchema),
   next: RunAttemptPageNextSchema
 })
-
-export type WorkerAttempt = typeof WorkerAttemptSchema.Type
 export type WorkerAttemptPage = typeof WorkerAttemptPageSchema.Type

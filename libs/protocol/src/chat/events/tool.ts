@@ -76,10 +76,4 @@ export const toolCallEventSchemas = [
 ] as const
 
 export type ToolCallStartEvent = typeof ToolCallStartEventSchema.Type
-export type ToolCallArgsEvent = typeof ToolCallArgsEventSchema.Type
-export type ToolCallOutputDeltaEvent = typeof ToolCallOutputDeltaEventSchema.Type
-export type ToolCallProgressEvent = typeof ToolCallProgressEventSchema.Type
-export type ToolCallWaitingEvent = typeof ToolCallWaitingEventSchema.Type
-export type ToolCallEndEvent = typeof ToolCallEndEventSchema.Type
 export type ToolCallResultEvent = typeof ToolCallResultEventSchema.Type
-export type ToolCallEvent = (typeof toolCallEventSchemas)[number]["Type"]

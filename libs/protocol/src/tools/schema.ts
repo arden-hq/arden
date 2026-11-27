@@ -10,7 +10,6 @@ export const TOOL_ACTION = {
   execute: "execute"
 } as const
 export type ToolAction = (typeof TOOL_ACTION)[keyof typeof TOOL_ACTION]
-export type ToolScope = "internal" | "external"
 export const TOOL_APPROVAL_OVERRIDE = { approve: "approve", ask: "ask", deny: "deny" } as const
 export type ToolApprovalOverride =
   (typeof TOOL_APPROVAL_OVERRIDE)[keyof typeof TOOL_APPROVAL_OVERRIDE]

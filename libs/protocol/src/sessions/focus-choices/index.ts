@@ -1,11 +1,7 @@
 import { Schema } from "effect"
-import { decoderFor, routeFor, strictEncoderFor } from "../../common/boundary.js"
+import { routeFor, strictEncoderFor } from "../../common/boundary.js"
 import { encodeSegment, routeSegment } from "../../common/routes.js"
-import {
-  FocusChoiceSchema,
-  ResolveFocusChoiceInputSchema,
-  ResolveFocusChoiceResponseSchema
-} from "./schema.js"
+import { ResolveFocusChoiceInputSchema } from "./schema.js"
 
 export {
   FOCUS_CHOICE_DECISION,
@@ -25,11 +21,6 @@ const choicePath = (suffix: "" | "/resolve", message: string) => {
   )
   return (spaceId: string, questionId: string): string => encode({ spaceId, questionId })
 }
-
-export const focusChoiceDecoders = {
-  choice: decoderFor(FocusChoiceSchema, "Invalid Focus choice"),
-  resolve: decoderFor(ResolveFocusChoiceResponseSchema, "Invalid Focus choice resolution")
-} as const
 
 export const focusChoiceRequests = {
   resolve: strictEncoderFor(

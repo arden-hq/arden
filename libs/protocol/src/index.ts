@@ -14,7 +14,6 @@ export type { JsonPrimitive, JsonValue, JsonRecord } from "./common/json.js"
 export type * from "./chat/approvals.js"
 export type {
   ApprovalPresentationField,
-  ApprovalPresentationBody,
   ApprovalPresentation
 } from "./chat/approval-presentation.js"
 export type { CapabilityCandidate, CapabilityProposal } from "./chat/capability-proposal.js"
@@ -32,12 +31,8 @@ export type {
   InteractionOutcome,
   InteractionRecipient,
   InteractionReference,
-  InteractionReferenceType,
   InteractionSender,
   InteractionSource,
-  ConnectionArrivalOutcome,
-  StreamKeepaliveEvent,
-  SessionResumeSnapshot,
   SnapshotProjectionEvent,
   StreamSnapshotEvent,
   StreamLiveEvent,
@@ -72,13 +67,9 @@ export type * from "./transport/contracts.js"
 export type { SessionPresentation, SessionOwner } from "./sessions/presentation.js"
 export type * from "./common/errors.js"
 export type {
-  ArtifactOperation,
-  ArtifactProducer,
   ArtifactRole,
-  VisualizationKind,
   VisualizationLibrary,
-  VisualizationManifest,
-  VisualizationMode
+  VisualizationManifest
 } from "./visualizations/schema.js"
 export {
   ProtocolError,

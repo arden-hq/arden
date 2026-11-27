@@ -273,15 +273,7 @@ export const ChatEndpointSaveResponseSchema = Schema.Union([
 ])
 
 export type ModelEndpointKind = typeof ModelEndpointKindSchema.Type
-export type ModelEndpointFormat = typeof FormatSchema.Type
-export type ModelEndpointInput = typeof InputSchema.Type
-export type ModelEndpointAuthInfo = typeof AuthInfoSchema.Type
-export type ModelEndpointFailureReason = typeof FailureReasonSchema.Type
-export type ModelEndpointRuntimeFailure = typeof RuntimeFailureSchema.Type
-export type ModelEndpointHealth = typeof HealthWireSchema.Type
-export type ModelEndpointCheckFailure = typeof FailureWireSchema.Type
 export type ModelEndpointCheck = typeof ModelEndpointCheckResponseSchema.Type
-export type ChatEndpointKind = "chat"
 export type ChatEndpointService = typeof ChatServiceSchema.Type
 export type ChatEndpointSkip = typeof ChatSkipWireSchema.Type
 export type ChatEndpointCheckFailure = typeof ChatFailureWireSchema.Type
@@ -380,12 +372,9 @@ const mapModelEndpointSaveValue = (wire: typeof ModelEndpointSaveResponseSchema.
   wire.result === MODEL_ENDPOINT_RESULT.saved
     ? { result: MODEL_ENDPOINT_RESULT.saved, endpoint: endpointFromWire(wire.endpoint) }
     : wire
-
-export type ModelEndpointAuthInput = Mapped<typeof authFromWire>
 export type ModelEndpointDraft = Mapped<typeof draftFromWire>
 export type ModelEndpoint = Mapped<typeof endpointFromWire>
 export type ModelEndpointSlot = Mapped<typeof slotFromWire>
-export type ChatEndpointAuthInput = Mapped<typeof chatAuthInputFromWire>
 export type ChatEndpointDraft = Mapped<typeof chatDraftFromWire>
 export type ChatEndpointModel = Mapped<typeof chatModelFromWire>
 export type ChatModelEndpoint = Mapped<typeof chatEndpointFromWire>
@@ -473,10 +462,6 @@ export const chatEndpointSaveResponse = (
   result.result === MODEL_ENDPOINT_RESULT.saved
     ? { result: MODEL_ENDPOINT_RESULT.saved, endpoint: chatEndpointResponse(result.endpoint) }
     : result
-
-export const mapModelEndpointSave = (
-  wire: typeof ModelEndpointSaveResponseSchema.Type
-): ModelEndpointSaveResult => mapModelEndpointSaveValue(wire)
 
 export const modelEndpointSaveResponse = (
   result: ModelEndpointSaveResult

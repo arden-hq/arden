@@ -154,39 +154,15 @@ export const AutomationSchema = Schema.Union([UserAutomationSchema, SystemAutoma
   Schema.toTaggedUnion("kind")
 )
 
-export const AutomationListResponseSchema = withExtras({
-  automations: Schema.Array(AutomationSchema)
-})
-
 export type AutomationWaitingOn = typeof AutomationWaitingOnSchema.Type
-export type AutomationPendingCard = typeof AutomationPendingCardSchema.Type
-export type AutomationPendingApprovals = typeof AutomationPendingApprovalsSchema.Type
-export type AutomationOwnChat = typeof AutomationOwnChatSchema.Type
-export type AutomationChat = typeof AutomationChatSchema.Type
-export type SystemAutomationChat = typeof SystemAutomationChatSchema.Type
 export type AutomationDescription = typeof AutomationDescriptionSchema.Type
 export type AutomationModel = typeof AutomationModelSchema.Type
-export type AutomationLastRun = typeof AutomationLastRunSchema.Type
-export type AutomationLastResult = typeof AutomationLastResultSchema.Type
-export type AutomationNextRun = typeof AutomationNextRunSchema.Type
-export type AutomationActivity = typeof AutomationActivitySchema.Type
 export type AutomationCooldown = typeof AutomationCooldownSchema.Type
 export type AutomationOldCondition = typeof AutomationOldConditionSchema.Type
 export type AutomationFields = typeof AutomationFieldsSchema.Type
 export type UserAutomation = typeof UserAutomationSchema.Type
 export type SystemAutomation = typeof SystemAutomationSchema.Type
 export type Automation = typeof AutomationSchema.Type
-export type AutomationListResponse = typeof AutomationListResponseSchema.Type
-
-export const toAutomation = (automation: Automation): Automation => {
-  const { idempotency_key: _key, idempotency_scope: _scope, ...rest } = automation
-  return rest
-}
-
-export const toAutomationList = (response: AutomationListResponse): AutomationListResponse => ({
-  ...response,
-  automations: response.automations.map(toAutomation)
-})
 
 const READS_CHAT: Record<AutomationHistory, boolean> = { fresh: false, chat: true }
 

@@ -50,5 +50,5 @@ export const decisionBody = (
 
 export const receiptRunId = (receipt: ChatReceipt): string => {
   if (receipt.run.kind !== "run") throw new Error("Chat receipt did not include a run id")
-  return receipt.run.runId
+  return receipt.run.run_id
 }

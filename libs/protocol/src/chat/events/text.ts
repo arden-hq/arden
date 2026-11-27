@@ -49,15 +49,8 @@ export const textStreamEventSchemas = [
   TextMessageEndEventSchema,
   TextMessagePhaseEventSchema
 ] as const
-
-export type StreamRecord = typeof StreamRecordSchema.Type
 export type MessageClosure = typeof MessageClosureSchema.Type
 export type ContentStart = typeof ContentStartSchema.Type
-export type TextMessageStartEvent = typeof TextMessageStartEventSchema.Type
-export type TextMessageContentEvent = typeof TextMessageContentEventSchema.Type
-export type TextMessageEndEvent = typeof TextMessageEndEventSchema.Type
-export type TextMessagePhaseEvent = typeof TextMessagePhaseEventSchema.Type
-export type TextStreamEvent = (typeof textStreamEventSchemas)[number]["Type"]
 
 export const messageEnd = (
   content: string | undefined

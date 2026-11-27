@@ -3,11 +3,8 @@ import { decoderFor, routeFor, strictEncoderFor } from "../common/boundary.js"
 import { appendSearch, encodeSegment, routeSegment } from "../common/routes.js"
 import {
   ResolveTaskProposalInputSchema,
-  ResolveTaskProposalResponseSchema,
   TASK_PROPOSAL_PLACEMENT,
-  TaskProposalConflictSchema,
-  TaskProposalListSchema,
-  TaskProposalSchema
+  TaskProposalConflictSchema
 } from "./schema.js"
 
 export * from "./schema.js"
@@ -18,10 +15,7 @@ const scopeSchema = Schema.Union([
 ])
 
 export const taskProposalDecoders = {
-  conflict: decoderFor(TaskProposalConflictSchema, "Invalid Task proposal conflict"),
-  proposal: decoderFor(TaskProposalSchema, "Invalid Task proposal"),
-  list: decoderFor(TaskProposalListSchema, "Invalid Task proposal list"),
-  resolve: decoderFor(ResolveTaskProposalResponseSchema, "Invalid Task proposal resolution")
+  conflict: decoderFor(TaskProposalConflictSchema, "Invalid Task proposal conflict")
 } as const
 
 export const taskProposalRequests = {

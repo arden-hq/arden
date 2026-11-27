@@ -1,10 +1,8 @@
 import { Schema } from "effect"
 import { IsoDateTimeStringSchema, withExtras } from "../common/schema.js"
-import { APPROVAL_MODES, type ApprovalMode } from "../permissions/modes.js"
+import { APPROVAL_MODES } from "../permissions/modes.js"
 import { ChatRunningWorkSchema } from "../sessions/schema.js"
-import { SpaceSnapshotSchema, SpaceTaskStatusSchema, TaskOwnerSchema } from "./work/schema.js"
-
-export type SpaceApprovalMode = ApprovalMode
+import { SpaceTaskStatusSchema, TaskOwnerSchema, type SpaceSnapshot } from "./work/schema.js"
 export const DEFAULT_TASK_INFERENCE_POLICY = { enabled: true } as const
 export const LOCAL_FOLDER_LIMITS = { count: 32, length: 1_000 } as const
 
@@ -165,8 +163,6 @@ const spaceUnseenFields = {
   line: Schema.String
 } as const
 
-const SpaceUnseenSchema = withExtras(spaceUnseenFields)
-
 const SpaceUnseenEntrySchema = withExtras({
   ...spaceUnseenFields,
   space_id: Schema.NonEmptyString,
@@ -232,51 +228,45 @@ export const SpacesOverviewSchema = withExtras({
   })
 )
 
-const SessionNameSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(SESSION_NAME.untitled) }),
-  Schema.Struct({ kind: Schema.Literal(SESSION_NAME.named), name: Schema.String })
-]).pipe(Schema.toTaggedUnion("kind"))
+export type SessionName =
+  | { readonly kind: typeof SESSION_NAME.untitled }
+  | { readonly kind: typeof SESSION_NAME.named; readonly name: string }
 
-const ChatSummaryStateSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(CHAT_SUMMARY.unsummarized) }),
-  Schema.Struct({ kind: Schema.Literal(CHAT_SUMMARY.summarized), text: Schema.String })
-]).pipe(Schema.toTaggedUnion("kind"))
+type ChatSummaryState =
+  | { readonly kind: typeof CHAT_SUMMARY.unsummarized }
+  | { readonly kind: typeof CHAT_SUMMARY.summarized; readonly text: string }
 
-const SpaceSessionSchema = withExtras({
-  session_id: Schema.NonEmptyString,
-  session_ref: Schema.NonEmptyString,
-  name: SessionNameSchema,
-  last_line: LastLineSchema,
-  summary: ChatSummaryStateSchema,
-  last_activity: Schema.String
-})
+export interface SpaceSession {
+  readonly session_id: string
+  readonly session_ref: string
+  readonly name: SessionName
+  readonly last_line: LastLine
+  readonly summary: ChatSummaryState
+  readonly last_activity: string
+}
 
-const SpaceConversationSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(SPACE_CONVERSATION.unopened) }),
-  Schema.Struct({
-    kind: Schema.Literal(SPACE_CONVERSATION.opened),
-    session_id: Schema.NonEmptyString
-  })
-]).pipe(Schema.toTaggedUnion("kind"))
+export type SpaceConversation =
+  | { readonly kind: typeof SPACE_CONVERSATION.unopened }
+  | { readonly kind: typeof SPACE_CONVERSATION.opened; readonly session_id: string }
 
-export const SpaceDetailSchema = withExtras({
-  conversation: SpaceConversationSchema,
-  inference: TaskInferencePolicySchema,
-  key: Schema.NonEmptyString,
-  title: Schema.String,
-  page: SpacePageSchema,
-  instructions: SpaceInstructionsSchema,
-  sessions: Schema.Array(SpaceSessionSchema),
-  work: SpaceSnapshotSchema
-})
+export interface SpaceDetail {
+  readonly conversation: SpaceConversation
+  readonly inference: TaskInferencePolicy
+  readonly key: string
+  readonly title: string
+  readonly page: SpacePage
+  readonly instructions: SpaceInstructions
+  readonly sessions: ReadonlyArray<SpaceSession>
+  readonly work: SpaceSnapshot
+}
 
 export const PinnedSpacesInputSchema = Schema.Struct({
   space_ids: Schema.Array(Schema.NonEmptyString)
 })
 
-export const SpaceConversationResponseSchema = Schema.Struct({
-  session_id: Schema.NonEmptyString
-})
+export interface SpaceConversationResponse {
+  readonly session_id: string
+}
 
 export type TaskInferencePolicy = typeof TaskInferencePolicySchema.Type
 export type SpaceMarkColour = (typeof SPACE_MARK_COLOUR)[keyof typeof SPACE_MARK_COLOUR]
@@ -290,26 +280,11 @@ export type SpacePage = typeof SpacePageSchema.Type
 export type SpaceState = typeof SpaceStateSchema.Type
 export type Space = typeof SpaceSchema.Type
 export type SpaceListResponse = typeof SpaceListResponseSchema.Type
-export type SpaceInstructionsInput = typeof SpaceInstructionsInputSchema.Type
 export type CreateSpaceInput = typeof CreateSpaceInputSchema.Type
 export type SpaceChange = typeof SpaceChangeSchema.Type
-export type SpaceExpectedVersion = typeof SpaceExpectedVersionSchema.Type
 export type UpdateSpaceInput = typeof UpdateSpaceInputSchema.Type
 export type SpaceArchiveResponse = typeof SpaceArchiveResponseSchema.Type
 export type SpaceEndConflict = typeof SpaceEndConflictSchema.Type
-export type SpaceUnseen = typeof SpaceUnseenSchema.Type
-export type SpaceUnseenEntry = typeof SpaceUnseenEntrySchema.Type
-export type SpaceUnseenState = typeof SpaceUnseenStateSchema.Type
 export type LastLine = typeof LastLineSchema.Type
 export type SpaceSummary = typeof SpaceSummarySchema.Type
-export type SpaceBriefDone = typeof SpaceBriefDoneSchema.Type
-export type SpaceBriefActive = typeof SpaceBriefActiveSchema.Type
-export type SpacesBrief = typeof SpacesBriefSchema.Type
-export type PinnedSpacesInput = typeof PinnedSpacesInputSchema.Type
 export type SpacesOverview = typeof SpacesOverviewSchema.Type
-export type SessionName = typeof SessionNameSchema.Type
-export type ChatSummaryState = typeof ChatSummaryStateSchema.Type
-export type SpaceSession = typeof SpaceSessionSchema.Type
-export type SpaceConversation = typeof SpaceConversationSchema.Type
-export type SpaceDetail = typeof SpaceDetailSchema.Type
-export type SpaceConversationResponse = typeof SpaceConversationResponseSchema.Type

@@ -1,5 +1,4 @@
 import { createTool, createToolset, type Toolset } from "@arden-hq/loop"
-import { ITEM_EVENTS } from "@arden-hq/protocol/automations"
 import { Effect, Schema } from "effect"
 import type { ChatMessage } from "../../chat/message.js"
 import { TOOL_DISPLAY_TITLE } from "../../execution/tool-call-presentation.js"
@@ -9,6 +8,7 @@ import type { HandlerItemDataOf } from "../../persistence/automations/handler-it
 import {
   AutomationId,
   EVENTS_AUTOMATION_ID,
+  ITEM_EVENTS,
   SYSTEM_HANDLER
 } from "../../persistence/automations/model.js"
 import {

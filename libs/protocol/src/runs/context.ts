@@ -65,5 +65,4 @@ export const RunApprovalWorkSchema = Schema.Union([
 
 export type RunOrigin = typeof RunOriginSchema.Type
 export type RunApprovalWork = typeof RunApprovalWorkSchema.Type
-export type RunTaskBinding = typeof RunTaskBindingSchema.Type
 export type RunContext = typeof RunContextSchema.Type

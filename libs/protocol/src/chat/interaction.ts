@@ -100,16 +100,10 @@ export const AgentResultSchema = Schema.Struct({
   content: Schema.String,
   preview: InteractionPreviewSchema
 })
-
-export type ActorName = typeof InteractionActorSchema.fields.name.Type
 export type InteractionActor = typeof InteractionActorSchema.Type
 export type InteractionRecipient = typeof InteractionRecipientSchema.Type
-export type InteractionReferenceType =
-  (typeof INTERACTION_REFERENCE)[keyof typeof INTERACTION_REFERENCE]
 export type InteractionReference = typeof InteractionReferenceSchema.Type
-export type SenderAddress = typeof senderFields.to.Type
 export type InteractionPreview = typeof InteractionPreviewSchema.Type
-export type SenderCause = typeof senderFields.caused_by.Type
 export type InteractionSender = typeof InteractionSenderSchema.Type
 export type Interaction = typeof InteractionSchema.Type
 export type AgentResult = typeof AgentResultSchema.Type

@@ -1,26 +1,17 @@
-import { decoderFor, projectedDecoderFor, routeFor, strict } from "../common/boundary.js"
+import { decoderFor, routeFor, strict } from "../common/boundary.js"
 import { decodeServerEventStream, decodeServerEventStreamBuffer } from "../transport/sse.js"
 import { ServerEventSchema } from "../events/schema.js"
 import { ChangeEvidenceSchema } from "./change-evidence.js"
 import { PersistedChildAgentMetadataSchema } from "./child-agent.js"
 import { CommunicationEnvelopeSchema } from "./communication-schema.js"
 import { GmailSendReceiptSchema } from "./gmail-receipt.js"
-import {
-  HistoryResponseSchema,
-  TurnWorkResponseSchema,
-  TurnDetailsResponseSchema,
-  ToolCallResponseSchema,
-  ToolResultValueResponseSchema,
-  MarkSessionReadResponseSchema
-} from "./schema.js"
+import { HistoryResponseSchema } from "./schema.js"
 import {
   CancelInputSchema,
   CancelResponseSchema,
-  ChatAcknowledgementSchema,
   ChatMessageInputSchema,
   ChatReceiptResponseSchema,
   ConnectionResultInputSchema,
-  ConnectionResumeResponseSchema,
   EnqueueChatMessageInputSchema,
   HistoryRouteOptionsSchema,
   QueuedCancelResponseSchema,
@@ -28,7 +19,6 @@ import {
   QueuedChatMessagesSchema,
   QueuedMessageAddressSchema,
   ReorderChatQueueInputSchema,
-  RunsStatusSchema,
   SessionIdAddressSchema,
   ToolCallRouteOptionsSchema,
   ToolResultInputSchema,
@@ -39,14 +29,6 @@ import {
   type HistoryWindow,
   type PreparedChatMessage
 } from "./facade-schema.js"
-import {
-  mapCancelResponse,
-  mapChatAcknowledgement,
-  mapChatReceipt,
-  mapQueuedCancelResponse,
-  mapReadResponse,
-  mapRunsStatus
-} from "./facade-mappers.js"
 import { APPROVAL_REPLY, CANCEL_TARGET } from "./request-schema.js"
 import { HISTORY_WINDOW } from "./history-query-schema.js"
 
@@ -59,20 +41,7 @@ export {
 } from "./schema-fields.js"
 export * from "./effect.js"
 export * from "./runtime.js"
-export {
-  historyWindow,
-  turnWorkWindow,
-  type ActiveRunSummary,
-  type CancelResponse,
-  type ChatAcknowledgement,
-  type ChatReceipt,
-  type QueuedCancelResponse,
-  type ReadResponse,
-  type ReceiptRun,
-  type RunsStatus
-} from "./facade-mappers.js"
 export * from "./activity.js"
-export * from "./answered-in-turn.js"
 export * from "./preview-line.js"
 export * from "./citation-markers.js"
 export * from "./answer-blocks.js"
@@ -93,35 +62,12 @@ const windowQuery = (query: URLSearchParams, window: HistoryWindow): void => {
 
 export const chatDecoders = {
   changeEvidence: decoderFor(ChangeEvidenceSchema, "Invalid change evidence", strict),
-  receipt: projectedDecoderFor(ChatReceiptResponseSchema, mapChatReceipt, "Invalid chat receipt"),
-  acknowledgement: projectedDecoderFor(
-    ChatAcknowledgementSchema,
-    mapChatAcknowledgement,
-    "Invalid chat acknowledgement"
-  ),
-  connectionResume: decoderFor(
-    ConnectionResumeResponseSchema,
-    "Invalid connection-resume response"
-  ),
-  cancel: projectedDecoderFor(CancelResponseSchema, mapCancelResponse, "Invalid chat cancellation"),
-  queuedCancellation: projectedDecoderFor(
-    QueuedCancelResponseSchema,
-    mapQueuedCancelResponse,
-    "Invalid queued-message cancellation"
-  ),
+  receipt: decoderFor(ChatReceiptResponseSchema, "Invalid chat receipt"),
+  cancel: decoderFor(CancelResponseSchema, "Invalid chat cancellation"),
+  queuedCancellation: decoderFor(QueuedCancelResponseSchema, "Invalid queued-message cancellation"),
   queue: decoderFor(QueuedChatMessagesSchema, "Invalid queued-message list"),
   queuedMessage: decoderFor(QueuedChatMessageSchema, "Invalid queued message"),
   history: decoderFor(HistoryResponseSchema, "Invalid session history"),
-  turnWork: decoderFor(TurnWorkResponseSchema, "Invalid turn work"),
-  turnDetails: decoderFor(TurnDetailsResponseSchema, "Invalid turn details"),
-  toolCall: decoderFor(ToolCallResponseSchema, "Invalid tool call", strict),
-  toolResultValue: decoderFor(ToolResultValueResponseSchema, "Invalid tool-result value"),
-  read: projectedDecoderFor(
-    MarkSessionReadResponseSchema,
-    mapReadResponse,
-    "Invalid session-read response"
-  ),
-  runsStatus: projectedDecoderFor(RunsStatusSchema, mapRunsStatus, "Invalid active-run status"),
   event: decoderFor(ServerEventSchema, "Invalid server event"),
   eventStream: decodeServerEventStream,
   eventStreamBuffer: decodeServerEventStreamBuffer,

@@ -1,7 +1,6 @@
 import { Schema } from "effect"
 import { decoderFor, routeFor, strictEncoderFor } from "../common/boundary.js"
 import { appendSearch, encodeSegment, routeSegment } from "../common/routes.js"
-import { WorkerAttemptPageSchema } from "./attempts.js"
 import {
   RUN_LIST_FILTER,
   RUN_PAGE,
@@ -20,20 +19,9 @@ import {
   type UsageReportOptions,
   type WorkerAttemptPageOptions
 } from "./list-options.js"
-import { OwnerPresenceInputSchema, OwnerPresenceResponseSchema } from "./presence.js"
-import { RunProgressSchema } from "./progress.js"
-import {
-  ResolveRunQuestionInputSchema,
-  RunQuestionListSchema,
-  RunQuestionSchema
-} from "./questions.js"
-import {
-  PlanLimitsReportSchema,
-  RunDetailSchema,
-  RunEventPageSchema,
-  RunListSchema
-} from "./schema.js"
-import { SessionUsageReportSchema, UsageReportSchema } from "./usage-report.js"
+import { OwnerPresenceInputSchema } from "./presence.js"
+import { ResolveRunQuestionInputSchema, RunQuestionSchema } from "./questions.js"
+import { RunDetailSchema, RunEventPageSchema, RunListSchema } from "./schema.js"
 
 export * from "./approval-schema.js"
 export type { OwnerPresenceInput } from "./presence.js"
@@ -91,17 +79,10 @@ const runListFilterParams = (filter: RunListFilter): SearchEntries =>
       ]
 
 export const runDecoders = {
-  ownerPresence: decoderFor(OwnerPresenceResponseSchema, "Invalid owner presence response"),
-  attempts: decoderFor(WorkerAttemptPageSchema, "Invalid worker attempts"),
   question: decoderFor(RunQuestionSchema, "Invalid Run question"),
-  questions: decoderFor(RunQuestionListSchema, "Invalid Run questions"),
-  progress: decoderFor(RunProgressSchema, "Invalid Run progress"),
   detail: decoderFor(RunDetailSchema, "Invalid Run detail"),
   eventPage: decoderFor(RunEventPageSchema, "Invalid Run event page"),
-  list: decoderFor(RunListSchema, "Invalid Run list"),
-  usageReport: decoderFor(UsageReportSchema, "Invalid usage report"),
-  sessionUsage: decoderFor(SessionUsageReportSchema, "Invalid chat usage"),
-  planLimits: decoderFor(PlanLimitsReportSchema, "Invalid plan limits")
+  list: decoderFor(RunListSchema, "Invalid Run list")
 } as const
 
 const taskAttemptsRoute = routeFor(

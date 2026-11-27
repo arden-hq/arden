@@ -58,8 +58,6 @@ export const runApprovalFields = {
 const RunApprovalSchema = withExtras(runApprovalFields)
 
 export type RunApprovalText = typeof ApprovalTextSchema.Type
-export type DecisionDelivery = typeof DecisionDeliverySchema.Type
-export type RunApprovalConnection = typeof ApprovalConnectionSchema.Type
 export type RunApproval = typeof RunApprovalSchema.Type
 
 export const isConnectionApproval = (approval: Pick<RunApproval, "kind">): boolean =>

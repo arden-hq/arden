@@ -8,8 +8,6 @@ export const CHANGE_ENTRY_OUTCOME = {
   unknown: "unknown"
 } as const
 
-export type ChangeEntryOutcome = (typeof CHANGE_ENTRY_OUTCOME)[keyof typeof CHANGE_ENTRY_OUTCOME]
-
 export const ReceiptOutcomeSchema = Schema.Literals(Object.values(CHANGE_ENTRY_OUTCOME))
 
 export const CHANGE_ENTRY_VERSION = {
@@ -61,10 +59,6 @@ const ChangeEntryPlaceSchema = Schema.Union([
   })
 ])
 
-export type ChangeEntryTitle = typeof ChangeEntryTitleSchema.Type
-export type ChangeEntryLink = typeof ChangeEntryLinkSchema.Type
-export type ChangeEntryPlace = typeof ChangeEntryPlaceSchema.Type
-
 export const CHANGE_ENTRY_DOMAIN = {
   task: "task",
   proposal: "proposal",
@@ -83,17 +77,12 @@ export const CHANGE_ENTRY_DOMAIN = {
   app: "app"
 } as const
 
-export type ChangeEntryDomain = (typeof CHANGE_ENTRY_DOMAIN)[keyof typeof CHANGE_ENTRY_DOMAIN]
-
 export const CHANGE_ENTRY_COMPARISON = {
   versions: "versions",
   patch: "patch",
   truncated: "truncated",
   unavailable: "unavailable"
 } as const
-
-export type ChangeEntryComparison =
-  (typeof CHANGE_ENTRY_COMPARISON)[keyof typeof CHANGE_ENTRY_COMPARISON]
 
 export const ChangeEntrySchema = Schema.Struct({
   entry_id: Schema.NonEmptyString,

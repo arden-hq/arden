@@ -40,7 +40,6 @@ export const AUTOMATION_TRIGGER_SOURCE = {
   wake: "wake",
   coalesced: "coalesced"
 } as const
-
 export type AutomationTriggerSource =
   (typeof AUTOMATION_TRIGGER_SOURCE)[keyof typeof AUTOMATION_TRIGGER_SOURCE]
 

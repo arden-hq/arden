@@ -1,5 +1,5 @@
 import type { ChatSendReceipt, RunCancelTarget } from "../persistence/chat/send-contracts.js"
-import type { CancelResponse } from "@arden-hq/protocol/chat"
+import type { ChatCancelReceipt } from "./message-shape.js"
 import { Persistence } from "../persistence/service.js"
 import { Context, Effect, Exit, Fiber, FiberMap, Layer, Option, Scope, Semaphore } from "effect"
 import { ChatEventStore } from "../persistence/events/store.js"
@@ -354,7 +354,7 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
             status: "cancelling",
             runId: cancelled.runId,
             cancelRequested: true
-          } satisfies CancelResponse
+          } satisfies ChatCancelReceipt
         })
 
         const resolveTool = makeResolveTool({

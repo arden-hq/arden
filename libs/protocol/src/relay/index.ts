@@ -1,26 +1,17 @@
-import { decoderFor, strictEncoderFor } from "../common/boundary.js"
-import {
+import { strictEncoderFor } from "../common/boundary.js"
+import { RelayPairDecisionSchema, RelaySettingsPatchSchema, type RelayStatus } from "./schema.js"
+
+export {
   RELAY_CONNECTION,
-  RelayPairDecisionSchema,
-  RelayPairOfferSchema,
-  RelaySettingsPatchSchema,
-  RelayStatusSchema
+  RELAY_PAIR_REQUEST,
+  RELAY_PRESENCE,
+  RELAY_SETTING,
+  type RelayPairOffer,
+  type RelayStatus
 } from "./schema.js"
 
-export { RELAY_CONNECTION, RELAY_PAIR_REQUEST, RELAY_PRESENCE, RELAY_SETTING } from "./schema.js"
-
-export type RelayStatus = typeof RelayStatusSchema.Type
-export type RelayDevice = RelayStatus["devices"][number]
 export type RelayPairRequest = Extract<RelayStatus["pair_request"], { readonly kind: "waiting" }>
-export type RelayConnection = (typeof RELAY_CONNECTION)[keyof typeof RELAY_CONNECTION]
-export type RelayPairOffer = typeof RelayPairOfferSchema.Type
-export type RelayPairDecision = typeof RelayPairDecisionSchema.Type
 export type RelaySettingsPatch = typeof RelaySettingsPatchSchema.Type
-
-export const relayDecoders = {
-  status: decoderFor(RelayStatusSchema, "Invalid iPhone status"),
-  offer: decoderFor(RelayPairOfferSchema, "Invalid pairing code")
-} as const
 
 export const relayRequests = {
   decision: strictEncoderFor(RelayPairDecisionSchema, "Invalid pairing decision"),

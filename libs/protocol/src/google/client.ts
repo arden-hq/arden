@@ -7,14 +7,9 @@ export const GOOGLE_CLIENT_BLOCK = {
 } as const
 export const GOOGLE_CLIENT_CONFIGURED = { configured: "configured", blocked: "blocked" } as const
 
-export const GoogleOAuthCancelledSchema = Schema.Struct({ status: Schema.Literal("cancelled") })
+export type GoogleClientBlock = (typeof GOOGLE_CLIENT_BLOCK)[keyof typeof GOOGLE_CLIENT_BLOCK]
 
 const GoogleClientBlockSchema = Schema.Literals(Object.values(GOOGLE_CLIENT_BLOCK))
-
-export const GoogleClientReplacementSchema = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("ready") }),
-  Schema.Struct({ status: Schema.Literal("blocked"), reason: GoogleClientBlockSchema })
-])
 
 const GoogleClientSecretSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(GOOGLE_CLIENT_SECRET.public) }),
@@ -55,12 +50,8 @@ export const GoogleDesktopClientFileSchema = Schema.Struct({
     redirect_uris: Schema.Array(Schema.Literals(["http://localhost", "http://127.0.0.1"]))
   })
 })
-
-export type GoogleClientSecret = typeof GoogleClientSecretSchema.Type
 export type GoogleOAuthClient = typeof GoogleOAuthClientSchema.Type
-export type GoogleClientBlock = typeof GoogleClientBlockSchema.Type
 export type GoogleClientConfigured = typeof GoogleClientConfiguredSchema.Type
-export type GoogleClientReplacement = typeof GoogleClientReplacementSchema.Type
 export type GoogleDesktopClientFile = typeof GoogleDesktopClientFileSchema.Type
 
 export const sameGoogleClient = (left: GoogleOAuthClient, right: GoogleOAuthClient): boolean =>

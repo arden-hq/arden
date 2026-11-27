@@ -3,12 +3,12 @@ import { IsoDateTimeStringSchema, NonNegativeIntSchema, withExtras } from "../co
 import {
   SOURCE_KIND,
   SpaceTaskCaptureInputSchema,
-  SpaceTaskSchema,
   SpaceTaskSourceSchema,
   TaskOwnerSchema,
   WORK_TASK_BODY_MAX_CHARS,
   WORK_TASK_TEXT_MAX_CHARS,
-  WorkTaskKeySchema
+  WorkTaskKeySchema,
+  type SpaceTask
 } from "../spaces/work/schema.js"
 
 export const TASK_PROPOSAL_PLACEMENT = { space: "space", chat: "chat" } as const
@@ -173,9 +173,9 @@ export const TaskProposalSchema = Schema.Union(
   )
 )
 
-export const TaskProposalListSchema = withExtras({
-  proposals: Schema.Array(TaskProposalSchema)
-})
+export interface TaskProposalList {
+  readonly proposals: ReadonlyArray<TaskProposal>
+}
 
 export const TaskProposalListQuerySchema = Schema.Union([
   Schema.Struct({ place: Schema.Literal(TASK_PROPOSAL_PLACEMENT.space), space_id: identity }),
@@ -208,25 +208,14 @@ export const ResolveTaskProposalInputSchema = Schema.Union([
   Schema.Struct({ ...resolveBase, decision: Schema.Literal(TASK_PROPOSAL_DECISION.later) })
 ])
 
-const ResolveTaskProposalTaskSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal(RESOLVED_PROPOSAL_TASK.started),
-    task: SpaceTaskSchema
-  }),
-  Schema.Struct({ kind: Schema.Literal(RESOLVED_PROPOSAL_TASK.unstarted) })
-])
+export type ResolveTaskProposalTask =
+  | { readonly kind: typeof RESOLVED_PROPOSAL_TASK.started; readonly task: SpaceTask }
+  | { readonly kind: typeof RESOLVED_PROPOSAL_TASK.unstarted }
 
-export const ResolveTaskProposalResponseSchema = withExtras({
-  proposal: TaskProposalSchema,
-  task: ResolveTaskProposalTaskSchema
-}).check(
-  Schema.makeFilter((response) =>
-    response.task.kind !== RESOLVED_PROPOSAL_TASK.started ||
-    response.proposal.status === TASK_PROPOSAL_STATUS.accepted
-      ? undefined
-      : "only a started proposal returns a Task"
-  )
-)
+export interface ResolveTaskProposalResponse {
+  readonly proposal: TaskProposal
+  readonly task: ResolveTaskProposalTask
+}
 
 export const ChatActionRetirementSourceSchema = Schema.Struct({
   kind: Schema.Literal(TASK_PROPOSAL_RETIREMENT_SOURCE.chat_action),
@@ -236,11 +225,6 @@ export const ChatActionRetirementSourceSchema = Schema.Struct({
   tool_call_id: identity,
   revision: identity
 })
-
-export const TaskProposalRetirementSourceSchema = Schema.Union([
-  SpaceTaskSourceSchema,
-  ChatActionRetirementSourceSchema
-])
 
 export const TaskProposalConflictKindSchema = Schema.Literals([
   "proposal_changed",
@@ -255,32 +239,14 @@ export const TaskProposalConflictSchema = Schema.Struct({
   kind: TaskProposalConflictKindSchema,
   message: Schema.String
 })
-
-export type TaskProposalPlace =
-  (typeof TASK_PROPOSAL_PLACEMENT)[keyof typeof TASK_PROPOSAL_PLACEMENT]
-export type TaskProposalSignalSender = typeof SignalSenderSchema.Type
 export type TaskProposalRetirementEvidence = typeof TaskProposalRetirementEvidenceSchema.Type
 export type TaskProposalRetirement = typeof TaskProposalRetirementSchema.Type
-export type TaskProposalPlacement = typeof TaskProposalPlacementSchema.Type
-export type TaskProposalBody = typeof TaskProposalBodySchema.Type
-export type TaskProposalSignal = typeof TaskProposalSignalSchema.Type
-export type TaskProposalOrigin = typeof TaskProposalOriginSchema.Type
-export type TaskProposalPutOff = typeof TaskProposalPutOffSchema.Type
-export type TaskProposalStartedTask = typeof TaskProposalStartedTaskSchema.Type
 export type TaskProposalFields = typeof TaskProposalFieldsSchema.Type
 export type TaskProposalState = typeof TaskProposalStateSchema.Type
-export type TaskProposalStatus = (typeof TASK_PROPOSAL_STATUS)[keyof typeof TASK_PROPOSAL_STATUS]
 export type TaskProposal = typeof TaskProposalSchema.Type
-export type TaskProposalList = typeof TaskProposalListSchema.Type
 export type TaskProposalScope =
   | { readonly place: typeof TASK_PROPOSAL_PLACEMENT.space; readonly spaceId: string }
   | { readonly place: typeof TASK_PROPOSAL_PLACEMENT.chat; readonly sessionId: string }
-export type TaskProposalStartSpace = typeof TaskProposalStartSpaceSchema.Type
-export type TaskProposalAcceptedIn = typeof TaskProposalAcceptedInSchema.Type
 export type ResolveTaskProposalInput = typeof ResolveTaskProposalInputSchema.Type
-export type ResolveTaskProposalTask = typeof ResolveTaskProposalTaskSchema.Type
-export type ResolveTaskProposalResponse = typeof ResolveTaskProposalResponseSchema.Type
 export type ChatActionRetirementSource = typeof ChatActionRetirementSourceSchema.Type
-export type TaskProposalRetirementSource = typeof TaskProposalRetirementSourceSchema.Type
-export type TaskProposalConflictKind = typeof TaskProposalConflictKindSchema.Type
 export type TaskProposalConflict = typeof TaskProposalConflictSchema.Type

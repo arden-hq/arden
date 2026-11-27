@@ -70,24 +70,16 @@ const todoFields = {
 
 export const TodoSnapshotSchema = withExtras(todoFields)
 
-const EffectiveSessionTodoSchema = withExtras({ ...todoFields, edited: Schema.Boolean })
+export type EffectiveSessionTodoResponse =
+  | { readonly kind: typeof SESSION_TODO.none }
+  | (TodoSnapshot & { readonly kind: typeof SESSION_TODO.list; readonly edited: boolean })
 
-export const EffectiveSessionTodoResponseSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(SESSION_TODO.none) }),
-  withExtras({ ...todoFields, kind: Schema.Literal(SESSION_TODO.list), edited: Schema.Boolean })
-])
-
-export const TodoLifecycleResponseSchema = withExtras({
-  status: Schema.Literals(["cleared", "noop"] as const),
-  session_id: Schema.NonEmptyString
-})
+export interface TodoLifecycleResponse {
+  readonly status: "cleared" | "noop"
+  readonly session_id: string
+}
 
 export type TodoExplanation = typeof TodoExplanationSchema.Type
-export type PlannedTodoInput = typeof PlannedTodoInputSchema.Type
-export type CancelledTodoInput = typeof CancelledTodoInputSchema.Type
 export type TodoOverrideItemInput = typeof TodoOverrideItemInputSchema.Type
 export type SetTodoOverrideRequest = typeof SetTodoOverrideRequestSchema.Type
 export type TodoSnapshot = typeof TodoSnapshotSchema.Type
-export type EffectiveSessionTodo = typeof EffectiveSessionTodoSchema.Type
-export type EffectiveSessionTodoResponse = typeof EffectiveSessionTodoResponseSchema.Type
-export type TodoLifecycleResponse = typeof TodoLifecycleResponseSchema.Type

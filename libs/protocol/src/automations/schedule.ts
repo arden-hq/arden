@@ -1,7 +1,6 @@
 import { parseCalendarDay } from "@arden-hq/std/time"
-import { DateTime, Option, Schema } from "effect"
+import { DateTime } from "effect"
 import {
-  AutomationTriggerSchema,
   TRIGGER_STATE,
   TRIGGER_TYPE,
   type AutomationTriggerSpec,
@@ -10,8 +9,6 @@ import {
   type TriggerDays
 } from "./trigger-schema.js"
 import { parseIntervalMinutes } from "./interval.js"
-
-const decodeStoredTriggers = Schema.decodeUnknownOption(Schema.Array(AutomationTriggerSchema))
 
 export interface WallTime {
   readonly hour: number
@@ -317,10 +314,3 @@ const allowedDate = (date: CalendarDate, days: Weekdays): CalendarDate => {
     candidate = nextDate(candidate)
   return candidate
 }
-
-export const automationRepeats = (triggers: unknown): boolean =>
-  Option.getOrElse(decodeStoredTriggers(triggers), () => []).some((trigger) => {
-    if (trigger.type !== TRIGGER_TYPE.time) return true
-    const kind = decodeTimeTrigger(trigger.schedule)?.schedule.kind
-    return kind === TRIGGER_STATE.daily || kind === TRIGGER_STATE.interval
-  })

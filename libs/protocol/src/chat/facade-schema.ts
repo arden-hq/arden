@@ -32,35 +32,27 @@ const chatResult = Schema.String.check(Schema.isMaxLength(100_000))
 export const ActiveRunStatusSchema = Schema.Literals(ACTIVE_RUN_STATUSES)
 export type ActiveRunStatus = typeof ActiveRunStatusSchema.Type
 
-export const ActiveRunSummarySchema = withExtras({
-  run_id: chatIdentifier,
-  turn_id: chatIdentifier,
-  session_id: chatIdentifier,
-  status: ActiveRunStatusSchema,
-  created_at: IsoDateTimeStringSchema,
-  updated_at: IsoDateTimeStringSchema,
-  age_seconds: NonNegativeIntSchema,
-  idle_seconds: NonNegativeIntSchema,
-  message_count: NonNegativeIntSchema,
-  pending_injections: NonNegativeIntSchema,
-  approvals_pending: NonNegativeIntSchema
-})
+export interface ActiveRunSummary {
+  readonly [x: string]: unknown
+  readonly run_id: string
+  readonly turn_id: string
+  readonly session_id: string
+  readonly status: ActiveRunStatus
+  readonly created_at: string
+  readonly updated_at: string
+  readonly age_seconds: number
+  readonly idle_seconds: number
+  readonly message_count: number
+  readonly pending_injections: number
+  readonly approvals_pending: number
+}
 
-export const RunsStatusSchema = withExtras({
-  observed_at: IsoDateTimeStringSchema,
-  total_retained: NonNegativeIntSchema,
-  active_runs: Schema.Array(ActiveRunSummarySchema)
-}).check(
-  Schema.makeFilter((response) => {
-    if (response.total_retained < response.active_runs.length) {
-      return { path: ["total_retained"], issue: "cannot be smaller than active_runs length" }
-    }
-    return new Set(response.active_runs.map((run) => run.run_id)).size ===
-      response.active_runs.length
-      ? undefined
-      : { path: ["active_runs"], issue: "contains duplicate run IDs" }
-  })
-)
+export interface RunsStatus {
+  readonly [x: string]: unknown
+  readonly observed_at: string
+  readonly total_retained: number
+  readonly active_runs: ReadonlyArray<ActiveRunSummary>
+}
 
 export const ChatReplyContextSchema = Schema.Struct({
   messageId: chatIdentifier,
@@ -104,7 +96,6 @@ export const ChatMessageInputSchema = Schema.Struct({
       : { path: ["message"], issue: "message or images must contain content" }
   )
 )
-export type ApprovalReply = typeof ChatMessageInputSchema.fields.approvalReply.Type
 export type ChatMessageInput = typeof ChatMessageInputSchema.Type
 
 export interface PreparedChatMessage {
@@ -159,6 +150,36 @@ const HistoryWindowSchema = Schema.Union([
 export type TurnWorkWindow = typeof TurnWorkWindowSchema.Type
 export type HistoryWindow = typeof HistoryWindowSchema.Type
 
+type TurnWorkWindowQuery =
+  | { readonly window: typeof HISTORY_WINDOW.latest }
+  | {
+      readonly window: typeof HISTORY_WINDOW.before | typeof HISTORY_WINDOW.after
+      readonly cursor: string
+    }
+
+type HistoryWindowQuery =
+  | TurnWorkWindowQuery
+  | { readonly window: typeof HISTORY_WINDOW.around; readonly cursor: string }
+  | { readonly window: typeof HISTORY_WINDOW.aroundSeq; readonly seq: number }
+
+export const turnWorkWindow = (query: TurnWorkWindowQuery): TurnWorkWindow =>
+  query.window === HISTORY_WINDOW.latest
+    ? { kind: HISTORY_WINDOW.latest }
+    : { kind: query.window, cursor: query.cursor }
+
+export const historyWindow = (query: HistoryWindowQuery): HistoryWindow => {
+  switch (query.window) {
+    case HISTORY_WINDOW.around:
+      return { kind: HISTORY_WINDOW.around, cursor: query.cursor }
+    case HISTORY_WINDOW.aroundSeq:
+      return { kind: HISTORY_WINDOW.aroundSeq, seq: query.seq }
+    case HISTORY_WINDOW.latest:
+    case HISTORY_WINDOW.before:
+    case HISTORY_WINDOW.after:
+      return turnWorkWindow(query)
+  }
+}
+
 export const HistoryRouteOptionsSchema = Schema.Struct({
   sessionId: chatIdentifier,
   limit: pageLimit,
@@ -196,13 +217,11 @@ export const ToolResultValueRouteOptionsSchema = Schema.Struct({
 export type ToolResultValueRouteOptions = typeof ToolResultValueRouteOptionsSchema.Type
 
 export const SessionIdAddressSchema = Schema.Struct({ sessionId: chatIdentifier })
-export type ReadAddress = typeof SessionIdAddressSchema.Type
 
 export const QueuedMessageAddressSchema = Schema.Struct({
   clientId: chatIdentifier,
   sessionId: chatIdentifier
 })
-export type QueuedMessageAddress = typeof QueuedMessageAddressSchema.Type
 
 export const ChatReceiptResponseSchema = withExtras({
   run: Schema.Union([
@@ -221,17 +240,22 @@ export const ChatReceiptResponseSchema = withExtras({
   )
 )
 
-export const ChatAcknowledgementSchema = withExtras({ status: Schema.Literal("ok") })
+export type ChatReceipt = typeof ChatReceiptResponseSchema.Type
 
-export const ConnectionResumeResponseSchema = withExtras({
-  resumed: Schema.Array(
-    withExtras({
-      run_id: chatIdentifier,
-      tool_id: chatIdentifier,
-      connection_id: chatIdentifier
-    })
-  )
-})
+export interface ChatAcknowledgement {
+  readonly [x: string]: unknown
+  readonly status: "ok"
+}
+
+export interface ConnectionResumeResponse {
+  readonly [x: string]: unknown
+  readonly resumed: ReadonlyArray<{
+    readonly [x: string]: unknown
+    readonly run_id: string
+    readonly tool_id: string
+    readonly connection_id: string
+  }>
+}
 
 export const CancelResponseSchema = withExtras({
   status: Schema.Literal("cancelling"),
@@ -240,10 +264,13 @@ export const CancelResponseSchema = withExtras({
   found: Schema.Literal(true)
 })
 
+export type CancelResponse = typeof CancelResponseSchema.Type
+
 export const QueuedCancelResponseSchema = withExtras({
   status: Schema.Literal("cancelled"),
   client_id: chatIdentifier
 })
+export type QueuedCancelResponse = typeof QueuedCancelResponseSchema.Type
 
 const queuedMessageContent = Schema.makeFilter(
   (value: { readonly message: string; readonly images: ReadonlyArray<unknown> }) =>
@@ -272,13 +299,11 @@ export const ReorderChatQueueInputSchema = Schema.Struct({
   sessionId: chatIdentifier,
   clientIds: QueueOrderSchema
 })
-export type ReorderChatQueueInput = typeof ReorderChatQueueInputSchema.Type
 
 const QueuedFailureSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(QUEUED_FAILURE.none) }),
   Schema.Struct({ kind: Schema.Literal(QUEUED_FAILURE.failed), reason: Schema.NonEmptyString })
 ])
-export type QueuedFailure = typeof QueuedFailureSchema.Type
 
 export const QueuedChatMessageSchema = withExtras({
   client_id: chatIdentifier,

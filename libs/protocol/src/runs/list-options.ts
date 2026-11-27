@@ -19,10 +19,6 @@ export type RunPage<Cursor> =
   | { readonly kind: typeof RUN_PAGE.first }
   | { readonly kind: typeof RUN_PAGE.after; readonly cursor: Cursor }
 
-export type RunPageNext<Cursor> =
-  | { readonly kind: typeof RUN_PAGE_NEXT.end }
-  | { readonly kind: typeof RUN_PAGE_NEXT.more; readonly cursor: Cursor }
-
 const runPageSchema = <C extends Schema.Top>(cursor: C) =>
   Schema.Union([
     Schema.Struct({ kind: Schema.Literal(RUN_PAGE.first) }),

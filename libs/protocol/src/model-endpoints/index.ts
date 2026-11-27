@@ -1,4 +1,4 @@
-import { decoderFor, projectedDecoderFor, routeFor, strictEncoderFor } from "../common/boundary.js"
+import { projectedDecoderFor, routeFor, strictEncoderFor } from "../common/boundary.js"
 import {
   CHAT_ENDPOINT_AUTH,
   CHAT_ENDPOINT_SERVICE,
@@ -7,13 +7,10 @@ import {
   ChatEndpointIdSchema,
   ChatEndpointSaveResponseSchema,
   MODEL_ENDPOINT_AUTH,
-  ModelEndpointCheckResponseSchema,
   ModelEndpointDraftRequestSchema,
-  ModelEndpointSaveResponseSchema,
   ModelEndpointsResponseSchema,
   mapChatEndpointCheck,
   mapChatEndpointSave,
-  mapModelEndpointSave,
   mapModelEndpoints,
   type ChatEndpointDraft,
   type ModelEndpointDraft,
@@ -31,12 +28,6 @@ export const modelEndpointDecoders = {
     mapModelEndpoints,
     "Invalid model endpoints"
   ),
-  save: projectedDecoderFor(
-    ModelEndpointSaveResponseSchema,
-    mapModelEndpointSave,
-    "Invalid model endpoint save result"
-  ),
-  check: decoderFor(ModelEndpointCheckResponseSchema, "Invalid model endpoint check"),
   chatSave: projectedDecoderFor(
     ChatEndpointSaveResponseSchema,
     mapChatEndpointSave,

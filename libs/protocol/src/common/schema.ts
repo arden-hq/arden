@@ -11,7 +11,6 @@ import { PROVIDER_COST } from "./event-fields.js"
 import { CONNECTION_ACTION, CONNECTION_STATE, RUN_STATUS } from "../chat/runtime.js"
 
 export const extraFields = [Schema.Record(Schema.String, Schema.Unknown)] as const
-export const unknownRecord = Schema.Record(Schema.String, Schema.Unknown)
 
 export const IsoDateTimeStringSchema = Schema.String.check(
   Schema.isMinLength(1),
@@ -162,8 +161,6 @@ export const SessionFocusSchema = withExtras({
   created_at: IsoDateTimeStringSchema,
   updated_at: IsoDateTimeStringSchema
 })
-
-export type SessionFocus = typeof SessionFocusSchema.Type
 
 export const TODO_STATUS = {
   pending: "pending",

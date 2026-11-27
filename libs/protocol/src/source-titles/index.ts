@@ -1,16 +1,5 @@
-import { decoderFor } from "../common/boundary.js"
-import { SourceTitleResponseSchema } from "./schema.js"
 export const sourceTitleRoute = "/source-titles"
-export const decodeSourceTitle = decoderFor(SourceTitleResponseSchema, "Invalid source title")
-export type {
-  SourceLink,
-  SourceMetadataInput,
-  SourceMetadata,
-  SourceMetadataStatus,
-  SourcePlaceKind,
-  SourceProvider,
-  SourceUnavailable
-} from "./schema.js"
+export type { SourceLink, SourceMetadataInput, SourceMetadata, SourceProvider } from "./schema.js"
 export {
   SOURCE_DATE,
   SOURCE_INPUT,

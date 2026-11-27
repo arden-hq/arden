@@ -1,9 +1,17 @@
 export * from "./tool-words.js"
-export * from "./activity-summary.js"
-export * from "./turn-heading.js"
 export * from "./space-state.js"
-export * from "./call-words.js"
 export * from "./senders.js"
 export * from "./find-text.js"
 export * from "./space-page-slug.js"
-export { VIEWED_TOOL } from "./tool-registry.js"
+export {
+  INTERNAL_TOOLS,
+  TOOL_GROUP,
+  TOOL_GROUP_WORDS,
+  TOOL_META,
+  TOOL_NOUN,
+  VIEWED_TOOL,
+  type ToolGroupWords,
+  type ToolMeta,
+  type ToolNoun,
+  type ViewedTool
+} from "./tool-registry.js"
