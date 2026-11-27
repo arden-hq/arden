@@ -1,27 +1,19 @@
+import type { ToolDefaultApproval } from "@arden-hq/protocol/tools"
+import { sha256Hex } from "@arden-hq/std/hash"
+import { engineOrderedJson } from "@arden-hq/std/json"
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js"
-import type { Tool, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js"
+import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js"
 import type { JsonSchemaValidator } from "@modelcontextprotocol/sdk/validation"
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
-import type { ToolDefaultApproval } from "@arden-hq/protocol/tools"
-import { engineOrderedJson } from "@arden-hq/std/json"
-import { mcpToolName } from "./naming.js"
+
 import { currentMillis } from "../runtime/clock.js"
-import { sha256Hex } from "@arden-hq/std/hash"
+import { mcpToolName } from "./naming.js"
 
 const LIST_TIMEOUT_MS = 30_000
 const MAX_LIST_PAGES = 100
 const MAX_TOOLS = 2_048
 const MAX_CURSOR_BYTES = 64 * 1_024
 const MAX_SCHEMA_BYTES = 128 * 1_024
-
-const TASK_SUPPORT = { forbidden: "forbidden", optional: "optional", required: "required" } as const
-
-type TaskSupport = (typeof TASK_SUPPORT)[keyof typeof TASK_SUPPORT]
-
-const requiresTask = (tool: Tool): boolean => {
-  const support: TaskSupport | undefined = tool.execution?.taskSupport
-  return support === TASK_SUPPORT.required
-}
 
 export interface McpToolBinding {
   readonly serverName: string
@@ -43,6 +35,11 @@ export interface McpToolBinding {
   readonly openWorld: boolean
 }
 
+export interface McpToolCatalogOptions {
+  readonly serverName: string
+  readonly serverTitle: string
+}
+
 // https://modelcontextprotocol.io/specification/2025-06-18/server/tools
 const cautiousToolHints = (
   annotations: ToolAnnotations | undefined
@@ -55,22 +52,6 @@ const cautiousToolHints = (
     openWorld: annotations?.openWorldHint !== false
   }
 }
-
-const mcpToolContract = (
-  inputSchema: Readonly<Record<string, unknown>>,
-  hints: ReturnType<typeof cautiousToolHints>,
-  executionIdentity = false
-): string => sha256Hex(engineOrderedJson({ inputSchema, hints, executionIdentity }))
-
-export interface McpToolCatalogOptions {
-  readonly serverName: string
-  readonly serverTitle: string
-}
-
-const schemaValidator = <A>(
-  validator: AjvJsonSchemaValidator,
-  schema: Readonly<Record<string, unknown>>
-): JsonSchemaValidator<A> => validator.getValidator<A>(schema)
 
 const checkedSchema = (
   schema: Readonly<Record<string, unknown>>,
@@ -101,7 +82,7 @@ export const listMcpTools = async (
       maxTotalTimeout: remaining
     })
     for (const tool of result.tools) {
-      if (requiresTask(tool)) {
+      if (tool.execution?.taskSupport === "required") {
         throw new Error(`MCP tool ${tool.name} requires unsupported task execution`)
       }
       if (tool.name.length === 0 || tool.name.length > 256) {
@@ -125,14 +106,15 @@ export const listMcpTools = async (
         title: (tool.title ?? tool.annotations?.title)?.slice(0, 512) ?? null,
         description: (tool.description ?? `MCP tool from ${options.serverName}`).slice(0, 32_768),
         inputSchema,
-        validate: schemaValidator(validator, inputSchema),
+        validate: validator.getValidator<Readonly<Record<string, unknown>>>(inputSchema),
         ...(outputSchema === undefined
           ? {}
           : {
-              validateOutput: schemaValidator(validator, outputSchema),
+              validateOutput:
+                validator.getValidator<Readonly<Record<string, unknown>>>(outputSchema),
               outputContract: sha256Hex(engineOrderedJson(outputSchema))
             }),
-        contract: mcpToolContract(inputSchema, hints, executionIdentity),
+        contract: sha256Hex(engineOrderedJson({ inputSchema, hints, executionIdentity })),
         ...(executionIdentity ? { executionIdentity: true as const } : {}),
         defaultApproval: "ask",
         ...hints
@@ -141,9 +123,8 @@ export const listMcpTools = async (
     }
     const next = result.nextCursor
     if (next === undefined) return tools
-    if (Buffer.byteLength(next, "utf8") > MAX_CURSOR_BYTES) {
+    if (Buffer.byteLength(next, "utf8") > MAX_CURSOR_BYTES)
       throw new Error("MCP cursor is too large")
-    }
     if (seenCursors.has(next)) throw new Error("MCP server repeated a tools cursor")
     seenCursors.add(next)
     cursor = next

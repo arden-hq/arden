@@ -1,8 +1,9 @@
-import { ToolExecutionError } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 import vm from "node:vm"
 
 import { errorMessage } from "@arden-hq/std/errors"
+import { toolRefusal } from "./tool-failure.js"
+import { opt } from "./tool-kit.js"
 
 const MAX_PATTERN_CHARS = 300
 const MAX_CONTEXT_LINES = 50
@@ -12,7 +13,7 @@ const MATCH_BUDGET_MS = 1_000
 const IGNORE_CASE_PREFIX = "(?i)"
 
 export const textSelectFields = {
-  grep: Schema.optionalKey(
+  grep: opt(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_PATTERN_CHARS)).annotate({
       description: `Return only the lines matching this JavaScript regular expression (escape literal . ( ) [ ] ? + * | characters; start with ${IGNORE_CASE_PREFIX} to ignore case) as number|line, with grep_context lines around each match, instead of the full text. At most ${MATCH_LIMIT} matching lines; long lines are cut around the match.`
     })
@@ -38,8 +39,7 @@ export interface TextSelection {
   readonly truncated: boolean
 }
 
-const invalid = (message: string): ToolExecutionError =>
-  new ToolExecutionError(message, { preview: "Invalid grep pattern", retryable: false })
+const invalid = (message: string) => toolRefusal(message, "Invalid grep pattern")
 
 const compile = (pattern: string, ignoreCase: boolean): string => {
   const base = ignoreCase ? "i" : ""

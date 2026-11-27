@@ -1,18 +1,16 @@
-import { ToolExecutionError } from "@arden-hq/loop"
-import { Effect, Schema, SchemaTransformation } from "effect"
-
-import { defineServerTool, type ServerTool } from "./define.js"
-import { TodoStore, TodoStoreError } from "../persistence/todos/store.js"
-import { explanationOf, explanationText } from "../persistence/todos/items.js"
-import { STORE_REASON } from "../persistence/errors.js"
 import {
   TODO_REASON,
   TODO_STATUS,
   type TodoOverrideItemInput
 } from "@arden-hq/protocol/sessions/todos"
-import { toolFailure } from "./tool-failure.js"
-import { recordApplied } from "../execution/tool-effect.js"
+import { Effect, Schema, SchemaTransformation } from "effect"
+import { STORE_REASON } from "../persistence/errors.js"
+import { explanationOf, explanationText } from "../persistence/todos/items.js"
+import { TodoStore, type TodoStoreError } from "../persistence/todos/store.js"
 import { appliedReceipt } from "./call-receipt.js"
+import { defineServerTool, type ServerTool } from "./define.js"
+import { toolFailure } from "./tool-failure.js"
+import { applyTool, optDesc, optTrim, writeToolMeta } from "./tool-kit.js"
 
 const TodoTextSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(500))
 const TodoStatusSchema = Schema.Literals([
@@ -24,24 +22,13 @@ const TodoStatusSchema = Schema.Literals([
   description:
     "Current state of this step; only one item may be in_progress. cancelled drops a step that will not be done, with its reason."
 })
-const TodoReasonSchema = Schema.optionalKey(
-  Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300)).pipe(
-    Schema.annotateEncoded({
-      description: "Required with cancelled: why the step will not be done, up to 300 characters."
-    })
-  )
+const TodoReasonSchema = optTrim(
+  "Required with cancelled: why the step will not be done, up to 300 characters.",
+  1,
+  300
 )
-const TodoTextFieldSchema = Schema.optionalKey(
-  TodoTextSchema.pipe(
-    Schema.annotateEncoded({ description: "Concrete todo step, from 1 to 500 characters." })
-  )
-)
-const ContentItemSchema = Schema.Struct({
-  content: TodoTextSchema,
-  status: TodoStatusSchema,
-  reason: TodoReasonSchema
-})
-const TodoItemInputSchema = Schema.Struct({
+const TodoTextFieldSchema = optTrim("Concrete todo step, from 1 to 500 characters.", 1, 500)
+const TodoItemSchema = Schema.Struct({
   content: TodoTextFieldSchema,
   step: TodoTextFieldSchema,
   text: TodoTextFieldSchema,
@@ -57,7 +44,11 @@ const TodoItemInputSchema = Schema.Struct({
   )
   .pipe(
     Schema.decodeTo(
-      ContentItemSchema,
+      Schema.Struct({
+        content: TodoTextSchema,
+        status: TodoStatusSchema,
+        reason: TodoReasonSchema
+      }),
       SchemaTransformation.transform({
         decode: ({ content, step, text, ...rest }) => ({
           ...rest,
@@ -67,54 +58,33 @@ const TodoItemInputSchema = Schema.Struct({
       })
     )
   )
-
-const TodoItemSchema = TodoItemInputSchema.check(
-  Schema.makeFilter((item) => {
-    if (item.status === TODO_STATUS.cancelled && item.reason === undefined)
-      return { path: ["reason"], issue: "A cancelled item needs its reason" }
-    if (item.status !== TODO_STATUS.cancelled && item.reason !== undefined)
-      return { path: ["reason"], issue: "Only a cancelled item takes a reason" }
-    return undefined
-  })
-)
+  .check(
+    Schema.makeFilter((item) => {
+      if (item.status === TODO_STATUS.cancelled && item.reason === undefined)
+        return { path: ["reason"], issue: "A cancelled item needs its reason" }
+      if (item.status !== TODO_STATUS.cancelled && item.reason !== undefined)
+        return { path: ["reason"], issue: "Only a cancelled item takes a reason" }
+      return undefined
+    })
+  )
 
 const overrideItem = ({
   content,
   status,
   reason
-}: typeof TodoItemSchema.Type): TodoOverrideItemInput =>
-  status === TODO_STATUS.cancelled
-    ? {
-        content,
-        status,
-        reason:
-          reason === undefined
-            ? { kind: TODO_REASON.unstated }
-            : { kind: TODO_REASON.stated, text: reason }
-      }
-    : { content, status }
+}: typeof TodoItemSchema.Type): TodoOverrideItemInput => {
+  if (status !== TODO_STATUS.cancelled) return { content, status }
+  return {
+    content,
+    status,
+    reason:
+      reason === undefined
+        ? { kind: TODO_REASON.unstated }
+        : { kind: TODO_REASON.stated, text: reason }
+  }
+}
 
-const TodoUpdateParametersSchema = Schema.Struct({
-  explanation: Schema.optionalKey(
-    Schema.NullOr(Schema.Trim.check(Schema.isMaxLength(2_000))).annotate({
-      description:
-        "Optional concise reason for replacing the list; null clears the prior explanation."
-    })
-  ),
-  items: Schema.Array(TodoItemSchema)
-    .check(Schema.isMinLength(1), Schema.isMaxLength(50))
-    .annotate({
-      description: "Complete replacement list of 1 to 50 steps, in intended execution order."
-    })
-}).check(
-  Schema.makeFilter((input) =>
-    input.items.filter((item) => item.status === TODO_STATUS.in_progress).length <= 1
-      ? undefined
-      : "At most one todo item can be in_progress"
-  )
-)
-
-const todoFailure = (error: TodoStoreError): ToolExecutionError =>
+const todoFailure = (error: TodoStoreError) =>
   toolFailure(error, error.reason === STORE_REASON.conflict ? "Todo changed" : "Todo update failed")
 
 const makeTodoTool = ({ store }: { readonly store: TodoStore["Service"] }): ServerTool =>
@@ -122,38 +92,48 @@ const makeTodoTool = ({ store }: { readonly store: TodoStore["Service"] }): Serv
     name: "todo_update",
     summary: "Keeps a checklist of steps while it works.",
     discovery: "always_loaded",
-    description: [
-      "Replace the visible todo list for multi-step work.",
-      "Keep at most one item in_progress and mark every item completed only after verification, or cancelled with a reason; only a list where every item is completed retires the sidebar state; a cancelled item keeps it shown."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(TodoUpdateParametersSchema),
-    metadata: {
+    description:
+      "Replace the visible todo list for multi-step work. Keep at most one item in_progress and mark every item completed only after verification, or cancelled with a reason; only a list where every item is completed retires the sidebar state; a cancelled item keeps it shown.",
+    parameters: Schema.toStandardSchemaV1(
+      Schema.Struct({
+        explanation: optDesc(
+          Schema.NullOr(Schema.Trim.check(Schema.isMaxLength(2_000))),
+          "Optional concise reason for replacing the list; null clears the prior explanation."
+        ),
+        items: Schema.Array(TodoItemSchema)
+          .check(Schema.isMinLength(1), Schema.isMaxLength(50))
+          .annotate({
+            description: "Complete replacement list of 1 to 50 steps, in intended execution order."
+          })
+      }).check(
+        Schema.makeFilter((input) =>
+          input.items.filter((item) => item.status === TODO_STATUS.in_progress).length <= 1
+            ? undefined
+            : "At most one todo item can be in_progress"
+        )
+      )
+    ),
+    metadata: writeToolMeta({
       display: [{ fact: "trail", value: "plan" }],
       effect: "run_record",
       display_name: "Update Todos",
       kind: "todo",
-      action: "write",
       approval_preview: "Update this chat's checklist.",
       source: "_todos",
-      changes_state: true,
       concurrency_group: "session_todo",
       destructive: true,
       permissions: ["session"],
-      idempotent: true,
-      target: "reported"
-    },
+      idempotent: true
+    }),
     execute: async (input, ctx, effects) => {
-      const snapshot = await recordApplied(
+      const snapshot = await applyTool(
         effects,
-        Effect.runPromise(
-          store
-            .setAgent(ctx.run.sessionId, ctx.run.runId, ctx.toolCallId, {
-              items: input.items.map(overrideItem),
-              explanation: explanationOf(input.explanation ?? null)
-            })
-            .pipe(Effect.mapError(todoFailure)),
-          { signal: ctx.signal }
-        )
+        store.setAgent(ctx.run.sessionId, ctx.run.runId, ctx.toolCallId, {
+          items: input.items.map(overrideItem),
+          explanation: explanationOf(input.explanation ?? null)
+        }),
+        ctx.signal,
+        todoFailure
       )
       const completed = snapshot.items.filter(
         (item) => item.status === TODO_STATUS.completed

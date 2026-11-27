@@ -1,35 +1,39 @@
 import { formatBytes } from "@arden-hq/std/count"
 import { ERRNO, isErrnoCode } from "@arden-hq/std/errors"
+import { sha256Hex } from "@arden-hq/std/hash"
 import { Schema } from "effect"
 import { constants } from "node:fs"
 import { mkdir, open } from "node:fs/promises"
 import { basename, extname, join } from "node:path"
 
 import { readRegularFile } from "../fs/private-store.js"
-import { PREPARED_FILE, type SharedFileAccess } from "./shared-files.js"
-import { safeAttachmentName } from "./shared-file-sources.js"
-
 import { mutationReceiptHost } from "../persistence/tools/mutation-receipt.js"
 import type { LocalPathServices } from "../storage/local-paths.js"
 import { defineServerTool, type ServerTool } from "./define.js"
-import type { GoogleToolConnections } from "./google-accounts.js"
-import { requiredAccountRefDescription } from "./google-accounts.js"
 import { cwdFor, resolveFor } from "./file-tool-support.js"
 import {
-  attachmentParts,
-  type AttachmentPart,
+  requiredAccountRefDescription,
+  strField,
+  type GoogleToolConnections
+} from "./google-accounts.js"
+import {
   GMAIL_API,
+  MAX_EMAIL_ATTACHMENT_BYTES,
+  attachmentParts,
   message,
-  MAX_EMAIL_ATTACHMENT_BYTES
+  type AttachmentPart
 } from "./google-gmail-mime.js"
 import { parseMessageRef } from "./google-gmail-refs.js"
-import { decodeGoogle, googleCall } from "./google-request.js"
-import { sha256Hex } from "@arden-hq/std/hash"
+import { decodeGoogle, googleCall, googleWriteMeta } from "./google-request.js"
+import { safeAttachmentName } from "./shared-file-sources.js"
+import { PREPARED_FILE, type SharedFileAccess } from "./shared-files.js"
 import { toolRefusal } from "./tool-failure.js"
+
+import { opt, params } from "./tool-kit.js"
 
 const SAVE_DIRECTORY = "email-attachments"
 
-const decodeAttachment = decodeGoogle(Schema.Struct({ data: Schema.optionalKey(Schema.String) }), {
+const decodeAttachment = decodeGoogle(Schema.Struct({ data: opt(Schema.String) }), {
   service: "gmail",
   label: "attachment"
 })
@@ -196,43 +200,34 @@ export const gmailAttachmentTool = ({
     name: "email_attachment_save",
     summary: "Saves an email attachment as a chat file, and to your Local folder when one is set.",
     discovery: { group: "email" },
-    description: [
-      `Save one Gmail attachment as a reusable chat file and return its artifact_ref. When a Local folder is available, also save it under ${SAVE_DIRECTORY}/ and return the path.`,
-      "Name the attachment by its file name or by its number in the order email_read lists them (1 is the first).",
-      `Gmail is only read. Up to ${formatBytes(MAX_EMAIL_ATTACHMENT_BYTES)}.`
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(
-      Schema.Struct({
-        message_ref: Schema.String.annotate({
-          description: requiredAccountRefDescription(
-            "gmail",
-            "Exact account-qualified message_ref returned by email_search or email_thread_read.",
-            emails
-          )
-        }).check(Schema.isMinLength(3), Schema.isMaxLength(1_024)),
-        attachment: Schema.Union([
-          Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
-          Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))
-        ]).annotate({ description: "Attachment file name, or its 1-based number." })
-      })
+    description: `Save one Gmail attachment as a reusable chat file and return its artifact_ref. When a Local folder is available, also save it under ${SAVE_DIRECTORY}/ and return the path. Name the attachment by its file name or by its number in the order email_read lists them (1 is the first). Gmail is only read. Up to ${formatBytes(MAX_EMAIL_ATTACHMENT_BYTES)}.`,
+    parameters: params({
+      message_ref: strField(
+        requiredAccountRefDescription(
+          "gmail",
+          "Exact account-qualified message_ref returned by email_search or email_thread_read.",
+          emails
+        ),
+        3,
+        1_024
+      ),
+      attachment: Schema.Union([
+        Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+        Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))
+      ]).annotate({ description: "Attachment file name, or its 1-based number." })
+    }),
+    metadata: googleWriteMeta(
+      "gmail",
+      "Save Email Attachment",
+      "Save an email attachment as a chat file, and to the Local folder when one is set.",
+      {
+        effect: "local_files",
+        concurrency_group: "filesystem",
+        destructive: false,
+        default_approval: "approve",
+        idempotent: true
+      }
     ),
-    metadata: {
-      effect: "local_files",
-      display_name: "Save Email Attachment",
-      kind: "tool",
-      action: "write",
-      approval_preview:
-        "Save an email attachment as a chat file, and to the Local folder when one is set.",
-      source: "gmail",
-      changes_state: true,
-      target: "reported",
-      concurrency_group: "filesystem",
-      destructive: false,
-      default_approval: "approve",
-      policy_scope: "external",
-      permissions: ["email"],
-      idempotent: true
-    },
     execute: async (input, ctx) => {
       const folder = await cwdFor(paths, ctx)
       const read = await readFullMessage({
@@ -256,8 +251,9 @@ export const gmailAttachmentTool = ({
         bytes,
         mediaType: part.mimeType
       })
-      if (saved.kind !== PREPARED_FILE.snapshot)
+      if (saved.kind !== PREPARED_FILE.snapshot) {
         throw toolRefusal("The attachment could not be saved safely.", "Attachment unavailable")
+      }
       const directory =
         folder.cwd === null
           ? undefined

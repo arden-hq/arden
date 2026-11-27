@@ -1,5 +1,4 @@
 import {
-  ToolExecutionError,
   type JsonObject,
   type StandardSchemaV1,
   type ToolContext,
@@ -7,6 +6,7 @@ import {
 } from "@arden-hq/loop"
 import { APPROVAL_EDIT_OUTCOME, type ApprovalEditOutcome } from "../persistence/tools/store.js"
 import { sameJson } from "@arden-hq/std/json"
+import { toolRefusal } from "./tool-failure.js"
 
 export interface ApprovalEditLine {
   readonly field: string
@@ -90,11 +90,8 @@ export const executeEdited = async <S extends StandardSchemaV1, RunCtx>(
   }
 }
 
-const refused = (reason: string): ToolExecutionError =>
-  new ToolExecutionError(`The user's edits on the approval card were refused: ${reason}`, {
-    preview: "Edits refused",
-    retryable: false
-  })
+const refused = (reason: string) =>
+  toolRefusal(`The user's edits on the approval card were refused: ${reason}`, "Edits refused")
 
 const decodeSync = <S extends StandardSchemaV1>(
   parameters: S,

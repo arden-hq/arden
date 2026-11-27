@@ -64,13 +64,11 @@ export const assignmentBrief = (
   return undefined
 }
 
-interface ReviewedRun {
+export type TrustedAuthorityReader = (run: {
   readonly runId: string
   readonly sessionId: string
   readonly taskItemId: string | null
-}
-
-export type TrustedAuthorityReader = (run: ReviewedRun) => Promise<TrustedAuthority>
+}) => Promise<TrustedAuthority>
 
 export const approvalReviewAuthority =
   (stores: {
@@ -80,10 +78,10 @@ export const approvalReviewAuthority =
     readonly automations: AutomationCatalog["Service"]
     readonly work: WorkStore["Service"]
   }): TrustedAuthorityReader =>
-  ({ runId, sessionId, taskItemId }) => {
-    const { runs, sessions, transcript, automations, work } = stores
-    return Effect.runPromise(
+  ({ runId, sessionId, taskItemId }) =>
+    Effect.runPromise(
       Effect.gen(function* () {
+        const { runs, sessions, transcript, automations, work } = stores
         const current = yield* runs.get(runId)
         const captured = current === null ? null : yield* runPolicyOf(current)
         const root = yield* sessions.loadHistoryHeader(
@@ -104,10 +102,11 @@ export const approvalReviewAuthority =
                 origin.actor.automation_id
               )
             : { prompt: undefined, requests: [], words: [] }
-        const owner = yield* Effect.gen(function* () {
-          if (root === null) return { words: [] }
-          const type = root.sessionType
-          if (type !== SESSION_TYPE.chat && type !== SESSION_TYPE.channel) return { words: [] }
+        const ownerWords: string[] = []
+        if (
+          root !== null &&
+          (root.sessionType === SESSION_TYPE.chat || root.sessionType === SESSION_TYPE.channel)
+        ) {
           const conversation = yield* transcript.conversationPage({
             _tag: "Latest",
             sessionId: root.sessionId,
@@ -117,12 +116,11 @@ export const approvalReviewAuthority =
             root.sessionId,
             conversation.records.map((record) => record.messageId)
           )
-          const words = conversation.records.flatMap((record) => {
+          for (const record of conversation.records) {
             const text = owned.has(record.messageId) ? ownerText(record.envelope) : ""
-            return text.length === 0 ? [] : [text]
-          })
-          return { words }
-        })
+            if (text.length > 0) ownerWords.push(text)
+          }
+        }
         const lineage = yield* sessionLineage(sessions, sessionId).pipe(
           Effect.orElseSucceed(() => [])
         )
@@ -156,14 +154,48 @@ export const approvalReviewAuthority =
           ownerRequest,
           delegationRequests: delegation.requests,
           delegationWords: delegation.words,
-          ownerWords: owner.words,
+          ownerWords,
           automationPrompt: delegation.prompt,
           briefs,
           task
         }
       })
     )
+
+const readOwnerMessages = Effect.fn("ApprovalReview.readOwnerMessages")(function* (
+  transcript: TranscriptQueries["Service"],
+  input: {
+    readonly sessionId: string
+    readonly startSequence: number
+    readonly initialBytes: number
+    readonly budgetError: string
+    readonly cursorError: string
   }
+): Effect.fn.Return<{ readonly words: ReadonlyArray<string>; readonly bytes: number }, Error> {
+  const words: string[] = []
+  let bytes = input.initialBytes
+  let cursor = input.startSequence
+  while (true) {
+    if (bytes > MAX_REVIEW_BYTES) return yield* Effect.fail(new Error(input.budgetError))
+    const page = yield* transcript.ownerMessagesAfter({
+      sessionId: input.sessionId,
+      sequence: cursor,
+      limit: 250
+    })
+    for (const message of page) {
+      const text = ownerText(message.envelope)
+      if (text.trim().length === 0) continue
+      bytes += Buffer.byteLength(text, "utf8")
+      if (bytes > MAX_REVIEW_BYTES) return yield* Effect.fail(new Error(input.budgetError))
+      words.push(text)
+    }
+    const last = page[page.length - 1]
+    if (page.length < 250 || last === undefined) break
+    if (last.sequence <= cursor) return yield* Effect.fail(new Error(input.cursorError))
+    cursor = last.sequence
+  }
+  return { words, bytes }
+})
 
 const executionOrigin = Effect.fn("ApprovalReview.executionOrigin")(function* (
   runs: RunQueries["Service"],
@@ -177,7 +209,7 @@ const executionOrigin = Effect.fn("ApprovalReview.executionOrigin")(function* (
     seen.add(next)
     const authority = yield* runs.authority(next)
     if (authority === undefined) return undefined
-    const actor = authority.actor
+    const { actor } = authority
     if (actor.kind === ACTOR.agent) {
       next = actor.parent_run_id
       continue
@@ -226,7 +258,7 @@ const automationDelegation = Effect.fn("ApprovalReview.automationDelegation")(fu
     const source = yield* executionOrigin(runs, revision.source.runId)
     if (source === undefined)
       return yield* Effect.fail(new Error("Automation write source has no execution origin"))
-    if (source?.actor.kind === ACTOR.person) {
+    if (source.actor.kind === ACTOR.person) {
       const request = yield* originatingRequest(transcript, source.actor)
       if (request === undefined)
         return yield* Effect.fail(new Error("Automation write source has no owner request"))
@@ -246,33 +278,17 @@ const automationDelegation = Effect.fn("ApprovalReview.automationDelegation")(fu
   const words: DelegationWords[] = []
   let bytes = 0
   for (const sessionId of new Set(requests.map((request) => request.sessionId))) {
-    const all: string[] = []
-    let cursor = 0
-    while (true) {
-      const page = yield* transcript.ownerMessagesAfter({ sessionId, sequence: cursor, limit: 250 })
-      for (const message of page) {
-        const text = ownerText(message.envelope)
-        if (text.trim().length === 0) continue
-        bytes += Buffer.byteLength(text, "utf8")
-        if (bytes > MAX_REVIEW_BYTES)
-          return yield* Effect.fail(
-            new Error("Complete Automation owner context exceeds review budget")
-          )
-        all.push(text)
-      }
-      const last = page[page.length - 1]
-      if (page.length < 250 || last === undefined) break
-      if (last.sequence <= cursor)
-        return yield* Effect.fail(new Error("Automation owner-message cursor did not advance"))
-      cursor = last.sequence
-    }
-    words.push({ sessionId, words: all })
+    const read = yield* readOwnerMessages(transcript, {
+      sessionId,
+      startSequence: 0,
+      initialBytes: bytes,
+      budgetError: "Complete Automation owner context exceeds review budget",
+      cursorError: "Automation owner-message cursor did not advance"
+    })
+    bytes = read.bytes
+    words.push({ sessionId, words: read.words })
   }
-  return {
-    prompt: { prompt: first.prompt, author: first.author },
-    requests,
-    words
-  }
+  return { prompt: { prompt: first.prompt, author: first.author }, requests, words }
 })
 
 const instructionForRootRun = Effect.fn("ApprovalReview.instructionForRootRun")(function* (
@@ -283,9 +299,9 @@ const instructionForRootRun = Effect.fn("ApprovalReview.instructionForRootRun")(
   const run = yield* runs.get(rootRunId)
   if (run === null) return null
   const policy = yield* runPolicyOf(run)
-  const revisionId = policy.automation_instruction_revision_id
-  if (revisionId === undefined) return null
-  return yield* automations.instructionRevision(revisionId)
+  return policy.automation_instruction_revision_id === undefined
+    ? null
+    : yield* automations.instructionRevision(policy.automation_instruction_revision_id)
 })
 
 const originatingRequest = Effect.fn("ApprovalReview.originatingRequest")(function* (
@@ -308,35 +324,12 @@ const originatingRequest = Effect.fn("ApprovalReview.originatingRequest")(functi
     return undefined
   const text = ownerText(record.envelope)
   if (text.trim().length === 0) return undefined
-  const updates: string[] = []
-  let bytes = Buffer.byteLength(text, "utf8")
-  let cursor = sequence
-  while (true) {
-    if (bytes > MAX_REVIEW_BYTES)
-      return yield* Effect.fail(new Error("Complete owner evidence exceeds review budget"))
-    const page = yield* transcript.ownerMessagesAfter({
-      sessionId: actor.session_id,
-      sequence: cursor,
-      limit: 250
-    })
-    for (const update of page) {
-      const words = ownerText(update.envelope)
-      if (words.trim().length === 0) continue
-      bytes += Buffer.byteLength(words, "utf8")
-      if (bytes > MAX_REVIEW_BYTES)
-        return yield* Effect.fail(new Error("Complete owner evidence exceeds review budget"))
-      updates.push(words)
-    }
-    const last = page[page.length - 1]
-    if (page.length < 250 || last === undefined) break
-    if (last.sequence <= cursor)
-      return yield* Effect.fail(new Error("Owner-message cursor did not advance"))
-    cursor = last.sequence
-  }
-  return {
+  const read = yield* readOwnerMessages(transcript, {
     sessionId: actor.session_id,
-    messageId: record.messageId,
-    text,
-    updates
-  }
+    startSequence: sequence,
+    initialBytes: Buffer.byteLength(text, "utf8"),
+    budgetError: "Complete owner evidence exceeds review budget",
+    cursorError: "Owner-message cursor did not advance"
+  })
+  return { sessionId: actor.session_id, messageId: record.messageId, text, updates: read.words }
 })

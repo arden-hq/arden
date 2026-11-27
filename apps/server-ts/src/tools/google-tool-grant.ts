@@ -1,5 +1,13 @@
-import { ToolExecutionError, type StandardSchemaV1, type ToolContext } from "@arden-hq/loop"
-import { GOOGLE_GRANTS, type GoogleGrant } from "@arden-hq/protocol/google"
+import type { StandardSchemaV1, ToolContext } from "@arden-hq/loop"
+import {
+  GOOGLE_AUTHORIZATION_STATUS,
+  GOOGLE_GRANTS,
+  googleAccountHasGrant,
+  type GoogleAccount,
+  type GoogleGrant,
+  type GoogleServiceId
+} from "@arden-hq/protocol/google"
+import { DECISION_WORD } from "@arden-hq/protocol/permissions"
 
 import {
   defineServerTool,
@@ -7,14 +15,64 @@ import {
   type ServerToolDefinition,
   type ServerApprovalPrompt
 } from "./define.js"
-import type { GoogleToolConnections } from "./google-accounts.js"
-import {
-  GRANT_ACCESS,
-  googleGrantAccess,
-  grantReadCard,
-  withGrantNeed
-} from "./google-grant-card.js"
+import { googleServiceAccount, type GoogleToolConnections } from "./google-accounts.js"
 import type { ServerRunContext } from "./run-context.js"
+import { toolRefusal } from "./tool-failure.js"
+import { approvalCard } from "./tool-kit.js"
+
+const GRANT_ACCESS = { unknown: "unknown", missing: "missing", allowed: "allowed" } as const
+
+export type GrantAccess =
+  | { readonly kind: typeof GRANT_ACCESS.unknown }
+  | {
+      readonly kind: typeof GRANT_ACCESS.missing | typeof GRANT_ACCESS.allowed
+      readonly account: GoogleAccount
+    }
+
+export const googleGrantAccess = (
+  accounts: ReadonlyArray<GoogleAccount>,
+  accountRef: string | undefined,
+  service: GoogleServiceId,
+  grant: GoogleGrant
+): GrantAccess => {
+  const account = googleServiceAccount({ accounts, accountRef, service })
+  if (account === undefined) return { kind: GRANT_ACCESS.unknown }
+  const authorization = account.authorizations.find((item) => item.service === service)
+  return authorization?.status === GOOGLE_AUTHORIZATION_STATUS.ready &&
+    !googleAccountHasGrant(account, grant)
+    ? { kind: GRANT_ACCESS.missing, account }
+    : { kind: GRANT_ACCESS.allowed, account }
+}
+
+const withGrantNeed = (
+  prompt: ServerApprovalPrompt,
+  need: { readonly grant: GoogleGrant; readonly account: string; readonly note: string }
+): ServerApprovalPrompt =>
+  prompt.presentation === undefined
+    ? prompt
+    : {
+        ...prompt,
+        presentation: {
+          ...prompt.presentation,
+          needs_grant: { grant: need.grant, account: need.account },
+          note: need.note
+        }
+      }
+
+const grantReadCard = (input: {
+  readonly grant: GoogleGrant
+  readonly account: string
+  readonly what: string
+  readonly note: string
+}): ServerApprovalPrompt =>
+  approvalCard({
+    preview: `Let Arden ${input.what}`,
+    title: `Let Arden ${input.what}?`,
+    approve_label: DECISION_WORD.allow,
+    fields: [["Account", input.account]],
+    needs_grant: { grant: input.grant, account: input.account },
+    note: input.note
+  })
 
 export interface GoogleGrantDescription {
   readonly grant: GoogleGrant
@@ -53,9 +111,9 @@ export const requireGoogleGrant = ({
 }): void => {
   const account = missingGrantAccount(google, need, target)
   if (account === undefined) return
-  throw new ToolExecutionError(
+  throw toolRefusal(
     `Arden is not allowed to ${need.what} for ${account} yet. Approve the tool's card to ask Google for access. The requested operation was not run.`,
-    { preview: "Google permission required", retryable: false }
+    "Google permission required"
   )
 }
 

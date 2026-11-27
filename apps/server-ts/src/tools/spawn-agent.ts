@@ -1,100 +1,105 @@
-import { DECISION_WORD } from "@arden-hq/protocol/permissions"
-import { isWithin } from "@arden-hq/std/paths"
-import { PermissionRules } from "../persistence/permissions/rules.js"
 import { ToolExecutionError, type ToolApprovalContext, type ToolResult } from "@arden-hq/loop"
 import { AGENT_MODE, type ChatApprovalMode } from "@arden-hq/protocol/chat"
 import { AgentModeSchema, PersistedChildAgentMetadataSchema } from "@arden-hq/protocol/effect/chat"
+import { DECISION_WORD } from "@arden-hq/protocol/permissions"
+import { INTERACTION_KIND, INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary"
+import { isWithin } from "@arden-hq/std/paths"
 import { Effect, Schema } from "effect"
 
+import { ConversationArtifacts } from "../artifacts/conversation.js"
+import { waivesRequirement } from "../execution/decide.js"
+import { recordApplied } from "../execution/tool-effect.js"
+import { ModelCatalog } from "../models/catalog.js"
+import { ModelProviderService } from "../models/provider.js"
+import { outputSchemaProblem } from "../models/structured-output.js"
+import { JsonObjectSchema } from "../persistence/json.js"
+import { ModelStore } from "../persistence/models/store.js"
+import { PermissionRules } from "../persistence/permissions/rules.js"
+import { RunQueries } from "../persistence/runs/queries.js"
+import { sessionLineage } from "../persistence/sessions/lineage.js"
+import { SessionQueries } from "../persistence/sessions/queries.js"
+import { SessionStore } from "../persistence/sessions/store.js"
+import { SpaceStore } from "../persistence/spaces/store.js"
+import { SPAWN_AGENT_TOOL } from "../persistence/tools/tool-roles.js"
+import { DataRoot } from "../runtime/data-root.js"
+import type { CodeAgentWorkspace } from "../sessions/agent-mode.js"
+import { chatHref, chatRefOf } from "../sessions/chat-href.js"
+import {
+  resolveLocalDirectory,
+  sessionPathPolicy,
+  type LocalPathServices
+} from "../storage/local-paths.js"
+import { appliedReceipt, chatTarget } from "./call-receipt.js"
 import {
   defineServerTool,
   type ServerApprovalPrompt,
   type ServerTool,
   type ServerToolMetadataInput
 } from "./define.js"
-import { waivesRequirement } from "../execution/decide.js"
-import { DataRoot } from "../runtime/data-root.js"
-import { ConversationArtifacts } from "../artifacts/conversation.js"
-import { RunQueries } from "../persistence/runs/queries.js"
-import { SpaceStore } from "../persistence/spaces/store.js"
-import { SessionQueries } from "../persistence/sessions/queries.js"
-import type { LocalPathServices } from "../storage/local-paths.js"
-import { JsonObjectSchema } from "../persistence/json.js"
-import { ModelProviderService } from "../models/provider.js"
-import { outputSchemaProblem } from "../models/structured-output.js"
-import { ModelCatalog } from "../models/catalog.js"
-import { ModelStore } from "../persistence/models/store.js"
-import { resolveLocalDirectory, sessionPathPolicy } from "../storage/local-paths.js"
-import type { CodeAgentWorkspace } from "../sessions/agent-mode.js"
 import { folderGrantFor, grantData, type FolderGrant } from "./folder-grant.js"
 import type { ServerRunContext } from "./run-context.js"
-import { SPAWN_AGENT_TOOL } from "../persistence/tools/tool-roles.js"
+import { toolFault, toolRefusal } from "./tool-failure.js"
+import {
+  approvalCard,
+  nonEmptyField,
+  optBool,
+  optDesc,
+  optStr,
+  optTrim,
+  params,
+  runEffect,
+  trimField,
+  writeToolMeta
+} from "./tool-kit.js"
 
 const ParametersSchema = Schema.Struct({
-  output_schema: Schema.optionalKey(
-    JsonObjectSchema.annotate({
-      description:
-        "JSON Schema for the child's final answer. Set when code or another agent must consume JSON fields; uses native structured output. Omit for a prose answer; never rely on reply text merely prompted to look like JSON."
-    })
+  output_schema: optDesc(
+    JsonObjectSchema,
+    "JSON Schema for the child's final answer. Set when code or another agent must consume JSON fields; uses native structured output. Omit for a prose answer; never rely on reply text merely prompted to look like JSON."
   ),
-  task_item_id: Schema.optionalKey(
-    Schema.NonEmptyString.annotate({
-      description:
-        "Optional existing Task item_id to attach this attempt. Omit for one-off work; a worker does not require a Task."
-    })
+  task_item_id: optDesc(
+    Schema.NonEmptyString,
+    "Optional existing Task item_id to attach this attempt. Omit for one-off work; a worker does not require a Task."
   ),
-  name: Schema.optionalKey(
-    Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(80)).annotate({
-      description: "A concise 3-7 word display name for this child agent's work."
-    })
+  name: optTrim("A concise 3-7 word display name for this child agent's work.", 1, 80),
+  task: trimField(
+    "The child's complete brief, up to 20,000 characters. A fresh child sees only this, so put the whole brief here rather than pointing it at another chat.",
+    1,
+    20_000
   ),
-  task: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(20_000)).annotate({
-    description:
-      "The child's complete brief, up to 20,000 characters. A fresh child sees only this, so put the whole brief here rather than pointing it at another chat."
-  }),
-  model: Schema.optionalKey(
-    Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(512)).annotate({
-      description:
-        "Optional exact model id from model_catalog for a fresh child. Omit it and a research child runs on the Background model, any other child on your model; a forked child always keeps your model."
-    })
+  model: optTrim(
+    "Optional exact model id from model_catalog for a fresh child. Omit it and a research child runs on the Background model, any other child on your model; a forked child always keeps your model.",
+    1,
+    512
   ),
-  reasoning_effort: Schema.optionalKey(
-    Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
-      description: "Optional reasoning effort for the selected model. Requires model."
-    })
+  reasoning_effort: optTrim(
+    "Optional reasoning effort for the selected model. Requires model.",
+    1,
+    128
   ),
-  fork_context: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "true starts the child from this conversation so far, so it already knows what you know and the task only says what to do next. Choose it when the work depends on what was said here and a brief would lose part of it. It is cheap because the child reuses this conversation's cache. Omit for a fresh child that sees only its task."
-    })
+  fork_context: optBool(
+    "true starts the child from this conversation so far, so it already knows what you know and the task only says what to do next. Choose it when the work depends on what was said here and a brief would lose part of it. It is cheap because the child reuses this conversation's cache. Omit for a fresh child that sees only its task."
   ),
   mode: AgentModeSchema.annotate({
     description:
       "research is read-only; code writes and tests code in one Local folder (reads the machine except secrets, writes only there, no network or host access without approval); work performs other authorized one-off actions with inherited permissions."
   }),
-  working_directory: Schema.optionalKey(
-    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096)).annotate({
-      description: [
-        "Directory the code agent works in. Required when mode is code.",
-        "A directory outside the Space's attached folders asks for approval unless this run uses Never ask."
-      ].join(" ")
-    })
+  working_directory: optStr(
+    "Directory the code agent works in. Required when mode is code. A directory outside the Space's attached folders asks for approval unless this run uses Never ask.",
+    1,
+    4_096
   )
 }).check(
   Schema.makeFilter((input) => {
-    if (input.mode !== AGENT_MODE.code && input.working_directory !== undefined) {
+    if (input.mode !== AGENT_MODE.code && input.working_directory !== undefined)
       return { path: ["working_directory"], issue: "is available only when mode is code" }
-    }
-    if (input.reasoning_effort !== undefined && input.model === undefined) {
+    if (input.reasoning_effort !== undefined && input.model === undefined)
       return { path: ["reasoning_effort"], issue: "requires model" }
-    }
-    if (input.fork_context === true && input.model !== undefined) {
+    if (input.fork_context === true && input.model !== undefined)
       return {
         path: ["model"],
         issue: "is not allowed with fork_context; a forked child inherits the parent model"
       }
-    }
   })
 )
 
@@ -114,18 +119,13 @@ interface ResolvedWorkspace {
   readonly grant: FolderGrant | undefined
 }
 
-export const spawnFailure = (cause: unknown): ToolExecutionError => {
-  if (cause instanceof ToolExecutionError) {
-    return new ToolExecutionError(cause.message, {
-      preview: cause.preview ?? "Agent was not started",
-      retryable: cause.retryable === true
-    })
-  }
-  return new ToolExecutionError("The agent Session could not be started", {
-    preview: "Agent was not started",
-    retryable: true
-  })
-}
+export const spawnFailure = (cause: unknown): ToolExecutionError =>
+  cause instanceof ToolExecutionError
+    ? new ToolExecutionError(cause.message, {
+        preview: cause.preview ?? "Agent was not started",
+        retryable: cause.retryable === true
+      })
+    : toolFault("The agent Session could not be started", "Agent was not started")
 
 const validateRequestedModel = async (
   models: Pick<ModelCatalog["Service"], "catalog">,
@@ -133,34 +133,29 @@ const validateRequestedModel = async (
   signal: AbortSignal
 ): Promise<void> => {
   if (input.model === undefined) return
-  const catalog = await Effect.runPromise(models.catalog(), { signal }).catch((cause: unknown) => {
+  const catalog = await runEffect(models.catalog(), signal).catch((cause: unknown) => {
     if (signal.aborted) throw cause
-    throw new ToolExecutionError(
+    throw toolFault(
       "Could not check available models. Omit model to use the default: the Background model for a research child, your model otherwise.",
-      {
-        preview: "Model catalog unavailable",
-        retryable: true
-      }
+      "Model catalog unavailable"
     )
   })
   const definition = catalog.providers
     .flatMap((provider) => provider.models)
     .find((model) => model.id === input.model)
-  if (definition === undefined) {
-    throw new ToolExecutionError(
+  if (definition === undefined)
+    throw toolRefusal(
       `${input.model} is not in Arden's current model catalog. Call model_catalog for exact available IDs, or omit model to use the default.`,
-      { preview: "Agent model unavailable", retryable: false }
+      "Agent model unavailable"
     )
-  }
   if (
     input.reasoning_effort !== undefined &&
     !definition.reasoningEfforts.includes(input.reasoning_effort)
-  ) {
-    throw new ToolExecutionError(
+  )
+    throw toolRefusal(
       `${input.model} does not support ${input.reasoning_effort} reasoning. Supported: ${definition.reasoningEfforts.join(", ") || "none"}.`,
-      { preview: "Agent reasoning unavailable", retryable: false }
+      "Agent reasoning unavailable"
     )
-  }
 }
 
 const resolveWorkspace = async (
@@ -169,13 +164,16 @@ const resolveWorkspace = async (
   ctx: { readonly run: ServerRunContext; readonly signal: AbortSignal }
 ): Promise<ResolvedWorkspace | null> => {
   if (input.mode !== AGENT_MODE.code) return null
-  const context = { sessionId: ctx.run.sessionId, runId: ctx.run.runId, signal: ctx.signal }
-  const policy = await sessionPathPolicy(services, context)
+  const policy = await sessionPathPolicy(services, {
+    sessionId: ctx.run.sessionId,
+    runId: ctx.run.runId,
+    signal: ctx.signal
+  })
   if (input.working_directory === undefined)
-    throw new ToolExecutionError("A code agent needs working_directory: the folder it works in.", {
-      preview: "Folder required",
-      retryable: false
-    })
+    throw toolRefusal(
+      "A code agent needs working_directory: the folder it works in.",
+      "Folder required"
+    )
   const requested = await resolveLocalDirectory(
     input.working_directory,
     policy.cwd,
@@ -200,79 +198,24 @@ const resolveWorkspace = async (
   }
 }
 
-const approvalPrompt = (resolved: ResolvedWorkspace): ServerApprovalPrompt => ({
-  preview: `${DECISION_WORD.allow} code-agent access to ${resolved.workspace.root}?`,
-  presentation: {
+const workspacePrompt = (resolved: ResolvedWorkspace): ServerApprovalPrompt =>
+  approvalCard({
+    preview: `${DECISION_WORD.allow} code-agent access to ${resolved.workspace.root}?`,
     title: "Allow this Local folder?",
     fields: [
-      { label: "Local folder", value: resolved.workspace.root },
-      ...(resolved.workspace.cwd === resolved.workspace.root
-        ? []
-        : [{ label: "Starts in", value: resolved.workspace.cwd }])
+      ["Local folder", resolved.workspace.root],
+      resolved.workspace.cwd !== resolved.workspace.root && ["Starts in", resolved.workspace.cwd]
     ],
     body: {
       label: "Access",
       text: "This child can read and write inside the Local folder for this task."
+    },
+    data: {
+      sandbox_root: resolved.workspace.root,
+      working_directory: resolved.workspace.cwd,
+      ...(resolved.grant === undefined ? {} : grantData(resolved.grant))
     }
-  },
-  data: {
-    sandbox_root: resolved.workspace.root,
-    working_directory: resolved.workspace.cwd,
-    ...(resolved.grant === undefined ? {} : grantData(resolved.grant))
-  }
-})
-
-const approvedWorkspace = (
-  approval: ToolApprovalContext | undefined
-): CodeAgentWorkspace | null => {
-  const data = approval?.data
-  if (data === undefined) return null
-  const root = data["sandbox_root"]
-  const cwd = data["working_directory"]
-  return typeof root === "string" && typeof cwd === "string" ? { root, cwd } : null
-}
-
-const verifyApproval = (
-  resolved: ResolvedWorkspace,
-  approval: ToolApprovalContext | undefined,
-  approvalMode: ChatApprovalMode
-): void => {
-  if (approval === undefined) {
-    if (resolved.expandsAccess && !waivesRequirement(approvalMode, SPAWN_METADATA)) {
-      throw new ToolExecutionError("This Local folder requires user approval.", {
-        preview: "Local folder approval required",
-        retryable: false
-      })
-    }
-    return
-  }
-  const approved = approvedWorkspace(approval)
-  if (
-    approved === null ||
-    approved.root !== resolved.workspace.root ||
-    approved.cwd !== resolved.workspace.cwd
-  ) {
-    throw new ToolExecutionError(
-      "The Local folder changed after it was approved. Request approval again.",
-      { preview: "Local folder changed", retryable: false }
-    )
-  }
-}
-
-const decodeResult = async (raw: ToolResult): Promise<(typeof ResultSchema)["Type"]> =>
-  Effect.runPromise(
-    Schema.decodeUnknownEffect(ResultSchema)(raw, {
-      onExcessProperty: "error"
-    }).pipe(
-      Effect.mapError(
-        () =>
-          new ToolExecutionError("The agent Session returned an invalid reference", {
-            preview: "Agent was not started",
-            retryable: false
-          })
-      )
-    )
-  )
+  })
 
 const SPAWN_METADATA = {
   effect: "arden_db",
@@ -291,133 +234,251 @@ const SPAWN_METADATA = {
   approval_bypass: true
 } satisfies ServerToolMetadataInput
 
-const makeSpawnAgentTool = (
-  services: LocalPathServices & {
-    readonly models: Pick<ModelCatalog["Service"], "catalog">
-    readonly modelSettings: Pick<ModelStore["Service"], "snapshot">
-    readonly provider: ModelProviderService["Service"]
-  }
-): ServerTool =>
-  defineServerTool({
-    name: SPAWN_AGENT_TOOL,
-    summary: "Starts a separate agent to handle one part of the work.",
-    discovery: "always_loaded",
-    description: [
-      "Start an independent child agent for one task: research for evidence-only work, code to write and test code in a Local folder, or work for other authorized actions.",
-      "Research and code parents can spawn children only in their own mode, within the configured depth limit and inherited permissions.",
-      "Returns immediately with the child's reference for agent_message; its completion is delivered here automatically at a model-step boundary while you work, or starts a continuation if you are idle.",
-      "Load the work-coordination Skill before the first call.",
-      "Do not claim its findings before that notification arrives."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(ParametersSchema),
-    metadata: SPAWN_METADATA,
-    approvalRequirement: async (input, ctx) => {
-      await validateRequestedModel(services.models, input, ctx.signal)
-      const resolved = await resolveWorkspace(services, input, ctx)
-      return resolved?.expandsAccess === true ? approvalPrompt(resolved) : undefined
-    },
-    approvalPrompt: async (input, ctx) => {
-      const resolved = await resolveWorkspace(services, input, ctx)
-      return resolved === null
-        ? {
-            preview:
-              input.mode === AGENT_MODE.work ? "Start this worker?" : "Start this research agent?"
-          }
-        : approvalPrompt(resolved)
-    },
-    execute: async (input, ctx) => {
-      if (input.output_schema !== undefined) {
-        const route = services.provider.current()
-        const problem =
-          route === undefined
-            ? "No model provider is available for structured output"
-            : outputSchemaProblem(input.output_schema, route.structuredOutputDialect)
-        if (problem !== undefined)
-          throw new ToolExecutionError(problem, {
-            preview: "Agent output schema unsupported",
-            retryable: false
-          })
-      }
-      await validateRequestedModel(services.models, input, ctx.signal)
-      const resolved = await resolveWorkspace(services, input, ctx)
-      if (resolved !== null) verifyApproval(resolved, ctx.approval, ctx.run.approvalMode)
-      const background =
-        input.mode === AGENT_MODE.research &&
-        input.model === undefined &&
-        input.fork_context !== true
-          ? (await Effect.runPromise(services.modelSettings.snapshot(), { signal: ctx.signal }))
-              .effective.roles.background
-          : undefined
-      const defaultModel =
-        background === undefined || background.modelId === null
-          ? undefined
-          : { model: background.modelId, reasoningEffort: background.reasoningEffort }
-      let raw: ToolResult
-      try {
-        if (input.mode !== AGENT_MODE.code) {
-          raw = await ctx.run.spawnAgent({
-            toolCallId: ctx.toolCallId,
-            arguments: input,
-            task: input.task,
-            ...(input.output_schema === undefined ? {} : { outputSchema: input.output_schema }),
-            ...(input.task_item_id === undefined ? {} : { taskItemId: input.task_item_id }),
-            mode: input.mode,
-            ...(input.fork_context === true ? { forkHistory: ctx.messages } : {}),
-            ...(input.model === undefined ? {} : { model: input.model }),
-            ...(input.reasoning_effort === undefined
-              ? {}
-              : { reasoningEffort: input.reasoning_effort }),
-            ...(defaultModel === undefined ? {} : { defaultModel }),
-            ...(input.name === undefined ? {} : { name: input.name })
-          })
-        } else {
-          if (resolved === null) throw new Error("Code-agent workspace was not resolved")
-          raw = await ctx.run.spawnAgent({
-            toolCallId: ctx.toolCallId,
-            arguments: input,
-            task: input.task,
-            ...(input.output_schema === undefined ? {} : { outputSchema: input.output_schema }),
-            ...(input.task_item_id === undefined ? {} : { taskItemId: input.task_item_id }),
-            mode: "code",
-            ...(input.fork_context === true ? { forkHistory: ctx.messages } : {}),
-            ...(input.model === undefined ? {} : { model: input.model }),
-            ...(input.reasoning_effort === undefined
-              ? {}
-              : { reasoningEffort: input.reasoning_effort }),
-            ...(defaultModel === undefined ? {} : { defaultModel }),
-            workspace: resolved.workspace,
-            ...(input.name === undefined ? {} : { name: input.name }),
-            ...(input.working_directory === undefined
-              ? {}
-              : { requestedWorkingDirectory: input.working_directory })
-          })
-        }
-      } catch (cause) {
-        throw spawnFailure(cause)
-      }
-      const { host, ...spawned } = raw
-      const decoded = await decodeResult(spawned)
-      return {
-        result: decoded.content,
-        preview: decoded.preview,
-        data: decoded.data,
-        ...(host === undefined ? {} : { host })
-      }
+const verifyApproval = (
+  resolved: ResolvedWorkspace,
+  approval: ToolApprovalContext | undefined,
+  approvalMode: ChatApprovalMode
+): void => {
+  if (approval === undefined) {
+    if (resolved.expandsAccess && !waivesRequirement(approvalMode, SPAWN_METADATA)) {
+      throw toolRefusal(
+        "This Local folder requires user approval.",
+        "Local folder approval required"
+      )
     }
-  })
+    return
+  }
+  const data = approval.data
+  if (
+    data?.["sandbox_root"] !== resolved.workspace.root ||
+    data?.["working_directory"] !== resolved.workspace.cwd
+  ) {
+    throw toolRefusal(
+      "The Local folder changed after it was approved. Request approval again.",
+      "Local folder changed"
+    )
+  }
+}
 
 export const spawnAgentTools = Effect.gen(function* () {
+  const services = {
+    sessions: yield* SessionQueries,
+    spaces: yield* SpaceStore,
+    runs: yield* RunQueries,
+    artifacts: yield* ConversationArtifacts,
+    models: yield* ModelCatalog,
+    modelSettings: yield* ModelStore,
+    provider: yield* ModelProviderService,
+    rules: yield* PermissionRules,
+    dataDir: (yield* DataRoot).dir
+  }
   return [
-    makeSpawnAgentTool({
-      sessions: yield* SessionQueries,
-      spaces: yield* SpaceStore,
-      runs: yield* RunQueries,
-      artifacts: yield* ConversationArtifacts,
-      models: yield* ModelCatalog,
-      modelSettings: yield* ModelStore,
-      provider: yield* ModelProviderService,
-      rules: yield* PermissionRules,
-      dataDir: (yield* DataRoot).dir
+    defineServerTool({
+      name: SPAWN_AGENT_TOOL,
+      summary: "Starts a separate agent to handle one part of the work.",
+      discovery: "always_loaded",
+      description:
+        "Start an independent child agent for one task: research for evidence-only work, code to write and test code in a Local folder, or work for other authorized actions. Research and code parents can spawn children only in their own mode, within the configured depth limit and inherited permissions. Returns immediately with the child's reference for agent_message; its completion is delivered here automatically at a model-step boundary while you work, or starts a continuation if you are idle. Load the work-coordination Skill before the first call. Do not claim its findings before that notification arrives.",
+      parameters: Schema.toStandardSchemaV1(ParametersSchema),
+      metadata: SPAWN_METADATA,
+      approvalRequirement: async (input, ctx) => {
+        await validateRequestedModel(services.models, input, ctx.signal)
+        const resolved = await resolveWorkspace(services, input, ctx)
+        return resolved?.expandsAccess === true ? workspacePrompt(resolved) : undefined
+      },
+      approvalPrompt: async (input, ctx) => {
+        const resolved = await resolveWorkspace(services, input, ctx)
+        return resolved === null
+          ? {
+              preview:
+                input.mode === AGENT_MODE.work ? "Start this worker?" : "Start this research agent?"
+            }
+          : workspacePrompt(resolved)
+      },
+      execute: async (input, ctx) => {
+        if (input.output_schema !== undefined) {
+          const route = services.provider.current()
+          const problem =
+            route === undefined
+              ? "No model provider is available for structured output"
+              : outputSchemaProblem(input.output_schema, route.structuredOutputDialect)
+          if (problem !== undefined) throw toolRefusal(problem, "Agent output schema unsupported")
+        }
+        await validateRequestedModel(services.models, input, ctx.signal)
+        const resolved = await resolveWorkspace(services, input, ctx)
+        if (resolved !== null) verifyApproval(resolved, ctx.approval, ctx.run.approvalMode)
+        const background =
+          input.mode === AGENT_MODE.research &&
+          input.model === undefined &&
+          input.fork_context !== true
+            ? (await runEffect(services.modelSettings.snapshot(), ctx.signal)).effective.roles
+                .background
+            : undefined
+        const defaultModel =
+          background === undefined || background.modelId === null
+            ? undefined
+            : { model: background.modelId, reasoningEffort: background.reasoningEffort }
+        const shared = {
+          toolCallId: ctx.toolCallId,
+          arguments: input,
+          task: input.task,
+          ...(input.output_schema === undefined ? {} : { outputSchema: input.output_schema }),
+          ...(input.task_item_id === undefined ? {} : { taskItemId: input.task_item_id }),
+          ...(input.fork_context === true ? { forkHistory: ctx.messages } : {}),
+          ...(input.model === undefined ? {} : { model: input.model }),
+          ...(input.reasoning_effort === undefined
+            ? {}
+            : { reasoningEffort: input.reasoning_effort }),
+          ...(defaultModel === undefined ? {} : { defaultModel }),
+          ...(input.name === undefined ? {} : { name: input.name })
+        }
+        let raw: ToolResult
+        try {
+          if (input.mode === AGENT_MODE.code) {
+            if (resolved === null) throw new Error("Code-agent workspace was not resolved")
+            raw = await ctx.run.spawnAgent({
+              ...shared,
+              mode: "code",
+              workspace: resolved.workspace,
+              ...(input.working_directory === undefined
+                ? {}
+                : { requestedWorkingDirectory: input.working_directory })
+            })
+          } else {
+            raw = await ctx.run.spawnAgent({ ...shared, mode: input.mode })
+          }
+        } catch (cause) {
+          throw spawnFailure(cause)
+        }
+        const { host, ...spawned } = raw
+        const decoded = await runEffect(
+          Schema.decodeUnknownEffect(ResultSchema)(spawned, { onExcessProperty: "error" }).pipe(
+            Effect.mapError(() =>
+              toolRefusal(
+                "The agent Session returned an invalid reference",
+                "Agent was not started"
+              )
+            )
+          )
+        )
+        return {
+          result: decoded.content,
+          preview: decoded.preview,
+          data: decoded.data,
+          ...(host === undefined ? {} : { host })
+        }
+      }
     })
-  ]
+  ] satisfies ReadonlyArray<ServerTool>
+})
+
+export const agentMessageTools = Effect.gen(function* () {
+  const sessions = yield* SessionQueries
+  const store = yield* SessionStore
+  return [
+    defineServerTool({
+      name: "agent_message",
+      summary: "Sends a note to another agent that is working for you.",
+      discovery: "always_loaded",
+      description:
+        "Send a correction, question, or follow-up to your parent, child, or another agent in this conversation's family; interim news for whoever waits on your run goes through tell. Use its exact session_ref or arden:session/ link. A running recipient receives it at a model-step boundary; an idle recipient starts a continuation unless wake is false. A parent woken by a child's message keeps the permissions its task already had. Sending does not interrupt a running tool or widen anyone's permissions. Do not send acknowledgments or repeat automatically delivered final results.",
+      parameters: params({
+        wake: optBool(
+          "Default true: start a turn if idle. False: store for the next turn. Neither interrupts an active turn."
+        ),
+        session_ref: nonEmptyField(
+          "Exact session_ref or arden:session/<session_ref> link from agent context or spawn_agent.",
+          300
+        ),
+        message: trimField(
+          "Self-contained information or follow-up within the existing authorized task.",
+          1,
+          20_000
+        )
+      }),
+      metadata: writeToolMeta({
+        effect: "arden_db",
+        scopes: ["agent_research", "agent_code"],
+        code_mode: false,
+        display_name: "Message Agent",
+        action: "execute",
+        source: "_agents",
+        approval_preview: "Send a note to another agent working for you.",
+        concurrency_group: "agent_messages",
+        destructive: false
+      }),
+      execute: async (input, ctx, effects) => {
+        const fail = (msg: string) => Effect.fail(toolRefusal(msg))
+        const result = await runEffect(
+          Effect.gen(function* () {
+            const [target] = yield* store.list({
+              scope: "all",
+              sessionRef: chatRefOf(input.session_ref),
+              limit: 1
+            })
+            if (!target || target.sessionId === ctx.run.sessionId)
+              return yield* fail("Choose another existing Session in this agent family.")
+            const [sender, recipient] = yield* Effect.all(
+              [
+                sessionLineage(sessions, ctx.run.sessionId),
+                sessionLineage(sessions, target.sessionId)
+              ],
+              { concurrency: "unbounded" }
+            )
+            if (sender.at(-1)?.sessionId !== recipient.at(-1)?.sessionId)
+              return yield* fail(
+                "This Session is outside your agent family. Use session_send_message for separately authorized cross-conversation work."
+              )
+            const [source, destination] = [sender[0], recipient[0]]
+            if (!source || !destination) return yield* fail("Agent family identity is unavailable.")
+            const [sourceSession] = yield* store.list({
+              scope: "all",
+              sessionRef: source.publicRef,
+              limit: 1
+            })
+            if (!sourceSession) return yield* fail("Agent sender identity is unavailable.")
+            return {
+              target,
+              source,
+              sourceName: sourceSession.name?.trim() || source.publicRef,
+              destination
+            }
+          }),
+          ctx.signal
+        )
+        const targetLink = chatHref({ publicRef: result.destination.publicRef })
+        const receipt = await recordApplied(
+          effects,
+          ctx.run.sendMessage({
+            sessionId: result.target.sessionId,
+            clientId: `agent-message:${ctx.run.runId}:${ctx.toolCallId}`,
+            wake: input.wake ?? true,
+            message: input.message,
+            sender: {
+              kind: INTERACTION_KIND.message,
+              from: {
+                source: INTERACTION_SOURCE.agent,
+                id: result.source.publicRef,
+                name: result.sourceName
+              },
+              to: { source: INTERACTION_SOURCE.agent, id: result.destination.publicRef },
+              caused_by: { type: "tool_call", id: ctx.toolCallId }
+            }
+          })
+        )
+        return {
+          result: `Sent to [${result.destination.publicRef}](${targetLink}). Stored for the recipient; this receipt does not confirm that it has read or applied the message.`,
+          preview: "Agent message sent",
+          data: { status: receipt.status, session_ref: result.destination.publicRef },
+          host: appliedReceipt(
+            ctx,
+            chatTarget(
+              result.destination,
+              result.destination.name?.trim() || result.destination.publicRef
+            )
+          )
+        }
+      }
+    })
+  ] satisfies ReadonlyArray<ServerTool>
 })

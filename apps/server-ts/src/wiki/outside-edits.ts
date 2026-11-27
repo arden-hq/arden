@@ -1,67 +1,45 @@
 import {
-  type AdoptableWorkingChange,
   UNTRACKED_FILE_KIND,
   WORKING_FILE_CHANGE_KIND,
+  WorkingFileChangedError,
+  type AdoptableWorkingChange,
   type ManagedFileRepositoryShape,
   type UntrackedFile,
-  type WorkingFileChange,
-  WorkingFileChangedError
+  type WorkingFileChange
 } from "@arden-hq/revisions/effect"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { compareCodePoints } from "@arden-hq/std/json"
-import { Effect, Match, Result } from "effect"
+import { Effect, Option, Result } from "effect"
 
 import type { SpaceStore } from "../persistence/spaces/store.js"
 import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "./authority.js"
-import { commitOutsideChange } from "./commit.js"
-import { type WikiCommitError, type WikiWriter } from "./commit-write-types.js"
-import { type WikiCommitIdentity } from "./origin.js"
-import { mapRevisionError, WIKI_ERROR_REASON, WikiError } from "./errors.js"
 import { codeOwnedPage } from "./code-owned-pages.js"
-import { isReadme, replacementContent } from "./page.js"
+import { commitOutsideChange } from "./commit.js"
+import type { WikiCommitError, WikiWriter } from "./commit-write-types.js"
+import { WIKI_ERROR_REASON, WikiError, mapRev, mapRevisionError } from "./errors.js"
+import type { WikiCommitIdentity } from "./origin.js"
+import { decodeUtf8, isReadme, parseWikiPage, replacementContent } from "./page.js"
 import type { Snapshot } from "./snapshot.js"
-import {
-  UNTRACKED_PAGES,
-  untrackedFiles,
-  untrackedPageIds,
-  utf8,
-  type UntrackedFiles
-} from "./untracked.js"
+import { UNTRACKED_PAGES, untrackedFiles } from "./untracked.js"
 
-const OUTSIDE_EDIT = { takeIn: "take_in", setAside: "set_aside" } as const
-
-const SET_ASIDE_REASON = {
-  unreadable: "unreadable",
-  refused: "refused",
-  moved: "moved",
-  manyMissing: "many_missing"
-} as const
-
-const OUTSIDE_EDIT_STATE = { setAside: "set_aside", settling: "settling" } as const
-
-const ADOPTION = { again: "again", refused: "refused", fail: "fail" } as const
-
-type OutsideEdit =
-  | { readonly kind: typeof OUTSIDE_EDIT.takeIn; readonly change: AdoptableWorkingChange }
-  | {
-      readonly kind: typeof OUTSIDE_EDIT.setAside
-      readonly pageId: string
-      readonly path: string
-      readonly reason: (typeof SET_ASIDE_REASON)[keyof typeof SET_ASIDE_REASON]
-      readonly detail: string
-    }
-
-type SetAside = Extract<OutsideEdit, { readonly kind: "set_aside" }>
+type SetAsideReason = "unreadable" | "refused" | "moved" | "many_missing"
+interface SetAside {
+  readonly kind: "set_aside"
+  readonly pageId: string
+  readonly path: string
+  readonly reason: SetAsideReason
+  readonly detail: string
+}
+type OutsideEdit = { readonly kind: "take_in"; readonly change: AdoptableWorkingChange } | SetAside
 
 export type OutsideEditState =
-  | {
-      readonly kind: typeof OUTSIDE_EDIT_STATE.setAside
-      readonly path: string
-      readonly detail: string
-    }
-  | { readonly kind: typeof OUTSIDE_EDIT_STATE.settling; readonly path: string }
+  | { readonly kind: "set_aside"; readonly path: string; readonly detail: string }
+  | { readonly kind: "settling"; readonly path: string }
 
-export interface OutsideEditCheck extends UntrackedFiles {
+export interface OutsideEditCheck {
+  readonly notInMemory: ReadonlyArray<string>
+  readonly otherFiles: ReadonlyArray<string>
+  readonly unreadableFiles: ReadonlyArray<{ readonly path: string; readonly reason: string }>
   readonly takenIn: ReadonlyArray<{
     readonly path: string
     readonly action: "update" | "archive"
@@ -81,19 +59,13 @@ const OUTSIDE_EDIT_IDENTITY = {
   reason: "take in a change made outside Arden"
 } as const satisfies WikiCommitIdentity & WikiWriter
 
-const refusal = (cause: WikiError): string | undefined => {
-  switch (cause.reason) {
-    case WIKI_ERROR_REASON.invalid:
-    case WIKI_ERROR_REASON.blocked:
-    case WIKI_ERROR_REASON.not_found:
-    case WIKI_ERROR_REASON.conflict:
-      return cause.message
-    case WIKI_ERROR_REASON.closed:
-    case WIKI_ERROR_REASON.corrupt:
-    case WIKI_ERROR_REASON.storage:
-      return undefined
-  }
-}
+const refusal = (cause: WikiError): string | undefined =>
+  cause.reason === WIKI_ERROR_REASON.invalid ||
+  cause.reason === WIKI_ERROR_REASON.blocked ||
+  cause.reason === WIKI_ERROR_REASON.not_found ||
+  cause.reason === WIKI_ERROR_REASON.conflict
+    ? cause.message
+    : undefined
 
 const stateOf = (change: WorkingFileChange): string => {
   switch (change.kind) {
@@ -106,34 +78,29 @@ const stateOf = (change: WorkingFileChange): string => {
   }
 }
 
-const STAGES = ["update", "archive", "archive_readme"] as const
-
-const stage = (change: WorkingFileChange): (typeof STAGES)[number] => {
-  if (change.kind !== WORKING_FILE_CHANGE_KIND.missing) return "update"
-  return isReadme(change.resource.path) ? "archive_readme" : "archive"
+const stageRank = (c: WorkingFileChange): number => {
+  if (c.kind !== WORKING_FILE_CHANGE_KIND.missing) return 0
+  return isReadme(c.resource.path) ? 2 : 1
 }
 
-const depth = (change: WorkingFileChange): number => change.resource.path.split("/").length
-
-const updatesThenDeepestArchivesReadmeLast = (
-  left: WorkingFileChange,
-  right: WorkingFileChange
-): number =>
-  STAGES.indexOf(stage(left)) - STAGES.indexOf(stage(right)) ||
-  depth(right) - depth(left) ||
-  compareCodePoints(left.resource.path, right.resource.path)
+const compareChanges = (a: WorkingFileChange, b: WorkingFileChange): number =>
+  stageRank(a) - stageRank(b) ||
+  b.resource.path.split("/").length - a.resource.path.split("/").length ||
+  compareCodePoints(a.resource.path, b.resource.path)
 
 const untrackedPages = Effect.fn("Wiki.untrackedPages")(function* (
   files: ReadonlyArray<UntrackedFile>
 ) {
-  const byPageId = new Map(
-    (yield* untrackedPageIds(files)).map(({ pageId, path }) => [pageId, path] as const)
-  )
-  const byBlob = new Map(
-    files.flatMap((file) =>
-      file.kind === UNTRACKED_FILE_KIND.read ? [[sha256Hex(file.content), file.path] as const] : []
-    )
-  )
+  const byPageId = new Map<string, string>()
+  const byBlob = new Map<string, string>()
+  for (const file of files) {
+    if (file.kind !== UNTRACKED_FILE_KIND.read) continue
+    byBlob.set(sha256Hex(file.content), file.path)
+    const text = decodeUtf8(file.content)
+    if (text === undefined) continue
+    const parsed = yield* Effect.option(parseWikiPage(text))
+    if (Option.isSome(parsed)) byPageId.set(parsed.value.pageId, file.path)
+  }
   return { byPageId, byBlob }
 })
 
@@ -142,113 +109,105 @@ export const makeOutsideEdits = (input: {
   readonly spaces: SpaceStore["Service"]
   readonly snapshot: () => Effect.Effect<Snapshot, WikiError>
 }): {
-  check: () => Effect.Effect<OutsideEditCheck, WikiError, never>
+  check: () => Effect.Effect<OutsideEditCheck, WikiError>
   state: (path: string) => OutsideEditState | undefined
   explain: (error: WikiError) => WikiError
 } => {
   const { repository, spaces } = input
+  const allowed = (rules: Effect.Effect<unknown, WikiError>) =>
+    rules.pipe(
+      Effect.as(undefined),
+      Effect.catch((cause) => {
+        const refused = refusal(cause)
+        return refused === undefined ? Effect.fail(cause) : Effect.succeed(refused)
+      })
+    )
 
   const decide = Effect.fn("Wiki.decideOutsideEdit")(function* (
     change: WorkingFileChange,
     pages: Snapshot,
     found: {
-      readonly movedTo: (pageId: string, blobId: string) => string | undefined
+      readonly movedTo: (id: string, blob: string) => string | undefined
       readonly manyMissing: number | undefined
     }
   ): Effect.fn.Return<OutsideEdit, WikiError> {
-    const resource = change.resource
-    const setAside = (reason: SetAside["reason"], detail: string): SetAside => ({
+    const { resource } = change
+    const setAside = (reason: SetAsideReason, detail: string): SetAside => ({
       kind: "set_aside",
       pageId: resource.resourceId,
       path: resource.path,
       reason,
       detail
     })
-    const record = pages.wholeSet.find((page) => page.page.pageId === resource.resourceId)
-    if (record === undefined)
-      return setAside(SET_ASIDE_REASON.refused, "The file is not a Memory page")
-    switch (change.kind) {
-      case WORKING_FILE_CHANGE_KIND.unreadable:
-        return setAside(SET_ASIDE_REASON.unreadable, change.reason)
-      case WORKING_FILE_CHANGE_KIND.changed: {
-        const content = utf8(change.content)
-        if (content === undefined)
-          return setAside(SET_ASIDE_REASON.unreadable, "The file is not UTF-8 text")
-        const refused = yield* allowed(
-          replacementContent(
-            "update",
-            record.page.pageId,
-            content,
-            codeOwnedPage(resource.path)?.plainTitle
-          )
+    const record = pages.wholeSet.find((p) => p.page.pageId === resource.resourceId)
+    if (record === undefined) return setAside("refused", "The file is not a Memory page")
+    if (change.kind === WORKING_FILE_CHANGE_KIND.unreadable)
+      return setAside("unreadable", change.reason)
+    if (change.kind === WORKING_FILE_CHANGE_KIND.changed) {
+      const content = decodeUtf8(change.content)
+      if (content === undefined) return setAside("unreadable", "The file is not UTF-8 text")
+      const refused = yield* allowed(
+        replacementContent(
+          "update",
+          record.page.pageId,
+          content,
+          codeOwnedPage(resource.path)?.plainTitle
         )
-        return refused === undefined
-          ? { kind: OUTSIDE_EDIT.takeIn, change }
-          : setAside(SET_ASIDE_REASON.refused, refused)
-      }
-      case WORKING_FILE_CHANGE_KIND.missing: {
-        const movedTo = found.movedTo(resource.resourceId, resource.blobId)
-        if (movedTo !== undefined)
-          return setAside(
-            SET_ASIDE_REASON.moved,
-            `The page is now at ${movedTo}; Arden does not take in a page moved outside`
-          )
-        if (found.manyMissing !== undefined)
-          return setAside(
-            SET_ASIDE_REASON.manyMissing,
-            `${found.manyMissing} pages are missing at once, more than the ${MAX_MISSING_ARCHIVED} one check archives; archive them in the app if that was meant`
-          )
-        return { kind: OUTSIDE_EDIT.takeIn, change }
-      }
+      )
+      return refused === undefined ? { kind: "take_in", change } : setAside("refused", refused)
     }
+    const movedTo = found.movedTo(resource.resourceId, resource.blobId)
+    if (movedTo !== undefined)
+      return setAside(
+        "moved",
+        `The page is now at ${movedTo}; Arden does not take in a page moved outside`
+      )
+    if (found.manyMissing !== undefined)
+      return setAside(
+        "many_missing",
+        `${found.manyMissing} pages are missing at once, more than the ${MAX_MISSING_ARCHIVED} one check archives; archive them in the app if that was meant`
+      )
+    return { kind: "take_in", change }
   })
 
   let seenBefore = new Map<string, string>()
   let leftOutByPath = new Map<string, OutsideEditState>()
+  let listed = ""
 
   const scanAndTakeIn = Effect.fn("Wiki.scanAndTakeIn")(function* (): Effect.fn.Return<
     OutsideEditCheck,
     WikiError
   > {
-    const status = yield* repository
-      .workingTreeStatus(UNTRACKED_PAGES)
-      .pipe(Effect.mapError(mapRevisionError("observe")))
+    const status = yield* mapRev(repository.workingTreeStatus(UNTRACKED_PAGES), "observe")
     const before = seenBefore
-    seenBefore = new Map(
-      status.changes.map((change) => [change.resource.resourceId, stateOf(change)])
-    )
-    const { notInMemory, otherFiles, unreadableFiles } = untrackedFiles(status.untracked)
+    seenBefore = new Map(status.changes.map((c) => [c.resource.resourceId, stateOf(c)]))
     const takenIn: Array<OutsideEditCheck["takenIn"][number]> = []
     const setAside: Array<SetAside> = []
     const settling: Array<string> = []
     const changedDuringCheck: Array<string> = []
-    const result = () => ({
+    const out: OutsideEditCheck = {
       takenIn,
       setAside,
       settling,
       changedDuringCheck,
-      notInMemory,
-      otherFiles,
-      unreadableFiles
-    })
-    if (status.changes.length === 0) return result()
+      ...untrackedFiles(status.untracked)
+    }
+    if (status.changes.length === 0) return out
     const untracked = yield* untrackedPages(status.untracked)
-    const missing = status.changes.filter(
-      (change) => change.kind === WORKING_FILE_CHANGE_KIND.missing
-    ).length
+    const missing = status.changes.filter((c) => c.kind === WORKING_FILE_CHANGE_KIND.missing).length
     const found = {
-      movedTo: (pageId: string, blobId: string) =>
-        untracked.byPageId.get(pageId) ?? untracked.byBlob.get(blobId),
+      movedTo: (id: string, blob: string) =>
+        untracked.byPageId.get(id) ?? untracked.byBlob.get(blob),
       manyMissing: missing > MAX_MISSING_ARCHIVED ? missing : undefined
     }
     let pages = yield* input.snapshot()
-    for (const change of [...status.changes].sort(updatesThenDeepestArchivesReadmeLast)) {
+    for (const change of [...status.changes].sort(compareChanges)) {
       if (before.get(change.resource.resourceId) !== stateOf(change)) {
         settling.push(change.resource.path)
         continue
       }
       const decided = yield* decide(change, pages, found)
-      if (decided.kind === OUTSIDE_EDIT.setAside) {
+      if (decided.kind === "set_aside") {
         setAside.push(decided)
         continue
       }
@@ -259,9 +218,9 @@ export const makeOutsideEdits = (input: {
       ).pipe(Effect.result)
       if (Result.isFailure(adopted)) {
         const outcome = adoptionFailure(adopted.failure)
-        if (outcome === ADOPTION.fail)
+        if (outcome === "fail")
           return yield* mapRevisionError("observe", change.resource.resourceId)(adopted.failure)
-        if (outcome === ADOPTION.refused) {
+        if (outcome === "refused") {
           setAside.push({
             kind: "set_aside",
             pageId: change.resource.resourceId,
@@ -281,80 +240,76 @@ export const makeOutsideEdits = (input: {
       }
       pages = yield* input.snapshot()
     }
-    return result()
+    return out
   })
-
-  let listed = ""
-  const check = Effect.fn("Wiki.checkOutsideEdits")(function* () {
-    const result = yield* scanAndTakeIn()
-    leftOutByPath = new Map<string, OutsideEditState>([
-      ...[...result.settling, ...result.changedDuringCheck].map(
-        (path) => [path, { kind: "settling", path }] as const
-      ),
-      ...result.setAside.map(
-        (item) => [item.path, { kind: "set_aside", path: item.path, detail: item.detail }] as const
-      )
-    ])
-    const leftOut = {
-      setAside: result.setAside.map((item) => `${item.path}: ${item.detail}`),
-      notInMemory: result.notInMemory,
-      unreadableFiles: result.unreadableFiles.map((item) => `${item.path}: ${item.reason}`)
-    }
-    const key = JSON.stringify(leftOut)
-    if (key !== listed) {
-      const first = listed === ""
-      listed = key
-      const empty =
-        leftOut.setAside.length + leftOut.notInMemory.length + leftOut.unreadableFiles.length === 0
-      if (!(first && empty))
-        yield* Effect.logWarning("Memory files changed outside Arden and left out", leftOut)
-    }
-    return result
-  })
-
-  const allowed = (rules: Effect.Effect<unknown, WikiError>) =>
-    rules.pipe(
-      Effect.as(undefined),
-      Effect.catch((cause) => {
-        const refused = refusal(cause)
-        return refused === undefined ? Effect.fail(cause) : Effect.succeed(refused)
-      })
-    )
 
   const state = (path: string): OutsideEditState | undefined => leftOutByPath.get(path)
 
-  const explain = (error: WikiError): WikiError => {
-    const cause = error.cause
-    if (!(cause instanceof WorkingFileChangedError)) return error
-    return new WikiError({ ...error, message: outsideEditRefusal(cause.path, state(cause.path)) })
+  return {
+    check: Effect.fn("Wiki.checkOutsideEdits")(function* () {
+      const result = yield* scanAndTakeIn()
+      leftOutByPath = new Map<string, OutsideEditState>([
+        ...[...result.settling, ...result.changedDuringCheck].map(
+          (path) => [path, { kind: "settling", path }] as const
+        ),
+        ...result.setAside.map(
+          (i) => [i.path, { kind: "set_aside", path: i.path, detail: i.detail }] as const
+        )
+      ])
+      const leftOut = {
+        setAside: result.setAside.map((i) => `${i.path}: ${i.detail}`),
+        notInMemory: result.notInMemory,
+        unreadableFiles: result.unreadableFiles.map((i) => `${i.path}: ${i.reason}`)
+      }
+      const key = JSON.stringify(leftOut)
+      if (key !== listed) {
+        const first = listed === ""
+        listed = key
+        if (
+          !(
+            first &&
+            leftOut.setAside.length +
+              leftOut.notInMemory.length +
+              leftOut.unreadableFiles.length ===
+              0
+          )
+        )
+          yield* Effect.logWarning("Memory files changed outside Arden and left out", leftOut)
+      }
+      return result
+    }),
+    state,
+    explain: (error) => {
+      const { cause } = error
+      if (!(cause instanceof WorkingFileChangedError)) return error
+      const st = state(cause.path)
+      return new WikiError({
+        ...error,
+        message:
+          st?.kind === "set_aside"
+            ? `${cause.path} was changed outside Arden and Memory set that change aside: ${st.detail}. Nothing was saved. Arden cannot write this page until its file is fixed or put back.`
+            : `${cause.path} was changed outside Arden and Memory has not taken that change in yet. Nothing was saved. Memory checks the files every minute and takes a change in once it stays the same for one check.`
+      })
+    }
   }
-
-  return { check, state, explain }
 }
 
-const outsideEditRefusal = (path: string, state: OutsideEditState | undefined): string =>
-  state?.kind === OUTSIDE_EDIT_STATE.setAside
-    ? `${path} was changed outside Arden and Memory set that change aside: ${state.detail}. Nothing was saved. Arden cannot write this page until its file is fixed or put back.`
-    : `${path} was changed outside Arden and Memory has not taken that change in yet. Nothing was saved. Memory checks the files every minute and takes a change in once it stays the same for one check.`
-
-const adoptionFailure = (cause: WikiCommitError): (typeof ADOPTION)[keyof typeof ADOPTION] =>
-  Match.valueTags(cause, {
-    RevisionConflictError: () => ADOPTION.again,
-    WorkingFileChangedError: () => ADOPTION.again,
-    WikiError: (found) => (refusal(found) === undefined ? ADOPTION.fail : ADOPTION.refused),
-    WikiCommitRuleError: () => ADOPTION.refused,
-    InvalidRevisionInputError: () => ADOPTION.refused,
-    NoChangesError: () => ADOPTION.refused,
-    RevisionContentLimitError: () => ADOPTION.refused,
-    UnsafePathError: () => ADOPTION.refused,
-    CorruptRepositoryError: () => ADOPTION.fail,
-    IdempotencyConflictError: () => ADOPTION.fail,
-    RepositoryClosedError: () => ADOPTION.fail,
-    RevisionStorageError: () => ADOPTION.fail,
-    SpaceStoreError: () => ADOPTION.fail
-  })
+type AdoptionOutcome = "again" | "refused" | "fail"
+const REFUSED_TAGS = new Set([
+  "WikiCommitRuleError",
+  "InvalidRevisionInputError",
+  "NoChangesError",
+  "RevisionContentLimitError",
+  "UnsafePathError"
+])
+const adoptionFailure = (cause: WikiCommitError): AdoptionOutcome => {
+  if (cause._tag === "RevisionConflictError" || cause._tag === "WorkingFileChangedError")
+    return "again"
+  if (cause._tag === "WikiError") return refusal(cause) === undefined ? "fail" : "refused"
+  return REFUSED_TAGS.has(cause._tag) ? "refused" : "fail"
+}
 
 export const outsideEditNotice = (state: OutsideEditState): string =>
-  state.kind === OUTSIDE_EDIT_STATE.setAside
+  state.kind === "set_aside"
     ? `This page's file was changed outside Arden and Memory set that change aside: ${state.detail}. This version stays in Memory, and writes to the page are refused until the file is fixed or put back.`
     : "This page's file was changed outside Arden; Memory takes the change in at its next check, and writes to the page are refused until then."

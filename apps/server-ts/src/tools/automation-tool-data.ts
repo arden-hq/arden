@@ -17,8 +17,8 @@ import {
   AutomationSchema,
   SystemAutomationChatSchema
 } from "@arden-hq/protocol/effect/automations"
-import type { AutomationModelInfo } from "./automation-tool-text.js"
 import { triggerRecord, type TriggerRecord } from "../persistence/automations/trigger-record.js"
+import type { AutomationModelInfo } from "./automation-tool-text.js"
 
 export const descriptionText = (automation: Pick<Automation, "description">): string | null =>
   AutomationDescriptionSchema.match(automation.description, {
@@ -85,7 +85,7 @@ export const automationData = (
   modelInfo: AutomationModelInfo
 ): AutomationToolData => {
   const system = AutomationSchema.guards.system(automation) ? automation : undefined
-  const activity = automation.activity
+  const { activity } = automation
   return {
     automation_ref: automation.automation_ref,
     name: automation.name,

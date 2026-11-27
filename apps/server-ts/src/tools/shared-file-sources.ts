@@ -1,6 +1,6 @@
 import { splitAttachedFiles } from "@arden-hq/protocol/chat"
 import { isWrittenByPerson } from "../persistence/transcript/model.js"
-import { Effect, Option, Schema } from "effect"
+import { Option, Schema } from "effect"
 import path from "node:path"
 
 import type { TranscriptQueries } from "../persistence/transcript/queries.js"
@@ -8,6 +8,7 @@ import { ownerText } from "../persistence/transcript/owner-words.js"
 import { FILE_KIND, fileKind } from "./read-binary.js"
 import { IMAGE_MEDIA_TYPE } from "@arden-hq/std/message-vocabulary"
 import { toolFailure } from "./tool-failure.js"
+import { runTool } from "./tool-kit.js"
 
 const AttachedImageSchema = Schema.Struct({
   type: Schema.Literal("image"),
@@ -42,24 +43,18 @@ export const transcriptFiles = async (
     let sequence = -1
     while (true) {
       signal.throwIfAborted()
-      const page = await Effect.runPromise(
-        transcript
-          .page({ _tag: "After", sessionId, sequence, limit: 250 })
-          .pipe(
-            Effect.mapError((cause) => toolFailure(cause, "Chat attachments could not be listed"))
-          ),
-        { signal }
+      const page = await runTool(
+        transcript.page({ _tag: "After", sessionId, sequence, limit: 250 }),
+        signal,
+        (cause) => toolFailure(cause, "Chat attachments could not be listed")
       )
-      const owned = await Effect.runPromise(
-        transcript
-          .ownerWordsIn(
-            sessionId,
-            page.records.map((record) => record.messageId)
-          )
-          .pipe(
-            Effect.mapError((cause) => toolFailure(cause, "Chat attachments could not be listed"))
-          ),
-        { signal }
+      const owned = await runTool(
+        transcript.ownerWordsIn(
+          sessionId,
+          page.records.map((record) => record.messageId)
+        ),
+        signal,
+        (cause) => toolFailure(cause, "Chat attachments could not be listed")
       )
       for (const record of page.records) {
         const message = record.envelope

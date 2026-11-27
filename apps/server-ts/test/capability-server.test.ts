@@ -1,7 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
 import { ownerKeystrokes } from "../src/persistence/transcript/owner-words.js"
-import { vetServerRequest } from "../src/tools/capability-server.js"
+import { vetServerRequest } from "../src/tools/capability.js"
 
 describe("owner keystrokes in a question answer", () => {
   const answered = (body: object) => ({

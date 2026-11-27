@@ -1,24 +1,28 @@
+import type { CreateSpaceInput } from "@arden-hq/protocol/spaces"
+import { spacePageSlug } from "@arden-hq/protocol/views"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { Effect } from "effect"
 import { randomUUID } from "node:crypto"
+
 import type {
   FreeSpacePage,
   PersistedSpace,
   SpaceStore,
   SpaceStoreError
 } from "../persistence/spaces/store.js"
+import type { MutationOperationIdentity } from "../persistence/tools/mutation-receipt.js"
+import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "./authority.js"
 import {
-  PAGE_KIND,
   DIRECTORY_CONTRACT_HEADINGS,
+  PAGE_KIND,
   directorySections,
   pageKind,
   recordFolders
 } from "./collections.js"
-import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "./authority.js"
-import { createPage } from "./commit.js"
+import { createPage } from "./commit-write-types.js"
 import { wikiError, type WikiError } from "./errors.js"
-import type { WikiChangeWriter, WikiChanges, WikiPlan } from "./page-change.js"
-import { formatWikiPage, namesTakenAt, parseWikiPage, takesName } from "./page.js"
+import type { WikiChangeWriter, WikiChanges, WikiMutationMethods, WikiPlan } from "./page-change.js"
+import { formatActivePage, namesTakenAt, parseValidPage, takesName } from "./page.js"
 import { nameTakenBy, type Snapshot } from "./snapshot.js"
 import {
   SPACE_PAGE_PLAN,
@@ -28,20 +32,13 @@ import {
   planSpacePage,
   type SpaceBinding
 } from "./space-index.js"
-import { spacePageSlug } from "@arden-hq/protocol/views"
-import type { CreateSpaceInput } from "@arden-hq/protocol/spaces"
-import type { MutationOperationIdentity } from "../persistence/tools/mutation-receipt.js"
-import type { WikiMutationMethods } from "./mutations.js"
 
-const SPACE_PAGE_HOME = { projects: "projects", areas: "areas" } as const
-
+type SpacePageHome = "projects" | "areas"
 export interface WikiSpacePageInput {
   readonly spaceId: string
-  readonly home?: (typeof SPACE_PAGE_HOME)[keyof typeof SPACE_PAGE_HOME]
+  readonly home?: SpacePageHome
 }
-
 export const SPACE_PAGE_ENSURED = { kept: "kept", rebound: "rebound", created: "created" } as const
-
 export type SpacePageEnsured =
   | {
       readonly kind: typeof SPACE_PAGE_ENSURED.kept | typeof SPACE_PAGE_ENSURED.rebound
@@ -52,10 +49,13 @@ export type SpacePageEnsured =
       readonly space: PersistedSpace
       readonly created: { readonly pageId: string; readonly path: string }
     }
+export type SpaceRestore = {
+  readonly kind: SpacePageEnsured["kind"] | "pageless"
+  readonly space: PersistedSpace
+}
 
 const storageError = (message: string) => (cause: unknown) =>
   wikiError("create", "storage", message, { cause })
-
 const spacePageWriter = (spaceId: string, operation: "create" | "restore"): WikiChangeWriter => ({
   operation,
   actor: "user:space",
@@ -84,17 +84,17 @@ export const ensureWikiSpacePage = Effect.fn("Wiki.ensureSpacePage")(function* (
     > {
       const others = (yield* activeSpaceBindings(spaces).pipe(
         Effect.mapError(storageError("Could not read the Spaces' Memory pages"))
-      )).filter((binding) => binding.space_id !== space.space_id)
-      const plan = planSpacePage(current.pages, space, others)
-      return plan.kind === SPACE_PAGE_PLAN.create
+      )).filter((b) => b.space_id !== space.space_id)
+      const p = planSpacePage(current.pages, space, others)
+      return p.kind === SPACE_PAGE_PLAN.create
         ? yield* createSpacePage(current, others, {
             title: space.name,
-            home: input.home ?? SPACE_PAGE_HOME.areas
+            home: input.home ?? "areas"
           })
-        : { writes: [], value: plan }
+        : { writes: [], value: p }
     })
   )
-  if (plan.kind === SPACE_PAGE_PLAN.keep) return { kind: SPACE_PAGE_ENSURED.kept, space }
+  if (plan.kind === SPACE_PAGE_PLAN.keep) return { kind: "kept", space }
   const bound = yield* spaces
     .bindPage(space.space_id, plan.page)
     .pipe(Effect.mapError(storageError("Could not bind the Space's page")))
@@ -102,26 +102,18 @@ export const ensureWikiSpacePage = Effect.fn("Wiki.ensureSpacePage")(function* (
   return plan.kind === SPACE_PAGE_PLAN.rebind
     ? { kind: "rebound", space: bound }
     : {
-        kind: SPACE_PAGE_ENSURED.created,
+        kind: "created",
         space: bound,
         created: { pageId: plan.page.pageId, path: plan.page.pagePath }
       }
 })
 
-export const logNoSpacePage = (
-  spaceId: string,
-  error: WikiError
-): Effect.Effect<void, never, never> =>
+export const logNoSpacePage = (spaceId: string, error: WikiError): Effect.Effect<void> =>
   Effect.logWarning("A Space has no Memory page; the next start tries again", {
     spaceId,
     reason: error.reason,
     message: error.message
   })
-
-export type SpaceRestore = {
-  readonly kind: SpacePageEnsured["kind"] | "pageless"
-  readonly space: PersistedSpace
-}
 
 export const restoreWikiSpace = Effect.fn("Wiki.restoreSpace")(function* (
   changes: WikiChanges,
@@ -138,13 +130,7 @@ export const restoreWikiSpace = Effect.fn("Wiki.restoreSpace")(function* (
     const restored = yield* spaces.restore(spaceId, plan.page)
     return restored === null
       ? null
-      : {
-          kind:
-            plan.kind === SPACE_PAGE_PLAN.keep
-              ? SPACE_PAGE_ENSURED.kept
-              : SPACE_PAGE_ENSURED.rebound,
-          space: restored
-        }
+      : { kind: plan.kind === SPACE_PAGE_PLAN.keep ? "kept" : "rebound", space: restored }
   }
   const restored = yield* spaces.restore(spaceId, null)
   if (restored === null) return null
@@ -161,42 +147,34 @@ export const restoreWikiSpace = Effect.fn("Wiki.restoreSpace")(function* (
 const createSpacePage = Effect.fn("Wiki.createSpacePage")(function* (
   current: Snapshot,
   others: ReadonlyArray<SpaceBinding>,
-  input: {
-    readonly title: string
-    readonly home: (typeof SPACE_PAGE_HOME)[keyof typeof SPACE_PAGE_HOME]
-  }
+  input: { readonly title: string; readonly home: SpacePageHome }
 ): Effect.fn.Return<
   WikiPlan<{ readonly kind: "create"; readonly page: FreeSpacePage }>,
   WikiError
 > {
   const title = input.title.trim()
-  if (title.length === 0) {
+  if (title.length === 0)
     return yield* wikiError("create", "invalid", "Space page title must not be empty")
-  }
-  const home = input.home
-  const directoryPath = `${home}/README.md`
+  const { home } = input
+  const dirPath = `${home}/README.md`
   const directory = current.wholeSet.find(
-    (record) => record.resource.path.toLowerCase() === directoryPath.toLowerCase()
+    (r) => r.resource.path.toLowerCase() === dirPath.toLowerCase()
   )
-  const conflictingDirectory =
-    nameTakenBy(current, directoryPath, directory?.page.pageId) !== undefined
-  const spaceOwned = others.some((binding) => bindingOwnsPath(binding, directoryPath))
   const sections = directory === undefined ? undefined : directorySections(directory.page.body)
   if (
-    conflictingDirectory ||
-    spaceOwned ||
-    pageKind(recordFolders(current.wholeSet), directoryPath).kind !== PAGE_KIND.knowledge ||
+    nameTakenBy(current, dirPath, directory?.page.pageId) !== undefined ||
+    others.some((b) => bindingOwnsPath(b, dirPath)) ||
+    pageKind(recordFolders(current.wholeSet), dirPath).kind !== PAGE_KIND.knowledge ||
     (directory !== undefined &&
       (directory.page.lifecycle !== WIKI_PAGE_LIFECYCLE.active ||
-        DIRECTORY_CONTRACT_HEADINGS.some((heading) => !sections?.get(heading))))
-  ) {
+        DIRECTORY_CONTRACT_HEADINGS.some((h) => !sections?.get(h))))
+  )
     return yield* wikiError(
       "create",
       "blocked",
       `The ${home} folder must be an active, unowned collection with a valid folder contract`
     )
-  }
-  const usedNames = namesTakenAt(current.wholeSet.map((record) => record.resource.path))
+  const usedNames = namesTakenAt(current.wholeSet.map((r) => r.resource.path))
   const pageId = randomUUID()
   const base = spacePageSlug(title)
   let suffix = 1
@@ -207,83 +185,48 @@ const createSpacePage = Effect.fn("Wiki.createSpacePage")(function* (
     path = `${home}/${base}-${suffix}.md`
     free = freeSpacePage(others, { pageId, pagePath: path })
   }
-  const directoryId = randomUUID()
-  const directoryContent = formatWikiPage({
-    pageId: directoryId,
-    title: home === SPACE_PAGE_HOME.areas ? "Areas" : "Projects",
-    aliases: [],
-    lifecycle: "active",
-    redirectTo: null,
-    metadata: {},
-    body: `# ${home === SPACE_PAGE_HOME.areas ? "Areas" : "Projects"}
-
-## Purpose
-
-${home === SPACE_PAGE_HOME.areas ? "Ongoing responsibilities, practices and Space context." : "Finite outcomes and their specific context, decisions and state."}
-
-## Producers
-
-Users and agents maintaining supported context.
-
-## Consumers
-
-Chats and Spaces seeking relevant context.
-
-## Boundaries
-
-Finite outcomes belong in projects; reusable references belong in resources. Link to them instead of copying their state. Tasks own actions.
-
-## Retention
-
-Keep useful context; archive obsolete pages deliberately and preserve evidence.
-`
+  const heading = home === "areas" ? "Areas" : "Projects"
+  const purpose =
+    home === "areas"
+      ? "Ongoing responsibilities, practices and Space context."
+      : "Finite outcomes and their specific context, decisions and state."
+  const dirId = randomUUID()
+  const dirContent = formatActivePage({
+    pageId: dirId,
+    title: heading,
+    body: `# ${heading}\n\n## Purpose\n\n${purpose}\n\n## Producers\n\nUsers and agents maintaining supported context.\n\n## Consumers\n\nChats and Spaces seeking relevant context.\n\n## Boundaries\n\nFinite outcomes belong in projects; reusable references belong in resources. Link to them instead of copying their state. Tasks own actions.\n\n## Retention\n\nKeep useful context; archive obsolete pages deliberately and preserve evidence.\n`
   })
-  const content = formatWikiPage({
+  const content = formatActivePage({
     pageId,
     title,
-    aliases: [],
-    lifecycle: "active",
-    redirectTo: null,
-    metadata: {},
     body: `# ${title}\n\n## Open loops\n\n## Related\n`
   })
-  yield* parseWikiPage(content, pageId).pipe(
-    Effect.mapError((cause) => wikiError("create", "invalid", cause.message, { pageId, cause }))
-  )
+  yield* parseValidPage("create", content, pageId)
   return {
     writes: [
-      ...(directory === undefined
-        ? [createPage(directoryId, directoryPath, directoryContent)]
-        : []),
+      ...(directory === undefined ? [createPage(dirId, dirPath, dirContent)] : []),
       createPage(pageId, path, content)
     ],
     value: { kind: "create" as const, page: free }
   }
 })
 
-type EnsureSpacePage = Pick<WikiMutationMethods, "ensureSpacePage">
-
-const withSpacePageOrDeferred = (
-  wiki: EnsureSpacePage,
-  space: PersistedSpace,
-  home: WikiSpacePageInput["home"]
-) =>
-  wiki.ensureSpacePage({ spaceId: space.space_id, ...(home === undefined ? {} : { home }) }).pipe(
-    Effect.map((ensured) => ensured?.space ?? space),
-    Effect.catch((error) => logNoSpacePage(space.space_id, error).pipe(Effect.as(space)))
-  )
-
 export const createSpaceWithPage = Effect.fn("Spaces.createWithPage")(function* (
   services: {
     readonly spaces: Pick<SpaceStore["Service"], "create">
-    readonly wiki: EnsureSpacePage
+    readonly wiki: Pick<WikiMutationMethods, "ensureSpacePage">
   },
   input: CreateSpaceInput,
-  options: {
-    readonly mutation?: MutationOperationIdentity
-    readonly home?: WikiSpacePageInput["home"]
-  } = {}
+  options: { readonly mutation?: MutationOperationIdentity; readonly home?: SpacePageHome } = {}
 ) {
   const space = yield* services.spaces.create(input, options.mutation)
-  return yield* withSpacePageOrDeferred(services.wiki, space, options.home)
+  return yield* services.wiki
+    .ensureSpacePage({
+      spaceId: space.space_id,
+      ...(options.home === undefined ? {} : { home: options.home })
+    })
+    .pipe(
+      Effect.map((e) => e?.space ?? space),
+      Effect.catch((error) => logNoSpacePage(space.space_id, error).pipe(Effect.as(space)))
+    )
 })

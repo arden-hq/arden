@@ -12,13 +12,14 @@ import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
 import { Option, Schema } from "effect"
 import { RuleSavedInSchema, type RuleSavedIn } from "@arden-hq/protocol/effect/runs"
 import { homedir } from "node:os"
-import type { ApprovalReview, ApprovalReviewInput } from "./approval-review.js"
 import {
   APPROVAL_REVIEW_ASK,
   APPROVAL_REVIEW_VERDICT,
+  type ApprovalReview,
   type ApprovalReviewAsk,
+  type ApprovalReviewInput,
   type ApprovalReviewVerdict
-} from "./approval-review-verdict.js"
+} from "./approval-review.js"
 import { TOOL_APPROVAL_OVERRIDE } from "@arden-hq/protocol/tools"
 import { OUTWARD_CATEGORY } from "../execution/review.js"
 import {
@@ -53,15 +54,8 @@ import { NOT_RUN_HOST } from "../persistence/tools/mutation-receipt.js"
 import { taskDirectionReview } from "../persistence/work/task-direction.js"
 import { ObservationSnapshotSchema, type ServerRunContext } from "./run-context.js"
 
-const DEFER_OUTCOME = { published: "published", needsReview: "needs_review" } as const
-
-type DeferOutcome = (typeof DEFER_OUTCOME)[keyof typeof DEFER_OUTCOME]
-
-const PLANNED_STATE = { current: "current", needsReview: "needs_review" } as const
-
-type PlannedState = (typeof PLANNED_STATE)[keyof typeof PLANNED_STATE]
-
-const USER_REVIEWER = "user"
+type DeferOutcome = "published" | "needs_review" | "failed"
+type PlannedState = "current" | "needs_review"
 
 type ApprovalFact =
   | {
@@ -186,7 +180,7 @@ export const makeApprovalGate =
         definition.metadata.changes_state &&
         ctx.approval === undefined &&
         (await services.policy.planned({ runId: ctx.run.runId, toolCallId: ctx.toolCallId })) ===
-          PLANNED_STATE.needsReview
+          "needs_review"
       )
         throw taskDirectionReview()
       const prompt =
@@ -245,7 +239,10 @@ export const makeApprovalGate =
         const note = cardNote(decision.reason, review?.why)
         const noted = note === undefined ? prompt : withWhy(prompt, note)
         const rule =
-          review?.verdict === APPROVAL_REVIEW_VERDICT.ask ? helperRule(review.why) : undefined
+          review?.verdict === APPROVAL_REVIEW_VERDICT.ask &&
+          review.why.kind === APPROVAL_REVIEW_ASK.judged
+            ? review.why.rule
+            : undefined
         const card = withToolGrant(
           withRunReads(
             definition.name === COMMAND_TOOL && rule !== undefined
@@ -271,8 +268,8 @@ export const makeApprovalGate =
               (outcome) => outcome,
               () => "failed" as const
             )
-          if (kept === DEFER_OUTCOME.needsReview) throw taskDirectionReview()
-          throw kept === DEFER_OUTCOME.published ? waitsInChat() : unattendedRefusal()
+          if (kept === "needs_review") throw taskDirectionReview()
+          throw kept === "published" ? waitsInChat() : unattendedRefusal()
         }
         throw new PauseRequested("approval", card.preview, card)
       }
@@ -308,43 +305,33 @@ const DENY_REASON: Record<DenyRule, string> = {
   read_only: "this run is read-only"
 }
 
-const userOnlyCard = (prompt: ToolApprovalPrompt): boolean =>
-  prompt.data?.["reviewer"] === USER_REVIEWER
+const userOnlyCard = (prompt: ToolApprovalPrompt): boolean => prompt.data?.["reviewer"] === "user"
 
 const UNATTENDED_REFUSAL =
   "This needs the user's approval, and no one can give it during this run, so it did not run. Skip this step, finish the rest of the work, and say in your report that it waits on the user's approval."
 
+const pausedRefusal = (message: string, preview: string): ToolExecutionError =>
+  new ToolExecutionError(message, { preview, retryable: false, host: NOT_RUN_HOST })
+
 const waitsInChat = () =>
-  new ToolExecutionError(
+  pausedRefusal(
     "This needs the user's approval, so it did not run now. Its card waits for them in this run's chat, and approving it there runs this call then. Do not repeat it: finish the rest of the work, and say in your report that it waits on the user's approval.",
-    { preview: "Waits on the user's approval", retryable: false, host: NOT_RUN_HOST }
+    "Waits on the user's approval"
   )
 
 const liveStateRefusal = () =>
-  new ToolExecutionError(
+  pausedRefusal(
     "This needs the user's approval, and it acts on something that can change before they could give it (a running command, an open page or window), so it did not run and no card was kept. Skip this step, finish the rest of the work, and say in your report that this step must be done while the user is there to approve it.",
-    { preview: "Not run: no one to approve it", retryable: false, host: NOT_RUN_HOST }
+    "Not run: no one to approve it"
   )
 
-const unattendedRefusal = () =>
-  new ToolExecutionError(UNATTENDED_REFUSAL, {
-    preview: "Waits on the user's approval",
-    retryable: false,
-    host: NOT_RUN_HOST
-  })
-
-const helperRule = (why: ApprovalReviewAsk): string | undefined =>
-  why.kind === APPROVAL_REVIEW_ASK.judged ? why.rule : undefined
-
-const helperNote = (why: ApprovalReviewAsk): string | undefined =>
-  why.kind === APPROVAL_REVIEW_ASK.judged ? why.reason : undefined
-
-const STANDING_NOTE =
-  "Your automations always ask before they change directives, skills, automations or permissions."
+const unattendedRefusal = () => pausedRefusal(UNATTENDED_REFUSAL, "Waits on the user's approval")
 
 const cardNote = (reason: string, why: ApprovalReviewAsk | undefined): string | undefined => {
-  if (why !== undefined) return helperNote(why)
-  return reason === ASK_REASON.standing ? STANDING_NOTE : undefined
+  if (why !== undefined) return why.kind === APPROVAL_REVIEW_ASK.judged ? why.reason : undefined
+  return reason === ASK_REASON.standing
+    ? "Your automations always ask before they change directives, skills, automations or permissions."
+    : undefined
 }
 
 const withWhy = (prompt: ToolApprovalPrompt, note: string): ToolApprovalPrompt =>

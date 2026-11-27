@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 import type { AutomationTrigger } from "@arden-hq/protocol/automations"
 import { cardTriggerWords } from "../src/tools/automation-tool-text.js"
-import type { ToolTrigger } from "../src/tools/automation-tool-trigger-schema.js"
+import type { ToolTrigger } from "../src/tools/automation-tool-schema.js"
 import {
   cardTriggers,
   newTriggerInput,

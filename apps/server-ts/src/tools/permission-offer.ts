@@ -1,5 +1,4 @@
-import type { ToolApprovalDecision } from "@arden-hq/loop"
-import { Effect } from "effect"
+import { TOOL_APPROVAL_DECISION, type ToolApprovalDecision } from "@arden-hq/loop"
 import { quoted } from "@arden-hq/std/count"
 import { collapseHome } from "@arden-hq/std/paths"
 import { homedir } from "node:os"
@@ -7,6 +6,7 @@ import { canonicalRulePath, tooWide } from "../fs/protected-paths.js"
 import type { CompiledWords } from "./rule-compile.js"
 import { ruleDecision } from "../execution/rules.js"
 import { PERSON_CARD, personCard, waivesRequirement } from "../execution/decide.js"
+import { TOOL_EFFECT } from "../execution/tool-effect.js"
 import {
   DECISION_WORD,
   PATH_ACTION,
@@ -19,17 +19,23 @@ import {
   STANDING_DECISION_WORD,
   type ApprovalMode
 } from "@arden-hq/protocol/permissions"
+import { TOOL_APPROVAL_OVERRIDE } from "@arden-hq/protocol/tools"
 import { parseMcpSource } from "../mcp/naming.js"
 import {
   OFFER_SOURCE,
   PERMISSION_CHANGE,
   OFFER_HISTORY,
   offerChoiceList,
+  type OfferChoice,
   type OfferHolders,
   type OfferSource,
   type PermissionChange
 } from "../persistence/permissions/offer.js"
-import { COMMAND_TOOL, commandWords } from "../persistence/permissions/command-policy.js"
+import {
+  COMMAND_TOOL,
+  commandWords,
+  type CommandPolicyRule
+} from "../persistence/permissions/command-policy.js"
 import type { PermissionStore } from "../persistence/permissions/store.js"
 import type { WorkStore } from "../persistence/work/store.js"
 import { toolFacts } from "./approval-decision.js"
@@ -37,7 +43,9 @@ import { toolRule, type LiveRead } from "./approval-policy.js"
 import { ACTOR, type RunAuthority } from "../execution/authority.js"
 import {
   RULE_CHANGE,
+  settingOfRule,
   type PermissionRule,
+  type RuleDecision,
   type RuleSubject
 } from "../persistence/permissions/rules.js"
 import type { HostCommandGrantPlan } from "./bash-permissions.js"
@@ -45,10 +53,226 @@ import type { HostCommandGrantPlan } from "./bash-permissions.js"
 import type { ServerTool } from "./define.js"
 import { APPROVAL_MODE_LABEL } from "./onboarding.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
-import type { PermissionOffers } from "./permission-offer-types.js"
-import { LIST_WORDS } from "./permission-list-words.js"
 import { type OfferFacts, type OfferRefusal, type OfferRequest } from "./permission-offer-facts.js"
-import { OFFER_PLAN, planPermissionOffer, refuse, settingOf } from "./permission-offer-plan.js"
+import { runEffect } from "./tool-kit.js"
+
+const OFFER_PLAN = { offer: "offer", refuse: "refuse" } as const
+
+type OfferPlan =
+  | {
+      readonly kind: typeof OFFER_PLAN.offer
+      readonly change: PermissionChange
+      readonly choices: ReadonlyArray<OfferChoice>
+    }
+  | { readonly kind: typeof OFFER_PLAN.refuse; readonly reason: OfferRefusal }
+
+const refuse = (reason: OfferRefusal): OfferPlan => ({ kind: "refuse", reason })
+
+const settingOf = (rule: RuleDecision | undefined): ToolApprovalDecision | undefined =>
+  rule === undefined ? undefined : settingOfRule(rule)
+
+const offer = (change: PermissionChange, choices: ReadonlyArray<OfferChoice>): OfferPlan => ({
+  kind: "offer",
+  change,
+  choices
+})
+
+const ruleChoices = (holders: OfferHolders): ReadonlyArray<OfferChoice> => [
+  ...(holders.shared === null
+    ? []
+    : [
+        {
+          id: "space" as const,
+          principal: holders.shared.principal,
+          label: "This Space",
+          detail: ""
+        }
+      ]),
+  { id: "everywhere", principal: null, label: "Everywhere", detail: "" }
+]
+
+const setByPerson = (rule: ToolApprovalDecision | undefined): boolean =>
+  rule === TOOL_APPROVAL_DECISION.ask || rule === TOOL_APPROVAL_DECISION.deny
+
+const allowRefusal = (
+  tool: { readonly always_ask: boolean; readonly default_approval: string },
+  rule: ToolApprovalDecision | undefined
+): OfferRefusal | undefined => {
+  if (tool.always_ask) return "always_asks"
+  if (setByPerson(rule)) return "your_setting"
+  if (rule === TOOL_APPROVAL_DECISION.approve) return "already_allowed"
+  if (tool.default_approval === TOOL_APPROVAL_OVERRIDE.approve) return "does_not_ask"
+  return undefined
+}
+
+const SYSTEM_CHOICE: OfferChoice = {
+  id: "system",
+  principal: null,
+  label: "Arden's own jobs",
+  detail: ""
+}
+
+const planCommand = (
+  facts: Extract<OfferFacts, { kind: typeof PERMISSION_CHANGE.command }>
+): OfferPlan => {
+  if (
+    setByPerson(facts.rule) ||
+    facts.alwaysAsk ||
+    facts.grant.rule === PERMISSION_RULE_DECISION.ask ||
+    facts.grant.rule === PERMISSION_RULE_DECISION.never
+  )
+    return refuse("your_setting")
+  const chatRules =
+    facts.grant.rule === PERMISSION_RULE_DECISION.allow ? undefined : facts.grant.offer?.rules
+  const key = (rule: CommandPolicyRule) =>
+    JSON.stringify([rule.executable_path, rule.argument_prefix])
+  const sameRules = (a: ReadonlyArray<CommandPolicyRule>, b: ReadonlyArray<CommandPolicyRule>) =>
+    a.length === b.length && a.every((r) => b.some((o) => key(o) === key(r)))
+  const jobsRules = facts.system.rule === undefined ? facts.system.offer?.rules : undefined
+  const systemRules =
+    chatRules !== undefined && jobsRules !== undefined && !sameRules(chatRules, jobsRules)
+      ? undefined
+      : jobsRules
+  if (chatRules === undefined && systemRules === undefined)
+    return refuse(
+      facts.grant.rule === PERMISSION_RULE_DECISION.allow ? "already_allowed" : "no_rule"
+    )
+  return offer({ kind: PERMISSION_CHANGE.command, rules: chatRules ?? systemRules ?? [] }, [
+    ...(chatRules === undefined ? [] : ruleChoices(facts.holders)),
+    ...(systemRules === undefined ? [] : [SYSTEM_CHOICE])
+  ])
+}
+
+export const planPermissionOffer = (facts: OfferFacts): OfferPlan => {
+  switch (facts.kind) {
+    case PERMISSION_CHANGE.tool: {
+      if (facts.decision === TOOL_APPROVAL_DECISION.approve) {
+        if (facts.tool.name === COMMAND_TOOL) return refuse("own_rule")
+        const denied = allowRefusal(facts.tool, facts.rule)
+        return denied !== undefined
+          ? refuse(denied)
+          : offer(
+              {
+                kind: PERMISSION_CHANGE.tool,
+                tool: facts.tool.name,
+                decision: TOOL_APPROVAL_DECISION.approve
+              },
+              ruleChoices(facts.holders)
+            )
+      }
+      if (facts.rule === facts.decision) return refuse("already_set")
+      if (facts.tool.effect === TOOL_EFFECT.runRecord) return refuse("own_record")
+      if (facts.decision === TOOL_APPROVAL_DECISION.ask && facts.tool.always_ask)
+        return refuse("always_asks")
+      return offer(
+        { kind: PERMISSION_CHANGE.tool, tool: facts.tool.name, decision: facts.decision },
+        ruleChoices(facts.holders)
+      )
+    }
+    case PERMISSION_CHANGE.site: {
+      const denied = allowRefusal(facts.tool, facts.rule)
+      return denied !== undefined
+        ? refuse(denied)
+        : offer(
+            { kind: PERMISSION_CHANGE.site, tool: facts.tool.name, origin: facts.origin },
+            ruleChoices(facts.holders)
+          )
+    }
+    case PERMISSION_CHANGE.connector:
+      if (facts.tools === 0) return refuse("no_connector")
+      if (setByPerson(facts.rule)) return refuse("your_setting")
+      if (facts.rule === TOOL_APPROVAL_DECISION.approve) return refuse("already_allowed")
+      return offer(
+        { kind: PERMISSION_CHANGE.connector, server: facts.server },
+        ruleChoices(facts.holders)
+      )
+    case PERMISSION_CHANGE.mode:
+      if (facts.holder === undefined) return refuse("mode_elsewhere")
+      if (facts.holder.mode === facts.requested) return refuse("already_set")
+      return offer({ kind: PERMISSION_CHANGE.mode, mode: facts.requested }, [
+        {
+          id: "chat",
+          principal: facts.holder.principal,
+          label: facts.holder.own ? "In this chat" : `In ${facts.holder.name}`,
+          detail: facts.holder.own ? facts.holder.name : ""
+        }
+      ])
+    case PERMISSION_CHANGE.command:
+      return planCommand(facts)
+    case PERMISSION_CHANGE.words:
+      if (facts.text.length === 0) return refuse("no_words")
+      return offer(
+        {
+          kind: PERMISSION_CHANGE.words,
+          text: facts.text,
+          decision: facts.decision,
+          rules: facts.rules
+        },
+        ruleChoices(facts.holders)
+      )
+    case PERMISSION_CHANGE.path:
+      if (facts.path === undefined) return refuse("no_path")
+      if (facts.tooWide) return refuse("too_wide")
+      return offer(
+        {
+          kind: PERMISSION_CHANGE.path,
+          path: facts.path,
+          access: facts.access,
+          decision: facts.decision
+        },
+        ruleChoices(facts.holders)
+      )
+    case PERMISSION_CHANGE.rule: {
+      const { rule, decision } = facts
+      if (rule === undefined) return refuse("no_rule_id")
+      if (rule.decision === decision) return refuse("already_set")
+      if (
+        rule.subject.kind === PERMISSION_RULE_SUBJECT.hostCommands &&
+        decision !== RULE_CHANGE.ask &&
+        decision !== RULE_CHANGE.remove
+      )
+        return refuse("host_commands")
+      const label = decision === RULE_CHANGE.remove ? "Remove" : "Change"
+      switch (rule.list.kind) {
+        case PERMISSION_RULE_LIST.system:
+        case PERMISSION_RULE_LIST.automation:
+          return refuse("system_list")
+        case PERMISSION_RULE_LIST.global:
+          return offer({ kind: PERMISSION_CHANGE.rule, ruleId: rule.id, decision }, [
+            { id: "everywhere", principal: null, label, detail: "" }
+          ])
+        case PERMISSION_RULE_LIST.space:
+          return offer({ kind: PERMISSION_CHANGE.rule, ruleId: rule.id, decision }, [
+            { id: "space", principal: `space:${rule.list.spaceId}`, label, detail: "" }
+          ])
+      }
+    }
+  }
+}
+
+export interface PermissionOffers {
+  readonly offer: (input: {
+    readonly run: ServerToolRun
+    readonly toolCallId: string
+    readonly request: OfferRequest
+    readonly tools: ReadonlyArray<ServerTool>
+    readonly source: OfferSource
+  }) => Promise<OfferOutcome>
+  readonly read: (
+    run: ServerToolRun,
+    tools: ReadonlyArray<ServerTool>
+  ) => Promise<{
+    mode: string
+    modeSetBy: string
+    rules: { id: string; list: string; decision: "ask" | "allow" | "never"; rule: string }[]
+    ownChecks: string[]
+  }>
+}
+
+const LIST_WORDS: Record<"global" | "system", string> = {
+  global: "Everywhere",
+  system: "Arden's own jobs"
+}
 
 const OFFER_REFUSAL: Record<OfferRefusal, string> = {
   always_asks: "This tool always asks the person; no permission changes that.",
@@ -397,7 +621,7 @@ export const makePermissionOffers = (services: {
       target.request.kind === PERMISSION_CHANGE.site
         ? target.tools[0]
         : undefined
-    const holders = await Effect.runPromise(services.permissions.offerHolders(run.runId))
+    const holders = await runEffect(services.permissions.offerHolders(run.runId))
     const facts =
       holders === null ? undefined : await factsOf(run, target.request, target.tools, live, holders)
     const plan =
@@ -413,15 +637,13 @@ export const makePermissionOffers = (services: {
         const list = offerChoiceList(choice)
         return (
           list === undefined ||
-          (await Effect.runPromise(services.permissions.allowSaves(plan.change, serverName, list)))
+          (await runEffect(services.permissions.allowSaves(plan.change, serverName, list)))
         )
       })
     )
     const choices = plan.choices.filter((_, index) => kept[index] === true)
     if (choices.length === 0) return refused("your_setting")
-    const history = await Effect.runPromise(
-      services.permissions.offerHistory(run.runId, plan.change)
-    )
+    const history = await runEffect(services.permissions.offerHistory(run.runId, plan.change))
     if (
       source.kind === OFFER_SOURCE.approvals &&
       (history.approvals < APPROVALS_BEFORE_OFFER || history.offer !== OFFER_HISTORY.none)
@@ -429,7 +651,7 @@ export const makePermissionOffers = (services: {
       return { kind: "skipped" }
     if (source.kind === OFFER_SOURCE.message && history.offer === OFFER_HISTORY.open)
       return { kind: "refused", reason: "This permission is already offered; wait for the answer." }
-    const question = await Effect.runPromise(
+    const question = await runEffect(
       services.work.askQuestion({
         runId: run.runId,
         toolCallId: input.toolCallId,
@@ -455,7 +677,7 @@ export const makePermissionOffers = (services: {
     const [live, holder, holders] = await Promise.all([
       services.live(run),
       services.modeHolder(run),
-      Effect.runPromise(services.permissions.offerHolders(run.runId))
+      runEffect(services.permissions.offerHolders(run.runId))
     ])
     const space = holders?.shared?.name ?? null
     return {

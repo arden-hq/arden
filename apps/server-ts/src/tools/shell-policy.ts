@@ -1,32 +1,33 @@
+import { ToolExecutionError, type ToolApprovalPrompt } from "@arden-hq/loop"
+import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
+import { PERMISSION_RULE_DECISION } from "@arden-hq/protocol/permissions"
+import { TERMINAL_ACCESS } from "@arden-hq/protocol/sessions/terminals"
 import { isWithin } from "@arden-hq/std/paths"
 import { PLATFORM } from "@arden-hq/std/process"
-import { ToolExecutionError, type ToolApprovalPrompt } from "@arden-hq/loop"
 import { Schema } from "effect"
 import { stat } from "node:fs/promises"
 import { homedir } from "node:os"
 import path from "node:path"
 
-import type { ServerApprovalPrompt } from "./define.js"
-import { matchesCommand, ruleDecision, type RunRules } from "../execution/rules.js"
-import type { RuleDecision } from "../persistence/permissions/rules.js"
-import type { CommandGrantOffer } from "../persistence/permissions/command-policy.js"
-import { type HostCommandGrantPlan, planHostCommandGrant } from "./bash-permissions.js"
-import type { ServerRunContext } from "./run-context.js"
-import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
-import { PERMISSION_RULE_DECISION } from "@arden-hq/protocol/permissions"
-import { TERMINAL_ACCESS } from "@arden-hq/protocol/sessions/terminals"
 import { skipsCards } from "../execution/decide.js"
+import { matchesCommand, ruleDecision, type RunRules } from "../execution/rules.js"
+import type { CommandGrantOffer } from "../persistence/permissions/command-policy.js"
+import type { RuleDecision } from "../persistence/permissions/rules.js"
+import { displayLocalPath } from "../storage/local-directory.js"
 import {
   LOCAL_SANDBOX,
-  type LocalPathPolicy,
-  type LocalPathServices,
   policyPathOptions,
   resolveLocalPath,
-  sessionPathPolicy
+  sessionPathPolicy,
+  type LocalPathPolicy,
+  type LocalPathServices
 } from "../storage/local-paths.js"
-import { toolFault, toolRefusal } from "./tool-failure.js"
-import { displayLocalPath } from "../storage/local-directory.js"
+import { planHostCommandGrant, type HostCommandGrantPlan } from "./bash-permissions.js"
+import type { ServerApprovalPrompt } from "./define.js"
+import type { ServerRunContext } from "./run-context.js"
 import { hostEnvironment, shellRuntime, type ShellRuntime } from "./shell-invocation.js"
+import { toolFault, toolRefusal } from "./tool-failure.js"
+import { approvalPresentation } from "./tool-kit.js"
 
 export const ShellAccessSchema = Schema.Literals(Object.values(TERMINAL_ACCESS))
 export type ShellAccess = typeof ShellAccessSchema.Type
@@ -59,7 +60,11 @@ export const shellAccess = (
   commandSandbox: boolean | undefined,
   asked: ShellAccess | undefined,
   codeAgent: boolean
-): ShellAccess => (commandSandbox === false ? "host" : (asked ?? (codeAgent ? "sandbox" : "host")))
+): ShellAccess => {
+  if (commandSandbox === false) return "host"
+  if (asked !== undefined) return asked
+  return codeAgent ? "sandbox" : "host"
+}
 
 export const workingDirectory = async (
   services: LocalPathServices & { readonly commandSandbox?: boolean },
@@ -71,14 +76,12 @@ export const workingDirectory = async (
     runId: ctx.run.runId,
     signal: ctx.signal
   })
-  const access = shellAccess(
-    services.commandSandbox,
-    input.access,
-    sessionPolicy.sandbox === LOCAL_SANDBOX.codeAgent
-  )
+  const codeAgent = sessionPolicy.sandbox === LOCAL_SANDBOX.codeAgent
+  const access = shellAccess(services.commandSandbox, input.access, codeAgent)
+  const fallbackCwd = access === TERMINAL_ACCESS.host ? homedir() : null
   const cwd =
     input.workdir === undefined
-      ? (sessionPolicy.cwd ?? (access === TERMINAL_ACCESS.host ? homedir() : null))
+      ? (sessionPolicy.cwd ?? fallbackCwd)
       : await resolveLocalPath(input.workdir, sessionPolicy.cwd, policyPathOptions(sessionPolicy))
   if (cwd === null) {
     throw toolRefusal(
@@ -93,7 +96,7 @@ export const workingDirectory = async (
       return {
         cwd,
         access,
-        codeAgent: sessionPolicy.sandbox === LOCAL_SANDBOX.codeAgent,
+        codeAgent,
         policy: {
           cwd,
           readRoots: null,
@@ -105,27 +108,26 @@ export const workingDirectory = async (
       }
     }
     const writeRoot = sessionPolicy.localRoots.find((root) => isWithin(root, cwd))
-    if (sessionPolicy.sandbox !== LOCAL_SANDBOX.codeAgent && writeRoot === undefined)
+    if (!codeAgent && writeRoot === undefined)
       throw toolRefusal(
         `${cwd} is not in a folder a rule lets Arden change. Use host access (its card asks), or ask the user for a folder rule.`,
         "Folder rule required"
       )
-    const sandboxPolicy: LocalPathPolicy =
-      sessionPolicy.sandbox === LOCAL_SANDBOX.codeAgent
-        ? sessionPolicy
-        : {
-            cwd,
-            readRoots: sessionPolicy.localRoots.length > 0 ? sessionPolicy.localRoots : [cwd],
-            readOnlyRoots: [path.join(sessionPolicy.stateRoot, "skills")],
-            writeRoot: writeRoot ?? cwd,
-            stateRoot: sessionPolicy.stateRoot,
-            sandbox: "approved_local",
-            pathRules: sessionPolicy.pathRules
-          }
+    const sandboxPolicy: LocalPathPolicy = codeAgent
+      ? sessionPolicy
+      : {
+          cwd,
+          readRoots: sessionPolicy.localRoots.length > 0 ? sessionPolicy.localRoots : [cwd],
+          readOnlyRoots: [path.join(sessionPolicy.stateRoot, "skills")],
+          writeRoot: writeRoot ?? cwd,
+          stateRoot: sessionPolicy.stateRoot,
+          sandbox: "approved_local",
+          pathRules: sessionPolicy.pathRules
+        }
     return {
       cwd,
       access,
-      codeAgent: sessionPolicy.sandbox === LOCAL_SANDBOX.codeAgent,
+      codeAgent,
       policy:
         access === TERMINAL_ACCESS.network ? { ...sandboxPolicy, network: true } : sandboxPolicy
     }
@@ -135,16 +137,10 @@ export const workingDirectory = async (
   }
 }
 
-const HOST_ACCESS_LINE = "Full access to files, network and processes"
-
 export const networkReach = (platform: NodeJS.Platform = process.platform): string =>
   platform === PLATFORM.linux
     ? "other machines, and on Linux local services too"
     : "other machines, not localhost or local sockets"
-
-const NETWORK_ACCESS_LINE = `Network on: may connect to ${networkReach()}; reads everything except secret folders, writes only its Local folder and temp`
-
-const ARDEN_DATA_WARNING = "This command can change Arden's own data."
 
 const ACCESS_TITLE: Record<ShellAccess, string> = {
   sandbox: "Run shell command?",
@@ -154,8 +150,8 @@ const ACCESS_TITLE: Record<ShellAccess, string> = {
 
 const ACCESS_LINE: Record<ShellAccess, string> = {
   sandbox: "Its Local folder only",
-  network: NETWORK_ACCESS_LINE,
-  host: HOST_ACCESS_LINE
+  network: `Network on: may connect to ${networkReach()}; reads everything except secret folders, writes only its Local folder and temp`,
+  host: "Full access to files, network and processes"
 }
 
 export interface TypedInto {
@@ -165,8 +161,6 @@ export interface TypedInto {
   readonly shown: string
   readonly unknown: boolean
 }
-
-const MOVED_CURSOR_WARNING = "The input uses editing keys, so a line may run differently."
 
 export const approvalPrompt = ({
   command,
@@ -183,21 +177,24 @@ export const approvalPrompt = ({
   readonly userOnly?: boolean
   readonly typedInto?: TypedInto | undefined
 }): ServerApprovalPrompt => ({
-  presentation: {
+  presentation: approvalPresentation({
     title: typedInto === undefined ? ACCESS_TITLE[resolved.access] : "Type into this command?",
     fields: [
-      ...(typedInto === undefined ? [] : [{ label: "Running", value: typedInto.command }]),
-      { label: "CWD", value: displayLocalPath(resolved.cwd, null) },
-      { label: "Access", value: ACCESS_LINE[resolved.access] },
-      ...(ardenData ? [{ label: "Warning", value: ARDEN_DATA_WARNING }] : []),
-      ...(typedInto?.unknown === true ? [{ label: "Warning", value: MOVED_CURSOR_WARNING }] : [])
+      typedInto !== undefined && ["Running", typedInto.command],
+      ["CWD", displayLocalPath(resolved.cwd, null)],
+      ["Access", ACCESS_LINE[resolved.access]],
+      ardenData && ["Warning", "This command can change Arden's own data."],
+      typedInto?.unknown === true && [
+        "Warning",
+        "The input uses editing keys, so a line may run differently."
+      ]
     ],
-    ...(plan?.offer === undefined ? {} : { grant_rule: plan.displayPrefixes.join(", ") }),
+    grant_rule: plan?.offer === undefined ? undefined : plan.displayPrefixes.join(", "),
     body:
       typedInto === undefined
         ? { label: "Command", text: command }
         : { label: "Input", text: typedInto.shown }
-  },
+  }),
   data: {
     working_directory: resolved.cwd,
     access: resolved.access,
@@ -209,14 +206,13 @@ export const approvalPrompt = ({
   }
 })
 
-const titleCase = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`
-
 export const withHelperRule = <P extends ToolApprovalPrompt<unknown>>(
   prompt: P,
   text: string
 ): P => {
   const { command_grant: _prefixes, ...data } = prompt.data ?? {}
   const presentation = prompt.presentation
+  const cleanTitle = text.replace(/[?\s]+$/u, "")
   return {
     ...prompt,
     data: { ...data, words_grant: { text } },
@@ -224,7 +220,7 @@ export const withHelperRule = <P extends ToolApprovalPrompt<unknown>>(
       ? {
           presentation: {
             ...presentation,
-            title: `${titleCase(text.replace(/[?\s]+$/u, ""))}?`,
+            title: `${cleanTitle.charAt(0).toUpperCase()}${cleanTitle.slice(1)}?`,
             grant_rule: text
           }
         }
@@ -259,7 +255,6 @@ export const HOST_COMMAND_NEED = {
   card: "card",
   none: "none"
 } as const
-
 type HostCommandNeed = (typeof HOST_COMMAND_NEED)[keyof typeof HOST_COMMAND_NEED]
 
 export const hostCommandNeed = (input: {
@@ -283,15 +278,15 @@ export const commandGrantPlan = async (
   command: string,
   resolved: ResolvedShell,
   options: ShellRuntime
-): Promise<HostCommandGrantPlan | undefined> => {
-  if (resolved.access !== TERMINAL_ACCESS.host) return undefined
-  return planHostCommandGrant({
-    command,
-    cwd: resolved.cwd,
-    environment: hostEnvironment(options),
-    rule: commandRule(rules)
-  })
-}
+): Promise<HostCommandGrantPlan | undefined> =>
+  resolved.access !== TERMINAL_ACCESS.host
+    ? undefined
+    : planHostCommandGrant({
+        command,
+        cwd: resolved.cwd,
+        environment: hostEnvironment(options),
+        rule: commandRule(rules)
+      })
 
 export const namedCommandGrant = async (
   rules: RunRules,

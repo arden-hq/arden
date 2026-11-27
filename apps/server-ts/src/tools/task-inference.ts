@@ -1,7 +1,4 @@
-import type { TaskSourceRecord } from "../persistence/work/task-record.js"
-import { KeyedTaskDraftSchema } from "../persistence/work/task-input.js"
 import { quoted } from "@arden-hq/std/count"
-import { ToolExecutionError } from "@arden-hq/loop"
 import {
   TASK_PROPOSAL_ORIGIN,
   TASK_PROPOSAL_RETIREMENT_EVIDENCE,
@@ -12,23 +9,36 @@ import { SPACE_KIND } from "@arden-hq/protocol/spaces"
 import { TASK_STATUS } from "@arden-hq/protocol/spaces/work"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { Effect, Schema } from "effect"
-import { defineServerTool, type ServerTool } from "./define.js"
-import { WorkStore } from "../persistence/work/store.js"
 import { TaskProposalStore } from "../persistence/proposals/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
+import { WorkStore } from "../persistence/work/store.js"
+import { KeyedTaskDraftSchema } from "../persistence/work/task-input.js"
+import type { TaskSourceRecord } from "../persistence/work/task-record.js"
 import { Wiki } from "../wiki/service.js"
 import type { Snapshot } from "../wiki/snapshot.js"
+import { defineServerTool, type ServerTool } from "./define.js"
+import { observedKey, type ServerRunContext } from "./run-context.js"
+import { chatSpaceIdOf } from "./spaces.js"
 import {
   TASK_BODY_DESCRIPTION,
-  TASK_SPACE_RULE,
   TASK_OWNER_DESCRIPTION,
-  TASK_TEXT_DESCRIPTION
-} from "./task-wording.js"
-import { loadSnapshot } from "./wiki-access.js"
-import { observedKey, type ServerRunContext } from "./run-context.js"
-import { recordApplied } from "../execution/tool-effect.js"
+  TASK_SPACE_RULE,
+  TASK_TEXT_DESCRIPTION,
+  namedLink,
+  taskUrl
+} from "./task-handle.js"
 import { toolFailure, toolRefusal } from "./tool-failure.js"
+import {
+  applyTool,
+  EMPTY_PARAMS,
+  nonEmptyField,
+  readToolMeta,
+  runTool,
+  trimField,
+  writeToolMeta
+} from "./tool-kit.js"
+import { loadSnapshot } from "./wiki-access.js"
 
 interface Services {
   readonly work: WorkStore["Service"]
@@ -41,42 +51,36 @@ interface Services {
 const evidence = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("chat").annotate({ description: "Evidence from a physical Chat turn." }),
-    session_id: Schema.NonEmptyString.annotate({ description: "Exact source Chat session id." }),
-    turn_id: Schema.NonEmptyString.annotate({
-      description: "Recorded physical turn id, not the worker Run id."
-    })
+    session_id: nonEmptyField("Exact source Chat session id."),
+    turn_id: nonEmptyField("Recorded physical turn id, not the worker Run id.")
   }),
   Schema.Struct({
     kind: Schema.Literal("memory").annotate({
       description:
         "Evidence from a Memory page this Run read; an unread or since-changed page is refused. A page supports an offer but never anchors one."
     }),
-    page_ref: Schema.NonEmptyString.annotate({
-      description: "Exact page_ref returned by wiki_read_page."
-    })
+    page_ref: nonEmptyField("Exact page_ref returned by wiki_read_page.")
   }),
   Schema.Struct({
     kind: Schema.Literal("task").annotate({
       description:
         "Only the Task this worker runs. Read it in this Run with task_get or space_board_read first."
     }),
-    item_id: Schema.NonEmptyString.annotate({ description: "That Task's exact item_id." })
+    item_id: nonEmptyField("That Task's exact item_id.")
   }),
   Schema.Struct({
     kind: Schema.Literal("connection_item").annotate({
       description:
         "Evidence from a mail or GitHub item: any stored item, found with connection_items_state."
     }),
-    item_id: Schema.NonEmptyString.annotate({ description: "Exact item_id from that list." })
+    item_id: nonEmptyField("Exact item_id from that list.")
   })
 ])
 type CitedSource = typeof evidence.Type
 
 const taskInput = KeyedTaskDraftSchema.mapFields((fields) => ({
   key: fields.key.pipe(
-    Schema.annotateEncoded({
-      description: "New stable Task key. Existing keys are refused."
-    })
+    Schema.annotateEncoded({ description: "New stable Task key. Existing keys are refused." })
   ),
   text: fields.text.pipe(
     Schema.annotateEncoded({
@@ -92,10 +96,8 @@ const taskInput = KeyedTaskDraftSchema.mapFields((fields) => ({
   })
 })).annotate({ description: "The new inferred outcome and its context." })
 
-const INFERENCE_DECISION = {
-  create: "create",
-  reuse: "reuse"
-} as const
+const INFERENCE_DECISION = { create: "create", reuse: "reuse" } as const
+const reasonSchema = (description: string) => trimField(description, 1, 2000)
 
 const inferenceDecision = Schema.Union([
   Schema.Struct({
@@ -103,37 +105,25 @@ const inferenceDecision = Schema.Union([
       description: "Create a distinct Task."
     }),
     task: taskInput,
-    reason: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)).pipe(
-      Schema.annotateEncoded({
-        description:
-          "Explain the material evidence change and the distinct outcome that no existing Task owns."
-      })
+    reason: reasonSchema(
+      "Explain the material evidence change and the distinct outcome that no existing Task owns."
     )
   }),
   Schema.Struct({
     kind: Schema.Literal(INFERENCE_DECISION.reuse).annotate({
       description: "Reuse an existing canonical Task."
     }),
-    item_id: Schema.NonEmptyString.annotate({
-      description: "Exact canonical item_id from space_inference_review."
-    }),
-    reason: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2000)).pipe(
-      Schema.annotateEncoded({
-        description: "Explain why this existing Task already owns the inferred outcome."
-      })
-    )
+    item_id: nonEmptyField("Exact canonical item_id from space_inference_review."),
+    reason: reasonSchema("Explain why this existing Task already owns the inferred outcome.")
   })
-]).annotate({
-  description: "Choose create or reuse after reviewing the outcome."
-})
+]).annotate({ description: "Choose create or reuse after reviewing the outcome." })
 
 const PREVIEW = "Inference not admitted"
 const failure = (error: Parameters<typeof toolFailure>[0]) => toolFailure(error, PREVIEW)
 const refusal = (message: string) => toolRefusal(message, PREVIEW)
-const runSpace = async (services: Services, sessionId: string, signal: AbortSignal) => {
-  const header = await Effect.runPromise(services.sessions.loadHistoryHeader(sessionId), { signal })
-  return header?.spaceId ?? undefined
-}
+
+const runSpace = (services: Services, sessionId: string, signal: AbortSignal) =>
+  chatSpaceIdOf(services.sessions, sessionId, signal)
 
 const reviewedSpace = async (
   services: Services,
@@ -141,13 +131,47 @@ const reviewedSpace = async (
   signal: AbortSignal
 ): Promise<string> => {
   if (spaceId !== undefined) return spaceId
-  const spaces = await Effect.runPromise(
-    services.spaces.list().pipe(Effect.mapError((cause) => failure(cause))),
-    { signal }
-  )
+  const spaces = await runTool(services.spaces.list(), signal, failure)
   const main = spaces.find((space) => space.kind === SPACE_KIND.main)
   if (main === undefined) throw failure({ reason: "storage", message: "The Main Space is missing" })
   return main.space_id
+}
+
+const observedSource = (
+  run: ServerRunContext,
+  source: CitedSource,
+  snapshot: Snapshot | undefined
+): TaskSourceRecord => {
+  switch (source.kind) {
+    case TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat:
+      return { ...source, revision: source.turn_id }
+    case TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item:
+      return { ...source, revision: source.item_id }
+    case TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory: {
+      const page = snapshot?.pages.find(
+        (record) =>
+          record.page.pageId === source.page_ref &&
+          record.page.lifecycle === WIKI_PAGE_LIFECYCLE.active
+      )
+      const revision = run.observations.observed(source.page_ref)
+      if (page === undefined || revision !== page.resource.versionId)
+        throw failure({
+          reason: "conflict",
+          message: "Read the current Memory page in this Run first, then cite its exact page_ref"
+        })
+      return { ...source, page_ref: page.page.pageId, revision }
+    }
+    case TASK_PROPOSAL_RETIREMENT_EVIDENCE.task: {
+      const revision = run.observations.observed(observedKey.task(source.item_id))
+      if (revision === undefined)
+        throw failure({
+          reason: "conflict",
+          message:
+            "Read the Task in this Run with task_get or space_board_read first, then cite its item_id"
+        })
+      return { ...source, revision }
+    }
+  }
 }
 
 const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> => [
@@ -157,24 +181,20 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
     discovery: { group: "task_inference" },
     description:
       "Read Tasks, open proposals, Chat activity and the offers the user rejected or left to expire before inferring work. Never duplicate an open proposal or completed Chat outcome. Compare semantic overlap and reuse existing Tasks. A fact, preference or one-off question is not a Task. A recent trigger is not fresh evidence: inspect the actual changed Chat turn or Memory page. task_propose is checked against this Run's latest review: call this again after a proposal succeeds or is refused because the Space changed.",
-    parameters: Schema.toStandardSchemaV1(Schema.Record(Schema.String, Schema.Never)),
-    metadata: {
-      effect: "none",
+    parameters: EMPTY_PARAMS,
+    metadata: readToolMeta({
       display_name: "Review inferred work",
-      kind: "tool",
-      action: "read",
       source: "_spaces",
-      changes_state: false,
       destructive: false,
-      concurrency_group: null,
       approval_preview: "Review Task evidence and rejected inferences."
-    },
+    }),
     execute: async (_input, ctx) => {
       const spaceId = await runSpace(services, ctx.run.sessionId, ctx.signal)
       const target = await reviewedSpace(services, spaceId, ctx.signal)
-      const { snapshot, ...review } = await Effect.runPromise(
-        services.work.inferenceReview(target).pipe(Effect.mapError((cause) => failure(cause))),
-        { signal: ctx.signal }
+      const { snapshot, ...review } = await runTool(
+        services.work.inferenceReview(target),
+        ctx.signal,
+        failure
       )
       ctx.run.observations.observe(observedKey.inferenceReview(spaceId), snapshot)
       return {
@@ -191,9 +211,7 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
     name: "task_propose",
     summary: "Proposes a Task for you to start.",
     discovery: { group: "task_inference" },
-    description: `Propose one Task for the user to start, on this run's Space while it suggests tasks: from a worker of one of its Tasks, or an Automation working in it. Background runs never start Tasks; the user's Start does. Read space_inference_review first. Do not duplicate work already being performed in Chat or already completed there. Choose reuse with the canonical Task item_id whenever a live or done Task already owns the outcome; a cancelled Task owns nothing, and a Task that does not own the outcome is never a reuse target; it returns the exact Task deep link and performs no mutation. Choose create only for a distinct outcome anchored by a finished Chat turn in the current Space, a stored item, or the Task this worker works on; a Memory page may support it but never anchors it; an item whose thread is already an offer, a Task or a skipped offer is refused, and so is any new proposal while the Space has three open ones. Linked or foreign evidence may support existing work but cannot create work here. A run that works in no Space (an Automation, or a worker of a Task without one) proposes to the Main Space instead: it creates only, citing a turn of its own chat, its own Task or a stored item; a Memory page it read may support it. ${
-      TASK_SPACE_RULE
-    } Never create a consolidation, cleanup, or replacement Task for overlap. The user's own chat starts Tasks with task_start instead. Cite observed evidence that fully defines the outcome. A reply that only answers, rejects or acknowledges prior conversation is not an outcome. Ambiguity or stale evidence should remain a suggestion. When nothing qualifies, do not call this tool. Admission rechecks ownership, that the Space is still as this Run's space_inference_review showed it, policy and rejected evidence; a refused call changes nothing.`,
+    description: `Propose one Task for the user to start, on this run's Space while it suggests tasks: from a worker of one of its Tasks, or an Automation working in it. Background runs never start Tasks; the user's Start does. Read space_inference_review first. Do not duplicate work already being performed in Chat or already completed there. Choose reuse with the canonical Task item_id whenever a live or done Task already owns the outcome; a cancelled Task owns nothing, and a Task that does not own the outcome is never a reuse target; it returns the exact Task deep link and performs no mutation. Choose create only for a distinct outcome anchored by a finished Chat turn in the current Space, a stored item, or the Task this worker works on; a Memory page may support it but never anchors it; an item whose thread is already an offer, a Task or a skipped offer is refused, and so is any new proposal while the Space has three open ones. Linked or foreign evidence may support existing work but cannot create work here. A run that works in no Space (an Automation, or a worker of a Task without one) proposes to the Main Space instead: it creates only, citing a turn of its own chat, its own Task or a stored item; a Memory page it read may support it. ${TASK_SPACE_RULE} Never create a consolidation, cleanup, or replacement Task for overlap. The user's own chat starts Tasks with task_start instead. Cite observed evidence that fully defines the outcome. A reply that only answers, rejects or acknowledges prior conversation is not an outcome. Ambiguity or stale evidence should remain a suggestion. When nothing qualifies, do not call this tool. Admission rechecks ownership, that the Space is still as this Run's space_inference_review showed it, policy and rejected evidence; a refused call changes nothing.`,
     parameters: Schema.toStandardSchemaV1(
       Schema.Struct({
         sources: Schema.NonEmptyArray(evidence).annotate({
@@ -203,19 +221,15 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
         decision: inferenceDecision
       })
     ),
-    metadata: {
+    metadata: writeToolMeta({
       effect: "run_record",
       scopes: ["worker"],
       display_name: "Propose Task",
-      kind: "tool",
-      action: "write",
       source: "_spaces",
-      changes_state: true,
-      target: "reported",
       destructive: false,
       concurrency_group: "space_work",
       approval_preview: "Propose a Task, with its evidence, for you to start or reject."
-    },
+    }),
     execute: async (input, ctx, effects) => {
       const spaceId = await runSpace(services, ctx.run.sessionId, ctx.signal)
       const reviewed = ctx.run.observations.observed(observedKey.inferenceReview(spaceId))
@@ -225,17 +239,18 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
           message:
             "Call space_inference_review first; a proposal is checked against what that review showed"
         })
-      const memoryCited = input.sources.some(
+      const snapshot = input.sources.some(
         (source) => source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory
       )
-      const snapshot = memoryCited ? await loadSnapshot(services.wiki, ctx.signal) : undefined
+        ? await loadSnapshot(services.wiki, ctx.signal)
+        : undefined
       const sources = input.sources.map((source) => observedSource(ctx.run, source, snapshot))
       if (input.decision.kind === INFERENCE_DECISION.reuse) {
-        const decision = input.decision
-        const target = await reviewedSpace(services, spaceId, ctx.signal)
-        const review = await Effect.runPromise(
-          services.work.inferenceReview(target).pipe(Effect.mapError((cause) => failure(cause))),
-          { signal: ctx.signal }
+        const { decision } = input
+        const review = await runTool(
+          services.work.inferenceReview(await reviewedSpace(services, spaceId, ctx.signal)),
+          ctx.signal,
+          failure
         )
         if (review.snapshot !== reviewed)
           throw failure({
@@ -246,41 +261,38 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
         if (task === undefined)
           throw refusal("The selected Task is not on this Space; review the Space again")
         if (task.status === TASK_STATUS.cancelled)
-          throw new ToolExecutionError(
+          throw toolRefusal(
             "That Task is cancelled, so it owns no new work. Create a Task only for a distinct outcome the evidence fully defines; otherwise infer nothing. This refusal changed nothing.",
-            { preview: "Task is closed", retryable: false }
+            "Task is closed"
           )
-        const taskUrl = `arden:task/${encodeURIComponent(task.item_id)}`
+        const url = taskUrl(task)
         effects.unchanged()
         return {
-          result: `Reuse ${namedLink(task.text, taskUrl)}. Do not create another Task.`,
+          result: `Reuse ${namedLink(task.text, url)}. Do not create another Task.`,
           preview: task.text,
-          data: { decision: "reuse", task, task_url: taskUrl, reason: decision.reason }
+          data: { decision: "reuse", task, task_url: url, reason: decision.reason }
         }
       }
-      const proposal = await recordApplied(
+      const proposal = await applyTool(
         effects,
-        Effect.runPromise(
-          services.proposals
-            .propose({
-              spaceId,
-              runId: ctx.run.runId,
-              sessionId: ctx.run.sessionId,
-              toolCallId: ctx.toolCallId,
-              inferenceSnapshot: reviewed,
-              input: input.decision.task,
-              capture: { basis: "inferred", reason: input.decision.reason },
-              sources
-            })
-            .pipe(Effect.mapError((cause) => failure(cause))),
-          { signal: ctx.signal }
-        )
+        services.proposals.propose({
+          spaceId,
+          runId: ctx.run.runId,
+          sessionId: ctx.run.sessionId,
+          toolCallId: ctx.toolCallId,
+          inferenceSnapshot: reviewed,
+          input: input.decision.task,
+          capture: { basis: "inferred", reason: input.decision.reason },
+          sources
+        }),
+        ctx.signal,
+        failure
       )
-      let taskUrl: string | null = null
       const authored =
         proposal.origin.kind === TASK_PROPOSAL_ORIGIN.run &&
         proposal.origin.run_id === ctx.run.runId &&
         proposal.origin.tool_call_id === ctx.toolCallId
+      let url: string | null = null
       let result: string
       switch (proposal.status) {
         case TASK_PROPOSAL_STATUS.held:
@@ -301,59 +313,18 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
         case TASK_PROPOSAL_STATUS.accepted:
           if (proposal.task.kind === TASK_PROPOSAL_TASK.gone)
             throw refusal("Accepted Task proposal is missing its Task")
-          taskUrl = `arden:task/${encodeURIComponent(proposal.task.item_id)}`
-          result = `This proposal already resolved to ${namedLink(proposal.text, taskUrl)}.`
+          url = taskUrl(proposal.task)
+          result = `This proposal already resolved to ${namedLink(proposal.text, url)}.`
           break
       }
       return {
         result,
         preview: proposal.text,
-        data: {
-          decision: authored ? "propose" : "reuse",
-          proposal,
-          task_url: taskUrl
-        }
+        data: { decision: authored ? "propose" : "reuse", proposal, task_url: url }
       }
     }
   })
 ]
-
-const unread = (message: string): ToolExecutionError => failure({ reason: "conflict", message })
-
-const observedSource = (
-  run: ServerRunContext,
-  source: CitedSource,
-  snapshot: Snapshot | undefined
-): TaskSourceRecord => {
-  switch (source.kind) {
-    case TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat:
-      return { ...source, revision: source.turn_id }
-    case TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item:
-      return { ...source, revision: source.item_id }
-    case TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory: {
-      const page = snapshot?.pages.find(
-        (record) =>
-          record.page.pageId === source.page_ref &&
-          record.page.lifecycle === WIKI_PAGE_LIFECYCLE.active
-      )
-      const revision = run.observations.observed(source.page_ref)
-      if (page === undefined || revision !== page.resource.versionId)
-        throw unread("Read the current Memory page in this Run first, then cite its exact page_ref")
-      return { ...source, page_ref: page.page.pageId, revision }
-    }
-    case TASK_PROPOSAL_RETIREMENT_EVIDENCE.task: {
-      const revision = run.observations.observed(observedKey.task(source.item_id))
-      if (revision === undefined)
-        throw unread(
-          "Read the Task in this Run with task_get or space_board_read first, then cite its item_id"
-        )
-      return { ...source, revision }
-    }
-  }
-}
-
-const namedLink = (label: string, url: string): string =>
-  `[${label.replace(/[\\[\]]/g, "\\$&").replace(/[\r\n]+/g, " ")}](${url})`
 
 export const taskInferenceTools = Effect.gen(function* () {
   return makeTaskInferenceTools({

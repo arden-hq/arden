@@ -1,8 +1,7 @@
-import type { NativeVisual } from "./feedback.js"
+import type { ComputerFeedback } from "@arden-hq/protocol/computer"
 import { Schema } from "effect"
 
 export const NATIVE_DELIVERY = { background: "background", foreground: "foreground" } as const
-
 export type NativeDelivery = (typeof NATIVE_DELIVERY)[keyof typeof NATIVE_DELIVERY]
 
 export const NATIVE_DRIVER_TOOL = {
@@ -16,46 +15,55 @@ export const NATIVE_DRIVER_TOOL = {
   scroll: "scroll",
   drag: "drag"
 } as const
-
 type NativeDriverTool = (typeof NATIVE_DRIVER_TOOL)[keyof typeof NATIVE_DRIVER_TOOL]
 
 export const NATIVE_BUTTON = { left: "left", right: "right", middle: "middle" } as const
 
 const Id = Schema.Int.check(Schema.isGreaterThan(0))
 const Token = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))
-export const NativeTargetSchema = Schema.Struct({ pid: Id, window_id: Id })
-export type NativeTarget = typeof NativeTargetSchema.Type
-const ActionFields = {
-  target: NativeTargetSchema.annotate({
-    description:
-      "Exact pid and window_id of the window to act on. It must match the observation's window."
-  }),
-  observation: Token.annotate({
-    description:
-      "Observation ref from the latest computer_read state of this window. This call consumes it, even if the call fails."
-  }),
-  delivery: Schema.Literals(Object.values(NATIVE_DELIVERY)).annotate({
-    description:
-      "background leaves the user's mouse and keyboard free. foreground visibly takes control and needs the user's grant for this chat unless foreground_allowed is true. activate, menu and drag take foreground only; set_value takes background only. A left pixel_click always runs as foreground."
-  })
-}
+const Coordinate = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))
 const Modifiers = Schema.Array(Schema.Literals(["cmd", "shift", "alt", "ctrl"])).check(
   Schema.isMaxLength(4)
 )
-const PointerFields = {
-  button: Schema.optionalKey(
-    Schema.Literals(Object.values(NATIVE_BUTTON)).annotate({
-      description: "Mouse button for click, pixel_click and drag. Defaults to left."
-    })
+export const NativeTargetSchema = Schema.Struct({ pid: Id, window_id: Id })
+export type NativeTarget = typeof NativeTargetSchema.Type
+
+const desc = <S extends Schema.Top>(schema: S, description: string): S["Rebuild"] =>
+  schema.annotate({ description })
+const optDesc = <S extends Schema.Top>(
+  schema: S,
+  description: string
+): Schema.optionalKey<S["Rebuild"]> => Schema.optionalKey(desc(schema, description))
+
+const ActionFields = {
+  target: desc(
+    NativeTargetSchema,
+    "Exact pid and window_id of the window to act on. It must match the observation's window."
   ),
-  modifiers: Schema.optionalKey(
-    Modifiers.annotate({
-      description:
-        "Modifier keys held during click, pixel_click or drag (up to 4). A modified click needs foreground delivery."
-    })
+  observation: desc(
+    Token,
+    "Observation ref from the latest computer_read state of this window. This call consumes it, even if the call fails."
+  ),
+  delivery: desc(
+    Schema.Literals(Object.values(NATIVE_DELIVERY)),
+    "background leaves the user's mouse and keyboard free. foreground visibly takes control and needs the user's grant for this chat unless foreground_allowed is true. activate, menu and drag take foreground only; set_value takes background only. A left pixel_click always runs as foreground."
   )
 }
-const Coordinate = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))
+const PointerFields = {
+  button: optDesc(
+    Schema.Literals(Object.values(NATIVE_BUTTON)),
+    "Mouse button for click, pixel_click and drag. Defaults to left."
+  ),
+  modifiers: optDesc(
+    Modifiers,
+    "Modifier keys held during click, pixel_click or drag (up to 4). A modified click needs foreground delivery."
+  )
+}
+const CaptureField = desc(
+  Token,
+  "capture_id from the same observation. Read it with screenshot=true so you see the image the coordinates refer to. Used by pixel_click and drag."
+)
+const ElementTokenField = desc(Token, "element_token from the observation's elements.")
 
 export const NativeAxActions = {
   AXPress: "press",
@@ -65,7 +73,6 @@ export const NativeAxActions = {
   AXCancel: "cancel",
   AXOpen: "open"
 } as const
-
 export type NativeAxAction = (typeof NativeAxActions)[keyof typeof NativeAxActions]
 
 export const NATIVE_ACTION = {
@@ -85,13 +92,11 @@ export const NativeActionSchema = Schema.Union([
     ...ActionFields,
     action: Schema.Literal(NATIVE_ACTION.set_value),
     delivery: Schema.Literal(NATIVE_DELIVERY.background),
-    element: Token.annotate({
-      description: "element_token from the observation's elements."
-    }),
-    value: Schema.String.check(Schema.isMaxLength(10_000)).annotate({
-      description:
-        "Complete new value for the element; it replaces the current content (up to 10,000 characters). Used by set_value."
-    })
+    element: ElementTokenField,
+    value: desc(
+      Schema.String.check(Schema.isMaxLength(10_000)),
+      "Complete new value for the element; it replaces the current content (up to 10,000 characters). Used by set_value."
+    )
   }),
   Schema.Struct({
     ...ActionFields,
@@ -102,96 +107,85 @@ export const NativeActionSchema = Schema.Union([
     ...ActionFields,
     ...PointerFields,
     action: Schema.Literal(NATIVE_ACTION.click),
-    element: Token.annotate({
-      description: "element_token from the observation's elements."
-    }),
-    ax_action: Schema.optionalKey(
-      Schema.Literals(Object.values(NativeAxActions)).annotate({
-        description:
-          "Accessibility action to invoke on the element, one listed in that element's actions. Used by click. The driver's default applies when omitted."
-      })
+    element: ElementTokenField,
+    ax_action: optDesc(
+      Schema.Literals(Object.values(NativeAxActions)),
+      "Accessibility action to invoke on the element, one listed in that element's actions. Used by click. The driver's default applies when omitted."
     )
   }),
   Schema.Struct({
     ...ActionFields,
     action: Schema.Literal(NATIVE_ACTION.menu),
     delivery: Schema.Literal(NATIVE_DELIVERY.foreground),
-    path: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)))
-      .check(Schema.isMinLength(1), Schema.isMaxLength(16))
-      .annotate({
-        description:
-          'Menu titles from the menu bar down to the item to invoke, such as ["File", "Save"] (1-16 titles of 1-200 characters). Used by menu.'
-      })
+    path: desc(
+      Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(16)
+      ),
+      'Menu titles from the menu bar down to the item to invoke, such as ["File", "Save"] (1-16 titles of 1-200 characters). Used by menu.'
+    )
   }),
   Schema.Struct({
     ...ActionFields,
     action: Schema.Literal(NATIVE_ACTION.type),
-    element: Schema.optionalKey(
-      Token.annotate({
-        description:
-          "element_token to type into, from the observation's elements. Defaults to the window's current focus."
-      })
+    element: optDesc(
+      Token,
+      "element_token to type into, from the observation's elements. Defaults to the window's current focus."
     ),
-    text: Schema.String.check(Schema.isMaxLength(10_000)).annotate({
-      description: "Text to type as keystrokes (up to 10,000 characters). Used by type."
-    })
+    text: desc(
+      Schema.String.check(Schema.isMaxLength(10_000)),
+      "Text to type as keystrokes (up to 10,000 characters). Used by type."
+    )
   }),
   Schema.Struct({
     ...ActionFields,
     action: Schema.Literal(NATIVE_ACTION.key),
-    element: Schema.optionalKey(
-      Token.annotate({
-        description:
-          "element_token to send the key to, from the observation's elements. Defaults to the window's current focus."
-      })
+    element: optDesc(
+      Token,
+      "element_token to send the key to, from the observation's elements. Defaults to the window's current focus."
     ),
-    key: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)).annotate({
-      description:
-        "Key to press, such as RETURN, TAB, DOWN or HOME (1-100 characters). Used by key."
-    }),
-    modifiers: Schema.optionalKey(
-      Modifiers.annotate({
-        description: "Modifier keys held while the key is pressed (up to 4). Defaults to none."
-      })
+    key: desc(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+      "Key to press, such as RETURN, TAB, DOWN or HOME (1-100 characters). Used by key."
+    ),
+    modifiers: optDesc(
+      Modifiers,
+      "Modifier keys held while the key is pressed (up to 4). Defaults to none."
     )
   }),
   Schema.Struct({
     ...ActionFields,
     action: Schema.Literal(NATIVE_ACTION.scroll),
-    element: Token.annotate({
-      description: "element_token of the element to scroll, from the observation's elements."
-    }),
-    direction: Schema.Literals(["up", "down", "left", "right"]).annotate({
-      description: "Scroll direction. Used by scroll."
-    }),
-    amount: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).annotate({
-      description: "How far to scroll, in the unit set by by (1-20). Used by scroll."
-    }),
-    by: Schema.Literals(["line", "page"]).annotate({
-      description: "Unit of amount. Used by scroll."
-    })
+    element: desc(
+      Token,
+      "element_token of the element to scroll, from the observation's elements."
+    ),
+    direction: desc(
+      Schema.Literals(["up", "down", "left", "right"]),
+      "Scroll direction. Used by scroll."
+    ),
+    amount: desc(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })),
+      "How far to scroll, in the unit set by by (1-20). Used by scroll."
+    ),
+    by: desc(Schema.Literals(["line", "page"]), "Unit of amount. Used by scroll.")
   }),
   Schema.Struct({
     ...ActionFields,
     ...PointerFields,
     action: Schema.Literal(NATIVE_ACTION.pixel_click),
-    capture: Token.annotate({
-      description:
-        "capture_id from the same observation. Read it with screenshot=true so you see the image the coordinates refer to. Used by pixel_click and drag."
-    }),
-    x: Coordinate.annotate({
-      description:
-        "Click x in screenshot pixels from the left edge, never desktop frame coordinates. Used by pixel_click."
-    }),
-    y: Coordinate.annotate({
-      description:
-        "Click y in screenshot pixels from the top edge, never desktop frame coordinates. Used by pixel_click."
-    }),
-    count: Schema.optionalKey(
-      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })).annotate({
-        description:
-          "Number of clicks (1-3). Used by pixel_click. The driver's default applies when omitted."
-      })
+    capture: CaptureField,
+    x: desc(
+      Coordinate,
+      "Click x in screenshot pixels from the left edge, never desktop frame coordinates. Used by pixel_click."
+    ),
+    y: desc(
+      Coordinate,
+      "Click y in screenshot pixels from the top edge, never desktop frame coordinates. Used by pixel_click."
+    ),
+    count: optDesc(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
+      "Number of clicks (1-3). Used by pixel_click. The driver's default applies when omitted."
     )
   }),
   Schema.Struct({
@@ -199,27 +193,14 @@ export const NativeActionSchema = Schema.Union([
     ...PointerFields,
     action: Schema.Literal(NATIVE_ACTION.drag),
     delivery: Schema.Literal(NATIVE_DELIVERY.foreground),
-    capture: Token.annotate({
-      description:
-        "capture_id from the same observation. Read it with screenshot=true so you see the image the coordinates refer to. Used by pixel_click and drag."
-    }),
-    from_x: Coordinate.annotate({
-      description: "Drag start x in screenshot pixels from the left edge. Used by drag."
-    }),
-    from_y: Coordinate.annotate({
-      description: "Drag start y in screenshot pixels from the top edge. Used by drag."
-    }),
-    to_x: Coordinate.annotate({
-      description: "Drag end x in screenshot pixels from the left edge. Used by drag."
-    }),
-    to_y: Coordinate.annotate({
-      description: "Drag end y in screenshot pixels from the top edge. Used by drag."
-    }),
-    duration_ms: Schema.optionalKey(
-      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10_000 })).annotate({
-        description:
-          "Drag duration in milliseconds (0-10,000). Used by drag. The driver's default applies when omitted."
-      })
+    capture: CaptureField,
+    from_x: desc(Coordinate, "Drag start x in screenshot pixels from the left edge. Used by drag."),
+    from_y: desc(Coordinate, "Drag start y in screenshot pixels from the top edge. Used by drag."),
+    to_x: desc(Coordinate, "Drag end x in screenshot pixels from the left edge. Used by drag."),
+    to_y: desc(Coordinate, "Drag end y in screenshot pixels from the top edge. Used by drag."),
+    duration_ms: optDesc(
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10_000 })),
+      "Drag duration in milliseconds (0-10,000). Used by drag. The driver's default applies when omitted."
     )
   })
 ])
@@ -295,13 +276,30 @@ export class NativeObservations {
   }
 }
 
+const definedEntries = (
+  entries: Readonly<Record<string, Schema.Json | undefined>>
+): Record<string, Schema.Json> => {
+  const out: Record<string, Schema.Json> = {}
+  for (const [k, v] of Object.entries(entries)) {
+    if (v !== undefined) out[k] = v
+  }
+  return out
+}
+
 export const nativeDriverAction = (
   action: NativeAction
 ): {
   readonly name: NativeDriverTool
   readonly args: Readonly<Record<string, Schema.Json>>
 } => {
-  const args = { ...action.target, delivery_mode: action.delivery }
+  const base = { ...action.target, delivery_mode: action.delivery }
+  const pointer = (a: {
+    readonly button?: string | undefined
+    readonly modifiers?: ReadonlyArray<string> | undefined
+  }) => ({
+    button: a.button,
+    modifier: a.modifiers === undefined ? undefined : [...a.modifiers]
+  })
   switch (action.action) {
     case NATIVE_ACTION.activate:
       return { name: NATIVE_DRIVER_TOOL.bringToFront, args: { ...action.target } }
@@ -318,38 +316,33 @@ export const nativeDriverAction = (
     case NATIVE_ACTION.click:
       return {
         name: NATIVE_DRIVER_TOOL.click,
-        args: {
-          ...args,
+        args: definedEntries({
+          ...base,
           element_token: action.element,
-          ...(action.ax_action === undefined ? {} : { action: action.ax_action }),
-          ...(action.button === undefined ? {} : { button: action.button }),
-          ...(action.modifiers === undefined ? {} : { modifier: [...action.modifiers] })
-        }
+          action: action.ax_action,
+          ...pointer(action)
+        })
       }
     case NATIVE_ACTION.type:
       return {
         name: NATIVE_DRIVER_TOOL.typeText,
-        args: {
-          ...args,
-          ...(action.element === undefined ? {} : { element_token: action.element }),
-          text: action.text
-        }
+        args: definedEntries({ ...base, element_token: action.element, text: action.text })
       }
     case NATIVE_ACTION.key:
       return {
         name: NATIVE_DRIVER_TOOL.pressKey,
-        args: {
-          ...args,
-          ...(action.element === undefined ? {} : { element_token: action.element }),
+        args: definedEntries({
+          ...base,
+          element_token: action.element,
           key: action.key,
           modifiers: action.modifiers ?? []
-        }
+        })
       }
     case NATIVE_ACTION.scroll:
       return {
         name: NATIVE_DRIVER_TOOL.scroll,
         args: {
-          ...args,
+          ...base,
           element_token: action.element,
           direction: action.direction,
           amount: action.amount,
@@ -359,31 +352,29 @@ export const nativeDriverAction = (
     case NATIVE_ACTION.pixel_click:
       return {
         name: NATIVE_DRIVER_TOOL.click,
-        args: {
-          ...args,
+        args: definedEntries({
+          ...base,
           capture_id: action.capture,
           x: action.x,
           y: action.y,
           scope: "window",
-          ...(action.button === undefined ? {} : { button: action.button }),
-          ...(action.count === undefined ? {} : { count: action.count }),
-          ...(action.modifiers === undefined ? {} : { modifier: [...action.modifiers] })
-        }
+          count: action.count,
+          ...pointer(action)
+        })
       }
     case NATIVE_ACTION.drag:
       return {
         name: NATIVE_DRIVER_TOOL.drag,
-        args: {
-          ...args,
+        args: definedEntries({
+          ...base,
           scope: "window",
           from_x: action.from_x,
           from_y: action.from_y,
           to_x: action.to_x,
           to_y: action.to_y,
-          ...(action.duration_ms === undefined ? {} : { duration_ms: action.duration_ms }),
-          ...(action.button === undefined ? {} : { button: action.button }),
-          ...(action.modifiers === undefined ? {} : { modifier: [...action.modifiers] })
-        }
+          duration_ms: action.duration_ms,
+          ...pointer(action)
+        })
       }
   }
 }
@@ -430,4 +421,72 @@ export function nativeDelivery(action: NativeAction): NativeDelivery {
   )
     return NATIVE_DELIVERY.foreground
   return action.delivery
+}
+
+const Visual = Schema.Struct({
+  screenshot_frame_valid: Schema.Literal(true),
+  screenshot_width: Schema.Number.check(Schema.isGreaterThan(0)),
+  screenshot_height: Schema.Number.check(Schema.isGreaterThan(0)),
+  elements: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        element_token: Schema.String,
+        screenshot_frame: Schema.optionalKey(
+          Schema.Struct({ x: Schema.Number, y: Schema.Number, w: Schema.Number, h: Schema.Number })
+        )
+      })
+    )
+  )
+})
+const isVisual = Schema.is(Visual)
+export type NativeVisual = Omit<typeof Visual.Type, "elements"> & {
+  readonly elements: NonNullable<(typeof Visual.Type)["elements"]>
+}
+
+export function nativeVisual(state: unknown): NativeVisual | undefined {
+  if (!isVisual(state)) return undefined
+  return {
+    screenshot_frame_valid: true,
+    screenshot_width: state.screenshot_width,
+    screenshot_height: state.screenshot_height,
+    elements: (state.elements ?? []).map(({ element_token, screenshot_frame }) => ({
+      element_token,
+      ...(screenshot_frame === undefined ? {} : { screenshot_frame })
+    }))
+  }
+}
+
+const UNLOCATED: ComputerFeedback = { kind: "unlocated" }
+
+export function nativeFeedback({
+  action,
+  visual
+}: {
+  action: NativeAction
+  visual: NativeVisual | undefined
+}): ComputerFeedback {
+  if (visual === undefined) return UNLOCATED
+  const frame = { width: visual.screenshot_width, height: visual.screenshot_height }
+  const base = { id: action.observation, frame }
+  if (action.action === NATIVE_ACTION.pixel_click)
+    return { ...base, kind: "pointer", x: action.x, y: action.y }
+  if (action.action === NATIVE_ACTION.drag)
+    return { ...base, kind: "pointer", x: action.to_x, y: action.to_y }
+  if (!("element" in action) || action.element === undefined) return UNLOCATED
+  const rect = visual.elements.find((e) => e.element_token === action.element)?.screenshot_frame
+  if (rect === undefined || rect.w <= 0 || rect.h <= 0) return UNLOCATED
+  const x = Math.max(0, rect.x)
+  const y = Math.max(0, rect.y)
+  const width = Math.min(frame.width, rect.x + rect.w) - x
+  const height = Math.min(frame.height, rect.y + rect.h) - y
+  return width <= 0 || height <= 0 ? UNLOCATED : { ...base, kind: "target", x, y, width, height }
+}
+
+const segmentsOf = (bundle: string): ReadonlyArray<string> => bundle.split(".")
+
+export const bundleName = (bundleId: string): string => segmentsOf(bundleId).at(-1) || bundleId
+
+export const bundleWithin = (bundleId: string, family: string): boolean => {
+  const parts = segmentsOf(bundleId.toLowerCase())
+  return segmentsOf(family).every((part, index) => parts[index] === part)
 }

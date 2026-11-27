@@ -1,10 +1,10 @@
 import { McpPresetIdSchema } from "@arden-hq/protocol/effect/mcp"
-import { mcpOAuthClientReferences } from "@arden-hq/protocol/mcp"
 import {
   MCP_AUTH,
   MCP_OAUTH_CLIENT,
   MCP_PRESET_AUTH,
   MCP_TRANSPORT,
+  mcpOAuthClientReferences,
   type McpAuth,
   type McpOAuthClient,
   type McpPreset,
@@ -24,16 +24,13 @@ export interface McpStaticOAuthMetadata extends McpOAuthMetadata {
   readonly clientSecretReference: string
 }
 
-type McpPresetOAuthMetadata =
+type McpPresetAuth =
   | (McpStaticOAuthMetadata & { readonly type: typeof MCP_PRESET_AUTH.oauth })
   | (McpOAuthMetadata & {
       readonly type: typeof MCP_PRESET_AUTH.oauth
       readonly clientType: typeof MCP_OAUTH_CLIENT.dynamic
     })
-
-interface McpPresetTokenAuth {
-  readonly type: typeof MCP_PRESET_AUTH.token
-}
+  | { readonly type: typeof MCP_PRESET_AUTH.token }
 
 export interface McpPresetServerDefinition {
   readonly name: string
@@ -46,7 +43,7 @@ export interface McpPresetDefinition {
   readonly description: string
   readonly setupUrl: string
   readonly servers: ReadonlyArray<McpPresetServerDefinition>
-  readonly auth: McpPresetOAuthMetadata | McpPresetTokenAuth
+  readonly auth: McpPresetAuth
 }
 
 interface PresetCandidate {
@@ -89,62 +86,28 @@ export const MCP_PRESETS = {
     title: "GitHub",
     description: "Repositories, issues, and pull requests.",
     setupUrl: "https://github.com/settings/apps",
-    servers: [
-      {
-        name: "github",
-        title: "GitHub",
-        url: "https://api.githubcopilot.com/mcp"
-      }
-    ],
+    servers: [{ name: "github", title: "GitHub", url: "https://api.githubcopilot.com/mcp" }],
     auth: { type: "token" }
   },
   linear: {
     title: "Linear",
     description: "Issues, projects, and cycles.",
     setupUrl: "https://linear.app/docs/mcp",
-    servers: [
-      {
-        name: "linear",
-        title: "Linear",
-        url: "https://mcp.linear.app/mcp"
-      }
-    ],
-    auth: {
-      type: "oauth",
-      credentialKey: "preset:linear",
-      clientType: "dynamic",
-      scopes: []
-    }
+    servers: [{ name: "linear", title: "Linear", url: "https://mcp.linear.app/mcp" }],
+    auth: { type: "oauth", credentialKey: "preset:linear", clientType: "dynamic", scopes: [] }
   },
   notion: {
     title: "Notion",
     description: "Pages, databases, and comments.",
     setupUrl: "https://developers.notion.com/guides/mcp/build-mcp-client",
-    servers: [
-      {
-        name: "notion",
-        title: "Notion",
-        url: "https://mcp.notion.com/mcp"
-      }
-    ],
-    auth: {
-      type: "oauth",
-      credentialKey: "preset:notion",
-      clientType: "dynamic",
-      scopes: []
-    }
+    servers: [{ name: "notion", title: "Notion", url: "https://mcp.notion.com/mcp" }],
+    auth: { type: "oauth", credentialKey: "preset:notion", clientType: "dynamic", scopes: [] }
   },
   slack: {
     title: "Slack",
     description: "Search, read, and send Slack messages and files.",
     setupUrl: "https://docs.slack.dev/authentication/installing-with-oauth",
-    servers: [
-      {
-        name: "slack",
-        title: "Slack",
-        url: "https://mcp.slack.com/mcp"
-      }
-    ],
+    servers: [{ name: "slack", title: "Slack", url: "https://mcp.slack.com/mcp" }],
     auth: {
       type: "oauth",
       credentialKey: "preset:slack",
@@ -158,19 +121,8 @@ export const MCP_PRESETS = {
     title: "Vercel",
     description: "Projects, deployments, and platform docs.",
     setupUrl: "https://vercel.com/docs/mcp/vercel-mcp",
-    servers: [
-      {
-        name: "vercel",
-        title: "Vercel",
-        url: "https://mcp.vercel.com"
-      }
-    ],
-    auth: {
-      type: "oauth",
-      credentialKey: "preset:vercel",
-      clientType: "dynamic",
-      scopes: []
-    }
+    servers: [{ name: "vercel", title: "Vercel", url: "https://mcp.vercel.com" }],
+    auth: { type: "oauth", credentialKey: "preset:vercel", clientType: "dynamic", scopes: [] }
   }
 } as const satisfies Record<McpPresetId, McpPresetDefinition>
 
@@ -182,11 +134,7 @@ export const mcpPresetCatalog = (): ReadonlyArray<McpPreset> =>
       title: preset.title,
       description: preset.description,
       setupUrl: preset.setupUrl,
-      servers: preset.servers.map((server) => ({
-        name: server.name,
-        title: server.title,
-        url: server.url
-      })),
+      servers: preset.servers.map(({ name, title, url }) => ({ name, title, url })),
       auth:
         preset.auth.type === MCP_PRESET_AUTH.token
           ? { type: "token" }

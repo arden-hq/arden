@@ -2,14 +2,12 @@ import { Effect, Schema } from "effect"
 import { VaultError } from "../credentials/vault.js"
 
 export const GOOGLE_DIAGNOSTIC = { local: "local", transport: "transport", http: "http" } as const
-
 export const GOOGLE_API_ERROR_REASON = {
   auth: "auth",
   rateLimit: "rate_limit",
   provider: "provider",
   request: "request"
 } as const
-
 export const GOOGLE_CONNECTION_REASON = {
   accessDenied: "access_denied",
   notConfigured: "not_configured",
@@ -19,7 +17,6 @@ export const GOOGLE_CONNECTION_REASON = {
   provider: "provider",
   storage: "storage"
 } as const
-
 export type GoogleConnectionReason =
   (typeof GOOGLE_CONNECTION_REASON)[keyof typeof GOOGLE_CONNECTION_REASON]
 
@@ -48,18 +45,20 @@ export class GoogleConnectionError extends Schema.TaggedError<GoogleConnectionEr
   }
 ) {}
 
+export const googleError = (
+  reason: GoogleConnectionReason,
+  message: string,
+  extra?: { readonly cause?: unknown; readonly diagnostic?: GoogleConnectionDiagnostic }
+): GoogleConnectionError => new GoogleConnectionError({ reason, message, ...extra })
+
+export const wrapGoogleError =
+  (reason: GoogleConnectionReason, message: string): ((cause: unknown) => GoogleConnectionError) =>
+  (cause: unknown): GoogleConnectionError =>
+    cause instanceof GoogleConnectionError ? cause : googleError(reason, message, { cause })
+
 export const googleAuthorizationError = (cause: unknown): GoogleConnectionError => {
   if (cause instanceof GoogleConnectionError) return cause
-  if (cause instanceof VaultError) {
-    return new GoogleConnectionError({
-      reason: "storage",
-      message: "Google credentials are unavailable",
-      cause
-    })
-  }
-  return new GoogleConnectionError({
-    reason: "provider",
-    message: "Google authorization failed",
-    cause
-  })
+  return cause instanceof VaultError
+    ? googleError("storage", "Google credentials are unavailable", { cause })
+    : googleError("provider", "Google authorization failed", { cause })
 }

@@ -1,8 +1,9 @@
 import type { ManagedFileRepositoryShape } from "@arden-hq/revisions/effect"
 import { Context, Effect, Schema } from "effect"
+
 import type { SpaceStore } from "../persistence/spaces/store.js"
-import { mapRevisionError, wikiError, type WikiError } from "./errors.js"
-import { decodeWikiOrigin, WIKI_ORIGIN_KIND, type WikiCommitOrigin } from "./origin.js"
+import { mapRev, wikiError, type WikiError } from "./errors.js"
+import { WIKI_ORIGIN_KIND, decodeWikiOrigin, type WikiCommitOrigin } from "./origin.js"
 import { isSpacePage } from "./space-index.js"
 
 export class WikiChangeSinkError extends Schema.TaggedError<WikiChangeSinkError>()(
@@ -39,39 +40,34 @@ export const makeWikiPublisher = Effect.fn("Wiki.makePublisher")(function* (
   sink: WikiChangeSink["Service"],
   spaces: SpaceStore["Service"]
 ) {
-  const openingHead = yield* repository.currentRevision.pipe(
-    Effect.mapError(mapRevisionError("open"))
-  )
+  const openingHead = yield* mapRev(repository.currentRevision, "open")
   yield* sink.cursor(openingHead).pipe(Effect.mapError(storageError))
   return Effect.fn("Wiki.publishChanges")(function* (): Effect.fn.Return<
     { readonly queued: number },
     WikiError
   > {
     const cursor = yield* sink.cursor(openingHead).pipe(Effect.mapError(storageError))
-    const head = yield* repository.currentRevision.pipe(Effect.mapError(mapRevisionError("list")))
+    const head = yield* mapRev(repository.currentRevision, "list")
     if (head === cursor) return { queued: 0 }
-    const commits = yield* repository
-      .history({ start: head, stopBefore: cursor })
-      .pipe(Effect.mapError(mapRevisionError("list")))
+    const commits = yield* mapRev(repository.history({ start: head, stopBefore: cursor }), "list")
     const oldest = commits.at(-1)
-    if (oldest === undefined || oldest.parentId !== cursor) {
+    if (oldest === undefined || oldest.parentId !== cursor)
       return yield* wikiError(
         "list",
         "corrupt",
         "Memory publication cursor is outside the current history"
       )
-    }
     let queued = 0
     for (const commit of commits.slice(-32).reverse()) {
-      const resources = commit.changes.flatMap((change) => [
-        ...(change.before === null ? [] : [change.before]),
-        ...(change.after === null ? [] : [change.after])
+      const resources = commit.changes.flatMap((c) => [
+        ...(c.before === null ? [] : [c.before]),
+        ...(c.after === null ? [] : [c.after])
       ])
       const origin = decodeWikiOrigin(commit.origin)
       let hasSpacePage = origin.kind === WIKI_ORIGIN_KIND.space_page
-      for (const resource of resources) {
+      for (const r of resources) {
         if (hasSpacePage) break
-        hasSpacePage = yield* isSpacePage(spaces, resource.resourceId, resource.path).pipe(
+        hasSpacePage = yield* isSpacePage(spaces, r.resourceId, r.path).pipe(
           Effect.mapError(storageError)
         )
       }
@@ -80,7 +76,7 @@ export const makeWikiPublisher = Effect.fn("Wiki.makePublisher")(function* (
           previousRevision: commit.parentId,
           revision: commit.commitId,
           savedAt: commit.timestamp,
-          paths: [...new Set(resources.map((resource) => resource.path))].sort(),
+          paths: [...new Set(resources.map((r) => r.path))].sort(),
           origin,
           hasSpacePage
         })

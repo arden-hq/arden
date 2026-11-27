@@ -1,9 +1,15 @@
 import { parseJsonText } from "@arden-hq/protocol/common"
-import { after } from "@arden-hq/std/timer"
 import { formatBytes } from "@arden-hq/std/count"
-import { getQuickJS, type QuickJSContext, type QuickJSDeferredPromise } from "quickjs-emscripten"
-import { Schema } from "effect"
 import { errorMessage } from "@arden-hq/std/errors"
+import { after } from "@arden-hq/std/timer"
+import { Schema } from "effect"
+import {
+  getQuickJS,
+  type QuickJSContext,
+  type QuickJSDeferredPromise,
+  type QuickJSHandle,
+  type VmCallResult
+} from "quickjs-emscripten"
 import { currentMillis } from "../runtime/clock.js"
 
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
@@ -47,13 +53,11 @@ export class ComputerKernel {
     runtime.setMemoryLimit(64 * 1024 * 1024)
     runtime.setMaxStackSize(1024 * 1024)
     const kernel = new ComputerKernel(runtime.newContext())
-    runtime.setInterruptHandler(
-      () =>
-        kernel.#closed ||
-        kernel.#active === undefined ||
-        kernel.#active.controller.signal.aborted ||
-        currentMillis() >= Math.min(kernel.#active.deadline, kernel.#cpuDeadline)
-    )
+    const shouldInterrupt = (): boolean =>
+      kernel.#closed ||
+      kernel.#active === undefined ||
+      kernel.#active.controller.signal.aborted ||
+      currentMillis() >= Math.min(kernel.#active.deadline, kernel.#cpuDeadline)
     const rpc = kernel.context.newFunction("__call", (name, args) => {
       const active = kernel.#active
       if (active === undefined) throw new Error("No active computer cell")
@@ -83,7 +87,6 @@ export class ComputerKernel {
     })
     kernel.context.setProp(kernel.context.global, "__call", rpc)
     rpc.dispose()
-    runtime.removeInterruptHandler()
     const bootstrap = kernel.context.evalCode(COMPUTER_BOOTSTRAP)
     if (bootstrap.error !== undefined) {
       bootstrap.error.dispose()
@@ -91,18 +94,21 @@ export class ComputerKernel {
       throw new Error("Computer runtime initialization failed")
     }
     bootstrap.value.dispose()
-    runtime.setInterruptHandler(
-      () =>
-        kernel.#closed ||
-        kernel.#active === undefined ||
-        kernel.#active.controller.signal.aborted ||
-        currentMillis() >= Math.min(kernel.#active.deadline, kernel.#cpuDeadline)
-    )
+    runtime.setInterruptHandler(shouldInterrupt)
     return kernel
   }
 
   get closed(): boolean {
     return this.#closed
+  }
+
+  #unwrap(result: VmCallResult<QuickJSHandle>): QuickJSHandle {
+    if (result.error !== undefined) {
+      const message = JSON.stringify(this.context.dump(result.error))
+      result.error.dispose()
+      throw new Error(message)
+    }
+    return result.value
   }
 
   async execute(input: ComputerCell): Promise<Schema.Json> {
@@ -128,16 +134,13 @@ export class ComputerKernel {
     let onAbort: (() => void) | undefined
     try {
       this.#cpuDeadline = currentMillis() + 100
-      const result = this.context.evalCode(
-        `(async () => { "use strict"; ${input.code}\n })().then(value => JSON.stringify(value === undefined ? null : value))`
+      const evalHandle = this.#unwrap(
+        this.context.evalCode(
+          `(async () => { "use strict"; ${input.code}\n })().then(value => JSON.stringify(value === undefined ? null : value))`
+        )
       )
-      if (result.error !== undefined) {
-        const message = JSON.stringify(this.context.dump(result.error))
-        result.error.dispose()
-        throw new Error(message)
-      }
-      const pending = this.context.resolvePromise(result.value)
-      result.value.dispose()
+      const pending = this.context.resolvePromise(evalHandle)
+      evalHandle.dispose()
       this.context.runtime.executePendingJobs().error?.dispose()
       const interrupted = new Promise<never>((_, reject) => {
         onAbort = () =>
@@ -145,14 +148,9 @@ export class ComputerKernel {
         if (controller.signal.aborted) onAbort()
         else controller.signal.addEventListener("abort", onAbort, { once: true })
       })
-      const resolved = await Promise.race([pending, interrupted])
-      if (resolved.error !== undefined) {
-        const message = JSON.stringify(this.context.dump(resolved.error))
-        resolved.error.dispose()
-        throw new Error(message)
-      }
-      const json = this.context.getString(resolved.value)
-      resolved.value.dispose()
+      const resolvedHandle = this.#unwrap(await Promise.race([pending, interrupted]))
+      const json = this.context.getString(resolvedHandle)
+      resolvedHandle.dispose()
       if (active.pending.size !== 0)
         throw new Error("Await every computer operation; unfinished operations reset the session")
       if (Buffer.byteLength(json) > MAX_BYTES)
@@ -229,101 +227,71 @@ const COMPUTER_BOOTSTRAP = `(() => {
     if (!result.ok) throw new Error(result.error);
     return result.value;
   };
+  const makeExclusive = (label) => {
+    let busy = false;
+    return async (op) => {
+      if (busy) throw new Error("Await the previous operation on this " + label);
+      busy = true;
+      try { return await op(); } finally { busy = false; }
+    };
+  };
+  const observeAfter = async (observe, action_result) => {
+    try { return {...await observe(), action_result}; }
+    catch (error) { return {action_result, observation_error: String(error)}; }
+  };
   globalThis.state = Object.create(null);
   const native = async (name, args) => (await call(name, args)).data;
+  const browser = async (name, args) => { const r = await call(name, args); return r.data ?? {content: r.content}; };
   const windowHandle = (target) => {
-    let latest;
-    let readOptions = {};
-    let busy = false;
+    let latest, readOptions = {};
+    const exclusive = makeExclusive("window");
     const observe = async (options = readOptions) => {
-      latest = undefined;
-      readOptions = options;
-      const result = await native("computer_read", {...options, operation:"state", target});
-      latest = result;
-      return result.state;
-    };
-    const exclusive = async (operation) => {
-      if (busy) throw new Error("Await the previous operation on this window");
-      busy = true;
-      try { return await operation(); } finally { busy = false; }
+      latest = undefined; readOptions = options;
+      const r = await native("computer_read", {...options, operation: "state", target});
+      latest = r; return r.state;
     };
     return Object.freeze({
       target,
       observe: (options = {}) => exclusive(() => observe(options)),
       act: (options) => exclusive(async () => {
         if (!latest?.observation) throw new Error("Observe this window before acting");
-        const previous = latest;
-        latest = undefined;
-        const result = await native("computer_act", {
-          ...options, target, observation: previous.observation,
+        const prev = latest; latest = undefined;
+        const r = await native("computer_act", {
+          ...options, target, observation: prev.observation,
           ...((options.action === "pixel_click" || options.action === "drag") && options.capture === undefined && readOptions.screenshot
-            ? {capture: previous.state.capture_id} : {})
+            ? {capture: prev.state.capture_id} : {})
         });
-        try {
-          return {...await observe(), action_result: result.state};
-        } catch (error) {
-          return {action_result: result.state, observation_error: String(error)};
-        }
+        return observeAfter(observe, r.state);
       })
     });
   };
-  const browser = async (name, args) => {
-    const result = await call(name, args);
-    return result.data ?? {content: result.content};
-  };
   const tabHandle = (tab_ref) => {
-    let latest;
-    let readOptions = {};
-    let busy = false;
-    const exclusive = async (operation) => {
-      if (busy) throw new Error("Await the previous operation on this tab");
-      busy = true;
-      try { return await operation(); } finally { busy = false; }
-    };
+    let latest, readOptions = {};
+    const exclusive = makeExclusive("tab");
     const observe = async (options = readOptions) => {
-      latest = undefined;
-      readOptions = {...options};
-      const result = await browser("browser_snapshot", {...options, tab_ref});
-      if ((options.mode ?? "interactive") === "interactive") latest = result;
-      return result;
+      latest = undefined; readOptions = {...options};
+      const r = await browser("browser_snapshot", {...options, tab_ref});
+      if ((options.mode ?? "interactive") === "interactive") latest = r;
+      return r;
     };
     return Object.freeze({
       observe: (options = {}) => exclusive(() => observe(options)),
       act: (options) => exclusive(async () => {
         if (!latest) throw new Error("Observe this tab in interactive mode before acting");
         const {observe: read = readOptions, ...action} = options;
-        const previous = latest;
-        latest = undefined;
-        readOptions = {...read};
+        const prev = latest; latest = undefined; readOptions = {...read};
         const interactive = (read.mode ?? "interactive") === "interactive" && read.grep === undefined;
         const {page, ...result} = await browser("browser_act", {
-          ...action, tab_ref, profile_ref: previous.tab.profile_ref, origin: previous.origin,
-          snapshot_ref: previous.snapshot_ref,
-          snapshot: interactive
-            ? {scope: read.scope, depth: read.depth, max_chars: read.max_chars}
-            : "none"
+          ...action, tab_ref, profile_ref: prev.tab.profile_ref, origin: prev.origin,
+          snapshot_ref: prev.snapshot_ref,
+          snapshot: interactive ? {scope: read.scope, depth: read.depth, max_chars: read.max_chars} : "none"
         });
-        // browser_act returns the next interactive snapshot; a text or grep read is a second call.
-        if (page !== undefined) {
-          latest = page;
-          return {...page, action_result: result};
-        }
-        try {
-          return {...await observe(read), action_result: result};
-        } catch (error) {
-          return {action_result: result, observation_error: String(error)};
-        }
+        if (page !== undefined) { latest = page; return {...page, action_result: result}; }
+        return observeAfter(() => observe(read), result);
       }),
-      // Keep screenshot prose: it includes image scaling and artifact display instructions.
       screenshot: () => exclusive(() => call("browser_screenshot", {tab_ref})),
-      pointer: (options) => exclusive(async () => {
-        latest = undefined;
-        return await browser("browser_pointer", {...options, tab_ref});
-      }),
-      wait: (options) => exclusive(async () => {
-        latest = undefined;
-        return await browser("browser_wait", {...options, tab_ref});
-      })
+      pointer: (options) => exclusive(async () => { latest = undefined; return browser("browser_pointer", {...options, tab_ref}); }),
+      wait: (options) => exclusive(async () => { latest = undefined; return browser("browser_wait", {...options, tab_ref}); })
     });
   };
   globalThis.cua = Object.freeze({

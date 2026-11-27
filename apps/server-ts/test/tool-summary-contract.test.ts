@@ -1,15 +1,15 @@
-import { Effect, Exit, Schema } from "effect"
+import { Effect, Exit } from "effect"
 import { expect, it } from "vitest"
 import { defineServerTool } from "../src/tools/define.js"
 import { checkToolContract } from "../src/tools/tool-contract.js"
-import { EmptyParametersSchema } from "../src/tools/automation-tool-schema.js"
+import { EMPTY_PARAMS } from "../src/tools/tool-kit.js"
 
 const tool = (name: string, extra: { readonly summary?: string; readonly internal?: true }) =>
   defineServerTool({
     name,
     ...(extra.summary === undefined ? {} : { summary: extra.summary }),
     description: `The long text the model reads for ${name}.`,
-    parameters: Schema.toStandardSchemaV1(EmptyParametersSchema),
+    parameters: EMPTY_PARAMS,
     metadata: {
       effect: "none",
       display_name: name,

@@ -3,9 +3,12 @@ import { ToolExecutionError } from "@arden-hq/loop"
 import { describe, expect, it } from "vitest"
 import { Effect } from "effect"
 
-import { calendarWriteAccess } from "../src/tools/google-calendar-access.js"
-import { calendarEventRef, parseCalendarEventRef } from "../src/tools/google-calendar-rules.js"
-import { googleGrantAccess } from "../src/tools/google-grant-card.js"
+import {
+  calendarEventRef,
+  calendarWriteAccess,
+  parseCalendarEventRef
+} from "../src/tools/google-calendar-rules.js"
+import { googleGrantAccess } from "../src/tools/google-tool-grant.js"
 
 const EVENTS = "https://www.googleapis.com/auth/calendar.events"
 const account = (

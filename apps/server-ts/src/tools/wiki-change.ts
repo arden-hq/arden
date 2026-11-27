@@ -1,43 +1,22 @@
-import { countOf } from "@arden-hq/std/count"
 import { ToolExecutionError } from "@arden-hq/loop"
+import { countOf } from "@arden-hq/std/count"
 import { Effect, Schema } from "effect"
 
-import { defineServerTool, type ServerTool } from "./define.js"
-import { loadSnapshot, wikiFailure } from "./wiki-access.js"
-import { MAX_PAGE_SOURCES, pageSource } from "./wiki-records.js"
 import { memoryPathOf, readChangeCall } from "../lib/memory-link.js"
 import type { WikiChangeRead } from "../wiki/change.js"
-import type { WikiCommitSource } from "../wiki/origin.js"
 import { WIKI_ERROR_REASON, type WikiError } from "../wiki/errors.js"
+import type { WikiCommitSource } from "../wiki/origin.js"
 import { Wiki } from "../wiki/service.js"
 import { activeRunPages } from "../wiki/snapshot.js"
+import { defineServerTool, type ServerTool } from "./define.js"
+import { defaultInt, opt, params } from "./tool-kit.js"
+import { loadSnapshot, runWiki, wikiFailure, wikiReadMeta } from "./wiki-access.js"
+import { MAX_PAGE_SOURCES, pageSource } from "./wiki-records.js"
 
 export const ChangeTimeSchema = Schema.NonEmptyString.check(Schema.isMaxLength(64)).annotate({
   description:
     "Time of the change, as a Memory change event, wiki_list_changes or wiki_page_history shows it. Picks the change in effect at that time. Omit for the page's latest change."
 })
-
-const ReadChangeParametersSchema = Schema.Struct({
-  page: Schema.NonEmptyString.check(Schema.isMaxLength(4_096)).annotate({
-    description:
-      "The changed page: its link, such as arden:memory/projects/arden.md, or its path. An archived page is named by the path it had."
-  }),
-  at: Schema.optionalKey(ChangeTimeSchema),
-  offset: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10_000_000 }))
-    .annotate({
-      description:
-        "Character offset into that page's diff, from a previous read's continue call. Defaults to 0."
-    })
-    .pipe(Schema.withDecodingDefault(Effect.succeed(0)))
-})
-
-const MAX_LISTED_CHANGE_PAGES = 50
-
-const fenced = (language: string, text: string): ReadonlyArray<string> => {
-  const longest = Math.max(2, ...(text.match(/`+/gu) ?? []).map((run) => run.length))
-  const fence = "`".repeat(longest + 1)
-  return [`${fence}${language}`, text.endsWith("\n") ? text.slice(0, -1) : text, fence]
-}
 
 const CHANGE_SOURCES: Record<WikiCommitSource, string> = {
   user: "the user",
@@ -46,20 +25,33 @@ const CHANGE_SOURCES: Record<WikiCommitSource, string> = {
   system: "Arden"
 }
 
-const changeLine = (page: WikiChangeRead["pages"][number]): string =>
-  page.beforePath !== null && page.afterPath !== null && page.beforePath !== page.afterPath
-    ? `- ${page.action} \`${page.beforePath}\` → \`${page.afterPath}\``
-    : `- ${page.action} \`${page.path}\``
+const fenced = (language: string, text: string): ReadonlyArray<string> => {
+  const longest = Math.max(2, ...(text.match(/`+/gu) ?? []).map((run) => run.length))
+  const fence = "`".repeat(longest + 1)
+  return [`${fence}${language}`, text.endsWith("\n") ? text.slice(0, -1) : text, fence]
+}
+
+const diffEnd = (change: WikiChangeRead, unread: WikiChangeRead["pages"]): string => {
+  if (change.next !== undefined)
+    return `More diff text follows${unread.length === 0 ? "" : ` (${countOf(unread.length, "page")} not shown yet)`}. Continue with ${readChangeCall(change.next.path, change.timestamp, change.next.offset)}.`
+  const [other] = unread
+  if (other === undefined) return "This is the end of the change's diff."
+  return `This is the end of the diff from this page on; ${countOf(unread.length, "other page")} of the change ${unread.length === 1 ? "is" : "are"} not shown. Read one with ${readChangeCall(other.path, change.timestamp)}.`
+}
 
 const renderWikiChange = (change: WikiChangeRead): string => {
-  const listed = change.pages.slice(0, MAX_LISTED_CHANGE_PAGES)
+  const listed = change.pages.slice(0, 50)
   const unlisted = change.pages.length - listed.length
   const lines = [
     "# Memory change",
     `Saved ${change.timestamp} by ${CHANGE_SOURCES[change.source]}. Reason: ${change.reason.replace(/\s+/gu, " ").trim()}`,
     "",
     `## Pages (${change.pages.length})`,
-    ...listed.map(changeLine),
+    ...listed.map((page) =>
+      page.beforePath !== null && page.afterPath !== null && page.beforePath !== page.afterPath
+        ? `- ${page.action} \`${page.beforePath}\` → \`${page.afterPath}\``
+        : `- ${page.action} \`${page.path}\``
+    ),
     ...(unlisted === 0
       ? []
       : [`(${unlisted} more pages not listed; read one with wiki_read_change and its link.)`]),
@@ -81,39 +73,24 @@ const renderWikiChange = (change: WikiChangeRead): string => {
   const shown = new Set(change.diffs.map((diff) => diff.path))
   const unread = change.pages.filter((page) => !shown.has(page.path))
   lines.push("", diffEnd(change, unread))
-  const [first] = change.pages.filter((page) => page.afterPath !== null)
+  const first = change.pages.find((page) => page.afterPath !== null)
   if (first !== undefined)
     lines.push(`Read a page as it is now with wiki_read_page(path=${JSON.stringify(first.path)}).`)
   return lines.join("\n")
 }
 
-const diffEnd = (change: WikiChangeRead, unread: WikiChangeRead["pages"]): string => {
-  if (change.next !== undefined)
-    return `More diff text follows${unread.length === 0 ? "" : ` (${countOf(unread.length, "page")} not shown yet)`}. Continue with ${readChangeCall(change.next.path, change.timestamp, change.next.offset)}.`
-  const [other] = unread
-  if (other === undefined) return "This is the end of the change's diff."
-  return `This is the end of the diff from this page on; ${countOf(unread.length, "other page")} of the change ${unread.length === 1 ? "is" : "are"} not shown. Read one with ${readChangeCall(other.path, change.timestamp)}.`
-}
-
 export const changeFailure = (error: WikiError, path: string): ToolExecutionError => {
-  switch (error.reason) {
-    case WIKI_ERROR_REASON.not_found:
-      return new ToolExecutionError(
-        `${error.message} List the page's changes and their times with wiki_page_history(path=${JSON.stringify(path)}), or recent changes to any page with wiki_list_changes(since=...).`,
-        { preview: "Memory change not found", retryable: false }
-      )
-    case WIKI_ERROR_REASON.invalid:
-      return new ToolExecutionError(
-        `${error.message} Pass at exactly as a change's time is listed, or omit it for the page's latest change.`,
-        { preview: "Invalid change read", retryable: false }
-      )
-    case WIKI_ERROR_REASON.blocked:
-    case WIKI_ERROR_REASON.closed:
-    case WIKI_ERROR_REASON.conflict:
-    case WIKI_ERROR_REASON.corrupt:
-    case WIKI_ERROR_REASON.storage:
-      return wikiFailure(error)
-  }
+  if (error.reason === WIKI_ERROR_REASON.not_found)
+    return new ToolExecutionError(
+      `${error.message} List the page's changes and their times with wiki_page_history(path=${JSON.stringify(path)}), or recent changes to any page with wiki_list_changes(since=...).`,
+      { preview: "Memory change not found", retryable: false }
+    )
+  if (error.reason === WIKI_ERROR_REASON.invalid)
+    return new ToolExecutionError(
+      `${error.message} Pass at exactly as a change's time is listed, or omit it for the page's latest change.`,
+      { preview: "Invalid change read", retryable: false }
+    )
+  return wikiFailure(error)
 }
 
 const makeWikiChangeTools = ({
@@ -127,29 +104,28 @@ const makeWikiChangeTools = ({
     discovery: { group: "wiki_upkeep" },
     description:
       "Open one saved Memory change by the page it changed: every page that change touched and their diff text, paged, starting at the named page. Reads the page's latest change, or the one in effect at a listed time. Use wiki_read_page for a page's current text.",
-    parameters: Schema.toStandardSchemaV1(ReadChangeParametersSchema),
-    metadata: {
-      effect: "none",
-      background: true,
-      display_name: "Read Wiki Change",
-      kind: "tool",
-      action: "read",
-      approval_preview: "Read one Memory change.",
-      source: "_wiki",
-      changes_state: false,
-      concurrency_group: null,
-      destructive: null
-    },
+    parameters: params({
+      page: Schema.NonEmptyString.check(Schema.isMaxLength(4_096)).annotate({
+        description:
+          "The changed page: its link, such as arden:memory/projects/arden.md, or its path. An archived page is named by the path it had."
+      }),
+      at: opt(ChangeTimeSchema),
+      offset: defaultInt(
+        "Character offset into that page's diff, from a previous read's continue call. Defaults to 0.",
+        0,
+        { min: 0, max: 10_000_000 }
+      )
+    }),
+    metadata: wikiReadMeta("Read Wiki Change", "Read one Memory change."),
     execute: async (input, ctx) => {
       const path = memoryPathOf(input.page)
       const snapshot = await loadSnapshot(wiki, ctx.signal).catch(() => undefined)
       const pageId = (snapshot?.pages ?? []).find((record) => record.resource.path === path)?.page
         .pageId
-      const change = await Effect.runPromise(
-        wiki
-          .readChange({ path, pageId, at: input.at, offset: input.offset })
-          .pipe(Effect.mapError((error) => changeFailure(error, path))),
-        { signal: ctx.signal }
+      const change = await runWiki(
+        wiki.readChange({ path, pageId, at: input.at, offset: input.offset }),
+        ctx.signal,
+        (error) => changeFailure(error, path)
       )
       const current = new Map(
         (snapshot === undefined ? [] : activeRunPages(snapshot.pages)).map(

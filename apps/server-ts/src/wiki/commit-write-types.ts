@@ -7,9 +7,10 @@ import type {
 import { Schema } from "effect"
 
 import type { SpaceStore, SpaceStoreError } from "../persistence/spaces/store.js"
-import { type WikiLocationAuthority } from "./authority.js"
-import { type WikiError } from "./errors.js"
-import { type WikiCommitOrigin } from "./origin.js"
+import type { WikiLocationAuthority } from "./authority.js"
+import type { WikiError } from "./errors.js"
+import type { WikiCommitOrigin } from "./origin.js"
+import { formatRedirectPage } from "./page.js"
 
 export interface WikiWriter {
   readonly origin: WikiCommitOrigin
@@ -17,13 +18,7 @@ export interface WikiWriter {
 }
 
 type WikiPageOperation = CommitInput["operations"][number]
-
-export const WIKI_OPERATION = { Create: "Create", Archive: "Archive" } as const satisfies Record<
-  string,
-  WikiPageOperation["_tag"]
->
-
-export type Operation<Tag extends WikiPageOperation["_tag"]> = Extract<
+type Operation<Tag extends WikiPageOperation["_tag"]> = Extract<
   WikiPageOperation,
   { readonly _tag: Tag }
 >
@@ -64,28 +59,70 @@ export type WikiWrite =
     }
 
 export type WikiPageAction = WikiWrite["action"]
-
 export type PageVersion = Pick<ResourceVersion, "resourceId" | "versionId">
 
-export const encoder = new TextEncoder()
+const encoder = new TextEncoder()
 export const decoder = new TextDecoder()
 
-export const created = (
-  resourceId: string,
-  path: string,
-  content: string
-): Operation<typeof WIKI_OPERATION.Create> => ({
+const created = (resourceId: string, path: string, content: string): Operation<"Create"> => ({
   _tag: "Create",
   resourceId,
   path,
   content: encoder.encode(content)
 })
 
-export const updated = (page: PageVersion, content: string): Operation<"Update"> => ({
+const updated = (page: PageVersion, content: string): Operation<"Update"> => ({
   _tag: "Update",
   resourceId: page.resourceId,
   expectedVersion: page.versionId,
   content: encoder.encode(content)
+})
+
+export const createPage = (resourceId: string, path: string, content: string): WikiWrite => ({
+  action: "create",
+  operation: created(resourceId, path, content)
+})
+export const newPage = (resourceId: string, path: string, content: string): WikiWrite => ({
+  action: "new_page",
+  operation: created(resourceId, path, content)
+})
+export const updatePage = (page: PageVersion, content: string): WikiWrite => ({
+  action: "edit",
+  operation: updated(page, content)
+})
+export const publishReport = (
+  page: PageVersion | { readonly resourceId: string; readonly path: string },
+  content: string
+): WikiWrite => ({
+  action: "publish",
+  operation:
+    "versionId" in page ? updated(page, content) : created(page.resourceId, page.path, content)
+})
+export const restoreVersion = (page: PageVersion, content: string): WikiWrite => ({
+  action: "restore_version",
+  operation: updated(page, content)
+})
+export const mergePage = (
+  page: PageVersion,
+  redirect: { readonly pageId: string; readonly title: string; readonly redirectTo: string }
+): WikiWrite => ({ action: "merge", operation: updated(page, formatRedirectPage(redirect)) })
+export const movePage = (page: PageVersion, path: string, content?: string): WikiWrite => ({
+  action: "move",
+  operation: {
+    _tag: "Move",
+    resourceId: page.resourceId,
+    expectedVersion: page.versionId,
+    path,
+    ...(content === undefined ? {} : { content: encoder.encode(content) })
+  }
+})
+export const archivePage = (page: PageVersion): WikiWrite => ({
+  action: "archive",
+  operation: { _tag: "Archive", resourceId: page.resourceId, expectedVersion: page.versionId }
+})
+export const restoreArchivedPage = (page: PageVersion): WikiWrite => ({
+  action: "restore_archived",
+  operation: { _tag: "Restore", resourceId: page.resourceId, expectedVersion: page.versionId }
 })
 
 export class WikiCommitRuleError extends Schema.TaggedError<WikiCommitRuleError>()(

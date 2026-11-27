@@ -1,20 +1,19 @@
-import { cutText } from "@arden-hq/std/text"
 import { groupedCount } from "@arden-hq/std/count"
-import { ToolExecutionError, type ToolContext } from "@arden-hq/loop"
+import { cutText } from "@arden-hq/std/text"
+import type { ToolContext } from "@arden-hq/loop"
 import {
   SCRIPT_END,
   SCRIPT_FAILURE,
   WORKFLOW_PREVIEW,
-  WORKFLOW_STATUS,
   WORKFLOW_RECOVERY,
+  WORKFLOW_STATUS,
   type ScriptAgent,
   type ScriptDetail,
   type WorkflowError
 } from "@arden-hq/protocol/workflows"
 import { Effect, Schema } from "effect"
-
-import { defineServerTool, type ServerTool } from "./define.js"
-import type { ServerRunContext } from "./run-context.js"
+import { actsAsPerson, sharedResourceSessions } from "../execution/authority.js"
+import { recordApplied } from "../execution/tool-effect.js"
 import { ScriptJournal } from "../persistence/scripts/journal.js"
 import { ScriptResults } from "../persistence/scripts/results.js"
 import {
@@ -24,6 +23,8 @@ import {
   type ScriptRecord
 } from "../persistence/scripts/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
+import { WORKFLOW_CANCEL_TOOL, WORKFLOW_RETRY_TOOL } from "../persistence/tools/tool-roles.js"
+import { chatHref } from "../sessions/chat-href.js"
 import {
   ScriptAccessError,
   readOwnedScript,
@@ -31,30 +32,17 @@ import {
   scriptSummary
 } from "../workflows/access.js"
 import { ScriptRunner, statusLine } from "../workflows/script-runner.js"
-import { WORKFLOW_CANCEL_TOOL, WORKFLOW_RETRY_TOOL } from "../persistence/tools/tool-roles.js"
-import { recordApplied } from "../execution/tool-effect.js"
 import { appliedReceipt } from "./call-receipt.js"
-import { chatHref } from "../sessions/chat-href.js"
-import { actsAsPerson, sharedResourceSessions } from "../execution/authority.js"
-import { toolFailure } from "./tool-failure.js"
+import { defineServerTool, type ServerTool } from "./define.js"
+import type { ServerRunContext } from "./run-context.js"
+import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
+import { enc, params, readToolMeta, runEffect, writeToolMeta } from "./tool-kit.js"
 
-const WorkflowRefSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512)).pipe(
-  Schema.annotateEncoded({
-    description:
-      "The script's reference (wf-…) from the code_mode call that moved to the background."
-  })
+const WorkflowRefSchema = enc(
+  Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+  "The script's reference (wf-…) from the code_mode call that moved to the background."
 )
-
-const GetParametersSchema = Schema.Struct({ workflow_ref: WorkflowRefSchema })
-
-const RetryParametersSchema = Schema.Struct({
-  workflow_ref: WorkflowRefSchema,
-  expected_version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
-    description: "The script's current version, as workflow_get returned it."
-  })
-})
-
-const CancelParametersSchema = Schema.Struct({ workflow_ref: WorkflowRefSchema })
+const RefParametersSchema = Schema.Struct({ workflow_ref: WorkflowRefSchema })
 
 interface ScriptToolServices {
   readonly store: ScriptStore["Service"]
@@ -66,27 +54,18 @@ interface ScriptToolServices {
 
 const MAX_RESULT_LENGTH = 4_000
 
-const failure = (error: unknown): ToolExecutionError => {
-  if (error instanceof ScriptAccessError) {
-    return new ToolExecutionError(error.message, {
-      preview: "Script unavailable",
-      retryable: false
-    })
-  }
-  if (error instanceof ScriptStoreError) {
+const failure = (error: unknown) => {
+  if (error instanceof ScriptAccessError) return toolRefusal(error.message, "Script unavailable")
+  if (error instanceof ScriptStoreError)
     return toolFailure(
       error,
       error.reason === SCRIPT_STORE_REASON.unsafe_retry ? "Needs review" : "Script unavailable"
     )
-  }
-  return new ToolExecutionError("The script could not be read", {
-    preview: "Script unavailable",
-    retryable: true
-  })
+  return toolFault("The script could not be read", "Script unavailable")
 }
 
 const run = <A>(effect: Effect.Effect<A, unknown>, signal: AbortSignal): Promise<A> =>
-  Effect.runPromise(effect.pipe(Effect.mapError(failure)), { signal })
+  runEffect(effect.pipe(Effect.mapError(failure)), signal)
 
 const owned = async (
   services: ScriptToolServices,
@@ -95,15 +74,11 @@ const owned = async (
 ): Promise<ScriptRecord> => {
   const allowedSessionRefs = (
     await Promise.all(
-      sharedResourceSessions(ctx.run.authority, "agent_code").map(async (resource) => {
-        const session = await Effect.runPromise(
-          services.sessions.loadHistoryHeader(resource.session_id),
-          {
-            signal: ctx.signal
-          }
-        )
-        return session?.publicRef
-      })
+      sharedResourceSessions(ctx.run.authority, "agent_code").map(
+        async (r) =>
+          (await runEffect(services.sessions.loadHistoryHeader(r.session_id), ctx.signal))
+            ?.publicRef
+      )
     )
   ).filter((sessionRef): sessionRef is string => sessionRef !== undefined)
   return run(
@@ -118,26 +93,23 @@ const owned = async (
   )
 }
 
-type ScriptControl = "retry" | "cancel"
-
-const CONTROL_REFUSAL: Record<ScriptControl, { readonly verb: string; readonly preview: string }> =
-  {
-    retry: { verb: "run it again", preview: "Retry not allowed" },
-    cancel: { verb: "stop it", preview: "Cancel not allowed" }
-  }
+const CONTROL_REFUSAL = {
+  retry: { verb: "run it again", preview: "Retry not allowed" },
+  cancel: { verb: "stop it", preview: "Cancel not allowed" }
+} as const
 
 const controlled = async (
   services: ScriptToolServices,
   ctx: ToolContext<ServerRunContext>,
   ref: string,
-  control: ScriptControl
+  control: keyof typeof CONTROL_REFUSAL
 ): Promise<ScriptRecord> => {
   const record = await owned(services, ctx, ref)
   if (ctx.run.runId === record.originRunId || actsAsPerson(ctx.run.authority.actor)) return record
   const refusal = CONTROL_REFUSAL[control]
-  throw new ToolExecutionError(
+  throw toolRefusal(
     `Only the chat run that started this script, or the person, can ${refusal.verb}`,
-    { preview: refusal.preview, retryable: false }
+    refusal.preview
   )
 }
 
@@ -167,7 +139,7 @@ const workflowErrorLine = (error: WorkflowError): string =>
 
 const formatScript = (detail: ScriptDetail, result: string | undefined): string => {
   const { script } = detail
-  const lines = [
+  return [
     `Script ${script.workflow_ref}: status=${script.status}; attempt=${script.attempt}; version=${script.version}; started=${script.created_at}; ended=${script.end.kind === SCRIPT_END.ended ? script.end.at : "-"}.`,
     ...(script.failure.kind === SCRIPT_FAILURE.failed
       ? [`Error: ${workflowErrorLine(script.failure.error)}`]
@@ -175,13 +147,19 @@ const formatScript = (detail: ScriptDetail, result: string | undefined): string 
     ...detail.agents.map(
       (agent) =>
         `- Agent ${JSON.stringify(agent.label)}: ${agent.status}; mode=${modeText[agent.mode]}; session_ref=${agent.session_ref}`
-    )
-  ]
-  if (result !== undefined) {
-    lines.push(`Result of attempt ${script.attempt}:`, cutText(result, MAX_RESULT_LENGTH))
-  }
-  return lines.join("\n")
+    ),
+    ...(result === undefined
+      ? []
+      : [`Result of attempt ${script.attempt}:`, cutText(result, MAX_RESULT_LENGTH)])
+  ].join("\n")
 }
+
+const workflowBase = {
+  code_mode: false,
+  source: "_agents",
+  concurrency_group: "workflow_control",
+  idempotent: true
+} as const
 
 const makeWorkflowTools = (services: ScriptToolServices): ReadonlyArray<ServerTool> => [
   defineServerTool({
@@ -189,20 +167,13 @@ const makeWorkflowTools = (services: ScriptToolServices): ReadonlyArray<ServerTo
     summary: "Checks on a multi-step job Arden started.",
     discovery: { group: "workflows" },
     description: `Read one script that moved to the background: its status, attempt, version, the error that stopped it, each agent's status and session, and its result once it settled. The result is cut to its first ${groupedCount(MAX_RESULT_LENGTH)} characters.`,
-    parameters: Schema.toStandardSchemaV1(GetParametersSchema),
-    metadata: {
-      effect: "none",
-      code_mode: false,
+    parameters: Schema.toStandardSchemaV1(RefParametersSchema),
+    metadata: readToolMeta({
+      ...workflowBase,
       display_name: "Get Workflow",
-      kind: "tool",
-      action: "read",
       approval_preview: "Check on a multi-step job.",
-      source: "_agents",
-      changes_state: false,
-      concurrency_group: "workflow_control",
-      destructive: false,
-      idempotent: true
-    },
+      destructive: false
+    }),
     execute: async (input, ctx) => {
       const record = await owned(services, ctx, input.workflow_ref)
       const detail = await run(scriptDetail(services.journal, record), ctx.signal)
@@ -213,46 +184,36 @@ const makeWorkflowTools = (services: ScriptToolServices): ReadonlyArray<ServerTo
               services.results.text({ workflowRef: record.ref, attempt: record.attempt }),
               ctx.signal
             )
-      return {
-        result: formatScript(detail, result),
-        preview: record.status,
-        data: detail
-      }
+      return { result: formatScript(detail, result), preview: record.status, data: detail }
     }
   }),
   defineServerTool({
     name: WORKFLOW_RETRY_TOOL,
     summary: "Runs a multi-step job again after it stopped.",
     discovery: { group: "workflows" },
-    description: [
-      "Run a settled script again from the start, on the chat run it began on.",
-      "Only the chat run that started it, or the person, can retry it. Use the version from workflow_get. Agents and calls that succeeded are reused; failed ones that changed nothing run again. A retry is refused while an earlier step may have changed something outside Arden: review that first."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(RetryParametersSchema),
-    metadata: {
+    description:
+      "Run a settled script again from the start, on the chat run it began on. Only the chat run that started it, or the person, can retry it. Use the version from workflow_get. Agents and calls that succeeded are reused; failed ones that changed nothing run again. A retry is refused while an earlier step may have changed something outside Arden: review that first.",
+    parameters: params({
+      workflow_ref: WorkflowRefSchema,
+      expected_version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+        description: "The script's current version, as workflow_get returned it."
+      })
+    }),
+    metadata: writeToolMeta({
+      ...workflowBase,
       effect: "arden_db",
       detached: true,
-      code_mode: false,
       display_name: "Retry Workflow",
-      kind: "tool",
       action: "execute",
       approval_preview: "Run a multi-step job again.",
-      source: "_agents",
-      changes_state: true,
-      target: "reported",
-      concurrency_group: "workflow_control",
-      destructive: false,
-      idempotent: true
-    },
+      destructive: false
+    }),
     execute: async (input, ctx, effects) => {
       const record = await controlled(services, ctx, input.workflow_ref, "retry")
       const origin = await ctx.run
         .detachedRun({ sessionId: record.originSessionId, runId: record.originRunId })
         .catch(() => {
-          throw new ToolExecutionError("The script's chat run could not be rebuilt", {
-            preview: "Script unavailable",
-            retryable: true
-          })
+          throw toolFault("The script's chat run could not be rebuilt", "Script unavailable")
         })
       const retried = await recordApplied(
         effects,
@@ -279,21 +240,14 @@ const makeWorkflowTools = (services: ScriptToolServices): ReadonlyArray<ServerTo
     discovery: { group: "workflows" },
     description:
       "Stop a script that is still running, and its agents. Only the chat run that started it, or the person, can cancel it.",
-    parameters: Schema.toStandardSchemaV1(CancelParametersSchema),
-    metadata: {
+    parameters: Schema.toStandardSchemaV1(RefParametersSchema),
+    metadata: writeToolMeta({
+      ...workflowBase,
       effect: "arden_db",
-      code_mode: false,
       display_name: "Cancel Workflow",
-      kind: "tool",
-      action: "write",
       approval_preview: "Stop a multi-step job.",
-      source: "_agents",
-      changes_state: true,
-      target: "reported",
-      concurrency_group: "workflow_control",
-      destructive: true,
-      idempotent: true
-    },
+      destructive: true
+    }),
     execute: async (input, ctx, effects) => {
       const record = await controlled(services, ctx, input.workflow_ref, "cancel")
       const cancelled = await run(

@@ -6,6 +6,7 @@ import {
   type MakeMutationReceiptInput
 } from "../persistence/tools/mutation-receipt.js"
 import type { ServerRunContext } from "./run-context.js"
+import { runEffect } from "./tool-kit.js"
 import { chatHref } from "../sessions/chat-href.js"
 
 type Resource = MakeMutationReceiptInput["resource"]
@@ -35,9 +36,9 @@ export const chatLinkOf = async (
   sessionId: string,
   signal: AbortSignal
 ): Promise<string | undefined> => {
-  const header = await Effect.runPromise(
+  const header = await runEffect(
     sessions.loadHistoryHeader(sessionId).pipe(Effect.orElseSucceed(() => null)),
-    { signal }
+    signal
   )
   return header === null ? undefined : chatHref(header)
 }

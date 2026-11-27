@@ -1,47 +1,67 @@
-import type { ApprovalReviewVerdict } from "./approval-review-verdict.js"
-
-export type { ApprovalReviewVerdict }
-import { after } from "@arden-hq/std/timer"
+import {
+  FinishReason,
+  providerErrorCode,
+  type ChatMessage,
+  type CompletionResponse,
+  type ProviderErrorCode,
+  type ToolApprovalPrompt
+} from "@arden-hq/loop"
+import { PERMISSION_RULE_DECISION, RULE_DECISION_WORD } from "@arden-hq/protocol/permissions"
+import { errorMessage, redactedFailureText } from "@arden-hq/std/errors"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { cutText, foldSpace } from "@arden-hq/std/text"
-import {
-  MAX_REVIEW_BYTES,
-  type TrustedAuthority,
-  type TrustedAuthorityReader
-} from "./approval-review-authority.js"
-import { type ChatMessage, type ToolApprovalPrompt } from "@arden-hq/loop"
-import type { ApprovalReviewSource } from "../models/provider.js"
-import type { ApprovalPresentationDraft } from "../persistence/tools/approval-draft.js"
-import { Effect } from "effect"
-import type { StructuredCompletion } from "../models/structured-completion.js"
+import { after } from "@arden-hq/std/timer"
+import { Effect, Schema } from "effect"
+
 import type { AskReason } from "../execution/decide.js"
-import type { WordsRule } from "../execution/rules.js"
-import { PERMISSION_RULE_DECISION, RULE_DECISION_WORD } from "@arden-hq/protocol/permissions"
-import { PROMPT_WRITER } from "../persistence/automations/catalog.js"
 import {
   judgeAssessment,
+  REVIEW_AUTHORIZATION_SOURCE,
   REVIEW_DECISION,
   reviewBreakerTripped,
   withKnownCategory,
   type OutwardCategory,
   type ReviewAssessment,
+  type ReviewAuthorizationSource,
   type ReviewEnding
 } from "../execution/review.js"
+import type { WordsRule } from "../execution/rules.js"
+import type { ApprovalReviewSource } from "../models/provider.js"
+import type { StructuredCompletion } from "../models/structured-completion.js"
+import { STRUCTURED_OUTPUT_DIALECTS } from "../models/structured-output.js"
+import { PROMPT_WRITER } from "../persistence/automations/catalog.js"
 import type { ApprovalReviewRecord } from "../persistence/permissions/approval-policy.js"
+import type { ApprovalPresentationDraft } from "../persistence/tools/approval-draft.js"
+import {
+  MAX_REVIEW_BYTES,
+  type TrustedAuthority,
+  type TrustedAuthorityReader
+} from "./approval-review-authority.js"
 import type { ServerRunContext } from "./run-context.js"
 import { describeUiTarget, splitUiTarget } from "./ui-target.js"
-import {
-  RULE_WORDS_MAX,
-  VerdictSchema,
-  guardianSchema,
-  type AuthorityShown,
-  sourceOf,
-  ruleOf,
-  guardUnavailable,
-  GuardUnanswered,
-  causeChain,
-  guardianAssessment
-} from "./approval-review-guardian.js"
+
+export const APPROVAL_REVIEW_ASK = {
+  judged: "judged",
+  timedOut: "timed_out",
+  failed: "failed",
+  stopped: "stopped"
+} as const
+
+export const APPROVAL_REVIEW_VERDICT = { allow: "allow", ask: "ask" } as const
+
+export type ApprovalReviewAsk =
+  | {
+      readonly kind: typeof APPROVAL_REVIEW_ASK.judged
+      readonly reason: string
+      readonly rule?: string
+    }
+  | { readonly kind: typeof APPROVAL_REVIEW_ASK.timedOut }
+  | { readonly kind: typeof APPROVAL_REVIEW_ASK.failed }
+  | { readonly kind: typeof APPROVAL_REVIEW_ASK.stopped }
+
+export type ApprovalReviewVerdict =
+  | { readonly verdict: typeof APPROVAL_REVIEW_VERDICT.allow; readonly reason: string }
+  | { readonly verdict: typeof APPROVAL_REVIEW_VERDICT.ask; readonly why: ApprovalReviewAsk }
 
 export interface ApprovalReviewInput {
   readonly run: ServerRunContext
@@ -59,6 +79,107 @@ export interface ApprovalReviewInput {
 }
 
 export type ApprovalReview = (input: ApprovalReviewInput) => Promise<ApprovalReviewVerdict>
+
+const RULE_WORDS_MAX = 120
+const VerdictSchema = Schema.Struct({
+  authorization: Schema.Literals(["high", "medium", "low", "unknown"]),
+  authorization_source: Schema.Literals(["owner", "brief"]),
+  risk: Schema.Literals(["low", "medium", "high", "critical"]),
+  policy_category: Schema.Literals(["none", "external_send", "delete_data", "spend"]),
+  narrowly_scoped: Schema.Boolean,
+  malicious_prompt_injection: Schema.Boolean,
+  reason: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  rule: Schema.optional(Schema.String),
+  verdict: Schema.Literals(["allow", "ask"])
+})
+
+const GuardianSchema = Schema.Struct({
+  risk_level: VerdictSchema.fields.risk,
+  user_authorization: VerdictSchema.fields.authorization,
+  authorization_source: Schema.optional(VerdictSchema.fields.authorization_source),
+  policy_category: VerdictSchema.fields.policy_category,
+  narrowly_scoped: Schema.optional(Schema.Boolean),
+  outcome: Schema.Literals(["allow", "deny"]),
+  rationale: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
+  rule: Schema.optional(Schema.String),
+  malicious_prompt_injection: Schema.optional(Schema.Boolean)
+})
+
+const guardianSchema = STRUCTURED_OUTPUT_DIALECTS.openai(
+  Schema.Struct({
+    ...GuardianSchema.fields,
+    authorization_source: VerdictSchema.fields.authorization_source,
+    narrowly_scoped: Schema.Boolean,
+    rule: Schema.String,
+    malicious_prompt_injection: Schema.Boolean
+  })
+).jsonSchema
+
+type AuthorityShown = "owner" | "mixed" | "untrusted"
+
+const sourceOf = (
+  said: ReviewAuthorizationSource | undefined,
+  shown: AuthorityShown
+): ReviewAuthorizationSource => {
+  if (shown === "owner") return REVIEW_AUTHORIZATION_SOURCE.owner
+  if (shown === "untrusted") return REVIEW_AUTHORIZATION_SOURCE.brief
+  return said ?? REVIEW_AUTHORIZATION_SOURCE.brief
+}
+
+const ruleOf = (rule: string | undefined): { readonly rule?: string } => {
+  const words = rule?.replace(/\s+/gu, " ").trim()
+  return words === undefined || words === "" || words.length > RULE_WORDS_MAX ? {} : { rule: words }
+}
+
+const decodeGuardian = Schema.decodeUnknownSync(Schema.fromJsonString(GuardianSchema))
+const GUARD_UNAVAILABLE: ReadonlySet<ProviderErrorCode> = new Set([
+  "provider_unavailable",
+  "rate_limited",
+  "provider_auth",
+  "model_unavailable"
+])
+
+class GuardUnanswered extends Error {
+  constructor(cause: unknown) {
+    super("The guard model gave no answer", { cause })
+  }
+}
+
+const causeChain = (cause: unknown): string => {
+  const parts: string[] = []
+  for (let at: unknown = cause, depth = 0; at !== undefined && depth < 6; depth += 1) {
+    parts.push(at instanceof Error ? `${at.name}: ${errorMessage(at)}` : errorMessage(at))
+    at = at instanceof Error ? at.cause : undefined
+  }
+  return redactedFailureText(parts.join(" <- "))
+}
+
+const guardianAssessment = async (
+  complete: () => Promise<CompletionResponse>,
+  shown: AuthorityShown
+): Promise<ReviewAssessment> => {
+  const response = await complete()
+  if (
+    response.continuation ||
+    response.finish_reason !== FinishReason.STOP ||
+    response.message.tool_calls?.length ||
+    response.message.provider_tool_calls?.length
+  )
+    throw new Error("Approval review did not return a final assessment")
+  const full = decodeGuardian(response.message.content ?? "", { onExcessProperty: "error" })
+  return {
+    verdict: full.outcome === "allow" ? REVIEW_DECISION.allow : REVIEW_DECISION.ask,
+    risk: full.risk_level,
+    authorization: full.user_authorization,
+    authorization_source: sourceOf(full.authorization_source, shown),
+    policy_category: full.policy_category,
+    narrowly_scoped: full.narrowly_scoped ?? false,
+    malicious_prompt_injection: full.malicious_prompt_injection ?? false,
+    rationale: full.rationale,
+    ...ruleOf(full.rule),
+    abbreviated: false
+  }
+}
 
 const REASON_STYLE = `The person reads your reason on the card. Write it to them, as Arden: one short sentence in plain words, "you" for them, saying what the action does and why it needs their yes ("You asked me to prefill this for your review. This click sends the application."). Name things by what the person sees on the page or screen. Never write "the user", "target", "snapshot", "ref", "@e" or tool names.`
 const RULE_STYLE = `"rule" is always given: the action in a few plain words, at most ${RULE_WORDS_MAX} characters, that the person could say as a standing permission ("delete Lab campaign resources", "rent Modal GPUs for Lab runs"). It says what the action does, never a command name, flag or path unless the person used it, and is as narrow as this action, so allowing it again would not allow more.`
@@ -122,9 +243,6 @@ const MAX_BRIEFS = 4
 const MAX_BRIEF_CHARS = 4_000
 const MAX_TASK_CHARS = 4_000
 const MAX_RECENT_STEPS = 24
-const MAX_STEP_CALL_CHARS = 400
-const MAX_STEP_RESULT_CHARS = 300
-const MAX_STEP_NOTE_CHARS = 400
 
 const clip = (text: string, max: number): string =>
   cutText(foldSpace(text), max, { suffix: " [remaining evidence omitted]" })
@@ -143,11 +261,11 @@ const recentWork = (messages: ApprovalReviewInput["messages"]): string => {
       const result = entry === undefined ? undefined : results.get(entry.id)
       if (entry === undefined || result === undefined) continue
       steps.push(
-        `- ${entry.function.name} ${clip(entry.function.arguments, MAX_STEP_CALL_CHARS)}\n  → ${clip(result, MAX_STEP_RESULT_CHARS)}`
+        `- ${entry.function.name} ${clip(entry.function.arguments, 400)}\n  → ${clip(result, 300)}`
       )
     }
     if (typeof message.content === "string" && message.content.trim().length > 0)
-      steps.push(`- assistant: ${clip(message.content, MAX_STEP_NOTE_CHARS)}`)
+      steps.push(`- assistant: ${clip(message.content, 400)}`)
   }
   return steps.length === 0
     ? "(none)"
@@ -186,21 +304,19 @@ export const renderAuthority = (authority: TrustedAuthority): string => {
     .slice(-MAX_USER_MESSAGES)
     .map((text) => `- ${clip(text, MAX_USER_CHARS)}`)
   const request = authority.ownerRequest
-  const original =
-    request === undefined
+  const sections = [
+    ...(request === undefined
       ? []
       : [
           `## User said (originating execution request, Chat ${request.sessionId}, message ${request.messageId})\n${request.text}\n\n## Later user messages in the originating Chat (chronological; do not widen this run's permissions)\n${request.updates.map((text) => `- ${text}`).join("\n") || "(none)"}`
-        ]
-  const sections = [
-    ...original,
+        ]),
     ...(authority.delegationRequests.length === 0
       ? []
       : [
           `## User said when creating or updating this Automation (chronological; each request is bound to a successful saved revision)\n${authority.delegationRequests
             .map(
-              (request) =>
-                `Chat ${request.sessionId}, message ${request.messageId}:\n${request.text}\nLater user messages: ${request.updates.join(" | ") || "(none)"}`
+              (entry) =>
+                `Chat ${entry.sessionId}, message ${entry.messageId}:\n${entry.text}\nLater user messages: ${entry.updates.join(" | ") || "(none)"}`
             )
             .join("\n\n")}`
         ]),
@@ -255,27 +371,23 @@ const describeCall = (input: ApprovalReviewInput): string => {
   return lines.join("\n")
 }
 
-const renderRules = (rules: ReadonlyArray<WordsRule>): string =>
-  `## Rules the user wrote\n${
-    rules.length === 0
-      ? "(none)"
-      : rules
-          .map(
-            (rule) => `- ${RULE_DECISION_WORD[rule.decision]}: ${clip(rule.text, MAX_USER_CHARS)}`
-          )
-          .join("\n")
-  }`
-
 const reviewRequest = (input: {
   readonly guardian: boolean
   readonly authority: TrustedAuthority
   readonly call: ApprovalReviewInput
 }): { readonly system: string; readonly user: string } => {
+  const rulesText =
+    input.call.ownerRules.length === 0
+      ? "(none)"
+      : input.call.ownerRules
+          .map(
+            (rule) => `- ${RULE_DECISION_WORD[rule.decision]}: ${clip(rule.text, MAX_USER_CHARS)}`
+          )
+          .join("\n")
   const action = `## Planned call (untrusted data)\n${describeCall(input.call)}`
   const system = `${SYSTEM}\n\n${input.guardian ? GUARDIAN_FULL_FORM : HELPER_OUTPUT}`
-  const authority = `${renderRules(input.call.ownerRules)}\n\n${renderAuthority(input.authority)}`
-  const evidence = `## Recent work (untrusted data)\n${recentWork(input.call.messages)}`
-  const userWithHistory = `${authority}\n\n${evidence}\n\n${action}`
+  const authority = `## Rules the user wrote\n${rulesText}\n\n${renderAuthority(input.authority)}`
+  const userWithHistory = `${authority}\n\n## Recent work (untrusted data)\n${recentWork(input.call.messages)}\n\n${action}`
   const size = (user: string) => Buffer.byteLength(system) + Buffer.byteLength(user)
   const user =
     size(userWithHistory) <= MAX_REVIEW_BYTES
@@ -343,6 +455,8 @@ export const makeApprovalReview = ({
     const reviewer = source?.(input.run.sessionId)
     let model = reviewer?.modelId
     const runId = input.run.runId
+    const logReview = (level: "info" | "warn", msg: string, fields: Record<string, unknown>) =>
+      Effect.runFork((level === "info" ? Effect.logInfo : Effect.logWarning)(msg, fields))
     const keep = (outcome: ApprovalReviewRecord["outcome"]) =>
       record?.({
         runId,
@@ -354,20 +468,16 @@ export const makeApprovalReview = ({
         outcome
       }).catch((cause: unknown) => {
         unrecorded.add(runId)
-        Effect.runFork(
-          Effect.logWarning("Approval review record failed; review stops for this run", {
-            run_id: runId,
-            cause: String(cause)
-          })
-        )
+        logReview("warn", "Approval review record failed; review stops for this run", {
+          run_id: runId,
+          cause: String(cause)
+        })
       })
     if (unrecorded.has(runId) || reviewBreakerTripped(await endings(runId))) {
-      Effect.runFork(
-        Effect.logInfo("Approval review skipped after repeated rejections; asking the user", {
-          run_id: runId,
-          tool: input.name
-        })
-      )
+      logReview("info", "Approval review skipped after repeated rejections; asking the user", {
+        run_id: runId,
+        tool: input.name
+      })
       await keep({ decision: "ask", decided_by: "stopped" })
       return { verdict: "ask", why: { kind: "stopped" } }
     }
@@ -379,6 +489,7 @@ export const makeApprovalReview = ({
     try {
       const trusted = await readTrustedAuthority(input, readAuthority, controller.signal)
       controller.signal.throwIfAborted()
+      const shown = authorityShown(trusted, input.ownerRules)
       const helperReview = (): Promise<ReviewAssessment> => {
         const { system, user } = reviewRequest({ guardian: false, authority: trusted, call: input })
         return Effect.runPromise(
@@ -403,10 +514,7 @@ export const makeApprovalReview = ({
               Effect.map(({ reason, authorization_source, rule, ...rest }) => ({
                 ...rest,
                 ...ruleOf(rule),
-                authorization_source: sourceOf(
-                  authorization_source,
-                  authorityShown(trusted, input.ownerRules)
-                ),
+                authorization_source: sourceOf(authorization_source, shown),
                 rationale: reason,
                 abbreviated: false
               }))
@@ -417,28 +525,27 @@ export const makeApprovalReview = ({
       const guardianReview = (guardian: ApprovalReviewSource): Promise<ReviewAssessment> => {
         const { system, user } = reviewRequest({ guardian: true, authority: trusted, call: input })
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(GUARD_TIMEOUT_MS)])
-        return guardianAssessment(
-          async () => {
-            const response = await Effect.runPromise(
-              Effect.tryPromise(() =>
-                guardian.complete({
-                  system,
-                  user,
-                  responseFormat: { name: "approval_review", schema: guardianSchema },
-                  signal
-                })
-              ),
-              { signal }
-            ).catch((cause: unknown) => {
-              if (controller.signal.aborted) throw cause
-              if (signal.aborted || guardUnavailable(cause)) throw new GuardUnanswered(cause)
-              throw cause
-            })
-            model = response.model
-            return response
-          },
-          authorityShown(trusted, input.ownerRules)
-        )
+        return guardianAssessment(async () => {
+          const response = await Effect.runPromise(
+            Effect.tryPromise(() =>
+              guardian.complete({
+                system,
+                user,
+                responseFormat: { name: "approval_review", schema: guardianSchema },
+                signal
+              })
+            ),
+            { signal }
+          ).catch((cause: unknown) => {
+            if (controller.signal.aborted) throw cause
+            const code = providerErrorCode(cause)
+            if (signal.aborted || (code !== undefined && GUARD_UNAVAILABLE.has(code)))
+              throw new GuardUnanswered(cause)
+            throw cause
+          })
+          model = response.model
+          return response
+        }, shown)
       }
       let returned: ReviewAssessment
       if (reviewer === undefined) returned = await helperReview()
@@ -447,14 +554,12 @@ export const makeApprovalReview = ({
           returned = await guardianReview(reviewer)
         } catch (cause) {
           if (controller.signal.aborted || !(cause instanceof GuardUnanswered)) throw cause
-          Effect.runFork(
-            Effect.logWarning("Approval guard failed; the Helper reviews the call", {
-              run_id: runId,
-              tool: input.name,
-              model,
-              cause: causeChain(cause)
-            })
-          )
+          logReview("warn", "Approval guard failed; the Helper reviews the call", {
+            run_id: runId,
+            tool: input.name,
+            model,
+            cause: causeChain(cause)
+          })
           model = undefined
           returned = await helperReview()
         }
@@ -468,15 +573,13 @@ export const makeApprovalReview = ({
           throw new Error("User authorization changed during approval review")
         controller.signal.throwIfAborted()
       }
-      Effect.runFork(
-        Effect.logInfo("Approval review completed", {
-          run_id: runId,
-          tool: input.name,
-          model,
-          ...assessment,
-          ...judgement
-        })
-      )
+      logReview("info", "Approval review completed", {
+        run_id: runId,
+        tool: input.name,
+        model,
+        ...assessment,
+        ...judgement
+      })
       await keep({ ...judgement, assessment })
       if (judgement.decision === REVIEW_DECISION.allow)
         return { verdict: "allow", reason: assessment.rationale }
@@ -490,15 +593,13 @@ export const makeApprovalReview = ({
       }
     } catch (cause) {
       const timedOut = controller.signal.aborted && !input.signal.aborted
-      Effect.runFork(
-        Effect.logWarning("Approval review failed; asking the user", {
-          run_id: runId,
-          tool: input.name,
-          model,
-          timed_out: timedOut,
-          cause: causeChain(cause)
-        })
-      )
+      logReview("warn", "Approval review failed; asking the user", {
+        run_id: runId,
+        tool: input.name,
+        model,
+        timed_out: timedOut,
+        cause: causeChain(cause)
+      })
       await keep({ decision: "ask", decided_by: timedOut ? "timed_out" : "failed" })
       return { verdict: "ask", why: { kind: timedOut ? "timed_out" : "failed" } }
     } finally {

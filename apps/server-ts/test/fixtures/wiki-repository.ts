@@ -20,20 +20,20 @@ import type { ServerTool } from "../../src/tools/define.js"
 import type { ServerRunContext } from "../../src/tools/run-context.js"
 import { wikiOperationTools } from "../../src/tools/wiki-operations.js"
 import { makeWikiCaptureMethods } from "../../src/wiki/capture.js"
-import { makeWikiChangeMethods } from "../../src/wiki/change.js"
+import {
+  makeWikiChangeMethods,
+  makeWikiHistoryMethods,
+  makeWikiRestoreMethods
+} from "../../src/wiki/change.js"
 import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "../../src/wiki/authority.js"
 import { commitWiki, createPage, updatePage } from "../../src/wiki/commit.js"
 import { type WikiCommitPoint } from "../../src/wiki/commit-write-types.js"
 import { type WikiCommitOrigin } from "../../src/wiki/origin.js"
-import { createRulesPage } from "../../src/wiki/foundation.js"
-import { makeWikiHistoryMethods } from "../../src/wiki/history.js"
 import { makeWikiListingMethods } from "../../src/wiki/listing.js"
-import { makeWikiMutationMethods } from "../../src/wiki/mutations.js"
 import { formatWikiPage } from "../../src/wiki/page.js"
-import { makeWikiChanges } from "../../src/wiki/page-change.js"
+import { makeWikiChanges, makeWikiMutationMethods } from "../../src/wiki/page-change.js"
 import { makeWikiRenameMethods } from "../../src/wiki/rename.js"
-import { makeWikiRestoreMethods } from "../../src/wiki/restore.js"
-import { Wiki } from "../../src/wiki/service.js"
+import { Wiki, createRulesPage } from "../../src/wiki/service.js"
 import { partialService, recordOf, serverRunContext, sessionHeader } from "../kit.js"
 
 export interface WikiRepositoryFixture {

@@ -1,114 +1,420 @@
-import { ToolExecutionError } from "@arden-hq/loop"
-import { PermissionRules } from "../persistence/permissions/rules.js"
-import { Effect, Option, Schema } from "effect"
-
-import { bodyFields } from "./code-mode-result.js"
-import { DataRoot } from "../runtime/data-root.js"
-import { defineServerTool, type ServerTool, type ServerToolMetadataInput } from "./define.js"
-import { waivesRequirement } from "../execution/decide.js"
-import { withBrowserProcedures } from "../browser/procedures/discovery.js"
-import { BrowserProcedures } from "../browser/procedures/service.js"
-import { PAGE_TEXT_MAX_CHARS } from "../persistence/browser-procedures/model.js"
-import { INERT, OUTWARD } from "../execution/impact.js"
 import {
+  CONTENT_BLOCK_TYPE,
+  ToolExecutionError,
+  type ImageInput,
+  type ToolResultOutput
+} from "@arden-hq/loop"
+import { APPROVAL_FIELD_LABEL } from "@arden-hq/protocol/chat"
+import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
+import { quoted } from "@arden-hq/std/count"
+import { IMAGE_MEDIA_TYPE } from "@arden-hq/std/message-vocabulary"
+import { Effect, Exit, Option, Schema } from "effect"
+import { stat } from "node:fs/promises"
+import { fileURLToPath, pathToFileURL } from "node:url"
+
+import { ScreenshotCaptureSchema } from "../artifacts/conversation-model.js"
+import { ConversationArtifacts } from "../artifacts/conversation.js"
+import { BrowserProcedures } from "../browser/procedures/service.js"
+import {
+  BROWSER_ACT_ACTION,
   BROWSER_DISPOSITION,
+  BROWSER_POINTER_ACTION,
+  BROWSER_TOOL,
   BROWSER_WAIT_CONDITION,
   BrowserClient,
   type BrowserOutput
 } from "../browser/service.js"
-import { ConversationArtifacts } from "../artifacts/conversation.js"
-import { SpaceStore } from "../persistence/spaces/store.js"
+import { waivesRequirement } from "../execution/decide.js"
+import { INERT, OUTWARD } from "../execution/impact.js"
+import { fitPng } from "../lib/prompt-image.js"
+import { BrowserProcedureStore } from "../persistence/browser-procedures/store.js"
+import { PAGE_TEXT_MAX_CHARS } from "../persistence/browser-procedures/model.js"
+import type { JsonObject } from "../persistence/json.js"
+import { PermissionRules } from "../persistence/permissions/rules.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
-import type { LocalPathServices } from "../storage/local-paths.js"
-import { localPages } from "./browser-local-page.js"
-import { preserveBrowserScreenshot } from "./browser-screenshot.js"
-import { readPage, withPageRead } from "./browser-page.js"
-import { browserOutput, runBrowserForRun, TabRefSchema } from "./browser-support.js"
+import { SpaceStore } from "../persistence/spaces/store.js"
+import { DataRoot } from "../runtime/data-root.js"
+import { insideUsableFolder, type LocalPathServices } from "../storage/local-paths.js"
+import type { BrowserElement } from "./action-targets.js"
 import {
-  EmptyParametersSchema,
+  ActParametersSchema,
   OpenParametersSchema,
   ScreenshotParametersSchema,
   SnapshotParametersSchema,
   WaitParametersSchema
 } from "./browser-parameters.js"
-import { makeBrowserActTool } from "./browser-act.js"
-import type { BrowserObservationRegistry, ServerRunContext } from "./run-context.js"
+import {
+  browserOutput,
+  browserReadMeta,
+  browserWriteMeta,
+  claimObservedRevision,
+  findBrowserTab,
+  OriginSchema,
+  originIssues,
+  ProfileRefSchema,
+  readPage,
+  requireObservedRevision,
+  runBrowserForRun,
+  TabRefSchema,
+  withPageAfter,
+  withPageRead
+} from "./browser-support.js"
+import { bodyFields } from "./code-mode-result.js"
+import { defineServerTool, type ServerApprovalPrompt, type ServerTool } from "./define.js"
+import { cwdFor, displayFor, resolveFor } from "./file-tool-support.js"
+import { actImpact } from "./input-impact.js"
+import type { ServerRunContext } from "./run-context.js"
+import {
+  approvalPresentation,
+  EMPTY_PARAMS,
+  opt,
+  params,
+  readToolMeta,
+  runEffect,
+  strField
+} from "./tool-kit.js"
+import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
+import { pointTarget, resolveRef, splitUiTarget, UI_TARGET, uiTargetData } from "./ui-target.js"
 
-const OpenedTabSchema = Schema.Struct({ tab: Schema.Struct({ tab_ref: Schema.String }) })
+const ProcedurePageScope = Schema.Struct({
+  origin: opt(Schema.String),
+  tab: Schema.Struct({ profile_ref: Schema.String, url: opt(Schema.String) })
+})
+
+const withBrowserProcedures = async (
+  procedures: BrowserProcedures["Service"],
+  value: BrowserOutput
+): Promise<BrowserOutput> => {
+  const scope = Schema.decodeUnknownOption(ProcedurePageScope)(value.data)
+  if (Option.isNone(scope)) return value
+  const url = scope.value.tab.url
+  const origin =
+    scope.value.origin ?? (url !== undefined && URL.canParse(url) ? new URL(url).origin : undefined)
+  if (origin === undefined || url === undefined) return value
+  const available = await runEffect(
+    procedures.discover(origin, scope.value.tab.profile_ref, url)
+  ).catch(() => [])
+  if (available.length === 0) return value
+  return {
+    ...value,
+    result: `${value.result}\n\nSaved browser procedures available before acting: ${JSON.stringify(available)}. Use browser_procedure with this tab and this task's inputs when the entire task matches.`,
+    data: {
+      ...value.data,
+      browser_procedures: available.map((p) => ({ ...p, inputs: p.inputs.map((f) => ({ ...f })) }))
+    }
+  }
+}
+
+export const preserveBrowserScreenshot = async (input: {
+  readonly output: BrowserOutput
+  readonly artifacts: ConversationArtifacts["Service"]
+  readonly sessionId: string
+  readonly runId: string
+  readonly toolCallId: string
+  readonly signal: AbortSignal
+  readonly imageInput: ImageInput | undefined
+}): Promise<ToolResultOutput> => {
+  const capture = Schema.decodeUnknownExit(ScreenshotCaptureSchema)(input.output.data)
+  const image = input.output.modelContent?.find((block) => block.type === CONTENT_BLOCK_TYPE.image)
+  if (Exit.isFailure(capture) || image === undefined || image.media_type !== IMAGE_MEDIA_TYPE.png) {
+    throw new ToolExecutionError("Browser screenshot returned no PNG or capture metadata", {
+      preview: "Screenshot unavailable",
+      retryable: true
+    })
+  }
+  const bytes = Buffer.from(image.data, "base64")
+  const manifest = await runEffect(
+    input.artifacts
+      .createImage({
+        sessionId: input.sessionId,
+        producerRunId: input.runId,
+        toolCallId: input.toolCallId,
+        source: { kind: "bytes", bytes },
+        capture: capture.value,
+        title: "Browser screenshot",
+        summary: `Captured ${capture.value.url}`.slice(0, 500),
+        mode: "normal",
+        role: "working"
+      })
+      .pipe(
+        Effect.mapError((error) =>
+          toolFailure(
+            {
+              reason: error.reason,
+              message: `The browser captured an image, but it could not be preserved: ${error.message}`
+            },
+            "Screenshot could not be saved"
+          )
+        )
+      ),
+    input.signal
+  )
+  const limits = input.imageInput?.limits
+  const fitted = limits === undefined ? undefined : fitPng({ bytes, limits })
+  const resized =
+    fitted !== undefined &&
+    (fitted.source.width !== fitted.size.width || fitted.source.height !== fitted.size.height)
+  return {
+    result: [
+      input.output.result,
+      ...(resized
+        ? [
+            `The image you see is the full ${fitted.source.width}x${fitted.source.height} viewport, shown at ${fitted.size.width}x${fitted.size.height}. Fractional pointer coordinates use the whole image.`
+          ]
+        : []),
+      `Saved screenshot as artifact_ref ${manifest.ref}.`,
+      `Source: ${capture.value.url}\nCaptured at: ${capture.value.captured_at}`,
+      "Use artifact_export with this artifact_ref and a destination path to reuse the PNG in project files. No manual saving is needed.",
+      "To display it in chat, include this exact reference on its own line:",
+      `visualize${JSON.stringify({
+        ref: manifest.ref,
+        title: manifest.title,
+        summary: manifest.summary,
+        mode: manifest.mode
+      })}`
+    ].join("\n"),
+    preview: "Screenshot saved",
+    data: {
+      ...input.output.data,
+      artifact_ref: manifest.ref,
+      media_type: manifest.media_type,
+      sha256: manifest.sha256,
+      byte_length: manifest.byte_length
+    },
+    model_content: [
+      fitted === undefined ? image : { ...image, data: fitted.data.toString("base64") }
+    ]
+  }
+}
+
+type ActInput = typeof ActParametersSchema.Type
+type ToolCtx = {
+  readonly run: ServerRunContext
+  readonly signal: AbortSignal
+  readonly approval?: { readonly data?: unknown } | undefined
+}
+
+const decodeOpenedTab = Schema.decodeUnknownOption(
+  Schema.Struct({ tab: Schema.Struct({ tab_ref: Schema.String }) })
+)
+const isOpenApproval = Schema.is(Schema.Struct({ url: Schema.String }))
+const isActionApproval = Schema.is(
+  Schema.Struct({
+    tab_ref: Schema.String,
+    profile_ref: Schema.String,
+    origin: Schema.String,
+    action: Schema.String,
+    expected_revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+  })
+)
+const TargetSeenSchema = Schema.Struct({
+  context: Schema.NullOr(Schema.String),
+  crop: Schema.NullOr(
+    Schema.Struct({
+      src: Schema.String,
+      width: Schema.Number,
+      height: Schema.Number,
+      ring: opt(
+        Schema.Struct({
+          x: Schema.Number,
+          y: Schema.Number,
+          width: Schema.Number,
+          height: Schema.Number
+        })
+      )
+    })
+  )
+})
+type TargetSeen = typeof TargetSeenSchema.Type
+const decodeTargetSeen = Schema.decodeUnknownOption(TargetSeenSchema)
 
 const openedTab = (output: BrowserOutput): string | undefined =>
-  Option.getOrUndefined(Schema.decodeUnknownOption(OpenedTabSchema)(output.data))?.tab.tab_ref
+  Option.getOrUndefined(decodeOpenedTab(output.data))?.tab.tab_ref
 
-const OPEN_METADATA = {
-  effect: "external",
+const localPageTarget = (url: string): string | undefined => {
+  if (/^file:/iu.test(url)) {
+    try {
+      return fileURLToPath(url)
+    } catch {
+      throw toolRefusal(`${url} is not a local file URL.`, "Invalid file URL")
+    }
+  }
+  return url.startsWith("/") || url.startsWith("~") ? url : undefined
+}
+
+const localPages = (paths: LocalPathServices) => {
+  const pageOf = async (url: string, ctx: ToolCtx) => {
+    const target = localPageTarget(url)
+    if (target === undefined) return undefined
+    const policy = await cwdFor(paths, ctx)
+    const resolved = await resolveFor(policy, target)
+    if (!(await stat(resolved)).isFile())
+      throw toolRefusal(`${resolved} is not a file.`, "Not a file")
+    return {
+      url: pathToFileURL(resolved).href,
+      display: displayFor(policy, resolved),
+      inside: insideUsableFolder(policy, resolved)
+    }
+  }
+  return {
+    requirement: async (url: string, ctx: ToolCtx): Promise<ServerApprovalPrompt | undefined> => {
+      const page = await pageOf(url, ctx)
+      return page === undefined || page.inside
+        ? undefined
+        : { preview: `Open ${page.display} in the browser`, data: { url: page.url } }
+    },
+    target: async (url: string, ctx: ToolCtx, waived: boolean): Promise<string> => {
+      const page = await pageOf(url, ctx)
+      if (page === undefined) return url
+      const approved = ctx.approval?.data
+      if (!page.inside && !waived && !(isOpenApproval(approved) && approved.url === page.url))
+        throw toolRefusal(
+          `${page.display} is no longer the file that was checked, so nothing was opened. Call browser_open again.`,
+          "File changed"
+        )
+      return page.url
+    }
+  }
+}
+
+const targetLabel = (
+  described: string | undefined
+): { readonly role: string; readonly name: string } | undefined => {
+  if (described === undefined) return undefined
+  const space = described.indexOf(" ")
+  const role = space < 0 ? described : described.slice(0, space)
+  const parsed = space < 0 ? undefined : parseJsonTextOrUndefined(described.slice(space + 1))
+  return { role, name: typeof parsed === "string" ? parsed.trim() : "" }
+}
+
+const SIMPLE_ACT_VERB: Readonly<Record<string, string>> = {
+  click: "Click",
+  dblclick: "Double-click",
+  hover: "Point at",
+  focus: "Focus",
+  select: "Choose in",
+  check: "Tick",
+  uncheck: "Untick"
+}
+
+const actApprovalTitle = (
+  input: ActInput,
+  label: { readonly role: string; readonly name: string } | undefined
+): string => {
+  const name = label?.name || input.target?.name || input.target?.value || ""
+  const unnamed = label === undefined ? "this" : `this ${label.role}`
+  const what = name.length > 0 ? quoted(name, 80) : unnamed
+  if (input.action === BROWSER_ACT_ACTION.fill || input.action === BROWSER_ACT_ACTION.type)
+    return name.length > 0 ? `Type into ${what}?` : "Type into this field?"
+  if (input.action === BROWSER_ACT_ACTION.press) return `Press ${input.value ?? "a key"}?`
+  if (input.action === BROWSER_ACT_ACTION.scroll) return `Scroll ${input.direction ?? "down"}?`
+  return `${SIMPLE_ACT_VERB[input.action] ?? input.action} ${what}?`
+}
+
+const withheldTextNotice = (input: ActInput) => {
+  if (input.action === BROWSER_ACT_ACTION.press) return undefined
+  const entries =
+    input.values !== undefined && input.values.length > 0
+      ? input.values.length
+      : Number(input.value !== undefined && input.value.length > 0)
+  if (entries === 0) return undefined
+  return {
+    label: "Text to enter",
+    text:
+      entries === 1
+        ? "Withheld: a typed value can be a password. Check the field in the browser tab before you allow this."
+        : `Withheld: ${entries} typed values, which can include passwords. Check the fields in the browser tab before you allow this.`
+  }
+}
+
+const approvalTarget = (
+  input: ActInput,
+  described: string | undefined,
+  seen: TargetSeen | undefined
+): { readonly ui_target?: JsonObject } => {
+  const target = input.target
+  if (target === undefined) return {}
+  if (target.node_ref === undefined)
+    return target.kind === undefined || target.value === undefined
+      ? {}
+      : uiTargetData({
+          kind: "selector",
+          by: target.kind,
+          value: target.value,
+          name: target.name ?? null
+        })
+  return uiTargetData(
+    resolveRef({
+      ref: target.node_ref,
+      label: described,
+      near: seen?.context ?? undefined,
+      why: "it is not in this run's latest interactive snapshot of this tab"
+    })
+  )
+}
+
+const mayNavigate = (input: ActInput): boolean =>
+  input.action === BROWSER_ACT_ACTION.click ||
+  input.action === BROWSER_ACT_ACTION.dblclick ||
+  input.action === BROWSER_ACT_ACTION.select ||
+  (input.action === BROWSER_ACT_ACTION.press && /enter$/iu.test(input.value ?? ""))
+
+const actElement = (
+  input: ActInput,
+  ctx: { readonly run: ServerRunContext; readonly approval?: { readonly data?: JsonObject } }
+): BrowserElement | undefined => {
+  const nodeRef = input.target?.node_ref
+  if (nodeRef === undefined) return undefined
+  const carded = splitUiTarget(ctx.approval?.data).target
+  return targetLabel(
+    carded?.kind === UI_TARGET.element
+      ? carded.label
+      : ctx.run.browserObservations.describe(input.tab_ref, nodeRef)
+  )
+}
+
+const OPEN_METADATA = browserWriteMeta({
   display_name: "Open browser",
-  kind: "browser",
-  action: "execute",
   approval_preview: "Open a browser page.",
-  source: "_browser",
-  changes_state: true,
-  target: "reported",
-  concurrency_group: "browser",
-  destructive: false,
   approval_bypass: true,
   refuse_unattended: true,
-  policy_scope: "external",
-  open_world: true,
   idempotent: false
-} satisfies ServerToolMetadataInput
+})
 
-const makeBrowserTools = ({
-  browser,
-  artifacts,
-  procedures,
-  paths
-}: {
-  readonly browser: BrowserClient["Service"]
-  readonly artifacts: ConversationArtifacts["Service"]
-  readonly procedures: BrowserProcedures["Service"]
-  readonly paths: LocalPathServices
-}): ReadonlyArray<ServerTool> => {
-  const local = localPages(paths)
-  const observations = (run: ServerRunContext): BrowserObservationRegistry =>
-    run.browserObservations
-  return [
+export const browserTools = Effect.gen(function* () {
+  const browser = yield* BrowserClient
+  const artifacts = yield* ConversationArtifacts
+  const procedures = yield* BrowserProcedures
+  const local = localPages({
+    spaces: yield* SpaceStore,
+    sessions: yield* SessionQueries,
+    runs: yield* RunQueries,
+    rules: yield* PermissionRules,
+    dataDir: (yield* DataRoot).dir
+  })
+
+  const tools: ReadonlyArray<ServerTool> = [
     defineServerTool({
       name: "browser_tabs",
       summary: "Lists the pages open in Arden’s browser.",
       discovery: { group: "web_browser" },
-      description: [
-        "List browser tabs in this chat's shared browser, including refs, profiles, URLs, and selection state.",
-        "Start here when a tab_ref, profile_ref, or current origin is unknown; use browser_snapshot to inspect page content."
-      ].join(" "),
-      parameters: Schema.toStandardSchemaV1(EmptyParametersSchema),
-      metadata: {
-        effect: "none",
+      description:
+        "List browser tabs in this chat's shared browser, including refs, profiles, URLs, and selection state. Start here when a tab_ref, profile_ref, or current origin is unknown; use browser_snapshot to inspect page content.",
+      parameters: EMPTY_PARAMS,
+      metadata: browserReadMeta({
         display_name: "Browser tabs",
-        kind: "browser",
-        action: "read",
-        approval_preview: "List browser tabs.",
-        source: "_browser",
-        changes_state: false,
-        concurrency_group: "browser",
-        destructive: null,
-        policy_scope: "external",
-        open_world: true,
-        idempotent: true
-      },
+        approval_preview: "List browser tabs."
+      }),
       execute: async (_input, ctx) =>
-        browserOutput(await runBrowserForRun(browser, ctx, { type: "tabs" }, ctx.signal, undefined))
+        browserOutput(await runBrowserForRun(browser, ctx, { type: "tabs" }, ctx.signal))
     }),
     defineServerTool({
       name: "browser_open",
       summary: "Opens a page in Arden’s browser.",
       discovery: { group: "web_browser" },
-      description: [
-        "Open a URL in a new tab or navigate one exact tab in the shared browser.",
-        "A local HTML file opens in a tab that stays in the file's folder; a file outside the Local folders asks the user first.",
-        "New tabs use profile_ref (default default); current navigation requires tab_ref and keeps that tab's profile.",
-        "Navigation invalidates prior snapshots; set read to get the page in this call instead of a browser_snapshot."
-      ].join(" "),
+      description:
+        "Open a URL in a new tab or navigate one exact tab in the shared browser. A local HTML file opens in a tab that stays in the file's folder; a file outside the Local folders asks the user first. New tabs use profile_ref (default default); current navigation requires tab_ref and keeps that tab's profile. Navigation invalidates prior snapshots; set read to get the page in this call instead of a browser_snapshot.",
       parameters: Schema.toStandardSchemaV1(OpenParametersSchema),
       metadata: OPEN_METADATA,
       approvalRequirement: (input, ctx) => local.requirement(input.url, ctx),
@@ -118,7 +424,8 @@ const makeBrowserTools = ({
           ctx,
           waivesRequirement(ctx.run.approvalMode, OPEN_METADATA)
         )
-        if (input.tab_ref !== undefined) observations(ctx.run).forget(input.tab_ref, ctx.toolCallId)
+        if (input.tab_ref !== undefined)
+          ctx.run.browserObservations.forget(input.tab_ref, ctx.toolCallId)
         effects.unchanged()
         const opened = await runBrowserForRun(
           browser,
@@ -134,7 +441,7 @@ const makeBrowserTools = ({
         )
         if (input.disposition !== BROWSER_DISPOSITION.current) {
           const tab = openedTab(opened)
-          if (tab !== undefined) observations(ctx.run).opened(tab)
+          if (tab !== undefined) ctx.run.browserObservations.opened(tab)
         }
         return browserOutput(
           await withBrowserProcedures(
@@ -151,42 +458,30 @@ const makeBrowserTools = ({
       name: "browser_close",
       summary: "Closes a page in Arden’s browser.",
       discovery: { group: "web_browser" },
-      description: [
-        "Close one exact browser tab in this chat's shared browser.",
-        "Closing a tab this run opened needs no approval; any other tab asks the user first.",
-        "Use browser_tabs first when the target ref is unclear."
-      ].join(" "),
-      parameters: Schema.toStandardSchemaV1(
-        Schema.Struct({
-          tab_ref: TabRefSchema.annotate({
-            description: "Exact tab ref from browser_tabs or browser_open."
-          })
+      description:
+        "Close one exact browser tab in this chat's shared browser. Closing a tab this run opened needs no approval; any other tab asks the user first. Use browser_tabs first when the target ref is unclear.",
+      parameters: params({
+        tab_ref: TabRefSchema.annotate({
+          description: "Exact tab ref from browser_tabs or browser_open."
         })
-      ),
-      metadata: {
-        effect: "external",
+      }),
+      metadata: browserWriteMeta({
         display_name: "Close browser tab",
-        kind: "browser",
         action: "write",
         approval_preview: "Close this browser tab.",
-        source: "_browser",
-        changes_state: true,
-        target: "reported",
-        concurrency_group: "browser",
         destructive: true,
         default_approval: "ask",
         refuse_unattended: true,
-        policy_scope: "external",
-        open_world: true,
         idempotent: true
-      },
-      impact: (input, ctx) => (observations(ctx.run).openedHere(input.tab_ref) ? INERT : OUTWARD),
+      }),
+      impact: (input, ctx) =>
+        ctx.run.browserObservations.openedHere(input.tab_ref) ? INERT : OUTWARD,
       approvalPrompt: async (input) => ({
         preview: `Close browser tab ${input.tab_ref}`,
         data: { tab_ref: input.tab_ref }
       }),
       execute: async (input, ctx, effects) => {
-        observations(ctx.run).forget(input.tab_ref, ctx.toolCallId)
+        ctx.run.browserObservations.forget(input.tab_ref, ctx.toolCallId)
         return browserOutput(
           await runBrowserForRun(
             browser,
@@ -202,27 +497,13 @@ const makeBrowserTools = ({
       name: "browser_snapshot",
       summary: "Reads what is on a browser page.",
       discovery: { group: "web_browser" },
-      description: [
-        "Read bounded page text or take an interactive snapshot with one-use @eN refs.",
-        "Take an interactive snapshot before the first browser_act on a tab; each browser_act returns the next one. Each ends with a Snapshot ref, which the action built from it names. Use text for reading only.",
-        "A wait, navigation, or action makes prior refs stale. Use browser_screenshot instead for visual evidence.",
-        "To find something on a long page, set grep (a regular expression) to get only the matching lines with grep_context lines around them; refs it shows stay usable."
-      ].join(" "),
+      description:
+        "Read bounded page text or take an interactive snapshot with one-use @eN refs. Take an interactive snapshot before the first browser_act on a tab; each browser_act returns the next one. Each ends with a Snapshot ref, which the action built from it names. Use text for reading only. A wait, navigation, or action makes prior refs stale. Use browser_screenshot instead for visual evidence. To find something on a long page, set grep (a regular expression) to get only the matching lines with grep_context lines around them; refs it shows stay usable.",
       parameters: Schema.toStandardSchemaV1(SnapshotParametersSchema),
-      metadata: {
-        effect: "none",
+      metadata: browserReadMeta({
         display_name: "Inspect browser",
-        kind: "browser",
-        action: "read",
-        approval_preview: "Inspect this browser tab.",
-        source: "_browser",
-        changes_state: false,
-        concurrency_group: "browser",
-        destructive: null,
-        policy_scope: "external",
-        open_world: true,
-        idempotent: true
-      },
+        approval_preview: "Inspect this browser tab."
+      }),
       execute: async (input, ctx) => {
         const value = await readPage(
           browser,
@@ -244,36 +525,19 @@ const makeBrowserTools = ({
       name: "browser_screenshot",
       summary: "Takes a picture of a browser page.",
       discovery: { group: "web_browser" },
-      description: [
-        "Capture the visible part of one exact browser tab as PNG visual evidence and save a durable conversation artifact. For more of a long page, scroll with browser_act and capture again.",
-        "Returns an image preview, artifact_ref, source URL, and capture time. Use artifact_export to copy it into project files; do not ask the user to save it manually.",
-        "Use its one-use screenshot_ref with browser_pointer for visual click/drag. It does not authorize browser_act; take browser_snapshot for ref-based interaction."
-      ].join(" "),
+      description:
+        "Capture the visible part of one exact browser tab as PNG visual evidence and save a durable conversation artifact. For more of a long page, scroll with browser_act and capture again. Returns an image preview, artifact_ref, source URL, and capture time. Use artifact_export to copy it into project files; do not ask the user to save it manually. Use its one-use screenshot_ref with browser_pointer for visual click/drag. It does not authorize browser_act; take browser_snapshot for ref-based interaction.",
       parameters: Schema.toStandardSchemaV1(ScreenshotParametersSchema),
-      metadata: {
-        effect: "none",
+      metadata: browserReadMeta({
         display_name: "Browser screenshot",
-        kind: "browser",
-        action: "read",
-        approval_preview: "Capture this browser tab.",
-        source: "_browser",
-        changes_state: false,
-        concurrency_group: "browser",
-        destructive: null,
-        policy_scope: "external",
-        open_world: true,
-        idempotent: true
-      },
+        approval_preview: "Capture this browser tab."
+      }),
       execute: async (input, ctx) =>
         preserveBrowserScreenshot({
           output: await runBrowserForRun(
             browser,
             ctx,
-            {
-              type: "screenshot",
-              tabRef: input.tab_ref,
-              annotated: input.annotated ?? false
-            },
+            { type: "screenshot", tabRef: input.tab_ref, annotated: input.annotated ?? false },
             ctx.signal
           ),
           artifacts,
@@ -284,33 +548,139 @@ const makeBrowserTools = ({
           imageInput: ctx.run.imageInput
         })
     }),
-    makeBrowserActTool(browser),
+    defineServerTool({
+      name: "browser_act",
+      summary: "Clicks, types and scrolls on a browser page.",
+      discovery: { group: "web_browser" },
+      description:
+        "Perform exactly one browser action authorized by the latest interactive snapshot of the same tab. To enter a password, fill with secret (a name from browser_ask_secret), never value. A saved card is typed only by vault_checkout, never with value. The tab's profile and origin must still match; once an approved action begins, its snapshot is consumed even if execution fails. It returns the page after the action as a fresh interactive snapshot, which authorizes the next browser_act; do not take another one. If the outcome is unknown, inspect before retrying.",
+      parameters: Schema.toStandardSchemaV1(ActParametersSchema),
+      impact: actImpact,
+      site: (input) => input.origin,
+      metadata: browserWriteMeta({
+        display_name: "Use browser",
+        approval_preview: "Perform this browser action.",
+        default_approval: "ask",
+        refuse_unattended: true,
+        idempotent: false
+      }),
+      approvalPrompt: async (input, ctx) => {
+        const state = ctx.run.browserObservations
+        const nodeRef = input.target?.node_ref
+        const described = nodeRef === undefined ? undefined : state.describe(input.tab_ref, nodeRef)
+        const seen =
+          nodeRef === undefined
+            ? undefined
+            : await runBrowserForRun(
+                browser,
+                ctx,
+                { type: "target", tabRef: input.tab_ref, nodeRef },
+                ctx.signal
+              ).then(
+                (output) => Option.getOrUndefined(decodeTargetSeen(output.data)),
+                () => undefined
+              )
+        const crop = seen?.crop ?? undefined
+        const near = seen?.context ?? undefined
+        return {
+          presentation: approvalPresentation({
+            title: actApprovalTitle(input, targetLabel(described)),
+            subject: new URL(input.origin).host,
+            fields: [
+              crop === undefined && near !== undefined && ["On the page", near],
+              ["Saved secret", input.secret]
+            ],
+            body: withheldTextNotice(input),
+            image: crop
+          }),
+          data: {
+            tab_ref: input.tab_ref,
+            profile_ref: input.profile_ref,
+            origin: input.origin,
+            action: input.action,
+            expected_revision: claimObservedRevision(
+              state,
+              input.tab_ref,
+              input.snapshot_ref,
+              ctx.toolCallId
+            ),
+            ...approvalTarget(input, described, seen)
+          }
+        }
+      },
+      execute: async (input, ctx, effects) => {
+        const element = actElement(input, ctx)
+        const approved = ctx.approval?.data
+        const approvedRevision =
+          isActionApproval(approved) &&
+          approved.tab_ref === input.tab_ref &&
+          approved.profile_ref === input.profile_ref &&
+          approved.origin === input.origin &&
+          approved.action === input.action
+            ? approved.expected_revision
+            : undefined
+        const expectedRevision =
+          ctx.approval === undefined
+            ? claimObservedRevision(
+                ctx.run.browserObservations,
+                input.tab_ref,
+                input.snapshot_ref,
+                ctx.toolCallId
+              )
+            : requireObservedRevision(approvedRevision)
+        const target =
+          input.target === undefined
+            ? undefined
+            : {
+                ...(input.target.node_ref === undefined ? {} : { nodeRef: input.target.node_ref }),
+                ...(input.target.kind === undefined ? {} : { kind: input.target.kind }),
+                ...(input.target.value === undefined ? {} : { value: input.target.value }),
+                ...(input.target.name === undefined ? {} : { name: input.target.name }),
+                exact: input.target.exact ?? false
+              }
+        const acted = await runBrowserForRun(
+          browser,
+          ctx,
+          {
+            type: "act",
+            tabRef: input.tab_ref,
+            profileRef: input.profile_ref,
+            origin: input.origin,
+            expectedRevision,
+            action: input.action,
+            ...(target === undefined ? {} : { target }),
+            ...(input.value === undefined ? {} : { value: input.value }),
+            ...(input.secret === undefined ? {} : { secret: input.secret }),
+            ...(input.values === undefined ? {} : { values: input.values }),
+            ...(input.direction === undefined ? {} : { direction: input.direction }),
+            ...(input.amount === undefined ? {} : { amount: input.amount })
+          },
+          ctx.signal,
+          { effects, ...(element === undefined ? {} : { element }) }
+        )
+        return browserOutput(
+          await withPageAfter(browser, ctx, acted, {
+            tabRef: input.tab_ref,
+            after: input.snapshot,
+            navigates: mayNavigate(input)
+          })
+        )
+      }
+    }),
     defineServerTool({
       name: "browser_wait",
       summary: "Waits for a browser page to load, change, show something, or finish a download.",
       discovery: { group: "web_browser" },
-      description: [
-        "Wait for one bounded condition on an exact browser tab: page load, URL, visible text, element, elapsed time, or a finished download.",
-        "Except for download, waiting invalidates any prior action snapshot; set read to get the page in this call instead of a browser_snapshot. A download wait keeps refs and ignores read."
-      ].join(" "),
+      description:
+        "Wait for one bounded condition on an exact browser tab: page load, URL, visible text, element, elapsed time, or a finished download. Except for download, waiting invalidates any prior action snapshot; set read to get the page in this call instead of a browser_snapshot. A download wait keeps refs and ignores read.",
       parameters: Schema.toStandardSchemaV1(WaitParametersSchema),
-      metadata: {
-        effect: "none",
+      metadata: browserReadMeta({
         display_name: "Wait for browser",
-        kind: "browser",
-        action: "read",
-        approval_preview: "Wait for this browser condition.",
-        source: "_browser",
-        changes_state: false,
-        concurrency_group: "browser",
-        destructive: null,
-        policy_scope: "external",
-        open_world: true,
-        idempotent: true
-      },
+        approval_preview: "Wait for this browser condition."
+      }),
       execute: async (input, ctx) => {
         const timeoutMs = input.timeout_ms ?? 30_000
-        if (input.condition === BROWSER_WAIT_CONDITION.download) {
+        if (input.condition === BROWSER_WAIT_CONDITION.download)
           return browserOutput(
             await runBrowserForRun(
               browser,
@@ -319,17 +689,12 @@ const makeBrowserTools = ({
               ctx.signal
             )
           )
-        }
-        if (input.value === undefined) {
-          throw new ToolExecutionError(
+        if (input.value === undefined)
+          throw toolRefusal(
             `browser_wait needs a value for condition ${input.condition}`,
-            {
-              preview: "Wait needs a value",
-              retryable: false
-            }
+            "Wait needs a value"
           )
-        }
-        observations(ctx.run).forget(input.tab_ref, ctx.toolCallId)
+        ctx.run.browserObservations.forget(input.tab_ref, ctx.toolCallId)
         const waited = await runBrowserForRun(
           browser,
           ctx,
@@ -348,19 +713,216 @@ const makeBrowserTools = ({
       }
     })
   ]
-}
+  return tools
+})
 
-export const browserTools = Effect.gen(function* () {
-  return makeBrowserTools({
-    browser: yield* BrowserClient,
-    artifacts: yield* ConversationArtifacts,
-    procedures: yield* BrowserProcedures,
-    paths: {
-      spaces: yield* SpaceStore,
-      sessions: yield* SessionQueries,
-      runs: yield* RunQueries,
-      rules: yield* PermissionRules,
-      dataDir: (yield* DataRoot).dir
-    }
+const PointerPointSchema = Schema.Struct({
+  x: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThan(1)),
+  y: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThan(1))
+})
+const POINTER_ACTION_DESC = "click presses at point. drag presses at from and releases at to."
+const POINTER_FIELDS = {
+  tab_ref: TabRefSchema.annotate({
+    description: "Exact tab ref that browser_screenshot captured."
+  }),
+  profile_ref: ProfileRefSchema.annotate({
+    description: "Exact profile_ref for the screenshotted tab; it must still match at execution."
+  }),
+  origin: OriginSchema.annotate({
+    description:
+      "Exact current HTTP(S) origin, such as https://example.com, without a path. It must still match the tab at execution."
+  }),
+  screenshot_ref: strField(
+    "One-use ref from the latest browser_screenshot of this tab. One screenshot permits one action.",
+    1,
+    128
+  )
+}
+const PointerParametersSchema = Schema.Union([
+  Schema.Struct({
+    ...POINTER_FIELDS,
+    action: Schema.Literal("click").annotate({ description: POINTER_ACTION_DESC }),
+    point: PointerPointSchema.annotate({
+      description:
+        "Click position as fractions of the screenshot: x from left, y from top, each >=0 and <1. Used by click."
+    })
+  }),
+  Schema.Struct({
+    ...POINTER_FIELDS,
+    action: Schema.Literal("drag").annotate({ description: POINTER_ACTION_DESC }),
+    from: PointerPointSchema.annotate({
+      description:
+        "Drag start as fractions of the screenshot: x from left, y from top, each >=0 and <1. Used by drag."
+    }),
+    to: PointerPointSchema.annotate({
+      description:
+        "Drag end as fractions of the screenshot: x from left, y from top, each >=0 and <1. Used by drag."
+    })
   })
+]).check(Schema.makeFilter((input) => originIssues(input.origin)))
+
+export const browserPointerTools: Effect.Effect<
+  ReadonlyArray<ServerTool>,
+  never,
+  BrowserClient
+> = Effect.gen(function* () {
+  const browser = yield* BrowserClient
+  return [
+    defineServerTool({
+      name: "browser_pointer",
+      summary: "Clicks or drags a visual control on a browser page.",
+      discovery: { group: "web_browser" },
+      description:
+        "Click or drag visual controls that have no usable snapshot ref. First inspect browser_screenshot and copy its screenshot_ref, tab_ref, profile_ref and origin. Coordinates are fractions of the whole image: x from left, y from top, each >=0 and <1. One screenshot permits one action; capture again after navigation, scrolling, resizing, zoom, takeover or another action. Prefer browser_act for accessible controls. Inspect the result; never blindly repeat an uncertain action.",
+      parameters: Schema.toStandardSchemaV1(PointerParametersSchema),
+      metadata: browserWriteMeta({
+        display_name: "Use visual browser control",
+        approval_preview: "Click or drag on this browser screenshot.",
+        default_approval: "ask",
+        refuse_unattended: true,
+        idempotent: false
+      }),
+      site: (input) => input.origin,
+      approvalPrompt: async (input) => {
+        const coords = JSON.stringify(
+          input.action === BROWSER_POINTER_ACTION.click
+            ? input.point
+            : { from: input.from, to: input.to }
+        )
+        return {
+          presentation: approvalPresentation({
+            title: "Allow browser pointer action?",
+            fields: [
+              ["Action", input.action],
+              [APPROVAL_FIELD_LABEL.site, input.origin],
+              ["Profile", input.profile_ref],
+              ["Tab", input.tab_ref],
+              ["Screenshot", input.screenshot_ref],
+              ["Coordinates", coords]
+            ]
+          }),
+          data: {
+            origin: input.origin,
+            ...uiTargetData(
+              pointTarget(`A ${input.action} on screenshot ${input.screenshot_ref} at ${coords}`)
+            )
+          }
+        }
+      },
+      execute: async (input, ctx, effects) =>
+        browserOutput(
+          await runBrowserForRun(
+            browser,
+            ctx,
+            {
+              type: "pointer",
+              tabRef: input.tab_ref,
+              profileRef: input.profile_ref,
+              origin: input.origin,
+              screenshotRef: input.screenshot_ref,
+              ...(input.action === BROWSER_POINTER_ACTION.click
+                ? { action: BROWSER_POINTER_ACTION.click, point: input.point }
+                : { action: BROWSER_POINTER_ACTION.drag, from: input.from, to: input.to })
+            },
+            ctx.signal,
+            { effects }
+          )
+        )
+    })
+  ]
+})
+
+export const browserProcedureTools = Effect.gen(function* () {
+  const procedures = yield* BrowserProcedures
+  const store = yield* BrowserProcedureStore
+  const browser = yield* BrowserClient
+  return [
+    defineServerTool({
+      name: "browser_procedure",
+      summary: "Runs saved browser steps and confirms their result.",
+      discovery: { group: "web_browser_tasks" },
+      description:
+        "Run saved browser steps that browser_open or browser_snapshot listed for this tab. Supply this task's input values, never copied example values. It uses the same browser tools, approvals and current page; its independent read-back must confirm the result. If the steps do not fit or stop, it says so and you continue from the current page with browser_task or ordinary browser tools.",
+      parameters: params({
+        tab_ref: Schema.String.annotate({
+          description:
+            "Exact tab ref of the page where browser_open or browser_snapshot listed the procedure."
+        }),
+        procedure_id: Schema.String.annotate({
+          description:
+            "id of a procedure in the browser_procedures list from browser_open or browser_snapshot."
+        }),
+        input: Schema.Record(Schema.String, Schema.Json).annotate({
+          description:
+            "This task's values, keyed by the procedure's input names. Never copy example values."
+        })
+      }),
+      metadata: readToolMeta({
+        display_name: "Run saved browser steps",
+        kind: "browser",
+        source: "_browser",
+        concurrency_group: "browser",
+        destructive: false,
+        code_mode: false,
+        detached: true
+      }),
+      execute: async (input, ctx) => {
+        const tab = await findBrowserTab(browser, ctx, input.tab_ref, ctx.signal)
+        if (tab === undefined)
+          throw toolRefusal(
+            "The procedure's browser tab is unavailable.",
+            "Browser tab unavailable"
+          )
+        const release = ctx.run.browserObservations.lease(input.tab_ref, ctx.toolCallId)
+        if (release === undefined) throw toolFault("This tab is already being used.", "Tab in use")
+        try {
+          const result = await procedures.tryRun(
+            {
+              tab: input.tab_ref,
+              url: tab.url,
+              origin: tab.origin,
+              profile: tab.profile,
+              goal: "",
+              values: "",
+              procedureId: input.procedure_id,
+              input: input.input
+            },
+            ctx
+          )
+          return (
+            result ?? {
+              result:
+                "Saved steps did not fit or stopped. Read the current page and continue with ordinary browser tools; do not repeat a possible write without read-back.",
+              preview: "Continue from the current page"
+            }
+          )
+        } finally {
+          release()
+        }
+      }
+    }),
+    defineServerTool({
+      name: BROWSER_TOOL.procedureVerify,
+      description:
+        "Internal checkpoint in a saved browser procedure. After it, the rest of this procedure run may only read, to check the result. Only a recorded procedure can call it.",
+      parameters: EMPTY_PARAMS,
+      metadata: readToolMeta({
+        display_name: "Verify browser result",
+        kind: "browser",
+        source: "_browser",
+        destructive: false,
+        internal_catalog: true,
+        invocation_only: true
+      }),
+      execute: async (_input, ctx) => {
+        if ((await runEffect(store.scope(ctx.run.runId, ctx.toolCallId))) === undefined)
+          throw toolRefusal(
+            "This checkpoint belongs to a saved browser procedure.",
+            "Procedure required"
+          )
+        await runEffect(store.readOnly(ctx.run.runId, ctx.toolCallId))
+        return { result: "Read-only verification started.", preview: "Verify the result" }
+      }
+    })
+  ]
 })

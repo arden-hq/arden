@@ -1,18 +1,16 @@
 import type { WikiCommitOrigin } from "./origin.js"
 
 export const FORGOTTEN_PAGE_PATH = "forgotten.md"
-
 export const RULES_PAGE_PATH = "AGENTS.md"
 export const RULES_PAGE_TITLE = "Global instructions"
 
-const CODE_OWNED_PAGES: ReadonlyMap<
-  string,
-  {
-    readonly madeBy: WikiCommitOrigin["kind"]
-    readonly holds: string
-    readonly plainTitle?: string
-  }
-> = new Map([
+interface CodeOwnedPage {
+  readonly madeBy: WikiCommitOrigin["kind"]
+  readonly holds: string
+  readonly plainTitle?: string
+}
+
+const CODE_OWNED_PAGES: ReadonlyMap<string, CodeOwnedPage> = new Map([
   [
     FORGOTTEN_PAGE_PATH,
     {
@@ -31,15 +29,8 @@ const CODE_OWNED_PAGES: ReadonlyMap<
   ]
 ])
 
-export const codeOwnedPage = (
-  path: string
-):
-  | {
-      readonly madeBy: WikiCommitOrigin["kind"]
-      readonly holds: string
-      readonly plainTitle?: string
-    }
-  | undefined => CODE_OWNED_PAGES.get(path.toLowerCase())
+export const codeOwnedPage = (path: string): CodeOwnedPage | undefined =>
+  CODE_OWNED_PAGES.get(path.toLowerCase())
 
 export const isCodeOwnedPage = (path: string): boolean => CODE_OWNED_PAGES.has(path.toLowerCase())
 

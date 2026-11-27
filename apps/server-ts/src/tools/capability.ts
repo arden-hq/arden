@@ -3,79 +3,96 @@ import {
   type CapabilityCandidate,
   type CapabilityProposal
 } from "@arden-hq/protocol/chat"
-import { MCP_CONNECTION_STATUS } from "@arden-hq/protocol/mcp"
+import { McpServerNameSchema, MCP_CONNECTION_STATUS } from "@arden-hq/protocol/mcp"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
+import { slugify } from "@arden-hq/std/slug"
 import { Effect, Schema } from "effect"
 
-import { defineServerTool, type ServerTool } from "./define.js"
 import { mcpPresetCatalog } from "../mcp/presets.js"
-
-import { ToolExecutionStore } from "../persistence/tools/store.js"
-import type { ConnectedServer, OfferCandidate } from "../persistence/capability-offers/match.js"
+import { connectedServer } from "../mcp/public-server.js"
+import { McpConnections } from "../mcp/service.js"
+import {
+  normalizeServerUrl,
+  type ConnectedServer,
+  type OfferCandidate
+} from "../persistence/capability-offers/match.js"
 import { CapabilityOfferStore } from "../persistence/capability-offers/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
-import { TranscriptQueries } from "../persistence/transcript/queries.js"
+import { ToolExecutionStore } from "../persistence/tools/store.js"
 import { ownerKeystrokes } from "../persistence/transcript/owner-words.js"
-import { McpConnections } from "../mcp/service.js"
-import { connectedServer } from "../mcp/public-server.js"
-import { refusalText, SERVER_VERDICT, vetServerRequest } from "./capability-server.js"
+import { TranscriptQueries } from "../persistence/transcript/queries.js"
+import { defineServerTool, type ServerTool } from "./define.js"
+import { optDesc, optStr, params, readToolMeta, runEffect, strField } from "./tool-kit.js"
 
-const MAX_CANDIDATES = 3
-const MAX_CARDS_PER_RUN = 1
+const isServerName = Schema.is(McpServerNameSchema)
+const GENERIC_SERVER_LABELS = new Set(["www", "mcp", "api"])
 
-const NeedSchema = Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(300)).annotate({
-  description:
-    "What you cannot currently do, in your own words. Not a product name — the server matches this against its presets and picks the ids."
-})
-
-const ServerSchema = Schema.Struct({
-  url: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(2000)).annotate({
-    description: "The address exactly as the user wrote it in chat."
-  }),
-  name: Schema.optionalKey(
-    Schema.String.check(Schema.isMaxLength(64)).annotate({
-      description: "A short lowercase label for the connection. Optional."
-    })
-  ),
-  auth: Schema.optionalKey(
-    Schema.Literals(["oauth", "none", "headers"]).annotate({
-      description: "How the user said it signs in. Defaults to oauth."
-    })
+const serverLabel = (suggested: string | undefined, url: string): string => {
+  const cleaned = (suggested ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[^a-z]+/, "")
+    .replace(/-+$/, "")
+    .slice(0, 32)
+  if (isServerName(cleaned)) return cleaned
+  const labels = new URL(url).hostname.split(".")
+  const fromHost = slugify(
+    labels.filter((l) => !GENERIC_SERVER_LABELS.has(l))[0] ?? labels[0] ?? ""
   )
-}).annotate({ description: "A server the user gave you by URL." })
-
-const ParametersSchema = Schema.Struct({
-  need: NeedSchema,
-  server: Schema.optionalKey(ServerSchema)
-})
-
-interface CapabilityToolServices {
-  readonly executions: ToolExecutionStore["Service"]
-  readonly connectedServers: () => Promise<ReadonlyArray<ConnectedServer>>
-  readonly offers: CapabilityOfferStore["Service"]
-  readonly ownerWords: (sessionId: string) => Promise<ReadonlyArray<string>>
-  readonly isChildAgent: (sessionId: string) => Promise<boolean>
+  return isServerName(fromHost) ? fromHost : "server"
 }
 
-const OWNER_PAGE = 250
-const MAX_OWNER_PAGES = 40
+const SERVER_VERDICT = { accepted: "accepted", refused: "refused" } as const
 
-const readOwnerWords = async (
-  transcript: TranscriptQueries["Service"],
-  sessionId: string
-): Promise<ReadonlyArray<string>> => {
-  const words: string[] = []
-  let cursor = -1
-  for (let page = 0; page < MAX_OWNER_PAGES; page += 1) {
-    const rows = await Effect.runPromise(
-      transcript.ownerMessagesAfter({ sessionId, sequence: cursor, limit: OWNER_PAGE })
-    )
-    for (const row of rows) words.push(ownerKeystrokes(row.envelope))
-    const last = rows[rows.length - 1]
-    if (rows.length < OWNER_PAGE || last === undefined || last.sequence <= cursor) break
-    cursor = last.sequence
+export type ServerRequestVerdict =
+  | {
+      readonly kind: typeof SERVER_VERDICT.accepted
+      readonly id: string
+      readonly url: string
+      readonly name: string
+    }
+  | {
+      readonly kind: typeof SERVER_VERDICT.refused
+      readonly reason: "child_agent" | "invalid_url" | "not_from_owner"
+    }
+
+export const vetServerRequest = (input: {
+  readonly url: string
+  readonly name?: string | undefined
+  readonly ownerWords: ReadonlyArray<string>
+  readonly childAgent: boolean
+}): ServerRequestVerdict => {
+  if (input.childAgent) return { kind: "refused", reason: "child_agent" }
+  const wanted = normalizeServerUrl(input.url)
+  if (wanted === undefined) return { kind: "refused", reason: "invalid_url" }
+  for (const words of input.ownerWords) {
+    for (const raw of words.match(/https?:\/\/[^\s<>"'`]+/gi) ?? []) {
+      const spelled = raw.replace(/[.,;:!?)\]}>]+$/, "")
+      if (normalizeServerUrl(spelled) === wanted) {
+        return {
+          kind: "accepted",
+          id: wanted,
+          url: spelled,
+          name: serverLabel(input.name, spelled)
+        }
+      }
+    }
   }
-  return words
+  return { kind: "refused", reason: "not_from_owner" }
+}
+
+const refusalText = (
+  reason: Extract<ServerRequestVerdict, { readonly kind: "refused" }>["reason"]
+): string => {
+  switch (reason) {
+    case "child_agent":
+      return "Only the main conversation can offer a server. Ask your parent agent to do it."
+    case "invalid_url":
+      return "That address cannot be offered: it must be https (http only for localhost) and carry no password."
+    case "not_from_owner":
+      return "That URL did not come from the user's messages, so no server was offered. Ask the user to write the address in chat."
+  }
 }
 
 const SEARCH_STOP_WORDS = new Set(["and", "for", "from", "need", "the", "with"])
@@ -86,6 +103,24 @@ const searchWords = (text: string): ReadonlySet<string> =>
       .match(/[a-z0-9]+/g)
       ?.filter((word) => word.length >= 3 && !SEARCH_STOP_WORDS.has(word)) ?? []
   )
+
+const readOwnerWords = async (
+  transcript: TranscriptQueries["Service"],
+  sessionId: string
+): Promise<ReadonlyArray<string>> => {
+  const words: string[] = []
+  let cursor = -1
+  for (let page = 0; page < 40; page += 1) {
+    const rows = await runEffect(
+      transcript.ownerMessagesAfter({ sessionId, sequence: cursor, limit: 250 })
+    )
+    for (const row of rows) words.push(ownerKeystrokes(row.envelope))
+    const last = rows.at(-1)
+    if (rows.length < 250 || last === undefined || last.sequence <= cursor) break
+    cursor = last.sequence
+  }
+  return words
+}
 
 const matchingPresets = (
   need: string,
@@ -135,194 +170,163 @@ const spent = (
 
 const BUILT_IN_SERVICE = /\b(gmail|google|calendar)\b/i
 
-const presetCandidate = (
-  preset: ReturnType<typeof mcpPresetCatalog>[number]
-): CapabilityCandidate => ({
-  kind: "mcp_preset",
-  id: preset.id,
-  title: preset.title,
-  description: preset.description,
-  setup_url: preset.setupUrl ?? null
-})
-
 const offerCandidates = (
   candidates: ReadonlyArray<CapabilityCandidate>
 ): ReadonlyArray<OfferCandidate> =>
-  candidates.map((candidate): OfferCandidate => {
-    switch (candidate.kind) {
-      case CAPABILITY_CANDIDATE.mcpPreset:
-        return { kind: "preset", id: candidate.id, title: candidate.title }
-      case CAPABILITY_CANDIDATE.mcpCustom:
-        return { kind: "url", url: candidate.url, title: candidate.title }
-    }
-  })
-
-const makeCapabilityProposeTool = (services: CapabilityToolServices): ServerTool =>
-  defineServerTool({
-    name: "capability_propose",
-    summary: "Suggests a new ability Arden could add.",
-    discovery: { group: "arden_settings" },
-    description: [
-      "Offer the user a connection that would unblock what they asked for, shown as a card in chat.",
-      "Call this only when you cannot proceed without one — never to list options.",
-      "Describe the need; the server picks up to 3 presets whose name matches a word in it, and may return none.",
-      "It also offers a server the user gave you by URL (server), only if they wrote that URL in chat; other agents cannot offer a server.",
-      "One card per run; a preset or server already offered in this chat is not offered again.",
-      "A need naming Gmail, Google or Calendar is refused: Google is a built-in connection.",
-      "This installs nothing: the user decides."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(ParametersSchema),
-    metadata: {
-      effect: "none",
-      display_name: "Propose Capability",
-      kind: "tool",
-      action: "read",
-      approval_preview: "Suggest an integration that would unblock this request.",
-      source: "_system",
-      presentation: "conversation",
-      changes_state: false,
-      concurrency_group: null,
-      destructive: null
-    },
-    execute: async (input, ctx) => {
-      const { need, server } = input
-      const keepOffer = async (candidates: ReadonlyArray<CapabilityCandidate>) => {
-        try {
-          await Effect.runPromise(
-            services.offers.record({
-              sessionId: ctx.run.sessionId,
-              runId: ctx.run.runId,
-              toolCallId: ctx.toolCallId,
-              candidates: offerCandidates(candidates),
-              connected: await services.connectedServers()
-            })
-          )
-        } catch (cause) {
-          Effect.runSync(Effect.logWarning("Could not keep the connection offer", { cause }))
-        }
-      }
-      if (server === undefined && BUILT_IN_SERVICE.test(need)) {
-        return {
-          result: [
-            "Gmail, Google Calendar and Google Drive are Arden's built-in Google connection, not a catalog entry.",
-            "Call the Gmail, Calendar or Drive tool you need: if the account is disconnected, its own reconnect prompt appears for the user.",
-            "Do not offer another integration."
-          ].join(" "),
-          preview: "Built-in Google connection",
-          data: { need, candidates: [] } satisfies CapabilityProposal
-        }
-      }
-      const history = await Effect.runPromise(
-        services.executions
-          .priorResults({ sessionId: ctx.run.sessionId, toolName: "capability_propose" })
-          .pipe(Effect.catch(() => Effect.succeed([])))
-      )
-      const { cardsThisRun, proposedIds } = spent(history, ctx.run.runId)
-      if (cardsThisRun >= MAX_CARDS_PER_RUN) {
-        return {
-          result: "A capability was already proposed in this run. Continue without another.",
-          preview: "Already proposed",
-          data: { need, candidates: [] } satisfies CapabilityProposal
-        }
-      }
-
-      if (server !== undefined) {
-        const verdict = vetServerRequest({
-          url: server.url,
-          name: server.name,
-          ownerWords: await services.ownerWords(ctx.run.sessionId),
-          childAgent: await services.isChildAgent(ctx.run.sessionId)
-        })
-        if (verdict.kind === SERVER_VERDICT.refused) {
-          return {
-            result: refusalText(verdict.reason),
-            preview: "Server not offered",
-            data: { need, candidates: [] } satisfies CapabilityProposal
-          }
-        }
-        if (proposedIds.has(verdict.id)) {
-          return {
-            result:
-              "This server was already offered in this chat. Continue without offering it again.",
-            preview: "Already offered",
-            data: { need, candidates: [] } satisfies CapabilityProposal
-          }
-        }
-        const custom: CapabilityCandidate = {
-          kind: "mcp_custom",
-          id: verdict.id,
-          title: verdict.name,
-          url: verdict.url,
-          auth: server.auth ?? "oauth"
-        }
-        await keepOffer([custom])
-        return {
-          result: [
-            `Offered ${custom.title} at the address the user gave.`,
-            "The connect choice is visible in chat. Wait for the user.",
-            "Do not open Settings and do not act as if it is connected."
-          ].join(" "),
-          preview: custom.title,
-          data: { need, candidates: [custom] } satisfies CapabilityProposal
-        }
-      }
-
-      const catalog = mcpPresetCatalog()
-      const presets = matchingPresets(need, catalog)
-      const resolved = presets.map(presetCandidate)
-
-      const seen = new Set(proposedIds)
-      const candidates: Array<CapabilityCandidate> = []
-      for (const candidate of resolved) {
-        if (seen.has(candidate.id)) continue
-        seen.add(candidate.id)
-        candidates.push(candidate)
-        if (candidates.length === MAX_CANDIDATES) break
-      }
-
-      const proposal: CapabilityProposal = { need, candidates }
-      const data = { need: proposal.need, candidates: proposal.candidates }
-      if (candidates.length === 0) {
-        return {
-          result:
-            presets.length === 0
-              ? "No preset covers that. Say plainly that you cannot do it."
-              : "Every preset that covers that was already offered in this chat. Continue without offering it again.",
-          preview: "No capability fits",
-          data
-        }
-      }
-      await keepOffer(candidates)
-      return {
-        result: [
-          `Offered ${candidates.length === 1 ? "one option" : `${candidates.length} options`}:`,
-          `${candidates.map((candidate) => candidate.title).join(", ")}.`,
-          "The connection choice is visible in chat. Wait for the user.",
-          "Do not open Settings and do not act as if it is connected."
-        ].join(" "),
-        preview: candidates.map((candidate) => candidate.title).join(", "),
-        data
-      }
-    }
-  })
+  candidates.map((candidate): OfferCandidate =>
+    candidate.kind === CAPABILITY_CANDIDATE.mcpPreset
+      ? { kind: "preset", id: candidate.id, title: candidate.title }
+      : { kind: "url", url: candidate.url, title: candidate.title }
+  )
 
 export const capabilityTools = Effect.gen(function* () {
   const sessions = yield* SessionQueries
   const transcript = yield* TranscriptQueries
   const mcp = yield* McpConnections
+  const executions = yield* ToolExecutionStore
+  const offers = yield* CapabilityOfferStore
+  const connectedServers = async (): Promise<ReadonlyArray<ConnectedServer>> =>
+    (await runEffect(mcp.snapshot()))
+      .filter((server) => server.status === MCP_CONNECTION_STATUS.connected)
+      .map(connectedServer)
+
   return [
-    makeCapabilityProposeTool({
-      executions: yield* ToolExecutionStore,
-      offers: yield* CapabilityOfferStore,
-      connectedServers: async () =>
-        (await Effect.runPromise(mcp.snapshot()))
-          .filter((server) => server.status === MCP_CONNECTION_STATUS.connected)
-          .map(connectedServer),
-      ownerWords: (sessionId) => readOwnerWords(transcript, sessionId),
-      isChildAgent: async (sessionId) => {
-        const header = await Effect.runPromise(sessions.loadHistoryHeader(sessionId))
-        return header?.sessionType === SESSION_TYPE.agent
+    defineServerTool({
+      name: "capability_propose",
+      summary: "Suggests a new ability Arden could add.",
+      discovery: { group: "arden_settings" },
+      description:
+        "Offer the user a connection that would unblock what they asked for, shown as a card in chat. Call this only when you cannot proceed without one — never to list options. Describe the need; the server picks up to 3 presets whose name matches a word in it, and may return none. It also offers a server the user gave you by URL (server), only if they wrote that URL in chat; other agents cannot offer a server. One card per run; a preset or server already offered in this chat is not offered again. A need naming Gmail, Google or Calendar is refused: Google is a built-in connection. This installs nothing: the user decides.",
+      parameters: params({
+        need: strField(
+          "What you cannot currently do, in your own words. Not a product name — the server matches this against its presets and picks the ids.",
+          8,
+          300
+        ),
+        server: optDesc(
+          Schema.Struct({
+            url: strField("The address exactly as the user wrote it in chat.", 8, 2000),
+            name: optStr("A short lowercase label for the connection. Optional.", 0, 64),
+            auth: optDesc(
+              Schema.Literals(["oauth", "none", "headers"]),
+              "How the user said it signs in. Defaults to oauth."
+            )
+          }),
+          "A server the user gave you by URL."
+        )
+      }),
+      metadata: readToolMeta({
+        display_name: "Propose Capability",
+        approval_preview: "Suggest an integration that would unblock this request.",
+        source: "_system",
+        presentation: "conversation"
+      }),
+      execute: async (input, ctx) => {
+        const { need, server } = input
+        const reply = (
+          result: string,
+          preview: string,
+          candidates: Array<CapabilityCandidate> = []
+        ) => ({
+          result,
+          preview,
+          data: { need, candidates } satisfies CapabilityProposal
+        })
+        const keepOffer = async (candidates: ReadonlyArray<CapabilityCandidate>) => {
+          try {
+            await runEffect(
+              offers.record({
+                sessionId: ctx.run.sessionId,
+                runId: ctx.run.runId,
+                toolCallId: ctx.toolCallId,
+                candidates: offerCandidates(candidates),
+                connected: await connectedServers()
+              })
+            )
+          } catch (cause) {
+            Effect.runSync(Effect.logWarning("Could not keep the connection offer", { cause }))
+          }
+        }
+        if (server === undefined && BUILT_IN_SERVICE.test(need)) {
+          return reply(
+            "Gmail, Google Calendar and Google Drive are Arden's built-in Google connection, not a catalog entry. Call the Gmail, Calendar or Drive tool you need: if the account is disconnected, its own reconnect prompt appears for the user. Do not offer another integration.",
+            "Built-in Google connection"
+          )
+        }
+        const history = await runEffect(
+          executions
+            .priorResults({ sessionId: ctx.run.sessionId, toolName: "capability_propose" })
+            .pipe(Effect.catch(() => Effect.succeed([])))
+        )
+        const { cardsThisRun, proposedIds } = spent(history, ctx.run.runId)
+        if (cardsThisRun >= 1) {
+          return reply(
+            "A capability was already proposed in this run. Continue without another.",
+            "Already proposed"
+          )
+        }
+        if (server !== undefined) {
+          const header = await runEffect(sessions.loadHistoryHeader(ctx.run.sessionId))
+          const verdict = vetServerRequest({
+            url: server.url,
+            name: server.name,
+            ownerWords: await readOwnerWords(transcript, ctx.run.sessionId),
+            childAgent: header?.sessionType === SESSION_TYPE.agent
+          })
+          if (verdict.kind === SERVER_VERDICT.refused) {
+            return reply(refusalText(verdict.reason), "Server not offered")
+          }
+          if (proposedIds.has(verdict.id)) {
+            return reply(
+              "This server was already offered in this chat. Continue without offering it again.",
+              "Already offered"
+            )
+          }
+          const custom: CapabilityCandidate = {
+            kind: "mcp_custom",
+            id: verdict.id,
+            title: verdict.name,
+            url: verdict.url,
+            auth: server.auth ?? "oauth"
+          }
+          await keepOffer([custom])
+          return reply(
+            `Offered ${custom.title} at the address the user gave. The connect choice is visible in chat. Wait for the user. Do not open Settings and do not act as if it is connected.`,
+            custom.title,
+            [custom]
+          )
+        }
+        const presets = matchingPresets(need, mcpPresetCatalog())
+        const seen = new Set(proposedIds)
+        const candidates: Array<CapabilityCandidate> = []
+        for (const preset of presets) {
+          if (seen.has(preset.id)) continue
+          seen.add(preset.id)
+          candidates.push({
+            kind: "mcp_preset",
+            id: preset.id,
+            title: preset.title,
+            description: preset.description,
+            setup_url: preset.setupUrl ?? null
+          })
+          if (candidates.length === 3) break
+        }
+        if (candidates.length === 0) {
+          return reply(
+            presets.length === 0
+              ? "No preset covers that. Say plainly that you cannot do it."
+              : "Every preset that covers that was already offered in this chat. Continue without offering it again.",
+            "No capability fits"
+          )
+        }
+        await keepOffer(candidates)
+        const names = candidates.map((candidate) => candidate.title).join(", ")
+        return reply(
+          `Offered ${candidates.length === 1 ? "one option" : `${candidates.length} options`}: ${names}. The connection choice is visible in chat. Wait for the user. Do not open Settings and do not act as if it is connected.`,
+          names,
+          candidates
+        )
       }
     })
-  ]
+  ] satisfies ReadonlyArray<ServerTool>
 })

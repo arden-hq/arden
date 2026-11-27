@@ -5,6 +5,7 @@ import { APPROVAL_FIELD_LABEL, type ChatApprovalMode } from "@arden-hq/protocol/
 import { DECISION_WORD, PERMISSION_RULE_DECISION } from "@arden-hq/protocol/permissions"
 import { Effect, Schema } from "effect"
 
+import { BrowserClient, SiteSecretNameSchema, type BrowserOutput } from "../browser/service.js"
 import {
   looksLikeSecret,
   VAULT_USE_KEY_TOOL,
@@ -13,53 +14,73 @@ import {
   type VaultKeysService,
   type VaultList
 } from "../credentials/vault-keys.js"
-import { matchesVaultKey, readRunRules, ruleDecision } from "../execution/rules.js"
-import { PERSON_CARD, personCard } from "../execution/decide.js"
 import type { RunAuthority } from "../execution/authority.js"
+import { PERSON_CARD, personCard } from "../execution/decide.js"
+import { matchesVaultKey, readRunRules, ruleDecision } from "../execution/rules.js"
 import { PermissionRules, type RuleDecision } from "../persistence/permissions/rules.js"
-import { EmptyParametersSchema } from "./automation-tool-schema.js"
-import { browserAskSecretTools } from "./browser-ask-secret.js"
-import { cardLines, USE_DECISION, vaultCardTools } from "./vault-cards.js"
+import {
+  browserReadMeta,
+  OriginSchema,
+  originIssues,
+  runBrowserForRun,
+  tabOriginOf,
+  TabRefSchema
+} from "./browser-support.js"
 import { defineServerTool, type ServerApprovalPrompt, type ServerTool } from "./define.js"
+import type { ServerRunContext } from "./run-context.js"
 import { toolRefusal } from "./tool-failure.js"
+import {
+  approvalCard,
+  EMPTY_PARAMS,
+  enc,
+  optBool,
+  params,
+  readToolMeta,
+  runEffect,
+  strList
+} from "./tool-kit.js"
+import { cardLines, USE_DECISION, vaultCardTools } from "./vault-cards.js"
 
 const KeyNameSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(64))
 const ReasonSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200))
 
-const UseKeyParametersSchema = Schema.Struct({
-  name: KeyNameSchema.pipe(
-    Schema.annotateEncoded({
-      description: "The key's name exactly as vault_list shows it, such as Todoist."
-    })
-  ),
-  reason: ReasonSchema.pipe(
-    Schema.annotateEncoded({
-      description:
-        "One short sentence for the user: what you will do with it, such as: You asked me to add “Renew passport” to your tasks. Never a key or any other secret."
-    })
-  )
-})
-
 const AskKeyParametersSchema = Schema.Struct({
-  name: KeyNameSchema.pipe(
-    Schema.annotateEncoded({
-      description:
-        "A plain name for the service the key is for, as a person would say it: Todoist, OpenAI. Not a variable name."
-    })
+  name: enc(
+    KeyNameSchema,
+    "A plain name for the service the key is for, as a person would say it: Todoist, OpenAI. Not a variable name."
   ),
-  addresses: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(260)))
-    .check(Schema.isMinLength(1), Schema.isMaxLength(16))
-    .annotate({
-      description:
-        "The service's API addresses the key may be sent to, from its documentation: hosts such as api.todoist.com, or a local address with its port such as localhost:11434. Arden sends the key nowhere else."
-    }),
-  reason: ReasonSchema.pipe(
-    Schema.annotateEncoded({
-      description: "One short sentence for the user: what you need the key for. Never a secret."
-    })
+  addresses: strList(
+    "The service's API addresses the key may be sent to, from its documentation: hosts such as api.todoist.com, or a local address with its port such as localhost:11434. Arden sends the key nowhere else.",
+    1,
+    260,
+    16,
+    1
+  ),
+  reason: enc(
+    ReasonSchema,
+    "One short sentence for the user: what you need the key for. Never a secret."
   )
 })
 
+const AskSecretParametersSchema = Schema.Struct({
+  tab_ref: TabRefSchema.annotate({
+    description: "The tab showing the sign-in form, from browser_tabs or browser_open."
+  }),
+  origin: OriginSchema.annotate({
+    description:
+      "The tab's exact current origin, such as https://accounts.example.com, without a path. It must still match the tab."
+  }),
+  name: SiteSecretNameSchema.annotate({
+    description:
+      "Short lower_snake name for the secret, such as password. You use it later as browser_act secret."
+  }),
+  purpose: enc(ReasonSchema, "One short sentence for the user: what you will sign in to do."),
+  replace: optBool(
+    "true to ask again for a secret already saved under this name, for example after the site rejected it. Defaults to false."
+  )
+}).check(Schema.makeFilter((input) => originIssues(input.origin)))
+
+type AskSecretInput = typeof AskSecretParametersSchema.Type
 type KeyUse =
   | { readonly kind: typeof USE_DECISION.allowed }
   | { readonly kind: typeof USE_DECISION.ask }
@@ -79,85 +100,54 @@ export const keyUseDecision = (input: {
     : { kind: USE_DECISION.ask }
 }
 
-const USE_REFUSAL: Record<Extract<KeyUse, { kind: "refuse" }>["reason"], string> = {
+const USE_REFUSAL: Readonly<Record<Extract<KeyUse, { kind: "refuse" }>["reason"], string>> = {
   never:
     "The user's rule says Arden never uses this key. Do not try another way; say what you needed it for.",
   read_only: "This run is read-only, so it may not use a saved key."
+}
+const SECRET_REFUSAL: Readonly<Record<"never_ask" | "read_only", string>> = {
+  never_ask:
+    "Not asked: in Never ask, Arden does not ask the user for a password. Tell the user they can sign in themselves in the browser with Take control, then carry on.",
+  read_only: "Not asked: this run may not start a sign-in."
 }
 
 const findKey = (list: VaultList, name: string) =>
   list.keys.find((key) => key.name.toLowerCase() === name.toLowerCase())
 
-const vaultRefusal = (cause: unknown): never => {
+const listOrRefuse = (vault: VaultKeysService): Promise<VaultList> =>
+  vault.list().catch((cause: unknown) => {
+    throw toolRefusal(
+      cause instanceof VaultUnavailableError
+        ? cause.message
+        : "Arden could not read its Vault just now. Try again in a moment.",
+      "Vault unavailable"
+    )
+  })
+
+const refuseSecretShaped = (text: string, field: "reason" | "purpose" = "reason"): void => {
+  if (!looksLikeSecret(text)) return
+  if (field === "purpose")
+    throw toolRefusal(
+      "The purpose looks like it holds a secret. Write it again in plain words, with no password or token in it.",
+      "Purpose refused"
+    )
   throw toolRefusal(
-    cause instanceof VaultUnavailableError
-      ? cause.message
-      : "Arden could not read its Vault just now. Try again in a moment.",
-    "Vault unavailable"
+    "The reason looks like it holds a secret. Write it again in plain words, with no key, password or token in it.",
+    "Reason refused"
   )
 }
-
-const listOrRefuse = (vault: VaultKeysService): Promise<VaultList> =>
-  vault.list().catch(vaultRefusal)
-
-const refuseSecretShaped = (reason: string): void => {
-  if (looksLikeSecret(reason))
-    throw toolRefusal(
-      "The reason looks like it holds a secret. Write it again in plain words, with no key, password or token in it.",
-      "Reason refused"
-    )
-}
-
-const useCard = (
-  key: { readonly id: string; readonly name: string; readonly addresses: ReadonlyArray<string> },
-  reason: string
-): ServerApprovalPrompt => ({
-  preview: `Use your ${key.name} key`,
-  presentation: {
-    title: `Use your ${key.name} key?`,
-    fields: [
-      { label: APPROVAL_FIELD_LABEL.key, value: key.name },
-      { label: APPROVAL_FIELD_LABEL.sendTo, value: key.addresses.join(", ") },
-      { label: APPROVAL_FIELD_LABEL.reason, value: reason }
-    ],
-    approve_label: DECISION_WORD.allowOnce,
-    reject_label: DECISION_WORD.deny
-  },
-  data: { reviewer: "user", vault_key: key.name, vault_key_id: key.id }
-})
-
-const askCard = (input: {
-  readonly name: string
-  readonly addresses: ReadonlyArray<string>
-  readonly reason: string
-}): ServerApprovalPrompt => ({
-  preview: `Add a ${input.name} key`,
-  presentation: {
-    title: `Add a ${input.name} key`,
-    fields: [
-      { label: APPROVAL_FIELD_LABEL.key, value: input.name },
-      { label: APPROVAL_FIELD_LABEL.sendTo, value: input.addresses.join(", ") },
-      { label: APPROVAL_FIELD_LABEL.reason, value: input.reason }
-    ],
-    approve_label: "Save key",
-    reject_label: "Not now"
-  },
-  data: { reviewer: "user", vault_key: input.name }
-})
-
-const exampleUrl = (address: string): string =>
-  /^(?:localhost|127\.|\[::1\])/.test(address) ? `http://${address}/...` : `https://${address}/...`
 
 const usable = (key: {
   readonly name: string
   readonly variable: string
   readonly addresses: ReadonlyArray<string>
-}) =>
-  [
-    `You may use the ${key.name} key in this run's commands as $${key.variable}.`,
-    `The variable holds a stand-in, not the key: Arden swaps in the real key as the request leaves, only for ${listWords([...key.addresses])}, and only in a request header (for example curl -H "Authorization: Bearer $${key.variable}" ${exampleUrl(key.addresses[0] ?? "")}).`,
-    "Run the command with access network or host; a sandboxed command has no network. Never print the variable or write it to a file: it is useless anywhere else, and the real key never reaches you."
-  ].join(" ")
+}): string => {
+  const first = key.addresses[0] ?? ""
+  const url = /^(?:localhost|127\.|\[::1\])/.test(first)
+    ? `http://${first}/...`
+    : `https://${first}/...`
+  return `You may use the ${key.name} key in this run's commands as $${key.variable}. The variable holds a stand-in, not the key: Arden swaps in the real key as the request leaves, only for ${listWords([...key.addresses])}, and only in a request header (for example curl -H "Authorization: Bearer $${key.variable}" ${url}). Run the command with access network or host; a sandboxed command has no network. Never print the variable or write it to a file: it is useless anywhere else, and the real key never reaches you.`
+}
 
 const vaultListText = (list: VaultList): { result: string; preview: string } => {
   const keys = list.keys.map(
@@ -171,32 +161,29 @@ const vaultListText = (list: VaultList): { result: string; preview: string } => 
   const contacts = (list.contacts ?? []).map((contact) =>
     [
       `- ${contact.name}`,
-      ...CONTACT_FIELDS.flatMap((field) => {
-        const value = contact[field]
-        return field === CONTACT_FIELD.name || value === undefined
+      ...CONTACT_FIELDS.flatMap((field) =>
+        field === CONTACT_FIELD.name || contact[field] === undefined
           ? []
-          : [`  ${CONTACT_FIELD_LABEL[field]}: ${value}`]
-      })
+          : [`  ${CONTACT_FIELD_LABEL[field]}: ${contact[field]}`]
+      )
     ].join("\n")
   )
+  const section = (items: ReadonlyArray<string>, empty: string, heading: string) =>
+    items.length === 0 ? empty : [heading, ...items].join("\n")
   return {
     result: [
-      keys.length === 0 ? "Keys: none saved." : ["Keys:", ...keys].join("\n"),
-      passwords.length === 0
-        ? "Site passwords: none saved."
-        : ["Site passwords (browser_act fills them):", ...passwords].join("\n"),
-      contacts.length === 0
-        ? "Contact details: none saved."
-        : [
-            "Contact details (type them into forms the user asked you to fill; never send them anywhere the user did not ask):",
-            ...contacts
-          ].join("\n"),
-      cards.length === 0
-        ? "Cards: none saved."
-        : [
-            "Cards (pay with vault_pay, then fill with browser_act card; you never see the number or the security code):",
-            ...cards
-          ].join("\n")
+      section(keys, "Keys: none saved.", "Keys:"),
+      section(passwords, "Site passwords: none saved.", "Site passwords (browser_act fills them):"),
+      section(
+        contacts,
+        "Contact details: none saved.",
+        "Contact details (type them into forms the user asked you to fill; never send them anywhere the user did not ask):"
+      ),
+      section(
+        cards,
+        "Cards: none saved.",
+        "Cards (pay with vault_pay, then fill with browser_act card; you never see the number or the security code):"
+      )
     ].join("\n\n"),
     preview: [
       countOf(list.keys.length, "key"),
@@ -207,104 +194,138 @@ const vaultListText = (list: VaultList): { result: string; preview: string } => 
   }
 }
 
-const makeVaultListTool = (vault: VaultKeysService): ServerTool =>
-  defineServerTool({
-    name: "vault_list",
-    summary:
-      "Lists your saved keys, site passwords and cards by name, never their values, and your contact details.",
-    discovery: { group: "vault" },
-    description: [
-      "List what the user keeps in Arden's Vault: API keys (name, the environment variable a command reads it from, and the addresses it may go to), saved site passwords (site, name and user name), contact details (name, email, phone and address, in full), and payment cards (id, brand, last 4 digits, expiry, name on card and billing address).",
-      "Keys and passwords come without values: you cannot read them, and you never need to. Call it before a command that needs a key, then vault_use_key; ask for a missing key with vault_ask_key.",
-      "Contact details are not secret: use them to fill in forms the user asked you to fill, typing them with the browser tools. Do not send them anywhere the user did not ask.",
-      "Cards come without their number or security code: pay with vault_pay."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(EmptyParametersSchema),
-    metadata: {
-      effect: "none",
-      display_name: "Vault",
-      kind: "tool",
-      action: "read",
-      approval_preview:
-        "List what the Vault holds: names, contact details in full, cards without their numbers.",
-      source: "_system",
-      changes_state: false,
-      concurrency_group: null,
-      destructive: null
-    },
-    execute: async () => vaultListText(await listOrRefuse(vault))
-  })
+const savedUserName = (output: BrowserOutput, name: string): string | undefined => {
+  const users = output.data?.["users"]
+  if (typeof users !== "object" || users === null || Array.isArray(users)) return undefined
+  const user: unknown = Object.entries(users).find(([key]) => key === name)?.[1]
+  return typeof user === "string" && user.length > 0 ? user : undefined
+}
 
-const makeVaultUseKeyTool = (
-  vault: VaultKeysService,
-  rules: PermissionRules["Service"]
+const secretCard = (input: AskSecretInput): ServerApprovalPrompt => {
+  const site = new URL(input.origin).host
+  return approvalCard({
+    preview: `Sign in to ${site}`,
+    title: `Sign in to ${site}`,
+    fields: [
+      [APPROVAL_FIELD_LABEL.site, input.origin],
+      [APPROVAL_FIELD_LABEL.secret, input.name],
+      ["For", input.purpose]
+    ],
+    body: {
+      label: "Password",
+      text: "Type it on the card in the chat. Arden saves it for this site only."
+    },
+    approve_label: "Save password",
+    reject_label: "Not now",
+    data: { reviewer: "user", origin: input.origin, name: input.name }
+  })
+}
+
+const makeBrowserAskSecretTool = (
+  browser: BrowserClient["Service"],
+  vault: VaultKeysService
 ): ServerTool => {
-  const ruleFor = async (authority: RunAuthority, keyId: string) => {
-    const read = await Effect.runPromise(readRunRules(rules, authority)).catch(() => undefined)
-    return read === undefined ? undefined : ruleDecision(read, matchesVaultKey(keyId))
+  const requireTabOn = async (
+    input: AskSecretInput,
+    run: ServerRunContext,
+    signal: AbortSignal
+  ) => {
+    const tabs = await runBrowserForRun(browser, { run }, { type: "tabs" }, signal)
+    if (tabOriginOf(tabs, input.tab_ref) !== input.origin)
+      throw toolRefusal(
+        "The tab is no longer on that site. Check browser_tabs and ask with the tab's current origin.",
+        "Site changed"
+      )
+  }
+  const saved = async (input: AskSecretInput, run: ServerRunContext, signal: AbortSignal) => {
+    const output = await runBrowserForRun(
+      browser,
+      { run },
+      { type: "site_secrets", origin: input.origin },
+      signal
+    )
+    const names = output.data?.["names"]
+    return Array.isArray(names) && names.includes(input.name)
+      ? { userName: savedUserName(output, input.name) }
+      : undefined
   }
   return defineServerTool({
-    name: VAULT_USE_KEY_TOOL,
-    summary: "Asks to use a saved key in commands; only its own addresses get it.",
-    discovery: { group: "vault" },
-    description: [
-      "Ask to use one of the user's saved API keys in this run's commands. The user allows it once, always in this Space, or denies; a rule may answer without asking.",
-      "Once allowed, every later exec_command in this run gets the key's environment variable (vault_list names it) holding a stand-in value, and Arden puts the real key in as the request leaves for the key's own addresses. You never see the key.",
-      "Give a reason in plain words; never put a key, password or token in it."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(UseKeyParametersSchema),
-    metadata: {
-      display: [{ fact: "card", value: "vault_key_use" }],
-      effect: "none",
-      display_name: "Use a key",
-      kind: "tool",
-      action: "read",
-      approval_preview: "Use a saved key in this run's commands.",
-      source: "_system",
-      changes_state: false,
-      concurrency_group: null,
-      destructive: null,
-      policy_scope: "external",
+    name: "browser_ask_secret",
+    summary: "Asks you for a site password on a card; only that site gets it.",
+    discovery: { group: "web_browser_sign_in" },
+    description:
+      "Ask the user for a password for the site open in a browser tab, on a secure card, when a sign-in form needs one. Never ask for a password in the chat. The user types it into the card; Arden saves it for that one site and you get only its name. If it is already saved, it returns at once; set replace to ask again. In Never ask or read-only runs it does not ask and says so. Then fill the password field with browser_act action fill and secret set to the name.",
+    parameters: Schema.toStandardSchemaV1(AskSecretParametersSchema),
+    metadata: browserReadMeta({
+      display: [{ fact: "card", value: "site_secret" }],
+      display_name: "Sign-in secret",
+      approval_preview: "Ask for a password for this site.",
+      approval_bypass: true,
+      refuse_unattended: true,
       code_mode: false
-    },
+    }),
     approvalRequirement: async (input, ctx) => {
-      refuseSecretShaped(input.reason)
-      const key = findKey(await listOrRefuse(vault), input.name)
-      if (key === undefined) return undefined
-      const decision = keyUseDecision({
-        answered: false,
-        rule: await ruleFor(ctx.run.authority, key.id),
-        mode: ctx.run.approvalMode
-      })
-      return decision.kind === USE_DECISION.ask ? useCard(key, input.reason) : undefined
+      refuseSecretShaped(input.purpose, "purpose")
+      await requireTabOn(input, ctx.run, ctx.signal)
+      const isSaved = (await saved(input, ctx.run, ctx.signal)) !== undefined
+      if (
+        (isSaved && input.replace !== true) ||
+        personCard(ctx.run.approvalMode) !== PERSON_CARD.ask
+      )
+        return undefined
+      if (!vault.takeAsk(ctx.run.sessionId, ctx.toolCallId))
+        throw toolRefusal(
+          "You asked the user for passwords or keys 5 times in 5 minutes. Stop asking; tell the user they can sign in themselves in the browser with Take control.",
+          "Too many asks"
+        )
+      return secretCard(input)
+    },
+    approvalPrompt: async (input, ctx) => {
+      await requireTabOn(input, ctx.run, ctx.signal)
+      return secretCard(input)
     },
     execute: async (input, ctx) => {
-      refuseSecretShaped(input.reason)
-      const key = findKey(await listOrRefuse(vault), input.name)
-      if (key === undefined)
+      refuseSecretShaped(input.purpose, "purpose")
+      const held = await saved(input, ctx.run, ctx.signal)
+      const card = personCard(ctx.run.approvalMode)
+      if (ctx.approval === undefined && !(held !== undefined && input.replace !== true)) {
+        if (card !== PERSON_CARD.ask) return { result: SECRET_REFUSAL[card], preview: "Not asked" }
         throw toolRefusal(
-          `No key named ${input.name} is saved. Check vault_list, or ask the user for it with vault_ask_key.`,
-          "No such key"
+          "A site secret is asked only on the user's card.",
+          "Asked only on the card"
         )
-      const decision = keyUseDecision({
-        answered: ctx.approval?.data?.["vault_key_id"] === key.id,
-        rule: await ruleFor(ctx.run.authority, key.id),
-        mode: ctx.run.approvalMode
-      })
-      switch (decision.kind) {
-        case USE_DECISION.refuse:
-          throw toolRefusal(USE_REFUSAL[decision.reason], DECISION_WORD.denied)
-        case USE_DECISION.ask:
-          throw toolRefusal("A key is allowed only on the user's card.", "Needs approval")
-        case USE_DECISION.allowed:
-          vault.grant(ctx.run.runId, key.id)
-          return { result: usable(key), preview: `${key.name} key allowed` }
+      }
+      if (held === undefined)
+        throw toolRefusal(
+          `Nothing was saved for ${input.name} on ${input.origin}. Ask again only if the user wants to sign in.`,
+          "Nothing saved"
+        )
+      return {
+        result: `Saved for ${input.origin} as ${input.name}. ${held.userName === undefined ? "No user name is saved with it." : `Its user name is ${held.userName}; type it into the user name field yourself if the form asks.`} Fill the password field with browser_act action fill, secret ${input.name}, and a fresh node_ref. You will not see the value.`,
+        preview: `Secret ${input.name} saved`
       }
     }
   })
 }
 
-const makeVaultAskKeyTool = (vault: VaultKeysService): ServerTool => {
+const UNCHECKED_OUTPUT =
+  "[Arden could not check this output for saved keys and passwords, so it is not shown.]"
+
+export const vaultResultScrub = Effect.gen(function* () {
+  const vault = yield* VaultKeys
+  return (text: string): Promise<string> => vault.redact(text).catch(() => UNCHECKED_OUTPUT)
+})
+
+export const vaultTools = Effect.gen(function* () {
+  const vault = yield* VaultKeys
+  const rules = yield* PermissionRules
+  const browser = yield* BrowserClient
+
+  const ruleFor = async (authority: RunAuthority, keyId: string) => {
+    const read = await runEffect(readRunRules(rules, authority)).catch(() => undefined)
+    return read === undefined ? undefined : ruleDecision(read, matchesVaultKey(keyId))
+  }
+
   const readAsk = (input: typeof AskKeyParametersSchema.Type) => {
     const name = keyName(input.name)
     const addresses = readAddresses(input.addresses.join(" "))
@@ -323,87 +344,155 @@ const makeVaultAskKeyTool = (vault: VaultKeysService): ServerTool => {
     refuseSecretShaped(input.reason)
     return { name, addresses: addresses.addresses, reason: input.reason }
   }
-  return defineServerTool({
-    name: "vault_ask_key",
-    summary: "Asks you to add a missing key on a card; the agent never sees it.",
-    discovery: { group: "vault" },
-    description: [
-      "Ask the user to add an API key that is not in the Vault yet, on a secure card in the chat where they paste it.",
-      "Never ask for a key, password or token in the chat, and never ask the user to paste one into a message or a file.",
-      "Check vault_list first; ask only for a key that is missing, with the service's API addresses and a reason in plain words. The addresses are a suggestion: the user sees them on the card and keeps, changes or removes them, and only what they keep is saved.",
-      "Once the user saves it, this run may use it at once, as vault_use_key describes. In a run no one is watching it does not ask."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(AskKeyParametersSchema),
-    metadata: {
-      display: [{ fact: "card", value: "vault_key_ask" }],
-      effect: "none",
-      display_name: "Ask for a key",
-      kind: "tool",
-      action: "read",
-      approval_preview: "Ask the user to add a key.",
-      source: "_system",
-      changes_state: false,
-      concurrency_group: null,
-      destructive: null,
-      approval_bypass: true,
-      refuse_unattended: true,
-      policy_scope: "external",
-      code_mode: false
-    },
-    approvalRequirement: async (input, ctx) => {
-      const ask = readAsk(input)
-      if (findKey(await listOrRefuse(vault), ask.name) !== undefined) return undefined
-      if (personCard(ctx.run.approvalMode) !== PERSON_CARD.ask) return undefined
-      if (!vault.takeAsk(ctx.run.sessionId, ctx.toolCallId))
-        throw toolRefusal(
-          "You asked the user for keys or passwords 5 times in 5 minutes. Stop asking; say what you need and let the user add it in Settings → Vault.",
-          "Too many asks"
-        )
-      return askCard(ask)
-    },
-    execute: async (input, ctx) => {
-      const ask = readAsk(input)
-      const key = findKey(await listOrRefuse(vault), ask.name)
-      if (key !== undefined) {
-        if (ctx.approval !== undefined) vault.grant(ctx.run.runId, key.id)
-        return {
-          result:
-            ctx.approval === undefined
-              ? `A key named ${key.name} is already saved. Use it with vault_use_key.`
-              : `The user saved the ${key.name} key. ${usable(key)}`,
-          preview: `${key.name} key saved`
-        }
-      }
-      if (personCard(ctx.run.approvalMode) !== PERSON_CARD.ask)
-        return {
-          result:
-            "Not asked: in this mode Arden does not ask the user for a key. Tell the user they can add it in Settings → Vault.",
-          preview: "Not asked"
-        }
-      throw toolRefusal(
-        `Nothing was saved for ${ask.name}. Ask again only if the user wants to add it.`,
-        "Nothing saved"
-      )
-    }
-  })
-}
 
-const UNCHECKED_OUTPUT =
-  "[Arden could not check this output for saved keys and passwords, so it is not shown.]"
-
-export const vaultResultScrub = Effect.gen(function* () {
-  const vault = yield* VaultKeys
-  return (text: string): Promise<string> => vault.redact(text).catch(() => UNCHECKED_OUTPUT)
-})
-
-export const vaultTools = Effect.gen(function* () {
-  const vault = yield* VaultKeys
-  const rules = yield* PermissionRules
   return [
-    makeVaultListTool(vault),
-    makeVaultUseKeyTool(vault, rules),
-    makeVaultAskKeyTool(vault),
-    ...(yield* browserAskSecretTools),
+    defineServerTool({
+      name: "vault_list",
+      summary:
+        "Lists your saved keys, site passwords and cards by name, never their values, and your contact details.",
+      discovery: { group: "vault" },
+      description:
+        "List what the user keeps in Arden's Vault: API keys (name, the environment variable a command reads it from, and the addresses it may go to), saved site passwords (site, name and user name), contact details (name, email, phone and address, in full), and payment cards (id, brand, last 4 digits, expiry, name on card and billing address). Keys and passwords come without values: you cannot read them, and you never need to. Call it before a command that needs a key, then vault_use_key; ask for a missing key with vault_ask_key. Contact details are not secret: use them to fill in forms the user asked you to fill, typing them with the browser tools. Do not send them anywhere the user did not ask. Cards come without their number or security code: pay with vault_pay.",
+      parameters: EMPTY_PARAMS,
+      metadata: readToolMeta({
+        display_name: "Vault",
+        approval_preview:
+          "List what the Vault holds: names, contact details in full, cards without their numbers.",
+        source: "_system"
+      }),
+      execute: async () => vaultListText(await listOrRefuse(vault))
+    }),
+    defineServerTool({
+      name: VAULT_USE_KEY_TOOL,
+      summary: "Asks to use a saved key in commands; only its own addresses get it.",
+      discovery: { group: "vault" },
+      description:
+        "Ask to use one of the user's saved API keys in this run's commands. The user allows it once, always in this Space, or denies; a rule may answer without asking. Once allowed, every later exec_command in this run gets the key's environment variable (vault_list names it) holding a stand-in value, and Arden puts the real key in as the request leaves for the key's own addresses. You never see the key. Give a reason in plain words; never put a key, password or token in it.",
+      parameters: params({
+        name: enc(KeyNameSchema, "The key's name exactly as vault_list shows it, such as Todoist."),
+        reason: enc(
+          ReasonSchema,
+          "One short sentence for the user: what you will do with it, such as: You asked me to add “Renew passport” to your tasks. Never a key or any other secret."
+        )
+      }),
+      metadata: readToolMeta({
+        display: [{ fact: "card", value: "vault_key_use" }],
+        display_name: "Use a key",
+        approval_preview: "Use a saved key in this run's commands.",
+        source: "_system",
+        policy_scope: "external",
+        code_mode: false
+      }),
+      approvalRequirement: async (input, ctx) => {
+        refuseSecretShaped(input.reason)
+        const key = findKey(await listOrRefuse(vault), input.name)
+        if (key === undefined) return undefined
+        const decision = keyUseDecision({
+          answered: false,
+          rule: await ruleFor(ctx.run.authority, key.id),
+          mode: ctx.run.approvalMode
+        })
+        return decision.kind === USE_DECISION.ask
+          ? approvalCard({
+              preview: `Use your ${key.name} key`,
+              title: `Use your ${key.name} key?`,
+              fields: [
+                [APPROVAL_FIELD_LABEL.key, key.name],
+                [APPROVAL_FIELD_LABEL.sendTo, key.addresses.join(", ")],
+                [APPROVAL_FIELD_LABEL.reason, input.reason]
+              ],
+              approve_label: DECISION_WORD.allowOnce,
+              reject_label: DECISION_WORD.deny,
+              data: { reviewer: "user", vault_key: key.name, vault_key_id: key.id }
+            })
+          : undefined
+      },
+      execute: async (input, ctx) => {
+        refuseSecretShaped(input.reason)
+        const key = findKey(await listOrRefuse(vault), input.name)
+        if (key === undefined)
+          throw toolRefusal(
+            `No key named ${input.name} is saved. Check vault_list, or ask the user for it with vault_ask_key.`,
+            "No such key"
+          )
+        const decision = keyUseDecision({
+          answered: ctx.approval?.data?.["vault_key_id"] === key.id,
+          rule: await ruleFor(ctx.run.authority, key.id),
+          mode: ctx.run.approvalMode
+        })
+        if (decision.kind === USE_DECISION.refuse)
+          throw toolRefusal(USE_REFUSAL[decision.reason], DECISION_WORD.denied)
+        if (decision.kind === USE_DECISION.ask)
+          throw toolRefusal("A key is allowed only on the user's card.", "Needs approval")
+        vault.grant(ctx.run.runId, key.id)
+        return { result: usable(key), preview: `${key.name} key allowed` }
+      }
+    }),
+    defineServerTool({
+      name: "vault_ask_key",
+      summary: "Asks you to add a missing key on a card; the agent never sees it.",
+      discovery: { group: "vault" },
+      description:
+        "Ask the user to add an API key that is not in the Vault yet, on a secure card in the chat where they paste it. Never ask for a key, password or token in the chat, and never ask the user to paste one into a message or a file. Check vault_list first; ask only for a key that is missing, with the service's API addresses and a reason in plain words. The addresses are a suggestion: the user sees them on the card and keeps, changes or removes them, and only what they keep is saved. Once the user saves it, this run may use it at once, as vault_use_key describes. In a run no one is watching it does not ask.",
+      parameters: Schema.toStandardSchemaV1(AskKeyParametersSchema),
+      metadata: readToolMeta({
+        display: [{ fact: "card", value: "vault_key_ask" }],
+        display_name: "Ask for a key",
+        approval_preview: "Ask the user to add a key.",
+        source: "_system",
+        approval_bypass: true,
+        refuse_unattended: true,
+        policy_scope: "external",
+        code_mode: false
+      }),
+      approvalRequirement: async (input, ctx) => {
+        const ask = readAsk(input)
+        if (findKey(await listOrRefuse(vault), ask.name) !== undefined) return undefined
+        if (personCard(ctx.run.approvalMode) !== PERSON_CARD.ask) return undefined
+        if (!vault.takeAsk(ctx.run.sessionId, ctx.toolCallId))
+          throw toolRefusal(
+            "You asked the user for keys or passwords 5 times in 5 minutes. Stop asking; say what you need and let the user add it in Settings → Vault.",
+            "Too many asks"
+          )
+        return approvalCard({
+          preview: `Add a ${ask.name} key`,
+          title: `Add a ${ask.name} key`,
+          fields: [
+            [APPROVAL_FIELD_LABEL.key, ask.name],
+            [APPROVAL_FIELD_LABEL.sendTo, ask.addresses.join(", ")],
+            [APPROVAL_FIELD_LABEL.reason, ask.reason]
+          ],
+          approve_label: "Save key",
+          reject_label: "Not now",
+          data: { reviewer: "user", vault_key: ask.name }
+        })
+      },
+      execute: async (input, ctx) => {
+        const ask = readAsk(input)
+        const key = findKey(await listOrRefuse(vault), ask.name)
+        if (key !== undefined) {
+          if (ctx.approval !== undefined) vault.grant(ctx.run.runId, key.id)
+          return {
+            result:
+              ctx.approval === undefined
+                ? `A key named ${key.name} is already saved. Use it with vault_use_key.`
+                : `The user saved the ${key.name} key. ${usable(key)}`,
+            preview: `${key.name} key saved`
+          }
+        }
+        if (personCard(ctx.run.approvalMode) !== PERSON_CARD.ask)
+          return {
+            result:
+              "Not asked: in this mode Arden does not ask the user for a key. Tell the user they can add it in Settings → Vault.",
+            preview: "Not asked"
+          }
+        throw toolRefusal(
+          `Nothing was saved for ${ask.name}. Ask again only if the user wants to add it.`,
+          "Nothing saved"
+        )
+      }
+    }),
+    makeBrowserAskSecretTool(browser, vault),
     ...(yield* vaultCardTools)
   ]
 })

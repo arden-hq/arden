@@ -2,7 +2,7 @@ import { NO_PATH_RULES } from "./fixtures/local-policy.js"
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
 import { describe, expect, it } from "vitest"
 
-import { mentionsArdenData } from "../src/tools/arden-data-mention.js"
+import { mentionsArdenData } from "../src/tools/exec-command.js"
 import { cardRuleSubjects } from "../src/persistence/sqlite/permissions.js"
 import {
   approvalPrompt,

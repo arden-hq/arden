@@ -1,7 +1,15 @@
 import { scopedToolNames } from "./tool-scopes.js"
 import type { ToolScopeKey } from "../execution/policy.js"
-import { type ServerTool, type ServerToolMetadata } from "./define.js"
-import { internalStateTools } from "./internal-state.js"
+import { type ServerTool, type ServerToolMetadata, type ToolProvider } from "./define.js"
+import { GoogleConnections } from "../google/service.js"
+import { DriveUploadStore } from "../persistence/drive-uploads/store.js"
+import { RunQueries } from "../persistence/runs/queries.js"
+import { makeCalendarTools } from "./google-calendar.js"
+import { makeDriveTools } from "./google-drive.js"
+import { makeDriveFileTools } from "./google-drive-upload.js"
+import { makeGmailTools } from "./google-gmail.js"
+import { createSharedFileAccess, sharedFileServices } from "./shared-files.js"
+import { internalStateTools, timeTools } from "./internal-state.js"
 import {
   TOOL_APPROVAL_OVERRIDE,
   type ToolCatalogEntry,
@@ -9,63 +17,48 @@ import {
 } from "@arden-hq/protocol/tools"
 import { Effect, Schema } from "effect"
 import { capabilityTools } from "./capability.js"
-import { macTools } from "./mac-tools.js"
+import { macTools } from "./mac-apps.js"
 import { codeModeTools } from "./code-mode.js"
 import { sessionSearchTools } from "./session-search.js"
 import { chatSummaryTools } from "./chat-summary.js"
 import { skillTools } from "./skill.js"
-import { timeTools } from "./time.js"
 import { onboardingTools } from "./onboarding.js"
-import { modelCatalogTools } from "./model-catalog.js"
-import { wikiTools } from "./wiki.js"
+import { memoryForgetTools, wikiReportTools, wikiTools } from "./wiki.js"
 import { workTools } from "./work.js"
 import { taskTools } from "./task-tools.js"
 import { taskContractTools } from "./task-contract-tools.js"
-import { workOutputTools } from "./work-output.js"
-import { workFollowTools } from "./work-follow.js"
 import { taskInferenceTools } from "./task-inference.js"
 import { connectionItemTools } from "./connection-items.js"
-import { spaceControlTools } from "./space-controls.js"
-import { spaceArchiveTools } from "./space-archive.js"
 import { shellTools } from "./exec-command.js"
-import { fileTools } from "./files.js"
+import { fileTools } from "./files-write.js"
 import { webFetchTools } from "./web-fetch.js"
-import { webSearchTools } from "./web-search.js"
 import type { ScriptAgentExecutionProfile } from "../workflows/runtime/contract.js"
-import { mcpToolProvider } from "../mcp/provider.js"
-import { browserPointerTools } from "./browser-pointer.js"
-import { browserTools } from "./browser.js"
-import { browserProcedureTools } from "./browser-procedure.js"
+import { mcpToolProvider } from "../mcp/tool.js"
+import { browserPointerTools, browserProcedureTools, browserTools } from "./browser.js"
 import { browserTaskTools } from "./browser-task.js"
-import { browserUploadTools } from "./browser-upload.js"
-import { chatFilesTools } from "./chat-files.js"
+import { browserUploadTools } from "./browser-support.js"
 import { browserPermissionTools } from "./browser-permission.js"
 import { vaultTools } from "./vault.js"
-import { artifactDeleteTools } from "./artifact-delete.js"
-import { artifactExportTools } from "./artifact-export.js"
-import { artifactSaveTools } from "./artifact-save.js"
+import { answerBlockTools, artifactTools, chatFilesTools } from "./artifacts.js"
 import { sessionTools } from "./sessions.js"
-import { answerBlockTools } from "./answer-block-read.js"
 import { sessionActionTools } from "./session-actions.js"
 import { automationTools } from "./automations.js"
 import { automationFollowupTools } from "./automation-followup.js"
-import { automationRunEventsTools } from "./automation-run-events.js"
 import { spaceTools } from "./spaces.js"
-import { wikiReportTools } from "./wiki-reports.js"
-import { wikiCollectionsTools } from "./wiki-collections.js"
 import { wikiOperationTools } from "./wiki-operations.js"
-import { memoryForgetTools } from "./memory-forget.js"
 import { wikiChangeTools } from "./wiki-change.js"
 import { todoTools } from "./todos.js"
-import { googleToolProvider } from "./google-provider.js"
+import {
+  bindRunGoogleAccounts,
+  makeGoogleAccountListTool,
+  type GoogleToolConnections
+} from "./google-accounts.js"
 import { directivesTools } from "./directives.js"
-import { spawnAgentTools } from "./spawn-agent.js"
-import { agentMessageTools } from "./agent-message.js"
+import { agentMessageTools, spawnAgentTools } from "./spawn-agent.js"
 import { workflowTools } from "./workflows.js"
 import { workflowHash } from "../workflows/identity.js"
 import { researchEvidenceTools } from "./research-evidence.js"
-import { reportTools } from "./report.js"
-import { tellTools } from "./tell.js"
+import { reportTools, tellTools } from "./report.js"
 import { toolParametersJsonSchema } from "./tool-json-schema.js"
 
 export const builtinTools = Effect.all([
@@ -83,14 +76,11 @@ export const builtinTools = Effect.all([
   answerBlockTools,
   automationTools,
   automationFollowupTools,
-  automationRunEventsTools,
   reportTools,
   tellTools,
   timeTools,
-  modelCatalogTools,
   shellTools,
   fileTools,
-  webSearchTools,
   webFetchTools,
   browserTools,
   browserTaskTools,
@@ -100,9 +90,7 @@ export const builtinTools = Effect.all([
   chatFilesTools,
   browserPermissionTools,
   vaultTools,
-  artifactExportTools,
-  artifactSaveTools,
-  artifactDeleteTools,
+  artifactTools,
   spawnAgentTools,
   agentMessageTools,
   skillTools,
@@ -110,21 +98,44 @@ export const builtinTools = Effect.all([
   wikiOperationTools,
   memoryForgetTools,
   wikiChangeTools,
-  wikiCollectionsTools,
   wikiReportTools,
   spaceTools,
   workTools,
   taskTools,
   taskContractTools,
-  workOutputTools,
-  workFollowTools,
   taskInferenceTools,
   connectionItemTools,
-  spaceControlTools,
-  spaceArchiveTools,
   researchEvidenceTools,
   onboardingTools
 ]).pipe(Effect.map((groups): ReadonlyArray<ServerTool> => groups.flat()))
+
+const googleToolProvider = Effect.gen(function* () {
+  const google = yield* GoogleConnections
+  const runs = yield* RunQueries
+  const paths = yield* sharedFileServices
+  const files = createSharedFileAccess(paths)
+  const uploads = yield* DriveUploadStore
+  const tools = (accounts: GoogleToolConnections) => [
+    makeGoogleAccountListTool({ google, runs }),
+    ...makeGmailTools({ google: accounts, paths, files }),
+    ...makeCalendarTools({ google: accounts }),
+    ...makeDriveTools({ google: accounts }),
+    ...makeDriveFileTools({ google: accounts, files, uploads })
+  ]
+  const provider: ToolProvider = {
+    catalog: () => tools(google),
+    forRun: (run) =>
+      tools(
+        bindRunGoogleAccounts({
+          google,
+          runs,
+          runId: run.runId,
+          grants: run.policy.google_accounts
+        })
+      )
+  }
+  return provider
+})
 
 export const toolProviders = Effect.all([googleToolProvider, mcpToolProvider])
 

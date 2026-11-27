@@ -9,7 +9,6 @@ const PROTOCOL_VERSION_META = "io.modelcontextprotocol/protocolVersion"
 const CLIENT_CAPABILITIES_META = "io.modelcontextprotocol/clientCapabilities"
 const CLIENT_INFO_META = "io.modelcontextprotocol/clientInfo"
 const SERVER_INFO_META = "io.modelcontextprotocol/serverInfo"
-
 const SUBSCRIPTION_ID_META = "io.modelcontextprotocol/subscriptionId"
 
 const EVENT_NOTIFICATIONS = {
@@ -19,7 +18,6 @@ const EVENT_NOTIFICATIONS = {
   error: "notifications/events/error",
   terminated: "notifications/events/terminated"
 } as const
-
 const isEventNotification = Schema.is(Schema.Literals(Object.values(EVENT_NOTIFICATIONS)))
 
 export const EVENT_ERROR_CODES = {
@@ -30,27 +28,23 @@ export const EVENT_ERROR_CODES = {
   unsupported: -32026
 } as const
 
-const MAX_NAME_LENGTH = 256
 const MAX_DESCRIPTION_LENGTH = 32_768
 const MAX_CURSOR_LENGTH = 64 * 1_024
 const MAX_SCHEMA_BYTES = 128 * 1_024
-
 const CursorSchema = Schema.optional(Schema.NullOr(Schema.String))
 const cursorOf = (cursor: string | null | undefined): string | undefined =>
   cursor === null || cursor === undefined || cursor.length > MAX_CURSOR_LENGTH ? undefined : cursor
 
 const EventDefinitionSchema = Schema.Struct({
-  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_NAME_LENGTH)),
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
   description: Schema.optional(Schema.String),
   delivery: Schema.Array(Schema.String),
   inputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Unknown))
 })
-
 const EventsListResultSchema = Schema.Struct({
   events: Schema.Array(Schema.Unknown),
   nextCursor: Schema.optional(Schema.String)
 })
-
 const OccurrenceSchema = Schema.Struct({
   eventId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024)),
   name: Schema.String,
@@ -58,7 +52,6 @@ const OccurrenceSchema = Schema.Struct({
   data: Schema.Record(Schema.String, Schema.Json),
   cursor: CursorSchema
 })
-
 const PollResultSchema = Schema.Struct({
   events: Schema.Array(OccurrenceSchema),
   cursor: CursorSchema,
@@ -66,17 +59,12 @@ const PollResultSchema = Schema.Struct({
   hasMore: Schema.optional(Schema.Boolean),
   nextPollMs: Schema.optional(Schema.Number)
 })
-
 const PositionSchema = Schema.Struct({
   cursor: CursorSchema,
   truncated: Schema.optional(Schema.Boolean)
 })
-
 const EventErrorSchema = Schema.Struct({
-  error: Schema.Struct({
-    code: Schema.Number,
-    message: Schema.String
-  })
+  error: Schema.Struct({ code: Schema.Number, message: Schema.String })
 })
 
 export interface McpEventOccurrence {
@@ -85,12 +73,10 @@ export interface McpEventOccurrence {
   readonly timestamp: string
   readonly data: Readonly<Record<string, JsonValue>>
 }
-
 export interface McpEventsPage {
   readonly events: ReadonlyArray<McpEvent>
   readonly nextCursor: string | undefined
 }
-
 export interface McpEventsPoll {
   readonly events: ReadonlyArray<McpEventOccurrence>
   readonly cursor: string | undefined
@@ -98,12 +84,10 @@ export interface McpEventsPoll {
   readonly hasMore: boolean
   readonly nextPollMs: number | undefined
 }
-
 export interface McpEventError {
   readonly code: number
   readonly message: string
 }
-
 export const MCP_STREAM_SIGNAL = {
   active: "active",
   event: "event",
@@ -111,7 +95,6 @@ export const MCP_STREAM_SIGNAL = {
   error: "error",
   terminated: "terminated"
 } as const
-
 export type McpStreamSignal =
   | {
       readonly kind: typeof MCP_STREAM_SIGNAL.active
@@ -128,7 +111,6 @@ export type McpStreamSignal =
   | { readonly kind: typeof MCP_STREAM_SIGNAL.terminated; readonly error: McpEventError }
 
 const DELIVERIES: ReadonlySet<string> = new Set<McpEventDelivery>(Object.values(MCP_EVENT_DELIVERY))
-
 const isDelivery = (value: string): value is McpEventDelivery => DELIVERIES.has(value)
 
 export const decodeEventsPage = (value: unknown): McpEventsPage | undefined => {
@@ -153,11 +135,16 @@ export const decodeEventsPage = (value: unknown): McpEventsPage | undefined => {
   return { events, nextCursor: page.value.nextCursor }
 }
 
-const occurrenceOf = (value: typeof OccurrenceSchema.Type): McpEventOccurrence => ({
-  eventId: value.eventId,
-  name: value.name,
-  timestamp: value.timestamp,
-  data: value.data
+const occurrenceOf = ({
+  eventId,
+  name,
+  timestamp,
+  data
+}: typeof OccurrenceSchema.Type): McpEventOccurrence => ({
+  eventId,
+  name,
+  timestamp,
+  data
 })
 
 export const decodePollResult = (value: unknown): McpEventsPoll | undefined => {
@@ -179,36 +166,26 @@ export const decodeStreamSignal = (
   if (!isEventNotification(method)) return undefined
   switch (method) {
     case EVENT_NOTIFICATIONS.active: {
-      const position = Schema.decodeUnknownOption(PositionSchema)(params)
-      return Option.isNone(position)
+      const p = Option.getOrUndefined(Schema.decodeUnknownOption(PositionSchema)(params))
+      return p === undefined
         ? undefined
-        : {
-            kind: "active",
-            cursor: cursorOf(position.value.cursor),
-            truncated: position.value.truncated === true
-          }
+        : { kind: "active", cursor: cursorOf(p.cursor), truncated: p.truncated === true }
     }
     case EVENT_NOTIFICATIONS.event: {
-      const occurrence = Schema.decodeUnknownOption(OccurrenceSchema)(params)
-      return Option.isNone(occurrence)
+      const o = Option.getOrUndefined(Schema.decodeUnknownOption(OccurrenceSchema)(params))
+      return o === undefined
         ? undefined
-        : {
-            kind: "event",
-            occurrence: occurrenceOf(occurrence.value),
-            cursor: cursorOf(occurrence.value.cursor)
-          }
+        : { kind: "event", occurrence: occurrenceOf(o), cursor: cursorOf(o.cursor) }
     }
     case EVENT_NOTIFICATIONS.heartbeat: {
-      const position = Schema.decodeUnknownOption(PositionSchema)(params)
-      return Option.isNone(position)
-        ? undefined
-        : { kind: "heartbeat", cursor: cursorOf(position.value.cursor) }
+      const p = Option.getOrUndefined(Schema.decodeUnknownOption(PositionSchema)(params))
+      return p === undefined ? undefined : { kind: "heartbeat", cursor: cursorOf(p.cursor) }
     }
     case EVENT_NOTIFICATIONS.error:
     case EVENT_NOTIFICATIONS.terminated: {
-      const failure = Schema.decodeUnknownOption(EventErrorSchema)(params)
-      if (Option.isNone(failure)) return undefined
-      const error = { code: failure.value.error.code, message: failure.value.error.message }
+      const f = Option.getOrUndefined(Schema.decodeUnknownOption(EventErrorSchema)(params))
+      if (f === undefined) return undefined
+      const error = { code: f.error.code, message: f.error.message }
       return method === EVENT_NOTIFICATIONS.error
         ? { kind: "error", error }
         : { kind: "terminated", error }
@@ -226,18 +203,15 @@ export const subscriptionIdOf = (params: unknown): string | number | undefined =
 
 export const statelessParams = (
   params: Readonly<Record<string, unknown>>
-): Record<string, unknown> => {
-  const meta = params["_meta"]
-  return {
-    ...params,
-    _meta: {
-      ...(Predicate.isObject(meta) ? meta : {}),
-      [PROTOCOL_VERSION_META]: EVENTS_PROTOCOL_VERSION,
-      [CLIENT_INFO_META]: { name: "arden", version: "0.1.0" },
-      [CLIENT_CAPABILITIES_META]: { extensions: { [EVENTS_EXTENSION]: {} } }
-    }
+): Record<string, unknown> => ({
+  ...params,
+  _meta: {
+    ...(Predicate.isObject(params["_meta"]) ? params["_meta"] : {}),
+    [PROTOCOL_VERSION_META]: EVENTS_PROTOCOL_VERSION,
+    [CLIENT_INFO_META]: { name: "arden", version: "0.1.0" },
+    [CLIENT_CAPABILITIES_META]: { extensions: { [EVENTS_EXTENSION]: {} } }
   }
-}
+})
 
 export const isStatelessParams = (params: unknown): boolean =>
   Predicate.isObject(params) &&
@@ -258,9 +232,9 @@ export const statelessDiscovery = (
   if (!Array.isArray(versions) || !versions.includes(EVENTS_PROTOCOL_VERSION)) return undefined
   const capabilities = Predicate.isObject(result["capabilities"]) ? result["capabilities"] : {}
   const extensions = capabilities["extensions"]
-  const meta = result["_meta"]
-  const serverInfo = Predicate.isObject(meta) ? meta[SERVER_INFO_META] : undefined
-  const instructions = result["instructions"]
+  const serverInfo = Predicate.isObject(result["_meta"])
+    ? result["_meta"][SERVER_INFO_META]
+    : undefined
   return {
     initialize: {
       protocolVersion: requestedVersion,
@@ -271,7 +245,9 @@ export const statelessDiscovery = (
         typeof serverInfo["version"] === "string"
           ? serverInfo
           : { name: "mcp", version: "0" },
-      ...(typeof instructions === "string" ? { instructions } : {})
+      ...(typeof result["instructions"] === "string"
+        ? { instructions: result["instructions"] }
+        : {})
     },
     events: Predicate.isObject(extensions) && Predicate.isObject(extensions[EVENTS_EXTENSION])
   }

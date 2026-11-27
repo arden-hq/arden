@@ -3,20 +3,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 
-import {
-  closeMcpClient,
-  connectMcpClient,
-  makeMcpClient,
-  McpTimeoutError
-} from "../src/mcp/client.js"
+import { closeMcpClient, connectMcpClient, makeMcpClient } from "../src/mcp/client.js"
 import {
   classifyMcpStartFailure,
   McpStartFailure,
+  McpTimeoutError,
   type McpFailureReason
-} from "../src/mcp/failure.js"
-import { prepareMcpStdioLaunch } from "../src/mcp/launch.js"
-import { nextConnectRetryMs } from "../src/mcp/retry.js"
-import { McpStdioTransport } from "../src/mcp/transport.js"
+} from "../src/mcp/errors.js"
+import { nextConnectRetryMs } from "../src/mcp/runtime.js"
+import { McpStdioTransport, prepareMcpStdioLaunch } from "../src/mcp/transport.js"
 
 const folders: Array<string> = []
 afterEach(async () => {

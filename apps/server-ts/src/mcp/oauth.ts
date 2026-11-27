@@ -1,26 +1,22 @@
-import { after, type Timer } from "@arden-hq/std/timer"
 import { mcpOAuthRedirectUri } from "@arden-hq/protocol/mcp"
+import { after, type Timer } from "@arden-hq/std/timer"
+import { serverUrlIssue, type ServerUrlIssue } from "@arden-hq/std/url"
 import type {
   AuthResult,
   OAuthClientProvider,
   OAuthDiscoveryState
 } from "@modelcontextprotocol/sdk/client/auth.js"
-import type {
-  AuthorizationServerMetadata,
-  OAuthClientInformationMixed,
-  OAuthClientMetadata,
-  OAuthProtectedResourceMetadata,
-  OAuthTokens
-} from "@modelcontextprotocol/sdk/shared/auth.js"
 import {
   OAuthClientInformationFullSchema,
   OAuthMetadataSchema,
   OAuthProtectedResourceMetadataSchema,
+  OAuthTokensSchema,
   OpenIdProviderDiscoveryMetadataSchema,
-  OAuthTokensSchema
+  type OAuthClientInformationMixed,
+  type OAuthClientMetadata,
+  type OAuthTokens
 } from "@modelcontextprotocol/sdk/shared/auth.js"
-import { serverUrlIssue, type ServerUrlIssue } from "@arden-hq/std/url"
-import { Effect, Schema } from "effect"
+import { Schema, type SchemaAST } from "effect"
 import { randomBytes } from "node:crypto"
 
 import {
@@ -29,8 +25,9 @@ import {
   type LoopbackListener,
   type LoopbackReply
 } from "../connections/loopback-callback.js"
-import { KeyedSerialQueue } from "./serial.js"
+import { currentMillis } from "../runtime/clock.js"
 import type { McpStaticOAuthMetadata } from "./presets.js"
+import { KeyedSerialQueue } from "./serial.js"
 import {
   clearMcpOAuthCredentials,
   readMcpOAuthCredentials,
@@ -40,70 +37,16 @@ import {
   type McpOAuthVault,
   type McpOAuthVaultTarget
 } from "./vault.js"
-import { currentMillis } from "../runtime/clock.js"
 
-const MCP_OAUTH_CALLBACK_PORT = Number(new URL(mcpOAuthRedirectUri).port)
-const MCP_OAUTH_CALLBACK_PATH = new URL(mcpOAuthRedirectUri).pathname
+const MCP_OAUTH_URL = new URL(mcpOAuthRedirectUri)
+const MCP_OAUTH_CALLBACK_PORT = Number(MCP_OAUTH_URL.port)
+const MCP_OAUTH_CALLBACK_PATH = MCP_OAUTH_URL.pathname
 const MCP_OAUTH_REDIRECT_URL = loopbackRedirectUri(MCP_OAUTH_CALLBACK_PORT, MCP_OAUTH_CALLBACK_PATH)
-
 const CALLBACK_TIMEOUT_MS = 5 * 60_000
 const JsonRecordSchema = Schema.Record(Schema.String, Schema.Json)
+const decodeJsonRecord = Schema.decodeUnknownSync(JsonRecordSchema)
+const STRICT: SchemaAST.ParseOptions = { onExcessProperty: "error" }
 const TOKEN_ISSUER_KEY = "_arden_issuer"
-
-const toJsonRecord = (value: unknown): Promise<Record<string, Schema.Json>> =>
-  Effect.runPromise(
-    Schema.decodeUnknownEffect(JsonRecordSchema)(value, {
-      onExcessProperty: "error"
-    })
-  )
-
-const without = (
-  credentials: McpOAuthCredentials,
-  field: keyof McpOAuthCredentials
-): McpOAuthCredentials => {
-  const next = { ...credentials }
-  delete next[field]
-  return next
-}
-
-const authorizationMetadata = (value: unknown): AuthorizationServerMetadata | undefined => {
-  const oauth = OAuthMetadataSchema.safeParse(value)
-  if (oauth.success) return oauth.data
-  const openId = OpenIdProviderDiscoveryMetadataSchema.safeParse(value)
-  return openId.success ? openId.data : undefined
-}
-
-const protectedResourceMetadata = (value: unknown): OAuthProtectedResourceMetadata | undefined => {
-  const parsed = OAuthProtectedResourceMetadataSchema.safeParse(value)
-  return parsed.success ? parsed.data : undefined
-}
-
-const discoveryState = (value: unknown): OAuthDiscoveryState | undefined => {
-  if (!Schema.is(JsonRecordSchema)(value) || typeof value.authorizationServerUrl !== "string") {
-    return undefined
-  }
-  const metadata =
-    value.authorizationServerMetadata === undefined
-      ? undefined
-      : authorizationMetadata(value.authorizationServerMetadata)
-  const resource =
-    value.resourceMetadata === undefined
-      ? undefined
-      : protectedResourceMetadata(value.resourceMetadata)
-  if (value.authorizationServerMetadata !== undefined && metadata === undefined) return undefined
-  if (value.resourceMetadata !== undefined && resource === undefined) return undefined
-  if (value.resourceMetadataUrl !== undefined && typeof value.resourceMetadataUrl !== "string") {
-    return undefined
-  }
-  return {
-    authorizationServerUrl: value.authorizationServerUrl,
-    ...(value.resourceMetadataUrl === undefined
-      ? {}
-      : { resourceMetadataUrl: value.resourceMetadataUrl }),
-    ...(resource === undefined ? {} : { resourceMetadata: resource }),
-    ...(metadata === undefined ? {} : { authorizationServerMetadata: metadata })
-  }
-}
 
 const SECURE_URL_ISSUE: Record<ServerUrlIssue, string> = {
   invalid: "must be an absolute URL",
@@ -118,25 +61,61 @@ const secureUrl = (value: string, label: string): URL => {
   return new URL(value)
 }
 
+const discoveryState = (value: unknown): OAuthDiscoveryState | undefined => {
+  if (!Schema.is(JsonRecordSchema)(value) || typeof value.authorizationServerUrl !== "string")
+    return undefined
+  const oauth =
+    value.authorizationServerMetadata === undefined
+      ? undefined
+      : OAuthMetadataSchema.safeParse(value.authorizationServerMetadata)
+  const openId =
+    oauth?.success === false
+      ? OpenIdProviderDiscoveryMetadataSchema.safeParse(value.authorizationServerMetadata)
+      : undefined
+  let metadata: OAuthDiscoveryState["authorizationServerMetadata"]
+  if (oauth?.success) metadata = oauth.data
+  else if (openId?.success) metadata = openId.data
+  const parsedResource =
+    value.resourceMetadata === undefined
+      ? undefined
+      : OAuthProtectedResourceMetadataSchema.safeParse(value.resourceMetadata)
+  const resource = parsedResource?.success ? parsedResource.data : undefined
+  if (
+    (value.authorizationServerMetadata !== undefined && metadata === undefined) ||
+    (value.resourceMetadata !== undefined && resource === undefined) ||
+    (value.resourceMetadataUrl !== undefined && typeof value.resourceMetadataUrl !== "string")
+  )
+    return undefined
+  return {
+    authorizationServerUrl: value.authorizationServerUrl,
+    ...(value.resourceMetadataUrl === undefined
+      ? {}
+      : { resourceMetadataUrl: value.resourceMetadataUrl }),
+    ...(resource === undefined ? {} : { resourceMetadata: resource }),
+    ...(metadata === undefined ? {} : { authorizationServerMetadata: metadata })
+  }
+}
+
 const validateDiscoveryState = (state: OAuthDiscoveryState): string => {
-  secureUrl(state.authorizationServerUrl, "MCP OAuth authorization server")
-  if (state.resourceMetadataUrl !== undefined) {
-    secureUrl(state.resourceMetadataUrl, "MCP OAuth resource metadata")
-  }
-  for (const server of state.resourceMetadata?.authorization_servers ?? []) {
-    secureUrl(server, "MCP OAuth advertised authorization server")
-  }
+  for (const [u, label] of [
+    [state.authorizationServerUrl, "MCP OAuth authorization server"],
+    [state.resourceMetadataUrl, "MCP OAuth resource metadata"],
+    ...(state.resourceMetadata?.authorization_servers ?? []).map(
+      (s) => [s, "MCP OAuth advertised authorization server"] as const
+    )
+  ] as const)
+    if (u !== undefined) secureUrl(u, label)
   const metadata = state.authorizationServerMetadata
   if (metadata === undefined) throw new Error("MCP OAuth discovery did not provide an issuer")
   const issuer = secureUrl(metadata.issuer, "MCP OAuth issuer")
-  secureUrl(metadata.authorization_endpoint, "MCP OAuth authorization endpoint")
-  secureUrl(metadata.token_endpoint, "MCP OAuth token endpoint")
-  if (metadata.registration_endpoint !== undefined) {
-    secureUrl(metadata.registration_endpoint, "MCP OAuth registration endpoint")
-  }
-  if (metadata.issuer !== state.authorizationServerUrl) {
+  for (const [u, label] of [
+    [metadata.authorization_endpoint, "MCP OAuth authorization endpoint"],
+    [metadata.token_endpoint, "MCP OAuth token endpoint"],
+    [metadata.registration_endpoint, "MCP OAuth registration endpoint"]
+  ] as const)
+    if (u !== undefined) secureUrl(u, label)
+  if (metadata.issuer !== state.authorizationServerUrl)
     throw new Error("MCP OAuth issuer does not match the discovered authorization server")
-  }
   return issuer.toString()
 }
 
@@ -150,38 +129,13 @@ const storedIssuer = (credentials: McpOAuthCredentials): string | undefined => {
   }
 }
 
-const AUTH_RESULT = { authorized: "AUTHORIZED", redirect: "REDIRECT" } as const satisfies Record<
-  string,
-  AuthResult
->
+export const isAuthorized = (result: AuthResult): result is "AUTHORIZED" => result === "AUTHORIZED"
 
-export const isAuthorized = (result: AuthResult): result is typeof AUTH_RESULT.authorized =>
-  result === AUTH_RESULT.authorized
-
-const INVALIDATION_SCOPE = {
-  all: "all",
-  client: "client",
-  tokens: "tokens",
-  verifier: "verifier",
-  discovery: "discovery"
-} as const
-
-type InvalidationScope = (typeof INVALIDATION_SCOPE)[keyof typeof INVALIDATION_SCOPE]
-
-const CREDENTIAL_FIELD: Record<
-  Exclude<InvalidationScope, typeof INVALIDATION_SCOPE.all | typeof INVALIDATION_SCOPE.verifier>,
-  keyof McpOAuthCredentials
-> = {
+const CREDENTIAL_FIELD: Record<"client" | "tokens" | "discovery", keyof McpOAuthCredentials> = {
   client: "client_information",
   tokens: "tokens",
   discovery: "discovery"
 }
-
-const CREDENTIAL_STATE = { persistent: "persistent", pending: "pending" } as const
-
-type CredentialState =
-  | { readonly kind: typeof CREDENTIAL_STATE.persistent }
-  | { readonly kind: typeof CREDENTIAL_STATE.pending; readonly credentials: McpOAuthCredentials }
 
 export interface McpOAuthProviderOptions {
   readonly target: McpOAuthVaultTarget
@@ -194,10 +148,9 @@ export interface McpOAuthProviderOptions {
 
 export class McpOAuthProvider implements OAuthClientProvider {
   readonly redirectUrl = MCP_OAUTH_REDIRECT_URL
-
   private codeVerifierValue: string | undefined
   private stateValue: string | undefined
-  private credentialState: CredentialState = { kind: "persistent" }
+  private pendingCredentials: McpOAuthCredentials | undefined
 
   constructor(private readonly options: McpOAuthProviderOptions) {}
 
@@ -213,15 +166,11 @@ export class McpOAuthProvider implements OAuthClientProvider {
     }
   }
 
-  private readStored(): Promise<McpOAuthCredentials> {
-    return readMcpOAuthCredentials(this.options.vault, this.options.target)
-  }
-
   private read(): Promise<McpOAuthCredentials> {
-    if (this.credentialState.kind === CREDENTIAL_STATE.pending) {
-      return Promise.resolve(this.credentialState.credentials)
-    }
-    return this.options.credentials.run(this.options.target.credentialKey, () => this.readStored())
+    if (this.pendingCredentials !== undefined) return Promise.resolve(this.pendingCredentials)
+    return this.options.credentials.run(this.options.target.credentialKey, () =>
+      readMcpOAuthCredentials(this.options.vault, this.options.target)
+    )
   }
 
   private async mutate(
@@ -229,21 +178,22 @@ export class McpOAuthProvider implements OAuthClientProvider {
       credentials: McpOAuthCredentials
     ) => McpOAuthCredentials | Promise<McpOAuthCredentials>
   ): Promise<void> {
-    if (this.credentialState.kind === CREDENTIAL_STATE.pending) {
-      this.credentialState = {
-        kind: "pending",
-        credentials: await operation(this.credentialState.credentials)
-      }
+    if (this.pendingCredentials !== undefined) {
+      this.pendingCredentials = await operation(this.pendingCredentials)
       return
     }
     await this.options.credentials.run(this.options.target.credentialKey, async () => {
-      const next = await operation(await this.readStored())
-      await writeMcpOAuthCredentials(this.options.vault, this.options.target, next)
+      const current = await readMcpOAuthCredentials(this.options.vault, this.options.target)
+      await writeMcpOAuthCredentials(
+        this.options.vault,
+        this.options.target,
+        await operation(current)
+      )
     })
   }
 
   async state(): Promise<string> {
-    if (this.stateValue === undefined) this.stateValue = randomBytes(32).toString("hex")
+    this.stateValue ??= randomBytes(32).toString("hex")
     return this.stateValue
   }
 
@@ -254,51 +204,45 @@ export class McpOAuthProvider implements OAuthClientProvider {
         clientIdReference: staticOAuth.clientIdReference,
         clientSecretReference: staticOAuth.clientSecretReference
       })
-      const information = {
+      return {
         client_id: client.clientId,
         client_secret: client.clientSecret,
         issuer: secureUrl(staticOAuth.expectedIssuer, "MCP OAuth expected issuer").toString(),
         token_endpoint_auth_method: "client_secret_post" as const
       }
-      return information
     }
     const stored = (await this.read()).client_information
-    if (stored === undefined) return undefined
-    const parsed = OAuthClientInformationFullSchema.safeParse(stored)
-    return parsed.success && parsed.data.issuer !== undefined ? parsed.data : undefined
+    const parsed =
+      stored === undefined ? undefined : OAuthClientInformationFullSchema.safeParse(stored)
+    return parsed?.success && parsed.data.issuer !== undefined ? parsed.data : undefined
   }
 
   async saveClientInformation(clientInformation: OAuthClientInformationMixed): Promise<void> {
-    if (this.options.staticOAuth !== undefined) {
+    if (this.options.staticOAuth !== undefined)
       throw new Error("Static MCP OAuth clients cannot be replaced by dynamic registration")
-    }
-    const client = await toJsonRecord(clientInformation)
+    const client = decodeJsonRecord(clientInformation, STRICT)
     await this.mutate((credentials) => ({ ...credentials, client_information: client }))
   }
 
   async tokens(): Promise<OAuthTokens | undefined> {
     const credentials = await this.read()
-    const stored = credentials.tokens
-    if (stored === undefined) return undefined
-    const value = { ...stored }
+    if (credentials.tokens === undefined) return undefined
+    const value = { ...credentials.tokens }
     const expiresAt = value._arden_expires_at
     const boundIssuer = value[TOKEN_ISSUER_KEY]
-    const refreshToken = value.refresh_token
     const expectedIssuer = this.options.staticOAuth?.expectedIssuer
     delete value._arden_expires_at
     delete value[TOKEN_ISSUER_KEY]
     if (
-      typeof refreshToken === "string" &&
+      typeof value.refresh_token === "string" &&
       (typeof boundIssuer !== "string" ||
         boundIssuer !== storedIssuer(credentials) ||
         (expectedIssuer !== undefined &&
           boundIssuer !== secureUrl(expectedIssuer, "MCP OAuth expected issuer").toString()))
-    ) {
+    )
       return undefined
-    }
-    if (typeof expiresAt === "number") {
+    if (typeof expiresAt === "number")
       value.expires_in = Math.max(0, Math.floor(expiresAt - currentMillis() / 1_000))
-    }
     const parsed = OAuthTokensSchema.safeParse({
       ...value,
       ...(typeof boundIssuer === "string" ? { issuer: boundIssuer } : {})
@@ -307,15 +251,15 @@ export class McpOAuthProvider implements OAuthClientProvider {
   }
 
   async saveTokens(tokens: OAuthTokens): Promise<void> {
-    const stored = await toJsonRecord(tokens)
-    if (typeof tokens.expires_in === "number") {
+    const stored: Record<string, Schema.Json> = { ...decodeJsonRecord(tokens, STRICT) }
+    if (typeof tokens.expires_in === "number")
       stored._arden_expires_at = currentMillis() / 1_000 + tokens.expires_in
-    }
     await this.mutate((credentials) => {
-      const previousRefreshToken = credentials.tokens?.refresh_token
-      if (tokens.refresh_token === undefined && typeof previousRefreshToken === "string") {
-        stored.refresh_token = previousRefreshToken
-      }
+      if (
+        tokens.refresh_token === undefined &&
+        typeof credentials.tokens?.refresh_token === "string"
+      )
+        stored.refresh_token = credentials.tokens.refresh_token
       if (typeof stored.refresh_token === "string") {
         const issuer = storedIssuer(credentials)
         if (issuer === undefined) throw new Error("MCP OAuth refresh token has no bound issuer")
@@ -327,39 +271,29 @@ export class McpOAuthProvider implements OAuthClientProvider {
 
   async prepareInteractiveAuthorization(): Promise<void> {
     const credentials = await this.read()
-    const parsedClient =
+    const parsed =
       credentials.client_information === undefined
         ? undefined
         : OAuthClientInformationFullSchema.safeParse(credentials.client_information)
-    const redirectUris =
-      parsedClient?.success === true ? parsedClient.data.redirect_uris.map(String) : []
-    this.credentialState = {
-      kind: "pending",
-      credentials: {
-        ...(this.options.staticOAuth === undefined &&
-        parsedClient?.success === true &&
-        parsedClient.data.issuer !== undefined &&
-        redirectUris.includes(MCP_OAUTH_REDIRECT_URL)
-          ? { client_information: credentials.client_information }
-          : {}),
-        ...(credentials.discovery === undefined ? {} : { discovery: credentials.discovery })
-      }
+    const keepClient =
+      this.options.staticOAuth === undefined &&
+      parsed?.success === true &&
+      parsed.data.issuer !== undefined &&
+      parsed.data.redirect_uris.map(String).includes(MCP_OAUTH_REDIRECT_URL)
+    this.pendingCredentials = {
+      ...(keepClient ? { client_information: credentials.client_information } : {}),
+      ...(credentials.discovery === undefined ? {} : { discovery: credentials.discovery })
     }
   }
 
   async commitInteractiveAuthorization(): Promise<void> {
-    if (
-      this.credentialState.kind !== CREDENTIAL_STATE.pending ||
-      this.credentialState.credentials.tokens === undefined
-    ) {
-      throw new Error("MCP OAuth authorization did not return tokens")
-    }
-    const next = this.credentialState.credentials
+    const next = this.pendingCredentials
+    if (next?.tokens === undefined) throw new Error("MCP OAuth authorization did not return tokens")
     await this.options.beforeIdentityReplacement()
     await this.options.credentials.run(this.options.target.credentialKey, () =>
       writeMcpOAuthCredentials(this.options.vault, this.options.target, next)
     )
-    this.credentialState = { kind: "persistent" }
+    this.pendingCredentials = undefined
   }
 
   redirectToAuthorization(authorizationUrl: URL): void {
@@ -375,11 +309,12 @@ export class McpOAuthProvider implements OAuthClientProvider {
     return this.codeVerifierValue
   }
 
-  async invalidateCredentials(scope: InvalidationScope): Promise<void> {
-    if (scope === INVALIDATION_SCOPE.all) {
-      if (this.credentialState.kind === CREDENTIAL_STATE.pending) {
-        this.credentialState = { kind: "pending", credentials: {} }
-      } else {
+  async invalidateCredentials(
+    scope: "all" | "client" | "tokens" | "verifier" | "discovery"
+  ): Promise<void> {
+    if (scope === "all") {
+      if (this.pendingCredentials !== undefined) this.pendingCredentials = {}
+      else {
         await this.options.credentials.run(this.options.target.credentialKey, () =>
           clearMcpOAuthCredentials(this.options.vault, this.options.target)
         )
@@ -388,12 +323,16 @@ export class McpOAuthProvider implements OAuthClientProvider {
       this.stateValue = undefined
       return
     }
-    if (scope === INVALIDATION_SCOPE.verifier) {
+    if (scope === "verifier") {
       this.codeVerifierValue = undefined
       return
     }
-    if (scope === INVALIDATION_SCOPE.client && this.options.staticOAuth !== undefined) return
-    await this.mutate((credentials) => without(credentials, CREDENTIAL_FIELD[scope]))
+    if (scope === "client" && this.options.staticOAuth !== undefined) return
+    await this.mutate((credentials) => {
+      const next = { ...credentials }
+      delete next[CREDENTIAL_FIELD[scope]]
+      return next
+    })
   }
 
   private validateDiscoveryState(state: OAuthDiscoveryState): void {
@@ -402,23 +341,27 @@ export class McpOAuthProvider implements OAuthClientProvider {
     if (
       expected !== undefined &&
       issuer !== secureUrl(expected, "MCP OAuth expected issuer").toString()
-    ) {
+    )
       throw new Error("MCP OAuth issuer does not match the configured preset")
-    }
   }
 
   async saveDiscoveryState(state: OAuthDiscoveryState): Promise<void> {
     this.validateDiscoveryState(state)
-    const discovery = await toJsonRecord({
-      authorizationServerUrl: state.authorizationServerUrl,
-      ...(state.resourceMetadataUrl === undefined
-        ? {}
-        : { resourceMetadataUrl: state.resourceMetadataUrl }),
-      ...(state.resourceMetadata === undefined ? {} : { resourceMetadata: state.resourceMetadata }),
-      ...(state.authorizationServerMetadata === undefined
-        ? {}
-        : { authorizationServerMetadata: state.authorizationServerMetadata })
-    })
+    const discovery = decodeJsonRecord(
+      {
+        authorizationServerUrl: state.authorizationServerUrl,
+        ...(state.resourceMetadataUrl === undefined
+          ? {}
+          : { resourceMetadataUrl: state.resourceMetadataUrl }),
+        ...(state.resourceMetadata === undefined
+          ? {}
+          : { resourceMetadata: state.resourceMetadata }),
+        ...(state.authorizationServerMetadata === undefined
+          ? {}
+          : { authorizationServerMetadata: state.authorizationServerMetadata })
+      },
+      STRICT
+    )
     await this.mutate((credentials) => ({ ...credentials, discovery }))
   }
 
@@ -441,10 +384,11 @@ interface PendingCallback {
   readonly timeout: Timer
 }
 
-const callbackPage = (title: string, detail: string): string => `<!doctype html>
-<html><head><meta charset="utf-8"><title>${title}</title></head>
-<body style="font-family:system-ui;padding:3rem;background:#171717;color:#f5f5f5">
-<h1>${title}</h1><p>${detail}</p></body></html>`
+const callbackPage = (status: number, title: string, detail: string): LoopbackReply => ({
+  status,
+  type: "html",
+  body: `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body style="font-family:system-ui;padding:3rem;background:#171717;color:#f5f5f5"><h1>${title}</h1><p>${detail}</p></body></html>`
+})
 
 export class McpOAuthCallbacks {
   private listener: LoopbackListener | undefined
@@ -453,51 +397,45 @@ export class McpOAuthCallbacks {
 
   async start(): Promise<void> {
     if (this.listener !== undefined) return
-    if (this.startPromise !== undefined) return this.startPromise
-    const startPromise = this.listen()
-    this.startPromise = startPromise
+    const run = (this.startPromise ??= this.listen())
     try {
-      await startPromise
+      await run
     } finally {
-      if (this.startPromise === startPromise) this.startPromise = undefined
+      if (this.startPromise === run) this.startPromise = undefined
     }
   }
 
   private async listen(): Promise<void> {
-    const page = (status: number, title: string, detail: string): LoopbackReply => ({
-      status,
-      type: "html",
-      body: callbackPage(title, detail)
-    })
     let listener: LoopbackListener | undefined = undefined
     listener = await listenLoopback({
       port: MCP_OAUTH_CALLBACK_PORT,
       path: MCP_OAUTH_CALLBACK_PATH,
       respond: ({ params }) => {
         const state = params.get("state")
-        const code = params.get("code")
-        const oauthError = params.get("error")
         const pending = state === null ? undefined : this.pending.get(state)
-        if (state === null || pending === undefined) {
-          return page(400, "Connection failed", "The authorization request expired.")
-        }
+        if (state === null || pending === undefined)
+          return callbackPage(400, "Connection failed", "The authorization request expired.")
         pending.timeout.cancel()
         this.pending.delete(state)
-        if (oauthError !== null || code === null) {
+        const code = params.get("code")
+        if (params.get("error") !== null || code === null) {
           void pending.fail().catch(() => undefined)
-          return page(400, "Connection failed", "The provider did not authorize Arden.")
+          return callbackPage(400, "Connection failed", "The provider did not authorize Arden.")
         }
         void pending.complete(code).catch(() => undefined)
-        return page(200, "Authorization received", "You can close this tab and return to Arden.")
+        return callbackPage(
+          200,
+          "Authorization received",
+          "You can close this tab and return to Arden."
+        )
       },
       onError: () => {
         if (this.listener === listener) this.listener = undefined
-        const pending = [...this.pending.values()]
-        this.pending.clear()
-        for (const callback of pending) {
-          callback.timeout.cancel()
-          void callback.fail().catch(() => undefined)
+        for (const cb of [...this.pending.values()]) {
+          cb.timeout.cancel()
+          void cb.fail().catch(() => undefined)
         }
+        this.pending.clear()
       }
     })
     this.listener = listener
@@ -509,8 +447,7 @@ export class McpOAuthCallbacks {
     complete: (code: string) => Promise<void>,
     fail: () => Promise<void>
   ): void {
-    const existing = this.pending.get(state)
-    existing?.timeout.cancel()
+    this.pending.get(state)?.timeout.cancel()
     const timeout = after(CALLBACK_TIMEOUT_MS, () => {
       this.pending.delete(state)
       void fail().catch(() => undefined)

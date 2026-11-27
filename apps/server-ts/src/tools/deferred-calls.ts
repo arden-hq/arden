@@ -1,4 +1,4 @@
-import { ToolExecutionError, failedToolResult } from "@arden-hq/loop"
+import { failedToolResult } from "@arden-hq/loop"
 import { NESTING } from "../persistence/tools/tool-roles.js"
 import { Cause, Context, Effect, Layer, Scope } from "effect"
 import { ServerLifecycle } from "../runtime/lifecycle.js"
@@ -12,12 +12,10 @@ import {
 } from "../persistence/tools/deferred.js"
 import type { ToolExecutionStoreError } from "../persistence/tools/store.js"
 import { ServerToolRegistry } from "./registry.js"
+import { toolRefusal } from "./tool-failure.js"
 
 const FOLLOW_UP_FAILED = failedToolResult(
-  new ToolExecutionError("The approved call could not run.", {
-    preview: "Could not run",
-    retryable: false
-  })
+  toolRefusal("The approved call could not run.", "Could not run")
 )
 
 export const DEFERRED_DECISION = { decided: "decided", not_deferred: "not_deferred" } as const

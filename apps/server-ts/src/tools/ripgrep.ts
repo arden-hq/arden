@@ -1,10 +1,11 @@
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
-import { after } from "@arden-hq/std/timer"
 import { PLATFORM } from "@arden-hq/std/process"
 import { cutText } from "@arden-hq/std/text"
+import { after } from "@arden-hq/std/timer"
+import { Option, Schema } from "effect"
 import { spawn } from "node:child_process"
-import { access } from "node:fs/promises"
 import { constants } from "node:fs"
+import { access } from "node:fs/promises"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -22,22 +23,30 @@ interface RipgrepRun<A> {
   readonly outputBytes: number
 }
 
-export const FIND_ALL_PATTERN = "*"
+interface RipgrepSearchInput {
+  readonly cwd: string
+  readonly query: string
+  readonly fileGlob?: string
+  readonly target: string
+  readonly includeHidden: boolean
+  readonly skip: ReadonlyArray<string>
+  readonly limit: number
+  readonly signal: AbortSignal
+}
 
-const RIPGREP_MATCH_MESSAGE = "match"
+export const FIND_ALL_PATTERN = "*"
 
 export const RIPGREP_REASON = {
   output_limit: "output_limit",
   record_limit: "record_limit",
   timeout: "timeout"
 } as const
-
 type RipgrepReason = (typeof RIPGREP_REASON)[keyof typeof RIPGREP_REASON]
 
 export class RipgrepSearchError extends Error {
   readonly reason: RipgrepReason
 
-  constructor(reason: RipgrepSearchError["reason"], message: string) {
+  constructor(reason: RipgrepReason, message: string) {
     super(message)
     this.name = "RipgrepSearchError"
     this.reason = reason
@@ -60,7 +69,6 @@ export interface RipgrepCountMatch {
 const require = createRequire(import.meta.url)
 const binaryName = process.platform === PLATFORM.windows ? "rg.exe" : "rg"
 const stagedPath = fileURLToPath(new URL(`./bin/${binaryName}`, import.meta.url))
-
 let ripgrepPath: Promise<string> | undefined
 
 const resolveRipgrepPath = (): Promise<string> => {
@@ -87,10 +95,7 @@ const runRipgrep = async <A>(input: {
 }): Promise<RipgrepRun<A>> => {
   const command = await resolveRipgrepPath()
   return new Promise((resolve, reject) => {
-    const child = spawn(command, input.args, {
-      cwd: input.cwd,
-      stdio: ["ignore", "pipe", "pipe"]
-    })
+    const child = spawn(command, input.args, { cwd: input.cwd, stdio: ["ignore", "pipe", "pipe"] })
     const items: A[] = []
     const stderr: Buffer[] = []
     let stderrBytes = 0
@@ -113,17 +118,7 @@ const runRipgrep = async <A>(input: {
       if (settled) return
       settled = true
       cleanup()
-      resolve({
-        items,
-        truncated: intentionallyStopped,
-        partial,
-        outputBytes
-      })
-    }
-    const stop = (): void => {
-      if (intentionallyStopped) return
-      intentionallyStopped = true
-      child.kill("SIGTERM")
+      resolve({ items, truncated: intentionallyStopped, partial, outputBytes })
     }
     const consume = (record: Buffer): void => {
       if (record.byteLength === 0 || items.length >= input.limit) return
@@ -140,7 +135,10 @@ const runRipgrep = async <A>(input: {
       const parsed = input.parse(record)
       if (parsed === undefined) return
       items.push(parsed)
-      if (items.length >= input.limit) stop()
+      if (items.length >= input.limit && !intentionallyStopped) {
+        intentionallyStopped = true
+        child.kill("SIGTERM")
+      }
     }
     const consumePending = (final: boolean): void => {
       while (true) {
@@ -207,12 +205,10 @@ const runRipgrep = async <A>(input: {
   })
 }
 
-const literalGlob = (relative: string): string => relative.replace(/[\\*?[\]{}!]/gu, "\\$&")
-
 const excludeArgs = (skip: ReadonlyArray<string> = []): ReadonlyArray<string> => [
   ...EXCLUDES.flatMap((glob) => ["--glob", glob]),
   ...skip.flatMap((relative) => {
-    const folder = literalGlob(relative)
+    const folder = relative.replace(/[\\*?[\]{}!]/gu, "\\$&")
     return ["--iglob", `!${folder}`, "--iglob", `!${folder}/**`]
   })
 ]
@@ -221,6 +217,24 @@ const matchesGlob = (candidate: string, pattern: string | undefined): boolean =>
   pattern === undefined ||
   path.matchesGlob(candidate, pattern) ||
   path.matchesGlob(path.basename(candidate), pattern)
+
+const cleanPath = (raw: string): string => raw.replace(/^\.\//u, "")
+
+const searchBaseArgs = (
+  input: Omit<RipgrepSearchInput, "cwd" | "limit" | "signal">
+): ReadonlyArray<string> => [
+  "--no-config",
+  "--fixed-strings",
+  "--sort",
+  "path",
+  "--no-messages",
+  ...(input.includeHidden ? ["--hidden"] : []),
+  ...(input.fileGlob === undefined ? [] : ["--glob", input.fileGlob]),
+  ...excludeArgs(input.skip),
+  "--",
+  input.query,
+  input.target
+]
 
 export const ripgrepFind = (input: {
   readonly cwd: string
@@ -247,41 +261,12 @@ export const ripgrepFind = (input: {
     limit: input.limit,
     signal: input.signal,
     parse: (record) => {
-      const candidate = record.toString("utf8").replace(/^\.\//u, "")
+      const candidate = cleanPath(record.toString("utf8"))
       return matchesGlob(candidate, input.pattern) ? candidate : undefined
     }
   })
 
-const searchBaseArgs = (input: {
-  readonly query: string
-  readonly fileGlob?: string
-  readonly target: string
-  readonly includeHidden: boolean
-  readonly skip: ReadonlyArray<string>
-}): ReadonlyArray<string> => [
-  "--no-config",
-  "--fixed-strings",
-  "--sort",
-  "path",
-  "--no-messages",
-  ...(input.includeHidden ? ["--hidden"] : []),
-  ...(input.fileGlob === undefined ? [] : ["--glob", input.fileGlob]),
-  ...excludeArgs(input.skip),
-  "--",
-  input.query,
-  input.target
-]
-
-export const ripgrepSearchFiles = (input: {
-  readonly cwd: string
-  readonly query: string
-  readonly fileGlob?: string
-  readonly target: string
-  readonly includeHidden: boolean
-  readonly skip: ReadonlyArray<string>
-  readonly limit: number
-  readonly signal: AbortSignal
-}): Promise<RipgrepRun<string>> =>
+export const ripgrepSearchFiles = (input: RipgrepSearchInput): Promise<RipgrepRun<string>> =>
   runRipgrep({
     cwd: input.cwd,
     args: ["--files-with-matches", "--null", ...searchBaseArgs(input)],
@@ -289,21 +274,14 @@ export const ripgrepSearchFiles = (input: {
     limit: input.limit,
     signal: input.signal,
     parse: (record) => {
-      const candidate = record.toString("utf8").replace(/^\.\//u, "")
+      const candidate = cleanPath(record.toString("utf8"))
       return matchesGlob(candidate, input.fileGlob) ? candidate : undefined
     }
   })
 
-export const ripgrepSearchCounts = (input: {
-  readonly cwd: string
-  readonly query: string
-  readonly fileGlob?: string
-  readonly target: string
-  readonly includeHidden: boolean
-  readonly skip: ReadonlyArray<string>
-  readonly limit: number
-  readonly signal: AbortSignal
-}): Promise<RipgrepRun<RipgrepCountMatch>> =>
+export const ripgrepSearchCounts = (
+  input: RipgrepSearchInput
+): Promise<RipgrepRun<RipgrepCountMatch>> =>
   runRipgrep({
     cwd: input.cwd,
     args: ["--count-matches", "--null", ...searchBaseArgs(input)],
@@ -315,25 +293,25 @@ export const ripgrepSearchCounts = (input: {
       if (separator < 0) return undefined
       const count = Number(record.subarray(separator + 1).toString("utf8"))
       if (!Number.isSafeInteger(count) || count < 1) return undefined
-      const candidate = record.subarray(0, separator).toString("utf8").replace(/^\.\//u, "")
-      if (!matchesGlob(candidate, input.fileGlob)) return undefined
-      return {
-        path: candidate,
-        count
-      }
+      const candidate = cleanPath(record.subarray(0, separator).toString("utf8"))
+      return matchesGlob(candidate, input.fileGlob) ? { path: candidate, count } : undefined
     }
   })
 
-export const ripgrepSearchContent = (input: {
-  readonly cwd: string
-  readonly query: string
-  readonly fileGlob?: string
-  readonly target: string
-  readonly includeHidden: boolean
-  readonly skip: ReadonlyArray<string>
-  readonly limit: number
-  readonly signal: AbortSignal
-}): Promise<RipgrepRun<RipgrepContentMatch>> =>
+const RipgrepMatchRecordSchema = Schema.Struct({
+  type: Schema.Literal("match"),
+  data: Schema.Struct({
+    path: Schema.Struct({ text: Schema.String }),
+    lines: Schema.Struct({ text: Schema.String }),
+    line_number: Schema.Number,
+    submatches: Schema.optionalKey(Schema.Array(Schema.Struct({ start: Schema.Number })))
+  })
+})
+const decodeMatchRecord = Schema.decodeUnknownOption(RipgrepMatchRecordSchema)
+
+export const ripgrepSearchContent = (
+  input: RipgrepSearchInput
+): Promise<RipgrepRun<RipgrepContentMatch>> =>
   runRipgrep({
     cwd: input.cwd,
     args: ["--json", "--max-columns", "4096", "--max-columns-preview", ...searchBaseArgs(input)],
@@ -341,59 +319,16 @@ export const ripgrepSearchContent = (input: {
     limit: input.limit,
     signal: input.signal,
     parse: (record) => {
-      const value = parseJsonTextOrUndefined(record.toString("utf8"))
-      if (
-        value === null ||
-        typeof value !== "object" ||
-        !("type" in value) ||
-        value.type !== RIPGREP_MATCH_MESSAGE
-      ) {
-        return undefined
-      }
-      const data =
-        "data" in value && value.data !== null && typeof value.data === "object"
-          ? value.data
-          : undefined
-      if (data === undefined) return undefined
-      const path =
-        "path" in data &&
-        data.path !== null &&
-        typeof data.path === "object" &&
-        "text" in data.path &&
-        typeof data.path.text === "string"
-          ? data.path.text
-          : undefined
-      const text =
-        "lines" in data &&
-        data.lines !== null &&
-        typeof data.lines === "object" &&
-        "text" in data.lines &&
-        typeof data.lines.text === "string"
-          ? data.lines.text.replace(/\r?\n$/u, "")
-          : undefined
-      const line =
-        "line_number" in data && typeof data.line_number === "number" ? data.line_number : undefined
-      const submatches =
-        "submatches" in data && Array.isArray(data.submatches) ? data.submatches : []
-      const first = submatches[0]
-      const column =
-        first !== null &&
-        typeof first === "object" &&
-        "start" in first &&
-        typeof first.start === "number"
-          ? first.start + 1
-          : 1
-      if (
-        path === undefined ||
-        text === undefined ||
-        line === undefined ||
-        !matchesGlob(path.replace(/^\.\//u, ""), input.fileGlob)
-      )
-        return undefined
+      const decoded = decodeMatchRecord(parseJsonTextOrUndefined(record.toString("utf8")))
+      if (Option.isNone(decoded)) return undefined
+      const { data } = decoded.value
+      const candidate = cleanPath(data.path.text)
+      if (!matchesGlob(candidate, input.fileGlob)) return undefined
+      const text = data.lines.text.replace(/\r?\n$/u, "")
       return {
-        path: path.replace(/^\.\//u, ""),
-        line,
-        column,
+        path: candidate,
+        line: data.line_number,
+        column: (data.submatches?.[0]?.start ?? 0) + 1,
         text: cutText(text, 4_096),
         textTruncated: text.length > 4_096
       }

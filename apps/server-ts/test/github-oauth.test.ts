@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { createHash } from "node:crypto"
-import { makeGitHubOAuth } from "../src/mcp/github-oauth.js"
+import { makeGitHubOAuth } from "../src/mcp/service.js"
 import { makeGitHubConnection } from "../src/mcp/github-connection.js"
 import type { McpOAuthCallbacks } from "../src/mcp/oauth.js"
 import { KeyedSerialQueue } from "../src/mcp/serial.js"

@@ -1,22 +1,22 @@
 import { PATH_SEGMENT, type ManagedFileRepositoryShape } from "@arden-hq/revisions/effect"
-import { createPage, movePage, updatePage } from "./commit.js"
-import { type WikiWrite } from "./commit-write-types.js"
-import { ownerInApp, type WikiCommitIdentity } from "./origin.js"
 import { WIKI_PAGE_LIFECYCLE, type WikiRenamePlan } from "@arden-hq/protocol/wiki"
 import { Effect } from "effect"
 import { posix } from "node:path"
 
 import type { WikiLocationAuthority } from "./authority.js"
-import { mapRevisionError, wikiError, type WikiError } from "./errors.js"
-import { pageWikiLinks, rewriteWikiLinkTargets } from "./links.js"
+import { createPage, movePage, updatePage } from "./commit-write-types.js"
+import { mapRev, wikiError, type WikiError } from "./errors.js"
+import { ownerInApp, type WikiCommitIdentity } from "./origin.js"
 import { pageIn, writerOf, type WikiChanges, type WikiPlan } from "./page-change.js"
 import {
   formatRedirectPage,
   isReadme,
   namesTakenAt,
-  takesName,
-  parseWikiPage,
-  reviseWikiPage
+  pageWikiLinks,
+  parseValidPage,
+  reviseWikiPage,
+  rewriteWikiLinkTargets,
+  takesName
 } from "./page.js"
 import {
   nameTakenBy,
@@ -46,63 +46,11 @@ export interface WikiRenameMethods {
 const linkTarget = (path: string, keepExtension: boolean): string => {
   if (keepExtension) return path
   if (isReadme(path)) {
-    const directory = posix.dirname(path)
-    return directory === PATH_SEGMENT.current ? posix.basename(path, ".md") : directory
+    const dir = posix.dirname(path)
+    return dir === PATH_SEGMENT.current ? posix.basename(path, ".md") : dir
   }
   return path.endsWith(".md") ? path.slice(0, -3) : path
 }
-
-const requireRenamable = Effect.fn("WikiRename.requireRenamable")(function* (
-  snapshot: Snapshot,
-  current: PageRecord,
-  newPath: string
-): Effect.fn.Return<void, WikiError> {
-  const { pageId } = current.page
-  if (current.page.lifecycle !== WIKI_PAGE_LIFECYCLE.active) {
-    return yield* wikiError("rename", "invalid", "Only active Memory pages can be renamed", {
-      pageId
-    })
-  }
-  if (newPath.toLowerCase() === current.resource.path.toLowerCase()) {
-    return yield* wikiError("rename", "invalid", "A Memory rename requires a different path", {
-      pageId
-    })
-  }
-  if (takesName(namesTakenAt([newPath]), current.resource.path)) {
-    return yield* wikiError(
-      "rename",
-      "blocked",
-      "The new Memory path conflicts with the redirect kept at the old path",
-      { pageId }
-    )
-  }
-  if (nameTakenBy(snapshot, newPath, pageId) !== undefined) {
-    return yield* wikiError(
-      "rename",
-      "blocked",
-      "Another Memory page already owns the new path or link name",
-      { pageId }
-    )
-  }
-  if (isReadme(current.resource.path)) {
-    const prefix = `${posix.dirname(current.resource.path)}/`
-    if (
-      snapshot.wholeSet.some(
-        (record) =>
-          record.page.pageId !== pageId &&
-          record.page.lifecycle === WIKI_PAGE_LIFECYCLE.active &&
-          record.resource.path.startsWith(prefix)
-      )
-    ) {
-      return yield* wikiError(
-        "rename",
-        "blocked",
-        "Move child pages before renaming this folder page",
-        { pageId }
-      )
-    }
-  }
-})
 
 const renamePlan = Effect.fn("WikiRename.plan")(function* (
   repository: ManagedFileRepositoryShape,
@@ -110,9 +58,34 @@ const renamePlan = Effect.fn("WikiRename.plan")(function* (
   input: WikiRenameInput
 ): Effect.fn.Return<WikiPlan<WikiRenamePlan>, WikiError> {
   const source = yield* pageIn("rename", snapshot, input.pageId)
-  yield* requireRenamable(snapshot, source, input.newPath)
+  const { pageId } = source.page
+  const err = (reason: WikiError["reason"], msg: string) =>
+    wikiError("rename", reason, msg, { pageId })
+  if (source.page.lifecycle !== WIKI_PAGE_LIFECYCLE.active)
+    return yield* err("invalid", "Only active Memory pages can be renamed")
+  if (input.newPath.toLowerCase() === source.resource.path.toLowerCase())
+    return yield* err("invalid", "A Memory rename requires a different path")
+  if (takesName(namesTakenAt([input.newPath]), source.resource.path))
+    return yield* err(
+      "blocked",
+      "The new Memory path conflicts with the redirect kept at the old path"
+    )
+  if (nameTakenBy(snapshot, input.newPath, pageId) !== undefined)
+    return yield* err("blocked", "Another Memory page already owns the new path or link name")
+  if (isReadme(source.resource.path)) {
+    const prefix = `${posix.dirname(source.resource.path)}/`
+    if (
+      snapshot.wholeSet.some(
+        (r) =>
+          r.page.pageId !== pageId &&
+          r.page.lifecycle === WIKI_PAGE_LIFECYCLE.active &&
+          r.resource.path.startsWith(prefix)
+      )
+    )
+      return yield* err("blocked", "Move child pages before renaming this folder page")
+  }
   const pages = snapshot.wholeSet
-  const byId = new Map(pages.map((record) => [record.page.pageId, record] as const))
+  const byId = new Map(pages.map((r) => [r.page.pageId, r] as const))
   const names = pageNameIndex(pages)
   const rewrites: Array<{ record: PageRecord; content: string }> = []
   let movedBody = source.page.body
@@ -125,10 +98,9 @@ const renamePlan = Effect.fn("WikiRename.plan")(function* (
     for (const token of pageWikiLinks(record)) {
       if (
         token.page !== null &&
-        resolveWikiLinkTarget(byId, names, record.page.pageId, token) === source.page.pageId
-      ) {
+        resolveWikiLinkTarget(byId, names, record.page.pageId, token) === pageId
+      )
         replacements.set(token, linkTarget(input.newPath, token.page.toLowerCase().endsWith(".md")))
-      }
     }
     if (replacements.size === 0) continue
     const body = yield* Effect.try({
@@ -141,9 +113,8 @@ const renamePlan = Effect.fn("WikiRename.plan")(function* (
     })
     linkCount += replacements.size
     pageCount += 1
-    if (record.page.pageId === source.page.pageId) {
-      movedBody = body
-    } else {
+    if (record.page.pageId === pageId) movedBody = body
+    else
       rewrites.push({
         record,
         content: yield* reviseWikiPage(record.page, { body }).pipe(
@@ -155,25 +126,16 @@ const renamePlan = Effect.fn("WikiRename.plan")(function* (
           )
         )
       })
-    }
   }
 
   const redirectId = `wiki-redirect:${source.resource.versionId}`
-  const resources = yield* repository
-    .listResources({ at: snapshot.head, includeArchived: true })
-    .pipe(Effect.mapError(mapRevisionError("rename", source.page.pageId)))
-  if (
-    resources.some((resource) => resource.resourceId.toLowerCase() === redirectId.toLowerCase())
-  ) {
-    return yield* wikiError(
-      "rename",
-      "blocked",
-      "A redirect already owns the previous Memory path",
-      {
-        pageId: source.page.pageId
-      }
-    )
-  }
+  const resources = yield* mapRev(
+    repository.listResources({ at: snapshot.head, includeArchived: true }),
+    "rename",
+    pageId
+  )
+  if (resources.some((r) => r.resourceId.toLowerCase() === redirectId.toLowerCase()))
+    return yield* err("blocked", "A redirect already owns the previous Memory path")
 
   const movedContent = yield* reviseWikiPage(source.page, {
     title: input.newTitle,
@@ -181,7 +143,7 @@ const renamePlan = Effect.fn("WikiRename.plan")(function* (
   }).pipe(
     Effect.mapError((cause) =>
       wikiError("rename", "invalid", "Could not preserve the renamed Memory page", {
-        pageId: source.page.pageId,
+        pageId,
         cause
       })
     )
@@ -189,33 +151,24 @@ const renamePlan = Effect.fn("WikiRename.plan")(function* (
   const redirectContent = formatRedirectPage({
     pageId: redirectId,
     title: source.page.title,
-    redirectTo: source.page.pageId
+    redirectTo: pageId
   })
   yield* Effect.forEach(
     [
-      [source.page.pageId, movedContent],
+      [pageId, movedContent],
       [redirectId, redirectContent],
       ...rewrites.map(({ record, content }) => [record.page.pageId, content] as const)
     ] as const,
-    ([pageId, content]) =>
-      parseWikiPage(content, pageId).pipe(
-        Effect.mapError((cause) =>
-          wikiError("rename", "invalid", "The Memory rename would create an invalid page", {
-            pageId,
-            cause
-          })
-        )
-      ),
+    ([id, content]) =>
+      parseValidPage("rename", content, id, "The Memory rename would create an invalid page"),
     { discard: true }
   )
-
-  const writes: ReadonlyArray<WikiWrite> = [
-    movePage(source.resource, input.newPath, movedContent),
-    createPage(redirectId, source.resource.path, redirectContent),
-    ...rewrites.map(({ record, content }) => updatePage(record.resource, content))
-  ]
   return {
-    writes,
+    writes: [
+      movePage(source.resource, input.newPath, movedContent),
+      createPage(redirectId, source.resource.path, redirectContent),
+      ...rewrites.map(({ record, content }) => updatePage(record.resource, content))
+    ],
     value: {
       oldPath: source.resource.path,
       newPath: input.newPath,
@@ -231,12 +184,10 @@ export const makeWikiRenameMethods = (
   repository: ManagedFileRepositoryShape,
   changes: WikiChanges
 ): WikiRenameMethods => {
-  const writer = (input: WikiRenameInput) => writerOf("rename", input, input.expectedHead, [input])
-  const plan = (input: WikiRenameInput) => (snapshot: Snapshot) =>
-    renamePlan(repository, snapshot, input)
+  const writer = (i: WikiRenameInput) => writerOf("rename", i, i.expectedHead, [i])
+  const plan = (i: WikiRenameInput) => (s: Snapshot) => renamePlan(repository, s, i)
   return {
-    planRename: (input) => changes.preview(writer(input), plan(input)),
-    rename: (input) =>
-      changes.change(writer(input), plan(input)).pipe(Effect.map(({ value }) => value))
+    planRename: (i) => changes.preview(writer(i), plan(i)),
+    rename: (i) => changes.change(writer(i), plan(i)).pipe(Effect.map(({ value }) => value))
   }
 }

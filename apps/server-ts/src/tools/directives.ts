@@ -1,9 +1,6 @@
-import type { ServerRunContext } from "./run-context.js"
-import { ToolExecutionError, type ToolContext } from "@arden-hq/loop"
+import type { ToolContext } from "@arden-hq/loop"
 import { createTwoFilesPatch } from "diff"
 import { Effect, Schema } from "effect"
-
-import { defineServerTool, type ServerTool } from "./define.js"
 import { rulesPage } from "../context/global-instructions.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "../wiki/authority.js"
@@ -12,20 +9,22 @@ import { WIKI_ERROR_REASON, type WikiError } from "../wiki/errors.js"
 import { reviseWikiPage } from "../wiki/page.js"
 import { Wiki } from "../wiki/service.js"
 import { appliedReceipt } from "./call-receipt.js"
-import { toolFailure, toolFault } from "./tool-failure.js"
-import { requireOwnerTurn } from "./owner-turn.js"
+import { defineServerTool, type ServerTool } from "./define.js"
+import type { ServerRunContext } from "./run-context.js"
+import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
+import {
+  EMPTY_PARAMS,
+  params,
+  readToolMeta,
+  runEffect,
+  runTool,
+  writeToolMeta
+} from "./tool-kit.js"
+import { requireOwnerTurn } from "./wiki-access.js"
 
 const MAX_DIFF_BYTES = 64 * 1024
-const EmptyParametersSchema = Schema.Record(Schema.String, Schema.Never)
-const ReplaceParametersSchema = Schema.Struct({
-  directives: Schema.Trim.pipe(
-    Schema.annotateEncoded({
-      description: `The complete desired global instructions as Markdown. This replaces the whole ${RULES_PAGE_PATH}.`
-    })
-  )
-})
 
-const changedSinceRead = (): ToolExecutionError =>
+const changedSinceRead = () =>
   toolFailure(
     {
       reason: "conflict",
@@ -35,16 +34,10 @@ const changedSinceRead = (): ToolExecutionError =>
     "Instructions changed"
   )
 
-const failure = (error: WikiError): ToolExecutionError =>
+const failure = (error: WikiError) =>
   error.reason === WIKI_ERROR_REASON.conflict
     ? changedSinceRead()
     : toolFailure(error, "Instructions unavailable")
-
-const readFirst = () =>
-  new ToolExecutionError(
-    "Read the current instructions before replacing them. Call directives_get, then retry.",
-    { preview: "Read instructions first", retryable: true }
-  )
 
 const approvalDiff = (before: string, after: string): string => {
   const diff = createTwoFilesPatch(
@@ -54,14 +47,15 @@ const approvalDiff = (before: string, after: string): string => {
     after,
     "before",
     "after",
-    { context: 3 }
+    {
+      context: 3
+    }
   )
-  if (Buffer.byteLength(diff, "utf8") > MAX_DIFF_BYTES) {
-    throw new ToolExecutionError(
+  if (Buffer.byteLength(diff, "utf8") > MAX_DIFF_BYTES)
+    throw toolRefusal(
       "The complete instructions diff is too large to review safely. Submit a smaller replacement.",
-      { preview: "Instructions diff too large", retryable: false }
+      "Instructions diff too large"
     )
-  }
   return diff
 }
 
@@ -74,8 +68,6 @@ const OUTCOMES = {
   replaced: { result: "Global instructions replaced.", preview: "Instructions replaced" }
 } as const
 
-const storedBody = (content: string): string => (content === "" ? "" : `${content}\n`)
-
 const makeDirectivesTools = ({
   wiki,
   sessions
@@ -84,9 +76,7 @@ const makeDirectivesTools = ({
   readonly sessions: SessionQueries["Service"]
 }): ReadonlyArray<ServerTool> => {
   const readRules = async (signal: AbortSignal) => {
-    const snapshot = await Effect.runPromise(wiki.snapshot().pipe(Effect.mapError(failure)), {
-      signal
-    })
+    const snapshot = await runTool(wiki.snapshot(), signal, failure)
     const record = rulesPage(snapshot)
     if (record === undefined || snapshot.head === null)
       throw toolFault(
@@ -109,7 +99,11 @@ const makeDirectivesTools = ({
     )
     const current = await readRules(ctx.signal)
     const observed = ctx.run.observations.observed(current.record.page.pageId)
-    if (observed === undefined) throw readFirst()
+    if (observed === undefined)
+      throw toolFault(
+        "Read the current instructions before replacing them. Call directives_get, then retry.",
+        "Read instructions first"
+      )
     if (observed !== current.record.resource.versionId) throw changedSinceRead()
     return current
   }
@@ -120,18 +114,13 @@ const makeDirectivesTools = ({
       summary: "Reads your standing instructions.",
       discovery: { group: "arden_settings" },
       description: `Read the user's global instructions, the ${RULES_PAGE_PATH} page at the root of Memory that applies to every chat, before replacing them.`,
-      parameters: Schema.toStandardSchemaV1(EmptyParametersSchema),
-      metadata: {
-        effect: "none",
+      parameters: EMPTY_PARAMS,
+      metadata: readToolMeta({
         display_name: "Get Instructions",
-        kind: "tool",
-        action: "read",
         approval_preview: "Read your standing instructions.",
         source: "_directives",
-        changes_state: false,
-        concurrency_group: "directives",
-        destructive: null
-      },
+        concurrency_group: "directives"
+      }),
       execute: async (_input, ctx) => {
         const { record } = await readRules(ctx.signal)
         ctx.run.observations.observe(record.page.pageId, record.resource.versionId)
@@ -147,27 +136,25 @@ const makeDirectivesTools = ({
       name: "directives_set",
       summary: "Changes your standing instructions.",
       discovery: { group: "arden_settings" },
-      description: [
-        `Replace the user's global instructions (their ${RULES_PAGE_PATH}) with the complete Markdown you pass; empty text clears them.`,
-        "Call directives_get first; the change fails if they changed since that read.",
-        "Works only during the user's own turn in a chat; automations and other agents are refused. Asks by default."
-      ].join(" "),
-      parameters: Schema.toStandardSchemaV1(ReplaceParametersSchema),
-      metadata: {
+      description: `Replace the user's global instructions (their ${RULES_PAGE_PATH}) with the complete Markdown you pass; empty text clears them. Call directives_get first; the change fails if they changed since that read. Works only during the user's own turn in a chat; automations and other agents are refused. Asks by default.`,
+      parameters: params({
+        directives: Schema.Trim.pipe(
+          Schema.annotateEncoded({
+            description: `The complete desired global instructions as Markdown. This replaces the whole ${RULES_PAGE_PATH}.`
+          })
+        )
+      }),
+      metadata: writeToolMeta({
         effect: "arden_db",
         display_name: "Set Instructions",
         standing: "always",
-        kind: "tool",
-        action: "write",
         approval_preview: "Change your standing instructions.",
         source: "_directives",
-        changes_state: true,
         concurrency_group: "directives",
         destructive: true,
         default_approval: "ask",
-        idempotent: true,
-        target: "reported"
-      },
+        idempotent: true
+      }),
       approvalPrompt: async (input, ctx) => {
         const { record } = await readByOwner(ctx)
         return {
@@ -182,26 +169,27 @@ const makeDirectivesTools = ({
         let after = before
         let outcome: keyof typeof OUTCOMES = "unchanged"
         if (changed) {
-          const content = await Effect.runPromise(
-            reviseWikiPage(record.page, { body: storedBody(input.directives) }).pipe(
+          const content = await runEffect(
+            reviseWikiPage(record.page, {
+              body: input.directives === "" ? "" : `${input.directives}\n`
+            }).pipe(
               Effect.mapError((cause) => toolFault(cause.message, "Instructions unavailable"))
             ),
-            { signal: ctx.signal }
+            ctx.signal
           )
-          const [page] = await Effect.runPromise(
-            wiki
-              .update({
-                edits: [{ pageId: record.page.pageId, content, expectedVersion: before }],
-                expectedHead: head,
-                authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
-                commit: {
-                  actor: "user:chat",
-                  origin: { kind: "rules", sessionId: ctx.run.sessionId },
-                  reason: "change the standing rules in a chat"
-                }
-              })
-              .pipe(Effect.mapError(failure)),
-            { signal: ctx.signal }
+          const [page] = await runTool(
+            wiki.update({
+              edits: [{ pageId: record.page.pageId, content, expectedVersion: before }],
+              expectedHead: head,
+              authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
+              commit: {
+                actor: "user:chat",
+                origin: { kind: "rules", sessionId: ctx.run.sessionId },
+                reason: "change the standing rules in a chat"
+              }
+            }),
+            ctx.signal,
+            failure
           )
           after = page.version
           outcome = input.directives === "" ? "cleared" : "replaced"
