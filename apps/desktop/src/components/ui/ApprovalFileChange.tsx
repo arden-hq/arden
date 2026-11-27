@@ -40,7 +40,7 @@ function NewFile({ name, content }: { name: string; content: string }) {
   const language = dot === -1 ? "" : name.slice(dot + 1).toLocaleLowerCase();
   return (
     <Stack gap="xs">
-      <CodeWell className="arden-code-well--statement">
+      <CodeWell className="text-ink leading-[var(--leading-body)]">
         <StreamingCode
           className={language === "" ? "" : `language-${language}`}
           code={content}

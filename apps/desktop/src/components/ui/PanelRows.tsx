@@ -42,7 +42,7 @@ type MoreRowProps = { hidden: number; onShow: () => void };
 export function MoreRow(props: MoreRowProps): React.JSX.Element {
   return (
     <PanelListFrame>
-      <div className="panel-row-host">
+      <div className="[--row-inset:0px] [--row-edge:0px] [--row-content-inset:max(0px,calc(var(--panel-content-inset)-var(--panel-fill-inset)))] p-[var(--panel-fill-inset)]">
         <MorePanelRow {...props} />
       </div>
     </PanelListFrame>
@@ -71,8 +71,15 @@ function PanelListFrame({
   children: ReactNode;
 }) {
   return (
-    <div className="panel-list" data-content={content}>
-      {heading !== undefined && <p className="panel-list__heading">{heading}</p>}
+    <div
+      className="panel-list min-w-0 [.layout-body[data-body=list]>&]:[--panel-fill-inset:0px]"
+      data-content={content}
+    >
+      {heading !== undefined && (
+        <p className="my-0 pt-1 pb-0.5 ps-[calc(var(--panel-content-inset)+var(--panel-text-offset))] pe-[var(--panel-content-inset)] text-muted [font:var(--type-meta)] whitespace-nowrap">
+          {heading}
+        </p>
+      )}
       {children}
     </div>
   );
@@ -110,7 +117,13 @@ export function PanelRows({
     <PanelListFrame heading={heading} content={content}>
       <ul
         ref={scroller}
-        className={clsx("panel-rows", ROW_LIST, full && "panel-rows--full")}
+        className={clsx(
+          "panel-rows [--row-inset:0px] [--row-edge:0px] [--row-content-inset:max(0px,calc(var(--panel-content-inset)-var(--panel-fill-inset)))] p-[var(--panel-fill-inset)] [--scroll-edge-start:var(--space-4)] [--scroll-edge-end:var(--space-4)] flex! flex-col! gap-[var(--list-gap)] my-0 list-none [&>li]:min-w-0 [&>li>.empty-line]:py-1 [&>li>.empty-line]:px-[var(--row-content-inset)]",
+          ROW_LIST,
+          full
+            ? "max-h-none overflow-visible"
+            : "max-h-[calc(var(--panel-rows-cap)*var(--panel-row-pitch)+(var(--panel-rows-cap)-1)*var(--list-gap)+2*var(--space-1))] overflow-x-hidden overflow-y-auto"
+        )}
         data-row-layout="panel"
         aria-label={label}
         style={withCssVars({ "--panel-rows-cap": LIST_ROWS_CAP })}

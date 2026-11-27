@@ -127,7 +127,9 @@ export const PlotPart: ComponentRenderer<PartProps<"Plot">> = ({ props }) => {
       snap={snap}
     >
       {problem !== undefined ? (
-        <div className="au-frame__problem">This plot can’t be drawn: {problem}</div>
+        <div className="[font:var(--type-meta)] text-muted">
+          This plot can’t be drawn: {problem}
+        </div>
       ) : null}
     </LinePlot>
   );

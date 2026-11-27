@@ -32,48 +32,6 @@
   min-inline-size: 0;
 }
 
-.chart-plot__ticks {
-  align-self: flex-start;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-inline-size: 6ch;
-  translate: 0 -0.5lh;
-  text-align: right;
-}
-
-.chart-plot__column > svg {
-  display: block;
-  inline-size: 100%;
-  overflow: visible;
-}
-
-.chart-plot__axis {
-  position: relative;
-  block-size: 1lh;
-}
-
-.chart-plot__axis span {
-  position: absolute;
-  translate: -50% 0;
-}
-
-.chart-plot__axis span[data-edge="start"] {
-  translate: 0 0;
-}
-
-.chart-plot__axis span[data-edge="end"] {
-  translate: -100% 0;
-}
-
-.chart-plot__title {
-  text-align: center;
-}
-
-.stacked-columns {
-  position: relative;
-  padding: var(--space-2) var(--space-4) var(--space-2-5);
-}
 .usage-compo {
   padding: var(--space-3-5) var(--space-4) var(--space-4);
 }

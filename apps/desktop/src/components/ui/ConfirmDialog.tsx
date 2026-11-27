@@ -63,8 +63,12 @@ export function ConfirmDialog({
         </>
       }
     >
-      <h2 className="dialog__confirm-title">{title}</h2>
-      {message === undefined ? null : <p className="dialog__confirm-message">{message}</p>}
+      <h2 className="my-0 text-ink text-lg font-semibold tracking-[var(--tracking-heading)]">
+        {title}
+      </h2>
+      {message === undefined ? null : (
+        <p className="mt-2 mb-0 text-muted text-sm leading-[var(--leading-body)]">{message}</p>
+      )}
       {field === undefined ? null : (
         <ConfirmDialogField field={field} open={open} onEnter={blocked ? undefined : onConfirm} />
       )}
@@ -84,19 +88,20 @@ function ConfirmDialogField({
   const inputRef = useRef<HTMLInputElement>(null);
   useFocusWhen(open, () => inputRef.current?.select());
   return (
-    <Input
-      ref={inputRef}
-      className="dialog__confirm-field"
-      aria-label={field.label}
-      value={field.value}
-      autoFocus
-      spellCheck={false}
-      onChange={(event) => field.onChange(event.currentTarget.value)}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" || isImeKey(event)) return;
-        event.preventDefault();
-        onEnter?.();
-      }}
-    />
+    <div className="w-full mt-3">
+      <Input
+        ref={inputRef}
+        aria-label={field.label}
+        value={field.value}
+        autoFocus
+        spellCheck={false}
+        onChange={(event) => field.onChange(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || isImeKey(event)) return;
+          event.preventDefault();
+          onEnter?.();
+        }}
+      />
+    </div>
   );
 }

@@ -202,9 +202,9 @@ export function AskBlock({
         record={record}
       >
         <AskPart kind="answer">
-          <p className="ask-block__answer">
-            <span className="ask-block__answer-label">Your answer:</span>
-            <span className="ask-block__answer-text">{answerText(question)}</span>
+          <p className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-1.5 my-0 [font:var(--type-chat-detail)]">
+            <span className="text-muted">Your answer:</span>
+            <span className="text-ink-soft [overflow-wrap:anywhere]">{answerText(question)}</span>
           </p>
         </AskPart>
       </AskShell>
@@ -220,7 +220,10 @@ export function AskBlock({
         head={headFor(`Asked ${formatPastInWords(question.created_at)}`)}
         heading={question.content.prompt}
         status={
-          <p className="ask-block__status" role="status">
+          <p
+            className="flex-none text-[length:var(--text-body)] leading-[var(--leading-reading)] [&_svg]:flex-none"
+            role="status"
+          >
             {paused ? "Paused while this Task is deferred." : "This question is no longer active."}
           </p>
         }
@@ -283,7 +286,7 @@ export function AskBlock({
 
   const otherField = (
     <form
-      className="ask-block__other-form"
+      className="flex flex-1 min-w-0 items-center min-h-[var(--control-size-sm)] gap-2 text-[length:var(--text-body)] leading-[var(--leading-reading)] cursor-text"
       data-escape-scope
       onSubmit={(event) => {
         event.preventDefault();
@@ -292,7 +295,7 @@ export function AskBlock({
     >
       <input
         ref={otherInput}
-        className="ask-block__other-input"
+        className="flex-1 min-w-0 h-[1lh] p-0 border-0 outline-none bg-transparent text-ink [font:inherit] leading-[inherit] placeholder:text-placeholder"
         value={draft}
         placeholder="Something else…"
         aria-label="Something else"
@@ -309,7 +312,7 @@ export function AskBlock({
           type="submit"
           size="sm"
           variant="ghost"
-          className="ask-block__other-send"
+          className={draft.trim() ? undefined : "opacity-0 pointer-events-none"}
           data-hidden={draft.trim() ? undefined : ""}
           disabled={!freeEnabled || !draft.trim()}
         >
@@ -350,7 +353,11 @@ export function AskBlock({
           trail: (
             <>
               {openHead.trail}
-              {timed && <time className="ask-block__countdown">{countdown}</time>}
+              {timed && (
+                <time className="flex-none text-muted [font:var(--type-meta)] tabular-nums">
+                  {countdown}
+                </time>
+              )}
               {timed && (
                 <Button
                   size="sm"

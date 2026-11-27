@@ -105,36 +105,61 @@ export function MemoryDiffOverlay({
       }
     >
       <div
-        className="memory-diff-overlay mw-dv-body"
+        className="text-ink-soft overflow-x-auto"
         data-bleed=""
         aria-busy={restorePending || (patch === undefined && !patchError) || undefined}
       >
         {patchError && <InlineError>{patchError}</InlineError>}
         {!patchError && patch === undefined && <Skeleton height="12rem" />}
-        {lines.map((line, index) => (
-          <div key={index} className={`dl ${line.kind}`}>
-            <span className="mw-dv-line-number mw-dv-line-old" aria-hidden>
-              {line.oldLine ?? ""}
-            </span>
-            <span className="mw-dv-line-number mw-dv-line-new" aria-hidden>
-              {line.newLine ?? ""}
-            </span>
-            <span className="mw-dv-marker" aria-hidden>
-              {line.marker}
-            </span>
-            <code className="mw-dv-code">
-              {line.segments?.map((segment, segmentIndex) => (
-                <span
-                  key={segmentIndex}
-                  className={segment.changed ? `mw-dv-word-${line.kind}` : undefined}
-                >
-                  {segment.text}
-                </span>
-              )) ??
-                (line.text || " ")}
-            </code>
-          </div>
-        ))}
+        {lines.map((line, index) => {
+          let rowClass = "text-ink-soft";
+          let numClass = "";
+          if (line.kind === "ctx") rowClass = "text-muted";
+          else if (line.kind === "add") {
+            rowClass = "bg-[var(--success-bg)]";
+            numClass = "bg-[var(--success-line)]";
+          } else if (line.kind === "del") {
+            rowClass = "bg-[var(--danger-bg)]";
+            numClass = "bg-[var(--danger-line)]";
+          } else if (line.kind === "hunk") {
+            rowClass =
+              "text-[var(--accent-ink)] bg-[color-mix(in_oklab,var(--accent)_8%,var(--paper))]";
+          }
+          const wordClass =
+            line.kind === "add"
+              ? "rounded-hair bg-[var(--success-line)]"
+              : "rounded-hair bg-[var(--danger-line)]";
+          return (
+            <div
+              key={index}
+              className={`w-max min-w-full grid grid-cols-[3rem_3rem_1.5rem_max-content] [font:var(--text-label)/1.55_var(--mono)] ${rowClass}`}
+            >
+              <span
+                className={`py-1 px-2 border-r border-[color-mix(in_oklab,var(--line)_80%,transparent)] text-muted text-right select-none ${numClass}`}
+                aria-hidden
+              >
+                {line.oldLine ?? ""}
+              </span>
+              <span
+                className={`py-1 px-2 border-r border-[color-mix(in_oklab,var(--line)_80%,transparent)] text-muted text-right select-none ${numClass}`}
+                aria-hidden
+              >
+                {line.newLine ?? ""}
+              </span>
+              <span className="py-1 px-0 text-muted text-center select-none" aria-hidden>
+                {line.marker}
+              </span>
+              <code className="min-w-0 py-1 pr-3 pl-1 text-inherit [font:inherit] whitespace-pre">
+                {line.segments?.map((segment, segmentIndex) => (
+                  <span key={segmentIndex} className={segment.changed ? wordClass : undefined}>
+                    {segment.text}
+                  </span>
+                )) ??
+                  (line.text || " ")}
+              </code>
+            </div>
+          );
+        })}
       </div>
     </Dialog>
   );

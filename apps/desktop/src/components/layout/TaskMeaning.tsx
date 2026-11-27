@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Card } from "@/components/layout/Layout";
 import { CONTENT_LINE } from "@/components/ui/ListRow";
-import "./task-meaning.css";
 
 export function TaskMeaning({
   context,
@@ -15,17 +14,21 @@ export function TaskMeaning({
   readonly children: ReactNode;
 }): React.JSX.Element {
   return (
-    <div className={`task-peek__meaning-region ${CONTENT_LINE}`}>
+    <div className={`flex-none ${CONTENT_LINE}`}>
       <Card label="Task meaning">
-        <div className="task-peek__meaning">
+        <div className="grid gap-1.5 flex-none text-ink-soft text-sm leading-[var(--leading-reading)]">
           {context && (
-            <div className="task-peek__meaning-context">
-              <span className="task-peek__meaning-label">Context</span>
+            <div className="min-w-0 my-0 grid gap-0.5 [&_.typeset-compact]:line-clamp-2 [&_.typeset-compact]:my-0 [&_.typeset-compact>p]:line-clamp-2 [&_.typeset-compact>p]:my-0 [&_.typeset-compact_:is(h1,h2,h3,h4,h5,h6)]:inline [&_.typeset-compact_:is(h1,h2,h3,h4,h5,h6)]:my-0 [&_.typeset-compact_:is(h1,h2,h3,h4,h5,h6)]:text-ink [&_.typeset-compact_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_.typeset-compact_:is(h1,h2,h3,h4,h5,h6)]:[font-family:inherit] [&_.typeset-compact_:is(h1,h2,h3,h4,h5,h6)]:[font-size:inherit] [&_.typeset-compact_:is(h1,h2,h3,h4,h5,h6)]:[line-height:inherit]">
+              <span className="inline-block mr-2 text-muted text-xs font-medium leading-[var(--leading-metadata)]">
+                Context
+              </span>
               {context}
             </div>
           )}
-          <p className="task-peek__meaning-next">
-            <span className="task-peek__meaning-label">Next</span>
+          <p className="min-w-0 my-0 flex items-baseline [&_strong]:text-ink [&_strong]:font-medium">
+            <span className="inline-block mr-2 text-muted text-xs font-medium leading-[var(--leading-metadata)]">
+              Next
+            </span>
             <span>
               {actor && <strong className="mr-1.5">{actor}</strong>}
               {action}

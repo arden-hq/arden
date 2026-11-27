@@ -66,7 +66,7 @@ export function ChoicePills({ pills }: { pills: readonly ChoicePill[] }): React.
   if (pills.length === 0) return null;
   return (
     <SettledCardPart kind="answer">
-      <ul className="choice-pills">
+      <ul className="choice-pills flex flex-wrap gap-1.5 my-0 p-0 list-none">
         {pills.map((pill, index) => (
           <li key={index}>
             <Badge size="lg" variant={pill.chosen ? "filled" : "outline"} strong={pill.chosen} wrap>

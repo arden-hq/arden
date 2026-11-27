@@ -13,11 +13,17 @@ export function MessageBox({
   readonly children: ReactNode;
 }): ReactNode {
   return (
-    <div className="board-message layout-message-box">
+    <div className="board-message layout-message-box w-fit max-w-full">
       {tray}
-      {above && <div className="layout-message-box__above">{above}</div>}
+      {above && (
+        <div className="layout-message-box__above flex flex-col gap-1 [contain:inline-size] mb-1.5">
+          {above}
+        </div>
+      )}
       {children}
-      <div className="layout-message-box__below">{below}</div>
+      <div className="flex justify-start not-empty:mt-1.5 has-[>[data-side=end]]:justify-end">
+        {below}
+      </div>
     </div>
   );
 }

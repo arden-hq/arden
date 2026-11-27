@@ -1,4 +1,6 @@
+import clsx from "clsx";
 import { type AxisAlign } from "@/lib/dom/placement";
+
 export interface StackLayout {
   gap?: "hair" | "xs" | "snug" | "sm" | "md" | "lg" | "view" | "section" | undefined;
   row?: boolean | undefined;
@@ -11,6 +13,17 @@ export interface StackLayout {
   fill?: boolean | undefined;
   push?: boolean | undefined;
 }
+
+const GAP_CLASS: Record<NonNullable<StackLayout["gap"]>, string> = {
+  hair: "gap-0.5",
+  xs: "gap-1",
+  snug: "gap-1.5",
+  sm: "gap-2",
+  md: "gap-3",
+  lg: "gap-4",
+  view: "gap-7.5",
+  section: "gap-[var(--section-gap)]"
+};
 
 export function stackAttributes({
   gap = "sm",
@@ -36,8 +49,23 @@ export function stackAttributes({
   "data-fill": true | undefined;
   "data-push": true | undefined;
 } {
+  let rowAlign = "items-center";
+  if (baseline) rowAlign = "items-baseline";
+  else if (align === "start") rowAlign = "items-start";
   return {
-    className: "layout-stack",
+    className: clsx(
+      "layout-stack flex min-w-0",
+      GAP_CLASS[gap],
+      row ? "flex-row" : "flex-col",
+      row && (nowrap ? "flex-nowrap" : "flex-wrap"),
+      row && rowAlign,
+      !row && centered && "items-center text-center",
+      !row && end && "items-end text-right",
+      row && end && "items-center justify-end",
+      row && spread && "justify-between",
+      push && "shrink-0",
+      fill && "self-stretch"
+    ),
     "data-gap": gap,
     "data-row": row || undefined,
     "data-nowrap": (row && nowrap) || undefined,

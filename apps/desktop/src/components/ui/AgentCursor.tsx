@@ -46,12 +46,23 @@ export function AgentCursor({
   );
 
   return (
-    <span ref={node} className="browser-cursor" aria-hidden>
-      <svg ref={glyph} viewBox="0 0 18 18">
-        <path d="M2.2 2.2 14.6 7.4A9.5 9.5 0 0 0 7.4 14.6Z" />
+    <span
+      ref={node}
+      className="absolute top-0 left-0 z-[3] size-4.5 pointer-events-none will-change-transform"
+      aria-hidden
+    >
+      <svg
+        ref={glyph}
+        viewBox="0 0 18 18"
+        className="absolute top-0 left-0 size-4.5 origin-[2px_2px] will-change-transform [filter:drop-shadow(0_1px_2px_var(--shade-38))]"
+      >
+        <path
+          d="M2.2 2.2 14.6 7.4A9.5 9.5 0 0 0 7.4 14.6Z"
+          className="fill-accent stroke-[var(--media-foreground)] [stroke-width:0.9] [stroke-linejoin:round]"
+        />
       </svg>
       {label && (
-        <span className="browser-cursor__tag">
+        <span className="absolute top-2.5 left-2.5 whitespace-nowrap">
           <Badge tone="accent" size="xs">
             {label}
           </Badge>

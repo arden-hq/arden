@@ -6,15 +6,3 @@
   color: var(--muted);
   font: var(--type-meta);
 }
-.approval-decision__always {
-  display: block;
-  max-inline-size: 16rem;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.approval-decision__note {
-  margin-block: 0;
-  color: var(--ink-soft);
-  font: var(--type-meta);
-}

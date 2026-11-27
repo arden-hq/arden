@@ -16,16 +16,23 @@ export function DiffFileHeader({
   const { directory: dir, name } = splitFilePath(path);
   const [copied, flashCopied] = useTimeoutFlag(MOTION.copyFeedback * 1000);
   return (
-    <div className="diff-file-header" data-reveal-scope>
+    <div
+      className="diff-file-header @container/diff flex items-center gap-2 min-w-0 [font:var(--type-meta)]"
+      data-reveal-scope
+    >
       {from !== undefined && (
-        <span className="diff-file-header__from" aria-hidden>
+        <span className="flex-[0_1_auto] min-w-0 truncate text-muted" aria-hidden>
           {from} →
         </span>
       )}
       <span className="sr-only">{from === undefined ? path : `${from} → ${path}`}</span>
-      <span aria-hidden className="diff-file-header__path" title={path}>
-        {dir && <span className="diff-file-header__dir">{dir}</span>}
-        <span className="diff-file-header__name">{name}</span>
+      <span aria-hidden className="flex-1 min-w-0 truncate [direction:rtl] text-left" title={path}>
+        {dir && (
+          <span className="[direction:ltr] [unicode-bidi:isolate] text-muted @max-[14rem]/diff:hidden">
+            {dir}
+          </span>
+        )}
+        <span className="[direction:ltr] [unicode-bidi:isolate] text-ink">{name}</span>
       </span>
       <Button
         iconOnly

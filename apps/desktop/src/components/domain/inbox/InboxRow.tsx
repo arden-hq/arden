@@ -25,13 +25,13 @@ import { InboxRowActions } from "@/components/domain/inbox/InboxRowActions";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import type { IconSwapState } from "@/components/ui/IconSwap";
 
-const KIND_TONE: Record<InboxRowKind, string | undefined> = {
-  question: "accent",
-  approval: undefined,
-  blocked: "warning",
-  failure: "danger",
-  incident: "danger",
-  limit: "warning"
+const KIND_TONE_CLASS: Record<InboxRowKind, string> = {
+  question: "text-accent-strong",
+  approval: "text-ink-soft",
+  blocked: "text-warn",
+  failure: "text-bad",
+  incident: "text-bad",
+  limit: "text-warn"
 };
 
 const KIND_ICON: Record<InboxRowKind, typeof HelpCircle> = {
@@ -111,41 +111,59 @@ export function InboxRow({
   };
 
   const end = (
-    <span className="inbox-row__slot t-icon-swap" data-state={slot}>
-      <time className="inbox-row__when t-icon" data-icon="a" dateTime={item.at}>
+    <span
+      className="relative inline-grid h-[var(--control-size-2xs)] justify-items-end items-center leading-none"
+      data-state={slot}
+    >
+      <time
+        className={clsx(
+          "col-start-1 row-start-1 inline-flex text-muted [font:var(--type-meta)] leading-[var(--control-size-2xs)] tabular-nums whitespace-nowrap transition-[opacity,filter,transform] duration-fast ease-[ease] [[data-reduce-motion=true]_&]:transition-none!",
+          slot === "a"
+            ? "opacity-100 blur-none scale-100"
+            : "opacity-0 blur-[var(--icon-swap-blur)] scale-90"
+        )}
+        data-icon="a"
+        dateTime={item.at}
+      >
         {formatRelativePast(item.at)}
       </time>
-      {dismissWord === null ? (
-        <Button
-          iconOnly
-          size="2xs"
-          iconTone="faint"
-          className="inbox-row__dismiss t-icon"
-          data-hit="24"
-          data-hit-reach="inbox"
-          data-icon="b"
-          title="Dismiss"
-          tabIndex={slot === "a" ? -1 : 0}
-          disabled={!mutable}
-          onClick={() => void onDismiss(item)}
-        >
-          <X size={ICON.XS} />
-        </Button>
-      ) : (
-        <Button
-          size="2xs"
-          variant="ghost"
-          className="inbox-row__dismiss t-icon"
-          data-hit="24"
-          data-hit-reach="inbox"
-          data-icon="b"
-          tabIndex={slot === "a" ? -1 : 0}
-          disabled={!mutable}
-          onClick={() => void onDismiss(item)}
-        >
-          {dismissWord}
-        </Button>
-      )}
+      <span
+        className={clsx(
+          "col-start-1 row-start-1 relative grid place-items-center transition-[opacity,filter,transform] duration-fast ease-[ease] [[data-reduce-motion=true]_&]:transition-none!",
+          slot === "b"
+            ? "opacity-100 blur-none scale-100"
+            : "opacity-0 blur-[var(--icon-swap-blur)] scale-90 pointer-events-none"
+        )}
+        data-icon="b"
+      >
+        {dismissWord === null ? (
+          <Button
+            iconOnly
+            size="2xs"
+            iconTone="faint"
+            data-hit="24"
+            data-hit-reach="inbox"
+            title="Dismiss"
+            tabIndex={slot === "a" ? -1 : 0}
+            disabled={!mutable}
+            onClick={() => void onDismiss(item)}
+          >
+            <X size={ICON.XS} />
+          </Button>
+        ) : (
+          <Button
+            size="2xs"
+            variant="ghost"
+            data-hit="24"
+            data-hit-reach="inbox"
+            tabIndex={slot === "a" ? -1 : 0}
+            disabled={!mutable}
+            onClick={() => void onDismiss(item)}
+          >
+            {dismissWord}
+          </Button>
+        )}
+      </span>
     </span>
   );
 
@@ -155,7 +173,7 @@ export function InboxRow({
       ref={shell}
       interactive
       highlighted={slot === "b"}
-      className="inbox-row-shell rail-track-row"
+      className="inbox-row-shell rail-track-row [--row-height:0px] text-inherit! [font-size:inherit]! [line-height:inherit]! py-[0.3125rem]! [&>.line__end]:col-start-3 [&>.line__end]:row-start-1 [&>.line__end]:self-start data-[leaving]:overflow-hidden data-[leaving]:h-0! data-[leaving]:my-0! data-[leaving]:opacity-0 data-[leaving]:translate-y-[calc(-1*var(--motion-distance-dissolve))] data-[leaving]:pointer-events-none data-[leaving]:[transition:opacity_var(--motion-snap)_var(--smooth-out),transform_var(--motion-snap)_var(--smooth-out),height_var(--motion-snap)_var(--smooth-out)] [[data-reduce-motion=true]_&[data-leaving]]:transform-none [[data-reduce-motion=true]_&[data-leaving]]:[transition:opacity_var(--motion-snap)_var(--smooth-out),height_0s_linear]"
       data-rail-end=""
       data-rail-mark=""
       data-rail-dot={lane === "dot" ? "" : undefined}
@@ -171,7 +189,10 @@ export function InboxRow({
       <div
         role="button"
         tabIndex={0}
-        className="inbox-row"
+        className={clsx(
+          "inbox-row grid w-full col-span-full row-start-1 grid-cols-subgrid items-start p-0 [border-radius:var(--r-self)] text-left focus-visible:outline-none focus-visible:shadow-[var(--focus-ring-inset)]",
+          actionsEnabled && "pb-1"
+        )}
         data-unread={item.unread ? "true" : undefined}
         onClick={() => onOpen(item)}
         onKeyDown={(e) => {
@@ -191,33 +212,47 @@ export function InboxRow({
         }}
       >
         {lane === "dot" ? (
-          <span className="inbox-row__visual" data-lane="dot" aria-hidden="true">
+          <span
+            className="inbox-row__visual grid w-1.5 h-[1lh] place-items-center [&_svg]:[--glyph-size:var(--icon-size)] [&_svg]:size-[var(--icon-size)]"
+            data-lane="dot"
+            aria-hidden="true"
+          >
             {railDot(inboxStatus(item, kind)).mark}
           </span>
         ) : (
           <span
-            className="inbox-row__visual arden-disc"
-            data-tone={KIND_TONE[kind]}
+            className={clsx(
+              "inbox-row__visual grid flex-none w-[var(--rail-row-lead-size)] h-[1lh] place-items-center justify-items-start bg-none transition-colors duration-fast ease-out [&_svg]:[--glyph-size:var(--icon-size)] [&_svg]:size-[var(--icon-size)]",
+              item.unread ? KIND_TONE_CLASS[kind] : "text-muted"
+            )}
             data-muted={item.unread ? undefined : ""}
             aria-hidden="true"
           >
             <Kind size={ICON.MD} />
           </span>
         )}
-        <span className="inbox-row__copy">
-          <span className="inbox-row__line">
-            <span className="inbox-row__title">
+        <span className="col-start-2 flex min-w-0 flex-col gap-0">
+          <span className="flex min-w-0 min-h-[var(--control-size-2xs)] items-center">
+            <span
+              className={clsx(
+                "line-clamp-1 min-w-0 text-[var(--workspace-rail-label-size)] leading-[var(--workspace-rail-label-leading)] text-pretty transition-colors duration-fast ease-out",
+                item.unread ? "text-ink font-medium" : "text-ink-soft"
+              )}
+            >
               {item.unread && <span className="sr-only">Unread, </span>}
               <InlineMarkup text={rowTitle(item)} />
             </span>
           </span>
-          <span className="inbox-row__meta">
+          <span className="flex min-w-0 items-center text-muted [font:var(--type-meta)]">
             {meta.map((part, index) => (
               <span
                 key={`${part.text}-${index}`}
-                className={clsx("inbox-row__meta-part", index > 0 && "ml-1.5")}
+                className={clsx(
+                  "inline-flex min-w-0 flex-[0_1_auto] items-center [&>span:last-child]:truncate",
+                  index > 0 && "ml-1.5"
+                )}
               >
-                <span className={clsx(part.mono && "inbox-row__meta-mono")}>
+                <span className={clsx(part.mono && "font-mono")}>
                   {part.mono ? part.text : <InlineMarkup text={part.text} />}
                 </span>
               </span>

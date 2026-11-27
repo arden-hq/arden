@@ -99,7 +99,11 @@ export function BlockStack({
     group.controls ? (
       <div
         key={group.key}
-        className="au-controls surface-panel"
+        className={`surface-panel px-[var(--au-inset)] py-[var(--au-inset-block)] flex gap-2 ${
+          direction === "row"
+            ? "flex-auto basis-full flex-row flex-wrap items-center gap-x-4 [&>*]:flex-auto [&>*]:basis-56"
+            : "flex-col"
+        }`}
         data-surface-level="2"
         data-row={direction === "row" || undefined}
       >

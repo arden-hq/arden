@@ -59,7 +59,7 @@ export function AnsweredFold({
             at: Date.parse(question.created_at)
           })}
         >
-          <div className="answered-question" data-reveal-scope>
+          <div className="w-fit max-w-full" data-reveal-scope>
             {at !== undefined && (
               <MessageActionTray aria-label="Message time">
                 <MessageTimestamp at={Date.parse(at)} />
@@ -114,13 +114,16 @@ function AnsweredRow({ question, name }: { question: Question; name: string | un
     <SettledCardSection id={question.question_id}>
       {name !== undefined && (
         <SettledCardPart kind="task">
-          <p className="ask-fold__task" title={name}>
+          <p
+            className="my-0 p-0 max-w-full truncate text-muted [font:var(--type-meta)]"
+            title={name}
+          >
             {name}
           </p>
         </SettledCardPart>
       )}
       <SettledCardPart kind="question">
-        <p className="ask-fold__question">
+        <p className="my-0 text-muted [font:var(--type-chat-detail)] [text-wrap:pretty]">
           <InlineMarkup text={question.content.prompt} />
         </p>
       </SettledCardPart>

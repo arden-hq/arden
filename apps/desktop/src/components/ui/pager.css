@@ -1,8 +1,0 @@
-.pager {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-size-sm);
-  color: var(--muted);
-  font: var(--type-meta);
-  font-variant-numeric: tabular-nums;
-}

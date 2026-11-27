@@ -1,9 +1,8 @@
 import type { ReactElement, ReactNode } from "react";
 import { SkeletonGroup } from "@/components/ui/Skeleton";
-import "./list-state.css";
 
 export function ListState({ children }: { children: ReactNode }): ReactElement {
-  return <div className="list-state">{children}</div>;
+  return <div className="min-w-0 [&>.empty-line]:p-0">{children}</div>;
 }
 
 export function ListLoading({
@@ -14,7 +13,7 @@ export function ListLoading({
   label: string;
 }): ReactElement {
   return (
-    <SkeletonGroup className="list-loading" label={label}>
+    <SkeletonGroup className="grid gap-1 py-2" label={label}>
       {children}
     </SkeletonGroup>
   );

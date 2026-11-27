@@ -7,7 +7,7 @@ import {
   useWaitingRemoteImages,
   type RemoteImageSource
 } from "@/components/domain/remoteImages";
-import { Button } from "@/components/ui/Button";
+import { BareButton, Button } from "@/components/ui/Button";
 import { ImageGroup } from "@/components/ui/ImageGroup";
 import { useImageGroupMember } from "@/components/ui/imageGroupMember";
 import { createTabs } from "@/components/ui/Tabs";
@@ -40,7 +40,7 @@ export const VisualCardsPart: ComponentRenderer<PartProps<"VisualCards">> = ({ p
   const cards = props.cards.map((c) => c.props);
   const gate = useImageGate(cards.map((c) => c.image));
   return (
-    <div className="au-images">
+    <div className="flex flex-col gap-2 [&>.remote-image]:min-h-0">
       {gate.card}
       <Choice
         name={props.name}
@@ -108,7 +108,7 @@ export const TabsPart: ComponentRenderer<PartProps<"Tabs">> = ({ props, renderNo
       render={(current, pick, off) => {
         const shown = items.find((t) => t.value === current) ?? items[0];
         return (
-          <div className="au-tabs">
+          <div className="flex flex-col items-start gap-3 [&>[data-answer-panel]]:self-stretch">
             <UnderTabs
               value={shown?.value ?? ""}
               onChange={(next) => {
@@ -131,19 +131,32 @@ export const TabsPart: ComponentRenderer<PartProps<"Tabs">> = ({ props, renderNo
   );
 };
 
+function galleryColumns(count: number): string {
+  if (count === 1) return "grid-cols-1";
+  if (count === 2) return "grid-cols-2";
+  return "grid-cols-[2fr_1fr_1fr]";
+}
+
 export const GalleryPart: ComponentRenderer<PartProps<"Gallery">> = ({ props }) => {
   const photos = props.photos.map((p) => p.props);
   const gate = useImageGate(photos.map((p) => p.src));
   return (
     <ImageGroup>
-      <div className="au-images">
+      <div className="flex flex-col gap-2 [&>.remote-image]:min-h-0">
         {gate.allWaiting ? null : gate.card}
-        <div className="au-gallery" data-count={photos.length}>
+        <div
+          className={`relative grid ${galleryColumns(photos.length)} auto-rows-[calc(var(--space-4)*12)] gap-2 [&>.remote-image]:absolute [&>.remote-image]:inset-0 [&>.remote-image]:min-h-0`}
+          data-count={photos.length}
+        >
           {photos.map((p, i) =>
             gate.shows(p.src) ? (
               <GalleryPhoto key={p.src + i} src={p.src} caption={p.caption} />
             ) : (
-              <div key={p.src + i} className="au-gallery__item" data-waiting="" />
+              <div
+                key={p.src + i}
+                className="relative overflow-hidden rounded-panel bg-[var(--au-slot)] cursor-default"
+                data-waiting=""
+              />
             )
           )}
           {gate.allWaiting ? gate.card : null}
@@ -162,23 +175,31 @@ function GalleryPhoto({
 }) {
   const { ref, open } = useImageGroupMember({ src, alt: caption || "Photo" });
   return (
-    <Button
-      variant="bare"
+    <BareButton
       ref={ref}
-      className="au-gallery__item"
+      className="group relative appearance-none border-0 my-0 cursor-zoom-in overflow-hidden rounded-panel bg-[var(--au-slot)] shadow-[var(--shadow-2)]"
       data-reveal-scope
       onClick={open}
       aria-label={caption ? `Enlarge ${caption}` : "Enlarge photo"}
     >
-      <img src={src} alt={caption ?? ""} referrerPolicy="no-referrer" decoding="async" />
+      <img
+        src={src}
+        alt={caption ?? ""}
+        referrerPolicy="no-referrer"
+        decoding="async"
+        className="block size-full max-w-none rounded-none shadow-none object-cover transition-transform duration-[var(--motion-slow)] ease-[var(--smooth-out)] group-hover:scale-[1.03]"
+      />
       {caption ? (
-        <span className="au-gallery__caption" data-reveal>
+        <span
+          className="absolute left-2 bottom-2 max-w-[calc(100%-var(--space-4))] flex"
+          data-reveal
+        >
           <Badge onMedia truncate>
             {caption}
           </Badge>
         </span>
       ) : null}
-    </Button>
+    </BareButton>
   );
 }
 
@@ -186,7 +207,7 @@ export const CopyPart: ComponentRenderer<PartProps<"Copy">> = ({ props }) => {
   const [copied, copy] = useCopy();
   const streaming = useIsStreaming();
   return (
-    <div className="au-actions">
+    <div className="flex">
       <Button variant="secondary" disabled={streaming} onClick={() => void copy(props.text)}>
         <span className="au-copy" key={copied ? "y" : "n"}>
           {copied ? "Copied" : props.label}
@@ -201,7 +222,7 @@ export const ButtonPart: ComponentRenderer<PartProps<"Button">> = ({ props }) =>
   const off = useControlsOff();
   const message = buttonMessage(props.label, props.action);
   return (
-    <div className="au-actions">
+    <div className="flex">
       <Button
         variant={props.variant ?? "secondary"}
         disabled={off || props.disabled === true || host === null || message === undefined}

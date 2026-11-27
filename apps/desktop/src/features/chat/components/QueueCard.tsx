@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/Button";
+import { BareButton, Button } from "@/components/ui/Button";
 import { CloseButton } from "@/components/ui/CloseButton";
 import { withFileNames } from "@arden-hq/protocol/chat";
 import { isImeKey } from "@/lib/dom/keyboard";
@@ -164,7 +164,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
 
   return (
     <motion.div
-      className="board-queue-room reading-column"
+      className="relative reading-column"
       {...presence}
       initial={{ height: 0 }}
       animate={{ height: queueStackExtentPx(stackCount) }}
@@ -173,7 +173,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
     >
       <motion.div
         ref={stackRef}
-        className="board-queue-stack"
+        className="absolute right-0 bottom-2 left-0 z-[var(--z-raised)] pointer-events-auto"
         role="list"
         aria-label="Queued messages"
         initial={{ opacity: 0, "--queue-item-height": `${QUEUE_ITEM_HEIGHT_PX}px` }}
@@ -191,13 +191,15 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
           if (!event.currentTarget.contains(event.relatedTarget)) setStackFocused(false);
         }}
       >
-        <motion.div animate={stackBump} className="board-queue-stack__deck">
+        <motion.div animate={stackBump} className="absolute inset-0">
           {isTouch && stackExpanded && (
-            <Button
-              variant="bare"
-              className="board-queue-stack__gutter board-queue-stack__collapse"
+            <BareButton
+              className="absolute bottom-0 left-0 w-10 text-muted p-0 rounded-control"
               data-lead="row"
-              style={withCssVars({ "--lead-height": "var(--queue-item-height)" })}
+              style={{
+                ...withCssVars({ "--lead-height": "var(--queue-item-height)" }),
+                zIndex: 201
+              }}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
@@ -207,7 +209,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
               title="Collapse queued messages"
             >
               <ChevronDown size={ICON.MD} />
-            </Button>
+            </BareButton>
           )}
 
           <AnimatePresence initial={false}>
@@ -233,7 +235,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                 <QueuePresenceArticle
                   key={message.clientId}
                   role="listitem"
-                  className="board-queue-stack__item"
+                  className="group/qi board-queue-stack__item absolute right-10 bottom-0 left-10 flex items-center gap-2 overflow-hidden text-ink origin-bottom select-none active:cursor-grabbing!"
                   data-plate="queued"
                   data-status={message.status}
                   tabIndex={0}
@@ -277,7 +279,10 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                   aria-label={`Queued message: ${content}`}
                 >
                   {message.images.length > 0 && (
-                    <span className="board-queue-stack__thumbnails" aria-hidden>
+                    <span
+                      className="board-queue-stack__thumbnails flex flex-none items-center gap-1 [&>:is(img,span)]:size-7 [&>:is(img,span)]:grid [&>:is(img,span)]:place-items-center [&>:is(img,span)]:object-cover [&>:is(img,span)]:rounded-tag [&>:is(img,span)]:bg-[color-mix(in_oklab,var(--background)_40%,transparent)] [&>:is(img,span)]:shadow-[inset_0_0_0_1px_var(--line)] [&>span]:[font:var(--type-meta-strong)] [&>span]:tabular-nums"
+                      aria-hidden
+                    >
                       {message.images.slice(0, 3).map((image, imageIndex) => (
                         <img
                           key={`${image.mediaType}-${imageIndex}`}
@@ -297,12 +302,12 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                     disabled={failedReasonOf(message) === ""}
                   >
                     <strong
-                      className={message.status === QUEUED_STATUS.failed ? "is-failed" : undefined}
+                      className={`min-w-0 flex-1 truncate text-label font-medium [letter-spacing:var(--tracking-heading)] ${message.status === QUEUED_STATUS.failed ? "text-danger" : ""}`}
                     >
                       {content}
                     </strong>
                   </Tooltip>
-                  <span className="board-queue-stack__actions arden-icon-row">
+                  <span className="hidden group-hover/qi:flex group-focus-within/qi:flex [@media(hover:none)]:flex flex-none items-center gap-1 text-muted [&>button]:size-8 [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-control [&>button]:text-inherit [&>button]:transition-colors [&>button]:duration-[var(--motion-snap)] [&>button]:ease-[var(--smooth-out)] [&>button:hover]:text-ink [&>button:hover]:bg-state-hover-bg [&>button:focus-visible]:text-ink [&>button:focus-visible]:bg-state-hover-bg [&>button:disabled]:pointer-events-none">
                     <Tooltip label="Send now" shortcut={shortcutCaps("steerRun")}>
                       <Button
                         variant="bare"

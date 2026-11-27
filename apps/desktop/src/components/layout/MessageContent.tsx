@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import clsx from "clsx";
-import "./message-content.css";
 
 export function MessageContent({
   kind = "end",
@@ -10,7 +9,13 @@ export function MessageContent({
   readonly children: ReactNode;
 }): ReactNode {
   return (
-    <div className="board-user__content" data-message-content={kind}>
+    <div
+      className={clsx(
+        "board-user__content flex flex-col w-full max-w-full [&>*+*]:mt-[var(--chat-group-gap)] [&>*]:max-w-full [&>.board-user__files]:flex [&>.board-user__files]:flex-wrap [&>.board-user__files]:justify-end [&>.board-user__files]:gap-1.5",
+        kind === "brief" ? "items-start" : "items-end"
+      )}
+      data-message-content={kind}
+    >
       {children}
     </div>
   );
@@ -24,16 +29,26 @@ export function Bubble({
   readonly children: ReactNode;
 }): ReactNode {
   const compact = kind === "peek-steer" || kind === "peek-brief" || kind === "peek-answer";
+  const isUserSide = !(kind === "assistant" || kind === "peek-answer");
+  let sideClass: string | undefined;
+  if (kind === "peek-brief") {
+    sideClass =
+      "rounded-shell bg-transparent shadow-none [&_.typeset]:[--typeset-ink:var(--muted)] [&_.typeset]:text-muted";
+  } else if (isUserSide) {
+    sideClass = compact ? "board-user__bubble" : "board-user__bubble max-w-[var(--bubble-measure)]";
+  } else {
+    sideClass = "board-assistant__bubble";
+  }
   return (
     <div
       data-column="card"
       data-message-bubble={kind}
       className={clsx(
-        "layout-message-bubble",
-        !compact && "surface-panel text-left break-words",
-        kind === "assistant" || kind === "peek-answer"
-          ? "board-assistant__bubble"
-          : "board-user__bubble",
+        "px-0 text-pretty [&>[data-bubble-label=task]+*]:mt-1",
+        compact
+          ? "relative py-1.5 max-w-full text-sm leading-[var(--leading-body)] [overflow-wrap:anywhere]"
+          : "py-2 surface-panel text-left break-words",
+        sideClass,
         !compact && kind !== "assistant" && "text-ink"
       )}
     >
@@ -57,5 +72,12 @@ export function BubbleLabel({
   readonly kind: "task";
   readonly children: ReactNode;
 }): ReactNode {
-  return <div data-bubble-label={kind}>{children}</div>;
+  return (
+    <div
+      data-bubble-label={kind}
+      className="flex items-center gap-1.5 text-muted text-xs font-medium"
+    >
+      {children}
+    </div>
+  );
 }

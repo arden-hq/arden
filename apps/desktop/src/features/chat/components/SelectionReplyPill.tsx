@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/Button";
+import { BareButton } from "@/components/ui/Button";
 import { after } from "@/lib/dom/schedule";
 import { useRef, useState, type RefObject } from "react";
 import { Portal } from "@/components/ui/Portal";
@@ -67,17 +67,16 @@ export function SelectionReplyPill({
   const top = Math.max(8, spot.y - size - 8);
   return (
     <Portal>
-      <Button
-        variant="bare"
+      <BareButton
         ref={pill}
-        className="board-selection-reply animate-fade-in"
+        className="fixed z-[var(--z-sheet)] w-7.5 h-[var(--control-size-md)] grid place-items-center rounded-control text-ink bg-card shadow-[0_0_0_1px_var(--line-strong),var(--shadow-3),0_10px_30px_-10px_var(--shade-60)] cursor-default hover:bg-[color-mix(in_oklab,var(--card)_90%,var(--ink))] animate-fade-in"
         style={{ left, top }}
         title="Reply to these words"
         onMouseDown={(e) => e.preventDefault()}
         onClick={take}
       >
         <Reply aria-hidden size={ICON.MD} />
-      </Button>
+      </BareButton>
     </Portal>
   );
 }

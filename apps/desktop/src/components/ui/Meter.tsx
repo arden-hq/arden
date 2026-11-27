@@ -16,6 +16,16 @@ interface MeterProps {
 
 type MeterPropsRole = "progressbar" | "meter";
 
+const TONE_BG: Record<StatusTone, string> = {
+  neutral: "bg-muted",
+  ok: "bg-ok",
+  warn: "bg-warn",
+  bad: "bg-bad",
+  accent: "bg-accent",
+  ink: "bg-ink",
+  quiet: "bg-whisper"
+};
+
 function levelTone(fraction: number): StatusTone {
   if (fraction >= 0.9) return "bad";
   return fraction >= 0.7 ? "warn" : "ink";
@@ -31,10 +41,15 @@ export function Meter({
 }: MeterProps): React.JSX.Element {
   const known = max > 0;
   const fraction = known ? Math.min(1, Math.max(0, value / max)) : 0;
+  const resolved = tone === "level" ? levelTone(fraction) : tone;
   return (
     <span
-      className={clsx("arden-meter", className)}
-      data-tone={tone === "level" ? levelTone(fraction) : tone}
+      className={clsx(
+        "relative block w-full overflow-hidden rounded-pill bg-line",
+        role === "meter" ? "h-1.5" : "h-1",
+        className
+      )}
+      data-tone={resolved}
       data-size={role === "meter" ? "md" : "sm"}
       role={role}
       aria-label={label}
@@ -42,7 +57,13 @@ export function Meter({
       aria-valuemin={known ? 0 : undefined}
       aria-valuemax={known ? max : undefined}
     >
-      <span className="arden-meter__fill" style={{ width: `${fraction * 100}%` }} />
+      <span
+        className={clsx(
+          "absolute inset-y-0 left-0 [border-radius:inherit] transition-[width] duration-panel ease-out motion-reduce:transition-none",
+          TONE_BG[resolved]
+        )}
+        style={{ width: `${fraction * 100}%` }}
+      />
     </span>
   );
 }
@@ -67,7 +88,11 @@ export function SegmentedMeter({
 }): React.JSX.Element {
   return (
     <div
-      className={clsx("arden-meter", className)}
+      className={clsx(
+        "relative w-full h-2.5 overflow-hidden flex gap-0.5 rounded-mark hover:[&>span:not(:hover)]:opacity-45",
+        loading ? "bg-line" : "bg-transparent",
+        className
+      )}
       data-size="lg"
       data-segmented
       data-loading={loading || undefined}
@@ -77,7 +102,7 @@ export function SegmentedMeter({
       {segments.map((segment) => (
         <span
           key={segment.key}
-          className="arden-meter__segment"
+          className="block min-w-0.75 transition-opacity duration-fast ease-out"
           title={segment.title}
           style={{ background: segment.color, flexGrow: segment.value }}
         />
@@ -103,16 +128,21 @@ export function MeterField({
 }): React.JSX.Element {
   return (
     <span
-      className={clsx("arden-meter-field", className)}
+      className={clsx(
+        "grid gap-1.5 min-w-0",
+        bar && "w-[var(--bar-width)] max-w-full",
+        compact && "w-32",
+        className
+      )}
       data-bar={bar || undefined}
       data-compact={compact || undefined}
     >
       {(label !== undefined || readout !== undefined) && (
-        <span className="arden-meter-field__head">
+        <span className="flex gap-2 text-ink-soft text-sm whitespace-nowrap">
           {label !== undefined && <span>{label}</span>}
           {readout !== undefined && (
             <Stack row nowrap push>
-              <span className="arden-meter-field__readout">{readout}</span>
+              <span className="text-muted tabular-nums">{readout}</span>
             </Stack>
           )}
         </span>

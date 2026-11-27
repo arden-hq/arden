@@ -44,7 +44,6 @@ import { KeyAskCard, KeyUseCard } from "@/features/chat/components/VaultKeyCards
 import { FrameCard, PayCard } from "@/features/chat/components/VaultCardCards";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
 import { ApprovalMailEditor } from "./ApprovalMailEditor";
-import "@/components/ui/approval-document.css";
 import { Pager } from "@/components/ui/Pager";
 
 export function ApprovalBanner({

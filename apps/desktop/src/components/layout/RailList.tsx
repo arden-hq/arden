@@ -24,7 +24,9 @@ export function RailList({
   ...data
 }: RailListProps & { as?: RailListAs; label?: string; ref?: Ref<HTMLElement> }): ReactNode {
   const shared = {
-    className: `rail-list ${ROW_LIST}`,
+    className: `relative flex min-w-0 flex-col ${kind === "sections" ? "gap-4" : "gap-[var(--list-gap)]"} ${
+      fill ? "min-h-full pb-2" : ""
+    } ${ROW_LIST}`,
     "data-kind": kind,
     "data-fill": fill || undefined,
     ...data

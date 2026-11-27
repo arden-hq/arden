@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/Button";
+import { BareButton } from "@/components/ui/Button";
 import { RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs";
 import { useId, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
@@ -48,7 +48,6 @@ import {
   navigateToTaskSource
 } from "@/actions/navigation";
 import { taskMeaning } from "@/domain/task/taskTruth";
-import "@/features/work/task-chat.css";
 import { parseTaskNote, taskBodyText, unrepeatedRunWords } from "@/features/work/lib/taskNote";
 import {
   type TaskHistoryRow,
@@ -318,21 +317,20 @@ export function TaskPeekContent({
         {chrome && (
           <PresenceRise
             key="asks"
-            className={`task-peek__asks ${CONTENT_LINE}`}
+            className={`flex-none pt-3.5 pb-4 [&>*+*]:mt-3 ${CONTENT_LINE}`}
             enter={ROUTE_FADE_TRANSITION}
           >
             {pending.length > 0 && (
-              <section className="task-peek__ask">
+              <section className="[&>*+*]:mt-3">
                 {pending.map((question) => (
                   <p
                     key={question.question_id}
-                    className="task-peek__ask-line"
+                    className="flex flex-wrap items-baseline gap-y-1 gap-x-2.5 my-0 text-[length:var(--text-label)] leading-[var(--leading-reading)] text-ink"
                     data-question-id={question.question_id}
                   >
-                    <span className="task-peek__ask-prompt">{question.content.prompt}</span>
-                    <Button
-                      variant="bare"
-                      className="task-peek__ask-door"
+                    <span className="min-w-0 [text-wrap:pretty]">{question.content.prompt}</span>
+                    <BareButton
+                      className="text-ink [font:inherit] font-medium underline decoration-line-strong underline-offset-[3px] cursor-default whitespace-nowrap hover:decoration-ink"
                       onClick={() => {
                         void navigateToTaskAnswer(question).then((opened) => {
                           if (opened) closeTaskPeek();
@@ -342,7 +340,7 @@ export function TaskPeekContent({
                       {isSpaceChat(sessions, question.destination_session_id)
                         ? "Answer in the Space chat ›"
                         : "Answer in the chat ›"}
-                    </Button>
+                    </BareButton>
                   </p>
                 ))}
               </section>
@@ -353,7 +351,10 @@ export function TaskPeekContent({
           </PresenceRise>
         )}
       </AnimatePresence>
-      <div className={`task-peek__tabrow ${CONTENT_LINE}`} data-line="">
+      <div
+        className={`flex items-center flex-none ${chrome ? "mt-0.5" : ""} ${CONTENT_LINE}`}
+        data-line=""
+      >
         <Tabs value={tab} onChange={setTab} variant="pill" label="Show">
           <Tab value="updates" controls={`${panelId}-updates`}>
             Updates

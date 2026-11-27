@@ -275,7 +275,7 @@ function PinnedStrip({
     <SortableContext items={spaces.map((space) => space.space.key)} strategy={rectSortingStrategy}>
       <div
         ref={setNodeRef}
-        className="spaces-pinned"
+        className="group/pinned flex flex-none flex-wrap gap-1 pb-2"
         role="group"
         aria-label="Pinned Spaces"
         data-over={isOver || undefined}
@@ -283,7 +283,13 @@ function PinnedStrip({
         {spaces.map((space) => (
           <PinnedTile key={space.space.key} space={space} onContextMenu={openMenu(space.space)} />
         ))}
-        {slot && <span className="spaces-pinned__slot" {...CORNER.row} aria-hidden />}
+        {slot && (
+          <span
+            className="grid place-items-center size-[var(--rail-space-height)] shadow-[inset_0_0_0_1px_var(--edge-strong)] group-data-[over]/pinned:bg-[var(--state-hover-bg)]"
+            {...CORNER.row}
+            aria-hidden
+          />
+        )}
       </div>
     </SortableContext>
   );

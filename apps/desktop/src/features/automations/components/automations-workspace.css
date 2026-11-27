@@ -1,7 +1,3 @@
-.automation-workspace__back {
-  display: none;
-}
-
 .automation-result-peek {
   position: absolute;
   top: 4.5rem;
@@ -12,29 +8,17 @@
   max-width: calc(100vw - var(--sidebar-width) - var(--space-8));
   min-width: min(20rem, calc(100vw - var(--space-8)));
 }
-
-.automation-result-peek :where(.layout-body[data-body="peek"]) h2:first-child {
+.automation-result-peek .layout-body[data-body="peek"] h2:first-child {
   margin-top: 0;
 }
-
 @media (max-width: 46.25rem) {
-  .automation-workspace__back {
-    position: absolute;
-    z-index: var(--z-sticky);
-    top: var(--chrome-control-inset);
-    left: var(--chrome-sidebar-toggle-left);
-    display: inline-flex;
-    gap: var(--space-1-5);
-    padding-left: var(--space-3-5);
-  }
-
   .automation-result-peek {
     top: var(--floating-edge);
     right: var(--floating-edge);
-    bottom: auto;
     left: var(--floating-edge);
+    bottom: auto;
     width: auto;
     min-width: 0;
-    max-height: calc(100vh - (2 * var(--floating-edge)));
+    max-height: calc(100vh - 2 * var(--floating-edge));
   }
 }

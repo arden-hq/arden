@@ -18,6 +18,7 @@ import { Markdown } from "@/components/ui/Markdown";
 import { MoreRow } from "@/components/ui/PanelRows";
 import { type WorkState } from "@/domain/work/workState";
 import { DatedEntries } from "@/components/layout/DatedEntries";
+import { withCssVars } from "@/lib/dom/cssVars";
 import { TaskEvidence, type TaskEvidenceHandle } from "./TaskEvidence";
 import { TaskMoveChat } from "./TaskMoveChat";
 import { taskLatestUpdate } from "./TaskPeekSections";
@@ -66,22 +67,26 @@ export function TaskPeekUpdates({
   return (
     <>
       {state === "on_hold" && (
-        <p className="task-peek__muted">On hold. Arden won’t check again until you resume it.</p>
+        <p className="text-muted">On hold. Arden won’t check again until you resume it.</p>
       )}
       {state === "stopped" && stopReason && (
-        <p className="task-peek__muted">
+        <p className="text-muted">
           <InlineMarkup text={previewMarkup(stopReason) ?? stopReason} />
         </p>
       )}
       {state === "stopped" && stoppedRunWords && (
-        <div className="task-peek__muted">
+        <div className="text-muted">
           <WikiLinks>
             <Markdown content={stoppedRunWords} className="typeset-compact" />
           </WikiLinks>
         </div>
       )}
       {latest !== null || approvals.length > 0 ? (
-        <section className="task-peek__result" data-hangs="">
+        <section
+          className="task-peek__result"
+          style={withCssVars({ "--hang": "var(--space-2-5)" })}
+          data-hangs=""
+        >
           <Card>
             {latest !== null &&
               taskLatestUpdate({
@@ -118,7 +123,7 @@ export function TaskPeekUpdates({
           </Card>
         </section>
       ) : (
-        !saidSomething && <p className="task-peek__muted">No updates yet.</p>
+        !saidSomething && <p className="text-muted">No updates yet.</p>
       )}
       <TaskEvidence ref={evidence} task={item} attachments={attachments} mutable={mutable} />
       <Section label="Earlier" fold>

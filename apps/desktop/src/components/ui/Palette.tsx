@@ -1,7 +1,6 @@
 import { useRef, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { motion, useReducedMotionConfig } from "motion/react";
-import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { OverlayLayerScope, useOverlayLayer } from "@/lib/dom/overlayStack";
 import { MOTION, POSE_SHEET_IN, SHEET_EXIT_TRANSITION, sheetMotion } from "@/lib/motion/tokens";
 import { useRetainedPresence } from "@/components/workspace/useRetainedPresence";
@@ -21,8 +20,7 @@ export function Palette({
   label: string;
   kind: "command" | "detailed";
   children: ReactNode;
-}): React.ReactPortal | null {
-  const panelRef = useRef<HTMLDivElement>(null);
+}): React.JSX.Element | null {
   const layerRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotionConfig() ?? false;
   const present = useRetainedPresence(
@@ -33,42 +31,46 @@ export function Palette({
     sharedScrim: true,
     sharedScrimOpen: open
   });
-  useFocusTrap(panelRef, present);
   const pose = sheetMotion({ open, reducedMotion });
 
-  const root = document.querySelector("#app");
+  const root = document.querySelector<HTMLElement>("#app");
   if (!root || !present) return null;
-  return createPortal(
-    <OverlayLayerScope layer={overlayLayer}>
-      <div
-        ref={layerRef}
-        data-overlay-layer="modal"
-        data-overlay-state={open ? "open" : "closing"}
-        aria-hidden={open ? undefined : "true"}
-        inert={open ? undefined : true}
-        className="contents"
-      >
-        <div className="fixed inset-0 z-[var(--z-sheet)] pointer-events-none">
-          <motion.div
-            ref={panelRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={label}
-            tabIndex={-1}
-            {...CORNER.menu}
-            data-picker-layout="palette"
-            data-palette-kind={kind}
-            className="surface-panel surface-sheet palette pointer-events-auto"
-            initial={reducedMotion ? { opacity: 0 } : POSE_SHEET_IN}
-            animate={pose.pose}
-            transition={pose.transition}
-            onClick={(event) => event.stopPropagation()}
+  return (
+    <BaseDialog.Root open={present} modal="trap-focus" disablePointerDismissal>
+      <BaseDialog.Portal container={root}>
+        <OverlayLayerScope layer={overlayLayer}>
+          <div
+            ref={layerRef}
+            data-overlay-layer="modal"
+            data-overlay-state={open ? "open" : "closing"}
+            aria-hidden={open ? undefined : "true"}
+            inert={open ? undefined : true}
+            className="contents"
           >
-            {children}
-          </motion.div>
-        </div>
-      </div>
-    </OverlayLayerScope>,
-    root
+            <div className="fixed inset-0 z-[var(--z-sheet)] pointer-events-none">
+              <BaseDialog.Popup
+                role="dialog"
+                aria-modal="true"
+                aria-label={label}
+                {...CORNER.menu}
+                data-picker-layout="palette"
+                data-palette-kind={kind}
+                className="surface-panel surface-sheet palette pointer-events-auto"
+                onClick={(event) => event.stopPropagation()}
+                render={
+                  <motion.div
+                    initial={reducedMotion ? { opacity: 0 } : POSE_SHEET_IN}
+                    animate={pose.pose}
+                    transition={pose.transition}
+                  />
+                }
+              >
+                {children}
+              </BaseDialog.Popup>
+            </div>
+          </div>
+        </OverlayLayerScope>
+      </BaseDialog.Portal>
+    </BaseDialog.Root>
   );
 }

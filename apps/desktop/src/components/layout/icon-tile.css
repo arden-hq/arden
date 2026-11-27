@@ -1,9 +1,0 @@
-.icon-tile {
-  display: grid;
-  width: 3rem;
-  height: 3rem;
-  place-items: center;
-  border-radius: var(--r-panel);
-  background: color-mix(in srgb, var(--ink) 8%, var(--paper));
-  color: var(--ink-soft);
-}

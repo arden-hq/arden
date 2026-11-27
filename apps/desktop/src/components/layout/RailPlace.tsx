@@ -39,8 +39,18 @@ export function RailPlaceHead({
   const heading = content.kind === "heading" ? content : undefined;
   const clickable = heading?.onClick !== undefined;
   const Tag = clickable ? "button" : "div";
+  let detailToneClass = "text-whisper";
+  if (heading?.detailTone === "live") detailToneClass = "text-[var(--accent-ink)]";
+  else if (heading?.detailTone === "need") detailToneClass = "text-warn";
   return (
-    <div ref={ref} className="rail-place-head" data-kind={content.kind} data-density={density}>
+    <div
+      ref={ref}
+      className={`rail-place-head relative flex-none pb-1.5 ${
+        density === "heading" ? "min-h-[calc(var(--rail-space-height)+var(--space-1-5))]" : ""
+      }`}
+      data-kind={content.kind}
+      data-density={density}
+    >
       <div
         ref={barRef}
         className="rail-place-head__bar"
@@ -62,13 +72,24 @@ export function RailPlaceHead({
             aria-current={heading.current ? "page" : undefined}
             title={heading.hint}
           >
-            <span className="rail-place-head__mark" {...heading.markData} aria-hidden>
+            <span
+              className="grid [place-items:center_start] text-muted"
+              {...heading.markData}
+              aria-hidden
+            >
               {heading.mark}
             </span>
-            <span className="rail-place-head__text">
-              <b>{heading.title}</b>
+            <span className="grid min-w-0">
+              <b className="truncate text-ink text-[length:var(--text-lede)] font-semibold tracking-[var(--tracking-title)]">
+                {heading.title}
+              </b>
               {heading.detail !== undefined && (
-                <small data-tone={heading.detailTone}>{heading.detail}</small>
+                <small
+                  className={`truncate [font:var(--type-meta)] ${detailToneClass}`}
+                  data-tone={heading.detailTone}
+                >
+                  {heading.detail}
+                </small>
               )}
             </span>
           </Tag>
@@ -87,12 +108,21 @@ export function RailContent({
   kind?: "message" | "state" | "loading";
 }): ReactNode {
   return (
-    <div className="rail-content" data-kind={kind}>
+    <div
+      className={`rail-content my-0 py-2.5 text-whisper text-[length:var(--text-label)] ${
+        kind === "state" ? "px-0" : "px-[var(--rail-label-inset)]"
+      } ${kind === "loading" ? "[&>*]:p-0 [&>[role=status]]:grid [&>[role=status]]:gap-0.5" : ""}`}
+      data-kind={kind}
+    >
       {children}
     </div>
   );
 }
 
 export function RailActions({ children }: { children: ReactNode }): ReactNode {
-  return <div className="rail-actions">{children}</div>;
+  return (
+    <div className="rail-actions relative flex flex-none items-center gap-1.5 pb-2 [&>:first-child]:flex-1 [&>:first-child]:min-w-0 [&>:first-child]:w-auto [&>:last-child]:flex-none">
+      {children}
+    </div>
+  );
 }

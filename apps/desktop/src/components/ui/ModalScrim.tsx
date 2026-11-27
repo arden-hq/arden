@@ -21,7 +21,11 @@ export function ModalScrim(): React.ReactPortal | null {
       data-overlay-state={open ? "open" : "closed"}
       aria-hidden="true"
       data-tone={tone}
-      className="modal-scrim"
+      className={
+        tone === "media"
+          ? "fixed inset-0 z-[var(--z-scrim)] border-0 p-0 bg-[var(--modal-scrim-media-bg)] backdrop-blur-[var(--modal-scrim-blur)] data-[overlay-state=open]:[-webkit-app-region:no-drag]"
+          : "fixed inset-0 z-[var(--z-scrim)] border-0 p-0 bg-[var(--modal-scrim-bg)] backdrop-blur-[var(--modal-scrim-blur)] data-[overlay-state=open]:[-webkit-app-region:no-drag]"
+      }
       initial={false}
       animate={{ opacity: open ? 1 : 0 }}
       transition={{

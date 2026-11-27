@@ -1,7 +1,6 @@
 import { ChevronLeft, ChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { ICON } from "@/lib/theme/icons";
-import "@/components/ui/pager.css";
 
 export function Pager({
   index,
@@ -14,7 +13,7 @@ export function Pager({
 }): React.JSX.Element | null {
   if (total < 2) return null;
   return (
-    <span className="pager arden-icon-row">
+    <span className="pager arden-icon-row min-h-[var(--control-size-sm)] text-muted [font:var(--type-meta)] tabular-nums">
       <Button iconOnly size="2xs" iconTone="faint" title="Previous" onClick={() => onTurn(-1)}>
         <ChevronLeft size={ICON.XS} />
       </Button>

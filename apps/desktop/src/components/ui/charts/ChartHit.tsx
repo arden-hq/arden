@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
+import clsx from "clsx";
 import type { ChartHover } from "@/components/ui/charts/useChartHover";
 import { withCssVars } from "@/lib/dom/cssVars";
-import "@/components/ui/charts/charts.css";
 
 interface ChartHitProps {
   as: "g" | "div";
@@ -30,7 +30,10 @@ export function ChartHit({
   const hot = hover.active?.key === hitKey;
   return (
     <Tag
-      className={className === undefined ? "chart-hit" : `chart-hit ${className}`}
+      className={clsx(
+        "cursor-default focus-visible:outline-none data-[as=div]:focus-visible:shadow-[var(--focus-ring)]",
+        className
+      )}
       data-as={as}
       data-hot={hot || undefined}
       data-pressed={pressed || undefined}

@@ -55,9 +55,11 @@ export function ProposalFold({
       >
         <SettledCardSection>
           <SettledCardPart kind="question">
-            <p className="ask-fold__question">
+            <p className="my-0 text-muted [font:var(--type-chat-detail)] [text-wrap:pretty]">
               <InlineMarkup text={`${title}. ${proposal.capture.reason}`} />
-              <span className="ask-fold__time">{clock(at ?? proposal.created_at)}</span>
+              <span className="ml-2 text-muted [font:var(--type-meta)] text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
+                {clock(at ?? proposal.created_at)}
+              </span>
             </p>
           </SettledCardPart>
           <FoldOutcome proposal={proposal} state={state} verb={verb} />
@@ -80,7 +82,7 @@ function FoldOutcome({
     case "retired":
       return (
         <SettledCardPart kind="proposal-note">
-          <p className="proposal-fold__note">
+          <p className="my-0 [font:var(--type-meta)] text-muted">
             Already done
             {(proposalRetirement(proposal)?.evidence.length ?? 0) > 0 && " in "}
             <RetirementEvidence evidence={proposalRetirement(proposal)?.evidence ?? []} />
@@ -90,7 +92,7 @@ function FoldOutcome({
     case "expired":
       return (
         <SettledCardPart kind="proposal-note">
-          <p className="proposal-fold__note">{OFFER_EXPIRED_NOTE}</p>
+          <p className="my-0 [font:var(--type-meta)] text-muted">{OFFER_EXPIRED_NOTE}</p>
         </SettledCardPart>
       );
     case "started":

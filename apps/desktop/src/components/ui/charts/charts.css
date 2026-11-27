@@ -16,19 +16,6 @@
   color: var(--muted);
 }
 
-.chart-hit {
-  cursor: default;
-}
-.chart-hit[role="button"] {
-  cursor: default;
-}
-.chart-hit:focus-visible {
-  outline: none;
-}
-.chart-hit[data-as="div"]:focus-visible {
-  box-shadow: var(--focus-ring);
-}
-
 .chart-tip {
   pointer-events: none;
   color: var(--muted);
@@ -49,49 +36,4 @@
   color: var(--ink-soft);
   font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
-}
-
-.chart-plot__ticks {
-  font: var(--type-meta-strong);
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
-.chart-plot__line {
-  stroke: var(--chart-grid);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-.chart-plot__path {
-  fill: none;
-  stroke: var(--chart-c);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-  transition: d var(--motion-snap) var(--smooth-out);
-}
-.chart-plot[data-snap] .chart-plot__path {
-  transition: none;
-}
-.chart-plot__axis {
-  font: var(--type-meta-strong);
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-.chart-plot__axis span {
-  white-space: nowrap;
-}
-.chart-plot__axis span[data-hidden] {
-  visibility: hidden;
-}
-
-.chart-plot__title {
-  font: var(--type-meta);
-  color: var(--muted);
-}
-:where(:root[data-reduce-motion="true"]) {
-  .chart-plot__path {
-    transition: none;
-  }
 }

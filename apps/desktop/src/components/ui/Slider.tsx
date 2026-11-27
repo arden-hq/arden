@@ -294,10 +294,12 @@ export function Slider(props: SliderProps): ReactNode {
   };
 
   const valueNode = (): ReactNode => {
+    const valueBase =
+      "p-0 border-0 outline-none bg-transparent [font:inherit] text-[length:var(--text-label)] font-medium tabular-nums leading-none whitespace-nowrap text-right";
     if (editing) {
       return (
         <input
-          className="arden-slider__number"
+          className={`arden-slider__number ${valueBase} w-18 text-ink pointer-events-auto [appearance:textfield]`}
           type="number"
           inputMode="numeric"
           value={draft}
@@ -322,13 +324,13 @@ export function Slider(props: SliderProps): ReactNode {
         />
       );
     }
-    if (!editable) return <span ref={setValueNode} className="arden-slider__value" />;
+    if (!editable) return <span ref={setValueNode} className={`${valueBase} text-ink-soft`} />;
     return (
       <button
         ref={setValueNode}
         type="button"
         tabIndex={-1}
-        className="arden-slider__value"
+        className={`${valueBase} text-ink-soft pointer-events-auto cursor-text focus-visible:shadow-none`}
         aria-label={`Edit ${label}`}
         onClick={beginEdit}
       />
@@ -339,11 +341,14 @@ export function Slider(props: SliderProps): ReactNode {
     <div
       ref={rootRef}
       {...CORNER.control}
-      className={clsx("arden-slider", disabled && "is-disabled")}
+      className={clsx(
+        "arden-slider group/slider relative @container flex-none h-[var(--control-size-md)] rounded-control",
+        disabled && "is-disabled opacity-[var(--opacity-disabled)] pointer-events-none"
+      )}
     >
       <div
         ref={barRef}
-        className="arden-slider__bar"
+        className="group/bar absolute inset-0 overflow-hidden [contain:layout_paint] rounded-[inherit] bg-[light-dark(var(--panel-soft),var(--well))] shadow-[inset_0_0_0_1px_light-dark(color-mix(in_oklab,var(--ink)_6%,transparent),transparent)] cursor-default touch-none select-none outline-none focus-visible:shadow-[var(--focus-ring)] group-has-[.arden-slider\_\_number:focus]/slider:shadow-[var(--focus-ring)]"
         role="slider"
         tabIndex={disabled ? -1 : 0}
         aria-label={label}
@@ -359,13 +364,17 @@ export function Slider(props: SliderProps): ReactNode {
         onLostPointerCapture={finishPointer}
         onKeyDown={handleKeyDown}
       >
-        <span className="arden-slider__fill" {...CORNER.fill} aria-hidden="true" />
+        <span
+          className="absolute inset-y-0.5 left-0.5 w-[calc(var(--slider-at)+0.8125rem-0.125rem)] bg-[var(--control-selected-bg)] shadow-[inset_0_0_0_1px_light-dark(color-mix(in_oklab,var(--ink)_10%,transparent),transparent)] pointer-events-none transition-[width] duration-[var(--motion-base)] ease-[var(--smooth-out)] group-[.is-dragging]/slider:transition-none group-[.is-instant]/slider:transition-none"
+          {...CORNER.fill}
+          aria-hidden="true"
+        />
         {dots.length > 0 && (
-          <span ref={dotsRef} className="arden-slider__dots" aria-hidden="true">
+          <span ref={dotsRef} className="absolute inset-0 pointer-events-none" aria-hidden="true">
             {dots.map((dot) => (
               <span
                 key={dot.value}
-                className="arden-slider__dot"
+                className="arden-slider__dot absolute top-1/2 left-[calc(var(--slider-travel-inset)+var(--slider-dot)*(100cqw-2*var(--slider-travel-inset)))] size-0.75 rounded-full bg-[var(--control-edge)] -translate-x-1/2 -translate-y-1/2 data-[current]:invisible data-[covered]:invisible"
                 data-value={dot.value}
                 data-ratio={dot.ratio}
                 style={withCssVars({ "--slider-dot": dot.ratio })}
@@ -373,10 +382,16 @@ export function Slider(props: SliderProps): ReactNode {
             ))}
           </span>
         )}
-        <span className="arden-slider__marker" aria-hidden="true" />
+        <span
+          className="absolute top-1/2 left-0 w-0.75 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[color-mix(in_oklab,var(--ink)_70%,transparent)] [transform:translateX(var(--slider-at))] pointer-events-none transition-[transform,scale,opacity] duration-[var(--motion-base)] ease-[var(--smooth-out)] group-hover/bar:scale-y-[1.1667] group-[.is-dragging]/slider:scale-y-[1.1667] group-data-[covered]/slider:opacity-0 group-[.is-dragging]/slider:transition-[scale,opacity] group-[.is-dragging]/slider:duration-[var(--motion-snap)] group-[.is-instant]/slider:transition-[scale,opacity] group-[.is-instant]/slider:duration-[var(--motion-snap)]"
+          aria-hidden="true"
+        />
       </div>
       {readout === "inside" && (
-        <span ref={readoutRef} className="arden-slider__readout">
+        <span
+          ref={readoutRef}
+          className="absolute top-1/2 right-[var(--slider-text-inset)] flex -translate-y-1/2 pointer-events-none"
+        >
           {valueNode()}
         </span>
       )}
@@ -388,8 +403,8 @@ const DRAG_THRESHOLD_PX = 3;
 
 export function SliderSkeleton(): ReactNode {
   return (
-    <SkeletonGroup className="arden-slider-skeleton">
-      <span className="skeleton" />
+    <SkeletonGroup className="inline-block align-middle flex-none w-[var(--bar-width)] max-w-full h-[var(--control-size-md)] rounded-control overflow-hidden">
+      <span className="skeleton block size-full" />
     </SkeletonGroup>
   );
 }

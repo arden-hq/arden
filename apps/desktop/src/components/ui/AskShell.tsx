@@ -45,7 +45,14 @@ export function AskShell({
           when={head?.when}
           trail={head?.trail}
           title={
-            <h2 className="ask-block__heading" title={inlineLabel(heading)}>
+            <h2
+              className={`my-0 max-w-[60ch] text-ink [text-wrap:pretty] ${
+                state === "open"
+                  ? "[font:var(--type-body)] font-medium"
+                  : "line-clamp-2 [font:var(--type-chat-title)]"
+              }`}
+              title={inlineLabel(heading)}
+            >
               <InlineMarkup text={heading} />
             </h2>
           }
@@ -60,7 +67,11 @@ export function AskShell({
 }
 
 export function AskStack({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="ask-stack">{children}</div>;
+  return (
+    <div className="ask-stack border border-line rounded-panel overflow-hidden bg-[var(--paper)] has-[>.ask-block[data-state=open]]:border-line-strong [&>.ask-block]:pt-3 [&>.ask-block]:pb-3.5 [&>.ask-block+.ask-block]:border-t [&>.ask-block+.ask-block]:border-line [&>[data-new-line]]:my-0 [&>[data-new-line]]:pt-2 [&>[data-new-line]]:px-4 [&>[data-new-line]]:pb-0 [&>[data-new-line]+.ask-block]:border-t-0">
+      {children}
+    </div>
+  );
 }
 
 export function AskPart({

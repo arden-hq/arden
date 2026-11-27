@@ -34,7 +34,7 @@ export function RailSearchLabel({
   return (
     <>
       {text.slice(0, start)}
-      <b className="rail-search__hit">{text.slice(start, end)}</b>
+      <b className="text-ink font-semibold">{text.slice(start, end)}</b>
       {text.slice(end)}
     </>
   );
@@ -48,7 +48,14 @@ export function RailSearchMeta({
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <span className="rail-search__meta" data-format={format}>
+    <span
+      className={`max-w-28 truncate text-muted ${
+        format === "compact"
+          ? "[font:var(--weight-medium)_var(--text-metadata)/var(--leading-metadata)_var(--sans)]"
+          : "text-[length:var(--text-metadata)] font-medium tabular-nums"
+      }`}
+      data-format={format}
+    >
       {children}
     </span>
   );

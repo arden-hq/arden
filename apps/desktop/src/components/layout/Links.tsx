@@ -18,7 +18,10 @@ export interface Link {
 export function Links({ links }: { links: readonly Link[] }): React.JSX.Element | null {
   if (links.length === 0) return null;
   return (
-    <ul className="layout-links" data-hangs="">
+    <ul
+      className="layout-links [--hang-start:var(--card-inset)] [--hang-end:var(--card-inset)] flex flex-wrap gap-2 p-0 list-none [&>li]:min-w-0 [&>li]:max-w-full [&>li>.arden-button]:max-w-full"
+      data-hangs=""
+    >
       {links.map((link) => (
         <li key={link.key}>
           <Button
@@ -33,8 +36,12 @@ export function Links({ links }: { links: readonly Link[] }): React.JSX.Element 
             disabledReason={link.disabled ? link.title : undefined}
             onClick={link.onOpen}
           >
-            <span className="layout-links__label">{link.label}</span>
-            {link.meta != null && <span className="layout-links__meta">{link.meta}</span>}
+            <span className="min-w-0 overflow-hidden text-ellipsis">{link.label}</span>
+            {link.meta != null && (
+              <span className="flex-none text-muted [font:var(--type-meta)] tabular-nums">
+                {link.meta}
+              </span>
+            )}
           </Button>
         </li>
       ))}

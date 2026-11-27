@@ -60,7 +60,7 @@ function InboxLoading() {
 function InboxStale({ generatedAt, onRetry }: { generatedAt: string | null; onRetry: () => void }) {
   return (
     <RailContent>
-      <p className="inbox-peek__state-body">
+      <p className="my-0 text-muted [font:var(--type-label)] leading-[var(--leading-body)]">
         {generatedAt
           ? `Showing what was here at ${clockTime(generatedAt)}. Arden isn’t answering right now.`
           : "Arden isn’t answering right now."}
@@ -114,7 +114,7 @@ export function InboxPeek({
     group.items.length > 0 && group.items.every((item) => leaving.has(item.key));
   const clear = Boolean(view) && !stale && groups.every(groupLeaving) && !extra;
   return (
-    <div className="inbox-peek inbox-peek--section">
+    <div className="inbox-peek flex min-h-0 max-h-[inherit] flex-col">
       <RailList kind="sections">
         {stale && <InboxStale generatedAt={view?.generated_at ?? null} onRetry={onRetry} />}
         {!view && !stale && <InboxLoading />}
@@ -136,7 +136,7 @@ export function InboxPeek({
         {groups.map((group) => (
           <div
             key={group.key}
-            className="inbox-peek__group"
+            className="data-[leaving]:overflow-hidden data-[leaving]:opacity-0 data-[leaving]:transition-opacity data-[leaving]:duration-fast data-[leaving]:ease-out"
             data-leaving={groupLeaving(group) || undefined}
           >
             <Section
@@ -158,7 +158,7 @@ export function InboxPeek({
                 )
               }}
             >
-              <ul className="inbox-peek__rows">
+              <ul className="flex flex-col gap-[var(--list-gap)] my-0 p-0 list-none [&>.inbox-row-shell]:gap-y-0! [&_.inbox-row-answer]:grid [&_.inbox-row-answer]:gap-2 [&_.inbox-row-answer]:col-[2/-1] [&_.inbox-row-answer]:pb-2">
                 {group.items.map((item) => (
                   <InboxRow
                     key={item.key}

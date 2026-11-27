@@ -125,7 +125,9 @@ export function SurfaceHead({
       end={end === undefined ? undefined : { kind: "icon", node: end }}
     >
       {nav !== undefined ? (
-        <div className="surface-head__nav">{nav}</div>
+        <div className="surface-head__nav flex flex-1 items-center min-w-0 overflow-clip [overflow-clip-margin:var(--space-1)]">
+          {nav}
+        </div>
       ) : (
         <Tooltip label={whole} disabled={!cut || whole === undefined}>
           <Title
@@ -139,11 +141,19 @@ export function SurfaceHead({
               title
             ) : (
               <>
-                <button type="button" className="surface-head__parent" onClick={parent.onOpen}>
+                <button
+                  type="button"
+                  className="flex-none p-0 border-0 rounded-mark bg-transparent text-muted [font:inherit] [letter-spacing:inherit] cursor-pointer transition-colors duration-fast ease-out hover:text-ink"
+                  onClick={parent.onOpen}
+                >
                   {parent.label}
                 </button>
-                <ChevronRight className="surface-head__crumb" size={ICON.MD} aria-hidden="true" />
-                <span className="surface-head__current">{title}</span>
+                <ChevronRight
+                  className="flex-none mx-1 text-muted"
+                  size={ICON.MD}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 truncate">{title}</span>
               </>
             )}
           </Title>
@@ -236,7 +246,11 @@ export function SurfaceBody(
 }
 
 export function SurfaceNav({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="surface-nav">{children}</div>;
+  return (
+    <div className="flex-none pt-3 px-[var(--surface-inset)] pb-0 [&>.arden-tabs]:w-full [&>.arden-tabs>[role=tab]]:flex-1 [&>.arden-tabs>[role=tab]]:justify-center">
+      {children}
+    </div>
+  );
 }
 
 const present = (node: ReactNode): boolean => node !== undefined && node !== null && node !== "";
@@ -289,12 +303,20 @@ export function Section({
   const labelId = useId();
   const level = use(SurfaceKindContext) === "page" ? 2 : 3;
   const [ownOpen, setOwnOpen] = useState(fold === true || fold?.defaultOpen !== false);
-  const shownMeta = present(meta) ? <span className="layout-section__meta">{meta}</span> : null;
+  const shownMeta = present(meta) ? (
+    <span className="whitespace-nowrap text-muted [font:var(--type-meta)] tabular-nums">
+      {meta}
+    </span>
+  ) : null;
   const lineEnd = sectionEnd(end, shownMeta, fold !== undefined);
   const body = (
     <div className="layout-section__body" data-section-layout={variant}>
       {children}
-      {present(foot) && <div className="layout-section__foot">{foot}</div>}
+      {present(foot) && (
+        <div className="text-muted [font:var(--type-meta)] [&_.arden-button[data-text-role=link]]:[font:inherit]">
+          {foot}
+        </div>
+      )}
     </div>
   );
   if (fold !== undefined) {
@@ -419,8 +441,17 @@ export function CardBlock(
       }
 ): React.JSX.Element {
   const kind = props.kind ?? CARD_BLOCK_KIND.content;
+  let kindClass = "grid grid-cols-[minmax(0,1fr)] gap-3 py-3";
+  if (kind === CARD_BLOCK_KIND.joinedForm)
+    kindClass = "grid grid-cols-[minmax(0,1fr)] gap-3 pt-0 pb-4";
+  else if (kind === CARD_BLOCK_KIND.meter)
+    kindClass = "grid grid-cols-[minmax(0,1fr)] gap-3 pt-3.5 pb-1.5";
+  else if (kind === CARD_BLOCK_KIND.summary) kindClass = "flex items-baseline gap-2.5 pt-3.5 pb-0";
   const attributes = {
-    className: "layout-card-block",
+    className: clsx(
+      "layout-card-block min-w-0 text-muted text-sm leading-[var(--leading-body)]",
+      kindClass
+    ),
     "data-card-block": kind,
     "data-row-joined": kind === CARD_BLOCK_KIND.joinedForm ? "" : undefined
   };
@@ -442,7 +473,15 @@ export function FieldPair({
   split?: "even" | "wide-end";
 }): React.JSX.Element {
   return (
-    <div className="layout-field-pair" data-split={split}>
+    <div
+      className={clsx(
+        "grid gap-3 max-[32.5rem]:grid-cols-[minmax(0,1fr)]",
+        split === "wide-end"
+          ? "grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+          : "grid-cols-[repeat(2,minmax(0,1fr))]"
+      )}
+      data-split={split}
+    >
       {children}
     </div>
   );

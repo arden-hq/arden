@@ -17,7 +17,7 @@ type TreeRowPropsKind = "page" | "folder" | "overview" | "more";
 
 export function RailTree({ children }: { children: ReactNode }): ReactNode {
   return (
-    <div className="rail-tree" data-memory-tree>
+    <div className="relative grid grid-cols-[minmax(0,1fr)] gap-px" data-memory-tree>
       {children}
     </div>
   );
@@ -31,7 +31,10 @@ export function RailTreeChildren({
   children: ReactNode;
 }): ReactNode {
   return (
-    <div className="rail-tree__children" style={withCssVars({ "--rail-depth": depth })}>
+    <div
+      className="rail-tree__children relative grid grid-cols-[minmax(0,1fr)] gap-px"
+      style={withCssVars({ "--rail-depth": depth })}
+    >
       {children}
     </div>
   );
@@ -51,7 +54,7 @@ export function RailTreeRow({ depth, kind, mark, children, ...props }: TreeRowPr
 }
 
 export function RailNotes({ children }: { children: ReactNode }): ReactNode {
-  return <div className="rail-notes">{children}</div>;
+  return <div className="grid grid-cols-[minmax(0,1fr)] gap-0.5">{children}</div>;
 }
 
 export function RailNoteRow({
@@ -65,9 +68,15 @@ export function RailNoteRow({
 }): ReactNode {
   return (
     <ListRow {...props} as="button" className="rail-note">
-      <span className="rail-note__title">{label}</span>
-      <span className="rail-note__date">{date}</span>
-      {preview ? <span className="rail-note__preview">{preview}</span> : null}
+      <span className="truncate text-ink [font:var(--weight-regular)_var(--text-body)/normal_var(--sans)]">
+        {label}
+      </span>
+      <span className="text-whisper text-[length:var(--text-metadata)] tabular-nums">{date}</span>
+      {preview ? (
+        <span className="col-span-full line-clamp-2 text-whisper text-[length:var(--text-metadata)] leading-[var(--leading-body)] [overflow-wrap:anywhere]">
+          {preview}
+        </span>
+      ) : null}
     </ListRow>
   );
 }

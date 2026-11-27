@@ -2,7 +2,6 @@ import { ICON } from "@/lib/theme/icons";
 import type { ComponentType, ReactNode } from "react";
 import { Inbox } from "@/components/icons";
 import clsx from "clsx";
-import "@/components/layout/empty-message.css";
 
 type EmptyStateProps = {
   icon?:
@@ -24,11 +23,19 @@ function EmptyState({
   const sm = size === "sm";
   return (
     <div
-      className="placeholder-layout"
+      className={clsx(
+        "grid place-items-center px-6 text-center",
+        height === "detail" ? "h-full" : "min-h-50"
+      )}
       data-placeholder-height={height}
       data-placeholder-size={size}
     >
-      <div className="placeholder-layout__content">
+      <div
+        className={clsx(
+          "flex max-w-65 flex-col items-center [&>:last-child:not(:nth-child(2))]:pt-1",
+          sm ? "gap-2.5" : "gap-3"
+        )}
+      >
         <div
           className={clsx(
             "grid place-items-center rounded-house bg-surface-soft text-muted",

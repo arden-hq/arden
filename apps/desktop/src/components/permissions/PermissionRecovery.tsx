@@ -55,7 +55,11 @@ export function PermissionRecovery({
   }, [onRetry, setError]);
 
   return (
-    <span className="permission-recovery" role="group" aria-label="File access recovery">
+    <span
+      className="inline-flex flex-wrap items-center gap-1.5 my-1.5 text-xs text-muted [&>[role=status]]:basis-full [&>[role=alert]]:basis-full"
+      role="group"
+      aria-label="File access recovery"
+    >
       <span role="status">File access is blocked. Your conversation is kept.</span>
       <Button
         size="sm"

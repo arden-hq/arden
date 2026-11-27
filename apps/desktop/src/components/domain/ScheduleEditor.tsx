@@ -24,7 +24,6 @@ import {
   unitWord
 } from "@/domain/automation/cadence";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
-import "@/components/domain/trigger-editor.css";
 import { MultiChoiceGroup, MultiChoiceOption } from "@/components/layout/MultiChoiceGroup";
 import { DAY_LABELS } from "@/lib/format/calendarWords";
 
@@ -63,8 +62,8 @@ export function ScheduleEditor({
       return <TimeEditor schedule={schedule} set={set} anchor={anchor} />;
     case "idle":
       return (
-        <div className="automation-trigger-editor">
-          <div className="automation-trigger-editor__row">
+        <div className="min-w-0 grid gap-2">
+          <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
             <span>Run after</span>
             <NumberField
               value={schedule.idleMinutes}
@@ -77,8 +76,8 @@ export function ScheduleEditor({
       );
     case "count":
       return (
-        <div className="automation-trigger-editor">
-          <div className="automation-trigger-editor__row">
+        <div className="min-w-0 grid gap-2">
+          <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
             <span>Run every</span>
             <NumberField
               value={schedule.everyN}
@@ -118,8 +117,8 @@ function TimeEditor({
   const sentence = fireSentence(cadence, anchor);
 
   return (
-    <div className="automation-trigger-editor">
-      <div className="automation-trigger-editor__row">
+    <div className="min-w-0 grid gap-2">
+      <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
         <Select
           appearance="sentence-word"
           value={every ? "every" : "at"}
@@ -203,7 +202,7 @@ function TimeEditor({
           }
         />
       )}
-      <p className="automation-trigger-editor__sentence">
+      <p className="my-0 text-muted text-xs leading-[var(--leading-metadata)] [&_b]:text-ink-soft [&_b]:font-medium">
         {sentence.before}
         {sentence.strong && <b>{sentence.strong}</b>}
         {sentence.after}
@@ -304,7 +303,7 @@ function DayRow({ days, onChange }: { days: string; onChange: (days: string) => 
     onChange(serializeDays(next));
   };
   return (
-    <div className="automation-trigger-editor__row">
+    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
       <span>on</span>
       <MultiChoiceGroup label="Days">
         {DAY_LABELS.map((label, day) => (
@@ -402,20 +401,22 @@ function DayStrip({
     event.preventDefault();
   };
   const clamp = (minute: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, minute));
+  const handleClass =
+    "absolute top-0 size-3 -translate-x-1/2 rounded-full bg-ink shadow-[0_0_0_2px_var(--card)] cursor-ew-resize transition-[scale] duration-fast ease-out hover:scale-120 active:scale-120 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--card),var(--focus-ring)] [[data-reduce-motion=true]_&]:transition-none";
   return (
     <div
       ref={ref}
-      className="automation-trigger-editor__strip"
+      className="relative h-6 mt-1 data-[editable]:cursor-default data-[editable]:touch-none data-[editable]:select-none"
       data-editable={onAt || onWindow ? "" : undefined}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
     >
-      <span className="automation-trigger-editor__strip-track" />
+      <span className="absolute top-1 h-1 rounded-pill left-0 right-0 bg-surface-soft shadow-[inset_0_0_0_1px_var(--edge)]" />
       {windowed && (
         <span
-          className="automation-trigger-editor__strip-window"
+          className="absolute top-1 h-1 rounded-pill bg-[color-mix(in_oklab,var(--accent)_22%,transparent)] data-[part]:cursor-grab"
           data-part="move"
           data-hit="24"
           data-hit-reach="strip"
@@ -426,7 +427,7 @@ function DayStrip({
         fires.map((minute) => (
           <span
             key={minute}
-            className="automation-trigger-editor__strip-tick"
+            className="absolute top-0.25 w-0.5 h-2.5 -translate-x-1/2 rounded-pill bg-accent"
             style={{ left: pct(minute) }}
             title={clockWords(minute)}
           />
@@ -440,7 +441,7 @@ function DayStrip({
           aria-valuemax={DAY_MINUTES - 1}
           aria-valuenow={at}
           aria-valuetext={clockWords(at)}
-          className="automation-trigger-editor__strip-handle"
+          className={handleClass}
           style={{ left: pct(at) }}
           onKeyDown={(event) =>
             step(event, at, (next) => onAt(((next % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES))
@@ -458,7 +459,7 @@ function DayStrip({
             aria-valuenow={from}
             aria-valuetext={clockWords(from)}
             data-part="start"
-            className="automation-trigger-editor__strip-handle"
+            className={handleClass}
             style={{ left: pct(from) }}
             onKeyDown={(event) =>
               step(event, from, (next) => onWindow(clamp(next, 0, to - SNAP), to))
@@ -473,7 +474,7 @@ function DayStrip({
             aria-valuenow={to}
             aria-valuetext={to >= DAY_MINUTES ? wallClockWords("24:00") : clockWords(to)}
             data-part="end"
-            className="automation-trigger-editor__strip-handle"
+            className={handleClass}
             style={{ left: pct(to) }}
             onKeyDown={(event) =>
               step(event, to, (next) => onWindow(from, clamp(next, from + SNAP, DAY_MINUTES)))
@@ -484,7 +485,7 @@ function DayStrip({
       {RULER_HOURS.map((hour) => (
         <span
           key={hour}
-          className="automation-trigger-editor__strip-hour"
+          className="absolute top-3 text-muted [font:var(--type-meta-strong)] text-xs -translate-x-1/2 pointer-events-none data-[edge=start]:translate-x-0 data-[edge=end]:-translate-x-full"
           data-edge={hourEdge(hour)}
           style={{ left: pct(hour * 60) }}
           aria-hidden

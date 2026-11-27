@@ -1,11 +1,10 @@
 import type { DragEvent, HTMLAttributes, ReactElement, ReactNode, Ref } from "react";
 import { DragDropVertical } from "@/components/icons";
-import { Button } from "@/components/ui/Button";
+import { BareButton } from "@/components/ui/Button";
 import { CORNER } from "@/components/layout/corners";
 import { LIST_ROW } from "@/components/ui/ListRow";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import "./authored-rows.css";
-import "./work-list.css";
 
 export type WorkMainTrigger = Pick<
   HTMLAttributes<HTMLButtonElement>,
@@ -32,7 +31,12 @@ export function WorkList({
   ref?: Ref<HTMLDivElement>;
 }): ReactElement {
   return (
-    <EdgeScroll className="work-list" role="rowgroup" ref={ref} data-scroll="">
+    <EdgeScroll
+      className="grid gap-0 max-h-76 overflow-y-auto overscroll-y-contain [--scroll-edge-start:28px] [--scroll-edge-end:28px]"
+      role="rowgroup"
+      ref={ref}
+      data-scroll=""
+    >
       {children}
     </EdgeScroll>
   );
@@ -65,15 +69,21 @@ export function WorkListRow({
 }): ReactElement {
   const content = (
     <>
-      <b>{label}</b>
-      <i>{detail}</i>
-      <u>{time}</u>
+      <b className="block min-w-0 py-[calc((var(--control-size-sm)-1lh)/2)] [font:var(--type-control)] text-ink-soft truncate group-data-[live]/row:text-ink group-data-[quiet]/row:text-muted">
+        {label}
+      </b>
+      <i className="block min-w-0 max-w-full py-[calc((var(--control-size-sm)-1lh)/2)] [font:var(--type-meta)] not-italic text-muted truncate group-data-[quiet]/row:text-whisper">
+        {detail}
+      </i>
+      <u className="block justify-self-end py-[calc((var(--control-size-sm)-1lh)/2)] [font:var(--type-meta-strong)] tabular-nums text-muted no-underline whitespace-nowrap group-data-[quiet]/row:text-whisper">
+        {time}
+      </u>
     </>
   );
   return (
     <div
       role="row"
-      className={`${LIST_ROW} work-table__row`}
+      className={`${LIST_ROW} work-table__row group/row grid! grid-cols-[minmax(0,1fr)_9.5rem_2.75rem_4.25rem] gap-3! items-start! min-h-0! py-1! px-2.5! text-inherit! [font-size:inherit]! [line-height:inherit]! data-[dragging]:opacity-40`}
       data-reveal-scope=""
       data-interactive=""
       data-grid-row=""
@@ -83,22 +93,32 @@ export function WorkListRow({
       data-dragging={dragging ? "" : undefined}
       {...drag}
     >
-      <div role="gridcell" className="work-table__cell-main">
+      <div role="gridcell" className="col-[1/-2] grid grid-cols-subgrid items-center min-w-0">
         {main.kind === "action" ? (
-          <button type="button" className="work-table__main" data-grid-cell="" {...main.trigger}>
+          <button
+            type="button"
+            className="col-span-full grid grid-cols-subgrid items-start min-w-0 gap-3 h-auto px-0 text-left [[draggable=true]_&]:cursor-grab"
+            data-grid-cell=""
+            {...main.trigger}
+          >
             {content}
           </button>
         ) : (
-          <span className="work-table__main">{content}</span>
+          <span className="col-span-full grid grid-cols-subgrid items-start min-w-0 gap-3 h-auto px-0 text-left [[draggable=true]_&]:cursor-grab">
+            {content}
+          </span>
         )}
       </div>
-      <div role="gridcell" className="work-table__cell-state">
+      <div role="gridcell" className="col-[-2/-1] flex items-center min-w-0">
         {state}
       </div>
       {children}
     </div>
   );
 }
+
+const INLINE_ROWS_CLASS =
+  "inline-rows relative flex flex-col p-1 rounded-[var(--surface-radius)] shadow-[inset_0_0_0_var(--border-width)_var(--edge)]";
 
 export function WorkListFrame({
   dragLabel,
@@ -110,17 +130,16 @@ export function WorkListFrame({
   children: ReactNode;
 }): ReactElement {
   return (
-    <div className="inline-rows" {...CORNER.menu} data-reveal-scope>
-      <Button
-        variant="bare"
-        className="inline-rows__grip"
+    <div className={INLINE_ROWS_CLASS} {...CORNER.menu} data-reveal-scope>
+      <BareButton
+        className="absolute top-1 end-full me-1 grid place-items-center size-[var(--control-size-sm)] border-0 rounded-control bg-none text-muted cursor-grab transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] active:cursor-grabbing hover:text-ink [&_svg]:size-[var(--icon-size)] [[data-reduce-motion=true]_&]:transition-none"
         data-reveal
         aria-label={dragLabel}
         draggable
         onDragStart={onDragStart}
       >
         <DragDropVertical aria-hidden />
-      </Button>
+      </BareButton>
       {children}
     </div>
   );
@@ -128,7 +147,7 @@ export function WorkListFrame({
 
 export function WorkListPlaceholder({ rows }: { rows: number }): ReactElement {
   return (
-    <div className="inline-rows" {...CORNER.menu} aria-hidden>
+    <div className={INLINE_ROWS_CLASS} {...CORNER.menu} aria-hidden>
       {Array.from({ length: rows }, (_, index) => (
         <WorkListSkeletonRow key={index} />
       ))}
@@ -137,5 +156,11 @@ export function WorkListPlaceholder({ rows }: { rows: number }): ReactElement {
 }
 
 export function WorkListSkeletonRow(): ReactElement {
-  return <div className="inline-rows__skeleton" {...CORNER.fill} aria-hidden />;
+  return (
+    <div
+      className="min-h-[var(--control-size-sm)] my-1 bg-[var(--state-hover-bg)]"
+      {...CORNER.fill}
+      aria-hidden
+    />
+  );
 }

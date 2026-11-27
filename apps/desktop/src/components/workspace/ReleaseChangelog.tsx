@@ -1,5 +1,4 @@
 import { useState, type RefObject } from "react";
-import "@/components/layout/navigation.css";
 import { ReleaseNotesLists } from "@/components/domain/ReleaseNotesLists";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { Disclosure } from "@/components/ui/Disclosure";
@@ -63,7 +62,7 @@ function ReleaseDisclosure({
         meta={<time dateTime={notes.date}>{installed ? `Installed, ${day}` : day}</time>}
         open={expanded}
         onOpenChange={setExpanded}
-        bodyClassName="release-changelog__notes"
+        bodyClassName="pt-1 pb-2.5"
       >
         <ReleaseNotesLists notes={notes} />
       </Disclosure>

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import "./ended-slider.css";
 
 export function EndedSlider({
   ends,
@@ -9,9 +8,9 @@ export function EndedSlider({
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="ended-slider">
+    <div className="[--bar-width:100%]">
       {children}
-      <span className="ended-slider__ends">
+      <span className="flex justify-between text-xs text-muted">
         <span>{ends[0]}</span>
         <span>{ends[1]}</span>
       </span>

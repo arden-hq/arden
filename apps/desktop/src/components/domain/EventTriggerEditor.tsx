@@ -55,7 +55,7 @@ export function EventTriggerEditor({
   const entry = catalog.find((candidate) => candidate.event_type === schedule.event);
   if (runOnlyIf !== undefined) {
     return (
-      <div className="automation-trigger-editor">
+      <div className="min-w-0 grid gap-2">
         {schedule.event === "event_approaching" && (
           <LeadRow schedule={schedule} onChange={onChange} />
         )}
@@ -66,10 +66,10 @@ export function EventTriggerEditor({
   }
 
   return (
-    <div className="automation-trigger-editor">
+    <div className="min-w-0 grid gap-2">
       <EventHeading schedule={schedule} onChange={onChange} />
       {entry === undefined ? (
-        <p className="automation-trigger-editor__sentence" role="status">
+        <p className="my-0 text-muted text-xs leading-[var(--leading-metadata)]" role="status">
           Connect this event source to edit its conditions.
         </p>
       ) : (
@@ -97,7 +97,7 @@ function EventHeading({
   }
   if (schedule.mcpEvent !== null) return <AppEventRow schedule={schedule} />;
   return (
-    <div className="automation-trigger-editor__row">
+    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
       <span>{AUTOMATION_EVENTS[schedule.event].sentence}</span>
     </div>
   );
@@ -109,7 +109,7 @@ function AppEventRow({ schedule }: { schedule: Schedule }): JSX.Element | null {
   const filters =
     Object.keys(app.arguments).length === 0 ? "" : ` (${JSON.stringify(app.arguments)})`;
   return (
-    <div className="automation-trigger-editor__row">
+    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
       <span>
         Runs for each “{appEventLabel(app.event)}” event {app.server} sends{filters}.
       </span>
@@ -125,7 +125,7 @@ function LeadRow({
   onChange: (patch: Partial<Schedule>) => void;
 }): JSX.Element {
   return (
-    <div className="automation-trigger-editor__row">
+    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
       <span>Run</span>
       <Input
         size="sm"
@@ -156,7 +156,11 @@ function RunOnlyIfField({
   const [added, setAdded] = useState(false);
   const filtered = open || schedule.runOnlyIf.trim() !== "";
   return (
-    <div className="automation-trigger-editor__only-when" role="group" aria-label="Run only if">
+    <div
+      className="grid gap-1.5 [&>.arden-button]:justify-self-start"
+      role="group"
+      aria-label="Run only if"
+    >
       {filtered ? (
         <OnlyIfField
           value={schedule.runOnlyIf}
@@ -185,14 +189,16 @@ function RunOnlyIfField({
       )}
       {hasOldCondition(schedule) && (
         <>
-          <span className="automation-trigger-editor__label">
+          <span className="w-full -mb-0.5 text-muted [font:var(--type-meta-strong)]">
             And
             <Badge tone="accent" shape="rounded" className="ml-1.5">
               Old condition
             </Badge>
           </span>
-          {old !== undefined && <p className="automation-trigger-editor__sentence">{old.words}</p>}
-          <div className="automation-trigger-editor__actions">
+          {old !== undefined && (
+            <p className="my-0 text-muted text-xs leading-[var(--leading-metadata)]">{old.words}</p>
+          )}
+          <div className="flex gap-2">
             {kept !== undefined && (
               <Button
                 size="sm"
@@ -273,7 +279,7 @@ function ConditionRows({
   if (nested !== null) {
     return (
       <OnlyWhen>
-        <p className="automation-trigger-editor__sentence">
+        <p className="my-0 text-muted text-xs leading-[var(--leading-metadata)]">
           Your conditions are saved. Ask Arden to change them; this editor can’t edit this format.
         </p>
       </OnlyWhen>
@@ -306,7 +312,7 @@ function ConditionRows({
   return (
     <OnlyWhen>
       {rows.length > 0 && (
-        <div className="automation-trigger-editor__conditions">
+        <div className="min-w-0 grid gap-1.5">
           <PopPresence>
             {rows.map((row, index) => {
               const field = fieldFor(row.field);
@@ -336,7 +342,7 @@ function ConditionRows({
                       label: option.label
                     }))}
                     aria-label="Field"
-                    className="automation-trigger-editor__condition-field"
+                    className="[grid-area:field]"
                   />
                   <Select
                     value={row.op}
@@ -346,12 +352,12 @@ function ConditionRows({
                       label: OP_LABELS[operator]
                     }))}
                     aria-label="Comparison"
-                    className="automation-trigger-editor__condition-op"
+                    className="[grid-area:op]"
                   />
                   <Button
                     iconOnly
                     size="xs"
-                    className="automation-trigger-editor__condition-remove"
+                    className="[grid-area:remove]"
                     aria-label={`Remove condition ${index + 1}`}
                     title="Remove condition"
                     onClick={() => removeAt(index)}
@@ -370,7 +376,7 @@ function ConditionRows({
                           { value: "false", label: "False" }
                         ]}
                         aria-label="Value"
-                        className="automation-trigger-editor__condition-value"
+                        className="[grid-area:value]"
                       />
                     ) : (
                       <Input
@@ -385,7 +391,7 @@ function ConditionRows({
                         }
                         placeholder={field?.hint || "value"}
                         aria-label="Value"
-                        className="automation-trigger-editor__condition-value"
+                        className="[grid-area:value]"
                       />
                     ))}
                 </ConditionItem>
@@ -402,7 +408,7 @@ function ConditionRows({
       >
         Add a condition
       </Button>
-      <p className="automation-trigger-editor__sentence">
+      <p className="my-0 text-muted text-xs leading-[var(--leading-metadata)]">
         {rows.length > 0
           ? "Runs only when every condition matches."
           : `No conditions: runs for every ${AUTOMATION_EVENTS[event].each}.`}
@@ -413,8 +419,12 @@ function ConditionRows({
 
 function OnlyWhen({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <div className="automation-trigger-editor__only-when" role="group" aria-label="Only when">
-      <span className="automation-trigger-editor__label">Only when</span>
+    <div
+      className="grid gap-1.5 [&>.arden-button]:justify-self-start"
+      role="group"
+      aria-label="Only when"
+    >
+      <span className="w-full -mb-0.5 text-muted [font:var(--type-meta-strong)]">Only when</span>
       {children}
     </div>
   );
@@ -426,7 +436,7 @@ function ConditionItem({ children }: { children: ReactNode }): JSX.Element {
   const rowMotion = reducedMotion ? reducedRowMotion : arrivingRowMotion;
   return (
     <motion.div
-      className="automation-trigger-editor__condition"
+      className="min-w-0 p-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] [grid-template-areas:'field_op_remove'_'value_value_value'] items-center gap-1.5 rounded-card bg-[var(--card)] shadow-sm"
       {...presence}
       layout={!reducedMotion}
       initial={rowMotion.initial}

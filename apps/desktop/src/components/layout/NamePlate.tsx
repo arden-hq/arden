@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import "./name-plate.css";
 
 export function NamePlate({
   lead,
@@ -9,9 +8,9 @@ export function NamePlate({
   children: string;
 }): React.JSX.Element {
   return (
-    <div className="name-plate">
+    <div className="flex items-center gap-2 min-w-0 py-1.5 pr-2.5 pl-1 rounded-card bg-surface-soft">
       {lead}
-      <span className="name-plate__name">{children}</span>
+      <span className="min-w-0 truncate text-base text-ink">{children}</span>
     </div>
   );
 }

@@ -1,5 +1,4 @@
 import type { ReactElement, ReactNode } from "react";
-import "./outcome.css";
 
 export function Outcome({
   icon,
@@ -11,12 +10,15 @@ export function Outcome({
   note: string;
 }): ReactElement {
   return (
-    <div className="outcome">
-      <div className="outcome__title" role="status">
+    <div className="grid justify-items-start gap-y-1.5">
+      <div
+        className="flex items-center gap-2 font-medium text-base leading-[var(--leading-body)] text-ink [&_svg]:text-ok"
+        role="status"
+      >
         {icon}
         {title}
       </div>
-      <p className="outcome__note">{note}</p>
+      <p className="my-0 text-xs leading-[var(--leading-metadata)] text-muted">{note}</p>
     </div>
   );
 }

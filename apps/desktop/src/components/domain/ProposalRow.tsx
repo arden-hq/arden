@@ -68,17 +68,19 @@ export function ProposalRow({
       data-state={state}
       data-conflicted={conflict !== undefined || undefined}
     >
-      <div className="proposal-offer__intro" data-column="">
-        <b className="proposal-offer__title">{proposal.text}</b>
-        <div className="proposal-offer__summary" data-column="">
-          <p className="proposal-offer__sum">
+      <div className="flex flex-col gap-0.5" data-column="">
+        <b className="block min-w-0 [font:var(--type-chat-title)] text-ink [overflow-wrap:anywhere]">
+          {proposal.text}
+        </b>
+        <div className="flex flex-col gap-1" data-column="">
+          <p className="my-0 [font:var(--type-body)] text-ink-soft [text-wrap:pretty] [overflow-wrap:anywhere]">
             <InlineMarkup text={proposal.capture.reason} />
           </p>
           {proposal.signal.kind === "signal" && <SignalLine signal={proposal.signal} />}
         </div>
       </div>
       {(issue || failed) && (
-        <div className="proposal-offer__status" data-column="">
+        <div className="pt-1" data-column="">
           <InlineError tone="muted">{issue || "Couldn’t save that. Try again."}</InlineError>
         </div>
       )}
@@ -173,7 +175,12 @@ function SourceButton({
   const preview = usePreview(target, { label: children });
   return (
     <>
-      <button type="button" className="proposal-source" onClick={onClick} {...preview.triggerProps}>
+      <button
+        type="button"
+        className="text-ink-soft font-medium underline decoration-[color-mix(in_oklab,currentColor_35%,transparent)] underline-offset-[3px] cursor-pointer hover:text-ink focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] focus-visible:rounded-hair"
+        onClick={onClick}
+        {...preview.triggerProps}
+      >
         {children}
       </button>
       {preview.card}
@@ -238,11 +245,11 @@ function SignalLine({
 }) {
   const label = signalSourceLabel(signal.source);
   return (
-    <p className="proposal-offer__signal">
+    <p className="flex items-center gap-1.5 min-w-0 my-0 [font:var(--type-meta)] text-muted [&>:first-child]:inline-flex [&>:first-child]:flex-none">
       <span title={`From ${label}`}>
         <BrandMark slug={signalSourceBrand(signal.source)} label={label} size={ICON.SM} />
       </span>
-      <span className="proposal-offer__signal-text">
+      <span className="min-w-0 truncate">
         {[signal.from.kind === "named" ? signal.from.name : "", signal.title]
           .filter(Boolean)
           .join(", ")}
@@ -256,10 +263,12 @@ function Instructions({ proposal }: { proposal: TaskProposal }) {
     .split(/\n\s*\n/)
     .filter((part) => part.trim() !== "");
   return (
-    <div className="proposal-offer__inst">
+    <div className="mt-3 border-t border-line pt-3 [font:var(--type-body)] leading-[var(--leading-reading)] text-ink-soft [overflow-wrap:anywhere] [&_p]:mt-0 [&_p]:mb-2 [&_ul]:grid [&_ul]:gap-1 [&_ul]:my-0 [&_ul]:p-0 [&_ul]:list-none">
       {paragraphs.length > 0 && (
         <>
-          <span className="proposal-offer__key">What Arden will be told</span>
+          <span className="block mt-2.5 mb-1 first:mt-0 [font:var(--type-meta-strong)] text-muted">
+            What Arden will be told
+          </span>
           {paragraphs.map((paragraph, index) => (
             <p key={index}>
               <InlineMarkup text={paragraph} />
@@ -267,7 +276,9 @@ function Instructions({ proposal }: { proposal: TaskProposal }) {
           ))}
         </>
       )}
-      <span className="proposal-offer__key">Sources</span>
+      <span className="block mt-2.5 mb-1 first:mt-0 [font:var(--type-meta-strong)] text-muted">
+        Sources
+      </span>
       <ul>
         {proposal.sources.map((source, index) => (
           <li key={index}>
@@ -276,7 +287,7 @@ function Instructions({ proposal }: { proposal: TaskProposal }) {
         ))}
         <li>
           Suggested
-          <span className="proposal-offer__faint">
+          <span className="ml-1 text-muted">
             {formatTimeInWords(Date.parse(proposal.created_at))}
           </span>
         </li>

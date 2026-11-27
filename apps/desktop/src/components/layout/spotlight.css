@@ -1,56 +1,6 @@
-.spotlight {
-  --spotlight-dim: var(--shade-20);
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-nested);
-}
-:root[data-theme="dark"] .spotlight {
-  --spotlight-dim: var(--shade-50);
-}
-.spotlight > svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.spotlight__dim {
-  fill: var(--spotlight-dim);
-}
 .spotlight__panel {
-  position: absolute;
-  top: 0;
-  left: 0;
   width: 21rem;
   padding-block: var(--space-3);
-  will-change: transform;
-}
-.spotlight__size {
-  overflow: hidden;
-}
-.spotlight__text {
-  display: grid;
-  row-gap: var(--space-1);
-}
-.spotlight__foot {
-  display: flex;
-  gap: var(--space-1-5);
-  align-items: center;
-  padding-block-start: var(--space-3);
-}
-.spotlight__start {
-  margin-inline-end: auto;
-}
-.spotlight__text > [data-text="meta"] {
-  display: flex;
-  gap: 0.25em;
-  align-items: baseline;
-}
-.spotlight__text [data-text="label"] {
-  padding-block-start: var(--space-1);
-}
-.spotlight__roll {
-  display: inline-flex;
-  min-width: 1ch;
 }
 :where([data-tour]) {
   transition: box-shadow var(--motion-snap) var(--smooth-out);

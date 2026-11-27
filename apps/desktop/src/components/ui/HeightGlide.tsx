@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react";
+import clsx from "clsx";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
-import "@/components/layout/height-glide.css";
 
 export function HeightGlide({
   snap,
@@ -43,12 +43,17 @@ export function HeightGlide({
   return (
     <div
       ref={outerRef}
-      className="height-glide"
+      className={clsx(
+        "height-glide relative flex flex-col overflow-clip transition-[height] duration-[var(--motion-base)] ease-[var(--smooth-out)]",
+        motion === "fast" && "duration-[var(--motion-snap)]",
+        pin === "end" && "justify-end",
+        snap && "transition-none"
+      )}
       data-pin={pin}
       data-motion={motion}
       data-snap={snap ? "" : undefined}
     >
-      <div ref={innerRef} className="height-glide__content">
+      <div ref={innerRef} className="flex-none">
         {children}
       </div>
     </div>

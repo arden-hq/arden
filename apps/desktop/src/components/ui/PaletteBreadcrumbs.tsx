@@ -14,7 +14,7 @@ export function PaletteBreadcrumbs({
 }): React.JSX.Element | null {
   if (crumbs.length === 0) return null;
   return (
-    <div className="palette-breadcrumbs">
+    <div className="flex items-center gap-1 shrink-0">
       <PopPresence>
         {crumbs.map((crumb, i) => (
           <motion.div
@@ -28,18 +28,18 @@ export function PaletteBreadcrumbs({
             }}
             exit={{ opacity: 0, x: -4 }}
             transition={{ duration: MOTION.snap, ease: EASE_SNAP }}
-            className="palette-breadcrumbs__item"
+            className="flex items-center gap-1 shrink-0"
           >
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onJump(i)}
               {...CORNER.row}
-              className="palette-breadcrumbs__control"
+              className="h-[var(--picker-row-size)] px-[var(--picker-row-inset)] whitespace-nowrap [font:var(--type-meta)] text-ink-soft bg-panel-soft transition-colors duration-[var(--motion-snap)] hover:text-ink hover:bg-sunken"
             >
               {crumb.label}
             </button>
-            <ChevronRight size={ICON.XS} className="palette-breadcrumbs__separator" aria-hidden />
+            <ChevronRight size={ICON.XS} className="shrink-0 text-muted" aria-hidden />
           </motion.div>
         ))}
       </PopPresence>

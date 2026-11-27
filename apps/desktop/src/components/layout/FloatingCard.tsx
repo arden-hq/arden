@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import "./floating-card.css";
 
 export function FloatingCard({
   onHover,
@@ -10,7 +9,7 @@ export function FloatingCard({
 }): React.JSX.Element {
   return (
     <section
-      className="floating-card"
+      className="w-full rounded-menu bg-[var(--floating)] shadow-pop text-ink [-webkit-app-region:no-drag]"
       onPointerEnter={onHover && (() => onHover(true))}
       onPointerLeave={onHover && (() => onHover(false))}
     >

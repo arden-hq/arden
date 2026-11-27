@@ -1,7 +1,6 @@
 import type { JSX, ReactNode } from "react";
 import { CardHead } from "@/components/ui/CardParts";
 import "@/components/layout/card-layout.css";
-import "@/components/layout/approval-facts.css";
 
 export function ApprovalHeading({
   source,
@@ -50,5 +49,9 @@ export function ApprovalSections({
 }
 
 export function ApprovalFacts({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="layout-approval-facts">{children}</div>;
+  return (
+    <div className="layout-approval-facts [font:var(--type-chat-detail)] [&>.fact-list]:[font:inherit]">
+      {children}
+    </div>
+  );
 }

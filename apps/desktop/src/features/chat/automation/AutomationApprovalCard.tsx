@@ -1,6 +1,6 @@
 import { nameText } from "@arden-hq/protocol/sessions";
 import { sessionById } from "@/stores/session-sets";
-import { Button } from "@/components/ui/Button";
+import { BareButton, Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
 import { Fact, FactList, FactValue } from "@/components/ui/FactList";
 import { useState, type ReactNode } from "react";
@@ -202,7 +202,11 @@ export function AutomationApprovalCard({
         shortcut={shortcutCaps("approveRequest")}
         context={
           <ApprovalSections kind="automation">
-            {field("About") && <p className="approval-edit__about">{field("About")}</p>}
+            {field("About") && (
+              <p className="mt-1 mb-0 max-w-[60ch] [font:var(--type-chat-detail)] text-ink-soft [text-wrap:pretty]">
+                {field("About")}
+              </p>
+            )}
 
             <ApprovalFacts>
               <FactList kind="chips">
@@ -232,7 +236,7 @@ export function AutomationApprovalCard({
                   value={
                     <>
                       <DestinationName destination={destination} chatName={chatName} />
-                      <span className="approval-edit__muted ml-1.5">{history}</span>
+                      <span className="text-muted ml-1.5">{history}</span>
                     </>
                   }
                   menuLabel="Where its reports go"
@@ -368,10 +372,10 @@ function FactRow({
             onClick={(event) => setAt(open ? null : menuUnder(event, "start"))}
           >
             {edited && <StatusMark kind="dot" tone="ink" label="edited" />}
-            <span className="approval-edit__text">{value}</span>
+            <span className="min-w-0 truncate [&_b]:font-medium [&_b]:text-ink">{value}</span>
           </Button>
         ) : (
-          <span className="approval-edit__text" data-locked="">
+          <span className="min-w-0 truncate [&_b]:font-medium [&_b]:text-ink" data-locked="">
             {value}
           </span>
         )}
@@ -384,7 +388,7 @@ function FactRow({
           entries={entries}
         />
       )}
-      <span className="approval-edit__lane">
+      <span className="inline-flex items-center gap-1.5 pr-1 [font:var(--type-meta)] text-muted whitespace-nowrap">
         {edited && onReset ? (
           <EditedMark shown onReset={onReset} tab={tab} />
         ) : (
@@ -403,11 +407,15 @@ function currentMode(args: CallArguments): ChatApprovalMode {
 function EditedMark({ shown, onReset, tab }: { shown: boolean; onReset: () => void; tab: number }) {
   if (!shown) return null;
   return (
-    <span className="approval-edit__edited">
+    <span className="inline-flex items-center gap-1.5 pr-1 [font:var(--type-meta)] text-muted whitespace-nowrap">
       edited.{" "}
-      <Button variant="bare" tabIndex={tab} onClick={onReset}>
+      <BareButton
+        tabIndex={tab}
+        onClick={onReset}
+        className="p-0 [font:inherit] font-medium text-muted hover:text-ink hover:underline hover:underline-offset-[3px]"
+      >
         Reset
-      </Button>
+      </BareButton>
     </span>
   );
 }
@@ -429,7 +437,7 @@ function MutedTail({ text }: { text: string }): React.JSX.Element {
   return (
     <>
       {head}
-      {rest.length > 0 && <span className="approval-edit__muted ml-1.5">{rest.join(", ")}</span>}
+      {rest.length > 0 && <span className="text-muted ml-1.5">{rest.join(", ")}</span>}
     </>
   );
 }
@@ -476,11 +484,13 @@ function WhenEditor({
     if (nextTriggers.every(keptByServer)) onChange(nextTriggers);
   };
   return (
-    <div className="approval-edit__when">
+    <div className="w-80 grid gap-2">
       {rows.map((row, index) => (
-        <section key={index} className="approval-edit__when-trigger">
-          <MenuHeading>{rows.length === 1 ? "When it runs" : triggerName(row)}</MenuHeading>
-          <ScheduleEditor schedule={row} onChange={(next) => setRow(index, next)} />
+        <section key={index} className="px-[var(--menu-row-inset)] pb-2">
+          <div className="[--menu-row-inset:0px]">
+            <MenuHeading>{rows.length === 1 ? "When it runs" : triggerName(row)}</MenuHeading>
+            <ScheduleEditor schedule={row} onChange={(next) => setRow(index, next)} />
+          </div>
         </section>
       ))}
     </div>

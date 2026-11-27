@@ -43,12 +43,12 @@ export function AgentChatPeekTranscript({
   return (
     <>
       {firstSendPending && replies.length === 0 && submitted && (
-        <div className="board-user agent-chat-peek__reply" data-role="user">
+        <div className="board-user min-w-0 text-label leading-body" data-role="user">
           <PeekUserContent content={submitted} />
         </div>
       )}
       {pinnedPrompt && replies[0]?.role !== PEEK_ROLE.user && (
-        <div className="board-user agent-chat-peek__reply" data-role="user">
+        <div className="board-user min-w-0 text-label leading-body" data-role="user">
           <PeekUserContent content={pinnedPrompt} kind="brief" />
         </div>
       )}
@@ -67,7 +67,7 @@ export function AgentChatPeekTranscript({
           <div
             key={reply.id}
             data-scroll-key={reply.id}
-            className="board-assistant agent-chat-peek__reply"
+            className="board-assistant min-w-0 text-label leading-body [overflow-wrap:anywhere] [&_pre]:overflow-x-auto"
             data-role="assistant"
           >
             {reply.content.trim() &&
@@ -95,7 +95,7 @@ export function AgentChatPeekTranscript({
           <div
             key={reply.id}
             data-scroll-key={reply.id}
-            className="board-user agent-chat-peek__reply"
+            className="board-user min-w-0 text-label leading-body"
             data-role="user"
           >
             <PeekUserContent

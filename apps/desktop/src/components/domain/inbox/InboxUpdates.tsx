@@ -4,7 +4,6 @@ import { useMemo } from "react";
 import { useStore } from "@/stores";
 import { failuresOf } from "@/domain/inbox/inboxView";
 import { InboxPeek } from "@/components/domain/inbox/InboxPeek";
-import "@/components/layout/rail-notifications.css";
 
 export function InboxUpdates({
   extra

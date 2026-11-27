@@ -207,11 +207,11 @@ export function ComputerControl({
           dragHandlers={drag.handlers}
           owner={status.mode === COMPUTER_MODE.paused ? "user" : "agent"}
         >
-          <div className="computer-preview__window">
+          <div className="absolute inset-0 grid place-items-center overflow-hidden rounded-[inherit] bg-[var(--media-background)] pointer-events-none [&_img]:block [&_img]:size-full">
             {image === null || fitted === null ? (
               <ActivityPreviewWaiting />
             ) : (
-              <div className="computer-preview__frame" style={fitted}>
+              <div className="relative flex-none overflow-hidden" style={fitted}>
                 <img
                   src={image.data_url}
                   alt={session?.target ?? "Observed app window"}

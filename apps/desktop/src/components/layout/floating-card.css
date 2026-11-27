@@ -1,8 +1,0 @@
-.floating-card {
-  width: 100%;
-  border-radius: var(--r-menu);
-  background: var(--floating);
-  box-shadow: var(--shadow-5);
-  color: var(--ink);
-  -webkit-app-region: no-drag;
-}

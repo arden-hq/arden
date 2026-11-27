@@ -228,15 +228,6 @@ export const POSE_PORTALED_POPOVER_OUT = {
   scale: 0.985,
   filter: `blur(${BLUR.subtle}px)`
 } as const;
-export const POSE_TOOLTIP_HIDDEN = {
-  opacity: 0,
-  filter: `blur(${BLUR.subtle}px)`
-} as const;
-export const POSE_TOOLTIP_VISIBLE = {
-  opacity: 1,
-  filter: "blur(0px)",
-  transitionEnd: { filter: "none" }
-} as const;
 export const ROW_EXIT = {
   opacity: 0,
   scale: 0.96,

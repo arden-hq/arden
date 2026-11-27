@@ -111,9 +111,11 @@ export function CapabilityCard({
       <div>
         <CardHead
           title={
-            <div className="board-capability__copy">
-              <strong>Choose a connection</strong>
-              <p>{proposal.need}</p>
+            <div className="grid gap-1">
+              <strong className="[font:var(--type-chat-title)] font-semibold">
+                Choose a connection
+              </strong>
+              <p className="my-0 text-muted leading-[var(--leading-reading)]">{proposal.need}</p>
             </div>
           }
         />

@@ -164,7 +164,7 @@ export function DocumentTabs({
 
   const layout = stackAttributes({ row: true, nowrap: true, gap: "xs" });
   return (
-    <div {...layout} className={`${layout.className} doc-tabs`}>
+    <div {...layout} className={`${layout.className} min-w-0 flex-[0_1_auto]`}>
       <EdgeScroll
         ref={attach}
         horizontal
@@ -172,7 +172,7 @@ export function DocumentTabs({
           const list = scroller.current;
           return list ? selectedDocumentTabShell({ list }) : undefined;
         }}
-        className="doc-tabs__list arden-pill-tabs"
+        className="arden-pill-tabs flex-[0_1_auto] overflow-x-auto overflow-y-hidden [overscroll-behavior-x:contain] [scrollbar-width:none] scroll-px-4"
         role="tablist"
         aria-label={label}
       >
@@ -184,7 +184,7 @@ export function DocumentTabs({
             <Line
               key={tab.id}
               part="doc-tab"
-              skin="arden-pill-tab"
+              skin="[--line-pad-start:var(--pill-tab-pad)] [--line-inset-end:var(--pill-tab-pad)] [--end-control:var(--control-size-2xs)] [--end-host-radius:var(--r-control)] [--line-end-min:calc((var(--control-size-sm)-var(--end-control))/2)] flex-none min-h-[var(--control-size-sm)] rounded-control text-muted [font:var(--type-body)] whitespace-nowrap transition-[color,background] duration-fast ease-out hover:text-ink data-[selected=true]:text-ink data-[selected=true]:bg-fill-selected data-[field=true]:w-[clamp(8rem,40cqi,22rem)] data-[field=true]:max-w-full data-[field=true]:focus-within:shadow-[var(--focus-ring-inset)] [&[data-closable=true]:not([data-selected=true]):is(:hover,:focus-within)_.arden-tab-content]:[mask-image:linear-gradient(to_right,black_calc(100%-(var(--line-pad-end)+var(--end-control)-var(--pill-tab-pad))-var(--space-3)),transparent_calc(100%-(var(--line-pad-end)+var(--end-control)-var(--pill-tab-pad))))]"
               data={{
                 "data-reveal-scope": "",
                 "data-selected": selected ? "true" : undefined,
@@ -212,7 +212,11 @@ export function DocumentTabs({
                 showLabel={field === undefined}
                 onSelect={onSelect}
               />
-              {field !== undefined && <div className="doc-tab__field">{field}</div>}
+              {field !== undefined && (
+                <div className="flex min-w-0 h-full flex-1 items-center [font:var(--type-control)] [&>*]:flex [&>*]:min-w-0 [&>*]:flex-1 [&_input]:w-full [&_input]:min-w-0 [&_input]:text-ink [&_input]:bg-transparent [&_input]:[font:inherit] [&_input]:outline-none">
+                  {field}
+                </div>
+              )}
             </Line>
           );
         })}
@@ -242,7 +246,7 @@ function TabButton({
         type="button"
         role="tab"
         id={tab.domId}
-        className="doc-tab__button arden-tab arden-pill-tab"
+        className="relative z-[var(--z-raised)] inline-flex items-center min-w-0 max-w-47.5 min-h-0 rounded-control text-inherit bg-transparent [font:var(--type-body)] whitespace-nowrap text-start transition-[color,background] duration-fast ease-out focus-visible:outline-none focus-visible:shadow-[var(--focus-ring-inset)] [[data-field=true]_&]:flex-none [&>.arden-tab-content]:inline-flex [&>.arden-tab-content]:min-w-0 [&>.arden-tab-content]:overflow-hidden [&>.arden-tab-content]:items-center [&>.arden-tab-content]:gap-[var(--tab-content-gap)] [&>.arden-tab-content>svg]:flex-none"
         aria-selected={selected}
         aria-controls={tab.panelId}
         tabIndex={selected ? 0 : -1}

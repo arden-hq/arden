@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/Button";
+import { BareButton } from "@/components/ui/Button";
 import { CloseButton } from "@/components/ui/CloseButton";
 import { acceptTriage, closeTriageReceipt, dismissTriage, undoTriage } from "@/actions/triage";
 import { selectSettledSession } from "@/stores/session-sets";
@@ -22,7 +22,7 @@ export function TriageChip(): React.JSX.Element {
     <Collapse open={show}>
       <div className="board-triage-chip flex justify-center pb-2">
         {sessionId !== null && (filed !== undefined || suggestion !== undefined) && (
-          <div className="board-triage-chip__card inline-flex max-w-full items-center gap-1 rounded-control bg-surface-soft py-1 pr-1.5 pl-3 text-xs text-ink-soft">
+          <div className="inline-flex max-w-full items-center gap-1 rounded-control bg-surface-soft shadow-[var(--shadow-1)] py-1 pr-1.5 pl-3 text-xs text-ink-soft">
             {filed !== undefined ? (
               <>
                 <span className="inline-flex min-w-0 items-center gap-1">
@@ -31,21 +31,19 @@ export function TriageChip(): React.JSX.Element {
                     {filed.title}
                   </SpaceName>
                 </span>
-                <Button
-                  variant="bare"
+                <BareButton
                   onClick={() => void undoTriage(sessionId)}
-                  className="triage-chip__undo"
+                  className="shrink-0 rounded-control px-1.5 transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] [@media(hover:hover)]:hover:bg-state-hover-bg [@media(hover:hover)]:hover:text-ink"
                 >
                   Undo
-                </Button>
+                </BareButton>
               </>
             ) : (
               suggestion !== undefined && (
-                <Button
-                  variant="bare"
+                <BareButton
                   onClick={() => void acceptTriage(sessionId)}
                   title={suggestion.rationale}
-                  className="triage-chip__accept"
+                  className="inline-flex min-w-0 items-center gap-1 transition-transform duration-[var(--motion-snap)] ease-[var(--smooth-out)] active:scale-[0.98] [@media(hover:hover)]:hover:text-ink"
                 >
                   <span className="shrink-0">
                     {suggestion.kind === "move" ? "Move to" : "Make it a space:"}
@@ -62,7 +60,7 @@ export function TriageChip(): React.JSX.Element {
                       ?{suggestion.kind === "move" && " Uses that Space’s local folders."}
                     </span>
                   </span>
-                </Button>
+                </BareButton>
               )
             )}
             <CloseButton
@@ -72,7 +70,7 @@ export function TriageChip(): React.JSX.Element {
               }
               aria-label={filed !== undefined ? "Close" : "Dismiss suggestion"}
               data-hit="24"
-              className="triage-chip__dismiss"
+              className="grid shrink-0 size-5 place-items-center rounded-control text-whisper transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] [@media(hover:hover)]:hover:bg-state-hover-bg [@media(hover:hover)]:hover:text-ink-soft"
             ></CloseButton>
           </div>
         )}

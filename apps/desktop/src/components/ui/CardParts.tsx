@@ -1,6 +1,5 @@
 import clsx from "clsx";
 import type { FormEvent, ReactElement, ReactNode } from "react";
-import "@/components/ui/card-parts.css";
 import "@/components/layout/card-layout.css";
 import { Stack } from "@/components/layout/Layout";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
@@ -26,20 +25,29 @@ export function CardHead({
     if (!said(trail)) return title;
     if (said(title))
       return (
-        <div className={clsx("card-head-row", className)} data-line="">
+        <div className={clsx("flex items-baseline gap-2", className)} data-line="">
           {title}
           <Stack row nowrap baseline push>
-            <span className="card-head__trail">{trail}</span>
+            <span className="text-muted [font:var(--type-meta)] tabular-nums">{trail}</span>
           </Stack>
         </div>
       );
   }
   return (
     <>
-      <p className={clsx("card-head", className)} data-tight={tight || undefined}>
+      <p
+        className={clsx(
+          "flex items-center min-h-4.5 mt-0 text-muted [font:var(--type-meta)] last:mb-0",
+          tight ? "gap-1.5 mb-0 [&_.arden-mark]:text-ink" : "gap-3 mb-1.5",
+          className
+        )}
+        data-tight={tight || undefined}
+      >
         {lead}
-        <span className="card-head__source">{source}</span>
-        {said(when) && <span className="card-head__when">{when}</span>}
+        <span className="flex-1 min-w-0 truncate empty:hidden">{source}</span>
+        {said(when) && (
+          <span className="flex-none tabular-nums [&_b]:text-warn [&_b]:font-medium">{when}</span>
+        )}
         {trail}
       </p>
       {title}
@@ -50,6 +58,9 @@ export function CardHead({
 function said(part: ReactNode): boolean {
   return part !== undefined && part !== null && part !== false && part !== "";
 }
+
+const CARD_FOOT_CLASS =
+  "flex flex-wrap items-center gap-2 [&_.arden-button[data-variant=secondary]]:bg-[var(--panel-strong)] [&_.arden-button[data-variant=secondary]:hover]:bg-fill-hover [&>.arden-field]:flex-[1_1_14rem] [&>.arden-field]:min-w-0";
 
 export function CardFoot({
   children,
@@ -72,13 +83,14 @@ export function CardFoot({
       )}
     </>
   );
+  const footClass = clsx(CARD_FOOT_CLASS, lifted && "mt-1");
   return onSubmit === undefined ? (
-    <div className="card-foot" data-line="" data-lifted={lifted || undefined}>
+    <div className={footClass} data-line="" data-lifted={lifted || undefined}>
       {parts}
     </div>
   ) : (
     <form
-      className="card-foot"
+      className={footClass}
       data-line=""
       data-lifted={lifted || undefined}
       data-escape-scope
@@ -123,14 +135,19 @@ export function CardContent({
 type CardContentKind = "ask" | "proposal" | "approval" | "security";
 
 export function CardActions({
-  children,
-  label
+  label,
+  children
 }: {
+  label?: string | undefined;
   children: ReactNode;
-  label?: string;
 }): ReactElement {
   return (
-    <div data-card-actions="" role={label ? "group" : undefined} aria-label={label}>
+    <div
+      data-card-actions=""
+      data-column=""
+      role={label === undefined ? undefined : "group"}
+      aria-label={label}
+    >
       {children}
     </div>
   );

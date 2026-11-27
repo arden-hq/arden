@@ -1,9 +1,15 @@
 import type { HTMLAttributes, KeyboardEvent, Ref } from "react";
 import clsx from "clsx";
-import "@/components/ui/toolbar.css";
 import "@/components/layout/navigation.css";
 
 type ToolbarGap = "xs" | "sm" | "md" | "lg";
+
+const GAP_VAR: Record<ToolbarGap, string> = {
+  xs: "[--toolbar-gap:var(--space-1)]",
+  sm: "[--toolbar-gap:var(--space-1-5)]",
+  md: "[--toolbar-gap:var(--space-2)]",
+  lg: "[--toolbar-gap:var(--space-3)]"
+};
 
 const FOCUSABLE =
   'button:not([disabled]), [href], [role="button"]:not([aria-disabled="true"]), [role="menuitem"]';
@@ -54,7 +60,13 @@ export function Toolbar({
       data-align={align}
       data-wrap={wrap || undefined}
       data-line=""
-      className={clsx("toolbar", chrome === "browser" && "browser-pane__chrome", className)}
+      className={clsx(
+        "toolbar flex items-center gap-[var(--toolbar-gap,var(--space-2))]",
+        chrome === undefined && GAP_VAR[gap],
+        wrap && "flex-wrap",
+        chrome === "browser" && "browser-pane__chrome",
+        className
+      )}
       onKeyDown={move}
     />
   );

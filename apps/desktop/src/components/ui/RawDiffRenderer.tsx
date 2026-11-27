@@ -10,7 +10,6 @@ import {
   DIFF_REVIEW_LAYOUT
 } from "@/components/ui/diffReviewTypes";
 import { DiffFileHeader } from "@/components/ui/DiffFileHeader";
-import "@/components/layout/diff-layout.css";
 import { withCssVars } from "@/lib/dom/cssVars";
 import { onThemeChange } from "@/lib/theme/themeChanges";
 import { rootThemeIsDark } from "@/lib/theme/rootTheme";
@@ -50,7 +49,7 @@ function RawCell({
       data-placeholder={placeholder ? side : undefined}
       aria-label={placeholder ? `No ${side} line` : undefined}
       className={clsx(
-        "font-mono text-[length:var(--code-font-size)] leading-[var(--leading-metadata)]",
+        "grid grid-cols-[4ch_minmax(0,1fr)] min-w-0 min-h-4.75 h-full font-mono text-[length:var(--code-font-size)] leading-[var(--leading-metadata)]",
         change === "removed" && "bg-bad-soft",
         change === "added" && "bg-ok-soft",
         placeholder && "bg-surface-soft/35"
@@ -59,17 +58,17 @@ function RawCell({
       <span
         aria-hidden
         data-line-number={number}
-        className="select-none border-r border-line text-right tabular-nums text-muted"
+        className="px-1 select-none border-r border-line text-right tabular-nums text-muted"
       >
         {number ?? ""}
       </span>
       {placeholder ? (
-        <span aria-hidden className="block min-w-0 border-l-2 border-transparent" />
+        <span aria-hidden className="block min-w-0 px-2 border-l-2 border-transparent" />
       ) : (
         <code
           data-raw-line
           className={clsx(
-            "block min-w-0 break-words text-ink",
+            "block min-w-0 px-2 break-words text-ink",
             change === "removed" && "border-l-2 border-bad/70",
             change === "added" && "border-l-2 border-ok/70"
           )}
@@ -213,14 +212,14 @@ function SplitComparison({
         <div
           role="columnheader"
           aria-label="Before raw Markdown"
-          className="diff-layout__raw-heading text-2xs font-semibold text-muted"
+          className="py-2 px-3 text-2xs font-semibold text-muted"
         >
           Before
         </div>
         <div
           role="columnheader"
           aria-label="After raw Markdown"
-          className="diff-layout__raw-heading text-2xs font-semibold text-muted"
+          className="py-2 px-3 text-2xs font-semibold text-muted"
         >
           After
         </div>
@@ -329,7 +328,7 @@ function StackedPane({
   const label = side === "before" ? "Before raw Markdown" : "After raw Markdown";
   return (
     <section role="table" aria-label={label} className="min-w-0 bg-bg-main">
-      <h2 className="scroll-head z-[var(--z-sticky)] border-b border-line bg-surface diff-layout__raw-heading text-2xs font-semibold text-muted">
+      <h2 className="scroll-head z-[var(--z-sticky)] border-b border-line bg-surface py-2 px-3 text-2xs font-semibold text-muted">
         {side === "before" ? "Before" : "After"}
       </h2>
       <div role="rowgroup" data-raw-diff-lines>
@@ -369,7 +368,7 @@ function UnifiedPatch({ patch }: { patch: string }) {
             <code
               role="cell"
               className={clsx(
-                "whitespace-pre-wrap [overflow-wrap:anywhere]",
+                "block min-h-4.75 ps-[calc(var(--diff-inset,0.75rem)+1ch)] pe-[var(--diff-inset,0.75rem)] -indent-[1ch] whitespace-pre-wrap [overflow-wrap:anywhere]",
                 line.kind !== PATCH_LINE_KIND.hunk && "text-ink"
               )}
             >
@@ -433,11 +432,11 @@ export function RawDiffRenderer({
           ? `Raw file changes for ${after.path || before.path}`
           : `Raw Markdown changes for ${after.path || before.path}`
       }
-      className={clsx("text-ink", !bare && "bg-bg-main")}
+      className={clsx("min-w-0 overflow-visible text-ink", !bare && "bg-bg-main")}
       style={style}
     >
       {fileHeader && (
-        <div className="diff-layout__raw-file">
+        <div className="py-1.5 px-[var(--diff-inset,0.75rem)]">
           <DiffFileHeader path={after.path || before.path} />
         </div>
       )}

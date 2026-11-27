@@ -13,8 +13,8 @@ export function Spotlight({
 }): ReactElement {
   const mask = useId();
   return (
-    <div ref={ref} className="spotlight">
-      <svg aria-hidden>
+    <div ref={ref} className="fixed inset-0 z-[var(--z-nested)]">
+      <svg aria-hidden className="absolute inset-0 size-full">
         <defs>
           <mask id={mask} maskUnits="userSpaceOnUse">
             <rect x="0" y="0" width="100%" height="100%" fill="white" />
@@ -22,7 +22,7 @@ export function Spotlight({
           </mask>
         </defs>
         <rect
-          className="spotlight__dim"
+          className="fill-[var(--shade-20)] dark:fill-[var(--shade-50)]"
           x="0"
           y="0"
           width="100%"
@@ -51,7 +51,7 @@ export function SpotlightPanel({
   return (
     <div
       ref={ref}
-      className="spotlight__panel surface-panel surface-popover"
+      className="spotlight__panel surface-panel surface-popover absolute top-0 left-0 will-change-transform"
       data-column="pop"
       role="dialog"
       aria-labelledby={labelledBy}
@@ -73,8 +73,11 @@ export function SpotlightBody({
   children: ReactNode;
 }): ReactElement {
   return (
-    <div ref={ref} className="spotlight__size">
-      <div ref={contentRef} className="spotlight__text">
+    <div ref={ref} className="overflow-hidden">
+      <div
+        ref={contentRef}
+        className='grid gap-y-1 [&>[data-text="meta"]]:flex [&>[data-text="meta"]]:gap-[0.25em] [&>[data-text="meta"]]:items-baseline [&_[data-text="label"]]:pt-1'
+      >
         {children}
       </div>
     </div>
@@ -89,8 +92,8 @@ export function SpotlightFoot({
   children: ReactNode;
 }): ReactElement {
   return (
-    <div className="spotlight__foot" data-line="">
-      <div className="spotlight__start">{start}</div>
+    <div className="flex gap-1.5 items-center pt-3" data-line="">
+      <div className="me-auto">{start}</div>
       {children}
     </div>
   );
@@ -108,7 +111,7 @@ export function SpotlightCount({
   return (
     <Text size="meta" tone="muted" tabular>
       {lead}
-      <span className="spotlight__roll">{roll}</span>
+      <span className="inline-flex min-w-[1ch]">{roll}</span>
       <span>{tail}</span>
     </Text>
   );

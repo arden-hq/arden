@@ -19,7 +19,11 @@ import { X } from "@/components/icons";
 const MenuAppearanceContext = createContext<"rail" | undefined>(undefined);
 
 export function MenuHeading({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="arden-context-menu__label">{children}</div>;
+  return (
+    <div className="py-1 px-[var(--menu-row-inset)] overflow-hidden text-muted text-xs text-ellipsis whitespace-nowrap">
+      {children}
+    </div>
+  );
 }
 
 export function MenuItemScope({
@@ -57,7 +61,7 @@ function rowDensity(dense: boolean | undefined, tall: boolean | undefined) {
 }
 
 function Gutter({ children }: { children: ReactNode }) {
-  return <span className="arden-context-menu__lead">{children}</span>;
+  return <span className="grid shrink-0 place-items-center size-3.5">{children}</span>;
 }
 
 export function MenuItem({
@@ -96,7 +100,7 @@ export function MenuItem({
       {trailing}
       {lane ? (
         <span
-          className="arden-context-menu__sub-glyph"
+          className="arden-context-menu__sub-glyph ms-auto"
           data-empty={sub || checked ? undefined : ""}
           aria-hidden="true"
         >
@@ -128,17 +132,17 @@ export function MenuFieldRow({
       {leading != null && <Gutter>{leading}</Gutter>}
       {children}
       {shortcut !== undefined && <MenuShortcut keys={shortcut} rich />}
-      <span className="arden-context-menu__sub-glyph" data-empty="" aria-hidden="true" />
+      <span className="arden-context-menu__sub-glyph ms-auto" data-empty="" aria-hidden="true" />
     </div>
   );
 }
 
 export function MenuItemTitle({ children }: { children: ReactNode }): JSX.Element {
-  return <span className="menu-row__title">{children}</span>;
+  return <span className="flex-auto min-w-0 truncate">{children}</span>;
 }
 
 export function MenuItemDetail({ children }: { children: ReactNode }): JSX.Element {
-  return <span className="menu-row__detail">{children}</span>;
+  return <span className="flex-none text-muted text-xs">{children}</span>;
 }
 
 export function MenuRowWithClose({
@@ -151,7 +155,11 @@ export function MenuRowWithClose({
   onClose: () => void;
 }): JSX.Element {
   return (
-    <div className="menu-row-close" role="none" data-reveal-scope>
+    <div
+      className="flex flex-row items-center gap-1 [&>.menu-row]:flex-1 [&>.menu-row]:min-w-0"
+      role="none"
+      data-reveal-scope
+    >
       <ContextMenuItem
         rich
         tabIndex={-1}

@@ -1,5 +1,4 @@
 import type { ReactElement, ReactNode } from "react";
-import "./id-line.css";
 
 export function IdLine({
   label,
@@ -11,9 +10,14 @@ export function IdLine({
   action: ReactNode;
 }): ReactElement {
   return (
-    <div className="id-line">
+    <div className="flex flex-1 items-center gap-2 min-w-0 whitespace-nowrap">
       <span>{label}</span>
-      <code title={id}>{id}</code>
+      <code
+        title={id}
+        className="flex-1 min-w-0 truncate text-ink-soft font-mono text-xs font-medium leading-[var(--leading-metadata)]"
+      >
+        {id}
+      </code>
       {action}
     </div>
   );

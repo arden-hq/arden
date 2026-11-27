@@ -135,7 +135,7 @@ function DecisionRow({
         {(context || noteText) && (
           <>
             {context}
-            {noteText && <p className="approval-decision__note">{noteText}</p>}
+            {noteText && <p className="my-0 text-ink-soft [font:var(--type-meta)]">{noteText}</p>}
           </>
         )}
       </CardContent>
@@ -181,7 +181,7 @@ function AlwaysAllow({
           setMenu(menu ? null : menuUnder(event, "start"));
         }}
       >
-        <span className="approval-decision__always">{label}</span>
+        <span className="block max-w-64 truncate">{label}</span>
       </Button>
       {!sole && (
         <ContextMenu

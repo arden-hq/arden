@@ -1,4 +1,3 @@
-import { flipsToOpposite } from "@/components/ui/flipSide";
 import {
   useCallback,
   useId,
@@ -8,11 +7,20 @@ import {
   type ReactNode,
   type RefObject
 } from "react";
-import { SurfaceLevelProvider } from "@/components/workspace/SurfaceLevel";
-import { useSurfaceLevel, liftedLevel } from "@/components/workspace/useSurfaceLevel";
 import { createPortal } from "react-dom";
+import {
+  computePosition,
+  flip,
+  offset,
+  shift,
+  size as floatingSize,
+  type Placement,
+  type VirtualElement
+} from "@floating-ui/dom";
 import { AnimatePresence, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
+import { SurfaceLevelProvider } from "@/components/workspace/SurfaceLevel";
+import { useSurfaceLevel, liftedLevel } from "@/components/workspace/useSurfaceLevel";
 import { PopoverPanel } from "@/components/ui/PopoverPanel";
 import {
   EXIT_FAST,
@@ -31,21 +39,13 @@ import {
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { useReanchor } from "@/hooks/useReanchor";
-import "@/components/layout/layout.css";
-import "@/components/ui/anchored-popover.css";
-import {
-  ANCHORED_POPOVER_EDGE,
-  ANCHORED_POPOVER_GAP,
-  clamp,
-  placeAnchoredPopover,
-  type PopoverPosition,
-  type Viewport
-} from "@/components/ui/popoverPlacement";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
-import "@/components/layout/menu-list.css";
+import "@/components/layout/layout.css";
 
+const ANCHORED_POPOVER_EDGE = 16;
+const ANCHORED_POPOVER_GAP = 6;
 const CONTEXT_MENU_EDGE = 8;
 
 const MENU_ITEM_SELECTOR =
@@ -84,114 +84,48 @@ interface AnchoredPopoverBaseProps extends Pick<
 }
 
 type AnchoredPopoverPropsSide = "block" | "inline";
-
 type AnchoredPopoverPropsRole = "dialog" | "tooltip";
 
 const MENU_SIZE_CLASS = {
-  min: "anchored-popover-menu-min",
+  min: "min-w-48",
   narrow: "mw-tab-menu",
-  wide: "menu-wide",
+  wide: "w-85 max-w-[calc(100vw-2rem)]",
   broad: "w-80 max-w-[calc(100vw-2rem)] !bg-[var(--floating)] !shadow-[var(--shadow-3)]"
 } as const;
+
+const POPOVER_SIZE_CLASS: Record<"sm" | "md" | "lg" | "content", string> = {
+  sm: "w-68 max-w-[calc(100vw-2rem)]",
+  md: "w-90 max-w-[calc(100vw-2rem)]",
+  lg: "w-112 max-w-[calc(100vw-2rem)]",
+  content: "w-max max-w-[calc(100vw-2rem)]"
+};
 
 type PopoverVariant = "popover" | "menu" | "context-menu";
 
 type AnchoredPopoverProps = AnchoredPopoverBaseProps &
   (
-    | {
-        variant?: "popover";
-        padding?: "default" | "tight";
-        title?: string;
-      }
-    | {
-        variant: Exclude<PopoverVariant, "popover">;
-        padding?: never;
-        title?: never;
-      }
+    | { variant?: "popover"; padding?: "default" | "tight"; title?: string }
+    | { variant: Exclude<PopoverVariant, "popover">; padding?: never; title?: never }
   );
 
 function isRefAnchor(anchor: Anchor): anchor is RefObject<HTMLElement | null> {
   return "current" in anchor;
 }
 
-function resolveRect(anchor: Anchor): {
-  point: { x: number; y: number } | null;
-  rect: DOMRect | null;
-} {
-  if (anchor instanceof DOMRect) return { point: null, rect: anchor };
-  if (isRefAnchor(anchor)) {
-    const el = anchor.current;
-    return { point: null, rect: el ? el.getBoundingClientRect() : null };
-  }
-  return { point: { x: anchor.x, y: anchor.y }, rect: null };
+function toReference(anchor: Anchor): Element | VirtualElement | null {
+  if (isRefAnchor(anchor)) return anchor.current;
+  if (anchor instanceof DOMRect) return { getBoundingClientRect: () => anchor };
+  const { x, y } = anchor;
+  const rect = new DOMRect(x, y, 0, 0);
+  return { getBoundingClientRect: () => rect };
 }
 
-function placeSidePopover(
-  rect: Pick<DOMRect, "left" | "right" | "top">,
-  width: number,
-  height: number,
-  viewport: Viewport,
-  gap: number = ANCHORED_POPOVER_GAP
-): PopoverPosition {
-  const roomRight = viewport.width - rect.right - gap - ANCHORED_POPOVER_EDGE;
-  const roomLeft = rect.left - gap - ANCHORED_POPOVER_EDGE;
-  const flip = flipsToOpposite(width, roomRight, roomLeft);
-  const left = clamp(
-    flip ? rect.left - width - gap : rect.right + gap,
-    ANCHORED_POPOVER_EDGE,
-    Math.max(ANCHORED_POPOVER_EDGE, viewport.width - width - ANCHORED_POPOVER_EDGE)
-  );
-  const top = clamp(
-    rect.top,
-    ANCHORED_POPOVER_EDGE,
-    Math.max(ANCHORED_POPOVER_EDGE, viewport.height - height - ANCHORED_POPOVER_EDGE)
-  );
-  const originY = clamp(rect.top - top, 0, height);
-
-  return { left, top, transformOrigin: `${flip ? "100%" : "0"} ${originY}px` };
-}
-
-function placePointPopover(
-  point: { x: number; y: number },
-  width: number,
-  height: number,
-  viewport: Viewport
-): PopoverPosition {
-  const left = clamp(
-    point.x,
-    ANCHORED_POPOVER_EDGE,
-    Math.max(ANCHORED_POPOVER_EDGE, viewport.width - width - ANCHORED_POPOVER_EDGE)
-  );
-  const top = clamp(
-    point.y,
-    ANCHORED_POPOVER_EDGE,
-    Math.max(ANCHORED_POPOVER_EDGE, viewport.height - height - ANCHORED_POPOVER_EDGE)
-  );
-  const originX = left < point.x ? "right" : "left";
-  const originY = top < point.y ? "bottom" : "top";
-
-  return { left, top, transformOrigin: `${originY} ${originX}` };
-}
-
-function placeContextMenu(
-  point: { x: number; y: number },
-  width: number,
-  height: number,
-  viewport: Viewport
-): PopoverPosition {
-  return {
-    left: clamp(
-      point.x,
-      CONTEXT_MENU_EDGE,
-      Math.max(CONTEXT_MENU_EDGE, viewport.width - width - CONTEXT_MENU_EDGE)
-    ),
-    top: clamp(
-      point.y,
-      CONTEXT_MENU_EDGE,
-      Math.max(CONTEXT_MENU_EDGE, viewport.height - height - CONTEXT_MENU_EDGE)
-    ),
-    transformOrigin: "top left"
-  };
+function originFromPlacement(placement: Placement): string {
+  const [axis, align] = placement.split("-");
+  if (axis === "top") return align === "end" ? "bottom right" : "bottom left";
+  if (axis === "bottom") return align === "end" ? "top right" : "top left";
+  if (axis === "left") return "right top";
+  return "left top";
 }
 
 export function AnchoredPopover({
@@ -231,14 +165,14 @@ export function AnchoredPopover({
   const body = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   const restoreFocusOnClose = useRef(true);
-  const openedAbove = useRef<boolean | undefined>(undefined);
+  const placeSerial = useRef(0);
   const [pos, setPos] = useState<{
     left: number;
     top: number;
     transformOrigin: string;
     ready: boolean;
-    width?: number;
-    maxHeight?: number;
+    width?: number | undefined;
+    maxHeight?: number | undefined;
   }>({ left: 0, top: 0, transformOrigin: "top left", ready: false });
   const isContextMenu = variant === "context-menu";
   const openInstantly = instant || isContextMenu;
@@ -262,8 +196,8 @@ export function AnchoredPopover({
   const surfaceLevel = liftedLevel(useSurfaceLevel());
   const reducedMotion = useReducedMotionConfig() ?? false;
 
-  const pointKey =
-    !(anchor instanceof DOMRect) && !isRefAnchor(anchor) ? `${anchor.x},${anchor.y}` : null;
+  const isPoint = !(anchor instanceof DOMRect) && !isRefAnchor(anchor);
+  const pointKey = isPoint ? `${anchor.x},${anchor.y}` : null;
   const ownCap = cap ?? (isContextMenu ? "calc(100vh - 1rem)" : undefined);
   const roomCap = pos.maxHeight === undefined ? undefined : `${pos.maxHeight}px`;
   const maxHeight =
@@ -287,51 +221,61 @@ export function AnchoredPopover({
 
   if (!open && pos.ready) setPos({ ...pos, ready: false });
   const place = useCallback(() => {
-    if (!open) {
-      openedAbove.current = undefined;
-      return;
-    }
+    if (!open) return;
     const el = ref.current;
-    if (!el) return;
-    const { point, rect } = resolveRect(anchor);
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const placeAtPoint = isContextMenu ? placeContextMenu : placePointPopover;
-    const placeAtRect = () => {
-      if (!rect) return null;
-      if (side === "inline")
-        return placeSidePopover(rect, el.offsetWidth, el.offsetHeight, viewport, gap);
-      const width = matchAnchorWidth ? rect.width : el.offsetWidth;
-      const scrolled = body.current ? body.current.scrollHeight - body.current.clientHeight : 0;
-      const placed = placeAnchoredPopover(
-        rect,
-        width,
-        openedAbove.current === undefined ? el.offsetHeight : el.offsetHeight + scrolled,
-        viewport,
-        {
-          align,
-          gap,
-          matchAnchorWidth,
-          keepAbove: openedAbove.current
-        }
+    const reference = toReference(anchor);
+    if (!el || !reference) return;
+    const edge = isContextMenu ? CONTEXT_MENU_EDGE : ANCHORED_POPOVER_EDGE;
+    let preferred: Placement = "bottom-start";
+    if (!isPoint) {
+      if (side === "inline") preferred = "right-start";
+      else if (align === "end") preferred = "bottom-end";
+    }
+    let measuredWidth: number | undefined;
+    let measuredMaxHeight: number | undefined;
+    const run = ++placeSerial.current;
+    void computePosition(reference, el, {
+      strategy: "fixed",
+      placement: preferred,
+      middleware: [
+        offset(isPoint ? 0 : gap),
+        ...(isPoint ? [] : [flip({ padding: edge, fallbackStrategy: "bestFit" })]),
+        shift({ padding: edge, crossAxis: true }),
+        floatingSize({
+          padding: edge,
+          apply({ rects, availableHeight }) {
+            if (matchAnchorWidth) measuredWidth = rects.reference.width;
+            if (
+              !isPoint &&
+              side === "block" &&
+              availableHeight > 0 &&
+              rects.floating.height > availableHeight
+            )
+              measuredMaxHeight = Math.floor(availableHeight);
+          }
+        })
+      ]
+    }).then((result) => {
+      if (run !== placeSerial.current) return;
+      const next = {
+        left: Math.round(result.x),
+        top: Math.round(result.y),
+        transformOrigin: isContextMenu ? "top left" : originFromPlacement(result.placement),
+        width: measuredWidth,
+        maxHeight: measuredMaxHeight
+      };
+      setPos((current) =>
+        current.ready &&
+        current.left === next.left &&
+        current.top === next.top &&
+        current.transformOrigin === next.transformOrigin &&
+        current.width === next.width &&
+        current.maxHeight === next.maxHeight
+          ? current
+          : { ...next, ready: true }
       );
-      openedAbove.current = placed.above;
-      return matchAnchorWidth ? { ...placed, width } : placed;
-    };
-    const next = point
-      ? placeAtPoint(point, el.offsetWidth, el.offsetHeight, viewport)
-      : placeAtRect();
-    if (!next) return;
-    setPos((current) =>
-      current.ready &&
-      current.left === next.left &&
-      current.top === next.top &&
-      current.transformOrigin === next.transformOrigin &&
-      current.width === ("width" in next ? next.width : undefined) &&
-      current.maxHeight === next.maxHeight
-        ? current
-        : { ...next, ready: true }
-    );
-  }, [align, anchor, gap, isContextMenu, matchAnchorWidth, open, side]);
+    });
+  }, [align, anchor, gap, isContextMenu, isPoint, matchAnchorWidth, open, side]);
   useAfterLayout(place, [place]);
   useReanchor({
     active: open,
@@ -449,7 +393,10 @@ export function AnchoredPopover({
             className={clsx(
               "surface-panel surface-popover fixed",
               isContextMenu && "arden-context-menu",
-              capped && "scroll-frame",
+              size !== undefined && POPOVER_SIZE_CLASS[size],
+              capped
+                ? "scroll-frame p-0"
+                : (isMenu || padding !== undefined) && "p-[var(--surface-inset)]",
               menuSize !== undefined && MENU_SIZE_CLASS[menuSize],
               className
             )}
@@ -477,11 +424,30 @@ export function AnchoredPopover({
           >
             <SurfaceLevelProvider level={surfaceLevel}>
               {title !== undefined && (
-                <div id={titleId} className="surface-popover__title">
+                <div
+                  id={titleId}
+                  className={clsx(
+                    "flex-none text-ink [font:var(--weight-medium)_var(--text-label)/20px_var(--sans)]",
+                    capped ? "pt-[var(--surface-inset)] px-[var(--surface-inset)] pb-2" : "pb-2"
+                  )}
+                >
                   {title}
                 </div>
               )}
-              <div ref={body} className="scroll-frame__body">
+              <div
+                ref={body}
+                className={clsx(
+                  "min-w-0 [overflow-wrap:break-word] [&>*]:min-w-0 [&>*]:max-w-full",
+                  capped
+                    ? "flex-1 min-h-0 overflow-y-auto flex flex-col gap-[inherit]"
+                    : "contents",
+                  capped &&
+                    (isMenu || padding !== undefined) &&
+                    (title !== undefined
+                      ? "pt-0 px-[var(--surface-inset)] pb-[var(--surface-inset)]"
+                      : "p-[var(--surface-inset)]")
+                )}
+              >
                 {children}
               </div>
             </SurfaceLevelProvider>

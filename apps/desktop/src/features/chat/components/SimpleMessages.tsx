@@ -72,17 +72,17 @@ export const ErrorMessage = memo(function ErrorMessage({ id }: { id: string }) {
     >
       <div
         role="alert"
-        className="board-error-message__card chat-card bg-bad-soft border border-bad-line text-bad text-base leading-[var(--leading-body)] whitespace-pre-wrap break-words"
+        className="chat-card rounded-panel shadow-[var(--shadow-1)] bg-bad-soft border border-bad-line text-bad text-base leading-[var(--leading-body)] whitespace-pre-wrap break-words"
       >
         {message.content}
         {detail === null && retry && (
-          <div className="board-error-message__actions" data-line="">
+          <div className="flex gap-1 mt-1.5" data-line="">
             {retry}
           </div>
         )}
         {detail !== null && (
           <>
-            <div className="board-error-message__actions" data-line="">
+            <div className="flex gap-1 mt-1.5" data-line="">
               {retry}
               <Button
                 variant="ghost"
@@ -101,8 +101,8 @@ export const ErrorMessage = memo(function ErrorMessage({ id }: { id: string }) {
               </Button>
             </div>
             <Collapse open={detailsOpen} mode="height">
-              <div className="board-error-message__detail-slot">
-                <CodeWell className="board-error-message__detail">{detail}</CodeWell>
+              <div className="pt-1.5">
+                <CodeWell className="whitespace-pre-wrap break-words">{detail}</CodeWell>
               </div>
             </Collapse>
           </>

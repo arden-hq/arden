@@ -14,7 +14,10 @@ export function DestinationLinkLabel({
   const first = parts[0];
   const words = typeof first === "string" ? /^(\S+)([\s\S]*)$/.exec(first) : null;
   const lead = (
-    <span className="destination-link__icon" aria-hidden="true">
+    <span
+      className="flex-none self-center w-[1em] h-[1em] me-[0.3em] inline-flex items-center justify-center text-current opacity-72 align-[-0.14em] [&>svg]:w-[0.9em] [&>svg]:h-[0.9em]"
+      aria-hidden="true"
+    >
       {icon}
     </span>
   );
@@ -27,7 +30,7 @@ export function DestinationLinkLabel({
     );
   return (
     <>
-      <span className="destination-link__lead">
+      <span className="inline-flex items-baseline [line-height:inherit] whitespace-nowrap [text-decoration:inherit]">
         {lead}
         {words[1]}
       </span>

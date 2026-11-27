@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
 import "@/components/layout/activity-preview.css";
 
 export function ActivityPreviewChip({
@@ -21,27 +21,37 @@ export function ActivityPreviewChip({
   }>;
 }): React.JSX.Element {
   return (
-    <div className="browser-preview__chrome">
-      <span className="browser-preview__where" title={title}>
-        <span className="browser-preview__id">
+    <div className="absolute z-2 right-0 bottom-0 left-0 flex items-end gap-1 pt-0 px-2 pb-2 pointer-events-none [&>*]:pointer-events-auto">
+      <span
+        className="browser-preview__glass flex min-w-0 max-w-full items-stretch overflow-hidden rounded-control text-[color-mix(in_oklab,var(--media-foreground)_72%,transparent)] [font:var(--weight-medium)_var(--text-metadata)/1_var(--sans)] whitespace-nowrap"
+        title={title}
+      >
+        <span className="flex min-w-0 items-center gap-1 py-1.5 px-2">
           {mark}
-          <b>{name}</b>
-          {doing !== undefined && <span className="browser-preview__doing-text">{doing}</span>}
+          <b className="min-w-0 truncate text-[var(--media-foreground)] font-medium">{name}</b>
+          {doing !== undefined && <span className="min-w-0 truncate">{doing}</span>}
         </span>
       </span>
-      {actions.map((action) => (
-        <span key={action.label} className="browser-preview__where browser-preview__action">
-          <Button
-            variant="bare"
-            className="browser-preview__open"
-            title={action.title}
+      {actions.map((action) => {
+        const button = (
+          <button
+            type="button"
+            className="flex flex-none items-center py-1.5 px-2 text-[color-mix(in_oklab,var(--media-foreground)_82%,transparent)] [font:inherit] transition-colors duration-fast ease-out hover:text-[var(--media-foreground)] focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--media-background),0_0_0_4px_var(--focus-color)]"
             disabled={action.disabled}
             onClick={action.onClick}
           >
             {action.label}
-          </Button>
-        </span>
-      ))}
+          </button>
+        );
+        return (
+          <span
+            key={action.label}
+            className="browser-preview__glass flex flex-none min-w-0 max-w-full items-stretch rounded-control text-[color-mix(in_oklab,var(--media-foreground)_72%,transparent)] [font:var(--weight-medium)_var(--text-metadata)/1_var(--sans)] whitespace-nowrap"
+          >
+            {action.title === undefined ? button : <Tooltip label={action.title}>{button}</Tooltip>}
+          </span>
+        );
+      })}
     </div>
   );
 }

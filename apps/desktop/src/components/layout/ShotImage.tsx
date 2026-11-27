@@ -1,5 +1,3 @@
-import "./shot-image.css";
-
 type ShotImageSize = "frame" | "thumb";
 
 export function ShotImage({
@@ -11,5 +9,16 @@ export function ShotImage({
   alt: string;
   size: ShotImageSize;
 }): React.JSX.Element {
-  return <img className="shot-image" data-size={size} src={src} alt={alt} />;
+  return (
+    <img
+      className={
+        size === "frame"
+          ? "w-full rounded-menu shadow-pop block"
+          : "w-13 h-9 object-cover object-top rounded-tag shadow-[0_0_0_1px_var(--line)]"
+      }
+      data-size={size}
+      src={src}
+      alt={alt}
+    />
+  );
 }

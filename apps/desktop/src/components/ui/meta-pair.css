@@ -1,6 +1,0 @@
-.meta-pair {
-  display: flex;
-  justify-content: space-between;
-  font: var(--type-meta);
-  color: var(--muted);
-}

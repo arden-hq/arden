@@ -10,8 +10,10 @@ export function BlockHeader({
 }): React.JSX.Element {
   return (
     <Stack gap="hair">
-      <div className="au-header__title">{title}</div>
-      {subtitle ? <div className="au-header__sub">{subtitle}</div> : null}
+      <div className="text-lg font-semibold [line-height:var(--leading-title)] [letter-spacing:var(--tracking-title)] text-ink">
+        {title}
+      </div>
+      {subtitle ? <div className="[font:var(--type-meta)] text-muted">{subtitle}</div> : null}
     </Stack>
   );
 }

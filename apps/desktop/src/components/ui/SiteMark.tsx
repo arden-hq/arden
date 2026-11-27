@@ -3,7 +3,6 @@ import { File01 } from "@/components/icons";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { ICON } from "@/lib/theme/icons";
 import { URL_PROTOCOL } from "@/lib/dom/urlProtocol";
-import "@/components/layout/site-mark-stack.css";
 
 export function SiteMark({
   url,
@@ -59,5 +58,9 @@ function SiteGlyph({ url, favicon }: { url: string; favicon: string | null }) {
 }
 
 export function SiteMarkStack({ children }: { children: ReactNode }): React.JSX.Element {
-  return <span className="site-mark-stack">{children}</span>;
+  return (
+    <span className="inline-grid grid-flow-col [grid-auto-columns:calc(0.8125rem-4px)] pe-1 [&>:not(:last-child)]:[mask:radial-gradient(circle_calc(0.8125rem/2+1.5px)_at_calc(0.8125rem*1.5-4px)_50%,transparent_98%,black_100%)]">
+      {children}
+    </span>
+  );
 }
