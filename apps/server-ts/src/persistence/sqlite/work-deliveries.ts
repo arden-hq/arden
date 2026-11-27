@@ -11,6 +11,7 @@ import {
   DELIVERY_SETTLEMENT_REASON,
   RUN_DELIVERY_KIND,
   type RunDelivery,
+  type RunDeliveryPayload,
   RunDeliveryPayloadSchema
 } from "../deliveries/model.js"
 import {
@@ -29,11 +30,12 @@ import {
 } from "../../runtime/outbox.js"
 import { parentCompletion } from "../runs/parent-completion.js"
 import { personRunSql } from "./authority-sql.js"
+import { preserveWorkError, workStorage } from "./work-items.js"
 import { quietRunOutcome } from "./run-ending.js"
 import { runAuthorityState } from "./run-context.js"
 import { sessionAncestors } from "./tree-walk.js"
 import { taskOpenSql } from "./task-status-sql.js"
-import { type WorkStore, WorkStoreError } from "../work/store.js"
+import { type WorkStore, type WorkStoreError } from "../work/store.js"
 import { updateInteraction } from "../deliveries/update-interaction.js"
 import { userChatSql } from "./chat-ownership.js"
 import {
@@ -48,124 +50,126 @@ import {
   workError
 } from "./work-records.js"
 
+const deliveryFailureSchema = Schema.Struct({
+  cause: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
+  deliveryId: Schema.NonEmptyString
+})
+
 const makePendingDeliveries = ({
   writer,
   sessionEvents,
   diagnostics
 }: Pick<PersistenceDeps, "writer" | "sessionEvents" | "diagnostics">) => {
   const sql = writer.sql
-  const pendingDeliveries: WorkStore["Service"]["pendingDeliveries"] = Effect.fn(function* () {
+  return Effect.fn(function* () {
     const now = DateTime.formatIso(yield* DateTime.now)
     const settlement = yield* writer
       .transact(
         Effect.gen(function* () {
+          const recordUnroutable = (
+            row: {
+              readonly delivery_id: string
+              readonly source_run_id: string
+              readonly attempt_count: number
+            },
+            cause: string
+          ) => {
+            const incidentId = `delivery:${row.delivery_id}`
+            return sql`INSERT INTO delivery_incidents
+              (incident_id, delivery_id, code, summary, source_run_id, created_at)
+              VALUES (${incidentId}, ${row.delivery_id}, 'delivery.unroutable', ${unroutableSummary},
+                ${row.source_run_id}, ${now}) ON CONFLICT DO NOTHING RETURNING incident_id`.pipe(
+              Effect.map((inserted): OperationalEventInput | null =>
+                inserted.length === 0
+                  ? null
+                  : {
+                      code: "delivery.unroutable",
+                      severity: "error",
+                      cause,
+                      deliveryId: row.delivery_id,
+                      sourceRunId: row.source_run_id,
+                      attempt: row.attempt_count,
+                      incidentId
+                    }
+              )
+            )
+          }
+
           const missingResults = yield* sql<{
             readonly attempt_count: number
             readonly delivery_id: string
             readonly source_run_id: string
           }>`SELECT delivery_id, attempt_count, ${deliverySourceSql(sql, sql`payload`)} AS source_run_id
-      FROM automation_deliveries AS delivery
-      WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'result'
-        AND NOT EXISTS (SELECT 1 FROM sessions
-          WHERE session_id = json_extract(delivery.payload, '$.sessionId'))`
-          const missingEvents = yield* Effect.forEach(
-            missingResults,
-            Effect.fn(function* (row) {
-              const incidentId = `delivery:${row.delivery_id}`
-              const inserted = yield* sql`INSERT INTO delivery_incidents (
-        incident_id, delivery_id, code, summary, source_run_id, created_at
-      ) VALUES (
-        ${incidentId}, ${row.delivery_id}, 'delivery.unroutable', ${unroutableSummary},
-        ${row.source_run_id}, ${now}
-      ) ON CONFLICT DO NOTHING RETURNING incident_id`
-              return inserted.length === 0
-                ? null
-                : ({
-                    code: "delivery.unroutable",
-                    severity: "error",
-                    cause: "Delivery destination no longer exists",
-                    deliveryId: row.delivery_id,
-                    sourceRunId: row.source_run_id,
-                    attempt: row.attempt_count,
-                    incidentId
-                  } satisfies OperationalEventInput)
-            })
+            FROM automation_deliveries AS delivery
+            WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'result'
+              AND NOT EXISTS (SELECT 1 FROM sessions
+                WHERE session_id = json_extract(delivery.payload, '$.sessionId'))`
+          const missingEvents = yield* Effect.forEach(missingResults, (row) =>
+            recordUnroutable(row, "Delivery destination no longer exists")
           )
-          const deleted = yield* sql<{
-            readonly question_id: string | null
-          }>`UPDATE automation_deliveries AS delivery SET status = 'discarded',
-      payload = json_set(payload, '$.withdrawal', json_object('at', ${now}, 'reason', 'destination_deleted'))
-      WHERE status = 'pending' AND json_extract(payload, '$.sessionId') IS NOT NULL
-        AND ${turnDeliveryKindSql(sql, sql`payload`)}
-        AND NOT EXISTS (SELECT 1 FROM sessions
-          WHERE session_id = json_extract(delivery.payload, '$.sessionId'))
-      RETURNING json_extract(payload, '$.questionId') AS question_id`
+          const deleted = yield* sql<{ readonly question_id: string | null }>`
+            UPDATE automation_deliveries AS delivery SET status = 'discarded',
+              payload = json_set(payload, '$.withdrawal', json_object('at', ${now}, 'reason', 'destination_deleted'))
+            WHERE status = 'pending' AND json_extract(payload, '$.sessionId') IS NOT NULL
+              AND ${turnDeliveryKindSql(sql, sql`payload`)}
+              AND NOT EXISTS (SELECT 1 FROM sessions
+                WHERE session_id = json_extract(delivery.payload, '$.sessionId'))
+            RETURNING json_extract(payload, '$.questionId') AS question_id`
           yield* sql`UPDATE automation_deliveries AS delivery SET status = 'discarded',
-      payload = json_set(payload, '$.withdrawal', json_object('at', ${now}, 'reason', 'destination_archived'))
-      WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'update'
-        AND EXISTS (SELECT 1 FROM sessions
-          WHERE session_id = json_extract(delivery.payload, '$.sessionId') AND archived_at IS NOT NULL)`
-          const revoked = yield* sql<{
-            readonly question_id: string | null
-          }>`UPDATE automation_deliveries AS delivery SET status = 'discarded',
-      payload = json_set(payload, '$.withdrawal', json_object('at', ${now}, 'reason', 'execution_allowance_unavailable'))
-      WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'answer'
-        AND EXISTS (SELECT 1 FROM json_each(delivery.payload, '$.runIds') AS member
-          JOIN chat_runs AS run ON run.run_id = member.value
-          WHERE ${executionBudgetExpired(sql, sql`run.metadata_json`)}
-            OR (json_extract(delivery.payload, '$.timeout') = 1 AND
-              ${stoppedRunSql("run")}))
-      RETURNING json_extract(payload, '$.questionId') AS question_id`
+            payload = json_set(payload, '$.withdrawal', json_object('at', ${now}, 'reason', 'destination_archived'))
+            WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'update'
+              AND EXISTS (SELECT 1 FROM sessions
+                WHERE session_id = json_extract(delivery.payload, '$.sessionId') AND archived_at IS NOT NULL)`
+          const revoked = yield* sql<{ readonly question_id: string | null }>`
+            UPDATE automation_deliveries AS delivery SET status = 'discarded',
+              payload = json_set(payload, '$.withdrawal', json_object('at', ${now}, 'reason', 'execution_allowance_unavailable'))
+            WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'answer'
+              AND EXISTS (SELECT 1 FROM json_each(delivery.payload, '$.runIds') AS member
+                JOIN chat_runs AS run ON run.run_id = member.value
+                WHERE ${executionBudgetExpired(sql, sql`run.metadata_json`)}
+                  OR (json_extract(delivery.payload, '$.timeout') = 1 AND ${stoppedRunSql("run")}))
+            RETURNING json_extract(payload, '$.questionId') AS question_id`
           const terminal = yield* sql<{
             readonly attempt_count: number
             readonly delivery_id: string
             readonly session_id: string
             readonly source_run_id: string
           }>`SELECT delivery_id, attempt_count, json_extract(payload, '$.sessionId') AS session_id,
-        ${deliverySourceSql(sql, sql`payload`)} AS source_run_id
-      FROM automation_deliveries AS delivery
-      WHERE delivery.status = 'pending'
-        AND json_extract(delivery.payload, '$.kind') = 'result'
-        AND EXISTS (SELECT 1 FROM sessions AS destination
-          WHERE destination.session_id = json_extract(delivery.payload, '$.sessionId')
-            AND destination.session_type = 'agent')
-        AND NOT EXISTS (SELECT 1 FROM chat_runs AS destination_run
-          WHERE destination_run.session_id = json_extract(delivery.payload, '$.sessionId')
-            AND destination_run.status IN ${activeRunStatusList})
-        AND ${childAgentResult(sql, sql`delivery.payload`)}
-        AND EXISTS (SELECT 1 FROM chat_runs AS source
-          WHERE source.run_id = json_extract(delivery.payload, '$.runIds[0]')
-            AND source.status IN ${terminalRunStatusList})`
+              ${deliverySourceSql(sql, sql`payload`)} AS source_run_id
+            FROM automation_deliveries AS delivery
+            WHERE delivery.status = 'pending'
+              AND json_extract(delivery.payload, '$.kind') = 'result'
+              AND EXISTS (SELECT 1 FROM sessions AS destination
+                WHERE destination.session_id = json_extract(delivery.payload, '$.sessionId')
+                  AND destination.session_type = 'agent')
+              AND NOT EXISTS (SELECT 1 FROM chat_runs AS destination_run
+                WHERE destination_run.session_id = json_extract(delivery.payload, '$.sessionId')
+                  AND destination_run.status IN ${activeRunStatusList})
+              AND ${childAgentResult(sql, sql`delivery.payload`)}
+              AND EXISTS (SELECT 1 FROM chat_runs AS source
+                WHERE source.run_id = json_extract(delivery.payload, '$.runIds[0]')
+                  AND source.status IN ${terminalRunStatusList})`
           const terminalEvents = yield* Effect.forEach(
             terminal,
             Effect.fn(function* (row) {
-              const routes = yield* sql<{
-                readonly session_id: string
-              }>`WITH RECURSIVE ${sessionAncestors(sql, {
-                name: "ancestors",
-                from: sql`SELECT parent.session_id FROM sessions AS destination
-                  JOIN sessions AS parent ON parent.session_id = destination.parent_session_id
-                  WHERE destination.session_id = ${row.session_id}`,
-                depth: { max: 63 }
-              })}
-        SELECT session.session_id FROM ancestors
-        JOIN sessions AS session ON session.session_id = ancestors.session_id
-        WHERE ${userChatSql("session")} AND session.archived_at IS NULL
-        ORDER BY ancestors.depth LIMIT 1`
-              const route = routes[0]
+              const [route] = yield* sql<{ readonly session_id: string }>`
+                WITH RECURSIVE ${sessionAncestors(sql, {
+                  name: "ancestors",
+                  from: sql`SELECT parent.session_id FROM sessions AS destination
+                    JOIN sessions AS parent ON parent.session_id = destination.parent_session_id
+                    WHERE destination.session_id = ${row.session_id}`,
+                  depth: { max: 63 }
+                })}
+                SELECT session.session_id FROM ancestors
+                JOIN sessions AS session ON session.session_id = ancestors.session_id
+                WHERE ${userChatSql("session")} AND session.archived_at IS NULL
+                ORDER BY ancestors.depth LIMIT 1`
               if (route !== undefined) {
                 const updated = yield* sql`UPDATE automation_deliveries SET
-          payload = json_set(payload,
-            '$.sessionId', ${route.session_id},
-            '$.routing', json_object(
-              'at', ${now},
-              'fromSessionId', ${row.session_id},
-              'toSessionId', ${route.session_id}
-            )),
-          next_attempt_at = NULL,
-          last_error = NULL
-          WHERE delivery_id = ${row.delivery_id} AND status = 'pending'
-          RETURNING delivery_id`
+                  payload = json_set(payload, '$.sessionId', ${route.session_id}, '$.routing',
+                    json_object('at', ${now}, 'fromSessionId', ${row.session_id}, 'toSessionId', ${route.session_id})),
+                  next_attempt_at = NULL, last_error = NULL
+                  WHERE delivery_id = ${row.delivery_id} AND status = 'pending' RETURNING delivery_id`
                 return updated.length === 0
                   ? null
                   : ({
@@ -178,28 +182,15 @@ const makePendingDeliveries = ({
                       attempt: row.attempt_count
                     } satisfies OperationalEventInput)
               }
-              const incidentId = `delivery:${row.delivery_id}`
-              const inserted = yield* sql`INSERT INTO delivery_incidents (
-        incident_id, delivery_id, code, summary, source_run_id, created_at
-      ) VALUES (
-        ${incidentId}, ${row.delivery_id}, 'delivery.unroutable', ${unroutableSummary},
-        ${row.source_run_id}, ${now}
-      ) ON CONFLICT DO NOTHING RETURNING incident_id`
+              const event = yield* recordUnroutable(
+                row,
+                "Terminal destination has no visible parent conversation"
+              )
               yield* sql`UPDATE automation_deliveries SET status = 'discarded',
-        payload = json_set(payload, '$.settlement', json_object(
-          'at', ${now}, 'reason', 'destination_terminal', 'mode', 'discarded'))
-        WHERE delivery_id = ${row.delivery_id} AND status = 'pending'`
-              return inserted.length === 0
-                ? null
-                : ({
-                    code: "delivery.unroutable",
-                    severity: "error",
-                    cause: "Terminal destination has no visible parent conversation",
-                    deliveryId: row.delivery_id,
-                    sourceRunId: row.source_run_id,
-                    attempt: row.attempt_count,
-                    incidentId
-                  } satisfies OperationalEventInput)
+                payload = json_set(payload, '$.settlement', json_object(
+                  'at', ${now}, 'reason', 'destination_terminal', 'mode', 'discarded'))
+                WHERE delivery_id = ${row.delivery_id} AND status = 'pending'`
+              return event
             })
           )
           const blocked = yield* sql<{
@@ -208,24 +199,24 @@ const makePendingDeliveries = ({
             readonly destination_session_id: string
             readonly source_run_id: string
           }>`SELECT delivery_id, attempt_count,
-        json_extract(payload, '$.sessionId') AS destination_session_id,
-        ${deliverySourceSql(sql, sql`payload`)} AS source_run_id
-      FROM automation_deliveries AS delivery
-      WHERE status = 'pending' AND payload IS NOT NULL
-        AND (next_attempt_at IS NULL OR next_attempt_at <= ${now})
-        AND ${turnDeliveryKindSql(sql, sql`payload`)}
-        AND EXISTS (SELECT 1 FROM sessions AS session
-          WHERE session.session_id = json_extract(delivery.payload, '$.sessionId')
-            AND session.archived_at IS NULL)
-        AND (
-          EXISTS (SELECT 1 FROM chat_runs AS run
-            WHERE run.session_id = json_extract(delivery.payload, '$.sessionId')
-              AND run.status IN ${activeRunStatusList}
-              AND (run.status = 'pending' OR NOT (${steersRun(sql, sql`delivery.payload`, sql`run.run_id`)})))
-          OR EXISTS (SELECT 1 FROM pending_approvals AS approval
-            WHERE approval.session_id = json_extract(delivery.payload, '$.sessionId')
-              AND approval.delivery_mode = 'pause' AND approval.status = 'pending')
-        )`
+              json_extract(payload, '$.sessionId') AS destination_session_id,
+              ${deliverySourceSql(sql, sql`payload`)} AS source_run_id
+            FROM automation_deliveries AS delivery
+            WHERE status = 'pending' AND payload IS NOT NULL
+              AND (next_attempt_at IS NULL OR next_attempt_at <= ${now})
+              AND ${turnDeliveryKindSql(sql, sql`payload`)}
+              AND EXISTS (SELECT 1 FROM sessions AS session
+                WHERE session.session_id = json_extract(delivery.payload, '$.sessionId')
+                  AND session.archived_at IS NULL)
+              AND (
+                EXISTS (SELECT 1 FROM chat_runs AS run
+                  WHERE run.session_id = json_extract(delivery.payload, '$.sessionId')
+                    AND run.status IN ${activeRunStatusList}
+                    AND (run.status = 'pending' OR NOT (${steersRun(sql, sql`delivery.payload`, sql`run.run_id`)})))
+                OR EXISTS (SELECT 1 FROM pending_approvals AS approval
+                  WHERE approval.session_id = json_extract(delivery.payload, '$.sessionId')
+                    AND approval.delivery_mode = 'pause' AND approval.status = 'pending')
+              )`
           const blockedEvents = yield* Effect.forEach(
             blocked,
             Effect.fn(function* (row) {
@@ -233,10 +224,9 @@ const makePendingDeliveries = ({
               const nextAttemptAt = nextOutboxAttemptAt(Date.parse(now), attempt)
               const cause = "Arrival waits for the current Chat turn or pending approval"
               const updated = yield* sql`UPDATE automation_deliveries SET
-        attempt_count = ${attempt}, next_attempt_at = ${nextAttemptAt}, last_error = ${cause}
-        WHERE delivery_id = ${row.delivery_id} AND status = 'pending'
-          AND attempt_count = ${row.attempt_count}
-        RETURNING delivery_id`
+                attempt_count = ${attempt}, next_attempt_at = ${nextAttemptAt}, last_error = ${cause}
+                WHERE delivery_id = ${row.delivery_id} AND status = 'pending'
+                  AND attempt_count = ${row.attempt_count} RETURNING delivery_id`
               return updated.length === 0
                 ? null
                 : ({
@@ -259,27 +249,23 @@ const makePendingDeliveries = ({
                 : appendQuestionChange({ sql, sessionEvents, questionId: row.question_id }),
             { discard: true }
           )
-          const operationalEvents: Array<OperationalEventInput> = []
-          for (const event of [...missingEvents, ...terminalEvents, ...blockedEvents]) {
-            if (event !== null) operationalEvents.push(event)
-          }
-          return { operationalEvents }
+          const allEvents: ReadonlyArray<OperationalEventInput | null> = [
+            ...missingEvents,
+            ...terminalEvents,
+            ...blockedEvents
+          ]
+          return allEvents.filter((event): event is OperationalEventInput => event !== null)
         })
       )
-      .pipe(
-        Effect.mapError((cause) =>
-          workError("storage", "Could not settle answer continuations", cause)
-        )
-      )
-    yield* Effect.forEach(settlement.operationalEvents, diagnostics.operational, { discard: true })
+      .pipe(Effect.mapError(workStorage("Could not settle answer continuations")))
+    yield* Effect.forEach(settlement, diagnostics.operational, { discard: true })
     const rows = yield* sql<{
       readonly attempt_count: number
       readonly delivery_id: string
       readonly subject: string
       readonly body: string
       readonly payload: string
-    }>`
-      SELECT attempt_count, delivery_id, subject, body, payload
+    }>`SELECT attempt_count, delivery_id, subject, body, payload
       FROM automation_deliveries AS delivery
       WHERE status = 'pending' AND payload IS NOT NULL
         AND (next_attempt_at IS NULL OR next_attempt_at <= ${now})
@@ -313,30 +299,32 @@ const makePendingDeliveries = ({
           OR EXISTS (SELECT 1 FROM space_tasks AS task LEFT JOIN spaces AS space ON space.space_id = task.space_id
             WHERE task.item_id = json_extract(delivery.payload, '$.context.task.item_id')
               AND task.generation = json_extract(delivery.payload, '$.context.task.generation')
-              AND ${taskOpenSql("task")}
-              AND task.owner = 'worker'
+              AND ${taskOpenSql("task")} AND task.owner = 'worker'
               AND (task.space_id IS NULL OR space.archived_at IS NULL)))
-      ORDER BY created_at, delivery_id LIMIT 32
-    `.pipe(
-      Effect.mapError((cause) => workError("storage", "Could not read pending arrivals", cause))
+      ORDER BY created_at, delivery_id LIMIT 32`.pipe(
+      Effect.mapError(workStorage("Could not read pending arrivals"))
     )
     return yield* Effect.forEach(rows, (row) =>
       decodeJson(RunDeliveryPayloadSchema, row.payload).pipe(
         Effect.flatMap((payload): Effect.Effect<RunDelivery, WorkStoreError | SqlError> => {
+          const base = {
+            deliveryId: row.delivery_id,
+            attempt: row.attempt_count,
+            subject: row.subject,
+            body: row.body,
+            payload
+          }
           if (payload.kind === RUN_DELIVERY_KIND.thread)
             return threadDeliveryOwner(sql, payload).pipe(
               Effect.map((owner) => ({
+                ...base,
+                payload,
                 images: owner.images,
                 forwardedFrom: {
                   session_id: payload.forwarded.sessionId,
                   session_ref: owner.source_ref,
                   message_id: payload.forwarded.messageId
                 },
-                deliveryId: row.delivery_id,
-                attempt: row.attempt_count,
-                subject: row.subject,
-                body: row.body,
-                payload,
                 interaction: {
                   kind: INTERACTION_KIND.message,
                   from: {
@@ -353,108 +341,89 @@ const makePendingDeliveries = ({
             payload.kind === RUN_DELIVERY_KIND.answer ||
             payload.kind === RUN_DELIVERY_KIND.connection
           )
-            return Effect.succeed({
-              deliveryId: row.delivery_id,
-              attempt: row.attempt_count,
-              subject: row.subject,
-              body: row.body,
-              payload
-            })
+            return Effect.succeed({ ...base, payload })
           if (payload.kind === RUN_DELIVERY_KIND.update)
             return Effect.succeed({
-              deliveryId: row.delivery_id,
-              attempt: row.attempt_count,
-              subject: row.subject,
-              body: row.body,
+              ...base,
               payload,
               interaction: updateInteraction(payload, row.body)
             })
-          return sql<{
-            readonly source_ref: string
-            readonly source_name: string
-            readonly destination_ref: string
-            readonly source_status: ChatRunRecord["status"]
-            readonly source_stop_reason: ChatRunRecord["stopReason"]
-            readonly ending_status: ExecutionOutcomeKind | null
-            readonly ending_detail: string | null
-            readonly ending_text: string | null
-            readonly no_change_reason: string | null
-          }>`SELECT source.public_ref AS source_ref, source.name AS source_name,
-          destination.public_ref AS destination_ref,
-          source_run.status AS source_status, source_run.stop_reason AS source_stop_reason,
-          ending.status AS ending_status, ending.detail AS ending_detail, ending.text AS ending_text,
-          json_extract(source_run.metadata_json, '$.no_change_reason') AS no_change_reason
-          FROM chat_runs AS source_run
-          LEFT JOIN run_endings AS ending ON ending.run_id = source_run.run_id AND ending.decided = 1
-          JOIN sessions AS source ON source.session_id = source_run.session_id
-            AND source.session_type = 'agent'
-          JOIN sessions AS destination ON destination.session_id = ${payload.sessionId}
-          WHERE source_run.run_id = ${payload.runIds[0]}`.pipe(
-            Effect.flatMap((identities) => {
-              const identity = identities[0]
-              if (identity === undefined) {
-                return Effect.fail(workError("storage", "Worker arrival has no source agent"))
-              }
-              const report = parentCompletion({
-                runId: payload.runIds[0],
-                sessionRef: identity.source_ref,
-                status: identity.source_status,
-                stopReason: identity.source_stop_reason,
-                ending:
-                  identity.ending_status === null
-                    ? undefined
-                    : {
-                        kind: identity.ending_status,
-                        detail: identity.ending_detail,
-                        text: identity.ending_text ?? ""
-                      },
-                noChangeReason: identity.no_change_reason ?? undefined
-              })
-              return Effect.succeed({
-                deliveryId: row.delivery_id,
-                attempt: row.attempt_count,
-                subject: row.subject,
-                body: row.body,
-                payload,
-                interaction:
-                  payload.progress === true
-                    ? {
-                        kind: INTERACTION_KIND.message,
-                        from: {
-                          source: INTERACTION_SOURCE.agent,
-                          id: identity.source_ref,
-                          name: identity.source_name
-                        },
-                        to: { source: INTERACTION_SOURCE.agent, id: identity.destination_ref },
-                        content: arrivalBody(row.body, payload),
-                        caused_by: { type: "run" as const, id: payload.runIds[0] }
-                      }
-                    : {
-                        kind: INTERACTION_KIND.completion,
-                        from: {
-                          source: INTERACTION_SOURCE.agent,
-                          id: identity.source_ref,
-                          name: identity.source_name
-                        },
-                        to: { source: INTERACTION_SOURCE.agent, id: identity.destination_ref },
-                        content: row.body,
-                        outcome: report.outcome,
-                        caused_by: { type: "run" as const, id: payload.runIds[0] }
-                      }
-              })
-            })
-          )
+          return decodeResultDelivery(sql, row, payload)
         }),
-        Effect.mapError((cause) => workError("storage", "Stored arrival is corrupt", cause))
+        Effect.mapError(workStorage("Stored arrival is corrupt"))
       )
     )
-  })
-  return pendingDeliveries
+  }) satisfies WorkStore["Service"]["pendingDeliveries"]
 }
 
-const deliveryFailureSchema = Schema.Struct({
-  cause: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
-  deliveryId: Schema.NonEmptyString
+const decodeResultDelivery = Effect.fn(function* (
+  sql: PersistenceDeps["writer"]["sql"],
+  row: {
+    readonly attempt_count: number
+    readonly delivery_id: string
+    readonly subject: string
+    readonly body: string
+  },
+  payload: Extract<RunDeliveryPayload, { readonly kind: "result" | "answer" }>
+) {
+  const [identity] = yield* sql<{
+    readonly source_ref: string
+    readonly source_name: string
+    readonly destination_ref: string
+    readonly source_status: ChatRunRecord["status"]
+    readonly source_stop_reason: ChatRunRecord["stopReason"]
+    readonly ending_status: ExecutionOutcomeKind | null
+    readonly ending_detail: string | null
+    readonly ending_text: string | null
+    readonly no_change_reason: string | null
+  }>`SELECT source.public_ref AS source_ref, source.name AS source_name,
+      destination.public_ref AS destination_ref,
+      source_run.status AS source_status, source_run.stop_reason AS source_stop_reason,
+      ending.status AS ending_status, ending.detail AS ending_detail, ending.text AS ending_text,
+      json_extract(source_run.metadata_json, '$.no_change_reason') AS no_change_reason
+    FROM chat_runs AS source_run
+    LEFT JOIN run_endings AS ending ON ending.run_id = source_run.run_id AND ending.decided = 1
+    JOIN sessions AS source ON source.session_id = source_run.session_id AND source.session_type = 'agent'
+    JOIN sessions AS destination ON destination.session_id = ${payload.sessionId}
+    WHERE source_run.run_id = ${payload.runIds[0]}`
+  if (identity === undefined)
+    return yield* workError("storage", "Worker arrival has no source agent")
+  const endpoints = {
+    from: { source: INTERACTION_SOURCE.agent, id: identity.source_ref, name: identity.source_name },
+    to: { source: INTERACTION_SOURCE.agent, id: identity.destination_ref },
+    caused_by: { type: "run" as const, id: payload.runIds[0] }
+  }
+  const report = parentCompletion({
+    runId: payload.runIds[0],
+    sessionRef: identity.source_ref,
+    status: identity.source_status,
+    stopReason: identity.source_stop_reason,
+    ending:
+      identity.ending_status === null
+        ? undefined
+        : {
+            kind: identity.ending_status,
+            detail: identity.ending_detail,
+            text: identity.ending_text ?? ""
+          },
+    noChangeReason: identity.no_change_reason ?? undefined
+  })
+  return {
+    deliveryId: row.delivery_id,
+    attempt: row.attempt_count,
+    subject: row.subject,
+    body: row.body,
+    payload,
+    interaction:
+      payload.progress === true
+        ? { ...endpoints, kind: INTERACTION_KIND.message, content: arrivalBody(row.body, payload) }
+        : {
+            ...endpoints,
+            kind: INTERACTION_KIND.completion,
+            content: row.body,
+            outcome: report.outcome
+          }
+  } satisfies RunDelivery
 })
 
 export const makeWorkDeliverySql = ({
@@ -471,8 +440,53 @@ export const makeWorkDeliverySql = ({
   | "reportNoChange"
 > => {
   const sql = writer.sql
-  const reportNoChange: WorkStore["Service"]["reportNoChange"] = Effect.fn(
-    function* (runId, reason) {
+
+  const readPendingFailureState = Effect.fn(
+    function* (deliveryId: string, cause: string) {
+      const valid = yield* Schema.decodeUnknownEffect(deliveryFailureSchema)({
+        cause,
+        deliveryId
+      }).pipe(
+        Effect.mapError((error) =>
+          workError("invalid", "Delivery retry requires a bounded cause", error)
+        )
+      )
+      const observedAt = yield* DateTime.now
+      const [current] = yield* sql<{
+        readonly attempt_count: number
+        readonly destination_session_id: string
+        readonly source_run_id: string
+      }>`SELECT attempt_count, json_extract(payload, '$.sessionId') AS destination_session_id,
+          ${deliverySourceSql(sql, sql`payload`)} AS source_run_id
+        FROM automation_deliveries WHERE delivery_id = ${valid.deliveryId} AND status = 'pending'`
+      return { valid, observedAt, current }
+    },
+    Effect.mapError(preserveWorkError("Could not read the arrival retry state"))
+  )
+
+  const markDeadLettered = (input: {
+    readonly deliveryId: string
+    readonly expectedAttemptCount: number
+    readonly attempt: number
+    readonly observedAt: DateTime.Utc
+    readonly cause: string
+  }) =>
+    writer
+      .run(
+        sql`UPDATE automation_deliveries SET status = 'discarded', attempt_count = ${input.attempt},
+          next_attempt_at = NULL, last_error = ${input.cause},
+          payload = json_set(COALESCE(json(payload), '{}'), '$.settlement', json_object(
+            'at', ${DateTime.formatIso(input.observedAt)},
+            'reason', ${DELIVERY_SETTLEMENT_REASON.deliveryFailed},
+            'mode', ${DELIVERY_SETTLEMENT_MODE.discarded}))
+          WHERE delivery_id = ${input.deliveryId} AND status = 'pending'
+            AND attempt_count = ${input.expectedAttemptCount} RETURNING delivery_id`
+      )
+      .pipe(Effect.mapError(workStorage("Could not dead-letter the failed arrival")))
+
+  return {
+    pendingDeliveries: makePendingDeliveries({ writer, sessionEvents, diagnostics }),
+    reportNoChange: Effect.fn(function* (runId, reason) {
       const valid = yield* Schema.decodeUnknownEffect(
         Schema.Struct({
           runId: Schema.NonEmptyString,
@@ -488,9 +502,8 @@ export const makeWorkDeliverySql = ({
           Effect.gen(function* () {
             const rows =
               yield* sql`UPDATE chat_runs SET metadata_json = json_set(metadata_json, '$.no_change_reason', ${valid.reason})
-        WHERE run_id = ${valid.runId} AND status IN ${modelTurnRunStatusList}
-          AND NOT ${personRunSql(sql, sql`authority_json`)}
-        RETURNING run_id`
+                WHERE run_id = ${valid.runId} AND status IN ${modelTurnRunStatusList}
+                  AND NOT ${personRunSql(sql, sql`authority_json`)} RETURNING run_id`
             if (rows.length === 0)
               return yield* workError("conflict", "Only an active worker can report no change")
             const eligible =
@@ -498,97 +511,27 @@ export const makeWorkDeliverySql = ({
             return { quiet: eligible.length > 0 }
           })
         )
-        .pipe(
-          Effect.mapError((cause) =>
-            cause instanceof WorkStoreError
-              ? cause
-              : workError("storage", "Could not record no-change outcome", cause)
-          )
-        )
-    }
-  )
-  const pendingDeliveries = makePendingDeliveries({ writer, sessionEvents, diagnostics })
-  const discardStoppedResults: WorkStore["Service"]["discardStoppedResults"] = Effect.fn(
-    function* (runIds) {
+        .pipe(Effect.mapError(preserveWorkError("Could not record no-change outcome")))
+    }),
+    discardStoppedResults: Effect.fn(function* (runIds) {
       if (runIds.length === 0) return
       const now = DateTime.formatIso(yield* DateTime.now)
       yield* writer
         .run(
           sql`UPDATE automation_deliveries SET status = 'discarded',
-      payload = json_set(payload, '$.settlement', json_object(
-        'at', ${now}, 'reason', 'chat_stopped', 'mode', 'discarded'))
-      WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'result'
-        AND json_extract(payload, '$.runIds[0]') IN ${sql.in(runIds)}
-        AND EXISTS (SELECT 1 FROM chat_runs AS run
-          WHERE run.run_id = json_extract(payload, '$.runIds[0]') AND run.status = 'cancelled')`
+            payload = json_set(payload, '$.settlement', json_object(
+              'at', ${now}, 'reason', 'chat_stopped', 'mode', 'discarded'))
+            WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'result'
+              AND json_extract(payload, '$.runIds[0]') IN ${sql.in(runIds)}
+              AND EXISTS (SELECT 1 FROM chat_runs AS run
+                WHERE run.run_id = json_extract(payload, '$.runIds[0]') AND run.status = 'cancelled')`
         )
         .pipe(
-          Effect.mapError((cause) =>
-            workError("storage", "Could not discard the stopped runs' results", cause)
-          ),
-          Effect.asVoid
+          Effect.asVoid,
+          Effect.mapError(workStorage("Could not discard the stopped runs' results"))
         )
-    }
-  )
-  const readPendingFailureState = Effect.fn(function* (deliveryId: string, cause: string) {
-    const valid = yield* Schema.decodeUnknownEffect(deliveryFailureSchema)({
-      cause,
-      deliveryId
-    }).pipe(
-      Effect.mapError((error) =>
-        workError("invalid", "Delivery retry requires a bounded cause", error)
-      )
-    )
-    const observedAt = yield* DateTime.now
-    const current = (yield* sql<{
-      readonly attempt_count: number
-      readonly destination_session_id: string
-      readonly source_run_id: string
-    }>`SELECT attempt_count,
-      json_extract(payload, '$.sessionId') AS destination_session_id,
-      ${deliverySourceSql(sql, sql`payload`)} AS source_run_id
-    FROM automation_deliveries
-    WHERE delivery_id = ${valid.deliveryId} AND status = 'pending'`.pipe(
-      Effect.mapError((error) =>
-        workError("storage", "Could not read the arrival retry state", error)
-      )
-    ))[0]
-    return { valid, observedAt, current }
-  })
-
-  const markDeadLettered = Effect.fn(function* (input: {
-    readonly deliveryId: string
-    readonly expectedAttemptCount: number
-    readonly attempt: number
-    readonly observedAt: DateTime.Utc
-    readonly cause: string
-  }) {
-    const now = DateTime.formatIso(input.observedAt)
-    return yield* writer
-      .run(
-        sql`UPDATE automation_deliveries SET
-      status = 'discarded',
-      attempt_count = ${input.attempt},
-      next_attempt_at = NULL,
-      last_error = ${input.cause},
-      payload = json_set(COALESCE(json(payload), '{}'), '$.settlement', json_object(
-        'at', ${now},
-        'reason', ${DELIVERY_SETTLEMENT_REASON.deliveryFailed},
-        'mode', ${DELIVERY_SETTLEMENT_MODE.discarded}
-      ))
-      WHERE delivery_id = ${input.deliveryId} AND status = 'pending'
-        AND attempt_count = ${input.expectedAttemptCount}
-      RETURNING delivery_id`
-      )
-      .pipe(
-        Effect.mapError((error) =>
-          workError("storage", "Could not dead-letter the failed arrival", error)
-        )
-      )
-  })
-
-  const deferDelivery: WorkStore["Service"]["deferDelivery"] = Effect.fn(
-    function* (deliveryId, cause) {
+    }),
+    deferDelivery: Effect.fn(function* (deliveryId, cause) {
       const { valid, observedAt, current } = yield* readPendingFailureState(deliveryId, cause)
       if (current === undefined) return
       const decision = nextOutboxRetry(
@@ -603,28 +546,23 @@ export const makeWorkDeliverySql = ({
           observedAt,
           cause: valid.cause
         })
-        if (updated.length === 0) return
-        yield* Effect.logError("Run arrival dead-lettered after retry cap", {
-          deliveryId: valid.deliveryId,
-          attempt: decision.attempt,
-          error: valid.cause
-        })
+        if (updated.length > 0)
+          yield* Effect.logError("Run arrival dead-lettered after retry cap", {
+            deliveryId: valid.deliveryId,
+            attempt: decision.attempt,
+            error: valid.cause
+          })
         return
       }
       const updated = yield* writer
         .run(
           sql`UPDATE automation_deliveries SET
-      attempt_count = ${decision.attempt}, next_attempt_at = ${decision.nextAttemptAt},
-      last_error = ${valid.cause}
-      WHERE delivery_id = ${valid.deliveryId} AND status = 'pending'
-        AND attempt_count = ${current.attempt_count}
-      RETURNING delivery_id`
+            attempt_count = ${decision.attempt}, next_attempt_at = ${decision.nextAttemptAt},
+            last_error = ${valid.cause}
+            WHERE delivery_id = ${valid.deliveryId} AND status = 'pending'
+              AND attempt_count = ${current.attempt_count} RETURNING delivery_id`
         )
-        .pipe(
-          Effect.mapError((error) =>
-            workError("storage", "Could not schedule the arrival retry", error)
-          )
-        )
+        .pipe(Effect.mapError(workStorage("Could not schedule the arrival retry")))
       if (updated.length === 0) return
       yield* diagnostics.operational({
         code: "delivery.retry_scheduled",
@@ -636,11 +574,8 @@ export const makeWorkDeliverySql = ({
         attempt: decision.attempt,
         nextAttemptAt: decision.nextAttemptAt
       })
-    }
-  )
-
-  const deadLetterDelivery: WorkStore["Service"]["deadLetterDelivery"] = Effect.fn(
-    function* (deliveryId, cause) {
+    }),
+    deadLetterDelivery: Effect.fn(function* (deliveryId, cause) {
       const { valid, observedAt, current } = yield* readPendingFailureState(deliveryId, cause)
       if (current === undefined) return
       const attempt = current.attempt_count + 1
@@ -651,42 +586,34 @@ export const makeWorkDeliverySql = ({
         observedAt,
         cause: valid.cause
       })
-      if (updated.length === 0) return
-      yield* Effect.logError("Run arrival dead-lettered on permanent failure", {
-        deliveryId: valid.deliveryId,
-        attempt,
-        error: valid.cause
-      })
-    }
-  )
-  const revokedRuns: WorkStore["Service"]["revokedRuns"] = Effect.fn(function* () {
-    return yield* sql<{ readonly runId: string; readonly sessionId: string }>`
-      SELECT run.run_id AS runId, run.session_id AS sessionId FROM chat_runs AS run
-      WHERE run.status IN ${activeRunStatusList}
-        AND (${runAuthorityState(sql, sql`run.metadata_json`, sql`run.run_id`, sql`run.session_id`)} = 'revoked'
-          -- Never two chats on one thread: the run that asked stops once the
-          -- thread moves, and the target's runs since the move stop once it
-          -- comes back (thread-location.ts).
-          OR EXISTS (SELECT 1 FROM run_questions AS question
-            WHERE question.focus_choice_json IS NOT NULL
-              AND json_extract(question.focus_choice_json, '$.transitioned_at') IS NOT NULL
-              AND run.started_at < json_extract(question.focus_choice_json, '$.transitioned_at')
-              AND ((json_extract(question.focus_choice_json, '$.decision') = 'open_target'
-                  AND run.run_id = question.run_id)
-                OR (json_extract(question.focus_choice_json, '$.transition') = 'brought_back'
-                  AND run.session_id = json_extract(question.focus_choice_json, '$.target_session_id')
-                  AND run.started_at >= json_extract(question.focus_choice_json, '$.settled_at')))))
-      LIMIT 100
-    `.pipe(
-      Effect.mapError((cause) => workError("storage", "Could not inspect revoked attempts", cause))
+      if (updated.length > 0)
+        yield* Effect.logError("Run arrival dead-lettered on permanent failure", {
+          deliveryId: valid.deliveryId,
+          attempt,
+          error: valid.cause
+        })
+    }),
+    revokedRuns: Effect.fn(
+      function* () {
+        return yield* sql<{ readonly runId: string; readonly sessionId: string }>`
+          SELECT run.run_id AS runId, run.session_id AS sessionId FROM chat_runs AS run
+          WHERE run.status IN ${activeRunStatusList}
+            AND (${runAuthorityState(sql, sql`run.metadata_json`, sql`run.run_id`, sql`run.session_id`)} = 'revoked'
+              -- Never two chats on one thread: the run that asked stops once the
+              -- thread moves, and the target's runs since the move stop once it
+              -- comes back (thread-location.ts).
+              OR EXISTS (SELECT 1 FROM run_questions AS question
+                WHERE question.focus_choice_json IS NOT NULL
+                  AND json_extract(question.focus_choice_json, '$.transitioned_at') IS NOT NULL
+                  AND run.started_at < json_extract(question.focus_choice_json, '$.transitioned_at')
+                  AND ((json_extract(question.focus_choice_json, '$.decision') = 'open_target'
+                      AND run.run_id = question.run_id)
+                    OR (json_extract(question.focus_choice_json, '$.transition') = 'brought_back'
+                      AND run.session_id = json_extract(question.focus_choice_json, '$.target_session_id')
+                      AND run.started_at >= json_extract(question.focus_choice_json, '$.settled_at')))))
+          LIMIT 100`
+      },
+      Effect.mapError(workStorage("Could not inspect revoked attempts"))
     )
-  })
-  return {
-    pendingDeliveries,
-    discardStoppedResults,
-    deferDelivery,
-    deadLetterDelivery,
-    revokedRuns,
-    reportNoChange
   }
 }

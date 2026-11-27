@@ -67,82 +67,6 @@ interface CommentRow {
   readonly created_at: string
 }
 
-const group = (
-  key: string,
-  title: string,
-  items: ReadonlyArray<InboxEntry>,
-  place:
-    | { readonly kind: "space"; readonly space: InboxSpace }
-    | { readonly kind: Exclude<InboxEntryGroup["kind"], "space"> }
-): InboxEntryGroup => ({
-  ...place,
-  key,
-  title,
-  count: items.filter((item) => item.counted).length,
-  items
-})
-
-const blockedTaskEntries = (
-  tasks: ReadonlyArray<TaskRow & { readonly waiting_on: InboxBlockedTaskEntry["waitingOn"] }>,
-  latestComments: ReadonlyMap<string, CommentRow>,
-  spaceTitles: ReadonlyMap<string, string>,
-  marks: ReadonlyMap<string, string>
-) =>
-  tasks.map((task) => {
-    const comment = latestComments.get(task.item_id)
-    const at = later(task.updated_at, comment?.created_at ?? null)
-    const key = `task:${task.item_id}`
-    return {
-      source: "blocked_task" as const,
-      key,
-      groupKey: `space:${task.space_id ?? "none"}`,
-      at,
-      counted: false as const,
-      unread: unread(at, marks.get(key)),
-      readAt: marks.get(key),
-      space:
-        task.space_id === null
-          ? { kind: INBOX_SPACE.loose }
-          : {
-              kind: INBOX_SPACE.space,
-              space_id: task.space_id,
-              title: spaceTitles.get(task.space_id) ?? ""
-            },
-      itemId: task.item_id,
-      stableKey: task.stable_key,
-      numbering:
-        task.seq === null
-          ? { kind: "unnumbered" as const }
-          : { kind: "numbered" as const, seq: task.seq },
-      text: task.text,
-      waitingOn: task.waiting_on,
-      ask:
-        comment === undefined
-          ? { kind: "unasked" as const }
-          : { kind: "asked" as const, text: comment.body, at: comment.created_at }
-    }
-  })
-
-const blockedSpaceGroups = (shown: ReadonlyArray<InboxBlockedTaskEntry>) => {
-  const bySpace = new Map<
-    string,
-    { readonly space: InboxSpace; readonly items: Array<InboxBlockedTaskEntry> }
-  >()
-  for (const item of shown) {
-    const items = bySpace.get(item.groupKey)?.items ?? []
-    items.push(item)
-    bySpace.set(item.groupKey, { space: item.space, items })
-  }
-  return [...bySpace.entries()].map(([key, { space, items }]) =>
-    group(key, space.kind === INBOX_SPACE.loose ? "No Space" : space.title, items, {
-      kind: "space",
-      space
-    })
-  )
-}
-
-const FAILURE_WINDOW_DAYS = 7
-
 interface SpaceRow {
   readonly space_id: string
   readonly name: string
@@ -167,7 +91,7 @@ interface IncidentRow {
   readonly created_at: string
 }
 
-interface ReadRow {
+interface MarkRow {
   readonly item_key: string
   readonly read_at: string
 }
@@ -189,7 +113,7 @@ interface Snapshot {
   readonly spacePauses: ReadonlyArray<SpacePauseRow>
   readonly abandonedDeliveries: ReadonlyArray<AbandonedDeliveryRow>
   readonly incidents: ReadonlyArray<IncidentRow>
-  readonly marks: ReadonlyArray<ReadRow>
+  readonly marks: ReadonlyArray<MarkRow>
   readonly dismissals: ReadonlyArray<DismissRow>
   readonly planLimitNotice: string | undefined
 }
@@ -197,36 +121,41 @@ interface Snapshot {
 type StoreOperation = "view" | "mark_read" | "dismiss"
 type OpenAsksOperation = StoreOperation | "open_asks"
 
+const FAILURE_WINDOW_DAYS = 7
+const AUTOMATION_FAILED_PREFIX = "automation-failed:"
+
 const storeError = (
   operation: OpenAsksOperation,
   reason: "invalid" | "not_found" | "storage",
   message: string,
   cause?: unknown
 ): InboxStoreError =>
-  new InboxStoreError({
-    operation,
-    reason,
-    message,
-    ...(cause === undefined ? {} : { cause })
-  })
+  new InboxStoreError({ operation, reason, message, ...(cause === undefined ? {} : { cause }) })
 
-const abandonedDeliveryCause = (row: AbandonedDeliveryRow): string => {
-  const chat =
-    row.chat_name === null || collapseWhitespace(row.chat_name).length === 0
-      ? "its chat"
-      : quoted(row.chat_name)
-  const reason = row.last_error === null ? "no error was recorded" : failureCause(row.last_error)
-  return `Workflow result never reached ${chat}: ${reason}`
-}
+const preserveInbox = (operation: OpenAsksOperation, message: string) => (cause: unknown) =>
+  cause instanceof InboxStoreError ? cause : storeError(operation, "storage", message, cause)
+
+const group = (
+  key: string,
+  title: string,
+  items: ReadonlyArray<InboxEntry>,
+  place:
+    | { readonly kind: "space"; readonly space: InboxSpace }
+    | { readonly kind: Exclude<InboxEntryGroup["kind"], "space"> }
+): InboxEntryGroup => ({
+  ...place,
+  key,
+  title,
+  count: items.filter((i) => i.counted).length,
+  items
+})
 
 const byRecency = <T extends { readonly at: string; readonly key: string }>(
   items: ReadonlyArray<T>
 ): Array<T> =>
   [...items].sort((left, right) => {
-    const difference = timeValue(right.at) - timeValue(left.at)
-    return difference === 0 || Number.isNaN(difference)
-      ? right.key.localeCompare(left.key)
-      : difference
+    const diff = timeValue(right.at) - timeValue(left.at)
+    return diff === 0 || Number.isNaN(diff) ? right.key.localeCompare(left.key) : diff
   })
 
 const newestFirst = <T>(
@@ -234,7 +163,7 @@ const newestFirst = <T>(
   at: (item: T) => string,
   key: (item: T) => string
 ): Array<T> =>
-  byRecency(items.map((item) => ({ item, at: at(item), key: key(item) }))).map(({ item }) => item)
+  byRecency(items.map((item) => ({ item, at: at(item), key: key(item) }))).map((x) => x.item)
 
 const approvalKey = (approval: RunApproval): string =>
   `approval:${approval.run_id}:${approval.tool_call_id}`
@@ -250,21 +179,6 @@ const capGroups = (groups: ReadonlyArray<InboxEntryGroup>) => {
   }
   return result
 }
-
-const query = <A>(
-  operation: OpenAsksOperation,
-  statement: Effect.Effect<ReadonlyArray<A>, unknown>
-) =>
-  statement.pipe(
-    Effect.mapError((cause) => storeError(operation, "storage", "Could not read Inbox data", cause))
-  )
-
-const planLimitNoticeRows = (sql: SqlClient.SqlClient) =>
-  sql<{
-    readonly state: string
-  }>`SELECT state FROM monitor_state WHERE namespace = ${NOTICE_NAMESPACE}`
-
-type InboxPlanLimitStoreOperation = "view" | "mark_read" | "dismiss"
 
 const noticeFields = {
   usedPercent: Schema.Number,
@@ -283,46 +197,38 @@ const PlanLimitNoticeSchema = Schema.Union([
 ])
 
 const planLimitEntries = Effect.fn("SqliteInbox.planLimitEntries")(function* (
-  operation: InboxPlanLimitStoreOperation,
+  operation: StoreOperation,
   stored: string | undefined,
-  marks: ReadonlyMap<string, string>,
-  unread: (at: string, readAt: string | undefined) => boolean
+  marks: ReadonlyMap<string, string>
 ) {
   if (stored === undefined) return [] as ReadonlyArray<InboxPlanLimitEntry>
   const notice = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(PlanLimitNoticeSchema))(
     stored
   ).pipe(
-    Effect.mapError(
-      (cause) =>
-        new InboxStoreError({
-          operation,
-          reason: "storage",
-          message: "Stored plan limit notice is corrupt",
-          cause
-        })
+    Effect.mapError((cause) =>
+      storeError(operation, "storage", "Stored plan limit notice is corrupt", cause)
     )
   )
   const key = `plan_limit:${notice.level}:${notice.resetsAt}`
-  const entry: InboxPlanLimitEntry = {
-    source: "plan_limit",
-    key,
-    groupKey: "limits",
-    at: notice.since,
-    counted: true,
-    unread: unread(notice.since, marks.get(key)),
-    readAt: marks.get(key),
-    reached:
-      notice.limitPercent === null
-        ? { level: notice.level }
-        : { level: notice.level, limit_percent: notice.limitPercent },
-    usedPercent: notice.usedPercent,
-    windowSeconds: notice.windowSeconds,
-    resetsAt: notice.resetsAt
-  }
-  return [entry]
+  return [
+    {
+      source: "plan_limit",
+      key,
+      groupKey: "limits",
+      at: notice.since,
+      counted: true,
+      unread: unread(notice.since, marks.get(key)),
+      readAt: marks.get(key),
+      reached:
+        notice.limitPercent === null
+          ? { level: notice.level }
+          : { level: notice.level, limit_percent: notice.limitPercent },
+      usedPercent: notice.usedPercent,
+      windowSeconds: notice.windowSeconds,
+      resetsAt: notice.resetsAt
+    } satisfies InboxPlanLimitEntry
+  ]
 })
-
-const AUTOMATION_FAILED_PREFIX = "automation-failed:"
 
 export const failureRows = (
   sql: SqlClient.SqlClient,
@@ -332,7 +238,6 @@ export const failureRows = (
     SELECT item_id FROM space_tasks AS stuck
     WHERE ${taskOpenSql("stuck")} AND stuck.owner = 'worker' AND stuck.next_attempt_at IS NULL
   ),
-  -- The + drops the column's TEXT affinity so idx_chat_runs_task_item serves the join.
   stuck_chat AS (
     SELECT chat.run_id FROM stuck
     CROSS JOIN chat_runs AS chat
@@ -343,8 +248,6 @@ export const failureRows = (
     WHERE status = 'failed' AND julianday(started_at) >= julianday(${cutoff})
     UNION SELECT id FROM automation_runs
     WHERE status = 'failed' AND julianday(started_at) IS NULL
-    -- Each stuck Task's attempts by its item; the + keeps the status index from
-    -- driving this join through every failed attempt.
     UNION SELECT attempt.id FROM stuck
     CROSS JOIN automation_runs AS attempt ON attempt.item_id = stuck.item_id
     WHERE +attempt.status = 'failed'
@@ -352,7 +255,6 @@ export const failureRows = (
     CROSS JOIN automation_runs AS attempt ON attempt.chat_run_id = stuck_chat.run_id
     WHERE attempt.status = 'failed'
   ),
-  -- Endings of those attempts, and failed endings that have no attempt.
   failed_ending AS (
     SELECT attempt.chat_run_id AS run_id FROM failed_attempt
     CROSS JOIN automation_runs AS attempt ON attempt.id = failed_attempt.id
@@ -382,7 +284,6 @@ export const failureRows = (
     LEFT JOIN automation_runs AS attempt ON attempt.chat_run_id = ending.run_id
     LEFT JOIN scheduled_tasks AS scheduled ON scheduled.task_id = attempt.task_id
     WHERE ${failureNeedsOwner(sql)}
-      -- An attempt that settled otherwise (a handler's later batch completed it) is no failure.
       AND (attempt.id IS NULL
         OR (attempt.status = 'failed' AND ${outcomeSql(sql, sql`attempt`)} = 'failed'))
     UNION ALL
@@ -405,7 +306,6 @@ export const failureRows = (
       (SELECT status FROM chat_runs WHERE run_id = attempt.chat_run_id)
     FROM failed_attempt
     CROSS JOIN automation_runs AS attempt ON attempt.id = failed_attempt.id
-    -- A superseded run (its Automation changed or turned off before it ran) is no failure.
     WHERE attempt.status = 'failed' AND ${outcomeSql(sql, sql`attempt`)} = 'failed'
       AND NOT EXISTS (SELECT 1 FROM run_endings
         WHERE run_id = attempt.chat_run_id AND decided = 1 AND status = 'failed')
@@ -415,8 +315,6 @@ export const failureRows = (
   SELECT id, task_id, chat_run_id, started_at, error, error_code, space_id
   FROM candidate
   WHERE COALESCE(candidate.chat_status, '') <> 'cancelled'
-    -- A run of the same Automation that completed after it, read from that
-    -- Automation's counted completed runs in start order.
     AND NOT EXISTS (
       SELECT 1 FROM automation_runs AS completed
       WHERE completed.task_id = candidate.task_id AND completed.status = 'completed'
@@ -426,30 +324,18 @@ export const failureRows = (
     AND (
       julianday(candidate.started_at) IS NULL OR
       julianday(candidate.started_at) >= julianday(${cutoff}) OR
-      -- A failure whose Task is still stuck — open, the worker's, nothing
-      -- scheduled — is not history: it is the only sign that Task stopped.
       EXISTS (
         SELECT 1 FROM space_tasks AS stuck
         WHERE stuck.item_id = candidate.item_id
           AND ${taskOpenSql("stuck")} AND stuck.owner = 'worker' AND stuck.next_attempt_at IS NULL
       )
     )
-    -- A Task whose next try is already scheduled is being handled: its
-    -- failure surfaces only if the retries run out.
     AND NOT EXISTS (
       SELECT 1 FROM space_tasks AS task
       WHERE task.item_id = candidate.item_id AND ${taskOpenSql("task")}
         AND task.next_attempt_at IS NOT NULL
     )
-  -- The Inbox groups rows in id order and keeps the first of equal ids; this
-  -- is the order the sources were read in before (endings by run id first).
-  ORDER BY id, source, chat_run_id
-`
-
-const isLowerAlphaNumeric = (character: string): boolean => {
-  const code = character.charCodeAt(0)
-  return (code >= 48 && code <= 57) || (code >= 97 && code <= 122)
-}
+  ORDER BY id, source, chat_run_id`
 
 const spokenDescription = (value: RunApprovalText): RunApprovalText => {
   if (value.kind === APPROVAL_TEXT.none) return value
@@ -463,7 +349,7 @@ const spokenDescription = (value: RunApprovalText): RunApprovalText => {
     const inner = text.slice(open + 1, close)
     const tilde = inner.indexOf("~")
     const suffix = tilde < 0 ? "" : inner.slice(tilde + 1)
-    if (suffix.length >= 4 && [...suffix].every(isLowerAlphaNumeric)) {
+    if (suffix.length >= 4 && /^[a-z0-9]+$/.test(suffix)) {
       text = `${text.slice(0, open).trimEnd()}${text.slice(close + 1)}`
       searchFrom = open
     } else {
@@ -476,202 +362,121 @@ const spokenDescription = (value: RunApprovalText): RunApprovalText => {
     : { kind: APPROVAL_TEXT.text, text: result }
 }
 
-type OpenAsksLoader = (operation: OpenAsksOperation) => Effect.Effect<OpenAsks, InboxStoreError>
-
-const makeOpenAsksLoader = (sql: SqlClient.SqlClient): OpenAsksLoader => {
+const makeOpenAsksLoader = (sql: SqlClient.SqlClient) => {
   const questionReader = makeRunQuestionReader(sql)
-  return Effect.fn("SqliteInbox.loadOpenAsks")(function* (operation: OpenAsksOperation) {
-    const questionRows = yield* query(
-      operation,
-      sql<QuestionRow>`SELECT * FROM (${questionReader.openSelect}) WHERE status = 'open'`
-    )
-    const questions = yield* Effect.forEach(questionRows, questionReader.decode).pipe(
-      Effect.mapError((cause) =>
-        storeError(operation, "storage", "Could not read Inbox questions", cause)
+  return (operation: OpenAsksOperation): Effect.Effect<OpenAsks, InboxStoreError> =>
+    Effect.gen(function* () {
+      const questionRows =
+        yield* sql<QuestionRow>`SELECT * FROM (${questionReader.openSelect}) WHERE status = 'open'`
+      const questions = yield* Effect.forEach(questionRows, questionReader.decode)
+      const approvalRows = yield* sql<ApprovalRow>`
+        SELECT run_id, session_id, destination_session_id, work_json, tool_call_id, tool_name, action,
+               scope, preview, diff, requested_at, kind, payload_json, source
+        FROM (${pendingDecisionCards(sql)})`
+      const approvals = yield* Effect.forEach(approvalRows, (row) =>
+        decodeRunApproval(row).pipe(
+          Effect.map((approval): RunApproval => ({
+            ...approval,
+            description: spokenDescription(approval.description)
+          }))
+        )
       )
-    )
-    const approvalRows = yield* query(
-      operation,
-      sql<ApprovalRow>`
-      SELECT run_id, session_id, destination_session_id, work_json, tool_call_id, tool_name, action,
-             scope, preview, diff, requested_at, kind, payload_json, source
-      FROM (${pendingDecisionCards(sql)})
-    `
-    )
-    const approvals = yield* Effect.forEach(approvalRows, (row) =>
-      decodeRunApproval(row).pipe(
-        Effect.mapError((cause) =>
-          storeError(operation, "storage", "Stored Inbox approval payload is corrupt", cause)
+      return {
+        questions: newestFirst(
+          questions,
+          (q) => q.created_at,
+          (q) => q.question_id
         ),
-        Effect.map((approval): RunApproval => ({
-          ...approval,
-          description: spokenDescription(approval.description)
-        }))
-      )
-    )
-    return {
-      questions: newestFirst(
-        questions,
-        (question) => question.created_at,
-        (question) => question.question_id
-      ),
-      approvals: newestFirst(approvals, (approval) => approval.at, approvalKey)
-    }
-  })
+        approvals: newestFirst(approvals, (a) => a.at, approvalKey)
+      }
+    }).pipe(Effect.mapError(preserveInbox(operation, "Could not read Inbox open asks")))
 }
 
-type SnapshotLoader = (
-  operation: StoreOperation,
-  now: string,
-  cutoff: string
-) => Effect.Effect<Snapshot, InboxStoreError>
-
-const makeSnapshotLoader = (sql: SqlClient.SqlClient): SnapshotLoader => {
+const makeSnapshotLoader = (sql: SqlClient.SqlClient) => {
   const loadOpenAsks = makeOpenAsksLoader(sql)
-  return Effect.fn("SqliteInbox.loadSnapshot")(function* (
+  return (
     operation: StoreOperation,
     now: string,
     cutoff: string
-  ) {
-    const { questions, approvals } = yield* loadOpenAsks(operation)
-    const spaces = yield* query(
-      operation,
-      sql<SpaceRow>`
-      SELECT space_id, name
-      FROM spaces
-      WHERE archived_at IS NULL
-    `
-    )
-
-    const tasks = yield* query(
-      operation,
-      sql<TaskRow>`
-      SELECT item.item_id, item.space_id, item.stable_key, item.seq,
-             item.text, item.waiting_on, item.updated_at
-      FROM space_tasks AS item
-      LEFT JOIN spaces AS space ON space.space_id = item.space_id
-      WHERE (item.space_id IS NULL OR space.archived_at IS NULL)
-        AND item.blocked = 1
-        AND NOT ${taskHasHold(sql, sql`item`)}
-        AND ${taskOpenSql("item")}
-    `
-    )
-
-    const comments =
-      tasks.length === 0
-        ? []
-        : yield* query(
-            operation,
-            sql<CommentRow>`
-        SELECT item_id, body, created_at
-        FROM (
-          SELECT comment.item_id, comment.body, comment.created_at,
-                 ROW_NUMBER() OVER (
-                   PARTITION BY comment.item_id
-                   ORDER BY julianday(comment.created_at) DESC, comment.comment_id DESC
-                 ) AS recency
-          FROM space_task_comments AS comment
-          JOIN space_tasks AS item
-            ON item.item_id = comment.item_id
-           AND item.blocked = 1
-           AND ${taskOpenSql("item")}
-          LEFT JOIN spaces AS space ON space.space_id = item.space_id
-          -- Only an ask reaches the Inbox, and it reaches it AS the block, not
-          -- as a comment, and never one the owner wrote themselves — the public
-          -- comment contract permits a user-authored ask.
-          -- A note or a result is workspace content: the ticket
-          -- already renders the whole trail with a composer, and copying the
-          -- latest one here moved a read row's timestamp and made it unread
-          -- again for something nobody was asked about.
-          WHERE comment.kind = 'ask' AND comment.author != 'user'
-            AND (item.space_id IS NULL OR space.archived_at IS NULL)
-        )
-        WHERE recency = 1
-      `
-          )
-
-    const failures = yield* query(operation, failureRows(sql, cutoff))
-
-    const pauses = yield* query(
-      operation,
-      sql<PauseRow>`
-      SELECT task_id, json_extract(payload, '$.attemptId') AS attempt_id,
-        json_extract(payload, '$.resumedAt') IS NOT NULL AS resumed
-      FROM automation_deliveries
-      WHERE task_id IS NOT NULL AND json_extract(payload, '$.kind') = 'automation_paused'
-    `
-    )
-
-    const spacePauses = yield* query(
-      operation,
-      sql<SpacePauseRow>`
-      SELECT delivery_id, task_id, created_at FROM automation_deliveries
-      WHERE task_id IS NOT NULL AND json_extract(payload, '$.kind') = 'automation_space_paused'
-        AND json_extract(payload, '$.resumedAt') IS NULL
-    `
-    )
-
-    const abandonedDeliveries = yield* query(
-      operation,
-      sql<AbandonedDeliveryRow>`
-      SELECT json_extract(delivery.payload, '$.workflowRef') AS workflow_ref,
-             json_extract(delivery.payload, '$.attempt') AS attempt,
-             json_extract(delivery.payload, '$.originRunId') AS origin_run_id,
-             session.space_id, session.name AS chat_name,
-             delivery.last_error, delivery.created_at AS settled_at
-      FROM automation_deliveries AS delivery
-      JOIN sessions AS session
-        ON session.session_id = json_extract(delivery.payload, '$.sessionId')
-      WHERE delivery.status = 'pending'
-        AND json_extract(delivery.payload, '$.kind') = 'script_result'
-        AND delivery.attempt_count >= ${MAX_SCRIPT_RESULT_ATTEMPTS}
-    `
-    )
-
-    const incidents = yield* query(
-      operation,
-      sql<IncidentRow>`
-      SELECT incident_id, delivery_id, code, summary, source_run_id, created_at
-      FROM delivery_incidents
-    `
-    )
-
-    const marks = yield* query(
-      operation,
-      sql<ReadRow>`
-      SELECT item_key, read_at
-      FROM inbox_reads
-    `
-    )
-
-    const dismissals = yield* query(
-      operation,
-      sql<DismissRow>`
-      SELECT item_key, dismissed_at
-      FROM inbox_dismissals
-    `
-    )
-
-    const notices = yield* query(operation, planLimitNoticeRows(sql))
-
-    return {
-      now,
-      spaces,
-      tasks,
-      comments,
-      approvals,
-      failures,
-      pauses,
-      spacePauses,
-      abandonedDeliveries,
-      incidents,
-      marks,
-      dismissals,
-      questions,
-      planLimitNotice: notices[0]?.state
-    }
-  })
+  ): Effect.Effect<Snapshot, InboxStoreError> =>
+    Effect.gen(function* () {
+      const { questions, approvals } = yield* loadOpenAsks(operation)
+      const spaces =
+        yield* sql<SpaceRow>`SELECT space_id, name FROM spaces WHERE archived_at IS NULL`
+      const tasks = yield* sql<TaskRow>`
+        SELECT item.item_id, item.space_id, item.stable_key, item.seq,
+               item.text, item.waiting_on, item.updated_at
+        FROM space_tasks AS item
+        LEFT JOIN spaces AS space ON space.space_id = item.space_id
+        WHERE (item.space_id IS NULL OR space.archived_at IS NULL)
+          AND item.blocked = 1 AND NOT ${taskHasHold(sql, sql`item`)} AND ${taskOpenSql("item")}`
+      const comments =
+        tasks.length === 0
+          ? []
+          : yield* sql<CommentRow>`
+              SELECT item_id, body, created_at FROM (
+                SELECT comment.item_id, comment.body, comment.created_at,
+                       ROW_NUMBER() OVER (
+                         PARTITION BY comment.item_id
+                         ORDER BY julianday(comment.created_at) DESC, comment.comment_id DESC
+                       ) AS recency
+                FROM space_task_comments AS comment
+                JOIN space_tasks AS item
+                  ON item.item_id = comment.item_id AND item.blocked = 1 AND ${taskOpenSql("item")}
+                LEFT JOIN spaces AS space ON space.space_id = item.space_id
+                WHERE comment.kind = 'ask' AND comment.author != 'user'
+                  AND (item.space_id IS NULL OR space.archived_at IS NULL)
+              ) WHERE recency = 1`
+      const failures = yield* failureRows(sql, cutoff)
+      const pauses = yield* sql<PauseRow>`
+        SELECT task_id, json_extract(payload, '$.attemptId') AS attempt_id,
+          json_extract(payload, '$.resumedAt') IS NOT NULL AS resumed
+        FROM automation_deliveries
+        WHERE task_id IS NOT NULL AND json_extract(payload, '$.kind') = 'automation_paused'`
+      const spacePauses = yield* sql<SpacePauseRow>`
+        SELECT delivery_id, task_id, created_at FROM automation_deliveries
+        WHERE task_id IS NOT NULL AND json_extract(payload, '$.kind') = 'automation_space_paused'
+          AND json_extract(payload, '$.resumedAt') IS NULL`
+      const abandonedDeliveries = yield* sql<AbandonedDeliveryRow>`
+        SELECT json_extract(delivery.payload, '$.workflowRef') AS workflow_ref,
+               json_extract(delivery.payload, '$.attempt') AS attempt,
+               json_extract(delivery.payload, '$.originRunId') AS origin_run_id,
+               session.space_id, session.name AS chat_name,
+               delivery.last_error, delivery.created_at AS settled_at
+        FROM automation_deliveries AS delivery
+        JOIN sessions AS session ON session.session_id = json_extract(delivery.payload, '$.sessionId')
+        WHERE delivery.status = 'pending'
+          AND json_extract(delivery.payload, '$.kind') = 'script_result'
+          AND delivery.attempt_count >= ${MAX_SCRIPT_RESULT_ATTEMPTS}`
+      const incidents = yield* sql<IncidentRow>`
+        SELECT incident_id, delivery_id, code, summary, source_run_id, created_at FROM delivery_incidents`
+      const marks = yield* sql<MarkRow>`SELECT item_key, read_at FROM inbox_reads`
+      const dismissals = yield* sql<DismissRow>`SELECT item_key, dismissed_at FROM inbox_dismissals`
+      const notices = yield* sql<{ readonly state: string }>`
+        SELECT state FROM monitor_state WHERE namespace = ${NOTICE_NAMESPACE}`
+      return {
+        now,
+        spaces,
+        tasks,
+        comments,
+        approvals,
+        failures,
+        pauses,
+        spacePauses,
+        abandonedDeliveries,
+        incidents,
+        marks,
+        dismissals,
+        questions,
+        planLimitNotice: notices[0]?.state
+      }
+    }).pipe(Effect.mapError(preserveInbox(operation, "Could not read Inbox data")))
 }
+
+const observedWindow = Effect.map(DateTime.now, (observedAt) => ({
+  now: DateTime.formatIso(observedAt),
+  cutoff: DateTime.formatIso(DateTime.subtract(observedAt, { days: FAILURE_WINDOW_DAYS }))
+}))
 
 export const makeInboxStore = ({
   writer,
@@ -686,12 +491,10 @@ export const makeInboxStore = ({
     operation: StoreOperation,
     snapshot: Snapshot
   ) {
-    const spaceTitles = new Map(snapshot.spaces.map((space) => [space.space_id, space.name]))
-    const marks = new Map(snapshot.marks.map((mark) => [mark.item_key, mark.read_at]))
-    const latestComments = new Map(snapshot.comments.map((comment) => [comment.item_id, comment]))
-    const dismissals = new Map(
-      snapshot.dismissals.map((mark) => [mark.item_key, mark.dismissed_at])
-    )
+    const spaceTitles = new Map(snapshot.spaces.map((s) => [s.space_id, s.name]))
+    const marks = new Map(snapshot.marks.map((m) => [m.item_key, m.read_at]))
+    const latestComments = new Map(snapshot.comments.map((c) => [c.item_id, c]))
+    const dismissals = new Map(snapshot.dismissals.map((m) => [m.item_key, m.dismissed_at]))
     const shown = (item: InboxEntry): boolean => unread(item.at, dismissals.get(item.key))
 
     const tasks = snapshot.tasks.filter(
@@ -699,30 +502,76 @@ export const makeInboxStore = ({
         task.waiting_on === SPACE_TASK_WAITING_ON.you ||
         task.waiting_on === SPACE_TASK_WAITING_ON.external
     )
-    if (tasks.length !== snapshot.tasks.length) {
+    if (tasks.length !== snapshot.tasks.length)
       return yield* storeError(operation, "storage", "Stored Inbox data is corrupt")
-    }
-    const sortedBlocked = byRecency(blockedTaskEntries(tasks, latestComments, spaceTitles, marks))
-    const spaceGroups = blockedSpaceGroups(sortedBlocked.filter(shown)).sort((left, right) => {
-      const leftAt = left.items[0]?.at ?? ""
-      const rightAt = right.items[0]?.at ?? ""
-      return timeValue(rightAt) - timeValue(leftAt)
-    })
 
-    const approvalItems = snapshot.approvals.map((approval): InboxApprovalEntry => {
-      const key = approvalKey(approval)
-      return {
-        source: "approval",
-        key,
-        groupKey: "approvals",
-        at: approval.at,
-        counted: true,
-        unread: unread(approval.at, marks.get(key)),
-        readAt: marks.get(key),
-        approval
-      }
-    })
-    const sortedApprovals = byRecency(approvalItems)
+    const sortedBlocked = byRecency(
+      tasks.map((task): InboxBlockedTaskEntry => {
+        const comment = latestComments.get(task.item_id)
+        const at = later(task.updated_at, comment?.created_at ?? null)
+        const key = `task:${task.item_id}`
+        return {
+          source: "blocked_task",
+          key,
+          groupKey: `space:${task.space_id ?? "none"}`,
+          at,
+          counted: false,
+          unread: unread(at, marks.get(key)),
+          readAt: marks.get(key),
+          space:
+            task.space_id === null
+              ? { kind: INBOX_SPACE.loose }
+              : {
+                  kind: INBOX_SPACE.space,
+                  space_id: task.space_id,
+                  title: spaceTitles.get(task.space_id) ?? ""
+                },
+          itemId: task.item_id,
+          stableKey: task.stable_key,
+          numbering:
+            task.seq === null ? { kind: "unnumbered" } : { kind: "numbered", seq: task.seq },
+          text: task.text,
+          waitingOn: task.waiting_on,
+          ask:
+            comment === undefined
+              ? { kind: "unasked" }
+              : { kind: "asked", text: comment.body, at: comment.created_at }
+        }
+      })
+    )
+    const bySpace = new Map<
+      string,
+      { readonly space: InboxSpace; readonly items: Array<InboxBlockedTaskEntry> }
+    >()
+    for (const item of sortedBlocked.filter(shown)) {
+      const entry = bySpace.get(item.groupKey)
+      if (entry === undefined) bySpace.set(item.groupKey, { space: item.space, items: [item] })
+      else entry.items.push(item)
+    }
+    const spaceGroups = [...bySpace.entries()]
+      .map(([key, { space, items }]) =>
+        group(key, space.kind === INBOX_SPACE.loose ? "No Space" : space.title, items, {
+          kind: "space",
+          space
+        })
+      )
+      .sort((a, b) => timeValue(b.items[0]?.at ?? "") - timeValue(a.items[0]?.at ?? ""))
+
+    const sortedApprovals = byRecency(
+      snapshot.approvals.map((approval): InboxApprovalEntry => {
+        const key = approvalKey(approval)
+        return {
+          source: "approval",
+          key,
+          groupKey: "approvals",
+          at: approval.at,
+          counted: true,
+          unread: unread(approval.at, marks.get(key)),
+          readAt: marks.get(key),
+          approval
+        }
+      })
+    )
 
     const failureItems = automationFailureEntries({
       failures: snapshot.failures,
@@ -734,6 +583,12 @@ export const makeInboxStore = ({
     const abandonedItems = snapshot.abandonedDeliveries.map((row): InboxFailureEntry => {
       const key = `failure:workflow:${row.workflow_ref}:${row.attempt}`
       const title = row.space_id === null ? undefined : spaceTitles.get(row.space_id)
+      const chat =
+        row.chat_name === null || collapseWhitespace(row.chat_name).length === 0
+          ? "its chat"
+          : quoted(row.chat_name)
+      const reason =
+        row.last_error === null ? "no error was recorded" : failureCause(row.last_error)
       return {
         source: "failure",
         key,
@@ -747,7 +602,7 @@ export const makeInboxStore = ({
             ? { kind: "loose" }
             : { kind: "space", space_id: row.space_id, title },
         origin: { kind: "workflow", workflow_ref: row.workflow_ref, run_id: row.origin_run_id },
-        cause: abandonedDeliveryCause(row),
+        cause: `Workflow result never reached ${chat}: ${reason}`,
         runCount: 1,
         firstAt: row.settled_at,
         lastAt: row.settled_at,
@@ -755,32 +610,23 @@ export const makeInboxStore = ({
       }
     })
     const sortedFailures = byRecency([...failureItems, ...abandonedItems])
-
     const incidentItems = byRecency(
-      snapshot.incidents.map((incident): InboxIncidentEntry => {
-        const key = incident.incident_id
-        return {
-          source: "incident",
-          key,
-          groupKey: "incidents",
-          at: incident.created_at,
-          counted: true,
-          unread: unread(incident.created_at, marks.get(key)),
-          readAt: marks.get(key),
-          incidentId: incident.incident_id,
-          code: incident.code,
-          summary: incident.summary,
-          deliveryId: incident.delivery_id,
-          sourceRunId: incident.source_run_id
-        }
-      })
+      snapshot.incidents.map((incident): InboxIncidentEntry => ({
+        source: "incident",
+        key: incident.incident_id,
+        groupKey: "incidents",
+        at: incident.created_at,
+        counted: true,
+        unread: unread(incident.created_at, marks.get(incident.incident_id)),
+        readAt: marks.get(incident.incident_id),
+        incidentId: incident.incident_id,
+        code: incident.code,
+        summary: incident.summary,
+        deliveryId: incident.delivery_id,
+        sourceRunId: incident.source_run_id
+      }))
     )
-
-    const planItems = yield* planLimitEntries(operation, snapshot.planLimitNotice, marks, unread)
-    const shownPlan = planItems.filter(shown)
-    const shownApprovals = sortedApprovals.filter(shown)
-    const shownFailures = sortedFailures.filter(shown)
-    const shownIncidents = incidentItems.filter(shown)
+    const planItems = yield* planLimitEntries(operation, snapshot.planLimitNotice, marks)
     const questionItems = byRecency(
       snapshot.questions.map((question): InboxQuestionEntry => ({
         source: "question",
@@ -793,7 +639,12 @@ export const makeInboxStore = ({
         question
       }))
     )
+
+    const shownPlan = planItems.filter(shown)
     const shownQuestions = questionItems.filter(shown)
+    const shownApprovals = sortedApprovals.filter(shown)
+    const shownIncidents = incidentItems.filter(shown)
+    const shownFailures = sortedFailures.filter(shown)
     const allItems: Array<InboxEntry> = [
       ...shownPlan,
       ...shownQuestions,
@@ -840,150 +691,104 @@ export const makeInboxStore = ({
     }
   })
 
-  const view = Effect.fn("SqliteInbox.view")(function* () {
-    const observedAt = yield* DateTime.now
-    const now = DateTime.formatIso(observedAt)
-    const cutoff = DateTime.formatIso(DateTime.subtract(observedAt, { days: FAILURE_WINDOW_DAYS }))
-    return yield* makeProjection("view", yield* readSnapshot("view", now, cutoff)).pipe(
-      Effect.map(({ view }) => view),
-      Effect.mapError((cause) =>
-        cause instanceof InboxStoreError
-          ? cause
-          : storeError("view", "storage", "Could not load Inbox", cause)
-      )
+  return InboxStore.of({
+    view: Effect.fn("SqliteInbox.view")(
+      function* () {
+        const { now, cutoff } = yield* observedWindow
+        return (yield* makeProjection("view", yield* readSnapshot("view", now, cutoff))).view
+      },
+      Effect.mapError(preserveInbox("view", "Could not load Inbox"))
+    ),
+    openAsks: () => readOpenAsks("open_asks"),
+    markRead: Effect.fn("SqliteInbox.markRead")(
+      function* (request: InboxReadScope) {
+        return yield* writer.transact(
+          Effect.gen(function* () {
+            const { now, cutoff } = yield* observedWindow
+            const snapshot = yield* loadSnapshot("mark_read", now, cutoff)
+            const projection = yield* makeProjection("mark_read", snapshot)
+            const liveKeys = new Set(projection.live.map((item) => item.key))
+            const requested = request.scope === INBOX_SCOPE.all ? [] : [...new Set(request.keys)]
+            const keys = request.scope === INBOX_SCOPE.all ? [...liveKeys] : requested
+            const unknown = requested.find((key) => !liveKeys.has(key))
+            if (unknown !== undefined)
+              return yield* storeError(
+                "mark_read",
+                "not_found",
+                `Inbox item is no longer available: ${unknown}`
+              )
+            const stale = snapshot.marks.map((m) => m.item_key).filter((k) => !liveKeys.has(k))
+            if (stale.length > 0)
+              yield* sql`DELETE FROM inbox_reads WHERE item_key IN ${sql.in(stale)}`
+            if (keys.length > 0)
+              yield* sql`INSERT INTO inbox_reads ${sql.insert(keys.map((key) => ({ item_key: key, read_at: now })))}
+                ON CONFLICT(item_key) DO UPDATE SET read_at = excluded.read_at`
+            const marks = new Map(
+              snapshot.marks
+                .filter((m) => liveKeys.has(m.item_key))
+                .map((m) => [m.item_key, m.read_at])
+            )
+            for (const key of keys) marks.set(key, now)
+            return (yield* makeProjection("mark_read", {
+              ...snapshot,
+              marks: [...marks.entries()].map(([item_key, read_at]) => ({ item_key, read_at }))
+            })).view
+          })
+        )
+      },
+      Effect.mapError(preserveInbox("mark_read", "Could not mark Inbox items read"))
+    ),
+    dismiss: Effect.fn("SqliteInbox.dismiss")(
+      function* (request: InboxDismissScope) {
+        return yield* writer.transact(
+          Effect.gen(function* () {
+            const { now, cutoff } = yield* observedWindow
+            const snapshot = yield* loadSnapshot("dismiss", now, cutoff)
+            const projection = yield* makeProjection("dismiss", snapshot)
+            const liveKeys = new Set(projection.live.map((item) => item.key))
+            const requested = request.scope === INBOX_SCOPE.items ? [...new Set(request.keys)] : []
+            let keys = requested
+            if (request.scope === INBOX_SCOPE.all) keys = [...liveKeys]
+            else if (request.scope === INBOX_SCOPE.group)
+              keys = projection.live
+                .filter((i) => i.groupKey === request.groupKey)
+                .map((i) => i.key)
+            const unknown = requested.find((key) => !liveKeys.has(key))
+            if (unknown !== undefined)
+              return yield* storeError(
+                "dismiss",
+                "not_found",
+                `Inbox item is no longer available: ${unknown}`
+              )
+            if (request.scope === INBOX_SCOPE.group && keys.length === 0)
+              return yield* storeError(
+                "dismiss",
+                "not_found",
+                `Inbox group is no longer available: ${request.groupKey}`
+              )
+            const stale = snapshot.dismissals.map((m) => m.item_key).filter((k) => !liveKeys.has(k))
+            if (stale.length > 0)
+              yield* sql`DELETE FROM inbox_dismissals WHERE item_key IN ${sql.in(stale)}`
+            if (keys.length > 0)
+              yield* sql`INSERT INTO inbox_dismissals ${sql.insert(keys.map((key) => ({ item_key: key, dismissed_at: now })))}
+                ON CONFLICT(item_key) DO UPDATE SET dismissed_at = excluded.dismissed_at`
+            const dismissals = new Map(
+              snapshot.dismissals
+                .filter((m) => liveKeys.has(m.item_key))
+                .map((m) => [m.item_key, m.dismissed_at])
+            )
+            for (const key of keys) dismissals.set(key, now)
+            return (yield* makeProjection("dismiss", {
+              ...snapshot,
+              dismissals: [...dismissals.entries()].map(([item_key, dismissed_at]) => ({
+                item_key,
+                dismissed_at
+              }))
+            })).view
+          })
+        )
+      },
+      Effect.mapError(preserveInbox("dismiss", "Could not dismiss Inbox items"))
     )
   })
-
-  const markRead = Effect.fn("SqliteInbox.markRead")(function* (request: InboxReadScope) {
-    return yield* writer
-      .transact(
-        Effect.gen(function* () {
-          const observedAt = yield* DateTime.now
-          const now = DateTime.formatIso(observedAt)
-          const cutoff = DateTime.formatIso(
-            DateTime.subtract(observedAt, { days: FAILURE_WINDOW_DAYS })
-          )
-          const snapshot = yield* loadSnapshot("mark_read", now, cutoff)
-          const projection = yield* makeProjection("mark_read", snapshot)
-          const liveKeys = new Set(projection.live.map((item) => item.key))
-          const requested = request.scope === INBOX_SCOPE.all ? [] : [...new Set(request.keys)]
-          const keys = request.scope === INBOX_SCOPE.all ? [...liveKeys] : requested
-          const unknown = requested.filter((key) => !liveKeys.has(key))
-          if (unknown.length > 0) {
-            return yield* storeError(
-              "mark_read",
-              "not_found",
-              `Inbox item is no longer available: ${unknown[0]}`
-            )
-          }
-
-          const stale = snapshot.marks
-            .map((mark) => mark.item_key)
-            .filter((key) => !liveKeys.has(key))
-          if (stale.length > 0)
-            yield* sql`DELETE FROM inbox_reads WHERE item_key IN ${sql.in(stale)}`
-          if (keys.length > 0) {
-            yield* sql`
-            INSERT INTO inbox_reads ${sql.insert(keys.map((key) => ({ item_key: key, read_at: now })))}
-            ON CONFLICT(item_key) DO UPDATE SET read_at = excluded.read_at
-          `
-          }
-
-          const marks = new Map(
-            snapshot.marks
-              .filter((mark) => liveKeys.has(mark.item_key))
-              .map((mark) => [mark.item_key, mark.read_at])
-          )
-          for (const key of keys) marks.set(key, now)
-          return (yield* makeProjection("mark_read", {
-            ...snapshot,
-            marks: [...marks.entries()].map(([item_key, read_at]) => ({ item_key, read_at }))
-          })).view
-        })
-      )
-      .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof InboxStoreError
-            ? cause
-            : storeError("mark_read", "storage", "Could not mark Inbox items read", cause)
-        )
-      )
-  })
-
-  const dismiss = Effect.fn("SqliteInbox.dismiss")(function* (request: InboxDismissScope) {
-    return yield* writer
-      .transact(
-        Effect.gen(function* () {
-          const observedAt = yield* DateTime.now
-          const now = DateTime.formatIso(observedAt)
-          const cutoff = DateTime.formatIso(
-            DateTime.subtract(observedAt, { days: FAILURE_WINDOW_DAYS })
-          )
-          const snapshot = yield* loadSnapshot("dismiss", now, cutoff)
-          const projection = yield* makeProjection("dismiss", snapshot)
-          const liveKeys = new Set(projection.live.map((item) => item.key))
-          const requested = request.scope === INBOX_SCOPE.items ? [...new Set(request.keys)] : []
-          let keys = requested
-          if (request.scope === INBOX_SCOPE.all) {
-            keys = [...liveKeys]
-          } else if (request.scope === INBOX_SCOPE.group) {
-            keys = projection.live
-              .filter((item) => item.groupKey === request.groupKey)
-              .map((item) => item.key)
-          }
-          const unknown = requested.filter((key) => !liveKeys.has(key))
-          if (unknown.length > 0) {
-            return yield* storeError(
-              "dismiss",
-              "not_found",
-              `Inbox item is no longer available: ${unknown[0]}`
-            )
-          }
-          if (request.scope === INBOX_SCOPE.group && keys.length === 0) {
-            return yield* storeError(
-              "dismiss",
-              "not_found",
-              `Inbox group is no longer available: ${request.groupKey}`
-            )
-          }
-
-          const stale = snapshot.dismissals
-            .map((mark) => mark.item_key)
-            .filter((key) => !liveKeys.has(key))
-          if (stale.length > 0)
-            yield* sql`DELETE FROM inbox_dismissals WHERE item_key IN ${sql.in(stale)}`
-          if (keys.length > 0) {
-            yield* sql`
-            INSERT INTO inbox_dismissals ${sql.insert(keys.map((key) => ({ item_key: key, dismissed_at: now })))}
-            ON CONFLICT(item_key) DO UPDATE SET dismissed_at = excluded.dismissed_at
-          `
-          }
-
-          const dismissals = new Map(
-            snapshot.dismissals
-              .filter((mark) => liveKeys.has(mark.item_key))
-              .map((mark) => [mark.item_key, mark.dismissed_at])
-          )
-          for (const key of keys) dismissals.set(key, now)
-          return (yield* makeProjection("dismiss", {
-            ...snapshot,
-            dismissals: [...dismissals.entries()].map(([item_key, dismissed_at]) => ({
-              item_key,
-              dismissed_at
-            }))
-          })).view
-        })
-      )
-      .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof InboxStoreError
-            ? cause
-            : storeError("dismiss", "storage", "Could not dismiss Inbox items", cause)
-        )
-      )
-  })
-
-  const openAsks = () => readOpenAsks("open_asks")
-
-  return InboxStore.of({ view, openAsks, markRead, dismiss })
 }

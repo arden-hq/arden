@@ -25,9 +25,10 @@ import {
 } from "../transcript/model.js"
 import { SessionReadState, SessionReadStateError } from "../sessions/read-state.js"
 import { SessionStoreError } from "../sessions/store.js"
-import { decodeJson } from "./json.js"
+import { decodeJsonWith } from "./json.js"
 import { conversationMessagePredicate, messageTurnIdSql } from "./turns.js"
 import { ownerJoin } from "./automation-rows.js"
+import { preserveOrMap, requireNonEmpty } from "./store-helpers.js"
 import { type SessionForkOrigin, SessionForkOriginSchema } from "../sessions/fork-origin.js"
 
 export class ActiveContextError extends Schema.TaggedError<ActiveContextError>()(
@@ -46,7 +47,7 @@ interface BoundsRow {
   readonly active_message_count: number
 }
 
-interface ActiveRow {
+export interface BranchMessageRow {
   readonly seq: number
   readonly message_id: string
   readonly role: string
@@ -55,82 +56,74 @@ interface ActiveRow {
   readonly created_at: string
 }
 
-const loadBounds = Effect.fn("ActiveContext.loadBounds")(function* (
-  sql: SqlClient.SqlClient,
-  sessionId: string
-) {
-  const rows = yield* sql<BoundsRow>`
-    SELECT context_from_seq, context_head_seq, active_message_count
-    FROM sessions WHERE session_id = ${sessionId}
-  `
-  const row = rows[0]
-  if (row === undefined) {
-    return yield* new ActiveContextError({
-      reason: "invalid",
-      message: "This chat no longer exists.",
-      sessionId
-    })
-  }
-  if (row.context_from_seq === null) {
-    return yield* new ActiveContextError({
-      reason: "corrupt",
-      message: "This chat has no active context window",
-      sessionId
-    })
-  }
-  return { from: row.context_from_seq, head: row.context_head_seq, count: row.active_message_count }
-})
-
-const windowRows = <Row extends object>(
-  sql: SqlClient.SqlClient,
+const activeError = (
+  reason: "corrupt" | "invalid",
+  message: string,
   sessionId: string,
-  bounds: { readonly from: number; readonly head: number | null },
-  columns: "ids" | "envelopes"
-) => sql<Row>`
-  SELECT m.seq, m.message_id
-    ${columns === "envelopes" ? sql`, m.role, m.message_json, m.client_id, m.created_at` : sql``}
-  FROM session_messages AS m
-  WHERE m.session_id = ${sessionId}
-    AND (m.seq >= ${bounds.from} OR m.seq = ${bounds.head})
-    AND ${visible(sql)}
-  ORDER BY m.seq IS ${bounds.head} DESC, m.seq ASC
-`
+  cause?: unknown
+) =>
+  new ActiveContextError({
+    reason,
+    message,
+    sessionId,
+    ...(cause === undefined ? {} : { cause })
+  })
 
 const visible = (sql: SqlClient.SqlClient) => sql`NOT EXISTS (
   SELECT 1 FROM session_context_hidden AS hidden
   WHERE hidden.session_id = m.session_id AND hidden.seq = m.seq
 )`
 
+const loadBounds = Effect.fn("ActiveContext.loadBounds")(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string
+) {
+  const row = (yield* sql<BoundsRow>`
+    SELECT context_from_seq, context_head_seq, active_message_count
+    FROM sessions WHERE session_id = ${sessionId}`)[0]
+  if (row === undefined)
+    return yield* activeError("invalid", "This chat no longer exists.", sessionId)
+  if (row.context_from_seq === null)
+    return yield* activeError("corrupt", "This chat has no active context window", sessionId)
+  return { from: row.context_from_seq, head: row.context_head_seq, count: row.active_message_count }
+})
+
+const windowRows = <R extends object>(
+  sql: SqlClient.SqlClient,
+  sessionId: string,
+  bounds: { readonly from: number; readonly head: number | null },
+  columns: "ids" | "envelopes"
+) => sql<R>`
+  SELECT m.seq, m.message_id
+    ${columns === "envelopes" ? sql`, m.role, m.message_json, m.client_id, m.created_at` : sql``}
+  FROM session_messages AS m
+  WHERE m.session_id = ${sessionId} AND (m.seq >= ${bounds.from} OR m.seq = ${bounds.head})
+    AND ${visible(sql)}
+  ORDER BY m.seq IS ${bounds.head} DESC, m.seq ASC`
+
+const activeSelect = (sql: SqlClient.SqlClient) =>
+  sql`SELECT m.seq, m.message_id, m.role, m.message_json, m.client_id, m.created_at FROM session_messages AS m`
+
 const newestRow = Effect.fn("ActiveContext.newestRow")(function* (
   sql: SqlClient.SqlClient,
   sessionId: string,
   bounds: { readonly from: number; readonly head: number | null }
 ) {
-  const rows = yield* sql<ActiveRow>`
-    SELECT m.seq, m.message_id, m.role, m.message_json, m.client_id, m.created_at
-    FROM session_messages AS m
+  const row = (yield* sql<BranchMessageRow>`
+    ${activeSelect(sql)}
     WHERE m.session_id = ${sessionId} AND m.seq >= ${bounds.from}
       AND m.seq IS NOT ${bounds.head} AND ${visible(sql)}
-    ORDER BY m.seq DESC LIMIT 1
-  `
-  if (rows[0] !== undefined || bounds.head === null) return rows[0]
-  const head = yield* sql<ActiveRow>`
-    SELECT m.seq, m.message_id, m.role, m.message_json, m.client_id, m.created_at
-    FROM session_messages AS m
-    WHERE m.session_id = ${sessionId} AND m.seq = ${bounds.head}
-  `
-  return head[0]
+    ORDER BY m.seq DESC LIMIT 1`)[0]
+  if (row !== undefined || bounds.head === null) return row
+  return (yield* sql<BranchMessageRow>`
+    ${activeSelect(sql)} WHERE m.session_id = ${sessionId} AND m.seq = ${bounds.head}`)[0]
 })
 
 const requireCount = (sessionId: string, expected: number, found: number) =>
   found === expected
     ? Effect.void
     : Effect.fail(
-        new ActiveContextError({
-          reason: "corrupt",
-          message: "The active context does not match active_message_count",
-          sessionId
-        })
+        activeError("corrupt", "The active context does not match active_message_count", sessionId)
       )
 
 export const loadActiveContext = Effect.fn("ActiveContext.load")(function* (
@@ -138,7 +131,7 @@ export const loadActiveContext = Effect.fn("ActiveContext.load")(function* (
   sessionId: string
 ) {
   const bounds = yield* loadBounds(sql, sessionId)
-  const rows = yield* windowRows<ActiveRow>(sql, sessionId, bounds, "envelopes")
+  const rows = yield* windowRows<BranchMessageRow>(sql, sessionId, bounds, "envelopes")
   yield* requireCount(sessionId, bounds.count, rows.length)
   return yield* Effect.forEach(rows, (row) => decodeRow(sessionId, row))
 })
@@ -148,7 +141,12 @@ export const loadActiveIds = Effect.fn("ActiveContext.loadIds")(function* (
   sessionId: string
 ) {
   const bounds = yield* loadBounds(sql, sessionId)
-  const rows = yield* windowRows<Pick<ActiveRow, "message_id">>(sql, sessionId, bounds, "ids")
+  const rows = yield* windowRows<Pick<BranchMessageRow, "message_id">>(
+    sql,
+    sessionId,
+    bounds,
+    "ids"
+  )
   yield* requireCount(sessionId, bounds.count, rows.length)
   return rows.map((row) => row.message_id)
 })
@@ -173,22 +171,12 @@ export const loadActiveTail = Effect.fn("ActiveContext.loadTail")(function* (
 ) {
   if (limit <= 0) return []
   const bounds = yield* loadBounds(sql, sessionId)
-  const rows = yield* sql<ActiveRow>`
-    SELECT m.seq, m.message_id, m.role, m.message_json, m.client_id, m.created_at
-    FROM session_messages AS m
-    WHERE m.session_id = ${sessionId}
-      AND (m.seq >= ${bounds.from} OR m.seq = ${bounds.head})
+  const rows = yield* sql<BranchMessageRow>`
+    ${activeSelect(sql)}
+    WHERE m.session_id = ${sessionId} AND (m.seq >= ${bounds.from} OR m.seq = ${bounds.head})
       AND ${visible(sql)}
-    ORDER BY m.seq IS ${bounds.head} ASC, m.seq DESC
-    LIMIT ${limit}
-  `
-  if (rows.length !== Math.min(bounds.count, limit)) {
-    return yield* new ActiveContextError({
-      reason: "corrupt",
-      message: "The active context does not match active_message_count",
-      sessionId
-    })
-  }
+    ORDER BY m.seq IS ${bounds.head} ASC, m.seq DESC LIMIT ${limit}`
+  yield* requireCount(sessionId, Math.min(bounds.count, limit), rows.length)
   return yield* Effect.forEach([...rows].reverse(), (row) => decodeRow(sessionId, row))
 })
 
@@ -202,6 +190,8 @@ export const hideFromActiveContext = Effect.fn("ActiveContext.hide")(function* (
 })
 
 const ID_CHUNK = 500
+const CONTEXT_MISMATCH =
+  "This chat’s saved context no longer matches its messages. Reopen the chat, or start a new one if this keeps happening."
 
 export const replaceActiveContext = Effect.fn("ActiveContext.replace")(function* (
   sql: SqlClient.SqlClient,
@@ -211,32 +201,18 @@ export const replaceActiveContext = Effect.fn("ActiveContext.replace")(function*
   const ids = messages.map((message) => message.message_id)
   const seqById = new Map<string, number>()
   for (let start = 0; start < ids.length; start += ID_CHUNK) {
-    const rows = yield* sql<Pick<ActiveRow, "seq" | "message_id">>`
+    const rows = yield* sql<Pick<BranchMessageRow, "seq" | "message_id">>`
       SELECT seq, message_id FROM session_messages
-      WHERE session_id = ${sessionId} AND message_id IN ${sql.in(ids.slice(start, start + ID_CHUNK))}
-    `
+      WHERE session_id = ${sessionId} AND message_id IN ${sql.in(ids.slice(start, start + ID_CHUNK))}`
     for (const row of rows) seqById.set(row.message_id, row.seq)
   }
   const seqs = ids.flatMap((id) => {
     const seq = seqById.get(id)
     return seq === undefined ? [] : [seq]
   })
-  if (seqs.length !== ids.length) {
-    return yield* new ActiveContextError({
-      reason: "invalid",
-      message:
-        "This chat’s saved context no longer matches its messages. Reopen the chat, or start a new one if this keeps happening.",
-      sessionId
-    })
-  }
   const head = ascending(seqs) ? null : (seqs[0] ?? null)
-  if (head !== null && !ascending(seqs.slice(1))) {
-    return yield* new ActiveContextError({
-      reason: "invalid",
-      message:
-        "This chat’s saved context no longer matches its messages. Reopen the chat, or start a new one if this keeps happening.",
-      sessionId
-    })
+  if (seqs.length !== ids.length || (head !== null && !ascending(seqs.slice(1)))) {
+    return yield* activeError("invalid", CONTEXT_MISMATCH, sessionId)
   }
   yield* writeWindow(sql, sessionId, {
     seqs,
@@ -258,23 +234,20 @@ const writeWindow = Effect.fn("ActiveContext.writeWindow")(function* (
 ) {
   const listed = window.head === null ? window.seqs : window.seqs.slice(1)
   const newest = yield* sql<{ readonly seq: number | null }>`
-    SELECT MAX(seq) AS seq FROM session_messages WHERE session_id = ${sessionId}
-  `
+    SELECT MAX(seq) AS seq FROM session_messages WHERE session_id = ${sessionId}`
   const from = listed[0] ?? (window.head === null ? (newest[0]?.seq ?? -1) + 1 : window.head + 1)
   yield* sql`
     UPDATE sessions
     SET context_from_seq = ${from}, context_head_seq = ${window.head},
         active_message_count = ${window.count},
         visible_message_count = COALESCE(${window.visible}, visible_message_count)
-    WHERE session_id = ${sessionId}
-  `
+    WHERE session_id = ${sessionId}`
   yield* sql`DELETE FROM session_context_hidden WHERE session_id = ${sessionId}`
   yield* sql`
     INSERT INTO session_context_hidden (session_id, seq)
     SELECT ${sessionId}, m.seq FROM session_messages AS m
     WHERE m.session_id = ${sessionId} AND m.seq >= ${from}
-      AND m.seq NOT IN (SELECT value FROM json_each(${JSON.stringify(window.seqs)}))
-  `
+      AND m.seq NOT IN (SELECT value FROM json_each(${JSON.stringify(window.seqs)}))`
 })
 
 const ascending = (values: ReadonlyArray<number>): boolean =>
@@ -282,17 +255,14 @@ const ascending = (values: ReadonlyArray<number>): boolean =>
 
 const decodeRow = Effect.fn("ActiveContext.decodeRow")(function* (
   sessionId: string,
-  row: ActiveRow
+  row: BranchMessageRow
 ) {
   const corrupt = (message: string) => (cause?: unknown) =>
-    new ActiveContextError({
-      reason: "corrupt",
-      message,
-      sessionId,
-      ...(cause === undefined ? {} : { cause })
-    })
-  const message = yield* decodeJson(StoredMessageEnvelopeSchema, row.message_json).pipe(
-    Effect.mapError(corrupt("The durable Chat transcript is corrupt"))
+    activeError("corrupt", message, sessionId, cause)
+  const message = yield* decodeJsonWith(
+    StoredMessageEnvelopeSchema,
+    row.message_json,
+    corrupt("The durable Chat transcript is corrupt")
   )
   const role = yield* Schema.decodeUnknownEffect(MessageRoleSchema)(row.role).pipe(
     Effect.mapError(corrupt("The durable Chat transcript role is invalid"))
@@ -302,9 +272,8 @@ const decodeRow = Effect.fn("ActiveContext.decodeRow")(function* (
     message.role !== role ||
     (message.client_id ?? null) !== row.client_id ||
     message.created_at !== row.created_at
-  ) {
+  )
     return yield* corrupt("The durable Chat transcript identity is invalid")()
-  }
   return message
 })
 
@@ -346,14 +315,6 @@ export const validateInput = <S extends Schema.Constraint>(
     )
   )
 
-const error = (operation: "mark", sessionId: string, message: string, cause?: unknown) =>
-  new SessionReadStateError({
-    operation,
-    sessionId,
-    message,
-    ...(cause === undefined ? {} : { cause })
-  })
-
 export const makeSessionReadState = ({
   writer,
   sessionEvents
@@ -365,26 +326,30 @@ export const makeSessionReadState = ({
       .transact(
         Effect.gen(function* () {
           const rows = yield* sql<{ readonly session_id: string }>`
-        UPDATE sessions
-        SET has_unread = 0, last_accessed_at = ${accessedAt}
-        WHERE session_id = ${sessionId} AND archived_at IS NULL
-        RETURNING session_id
-      `
+            UPDATE sessions SET has_unread = 0, last_accessed_at = ${accessedAt}
+            WHERE session_id = ${sessionId} AND archived_at IS NULL
+            RETURNING session_id`
           if (rows.length === 0) return false
           yield* sessionEvents.appendInTransaction("session_activity", sessionId)
           return true
         })
       )
       .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SessionReadStateError
-            ? cause
-            : error("mark", sessionId, "Could not mark Session read", cause)
+        Effect.mapError(
+          preserveOrMap(
+            (cause): cause is SessionReadStateError => cause instanceof SessionReadStateError,
+            (cause) =>
+              new SessionReadStateError({
+                operation: "mark",
+                sessionId,
+                message: "Could not mark Session read",
+                cause
+              })
+          )
         )
       )
     return marked ? { hasUnread: false } : null
   })
-
   return SessionReadState.of({ mark })
 }
 
@@ -417,27 +382,46 @@ export const sessionPresentations = Effect.fn("Sessions.presentation")(function*
   if (ids.length === 0) return new Map<string, SessionPresentation>()
   const ownerSpace = sql`COALESCE(task.owner_space_id, item.space_id, job_key.space_id)`
   const rows = yield* sql<PresentationRow>`
-    SELECT conversation.space_id AS conversation_space_id, s.session_id, s.session_type, s.name, s.parent_session_id, s.parent_message_id,
-      parent.name AS parent_name,
-      COALESCE(task.purpose, job_key.purpose) AS purpose,
-      task.task_id, task.name AS job_name, ${ownerSpace} AS owner_space_id,
-      item.item_id AS owner_task_id, space.name AS space_name, item.text AS task_name
+    SELECT conversation.space_id AS conversation_space_id, s.session_id, s.session_type, s.name,
+      s.parent_session_id, s.parent_message_id, parent.name AS parent_name,
+      COALESCE(task.purpose, job_key.purpose) AS purpose, task.task_id, task.name AS job_name,
+      ${ownerSpace} AS owner_space_id, item.item_id AS owner_task_id,
+      space.name AS space_name, item.text AS task_name
     FROM sessions AS s
     LEFT JOIN space_conversations AS conversation ON conversation.session_id = s.session_id
     LEFT JOIN sessions AS parent ON parent.session_id = s.parent_session_id
     ${ownerJoin(sql, sql`s.origin_automation_id`)}
     LEFT JOIN spaces AS space ON space.space_id = ${ownerSpace}
-    WHERE s.session_id IN ${sql.in(ids)}
-  `
+    WHERE s.session_id IN ${sql.in(ids)}`
   return new Map(rows.map((row) => [row.session_id, presentation(row)]))
 })
 
+const sessionOwner = (row: PresentationRow): SessionOwner =>
+  row.parent_session_id === null
+    ? NO_OWNER
+    : {
+        kind: "session",
+        id: row.parent_session_id,
+        name: row.parent_name?.trim() || "Parent chat"
+      }
+
+const execution = (
+  label: Extract<SessionPresentation, { readonly kind: "execution" }>["label"],
+  title: string,
+  owner: SessionOwner
+): SessionPresentation => ({
+  kind: "execution",
+  label,
+  title,
+  owner
+})
+
 const presentation = (row: PresentationRow): SessionPresentation => {
-  const topLevelChat =
+  if (
     row.session_type === SESSION_TYPE.chat &&
     row.parent_session_id === null &&
     row.parent_message_id === null
-  if (topLevelChat) {
+  ) {
     return { kind: "conversation", role: row.conversation_space_id === null ? "topic" : "space" }
   }
   if (
@@ -445,74 +429,34 @@ const presentation = (row: PresentationRow): SessionPresentation => {
     row.parent_session_id !== null &&
     row.parent_message_id === null
   ) {
-    return {
-      kind: "execution",
-      label: "Side chat",
-      title: row.name?.trim() || "Side chat",
-      owner: {
-        kind: "session",
-        id: row.parent_session_id,
-        name: row.parent_name?.trim() || "Parent chat"
-      }
-    }
+    return execution("Side chat", row.name?.trim() || "Side chat", sessionOwner(row))
   }
   if (row.session_type === SESSION_TYPE.agent) {
-    return {
-      kind: "execution",
-      label: "Agent",
-      title: row.name?.trim() || "Agent",
-      owner:
-        row.parent_session_id === null
-          ? NO_OWNER
-          : {
-              kind: "session",
-              id: row.parent_session_id,
-              name: row.parent_name?.trim() || "Parent chat"
-            }
-    }
+    return execution("Agent", row.name?.trim() || "Agent", sessionOwner(row))
   }
   switch (row.purpose) {
-    case JOB_PURPOSE.taskExecution:
-      return {
-        kind: "execution",
-        label: "Task worker",
-        title: `${row.task_name || row.job_name || "Task"} · Worker`,
-        owner:
-          row.owner_task_id === null
-            ? NO_OWNER
-            : { kind: "task", id: row.owner_task_id, name: row.task_name || row.job_name || "Task" }
-      }
+    case JOB_PURPOSE.taskExecution: {
+      const taskLabel = row.task_name || row.job_name || "Task"
+      return execution(
+        "Task worker",
+        `${taskLabel} · Worker`,
+        row.owner_task_id === null
+          ? NO_OWNER
+          : { kind: "task", id: row.owner_task_id, name: taskLabel }
+      )
+    }
     case JOB_PURPOSE.userAutomation:
-      return {
-        kind: "execution",
-        label: "Automation",
-        title: row.name?.trim() || row.job_name || "Automation",
-        owner:
-          row.task_id === null
-            ? NO_OWNER
-            : { kind: "automation", id: row.task_id, name: row.job_name || "Automation" }
-      }
+      return execution(
+        "Automation",
+        row.name?.trim() || row.job_name || "Automation",
+        row.task_id === null
+          ? NO_OWNER
+          : { kind: "automation", id: row.task_id, name: row.job_name || "Automation" }
+      )
     case JOB_PURPOSE.system:
-      return {
-        kind: "execution",
-        label: "System",
-        title: row.name?.trim() || row.job_name || "System run",
-        owner: NO_OWNER
-      }
+      return execution("System", row.name?.trim() || row.job_name || "System run", NO_OWNER)
     case null:
-      return {
-        kind: "execution",
-        label: "Agent",
-        title: row.name?.trim() || "Run transcript",
-        owner:
-          row.parent_session_id === null
-            ? NO_OWNER
-            : {
-                kind: "session",
-                id: row.parent_session_id,
-                name: row.parent_name?.trim() || "Parent chat"
-              }
-      }
+      return execution("Agent", row.name?.trim() || "Run transcript", sessionOwner(row))
   }
 }
 
@@ -581,13 +525,7 @@ export const makeSessionForkOrigin = Effect.fn("SessionFork.makeOrigin")(functio
   )
 })
 
-export const sessionForkOriginMetadata = (origin: SessionForkOrigin): JsonObject => ({
-  sourceSessionId: origin.sourceSessionId,
-  sourceSessionRef: origin.sourceSessionRef,
-  throughSequence: origin.throughSequence,
-  sourceMessageId: origin.sourceMessageId,
-  createdAt: origin.createdAt
-})
+export const sessionForkOriginMetadata = (origin: SessionForkOrigin): JsonObject => ({ ...origin })
 
 interface SessionInsertBase {
   readonly sessionId: string
@@ -600,32 +538,26 @@ interface SessionInsertBase {
   readonly originAutomationId: string | null
 }
 
-interface OwnerChatInsert extends SessionInsertBase {
-  readonly type: "chat"
-  readonly spaceId: SpaceId
-  readonly originAutomationId: null
-  readonly parent: null
-}
-
-interface ChildChatInsert extends SessionInsertBase {
-  readonly type: "chat"
-  readonly parent: { readonly sessionId: string; readonly messageId: string | null }
-}
-
-interface ChannelSessionInsert extends SessionInsertBase {
-  readonly type: "channel"
-}
-
-interface AgentSessionInsert extends SessionInsertBase {
-  readonly type: "agent"
-  readonly parent: {
-    readonly sessionId: string
-    readonly runId: string
-    readonly toolCallId: string
-  }
-}
-
-type SessionInsert = OwnerChatInsert | ChildChatInsert | ChannelSessionInsert | AgentSessionInsert
+type SessionInsert =
+  | (SessionInsertBase & {
+      readonly type: "chat"
+      readonly spaceId: SpaceId
+      readonly originAutomationId: null
+      readonly parent: null
+    })
+  | (SessionInsertBase & {
+      readonly type: "chat"
+      readonly parent: { readonly sessionId: string; readonly messageId: string | null }
+    })
+  | (SessionInsertBase & { readonly type: "channel" })
+  | (SessionInsertBase & {
+      readonly type: "agent"
+      readonly parent: {
+        readonly sessionId: string
+        readonly runId: string
+        readonly toolCallId: string
+      }
+    })
 
 interface AnnouncedSession<A, E, R> {
   readonly kind: "announce"
@@ -657,7 +589,16 @@ export function insertSession<A, E, R>({
   readonly session: SessionInsert
   readonly lifecycle: AnnouncedSession<A, E, R> | SilentSession
 }): Effect.Effect<A | void, SqlError.SqlError | E | SessionLifecycleEventError, R | UnitOfWork> {
-  const parent = parentLinks(session)
+  const parent =
+    session.type === SESSION_TYPE.agent
+      ? { ...session.parent, messageId: null }
+      : {
+          sessionId:
+            session.type === SESSION_TYPE.chat ? (session.parent?.sessionId ?? null) : null,
+          runId: null,
+          toolCallId: null,
+          messageId: session.type === SESSION_TYPE.chat ? (session.parent?.messageId ?? null) : null
+        }
   const insert = sql`INSERT INTO sessions (
     session_id, public_ref, started_at, last_activity, metadata,
     name, session_type, origin_automation_id, parent_session_id,
@@ -675,22 +616,6 @@ export function insertSession<A, E, R>({
     Effect.andThen(lifecycle.complete),
     Effect.tap(() => lifecycle.events.appendInTransaction("session_created", session.sessionId))
   )
-}
-
-const parentLinks = (session: SessionInsert) => {
-  switch (session.type) {
-    case SESSION_TYPE.chat:
-      return {
-        sessionId: session.parent?.sessionId ?? null,
-        runId: null,
-        toolCallId: null,
-        messageId: session.parent?.messageId ?? null
-      }
-    case SESSION_TYPE.channel:
-      return { sessionId: null, runId: null, toolCallId: null, messageId: null }
-    case SESSION_TYPE.agent:
-      return { ...session.parent, messageId: null }
-  }
 }
 
 export const turnTouchesRecencySql = (
@@ -727,13 +652,11 @@ export const sessionOriginQuery = `
   CASE
     WHEN json_extract(s.metadata, '$.capture.at') IS NOT NULL THEN 'capture'
     WHEN json_extract(s.metadata, '$.onboarding.at') IS NOT NULL THEN 'onboarding'
-  END
-`
+  END`
 
 export const parentTurnIdQuery = (alias: string): string => `(
   SELECT json_extract(pr.metadata_json, '$.turn_id') FROM chat_runs AS pr
-  WHERE pr.run_id = ${alias}.parent_run_id
-)`
+  WHERE pr.run_id = ${alias}.parent_run_id)`
 
 export const sessionOriginColumns = `${sessionOriginQuery} AS origin, (
   SELECT spawn.parent_tool_call_id FROM tool_calls AS spawn
@@ -752,27 +675,14 @@ export const sessionParentStep = (row: ParentStepRow): SessionParentStep =>
     : { kind: SESSION_PARENT_STEP.step, tool_call_id: row.parent_step_tool_call_id }
 
 export const latestSessionRunQuery = `
-  SELECT candidate.run_id
-  FROM chat_runs AS candidate
+  SELECT candidate.run_id FROM chat_runs AS candidate
   WHERE candidate.session_id = s.session_id
   ORDER BY candidate.updated_at DESC, candidate.started_at DESC, candidate.run_id DESC
-  LIMIT 1
-`
-
-export interface BranchMessageRow {
-  readonly seq: number
-  readonly message_id: string
-  readonly role: string
-  readonly message_json: string
-  readonly client_id: string | null
-  readonly created_at: string
-}
+  LIMIT 1`
 
 export const OptionalInputTokens = Schema.NullOr(Schema.Natural)
 
-const MessageListSchema = Schema.Array(StoredMessageEnvelopeSchema)
-
-export const messageListEquivalent = Schema.toEquivalence(MessageListSchema)
+export const messageListEquivalent = Schema.toEquivalence(Schema.Array(StoredMessageEnvelopeSchema))
 
 export const storeError = (
   operation: SessionStoreError["operation"],
@@ -789,9 +699,35 @@ export const storeError = (
     ...(cause === undefined ? {} : { cause })
   })
 
-export const sessionIdSchema = Schema.NonEmptyString
+export const preserveSessionError = (
+  operation: SessionStoreError["operation"],
+  message: string,
+  sessionId?: string
+): ((cause: unknown) => SessionStoreError) =>
+  preserveOrMap(
+    (cause): cause is SessionStoreError => cause instanceof SessionStoreError,
+    (cause) => storeError(operation, "storage", message, sessionId, cause)
+  )
 
 export const sessionNameSchema = Schema.Trimmed.check(Schema.isMinLength(1))
+
+export const requireSessionId = (
+  sessionId: string,
+  operation: SessionStoreError["operation"]
+): Effect.Effect<string, SessionStoreError> =>
+  requireNonEmpty(sessionId, (cause) =>
+    storeError(operation, "invalid", "Session id must not be empty", sessionId, cause)
+  )
+
+export const requireSessionName = (
+  name: string,
+  sessionId: string
+): Effect.Effect<string, SessionStoreError> =>
+  Schema.decodeUnknownEffect(sessionNameSchema)(name.trim()).pipe(
+    Effect.mapError((cause) =>
+      storeError("rename", "invalid", "Session name must not be empty", sessionId, cause)
+    )
+  )
 
 export const decodeTranscriptRow = Effect.fn("SqliteSessionStore.decodeTranscriptRow")(function* (
   row: BranchMessageRow,
@@ -802,30 +738,23 @@ export const decodeTranscriptRow = Effect.fn("SqliteSessionStore.decodeTranscrip
   }
 ) {
   const { operation, sessionId, label } = context
-  const message = yield* decodeJson(StoredMessageEnvelopeSchema, row.message_json).pipe(
-    Effect.mapError((cause) =>
-      storeError(operation, "storage", `${label} message is corrupt`, sessionId, cause)
-    )
+  const fail = (message: string) => (cause?: unknown) =>
+    storeError(operation, "storage", message, sessionId, cause)
+  const message = yield* decodeJsonWith(
+    StoredMessageEnvelopeSchema,
+    row.message_json,
+    fail(`${label} message is corrupt`)
   )
   const clientId = yield* Schema.decodeUnknownEffect(Schema.NullOr(Schema.NonEmptyString))(
     message.client_id ?? null
-  ).pipe(
-    Effect.mapError((cause) =>
-      storeError(operation, "storage", `${label} client id is corrupt`, sessionId, cause)
-    )
-  )
+  ).pipe(Effect.mapError(fail(`${label} client id is corrupt`)))
   if (
     row.message_id !== message.message_id ||
     row.role !== message.role ||
     row.client_id !== clientId ||
     row.created_at !== message.created_at
   ) {
-    return yield* storeError(
-      operation,
-      "storage",
-      `${label} row disagrees with its message`,
-      sessionId
-    )
+    return yield* fail(`${label} row disagrees with its message`)()
   }
   return message
 })

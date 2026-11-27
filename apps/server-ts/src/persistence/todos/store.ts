@@ -1,11 +1,11 @@
-import { storeErrorFields } from "../errors.js"
+import { Context, Effect, Schema } from "effect"
 import type {
   EffectiveSessionTodoResponse,
   SetTodoOverrideRequest,
   TodoLifecycleResponse,
   TodoSnapshot
 } from "@arden-hq/protocol/sessions/todos"
-import { Context, Effect, Schema } from "effect"
+import { storeErrorFields } from "../errors.js"
 
 export class TodoStoreError extends Schema.TaggedError<TodoStoreError>()("TodoStoreError", {
   ...storeErrorFields({

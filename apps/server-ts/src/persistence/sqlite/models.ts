@@ -21,6 +21,7 @@ import {
   type SettingsFault
 } from "../models/settings.js"
 import type { PersistenceDeps } from "./deps.js"
+import { preserveOrMap } from "./store-helpers.js"
 
 const Id = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512))
 const BudgetInput = Schema.Struct({
@@ -30,9 +31,6 @@ const BudgetInput = Schema.Struct({
 })
 interface SettingsRow {
   readonly settings_json: string | null
-}
-interface SessionRow {
-  readonly chat_model: string | null
 }
 
 const error = (
@@ -49,12 +47,13 @@ const error = (
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(cause === undefined ? {} : { cause })
   })
-const storage =
-  (operation: ModelStoreOperation, message: string, sessionId?: string) => (cause: unknown) =>
-    error(operation, "storage", message, sessionId, cause)
-const preserve =
-  (operation: ModelStoreOperation, message: string, sessionId?: string) => (cause: unknown) =>
-    cause instanceof ModelStoreError ? cause : storage(operation, message, sessionId)(cause)
+
+const preserve = (operation: ModelStoreOperation, message: string, sessionId?: string) =>
+  preserveOrMap(
+    (cause): cause is ModelStoreError => cause instanceof ModelStoreError,
+    (cause) => error(operation, "storage", message, sessionId, cause)
+  )
+
 const lift = <A>(
   result: Result.Result<A, SettingsFault>,
   operation: ModelStoreOperation,
@@ -64,10 +63,6 @@ const lift = <A>(
     Effect.mapError((fault) => error(operation, fault.reason, fault.message, sessionId))
   )
 
-const decode = (value: string, operation: ModelStoreOperation) =>
-  Schema.decodeUnknownEffect(SettingsJson)(migrateLegacyRoles(value), {
-    onExcessProperty: "error"
-  }).pipe(Effect.mapError(storage(operation, "Stored model settings are corrupt")))
 const encode = (value: PersistedModelSettings, operation: ModelStoreOperation) =>
   Schema.encodeEffect(SettingsJson)(value).pipe(
     Effect.mapError((cause) =>
@@ -79,49 +74,18 @@ const loadSettings = Effect.fn("SqliteModelStore.loadSettings")(function* (
   sql: SqlClient.SqlClient,
   operation: ModelStoreOperation
 ) {
-  const rows =
-    yield* sql<SettingsRow>`SELECT settings_json FROM model_settings WHERE singleton_id = 1`.pipe(
-      Effect.mapError(storage(operation, "Could not read model settings"))
-    )
+  const rows = yield* sql<SettingsRow>`
+    SELECT settings_json FROM model_settings WHERE singleton_id = 1`.pipe(
+    Effect.mapError(preserve(operation, "Could not read model settings"))
+  )
   const value = rows[0]?.settings_json
   if (value === undefined)
     return yield* error(operation, "storage", "Model settings singleton is missing")
   if (value === null)
     return yield* error(operation, "storage", "Model settings are not initialized")
-  return yield* decode(value, operation)
-})
-
-const loadSessionModel = Effect.fn("SqliteModelStore.loadSessionModel")(function* (
-  sql: SqlClient.SqlClient,
-  sessionId: string,
-  operation: "selection" | "set_session_model"
-) {
-  const rows =
-    yield* sql<SessionRow>`SELECT chat_model FROM sessions WHERE session_id = ${sessionId}`.pipe(
-      Effect.mapError(storage(operation, "Could not resolve the Session model", sessionId))
-    )
-  if (rows[0] === undefined)
-    return yield* error(operation, "not_found", "Session not found", sessionId)
-  return rows[0].chat_model
-})
-
-const seedDefaults = Effect.fn("SqliteModelStore.seedDefaults")(function* ({
-  writer,
-  runtime
-}: Pick<PersistenceDeps, "writer"> & {
-  readonly runtime: ModelSettingsRuntime
-}) {
-  const sql = writer.sql
-  if (!runtime.available) return
-  const json = yield* encode(runtime.defaults, "settings")
-  yield* writer
-    .transact(
-      sql`
-    UPDATE model_settings SET settings_json = ${json}
-    WHERE singleton_id = 1 AND settings_json IS NULL
-  `.pipe(Effect.mapError(storage("settings", "Could not initialize model settings")), Effect.asVoid)
-    )
-    .pipe(Effect.mapError(preserve("settings", "Could not initialize model settings")))
+  return yield* Schema.decodeUnknownEffect(SettingsJson)(migrateLegacyRoles(value), {
+    onExcessProperty: "error"
+  }).pipe(Effect.mapError(preserve(operation, "Stored model settings are corrupt")))
 })
 
 export const makeModelDefaultsSeed = ({
@@ -131,23 +95,30 @@ export const makeModelDefaultsSeed = ({
 ) => Effect.Effect<void, ModelCatalogError, never>) => {
   let seeded = false
   return Effect.fn("SqliteModelStore.seed")(function* (runtime: ModelSettingsRuntime) {
-    if (seeded) return
-    yield* seedDefaults({ writer, runtime }).pipe(
+    if (seeded || !runtime.available) return
+    const json = yield* encode(runtime.defaults, "settings").pipe(
       Effect.mapError(
         (cause) => new ModelCatalogError({ reason: "storage", message: cause.message, cause })
       )
     )
-    seeded = runtime.available
+    yield* writer
+      .transact(
+        writer.sql`UPDATE model_settings SET settings_json = ${json}
+          WHERE singleton_id = 1 AND settings_json IS NULL`
+      )
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new ModelCatalogError({
+              reason: "storage",
+              message: "Could not initialize model settings",
+              cause
+            })
+        )
+      )
+    seeded = true
   })
 }
-
-const readModelSnapshot = Effect.fn("SqliteModelStore.readSnapshot")(function* (
-  sql: SqlClient.SqlClient,
-  runtime: ModelSettingsRuntime
-) {
-  if (!runtime.available) return emptySnapshot()
-  return toSnapshot(yield* loadSettings(sql, "settings"), runtime.defaults)
-})
 
 export type ModelRequest = { readonly modelId: string } | { readonly modelRole: ModelRole }
 
@@ -181,10 +152,15 @@ export const readModelSelection = Effect.fn("SqliteModelStore.readSelection")(fu
   runtime: ModelSettingsRuntime,
   sessionId: string
 ) {
-  const override = yield* loadSessionModel(sql, sessionId, "selection")
+  const rows = yield* sql<{ readonly chat_model: string | null }>`
+    SELECT chat_model FROM sessions WHERE session_id = ${sessionId}`.pipe(
+    Effect.mapError(preserve("selection", "Could not resolve the Session model", sessionId))
+  )
+  if (rows[0] === undefined)
+    return yield* error("selection", "not_found", "Session not found", sessionId)
   if (!runtime.available) return { modelId: null, reasoningEffort: null }
   return yield* lift(
-    selectModel(yield* loadSettings(sql, "selection"), override, runtime),
+    selectModel(yield* loadSettings(sql, "selection"), rows[0].chat_model, runtime),
     "selection",
     sessionId
   )
@@ -205,174 +181,147 @@ export const makeModelStore = ({
       .pipe(
         Effect.mapError((cause) => error("catalog", cause.reason, cause.message, undefined, cause))
       )
-  const snapshot = Effect.fn("SqliteModelStore.snapshot")(function* () {
-    return yield* readModelSnapshot(sql, yield* currentRuntime())
-  })
-  const reset = Effect.fn("SqliteModelStore.reset")(function* (scope: ModelResetScope) {
-    const runtime = yield* currentRuntime()
-    if (!runtime.available)
-      return yield* error("reset", "unavailable", "No model catalog is configured")
-    return yield* writer
-      .transact(
-        Effect.gen(function* () {
-          const next = resetScope(yield* loadSettings(sql, "reset"), runtime.defaults, scope)
-          const json = yield* encode(next, "reset")
-          const rows = yield* sql<SettingsRow>`
-        UPDATE model_settings SET settings_json = ${json}
-        WHERE singleton_id = 1 RETURNING settings_json
-      `.pipe(Effect.mapError(storage("reset", "Could not reset model settings")))
-          if (rows.length === 0)
-            return yield* error("reset", "storage", "Model settings singleton is missing")
-          return toSnapshot(next, next)
-        })
-      )
-      .pipe(Effect.mapError(preserve("reset", "Could not complete the model settings reset")))
-  })
-  const patch = Effect.fn("SqliteModelStore.patch")(function* (input: ModelSettingsPatch) {
-    const runtime = yield* currentRuntime()
-    if (!runtime.available)
-      return yield* error("patch", "unavailable", "No model catalog is configured")
-    return yield* writer
-      .transact(
-        Effect.gen(function* () {
-          const next = yield* lift(
-            applyPatch(yield* loadSettings(sql, "patch"), input, runtime),
-            "patch"
-          )
-          const json = yield* encode(next, "patch")
-          const rows = yield* sql<SettingsRow>`
-        UPDATE model_settings SET settings_json = ${json}
-        WHERE singleton_id = 1 RETURNING settings_json
-      `.pipe(Effect.mapError(storage("patch", "Could not update model settings")))
-          if (rows.length === 0)
-            return yield* error("patch", "storage", "Model settings singleton is missing")
-          return toSnapshot(next, runtime.defaults)
-        })
-      )
-      .pipe(Effect.mapError(preserve("patch", "Could not complete model settings update")))
-  })
-  const selection = Effect.fn("SqliteModelStore.selection")(function* (value: string) {
-    const sessionId = yield* Schema.decodeUnknownEffect(Id)(value).pipe(
+  const validSessionId = (value: string, op: ModelStoreOperation) =>
+    Schema.decodeUnknownEffect(Id)(value).pipe(
       Effect.mapError((cause) =>
-        error("selection", "invalid", "Session id must not be empty", undefined, cause)
+        error(op, "invalid", "Session id must not be empty", undefined, cause)
       )
     )
-    return yield* readModelSelection(sql, yield* currentRuntime(), sessionId)
-  })
-  const setSessionModel = Effect.fn("SqliteModelStore.setSessionModel")(function* (
-    value: string,
-    inputModelId: string | null
+  const updateSettings = Effect.fn("SqliteModelStore.updateSettings")(function* (
+    op: "reset" | "patch",
+    build: (
+      current: PersistedModelSettings,
+      runtime: ModelSettingsRuntime
+    ) => Effect.Effect<
+      { readonly next: PersistedModelSettings; readonly defaults: PersistedModelSettings },
+      ModelStoreError
+    >
   ) {
-    const sessionId = yield* Schema.decodeUnknownEffect(Id)(value).pipe(
-      Effect.mapError((cause) =>
-        error("set_session_model", "invalid", "Session id must not be empty", undefined, cause)
-      )
-    )
-    const modelId = yield* Schema.decodeUnknownEffect(Schema.NullOr(Id))(inputModelId).pipe(
-      Effect.mapError((cause) =>
-        error("set_session_model", "invalid", "Invalid Session model", sessionId, cause)
-      )
-    )
     const runtime = yield* currentRuntime()
-    if (!runtime.available) {
-      return yield* error(
-        "set_session_model",
-        "unavailable",
-        "No model catalog is configured",
-        sessionId
-      )
-    }
-    yield* lift(validTarget(runtime, modelId), "set_session_model", sessionId)
+    if (!runtime.available) return yield* error(op, "unavailable", "No model catalog is configured")
     return yield* writer
       .transact(
         Effect.gen(function* () {
-          const selected = yield* lift(
-            selectModel(yield* loadSettings(sql, "set_session_model"), modelId, runtime),
-            "set_session_model",
-            sessionId
-          )
-          if (selected.modelId === null) {
-            return yield* error(
+          const { next, defaults } = yield* build(yield* loadSettings(sql, op), runtime)
+          const json = yield* encode(next, op)
+          const rows = yield* sql<SettingsRow>`
+            UPDATE model_settings SET settings_json = ${json}
+            WHERE singleton_id = 1 RETURNING settings_json`
+          if (rows.length === 0)
+            return yield* error(op, "storage", "Model settings singleton is missing")
+          return toSnapshot(next, defaults)
+        })
+      )
+      .pipe(Effect.mapError(preserve(op, `Could not complete model settings ${op}`)))
+  })
+
+  return ModelStore.of({
+    snapshot: Effect.fn("SqliteModelStore.snapshot")(function* () {
+      const runtime = yield* currentRuntime()
+      return runtime.available
+        ? toSnapshot(yield* loadSettings(sql, "settings"), runtime.defaults)
+        : emptySnapshot()
+    }),
+    reset: (scope: ModelResetScope) =>
+      updateSettings("reset", (current, runtime) => {
+        const next = resetScope(current, runtime.defaults, scope)
+        return Effect.succeed({ next, defaults: next })
+      }),
+    patch: (input: ModelSettingsPatch) =>
+      updateSettings("patch", (current, runtime) =>
+        lift(applyPatch(current, input, runtime), "patch").pipe(
+          Effect.map((next) => ({ next, defaults: runtime.defaults }))
+        )
+      ),
+    selection: Effect.fn("SqliteModelStore.selection")(function* (value: string) {
+      const sessionId = yield* validSessionId(value, "selection")
+      return yield* readModelSelection(sql, yield* currentRuntime(), sessionId)
+    }),
+    roleSelection: Effect.fn("SqliteModelStore.roleSelection")(function* (role: ModelRole) {
+      return yield* readRequestedModel(sql, yield* currentRuntime(), { modelRole: role })
+    }),
+    setSessionModel: Effect.fn("SqliteModelStore.setSessionModel")(function* (
+      value: string,
+      inputModelId: string | null
+    ) {
+      const sessionId = yield* validSessionId(value, "set_session_model")
+      const modelId = yield* Schema.decodeUnknownEffect(Schema.NullOr(Id))(inputModelId).pipe(
+        Effect.mapError((cause) =>
+          error("set_session_model", "invalid", "Invalid Session model", sessionId, cause)
+        )
+      )
+      const runtime = yield* currentRuntime()
+      if (!runtime.available) {
+        return yield* error(
+          "set_session_model",
+          "unavailable",
+          "No model catalog is configured",
+          sessionId
+        )
+      }
+      yield* lift(validTarget(runtime, modelId), "set_session_model", sessionId)
+      return yield* writer
+        .transact(
+          Effect.gen(function* () {
+            const selected = yield* lift(
+              selectModel(yield* loadSettings(sql, "set_session_model"), modelId, runtime),
               "set_session_model",
-              "unavailable",
-              "No Chat model is configured",
               sessionId
             )
-          }
-          const rows = yield* sql<{ readonly session_id: string }>`
-        UPDATE sessions SET chat_model = ${modelId}
-        WHERE session_id = ${sessionId} RETURNING session_id
-      `.pipe(
-            Effect.mapError(
-              storage("set_session_model", "Could not update the Session model", sessionId)
-            )
-          )
-          if (rows.length === 0)
-            return yield* error("set_session_model", "not_found", "Session not found", sessionId)
-          return { sessionId, overrideModelId: modelId, ...selected }
-        })
-      )
-      .pipe(
-        Effect.mapError(
-          preserve("set_session_model", "Could not complete the Session model update", sessionId)
+            if (selected.modelId === null)
+              return yield* error(
+                "set_session_model",
+                "unavailable",
+                "No Chat model is configured",
+                sessionId
+              )
+            const rows = yield* sql<{ readonly session_id: string }>`
+              UPDATE sessions SET chat_model = ${modelId}
+              WHERE session_id = ${sessionId} RETURNING session_id`
+            if (rows.length === 0)
+              return yield* error("set_session_model", "not_found", "Session not found", sessionId)
+            return { sessionId, overrideModelId: modelId, ...selected }
+          })
         )
-      )
-  })
-  const contextBudget = Effect.fn("SqliteModelStore.contextBudget")(function* (input: {
-    readonly modelId: string | null
-    readonly inputTokens: number
-    readonly messageCount: number
-  }) {
-    const valid = yield* Schema.decodeUnknownEffect(BudgetInput)(input, {
-      onExcessProperty: "error"
-    }).pipe(
-      Effect.mapError((cause) =>
-        error("context_budget", "invalid", "Invalid context budget input", undefined, cause)
-      )
-    )
-    const runtime = catalog.installed()
-    if (!runtime.available)
-      return yield* error("context_budget", "unavailable", "No model catalog is configured")
-    const stored = valid.modelId === null ? yield* loadSettings(sql, "context_budget") : null
-    const modelId = valid.modelId ?? stored?.chatModelId
-    if (modelId === null || modelId === undefined) {
-      return yield* error("context_budget", "unavailable", "No Chat model is configured")
-    }
-    const selected = runtime.models.get(modelId)
-    if (selected === undefined)
-      return yield* error("context_budget", "unavailable", `Model ${modelId} is not available`)
-    const controls = yield* intelligence
-      .settings()
-      .pipe(
+        .pipe(
+          Effect.mapError(
+            preserve("set_session_model", "Could not complete the Session model update", sessionId)
+          )
+        )
+    }),
+    contextBudget: Effect.fn("SqliteModelStore.contextBudget")(function* (input: {
+      readonly modelId: string | null
+      readonly inputTokens: number
+      readonly messageCount: number
+    }) {
+      const valid = yield* Schema.decodeUnknownEffect(BudgetInput)(input, {
+        onExcessProperty: "error"
+      }).pipe(
         Effect.mapError((cause) =>
-          error(
-            "context_budget",
-            "storage",
-            "Could not read intelligence settings",
-            undefined,
-            cause
-          )
+          error("context_budget", "invalid", "Invalid context budget input", undefined, cause)
         )
       )
-    return {
-      kind: CONTEXT_LIMIT.resolved,
-      model: selected.id,
-      hard_limit: selected.context.hardLimit,
-      compaction_trigger: Math.floor(selected.context.hardLimit * controls.compactionThreshold),
-      input_tokens: valid.inputTokens,
-      message_count: valid.messageCount
-    }
-  })
-  const roleSelection = Effect.fn("SqliteModelStore.roleSelection")(function* (role: ModelRole) {
-    return yield* readRequestedModel(sql, yield* currentRuntime(), { modelRole: role })
-  })
-  return ModelStore.of({
-    snapshot,
-    patch,
-    reset,
-    setSessionModel,
-    selection,
-    roleSelection,
-    contextBudget
+      const runtime = catalog.installed()
+      if (!runtime.available)
+        return yield* error("context_budget", "unavailable", "No model catalog is configured")
+      const stored = valid.modelId === null ? yield* loadSettings(sql, "context_budget") : null
+      const modelId = valid.modelId ?? stored?.chatModelId
+      if (modelId === null || modelId === undefined)
+        return yield* error("context_budget", "unavailable", "No Chat model is configured")
+      const selected = runtime.models.get(modelId)
+      if (selected === undefined)
+        return yield* error("context_budget", "unavailable", `Model ${modelId} is not available`)
+      const controls = yield* intelligence
+        .settings()
+        .pipe(Effect.mapError(preserve("context_budget", "Could not read intelligence settings")))
+      return {
+        kind: CONTEXT_LIMIT.resolved,
+        model: selected.id,
+        hard_limit: selected.context.hardLimit,
+        compaction_trigger: Math.floor(selected.context.hardLimit * controls.compactionThreshold),
+        input_tokens: valid.inputTokens,
+        message_count: valid.messageCount
+      }
+    })
   })
 }

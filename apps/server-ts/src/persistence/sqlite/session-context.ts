@@ -3,6 +3,7 @@ import { CONTENT_BLOCK_TYPE } from "@arden-hq/loop"
 import { DateTime, Effect, Schema } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 
+import type { RevertOptions, SessionStore } from "../sessions/store.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import {
   COMPACTION_KIND,
@@ -11,20 +12,19 @@ import {
 } from "../transcript/model.js"
 import { JsonObjectSchema } from "../json.js"
 import {
-  ActiveContextError,
   loadActiveContext,
   OptionalInputTokens,
+  preserveSessionError,
   replaceActiveContext,
-  sessionIdSchema,
+  requireSessionId,
   storeError
 } from "./session-rows.js"
 import { activeSessionExternalWorkPredicate, activeSessionRunPredicate } from "./session-archive.js"
 import { appendQuestionChanges } from "./run-question-read.js"
-import { decodeJson, encodeJson } from "./json.js"
+import { decodeJson, decodeWith, encodeJson } from "./json.js"
 import { nextId, type PersistenceDeps } from "./deps.js"
 import { messageTurnIdSql, rebuildSessionTurns } from "./turns.js"
 import { restoreKeyMessageCopies } from "./chat-transcript.js"
-import { type RevertOptions, type SessionStore, SessionStoreError } from "../sessions/store.js"
 
 type ContextMutation = "clear" | "revert"
 
@@ -38,69 +38,54 @@ interface MutableSessionRow {
   readonly has_compaction: number
 }
 
-const makeLoadMutableSession = (sql: PersistenceDeps["writer"]["sql"]) =>
-  Effect.fn("SqliteSessionStore.loadMutableSession")(function* (
-    sessionId: string | null,
-    operation: ContextMutation
+const loadMutableSession = Effect.fn("SqliteSessionStore.loadMutableSession")(function* (
+  sql: PersistenceDeps["writer"]["sql"],
+  sessionId: string | null,
+  operation: ContextMutation
+) {
+  const target =
+    sessionId === null
+      ? sql`WHERE s.archived_at IS NULL ORDER BY s.last_activity DESC, s.session_id DESC`
+      : sql`WHERE s.session_id = ${sessionId}`
+  const row = (yield* sql<MutableSessionRow>`
+    SELECT s.session_id, s.context_generation, s.metadata,
+           ${activeSessionRunPredicate(sql)} AS has_active_run,
+           ${activeSessionExternalWorkPredicate(sql)} AS has_active_external_work,
+           EXISTS (
+             SELECT 1 FROM pending_approvals AS approval
+             WHERE approval.session_id = s.session_id AND approval.delivery_mode = 'pause'
+               AND approval.status = 'pending'
+           ) AS has_pending_approval,
+           EXISTS(SELECT 1 FROM chat_compactions WHERE session_id = s.session_id) AS has_compaction
+    FROM sessions AS s ${target} LIMIT 1`)[0]
+  if (row === undefined) return null
+  if (
+    ![
+      row.has_active_run,
+      row.has_active_external_work,
+      row.has_pending_approval,
+      row.has_compaction
+    ].every((value) => value === 0 || value === 1)
   ) {
-    const target =
-      sessionId === null
-        ? sql`WHERE s.archived_at IS NULL ORDER BY s.last_activity DESC, s.session_id DESC`
-        : sql`WHERE s.session_id = ${sessionId}`
-    const rows = yield* sql<MutableSessionRow>`
-      SELECT s.session_id, s.context_generation,
-             s.metadata,
-             ${activeSessionRunPredicate(sql)} AS has_active_run,
-             ${activeSessionExternalWorkPredicate(sql)} AS has_active_external_work,
-             EXISTS (
-               SELECT 1 FROM pending_approvals AS approval
-               WHERE approval.session_id = s.session_id AND approval.delivery_mode = 'pause'
-                 AND approval.status = 'pending'
-             ) AS has_pending_approval,
-             EXISTS(SELECT 1 FROM chat_compactions WHERE session_id = s.session_id) AS has_compaction
-      FROM sessions AS s
-      ${target}
-      LIMIT 1
-    `.pipe(
-      Effect.mapError((cause) =>
-        storeError(
-          operation,
-          "storage",
-          "Could not load the session",
-          sessionId ?? undefined,
-          cause
-        )
-      )
+    return yield* storeError(
+      operation,
+      "storage",
+      "Session context flags are corrupt",
+      row.session_id
     )
-    const row = rows[0]
-    if (row === undefined) return null
-    if (
-      ![
-        row.has_active_run,
-        row.has_active_external_work,
-        row.has_pending_approval,
-        row.has_compaction
-      ].every((value) => value === 0 || value === 1)
-    ) {
-      return yield* storeError(
-        operation,
-        "storage",
-        "Session context flags are corrupt",
-        row.session_id
-      )
-    }
-    if (row.has_active_run === 1 || row.has_active_external_work === 1) {
-      return yield* storeError(
-        operation,
-        "conflict",
-        row.has_pending_approval === 1
-          ? "Arden is waiting on an approval in this chat. Answer it first."
-          : "Arden is still finishing work in this chat. Try again when it stops.",
-        row.session_id
-      )
-    }
-    return row
-  })
+  }
+  if (row.has_active_run === 1 || row.has_active_external_work === 1) {
+    return yield* storeError(
+      operation,
+      "conflict",
+      row.has_pending_approval === 1
+        ? "Arden is waiting on an approval in this chat. Answer it first."
+        : "Arden is still finishing work in this chat. Try again when it stops.",
+      row.session_id
+    )
+  }
+  return row
+})
 
 const turnIdsOf = Effect.fn("Sqlite.turnIdsOf")(function* (
   sql: SqlClient.SqlClient,
@@ -148,6 +133,23 @@ const RevertOptionsSchema = Schema.Struct({
   messageId: Schema.optionalKey(Schema.UndefinedOr(Schema.NonEmptyString))
 })
 
+const extractText = (rawContent: unknown): string => {
+  if (typeof rawContent === "string") return rawContent
+  if (!Array.isArray(rawContent)) return ""
+  return rawContent
+    .flatMap((block) =>
+      typeof block === "object" &&
+      block !== null &&
+      !Array.isArray(block) &&
+      block.type === CONTENT_BLOCK_TYPE.text &&
+      typeof block.text === "string" &&
+      block.text.length > 0
+        ? [block.text]
+        : []
+    )
+    .join("\n\n")
+}
+
 export const makeSessionContext = ({
   writer,
   sessionEvents
@@ -155,67 +157,23 @@ export const makeSessionContext = ({
   readonly sessionEvents: Pick<PersistenceDeps["sessionEvents"], "appendEventInTransaction">
 }): Pick<SessionStore["Service"], "clear" | "revert"> => {
   const sql = writer.sql
-  const loadMutableSession = makeLoadMutableSession(sql)
-
-  const loadProjection = (row: MutableSessionRow, operation: ContextMutation) =>
-    loadActiveContext(sql, row.session_id).pipe(
-      Effect.mapError((cause) =>
-        storeError(
-          operation,
-          "storage",
-          cause instanceof ActiveContextError ? cause.message : "Could not load the active context",
-          row.session_id,
-          cause
-        )
-      )
-    )
-
-  const moveWindow = (
-    row: MutableSessionRow,
-    operation: ContextMutation,
-    messages: ReadonlyArray<StoredMessageEnvelope>
-  ) =>
-    replaceActiveContext(sql, row.session_id, messages).pipe(
-      Effect.mapError((cause) =>
-        storeError(operation, "storage", "Could not move the active context", row.session_id, cause)
-      )
-    )
 
   const clear = Effect.fn("SqliteSessionStore.clear")(function* (sessionIdInput?: string) {
     const sessionId =
-      sessionIdInput === undefined
-        ? null
-        : yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionIdInput).pipe(
-            Effect.mapError((cause) =>
-              storeError("clear", "invalid", "Session id must not be empty", sessionIdInput, cause)
-            )
-          )
-
+      sessionIdInput === undefined ? null : yield* requireSessionId(sessionIdInput, "clear")
     return yield* writer
       .transact(
         Effect.gen(function* () {
-          const row = yield* loadMutableSession(sessionId, "clear")
+          const row = yield* loadMutableSession(sql, sessionId, "clear")
           if (row === null) return undefined
           const timestamp = DateTime.formatIso(yield* DateTime.now)
           const updated = yield* sql<{ readonly session_id: string }>`
-        UPDATE sessions
-        SET metadata = json_remove(COALESCE(metadata, '{}'), '$.last_input_tokens'),
-            context_generation = context_generation + 1,
-            last_activity = ${timestamp}, has_unread = 0
-        WHERE session_id = ${row.session_id}
-          AND context_generation = ${row.context_generation}
-        RETURNING session_id
-      `.pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "clear",
-                "storage",
-                "Could not clear the session projection",
-                row.session_id,
-                cause
-              )
-            )
-          )
+            UPDATE sessions
+            SET metadata = json_remove(COALESCE(metadata, '{}'), '$.last_input_tokens'),
+                context_generation = context_generation + 1,
+                last_activity = ${timestamp}, has_unread = 0
+            WHERE session_id = ${row.session_id} AND context_generation = ${row.context_generation}
+            RETURNING session_id`
           if (updated.length !== 1) {
             return yield* storeError(
               "clear",
@@ -236,41 +194,29 @@ export const makeSessionContext = ({
             sessionId: row.session_id,
             turnIds: clearedTurns.map((turn) => turn.turn_id)
           })
-          yield* moveWindow(row, "clear", [])
+          yield* replaceActiveContext(sql, row.session_id, [])
           return row.session_id
         })
       )
       .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SessionStoreError
-            ? cause
-            : storeError(
-                "clear",
-                "storage",
-                "Could not clear the session",
-                sessionId ?? undefined,
-                cause
-              )
+        Effect.mapError(
+          preserveSessionError("clear", "Could not clear the session", sessionId ?? undefined)
         )
       )
   })
 
   const revert = Effect.fn("SqliteSessionStore.revert")(function* (options: RevertOptions) {
-    const valid = yield* Schema.decodeUnknownEffect(RevertOptionsSchema)(options, {
-      onExcessProperty: "error"
-    }).pipe(
-      Effect.mapError((cause) =>
-        storeError("revert", "invalid", "Invalid revert-session request", options.sessionId, cause)
-      )
+    const valid = yield* decodeWith(RevertOptionsSchema, options, (cause) =>
+      storeError("revert", "invalid", "Invalid revert-session request", options.sessionId, cause)
     )
     const sessionId = valid.sessionId ?? null
 
     return yield* writer
       .transact(
         Effect.gen(function* () {
-          const row = yield* loadMutableSession(sessionId, "revert")
+          const row = yield* loadMutableSession(sql, sessionId, "revert")
           if (row === null) return undefined
-          const projection = yield* loadProjection(row, "revert")
+          const projection = yield* loadActiveContext(sql, row.session_id)
           if (projection.length === 0) return undefined
           let target = -1
           if (valid.messageId !== undefined) {
@@ -293,30 +239,14 @@ export const makeSessionContext = ({
           if (target < 0) return undefined
 
           const targetMessage = projection[target]
-          if (targetMessage === undefined) {
+          if (targetMessage === undefined)
             return yield* storeError(
               "revert",
               "storage",
               "Revert target is corrupt",
               row.session_id
             )
-          }
-          const rawContent = targetMessage.content
-          let userMessage = ""
-          if (typeof rawContent === "string") {
-            userMessage = rawContent
-          } else if (Array.isArray(rawContent)) {
-            userMessage = rawContent
-              .flatMap((block) => {
-                if (typeof block !== "object" || block === null || Array.isArray(block)) return []
-                return block.type === CONTENT_BLOCK_TYPE.text &&
-                  typeof block.text === "string" &&
-                  block.text.length > 0
-                  ? [block.text]
-                  : []
-              })
-              .join("\n\n")
-          }
+          const userMessage = extractText(targetMessage.content)
           const discardedMessageIds = [
             ...new Set(projection.slice(target).map((message) => message.message_id))
           ]
@@ -324,11 +254,12 @@ export const makeSessionContext = ({
           let handoffIndex = -1
           for (let index = replacement.length - 1; index >= 0; index -= 1) {
             const receipt = replacement[index]?.compaction
-            const receiptRecord =
-              typeof receipt === "object" && receipt !== null && !Array.isArray(receipt)
-                ? (receipt as Readonly<Record<string, unknown>>)
-                : null
-            if (receiptRecord?.kind === COMPACTION_KIND.sessionHandoff) {
+            if (
+              typeof receipt === "object" &&
+              receipt !== null &&
+              !Array.isArray(receipt) &&
+              (receipt as Readonly<Record<string, unknown>>).kind === COMPACTION_KIND.sessionHandoff
+            ) {
               handoffIndex = index
               break
             }
@@ -340,9 +271,6 @@ export const makeSessionContext = ({
           const previous = handoffIndex >= 0 ? replacement[handoffIndex] : undefined
           if (previous !== undefined) {
             const previousReceipt = previous.compaction as Readonly<Record<string, unknown>>
-            const preservedTailIds = replacement
-              .slice(handoffIndex + 1)
-              .map((message) => message.message_id)
             const compactionId = yield* nextId
             const copyStrings = (value: unknown) =>
               Array.isArray(value) && value.every((item) => typeof item === "string")
@@ -350,46 +278,37 @@ export const makeSessionContext = ({
                 : undefined
             const toolResultRefs = copyStrings(previousReceipt.tool_result_refs)
             const backgroundResultRefs = copyStrings(previousReceipt.background_result_refs)
-            const compaction = {
-              compaction_id: compactionId,
-              kind: COMPACTION_KIND.sessionHandoff,
-              ...(typeof previousReceipt.message_start_id === "string"
-                ? { message_start_id: previousReceipt.message_start_id }
-                : {}),
-              ...(typeof previousReceipt.message_end_id === "string"
-                ? { message_end_id: previousReceipt.message_end_id }
-                : {}),
-              parent_compaction_id: previous.message_id,
-              reason: "user_rewind",
-              messages_before: projection.length,
-              messages_after: replacement.length,
-              preserved_tail_ids: preservedTailIds,
-              ...(toolResultRefs === undefined ? {} : { tool_result_refs: toolResultRefs }),
-              ...(backgroundResultRefs === undefined
-                ? {}
-                : { background_result_refs: backgroundResultRefs })
-            }
             const message: StoredMessageEnvelope = {
               message_id: compactionId,
               role: ROLE.assistant,
               created_at: DateTime.formatIso(yield* DateTime.now),
               content: previous.content ?? "",
-              compaction
+              compaction: {
+                compaction_id: compactionId,
+                kind: COMPACTION_KIND.sessionHandoff,
+                ...(typeof previousReceipt.message_start_id === "string"
+                  ? { message_start_id: previousReceipt.message_start_id }
+                  : {}),
+                ...(typeof previousReceipt.message_end_id === "string"
+                  ? { message_end_id: previousReceipt.message_end_id }
+                  : {}),
+                parent_compaction_id: previous.message_id,
+                reason: "user_rewind",
+                messages_before: projection.length,
+                messages_after: replacement.length,
+                preserved_tail_ids: replacement
+                  .slice(handoffIndex + 1)
+                  .map((item) => item.message_id),
+                ...(toolResultRefs === undefined ? {} : { tool_result_refs: toolResultRefs }),
+                ...(backgroundResultRefs === undefined
+                  ? {}
+                  : { background_result_refs: backgroundResultRefs })
+              }
             }
             const messageJson = yield* encodeJson(StoredMessageEnvelopeSchema, {
               ...message,
               turn_id: compactionId
-            }).pipe(
-              Effect.mapError((cause) =>
-                storeError(
-                  "revert",
-                  "storage",
-                  "Could not encode the renewed handoff",
-                  row.session_id,
-                  cause
-                )
-              )
-            )
+            })
             replacement = [
               ...replacement.slice(0, handoffIndex),
               message,
@@ -397,23 +316,9 @@ export const makeSessionContext = ({
             ]
             renewedHandoff = { message, messageJson }
           }
-          const metadata = yield* decodeJson(JsonObjectSchema, row.metadata ?? "{}").pipe(
-            Effect.mapError((cause) =>
-              storeError("revert", "storage", "Session metadata is corrupt", row.session_id, cause)
-            )
-          )
+          const metadata = yield* decodeJson(JsonObjectSchema, row.metadata ?? "{}")
           const lastInputTokens = yield* Schema.decodeUnknownEffect(OptionalInputTokens)(
             metadata.last_input_tokens ?? null
-          ).pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "revert",
-                "storage",
-                "Session input-token metadata is corrupt",
-                row.session_id,
-                cause
-              )
-            )
           )
           const { last_input_tokens: _reading, ...settings } = metadata
           const metadataJson = yield* encodeJson(
@@ -421,25 +326,12 @@ export const makeSessionContext = ({
             lastInputTokens === null || lastInputTokens === 0
               ? settings
               : { ...settings, last_input_tokens: lastInputTokens }
-          ).pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "revert",
-                "storage",
-                "Could not encode reverted session metadata",
-                row.session_id,
-                cause
-              )
-            )
           )
           const timestamp = DateTime.formatIso(yield* DateTime.now)
           if (renewedHandoff !== null) {
-            const sequences = yield* sql<{ readonly value: number }>`
-                SELECT COALESCE(MAX(seq) + 1, 0) AS value
-                FROM session_messages
-                WHERE session_id = ${row.session_id}
-              `
-            const sequence = sequences[0]?.value
+            const sequence = (yield* sql<{ readonly value: number }>`
+              SELECT COALESCE(MAX(seq) + 1, 0) AS value FROM session_messages
+              WHERE session_id = ${row.session_id}`)[0]?.value
             if (sequence === undefined || !Number.isSafeInteger(sequence) || sequence < 0) {
               return yield* storeError(
                 "revert",
@@ -449,50 +341,25 @@ export const makeSessionContext = ({
               )
             }
             yield* sql`
-                INSERT INTO session_messages (
-                  session_id, message_id, seq, role, message_json,
-                  client_id, created_at, search_text
-                ) VALUES (
-                  ${row.session_id}, ${renewedHandoff.message.message_id}, ${sequence},
-                  'assistant', ${renewedHandoff.messageJson}, NULL,
-                  ${renewedHandoff.message.created_at},
-                  ${
-                    typeof renewedHandoff.message.content === "string"
-                      ? renewedHandoff.message.content
-                      : null
-                  }
-                )
-              `
+              INSERT INTO session_messages (
+                session_id, message_id, seq, role, message_json, client_id, created_at, search_text
+              ) VALUES (
+                ${row.session_id}, ${renewedHandoff.message.message_id}, ${sequence},
+                'assistant', ${renewedHandoff.messageJson}, NULL, ${renewedHandoff.message.created_at},
+                ${typeof renewedHandoff.message.content === "string" ? renewedHandoff.message.content : null})`
             yield* sql`
-                INSERT INTO chat_compactions (
-                  compaction_id, session_id, boundary_seq, messages_before,
-                  messages_after, created_at
-                ) VALUES (
-                  ${renewedHandoff.message.message_id}, ${row.session_id}, ${sequence},
-                  ${projection.length}, ${replacement.length},
-                  ${renewedHandoff.message.created_at}
-                )
-              `
+              INSERT INTO chat_compactions (
+                compaction_id, session_id, boundary_seq, messages_before, messages_after, created_at
+              ) VALUES (
+                ${renewedHandoff.message.message_id}, ${row.session_id}, ${sequence},
+                ${projection.length}, ${replacement.length}, ${renewedHandoff.message.created_at})`
           }
           const updated = yield* sql<{ readonly session_id: string }>`
-        UPDATE sessions
-        SET metadata = ${metadataJson},
-            context_generation = context_generation + 1, last_activity = ${timestamp},
-            has_unread = 0
-        WHERE session_id = ${row.session_id}
-          AND context_generation = ${row.context_generation}
-        RETURNING session_id
-      `.pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "revert",
-                "storage",
-                "Could not replace the session projection",
-                row.session_id,
-                cause
-              )
-            )
-          )
+            UPDATE sessions
+            SET metadata = ${metadataJson}, context_generation = context_generation + 1,
+                last_activity = ${timestamp}, has_unread = 0
+            WHERE session_id = ${row.session_id} AND context_generation = ${row.context_generation}
+            RETURNING session_id`
           if (updated.length !== 1) {
             return yield* storeError(
               "revert",
@@ -506,20 +373,16 @@ export const makeSessionContext = ({
               ? []
               : yield* sql<{ readonly seq: number | null }>`
                   SELECT MIN(seq) AS seq FROM session_messages
-                  WHERE session_id = ${row.session_id}
-                    AND message_id IN ${sql.in(discardedMessageIds)}
-                `
+                  WHERE session_id = ${row.session_id} AND message_id IN ${sql.in(discardedMessageIds)}`
           const discardedTurnIds = yield* turnIdsOf(sql, row.session_id, discardedMessageIds)
           yield* restoreKeyMessageCopies(sql, row.session_id, discardedMessageIds)
           yield* Effect.forEach(
             discardedMessageIds,
-            (messageId) => sql`
-              DELETE FROM session_messages
-              WHERE session_id = ${row.session_id} AND message_id = ${messageId}
-            `,
+            (messageId) =>
+              sql`DELETE FROM session_messages WHERE session_id = ${row.session_id} AND message_id = ${messageId}`,
             { discard: true }
           )
-          yield* moveWindow(row, "revert", replacement)
+          yield* replaceActiveContext(sql, row.session_id, replacement)
           yield* rebuildSessionTurns(sql, row.session_id, {
             fromSeq: firstDiscarded[0]?.seq ?? 0
           })
@@ -529,23 +392,12 @@ export const makeSessionContext = ({
             sessionId: row.session_id,
             turnIds: discardedTurnIds
           })
-          return {
-            userMessage,
-            revertedCount: projection.length - target
-          }
+          return { userMessage, revertedCount: projection.length - target }
         })
       )
       .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SessionStoreError
-            ? cause
-            : storeError(
-                "revert",
-                "storage",
-                "Could not revert the session",
-                sessionId ?? undefined,
-                cause
-              )
+        Effect.mapError(
+          preserveSessionError("revert", "Could not revert the session", sessionId ?? undefined)
         )
       )
   })

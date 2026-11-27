@@ -27,6 +27,12 @@ import {
 } from "../runs/stored-context.js"
 import { userChatSql } from "./chat-ownership.js"
 
+const workErr = (reason: WorkStoreError["reason"], message: string, cause?: unknown) =>
+  new WorkStoreError({ reason, message, ...(cause === undefined ? {} : { cause }) })
+
+const mapWork = (reason: WorkStoreError["reason"], message: string) => (cause: unknown) =>
+  workErr(reason, message, cause)
+
 export interface RunColumns {
   readonly runId: Statement.Fragment
   readonly sessionId: Statement.Fragment
@@ -52,10 +58,8 @@ export const runDestinationSessionId = (
   const origin = (field: string) => sql`json_extract(${owner}, ${sql.literal(`'$.${field}'`)})`
   return sql`CASE ${origin("kind")}
   WHEN 'chat' THEN ${origin("session_id")}
-  WHEN 'automation' THEN (
-    SELECT task.thread_id FROM scheduled_tasks AS task
-    WHERE task.task_id = ${origin("automation_id")}
-  )
+  WHEN 'automation' THEN (SELECT task.thread_id FROM scheduled_tasks AS task
+    WHERE task.task_id = ${origin("automation_id")})
   WHEN 'task' THEN COALESCE(${taskConversationSql(sql, origin("item_id"))}, ${run.sessionId})
   WHEN 'unrecorded' THEN ${run.sessionId}
 END`
@@ -68,29 +72,26 @@ export interface DestinationRow {
   readonly space_id: string | null
 }
 
-interface PlacedRun {
-  readonly runId: string
-  readonly sessionId: string | null
-  readonly origin: RunOrigin
-  readonly belongsTo?: RunOrigin | undefined
-}
-
 const readDestinationSessionId = Effect.fn("RunDestination.readSession")(function* (
   sql: SqlClient.SqlClient,
-  run: PlacedRun
+  run: {
+    readonly runId: string
+    readonly sessionId: string | null
+    readonly origin: RunOrigin
+    readonly belongsTo?: RunOrigin | undefined
+  }
 ) {
-  const context = {
+  const ctx = {
     origin: run.origin,
     ...(run.belongsTo === undefined ? {} : { belongs_to: run.belongsTo })
   }
-  const placed = yield* sql<{
-    readonly session_id: string | null
-  }>`SELECT ${runDestinationSessionId(sql, {
-    runId: sql`${run.runId}`,
-    sessionId: sql`${run.sessionId}`,
-    metadata: sql`json(${JSON.stringify({ run_context: context })})`
-  })} AS session_id`
-  return placed[0]?.session_id ?? undefined
+  const [placed] = yield* sql<{ readonly session_id: string | null }>`
+    SELECT ${runDestinationSessionId(sql, {
+      runId: sql`${run.runId}`,
+      sessionId: sql`${run.sessionId}`,
+      metadata: sql`json(${JSON.stringify({ run_context: ctx })})`
+    })} AS session_id`
+  return placed?.session_id ?? undefined
 })
 
 export type ChatPlace = {
@@ -118,25 +119,23 @@ export const chatRow = Effect.fn("RunDestination.chatRow")(function* (
   sql: SqlClient.SqlClient,
   sessionId: string
 ) {
-  const rows = yield* sql<DestinationRow>`SELECT session.session_id, session.public_ref,
-      session.name, session.space_id
-    FROM sessions AS session
-    LEFT JOIN spaces AS space ON space.space_id = session.space_id
+  const [row] = yield* sql<DestinationRow>`
+    SELECT session.session_id, session.public_ref, session.name, session.space_id
+    FROM sessions AS session LEFT JOIN spaces AS space ON space.space_id = session.space_id
     WHERE session.session_id = ${sessionId} AND session.archived_at IS NULL
       AND session.session_type IN ('chat', 'channel')
       AND (session.space_id IS NULL OR space.archived_at IS NULL)`
-  return rows[0]
+  return row
 })
 
-const chatPlace = Effect.fn("RunDestination.chatPlace")(function* (
-  sql: SqlClient.SqlClient,
-  sessionId: string
-) {
-  const row = yield* chatRow(sql, sessionId)
-  return row === undefined
-    ? { sessionId, kind: "gone" as const, row: undefined }
-    : { sessionId, kind: "chat" as const, row }
-})
+const chatPlace = (sql: SqlClient.SqlClient, sessionId: string) =>
+  chatRow(sql, sessionId).pipe(
+    Effect.map((row): Place =>
+      row === undefined
+        ? { sessionId, kind: "gone", row: undefined }
+        : { sessionId, kind: "chat", row }
+    )
+  )
 
 interface ChildAgent {
   readonly mode: AgentMode
@@ -147,13 +146,11 @@ const readAgentChild = Effect.fn("RunDestination.agentChild")(function* (
   sql: SqlClient.SqlClient,
   run: { readonly runId: string; readonly sessionId: string }
 ) {
-  const rows = yield* sql<{
+  const [child] = yield* sql<{
     readonly session_type: string
     readonly parent_session_id: string | null
     readonly metadata: string | null
-  }>`SELECT session_type, parent_session_id, metadata FROM sessions
-    WHERE session_id = ${run.sessionId}`
-  const child = rows[0]
+  }>`SELECT session_type, parent_session_id, metadata FROM sessions WHERE session_id = ${run.sessionId}`
   if (child?.session_type !== SESSION_TYPE.agent || child.parent_session_id === null)
     return undefined
   if (yield* scriptOwnsRun(sql, run.runId)) return undefined
@@ -197,15 +194,19 @@ export const addressOfRun = Effect.fn("RunDestination.addressOfRun")(function* (
   sql: SqlClient.SqlClient,
   runId: string
 ) {
-  const rows = yield* sql<SourceRunRow & { readonly context: string | null }>`
+  const [source] = yield* sql<SourceRunRow>`
     SELECT run.run_id, run.session_id, run.status, session.public_ref AS source_ref,
-      session.name AS source_name, json_extract(run.metadata_json, '$.run_context') AS context_json,
-      json_extract(run.metadata_json, '$.run_context') AS context
+      session.name AS source_name, json_extract(run.metadata_json, '$.run_context') AS context_json
     FROM chat_runs AS run JOIN sessions AS session ON session.session_id = run.session_id
     WHERE run.run_id = ${runId}`
-  const source = rows[0]
   if (source === undefined) return undefined
-  const record = yield* recordOf(source.context)
+  let record: RunRecord = { kind: "unrecorded" }
+  if (source.context_json !== null) {
+    const decoded = yield* decodeJson(RunContextSchema, source.context_json).pipe(Effect.result)
+    record = Result.isSuccess(decoded)
+      ? { kind: "recorded", context: decoded.success }
+      : { kind: "corrupt", error: "The run's context is corrupt" }
+  }
   const context = record.kind === RUN_RECORD.recorded ? record.context : undefined
   const origin =
     record.kind === RUN_RECORD.corrupt
@@ -236,14 +237,6 @@ export const addressOfRun = Effect.fn("RunDestination.addressOfRun")(function* (
   } satisfies RunAddress
 })
 
-const recordOf = Effect.fn("RunDestination.recordOf")(function* (stored: string | null) {
-  if (stored === null) return { kind: "unrecorded" } satisfies RunRecord
-  const decoded = yield* decodeJson(RunContextSchema, stored).pipe(Effect.result)
-  return Result.isSuccess(decoded)
-    ? ({ kind: "recorded", context: decoded.success } satisfies RunRecord)
-    : ({ kind: "corrupt", error: "The run's context is corrupt" } satisfies RunRecord)
-})
-
 const placeOf = Effect.fn("RunDestination.placeOf")(function* (
   sql: SqlClient.SqlClient,
   run: {
@@ -258,6 +251,7 @@ const placeOf = Effect.fn("RunDestination.placeOf")(function* (
     origin === undefined || origin.kind === RUN_ORIGIN.chat
       ? yield* readAgentChild(sql, run)
       : undefined
+  let place: Place
   if (agent !== undefined) {
     const parent =
       origin === undefined
@@ -267,28 +261,23 @@ const placeOf = Effect.fn("RunDestination.placeOf")(function* (
             sessionId: run.sessionId,
             origin
           })
-    const place: Place =
-      parent === undefined ? gone : { sessionId: parent, kind: "parent", row: undefined }
-    return { place, agent }
+    place = parent === undefined ? gone : { sessionId: parent, kind: "parent", row: undefined }
+  } else if (origin === undefined) {
+    place = { sessionId: run.sessionId, kind: "own", row: undefined }
+  } else {
+    const sessionId = yield* readDestinationSessionId(sql, { ...run, origin })
+    if (sessionId === undefined) place = gone
+    else if (origin.kind === RUN_ORIGIN.chat && origin.session_id !== run.sessionId)
+      place = { sessionId, kind: "sender", row: undefined }
+    else if (sessionId === run.sessionId) place = { sessionId, kind: "own", row: undefined }
+    else place = yield* chatPlace(sql, sessionId)
   }
-  if (origin === undefined)
-    return { place: { sessionId: run.sessionId, kind: "own" as const, row: undefined }, agent }
-  const sessionId = yield* readDestinationSessionId(sql, { ...run, origin })
-  if (sessionId === undefined) return { place: gone, agent }
-  if (origin.kind === RUN_ORIGIN.chat && origin.session_id !== run.sessionId)
-    return { place: { sessionId, kind: "sender" as const, row: undefined }, agent }
-  if (sessionId === run.sessionId)
-    return { place: { sessionId, kind: "own" as const, row: undefined }, agent }
-  return { place: yield* chatPlace(sql, sessionId), agent }
+  return { place, agent }
 })
 
 type Entity =
   | { readonly kind: "task"; readonly itemId: string }
-  | {
-      readonly kind: "automation"
-      readonly automationId: string
-      readonly ownChats: boolean
-    }
+  | { readonly kind: "automation"; readonly automationId: string; readonly ownChats: boolean }
 
 export const entityPlaces = Effect.fn("RunDestination.entityPlaces")(function* (
   sql: SqlClient.SqlClient,
@@ -302,15 +291,17 @@ export const entityPlaces = Effect.fn("RunDestination.entityPlaces")(function* (
         ? { kind: "task", item_id: entity.itemId, occurrence_id: "" }
         : { kind: "automation", automation_id: entity.automationId, occurrence_id: "" }
   })
-  const sessionIds = [...(primary === undefined ? [] : [primary])]
+  const sessionIds = primary === undefined ? [] : [primary]
   if (entity.kind === "automation" && entity.ownChats) {
-    const own = yield* sql<{ readonly session_id: string }>`SELECT session_id FROM sessions
+    const own = yield* sql<{ readonly session_id: string }>`
+      SELECT session_id FROM sessions
       WHERE session_type = 'channel' AND origin_automation_id = ${entity.automationId}
       ORDER BY session_id`
-    sessionIds.push(...own.map((row) => row.session_id).filter((id) => id !== primary))
+    sessionIds.push(...own.map((r) => r.session_id).filter((id) => id !== primary))
   }
-  if (sessionIds.length === 0) return [gone]
-  return yield* Effect.forEach(sessionIds, (sessionId) => chatPlace(sql, sessionId))
+  return sessionIds.length === 0
+    ? [gone]
+    : yield* Effect.forEach(sessionIds, (id) => chatPlace(sql, id))
 })
 
 const taskBindingRevoked = (sql: SqlClient.SqlClient, metadata: Statement.Fragment) => sql`(
@@ -321,8 +312,7 @@ const taskBindingRevoked = (sql: SqlClient.SqlClient, metadata: Statement.Fragme
       AND authority_task.generation = json_extract(${metadata}, '$.run_context.task.generation')
       AND ${taskOpenSql("authority_task")} AND authority_task.owner = 'worker'
       AND NOT ${taskHasHold(sql, sql`authority_task`)}
-      AND (authority_task.space_id IS NULL
-        OR authority_space.archived_at IS NULL))
+      AND (authority_task.space_id IS NULL OR authority_space.archived_at IS NULL))
 )`
 
 export const RUN_AUTHORITY_STATE = {
@@ -332,21 +322,6 @@ export const RUN_AUTHORITY_STATE = {
 } as const
 export type RunAuthorityState = (typeof RUN_AUTHORITY_STATE)[keyof typeof RUN_AUTHORITY_STATE]
 
-const taskBindingSettling = (
-  sql: SqlClient.SqlClient,
-  metadata: Statement.Fragment,
-  runId: Statement.Fragment
-) => sql`(
-  ${taskBindingRevoked(sql, metadata)} AND EXISTS (
-    SELECT 1 FROM space_task_events AS own_change
-    JOIN space_tasks AS task ON task.item_id = own_change.item_id
-    WHERE own_change.item_id = json_extract(${metadata}, '$.run_context.task.item_id')
-      AND own_change.run_ref = ${runId}
-      AND own_change.created_at = task.updated_at
-      AND own_change.event_type IN ('done', 'cancelled')
-  )
-)`
-
 export const runAuthorityState = (
   sql: SqlClient.SqlClient,
   metadata: Statement.Fragment,
@@ -355,35 +330,30 @@ export const runAuthorityState = (
 ): Statement.Statement<Row> => sql`(CASE
   WHEN ${executionBudgetExpired(sql, metadata)} OR ${runPolicyRevoked(sql, metadata, sessionId)} THEN 'revoked'
   WHEN NOT ${taskBindingRevoked(sql, metadata)} THEN 'active'
-  WHEN ${taskBindingSettling(sql, metadata, runId)} THEN 'settling'
+  WHEN (${taskBindingRevoked(sql, metadata)} AND EXISTS (
+    SELECT 1 FROM space_task_events AS own_change
+    JOIN space_tasks AS task ON task.item_id = own_change.item_id
+    WHERE own_change.item_id = json_extract(${metadata}, '$.run_context.task.item_id')
+      AND own_change.run_ref = ${runId} AND own_change.created_at = task.updated_at
+      AND own_change.event_type IN ('done', 'cancelled')
+  )) THEN 'settling'
   ELSE 'revoked'
 END)`
 
-export const readRunAuthority = Effect.fn("RunContext.readRunAuthority")(function* (
-  sql: SqlClient.SqlClient,
-  runId: string
-) {
-  const rows = yield* sql<{
-    readonly authority: RunAuthorityState
-    readonly item_id: string | null
-    readonly budget_missing: number
-  }>`
-    SELECT ${runAuthorityState(sql, sql`metadata_json`, sql`run_id`, sql`session_id`)} AS authority,
-      json_extract(metadata_json, '$.run_context.task.item_id') AS item_id,
-      ${executionBudgetMissing(sql, sql`metadata_json`)} AS budget_missing
-    FROM chat_runs WHERE run_id = ${runId}
-  `.pipe(
-    Effect.mapError(
-      (cause) =>
-        new WorkStoreError({
-          reason: "storage",
-          message: "Could not inspect Task authority",
-          cause
-        })
-    )
-  )
-  return rows[0]
-})
+export const readRunAuthority = Effect.fn("RunContext.readRunAuthority")(
+  function* (sql: SqlClient.SqlClient, runId: string) {
+    const [row] = yield* sql<{
+      readonly authority: RunAuthorityState
+      readonly item_id: string | null
+      readonly budget_missing: number
+    }>`SELECT ${runAuthorityState(sql, sql`metadata_json`, sql`run_id`, sql`session_id`)} AS authority,
+        json_extract(metadata_json, '$.run_context.task.item_id') AS item_id,
+        ${executionBudgetMissing(sql, sql`metadata_json`)} AS budget_missing
+      FROM chat_runs WHERE run_id = ${runId}`
+    return row
+  },
+  Effect.mapError(mapWork("storage", "Could not inspect Task authority"))
+)
 
 export const assertRunTaskBinding = Effect.fn(function* (
   sql: SqlClient.SqlClient,
@@ -395,12 +365,8 @@ export const assertRunTaskBinding = Effect.fn(function* (
     !row ||
     row.authority !== RUN_AUTHORITY_STATE.active ||
     (row.item_id !== null && itemId !== undefined && row.item_id !== itemId)
-  ) {
-    return yield* new WorkStoreError({
-      reason: "conflict",
-      message: "This Task attempt no longer has authority for that action"
-    })
-  }
+  )
+    return yield* workErr("conflict", "This Task attempt no longer has authority for that action")
   return { taskItemId: row.item_id ?? undefined }
 })
 
@@ -408,25 +374,9 @@ export const assertRunModelAuthority = Effect.fn(function* (
   sql: SqlClient.SqlClient,
   runId: string
 ) {
-  const rows = yield* sql<{ readonly authority: RunAuthorityState }>`
-    SELECT ${runAuthorityState(sql, sql`metadata_json`, sql`run_id`, sql`session_id`)} AS authority
-    FROM chat_runs WHERE run_id = ${runId}
-  `.pipe(
-    Effect.mapError(
-      (cause) =>
-        new WorkStoreError({
-          reason: "storage",
-          message: "Could not inspect Run authority",
-          cause
-        })
-    )
-  )
-  if (rows[0] === undefined || rows[0].authority === RUN_AUTHORITY_STATE.revoked) {
-    return yield* new WorkStoreError({
-      reason: "conflict",
-      message: "This Run no longer has authority for model requests"
-    })
-  }
+  const row = yield* readRunAuthority(sql, runId)
+  if (row === undefined || row.authority === RUN_AUTHORITY_STATE.revoked)
+    return yield* workErr("conflict", "This Run no longer has authority for model requests")
 })
 
 export const queueOccurrenceId = (row: {
@@ -441,23 +391,19 @@ export const scheduledRunOrigin = (options: {
   readonly chainDepth: number
 }): RunOrigin => {
   const wokenAt = options.chainDepth === 0 ? {} : { chain_depth: options.chainDepth }
-  switch (options.job.purpose) {
-    case JOB_PURPOSE.taskExecution:
-      return {
+  return options.job.purpose === JOB_PURPOSE.taskExecution
+    ? {
         kind: "task",
         item_id: options.job.owner_task_id,
         occurrence_id: options.occurrenceId,
         ...wokenAt
       }
-    case JOB_PURPOSE.userAutomation:
-    case JOB_PURPOSE.system:
-      return {
+    : {
         kind: "automation",
         automation_id: options.automationId,
         occurrence_id: options.occurrenceId,
         ...wokenAt
       }
-  }
 }
 
 export const captureRunTask = Effect.fn("RunContext.captureTask")(function* (options: {
@@ -466,32 +412,18 @@ export const captureRunTask = Effect.fn("RunContext.captureTask")(function* (opt
   readonly spaceId?: string | null
 }) {
   if (options.itemId === undefined) return null
-  const rows = yield* options.sql<{ readonly item_id: string; readonly generation: number }>`
+  const [row] = yield* options.sql<{ readonly item_id: string; readonly generation: number }>`
     SELECT task.item_id, task.generation FROM space_tasks AS task
     LEFT JOIN spaces AS space ON space.space_id = task.space_id
-    WHERE task.item_id = ${options.itemId}
-      AND ${taskOpenSql("task")} AND task.owner = 'worker'
+    WHERE task.item_id = ${options.itemId} AND ${taskOpenSql("task")} AND task.owner = 'worker'
       AND NOT ${taskHasHold(options.sql, options.sql`task`)}
       AND (task.space_id IS NULL OR space.archived_at IS NULL)
-      AND (${options.spaceId === undefined ? 1 : 0} = 1 OR task.space_id IS ${options.spaceId ?? null})
-  `.pipe(
-    Effect.mapError(
-      (cause) =>
-        new WorkStoreError({
-          reason: "storage",
-          message: "Could not bind the Run to its Task",
-          cause
-        })
-    )
+      AND (${options.spaceId === undefined ? 1 : 0} = 1 OR task.space_id IS ${options.spaceId ?? null})`.pipe(
+    Effect.mapError(mapWork("storage", "Could not bind the Run to its Task"))
   )
-  return yield* Schema.decodeUnknownEffect(RunTaskBindingSchema)(rows[0]).pipe(
+  return yield* Schema.decodeUnknownEffect(RunTaskBindingSchema)(row).pipe(
     Effect.mapError(
-      (cause) =>
-        new WorkStoreError({
-          reason: "invalid",
-          message: "The Run requires an open worker-owned Task in its current Space",
-          cause
-        })
+      mapWork("invalid", "The Run requires an open worker-owned Task in its current Space")
     )
   )
 })
@@ -501,9 +433,7 @@ export const continuedContext = Effect.fn("RunContext.continued")(function* (
   previousJson: string
 ) {
   const previous = yield* decodeJson(RunContextSchema, previousJson).pipe(
-    Effect.mapError(
-      (cause) => new WorkStoreError({ reason: "invalid", message: "Run context is corrupt", cause })
-    )
+    Effect.mapError(mapWork("invalid", "Run context is corrupt"))
   )
   return {
     origin: previous.origin,
@@ -517,7 +447,7 @@ interface RunCause {
   readonly id: string
 }
 
-const causedRunBelongsTo = Effect.fn("RunContext.belongsTo")(function* (
+const causingRunSql = (
   sql: SqlClient.SqlClient,
   input: {
     readonly sessionId: string
@@ -525,36 +455,17 @@ const causedRunBelongsTo = Effect.fn("RunContext.belongsTo")(function* (
     readonly senderRef: string | undefined
     readonly workflowRef: string | undefined
   }
-) {
-  const causingRun = causingRunSql(sql, input)
-  if (causingRun === undefined) return undefined
-  const rows = yield* sql<{ readonly belongs_to: string | null }>`
-    SELECT owned.belongs_to FROM (
-      SELECT COALESCE(json_extract(cause.metadata_json, '$.run_context.belongs_to'),
-          json_extract(cause.metadata_json, '$.run_context.origin')) AS belongs_to
-      FROM chat_runs AS cause
-      WHERE cause.run_id = ${causingRun}
-        AND NOT EXISTS (SELECT 1 FROM sessions AS chat
-          WHERE chat.session_id = ${input.sessionId} AND ${userChatSql("chat")})
-    ) AS owned
-    WHERE json_extract(owned.belongs_to, '$.kind') IS NOT 'chat'
-      OR EXISTS (SELECT 1 FROM sessions AS chat
-        WHERE chat.session_id = json_extract(owned.belongs_to, '$.session_id')
-          AND ${userChatSql("chat")})`.pipe(
-    Effect.mapError(
-      (cause) =>
-        new WorkStoreError({ reason: "storage", message: "Could not read the causing run", cause })
-    )
-  )
-  const stored = rows[0]?.belongs_to
-  if (stored === undefined || stored === null) return undefined
-  return yield* decodeJson(RunOriginSchema, stored).pipe(
-    Effect.mapError(
-      (cause) =>
-        new WorkStoreError({ reason: "invalid", message: "Causing run origin is corrupt", cause })
-    )
-  )
-})
+) => {
+  if (input.cause?.type === "run") return sql`${input.cause.id}`
+  if (input.cause?.type === "tool_call")
+    return sql`(SELECT call.run_id FROM tool_calls AS call
+      WHERE call.tool_call_id = ${input.cause.id} AND call.session_id IN (${input.sessionId},
+        (SELECT session_id FROM sessions WHERE public_ref = ${input.senderRef ?? null}))
+      ORDER BY call.started_at DESC LIMIT 1)`
+  if (input.cause?.type === "workflow" && input.workflowRef !== undefined)
+    return sql`(SELECT origin_run_id FROM code_mode_scripts WHERE script_ref = ${input.workflowRef})`
+  return undefined
+}
 
 export const withCausedBelongsTo = Effect.fn("RunContext.withCausedBelongsTo")(function* (
   sql: SqlClient.SqlClient,
@@ -571,7 +482,7 @@ export const withCausedBelongsTo = Effect.fn("RunContext.withCausedBelongsTo")(f
   }
 ) {
   if (context.origin.kind !== RUN_ORIGIN.chat || context.belongs_to !== undefined) return context
-  const belongsTo = yield* causedRunBelongsTo(sql, {
+  const causingRun = causingRunSql(sql, {
     sessionId: input.sessionId,
     cause:
       input.sender?.caused_by ??
@@ -580,36 +491,28 @@ export const withCausedBelongsTo = Effect.fn("RunContext.withCausedBelongsTo")(f
     workflowRef:
       input.sender?.from.source === INTERACTION_SOURCE.workflow ? input.sender.from.id : undefined
   })
-  return belongsTo === undefined ? context : { ...context, belongs_to: belongsTo }
+  if (causingRun === undefined) return context
+  const [row] = yield* sql<{ readonly belongs_to: string | null }>`
+    SELECT owned.belongs_to FROM (
+      SELECT COALESCE(json_extract(cause.metadata_json, '$.run_context.belongs_to'),
+          json_extract(cause.metadata_json, '$.run_context.origin')) AS belongs_to
+      FROM chat_runs AS cause
+      WHERE cause.run_id = ${causingRun}
+        AND NOT EXISTS (SELECT 1 FROM sessions AS chat
+          WHERE chat.session_id = ${input.sessionId} AND ${userChatSql("chat")})
+    ) AS owned
+    WHERE json_extract(owned.belongs_to, '$.kind') IS NOT 'chat'
+      OR EXISTS (SELECT 1 FROM sessions AS chat
+        WHERE chat.session_id = json_extract(owned.belongs_to, '$.session_id')
+          AND ${userChatSql("chat")})`.pipe(
+    Effect.mapError(mapWork("storage", "Could not read the causing run"))
+  )
+  if (row?.belongs_to == null) return context
+  const belongsTo = yield* decodeJson(RunOriginSchema, row.belongs_to).pipe(
+    Effect.mapError(mapWork("invalid", "Causing run origin is corrupt"))
+  )
+  return { ...context, belongs_to: belongsTo }
 })
-
-const causingRunSql = (
-  sql: SqlClient.SqlClient,
-  input: {
-    readonly sessionId: string
-    readonly cause: RunCause | undefined
-    readonly senderRef: string | undefined
-    readonly workflowRef: string | undefined
-  }
-) => {
-  const { cause } = input
-  switch (cause?.type) {
-    case undefined:
-    case "message":
-      return undefined
-    case "run":
-      return sql`${cause.id}`
-    case "tool_call":
-      return sql`(SELECT call.run_id FROM tool_calls AS call
-        WHERE call.tool_call_id = ${cause.id} AND call.session_id IN (${input.sessionId},
-          (SELECT session_id FROM sessions WHERE public_ref = ${input.senderRef ?? null}))
-        ORDER BY call.started_at DESC LIMIT 1)`
-    case "workflow":
-      return input.workflowRef === undefined
-        ? undefined
-        : sql`(SELECT origin_run_id FROM code_mode_scripts WHERE script_ref = ${input.workflowRef})`
-  }
-}
 
 export const captureChildTask = Effect.fn("RunContext.captureChildTask")(function* (options: {
   readonly sql: SqlClient.SqlClient
@@ -617,30 +520,17 @@ export const captureChildTask = Effect.fn("RunContext.captureChildTask")(functio
   readonly requestedItemId: string | undefined
   readonly spaceId: string | null
 }) {
-  const rows = yield* options.sql<{ readonly item_id: string | null }>`
+  const [inherited] = yield* options.sql<{ readonly item_id: string | null }>`
     SELECT json_extract(metadata_json, '$.run_context.task.item_id') AS item_id
-    FROM chat_runs WHERE run_id = ${options.parentRunId}
-  `.pipe(
-    Effect.mapError(
-      (cause) =>
-        new WorkStoreError({
-          reason: "storage",
-          message: "Could not read parent Task authority",
-          cause
-        })
-    )
+    FROM chat_runs WHERE run_id = ${options.parentRunId}`.pipe(
+    Effect.mapError(mapWork("storage", "Could not read parent Task authority"))
   )
-  const inherited = rows[0]
   if (
     inherited?.item_id &&
     options.requestedItemId &&
     inherited.item_id !== options.requestedItemId
-  ) {
-    return yield* new WorkStoreError({
-      reason: "invalid",
-      message: "A Task worker cannot delegate authority for another Task"
-    })
-  }
+  )
+    return yield* workErr("invalid", "A Task worker cannot delegate authority for another Task")
   return yield* captureRunTask({
     sql: options.sql,
     ...(inherited?.item_id ? {} : { spaceId: options.spaceId }),
@@ -654,32 +544,17 @@ export const readScheduledIdentity = Effect.fn("RunContext.readScheduledIdentity
     readonly automationId: string
     readonly attemptId: number
   }) {
-    const rows = yield* options.sql<{ readonly task_id: string; readonly bound: string }>`
-    SELECT task_id, ${boundAttemptJson(options.sql, "automation_runs")} AS bound
-    FROM automation_runs
-    WHERE id = ${options.attemptId} AND task_id = ${options.automationId} AND status = 'running'
-  `.pipe(
-      Effect.mapError(
-        (cause) =>
-          new WorkStoreError({
-            reason: "storage",
-            message: "Could not read admitted attempt",
-            cause
-          })
-      )
+    const [row] = yield* options.sql<{ readonly task_id: string; readonly bound: string }>`
+      SELECT task_id, ${boundAttemptJson(options.sql, "automation_runs")} AS bound
+      FROM automation_runs
+      WHERE id = ${options.attemptId} AND task_id = ${options.automationId} AND status = 'running'`.pipe(
+      Effect.mapError(mapWork("storage", "Could not read admitted attempt"))
     )
-    const row = rows[0]
-    if (row === undefined) return undefined
-    return yield* decodeBoundAttempt(row, "get").pipe(
-      Effect.mapError(
-        (cause) =>
-          new WorkStoreError({
-            reason: "storage",
-            message: "Scheduled attempt identity is corrupt",
-            cause
-          })
-      )
-    )
+    return row === undefined
+      ? undefined
+      : yield* decodeBoundAttempt(row, "get").pipe(
+          Effect.mapError(mapWork("storage", "Scheduled attempt identity is corrupt"))
+        )
   }
 )
 
@@ -691,49 +566,35 @@ export const captureScheduledContext = Effect.fn("RunContext.captureScheduled")(
   }) {
     const bound = yield* readScheduledIdentity(options)
     if (bound === undefined)
-      return yield* new WorkStoreError({
-        reason: "invalid",
-        message: "Scheduled attempt is no longer active"
-      })
+      return yield* workErr("invalid", "Scheduled attempt is no longer active")
     const task = yield* captureRunTask({ sql: options.sql, itemId: bound.itemId ?? undefined })
-    if (task !== null && task.generation !== bound.generation) {
-      return yield* new WorkStoreError({
-        reason: "conflict",
-        message: "The admitted Task attempt no longer has authority"
-      })
-    }
+    if (task !== null && task.generation !== bound.generation)
+      return yield* workErr("conflict", "The admitted Task attempt no longer has authority")
     return { origin: bound.origin, task }
   }
 )
 
-export const recordChildAttempt = Effect.fn("RunContext.recordChildAttempt")(function* (options: {
-  readonly sql: SqlClient.SqlClient
-  readonly runId: string
-  readonly sessionId: string
-  readonly context: RunContext
-  readonly now: string
-}) {
-  yield* options.sql`
-    INSERT INTO automation_runs (
-      task_id, automation_ref, origin, item_id, task_generation,
-      chat_run_id, chat_session_id, started_at, status, purpose, context_mode
-    ) VALUES (
-      NULL, NULL, ${JSON.stringify(options.context.origin)},
-      ${options.context.task?.item_id ?? null}, ${options.context.task?.generation ?? null},
-      ${options.runId}, ${options.sessionId}, ${options.now}, 'running',
-      ${options.context.task === null ? null : "task_execution"}, 'continue'
-    )
-  `.pipe(
-    Effect.mapError(
-      (cause) =>
-        new WorkStoreError({
-          reason: "storage",
-          message: "Could not record the Worker attempt",
-          cause
-        })
-    )
-  )
-})
+export const recordChildAttempt = Effect.fn("RunContext.recordChildAttempt")(
+  function* (options: {
+    readonly sql: SqlClient.SqlClient
+    readonly runId: string
+    readonly sessionId: string
+    readonly context: RunContext
+    readonly now: string
+  }) {
+    yield* options.sql`
+      INSERT INTO automation_runs (
+        task_id, automation_ref, origin, item_id, task_generation,
+        chat_run_id, chat_session_id, started_at, status, purpose, context_mode
+      ) VALUES (
+        NULL, NULL, ${JSON.stringify(options.context.origin)},
+        ${options.context.task?.item_id ?? null}, ${options.context.task?.generation ?? null},
+        ${options.runId}, ${options.sessionId}, ${options.now}, 'running',
+        ${options.context.task === null ? null : "task_execution"}, 'continue'
+      )`
+  },
+  Effect.mapError(mapWork("storage", "Could not record the Worker attempt"))
+)
 
 export const wokenOccurrence = Effect.fn("RunContext.wokenOccurrence")(function* (options: {
   readonly sql: SqlClient.SqlClient
@@ -741,12 +602,11 @@ export const wokenOccurrence = Effect.fn("RunContext.wokenOccurrence")(function*
   readonly sourceRunId: string
   readonly now: string
 }) {
-  const rows = yield* options.sql<{
+  const [row] = yield* options.sql<{
     readonly attempt_id: number
     readonly automation_id: string
     readonly leased: number
-  }>`
-    SELECT attempt.id AS attempt_id, attempt.task_id AS automation_id,
+  }>`SELECT attempt.id AS attempt_id, attempt.task_id AS automation_id,
       EXISTS (SELECT 1 FROM automation_event_queue AS queue
         WHERE queue.task_id = attempt.task_id
           AND json_extract(queue.context, '$.automation_run_id') = attempt.id
@@ -757,23 +617,11 @@ export const wokenOccurrence = Effect.fn("RunContext.wokenOccurrence")(function*
       AND attempt.chat_session_id = root.session_id
       AND json(attempt.origin) = json_extract(root.metadata_json, '$.run_context.origin')
     WHERE source.run_id = ${options.sourceRunId} AND root.session_id = ${options.sessionId}
-    LIMIT 1
-  `.pipe(
-    Effect.mapError(
-      (cause) =>
-        new WorkStoreError({
-          reason: "storage",
-          message: "Could not read the occurrence that started this agent",
-          cause
-        })
-    )
+    LIMIT 1`.pipe(
+    Effect.mapError(mapWork("storage", "Could not read the occurrence that started this agent"))
   )
-  const row = rows[0]
   if (row === undefined) return undefined
   if (row.leased !== 1)
-    return yield* new WorkStoreError({
-      reason: "conflict",
-      message: "The agent's result waits for its Automation to resume"
-    })
+    return yield* workErr("conflict", "The agent's result waits for its Automation to resume")
   return { automationId: row.automation_id, attemptId: row.attempt_id }
 })

@@ -108,6 +108,11 @@ interface QuestionDecisionRow extends Omit<QuestionDecision, "choice_ids"> {
   readonly choice_ids_json: string | null
 }
 
+const req = <T>(value: T | null, kind: string): T => {
+  if (value === null) throw new Error(`Stored ${kind} history is incomplete`)
+  return value
+}
+
 const permissionChange = (row: PermissionChangeRow): PermissionChange => {
   const source = {
     change_id: row.change_id,
@@ -121,43 +126,36 @@ const permissionChange = (row: PermissionChangeRow): PermissionChange => {
   }
   switch (row.permission_kind) {
     case PERMISSION_HISTORY_KIND.standing:
-      if (row.permission_id === null || row.principal === null || row.tool_name === null)
-        throw new Error("Stored standing permission history is incomplete")
       return {
         ...source,
         permission_kind: PERMISSION_HISTORY_KIND.standing,
-        permission_id: row.permission_id,
-        principal: row.principal,
+        permission_id: req(row.permission_id, "standing permission"),
+        principal: req(row.principal, "standing permission"),
         server_name: row.server_name,
-        tool_name: row.tool_name
+        tool_name: req(row.tool_name, "standing permission")
       }
     case PERMISSION_HISTORY_KIND.command:
-      if (row.permission_id === null || row.argument_count === null)
-        throw new Error("Stored command permission history is incomplete")
       return {
         ...source,
         permission_kind: PERMISSION_HISTORY_KIND.command,
-        permission_id: row.permission_id,
-        argument_count: row.argument_count
+        permission_id: req(row.permission_id, "command permission"),
+        argument_count: req(row.argument_count, "command permission")
       }
     case PERMISSION_HISTORY_KIND.override:
-      if (row.tool_name === null) throw new Error("Stored tool override history is incomplete")
       return {
         ...source,
         permission_kind: PERMISSION_HISTORY_KIND.override,
-        tool_name: row.tool_name,
+        tool_name: req(row.tool_name, "tool override"),
         previous_mode: row.previous_mode,
         next_mode: row.next_mode
       }
     case PERMISSION_HISTORY_KIND.rule:
-      if (row.permission_id === null || row.principal === null || row.subject_kind === null)
-        throw new Error("Stored permission rule history is incomplete")
       return {
         ...source,
         permission_kind: PERMISSION_HISTORY_KIND.rule,
-        permission_id: row.permission_id,
-        principal: row.principal,
-        subject_kind: row.subject_kind,
+        permission_id: req(row.permission_id, "permission rule"),
+        principal: req(row.principal, "permission rule"),
+        subject_kind: req(row.subject_kind, "permission rule"),
         server_name: row.server_name,
         tool_name: row.tool_name,
         argument_count: row.argument_count,
@@ -167,175 +165,108 @@ const permissionChange = (row: PermissionChangeRow): PermissionChange => {
   }
 }
 
-const windowOf = Effect.fn("AuthorityHistory.window")(function* (input: HistoryWindow) {
-  return yield* Schema.decodeUnknownEffect(HistoryWindowSchema)(input, {
-    onExcessProperty: "ignore"
-  }).pipe(
-    Effect.mapError(
-      (cause) =>
-        new AuthorityHistoryError({ reason: "invalid", message: "Invalid history window", cause })
-    )
-  )
-})
+const historyErr = (reason: AuthorityHistoryError["reason"], message: string, cause?: unknown) =>
+  new AuthorityHistoryError({ reason, message, ...(cause === undefined ? {} : { cause }) })
 
-const page = <T extends { readonly decision_id: number }>(
-  rows: ReadonlyArray<T>,
-  limit: number
-): HistoryPage<T> => {
-  const entries = rows.slice(0, limit)
-  return {
-    entries,
-    next_after: rows.length > limit ? (entries.at(-1)?.decision_id ?? null) : null,
-    coverage: "recorded-and-retired-legacy" as const
-  }
-}
+const decodeChoiceIds = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Array(Schema.NonEmptyString))
+)
 
 export const makeAuthorityHistoryStore = ({
   writer,
   reader
 }: Pick<PersistenceDeps, "writer" | "reader">): AuthorityHistoryStore["Service"] => {
-  const permissionChanges = Effect.fn("AuthorityHistory.permissionChanges")(function* (
-    input: HistoryWindow
-  ) {
-    const window = yield* windowOf(input)
-    return yield* writer
-      .snapshot(
-        Effect.gen(function* () {
-          const limit = window.limit ?? 50
-          const rows = yield* reader<PermissionChangeRow>`
-            SELECT * FROM permission_changes WHERE change_id > ${window.after ?? 0}
-            ORDER BY change_id LIMIT ${limit + 1}`
-          const entries = yield* Effect.try(() => rows.slice(0, limit).map(permissionChange))
-          return {
-            entries,
-            next_after: rows.length > limit ? (entries.at(-1)?.change_id ?? null) : null,
-            coverage: "migration-baseline-forward" as const
-          }
-        })
-      )
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new AuthorityHistoryError({
-              reason: "storage",
-              message: "Could not read permission history",
-              cause
-            })
-        )
-      )
-  })
-
-  const questionDecisions = Effect.fn("AuthorityHistory.questionDecisions")(function* (
-    input: HistoryWindow & { readonly questionId: string }
-  ) {
-    if (input.questionId.length === 0)
-      return yield* new AuthorityHistoryError({
-        reason: "invalid",
-        message: "Question id is required"
-      })
-    const window = yield* windowOf(input)
-    return yield* writer
-      .snapshot(
-        Effect.gen(function* () {
-          const limit = window.limit ?? 50
-          const rows = yield* reader<QuestionDecisionRow>`
-            SELECT * FROM question_decisions
-            WHERE question_id = ${input.questionId} AND decision_id > ${window.after ?? 0}
-            ORDER BY decision_id LIMIT ${limit + 1}`
-          const entries = yield* Effect.try(() =>
-            rows.slice(0, limit).map(({ choice_ids_json, ...row }): QuestionDecision => ({
-              ...row,
-              choice_ids:
-                choice_ids_json === null
-                  ? null
-                  : Schema.decodeUnknownSync(
-                      Schema.fromJsonString(Schema.Array(Schema.NonEmptyString))
-                    )(choice_ids_json)
-            }))
+  const paged = <R, E>(
+    input: HistoryWindow,
+    message: string,
+    coverage: HistoryPage<E>["coverage"],
+    query: (after: number, limit: number) => Effect.Effect<ReadonlyArray<R>, unknown>,
+    decodeRow: (row: R) => E,
+    cursorOf: (entry: E) => number
+  ): Effect.Effect<HistoryPage<E>, AuthorityHistoryError> =>
+    Schema.decodeUnknownEffect(HistoryWindowSchema)(input, { onExcessProperty: "ignore" }).pipe(
+      Effect.mapError((cause) => historyErr("invalid", "Invalid history window", cause)),
+      Effect.flatMap((window) => {
+        const limit = window.limit ?? 50
+        return writer
+          .snapshot(
+            query(window.after ?? 0, limit + 1).pipe(
+              Effect.flatMap((rows) =>
+                Effect.try(() => rows.slice(0, limit).map(decodeRow)).pipe(
+                  Effect.map((entries): HistoryPage<E> => {
+                    const last = entries.at(-1)
+                    return {
+                      entries,
+                      next_after: rows.length > limit && last !== undefined ? cursorOf(last) : null,
+                      coverage
+                    }
+                  })
+                )
+              )
+            )
           )
-          return {
-            entries,
-            next_after: rows.length > limit ? (entries.at(-1)?.decision_id ?? null) : null,
-            coverage: "recorded-and-retired-legacy" as const
-          }
-        })
-      )
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new AuthorityHistoryError({
-              reason: "storage",
-              message: "Could not read question decisions",
-              cause
-            })
-        )
-      )
-  })
-
-  const toolApprovalDecisions = Effect.fn("AuthorityHistory.toolApprovalDecisions")(function* (
-    input: HistoryWindow & { readonly runId: string; readonly toolCallId: string }
-  ) {
-    if (input.runId.length === 0 || input.toolCallId.length === 0)
-      return yield* new AuthorityHistoryError({
-        reason: "invalid",
-        message: "Approval identity is required"
+          .pipe(Effect.mapError((cause) => historyErr("storage", message, cause)))
       })
-    const window = yield* windowOf(input)
-    return yield* writer
-      .snapshot(
-        Effect.gen(function* () {
-          const limit = window.limit ?? 50
-          const rows = yield* reader<ToolApprovalDecision>`
-            SELECT * FROM tool_approval_decisions
-            WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}
-              AND decision_id > ${window.after ?? 0}
-            ORDER BY decision_id LIMIT ${limit + 1}`
-          return page(rows, limit)
-        })
-      )
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new AuthorityHistoryError({
-              reason: "storage",
-              message: "Could not read approval decisions",
-              cause
-            })
-        )
-      )
-  })
+    )
 
-  return AuthorityHistoryStore.of({ permissionChanges, questionDecisions, toolApprovalDecisions })
+  return AuthorityHistoryStore.of({
+    permissionChanges: (input) =>
+      paged(
+        input,
+        "Could not read permission history",
+        "migration-baseline-forward",
+        (after, limit) =>
+          reader<PermissionChangeRow>`
+            SELECT * FROM permission_changes WHERE change_id > ${after}
+            ORDER BY change_id LIMIT ${limit}`,
+        permissionChange,
+        (entry) => entry.change_id
+      ),
+    questionDecisions: (input) =>
+      input.questionId.length === 0
+        ? Effect.fail(historyErr("invalid", "Question id is required"))
+        : paged(
+            input,
+            "Could not read question decisions",
+            "recorded-and-retired-legacy",
+            (after, limit) =>
+              reader<QuestionDecisionRow>`
+                SELECT * FROM question_decisions
+                WHERE question_id = ${input.questionId} AND decision_id > ${after}
+                ORDER BY decision_id LIMIT ${limit}`,
+            ({ choice_ids_json, ...row }): QuestionDecision => ({
+              ...row,
+              choice_ids: choice_ids_json === null ? null : decodeChoiceIds(choice_ids_json)
+            }),
+            (entry) => entry.decision_id
+          ),
+    toolApprovalDecisions: (input) =>
+      input.runId.length === 0 || input.toolCallId.length === 0
+        ? Effect.fail(historyErr("invalid", "Approval identity is required"))
+        : paged(
+            input,
+            "Could not read approval decisions",
+            "recorded-and-retired-legacy",
+            (after, limit) =>
+              reader<ToolApprovalDecision>`
+                SELECT * FROM tool_approval_decisions
+                WHERE run_id = ${input.runId} AND tool_call_id = ${input.toolCallId}
+                  AND decision_id > ${after} ORDER BY decision_id LIMIT ${limit}`,
+            (row) => row,
+            (entry) => entry.decision_id
+          )
+  })
 }
 
 type Usage = StoredRunUsage
 const empty: Usage = { prompt: 0, completion: 0, total: 0, cache_read: 0, cache_write: 0 }
-
 type Cost = number | "unknown" | "absent"
 
-const costOf = (recorded: boolean, usage: Usage): Cost =>
-  recorded ? (usage.cost ?? "unknown") : "absent"
-
-const unionCost = (costs: ReadonlyArray<Cost>): Cost => {
-  if (costs.includes("unknown")) return "unknown"
-  const known = costs.filter((cost): cost is number => typeof cost === "number")
-  return known.length === 0 ? "absent" : Math.max(...known)
-}
-
-const samplesCost = (
-  sampled:
-    | { readonly calls: number; readonly priced: number; readonly spent: number | null }
-    | undefined
-): Cost => {
-  if (sampled === undefined || sampled.calls === 0) return "absent"
-  return sampled.priced === sampled.calls ? (sampled.spent ?? 0) : "unknown"
-}
-
-const union = (left: Usage, right: Usage): Usage => {
-  const prompt = Math.max(left.prompt, right.prompt)
-  const completion = Math.max(left.completion, right.completion)
-  const cache_read = Math.max(left.cache_read, right.cache_read)
-  const cache_write = Math.max(left.cache_write, right.cache_write)
+const unionUsage = (a: Usage, b: Usage): Usage => {
+  const prompt = Math.max(a.prompt, b.prompt)
+  const completion = Math.max(a.completion, b.completion)
+  const cache_read = Math.max(a.cache_read, b.cache_read)
+  const cache_write = Math.max(a.cache_write, b.cache_write)
   return {
     prompt,
     completion,
@@ -351,11 +282,10 @@ export const DAILY_COST_SUM = `cost = CASE
       END`
 
 const account = Effect.fn("RunUsage.account")(function* (sql: SqlClient.SqlClient, runId: string) {
-  const rows = yield* sql<{ readonly accounted: string | null; readonly final: string | null }>`
+  const [row] = yield* sql<{ readonly accounted: string | null; readonly final: string | null }>`
     SELECT json_extract(metadata_json, '$.accounted_usage') AS accounted,
       json_extract(metadata_json, '$.terminal_result.usage') AS final
     FROM chat_runs WHERE run_id = ${runId}`
-  const row = rows[0]
   if (!row)
     return yield* new ChatWriteError({
       operation: "checkpoint",
@@ -365,47 +295,50 @@ const account = Effect.fn("RunUsage.account")(function* (sql: SqlClient.SqlClien
     })
   const previous = row.accounted === null ? empty : yield* decodeJson(RunUsageSchema, row.accounted)
   const final = row.final === null ? empty : yield* decodeJson(RunUsageSchema, row.final)
-  const samples = yield* sql<
+  const [sampled] = yield* sql<
     Usage & { readonly calls: number; readonly priced: number; readonly spent: number | null }
-  >`SELECT
-      coalesce(sum(json_extract(usage_json, '$.prompt')), 0) AS prompt,
+  >`SELECT coalesce(sum(json_extract(usage_json, '$.prompt')), 0) AS prompt,
       coalesce(sum(json_extract(usage_json, '$.completion')), 0) AS completion,
       coalesce(sum(json_extract(usage_json, '$.cache_read')), 0) AS cache_read,
       coalesce(sum(json_extract(usage_json, '$.cache_write')), 0) AS cache_write,
       coalesce(sum(json_extract(usage_json, '$.total')), 0) AS total,
-      count(usage_json) AS calls,
-      count(json_extract(usage_json, '$.cost')) AS priced,
+      count(usage_json) AS calls, count(json_extract(usage_json, '$.cost')) AS priced,
       sum(json_extract(usage_json, '$.cost')) AS spent
     FROM run_model_usage WHERE run_id = ${runId}`
-  const sampled = samples[0]
-  const cost = unionCost([
-    costOf(row.accounted !== null, previous),
-    samplesCost(sampled),
-    costOf(row.final !== null, final)
-  ])
-  const tokens = union(previous, union(sampled ?? empty, final))
+  let sampledCost: Cost = "absent"
+  if (sampled !== undefined && sampled.calls > 0)
+    sampledCost = sampled.priced === sampled.calls ? (sampled.spent ?? 0) : "unknown"
+  const costs: Cost[] = [
+    row.accounted !== null ? (previous.cost ?? "unknown") : "absent",
+    sampledCost,
+    row.final !== null ? (final.cost ?? "unknown") : "absent"
+  ]
+  const knownCosts = costs.filter((c): c is number => typeof c === "number")
+  let cost: Cost = "absent"
+  if (costs.includes("unknown")) cost = "unknown"
+  else if (knownCosts.length > 0) cost = Math.max(...knownCosts)
+  const tokens = unionUsage(previous, unionUsage(sampled ?? empty, final))
   const current: Usage = typeof cost === "number" ? { ...tokens, cost } : tokens
-  const previousCost = typeof previous.cost === "number" ? previous.cost : 0
+  const prevCost = typeof previous.cost === "number" ? previous.cost : 0
   yield* sql`INSERT INTO usage_daily (
       day, space_id, origin, session_type, model_id, kind,
       total_tokens, output_tokens, cache_read_tokens, cache_write_tokens, runs, cost
-    )
-    SELECT date(r.started_at), coalesce(s.space_id, ''),
+    ) SELECT date(r.started_at), coalesce(s.space_id, ''),
       CASE WHEN s.origin_automation_id IS NOT NULL
         OR json_extract(r.metadata_json, '$.automation') IS NOT NULL THEN 'automation' ELSE 'user' END,
       s.session_type, coalesce(r.model_id, ''), 'chat',
       ${current.total - previous.total}, ${current.completion - previous.completion},
-      ${current.cache_read - previous.cache_read}, ${current.cache_write - previous.cache_write}, ${row.accounted === null ? 1 : 0},
-      ${typeof cost === "number" ? cost - previousCost : null}
+      ${current.cache_read - previous.cache_read}, ${current.cache_write - previous.cache_write},
+      ${row.accounted === null ? 1 : 0}, ${typeof cost === "number" ? cost - prevCost : null}
     FROM chat_runs r JOIN sessions s ON s.session_id = r.session_id WHERE r.run_id = ${runId}
     ON CONFLICT (day, space_id, origin, session_type, model_id, kind) DO UPDATE SET
       total_tokens = total_tokens + excluded.total_tokens,
       output_tokens = output_tokens + excluded.output_tokens,
       cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens,
       cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens,
-      runs = runs + excluded.runs,
-      ${sql.literal(DAILY_COST_SUM)}`
-  yield* sql`UPDATE chat_runs SET metadata_json = json_set(metadata_json, '$.accounted_usage', json(${JSON.stringify(current)}))
+      runs = runs + excluded.runs, ${sql.literal(DAILY_COST_SUM)}`
+  yield* sql`UPDATE chat_runs
+    SET metadata_json = json_set(metadata_json, '$.accounted_usage', json(${JSON.stringify(current)}))
     WHERE run_id = ${runId}`
   yield* sql`UPDATE execution_budgets SET tokens_used = tokens_used + ${current.total - previous.total}
     WHERE budget_id = (SELECT json_extract(metadata_json, '$.run_policy.budget_id') FROM chat_runs WHERE run_id = ${runId})`
@@ -416,12 +349,11 @@ export const recordModelRunUsage = Effect.fn("RunUsage.recordResponse")(function
   input: { readonly runId: string; readonly sampleId: string; readonly usage: Usage }
 ) {
   const encoded = JSON.stringify(input.usage)
-  const rows = yield* sql<{
-    readonly usage_json: string | null
-  }>`SELECT usage_json FROM run_model_usage
+  const [existing] = yield* sql<{ readonly usage_json: string | null }>`
+    SELECT usage_json FROM run_model_usage
     WHERE run_id = ${input.runId} AND sample_id = ${input.sampleId}`
-  if (rows[0]?.usage_json != null) {
-    if (rows[0].usage_json === encoded) return
+  if (existing?.usage_json != null) {
+    if (existing.usage_json === encoded) return
     return yield* new ChatWriteError({
       operation: "checkpoint",
       reason: "invalid",
@@ -461,8 +393,6 @@ export interface ApprovalRow {
   readonly payload_json: string | null
 }
 
-const LEGACY_SUBAGENT_RESULT = "subagent_result"
-
 const text = (payload: Readonly<Record<string, unknown>>, field: string): string | null =>
   typeof payload[field] === "string" ? payload[field] : null
 
@@ -477,7 +407,6 @@ export const decodeRunApproval = Effect.fn("decodeRunApproval")(function* (row: 
       ).snapshot
     : null
   const kind = connection ? "integration_connection" : row.kind
-  const subject = kind === LEGACY_SUBAGENT_RESULT ? text(payload, "task") : null
   const presentation = storedApprovalPresentation(payload.presentation)
   const rulePlaces = storedRulePlaces(payload)
   const canAttachFolderToSpace = payload.can_attach_folder_to_space === true
@@ -504,7 +433,9 @@ export const decodeRunApproval = Effect.fn("decodeRunApproval")(function* (row: 
     diff: approvalDiff(row.diff),
     description: approvalText(text(payload, "description")),
     detail: approvalText(text(payload, "detail")),
-    subject: approvalText(connection?.label ?? subject),
+    subject: approvalText(
+      connection?.label ?? (kind === "subagent_result" ? text(payload, "task") : null)
+    ),
     card: approvalCard(presentation),
     rule_places: rulePlaces,
     can_attach_folder_to_space: canAttachFolderToSpace,
@@ -527,24 +458,17 @@ const approvalText = (value: string | null): RunApprovalText =>
   value === null ? { kind: APPROVAL_TEXT.none } : { kind: APPROVAL_TEXT.text, text: value }
 
 const RulePlacesSchema = Schema.Array(RuleSavedInSchema)
+const decodeOrigin = Schema.decodeUnknownOption(Schema.fromJsonString(RunOriginSchema))
 
 export const storedRulePlaces = (payload: JsonObject): ReadonlyArray<RuleSavedIn> =>
   Option.getOrElse(Schema.decodeUnknownOption(RulePlacesSchema)(payload["rule_places"]), () => [])
 
 export const workOf = (json: string | null): RunApprovalWork | null => {
-  const origin = Option.getOrUndefined(
-    Schema.decodeUnknownOption(Schema.fromJsonString(RunOriginSchema))(json)
-  )
-  switch (origin?.kind) {
-    case RUN_ORIGIN.task:
-      return { kind: "task", item_id: origin.item_id }
-    case RUN_ORIGIN.automation:
-      return { kind: "automation", automation_id: origin.automation_id }
-    case undefined:
-    case RUN_ORIGIN.chat:
-    case RUN_ORIGIN.unrecorded:
-      return null
-  }
+  const origin = Option.getOrUndefined(decodeOrigin(json))
+  if (origin?.kind === RUN_ORIGIN.task) return { kind: "task", item_id: origin.item_id }
+  if (origin?.kind === RUN_ORIGIN.automation)
+    return { kind: "automation", automation_id: origin.automation_id }
+  return null
 }
 
 export const askerOf = (json: string | null): ApprovalAsker => {
@@ -552,8 +476,8 @@ export const askerOf = (json: string | null): ApprovalAsker => {
   return work === null ? { kind: APPROVAL_ASKER.chat } : { kind: APPROVAL_ASKER.work, work }
 }
 
-export const approvalPreview = (text: string | null): ApprovalPreview =>
-  text === null ? { kind: APPROVAL_PREVIEW.none } : { kind: APPROVAL_PREVIEW.preview, text }
+export const approvalPreview = (value: string | null): ApprovalPreview =>
+  value === null ? { kind: APPROVAL_PREVIEW.none } : { kind: APPROVAL_PREVIEW.preview, text: value }
 
 export const approvalDiff = (patch: string | null): ApprovalDiff =>
   patch === null ? { kind: APPROVAL_DIFF.none } : { kind: APPROVAL_DIFF.diff, patch }
@@ -563,38 +487,26 @@ export const approvalCard = (presentation: ApprovalPresentation | undefined): Ap
     ? { kind: APPROVAL_CARD.plain }
     : { kind: APPROVAL_CARD.presented, presentation }
 
-interface RunSidecarIdentity {
-  readonly runId: string
-  readonly sessionId: string
-}
-
 export const recordBlockedAutomationInTransaction = Effect.fn(
   "RunSidecars.recordBlockedAutomation"
 )(function* (
   sql: SqlClient.SqlClient,
-  input: RunSidecarIdentity & {
+  input: {
+    readonly runId: string
+    readonly sessionId: string
     readonly kind: string
     readonly reason: string
     readonly updatedAt: string
   }
 ) {
   const outcome = JSON.stringify({ status: "blocked", kind: input.kind, reason: input.reason })
-  yield* sql`
-      INSERT INTO run_sidecars (
-        run_id, session_id, context_manifest_json, source_refs_json,
-        evidence_json, updated_at
-      ) VALUES (
-        ${input.runId}, ${input.sessionId}, '[]', '[]',
-        json_object('automation_outcome', json(${outcome})), ${input.updatedAt}
-      )
-      ON CONFLICT(run_id) DO UPDATE SET
-        evidence_json = json_set(
-          run_sidecars.evidence_json,
-          '$.automation_outcome',
-          json(${outcome})
-        ),
-        updated_at = excluded.updated_at
-    `
+  yield* sql`INSERT INTO run_sidecars (
+      run_id, session_id, context_manifest_json, source_refs_json, evidence_json, updated_at
+    ) VALUES (${input.runId}, ${input.sessionId}, '[]', '[]',
+      json_object('automation_outcome', json(${outcome})), ${input.updatedAt})
+    ON CONFLICT(run_id) DO UPDATE SET
+      evidence_json = json_set(run_sidecars.evidence_json, '$.automation_outcome', json(${outcome})),
+      updated_at = excluded.updated_at`
 })
 
 export const deleteRunSidecarsBySessionInTransaction = Effect.fn("RunSidecars.deleteBySession")(
@@ -605,17 +517,16 @@ export const deleteRunSidecarsBySessionInTransaction = Effect.fn("RunSidecars.de
 
 const MemoryContextJson = Schema.fromJsonString(Schema.Array(RunMemoryContextSchema))
 const CompositionJson = Schema.fromJsonString(RunMemoryContextSchema)
-const decodeRecord = Schema.decodeUnknownEffect(MemoryContextJson)
 
 export const readMemoryContext = Effect.fn("RunSidecars.readMemoryContext")(function* (
   sql: SqlClient.SqlClient,
   runId: string
 ) {
-  const rows = yield* sql<{ readonly context_manifest_json: string }>`
+  const [row] = yield* sql<{ readonly context_manifest_json: string }>`
     SELECT context_manifest_json FROM run_sidecars WHERE run_id = ${runId}`
-  const row = rows[0]
-  if (row === undefined) return []
-  return yield* decodeRecord(row.context_manifest_json)
+  return row === undefined
+    ? []
+    : yield* Schema.decodeUnknownEffect(MemoryContextJson)(row.context_manifest_json)
 })
 
 export const recordMemoryContextInTransaction = Effect.fn("RunSidecars.recordMemoryContext")(
@@ -634,14 +545,11 @@ export const recordMemoryContextInTransaction = Effect.fn("RunSidecars.recordMem
     if (last !== undefined && (yield* encode(last)) === (yield* encode(input.context))) return
     const encoded = yield* Schema.encodeEffect(MemoryContextJson)([...record, input.context])
     const updatedAt = DateTime.formatIso(yield* DateTime.now)
-    yield* sql`
-      INSERT INTO run_sidecars (
+    yield* sql`INSERT INTO run_sidecars (
         run_id, session_id, context_manifest_json, source_refs_json, evidence_json, updated_at
       ) VALUES (${input.runId}, ${input.sessionId}, ${encoded}, '[]', '{}', ${updatedAt})
       ON CONFLICT(run_id) DO UPDATE SET
-        context_manifest_json = excluded.context_manifest_json,
-        updated_at = excluded.updated_at
-    `
+        context_manifest_json = excluded.context_manifest_json, updated_at = excluded.updated_at`
   }
 )
 
@@ -649,10 +557,8 @@ export const failureNeedsOwner = (sql: SqlClient.SqlClient): RunAttentionStateme
   ending.status = 'failed' AND ending.decided = 1 AND ending.place_kind <> 'parent'
   AND (ending.purpose <> 'chat'
     OR json_extract(chat.metadata_json, '$.run_context.task.item_id') IS NOT NULL)
-  AND NOT EXISTS (
-    SELECT 1 FROM space_task_events AS retry
-    WHERE retry.run_ref = ending.run_id AND retry.event_type = 'retry_scheduled'
-  )
+  AND NOT EXISTS (SELECT 1 FROM space_task_events AS retry
+    WHERE retry.run_ref = ending.run_id AND retry.event_type = 'retry_scheduled')
 )`
 
 export const assertRunTaskAuthority = Effect.fn("RunContext.assertTaskAuthority")(function* (
@@ -668,12 +574,11 @@ export const assertRunTaskAuthority = Effect.fn("RunContext.assertTaskAuthority"
         new WorkStoreError({ reason: "storage", message: "Could not inspect Run authority", cause })
     )
   )
-  if (acting.length === 0) {
+  if (acting.length === 0)
     return yield* new WorkStoreError({
       reason: "conflict",
       message: "This Run no longer has authority for that action"
     })
-  }
   return taskItemId
 })
 
@@ -683,19 +588,19 @@ export const callChange = (sql: SqlClient.SqlClient): Statement.Fragment =>
 export const HANDOFF_SENDER = { continuation: "continuation", delegation: "delegation" } as const
 type HandoffSender = (typeof HANDOFF_SENDER)[keyof typeof HANDOFF_SENDER]
 
-export const readRunAuthority = Effect.fn("RunAuthority.read")(function* (
-  sql: SqlClient.SqlClient,
-  runId: string
-) {
-  const rows = yield* sql<{ readonly authority_json: string | null }>`
-    SELECT authority_json FROM chat_runs WHERE run_id = ${runId}`
-  return storedAuthority(rows[0]?.authority_json ?? null)
-})
-
 const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(RunAuthoritySchema))
 
 export const storedAuthority = (json: string | null): RunAuthority | undefined =>
   json === null ? undefined : Option.getOrUndefined(decodeStored(json))
+
+export const readRunAuthority = Effect.fn("RunAuthority.read")(function* (
+  sql: SqlClient.SqlClient,
+  runId: string
+) {
+  const [row] = yield* sql<{ readonly authority_json: string | null }>`
+    SELECT authority_json FROM chat_runs WHERE run_id = ${runId}`
+  return storedAuthority(row?.authority_json ?? null)
+})
 
 const executionOwner = Effect.fn("RunAuthority.executionOwner")(function* (
   sql: SqlClient.SqlClient,
@@ -706,17 +611,14 @@ const executionOwner = Effect.fn("RunAuthority.executionOwner")(function* (
     Effect.catchIf(Schema.isSchemaError, () => Effect.succeed(undefined))
   )
   if (owner === undefined) return null
-  switch (owner.kind) {
-    case JOB_SUBJECT_KIND.automation:
-      return {
+  return owner.kind === JOB_SUBJECT_KIND.automation
+    ? ({
         kind: owner.kind,
         key: owner.key,
         purpose: owner.purpose,
         handler: owner.authored.handler
-      } satisfies ExecutionOwner
-    case JOB_SUBJECT_KIND.task:
-      return { kind: owner.kind, key: owner.key, spaceId: owner.spaceId } satisfies ExecutionOwner
-  }
+      } satisfies ExecutionOwner)
+    : ({ kind: owner.kind, key: owner.key, spaceId: owner.spaceId } satisfies ExecutionOwner)
 })
 
 export const spawnerRun = (
@@ -727,60 +629,6 @@ export const spawnerRun = (
     SELECT parent_run_id FROM sessions WHERE session_id = ${sessionId}`.pipe(
     Effect.map((rows) => rows[0]?.parent_run_id ?? undefined)
   )
-
-export const admissionAuthority = Effect.fn("RunAuthority.admission")(function* (
-  sql: SqlClient.SqlClient,
-  input: {
-    readonly sessionId: string
-    readonly chatAutomationId: string | null
-    readonly context: RunContext
-    readonly policy: RunPolicy
-    readonly agent: AgentSessionMetadata | null
-    readonly source?: { readonly kind: HandoffSender; readonly runId: string }
-  }
-) {
-  if (input.source?.kind === HANDOFF_SENDER.continuation) {
-    const authority = yield* readRunAuthority(sql, input.source.runId)
-    if (authority === undefined)
-      return yield* writeError("start", "invalid", "The parent task's authority is unavailable")
-    return authority
-  }
-  const own = yield* chatAuthority(sql, input)
-  if (input.source === undefined) return own
-  const sender = yield* readRunAuthority(sql, input.source.runId)
-  const request = agentRequest(input, input.source.runId)
-  return sender === undefined
-    ? orphanAgentAuthority(request)
-    : handedAuthority(sender, own, request)
-})
-
-const chatAuthority = Effect.fn("RunAuthority.chat")(function* (
-  sql: SqlClient.SqlClient,
-  input: {
-    readonly sessionId: string
-    readonly chatAutomationId: string | null
-    readonly context: RunContext
-    readonly policy: RunPolicy
-    readonly agent: AgentSessionMetadata | null
-  }
-) {
-  if (input.agent !== null) {
-    const parentRunId = yield* spawnerRun(sql, input.sessionId)
-    if (parentRunId === undefined) return unrecordedAuthority(input.sessionId)
-    return yield* delegateAuthority(sql, parentRunId, agentRequest(input, parentRunId))
-  }
-  const origin = input.context.origin
-  return deriveAuthority({
-    sessionId: input.sessionId,
-    context: input.context,
-    policy: input.policy,
-    originOwner: yield* executionOwner(
-      sql,
-      origin.kind === RUN_ORIGIN.automation ? origin.automation_id : null
-    ),
-    chatOwner: yield* executionOwner(sql, input.chatAutomationId)
-  })
-})
 
 const agentRequest = (
   input: {
@@ -804,8 +652,52 @@ export const delegateAuthority = Effect.fn("RunAuthority.delegate")(function* (
   request: AgentRequest
 ) {
   const parent = yield* readRunAuthority(sql, parentRunId)
-  if (parent === undefined) return orphanAgentAuthority(request)
-  return narrow(parent, request)
+  return parent === undefined ? orphanAgentAuthority(request) : narrow(parent, request)
+})
+
+export const admissionAuthority = Effect.fn("RunAuthority.admission")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly sessionId: string
+    readonly chatAutomationId: string | null
+    readonly context: RunContext
+    readonly policy: RunPolicy
+    readonly agent: AgentSessionMetadata | null
+    readonly source?: { readonly kind: HandoffSender; readonly runId: string }
+  }
+) {
+  if (input.source?.kind === HANDOFF_SENDER.continuation) {
+    const authority = yield* readRunAuthority(sql, input.source.runId)
+    if (authority === undefined)
+      return yield* writeError("start", "invalid", "The parent task's authority is unavailable")
+    return authority
+  }
+  let own: RunAuthority
+  if (input.agent !== null) {
+    const parentRunId = yield* spawnerRun(sql, input.sessionId)
+    own =
+      parentRunId === undefined
+        ? unrecordedAuthority(input.sessionId)
+        : yield* delegateAuthority(sql, parentRunId, agentRequest(input, parentRunId))
+  } else {
+    const { origin } = input.context
+    own = deriveAuthority({
+      sessionId: input.sessionId,
+      context: input.context,
+      policy: input.policy,
+      originOwner: yield* executionOwner(
+        sql,
+        origin.kind === RUN_ORIGIN.automation ? origin.automation_id : null
+      ),
+      chatOwner: yield* executionOwner(sql, input.chatAutomationId)
+    })
+  }
+  if (input.source === undefined) return own
+  const sender = yield* readRunAuthority(sql, input.source.runId)
+  const request = agentRequest(input, input.source.runId)
+  return sender === undefined
+    ? orphanAgentAuthority(request)
+    : handedAuthority(sender, own, request)
 })
 
 export const handoffSender = Effect.fn("RunAuthority.handoffSender")(function* (
@@ -819,21 +711,19 @@ export const handoffSender = Effect.fn("RunAuthority.handoffSender")(function* (
     sender.caused_by?.type !== INTERACTION_REFERENCE.toolCall
   )
     return undefined
-  const rows = yield* sql<{
+  const [row] = yield* sql<{
     readonly run_id: string
     readonly policy: string | null
     readonly parent_session_id: string | null
     readonly parent_run_id: string | null
     readonly tool_name: string
-  }>`
-    SELECT call.run_id, call.tool_name, json_extract(run.metadata_json, '$.run_policy') AS policy,
+  }>`SELECT call.run_id, call.tool_name, json_extract(run.metadata_json, '$.run_policy') AS policy,
       source.parent_session_id, source.parent_run_id
     FROM tool_calls AS call
     JOIN sessions AS source ON source.session_id = call.session_id
     JOIN chat_runs AS run ON run.run_id = call.run_id
     WHERE source.public_ref = ${sender.from.id} AND call.tool_call_id = ${sender.caused_by.id}
     ORDER BY call.started_at DESC LIMIT 1`
-  const row = rows[0]
   if (row?.policy == null)
     return yield* writeError(
       "start",

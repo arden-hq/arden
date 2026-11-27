@@ -5,7 +5,7 @@ export const MANAGED_OBJECT_FORMAT = { text: "text", json: "json" } as const
 const MANAGED_OBJECT_FORMATS = Object.values(MANAGED_OBJECT_FORMAT)
 export type ManagedObjectFormat = (typeof MANAGED_OBJECT_FORMAT)[keyof typeof MANAGED_OBJECT_FORMAT]
 
-export const isManagedObjectFormat = (value: unknown): value is ManagedObjectFormat =>
+const isManagedObjectFormat = (value: unknown): value is ManagedObjectFormat =>
   MANAGED_OBJECT_FORMATS.some((format) => format === value)
 
 export interface ManagedObjectAddress {

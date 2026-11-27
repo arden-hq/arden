@@ -1,10 +1,11 @@
 import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { Statement as SessionBlockingWorkStatement } from "effect/unstable/sql/Statement"
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Effect } from "effect"
 import { SqlClient, type Statement } from "effect/unstable/sql"
 import { quoted } from "@arden-hq/std/count"
 
 import type { MutationOperationIdentity } from "../tools/mutation-receipt.js"
+import type { PendingArchive, SessionStore } from "../sessions/store.js"
 import { activeRunStatusList, liveToolStatusList, unresolvedToolStatusList } from "./status-sets.js"
 import { assertIndependentConversation } from "./space-jobs.js"
 import { automationsOfChat, deleteAutomationsOfChat } from "./automation-authority.js"
@@ -14,8 +15,7 @@ import { deleteSessionTree, SESSION_TREE_DELETION } from "./session-tree-deletio
 import { mainSpaceId } from "./space-row.js"
 import { nextId, type PersistenceDeps } from "./deps.js"
 import { sessionDescendants } from "./tree-walk.js"
-import { sessionIdSchema, storeError } from "./session-rows.js"
-import { type PendingArchive, type SessionStore, SessionStoreError } from "../sessions/store.js"
+import { preserveSessionError, requireSessionId, storeError } from "./session-rows.js"
 import { userAutomationSql } from "./authority-sql.js"
 
 export const CONVERSATION_MOVE = {
@@ -53,13 +53,9 @@ export const moveConversationInTransaction = Effect.fn("SessionSpaceMove.move")(
   mutation
 }: MoveRequest) {
   yield* assertIndependentConversation({ sql, sessionId, operation: "move" })
-  const sessions = yield* sql<{ readonly space_id: string | null; readonly automation: number }>`
+  const session = (yield* sql<{ readonly space_id: string | null; readonly automation: number }>`
     SELECT space_id, origin_automation_id IS NOT NULL AS automation
-    FROM sessions
-    WHERE session_id = ${sessionId} AND archived_at IS NULL
-    LIMIT 1
-  `
-  const session = sessions[0]
+    FROM sessions WHERE session_id = ${sessionId} AND archived_at IS NULL LIMIT 1`)[0]
   if (session === undefined) return { kind: CONVERSATION_MOVE.missing } satisfies ConversationMove
   if (session.automation === 1) {
     return yield* storeError(
@@ -88,11 +84,9 @@ export const moveConversationInTransaction = Effect.fn("SessionSpaceMove.move")(
 
   const moved = yield* sql<{ readonly session_id: string }>`
     WITH RECURSIVE ${conversationSubtree(sql, sessionId)}
-    UPDATE sessions
-    SET space_id = ${spaceId}
+    UPDATE sessions SET space_id = ${spaceId}
     WHERE session_id IN (SELECT session_id FROM subtree) AND space_id IS NOT ${spaceId}
-    RETURNING session_id
-  `
+    RETURNING session_id`
   if (moved.length === 0)
     return { kind: CONVERSATION_MOVE.moved, spaceId, spaceName } satisfies ConversationMove
   const operationId = yield* nextId
@@ -113,7 +107,7 @@ export const moveConversationInTransaction = Effect.fn("SessionSpaceMove.move")(
 
 export const applySpaceMoveAtRunEnd = Effect.fn("SessionSpaceMove.applyAtRunEnd")(
   function* ({ sql, runId }: { readonly sql: SqlClient.SqlClient; readonly runId: string }) {
-    const held = yield* sql<{
+    const move = (yield* sql<{
       readonly session_id: string
       readonly space_id: string | null
       readonly origin_run_id: string | null
@@ -123,10 +117,7 @@ export const applySpaceMoveAtRunEnd = Effect.fn("SessionSpaceMove.applyAtRunEnd"
              json_extract(metadata_json, '$.space_move.space_id') AS space_id,
              json_extract(metadata_json, '$.space_move.origin_run_id') AS origin_run_id,
              json_extract(metadata_json, '$.space_move.origin_tool_call_id') AS origin_tool_call_id
-      FROM chat_runs
-      WHERE run_id = ${runId} AND json_type(metadata_json, '$.space_move') = 'object'
-    `
-    const move = held[0]
+      FROM chat_runs WHERE run_id = ${runId} AND json_type(metadata_json, '$.space_move') = 'object'`)[0]
     if (move === undefined) return
     yield* sql`UPDATE chat_runs SET metadata_json = json_remove(metadata_json, '$.space_move')
       WHERE run_id = ${runId}`
@@ -135,8 +126,7 @@ export const applySpaceMoveAtRunEnd = Effect.fn("SessionSpaceMove.applyAtRunEnd"
         ? { runId: move.origin_run_id, toolCallId: move.origin_tool_call_id }
         : undefined
     const spaceId = move.space_id ?? undefined
-    const remaining = yield* activeWork(sql, move.session_id)
-    const next = remaining[0]
+    const next = (yield* activeWork(sql, move.session_id))[0]
     if (next !== undefined) {
       yield* holdMove(sql, next.run_id, move.session_id, spaceId, mutation)
       return
@@ -173,12 +163,9 @@ const activeWork = (sql: SqlClient.SqlClient, sessionId: string) =>
   sql<ActiveRun>`
     WITH RECURSIVE ${conversationSubtree(sql, sessionId)}
     SELECT run.run_id, run.session_id, session.name
-    FROM chat_runs AS run
-    JOIN sessions AS session ON session.session_id = run.session_id
-    WHERE run.session_id IN (SELECT session_id FROM subtree)
-      AND run.status IN ${activeRunStatusList}
-    ORDER BY run.started_at, run.run_id
-  `
+    FROM chat_runs AS run JOIN sessions AS session ON session.session_id = run.session_id
+    WHERE run.session_id IN (SELECT session_id FROM subtree) AND run.status IN ${activeRunStatusList}
+    ORDER BY run.started_at, run.run_id`
 
 const holdMove = (
   sql: SqlClient.SqlClient,
@@ -198,13 +185,10 @@ const liveSpaceName = Effect.fn("SessionSpaceMove.liveSpaceName")(function* (
   sessionId: string,
   spaceId: string
 ) {
-  const spaces = yield* sql<{ readonly name: string }>`
-    SELECT name FROM spaces WHERE space_id = ${spaceId} AND archived_at IS NULL LIMIT 1
-  `
-  const space = spaces[0]
-  if (space === undefined) {
+  const space = (yield* sql<{ readonly name: string }>`
+    SELECT name FROM spaces WHERE space_id = ${spaceId} AND archived_at IS NULL LIMIT 1`)[0]
+  if (space === undefined)
     return yield* storeError("move", "not_found", "Target Space not found", sessionId)
-  }
   return space.name
 })
 
@@ -234,8 +218,7 @@ const busyMessage = (
           `${agents.length === 1 ? "agent" : "agents"} ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}`
         ])
   ]
-  const running = parts.join(" and ")
-  return `This Chat can't move while ${running} ${inChat + agents.length === 1 ? "is" : "are"} still running. Move it once that work is done.`
+  return `This Chat can't move while ${parts.join(" and ")} ${inChat + agents.length === 1 ? "is" : "are"} still running. Move it once that work is done.`
 }
 
 export const activeSessionRunPredicate = (
@@ -243,9 +226,7 @@ export const activeSessionRunPredicate = (
 ): SessionBlockingWorkStatement<Row> =>
   sql`EXISTS (
     SELECT 1 FROM chat_runs AS run
-    WHERE run.session_id = s.session_id
-      AND run.status IN ${activeRunStatusList}
-  )`
+    WHERE run.session_id = s.session_id AND run.status IN ${activeRunStatusList})`
 
 export const activeSessionExternalWorkPredicate = (
   sql: SqlClient.SqlClient
@@ -255,28 +236,19 @@ export const activeSessionExternalWorkPredicate = (
       SELECT 1 FROM tool_calls AS tool_call
       WHERE tool_call.session_id = s.session_id
         AND tool_call.status IN ${unresolvedToolStatusList}
-        AND (
-          tool_call.status IN ${liveToolStatusList}
-          OR (tool_call.status = 'uncertain' AND tool_call.changes_state = 1)
-        )
+        AND (tool_call.status IN ${liveToolStatusList}
+          OR (tool_call.status = 'uncertain' AND tool_call.changes_state = 1))
         AND EXISTS (
           SELECT 1 FROM chat_runs AS tool_run
-          WHERE tool_run.run_id = tool_call.run_id
-            AND tool_run.status IN ${activeRunStatusList}
-        )
+          WHERE tool_run.run_id = tool_call.run_id AND tool_run.status IN ${activeRunStatusList})
     ) OR EXISTS (
       SELECT 1 FROM code_mode_scripts AS script
-      WHERE script.origin_session_ref = s.public_ref
-        AND script.status = 'running'
-    )
-  )`
+      WHERE script.origin_session_ref = s.public_ref AND script.status = 'running'))`
 
 export const sessionBlockingWorkPredicate = (
   sql: SqlClient.SqlClient
 ): SessionBlockingWorkStatement<Row> =>
-  sql`(
-    ${activeSessionRunPredicate(sql)} OR ${activeSessionExternalWorkPredicate(sql)}
-  )`
+  sql`(${activeSessionRunPredicate(sql)} OR ${activeSessionExternalWorkPredicate(sql)})`
 
 export const chatHasActiveWork = (
   sql: SqlClient.SqlClient,
@@ -287,8 +259,7 @@ export const chatHasActiveWork = (
       AND active_run.status IN ${activeRunStatusList})
   OR EXISTS (SELECT 1 FROM code_mode_scripts AS active_script
     WHERE active_script.origin_session_ref = ${session}.public_ref
-      AND active_script.status = 'running')
-)`
+      AND active_script.status = 'running'))`
 
 export const makeSessionArchive = ({
   writer,
@@ -303,14 +274,8 @@ export const makeSessionArchive = ({
     sessionId: string,
     mutation?: MutationOperationIdentity
   ) {
-    const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
-      Effect.mapError((cause) =>
-        storeError("archive", "invalid", "Session id must not be empty", sessionId, cause)
-      )
-    )
-    const now = yield* DateTime.now
-    const archivedAt = DateTime.formatIso(now)
-
+    const validSessionId = yield* requireSessionId(sessionId, "archive")
+    const archivedAt = DateTime.formatIso(yield* DateTime.now)
     return yield* writer
       .transact(
         Effect.gen(function* () {
@@ -324,26 +289,12 @@ export const makeSessionArchive = ({
             sessionId: validSessionId,
             operation: "archive"
           })
-          const rows = yield* sql<{
+          const row = (yield* sql<{
             readonly session_id: string
             readonly has_active_work: number
           }>`
-        SELECT s.session_id, ${chatHasActiveWork(sql, sql`s`)} AS has_active_work
-        FROM sessions AS s
-        WHERE s.session_id = ${validSessionId} AND s.archived_at IS NULL
-        LIMIT 1
-      `.pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "archive",
-                "storage",
-                "Could not find session to archive",
-                validSessionId,
-                cause
-              )
-            )
-          )
-          const row = rows[0]
+            SELECT s.session_id, ${chatHasActiveWork(sql, sql`s`)} AS has_active_work
+            FROM sessions AS s WHERE s.session_id = ${validSessionId} AND s.archived_at IS NULL LIMIT 1`)[0]
           if (row === undefined) return false
           if (row.has_active_work !== 0) {
             return yield* storeError(
@@ -353,15 +304,8 @@ export const makeSessionArchive = ({
               validSessionId
             )
           }
-          yield* sql`
-        UPDATE sessions
-        SET archived_at = ${archivedAt}
-        WHERE session_id = ${validSessionId} AND archived_at IS NULL
-      `.pipe(
-            Effect.mapError((cause) =>
-              storeError("archive", "storage", "Could not archive session", validSessionId, cause)
-            )
-          )
+          yield* sql`UPDATE sessions SET archived_at = ${archivedAt}
+            WHERE session_id = ${validSessionId} AND archived_at IS NULL`
           const automations = yield* deleteAutomationsOfChat({
             sql,
             sessionEvents,
@@ -380,51 +324,25 @@ export const makeSessionArchive = ({
         })
       )
       .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SessionStoreError
-            ? cause
-            : storeError(
-                "archive",
-                "storage",
-                "Could not complete session archive",
-                validSessionId,
-                cause
-              )
+        Effect.mapError(
+          preserveSessionError("archive", "Could not complete session archive", validSessionId)
         )
       )
   })
 
   const restore = Effect.fn("SqliteSessionStore.restore")(function* (sessionId: string) {
-    const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
-      Effect.mapError((cause) =>
-        storeError("restore", "invalid", "Session id must not be empty", sessionId, cause)
-      )
-    )
-
+    const validSessionId = yield* requireSessionId(sessionId, "restore")
     return yield* writer
       .transact(
         Effect.gen(function* () {
-          const rows = yield* sql<{
+          const row = (yield* sql<{
             readonly session_id: string
             readonly archived_space: string | null
           }>`
-        SELECT s.session_id,
-          CASE WHEN space.archived_at IS NOT NULL THEN space.name END AS archived_space
-        FROM sessions AS s LEFT JOIN spaces AS space ON space.space_id = s.space_id
-        WHERE s.session_id = ${validSessionId} AND s.archived_at IS NOT NULL
-        LIMIT 1
-      `.pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "restore",
-                "storage",
-                "Could not find session to restore",
-                validSessionId,
-                cause
-              )
-            )
-          )
-          const row = rows[0]
+            SELECT s.session_id,
+              CASE WHEN space.archived_at IS NOT NULL THEN space.name END AS archived_space
+            FROM sessions AS s LEFT JOIN spaces AS space ON space.space_id = s.space_id
+            WHERE s.session_id = ${validSessionId} AND s.archived_at IS NOT NULL LIMIT 1`)[0]
           if (row === undefined) return false
           if (row.archived_space !== null) {
             return yield* storeError(
@@ -434,29 +352,14 @@ export const makeSessionArchive = ({
               validSessionId
             )
           }
-          yield* sql`
-        UPDATE sessions
-        SET archived_at = NULL
-        WHERE session_id = ${validSessionId} AND archived_at IS NOT NULL
-      `.pipe(
-            Effect.mapError((cause) =>
-              storeError("restore", "storage", "Could not restore session", validSessionId, cause)
-            )
-          )
+          yield* sql`UPDATE sessions SET archived_at = NULL
+            WHERE session_id = ${validSessionId} AND archived_at IS NOT NULL`
           return true
         })
       )
       .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SessionStoreError
-            ? cause
-            : storeError(
-                "restore",
-                "storage",
-                "Could not complete session restore",
-                validSessionId,
-                cause
-              )
+        Effect.mapError(
+          preserveSessionError("restore", "Could not complete session restore", validSessionId)
         )
       )
   })
@@ -464,12 +367,7 @@ export const makeSessionArchive = ({
   const permanentDelete = Effect.fn("SqliteSessionStore.permanentDelete")(function* (
     sessionId: string
   ) {
-    const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
-      Effect.mapError((cause) =>
-        storeError("delete", "invalid", "Session id must not be empty", sessionId, cause)
-      )
-    )
-
+    const validSessionId = yield* requireSessionId(sessionId, "delete")
     return yield* writer
       .transact(
         Effect.gen(function* () {
@@ -491,16 +389,8 @@ export const makeSessionArchive = ({
         })
       )
       .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SessionStoreError
-            ? cause
-            : storeError(
-                "delete",
-                "storage",
-                "Could not permanently delete session",
-                validSessionId,
-                cause
-              )
+        Effect.mapError(
+          preserveSessionError("delete", "Could not permanently delete session", validSessionId)
         )
       )
   })
@@ -509,11 +399,7 @@ export const makeSessionArchive = ({
     sessionId: string,
     mutation: MutationOperationIdentity
   ) {
-    const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
-      Effect.mapError((cause) =>
-        storeError("archive", "invalid", "Session id must not be empty", sessionId, cause)
-      )
-    )
+    const validSessionId = yield* requireSessionId(sessionId, "archive")
     const requestedAt = DateTime.formatIso(yield* DateTime.now)
     return yield* writer
       .transact(
@@ -524,33 +410,29 @@ export const makeSessionArchive = ({
             operation: "archive"
           })
           const automations = yield* automationsOfChat(sql, validSessionId)
-          if (automations.length > 0)
+          if (automations.length > 0) {
             return {
               kind: "automations",
               names: automations.map((automation) => automation.name)
             } as const
+          }
           const rows = yield* sql<{ readonly session_id: string }>`
             INSERT INTO session_pending_archives (session_id, run_id, tool_call_id, requested_at)
             SELECT session_id, ${mutation.runId}, ${mutation.toolCallId}, ${requestedAt}
             FROM sessions WHERE session_id = ${validSessionId} AND archived_at IS NULL
             ON CONFLICT (session_id) DO UPDATE SET run_id = excluded.run_id,
               tool_call_id = excluded.tool_call_id, requested_at = excluded.requested_at
-            RETURNING session_id
-          `
+            RETURNING session_id`
           return rows.length > 0 ? ({ kind: "kept" } as const) : ({ kind: "gone" } as const)
         })
       )
       .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SessionStoreError
-            ? cause
-            : storeError(
-                "archive",
-                "storage",
-                "Could not keep the chat's archive for when its work ends",
-                validSessionId,
-                cause
-              )
+        Effect.mapError(
+          preserveSessionError(
+            "archive",
+            "Could not keep the chat's archive for when its work ends",
+            validSessionId
+          )
         )
       )
   })
@@ -564,14 +446,8 @@ export const makeSessionArchive = ({
               AND ${userAutomationSql("task")})`
       )
       .pipe(
-        Effect.mapError((cause) =>
-          storeError(
-            "archive",
-            "storage",
-            "Could not keep chats with Automations open",
-            undefined,
-            cause
-          )
+        Effect.mapError(
+          preserveSessionError("archive", "Could not keep chats with Automations open")
         )
       )
     const rows = yield* reader<{
@@ -582,16 +458,9 @@ export const makeSessionArchive = ({
       SELECT pending.session_id, pending.run_id, pending.tool_call_id
       FROM session_pending_archives AS pending
       WHERE NOT ${chatArrivalWaitingSql(reader, reader`pending.session_id`)}
-      ORDER BY pending.requested_at, pending.session_id
-    `.pipe(
-      Effect.mapError((cause) =>
-        storeError(
-          "archive",
-          "storage",
-          "Could not read the chats waiting to archive",
-          undefined,
-          cause
-        )
+      ORDER BY pending.requested_at, pending.session_id`.pipe(
+      Effect.mapError(
+        preserveSessionError("archive", "Could not read the chats waiting to archive")
       )
     )
     return rows.map((row): PendingArchive => ({

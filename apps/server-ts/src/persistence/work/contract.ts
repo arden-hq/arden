@@ -8,8 +8,9 @@ export const CONTRACT_LINE_KIND = {
   criterion: "criterion",
   decision: "decision"
 } as const
-
 export const CONTRACT_CHANGE = { add: "add", retire: "retire" } as const
+export const CONTRACT_LINE_LIMIT = 30
+export const CRITERION_EVIDENCE_LIMIT = 2
 
 export const ContractLineInputSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(CONTRACT_LINE_KIND.rule), text: LineText }),
@@ -20,7 +21,6 @@ export const ContractLineInputSchema = Schema.Union([
     rejected: Schema.optionalKey(LineText)
   })
 ])
-export type ContractLineInput = typeof ContractLineInputSchema.Type
 
 export const ContractChangeSchema = Schema.Union([
   Schema.Struct({
@@ -31,16 +31,6 @@ export const ContractChangeSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(CONTRACT_CHANGE.retire), line_id: Schema.Int })
 ])
 export type ContractChange = typeof ContractChangeSchema.Type
-
-export const CONTRACT_LINE_LIMIT = 30
-
-export const CRITERION_EVIDENCE_LIMIT = 2
-
-interface ContractLineBase {
-  readonly lineId: number
-  readonly text: string
-  readonly sourceMessageId: string
-}
 
 const RecordedEvidenceSchema = Schema.Union([
   Schema.Struct({
@@ -74,22 +64,15 @@ export const CriterionEvidenceSchema = Schema.Struct({
 })
 type CriterionEvidence = typeof CriterionEvidenceSchema.Type
 
+type LineBase = { readonly lineId: number; readonly text: string; readonly sourceMessageId: string }
 export type ContractLine =
-  | (ContractLineBase & { readonly kind: "rule" })
-  | (ContractLineBase & {
-      readonly kind: "criterion"
-      readonly evidence: ReadonlyArray<CriterionEvidence>
-    })
-  | (ContractLineBase & { readonly kind: "decision"; readonly rejected: string | undefined })
-
-interface PendingContractChange {
-  readonly questionId: string
-  readonly change: ContractChange
-}
+  | (LineBase & { readonly kind: "rule" })
+  | (LineBase & { readonly kind: "criterion"; readonly evidence: ReadonlyArray<CriterionEvidence> })
+  | (LineBase & { readonly kind: "decision"; readonly rejected: string | undefined })
 
 export interface TaskContract {
   readonly lines: ReadonlyArray<ContractLine>
-  readonly pending: ReadonlyArray<PendingContractChange>
+  readonly pending: ReadonlyArray<{ readonly questionId: string; readonly change: ContractChange }>
 }
 
 export interface ContractProposalRecord {
@@ -132,17 +115,15 @@ export interface CriterionMet {
   readonly unmet: number
 }
 
-export const evidenceWords = (evidence: RecordedEvidence): string => {
-  switch (evidence.kind) {
+export const evidenceWords = (e: RecordedEvidence): string => {
+  switch (e.kind) {
     case EVIDENCE_KIND.tool_call:
-      return evidence.exit_code === undefined
-        ? `${evidence.tool_name} call ${evidence.tool_call_id}`
-        : `${evidence.tool_name} call ${evidence.tool_call_id}, exit code ${evidence.exit_code}`
+      return `${e.tool_name} call ${e.tool_call_id}${e.exit_code === undefined ? "" : `, exit code ${e.exit_code}`}`
     case EVIDENCE_KIND.file:
-      return `file ${evidence.path} (${evidence.size} bytes, modified ${evidence.modified_at})`
+      return `file ${e.path} (${e.size} bytes, modified ${e.modified_at})`
     case EVIDENCE_KIND.attachment:
-      return `saved result ${JSON.stringify(evidence.name)} (attachment ID ${evidence.attachment_id})`
+      return `saved result ${JSON.stringify(e.name)} (attachment ID ${e.attachment_id})`
     case EVIDENCE_KIND.url:
-      return `${evidence.url}, fetched by call ${evidence.tool_call_id}`
+      return `${e.url}, fetched by call ${e.tool_call_id}`
   }
 }

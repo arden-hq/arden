@@ -1,4 +1,4 @@
-import type { SqlClient, SqlError } from "effect/unstable/sql"
+import type { SqlClient } from "effect/unstable/sql"
 import {
   AUTOMATION_CONTEXT_MODE,
   AUTOMATION_OCCURRENCE,
@@ -19,7 +19,7 @@ import {
 
 import type { Writer } from "./deps.js"
 import { AUTOMATION_JOB_PROMPT, type AutomationJobPrompt } from "../automations/job-prompt.js"
-import { AutomationQueue } from "../automations/queue.js"
+import type { AutomationQueue } from "../automations/queue.js"
 import { JOB_SUBJECT_KIND } from "../space-job-id.js"
 import { activeRunStatusList } from "./status-sets.js"
 import {
@@ -29,6 +29,7 @@ import {
   withEventText
 } from "./automation-event-batch.js"
 import {
+  automationStorage,
   boundAttemptJson,
   decodeOwnedAttempt,
   decodeOwner,
@@ -38,6 +39,7 @@ import {
   jobHeldSince,
   ownerJoin,
   ownerJson,
+  preserveAutomationError,
   type QueueClaim,
   queueColumns,
   type QueueEntry,
@@ -85,103 +87,74 @@ import {
 } from "./task-next-move.js"
 import {
   type AutomationJobSettlement,
-  AutomationStoreError,
   type ClaimedAutomationJobLease
 } from "../automations/store.js"
 import { wakeChainDepth } from "../automations/chain-depth.js"
 
-type ClaimedPrompt = (
+const claimedPromptOf = Effect.fn("SqliteAutomationStore.claimedPrompt")(function* (
+  sql: SqlClient.SqlClient,
   owner: WorkOwner,
   contextMode: AutomationContextMode,
   triggerContext: string | undefined
-) => Effect.Effect<AutomationJobPrompt, AutomationStoreError | SqlError.SqlError>
-
-const makeClaimedPrompt = (sql: SqlClient.SqlClient): ClaimedPrompt => {
-  const authoredPrompt = Effect.fn("SqliteAutomationStore.authoredPrompt")(function* (
-    owner: Extract<WorkOwner, { readonly kind: "automation" }>,
-    contextMode: AutomationContextMode,
-    triggerContext: string | undefined
-  ) {
-    const text = owner.authored.prompt
-    if (contextMode !== AUTOMATION_CONTEXT_MODE.fresh)
-      return {
-        kind: AUTOMATION_JOB_PROMPT.text,
-        text,
-        triggerContext
-      } satisfies AutomationJobPrompt
-    const cards = yield* sql<{
-      readonly count: number
-      readonly run_id: string
-      readonly tool_call_id: string
-      readonly tool_name: string
-      readonly preview: string | null
-      readonly arguments_json: string
-    }>`
-      SELECT COUNT(*) OVER () AS count, card.run_id, card.tool_call_id,
-        card.tool_name, card.preview, call.arguments_json
-      FROM (${pendingDecisionCards(sql)}) AS card
-      JOIN chat_runs AS run ON run.run_id = card.run_id
-      JOIN tool_calls AS call ON call.run_id = card.run_id
-        AND call.tool_call_id = card.tool_call_id
-      WHERE ${causingAutomation(sql, "run")} = ${owner.key}
-      ORDER BY card.requested_at, card.run_id, card.tool_call_id
-      LIMIT 32
-    `
-    const pendingContext =
-      cards.length === 0
-        ? ""
-        : `\n\nExisting requests waiting for the user's decision (${cards[0]?.count ?? cards.length} total). These cards are context, not permission. Refer to an existing card by its exact run and call IDs; do not repeat its pending action.\n${cards
-            .map(
-              (card) =>
-                `- run ${card.run_id}, call ${card.tool_call_id}, tool ${card.tool_name}, preview ${JSON.stringify(card.preview)}, arguments ${cutText(card.arguments_json, 2_048, { suffix: " [arguments truncated]" })}`
-            )
-            .join(
-              "\n"
-            )}${cards[0] !== undefined && cards[0].count > cards.length ? "\nMore pending cards remain unresolved." : ""}`
+) {
+  if (owner.kind === JOB_SUBJECT_KIND.task)
     return {
-      kind: AUTOMATION_JOB_PROMPT.text,
-      text: `${text}${pendingContext}`,
+      kind: AUTOMATION_JOB_PROMPT.spaceJob,
+      context: { kind: "task_execution", task: yield* readTaskWorkerContext(sql, owner.itemId) },
       triggerContext
     } satisfies AutomationJobPrompt
-  })
-
-  return Effect.fn("SqliteAutomationStore.claimedPrompt")(function* (
-    owner: WorkOwner,
-    contextMode: AutomationContextMode,
-    triggerContext: string | undefined
-  ) {
-    switch (owner.kind) {
-      case JOB_SUBJECT_KIND.task:
-        return {
-          kind: AUTOMATION_JOB_PROMPT.spaceJob,
-          context: {
-            kind: "task_execution",
-            task: yield* readTaskWorkerContext(sql, owner.itemId)
-          },
-          triggerContext
-        } satisfies AutomationJobPrompt
-      case JOB_SUBJECT_KIND.automation:
-        return yield* authoredPrompt(owner, contextMode, triggerContext)
-    }
-  })
-}
+  const text = owner.authored.prompt
+  if (contextMode !== AUTOMATION_CONTEXT_MODE.fresh)
+    return {
+      kind: AUTOMATION_JOB_PROMPT.text,
+      text,
+      triggerContext
+    } satisfies AutomationJobPrompt
+  const cards = yield* sql<{
+    readonly count: number
+    readonly run_id: string
+    readonly tool_call_id: string
+    readonly tool_name: string
+    readonly preview: string | null
+    readonly arguments_json: string
+  }>`SELECT COUNT(*) OVER () AS count, card.run_id, card.tool_call_id,
+      card.tool_name, card.preview, call.arguments_json
+    FROM (${pendingDecisionCards(sql)}) AS card
+    JOIN chat_runs AS run ON run.run_id = card.run_id
+    JOIN tool_calls AS call ON call.run_id = card.run_id AND call.tool_call_id = card.tool_call_id
+    WHERE ${causingAutomation(sql, "run")} = ${owner.key}
+    ORDER BY card.requested_at, card.run_id, card.tool_call_id LIMIT 32`
+  const pendingContext =
+    cards.length === 0
+      ? ""
+      : `\n\nExisting requests waiting for the user's decision (${cards[0]?.count ?? cards.length} total). These cards are context, not permission. Refer to an existing card by its exact run and call IDs; do not repeat its pending action.\n${cards
+          .map(
+            (c) =>
+              `- run ${c.run_id}, call ${c.tool_call_id}, tool ${c.tool_name}, preview ${JSON.stringify(c.preview)}, arguments ${cutText(c.arguments_json, 2_048, { suffix: " [arguments truncated]" })}`
+          )
+          .join(
+            "\n"
+          )}${cards[0] !== undefined && cards[0].count > cards.length ? "\nMore pending cards remain unresolved." : ""}`
+  return {
+    kind: AUTOMATION_JOB_PROMPT.text,
+    text: `${text}${pendingContext}`,
+    triggerContext
+  } satisfies AutomationJobPrompt
+})
 
 const reopenDeferredTasks = Effect.fn(function* ({ sql, sessionEvents }: QueueWriter, now: string) {
   const rows = yield* sql<{
     readonly item_id: string
     readonly space_id: string | null
     readonly text: string
-  }>`
-    UPDATE space_tasks SET status = 'open', next_attempt_at = NULL, updated_at = ${now}
+  }>`UPDATE space_tasks SET status = 'open', next_attempt_at = NULL, updated_at = ${now}
     WHERE item_id IN (SELECT item.item_id FROM space_tasks AS item
       LEFT JOIN spaces AS space ON space.space_id = item.space_id
-      WHERE item.status = 'deferred'
-        AND (item.space_id IS NULL OR space.archived_at IS NULL)
+      WHERE item.status = 'deferred' AND (item.space_id IS NULL OR space.archived_at IS NULL)
         AND item.next_attempt_at IS NOT NULL AND item.next_attempt_at <= ${now}
       ORDER BY item.next_attempt_at, item.item_id LIMIT 100)
-    RETURNING item_id, space_id, text
-  `
-  for (const row of rows) {
+    RETURNING item_id, space_id, text`
+  for (const row of rows)
     yield* journalTaskHistory(
       sql,
       sessionEvents,
@@ -189,7 +162,6 @@ const reopenDeferredTasks = Effect.fn(function* ({ sql, sessionEvents }: QueueWr
         VALUES (${row.space_id}, ${row.item_id}, 'reopened', ${row.text}, ${now})
         RETURNING event_id, item_id, run_ref`
     )
-  }
   return rows
 })
 
@@ -210,27 +182,18 @@ const makeAutomationJobClaim = ({
 }) => {
   const sql = writer.sql
   const spaceJobs = makeSpaceJobSql(sql, sessionEvents)
-  const claimedPrompt = makeClaimedPrompt(sql)
-
   const { openChat, isLiveChat } = makeOwnerChats(sql, sessionEvents)
 
   const materializeDue = Effect.fn("SqliteAutomationStore.materializeDue")(function* (now: string) {
     const due = yield* sql<{ readonly task_id: string; readonly next_run_at: string }>`
-      SELECT task_id, next_run_at
-      FROM scheduled_tasks AS task
+      SELECT task_id, next_run_at FROM scheduled_tasks AS task
       WHERE purpose IN ('user_automation', 'system') AND enabled = 1
-        AND next_run_at IS NOT NULL
-        AND next_run_at <= ${now}
+        AND next_run_at IS NOT NULL AND next_run_at <= ${now}
         AND ${jobHeldSince(sql, "task")} IS NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM automation_event_queue AS queued
-          WHERE queued.task_id = task.task_id
-            AND queued.source = 'scheduled'
-            AND queued.event_key = task.next_run_at
-        )
-      ORDER BY next_run_at, task_id
-      LIMIT 100
-    `
+        AND NOT EXISTS (SELECT 1 FROM automation_event_queue AS queued
+          WHERE queued.task_id = task.task_id AND queued.source = 'scheduled'
+            AND queued.event_key = task.next_run_at)
+      ORDER BY next_run_at, task_id LIMIT 100`
     for (const task of due)
       yield* enqueue(
         { sql, sessionEvents },
@@ -257,7 +220,7 @@ const makeAutomationJobClaim = ({
           yield* dropClosedAsks(sql, nowText)
           const leases: Array<ClaimedAutomationJobLease> = []
           while (leases.length < input.limit) {
-            const candidates = yield* sql<
+            const [candidate] = yield* sql<
               QueueEntry &
                 QueueClaim & {
                   readonly owner: string | null
@@ -265,69 +228,58 @@ const makeAutomationJobClaim = ({
                   readonly admitted_session_id: string | null
                   readonly bound: string | null
                 }
-            >`
-            SELECT ${queueColumns(sql)}, ${ownerJson(sql)} AS owner,
-                   admitted.id AS admitted_run_id, admitted.chat_session_id AS admitted_session_id,
-                   CASE WHEN admitted.id IS NOT NULL THEN ${boundAttemptJson(sql, "admitted")} END
-                     AS bound
-            FROM automation_event_queue AS queue
-            ${ownerJoin(sql)}
-            LEFT JOIN sessions AS run_chat ON run_chat.session_id = task.thread_id
-            LEFT JOIN automation_runs AS admitted
-              ON admitted.id = json_extract(queue.context, '$.automation_run_id')
-                AND admitted.task_id = queue.task_id
-            WHERE ${hasOwner(sql)}
-              AND (queue.next_attempt_at IS NULL OR queue.next_attempt_at <= ${nowText})
-              AND (item.item_id IS NULL OR admitted.chat_run_id IS NOT NULL
-                OR json_extract(queue.context, '$.person_change_at') IS NOT NULL
-                OR item.next_attempt_at IS NULL OR item.next_attempt_at <= ${nowText})
-              -- A Task moved to the background during its step in a chat goes on
-              -- from where that step ends, not beside it.
-              AND (item.item_id IS NULL OR admitted.chat_run_id IS NOT NULL
-                OR NOT EXISTS (SELECT 1 FROM chat_runs AS step
-                  WHERE json_extract(step.metadata_json, '$.run_context.task.item_id') = item.item_id
-                    AND json_extract(step.metadata_json, '$.run_context.origin.kind') = 'chat'
-                    AND json_extract(step.metadata_json, '$.run_context.origin.session_id') =
-                      item.home_session_id
-                    AND step.status IN ${activeRunStatusList}))
-              AND NOT ${heldBehindProducer(sql, "queue")}
-              AND (item.item_id IS NULL OR NOT ${hasPendingTaskQuestion(sql, sql`item.item_id`)}
-                OR admitted.chat_run_id IS NOT NULL
-                OR (json_extract(queue.context, '$.person_change_at') IS NOT NULL
-                  AND NOT ${hasPendingTaskApproval(sql, sql`item.item_id`)}))
-              AND CASE WHEN task.task_id IS NOT NULL THEN
-                (queue.claimed_at IS NULL AND ${jobHeldSince(sql, "task")} IS NULL)
-                OR
-                (queue.claimed_at IS NOT NULL AND queue.lease_expires_at <= ${nowText}
-                  AND ${jobHeldSince(sql, "task")} IS NOT NULL)
-              ELSE
-                (queue.claimed_at IS NULL AND NOT EXISTS (
-                  SELECT 1 FROM automation_event_queue AS working
-                  WHERE working.task_id = queue.task_id AND working.claimed_at IS NOT NULL))
-                OR
-                (queue.claimed_at IS NOT NULL AND queue.lease_expires_at <= ${nowText})
-              END
-              AND (CASE WHEN task.task_id IS NOT NULL THEN task.enabled = 1
-                  ELSE ${taskStandsSql(sql, "item")} END
-                OR admitted.chat_run_id IS NOT NULL)
-              -- A user's Automation waits for its own chat to be free. A run that
-              -- reads one of your chats works in a copy of it, so nothing waits.
-              AND (
-                task.purpose IS NOT 'user_automation'
-                OR admitted.chat_run_id IS NOT NULL
-                OR (run_chat.origin_automation_id IS NOT task.task_id AND task.context_mode = 'continue')
-                OR NOT EXISTS (
-                  SELECT 1
-                  FROM chat_runs AS active_run
-                  JOIN sessions AS own ON own.session_id = active_run.session_id
-                  WHERE own.origin_automation_id = task.task_id AND own.session_type = 'channel'
-                    AND active_run.status IN ${activeRunStatusList}
+            >`SELECT ${queueColumns(sql)}, ${ownerJson(sql)} AS owner,
+                     admitted.id AS admitted_run_id, admitted.chat_session_id AS admitted_session_id,
+                     CASE WHEN admitted.id IS NOT NULL THEN ${boundAttemptJson(sql, "admitted")} END AS bound
+              FROM automation_event_queue AS queue ${ownerJoin(sql)}
+              LEFT JOIN sessions AS run_chat ON run_chat.session_id = task.thread_id
+              LEFT JOIN automation_runs AS admitted
+                ON admitted.id = json_extract(queue.context, '$.automation_run_id')
+                  AND admitted.task_id = queue.task_id
+              WHERE ${hasOwner(sql)}
+                AND (queue.next_attempt_at IS NULL OR queue.next_attempt_at <= ${nowText})
+                AND (item.item_id IS NULL OR admitted.chat_run_id IS NOT NULL
+                  OR json_extract(queue.context, '$.person_change_at') IS NOT NULL
+                  OR item.next_attempt_at IS NULL OR item.next_attempt_at <= ${nowText})
+                -- A Task moved to the background during its step in a chat goes on
+                -- from where that step ends, not beside it.
+                AND (item.item_id IS NULL OR admitted.chat_run_id IS NOT NULL
+                  OR NOT EXISTS (SELECT 1 FROM chat_runs AS step
+                    WHERE json_extract(step.metadata_json, '$.run_context.task.item_id') = item.item_id
+                      AND json_extract(step.metadata_json, '$.run_context.origin.kind') = 'chat'
+                      AND json_extract(step.metadata_json, '$.run_context.origin.session_id') = item.home_session_id
+                      AND step.status IN ${activeRunStatusList}))
+                AND NOT ${heldBehindProducer(sql, "queue")}
+                AND (item.item_id IS NULL OR NOT ${hasPendingTaskQuestion(sql, sql`item.item_id`)}
+                  OR admitted.chat_run_id IS NOT NULL
+                  OR (json_extract(queue.context, '$.person_change_at') IS NOT NULL
+                    AND NOT ${hasPendingTaskApproval(sql, sql`item.item_id`)}))
+                AND CASE WHEN task.task_id IS NOT NULL THEN
+                  (queue.claimed_at IS NULL AND ${jobHeldSince(sql, "task")} IS NULL)
+                  OR (queue.claimed_at IS NOT NULL AND queue.lease_expires_at <= ${nowText}
+                    AND ${jobHeldSince(sql, "task")} IS NOT NULL)
+                ELSE
+                  (queue.claimed_at IS NULL AND NOT EXISTS (
+                    SELECT 1 FROM automation_event_queue AS working
+                    WHERE working.task_id = queue.task_id AND working.claimed_at IS NOT NULL))
+                  OR (queue.claimed_at IS NOT NULL AND queue.lease_expires_at <= ${nowText})
+                END
+                AND (CASE WHEN task.task_id IS NOT NULL THEN task.enabled = 1
+                    ELSE ${taskStandsSql(sql, "item")} END
+                  OR admitted.chat_run_id IS NOT NULL)
+                -- A user's Automation waits for its own chat to be free. A run that
+                -- reads one of your chats works in a copy of it, so nothing waits.
+                AND (
+                  task.purpose IS NOT 'user_automation'
+                  OR admitted.chat_run_id IS NOT NULL
+                  OR (run_chat.origin_automation_id IS NOT task.task_id AND task.context_mode = 'continue')
+                  OR NOT EXISTS (
+                    SELECT 1 FROM chat_runs AS active_run
+                    JOIN sessions AS own ON own.session_id = active_run.session_id
+                    WHERE own.origin_automation_id = task.task_id AND own.session_type = 'channel'
+                      AND active_run.status IN ${activeRunStatusList})
                 )
-              )
-            ORDER BY queue.created_at, queue.id
-            LIMIT 1
-          `
-            const candidate = candidates[0]
+              ORDER BY queue.created_at, queue.id LIMIT 1`
             if (candidate === undefined) break
             if (
               candidate.admitted_run_id === null &&
@@ -335,14 +287,13 @@ const makeAutomationJobClaim = ({
             )
               continue
             const owner = yield* decodeOwner(candidate, "claim")
-            if (owner === undefined) {
+            if (owner === undefined)
               return yield* storeError(
                 "claim",
                 "corrupt",
                 "Automation job has no owner",
                 candidate.task_id
               )
-            }
             const bound =
               candidate.bound === null
                 ? undefined
@@ -353,39 +304,35 @@ const makeAutomationJobClaim = ({
                   )
             const work = claimedWork(owner)
             let sessionId: string | null
-            switch (owner.kind) {
-              case JOB_SUBJECT_KIND.task:
-                sessionId =
-                  candidate.admitted_session_id ??
-                  owner.chatId ??
-                  (yield* openChat({
-                    owner,
-                    name: owner.text,
-                    spaceId: owner.spaceId,
-                    model: null,
-                    now: nowText
-                  }))
-                break
-              case JOB_SUBJECT_KIND.automation:
-                if (work.chatId === null && work.handler === null) {
-                  return yield* storeError(
-                    "claim",
-                    "corrupt",
-                    "Automation has no Chat session",
-                    candidate.task_id
-                  )
-                }
-                sessionId =
-                  work.chatId === null || (yield* isLiveChat(work.chatId))
-                    ? work.chatId
-                    : yield* openChat({
-                        owner,
-                        name: work.name,
-                        spaceId: work.job.owner_space_id,
-                        model: work.model,
-                        now: nowText
-                      })
-                break
+            if (owner.kind === JOB_SUBJECT_KIND.task) {
+              sessionId =
+                candidate.admitted_session_id ??
+                owner.chatId ??
+                (yield* openChat({
+                  owner,
+                  name: owner.text,
+                  spaceId: owner.spaceId,
+                  model: null,
+                  now: nowText
+                }))
+            } else {
+              if (work.chatId === null && work.handler === null)
+                return yield* storeError(
+                  "claim",
+                  "corrupt",
+                  "Automation has no Chat session",
+                  candidate.task_id
+                )
+              sessionId =
+                work.chatId === null || (yield* isLiveChat(work.chatId))
+                  ? work.chatId
+                  : yield* openChat({
+                      owner,
+                      name: work.name,
+                      spaceId: work.job.owner_space_id,
+                      model: work.model,
+                      now: nowText
+                    })
             }
             let context = yield* decodeQueueContext(candidate, "claim")
             if (context.automation_run_id === null) {
@@ -413,20 +360,14 @@ const makeAutomationJobClaim = ({
             const stamp = nextLeaseStamp(input.now, candidate.claimed_at)
             const startedAt = work.heldSince ?? nowText
             const rowHoldStart = candidate.claimed_at === null ? nowText : candidate.hold_started_at
-            yield* sql`
-            UPDATE automation_event_queue
-            SET claimed_at = ${stamp}, lease_expires_at = ${iso(Date.parse(stamp) + input.leaseDurationMs)}, attempt_count = attempt_count + 1,
-                hold_started_at = ${owner.kind === JOB_SUBJECT_KIND.automation ? null : rowHoldStart},
-                last_error = NULL
-            WHERE id = ${candidate.id}
-              AND claimed_at IS ${candidate.claimed_at}
-          `
+            yield* sql`UPDATE automation_event_queue
+              SET claimed_at = ${stamp}, lease_expires_at = ${iso(Date.parse(stamp) + input.leaseDurationMs)},
+                  attempt_count = attempt_count + 1,
+                  hold_started_at = ${owner.kind === JOB_SUBJECT_KIND.automation ? null : rowHoldStart},
+                  last_error = NULL
+              WHERE id = ${candidate.id} AND claimed_at IS ${candidate.claimed_at}`
             if (owner.kind === JOB_SUBJECT_KIND.automation)
-              yield* sql`
-              UPDATE scheduled_tasks
-              SET job_held_since = ${startedAt}
-              WHERE task_id = ${owner.key}
-            `
+              yield* sql`UPDATE scheduled_tasks SET job_held_since = ${startedAt} WHERE task_id = ${owner.key}`
             let automationRunId = context.automation_run_id
             if (automationRunId === null) {
               const trigger = triggerContextForClaim({
@@ -452,80 +393,63 @@ const makeAutomationJobClaim = ({
                   storeError("claim", "invalid", cause.message, candidate.task_id, cause)
                 )
               )
-              const inserted = yield* sql<{ readonly id: number }>`
-              INSERT INTO automation_runs (
-                task_id, automation_ref, chat_run_id, chat_session_id,
-                started_at, ended_at, status, result, error, origin, item_id, task_generation,
-                purpose, handler, context_mode, trigger_json, input_json, claim_count,
-                instruction_revision_id
-              )
-              VALUES (${candidate.task_id},
-                     ${work.ref}, NULL, ${sessionId},
-                     ${startedAt}, NULL, 'running', NULL, NULL, ${JSON.stringify(origin)},
-                     ${taskBinding?.item_id ?? null}, ${taskBinding?.generation ?? null},
-                     ${work.job.purpose}, ${work.handler}, ${work.contextMode}, ${triggerJson},
-                     NULL, 1,
-                     ${work.instructionRevisionId})
-              RETURNING id
-            `
-              automationRunId = inserted[0]?.id ?? null
-              if (automationRunId === null) {
+              const [inserted] = yield* sql<{ readonly id: number }>`
+                INSERT INTO automation_runs (
+                  task_id, automation_ref, chat_run_id, chat_session_id,
+                  started_at, ended_at, status, result, error, origin, item_id, task_generation,
+                  purpose, handler, context_mode, trigger_json, input_json, claim_count,
+                  instruction_revision_id
+                ) VALUES (
+                  ${candidate.task_id}, ${work.ref}, NULL, ${sessionId},
+                  ${startedAt}, NULL, 'running', NULL, NULL, ${JSON.stringify(origin)},
+                  ${taskBinding?.item_id ?? null}, ${taskBinding?.generation ?? null},
+                  ${work.job.purpose}, ${work.handler}, ${work.contextMode}, ${triggerJson},
+                  NULL, 1, ${work.instructionRevisionId}
+                ) RETURNING id`
+              automationRunId = inserted?.id ?? null
+              if (automationRunId === null)
                 return yield* storeError(
                   "claim",
                   "storage",
                   "Could not create Automation run",
                   candidate.task_id
                 )
-              }
               yield* skipRan(sql, context.from_skipped_run, candidate.task_id, automationRunId)
               context = { ...context, automation_run_id: automationRunId }
               const contextJson = yield* encodeQueueContext(context, "claim", candidate.task_id)
-              yield* sql`
-              UPDATE automation_event_queue
-              SET context = ${contextJson}
-              WHERE id = ${candidate.id} AND claimed_at = ${stamp}
-            `
+              yield* sql`UPDATE automation_event_queue SET context = ${contextJson}
+                WHERE id = ${candidate.id} AND claimed_at = ${stamp}`
             } else {
               yield* sql`UPDATE automation_runs SET claim_count = claim_count + 1
-                  WHERE id = ${automationRunId} AND status = 'running'`
+                WHERE id = ${automationRunId} AND status = 'running'`
               const running = yield* sql<{ readonly id: number }>`
-              SELECT id FROM automation_runs
-              WHERE id = ${automationRunId}
-                AND task_id = ${candidate.task_id}
-                AND status = 'running'
-              LIMIT 1
-            `
-              if (running.length !== 1) {
+                SELECT id FROM automation_runs
+                WHERE id = ${automationRunId} AND task_id = ${candidate.task_id} AND status = 'running' LIMIT 1`
+              if (running.length !== 1)
                 return yield* storeError(
                   "claim",
                   "corrupt",
                   "Automation job points to a missing run",
                   candidate.task_id
                 )
-              }
             }
-            const run = yield* sql<{
+            const [runSnapshot] = yield* sql<{
               readonly chat_run_id: string | null
               readonly chat_session_id: string | null
               readonly context_mode: AutomationContextMode
               readonly authority: RunAuthorityState | null
               readonly claim_count: number
-            }>`
-            SELECT attempt.chat_run_id, attempt.chat_session_id, attempt.context_mode,
-              attempt.claim_count,
-              ${runAuthorityState(sql, sql`chat.metadata_json`, sql`chat.run_id`, sql`chat.session_id`)} AS authority
-            FROM automation_runs AS attempt LEFT JOIN chat_runs AS chat ON chat.run_id = attempt.chat_run_id
-            WHERE attempt.id = ${automationRunId} LIMIT 1
-          `
-            const runSnapshot = run[0]
-            if (runSnapshot === undefined) {
+            }>`SELECT attempt.chat_run_id, attempt.chat_session_id, attempt.context_mode, attempt.claim_count,
+                ${runAuthorityState(sql, sql`chat.metadata_json`, sql`chat.run_id`, sql`chat.session_id`)} AS authority
+              FROM automation_runs AS attempt LEFT JOIN chat_runs AS chat ON chat.run_id = attempt.chat_run_id
+              WHERE attempt.id = ${automationRunId} LIMIT 1`
+            if (runSnapshot === undefined)
               return yield* storeError(
                 "claim",
                 "corrupt",
                 "Automation run snapshot is missing",
                 candidate.task_id
               )
-            }
             const handler = work.handler
             if (!isJobHandlerId(handler)) {
               const fenced = yield* loadFenced(
@@ -551,11 +475,6 @@ const makeAutomationJobClaim = ({
               task_id: candidate.task_id,
               status: "starting..."
             })
-            const prompt = yield* claimedPrompt(
-              owner,
-              runSnapshot.context_mode,
-              context.trigger_context
-            )
             leases.push({
               id: String(candidate.id),
               token: `${automationRunId}|${runSnapshot.claim_count}`,
@@ -566,7 +485,12 @@ const makeAutomationJobClaim = ({
                 name: work.name,
                 automationRunId,
                 sessionId,
-                prompt,
+                prompt: yield* claimedPromptOf(
+                  sql,
+                  owner,
+                  runSnapshot.context_mode,
+                  context.trigger_context
+                ),
                 model: work.model,
                 chatKind: work.chatKind,
                 contextMode: runSnapshot.context_mode,
@@ -584,15 +508,9 @@ const makeAutomationJobClaim = ({
           return leases
         })
       )
-      .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof AutomationStoreError
-            ? cause
-            : storeError("claim", "storage", "Could not claim Automation jobs", undefined, cause)
-        )
-      )
+      .pipe(Effect.mapError(preserveAutomationError("claim", "Could not claim Automation jobs")))
   })
-  return { claimEffect, claimedPrompt }
+  return claimEffect
 }
 
 const queueNextDueAt = Effect.fn("SqliteAutomationStore.nextDueAt")(function* (
@@ -600,98 +518,56 @@ const queueNextDueAt = Effect.fn("SqliteAutomationStore.nextDueAt")(function* (
   now: number
 ) {
   const at = iso(now)
-  const rows = yield* writer
+  const [row] = yield* writer
     .run(
-      writer.sql<{ readonly due: string | null }>`
-        SELECT MIN(due) AS due FROM (
-          SELECT next_attempt_at AS due FROM automation_event_queue
-          WHERE claimed_at IS NULL AND next_attempt_at > ${at}
-          UNION ALL
-          SELECT lease_expires_at FROM automation_event_queue
-          WHERE claimed_at IS NOT NULL AND lease_expires_at > ${at}
-          UNION ALL
-          SELECT next_run_at FROM scheduled_tasks
-          WHERE purpose IN ('user_automation', 'system') AND enabled = 1 AND next_run_at > ${at}
-          UNION ALL
-          SELECT next_attempt_at FROM space_tasks
-          WHERE ${taskUnfinishedSql()} AND next_attempt_at > ${at}
-        )
-      `
+      writer.sql<{ readonly due: string | null }>`SELECT MIN(due) AS due FROM (
+        SELECT next_attempt_at AS due FROM automation_event_queue WHERE claimed_at IS NULL AND next_attempt_at > ${at}
+        UNION ALL SELECT lease_expires_at FROM automation_event_queue WHERE claimed_at IS NOT NULL AND lease_expires_at > ${at}
+        UNION ALL SELECT next_run_at FROM scheduled_tasks WHERE purpose IN ('user_automation', 'system') AND enabled = 1 AND next_run_at > ${at}
+        UNION ALL SELECT next_attempt_at FROM space_tasks WHERE ${taskUnfinishedSql()} AND next_attempt_at > ${at})`
     )
-    .pipe(
-      Effect.mapError((cause) =>
-        storeError(
-          "claim",
-          "storage",
-          "Could not read the next due Automation job",
-          undefined,
-          cause
-        )
-      )
-    )
-  const due = rows[0]?.due
-  if (due === null || due === undefined) return undefined
+    .pipe(Effect.mapError(automationStorage("claim", "Could not read the next due Automation job")))
+  const due = row?.due
+  if (due == null) return undefined
   const dueMs = Date.parse(due)
   return Number.isFinite(dueMs) ? dueMs : undefined
 })
 
-export const makeAutomationJobs = ({
-  writer,
-  sessionEvents,
-  rules,
-  diagnostics
-}: SettlementDeps): AutomationQueue["Service"]["jobs"] => {
+export const makeAutomationJobs = (deps: SettlementDeps): AutomationQueue["Service"]["jobs"] => {
+  const { writer, sessionEvents, rules } = deps
   const sql = writer.sql
   const { loadFenced, settleFenced } = makeFencedOccurrences({ writer, sessionEvents, rules })
-  const { completeEffect, failEffect, releaseEffect } = makeAutomationJobSettlement({
-    writer,
-    sessionEvents,
-    rules,
-    diagnostics
-  })
-
-  const { claimEffect, claimedPrompt } = makeAutomationJobClaim({
+  const { completeEffect, failEffect, releaseEffect } = makeAutomationJobSettlement(deps)
+  const claimEffect = makeAutomationJobClaim({
     writer,
     sessionEvents,
     rules,
     loadFenced,
     settleFenced
   })
+
   const recoverExpiredEffect = Effect.fn("SqliteAutomationStore.recoverExpired")(function* () {
     return yield* writer
       .transact(
         Effect.gen(function* () {
           const released = yield* sql<{ readonly id: number }>`
-        UPDATE automation_event_queue
-        SET claimed_at = NULL, hold_started_at = NULL, lease_expires_at = NULL
-        WHERE claimed_at IS NOT NULL
-          AND task_id IN (
-            SELECT task.task_id FROM scheduled_tasks AS task
-            WHERE task.purpose IN ('user_automation', 'system')
-              AND ${jobHeldSince(sql, "task")} IS NULL
-          )
-        RETURNING id
-      `
+            UPDATE automation_event_queue
+            SET claimed_at = NULL, hold_started_at = NULL, lease_expires_at = NULL
+            WHERE claimed_at IS NOT NULL
+              AND task_id IN (SELECT task.task_id FROM scheduled_tasks AS task
+                WHERE task.purpose IN ('user_automation', 'system') AND ${jobHeldSince(sql, "task")} IS NULL)
+            RETURNING id`
           const cleared = yield* sql<{ readonly task_id: string }>`
-        UPDATE scheduled_tasks
-        SET job_held_since = NULL
-        WHERE ${jobHeldSince(sql, "scheduled_tasks")} IS NOT NULL
-          AND purpose IN ('user_automation', 'system')
-          AND NOT EXISTS (
-            SELECT 1 FROM automation_event_queue AS queue
-            WHERE queue.task_id = scheduled_tasks.task_id
-              AND queue.claimed_at IS NOT NULL
-          )
-        RETURNING task_id
-      `
+            UPDATE scheduled_tasks SET job_held_since = NULL
+            WHERE ${jobHeldSince(sql, "scheduled_tasks")} IS NOT NULL
+              AND purpose IN ('user_automation', 'system')
+              AND NOT EXISTS (SELECT 1 FROM automation_event_queue AS queue
+                WHERE queue.task_id = scheduled_tasks.task_id AND queue.claimed_at IS NOT NULL)
+            RETURNING task_id`
           return released.length + cleared.length
         })
       )
-      .pipe(
-        Effect.mapError((cause) =>
-          storeError("recover", "storage", "Could not recover Automation jobs", undefined, cause)
-        )
-      )
+      .pipe(Effect.mapError(automationStorage("recover", "Could not recover Automation jobs")))
   })
 
   const renewEffect = Effect.fn("SqliteAutomationStore.renew")(function* (input: JobRenewInput) {
@@ -701,24 +577,17 @@ export const makeAutomationJobs = ({
         Effect.gen(function* () {
           const now = Math.max(input.now, yield* Clock.currentTimeMillis)
           const renewed = yield* sql<{ readonly id: number }>`
-      UPDATE automation_event_queue
-      SET claimed_at = MAX(claimed_at, ${iso(now)}),
-          lease_expires_at = MAX(lease_expires_at, ${iso(now + input.leaseDurationMs)})
-      WHERE id = ${parsed.queueId} AND lease_expires_at > ${iso(now)}
-        AND claimed_at IS NOT NULL
-        AND EXISTS (
-          SELECT 1 FROM automation_runs
-          WHERE id = ${parsed.runId} AND claim_count = ${parsed.claimAttempt}
-            AND status = 'running' AND task_id = automation_event_queue.task_id
-        )
-        AND json_extract(context, '$.automation_run_id') = ${parsed.runId}
-      RETURNING id
-    `.pipe(
-            Effect.mapError((cause) =>
-              storeError("renew", "storage", "Could not renew Automation job", undefined, cause)
-            )
-          )
-          const rows =
+            UPDATE automation_event_queue
+            SET claimed_at = MAX(claimed_at, ${iso(now)}),
+                lease_expires_at = MAX(lease_expires_at, ${iso(now + input.leaseDurationMs)})
+            WHERE id = ${parsed.queueId} AND lease_expires_at > ${iso(now)}
+              AND claimed_at IS NOT NULL
+              AND EXISTS (SELECT 1 FROM automation_runs
+                WHERE id = ${parsed.runId} AND claim_count = ${parsed.claimAttempt}
+                  AND status = 'running' AND task_id = automation_event_queue.task_id)
+              AND json_extract(context, '$.automation_run_id') = ${parsed.runId}
+            RETURNING id`
+          const [row] =
             renewed.length === 0
               ? []
               : yield* sql<
@@ -728,66 +597,37 @@ export const makeAutomationJobs = ({
                       readonly admitted_session_id: string | null
                       readonly bound: string
                     }
-                >`
-      SELECT ${queueColumns(sql)}, ${ownerJson(sql)} AS owner,
-             attempt.chat_session_id AS admitted_session_id,
-             ${boundAttemptJson(sql, "attempt")} AS bound
-      FROM automation_event_queue AS queue
-      ${ownerJoin(sql)}
-      JOIN automation_runs AS attempt ON attempt.id = ${parsed.runId}
-      WHERE queue.id = ${parsed.queueId}
-    `.pipe(
-                  Effect.mapError((cause) =>
-                    storeError(
-                      "renew",
-                      "storage",
-                      "Could not read renewed Automation job",
-                      undefined,
-                      cause
-                    )
-                  )
-                )
-          const row = rows[0]
+                >`SELECT ${queueColumns(sql)}, ${ownerJson(sql)} AS owner,
+                         attempt.chat_session_id AS admitted_session_id,
+                         ${boundAttemptJson(sql, "attempt")} AS bound
+                  FROM automation_event_queue AS queue ${ownerJoin(sql)}
+                  JOIN automation_runs AS attempt ON attempt.id = ${parsed.runId}
+                  WHERE queue.id = ${parsed.queueId}`
           const owner = row === undefined ? undefined : yield* decodeOwner(row, "renew")
           if (
             row === undefined ||
             owner === undefined ||
             row.claimed_at === null ||
             row.lease_expires_at === null
-          ) {
+          )
             throw new JobLeaseLostError(input.id)
-          }
           const bound = yield* decodeOwnedAttempt(row, owner, "renew")
           const work = claimedWork(owner)
           const sessionId =
             owner.kind === JOB_SUBJECT_KIND.task ? row.admitted_session_id : work.chatId
           if (sessionId === null && work.handler === null) throw new JobLeaseLostError(input.id)
           const context = yield* decodeQueueContext(row, "renew")
-          const run = yield* sql<{
+          const [run] = yield* sql<{
             readonly chat_run_id: string | null
             readonly chat_session_id: string | null
             readonly context_mode: AutomationContextMode
             readonly authority: RunAuthorityState | null
-          }>`
-      SELECT attempt.chat_run_id, attempt.chat_session_id, attempt.context_mode,
-        ${runAuthorityState(sql, sql`chat.metadata_json`, sql`chat.run_id`, sql`chat.session_id`)} AS authority
-      FROM automation_runs AS attempt LEFT JOIN chat_runs AS chat ON chat.run_id = attempt.chat_run_id
-      WHERE attempt.id = ${parsed.runId} AND attempt.status = 'running'
-        AND attempt.claim_count = ${parsed.claimAttempt}
-      LIMIT 1
-    `.pipe(
-            Effect.mapError((cause) =>
-              storeError(
-                "renew",
-                "storage",
-                "Could not read renewed Automation job",
-                row.task_id,
-                cause
-              )
-            )
-          )
-          if (run[0] === undefined) throw new JobLeaseLostError(input.id)
-          const prompt = yield* claimedPrompt(owner, run[0].context_mode, context.trigger_context)
+          }>`SELECT attempt.chat_run_id, attempt.chat_session_id, attempt.context_mode,
+              ${runAuthorityState(sql, sql`chat.metadata_json`, sql`chat.run_id`, sql`chat.session_id`)} AS authority
+            FROM automation_runs AS attempt LEFT JOIN chat_runs AS chat ON chat.run_id = attempt.chat_run_id
+            WHERE attempt.id = ${parsed.runId} AND attempt.status = 'running'
+              AND attempt.claim_count = ${parsed.claimAttempt} LIMIT 1`
+          if (run === undefined) throw new JobLeaseLostError(input.id)
           return {
             id: input.id,
             token: input.token,
@@ -798,11 +638,11 @@ export const makeAutomationJobs = ({
               name: work.name,
               automationRunId: parsed.runId,
               sessionId,
-              prompt,
+              prompt: yield* claimedPromptOf(sql, owner, run.context_mode, context.trigger_context),
               model: work.model,
               chatKind: work.chatKind,
-              contextMode: run[0].context_mode,
-              chatRun: yield* readJobChatRun(run[0], "renew", row.task_id),
+              contextMode: run.context_mode,
+              chatRun: yield* readJobChatRun(run, "renew", row.task_id),
               occurrence: row.source,
               ...(context.scheduled_for === null ? {} : { scheduledFor: context.scheduled_for }),
               triggeringChange: context.triggering_change ?? null,
@@ -814,16 +654,10 @@ export const makeAutomationJobs = ({
           } satisfies ClaimedAutomationJobLease
         })
       )
-      .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof AutomationStoreError
-            ? cause
-            : storeError("renew", "storage", "Could not renew Automation job", undefined, cause)
-        )
-      )
+      .pipe(Effect.mapError(preserveAutomationError("renew", "Could not renew Automation job")))
   })
 
-  const jobs = {
+  return {
     recoverExpired: (_now: number) => Effect.runPromise(recoverExpiredEffect()),
     claim: (input: JobClaimInput) => Effect.runPromise(claimEffect(input)),
     renew: (input: JobRenewInput) => Effect.runPromise(renewEffect(input)),
@@ -833,6 +667,4 @@ export const makeAutomationJobs = ({
     release: (input: JobReleaseInput) => Effect.runPromise(releaseEffect(input)),
     nextDueAt: (now: number) => Effect.runPromise(queueNextDueAt(writer, now))
   }
-
-  return jobs
 }

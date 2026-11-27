@@ -49,7 +49,7 @@ import { makeInboxStore } from "./inbox.js"
 import { makeToolStores } from "./tools.js"
 import { ApprovalPolicyStore } from "../permissions/approval-policy.js"
 import { DeferredToolCalls } from "../tools/deferred.js"
-import { makeDeferredToolCalls } from "./deferred-tool-calls.js"
+import { makeDeferredToolCalls } from "./tool-approval-resolve.js"
 import { PermissionRules } from "../permissions/rules.js"
 import { makeCapabilityOfferStore, makePermissionRules } from "./permission-rules.js"
 import { PersistenceWriteQueue } from "../write-queue.js"
@@ -120,11 +120,7 @@ import { makeWriter, READER_CONNECTIONS, type PersistenceDeps } from "./deps.js"
 import { installCapture } from "./tells/capture.js"
 import { makeTellAtCommit } from "./tells/tell.js"
 import type { UnitOfWork } from "../unit-of-work.js"
-import {
-  fillTranscriptSearch,
-  initializeSearchIndex,
-  keepTranscriptSearchCurrent
-} from "./search.js"
+import { initializeSearchIndex } from "./search.js"
 import { sqliteWriterLayer } from "./writer-client.js"
 import { makeSqliteThreadClient } from "@arden-hq/sqlite-thread"
 import { ManagedOutputLifecycleStore } from "../managed-output/lifecycle-store.js"
@@ -193,8 +189,8 @@ const persistencePorts = (built: BuiltStores) => {
           Effect.andThen(trimJournals({ ...deps, policy: storagePolicy })),
           Effect.asVoid
         ),
-        fillSearchIndex: fillTranscriptSearch(deps.writer),
-        keepSearchIndexCurrent: keepTranscriptSearchCurrent(deps.writer),
+        fillSearchIndex: Effect.void,
+        keepSearchIndexCurrent: Effect.void,
         snapshot: deps.writer.snapshot,
         consistentRead: writes.runInteractive,
         drain: writes.flush

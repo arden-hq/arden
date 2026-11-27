@@ -19,6 +19,7 @@ import { sha256Hex } from "@arden-hq/std/hash"
 import type { Backfill } from "./backfills/backfill.js"
 import type { PersistenceDeps } from "./deps.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
+import type { UnitOfWork } from "../unit-of-work.js"
 import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 import {
   MAX_SCRIPT_RESULT_ATTEMPTS,
@@ -67,31 +68,23 @@ export const NESTED_RETRY = { reuse: "reuse", rerun: "rerun", refuse: "refuse" }
 type NestedRetry = (typeof NESTED_RETRY)[keyof typeof NESTED_RETRY]
 
 export const callEffect = (change: CallChange): WorkflowEffectDisposition => {
-  switch (change) {
-    case CALL_CHANGE.none:
-    case CALL_CHANGE.arden:
-      return "none"
-    case CALL_CHANGE.applied:
-      return "applied"
-    case CALL_CHANGE.uncertain:
-      return "unknown"
-  }
+  if (change === CALL_CHANGE.applied) return "applied"
+  return change === CALL_CHANGE.uncertain ? "unknown" : "none"
 }
 
 export const mergeEffectDisposition = (
-  current: WorkflowEffectDisposition,
-  next: WorkflowEffectDisposition
+  a: WorkflowEffectDisposition,
+  b: WorkflowEffectDisposition
 ): WorkflowEffectDisposition => {
-  if (current === WORKFLOW_EFFECT.applied || next === WORKFLOW_EFFECT.applied) return "applied"
-  if (current === WORKFLOW_EFFECT.unknown || next === WORKFLOW_EFFECT.unknown) return "unknown"
-  if (current === WORKFLOW_EFFECT.no_op || next === WORKFLOW_EFFECT.no_op) return "no_op"
+  if (a === WORKFLOW_EFFECT.applied || b === WORKFLOW_EFFECT.applied) return "applied"
+  if (a === WORKFLOW_EFFECT.unknown || b === WORKFLOW_EFFECT.unknown) return "unknown"
+  if (a === WORKFLOW_EFFECT.no_op || b === WORKFLOW_EFFECT.no_op) return "no_op"
   return "none"
 }
 
 type UnsafeEffect = "applied" | "unknown"
-
-const isUnsafeEffect = (effect: WorkflowEffectDisposition): effect is UnsafeEffect =>
-  effect === WORKFLOW_EFFECT.applied || effect === WORKFLOW_EFFECT.unknown
+const isUnsafeEffect = (e: WorkflowEffectDisposition): e is UnsafeEffect =>
+  e === WORKFLOW_EFFECT.applied || e === WORKFLOW_EFFECT.unknown
 
 export interface ScriptChildId {
   readonly key: string
@@ -111,7 +104,7 @@ export const SCRIPT_CHILD_RUN = {
 } as const
 
 type ScriptChildRun =
-  | { readonly status: typeof SCRIPT_CHILD_RUN.active }
+  | { readonly status: typeof SCRIPT_CHILD_RUN.active | typeof SCRIPT_CHILD_RUN.missing }
   | { readonly status: typeof SCRIPT_CHILD_RUN.completed; readonly text: string | undefined }
   | {
       readonly status:
@@ -119,7 +112,6 @@ type ScriptChildRun =
         | typeof SCRIPT_CHILD_RUN.interrupted
         | typeof SCRIPT_CHILD_RUN.cancelled
     }
-  | { readonly status: typeof SCRIPT_CHILD_RUN.missing }
 
 export const scriptChildRun = (
   runStatus: string | undefined,
@@ -129,8 +121,7 @@ export const scriptChildRun = (
   if (runStatus === RUN_STATUS.completed) return { status: "completed", text }
   if (runStatus === RUN_STATUS.interrupted || runStatus === RUN_STATUS.cancelled)
     return { status: runStatus }
-  if (isActiveRunStatus(runStatus)) return { status: "active" }
-  return { status: "failed" }
+  return { status: isActiveRunStatus(runStatus) ? "active" : "failed" }
 }
 
 export interface ScriptChild {
@@ -172,24 +163,16 @@ export const agentReuseDecision = (
     const verdict = check(child.run.text)
     if (verdict.valid) return { kind: "reuse", toolCallId: child.toolCallId, value: verdict.value }
   }
-  const unsafe = children.flatMap((child) =>
-    isUnsafeEffect(child.effect) ? [{ toolCallId: child.toolCallId, effect: child.effect }] : []
-  )[0]
-  if (unsafe !== undefined) return { kind: "refuse", ...unsafe }
-  if (children.length === 0) return { kind: "launch", because: "first" }
-  const outputMissing = children.some(
-    (child) => child.run.status === SCRIPT_CHILD_RUN.completed && child.run.text === undefined
+  const unsafe = children.find((c): c is ScriptChild & { readonly effect: UnsafeEffect } =>
+    isUnsafeEffect(c.effect)
   )
-  return { kind: "launch", because: outputMissing ? "output_missing" : "retry" }
-}
-
-const agentRetryEffect = (children: ReadonlyArray<ScriptChild>) => {
-  const latest = new Map<string, ScriptChild>()
-  for (const child of children) latest.set(child.id.key, child)
-  return children.reduce<WorkflowEffectDisposition>((effect, child) => {
-    const reused = latest.get(child.id.key)?.run.status === SCRIPT_CHILD_RUN.completed
-    return reused ? effect : mergeEffectDisposition(effect, child.effect)
-  }, "none")
+  if (unsafe !== undefined)
+    return { kind: "refuse", toolCallId: unsafe.toolCallId, effect: unsafe.effect }
+  if (children.length === 0) return { kind: "launch", because: "first" }
+  const missing = children.some(
+    (c) => c.run.status === SCRIPT_CHILD_RUN.completed && c.run.text === undefined
+  )
+  return { kind: "launch", because: missing ? "output_missing" : "retry" }
 }
 
 export interface NestedCall {
@@ -240,7 +223,14 @@ export const retryVerdict = (input: {
   readonly children: ReadonlyArray<ScriptChild>
   readonly nested: ReadonlyArray<NestedCall & NestedRun & { readonly toolCallId: string }>
 }): RetryVerdict => {
-  const agents = agentRetryEffect(input.children)
+  const latestChild = new Map(input.children.map((c) => [c.id.key, c]))
+  const agents = input.children.reduce<WorkflowEffectDisposition>(
+    (eff, c) =>
+      latestChild.get(c.id.key)?.run.status === SCRIPT_CHILD_RUN.completed
+        ? eff
+        : mergeEffectDisposition(eff, c.effect),
+    "none"
+  )
   if (isUnsafeEffect(agents)) return { kind: RETRY_VERDICT.refuse, effect: agents }
   const refused = latestNestedRuns(input.nested).find(
     (call) => nestedRetryDecision(call) === NESTED_RETRY.refuse
@@ -253,208 +243,125 @@ export const retryVerdict = (input: {
   }
 }
 
-interface ScriptResultInput {
-  readonly workflowRef: string
-  readonly attempt: number
-  readonly sessionId: string
-  readonly sessionRef: string
-  readonly originRunId: string
-  readonly status: ScriptResultPayload["status"]
-  readonly value: Schema.Json
-  readonly error: WorkflowError | null
-  readonly sourceRefs: ReadonlyArray<WorkflowSourceRef>
-}
-
-interface ScriptResultRow {
-  readonly deliveryId: string
-  readonly body: string
-  readonly payload: ScriptResultPayload
-  readonly inboxKey: string
-}
-
-const scriptResultRow = (input: ScriptResultInput): ScriptResultRow => ({
-  deliveryId: scriptResultDeliveryId(input),
-  body: scriptResultText(input),
-  payload: {
-    kind: "script_result",
-    sessionId: input.sessionId,
-    sessionRef: input.sessionRef,
-    originRunId: input.originRunId,
-    workflowRef: input.workflowRef,
-    attempt: input.attempt,
-    status: input.status,
-    preview: input.error?.preview.kind === WORKFLOW_PREVIEW.line ? input.error.preview.text : null,
-    sourceRefs: boundedSourceRefs(input.sourceRefs)
-  },
-  inboxKey: `failure:workflow:${input.workflowRef}:${input.attempt}`
-})
-
 const scriptResultDeliveryId = (script: {
   readonly workflowRef: string
   readonly attempt: number
-}): string => sha256Hex(`script-result:${script.workflowRef}:${script.attempt}`)
+}) => sha256Hex(`script-result:${script.workflowRef}:${script.attempt}`)
 
-const MAX_ERROR_LENGTH = 2_000
-
-const scriptResultsStorage = (message: string) => (cause: unknown) =>
-  new ScriptResultError({ reason: "storage", message, cause })
-
-const insertScriptResult = Effect.fn("ScriptResults.insert")(function* (
-  sql: SqlClient.SqlClient,
-  input: ScriptResultInput
-) {
-  const row = scriptResultRow(input)
-  const now = DateTime.formatIso(yield* DateTime.now)
-  yield* sql`INSERT INTO automation_deliveries (
-      delivery_id, task_id, delivered_at, subject, body, payload, status, created_at, destinations
-    ) VALUES (
-      ${row.deliveryId}, NULL, NULL, 'Script result', ${row.body}, ${JSON.stringify(row.payload)},
-      'pending', ${now}, '[]'
-    ) ON CONFLICT(delivery_id) DO NOTHING`
-  yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.scriptResults)
-})
-
-interface PendingRow {
-  readonly delivery_id: string
-  readonly body: string
-  readonly payload: string
-}
+const resultErr = (reason: ScriptResultError["reason"], message: string) => (cause: unknown) =>
+  new ScriptResultError({ reason, message, cause })
 
 export const makeScriptResults = ({
   writer
 }: Pick<PersistenceDeps, "writer">): ScriptResults["Service"] => {
   const sql = writer.sql
-  const pending = Effect.fn("ScriptResults.pending")(function* (limit: number) {
-    const now = DateTime.formatIso(yield* DateTime.now)
-    const rows = yield* sql<PendingRow>`
-      SELECT delivery.delivery_id, delivery.body, delivery.payload
-      FROM automation_deliveries AS delivery
-      JOIN sessions AS session
-        ON session.session_id = json_extract(delivery.payload, '$.sessionId')
-      WHERE delivery.status = 'pending'
-        AND json_extract(delivery.payload, '$.kind') = 'script_result'
-        AND delivery.attempt_count < ${MAX_SCRIPT_RESULT_ATTEMPTS}
-        AND (delivery.next_attempt_at IS NULL OR delivery.next_attempt_at <= ${now})
-      ORDER BY delivery.created_at, delivery.delivery_id
-      LIMIT ${limit}
-    `.pipe(Effect.mapError(scriptResultsStorage("Could not load pending script results")))
-    return yield* Effect.forEach(rows, (row) =>
-      decodeJson(ScriptResultPayloadSchema, row.payload).pipe(
-        Effect.map((payload): ScriptResultDelivery => ({
-          deliveryId: row.delivery_id,
-          body: row.body,
-          payload
-        })),
-        Effect.mapError(
-          (cause) =>
-            new ScriptResultError({
-              reason: "corrupt",
-              message: "Stored script result is corrupt",
-              cause
-            })
+  return ScriptResults.of({
+    pending: Effect.fn("ScriptResults.pending")(function* (limit: number) {
+      const now = DateTime.formatIso(yield* DateTime.now)
+      const rows = yield* sql<{
+        readonly delivery_id: string
+        readonly body: string
+        readonly payload: string
+      }>`SELECT delivery.delivery_id, delivery.body, delivery.payload
+        FROM automation_deliveries AS delivery
+        JOIN sessions AS session ON session.session_id = json_extract(delivery.payload, '$.sessionId')
+        WHERE delivery.status = 'pending' AND json_extract(delivery.payload, '$.kind') = 'script_result'
+          AND delivery.attempt_count < ${MAX_SCRIPT_RESULT_ATTEMPTS}
+          AND (delivery.next_attempt_at IS NULL OR delivery.next_attempt_at <= ${now})
+        ORDER BY delivery.created_at, delivery.delivery_id LIMIT ${limit}`.pipe(
+        Effect.mapError(resultErr("storage", "Could not load pending script results"))
+      )
+      return yield* Effect.forEach(rows, (row) =>
+        decodeJson(ScriptResultPayloadSchema, row.payload).pipe(
+          Effect.map((payload): ScriptResultDelivery => ({
+            deliveryId: row.delivery_id,
+            body: row.body,
+            payload
+          })),
+          Effect.mapError(resultErr("corrupt", "Stored script result is corrupt"))
         )
       )
-    )
-  })
-
-  const admitted = Effect.fn("ScriptResults.admitted")(function* (delivery: ScriptResultDelivery) {
-    const identity = {
-      workflowRef: delivery.payload.workflowRef,
-      attempt: delivery.payload.attempt
-    }
-    const clientId = workflowDeliveryClientId(identity)
-    const rows = yield* sql<{ readonly message_json: string | null }>`
-      SELECT ${keyMessageJson(sql, "receipt")} AS message_json
-      FROM chat_idempotency_keys AS receipt
-      WHERE session_id = ${delivery.payload.sessionId} AND client_id = ${clientId}
-      LIMIT 1
-    `.pipe(Effect.mapError(scriptResultsStorage("Could not inspect script result admission")))
-    const json = rows[0]?.message_json
-    if (json === undefined || json === null) return false
-    const message = yield* decodeJson(StoredMessageEnvelopeSchema, json).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ScriptResultError({
-            reason: "corrupt",
-            message: "Stored script result admission is corrupt",
-            cause
+    }),
+    admitted: Effect.fn("ScriptResults.admitted")(function* (delivery: ScriptResultDelivery) {
+      const id = { workflowRef: delivery.payload.workflowRef, attempt: delivery.payload.attempt }
+      const clientId = workflowDeliveryClientId(id)
+      const [row] = yield* sql<{ readonly message_json: string | null }>`
+        SELECT ${keyMessageJson(sql, "receipt")} AS message_json
+        FROM chat_idempotency_keys AS receipt
+        WHERE session_id = ${delivery.payload.sessionId} AND client_id = ${clientId} LIMIT 1`.pipe(
+        Effect.mapError(resultErr("storage", "Could not inspect script result admission"))
+      )
+      if (row?.message_json == null) return false
+      const msg = yield* decodeJson(StoredMessageEnvelopeSchema, row.message_json).pipe(
+        Effect.mapError(resultErr("corrupt", "Stored script result admission is corrupt"))
+      )
+      const stamped = msg.workflow_delivery
+      return (
+        typeof stamped === "object" &&
+        stamped !== null &&
+        !Array.isArray(stamped) &&
+        msg.role === ROLE.interaction &&
+        msg.message_id === clientId &&
+        msg.client_id === clientId &&
+        "workflow_ref" in stamped &&
+        stamped.workflow_ref === id.workflowRef &&
+        "attempt" in stamped &&
+        stamped.attempt === id.attempt
+      )
+    }),
+    markDelivered: Effect.fn("ScriptResults.markDelivered")(
+      function* (deliveryId: string) {
+        const now = DateTime.formatIso(yield* DateTime.now)
+        yield* writer.run(
+          sql`UPDATE automation_deliveries SET status = 'delivered', delivered_at = ${now}
+            WHERE delivery_id = ${deliveryId} AND status = 'pending'`
+        )
+      },
+      Effect.mapError(resultErr("storage", "Could not mark a script result delivered"))
+    ),
+    text: (script) =>
+      sql<{ readonly body: string }>`
+        SELECT body FROM automation_deliveries WHERE delivery_id = ${scriptResultDeliveryId(script)}`.pipe(
+        Effect.map((rows) => rows[0]?.body),
+        Effect.mapError(resultErr("storage", "Could not read a script result"))
+      ),
+    defer: Effect.fn("ScriptResults.defer")(
+      function* (input: {
+        readonly deliveryId: string
+        readonly error: string
+        readonly permanent?: boolean
+      }) {
+        return yield* writer.transact(
+          Effect.gen(function* () {
+            const now = DateTime.formatIso(yield* DateTime.now)
+            const [row] = yield* sql<{ readonly attempt_count: number }>`
+              SELECT attempt_count FROM automation_deliveries
+              WHERE delivery_id = ${input.deliveryId} AND status = 'pending'`
+            const next = (row?.attempt_count ?? 0) + 1
+            const decision = nextOutboxRetry(
+              Date.parse(now),
+              input.permanent === true ? Math.max(next, MAX_SCRIPT_RESULT_ATTEMPTS) : next,
+              MAX_SCRIPT_RESULT_ATTEMPTS
+            )
+            const deferral: ScriptResultDeferral =
+              decision.kind === OUTBOX_RETRY_DECISION.deadLetter
+                ? { kind: SCRIPT_DELIVERY_DEFERRAL.abandoned, attempts: decision.attempt }
+                : {
+                    kind: SCRIPT_DELIVERY_DEFERRAL.retrying,
+                    attempts: decision.attempt,
+                    nextAttemptAt: decision.nextAttemptAt
+                  }
+            yield* sql`UPDATE automation_deliveries SET attempt_count = ${deferral.attempts},
+                next_attempt_at = ${deferral.kind === SCRIPT_DELIVERY_DEFERRAL.retrying ? deferral.nextAttemptAt : null},
+                last_error = ${input.error.slice(0, 2_000)}
+              WHERE delivery_id = ${input.deliveryId} AND status = 'pending'`
+            return deferral
           })
-      )
-    )
-    const stamped = message.workflow_delivery
-    if (typeof stamped !== "object" || stamped === null || Array.isArray(stamped)) return false
-    return (
-      message.role === ROLE.interaction &&
-      message.message_id === clientId &&
-      message.client_id === clientId &&
-      "workflow_ref" in stamped &&
-      stamped.workflow_ref === identity.workflowRef &&
-      "attempt" in stamped &&
-      stamped.attempt === identity.attempt
+        )
+      },
+      Effect.mapError(resultErr("storage", "Could not record a failed script result delivery"))
     )
   })
-
-  const markDelivered = Effect.fn("ScriptResults.markDelivered")(function* (deliveryId: string) {
-    const now = DateTime.formatIso(yield* DateTime.now)
-    yield* writer
-      .run(
-        sql`UPDATE automation_deliveries SET status = 'delivered', delivered_at = ${now}
-          WHERE delivery_id = ${deliveryId} AND status = 'pending'`
-      )
-      .pipe(Effect.mapError(scriptResultsStorage("Could not mark a script result delivered")))
-  })
-
-  const defer = Effect.fn("ScriptResults.defer")(function* (input: {
-    readonly deliveryId: string
-    readonly error: string
-    readonly permanent?: boolean
-  }) {
-    return yield* writer
-      .transact(
-        Effect.gen(function* () {
-          const now = DateTime.formatIso(yield* DateTime.now)
-          const rows = yield* sql<{ readonly attempt_count: number }>`
-            SELECT attempt_count FROM automation_deliveries
-            WHERE delivery_id = ${input.deliveryId} AND status = 'pending'
-          `
-          const nextAttempt = (rows[0]?.attempt_count ?? 0) + 1
-          const decision = nextOutboxRetry(
-            Date.parse(now),
-            input.permanent === true
-              ? Math.max(nextAttempt, MAX_SCRIPT_RESULT_ATTEMPTS)
-              : nextAttempt,
-            MAX_SCRIPT_RESULT_ATTEMPTS
-          )
-          const deferral: ScriptResultDeferral =
-            decision.kind === OUTBOX_RETRY_DECISION.deadLetter
-              ? { kind: SCRIPT_DELIVERY_DEFERRAL.abandoned, attempts: decision.attempt }
-              : {
-                  kind: SCRIPT_DELIVERY_DEFERRAL.retrying,
-                  attempts: decision.attempt,
-                  nextAttemptAt: decision.nextAttemptAt
-                }
-          yield* sql`UPDATE automation_deliveries SET attempt_count = ${deferral.attempts},
-              next_attempt_at = ${deferral.kind === SCRIPT_DELIVERY_DEFERRAL.retrying ? deferral.nextAttemptAt : null},
-              last_error = ${input.error.slice(0, MAX_ERROR_LENGTH)}
-            WHERE delivery_id = ${input.deliveryId} AND status = 'pending'`
-          return deferral
-        })
-      )
-      .pipe(
-        Effect.mapError(scriptResultsStorage("Could not record a failed script result delivery"))
-      )
-  })
-
-  const text: ScriptResults["Service"]["text"] = (script) =>
-    sql<{ readonly body: string }>`
-      SELECT body FROM automation_deliveries
-      WHERE delivery_id = ${scriptResultDeliveryId(script)}
-    `.pipe(
-      Effect.map((rows) => rows[0]?.body),
-      Effect.mapError(scriptResultsStorage("Could not read a script result"))
-    )
-
-  return ScriptResults.of({ pending, admitted, markDelivered, text, defer })
 }
 
 const ProgressSchema = Schema.Struct({
@@ -467,88 +374,75 @@ const ProgressSchema = Schema.Struct({
   tools: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.Json)))
 })
 
-const executions = (records: ReadonlyArray<typeof ProgressSchema.Type>) => {
-  const attempts = new Map<number, ScriptExecution>()
-  for (const record of records) {
-    const attempt = record.detached?.attempt ?? record.attempt ?? 1
-    if (attempt < 1) continue
-    const previous = attempts.get(attempt)?.data
-    attempts.set(attempt, {
-      attempt,
-      data: {
-        kind: "code_mode",
-        phases: record.phases?.length ? record.phases : (previous?.["phases"] ?? []),
-        phase_entries: record.phase_entries?.length
-          ? record.phase_entries
-          : (previous?.["phase_entries"] ?? []),
-        agents: record.agents?.length ? record.agents : (previous?.["agents"] ?? []),
-        tools: record.tools?.length ? record.tools : (previous?.["tools"] ?? [])
-      }
-    })
-  }
-  return [...attempts.values()].sort((a, b) => a.attempt - b.attempt)
-}
-
-export const readScriptExecutions = Effect.fn("ScriptJournal.executions")(function* (
-  sql: SqlClient.SqlClient,
-  origin: ScriptOrigin
-) {
-  const saved = yield* sql<{
-    readonly progress_json: string | null
-  }>`SELECT progress_json FROM code_mode_scripts
-    WHERE origin_run_id = ${origin.originRunId} AND origin_tool_call_id = ${origin.originToolCallId}`.pipe(
-    Effect.mapError(
-      (cause) => new ScriptJournalError({ message: "Could not read script progress", cause })
-    )
-  )
-  const data = saved[0]?.progress_json
-  if (data !== undefined && data !== null) {
-    const decoded = yield* decodeJson(
-      Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Json)),
-      data
-    ).pipe(
-      Effect.mapError(
-        (cause) => new ScriptJournalError({ message: "Stored script progress is corrupt", cause })
+export const readScriptExecutions = Effect.fn("ScriptJournal.executions")(
+  function* (sql: SqlClient.SqlClient, origin: ScriptOrigin) {
+    const [saved] = yield* sql<{ readonly progress_json: string | null }>`
+      SELECT progress_json FROM code_mode_scripts
+      WHERE origin_run_id = ${origin.originRunId} AND origin_tool_call_id = ${origin.originToolCallId}`
+    if (saved?.progress_json != null) {
+      const decoded = yield* decodeJson(
+        Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Json)),
+        saved.progress_json
+      ).pipe(
+        Effect.mapError(
+          (cause) => new ScriptJournalError({ message: "Stored script progress is corrupt", cause })
+        )
       )
-    )
-    return Object.entries(decoded)
-      .map(([attempt, value]) => ({ attempt: Number(attempt), data: value }))
-      .filter((entry) => Number.isSafeInteger(entry.attempt) && entry.attempt > 0)
-      .sort((a, b) => a.attempt - b.attempt)
-  }
-  const rows = yield* sql<{ readonly data: string; readonly omitting_json: string | null }>`
-    SELECT json_extract(result_json, '$.data') AS data,
-      ${sql.literal(OMITTING_ROW_SQL)} AS omitting_json FROM tool_calls
-    WHERE run_id = ${origin.originRunId} AND tool_call_id = ${origin.originToolCallId}
-    UNION ALL
-    SELECT json_extract(data_json, '$.data') AS data, NULL AS omitting_json FROM (
-      SELECT data_json FROM journal_records
-      WHERE stream_id = (SELECT session_id FROM chat_runs WHERE run_id = ${origin.originRunId})
-        AND event_type = 'TOOL_CALL_PROGRESS'
-        AND json_extract(data_json, '$.tool_call_id') = ${origin.originToolCallId}
-        AND ${journalRunIdSql(sql)} = ${origin.originRunId}
-      ORDER BY sequence
-    )
-  `.pipe(
-    Effect.mapError(
-      (cause) => new ScriptJournalError({ message: "Could not read script progress", cause })
-    )
-  )
-  const decoded = yield* Effect.forEach(
-    rows,
-    Effect.fn("ScriptJournal.executionData")(function* (row) {
+      return Object.entries(decoded)
+        .map(([attempt, data]) => ({ attempt: Number(attempt), data }))
+        .filter((e) => Number.isSafeInteger(e.attempt) && e.attempt > 0)
+        .sort((a, b) => a.attempt - b.attempt)
+    }
+    const rows = yield* sql<{ readonly data: string; readonly omitting_json: string | null }>`
+      SELECT json_extract(result_json, '$.data') AS data, ${sql.literal(OMITTING_ROW_SQL)} AS omitting_json
+      FROM tool_calls WHERE run_id = ${origin.originRunId} AND tool_call_id = ${origin.originToolCallId}
+      UNION ALL
+      SELECT json_extract(data_json, '$.data') AS data, NULL AS omitting_json FROM (
+        SELECT data_json FROM journal_records
+        WHERE stream_id = (SELECT session_id FROM chat_runs WHERE run_id = ${origin.originRunId})
+          AND event_type = 'TOOL_CALL_PROGRESS'
+          AND json_extract(data_json, '$.tool_call_id') = ${origin.originToolCallId}
+          AND ${journalRunIdSql(sql)} = ${origin.originRunId}
+        ORDER BY sequence
+      )`
+    const attempts = new Map<number, ScriptExecution>()
+    for (const row of rows) {
       const full =
         row.omitting_json === null
           ? undefined
           : yield* loadFullResult(row.omitting_json).pipe(
               Effect.mapError((cause) => new ScriptJournalError({ message: cause.message, cause }))
             )
-      const data = full === undefined ? row.data : JSON.stringify(full.data)
-      return yield* decodeJson(ProgressSchema, data).pipe(Effect.option)
-    })
+      const parsed = yield* decodeJson(
+        ProgressSchema,
+        full === undefined ? row.data : JSON.stringify(full.data)
+      ).pipe(Effect.option)
+      if (Option.isNone(parsed)) continue
+      const record = parsed.value
+      const attempt = record.detached?.attempt ?? record.attempt ?? 1
+      if (attempt < 1) continue
+      const prev = attempts.get(attempt)?.data
+      attempts.set(attempt, {
+        attempt,
+        data: {
+          kind: "code_mode",
+          phases: record.phases?.length ? record.phases : (prev?.["phases"] ?? []),
+          phase_entries: record.phase_entries?.length
+            ? record.phase_entries
+            : (prev?.["phase_entries"] ?? []),
+          agents: record.agents?.length ? record.agents : (prev?.["agents"] ?? []),
+          tools: record.tools?.length ? record.tools : (prev?.["tools"] ?? [])
+        }
+      })
+    }
+    return [...attempts.values()].sort((a, b) => a.attempt - b.attempt)
+  },
+  Effect.mapError((cause) =>
+    cause instanceof ScriptJournalError
+      ? cause
+      : new ScriptJournalError({ message: "Could not read script progress", cause })
   )
-  return executions(decoded.flatMap((row) => (Option.isSome(row) ? [row.value] : [])))
-})
+)
 
 export const scriptProgressBackfill: Backfill = {
   name: "script_execution_progress",
@@ -559,9 +453,9 @@ export const scriptProgressBackfill: Backfill = {
       readonly script_ref: string
       readonly origin_run_id: string
       readonly origin_tool_call_id: string
-    }>`
-      SELECT script_ref, origin_run_id, origin_tool_call_id FROM code_mode_scripts
-      WHERE script_ref > ${cursor ?? ""} AND progress_json IS NULL ORDER BY script_ref LIMIT ${Math.min(limit, 1)}`
+    }>`SELECT script_ref, origin_run_id, origin_tool_call_id FROM code_mode_scripts
+      WHERE script_ref > ${cursor ?? ""} AND progress_json IS NULL
+      ORDER BY script_ref LIMIT ${Math.min(limit, 1)}`
     let converted = 0
     for (const row of rows) {
       const result = yield* readScriptExecutions(sql, {
@@ -569,20 +463,18 @@ export const scriptProgressBackfill: Backfill = {
         originToolCallId: row.origin_tool_call_id
       }).pipe(Effect.option)
       if (Option.isNone(result)) continue
-      const value = Object.fromEntries(
-        result.value.map((entry) => [String(entry.attempt), entry.data])
-      )
-      yield* sql`UPDATE code_mode_scripts SET progress_json = ${JSON.stringify(value)} WHERE script_ref = ${row.script_ref} AND progress_json IS NULL`
+      const value = Object.fromEntries(result.value.map((e) => [String(e.attempt), e.data]))
+      yield* sql`UPDATE code_mode_scripts SET progress_json = ${JSON.stringify(value)}
+        WHERE script_ref = ${row.script_ref} AND progress_json IS NULL`
       converted += 1
     }
     return { converted, next: rows.at(-1)?.script_ref }
   }),
   remaining: Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    const rows = yield* sql<{
-      readonly count: number
-    }>`SELECT COUNT(*) AS count FROM code_mode_scripts WHERE progress_json IS NULL`
-    return rows[0]?.count ?? 0
+    const [row] = yield* sql<{ readonly count: number }>`
+      SELECT COUNT(*) AS count FROM code_mode_scripts WHERE progress_json IS NULL`
+    return row?.count ?? 0
   })
 }
 
@@ -646,13 +538,6 @@ const selectScripts = (sql: SqlClient.SqlClient) => sql`
 const decodeRecord = Effect.fn("ScriptStore.decode")(function* (row: ScriptRow) {
   const corrupt = (cause: unknown) =>
     storeError("corrupt", "Stored script record is corrupt", row.script_ref, cause)
-  const status = yield* Schema.decodeUnknownEffect(StatusSchema)(row.status).pipe(
-    Effect.mapError(corrupt)
-  )
-  const error =
-    row.error_json === null
-      ? null
-      : yield* decodeJson(WorkflowErrorSchema, row.error_json).pipe(Effect.mapError(corrupt))
   return {
     ref: row.script_ref,
     originSessionRef: row.origin_session_ref,
@@ -660,11 +545,16 @@ const decodeRecord = Effect.fn("ScriptStore.decode")(function* (row: ScriptRow) 
     originRunId: row.origin_run_id,
     originToolCallId: row.origin_tool_call_id,
     profileHash: row.profile_hash,
-    status,
+    status: yield* Schema.decodeUnknownEffect(StatusSchema)(row.status).pipe(
+      Effect.mapError(corrupt)
+    ),
     version: row.version,
     attempt: row.attempt,
     autoRetries: row.auto_retries,
-    error,
+    error:
+      row.error_json === null
+        ? null
+        : yield* decodeJson(WorkflowErrorSchema, row.error_json).pipe(Effect.mapError(corrupt)),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     endedAt: row.ended_at
@@ -678,61 +568,15 @@ export const makeScriptStore = ({
   readonly sessionEvents: Pick<SessionLifecycleEvents["Service"], "appendBlockingWorkInTransaction">
 }): ScriptStore["Service"] => {
   const sql = writer.sql
-
-  const find = Effect.fn("ScriptStore.find")(function* (ref: string) {
-    const rows = yield* sql<ScriptRow>`${selectScripts(sql)} WHERE script.script_ref = ${ref}`
-    const row = rows[0]
-    return row === undefined ? undefined : yield* decodeRecord(row)
-  })
-
+  const tx = <A, E>(msg: string, ref: string, body: Effect.Effect<A, E, UnitOfWork>) =>
+    writer.transact(body).pipe(Effect.mapError(storage(msg, ref)))
   const load = Effect.fn("ScriptStore.load")(function* (ref: string) {
-    const record = yield* find(ref)
-    if (record === undefined) return yield* storeError("not_found", "Script does not exist", ref)
-    return record
+    const [row] = yield* sql<ScriptRow>`${selectScripts(sql)} WHERE script.script_ref = ${ref}`
+    if (row === undefined) return yield* storeError("not_found", "Script does not exist", ref)
+    return yield* decodeRecord(row)
   })
-
-  const announce = (record: ScriptRecord) =>
-    sessionEvents.appendBlockingWorkInTransaction(record.originSessionId)
-
-  const create: ScriptStore["Service"]["create"] = Effect.fn("ScriptStore.create")(
-    function* (input) {
-      return yield* writer
-        .transact(
-          Effect.gen(function* () {
-            const existing = yield* sql<ScriptRow>`${selectScripts(sql)}
-              WHERE script.origin_run_id = ${input.originRunId}
-                AND script.origin_tool_call_id = ${input.originToolCallId}`
-            const prior = existing[0]
-            if (prior !== undefined) {
-              if (prior.script_ref !== input.ref) {
-                return yield* storeError(
-                  "conflict",
-                  "This code_mode call already owns another script",
-                  input.ref
-                )
-              }
-              return yield* decodeRecord(prior)
-            }
-            const now = DateTime.formatIso(yield* DateTime.now)
-            yield* sql`INSERT INTO code_mode_scripts (
-                script_ref, origin_session_ref, origin_run_id, origin_tool_call_id, profile_hash,
-                status, version, attempt, auto_retries, created_at, updated_at, progress_json
-              ) VALUES (
-                ${input.ref}, ${input.originSessionRef}, ${input.originRunId},
-                ${input.originToolCallId}, ${input.profileHash}, 'running', 1, 1, 0, ${now}, ${now}, '{}'
-              )`
-            const record = yield* load(input.ref)
-            yield* announce(record)
-            return record
-          })
-        )
-        .pipe(Effect.mapError(storage("Could not create the script", input.ref)))
-    }
-  )
-
-  const get = (ref: string) =>
-    load(ref).pipe(Effect.mapError(storage("Could not read the script", ref)))
-
+  const announce = (r: ScriptRecord) =>
+    sessionEvents.appendBlockingWorkInTransaction(r.originSessionId)
   const originFenced = sql`EXISTS (SELECT 1 FROM chat_runs AS origin
     WHERE origin.run_id = script.origin_run_id
       AND ${runCancellationRequested(sql, sql`origin.metadata_json`)})`
@@ -743,53 +587,6 @@ export const makeScriptStore = ({
       Effect.mapError(storage("Could not read running scripts")),
       Effect.flatMap((rows) => Effect.forEach(rows, decodeRecord))
     )
-  const running = Effect.fn("ScriptStore.running")(function* () {
-    return yield* runningWhere(false)
-  })
-  const runningOfFencedRuns = Effect.fn("ScriptStore.runningOfFencedRuns")(function* () {
-    return yield* runningWhere(true)
-  })
-
-  const nextAttempt: ScriptStore["Service"]["nextAttempt"] = (input) =>
-    writer
-      .transact(
-        Effect.gen(function* () {
-          const now = DateTime.formatIso(yield* DateTime.now)
-          const updated = yield* sql`UPDATE code_mode_scripts
-            SET attempt = attempt + 1, version = version + 1, updated_at = ${now},
-                auto_retries = auto_retries + ${input.auto ? 1 : 0}
-            WHERE script_ref = ${input.ref} AND status = 'running' AND attempt = ${input.attempt}
-            RETURNING script_ref`
-          if (updated.length === 0) {
-            return yield* storeError("conflict", "The script moved on before its retry", input.ref)
-          }
-          return yield* load(input.ref)
-        })
-      )
-      .pipe(Effect.mapError(storage("Could not start the script's next attempt", input.ref)))
-
-  const retry: ScriptStore["Service"]["retry"] = (input) =>
-    writer
-      .transact(
-        Effect.gen(function* () {
-          const record = yield* load(input.ref)
-          if (record.status === WORKFLOW_STATUS.running) {
-            return yield* storeError("conflict", "A running script cannot be retried", input.ref)
-          }
-          if (record.version !== input.expectedVersion) {
-            return yield* storeError("conflict", "The script changed before the retry", input.ref)
-          }
-          const now = DateTime.formatIso(yield* DateTime.now)
-          yield* sql`UPDATE code_mode_scripts
-            SET status = 'running', attempt = attempt + 1, version = version + 1,
-                auto_retries = 0, error_json = NULL, updated_at = ${now}, ended_at = NULL
-            WHERE script_ref = ${input.ref} AND version = ${input.expectedVersion}`
-          const retried = yield* load(input.ref)
-          yield* announce(retried)
-          return retried
-        })
-      )
-      .pipe(Effect.mapError(storage("Could not retry the script", input.ref)))
 
   const settleIn = Effect.fn("ScriptStore.settleIn")(function* (
     ref: string,
@@ -805,29 +602,105 @@ export const makeScriptStore = ({
       RETURNING script_ref`
     if (updated.length === 0) return undefined
     const record = yield* load(ref)
-    yield* insertScriptResult(sql, {
-      workflowRef: ref,
-      attempt,
+    const payload: ScriptResultPayload = {
+      kind: "script_result",
       sessionId: record.originSessionId,
       sessionRef: record.originSessionRef,
       originRunId: record.originRunId,
+      workflowRef: ref,
+      attempt,
       status: settlement.status,
-      value: settlement.value,
-      error: settlement.error,
-      sourceRefs: settlement.sourceRefs
-    })
+      preview:
+        settlement.error?.preview.kind === WORKFLOW_PREVIEW.line
+          ? settlement.error.preview.text
+          : null,
+      sourceRefs: boundedSourceRefs(settlement.sourceRefs)
+    }
+    const body = scriptResultText({ value: settlement.value, error: settlement.error })
+    yield* sql`INSERT INTO automation_deliveries (
+        delivery_id, task_id, delivered_at, subject, body, payload, status, created_at, destinations
+      ) VALUES (${scriptResultDeliveryId({ workflowRef: ref, attempt })}, NULL, NULL,
+        'Script result', ${body}, ${JSON.stringify(payload)}, 'pending', ${now}, '[]')
+      ON CONFLICT(delivery_id) DO NOTHING`
+    yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.scriptResults)
     yield* announce(record)
     return record
   })
 
-  const settle: ScriptStore["Service"]["settle"] = (input) =>
-    writer
-      .transact(settleIn(input.ref, input.attempt, input.settlement))
-      .pipe(Effect.mapError(storage("Could not settle the script", input.ref)))
-
-  const cancel: ScriptStore["Service"]["cancel"] = (ref) =>
-    writer
-      .transact(
+  return ScriptStore.of({
+    get: (ref) => load(ref).pipe(Effect.mapError(storage("Could not read the script", ref))),
+    running: () => runningWhere(false),
+    runningOfFencedRuns: () => runningWhere(true),
+    settle: (i) =>
+      tx("Could not settle the script", i.ref, settleIn(i.ref, i.attempt, i.settlement)),
+    create: (input) =>
+      tx(
+        "Could not create the script",
+        input.ref,
+        Effect.gen(function* () {
+          const [prior] = yield* sql<ScriptRow>`${selectScripts(sql)}
+            WHERE script.origin_run_id = ${input.originRunId}
+              AND script.origin_tool_call_id = ${input.originToolCallId}`
+          if (prior !== undefined) {
+            if (prior.script_ref !== input.ref)
+              return yield* storeError(
+                "conflict",
+                "This code_mode call already owns another script",
+                input.ref
+              )
+            return yield* decodeRecord(prior)
+          }
+          const now = DateTime.formatIso(yield* DateTime.now)
+          yield* sql`INSERT INTO code_mode_scripts (
+              script_ref, origin_session_ref, origin_run_id, origin_tool_call_id, profile_hash,
+              status, version, attempt, auto_retries, created_at, updated_at, progress_json
+            ) VALUES (${input.ref}, ${input.originSessionRef}, ${input.originRunId},
+              ${input.originToolCallId}, ${input.profileHash}, 'running', 1, 1, 0, ${now}, ${now}, '{}')`
+          const record = yield* load(input.ref)
+          yield* announce(record)
+          return record
+        })
+      ),
+    nextAttempt: (input) =>
+      tx(
+        "Could not start the script's next attempt",
+        input.ref,
+        Effect.gen(function* () {
+          const now = DateTime.formatIso(yield* DateTime.now)
+          const updated = yield* sql`UPDATE code_mode_scripts
+            SET attempt = attempt + 1, version = version + 1, updated_at = ${now},
+                auto_retries = auto_retries + ${input.auto ? 1 : 0}
+            WHERE script_ref = ${input.ref} AND status = 'running' AND attempt = ${input.attempt}
+            RETURNING script_ref`
+          if (updated.length === 0)
+            return yield* storeError("conflict", "The script moved on before its retry", input.ref)
+          return yield* load(input.ref)
+        })
+      ),
+    retry: (input) =>
+      tx(
+        "Could not retry the script",
+        input.ref,
+        Effect.gen(function* () {
+          const record = yield* load(input.ref)
+          if (record.status === WORKFLOW_STATUS.running)
+            return yield* storeError("conflict", "A running script cannot be retried", input.ref)
+          if (record.version !== input.expectedVersion)
+            return yield* storeError("conflict", "The script changed before the retry", input.ref)
+          const now = DateTime.formatIso(yield* DateTime.now)
+          yield* sql`UPDATE code_mode_scripts
+            SET status = 'running', attempt = attempt + 1, version = version + 1,
+                auto_retries = 0, error_json = NULL, updated_at = ${now}, ended_at = NULL
+            WHERE script_ref = ${input.ref} AND version = ${input.expectedVersion}`
+          const retried = yield* load(input.ref)
+          yield* announce(retried)
+          return retried
+        })
+      ),
+    cancel: (ref) =>
+      tx(
+        "Could not cancel the script",
+        ref,
         Effect.gen(function* () {
           const record = yield* load(ref)
           if (record.status !== WORKFLOW_STATUS.running) return record
@@ -846,19 +719,16 @@ export const makeScriptStore = ({
           })
           return cancelled ?? (yield* load(ref))
         })
-      )
-      .pipe(Effect.mapError(storage("Could not cancel the script", ref)))
-
-  const progress: ScriptStore["Service"]["progress"] = (input) =>
-    writer
-      .transact(
+      ),
+    progress: (input) =>
+      tx(
+        "Could not save script progress",
+        input.ref,
         Effect.gen(function* () {
           const record = yield* load(input.ref)
           if (record.attempt !== input.attempt) return
           const prior = yield* readScriptExecutions(sql, record)
-          const snapshots = Object.fromEntries(
-            prior.map((entry) => [String(entry.attempt), entry.data])
-          )
+          const snapshots = Object.fromEntries(prior.map((e) => [String(e.attempt), e.data]))
           const previous = snapshots[String(input.attempt)]
           const data = { ...input.data }
           for (const field of ["phases", "phase_entries", "agents", "tools"]) {
@@ -868,26 +738,13 @@ export const makeScriptStore = ({
               Array.isArray(value) &&
               value.length === 0 &&
               Schema.is(Schema.Array(Schema.Json))(priorValue)
-            ) {
+            )
               data[field] = priorValue
-            }
           }
           snapshots[String(input.attempt)] = data
           yield* sql`UPDATE code_mode_scripts SET progress_json = ${JSON.stringify(snapshots)}
-        WHERE script_ref = ${input.ref} AND attempt = ${input.attempt}`
+            WHERE script_ref = ${input.ref} AND attempt = ${input.attempt}`
         })
       )
-      .pipe(Effect.mapError(storage("Could not save script progress", input.ref)))
-
-  return ScriptStore.of({
-    create,
-    get,
-    running,
-    runningOfFencedRuns,
-    nextAttempt,
-    retry,
-    settle,
-    cancel,
-    progress
   })
 }

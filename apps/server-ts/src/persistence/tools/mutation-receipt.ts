@@ -1,5 +1,4 @@
-import { INVALID_ARGUMENTS_OUTCOME } from "@arden-hq/loop"
-import type { ToolResult } from "@arden-hq/loop"
+import { INVALID_ARGUMENTS_OUTCOME, type ToolResult } from "@arden-hq/loop"
 import {
   CHANGE_ENTRY_HREF_MAX,
   CHANGE_ENTRY_PLACE_MAX,
@@ -9,14 +8,14 @@ import {
 import { Option, Predicate, Schema } from "effect"
 import { ReceiptOutcomeSchema } from "../../execution/tool-effect.js"
 
-const ReceiptIdentifierSchema = Schema.NonEmptyString
-
-const ReceiptTitleSchema = Schema.optionalKey(
-  Schema.NonEmptyString.check(Schema.isMaxLength(CHANGE_ENTRY_TITLE_MAX))
-)
-const ReceiptHrefSchema = Schema.optionalKey(
-  Schema.NonEmptyString.check(Schema.isMaxLength(CHANGE_ENTRY_HREF_MAX))
-)
+const S = Schema
+const Id = S.NonEmptyString
+const NullId = S.NullOr(Id)
+const Opt = S.optionalKey
+const Title = Opt(Id.check(S.isMaxLength(CHANGE_ENTRY_TITLE_MAX)))
+const Href = Opt(Id.check(S.isMaxLength(CHANGE_ENTRY_HREF_MAX)))
+const Domain = ChangeEntrySchema.fields.domain
+const MAX_RES = 20
 
 export const MUTATION_RESOURCE = {
   none: "none",
@@ -26,151 +25,131 @@ export const MUTATION_RESOURCE = {
   file_revision: "file_revision"
 } as const
 
-const FileRevisionReconciliationSchema = Schema.Struct({
-  kind: Schema.Literal(MUTATION_RESOURCE.file_revision),
-  absolute_path: ReceiptIdentifierSchema,
-  before_version: ReceiptIdentifierSchema,
-  after_version: ReceiptIdentifierSchema
-})
-
 type ChangeDomain = (typeof ChangeEntrySchema.Type)["domain"]
-
-const RECEIPT_RESOURCES_MAX = 20
-
-const ReceiptResourceSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("versioned_resource"),
-    resource_ref: ReceiptIdentifierSchema,
-    before_version: ReceiptIdentifierSchema,
-    after_version: ReceiptIdentifierSchema,
-    domain: Schema.optionalKey(ChangeEntrySchema.fields.domain),
-    title: ReceiptTitleSchema,
-    href: ReceiptHrefSchema
+const ReceiptResourceSchema = S.Union([
+  S.Struct({
+    kind: S.Literal("versioned_resource"),
+    resource_ref: Id,
+    before_version: Id,
+    after_version: Id,
+    domain: Opt(Domain),
+    title: Title,
+    href: Href
   }),
-  Schema.Struct({
-    kind: Schema.Literal("target"),
-    resource_ref: ReceiptIdentifierSchema,
-    domain: ChangeEntrySchema.fields.domain,
-    title: ReceiptTitleSchema,
-    href: ReceiptHrefSchema
+  S.Struct({
+    kind: S.Literal("target"),
+    resource_ref: Id,
+    domain: Domain,
+    title: Title,
+    href: Href
   })
 ])
 type ReceiptResource = typeof ReceiptResourceSchema.Type
 
-const MutationReceiptV1Schema = Schema.Struct({
-  version: Schema.Literal(1),
-  operation_id: ReceiptIdentifierSchema,
-  receipt_ref: ReceiptIdentifierSchema,
+const MutationReceiptV1Schema = S.Struct({
+  version: S.Literal(1),
+  operation_id: Id,
+  receipt_ref: Id,
   outcome: ReceiptOutcomeSchema,
-  resource_ref: Schema.NullOr(ReceiptIdentifierSchema),
-  before_version: Schema.NullOr(ReceiptIdentifierSchema),
-  after_version: Schema.NullOr(ReceiptIdentifierSchema),
-  reconcile: Schema.NullOr(FileRevisionReconciliationSchema),
-  resource_kind: Schema.optionalKey(Schema.Literal(MUTATION_RESOURCE.target)),
-  domain: Schema.optionalKey(ChangeEntrySchema.fields.domain),
-  title: ReceiptTitleSchema,
-  href: ReceiptHrefSchema,
-  resources: Schema.optionalKey(
-    Schema.Array(ReceiptResourceSchema).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(RECEIPT_RESOURCES_MAX)
-    )
+  resource_ref: NullId,
+  before_version: NullId,
+  after_version: NullId,
+  reconcile: S.NullOr(
+    S.Struct({
+      kind: S.Literal(MUTATION_RESOURCE.file_revision),
+      absolute_path: Id,
+      before_version: Id,
+      after_version: Id
+    })
   ),
-  resources_omitted: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)))
+  resource_kind: Opt(S.Literal(MUTATION_RESOURCE.target)),
+  domain: Opt(Domain),
+  title: Title,
+  href: Href,
+  resources: Opt(S.Array(ReceiptResourceSchema).check(S.isMinLength(1), S.isMaxLength(MAX_RES))),
+  resources_omitted: Opt(S.Int.check(S.isGreaterThan(0)))
 }).check(
-  Schema.makeFilter((receipt) => {
-    const reconciliation = receipt.reconcile
-    if (receipt.resources !== undefined) {
-      return receipt.resource_ref === null &&
-        receipt.before_version === null &&
-        receipt.after_version === null &&
-        reconciliation === null &&
-        receipt.resource_kind === undefined &&
-        receipt.domain === undefined &&
-        receipt.title === undefined &&
-        receipt.href === undefined
+  S.makeFilter((r) => {
+    const rec = r.reconcile
+    if (r.resources !== undefined) {
+      return [r.resource_ref, r.before_version, r.after_version, rec].every((x) => x === null) &&
+        [r.resource_kind, r.domain, r.title, r.href].every((x) => x === undefined)
         ? undefined
         : "a receipt that lists its resources keeps no single resource"
     }
-    if (receipt.resources_omitted !== undefined) {
+    if (r.resources_omitted !== undefined)
       return "only a receipt that lists its resources counts the ones it left out"
-    }
-    if (receipt.resource_kind === MUTATION_RESOURCE.target) {
-      return receipt.resource_ref !== null &&
-        receipt.before_version === null &&
-        receipt.after_version === null &&
-        reconciliation === null &&
-        receipt.domain !== undefined
+    if (r.resource_kind === MUTATION_RESOURCE.target) {
+      return r.resource_ref !== null &&
+        r.before_version === null &&
+        r.after_version === null &&
+        rec === null &&
+        r.domain !== undefined
         ? undefined
         : "a target receipt names its resource and domain and keeps no versions"
     }
-    if (reconciliation === null) {
-      const versions = [receipt.resource_ref, receipt.before_version, receipt.after_version]
-      return versions.every((version) => version === null) ||
-        versions.every((version) => version !== null)
+    if (rec === null) {
+      const v = [r.resource_ref, r.before_version, r.after_version]
+      return v.every((x) => x === null) || v.every((x) => x !== null)
         ? undefined
         : "resource and version fields must be all present or all absent"
     }
-    if (
-      receipt.resource_ref !== `file:${reconciliation.absolute_path}` ||
-      receipt.before_version !== reconciliation.before_version ||
-      receipt.after_version !== reconciliation.after_version
-    ) {
-      return "file reconciliation must match the receipt resource and versions"
-    }
-    return undefined
+    return r.resource_ref === `file:${rec.absolute_path}` &&
+      r.before_version === rec.before_version &&
+      r.after_version === rec.after_version
+      ? undefined
+      : "file reconciliation must match the receipt resource and versions"
   })
 )
 
 export type MutationReceiptV1 = (typeof MutationReceiptV1Schema)["Type"]
-
 export interface MutationOperationIdentity {
   readonly runId: string
   readonly toolCallId: string
 }
 
-interface ResourceLabel {
-  readonly domain?: ChangeDomain
-  readonly title?: string
-  readonly href?: string
-}
-
+type Label = { readonly domain?: ChangeDomain; readonly title?: string; readonly href?: string }
 type ArdenResource =
   | ({
       readonly kind: typeof MUTATION_RESOURCE.versioned_resource
       readonly resourceRef: string
       readonly beforeVersion: string
       readonly afterVersion: string
-    } & ResourceLabel)
+    } & Label)
   | ({
       readonly kind: typeof MUTATION_RESOURCE.target
       readonly resourceRef: string
       readonly domain: ChangeDomain
-    } & Omit<ResourceLabel, "domain">)
-
-type MutationResource =
-  | { readonly kind: typeof MUTATION_RESOURCE.none }
-  | ArdenResource
-  | {
-      readonly kind: typeof MUTATION_RESOURCE.resources
-      readonly resources: ReadonlyArray<ArdenResource>
-    }
-  | {
-      readonly kind: typeof MUTATION_RESOURCE.file_revision
-      readonly absolutePath: string
-      readonly beforeVersion: string
-      readonly afterVersion: string
-    }
+    } & Omit<Label, "domain">)
 
 export interface MakeMutationReceiptInput {
   readonly identity: MutationOperationIdentity
   readonly outcome: MutationReceiptV1["outcome"]
-  readonly resource: MutationResource
+  readonly resource:
+    | { readonly kind: typeof MUTATION_RESOURCE.none }
+    | ArdenResource
+    | {
+        readonly kind: typeof MUTATION_RESOURCE.resources
+        readonly resources: ReadonlyArray<ArdenResource>
+      }
+    | {
+        readonly kind: typeof MUTATION_RESOURCE.file_revision
+        readonly absolutePath: string
+        readonly beforeVersion: string
+        readonly afterVersion: string
+      }
 }
 
-const decodeMutationReceipt = Schema.decodeUnknownOption(MutationReceiptV1Schema, {
-  onExcessProperty: "error"
-})
+export type ListedResource =
+  | ReceiptResource
+  | ({
+      readonly kind: typeof MUTATION_RESOURCE.file_revision
+      readonly resource_ref: string
+      readonly before_version: string
+      readonly after_version: string
+    } & Label)
+
+const decodeReceipt = S.decodeUnknownOption(MutationReceiptV1Schema, { onExcessProperty: "error" })
 
 export const boundedLabel = (label: {
   readonly title?: string | undefined
@@ -178,155 +157,111 @@ export const boundedLabel = (label: {
 }): { readonly title?: string; readonly href?: string } => {
   const title = label.title?.trim().slice(0, CHANGE_ENTRY_TITLE_MAX)
   const href = label.href
-  const linkable =
+  const ok =
     href !== undefined &&
     href.length <= CHANGE_ENTRY_HREF_MAX &&
     /^(?:https?:\/\/|arden:)\S+$/i.test(href)
-  return {
-    ...(title === undefined || title === "" ? {} : { title }),
-    ...(linkable ? { href } : {})
-  }
+  return { ...(title ? { title } : {}), ...(ok ? { href } : {}) }
 }
+export const boundedPlace = (place: string | undefined): string | undefined =>
+  place?.trim().slice(0, CHANGE_ENTRY_PLACE_MAX) || undefined
+export const mutationOperationId = (id: MutationOperationIdentity): string =>
+  `tool-call:${id.runId}:${id.toolCallId}`
 
-export const boundedPlace = (place: string | undefined): string | undefined => {
-  const bounded = place?.trim().slice(0, CHANGE_ENTRY_PLACE_MAX)
-  return bounded === undefined || bounded === "" ? undefined : bounded
-}
-
-export const mutationOperationId = (identity: MutationOperationIdentity): string =>
-  `tool-call:${identity.runId}:${identity.toolCallId}`
-
-export const makeMutationReceipt = (input: MakeMutationReceiptInput): MutationReceiptV1 => {
-  const operationId = mutationOperationId(input.identity)
-  if (input.resource.kind === MUTATION_RESOURCE.resources) {
-    const distinct = [
-      ...new Map(input.resource.resources.map((item) => [item.resourceRef, item])).values()
-    ]
-    if (distinct.length === 0) return makeMutationReceipt({ ...input, resource: { kind: "none" } })
-    const omitted = distinct.length - RECEIPT_RESOURCES_MAX
-    return {
-      version: 1,
-      operation_id: operationId,
-      receipt_ref: operationId,
-      outcome: input.outcome,
-      resource_ref: null,
-      before_version: null,
-      after_version: null,
-      reconcile: null,
-      resources: distinct.slice(0, RECEIPT_RESOURCES_MAX).map(receiptResource),
-      ...(omitted > 0 ? { resources_omitted: omitted } : {})
-    }
-  }
-  if (input.resource.kind === MUTATION_RESOURCE.none) {
-    return {
-      version: 1,
-      operation_id: operationId,
-      receipt_ref: operationId,
-      outcome: input.outcome,
-      resource_ref: null,
-      before_version: null,
-      after_version: null,
-      reconcile: null
-    }
-  }
-  if (input.resource.kind === MUTATION_RESOURCE.versioned_resource) {
-    return {
-      version: 1,
-      operation_id: operationId,
-      receipt_ref: operationId,
-      outcome: input.outcome,
-      resource_ref: input.resource.resourceRef,
-      before_version: input.resource.beforeVersion,
-      after_version: input.resource.afterVersion,
-      reconcile: null,
-      ...(input.resource.domain === undefined ? {} : { domain: input.resource.domain }),
-      ...boundedLabel(input.resource)
-    }
-  }
-  if (input.resource.kind === MUTATION_RESOURCE.target) {
-    return {
-      version: 1,
-      operation_id: operationId,
-      receipt_ref: operationId,
-      outcome: input.outcome,
-      resource_ref: input.resource.resourceRef,
-      before_version: null,
-      after_version: null,
-      reconcile: null,
-      resource_kind: "target",
-      domain: input.resource.domain,
-      ...boundedLabel(input.resource)
-    }
-  }
-  const resourceRef = `file:${input.resource.absolutePath}`
-  return {
-    version: 1,
-    operation_id: operationId,
-    receipt_ref: operationId,
-    outcome: input.outcome,
-    resource_ref: resourceRef,
-    before_version: input.resource.beforeVersion,
-    after_version: input.resource.afterVersion,
-    reconcile: {
-      kind: "file_revision",
-      absolute_path: input.resource.absolutePath,
-      before_version: input.resource.beforeVersion,
-      after_version: input.resource.afterVersion
-    }
-  }
-}
-
-const receiptResource = (resource: ArdenResource): ReceiptResource =>
-  resource.kind === MUTATION_RESOURCE.target
-    ? {
-        kind: "target",
-        resource_ref: resource.resourceRef,
-        domain: resource.domain,
-        ...boundedLabel(resource)
-      }
+const receiptResource = (r: ArdenResource): ReceiptResource =>
+  r.kind === MUTATION_RESOURCE.target
+    ? { kind: "target", resource_ref: r.resourceRef, domain: r.domain, ...boundedLabel(r) }
     : {
         kind: "versioned_resource",
-        resource_ref: resource.resourceRef,
-        before_version: resource.beforeVersion,
-        after_version: resource.afterVersion,
-        ...(resource.domain === undefined ? {} : { domain: resource.domain }),
-        ...boundedLabel(resource)
+        resource_ref: r.resourceRef,
+        before_version: r.beforeVersion,
+        after_version: r.afterVersion,
+        ...(r.domain === undefined ? {} : { domain: r.domain }),
+        ...boundedLabel(r)
       }
 
-export type ListedResource =
-  | ReceiptResource
-  | {
-      readonly kind: typeof MUTATION_RESOURCE.file_revision
-      readonly resource_ref: string
-      readonly before_version: string
-      readonly after_version: string
-      readonly domain?: ChangeDomain
-      readonly title?: string
-      readonly href?: string
+export const makeMutationReceipt = (input: MakeMutationReceiptInput): MutationReceiptV1 => {
+  const op = mutationOperationId(input.identity)
+  const base = {
+    version: 1 as const,
+    operation_id: op,
+    receipt_ref: op,
+    outcome: input.outcome,
+    resource_ref: null,
+    before_version: null,
+    after_version: null,
+    reconcile: null
+  }
+  const r = input.resource
+  switch (r.kind) {
+    case MUTATION_RESOURCE.none:
+      return base
+    case MUTATION_RESOURCE.resources: {
+      const distinct = [...new Map(r.resources.map((x) => [x.resourceRef, x])).values()]
+      if (distinct.length === 0) return base
+      const omitted = distinct.length - MAX_RES
+      return {
+        ...base,
+        resources: distinct.slice(0, MAX_RES).map(receiptResource),
+        ...(omitted > 0 ? { resources_omitted: omitted } : {})
+      }
     }
+    case MUTATION_RESOURCE.versioned_resource:
+      return {
+        ...base,
+        resource_ref: r.resourceRef,
+        before_version: r.beforeVersion,
+        after_version: r.afterVersion,
+        ...(r.domain === undefined ? {} : { domain: r.domain }),
+        ...boundedLabel(r)
+      }
+    case MUTATION_RESOURCE.target:
+      return {
+        ...base,
+        resource_ref: r.resourceRef,
+        resource_kind: "target",
+        domain: r.domain,
+        ...boundedLabel(r)
+      }
+    case MUTATION_RESOURCE.file_revision:
+      return {
+        ...base,
+        resource_ref: `file:${r.absolutePath}`,
+        before_version: r.beforeVersion,
+        after_version: r.afterVersion,
+        reconcile: {
+          kind: "file_revision",
+          absolute_path: r.absolutePath,
+          before_version: r.beforeVersion,
+          after_version: r.afterVersion
+        }
+      }
+  }
+}
 
-export const receiptResources = (receipt: MutationReceiptV1): ReadonlyArray<ListedResource> => {
-  if (receipt.resources !== undefined) return receipt.resources
-  const ref = receipt.resource_ref
-  if (ref === null) return []
+export const receiptResources = (r: MutationReceiptV1): ReadonlyArray<ListedResource> => {
+  if (r.resources !== undefined) return r.resources
+  if (r.resource_ref === null) return []
   const label = {
-    ...(receipt.domain === undefined ? {} : { domain: receipt.domain }),
-    ...(receipt.title === undefined ? {} : { title: receipt.title }),
-    ...(receipt.href === undefined ? {} : { href: receipt.href })
+    ...(r.domain === undefined ? {} : { domain: r.domain }),
+    ...(r.title === undefined ? {} : { title: r.title }),
+    ...(r.href === undefined ? {} : { href: r.href })
   }
-  if (receipt.resource_kind === MUTATION_RESOURCE.target) {
-    return receipt.domain === undefined
+  if (r.resource_kind === MUTATION_RESOURCE.target)
+    return r.domain === undefined
       ? []
-      : [{ kind: "target", resource_ref: ref, ...label, domain: receipt.domain }]
+      : [{ kind: "target", resource_ref: r.resource_ref, ...label, domain: r.domain }]
+  if (r.before_version === null || r.after_version === null) return []
+  const v = {
+    resource_ref: r.resource_ref,
+    before_version: r.before_version,
+    after_version: r.after_version,
+    ...label
   }
-  const before = receipt.before_version
-  const after = receipt.after_version
-  if (before === null || after === null) return []
-  const versions = { resource_ref: ref, before_version: before, after_version: after, ...label }
   return [
-    receipt.reconcile?.kind === MUTATION_RESOURCE.file_revision
-      ? { kind: "file_revision", ...versions }
-      : { kind: "versioned_resource", ...versions }
+    r.reconcile?.kind === MUTATION_RESOURCE.file_revision
+      ? { kind: "file_revision", ...v }
+      : { kind: "versioned_resource", ...v }
   ]
 }
 
@@ -335,55 +270,35 @@ export const mutationReceiptHost = (
 ): Readonly<Record<string, unknown>> => ({
   mutation_receipt: makeMutationReceipt(input)
 })
-
-export const readMutationReceipt = (host: unknown): MutationReceiptV1 | undefined => {
-  if (!Predicate.isObject(host)) return undefined
-  return Option.getOrUndefined(decodeMutationReceipt(host.mutation_receipt))
-}
-
+export const readMutationReceipt = (host: unknown): MutationReceiptV1 | undefined =>
+  Predicate.isObject(host) ? Option.getOrUndefined(decodeReceipt(host.mutation_receipt)) : undefined
 export const attachMutationReceipt = (
   result: ToolResult,
   input: MakeMutationReceiptInput
 ): ToolResult => ({
   ...result,
-  host: {
-    ...(result.host ?? {}),
-    ...mutationReceiptHost(input)
-  }
+  host: { ...(result.host ?? {}), ...mutationReceiptHost(input) }
 })
 
-const NOT_RUN_REASON = { approval: "approval", directionReview: "task_direction" } as const
-
-type NotRunReason = (typeof NOT_RUN_REASON)[keyof typeof NOT_RUN_REASON]
-
-export const NOT_RUN_HOST: { readonly not_run: NotRunReason } = { not_run: NOT_RUN_REASON.approval }
+type NotRunReason = "approval" | "task_direction"
+export const NOT_RUN_HOST: { readonly not_run: NotRunReason } = { not_run: "approval" }
 export const DIRECTION_REVIEW_HOST: { readonly not_run: NotRunReason } = {
-  not_run: NOT_RUN_REASON.directionReview
+  not_run: "task_direction"
 }
-
-const notRun = (result: Pick<ToolResult, "host">): boolean =>
-  result.host?.["not_run"] === NOT_RUN_HOST.not_run ||
-  result.host?.["not_run"] === DIRECTION_REVIEW_HOST.not_run
 
 export const ensureMutationReceipt = (
   identity: MutationOperationIdentity,
   result: ToolResult
 ): ToolResult => {
-  const expectedOperationId = mutationOperationId(identity)
+  const op = mutationOperationId(identity)
   const receipt = readMutationReceipt(result.host)
-  if (
-    receipt !== undefined &&
-    receipt.operation_id === expectedOperationId &&
-    receipt.receipt_ref === expectedOperationId
-  ) {
-    return result
-  }
+  if (receipt?.operation_id === op && receipt.receipt_ref === op) return result
+  const notRun =
+    result.host?.["not_run"] === NOT_RUN_HOST.not_run ||
+    result.host?.["not_run"] === DIRECTION_REVIEW_HOST.not_run
   return attachMutationReceipt(result, {
     identity,
-    outcome:
-      result.data?.["outcome"] === INVALID_ARGUMENTS_OUTCOME || notRun(result)
-        ? "no_op"
-        : "unknown",
+    outcome: result.data?.["outcome"] === INVALID_ARGUMENTS_OUTCOME || notRun ? "no_op" : "unknown",
     resource: { kind: "none" }
   })
 }

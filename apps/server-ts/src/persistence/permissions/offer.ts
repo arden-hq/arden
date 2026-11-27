@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { ApprovalModeSchema } from "@arden-hq/protocol/effect/permissions"
 import {
   PERMISSION_PATH_ACCESS,
   PERMISSION_RULE_DECISION,
@@ -6,23 +6,19 @@ import {
   PERMISSION_RULE_SUBJECT
 } from "@arden-hq/protocol/permissions"
 import { TOOL_APPROVAL_OVERRIDE } from "@arden-hq/protocol/tools"
-import { ApprovalModeSchema } from "@arden-hq/protocol/effect/permissions"
+import { Schema } from "effect"
 import { CommandPolicyRuleSchema, type CommandPolicyRule } from "./command-policy.js"
 import { RULE_REMOVAL, RuleSubjectSchema, type RuleList, type RuleSubject } from "./rules.js"
 
-const OFFER_CHOICE = {
-  chat: "chat",
-  space: "space",
-  automation: "automation",
-  system: "system",
-  everywhere: "everywhere"
-} as const
+const S = Schema
+const str = (max: number) => S.String.check(S.isMinLength(1), S.isMaxLength(max))
+const Decision = S.Literals(Object.values(PERMISSION_RULE_DECISION))
 
-export const OfferChoiceSchema = Schema.Struct({
-  id: Schema.Literals(Object.values(OFFER_CHOICE)),
-  principal: Schema.NullOr(Schema.String),
-  label: Schema.String,
-  detail: Schema.String
+export const OfferChoiceSchema = S.Struct({
+  id: S.Literals(["chat", "space", "automation", "system", "everywhere"] as const),
+  principal: S.NullOr(S.String),
+  label: S.String,
+  detail: S.String
 })
 export type OfferChoice = typeof OfferChoiceSchema.Type
 
@@ -36,161 +32,132 @@ export const PERMISSION_CHANGE = {
   path: "path",
   rule: "rule"
 } as const
+const C = PERMISSION_CHANGE
 
-const RuleDecisionSchema = Schema.Literals(Object.values(PERMISSION_RULE_DECISION))
-
-export const PermissionChangeSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal(PERMISSION_CHANGE.tool),
-    tool: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
-    decision: Schema.Literals(Object.values(TOOL_APPROVAL_OVERRIDE))
+export const PermissionChangeSchema = S.Union([
+  S.Struct({
+    kind: S.Literal(C.tool),
+    tool: str(256),
+    decision: S.Literals(Object.values(TOOL_APPROVAL_OVERRIDE))
   }),
-  Schema.Struct({
-    kind: Schema.Literal(PERMISSION_CHANGE.site),
-    tool: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
-    origin: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))
+  S.Struct({ kind: S.Literal(C.site), tool: str(256), origin: str(512) }),
+  S.Struct({ kind: S.Literal(C.connector), server: str(256) }),
+  S.Struct({ kind: S.Literal(C.mode), mode: ApprovalModeSchema }),
+  S.Struct({
+    kind: S.Literal(C.command),
+    rules: S.Array(CommandPolicyRuleSchema).check(S.isMinLength(1), S.isMaxLength(16))
   }),
-  Schema.Struct({
-    kind: Schema.Literal(PERMISSION_CHANGE.connector),
-    server: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
-  }),
-  Schema.Struct({ kind: Schema.Literal(PERMISSION_CHANGE.mode), mode: ApprovalModeSchema }),
-  Schema.Struct({
-    kind: Schema.Literal(PERMISSION_CHANGE.command),
-    rules: Schema.Array(CommandPolicyRuleSchema).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(16)
+  S.Struct({
+    kind: S.Literal(C.words),
+    text: str(2000),
+    decision: Decision,
+    rules: S.optionalKey(
+      S.Array(S.Struct({ subject: RuleSubjectSchema, decision: Decision })).check(S.isMaxLength(16))
     )
   }),
-  Schema.Struct({
-    kind: Schema.Literal(PERMISSION_CHANGE.words),
-    text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
-    decision: RuleDecisionSchema,
-    rules: Schema.optionalKey(
-      Schema.Array(
-        Schema.Struct({
-          subject: RuleSubjectSchema,
-          decision: RuleDecisionSchema
-        })
-      ).check(Schema.isMaxLength(16))
-    )
+  S.Struct({
+    kind: S.Literal(C.path),
+    path: str(1000),
+    access: S.Literals(Object.values(PERMISSION_PATH_ACCESS)),
+    decision: S.Literals([PERMISSION_RULE_DECISION.allow, PERMISSION_RULE_DECISION.never])
   }),
-  Schema.Struct({
-    kind: Schema.Literal(PERMISSION_CHANGE.path),
-    path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1000)),
-    access: Schema.Literals(Object.values(PERMISSION_PATH_ACCESS)),
-    decision: Schema.Literals([PERMISSION_RULE_DECISION.allow, PERMISSION_RULE_DECISION.never])
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(PERMISSION_CHANGE.rule),
-    ruleId: Schema.NonEmptyString,
-    decision: Schema.Literals([...Object.values(PERMISSION_RULE_DECISION), RULE_REMOVAL])
+  S.Struct({
+    kind: S.Literal(C.rule),
+    ruleId: S.NonEmptyString,
+    decision: S.Literals([...Object.values(PERMISSION_RULE_DECISION), RULE_REMOVAL])
   })
 ])
 export type PermissionChange = typeof PermissionChangeSchema.Type
 
-export const changeJson = (change: PermissionChange): string => {
-  switch (change.kind) {
-    case PERMISSION_CHANGE.tool:
-      return JSON.stringify({ kind: change.kind, tool: change.tool, decision: change.decision })
-    case PERMISSION_CHANGE.site:
-      return JSON.stringify({ kind: change.kind, tool: change.tool, origin: change.origin })
-    case PERMISSION_CHANGE.connector:
-      return JSON.stringify({ kind: change.kind, server: change.server })
-    case PERMISSION_CHANGE.mode:
-      return JSON.stringify({ kind: change.kind, mode: change.mode })
-    case PERMISSION_CHANGE.command:
+export const changeJson = (c: PermissionChange): string => {
+  switch (c.kind) {
+    case C.tool:
+      return JSON.stringify({ kind: c.kind, tool: c.tool, decision: c.decision })
+    case C.site:
+      return JSON.stringify({ kind: c.kind, tool: c.tool, origin: c.origin })
+    case C.connector:
+      return JSON.stringify({ kind: c.kind, server: c.server })
+    case C.mode:
+      return JSON.stringify({ kind: c.kind, mode: c.mode })
+    case C.command:
       return JSON.stringify({
-        kind: change.kind,
-        rules: change.rules.map((rule) => ({
-          executable_path: rule.executable_path,
-          argument_prefix: rule.argument_prefix,
-          display_prefix: rule.display_prefix
+        kind: c.kind,
+        rules: c.rules.map(({ executable_path, argument_prefix, display_prefix }) => ({
+          executable_path,
+          argument_prefix,
+          display_prefix
         }))
       })
-    case PERMISSION_CHANGE.words:
-      return JSON.stringify({
-        kind: change.kind,
-        text: change.text,
-        decision: change.decision,
-        rules: change.rules
-      })
-    case PERMISSION_CHANGE.rule:
-      return JSON.stringify({ kind: change.kind, ruleId: change.ruleId, decision: change.decision })
-    case PERMISSION_CHANGE.path:
-      return JSON.stringify({
-        kind: change.kind,
-        path: change.path,
-        access: change.access,
-        decision: change.decision
-      })
+    case C.words:
+      return JSON.stringify({ kind: c.kind, text: c.text, decision: c.decision, rules: c.rules })
+    case C.rule:
+      return JSON.stringify({ kind: c.kind, ruleId: c.ruleId, decision: c.decision })
+    case C.path:
+      return JSON.stringify({ kind: c.kind, path: c.path, access: c.access, decision: c.decision })
   }
 }
 
 export const commandSubjects = (
   rules: ReadonlyArray<CommandPolicyRule>
 ): ReadonlyArray<RuleSubject> =>
-  rules.map((rule) => ({
+  rules.map((r) => ({
     kind: PERMISSION_RULE_SUBJECT.command,
-    executable: rule.executable_path,
-    argumentPrefix: rule.argument_prefix
+    executable: r.executable_path,
+    argumentPrefix: r.argument_prefix
   }))
 
 export const allowSubjects = (
-  change: PermissionChange,
-  serverName: string | null
+  c: PermissionChange,
+  server: string | null
 ): ReadonlyArray<RuleSubject> | undefined => {
-  switch (change.kind) {
-    case PERMISSION_CHANGE.tool:
-      return change.decision === TOOL_APPROVAL_OVERRIDE.approve
-        ? [{ kind: PERMISSION_RULE_SUBJECT.tool, tool: change.tool, server: serverName }]
+  switch (c.kind) {
+    case C.tool:
+      return c.decision === TOOL_APPROVAL_OVERRIDE.approve
+        ? [{ kind: PERMISSION_RULE_SUBJECT.tool, tool: c.tool, server }]
         : undefined
-    case PERMISSION_CHANGE.site:
-      return [{ kind: PERMISSION_RULE_SUBJECT.site, tool: change.tool, origin: change.origin }]
-    case PERMISSION_CHANGE.connector:
-      return [{ kind: PERMISSION_RULE_SUBJECT.connector, server: change.server }]
-    case PERMISSION_CHANGE.command:
-      return commandSubjects(change.rules)
-    case PERMISSION_CHANGE.path:
-      return change.decision === PERMISSION_RULE_DECISION.allow
-        ? [{ kind: PERMISSION_RULE_SUBJECT.path, path: change.path, access: change.access }]
+    case C.site:
+      return [{ kind: PERMISSION_RULE_SUBJECT.site, tool: c.tool, origin: c.origin }]
+    case C.connector:
+      return [{ kind: PERMISSION_RULE_SUBJECT.connector, server: c.server }]
+    case C.command:
+      return commandSubjects(c.rules)
+    case C.path:
+      return c.decision === PERMISSION_RULE_DECISION.allow
+        ? [{ kind: PERMISSION_RULE_SUBJECT.path, path: c.path, access: c.access }]
         : undefined
-    case PERMISSION_CHANGE.mode:
-    case PERMISSION_CHANGE.words:
-    case PERMISSION_CHANGE.rule:
+    case C.mode:
+    case C.words:
+    case C.rule:
       return undefined
   }
 }
 
 export const offerChoiceList = (choice: OfferChoice): RuleList | undefined => {
   switch (choice.id) {
-    case OFFER_CHOICE.everywhere:
+    case "everywhere":
       return { kind: PERMISSION_RULE_LIST.global }
-    case OFFER_CHOICE.system:
+    case "system":
       return { kind: PERMISSION_RULE_LIST.system }
-    case OFFER_CHOICE.space:
+    case "space":
       return choice.principal?.startsWith("space:") === true
-        ? { kind: PERMISSION_RULE_LIST.space, spaceId: choice.principal.slice("space:".length) }
+        ? { kind: PERMISSION_RULE_LIST.space, spaceId: choice.principal.slice(6) }
         : undefined
-    case OFFER_CHOICE.chat:
-    case OFFER_CHOICE.automation:
+    case "chat":
+    case "automation":
       return undefined
   }
 }
 
 export const OFFER_SOURCE = { message: "message", approvals: "approvals" } as const
-
 export type OfferSource =
   | { readonly kind: typeof OFFER_SOURCE.message }
   | { readonly kind: typeof OFFER_SOURCE.approvals }
-
 export interface PermissionOfferRecord {
   readonly change: PermissionChange
   readonly serverName: string | null
   readonly source: OfferSource
   readonly choices: ReadonlyArray<OfferChoice>
 }
-
 export interface OfferHolders {
   readonly shared: {
     readonly kind: "space"
@@ -198,14 +165,12 @@ export interface OfferHolders {
     readonly name: string
   } | null
 }
-
 export const OFFER_HISTORY = {
   none: "none",
   open: "open",
   declined: "declined",
   saved: "saved"
 } as const
-
 export interface OfferHistory {
   readonly approvals: number
   readonly offer: (typeof OFFER_HISTORY)[keyof typeof OFFER_HISTORY]

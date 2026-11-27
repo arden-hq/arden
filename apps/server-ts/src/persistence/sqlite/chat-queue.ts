@@ -17,7 +17,7 @@ import type { UnitOfWork } from "../unit-of-work.js"
 import { AutomationId } from "../automations/model.js"
 import { activeRunStatusList, foregroundRunStatusList } from "./status-sets.js"
 import { appendQuestionChanges } from "./run-question-read.js"
-import { decodeJson, encodeJson } from "./json.js"
+import { decodeJsonWith, encodeJsonWith } from "./json.js"
 import { keyMessageJson, loadSession } from "./chat-transcript.js"
 import {
   type ChatQueuedMessage,
@@ -46,6 +46,26 @@ export interface RunRow {
   readonly automation_name: string | null
   readonly automation_context_mode: string | null
 }
+
+const selectRun = (sql: SqlClient.SqlClient, where: Statement.Fragment) => sql<RunRow>`
+  SELECT run_id, session_id, json_extract(metadata_json, '$.turn_id') AS turn_id,
+         status, client_id, assistant_message_id, model_id, reasoning_effort, last_seq,
+         COALESCE(json_extract(metadata_json, '$.approval_mode'), 'ask') AS approval_mode,
+         json_extract(metadata_json, '$.output_schema') AS output_schema,
+         json_extract(metadata_json, '$.automation.task_id') AS automation_task_id,
+         json_extract(metadata_json, '$.automation.name') AS automation_name,
+         json_extract(metadata_json, '$.automation.context_mode') AS automation_context_mode
+  FROM chat_runs WHERE ${where} LIMIT 1`
+
+const requireTurnId = (row: RunRow, operation: ChatWriteOperation) =>
+  typeof row.turn_id === "string" && row.turn_id.length > 0
+    ? Effect.succeed(row)
+    : Effect.fail(
+        writeError(operation, "corrupt", "Chat run has no durable turn id", {
+          runId: row.run_id,
+          sessionId: row.session_id
+        })
+      )
 
 export const runAutomationOrigin = Effect.fn("SqliteChatWriteStore.runAutomationOrigin")(function* (
   row: Pick<RunRow, "run_id" | "session_id" | "automation_task_id" | "automation_name">,
@@ -102,139 +122,45 @@ export const loadRun = Effect.fn("SqliteChatWriteStore.loadRun")(function* (
   runId: string,
   operation: ChatWriteOperation
 ) {
-  const rows = yield* sql<RunRow>`
-    SELECT run_id, session_id,
-           json_extract(metadata_json, '$.turn_id') AS turn_id,
-           status, client_id, assistant_message_id,
-           model_id, reasoning_effort, last_seq,
-           COALESCE(json_extract(metadata_json, '$.approval_mode'), 'ask') AS approval_mode,
-           json_extract(metadata_json, '$.output_schema') AS output_schema,
-           json_extract(metadata_json, '$.automation.task_id') AS automation_task_id,
-           json_extract(metadata_json, '$.automation.name') AS automation_name,
-           json_extract(metadata_json, '$.automation.context_mode') AS automation_context_mode
-    FROM chat_runs
-    WHERE run_id = ${runId}
-    LIMIT 1
-  `.pipe(
-    Effect.mapError((cause) =>
-      writeError(operation, "storage", "Could not load chat run", {
-        runId,
-        cause
-      })
-    )
-  )
-  const row = rows[0]
-  if (row === undefined) {
+  const row = (yield* selectRun(sql, sql`run_id = ${runId}`))[0]
+  if (row === undefined)
     return yield* writeError(operation, "not_found", "Chat run was not found", { runId })
-  }
-  if (typeof row.turn_id !== "string" || row.turn_id.length === 0) {
-    return yield* writeError(operation, "corrupt", "Chat run has no durable turn id", {
-      runId,
-      sessionId: row.session_id
-    })
-  }
-  return row
+  return yield* requireTurnId(row, operation)
 })
 
 export const loadActiveRun = Effect.fn("SqliteChatWriteStore.loadActiveRun")(function* (
   sql: SqlClient.SqlClient,
   input: RunCancelTarget
 ) {
-  const rows =
+  const where =
     input.runId !== undefined
-      ? yield* sql<RunRow>`
-      SELECT run_id, session_id,
-             json_extract(metadata_json, '$.turn_id') AS turn_id,
-             status, client_id, assistant_message_id,
-             model_id, reasoning_effort, last_seq,
-             COALESCE(json_extract(metadata_json, '$.approval_mode'), 'ask') AS approval_mode,
-             json_extract(metadata_json, '$.output_schema') AS output_schema,
-             json_extract(metadata_json, '$.automation.task_id') AS automation_task_id,
-             json_extract(metadata_json, '$.automation.name') AS automation_name,
-             json_extract(metadata_json, '$.automation.context_mode') AS automation_context_mode
-      FROM chat_runs
-      WHERE run_id = ${input.runId}
-        AND status IN ${activeRunStatusList}
-      LIMIT 1
-    `.pipe(
-          Effect.mapError((cause) =>
-            writeError("cancel", "storage", "Could not load active chat run", {
-              runId: input.runId,
-              cause
-            })
-          )
-        )
-      : yield* sql<RunRow>`
-      SELECT run_id, session_id,
-             json_extract(metadata_json, '$.turn_id') AS turn_id,
-             status, client_id, assistant_message_id,
-             model_id, reasoning_effort, last_seq,
-             COALESCE(json_extract(metadata_json, '$.approval_mode'), 'ask') AS approval_mode,
-             json_extract(metadata_json, '$.output_schema') AS output_schema,
-             json_extract(metadata_json, '$.automation.task_id') AS automation_task_id,
-             json_extract(metadata_json, '$.automation.name') AS automation_name,
-             json_extract(metadata_json, '$.automation.context_mode') AS automation_context_mode
-      FROM chat_runs
-      WHERE session_id = ${input.sessionId}
-        AND status IN ${activeRunStatusList}
-      ORDER BY updated_at DESC, started_at DESC, run_id DESC
-      LIMIT 1
-    `.pipe(
-          Effect.mapError((cause) =>
-            writeError("cancel", "storage", "Could not load active chat run", {
-              sessionId: input.sessionId,
-              cause
-            })
-          )
-        )
-  const row = rows[0]
+      ? sql`run_id = ${input.runId} AND status IN ${activeRunStatusList}`
+      : sql`session_id = ${input.sessionId} AND status IN ${activeRunStatusList}
+          ORDER BY updated_at DESC, started_at DESC, run_id DESC`
+  const row = (yield* selectRun(sql, where))[0]
   if (row === undefined) {
     return yield* writeError("cancel", "not_found", "Active chat run was not found", {
       ...(input.runId === undefined ? {} : { runId: input.runId }),
       ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId })
     })
   }
-  if (typeof row.turn_id !== "string" || row.turn_id.length === 0) {
-    return yield* writeError("cancel", "corrupt", "Chat run has no durable turn id", {
-      runId: row.run_id,
-      sessionId: row.session_id
-    })
-  }
-  return row
+  return yield* requireTurnId(row, "cancel")
 })
 
 export const requireReceiptForRun = Effect.fn("SqliteChatWriteStore.requireReceiptForRun")(
   function* (sql: SqlClient.SqlClient, run: RunRow, operation: ChatWriteOperation) {
-    if (run.client_id === null) {
-      return yield* writeError(operation, "corrupt", "Chat run has no client id", {
-        sessionId: run.session_id,
-        runId: run.run_id
-      })
-    }
-    const rows = yield* sql<{ readonly run_id: string | null }>`
-    SELECT run_id
-    FROM chat_idempotency_keys
-    WHERE session_id = ${run.session_id} AND client_id = ${run.client_id}
-    LIMIT 1
-  `.pipe(
-      Effect.mapError((cause) =>
-        writeError(operation, "storage", "Could not inspect run receipt", {
-          sessionId: run.session_id,
-          runId: run.run_id,
-          cause
-        })
-      )
-    )
-    const receipt = rows[0]
+    const ids = { sessionId: run.session_id, runId: run.run_id }
+    if (run.client_id === null)
+      return yield* writeError(operation, "corrupt", "Chat run has no client id", ids)
+    const receipt = (yield* sql<{ readonly run_id: string | null }>`
+      SELECT run_id FROM chat_idempotency_keys
+      WHERE session_id = ${run.session_id} AND client_id = ${run.client_id} LIMIT 1`)[0]
     if (receipt?.run_id !== run.run_id) {
       return yield* writeError(
         operation,
         "corrupt",
         "Chat run idempotency receipt is missing or drifted",
-        {
-          sessionId: run.session_id,
-          runId: run.run_id
-        }
+        ids
       )
     }
   }
@@ -246,33 +172,13 @@ export const setCheckpoint = Effect.fn("SqliteChatWriteStore.setCheckpoint")(fun
   sessionId: string,
   runId: string,
   sequence: number,
-  operation: ChatWriteOperation
+  _operation: ChatWriteOperation
 ) {
   yield* sql`
     UPDATE chat_runs
-    SET last_seq = CASE
-      WHEN last_seq IS NULL OR last_seq < ${sequence} THEN ${sequence}
-      ELSE last_seq
-    END
-    WHERE run_id = ${runId}
-  `.pipe(
-    Effect.mapError((cause) =>
-      writeError(operation, "storage", "Could not update run checkpoint", {
-        sessionId,
-        runId,
-        cause
-      })
-    )
-  )
-  yield* chatEvents.setCheckpointInTransaction(sessionId, sequence).pipe(
-    Effect.mapError((cause) =>
-      writeError(operation, "storage", "Could not update session checkpoint", {
-        sessionId,
-        runId,
-        cause
-      })
-    )
-  )
+    SET last_seq = CASE WHEN last_seq IS NULL OR last_seq < ${sequence} THEN ${sequence} ELSE last_seq END
+    WHERE run_id = ${runId}`
+  yield* chatEvents.setCheckpointInTransaction(sessionId, sequence)
 })
 
 interface PendingMessageRow {
@@ -291,52 +197,35 @@ export const loadPendingInTransaction = Effect.fn("SqliteChatWriteStore.loadPend
     SELECT receipts.client_id, receipts.message_id,
            ${keyMessageJson(sql, "receipts")} AS message_json, receipts.created_at
     FROM chat_idempotency_keys AS receipts
-    WHERE receipts.session_id = ${run.session_id}
-      AND receipts.run_id = ${run.run_id}
+    WHERE receipts.session_id = ${run.session_id} AND receipts.run_id = ${run.run_id}
       AND receipts.status = 'queued'
-    ORDER BY receipts.created_at, receipts.client_id
-  `.pipe(
-    Effect.mapError((cause) =>
-      writeError(operation, "storage", "Could not load pending chat messages", {
-        sessionId: run.session_id,
-        runId: run.run_id,
-        cause
-      })
-    )
-  )
-
+    ORDER BY receipts.created_at, receipts.client_id`
+  const corrupt = (message: string) => (cause?: unknown) =>
+    writeError(operation, "corrupt", message, {
+      sessionId: run.session_id,
+      runId: run.run_id,
+      cause
+    })
   const messages = yield* Effect.forEach(
     rows,
     Effect.fn("SqliteChatWriteStore.messages.row")(function* (row) {
-      if (row.message_id === null || row.message_json === null) {
-        return yield* writeError(operation, "corrupt", "Pending chat message is missing", {
-          sessionId: run.session_id,
-          runId: run.run_id
-        })
-      }
-      const message = yield* decodeJson(StoredMessageEnvelopeSchema, row.message_json).pipe(
-        Effect.mapError((cause) =>
-          writeError(operation, "corrupt", "Pending chat message is corrupt", {
-            sessionId: run.session_id,
-            runId: run.run_id,
-            cause
-          })
-        )
+      if (row.message_id === null || row.message_json === null)
+        return yield* corrupt("Pending chat message is missing")()
+      const message = yield* decodeJsonWith(
+        StoredMessageEnvelopeSchema,
+        row.message_json,
+        corrupt("Pending chat message is corrupt")
       )
       if (
         (message.role !== ROLE.user && message.role !== ROLE.interaction) ||
         message.message_id !== row.message_id ||
         message.client_id !== row.client_id
       ) {
-        return yield* writeError(operation, "corrupt", "Pending chat message identity is invalid", {
-          sessionId: run.session_id,
-          runId: run.run_id
-        })
+        return yield* corrupt("Pending chat message identity is invalid")()
       }
       return message
     })
   )
-
   return {
     messages,
     events: rows.map((row) => ({
@@ -354,30 +243,12 @@ export const markPendingIngested = Effect.fn("SqliteChatWriteStore.markPendingIn
   sql: SqlClient.SqlClient,
   run: RunRow,
   timestamp: string,
-  operation: ChatWriteOperation
+  _operation: ChatWriteOperation
 ) {
   yield* sql`
-    UPDATE chat_idempotency_keys
-    SET status = 'ingested', updated_at = ${timestamp}
-    WHERE session_id = ${run.session_id}
-      AND run_id = ${run.run_id}
-      AND status = 'queued'
-  `.pipe(
-    Effect.mapError((cause) =>
-      writeError(operation, "storage", "Could not settle pending chat messages", {
-        sessionId: run.session_id,
-        runId: run.run_id,
-        cause
-      })
-    )
-  )
+    UPDATE chat_idempotency_keys SET status = 'ingested', updated_at = ${timestamp}
+    WHERE session_id = ${run.session_id} AND run_id = ${run.run_id} AND status = 'queued'`
 })
-
-const answeredQuestionIds = (messages: ReadonlyArray<StoredMessageEnvelope>): Array<string> =>
-  messages.flatMap((message) => {
-    const marker = Schema.decodeUnknownOption(QuestionAnswerSchema)(message.question_answer)
-    return Option.isSome(marker) ? [marker.value.question_id] : []
-  })
 
 export const announceAnswers = (options: {
   readonly sql: SqlClient.SqlClient
@@ -387,7 +258,10 @@ export const announceAnswers = (options: {
   appendQuestionChanges({
     sql: options.sql,
     sessionEvents: options.sessionEvents,
-    questionIds: answeredQuestionIds(options.messages)
+    questionIds: options.messages.flatMap((message) => {
+      const marker = Schema.decodeUnknownOption(QuestionAnswerSchema)(message.question_answer)
+      return Option.isSome(marker) ? [marker.value.question_id] : []
+    })
   })
 
 export const dropPendingArchive = (
@@ -443,13 +317,8 @@ const decodeQueuedMessage = Effect.fn("SqliteChatWriteStore.decodeQueuedMessage"
   row: QueuedMessageRow,
   sessionId: string
 ) {
-  const images = yield* decodeJson(QueuedImagesSchema, row.images_json).pipe(
-    Effect.mapError((cause) =>
-      writeError("list_queued", "corrupt", "Queued images are corrupt", {
-        sessionId,
-        cause
-      })
-    )
+  const images = yield* decodeJsonWith(QueuedImagesSchema, row.images_json, (cause) =>
+    writeError("list_queued", "corrupt", "Queued images are corrupt", { sessionId, cause })
   )
   return {
     clientId: row.client_id,
@@ -469,16 +338,7 @@ const loadQueuedMessage = Effect.fn("SqliteChatWriteStore.loadQueuedMessage")(fu
   const rows = yield* sql<QueuedMessageRow>`
     SELECT client_id, message, images_json, enqueued_at, sent_from, failed_reason
     FROM session_queued_messages
-    WHERE session_id = ${sessionId} AND client_id = ${clientId}
-    LIMIT 1
-  `.pipe(
-    Effect.mapError((cause) =>
-      writeError("list_queued", "storage", "Could not read the queued message", {
-        sessionId,
-        cause
-      })
-    )
-  )
+    WHERE session_id = ${sessionId} AND client_id = ${clientId} LIMIT 1`
   return rows[0] ?? null
 })
 
@@ -486,20 +346,18 @@ export const claimQueued = (
   sql: SqlClient.SqlClient,
   input: { readonly sessionId: string; readonly clientId: string; readonly headOnly: boolean }
 ): Effect.Effect<boolean, ChatWriteError> =>
-  (input.headOnly
-    ? sql<{ readonly client_id: string }>`
-        DELETE FROM session_queued_messages
-        WHERE session_id = ${input.sessionId} AND client_id = ${input.clientId}
-          AND client_id = (
-            SELECT client_id FROM session_queued_messages
-            WHERE session_id = ${input.sessionId}
-            ORDER BY position, enqueued_at, client_id LIMIT 1)
-        RETURNING client_id`
-    : sql<{ readonly client_id: string }>`
-        DELETE FROM session_queued_messages
-        WHERE session_id = ${input.sessionId} AND client_id = ${input.clientId}
-        RETURNING client_id`
-  ).pipe(
+  sql<{ readonly client_id: string }>`
+    DELETE FROM session_queued_messages
+    WHERE session_id = ${input.sessionId} AND client_id = ${input.clientId}
+      ${
+        input.headOnly
+          ? sql`AND client_id = (
+              SELECT client_id FROM session_queued_messages
+              WHERE session_id = ${input.sessionId}
+              ORDER BY position, enqueued_at, client_id LIMIT 1)`
+          : sql``
+      }
+    RETURNING client_id`.pipe(
     Effect.map((rows) => rows.length > 0),
     Effect.mapError((cause) =>
       writeError("start", "storage", "Could not claim the queued message", {
@@ -528,17 +386,16 @@ export const makeChatQueue = ({
       Effect.sync(() => enqueueListeners.add(wake)),
       () => Effect.sync(() => enqueueListeners.delete(wake))
     ).pipe(Effect.asVoid)
+
   const enqueue = Effect.fn("SqliteChatWriteStore.enqueue")(function* (
     input: ChatQueueEnqueueInput
   ) {
     const valid = yield* validateInput(enqueueInputSchema, input, "enqueue")
-    const imagesJson = yield* encodeJson(QueuedImagesSchema, valid.images).pipe(
-      Effect.mapError((cause) =>
-        writeError("enqueue", "invalid", "Queued images cannot be encoded", {
-          sessionId: valid.sessionId,
-          cause
-        })
-      )
+    const imagesJson = yield* encodeJsonWith(QueuedImagesSchema, valid.images, (cause) =>
+      writeError("enqueue", "invalid", "Queued images cannot be encoded", {
+        sessionId: valid.sessionId,
+        cause
+      })
     )
     const enqueuedAt = DateTime.formatIso(yield* DateTime.now)
     return yield* writer
@@ -548,9 +405,7 @@ export const makeChatQueue = ({
           const existing = yield* loadQueuedMessage(sql, valid.sessionId, valid.clientId)
           if (existing !== null) return yield* decodeQueuedMessage(existing, valid.sessionId)
           const counts = yield* sql<{ readonly queued: number }>`
-          SELECT count(*) AS queued FROM session_queued_messages
-          WHERE session_id = ${valid.sessionId}
-        `
+            SELECT count(*) AS queued FROM session_queued_messages WHERE session_id = ${valid.sessionId}`
           if ((counts[0]?.queued ?? 0) >= CHAT_QUEUE_LIMIT) {
             return yield* new ChatWriteConflictError({
               sessionId: valid.sessionId,
@@ -560,13 +415,11 @@ export const makeChatQueue = ({
           }
           yield* dropPendingArchive(sql, valid.sessionId)
           yield* sql`
-          INSERT INTO session_queued_messages (
-            session_id, client_id, message, images_json, enqueued_at, sent_from, position
-          ) SELECT ${valid.sessionId}, ${valid.clientId}, ${valid.message}, ${imagesJson}, ${enqueuedAt},
-              ${valid.sentFrom ?? null},
-              COALESCE(MAX(position), -1) + 1
-            FROM session_queued_messages WHERE session_id = ${valid.sessionId}
-        `
+            INSERT INTO session_queued_messages (
+              session_id, client_id, message, images_json, enqueued_at, sent_from, position
+            ) SELECT ${valid.sessionId}, ${valid.clientId}, ${valid.message}, ${imagesJson},
+                ${enqueuedAt}, ${valid.sentFrom ?? null}, COALESCE(MAX(position), -1) + 1
+              FROM session_queued_messages WHERE session_id = ${valid.sessionId}`
           return {
             clientId: valid.clientId,
             message: valid.message,
@@ -590,10 +443,10 @@ export const makeChatQueue = ({
     )
     const rows = yield* sql<QueuedMessageRow>`
       SELECT client_id, message, images_json, enqueued_at, sent_from, failed_reason
-      FROM session_queued_messages
-      WHERE session_id = ${valid.sessionId}
-      ORDER BY position, enqueued_at, client_id
-    `.pipe(Effect.mapError(mapFailure("list_queued", { sessionId: valid.sessionId })))
+      FROM session_queued_messages WHERE session_id = ${valid.sessionId}
+      ORDER BY position, enqueued_at, client_id`.pipe(
+      Effect.mapError(mapFailure("list_queued", { sessionId: valid.sessionId }))
+    )
     return yield* Effect.forEach(rows, (row) => decodeQueuedMessage(row, valid.sessionId))
   })
 
@@ -606,13 +459,12 @@ export const makeChatQueue = ({
       input,
       "reorder_queued"
     )
-    if (new Set(valid.clientIds).size !== valid.clientIds.length) {
+    if (new Set(valid.clientIds).size !== valid.clientIds.length)
       return yield* writeError(
         "reorder_queued",
         "invalid",
         "Queued message identities must be unique"
       )
-    }
     return yield* writer
       .transactInteractive(
         Effect.gen(function* () {
@@ -628,7 +480,7 @@ export const makeChatQueue = ({
           }
           for (const [position, clientId] of valid.clientIds.entries()) {
             yield* sql`UPDATE session_queued_messages SET position = ${position}
-          WHERE session_id = ${valid.sessionId} AND client_id = ${clientId}`
+              WHERE session_id = ${valid.sessionId} AND client_id = ${clientId}`
           }
           return yield* listQueued(valid.sessionId)
         })
@@ -646,10 +498,8 @@ export const makeChatQueue = ({
         Effect.gen(function* () {
           const existing = yield* loadQueuedMessage(sql, valid.sessionId, valid.clientId)
           if (existing === null) return false
-          yield* sql`
-          DELETE FROM session_queued_messages
-          WHERE session_id = ${valid.sessionId} AND client_id = ${valid.clientId}
-        `
+          yield* sql`DELETE FROM session_queued_messages
+            WHERE session_id = ${valid.sessionId} AND client_id = ${valid.clientId}`
           return true
         })
       )
@@ -672,13 +522,12 @@ export const makeChatQueue = ({
         AND NOT EXISTS (
           SELECT 1 FROM chat_runs AS run
           WHERE run.session_id = head.session_id AND run.status IN ${foregroundRunStatusList})
-        AND (head.failed_at IS NULL
-          OR head.failed_at < ${retryBefore}
-          OR EXISTS (
-          SELECT 1 FROM chat_runs AS run
-          WHERE run.session_id = head.session_id AND run.updated_at > head.failed_at))
-      ORDER BY head.enqueued_at, head.client_id
-    `.pipe(Effect.mapError(mapFailure("due_queue_heads")))
+        AND (head.failed_at IS NULL OR head.failed_at < ${retryBefore}
+          OR EXISTS (SELECT 1 FROM chat_runs AS run
+            WHERE run.session_id = head.session_id AND run.updated_at > head.failed_at))
+      ORDER BY head.enqueued_at, head.client_id`.pipe(
+      Effect.mapError(mapFailure("due_queue_heads"))
+    )
     return yield* Effect.forEach(rows, (row) =>
       decodeQueuedMessage(row, row.session_id).pipe(
         Effect.map((message) => ({ ...message, sessionId: row.session_id }))
@@ -703,8 +552,7 @@ export const makeChatQueue = ({
     const failedAt = DateTime.formatIso(yield* DateTime.now)
     yield* writer
       .transactInteractive(
-        sql`UPDATE session_queued_messages
-          SET failed_reason = ${valid.reason}, failed_at = ${failedAt}
+        sql`UPDATE session_queued_messages SET failed_reason = ${valid.reason}, failed_at = ${failedAt}
           WHERE session_id = ${valid.sessionId} AND client_id = ${valid.clientId}`
       )
       .pipe(Effect.mapError(mapFailure("fail_queued", { sessionId: valid.sessionId })))

@@ -1,10 +1,7 @@
-import { AnswerWithdrawalReasonSchema, RuleSavedInSchema } from "@arden-hq/protocol/effect/runs"
 import { IsoDateTimeStringSchema, NonNegativeIntSchema } from "@arden-hq/protocol/effect/common"
+import { AnswerWithdrawalReasonSchema, RuleSavedInSchema } from "@arden-hq/protocol/effect/runs"
 import {
   OFFER_SAVED,
-  answerSaid,
-  answerWords,
-  type AnswerSaid,
   OFFER_TOOL,
   QUESTION_PART,
   QUESTION_RESOLUTION,
@@ -12,6 +9,9 @@ import {
   RUN_QUESTION_ANSWER,
   RUN_QUESTION_CONTINUATION,
   RUN_QUESTION_STATUS,
+  answerSaid,
+  answerWords,
+  type AnswerSaid,
   type QuestionText,
   type ResolveRunQuestionInput,
   type RunQuestion,
@@ -21,24 +21,34 @@ import {
 import { Schema } from "effect"
 import { RunContextSchema, wireRunContext } from "./stored-context.js"
 
-const identity = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(1024))
-const text = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(8000))
-export const StoredRunQuestionContentSchema = Schema.Struct({
-  prompt: text.pipe(
-    Schema.annotateEncoded({ description: "One specific question that needs the user's decision." })
+const S = Schema
+const Opt = S.optionalKey
+const Null = S.NullOr
+const Lit = S.Literal
+const Ts = IsoDateTimeStringSchema
+const trim = (max: number) => S.Trim.check(S.isMinLength(1), S.isMaxLength(max))
+const id = trim(1024)
+const txt = trim(8000)
+
+const uniqueIds = (ids: ReadonlyArray<string>): string | undefined =>
+  new Set(ids).size === ids.length ? undefined : "choice ids must be unique"
+
+export const StoredRunQuestionContentSchema = S.Struct({
+  prompt: txt.pipe(
+    S.annotateEncoded({ description: "One specific question that needs the user's decision." })
   ),
-  detail: Schema.NullOr(text).annotate({
+  detail: Null(txt).annotate({
     description: "Relevant draft or context, or null if the question is self-contained."
   }),
-  choices: Schema.Array(
-    Schema.Struct({
-      id: identity.pipe(Schema.annotateEncoded({ description: "Stable choice identifier." })),
-      label: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(160)).pipe(
-        Schema.annotateEncoded({ description: "Short label shown on the answer button." })
+  choices: S.Array(
+    S.Struct({
+      id: id.pipe(S.annotateEncoded({ description: "Stable choice identifier." })),
+      label: trim(160).pipe(
+        S.annotateEncoded({ description: "Short label shown on the answer button." })
       ),
-      detail: Schema.optionalKey(
-        Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(240)).pipe(
-          Schema.annotateEncoded({
+      detail: Opt(
+        trim(240).pipe(
+          S.annotateEncoded({
             description: "One plain line under the label saying what this choice means."
           })
         )
@@ -46,116 +56,91 @@ export const StoredRunQuestionContentSchema = Schema.Struct({
     })
   )
     .check(
-      Schema.isMaxLength(6),
-      Schema.makeFilter((choices) =>
-        new Set(choices.map((choice) => choice.id)).size === choices.length
-          ? undefined
-          : "choice ids must be unique"
-      )
+      S.isMaxLength(6),
+      S.makeFilter((cs) => uniqueIds(cs.map((c) => c.id)))
     )
     .pipe(
-      Schema.annotateEncoded({
+      S.annotateEncoded({
         description: "Up to six choices; use an empty array for a free-text answer."
       })
     ),
-  multiple: Schema.optionalKey(
-    Schema.Boolean.annotate({ description: "True when the user may pick more than one choice." })
+  multiple: Opt(
+    S.Boolean.annotate({ description: "True when the user may pick more than one choice." })
   )
 })
 
-const uniqueIds = Schema.makeFilter((ids: ReadonlyArray<string>) =>
-  new Set(ids).size === ids.length ? undefined : "choice ids must be unique"
-)
-
-const StoredRunQuestionAnswerSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("text"), text }),
-  Schema.Struct({ kind: Schema.Literal("choice"), choice_id: identity }),
-  Schema.Struct({
-    kind: Schema.Literal("choices"),
-    choice_ids: Schema.Array(identity).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(6),
-      uniqueIds
-    ),
-    text: Schema.optionalKey(text)
+const StoredRunQuestionAnswerSchema = S.Union([
+  S.Struct({ kind: Lit("text"), text: txt }),
+  S.Struct({ kind: Lit("choice"), choice_id: id }),
+  S.Struct({
+    kind: Lit("choices"),
+    choice_ids: S.Array(id).check(S.isMinLength(1), S.isMaxLength(6), S.makeFilter(uniqueIds)),
+    text: Opt(txt)
   }),
-  Schema.Struct({ kind: Schema.Literal("hold") }),
-  Schema.Struct({ kind: Schema.Literal("dismiss") })
+  S.Struct({ kind: Lit("hold") }),
+  S.Struct({ kind: Lit("dismiss") })
 ])
 
-const resolutionSchema = Schema.Struct({
-  client_id: identity,
-  answer: StoredRunQuestionAnswerSchema,
-  resolved_at: IsoDateTimeStringSchema
-})
-
-const continuationSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("queued") }),
-  Schema.Struct({ kind: Schema.Literal("steering"), run_id: identity }),
-  Schema.Struct({ kind: Schema.Literal("steered"), run_id: identity, at: IsoDateTimeStringSchema }),
-  Schema.Struct({ kind: Schema.Literal("started"), run_id: identity, at: IsoDateTimeStringSchema }),
-  Schema.Struct({
-    kind: Schema.Literal("withdrawn"),
-    reason: AnswerWithdrawalReasonSchema,
-    at: IsoDateTimeStringSchema
-  })
-])
-
-const RunQuestionFocusChoiceSchema = Schema.Struct({
-  space_id: identity,
-  revision: NonNegativeIntSchema,
-  status: Schema.Literals(["offered", "settled"] as const)
-})
-
-const RunQuestionPermissionOfferSchema = Schema.Struct({
-  tool_name: Schema.NullOr(identity),
-  saved_in: Schema.NullOr(RuleSavedInSchema)
-})
-
-const RunQuestionContractProposalSchema = Schema.Struct({
-  item_id: identity,
-  task: Schema.String,
-  change: Schema.Literals(["add", "replace", "remove"]),
-  line: Schema.String
-})
-
-export const StoredRunQuestionSchema = Schema.Struct({
-  question_id: identity,
-  run_id: identity,
-  turn_id: identity,
-  session_id: identity,
-  destination_session_id: identity,
+export const StoredRunQuestionSchema = S.Struct({
+  question_id: id,
+  run_id: id,
+  turn_id: id,
+  session_id: id,
+  destination_session_id: id,
   context: RunContextSchema,
   content: StoredRunQuestionContentSchema,
-  status: Schema.Literals(["open", "suspended", "closed", "resolved"]),
-  resolution: Schema.NullOr(resolutionSchema),
-  continuation: Schema.NullOr(continuationSchema),
-  focus_choice: Schema.NullOr(RunQuestionFocusChoiceSchema),
-  permission_offer: Schema.NullOr(RunQuestionPermissionOfferSchema),
-  contract_proposal: Schema.optionalKey(RunQuestionContractProposalSchema),
-  source_title: Schema.optionalKey(Schema.String),
-  continuity_revision: Schema.NullOr(NonNegativeIntSchema),
-  created_at: IsoDateTimeStringSchema,
-  timer: Schema.optionalKey(
-    Schema.Struct({
-      expires_at: IsoDateTimeStringSchema,
-      seconds: Schema.Int.check(Schema.isGreaterThan(0)),
-      fallback_choice_id: identity,
-      status: Schema.Literals(["pending", "elapsed", "cancelled"])
+  status: S.Literals(["open", "suspended", "closed", "resolved"]),
+  resolution: Null(
+    S.Struct({ client_id: id, answer: StoredRunQuestionAnswerSchema, resolved_at: Ts })
+  ),
+  continuation: Null(
+    S.Union([
+      S.Struct({ kind: Lit("queued") }),
+      S.Struct({ kind: Lit("steering"), run_id: id }),
+      S.Struct({ kind: Lit("steered"), run_id: id, at: Ts }),
+      S.Struct({ kind: Lit("started"), run_id: id, at: Ts }),
+      S.Struct({ kind: Lit("withdrawn"), reason: AnswerWithdrawalReasonSchema, at: Ts })
+    ])
+  ),
+  focus_choice: Null(
+    S.Struct({
+      space_id: id,
+      revision: NonNegativeIntSchema,
+      status: S.Literals(["offered", "settled"] as const)
+    })
+  ),
+  permission_offer: Null(S.Struct({ tool_name: Null(id), saved_in: Null(RuleSavedInSchema) })),
+  contract_proposal: Opt(
+    S.Struct({
+      item_id: id,
+      task: S.String,
+      change: S.Literals(["add", "replace", "remove"]),
+      line: S.String
+    })
+  ),
+  source_title: Opt(S.String),
+  continuity_revision: Null(NonNegativeIntSchema),
+  created_at: Ts,
+  timer: Opt(
+    S.Struct({
+      expires_at: Ts,
+      seconds: S.Int.check(S.isGreaterThan(0)),
+      fallback_choice_id: id,
+      status: S.Literals(["pending", "elapsed", "cancelled"])
     })
   )
 }).check(
-  Schema.makeFilter((question) =>
-    question.timer === undefined ||
-    (question.content.choices[0]?.id === question.timer.fallback_choice_id &&
-      question.content.multiple !== true &&
-      question.focus_choice === null &&
-      question.permission_offer === null)
+  S.makeFilter((q) =>
+    q.timer === undefined ||
+    (q.content.choices[0]?.id === q.timer.fallback_choice_id &&
+      q.content.multiple !== true &&
+      q.focus_choice === null &&
+      q.permission_offer === null)
       ? undefined
       : "timers require an ordinary single-choice question and its first choice as fallback"
   ),
-  Schema.makeFilter((question) =>
-    (question.status === RUN_QUESTION_STATUS.resolved) === (question.resolution !== null)
+  S.makeFilter((q) =>
+    (q.status === RUN_QUESTION_STATUS.resolved) === (q.resolution !== null)
       ? undefined
       : "resolved questions must have exactly one resolution"
   )
@@ -165,110 +150,92 @@ export type StoredRunQuestion = typeof StoredRunQuestionSchema.Type
 export type StoredRunQuestionAnswer = typeof StoredRunQuestionAnswerSchema.Type
 export type StoredRunQuestionContent = typeof StoredRunQuestionContentSchema.Type
 
-export const StoredResolveInputSchema = Schema.Struct({
-  client_id: identity,
-  answer: Schema.Union([
+export const StoredResolveInputSchema = S.Struct({
+  client_id: id,
+  answer: S.Union([
     StoredRunQuestionAnswerSchema,
-    Schema.Struct({ kind: Schema.Literal(RUN_QUESTION_ANSWER.wait) })
+    S.Struct({ kind: Lit(RUN_QUESTION_ANSWER.wait) })
   ])
 })
 export type StoredResolveAnswer =
   | StoredRunQuestionAnswer
   | { readonly kind: typeof RUN_QUESTION_ANSWER.wait }
-
 export interface StoredRunQuestionList {
   readonly questions: ReadonlyArray<StoredRunQuestion>
   readonly next: RunQuestionList["next"]
 }
-
 export interface StoredResolveInput {
   readonly client_id: string
   readonly answer: StoredResolveAnswer
 }
 
-const given = (value: string | null | undefined): QuestionText =>
-  value === null || value === undefined
-    ? { kind: QUESTION_TEXT.none }
-    : { kind: QUESTION_TEXT.given, text: value }
+const given = (v: string | null | undefined): QuestionText =>
+  v == null ? { kind: QUESTION_TEXT.none } : { kind: QUESTION_TEXT.given, text: v }
+const part = <T extends object>(v: T | null | undefined) =>
+  v == null ? { kind: QUESTION_PART.none } : { kind: QUESTION_PART.present, ...v }
+const wireAnswer = (a: StoredRunQuestionAnswer): RunQuestionAnswerValue =>
+  a.kind !== RUN_QUESTION_ANSWER.choices
+    ? a
+    : { kind: a.kind, choice_ids: a.choice_ids, typed: given(a.text) }
 
-const part = <T extends object>(value: T | null | undefined) =>
-  value === null || value === undefined
-    ? { kind: QUESTION_PART.none }
-    : { kind: QUESTION_PART.present, ...value }
+export const storedResolveAnswer = (a: ResolveRunQuestionInput["answer"]): StoredResolveAnswer =>
+  a.kind !== RUN_QUESTION_ANSWER.choices
+    ? a
+    : {
+        kind: a.kind,
+        choice_ids: a.choice_ids,
+        ...(a.typed.kind === QUESTION_TEXT.none ? {} : { text: a.typed.text })
+      }
 
-const wireRunQuestionAnswer = (answer: StoredRunQuestionAnswer): RunQuestionAnswerValue => {
-  if (answer.kind !== RUN_QUESTION_ANSWER.choices) return answer
-  return { kind: answer.kind, choice_ids: answer.choice_ids, typed: given(answer.text) }
-}
-
-export const storedResolveAnswer = (
-  answer: ResolveRunQuestionInput["answer"]
-): StoredResolveAnswer => {
-  if (answer.kind !== RUN_QUESTION_ANSWER.choices) return answer
-  return {
-    kind: answer.kind,
-    choice_ids: answer.choice_ids,
-    ...(answer.typed.kind === QUESTION_TEXT.none ? {} : { text: answer.typed.text })
-  }
-}
-
-export const storedResolveInput = (input: ResolveRunQuestionInput): StoredResolveInput => ({
-  client_id: input.client_id,
-  answer: storedResolveAnswer(input.answer)
+export const storedResolveInput = (i: ResolveRunQuestionInput): StoredResolveInput => ({
+  client_id: i.client_id,
+  answer: storedResolveAnswer(i.answer)
 })
 
-export const wireRunQuestion = (question: StoredRunQuestion): RunQuestion => ({
-  question_id: question.question_id,
-  run_id: question.run_id,
-  turn_id: question.turn_id,
-  session_id: question.session_id,
-  destination_session_id: question.destination_session_id,
-  context: wireRunContext(question.context),
+export const wireRunQuestion = (q: StoredRunQuestion): RunQuestion => ({
+  question_id: q.question_id,
+  run_id: q.run_id,
+  turn_id: q.turn_id,
+  session_id: q.session_id,
+  destination_session_id: q.destination_session_id,
+  context: wireRunContext(q.context),
   content: {
-    prompt: question.content.prompt,
-    detail: given(question.content.detail),
-    choices: question.content.choices.map((choice) => ({
-      id: choice.id,
-      label: choice.label,
-      detail: given(choice.detail)
-    })),
-    multiple: question.content.multiple === true
+    prompt: q.content.prompt,
+    detail: given(q.content.detail),
+    choices: q.content.choices.map((c) => ({ id: c.id, label: c.label, detail: given(c.detail) })),
+    multiple: q.content.multiple === true
   },
-  status: question.status,
+  status: q.status,
   resolution:
-    question.resolution === null
+    q.resolution === null
       ? { kind: QUESTION_RESOLUTION.unresolved }
       : {
           kind: QUESTION_RESOLUTION.resolved,
-          client_id: question.resolution.client_id,
-          answer: wireRunQuestionAnswer(question.resolution.answer),
-          resolved_at: question.resolution.resolved_at
+          client_id: q.resolution.client_id,
+          answer: wireAnswer(q.resolution.answer),
+          resolved_at: q.resolution.resolved_at
         },
-  continuation: question.continuation ?? { kind: RUN_QUESTION_CONTINUATION.none },
-  focus_choice: part(question.focus_choice),
-  permission_offer:
-    question.permission_offer === null
-      ? { kind: QUESTION_PART.none }
+  continuation: q.continuation ?? { kind: RUN_QUESTION_CONTINUATION.none },
+  focus_choice: part(q.focus_choice),
+  permission_offer: part(
+    q.permission_offer === null
+      ? null
       : {
-          kind: QUESTION_PART.present,
           tool:
-            question.permission_offer.tool_name === null
+            q.permission_offer.tool_name === null
               ? { kind: OFFER_TOOL.other }
-              : { kind: OFFER_TOOL.tool, tool_name: question.permission_offer.tool_name },
+              : { kind: OFFER_TOOL.tool, tool_name: q.permission_offer.tool_name },
           saved:
-            question.permission_offer.saved_in === null
+            q.permission_offer.saved_in === null
               ? { kind: OFFER_SAVED.unsaved }
-              : { kind: OFFER_SAVED.saved, place: question.permission_offer.saved_in }
-        },
-  contract_proposal: part(question.contract_proposal),
-  source_title: part(
-    question.source_title === undefined ? undefined : { title: question.source_title }
+              : { kind: OFFER_SAVED.saved, place: q.permission_offer.saved_in }
+        }
   ),
-  continuity: part(
-    question.continuity_revision === null ? null : { revision: question.continuity_revision }
-  ),
-  created_at: question.created_at,
-  timer: part(question.timer)
+  contract_proposal: part(q.contract_proposal),
+  source_title: part(q.source_title === undefined ? undefined : { title: q.source_title }),
+  continuity: part(q.continuity_revision === null ? null : { revision: q.continuity_revision }),
+  created_at: q.created_at,
+  timer: part(q.timer)
 })
 
 export const wireRunQuestionList = (list: StoredRunQuestionList): RunQuestionList => ({
@@ -279,7 +246,7 @@ export const wireRunQuestionList = (list: StoredRunQuestionList): RunQuestionLis
 export const storedAnswerSaid = (
   choices: ReadonlyArray<{ readonly id: string; readonly label: string }>,
   answer: StoredRunQuestionAnswer
-): AnswerSaid | undefined => answerSaid(choices, wireRunQuestionAnswer(answer))
+): AnswerSaid | undefined => answerSaid(choices, wireAnswer(answer))
 
 export const storedAnswerWords = (
   choices: ReadonlyArray<{ readonly id: string; readonly label: string }>,

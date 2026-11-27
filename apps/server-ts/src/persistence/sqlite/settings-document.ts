@@ -54,10 +54,6 @@ export interface SettingsDocumentFailure {
   readonly cause?: unknown
 }
 
-interface SettingsRow {
-  readonly state: string
-}
-
 export const makeSettingsDocument = Effect.fn("SqliteSettingsDocument.make")(function* <
   A,
   P extends object,
@@ -98,23 +94,18 @@ export const makeSettingsDocument = Effect.fn("SqliteSettingsDocument.make")(fun
   const initial = yield* encode(options.defaults, "settings")
   const initializedAt = DateTime.formatIso(yield* DateTime.now)
   yield* writer
-    .run(
-      sql`
-    INSERT INTO monitor_state (namespace, state, updated_at)
-    VALUES (${namespace}, ${initial}, ${initializedAt})
-    ON CONFLICT(namespace) DO NOTHING
-  `
-    )
+    .run(sql`INSERT INTO monitor_state (namespace, state, updated_at)
+      VALUES (${namespace}, ${initial}, ${initializedAt}) ON CONFLICT(namespace) DO NOTHING`)
     .pipe(Effect.mapError(storage("settings", `Could not initialize ${label}`)))
 
   const read = Effect.fn("SqliteSettingsDocument.read")(function* () {
-    const rows = yield* sql<SettingsRow>`
-      SELECT state FROM monitor_state WHERE namespace = ${namespace} LIMIT 1
-    `.pipe(Effect.mapError(storage("settings", `Could not read ${label}`)))
-    const row = rows[0]
-    if (row === undefined)
+    const rows = yield* sql<{ readonly state: string }>`
+      SELECT state FROM monitor_state WHERE namespace = ${namespace} LIMIT 1`.pipe(
+      Effect.mapError(storage("settings", `Could not read ${label}`))
+    )
+    if (rows[0] === undefined)
       return yield* Effect.fail(failure("settings", "storage", `${Label} are missing`))
-    return yield* decode(row.state, "settings")
+    return yield* decode(rows[0].state, "settings")
   })
 
   const updateInTransaction = Effect.fn("SqliteSettingsDocument.updateInTransaction")(function* (
@@ -137,27 +128,27 @@ export const makeSettingsDocument = Effect.fn("SqliteSettingsDocument.make")(fun
     )
     const state = yield* encode(next, "update_settings")
     const updatedAt = DateTime.formatIso(yield* DateTime.now)
-    const rows = yield* sql<SettingsRow>`
-  UPDATE monitor_state
-  SET state = ${state}, updated_at = ${updatedAt}
-  WHERE namespace = ${namespace}
-  RETURNING state
-`.pipe(Effect.mapError(storage("update_settings", `Could not update ${label}`)))
-    const row = rows[0]
-    if (row === undefined)
+    const rows = yield* sql<{ readonly state: string }>`
+      UPDATE monitor_state SET state = ${state}, updated_at = ${updatedAt}
+      WHERE namespace = ${namespace} RETURNING state`.pipe(
+      Effect.mapError(storage("update_settings", `Could not update ${label}`))
+    )
+    if (rows[0] === undefined)
       return yield* Effect.fail(failure("update_settings", "storage", `${Label} are missing`))
-    return yield* decode(row.state, "update_settings")
+    return yield* decode(rows[0].state, "update_settings")
   })
-  const update = (patch: P | ((current: A) => P)) =>
-    writer
-      .transact(updateInTransaction(patch))
-      .pipe(Effect.mapError(storage("update_settings", `Could not save ${label}`)))
 
-  return { read, update, updateInTransaction }
+  return {
+    read,
+    update: (patch: P | ((current: A) => P)) =>
+      writer
+        .transact(updateInTransaction(patch))
+        .pipe(Effect.mapError(storage("update_settings", `Could not save ${label}`))),
+    updateInTransaction
+  }
 })
 
 const BUNDLED_GRANITE_ID = "ibm-granite/granite-embedding-97m-multilingual-r2"
-
 const currentEmbeddingSettings = (settings: EmbeddingSettings): EmbeddingSettings =>
   settings.modelId === BUNDLED_GRANITE_ID ? { ...settings, modelId: GRANITE_GGUF_ID } : settings
 
@@ -210,14 +201,17 @@ export const makeModelEndpointStore = Effect.fn("SqliteModelEndpointStore.make")
     defaults: DEFAULT_MODEL_ENDPOINT_SETTINGS,
     error: ModelEndpointStoreError
   })
-  return ModelEndpointStore.of({
-    settings: document.read,
-    updateSettings: document.update
-  })
+  return ModelEndpointStore.of({ settings: document.read, updateSettings: document.update })
 })
 
-const failure = (message: string, cause?: unknown) =>
+const workConflict = (message: string, cause?: unknown) =>
   new WorkStoreError({ reason: "conflict", message, ...(cause === undefined ? {} : { cause }) })
+
+const quotaClass = (kind: string | null, purpose: string | null): QuotaClass => {
+  if (purpose === JOB_PURPOSE.taskExecution) return QUOTA_CLASS.interactive
+  if (purpose !== null) return QUOTA_CLASS.background
+  return kind === RUN_ORIGIN.automation ? QUOTA_CLASS.background : QUOTA_CLASS.interactive
+}
 
 export const runQuotaClass = Effect.fn("PlanQuota.runClass")(function* (
   sql: SqlClient.SqlClient,
@@ -229,27 +223,19 @@ export const runQuotaClass = Effect.fn("PlanQuota.runClass")(function* (
     readonly automation_id: string | null
   }>`
     SELECT json_extract(run.metadata_json, '$.run_context.origin.kind') AS kind,
-      job.purpose AS purpose,
-      job.task_id AS automation_id
+      job.purpose AS purpose, job.task_id AS automation_id
     FROM chat_runs AS run
-    LEFT JOIN scheduled_tasks AS job
-      ON job.task_id = json_extract(run.metadata_json, '$.automation.task_id')
+    LEFT JOIN scheduled_tasks AS job ON job.task_id = json_extract(run.metadata_json, '$.automation.task_id')
     WHERE run.run_id = ${runId}`.pipe(
-    Effect.mapError((cause) => failure("Could not classify the Run for plan limits", cause))
+    Effect.mapError((cause) => workConflict("Could not classify the Run for plan limits", cause))
   )
   const row = rows[0]
-  if (row === undefined) return yield* failure("This Run no longer exists")
+  if (row === undefined) return yield* workConflict("This Run no longer exists")
   return {
     quotaClass: quotaClass(row.kind, row.purpose),
     automationId: row.automation_id ?? undefined
   }
 })
-
-const quotaClass = (kind: string | null, purpose: string | null): QuotaClass => {
-  if (purpose === JOB_PURPOSE.taskExecution) return QUOTA_CLASS.interactive
-  if (purpose !== null) return QUOTA_CLASS.background
-  return kind === RUN_ORIGIN.automation ? QUOTA_CLASS.background : QUOTA_CLASS.interactive
-}
 
 export const parkRunForQuota = Effect.fn("PlanQuota.park")(function* (
   sql: SqlClient.SqlClient,
@@ -262,31 +248,37 @@ export const parkRunForQuota = Effect.fn("PlanQuota.park")(function* (
 ) {
   const parked = yield* sql`
     UPDATE chat_runs
-    SET status = 'pending',
-        updated_at = ${input.timestamp},
+    SET status = 'pending', updated_at = ${input.timestamp},
         metadata_json = json_set(metadata_json, '$.quota_pause',
           json_object('reason', ${input.reason}, 'until', ${input.until}))
     WHERE run_id = ${input.runId} AND status IN ${activeRunStatusList}
     RETURNING run_id`.pipe(
-    Effect.mapError((cause) => failure("Could not pause the Run for its plan limit", cause))
+    Effect.mapError((cause) => workConflict("Could not pause the Run for its plan limit", cause))
   )
-  if (parked.length === 0) return yield* failure("This Run has stopped")
+  if (parked.length === 0) return yield* workConflict("This Run has stopped")
 })
 
-const releaseQuotaPauses = Effect.fn("PlanQuota.release")(function* (
+const releaseQuotaPauses = (
   sql: SqlClient.SqlClient,
   { reason }: { readonly reason?: QuotaPauseReason } = {}
-) {
-  yield* sql`
-    UPDATE chat_runs
-    SET metadata_json = json_remove(metadata_json, '$.quota_pause')
+) =>
+  sql`UPDATE chat_runs SET metadata_json = json_remove(metadata_json, '$.quota_pause')
     WHERE status = 'pending' AND json_extract(metadata_json, '$.quota_pause') IS NOT NULL
       AND ${reason === undefined ? sql`TRUE` : sql`json_extract(metadata_json, '$.quota_pause.reason') = ${reason}`}`.pipe(
-    Effect.mapError((cause) => failure("Could not release runs paused on a plan limit", cause))
+    Effect.mapError((cause) => workConflict("Could not release runs paused on a plan limit", cause))
   )
-})
 
 export const NOTICE_NAMESPACE = "plan_limit_notice"
+
+const limitStorage = (message: string) => (cause: unknown) =>
+  cause instanceof LimitSettingsStoreError
+    ? cause
+    : new LimitSettingsStoreError({
+        operation: "update_settings",
+        reason: "storage",
+        message,
+        cause
+      })
 
 export const makeLimitSettingsStore = Effect.fn("SqliteLimitSettingsStore.make")(function* ({
   writer,
@@ -304,111 +296,81 @@ export const makeLimitSettingsStore = Effect.fn("SqliteLimitSettingsStore.make")
     error: LimitSettingsStoreError
   })
   const changed = yield* PubSub.unbounded<LimitSettings>()
-  const updateSettings = Effect.fn("SqliteLimitSettingsStore.updateSettings")(function* (
-    patch: LimitSettingsPatch
-  ) {
-    return yield* writer
-      .transact(
-        Effect.gen(function* () {
-          const settings = yield* document.updateInTransaction((current) =>
-            applyLimitSettingsPatch(current, patch)
-          )
-          yield* releaseQuotaPauses(writer.sql)
-          const unit = yield* UnitOfWork
-          yield* unit.afterCommit(PubSub.publish(changed, settings).pipe(Effect.asVoid))
-          return settings
-        })
-      )
-      .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof LimitSettingsStoreError
-            ? cause
-            : new LimitSettingsStoreError({
-                operation: "update_settings",
-                reason: "storage",
-                message: "Could not update limits and release paused runs",
-                cause
-              })
-        )
-      )
-  })
-  const recordNotice = Effect.fn("SqliteLimitSettingsStore.recordNotice")(function* (
-    notice: PlanLimitNotice | undefined
-  ) {
-    const sql = writer.sql
-    const now = DateTime.formatIso(yield* DateTime.now)
-    yield* writer
-      .transact(
-        Effect.gen(function* () {
-          if (notice === undefined) {
-            yield* sql`DELETE FROM monitor_state WHERE namespace = ${NOTICE_NAMESPACE}`
-            return
-          }
-          const rows = yield* sql<{
-            readonly state: string
-            readonly level: string
-            readonly resets_at: string
-            readonly since: string
-          }>`
-            SELECT state, json_extract(state, '$.level') AS level,
-                   json_extract(state, '$.resetsAt') AS resets_at,
-                   json_extract(state, '$.since') AS since
-            FROM monitor_state WHERE namespace = ${NOTICE_NAMESPACE}`
-          const previous = rows[0]
-          const crossed =
-            previous === undefined ||
-            previous.level !== notice.level ||
-            previous.resets_at !== notice.resetsAt
-          const state = JSON.stringify({ ...notice, since: crossed ? now : previous.since })
-          if (state === previous?.state) return
-          if (crossed) {
-            yield* sessionEvents.appendEventInTransaction({
-              type: "limit_crossed",
-              level: notice.level,
-              used_percent: notice.usedPercent,
-              limit_percent: notice.limitPercent,
-              window_seconds: notice.windowSeconds,
-              resets_at: notice.resetsAt,
-              produced_by: null,
-              chain_depth: 0
-            })
-          }
-          yield* sql`
-            INSERT INTO monitor_state (namespace, state, updated_at)
-            VALUES (${NOTICE_NAMESPACE}, ${state}, ${now})
-            ON CONFLICT(namespace) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`
-        })
-      )
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new LimitSettingsStoreError({
-              operation: "update_settings",
-              reason: "storage",
-              message: "Could not record the plan limit notice",
-              cause
-            })
-        )
-      )
-  })
+
   return LimitSettingsStore.of({
     settings: document.read,
     automationTokenCap: (automationId: string) =>
       document.read().pipe(Effect.map((settings) => automationTokenCap(settings, automationId))),
-    updateSettings,
     changes: Stream.fromPubSub(changed),
-    recheckPausedRuns: () =>
-      writer.transact(releaseQuotaPauses(writer.sql, { reason: "plan_used_up" })).pipe(
-        Effect.mapError(
-          (cause) =>
-            new LimitSettingsStoreError({
-              operation: "update_settings",
-              reason: "storage",
-              message: "Could not recheck runs paused on a plan limit",
-              cause
-            })
+    updateSettings: Effect.fn("SqliteLimitSettingsStore.updateSettings")(function* (
+      patch: LimitSettingsPatch
+    ) {
+      return yield* writer
+        .transact(
+          Effect.gen(function* () {
+            const settings = yield* document.updateInTransaction((current) =>
+              applyLimitSettingsPatch(current, patch)
+            )
+            yield* releaseQuotaPauses(writer.sql)
+            yield* (yield* UnitOfWork).afterCommit(
+              PubSub.publish(changed, settings).pipe(Effect.asVoid)
+            )
+            return settings
+          })
         )
-      ),
-    recordNotice
+        .pipe(Effect.mapError(limitStorage("Could not update limits and release paused runs")))
+    }),
+    recheckPausedRuns: () =>
+      writer
+        .transact(releaseQuotaPauses(writer.sql, { reason: "plan_used_up" }))
+        .pipe(Effect.mapError(limitStorage("Could not recheck runs paused on a plan limit"))),
+    recordNotice: Effect.fn("SqliteLimitSettingsStore.recordNotice")(function* (
+      notice: PlanLimitNotice | undefined
+    ) {
+      const sql = writer.sql
+      const now = DateTime.formatIso(yield* DateTime.now)
+      yield* writer
+        .transact(
+          Effect.gen(function* () {
+            if (notice === undefined) {
+              yield* sql`DELETE FROM monitor_state WHERE namespace = ${NOTICE_NAMESPACE}`
+              return
+            }
+            const rows = yield* sql<{
+              readonly state: string
+              readonly level: string
+              readonly resets_at: string
+              readonly since: string
+            }>`SELECT state, json_extract(state, '$.level') AS level,
+                 json_extract(state, '$.resetsAt') AS resets_at,
+                 json_extract(state, '$.since') AS since
+               FROM monitor_state WHERE namespace = ${NOTICE_NAMESPACE}`
+            const previous = rows[0]
+            const crossed =
+              previous === undefined ||
+              previous.level !== notice.level ||
+              previous.resets_at !== notice.resetsAt
+            const state = JSON.stringify({ ...notice, since: crossed ? now : previous.since })
+            if (state === previous?.state) return
+            if (crossed) {
+              yield* sessionEvents.appendEventInTransaction({
+                type: "limit_crossed",
+                level: notice.level,
+                used_percent: notice.usedPercent,
+                limit_percent: notice.limitPercent,
+                window_seconds: notice.windowSeconds,
+                resets_at: notice.resetsAt,
+                produced_by: null,
+                chain_depth: 0
+              })
+            }
+            yield* sql`
+              INSERT INTO monitor_state (namespace, state, updated_at)
+              VALUES (${NOTICE_NAMESPACE}, ${state}, ${now})
+              ON CONFLICT(namespace) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`
+          })
+        )
+        .pipe(Effect.mapError(limitStorage("Could not record the plan limit notice")))
+    })
   })
 })

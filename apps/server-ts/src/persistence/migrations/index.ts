@@ -35,6 +35,7 @@ import { dropRehydrationAndMaintenance } from "./0206_drop_rehydration_and_maint
 import { retireSpaceReview } from "./0207_retire_space_review.js"
 import { dropRunTellsAndEntityRunId } from "./0208_drop_run_tells_and_entity_run_id.js"
 import { collapseAskSideTables } from "./0209_collapse_ask_side_tables.js"
+import { nativeTranscriptFts5 } from "./0210_native_transcript_fts5.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -92,7 +93,8 @@ export const migrations: ReadonlyArray<Migration> = [
   dropRehydrationAndMaintenance,
   retireSpaceReview,
   dropRunTellsAndEntityRunId,
-  collapseAskSideTables
+  collapseAskSideTables,
+  nativeTranscriptFts5
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

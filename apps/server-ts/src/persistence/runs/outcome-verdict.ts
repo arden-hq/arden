@@ -16,42 +16,15 @@ export const EXECUTION_OUTCOME = {
   waiting: "waiting",
   silent: "silent"
 } as const
-
 export type ExecutionOutcomeKind = (typeof EXECUTION_OUTCOME)[keyof typeof EXECUTION_OUTCOME]
-
 export const ExecutionOutcomeKindSchema = Schema.Literals(Object.values(EXECUTION_OUTCOME))
-
-export type ExecutionOutcome =
-  | {
-      readonly kind: typeof EXECUTION_OUTCOME.finished
-      readonly detail: string | null
-      readonly text: string
-    }
-  | {
-      readonly kind: typeof EXECUTION_OUTCOME.blocked
-      readonly detail: string | null
-      readonly text: string
-    }
-  | {
-      readonly kind: typeof EXECUTION_OUTCOME.failed
-      readonly detail: string | null
-      readonly text: string
-    }
-  | {
-      readonly kind: typeof EXECUTION_OUTCOME.cancelled
-      readonly detail: string | null
-      readonly text: string
-    }
-  | {
-      readonly kind: typeof EXECUTION_OUTCOME.waiting
-      readonly detail: string | null
-      readonly text: string
-    }
-  | {
-      readonly kind: typeof EXECUTION_OUTCOME.silent
-      readonly detail: string | null
-      readonly text: string
-    }
+export type ExecutionOutcome = {
+  [K in ExecutionOutcomeKind]: {
+    readonly kind: K
+    readonly detail: string | null
+    readonly text: string
+  }
+}[ExecutionOutcomeKind]
 
 export const ATTENTION_VERDICT = {
   silent: "silent",
@@ -59,12 +32,13 @@ export const ATTENTION_VERDICT = {
   interrupt: "interrupt"
 } as const
 
-type AttentionUrgency = typeof UPDATE_WEIGHT.news | typeof UPDATE_WEIGHT.owed
-
 export type AttentionVerdict =
   | { readonly kind: typeof ATTENTION_VERDICT.silent }
   | { readonly kind: typeof ATTENTION_VERDICT.digest }
-  | { readonly kind: typeof ATTENTION_VERDICT.interrupt; readonly urgency: AttentionUrgency }
+  | {
+      readonly kind: typeof ATTENTION_VERDICT.interrupt
+      readonly urgency: typeof UPDATE_WEIGHT.news | typeof UPDATE_WEIGHT.owed
+    }
 
 export interface EndingAttentionFacts {
   readonly purpose: EndingPurpose
@@ -77,101 +51,57 @@ export interface EndingAttentionFacts {
   readonly changed?: boolean
 }
 
-const ATTENTION_POLICY = {
-  ending: "ending",
-  storedEnding: "stored_ending"
-} as const
-
 export type AttentionPolicy =
-  | ({ readonly kind: typeof ATTENTION_POLICY.ending } & EndingAttentionFacts)
+  | ({ readonly kind: "ending" } & EndingAttentionFacts)
   | {
-      readonly kind: typeof ATTENTION_POLICY.storedEnding
+      readonly kind: "stored_ending"
       readonly purpose: EndingPurpose
       readonly placeKind: PlaceKind
       readonly shown: boolean
     }
 
-const waitsOnOwner = (detail: string | null): boolean =>
-  detail === ENDING_DETAIL.needsYou ||
-  detail === ENDING_DETAIL.needsInput ||
-  detail === ENDING_DETAIL.capability
+const O = EXECUTION_OUTCOME
+const waitsOnOwner = (d: string | null): boolean =>
+  d === ENDING_DETAIL.needsYou || d === ENDING_DETAIL.needsInput || d === ENDING_DETAIL.capability
+const deliverable = (o: ExecutionOutcome): boolean =>
+  o.text.trim() !== "" && (o.kind === O.finished || o.kind === O.blocked || o.kind === O.failed)
+const toChat = (o: ExecutionOutcome, purpose: EndingPurpose, placeKind: PlaceKind): boolean =>
+  placeKind === PLACE_KIND.chat && purpose !== ENDING_PURPOSE.system && deliverable(o)
 
-const hasDeliverableOutcome = (outcome: ExecutionOutcome): boolean => {
-  if (outcome.text.trim() === "") return false
-  switch (outcome.kind) {
-    case EXECUTION_OUTCOME.finished:
-    case EXECUTION_OUTCOME.blocked:
-    case EXECUTION_OUTCOME.failed:
-      return true
-    case EXECUTION_OUTCOME.cancelled:
-    case EXECUTION_OUTCOME.waiting:
-    case EXECUTION_OUTCOME.silent:
-      return false
-  }
-}
-
-const isDeliverableToChat = (
-  outcome: ExecutionOutcome,
-  purpose: EndingPurpose,
-  placeKind: PlaceKind
-): boolean =>
-  placeKind === PLACE_KIND.chat &&
-  purpose !== ENDING_PURPOSE.system &&
-  hasDeliverableOutcome(outcome)
-
-const isBackgroundDigestWithoutChat = (
-  outcome: ExecutionOutcome,
-  purpose: EndingPurpose,
-  placeKind: PlaceKind
-): boolean =>
-  placeKind === PLACE_KIND.gone &&
-  purpose !== ENDING_PURPOSE.system &&
-  purpose !== ENDING_PURPOSE.chat &&
-  hasDeliverableOutcome(outcome)
-
-export const isEndingShown = (outcome: ExecutionOutcome, policy: EndingAttentionFacts): boolean => {
-  if (!isDeliverableToChat(outcome, policy.purpose, policy.placeKind)) return false
-  switch (policy.purpose) {
+export const isEndingShown = (o: ExecutionOutcome, p: EndingAttentionFacts): boolean => {
+  if (!toChat(o, p.purpose, p.placeKind)) return false
+  switch (p.purpose) {
     case ENDING_PURPOSE.chat:
-      return (
-        outcome.kind === EXECUTION_OUTCOME.finished || outcome.kind === EXECUTION_OUTCOME.failed
-      )
+      return o.kind === O.finished || o.kind === O.failed
     case ENDING_PURPOSE.userAutomation:
-      return (
-        outcome.kind !== EXECUTION_OUTCOME.finished ||
-        policy.repeats !== true ||
-        policy.news === true ||
-        policy.changed === true
-      )
+      return o.kind !== O.finished || p.repeats !== true || p.news === true || p.changed === true
     case ENDING_PURPOSE.taskExecution:
       return (
-        (outcome.kind === EXECUTION_OUTCOME.finished &&
-          policy.closedTask === true &&
-          policy.recurring !== true) ||
-        (outcome.kind === EXECUTION_OUTCOME.failed && policy.retryPending !== true) ||
-        (outcome.kind === EXECUTION_OUTCOME.blocked && waitsOnOwner(outcome.detail))
+        (o.kind === O.finished && p.closedTask === true && p.recurring !== true) ||
+        (o.kind === O.failed && p.retryPending !== true) ||
+        (o.kind === O.blocked && waitsOnOwner(o.detail))
       )
     case ENDING_PURPOSE.system:
       return false
   }
 }
 
-export const classifyAttention = (
-  outcome: ExecutionOutcome,
-  policy: AttentionPolicy
-): AttentionVerdict => {
-  if (isBackgroundDigestWithoutChat(outcome, policy.purpose, policy.placeKind))
+export const classifyAttention = (o: ExecutionOutcome, p: AttentionPolicy): AttentionVerdict => {
+  if (
+    p.placeKind === PLACE_KIND.gone &&
+    p.purpose !== ENDING_PURPOSE.system &&
+    p.purpose !== ENDING_PURPOSE.chat &&
+    deliverable(o)
+  )
     return { kind: ATTENTION_VERDICT.digest }
-  if (!isDeliverableToChat(outcome, policy.purpose, policy.placeKind))
-    return { kind: ATTENTION_VERDICT.silent }
-  const shown =
-    policy.kind === ATTENTION_POLICY.storedEnding ? policy.shown : isEndingShown(outcome, policy)
-  if (!shown)
-    return outcome.kind === EXECUTION_OUTCOME.finished && outcome.detail === ENDING_DETAIL.step
+  if (!toChat(o, p.purpose, p.placeKind)) return { kind: ATTENTION_VERDICT.silent }
+  const shown = p.kind === "stored_ending" ? p.shown : isEndingShown(o, p)
+  if (!shown) {
+    return o.kind === O.finished && o.detail === ENDING_DETAIL.step
       ? { kind: ATTENTION_VERDICT.interrupt, urgency: UPDATE_WEIGHT.news }
       : { kind: ATTENTION_VERDICT.digest }
-  return outcome.kind === EXECUTION_OUTCOME.failed ||
-    (outcome.kind === EXECUTION_OUTCOME.blocked && waitsOnOwner(outcome.detail))
+  }
+  return o.kind === O.failed || (o.kind === O.blocked && waitsOnOwner(o.detail))
     ? { kind: ATTENTION_VERDICT.interrupt, urgency: UPDATE_WEIGHT.owed }
     : { kind: ATTENTION_VERDICT.interrupt, urgency: UPDATE_WEIGHT.news }
 }

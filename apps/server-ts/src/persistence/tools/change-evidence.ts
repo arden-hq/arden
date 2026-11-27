@@ -3,23 +3,24 @@ import {
   CHANGE_ENTRY_DOMAIN,
   CHANGE_ENTRY_LINK,
   CHANGE_ENTRY_PLACE,
-  CHANGE_ENTRY_VERSION,
   CHANGE_ENTRY_TITLE,
-  type ChangeEvidence,
-  type ChangeEntry
+  CHANGE_ENTRY_VERSION,
+  type ChangeEntry,
+  type ChangeEvidence
 } from "@arden-hq/protocol/chat"
-export type { ChangeEvidence, ChangeEntry } from "@arden-hq/protocol/chat"
 import type { EffectTargetOrigin } from "../../execution/tool-effect.js"
 import {
+  MUTATION_RESOURCE,
   boundedLabel,
   boundedPlace,
-  MUTATION_RESOURCE,
   mutationOperationId,
   readMutationReceipt,
   receiptResources,
   type ListedResource,
   type MutationOperationIdentity
 } from "./mutation-receipt.js"
+
+export type { ChangeEntry, ChangeEvidence } from "@arden-hq/protocol/chat"
 
 export interface CallTarget {
   readonly source: string
@@ -30,153 +31,124 @@ export interface CallTarget {
   readonly origin: EffectTargetOrigin
 }
 
-const TARGET_DOMAIN: ReadonlyMap<string, ChangeEntry["domain"]> = new Map([
-  ["gmail", CHANGE_ENTRY_DOMAIN.email],
-  ["gmail_draft", CHANGE_ENTRY_DOMAIN.email],
-  ["calendar", CHANGE_ENTRY_DOMAIN.calendar],
-  ["mac_calendar", CHANGE_ENTRY_DOMAIN.calendar],
-  ["google_drive", CHANGE_ENTRY_DOMAIN.document],
-  ["command", CHANGE_ENTRY_DOMAIN.command],
-  ["browser", CHANGE_ENTRY_DOMAIN.browser],
-  ["app", CHANGE_ENTRY_DOMAIN.app]
-])
-
-const targetDomain = (source: string): ChangeEntry["domain"] =>
-  TARGET_DOMAIN.get(source) ?? CHANGE_ENTRY_DOMAIN.other
-
-const BEFORE_OF_ORIGIN: Readonly<Record<EffectTargetOrigin, ChangeEntry["before"]>> = {
+const DOM = CHANGE_ENTRY_DOMAIN
+const TARGET_DOMAIN: Readonly<Record<string, ChangeEntry["domain"]>> = {
+  gmail: DOM.email,
+  gmail_draft: DOM.email,
+  calendar: DOM.calendar,
+  mac_calendar: DOM.calendar,
+  google_drive: DOM.document,
+  command: DOM.command,
+  browser: DOM.browser,
+  app: DOM.app
+}
+const BEFORE_ORIGIN: Readonly<Record<EffectTargetOrigin, ChangeEntry["before"]>> = {
   created: { kind: CHANGE_ENTRY_VERSION.absent },
   named: { kind: CHANGE_ENTRY_VERSION.unrecorded }
 }
+const UNPLACED: ChangeEntry["place"] = { kind: CHANGE_ENTRY_PLACE.unplaced }
+const UNRECORDED: ChangeEntry["after"] = { kind: CHANGE_ENTRY_VERSION.unrecorded }
 
-const versionSide = (version: string): ChangeEntry["before"] =>
+const side = (version: string): ChangeEntry["before"] =>
   version === CHANGE_ENTRY_VERSION.absent
     ? { kind: CHANGE_ENTRY_VERSION.absent }
     : { kind: CHANGE_ENTRY_VERSION.version, version }
 
-const entryId = (operationId: string, kind: "resource" | "target", index: number): string =>
-  index === 0 ? `${operationId}:${kind}` : `${operationId}:${kind}:${index}`
+const entryId = (op: string, kind: "resource" | "target", i: number): string =>
+  i === 0 ? `${op}:${kind}` : `${op}:${kind}:${i}`
 
 const entryLabel = (label: {
   readonly title?: string
   readonly href?: string
 }): Pick<ChangeEntry, "title" | "link"> => {
-  const bounded = boundedLabel(label)
+  const b = boundedLabel(label)
   return {
     title:
-      bounded.title === undefined
+      b.title === undefined
         ? { kind: CHANGE_ENTRY_TITLE.untitled }
-        : { kind: CHANGE_ENTRY_TITLE.titled, text: bounded.title },
+        : { kind: CHANGE_ENTRY_TITLE.titled, text: b.title },
     link:
-      bounded.href === undefined
+      b.href === undefined
         ? { kind: CHANGE_ENTRY_LINK.unlinked }
-        : { kind: CHANGE_ENTRY_LINK.linked, href: bounded.href }
+        : { kind: CHANGE_ENTRY_LINK.linked, href: b.href }
   }
 }
 
-const unplaced: ChangeEntry["place"] = { kind: CHANGE_ENTRY_PLACE.unplaced }
-
 const resourceEntry = (
-  resource: ListedResource,
+  r: ListedResource,
   outcome: ChangeEntry["outcome"],
   entry_id: string,
   fileComparison: "patch" | "truncated" | "unavailable"
 ): ChangeEntry => {
-  const label = entryLabel(resource)
-  if (resource.kind === MUTATION_RESOURCE.target) {
+  const base = {
+    entry_id,
+    resource_ref: r.resource_ref,
+    ...entryLabel(r),
+    place: UNPLACED,
+    outcome
+  }
+  if (r.kind === MUTATION_RESOURCE.target)
     return {
-      entry_id,
-      domain: resource.domain,
-      resource_ref: resource.resource_ref,
-      ...label,
-      place: unplaced,
-      outcome,
-      before: { kind: "unrecorded" },
-      after: { kind: "unrecorded" },
+      ...base,
+      domain: r.domain,
+      before: UNRECORDED,
+      after: UNRECORDED,
       comparison: "unavailable"
     }
-  }
-  const file = resource.kind === MUTATION_RESOURCE.file_revision
+  const file = r.kind === MUTATION_RESOURCE.file_revision
   return {
-    entry_id,
-    domain: resource.domain ?? (file ? "file" : "resource"),
-    resource_ref: resource.resource_ref,
-    ...label,
-    place: unplaced,
-    outcome,
-    before: versionSide(resource.before_version),
-    after: versionSide(resource.after_version),
+    ...base,
+    domain: r.domain ?? (file ? "file" : "resource"),
+    before: side(r.before_version),
+    after: side(r.after_version),
     comparison: file ? fileComparison : "versions"
   }
 }
-
-const targetEntry = (
-  target: CallTarget & { readonly title: string },
-  outcome: ChangeEntry["outcome"],
-  entry_id: string
-): ChangeEntry => ({
-  entry_id,
-  domain: targetDomain(target.source),
-  resource_ref: `${target.source}:${target.objectId}`,
-  ...entryLabel(target),
-  place: placeOf(target),
-  outcome,
-  before: BEFORE_OF_ORIGIN[target.origin],
-  after: { kind: "unrecorded" },
-  comparison: "unavailable"
-})
-
-const placeOf = (target: CallTarget): ChangeEntry["place"] => {
-  const place = boundedPlace(target.place)
-  return place === undefined ? unplaced : { kind: CHANGE_ENTRY_PLACE.placed, place }
-}
-
-const hasTitle = (target: CallTarget): target is CallTarget & { readonly title: string } =>
-  boundedLabel(target).title !== undefined
-
-const ENTRIES_MAX = 100
 
 export const projectChangeEvidence = (input: {
   readonly identity: MutationOperationIdentity
   readonly host: unknown
   readonly entries: ReadonlyArray<ChangeEntry>
   readonly omitted: number
-  readonly children: {
-    readonly runs: ChangeEvidence["child_runs"]
-    readonly truncated: boolean
-  }
+  readonly children: { readonly runs: ChangeEvidence["child_runs"]; readonly truncated: boolean }
   readonly fileComparison: "patch" | "truncated" | "unavailable"
   readonly targets: ReadonlyArray<CallTarget>
 }): ChangeEvidence => {
-  const operationId = mutationOperationId(input.identity)
-  const candidate = readMutationReceipt(input.host)
-  const receipt =
-    candidate?.operation_id === operationId && candidate.receipt_ref === operationId
-      ? candidate
-      : undefined
+  const op = mutationOperationId(input.identity)
+  const cand = readMutationReceipt(input.host)
+  const receipt = cand?.operation_id === op && cand.receipt_ref === op ? cand : undefined
   const outcome = receipt?.outcome ?? "unknown"
-  const entries = [
+  const entries: Array<ChangeEntry> = [
     ...input.entries,
-    ...(receipt === undefined ? [] : receiptResources(receipt)).map((resource, index) =>
-      resourceEntry(
-        resource,
-        outcome,
-        entryId(operationId, "resource", index),
-        input.fileComparison
-      )
+    ...(receipt === undefined ? [] : receiptResources(receipt)).map((r, i) =>
+      resourceEntry(r, outcome, entryId(op, "resource", i), input.fileComparison)
     ),
-    ...input.targets.flatMap((target, index) =>
-      hasTitle(target) ? [targetEntry(target, outcome, entryId(operationId, "target", index))] : []
-    )
+    ...input.targets.flatMap((t, i): Array<ChangeEntry> => {
+      if (boundedLabel(t).title === undefined) return []
+      const place = boundedPlace(t.place)
+      return [
+        {
+          entry_id: entryId(op, "target", i),
+          domain: TARGET_DOMAIN[t.source] ?? DOM.other,
+          resource_ref: `${t.source}:${t.objectId}`,
+          ...entryLabel(t),
+          place: place === undefined ? UNPLACED : { kind: CHANGE_ENTRY_PLACE.placed, place },
+          outcome,
+          before: BEFORE_ORIGIN[t.origin],
+          after: UNRECORDED,
+          comparison: "unavailable"
+        }
+      ]
+    })
   ]
-  const omitted = input.omitted + (receipt?.resources_omitted ?? 0)
   return {
-    operation_id: operationId,
+    operation_id: op,
     run_id: input.identity.runId,
     tool_call_id: input.identity.toolCallId,
     call_outcome: outcome,
-    entries: entries.slice(0, ENTRIES_MAX),
-    omitted_entries: omitted + Math.max(0, entries.length - ENTRIES_MAX),
+    entries: entries.slice(0, 100),
+    omitted_entries:
+      input.omitted + (receipt?.resources_omitted ?? 0) + Math.max(0, entries.length - 100),
     child_runs: input.children.runs,
     child_runs_truncated: input.children.truncated,
     child_evidence: "read_child_work",
