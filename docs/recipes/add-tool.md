@@ -6,7 +6,7 @@ one real change shown file by file: `artifact_delete` (old repo commit
 
 ## 1. Write the tool
 
-`apps/server-ts/src/tools/artifact-delete.ts`, cut to the parts every tool has:
+`apps/server-ts/src/tools/artifacts.ts`, cut to the parts every tool has (`artifact_delete`):
 
 ```ts
 const ParametersSchema = Schema.Struct({
@@ -39,7 +39,7 @@ const ParametersSchema = Schema.Struct({
     execute: async (input, ctx, effects) => { … return { result, preview, data } }
   })
 …
-export const artifactDeleteTools = Effect.gen(function* () { … })
+export const artifactTools = Effect.gen(function* () { … })
 ```
 
 - `summary` is one line for a person: the public tool catalog shows it, and an
@@ -66,9 +66,9 @@ export const artifactDeleteTools = Effect.gen(function* () { … })
 
 ## 2. Register it
 
-In `apps/server-ts/src/tools/registry.ts`, import it and add it to `builtinTools`
-(`import { artifactDeleteTools } from "./artifact-delete.js"`, then
-`artifactDeleteTools,` after `artifactSaveTools,`).
+In `apps/server-ts/src/tools/registry-profile.ts`, import it and add it to `builtinTools`
+(`import { answerBlockTools, artifactTools, chatFilesTools } from "./artifacts.js"`, then
+`artifactTools,`).
 
 ## 3. Catalog and words
 
@@ -90,7 +90,7 @@ Find the tool with `grep -rn '"<tool_name>"' apps/server-ts/src/tools` and read 
 schema first: the parameter may exist with another range.
 
 Commit `9529af5` gave `wiki_page_history` an optional `line`, now in
-`apps/server-ts/src/tools/wiki-page-history.ts`. Its first version used
+`apps/server-ts/src/tools/wiki-operations.ts`. Its first version used
 `.annotate` and the server refused to start (`fc00b66`). The fixed field:
 
 ```ts
