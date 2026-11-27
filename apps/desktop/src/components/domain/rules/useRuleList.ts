@@ -1,8 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import type { PermissionRuleDecision, PermissionRuleItem } from "@arden-hq/protocol/permissions";
 import { decideRule, removeRule } from "@/api/permissions";
-import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
 import { usePermissionsRevision } from "@/hooks/usePermissionsRevision";
+import { queryClient } from "@/lib/data/queryClient";
 
 export type UseRuleListResult = {
   rules: PermissionRuleItem[] | undefined;
@@ -19,19 +20,27 @@ export function useRuleList(
   key: string,
   read: () => Promise<PermissionRuleItem[]>
 ): UseRuleListResult {
-  const cached = useCachedRead(key, read, { epoch: usePermissionsRevision() });
+  const revision = usePermissionsRevision();
+  const queryKey = ["rule-list", key, revision] as const;
+  const cached = useQuery(
+    {
+      queryKey,
+      queryFn: () => read()
+    },
+    queryClient
+  );
   const writes = useMutationState();
 
   const write = (id: string, change: () => Promise<PermissionRuleItem[]>) =>
     void writes.runAs(id, async () => {
       const next = await change();
-      cached.mutate(() => next);
+      queryClient.setQueryData(queryKey, next);
     });
 
   return {
-    rules: cached.value,
-    readFailed: !cached.loading && cached.error !== null,
-    refresh: cached.refresh,
+    rules: cached.data,
+    readFailed: !cached.isFetching && cached.error !== null,
+    refresh: () => cached.refetch().then((result) => !result.isError),
     failed: writes.error !== null,
     busy: (rule: PermissionRuleItem) => writes.isBusy(rule.id),
     decide: (rule: PermissionRuleItem, decision: PermissionRuleDecision) =>
@@ -39,7 +48,7 @@ export function useRuleList(
     remove: (rule: PermissionRuleItem) => write(rule.id, () => removeRule(rule.id)),
     saved: (next: PermissionRuleItem[]) => {
       writes.reset();
-      cached.mutate(() => next);
+      queryClient.setQueryData(queryKey, next);
     }
   };
 }

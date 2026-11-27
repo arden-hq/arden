@@ -2,6 +2,7 @@ import "@/app/workspaceRoutes";
 import "@/app/markdownFences";
 import "@/app/toastOpener";
 import "@/app/serverEffects";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { ShellOverlays } from "@/app/overlays";
 import { NativePreview } from "@/app/shell/NativePreview";
 import { isTraceDemoHash, useAppServices, useHash } from "@/app/shell/useAppServices";
@@ -16,6 +17,7 @@ import { Toaster } from "@/components/ui/Toaster";
 import { FirstRun, useOnboardingKickoff } from "@/features/onboarding";
 import { ProblemReport } from "@/features/feedback";
 import { ServiceCantStart, ServiceUpdating } from "@/features/service-status";
+import { queryClient } from "@/lib/data/queryClient";
 import { useServiceScreen, SERVICE_SCREEN_KIND } from "@/lib/desktop/serviceScreen";
 import { markBoot } from "@/lib/desktop/bootMarks";
 import { useStore } from "@/stores";
@@ -25,9 +27,11 @@ import { ONBOARDING_STEP } from "@/stores/pref-types";
 export function App(): React.JSX.Element {
   useOnMount(() => markBoot("app_mounted"));
   return (
-    <MotionPolicy>
-      <AppScreens />
-    </MotionPolicy>
+    <QueryClientProvider client={queryClient}>
+      <MotionPolicy>
+        <AppScreens />
+      </MotionPolicy>
+    </QueryClientProvider>
   );
 }
 

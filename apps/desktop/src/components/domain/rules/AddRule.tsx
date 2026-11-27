@@ -22,8 +22,9 @@ import { Input } from "@/components/ui/Input";
 import { ListRow } from "@/components/ui/ListRow";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { toolDisplayName } from "@/domain/activity/toolTitle";
+import { useQuery } from "@tanstack/react-query";
 import { ruleSentence, ruleText } from "@/domain/approval/ruleSentence";
-import { useCachedRead } from "@/hooks/useCachedRead";
+import { queryClient } from "@/lib/data/queryClient";
 import { SEPARATOR, type MenuAction, type MenuEntry } from "@/lib/menu/model";
 import { useMcpServers } from "@/stores/server-lists";
 import { quoted } from "@arden-hq/std/count";
@@ -296,21 +297,21 @@ function ToolPick({
   error: string | undefined;
   onPick: (tool: string) => void;
 }) {
-  const read = useCachedRead("tools", readTools);
+  const read = useQuery({ queryKey: ["tools"], queryFn: readTools }, queryClient);
   const [query, setQuery] = useState("");
   const tools = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return (read.value ?? []).filter(
+    return (read.data ?? []).filter(
       (tool) =>
         !ruled.has(tool.name) && `${tool.displayName} ${tool.name}`.toLowerCase().includes(needle)
     );
-  }, [read.value, query, ruled]);
+  }, [read.data, query, ruled]);
   return (
     <div className="grid gap-3">
       <SearchInput value={query} onChange={setQuery} placeholder="Search tools" autoFocus />
       {error !== undefined && <InlineError>{error}</InlineError>}
       <div className="row-list">
-        {tools.length === 0 && read.value !== undefined && (
+        {tools.length === 0 && read.data !== undefined && (
           <ListRow label={`No tools match ${quoted(query.trim())}`} />
         )}
         {tools.map((tool) => (

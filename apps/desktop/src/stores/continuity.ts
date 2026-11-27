@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import {
   acknowledgeSpaceContinuity,
   fetchSpaceContinuity,
@@ -5,34 +6,56 @@ import {
   type RenderedContinuityRecord
 } from "@/api/continuity";
 import { isApiStatus } from "@/api/core";
+import { type RemoteEntry } from "@/lib/data/loadView";
+import {
+  fetchLatestQuery,
+  queryClient,
+  readWhenServiceReady,
+  remoteEntryOf
+} from "@/lib/data/queryClient";
 import { reportActionFailure } from "@/lib/format/actionFailure";
-import { createRemoteCollection, type RemoteEntry } from "@/lib/data/remoteCollection";
 
 export type SpaceContinuityEntry = RemoteEntry<SpaceContinuityStateResponse | null>;
 
-const spaceContinuity = createRemoteCollection<string, SpaceContinuityStateResponse | null>({
-  name: "continuity",
-  keyOf: (spaceId) => spaceId,
-  read: fetchSpaceContinuity,
-  initial: null,
-  refreshing: "held"
-});
+const continuityKey = (spaceId: string | null) => ["continuity", spaceId] as const;
+
+const readContinuity = (spaceId: string, signal?: AbortSignal) =>
+  readWhenServiceReady(() => fetchSpaceContinuity(spaceId), signal);
 
 const acknowledging = new Map<string, string>();
 
 export function refreshSpaceContinuity(spaceId: string): Promise<void> {
-  return spaceContinuity.refresh(spaceId);
+  return fetchLatestQuery(continuityKey(spaceId), ({ signal }) =>
+    readContinuity(spaceId, signal)
+  ).then(
+    () => undefined,
+    () => undefined
+  );
 }
 
 export function useSpaceContinuity(spaceId: string | null): SpaceContinuityEntry | null {
-  return spaceContinuity.useEntry(spaceId);
+  const result = useQuery(
+    {
+      queryKey: continuityKey(spaceId),
+      queryFn: ({ signal }) => {
+        if (spaceId === null) throw new Error("Missing spaceId");
+        return readContinuity(spaceId, signal);
+      },
+      enabled: spaceId !== null,
+      staleTime: Infinity
+    },
+    queryClient
+  );
+  return spaceId === null
+    ? null
+    : remoteEntryOf(result.data, result.isError, result.error, result.isFetching);
 }
 
 export async function acknowledgeContinuity(
   spaceId: string,
   rendered: readonly RenderedContinuityRecord[]
 ): Promise<boolean> {
-  const state = spaceContinuity.get(spaceId)?.value;
+  const state = queryClient.getQueryData<SpaceContinuityStateResponse>(continuityKey(spaceId));
   if (!state || rendered.length === 0) return true;
   const signature = `${state.seen.state_version}:${JSON.stringify(rendered)}`;
   if (acknowledging.get(spaceId) === signature) return true;
@@ -42,7 +65,10 @@ export async function acknowledgeContinuity(
       expected_state_version: state.seen.state_version,
       rendered
     });
-    spaceContinuity.land(spaceId, () => ({ value: { ...state, seen }, phase: "ready" }));
+    queryClient.setQueryData<SpaceContinuityStateResponse>(continuityKey(spaceId), {
+      ...state,
+      seen
+    });
     await refreshSpaceContinuity(spaceId);
     return true;
   } catch (error) {

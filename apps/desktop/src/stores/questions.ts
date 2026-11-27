@@ -1,10 +1,10 @@
-import { useInitialRead } from "@/lib/data/useInitialRead";
+import { useQuery } from "@tanstack/react-query";
 import { mergeRunQuestion } from "@/domain/run/runQuestion";
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { RefreshQueue } from "@/lib/data/refreshQueue";
+import { fetchLatestQuery, queryClient } from "@/lib/data/queryClient";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import {
   QUESTION_PART,
@@ -62,7 +62,6 @@ const active = new Map<
     controller: AbortController;
   }
 >();
-const refreshes = new RefreshQueue<object>();
 const empty: readonly RunQuestion[] = [];
 function ingest(questions: readonly RunQuestion[]): void {
   useQuestionStore.setState((state) => {
@@ -245,9 +244,14 @@ function readScope(key: string, invalidate = false): Promise<void> {
       })
     }));
   }
-  return invalidate
-    ? refreshes.invalidate(scope, () => loadScope(key))
-    : refreshes.read(scope, () => loadScope(key));
+  return fetchLatestQuery(
+    ["question-scope", key, scope],
+    async () => {
+      await loadScope(key);
+      return null;
+    },
+    invalidate
+  ).then(() => undefined);
 }
 
 function refreshScope(key: string, invalidate = false): Promise<void> {
@@ -345,8 +349,18 @@ export function useQuestionScope(options: RunQuestionListOptions): QuestionScope
       }
     };
   }, [key]);
-  const readVisit = useCallback(() => readScope(key, true), [key]);
-  const initialRead = useInitialRead(key, readVisit);
+  const initial = useQuery(
+    {
+      queryKey: ["question-scope-visit", key],
+      queryFn: async () => {
+        await readScope(key, true);
+        return true;
+      },
+      staleTime: 0
+    },
+    queryClient
+  );
+  const initialRead = initial.isFetchedAfterMount || initial.isSuccess;
   return useMemo(
     () => ({
       questions,

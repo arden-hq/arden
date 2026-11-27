@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { RefreshQueue } from "@/lib/data/refreshQueue";
+import { fetchLatestQuery } from "@/lib/data/queryClient";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import {
   HOME_CHAT,
@@ -69,8 +69,6 @@ export const useTaskStore = create<TaskState>(() => ({
   stops: new Map()
 }));
 const scopes = new Map<string, { options: WorkQuery; watchers: number; request: number }>();
-const refreshes = new RefreshQueue<object>();
-const itemRefreshes = new RefreshQueue<string>();
 const resultReads = new Map<string, Promise<void>>();
 const versions = new Map<string, number>();
 let requestSequence = 0;
@@ -208,9 +206,14 @@ function failPage(key: string): void {
 function refreshScope(key: string, invalidate = false): Promise<void> {
   const scope = scopes.get(key);
   if (!scope) return Promise.resolve();
-  return invalidate
-    ? refreshes.invalidate(scope, () => loadScope(key))
-    : refreshes.read(scope, () => loadScope(key));
+  return fetchLatestQuery(
+    ["task-scope", key, scope],
+    async () => {
+      await loadScope(key);
+      return null;
+    },
+    invalidate
+  ).then(() => undefined);
 }
 
 export type TaskChange = { itemId: string } | { sessionId: string } | { runSessionId: string };
@@ -242,7 +245,7 @@ export async function refreshTasks(change?: TaskChange): Promise<void> {
     return;
   }
   if (scopes.size === 0) return;
-  await itemRefreshes.invalidate(change.itemId, async () => {
+  await fetchLatestQuery(["task-item", change.itemId], async () => {
     const { page } = await fetchWorkPage({ itemId: change.itemId, limit: 1 });
     const task = page.items.find((item) => item.item_id === change.itemId);
     await Promise.all(
@@ -265,6 +268,7 @@ export async function refreshTasks(change?: TaskChange): Promise<void> {
         )
         .map(([key]) => refreshScope(key, true))
     );
+    return null;
   });
 }
 

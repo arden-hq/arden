@@ -24,7 +24,7 @@ import {
 } from "@/stores/decision-receipts";
 import type { PlacedApproval } from "@/lib/notifications/approvalTarget";
 import { showNotice } from "@/lib/toast/toast";
-import { RefreshQueue } from "@/lib/data/refreshQueue";
+import { fetchLatestQuery } from "@/lib/data/queryClient";
 import { isApiStatus } from "@/api/core";
 import { refreshTasks } from "@/stores/tasks";
 import { fetchInbox } from "@/actions/inbox-view";
@@ -145,7 +145,6 @@ export async function openRunApproval(item: RunApproval): Promise<void> {
   await openRunApprovalAt(item);
 }
 
-const decisionRefreshes = new RefreshQueue<string>();
 export function reconcileVisibleDecisions(sessionId: string): Promise<void> {
   const state = getState();
   if (
@@ -154,7 +153,7 @@ export function reconcileVisibleDecisions(sessionId: string): Promise<void> {
   ) {
     return Promise.resolve();
   }
-  return decisionRefreshes.invalidate(sessionId, async () => {
+  return fetchLatestQuery(["decisions", sessionId], async () => {
     const before = getState();
     const calls = [
       ...before.pendingApprovals.flatMap((approval) => {
@@ -165,8 +164,8 @@ export function reconcileVisibleDecisions(sessionId: string): Promise<void> {
         .filter((connection) => connection.sessionId === sessionId)
         .map(connectionAddress)
     ];
-    await freshRead(sessionId, calls);
-  });
+    return (await freshRead(sessionId, calls)) ?? null;
+  }).then(() => undefined);
 }
 
 async function freshRead(

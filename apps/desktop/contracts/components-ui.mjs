@@ -77,12 +77,6 @@ export default [
     message: "A tab's title raises the house Tooltip, never the native OS bubble."
   },
   {
-    files: ["src/components/ui/RawDiffRenderer.tsx"],
-    forbid:
-      "ImportDeclaration[source.value=/^@pierre\\/diffs/], ImportExpression[source.value=/^@pierre\\/diffs/]",
-    message: "The raw diff is drawn here; the rejected @pierre/diffs renderer stays out."
-  },
-  {
     files: ["src/components/ui/AnchoredPopover.tsx"],
     require: "Property[key.name='transition'] > Identifier[name='EXIT_FAST']",
     message:

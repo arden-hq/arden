@@ -1,7 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import type { ApprovalMode } from "@arden-hq/protocol/permissions";
 import { getDefaultApprovalMode, setDefaultApprovalMode } from "@/api/permissions";
-import { useCachedRead } from "@/hooks/useCachedRead";
 import { usePermissionsRevision } from "@/hooks/usePermissionsRevision";
+import { queryClient } from "@/lib/data/queryClient";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { useStore } from "@/stores";
 
@@ -10,14 +11,19 @@ export function useDefaultApprovalMode(): {
   readonly setMode: (next: ApprovalMode) => void;
 } {
   const revision = usePermissionsRevision();
-  const read = useCachedRead("default-approval-mode", () => getDefaultApprovalMode(), {
-    epoch: revision
-  });
+  const queryKey = ["default-approval-mode", revision] as const;
+  const read = useQuery(
+    {
+      queryKey,
+      queryFn: () => getDefaultApprovalMode()
+    },
+    queryClient
+  );
   const setMode = (next: ApprovalMode) => {
-    if (next === read.value) return;
-    read.mutate(() => next);
+    if (next === read.data) return;
+    queryClient.setQueryData(queryKey, next);
     void setDefaultApprovalMode(next).catch((error: unknown) => {
-      void read.refresh();
+      void read.refetch();
       useStore
         .getState()
         .setError(
@@ -25,5 +31,5 @@ export function useDefaultApprovalMode(): {
         );
     });
   };
-  return { mode: read.value, setMode };
+  return { mode: read.data, setMode };
 }

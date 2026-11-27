@@ -1,4 +1,3 @@
-import { RefreshQueue } from "@/lib/data/refreshQueue";
 import {
   fetchSpaceDetail as fetchSpaceDetailApi,
   fetchSpacesOverview as fetchSpacesOverviewApi,
@@ -9,10 +8,10 @@ import { getState } from "@/stores";
 import { archivedSpacesRemote } from "@/stores/server-lists";
 import { retryWhenServiceReady, serviceNotReady } from "@/lib/desktop/serviceLifecycle";
 import { LOAD_PHASE } from "@/lib/data/loadView";
+import { fetchLatestQuery } from "@/lib/data/queryClient";
 
 let latestOverviewRequestId = 0;
 
-const refreshes = new RefreshQueue<string>();
 const detailVersions = new Map<string, number>();
 
 export async function refreshSpaceRecords(invalidate = false): Promise<void> {
@@ -20,12 +19,13 @@ export async function refreshSpaceRecords(invalidate = false): Promise<void> {
     const before = getState().spaces.recordsById;
     const records = await listSpacesApi();
     if (getState().spaces.recordsById !== before) {
-      void refreshes.invalidate("records", load);
-      return;
+      void refreshSpaceRecords(true);
+      return null;
     }
     getState().setSpaceRecords(records);
+    return records;
   };
-  await (invalidate ? refreshes.invalidate("records", load) : refreshes.read("records", load));
+  await fetchLatestQuery(["spaces", "records"], load, invalidate);
 }
 
 export async function pinSpaces(spaceIds: readonly string[]): Promise<void> {
@@ -53,11 +53,7 @@ export async function pinSpaces(spaceIds: readonly string[]): Promise<void> {
 }
 
 export function fetchSpacesOverview(): Promise<boolean> {
-  return refreshes
-    .invalidate("overview", async () => {
-      await loadOverview();
-    })
-    .then(() => getState().spaces.overviewPhase === LOAD_PHASE.ready);
+  return fetchLatestQuery(["spaces", "overview"], () => loadOverview()).catch(() => false);
 }
 
 async function loadOverview(): Promise<boolean> {
@@ -102,22 +98,24 @@ export async function fetchSpaceDetail(key: string): Promise<boolean> {
   const state = getState();
   if (state.spaces.detailPhaseByKey[key] !== LOAD_PHASE.error)
     state.setSpaceDetailPhase(key, "loading");
-  await refreshes.invalidate(`detail:${key}`, async () => {
+  await fetchLatestQuery(["spaces", "detail", key], async () => {
     const version = detailVersions.get(key);
     try {
       const detail = await fetchSpaceDetailApi(key);
       if (detailVersions.get(key) === version) getState().spaceDetailLoaded(detail);
+      return detail;
     } catch {
-      if (detailVersions.get(key) !== version) return;
+      if (detailVersions.get(key) !== version) return null;
       if (serviceNotReady()) {
         retryWhenServiceReady({
           key: `space-detail:${key}`,
           retry: () => void fetchSpaceDetail(key),
           failed: () => getState().setSpaceDetailPhase(key, "error")
         });
-        return;
+        return null;
       }
       getState().setSpaceDetailPhase(key, "error");
+      return null;
     }
   });
   return getState().spaces.detailPhaseByKey[key] === LOAD_PHASE.ready;

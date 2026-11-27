@@ -41,8 +41,9 @@ import {
   SettingsSkeleton,
   SettingsSliderRow
 } from "@/features/settings/components/SettingsPage";
-import { useCachedRead } from "@/hooks/useCachedRead";
+import { useQuery } from "@tanstack/react-query";
 import { useTimeTicker } from "@/hooks/useTimeTicker";
+import { queryClient } from "@/lib/data/queryClient";
 import { modelTail } from "@/lib/models/modelNames";
 import { creditBalance, planStop, resetPhrase, stopPercent, windowName } from "@/lib/planLimits";
 import { useStore } from "@/stores";
@@ -222,8 +223,14 @@ export function UsageTab(): React.JSX.Element {
   const [groupBy, setGroupBy] = useState<GroupBy>("source");
   const [focusDay, setFocusDay] = useState<string | null>(null);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
-  const usage = useCachedRead(range, readUsage);
-  const report = usage.value?.report ?? null;
+  const usage = useQuery(
+    {
+      queryKey: ["usage", range],
+      queryFn: () => readUsage(range)
+    },
+    queryClient
+  );
+  const report = usage.data?.report ?? null;
   const error = usage.error?.message ?? null;
 
   const series = useMemo(
@@ -242,7 +249,7 @@ export function UsageTab(): React.JSX.Element {
       <SettingsError
         title="Couldn’t read usage"
         message={error}
-        onRetry={() => void usage.refresh()}
+        onRetry={() => void usage.refetch()}
       />
     );
   }

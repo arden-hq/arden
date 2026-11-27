@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { proposalChatId, proposalPutOffUntil, proposalSpaceId } from "@/domain/task/proposalFacts";
 import {
   RESOLVED_PROPOSAL_TASK,
@@ -14,16 +15,19 @@ import {
   type TaskProposal,
   type TaskProposalScope
 } from "@/api/taskProposals";
+import { LOAD_PHASE, type RemoteRead } from "@/lib/data/loadView";
+import { moduleState } from "@/lib/data/moduleState";
 import {
-  createRemoteCollection,
   createRemoteDecisions,
-  type RemoteRead
-} from "@/lib/data/remoteCollection";
+  fetchLatestQuery,
+  queryClient,
+  readWhenServiceReady
+} from "@/lib/data/queryClient";
+import { userErrorText } from "@/lib/format/userErrorText";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
-import { moduleState } from "@/lib/data/moduleState";
-import { refreshTasks } from "@/stores/tasks";
 import { useOnMount } from "@/lib/react/useOnMount";
+import { refreshTasks } from "@/stores/tasks";
 
 export type ProposalDecision = ResolveTaskProposalInput["decision"];
 
@@ -128,31 +132,79 @@ function keyOfProposal(proposal: TaskProposal): ProposalListKey | null {
   return null;
 }
 
-const proposalLists = createRemoteCollection<ProposalListKey, readonly TaskProposal[]>({
-  name: "proposals",
-  keyOf: (key) => key,
-  read: async (key) => {
-    const proposals = (await fetchTaskProposals(scopeOfKey(key))).proposals;
-    reconcileProposalConflicts(proposals);
-    return proposals;
-  },
-  initial: [],
-  refreshing: "held"
-});
+const proposalQueryKey = (key: ProposalListKey) => ["proposals", key] as const;
+
+async function readProposals(
+  key: ProposalListKey,
+  signal?: AbortSignal
+): Promise<readonly TaskProposal[]> {
+  const proposals = await readWhenServiceReady(
+    async () => (await fetchTaskProposals(scopeOfKey(key))).proposals,
+    signal
+  );
+  reconcileProposalConflicts(proposals);
+  return proposals;
+}
+
 const proposalDecisions = createRemoteDecisions<ProposalDecision>();
 
 export function refreshSpaceProposals(spaceId: string): Promise<void> {
-  return proposalLists.refresh(listKey({ place: "space", spaceId }));
+  const key = listKey({ place: "space", spaceId });
+  return fetchLatestQuery(proposalQueryKey(key), ({ signal }) => readProposals(key, signal)).then(
+    () => undefined,
+    () => undefined
+  );
 }
 
-export function resyncProposals(): Promise<boolean> {
-  return proposalLists.resync();
+const isProposalListKey = (raw: unknown): raw is ProposalListKey =>
+  typeof raw === "string" && (raw.startsWith("space:") || raw.startsWith("chat:"));
+
+export async function resyncProposals(): Promise<boolean> {
+  const queries = queryClient.getQueryCache().findAll({ queryKey: ["proposals"] });
+  const keys = queries.flatMap((query) => {
+    const raw = query.queryKey[1];
+    return isProposalListKey(raw) ? [raw] : [];
+  });
+  await Promise.all(
+    keys.map((key) =>
+      fetchLatestQuery(proposalQueryKey(key), ({ signal }) => readProposals(key, signal)).catch(
+        () => undefined
+      )
+    )
+  );
+  return keys.every(
+    (key) => queryClient.getQueryState(proposalQueryKey(key))?.status === "success"
+  );
+}
+
+function proposalPhase(isError: boolean, isFetching: boolean, hasData: boolean) {
+  if (isError) return LOAD_PHASE.error;
+  if (isFetching && !hasData) return LOAD_PHASE.loading;
+  return LOAD_PHASE.ready;
 }
 
 export function useSpaceProposals(spaceId: string | null): RemoteRead<readonly TaskProposal[]> {
-  return proposalLists.useVisitEntry(
-    spaceId === null ? null : listKey({ place: "space", spaceId })
+  const key = spaceId === null ? null : listKey({ place: "space", spaceId });
+  const result = useQuery(
+    {
+      queryKey: proposalQueryKey(key ?? "space:"),
+      queryFn: ({ signal }) => readProposals(key ?? "space:", signal),
+      enabled: key !== null,
+      staleTime: 0
+    },
+    queryClient
   );
+  return {
+    entry:
+      key === null
+        ? null
+        : {
+            value: result.data ?? [],
+            phase: proposalPhase(result.isError, result.isFetching, result.data !== undefined),
+            ...(result.isError ? { error: userErrorText(result.error) } : {})
+          },
+    initialRead: key === null || result.isFetchedAfterMount || result.isSuccess
+  };
 }
 
 type ProposalStartState = "ready" | "blocked";
@@ -212,15 +264,11 @@ export async function resolveProposal(
             }
           : { ...base, decision }
       );
-      if (key !== null)
-        proposalLists.land(
-          key,
-          (held) =>
-            held && {
-              ...held,
-              value: held.value.map((row) => (row.proposal_id === id ? receipt.proposal : row))
-            }
+      if (key !== null) {
+        queryClient.setQueryData<readonly TaskProposal[]>(proposalQueryKey(key), (held) =>
+          held?.map((row) => (row.proposal_id === id ? receipt.proposal : row))
         );
+      }
       if (receipt.task.kind === RESOLVED_PROPOSAL_TASK.started)
         void refreshTasks({ itemId: receipt.task.task.item_id });
       return receipt.proposal;
@@ -231,7 +279,11 @@ export async function resolveProposal(
           conflicts: new Map(state.conflicts).set(id, { revision: proposal.revision, conflict }),
           failed: without(state.failed, id)
         }));
-        if (key !== null) await proposalLists.refresh(key);
+        if (key !== null) {
+          await fetchLatestQuery(proposalQueryKey(key), ({ signal }) =>
+            readProposals(key, signal)
+          ).catch(() => undefined);
+        }
       } else {
         useProposalStore.setState((state) => ({ failed: new Set(state.failed).add(id) }));
       }
@@ -295,8 +347,10 @@ const putOffTimer = moduleState(
 function readPutOffClock(): void {
   const now = Date.now();
   let next = Number.POSITIVE_INFINITY;
-  for (const entry of proposalLists.useStore.getState().entries.values()) {
-    for (const proposal of entry.value) {
+  for (const [, proposals] of queryClient.getQueriesData<readonly TaskProposal[]>({
+    queryKey: ["proposals"]
+  })) {
+    for (const proposal of proposals ?? []) {
       const until = putOffUntil(proposal);
       if (until > now && until < next) next = until;
     }
@@ -307,7 +361,9 @@ function readPutOffClock(): void {
   putOffClock.setState({ now });
 }
 
-proposalLists.useStore.subscribe(readPutOffClock);
+queryClient.getQueryCache().subscribe((event) => {
+  if (event.query.queryKey[0] === "proposals") readPutOffClock();
+});
 
 function watchPutOffClock(): () => void {
   const stop = subscribeWindowPresentation(readPutOffClock);

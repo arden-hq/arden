@@ -18,9 +18,10 @@ import { ListRow, ROW_LIST } from "@/components/ui/ListRow";
 import { LoadingMark } from "@/components/domain/LoadingMark";
 import { Dialog } from "@/components/ui/Dialog";
 import { Card, Section, Stack } from "@/components/layout/Layout";
+import { useQuery } from "@tanstack/react-query";
 import { SwitchControl } from "@/components/ui/SwitchControl";
-import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
+import { queryClient } from "@/lib/data/queryClient";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { ICON } from "@/lib/theme/icons";
 import { SESSION_RUN } from "@arden-hq/protocol/sessions";
@@ -36,20 +37,26 @@ const procedureWord = (status: BrowserProcedureSummary["status"]) =>
   statusWord(status, STATUS_WORDS);
 
 export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactElement {
-  const read = useCachedRead("browser-procedures", (_key, signal) => listBrowserProcedures(signal));
+  const read = useQuery(
+    {
+      queryKey: ["browser-procedures"],
+      queryFn: ({ signal }) => listBrowserProcedures(signal)
+    },
+    queryClient
+  );
   const mutation = useMutationState();
   const [selectedId, setSelectedId] = useState<string>();
-  const data = read.value;
-  const refresh = read.refresh;
+  const data = read.data;
+  const { refetch } = read;
 
   useSubscription(
     () =>
       subscribeAutomationEvents((event) => {
         if (event.type === "session_activity" && event.session.run.kind === SESSION_RUN.settled) {
-          void refresh();
+          void refetch();
         }
       }),
-    [refresh]
+    [refetch]
   );
 
   return (
@@ -65,8 +72,8 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
           <Button
             iconOnly
             title="Refresh browser procedures"
-            disabled={read.loading}
-            onClick={() => void refresh()}
+            disabled={read.isFetching}
+            onClick={() => void refetch()}
           >
             <RefreshCw size={ICON.SM} aria-hidden />
           </Button>
@@ -74,10 +81,10 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
       }}
     >
       {read.error !== null && (
-        <InlineError onRetry={() => void refresh()}>{userErrorText(read.error)}</InlineError>
+        <InlineError onRetry={() => void refetch()}>{userErrorText(read.error)}</InlineError>
       )}
       {mutation.error !== null && <InlineError>{mutation.error}</InlineError>}
-      {data === undefined && read.loading && (
+      {data === undefined && read.isFetching && (
         <LoadingMark shown block label="Loading procedures…" />
       )}
       {data !== undefined && (
@@ -95,7 +102,7 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
                   onChange={(enabled) =>
                     void mutation.run(async () => {
                       await setBrowserProceduresEnabled({ enabled });
-                      await refresh();
+                      await refetch();
                     })
                   }
                 />
@@ -155,7 +162,7 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
                         onChange={(enabled) =>
                           void mutation.run(async () => {
                             await setBrowserProcedureEnabled({ id: procedure.id, enabled });
-                            await refresh();
+                            await refetch();
                           })
                         }
                       />
@@ -172,11 +179,17 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
 }
 
 function ProcedureDetail({ procedure }: { procedure: BrowserProcedureSummary }): ReactElement {
-  const read = useCachedRead(procedure.id, fetchBrowserProcedure, { epoch: procedure.updated_at });
-  const detail = read.value;
+  const read = useQuery(
+    {
+      queryKey: ["browser-procedure", procedure.id, procedure.updated_at],
+      queryFn: ({ signal }) => fetchBrowserProcedure(procedure.id, signal)
+    },
+    queryClient
+  );
+  const detail = read.data;
   if (read.error !== null) {
     return (
-      <InlineError onRetry={() => void read.refresh()}>{userErrorText(read.error)}</InlineError>
+      <InlineError onRetry={() => void read.refetch()}>{userErrorText(read.error)}</InlineError>
     );
   }
   if (detail === undefined) return <LoadingMark shown block label="Loading procedure…" />;

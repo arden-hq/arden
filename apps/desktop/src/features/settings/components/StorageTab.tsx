@@ -53,10 +53,11 @@ import {
   SettingsSliderRow,
   SettingsSwitchRow
 } from "@/features/settings/components/SettingsPage";
+import { useQuery } from "@tanstack/react-query";
 import { useAutosave } from "@/features/settings/lib/useAutosave";
-import { useCachedRead } from "@/hooks/useCachedRead";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { useMutationState } from "@/hooks/useMutationState";
+import { queryClient } from "@/lib/data/queryClient";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { usePollLoop } from "@/lib/react/usePollLoop";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
@@ -131,9 +132,15 @@ export function StorageTab(): React.JSX.Element {
   const [filesOpen, setFilesOpen] = useState(false);
   const currentSessionId = useStore((s) => s.currentSessionId);
   const pinnedSessionIds = useStore((s) => s.prefs.pinnedSessionIds);
-  const reading = useCachedRead("storage", () => getStorageOverviewApi());
-  const overview = reading.value;
-  const measuring = reading.loading;
+  const reading = useQuery(
+    {
+      queryKey: ["storage"],
+      queryFn: () => getStorageOverviewApi()
+    },
+    queryClient
+  );
+  const overview = reading.data;
+  const measuring = reading.isFetching;
   const measureError = reading.error === null ? null : userErrorText(reading.error);
   const [now, setNow] = useState(() => Date.now());
   useVisibilityPoll(() => setNow(Date.now()), 30_000, { runNow: false });
@@ -144,10 +151,10 @@ export function StorageTab(): React.JSX.Element {
   const cleanup = useMutationState();
   const tidyMutation = useMutationState();
 
-  const { mutate: mutateOverview, refresh: measure } = reading;
+  const { refetch: measure } = reading;
   const setOverview = useCallback(
-    (next: StorageOverviewWire) => mutateOverview(() => next),
-    [mutateOverview]
+    (next: StorageOverviewWire) => queryClient.setQueryData(["storage"], next),
+    []
   );
 
   const policy = useAutosave<StorageSettingsWire>({
@@ -731,9 +738,15 @@ function StorageFilesSection({
   onOpenChange: (open: boolean) => void;
   ref?: Ref<HTMLDivElement>;
 }) {
-  const read = useCachedRead("storage-files", getStorageFilesApi);
-  const inventory = read.value;
-  const readError = read.loading || read.error === null ? null : userErrorText(read.error);
+  const read = useQuery(
+    {
+      queryKey: ["storage-files"],
+      queryFn: getStorageFilesApi
+    },
+    queryClient
+  );
+  const inventory = read.data;
+  const readError = read.isFetching || read.error === null ? null : userErrorText(read.error);
   const reveal = useMutationState();
   const files = inventory?.files ?? [];
   const fold = useFold(files);
@@ -749,7 +762,7 @@ function StorageFilesSection({
         <SettingsError
           title="Couldn’t list the files"
           message={readError}
-          onRetry={() => void read.refresh()}
+          onRetry={() => void read.refetch()}
         />
       )}
       {reveal.error !== null && (

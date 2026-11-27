@@ -12,6 +12,22 @@ export type LoadView =
   | typeof LOAD_PHASE.empty
   | typeof LOAD_PHASE.ready;
 
+export type RemotePhase =
+  | typeof LOAD_PHASE.loading
+  | typeof LOAD_PHASE.ready
+  | typeof LOAD_PHASE.error;
+
+export interface RemoteEntry<V> {
+  readonly value: V;
+  readonly phase: RemotePhase;
+  readonly error?: string;
+}
+
+export interface RemoteRead<V> {
+  readonly entry: RemoteEntry<V> | null;
+  readonly initialRead: boolean;
+}
+
 export function loadView({
   error,
   loading,

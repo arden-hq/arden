@@ -1,4 +1,3 @@
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import type { ConfigSettings } from "@arden-hq/protocol/config";
 import type { McpServer } from "@arden-hq/protocol/mcp";
 import type { ModelCatalog } from "@arden-hq/protocol/models";
@@ -9,52 +8,46 @@ import type { ArchivedSession } from "@/api/sessions";
 import { listArchivedSessionsApi } from "@/api/sessions";
 import { getServerConfig, getServerModels } from "@/api/settings";
 import type { Automation, Space } from "@/api/types";
-import { createRemoteValue } from "@/lib/data/remoteValue";
+import { createRemoteValue, type RemoteValue } from "@/lib/data/queryClient";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 
-export const serverConfigRemote = createRemoteValue<ConfigSettings>({
+export const serverConfigRemote: RemoteValue<ConfigSettings> = createRemoteValue<ConfigSettings>({
   name: "server-config",
   read: getServerConfig
 });
 
-export const serverModelsRemote = createRemoteValue<ModelCatalog>({
+export const serverModelsRemote: RemoteValue<ModelCatalog> = createRemoteValue<ModelCatalog>({
   name: "server-models",
   read: getServerModels
 });
 
-export const mcpServersRemote = createRemoteValue<McpServer[]>({
+export const mcpServersRemote: RemoteValue<McpServer[]> = createRemoteValue<McpServer[]>({
   name: "mcp-servers",
   read: async () => [...(await listMcpServers())]
 });
 
 export function useMcpServers(): McpServer[] | null {
-  const servers = mcpServersRemote.useValue();
-  useAsyncWork(() => {
-    if (servers === null) void mcpServersRemote.refresh().catch(() => undefined);
-  }, [servers]);
-  return servers;
+  return mcpServersRemote.useEntry().value;
 }
 
-export const automationsRemote = createRemoteValue<Automation[]>({
+export const automationsRemote: RemoteValue<Automation[]> = createRemoteValue<Automation[]>({
   name: "automations",
   read: listAutomationsApi,
   share: replaceEqualDeep
 });
 
 export function useAutomations(): Automation[] | null {
-  const automations = automationsRemote.useValue();
-  useAsyncWork(() => {
-    if (automations === null) void automationsRemote.refresh().catch(() => undefined);
-  }, [automations]);
-  return automations;
+  return automationsRemote.useEntry().value;
 }
 
-export const archivedSessionsRemote = createRemoteValue<ArchivedSession[]>({
+export const archivedSessionsRemote: RemoteValue<ArchivedSession[]> = createRemoteValue<
+  ArchivedSession[]
+>({
   name: "archived-sessions",
   read: listArchivedSessionsApi
 });
 
-export const archivedSpacesRemote = createRemoteValue<Space[]>({
+export const archivedSpacesRemote: RemoteValue<Space[]> = createRemoteValue<Space[]>({
   name: "archived-spaces",
   read: listArchivedSpacesApi
 });

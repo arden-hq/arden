@@ -10,6 +10,7 @@ import { ClampedText } from "@/components/ui/ClampedText";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { toolDisplayName } from "@/domain/activity/toolTitle";
+import { useQuery } from "@tanstack/react-query";
 import {
   SettingsDataRow,
   SettingsEmpty,
@@ -17,7 +18,7 @@ import {
   SettingsSkeleton,
   SettingsSkeletonRows
 } from "@/features/settings/components/SettingsPage";
-import { useCachedRead } from "@/hooks/useCachedRead";
+import { queryClient } from "@/lib/data/queryClient";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { ICON } from "@/lib/theme/icons";
 import { mcpServersRemote } from "@/stores/server-lists";
@@ -86,9 +87,15 @@ export function ToolsSection({ sources }: { sources: ReadonlyArray<string> }): J
       .filter((s) => sources.includes(`mcp:${s.name}`))
       .map((s) => [s.name, s.status, s.tools])
   );
-  const read = useCachedRead(sources.join(SOURCE_SEP), readSourceTools, { epoch });
-  const tools = read.value ?? null;
-  const loadError = read.loading || read.error === null ? null : userErrorText(read.error);
+  const read = useQuery(
+    {
+      queryKey: ["source-tools", ...sources, epoch],
+      queryFn: () => readSourceTools(sources.join(SOURCE_SEP))
+    },
+    queryClient
+  );
+  const tools = read.data ?? null;
+  const loadError = read.isFetching || read.error === null ? null : userErrorText(read.error);
   const needle = query.trim().toLowerCase();
   const filtered = useMemo(
     () =>
@@ -121,7 +128,7 @@ export function ToolsSection({ sources }: { sources: ReadonlyArray<string> }): J
           <SettingsError
             title="Couldn’t load this connection’s tools"
             message={loadError}
-            onRetry={() => void read.refresh()}
+            onRetry={() => void read.refetch()}
           />
         )}
         {loadError === null && tools !== null && filtered.length === 0 && (
@@ -138,9 +145,9 @@ export function ToolsSection({ sources }: { sources: ReadonlyArray<string> }): J
 }
 
 export function ToolsTab(): React.JSX.Element {
-  const read = useCachedRead("tools", readTools);
-  const loadError = read.loading || read.error === null ? null : userErrorText(read.error);
-  const tools = read.error === null ? (read.value ?? null) : NO_TOOLS;
+  const read = useQuery({ queryKey: ["tools"], queryFn: readTools }, queryClient);
+  const loadError = read.isFetching || read.error === null ? null : userErrorText(read.error);
+  const tools = read.error === null ? (read.data ?? null) : NO_TOOLS;
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(() => {
@@ -186,7 +193,7 @@ export function ToolsTab(): React.JSX.Element {
         <SettingsError
           title="Couldn’t load tools"
           message="Arden didn’t answer. Try again."
-          onRetry={() => void read.refresh()}
+          onRetry={() => void read.refetch()}
         />
       )}
       {loadError === null && tools === null && (
