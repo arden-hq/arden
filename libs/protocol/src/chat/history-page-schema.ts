@@ -56,6 +56,7 @@ export type PageBounds = typeof PageBoundsSchema.Type
 export type HistoryPage = typeof HistoryPageSchema.Type
 export type TurnToolCallCount = typeof TurnToolCallCountSchema.Type
 export type TurnEnding = typeof TurnEndingSchema.Type
+export type TurnShell = typeof TurnShellSchema.Type
 
 export const pageBounds = (before: string | undefined, after: string | undefined): PageBounds =>
   before === undefined || after === undefined
