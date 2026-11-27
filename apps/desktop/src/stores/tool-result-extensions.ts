@@ -57,34 +57,28 @@ interface AutomationCreated {
   readonly nextRunAt: string | null;
 }
 
-interface ApprovalEdit {
-  readonly field: string;
-  readonly label: string;
-  readonly from: string;
-  readonly to: string;
-}
-
 type ToolApprovalFact =
   | {
       readonly by: "user";
       readonly decision: "approved" | "rejected";
       readonly feedback: string | null;
-      readonly edits: ReadonlyArray<ApprovalEdit>;
+      readonly edits: ReadonlyArray<{
+        readonly field: string;
+        readonly label: string;
+        readonly from: string;
+        readonly to: string;
+      }>;
     }
-  | {
-      readonly by: "mode" | "helper";
-      readonly decision: "approved" | "rejected";
-    };
+  | { readonly by: "mode" | "helper"; readonly decision: "approved" | "rejected" };
 
-function isApprovalEdit(value: unknown): value is ApprovalEdit {
-  if (!isRecord(value)) return false;
-  return (
-    typeof value["field"] === "string" &&
-    typeof value["label"] === "string" &&
-    typeof value["from"] === "string" &&
-    typeof value["to"] === "string"
-  );
-}
+const isApprovalEdit = (
+  v: unknown
+): v is { field: string; label: string; from: string; to: string } =>
+  isRecord(v) &&
+  typeof v["field"] === "string" &&
+  typeof v["label"] === "string" &&
+  typeof v["from"] === "string" &&
+  typeof v["to"] === "string";
 
 function approvalFactFromToolResultData(data: unknown): ToolApprovalFact | undefined {
   if (!isRecord(data) || !isRecord(data["approval"])) return undefined;
@@ -92,57 +86,58 @@ function approvalFactFromToolResultData(data: unknown): ToolApprovalFact | undef
   if (decision !== "approved" && decision !== "rejected") return undefined;
   if (by === "mode" || by === "helper") return { by, decision };
   if (by !== "user") return undefined;
+  const edits = Array.isArray(data["approval_edits"])
+    ? data["approval_edits"].filter(isApprovalEdit)
+    : [];
   return {
     by,
     decision,
     feedback: typeof feedback === "string" && feedback.length > 0 ? feedback : null,
-    edits: Array.isArray(data["approval_edits"])
-      ? data["approval_edits"].filter(isApprovalEdit)
-      : []
+    edits
   };
 }
 
-function automationCreatedFromToolResultData(data: unknown): AutomationCreated | undefined {
-  if (!isRecord(data)) return undefined;
-  const { automation_ref: automationRef, name, next_run_at: nextRunAt } = data;
-  if (typeof automationRef !== "string" || typeof name !== "string") return undefined;
-  return { automationRef, name, nextRunAt: typeof nextRunAt === "string" ? nextRunAt : null };
-}
-
 const LOOPBACK_HTTP = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i;
-const isServerUrl = (value: unknown): value is string =>
-  typeof value === "string" && (value.startsWith("https://") || LOOPBACK_HTTP.test(value));
 
 function capabilityProposalFromToolResultData(data: unknown): CapabilityProposal | undefined {
   if (!isRecord(data) || !Array.isArray(data["candidates"]) || data["candidates"].length === 0)
     return undefined;
-  const need = typeof data["need"] === "string" ? data["need"] : "";
   const rows: CapabilityCandidate[] = [];
-  for (const candidate of data["candidates"]) {
-    if (!isRecord(candidate)) continue;
-    const { kind, id, title } = candidate;
+  for (const c of data["candidates"]) {
     if (
-      typeof id !== "string" ||
-      id.length === 0 ||
-      typeof title !== "string" ||
-      title.length === 0
+      !isRecord(c) ||
+      typeof c["id"] !== "string" ||
+      !c["id"] ||
+      typeof c["title"] !== "string" ||
+      !c["title"]
     )
       continue;
-    if (kind === "mcp_preset") {
+    if (c["kind"] === "mcp_preset") {
       rows.push({
-        kind,
-        id,
-        title,
-        description: typeof candidate["description"] === "string" ? candidate["description"] : "",
-        setup_url: typeof candidate["setup_url"] === "string" ? candidate["setup_url"] : null
+        kind: "mcp_preset",
+        id: c["id"],
+        title: c["title"],
+        description: typeof c["description"] === "string" ? c["description"] : "",
+        setup_url: typeof c["setup_url"] === "string" ? c["setup_url"] : null
       });
-    } else if (kind === "mcp_custom") {
-      const { url, auth } = candidate;
-      if (isServerUrl(url) && (auth === "oauth" || auth === "none" || auth === "headers"))
-        rows.push({ kind, id, title, url, auth });
+    } else if (
+      c["kind"] === "mcp_custom" &&
+      typeof c["url"] === "string" &&
+      (c["url"].startsWith("https://") || LOOPBACK_HTTP.test(c["url"])) &&
+      (c["auth"] === "oauth" || c["auth"] === "none" || c["auth"] === "headers")
+    ) {
+      rows.push({
+        kind: "mcp_custom",
+        id: c["id"],
+        title: c["title"],
+        url: c["url"],
+        auth: c["auth"]
+      });
     }
   }
-  return rows.length === 0 ? undefined : { need, candidates: rows };
+  return rows.length === 0
+    ? undefined
+    : { need: typeof data["need"] === "string" ? data["need"] : "", candidates: rows };
 }
 
 export interface ConversationExtensionMap {
@@ -150,7 +145,6 @@ export interface ConversationExtensionMap {
   navigationRequest: NavigationRequest;
   chatSent: ChatSent;
 }
-
 export interface CallExtensionMap extends ConversationExtensionMap {
   changeEvidence: ChangeEvidence;
   approval: ToolApprovalFact;
@@ -162,91 +156,60 @@ export interface CallExtensionMap extends ConversationExtensionMap {
   codeModeCalls: ReadonlyArray<string>;
   codeModeTrace: CodeModeTrace;
 }
-
 export interface AgentExtensionMap {
   childAgent: ChildAgentRef;
 }
-
-type ToolResultExtensionMap = CallExtensionMap & AgentExtensionMap;
-type ToolResultExtensionKey = keyof ToolResultExtensionMap;
 export type ConversationExtensionKey = keyof ConversationExtensionMap;
+type ToolResultExtensionMap = CallExtensionMap & AgentExtensionMap;
 
-type ExtensionTable = {
-  readonly [K in ToolResultExtensionKey]: {
-    readonly decode: (event: ToolResult) => ToolResultExtensionMap[K] | undefined;
-  };
-};
-
-const AGENT_EXTENSIONS: Readonly<Record<keyof AgentExtensionMap, true>> = { childAgent: true };
-const isAgentExtension = (key: ToolResultExtensionKey): key is keyof AgentExtensionMap =>
-  key in AGENT_EXTENSIONS;
-
-const TOOL_RESULT_EXTENSIONS: ExtensionTable = {
-  changeEvidence: {
-    decode: (event) => {
-      const raw = toolDataOf(event.data)?.change_evidence;
-      if (raw === undefined) return undefined;
-      try {
-        const evidence = chatDecoders.changeEvidence(raw);
-        return evidence.tool_call_id === event.tool_call_id ? evidence : undefined;
-      } catch {
-        return undefined;
-      }
-    }
-  },
-  approval: { decode: (event) => approvalFactFromToolResultData(toolDataOf(event.data)) },
-  mailSent: { decode: mailSendProofFromToolResult },
-  mailDraft: { decode: mailDraftFromToolResult },
-  computerStep: {
-    decode: (event) => {
-      const step = toolDataOf(event.data)?.["computer"];
-      return isComputerStep(step) ? step : undefined;
-    }
-  },
-  childAgent: { decode: (event) => childAgentFromToolResultData(toolDataOf(event.data)) },
-  capabilityProposal: {
-    decode: (event) => capabilityProposalFromToolResultData(toolDataOf(event.data))
-  },
-  navigationRequest: {
-    decode: (event) => navigationRequestFromToolResultData(toolDataOf(event.data))
-  },
-  chatSent: { decode: chatSentFromToolResult },
-  cardPayment: { decode: cardPaymentFromToolResult },
-  codeModeCalls: { decode: (event) => codeModeCallsFromToolResultData(toolDataOf(event.data)) },
-  codeModeTrace: { decode: (event) => codeModeTraceFromData(toolDataOf(event.data)) },
-  automationCreated: {
-    decode: (event) =>
-      toolDisplay(event.name).result === TOOL_DISPLAY_RESULT.automationCreated &&
-      event.is_error !== true
-        ? automationCreatedFromToolResultData(toolDataOf(event.data))
-        : undefined
+function changeEvidenceFrom(event: ToolResult, data: unknown): ChangeEvidence | undefined {
+  const raw = isRecord(data) ? data["change_evidence"] : undefined;
+  if (raw === undefined) return undefined;
+  try {
+    const evidence = chatDecoders.changeEvidence(raw);
+    return evidence.tool_call_id === event.tool_call_id ? evidence : undefined;
+  } catch {
+    return undefined;
   }
-};
+}
 
-const EXTENSION_KEYS = Object.keys(TOOL_RESULT_EXTENSIONS) as ReadonlyArray<ToolResultExtensionKey>;
-
-interface DecodedToolResultExtensions {
+export function decodeToolResultExtensions(wire: ToolResultEvent): {
   readonly fields: Partial<ToolResultExtensionMap>;
   readonly semanticKind: SemanticKind | null;
-}
-
-export function decodeToolResultExtensions(wire: ToolResultEvent): DecodedToolResultExtensions {
-  const fields: Partial<ToolResultExtensionMap> = {};
+} {
   const event = toolResultOf(wire);
-  let semanticKind: SemanticKind | null = null;
-  for (const key of EXTENSION_KEYS) {
-    if (decodeInto(fields, key, event) && isAgentExtension(key)) semanticKind = SEMANTIC_KIND_AGENT;
+  const data = toolDataOf(event.data);
+  const childAgent = childAgentFromToolResultData(data);
+  const automationCreated =
+    toolDisplay(event.name).result === TOOL_DISPLAY_RESULT.automationCreated &&
+    event.is_error !== true &&
+    isRecord(data) &&
+    typeof data["automation_ref"] === "string" &&
+    typeof data["name"] === "string"
+      ? {
+          automationRef: data["automation_ref"],
+          name: data["name"],
+          nextRunAt: typeof data["next_run_at"] === "string" ? data["next_run_at"] : null
+        }
+      : undefined;
+  const raw: { [K in keyof ToolResultExtensionMap]: ToolResultExtensionMap[K] | undefined } = {
+    changeEvidence: changeEvidenceFrom(event, data),
+    approval: approvalFactFromToolResultData(data),
+    mailSent: mailSendProofFromToolResult(event),
+    mailDraft: mailDraftFromToolResult(event),
+    computerStep: isComputerStep(data?.["computer"]) ? data["computer"] : undefined,
+    childAgent,
+    capabilityProposal: capabilityProposalFromToolResultData(data),
+    navigationRequest: navigationRequestFromToolResultData(data),
+    chatSent: chatSentFromToolResult(event),
+    cardPayment: cardPaymentFromToolResult(event),
+    codeModeCalls: codeModeCallsFromToolResultData(data),
+    codeModeTrace: codeModeTraceFromData(data),
+    automationCreated
+  };
+  const fields: Partial<ToolResultExtensionMap> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (value !== undefined) (fields as Record<string, unknown>)[key] = value;
   }
-  return { fields, semanticKind };
-}
-
-function decodeInto<K extends ToolResultExtensionKey>(
-  fields: Partial<ToolResultExtensionMap>,
-  key: K,
-  event: ToolResult
-): boolean {
-  const value = TOOL_RESULT_EXTENSIONS[key].decode(event);
-  if (value === undefined) return false;
-  fields[key] = value;
-  return true;
+  return { fields, semanticKind: childAgent === undefined ? null : SEMANTIC_KIND_AGENT };
 }

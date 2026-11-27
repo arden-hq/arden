@@ -179,11 +179,14 @@ export function getChatHistoryApi(query: HistoryQuery): Promise<HistoryResponse>
       window: query.window ?? { kind: HISTORY_WINDOW.latest }
     }),
     chatDecoders.history
-  );
+  ) as Promise<HistoryResponse>;
 }
 
 export function getTurnWorkApi(options: TurnWorkRouteOptions): Promise<TurnWorkResponse> {
-  return apiDecoded(chatRoutes.turnWork(options), chatDecoders.turnWork);
+  return apiDecoded(
+    chatRoutes.turnWork(options),
+    chatDecoders.turnWork
+  ) as Promise<TurnWorkResponse>;
 }
 
 export function getToolCallApi(

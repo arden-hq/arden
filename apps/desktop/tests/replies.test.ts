@@ -1,170 +1,83 @@
 import { expect, test } from "bun:test";
-import type {
-  HistoryAssistantMessage,
-  HistoryInteractionMessage,
-  HistoryMessage,
-  HistoryUserMessage,
-  QuotedMessage
-} from "@arden-hq/protocol/chat";
-import { rebuildTranscriptFromHistory } from "@/stores/transcript-history";
 import { selectReplyIndex } from "@/stores/reply-index";
-import type { UiMessage } from "@/stores/message-types";
+import { UI_ROLE, type UiMessage } from "@/stores/message-types";
+import { assistantRow, userRow } from "@/stores/ui-message";
 import {
   firstMessageIdInSourceFocus,
   messageInSourceFocus
 } from "@/domain/chat/messageSourceFocus";
 
-import { UI_ROLE } from "@/stores/message-types";
-
-
 const post = "Your passport appointment moved to Thursday.";
 const POST_MESSAGE = "post-1";
-const quote: QuotedMessage[] = [{ message_id: POST_MESSAGE, role: "assistant", content: post }];
+const quote = [{ messageId: POST_MESSAGE, role: "assistant" as const, content: post }];
 
-let nextSeq = 0;
-const base = (
-  id: string,
-  content: string,
-  turnId: string,
-  createdAt: string,
-  replyTo: ReadonlyArray<QuotedMessage>
-) => ({
-  message_id: id,
-  turn_id: turnId,
-  content,
-  seq: ++nextSeq,
-  created_at: createdAt,
-  client: { kind: "untracked" },
-  applied: { kind: "unstamped" },
-  context: [],
-  reply_to: replyTo,
-  compact: false
-}) as const;
-
-const assistantMessage = (
-  id: string,
-  text: string,
-  fields: Partial<HistoryAssistantMessage> & {
-    readonly turn_id?: string;
-    readonly created_at?: string;
-    readonly reply_to?: ReadonlyArray<QuotedMessage>;
-  } = {}
-): HistoryAssistantMessage => ({
-  ...base(
-    id,
-    text,
-    fields.turn_id ?? id,
-    fields.created_at ?? "2026-10-04T12:40:00.000Z",
-    fields.reply_to ?? []
-  ),
-  role: "assistant",
-  tool_calls: [],
-  output_parts: [{ type: "text", text, phase: "final_answer", source_index: 0 }],
-  reasoning: { kind: "none" },
-  automation: { kind: "none" },
-  ...fields
-});
-
-const said = (
-  id: string,
-  text: string,
-  extra: { readonly turn_id?: string; readonly reply_to?: ReadonlyArray<QuotedMessage> } = {}
-): HistoryMessage => assistantMessage(id, text, extra);
-
-const userMessage = (
-  id: string,
-  content: string,
-  createdAt: string,
-  replyTo: ReadonlyArray<QuotedMessage>
-): HistoryUserMessage => ({
-  ...base(id, content, id, createdAt, replyTo),
-  role: "user",
-  images: [],
-  question_answer: { kind: "none" },
-  sent_from: { kind: "typed" },
-  forwarded_from: { kind: "original" }
-});
-
-const taskUpdate = (
-  id: string,
-  createdAt: string,
-  replyTo: ReadonlyArray<QuotedMessage>,
-  turnId: string = id
-): HistoryInteractionMessage => ({
-  ...base(id, "Task finished.", turnId, createdAt, replyTo),
-  role: "interaction",
-  from: { source: "harness", id: "notice", name: { kind: "unnamed" } },
-  to: { kind: "unaddressed" },
-  preview: { kind: "unpreviewed" },
-  caused_by: { kind: "untraced" },
-  kind: "event",
-  forwarded_from: { kind: "original" },
-  from_chat: { kind: "direct" },
-  connection: { kind: "none" },
-  communication: { kind: "none" },
-  update: {
-    kind: "update",
-    update: {
-      key: `ending:run:${id}`,
-      weight: "news",
-      event: "finished",
-      line: "Task finished.",
-      door: { kind: "task", label: "Task", item_id: id, href: `/tasks/${id}` }
-    }
-  },
-  agent_result: { kind: "none" },
-  automation: { kind: "none" }
-});
-
-function rebuilt(messages: HistoryMessage[]) {
-  const rows = rebuildTranscriptFromHistory(messages, {
-    activeRunId: null,
-    activeTurnId: null,
-    isNewestPage: true,
-    waitingToolCallIds: new Set(),
-    boundaries: []
-  });
-  const map = new Map<string, UiMessage>(rows.map((row) => [row.id, row]));
-  return { order: rows.map((row) => row.id), messages: map };
+function byId(rows: UiMessage[]) {
+  return {
+    order: rows.map((row) => row.id),
+    messages: new Map<string, UiMessage>(rows.map((row) => [row.id, row]))
+  };
 }
 
 test("a post and a person's reply both carry the quote, and the original counts them", () => {
-  const twoParts = assistantMessage("post-1", post, {
-    output_parts: [
-      { type: "text", text: "Heads up.", phase: "commentary", source_index: 0 },
-      { type: "text", text: post, phase: "final_answer", source_index: 1 }
-    ]
-  });
-  const state = rebuilt([
-    twoParts,
-    userMessage("u-1", "put it in my calendar", "2026-10-04T12:43:00.000Z", quote),
-    said("post-2", "The fee is not paid yet.", { reply_to: quote })
+  const state = byId([
+    assistantRow({
+      id: "post-1",
+      sourceMessageId: "post-1",
+      turnId: "post-1",
+      assistantPhase: "commentary",
+      content: "Heads up."
+    }),
+    assistantRow({
+      id: "post-1-text-2",
+      sourceMessageId: "post-1",
+      turnId: "post-1",
+      assistantPhase: "final_answer",
+      content: post
+    }),
+    userRow({ id: "u-1", turnId: "u-1", content: "put it in my calendar", replyTo: quote }),
+    assistantRow({
+      id: "post-2",
+      sourceMessageId: "post-2",
+      turnId: "post-2",
+      content: "The fee is not paid yet.",
+      replyTo: quote
+    })
   ]);
   const second = state.messages.get("post-2");
-  expect(second?.role === UI_ROLE.assistant ? second.replyTo?.[0]?.messageId : undefined).toBe("post-1");
+  expect(second?.role === UI_ROLE.assistant ? second.replyTo?.[0]?.messageId : undefined).toBe(
+    "post-1"
+  );
   const index = selectReplyIndex(state);
   expect(index.replies.get("post-1")).toEqual(["u-1", "post-2"]);
-  expect(index.lastRow.get("post-1")).toBe(state.order.filter((row) => state.messages.get(row)?.sourceMessageId === POST_MESSAGE).at(-1));
+  expect(index.lastRow.get("post-1")).toBe("post-1-text-2");
   expect(index.lastRow.get("post-1")).not.toBe("post-1");
 });
 
 test("a Task update's quote reaches the answer of its turn, and the hidden update does not count", () => {
-  const state = rebuilt([
-    said("post-1", post),
-    taskUpdate("upd-1", "2026-10-04T12:50:00.000Z", quote),
-    assistantMessage("c-1", "Let me check the receipt.", {
-      turn_id: "upd-1",
-      created_at: "2026-10-04T12:51:00.000Z",
-      output_parts: [
-        { type: "text", text: "Let me check the receipt.", phase: "commentary", source_index: 0 }
-      ]
+  const updUpdate = {
+    key: "ending:run:upd-1",
+    weight: "news" as const,
+    event: "finished" as const,
+    line: "Task finished.",
+    door: { kind: "task" as const, label: "Task", item_id: "upd-1", href: "arden:task/upd-1" }
+  };
+  const state = byId([
+    assistantRow({ id: "post-1", turnId: "post-1", content: post }),
+    userRow({
+      id: "upd-1",
+      turnId: "upd-1",
+      content: "Task finished.",
+      replyTo: quote,
+      update: updUpdate
     }),
-    assistantMessage("plain-1", "Checking.", {
-      turn_id: "upd-1",
-      created_at: "2026-10-04T12:50:30.000Z",
-      output_parts: []
+    assistantRow({
+      id: "c-1",
+      turnId: "upd-1",
+      assistantPhase: "commentary",
+      content: "Let me check the receipt."
     }),
-    said("a-1", "The fee is paid.", { turn_id: "upd-1" })
+    assistantRow({ id: "plain-1", turnId: "upd-1", content: "Checking." }),
+    assistantRow({ id: "a-1", turnId: "upd-1", assistantPhase: "final_answer", content: "The fee is paid." })
   ]);
   const quotes = selectReplyIndex(state).quotes;
   expect(quotes.get("c-1")).toBeUndefined();
@@ -174,9 +87,26 @@ test("a Task update's quote reaches the answer of its turn, and the hidden updat
 });
 
 test("a Task update's quote reaches its answer when the two load on different history pages", () => {
-  const update = taskUpdate("upd-1", "2026-10-04T12:50:00.000Z", quote);
-  const older = rebuilt([said("post-1", post), update]);
-  const newer = rebuilt([said("a-1", "The fee is paid.", { turn_id: "upd-1" })]);
+  const updUpdate = {
+    key: "ending:run:upd-1",
+    weight: "news" as const,
+    event: "finished" as const,
+    line: "Task finished.",
+    door: { kind: "task" as const, label: "Task", item_id: "upd-1", href: "arden:task/upd-1" }
+  };
+  const older = byId([
+    assistantRow({ id: "post-1", turnId: "post-1", content: post }),
+    userRow({
+      id: "upd-1",
+      turnId: "upd-1",
+      content: "Task finished.",
+      replyTo: quote,
+      update: updUpdate
+    })
+  ]);
+  const newer = byId([
+    assistantRow({ id: "a-1", turnId: "upd-1", assistantPhase: "final_answer", content: "The fee is paid." })
+  ]);
   const alone = selectReplyIndex(newer);
   expect(alone.quotes.get("a-1")).toBeUndefined();
   const merged = {
@@ -188,18 +118,34 @@ test("a Task update's quote reaches its answer when the two load on different hi
   expect(index.replies.get("post-1")).toEqual(["a-1"]);
 });
 
-const updateQuoting = (id: string, quoted: typeof quote): HistoryMessage =>
-  taskUpdate(id, "2026-10-04T12:50:00.000Z", quoted, "batch");
-
 test("updates batched into one turn give its answer every quote they carry, once each", () => {
-  const other: QuotedMessage[] = [{ message_id: "post-9", role: "assistant", content: "The landlord wrote." }];
-  const state = rebuilt([
-    said("post-1", post),
-    said("post-9", "The landlord wrote."),
-    { ...updateQuoting("upd-a", quote), turn_id: "upd-a" },
-    { ...updateQuoting("upd-b", other), turn_id: "upd-a" },
-    { ...updateQuoting("upd-c", quote), turn_id: "upd-a" },
-    said("answer", "Both are handled.", { turn_id: "upd-a" })
+  const other = [{ messageId: "post-9", role: "assistant" as const, content: "The landlord wrote." }];
+  const makeUpdate = (id: string, replyTo: typeof quote) =>
+    userRow({
+      id,
+      turnId: "upd-a",
+      content: "Task finished.",
+      replyTo,
+      update: {
+        key: `ending:run:${id}`,
+        weight: "news",
+        event: "finished",
+        line: "Task finished.",
+        door: { kind: "task", label: "Task", item_id: id, href: `arden:task/${id}` }
+      }
+    });
+  const state = byId([
+    assistantRow({ id: "post-1", turnId: "post-1", content: post }),
+    assistantRow({ id: "post-9", turnId: "post-9", content: "The landlord wrote." }),
+    makeUpdate("upd-a", quote),
+    makeUpdate("upd-b", other),
+    makeUpdate("upd-c", quote),
+    assistantRow({
+      id: "answer",
+      turnId: "upd-a",
+      assistantPhase: "final_answer",
+      content: "Both are handled."
+    })
   ]);
   const index = selectReplyIndex(state);
   expect(index.quotes.get("answer")?.map((context) => context.messageId)).toEqual(["post-1", "post-9"]);

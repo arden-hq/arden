@@ -1,85 +1,83 @@
 import { create } from "zustand";
 import { isApprovalMode } from "@arden-hq/protocol/permissions";
 import { isRecord } from "@arden-hq/std/json";
-import { createHistoryActions } from "@/stores/history-window";
-import { createSessionListActions } from "@/stores/session-list-actions";
-import { createTranscriptActions } from "@/stores/transcript-actions";
-import { DEFAULT_SHELL_LAYOUT, toggledSidebarPrefs } from "@/lib/shell/shellOwnership";
-import { readStored, removeStored, writeStored } from "@/lib/data/storage";
+import type { InboxGroup, InboxItem } from "@/api/inbox";
 import { isAgent } from "@/domain/activity/agent";
 import { isTerminalAgentStatus } from "@/domain/run/agentStatus";
-import type { State, Actions } from "@/stores/types";
-import type { ChildChatDraftState } from "@/stores/peek-types";
-import type { MemoryVaultChange, SequencedMemoryVaultChange } from "@/stores/pref-types";
+import { readStored, removeStored, writeStored } from "@/lib/data/storage";
+import { DEFAULT_SHELL_LAYOUT, toggledSidebarPrefs } from "@/lib/shell/shellOwnership";
 import {
   ACTIVITY_ITEM_TASK_STATUS,
   BACKGROUND_AGENT_STATUS,
   type ActivityItem,
   type BackgroundAgent
 } from "@/stores/activity-types";
-import { UI_ROLE, type UiMessage } from "@/stores/message-types";
-import {
-  reduceClearPanelTarget,
-  reduceClosePanel,
-  reduceOpenPanel,
-  reduceSetPanelCurrent
-} from "@/stores/workspace";
-import { createComposerDraftActions, loadComposerDrafts } from "@/stores/composer-draft";
-import { commitChanged, commitTranscript } from "@/stores/transcript-commit";
-import {
-  withAppendedActivityItem,
-  withFinalizedActivity,
-  withMergedActivityItem
-} from "@/stores/transcript-rows";
-import { isValidPrefValue, loadPrefs, subscribePrefsPersistence } from "@/stores/prefs";
-import { initialUsage } from "@/stores/session-cache";
-import { createInitialSessionViewState } from "@/stores/session-view";
 import {
   createBackgroundAgentsDomainState,
   findBackgroundAgentForActivityItem,
   reduceBackgroundAgentUpsert,
-  reduceBackgroundAgentsFromSessions
+  reduceBackgroundAgentsFromSessions,
+  type BackgroundAgentsDomainState
 } from "@/stores/background-agent-domain";
-import {
-  createSpacesDomainState,
-  reduceOverviewLoaded,
-  reduceOverviewPhase,
-  reduceDetailLoaded,
-  reduceDetailPhase,
-  reduceOpenSpace,
-  reduceRecordsLoaded,
-  reduceRecordUpserted,
-  reduceRecordArchived
-} from "@/stores/spaces-domain";
+import { createComposerDraftActions, loadComposerDrafts } from "@/stores/composer-draft";
+import { connectionAddress } from "@/stores/decision-receipts";
+import { createHistoryActions } from "@/stores/history-window";
+import { withMergedActivityItem } from "@/stores/activity-item";
 import { emptyLocalTranscript, withLocalItemPatch } from "@/stores/local-transcript";
-import {
-  createTriageDomainState,
-  reduceTriageFiled,
-  reduceTriageFiling
-} from "@/stores/triage-domain";
+import { UI_ROLE, type UiMessage } from "@/stores/message-types";
+import type { ChildChatDraftState } from "@/stores/peek-types";
+import type { MemoryVaultChange, SequencedMemoryVaultChange } from "@/stores/pref-types";
+import { loadPendingSteers } from "@/stores/pending-steers";
+import { isValidPrefValue, loadPrefs, subscribePrefsPersistence } from "@/stores/prefs";
+import { QUEUE_CAP } from "@/stores/queue-cap";
+import { QUEUED_STATUS, type QueuedMessage } from "@/stores/queue-types";
 import {
   reduceAnsweredForgotten,
   reduceAskHeard,
-  reduceReadSettled,
-  reduceReadStarted,
   reduceApprovalRequested,
   reduceApprovalResolved,
   reduceConnectionRequested,
   reduceConnectionResolved,
   reduceDecisionAnswered,
   reduceDecisionFailed,
-  reduceDecisionStarted
+  reduceDecisionStarted,
+  reduceReadSettled,
+  reduceReadStarted
 } from "@/stores/run-asks";
 import { reduceCompacting } from "@/stores/run-lifecycle";
-import { connectionAddress } from "@/stores/decision-receipts";
-import { loadPendingSteers } from "@/stores/pending-steers";
-import { QUEUE_CAP } from "@/stores/queue-cap";
-import { QUEUED_STATUS, type QueuedMessage } from "@/stores/queue-types";
-import type { InboxGroup, InboxItem } from "@/api/inbox";
+import { initialUsage } from "@/stores/session-cache";
+import { createSessionListActions } from "@/stores/session-list-actions";
+import { createInitialSessionViewState } from "@/stores/session-view";
+import {
+  createSpacesDomainState,
+  reduceDetailLoaded,
+  reduceDetailPhase,
+  reduceOpenSpace,
+  reduceOverviewLoaded,
+  reduceOverviewPhase,
+  reduceRecordArchived,
+  reduceRecordsLoaded,
+  reduceRecordUpserted
+} from "@/stores/spaces-domain";
+import { createTranscriptActions } from "@/stores/transcript-actions";
+import { commitChanged, commitTranscript } from "@/stores/transcript-commit";
+import {
+  createTriageDomainState,
+  reduceTriageFiled,
+  reduceTriageFiling
+} from "@/stores/triage-domain";
+import type { Actions, State, UsageReading } from "@/stores/types";
 import { viewState } from "@/stores/view";
+import {
+  reduceClearPanelTarget,
+  reduceClosePanel,
+  reduceOpenPanel,
+  reduceSetPanelCurrent
+} from "@/stores/workspace";
 
 const CHILD_CHAT_DRAFT_KEY = "arden.desktop.childChatDraft.v1";
 const MEMORY_VAULT_CHANGE_CAP = 64;
+const BROWSER_PANE_CLOSED = { browserPaneHidden: true, browserPaneExpanded: false } as const;
 
 function decodeChildChatDraft(value: unknown): ChildChatDraftState | undefined {
   if (!isRecord(value)) return undefined;
@@ -109,14 +107,10 @@ function decodeChildChatDraft(value: unknown): ChildChatDraftState | undefined {
     typeof clientId === "string" &&
     typeof submittedText === "string" &&
     isApprovalMode(approvalMode)
-  ) {
+  )
     return { ...base, phase: "retry", text, clientId, submittedText, approvalMode };
-  }
   return undefined;
 }
-
-const loadChildChatDraft = (): ChildChatDraftState | null =>
-  readStored(CHILD_CHAT_DRAFT_KEY, decodeChildChatDraft) ?? null;
 
 function appendMemoryVaultChange(
   current: readonly SequencedMemoryVaultChange[],
@@ -165,6 +159,45 @@ function syncTranscriptAgentsFromRoster(
   return next === null ? null : { messages: next, changed };
 }
 
+const withRoster = (s: State, backgroundAgents: BackgroundAgentsDomainState): Partial<State> => {
+  const settled = syncTranscriptAgentsFromRoster(
+    s.messages,
+    backgroundAgents.rows,
+    s.currentSessionId
+  );
+  return settled
+    ? { backgroundAgents, ...commitTranscript(s, { ...settled, order: null }) }
+    : { backgroundAgents };
+};
+
+const addObservedUsage = (
+  prev: State["usage"],
+  usage: UsageReading,
+  cost: number
+): Pick<
+  State["usage"],
+  | "observedPromptTokens"
+  | "observedCompletionTokens"
+  | "observedCacheReadTokens"
+  | "observedCacheWriteTokens"
+  | "totalTokens"
+  | "totalCost"
+> => ({
+  observedPromptTokens: prev.observedPromptTokens + usage.prompt,
+  observedCompletionTokens: prev.observedCompletionTokens + usage.completion,
+  observedCacheReadTokens: prev.observedCacheReadTokens + (usage.cache_read ?? 0),
+  observedCacheWriteTokens: prev.observedCacheWriteTokens + (usage.cache_write ?? 0),
+  totalTokens:
+    prev.totalTokens +
+    (usage.total ??
+      usage.prompt + usage.completion + (usage.cache_read ?? 0) + (usage.cache_write ?? 0)),
+  totalCost: prev.totalCost + cost
+});
+
+const patchAutomation = (s: State, patch: Partial<State["automationStream"]>): Partial<State> => ({
+  automationStream: { ...s.automationStream, ...patch, updatedAt: Date.now() }
+});
+
 export type {
   ActivityItem,
   ApprovalState,
@@ -172,15 +205,15 @@ export type {
   BackgroundAgent
 } from "@/stores/activity-types";
 export type { Actions, State } from "@/stores/types";
-export type { NotificationLevel } from "@/stores/pref-types";
 export type {
   CornerProfile,
   DictationEngine,
   LinkOpenBehavior,
+  NotificationLevel,
   Prefs,
   ReadingTextSize,
-  ReduceMotion,
   ReadingWidth,
+  ReduceMotion,
   ThemeChoice
 } from "@/stores/pref-types";
 export type { QueuedMessage } from "@/stores/queue-types";
@@ -198,9 +231,7 @@ export {
   SIDEBAR_SNAP_THRESHOLD_PX
 } from "@/stores/prefs";
 
-const BROWSER_PANE_CLOSED = { browserPaneHidden: true, browserPaneExpanded: false } as const;
-
-export const useStore = create<State & Actions>((set, get) => ({
+export const useStore = create<State & Actions>((set) => ({
   sessions: [],
   sessionView: createInitialSessionViewState(),
   currentSessionId: null,
@@ -211,6 +242,12 @@ export const useStore = create<State & Actions>((set, get) => ({
   messages: new Map(),
   order: [],
   localTranscript: emptyLocalTranscript(),
+  transcriptProjection: {
+    pendingResultPatches: new Map(),
+    pendingToolCalls: new Map(),
+    reasoningMessageIds: new Map(),
+    activeAssistantMessageId: null
+  },
   transcriptDisplay: new Map(),
   activityItemIndex: new Map(),
   activityChildrenIndex: new Map(),
@@ -228,7 +265,7 @@ export const useStore = create<State & Actions>((set, get) => ({
   editingId: null,
   agentChatPeek: null,
   workPeek: null,
-  childChatDraft: loadChildChatDraft(),
+  childChatDraft: readStored(CHILD_CHAT_DRAFT_KEY, decodeChildChatDraft) ?? null,
   activeActivityId: null,
   currentRunId: null,
   acceptedRunObservation: null,
@@ -238,7 +275,6 @@ export const useStore = create<State & Actions>((set, get) => ({
   skills: [],
   browserPaneHidden: true,
   browserPaneExpanded: false,
-  dismissedFinishedWork: [],
   automationStream: { phase: "idle", statuses: {}, error: null, updatedAt: null },
   compacting: false,
   compactingSince: null,
@@ -259,6 +295,9 @@ export const useStore = create<State & Actions>((set, get) => ({
   spaces: createSpacesDomainState(),
   inbox: { view: null, phase: "idle" },
   triage: createTriageDomainState(),
+  memoryVaultVersion: 0,
+  memoryVaultChanges: [],
+
   setSpaceRecords: (spaceRecords) =>
     set((s) => ({ spaces: reduceRecordsLoaded(s.spaces, spaceRecords) })),
   upsertSpaceRecord: (space) => set((s) => ({ spaces: reduceRecordUpserted(s.spaces, space) })),
@@ -283,21 +322,13 @@ export const useStore = create<State & Actions>((set, get) => ({
   accumulateUsage: (usage) =>
     set((state) => ({
       usage: {
+        ...addObservedUsage(state.usage, usage, usage.exclusive_cost ?? usage.cost ?? 0),
         contextInputTokens: usage.contextInputTokens ?? state.usage.contextInputTokens,
         contextCachedTokens:
           usage.contextInputTokens == null ||
           usage.contextInputTokens === state.usage.contextInputTokens
             ? state.usage.contextCachedTokens
             : null,
-        observedPromptTokens: state.usage.observedPromptTokens + usage.prompt,
-        observedCompletionTokens: state.usage.observedCompletionTokens + usage.completion,
-        observedCacheReadTokens: state.usage.observedCacheReadTokens + (usage.cache_read ?? 0),
-        observedCacheWriteTokens: state.usage.observedCacheWriteTokens + (usage.cache_write ?? 0),
-        totalTokens:
-          state.usage.totalTokens +
-          (usage.total ??
-            usage.prompt + usage.completion + (usage.cache_read ?? 0) + (usage.cache_write ?? 0)),
-        totalCost: state.usage.totalCost + (usage.exclusive_cost ?? usage.cost ?? 0),
         messageCount: usage.messageCount ?? state.usage.messageCount,
         contextBudget: state.usage.contextBudget
       }
@@ -306,23 +337,7 @@ export const useStore = create<State & Actions>((set, get) => ({
     set((state) => ({
       usage:
         usage.scope === "tool"
-          ? {
-              ...state.usage,
-              observedPromptTokens: state.usage.observedPromptTokens + usage.prompt,
-              observedCompletionTokens: state.usage.observedCompletionTokens + usage.completion,
-              observedCacheReadTokens:
-                state.usage.observedCacheReadTokens + (usage.cache_read ?? 0),
-              observedCacheWriteTokens:
-                state.usage.observedCacheWriteTokens + (usage.cache_write ?? 0),
-              totalTokens:
-                state.usage.totalTokens +
-                (usage.total ??
-                  usage.prompt +
-                    usage.completion +
-                    (usage.cache_read ?? 0) +
-                    (usage.cache_write ?? 0)),
-              totalCost: state.usage.totalCost + (usage.cost ?? 0)
-            }
+          ? { ...state.usage, ...addObservedUsage(state.usage, usage, usage.cost ?? 0) }
           : {
               ...state.usage,
               contextInputTokens: usage.contextInputTokens ?? state.usage.contextInputTokens,
@@ -342,50 +357,18 @@ export const useStore = create<State & Actions>((set, get) => ({
   closePanel: (panel) => set((state) => reduceClosePanel(state, panel)),
   clearPanelTarget: (panel) => set((state) => reduceClearPanelTarget(state, panel)),
   setPanelCurrent: (panel, current) => set((state) => reduceSetPanelCurrent(state, panel, current)),
-
   setWorkPeek: (workPeek) => set({ workPeek }),
-  setActiveActivityId: (activeActivityId) => set({ activeActivityId }),
 
-  appendActivityItem: (activityId, item) =>
-    set((s) => {
-      const existing = s.messages.get(activityId);
-      const message = existing && withAppendedActivityItem(existing, item);
-      if (!message) return s;
-      const messages = new Map(s.messages);
-      messages.set(activityId, message);
-      return commitChanged(s, messages, [activityId]);
-    }),
-
-  mergeActivityItem: (itemId, patch) => {
-    let didTouch = false;
+  patchLocalActivityItem: (itemId, patch) =>
     set((s) => {
       const messageId = s.activityItemIndex.get(itemId);
       const held = messageId === undefined ? undefined : s.messages.get(messageId);
       const message = held && withMergedActivityItem(held, itemId, patch);
-      if (!held || !message) return s;
-      didTouch = true;
-      if (message === held) return s;
+      const localTranscript = withLocalItemPatch(s.localTranscript, itemId, patch);
+      if (!held || !message || message === held) return { localTranscript };
       const messages = new Map(s.messages);
       messages.set(message.id, message);
-      return { ...s, ...commitChanged(s, messages, [message.id]) };
-    }, true);
-    return didTouch;
-  },
-  patchLocalActivityItem: (itemId, patch) => {
-    get().mergeActivityItem(itemId, patch);
-    set((state) => ({
-      localTranscript: withLocalItemPatch(state.localTranscript, itemId, patch)
-    }));
-  },
-
-  finalizeActivity: (activityId, label, interrupted) =>
-    set((s) => {
-      const existing = s.messages.get(activityId);
-      const message = existing && withFinalizedActivity(existing, label, interrupted);
-      if (!message) return s;
-      const messages = new Map(s.messages);
-      messages.set(activityId, message);
-      return commitChanged(s, messages, [activityId]);
+      return { ...commitChanged(s, messages, [message.id]), localTranscript };
     }),
 
   addPendingApproval: (approval, replay) =>
@@ -439,29 +422,9 @@ export const useStore = create<State & Actions>((set, get) => ({
   removeQueuedMessage: (clientId) =>
     set((s) => ({ queuedMessages: s.queuedMessages.filter((m) => m.clientId !== clientId) })),
   setAgentSessions: (sessions) =>
-    set((s) => {
-      const backgroundAgents = reduceBackgroundAgentsFromSessions(s.backgroundAgents, sessions);
-      const settled = syncTranscriptAgentsFromRoster(
-        s.messages,
-        backgroundAgents.rows,
-        s.currentSessionId
-      );
-      return settled
-        ? { backgroundAgents, ...commitTranscript(s, { ...settled, order: null }) }
-        : { backgroundAgents };
-    }),
+    set((s) => withRoster(s, reduceBackgroundAgentsFromSessions(s.backgroundAgents, sessions))),
   upsertBackgroundAgent: (agent) =>
-    set((s) => {
-      const backgroundAgents = reduceBackgroundAgentUpsert(s.backgroundAgents, agent);
-      const settled = syncTranscriptAgentsFromRoster(
-        s.messages,
-        backgroundAgents.rows,
-        s.currentSessionId
-      );
-      return settled
-        ? { backgroundAgents, ...commitTranscript(s, { ...settled, order: null }) }
-        : { backgroundAgents };
-    }),
+    set((s) => withRoster(s, reduceBackgroundAgentUpsert(s.backgroundAgents, agent))),
   setSessionTodo: (sessionId, todo) =>
     set((s) => {
       const sessionTodos = { ...s.sessionTodos };
@@ -473,81 +436,41 @@ export const useStore = create<State & Actions>((set, get) => ({
   showBrowserPane: () => set({ browserPaneHidden: false }),
   hideBrowserPane: () => set(BROWSER_PANE_CLOSED),
   setBrowserPaneExpanded: (browserPaneExpanded) => set({ browserPaneExpanded }),
-  dismissFinishedWork: (keys) =>
-    set((state) => {
-      if (keys.length === 0) return {};
-      const merged = [...new Set([...state.dismissedFinishedWork, ...keys])];
-      return { dismissedFinishedWork: merged.slice(-500) };
-    }),
   automationStreamConnecting: () =>
-    set((s) => ({
-      automationStream: {
-        ...s.automationStream,
+    set((s) =>
+      patchAutomation(s, {
         phase: s.automationStream.phase === "idle" ? "connecting" : "reconnecting",
-        error: null,
-        updatedAt: Date.now()
-      }
-    })),
+        error: null
+      })
+    ),
   automationStreamConnected: () =>
-    set((s) => ({
-      automationStream: {
-        ...s.automationStream,
-        phase: "connected",
-        error: null,
-        updatedAt: Date.now()
-      }
-    })),
-  automationStreamStale: () =>
-    set((s) => ({
-      automationStream: { ...s.automationStream, phase: "stale", updatedAt: Date.now() }
-    })),
-  automationStreamFailed: (error) =>
-    set((s) => ({
-      automationStream: { ...s.automationStream, phase: "failed", error, updatedAt: Date.now() }
-    })),
-  automationStreamIdle: () =>
-    set((s) => ({
-      automationStream: { ...s.automationStream, phase: "idle", error: null, updatedAt: Date.now() }
-    })),
-  automationStreamReset: () =>
-    set((s) => ({
-      automationStream: { ...s.automationStream, statuses: {}, updatedAt: Date.now() }
-    })),
+    set((s) => patchAutomation(s, { phase: "connected", error: null })),
+  automationStreamStale: () => set((s) => patchAutomation(s, { phase: "stale" })),
+  automationStreamFailed: (error) => set((s) => patchAutomation(s, { phase: "failed", error })),
+  automationStreamIdle: () => set((s) => patchAutomation(s, { phase: "idle", error: null })),
+  automationStreamReset: () => set((s) => patchAutomation(s, { statuses: {} })),
   automationProgress: (taskId, status) =>
-    set((s) => ({
-      automationStream: {
-        ...s.automationStream,
-        statuses: { ...s.automationStream.statuses, [taskId]: status },
-        updatedAt: Date.now()
-      }
-    })),
+    set((s) =>
+      patchAutomation(s, { statuses: { ...s.automationStream.statuses, [taskId]: status } })
+    ),
   automationFinished: (taskId) =>
     set((s) => {
       if (!(taskId in s.automationStream.statuses)) return {};
-      const statuses = { ...s.automationStream.statuses };
-      delete statuses[taskId];
-      return { automationStream: { ...s.automationStream, statuses, updatedAt: Date.now() } };
+      const { [taskId]: _removed, ...statuses } = s.automationStream.statuses;
+      return patchAutomation(s, { statuses });
     }),
-  memoryVaultVersion: 0,
-  memoryVaultChanges: [],
   memoryVaultChanged: (change) =>
     set((s) => {
       const memoryVaultChanges = change
         ? appendMemoryVaultChange(s.memoryVaultChanges, change)
         : [];
       if (change && memoryVaultChanges === s.memoryVaultChanges) return {};
-      return {
-        memoryVaultVersion: s.memoryVaultVersion + 1,
-        memoryVaultChanges
-      };
+      return { memoryVaultVersion: s.memoryVaultVersion + 1, memoryVaultChanges };
     }),
   setCompacting: (compacting) => set((state) => reduceCompacting(state, compacting)),
   setSourceFocus: (sourceFocus) => set({ sourceFocus }),
   setPref: (key, value) =>
-    set((s) => {
-      if (!isValidPrefValue(key, value)) return {};
-      return { prefs: { ...s.prefs, [key]: value } };
-    }),
+    set((s) => (isValidPrefValue(key, value) ? { prefs: { ...s.prefs, [key]: value } } : {})),
   setShellLayout: (shellLayout) =>
     set((s) =>
       s.shellLayout.compact === shellLayout.compact &&
@@ -555,10 +478,7 @@ export const useStore = create<State & Actions>((set, get) => ({
         ? {}
         : { shellLayout }
     ),
-  toggleSidebar: () =>
-    set((s) => {
-      return { prefs: toggledSidebarPrefs(s.prefs) };
-    }),
+  toggleSidebar: () => set((s) => ({ prefs: toggledSidebarPrefs(s.prefs) })),
   spacesOverviewLoaded: (overview) =>
     set((s) => ({ spaces: reduceOverviewLoaded(s.spaces, overview) })),
   setSpacesOverviewPhase: (phase) => set((s) => ({ spaces: reduceOverviewPhase(s.spaces, phase) })),
@@ -610,9 +530,7 @@ export const useStore = create<State & Actions>((set, get) => ({
         };
       }
       const targeted = new Set(keys);
-      let removedCounted = 0;
-      let removedUnreadCounted = 0;
-      let removed = 0;
+      let [removedCounted, removedUnreadCounted, removed] = [0, 0, 0];
       const groups: InboxGroup[] = view.groups
         .map((group) => {
           const items = group.items.filter((item) => {
@@ -651,6 +569,4 @@ subscribePrefsPersistence(useStore);
 export const getState = useStore.getState;
 export const setState = useStore.setState;
 
-if (import.meta.env.DEV) {
-  window.__ardenStore = useStore;
-}
+if (import.meta.env.DEV) window.__ardenStore = useStore;

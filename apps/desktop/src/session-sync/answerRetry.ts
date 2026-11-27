@@ -1,13 +1,11 @@
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 
 export interface AnswerRetry {
-  readonly state: AnswerRetryState;
+  readonly state: "retrying" | "replaced";
   readonly runId: string;
   readonly sinceSequence: number;
   readonly messageIds: ReadonlyArray<string>;
 }
-
-type AnswerRetryState = "retrying" | "replaced";
 
 export type AnswerRetryEvent = Extract<
   FramedChatProjectionEvent,
@@ -22,41 +20,6 @@ export type AnswerRetryEvent = Extract<
       | "connection_needed";
   }
 >;
-
-export function nextAnswerRetry(
-  current: AnswerRetry | undefined,
-  event: AnswerRetryEvent,
-  sequence: number
-): AnswerRetry | undefined {
-  switch (event.type) {
-    case "final_text_superseded":
-      if (event.state === "retrying") {
-        return {
-          state: "retrying",
-          runId: event.run_id,
-          sinceSequence: sequence,
-          messageIds: event.message_ids
-        };
-      }
-      return current !== undefined && current.runId === event.run_id
-        ? { ...current, state: "replaced", messageIds: event.message_ids }
-        : {
-            state: "replaced",
-            runId: event.run_id,
-            sinceSequence: sequence,
-            messageIds: event.message_ids
-          };
-    case "RUN_STARTED":
-      return undefined;
-    case "RUN_FINISHED":
-    case "run_cancelled":
-    case "RUN_ERROR":
-      return current?.state === "retrying" ? undefined : current;
-    case "approval_needed":
-    case "connection_needed":
-      return current?.state === "retrying" && current.runId === event.run_id ? undefined : current;
-  }
-}
 
 const PART_EVENT_TYPES: ReadonlySet<string> = new Set([
   "TEXT_MESSAGE_START",
@@ -74,6 +37,36 @@ const PART_EVENT_TYPES: ReadonlySet<string> = new Set([
   "TOOL_CALL_END",
   "TOOL_CALL_RESULT"
 ]);
+
+export function nextAnswerRetry(
+  current: AnswerRetry | undefined,
+  event: AnswerRetryEvent,
+  sequence: number
+): AnswerRetry | undefined {
+  if (event.type === "final_text_superseded") {
+    if (event.state === "retrying") {
+      return {
+        state: "retrying",
+        runId: event.run_id,
+        sinceSequence: sequence,
+        messageIds: event.message_ids
+      };
+    }
+    return current?.runId === event.run_id
+      ? { ...current, state: "replaced", messageIds: event.message_ids }
+      : {
+          state: "replaced",
+          runId: event.run_id,
+          sinceSequence: sequence,
+          messageIds: event.message_ids
+        };
+  }
+  if (event.type === "RUN_STARTED") return undefined;
+  if (event.type === "approval_needed" || event.type === "connection_needed") {
+    return current?.state === "retrying" && current.runId === event.run_id ? undefined : current;
+  }
+  return current?.state === "retrying" ? undefined : current;
+}
 
 export function holdsLiveEvent(
   retry: AnswerRetry | undefined,
@@ -93,14 +86,6 @@ export function redrawsForRetry(
 ): boolean {
   return (
     (after?.state === "retrying" && before?.state !== "retrying") ||
-    releasesHeldParts(before, after)
+    (before?.state === "retrying" && after?.state !== "retrying")
   );
-}
-
-function releasesHeldParts(
-  before: AnswerRetry | undefined,
-  after: AnswerRetry | undefined
-): boolean {
-  if (after?.state === "replaced") return before?.state !== "replaced";
-  return before?.state === "retrying" && after === undefined;
 }

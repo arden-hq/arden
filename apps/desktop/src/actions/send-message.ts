@@ -1,5 +1,4 @@
-import { activeRunId } from "@arden-hq/protocol/sessions";
-import { REVERT_TO, SESSION_TARGET } from "@arden-hq/protocol/sessions";
+import { activeRunId, REVERT_TO, SESSION_TARGET } from "@arden-hq/protocol/sessions";
 import { appendError } from "@/actions/_shared";
 import { takeTypedTerminalNote } from "@/stores/arden-terminals";
 import {
@@ -17,7 +16,6 @@ import { getState, setState, type UiMessageImage } from "@/stores";
 import { jumpToLatest } from "@/actions/messageJump";
 import { reduceRunCompleted, reduceRunFailed, reduceRunStarted } from "@/stores/run-lifecycle";
 import { withoutEditFence } from "@/stores/local-transcript";
-import { endTurn } from "@/stores/transcript-projection-helpers";
 import { provisionSession } from "@/actions/sessions";
 import { refreshSessionSync } from "@/session-sync/client";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -30,8 +28,7 @@ import {
   withAddedFiles,
   type ComposerDraft
 } from "@/stores/composer-draft";
-import { turnMeta } from "@/stores/turn-meta";
-import { userRow } from "@/stores/ui-message";
+import { turnMeta, userRow } from "@/stores/ui-message";
 
 interface SendMessageOptions {
   editDraft?: ComposerDraft | undefined;
@@ -41,7 +38,6 @@ interface SendMessageOptions {
   replyTo?: ReadonlyArray<ChatReplyContext> | undefined;
   sentFrom?: ChatSentFrom | undefined;
 }
-
 const pendingHomeSessionCreations = new Map<number, Promise<string>>();
 
 async function resolveHomeMessageSession(): Promise<string | null> {
@@ -57,12 +53,12 @@ async function resolveHomeMessageSession(): Promise<string | null> {
   try {
     const sessionId = await creation;
     const latest = getState();
-    const stillOwnsDraft =
+    if (
       latest.pendingNewChatDraftId === draftId &&
-      (latest.currentSessionId === null || latest.currentSessionId === sessionId) &&
+      latest.currentSessionId === null &&
       latest.spaces.openSpaceKey === null &&
-      latest.workspace === null;
-    if (stillOwnsDraft && latest.currentSessionId === null) {
+      latest.workspace === null
+    ) {
       latest.setCurrentSession(sessionId);
       getState().setHistory([]);
     }
@@ -71,23 +67,25 @@ async function resolveHomeMessageSession(): Promise<string | null> {
     getState().setError(userErrorText(error));
     return null;
   } finally {
-    if (pendingHomeSessionCreations.get(draftId) === creation) {
+    if (pendingHomeSessionCreations.get(draftId) === creation)
       pendingHomeSessionCreations.delete(draftId);
-    }
   }
 }
 
-function markMessageRunStarted(
+function updateRunState(
   sessionId: string,
+  started: boolean,
   runId: string | null,
   turnId: string | null
 ): void {
   setState((state) => {
-    if (state.currentSessionId !== null) {
-      return reduceRunStarted(state, { runId, turnId, sessionId });
-    }
+    if (state.currentSessionId !== null)
+      return started
+        ? reduceRunStarted(state, { runId, turnId, sessionId })
+        : reduceRunFailed(state, { runId: null, turnId: state.currentTurnId, sessionId });
     const activeRunSessionIds = new Set(state.activeRunSessionIds);
-    activeRunSessionIds.add(sessionId);
+    if (started) activeRunSessionIds.add(sessionId);
+    else activeRunSessionIds.delete(sessionId);
     return { activeRunSessionIds };
   });
 }
@@ -100,13 +98,10 @@ async function adoptRunForUnknownSend(
   try {
     const { activeRuns } = await getActiveRunsApi();
     const run = activeRuns.find(
-      (candidate) =>
-        candidate.sessionId === sessionId &&
-        candidate.turnId === clientId &&
-        isForegroundRunStatus(candidate.status)
+      (c) => c.sessionId === sessionId && c.turnId === clientId && isForegroundRunStatus(c.status)
     );
     if (!run) return false;
-    markMessageRunStarted(sessionId, run.runId, optimisticTurnId);
+    updateRunState(sessionId, true, run.runId, optimisticTurnId);
     refreshSessionSync({ sessionId });
     return true;
   } catch {
@@ -114,42 +109,18 @@ async function adoptRunForUnknownSend(
   }
 }
 
-function markMessageRunFailed(sessionId: string): void {
-  const current = getState();
-  if (current.currentSessionId === sessionId) {
-    endTurn(current, { endedAt: Date.now(), turnId: current.currentTurnId });
-  }
-  setState((state) => {
-    if (state.currentSessionId !== null) {
-      return reduceRunFailed(state, {
-        runId: null,
-        turnId: state.currentTurnId,
-        sessionId
-      });
-    }
-    const activeRunSessionIds = new Set(state.activeRunSessionIds);
-    activeRunSessionIds.delete(sessionId);
-    return { activeRunSessionIds };
-  });
-}
-
 export async function sendMessage(
   text: string,
   options: SendMessageOptions = {}
 ): Promise<boolean> {
-  const trimmedText = text.trim();
-  const images = options.images ?? [];
+  const [trimmedText, images] = [text.trim(), options.images ?? []];
   if (!trimmedText && images.length === 0) return false;
-
-  const currentSessionId = getState().currentSessionId;
-  const sendSessionId = currentSessionId ?? (await resolveHomeMessageSession());
+  const sendSessionId = getState().currentSessionId ?? (await resolveHomeMessageSession());
   if (!sendSessionId) return false;
 
   const s = getState();
-  const editing = s.currentSessionId === sendSessionId && s.editingId && !options.fromQueue;
-
-  if (editing && s.editingId && !options.fromQueue) {
-    const editingId = s.editingId;
+  const editingId = s.currentSessionId === sendSessionId && !options.fromQueue ? s.editingId : null;
+  if (editingId) {
     try {
       await cancelActiveRunForEdit(sendSessionId);
       await revertSessionApi({
@@ -158,9 +129,7 @@ export async function sendMessage(
       });
     } catch (error) {
       restoreEditDraft(sendSessionId, options.editDraft, text, images);
-      if (getState().currentSessionId === sendSessionId) {
-        appendError(userErrorText(error));
-      }
+      if (getState().currentSessionId === sendSessionId) appendError(userErrorText(error));
       return false;
     }
     if (getState().currentSessionId === sendSessionId) {
@@ -172,10 +141,8 @@ export async function sendMessage(
   const terminalNote = options.fromQueue ? undefined : takeTypedTerminalNote(sendSessionId);
   const messageText =
     terminalNote === undefined ? trimmedText : `${trimmedText}\n\n${terminalNote}`;
-
   const userMessageId = options.clientId ?? crypto.randomUUID();
-  const isForeground = getState().currentSessionId === sendSessionId;
-  if (isForeground) {
+  if (getState().currentSessionId === sendSessionId) {
     s.appendLocalMessage(
       userRow({
         id: userMessageId,
@@ -187,40 +154,37 @@ export async function sendMessage(
         turn: turnMeta({ startedAt: Date.now(), endedAt: null, durationMs: null })
       })
     );
+    jumpToLatest("glide");
   }
-  if (isForeground) jumpToLatest("glide");
-  const optimisticTurnId = userMessageId;
-  markMessageRunStarted(sendSessionId, null, optimisticTurnId);
+  updateRunState(sendSessionId, true, null, userMessageId);
 
-  const sendClientId = userMessageId;
   try {
     const response = await sendChatMessageApi({
       message: messageText,
       sessionId: sendSessionId,
-      clientId: sendClientId,
+      clientId: userMessageId,
       ...(images.length === 0 ? {} : { images }),
       ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
       ...(options.sentFrom === undefined ? {} : { sentFrom: options.sentFrom })
     });
-    markMessageRunStarted(sendSessionId, receiptRunId(response), optimisticTurnId);
+    updateRunState(sendSessionId, true, receiptRunId(response), userMessageId);
     refreshSessionSync({ sessionId: sendSessionId });
     return true;
   } catch (error) {
     if (
       !isApiRejection(error) &&
-      (await adoptRunForUnknownSend(sendSessionId, sendClientId, optimisticTurnId))
-    ) {
+      (await adoptRunForUnknownSend(sendSessionId, userMessageId, userMessageId))
+    )
       return true;
-    }
-    markMessageRunFailed(sendSessionId);
-    if (editing) restoreEditDraft(sendSessionId, options.editDraft, text, images);
+    const current = getState();
+    if (current.currentSessionId === sendSessionId)
+      current.endTurn(Date.now(), current.currentTurnId);
+    updateRunState(sendSessionId, false, null, null);
+    if (editingId) restoreEditDraft(sendSessionId, options.editDraft, text, images);
     if (getState().currentSessionId === sendSessionId) {
-      if (options.fromQueue || editing) {
-        getState().removeLocalMessage(userMessageId);
-      }
-      if (editing) {
+      if (options.fromQueue || editingId) getState().removeLocalMessage(userMessageId);
+      if (editingId)
         setState((state) => ({ localTranscript: withoutEditFence(state.localTranscript) }));
-      }
       appendError(userErrorText(error));
     }
     return false;
@@ -233,8 +197,7 @@ function restoreEditDraft(
   text: string,
   images: ReadonlyArray<UiMessageImage>
 ): void {
-  const state = getState();
-  const key = composerDraftKey(sessionId);
+  const [state, key] = [getState(), composerDraftKey(sessionId)];
   const current = draftFor(state, key);
   const restored = submitted ?? { ...current, text, images: [...images], files: [] };
   state.patchComposerDraft(key, {
@@ -260,28 +223,26 @@ function activeRunForEdit(state: State, sessionId: string) {
   const listedRunId = session === undefined ? null : activeRunId(session.run);
   const runId =
     state.currentSessionId === sessionId ? (state.currentRunId ?? listedRunId) : listedRunId;
-  const active =
-    runId !== null ||
-    state.activeRunSessionIds.has(sessionId) ||
-    (state.currentSessionId === sessionId && state.running);
-  return { runId, active };
+  return {
+    runId,
+    active:
+      runId !== null ||
+      state.activeRunSessionIds.has(sessionId) ||
+      (state.currentSessionId === sessionId && state.running)
+  };
 }
 
-export function editStopsRun(state: State, sessionId: string): boolean {
-  return activeRunForEdit(state, sessionId).active;
-}
+export const editStopsRun = (state: State, sessionId: string): boolean =>
+  activeRunForEdit(state, sessionId).active;
 
 async function cancelActiveRunForEdit(sessionId: string): Promise<void> {
-  const state = getState();
-  const { runId, active } = activeRunForEdit(state, sessionId);
+  const { runId, active } = activeRunForEdit(getState(), sessionId);
   if (!active) return;
-
   try {
     await cancelRun(runId, sessionId, { holdQueue: true });
   } catch (error) {
     if (!(error instanceof Error) || error.message !== RUN_NOT_FOUND) throw error;
   }
-
   const latest = getState();
   setState((current) =>
     reduceRunCompleted(current, {

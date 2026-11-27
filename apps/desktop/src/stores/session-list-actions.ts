@@ -9,7 +9,6 @@ import { blankSessionView, pickSessionScoped } from "@/stores/session-cache";
 import { reduceSessionSelected } from "@/stores/session-view";
 import { reduceOpenSpace } from "@/stores/spaces-domain";
 import { reduceRunStatus } from "@/stores/run-lifecycle";
-import { clearRetainedHistoryContext } from "@/stores/retained-history";
 import {
   admitPendingSteer,
   pendingSteerMessages,
@@ -116,7 +115,6 @@ export function createSessionListActions(set: StoreSet): SessionListActions {
             patch.pendingNewChatSpaceId = null;
           return patch;
         }
-        clearRetainedHistoryContext();
         const view = blankSessionView();
         const pendingMessages = pendingSteerMessages(state.pendingSteers, currentSessionId);
         const overlaid = overlayPendingSteers(view.messages, view.order, pendingMessages);

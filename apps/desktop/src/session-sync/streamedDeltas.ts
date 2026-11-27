@@ -28,7 +28,7 @@ export function queueStreamedDelta(queue: StreamedDelta[], event: StreamedDelta)
   else queue[queue.length - 1] = joined;
 }
 
-export function joinStreamedDelta(
+function joinStreamedDelta(
   last: FramedChatProjectionEvent,
   next: StreamedDelta,
   options: { readonly matchReplay?: boolean; readonly advanceSeq?: boolean } = {}

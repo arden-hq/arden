@@ -1,12 +1,16 @@
+import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import { UI_ROLE } from "@/stores/message-types";
 import { SEMANTIC_KIND_AGENT, SEMANTIC_KIND_CODE } from "@/domain/activity/agent";
 import {
   type ActivityItem,
   type ActivityItemDraft,
+  type ActivityItemPatch,
   type ScriptCallItem,
   type SemanticKind
 } from "@/stores/activity-types";
+import { withKeptCallFacts } from "@/stores/code-mode";
 import type { ActivityMessage, UiMessage } from "@/stores/message-types";
+import { mergeSourceRefs } from "@/stores/sourceRefs";
 import { toolDisplay } from "@/domain/tool-display";
 import { TOOL_DISPLAY_ROW } from "@arden-hq/protocol/tools";
 
@@ -95,4 +99,33 @@ export function activityOf(
   message: UiMessage | undefined
 ): ActivityMessage["activity"] | undefined {
   return message?.role === UI_ROLE.activity ? message.activity : undefined;
+}
+
+export function withMergedActivityItem(
+  message: UiMessage,
+  itemId: string,
+  patch: ActivityItemPatch
+): UiMessage | undefined {
+  if (message.role !== UI_ROLE.activity) return undefined;
+  const index = message.activity.items.findIndex((item) => item.id === itemId);
+  const existing = message.activity.items[index];
+  if (existing === undefined) return undefined;
+  const sourceRefs = mergeSourceRefs(existing.sourceRefs, patch.sourceRefs);
+  const codeModeTrace =
+    patch.codeModeTrace == null
+      ? undefined
+      : withKeptCallFacts(existing.codeModeTrace ?? undefined, patch.codeModeTrace);
+  const nextItem = replaceEqualDeep(
+    existing,
+    activityItemOf({
+      ...existing,
+      ...patch,
+      sourceRefs,
+      ...(codeModeTrace === undefined ? {} : { codeModeTrace })
+    })
+  );
+  if (nextItem === existing) return message;
+  const items = message.activity.items.slice();
+  items[index] = nextItem;
+  return { ...message, activity: { ...message.activity, items } };
 }

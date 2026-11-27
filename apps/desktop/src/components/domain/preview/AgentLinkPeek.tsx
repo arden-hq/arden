@@ -11,8 +11,7 @@ import { agentPeekState, type AgentPeekStatus } from "./agentPeekState";
 import { pickModelName } from "@/components/domain/modelPickerOptions";
 import type { SessionListItem } from "@/api/types";
 import { useSessionSync } from "@/session-sync/useSessionSync";
-import { selectReadingMessage } from "@/session-sync/document";
-import { projectSessionDocumentUi } from "@/session-sync/uiProjection";
+import { selectReadingMessage, selectSessionDocument } from "@/session-sync/document";
 import { useRunDetail } from "@/hooks/useRunDetail";
 import { activityItemsOf } from "@/stores/activity-item";
 import { activityItemStatus } from "@/domain/activity/agent";
@@ -31,14 +30,13 @@ import { ACTIVITY_ITEM_STATUS } from "@/stores/activity-types";
 
 export function AgentLinkPeek({ session }: { session: SessionListItem }): React.JSX.Element {
   const sync = useSessionSync({ sessionId: session.session_id });
-  const projection = useMemo(
+  const selection = useMemo(
     () =>
       sync?.projection.kind === "authoritative"
-        ? projectSessionDocumentUi(sync.projection.document)
+        ? selectSessionDocument(sync.projection.document)
         : undefined,
     [sync]
   );
-  const selection = projection?.selection;
   const sessionRunStatus = session.run.kind === SESSION_RUN.none ? null : session.run.status;
   const current = agentPeekState(selection, sessionRunStatus);
   const sessionRunId = session.run.kind === SESSION_RUN.none ? null : session.run.run_id;
@@ -53,8 +51,8 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
   const liveStatus = running || status === "waiting";
   const catalog = serverModelsRemote.useValue();
   const steps =
-    projection?.items
-      .filter((item) => selection?.run.kind === "running" && item.turnId === selection.run.turnId)
+    selection?.items
+      .filter((item) => selection.run.kind === "running" && item.turnId === selection.run.turnId)
       .flatMap(activityItemsOf) ?? [];
   const call = liveStatus
     ? steps.findLast(

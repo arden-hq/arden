@@ -1,6 +1,5 @@
-import { UI_ROLE } from "@/stores/message-types";
-import { toolDisplay } from "@/domain/tool-display";
 import { TOOL_DISPLAY_CARD } from "@arden-hq/protocol/tools";
+import { isAskCall } from "@arden-hq/protocol/views";
 import { equalChatGroupMarks, type ChatGroupMark } from "@/domain/chat/chatGroups";
 import { handoffSource } from "@/domain/chat/handoff";
 import {
@@ -10,9 +9,15 @@ import {
   senderDrawsRow
 } from "@/domain/chat/senders";
 import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
-import { isAskCall } from "@arden-hq/protocol/views";
-import type { AssistantMessage, Role, UiMessage, UiMessageOf } from "@/stores/message-types";
+import { toolDisplay } from "@/domain/tool-display";
 import { ACTIVITY_ITEM_PRESENTATION } from "@/stores/activity-types";
+import {
+  UI_ROLE,
+  type AssistantMessage,
+  type Role,
+  type UiMessage,
+  type UiMessageOf
+} from "@/stores/message-types";
 
 type TranscriptPhaseRole = "card" | "input" | "work" | "report" | "message";
 
@@ -40,14 +45,49 @@ export interface TranscriptDisplayMeta {
   agentTerminalCount: number;
 }
 
+function bringsNothingToDraw(message: UiMessageOf<typeof UI_ROLE.user>): boolean {
+  if (message.communication !== null || message.update !== null) return true;
+  if (message.sender === null)
+    return (
+      message.turnShell || (message.questionAnswerId !== null && steeredAnswerId(message) === null)
+    );
+  return !(
+    message.agentResult !== null ||
+    message.fromChat !== null ||
+    message.forwardedFrom !== null ||
+    message.connection !== null ||
+    senderDrawsRow(message.sender)
+  );
+}
+
+export const isHiddenUserRow = (message: UiMessage): boolean =>
+  message.role === UI_ROLE.user && (isInternalWork(message) || bringsNothingToDraw(message));
+
+export const steeredAnswerId = (message: UiMessageOf<typeof UI_ROLE.user>): string | null =>
+  message.startsTurn === false ? message.questionAnswerId : null;
+
+export const messageChatGroupMark = (
+  message: UiMessage,
+  continues: boolean = message.role === UI_ROLE.user && message.continuesWork === true
+): ChatGroupMark => ({
+  runId: null,
+  turnId: message.turnId ?? null,
+  at: message.turn?.startedAt ?? null,
+  until:
+    message.role === UI_ROLE.assistant && message.assistantPhase !== "commentary"
+      ? (message.turn?.endedAt ?? null)
+      : null,
+  continues
+});
+
 export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta {
   const prompt =
     message.role === UI_ROLE.user || message.role === UI_ROLE.automation ? message : undefined;
-  const sender = hasSenderRow(message);
+  const hasSender = hasSenderRow(message);
   const hiddenPrompt = isHiddenUserRow(message);
-  const activity = message.role === UI_ROLE.activity ? message.activity : undefined;
+  const items = message.role === UI_ROLE.activity ? message.activity.items : undefined;
   const hasWorkItems =
-    activity?.items.some(
+    items?.some(
       (item) =>
         item.presentation !== ACTIVITY_ITEM_PRESENTATION.conversation &&
         item.presentation !== ACTIVITY_ITEM_PRESENTATION.status &&
@@ -55,16 +95,27 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
     ) ?? false;
   const correspondence = isInternalWork(message);
   const askOnly =
-    activity !== undefined &&
-    activity.items.length > 0 &&
-    activity.items.every((item) => isAskCall(item.kind));
-  const hasPagedToolWork =
-    message.id === message.turnId && hasVisibleTurnWork({ turn: message.turn });
-  const phaseRole = phaseRoleOf(message.role, {
-    askOnly,
-    correspondence,
-    report: prompt?.startsTurn === false && isRoutineCompletion(message)
-  });
+    items !== undefined && items.length > 0 && items.every((item) => isAskCall(item.kind));
+  const hasPagedWork = message.id === message.turnId && hasVisibleTurnWork({ turn: message.turn });
+  let phaseRole: TranscriptPhaseRole = "message";
+  if (correspondence || askOnly) phaseRole = "card";
+  else if (prompt?.startsTurn === false && isRoutineCompletion(message)) phaseRole = "report";
+  else if (message.role === UI_ROLE.activity || message.role === UI_ROLE.reasoning)
+    phaseRole = "work";
+  else if (message.role === UI_ROLE.user || message.role === UI_ROLE.automation)
+    phaseRole = "input";
+
+  let userContent: string | null = null;
+  if (message.role === UI_ROLE.automation) userContent = `Automation: ${message.automation.name}`;
+  else if (
+    message.role === UI_ROLE.user &&
+    !hiddenPrompt &&
+    message.questionAnswerId === null &&
+    handoffSource(message) === null &&
+    !correspondence
+  )
+    userContent = message.content.trim();
+
   return {
     groupMark: messageChatGroupMark(message),
     role: message.role,
@@ -78,27 +129,25 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
       (message.role === UI_ROLE.assistant && message.content.trim().length > 0) ||
       message.role === UI_ROLE.error ||
       message.role === UI_ROLE.status ||
-      (activity?.items.some(
-        (item) => item.presentation === ACTIVITY_ITEM_PRESENTATION.conversation
-      ) ??
+      (items?.some((item) => item.presentation === ACTIVITY_ITEM_PRESENTATION.conversation) ??
         false),
     hasTraceContent:
-      !correspondence && (hasWorkItems || (hiddenPrompt && sender) || hasPagedToolWork),
+      !correspondence && (hasWorkItems || (hiddenPrompt && hasSender) || hasPagedWork),
     phaseRole,
     assistantPhase: message.role === UI_ROLE.assistant ? message.assistantPhase : null,
-    userContent: userContentOf(message),
+    userContent,
     sourceIndex: message.sourceIndex,
     sourceMessageId: message.sourceMessageId,
     isCorrespondence: correspondence,
     isArrival: !correspondence && message.role === UI_ROLE.user && message.communication !== null,
     askOnly,
     hasAutomationPrompt: message.role === UI_ROLE.automation && message.content.trim().length > 0,
-    hasSenderRow: sender,
+    hasSenderRow: hasSender,
     continuityEnvelope:
       message.role === UI_ROLE.user && !correspondence ? message.communication : null,
     questionAnswerId: message.role === UI_ROLE.user ? steeredAnswerId(message) : null,
     agentTerminalCount:
-      activity?.items.filter(
+      items?.filter(
         (item) =>
           toolDisplay(item.kind).card === TOOL_DISPLAY_CARD.command &&
           item.toolExecution !== "provider"
@@ -106,98 +155,21 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
   };
 }
 
-export function messageChatGroupMark(
-  message: UiMessage,
-  continues: boolean = message.role === UI_ROLE.user && message.continuesWork === true
-): ChatGroupMark {
-  return {
-    runId: null,
-    turnId: message.turnId ?? null,
-    at: message.turn?.startedAt ?? null,
-    until:
-      message.role === UI_ROLE.assistant && message.assistantPhase !== "commentary"
-        ? (message.turn?.endedAt ?? null)
-        : null,
-    continues
-  };
-}
-
-export function isHiddenUserRow(message: UiMessage): boolean {
-  return message.role === UI_ROLE.user && (isInternalWork(message) || bringsNothingToDraw(message));
-}
-
-export function bringsNothingToDraw(message: UiMessageOf<typeof UI_ROLE.user>): boolean {
-  if (message.communication !== null || message.update !== null) return true;
-  const sender = message.sender;
-  if (sender === null)
-    return (
-      message.turnShell || (message.questionAnswerId !== null && steeredAnswerId(message) === null)
-    );
-  return !(
-    message.agentResult !== null ||
-    message.fromChat !== null ||
-    message.forwardedFrom !== null ||
-    message.connection !== null ||
-    senderDrawsRow(sender)
-  );
-}
-
-export function steeredAnswerId(message: UiMessageOf<typeof UI_ROLE.user>): string | null {
-  return message.startsTurn === false ? message.questionAnswerId : null;
-}
-
-function phaseRoleOf(
-  role: Role,
-  {
-    askOnly,
-    correspondence,
-    report
-  }: { askOnly: boolean; correspondence: boolean; report: boolean }
-): TranscriptPhaseRole {
-  if (correspondence || askOnly) return "card";
-  if (report) return "report";
-  if (role === UI_ROLE.activity || role === UI_ROLE.reasoning) return "work";
-  if (role === UI_ROLE.user || role === UI_ROLE.automation) return "input";
-  return "message";
-}
-
-function sameTranscriptDisplayMeta(
+function sameDisplayMeta(
   left: TranscriptDisplayMeta | undefined,
   right: TranscriptDisplayMeta
 ): boolean {
-  return Boolean(
-    left &&
-    equalChatGroupMarks(left.groupMark, right.groupMark) &&
-    left.role === right.role &&
-    left.turnId === right.turnId &&
-    left.hiddenPrompt === right.hiddenPrompt &&
-    left.startsTurn === right.startsTurn &&
-    left.hasAssistantText === right.hasAssistantText &&
-    left.hasConversationContent === right.hasConversationContent &&
-    left.hasTraceContent === right.hasTraceContent &&
-    left.phaseRole === right.phaseRole &&
-    left.assistantPhase === right.assistantPhase &&
-    left.userContent === right.userContent &&
-    left.sourceIndex === right.sourceIndex &&
-    left.sourceMessageId === right.sourceMessageId &&
-    left.isCorrespondence === right.isCorrespondence &&
-    left.isArrival === right.isArrival &&
-    left.askOnly === right.askOnly &&
-    left.hasAutomationPrompt === right.hasAutomationPrompt &&
-    left.hasSenderRow === right.hasSenderRow &&
-    left.continuityEnvelope === right.continuityEnvelope &&
-    left.questionAnswerId === right.questionAnswerId &&
-    left.agentTerminalCount === right.agentTerminalCount
-  );
+  if (!left || !equalChatGroupMarks(left.groupMark, right.groupMark)) return false;
+  for (const key of Object.keys(right) as Array<keyof TranscriptDisplayMeta>) {
+    if (key !== "groupMark" && left[key] !== right[key]) return false;
+  }
+  return true;
 }
 
-export function buildTranscriptDisplay(
+export const buildTranscriptDisplay = (
   messages: ReadonlyMap<string, UiMessage>
-): Map<string, TranscriptDisplayMeta> {
-  const display = new Map<string, TranscriptDisplayMeta>();
-  for (const [id, message] of messages) display.set(id, transcriptDisplayMeta(message));
-  return display;
-}
+): Map<string, TranscriptDisplayMeta> =>
+  new Map([...messages].map(([id, message]) => [id, transcriptDisplayMeta(message)] as const));
 
 export function withTranscriptDisplayRows(
   display: Map<string, TranscriptDisplayMeta>,
@@ -206,7 +178,7 @@ export function withTranscriptDisplayRows(
   let next = display;
   for (const message of rows) {
     const meta = transcriptDisplayMeta(message);
-    if (sameTranscriptDisplayMeta(next.get(message.id), meta)) continue;
+    if (sameDisplayMeta(next.get(message.id), meta)) continue;
     if (next === display) next = new Map(display);
     next.set(message.id, meta);
   }
@@ -218,7 +190,7 @@ export function createTurnDisplaySelector(
 ): (messages: ReadonlyMap<string, UiMessage>) => ReadonlyMap<string, TranscriptDisplayMeta> {
   const rows = new Map<string, UiMessage>();
   let display = new Map<string, TranscriptDisplayMeta>();
-  return (messages: ReadonlyMap<string, UiMessage>): ReadonlyMap<string, TranscriptDisplayMeta> => {
+  return (messages) => {
     let next = display;
     for (const id of ids) {
       const message = messages.get(id);
@@ -231,24 +203,13 @@ export function createTurnDisplaySelector(
       }
       rows.set(id, message);
       const meta = transcriptDisplayMeta(message);
-      if (sameTranscriptDisplayMeta(display.get(id), meta)) continue;
+      if (sameDisplayMeta(display.get(id), meta)) continue;
       if (next === display) next = new Map(display);
       next.set(id, meta);
     }
     display = next;
     return display;
   };
-}
-
-function userContentOf(message: UiMessage): string | null {
-  if (message.role === UI_ROLE.automation) return `Automation: ${message.automation.name}`;
-  return message.role === UI_ROLE.user &&
-    !isHiddenUserRow(message) &&
-    message.questionAnswerId === null &&
-    handoffSource(message) === null &&
-    !isInternalWork(message)
-    ? message.content.trim()
-    : null;
 }
 
 const workTurns = new WeakMap<

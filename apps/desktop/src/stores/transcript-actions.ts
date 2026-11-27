@@ -1,15 +1,15 @@
 import { mergePagedHistoryMessage } from "@/stores/history-window";
-import type { StoreSet } from "@/stores/types";
-import { UI_ROLE } from "@/stores/message-types";
-import type { ActivityItem } from "@/stores/activity-types";
-import type { Actions, State } from "@/stores/types";
-import type { UiMessage } from "@/stores/message-types";
+import {
+  applyLiveTranscriptEvent,
+  endTurnInMessages,
+  withActivityClosedBy
+} from "@/stores/live-transcript";
+import { emptyLocalTranscript, withLocalRow, withoutLocalRow } from "@/stores/local-transcript";
+import { UI_ROLE, type UiMessage } from "@/stores/message-types";
+import { reduceTranscriptReverted } from "@/stores/session-view";
 import { commitChanged, commitRebuilt, commitTranscript } from "@/stores/transcript-commit";
 import { unknownWork } from "@/stores/turn-work";
-import { withActivityClosedBy, withIdBefore, withoutDiscarded } from "@/stores/transcript-rows";
-import { reduceTranscriptReverted } from "@/stores/session-view";
-import { clearRetainedHistoryContext } from "@/stores/retained-history";
-import { emptyLocalTranscript, withLocalRow, withoutLocalRow } from "@/stores/local-transcript";
+import type { Actions, State, StoreSet } from "@/stores/types";
 
 function appendVisibleMessage(state: State, message: UiMessage): Partial<State> {
   const messages = new Map(state.messages);
@@ -23,20 +23,12 @@ function appendVisibleMessage(state: State, message: UiMessage): Partial<State> 
   if (closed) messages.set(closed.id, closed);
   messages.set(message.id, message);
   const changed = closed ? [closed.id, message.id] : [message.id];
-  if (existing) return commitChanged(state, messages, changed);
-  return {
-    ...commitTranscript(state, { messages, order: [...state.order, message.id], changed }),
-    ...(closed ? { activeActivityId: null } : {})
-  };
-}
-
-const CHATTER_PRESENTATIONS: ReadonlySet<ActivityItem["presentation"]> = new Set([
-  "conversation",
-  "status"
-]);
-
-function isChatterItem(item: ActivityItem): boolean {
-  return CHATTER_PRESENTATIONS.has(item.presentation);
+  return existing
+    ? commitChanged(state, messages, changed)
+    : {
+        ...commitTranscript(state, { messages, order: [...state.order, message.id], changed }),
+        ...(closed ? { activeActivityId: null } : {})
+      };
 }
 
 type TranscriptActions = Pick<
@@ -49,10 +41,8 @@ type TranscriptActions = Pick<
   | "trimLiveWork"
   | "setTurnWorkRequest"
   | "setTurnUi"
-  | "insertMessageBefore"
-  | "mutateMessage"
-  | "discardMessagesAndActivityItems"
-  | "upsertTodoList"
+  | "applyTranscriptEvents"
+  | "endTurn"
   | "truncateFrom"
 >;
 
@@ -86,27 +76,22 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
         const messages = new Map(state.messages);
         const inWindow = new Set(state.order);
         let evicted = false;
-        for (const id of evict) {
-          if (inWindow.has(id) || !messages.has(id)) continue;
-          messages.delete(id);
-          evicted = true;
-        }
+        for (const id of evict) if (!inWindow.has(id) && messages.delete(id)) evicted = true;
         for (const item of items) {
           const existing = messages.get(item.id);
           messages.set(
             item.id,
-            existing === undefined ? item : mergePagedHistoryMessage(item, existing)
+            existing === undefined ? item : mergePagedHistoryMessage(existing, item)
           );
         }
-        const turnWork = new Map(state.turnWork);
-        turnWork.set(turnId, work);
+        const turnWork = new Map(state.turnWork).set(turnId, work);
         const turnWorkRequests = new Map(state.turnWorkRequests);
         turnWorkRequests.delete(turnId);
         return {
           ...commitTranscript(state, {
             messages,
             order: null,
-            changed: evicted ? null : items.map((item) => item.id)
+            changed: evicted ? null : items.map((i) => i.id)
           }),
           turnWork,
           turnWorkRequests
@@ -114,25 +99,19 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
       }),
     trimLiveWork: (turnId, keep) =>
       set((state) => {
+        const isChatter = (p: string | null) => p === "conversation" || p === "status";
         const work: Array<{ id: string; count: number }> = [];
-        let reachedTurn = false;
-        for (let index = state.order.length - 1; index >= 0; index -= 1) {
-          const id = state.order[index];
-          if (id === undefined) continue;
-          const message = state.messages.get(id);
+        for (let i = state.order.length - 1; i >= 0; i -= 1) {
+          const message = state.messages.get(state.order[i] ?? "");
           if (message?.turnId !== turnId) {
-            if (reachedTurn) break;
+            if (work.length > 0) break;
             continue;
           }
-          reachedTurn = true;
-          if (message.role === UI_ROLE.reasoning) {
-            work.push({ id, count: 1 });
-            continue;
-          }
-          if (message.role === UI_ROLE.activity)
+          if (message.role === UI_ROLE.reasoning) work.push({ id: message.id, count: 1 });
+          else if (message.role === UI_ROLE.activity)
             work.push({
-              id,
-              count: message.activity.items.filter((item) => !isChatterItem(item)).length
+              id: message.id,
+              count: message.activity.items.filter((item) => !isChatter(item.presentation)).length
             });
         }
         work.reverse();
@@ -143,10 +122,10 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
         for (const row of work) {
           if (excess <= 0) break;
           const message = messages.get(row.id);
-          if (message === undefined) continue;
+          if (!message) continue;
           if (message.role === UI_ROLE.activity) {
             const items = message.activity.items.filter((item) => {
-              if (excess <= 0 || isChatterItem(item)) return true;
+              if (excess <= 0 || isChatter(item.presentation)) return true;
               excess -= 1;
               return false;
             });
@@ -159,12 +138,7 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
           messages.delete(row.id);
         }
         const owner = messages.get(turnId);
-        if (owner?.turn) {
-          messages.set(turnId, {
-            ...owner,
-            turn: unknownWork(owner.turn)
-          });
-        }
+        if (owner?.turn) messages.set(turnId, { ...owner, turn: unknownWork(owner.turn) });
         const turnWork = new Map(state.turnWork);
         turnWork.delete(turnId);
         const turnWorkRequests = new Map(state.turnWorkRequests);
@@ -180,70 +154,70 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
         };
       }),
     setTurnWorkRequest: (turnId, request) =>
-      set((state) => {
-        const turnWorkRequests = new Map(state.turnWorkRequests);
-        turnWorkRequests.set(turnId, request);
-        return { turnWorkRequests };
-      }),
+      set((state) => ({ turnWorkRequests: new Map(state.turnWorkRequests).set(turnId, request) })),
     setTurnUi: (phaseKey, patch) =>
+      set((state) => ({
+        turnUi: new Map(state.turnUi).set(phaseKey, {
+          ...(state.turnUi.get(phaseKey) ?? { open: false }),
+          ...patch
+        })
+      })),
+    applyTranscriptEvents: (events, replacesAnswer = false) =>
       set((state) => {
-        const turnUi = new Map(state.turnUi);
-        const current = turnUi.get(phaseKey) ?? { open: false };
-        turnUi.set(phaseKey, { ...current, ...patch });
-        return { turnUi };
-      }),
-    insertMessageBefore: (message, beforeId) =>
-      set((state) => {
-        const messages = new Map(state.messages);
-        messages.set(message.id, message);
-        const changed = [message.id];
-        if (state.messages.has(message.id)) return commitChanged(state, messages, changed);
-        return commitTranscript(state, {
-          messages,
-          order: withIdBefore(state.order, message.id, beforeId),
-          changed
-        });
-      }),
-    mutateMessage: (id, patch) =>
-      set((state) => {
-        const existing = state.messages.get(id);
-        if (!existing) return state;
-        const messages = new Map(state.messages);
-        messages.set(id, { ...existing, ...patch });
-        return { ...state, ...commitChanged(state, messages, [id]) };
-      }, true),
-    discardMessagesAndActivityItems: (messageIds, activityItemIds) =>
-      set((state) => {
-        const rows = withoutDiscarded(state.messages, state.order, messageIds, activityItemIds);
-        if (rows === undefined) return state;
+        let live = {
+          messages: state.messages,
+          order: state.order,
+          activeActivityId: state.activeActivityId,
+          activityItemIndex: state.activityItemIndex,
+          currentTurnId: state.currentTurnId,
+          currentRunId: state.currentRunId,
+          ...state.transcriptProjection
+        };
+        const changed = new Set<string>();
+        let [orderChanged, runChanged] = [false, false];
+        for (const event of events) {
+          const step = applyLiveTranscriptEvent(live, event, replacesAnswer);
+          if (
+            step.state.currentRunId !== live.currentRunId ||
+            step.state.currentTurnId !== live.currentTurnId
+          )
+            runChanged = true;
+          live = step.state;
+          for (const id of step.changed) changed.add(id);
+          if (step.orderChanged) orderChanged = true;
+        }
+        const transcriptProjection = {
+          pendingResultPatches: live.pendingResultPatches,
+          pendingToolCalls: live.pendingToolCalls,
+          reasoningMessageIds: live.reasoningMessageIds,
+          activeAssistantMessageId: live.activeAssistantMessageId
+        };
+        if (
+          changed.size === 0 &&
+          !orderChanged &&
+          live.activeActivityId === state.activeActivityId &&
+          !runChanged
+        )
+          return { transcriptProjection };
         return {
-          ...commitTranscript(state, { ...rows, changed: null }),
-          activeActivityId:
-            state.activeActivityId && rows.messages.has(state.activeActivityId)
-              ? state.activeActivityId
-              : null
+          ...commitTranscript(state, {
+            messages: live.messages,
+            order: orderChanged ? live.order : null,
+            changed: orderChanged ? null : changed
+          }),
+          activeActivityId: live.activeActivityId,
+          transcriptProjection
         };
       }),
-    upsertTodoList: (message, beforeId = null) =>
+    endTurn: (endedAt, turnId) =>
       set((state) => {
-        const existing = state.messages.get(message.id);
-        const messages = new Map(state.messages);
-        messages.set(message.id, existing ? { ...existing, ...message } : message);
-        const changed = [message.id];
-        if (existing) return commitChanged(state, messages, changed);
-        return commitTranscript(state, {
-          messages,
-          order: withIdBefore(state.order, message.id, beforeId),
-          changed
-        });
+        const settled = endTurnInMessages(state.messages, state.order, { endedAt, turnId });
+        return settled === null ? state : commitChanged(state, settled.messages, settled.changed);
       }),
     truncateFrom: (id) =>
       set((state) => {
         const index = state.order.indexOf(id);
-        if (index < 0) {
-          console.warn("[arden] truncateFrom: id not found in order", { id, order: state.order });
-          return state;
-        }
+        if (index < 0) return state;
         const order = state.order.slice(0, index);
         const messages = new Map<string, UiMessage>();
         for (const key of order) {
@@ -251,15 +225,13 @@ export function createTranscriptActions(set: StoreSet): TranscriptActions {
           if (message) messages.set(key, message);
         }
         const removed = new Set(state.order.slice(index));
-        clearRetainedHistoryContext();
         return {
           ...commitRebuilt(state, messages, order),
           sessionView: reduceTranscriptReverted(state.sessionView),
           localTranscript: {
+            ...state.localTranscript,
             rows: new Map([...state.localTranscript.rows].filter(([rowId]) => !removed.has(rowId))),
             order: state.localTranscript.order.filter((rowId) => !removed.has(rowId)),
-            itemPatches: state.localTranscript.itemPatches,
-            openedTurns: state.localTranscript.openedTurns,
             hiddenAfter: id,
             hiddenIds: removed,
             replacementId: null

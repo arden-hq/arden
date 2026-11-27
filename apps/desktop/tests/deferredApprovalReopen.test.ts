@@ -116,7 +116,8 @@ function history(
       input_tokens: 0,
       message_count: 0
     },
-    turn_shells: []
+    turn_shells: [],
+    transcript: { rows: [], active_activity_id: null }
   };
 }
 

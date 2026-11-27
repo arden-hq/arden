@@ -1,9 +1,5 @@
-import { UI_ROLE } from "@/stores/message-types";
-import type { ActivityMessage, UiMessage } from "@/stores/message-types";
 import type { SessionUsage, UsageSnapshot } from "@/stores/types";
 import type { State } from "@/stores/types";
-import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
-import { mergeSourceRefs } from "@/stores/sourceRefs";
 import { emptyLocalTranscript } from "@/stores/local-transcript";
 
 export const initialUsage: SessionUsage = {
@@ -86,85 +82,4 @@ export function blankSessionView(): SessionScoped {
     queuedMessages: [],
     stoppingRunId: null
   };
-}
-
-export function normalizeActivityGroups(
-  sourceMessages: Map<string, UiMessage>,
-  sourceOrder: string[],
-  activeActivityId: string | null
-): { messages: Map<string, UiMessage>; order: string[]; activeActivityId: string | null } {
-  const messages = new Map<string, UiMessage>();
-  const order: string[] = [];
-  const activityRedirects = new Map<string, string>();
-  let openActivityId: string | null = null;
-
-  for (const id of sourceOrder) {
-    const message = sourceMessages.get(id);
-    if (!message) continue;
-
-    if (message.role === UI_ROLE.activity) {
-      if (messages.has(id)) continue;
-      if (openActivityId) {
-        mergeActivity(messages, openActivityId, message);
-        activityRedirects.set(id, openActivityId);
-        continue;
-      }
-      openActivityId = id;
-    } else if (isVisibleActivityBoundary(message)) {
-      openActivityId = null;
-    }
-
-    if (messages.has(id)) continue;
-    messages.set(id, message);
-    order.push(id);
-  }
-
-  return {
-    messages,
-    order,
-    activeActivityId: activeActivityId
-      ? (activityRedirects.get(activeActivityId) ?? activeActivityId)
-      : null
-  };
-}
-
-function mergeActivity(
-  messages: Map<string, UiMessage>,
-  targetId: string,
-  source: ActivityMessage
-): void {
-  const target = messages.get(targetId);
-  if (target?.role !== UI_ROLE.activity) return;
-  const done = target.activity.done && source.activity.done;
-  const items = target.activity.items.slice();
-  const indexById = new Map(items.map((item, index) => [item.id, index] as const));
-  for (const item of source.activity.items) {
-    const at = indexById.get(item.id);
-    if (at === undefined) {
-      indexById.set(item.id, items.length);
-      items.push(item);
-      continue;
-    }
-    const kept = items[at];
-    if (kept === undefined) continue;
-    const filler = Object.fromEntries(
-      Object.entries(item).filter(
-        ([key, value]) => value !== undefined && kept[key as keyof typeof kept] === undefined
-      )
-    );
-    const sourceRefs = mergeSourceRefs(kept.sourceRefs, item.sourceRefs);
-    items[at] = { ...kept, ...filler, sourceRefs };
-  }
-  messages.set(targetId, {
-    ...target,
-    activity: {
-      items,
-      done,
-      label: done ? source.activity.label : "Calling"
-    }
-  });
-}
-
-function isVisibleActivityBoundary(message: UiMessage): boolean {
-  return !isActivityContinuationMessage(message);
 }

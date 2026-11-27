@@ -1,113 +1,110 @@
 import type { RunActivity } from "@arden-hq/protocol/chat";
 import {
   ACTIVITY_TEXT,
-  activeRunId,
-  nameText,
-  runIsActive,
   SESSION_ACTIVITY,
   SESSION_PARENT,
   SESSION_PARENT_STEP,
   SESSION_RUN,
+  activeRunId,
+  nameText,
+  runIsActive,
   spaceIdOf,
   type ActivityText,
   type SessionActivity,
   type SessionRun
 } from "@arden-hq/protocol/sessions";
 import { isSystemRun } from "@arden-hq/protocol/views";
+import type { SessionListItem } from "@/api/types";
+import { isAgentSession } from "@/domain/chat/sessionPresentation";
 import { isActiveAgentStatus } from "@/domain/run/agentStatus";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import {
+  BACKGROUND_AGENT_STATUS,
   type ActivityItem,
   type BackgroundAgent,
-  type BackgroundAgentStatus,
-  BACKGROUND_AGENT_STATUS
+  type BackgroundAgentStatus
 } from "@/stores/activity-types";
 import type { State } from "@/stores/types";
-import type { SessionListItem } from "@/api/types";
-import { isAgentSession } from "@/domain/chat/sessionPresentation";
 
 export type { BackgroundAgent } from "@/stores/activity-types";
-
 type AgentActivityInput = Pick<
   State,
   "backgroundAgents" | "running" | "currentSessionId" | "currentRunId" | "acceptedRunObservation"
 >;
 let activityRowsCache:
-  | {
+  | (AgentActivityInput & {
       readonly source: Record<string, BackgroundAgent>;
-      readonly running: boolean;
-      readonly sessionId: string | null;
-      readonly runId: string | null;
-      readonly observation: State["acceptedRunObservation"];
       readonly rows: Record<string, BackgroundAgent>;
-    }
+    })
   | undefined;
 
 export function selectAgentActivityRows(
   state: AgentActivityInput
 ): Record<string, BackgroundAgent> {
-  const source = state.backgroundAgents.rows;
-  const {
-    running,
-    currentSessionId: sessionId,
-    currentRunId: runId,
-    acceptedRunObservation: observation
-  } = state;
+  const { backgroundAgents, running, currentSessionId, currentRunId, acceptedRunObservation } =
+    state;
+  const source = backgroundAgents.rows;
   if (
     activityRowsCache?.source === source &&
     activityRowsCache.running === running &&
-    activityRowsCache.sessionId === sessionId &&
-    activityRowsCache.runId === runId &&
-    activityRowsCache.observation === observation
+    activityRowsCache.currentSessionId === currentSessionId &&
+    activityRowsCache.currentRunId === currentRunId &&
+    activityRowsCache.acceptedRunObservation === acceptedRunObservation
   )
     return activityRowsCache.rows;
   let rows = source;
   if (
     running &&
-    sessionId !== null &&
-    runId !== null &&
-    observation?.sessionId === sessionId &&
-    observation.runId === runId
+    currentSessionId !== null &&
+    currentRunId !== null &&
+    acceptedRunObservation?.sessionId === currentSessionId &&
+    acceptedRunObservation.runId === currentRunId
   ) {
-    const match = Object.entries(source).find(([, agent]) => agent.childSessionId === sessionId);
+    const match = Object.entries(source).find(
+      ([, agent]) => agent.childSessionId === currentSessionId
+    );
     if (
       match !== undefined &&
-      (match[1].latestRunId ?? match[1].activeRunId) !== runId &&
+      (match[1].latestRunId ?? match[1].activeRunId) !== currentRunId &&
       match[1].latestEventSequence !== null &&
-      observation.sequence > match[1].latestEventSequence
+      acceptedRunObservation.sequence > match[1].latestEventSequence
     ) {
-      const [key, agent] = match;
       rows = {
         ...source,
-        [key]: {
-          ...agent,
+        [match[0]]: {
+          ...match[1],
           status: "running",
-          activeRunId: runId,
-          latestRunId: runId,
+          activeRunId: currentRunId,
+          latestRunId: currentRunId,
           currentActivity: null
         }
       };
     }
   }
-  activityRowsCache = { source, running, sessionId, runId, observation, rows };
+  activityRowsCache = {
+    backgroundAgents,
+    source,
+    running,
+    currentSessionId,
+    currentRunId,
+    acceptedRunObservation,
+    rows
+  };
   return rows;
 }
 
 export interface BackgroundAgentsDomainState {
   rows: Record<string, BackgroundAgent>;
 }
-
-export function createBackgroundAgentsDomainState(): BackgroundAgentsDomainState {
-  return { rows: {} };
-}
-
-export function backgroundAgentKey(sessionId: string, taskId: string): string {
-  return `${sessionId}:${taskId}`;
-}
-
-function isActiveBackgroundAgent(agent: Pick<BackgroundAgent, "status">): boolean {
-  return isActiveAgentStatus(agent.status);
-}
+export const createBackgroundAgentsDomainState = (): BackgroundAgentsDomainState => ({ rows: {} });
+export const backgroundAgentKey = (sessionId: string, taskId: string): string =>
+  `${sessionId}:${taskId}`;
+const isStaleAgent = (prev: BackgroundAgent | undefined, next: BackgroundAgent): boolean =>
+  prev !== undefined &&
+  (next.updatedAt < prev.updatedAt ||
+    (prev.currentActivity !== null &&
+      next.currentActivity?.run_id === prev.currentActivity.run_id &&
+      next.currentActivity.sequence < prev.currentActivity.sequence));
 
 export function reduceBackgroundAgentUpsert(
   state: BackgroundAgentsDomainState,
@@ -115,52 +112,26 @@ export function reduceBackgroundAgentUpsert(
 ): BackgroundAgentsDomainState {
   const key = backgroundAgentKey(agent.sessionId, agent.taskId);
   const prev = state.rows[key];
-  if (prev !== undefined && agent.updatedAt < prev.updatedAt) {
-    return state;
-  }
-  if (
-    prev?.currentActivity &&
-    agent.currentActivity?.run_id === prev.currentActivity.run_id &&
-    agent.currentActivity.sequence < prev.currentActivity.sequence
-  )
-    return state;
-  const next: BackgroundAgent = {
-    ...prev,
-    ...agent
-  };
-
-  if (prev && replaceEqualDeep(prev, next) === prev) {
-    return state;
-  }
-
-  return {
-    ...state,
-    rows: {
-      ...state.rows,
-      [key]: next
-    }
-  };
+  if (isStaleAgent(prev, agent)) return state;
+  const next: BackgroundAgent = { ...prev, ...agent };
+  return prev && replaceEqualDeep(prev, next) === prev
+    ? state
+    : { ...state, rows: { ...state.rows, [key]: next } };
 }
 
-const activityText = (text: ActivityText): string | null =>
+const activityText = (text: ActivityText) =>
   text.kind === ACTIVITY_TEXT.stated ? text.text : null;
-
 const stateText = (text: string | null): ActivityText =>
   text === null ? { kind: ACTIVITY_TEXT.unstated } : { kind: ACTIVITY_TEXT.stated, text };
 
-export function sessionActivityOf(activity: RunActivity): SessionActivity {
-  return {
-    kind: SESSION_ACTIVITY.running,
-    run_id: activity.run_id,
-    sequence: activity.sequence,
-    purpose: stateText(activity.purpose),
-    run_purpose: stateText(activity.run_purpose),
-    operations: activity.operations.map((operation) => ({
-      id: operation.id,
-      text: stateText(operation.text)
-    }))
-  };
-}
+export const sessionActivityOf = (activity: RunActivity): SessionActivity => ({
+  kind: SESSION_ACTIVITY.running,
+  run_id: activity.run_id,
+  sequence: activity.sequence,
+  purpose: stateText(activity.purpose),
+  run_purpose: stateText(activity.run_purpose),
+  operations: activity.operations.map((op) => ({ id: op.id, text: stateText(op.text) }))
+});
 
 export function runActivityOf(activity: SessionActivity): RunActivity | null {
   if (activity.kind !== SESSION_ACTIVITY.running) return null;
@@ -168,15 +139,25 @@ export function runActivityOf(activity: SessionActivity): RunActivity | null {
     run_id: activity.run_id,
     sequence: activity.sequence,
     description: null,
-    active_tool_call_ids: activity.operations.map((operation) => operation.id),
+    active_tool_call_ids: activity.operations.map((op) => op.id),
     run_purpose: activityText(activity.run_purpose),
-    operations: activity.operations.map((operation) => ({
-      id: operation.id,
-      text: activityText(operation.text)
-    })),
+    operations: activity.operations.map((op) => ({ id: op.id, text: activityText(op.text) })),
     purpose: activityText(activity.purpose)
   };
 }
+
+const RUN_STATUS_TO_AGENT: Record<string, BackgroundAgentStatus> = {
+  pending: "running",
+  running: "running",
+  completed: "completed",
+  error: "failed",
+  cancelled: "cancelled",
+  interrupted: "interrupted"
+};
+const runStatusAgentStatus = (run: SessionRun): BackgroundAgentStatus =>
+  run.kind === SESSION_RUN.none
+    ? "interrupted"
+    : (RUN_STATUS_TO_AGENT[run.status] ?? "interrupted");
 
 export function backgroundAgentFromSession(session: SessionListItem): BackgroundAgent | null {
   const parent = session.parent;
@@ -186,8 +167,16 @@ export function backgroundAgentFromSession(session: SessionListItem): Background
     isSystemRun(session.presentation)
   )
     return null;
-  const createdAt = Date.parse(session.started_at);
-  const updatedAt = Date.parse(session.last_activity);
+  const baseStatus = runStatusAgentStatus(session.run);
+  const status =
+    (runIsActive(session.run) || baseStatus === BACKGROUND_AGENT_STATUS.running) &&
+    (session.pending_approvals_count > 0 || session.pending_connections_count > 0)
+      ? "waiting"
+      : baseStatus;
+  const [createdAt, updatedAt] = [
+    Date.parse(session.started_at),
+    Date.parse(session.last_activity)
+  ];
   return {
     taskId: session.session_id,
     activeRunId: activeRunId(session.run),
@@ -199,7 +188,7 @@ export function backgroundAgentFromSession(session: SessionListItem): Background
     sessionId: parent.session_id,
     childSessionId: session.session_id,
     command: nameText(session.name)?.trim() || "Agent",
-    status: backgroundAgentStatusFromSession(session),
+    status,
     parentToolCallId: parent.tool_call_id,
     parentStepToolCallId:
       parent.step.kind === SESSION_PARENT_STEP.step ? parent.step.tool_call_id : null,
@@ -208,32 +197,6 @@ export function backgroundAgentFromSession(session: SessionListItem): Background
     createdAt: Number.isFinite(createdAt) ? createdAt : 0,
     updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0
   };
-}
-
-function backgroundAgentStatusFromSession(session: SessionListItem): BackgroundAgentStatus {
-  const status = runStatusAgentStatus(session.run);
-  if (!runIsActive(session.run) && status !== BACKGROUND_AGENT_STATUS.running) return status;
-  if (session.pending_approvals_count > 0 || session.pending_connections_count > 0) {
-    return "waiting";
-  }
-  return "running";
-}
-
-function runStatusAgentStatus(run: SessionRun): BackgroundAgentStatus {
-  if (run.kind === SESSION_RUN.none) return "interrupted";
-  switch (run.status) {
-    case "pending":
-    case "running":
-      return "running";
-    case "completed":
-      return "completed";
-    case "error":
-      return "failed";
-    case "cancelled":
-      return "cancelled";
-    case "interrupted":
-      return "interrupted";
-  }
 }
 
 export function reduceBackgroundAgentsFromSessions(
@@ -246,19 +209,9 @@ export function reduceBackgroundAgentsFromSessions(
     if (!agent) continue;
     const key = backgroundAgentKey(agent.sessionId, agent.taskId);
     const previous = state.rows[key];
-    rows[key] =
-      previous !== undefined &&
-      (previous.updatedAt > agent.updatedAt ||
-        (previous.currentActivity !== null &&
-          previous.currentActivity.run_id === agent.currentActivity?.run_id &&
-          previous.currentActivity.sequence > agent.currentActivity.sequence))
-        ? previous
-        : agent;
+    rows[key] = previous !== undefined && isStaleAgent(agent, previous) ? previous : agent;
   }
-  return {
-    ...state,
-    rows
-  };
+  return { ...state, rows };
 }
 
 export function findBackgroundAgentForActivityItem(
@@ -268,32 +221,22 @@ export function findBackgroundAgentForActivityItem(
 ): BackgroundAgent | undefined {
   if (!sessionId) return undefined;
   const child = item.semanticKind === "agent" ? item.childAgent : undefined;
-  for (const agent of Object.values(rows)) {
-    if (agent.sessionId !== sessionId) continue;
-    if (agent.agentRef !== null && agent.agentRef === child?.sessionRef) {
-      return agent;
-    }
-    if (agent.parentToolCallId !== null && agent.parentToolCallId === item.id) {
-      return agent;
-    }
-    if (agent.childSessionId && agent.childSessionId === child?.childSessionId) {
-      return agent;
-    }
-    if (agent.taskId === child?.childRunId || agent.taskId === item.runId) {
-      return agent;
-    }
-  }
-  return undefined;
+  return Object.values(rows).find(
+    (agent) =>
+      agent.sessionId === sessionId &&
+      ((agent.agentRef !== null && agent.agentRef === child?.sessionRef) ||
+        (agent.parentToolCallId !== null && agent.parentToolCallId === item.id) ||
+        (Boolean(agent.childSessionId) && agent.childSessionId === child?.childSessionId) ||
+        agent.taskId === child?.childRunId ||
+        agent.taskId === item.runId)
+  );
 }
 
 const MAX_AGENT_DEPTH = 64;
-
-type Order = "oldest" | "nearest";
-
 export function agentsWorkingFor(
   rows: Record<string, BackgroundAgent>,
   rootSessionId: string,
-  order: Order = "oldest"
+  order: "oldest" | "nearest" = "oldest"
 ): BackgroundAgent[] {
   const agents = Object.values(rows);
   const parentOf = new Map(
@@ -311,7 +254,7 @@ export function agentsWorkingFor(
   };
   return agents
     .flatMap((agent) => {
-      if (!isActiveBackgroundAgent(agent)) return [];
+      if (!isActiveAgentStatus(agent.status)) return [];
       const depth = depthFromRoot(agent.sessionId);
       return depth === undefined ? [] : [{ agent, depth }];
     })
@@ -324,15 +267,13 @@ export function agentsWorkingFor(
     .map(({ agent }) => agent);
 }
 
-type DelegatedWorkState = "running" | "waiting" | "stopping";
-
 export function delegatedWorkState({
   rows,
   sessionId
 }: {
   rows: Record<string, BackgroundAgent>;
   sessionId: string | null;
-}): DelegatedWorkState | undefined {
+}): "running" | "waiting" | "stopping" | undefined {
   if (sessionId === null) return undefined;
   const agents = agentsWorkingFor(rows, sessionId);
   if (agents.some((agent) => agent.status === BACKGROUND_AGENT_STATUS.running)) return "running";
