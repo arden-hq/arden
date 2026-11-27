@@ -20,7 +20,7 @@ const configFor = (rule) => {
       categories: { correctness: "off" },
       plugins: [],
       jsPlugins: [resolve(root, "tooling/lint-plugin.mjs")],
-      ignorePatterns: ["landing/**", "apps/desktop/demo/**"],
+      ignorePatterns: ["landing/**"],
       ...(rule === SOURCE_CONTRACTS_RULE
         ? { rules: { [rule]: "error" } }
         : { overrides: baselinedOverrides.filter((override) => Object.hasOwn(override.rules, rule)) })
