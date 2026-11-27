@@ -37,6 +37,41 @@
     opacity: 0;
   }
 }
+@keyframes choice-card-check {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes countdown-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes streaming-word-in {
+  from {
+    opacity: 0;
+    filter: blur(var(--motion-blur-streaming-text));
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+@keyframes railBarContent {
+  from {
+    opacity: 0;
+  }
+}
+:where([data-tour]) {
+  transition: box-shadow var(--motion-snap) var(--smooth-out);
+}
+[data-tour][data-ring] {
+  box-shadow: 0 0 0 2px var(--focus-color);
+}
 
 :root {
   font-feature-settings: "ss01", "cv11";
@@ -382,40 +417,6 @@ button,
   user-select: none;
 }
 
-.memory-doc table {
-  display: table;
-  width: 100%;
-  margin: 1.25em 0;
-  border-collapse: collapse;
-  font-size: var(--text-label);
-  line-height: var(--leading-reading);
-}
-.memory-doc th,
-.memory-doc td {
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  padding: var(--space-2-5) var(--space-3-5) var(--space-2-5) 0;
-  vertical-align: top;
-  text-align: left;
-}
-.memory-doc th {
-  background: transparent;
-  font-size: var(--text-metadata);
-  font-weight: var(--weight-semibold);
-  color: var(--color-muted);
-  border-bottom-color: var(--color-line);
-}
-.memory-doc tr:last-child > td {
-  border-bottom: 0;
-}
-.memory-doc :is(th, td) code {
-  font-size: var(--text-metadata);
-  overflow-wrap: anywhere;
-}
-.memory-doc :is(th, td) {
-  hyphens: none;
-}
-
 .skip-to-content {
   position: fixed;
   top: var(--space-3);
@@ -617,4 +618,38 @@ body.inspect-active {
   background: rgba(15, 15, 15, 0.82);
   color: #fff;
   font: var(--weight-semibold) 9px/1 var(--mono);
+}
+
+.browser-preview__glass {
+  background: var(--media-scrim);
+  backdrop-filter: blur(6px);
+}
+.browser-preview-glow__light[data-active] {
+  animation: preview-glow-breathe var(--motion-shimmer) var(--ease-in-out) infinite alternate;
+}
+@keyframes preview-glow-breathe {
+  from {
+    opacity: 0.26;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 0.44;
+    transform: scale(1.05);
+  }
+}
+.browser-preview__first {
+  visibility: hidden;
+  animation: browser-preview-wait 0s var(--motion-hold-preview-wait) forwards;
+}
+@keyframes browser-preview-wait {
+  to {
+    visibility: visible;
+  }
+}
+:where(:root[data-reduce-motion="true"])
+  :is(.browser-preview-glow__light[data-active], .browser-preview__first) {
+  animation: none;
+}
+:where(:root[data-reduce-motion="true"]) .browser-preview__first {
+  visibility: visible;
 }

@@ -1,8 +1,7 @@
 import type { ReactElement } from "react";
 import clsx from "clsx";
-import { ChartHit } from "@/components/ui/charts/ChartHit";
-import { ChartTip } from "@/components/ui/charts/ChartTip";
-import { useChartHover } from "@/components/ui/charts/useChartHover";
+import { ChartHit, ChartTip } from "./chartPrimitives";
+import { useChartHover, type ChartHover } from "./chartLayoutRecipe";
 
 export interface MiniChartPoint {
   readonly label: string;
@@ -10,10 +9,20 @@ export interface MiniChartPoint {
   readonly number: number;
 }
 
-const tipRows = (point: MiniChartPoint | undefined) =>
-  point === undefined
-    ? []
-    : [{ key: "value", label: point.label, value: point.value, amount: point.number }];
+const AXIS_LABEL_CLASS = "text-whisper [font:var(--type-meta)] tabular-nums";
+
+function MiniTip({ hover, active }: { hover: ChartHover; active: MiniChartPoint | undefined }) {
+  return (
+    <ChartTip
+      hover={hover}
+      rows={
+        active === undefined
+          ? []
+          : [{ key: "value", label: active.label, value: active.value, amount: active.number }]
+      }
+    />
+  );
+}
 
 export function MiniBars({
   points,
@@ -45,11 +54,11 @@ export function MiniBars({
                 style={{ blockSize: `${(point.number / peak) * 100}%` }}
               />
             </div>
-            <span className="text-whisper [font:var(--type-meta)] tabular-nums">{point.label}</span>
+            <span className={AXIS_LABEL_CLASS}>{point.label}</span>
           </ChartHit>
         ))}
       </div>
-      <ChartTip hover={hover} rows={tipRows(active)} />
+      <MiniTip hover={hover} active={active} />
     </>
   );
 }
@@ -113,16 +122,13 @@ export function MiniLine({
         </div>
         <div className="flex justify-between mt-1">
           {points.map((point, index) => (
-            <span
-              key={`${point.label}:${index}`}
-              className="text-whisper [font:var(--type-meta)] tabular-nums"
-            >
+            <span key={`${point.label}:${index}`} className={AXIS_LABEL_CLASS}>
               {point.label}
             </span>
           ))}
         </div>
       </div>
-      <ChartTip hover={hover} rows={tipRows(active)} />
+      <MiniTip hover={hover} active={active} />
     </>
   );
 }

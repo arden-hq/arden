@@ -3,7 +3,6 @@ import {
   APPROVAL_FILE_CHANGE_MODE,
   type ApprovalCardDetail
 } from "@arden-hq/protocol/chat";
-import { ApprovalMetaLine } from "@/components/ui/ApprovalMetaLine";
 import { CodeWell } from "@/components/ui/CodeWell";
 import { ProseHunkDiff } from "@/components/ui/ProseHunkDiff";
 import { StreamingCode } from "@/components/ui/StreamingCode";
@@ -24,7 +23,12 @@ export function ApprovalFileChangeDetails({
 }): React.JSX.Element {
   return (
     <div className="grid gap-2.5" data-approval-file-change>
-      <ApprovalMetaLine where={change.directory} what={change.meta} />
+      {(change.directory || change.meta) && (
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
+          {change.directory && <span className="font-mono text-ink-soft">{change.directory}</span>}
+          {change.meta && <span>{change.meta}</span>}
+        </div>
+      )}
       {change.mode === APPROVAL_FILE_CHANGE_MODE.created ? (
         <NewFile name={change.name} content={change.content} />
       ) : (

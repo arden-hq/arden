@@ -27,7 +27,7 @@ import { useCachedRead } from "@/hooks/useCachedRead";
 import { SEPARATOR, type MenuAction, type MenuEntry } from "@/lib/menu/model";
 import { useMcpServers } from "@/stores/server-lists";
 import { quoted } from "@arden-hq/std/count";
-import { RULE_ICON } from "./ruleIcon";
+import { RULE_ICON } from "./PermissionRuleRow";
 import { WordsRuleDialog } from "./WordsRuleDialog";
 
 type Draft = "words" | "command" | "tool";

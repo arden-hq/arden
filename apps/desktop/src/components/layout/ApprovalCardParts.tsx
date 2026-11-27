@@ -10,8 +10,8 @@ export function ApprovalHeading({
   children: ReactNode;
 }): JSX.Element {
   return (
-    <div className="approval-heading">
-      <div className="approval-heading__meta">
+    <div className="approval-heading grid gap-1.5">
+      <div className="pt-3 px-[var(--approval-content-inset)] pb-0.5">
         <CardHead source={source} />
       </div>
       {children}

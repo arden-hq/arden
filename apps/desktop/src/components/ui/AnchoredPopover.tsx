@@ -19,8 +19,11 @@ import {
 } from "@floating-ui/dom";
 import { AnimatePresence, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
-import { SurfaceLevelProvider } from "@/components/workspace/SurfaceLevel";
-import { useSurfaceLevel, liftedLevel } from "@/components/workspace/useSurfaceLevel";
+import {
+  SurfaceLevelProvider,
+  useSurfaceLevel,
+  liftedLevel
+} from "@/components/workspace/useSurfaceLevel";
 import { PopoverPanel } from "@/components/ui/PopoverPanel";
 import {
   EXIT_FAST,

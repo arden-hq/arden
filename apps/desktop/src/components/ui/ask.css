@@ -1,65 +1,5 @@
 @import "../layout/card-layout.css";
 
-.ask-block {
-  min-width: 0;
-  font-size: var(--text-body);
-}
-.ask-block[data-state="open"] {
-  background: var(--card);
-}
-.ask-stack > .ask-block {
-  --column-room: calc(var(--chat-line) - var(--border-width));
-}
-
-.ask-block__detail {
-  --typeset-size: var(--text-body);
-  --typeset-leading: var(--leading-reading);
-  --typeset-ink: var(--muted);
-  margin-block: 0;
-  max-width: 64ch;
-  color: var(--muted);
-  font: var(--type-chat-detail);
-  text-wrap: pretty;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-
-.ask-block__context-actions.md.typeset .markdown-link-action {
-  min-height: var(--control-size-sm);
-  padding-inline: var(--space-2-5);
-  max-width: 100%;
-  background: var(--panel-strong);
-  color: var(--ink);
-  font: var(--type-body);
-  font-weight: var(--weight-medium);
-  text-decoration: none;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.ask-block__context-actions.md.typeset .markdown-link-action:hover {
-  background: var(--state-hover-bg);
-  text-decoration: none;
-}
-.ask-block__context-actions .markdown-link-action:focus-visible {
-  box-shadow: var(--focus-ring);
-}
-.ask-block__context-actions span.markdown-link-action {
-  box-shadow: none;
-  background: var(--well);
-  color: var(--muted);
-  cursor: default;
-}
-.ask-block__context-actions.md.typeset {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1-5);
-}
-.ask-block__context-actions.md.typeset > p {
-  display: contents;
-}
-
 .ask-block__choice {
   align-items: flex-start;
   min-height: 0;
@@ -68,36 +8,6 @@
 }
 .ask-block__choice:disabled {
   cursor: default;
-}
-.ask-block__free-field.arden-field {
-  height: var(--control-size-sm);
-  min-height: var(--control-size-sm);
-}
-
-.ask-block__status {
-  font-size: var(--text-body);
-  line-height: var(--leading-reading);
-}
-.ask-block__status,
-.ask-block__status svg {
-  flex: none;
-}
-.ask-block__run {
-  color: var(--ink-soft);
-  font: inherit;
-  font-weight: var(--weight-medium);
-  cursor: default;
-}
-.ask-block__run:hover {
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 3px;
-}
-.ask-block__run:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-  border-radius: var(--r-hair);
 }
 
 :root {

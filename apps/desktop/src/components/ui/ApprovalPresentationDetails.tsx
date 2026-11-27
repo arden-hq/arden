@@ -4,23 +4,32 @@ import { type ComponentProps } from "react";
 import {
   APPROVAL_CARD_DETAIL,
   IMAGE_RING,
+  PRESENTATION_BODY,
   PRESENTATION_IMAGE,
   PRESENTATION_TEXT,
+  PREVIOUS_VALUE,
   type ApprovalCardDetail,
   type ApprovalPresentation
 } from "@arden-hq/protocol/chat";
 import { presentationSays } from "@/domain/approval/approvalFields";
+import { Stack } from "@/components/layout/Layout";
 import { CodeWell } from "@/components/ui/CodeWell";
+import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { Fact, FactList } from "@/components/ui/FactList";
+import { InlineMarkup } from "@/components/ui/InlineMarkup";
+import { ProseTextDiff, WordDiffMarks } from "@/components/ui/ProseHunkDiff";
 import { StreamingCode } from "@/components/ui/StreamingCode";
 import { useCodeHighlighter } from "@/hooks/useCodeHighlighter";
 import { ApprovalMailDetails } from "@/components/ui/ApprovalMail";
-import { ApprovalFields } from "@/components/ui/ApprovalFields";
-import { ApprovalCalendar } from "@/components/ui/ApprovalCalendar";
 
 type CommandDetail = Extract<
   ApprovalCardDetail,
   { readonly kind: typeof APPROVAL_CARD_DETAIL.command }
+>;
+
+type CalendarDetail = Extract<
+  ApprovalCardDetail,
+  { readonly kind: typeof APPROVAL_CARD_DETAIL.calendar }
 >;
 
 interface ApprovalPresentationDetailsProps {
@@ -75,6 +84,95 @@ export function ApprovalPresentationDetails({
       <ApprovalFields fields={presentation.fields} body={presentation.body} />
       <ApprovalAttachments attachments={presentation.attachments} />
     </ApprovalSections>
+  );
+}
+
+function ApprovalCalendar({
+  calendar,
+  presentation
+}: {
+  calendar: CalendarDetail;
+  presentation: ApprovalPresentation;
+}) {
+  return (
+    <section className="min-w-0" data-approval-calendar>
+      <div className="pt-5 px-[var(--approval-document-inset,var(--space-5))] pb-3">
+        <h2 className="text-xl leading-snug font-semibold text-ink [overflow-wrap:anywhere]">
+          {calendar.heading}
+        </h2>
+      </div>
+      <EdgeScroll
+        className="max-h-85 overflow-y-auto overscroll-contain [--scroll-edge-start:var(--space-3)] [--scroll-edge-end:var(--space-4)]"
+        tabIndex={0}
+        role="region"
+        aria-label="Details"
+      >
+        <ApprovalSections kind="calendar">
+          <ApprovalFields fields={calendar.fields} body={presentation.body} scrollBody={false} />
+          {presentation.attachments.length > 0 && (
+            <ApprovalAttachments attachments={presentation.attachments} />
+          )}
+        </ApprovalSections>
+      </EdgeScroll>
+    </section>
+  );
+}
+
+function ApprovalFields({
+  fields,
+  body,
+  scrollBody = true
+}: {
+  fields: ApprovalPresentation["fields"];
+  body: ApprovalPresentation["body"];
+  scrollBody?: boolean;
+}) {
+  const bodyContent =
+    body.kind === PRESENTATION_BODY.body &&
+    (body.before.kind === PREVIOUS_VALUE.none || body.before.text === body.text ? (
+      <InlineMarkup text={body.text} />
+    ) : (
+      <ProseTextDiff before={body.before.text} after={body.text} />
+    ));
+  return (
+    <>
+      {fields.length > 0 && (
+        <FactList>
+          {fields.map((field, index) => (
+            <Fact key={`${field.label}:${index}`} label={field.label}>
+              {field.from.kind === PREVIOUS_VALUE.none || field.from.text === field.value ? (
+                field.value
+              ) : (
+                <>
+                  <WordDiffMarks line={field.from.text} change="removed" />
+                  <span aria-hidden className="px-1.5 text-muted">
+                    →
+                  </span>
+                  <WordDiffMarks line={field.value} change="added" />
+                </>
+              )}
+            </Fact>
+          ))}
+        </FactList>
+      )}
+      {body.kind === PRESENTATION_BODY.body && (
+        <Stack gap="xs">
+          <div className="text-xs font-medium text-muted">{body.label}</div>
+          {scrollBody ? (
+            <EdgeScroll
+              className="max-h-[var(--approval-nested-payload-cap,8.4em)] overflow-y-auto overscroll-contain [--scroll-edge-start:var(--space-3)] [--scroll-edge-end:var(--space-4)] whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-ink"
+              tabIndex={0}
+            >
+              {bodyContent}
+            </EdgeScroll>
+          ) : (
+            <div className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-ink">
+              {bodyContent}
+            </div>
+          )}
+        </Stack>
+      )}
+    </>
   );
 }
 

@@ -1,7 +1,16 @@
 import { PendingLayout } from "@/components/ui/PendingLayout";
-import { markdownReady, type Renderer, renderer } from "@/components/ui/markdownReady";
 import { lazyComponent } from "@/lib/react/lazyComponent";
 import { Suspense, type AnchorHTMLAttributes, type ComponentProps } from "react";
+
+type Renderer = typeof import("@/components/ui/MarkdownRenderer");
+
+let renderer: Renderer | null = null;
+const markdownReady: Promise<Renderer> = import("@/components/ui/MarkdownRenderer").then(
+  (module) => {
+    renderer = module;
+    return module;
+  }
+);
 
 const LazyMarkdown = lazyComponent(() => markdownReady.then((module) => module.Markdown));
 const LazySources = lazyComponent(() => markdownReady.then((module) => module.SourceReferences));

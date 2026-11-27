@@ -1,3 +1,0 @@
-.menu-row:is(:hover, :focus-visible) .arden-context-menu__sub-glyph:has(> .choice-check) {
-  transform: none;
-}

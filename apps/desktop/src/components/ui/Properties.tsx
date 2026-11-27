@@ -1,19 +1,29 @@
 import { Input } from "@/components/ui/Input";
 import { useMutationState } from "@/hooks/useMutationState";
 import { SOURCE_INPUT, SOURCE_LINK } from "@arden-hq/protocol/source-titles";
-import { SourceReferences } from "@/components/ui/Markdown";
+import { ProseLink, SourceReferences } from "@/components/ui/Markdown";
 import {
   isWikiProducerField,
   wikiProducerFieldsUnchanged,
   WIKI_REPORT_FIELDS
 } from "@arden-hq/protocol/wiki";
-import { PropertyValue, PropertyValueList } from "@/components/ui/PropertyValue";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import {
+  Fragment,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  type RefObject
+} from "react";
 import { PopPresence } from "@/components/ui/PopPresence";
+import { Reveal } from "@/components/ui/Reveal";
 import clsx from "clsx";
-import { Result } from "effect";
+import { Result, Schema } from "effect";
+import { publicWebUrl } from "@arden-hq/std/url";
 import {
   withValueAt,
   parseNewPropertyValue,
@@ -21,23 +31,60 @@ import {
   type Frontmatter,
   type FrontmatterValue
 } from "@/lib/markdown/frontmatter";
+import { formatMessageTime } from "@/lib/format/format";
+import { usePresenceInert } from "@/lib/motion/presence";
 import { Plus, X } from "@/components/icons";
-import { Fact, FactField, FactList, FactValue } from "@/components/ui/FactList";
+import { Fact, FactAction, FactField, FactList, FactValue } from "@/components/ui/FactList";
 import { Section } from "@/components/layout/Layout";
-import { FactSpan } from "@/components/layout/FactSpan";
 import { ICON } from "@/lib/theme/icons";
 import { InlineError } from "@/components/ui/InlineError";
-import {
-  PRODUCER_LABELS,
-  PROP_EDIT_ERROR_ID,
-  type PropKind,
-  isMap,
-  listOf,
-  parsePropertyJson,
-  propType
-} from "@/components/ui/propertyModel";
-import { AddPropertyButton, AddPropertyRow } from "@/components/ui/PropertyAdd";
-import { NestedRows } from "@/components/ui/PropertyNested";
+
+const PRODUCER_LABELS: Readonly<Record<string, string>> = {
+  [WIKI_REPORT_FIELDS.automationId]: "Automation",
+  [WIKI_REPORT_FIELDS.runId]: "Run",
+  [WIKI_REPORT_FIELDS.period]: "Observation period",
+  [WIKI_REPORT_FIELDS.sources]: "Sources",
+  [WIKI_REPORT_FIELDS.legacyNote]: "Provenance note"
+};
+
+type PropKind = "tags" | "list" | "map" | "checkbox" | "number" | "date" | "text";
+type FrontmatterMap = { [key: string]: FrontmatterValue };
+const TAG_KEYS = new Set(["tags", "aliases"]);
+const PROP_EDIT_ERROR_ID = "doc-prop-edit-error";
+const MAX_DEPTH = 3;
+const parsePropertyJson = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.MutableJson));
+
+function handleEditKey(
+  event: KeyboardEvent<HTMLInputElement>,
+  onCancel: () => void,
+  onEnter: (value: string) => void
+) {
+  if (event.key === "Escape") {
+    event.stopPropagation();
+    onCancel();
+  } else if (event.key === "Enter") {
+    onEnter(event.currentTarget.value);
+  }
+}
+
+function isMap(value: FrontmatterValue | undefined): value is FrontmatterMap {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function listOf(value: FrontmatterValue | undefined): FrontmatterValue[] {
+  if (value === undefined) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function propType(key: string, value: FrontmatterValue): PropKind {
+  if (TAG_KEYS.has(key)) return "tags";
+  if (Array.isArray(value)) return "list";
+  if (isMap(value)) return "map";
+  if (typeof value === "boolean") return "checkbox";
+  if (typeof value === "number") return "number";
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) return "date";
+  return "text";
+}
 
 type EditState =
   | { key: string; mode: "edit" | "append" }
@@ -150,35 +197,33 @@ export function Properties({
           autoFocus
           spellCheck={false}
           onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              setEdit(null);
-              return;
-            }
-            if (e.key !== "Enter") return;
-            const raw = e.currentTarget.value;
-            if (typeof value === "string") {
-              save(raw);
-              return;
-            }
-            if (raw.trim() === "") {
-              remove();
-              return;
-            }
-            const parsed = parsePropertyJson(raw);
-            if (Result.isFailure(parsed)) {
-              setEditError(
-                typeof value === "number" ? "Enter a valid number." : "Enter valid JSON."
-              );
-              return;
-            }
-            if (typeof value === "number" && typeof parsed.success !== "number") {
-              setEditError("Enter a valid number.");
-              return;
-            }
-            save(parsed.success);
-          }}
+          onKeyDown={(e) =>
+            handleEditKey(
+              e,
+              () => setEdit(null),
+              (raw) => {
+                if (typeof value === "string") {
+                  save(raw);
+                  return;
+                }
+                if (raw.trim() === "") {
+                  remove();
+                  return;
+                }
+                const parsed = parsePropertyJson(raw);
+                if (
+                  Result.isFailure(parsed) ||
+                  (typeof value === "number" && typeof parsed.success !== "number")
+                ) {
+                  setEditError(
+                    typeof value === "number" ? "Enter a valid number." : "Enter valid JSON."
+                  );
+                  return;
+                }
+                save(parsed.success);
+              }
+            )
+          }
           onBlur={() => setEdit(null)}
         />
       </FactField>
@@ -290,22 +335,22 @@ export function Properties({
                 autoFocus
                 spellCheck={false}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.stopPropagation();
-                    setEdit(null);
-                    return;
-                  }
                   if (e.key === "Backspace" && e.currentTarget.value === "") {
                     e.preventDefault();
                     changeItems(key, itemsRef.current.slice(0, -1));
                     return;
                   }
-                  if (e.key !== "Enter") return;
-                  e.preventDefault();
-                  const item = e.currentTarget.value.trim();
-                  if (item === "") return;
-                  e.currentTarget.value = "";
-                  changeItems(key, [...itemsRef.current, item]);
+                  handleEditKey(
+                    e,
+                    () => setEdit(null),
+                    (raw) => {
+                      e.preventDefault();
+                      const item = raw.trim();
+                      if (item === "") return;
+                      e.currentTarget.value = "";
+                      changeItems(key, [...itemsRef.current, item]);
+                    }
+                  );
                 }}
               />
             </FactField>
@@ -332,20 +377,17 @@ export function Properties({
                   placeholder="add…"
                   autoFocus
                   spellCheck={false}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      e.stopPropagation();
-                      setEdit(null);
-                      return;
-                    }
-                    if (e.key !== "Enter") return;
-                    const item = e.currentTarget.value.trim();
-                    if (item === "") {
-                      setEdit(null);
-                      return;
-                    }
-                    setValue(key, [...listOf(frontmatter[key]), item]);
-                  }}
+                  onKeyDown={(e) =>
+                    handleEditKey(
+                      e,
+                      () => setEdit(null),
+                      (raw) => {
+                        const item = raw.trim();
+                        if (item === "") setEdit(null);
+                        else setValue(key, [...listOf(frontmatter[key]), item]);
+                      }
+                    )
+                  }
                   onBlur={() => setEdit(null)}
                 />
               </FactField>
@@ -358,7 +400,10 @@ export function Properties({
       );
     }
     if (kind === "checkbox") {
-      const className = clsx("doc-prop-check", value && "on");
+      const className = clsx(
+        "size-3.5 inline-block border rounded-mark",
+        value ? "border-ink bg-ink" : "border-line-strong"
+      );
       return canEdit ? (
         <button
           type="button"
@@ -469,5 +514,199 @@ export function Properties({
         )}
       </FactList>
     </Section>
+  );
+}
+
+function FactSpan({
+  kind = "block",
+  reveal = false,
+  ref,
+  children
+}: {
+  kind?: "block" | "columns";
+  reveal?: boolean;
+  ref?: Ref<HTMLDivElement> | undefined;
+  children: ReactNode;
+}) {
+  const className = clsx(
+    "grid col-span-full min-w-0 [&>.arden-button]:justify-self-start [&>.arden-button]:ms-[calc(-1*var(--hang-start)*var(--hang-ink))]",
+    kind === "columns" ? "grid-cols-subgrid" : "grid-cols-[minmax(0,1fr)]"
+  );
+  return reveal ? (
+    <Reveal ref={ref} className={className}>
+      {children}
+    </Reveal>
+  ) : (
+    <div ref={ref} className={className}>
+      {children}
+    </div>
+  );
+}
+
+function PropertyValue({ value, links = true }: { value: FrontmatterValue; links?: boolean }) {
+  const raw = frontmatterValueText(value);
+  const web = links && typeof value === "string" ? publicWebUrl(value) : undefined;
+  if (web?.kind === "ok") {
+    return (
+      <span className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere] [&>.md.typeset]:[font:inherit]! [&>.md.typeset]:[line-height:inherit]!">
+        <span className="md typeset typeset-compact">
+          <ProseLink href={raw} title={raw}>
+            {raw}
+          </ProseLink>
+        </span>
+      </span>
+    );
+  }
+  const [start, end] = raw.split(" to ");
+  const interval =
+    start !== undefined &&
+    end !== undefined &&
+    /^\d{4}-\d{2}-\d{2}T/.test(start) &&
+    /^\d{4}-\d{2}-\d{2}T/.test(end) &&
+    Number.isFinite(Date.parse(start)) &&
+    Number.isFinite(Date.parse(end));
+  return (
+    <span className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]" title={raw}>
+      {interval
+        ? `${formatMessageTime(Date.parse(start))} – ${formatMessageTime(Date.parse(end))}`
+        : raw}
+    </span>
+  );
+}
+
+function PropertyValueList({
+  values,
+  onRemove
+}: {
+  values: FrontmatterValue[];
+  onRemove?: ((index: number) => void) | undefined;
+}) {
+  return (
+    <EdgeScroll className="max-h-56 overflow-auto scroll-thin [&_.md.typeset]:[font:inherit]! [&_.md.typeset]:[line-height:inherit]! [&_.md.typeset>ol]:my-0! [&_.arden-icon-button]:inline-grid! [&_.arden-icon-button]:align-middle [&_li>button]:ms-1">
+      <div className="md typeset typeset-compact">
+        <ol>
+          {values.map((value, index) => (
+            <li key={index}>
+              <PropertyValue value={value} />
+              {onRemove && (
+                <Button
+                  iconOnly
+                  size="2xs"
+                  aria-label={`Remove ${frontmatterValueText(value)}`}
+                  onClick={() => onRemove(index)}
+                >
+                  <X size={ICON.XS} aria-hidden />
+                </Button>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </EdgeScroll>
+  );
+}
+
+function NestedRows({
+  map,
+  path,
+  renderValue,
+  editingKey
+}: {
+  map: FrontmatterMap;
+  path: readonly string[];
+  renderValue: (path: readonly string[], value: FrontmatterValue) => ReactNode;
+  editingKey: string | undefined;
+}) {
+  const depth = path.length;
+  return Object.entries(map).map(([key, item]) => (
+    <Fragment key={key}>
+      <Fact
+        label={key}
+        depth={Math.min(depth, MAX_DEPTH)}
+        kind="chips"
+        editing={editingKey === [...path, key].join("\u0000")}
+      >
+        {isMap(item) ? null : renderValue([...path, key], item)}
+      </Fact>
+      {isMap(item) && (
+        <NestedRows
+          map={item}
+          path={[...path, key]}
+          renderValue={renderValue}
+          editingKey={editingKey}
+        />
+      )}
+    </Fragment>
+  ));
+}
+
+function AddPropertyButton({ onOpen }: { onOpen: () => void }) {
+  const presence = usePresenceInert();
+  return (
+    <FactAction presence={presence} onClick={onOpen}>
+      <Plus size={ICON.XS} aria-hidden />
+      Add property
+    </FactAction>
+  );
+}
+
+function AddPropertyRow({
+  keyRef,
+  valueRef,
+  onCancel,
+  onCommit,
+  error
+}: {
+  keyRef: RefObject<HTMLInputElement | null>;
+  valueRef: RefObject<HTMLInputElement | null>;
+  onCancel: () => void;
+  onCommit: (key: string, raw: string) => void;
+  error: string | null;
+}) {
+  const presence = usePresenceInert();
+  return (
+    <Fact
+      kind="chips"
+      {...presence}
+      label={
+        <FactField>
+          <Input
+            size="sm"
+            ref={keyRef}
+            aria-label="Property name"
+            aria-invalid={error !== null}
+            aria-describedby={error ? PROP_EDIT_ERROR_ID : undefined}
+            placeholder="key"
+            autoFocus
+            spellCheck={false}
+          />
+        </FactField>
+      }
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) onCancel();
+      }}
+      onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onCancel();
+          return;
+        }
+        if (e.key !== "Enter") return;
+        const key = keyRef.current?.value.trim() ?? "";
+        if (key === "") return;
+        onCommit(key, valueRef.current?.value ?? "");
+      }}
+    >
+      <FactField>
+        <Input
+          size="sm"
+          ref={valueRef}
+          aria-label="Property value"
+          placeholder="value"
+          spellCheck={false}
+        />
+      </FactField>
+      {error && <InlineError id={PROP_EDIT_ERROR_ID}>{error}</InlineError>}
+    </Fact>
   );
 }

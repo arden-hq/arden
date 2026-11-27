@@ -1,6 +1,5 @@
 import { useId, type ReactElement, type ReactNode, type Ref } from "react";
 import { Text } from "./Text";
-import "./spotlight.css";
 
 export function Spotlight({
   ref,
@@ -51,7 +50,8 @@ export function SpotlightPanel({
   return (
     <div
       ref={ref}
-      className="spotlight__panel surface-panel surface-popover absolute top-0 left-0 will-change-transform"
+      className="surface-panel surface-popover absolute top-0 left-0 py-3 will-change-transform"
+      style={{ width: "calc(var(--space-4) * 21)" }}
       data-column="pop"
       role="dialog"
       aria-labelledby={labelledBy}

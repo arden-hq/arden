@@ -1,6 +1,5 @@
 import type { HTMLAttributes, KeyboardEvent, Ref } from "react";
 import clsx from "clsx";
-import "@/components/layout/navigation.css";
 
 type ToolbarGap = "xs" | "sm" | "md" | "lg";
 
@@ -9,6 +8,12 @@ const GAP_VAR: Record<ToolbarGap, string> = {
   sm: "[--toolbar-gap:var(--space-1-5)]",
   md: "[--toolbar-gap:var(--space-2)]",
   lg: "[--toolbar-gap:var(--space-3)]"
+};
+
+const CHROME_CLASS: Record<ToolbarChrome, string> = {
+  browser: "browser-pane__chrome [--toolbar-gap:var(--space-1-5)] py-2 px-[var(--toolbar-gap)]",
+  terminal:
+    "[--toolbar-gap:var(--space-1)] h-[calc(var(--control-size-lg)+var(--space-2-5))] ps-4 pe-3 shrink-0 max-[600px]:px-2"
 };
 
 const FOCUSABLE =
@@ -61,10 +66,9 @@ export function Toolbar({
       data-wrap={wrap || undefined}
       data-line=""
       className={clsx(
-        "toolbar flex items-center gap-[var(--toolbar-gap,var(--space-2))]",
-        chrome === undefined && GAP_VAR[gap],
+        "flex items-center gap-[var(--toolbar-gap,var(--space-2))]",
+        chrome === undefined ? GAP_VAR[gap] : CHROME_CLASS[chrome],
         wrap && "flex-wrap",
-        chrome === "browser" && "browser-pane__chrome",
         className
       )}
       onKeyDown={move}

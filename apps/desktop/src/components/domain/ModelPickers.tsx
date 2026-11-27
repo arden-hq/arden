@@ -5,7 +5,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import clsx from "clsx";
 import { Search } from "@/components/icons";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { SETUP_CHILD_ATTRIBUTES } from "@/components/layout/setupRowAttributes";
+import { SetupRow } from "@/components/layout/SetupRows";
 import { ListRow } from "@/components/ui/ListRow";
 import "@/components/layout/picker-layout.css";
 import { ChoiceCheck } from "@/components/ui/ChoiceCheck";
@@ -388,17 +388,24 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
       trigger={
         props.appearance === "setup" ? (
           <Combobox.Trigger
-            {...SETUP_CHILD_ATTRIBUTES}
-            data-appearance="row"
-            title={currentModel ?? undefined}
-            aria-label={ariaLabel}
-          >
-            {props.renderTrigger({
-              name: pillText,
-              effort:
-                hasEfforts && currentEffort !== null ? reasoningEffortLabel(currentEffort) : null
-            })}
-          </Combobox.Trigger>
+            render={(triggerProps) => (
+              <SetupRow
+                {...triggerProps}
+                role="child"
+                data-appearance="row"
+                title={currentModel ?? undefined}
+                aria-label={ariaLabel}
+              >
+                {props.renderTrigger({
+                  name: pillText,
+                  effort:
+                    hasEfforts && currentEffort !== null
+                      ? reasoningEffortLabel(currentEffort)
+                      : null
+                })}
+              </SetupRow>
+            )}
+          />
         ) : (
           <Combobox.Trigger
             className="h-[var(--control-size-md)] min-w-0 px-2.5 inline-flex items-center gap-1.5 border-0 rounded-control text-ink [font:var(--weight-regular)_var(--text-label)/1_var(--sans)] outline-none bg-[light-dark(var(--paper),var(--field-bg))] shadow-[var(--field-ringed-shadow)] transition-[background,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-[var(--field-hover-bg)] data-[popup-open]:bg-[var(--state-hover-bg)] active:scale-[var(--press-scale)] focus-visible:shadow-[var(--field-ringed-shadow),var(--focus-ring)]"

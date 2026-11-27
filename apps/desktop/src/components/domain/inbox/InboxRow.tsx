@@ -1,4 +1,3 @@
-import "@/components/layout/hit-reach.css";
 import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
 import type { MenuEntry } from "@/lib/menu/model";
 import clsx from "clsx";
@@ -9,7 +8,10 @@ import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMe
 import { Button } from "@/components/ui/Button";
 import { ListRow } from "@/components/ui/ListRow";
 import { railDot, type RailStatus } from "@/components/workspace/RailDot";
-import { markInboxRead } from "@/actions/inbox";
+import { markInboxRead, resumePausedAutomation } from "@/actions/inbox";
+import { InlineError } from "@/components/ui/InlineError";
+import { useMutationState } from "@/hooks/useMutationState";
+import { reportActionFailure } from "@/lib/format/actionFailure";
 import { ICON } from "@/lib/theme/icons";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { activatesRow } from "@/lib/dom/rowButton";
@@ -21,7 +23,6 @@ import {
   type InboxLookup,
   type InboxRowKind
 } from "@/domain/inbox/inboxView";
-import { InboxRowActions } from "@/components/domain/inbox/InboxRowActions";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import type { IconSwapState } from "@/components/ui/IconSwap";
 
@@ -141,8 +142,8 @@ export function InboxRow({
             iconOnly
             size="2xs"
             iconTone="faint"
+            className="[--hit-inset:-0.5rem]"
             data-hit="24"
-            data-hit-reach="inbox"
             title="Dismiss"
             tabIndex={slot === "a" ? -1 : 0}
             disabled={!mutable}
@@ -154,8 +155,8 @@ export function InboxRow({
           <Button
             size="2xs"
             variant="ghost"
+            className="[--hit-inset:-0.5rem]"
             data-hit="24"
-            data-hit-reach="inbox"
             tabIndex={slot === "a" ? -1 : 0}
             disabled={!mutable}
             onClick={() => void onDismiss(item)}
@@ -295,4 +296,38 @@ function menuEntries(
       run: () => void row.onDismiss(item)
     }
   ];
+}
+
+function InboxRowActions({ item, mutable }: { item: InboxItem; mutable: boolean }) {
+  return item.source === "failure" &&
+    item.automation_paused &&
+    item.origin.kind === "automation" ? (
+    <ResumeAutomation taskId={item.origin.automation_task_id} mutable={mutable} />
+  ) : null;
+}
+
+function ResumeAutomation({ taskId, mutable }: { taskId: string; mutable: boolean }) {
+  const { busy, error: failure, run } = useMutationState();
+  const resume = async () => {
+    if (busy || !mutable) return;
+    await run(
+      () => resumePausedAutomation(taskId),
+      (error) => reportActionFailure("resume paused Automation", error, { context: { taskId } })
+    );
+  };
+  return (
+    <div className="inbox-row-answer">
+      <span>
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={busy || !mutable}
+          onClick={() => void resume()}
+        >
+          {busy ? "Resuming…" : "Resume"}
+        </Button>
+      </span>
+      {failure !== null && <InlineError>Couldn’t resume this Automation. {failure}</InlineError>}
+    </div>
+  );
 }

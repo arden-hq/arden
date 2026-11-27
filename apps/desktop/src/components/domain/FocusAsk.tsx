@@ -90,10 +90,13 @@ export function FocusAsk({
         heading={question.content.prompt}
         status={
           openedRef !== null ? (
-            <p className="ask-block__status" role="status">
+            <p
+              className="flex-none text-[length:var(--text-body)] leading-[var(--leading-reading)]"
+              role="status"
+            >
               <button
                 type="button"
-                className="ask-block__run"
+                className="text-ink-soft [font:inherit] font-medium cursor-default hover:text-ink hover:underline hover:decoration-line-strong hover:underline-offset-[3px] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] focus-visible:rounded-hair"
                 onClick={() =>
                   void navigateToAppDestinationRef({ kind: "session", session_ref: openedRef })
                 }
@@ -125,7 +128,10 @@ export function FocusAsk({
         head={head(paused ? "Paused" : "Closed")}
         heading={question.content.prompt}
         status={
-          <p className="ask-block__status" role="status">
+          <p
+            className="flex-none text-[length:var(--text-body)] leading-[var(--leading-reading)]"
+            role="status"
+          >
             {paused ? "Paused while this Task is deferred." : "This question is no longer active."}
           </p>
         }

@@ -35,7 +35,12 @@ export function Textarea({
           ref={ref}
           {...binding}
           data-appearance={appearance}
-          className={clsx("arden-field", className)}
+          className={clsx(
+            "arden-field [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] w-full min-h-[var(--control-size-md)] py-2.5 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[var(--field-ring)] rounded-control text-ink bg-[var(--card)] text-[length:var(--text-label)] leading-[var(--leading-body)] resize-none transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[var(--field-ring-hover)] hover:bg-[var(--panel-strong)] focus-visible:border-[var(--field-ring-focus)] focus-visible:shadow-[var(--field-halo)] aria-[invalid=true]:border-[var(--field-ring-invalid)] disabled:cursor-not-allowed",
+            appearance === "inline" &&
+              "[--field-pad-inline:var(--field-inline-pad-inline)] [--field-border-inset:0px] [--field-halo:var(--focus-ring-inset)] min-h-0 rounded-house bg-transparent py-1 [font-size:inherit] [line-height:inherit] hover:bg-[var(--state-hover-bg)] focus-visible:bg-[var(--inline-edit-fill)]",
+            className
+          )}
           {...rest}
         />
       )}

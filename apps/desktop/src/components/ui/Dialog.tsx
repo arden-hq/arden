@@ -4,7 +4,7 @@ import { motion, useReducedMotionConfig } from "motion/react";
 import { SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { SurfaceFoot } from "@/components/layout/SurfaceFoot";
 import { SurfaceKindScope } from "@/components/layout/SurfaceKind";
-import { SurfaceLevelProvider } from "@/components/workspace/SurfaceLevel";
+import { SurfaceLevelProvider } from "@/components/workspace/useSurfaceLevel";
 import { useRetainedPresence } from "@/components/workspace/useRetainedPresence";
 import {
   OverlayLayerScope,

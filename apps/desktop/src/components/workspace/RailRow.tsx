@@ -121,7 +121,11 @@ export function RailRow({
         data-rail-dot={markData?.["data-lane"] === "dot" ? "" : undefined}
       >
         {mark !== undefined && (
-          <span className="workspace-rail__session-mark list-row__lead" aria-hidden {...markData}>
+          <span
+            className="workspace-rail__session-mark list-row__lead [--row-lead-end:0px]"
+            aria-hidden
+            {...markData}
+          >
             {mark}
           </span>
         )}
@@ -129,17 +133,32 @@ export function RailRow({
       </div>
     );
   const nav = kind === "nav";
+  let detailToneClass = "text-whisper";
+  if (detailTone === "live") detailToneClass = "text-[var(--accent-ink)]";
+  else if (detailTone === "need") detailToneClass = "text-warn";
   let title: ReactNode;
   if (nav) title = <span className="truncate">{label}</span>;
-  else if (detail === undefined)
-    title = <span className="workspace-rail__session-title">{label}</span>;
+  else if (detail === undefined) title = <span className="min-w-0 truncate">{label}</span>;
   else
     title = (
-      <span className="sidebar-elsewhere__text">
-        <span className="workspace-rail__session-title">{label}</span>
-        <small data-tone={detailTone}>{detail}</small>
+      <span className="grid grid-cols-[minmax(0,1fr)] min-w-0 transition-[translate] duration-[var(--motion-sheet)] ease-[var(--motion-text-swap-ease)] motion-reduce:transition-none has-[>small:empty]:[translate:0_calc(var(--text-metadata)*var(--leading-metadata)/2)]">
+        <span className="min-w-0 truncate">{label}</span>
+        <small
+          className={clsx(
+            "min-h-[calc(var(--text-metadata)*var(--leading-metadata))] truncate text-[length:var(--text-metadata)] leading-[var(--leading-metadata)] not-empty:[animation:sidebarFlyoutSwap_var(--motion-sheet)_var(--motion-text-swap-ease)_backwards] motion-reduce:animate-none",
+            muted ? "text-whisper" : detailToneClass
+          )}
+          data-tone={detailTone}
+        >
+          {detail}
+        </small>
       </span>
     );
+  const markClass = clsx(
+    "workspace-rail__session-mark list-row__lead [--row-lead-end:0px]",
+    look === "space" &&
+      "relative overflow-visible [&_.space-mark]:absolute [&_.space-mark]:top-1/2 [&_.space-mark]:left-[calc(var(--icon-size)/2-var(--space-mark-size)/2)] [&_.space-mark]:[translate:0_-50%]"
+  );
   return createElement(
     as,
     {
@@ -163,9 +182,9 @@ export function RailRow({
     },
     mark !== undefined &&
       (nav ? (
-        <span className="workspace-rail__session-mark list-row__lead">{mark}</span>
+        <span className={markClass}>{mark}</span>
       ) : (
-        <span className="workspace-rail__session-mark list-row__lead" aria-hidden {...markData}>
+        <span className={markClass} aria-hidden {...markData}>
           {mark}
         </span>
       )),

@@ -1,8 +1,0 @@
-.inline-rows {
-  --surface-radius: var(--r-menu);
-  --surface-inset: var(--space-1);
-}
-
-:where(.md.typeset) :where(.inline-rows:not(.au-block *)) {
-  margin-block: var(--space-1-5) var(--typeset-block-flow);
-}

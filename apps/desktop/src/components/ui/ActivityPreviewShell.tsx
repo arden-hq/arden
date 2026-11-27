@@ -4,7 +4,6 @@ import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { usePresenceInert } from "@/lib/motion/presence";
 import { EXIT_FAST, MOTION, POPOVER_ENTER_TRANSITION } from "@/lib/motion/tokens";
 import { CloseButton } from "@/components/ui/CloseButton";
-import "@/components/layout/activity-preview.css";
 import type { PreviewDragHandlers } from "@/hooks/usePreviewPosition";
 export function ActivityPreviewShell({
   ariaLabel,

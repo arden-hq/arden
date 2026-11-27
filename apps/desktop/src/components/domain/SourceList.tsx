@@ -4,8 +4,10 @@ import {
   SOURCE_LINK,
   type SourceLink
 } from "@arden-hq/protocol/source-titles";
-import { use, useMemo, useState, type JSX } from "react";
+import { use, useMemo, useState, useSyncExternalStore, type JSX } from "react";
+import clsx from "clsx";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useMirror } from "@/lib/react/useMirror";
 import type { SourceMetadata, SourceMetadataInput } from "@arden-hq/protocol/source-titles";
 import { readSourceReferences } from "@/api/sourceTitles";
 import { Stack } from "@/components/layout/Layout";
@@ -16,13 +18,18 @@ import {
 } from "@/lib/markdown/proseLinkContext";
 import { PanelRow, PanelRows } from "@/components/ui/PanelRows";
 import { ProseLink } from "@/components/domain/ProseLink";
-import { SiteFavicon } from "@/components/ui/SiteFavicon";
 import { LoadingMark } from "@/components/domain/LoadingMark";
 import { InlineError } from "@/components/ui/InlineError";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { Button } from "@/components/ui/Button";
 import { Link2 } from "@/components/icons";
-import { faviconHost } from "@/lib/desktop/favicons";
+import {
+  dropFavicon,
+  faviconFromCache,
+  faviconHost,
+  requestFavicon,
+  subscribeToFavicons
+} from "@/lib/desktop/favicons";
 import { ICON } from "@/lib/theme/icons";
 import { browserOpenableSourceUrl } from "@/stores/sourceRefs";
 import { markdownUrlTransform } from "@/lib/navigation/appDestination";
@@ -190,3 +197,46 @@ const UNAVAILABLE_REASON: Record<
   unavailable: "The original service could not be read.",
   unnamed: "The page title could not be read."
 };
+
+function SiteFavicon({
+  host,
+  size = 14,
+  className
+}: {
+  host: string;
+  size?: number;
+  className?: string;
+}) {
+  const icon = useSyncExternalStore(
+    subscribeToFavicons,
+    () => faviconFromCache(host),
+    () => undefined
+  );
+  useMirror(host, requestFavicon);
+  const box = { width: size, height: size } as const;
+  if (icon) {
+    return (
+      <img
+        src={icon}
+        alt=""
+        aria-hidden
+        draggable={false}
+        onError={() => dropFavicon(host)}
+        style={box}
+        className={clsx("site-favicon flex-none block", className)}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden
+      style={{ ...box, fontSize: Math.round(size * 0.58) }}
+      className={clsx(
+        "flex-none rounded-tag grid place-items-center bg-state-selected-bg text-muted font-semibold leading-none uppercase",
+        className
+      )}
+    >
+      {(host[0] ?? "?").toUpperCase()}
+    </span>
+  );
+}

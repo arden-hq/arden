@@ -18,6 +18,8 @@ import { ICON } from "@/lib/theme/icons";
 import { formatTimeInWords } from "@/lib/format/format";
 import { navigateToMemory, navigateToTaskSource } from "@/actions/navigation";
 import { useStore } from "@/stores";
+import { usableSpaces } from "@/domain/space/usableSpaces";
+import type { Space } from "@/api/types";
 import { openTaskPeek } from "@/stores/tasks";
 import {
   proposalIssueMessage,
@@ -29,10 +31,18 @@ import {
 } from "@/stores/proposals";
 import { usePreview } from "@/components/domain/preview/usePreview";
 import type { PreviewTarget } from "@/components/domain/preview/previewTarget";
-import { useUsableSpaces } from "./proposalSpaces";
-import { keepFocusInDockCard } from "./dockFocus";
 import { SpacePill } from "./SpacePill";
 import "@/components/ui/ask.css";
+
+function useUsableSpaces(): readonly Space[] {
+  const recordOrder = useStore((state) => state.spaces.recordOrder);
+  const recordsById = useStore((state) => state.spaces.recordsById);
+  return usableSpaces(recordOrder.flatMap((spaceId) => recordsById[spaceId] ?? []));
+}
+
+function keepFocusInDockCard(button: HTMLElement): void {
+  button.closest<HTMLElement>(".ask-dock__card")?.focus({ preventScroll: true });
+}
 
 export function ProposalRow({
   proposal,

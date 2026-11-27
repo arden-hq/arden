@@ -8,7 +8,6 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { useTruncated } from "@/hooks/useTruncated";
 import { useSelectionIndicator } from "@/components/ui/useSelectionIndicator";
 import { TabIndicator } from "@/components/ui/TabIndicator";
-import "@/components/layout/rail-list.css";
 import { CORNER } from "@/components/layout/corners";
 
 type Variant = "plain" | "segmented" | "pill" | "sidebar";
@@ -18,8 +17,8 @@ const LIST_CLASS: Record<Variant, string> = {
   plain: "flex",
   sidebar: "flex",
   segmented:
-    "arden-segmented justify-self-start self-start inline-flex items-center rounded-[var(--surface-radius)] bg-[var(--well)] data-[fill=true]:flex data-[fill=true]:w-full",
-  pill: "arden-pill-tabs"
+    "arden-segmented [--surface-radius:var(--r-control)] justify-self-start self-start inline-flex items-center rounded-[var(--surface-radius)] bg-[var(--well)] data-[fill=true]:flex data-[fill=true]:w-full",
+  pill: "arden-pill-tabs [--pill-tab-pad:var(--tab-word-inset,calc(var(--text-inset)-var(--row-inset)))] flex min-w-0 items-center gap-1"
 };
 type Size = "sm" | "md" | "lg";
 
@@ -204,15 +203,19 @@ export function createTabs<T extends string>(): {
     const menu = onMenu ? rowMenuTriggers(onMenu) : undefined;
 
     function tabButtonClass(variant: typeof ctx.variant): string {
-      if (variant === "sidebar") return "arden-tab group relative z-[var(--z-raised)]";
+      if (variant === "sidebar") {
+        return "arden-tab group relative z-[var(--z-raised)] block w-full h-[var(--control-size-md)] px-3 rounded-row text-muted [font:var(--type-rail-item)] text-left transition-[color,transform] duration-fast ease-out hover:text-ink data-[active=true]:text-ink data-[active=true]:bg-transparent data-[active=true]:shadow-none focus-visible:shadow-[var(--focus-ring)] motion-reduce:transition-none";
+      }
       if (variant === "pill") {
         return "arden-pill-tab group relative z-[var(--z-raised)] inline-flex min-w-0 shrink-[1000000] aria-selected:shrink aria-selected:max-w-full items-center min-h-[var(--control-size-sm)] px-[var(--pill-tab-pad)] rounded-control text-muted [font:var(--type-body)] whitespace-nowrap transition-[color,background] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink aria-selected:text-ink aria-selected:bg-[var(--state-selected-bg)]";
       }
-      return "group relative z-[var(--z-raised)] inline-flex items-center justify-center flex-1 min-h-[var(--tab-control-size)] px-[var(--tab-inline-padding)] text-muted text-[length:var(--text-label)] font-medium whitespace-nowrap transition-[color,transform] duration-[var(--tabs-dur)] ease-[var(--smooth-out)] aria-selected:text-ink [[data-size=lg]_&]:px-3.5 [[data-size=lg]_&]:text-[length:var(--text-body)]";
+      return "group relative z-[var(--z-raised)] inline-flex items-center justify-center flex-1 min-h-[calc(var(--control-size-sm)-var(--selection-track-padding)*2)] [[data-size=md]_&]:min-h-[calc(var(--control-size-md)-var(--selection-track-padding)*2)] [[data-size=lg]_&]:min-h-[calc(var(--control-size-lg)-var(--selection-track-padding)*2)] px-[var(--tab-inline-padding)] text-muted text-[length:var(--text-label)] font-medium whitespace-nowrap transition-[color,transform] duration-[var(--tabs-dur)] ease-[var(--smooth-out)] aria-selected:text-ink [[data-size=lg]_&]:px-3.5 [[data-size=lg]_&]:text-[length:var(--text-body)]";
     }
 
     function tabContentClass(variant: typeof ctx.variant): string {
-      if (variant === "sidebar") return "arden-tab-content relative z-[var(--z-control-content)]";
+      if (variant === "sidebar") {
+        return "arden-tab-content relative z-[var(--z-control-content)] grid w-full h-[var(--control-size-md)] grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-2";
+      }
       if (variant === "pill") {
         return "relative z-[var(--z-control-content)] inline-flex min-w-0 overflow-hidden items-center gap-[var(--tab-content-gap)] [&>svg]:flex-none";
       }

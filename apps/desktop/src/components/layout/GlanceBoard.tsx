@@ -3,7 +3,6 @@ import { CSS } from "@dnd-kit/utilities";
 import { useSortable } from "@dnd-kit/sortable";
 import clsx from "clsx";
 import { motion, useReducedMotionConfig } from "motion/react";
-import { ActionLink } from "@/components/ui/ActionLink";
 import { Button } from "@/components/ui/Button";
 import { PressTarget } from "@/components/ui/PressTarget";
 import { useScrollFade } from "@/components/ui/scrollFade";
@@ -306,9 +305,16 @@ export function GlanceLink({
   children: ReactNode;
 }): ReactElement {
   return (
-    <ActionLink href={href} className={GLANCE_LINK_CLASS} onPress={onPress}>
+    <a
+      href={href}
+      className={GLANCE_LINK_CLASS}
+      onClick={(event) => {
+        event.preventDefault();
+        onPress();
+      }}
+    >
       {children}
-    </ActionLink>
+    </a>
   );
 }
 

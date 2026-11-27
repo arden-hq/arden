@@ -218,7 +218,6 @@
   --control-size-lg: 2rem;
   --icon-row-gap: var(--space-1);
   --find-bar-top: 4.25rem;
-  --tab-control-size: var(--control-size-sm);
   --tab-inline-padding: var(--space-2-5);
   --tab-bar-gap: var(--space-0-5);
   --tab-bar-padding: 0.1875rem;
@@ -261,7 +260,6 @@
   --z-tooltip: 90;
   --z-demo: 100;
   --z-control-content: 4;
-  --r-none: 0;
   --r-circle: 50%;
   --r-pill: 20px;
   --r-square: var(--r-house);
@@ -385,4 +383,5 @@ html[data-corners="square"] {
   --crumb-measure: 180px;
   --approval-image-width: 420px;
   --select-measure: 12rem;
+  --document-strip-block-size: calc(var(--control-size-sm) + var(--space-1-5));
 }

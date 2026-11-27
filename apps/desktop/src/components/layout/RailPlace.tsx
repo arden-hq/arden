@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import type { ReactNode, Ref } from "react";
 import { EndSlot } from "@/components/ui/EndSlot";
 import { endMarks, type LineEnd } from "@/components/ui/lineEnd";
@@ -53,20 +54,28 @@ export function RailPlaceHead({
     >
       <div
         ref={barRef}
-        className="rail-place-head__bar"
+        className={clsx(
+          "[--line-inset-end:var(--rail-end-inset)] [--line-end-min:0px] [--end-control:var(--control-size-md)] flex items-center gap-[var(--rail-lead-gap)] rounded-control",
+          content.kind === "heading" && "h-[var(--rail-space-height)] pe-[var(--line-pad-end)]",
+          content.kind === "controls" && "h-[var(--control-size-md)] pe-[var(--line-pad-end)]",
+          content.kind === "search" && "h-[var(--control-size-md)] px-0"
+        )}
         {...endMarks(end ?? { kind: "value", node: undefined })}
         data-escape-scope={content.kind === "search" ? "" : undefined}
       >
         {heading === undefined ? (
           <div
-            className="rail-place-head__content"
+            className="grid grid-cols-[minmax(0,1fr)] min-w-0 flex-1 [animation:railBarContent_var(--motion-snap)_var(--smooth-out)_var(--motion-fast)_backwards] motion-reduce:animate-none [&>*]:w-auto [&>*]:min-w-0 [&>*]:ms-[max(0px,calc(var(--rail-label-inset)-var(--hang-start)))] [&>*]:me-[max(0px,calc(var(--rail-end-inset)-var(--hang-end)))]"
             key={content.kind === "heading" ? undefined : content.swapKey}
           >
             {content.kind === "heading" ? undefined : content.children}
           </div>
         ) : (
           <Tag
-            className="rail-place-head__heading"
+            className={clsx(
+              "rail-place-head__heading [--rail-head-lead:var(--rail-lead-size)] [--rail-head-bearing:var(--row-glyph-bearing)] has-[[data-lane=dot]]:[--rail-head-lead:0.375rem] has-[[data-lane=dot]]:[--rail-head-bearing:0px] grid grid-cols-[calc(var(--rail-head-lead)+var(--rail-head-bearing))_minmax(0,1fr)] items-center gap-[var(--rail-lead-gap)] flex-1 min-w-0 h-full py-1.5 pe-0 ps-[calc(var(--rail-lead-inset)-var(--rail-head-bearing))] rounded-control text-start",
+              clickable && "hover:bg-[var(--workspace-rail-hover-bg)]"
+            )}
             {...(clickable ? { type: "button" as const } : {})}
             onClick={heading.onClick}
             aria-current={heading.current ? "page" : undefined}
@@ -110,7 +119,9 @@ export function RailContent({
   return (
     <div
       className={`rail-content my-0 py-2.5 text-whisper text-[length:var(--text-label)] ${
-        kind === "state" ? "px-0" : "px-[var(--rail-label-inset)]"
+        kind === "state"
+          ? "px-0 [&>.arden-callout]:[--callout-inset:var(--rail-label-inset)]"
+          : "px-[var(--rail-label-inset)]"
       } ${kind === "loading" ? "[&>*]:p-0 [&>[role=status]]:grid [&>[role=status]]:gap-0.5" : ""}`}
       data-kind={kind}
     >
@@ -121,7 +132,7 @@ export function RailContent({
 
 export function RailActions({ children }: { children: ReactNode }): ReactNode {
   return (
-    <div className="rail-actions relative flex flex-none items-center gap-1.5 pb-2 [&>:first-child]:flex-1 [&>:first-child]:min-w-0 [&>:first-child]:w-auto [&>:last-child]:flex-none">
+    <div className="rail-actions [--row-rest-bg:var(--state-hover-bg)] [--row-hover-bg:var(--state-selected-bg)] [--row-ink:var(--muted)] [--row-hover-ink:var(--ink-soft)] relative flex flex-none items-center gap-1.5 pb-2 [&>:first-child]:flex-1 [&>:first-child]:min-w-0 [&>:first-child]:w-auto [&>:last-child]:flex-none">
       {children}
     </div>
   );

@@ -5,7 +5,19 @@ import {
   type PermissionRuleDecision,
   type PermissionRuleItem
 } from "@arden-hq/protocol/permissions";
-import { Lock, MoreHorizontal } from "@/components/icons";
+import {
+  DollarSign,
+  Folder,
+  Globe,
+  Key01,
+  Lock,
+  MoreHorizontal,
+  Plug,
+  Terminal,
+  Text,
+  Trash2,
+  type ArdenIcon
+} from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import type { LineEnd } from "@/components/ui/lineEnd";
@@ -14,8 +26,28 @@ import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
 import { ruleDecisions, ruleSentence, ruleText } from "@/domain/approval/ruleSentence";
 import { SEPARATOR, type MenuEntry } from "@/lib/menu/model";
 import { ICON } from "@/lib/theme/icons";
-import { LOCKED_ICON, RULE_ICON, RuleIcon } from "./ruleIcon";
 import { WordsRuleDialog } from "./WordsRuleDialog";
+
+export const RULE_ICON: Record<PermissionRuleItem["subject"]["kind"], ArdenIcon> = {
+  words: Text,
+  site: Globe,
+  tool: Plug,
+  connector: Plug,
+  command: Terminal,
+  host_commands: Terminal,
+  path: Folder,
+  vault_key: Key01
+};
+
+const LOCKED_ICON: Record<LockedCategory, ArdenIcon> = {
+  move_money: DollarSign,
+  passwords: Key01,
+  delete_account: Trash2
+};
+
+function RuleIcon({ icon: Icon }: { icon: ArdenIcon }) {
+  return <Icon size={ICON.SM} aria-hidden />;
+}
 
 interface RuleRowParts {
   readonly icon: ReactNode;

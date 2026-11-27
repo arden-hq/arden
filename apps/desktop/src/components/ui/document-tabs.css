@@ -1,6 +1,0 @@
-:root {
-  --document-strip-block-size: calc(var(--control-size-sm) + var(--space-1-5));
-}
-.doc-tab {
-  --line-over-main-pad: var(--pill-tab-pad);
-}

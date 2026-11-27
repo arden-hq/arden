@@ -30,7 +30,7 @@ export function SettingRow({
           detail
         ) : (
           <>
-            <span className="setting-row__progress">{progress}</span>
+            <span className="block my-1">{progress}</span>
             {detail}
           </>
         )
@@ -66,7 +66,10 @@ export function DependentSettingRow({
 
 export function DependentSettingHint({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <div className="setting-row-hint" data-row-joined="">
+    <div
+      className="setting-row-hint py-0.5 pb-1 text-muted text-[length:var(--text-label)] [&>span]:[grid-column:body/end]"
+      data-row-joined=""
+    >
       <span>{children}</span>
     </div>
   );
@@ -168,7 +171,11 @@ export function SettingsDataHead({
   labels: readonly string[];
 }): React.JSX.Element {
   return (
-    <div className="setting-data-head" data-setting-columns={columns} data-row-head="">
+    <div
+      className="setting-data-head items-center min-h-[calc(var(--control-size-sm)+var(--space-1-5))] text-muted text-[length:var(--text-metadata)] [&>[data-heading=body]]:[grid-column:body] [&>[data-heading=end]]:[grid-column:end] [&>[data-heading=end]]:text-right"
+      data-setting-columns={columns}
+      data-row-head=""
+    >
       {labels.map((label, index) => (
         <span key={label} data-heading={index === 0 ? "body" : "end"}>
           {label}
@@ -180,12 +187,19 @@ export function SettingsDataHead({
 
 export function SettingsRowActions({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <span className="setting-row-actions" data-reveal="">
+    <span
+      className="inline-flex items-center gap-[var(--row-gap-tight)] max-[32.5rem]:data-[reveal]:opacity-100 max-[32.5rem]:data-[reveal]:pointer-events-auto"
+      data-reveal=""
+    >
       {children}
     </span>
   );
 }
 
 export function SettingsValue({ children }: { children: ReactNode }): React.JSX.Element {
-  return <span className="settings-value">{children}</span>;
+  return (
+    <span className="text-ink-soft text-[length:var(--text-label)] tabular-nums whitespace-nowrap">
+      {children}
+    </span>
+  );
 }

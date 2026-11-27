@@ -8,7 +8,6 @@ import { ListRow } from "@/components/ui/ListRow";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { OverlayLayerScope, useOverlayLayer } from "@/lib/dom/overlayStack";
 import { ICON } from "@/lib/theme/icons";
-import "@/components/layout/field-controls.css";
 
 interface SelectOption<T extends string> {
   value: T;
@@ -65,7 +64,14 @@ export function Select<T extends string>({
       data-appearance={appearance}
       aria-label={ariaLabel}
       disabled={disabled}
-      className={clsx("arden-field inline-flex items-center justify-between", className)}
+      className={clsx(
+        "arden-field [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] w-full min-h-[var(--control-size-md)] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[var(--field-ring)] rounded-control text-ink bg-[var(--card)] text-[length:var(--text-label)] transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[var(--field-ring-hover)] hover:bg-[var(--panel-strong)] focus-visible:border-[var(--field-ring-focus)] focus-visible:shadow-[var(--field-halo)] disabled:cursor-not-allowed inline-flex items-center justify-between",
+        size === "sm" && "min-h-[var(--control-size-sm)]",
+        appearance === "sentence-word" &&
+          "[--field-pad-inline:var(--space-2)] [--field-ring:transparent] [--field-ring-hover:transparent] w-auto min-h-[var(--control-size-xs)] h-[var(--control-size-xs)] gap-1 text-ink bg-[var(--state-hover-bg)] hover:bg-[var(--state-selected-bg)] tabular-nums",
+        appearance === "sentence-word" && size === "sm" && "min-h-[var(--control-size-sm)]",
+        className
+      )}
     >
       <span
         className={clsx("min-w-0 flex-1 truncate text-left", selected ? "text-ink" : "text-muted")}

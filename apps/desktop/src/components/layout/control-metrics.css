@@ -110,14 +110,12 @@
 }
 :where(
   .list-row:has(> .list-row__lead > svg[data-bearing="4"]:only-child),
-  .rail-place-head__heading:has(> .rail-place-head__mark > svg[data-bearing="4"]:only-child),
   .inbox-row-shell:has(> .inbox-row > .inbox-row__visual > svg[data-bearing="4"]:only-child)
 ) {
   --row-glyph-bearing: var(--control-bearing-four);
 }
 :where(
   .list-row:has(> .list-row__lead > svg[data-bearing="6"]:only-child),
-  .rail-place-head__heading:has(> .rail-place-head__mark > svg[data-bearing="6"]:only-child),
   .inbox-row-shell:has(> .inbox-row > .inbox-row__visual > svg[data-bearing="6"]:only-child)
 ) {
   --row-glyph-bearing: var(--control-bearing-six);

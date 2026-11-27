@@ -10,7 +10,7 @@ import { elapsedSince, useTimeTicker } from "@/hooks/useTimeTicker";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import type { BackgroundAgent } from "@/stores";
 import { openAgentChat } from "@/actions/agentChat";
-import { PeekRowLine } from "@/components/domain/PeekRowLine";
+import { type TextTone } from "@/lib/theme/textTone";
 import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
 
 export interface RowStop {
@@ -119,4 +119,20 @@ function StateMark({ status }: { status: BackgroundAgent["status"] }) {
     return <CheckCircle2 size={ICON.XS} aria-hidden />;
   if (status === BACKGROUND_AGENT_STATUS.failed) return <AlertCircle size={ICON.XS} aria-hidden />;
   return <Minus size={ICON.XS} aria-hidden />;
+}
+
+function PeekRowLine({ text, tone, title }: { text: string; tone: TextTone; title?: string }) {
+  return (
+    <span
+      className={clsx(
+        "flex min-w-0 text-xs font-normal",
+        tone === "bad" ? "text-bad" : "text-muted"
+      )}
+      title={title}
+    >
+      <BlurSwap swapKey={text} className="min-w-0">
+        <span className="truncate">{text}</span>
+      </BlurSwap>
+    </span>
+  );
 }
