@@ -1,6 +1,5 @@
 import type { WikiRestoreSide } from "@/api/wiki";
 import type { PageEditEvent } from "@/features/memory/lib/notebookTypes";
-import { PAGE_EDIT_EVENT_DIFF_KIND } from "@/api/memoryArtifactTypes";
 
 function patchStat(patch: string): string {
   let added = 0;
@@ -13,7 +12,7 @@ function patchStat(patch: string): string {
 }
 
 export function pageEditStat(event: PageEditEvent): string {
-  return event.diff.kind === PAGE_EDIT_EVENT_DIFF_KIND.inline
+  return event.diff.kind === "inline"
     ? patchStat(event.diff.patch)
     : `+${event.diff.addedLines} −${event.diff.removedLines}`;
 }

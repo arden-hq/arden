@@ -2,7 +2,6 @@ import "@/components/layout/overhang.css";
 import "@/components/layout/resize-separator.css";
 import { useRef } from "react";
 import { useAfterLayout } from "@/lib/react/observeLayout";
-import { KEY } from "@/lib/dom/keys";
 
 const KEY_STEP = 24;
 
@@ -53,13 +52,10 @@ export function ResizeSeparator({
       }}
       onDoubleClick={() => onResize(reset)}
       onKeyDown={(event) => {
-        if (event.key !== KEY.arrowUp && event.key !== KEY.arrowDown && event.key !== KEY.home)
-          return;
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown" && event.key !== "Home") return;
         event.preventDefault();
         onResize(
-          event.key === KEY.home
-            ? reset
-            : value + (event.key === KEY.arrowUp ? KEY_STEP : -KEY_STEP)
+          event.key === "Home" ? reset : value + (event.key === "ArrowUp" ? KEY_STEP : -KEY_STEP)
         );
       }}
     />

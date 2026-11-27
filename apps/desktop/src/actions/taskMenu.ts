@@ -11,15 +11,9 @@ import {
 } from "@arden-hq/protocol/spaces/work";
 import { openTaskPeek } from "@/stores/tasks";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
-import { STATE_LABEL, STATE_PATCH, type WorkState, WORK_STATE } from "@/domain/work/workState";
-import {
-  SPACE_TASK_OWNER,
-  SPACE_TASK_RUNS_IN,
-  SPACE_TASK_SOURCE_KIND
-} from "@/lib/protocolValues/spaces";
+import { STATE_LABEL, STATE_PATCH, type WorkState } from "@/domain/work/workState";
 
-const TASK_MENU_SURFACE = { peek: "peek", elsewhere: "elsewhere" } as const;
-export type TaskMenuSurface = (typeof TASK_MENU_SURFACE)[keyof typeof TASK_MENU_SURFACE];
+export type TaskMenuSurface = "peek" | "elsewhere";
 
 export interface TaskMenuHandlers {
   readonly change: (changes: ReadonlyArray<TaskChange>) => void;
@@ -47,17 +41,17 @@ export function taskMenuEntries({
   local?: readonly MenuAction[];
 }): MenuEntry[] {
   const scheduled = item.next_attempt.kind === TASK_NEXT_ATTEMPT.at;
-  const origin = item.sources.find((source) => source.kind === SPACE_TASK_SOURCE_KIND.chat);
+  const origin = item.sources.find((source) => source.kind === "chat");
   const cancellable = isTaskUnfinished(item.status);
   const opens: MenuAction[] = [
-    ...(surface !== TASK_MENU_SURFACE.peek
+    ...(surface !== "peek"
       ? [{ id: "open", label: "Open task", run: () => openTaskPeek(item.item_id, item) }]
       : []),
     ...(origin ? [{ id: "source", label: "Show source chat", run: handlers.openSource }] : [])
   ];
   const run: MenuAction[] = [
     ...(running ? [{ id: "stop", label: "Stop", run: handlers.stop }] : []),
-    ...(state === WORK_STATE.onHold && item.hold.kind === TASK_HOLD.held
+    ...(state === "on_hold" && item.hold.kind === TASK_HOLD.held
       ? [
           {
             id: "resume",
@@ -68,7 +62,7 @@ export function taskMenuEntries({
           }
         ]
       : []),
-    ...(state === WORK_STATE.stopped && item.owner === SPACE_TASK_OWNER.worker
+    ...(state === "stopped" && item.owner === "worker"
       ? [
           {
             id: "retry",
@@ -85,10 +79,10 @@ export function taskMenuEntries({
         ]
       : []),
     ...(item.home_chat.kind === HOME_CHAT.chat &&
-    item.owner === SPACE_TASK_OWNER.worker &&
+    item.owner === "worker" &&
     isTaskUnfinished(item.status)
       ? [
-          item.runs_in === SPACE_TASK_RUNS_IN.chat
+          item.runs_in === "chat"
             ? {
                 id: "background",
                 label: "Move to background",

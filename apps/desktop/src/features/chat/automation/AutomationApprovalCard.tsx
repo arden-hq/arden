@@ -49,8 +49,7 @@ import {
   withTriggers,
   firstRunWords,
   type AutomationCardRow,
-  type Destination,
-  DESTINATION_KIND
+  type Destination
 } from "@/domain/approval/automationApproval";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
@@ -75,12 +74,10 @@ import {
   scheduleLabel,
   scheduleValid,
   triggerSpecFromSchedule,
-  type Schedule,
-  SCHEDULE_KIND
+  type Schedule
 } from "@/domain/automation/triggerSchedule";
 import { MenuHeading } from "@/components/ui/MenuItem";
 import { DestinationName, ModelName } from "@/features/chat/automation/AutomationCardNames";
-import { AUTOMATION_HISTORY, AUTOMATION_TRIGGER_TYPE } from "@/lib/protocolValues/automations";
 
 type Dismiss = (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
 
@@ -137,8 +134,7 @@ export function AutomationApprovalCard({
   const lead = eventLead(current);
   const triggers = cardTriggers(current);
   const firstRun = cardFirstRun(current, { afterMs: now, zone: DateTime.zoneMakeLocal() });
-  const history =
-    current["history"] === AUTOMATION_HISTORY.chat ? "reads the chat" : "starts fresh each run";
+  const history = current["history"] === "chat" ? "reads the chat" : "starts fresh each run";
   const model = typeof current["model"] === "string" ? current["model"] : null;
 
   const destinationEntries = useDestinationEntries({
@@ -253,7 +249,7 @@ export function AutomationApprovalCard({
                   edited={edited("mode")}
                   onReset={() => reset("mode")}
                   tab={tab}
-                  locked={destination.kind !== DESTINATION_KIND.own}
+                  locked={destination.kind !== "own"}
                   lockHint="set in its own chat"
                   value={modeValue(current, destination, requested, field("Action mode"))}
                   menuLabel="Action mode"
@@ -422,10 +418,10 @@ function modeValue(
   requested: CallArguments,
   stated: string | undefined
 ): ReactNode {
-  if (destination.kind === DESTINATION_KIND.own) return approvalModeOf(currentMode(current)).label;
+  if (destination.kind === "own") return approvalModeOf(currentMode(current)).label;
   const unmoved = JSON.stringify(destinationOf(requested)) === JSON.stringify(destination);
   if (unmoved && stated !== undefined) return <MutedTail text={stated} />;
-  return destination.kind === DESTINATION_KIND.current ? "Same as this chat" : "Same as that chat";
+  return destination.kind === "current" ? "Same as this chat" : "Same as that chat";
 }
 
 function MutedTail({ text }: { text: string }): React.JSX.Element {
@@ -452,14 +448,14 @@ function whenValue(
 
 function triggerName(row: Schedule): string {
   switch (row.kind) {
-    case SCHEDULE_KIND.at:
-    case SCHEDULE_KIND.every:
+    case "at":
+    case "every":
       return "Schedule";
-    case SCHEDULE_KIND.idle:
+    case "idle":
       return AUTOMATION_ACTIVITY_TRIGGERS.idle.name;
-    case SCHEDULE_KIND.count:
+    case "count":
       return AUTOMATION_ACTIVITY_TRIGGERS.count.name;
-    case SCHEDULE_KIND.event:
+    case "event":
       return AUTOMATION_EVENTS[row.event].name;
   }
 }
@@ -492,8 +488,5 @@ function WhenEditor({
 }
 
 function keptByServer(trigger: AutomationTriggerSpec): boolean {
-  return (
-    trigger.type !== AUTOMATION_TRIGGER_TYPE.time ||
-    decodeTimeTrigger(trigger.schedule) !== undefined
-  );
+  return trigger.type !== "time" || decodeTimeTrigger(trigger.schedule) !== undefined;
 }

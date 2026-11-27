@@ -8,8 +8,7 @@ import { DynamicIconSwap, IconSwap } from "@/components/ui/IconSwap";
 import { COMPOSER_HOLD, useCommandHold } from "@/hooks/useCommandHold";
 import { ICON } from "@/lib/theme/icons";
 
-const COMPOSER_ACTION = { send: "send", queue: "queue", steer: "steer", stop: "stop" } as const;
-export type ComposerAction = (typeof COMPOSER_ACTION)[keyof typeof COMPOSER_ACTION];
+export type ComposerAction = "send" | "queue" | "steer" | "stop";
 
 const ACTION_LABEL: Record<ComposerAction, string> = {
   send: "Send",
@@ -31,7 +30,7 @@ const QUEUE_FULL_TITLE = "The queue is full. Steer the current run with";
 
 function sendTitle(action: ComposerAction, heldSteer: boolean, queueFull: boolean): string {
   if (heldSteer) return HELD_STEER_TITLE;
-  if (action === COMPOSER_ACTION.queue && queueFull) return QUEUE_FULL_TITLE;
+  if (action === "queue" && queueFull) return QUEUE_FULL_TITLE;
   return ACTION_TITLE[action];
 }
 
@@ -55,13 +54,12 @@ export function ComposerToolbar({
   dictation?: ReactNode;
 }): React.JSX.Element {
   const commandHeld = useCommandHold(COMPOSER_HOLD);
-  const heldSteer = action === COMPOSER_ACTION.queue && commandHeld;
+  const heldSteer = action === "queue" && commandHeld;
   const shown: ComposerAction = heldSteer ? "steer" : action;
-  const stopping = action === COMPOSER_ACTION.stop;
+  const stopping = action === "stop";
   const actionLabel = ACTION_LABEL[shown];
   const actionTitle = sendTitle(action, heldSteer, queueFull);
-  const steerKeys =
-    action === COMPOSER_ACTION.queue && !heldSteer ? shortcutCaps("steerRun") : undefined;
+  const steerKeys = action === "queue" && !heldSteer ? shortcutCaps("steerRun") : undefined;
   return (
     <ComposerControls
       start={
@@ -84,12 +82,12 @@ export function ComposerToolbar({
           type={stopping ? "button" : "submit"}
           onClick={(event) => {
             if (stopping) onStop();
-            else if (action === COMPOSER_ACTION.queue && event.metaKey) {
+            else if (action === "queue" && event.metaKey) {
               event.preventDefault();
               onSteer();
             }
           }}
-          disabled={!stopping && (sendDisabled || (shown === COMPOSER_ACTION.queue && queueFull))}
+          disabled={!stopping && (sendDisabled || (shown === "queue" && queueFull))}
           aria-label={actionLabel}
           data-mode={shown}
           data-working={working ? "true" : "false"}
@@ -98,12 +96,8 @@ export function ComposerToolbar({
           <IconSwap
             state={stopping ? "b" : "a"}
             iconA={
-              <DynamicIconSwap swapKey={shown === COMPOSER_ACTION.steer ? "steer" : "send"}>
-                {shown === COMPOSER_ACTION.steer ? (
-                  <ArrowUpDouble size={ICON.LG} />
-                ) : (
-                  <ArrowUp size={ICON.LG} />
-                )}
+              <DynamicIconSwap swapKey={shown === "steer" ? "steer" : "send"}>
+                {shown === "steer" ? <ArrowUpDouble size={ICON.LG} /> : <ArrowUp size={ICON.LG} />}
               </DynamicIconSwap>
             }
             iconB={<Stop size={ICON.SM} />}

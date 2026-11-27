@@ -16,8 +16,7 @@ import {
   type MemoryArtifactDetailResponse,
   type PageEditEvent,
   type PageEditHistory,
-  type PageEditPreview,
-  PAGE_EDIT_EVENT_DIFF_KIND
+  type PageEditPreview
 } from "@/api/memoryArtifactTypes";
 import { artifactDetail, invalidateMemoryPages, pageForPath } from "@/api/memoryArtifacts";
 
@@ -76,7 +75,7 @@ export async function readPageEditPatch(
   signal?: AbortSignal
 ): Promise<string> {
   const diff = event.diff;
-  if (diff.kind === PAGE_EDIT_EVENT_DIFF_KIND.inline) return diff.patch;
+  if (diff.kind === "inline") return diff.patch;
   let offset = 0;
   let patch = "";
   do {
@@ -154,7 +153,7 @@ export async function applyPageEdit(
       reason: "edit wiki page",
       path: page.path,
       restorable: [],
-      diff: { kind: PAGE_EDIT_EVENT_DIFF_KIND.inline, patch: preview.patch }
+      diff: { kind: "inline", patch: preview.patch }
     }
   };
 }
@@ -224,7 +223,7 @@ export async function getPageHistory(
       path: change?.after.path ?? page.path,
       restorable: commit.restorable,
       diff: {
-        kind: PAGE_EDIT_EVENT_DIFF_KIND.revision,
+        kind: "revision",
         pageId: page.pageId,
         base:
           commit.parent.kind === WIKI_COMMIT_PARENT.commit

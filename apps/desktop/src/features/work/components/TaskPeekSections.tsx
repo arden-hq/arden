@@ -5,7 +5,7 @@ import { criteriaOf } from "@/domain/task/criteria";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Input } from "@/components/ui/Input";
-import { type TaskMeaning, TASK_MEANING_KIND } from "@/domain/task/taskTruth";
+import { type TaskMeaning } from "@/domain/task/taskTruth";
 import type { MenuEntry } from "@/lib/menu/model";
 import { compactCount } from "@arden-hq/std/count";
 import { TASK_TOKEN_CAP_CHOICES } from "@/domain/run/tokenCaps";
@@ -44,13 +44,6 @@ import { taskFactWords, taskRunEndedAt } from "@/features/work/components/taskPe
 import { Section } from "@/components/layout/Layout";
 import { FactChip, FactChips } from "@/components/ui/FactList";
 import { TaskAgentsChip } from "@/features/work/components/TaskAgentsChip";
-import {
-  SPACE_TASK_CAPTURE_BASIS,
-  SPACE_TASK_CONTRACT_LINE_KIND,
-  SPACE_TASK_EVIDENCE_KIND,
-  SPACE_TASK_OWNER,
-  SPACE_TASK_STATUS
-} from "@/lib/protocolValues/spaces";
 
 type TaskRun = SpaceWorkPage["runs"][number];
 
@@ -112,13 +105,13 @@ export function taskFacts({
           {taskFactWords.next(next)}
         </FactChip>
       )}
-      {item.status === SPACE_TASK_STATUS.deferred && (
+      {item.status === "deferred" && (
         <FactChip>
           <Clock size={ICON.SM} aria-hidden />
           {taskFactWords.wakes(item.next_attempt)}
         </FactChip>
       )}
-      {item.capture.basis === SPACE_TASK_CAPTURE_BASIS.inferred && (
+      {item.capture.basis === "inferred" && (
         <FactChip detail={item.capture.reason ?? undefined}>
           <Sparkles size={ICON.SM} aria-hidden />
           {taskFactWords.suggested}
@@ -142,13 +135,13 @@ export function taskFacts({
 
 function evidenceLink(itemId: string, evidence: SpaceTaskEvidence): string | null {
   switch (evidence.kind) {
-    case SPACE_TASK_EVIDENCE_KIND.attachment:
+    case "attachment":
       return `[${linkLabel(evidence.name)}](arden:task/${encodeURIComponent(itemId)}/file/${evidence.attachment_id})`;
-    case SPACE_TASK_EVIDENCE_KIND.url:
+    case "url":
       return `[${linkLabel(hostOf(evidence.url))}](<${evidence.url}>)`;
-    case SPACE_TASK_EVIDENCE_KIND.file:
+    case "file":
       return `[${linkLabel(evidence.path.split("/").at(-1) ?? evidence.path)}](<${evidence.path}>)`;
-    case SPACE_TASK_EVIDENCE_KIND.toolCall:
+    case "tool_call":
       return null;
   }
 }
@@ -164,8 +157,7 @@ function hostOf(url: string): string {
 }
 
 export function taskRecord(item: SpaceTask): { text: string; at: string } | null {
-  if (item.state.kind === TASK_STATE.unwritten || item.status === SPACE_TASK_STATUS.done)
-    return null;
+  if (item.state.kind === TASK_STATE.unwritten || item.status === "done") return null;
   const text = taskStateMarkdown(item.state);
   return text === "" ? null : { text, at: item.state.written_at };
 }
@@ -244,9 +236,7 @@ export function taskNoteSection({
 }): ReactNode {
   const criteria = criteriaOf(item.contract);
   const met = criteria.filter((line) => line.met.kind === CRITERION_MET.met).length;
-  const rules = item.contract.flatMap((line) =>
-    line.kind === SPACE_TASK_CONTRACT_LINE_KIND.rule ? [line.text] : []
-  );
+  const rules = item.contract.flatMap((line) => (line.kind === "rule" ? [line.text] : []));
   return (
     <TaskNoteBody kind="description">
       {note.description && (
@@ -365,14 +355,10 @@ export function taskTokenCapChoices({
 
 export function recordNextMeaning(item: SpaceTask, lifecycle: TaskMeaning): TaskMeaning {
   const next =
-    item.status === SPACE_TASK_STATUS.open && item.state.kind === TASK_STATE.written
+    item.status === "open" && item.state.kind === TASK_STATE.written
       ? item.state.next[0]
       : undefined;
-  if (
-    next === undefined ||
-    lifecycle.kind === TASK_MEANING_KIND.actionable ||
-    item.owner !== SPACE_TASK_OWNER.worker
-  )
+  if (next === undefined || lifecycle.kind === "actionable" || item.owner !== "worker")
     return lifecycle;
   return { ...lifecycle, actor: "Arden", action: /[.!?]$/.test(next) ? next : `${next}.` };
 }

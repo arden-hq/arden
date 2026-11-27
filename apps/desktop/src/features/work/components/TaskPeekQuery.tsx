@@ -11,7 +11,7 @@ import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
 import { localWidth } from "@/hooks/useDragWidth";
 import { useStore } from "@/stores";
 import { closeTaskPeek, useTaskPage, useTaskStore } from "@/stores/tasks";
-import { taskViewTruth, TASK_VIEW_TRUTH_KIND } from "@/domain/task/taskTruth";
+import { taskViewTruth } from "@/domain/task/taskTruth";
 import { taskHomeName } from "@/features/work/components/taskPeekText";
 import { TICKET_REST, TICKET_MAX } from "@/features/work/components/taskPeekValues";
 
@@ -74,9 +74,8 @@ function TaskPeekQuery({
           onClose={closeTaskPeek}
           closeLabel="Close task panel"
         />
-        {truth.kind === TASK_VIEW_TRUTH_KIND.refreshing && <Spinner label="Refreshing Task" />}
-        {(truth.kind === TASK_VIEW_TRUTH_KIND.failed ||
-          truth.kind === TASK_VIEW_TRUTH_KIND.stale) && (
+        {truth.kind === "refreshing" && <Spinner label="Refreshing Task" />}
+        {(truth.kind === "failed" || truth.kind === "stale") && (
           <TaskState>
             <InlineError onRetry={retry}>{truth.message}</InlineError>
           </TaskState>
@@ -90,10 +89,8 @@ function TaskPeekQuery({
             mutable={truth.mutable}
           />
         )}
-        {!(item && page) && truth.kind === TASK_VIEW_TRUTH_KIND.loading && (
-          <Skeleton height="6rem" />
-        )}
-        {!(item && page) && truth.kind === TASK_VIEW_TRUTH_KIND.unavailable && (
+        {!(item && page) && truth.kind === "loading" && <Skeleton height="6rem" />}
+        {!(item && page) && truth.kind === "unavailable" && (
           <TaskState>
             <InlineError tone="muted">{truth.message}</InlineError>
           </TaskState>

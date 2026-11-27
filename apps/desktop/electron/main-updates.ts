@@ -2,7 +2,6 @@ import type { App, BrowserWindow, Menu, MenuItem, Notification } from "electron"
 import {
   createAutoUpdater,
   localUpdateFeed,
-  UPDATE_STATE_KIND,
   type AutoUpdaterController,
   type UpdateAnnouncement
 } from "./auto-updater.ts";
@@ -15,7 +14,6 @@ import {
 } from "./update-ipc.ts";
 import {
   installAppMenuUpdateItem,
-  UPDATE_ACTION,
   updateMenuItem,
   updateNoticeText,
   type UpdateMenuItem
@@ -60,9 +58,9 @@ export function createUpdateHost({
 
   async function act(action: UpdateMenuItem["action"], from: UpdateAskedFrom): Promise<void> {
     askedFrom = from;
-    if (action === UPDATE_ACTION.check) void controller?.check({ manual: true });
-    if (action === UPDATE_ACTION.follow) controller?.follow();
-    if (action === UPDATE_ACTION.install) await controller?.installReady();
+    if (action === "check") void controller?.check({ manual: true });
+    if (action === "follow") controller?.follow();
+    if (action === "install") await controller?.installReady();
   }
 
   function noticeUpdate(notice: UpdateAnnouncement): void {
@@ -94,7 +92,7 @@ export function createUpdateHost({
         refreshTray();
         appMenuItem.refresh();
         publishUpdate(state);
-        if (state.kind === UPDATE_STATE_KIND.error) console.warn(`[arden updater] ${state.detail}`);
+        if (state.kind === "error") console.warn(`[arden updater] ${state.detail}`);
       },
       announce,
       activeRuns,

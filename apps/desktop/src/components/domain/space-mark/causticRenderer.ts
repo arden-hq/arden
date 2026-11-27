@@ -7,7 +7,6 @@ import { colourPair, keySeed, spaceHue, STOPPED_GREY, type Rgb } from "./spacePa
 import { approach, approachRgb, blend, flowSpeed, LENS_KEYS, sheenSweep } from "./causticMotion";
 import { reduceMotion, subscribeReduceMotion } from "@/lib/motion/reduceMotion";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
-import { SPACE_MARK_COLOUR, SPACE_MARK_MEDIUM } from "@/lib/protocolValues/spaces";
 import { rootThemeIsDark } from "@/lib/theme/rootTheme";
 
 export const SPACE_MARK_STATE = {
@@ -57,8 +56,8 @@ const REST_AIM = [0.42, -0.19] as const;
 const WORK_AIM = [-0.34, 0.3] as const;
 const FULL = { active: 1, gain: 1 };
 function monoLift(medium: SpaceMarkMedium, dark: boolean): typeof FULL {
-  if (dark) return { active: 0.5, gain: medium === SPACE_MARK_MEDIUM.pool ? 1 : 0.5 };
-  return { active: 0.15, gain: medium === SPACE_MARK_MEDIUM.swell ? 0.2 : 0.45 };
+  if (dark) return { active: 0.5, gain: medium === "pool" ? 1 : 0.5 };
+  return { active: 0.15, gain: medium === "swell" ? 0.2 : 0.45 };
 }
 const smooth = (weight: number) => weight * weight * (3 - 2 * weight);
 const bump = (since: number, length: number) =>
@@ -440,13 +439,9 @@ function draw(
       live.held = true;
     }
   }
-  const dense = look.medium !== SPACE_MARK_MEDIUM.pool;
-  const lift =
-    colour === SPACE_MARK_COLOUR.mono && !entry.contrast ? monoLift(look.medium, dark) : FULL;
-  const sharp =
-    live.lens.sharp *
-    (1 + 0.3 * wa - 0.2 * ws) *
-    (look.medium === SPACE_MARK_MEDIUM.swell ? 0.45 : 1);
+  const dense = look.medium !== "pool";
+  const lift = colour === "mono" && !entry.contrast ? monoLift(look.medium, dark) : FULL;
+  const sharp = live.lens.sharp * (1 + 0.3 * wa - 0.2 * ws) * (look.medium === "swell" ? 0.45 : 1);
   const active = (0.8 * wl + (dark ? 1.3 : 1.1) * wa + 0.3 * ws) * lift.active * (dense ? 0.85 : 1);
   const gain =
     (dark ? 1.5 + 2.9 * active : 1.15 + 1.75 * active) *

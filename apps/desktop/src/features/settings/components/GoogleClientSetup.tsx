@@ -4,7 +4,6 @@ import { googleBridge } from "@/lib/desktop/bridge";
 import { Button } from "@/components/ui/Button";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import {
-  CLIENT_IMPORT_RECEIPT_STATUS,
   type GoogleClientImportReceipt,
   googleSetupError
 } from "@/features/settings/lib/googleSetup";
@@ -26,9 +25,8 @@ export function GoogleClientSetup({
     await run(
       async () => {
         const receipt: GoogleClientImportReceipt = await googleBridge().importClient();
-        if (receipt.status === CLIENT_IMPORT_RECEIPT_STATUS.failed)
-          fail(googleSetupError(receipt.reason));
-        if (receipt.status === CLIENT_IMPORT_RECEIPT_STATUS.configured) await onConfigured();
+        if (receipt.status === "failed") fail(googleSetupError(receipt.reason));
+        if (receipt.status === "configured") await onConfigured();
       },
       (error) =>
         `Google setup couldn’t finish. ${reportActionFailure("import Google client", error)}`

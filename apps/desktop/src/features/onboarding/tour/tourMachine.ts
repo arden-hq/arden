@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { type TourRequest, TOUR_REQUEST } from "@/actions/tour";
 
 export type TourAnchor =
@@ -118,8 +117,6 @@ export type TourState =
   | { readonly kind: "closed" }
   | { readonly kind: "open"; readonly stops: readonly TourStop[]; readonly index: number };
 
-export const TOUR_STATE_KIND: ValueTable<TourState["kind"]> = { open: "open", closed: "closed" };
-
 export const TOUR_CLOSED: TourState = { kind: "closed" };
 
 export type TourTargets = (anchor: TourAnchor) => { readonly name: string | undefined } | undefined;
@@ -154,38 +151,29 @@ export type TourAction =
   | { readonly type: "goto_group"; readonly group: TourGroupId }
   | { readonly type: "retarget"; readonly stops: readonly TourStop[] };
 
-const TOUR_ACTION_TYPE: ValueTable<TourAction["type"]> = {
-  next: "next",
-  start: "start",
-  back: "back",
-  skip: "skip",
-  gotoGroup: "goto_group",
-  retarget: "retarget"
-};
-
 export function reduceTour(state: TourState, action: TourAction): TourState {
   switch (action.type) {
-    case TOUR_ACTION_TYPE.start:
+    case "start":
       return action.stops.length === 0
         ? TOUR_CLOSED
         : { kind: "open", stops: action.stops, index: 0 };
-    case TOUR_ACTION_TYPE.skip:
+    case "skip":
       return TOUR_CLOSED;
-    case TOUR_ACTION_TYPE.next:
-      if (state.kind === TOUR_STATE_KIND.closed) return state;
+    case "next":
+      if (state.kind === "closed") return state;
       return state.index + 1 >= state.stops.length
         ? TOUR_CLOSED
         : { ...state, index: state.index + 1 };
-    case TOUR_ACTION_TYPE.back:
-      if (state.kind === TOUR_STATE_KIND.closed || state.index === 0) return state;
+    case "back":
+      if (state.kind === "closed" || state.index === 0) return state;
       return { ...state, index: state.index - 1 };
-    case TOUR_ACTION_TYPE.gotoGroup: {
-      if (state.kind === TOUR_STATE_KIND.closed) return state;
+    case "goto_group": {
+      if (state.kind === "closed") return state;
       const index = state.stops.findIndex((s) => s.group === action.group);
       return index < 0 ? state : { ...state, index };
     }
-    case TOUR_ACTION_TYPE.retarget: {
-      if (state.kind === TOUR_STATE_KIND.closed) return state;
+    case "retarget": {
+      if (state.kind === "closed") return state;
       if (action.stops.length === 0) return TOUR_CLOSED;
       const current = state.stops[state.index]?.key;
       const same = action.stops.findIndex((s) => s.key === current);

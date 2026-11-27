@@ -4,15 +4,9 @@ import { markConversationRead } from "@/actions/read-state";
 import { useStore } from "@/stores";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { DOCUMENT_VISIBILITY_STATE } from "@/lib/desktop/bridgeValues";
 
 function markIfVisible(sessionId: string | null): void {
-  if (
-    !sessionId ||
-    document.visibilityState !== DOCUMENT_VISIBILITY_STATE.visible ||
-    !document.hasFocus()
-  )
-    return;
+  if (!sessionId || document.visibilityState !== "visible" || !document.hasFocus()) return;
   void markConversationRead(sessionId).catch(() => undefined);
 }
 

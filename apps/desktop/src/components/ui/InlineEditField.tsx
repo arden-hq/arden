@@ -2,7 +2,6 @@ import { afterFrames } from "@/lib/dom/schedule";
 import { useAfterFrames } from "@/lib/react/useFrames";
 import { useRef, useState } from "react";
 import { isImeKey } from "@/lib/dom/keyboard";
-import { KEY } from "@/lib/dom/keys";
 
 export function InlineEditField({
   id,
@@ -71,12 +70,12 @@ export function InlineEditField({
       onBlur={() => settle(onCommit)}
       onKeyDown={(event) => {
         if (isImeKey(event)) return;
-        if (event.key === KEY.enter) {
+        if (event.key === "Enter") {
           event.preventDefault();
           settle(onCommit);
           event.currentTarget.blur();
           handBack();
-        } else if (event.key === KEY.escape) {
+        } else if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
           settled.current = true;

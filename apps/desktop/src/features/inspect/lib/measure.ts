@@ -1,4 +1,3 @@
-import { CSS_POSITION } from "@/lib/dom/cssValues";
 interface BoxSides {
   top: number;
   right: number;
@@ -12,8 +11,7 @@ interface GapStrip {
   rect: DOMRect;
 }
 
-export const GAP_STRIP_AXIS = { row: "row", column: "column" } as const;
-type GapStripAxis = (typeof GAP_STRIP_AXIS)[keyof typeof GAP_STRIP_AXIS];
+type GapStripAxis = "row" | "column";
 
 export interface ElementMetrics {
   rect: DOMRect;
@@ -49,8 +47,8 @@ function computeGapStrips(el: Element, display: string): GapStrip[] {
     const cs = getComputedStyle(child);
     if (
       child.hasAttribute("data-inspect-ui") ||
-      cs.position === CSS_POSITION.absolute ||
-      cs.position === CSS_POSITION.fixed
+      cs.position === "absolute" ||
+      cs.position === "fixed"
     )
       return [];
     const rect = child.getBoundingClientRect();

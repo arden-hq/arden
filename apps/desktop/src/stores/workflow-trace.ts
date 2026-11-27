@@ -18,14 +18,6 @@ import {
   CODE_MODE_TRACE_AGENT_STATUS
 } from "@/stores/code-mode";
 
-const AGENT_EXECUTION_STATUS: {
-  readonly invalidOutput: "invalid_output";
-  readonly unavailable: "unavailable";
-} = {
-  invalidOutput: "invalid_output",
-  unavailable: "unavailable"
-};
-
 export interface PeekWorkflowRun {
   itemId: string;
   title: string | null;
@@ -145,7 +137,7 @@ function settledAgents(
           ...agent,
           ...(agent.status === CODE_MODE_TRACE_AGENT_STATUS.running &&
           !isLiveWorkflowRun({ status })
-            ? { executionStatus: AGENT_EXECUTION_STATUS.unavailable }
+            ? { executionStatus: "unavailable" }
             : {})
         }
       ];
@@ -168,9 +160,9 @@ function settledAgents(
           ? { runId: attemptRun(selected)?.run_id ?? "" }
           : {}),
         executionStatus:
-          agent.executionStatus === AGENT_EXECUTION_STATUS.invalidOutput
-            ? AGENT_EXECUTION_STATUS.invalidOutput
-            : ((selected && attemptRun(selected)?.status) ?? AGENT_EXECUTION_STATUS.unavailable),
+          agent.executionStatus === "invalid_output"
+            ? "invalid_output"
+            : ((selected && attemptRun(selected)?.status) ?? "unavailable"),
         status: agent.status === CODE_MODE_TRACE_AGENT_STATUS.failed ? "failed" : childStatus
       }
     ];
@@ -189,8 +181,7 @@ function settledAgents(
       sessionRef: session.session_ref,
       runId: (selected && attemptRun(selected)?.run_id) ?? null,
       reusedToolCallId: null,
-      executionStatus:
-        (selected && attemptRun(selected)?.status) ?? AGENT_EXECUTION_STATUS.unavailable
+      executionStatus: (selected && attemptRun(selected)?.status) ?? "unavailable"
     });
   }
   return agents;

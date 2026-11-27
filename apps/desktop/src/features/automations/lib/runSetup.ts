@@ -2,19 +2,11 @@ import type { AutomationHistory, AutomationOldCondition } from "@arden-hq/protoc
 import {
   hasOldCondition,
   triggerHeadline,
-  type Schedule,
-  SCHEDULE_KIND
+  type Schedule
 } from "@/domain/automation/triggerSchedule";
 import { compactCount, quoted } from "@arden-hq/std/count";
-import { AUTOMATION_HISTORY } from "@/lib/protocolValues/automations";
 
-export const RUN_SETUP_GROUP = {
-  when: "when",
-  where: "where",
-  how: "how",
-  limits: "limits"
-} as const;
-export type RunSetupGroup = (typeof RUN_SETUP_GROUP)[keyof typeof RUN_SETUP_GROUP];
+export type RunSetupGroup = "when" | "where" | "how" | "limits";
 
 export interface SummaryPart {
   readonly text: string;
@@ -32,7 +24,7 @@ export function whereSummary({
 }): SummaryPart[] {
   return [
     { text: chat, set: !ownChat },
-    history === AUTOMATION_HISTORY.fresh
+    history === "fresh"
       ? { text: "Starts fresh", set: false }
       : { text: "Reads the chat", set: true }
   ];
@@ -75,7 +67,7 @@ export function whenOpenNote(triggerCount: number): string | undefined {
 }
 
 export function triggerRowValue(row: Schedule, old: AutomationOldCondition | undefined): string {
-  if (row.kind !== SCHEDULE_KIND.event) return triggerHeadline(row);
+  if (row.kind !== "event") return triggerHeadline(row);
   const sentence = row.runOnlyIf.trim();
   const parts = [
     ...(sentence === "" ? [] : [quoted(sentence)]),
@@ -93,7 +85,7 @@ export const ALL_CLOSED: RunSetupOpen = { group: undefined, trigger: undefined }
 
 export function toggleGroup(state: RunSetupOpen, group: RunSetupGroup): RunSetupOpen {
   if (state.group === group) return ALL_CLOSED;
-  return { group, trigger: group === RUN_SETUP_GROUP.when ? 0 : undefined };
+  return { group, trigger: group === "when" ? 0 : undefined };
 }
 
 export function toggleTrigger(state: RunSetupOpen, index: number): RunSetupOpen {

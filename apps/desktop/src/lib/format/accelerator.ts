@@ -1,4 +1,3 @@
-import { KEY } from "@/lib/dom/keys";
 const KEY_NAME_FOR_EVENT_KEY: Record<string, string> = {
   " ": "Space",
   Spacebar: "Space",
@@ -21,7 +20,7 @@ const KEY_NAME_FOR_EVENT_KEY: Record<string, string> = {
 
 export function eventToAccelerator(event: KeyboardEvent): string | null {
   const k = event.key;
-  if (k === KEY.control || k === KEY.meta || k === KEY.alt || k === KEY.shift) return null;
+  if (k === "Control" || k === "Meta" || k === "Alt" || k === "Shift") return null;
 
   const mods: string[] = [];
   if (event.metaKey) mods.push("CommandOrControl");

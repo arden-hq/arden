@@ -3,13 +3,11 @@ import type { ServiceMigration } from "@/lib/desktop/serviceLifecycle";
 import {
   RESTART_ATTEMPTS,
   type ServiceFailure,
-  type ServiceFailureReason,
-  SERVICE_FAILURE_REASON
+  type ServiceFailureReason
 } from "@/lib/desktop/serviceScreen";
 import { MONTH_LABELS } from "@/lib/format/calendarWords";
 
-export const CANT_START_ACTION = { retry: "retry", download: "download" } as const;
-type CantStartAction = (typeof CANT_START_ACTION)[keyof typeof CANT_START_ACTION];
+type CantStartAction = "retry" | "download";
 
 export interface CantStartCopy {
   readonly title: string;
@@ -30,35 +28,35 @@ export function cantStartCopy(
 ): CantStartCopy {
   const retry = { label: "Try again", action: "retry" } as const;
   switch (failure.reason) {
-    case SERVICE_FAILURE_REASON.storageFailed:
+    case "storage_failed":
       return {
         title: "Arden couldn’t open your data",
         lead: undefined,
         what: "Something in Arden’s data on this Mac stopped it from starting. Your chats and files are still there. Try again. If it keeps happening, send us a report.",
         primary: retry
       };
-    case SERVICE_FAILURE_REASON.crashed:
+    case "crashed":
       return {
         title: "Arden stopped while starting",
         lead: undefined,
         what: "It stopped three times in a row. Your data is safe. Try again, or send a report so we can see why.",
         primary: retry
       };
-    case SERVICE_FAILURE_REASON.startTimeout:
+    case "start_timeout":
       return {
         title: "Arden is taking too long to start",
         lead: undefined,
         what: "It didn’t answer within a minute. Your Mac may be busy. Try again in a moment.",
         primary: retry
       };
-    case SERVICE_FAILURE_REASON.startFailed:
+    case "start_failed":
       return {
         title: "Arden couldn’t start",
         lead: undefined,
         what: "It didn’t open. Try again. If it keeps happening, send us a report.",
         primary: retry
       };
-    case SERVICE_FAILURE_REASON.dataNewer: {
+    case "data_newer": {
       const needed = newerVersionOf(failure.detail);
       return needed === undefined
         ? {
@@ -74,14 +72,14 @@ export function cantStartCopy(
             primary: { label: `Download Arden ${needed}`, action: "download" }
           };
     }
-    case SERVICE_FAILURE_REASON.schemaConvertFailed:
+    case "schema_convert_failed":
       return {
         title: "Arden couldn’t update your data",
         lead: undefined,
         what: "The update rolled back and your data is unchanged. Try again, or send us a report and we’ll fix it.",
         primary: retry
       };
-    case SERVICE_FAILURE_REASON.incompatibleDaemon:
+    case "incompatible_daemon":
       return {
         title: "This copy of Arden is incomplete",
         lead: undefined,
@@ -92,10 +90,7 @@ export function cantStartCopy(
 }
 
 function supervisorRetries(reason: ServiceFailureReason): boolean {
-  return (
-    reason !== SERVICE_FAILURE_REASON.dataNewer &&
-    reason !== SERVICE_FAILURE_REASON.schemaConvertFailed
-  );
+  return reason !== "data_newer" && reason !== "schema_convert_failed";
 }
 
 function failureTime(at: number): string {

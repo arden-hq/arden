@@ -14,12 +14,6 @@ import {
 } from "@arden-hq/protocol/chat";
 import type { RunApproval } from "@arden-hq/protocol/runs";
 import type { ApprovalState } from "@/stores/activity-types";
-import { DECISION_ROUTE_SOURCE_KIND } from "@/lib/protocolValues/chat";
-import {
-  RUN_APPROVAL_ACTION,
-  RUN_APPROVAL_DECISION_DELIVERY,
-  RUN_APPROVAL_KIND
-} from "@/lib/protocolValues/runs";
 
 export interface ApprovalAddress {
   runId: string;
@@ -99,16 +93,10 @@ export function approvalFromRun(approval: RunApproval): ApprovalState {
     }),
     path: null,
     status: "pending",
-    source:
-      approval.decision_delivery === RUN_APPROVAL_DECISION_DELIVERY.deferred
-        ? DECISION_ROUTE_SOURCE_KIND.deferred
-        : DECISION_ROUTE_SOURCE_KIND.run,
+    source: approval.decision_delivery === "deferred" ? "deferred" : "run",
     runId: approval.run_id,
     sessionId: approval.session_id,
-    action:
-      approval.kind === RUN_APPROVAL_KIND.toolOutcome
-        ? RUN_APPROVAL_ACTION.verifyOutcome
-        : approval.action,
+    action: approval.kind === "tool_outcome" ? "verify_outcome" : approval.action,
     rulePlaces: approval.rule_places,
     canAttachFolderToSpace: approval.can_attach_folder_to_space,
     actions: approval.actions

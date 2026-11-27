@@ -1,6 +1,6 @@
 import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
 import type { InteractionSender } from "@arden-hq/protocol/chat";
-import { CHAT_ROLE, type ChatRole } from "@/domain/chat/chatRole";
+import { type ChatRole } from "@/domain/chat/chatRole";
 
 const CHAT_GROUP_WINDOW_MS = 5 * 60_000;
 const CHAT_CONTINUES_WINDOW_MS = 15 * 60_000;
@@ -59,9 +59,7 @@ export function joinsChatSurfaces(
   above: ChatGroupMark | null | undefined,
   below: ChatGroupMark | null | undefined
 ): boolean {
-  return (
-    (aboveRole === CHAT_ROLE.user) === (belowRole === CHAT_ROLE.user) && sameChatGroup(above, below)
-  );
+  return (aboveRole === "user") === (belowRole === "user") && sameChatGroup(above, below);
 }
 
 export function chatGroupAttributes(

@@ -1,5 +1,5 @@
 import type { LoadFailureKind } from "@/components/domain/LoadFailure";
-import { type PlacedProposals, PROPOSAL_PLACE_KIND } from "@/domain/chat/proposalPlacement";
+import { type PlacedProposals } from "@/domain/chat/proposalPlacement";
 import { continuedElsewhere } from "@/domain/run/answeredStretches";
 import {
   asksUnderTurn,
@@ -61,7 +61,7 @@ export function useTurnsHostingBlocks(): ReadonlySet<string> {
         : [
             ...turnsHostingBlocks(work.drawn),
             ...work.proposals.flatMap((group) =>
-              group.place.kind === PROPOSAL_PLACE_KIND.turn ? [group.place.turnKey] : []
+              group.place.kind === "turn" ? [group.place.turnKey] : []
             )
           ]
     )

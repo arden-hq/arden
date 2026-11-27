@@ -6,24 +6,15 @@ import { useStore } from "@/stores";
 import { PrimaryAction, Swap } from "@/features/onboarding/components/FirstRunParts";
 import { Text } from "@/components/layout/Text";
 import { InlineError } from "@/components/ui/InlineError";
-import { CODEX_AUTH_STATE } from "@/lib/desktop/bridgeValues";
 
-const SLOT = {
-  loading: "loading",
-  idle: "idle",
-  waiting: "waiting",
-  connected: "connected",
-  reset: "reset"
-} as const;
-type Slot = (typeof SLOT)[keyof typeof SLOT];
+type Slot = "loading" | "idle" | "waiting" | "connected" | "reset";
 
 export function ChatGptStep(): React.JSX.Element {
   const { status, busy, signIn, cancelSignIn, changeConnection } = useCodexAccount();
   const setPref = useStore((s) => s.setPref);
   const [cancelled, setCancelled] = useState(false);
   const slot = slotOf(status, busy);
-  const problem =
-    (slot === SLOT.idle || slot === SLOT.reset) && !cancelled ? status?.message : undefined;
+  const problem = (slot === "idle" || slot === "reset") && !cancelled ? status?.message : undefined;
 
   return (
     <>
@@ -33,7 +24,7 @@ export function ChatGptStep(): React.JSX.Element {
       <Text size="body" tone="muted">
         Arden runs on the models in your plan.
       </Text>
-      {slot === SLOT.connected && (
+      {slot === "connected" && (
         <Swap swapKey="connected" className="first-run__status">
           <div className="settings-setting-title">ChatGPT</div>
           <div className="settings-setting-detail">{codexHint(status)}</div>
@@ -42,9 +33,9 @@ export function ChatGptStep(): React.JSX.Element {
       {problem !== undefined && <InlineError>{problem}</InlineError>}
       <div className="first-run__foot">
         <Swap swapKey={slot} className="first-run__slot">
-          {slot === SLOT.idle && (
+          {slot === "idle" && (
             <PrimaryAction
-              disabled={status?.state === CODEX_AUTH_STATE.unavailable}
+              disabled={status?.state === "unavailable"}
               onActivate={() => {
                 setCancelled(false);
                 void signIn();
@@ -53,12 +44,12 @@ export function ChatGptStep(): React.JSX.Element {
               Sign in
             </PrimaryAction>
           )}
-          {slot === SLOT.reset && (
+          {slot === "reset" && (
             <PrimaryAction onActivate={() => void changeConnection()}>
               Clear saved login
             </PrimaryAction>
           )}
-          {slot === SLOT.waiting && (
+          {slot === "waiting" && (
             <>
               <Text size="label" tone="muted">
                 Finish signing in in your browser.
@@ -75,7 +66,7 @@ export function ChatGptStep(): React.JSX.Element {
               </Button>
             </>
           )}
-          {slot === SLOT.connected && (
+          {slot === "connected" && (
             <PrimaryAction onActivate={() => setPref("onboarding", "models")}>
               Continue
             </PrimaryAction>
@@ -88,8 +79,8 @@ export function ChatGptStep(): React.JSX.Element {
 
 function slotOf(status: CodexAuthStatus | null, busy: boolean): Slot {
   if (status === null) return "loading";
-  if (status.state === CODEX_AUTH_STATE.connected) return "connected";
-  if (status.state === CODEX_AUTH_STATE.signingIn || busy) return "waiting";
-  if (status.state === CODEX_AUTH_STATE.unavailable && status.canReset) return "reset";
+  if (status.state === "connected") return "connected";
+  if (status.state === "signing_in" || busy) return "waiting";
+  if (status.state === "unavailable" && status.canReset) return "reset";
   return "idle";
 }

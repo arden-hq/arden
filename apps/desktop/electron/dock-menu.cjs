@@ -1,7 +1,6 @@
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
 const { fieldOf } = require("./unknown.cjs");
 const { clipLine, cutText } = require("./vendor/std.cjs");
-const { MENU_ITEM_TYPE } = require("./menu-values.cjs");
 
 const path = require("node:path");
 
@@ -113,7 +112,7 @@ function createDockMenu({ dock, Menu, showMainWindow }) {
     dock.setMenu(
       Menu.buildFromTemplate(
         items.map((item) =>
-          item.type === MENU_ITEM_TYPE.separator
+          item.type === "separator"
             ? { type: "separator" }
             : { label: item.label, click: () => act(item.action) }
         )

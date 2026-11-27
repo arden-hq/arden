@@ -1,10 +1,4 @@
 import { proposalSpaceId } from "@/domain/task/proposalFacts";
-import {
-  LINK_STATE,
-  PROPOSAL_BODY,
-  PROPOSAL_SENDER,
-  PROPOSAL_SIGNAL
-} from "@/lib/protocolValues/states";
 import { nameText, type SessionName } from "@arden-hq/protocol/sessions";
 import { SOURCE_REVISION, SOURCE_TURN } from "@arden-hq/protocol/spaces/work";
 import { sessionById } from "@/stores/session-sets";
@@ -31,8 +25,7 @@ import {
   putOffProposal,
   skipProposal,
   offerTakesChoice,
-  useProposalStore,
-  PROPOSAL_START_STATE
+  useProposalStore
 } from "@/stores/proposals";
 import { usePreview } from "@/components/domain/preview/usePreview";
 import type { PreviewTarget } from "@/components/domain/preview/previewTarget";
@@ -40,8 +33,6 @@ import { useUsableSpaces } from "./proposalSpaces";
 import { keepFocusInDockCard } from "./dockFocus";
 import { SpacePill } from "./SpacePill";
 import "@/components/ui/ask.css";
-import { TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND } from "@/lib/protocolValues/proposals";
-import { SPACE_TASK_OWNER, SPACE_TASK_SOURCE_KIND } from "@/lib/protocolValues/spaces";
 
 export function ProposalRow({
   proposal,
@@ -64,7 +55,7 @@ export function ProposalRow({
     ? "Couldn’t save that. Try again."
     : proposalIssueMessage(proposal, conflict);
   const busy = !offerTakesChoice(state);
-  const runs = proposal.owner === SPACE_TASK_OWNER.worker;
+  const runs = proposal.owner === "worker";
   const verb = runs ? "Start" : "Add";
   const pending = runs ? "Starting…" : "Adding…";
   const spaces = inSpace ? [] : usable;
@@ -83,9 +74,7 @@ export function ProposalRow({
           <p className="proposal-offer__sum">
             <InlineMarkup text={proposal.capture.reason} />
           </p>
-          {proposal.signal.kind === PROPOSAL_SIGNAL.signal && (
-            <SignalLine signal={proposal.signal} />
-          )}
+          {proposal.signal.kind === "signal" && <SignalLine signal={proposal.signal} />}
         </div>
       </div>
       {(issue || failed) && (
@@ -103,7 +92,7 @@ export function ProposalRow({
               disabled={
                 !mutable ||
                 busy ||
-                startState === PROPOSAL_START_STATE.blocked ||
+                startState === "blocked" ||
                 (needsSpace && spaceId === undefined)
               }
               onClick={() => onStart(needsSpace ? spaceId : undefined)}
@@ -194,12 +183,10 @@ function SourceButton({
 
 function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) {
   const chatName = useStore((state) =>
-    record.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.chat
-      ? trimmedName(sessionById(state.sessions, record.session_id))
-      : undefined
+    record.kind === "chat" ? trimmedName(sessionById(state.sessions, record.session_id)) : undefined
   );
   switch (record.kind) {
-    case TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.chat:
+    case "chat":
       return (
         <SourceButton
           target={{ kind: "session", ref: record.session_id }}
@@ -218,14 +205,12 @@ function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) 
             })
           }
         >
-          {chatName ||
-            (record.label.kind === PROPOSAL_SENDER.named ? record.label.name : "") ||
-            "a chat"}
+          {chatName || (record.label.kind === "named" ? record.label.name : "") || "a chat"}
         </SourceButton>
       );
-    case TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.memory:
+    case "memory":
       return <MemorySourceName pageRef={record.page_ref} />;
-    case TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.task:
+    case "task":
       return (
         <SourceButton
           target={{ kind: "task", id: record.item_id }}
@@ -234,8 +219,8 @@ function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) 
           {record.label}
         </SourceButton>
       );
-    case TASK_PROPOSAL_RETIREMENT_EVIDENCE_KIND.connectionItem: {
-      if (record.link.kind !== LINK_STATE.linked) return <>{record.label}</>;
+    case "connection_item": {
+      if (record.link.kind !== "linked") return <>{record.label}</>;
       const url = record.link.url;
       return (
         <SourceButton target={undefined} onClick={() => void linksBridge().openExternal(url)}>
@@ -258,7 +243,7 @@ function SignalLine({
         <BrandMark slug={signalSourceBrand(signal.source)} label={label} size={ICON.SM} />
       </span>
       <span className="proposal-offer__signal-text">
-        {[signal.from.kind === PROPOSAL_SENDER.named ? signal.from.name : "", signal.title]
+        {[signal.from.kind === "named" ? signal.from.name : "", signal.title]
           .filter(Boolean)
           .join(", ")}
       </span>
@@ -267,7 +252,7 @@ function SignalLine({
 }
 
 function Instructions({ proposal }: { proposal: TaskProposal }) {
-  const paragraphs = (proposal.body.kind === PROPOSAL_BODY.detailed ? proposal.body.text : "")
+  const paragraphs = (proposal.body.kind === "detailed" ? proposal.body.text : "")
     .split(/\n\s*\n/)
     .filter((part) => part.trim() !== "");
   return (
@@ -314,12 +299,10 @@ function MemorySourceName({ pageRef }: { pageRef: string }) {
 
 function SourceName({ source }: { source: SpaceTaskSource }) {
   const chatName = useStore((state) =>
-    source.kind === SPACE_TASK_SOURCE_KIND.chat
-      ? trimmedName(sessionById(state.sessions, source.session_id))
-      : undefined
+    source.kind === "chat" ? trimmedName(sessionById(state.sessions, source.session_id)) : undefined
   );
   switch (source.kind) {
-    case SPACE_TASK_SOURCE_KIND.chat:
+    case "chat":
       return (
         <SourceButton
           target={{ kind: "session", ref: source.session_id }}
@@ -328,9 +311,9 @@ function SourceName({ source }: { source: SpaceTaskSource }) {
           {chatName || "a chat"}
         </SourceButton>
       );
-    case SPACE_TASK_SOURCE_KIND.memory:
+    case "memory":
       return <MemorySourceName pageRef={source.page_ref} />;
-    case SPACE_TASK_SOURCE_KIND.task:
+    case "task":
       return (
         <SourceButton
           target={{ kind: "task", id: source.item_id }}
@@ -339,9 +322,9 @@ function SourceName({ source }: { source: SpaceTaskSource }) {
           a Task
         </SourceButton>
       );
-    case SPACE_TASK_SOURCE_KIND.space:
+    case "space":
       return <>this Space</>;
-    case SPACE_TASK_SOURCE_KIND.connectionItem:
+    case "connection_item":
       return <>an item from your connections</>;
   }
 }

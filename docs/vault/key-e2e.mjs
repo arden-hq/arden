@@ -6,8 +6,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseJson, responseJson } from "../../tooling/json-edge.mjs"
 import { TOOL_NAME, SAVE_RESULT, SERVICE_STATUS } from "./check-values.mjs"
-import { CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
-import { CONTENT_ENCODING } from "../../tooling/node-values.mjs"
 
 const PROXY_AUTH_REQUIRED = "407";
 
@@ -134,7 +132,7 @@ const targets = await fetch(`http://127.0.0.1:${PORT}/json/list`)
   .catch(() => {
     throw new Error(START_THE_APP_FIRST);
   });
-const appWindowNotTestPage = targets.find((target) => target.type === CDP_TARGET_TYPE.page && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
+const appWindowNotTestPage = targets.find((target) => target.type === "page" && target.url.endsWith("/") && !target.url.startsWith("http://localhost"));
 if (!appWindowNotTestPage) throw new Error("no app page on the debugging port");
 const socket = new WebSocket(appWindowNotTestPage.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
@@ -232,7 +230,7 @@ check(
   "a listed server answering gzip is refused, and was asked for identity with its own Host",
   everythingTheModelRead.includes("answered compressed") &&
     seen.gzip.length > 0 &&
-    seen.gzip.every((entry) => entry.encoding === CONTENT_ENCODING.identity && entry.host === `localhost:${gzipPort}`),
+    seen.gzip.every((entry) => entry.encoding === "identity" && entry.host === `localhost:${gzipPort}`),
   JSON.stringify(seen.gzip.map(({ host, encoding }) => ({ host, encoding })))
 );
 

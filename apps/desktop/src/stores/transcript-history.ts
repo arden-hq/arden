@@ -41,11 +41,7 @@ import { isAgentInstruction } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
 import { turnMeta } from "@/stores/turn-meta";
 import { automationRow, userRow } from "@/stores/ui-message";
-import { TOOL_DISPLAY_TRAIL } from "@/lib/protocolValues/tools";
-import {
-  HISTORY_ASSISTANT_OUTPUT_PART_TYPE,
-  HISTORY_TOOL_CALL_EXECUTION
-} from "@/lib/protocolValues/chat";
+import { TOOL_DISPLAY_TRAIL } from "@arden-hq/protocol/tools";
 import { INTERACTION_KIND } from "@arden-hq/std/message-vocabulary";
 
 export function rebuildTranscriptFromHistory(
@@ -324,18 +320,14 @@ export function rebuildTranscriptFromHistory(
       frame = { ...frame, timestamp: stampedAt };
       apply({ type: "TOOL_CALL_ARGS", tool_call_id: call.id, execution, delta: call.arguments });
       apply({ type: "TOOL_CALL_END", tool_call_id: call.id, execution });
-      const result =
-        execution === HISTORY_TOOL_CALL_EXECUTION.runtime
-          ? (resultsById.get(call.id) ?? null)
-          : null;
+      const result = execution === "runtime" ? (resultsById.get(call.id) ?? null) : null;
       const resultEvent = historyCallResultEvent({ call, result, frame });
       if (resultEvent !== undefined) {
         apply(resultEvent);
       } else if (options.waitingToolCallIds.has(call.id)) {
         apply({ type: "TOOL_CALL_WAITING", tool_call_id: call.id, execution });
       }
-      const itemId =
-        execution === HISTORY_TOOL_CALL_EXECUTION.provider ? `provider:${call.id}` : call.id;
+      const itemId = execution === "provider" ? `provider:${call.id}` : call.id;
       if (sourceIndex !== undefined)
         callSources.set(itemId, {
           sourceIndex,
@@ -361,15 +353,11 @@ export function rebuildTranscriptFromHistory(
         const matching = toolCallsById.get(toolCall.id) ?? [];
         toolCallsById.set(toolCall.id, [...matching, toolCall]);
       }
-      const stableTextPartIndex = outputParts.findIndex(
-        (part) => part.type === HISTORY_ASSISTANT_OUTPUT_PART_TYPE.text
-      );
+      const stableTextPartIndex = outputParts.findIndex((part) => part.type === "text");
       if (import.meta.env.DEV) {
         const referenced = new Set(
           outputParts.flatMap((part) =>
-            part.type === HISTORY_ASSISTANT_OUTPUT_PART_TYPE.toolCall
-              ? [`${part.execution}:${part.tool_call_id}`]
-              : []
+            part.type === "tool_call" ? [`${part.execution}:${part.tool_call_id}`] : []
           )
         );
         for (const toolCall of msg.tool_calls) {
@@ -382,13 +370,13 @@ export function rebuildTranscriptFromHistory(
       }
       for (const [partIndex, part] of outputParts.entries()) {
         switch (part.type) {
-          case HISTORY_ASSISTANT_OUTPUT_PART_TYPE.reasoning:
+          case "reasoning":
             appendReasoning(part.text, part.source_index);
             break;
-          case HISTORY_ASSISTANT_OUTPUT_PART_TYPE.text:
+          case "text":
             appendText(part.text, partIndex === stableTextPartIndex, part.phase, part.source_index);
             break;
-          case HISTORY_ASSISTANT_OUTPUT_PART_TYPE.toolCall: {
+          case "tool_call": {
             const sameIdCalls = toolCallsById.get(part.tool_call_id) ?? [];
             const toolCall =
               toolCallsByKey.get(`${part.execution}:${part.tool_call_id}`) ??

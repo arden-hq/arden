@@ -1,8 +1,6 @@
-import { CONTENT_TYPE } from "./http-values.cjs";
 import { fieldOf } from "./unknown.cjs";
 
-const ERROR_NAME = { abortError: "AbortError", timeoutError: "TimeoutError" } as const;
-type TimeoutErrorName = (typeof ERROR_NAME)[keyof typeof ERROR_NAME];
+type TimeoutErrorName = "AbortError" | "TimeoutError";
 
 const ALLOWED_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
@@ -48,12 +46,12 @@ export function apiHeaders(
   body: string | undefined
 ): Record<string, string> {
   const headers: Record<string, string> = { "x-arden-local-capability": connection.capability };
-  if (body !== undefined) headers["Content-Type"] = CONTENT_TYPE.json;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
   return headers;
 }
 
 function isTimeoutErrorName(value: unknown): value is TimeoutErrorName {
-  return value === ERROR_NAME.abortError || value === ERROR_NAME.timeoutError;
+  return value === "AbortError" || value === "TimeoutError";
 }
 
 export function apiNetworkErrorResponse(
@@ -72,7 +70,7 @@ export function apiNetworkErrorResponse(
     ok: false,
     status: aborted ? 504 : 503,
     statusText: aborted ? "Gateway Timeout" : "Service Unavailable",
-    contentType: CONTENT_TYPE.textPlain,
+    contentType: "text/plain",
     data: null,
     text: aborted
       ? `Request timed out for ${request.method} ${request.path}`
@@ -110,7 +108,7 @@ export function serviceUnavailableResponse(
     ok: false,
     status: 503,
     statusText: "Service Unavailable",
-    contentType: CONTENT_TYPE.textPlain,
+    contentType: "text/plain",
     data: null,
     text
   };

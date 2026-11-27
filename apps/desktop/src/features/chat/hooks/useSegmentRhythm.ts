@@ -1,20 +1,11 @@
 import { UI_ROLE } from "@/stores/message-types";
 import { useMemo } from "react";
-import {
-  messageSegmentRelation,
-  type MessageSegment,
-  MESSAGE_SEGMENT_RELATION
-} from "@/domain/chat/messageSegments";
+import { messageSegmentRelation, type MessageSegment } from "@/domain/chat/messageSegments";
 import { reportSegmentOnly, reportSegmentStarts } from "@/domain/chat/reportSegments";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { ChatGapKind } from "@/features/chat/lib/chatVirtualizer";
 
-const SEGMENT_OPENING = {
-  prompt: "prompt",
-  continuation: "continuation",
-  hidden: "hidden"
-} as const;
-type SegmentOpening = (typeof SEGMENT_OPENING)[keyof typeof SEGMENT_OPENING];
+type SegmentOpening = "prompt" | "continuation" | "hidden";
 
 export type UseSegmentRhythmResult = {
   continuesListAt: (at: number) => boolean;
@@ -61,11 +52,11 @@ export function useSegmentRhythm({
         current: first,
         displayOf: (id) => transcriptDisplay.get(id)
       });
-      if (relation === MESSAGE_SEGMENT_RELATION.sameTurn) return SEGMENT_OPENING.continuation;
+      if (relation === "same-turn") return "continuation";
       if (first.turnId === null) return undefined;
       const promptShown =
         first.userId != null || transcriptDisplay.get(first.turnId)?.role === UI_ROLE.automation;
-      return promptShown ? SEGMENT_OPENING.prompt : SEGMENT_OPENING.hidden;
+      return promptShown ? "prompt" : "hidden";
     };
     const startsReportAt = (at: number) => {
       const first = runs[at]?.indexes[0];
@@ -77,8 +68,7 @@ export function useSegmentRhythm({
       if (continuesListAt(at)) return "group";
       if (startsReportAt(at)) return "block";
       const opening = openingAt(at);
-      if (opening === SEGMENT_OPENING.continuation || opening === SEGMENT_OPENING.hidden)
-        return "block";
+      if (opening === "continuation" || opening === "hidden") return "block";
       return opening === undefined ? "seam" : "turn";
     };
     return { continuesListAt, startsReportAt, gapBeforeAt };

@@ -1,4 +1,3 @@
-import { CDP_METHOD, CDP_MOUSE_EVENT } from "../../../tooling/cdp-values.mjs";
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
@@ -20,8 +19,8 @@ function createFakePage() {
     },
     sendCommand: async (method: string, params?: Record<string, unknown>) => {
       calls.push({ method, params });
-      if (method === CDP_METHOD.setFocusEmulationEnabled) return {};
-      if (method === CDP_METHOD.getTargetInfo) return { targetInfo: { targetId: "T-1" } };
+      if (method === "Emulation.setFocusEmulationEnabled") return {};
+      if (method === "Target.getTargetInfo") return { targetInfo: { targetId: "T-1" } };
       if (method === EXTRA_CDP.getFullAXTree) {
         return {
           nodes: [
@@ -51,10 +50,10 @@ function createFakePage() {
           ]
         };
       }
-      if (method === CDP_METHOD.resolveNode) {
+      if (method === "DOM.resolveNode") {
         return { object: { objectId: `obj-${String(params?.backendNodeId)}` } };
       }
-      if (method === CDP_METHOD.callFunctionOn) {
+      if (method === "Runtime.callFunctionOn") {
         const fn = String(params?.functionDeclaration ?? "");
         if (fn.includes("scrollIntoView")) {
           return { result: { value: { x: 100, y: 200, width: 80, height: 32 } } };
@@ -64,13 +63,13 @@ function createFakePage() {
         }
         return { result: { value: true } };
       }
-      if (method === CDP_METHOD.getLayoutMetrics) {
+      if (method === "Page.getLayoutMetrics") {
         return { cssVisualViewport: { clientWidth: 1000, clientHeight: 800 } };
       }
-      if (method === CDP_METHOD.captureScreenshot) {
+      if (method === "Page.captureScreenshot") {
         return { data: Buffer.from("fake-png").toString("base64") };
       }
-      if (method === CDP_METHOD.evaluate) {
+      if (method === "Runtime.evaluate") {
         return { result: { value: "complete" } };
       }
       return {};
@@ -119,15 +118,15 @@ describe("DirectCdpAdapter", () => {
     expect(pointerEvents.length).toBeGreaterThan(0);
     const pressCall = page.calls.find(
       (call) =>
-        call.method === CDP_METHOD.dispatchMouseEvent &&
-        call.params?.type === CDP_MOUSE_EVENT.mousePressed
+        call.method === "Input.dispatchMouseEvent" &&
+        call.params?.type === "mousePressed"
     );
     expect(pressCall?.params?.x).toBe(200);
     expect(pressCall?.params?.y).toBe(400);
 
     const filled = await adapter.execute("tab-1", "fill", ["@e2", "alex@example.com"]);
     expect(filled).toEqual({ success: true, data: { filled: true } });
-    expect(page.calls.some((call) => call.method === CDP_METHOD.insertText)).toBe(true);
+    expect(page.calls.some((call) => call.method === "Input.insertText")).toBe(true);
 
     const pressed = await adapter.execute("tab-1", "press", ["Control+a"]);
     expect(pressed).toEqual({ success: true, data: { pressed: "Control+a" } });

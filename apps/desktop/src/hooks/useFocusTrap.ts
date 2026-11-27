@@ -1,7 +1,6 @@
 import { useInsertionEffect, useRef, type RefObject } from "react";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
-import { KEY } from "@/lib/dom/keys";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -50,7 +49,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     "keydown",
     (e) => {
       const node = ref.current;
-      if (!node || e.key !== KEY.tab) return;
+      if (!node || e.key !== "Tab") return;
       const focusable = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
         (el) => el.offsetParent !== null
       );

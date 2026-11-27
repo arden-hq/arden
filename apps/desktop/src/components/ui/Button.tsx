@@ -19,16 +19,7 @@ import { ariaShortcut } from "@/lib/format/shortcut";
 import { Kbd } from "@/components/ui/Kbd";
 import { ICON } from "@/lib/theme/icons";
 
-const BUTTON_VARIANT = {
-  primary: "primary",
-  secondary: "secondary",
-  ghost: "ghost",
-  quiet: "quiet",
-  outline: "outline",
-  danger: "danger",
-  bare: "bare"
-} as const;
-type ButtonVariant = (typeof BUTTON_VARIANT)[keyof typeof BUTTON_VARIANT];
+type ButtonVariant = "primary" | "secondary" | "ghost" | "quiet" | "outline" | "danger" | "bare";
 type ButtonSize = "2xs" | "xs" | "sm" | "md" | "lg";
 type IconTone = "muted" | "faint" | "primary" | "secondary";
 type ButtonIcon = ArdenIcon | ReactElement;
@@ -62,19 +53,9 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   tooltipOpen?: boolean | undefined;
 }
 
-const BUTTON_PROPS_ICON_FOOTPRINT = { inline: "inline", row: "row", padded: "padded" } as const;
-type ButtonPropsIconFootprint =
-  (typeof BUTTON_PROPS_ICON_FOOTPRINT)[keyof typeof BUTTON_PROPS_ICON_FOOTPRINT];
+type ButtonPropsIconFootprint = "inline" | "row" | "padded";
 
-const BUTTON_PROPS_TEXT_ROLE = {
-  metadata: "metadata",
-  inline: "inline",
-  add: "add",
-  toolbar: "toolbar",
-  link: "link",
-  name: "name"
-} as const;
-type ButtonPropsTextRole = (typeof BUTTON_PROPS_TEXT_ROLE)[keyof typeof BUTTON_PROPS_TEXT_ROLE];
+type ButtonPropsTextRole = "metadata" | "inline" | "add" | "toolbar" | "link" | "name";
 
 const BUTTON_ICON_PX = ICON.MD;
 
@@ -119,7 +100,7 @@ export function Button({
   onClick,
   ...rest
 }: ButtonProps): React.JSX.Element {
-  const bare = variant === BUTTON_VARIANT.bare;
+  const bare = variant === "bare";
   const widthRef = useLabelWidth<HTMLButtonElement>(animateLabelWidth && !bare);
   const [cutRef, whole] = useTruncatedWithin<HTMLButtonElement>(
     typeof children === "string" ? children : ""
@@ -137,7 +118,7 @@ export function Button({
   const cut = !iconOnly && !tipped && whole !== null;
   const pressed = active || undefined;
   const content =
-    textRole === BUTTON_PROPS_TEXT_ROLE.toolbar ? (
+    textRole === "toolbar" ? (
       <span className="arden-button__toolbar-label">{children}</span>
     ) : (
       children
@@ -178,12 +159,7 @@ export function Button({
       data-tone={iconTone}
       data-shape={shape}
       data-icon-footprint={iconFootprint}
-      data-hit={
-        iconFootprint === BUTTON_PROPS_ICON_FOOTPRINT.inline ||
-        iconFootprint === BUTTON_PROPS_ICON_FOOTPRINT.row
-          ? "24"
-          : undefined
-      }
+      data-hit={iconFootprint === "inline" || iconFootprint === "row" ? "24" : undefined}
       data-danger={danger ? "true" : undefined}
       data-push={push || undefined}
       className={clsx("arden-icon-button", className)}
@@ -198,7 +174,7 @@ export function Button({
       type={type ?? "button"}
       data-text-role={textRole}
       data-variant={variant}
-      data-surface={variant === BUTTON_VARIANT.primary ? "inverse" : undefined}
+      data-surface={variant === "primary" ? "inverse" : undefined}
       data-tone={tone}
       data-size={size}
       data-active={pressed}

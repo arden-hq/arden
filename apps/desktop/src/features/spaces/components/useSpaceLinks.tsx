@@ -6,13 +6,7 @@ import { performSpaceAction, runSpaceAction } from "@/actions/spaces/effects";
 import { useRuleList } from "@/components/domain/rules/useRuleList";
 import { ShieldCheck } from "@/components/icons";
 import type { Link } from "@/components/layout/Links";
-import {
-  spaceActionTarget,
-  spaceActionsOffered,
-  SPACE_ACTION_ID,
-  SPACE_ACTION_KIND,
-  SPACE_ACTION_AVAILABILITY_STATE
-} from "@/domain/space/spaceActions";
+import { spaceActionTarget, spaceActionsOffered } from "@/domain/space/spaceActions";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import { selectSpaceKind } from "@/stores/session-space";
@@ -45,7 +39,7 @@ export function useSpaceLinks(detail: SpaceDetail, onOpenRules: () => void): Lin
         mutable,
         panels: [],
         atSpaceHome: true
-      }).find((action) => action.id === SPACE_ACTION_ID.openMemory),
+      }).find((action) => action.id === "open-memory"),
     [target, mutable]
   );
   const rules = useSpaceRules(detail.key);
@@ -53,16 +47,13 @@ export function useSpaceLinks(detail: SpaceDetail, onOpenRules: () => void): Lin
   if (rules.readFailed) count = "Couldn’t read";
   else if (rules.rules !== undefined) count = rules.rules.length || "None";
   const links: Link[] = [];
-  if (memory?.kind === SPACE_ACTION_KIND.destination)
+  if (memory?.kind === "destination")
     links.push({
       key: memory.id,
       icon: <memory.icon size={ICON.SM} aria-hidden />,
       label: memory.label,
-      disabled: memory.availability.state === SPACE_ACTION_AVAILABILITY_STATE.disabled,
-      title:
-        memory.availability.state === SPACE_ACTION_AVAILABILITY_STATE.disabled
-          ? memory.availability.reason
-          : undefined,
+      disabled: memory.availability.state === "disabled",
+      title: memory.availability.state === "disabled" ? memory.availability.reason : undefined,
       onOpen: () => runSpaceAction(memory.label, () => performSpaceAction(memory, target))
     });
   links.push({

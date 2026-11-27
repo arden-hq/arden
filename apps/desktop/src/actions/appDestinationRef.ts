@@ -1,15 +1,10 @@
 import type { AppDestination } from "@/api/navigation";
 import { type AppDestinationRef, APP_DESTINATION_REF_KIND } from "@/lib/navigation/appDestination";
-import {
-  AUTOMATION_DESTINATION,
-  MEMORY_DESTINATION,
-  SESSION_DESTINATION_TURN,
-  SETTINGS_DESTINATION_TAB,
-  type SessionDestinationTurn
-} from "@/lib/protocolValues/misc";
 import { sessionByRef } from "@/stores/session-sets";
 import { automationsRemote } from "@/stores/server-lists";
 import type { State } from "@/stores/types";
+
+type SessionDestinationTurn = Extract<AppDestination, { kind: "session" }>["turn"];
 
 export function resolveAppDestinationRefIn(
   state: State,
@@ -22,23 +17,19 @@ export function resolveAppDestinationRefIn(
       return {
         kind: "settings",
         tab:
-          reference.tab === undefined
-            ? { kind: SETTINGS_DESTINATION_TAB.general }
-            : { kind: SETTINGS_DESTINATION_TAB.tab, tab_id: reference.tab }
+          reference.tab === undefined ? { kind: "general" } : { kind: "tab", tab_id: reference.tab }
       };
     case APP_DESTINATION_REF_KIND.memory:
       return {
         kind: "memory",
         target:
-          reference.path === undefined
-            ? { kind: MEMORY_DESTINATION.index }
-            : { kind: MEMORY_DESTINATION.page, path: reference.path }
+          reference.path === undefined ? { kind: "index" } : { kind: "page", path: reference.path }
       };
     case APP_DESTINATION_REF_KIND.session: {
       const turn: SessionDestinationTurn =
         reference.turn_id === undefined
-          ? { kind: SESSION_DESTINATION_TURN.latest }
-          : { kind: SESSION_DESTINATION_TURN.turn, turn_id: reference.turn_id };
+          ? { kind: "latest" }
+          : { kind: "turn", turn_id: reference.turn_id };
       const session = sessionByRef(state.sessions, reference.session_ref);
       if (session !== undefined) return { kind: "session", session_id: session.session_id, turn };
 
@@ -51,7 +42,7 @@ export function resolveAppDestinationRefIn(
     }
     case APP_DESTINATION_REF_KIND.automation: {
       if (reference.automation_ref === undefined)
-        return { kind: "automation", target: { kind: AUTOMATION_DESTINATION.list } };
+        return { kind: "automation", target: { kind: "list" } };
       const automation = automationsRemote
         .get()
         ?.find((candidate) => candidate.automation_ref === reference.automation_ref);
@@ -59,7 +50,7 @@ export function resolveAppDestinationRefIn(
         ? undefined
         : {
             kind: "automation",
-            target: { kind: AUTOMATION_DESTINATION.automation, task_id: automation.task_id }
+            target: { kind: "automation", task_id: automation.task_id }
           };
     }
     case APP_DESTINATION_REF_KIND.task:

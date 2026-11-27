@@ -5,7 +5,6 @@ const { ipcContract, defineHandlers, mainFrameTrust } = require("./ipc-contract.
 const { withPane } = require("./image-composite.cjs");
 const { fieldOf, isOneOf, isRecord, parseJsonText, readJsonBody } = require("./unknown.cjs");
 const { isMissingFile } = require("./errno-values.cjs");
-const { CONTENT_TYPE, HTTP_METHOD } = require("./http-values.cjs");
 const {
   mergeProblemLogs,
   normalizeProblem,
@@ -242,8 +241,8 @@ function createFeedback({ directory, home, fetch: send = fetch, diagnostics }) {
       try {
         const body = JSON.stringify(entry.payload);
         const response = await send(ENDPOINT, {
-          method: HTTP_METHOD.post,
-          headers: { "Content-Type": CONTENT_TYPE.json },
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
           body,
           signal: AbortSignal.timeout(20000),
           redirect: "error"

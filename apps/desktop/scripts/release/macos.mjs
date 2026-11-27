@@ -7,7 +7,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseJson, readJsonFile } from "../../../../tooling/json-edge.mjs";
-import { PLATFORM, ARCH, RELEASE_CHANNEL } from "../../../../tooling/node-values.mjs";
 import {
   KEYCHAIN_ACCESS_GROUP,
   RELEASE_FILE_NAME,
@@ -73,7 +72,7 @@ const notaryEnv = (auth) =>
     : { APPLE_API_KEY: auth.path, APPLE_API_KEY_ID: auth.id, APPLE_API_ISSUER: auth.issuer };
 
 function macCheck(auth) {
-  if (process.platform !== PLATFORM.darwin || process.arch !== ARCH.arm64) {
+  if (process.platform !== "darwin" || process.arch !== "arm64") {
     throw new Error("The first release target is Apple Silicon; use a native arm64 Mac");
   }
   const identities = capture("security", ["find-identity", "-v", "-p", "codesigning"]);
@@ -375,7 +374,7 @@ export async function build({ ref, profile, output, tag }) {
         throw new Error(`Updater metadata does not match ${name}`);
       }
     }
-    if (channel === RELEASE_CHANNEL.latest)
+    if (channel === "latest")
       await writeFile(
         path.join(directory, "beta-mac.yml"),
         await readFile(path.join(directory, "latest-mac.yml"))

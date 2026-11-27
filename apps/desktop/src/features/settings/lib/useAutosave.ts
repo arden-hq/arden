@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { useCallback, useRef, useState } from "react";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
@@ -23,12 +22,6 @@ type AutosaveStatus =
   | { kind: "loading" }
   | { kind: "unavailable"; error: string }
   | { kind: "ready" };
-
-export const AUTOSAVE_STATUS_KIND: ValueTable<AutosaveStatus["kind"]> = {
-  unavailable: "unavailable",
-  ready: "ready",
-  loading: "loading"
-};
 
 const LOADING: AutosaveStatus = { kind: "loading" };
 

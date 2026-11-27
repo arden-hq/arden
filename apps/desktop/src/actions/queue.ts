@@ -128,13 +128,11 @@ export async function fetchQueuedMessages(sessionId: string): Promise<void> {
   );
 }
 
-export const QUEUE_VERDICT = { restore: "restore", stale: "stale", full: "full" } as const;
-
 export function queueRestoreVerdict(input: {
   sameSession: boolean;
   alreadyQueued: boolean;
   queueLength: number;
-}): (typeof QUEUE_VERDICT)[keyof typeof QUEUE_VERDICT] {
-  if (!input.sameSession || input.alreadyQueued) return QUEUE_VERDICT.stale;
-  return input.queueLength >= QUEUE_CAP ? QUEUE_VERDICT.full : QUEUE_VERDICT.restore;
+}): "restore" | "stale" | "full" {
+  if (!input.sameSession || input.alreadyQueued) return "stale";
+  return input.queueLength >= QUEUE_CAP ? "full" : "restore";
 }

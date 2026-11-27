@@ -1,6 +1,5 @@
 import { toolResultMissText } from "@arden-hq/answer-ui/tool-result";
 import { getToolResultValueApi } from "@/api/chat";
-import { TOOL_RESULT_VALUE_STATUS } from "@/lib/protocolValues/chat";
 
 const MAX_CACHED_READS = 500;
 const readCache = new Map<string, Promise<unknown>>();
@@ -24,7 +23,7 @@ export function toolResultProvider(
       const cached = readCache.get(key);
       if (cached !== undefined) return cached;
       const pending = getToolResultValueApi({ sessionId, toolCallId: call, path }).then((read) => {
-        if (read.status === TOOL_RESULT_VALUE_STATUS.value) return read.value;
+        if (read.status === "value") return read.value;
         throw new Error(`${call}: ${toolResultMissText(read.reason)}`);
       });
       rememberRead(key, pending);

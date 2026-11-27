@@ -13,7 +13,6 @@ import { cubicBezierCss, EASE_SNAP, EASE_OUT, MOTION } from "@/lib/motion/tokens
 import { ICON } from "@/lib/theme/icons";
 import { reduceMotion } from "@/lib/motion/reduceMotion";
 import { useAfterLayout } from "@/lib/react/observeLayout";
-import { CSS_BOX_SHADOW } from "@/lib/dom/cssValues";
 
 function automationsStatus(automations: readonly Automation[] | null): {
   text: string;
@@ -50,8 +49,7 @@ const boxOf = (element: HTMLElement): Box => {
     marginBottom: style.marginBottom,
     borderRadius: style.borderRadius,
     backgroundColor: style.backgroundColor,
-    boxShadow:
-      style.boxShadow === CSS_BOX_SHADOW.none ? "inset 0 0 0 1px transparent" : style.boxShadow
+    boxShadow: style.boxShadow === "none" ? "inset 0 0 0 1px transparent" : style.boxShadow
   };
 };
 const canAnimate = (element: HTMLElement) =>

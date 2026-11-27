@@ -3,11 +3,9 @@ import type { EntityReference } from "@/lib/navigation/entityReferences";
 
 const REF_DRAG_TYPE = "application/x-arden-ref";
 
-export const DRAG_PAYLOAD_KIND = { chat: "chat", ref: "ref" } as const;
-
 export type DragPayload =
-  | { readonly kind: typeof DRAG_PAYLOAD_KIND.chat; readonly session_id: string }
-  | ({ readonly kind: typeof DRAG_PAYLOAD_KIND.ref } & Pick<EntityReference, "label" | "href">);
+  | { readonly kind: "chat"; readonly session_id: string }
+  | ({ readonly kind: "ref" } & Pick<EntityReference, "label" | "href">);
 
 export function setDragPayload(
   dataTransfer: DataTransfer,
@@ -34,9 +32,9 @@ export function readDragPayload(dataTransfer: DataTransfer): DragPayload[] {
     (item): item is DragPayload =>
       typeof item === "object" &&
       item !== null &&
-      ((item as DragPayload).kind === DRAG_PAYLOAD_KIND.chat
+      ((item as DragPayload).kind === "chat"
         ? typeof (item as { session_id?: unknown }).session_id === "string"
-        : (item as DragPayload).kind === DRAG_PAYLOAD_KIND.ref &&
+        : (item as DragPayload).kind === "ref" &&
           typeof (item as { label?: unknown }).label === "string" &&
           typeof (item as { href?: unknown }).href === "string")
   );

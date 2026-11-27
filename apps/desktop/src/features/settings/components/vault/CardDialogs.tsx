@@ -22,8 +22,7 @@ import {
   cardForm,
   readCardForm
 } from "@/domain/vault/vaultCards";
-import { CARD_FIELD } from "@/lib/protocolValues/std-vault-card";
-import { VAULT_SAVE_ANSWER, type VaultSaveAnswer } from "@/lib/desktop/bridgeValues";
+import type { VaultSaveAnswer } from "@/lib/desktop/bridge";
 
 interface DialogProps {
   open: boolean;
@@ -51,7 +50,7 @@ export function CardDialog({
   const title = saved === undefined ? "Add a card" : cardTitle(saved);
   const edit = (field: CardField, value: string) => {
     saving.reset();
-    if (field === CARD_FIELD.number) setExists(false);
+    if (field === "number") setExists(false);
     setForm({ ...form, [field]: value });
   };
 
@@ -75,7 +74,7 @@ export function CardDialog({
             });
     });
     if (!done) return;
-    if (answer.value === VAULT_SAVE_ANSWER.exists) {
+    if (answer.value === "exists") {
       setExists(true);
       return;
     }
@@ -107,7 +106,7 @@ export function CardDialog({
       spellCheck={false}
       autoComplete="off"
       value={form[name]}
-      error={name === CARD_FIELD.number && exists ? CARD_EXISTS : shownError(left, read, name)}
+      error={name === "number" && exists ? CARD_EXISTS : shownError(left, read, name)}
       onBlur={() => setLeft(new Set([...left, name]))}
       onChange={(event) => edit(name, event.currentTarget.value)}
       {...extra}

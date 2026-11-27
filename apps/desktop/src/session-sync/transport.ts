@@ -1,15 +1,7 @@
-import type { ValueTable } from "@/lib/valueTable";
-import { SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE } from "@/session-sync/runtimeTypes";
-import {
-  type DesktopStreamFailure,
-  DESKTOP_STREAM_FAILURE_KIND
-} from "@/lib/desktop/serviceLifecycle";
+import { type DesktopStreamFailure } from "@/lib/desktop/serviceLifecycle";
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
-import {
-  decodeSessionSyncProtocolFrame,
-  SESSION_SYNC_PROTOCOL_RESULT_KIND
-} from "@/session-sync/protocol";
+import { decodeSessionSyncProtocolFrame } from "@/session-sync/protocol";
 import { measurePhase } from "@/lib/dom/mainThreadPerformance";
 import {
   beginChatOpenAttempt,
@@ -57,12 +49,6 @@ type ConnectionState =
     }
   | { readonly kind: "connected"; readonly connectionId: string }
   | { readonly kind: "closed" };
-
-const CONNECTION_STATE_KIND: ValueTable<ConnectionState["kind"]> = {
-  closed: "closed",
-  connecting: "connecting",
-  connected: "connected"
-};
 
 export function createDesktopSessionSyncTransport({
   events,
@@ -137,12 +123,11 @@ function openDesktopSessionSyncConnection({
   const recordingEpoch = chatOpenRecordingEpoch();
   const requestId =
     attemptId !== undefined && recordingEpoch !== undefined ? crypto.randomUUID() : undefined;
-  const isClosed = (): boolean => state.kind === CONNECTION_STATE_KIND.closed;
+  const isClosed = (): boolean => state.kind === "closed";
 
   const close = (): Promise<void> => {
-    if (state.kind === CONNECTION_STATE_KIND.closed) return closing ?? Promise.resolve();
-    const connectionId =
-      state.kind === CONNECTION_STATE_KIND.connected ? state.connectionId : undefined;
+    if (state.kind === "closed") return closing ?? Promise.resolve();
+    const connectionId = state.kind === "connected" ? state.connectionId : undefined;
     state = { kind: "closed" };
     removeListener();
     if (connectionId !== undefined) closing = disconnect(connectionId);
@@ -152,7 +137,7 @@ function openDesktopSessionSyncConnection({
   };
   const connection = { close } satisfies DesktopSessionSyncConnection;
   const terminate = (failure: SessionSyncTransportFailure): void => {
-    if (state.kind === CONNECTION_STATE_KIND.closed) return;
+    if (state.kind === "closed") return;
     if (attemptId !== undefined)
       markChatOpen({ sessionId: options.sessionId, phase: "stream_failed", attemptId });
     void close();
@@ -161,11 +146,7 @@ function openDesktopSessionSyncConnection({
   const applyPayload = (payload: DesktopSessionSyncPayload): void =>
     measurePhase("sync:payload", () => applyPayloadNow(payload));
   const applyPayloadNow = (payload: DesktopSessionSyncPayload): void => {
-    if (
-      state.kind !== CONNECTION_STATE_KIND.connected ||
-      payload.connectionId !== state.connectionId
-    )
-      return;
+    if (state.kind !== "connected" || payload.connectionId !== state.connectionId) return;
     if (payload.connected === true && attemptId !== undefined)
       markChatOpen({
         sessionId: options.sessionId,
@@ -202,14 +183,8 @@ function openDesktopSessionSyncConnection({
         return;
       }
       try {
-        const frame =
-          decoded.kind === SESSION_SYNC_PROTOCOL_RESULT_KIND.frame
-            ? decoded.frame
-            : ({ type: "activity" } as const);
-        if (
-          frame.type === SESSION_SYNC_RUNTIME_TRANSITION_FRAME_TYPE.snapshot &&
-          attemptId !== undefined
-        )
+        const frame = decoded.kind === "frame" ? decoded.frame : ({ type: "activity" } as const);
+        if (frame.type === "snapshot" && attemptId !== undefined)
           markChatOpen({ sessionId: options.sessionId, phase: "snapshot_received", attemptId });
         measurePhase("sync:frame", () => options.onFrame(frame));
       } catch (cause) {
@@ -227,11 +202,11 @@ function openDesktopSessionSyncConnection({
       const failure = payload.failure;
       onError(new Error(failure.message));
       switch (failure.kind) {
-        case DESKTOP_STREAM_FAILURE_KIND.protocol:
+        case "protocol":
           void close();
           options.onFrame({ type: "protocol_error", message: failure.message });
           return;
-        case DESKTOP_STREAM_FAILURE_KIND.http:
+        case "http":
           if (!failure.retryable) {
             void close();
             options.onFrame({
@@ -241,7 +216,7 @@ function openDesktopSessionSyncConnection({
             return;
           }
           break;
-        case DESKTOP_STREAM_FAILURE_KIND.transport:
+        case "transport":
           break;
       }
       terminate(transportFailure("error", failure.message));
@@ -255,7 +230,7 @@ function openDesktopSessionSyncConnection({
   };
 
   const start = (): void => {
-    if (state.kind === CONNECTION_STATE_KIND.closed) return;
+    if (state.kind === "closed") return;
     if (attemptId !== undefined)
       markChatOpen({
         sessionId: options.sessionId,
@@ -265,8 +240,8 @@ function openDesktopSessionSyncConnection({
       });
     try {
       removeListener = events.onData((payload) => {
-        if (state.kind === CONNECTION_STATE_KIND.closed) return;
-        if (state.kind === CONNECTION_STATE_KIND.connecting) {
+        if (state.kind === "closed") return;
+        if (state.kind === "connecting") {
           state = { ...state, buffered: [...state.buffered, payload] };
           return;
         }
@@ -282,15 +257,15 @@ function openDesktopSessionSyncConnection({
     void connecting.then(
       (connectionId) => {
         if (typeof connectionId !== "string" || connectionId.length === 0) {
-          if (state.kind !== CONNECTION_STATE_KIND.closed) {
+          if (state.kind !== "closed") {
             const error = new Error("Session resume returned no connection ID");
             onError(error);
             terminate(transportFailure("error", error.message));
           }
           return;
         }
-        if (state.kind === CONNECTION_STATE_KIND.closed) return;
-        if (state.kind !== CONNECTION_STATE_KIND.connecting) return;
+        if (state.kind === "closed") return;
+        if (state.kind !== "connecting") return;
         const buffered = state.buffered;
         state = { kind: "connected", connectionId };
         for (const payload of buffered) {
@@ -299,7 +274,7 @@ function openDesktopSessionSyncConnection({
         }
       },
       (cause) => {
-        if (state.kind === CONNECTION_STATE_KIND.closed) return;
+        if (state.kind === "closed") return;
         const error = toError(cause);
         onError(error);
         terminate(transportFailure("error", error.message));

@@ -24,7 +24,6 @@ import { Line } from "./Line";
 import { SurfaceKindContext, useSurfaceKind, type SurfaceKind } from "./surfaceKindContext";
 import { CORNER } from "./corners";
 import { stackAttributes, type StackLayout } from "./stackAttributes";
-import { SURFACE_KIND } from "@/components/layout/surfaceKindContext";
 
 const STACK_ELEMENT = { div: "div", form: "form", li: "li", ul: "ul" } as const;
 
@@ -103,7 +102,7 @@ export function SurfaceHead({
           <Button
             iconOnly
             ref={closeRef}
-            data-peek-close={kind === SURFACE_KIND.peek ? "" : undefined}
+            data-peek-close={kind === "peek" ? "" : undefined}
             aria-label={closeLabel}
             title={closeLabel}
             onClick={onClose}
@@ -226,7 +225,7 @@ export function SurfaceBody(
       "scroll-thin",
       (kind === SURFACE_BODY_KIND.peek ||
         kind === SURFACE_BODY_KIND.reading ||
-        surfaceKind === SURFACE_KIND.page) &&
+        surfaceKind === "page") &&
         CONTENT_LINE
     ),
     "data-body": kind,
@@ -288,7 +287,7 @@ export function Section({
   children: ReactNode;
 }): React.JSX.Element {
   const labelId = useId();
-  const level = use(SurfaceKindContext) === SURFACE_KIND.page ? 2 : 3;
+  const level = use(SurfaceKindContext) === "page" ? 2 : 3;
   const [ownOpen, setOwnOpen] = useState(fold === true || fold?.defaultOpen !== false);
   const shownMeta = present(meta) ? <span className="layout-section__meta">{meta}</span> : null;
   const lineEnd = sectionEnd(end, shownMeta, fold !== undefined);

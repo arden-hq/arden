@@ -18,7 +18,7 @@ import {
   type SessionDocumentSelection
 } from "@/session-sync/documentTypes";
 import { selectSessionDocument } from "@/session-sync/document";
-import { type SessionDocument, SESSION_RUN_STATE_KIND } from "@/session-sync/stateMachineTypes";
+import { type SessionDocument } from "@/session-sync/stateMachineTypes";
 import { projectBoundedHistoryItems } from "@/stores/history-response";
 import { endActivity, endTurn, turnErrorRow } from "@/stores/transcript-projection-helpers";
 import { createTranscriptTarget } from "@/stores/transcript-target";
@@ -28,9 +28,8 @@ import {
   createInitialTranscriptProjectionState,
   type TranscriptProjectionState
 } from "@/stores/transcript-projection-types";
-import { ANSWER_RETRY_STATE, holdsLiveEvent } from "@/session-sync/answerRetry";
+import { holdsLiveEvent } from "@/session-sync/answerRetry";
 import { turnMeta } from "@/stores/turn-meta";
-import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 
 export interface SessionUiProjection {
   readonly selection: SessionDocumentSelection;
@@ -105,10 +104,8 @@ function buildSessionSelectionUi(
   selection: SessionDocumentSelection,
   options: { readonly messages?: ReadonlyArray<HistoryMessage> } = {}
 ): { readonly projection: SessionUiProjection; readonly cursor: SessionUiCursor } {
-  const activeRunId =
-    selection.run.kind === SESSION_RUN_STATE_KIND.running ? selection.run.runId : null;
-  const activeTurnId =
-    selection.run.kind === SESSION_RUN_STATE_KIND.running ? selection.run.turnId : null;
+  const activeRunId = selection.run.kind === "running" ? selection.run.runId : null;
+  const activeTurnId = selection.run.kind === "running" ? selection.run.turnId : null;
   const snapshotRun =
     selection.history.runtime.active_run.kind === RUNTIME_RUN.active
       ? selection.history.runtime.active_run.run
@@ -126,10 +123,7 @@ function buildSessionSelectionUi(
     event.run_id === draft.target.currentRunId &&
     (draft.target.currentTurnId === null || event.turn_id === draft.target.currentTurnId);
   const projectEvent = (event: FramedChatProjectionEvent, replay: boolean): void => {
-    if (
-      event.type === SERVER_EVENT_TYPE.RUN_STARTED ||
-      (isRunTerminalEvent(event) && isCurrentTerminal(event))
-    ) {
+    if (event.type === "RUN_STARTED" || (isRunTerminalEvent(event) && isCurrentTerminal(event))) {
       state = { ...state, activeAssistantMessageId: null };
     }
     state = applyTranscriptOutput(
@@ -162,15 +156,15 @@ function buildSessionSelectionUi(
   const preRetryTextIds = new Set<string>();
   for (const event of selection.events) {
     if (holdsLiveEvent(selection.answerRetry, event)) continue;
-    if (event.type === SERVER_EVENT_TYPE.RUN_STARTED) draft.target.currentRunId = event.run_id;
+    if (event.type === "RUN_STARTED") draft.target.currentRunId = event.run_id;
     const closesRun = isRunTerminalEvent(event) && isCurrentTerminal(event);
     applySemanticRowEvent(draft, event, true, closesRun);
     projectEvent(event, true);
     if (
-      selection.answerRetry?.state === ANSWER_RETRY_STATE.replaced &&
-      (event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_START ||
-        event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT ||
-        event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_END)
+      selection.answerRetry?.state === "replaced" &&
+      (event.type === "TEXT_MESSAGE_START" ||
+        event.type === "TEXT_MESSAGE_CONTENT" ||
+        event.type === "TEXT_MESSAGE_END")
     ) {
       if (event.seq <= selection.answerRetry.sinceSequence) {
         preRetryTextIds.add(event.message_id);
@@ -181,7 +175,7 @@ function buildSessionSelectionUi(
     if (closesRun) draft.target.currentRunId = null;
   }
 
-  if (selection.answerRetry?.state === ANSWER_RETRY_STATE.retrying) {
+  if (selection.answerRetry?.state === "retrying") {
     const sentBack = new Set(selection.answerRetry.messageIds);
     for (const message of draft.items()) {
       if (
@@ -215,7 +209,7 @@ function buildSessionSelectionUi(
         draft.source({ ...(turnId === null ? {} : { turnId }), suppressEntryMotion: false });
         applySemanticRowEvent(draft, event, false, true);
         projectEvent(event, false);
-        if (event.type === SERVER_EVENT_TYPE.RUN_STARTED) draft.target.currentRunId = event.run_id;
+        if (event.type === "RUN_STARTED") draft.target.currentRunId = event.run_id;
         if (isRunTerminalEvent(event)) draft.target.currentRunId = null;
       },
       takeChanges: draft.takeChanges
@@ -244,7 +238,7 @@ function applySemanticRowEvent(
   replay: boolean,
   closesRun: boolean
 ): void {
-  if (event.type === SERVER_EVENT_TYPE.RUN_STARTED) {
+  if (event.type === "RUN_STARTED") {
     endActivity(draft.target);
     draft.source({ turnId: event.turn_id, suppressEntryMotion: replay });
     const existing = draft.target.messages.get(event.turn_id);
@@ -318,7 +312,7 @@ function applySemanticRowEvent(
     }
   }
   if (isRunTerminalEvent(event) && !closesRun) {
-    if (event.type === SERVER_EVENT_TYPE.RUN_ERROR) {
+    if (event.type === "RUN_ERROR") {
       const currentTurnId = draft.target.currentTurnId;
       draft.source({ turnId: event.turn_id, suppressEntryMotion: replay });
       draft.target.insertMessageBefore(
@@ -333,18 +327,18 @@ function applySemanticRowEvent(
     endTurn(draft.target, { endedAt: event.timestamp ?? 0, turnId: event.turn_id });
     return;
   }
-  if (event.type === SERVER_EVENT_TYPE.RUN_ERROR) {
+  if (event.type === "RUN_ERROR") {
     endActivity(draft.target, "Called", true);
     draft.target.appendMessage(
       turnErrorRow(event.turn_id, { code: event.code ?? null, message: event.message })
     );
     endTurn(draft.target, { endedAt: event.timestamp ?? 0, turnId: event.turn_id });
   }
-  if (event.type === SERVER_EVENT_TYPE.runCancelled) {
+  if (event.type === "run_cancelled") {
     endActivity(draft.target, "Stopped");
     endTurn(draft.target, { endedAt: event.timestamp ?? 0, turnId: event.turn_id });
   }
-  if (event.type === SERVER_EVENT_TYPE.RUN_FINISHED) {
+  if (event.type === "RUN_FINISHED") {
     endActivity(draft.target);
     endTurn(draft.target, { endedAt: event.timestamp ?? 0, turnId: event.turn_id });
   }

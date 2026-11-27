@@ -4,7 +4,7 @@ import { useControlsOff } from "@/features/chat/answer-ui/blockHost";
 import type { PartProps } from "@arden-hq/answer-ui";
 import { ChoiceCard, ChoiceCardGroup } from "@/components/ui/ChoiceCard";
 import { Slider } from "@/components/ui/Slider";
-import { SLIDER_UNIT, type SliderUnit } from "@/components/ui/sliderGeometry";
+import { type SliderUnit } from "@/components/ui/sliderGeometry";
 import { SwitchControl } from "@/components/ui/SwitchControl";
 import { ListRow } from "@/components/ui/ListRow";
 import { Card } from "@/components/layout/Layout";
@@ -55,12 +55,12 @@ export const SegmentedPart: ComponentRenderer<PartProps<"Segmented">> = ({ props
 };
 
 const NAMED_UNIT: ReadonlyMap<string, SliderUnit> = new Map<string, SliderUnit>([
-  [SLIDER_UNIT.percent, SLIDER_UNIT.percent],
-  [SLIDER_UNIT.count, SLIDER_UNIT.count]
+  ["percent", "percent"],
+  ["count", "count"]
 ]);
 
 const unitOf = (unit: string | undefined): SliderUnit =>
-  !unit ? SLIDER_UNIT.count : (NAMED_UNIT.get(unit) ?? { spelled: unit });
+  !unit ? "count" : (NAMED_UNIT.get(unit) ?? { spelled: unit });
 
 export const SliderPart: ComponentRenderer<PartProps<"Slider">> = ({ props }) => {
   const field = useStateField(props.label, props.value);

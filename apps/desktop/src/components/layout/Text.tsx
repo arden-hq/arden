@@ -1,23 +1,11 @@
 import type { ReactElement, ReactNode } from "react";
 import "./text.css";
 
-const TEXT_SIZE = {
-  display: "display",
-  figure: "figure",
-  title: "title",
-  body: "body",
-  label: "label",
-  note: "note",
-  detail: "detail",
-  meta: "meta"
-} as const;
-type TextSize = (typeof TEXT_SIZE)[keyof typeof TEXT_SIZE];
+type TextSize = "display" | "figure" | "title" | "body" | "label" | "note" | "detail" | "meta";
 
-const TEXT_TONE = { ink: "ink", soft: "soft", muted: "muted", bad: "bad" } as const;
-type TextTone = (typeof TEXT_TONE)[keyof typeof TEXT_TONE];
+type TextTone = "ink" | "soft" | "muted" | "bad";
 
-const TEXT_WRAP = { balance: "balance", pretty: "pretty", clip: "clip" } as const;
-type TextWrap = (typeof TEXT_WRAP)[keyof typeof TEXT_WRAP];
+type TextWrap = "balance" | "pretty" | "clip";
 
 export function Text({
   as: Tag = "p",

@@ -6,11 +6,11 @@ import {
   type RunQuestion
 } from "@arden-hq/protocol/runs";
 import {
-  RUN_QUESTION_ANSWER_KIND,
-  RUN_QUESTION_CONTINUATION_KIND,
+  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_CONTINUATION as RUN_QUESTION_CONTINUATION_KIND,
   RUN_QUESTION_TIMER_STATUS,
-  RUN_QUESTION_WITHDRAWAL_REASON
-} from "@/lib/protocolValues/runs";
+  ANSWER_WITHDRAWAL_REASON as RUN_QUESTION_WITHDRAWAL_REASON
+} from "@arden-hq/protocol/runs";
 
 export function mergeRunQuestion(
   existing: RunQuestion | undefined,

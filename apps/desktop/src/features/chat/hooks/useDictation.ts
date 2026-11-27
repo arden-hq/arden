@@ -20,8 +20,7 @@ import {
   dictationTold,
   reduceDictation,
   type DictationClip,
-  type DictationState,
-  DICTATION_STATE_KIND
+  type DictationState
 } from "@/features/chat/lib/dictation";
 import { registerDictationHost } from "@/features/chat/lib/dictationRequest";
 import { useEventListener } from "@/lib/react/useEventListener";
@@ -31,9 +30,6 @@ import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useLatest } from "@/lib/react/useLatest";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { DICTATION_ENGINE } from "@/stores/pref-types";
-import { RECORDING_STATE } from "@/lib/desktop/bridgeValues";
-import { KEY } from "@/lib/dom/keys";
-import { DOM_EXCEPTION_NAME } from "@/lib/dom/domErrors";
 
 const PREPARING_AFTER_MS = 600;
 const TOLD_MS = 4_000;
@@ -71,7 +67,7 @@ export function useDictation(
     caret.current = caretIn(editor.current);
     try {
       const recording = await openRecording();
-      if (stateRef.current.kind !== DICTATION_STATE_KIND.starting) return recording.close();
+      if (stateRef.current.kind !== "starting") return recording.close();
       live.current = recording;
       if (useStore.getState().prefs.dictationEngine === DICTATION_ENGINE.mac)
         if (prepared.current === undefined) prepared.current = prepareSpeech();
@@ -84,7 +80,7 @@ export function useDictation(
   const stop = useCallback(async () => {
     const recording = live.current;
     const now = stateRef.current;
-    if (!recording || now.kind !== DICTATION_STATE_KIND.recording) return;
+    if (!recording || now.kind !== "recording") return;
     live.current = undefined;
     const clip = await recording.finish(performance.now() - now.startedAt);
     dispatch({ type: "stopped", clip });
@@ -92,18 +88,18 @@ export function useDictation(
 
   const press = useCallback(() => {
     switch (stateRef.current.kind) {
-      case DICTATION_STATE_KIND.idle:
-      case DICTATION_STATE_KIND.blocked:
+      case "idle":
+      case "blocked":
         void start();
         return;
-      case DICTATION_STATE_KIND.recording:
+      case "recording":
         void stop();
         return;
-      case DICTATION_STATE_KIND.failed:
+      case "failed":
         dispatch({ type: "retry" });
         return;
-      case DICTATION_STATE_KIND.starting:
-      case DICTATION_STATE_KIND.transcribing:
+      case "starting":
+      case "transcribing":
         return;
     }
   }, [start, stop, stateRef]);
@@ -113,7 +109,7 @@ export function useDictation(
     dispatch({ type: "cancel" });
   }, [release]);
 
-  const clip = state.kind === DICTATION_STATE_KIND.transcribing ? state.clip : undefined;
+  const clip = state.kind === "transcribing" ? state.clip : undefined;
   useAsyncWork(
     (signal) => {
       if (!clip) return;
@@ -164,7 +160,7 @@ export function useDictation(
     window,
     "keydown",
     (event) => {
-      if (event.key !== KEY.escape || event.isComposing) return;
+      if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
       cancel();
@@ -176,11 +172,7 @@ export function useDictation(
     if (!enabled) return;
     return registerDictationHost(() => {
       const el = editor.current;
-      if (
-        el &&
-        document.activeElement !== el &&
-        stateRef.current.kind === DICTATION_STATE_KIND.idle
-      ) {
+      if (el && document.activeElement !== el && stateRef.current.kind === "idle") {
         el.focus();
         placeCaretAtEnd(el);
       }
@@ -216,7 +208,7 @@ async function openRecording(): Promise<Recording> {
   const samples = new Float32Array(analyser.fftSize);
   recorder.start();
   const close = () => {
-    if (recorder.state !== RECORDING_STATE.inactive) recorder.stop();
+    if (recorder.state !== "inactive") recorder.stop();
     for (const track of stream.getTracks()) track.stop();
     void context.close();
   };
@@ -240,8 +232,7 @@ async function openRecording(): Promise<Recording> {
 
 function refusalOf(error: unknown) {
   return error instanceof DOMException &&
-    (error.name === DOM_EXCEPTION_NAME.notAllowedError ||
-      error.name === DOM_EXCEPTION_NAME.securityError)
+    (error.name === "NotAllowedError" || error.name === "SecurityError")
     ? ("denied" as const)
     : ("unavailable" as const);
 }

@@ -1,4 +1,3 @@
-import { CHILD_CHAT_PHASE } from "@/stores/peek-types";
 import { useStore } from "@/stores";
 import { CloseButton } from "@/components/ui/CloseButton";
 import { ComposerAttachments, ComposerFoot } from "@/components/layout/ComposerLayout";
@@ -67,18 +66,18 @@ export function AgentPeekComposer({
       )}
       <ComposerField
         layout="inline"
-        value={side?.phase === CHILD_CHAT_PHASE.sending ? "" : composerText}
+        value={side?.phase === "sending" ? "" : composerText}
         onChange={(value) => {
-          if (side?.phase === CHILD_CHAT_PHASE.editing)
+          if (side?.phase === "editing")
             useStore.getState().setChildChatDraft({ ...side, text: value });
           else if (!preparing && retry === null) setDraft(value);
         }}
         onSubmit={send}
         placeholder={childChat ? "Message side chat…" : "Steer agent…"}
         ariaLabel={childChat ? "Message side chat" : "Steer agent"}
-        busy={sending || side?.phase === CHILD_CHAT_PHASE.sending}
+        busy={sending || side?.phase === "sending"}
         autoFocus
-        submitLabel={side?.phase === CHILD_CHAT_PHASE.retry ? "Retry side chat" : "Send"}
+        submitLabel={side?.phase === "retry" ? "Retry side chat" : "Send"}
         attach={{
           disabled: preparing || retry !== null,
           label: "Attach files",

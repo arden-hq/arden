@@ -3,7 +3,7 @@ import { sessionById } from "@/stores/session-sets";
 import type { SpaceTask } from "@/api/spaces";
 import { nameText, type SessionName } from "@arden-hq/protocol/sessions";
 import { taskHistoryText } from "@/domain/task/taskHistory";
-import { type TaskStopState, TASK_STOP_STATE_PHASE } from "@/stores/tasks";
+import { type TaskStopState } from "@/stores/tasks";
 import {
   HOME_CHAT,
   RUN_REF,
@@ -23,11 +23,6 @@ import {
   RUN_QUESTION_ANSWER,
   type RunQuestion
 } from "@arden-hq/protocol/runs";
-import {
-  SPACE_TASK_COMMENT_KIND,
-  SPACE_TASK_CREATED_BY,
-  SPACE_TASK_EVENT_TYPE
-} from "@/lib/protocolValues/spaces";
 
 function dayOf(at: string): string {
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -74,13 +69,13 @@ const RUN_EVENTS = new Set([
 
 function eventVerb(type: string, echo: boolean): "Run" | "Edited" | null {
   if (RUN_EVENTS.has(type)) return "Run";
-  return type === SPACE_TASK_EVENT_TYPE.updated && !echo ? "Edited" : null;
+  return type === "updated" && !echo ? "Edited" : null;
 }
 
 // oxlint-disable-next-line arden/restricted-owner -- a question's verb on a Task, not a permission decision
 function commentVerb(kind: string): "Ask" | "Note" {
   // oxlint-disable-next-line arden/restricted-owner -- the same verb
-  return kind === SPACE_TASK_COMMENT_KIND.ask ? "Ask" : "Note";
+  return kind === "ask" ? "Ask" : "Note";
 }
 
 type TaskRun = SpaceWorkPage["runs"][number];
@@ -119,7 +114,7 @@ export function stopKindOf(item: SpaceTask): SpaceTaskStopKind | null {
 
 export function stopLabel(inFlight: boolean, stop: TaskStopState | undefined): string {
   if (inFlight) return "Stopping…";
-  if (stop?.phase === TASK_STOP_STATE_PHASE.acknowledged) return "Winding down";
+  if (stop?.phase === "acknowledged") return "Winding down";
   return stop !== undefined ? "Retry Stop" : "Stop";
 }
 
@@ -142,17 +137,12 @@ export function taskHistoryRows(
       id: "capture",
       at: item.created_at,
       verb: null,
-      text: `${item.created_by.kind === TASK_CREATOR.recorded && item.created_by.by === SPACE_TASK_CREATED_BY.user ? "You" : "Arden"} created this Task.${item.capture.reason ? ` ${item.capture.reason}` : ""}`
+      text: `${item.created_by.kind === TASK_CREATOR.recorded && item.created_by.by === "user" ? "You" : "Arden"} created this Task.${item.capture.reason ? ` ${item.capture.reason}` : ""}`
     },
     ...events
-      .filter(
-        (event) =>
-          event.event_type !== SPACE_TASK_EVENT_TYPE.created &&
-          event.event_type !== SPACE_TASK_EVENT_TYPE.scheduled
-      )
+      .filter((event) => event.event_type !== "created" && event.event_type !== "scheduled")
       .map((event) => {
-        const echo =
-          event.event_type === SPACE_TASK_EVENT_TYPE.updated && event.content.text === item.text;
+        const echo = event.event_type === "updated" && event.content.text === item.text;
         return {
           id: `event:${event.event_id}`,
           at: event.created_at,

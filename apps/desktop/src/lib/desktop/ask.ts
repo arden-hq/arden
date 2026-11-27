@@ -14,16 +14,14 @@ interface TextQuestion {
   readonly confirmLabel: string;
 }
 
-export const PENDING_ASK_KIND = { text: "text", confirm: "confirm" } as const;
-
 export type PendingAsk =
   | {
-      readonly kind: typeof PENDING_ASK_KIND.confirm;
+      readonly kind: "confirm";
       readonly question: AskQuestion;
       readonly settle: (answer: boolean) => void;
     }
   | {
-      readonly kind: typeof PENDING_ASK_KIND.text;
+      readonly kind: "text";
       readonly question: TextQuestion;
       readonly settle: (answer: string | null) => void;
     };
@@ -73,7 +71,7 @@ export function subscribeAsk(listener: () => void): () => void {
 export function answerAsk(answer: boolean | string | null): void {
   const pending = state().queue.shift();
   if (pending === undefined) return;
-  if (pending.kind === PENDING_ASK_KIND.confirm) pending.settle(answer === true);
+  if (pending.kind === "confirm") pending.settle(answer === true);
   else pending.settle(typeof answer === "string" ? answer : null);
   notify();
 }

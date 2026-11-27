@@ -1,25 +1,24 @@
 import { isRecord } from "@arden-hq/std/json";
 import { toolDataOf, type ToolResult } from "@/stores/tool-result-event";
 import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
-import { CARD_PAYMENT_REFUSAL } from "@/lib/desktop/bridgeValues";
+import { TOOL_DISPLAY_CARD } from "@arden-hq/protocol/tools";
 
 export function cardRefusalLine(refusal: CardPaymentRefusal, shopHost: string): string {
   switch (refusal) {
-    case CARD_PAYMENT_REFUSAL.cancelled:
+    case "cancelled":
       return "Touch ID didn’t confirm. Try again, or deny.";
-    case CARD_PAYMENT_REFUSAL.shop:
-    case CARD_PAYMENT_REFUSAL.tab:
+    case "shop":
+    case "tab":
       return `The tab is no longer on ${shopHost}.`;
-    case CARD_PAYMENT_REFUSAL.noCard:
+    case "no_card":
       return "This card is no longer saved.";
-    case CARD_PAYMENT_REFUSAL.amount:
+    case "amount":
       return "Arden can’t read this amount.";
-    case CARD_PAYMENT_REFUSAL.noTouchId:
+    case "no_touch_id":
       return NO_TOUCH_ID;
-    case CARD_PAYMENT_REFUSAL.noApproval:
+    case "no_approval":
       return "The payment on this tab has ended. Deny, and ask again to pay.";
-    case CARD_PAYMENT_REFUSAL.frame:
+    case "frame":
       return "The card field is no longer in this frame. Deny, and ask again.";
   }
 }

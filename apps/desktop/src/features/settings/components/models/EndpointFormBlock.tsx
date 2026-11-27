@@ -29,11 +29,8 @@ import {
   savedKeyAt,
   withEndpointService,
   type EndpointForm,
-  type EndpointService,
-  ENDPOINT_CHECK_KIND,
-  ENDPOINT_SERVICE
+  type EndpointService
 } from "@/features/settings/lib/endpointForm";
-import { MODEL_ENDPOINT_SAVE_RESULT } from "@/lib/protocolValues/model-endpoints";
 
 const SERVICE_LABEL: Record<EndpointService, string> = {
   openrouter: ENDPOINT_PRESETS.openrouter.label,
@@ -42,17 +39,17 @@ const SERVICE_LABEL: Record<EndpointService, string> = {
 
 function checkLine(form: EndpointForm, filled: boolean): CheckWords | undefined {
   switch (form.check.kind) {
-    case ENDPOINT_CHECK_KIND.checking:
+    case "checking":
       return CHECKING;
-    case ENDPOINT_CHECK_KIND.works:
+    case "works":
       return hintWords("Works. Reads text pages.");
-    case ENDPOINT_CHECK_KIND.refused:
+    case "refused":
       return KEY_REFUSED;
-    case ENDPOINT_CHECK_KIND.format:
+    case "format":
       return badWords("The answer was not in the OpenAI embeddings format.");
-    case ENDPOINT_CHECK_KIND.unreachable:
+    case "unreachable":
       return unreachableWords(hostOf(form.url));
-    case ENDPOINT_CHECK_KIND.empty:
+    case "empty":
       if (filled) return undefined;
       if (form.url === "" || form.model === "") return missingWords(["the address", "the model"]);
       return missingWords([form.header ? "the header" : "the key"]);
@@ -82,7 +79,7 @@ export function EndpointFormBlock({
     saveModelEndpointApi(kind, draft).then(
       (result) => {
         onChange({ ...form, check: checkOf(result) });
-        if (result.result === MODEL_ENDPOINT_SAVE_RESULT.saved) onSaved(result.endpoint);
+        if (result.result === "saved") onSaved(result.endpoint);
       },
       () => onChange({ ...form, check: { kind: "unreachable" } })
     );
@@ -95,7 +92,7 @@ export function EndpointFormBlock({
         value={form.service}
         onChange={(service) => onChange(withEndpointService(form, service, saved))}
       />
-      {form.service === ENDPOINT_SERVICE.custom && (
+      {form.service === "custom" && (
         <>
           <Input
             label="Address"
@@ -149,11 +146,7 @@ export function EndpointFormBlock({
         <SettingsLink onClick={() => edit({ header: !form.header })}>
           {form.header ? "Use a key" : "Use a header"}
         </SettingsLink>
-        <Button
-          size="sm"
-          disabled={!filled || form.check.kind === ENDPOINT_CHECK_KIND.checking}
-          onClick={check}
-        >
+        <Button size="sm" disabled={!filled || form.check.kind === "checking"} onClick={check}>
           Check
         </Button>
       </Stack>

@@ -1,9 +1,7 @@
-const { CONTENT_TYPE } = require("./http-values.cjs");
-
 /** @param {string} contentType @param {string} text */
 function parseApiResponseBody(contentType, text) {
   let data = null;
-  if (contentType.includes(CONTENT_TYPE.json) && text) {
+  if (contentType.includes("application/json") && text) {
     try {
       data = JSON.parse(text);
     } catch {

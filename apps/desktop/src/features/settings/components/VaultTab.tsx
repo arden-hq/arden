@@ -21,7 +21,6 @@ import { passwordKey, secretNameShown, siteLabel } from "@/features/settings/lib
 import { addressesShown } from "@/domain/vault/vaultKeys";
 import { contactSub } from "@/domain/vault/vaultContacts";
 import { SettingsDataRow, SettingsError, SettingsSkeleton } from "./SettingsPage";
-import { CHAT_MODEL_ENDPOINT_AUTH_KIND } from "@/lib/protocolValues/model-endpoints";
 import { DIALOG_MODE } from "@/features/settings/lib/dialogMode";
 import { savedEndpointOf } from "@/features/settings/lib/endpointForm";
 
@@ -174,7 +173,7 @@ const readModelServerKeys = async (): Promise<ModelServerKey[]> => {
   const search = savedEndpointOf(endpoints.search);
   const own = search === null ? [] : [{ id: search.kind, title: siteLabel(search.baseUrl) }];
   const chat = endpoints.chat
-    .filter((server) => server.auth.kind === CHAT_MODEL_ENDPOINT_AUTH_KIND.bearer)
+    .filter((server) => server.auth.kind === "bearer")
     .map((server) => ({ id: `chat:${server.id}`, title: server.group }));
   return [...chat, ...own];
 };

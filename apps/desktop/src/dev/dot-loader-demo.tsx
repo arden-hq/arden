@@ -1,5 +1,5 @@
 import { ICON } from "@/lib/theme/icons";
-import { ROOT_THEME, rootThemeIsDark } from "@/lib/theme/rootTheme";
+import { rootThemeIsDark } from "@/lib/theme/rootTheme";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/geist";
@@ -12,7 +12,7 @@ import { BlurSwap } from "@/components/ui/BlurSwap";
 import { RunDotLoader } from "@/components/ui/RunDotLoader";
 import { withCssVars } from "@/lib/dom/cssVars";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
-import { DOT_LOADER_CHROMA, type DotLoaderChroma } from "@/components/ui/DotLoaderValues";
+import type { DotLoaderChroma } from "@/components/ui/DotLoader";
 
 installBoardMotion(loadPrefs().reduceMotion);
 
@@ -28,7 +28,7 @@ const VARIANTS: readonly DotLoaderVariant[] = [
   "unread",
   "queue"
 ];
-const CHROMAS: readonly DotLoaderChroma[] = Object.values(DOT_LOADER_CHROMA);
+const CHROMAS: readonly DotLoaderChroma[] = ["none", "motion", "radial"];
 const VERBS: Record<DotLoaderVariant, string> = {
   drip: "Thinking",
   click: "Working",
@@ -45,8 +45,8 @@ const VERBS: Record<DotLoaderVariant, string> = {
 const muted: React.CSSProperties = { color: "var(--muted)" };
 
 document.documentElement.dataset.theme ??= matchMedia("(prefers-color-scheme: dark)").matches
-  ? ROOT_THEME.dark
-  : ROOT_THEME.light;
+  ? "dark"
+  : "light";
 
 function Card({
   variant,
@@ -196,7 +196,7 @@ function InUse(): React.JSX.Element {
 function Demo(): React.JSX.Element {
   const [dark, setDark] = useState(rootThemeIsDark);
   const flip = () => {
-    document.documentElement.dataset.theme = dark ? ROOT_THEME.light : ROOT_THEME.dark;
+    document.documentElement.dataset.theme = dark ? "light" : "dark";
     setDark(!dark);
   };
   return (

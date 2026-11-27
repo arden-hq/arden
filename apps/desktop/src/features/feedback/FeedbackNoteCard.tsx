@@ -8,7 +8,6 @@ import { CornerDownLeft, Trash2 } from "@/components/icons";
 import { placementOf } from "./capture";
 import type { FeedbackNote } from "./model";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
-import { KEY } from "@/lib/dom/keys";
 
 export function FeedbackNoteCard({
   note,
@@ -52,18 +51,13 @@ export function FeedbackNoteCard({
               value={note.comment}
               onChange={(event) => onChange(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === KEY.escape) {
+                if (event.key === "Escape") {
                   event.preventDefault();
                   event.stopPropagation();
                   onDone();
                   return;
                 }
-                if (
-                  event.key === KEY.enter &&
-                  !event.shiftKey &&
-                  !event.metaKey &&
-                  !event.ctrlKey
-                ) {
+                if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
                   event.preventDefault();
                   onDone();
                 }

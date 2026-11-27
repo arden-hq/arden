@@ -1,5 +1,5 @@
 import { turnAnswerId } from "@/domain/chat/turnAnswer";
-import { buildTurnPhases, TURN_PHASE_ENTRY_KIND } from "@/features/chat/lib/turnPhases";
+import { buildTurnPhases } from "@/features/chat/lib/turnPhases";
 import type { MessageSegment } from "@/domain/chat/messageSegments";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 
@@ -27,8 +27,6 @@ export function liveTurnPhase({
     ? null
     : {
         itemIds: phase.itemIds,
-        answering: phase.entries.some(
-          (entry) => entry.kind === TURN_PHASE_ENTRY_KIND.message && entry.id === answerId
-        )
+        answering: phase.entries.some((entry) => entry.kind === "message" && entry.id === answerId)
       };
 }

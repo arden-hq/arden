@@ -41,10 +41,7 @@ import {
   type SpaceActionContext,
   type SpaceActionTarget,
   type SpaceEffectAction,
-  type SpaceOfferedAction,
-  SPACE_ACTION_ID,
-  SPACE_ACTION_AVAILABILITY_STATE,
-  SPACE_ACTION_KIND
+  type SpaceOfferedAction
 } from "@/domain/space/spaceActions";
 import { archiveSpaceQuestion } from "@/domain/automation/automationFilters";
 import { askForText, confirmWithOwner } from "@/lib/desktop/ask";
@@ -63,10 +60,10 @@ export async function performSpaceAction(
 ): Promise<void> {
   const space = spaceNow(target);
   switch (action.id) {
-    case SPACE_ACTION_ID.openSpace:
+    case "open-space":
       await navigateToSpace(space.key);
       return;
-    case SPACE_ACTION_ID.openMemory: {
+    case "open-memory": {
       if (!space.page_path) await createSpaceMemoryPage(space.key);
       const recorded = getState().spaces.recordsById[space.key];
       const path = space.page_path ?? (recorded === undefined ? null : pagePathOf(recorded.page));
@@ -74,13 +71,13 @@ export async function performSpaceAction(
       await navigateToMemory(path);
       return;
     }
-    case SPACE_ACTION_ID.copyLink:
+    case "copy-link":
       await copyText(appDestinationHref({ kind: "space", space_id: space.key }));
       return;
-    case SPACE_ACTION_ID.newChat:
+    case "new-chat":
       await navigateNewChat(space.key);
       return;
-    case SPACE_ACTION_ID.archive: {
+    case "archive": {
       const state = getState();
       const question = archiveSpaceQuestion(
         automationsRemote.get() ?? [],
@@ -154,26 +151,26 @@ function spaceMenuEntry(
     id: action.id,
     label: action.label,
     tone: isDangerAction(action) ? ("danger" as const) : undefined,
-    disabled: action.availability.state === SPACE_ACTION_AVAILABILITY_STATE.disabled
+    disabled: action.availability.state === "disabled"
   };
   switch (action.kind) {
-    case SPACE_ACTION_KIND.destination:
+    case "destination":
       return {
         ...shared,
         run: () => runSpaceAction(shared.label, () => performSpaceAction(action, space))
       };
-    case SPACE_ACTION_KIND.async:
+    case "async":
       return {
         ...shared,
         shortcut: action.trailing?.keys.join(""),
         run: () => runSpaceAction(shared.label, () => performSpaceAction(action, space))
       };
-    case SPACE_ACTION_KIND.inlineEdit:
+    case "inline-edit":
       return {
         ...shared,
         run: () => runSpaceAction(shared.label, () => askToRenameSpace(space))
       };
-    case SPACE_ACTION_KIND.panel:
+    case "panel":
       return openPanel === undefined ? null : { ...shared, run: () => openPanel(action.panel) };
   }
 }

@@ -40,7 +40,6 @@ import {
   type AgentPointer,
   type BrowserTab
 } from "./browser-tab.cjs";
-import { TAB_OWNER } from "./browser-tab-values.cjs";
 import { localPage } from "./browser-url-policy.cjs";
 import { BrowserViewSync } from "./browser-view-sync.cjs";
 import type { BrowserSurface } from "./browser-views.cjs";
@@ -48,8 +47,7 @@ import { appChord, type AppChord } from "./vendor/shared.cjs";
 
 export type BrowserState = ReturnType<BrowserManager["state"]>;
 
-const TAB_COMMAND = { back: "back", forward: "forward", reload: "reload" } as const;
-type TabCommand = (typeof TAB_COMMAND)[keyof typeof TAB_COMMAND];
+type TabCommand = "back" | "forward" | "reload";
 
 function isTabCommand(value: unknown, expected: TabCommand): boolean {
   return value === expected;
@@ -388,23 +386,21 @@ export class BrowserManager {
     await this.wake(tab.id);
     const contents = tab.guest;
     if (!contents || contents.isDestroyed()) throw new Error("Browser tab is not mounted");
-    if (isTabCommand(action, TAB_COMMAND.back) && contents.canGoBack()) contents.goBack();
-    else if (isTabCommand(action, TAB_COMMAND.forward) && contents.canGoForward())
-      contents.goForward();
-    else if (isTabCommand(action, TAB_COMMAND.reload)) contents.reload();
-    else if (!isTabCommand(action, TAB_COMMAND.back) && !isTabCommand(action, TAB_COMMAND.forward))
+    if (isTabCommand(action, "back") && contents.canGoBack()) contents.goBack();
+    else if (isTabCommand(action, "forward") && contents.canGoForward()) contents.goForward();
+    else if (isTabCommand(action, "reload")) contents.reload();
+    else if (!isTabCommand(action, "back") && !isTabCommand(action, "forward"))
       throw new Error("Invalid browser command");
     return publicTab(tab);
   }
 
   setOwnership(tabRef: string, ownership: unknown): ReturnType<typeof publicTab> {
-    if (ownership !== TAB_OWNER.agent && ownership !== TAB_OWNER.user)
-      throw new Error("Invalid browser ownership");
+    if (ownership !== "agent" && ownership !== "user") throw new Error("Invalid browser ownership");
     const tab = this.requireTab(tabRef);
     if (tab.ownership === ownership) return publicTab(tab);
     tab.ownership = ownership;
     syncMenuShortcuts(tab);
-    if (ownership === TAB_OWNER.user) tab.agentPointer = null;
+    if (ownership === "user") tab.agentPointer = null;
     this.view.syncCursor();
     tab.revision += 1;
     this._emit();

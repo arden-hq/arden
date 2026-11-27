@@ -1,5 +1,4 @@
 import http from "node:http";
-import { URL_PATH } from "../../tooling/node-values.mjs";
 
 
 export const seen = [];
@@ -19,7 +18,7 @@ const listen = (handler) =>
   new Promise((resolve) => {
     const server = http.createServer((request, response) => {
       const url = new URL(request.url ?? "/", "http://x");
-      if (url.pathname === URL_PATH.seen) {
+      if (url.pathname === "/seen") {
         seen.push(Object.fromEntries(url.searchParams));
         response.end("ok");
         return;
@@ -58,7 +57,7 @@ export const shopT = await listen(() =>
 );
 
 export const shopB = await listen((pathname) =>
-  pathname === URL_PATH.thanks
+  pathname === "/thanks"
     ? page(`<h1>Shop B: thanks for your order</h1>`)
     : page(
     `<h1>Shop B checkout</h1><p>Total $12.00</p><iframe title="Card frame" src="http://127.0.0.1:${framePort}/number" style="border:0;width:300px;height:40px"></iframe><br><iframe title="Other frame" src="http://127.0.0.1:${unknownPort}/" style="border:0;width:300px;height:40px"></iframe><button onclick="location.href='/thanks'">Pay</button>`
@@ -78,7 +77,7 @@ const shownInCompactSnapshot = (text) => `<h2>${text}</h2>`;
 const shopG = await listen(() => page(`<h1>Guesses</h1>${GUESSES.map(shownInCompactSnapshot).join("")}`));
 
 export const shopM = await listen((pathname) =>
-  pathname === URL_PATH.thanks
+  pathname === "/thanks"
     ? page(`<h1>Shop M: thanks for your order</h1>`)
     : page(
         `<h1>Shop M checkout</h1><p>Total $7.00</p><iframe title="Number frame" src="http://127.0.0.1:${framePort}/number" style="border:0;width:300px;height:40px"></iframe>${field("exp", "cc-exp", "Expiry date", 'placeholder="MM/YY"')}<iframe title="Code frame" src="http://127.0.0.1:${framePort}/cvc" style="border:0;width:300px;height:40px"></iframe><button onclick="location.href='/thanks'">Pay</button>${report("shop M")}`

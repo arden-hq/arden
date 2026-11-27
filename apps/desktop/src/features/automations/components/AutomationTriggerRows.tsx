@@ -43,20 +43,14 @@ import { appEventChoices, appEventLabel, type AppEventChoice } from "@/domain/au
 import { triggerMenuGroups } from "@/domain/automation/triggerMenuGroups";
 import {
   DEFAULT_SCHEDULE,
-  SCHEDULE_KIND,
   triggerKind,
   triggerSpecFromSchedule,
   type Schedule
 } from "@/domain/automation/triggerSchedule";
 import { triggerRowValue } from "@/features/automations/lib/runSetup";
-import {
-  AUTOMATION_EVENT_DEFINITION_AUDIENCE,
-  AUTOMATION_EVENT_TYPE,
-  AUTOMATION_TRIGGER_TYPE
-} from "@/lib/protocolValues/automations";
 
 const NEW_TIME_TRIGGER: AutomationTriggerSpec = {
-  type: AUTOMATION_TRIGGER_TYPE.time,
+  type: "time",
   schedule: { kind: TRIGGER_STATE.daily, at: "09:00", days: "daily" }
 };
 
@@ -84,14 +78,14 @@ const GROUP_ICONS: Record<string, ArdenIcon> = {
 
 function kindIcon(row: Schedule): ArdenIcon {
   switch (row.kind) {
-    case SCHEDULE_KIND.at:
-    case SCHEDULE_KIND.every:
+    case "at":
+    case "every":
       return TimeSchedule;
-    case SCHEDULE_KIND.idle:
+    case "idle":
       return Hourglass;
-    case SCHEDULE_KIND.count:
+    case "count":
       return Hash;
-    case SCHEDULE_KIND.event:
+    case "event":
       return EVENT_ICONS[row.event];
   }
 }
@@ -99,8 +93,8 @@ function kindIcon(row: Schedule): ArdenIcon {
 function appEventTrigger(choice: AppEventChoice): AutomationTriggerSpec {
   return triggerSpecFromSchedule({
     ...DEFAULT_SCHEDULE,
-    kind: SCHEDULE_KIND.event,
-    event: AUTOMATION_EVENT_TYPE.mcpEvent,
+    kind: "event",
+    event: "mcp.event",
     mcpEvent: { server: choice.server, event: choice.event.name, arguments: {} }
   });
 }
@@ -112,14 +106,14 @@ function appEventTag(added: boolean, choice: AppEventChoice): string | undefined
 
 function kindLabel(row: Schedule): string {
   switch (row.kind) {
-    case SCHEDULE_KIND.at:
-    case SCHEDULE_KIND.every:
+    case "at":
+    case "every":
       return "Schedule";
-    case SCHEDULE_KIND.idle:
+    case "idle":
       return AUTOMATION_ACTIVITY_TRIGGERS.idle.name;
-    case SCHEDULE_KIND.count:
+    case "count":
       return AUTOMATION_ACTIVITY_TRIGGERS.count.name;
-    case SCHEDULE_KIND.event:
+    case "event":
       return AUTOMATION_EVENTS[row.event].name;
   }
 }
@@ -127,9 +121,9 @@ function kindLabel(row: Schedule): string {
 function eventTrigger(eventType: AutomationEventType): AutomationTriggerSpec {
   return triggerSpecFromSchedule({
     ...DEFAULT_SCHEDULE,
-    kind: SCHEDULE_KIND.event,
+    kind: "event",
     event: eventType,
-    lead: eventType === AUTOMATION_EVENT_TYPE.eventApproaching ? "15" : ""
+    lead: eventType === "event_approaching" ? "15" : ""
   });
 }
 
@@ -160,18 +154,16 @@ export function AutomationTriggerRows({
   const servers = useMcpServers();
   const appEvents = appEventChoices(servers);
   const offered = catalog.filter(
-    (entry) =>
-      AUTOMATION_EVENTS[entry.event_type].audience === AUTOMATION_EVENT_DEFINITION_AUDIENCE.user
+    (entry) => AUTOMATION_EVENTS[entry.event_type].audience === "user"
   );
   const internal = catalog.filter(
-    (entry) =>
-      AUTOMATION_EVENTS[entry.event_type].audience === AUTOMATION_EVENT_DEFINITION_AUDIENCE.internal
+    (entry) => AUTOMATION_EVENTS[entry.event_type].audience === "internal"
   );
   const [addAt, setAddAt] = useState<MenuAt | null>(null);
   const kinds = rows.map(triggerKind);
-  const eventTypes = rows.flatMap((row) => (row.kind === SCHEDULE_KIND.event ? [row.event] : []));
+  const eventTypes = rows.flatMap((row) => (row.kind === "event" ? [row.event] : []));
   const appEventsAdded = rows.flatMap((row) =>
-    row.kind === SCHEDULE_KIND.event && row.mcpEvent !== null
+    row.kind === "event" && row.mcpEvent !== null
       ? [`${row.mcpEvent.server}/${row.mcpEvent.event}`]
       : []
   );
@@ -179,9 +171,7 @@ export function AutomationTriggerRows({
     onAdd(trigger);
   };
   const { groups, flat } = triggerMenuGroups(offered.map((entry) => entry.event_type));
-  const offersAppEvents = offered.some(
-    (entry) => entry.event_type === AUTOMATION_EVENT_TYPE.mcpEvent
-  );
+  const offersAppEvents = offered.some((entry) => entry.event_type === "mcp.event");
   const appServers = offersAppEvents ? [...new Set(appEvents.map((choice) => choice.server))] : [];
   const eventItem = (eventType: AutomationEventType): MenuAction => ({
     id: eventType,
@@ -219,7 +209,7 @@ export function AutomationTriggerRows({
       label: AUTOMATION_ACTIVITY_TRIGGERS.idle.name,
       tag: kinds.includes("idle") ? "Added" : undefined,
       disabled: kinds.includes("idle"),
-      run: () => add({ type: AUTOMATION_TRIGGER_TYPE.idle, idle_minutes: 10 })
+      run: () => add({ type: "idle", idle_minutes: 10 })
     },
     {
       id: "count",
@@ -227,7 +217,7 @@ export function AutomationTriggerRows({
       label: AUTOMATION_ACTIVITY_TRIGGERS.count.label,
       tag: kinds.includes("count") ? "Added" : undefined,
       disabled: kinds.includes("count"),
-      run: () => add({ type: AUTOMATION_TRIGGER_TYPE.count, every_n: 10 })
+      run: () => add({ type: "count", every_n: 10 })
     },
     ...(flat.length > 0 || groups.length > 0 || appServers.length > 0
       ? [{ id: "events", type: "heading" as const, label: "Events" }]
@@ -307,7 +297,7 @@ export function AutomationTriggerRows({
           >
             <ScheduleEditor
               schedule={row}
-              anchor={kinds[index] === AUTOMATION_TRIGGER_TYPE.time ? anchor : undefined}
+              anchor={kinds[index] === "time" ? anchor : undefined}
               runOnlyIf={runOnlyIf ? { old } : undefined}
               onChange={(next) => onChange(index, next)}
             />

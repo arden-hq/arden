@@ -157,24 +157,23 @@ export async function resolveSessionId(sessionId: string): Promise<SessionListIt
   return session;
 }
 
-const ROSTER_SCOPE = { full: "full", parent: "parent" } as const;
-type RosterScope = (typeof ROSTER_SCOPE)[keyof typeof ROSTER_SCOPE];
+type RosterScope = "full" | "parent";
 const ROSTER_WAIT = "wait";
 
 export async function hydrateAgentRoster({
-  scope: requested = ROSTER_SCOPE.full
+  scope: requested = "full"
 }: { scope?: RosterScope } = {}): Promise<void> {
   const scope =
-    requested === ROSTER_SCOPE.parent && rosterParentId !== undefined && fullRosterReads === 0
-      ? ROSTER_SCOPE.parent
-      : ROSTER_SCOPE.full;
+    requested === "parent" && rosterParentId !== undefined && fullRosterReads === 0
+      ? "parent"
+      : "full";
   const currentSessionId = getState().currentSessionId;
-  if (scope === ROSTER_SCOPE.parent && rosterParentId === currentSessionId) return;
-  if (scope === ROSTER_SCOPE.full) fullRosterReads += 1;
+  if (scope === "parent" && rosterParentId === currentSessionId) return;
+  if (scope === "full") fullRosterReads += 1;
   try {
     await readAgentRoster(scope, currentSessionId);
   } finally {
-    if (scope === ROSTER_SCOPE.full) fullRosterReads -= 1;
+    if (scope === "full") fullRosterReads -= 1;
   }
 }
 
@@ -182,7 +181,7 @@ async function readAgentRoster(scope: RosterScope, currentSessionId: string | nu
   const generation = ++rosterGeneration;
   const collections = sessionCollectionsRequestEpoch;
   const baseRead =
-    scope === ROSTER_SCOPE.parent
+    scope === "parent"
       ? Promise.resolve(rosterBase)
       : Promise.all([
           listSessionsPageApi({ scope: "agent", limit: SESSION_FIRST_PAGE_SIZE, sort: "activity" }),
@@ -213,7 +212,7 @@ async function readAgentRoster(scope: RosterScope, currentSessionId: string | nu
       ...(current?.parent.kind === SESSION_PARENT.none || current === null
         ? []
         : [current.parent.session_id]),
-      ...(scope === ROSTER_SCOPE.full ? visitedIds : [])
+      ...(scope === "full" ? visitedIds : [])
     ])
   ].filter((id) => id !== currentSessionId);
   const [base, visited] = await Promise.all([
@@ -236,9 +235,7 @@ async function readAgentRoster(scope: RosterScope, currentSessionId: string | nu
   rosterParentId = currentSessionId;
   const roster = mergeSessionRows(
     base,
-    scope === ROSTER_SCOPE.parent
-      ? publishedRoster.filter((row) => visitedIds.has(row.session_id))
-      : [],
+    scope === "parent" ? publishedRoster.filter((row) => visitedIds.has(row.session_id)) : [],
     pinnedAgentRows,
     children,
     visited.sessions,

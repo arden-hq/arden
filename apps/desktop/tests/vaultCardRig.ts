@@ -1,4 +1,3 @@
-import { CDP_METHOD, CDP_MOUSE_EVENT } from "../../../tooling/cdp-values.mjs";
 import { errorMessage } from "@arden-hq/std/errors";
 import { EventEmitter } from "node:events";
 import type { SecretTab } from "../electron/browser-secret-fill.cjs";
@@ -6,7 +5,7 @@ import type { CardFieldName, CardGrant } from "../electron/vault-card-pay.cjs";
 
 export const FIRST_TAB_REF = "tab-1"
 export const PAGE_LOG_ENTRY = Object.freeze({
-  mouseMousePressed: `mouse ${CDP_MOUSE_EVENT.mousePressed}`,
+  mouseMousePressed: `mouse ${"mousePressed"}`,
   insertText: "insertText"
 })
 const FRAME_COUNT_EXPRESSION = "1"
@@ -106,11 +105,11 @@ export function fakeTab(options: {
   const sendCommand = async (method: string, params: Record<string, unknown> = {}, session?: string) => {
     const context = String(params.contextId ?? params.executionContextId ?? "");
     switch (method) {
-      case CDP_METHOD.getFrameTree:
+      case "Page.getFrameTree":
         return { frameTree: { frame: { id: "TOP" } } };
-      case CDP_METHOD.createIsolatedWorld:
+      case "Page.createIsolatedWorld":
         return { executionContextId: params.frameId };
-      case CDP_METHOD.evaluate: {
+      case "Runtime.evaluate": {
         const expression = String(params.expression);
         if (expression === FRAME_COUNT_EXPRESSION) return { result: { value: 1 } };
         const inFrame = frameOfFocus();
@@ -125,7 +124,7 @@ export function fakeTab(options: {
         ownerFrames.set(`owner:${ownerFrame}`, ownerFrame);
         return { result: { objectId: `page${page}:owner:${ownerFrame}` } };
       }
-      case CDP_METHOD.callFunctionOn: {
+      case "Runtime.callFunctionOn": {
         const ref = parse(params.objectId);
         const declaration = String(params.functionDeclaration);
         if (declaration.includes("focused:"))
@@ -146,13 +145,13 @@ export function fakeTab(options: {
         if (declaration.includes("getComputedStyle")) return { result: { value: { x: 15, y: 15, lands: true } } };
         throw new Error(`unexpected function ${declaration.slice(0, 40)}`);
       }
-      case CDP_METHOD.describeNode: {
+      case "DOM.describeNode": {
         const ref = parse(params.objectId);
         const ownerFrame = ownerFrames.get(ref);
         if (ownerFrame !== undefined) return { node: { frameId: ownerFrame, backendNodeId: 900 } };
         return { node: { frameId: elements[ref]?.frame, backendNodeId: elements[ref]?.node } };
       }
-      case CDP_METHOD.resolveNode: {
+      case "DOM.resolveNode": {
         if (params.backendNodeId === 900) {
           ownerFrames.set("owner:frame", "frame");
           return { object: { objectId: `page${page}:owner:frame` } };
@@ -164,17 +163,17 @@ export function fakeTab(options: {
           throw new Error("No node with given id found");
         return { object: { objectId: `page${page}:${ref}` } };
       }
-      case CDP_METHOD.getFrameOwner:
+      case "DOM.getFrameOwner":
         return { backendNodeId: 900 };
-      case CDP_METHOD.attachToTarget:
+      case "Target.attachToTarget":
         if (!options.oopif) throw new Error("No target with given id found");
         attached += 1;
         return { sessionId: "S1" };
-      case CDP_METHOD.dispatchMouseEvent:
+      case "Input.dispatchMouseEvent":
         log.push(`mouse ${String(params.type)}`);
-        if (params.type === CDP_MOUSE_EVENT.mousePressed) focused = handedOver ? (options.stolenBy ?? lastSpot) : lastSpot;
+        if (params.type === "mousePressed") focused = handedOver ? (options.stolenBy ?? lastSpot) : lastSpot;
         return {};
-      case CDP_METHOD.insertText:
+      case "Input.insertText":
         log.push(PAGE_LOG_ENTRY.insertText);
         typed.push({ text: String(params.text), session });
         if (typed.length === options.leavesAfter)

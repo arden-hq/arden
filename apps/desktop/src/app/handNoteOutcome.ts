@@ -8,19 +8,12 @@ export interface CaptureForward {
   readonly clientId: string;
 }
 
-export const CAPTURE_OUTCOME_KIND = {
-  pending: "pending",
-  waiting: "waiting",
-  stalled: "stalled",
-  answered: "answered"
-} as const;
-
 export type CaptureOutcome =
-  | { readonly kind: typeof CAPTURE_OUTCOME_KIND.pending }
-  | { readonly kind: typeof CAPTURE_OUTCOME_KIND.waiting }
-  | { readonly kind: typeof CAPTURE_OUTCOME_KIND.stalled }
+  | { readonly kind: "pending" }
+  | { readonly kind: "waiting" }
+  | { readonly kind: "stalled" }
   | {
-      readonly kind: typeof CAPTURE_OUTCOME_KIND.answered;
+      readonly kind: "answered";
       readonly line: string;
       readonly forwarded: CaptureForward | undefined;
     };
@@ -53,12 +46,12 @@ export function captureOutcome(
   messages: ReadonlyArray<HistoryMessage>,
   runtime: { readonly runOpen: boolean; readonly approvals: number }
 ): CaptureOutcome {
-  if (runtime.approvals > 0) return { kind: CAPTURE_OUTCOME_KIND.waiting };
-  if (runtime.runOpen) return { kind: CAPTURE_OUTCOME_KIND.pending };
+  if (runtime.approvals > 0) return { kind: "waiting" };
+  if (runtime.runOpen) return { kind: "pending" };
   const reply = messages.findLast(
     (message) => message.role === ROLE.assistant && message.content.trim() !== ""
   );
-  if (reply === undefined) return { kind: CAPTURE_OUTCOME_KIND.stalled };
+  if (reply === undefined) return { kind: "stalled" };
   const forwarded = messages.map(forwardOf).findLast((value) => value !== undefined);
-  return { kind: CAPTURE_OUTCOME_KIND.answered, line: firstSentence(reply.content), forwarded };
+  return { kind: "answered", line: firstSentence(reply.content), forwarded };
 }

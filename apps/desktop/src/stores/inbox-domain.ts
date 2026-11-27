@@ -1,4 +1,3 @@
-import { INBOX_READ_MARK } from "@/lib/protocolValues/states";
 import type { InboxGroup, InboxItem, InboxView } from "@/api/inbox";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
@@ -39,7 +38,7 @@ export function reduceInboxMarkedRead(
     if (!item.unread) return item;
     if (targeted !== null && !targeted.has(item.key)) return item;
     if (item.counted) clearedCounted += 1;
-    return { ...item, unread: false, read_mark: { kind: INBOX_READ_MARK.marked, read_at: readAt } };
+    return { ...item, unread: false, read_mark: { kind: "marked", read_at: readAt } };
   };
 
   const groups: InboxGroup[] = view.groups.map((group) => ({

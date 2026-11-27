@@ -1,5 +1,4 @@
 import type { Placed } from "./viewportRect";
-import { VIEWPORT_SURFACE } from "@/features/browser/lib/viewportRect";
 
 const AUTO_SCALE_TARGET_WIDTH = 960;
 const AUTO_SCALE_MIN_FACTOR = 0.5;
@@ -20,8 +19,7 @@ export function toBrowserPlacements(
       width: item.rect.width * item.scale,
       height: item.rect.height * item.scale
     };
-    const fit =
-      item.surface === VIEWPORT_SURFACE.pane && autoScale ? autoScaleFactor(frame.width) : 1;
+    const fit = item.surface === "pane" && autoScale ? autoScaleFactor(frame.width) : 1;
     return {
       surface: item.surface,
       tab_ref: item.tabRef,

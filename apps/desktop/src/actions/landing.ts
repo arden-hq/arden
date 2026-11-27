@@ -2,12 +2,11 @@ import { create } from "zustand";
 import { navigationYields } from "@/actions/navigationMode";
 import { resolveSessionId } from "@/actions/session-roster";
 import { switchSession } from "@/actions/sessions";
-import { openMainSpace, type SpaceOpening, SPACE_OPENING } from "@/actions/spaces/detail";
+import { openMainSpace, type SpaceOpening } from "@/actions/spaces/detail";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
 import { takeReloadPlace } from "@/lib/navigation/reloadPlace";
 import { selectRoute } from "@/lib/shell/route";
 import { getState } from "@/stores";
-import { SHELL_WORKSPACE } from "@/lib/shell/shellOwnership";
 
 export interface LandingSteps {
   readonly reloadPlace: () => string | undefined;
@@ -30,7 +29,7 @@ const STEPS: LandingSteps = {
   openChat: restoreChat,
   nothingOpen: () => {
     const state = getState();
-    return state.workspace === null && selectRoute(state).workspace === SHELL_WORKSPACE.home;
+    return state.workspace === null && selectRoute(state).workspace === "home";
   },
   openMain: () => openMainSpace("automatic")
 };
@@ -44,7 +43,7 @@ export function landWhereNothingIsOpen(steps: LandingSteps = STEPS): Promise<Spa
   landing ??= land(steps)
     .catch((): SpaceOpening => "failed")
     .then((outcome) => {
-      useLanding.setState({ failed: outcome === SPACE_OPENING.failed });
+      useLanding.setState({ failed: outcome === "failed" });
       return outcome;
     })
     .finally(() => {
@@ -66,7 +65,7 @@ async function land(steps: LandingSteps): Promise<SpaceOpening> {
   const sessionId = steps.reloadPlace();
   if (sessionId !== undefined) {
     const restored = await steps.openChat(sessionId);
-    if (restored !== SPACE_OPENING.failed) return restored;
+    if (restored !== "failed") return restored;
   }
   if (!steps.nothingOpen()) return "yielded";
   return steps.openMain();

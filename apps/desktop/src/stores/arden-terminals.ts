@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import { listSessionTerminalsApi, type SessionTerminal } from "@/api/terminals";
-import { SESSION_TERMINAL_STATE } from "@/lib/protocolValues/sessions";
 
 const TERMINAL_INPUT_KEY: Readonly<Record<"carriageReturn" | "interrupt" | "delete", string>> = {
   carriageReturn: "\r",
@@ -51,10 +50,7 @@ export async function refreshArdenTerminals(sessionId: string): Promise<void> {
 }
 
 export function hasRunningArdenTerminal(state: ArdenTerminalsState, sessionId: string): boolean {
-  return (
-    state.sessionId === sessionId &&
-    state.terminals.some((item) => item.state === SESSION_TERMINAL_STATE.running)
-  );
+  return state.sessionId === sessionId && state.terminals.some((item) => item.state === "running");
 }
 
 export function recordTerminalInput(

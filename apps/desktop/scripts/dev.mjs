@@ -19,7 +19,6 @@ import { engineRoot } from "./engine.mjs";
 import { EPHEMERAL_PREFIX } from "./ephemeral-profile.mjs";
 import { startFakeModel } from "./seed/fake-model.mjs";
 import { readJsonFileSync } from "../../../tooling/json-edge.mjs";
-import { CLI_FLAG, ERRNO, NETWORK_FAMILY } from "../../../tooling/node-values.mjs";
 import { DRIVE_CURSOR_FLAG } from "../electron/drive-cursor-capture.cjs";
 
 const DEFAULT_PORT = 5175;
@@ -144,7 +143,7 @@ function isAlive(pid) {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return error.code === ERRNO.eperm;
+    return error.code === "EPERM";
   }
 }
 
@@ -240,7 +239,7 @@ const APNS_TEAM_ID = "95656N7448";
 function lanAddress() {
   for (const addresses of Object.values(networkInterfaces())) {
     for (const address of addresses ?? []) {
-      if (address.family === NETWORK_FAMILY.ipv4 && !address.internal) return address.address;
+      if (address.family === "IPv4" && !address.internal) return address.address;
     }
   }
   return undefined;
@@ -413,7 +412,7 @@ async function seedProfileData() {
 }
 
 try {
-  const showDrivenWindow = process.argv.includes(CLI_FLAG.show);
+  const showDrivenWindow = process.argv.includes("--show");
   if (
     showDrivenWindow &&
     (!driven ||

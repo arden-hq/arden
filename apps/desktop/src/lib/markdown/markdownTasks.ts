@@ -4,7 +4,6 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { visit } from "unist-util-visit";
 import type { Element, Root } from "hast";
-import { HAST_INPUT_TYPE, HAST_TAG, HAST_NODE_TYPE } from "@/lib/markdown/hastTags";
 
 export const TASK_INDEX_ATTR = "data-task-index";
 
@@ -43,9 +42,9 @@ export function markdownTaskItems(markdown: string): MarkdownTaskItem[] {
 function taskItemText(node: Element): string {
   let out = "";
   for (const child of node.children) {
-    if (child.type === HAST_NODE_TYPE.text) out += child.value;
-    else if (child.type === HAST_NODE_TYPE.element) {
-      if (child.tagName === HAST_TAG.input) continue;
+    if (child.type === "text") out += child.value;
+    else if (child.type === "element") {
+      if (child.tagName === "input") continue;
       out += taskItemText(child);
     }
   }
@@ -56,10 +55,9 @@ export function rehypeTaskIndex(): (tree: Root) => void {
   return (tree: Root) => {
     let index = 0;
     visit(tree, "element", (node: Element, _i, parent) => {
-      if (node.tagName !== HAST_TAG.input || node.properties.type !== HAST_INPUT_TYPE.checkbox)
-        return;
+      if (node.tagName !== "input" || node.properties.type !== "checkbox") return;
       node.properties[TASK_INDEX_ATTR] = index;
-      const label = parent?.type === HAST_NODE_TYPE.element ? taskItemText(parent) : "";
+      const label = parent?.type === "element" ? taskItemText(parent) : "";
       if (label) node.properties.ariaLabel = label;
       index += 1;
     });

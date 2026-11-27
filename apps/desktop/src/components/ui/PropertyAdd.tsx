@@ -1,4 +1,3 @@
-import { KEY } from "@/lib/dom/keys";
 import { Input } from "@/components/ui/Input";
 import { type KeyboardEvent, type RefObject } from "react";
 import { usePresenceInert } from "@/lib/motion/presence";
@@ -54,12 +53,12 @@ export function AddPropertyRow({
         if (!e.currentTarget.contains(e.relatedTarget)) onCancel();
       }}
       onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === KEY.escape) {
+        if (e.key === "Escape") {
           e.stopPropagation();
           onCancel();
           return;
         }
-        if (e.key !== KEY.enter) return;
+        if (e.key !== "Enter") return;
         const key = keyRef.current?.value.trim() ?? "";
         if (key === "") return;
         onCommit(key, valueRef.current?.value ?? "");

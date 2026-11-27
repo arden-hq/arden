@@ -1,5 +1,4 @@
 import { TASK_NEXT_ATTEMPT, TASK_SPACE } from "@arden-hq/protocol/spaces/work";
-import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
 import { memo, useState } from "react";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import "@/components/ui/work-rows.css";
@@ -8,18 +7,16 @@ import { WorkListRow, type WorkMainTrigger } from "@/components/layout/WorkList"
 import { entityHref } from "@/lib/navigation/entityReferences";
 import type { SpaceTask } from "@/api/spaces";
 import { formatRelativePast, formatRelativeUntil } from "@/lib/format/format";
-import { STATE_LABEL, stateOf, type WorkState, WORK_STATE } from "@/domain/work/workState";
+import { STATE_LABEL, stateOf, type WorkState } from "@/domain/work/workState";
 
 const LIVE_STATES = new Set<WorkState>(["needs_you", "stopped", "working", "waiting", "on_hold"]);
 
 const completedAt = (item: SpaceTask): string | undefined =>
-  item.status === SPACE_TASK_STATUS.done || item.status === SPACE_TASK_STATUS.cancelled
-    ? item.completed_at
-    : undefined;
+  item.status === "done" || item.status === "cancelled" ? item.completed_at : undefined;
 
 function whenOf(item: SpaceTask, state: WorkState): string {
-  if (state === WORK_STATE.done) return formatRelativePast(completedAt(item) ?? item.updated_at);
-  if (state === WORK_STATE.deferred && item.next_attempt.kind === TASK_NEXT_ATTEMPT.at)
+  if (state === "done") return formatRelativePast(completedAt(item) ?? item.updated_at);
+  if (state === "deferred" && item.next_attempt.kind === TASK_NEXT_ATTEMPT.at)
     return `wakes ${formatRelativeUntil(item.next_attempt.at)}`;
   return formatRelativePast(item.updated_at);
 }
@@ -52,7 +49,7 @@ export const WorkRow = memo(function WorkRow({
     <WorkListRow
       id={item.item_id}
       live={LIVE_STATES.has(state)}
-      quiet={state === WORK_STATE.done || state === WORK_STATE.deferred}
+      quiet={state === "done" || state === "deferred"}
       dragging={dragging}
       drag={{
         draggable: true,

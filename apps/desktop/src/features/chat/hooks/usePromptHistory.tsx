@@ -6,7 +6,6 @@ import {
   promptCompletion,
   rememberPrompt
 } from "@/features/chat/lib/promptHistory";
-import { KEY } from "@/lib/dom/keys";
 
 interface PromptHistory {
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => boolean;
@@ -43,37 +42,37 @@ export function usePromptHistory({
     if (event.altKey || event.shiftKey) return false;
     if (event.metaKey || event.ctrlKey) {
       const word = rest === undefined ? null : /^\s*\S+/.exec(rest);
-      if (event.key !== KEY.arrowRight || word === null) return false;
+      if (event.key !== "ArrowRight" || word === null) return false;
       event.preventDefault();
       fill(draft + word[0]);
       return true;
     }
     if (listed) {
-      if (event.key === KEY.arrowDown || event.key === KEY.arrowUp) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        const step = event.key === KEY.arrowDown ? 1 : -1;
+        const step = event.key === "ArrowDown" ? 1 : -1;
         setIndex((index + step + recent.length) % recent.length);
         return true;
       }
-      if (event.key === KEY.enter || event.key === KEY.tab) {
+      if (event.key === "Enter" || event.key === "Tab") {
         event.preventDefault();
         const picked = recent[index];
         if (picked !== undefined) fill(picked);
         return true;
       }
-      if (event.key === KEY.escape) {
+      if (event.key === "Escape") {
         event.preventDefault();
         setRecentOpen(false);
         return true;
       }
       return false;
     }
-    if (rest !== undefined && (event.key === KEY.tab || event.key === KEY.arrowRight)) {
+    if (rest !== undefined && (event.key === "Tab" || event.key === "ArrowRight")) {
       event.preventDefault();
       fill(draft + rest);
       return true;
     }
-    if (event.key === KEY.arrowDown && !blocked && draft.length === 0 && recent.length > 0) {
+    if (event.key === "ArrowDown" && !blocked && draft.length === 0 && recent.length > 0) {
       event.preventDefault();
       setIndex(0);
       setRecentOpen(true);

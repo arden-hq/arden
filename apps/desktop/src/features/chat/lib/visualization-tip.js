@@ -1,16 +1,14 @@
-const CHART_PART_PROP = Object.freeze({ className: "className" });
-
 function chartPart(part, tag = "div") {
   const element = document.createElement(tag);
   for (const [name, value] of Object.entries(chartParts[part])) {
-    element.setAttribute(name === CHART_PART_PROP.className ? "class" : name, String(value));
+    element.setAttribute(name === "className" ? "class" : name, String(value));
   }
   return element;
 }
 
 function chartTooltipShell(element, chart = true) {
   for (const [name, value] of Object.entries(chartTipShell)) {
-    if (name === CHART_PART_PROP.className) {
+    if (name === "className") {
       for (const className of value.split(" ")) element.classList.toggle(className, chart);
     } else if (chart) element.setAttribute(name, value);
     else element.removeAttribute(name);

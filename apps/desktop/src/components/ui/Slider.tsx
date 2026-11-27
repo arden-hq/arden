@@ -23,8 +23,6 @@ import {
 } from "@/components/ui/sliderGeometry";
 import { CORNER } from "@/components/layout/corners";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
-import { POINTER_TYPE } from "@/lib/desktop/bridgeValues";
-import { KEY } from "@/lib/dom/keys";
 
 type SliderScale =
   | {
@@ -51,8 +49,7 @@ type SliderProps = SliderScale & {
   readonly readout?: SliderPropsReadout;
 };
 
-const SLIDER_PROPS_READOUT = { inside: "inside", caller: "caller" } as const;
-type SliderPropsReadout = (typeof SLIDER_PROPS_READOUT)[keyof typeof SLIDER_PROPS_READOUT];
+type SliderPropsReadout = "inside" | "caller";
 
 const MAX_DOTS = 10;
 
@@ -65,8 +62,7 @@ interface Gesture {
   dragging: boolean;
 }
 
-const OUTCOME = { commit: "commit", cancel: "cancel" } as const;
-type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
+type Outcome = "commit" | "cancel";
 
 export function Slider(props: SliderProps): ReactNode {
   const { label, value, onChange, disabled = false, readout = "inside" } = props;
@@ -82,7 +78,7 @@ export function Slider(props: SliderProps): ReactNode {
     [stops, unit]
   );
   const bounded = clamp(value, min, max);
-  const editable = !stops && !disabled && readout === SLIDER_PROPS_READOUT.inside;
+  const editable = !stops && !disabled && readout === "inside";
 
   const rootRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -139,8 +135,7 @@ export function Slider(props: SliderProps): ReactNode {
           dot.toggleAttribute("data-current", Number(dot.dataset.value) === shown);
         });
       }
-      const covered =
-        readout === SLIDER_PROPS_READOUT.inside && sliderMarkerCovered(ratio, metricsRef.current);
+      const covered = readout === "inside" && sliderMarkerCovered(ratio, metricsRef.current);
       if (last?.covered !== covered) root.toggleAttribute("data-covered", covered);
       shownRef.current = { ratio, value: shown, covered };
     },
@@ -158,15 +153,12 @@ export function Slider(props: SliderProps): ReactNode {
     metricsRef.current = measureSlider(root, readoutRef.current);
     dotsRef.current?.querySelectorAll<HTMLElement>(".arden-slider__dot").forEach((dot) => {
       const covered =
-        readout === SLIDER_PROPS_READOUT.inside &&
-        sliderMarkerCovered(Number(dot.dataset.ratio), metricsRef.current);
+        readout === "inside" && sliderMarkerCovered(Number(dot.dataset.ratio), metricsRef.current);
       dot.toggleAttribute("data-covered", covered);
     });
     const shown = shownRef.current;
     if (shown) {
-      const covered =
-        readout === SLIDER_PROPS_READOUT.inside &&
-        sliderMarkerCovered(shown.ratio, metricsRef.current);
+      const covered = readout === "inside" && sliderMarkerCovered(shown.ratio, metricsRef.current);
       if (covered !== shown.covered) {
         root.toggleAttribute("data-covered", covered);
         shownRef.current = { ...shown, covered };
@@ -212,7 +204,7 @@ export function Slider(props: SliderProps): ReactNode {
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const bar = event.currentTarget;
-    if (disabled || (event.pointerType === POINTER_TYPE.mouse && event.button !== 0)) return;
+    if (disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
     event.preventDefault();
     bar.focus({ preventScroll: true });
     bar.setPointerCapture(event.pointerId);
@@ -278,9 +270,9 @@ export function Slider(props: SliderProps): ReactNode {
       );
     } else if (paging !== undefined) {
       next = snapSliderInput(current + paging * page, min, max, safeStep);
-    } else if (event.key === KEY.home) next = min;
-    else if (event.key === KEY.end) next = max;
-    else if (event.key === KEY.enter && editable) {
+    } else if (event.key === "Home") next = min;
+    else if (event.key === "End") next = max;
+    else if (event.key === "Enter" && editable) {
       event.preventDefault();
       beginEdit();
       return;
@@ -293,7 +285,7 @@ export function Slider(props: SliderProps): ReactNode {
   const finishEdit = (outcome: Outcome, refocus: boolean) => {
     if (editAnsweredRef.current) return;
     editAnsweredRef.current = true;
-    if (outcome === OUTCOME.commit) {
+    if (outcome === "commit") {
       const parsed = Number.parseFloat(draft.replace(/[^\d.-]/g, ""));
       if (draft.trim() && Number.isFinite(parsed)) commit(Math.round(clamp(parsed, min, max)));
     }
@@ -319,10 +311,10 @@ export function Slider(props: SliderProps): ReactNode {
           onBlur={() => finishEdit("commit", false)}
           onKeyDown={(event) => {
             event.stopPropagation();
-            if (event.key === KEY.enter) {
+            if (event.key === "Enter") {
               event.preventDefault();
               finishEdit("commit", true);
-            } else if (event.key === KEY.escape) {
+            } else if (event.key === "Escape") {
               event.preventDefault();
               finishEdit("cancel", true);
             }
@@ -383,7 +375,7 @@ export function Slider(props: SliderProps): ReactNode {
         )}
         <span className="arden-slider__marker" aria-hidden="true" />
       </div>
-      {readout === SLIDER_PROPS_READOUT.inside && (
+      {readout === "inside" && (
         <span ref={readoutRef} className="arden-slider__readout">
           {valueNode()}
         </span>

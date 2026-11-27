@@ -9,11 +9,7 @@ import { sleep } from "@arden-hq/std/sleep";
 import { getChatHistoryApi, type HistoryMessage, type HistoryResponse } from "@/api/chat";
 import { getState } from "@/stores";
 import { projectHistoryResponse } from "@/stores/history-response";
-import {
-  retainHistoryPage,
-  type RetainedHistoryMode,
-  RETAINED_HISTORY_MODE
-} from "@/stores/retained-history";
+import { retainHistoryPage, type RetainedHistoryMode } from "@/stores/retained-history";
 import {
   applyHistoryPage,
   applyRetainedHistoryToolResults,
@@ -63,14 +59,13 @@ function historyOptions(
   };
 }
 
-const EDGE = { first: "first", last: "last" } as const;
-type Edge = (typeof EDGE)[keyof typeof EDGE];
+type Edge = "first" | "last";
 
 function historyBoundaryId(s: ReturnType<typeof getState>, edge: Edge): string | null {
   const cursor =
-    edge === EDGE.first ? s.sessionView.historyBeforeCursor : s.sessionView.historyAfterCursor;
+    edge === "first" ? s.sessionView.historyBeforeCursor : s.sessionView.historyAfterCursor;
   if (cursor) return cursor;
-  const order = edge === EDGE.first ? s.order : [...s.order].reverse();
+  const order = edge === "first" ? s.order : [...s.order].reverse();
   for (const id of order) {
     const msg = s.messages.get(id);
     if (msg?.sourceMessageId) return msg.sourceMessageId;
@@ -113,7 +108,7 @@ async function loadHistoryPage(sessionId: string, options: LoadHistoryPageOption
   const visit = getState().sessionView.historyVisit;
   const history = await getChatHistoryApi(historyOptions(sessionId, options));
   if (!isCurrentHistoryVisit(sessionId, visit)) return;
-  if (options.mode === RETAINED_HISTORY_MODE.prepend) {
+  if (options.mode === "prepend") {
     await nextTask();
     if (!isCurrentHistoryVisit(sessionId, visit)) return;
     const projection = projectHistoryResponse(history);

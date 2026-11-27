@@ -1,6 +1,5 @@
 import { isRecord } from "@arden-hq/std/json";
 import { cutText, firstLine } from "@arden-hq/std/text";
-import { DOM_EXCEPTION_NAME, FETCH_ERROR_MESSAGE } from "@/lib/dom/domErrors";
 
 const REFUSALS = new Set([400, 403, 404, 409, 410, 422, 423]);
 const MAX_REASON = 200;
@@ -16,17 +15,13 @@ function failureReason(error: unknown, { refused }: { refused?: string } = {}): 
   if (status !== undefined) {
     return said === undefined ? statusWords(status) : `${sentence(said)} Try again.`;
   }
-  if (
-    error.name === DOM_EXCEPTION_NAME.abortError ||
-    error.name === DOM_EXCEPTION_NAME.timeoutError
-  ) {
+  if (error.name === "AbortError" || error.name === "TimeoutError") {
     return "Arden took too long to answer. Try again.";
   }
   if (error.message.startsWith("Request timed out")) {
     return "Arden took too long to answer. Try again.";
   }
-  if (error.message === FETCH_ERROR_MESSAGE.failedToFetch)
-    return "Couldn’t reach Arden. Try again.";
+  if (error.message === "Failed to fetch") return "Couldn’t reach Arden. Try again.";
   return said === undefined ? "Something went wrong. Try again." : sentence(said);
 }
 

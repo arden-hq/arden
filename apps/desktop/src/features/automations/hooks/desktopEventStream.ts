@@ -9,11 +9,9 @@ import {
   serviceLifecycle,
   waitForServiceReady,
   type DesktopStreamFailure,
-  type ServiceLifecycle,
-  DESKTOP_STREAM_FAILURE_KIND
+  type ServiceLifecycle
 } from "@/lib/desktop/serviceLifecycle";
 import { userErrorText } from "@/lib/format/userErrorText";
-import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
 
 type DesktopAutomationEventsBridge = Pick<
   DaemonEvents,
@@ -132,10 +130,7 @@ export async function runDesktopAutomationEventStreamLoop({
         episode.signal.removeEventListener("abort", abortAttempt);
         active = undefined;
         if (signal.aborted) break;
-        if (
-          outcome?.kind === DESKTOP_STREAM_FAILURE_KIND.protocol ||
-          (outcome?.kind === DESKTOP_STREAM_FAILURE_KIND.http && !outcome.retryable)
-        ) {
+        if (outcome?.kind === "protocol" || (outcome?.kind === "http" && !outcome.retryable)) {
           onError({ kind: "invalid", message: outcome.message });
           return;
         }
@@ -148,12 +143,12 @@ export async function runDesktopAutomationEventStreamLoop({
         if (!expired) onError({ kind: "transient", message: outcome?.message ?? "Reconnecting…" });
       } catch (cause) {
         if (signal.aborted) break;
-        if (!expired && lifecycle.getSnapshot()?.status !== SERVICE_STATUS.failed) {
+        if (!expired && lifecycle.getSnapshot()?.status !== "failed") {
           onError({ kind: "invalid", message: userErrorText(cause) });
           return;
         }
       }
-      if (expired || lifecycle.getSnapshot()?.status === SERVICE_STATUS.failed) {
+      if (expired || lifecycle.getSnapshot()?.status === "failed") {
         onError({ kind: "unavailable", message: "Updates are unavailable." });
         const afterRevision = lifecycle.getSnapshot()?.revision ?? -1;
         await waitForNewReady({ lifecycle, signal, afterRevision });
@@ -198,7 +193,7 @@ function waitForNewReady({
         signal.aborted ||
         (state !== undefined &&
           state.revision > afterRevision &&
-          state.status === SERVICE_STATUS.ready &&
+          state.status === "ready" &&
           !state.suspended)
       )
         finish();

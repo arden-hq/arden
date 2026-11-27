@@ -1,7 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { DAEMON_ACCESS_STATUS } from "@/api/daemonAccess";
-import { SERVICE_STATUS } from "@/lib/desktop/bridgeValues";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const WIKI_PAGES_PATH = "/admin/wiki/pages";
@@ -21,7 +19,7 @@ afterAll(async () => {
 
 function installServiceBridge(): void {
   const readyState = {
-    status: SERVICE_STATUS.ready,
+    status: "ready",
     revision: 1,
     suspended: false,
     detail: null,
@@ -30,7 +28,7 @@ function installServiceBridge(): void {
   Reflect.set(window, "ardenDesktop", {
     service: {
       access: async () => ({
-        status: DAEMON_ACCESS_STATUS.ready,
+        status: "ready",
         serverUrl: "http://127.0.0.1:41999",
         capability: "test-capability"
       }),

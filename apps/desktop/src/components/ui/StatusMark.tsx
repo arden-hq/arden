@@ -3,14 +3,8 @@ import type { ReactNode } from "react";
 import clsx from "clsx";
 import type { StatusTone } from "@/lib/theme/statusTone";
 
-const STATUS_MARK_KIND = {
-  dot: "dot",
-  word: "word",
-  glyph: "glyph"
-} as const;
-
 interface DotProps {
-  kind: typeof STATUS_MARK_KIND.dot;
+  kind: "dot";
   tone?: StatusTone | undefined;
   ringed?: boolean;
   corner?: boolean;
@@ -20,7 +14,7 @@ interface DotProps {
 }
 
 interface WordProps {
-  kind: typeof STATUS_MARK_KIND.word;
+  kind: "word";
   tone?: StatusTone | undefined;
   children: ReactNode;
   title?: string | undefined;
@@ -29,7 +23,7 @@ interface WordProps {
 }
 
 interface GlyphProps {
-  kind: typeof STATUS_MARK_KIND.glyph;
+  kind: "glyph";
   tone?: StatusTone | undefined;
   children: ReactNode;
   label?: string;
@@ -40,7 +34,7 @@ type StatusMarkProps = DotProps | WordProps | GlyphProps;
 
 export function StatusMark(props: StatusMarkProps): React.JSX.Element {
   const tone = props.tone ?? "neutral";
-  if (props.kind === STATUS_MARK_KIND.dot) {
+  if (props.kind === "dot") {
     return (
       <span
         className={clsx("status-mark", props.className)}
@@ -55,7 +49,7 @@ export function StatusMark(props: StatusMarkProps): React.JSX.Element {
       />
     );
   }
-  if (props.kind === STATUS_MARK_KIND.word) {
+  if (props.kind === "word") {
     return (
       <span
         className={clsx("status-mark", props.className)}

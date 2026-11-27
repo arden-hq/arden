@@ -12,20 +12,13 @@ import type { BackgroundAgent } from "@/stores";
 import { openAgentChat } from "@/actions/agentChat";
 import { PeekRowLine } from "@/components/domain/PeekRowLine";
 import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
-import { KEY } from "@/lib/dom/keys";
 
 export interface RowStop {
   readonly state: RowStopState;
   readonly run: () => void;
 }
 
-const ROW_STOP_STATE = {
-  idle: "idle",
-  pending: "pending",
-  sent: "sent",
-  failed: "failed"
-} as const;
-type RowStopState = (typeof ROW_STOP_STATE)[keyof typeof ROW_STOP_STATE];
+type RowStopState = "idle" | "pending" | "sent" | "failed";
 
 export function PeekAgentRow({
   agent,
@@ -51,8 +44,7 @@ export function PeekAgentRow({
   const open = () => (onOpen ? onOpen() : openAgentChat(agent));
   const press = (event: React.MouseEvent) => {
     event.stopPropagation();
-    if (stop.state === ROW_STOP_STATE.pending || stop.state === ROW_STOP_STATE.sent || !canStop)
-      return;
+    if (stop.state === "pending" || stop.state === "sent" || !canStop) return;
     stop.run();
   };
 
@@ -62,10 +54,7 @@ export function PeekAgentRow({
       tabIndex={0}
       onClick={open}
       onKeyDown={(event) => {
-        if (
-          event.target === event.currentTarget &&
-          (event.key === KEY.enter || event.key === KEY.space)
-        )
+        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " "))
           open();
       }}
       reveal
@@ -81,11 +70,9 @@ export function PeekAgentRow({
               {canStop && (
                 <button
                   type="button"
-                  aria-label={stop.state === ROW_STOP_STATE.failed ? "Retry Stop" : "Stop agent"}
-                  title={stop.state === ROW_STOP_STATE.failed ? "Retry Stop" : "Stop agent"}
-                  disabled={
-                    stop.state === ROW_STOP_STATE.pending || stop.state === ROW_STOP_STATE.sent
-                  }
+                  aria-label={stop.state === "failed" ? "Retry Stop" : "Stop agent"}
+                  title={stop.state === "failed" ? "Retry Stop" : "Stop agent"}
+                  disabled={stop.state === "pending" || stop.state === "sent"}
                   onClick={press}
                   data-reveal
                   className="absolute inset-0 grid place-items-center rounded-mark text-muted hover:text-bad"
@@ -107,7 +94,7 @@ export function PeekAgentRow({
         title={agent.command}
       >
         {agent.command}
-        {stop.state === ROW_STOP_STATE.failed && canStop ? (
+        {stop.state === "failed" && canStop ? (
           <PeekRowLine text="Stop failed. Retry" tone="bad" />
         ) : (
           progress.line && <PeekRowLine text={progress.line} tone="muted" title={progress.line} />

@@ -1,43 +1,35 @@
 import { type AppDestinationRef, APP_DESTINATION_REF_KIND } from "@/lib/navigation/appDestination";
 
-export const PREVIEW_KIND = {
-  task: "task",
-  space: "space",
-  session: "session",
-  automation: "automation",
-  memory: "memory",
-  taskFile: "task_file"
-} as const;
-export type PreviewKind = (typeof PREVIEW_KIND)[keyof typeof PREVIEW_KIND];
+export type PreviewKind = "task" | "space" | "session" | "automation" | "memory" | "task_file";
 
 export type PreviewTarget =
-  | { readonly kind: typeof PREVIEW_KIND.session; readonly ref: string }
-  | { readonly kind: typeof PREVIEW_KIND.task; readonly id: string }
+  | { readonly kind: "session"; readonly ref: string }
+  | { readonly kind: "task"; readonly id: string }
   | {
-      readonly kind: typeof PREVIEW_KIND.taskFile;
+      readonly kind: "task_file";
       readonly itemId: string;
       readonly attachmentId: number;
     }
-  | { readonly kind: typeof PREVIEW_KIND.space; readonly key: string }
-  | { readonly kind: typeof PREVIEW_KIND.automation; readonly ref: string }
-  | { readonly kind: typeof PREVIEW_KIND.memory; readonly path: string };
+  | { readonly kind: "space"; readonly key: string }
+  | { readonly kind: "automation"; readonly ref: string }
+  | { readonly kind: "memory"; readonly path: string };
 
 export function previewTargetOf(ref: AppDestinationRef): PreviewTarget | undefined {
   switch (ref.kind) {
     case APP_DESTINATION_REF_KIND.session:
-      return { kind: PREVIEW_KIND.session, ref: ref.session_ref };
+      return { kind: "session", ref: ref.session_ref };
     case APP_DESTINATION_REF_KIND.task:
-      return { kind: PREVIEW_KIND.task, id: ref.item_id };
+      return { kind: "task", id: ref.item_id };
     case APP_DESTINATION_REF_KIND.taskFile:
-      return { kind: PREVIEW_KIND.taskFile, itemId: ref.item_id, attachmentId: ref.attachment_id };
+      return { kind: "task_file", itemId: ref.item_id, attachmentId: ref.attachment_id };
     case APP_DESTINATION_REF_KIND.space:
-      return { kind: PREVIEW_KIND.space, key: ref.space_id };
+      return { kind: "space", key: ref.space_id };
     case APP_DESTINATION_REF_KIND.automation:
       return ref.automation_ref === undefined
         ? undefined
-        : { kind: PREVIEW_KIND.automation, ref: ref.automation_ref };
+        : { kind: "automation", ref: ref.automation_ref };
     case APP_DESTINATION_REF_KIND.memory:
-      return ref.path === undefined ? undefined : { kind: PREVIEW_KIND.memory, path: ref.path };
+      return ref.path === undefined ? undefined : { kind: "memory", path: ref.path };
     case APP_DESTINATION_REF_KIND.home:
     case APP_DESTINATION_REF_KIND.settings:
       return undefined;
@@ -45,21 +37,21 @@ export function previewTargetOf(ref: AppDestinationRef): PreviewTarget | undefin
 }
 
 export function opensBeforeRead(kind: PreviewKind): boolean {
-  return kind !== PREVIEW_KIND.taskFile;
+  return kind !== "task_file";
 }
 
 export function previewKey(target: PreviewTarget): string {
   switch (target.kind) {
-    case PREVIEW_KIND.session:
-    case PREVIEW_KIND.automation:
+    case "session":
+    case "automation":
       return `${target.kind}:${target.ref}`;
-    case PREVIEW_KIND.task:
+    case "task":
       return `task:${target.id}`;
-    case PREVIEW_KIND.taskFile:
+    case "task_file":
       return `task_file:${target.attachmentId}`;
-    case PREVIEW_KIND.space:
+    case "space":
       return `space:${target.key}`;
-    case PREVIEW_KIND.memory:
+    case "memory":
       return `memory:${target.path}`;
   }
 }

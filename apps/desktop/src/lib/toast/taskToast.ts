@@ -11,16 +11,10 @@ export const TOAST_VISIBLE = 3;
 export type ToastTerminalStatus = ToastedAgentStatus;
 export type ToastStatus = ToastTerminalStatus | "info";
 
-export const TOAST_TARGET_KIND = {
-  session: "session",
-  automation: "automation",
-  destination: "destination"
-} as const;
-
 type ToastTarget =
-  | { kind: typeof TOAST_TARGET_KIND.session; sessionId: string }
-  | { kind: typeof TOAST_TARGET_KIND.automation; taskId?: string }
-  | { kind: typeof TOAST_TARGET_KIND.destination; destination: AppDestination };
+  | { kind: "session"; sessionId: string }
+  | { kind: "automation"; taskId?: string }
+  | { kind: "destination"; destination: AppDestination };
 
 export interface Toast {
   id: string;

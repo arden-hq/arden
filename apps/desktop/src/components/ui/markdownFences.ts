@@ -4,21 +4,14 @@ type FenceDraw = (raw: string, closed: boolean) => ReactNode;
 
 export const FenceTail = createContext<string | undefined>(undefined);
 
-const FENCE_STREAMING = {
-  code: "code",
-  placeholder: "placeholder",
-  block: "block",
-  render: "render"
-} as const;
-
-type FenceStreaming = (typeof FENCE_STREAMING)[keyof typeof FENCE_STREAMING];
+type FenceStreaming = "code" | "placeholder" | "block" | "render";
 
 export type FenceRenderer =
   | {
-      streaming: Exclude<FenceStreaming, typeof FENCE_STREAMING.placeholder>;
+      streaming: Exclude<FenceStreaming, "placeholder">;
       render: FenceDraw;
     }
-  | { streaming: typeof FENCE_STREAMING.placeholder; render: FenceDraw; placeholder: FenceDraw };
+  | { streaming: "placeholder"; render: FenceDraw; placeholder: FenceDraw };
 
 let fences: ReadonlyMap<string, FenceRenderer> = new Map();
 
@@ -36,13 +29,13 @@ export function streamingFence(language: string, raw: string, closed: boolean): 
   const fence = fences.get(language);
   if (fence === undefined) return null;
   switch (fence.streaming) {
-    case FENCE_STREAMING.code:
+    case "code":
       return null;
-    case FENCE_STREAMING.block:
+    case "block":
       return fence.render(raw, closed);
-    case FENCE_STREAMING.render:
+    case "render":
       return raw.trim() ? fence.render(raw, closed) : null;
-    case FENCE_STREAMING.placeholder:
+    case "placeholder":
       return (raw.trim() ? fence.render(raw, closed) : null) ?? fence.placeholder(raw, closed);
   }
 }

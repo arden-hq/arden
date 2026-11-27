@@ -1,8 +1,6 @@
 import { type WikiDiffBase, type WikiPageChat, type WikiRestoreSide } from "@/api/wiki";
 import { type Frontmatter } from "@/lib/markdown/frontmatter";
 
-export const PAGE_EDIT_EVENT_DIFF_KIND = { inline: "inline", revision: "revision" } as const;
-
 export interface PageEditPreview {
   id: string;
   path: string;
@@ -20,9 +18,9 @@ export interface PageEditEvent {
   path: string;
   restorable: ReadonlyArray<WikiRestoreSide>;
   diff:
-    | { kind: typeof PAGE_EDIT_EVENT_DIFF_KIND.inline; patch: string }
+    | { kind: "inline"; patch: string }
     | {
-        kind: typeof PAGE_EDIT_EVENT_DIFF_KIND.revision;
+        kind: "revision";
         pageId: string;
         base: WikiDiffBase;
         target: string;
@@ -51,8 +49,7 @@ export interface MemoryLink {
   sourceRevision: string;
 }
 
-export const MEMORY_LINK_STATUS = { resolved: "resolved", unresolved: "unresolved" } as const;
-type MemoryLinkStatus = (typeof MEMORY_LINK_STATUS)[keyof typeof MEMORY_LINK_STATUS];
+type MemoryLinkStatus = "resolved" | "unresolved";
 
 export interface PageLinks {
   path: string;

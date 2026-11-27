@@ -182,7 +182,7 @@ function parseRun(source: string, links: boolean): InlineNode[] {
       if (span !== null) {
         flush();
         const children = parseRun(span.inner, links);
-        if (span.kind === EMPHASIS_KIND.del) out.push(...children);
+        if (span.kind === "del") out.push(...children);
         else out.push({ kind: span.kind, children });
         index = span.end;
         continue;
@@ -248,8 +248,7 @@ function balanced(
   return null;
 }
 
-const EMPHASIS_KIND = { strong: "strong", em: "em", del: "del" } as const;
-type EmphasisKind = (typeof EMPHASIS_KIND)[keyof typeof EMPHASIS_KIND];
+type EmphasisKind = "strong" | "em" | "del";
 
 function readEmphasis(
   source: string,
@@ -288,8 +287,8 @@ function readEmphasis(
 }
 
 function emphasisKind(char: string, width: number): EmphasisKind {
-  if (char === INLINE_MARKUP_CHAR.tilde) return EMPHASIS_KIND.del;
-  return width === 2 ? EMPHASIS_KIND.strong : EMPHASIS_KIND.em;
+  if (char === INLINE_MARKUP_CHAR.tilde) return "del";
+  return width === 2 ? "strong" : "em";
 }
 
 function wordStart(source: string, index: number): boolean {

@@ -6,7 +6,6 @@ import type { Automation, SessionListItem } from "@/api/types";
 import { isConversationSession } from "@/domain/chat/sessionPresentation";
 import { approvalsOf, rowTitle } from "@/domain/inbox/inboxView";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
-import { RUN_APPROVAL_WORK_KIND } from "@/lib/protocolValues/runs";
 
 export type ActiveRow = {
   readonly chat: SessionListItem;
@@ -41,7 +40,7 @@ export function activeChatsOf(input: {
     asked.add(chat.session_id);
     const work = approval.asker.kind === APPROVAL_ASKER.work ? approval.asker.work : undefined;
     const automation =
-      work?.kind === RUN_APPROVAL_WORK_KIND.automation
+      work?.kind === "automation"
         ? automations.find((row) => row.task_id === work.automation_id)?.name
         : undefined;
     const what =

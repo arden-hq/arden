@@ -1,5 +1,4 @@
 import { nameText } from "@arden-hq/protocol/sessions";
-import type { ValueTable } from "@/lib/valueTable";
 import { sessionByRef } from "@/stores/session-sets";
 import type { Skill } from "@arden-hq/protocol/skills";
 import type { SessionListItem } from "@/api/types";
@@ -13,11 +12,6 @@ export type MentionSegment =
   | string
   | { kind: "skill"; skill: Skill }
   | { kind: "chat"; session: SessionListItem };
-
-export const MENTION_SEGMENT_KIND: ValueTable<Exclude<MentionSegment, string>["kind"]> = {
-  chat: "chat",
-  skill: "skill"
-};
 
 function splitChatMentions(
   content: string,

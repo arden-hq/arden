@@ -4,8 +4,6 @@ import type { SessionExportFormat } from "@arden-hq/protocol/sessions";
 import type { ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
 import { SESSION_MENU_ENTRY_ID } from "@/components/domain/session-menu/sessionMenuEntryId";
-import { SESSION_EXPORT_FORMAT } from "@/lib/protocolValues/sessions";
-import { MENU_DIVIDER_TYPE } from "@/lib/menu/model";
 
 export interface ContextMenuState extends ContextMenuPosition {
   sessionId: string;
@@ -63,7 +61,7 @@ export function sessionMenuEntries({
           }
         ]
       : []),
-    { id: SESSION_MENU_ENTRY_ID.dividerCopy, type: MENU_DIVIDER_TYPE.separator },
+    { id: SESSION_MENU_ENTRY_ID.dividerCopy, type: "separator" },
     ...(publicRef !== null ? [copyLinkEntry({ kind: "session", session_ref: publicRef })] : []),
     {
       id: SESSION_MENU_ENTRY_ID.export,
@@ -72,26 +70,26 @@ export function sessionMenuEntries({
         {
           id: SESSION_MENU_ENTRY_ID.exportArchive,
           label: "Arden archive",
-          run: () => handlers.export(SESSION_EXPORT_FORMAT.archive)
+          run: () => handlers.export("archive")
         },
         {
           id: SESSION_MENU_ENTRY_ID.exportMarkdown,
           label: "Markdown",
-          run: () => handlers.export(SESSION_EXPORT_FORMAT.markdown)
+          run: () => handlers.export("markdown")
         },
         {
           id: SESSION_MENU_ENTRY_ID.exportJson,
           label: "JSON",
-          run: () => handlers.export(SESSION_EXPORT_FORMAT.json)
+          run: () => handlers.export("json")
         },
         {
           id: SESSION_MENU_ENTRY_ID.exportJsonl,
           label: "JSONL",
-          run: () => handlers.export(SESSION_EXPORT_FORMAT.jsonl)
+          run: () => handlers.export("jsonl")
         }
       ]
     },
-    { id: SESSION_MENU_ENTRY_ID.dividerChange, type: MENU_DIVIDER_TYPE.separator },
+    { id: SESSION_MENU_ENTRY_ID.dividerChange, type: "separator" },
     {
       id: SESSION_MENU_ENTRY_ID.rename,
       label: "Rename",
@@ -107,7 +105,7 @@ export function sessionMenuEntries({
     ...(targets.length > 0
       ? [{ id: SESSION_MENU_ENTRY_ID.move, label: "Move to", children: targets }]
       : []),
-    { id: SESSION_MENU_ENTRY_ID.dividerDanger, type: MENU_DIVIDER_TYPE.separator },
+    { id: SESSION_MENU_ENTRY_ID.dividerDanger, type: "separator" },
     {
       id: SESSION_MENU_ENTRY_ID.archive,
       label: "Archive",

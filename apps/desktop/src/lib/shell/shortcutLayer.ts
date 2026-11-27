@@ -21,21 +21,20 @@ function inEditable(event: KeyboardEvent): boolean {
   return isTextEntry(event.target) || isTextEntry(document.activeElement);
 }
 
-const PHASE = { capture: "capture", bubble: "bubble" } as const;
-type Phase = (typeof PHASE)[keyof typeof PHASE];
+type Phase = "capture" | "bubble";
 
 function dispatch(event: KeyboardEvent, phase: Phase): boolean {
   for (const entry of SHORTCUTS) {
     const stack = handlers.get(entry.id);
     if (stack === undefined || stack.length === 0) continue;
-    if ("capture" in entry !== (phase === PHASE.capture)) continue;
+    if ("capture" in entry !== (phase === "capture")) continue;
     if (event.repeat && !("repeat" in entry)) continue;
     const index = entry.bindings.findIndex((binding) => matchesBinding(event, binding));
     if (index < 0) continue;
     if ("skipInEditable" in entry && inEditable(event)) continue;
     for (const handler of [...stack].reverse()) {
       if (!handler(event, index)) continue;
-      if (phase === PHASE.capture) event.stopImmediatePropagation();
+      if (phase === "capture") event.stopImmediatePropagation();
       return true;
     }
   }

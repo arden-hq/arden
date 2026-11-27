@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import clsx from "clsx";
-import { type InlineEdge, PLACEMENT } from "@/lib/dom/placement";
+import { type InlineEdge } from "@/lib/dom/placement";
 
 export function ActionTime({
   side = "end",
@@ -13,7 +13,7 @@ export function ActionTime({
     <span
       className={clsx(
         "board-message-actions__time [font:var(--type-meta)] px-1 text-muted tracking-[var(--tracking-title)] select-none",
-        side === PLACEMENT.start && "order-first"
+        side === "start" && "order-first"
       )}
     >
       {children}

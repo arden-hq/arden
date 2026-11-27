@@ -1,10 +1,8 @@
-import { CSS_DISPLAY, CSS_OPACITY, CSS_VISIBILITY } from "@/lib/dom/cssValues";
-const INSPECT_MODE = { control: "control", icon: "icon", element: "element" } as const;
-export type InspectMode = (typeof INSPECT_MODE)[keyof typeof INSPECT_MODE];
+export type InspectMode = "control" | "icon" | "element";
 
 export function resolveInspectTarget(el: Element, mode: InspectMode): Element {
   switch (mode) {
-    case INSPECT_MODE.control:
+    case "control":
       return (
         el.closest(
           "button, a[href], input, textarea, select, [role='button'], [role='tab'], [role='menuitem']"
@@ -12,17 +10,13 @@ export function resolveInspectTarget(el: Element, mode: InspectMode): Element {
         el.closest("svg") ??
         el
       );
-    case INSPECT_MODE.icon:
+    case "icon":
       return (
         el.closest("svg") ??
         Array.from(el.querySelectorAll("svg")).find((svg) => {
           for (let node: Element | null = svg; node; node = node.parentElement) {
             const style = getComputedStyle(node);
-            if (
-              style.opacity === CSS_OPACITY.zero ||
-              style.visibility === CSS_VISIBILITY.hidden ||
-              style.display === CSS_DISPLAY.none
-            )
+            if (style.opacity === "0" || style.visibility === "hidden" || style.display === "none")
               return false;
             if (node === el) break;
           }
@@ -30,7 +24,7 @@ export function resolveInspectTarget(el: Element, mode: InspectMode): Element {
         }) ??
         el
       );
-    case INSPECT_MODE.element:
+    case "element":
       return el;
   }
 }

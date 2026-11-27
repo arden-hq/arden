@@ -14,7 +14,6 @@ const {
   parseJsonText
 } = require("./unknown.cjs");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
-const { SYSTEM_PERMISSION_STATUS } = require("./system-permission-values.cjs");
 
 const MAX_SIDE = 1600;
 const WATCH_RESTART_MS = 5_000;
@@ -62,15 +61,15 @@ function parseFrontWindow(value) {
 
 /** @type {ReadonlyMap<string, ScreenAccess>} */
 const SCREEN_ACCESS_BY_STATUS = new Map([
-  ["granted", SYSTEM_PERMISSION_STATUS.granted],
-  ["denied", SYSTEM_PERMISSION_STATUS.denied],
-  ["restricted", SYSTEM_PERMISSION_STATUS.denied],
-  ["not-determined", SYSTEM_PERMISSION_STATUS.notDetermined]
+  ["granted", "granted"],
+  ["denied", "denied"],
+  ["restricted", "denied"],
+  ["not-determined", "notDetermined"]
 ]);
 
 /** @param {string} status @returns {ScreenAccess} */
 function screenAccessOf(status) {
-  return SCREEN_ACCESS_BY_STATUS.get(status) ?? SYSTEM_PERMISSION_STATUS.unavailable;
+  return SCREEN_ACCESS_BY_STATUS.get(status) ?? "unavailable";
 }
 
 /** @param {string} file @param {string[]} args */
@@ -169,8 +168,8 @@ function createHandCapture({ binary, systemPreferences, onPressed, globalShortcu
   /** @returns {Promise<HandCaptureResult>} */
   const capture = async () => {
     const access = screenAccess();
-    if (access !== SYSTEM_PERMISSION_STATUS.granted) {
-      if (access === SYSTEM_PERMISSION_STATUS.notDetermined) await requestScreenAccess();
+    if (access !== "granted") {
+      if (access === "notDetermined") await requestScreenAccess();
       return { kind: "permission-needed", access: screenAccess() };
     }
     /** @type {FrontWindow | undefined} */

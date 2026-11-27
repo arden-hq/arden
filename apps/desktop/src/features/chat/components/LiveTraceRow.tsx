@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
-import { foregroundRunControl, LIVE_STEP, type LiveReadout } from "@/domain/run/liveStatus";
+import { foregroundRunControl, type LiveReadout } from "@/domain/run/liveStatus";
 import clsx from "clsx";
 import { useState } from "react";
 import { useTimeout } from "@/lib/react/useTimeout";
@@ -94,7 +94,7 @@ export function LiveTraceRow({
 }
 
 const RECONNECTING_READOUT: LiveReadout = {
-  step: LIVE_STEP.reconnecting,
+  step: "reconnecting",
   text: "Reconnecting…",
   work: "model",
   waiting: true,

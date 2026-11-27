@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { Slider } from "@/components/ui/Slider";
 import { SwitchControl } from "@/components/ui/SwitchControl";
-import { useAutosave, AUTOSAVE_STATUS_KIND } from "@/features/settings/lib/useAutosave";
+import { useAutosave } from "@/features/settings/lib/useAutosave";
 import {
   SettingsError,
   SettingsSettingRow,
@@ -68,7 +68,7 @@ export function StorageRetentionSettings(): React.JSX.Element {
   const enabled =
     view !== null && (daysOf(view.agentTrace) !== null || daysOf(view.wikiHistory) !== null);
 
-  if (retention.status.kind === AUTOSAVE_STATUS_KIND.unavailable) {
+  if (retention.status.kind === "unavailable") {
     return (
       <Section label="Automatic tidying">
         <SettingsError

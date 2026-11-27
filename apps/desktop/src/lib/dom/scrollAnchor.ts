@@ -1,6 +1,6 @@
 import { landingEdgePx, type ScrollAnchor } from "@/lib/dom/scrollPlan";
 import type { LandCommand } from "@/lib/dom/scrollEngineTypes";
-import { type BlockEdge, PLACEMENT } from "@/lib/dom/placement";
+import { type BlockEdge } from "@/lib/dom/placement";
 
 export type AnchorEdge = BlockEdge;
 const SCROLLING_OVERFLOW = new Set(["auto", "scroll"]);
@@ -16,17 +16,17 @@ function anchorSurface(root: HTMLElement, target: Element): Element {
 export function captureAnchor(
   element: HTMLElement,
   root: HTMLElement,
-  at: AnchorEdge = PLACEMENT.top
+  at: AnchorEdge = "top"
 ): ScrollAnchor {
   const viewport = element.getBoundingClientRect();
   const edge = viewport.top;
   let anchor: HTMLElement | undefined;
   const candidates = [...root.querySelectorAll<HTMLElement>("[data-scroll-key]")];
-  if (at === PLACEMENT.bottom) candidates.reverse();
+  if (at === "bottom") candidates.reverse();
   for (const candidate of candidates) {
     anchor = candidate;
     const box = anchorSurface(element, candidate).getBoundingClientRect();
-    if (at === PLACEMENT.bottom ? box.top < viewport.bottom : box.bottom > edge) break;
+    if (at === "bottom" ? box.top < viewport.bottom : box.bottom > edge) break;
   }
   if (!anchor)
     return {
@@ -37,10 +37,10 @@ export function captureAnchor(
     };
   let inner: HTMLElement | undefined;
   const messages = [...anchor.querySelectorAll<HTMLElement>("[data-id]")];
-  if (at === PLACEMENT.bottom) messages.reverse();
+  if (at === "bottom") messages.reverse();
   for (const candidate of messages) {
     const box = anchorSurface(element, candidate).getBoundingClientRect();
-    if (at === PLACEMENT.bottom ? box.top < viewport.bottom : box.bottom > edge) {
+    if (at === "bottom" ? box.top < viewport.bottom : box.bottom > edge) {
       inner = candidate;
       break;
     }
@@ -49,7 +49,7 @@ export function captureAnchor(
     key: anchor.dataset.scrollKey,
     innerId: inner?.dataset.id,
     edgePx: anchorSurface(element, inner ?? anchor).getBoundingClientRect()[at] - edge,
-    ...(at === PLACEMENT.bottom ? { edge: PLACEMENT.bottom } : {}),
+    ...(at === "bottom" ? { edge: "bottom" } : {}),
     find: undefined
   };
 }
@@ -78,7 +78,7 @@ export function anchorTopOf(
   const box = anchorBox(element, anchor, root, keyed);
   if (!box) return undefined;
   return (
-    box.getBoundingClientRect()[anchor.edge ?? PLACEMENT.top] -
+    box.getBoundingClientRect()[anchor.edge ?? "top"] -
     element.getBoundingClientRect().top +
     element.scrollTop
   );

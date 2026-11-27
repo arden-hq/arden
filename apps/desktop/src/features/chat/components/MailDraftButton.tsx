@@ -6,10 +6,9 @@ import { Button } from "@/components/ui/Button";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { useOnMount } from "@/lib/react/useOnMount";
 
-const DRAFT_PHASE = { idle: "idle", saving: "saving", consent: "consent" } as const;
-type DraftPhase = (typeof DRAFT_PHASE)[keyof typeof DRAFT_PHASE];
+type DraftPhase = "idle" | "saving" | "consent";
 
-const DRAFT_BUSY_LABEL: Record<Exclude<DraftPhase, typeof DRAFT_PHASE.idle>, string> = {
+const DRAFT_BUSY_LABEL: Record<Exclude<DraftPhase, "idle">, string> = {
   saving: "Saving…",
   consent: "Waiting for Google…"
 };
@@ -55,10 +54,10 @@ export function MailDraftButton({
       variant="ghost"
       size="sm"
       tabIndex={tabIndex}
-      disabled={disabled || phase !== DRAFT_PHASE.idle}
+      disabled={disabled || phase !== "idle"}
       onClick={save}
     >
-      {phase === DRAFT_PHASE.idle ? label : DRAFT_BUSY_LABEL[phase]}
+      {phase === "idle" ? label : DRAFT_BUSY_LABEL[phase]}
     </Button>
   );
 }

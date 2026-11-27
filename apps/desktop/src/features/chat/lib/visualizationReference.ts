@@ -1,6 +1,4 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { decodeJsonText } from "@/lib/data/jsonText";
-import { VISUALIZATION_MODE } from "@/lib/protocolValues/visualizations";
 
 export interface VisualizationReference {
   readonly ref: string;
@@ -12,11 +10,6 @@ export interface VisualizationReference {
 export type VisualizationProsePart =
   | { readonly kind: "markdown"; readonly content: string }
   | { readonly kind: "visualization"; readonly reference: VisualizationReference };
-
-export const VISUALIZATION_PROSE_PART_KIND: ValueTable<VisualizationProsePart["kind"]> = {
-  visualization: "visualization",
-  markdown: "markdown"
-};
 
 const REFERENCE_LINE = /^\s*visualize(.+)\s*$/;
 const REFERENCE_ID = /^viz-[a-f0-9]{32}$/;
@@ -34,7 +27,7 @@ const parseVisualizationReference = (line: string): VisualizationReference | nul
       !REFERENCE_ID.test(record.ref) ||
       typeof record.title !== "string" ||
       typeof record.summary !== "string" ||
-      (record.mode !== VISUALIZATION_MODE.normal && record.mode !== VISUALIZATION_MODE.wide) ||
+      (record.mode !== "normal" && record.mode !== "wide") ||
       Object.keys(record).some((key) => !["ref", "title", "summary", "mode"].includes(key))
     )
       return null;

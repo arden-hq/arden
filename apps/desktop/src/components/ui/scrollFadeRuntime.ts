@@ -1,5 +1,3 @@
-import { MUTATION_RECORD_TYPE } from "@/lib/desktop/bridgeValues";
-import { CSS_FLEX_DIRECTION } from "@/lib/dom/cssValues";
 interface FadeReach {
   readonly start?: number | undefined;
   readonly end?: number | undefined;
@@ -10,8 +8,8 @@ interface FadeReach {
 export const SCROLL_FADE = "scroll-fade";
 export const SCROLL_FADE_OPTIONS = {
   className: SCROLL_FADE,
-  columnReverse: CSS_FLEX_DIRECTION.columnReverse,
-  childListType: MUTATION_RECORD_TYPE.childList
+  columnReverse: "column-reverse",
+  childListType: "childList"
 } as const;
 
 interface ScrollFadeRuntime {

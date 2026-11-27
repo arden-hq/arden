@@ -6,7 +6,6 @@ import {
   type CardField,
   type CardIssue
 } from "@arden-hq/std/vault-card";
-import { CARD_FIELD, CARD_ISSUE } from "@/lib/protocolValues/std-vault-card";
 
 export const VAULT_FORM_READ_KIND = {
   ready: "ready",
@@ -55,7 +54,7 @@ export function readCardForm(form: CardForm, now: Date, saved?: SavedVaultCard):
   });
   const messages = Object.fromEntries(
     issues.flatMap(([field, issue]) =>
-      issue === CARD_ISSUE.missing ? [] : [[field, issueText(field, issue, form.number)]]
+      issue === "missing" ? [] : [[field, issueText(field, issue, form.number)]]
     )
   );
   if (Object.keys(messages).length > 0) return { kind: "refused", messages };
@@ -68,29 +67,25 @@ export function readCardForm(form: CardForm, now: Date, saved?: SavedVaultCard):
   return { kind: "ready", card: form };
 }
 
-function issueText(
-  field: CardField,
-  issue: Exclude<CardIssue, typeof CARD_ISSUE.missing>,
-  number: string
-): string {
+function issueText(field: CardField, issue: Exclude<CardIssue, "missing">, number: string): string {
   switch (issue) {
-    case CARD_ISSUE.notNumber:
+    case "not_number":
       return "Use the 12 to 19 digits on the card.";
-    case CARD_ISSUE.notValid:
-      return field === CARD_FIELD.billingContactId
+    case "not_valid":
+      return field === "billingContactId"
         ? "Pick one of your saved contact details."
         : "This is not a valid card number. Check the digits.";
-    case CARD_ISSUE.notExpiry:
+    case "not_expiry":
       return "Use the month and year, such as 08/28.";
-    case CARD_ISSUE.expired:
+    case "expired":
       return "This card has expired.";
-    case CARD_ISSUE.notCode: {
+    case "not_code": {
       const length = securityCodeLength(cardBrand(cardDigits(number.trim()) ?? ""));
       return `Use the ${length} digits of the security code.`;
     }
-    case CARD_ISSUE.tooLong:
+    case "too_long":
       return `${CARD_FIELD_LABEL[field]} is at most 128 characters.`;
-    case CARD_ISSUE.notOneLine:
+    case "not_one_line":
       return `${CARD_FIELD_LABEL[field]} is one line.`;
   }
 }

@@ -22,19 +22,16 @@ import { appendError, appendStatus } from "@/actions/_shared";
 import { formatUsd } from "@/lib/format/usage";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { openChildChatDraft } from "@/actions/child-chat";
-import { CONTEXT_COMPACTION_RESPONSE_STATUS } from "@/lib/protocolValues/context";
 
-const BUILTIN_COMMAND_NAME = {
-  clear: "clear",
-  compact: "compact",
-  revert: "revert",
-  branch: "branch",
-  side: "side",
-  rename: "rename",
-  cost: "cost",
-  goal: "goal"
-} as const;
-type BuiltinCommandName = (typeof BUILTIN_COMMAND_NAME)[keyof typeof BUILTIN_COMMAND_NAME];
+type BuiltinCommandName =
+  | "clear"
+  | "compact"
+  | "revert"
+  | "branch"
+  | "side"
+  | "rename"
+  | "cost"
+  | "goal";
 
 export interface BuiltinCommand {
   name: BuiltinCommandName;
@@ -43,15 +40,15 @@ export interface BuiltinCommand {
 }
 
 export const BUILTIN_COMMANDS: BuiltinCommand[] = [
-  { name: BUILTIN_COMMAND_NAME.clear, description: "Clear this Chat’s messages" },
-  { name: BUILTIN_COMMAND_NAME.compact, description: "Compact context window" },
-  { name: BUILTIN_COMMAND_NAME.revert, description: "Revert one turn" },
-  { name: BUILTIN_COMMAND_NAME.branch, description: "Branch into a new Chat" },
-  { name: BUILTIN_COMMAND_NAME.side, description: "Open a side chat from this Chat" },
-  { name: BUILTIN_COMMAND_NAME.rename, description: "Rename this Chat", hidden: true },
-  { name: BUILTIN_COMMAND_NAME.cost, description: "Show usage so far" },
+  { name: "clear", description: "Clear this Chat’s messages" },
+  { name: "compact", description: "Compact context window" },
+  { name: "revert", description: "Revert one turn" },
+  { name: "branch", description: "Branch into a new Chat" },
+  { name: "side", description: "Open a side chat from this Chat" },
+  { name: "rename", description: "Rename this Chat", hidden: true },
+  { name: "cost", description: "Show usage so far" },
   {
-    name: BUILTIN_COMMAND_NAME.goal,
+    name: "goal",
     description: "Keep this chat working on something until it is done"
   }
 ];
@@ -77,18 +74,18 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
     if (ownsView()) appendError(message);
   };
   switch (name) {
-    case BUILTIN_COMMAND_NAME.side: {
+    case "side": {
       openChildChatDraft();
       return;
     }
-    case BUILTIN_COMMAND_NAME.cost: {
+    case "cost": {
       const u = s.usage;
       status(
         `Current context: ${compactCount(u.contextInputTokens)} tokens, Observed: ${compactCount(u.totalTokens)} tokens, ${formatUsd(u.totalCost)}`
       );
       return;
     }
-    case BUILTIN_COMMAND_NAME.goal: {
+    case "goal": {
       const arg = args.trim();
       if (isChatTaskChange(arg)) {
         await changeChatTask(arg);
@@ -101,7 +98,7 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
       await startChatTask(arg);
       return;
     }
-    case BUILTIN_COMMAND_NAME.clear: {
+    case "clear": {
       if (!s.currentSessionId) return;
       try {
         await clearSessionApi({ kind: SESSION_TARGET.session, session_id: s.currentSessionId });
@@ -116,12 +113,12 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
       }
       return;
     }
-    case BUILTIN_COMMAND_NAME.compact: {
+    case "compact": {
       if (!s.currentSessionId) return;
       s.setCompacting(true);
       try {
         const result = await compactSessionApi(s.currentSessionId);
-        if (result.status === CONTEXT_COMPACTION_RESPONSE_STATUS.compacted) {
+        if (result.status === "compacted") {
           refreshSessionSync({ sessionId: s.currentSessionId });
           status(result.message ?? "Context compacted.");
         } else {
@@ -134,7 +131,7 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
       }
       return;
     }
-    case BUILTIN_COMMAND_NAME.revert: {
+    case "revert": {
       if (!s.currentSessionId) return;
       const n = parseInt(args, 10);
       const turns = Number.isFinite(n) && n > 0 ? n : 1;
@@ -150,7 +147,7 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
       }
       return;
     }
-    case BUILTIN_COMMAND_NAME.rename: {
+    case "rename": {
       if (!s.currentSessionId) return;
       const name = args.trim();
       if (!name) {
@@ -165,7 +162,7 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
       }
       return;
     }
-    case BUILTIN_COMMAND_NAME.branch: {
+    case "branch": {
       if (!s.currentSessionId) return;
       const name = args.trim();
       try {

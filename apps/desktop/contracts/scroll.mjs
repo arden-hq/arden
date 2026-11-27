@@ -1,6 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { PUNCTUATION } from "../../../tooling/node-values.mjs";
 
 const src = resolve(import.meta.dirname, "../src");
 
@@ -20,17 +19,17 @@ function* rules(text) {
   let start = 0;
   for (let index = 0; index < body.length; index += 1) {
     const char = body[index];
-    if (char === PUNCTUATION.openBrace) {
+    if (char === "{") {
       stack.push({ head: body.slice(start, index).trim(), at: index });
       start = index + 1;
-    } else if (char === PUNCTUATION.closeBrace) {
+    } else if (char === "}") {
       const open = stack.pop();
       if (open && !open.head.startsWith("@")) {
         const inner = body.slice(open.at + 1, index);
         if (!inner.includes("{")) yield { selector: open.head, declarations: inner };
       }
       start = index + 1;
-    } else if (char === PUNCTUATION.semicolon) start = index + 1;
+    } else if (char === ";") start = index + 1;
   }
 }
 

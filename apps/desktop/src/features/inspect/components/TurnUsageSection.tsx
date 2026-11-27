@@ -14,12 +14,7 @@ import { getSessionUsageApi } from "@/api/usage";
 import { Button } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { runEventRows } from "@/features/inspect/lib/runEvents";
-import {
-  turnUsage,
-  type TurnCall,
-  type TurnUsage,
-  TURN_CALL_STATE
-} from "@/features/inspect/lib/turnUsage";
+import { turnUsage, type TurnCall, type TurnUsage } from "@/features/inspect/lib/turnUsage";
 import { formatDurationFine } from "@arden-hq/std/time";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { useThrottledRun } from "@/lib/react/useTimeout";
@@ -28,9 +23,8 @@ import { compactCount } from "@arden-hq/std/count";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import { selectCurrentSessionRunning } from "@/stores/run-lifecycle";
-import { type DeveloperView, DEVELOPER_VIEW } from "@/features/inspect/lib/developer";
+import { type DeveloperView } from "@/features/inspect/lib/developer";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { useOnMount } from "@/lib/react/useOnMount";
 
 const RUN_LIMIT = 10;
@@ -59,8 +53,8 @@ export function TurnUsageSection({
   return (
     <>
       {read.error !== null && <InlineError>{read.error.message}</InlineError>}
-      <SectionGroup hidden={view !== DEVELOPER_VIEW.controls}>{controls}</SectionGroup>
-      <SectionGroup hidden={view !== DEVELOPER_VIEW.turns}>
+      <SectionGroup hidden={view !== "controls"}>{controls}</SectionGroup>
+      <SectionGroup hidden={view !== "turns"}>
         <Section
           label="Turns"
           variant="plain"
@@ -164,7 +158,7 @@ function TurnBlock({ turn, latest }: { turn: TurnUsage; latest: boolean }) {
           </Text>
           <FactList>
             {turn.calls.map((call, index) =>
-              call.state === TURN_CALL_STATE.answered && call.contextWindow !== undefined ? (
+              call.state === "answered" && call.contextWindow !== undefined ? (
                 <Fact key={index} label={`Call ${index + 1} context`}>
                   {compactCount(call.input)}/{compactCount(call.contextWindow)}
                 </Fact>
@@ -185,13 +179,8 @@ function TurnBlock({ turn, latest }: { turn: TurnUsage; latest: boolean }) {
 }
 
 function CallRow({ label, call }: { label: string; call: TurnCall }) {
-  if (call.state !== TURN_CALL_STATE.answered) {
-    return (
-      <DataRow
-        label={label}
-        note={call.state === TURN_CALL_STATE.waiting ? "Waiting" : "No response"}
-      />
-    );
+  if (call.state !== "answered") {
+    return <DataRow label={label} note={call.state === "waiting" ? "Waiting" : "No response"} />;
   }
   return (
     <DataRow
@@ -292,7 +281,7 @@ function RunEvents({ runId, startedAt }: { runId: string; startedAt: string }) {
 
   const rows = pages === undefined ? [] : runEventRows(pages.events, startedAt);
   return (
-    <EdgeScroll look={EDGE_SCROLL_LOOK.events} role="group" aria-label="Run events">
+    <EdgeScroll look="events" role="group" aria-label="Run events">
       {(first.error !== null || moreError !== null) && (
         <InlineError>{moreError ?? first.error?.message}</InlineError>
       )}

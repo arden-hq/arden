@@ -1,4 +1,3 @@
-import { CSS_PROPERTY } from "@/lib/dom/cssValues";
 const observers = new WeakMap<HTMLElement, () => void>();
 
 export function releaseComposerLayout({ body }: { body: HTMLElement }): void {
@@ -63,8 +62,8 @@ export function measureComposerLayout({ body }: { body: HTMLElement }): void {
   updateRoom();
   const onTransitionEnd = (event: TransitionEvent) => {
     if (
-      (event.target === envelope && event.propertyName === CSS_PROPERTY.height) ||
-      (event.target === row && event.propertyName.startsWith(CSS_PROPERTY.padding))
+      (event.target === envelope && event.propertyName === "height") ||
+      (event.target === row && event.propertyName.startsWith("padding"))
     ) {
       measureComposerLayout({ body });
     }

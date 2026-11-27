@@ -1,6 +1,5 @@
 import type { MenuAction, MenuEntry } from "@/lib/menu/model";
 import type { Automation } from "@/api/types";
-import { AUTOMATION_KIND } from "@/domain/automation/automationKinds";
 import { manualRunAllowed } from "@/domain/automation/automationFacts";
 import { askArden } from "@/actions/navigation";
 import type { AutomationQuestion } from "@/domain/work/askArden";
@@ -42,7 +41,7 @@ export function automationMenuEntries({
   const ref = automation.automation_ref ?? null;
   return [
     ...(handlers.open ? [{ id: "open", label: "Open", run: handlers.open }] : []),
-    ...(channelSessionId !== null && automation.kind === AUTOMATION_KIND.user
+    ...(channelSessionId !== null && automation.kind === "user"
       ? [
           {
             id: "open-channel",

@@ -35,15 +35,10 @@ import {
   type PermissionId,
   type SenderEvent
 } from "./system-permission-targets.cjs";
-import {
-  SYSTEM_PERMISSION_ID,
-  SYSTEM_PERMISSION_STATUS,
-  isOwnerAvailable
-} from "./system-permission-values.cjs";
+import { isOwnerAvailable } from "./system-permission-targets.cjs";
 import { fieldOf, isRecord, parseJsonText } from "./unknown.cjs";
 
-const TRACKER_EVENT_KIND = { closed: "closed", frame: "frame" } as const;
-type TrackerEventKind = (typeof TRACKER_EVENT_KIND)[keyof typeof TRACKER_EVENT_KIND];
+type TrackerEventKind = "closed" | "frame";
 
 function isTrackerEventKind(value: unknown, expected: TrackerEventKind): boolean {
   return value === expected;
@@ -126,8 +121,8 @@ export function createSystemPermissions({
   const snapshot = (): Record<string, unknown> => {
     const screenStatus = screenAccess();
     const granted = {
-      fullDiskAccess: fullDisk === SYSTEM_PERMISSION_STATUS.granted,
-      screenRecording: screenStatus === SYSTEM_PERMISSION_STATUS.granted
+      fullDiskAccess: fullDisk === "granted",
+      screenRecording: screenStatus === "granted"
     };
     return {
       owner,
@@ -157,16 +152,16 @@ export function createSystemPermissions({
     const notification = refreshNotificationAccess();
     const checks = [...answered].map(async (id) => {
       const result = await probe(path.join(os.homedir(), FOLDERS[id]));
-      if (result !== SYSTEM_PERMISSION_STATUS.unknown && asking !== id) folders[id] = result;
+      if (result !== "unknown" && asking !== id) folders[id] = result;
     });
     let disk: typeof fullDisk = "unknown";
     for (const target of FULL_DISK_PROBES) {
       const result = await probe(path.join(os.homedir(), target));
-      if (result === SYSTEM_PERMISSION_STATUS.granted) {
-        disk = SYSTEM_PERMISSION_STATUS.granted;
+      if (result === "granted") {
+        disk = "granted";
         break;
       }
-      if (result === SYSTEM_PERMISSION_STATUS.denied) disk = SYSTEM_PERMISSION_STATUS.denied;
+      if (result === "denied") disk = "denied";
     }
     fullDisk = disk;
     await Promise.all([...checks, notification]);
@@ -249,11 +244,11 @@ export function createSystemPermissions({
         return;
       }
       const kind = fieldOf(value, "kind");
-      if (isTrackerEventKind(kind, TRACKER_EVENT_KIND.closed)) {
+      if (isTrackerEventKind(kind, "closed")) {
         close();
         return;
       }
-      if (!isTrackerEventKind(kind, TRACKER_EVENT_KIND.frame) || !isRecord(value)) {
+      if (!isTrackerEventKind(kind, "frame") || !isRecord(value)) {
         fallback();
         return;
       }
@@ -273,22 +268,16 @@ export function createSystemPermissions({
   const open = async (id: unknown): Promise<Record<string, unknown>> => {
     const permission = permissionId(id);
     if (disposed) throw new Error("macOS permissions are unavailable");
-    if (
-      permission === SYSTEM_PERMISSION_ID.screenRecording &&
-      screenAccess() === SYSTEM_PERMISSION_STATUS.notDetermined
-    ) {
+    if (permission === "screenRecording" && screenAccess() === "notDetermined") {
       await requestScreenAccess();
       return broadcast();
     }
-    if (
-      permission === SYSTEM_PERMISSION_ID.microphone &&
-      microphoneAccess() === SYSTEM_PERMISSION_STATUS.notDetermined
-    ) {
+    if (permission === "microphone" && microphoneAccess() === "notDetermined") {
       await requestMicrophoneAccess();
       return broadcast();
     }
     await shell.openExternal(
-      permission === SYSTEM_PERMISSION_ID.notifications && bundleId
+      permission === "notifications" && bundleId
         ? `${PANES.notifications}?id=${encodeURIComponent(bundleId)}`
         : PANES[permission]
     );
@@ -357,10 +346,7 @@ export function createSystemPermissions({
     broadcast();
     try {
       const result = await probe(path.join(os.homedir(), FOLDERS[id]));
-      if (
-        result === SYSTEM_PERMISSION_STATUS.granted ||
-        result === SYSTEM_PERMISSION_STATUS.denied
-      ) {
+      if (result === "granted" || result === "denied") {
         answered.add(id);
         if (answeredFile) {
           try {
@@ -368,7 +354,7 @@ export function createSystemPermissions({
           } catch {}
         }
       }
-      if (result !== SYSTEM_PERMISSION_STATUS.unknown) folders[id] = result;
+      if (result !== "unknown") folders[id] = result;
     } finally {
       asking = undefined;
     }

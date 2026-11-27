@@ -2,10 +2,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { fileURLToPath, pathToFileURL } = require("node:url");
 const { isWithin } = require("./vendor/std.cjs");
-const { URL_PROTOCOL } = require("./http-values.cjs");
 const { isOneOf } = require("./unknown.cjs");
 
-const SAFE_SCHEMES = new Set([URL_PROTOCOL.http, URL_PROTOCOL.https, URL_PROTOCOL.about]);
+const SAFE_SCHEMES = new Set(["http:", "https:", "about:"]);
 const BLANK_PAGE = "about:blank";
 const HTML_PAGE = /\.html?$/i;
 
@@ -14,12 +13,12 @@ function normalizeBrowserUrl(value, localRoot = null) {
   const raw = typeof value === "string" && value.trim() ? value.trim() : BLANK_PAGE;
   const candidate = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
   const url = new URL(candidate);
-  if (url.protocol === URL_PROTOCOL.file && localRoot && isInside(localRoot, fileURLToPath(url))) {
+  if (url.protocol === "file:" && localRoot && isInside(localRoot, fileURLToPath(url))) {
     return url.href;
   }
   if (
     !isOneOf(SAFE_SCHEMES, url.protocol) ||
-    (url.protocol === URL_PROTOCOL.about && url.href !== BLANK_PAGE)
+    (url.protocol === "about:" && url.href !== BLANK_PAGE)
   ) {
     throw new Error(`Unsupported browser URL scheme: ${url.protocol}`);
   }
@@ -29,10 +28,7 @@ function normalizeBrowserUrl(value, localRoot = null) {
 /** @param {{ localRoot: string | null, localPdf: boolean }} tab @param {unknown} value */
 function tabUrl(tab, value) {
   const url = normalizeBrowserUrl(value, tab.localRoot);
-  if (
-    tab.localPdf &&
-    !(url.startsWith(URL_PROTOCOL.file) && /\.pdf$/i.test(new URL(url).pathname))
-  ) {
+  if (tab.localPdf && !(url.startsWith("file:") && /\.pdf$/i.test(new URL(url).pathname))) {
     throw new Error("A local PDF tab opens only PDF files in its folder");
   }
   return url;

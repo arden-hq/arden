@@ -8,7 +8,6 @@ import {
   type SpaceMarkLook,
   type SpaceMarkMedium
 } from "@arden-hq/protocol/spaces";
-import { SPACE_KIND } from "@/lib/protocolValues/spaces";
 
 export const DEFAULT_LOOK: SpaceMarkLook = {
   colour: { kind: MARK_COLOUR_CHOICE.automatic },
@@ -24,7 +23,7 @@ const MAIN_LOOK: SpaceMarkLook = {
 };
 
 export function defaultLook(kind: SpaceKind): SpaceMarkLook {
-  return kind === SPACE_KIND.main ? MAIN_LOOK : DEFAULT_LOOK;
+  return kind === "main" ? MAIN_LOOK : DEFAULT_LOOK;
 }
 
 export const MEDIUM_SLOT: Record<SpaceMarkMedium, number> = { pool: 0, swell: 1 };

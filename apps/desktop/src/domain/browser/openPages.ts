@@ -1,5 +1,4 @@
 import { siteHost } from "@/lib/browser/siteHost";
-import { BROWSER_TAB_OWNERSHIP } from "@/lib/desktop/bridgeValues";
 
 export interface OpenPages {
   readonly pages: readonly [BrowserTab, ...BrowserTab[]];
@@ -36,7 +35,5 @@ function isEmptyNewTab(tab: BrowserTab): boolean {
 }
 
 export function agentUsesTab(tab: BrowserTab, engaged: ReadonlySet<string>): boolean {
-  return (
-    tab.ownership === BROWSER_TAB_OWNERSHIP.agent && (tab.agent_active || engaged.has(tab.tab_ref))
-  );
+  return tab.ownership === "agent" && (tab.agent_active || engaged.has(tab.tab_ref));
 }

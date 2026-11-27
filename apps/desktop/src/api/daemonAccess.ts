@@ -1,12 +1,10 @@
-export const DAEMON_ACCESS_STATUS = { ready: "ready", unavailable: "unavailable" } as const;
-
 export type DaemonAccess =
   | {
-      readonly status: typeof DAEMON_ACCESS_STATUS.ready;
+      readonly status: "ready";
       readonly serverUrl: string;
       readonly capability: string;
     }
-  | { readonly status: typeof DAEMON_ACCESS_STATUS.unavailable; readonly message: string };
+  | { readonly status: "unavailable"; readonly message: string };
 
 export interface DaemonAccessBridge {
   readonly access: () => Promise<DaemonAccess>;

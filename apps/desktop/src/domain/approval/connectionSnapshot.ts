@@ -2,7 +2,6 @@ import { CONNECTION_ACCOUNT } from "@arden-hq/protocol/chat";
 import type { ConnectionNeededEvent } from "@arden-hq/protocol";
 import type { RuntimeConnectionSnapshot } from "@arden-hq/protocol/chat";
 import type { PendingConnection } from "@/stores/activity-types";
-import { DECISION_ROUTE_SOURCE_KIND } from "@/lib/protocolValues/chat";
 import { PENDING_CONNECTION_SOURCE } from "@/stores/activity-types";
 
 export function pendingConnectionFromSnapshot(
@@ -33,10 +32,7 @@ export function pendingConnectionFromEvent(event: ConnectionNeededEvent): Pendin
   return pendingConnectionFromSnapshot({
     ...event,
     ...(session == null ? {} : { session_id: session }),
-    decision_delivery:
-      event.decision_route?.source_kind === DECISION_ROUTE_SOURCE_KIND.deferred
-        ? "deferred"
-        : "blocking"
+    decision_delivery: event.decision_route?.source_kind === "deferred" ? "deferred" : "blocking"
   });
 }
 

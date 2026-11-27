@@ -1,6 +1,5 @@
 import type { NavigationEntry, WebContents } from "electron";
 import type { BrowserTab } from "./browser-tab.cjs";
-import { TAB_OWNER } from "./browser-tab-values.cjs";
 import { hostError } from "./browser-tool-errors.cjs";
 
 const RESIDENCY_LIMITS = Object.freeze({
@@ -60,7 +59,7 @@ export function residentTabs(tabs: readonly BrowserTab[], shown: BrowserTab | nu
       lastUsedAt: tab.lastUsedAt,
       shown: tab === shown,
       toolCall: tab.agentActive || tab.loads > 0 || tab.waking !== null,
-      userControl: tab.ownership === TAB_OWNER.user,
+      userControl: tab.ownership === "user",
       media: guest !== null && guest.isCurrentlyAudible(),
       linked: linked.includes(tab) || openers.has(tab.id)
     };

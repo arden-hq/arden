@@ -6,12 +6,7 @@ import {
 } from "@/domain/activity/toolOutput";
 import { codeModeTraceFromData } from "@/stores/code-mode";
 import { toolDataOf } from "@/stores/tool-result-event";
-import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
-import { TOOL_CALL_OUTPUT_STREAM } from "@/lib/protocolValues/chat";
-import {
-  type SessionProjectionResult,
-  SESSION_PROJECTION_RESULT_KIND
-} from "@/session-sync/stateMachineTypes";
+import { type SessionProjectionResult } from "@/session-sync/stateMachineTypes";
 import { type SessionDocumentContent } from "@/session-sync/documentTypes";
 import { joinStreamedDelta } from "@/session-sync/streamedDeltas";
 import {
@@ -47,56 +42,56 @@ function tombstoneBytes(id: string): number {
 
 export function semanticEventKey(event: FramedChatProjectionEvent): string | undefined {
   switch (event.type) {
-    case SERVER_EVENT_TYPE.RUN_STARTED:
+    case "RUN_STARTED":
       return `run:${event.run_id}:start`;
-    case SERVER_EVENT_TYPE.RUN_FINISHED:
-    case SERVER_EVENT_TYPE.runCancelled:
-    case SERVER_EVENT_TYPE.RUN_ERROR:
+    case "RUN_FINISHED":
+    case "run_cancelled":
+    case "RUN_ERROR":
       return `run:${event.run_id}:terminal`;
-    case SERVER_EVENT_TYPE.sessionUpdated:
+    case "session_updated":
       return `session:${event.session_id}`;
-    case SERVER_EVENT_TYPE.tokenUsage:
+    case "token_usage":
       return ["usage", event.run_id, event.scope].join(":");
-    case SERVER_EVENT_TYPE.runActivity:
+    case "run_activity":
       return `activity:${event.run_id}`;
-    case SERVER_EVENT_TYPE.thinking:
+    case "thinking":
       return `thinking:${event.run_id ?? "session"}`;
-    case SERVER_EVENT_TYPE.inputTaken:
+    case "input_taken":
       return `input-taken:${event.run_id}`;
-    case SERVER_EVENT_TYPE.approvalNeeded:
-    case SERVER_EVENT_TYPE.approvalResolved:
+    case "approval_needed":
+    case "approval_resolved":
       return `approval:${event.tool_id}`;
-    case SERVER_EVENT_TYPE.connectionNeeded:
-    case SERVER_EVENT_TYPE.connectionResolved:
+    case "connection_needed":
+    case "connection_resolved":
       return `connection:${event.tool_id}:${event.connection_id}`;
-    case SERVER_EVENT_TYPE.messageIngested:
+    case "message_ingested":
       return `message:${event.client_id}`;
-    case SERVER_EVENT_TYPE.compactionStarted:
-    case SERVER_EVENT_TYPE.compactionFinished:
+    case "compaction_started":
+    case "compaction_finished":
       return `compaction:${event.run_id}`;
-    case SERVER_EVENT_TYPE.focusUpdated:
-    case SERVER_EVENT_TYPE.focusCleared:
+    case "focus_updated":
+    case "focus_cleared":
       return `focus:${event.session_id}`;
-    case SERVER_EVENT_TYPE.todoUpdated:
+    case "todo_updated":
       return `todo:${event.tool_call_id || event.run_id}`;
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_START:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_END:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_START:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_END:
-    case SERVER_EVENT_TYPE.TOOL_CALL_START:
-    case SERVER_EVENT_TYPE.TOOL_CALL_ARGS:
-    case SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA:
-    case SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS:
-    case SERVER_EVENT_TYPE.TOOL_CALL_WAITING:
-    case SERVER_EVENT_TYPE.TOOL_CALL_END:
-    case SERVER_EVENT_TYPE.TOOL_CALL_RESULT:
-    case SERVER_EVENT_TYPE.modelResponseReset:
-    case SERVER_EVENT_TYPE.finalTextSuperseded:
-    case SERVER_EVENT_TYPE.streamRetry:
-    case SERVER_EVENT_TYPE.transcriptChanged:
+    case "TEXT_MESSAGE_START":
+    case "TEXT_MESSAGE_CONTENT":
+    case "TEXT_MESSAGE_END":
+    case "TEXT_MESSAGE_PHASE":
+    case "REASONING_MESSAGE_START":
+    case "REASONING_MESSAGE_CONTENT":
+    case "REASONING_MESSAGE_END":
+    case "TOOL_CALL_START":
+    case "TOOL_CALL_ARGS":
+    case "TOOL_CALL_OUTPUT_DELTA":
+    case "TOOL_CALL_PROGRESS":
+    case "TOOL_CALL_WAITING":
+    case "TOOL_CALL_END":
+    case "TOOL_CALL_RESULT":
+    case "model_response_reset":
+    case "final_text_superseded":
+    case "stream_retry":
+    case "transcript_changed":
       return undefined;
   }
 }
@@ -107,45 +102,45 @@ function isDiscardedEvent(
   discardedTools: ReadonlySet<string>
 ): boolean {
   switch (event.type) {
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_START:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_END:
-    case SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_START:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT:
-    case SERVER_EVENT_TYPE.REASONING_MESSAGE_END:
+    case "TEXT_MESSAGE_START":
+    case "TEXT_MESSAGE_CONTENT":
+    case "TEXT_MESSAGE_END":
+    case "TEXT_MESSAGE_PHASE":
+    case "REASONING_MESSAGE_START":
+    case "REASONING_MESSAGE_CONTENT":
+    case "REASONING_MESSAGE_END":
       return discardedMessages.has(event.message_id);
-    case SERVER_EVENT_TYPE.TOOL_CALL_START:
-    case SERVER_EVENT_TYPE.TOOL_CALL_ARGS:
-    case SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA:
-    case SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS:
-    case SERVER_EVENT_TYPE.TOOL_CALL_WAITING:
-    case SERVER_EVENT_TYPE.TOOL_CALL_END:
-    case SERVER_EVENT_TYPE.TOOL_CALL_RESULT:
+    case "TOOL_CALL_START":
+    case "TOOL_CALL_ARGS":
+    case "TOOL_CALL_OUTPUT_DELTA":
+    case "TOOL_CALL_PROGRESS":
+    case "TOOL_CALL_WAITING":
+    case "TOOL_CALL_END":
+    case "TOOL_CALL_RESULT":
       return discardedTools.has(event.tool_call_id);
-    case SERVER_EVENT_TYPE.RUN_STARTED:
-    case SERVER_EVENT_TYPE.RUN_FINISHED:
-    case SERVER_EVENT_TYPE.runCancelled:
-    case SERVER_EVENT_TYPE.RUN_ERROR:
-    case SERVER_EVENT_TYPE.sessionUpdated:
-    case SERVER_EVENT_TYPE.tokenUsage:
-    case SERVER_EVENT_TYPE.runActivity:
-    case SERVER_EVENT_TYPE.thinking:
-    case SERVER_EVENT_TYPE.inputTaken:
-    case SERVER_EVENT_TYPE.approvalNeeded:
-    case SERVER_EVENT_TYPE.approvalResolved:
-    case SERVER_EVENT_TYPE.connectionNeeded:
-    case SERVER_EVENT_TYPE.connectionResolved:
-    case SERVER_EVENT_TYPE.messageIngested:
-    case SERVER_EVENT_TYPE.compactionStarted:
-    case SERVER_EVENT_TYPE.compactionFinished:
-    case SERVER_EVENT_TYPE.focusUpdated:
-    case SERVER_EVENT_TYPE.focusCleared:
-    case SERVER_EVENT_TYPE.todoUpdated:
-    case SERVER_EVENT_TYPE.modelResponseReset:
-    case SERVER_EVENT_TYPE.finalTextSuperseded:
-    case SERVER_EVENT_TYPE.streamRetry:
-    case SERVER_EVENT_TYPE.transcriptChanged:
+    case "RUN_STARTED":
+    case "RUN_FINISHED":
+    case "run_cancelled":
+    case "RUN_ERROR":
+    case "session_updated":
+    case "token_usage":
+    case "run_activity":
+    case "thinking":
+    case "input_taken":
+    case "approval_needed":
+    case "approval_resolved":
+    case "connection_needed":
+    case "connection_resolved":
+    case "message_ingested":
+    case "compaction_started":
+    case "compaction_finished":
+    case "focus_updated":
+    case "focus_cleared":
+    case "todo_updated":
+    case "model_response_reset":
+    case "final_text_superseded":
+    case "stream_retry":
+    case "transcript_changed":
       return false;
   }
 }
@@ -188,7 +183,7 @@ export function withAnswerRetry(
   current: AnswerRetry | undefined,
   event: AnswerRetryEvent
 ): SessionProjectionResult<SessionDocumentContent> {
-  return result.kind === SESSION_PROJECTION_RESULT_KIND.failed
+  return result.kind === "failed"
     ? result
     : {
         kind: "applied",
@@ -317,7 +312,7 @@ function sameCoalescableDelta(
   >
 ): boolean {
   if (candidate.type !== event.type) return false;
-  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_ARGS) return sameTool(candidate, event);
+  if (event.type === "TOOL_CALL_ARGS") return sameTool(candidate, event);
   return "message_id" in candidate && candidate.message_id === event.message_id;
 }
 
@@ -326,9 +321,9 @@ function coalesceTranscriptEvent(
   event: FramedChatProjectionEvent
 ): { readonly events: ReadonlyArray<FramedChatProjectionEvent>; readonly byteDelta: number } {
   if (
-    event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT ||
-    event.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT ||
-    event.type === SERVER_EVENT_TYPE.TOOL_CALL_ARGS
+    event.type === "TEXT_MESSAGE_CONTENT" ||
+    event.type === "REASONING_MESSAGE_CONTENT" ||
+    event.type === "TOOL_CALL_ARGS"
   ) {
     const index = current.findLastIndex((candidate) => sameCoalescableDelta(candidate, event));
     const existing = index >= 0 ? current[index] : undefined;
@@ -345,72 +340,62 @@ function coalesceTranscriptEvent(
     return { events: [...current, event], byteDelta: encodedBytes(event) };
   }
 
-  if (
-    event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_END &&
-    event.closure.kind === MESSAGE_CLOSURE.complete
-  ) {
+  if (event.type === "TEXT_MESSAGE_END" && event.closure.kind === MESSAGE_CLOSURE.complete) {
     return replaceMatching(
       current,
       (candidate) =>
-        candidate.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_CONTENT &&
-        candidate.message_id === event.message_id,
+        candidate.type === "TEXT_MESSAGE_CONTENT" && candidate.message_id === event.message_id,
       event
     );
   }
 
-  if (
-    event.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_END &&
-    event.closure.kind === MESSAGE_CLOSURE.complete
-  ) {
+  if (event.type === "REASONING_MESSAGE_END" && event.closure.kind === MESSAGE_CLOSURE.complete) {
     return replaceMatching(
       current,
       (candidate) =>
-        candidate.type === SERVER_EVENT_TYPE.REASONING_MESSAGE_CONTENT &&
-        candidate.message_id === event.message_id,
+        candidate.type === "REASONING_MESSAGE_CONTENT" && candidate.message_id === event.message_id,
       event
     );
   }
 
-  if (event.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE) {
+  if (event.type === "TEXT_MESSAGE_PHASE") {
     return replaceMatching(
       current,
       (candidate) =>
-        candidate.type === SERVER_EVENT_TYPE.TEXT_MESSAGE_PHASE &&
-        candidate.message_id === event.message_id,
+        candidate.type === "TEXT_MESSAGE_PHASE" && candidate.message_id === event.message_id,
       event
     );
   }
 
-  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA) {
+  if (event.type === "TOOL_CALL_OUTPUT_DELTA") {
     const existing = current.find(
       (candidate): candidate is ToolOutputDeltaEvent =>
-        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA && sameTool(candidate, event)
+        candidate.type === "TOOL_CALL_OUTPUT_DELTA" && sameTool(candidate, event)
     );
     const merged = existing === undefined ? event : coalesceToolOutputDelta(existing, event);
     return replaceMatching(
       current,
-      (candidate) =>
-        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA && sameTool(candidate, event),
+      (candidate) => candidate.type === "TOOL_CALL_OUTPUT_DELTA" && sameTool(candidate, event),
       merged
     );
   }
 
-  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS) {
+  if (event.type === "TOOL_CALL_PROGRESS") {
     const sparse = isSparseCodeModeProgress(event);
     return replaceMatching(
       current,
       (candidate) =>
-        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_PROGRESS &&
+        candidate.type === "TOOL_CALL_PROGRESS" &&
         sameTool(candidate, event) &&
         (!sparse || isSparseCodeModeProgress(candidate)),
       event
     );
   }
 
-  if (event.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT) {
+  if (event.type === "TOOL_CALL_RESULT") {
     const existing = current.find(
       (candidate): candidate is ToolResultEvent =>
-        candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT && sameTool(candidate, event)
+        candidate.type === "TOOL_CALL_RESULT" && sameTool(candidate, event)
     );
     const merged: ToolResultEvent =
       existing === undefined
@@ -429,8 +414,7 @@ function coalesceTranscriptEvent(
     return replaceMatching(
       current,
       (candidate) =>
-        (candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_RESULT ||
-          candidate.type === SERVER_EVENT_TYPE.TOOL_CALL_OUTPUT_DELTA) &&
+        (candidate.type === "TOOL_CALL_RESULT" || candidate.type === "TOOL_CALL_OUTPUT_DELTA") &&
         sameTool(candidate, event),
       merged
     );
@@ -458,19 +442,15 @@ function coalesceToolOutputDelta(
   existing: ToolOutputDeltaEvent,
   next: ToolOutputDeltaEvent
 ): ToolOutputDeltaEvent {
-  const current =
-    existing.stream === TOOL_CALL_OUTPUT_STREAM.stderr
-      ? `\n[stderr]\n${existing.delta}`
-      : existing.delta;
-  const addition =
-    next.stream === TOOL_CALL_OUTPUT_STREAM.stderr ? `\n[stderr]\n${next.delta}` : next.delta;
+  const current = existing.stream === "stderr" ? `\n[stderr]\n${existing.delta}` : existing.delta;
+  const addition = next.stream === "stderr" ? `\n[stderr]\n${next.delta}` : next.delta;
   const combined = current + addition;
   const delta =
     combined.length <= LIVE_TOOL_OUTPUT_MAX_CHARS
       ? combined
       : combined.slice(0, LIVE_TOOL_OUTPUT_HEAD_CHARS) +
         combined.slice(-(LIVE_TOOL_OUTPUT_MAX_CHARS - LIVE_TOOL_OUTPUT_HEAD_CHARS + 1));
-  return { ...next, stream: TOOL_CALL_OUTPUT_STREAM.stdout, delta };
+  return { ...next, stream: "stdout", delta };
 }
 
 function isSparseCodeModeProgress(event: ToolProgressEvent): boolean {

@@ -33,9 +33,9 @@ export function DockCard({
   const gooRef = useRef<HTMLDivElement>(null);
   const filter = `ask-goo-${useId().replace(/[^a-z0-9]/gi, "")}`;
   const [height, setHeight] = useState(0);
-  const [risen, setRisen] = useState(arrive === DOCK_CARD_ARRIVE.snap);
-  const [snap, setSnap] = useState(arrive === DOCK_CARD_ARRIVE.snap);
-  const [settled, setSettled] = useState(arrive === DOCK_CARD_ARRIVE.snap);
+  const [risen, setRisen] = useState(arrive === "snap");
+  const [snap, setSnap] = useState(arrive === "snap");
+  const [settled, setSettled] = useState(arrive === "snap");
   if (!docked && settled) setSettled(false);
   const exit = useExitDeadline(docked, !docked, MOTION.base, onGone);
   const open = docked && risen;
@@ -141,5 +141,4 @@ export function DockCard({
   );
 }
 
-const DOCK_CARD_ARRIVE = { snap: "snap", slide: "slide" } as const;
-type DockCardArrive = (typeof DOCK_CARD_ARRIVE)[keyof typeof DOCK_CARD_ARRIVE];
+type DockCardArrive = "snap" | "slide";

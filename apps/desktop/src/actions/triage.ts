@@ -11,14 +11,9 @@ import { reportActionFailure } from "@/lib/format/actionFailure";
 import { hideToast, showNotice, showToast } from "@/lib/toast/toast";
 import { getState } from "@/stores";
 import { refreshQuestions } from "@/stores/questions";
-import {
-  triageSuggestion,
-  type TriageFiling,
-  TRIAGE_SUGGESTION_KIND
-} from "@/stores/triage-domain";
+import { triageSuggestion, type TriageFiling } from "@/stores/triage-domain";
 import { sessionById } from "@/stores/session-sets";
 import { selectMainSpaceId } from "@/stores/session-space";
-import { SESSION_TRIAGE_DECISION } from "@/lib/protocolValues/sessions";
 
 const NO_SUGGESTION: SessionTriageState = {
   kind: SESSION_TRIAGE_STATE.none
@@ -38,7 +33,7 @@ export async function maybeTriageChat(sessionId: string): Promise<void> {
 async function triageChat(sessionId: string): Promise<void> {
   try {
     const decision = await triageSessionApi(sessionId);
-    if (decision.decision === SESSION_TRIAGE_DECISION.moved) {
+    if (decision.decision === "moved") {
       landFiling(sessionId, {
         spaceId: decision.target.space_id,
         title: decision.target.title,
@@ -59,16 +54,15 @@ export async function acceptTriage(sessionId: string): Promise<void> {
   if (suggestion === undefined) return;
   const state = getState();
   state.setTriageFiling(sessionId, true);
-  if (suggestion.kind === TRIAGE_SUGGESTION_KIND.move)
+  if (suggestion.kind === "move")
     patchSession(sessionId, { space: sessionSpaceOf(suggestion.spaceId) });
   try {
     const decision = await settleTriageApi(sessionId, "accept");
-    if (decision.decision !== SESSION_TRIAGE_DECISION.moved)
-      throw new Error("The server did not file the Chat");
+    if (decision.decision !== "moved") throw new Error("The server did not file the Chat");
     landFiling(sessionId, {
       spaceId: decision.target.space_id,
       title: decision.target.title,
-      created: suggestion.kind === TRIAGE_SUGGESTION_KIND.create
+      created: suggestion.kind === "create"
     });
   } catch (error) {
     const reason = reportActionFailure("file chat", error, { context: { sessionId, suggestion } });

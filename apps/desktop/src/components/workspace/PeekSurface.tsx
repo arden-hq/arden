@@ -68,21 +68,14 @@ type PeekSurfaceProps = {
   dataMode?: string | undefined;
 };
 
-const PEEK_SURFACE_PROPS_FLOW = { stack: "stack", grid: "grid", plane: "plane" } as const;
-type PeekSurfacePropsFlow = (typeof PEEK_SURFACE_PROPS_FLOW)[keyof typeof PEEK_SURFACE_PROPS_FLOW];
+type PeekSurfacePropsFlow = "stack" | "grid" | "plane";
 const PEEK_FLOW_CLASS: Record<PeekSurfacePropsFlow, string> = {
   stack: "flex flex-col overflow-hidden",
   grid: "grid grid-rows-[auto_minmax(0,1fr)] overflow-hidden",
   plane: ""
 };
 
-const PEEK_SURFACE_PROPS_MOTION_PRESET = {
-  peek: "peek",
-  peekDown: "peek-down",
-  fade: "fade"
-} as const;
-type PeekSurfacePropsMotionPreset =
-  (typeof PEEK_SURFACE_PROPS_MOTION_PRESET)[keyof typeof PEEK_SURFACE_PROPS_MOTION_PRESET];
+type PeekSurfacePropsMotionPreset = "peek" | "peek-down" | "fade";
 
 export function PeekSurface({
   open,
@@ -191,14 +184,14 @@ function peekPoses(motionPreset: PeekSurfaceProps["motionPreset"], reducedMotion
       exit: { opacity: 0, transition: { duration: MOTION.reduced } }
     };
   }
-  if (motionPreset === PEEK_SURFACE_PROPS_MOTION_PRESET.fade) {
+  if (motionPreset === "fade") {
     return {
       hidden: { opacity: 0 },
       visible: { opacity: 1 },
       exit: { opacity: 0, transition: PEEK_EXIT_TRANSITION }
     };
   }
-  if (motionPreset === PEEK_SURFACE_PROPS_MOTION_PRESET.peekDown) {
+  if (motionPreset === "peek-down") {
     return {
       hidden: { opacity: 0, y: DISTANCE.peekEnter },
       visible: { opacity: 1, y: 0 },

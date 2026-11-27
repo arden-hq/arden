@@ -1,11 +1,7 @@
 import "./source-textarea.css";
 import type { Ref } from "react";
 
-const SOURCE_TEXTAREA_PLACE = {
-  overlay: "overlay",
-  flow: "flow"
-} as const;
-type SourceTextareaPlace = (typeof SOURCE_TEXTAREA_PLACE)[keyof typeof SOURCE_TEXTAREA_PLACE];
+type SourceTextareaPlace = "overlay" | "flow";
 
 export function SourceTextarea({
   ref,

@@ -3,7 +3,6 @@ import { useStore } from "@/stores";
 import { DISTANCE, RISE_IN } from "@/lib/motion/tokens";
 import { PresenceRise } from "@/components/ui/PresenceRise";
 import { InlineError } from "@/components/ui/InlineError";
-import { AUTOMATION_STREAM_PHASE } from "@/stores/automation-domain";
 
 const FROM_ABOVE = { ...RISE_IN, y: -DISTANCE.entry };
 
@@ -12,9 +11,7 @@ export function LiveUpdatesStatus({
 }: {
   readonly retry: () => void;
 }): React.JSX.Element | null {
-  const failed = useStore(
-    (state) => state.connected && state.automationStream.phase === AUTOMATION_STREAM_PHASE.failed
-  );
+  const failed = useStore((state) => state.connected && state.automationStream.phase === "failed");
   const isPresent = useIsPresent();
   if (!failed && isPresent) return null;
   return (

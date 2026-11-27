@@ -15,7 +15,6 @@ import {
   selectSessionDocument
 } from "@/session-sync/document";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
-import { SESSION_PROJECTION_RESULT_KIND } from "@/session-sync/stateMachineTypes";
 import { createSessionUiCursor, projectSessionDocumentUi } from "@/session-sync/uiProjection";
 import { materializeSessionSyncTransition } from "@/session-sync/materializer";
 import { createSessionSyncReducer } from "@/session-sync/stateMachine";
@@ -42,7 +41,7 @@ function applyOrThrow(
   event: FramedChatProjectionEvent
 ): SessionDocumentContent {
   const result = applySessionDocumentEvent(content, event);
-  if (result.kind !== SESSION_PROJECTION_RESULT_KIND.applied) throw new Error(result.message);
+  if (result.kind !== "applied") throw new Error(result.message);
   return result.content;
 }
 

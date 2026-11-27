@@ -20,13 +20,11 @@ import {
   type ActivityItem,
   type BackgroundAgent,
   type BackgroundAgentStatus,
-  BACKGROUND_AGENT_STATUS,
-  SEMANTIC_KIND
+  BACKGROUND_AGENT_STATUS
 } from "@/stores/activity-types";
 import type { State } from "@/stores/types";
 import type { SessionListItem } from "@/api/types";
 import { isAgentSession } from "@/domain/chat/sessionPresentation";
-import { RUNTIME_RUN_STATUS } from "@/lib/protocolValues/chat";
 
 export type { BackgroundAgent } from "@/stores/activity-types";
 
@@ -224,16 +222,16 @@ function backgroundAgentStatusFromSession(session: SessionListItem): BackgroundA
 function runStatusAgentStatus(run: SessionRun): BackgroundAgentStatus {
   if (run.kind === SESSION_RUN.none) return "interrupted";
   switch (run.status) {
-    case RUNTIME_RUN_STATUS.pending:
-    case RUNTIME_RUN_STATUS.running:
+    case "pending":
+    case "running":
       return "running";
-    case RUNTIME_RUN_STATUS.completed:
+    case "completed":
       return "completed";
-    case RUNTIME_RUN_STATUS.error:
+    case "error":
       return "failed";
-    case RUNTIME_RUN_STATUS.cancelled:
+    case "cancelled":
       return "cancelled";
-    case RUNTIME_RUN_STATUS.interrupted:
+    case "interrupted":
       return "interrupted";
   }
 }
@@ -269,7 +267,7 @@ export function findBackgroundAgentForActivityItem(
   sessionId: string | null
 ): BackgroundAgent | undefined {
   if (!sessionId) return undefined;
-  const child = item.semanticKind === SEMANTIC_KIND.agent ? item.childAgent : undefined;
+  const child = item.semanticKind === "agent" ? item.childAgent : undefined;
   for (const agent of Object.values(rows)) {
     if (agent.sessionId !== sessionId) continue;
     if (agent.agentRef !== null && agent.agentRef === child?.sessionRef) {
@@ -290,8 +288,7 @@ export function findBackgroundAgentForActivityItem(
 
 const MAX_AGENT_DEPTH = 64;
 
-const ORDER = { oldest: "oldest", nearest: "nearest" } as const;
-type Order = (typeof ORDER)[keyof typeof ORDER];
+type Order = "oldest" | "nearest";
 
 export function agentsWorkingFor(
   rows: Record<string, BackgroundAgent>,
@@ -320,19 +317,14 @@ export function agentsWorkingFor(
     })
     .sort(
       (a, b) =>
-        (order === ORDER.nearest ? a.depth - b.depth : 0) ||
+        (order === "nearest" ? a.depth - b.depth : 0) ||
         a.agent.createdAt - b.agent.createdAt ||
         a.agent.taskId.localeCompare(b.agent.taskId)
     )
     .map(({ agent }) => agent);
 }
 
-export const DELEGATED_WORK_STATE = {
-  running: "running",
-  waiting: "waiting",
-  stopping: "stopping"
-} as const;
-type DelegatedWorkState = (typeof DELEGATED_WORK_STATE)[keyof typeof DELEGATED_WORK_STATE];
+type DelegatedWorkState = "running" | "waiting" | "stopping";
 
 export function delegatedWorkState({
   rows,

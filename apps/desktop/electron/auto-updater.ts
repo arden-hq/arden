@@ -1,29 +1,19 @@
 import type { AppUpdater } from "electron-updater";
-import { URL_PROTOCOL } from "./http-values.cjs";
-import { RELEASE_CHANNEL } from "./release-channel-values.cjs";
 import { releaseChannel, releaseFeedUrl } from "./release-channel.cjs";
 import { updateNotesFrom, type UpdateNotes } from "./release-notes.cjs";
 import { errorText } from "./unknown.cjs";
 
-export const UPDATE_STATE_KIND = {
-  idle: "idle",
-  checking: "checking",
-  available: "available",
-  downloading: "downloading",
-  ready: "ready",
-  restarting: "restarting",
-  current: "current",
-  error: "error"
-} as const;
-type UpdateStateKind = (typeof UPDATE_STATE_KIND)[keyof typeof UPDATE_STATE_KIND];
+type UpdateStateKind =
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "ready"
+  | "restarting"
+  | "current"
+  | "error";
 
-export const UPDATE_ANNOUNCEMENT_KIND = {
-  current: "current",
-  ready: "ready",
-  failed: "failed"
-} as const;
-type UpdateAnnouncementKind =
-  (typeof UPDATE_ANNOUNCEMENT_KIND)[keyof typeof UPDATE_ANNOUNCEMENT_KIND];
+type UpdateAnnouncementKind = "current" | "ready" | "failed";
 
 export type UpdateState = Readonly<
   | { kind: "idle" }
@@ -72,8 +62,7 @@ const DEFAULT_CHECK_INTERVAL_MS = 60 * 60 * 1_000;
 const FRONT_CHECK_AFTER_MS = 30 * 60 * 1_000;
 const DEFAULT_INSTALL_TIMEOUT_MS = 60_000;
 const DEFAULT_CURRENT_MS = 4_000;
-const CHECK_TRIGGER = { launch: "launch", interval: "interval", front: "front" } as const;
-type CheckTrigger = (typeof CHECK_TRIGGER)[keyof typeof CHECK_TRIGGER];
+type CheckTrigger = "launch" | "interval" | "front";
 const FEED_ALLOW = { on: "1" } as const;
 type FeedAllow = (typeof FEED_ALLOW)[keyof typeof FEED_ALLOW];
 
@@ -95,7 +84,7 @@ function shouldCheck({
   inFlight: boolean;
 }): boolean {
   if (automatic !== true || inFlight) return false;
-  if (trigger !== CHECK_TRIGGER.front) return true;
+  if (trigger !== "front") return true;
   return lastCheckAt !== undefined && now - lastCheckAt >= FRONT_CHECK_AFTER_MS;
 }
 
@@ -162,13 +151,9 @@ export function createAutoUpdater({
     available: (info: UpdateInfo) =>
       emit({ kind: "available", version: info.version, followed, ...notesOf(info) }),
     progress: (progress: { percent: number }) => {
-      if (
-        state.kind !== UPDATE_STATE_KIND.available &&
-        state.kind !== UPDATE_STATE_KIND.downloading
-      )
-        return;
+      if (state.kind !== "available" && state.kind !== "downloading") return;
       const percent = Math.max(0, Math.min(100, Math.floor(progress.percent)));
-      if (state.kind === UPDATE_STATE_KIND.downloading && state.percent === percent) return;
+      if (state.kind === "downloading" && state.percent === percent) return;
       emit({
         kind: "downloading",
         version: state.version,
@@ -186,15 +171,13 @@ export function createAutoUpdater({
       emit({ kind: "current", version });
       currentTimer = setTimeout(() => {
         currentTimer = null;
-        if (state.kind === UPDATE_STATE_KIND.current) emit({ kind: "idle" });
+        if (state.kind === "current") emit({ kind: "idle" });
       }, DEFAULT_CURRENT_MS);
       currentTimer.unref?.();
     },
     downloaded: (info: UpdateInfo) => {
       const previous =
-        state.kind === UPDATE_STATE_KIND.available || state.kind === UPDATE_STATE_KIND.downloading
-          ? state.notes
-          : undefined;
+        state.kind === "available" || state.kind === "downloading" ? state.notes : undefined;
       emit({ kind: "ready", version: info.version, followed, ...notesOf(info, previous) });
       settle({ kind: "ready", version: info.version });
     },
@@ -213,7 +196,7 @@ export function createAutoUpdater({
   if (channel === undefined) throw new Error(`Arden ${version} is not a release version`);
   updater.channel = channel;
   updater.allowDowngrade = false;
-  updater.allowPrerelease = channel === RELEASE_CHANNEL.beta;
+  updater.allowPrerelease = channel === "beta";
   updater.setFeedURL({ provider: "generic", url: feedUrl ?? releaseFeedUrl(channel), channel });
   updater.on("checking-for-update", listeners.checking);
   updater.on("update-available", listeners.available);
@@ -223,31 +206,30 @@ export function createAutoUpdater({
   updater.on("error", listeners.error);
 
   const follow = (): void => {
-    if (state.kind !== UPDATE_STATE_KIND.available && state.kind !== UPDATE_STATE_KIND.downloading)
-      return;
+    if (state.kind !== "available" && state.kind !== "downloading") return;
     followed = true;
     if (!state.followed) emit({ ...state, followed: true });
   };
 
   const check = async ({ manual = false }: { manual?: boolean } = {}): Promise<void> => {
     switch (state.kind) {
-      case UPDATE_STATE_KIND.available:
-      case UPDATE_STATE_KIND.downloading:
+      case "available":
+      case "downloading":
         if (manual) follow();
         return;
-      case UPDATE_STATE_KIND.ready:
+      case "ready":
         if (manual) announce({ kind: "ready", version: state.version });
         return;
-      case UPDATE_STATE_KIND.restarting:
+      case "restarting":
         return;
-      case UPDATE_STATE_KIND.checking:
+      case "checking":
         if (!manual) return;
         followed = true;
         emit({ kind: "checking", manual: true });
         break;
-      case UPDATE_STATE_KIND.idle:
-      case UPDATE_STATE_KIND.current:
-      case UPDATE_STATE_KIND.error:
+      case "idle":
+      case "current":
+      case "error":
         if (manual) followed = true;
     }
     lastCheckAt = Date.now();
@@ -264,7 +246,7 @@ export function createAutoUpdater({
   const launchWhenKnown = (): void => {
     if (!launchDue || automatic === undefined) return;
     launchDue = false;
-    checkInBackground(CHECK_TRIGGER.launch);
+    checkInBackground("launch");
   };
 
   const checkInBackground = (trigger: CheckTrigger): void => {
@@ -288,14 +270,11 @@ export function createAutoUpdater({
       }, DEFAULT_REPORT_TIMEOUT_MS);
       reportTimer.unref?.();
     }
-    repeatingTimer = setInterval(
-      () => checkInBackground(CHECK_TRIGGER.interval),
-      DEFAULT_CHECK_INTERVAL_MS
-    );
+    repeatingTimer = setInterval(() => checkInBackground("interval"), DEFAULT_CHECK_INTERVAL_MS);
     repeatingTimer.unref?.();
   };
 
-  const cameToFront = (): void => checkInBackground(CHECK_TRIGGER.front);
+  const cameToFront = (): void => checkInBackground("front");
 
   const setAutomatic = (next: boolean): void => {
     automatic = next;
@@ -315,19 +294,18 @@ export function createAutoUpdater({
   };
 
   const installReady = async (): Promise<boolean> => {
-    if (state.kind !== UPDATE_STATE_KIND.ready) return false;
+    if (state.kind !== "ready") return false;
     const { version: targetVersion } = state;
     const runs = await activeRuns().catch(() => undefined);
-    if (state.kind !== UPDATE_STATE_KIND.ready) return false;
+    if (state.kind !== "ready") return false;
     emit({ kind: "restarting", version: targetVersion, runs: runs ?? 0 });
     await install(() => apply({ relaunch: true }));
     return true;
   };
 
   const installOnQuit = (): boolean => {
-    if (state.kind !== UPDATE_STATE_KIND.ready && state.kind !== UPDATE_STATE_KIND.restarting)
-      return false;
-    apply({ relaunch: state.kind === UPDATE_STATE_KIND.restarting });
+    if (state.kind !== "ready" && state.kind !== "restarting") return false;
+    apply({ relaunch: state.kind === "restarting" });
     return true;
   };
 
@@ -383,9 +361,7 @@ export function localUpdateFeed({
   if (packaged && !isFeedAllowed(env.ARDEN_UPDATE_FEED_ALLOW)) return undefined;
   try {
     const url = new URL(value);
-    return url.protocol === URL_PROTOCOL.http || url.protocol === URL_PROTOCOL.https
-      ? url.href
-      : undefined;
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : undefined;
   } catch {
     return undefined;
   }

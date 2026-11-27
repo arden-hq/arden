@@ -1,4 +1,3 @@
-import { CDP_METHOD } from "../../../tooling/cdp-values.mjs";
 import { EXTRA_CDP } from "../electron/browser-cdp-dom.ts";
 import { errorMessage } from "@arden-hq/std/errors";
 import { describe, expect, test } from "bun:test";
@@ -288,8 +287,8 @@ describe("no connection to a handed-over tab", () => {
       attach: () => void (attached = true),
       detach: () => void (attached = false),
       sendCommand: async (method: string) => {
-        if (method === CDP_METHOD.getTargetInfo) return target;
-        if (method === CDP_METHOD.setFocusEmulationEnabled) return {};
+        if (method === "Target.getTargetInfo") return target;
+        if (method === "Emulation.setFocusEmulationEnabled") return {};
         if (method === EXTRA_CDP.getFullAXTree) return { nodes: [] };
         throw new Error(`Unexpected debugger command: ${method}`);
       }

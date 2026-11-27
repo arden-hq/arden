@@ -1,5 +1,4 @@
 import { TabPanel } from "@/components/ui/TabPanels";
-import { TAB_PANEL_KIND } from "@/components/ui/TabPanelsValues";
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
@@ -18,9 +17,6 @@ import { InlineError } from "@/components/ui/InlineError";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useLatest } from "@/lib/react/useLatest";
 import { useMirror } from "@/lib/react/useMirror";
-import { KEY, KEY_CODE } from "@/lib/dom/keys";
-import { ARIA_ROLE } from "@/lib/dom/ariaValues";
-import { DOM_EVENT_TYPE } from "@/lib/dom/eventTypes";
 
 export function TerminalSurface({
   bridge,
@@ -85,10 +81,10 @@ export function TerminalSurface({
         if (!exited) void bridge.write(id, data).catch(fail);
       });
       term.attachCustomKeyEventHandler((event) => {
-        if ((event.ctrlKey || event.metaKey) && event.code === KEY_CODE.backquote) return false;
-        if (event.metaKey && (event.key === KEY.c || event.key === KEY.v)) return false;
-        if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === KEY.c) {
-          if (event.type === DOM_EVENT_TYPE.keydown && term.hasSelection()) {
+        if ((event.ctrlKey || event.metaKey) && event.code === "Backquote") return false;
+        if (event.metaKey && (event.key === "c" || event.key === "v")) return false;
+        if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "c") {
+          if (event.type === "keydown" && term.hasSelection()) {
             void navigator.clipboard.writeText(term.getSelection()).catch(fail);
           }
           return false;
@@ -117,7 +113,7 @@ export function TerminalSurface({
       const term = ensureTerminal();
       observer.observe(element);
       resize();
-      if (document.activeElement?.getAttribute("role") !== ARIA_ROLE.tab) term.focus();
+      if (document.activeElement?.getAttribute("role") !== "tab") term.focus();
     };
     const unsubscribe = connectTerminalStream({
       bridge,
@@ -158,12 +154,7 @@ export function TerminalSurface({
     restartOn: [bridge, id, sessionId]
   });
   return (
-    <TabPanel
-      kind={TAB_PANEL_KIND.terminal}
-      active={active}
-      id={`terminal-panel-${id}`}
-      label={terminal.cwd}
-    >
+    <TabPanel kind="terminal" active={active} id={`terminal-panel-${id}`} label={terminal.cwd}>
       <div ref={host} className="chat-terminal__emulator" />
       {error && (
         <NoticeSlot kind="terminal">

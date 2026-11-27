@@ -1,6 +1,4 @@
 import crypto from "node:crypto";
-import { CDP_METHOD } from "./cdp-values.cjs";
-import { TAB_OWNER } from "./browser-tab-values.cjs";
 import { errorText, fieldOf } from "./unknown.cjs";
 import { cutText } from "./vendor/std.cjs";
 import {
@@ -107,8 +105,8 @@ async function openDirectCdpSession(
     debuggerApi.attach("1.3");
     attachedHere = true;
   }
-  await debuggerApi.sendCommand(CDP_METHOD.setFocusEmulationEnabled, { enabled: true });
-  const targetInfo = fieldOf(await debuggerApi.sendCommand(CDP_METHOD.getTargetInfo), "targetInfo");
+  await debuggerApi.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+  const targetInfo = fieldOf(await debuggerApi.sendCommand("Target.getTargetInfo"), "targetInfo");
   const targetId = fieldOf(targetInfo, "targetId");
   if (typeof targetId !== "string") {
     if (attachedHere && debuggerApi.isAttached()) debuggerApi.detach();
@@ -219,7 +217,7 @@ export class DirectCdpAdapter {
       throw new Error("Browser max output must be an integer between 1000 and 50000 characters");
     }
     const tab = this.#browserManager.requireTab(tabRef);
-    if (tab.ownership !== TAB_OWNER.agent)
+    if (tab.ownership !== "agent")
       throw new Error("Browser control belongs to the user; resume agent control first");
     const releaseActivity = this.#browserManager.acquireAgentActivity(
       tabRef,

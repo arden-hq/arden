@@ -1,7 +1,6 @@
 import type { KeyboardEvent } from "react";
-import { KEY } from "@/lib/dom/keys";
 
-const PRESS_KEYS: readonly string[] = [KEY.enter, KEY.space];
+const PRESS_KEYS: readonly string[] = ["Enter", " "];
 
 export function activatesRow(
   event: KeyboardEvent<HTMLElement>,

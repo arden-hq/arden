@@ -1,7 +1,6 @@
 import path from "node:path";
 import { parse } from "yaml";
 import { parseJson } from "../../../../tooling/json-edge.mjs";
-import { RELEASE_CHANNEL } from "../../../../tooling/node-values.mjs";
 import { createRequire } from "node:module";
 
 const { releaseChannel, releaseFeedUrl } = createRequire(import.meta.url)(
@@ -79,7 +78,7 @@ export function smokePlan({ from, feedText, updateFeed }) {
  */
 
 export function stagedFrom({ to, live }) {
-  if (releaseChannel(to) === RELEASE_CHANNEL.beta) return live.beta;
+  if (releaseChannel(to) === "beta") return live.beta;
   if (live.latest !== undefined) return live.latest;
   return live.beta !== undefined && compareVersions(live.beta, to) < 0 ? live.beta : undefined;
 }

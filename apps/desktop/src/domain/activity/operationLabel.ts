@@ -18,7 +18,7 @@ import {
   type StepIconKey
 } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_ROW } from "@/lib/protocolValues/tools";
+import { TOOL_DISPLAY_ROW } from "@arden-hq/protocol/tools";
 import { ACTIVITY_ITEM_STATUS } from "@/stores/activity-types";
 
 export interface OperationLabel {

@@ -2,20 +2,17 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import "./chat-source-context.css";
 
-const SOURCE_PLACEMENT = { transcript: "transcript", peek: "peek" } as const;
-const SOURCE_KIND = { fork: "fork", excerpt: "excerpt" } as const;
-
-type ForkSource = { kind: typeof SOURCE_KIND.fork; parentName: string };
-type ExcerptSource = { kind: typeof SOURCE_KIND.excerpt; text: string };
+type ForkSource = { kind: "fork"; parentName: string };
+type ExcerptSource = { kind: "excerpt"; text: string };
 
 type ChatSourceContextProps = { onJump: () => void } & (
   | {
-      placement: typeof SOURCE_PLACEMENT.transcript;
+      placement: "transcript";
       time: string;
       source: ForkSource;
     }
   | {
-      placement: typeof SOURCE_PLACEMENT.peek;
+      placement: "peek";
       time: string | null;
       source: ForkSource | ExcerptSource;
     }
@@ -27,8 +24,8 @@ export function ChatSourceContext({
   source,
   onJump
 }: ChatSourceContextProps): React.JSX.Element {
-  const transcript = placement === SOURCE_PLACEMENT.transcript;
-  const forked = source.kind === SOURCE_KIND.fork;
+  const transcript = placement === "transcript";
+  const forked = source.kind === "fork";
   return (
     <div
       className="chat-source-context"

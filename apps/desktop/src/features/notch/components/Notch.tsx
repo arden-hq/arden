@@ -1,7 +1,5 @@
 import type { SpaceMarkColour, SpaceMarkLook } from "@arden-hq/protocol/spaces";
 import { chosenColour } from "@/components/domain/space-mark/spaceLook";
-import type { ValueTable } from "@/lib/valueTable";
-import { MOBILE_ASK_KIND } from "@/lib/protocolValues/mobile";
 import { useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import type { RecordTold } from "@/api/automationEvents";
 import { cancelRun, sendChatMessageApi } from "@/api/chat";
@@ -51,14 +49,11 @@ import { useSubscription } from "@/lib/react/useSubscription";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useMirror } from "@/lib/react/useMirror";
-import { NOTCH_PANEL_KIND } from "@/features/notch/lib/notchPanel";
 
 type Content =
   | { readonly kind: "list" }
   | { readonly kind: "card"; readonly place: NotchPlace; readonly chat: boolean }
   | { readonly kind: "ask"; readonly ask: NotchAsk };
-
-const CONTENT_KIND: ValueTable<Content["kind"]> = { list: "list", ask: "ask", card: "card" };
 
 const tintColour = (look: SpaceMarkLook | undefined): SpaceMarkColour | null =>
   look === undefined ? null : chosenColour(look);
@@ -72,12 +67,8 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
   const { panel, peek } = state;
   const view = useMemo(() => notchView(snapshot), [snapshot]);
   const [lastOpen, setLastOpen] = useState<NotchPanel>(panel);
-  if (panel.kind !== NOTCH_PANEL_KIND.closed && panel !== lastOpen) setLastOpen(panel);
-  const content = contentOf(
-    panel.kind === NOTCH_PANEL_KIND.closed ? lastOpen : panel,
-    view,
-    snapshot
-  );
+  if (panel.kind !== "closed" && panel !== lastOpen) setLastOpen(panel);
+  const content = contentOf(panel.kind === "closed" ? lastOpen : panel, view, snapshot);
   const places = useMemo(
     () => new Map([...view.asks.map((item) => item.place), ...view.places].map((p) => [p.key, p])),
     [view]
@@ -89,11 +80,11 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
   useOnMount(warmMarks);
   useAsyncWork(() => fetchSpacesOverview(), [spaceKeys]);
 
-  const cardSession = content.kind === CONTENT_KIND.card ? content.place.sessionId : undefined;
+  const cardSession = content.kind === "card" ? content.place.sessionId : undefined;
   const reads = useLatest({
     extra: [...(cardSession === undefined ? [] : [cardSession]), ...sent.map((m) => m.sessionId)],
-    list: panel.kind === NOTCH_PANEL_KIND.list,
-    shown: panel.kind === NOTCH_PANEL_KIND.card ? cardSession : undefined
+    list: panel.kind === "list",
+    shown: panel.kind === "card" ? cardSession : undefined
   });
   const latest = useLatest(snapshot);
   const watcher = useRef<ReturnType<typeof watchNotchWork>>(undefined);
@@ -144,17 +135,15 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
     peekId === undefined ? null : PEEK_MS,
     { restartOn: [peekId] }
   );
-  const notice = panel.kind === NOTCH_PANEL_KIND.card && panel.notice === true;
+  const notice = panel.kind === "card" && panel.notice === true;
   useTimeout(() => dispatch({ type: "notice-elapsed" }), notice ? NOTICE_MS : null);
   const empty = view.listed.length === 0 && view.working.length === 0 && view.asks.length === 0;
-  const open =
-    panel.kind !== NOTCH_PANEL_KIND.closed &&
-    !(content.kind === CONTENT_KIND.list && view.listed.length === 0);
+  const open = panel.kind !== "closed" && !(content.kind === "list" && view.listed.length === 0);
   const hit = state.over && (open || !empty);
   useMirror(hit, (on) => notchBridge().setHit(on));
   useTimeout(() => dispatch({ type: "lingered" }), state.over ? null : LINGER_MS);
   const working = view.working.map((place) => place.key);
-  const resting = state.resting && panel.kind === NOTCH_PANEL_KIND.closed;
+  const resting = state.resting && panel.kind === "closed";
   useTimeout(
     () => {
       hapticTickBridge()?.();
@@ -177,7 +166,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
   const send = async (sessionId: string, text: string) => {
     const message = { sessionId, clientId: crypto.randomUUID(), text };
     setSent((list) => [...list, message]);
-    if (panel.kind === NOTCH_PANEL_KIND.card && !panel.chat)
+    if (panel.kind === "card" && !panel.chat)
       shape.current?.swap(() => dispatch({ type: "show-chat" }));
     try {
       await sendChatMessageApi({ message: text, sessionId, clientId: message.clientId });
@@ -197,14 +186,14 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
   const peekPlace = peek === undefined ? undefined : noticePlace(snapshot, peek);
   const closedLead = peekPlace ?? view.asks[0]?.place.key ?? focused;
   const leadOf = (shown: Content): string | undefined => {
-    if (shown.kind === CONTENT_KIND.ask) return shown.ask.place.key;
-    return shown.kind === CONTENT_KIND.card ? shown.place.key : undefined;
+    if (shown.kind === "ask") return shown.ask.place.key;
+    return shown.kind === "card" ? shown.place.key : undefined;
   };
   const lead = open ? leadOf(content) : (closedLead ?? leadOf(content));
   const asking = new Map(
     view.asks.map((item): [string, PlaceState] => [
       item.place.key,
-      item.ask.kind === MOBILE_ASK_KIND.approval ? "blocked" : "asking"
+      item.ask.kind === "approval" ? "blocked" : "asking"
     ])
   );
   const faceState = (place: NotchPlace): PlaceState =>
@@ -212,7 +201,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
   const tileKeys = new Set([
     ...working,
     ...view.asks.map((item) => item.place.key),
-    ...(content.kind === CONTENT_KIND.list && open ? view.listed.map((place) => place.key) : []),
+    ...(content.kind === "list" && open ? view.listed.map((place) => place.key) : []),
     ...(lead === undefined ? [] : [lead]),
     ...(peekPlace === undefined ? [] : [peekPlace])
   ]);
@@ -223,14 +212,14 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
       : [{ key, face: <PlaceFace place={place} state={faceState(place)} /> }];
   });
 
-  const tintPlace = content.kind === CONTENT_KIND.card ? content.place : undefined;
+  const tintPlace = content.kind === "card" ? content.place : undefined;
   let tint: string | undefined;
-  if (content.kind === CONTENT_KIND.ask) tint = "var(--warning)";
+  if (content.kind === "ask") tint = "var(--warning)";
   else if (tintPlace?.spaceKey !== undefined)
     tint = spaceTint(tintPlace.spaceKey, tintColour(looks.get(tintPlace.spaceKey)));
 
   let tabs: ReactNode;
-  if (content.kind === CONTENT_KIND.card)
+  if (content.kind === "card")
     tabs = [
       <NotchBack
         key="back"
@@ -265,12 +254,12 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
   else if (view.asks.length > 0) trail = <NotchSignal kind="asks" label="Waiting for you" />;
 
   let press: { label: string; onPress: () => void } | undefined;
-  if (content.kind === CONTENT_KIND.card && !content.chat)
+  if (content.kind === "card" && !content.chat)
     press = {
       label: "Show the chat",
       onPress: () => shape.current?.swap(() => dispatch({ type: "show-chat" }))
     };
-  else if (content.kind === CONTENT_KIND.card && content.place.sessionId !== undefined) {
+  else if (content.kind === "card" && content.place.sessionId !== undefined) {
     const sessionId = content.place.sessionId;
     press = {
       label: "Open in Arden",
@@ -287,7 +276,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
         ref={shape}
         geometry={geometry}
         open={open}
-        chat={content.kind === CONTENT_KIND.card && content.chat}
+        chat={content.kind === "card" && content.chat}
         active={closedLead !== undefined || peek !== undefined}
         nudge={resting || (peek !== undefined && !open)}
         shake={peek?.failed === true ? peek.id : undefined}
@@ -307,7 +296,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
         }}
         onEscape={close}
       >
-        {content.kind === CONTENT_KIND.ask && (
+        {content.kind === "ask" && (
           <AskCard
             key={content.ask.key}
             shown={content.ask}
@@ -324,7 +313,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
             }}
           />
         )}
-        {content.kind === CONTENT_KIND.card && (
+        {content.kind === "card" && (
           <PlaceCard
             key={content.place.key}
             place={content.place}
@@ -347,7 +336,7 @@ export function Notch({ geometry }: { readonly geometry: NotchGeometry }): React
             }}
           />
         )}
-        {content.kind === CONTENT_KIND.list && (
+        {content.kind === "list" && (
           <PlaceList
             places={view.listed}
             onOpen={(place) =>
@@ -365,11 +354,11 @@ function contentOf(
   view: ReturnType<typeof notchView>,
   snapshot: Pick<NotchSnapshot, "spaces" | "conversations">
 ): Content {
-  if (panel.kind === NOTCH_PANEL_KIND.ask) {
+  if (panel.kind === "ask") {
     const ask = view.asks.find((item) => item.key === panel.key);
     if (ask !== undefined) return { kind: "ask", ask };
   }
-  if (panel.kind === NOTCH_PANEL_KIND.card) {
+  if (panel.kind === "card") {
     const key = noticePlace(snapshot, panel) ?? panel.place;
     const place =
       view.places.find((item) => item.key === key) ??

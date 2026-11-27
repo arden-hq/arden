@@ -1,11 +1,6 @@
 import { nameText, spaceIdOf } from "@arden-hq/protocol/sessions";
 import { TASK_BODY, TASK_SPACE } from "@arden-hq/protocol/spaces/work";
 import { summaryTextOf } from "@/api/sessions";
-import {
-  DESCRIPTION_KIND,
-  LAST_RESULT_KIND,
-  LAST_RUN_KIND
-} from "@/domain/automation/automationKinds";
 import { chatSpaceName } from "@/domain/chat/chatPlace";
 import { markdownWords } from "@arden-hq/protocol/chat";
 import { workRoutes } from "@arden-hq/protocol/spaces/work";
@@ -27,15 +22,11 @@ import { automationsRemote } from "@/stores/server-lists";
 import { sessionById, sessionByRef } from "@/stores/session-sets";
 import { useTaskStore } from "@/stores/tasks";
 import { previewKey, type PreviewTarget } from "./previewTarget";
-import { PREVIEW_KIND } from "@/components/domain/preview/previewTarget";
-import { SPACE_TASK_STATUS } from "@/lib/protocolValues/spaces";
-
-export const PREVIEW_DATA_KIND = { object: "object", agent: "agent" } as const;
 
 export type PreviewData =
-  | { readonly kind: typeof PREVIEW_DATA_KIND.agent; readonly session: SessionListItem }
+  | { readonly kind: "agent"; readonly session: SessionListItem }
   | {
-      readonly kind: typeof PREVIEW_DATA_KIND.object;
+      readonly kind: "object";
       readonly title: string;
       readonly meta: string | undefined;
       readonly body: string | undefined;
@@ -103,7 +94,7 @@ function missingOn404(error: unknown): never {
 
 async function read(target: PreviewTarget): Promise<PreviewResult> {
   switch (target.kind) {
-    case PREVIEW_KIND.session: {
+    case "session": {
       const { sessions } = getState();
       const known = sessionByRef(sessions, target.ref) ?? sessionById(sessions, target.ref);
       const session =
@@ -111,10 +102,10 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
           ? known
           : await resolveSessionRef(target.ref);
       if (session === null) throw new PreviewMissing();
-      if (isAgentSession(session)) return { kind: PREVIEW_DATA_KIND.agent, session };
+      if (isAgentSession(session)) return { kind: "agent", session };
       const day = lastActiveDay.format(new Date(session.last_activity));
       return {
-        kind: PREVIEW_DATA_KIND.object,
+        kind: "object",
         title: nameText(session.name)?.trim() || "Untitled chat",
         meta: undefined,
         body: plain(summaryTextOf(session), nameText(session.name)?.trim()),
@@ -122,7 +113,7 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
         where: day
       };
     }
-    case PREVIEW_KIND.task: {
+    case "task": {
       const task =
         useTaskStore.getState().tasks.get(target.id) ??
         (await fetchWorkPage({ limit: 1, targetItemId: target.id })).page.items.find(
@@ -130,7 +121,7 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
         );
       if (task === undefined) throw new PreviewMissing();
       return {
-        kind: PREVIEW_DATA_KIND.object,
+        kind: "object",
         title: task.text,
         meta: `${STATE_LABEL[stateOf(task)]}, ${formatRelativePastAgo(task.updated_at)}`,
         body: plain(task.body.kind === TASK_BODY.detailed ? task.body.text : undefined, task.text),
@@ -138,7 +129,7 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
         where: undefined
       };
     }
-    case PREVIEW_KIND.taskFile: {
+    case "task_file": {
       const { page } = await fetchWorkPage({ limit: 1, targetItemId: target.itemId });
       const file = page.attachments.find((entry) => entry.attachment_id === target.attachmentId);
       if (file === undefined) throw new PreviewMissing();
@@ -153,62 +144,56 @@ async function read(target: PreviewTarget): Promise<PreviewResult> {
               .text();
       const task = page.items.find((item) => item.item_id === target.itemId);
       return {
-        kind: PREVIEW_DATA_KIND.object,
+        kind: "object",
         title: file.name,
         meta: `${formatBytes(file.size)}, saved ${formatRelativePastAgo(file.created_at)}`,
         body: plain(head, file.name),
         where: task?.text
       };
     }
-    case PREVIEW_KIND.space: {
+    case "space": {
       const held = () => getState().spaces.detailByKey[target.key];
       if (held() === undefined) await fetchSpaceDetail(target.key);
       const detail = held();
       if (detail === undefined) throw new Error("The Space did not load.");
-      const open = detail.work.work_items.filter(
-        (task) => task.status === SPACE_TASK_STATUS.open
-      ).length;
+      const open = detail.work.work_items.filter((task) => task.status === "open").length;
       return {
-        kind: PREVIEW_DATA_KIND.object,
+        kind: "object",
         title: detail.title,
         meta: undefined,
         body: undefined,
         where: `${count(open, "open Task", "open Tasks")}, ${count(detail.sessions.length, "chat", "chats")}`
       };
     }
-    case PREVIEW_KIND.automation: {
+    case "automation": {
       if (automationsRemote.get() === null) await automationsRemote.read();
       const automation = automationsRemote
         .get()
         ?.find((candidate) => candidate.automation_ref === target.ref);
       if (automation === undefined) throw new PreviewMissing();
       return {
-        kind: PREVIEW_DATA_KIND.object,
+        kind: "object",
         title: automation.name,
         meta: automation.enabled ? automationScheduleLabel(automation) : "Paused",
         body:
           plain(
-            automation.last_result.kind === LAST_RESULT_KIND.text
-              ? automation.last_result.text
-              : undefined,
+            automation.last_result.kind === "text" ? automation.last_result.text : undefined,
             automation.name
           ) ??
           plain(
-            automation.description.kind === DESCRIPTION_KIND.none
-              ? undefined
-              : automation.description.text,
+            automation.description.kind === "none" ? undefined : automation.description.text,
             automation.name
           ),
         where:
-          automation.last_run.kind === LAST_RUN_KIND.ran
+          automation.last_run.kind === "ran"
             ? `Last ran ${formatRelativePastAgo(automation.last_run.at)}`
             : undefined
       };
     }
-    case PREVIEW_KIND.memory: {
+    case "memory": {
       const { artifact } = await readMemoryArtifactDetail(target.path).catch(missingOn404);
       return {
-        kind: PREVIEW_DATA_KIND.object,
+        kind: "object",
         title: artifact.title,
         meta: artifact.updatedAt
           ? `Edited ${formatRelativePastAgo(artifact.updatedAt)}`
@@ -231,10 +216,10 @@ export function loadPreview(target: PreviewTarget): Promise<PreviewResult> {
   cache.set(key, entry);
   entry.promise.then(
     (result) => {
-      if (result?.kind === PREVIEW_DATA_KIND.agent) cache.delete(key);
+      if (result?.kind === "agent") cache.delete(key);
       else {
         entry.settled = { result };
-        if (target.kind === PREVIEW_KIND.memory) entry.version = memoryStamp();
+        if (target.kind === "memory") entry.version = memoryStamp();
       }
     },
     () => cache.delete(key)
@@ -252,7 +237,7 @@ function fresh(target: PreviewTarget): CacheEntry | undefined {
   const hit = cache.get(previewKey(target));
   if (hit === undefined || Date.now() - hit.at >= TTL_MS) return undefined;
   if (
-    target.kind === PREVIEW_KIND.memory &&
+    target.kind === "memory" &&
     hit.settled &&
     (hit.version === undefined || hit.version !== memoryStamp())
   )

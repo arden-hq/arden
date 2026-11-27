@@ -3,17 +3,12 @@ import { useStore } from "@/stores";
 import { useRunProgress } from "@/hooks/useRunProgress";
 import { useHeldLiveReadout } from "@/hooks/useHeldLiveReadout";
 import { conversationActivity } from "@/domain/run/conversationActivity";
-import {
-  agentsWorkingFor,
-  DELEGATED_WORK_STATE,
-  selectAgentActivityRows
-} from "@/stores/background-agent-domain";
+import { agentsWorkingFor, selectAgentActivityRows } from "@/stores/background-agent-domain";
 import {
   foregroundRunControl,
   NO_CONTROL_SIGNALS,
   primaryRunActivity,
-  type LiveFacts,
-  PRIMARY_RUN_CONTROL_KIND
+  type LiveFacts
 } from "@/domain/run/liveStatus";
 import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
 
@@ -82,16 +77,14 @@ export function useSessionLiveStatus({
     stopping: stopping || childStatus === BACKGROUND_AGENT_STATUS.cancelRequested
   });
   const control =
-    inferredControl.kind === PRIMARY_RUN_CONTROL_KIND.none &&
-    childStatus === BACKGROUND_AGENT_STATUS.waiting
+    inferredControl.kind === "none" && childStatus === BACKGROUND_AGENT_STATUS.waiting
       ? { kind: "waiting" as const }
       : inferredControl;
   const foreground = live?.control ?? control;
   const selectedControl =
-    foreground.kind === PRIMARY_RUN_CONTROL_KIND.none &&
+    foreground.kind === "none" &&
     live?.answering === true &&
-    (current.delegated === DELEGATED_WORK_STATE.waiting ||
-      current.delegated === DELEGATED_WORK_STATE.stopping)
+    (current.delegated === "waiting" || current.delegated === "stopping")
       ? { kind: current.delegated }
       : foreground;
   const delegatedProgress = useRunProgress(

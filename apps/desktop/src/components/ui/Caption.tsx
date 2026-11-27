@@ -16,7 +16,7 @@ export function Caption({
     <Tag
       className={clsx(
         "text-xs font-medium",
-        tone === CAPTION_TONE.muted ? "text-muted" : "text-muted",
+        tone === "muted" ? "text-muted" : "text-muted",
         className
       )}
     >
@@ -25,5 +25,4 @@ export function Caption({
   );
 }
 
-const CAPTION_TONE = { faint: "faint", muted: "muted" } as const;
-type CaptionTone = (typeof CAPTION_TONE)[keyof typeof CAPTION_TONE];
+type CaptionTone = "faint" | "muted";

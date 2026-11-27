@@ -2,7 +2,6 @@ import { useRef, type ComponentPropsWithRef } from "react";
 import { useElementBinding } from "@/lib/react/observeLayout";
 import { useMergedRef } from "@/hooks/useMergedRef";
 import { SCROLL_FADE, watchFade } from "@/components/ui/scrollFade";
-import { EDGE_SCROLL_LOOK, type EdgeScrollLook } from "@/components/ui/EdgeScrollValues";
 import { CHAT_BOTTOM_READER } from "@/components/ui/chatBottomReader";
 import { ROW_REACH } from "@/components/ui/ListRow";
 import "@/components/layout/edge-scroll-looks.css";
@@ -29,7 +28,7 @@ export function EdgeScroll({
   children,
   ref,
   horizontal = false,
-  look = EDGE_SCROLL_LOOK.plain,
+  look = "plain",
   className,
   style,
   protect,
@@ -54,12 +53,29 @@ export function EdgeScroll({
       className={lookClass ? `${SCROLL_FADE} ${lookClass}` : SCROLL_FADE}
       style={{
         ...(horizontal ? { ...style, overflowX: "auto" } : style),
-        ...(look === EDGE_SCROLL_LOOK.conflict ? { gap: "var(--space-3)" } : undefined)
+        ...(look === "conflict" ? { gap: "var(--space-3)" } : undefined)
       }}
-      {...(look === EDGE_SCROLL_LOOK.transcript ? CHAT_BOTTOM_READER : undefined)}
+      {...(look === "transcript" ? CHAT_BOTTOM_READER : undefined)}
       {...props}
     >
       {children}
     </div>
   );
 }
+
+export type EdgeScrollLook =
+  | "plain"
+  | "peek"
+  | "picker"
+  | "transcript"
+  | "terminalHistory"
+  | "note"
+  | "conflict"
+  | "navigation"
+  | "rail"
+  | "memoryRail"
+  | "logBody"
+  | "events"
+  | "dockPage"
+  | "instructionsPreview"
+  | "tabStrip";

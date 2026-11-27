@@ -18,12 +18,7 @@ export function messageSegmentKey(segment: MessageSegment): string {
   throw new Error("Transcript segment has no row identity");
 }
 
-export const MESSAGE_SEGMENT_RELATION = {
-  sameTurn: "same-turn",
-  independent: "independent"
-} as const;
-export type MessageSegmentRelation =
-  (typeof MESSAGE_SEGMENT_RELATION)[keyof typeof MESSAGE_SEGMENT_RELATION];
+export type MessageSegmentRelation = "same-turn" | "independent";
 
 export function messageSegmentRelation({
   previous,

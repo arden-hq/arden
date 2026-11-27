@@ -9,8 +9,7 @@ import {
   type DiffReviewLayout,
   DIFF_LINE_GROUP_KIND
 } from "@/components/ui/diffReviewTypes";
-import { WORD_DIFF_CHANGE } from "@/components/ui/DiffMarkValues";
-import { RELATIVE_SIDE, type RelativeSide } from "@/lib/relativeSide";
+import { type RelativeSide } from "@/lib/relativeSide";
 
 interface ChangedPair {
   before: string;
@@ -34,20 +33,20 @@ function changedPairs(before: string, after: string): ChangedPair[] {
 
 function ChangeSummary({ side, pairs }: { side: RelativeSide; pairs: ChangedPair[] }) {
   if (pairs.length === 0) return null;
-  const change = side === RELATIVE_SIDE.before ? WORD_DIFF_CHANGE.removed : WORD_DIFF_CHANGE.added;
+  const change = side === "before" ? "removed" : "added";
   return (
     <div
-      aria-label={side === RELATIVE_SIDE.before ? "Removed wording" : "Added wording"}
+      aria-label={side === "before" ? "Removed wording" : "Added wording"}
       className={clsx(
         "diff-layout__summary border-l-2 text-xs leading-relaxed text-muted",
-        change === WORD_DIFF_CHANGE.added ? "border-ok/70" : "border-bad/60"
+        change === "added" ? "border-ok/70" : "border-bad/60"
       )}
     >
       {pairs.map((pair, index) => (
         <div key={`${side}:${index}`} className="break-words">
           {wordDiffMarks(
-            side === RELATIVE_SIDE.before ? pair.before : pair.after,
-            side === RELATIVE_SIDE.before ? pair.after : pair.before,
+            side === "before" ? pair.before : pair.after,
+            side === "before" ? pair.after : pair.before,
             change,
             "font-mono text-xs"
           )}
@@ -66,11 +65,11 @@ function Version({
   file: DiffReviewFile;
   pairs: ChangedPair[];
 }) {
-  const label = side === RELATIVE_SIDE.before ? "Before changes" : "After changes";
+  const label = side === "before" ? "Before changes" : "After changes";
   return (
     <DiffPane
       label={label}
-      heading={side === RELATIVE_SIDE.before ? "Before" : "After"}
+      heading={side === "before" ? "Before" : "After"}
       summary={pairs.length > 0 && <ChangeSummary side={side} pairs={pairs} />}
     >
       <MarkdownDocument content={file.content} className="typeset-compact" />

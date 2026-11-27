@@ -13,13 +13,7 @@ type TreeRowProps = Omit<
   children: ReactNode;
 };
 
-const TREE_ROW_PROPS_KIND = {
-  page: "page",
-  folder: "folder",
-  overview: "overview",
-  more: "more"
-} as const;
-type TreeRowPropsKind = (typeof TREE_ROW_PROPS_KIND)[keyof typeof TREE_ROW_PROPS_KIND];
+type TreeRowPropsKind = "page" | "folder" | "overview" | "more";
 
 export function RailTree({ children }: { children: ReactNode }): ReactNode {
   return (
@@ -48,7 +42,7 @@ export function RailTreeRow({ depth, kind, mark, children, ...props }: TreeRowPr
     <ListRow
       {...props}
       as="button"
-      className={`rail-tree__row rail-tree__row--${kind}${kind === TREE_ROW_PROPS_KIND.overview ? " rail-tree__row--page" : ""}`}
+      className={`rail-tree__row rail-tree__row--${kind}${kind === "overview" ? " rail-tree__row--page" : ""}`}
       style={withCssVars({ "--rail-depth": depth })}
       lead={mark ?? <span aria-hidden />}
       label={children}

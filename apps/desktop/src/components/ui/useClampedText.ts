@@ -1,6 +1,5 @@
 import { useRef, useState, type CSSProperties, type Ref } from "react";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
-import { CSS_BOX_SIZING } from "@/lib/dom/cssValues";
 
 const CODE_OVERSHOOT_LINES = 10;
 
@@ -14,7 +13,7 @@ function foldHeight(el: HTMLElement, lines: number): number {
   const leading = Number.parseFloat(style.lineHeight);
   const lineHeight = Number.isFinite(leading) ? leading : Number.parseFloat(style.fontSize) * 1.5;
   const frame =
-    style.boxSizing === CSS_BOX_SIZING.borderBox
+    style.boxSizing === "border-box"
       ? Number.parseFloat(style.paddingTop) +
         Number.parseFloat(style.paddingBottom) +
         Number.parseFloat(style.borderTopWidth) +

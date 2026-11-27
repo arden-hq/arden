@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { TAB_PANEL_KIND, type TabPanelKind } from "@/components/ui/TabPanelsValues";
 import "@/components/layout/navigation.css";
 
 export function TabPanels({
@@ -25,9 +24,9 @@ export function TabPanels({
 }
 
 const TAB_PANEL_CLASS: Record<TabPanelKind, string> = {
-  [TAB_PANEL_KIND.terminal]: "chat-terminal__surface",
-  [TAB_PANEL_KIND.agentTerminal]: "chat-agent-terminal",
-  [TAB_PANEL_KIND.task]: "task-peek__panel"
+  ["terminal"]: "chat-terminal__surface",
+  ["agentTerminal"]: "chat-agent-terminal",
+  ["task"]: "task-peek__panel"
 };
 
 export function TabPanel({
@@ -56,3 +55,5 @@ export function TabPanel({
     </div>
   );
 }
+
+export type TabPanelKind = "terminal" | "agentTerminal" | "task";

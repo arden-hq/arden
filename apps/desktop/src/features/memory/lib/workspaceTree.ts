@@ -3,7 +3,7 @@ import type { MemoryArtifactSummary } from "@/features/memory/lib/notebookTypes"
 import { spacePageSlug } from "@arden-hq/protocol/views";
 import { keptWikiPage } from "@/api/wiki";
 import { isNotebookResourcePath } from "@/features/memory/lib/notebookIndex";
-import { MEMORY_FILE, MEMORY_FOLDER } from "@/features/memory/lib/memoryPaths";
+import { MEMORY_FILE } from "@/features/memory/lib/memoryPaths";
 import { DAY_LABELS, MONTH_LABELS } from "@/lib/format/calendarWords";
 
 export interface WorkspaceDir {
@@ -66,13 +66,7 @@ export function buildWorkspaceTree(
   return root;
 }
 
-const NOTE_AGE = {
-  today: "today",
-  yesterday: "yesterday",
-  previous7Days: "previous7Days",
-  previous30Days: "previous30Days"
-} as const;
-type NoteAge = (typeof NOTE_AGE)[keyof typeof NOTE_AGE];
+type NoteAge = "today" | "yesterday" | "previous7Days" | "previous30Days";
 
 const NOTE_AGE_LABEL: Record<NoteAge, string> = {
   today: "Today",
@@ -85,10 +79,10 @@ function noteAge(iso: string, now: Date): NoteAge | null {
   const localToday = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const day = Date.parse(`${iso.slice(0, 10)}T00:00:00Z`);
   const days = Math.round((localToday - day) / 86_400_000);
-  if (days <= 0) return NOTE_AGE.today;
-  if (days === 1) return NOTE_AGE.yesterday;
-  if (days <= 7) return NOTE_AGE.previous7Days;
-  if (days <= 30) return NOTE_AGE.previous30Days;
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days <= 7) return "previous7Days";
+  if (days <= 30) return "previous30Days";
   return null;
 }
 
@@ -107,10 +101,10 @@ export function noteCardDate(iso: string | null | undefined, now: Date): string 
   if (!iso) return "";
   const age = noteAge(iso, now);
   const at = new Date(iso);
-  if (age === NOTE_AGE.today || age === NOTE_AGE.yesterday) {
+  if (age === "today" || age === "yesterday") {
     return formatClock(at);
   }
-  if (age === NOTE_AGE.previous7Days) return WEEKDAYS[at.getDay()] ?? "";
+  if (age === "previous7Days") return WEEKDAYS[at.getDay()] ?? "";
   return `${MONTH_LABELS[at.getMonth()] ?? ""} ${at.getDate()}`;
 }
 
@@ -146,12 +140,12 @@ const STAMP_STEM = /^\d{4}-(\d\d)-(\d\d)T(\d\d)-(\d\d)$/;
 export function filesLabel(artifact: Pick<MemoryArtifactSummary, "path" | "title">): string {
   const parent = artifact.path.split("/").at(-2) ?? "";
   const name = stem(artifact.path);
-  const day = parent === MEMORY_FOLDER.daily ? DAY_STEM.exec(name) : null;
+  const day = parent === "daily" ? DAY_STEM.exec(name) : null;
   if (day) {
     const date = new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3])));
     return `${WEEKDAYS[date.getUTCDay()] ?? ""}, ${MONTH_LABELS[date.getUTCMonth()] ?? ""} ${date.getUTCDate()}`;
   }
-  const stamp = parent === MEMORY_FOLDER.email ? STAMP_STEM.exec(name) : null;
+  const stamp = parent === "email" ? STAMP_STEM.exec(name) : null;
   if (stamp)
     return `${MONTH_LABELS[Number(stamp[1]) - 1] ?? ""} ${Number(stamp[2])}, ${stamp[3] ?? ""}:${stamp[4] ?? ""}`;
   return displayTitle(artifact);

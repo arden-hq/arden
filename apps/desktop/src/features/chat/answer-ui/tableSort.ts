@@ -1,6 +1,4 @@
-import type { ValueTable } from "@/lib/valueTable";
-export const SORT_DIRECTION = { ascending: "ascending", descending: "descending" } as const;
-export type SortDirection = (typeof SORT_DIRECTION)[keyof typeof SORT_DIRECTION];
+export type SortDirection = "ascending" | "descending";
 
 const NUMBER = /^([+\-−]?)\s*[$€£¥]?\s*([+\-−]?)(\d[\d,]*(?:\.\d+)?|\.\d+)\s*[^\d]{0,12}$/;
 
@@ -12,12 +10,6 @@ type SortKey =
   | { readonly kind: "number"; readonly value: number }
   | { readonly kind: "text"; readonly value: string }
   | { readonly kind: "missing" };
-
-const SORT_KEY_KIND: ValueTable<SortKey["kind"]> = {
-  number: "number",
-  text: "text",
-  missing: "missing"
-};
 
 const MISSING_KEY: SortKey = { kind: "missing" };
 
@@ -42,15 +34,14 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "bas
 const RANK = { number: 0, text: 1, missing: 2 } as const;
 
 function compareKeys(left: SortKey, right: SortKey, sign: number): number {
-  if (left.kind === SORT_KEY_KIND.number && right.kind === SORT_KEY_KIND.number)
-    return sign * (left.value - right.value);
-  if (left.kind === SORT_KEY_KIND.text && right.kind === SORT_KEY_KIND.text)
+  if (left.kind === "number" && right.kind === "number") return sign * (left.value - right.value);
+  if (left.kind === "text" && right.kind === "text")
     return sign * collator.compare(left.value, right.value);
   return RANK[left.kind] - RANK[right.kind];
 }
 
 export function sortedRowOrder(cells: readonly unknown[], direction: SortDirection): number[] {
-  const sign = direction === SORT_DIRECTION.ascending ? 1 : -1;
+  const sign = direction === "ascending" ? 1 : -1;
   return cells
     .map((cell, index) => ({ key: sortKeyOf(cell), index }))
     .sort((a, b) => compareKeys(a.key, b.key, sign) || a.index - b.index)

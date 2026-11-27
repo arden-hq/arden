@@ -1,7 +1,7 @@
 import { isTourRequest, startTour } from "@/actions/tour";
 import { getState } from "@/stores";
 import type { ServerEventEffect } from "@/stores/chat-stream";
-import { TOOL_DISPLAY_APP } from "@/lib/protocolValues/tools";
+import { TOOL_DISPLAY_APP } from "@arden-hq/protocol/tools";
 import { parseCallArgs } from "@arden-hq/protocol/views";
 
 type DesktopToolEffect = Extract<ServerEventEffect, { type: "desktop_tool" }>;

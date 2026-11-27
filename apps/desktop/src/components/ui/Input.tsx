@@ -4,7 +4,6 @@ import { View, ViewOff, X } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 import { FieldGroup } from "@/components/ui/FieldGroup";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
-import { INPUT_APPEARANCE, INPUT_SIZE, type InputSize } from "@/components/ui/InputValues";
 
 interface InputBaseProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "size" | "width"> {
   ref?: Ref<HTMLInputElement>;
@@ -18,10 +17,10 @@ type InputProps = InputBaseProps & (InputField | SentenceInput | ContainedInput)
 
 const PASSWORD_INPUT_TYPE = "password";
 
-type CompactSize = typeof INPUT_SIZE.sm | typeof INPUT_SIZE.md;
+type CompactSize = "sm" | "md";
 
 interface InputField {
-  appearance?: typeof INPUT_APPEARANCE.field;
+  appearance?: "field";
   size?: InputSize;
   slotStart?: ReactNode;
   slotEnd?: ReactNode;
@@ -32,7 +31,7 @@ interface InputField {
 }
 
 interface ContainedInput {
-  appearance: typeof INPUT_APPEARANCE.contained;
+  appearance: "contained";
   size?: CompactSize;
   slotStart?: never;
   slotEnd?: never;
@@ -43,7 +42,7 @@ interface ContainedInput {
 }
 
 interface SentenceInput {
-  appearance: typeof INPUT_APPEARANCE.sentenceNumber | typeof INPUT_APPEARANCE.sentenceTime;
+  appearance: "sentence-number" | "sentence-time";
   size?: CompactSize;
   slotStart?: never;
   slotEnd?: never;
@@ -58,8 +57,8 @@ export function Input({
   label,
   help,
   error,
-  size = INPUT_SIZE.md,
-  appearance = INPUT_APPEARANCE.field,
+  size = "md",
+  appearance = "field",
   width,
   slotStart,
   slotEnd,
@@ -76,9 +75,9 @@ export function Input({
   const [saved, setSaved] = useState<string>();
   const [asking, setAsking] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
-  const revealable = rest.type === PASSWORD_INPUT_TYPE && appearance === INPUT_APPEARANCE.field;
+  const revealable = rest.type === PASSWORD_INPUT_TYPE && appearance === "field";
   const shelled =
-    size === INPUT_SIZE.command || slotStart != null || slotEnd != null || clearable || revealable;
+    size === "command" || slotStart != null || slotEnd != null || clearable || revealable;
   const hasValue = typeof rest.value === "string" ? rest.value !== "" : false;
   const showClear = clearable && hasValue && onClear !== undefined;
   const savedShown = !hasValue && saved !== undefined;
@@ -168,3 +167,6 @@ export function Input({
     </FieldGroup>
   );
 }
+
+export type InputSize = "command" | "compact" | "sm" | "md";
+export type InputAppearance = "field" | "sentence-number" | "sentence-time" | "contained";

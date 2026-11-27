@@ -13,7 +13,6 @@ import {
   type PlanStop
 } from "@arden-hq/protocol/settings";
 import { formatClock, formatDayWord } from "@arden-hq/std/time";
-import { DAY_WORD } from "@/lib/protocolValues/std-time";
 
 export function stopPercent(stop: PlanStop): number | null {
   return stop.kind === PLAN_STOP.at ? stop.percent : null;
@@ -111,7 +110,7 @@ export function creditBalance(credits: PlanCredits): string {
 export function resetPhrase(iso: string, now: number): string {
   const at = new Date(iso);
   const day = formatDayWord(at, now);
-  return `${day === DAY_WORD.today ? "today" : day} at ${formatClock(at)}`;
+  return `${day === "Today" ? "today" : day} at ${formatClock(at)}`;
 }
 
 export function windowName(window: Pick<PlanWindow, "window_seconds">): string {

@@ -1,6 +1,5 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { ERRNO } = require("./errno-values.cjs");
 const { isWithin } = require("./vendor/std.cjs");
 const { fieldOf, isOneOf, parseJsonText } = require("./unknown.cjs");
 
@@ -29,8 +28,8 @@ const FOLDERS = Object.freeze({
 });
 /** @typedef {import("./ipc-payloads.cjs").GuardedFolderId} FolderId */
 /** @typedef {Exclude<import("./ipc-payloads.cjs").GuardedFolderStatus, "asking">} FolderAccess */
-const DENIED_CODES = new Set([ERRNO.eperm, ERRNO.eacces]);
-const MISSING_CODES = new Set([ERRNO.enoent, ERRNO.enotdir]);
+const DENIED_CODES = new Set(["EPERM", "EACCES"]);
+const MISSING_CODES = new Set(["ENOENT", "ENOTDIR"]);
 const FULL_DISK_PROBES = ["Library/Safari", "Library/Mail", "Library/Messages"];
 /**
  * @typedef {{ kind: "packaged" | "development", name: string, bundlePath: string }
@@ -104,12 +103,21 @@ function readAnswered(file) {
   }
 }
 
+/**
+ * @param {PermissionOwner} owner
+ * @returns {owner is Exclude<PermissionOwner, { kind: "unavailable" }>}
+ */
+function isOwnerAvailable(owner) {
+  return owner.kind !== "unavailable";
+}
+
 module.exports = {
   FOLDERS,
   FULL_DISK_PROBES,
   GUIDES,
   PANES,
   folderId,
+  isOwnerAvailable,
   permissionId,
   probe,
   readAnswered,

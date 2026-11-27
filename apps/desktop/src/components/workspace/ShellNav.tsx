@@ -13,7 +13,6 @@ import { useStore } from "@/stores";
 import { selectAtMainChat } from "@/stores/session-space";
 import { ICON } from "@/lib/theme/icons";
 import { DISTANCE, EASE_OUT, MOTION } from "@/lib/motion/tokens";
-import { WORKSPACE_PANEL } from "@/stores/workspace";
 
 function useHistoryAvailability() {
   return readHistoryAvailability(
@@ -24,9 +23,7 @@ function useHistoryAvailability() {
 export function ShellNav(): React.JSX.Element {
   const { canBack, canForward } = useHistoryAvailability();
   const atMain = useStore(
-    (s) =>
-      (s.workspace === null || s.workspace.panel === WORKSPACE_PANEL.settings) &&
-      selectAtMainChat(s)
+    (s) => (s.workspace === null || s.workspace.panel === "settings") && selectAtMainChat(s)
   );
   const reducedMotion = useReducedMotionConfig() ?? false;
 

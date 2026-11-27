@@ -5,19 +5,12 @@ import { agentsWorkingFor } from "@/stores/background-agent-domain";
 import { isActiveAgentStatus, isTerminalAgentStatus } from "@/domain/run/agentStatus";
 import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
 import type { ToolFacts } from "@/domain/tool-display";
-import { TOOL_DISPLAY_ROW } from "@/lib/protocolValues/tools";
-import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
+import { TOOL_DISPLAY_ROW } from "@arden-hq/protocol/tools";
 import { ACTIVITY_ITEM_STATUS } from "@/stores/activity-types";
 
 export const WORK_PEEK_SHOWN = 3;
 
-export const STEP_STATE = {
-  running: "running",
-  waiting: "waiting",
-  failed: "failed",
-  done: "done"
-} as const;
-export type StepState = (typeof STEP_STATE)[keyof typeof STEP_STATE];
+export type StepState = "running" | "waiting" | "failed" | "done";
 
 export function stepState(item: ActivityItem): StepState {
   if (item.error === true) return "failed";
@@ -26,7 +19,7 @@ export function stepState(item: ActivityItem): StepState {
 }
 
 export function hasStoredResult(item: ActivityItem): boolean {
-  return item.toolExecution !== HISTORY_TOOL_CALL_EXECUTION.provider;
+  return item.toolExecution !== "provider";
 }
 
 export function isPeekTool(

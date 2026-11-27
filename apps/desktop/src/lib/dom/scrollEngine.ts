@@ -12,8 +12,7 @@ import {
   plannedScrollTop,
   type ScrollAnchor,
   type ScrollEvent,
-  type ScrollMode,
-  SCROLL_MODE_KIND
+  type ScrollMode
 } from "@/lib/dom/scrollPlan";
 import {
   anchorTopOf as anchorTopFor,
@@ -30,7 +29,6 @@ import type {
   ScrollView,
   ScrollWindowPort
 } from "@/lib/dom/scrollEngineTypes";
-import { LANDING_REACHED, SCROLL_COMMAND_MOTION } from "@/lib/dom/scrollEngineTypes";
 
 const NEAR_TAIL_PX = 70;
 
@@ -93,9 +91,9 @@ export function createScrollEngine({
     if (!element || element.clientHeight === 0) return;
     const reached = resolveLanding(element);
     if (
-      mode.kind === SCROLL_MODE_KIND.following &&
+      mode.kind === "following" &&
       glide === undefined &&
-      followMotion === SCROLL_COMMAND_MOTION.glide &&
+      followMotion === "glide" &&
       !reducedMotion()
     ) {
       const anchorTop = followedAnchor && anchorTopOf(element, followedAnchor);
@@ -117,9 +115,8 @@ export function createScrollEngine({
     }
     const holding: ScrollMode =
       glide === undefined ? mode : { kind: "reading", anchor: glide.held };
-    const anchorTop =
-      holding.kind === SCROLL_MODE_KIND.reading ? anchorTopOf(element, holding.anchor) : undefined;
-    if (holding.kind === SCROLL_MODE_KIND.reading && anchorTop === undefined) {
+    const anchorTop = holding.kind === "reading" ? anchorTopOf(element, holding.anchor) : undefined;
+    if (holding.kind === "reading" && anchorTop === undefined) {
       const anchor = capture(element);
       if (glide === undefined) transition({ kind: "anchor-lost", anchor });
       else glide.held = anchor;
@@ -138,13 +135,13 @@ export function createScrollEngine({
 
   function resolveLanding(element: HTMLElement): boolean {
     const job = landing;
-    if (!job || job.reached === LANDING_REACHED.target) return false;
+    if (!job || job.reached === "target") return false;
     const command = job.command;
     const row = keyed(element, command.key);
     if (!row) return false;
     const target = command.find?.(content ?? element);
     if (command.find !== undefined && target === undefined) {
-      if (job.reached === LANDING_REACHED.none) {
+      if (job.reached === "none") {
         job.reached = "key";
         transition({ kind: "land", anchor: landingAnchor(element, command, row, undefined) });
       }
@@ -155,7 +152,7 @@ export function createScrollEngine({
       kind: "land",
       anchor: landingAnchor(element, command, target ?? row, command.find)
     });
-    if (command.motion === SCROLL_COMMAND_MOTION.glide && !reducedMotion()) {
+    if (command.motion === "glide" && !reducedMotion()) {
       startGlide(element);
       return false;
     }
@@ -184,7 +181,7 @@ export function createScrollEngine({
 
   function settleAtTail(element: HTMLElement): void {
     if (
-      mode.kind !== SCROLL_MODE_KIND.reading ||
+      mode.kind !== "reading" ||
       gesture ||
       pointer ||
       landing !== undefined ||
@@ -198,19 +195,17 @@ export function createScrollEngine({
 
   function moved(element: HTMLElement, flush: boolean): void {
     settleAtTail(element);
-    followedAnchor =
-      mode.kind === SCROLL_MODE_KIND.following ? capture(element, "bottom") : undefined;
+    followedAnchor = mode.kind === "following" ? capture(element, "bottom") : undefined;
     const keep: string[] = [];
     if (landing && landing.command.key !== undefined) keep.push(landing.command.key);
-    if (mode.kind === SCROLL_MODE_KIND.reading && mode.anchor.key !== undefined)
-      keep.push(mode.anchor.key);
+    if (mode.kind === "reading" && mode.anchor.key !== undefined) keep.push(mode.anchor.key);
     if (glide && glide.held.key !== undefined) keep.push(glide.held.key);
     port?.viewportMoved({ scroller: element, flush, keep });
     publish(element);
   }
 
   function publish(element: HTMLElement): void {
-    const following = mode.kind === SCROLL_MODE_KIND.following;
+    const following = mode.kind === "following";
     const nearTail = scrollTailTop(element) - element.scrollTop <= NEAR_TAIL_PX;
     if (view.following === following && view.nearTail === nearTail) return;
     view = { following, nearTail };
@@ -238,7 +233,7 @@ export function createScrollEngine({
 
   function startGlide(element: HTMLElement): void {
     stopGlide();
-    const anchor = mode.kind === SCROLL_MODE_KIND.following ? followedAnchor : undefined;
+    const anchor = mode.kind === "following" ? followedAnchor : undefined;
     const position = anchor && anchorTopOf(element, anchor);
     glide = {
       state: { velocity: 0 },
@@ -247,7 +242,7 @@ export function createScrollEngine({
       held:
         anchor && position !== undefined
           ? { ...anchor, edgePx: position - element.scrollTop }
-          : capture(element, mode.kind === SCROLL_MODE_KIND.following ? "bottom" : "top")
+          : capture(element, mode.kind === "following" ? "bottom" : "top")
     };
   }
 
@@ -267,11 +262,10 @@ export function createScrollEngine({
       scrollTop: element.scrollTop,
       scrollHeight: element.scrollHeight,
       clientHeight: element.clientHeight,
-      anchorTop:
-        mode.kind === SCROLL_MODE_KIND.reading ? anchorTopOf(element, mode.anchor) : undefined
+      anchorTop: mode.kind === "reading" ? anchorTopOf(element, mode.anchor) : undefined
     });
     const gap = target === undefined ? 0 : target - element.scrollTop;
-    const following = mode.kind === SCROLL_MODE_KIND.following;
+    const following = mode.kind === "following";
     const reach = following ? element.clientHeight / 2 : element.clientHeight;
     let arrived = target === undefined;
     if (target !== undefined && following && (gap < 0 || gap > reach)) {
@@ -292,7 +286,7 @@ export function createScrollEngine({
       const position = anchorTopOf(element, current.held);
       current.held =
         position === undefined
-          ? capture(element, mode.kind === SCROLL_MODE_KIND.following ? "bottom" : "top")
+          ? capture(element, mode.kind === "following" ? "bottom" : "top")
           : { ...current.held, edgePx: position - element.scrollTop };
       current.frame = requestAnimationFrame(tick);
     }
@@ -333,7 +327,7 @@ export function createScrollEngine({
         if (
           event.direction === SCROLL_INTENT_DIRECTION.up ||
           landing !== undefined ||
-          (glide !== undefined && mode.kind === SCROLL_MODE_KIND.reading)
+          (glide !== undefined && mode.kind === "reading")
         )
           interrupt();
         return;
@@ -367,7 +361,7 @@ export function createScrollEngine({
     transition({ kind: "follow" });
     followMotion = command.motion;
     const element = scroller;
-    if (element && command.motion === SCROLL_COMMAND_MOTION.glide && !reducedMotion()) {
+    if (element && command.motion === "glide" && !reducedMotion()) {
       const gap = scrollTailTop(element) - element.scrollTop;
       if (gap >= 0 && gap <= element.clientHeight / 2) {
         startGlide(element);
@@ -402,7 +396,7 @@ export function createScrollEngine({
       }
       lastWrite = undefined;
       gesture = false;
-      if (mode.kind === SCROLL_MODE_KIND.reading)
+      if (mode.kind === "reading")
         transition({
           kind: "user-scroll",
           anchor: capture(node)

@@ -8,14 +8,13 @@ import { PressTarget } from "@/components/ui/PressTarget";
 import { useScrollFade } from "@/components/ui/scrollFade";
 import { MoreHorizontal } from "@/components/icons";
 import { withCssVars } from "@/lib/dom/cssVars";
-import { KEY } from "@/lib/dom/keys";
 import { ICON } from "@/lib/theme/icons";
 import { SPRING_LAYOUT } from "@/lib/motion/tokens";
 import "./inset.css";
 import "./plate.css";
 import "./glance-board.css";
 
-const OPEN_KEYS: readonly string[] = [KEY.enter];
+const OPEN_KEYS: readonly string[] = ["Enter"];
 const NO_KEYS: readonly string[] = [];
 
 export type GlanceWeight = 1 | 2 | 3;

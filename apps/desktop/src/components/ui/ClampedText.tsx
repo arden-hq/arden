@@ -8,21 +8,16 @@ import { countOf } from "@arden-hq/std/count";
 import clsx from "clsx";
 import "./clamped-text.css";
 
-const CLAMPED_TEXT_PRESENTATION = { inline: "inline", card: "card" } as const;
-
 type ClampedTextProps = {
   lines: number;
   held?: HeldOpen;
   children: ReactNode;
-} & (
-  | { presentation?: typeof CLAMPED_TEXT_PRESENTATION.inline; className?: string }
-  | { presentation: typeof CLAMPED_TEXT_PRESENTATION.card; words: number }
-);
+} & ({ presentation?: "inline"; className?: string } | { presentation: "card"; words: number });
 
 export function ClampedText(props: ClampedTextProps): React.JSX.Element {
   const { lines, held, children } = props;
   const { clip, over, open, toggle } = useClampedText(lines, held);
-  if (props.presentation === CLAMPED_TEXT_PRESENTATION.card) {
+  if (props.presentation === "card") {
     return (
       <div className="clamped-text-card">
         <div {...clip} className="clamped-text clamped-text-card__body">

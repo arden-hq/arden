@@ -9,9 +9,7 @@ const ATTACHMENT_MEDIA_TYPE = {
 
 type AttachmentMediaType = (typeof ATTACHMENT_MEDIA_TYPE)[keyof typeof ATTACHMENT_MEDIA_TYPE];
 
-export const ATTACHMENT_TEXT_FORMAT = { markdown: "markdown", text: "text" } as const;
-export type AttachmentTextFormat =
-  (typeof ATTACHMENT_TEXT_FORMAT)[keyof typeof ATTACHMENT_TEXT_FORMAT];
+export type AttachmentTextFormat = "markdown" | "text";
 
 function attachmentMediaType(mediaType: string): AttachmentMediaType | undefined {
   const bare = mediaType.split(";", 1)[0]?.trim().toLowerCase();
@@ -26,10 +24,10 @@ export function attachmentTextFormat(
     mediaType === ATTACHMENT_MEDIA_TYPE.textMarkdown ||
     mediaType === ATTACHMENT_MEDIA_TYPE.textXMarkdown
   )
-    return ATTACHMENT_TEXT_FORMAT.markdown;
+    return "markdown";
   if (mediaType === undefined) return undefined;
-  if (/\.(md|markdown)$/i.test(attachment.name)) return ATTACHMENT_TEXT_FORMAT.markdown;
+  if (/\.(md|markdown)$/i.test(attachment.name)) return "markdown";
   if (mediaType === ATTACHMENT_MEDIA_TYPE.textPlain || /\.txt$/i.test(attachment.name))
-    return ATTACHMENT_TEXT_FORMAT.text;
+    return "text";
   return undefined;
 }

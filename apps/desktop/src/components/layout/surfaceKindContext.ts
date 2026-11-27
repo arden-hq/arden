@@ -1,7 +1,6 @@
 import { createContext, use } from "react";
 
-export const SURFACE_KIND = { page: "page", bar: "bar", peek: "peek", dialog: "dialog" } as const;
-export type SurfaceKind = (typeof SURFACE_KIND)[keyof typeof SURFACE_KIND];
+export type SurfaceKind = "page" | "bar" | "peek" | "dialog";
 
 export const SurfaceKindContext = createContext<SurfaceKind | undefined>(undefined);
 

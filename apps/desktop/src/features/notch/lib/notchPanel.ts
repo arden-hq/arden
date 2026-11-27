@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 export type NotchPanel =
   | { readonly kind: "closed" }
   | { readonly kind: "list" }
@@ -10,13 +9,6 @@ export type NotchPanel =
       readonly session?: string;
     }
   | { readonly kind: "ask"; readonly key: string; readonly met: boolean };
-
-export const NOTCH_PANEL_KIND: ValueTable<NotchPanel["kind"]> = {
-  closed: "closed",
-  list: "list",
-  ask: "ask",
-  card: "card"
-};
 
 interface NotchPeek {
   readonly id: string;
@@ -53,23 +45,6 @@ export type NotchPanelEvent =
   | { readonly type: "settled"; readonly key: string; readonly peek: NotchPeek | undefined }
   | { readonly type: "typing"; readonly on: boolean };
 
-const NOTCH_PANEL_EVENT_TYPE: ValueTable<NotchPanelEvent["type"]> = {
-  open: "open",
-  settled: "settled",
-  finished: "finished",
-  focus: "focus",
-  back: "back",
-  asks: "asks",
-  close: "close",
-  pointer: "pointer",
-  lingered: "lingered",
-  peekElapsed: "peek-elapsed",
-  noticeElapsed: "notice-elapsed",
-  openPlace: "open-place",
-  showChat: "show-chat",
-  typing: "typing"
-};
-
 const CLOSED: NotchPanel = { kind: "closed" };
 
 export const NOTCH_PANEL_START: NotchPanelState = {
@@ -94,11 +69,10 @@ const LIST: NotchPanel = { kind: "list" };
 export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent): NotchPanelState {
   const { panel } = state;
   switch (event.type) {
-    case NOTCH_PANEL_EVENT_TYPE.pointer: {
+    case "pointer": {
       if (!event.over) return { ...state, over: false, resting: false };
-      if (panel.kind === NOTCH_PANEL_KIND.ask)
-        return { ...state, over: true, panel: { ...panel, met: true } };
-      if (panel.kind === NOTCH_PANEL_KIND.card && panel.notice === true)
+      if (panel.kind === "ask") return { ...state, over: true, panel: { ...panel, met: true } };
+      if (panel.kind === "card" && panel.notice === true)
         return {
           ...state,
           over: true,
@@ -109,11 +83,11 @@ export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent
             ...(panel.session === undefined ? {} : { session: panel.session })
           }
         };
-      if (panel.kind !== NOTCH_PANEL_KIND.closed) return { ...state, over: true };
+      if (panel.kind !== "closed") return { ...state, over: true };
       return event.empty ? state : { ...state, over: true, resting: true };
     }
-    case NOTCH_PANEL_EVENT_TYPE.open: {
-      if (panel.kind !== NOTCH_PANEL_KIND.closed) return state;
+    case "open": {
+      if (panel.kind !== "closed") return state;
       const opened = { ...state, resting: false, peek: undefined };
       const ask = state.waiting[0];
       if (ask !== undefined)
@@ -125,14 +99,14 @@ export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent
       if (place === undefined) return { ...opened, panel: LIST };
       return { ...opened, focus: place, panel: { kind: "card", place, chat: false } };
     }
-    case NOTCH_PANEL_EVENT_TYPE.lingered:
+    case "lingered":
       return state.over || state.typing || !leavesWithPointer(panel)
         ? state
         : { ...state, panel: CLOSED };
-    case NOTCH_PANEL_EVENT_TYPE.asks: {
+    case "asks": {
       const seen = state.seen.filter((key) => event.keys.includes(key));
       const listed = { ...state, waiting: event.keys, seen };
-      if (panel.kind === NOTCH_PANEL_KIND.ask) {
+      if (panel.kind === "ask") {
         if (event.keys.includes(panel.key)) return listed;
         const next = event.keys[0];
         return next === undefined
@@ -148,8 +122,8 @@ export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent
         panel: askOf(fresh, state.over)
       };
     }
-    case NOTCH_PANEL_EVENT_TYPE.finished: {
-      if (!event.opens || panel.kind !== NOTCH_PANEL_KIND.closed) return state;
+    case "finished": {
+      if (!event.opens || panel.kind !== "closed") return state;
       const { place } = event.peek;
       if (place === undefined || state.typing) return { ...state, peek: event.peek };
       return {
@@ -164,42 +138,36 @@ export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent
         }
       };
     }
-    case NOTCH_PANEL_EVENT_TYPE.noticeElapsed:
-      return panel.kind === NOTCH_PANEL_KIND.card &&
-        panel.notice === true &&
-        !state.over &&
-        !state.typing
+    case "notice-elapsed":
+      return panel.kind === "card" && panel.notice === true && !state.over && !state.typing
         ? { ...state, panel: CLOSED }
         : state;
-    case NOTCH_PANEL_EVENT_TYPE.peekElapsed:
+    case "peek-elapsed":
       return state.peek?.id === event.id ? { ...state, peek: undefined } : state;
-    case NOTCH_PANEL_EVENT_TYPE.focus:
+    case "focus":
       return {
         ...state,
         focus: event.place,
         panel: { kind: "card", place: event.place, chat: false }
       };
-    case NOTCH_PANEL_EVENT_TYPE.openPlace:
+    case "open-place":
       return {
         ...state,
         focus: event.place,
         panel: { kind: "card", place: event.place, chat: true }
       };
-    case NOTCH_PANEL_EVENT_TYPE.showChat:
-      return panel.kind === NOTCH_PANEL_KIND.card
-        ? { ...state, panel: { ...panel, chat: true } }
-        : state;
-    case NOTCH_PANEL_EVENT_TYPE.back:
+    case "show-chat":
+      return panel.kind === "card" ? { ...state, panel: { ...panel, chat: true } } : state;
+    case "back":
       return { ...state, panel: LIST };
-    case NOTCH_PANEL_EVENT_TYPE.close:
+    case "close":
       return { ...state, typing: false, panel: CLOSED };
-    case NOTCH_PANEL_EVENT_TYPE.settled: {
+    case "settled": {
       const waiting = state.waiting.filter((key) => key !== event.key);
-      if (panel.kind !== NOTCH_PANEL_KIND.ask || panel.key !== event.key)
-        return { ...state, waiting };
+      if (panel.kind !== "ask" || panel.key !== event.key) return { ...state, waiting };
       return { ...state, waiting, typing: false, panel: CLOSED, peek: event.peek ?? state.peek };
     }
-    case NOTCH_PANEL_EVENT_TYPE.typing: {
+    case "typing": {
       if (event.on) return { ...state, typing: true };
       const leaves = !state.over && leavesWithPointer(panel);
       return { ...state, typing: false, panel: leaves ? CLOSED : panel };
@@ -210,9 +178,9 @@ export function notchPanelReducer(state: NotchPanelState, event: NotchPanelEvent
 const askOf = (key: string, met: boolean): NotchPanel => ({ kind: "ask", key, met });
 
 const leavesWithPointer = (panel: NotchPanel): boolean =>
-  panel.kind === NOTCH_PANEL_KIND.list ||
-  (panel.kind === NOTCH_PANEL_KIND.card && panel.notice !== true) ||
-  (panel.kind === NOTCH_PANEL_KIND.ask && panel.met);
+  panel.kind === "list" ||
+  (panel.kind === "card" && panel.notice !== true) ||
+  (panel.kind === "ask" && panel.met);
 
 const seenWith = (seen: readonly string[], key: string): readonly string[] =>
   seen.includes(key) ? seen : [...seen, key];

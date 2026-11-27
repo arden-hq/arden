@@ -9,8 +9,6 @@ import type {
 import { defineHandlers, ipcContract } from "./ipc-contract.cjs";
 import type { TrustPolicies } from "./ipc-contract-types.cjs";
 import type { LinkOpenBehavior } from "./link-policy.cjs";
-import { MENU_ITEM_TYPE } from "./menu-values.cjs";
-import { MEDIA_TYPE } from "./permission-values.cjs";
 import { isRecord } from "./unknown.cjs";
 import { quoted } from "./vendor/std.cjs";
 
@@ -55,7 +53,7 @@ function appItems(
   if (!Array.isArray(items) || depth > 1) return [];
   return items.slice(0, MAX_APP_ITEMS).flatMap((item: unknown): MenuItemConstructorOptions[] => {
     if (!isRecord(item)) return [];
-    if (item.type === MENU_ITEM_TYPE.separator) return [{ type: "separator" }];
+    if (item.type === "separator") return [{ type: "separator" }];
     if (typeof item.label !== "string" || !item.label) return [];
     if (Array.isArray(item.submenu)) {
       const submenu = appItems(item.submenu, command, depth + 1);
@@ -131,7 +129,7 @@ function contextMenuTemplate(
     groups.push([{ label: "Copy Email Address", click: () => actions.copyText(address) }]);
   }
 
-  if (params.mediaType === MEDIA_TYPE.image && params.hasImageContents) {
+  if (params.mediaType === "image" && params.hasImageContents) {
     groups.push([
       { label: "Copy Image", click: () => actions.copyImageAt(params.x, params.y) },
       ...(WEB_LINK.test(params.srcURL ?? "")

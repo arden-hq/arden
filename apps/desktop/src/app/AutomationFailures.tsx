@@ -1,10 +1,8 @@
-import { INBOX_FAILURE_ORIGIN } from "@/lib/protocolValues/states";
 import { useMemo } from "react";
 import { automationsRemote } from "@/stores/server-lists";
 import { useStore } from "@/stores";
 import { InboxUpdates, failuresOf } from "@/features/inbox";
 import { AutomationUpdates, automationUpdates } from "@/features/automations";
-import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
 
 export function AutomationFailures(): React.JSX.Element | null {
   const automations = automationsRemote.useValue();
@@ -14,8 +12,7 @@ export function AutomationFailures(): React.JSX.Element | null {
     const failuresListed = new Set(
       (inbox?.groups ?? []).flatMap((group) =>
         group.items.flatMap((item) =>
-          item.source === INBOX_ITEM_SOURCE.failure &&
-          item.origin.kind === INBOX_FAILURE_ORIGIN.automation
+          item.source === "failure" && item.origin.kind === "automation"
             ? [item.origin.automation_task_id]
             : []
         )

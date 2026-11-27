@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { isApprovalMode, type ApprovalMode } from "@arden-hq/protocol/permissions";
 import { isStoredAbsent, readStored, writeStored } from "@/lib/data/storage";
 import {
@@ -20,38 +19,9 @@ import {
 } from "@/stores/pref-types";
 import { type NotificationLevel } from "@/stores/pref-types";
 import { DEFAULT_ACCENT } from "@/lib/theme/palettes";
-import { NOTIFICATION_LEVEL } from "@/lib/protocolValues/notifications";
 import type { StoreApi } from "zustand";
 import { isRecord } from "@arden-hq/std/json";
 import { INITIAL_APPROVE_CHORD_HINT, isApproveChordHint } from "@/domain/approval/approveChordHint";
-
-const KEY: ValueTable<keyof Prefs> = {
-  onboarding: "onboarding",
-  reduceMotion: "reduceMotion",
-  accent: "accent",
-  sidebarWidth: "sidebarWidth",
-  browserPaneWidth: "browserPaneWidth",
-  theme: "theme",
-  cornerProfile: "cornerProfile",
-  readingWidth: "readingWidth",
-  readingTextSize: "readingTextSize",
-  linkOpenBehavior: "linkOpenBehavior",
-  quickCaptureShortcut: "quickCaptureShortcut",
-  handCaptureShortcut: "handCaptureShortcut",
-  notificationLevel: "notificationLevel",
-  dictationEngine: "dictationEngine",
-  automaticUpdates: "automaticUpdates",
-  pinnedSessionIds: "pinnedSessionIds",
-  lastSpaceKey: "lastSpaceKey",
-  collapsedGroupKeys: "collapsedGroupKeys",
-  sidebarHidden: "sidebarHidden",
-  sidebarDock: "sidebarDock",
-  browserAutoScale: "browserAutoScale",
-  browserPreviewPosition: "browserPreviewPosition",
-  showInNotch: "showInNotch",
-  approveChordHint: "approveChordHint",
-  imageSites: "imageSites"
-};
 
 export const SIDEBAR_MIN_WIDTH = 200;
 export const SIDEBAR_MAX_WIDTH = 380;
@@ -112,7 +82,7 @@ const LEGACY_PREF_VALUE: { readonly squircle: "squircle"; readonly space: "space
 
 const ONBOARDING_STEPS: ReadonlySet<unknown> = new Set(Object.values(ONBOARDING_STEP));
 const LINK_OPEN_BEHAVIORS: ReadonlySet<unknown> = new Set(Object.values(LINK_OPEN_BEHAVIOR));
-const NOTIFICATION_LEVELS: ReadonlySet<unknown> = new Set(Object.values(NOTIFICATION_LEVEL));
+const NOTIFICATION_LEVELS: ReadonlySet<unknown> = new Set(["off", "needs_you", "everything"]);
 const DICTATION_ENGINES: ReadonlySet<unknown> = new Set(Object.values(DICTATION_ENGINE));
 
 const isOnboardingStep = (value: unknown): value is OnboardingStep => ONBOARDING_STEPS.has(value);
@@ -210,21 +180,21 @@ function isBrowserPreviewPosition(value: unknown): value is { x: number; y: numb
 }
 
 export function isValidPrefValue(key: keyof Prefs, value: unknown): boolean {
-  if (key === KEY.readingWidth) return isReadingWidth(value);
-  if (key === KEY.readingTextSize) return isReadingTextSize(value);
-  if (key === KEY.reduceMotion) return isReduceMotion(value);
-  if (key === KEY.cornerProfile) return isCornerProfile(value);
-  if (key === KEY.linkOpenBehavior) return isLinkOpenBehavior(value);
-  if (key === KEY.onboarding) return isOnboardingStep(value);
-  if (key === KEY.notificationLevel) return isNotificationLevel(value);
-  if (key === KEY.dictationEngine) return isDictationEngine(value);
-  if (key === KEY.approveChordHint) return isApproveChordHint(value);
-  if (key === KEY.imageSites) return Array.isArray(value) && value.every(isImageSite);
-  if (key === KEY.sidebarDock) return isSidebarDock(value);
-  if (key === KEY.lastSpaceKey) return value === null || typeof value === "string";
-  if (key === KEY.collapsedGroupKeys)
+  if (key === "readingWidth") return isReadingWidth(value);
+  if (key === "readingTextSize") return isReadingTextSize(value);
+  if (key === "reduceMotion") return isReduceMotion(value);
+  if (key === "cornerProfile") return isCornerProfile(value);
+  if (key === "linkOpenBehavior") return isLinkOpenBehavior(value);
+  if (key === "onboarding") return isOnboardingStep(value);
+  if (key === "notificationLevel") return isNotificationLevel(value);
+  if (key === "dictationEngine") return isDictationEngine(value);
+  if (key === "approveChordHint") return isApproveChordHint(value);
+  if (key === "imageSites") return Array.isArray(value) && value.every(isImageSite);
+  if (key === "sidebarDock") return isSidebarDock(value);
+  if (key === "lastSpaceKey") return value === null || typeof value === "string";
+  if (key === "collapsedGroupKeys")
     return Array.isArray(value) && value.every((key) => typeof key === "string");
-  if (key === KEY.browserPreviewPosition) {
+  if (key === "browserPreviewPosition") {
     return (
       value === null || (isRecord(value) && Number.isFinite(value.x) && Number.isFinite(value.y))
     );

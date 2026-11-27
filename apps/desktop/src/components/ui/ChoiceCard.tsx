@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 import { Stack } from "@/components/layout/Layout";
-import { CHOICE_CARD_PRESENTATION, type CardPresentation } from "@/components/ui/ChoiceCardValues";
 import "@/components/layout/choice-card.css";
 
-type Checklist = typeof CHOICE_CARD_PRESENTATION.checklist;
+type Checklist = "checklist";
 
 type ChoiceCardGroupProps = { children: ReactNode } & (
   | { presentation: Exclude<CardPresentation, Checklist>; label: string }
@@ -11,7 +10,7 @@ type ChoiceCardGroupProps = { children: ReactNode } & (
 );
 
 export function ChoiceCardGroup(props: ChoiceCardGroupProps): React.JSX.Element {
-  if (props.presentation === CHOICE_CARD_PRESENTATION.checklist) {
+  if (props.presentation === "checklist") {
     return (
       <div
         className="choice-card-group surface-panel"
@@ -49,13 +48,13 @@ type ChoiceCardProps = {
   detail?: string | undefined;
   onClick: () => void;
 } & (
-  | { presentation: typeof CHOICE_CARD_PRESENTATION.visual; media: ReactNode; badge?: ReactNode }
-  | { presentation: typeof CHOICE_CARD_PRESENTATION.option; icon: ReactNode; badge?: ReactNode }
+  | { presentation: "visual"; media: ReactNode; badge?: ReactNode }
+  | { presentation: "option"; icon: ReactNode; badge?: ReactNode }
   | { presentation: Checklist; time?: string | undefined }
 );
 
 export function ChoiceCard(props: ChoiceCardProps): React.JSX.Element {
-  const checklist = props.presentation === CHOICE_CARD_PRESENTATION.checklist;
+  const checklist = props.presentation === "checklist";
   const copy = (
     <>
       <span className="choice-card__title">{props.title}</span>
@@ -74,7 +73,7 @@ export function ChoiceCard(props: ChoiceCardProps): React.JSX.Element {
       disabled={props.disabled}
       onClick={props.onClick}
     >
-      {props.presentation === CHOICE_CARD_PRESENTATION.visual && (
+      {props.presentation === "visual" && (
         <>
           <span className="choice-card__media">{props.media}</span>
           <span className="choice-card__body">
@@ -83,7 +82,7 @@ export function ChoiceCard(props: ChoiceCardProps): React.JSX.Element {
           </span>
         </>
       )}
-      {props.presentation === CHOICE_CARD_PRESENTATION.option && (
+      {props.presentation === "option" && (
         <>
           <Stack row nowrap spread fill gap="hair">
             <span className="choice-card__icon">{props.icon}</span>
@@ -103,3 +102,5 @@ export function ChoiceCard(props: ChoiceCardProps): React.JSX.Element {
     </button>
   );
 }
+
+type CardPresentation = "visual" | "option" | "checklist";

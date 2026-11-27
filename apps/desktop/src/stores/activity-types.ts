@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import type { ApprovalNeededEvent, ConnectionAction, ConnectionState } from "@arden-hq/protocol";
 import type {
   AgentMode,
@@ -7,8 +6,6 @@ import type {
 } from "@arden-hq/protocol/chat";
 import type { RuleSavedIn, RunApprovalWork } from "@arden-hq/protocol/runs";
 import type { AgentExtensionMap, CallExtensionMap } from "@/stores/tool-result-extensions";
-import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
-import { RUN_APPROVAL_DECISION_DELIVERY } from "@/lib/protocolValues/runs";
 
 export const BACKGROUND_AGENT_STATUS = {
   running: "running",
@@ -92,8 +89,7 @@ interface ActivityItemBase extends Nullable<CallExtensionMap> {
 export const ACTIVITY_ITEM_STATUS = { ongoing: "ongoing", executed: "executed" } as const;
 type ActivityItemStatus = (typeof ACTIVITY_ITEM_STATUS)[keyof typeof ACTIVITY_ITEM_STATUS];
 
-type ActivityItemToolExecution =
-  (typeof HISTORY_TOOL_CALL_EXECUTION)[keyof typeof HISTORY_TOOL_CALL_EXECUTION];
+type ActivityItemToolExecution = "runtime" | "provider";
 
 export const ACTIVITY_ITEM_PRESENTATION = {
   work: "work",
@@ -129,8 +125,6 @@ export interface ScriptCallItem extends ActivityItemBase {
 export type ActivityItem = ToolCallItem | AgentCallItem | ScriptCallItem;
 
 export type SemanticKind = NonNullable<ActivityItem["semanticKind"]>;
-
-export const SEMANTIC_KIND: ValueTable<SemanticKind> = { code: "code", agent: "agent" };
 
 type ActivityItemFields = ActivityItemBase &
   Partial<Omit<AgentCallItem, keyof ActivityItemBase | "semanticKind">> & {
@@ -192,8 +186,7 @@ export interface PendingConnection {
   accountRef: string | null;
 }
 
-type PendingConnectionDecisionDelivery =
-  (typeof RUN_APPROVAL_DECISION_DELIVERY)[keyof typeof RUN_APPROVAL_DECISION_DELIVERY];
+type PendingConnectionDecisionDelivery = "deferred" | "blocking";
 
 export const PENDING_CONNECTION_SOURCE = {
   recovery: "recovery",

@@ -1,4 +1,3 @@
-import { INBOX_FAILURE_ORIGIN, INBOX_FAILURE_RUN } from "@/lib/protocolValues/states";
 import { useStore } from "@/stores";
 import { openTaskPeek } from "@/stores/tasks";
 import {
@@ -19,7 +18,6 @@ import {
   navigateToQuestion,
   navigateToRun
 } from "@/actions/navigation";
-import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
 
 export async function markInboxRead(keys: string[] | null): Promise<void> {
   const s = getState();
@@ -75,34 +73,34 @@ async function runExists(runId: string): Promise<boolean> {
 
 function failureRunId(item: Extract<InboxItem, { source: "failure" }>): string | null {
   const origin = item.origin;
-  if (origin.kind === INBOX_FAILURE_ORIGIN.workflow) return origin.run_id;
-  return origin.run.kind === INBOX_FAILURE_RUN.started ? origin.run.run_id : null;
+  if (origin.kind === "workflow") return origin.run_id;
+  return origin.run.kind === "started" ? origin.run.run_id : null;
 }
 
 export async function openInboxItem(item: InboxItem): Promise<void> {
   void markInboxRead([item.key]);
   switch (item.source) {
-    case INBOX_ITEM_SOURCE.question:
+    case "question":
       await navigateToQuestion(item.question);
       return;
-    case INBOX_ITEM_SOURCE.blockedTask:
+    case "blocked_task":
       openTaskPeek(item.item_id);
       return;
-    case INBOX_ITEM_SOURCE.approval:
+    case "approval":
       await openRunApprovalAt(item);
       return;
-    case INBOX_ITEM_SOURCE.failure: {
+    case "failure": {
       const runId = failureRunId(item);
       if (runId !== null) await navigateToRun(runId, { position: "latest" });
-      else if (item.origin.kind === INBOX_FAILURE_ORIGIN.automation)
+      else if (item.origin.kind === "automation")
         await navigateToAutomationTarget(item.origin.automation_task_id, { run: "latest" });
       return;
     }
-    case INBOX_ITEM_SOURCE.incident:
+    case "incident":
       if (await runExists(item.source_run_id))
         await navigateToRun(item.source_run_id, { position: "latest" });
       return;
-    case INBOX_ITEM_SOURCE.planLimit:
+    case "plan_limit":
       useStore.getState().openPanel({ panel: "settings", tab: "usage" });
       return;
   }

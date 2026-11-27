@@ -6,21 +6,10 @@ export const COMPACT_SHELL_QUERY = "(max-width: 46.25rem)";
 
 export const BROWSER_PANE_FULL_BLEED_QUERY = "(max-width: 55rem)";
 
-export const SHELL_WORKSPACE = {
-  space: "space",
-  chat: "chat",
-  home: "home"
-} as const;
-
-export type ShellWorkspace = (typeof SHELL_WORKSPACE)[keyof typeof SHELL_WORKSPACE] | RoutePanel;
+export type ShellWorkspace = "space" | "chat" | "home" | RoutePanel;
 
 export function workspaceOwnsRail(workspace: ShellWorkspace): boolean {
-  if (
-    workspace === SHELL_WORKSPACE.home ||
-    workspace === SHELL_WORKSPACE.chat ||
-    workspace === SHELL_WORKSPACE.space
-  )
-    return false;
+  if (workspace === "home" || workspace === "chat" || workspace === "space") return false;
   return WORKSPACE_ROUTES[workspace].ownsRail;
 }
 

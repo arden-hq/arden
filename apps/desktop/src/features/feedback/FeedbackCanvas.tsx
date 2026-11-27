@@ -4,7 +4,7 @@ import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
 import { fractionOf, regionBetween, type Frame } from "./capture";
 import { FeedbackMark } from "./FeedbackMark";
 import { FeedbackNoteCard } from "./FeedbackNoteCard";
-import { REGION_KIND, type FeedbackNote, type Region } from "./model";
+import { type FeedbackNote, type Region } from "./model";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useResizeObserver } from "@/lib/react/observeLayout";
 
@@ -104,8 +104,8 @@ export function FeedbackCanvas({
             box={{
               x: drawing.x,
               y: drawing.y,
-              width: drawing.kind === REGION_KIND.area ? drawing.width : 0,
-              height: drawing.kind === REGION_KIND.area ? drawing.height : 0
+              width: drawing.kind === "area" ? drawing.width : 0,
+              height: drawing.kind === "area" ? drawing.height : 0
             }}
           />
         )}

@@ -18,10 +18,9 @@ import {
   secretNameShown,
   siteLabel,
   SITE_REFUSED,
-  type AddForm,
-  ADD_READ_KIND
+  type AddForm
 } from "@/features/settings/lib/vaultPasswords";
-import { VAULT_SAVE_ANSWER, type VaultSaveAnswer } from "@/lib/desktop/bridgeValues";
+import type { VaultSaveAnswer } from "@/lib/desktop/bridge";
 
 interface DialogProps {
   open: boolean;
@@ -43,14 +42,14 @@ export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps): Re
   };
 
   const save = async () => {
-    if (read.kind !== ADD_READ_KIND.ready || saving.busy) return;
+    if (read.kind !== "ready" || saving.busy) return;
     const { request } = read;
     const reply: { answer?: VaultSaveAnswer } = {};
     const done = await saving.run(async () => {
       reply.answer = await browserBridge().saveSiteSecret(request);
     });
     if (!done) return;
-    if (reply.answer === VAULT_SAVE_ANSWER.exists) {
+    if (reply.answer === "exists") {
       setSiteWithSavedPassword(request.origin);
       return;
     }
@@ -59,7 +58,7 @@ export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps): Re
   };
   let siteError: string | undefined;
   if (siteWithSavedPassword !== undefined) siteError = alreadySaved(siteWithSavedPassword);
-  else if (siteTouched && read.kind === ADD_READ_KIND.siteRefused) siteError = SITE_REFUSED;
+  else if (siteTouched && read.kind === "site_refused") siteError = SITE_REFUSED;
 
   return (
     <Dialog
@@ -76,11 +75,7 @@ export function AddPasswordDialog({ open, onClose, onChanged }: DialogProps): Re
             variant="primary"
             type="submit"
             form={formId}
-            disabled={
-              read.kind !== ADD_READ_KIND.ready ||
-              saving.busy ||
-              siteWithSavedPassword !== undefined
-            }
+            disabled={read.kind !== "ready" || saving.busy || siteWithSavedPassword !== undefined}
           >
             Save password
           </Button>

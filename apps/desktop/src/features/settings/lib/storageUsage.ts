@@ -2,7 +2,6 @@ import type { StorageCleanupAction } from "@arden-hq/protocol/storage";
 import { useState } from "react";
 import { countOf, formatBytes, listWords } from "@arden-hq/std/count";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
-import { STORAGE_CLEANUP_ACTION_KIND } from "@/lib/protocolValues/storage";
 
 const goesWith = (action: StorageCleanupAction): string => {
   const parts = [
@@ -14,9 +13,9 @@ const goesWith = (action: StorageCleanupAction): string => {
 
 export const actionLine = (action: StorageCleanupAction): string => {
   switch (action.kind) {
-    case STORAGE_CLEANUP_ACTION_KIND.deleteArchivedSession:
+    case "delete_archived_session":
       return `Archived chat${goesWith(action)}, ${formatBytes(action.sizeBytes)}`;
-    case STORAGE_CLEANUP_ACTION_KIND.deleteInactiveSession:
+    case "delete_inactive_session":
       return `Unused chat${goesWith(action)}, ${formatBytes(action.sizeBytes)}`;
   }
 };

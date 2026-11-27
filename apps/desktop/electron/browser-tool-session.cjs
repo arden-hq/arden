@@ -1,5 +1,4 @@
 const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
-const { TAB_OWNER } = require("./browser-tab-values.cjs");
 
 /** @typedef {import("./browser-tab.cjs").BrowserTab} BrowserTab */
 /** @typedef {Pick<import("./browser-tool-host.cjs").BrowserToolManager, "requireTab" | "hasSessionTab" | "listTabs">} SessionTabs */
@@ -38,7 +37,7 @@ function requireSessionTab(manager, sessionId, tabRef, { requireAgent = true } =
       "Browser tab does not belong to this Session"
     );
   }
-  if (requireAgent && tab.ownership !== TAB_OWNER.agent) {
+  if (requireAgent && tab.ownership !== "agent") {
     throw new BrowserToolHostError("invalid_tab_ref", "Browser control belongs to the user");
   }
   return tab;

@@ -1,7 +1,5 @@
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 
-import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
-
 export interface AnswerRetry {
   readonly state: AnswerRetryState;
   readonly runId: string;
@@ -9,8 +7,7 @@ export interface AnswerRetry {
   readonly messageIds: ReadonlyArray<string>;
 }
 
-export const ANSWER_RETRY_STATE = { retrying: "retrying", replaced: "replaced" } as const;
-type AnswerRetryState = (typeof ANSWER_RETRY_STATE)[keyof typeof ANSWER_RETRY_STATE];
+type AnswerRetryState = "retrying" | "replaced";
 
 export type AnswerRetryEvent = Extract<
   FramedChatProjectionEvent,
@@ -32,8 +29,8 @@ export function nextAnswerRetry(
   sequence: number
 ): AnswerRetry | undefined {
   switch (event.type) {
-    case SERVER_EVENT_TYPE.finalTextSuperseded:
-      if (event.state === ANSWER_RETRY_STATE.retrying) {
+    case "final_text_superseded":
+      if (event.state === "retrying") {
         return {
           state: "retrying",
           runId: event.run_id,
@@ -49,17 +46,15 @@ export function nextAnswerRetry(
             sinceSequence: sequence,
             messageIds: event.message_ids
           };
-    case SERVER_EVENT_TYPE.RUN_STARTED:
+    case "RUN_STARTED":
       return undefined;
-    case SERVER_EVENT_TYPE.RUN_FINISHED:
-    case SERVER_EVENT_TYPE.runCancelled:
-    case SERVER_EVENT_TYPE.RUN_ERROR:
-      return current?.state === ANSWER_RETRY_STATE.retrying ? undefined : current;
-    case SERVER_EVENT_TYPE.approvalNeeded:
-    case SERVER_EVENT_TYPE.connectionNeeded:
-      return current?.state === ANSWER_RETRY_STATE.retrying && current.runId === event.run_id
-        ? undefined
-        : current;
+    case "RUN_FINISHED":
+    case "run_cancelled":
+    case "RUN_ERROR":
+      return current?.state === "retrying" ? undefined : current;
+    case "approval_needed":
+    case "connection_needed":
+      return current?.state === "retrying" && current.runId === event.run_id ? undefined : current;
   }
 }
 
@@ -85,7 +80,7 @@ export function holdsLiveEvent(
   event: { readonly type: string; readonly seq?: number | undefined }
 ): boolean {
   return (
-    retry?.state === ANSWER_RETRY_STATE.retrying &&
+    retry?.state === "retrying" &&
     PART_EVENT_TYPES.has(event.type) &&
     event.seq !== undefined &&
     event.seq > retry.sinceSequence
@@ -97,8 +92,7 @@ export function redrawsForRetry(
   after: AnswerRetry | undefined
 ): boolean {
   return (
-    (after?.state === ANSWER_RETRY_STATE.retrying &&
-      before?.state !== ANSWER_RETRY_STATE.retrying) ||
+    (after?.state === "retrying" && before?.state !== "retrying") ||
     releasesHeldParts(before, after)
   );
 }
@@ -107,7 +101,6 @@ function releasesHeldParts(
   before: AnswerRetry | undefined,
   after: AnswerRetry | undefined
 ): boolean {
-  if (after?.state === ANSWER_RETRY_STATE.replaced)
-    return before?.state !== ANSWER_RETRY_STATE.replaced;
-  return before?.state === ANSWER_RETRY_STATE.retrying && after === undefined;
+  if (after?.state === "replaced") return before?.state !== "replaced";
+  return before?.state === "retrying" && after === undefined;
 }

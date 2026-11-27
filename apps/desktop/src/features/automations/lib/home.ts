@@ -17,7 +17,6 @@ import {
 } from "@/domain/automation/automationFacts";
 import { pausedLine } from "@/domain/automation/automationOutcome";
 import { formatRelativeFromNow } from "@/lib/format/format";
-import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
 
 const AUTOMATION_BLOCKED = "blocked";
 const AUTOMATION_FAILED = "failed";
@@ -77,7 +76,7 @@ function wroteSince(a: Automation, seenAt: number): boolean {
     recent_statuses: a.recent_statuses,
     last_run: a.last_run
   });
-  if (left === AUTOMATION_STATE.failed || left === AUTOMATION_STATE.blocked) return false;
+  if (left === "failed" || left === "blocked") return false;
   const at = Date.parse(ranAt);
   return Number.isFinite(at) && at > seenAt;
 }

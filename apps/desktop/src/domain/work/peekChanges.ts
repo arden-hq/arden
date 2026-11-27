@@ -1,10 +1,8 @@
-import { LINK_STATE, PLACE_STATE, TITLE_STATE } from "@/lib/protocolValues/states";
 import type { ChangeEntry, ChangeEvidence } from "@arden-hq/protocol/chat";
 import { parseAppDestinationHref, type AppDestinationRef } from "@/lib/navigation/appDestination";
 import { filePlace } from "@/lib/navigation/fileLocation";
 import { parseLocalFileHref } from "@/lib/navigation/localFileHref";
 import type { ActivityItem } from "@/stores/activity-types";
-import { CHANGE_ENTRY_OUTCOME, CHANGE_ENTRY_VERSION_KIND } from "@/lib/protocolValues/chat";
 
 type ChangeDomain = ChangeEntry["domain"];
 
@@ -25,15 +23,12 @@ export type ChangedDomain = (typeof CHANGED_DOMAIN)[keyof typeof CHANGED_DOMAIN]
 
 const SHOWN_DOMAINS: ReadonlySet<ChangeDomain> = new Set(Object.values(CHANGED_DOMAIN));
 
-export const CHANGE_MADE = { created: "created", edited: "edited" } as const;
-type ChangeMade = (typeof CHANGE_MADE)[keyof typeof CHANGE_MADE];
-
-export const CHANGE_OPEN_KIND = { app: "app", web: "web", file: "file" } as const;
+type ChangeMade = "created" | "edited";
 
 export type ChangeOpen =
-  | { readonly kind: typeof CHANGE_OPEN_KIND.file; readonly path: string }
-  | { readonly kind: typeof CHANGE_OPEN_KIND.app; readonly destination: AppDestinationRef }
-  | { readonly kind: typeof CHANGE_OPEN_KIND.web; readonly url: string };
+  | { readonly kind: "file"; readonly path: string }
+  | { readonly kind: "app"; readonly destination: AppDestinationRef }
+  | { readonly kind: "web"; readonly url: string };
 
 export interface PeekChange {
   readonly ref: string;
@@ -65,7 +60,7 @@ function hrefOpen(href: string | undefined): ChangeOpen | null {
 function described(
   entry: ChangeEntry & { readonly domain: ChangedDomain }
 ): Omit<PeekChange, "made"> | null {
-  const linked = hrefOpen(entry.link.kind === LINK_STATE.linked ? entry.link.href : undefined);
+  const linked = hrefOpen(entry.link.kind === "linked" ? entry.link.href : undefined);
   if (entry.domain === CHANGED_DOMAIN.file) {
     const path = parseLocalFileHref(entry.resource_ref);
     if (path === null) return null;
@@ -78,12 +73,12 @@ function described(
       open: linked ?? { kind: "file", path }
     };
   }
-  if (entry.title.kind !== TITLE_STATE.titled) return null;
+  if (entry.title.kind !== "titled") return null;
   return {
     ref: entry.resource_ref,
     domain: entry.domain,
     name: entry.title.text,
-    detail: entry.place.kind === PLACE_STATE.placed ? entry.place.place : null,
+    detail: entry.place.kind === "placed" ? entry.place.place : null,
     open: linked
   };
 }
@@ -92,17 +87,14 @@ export function peekChanges(steps: readonly ActivityItem[]): readonly PeekChange
   const rows = new Map<string, PeekChange>();
   for (const evidence of steps.flatMap(evidenceOf)) {
     for (const entry of evidence.entries) {
-      if (entry.outcome !== CHANGE_ENTRY_OUTCOME.applied) continue;
+      if (entry.outcome !== "applied") continue;
       const { domain } = entry;
       if (!isShown(domain)) continue;
       const row = described({ ...entry, domain });
       if (row === null) continue;
       const first = rows.get(row.ref);
       const made: ChangeMade =
-        first?.made ??
-        (entry.before.kind === CHANGE_ENTRY_VERSION_KIND.absent
-          ? CHANGE_MADE.created
-          : CHANGE_MADE.edited);
+        first?.made ?? (entry.before.kind === "absent" ? "created" : "edited");
       rows.set(row.ref, { ...row, made });
     }
   }

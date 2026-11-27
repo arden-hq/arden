@@ -1,4 +1,3 @@
-import { LINK } from "@/lib/protocolValues/misc";
 import type { AutomationEvent, RecordTold } from "@/api/automationEvents";
 import { stripCitationMarkers } from "@arden-hq/protocol/chat";
 import {
@@ -25,16 +24,13 @@ import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
 import { firstLine } from "@arden-hq/std/text";
 import { useSubscription } from "@/lib/react/useSubscription";
-import { DOCUMENT_VISIBILITY_STATE } from "@/lib/desktop/bridgeValues";
-import { AUTOMATION_EVENT_TYPE_2, RECORD_TOLD_STATUS } from "@/lib/protocolValues/events";
-import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
 
 const targets = new Map<string, () => void>();
 const MAX_TARGETS = 60;
 const ledger = noticeLedger();
 
 function ardenInFront(): boolean {
-  return document.visibilityState === DOCUMENT_VISIBILITY_STATE.visible && document.hasFocus();
+  return document.visibilityState === "visible" && document.hasFocus();
 }
 
 function notify(
@@ -73,39 +69,39 @@ function lookup() {
 function wording(event: RecordTold): { title: string; body: string } | undefined {
   const name = inlineLabel(event.title);
   switch (event.status) {
-    case RECORD_TOLD_STATUS.finished:
-    case RECORD_TOLD_STATUS.done:
-      if (event.automation.kind === LINK.automation)
+    case "finished":
+    case "done":
+      if (event.automation.kind === "automation")
         return { title: `${name || "An automation"} finished`, body: "Open to see what it did." };
-      if (event.task.kind === LINK.task) return { title: "Task done", body: name };
+      if (event.task.kind === "task") return { title: "Task done", body: name };
       return { title: name || "Arden replied", body: "Arden finished and replied." };
-    case RECORD_TOLD_STATUS.failed:
+    case "failed":
       return { title: `${name || "A run"} failed`, body: inlineLabel(firstLine(event.text)) };
-    case RECORD_TOLD_STATUS.blocked:
+    case "blocked":
       return { title: `${name || "A run"} is blocked`, body: inlineLabel(firstLine(event.text)) };
-    case RECORD_TOLD_STATUS.paused:
+    case "paused":
       return {
         title: `${name || "An automation"} paused`,
         body: inlineLabel(firstLine(event.text))
       };
-    case RECORD_TOLD_STATUS.posted:
+    case "posted":
       return { title: name, body: inlineLabel(event.text) };
-    case RECORD_TOLD_STATUS.cancelled:
-    case RECORD_TOLD_STATUS.silent:
-    case RECORD_TOLD_STATUS.waiting:
+    case "cancelled":
+    case "silent":
+    case "waiting":
       return undefined;
   }
 }
 
 function openRecorded(event: RecordTold): void {
-  if (event.task.kind === LINK.task) openTaskPeek(event.task.item_id);
-  else if (event.chat.kind === LINK.chat) void navigateToSession(event.chat.session_id);
-  else if (event.automation.kind === LINK.automation)
+  if (event.task.kind === "task") openTaskPeek(event.task.item_id);
+  else if (event.chat.kind === "chat") void navigateToSession(event.chat.session_id);
+  else if (event.automation.kind === "automation")
     void navigateToAutomationTarget(event.automation.automation_id, { run: "latest" });
 }
 
 function noteEvent(event: AutomationEvent): void {
-  if (event.type !== AUTOMATION_EVENT_TYPE_2.recordTold || event.replay) return;
+  if (event.type !== "record_told" || event.replay) return;
   const said = wording(event);
   if (said !== undefined)
     notify(noticeOfEvent(event), said.title, said.body, () => openRecorded(event));
@@ -128,12 +124,12 @@ async function openApprovalNotification(target: ApprovalTarget): Promise<void> {
       .inbox.view?.groups.flatMap((group) => group.items)
       .find(
         (candidate) =>
-          candidate.source === INBOX_ITEM_SOURCE.approval &&
+          candidate.source === "approval" &&
           candidate.session_id === target.session_id &&
           candidate.run_id === target.run_id &&
           candidate.tool_call_id === target.tool_call_id
       );
-    if (item?.source !== INBOX_ITEM_SOURCE.approval) {
+    if (item?.source !== "approval") {
       showNotice(
         { title: "Approval no longer waiting" },
         `approval-resolved:${target.run_id}:${target.tool_call_id}`
@@ -187,7 +183,7 @@ export function useNativeNotifications(): void {
           inlineLabel(rowTitle(item)),
           body,
           () => void openInboxItem(item),
-          item.source === INBOX_ITEM_SOURCE.approval
+          item.source === "approval"
             ? {
                 session_id: item.session_id,
                 run_id: item.run_id,

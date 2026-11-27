@@ -11,7 +11,6 @@ import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
-import { PROMISE_SETTLED_STATUS } from "@/lib/desktop/bridgeValues";
 
 interface PlanLimitsState {
   readonly report: PlanLimitsReport | null;
@@ -37,9 +36,9 @@ export function closeLowLimitNote(resetsAt: string): void {
 export async function refreshPlanLimits(): Promise<void> {
   const [report, settings] = await Promise.allSettled([getPlanLimitsApi(), getLimitSettingsApi()]);
   usePlanLimitsStore.setState((state) => ({
-    report: report.status === PROMISE_SETTLED_STATUS.fulfilled ? report.value : state.report,
-    reportFailed: report.status === PROMISE_SETTLED_STATUS.rejected,
-    settings: settings.status === PROMISE_SETTLED_STATUS.fulfilled ? settings.value : state.settings
+    report: report.status === "fulfilled" ? report.value : state.report,
+    reportFailed: report.status === "rejected",
+    settings: settings.status === "fulfilled" ? settings.value : state.settings
   }));
 }
 

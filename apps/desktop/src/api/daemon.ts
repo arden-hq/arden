@@ -6,8 +6,7 @@ import {
   daemonHeaders,
   daemonUrl,
   type DaemonAccessBridge,
-  type DaemonFetch,
-  DAEMON_ACCESS_STATUS
+  type DaemonFetch
 } from "@/api/daemonAccess";
 import { decodeJsonText } from "@/lib/data/jsonText";
 import { after } from "@/lib/dom/schedule";
@@ -79,7 +78,7 @@ function createDaemonClient({
     for (let attempt = 0; attempt < WRITE_ADMISSIONS; attempt++) {
       await admit(signal);
       current = await access();
-      if (current.status === DAEMON_ACCESS_STATUS.ready) return current;
+      if (current.status === "ready") return current;
     }
     return current;
   };
@@ -115,7 +114,7 @@ function createDaemonClient({
   ): Promise<DaemonResponse> => {
     signal?.throwIfAborted();
     const current = await admitted(method, signal);
-    if (current.status === DAEMON_ACCESS_STATUS.unavailable) return unavailable(current.message);
+    if (current.status === "unavailable") return unavailable(current.message);
     const url = daemonUrl(current.serverUrl, path);
     return withDeadline(
       { method, path, timeout, signal, restarting: unavailable(RESTARTING) },
@@ -143,7 +142,7 @@ function createDaemonClient({
 
   const fetchBinary = async (path: string): Promise<DaemonBinaryResponse> => {
     const current = await access();
-    if (current.status === DAEMON_ACCESS_STATUS.unavailable) return unavailable(current.message);
+    if (current.status === "unavailable") return unavailable(current.message);
     const url = daemonUrl(current.serverUrl, path);
     return withDeadline(
       { method: "GET", path, timeout: BINARY_TIMEOUT_MS, restarting: unavailable(RESTARTING) },

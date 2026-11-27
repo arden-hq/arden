@@ -8,15 +8,14 @@ export type LineEnd = {
   readonly place?: LineEndPlace | undefined;
 };
 
-const LINE_END_PLACE = { beside: "beside", over: "over" } as const;
-type LineEndPlace = (typeof LINE_END_PLACE)[keyof typeof LINE_END_PLACE];
+type LineEndPlace = "beside" | "over";
 
 export function endMarks(end: LineEnd | undefined): {
   readonly "data-end"?: EndKind;
   readonly "data-end-over"?: "";
 } {
   if (end === undefined) return {};
-  return end.place === LINE_END_PLACE.over
+  return end.place === "over"
     ? { "data-end": end.kind, "data-end-over": "" }
     : { "data-end": end.kind };
 }

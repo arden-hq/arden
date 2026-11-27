@@ -5,9 +5,9 @@ import { createElement, type HTMLAttributes, type ReactNode } from "react";
 import clsx from "clsx";
 import { LIST_ROW, type RowBinding } from "@/components/ui/ListRow";
 import { RowShortcut, type ShortcutKeys } from "@/components/ui/Kbd";
-import { RAIL_LANE } from "@/components/workspace/railLane";
 import { pressableRow } from "@/lib/dom/rowButton";
-import { ELEMENT_NAME, type ElementName } from "@/lib/dom/htmlTags";
+
+type ElementName = "button" | "div";
 
 const RAIL_ROW_LOOK = {
   update: "sidebar-update",
@@ -96,7 +96,7 @@ export function RailRow({
     children?: ReactNode;
   }): React.JSX.Element {
   const rowClassName = clsx(
-    kind === RAIL_ROW_KIND.nav && !editing ? "workspace-rail__nav-row" : "workspace-rail__session",
+    kind === "nav" && !editing ? "workspace-rail__nav-row" : "workspace-rail__session",
     LIST_ROW,
     "rail-track-row",
     editing && "workspace-rail__session--rename inline-edit-host",
@@ -111,7 +111,7 @@ export function RailRow({
         className={rowClassName}
         data-rail-density={density}
         data-rail-mark={mark !== undefined ? "" : undefined}
-        data-rail-dot={markData?.["data-lane"] === RAIL_LANE.dot ? "" : undefined}
+        data-rail-dot={markData?.["data-lane"] === "dot" ? "" : undefined}
       >
         {mark !== undefined && (
           <span className="workspace-rail__session-mark list-row__lead" aria-hidden {...markData}>
@@ -121,7 +121,7 @@ export function RailRow({
         {children}
       </div>
     );
-  const nav = kind === RAIL_ROW_KIND.nav;
+  const nav = kind === "nav";
   let title: ReactNode;
   if (nav) title = <span className="truncate">{label}</span>;
   else if (detail === undefined)
@@ -139,7 +139,7 @@ export function RailRow({
       ...bind,
       ...rest,
       ...(pressable ? pressableRow(rest.onKeyDown) : {}),
-      ...(as === ELEMENT_NAME.button ? { type: "button" } : {}),
+      ...(as === "button" ? { type: "button" } : {}),
       ...(active === undefined
         ? {}
         : {
@@ -150,7 +150,7 @@ export function RailRow({
       "data-rail-density": density,
       "data-rail-mark": mark !== undefined ? "" : undefined,
       "data-rail-muted": muted || undefined,
-      "data-rail-dot": markData?.["data-lane"] === RAIL_LANE.dot ? "" : undefined,
+      "data-rail-dot": markData?.["data-lane"] === "dot" ? "" : undefined,
       "data-rail-end": trailing !== undefined || shortcut !== undefined ? "" : undefined,
       className: rowClassName
     },
@@ -181,5 +181,4 @@ export function RailRow({
   );
 }
 
-const RAIL_ROW_KIND = { session: "session", nav: "nav" } as const;
-type RailRowKind = (typeof RAIL_ROW_KIND)[keyof typeof RAIL_ROW_KIND];
+type RailRowKind = "session" | "nav";

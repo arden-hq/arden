@@ -12,7 +12,6 @@ import { ChevronRight } from "@/components/icons";
 import { ChoiceCheck } from "@/components/ui/ChoiceCheck";
 import { ICON } from "@/lib/theme/icons";
 import { MenuShortcut } from "@/components/ui/Kbd";
-import { KEY } from "@/lib/dom/keys";
 import { LIST_ROW } from "@/components/ui/ListRow";
 import { Button } from "@/components/ui/Button";
 import { X } from "@/components/icons";
@@ -161,7 +160,7 @@ export function MenuRowWithClose({
         onKeyDown={(event) => {
           onKeyDown?.(event);
           if (event.defaultPrevented) return;
-          if (event.key !== KEY.delete && event.key !== KEY.backspace) return;
+          if (event.key !== "Delete" && event.key !== "Backspace") return;
           event.preventDefault();
           const row = event.currentTarget.parentElement;
           const next = row?.nextElementSibling ?? row?.previousElementSibling;

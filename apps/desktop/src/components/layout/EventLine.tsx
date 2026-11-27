@@ -2,8 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { PressTarget } from "@/components/ui/PressTarget";
 import "./event-line.css";
 
-const EVENT_TONE = { danger: "danger" } as const;
-type EventTone = (typeof EVENT_TONE)[keyof typeof EVENT_TONE];
+type EventTone = "danger";
 
 export function EventLine({
   lead,

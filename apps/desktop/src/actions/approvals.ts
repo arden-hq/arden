@@ -32,9 +32,7 @@ import {
   approvalFromRun,
   type ApprovalAddress
 } from "@/domain/approval/approvalSnapshot";
-import { DECISION_ROUTE_SOURCE_KIND } from "@/lib/protocolValues/chat";
 import { userErrorText } from "@/lib/format/userErrorText";
-import { INBOX_ITEM_SOURCE } from "@/lib/protocolValues/inbox";
 
 export const APPROVAL_DECISION = {
   approve: APPROVAL_ACTION_DECISION.approve,
@@ -45,23 +43,18 @@ export const APPROVAL_DECISION = {
 } as const;
 export type ApprovalDecision = (typeof APPROVAL_DECISION)[keyof typeof APPROVAL_DECISION];
 
-const STANDING_GRANT = {
-  none: "none",
-  default: "default",
-  everywhere: "everywhere"
-} as const;
-export type StandingGrant = (typeof STANDING_GRANT)[keyof typeof STANDING_GRANT];
+export type StandingGrant = "none" | "default" | "everywhere";
 
 export function standingGrantOf(decision: ApprovalDecision): StandingGrant {
   switch (decision) {
     case APPROVAL_DECISION.alwaysAllow:
-      return STANDING_GRANT.default;
+      return "default";
     case APPROVAL_DECISION.alwaysAllowEverywhere:
-      return STANDING_GRANT.everywhere;
+      return "everywhere";
     case APPROVAL_DECISION.approve:
     case APPROVAL_DECISION.reject:
     case APPROVAL_DECISION.allowForSpace:
-      return STANDING_GRANT.none;
+      return "none";
   }
 }
 
@@ -83,7 +76,7 @@ function runApprovalAt(
   for (const group of inbox?.groups ?? [])
     for (const item of group.items)
       if (
-        item.source === INBOX_ITEM_SOURCE.approval &&
+        item.source === "approval" &&
         item.run_id === address.runId &&
         item.tool_call_id === address.toolId
       )
@@ -102,10 +95,10 @@ function pendingDecisionAt(address: ApprovalAddress): ApprovalState | undefined 
 }
 
 function standingGrantInput(standing: StandingGrant): ProtocolStandingGrant {
-  if (standing === STANDING_GRANT.none) return { kind: PROTOCOL_STANDING_GRANT.once };
+  if (standing === "none") return { kind: PROTOCOL_STANDING_GRANT.once };
   return {
     kind: PROTOCOL_STANDING_GRANT.standing,
-    list: standing === STANDING_GRANT.everywhere ? GRANT_LIST.global : GRANT_LIST.cardDefault
+    list: standing === "everywhere" ? GRANT_LIST.global : GRANT_LIST.cardDefault
   };
 }
 
@@ -148,9 +141,8 @@ async function submitApprovalResolution(
     const offersStanding = (decision: ApprovalDecision) =>
       pending.actions.standing.some((option) => option.decision === decision);
     const disallowedStanding =
-      (resolution.standing === STANDING_GRANT.default &&
-        !offersStanding(APPROVAL_DECISION.alwaysAllow)) ||
-      (resolution.standing === STANDING_GRANT.everywhere &&
+      (resolution.standing === "default" && !offersStanding(APPROVAL_DECISION.alwaysAllow)) ||
+      (resolution.standing === "everywhere" &&
         !offersStanding(APPROVAL_DECISION.alwaysAllowEverywhere));
     const disallowedFolder =
       resolution.attachFolderToSpace && !offersStanding(APPROVAL_DECISION.allowForSpace);
@@ -159,8 +151,7 @@ async function submitApprovalResolution(
       resolution.alternative !== undefined &&
       pending.actions.alternative.kind !== APPROVAL_ALTERNATIVE.offered;
     const disallowedDeferredFeedback =
-      pending.source === DECISION_ROUTE_SOURCE_KIND.deferred &&
-      resolution.feedback.trim().length > 0;
+      pending.source === "deferred" && resolution.feedback.trim().length > 0;
     if (
       disallowedStanding ||
       disallowedFolder ||

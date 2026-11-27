@@ -5,7 +5,6 @@ import { SidebarPlaceSlot } from "@/components/workspace/SidebarPlaceSlot";
 import { WorkspaceRail, WorkspaceRailFooter } from "@/components/workspace/WorkspaceRail";
 import { useStore } from "@/stores";
 import { SpacesPlace, SpaceTile, useSpaces, type SpaceItem } from "@/features/sessions";
-import { WORKSPACE_PANEL } from "@/stores/workspace";
 import { SIDEBAR_DOCK_SIDE } from "@/stores/pref-types";
 
 export function AppSidebar({
@@ -27,8 +26,8 @@ export function AppSidebar({
 
 function SidebarBody() {
   const place = useStore((s) => s.workspace?.panel ?? null);
-  if (place === WORKSPACE_PANEL.automations) return <SidebarPlaceSlot label="Automations" />;
-  if (place === WORKSPACE_PANEL.memory) return <SidebarPlaceSlot label="Memory" />;
+  if (place === "automations") return <SidebarPlaceSlot label="Automations" />;
+  if (place === "memory") return <SidebarPlaceSlot label="Memory" />;
   return <SpacesPlace />;
 }
 

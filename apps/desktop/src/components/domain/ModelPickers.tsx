@@ -18,7 +18,7 @@ import { serverModelsRemote } from "@/stores/server-lists";
 import { pickModelName } from "@/components/domain/modelPickerOptions";
 import { CORNER } from "@/components/layout/corners";
 import { useAfterLayout } from "@/lib/react/observeLayout";
-import { type BlockEdge, PLACEMENT } from "@/lib/dom/placement";
+import { type BlockEdge } from "@/lib/dom/placement";
 
 const PICKER_POSITIONING = {
   sideOffset: 6,
@@ -63,7 +63,7 @@ function useHeldSide(popup: HTMLDivElement | null): BlockEdge | undefined {
   useAfterFrames(
     () => {
       const side = popup?.dataset.side;
-      if (popup && (side === PLACEMENT.top || side === PLACEMENT.bottom)) setHeld({ popup, side });
+      if (popup && (side === "top" || side === "bottom")) setHeld({ popup, side });
     },
     popup ? 2 : null,
     { restartOn: [popup] }
@@ -362,7 +362,7 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
       currentModel={currentModel}
       groups={groups}
       disabled={disabled}
-      anchored={side === MODEL_PICKER_PROPS_SIDE.bottom}
+      anchored={side === "bottom"}
       side="bottom"
       align="end"
       efforts={efforts}
@@ -371,7 +371,7 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
       onSelectModel={onSelectModel}
       portalContainer={portalContainer}
       trigger={
-        props.appearance === MODEL_PICKER_APPEARANCE.setup ? (
+        props.appearance === "setup" ? (
           <Combobox.Trigger
             {...SETUP_CHILD_ATTRIBUTES}
             data-appearance="row"
@@ -412,12 +412,10 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
   );
 }
 
-const MODEL_PICKER_APPEARANCE = { field: "field", setup: "setup" } as const;
-
 type ModelPickerLook =
-  | { appearance: typeof MODEL_PICKER_APPEARANCE.field }
+  | { appearance: "field" }
   | {
-      appearance: typeof MODEL_PICKER_APPEARANCE.setup;
+      appearance: "setup";
       renderTrigger: (text: { name: string; effort: string | null }) => ReactNode;
     };
 
@@ -434,5 +432,4 @@ type ModelPickerProps = ModelPickerLook & {
   onSelectEffort: (effort: string | null) => void;
 };
 
-const MODEL_PICKER_PROPS_SIDE = { bottom: "bottom" } as const;
-type ModelPickerPropsSide = (typeof MODEL_PICKER_PROPS_SIDE)[keyof typeof MODEL_PICKER_PROPS_SIDE];
+type ModelPickerPropsSide = "bottom";

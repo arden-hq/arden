@@ -1,6 +1,5 @@
 import { runApprovalConnection } from "@/domain/approval/approvalFields";
-import { RUN_QUESTION_STATUS } from "@/lib/protocolValues/runs";
-import type { ValueTable } from "@/lib/valueTable";
+import { RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs";
 import type { SpaceWorkPage } from "@arden-hq/protocol/spaces/work";
 import type { TaskProposal } from "@arden-hq/protocol/proposals";
 import { useShallow } from "zustand/react/shallow";
@@ -21,14 +20,6 @@ export type DockPage =
       readonly state: "offered" | "starting";
     }
   | { readonly kind: "replies"; readonly key: string; readonly messageId: string };
-
-export const DOCK_PAGE_KIND: ValueTable<DockPage["kind"]> = {
-  approval: "approval",
-  offer: "offer",
-  question: "question",
-  taskConnection: "task-connection",
-  replies: "replies"
-};
 
 const NO_OPEN: readonly DrawnQuestion[] = [];
 const NO_TASK_APPROVALS: readonly TaskRunApproval[] = [];

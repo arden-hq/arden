@@ -1,9 +1,7 @@
-import type { ValueTable } from "@/lib/valueTable";
 import type { ServerEvent } from "@arden-hq/protocol";
 import type { SessionRuntimeSnapshot } from "@arden-hq/protocol/chat";
 import { approvalFromSnapshot } from "@/domain/approval/approvalSnapshot";
 import type { ApprovalState, PendingConnection } from "@/stores/activity-types";
-import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 
 export type DecisionAddress =
   | {
@@ -18,11 +16,6 @@ export type DecisionAddress =
       readonly toolId: string;
       readonly connectionId: string;
     };
-
-export const DECISION_ADDRESS_KIND: ValueTable<DecisionAddress["kind"]> = {
-  approval: "approval",
-  connection: "connection"
-};
 
 export const DECISION_PHASE = { start: "start", answered: "answered", failed: "failed" } as const;
 export type DecisionPhase = (typeof DECISION_PHASE)[keyof typeof DECISION_PHASE];
@@ -60,12 +53,7 @@ export interface DecisionReceipt {
   readonly state: DecisionReceiptState;
 }
 
-export const DECISION_RECEIPT_STATE = {
-  answering: "answering",
-  answered: "answered",
-  reading: "reading"
-} as const;
-type DecisionReceiptState = (typeof DECISION_RECEIPT_STATE)[keyof typeof DECISION_RECEIPT_STATE];
+type DecisionReceiptState = "answering" | "answered" | "reading";
 
 export interface FreshAsks {
   readonly pendingApprovals: ApprovalState[];
@@ -109,13 +97,13 @@ export function connectionAddress(connection: {
 
 export function liveAskOf(event: ServerEvent): DecisionAddress | undefined {
   if ("replay" in event && event.replay) return undefined;
-  if (event.type === SERVER_EVENT_TYPE.approvalNeeded)
+  if (event.type === "approval_needed")
     return approvalAddress({
       runId: event.run_id ?? null,
       toolId: event.tool_id,
       askedAt: null
     });
-  if (event.type === SERVER_EVENT_TYPE.connectionNeeded)
+  if (event.type === "connection_needed")
     return connectionAddress({
       runId: event.run_id,
       toolId: event.tool_id,
@@ -125,13 +113,13 @@ export function liveAskOf(event: ServerEvent): DecisionAddress | undefined {
 }
 
 export function sameDecision(a: DecisionAddress, b: DecisionAddress): boolean {
-  if (a.kind === DECISION_ADDRESS_KIND.approval && b.kind === DECISION_ADDRESS_KIND.approval)
+  if (a.kind === "approval" && b.kind === "approval")
     return (
       a.runId === b.runId &&
       a.toolId === b.toolId &&
       (a.askedAt === null || b.askedAt === null || a.askedAt === b.askedAt)
     );
-  if (a.kind === DECISION_ADDRESS_KIND.connection && b.kind === DECISION_ADDRESS_KIND.connection)
+  if (a.kind === "connection" && b.kind === "connection")
     return a.runId === b.runId && a.toolId === b.toolId && a.connectionId === b.connectionId;
   return false;
 }
@@ -141,7 +129,7 @@ export function sameCall(a: DecisionAddress, b: DecisionAddress): boolean {
 }
 
 export function supersedes(receipt: DecisionReceipt, address: DecisionAddress): boolean {
-  return receipt.state === DECISION_RECEIPT_STATE.reading
+  return receipt.state === "reading"
     ? sameCall(receipt.address, address)
     : sameDecision(receipt.address, address);
 }
@@ -162,8 +150,7 @@ export function answeredHere(
   return (
     address !== undefined &&
     receipts.some(
-      (receipt) =>
-        receipt.state === DECISION_RECEIPT_STATE.answered && sameDecision(receipt.address, address)
+      (receipt) => receipt.state === "answered" && sameDecision(receipt.address, address)
     )
   );
 }
@@ -175,7 +162,7 @@ export function answering(
 ): DecisionReceipt | undefined {
   return receipts.find(
     (receipt) =>
-      receipt.state === DECISION_RECEIPT_STATE.answering &&
+      receipt.state === "answering" &&
       receipt.attempt === attempt &&
       sameDecision(receipt.address, address)
   );

@@ -25,13 +25,7 @@ interface BlurSwapProps {
   column?: boolean;
 }
 
-const BLUR_SWAP_PROPS_VARIANT = {
-  swap: "swap",
-  roll: "roll",
-  drift: "drift",
-  block: "block"
-} as const;
-type BlurSwapPropsVariant = (typeof BLUR_SWAP_PROPS_VARIANT)[keyof typeof BLUR_SWAP_PROPS_VARIANT];
+type BlurSwapPropsVariant = "swap" | "roll" | "drift" | "block";
 
 export function BlurSwap({
   swapKey,
@@ -43,7 +37,7 @@ export function BlurSwap({
   column = false
 }: BlurSwapProps): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig() ?? false;
-  if (variant === BLUR_SWAP_PROPS_VARIANT.block) {
+  if (variant === "block") {
     const columnMark = column ? "" : undefined;
     if (reducedMotion)
       return (
@@ -66,8 +60,8 @@ export function BlurSwap({
       </AnimatePresence>
     );
   }
-  const rolling = variant === BLUR_SWAP_PROPS_VARIANT.roll;
-  const drifting = variant === BLUR_SWAP_PROPS_VARIANT.drift;
+  const rolling = variant === "roll";
+  const drifting = variant === "drift";
   const blurPx = blur ?? (drifting ? BLUR.drift : BLUR.textSwap);
   const enterY = rolling ? "100%" : `${drifting ? DISTANCE.drift : TEXT_SWAP_ENTER.y}px`;
   const exitY = rolling ? "-100%" : `${drifting ? -DISTANCE.drift : TEXT_SWAP_EXIT.y}px`;
@@ -94,20 +88,18 @@ export function BlurSwap({
   );
 }
 
-const PACE = { quick: "quick", considered: "considered" } as const;
-type Pace = (typeof PACE)[keyof typeof PACE];
+type Pace = "quick" | "considered";
 
-const VARIANT = { swap: "swap", roll: "roll", drift: "drift" } as const;
-type Variant = (typeof VARIANT)[keyof typeof VARIANT];
+type Variant = "swap" | "roll" | "drift";
 
 function swapTransition(variant: Variant, pace: Pace): SwapTransition {
   switch (variant) {
-    case VARIANT.roll:
+    case "roll":
       return { duration: MOTION.sheet, ease: EASE_MOVE };
-    case VARIANT.drift:
+    case "drift":
       return DRIFT_TRANSITION;
-    case VARIANT.swap:
-      return pace === PACE.considered
+    case "swap":
+      return pace === "considered"
         ? { duration: MOTION.sheet, ease: EASE_MOVE }
         : TEXT_SWAP_TRANSITION;
   }

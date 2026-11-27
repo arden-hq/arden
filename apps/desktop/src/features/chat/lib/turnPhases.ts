@@ -1,5 +1,4 @@
-import type { ValueTable } from "@/lib/valueTable";
-import { type TranscriptDisplayMeta, TRANSCRIPT_PHASE_ROLE } from "@/stores/transcript-display";
+import { type TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { TurnMeta } from "@/stores/message-types";
 
 export interface TurnPhase {
@@ -36,30 +35,27 @@ export function buildTurnPhases(
   };
   let phase: MutablePhase = { key: turnId, ownerId, itemIds: [], entries: [] };
   const mutable: MutablePhase[] = [phase];
-  const lastId = itemIds.findLast((id) => rowOf(id)?.phaseRole !== TRANSCRIPT_PHASE_ROLE.card);
+  const lastId = itemIds.findLast((id) => rowOf(id)?.phaseRole !== "card");
   const outcomeId =
-    ended &&
-    !answered &&
-    lastId !== undefined &&
-    rowOf(lastId)?.phaseRole === TRANSCRIPT_PHASE_ROLE.report
+    ended && !answered && lastId !== undefined && rowOf(lastId)?.phaseRole === "report"
       ? lastId
       : undefined;
 
   for (const id of itemIds) {
     const role = rowOf(id)?.phaseRole ?? "message";
-    if (role === TRANSCRIPT_PHASE_ROLE.card) continue;
+    if (role === "card") continue;
     let phaseRole = role;
     if (id === outcomeId) phaseRole = "input";
-    else if (role === TRANSCRIPT_PHASE_ROLE.report) phaseRole = "work";
-    if (phaseRole === TRANSCRIPT_PHASE_ROLE.input) {
+    else if (role === "report") phaseRole = "work";
+    if (phaseRole === "input") {
       phase = { key: id, ownerId: id, itemIds: [], entries: [] };
       mutable.push(phase);
       continue;
     }
     phase.itemIds.push(id);
-    if (phaseRole === TRANSCRIPT_PHASE_ROLE.work) {
+    if (phaseRole === "work") {
       const previous = phase.entries.at(-1);
-      if (previous?.kind === TURN_PHASE_ENTRY_KIND.work) previous.ids.push(id);
+      if (previous?.kind === "work") previous.ids.push(id);
       else phase.entries.push({ kind: "work", ids: [id] });
       continue;
     }
@@ -70,30 +66,18 @@ export function buildTurnPhases(
     key: each.key,
     ownerId: each.ownerId,
     itemIds: each.itemIds,
-    workIds: each.entries.flatMap((entry) =>
-      entry.kind === TURN_PHASE_ENTRY_KIND.work ? entry.ids : []
-    ),
+    workIds: each.entries.flatMap((entry) => (entry.kind === "work" ? entry.ids : [])),
     entries: each.entries.map((entry, index) =>
-      entry.kind === TURN_PHASE_ENTRY_KIND.message
+      entry.kind === "message"
         ? entry
         : { ...entry, key: `${each.key}:work:${entry.ids[0] ?? index}` }
     )
   }));
 }
 
-export const TURN_PHASE_ENTRY_KIND: ValueTable<TurnPhaseEntry["kind"]> = {
-  message: "message",
-  work: "work"
-};
-
 type TurnQuestionsPlace =
   | { readonly kind: "after" }
   | { readonly kind: "stretch"; readonly index: number };
-
-export const TURN_QUESTIONS_PLACE_KIND: ValueTable<TurnQuestionsPlace["kind"]> = {
-  after: "after",
-  stretch: "stretch"
-};
 
 export function turnQuestionsPlace({
   done,

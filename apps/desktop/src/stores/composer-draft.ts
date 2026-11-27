@@ -5,7 +5,6 @@ import type { StoreApi } from "zustand";
 import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import type { Actions, State } from "@/stores/types";
 import type { UiMessageImage } from "@/stores/message-types";
-import { HISTORY_IMAGE_MEDIA_TYPE } from "@/lib/protocolValues/chat";
 
 export interface AttachedFile {
   readonly path: string;
@@ -13,13 +12,11 @@ export interface AttachedFile {
   readonly entry: AttachedFileEntry;
 }
 
-export const ATTACHED_FILE_ENTRY = { file: "file", directory: "directory" } as const;
-type AttachedFileEntry = (typeof ATTACHED_FILE_ENTRY)[keyof typeof ATTACHED_FILE_ENTRY];
+type AttachedFileEntry = "file" | "directory";
 
 export type ReplyQuotes = ReadonlyArray<ChatReplyContext>;
 
-export const COMPOSER_DRAFT_MODE = { message: "message", queueEdit: "queue-edit" } as const;
-type ComposerDraftMode = (typeof COMPOSER_DRAFT_MODE)[keyof typeof COMPOSER_DRAFT_MODE];
+type ComposerDraftMode = "message" | "queue-edit";
 export type DraftSettlement = (restore: boolean) => boolean;
 
 export interface ComposerDraft {
@@ -53,7 +50,7 @@ export function buttonDraftPatch(
 const NEW_CHAT_DRAFT_KEY = "new-chat";
 
 export const EMPTY_COMPOSER_DRAFT: ComposerDraft = Object.freeze({
-  mode: COMPOSER_DRAFT_MODE.message,
+  mode: "message",
   text: "",
   images: [] as UiMessageImage[],
   files: [],
@@ -138,8 +135,7 @@ function retained(
     .slice(0, DRAFTS_KEPT);
 }
 
-const IMAGES = { kept: "kept", dropped: "dropped" } as const;
-type Images = (typeof IMAGES)[keyof typeof IMAGES];
+type Images = "kept" | "dropped";
 
 function storedDrafts(
   composers: State["composers"],
@@ -147,9 +143,9 @@ function storedDrafts(
 ): Record<string, ComposerDraft> {
   const drafts: Record<string, ComposerDraft> = {};
   for (const [key, draft] of retained([...composers], Date.now())) {
-    const kept = images === IMAGES.kept ? draft : { ...draft, images: [] };
+    const kept = images === "kept" ? draft : { ...draft, images: [] };
     if (
-      kept.mode === COMPOSER_DRAFT_MODE.queueEdit ||
+      kept.mode === "queue-edit" ||
       kept.text.length > 0 ||
       kept.images.length > 0 ||
       kept.files.length > 0 ||
@@ -206,7 +202,7 @@ function decodeComposerDraft(value: unknown, now: number): ComposerDraft | undef
     const { path, name, entry } = file;
     return typeof path === "string" &&
       typeof name === "string" &&
-      (entry === ATTACHED_FILE_ENTRY.file || entry === ATTACHED_FILE_ENTRY.directory)
+      (entry === "file" || entry === "directory")
       ? [{ path, name, entry }]
       : [];
   });
@@ -215,19 +211,14 @@ function decodeComposerDraft(value: unknown, now: number): ComposerDraft | undef
     (image): UiMessageImage[] => {
       if (!isRecord(image)) return [];
       const { mediaType, data } = image;
-      return (mediaType === HISTORY_IMAGE_MEDIA_TYPE.imagePng ||
-        mediaType === HISTORY_IMAGE_MEDIA_TYPE.imageJpeg) &&
-        typeof data === "string"
+      return (mediaType === "image/png" || mediaType === "image/jpeg") && typeof data === "string"
         ? [{ mediaType, data }]
         : [];
     }
   );
   const answerText = value["answerText"];
   return {
-    mode:
-      value["mode"] === COMPOSER_DRAFT_MODE.queueEdit
-        ? COMPOSER_DRAFT_MODE.queueEdit
-        : COMPOSER_DRAFT_MODE.message,
+    mode: value["mode"] === "queue-edit" ? "queue-edit" : "message",
     text,
     images,
     files,
@@ -251,7 +242,7 @@ function reduceComposerDraft(
   };
   const nextComposers = new Map(composers);
   if (
-    next.mode === COMPOSER_DRAFT_MODE.message &&
+    next.mode === "message" &&
     next.text.length === 0 &&
     next.images.length === 0 &&
     next.files.length === 0 &&

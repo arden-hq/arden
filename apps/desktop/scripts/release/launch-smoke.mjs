@@ -5,7 +5,6 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { daemonReady } from "./update-smoke-plan.mjs";
 import { readJsonFileSync } from "../../../../tooling/json-edge.mjs";
-import { PLATFORM } from "../../../../tooling/node-values.mjs";
 
 const { errorText } = createRequire(import.meta.url)("../../electron/unknown.cjs");
 
@@ -35,7 +34,7 @@ async function waitFor(what, timeoutMs, probe) {
 }
 
 async function main() {
-  if (process.platform !== PLATFORM.darwin) throw new Error("The launch smoke runs on macOS only");
+  if (process.platform !== "darwin") throw new Error("The launch smoke runs on macOS only");
   if (!existsSync(built)) throw new Error(`No app at ${built}: run \`just package\` first`);
   if (existsSync(app) || existsSync(dataRoot) || appRunning())
     throw new Error(

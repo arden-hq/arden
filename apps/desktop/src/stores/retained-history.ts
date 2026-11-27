@@ -11,11 +11,8 @@ import {
 } from "@arden-hq/protocol/chat";
 import type { ToolResultEvent } from "@/stores/tool-result-event";
 import type { HistoryResponse } from "@/api/chat";
-import { HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
 
-export const RETAINED_HISTORY_MODE = { prepend: "prepend", append: "append" } as const;
-export type RetainedHistoryMode =
-  (typeof RETAINED_HISTORY_MODE)[keyof typeof RETAINED_HISTORY_MODE];
+export type RetainedHistoryMode = "prepend" | "append";
 
 export interface RetainedHistoryPage {
   readonly history: HistoryResponse;
@@ -118,7 +115,7 @@ export function rebaseRetainedHistoryResults({
   for (const message of messages) {
     if (message.role !== ROLE.assistant) continue;
     for (const call of message.tool_calls) {
-      if (call.execution === HISTORY_TOOL_CALL_EXECUTION.provider) continue;
+      if (call.execution === "provider") continue;
       const event = historyCallResultEvent({
         call,
         result: rows.get(call.id) ?? null,
@@ -128,7 +125,7 @@ export function rebaseRetainedHistoryResults({
     }
   }
   for (const event of liveResults) {
-    if (event.execution === HISTORY_TOOL_CALL_EXECUTION.provider) continue;
+    if (event.execution === "provider") continue;
     results.set(event.tool_call_id, fromEvent(event));
   }
   retained = {
@@ -147,8 +144,7 @@ export function rebaseRetainedHistoryResults({
             ...message,
             tool_calls: message.tool_calls.map((call) => {
               const result = results.get(call.id);
-              if (result === undefined || call.execution === HISTORY_TOOL_CALL_EXECUTION.provider)
-                return call;
+              if (result === undefined || call.execution === "provider") return call;
               return {
                 ...call,
                 result: { kind: TOOL_CALL_RESULT.shown, text: result.content },

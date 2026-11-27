@@ -8,13 +8,12 @@ import { Stack } from "@/components/layout/Layout";
 import { TEMPLATES, type AutomationPreset } from "@/features/automations/lib/templates";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { MenuHeading, MenuItem } from "@/components/ui/MenuItem";
-import { AUTOMATION_TRIGGER_TYPE } from "@/lib/protocolValues/automations";
 
 function cadenceForPayload(payload: AutomationPreset): string | undefined {
   const [trigger] = payload.triggers;
   if (trigger === undefined) return undefined;
   switch (trigger.type) {
-    case AUTOMATION_TRIGGER_TYPE.time:
+    case "time":
       switch (trigger.schedule.kind) {
         case TRIGGER_STATE.interval:
           return `every ${trigger.schedule.every}`;
@@ -24,11 +23,11 @@ function cadenceForPayload(payload: AutomationPreset): string | undefined {
         case TRIGGER_STATE.once:
           return "once";
       }
-    case AUTOMATION_TRIGGER_TYPE.event:
+    case "event":
       return AUTOMATION_EVENTS[trigger.event_type].name;
-    case AUTOMATION_TRIGGER_TYPE.idle:
+    case "idle":
       return AUTOMATION_ACTIVITY_TRIGGERS.idle.summary(trigger.idle_minutes);
-    case AUTOMATION_TRIGGER_TYPE.count:
+    case "count":
       return AUTOMATION_ACTIVITY_TRIGGERS.count.summary(trigger.every_n);
   }
 }

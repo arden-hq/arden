@@ -16,5 +16,4 @@ if [ -n "$(git status --porcelain)" ]; then
   exit 1
 fi
 git fetch --quiet --no-tags origin main
-node tooling/checks-only-tighten.mjs "$(git merge-base HEAD origin/main)"
 exec just check

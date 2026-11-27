@@ -33,7 +33,6 @@ import { toolResultProvider } from "@/features/chat/answer-ui/toolResults";
 import "@/features/chat/answer-ui/answer-ui.css";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { BLOCK_GUARD_KIND } from "@/lib/protocolValues/answer-ui-read";
 
 export default function AnswerBlock({
   body,
@@ -45,9 +44,9 @@ export default function AnswerBlock({
   const host = use(AnswerBlockHostContext);
   const streaming = !closed;
   const guard = useMemo(() => guardBlock(body), [body]);
-  const readable = guard.kind === BLOCK_GUARD_KIND.ok || streaming;
+  const readable = guard.kind === "ok" || streaming;
   const whole = useMemo(() => {
-    if (guard.kind !== BLOCK_GUARD_KIND.ok) return undefined;
+    if (guard.kind !== "ok") return undefined;
     return closed ? body : completeStatements(body, guard.statements);
   }, [guard, closed, body]);
   const [lastWhole, setLastWhole] = useState(whole ?? "");

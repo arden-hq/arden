@@ -1,19 +1,13 @@
 import { QUESTION_PART } from "@arden-hq/protocol/runs";
 import { resolutionOf } from "@/domain/run/runQuestion";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
-import { FOCUS_DECISION } from "@/lib/protocolValues/focus";
 import {
-  RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
   RUN_QUESTION_STATUS,
   RUN_QUESTION_TIMER_STATUS
-} from "@/lib/protocolValues/runs";
+} from "@arden-hq/protocol/runs";
 
-export const QUESTION_PIECE_KIND = {
-  answered: "answered",
-  cards: "cards"
-} as const;
-
-type QuestionPieceKind = (typeof QUESTION_PIECE_KIND)[keyof typeof QUESTION_PIECE_KIND];
+type QuestionPieceKind = "answered" | "cards";
 
 export type QuestionPiece = {
   readonly kind: QuestionPieceKind;
@@ -53,7 +47,7 @@ export function questionPieces(
     }
     if (question.status === RUN_QUESTION_STATUS.resolved || timerTook(question)) {
       const apart = continuedElsewhere(question);
-      if (last?.kind === QUESTION_PIECE_KIND.answered && joinable && !apart)
+      if (last?.kind === "answered" && joinable && !apart)
         pieces[pieces.length - 1] = { ...last, questions: [...last.questions, question] };
       else
         pieces.push({
@@ -64,7 +58,7 @@ export function questionPieces(
       joinable = !apart;
       continue;
     }
-    if (last?.kind === QUESTION_PIECE_KIND.cards)
+    if (last?.kind === "cards")
       pieces[pieces.length - 1] = { ...last, questions: [...last.questions, question] };
     else
       pieces.push({ kind: "cards", key: `cards:${question.question_id}`, questions: [question] });
@@ -78,7 +72,7 @@ export function continuedElsewhere(question: Question): boolean {
   return (
     question.focus_choice.kind === QUESTION_PART.present &&
     answer?.kind === RUN_QUESTION_ANSWER_KIND.choice &&
-    answer.choice_id === FOCUS_DECISION.openTarget
+    answer.choice_id === "open_target"
   );
 }
 

@@ -19,8 +19,7 @@ export function codeModeCallsFromToolResultData(data: unknown): ReadonlyArray<st
   return names;
 }
 
-const STATE = { running: "running", done: "done" } as const;
-type State = (typeof STATE)[keyof typeof STATE];
+type State = "running" | "done";
 
 export function codeModeCallSummary(
   calls: ReadonlyArray<string> | undefined,
@@ -40,7 +39,7 @@ export function codeModeCallSummary(
       noun === null
         ? `${verb}${count > 1 ? ` ×${count}` : ""}`
         : `${verb.split(" ")[0]} ${countOf(count, noun)}`;
-    return state === STATE.running ? runningVerb(done) : done;
+    return state === "running" ? runningVerb(done) : done;
   });
   const shown = phrases.slice(0, SUMMARY_KINDS);
   const more = phrases.length - shown.length;

@@ -13,9 +13,7 @@ import {
   type DecisionRead,
   type DecisionReceipt,
   type FreshAsks,
-  type FreshRead,
-  DECISION_RECEIPT_STATE,
-  DECISION_ADDRESS_KIND
+  type FreshRead
 } from "@/stores/decision-receipts";
 import { type ApprovalState, type PendingConnection } from "@/stores/activity-types";
 import { type State } from "@/stores/types";
@@ -88,8 +86,7 @@ export function reduceDecisionStarted(
   return {
     decisionReceipts: [
       ...state.decisionReceipts.filter(
-        (receipt) =>
-          receipt.state === DECISION_RECEIPT_STATE.answering || !supersedes(receipt, address)
+        (receipt) => receipt.state === "answering" || !supersedes(receipt, address)
       ),
       { address, sessionId: sessionId ?? sessionOf(state, address), attempt, state: "answering" }
     ]
@@ -156,12 +153,12 @@ export function reduceReadSettled(
   fresh: FreshRead | undefined
 ): RunLifecyclePatch {
   const reading = (receipt: DecisionReceipt) =>
-    receipt.state === DECISION_RECEIPT_STATE.reading && receipt.attempt === read;
+    receipt.state === "reading" && receipt.attempt === read;
   const calls = state.decisionReceipts.filter(reading).map((receipt) => receipt.address);
   const started = state.decisionReceipts.findIndex(reading);
   const olderRead = (receipt: DecisionReceipt, index: number) =>
     fresh !== undefined &&
-    receipt.state === DECISION_RECEIPT_STATE.reading &&
+    receipt.state === "reading" &&
     index < started &&
     calls.some((call) => sameCall(call, receipt.address));
   const done: RunLifecyclePatch = {
@@ -233,10 +230,10 @@ function withoutUnnamedAttempts(
   listed: DecisionAddress
 ): readonly DecisionReceipt[] {
   const named = (address: DecisionAddress) =>
-    address.kind === DECISION_ADDRESS_KIND.approval && address.askedAt !== null;
+    address.kind === "approval" && address.askedAt !== null;
   return receipts.filter(
     (receipt) =>
-      receipt.state !== DECISION_RECEIPT_STATE.answering ||
+      receipt.state !== "answering" ||
       !sameDecision(receipt.address, listed) ||
       (named(receipt.address) && named(listed))
   );
@@ -254,7 +251,7 @@ function placed<T>(
 
 function settled(state: State, receipt: DecisionReceipt): RunLifecyclePatch {
   const decisionReceipts = [...withoutReceipt(state.decisionReceipts, receipt.address), receipt];
-  return receipt.address.kind === DECISION_ADDRESS_KIND.approval
+  return receipt.address.kind === "approval"
     ? { ...withoutApproval(state, receipt.address), decisionReceipts }
     : { ...reduceConnectionResolved(state, receipt.address), decisionReceipts };
 }
@@ -265,7 +262,7 @@ function asksFor(approval: ApprovalState, address: DecisionAddress): boolean {
 }
 
 function sessionOf(state: State, address: DecisionAddress): string | null {
-  return address.kind === DECISION_ADDRESS_KIND.approval
+  return address.kind === "approval"
     ? (state.pendingApprovals.find((approval) => asksFor(approval, address))?.sessionId ?? null)
     : (state.pendingConnections.find((connection) =>
         sameDecision(connectionAddress(connection), address)

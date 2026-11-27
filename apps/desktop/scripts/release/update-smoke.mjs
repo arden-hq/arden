@@ -7,7 +7,6 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { readJsonFile } from "../../../../tooling/json-edge.mjs";
-import { PLATFORM } from "../../../../tooling/node-values.mjs";
 import {
   DOWNLOAD_STATE,
   VERSION_PARTS,
@@ -439,7 +438,7 @@ async function main(args) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  if (process.platform !== PLATFORM.darwin) {
+  if (process.platform !== "darwin") {
     console.error("The update smoke runs on macOS only");
     process.exit(1);
   }

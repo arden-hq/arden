@@ -3,11 +3,7 @@ const path = require("node:path");
 const { isRecord } = require("./unknown.cjs");
 const { isMissingFile } = require("./errno-values.cjs");
 const { parseJsonText } = require("./api-response.cjs");
-const {
-  CLIENT_IMPORT_FAILURE,
-  CLIENT_IMPORT_STATUS,
-  OAUTH_CLIENT_FIELDS
-} = require("./oauth-client-values.cjs");
+const OAUTH_CLIENT_FIELDS = Object.freeze(["clientId", "clientSecret"]);
 
 /** @param {unknown} value @returns {{ clientId: string, clientSecret: string }} */
 function decodeMcpOAuthClient(value) {
@@ -91,19 +87,19 @@ function withMcpOAuthClient(vault, bundled, appReference) {
  */
 async function importMcpOAuthClient({ chooseFile, retireConnection, save }) {
   const filename = await chooseFile();
-  if (filename === undefined) return { status: CLIENT_IMPORT_STATUS.cancelled };
+  if (filename === undefined) return { status: "cancelled" };
   let client;
   try {
     client = await readMcpOAuthClient(filename);
   } catch {
-    return { status: CLIENT_IMPORT_STATUS.failed, reason: CLIENT_IMPORT_FAILURE.invalidFile };
+    return { status: "failed", reason: "invalid_file" };
   }
   try {
-    if (!(await retireConnection())) return { status: CLIENT_IMPORT_STATUS.cancelled };
+    if (!(await retireConnection())) return { status: "cancelled" };
     await save(client);
-    return { status: CLIENT_IMPORT_STATUS.configured };
+    return { status: "configured" };
   } catch {
-    return { status: CLIENT_IMPORT_STATUS.failed, reason: CLIENT_IMPORT_FAILURE.storage };
+    return { status: "failed", reason: "storage" };
   }
 }
 

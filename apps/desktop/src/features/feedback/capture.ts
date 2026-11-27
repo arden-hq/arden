@@ -1,8 +1,7 @@
 import { framesPassed } from "@/lib/dom/schedule";
 import { sleep } from "@arden-hq/std/sleep";
-import { REGION_KIND, type Region } from "./model";
+import { type Region } from "./model";
 import type { AnnotationSide } from "@/components/layout/annotationPlacement";
-import { ANIMATION_PLAY_STATE } from "@/lib/desktop/bridgeValues";
 
 const SETTLE_LIMIT_MS = 600;
 
@@ -12,7 +11,7 @@ export async function settledScreen(): Promise<void> {
     .getAnimations()
     .filter(
       (animation) =>
-        animation.playState === ANIMATION_PLAY_STATE.running &&
+        animation.playState === "running" &&
         Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity)
     )
     .map((animation) =>
@@ -87,7 +86,7 @@ export function regionBetween(
   };
 }
 
-function pointSide(region: Extract<Region, { kind: typeof REGION_KIND.point }>): AnnotationSide {
+function pointSide(region: Extract<Region, { kind: "point" }>): AnnotationSide {
   const left = region.x > 0.62;
   const up = region.y > 0.6;
   if (left) return up ? "left-up" : "left";
@@ -101,8 +100,7 @@ function areaSide(region: Region, above: boolean): AnnotationSide {
 }
 
 export function placementOf(region: Region): { x: number; y: number; where: AnnotationSide } {
-  if (region.kind === REGION_KIND.point)
-    return { x: region.x, y: region.y, where: pointSide(region) };
+  if (region.kind === "point") return { x: region.x, y: region.y, where: pointSide(region) };
   const above = region.y > 0.3;
   return {
     x: region.x,
@@ -112,7 +110,7 @@ export function placementOf(region: Region): { x: number; y: number; where: Anno
 }
 
 export function moveRegion(region: Region, dx: number, dy: number): Region {
-  if (region.kind === REGION_KIND.point)
+  if (region.kind === "point")
     return { ...region, x: clamp(region.x + dx), y: clamp(region.y + dy) };
   return {
     ...region,
@@ -130,7 +128,7 @@ export function resizeRegion(
   dy: number,
   minimum: number
 ): Region {
-  if (region.kind === REGION_KIND.point) return region;
+  if (region.kind === "point") return region;
   const west = handle.endsWith("w");
   const north = handle.startsWith("n");
   const left = west ? clamp(region.x + dx, 0, region.x + region.width - minimum) : region.x;

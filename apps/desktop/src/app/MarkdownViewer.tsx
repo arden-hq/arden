@@ -1,5 +1,4 @@
 import { useViewStore } from "@/stores/view";
-import { MARKDOWN_VIEW } from "@/stores/peek-types";
 import { Stack } from "@/components/layout/Layout";
 import { MarkdownDocument } from "@/components/ui/MarkdownDocument";
 import { SystemSheet } from "@/components/ui/SystemSheet";
@@ -22,7 +21,7 @@ export function MarkdownViewer(): React.JSX.Element {
       closeLabel="Close Markdown viewer"
       headerAction={
         <>
-          {view?.kind === MARKDOWN_VIEW.file && (
+          {view?.kind === "file" && (
             <Button
               iconOnly
               onClick={() => void revealLocalPath(view.path)}
@@ -39,10 +38,10 @@ export function MarkdownViewer(): React.JSX.Element {
         <>
           <article className="mx-auto max-w-[var(--measure-document)]">
             <Stack gap="lg">
-              {view.kind === MARKDOWN_VIEW.skill && view.subtitle && (
+              {view.kind === "skill" && view.subtitle && (
                 <p className="text-xs font-mono text-muted">{view.subtitle}</p>
               )}
-              {view.kind === MARKDOWN_VIEW.file && <FileWhere path={view.path} />}
+              {view.kind === "file" && <FileWhere path={view.path} />}
               <MarkdownDocument content={view.content} />
             </Stack>
           </article>

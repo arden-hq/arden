@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useCallback, useRef, useState } from "react";
 import { hostContext, hostTheme } from "@/features/chat/lib/srcdoc";
@@ -18,15 +17,6 @@ export type FrameEvent =
   | { readonly kind: "ready" }
   | { readonly kind: "drawn" }
   | { readonly kind: "resized" };
-
-export const FRAME_EVENT_KIND: ValueTable<FrameEvent["kind"]> = {
-  ready: "ready",
-  prompt: "prompt",
-  error: "error",
-  openLink: "open-link",
-  drawn: "drawn",
-  resized: "resized"
-};
 
 const JSON_RPC_VERSION = "2.0";
 

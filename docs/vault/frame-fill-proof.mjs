@@ -4,7 +4,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseJson } from "../../tooling/json-edge.mjs"
-import { CDP_METHOD, CDP_TARGET_TYPE } from "../../tooling/cdp-values.mjs"
 
 const SHOP_HEADING_HEIGHT = 100;
 const CARD_FIELD_IN_PAGE = { x: 40, y: SHOP_HEADING_HEIGHT + 15 };
@@ -72,7 +71,7 @@ await send("Page.enable", {}, page);
 await send("Page.navigate", { url: `http://localhost:${shopPort}/` }, page);
 await sleep(1500);
 
-const frameEvent = events.find((e) => e.method === CDP_METHOD.attachedToTarget && e.params.targetInfo.type === CDP_TARGET_TYPE.iframe);
+const frameEvent = events.find((e) => e.method === "Target.attachedToTarget" && e.params.targetInfo.type === "iframe");
 const frame = frameEvent?.params.sessionId;
 const out = {};
 out.frameIsSeparateTarget = Boolean(frame);

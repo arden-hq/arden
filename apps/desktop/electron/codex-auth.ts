@@ -5,7 +5,6 @@ import {
   ChatGptLoginError,
   chatGptCredentials,
   startChatGptLogin,
-  type ChatGptLoginFailure,
   type ChatGptLoginStore,
   type ChatGptTokens,
   type PendingChatGptLogin
@@ -16,30 +15,16 @@ import { defineHandlers, ipcContract as ipc } from "./ipc-contract.cjs";
 import type { TrustPolicies } from "./ipc-contract-types.cjs";
 import { isRecord, parseJsonText } from "./unknown.cjs";
 
-export const STATUS_STATE = {
-  connected: "connected",
-  disconnected: "disconnected",
-  unavailable: "unavailable",
-  signingIn: "signing_in"
-} as const;
+type AuthIssue = "secure_storage" | "saved_credentials" | "sign_out";
 
-const AUTH_ISSUE = {
-  secureStorage: "secure_storage",
-  savedCredentials: "saved_credentials",
-  signOut: "sign_out"
-} as const;
-type AuthIssue = (typeof AUTH_ISSUE)[keyof typeof AUTH_ISSUE];
-
-const LOGIN_REASON = {
-  callbackPort: "callback_port",
-  denied: "denied",
-  tokenExchange: "token_exchange",
-  refreshRejected: "refresh_rejected",
-  timeout: "timeout",
-  cancelled: "cancelled",
-  unreadableStore: "unreadable_store"
-} as const satisfies Record<string, ChatGptLoginFailure>;
-type LoginReason = (typeof LOGIN_REASON)[keyof typeof LOGIN_REASON];
+type LoginReason =
+  | "callback_port"
+  | "denied"
+  | "token_exchange"
+  | "refresh_rejected"
+  | "timeout"
+  | "cancelled"
+  | "unreadable_store";
 
 const ISSUE_MESSAGES: Readonly<Record<AuthIssue, string>> = {
   secure_storage: "Secure credential storage is unavailable on this device.",
@@ -60,9 +45,9 @@ const LOGIN_MESSAGES: Readonly<Record<LoginReason, string>> = {
 const BROWSER_OPEN_MESSAGE = "The sign-in page could not be opened.";
 
 export type CodexStatus = Readonly<
-  | { state: typeof STATUS_STATE.unavailable; message: string; canReset?: true }
-  | { state: typeof STATUS_STATE.signingIn }
-  | { state: typeof STATUS_STATE.connected | typeof STATUS_STATE.disconnected; message?: string }
+  | { state: "unavailable"; message: string; canReset?: true }
+  | { state: "signing_in" }
+  | { state: "connected" | "disconnected"; message?: string }
 >;
 
 export interface CodexSafeStorage {
@@ -135,24 +120,24 @@ function createEncryptedStore(
     }
   };
   const read = async (): Promise<ChatGptTokens | undefined> => {
-    if (!encryptionAvailable()) throw new Error(AUTH_ISSUE.secureStorage);
+    if (!encryptionAvailable()) throw new Error("secure_storage");
     let encrypted: Buffer;
     try {
       encrypted = await fs.readFile(encryptedPath);
     } catch (error) {
       if (isMissingFile(error)) return undefined;
-      throw new Error(AUTH_ISSUE.savedCredentials, { cause: error });
+      throw new Error("saved_credentials", { cause: error });
     }
     try {
       const parsed = parseStoredTokens(parseJsonText(safeStorage.decryptString(encrypted)));
-      if (parsed === null) throw new Error(AUTH_ISSUE.savedCredentials);
+      if (parsed === null) throw new Error("saved_credentials");
       return parsed;
     } catch (error) {
-      throw new Error(AUTH_ISSUE.savedCredentials, { cause: error });
+      throw new Error("saved_credentials", { cause: error });
     }
   };
   const writeUnlocked = async (tokens: ChatGptTokens): Promise<void> => {
-    if (!encryptionAvailable()) throw new Error(AUTH_ISSUE.secureStorage);
+    if (!encryptionAvailable()) throw new Error("secure_storage");
     await fs.mkdir(path.dirname(encryptedPath), { recursive: true, mode: 0o700 });
     const payload = JSON.stringify({
       type: "oauth",
@@ -162,7 +147,7 @@ function createEncryptedStore(
       ...(tokens.accountId ? { accountId: tokens.accountId } : {})
     });
     const encrypted = safeStorage.encryptString(payload);
-    if (!Buffer.isBuffer(encrypted)) throw new Error(AUTH_ISSUE.secureStorage);
+    if (!Buffer.isBuffer(encrypted)) throw new Error("secure_storage");
     await writeAtomic(encryptedPath, encrypted);
   };
   return {
@@ -195,9 +180,8 @@ function withAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Pro
 }
 
 function issueOf(error: unknown): AuthIssue {
-  if (error instanceof Error && error.message === AUTH_ISSUE.secureStorage)
-    return AUTH_ISSUE.secureStorage;
-  return AUTH_ISSUE.savedCredentials;
+  if (error instanceof Error && error.message === "secure_storage") return "secure_storage";
+  return "saved_credentials";
 }
 
 export function createCodexAuth(options?: CodexAuthOptions): CodexAuth {
@@ -241,14 +225,14 @@ export function createCodexAuth(options?: CodexAuthOptions): CodexAuth {
   const snapshot = (): CodexStatus => {
     if (issue !== null) {
       return Object.freeze({
-        state: STATUS_STATE.unavailable,
+        state: "unavailable",
         message: ISSUE_MESSAGES[issue],
-        ...(issue !== AUTH_ISSUE.secureStorage ? { canReset: true as const } : {})
+        ...(issue !== "secure_storage" ? { canReset: true as const } : {})
       });
     }
-    if (pending !== null) return Object.freeze({ state: STATUS_STATE.signingIn });
+    if (pending !== null) return Object.freeze({ state: "signing_in" });
     return Object.freeze({
-      state: connected ? STATUS_STATE.connected : STATUS_STATE.disconnected
+      state: connected ? "connected" : "disconnected"
     });
   };
 
@@ -291,7 +275,7 @@ export function createCodexAuth(options?: CodexAuthOptions): CodexAuth {
         error instanceof ChatGptLoginError
           ? LOGIN_MESSAGES[error.reason]
           : LOGIN_MESSAGES.callback_port;
-      return Object.freeze({ state: STATUS_STATE.disconnected, message });
+      return Object.freeze({ state: "disconnected", message });
     }
     pending = login;
     notify();
@@ -302,13 +286,13 @@ export function createCodexAuth(options?: CodexAuthOptions): CodexAuth {
       await login.tokens.catch(() => undefined);
       if (pending === login) pending = null;
       notify();
-      return Object.freeze({ state: STATUS_STATE.disconnected, message: BROWSER_OPEN_MESSAGE });
+      return Object.freeze({ state: "disconnected", message: BROWSER_OPEN_MESSAGE });
     }
     try {
       const tokens = await login.tokens;
       if (generation !== authGeneration) {
         return Object.freeze({
-          state: STATUS_STATE.disconnected,
+          state: "disconnected",
           message: LOGIN_MESSAGES.cancelled
         });
       }
@@ -316,7 +300,7 @@ export function createCodexAuth(options?: CodexAuthOptions): CodexAuth {
       if (generation !== authGeneration) {
         await store.remove().catch(() => undefined);
         return Object.freeze({
-          state: STATUS_STATE.disconnected,
+          state: "disconnected",
           message: LOGIN_MESSAGES.cancelled
         });
       }
@@ -324,7 +308,7 @@ export function createCodexAuth(options?: CodexAuthOptions): CodexAuth {
       issue = null;
       if (pending === login) pending = null;
       notify();
-      return Object.freeze({ state: STATUS_STATE.connected });
+      return Object.freeze({ state: "connected" });
     } catch (error) {
       if (pending === login) pending = null;
       notify();
@@ -332,7 +316,7 @@ export function createCodexAuth(options?: CodexAuthOptions): CodexAuth {
         error instanceof ChatGptLoginError
           ? LOGIN_MESSAGES[error.reason]
           : LOGIN_MESSAGES.token_exchange;
-      return Object.freeze({ state: STATUS_STATE.disconnected, message });
+      return Object.freeze({ state: "disconnected", message });
     }
   };
 
@@ -373,7 +357,7 @@ export function createCodexAuth(options?: CodexAuthOptions): CodexAuth {
         ...(credential.accountId ? { accountId: credential.accountId } : {})
       });
     } catch (error) {
-      if (error instanceof ChatGptLoginError && error.reason === LOGIN_REASON.refreshRejected) {
+      if (error instanceof ChatGptLoginError && error.reason === "refresh_rejected") {
         authGeneration += 1;
         connected = false;
         issue = null;
@@ -392,7 +376,7 @@ export function createCodexAuth(options?: CodexAuthOptions): CodexAuth {
     try {
       await store.remove();
     } catch {
-      issue = AUTH_ISSUE.signOut;
+      issue = "sign_out";
     }
     notify();
     return snapshot();
@@ -434,7 +418,7 @@ export function registerCodexIpc({
       status: () => codexAuth.status(),
       signIn: async () => {
         const current = await codexAuth.signIn();
-        if (current.state === STATUS_STATE.connected) await credentialChanged();
+        if (current.state === "connected") await credentialChanged();
         return current;
       },
       signOut: async () => {

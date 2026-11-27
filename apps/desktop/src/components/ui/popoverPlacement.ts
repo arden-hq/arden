@@ -1,5 +1,5 @@
 import { flipsToOpposite } from "@/components/ui/flipSide";
-import { type InlineEdge, PLACEMENT } from "@/lib/dom/placement";
+import { type InlineEdge } from "@/lib/dom/placement";
 
 export type Viewport = { width: number; height: number };
 
@@ -35,7 +35,7 @@ export function placeAnchoredPopover(
     matchAnchorWidth?: boolean;
   } = {}
 ): PopoverPosition {
-  const desiredLeft = align === PLACEMENT.end ? rect.left + rect.width - width : rect.left;
+  const desiredLeft = align === "end" ? rect.left + rect.width - width : rect.left;
   const left = matchAnchorWidth
     ? rect.left
     : clamp(

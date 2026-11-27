@@ -1,20 +1,20 @@
 import { expect, test } from "bun:test";
 import { getState } from "@/stores";
-import { COMPOSER_DRAFT_MODE, draftFor, EMPTY_COMPOSER_DRAFT } from "@/stores/composer-draft";
+import { draftFor, EMPTY_COMPOSER_DRAFT } from "@/stores/composer-draft";
 
 test("an older rejection cannot restore text after a newer submission empties the composer", () => {
   const key = "composer-draft-replaced";
   const { patchComposerDraft, consumeComposerDraft } = getState();
   patchComposerDraft(key, { text: "Earlier reply" });
   const earlier = consumeComposerDraft(key, { text: "" });
-  patchComposerDraft(key, { text: "Edited message", mode: COMPOSER_DRAFT_MODE.queueEdit });
-  const later = consumeComposerDraft(key, { text: "", mode: COMPOSER_DRAFT_MODE.message });
+  patchComposerDraft(key, { text: "Edited message", mode: "queue-edit" });
+  const later = consumeComposerDraft(key, { text: "", mode: "message" });
   try {
     expect(earlier(true)).toBe(false);
     expect(draftFor(getState(), key)).toEqual(EMPTY_COMPOSER_DRAFT);
     expect(later(true)).toBe(true);
     expect(draftFor(getState(), key)).toMatchObject({
-      mode: COMPOSER_DRAFT_MODE.queueEdit,
+      mode: "queue-edit",
       text: "Edited message"
     });
   } finally {
@@ -26,12 +26,12 @@ test("clearing queued text to type a replacement keeps the edit intent", () => {
   const key = "composer-draft-queue-replacement";
   const { patchComposerDraft } = getState();
   try {
-    patchComposerDraft(key, { mode: COMPOSER_DRAFT_MODE.queueEdit, text: "Original message" });
+    patchComposerDraft(key, { mode: "queue-edit", text: "Original message" });
     patchComposerDraft(key, { text: "" });
-    expect(draftFor(getState(), key).mode).toBe(COMPOSER_DRAFT_MODE.queueEdit);
+    expect(draftFor(getState(), key).mode).toBe("queue-edit");
     patchComposerDraft(key, { text: "Replacement message" });
     expect(draftFor(getState(), key)).toMatchObject({
-      mode: COMPOSER_DRAFT_MODE.queueEdit,
+      mode: "queue-edit",
       text: "Replacement message"
     });
   } finally {

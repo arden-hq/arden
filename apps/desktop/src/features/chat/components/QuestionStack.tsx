@@ -2,7 +2,7 @@ import { Fragment, useCallback, type ReactNode } from "react";
 import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
 import { AskStack } from "@/components/ui/AskShell";
 import { continuityRecordKey } from "@/components/domain/askAnswers";
-import { questionPieces, QUESTION_PIECE_KIND } from "@/domain/run/answeredStretches";
+import { questionPieces } from "@/domain/run/answeredStretches";
 import { NewLineFor } from "./CommunicationRow";
 import { AnsweredFold } from "./AnsweredFold";
 import {
@@ -51,13 +51,11 @@ export function QuestionTimeline({
       className="ask-timeline"
       {...(mark === null ? {} : chatGroupAttributes(mark))}
       data-group-break={
-        pieces[0]?.kind === QUESTION_PIECE_KIND.answered || sameChatGroup(after, mark)
-          ? undefined
-          : ""
+        pieces[0]?.kind === "answered" || sameChatGroup(after, mark) ? undefined : ""
       }
     >
       {pieces.map((piece) => {
-        if (piece.kind === QUESTION_PIECE_KIND.cards)
+        if (piece.kind === "cards")
           return (
             <QuestionStack key={piece.key} questions={piece.questions} continuity={continuity}>
               {children}

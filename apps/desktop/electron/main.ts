@@ -81,7 +81,7 @@ import { createServiceLifecycle } from "./service-lifecycle.cjs";
 import { createSiteSecrets } from "./site-secrets.cjs";
 import { createStartupFailure } from "./startup-failure.cjs";
 import { resolvePermissionOwner } from "./system-permission-targets.cjs";
-import { isOwnerAvailable } from "./system-permission-values.cjs";
+import { isOwnerAvailable } from "./system-permission-targets.cjs";
 import { createSystemPermissions } from "./system-permissions.ts";
 import { errorMessage } from "./unknown.cjs";
 import { createUserTerminalRegistry, type TerminalEvent } from "./user-terminal.cjs";

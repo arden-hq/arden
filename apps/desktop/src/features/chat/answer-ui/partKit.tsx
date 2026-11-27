@@ -27,14 +27,12 @@ import Airplane01Icon from "@hugeicons/core-free-icons/Airplane01Icon";
 import CreditCardIcon from "@hugeicons/core-free-icons/CreditCardIcon";
 import StarIcon from "@hugeicons/core-free-icons/StarIcon";
 import FileValidationIcon from "@hugeicons/core-free-icons/FileValidationIcon";
-import { FORMAT } from "@/lib/protocolValues/answer-ui-format";
 
 export function Figure({ value, format }: { value: unknown; format: Format }): ReactNode {
   const streaming = useIsStreaming();
   const loading = useIsQueryLoading();
-  if (format !== FORMAT.text && loading) return <>—</>;
-  if (format === FORMAT.text || !Number.isFinite(asNumber(value)))
-    return <>{String(value ?? "")}</>;
+  if (format !== "text" && loading) return <>—</>;
+  if (format === "text" || !Number.isFinite(asNumber(value))) return <>{String(value ?? "")}</>;
   if (streaming) return <>—</>;
   return <span className="tabular-nums">{formatFigure(value, format)}</span>;
 }
@@ -84,7 +82,7 @@ export function BlockStack({
   readonly renderNode: ComponentRenderProps["renderNode"];
 }): React.JSX.Element {
   const layout = stackAttributes({
-    row: direction === BLOCK_STACK_DIRECTION.row,
+    row: direction === "row",
     gap: ({ s: "sm", m: "md", l: "lg" } as const)[gap]
   });
   const keys = elementKeys(nodes);
@@ -103,7 +101,7 @@ export function BlockStack({
         key={group.key}
         className="au-controls surface-panel"
         data-surface-level="2"
-        data-row={direction === BLOCK_STACK_DIRECTION.row || undefined}
+        data-row={direction === "row" || undefined}
       >
         {renderNode(group.nodes)}
       </div>
@@ -122,8 +120,7 @@ export function BlockStack({
   );
 }
 
-const BLOCK_STACK_DIRECTION = { column: "column", row: "row" } as const;
-type BlockStackDirection = (typeof BLOCK_STACK_DIRECTION)[keyof typeof BLOCK_STACK_DIRECTION];
+type BlockStackDirection = "column" | "row";
 
 export function Choice({
   name,

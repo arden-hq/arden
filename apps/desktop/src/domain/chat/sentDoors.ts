@@ -1,7 +1,7 @@
 import { isRecord } from "@arden-hq/std/json";
 import { toolDataOf, type ToolResult } from "@/stores/tool-result-event";
 import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_RESULT } from "@/lib/protocolValues/tools";
+import { TOOL_DISPLAY_RESULT } from "@arden-hq/protocol/tools";
 
 export interface ChatSent {
   readonly sessionRef: string;

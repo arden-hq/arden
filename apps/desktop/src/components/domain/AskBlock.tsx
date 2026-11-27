@@ -38,9 +38,8 @@ import { InlineError } from "@/components/ui/InlineError";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
 import { ChoiceRows } from "@/components/domain/AskChoiceRows";
 import { continuationStatus } from "@/components/domain/askContinuation";
-import { OTHER_ROW_KIND, type OtherRow } from "@/components/domain/askChoiceModel";
-import { KEY } from "@/lib/dom/keys";
-import { RUN_QUESTION_STATUS, RUN_QUESTION_TIMER_STATUS } from "@/lib/protocolValues/runs";
+import { type OtherRow } from "@/components/domain/askChoiceModel";
+import { RUN_QUESTION_STATUS, RUN_QUESTION_TIMER_STATUS } from "@arden-hq/protocol/runs";
 
 const SKIP_LABEL = "Skip";
 const OTHER_TARGET = "other";
@@ -248,7 +247,7 @@ export function AskBlock({
       autoFocus
       onChange={(event) => setQuestionDraft(question.question_id, event.target.value)}
       onKeyDown={(event) => {
-        if (event.key !== KEY.escape || onCancel === null) return;
+        if (event.key !== "Escape" || onCancel === null) return;
         event.preventDefault();
         onCancel();
       }}
@@ -300,7 +299,7 @@ export function AskBlock({
         disabled={!freeEnabled}
         onChange={(event) => setQuestionDraft(question.question_id, event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== KEY.escape) return;
+          if (event.key !== "Escape") return;
           event.preventDefault();
           event.currentTarget.blur();
         }}
@@ -322,8 +321,8 @@ export function AskBlock({
   let other: OtherRow = null;
   if (writes)
     other = inlineOther
-      ? { kind: OTHER_ROW_KIND.field, filled: draft.trim() !== "", field: otherField }
-      : { kind: OTHER_ROW_KIND.button, open: answering, onOpen: writeAnswer };
+      ? { kind: "field", filled: draft.trim() !== "", field: otherField }
+      : { kind: "button", open: answering, onOpen: writeAnswer };
   const choiceCount = choices.length;
   const digitTarget = (event: KeyboardEvent): string | typeof OTHER_TARGET | undefined => {
     const n = Number(event.key);
@@ -335,7 +334,7 @@ export function AskBlock({
     const target = digitTarget(event);
     if (target === undefined) return;
     if (target === OTHER_TARGET) {
-      if (other?.kind === OTHER_ROW_KIND.field) otherInput.current?.focus();
+      if (other?.kind === "field") otherInput.current?.focus();
       else writeAnswer();
     } else if (multiple) togglePick(target);
     else void submit({ kind: "choice", choice_id: target });

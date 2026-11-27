@@ -8,8 +8,7 @@ import { formatCallTarget } from "@/stores/tool-call-target";
 import {
   ACTIVITY_ITEM_PRESENTATION,
   type ActivityItem,
-  type ActivityItemPatch,
-  SEMANTIC_KIND
+  type ActivityItemPatch
 } from "@/stores/activity-types";
 import type { ActivityMessage, TodoListState, UiMessage } from "@/stores/message-types";
 import { activityItemOf } from "@/stores/activity-item";
@@ -26,8 +25,7 @@ import { isRecord } from "@arden-hq/std/json";
 import { toolDisplay } from "@/domain/tool-display";
 import { turnMeta } from "@/stores/turn-meta";
 import { activityRow, assistantRow, errorRow } from "@/stores/ui-message";
-import { TOOL_DISPLAY_TRAIL } from "@/lib/protocolValues/tools";
-import { TODO_STATUS } from "@/lib/protocolValues/sessions";
+import { TOOL_DISPLAY_TRAIL } from "@arden-hq/protocol/tools";
 
 export function turnErrorRow(
   turnId: string,
@@ -113,12 +111,7 @@ export function normalizeTodoItems(rawItems: unknown): TodoListState["items"] {
     if (!isRecord(item)) return [];
     const { content, status } = item;
     if (typeof content !== "string" || content.trim().length === 0) return [];
-    if (
-      status !== TODO_STATUS.pending &&
-      status !== TODO_STATUS.inProgress &&
-      status !== TODO_STATUS.completed
-    )
-      return [];
+    if (status !== "pending" && status !== "in_progress" && status !== "completed") return [];
     return [{ content, status }];
   });
 }
@@ -149,35 +142,29 @@ function setActiveAssistantMessageId(
   context.update({ ...context.state, activeAssistantMessageId });
 }
 
-export const ASSISTANT_UPSERT_MODE = {
-  start: "start",
-  delta: "delta",
-  replace: "replace"
-} as const;
-
 type AssistantUpsertContent =
-  | { readonly mode: typeof ASSISTANT_UPSERT_MODE.start }
-  | { readonly mode: typeof ASSISTANT_UPSERT_MODE.delta; readonly delta: string }
-  | { readonly mode: typeof ASSISTANT_UPSERT_MODE.replace; readonly content: string };
+  | { readonly mode: "start" }
+  | { readonly mode: "delta"; readonly delta: string }
+  | { readonly mode: "replace"; readonly content: string };
 
 function assistantIncomingText(input: AssistantUpsertContent): string {
   switch (input.mode) {
-    case ASSISTANT_UPSERT_MODE.start:
+    case "start":
       return "";
-    case ASSISTANT_UPSERT_MODE.delta:
+    case "delta":
       return input.delta;
-    case ASSISTANT_UPSERT_MODE.replace:
+    case "replace":
       return input.content;
   }
 }
 
 function assistantNextContent(existing: string, input: AssistantUpsertContent): string {
   switch (input.mode) {
-    case ASSISTANT_UPSERT_MODE.start:
+    case "start":
       return existing;
-    case ASSISTANT_UPSERT_MODE.delta:
+    case "delta":
       return existing + input.delta;
-    case ASSISTANT_UPSERT_MODE.replace:
+    case "replace":
       return input.content;
   }
 }
@@ -197,24 +184,23 @@ export function upsertAssistantMessage(
   const incomingText = assistantIncomingText(input);
   if (existing?.role === UI_ROLE.assistant) {
     if (
-      input.mode !== ASSISTANT_UPSERT_MODE.start &&
+      input.mode !== "start" &&
       existing.content.trim().length === 0 &&
       incomingText.trim().length > 0
     ) {
       endActivity(state);
     }
     const nextContent = assistantNextContent(existing.content, input);
-    const reopenTurn =
-      input.mode !== ASSISTANT_UPSERT_MODE.replace && existing.turn?.endedAt != null;
+    const reopenTurn = input.mode !== "replace" && existing.turn?.endedAt != null;
     if (
-      input.mode === ASSISTANT_UPSERT_MODE.delta ||
+      input.mode === "delta" ||
       existing.content !== nextContent ||
       !existing.sourceMessageId ||
       (!existing.turnId && state.currentTurnId) ||
       reopenTurn
     ) {
       state.mutateMessage(id, {
-        ...(input.mode === ASSISTANT_UPSERT_MODE.start ? {} : { content: nextContent }),
+        ...(input.mode === "start" ? {} : { content: nextContent }),
         ...(reopenTurn && existing.turn
           ? { turn: { ...existing.turn, endedAt: null, durationMs: null } }
           : {}),
@@ -224,8 +210,8 @@ export function upsertAssistantMessage(
     }
     return;
   }
-  if (input.mode === ASSISTANT_UPSERT_MODE.replace && input.content.length === 0) return;
-  if (input.mode !== ASSISTANT_UPSERT_MODE.start) endActivity(state);
+  if (input.mode === "replace" && input.content.length === 0) return;
+  if (input.mode !== "start") endActivity(state);
   state.appendMessage(
     assistantRow({
       id,
@@ -337,7 +323,7 @@ function activityPatchFromItem(item: ActivityItem): ActivityItemPatch {
   return {
     ...activityFieldsFromItem(item),
     semanticKind: item.semanticKind,
-    childAgent: item.semanticKind === SEMANTIC_KIND.agent ? item.childAgent : null,
+    childAgent: item.semanticKind === "agent" ? item.childAgent : null,
     sourceRefs: item.sourceRefs
   };
 }
@@ -443,13 +429,12 @@ export function takePendingResultPatch(
   return pendingPatch;
 }
 
-const LABEL = { called: "Called", stopped: "Stopped" } as const;
-type Label = (typeof LABEL)[keyof typeof LABEL];
+type Label = "Called" | "Stopped";
 
 export function endActivity(
   s: TranscriptProjectionTarget,
   label: Label = "Called",
-  interrupted: boolean = label === LABEL.stopped
+  interrupted: boolean = label === "Stopped"
 ): void {
   if (s.activeActivityId) {
     s.finalizeActivity(s.activeActivityId, label, interrupted);

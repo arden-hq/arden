@@ -8,7 +8,6 @@ import { mcpBridge } from "@/lib/desktop/bridge";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import {
-  MCP_CLIENT_APP,
   type McpClientApp,
   type McpClientImportReceipt,
   mcpClientImportError,
@@ -17,9 +16,6 @@ import {
 import { useMutationState } from "@/hooks/useMutationState";
 import { CardBlock, Section, Stack } from "@/components/layout/Layout";
 import { SettingsError, SettingsSettingRow } from "../SettingsPage";
-import { MCP_PRESET_ID, MCP_PRESET_O_AUTH_TYPE } from "@/lib/protocolValues/mcp";
-import { MCP_CLIENT_SOURCE } from "@/lib/desktop/bridgeValues";
-import { CLIENT_IMPORT_RECEIPT_STATUS } from "@/features/settings/lib/googleSetup";
 
 export function McpClientSetup({
   preset,
@@ -36,8 +32,7 @@ export function McpClientSetup({
 }): JSX.Element {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [copied, copy] = useCopy();
-  const appId: McpClientApp =
-    preset.id === MCP_PRESET_ID.github ? MCP_CLIENT_APP.github : MCP_CLIENT_APP.slack;
+  const appId: McpClientApp = preset.id === "github" ? "github" : "slack";
   const title = preset.title;
   const read = useCachedRead(`${title} app`, () => mcpBridge().clientState(appId));
   const source = read.value?.source;
@@ -58,10 +53,10 @@ export function McpClientSetup({
   const importClient = (): void => {
     void run(async () => {
       const receipt: McpClientImportReceipt = await mcpBridge().importClient(appId);
-      if (receipt.status === CLIENT_IMPORT_RECEIPT_STATUS.failed) {
+      if (receipt.status === "failed") {
         throw new Error(mcpClientImportError(receipt.reason, title));
       }
-      if (receipt.status === CLIENT_IMPORT_RECEIPT_STATUS.cancelled) return;
+      if (receipt.status === "cancelled") return;
       await read.refresh();
       await onChanged();
       await connect();
@@ -69,7 +64,7 @@ export function McpClientSetup({
   };
   const copyManifest = (): void => {
     void run(async () => {
-      if (preset.auth.type !== MCP_PRESET_O_AUTH_TYPE.oauth) return;
+      if (preset.auth.type !== "oauth") return;
       const written = await copy(
         JSON.stringify(
           {
@@ -117,7 +112,7 @@ export function McpClientSetup({
           size="sm"
           disabled={busy || source === undefined}
           onClick={() => {
-            if (source === MCP_CLIENT_SOURCE.missing) {
+            if (source === "missing") {
               setAdvancedOpen(true);
               return;
             }
@@ -138,12 +133,11 @@ export function McpClientSetup({
             detail={appDetail(source, title)}
             control={
               <Stack row>
-                {hasAccount &&
-                  (source === MCP_CLIENT_SOURCE.arden || source === MCP_CLIENT_SOURCE.custom) && (
-                    <Button size="sm" disabled={busy} onClick={() => void run(connect)}>
-                      Sign in again
-                    </Button>
-                  )}
+                {hasAccount && (source === "arden" || source === "custom") && (
+                  <Button size="sm" disabled={busy} onClick={() => void run(connect)}>
+                    Sign in again
+                  </Button>
+                )}
                 <Button size="sm" disabled={busy || source === undefined} onClick={importClient}>
                   {busy ? "Setting up…" : appAction(source)}
                 </Button>
@@ -152,15 +146,13 @@ export function McpClientSetup({
           />
           <CardBlock>
             <p>
-              {appId === MCP_CLIENT_APP.github
+              {appId === "github"
                 ? "Create a GitHub App with read access to Contents, Issues, Pull requests, Actions, Checks and Commit statuses. Disable webhooks, add this callback URL, then install it on the repositories Arden should read."
                 : "Create an app from this manifest, or paste it over the app you already made. Slack will not install an app that has no bot user."}
             </p>
-            {appId === MCP_CLIENT_APP.github && (
-              <pre className="overflow-x-auto">{mcpOAuthRedirectUri}</pre>
-            )}
+            {appId === "github" && <pre className="overflow-x-auto">{mcpOAuthRedirectUri}</pre>}
             <Stack row>
-              {appId === MCP_CLIENT_APP.slack && (
+              {appId === "slack" && (
                 <Button size="sm" variant="quiet" disabled={busy} onClick={copyManifest}>
                   {copied ? "Copied" : "Copy app manifest"}
                 </Button>
@@ -172,7 +164,7 @@ export function McpClientSetup({
                 onClick={() =>
                   void run(() =>
                     openAuthorization(
-                      appId === MCP_CLIENT_APP.github
+                      appId === "github"
                         ? "https://github.com/settings/apps"
                         : "https://api.slack.com/apps"
                     )
@@ -183,7 +175,7 @@ export function McpClientSetup({
               </Button>
             </Stack>
             <p>
-              {appId === MCP_CLIENT_APP.github
+              {appId === "github"
                 ? "Copy the Client ID from General and create a Client Secret under Credentials."
                 : "Copy the Client ID and Client Secret from Basic Information."}{" "}
               Save them in a JSON file:
@@ -200,19 +192,19 @@ export function McpClientSetup({
   );
 }
 
-type Source = (typeof MCP_CLIENT_SOURCE)[keyof typeof MCP_CLIENT_SOURCE];
+type Source = "arden" | "custom" | "missing";
 
 function signInAction(source: Source | undefined): string {
-  return source === MCP_CLIENT_SOURCE.missing ? "Set up app" : "Sign in";
+  return source === "missing" ? "Set up app" : "Sign in";
 }
 
 function appTitle(source: Source | undefined, title: string): string {
   switch (source) {
-    case MCP_CLIENT_SOURCE.custom:
+    case "custom":
       return `Your ${title} app`;
-    case MCP_CLIENT_SOURCE.arden:
+    case "arden":
       return `Arden’s ${title} app`;
-    case MCP_CLIENT_SOURCE.missing:
+    case "missing":
     case undefined:
       return `${title} app`;
   }
@@ -221,14 +213,14 @@ function appDetail(source: Source | undefined, title: string): string | undefine
   switch (source) {
     case undefined:
       return "Checking app credentials…";
-    case MCP_CLIENT_SOURCE.missing:
+    case "missing":
       return `This version of Arden is missing its ${title} connection. Update Arden and try again.`;
-    case MCP_CLIENT_SOURCE.custom:
+    case "custom":
       return "Credentials saved";
-    case MCP_CLIENT_SOURCE.arden:
+    case "arden":
       return undefined;
   }
 }
 function appAction(source: Source | undefined): string {
-  return source === MCP_CLIENT_SOURCE.custom ? "Replace app" : "Use your own app";
+  return source === "custom" ? "Replace app" : "Use your own app";
 }

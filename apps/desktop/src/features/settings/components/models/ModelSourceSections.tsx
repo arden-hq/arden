@@ -8,7 +8,6 @@ import { SearchModelSection } from "@/features/settings/components/models/Search
 import { useEmbeddingStatus, useLocalModels, useModelEndpoints } from "@/hooks/useModelReads";
 import { settingsErrorMessage } from "@/features/settings/lib/settingsLoadState";
 import { useMutationState } from "@/hooks/useMutationState";
-import { LOCAL_MODEL_INSTALL_STATE } from "@/lib/protocolValues/local-models";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 export function ModelSourceSections(): React.JSX.Element {
@@ -21,7 +20,7 @@ export function ModelSourceSections(): React.JSX.Element {
   const installed =
     local.state.kind === LOAD_PHASE.ready
       ? local.state.value.models
-          .filter((model) => model.install.state === LOCAL_MODEL_INSTALL_STATE.installed)
+          .filter((model) => model.install.state === "installed")
           .map((model) => model.id)
           .join(" ")
       : "";

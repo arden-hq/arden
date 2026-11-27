@@ -15,17 +15,7 @@ import {
   type SessionSyncResumeMode,
   type SessionSyncState,
   type SessionSyncTransition,
-  type SessionSyncTransportFailure,
-  SESSION_SYNC_INPUT_TYPE,
-  SESSION_SYNC_STATE_PHASE,
-  SESSION_SYNC_RESUME_MODE,
-  PENDING_STREAM_ITEM_KIND,
-  SESSION_PROJECTION_KIND,
-  SESSION_PROJECTION_RESULT_KIND,
-  SESSION_RUN_TRANSITION_KIND,
-  SESSION_RUN_STATE_KIND,
-  SESSION_SYNC_OVERFLOW_SOURCE,
-  SESSION_SYNC_TRANSPORT_FAILURE_KIND
+  type SessionSyncTransportFailure
 } from "@/session-sync/stateMachineTypes";
 import {
   MAX_ACTIVE_PROJECTION_RESUME_DELAY_MS,
@@ -59,18 +49,18 @@ export function createSessionSyncReducer<Content, Event>({
     if (input.sessionId !== state.sessionId) return unchanged(state);
 
     switch (input.type) {
-      case SESSION_SYNC_INPUT_TYPE.observerAcquired:
+      case "observer_acquired":
         return acquireObserver(state, input.initialMode);
-      case SESSION_SYNC_INPUT_TYPE.observerReleased:
+      case "observer_released":
         return releaseObserver(state);
-      case SESSION_SYNC_INPUT_TYPE.refreshRequested:
+      case "refresh_requested":
         return refresh(state);
-      case SESSION_SYNC_INPUT_TYPE.cachePreviewReceived:
+      case "cache_preview_received":
         return installPreview(state, input.document);
-      case SESSION_SYNC_INPUT_TYPE.snapshotReceived:
+      case "snapshot_received":
         if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
         return installSnapshot(state, input.snapshot, applyEvent);
-      case SESSION_SYNC_INPUT_TYPE.eventReceived:
+      case "event_received":
         if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
         return receiveStreamItem(
           state,
@@ -80,7 +70,7 @@ export function createSessionSyncReducer<Content, Event>({
           overflowStrategy,
           maxOverflowRestarts
         );
-      case SESSION_SYNC_INPUT_TYPE.liveReceived:
+      case "live_received":
         if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
         return receiveStreamItem(
           state,
@@ -90,32 +80,28 @@ export function createSessionSyncReducer<Content, Event>({
           overflowStrategy,
           maxOverflowRestarts
         );
-      case SESSION_SYNC_INPUT_TYPE.invalidationReceived:
+      case "invalidation_received":
         if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
         if (input.sequence <= state.appliedSequence) return unchanged(state);
         return refresh(state);
-      case SESSION_SYNC_INPUT_TYPE.overflowReceived:
+      case "overflow_received":
         if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
         return handleOverflow(state, overflowStrategy, maxOverflowRestarts, input.reason);
-      case SESSION_SYNC_INPUT_TYPE.protocolErrorReceived:
+      case "protocol_error_received":
         if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
         return fail(state, { reason: "protocol", message: input.message }, true);
-      case SESSION_SYNC_INPUT_TYPE.projectionErrorReceived:
+      case "projection_error_received":
         if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
         return fail(state, { reason: "projection", message: input.message }, true);
-      case SESSION_SYNC_INPUT_TYPE.transportClosed:
+      case "transport_closed":
         if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        if (
-          state.phase === SESSION_SYNC_STATE_PHASE.closed ||
-          state.phase === SESSION_SYNC_STATE_PHASE.failed
-        )
-          return unchanged(state);
+        if (state.phase === "closed" || state.phase === "failed") return unchanged(state);
         const failure = preferTransportFailure(retryFailureOf(state), input.failure);
         return restart(state, retryMode(state), false, state.overflowRestarts, failure);
-      case SESSION_SYNC_INPUT_TYPE.recoveryFailed:
+      case "recovery_failed":
         if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
         return fail(state, input.failure, true);
-      case SESSION_SYNC_INPUT_TYPE.watchdogFired:
+      case "watchdog_fired":
         if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
         if (!hasWatchdog(state)) {
           return unchanged(state);
@@ -140,28 +126,21 @@ function refresh<Content, Event>(
 ): SessionSyncTransition<Content, Event> {
   if (state.observerCount === 0) return unchanged(state);
   if (
-    ((state.phase === SESSION_SYNC_STATE_PHASE.resuming && state.retryFailure === undefined) ||
-      state.phase === SESSION_SYNC_STATE_PHASE.catchingUp) &&
-    state.mode === SESSION_SYNC_RESUME_MODE.cold
+    ((state.phase === "resuming" && state.retryFailure === undefined) ||
+      state.phase === "catching_up") &&
+    state.mode === "cold"
   ) {
     if (state.refreshQueued) return unchanged(state);
     return changed({ ...state, refreshQueued: true });
   }
-  return restart(
-    state,
-    "cold",
-    state.phase !== SESSION_SYNC_STATE_PHASE.closed &&
-      state.phase !== SESSION_SYNC_STATE_PHASE.failed,
-    0,
-    undefined
-  );
+  return restart(state, "cold", state.phase !== "closed" && state.phase !== "failed", 0, undefined);
 }
 
 function acquireObserver<Content, Event>(
   state: SessionSyncState<Content, Event>,
   initialMode: SessionSyncResumeMode
 ): SessionSyncTransition<Content, Event> {
-  if (state.observerCount > 0 || state.phase !== SESSION_SYNC_STATE_PHASE.closed) {
+  if (state.observerCount > 0 || state.phase !== "closed") {
     return changed({ ...state, observerCount: state.observerCount + 1 });
   }
 
@@ -188,10 +167,7 @@ function releaseObserver<Content, Event>(
   if (hasWatchdog(state)) {
     commands.push(cancelWatchdog(state));
   }
-  if (
-    state.phase !== SESSION_SYNC_STATE_PHASE.closed &&
-    state.phase !== SESSION_SYNC_STATE_PHASE.failed
-  ) {
+  if (state.phase !== "closed" && state.phase !== "failed") {
     commands.push(closeTransport(state));
   }
   return changed(toClosed(state), commands);
@@ -202,11 +178,8 @@ function installSnapshot<Content, Event>(
   snapshot: SessionSnapshot<Content>,
   applyEvent: SessionSyncReducerOptions<Content, Event>["applyEvent"]
 ): SessionSyncTransition<Content, Event> {
-  if (state.phase !== SESSION_SYNC_STATE_PHASE.resuming) return unchanged(state);
-  if (
-    state.mode === SESSION_SYNC_RESUME_MODE.incremental &&
-    snapshot.sequence < state.appliedSequence
-  ) {
+  if (state.phase !== "resuming") return unchanged(state);
+  if (state.mode === "incremental" && snapshot.sequence < state.appliedSequence) {
     return fail(
       state,
       {
@@ -239,7 +212,7 @@ function installSnapshot<Content, Event>(
     );
     nextState = transition.state;
     commands.push(...transition.commands);
-    if (nextState.phase === SESSION_SYNC_STATE_PHASE.failed) break;
+    if (nextState.phase === "failed") break;
   }
   return changed(nextState, commands);
 }
@@ -252,7 +225,7 @@ function receiveStreamItem<Content, Event>(
   overflowStrategy: "cold_resume" | "fail",
   maxOverflowRestarts: number
 ): SessionSyncTransition<Content, Event> {
-  if (state.phase === SESSION_SYNC_STATE_PHASE.resuming) {
+  if (state.phase === "resuming") {
     if (state.pending.length >= maxPendingItems) {
       return handleOverflow(state, overflowStrategy, maxOverflowRestarts, undefined);
     }
@@ -266,15 +239,10 @@ function applyStreamItem<Content, Event>(
   item: PendingStreamItem<Event>,
   applyEvent: SessionSyncReducerOptions<Content, Event>["applyEvent"]
 ): SessionSyncTransition<Content, Event> {
-  if (item.kind === PENDING_STREAM_ITEM_KIND.live)
-    return applyLiveMarker(state, item.caughtUpThrough);
-  if (
-    state.phase !== SESSION_SYNC_STATE_PHASE.catchingUp &&
-    state.phase !== SESSION_SYNC_STATE_PHASE.live
-  )
-    return unchanged(state);
+  if (item.kind === "live") return applyLiveMarker(state, item.caughtUpThrough);
+  if (state.phase !== "catching_up" && state.phase !== "live") return unchanged(state);
   if (item.event.sequence <= state.appliedSequence) return unchanged(state);
-  if (state.projection.kind !== SESSION_PROJECTION_KIND.authoritative) {
+  if (state.projection.kind !== "authoritative") {
     return fail(
       state,
       { reason: "protocol", message: "stream event arrived without an authoritative snapshot" },
@@ -283,7 +251,7 @@ function applyStreamItem<Content, Event>(
   }
 
   const projected = applyEvent(state.projection.document.content, item.event.payload);
-  if (projected.kind === SESSION_PROJECTION_RESULT_KIND.failed) {
+  if (projected.kind === "failed") {
     return fail(state, { reason: "projection", message: projected.message }, true);
   }
 
@@ -302,8 +270,8 @@ function applyLiveMarker<Content, Event>(
   state: SessionSyncState<Content, Event>,
   caughtUpThrough: number
 ): SessionSyncTransition<Content, Event> {
-  if (state.phase === SESSION_SYNC_STATE_PHASE.live) return unchanged(state);
-  if (state.phase !== SESSION_SYNC_STATE_PHASE.catchingUp) return unchanged(state);
+  if (state.phase === "live") return unchanged(state);
+  if (state.phase !== "catching_up") return unchanged(state);
   if (caughtUpThrough < state.appliedSequence) {
     return fail(
       state,
@@ -314,7 +282,7 @@ function applyLiveMarker<Content, Event>(
       true
     );
   }
-  if (state.mode === SESSION_SYNC_RESUME_MODE.cold && state.refreshQueued) {
+  if (state.mode === "cold" && state.refreshQueued) {
     return restart(state, "cold", true, 0, undefined);
   }
 
@@ -338,14 +306,14 @@ function applyRunTransition(
   transition: SessionRunTransition
 ): SessionRunState {
   switch (transition.kind) {
-    case SESSION_RUN_TRANSITION_KIND.unchanged:
+    case "unchanged":
       return run;
-    case SESSION_RUN_TRANSITION_KIND.started:
+    case "started":
       return { kind: "running", runId: transition.runId, turnId: transition.turnId };
-    case SESSION_RUN_TRANSITION_KIND.terminal:
-      if (run.kind === SESSION_RUN_STATE_KIND.running && run.runId !== transition.runId) return run;
+    case "terminal":
+      if (run.kind === "running" && run.runId !== transition.runId) return run;
       if (
-        run.kind === SESSION_RUN_STATE_KIND.running &&
+        run.kind === "running" &&
         run.turnId !== null &&
         transition.turnId !== null &&
         run.turnId !== transition.turnId
@@ -355,8 +323,7 @@ function applyRunTransition(
   }
 }
 
-const STRATEGY = { coldResume: "cold_resume", fail: "fail" } as const;
-type Strategy = (typeof STRATEGY)[keyof typeof STRATEGY];
+type Strategy = "cold_resume" | "fail";
 
 function handleOverflow<Content, Event>(
   state: SessionSyncState<Content, Event>,
@@ -365,9 +332,8 @@ function handleOverflow<Content, Event>(
   source: SessionSyncOverflowSource | undefined
 ): SessionSyncTransition<Content, Event> {
   if (
-    strategy === STRATEGY.fail ||
-    (source !== SESSION_SYNC_OVERFLOW_SOURCE.activeProjection &&
-      state.overflowRestarts >= maxOverflowRestarts)
+    strategy === "fail" ||
+    (source !== "active_projection" && state.overflowRestarts >= maxOverflowRestarts)
   ) {
     return fail(state, { reason: "overflow", message: overflowFailureMessage(source) }, true);
   }
@@ -378,7 +344,7 @@ function handleOverflow<Content, Event>(
     true,
     overflowRestarts,
     undefined,
-    source === SESSION_SYNC_OVERFLOW_SOURCE.activeProjection
+    source === "active_projection"
       ? Math.min(
           overflowRestarts * OVERFLOW_RESUME_DELAY_STEP_MS,
           MAX_ACTIVE_PROJECTION_RESUME_DELAY_MS
@@ -388,7 +354,7 @@ function handleOverflow<Content, Event>(
 }
 
 function overflowFailureMessage(source: SessionSyncOverflowSource | undefined): string {
-  return source === SESSION_SYNC_OVERFLOW_SOURCE.activeProjection
+  return source === "active_projection"
     ? "Live activity outgrew the reload window. It clears when the current work finishes"
     : "Live updates fell behind. Reloading could not catch up";
 }
@@ -414,11 +380,7 @@ function restart<Content, Event>(
   if (hasWatchdog(state)) {
     commands.push(cancelWatchdog(state));
   }
-  if (
-    closeCurrent &&
-    state.phase !== SESSION_SYNC_STATE_PHASE.closed &&
-    state.phase !== SESSION_SYNC_STATE_PHASE.failed
-  ) {
+  if (closeCurrent && state.phase !== "closed" && state.phase !== "failed") {
     commands.push(closeTransport(state));
   }
   commands.push(...resumeCommands(next, resumeDelayMs));
@@ -434,11 +396,7 @@ function fail<Content, Event>(
   if (hasWatchdog(state)) {
     commands.push(cancelWatchdog(state));
   }
-  if (
-    closeCurrent &&
-    state.phase !== SESSION_SYNC_STATE_PHASE.closed &&
-    state.phase !== SESSION_SYNC_STATE_PHASE.failed
-  ) {
+  if (closeCurrent && state.phase !== "closed" && state.phase !== "failed") {
     commands.push(closeTransport(state));
   }
   return changed(
@@ -457,21 +415,14 @@ function fail<Content, Event>(
 }
 
 function retryMode<Content, Event>(state: SessionSyncState<Content, Event>): SessionSyncResumeMode {
-  if (
-    state.phase === SESSION_SYNC_STATE_PHASE.resuming ||
-    state.phase === SESSION_SYNC_STATE_PHASE.catchingUp
-  )
-    return state.mode;
+  if (state.phase === "resuming" || state.phase === "catching_up") return state.mode;
   return "incremental";
 }
 
 function retryFailureOf<Content, Event>(
   state: SessionSyncState<Content, Event>
 ): SessionSyncTransportFailure | undefined {
-  if (
-    state.phase === SESSION_SYNC_STATE_PHASE.resuming ||
-    state.phase === SESSION_SYNC_STATE_PHASE.catchingUp
-  ) {
+  if (state.phase === "resuming" || state.phase === "catching_up") {
     return state.retryFailure;
   }
   return undefined;
@@ -482,10 +433,10 @@ function preferTransportFailure(
   current: SessionSyncTransportFailure
 ): SessionSyncTransportFailure {
   switch (current.kind) {
-    case SESSION_SYNC_TRANSPORT_FAILURE_KIND.error:
+    case "error":
       return current;
-    case SESSION_SYNC_TRANSPORT_FAILURE_KIND.closed:
-      return previous?.kind === SESSION_SYNC_TRANSPORT_FAILURE_KIND.error ? previous : current;
+    case "closed":
+      return previous?.kind === "error" ? previous : current;
   }
 }
 
@@ -493,11 +444,7 @@ function isCurrentGeneration<Content, Event>(
   state: SessionSyncState<Content, Event>,
   generation: number
 ): boolean {
-  return (
-    state.phase !== SESSION_SYNC_STATE_PHASE.closed &&
-    state.phase !== SESSION_SYNC_STATE_PHASE.failed &&
-    generation === state.generation
-  );
+  return state.phase !== "closed" && state.phase !== "failed" && generation === state.generation;
 }
 
 function hasWatchdog<Content, Event>(
@@ -506,9 +453,5 @@ function hasWatchdog<Content, Event>(
   | ResumingSessionSyncState<Content, Event>
   | CatchingUpSessionSyncState<Content>
   | LiveSessionSyncState<Content> {
-  return (
-    state.phase === SESSION_SYNC_STATE_PHASE.resuming ||
-    state.phase === SESSION_SYNC_STATE_PHASE.catchingUp ||
-    state.phase === SESSION_SYNC_STATE_PHASE.live
-  );
+  return state.phase === "resuming" || state.phase === "catching_up" || state.phase === "live";
 }

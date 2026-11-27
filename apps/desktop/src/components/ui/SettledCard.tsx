@@ -1,5 +1,5 @@
 import "@/components/ui/ask.css";
-import { CHAT_ROLE, chatRole } from "@/domain/chat/chatRole";
+import { chatRole } from "@/domain/chat/chatRole";
 import { chatGroupAttributes } from "@/domain/chat/chatGroups";
 import { ChatGroupSourceContext } from "@/domain/chat/chatGroupSourceContext";
 import { useContext, type ReactElement, type ReactNode } from "react";
@@ -27,7 +27,7 @@ export function SettledCard({
   return (
     <motion.div
       className="settled-card"
-      {...chatRole(CHAT_ROLE.system)}
+      {...chatRole("system")}
       {...(source === null ? {} : chatGroupAttributes(source))}
       {...attributes}
       data-continuity-record={

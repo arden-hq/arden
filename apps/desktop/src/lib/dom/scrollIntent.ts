@@ -1,5 +1,3 @@
-import { KEY } from "@/lib/dom/keys";
-import { CSS_OVERSCROLL_BEHAVIOR } from "@/lib/dom/cssValues";
 export const SCROLL_INTENT_DIRECTION = {
   end: "end",
   down: "down",
@@ -50,7 +48,7 @@ export function observeScrollIntent({
     if (!(target instanceof HTMLElement) || !element.contains(target)) return;
     if (target.isContentEditable || target.closest("input, textarea, select")) return;
     if (
-      event.key === KEY.space &&
+      event.key === " " &&
       target.closest(
         "button, summary, [role=button], [role=checkbox], [role=switch], [role=tab], [role=menuitem]"
       )
@@ -63,12 +61,12 @@ export function observeScrollIntent({
     )
       return;
     const down =
-      event.key === KEY.end ||
-      event.key === KEY.arrowDown ||
-      event.key === KEY.pageDown ||
-      (event.key === KEY.space && !event.shiftKey);
+      event.key === "End" ||
+      event.key === "ArrowDown" ||
+      event.key === "PageDown" ||
+      (event.key === " " && !event.shiftKey);
     if (!reaches(element, target, down ? 1 : -1)) return;
-    if (event.key === KEY.end) onIntent({ kind: "key", direction: "end" });
+    if (event.key === "End") onIntent({ kind: "key", direction: "end" });
     else onIntent({ kind: "key", direction: down ? "down" : "up" });
   };
   let touchY: number | undefined;
@@ -118,10 +116,7 @@ function reaches(root: HTMLElement, target: EventTarget | null, delta: number): 
       if (/(auto|scroll|overlay)/.test(style.overflowY)) {
         const remaining = node.scrollHeight - node.clientHeight - node.scrollTop;
         if ((delta < 0 && node.scrollTop > 0) || (delta > 0 && remaining > 1)) return false;
-        if (
-          style.overscrollBehaviorY === CSS_OVERSCROLL_BEHAVIOR.contain ||
-          style.overscrollBehaviorY === CSS_OVERSCROLL_BEHAVIOR.none
-        )
+        if (style.overscrollBehaviorY === "contain" || style.overscrollBehaviorY === "none")
           return false;
       }
     }

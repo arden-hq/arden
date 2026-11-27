@@ -1,8 +1,6 @@
 import { createServer } from "node:http";
 import { parseJson } from "../../../../tooling/json-edge.mjs";
-import { HTTP_METHOD } from "../../../../tooling/node-values.mjs";
 
-import { CHAT_ROLE } from "../../../../tooling/engine-values.mjs";
 import { CURSOR_PANE_READY_PATH, CURSOR_SCENE, SCENES } from "./scenes.mjs";
 
 const HANG_STEP = "hang";
@@ -19,11 +17,10 @@ const TERMINAL_COMMAND = "echo 'dev server listening on :3000'; sleep 3600";
 
 const text = (content) => (typeof content === "string" ? content : JSON.stringify(content ?? ""));
 
-const lastUserIndex = (messages) =>
-  messages.findLastIndex((message) => message.role === CHAT_ROLE.user);
+const lastUserIndex = (messages) => messages.findLastIndex((message) => message.role === "user");
 
 const finishedTools = (messages) =>
-  messages.slice(lastUserIndex(messages) + 1).filter((message) => message.role === CHAT_ROLE.tool);
+  messages.slice(lastUserIndex(messages) + 1).filter((message) => message.role === "tool");
 
 const lastUserText = (messages) => text(messages[lastUserIndex(messages)]?.content);
 
@@ -121,7 +118,7 @@ export async function startFakeModel() {
   let origin = "";
   const server = createServer((request, response) => {
     const target = new URL(request.url ?? "/", origin);
-    if (request.method === HTTP_METHOD.post && target.pathname === CURSOR_PANE_READY_PATH) {
+    if (request.method === "POST" && target.pathname === CURSOR_PANE_READY_PATH) {
       const release =
         request.headers.origin === undefined
           ? pointing.get(target.searchParams.get("tab"))
@@ -130,7 +127,7 @@ export async function startFakeModel() {
       release?.();
       return;
     }
-    if (request.method === HTTP_METHOD.get) {
+    if (request.method === "GET") {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(PAGE);
       return;

@@ -20,7 +20,6 @@ import {
   type AttachFailure
 } from "@/features/chat/lib/composerHelpers";
 import { pasteEditorText, serializeEditor } from "@/features/chat/lib/mentionEditor";
-import { FILE_ATTACH_KIND, PROMISE_SETTLED_STATUS } from "@/lib/desktop/bridgeValues";
 
 export interface ReadAttachments {
   readonly images: UiMessageImage[];
@@ -101,7 +100,7 @@ export async function readAttachments(
   );
   const imageResults = await Promise.allSettled(imageFiles.map(fileToImageBlock));
   const images = imageResults.flatMap((result, index) => {
-    if (result.status === PROMISE_SETTLED_STATUS.fulfilled) return [result.value];
+    if (result.status === "fulfilled") return [result.value];
     failures.push({ name: imageFiles[index]?.name ?? "", reason: "unreadable" });
     return [];
   });
@@ -120,7 +119,7 @@ export async function readAttachments(
           name,
           reason: "failed" as const
         }));
-        if (result.kind === FILE_ATTACH_KIND.attached)
+        if (result.kind === "attached")
           return { path: result.path, name: result.name, entry: result.entry };
         failures.push({ name: result.name || name, reason: result.reason });
         return undefined;

@@ -20,17 +20,13 @@ import { RetirementEvidence } from "@/components/domain/ProposalRow";
 import { settledClock as clock } from "@/lib/format/format";
 import { openTaskPeek } from "@/stores/tasks";
 import { OFFER_EXPIRED_NOTE, undoSkip } from "@/stores/proposals";
-import { SPACE_TASK_OWNER } from "@/lib/protocolValues/spaces";
-const SETTLED_PROPOSAL_STATE = {
-  started: "started",
-  later: "later",
-  skipping: "skipping",
-  skipped: "skipped",
-  expired: "expired",
-  retired: "retired"
-} as const;
 export type SettledProposalState =
-  (typeof SETTLED_PROPOSAL_STATE)[keyof typeof SETTLED_PROPOSAL_STATE];
+  | "started"
+  | "later"
+  | "skipping"
+  | "skipped"
+  | "expired"
+  | "retired";
 
 export function ProposalFold({
   proposal,
@@ -41,10 +37,9 @@ export function ProposalFold({
   state: SettledProposalState;
   fresh: boolean;
 }): React.JSX.Element {
-  const verb = proposal.owner === SPACE_TASK_OWNER.worker ? "Start" : "Add";
+  const verb = proposal.owner === "worker" ? "Start" : "Add";
   const title = taskTitle(proposal.text);
-  const at =
-    state === SETTLED_PROPOSAL_STATE.later ? proposal.updated_at : proposalSettledAt(proposal);
+  const at = state === "later" ? proposal.updated_at : proposalSettledAt(proposal);
   return (
     <ChatGroupSource
       mark={startedGroupMark({
@@ -82,7 +77,7 @@ function FoldOutcome({
   verb: "Start" | "Add";
 }) {
   switch (state) {
-    case SETTLED_PROPOSAL_STATE.retired:
+    case "retired":
       return (
         <SettledCardPart kind="proposal-note">
           <p className="proposal-fold__note">
@@ -92,16 +87,16 @@ function FoldOutcome({
           </p>
         </SettledCardPart>
       );
-    case SETTLED_PROPOSAL_STATE.expired:
+    case "expired":
       return (
         <SettledCardPart kind="proposal-note">
           <p className="proposal-fold__note">{OFFER_EXPIRED_NOTE}</p>
         </SettledCardPart>
       );
-    case SETTLED_PROPOSAL_STATE.started:
-    case SETTLED_PROPOSAL_STATE.later:
-    case SETTLED_PROPOSAL_STATE.skipping:
-    case SETTLED_PROPOSAL_STATE.skipped: {
+    case "started":
+    case "later":
+    case "skipping":
+    case "skipped": {
       const chosen = chosenLabel(state, verb);
       return (
         <ChoicePills
@@ -115,38 +110,38 @@ function FoldOutcome({
 function foldAction({ proposal, state }: { proposal: TaskProposal; state: SettledProposalState }) {
   const itemId = proposalStartedItemId(proposal);
   switch (state) {
-    case SETTLED_PROPOSAL_STATE.skipping:
+    case "skipping":
       return (
         <Button size="sm" variant="ghost" onClick={() => undoSkip(proposal.proposal_id)}>
           Undo
         </Button>
       );
-    case SETTLED_PROPOSAL_STATE.started:
+    case "started":
       if (itemId === null) return null;
       return (
         <Button size="sm" variant="ghost" onClick={() => openTaskPeek(itemId)}>
           Open Task
         </Button>
       );
-    case SETTLED_PROPOSAL_STATE.later:
-    case SETTLED_PROPOSAL_STATE.skipped:
-    case SETTLED_PROPOSAL_STATE.expired:
-    case SETTLED_PROPOSAL_STATE.retired:
+    case "later":
+    case "skipped":
+    case "expired":
+    case "retired":
       return null;
   }
 }
 
 function chosenLabel(state: SettledProposalState, verb: "Start" | "Add"): string | undefined {
   switch (state) {
-    case SETTLED_PROPOSAL_STATE.started:
+    case "started":
       return verb;
-    case SETTLED_PROPOSAL_STATE.later:
+    case "later":
       return "Not now";
-    case SETTLED_PROPOSAL_STATE.skipping:
-    case SETTLED_PROPOSAL_STATE.skipped:
+    case "skipping":
+    case "skipped":
       return "Skip";
-    case SETTLED_PROPOSAL_STATE.expired:
-    case SETTLED_PROPOSAL_STATE.retired:
+    case "expired":
+    case "retired":
       return undefined;
   }
 }

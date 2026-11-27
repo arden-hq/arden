@@ -1,19 +1,8 @@
 import type { Menu, MenuItem } from "electron";
-import {
-  UPDATE_ANNOUNCEMENT_KIND,
-  UPDATE_STATE_KIND,
-  type UpdateAnnouncement,
-  type UpdateState
-} from "./auto-updater.ts";
-import { MENU_ROLE } from "./menu-values.cjs";
+import { type UpdateAnnouncement, type UpdateState } from "./auto-updater.ts";
 import { countOf } from "./vendor/std.cjs";
 
-export const UPDATE_ACTION = {
-  check: "check",
-  follow: "follow",
-  install: "install"
-} as const;
-type UpdateAction = (typeof UPDATE_ACTION)[keyof typeof UPDATE_ACTION];
+type UpdateAction = "check" | "follow" | "install";
 
 interface UpdateRow {
   readonly label: string;
@@ -69,9 +58,9 @@ export function updateMenuItem(state: UpdateState | undefined): UpdateMenuItem {
       toolTip: "Updates are off in development"
     };
   switch (state.kind) {
-    case UPDATE_STATE_KIND.idle:
+    case "idle":
       return CHECK;
-    case UPDATE_STATE_KIND.error:
+    case "error":
       return state.manual
         ? {
             label: "Couldn’t Check for Updates. Try Again…",
@@ -81,7 +70,7 @@ export function updateMenuItem(state: UpdateState | undefined): UpdateMenuItem {
             row: row("Couldn’t check", { icon: "alert", trailing: "Retry", trailingAction: true })
           }
         : CHECK;
-    case UPDATE_STATE_KIND.checking:
+    case "checking":
       return state.manual
         ? {
             label: "Checking for Updates…",
@@ -91,7 +80,7 @@ export function updateMenuItem(state: UpdateState | undefined): UpdateMenuItem {
             row: row("Checking…", { busy: true })
           }
         : CHECK;
-    case UPDATE_STATE_KIND.current:
+    case "current":
       return {
         label: `Arden ${state.version} is Up to Date`,
         enabled: true,
@@ -99,9 +88,9 @@ export function updateMenuItem(state: UpdateState | undefined): UpdateMenuItem {
         toolTip: undefined,
         row: row("Up to date", { icon: "check" })
       };
-    case UPDATE_STATE_KIND.available:
-    case UPDATE_STATE_KIND.downloading: {
-      const percent = state.kind === UPDATE_STATE_KIND.downloading ? state.percent : 0;
+    case "available":
+    case "downloading": {
+      const percent = state.kind === "downloading" ? state.percent : 0;
       if (!state.followed)
         return {
           label: `Update to ${state.version}…`,
@@ -118,7 +107,7 @@ export function updateMenuItem(state: UpdateState | undefined): UpdateMenuItem {
         row: row("Updating…", { trailing: `${percent}%`, busy: true, attention: true })
       };
     }
-    case UPDATE_STATE_KIND.ready:
+    case "ready":
       return {
         label: `Restart to Update to ${state.version}`,
         enabled: true,
@@ -126,7 +115,7 @@ export function updateMenuItem(state: UpdateState | undefined): UpdateMenuItem {
         toolTip: `Arden ${state.version} is ready`,
         row: row("Update ready", { trailing: "Restart", trailingAction: true, attention: true })
       };
-    case UPDATE_STATE_KIND.restarting:
+    case "restarting":
       return {
         label: "Restarting to Update…",
         enabled: false,
@@ -144,21 +133,21 @@ function restartingLabel(runs: number): string {
 
 export function updateNoticeText(notice: UpdateAnnouncement): UpdateNoticeText {
   switch (notice.kind) {
-    case UPDATE_ANNOUNCEMENT_KIND.current:
+    case "current":
       return {
         title: "Arden is up to date",
         detail: undefined,
         status: { word: notice.version, tone: "info" },
         action: undefined
       };
-    case UPDATE_ANNOUNCEMENT_KIND.failed:
+    case "failed":
       return {
         title: "Couldn’t check",
         detail: notice.reason,
         status: { word: "Failed", tone: "danger" },
         action: { label: "Try again" }
       };
-    case UPDATE_ANNOUNCEMENT_KIND.ready:
+    case "ready":
       return {
         title: `Arden ${notice.version} is ready`,
         detail: "Restart to finish updating.",
@@ -181,7 +170,7 @@ export function installAppMenuUpdateItem({
 }): { refresh: () => void } {
   const menu = MenuClass.getApplicationMenu();
   const appMenu = menu?.items.find(
-    (item) => (item.role as string | undefined) === MENU_ROLE.appmenu
+    (item) => (item.role as string | undefined) === "appmenu"
   )?.submenu;
   if (!menu || !appMenu) return { refresh: () => {} };
   const initial = getItem();
@@ -192,9 +181,7 @@ export function installAppMenuUpdateItem({
     ...(initial.toolTip === undefined ? {} : { toolTip: initial.toolTip }),
     click: () => act(getItem().action)
   });
-  const about = appMenu.items.findIndex(
-    (entry) => (entry.role as string | undefined) === MENU_ROLE.about
-  );
+  const about = appMenu.items.findIndex((entry) => (entry.role as string | undefined) === "about");
   appMenu.insert(about + 1, item);
   MenuClass.setApplicationMenu(menu);
   return {

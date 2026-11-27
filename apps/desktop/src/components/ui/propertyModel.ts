@@ -10,16 +10,7 @@ export const PRODUCER_LABELS: Readonly<Record<string, string>> = {
   [WIKI_REPORT_FIELDS.legacyNote]: "Provenance note"
 };
 
-export const PROP_KIND = {
-  tags: "tags",
-  list: "list",
-  map: "map",
-  checkbox: "checkbox",
-  number: "number",
-  date: "date",
-  text: "text"
-} as const;
-export type PropKind = (typeof PROP_KIND)[keyof typeof PROP_KIND];
+export type PropKind = "tags" | "list" | "map" | "checkbox" | "number" | "date" | "text";
 
 const TAG_KEYS = new Set(["tags", "aliases"]);
 

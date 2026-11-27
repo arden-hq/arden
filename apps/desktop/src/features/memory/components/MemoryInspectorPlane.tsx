@@ -2,7 +2,6 @@ import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { WorkspaceResizeHandle } from "@/components/workspace/WorkspaceResizeHandle";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { localWidth } from "@/hooks/useDragWidth";
-import { INSPECTOR_PANE } from "@/features/memory/components/memoryInspectorPane";
 import { MemoryInspector } from "@/features/memory/components/MemoryInspector";
 
 const CTX_WIDTH = localWidth("arden.desktop.memory.ctxWidth", 296);
@@ -27,7 +26,7 @@ export function MemoryInspectorPlane({
       <PeekSurface
         open={open}
         onClose={onClose}
-        ariaLabel={pane === INSPECTOR_PANE.links ? "Page links" : "Page activity"}
+        ariaLabel={pane === "links" ? "Page links" : "Page activity"}
         layer="memory-context"
         className="mw-context"
         flow="plane"

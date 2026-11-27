@@ -20,13 +20,12 @@ import { appendError, appendStatus } from "@/actions/_shared";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { sendMessage } from "@/actions/send-message";
 import { STATE_LABEL, stateOf } from "@/domain/work/workState";
-import { SPACE_TASK_RUNS_IN } from "@/lib/protocolValues/spaces";
 
 function chatTaskOf(tasks: Iterable<SpaceTask>, sessionId: string | null): SpaceTask | undefined {
   if (sessionId === null) return undefined;
   for (const task of tasks)
     if (
-      task.runs_in === SPACE_TASK_RUNS_IN.chat &&
+      task.runs_in === "chat" &&
       task.home_chat.kind === HOME_CHAT.chat &&
       task.home_chat.session_id === sessionId &&
       isTaskUnfinished(task.status)
@@ -69,7 +68,7 @@ export async function startChatTask(request: string): Promise<void> {
       })
     });
     await refreshTasks({ sessionId });
-    if (task.runs_in === SPACE_TASK_RUNS_IN.background)
+    if (task.runs_in === "background")
       appendStatus(`Started ${quoted(task.text)}. Arden works on it in the background.`);
   } catch (error) {
     appendError(userErrorText(error));

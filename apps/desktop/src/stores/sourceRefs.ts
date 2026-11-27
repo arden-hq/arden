@@ -1,7 +1,6 @@
 import { isPublicWebUrl, publicWebUrl } from "@arden-hq/std/url";
 import type { SourceRef } from "@/stores/activity-types";
 import { isRecord } from "@arden-hq/std/json";
-import { PUBLIC_WEB_URL_KIND, WEB_URL_ISSUE } from "@/lib/protocolValues/std-url";
 
 const PROVIDER_MAX_CHARS = 64;
 const KIND_MAX_CHARS = 64;
@@ -92,7 +91,7 @@ export function browserOpenableSourceUrl(value: unknown): string | undefined {
 function hasHttpCredentials(value: string): boolean {
   if (!value.includes("@")) return false;
   const page = publicWebUrl(value);
-  return page.kind === PUBLIC_WEB_URL_KIND.refused && page.issue === WEB_URL_ISSUE.credentials;
+  return page.kind === "refused" && page.issue === "credentials";
 }
 
 function codePointLength(value: string): number {

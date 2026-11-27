@@ -27,25 +27,18 @@ interface MemoryFocusToken {
   occurrence: number;
 }
 
-const MEMORY_FOCUS_TOKEN_KIND = { wikilink: "wikilink", inline: "inline" } as const;
-type MemoryFocusTokenKind = (typeof MEMORY_FOCUS_TOKEN_KIND)[keyof typeof MEMORY_FOCUS_TOKEN_KIND];
+type MemoryFocusTokenKind = "wikilink" | "inline";
 
 function focusToken(element: HTMLElement, scroller: HTMLElement): string | null {
-  const inlineKind = element.dataset.memoryPath != null ? MEMORY_FOCUS_TOKEN_KIND.inline : null;
+  const inlineKind = element.dataset.memoryPath != null ? "inline" : null;
   const kind: MemoryFocusTokenKind | null =
-    element.dataset.wikilink != null ? MEMORY_FOCUS_TOKEN_KIND.wikilink : inlineKind;
-  const target =
-    kind === MEMORY_FOCUS_TOKEN_KIND.wikilink
-      ? element.dataset.wikilink
-      : element.dataset.memoryPath;
+    element.dataset.wikilink != null ? "wikilink" : inlineKind;
+  const target = kind === "wikilink" ? element.dataset.wikilink : element.dataset.memoryPath;
   if (!kind || target == null) return null;
-  const attribute =
-    kind === MEMORY_FOCUS_TOKEN_KIND.wikilink ? "data-wikilink" : "data-memory-path";
+  const attribute = kind === "wikilink" ? "data-wikilink" : "data-memory-path";
   const matches = Array.from(scroller.querySelectorAll<HTMLElement>(`[${attribute}]`)).filter(
     (candidate) =>
-      (kind === MEMORY_FOCUS_TOKEN_KIND.wikilink
-        ? candidate.dataset.wikilink
-        : candidate.dataset.memoryPath) === target
+      (kind === "wikilink" ? candidate.dataset.wikilink : candidate.dataset.memoryPath) === target
   );
   const occurrence = matches.indexOf(element);
   return occurrence < 0
@@ -63,20 +56,17 @@ function restoreFocusToken(value: string, scroller: HTMLElement) {
   if (typeof decoded !== "object" || decoded === null) return;
   const token = decoded as MemoryFocusToken;
   if (
-    (token.kind !== MEMORY_FOCUS_TOKEN_KIND.wikilink &&
-      token.kind !== MEMORY_FOCUS_TOKEN_KIND.inline) ||
+    (token.kind !== "wikilink" && token.kind !== "inline") ||
     typeof token.target !== "string" ||
     !Number.isInteger(token.occurrence) ||
     token.occurrence < 0
   )
     return;
-  const attribute =
-    token.kind === MEMORY_FOCUS_TOKEN_KIND.wikilink ? "data-wikilink" : "data-memory-path";
+  const attribute = token.kind === "wikilink" ? "data-wikilink" : "data-memory-path";
   const matches = Array.from(scroller.querySelectorAll<HTMLElement>(`[${attribute}]`)).filter(
     (candidate) =>
-      (token.kind === MEMORY_FOCUS_TOKEN_KIND.wikilink
-        ? candidate.dataset.wikilink
-        : candidate.dataset.memoryPath) === token.target
+      (token.kind === "wikilink" ? candidate.dataset.wikilink : candidate.dataset.memoryPath) ===
+      token.target
   );
   matches[token.occurrence]?.focus({ preventScroll: true });
 }

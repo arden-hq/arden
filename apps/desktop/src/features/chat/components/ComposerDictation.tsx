@@ -7,33 +7,29 @@ import { Button } from "@/components/ui/Button";
 import { ICON } from "@/lib/theme/icons";
 import { ComposerDictationBar } from "@/components/layout/ComposerLayout";
 import type { Dictation } from "@/features/chat/hooks/useDictation";
-import {
-  type DictationState,
-  DICTATION_BLOCK,
-  DICTATION_STATE_KIND
-} from "@/features/chat/lib/dictation";
+import { type DictationState } from "@/features/chat/lib/dictation";
 import { RecordingLine } from "@/features/chat/components/RecordingLine";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 
 function micTitle(state: DictationState): string {
   switch (state.kind) {
-    case DICTATION_STATE_KIND.blocked:
+    case "blocked":
       switch (state.reason) {
-        case DICTATION_BLOCK.denied:
+        case "denied":
           return "macOS blocks the microphone. Turn it on in Settings → Permissions.";
-        case DICTATION_BLOCK.unavailable:
+        case "unavailable":
           return "Arden could not open the microphone. Press to try again.";
-        case DICTATION_BLOCK.speechDenied:
+        case "speechDenied":
           return "macOS blocks speech recognition. Turn it on in System Settings → Privacy & Security.";
-        case DICTATION_BLOCK.noSpeechModel:
+        case "noSpeechModel":
           return "This Mac has no speech model for your language.";
       }
-    case DICTATION_STATE_KIND.failed:
+    case "failed":
       return "Could not turn the recording into text. Press to try again, or press Esc to drop it.";
-    case DICTATION_STATE_KIND.idle:
-    case DICTATION_STATE_KIND.starting:
-    case DICTATION_STATE_KIND.recording:
-    case DICTATION_STATE_KIND.transcribing:
+    case "idle":
+    case "starting":
+    case "recording":
+    case "transcribing":
       return "Dictate";
   }
 }
@@ -41,13 +37,9 @@ function micTitle(state: DictationState): string {
 export function ComposerDictation({ dictation }: { dictation: Dictation }): React.JSX.Element {
   const { state } = dictation;
   const transcriptionLabel = dictation.preparing ? "Getting speech ready" : "Transcribing";
-  const active =
-    state.kind === DICTATION_STATE_KIND.recording ||
-    state.kind === DICTATION_STATE_KIND.transcribing;
+  const active = state.kind === "recording" || state.kind === "transcribing";
   const micHasShortcut = ["idle", "starting", "recording", "transcribing"].includes(state.kind);
-  const told =
-    (state.kind === DICTATION_STATE_KIND.failed || state.kind === DICTATION_STATE_KIND.blocked) &&
-    state.told;
+  const told = (state.kind === "failed" || state.kind === "blocked") && state.told;
   return (
     <>
       <Button
@@ -55,21 +47,18 @@ export function ComposerDictation({ dictation }: { dictation: Dictation }): Reac
         shape="circle"
         className={clsx(
           "composer-tool-button composer-toolbar-control",
-          state.kind === DICTATION_STATE_KIND.blocked &&
-            (state.reason === DICTATION_BLOCK.denied ||
-              state.reason === DICTATION_BLOCK.speechDenied) &&
+          state.kind === "blocked" &&
+            (state.reason === "denied" || state.reason === "speechDenied") &&
             "opacity-[var(--opacity-disabled)]"
         )}
-        aria-label={
-          state.kind === DICTATION_STATE_KIND.failed ? "Try the recording again" : "Dictate"
-        }
-        aria-busy={state.kind === DICTATION_STATE_KIND.starting || undefined}
+        aria-label={state.kind === "failed" ? "Try the recording again" : "Dictate"}
+        aria-busy={state.kind === "starting" || undefined}
         title={micTitle(state)}
         shortcut={micHasShortcut ? shortcutCaps("dictate") : undefined}
         tooltipOpen={told}
         onClick={dictation.press}
       >
-        {state.kind === DICTATION_STATE_KIND.failed ? (
+        {state.kind === "failed" ? (
           <RotateCcw size={ICON.LG} />
         ) : (
           <Icon icon={Mic01Icon} size={ICON.LG} />
@@ -77,16 +66,13 @@ export function ComposerDictation({ dictation }: { dictation: Dictation }): Reac
       </Button>
       <ComposerDictationBar
         shown={active}
-        busy={state.kind === DICTATION_STATE_KIND.transcribing}
-        label={state.kind === DICTATION_STATE_KIND.transcribing ? transcriptionLabel : "Recording"}
+        busy={state.kind === "transcribing"}
+        label={state.kind === "transcribing" ? transcriptionLabel : "Recording"}
         stamp={<Elapsed state={state} />}
         onCancel={dictation.cancel}
         onStop={dictation.press}
       >
-        <RecordingLine
-          readLevel={dictation.readLevel}
-          busy={state.kind === DICTATION_STATE_KIND.transcribing}
-        />
+        <RecordingLine readLevel={dictation.readLevel} busy={state.kind === "transcribing"} />
       </ComposerDictationBar>
     </>
   );
@@ -97,7 +83,7 @@ function Elapsed({ state }: { state: DictationState }): React.JSX.Element {
 }
 
 function useSeconds(state: DictationState): number {
-  const startedAt = state.kind === DICTATION_STATE_KIND.recording ? state.startedAt : undefined;
+  const startedAt = state.kind === "recording" ? state.startedAt : undefined;
   const [seconds, setSeconds] = useState(0);
   useVisibilityPoll(
     () => {
@@ -106,9 +92,7 @@ function useSeconds(state: DictationState): number {
     startedAt === undefined ? null : 250,
     { runNow: false, restartOn: [startedAt] }
   );
-  return state.kind === DICTATION_STATE_KIND.transcribing
-    ? Math.floor(state.clip.durationMs / 1000)
-    : seconds;
+  return state.kind === "transcribing" ? Math.floor(state.clip.durationMs / 1000) : seconds;
 }
 
 const clock = (seconds: number) =>

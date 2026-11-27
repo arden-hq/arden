@@ -18,7 +18,7 @@ export function Spinner({
   const glyph = <Loader2 size={size} spin="loader" />;
   const classes = clsx(
     "inline-flex",
-    tone === SPINNER_TONE.muted && "text-muted",
+    tone === "muted" && "text-muted",
     delay && "loading-reveal",
     className
   );
@@ -36,5 +36,4 @@ export function Spinner({
   );
 }
 
-const SPINNER_TONE = { muted: "muted", current: "current" } as const;
-type SpinnerTone = (typeof SPINNER_TONE)[keyof typeof SPINNER_TONE];
+type SpinnerTone = "muted" | "current";

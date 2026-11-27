@@ -11,8 +11,6 @@ import { userErrorText } from "@/lib/format/userErrorText";
 import { formatMessageTime } from "@/lib/format/format";
 import { InlineError } from "@/components/ui/InlineError";
 import { diffLines, pageEditRestore, pageEditStat } from "@/features/memory/components/memoryDiff";
-import { PAGE_EDIT_EVENT_DIFF_KIND } from "@/api/memoryArtifactTypes";
-import { WIKI_RESTORE_SIDE } from "@/lib/protocolValues/wiki";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 type PatchLoad =
@@ -42,14 +40,13 @@ export function MemoryDiffOverlay({
   const [loaded, setLoaded] = useState<PatchLoad>();
   const loadedPatch =
     loaded?.event === event && loaded.kind === LOAD_PHASE.ready ? loaded.patch : undefined;
-  const patch =
-    event.diff.kind === PAGE_EDIT_EVENT_DIFF_KIND.inline ? event.diff.patch : loadedPatch;
+  const patch = event.diff.kind === "inline" ? event.diff.patch : loadedPatch;
   const patchError =
     loaded?.event === event && loaded.kind === LOAD_PHASE.error ? loaded.message : undefined;
   const lines = useMemo(() => (patch === undefined ? [] : diffLines(patch)), [patch]);
   useAsyncWork(
     (signal) => {
-      if (!open || event.diff.kind === PAGE_EDIT_EVENT_DIFF_KIND.inline) return;
+      if (!open || event.diff.kind === "inline") return;
       void readPageEditPatch(event, signal).then(
         (patch) => {
           if (!signal.aborted) setLoaded({ kind: "ready", event, patch });
@@ -71,8 +68,7 @@ export function MemoryDiffOverlay({
   const when = formatMessageTime(Date.parse(event.occurredAt));
   const title = (path.split("/").at(-1)?.replace(/\.md$/i, "") || path).replace(/[-_]+/g, " ");
   const restoreSide = onRestore == null ? null : pageEditRestore(event);
-  const restoreLabel =
-    restoreSide === WIKI_RESTORE_SIDE.before ? "Undo this change" : "Restore this version";
+  const restoreLabel = restoreSide === "before" ? "Undo this change" : "Restore this version";
 
   return (
     <Dialog

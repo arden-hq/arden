@@ -8,14 +8,12 @@ import { ReleaseNotesLists } from "@/components/domain/ReleaseNotesLists";
 import { actOnUpdate, useUpdateState } from "@/lib/desktop/appUpdate";
 import { releaseDay, type UpdateNotes } from "@/lib/desktop/whatsNew";
 import { CORNER } from "@/components/layout/corners";
-import { UPDATE_STATE_KIND } from "@/lib/desktop/bridgeValues";
 
 export function UpdatePill(): React.JSX.Element | null {
   const { state, row } = useUpdateState();
-  if (state.kind !== UPDATE_STATE_KIND.ready && state.kind !== UPDATE_STATE_KIND.restarting)
-    return null;
-  const restarting = state.kind === UPDATE_STATE_KIND.restarting;
-  const notes = state.kind === UPDATE_STATE_KIND.ready ? state.notes : undefined;
+  if (state.kind !== "ready" && state.kind !== "restarting") return null;
+  const restarting = state.kind === "restarting";
+  const notes = state.kind === "ready" ? state.notes : undefined;
   const hasNotes = notes !== undefined && (notes.new.length > 0 || notes.fixed.length > 0);
   return (
     <Tooltip

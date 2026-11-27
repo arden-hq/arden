@@ -3,9 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { WebContents } from "electron";
 import { parseJsonText } from "./api-response.cjs";
-import { TAB_OWNER } from "./browser-tab-values.cjs";
 import { BrowserToolHostError } from "./browser-tool-errors.cjs";
-import { ELECTRON_PERMISSION, MEDIA_TYPE } from "./permission-values.cjs";
 import { fieldOf, isOneOf, isRecord } from "./unknown.cjs";
 import { isSecureServerUrl, listWords, writeAtomicSync } from "./vendor/std.cjs";
 
@@ -62,27 +60,27 @@ const PERMISSION_REQUEST_TIMEOUT_MS = 5 * 60_000;
 const MAX_RESULT_CHARS = 50_000;
 
 function requestedSitePermissions(permission: string, details: unknown): SitePermission[] | null {
-  if (permission === ELECTRON_PERMISSION.geolocation) return [SITE_PERMISSION.location];
-  if (permission !== ELECTRON_PERMISSION.media) return null;
+  if (permission === "geolocation") return [SITE_PERMISSION.location];
+  if (permission !== "media") return null;
   const types = fieldOf(details, "mediaTypes");
   const media = Array.isArray(types) ? types : [];
   const asked: SitePermission[] = [];
-  if (media.includes(MEDIA_TYPE.video)) asked.push(SITE_PERMISSION.camera);
-  if (media.includes(MEDIA_TYPE.audio)) asked.push(SITE_PERMISSION.microphone);
+  if (media.includes("video")) asked.push(SITE_PERMISSION.camera);
+  if (media.includes("audio")) asked.push(SITE_PERMISSION.microphone);
   return asked.length > 0 ? asked : null;
 }
 
 function checkedSitePermission(permission: string, details: unknown): SitePermission | null {
-  if (permission === ELECTRON_PERMISSION.geolocation) return SITE_PERMISSION.location;
-  if (permission !== ELECTRON_PERMISSION.media) return null;
+  if (permission === "geolocation") return SITE_PERMISSION.location;
+  if (permission !== "media") return null;
   const type = fieldOf(details, "mediaType");
-  if (type === MEDIA_TYPE.video) return SITE_PERMISSION.camera;
-  if (type === MEDIA_TYPE.audio) return SITE_PERMISSION.microphone;
+  if (type === "video") return SITE_PERMISSION.camera;
+  if (type === "audio") return SITE_PERMISSION.microphone;
   return null;
 }
 
 function isAgentOwned(ownership: string): boolean {
-  return ownership === TAB_OWNER.agent;
+  return ownership === "agent";
 }
 
 function parseUrl(value: string | null | undefined): URL | null {
@@ -248,7 +246,7 @@ export function createPermissionSpace<T extends PermissionTab>(
     },
     request(contents, permission, details, callback) {
       const requested = requestedSitePermissions(permission, details);
-      if (requested === null && permission !== ELECTRON_PERMISSION.media) return false;
+      if (requested === null && permission !== "media") return false;
       const tab = tabFor(contents);
       const requestingUrl = fieldOf(details, "requestingUrl");
       const origin = tab

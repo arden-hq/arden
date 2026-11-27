@@ -1,4 +1,3 @@
-import type { ValueTable } from "@/lib/valueTable";
 import {
   CALL_METER,
   CONTEXT_WINDOW,
@@ -22,12 +21,6 @@ export type TurnCall =
     }
   | { readonly state: "waiting" }
   | { readonly state: "missing" };
-
-export const TURN_CALL_STATE: ValueTable<TurnCall["state"]> = {
-  waiting: "waiting",
-  answered: "answered",
-  missing: "missing"
-};
 
 interface TurnTokens {
   readonly input: number;
@@ -83,9 +76,7 @@ export function turnUsage(runs: ReadonlyArray<SessionRunUsage>): TurnUsage[] {
   }
   return [...byTurn].map(([turnId, turnRuns]) => {
     const calls = turnRuns.flatMap((run) => run.calls.map((call) => callOf(run, call)));
-    const answered = calls.flatMap((call) =>
-      call.state === TURN_CALL_STATE.answered ? [call] : []
-    );
+    const answered = calls.flatMap((call) => (call.state === "answered" ? [call] : []));
     const running = turnRuns.some((run) => !runEnded(run));
     const timed = turnRuns.flatMap(timedOf);
     const latest = turnRuns.at(-1);

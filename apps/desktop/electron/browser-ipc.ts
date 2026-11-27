@@ -17,7 +17,6 @@ import { BrowserManager, type BrowserState } from "./browser-manager.ts";
 import { createPasskeyChooser, enablePasskeys } from "./browser-passkeys.cjs";
 import { createSiteGrants, withPermissionRequests } from "./browser-permissions.ts";
 import type { AgentPointer, BrowserTab } from "./browser-tab.cjs";
-import { TAB_OWNER } from "./browser-tab-values.cjs";
 import { createBrowserTargetReader } from "./browser-target.cjs";
 import { createBrowserToolHost, type BrowserCardPayments } from "./browser-tool-host.cjs";
 import { createBrowserViews } from "./browser-views.cjs";
@@ -238,12 +237,10 @@ export function createDesktopBrowser({
         command: (_event, tabRef, command) => manager?.command(tabRef, command),
         navigate: (_event, tabRef, url) => manager?.navigate(tabRef, url),
         setOwnership: (_event, tabRef, ownership) =>
-          ownership === TAB_OWNER.user
-            ? takeControl(tabRef)
-            : manager?.setOwnership(tabRef, ownership),
+          ownership === "user" ? takeControl(tabRef) : manager?.setOwnership(tabRef, ownership),
         answerPermission: (_event, tabRef, answer) => {
           const tab = manager?.requireTab(tabRef);
-          if (!manager || tab?.ownership !== TAB_OWNER.user) {
+          if (!manager || tab?.ownership !== "user") {
             throw new Error("Only a tab under Take control answers in the browser");
           }
           return manager.permissions.answer(tab, {
@@ -309,7 +306,7 @@ export function createDesktopBrowser({
         return undefined;
       }
       const guest = tab.guest;
-      if (!guest || guest.isDestroyed() || tab.ownership !== TAB_OWNER.agent) return undefined;
+      if (!guest || guest.isDestroyed() || tab.ownership !== "agent") return undefined;
       return {
         tab,
         guest,

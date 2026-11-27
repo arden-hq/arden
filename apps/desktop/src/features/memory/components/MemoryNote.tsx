@@ -18,7 +18,6 @@ import type {
 } from "@/features/memory/lib/notebookTypes";
 import { displayTitle } from "@/features/memory/lib/workspaceTree";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 
 const SYSTEM_PROPS: ReadonlySet<string> = new Set([
   "type",
@@ -98,7 +97,7 @@ export function MemoryNote({
       className="relative flex h-full min-h-0 flex-col outline-none"
     >
       <MemoryFindBar scrollerRef={scrollerRef} />
-      <EdgeScroll ref={scrollerRef} data-memory-note-scroll look={EDGE_SCROLL_LOOK.note}>
+      <EdgeScroll ref={scrollerRef} data-memory-note-scroll look="note">
         <ReadingPage
           kind="read"
           title={title}

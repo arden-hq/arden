@@ -17,7 +17,6 @@ import { ICON } from "@/lib/theme/icons";
 import { LOCKED_ICON, RULE_ICON, RuleIcon } from "./ruleIcon";
 import { WordsRuleDialog } from "./WordsRuleDialog";
 import "./rules.css";
-import { PERMISSION_RULE_SUBJECT_KIND } from "@/lib/protocolValues/permissions";
 
 interface RuleRowParts {
   readonly icon: ReactNode;
@@ -61,8 +60,7 @@ export function PermissionRuleRow({
     }
   }));
   const remove: MenuEntry = { id: "remove", label: "Remove", tone: "danger", run: onRemove };
-  const words =
-    rule.subject.kind === PERMISSION_RULE_SUBJECT_KIND.words ? rule.subject.text : undefined;
+  const words = rule.subject.kind === "words" ? rule.subject.text : undefined;
   const edit: MenuEntry[] =
     words !== undefined && onSaved !== undefined
       ? [{ id: "edit", label: "Edit words…", run: () => setEditing(true) }]
@@ -84,7 +82,7 @@ export function PermissionRuleRow({
           });
         },
         end:
-          trigger === PERMISSION_RULE_ROW_TRIGGER.value
+          trigger === "value"
             ? {
                 kind: "value",
                 node: (
@@ -136,9 +134,7 @@ export function PermissionRuleRow({
   );
 }
 
-const PERMISSION_RULE_ROW_TRIGGER = { more: "more", value: "value" } as const;
-type PermissionRuleRowTrigger =
-  (typeof PERMISSION_RULE_ROW_TRIGGER)[keyof typeof PERMISSION_RULE_ROW_TRIGGER];
+type PermissionRuleRowTrigger = "more" | "value";
 
 export function LockedRuleRow({
   category,

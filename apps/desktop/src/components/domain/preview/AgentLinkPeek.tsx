@@ -27,19 +27,13 @@ import {
   Sparkles,
   X
 } from "@/components/icons";
-import {
-  SESSION_PROJECTION_KIND,
-  SESSION_RUN_STATE_KIND,
-  SESSION_SYNC_STATE_PHASE
-} from "@/session-sync/stateMachineTypes";
-import { AGENT_PEEK_STATUS } from "@/components/domain/preview/agentPeekState";
 import { ACTIVITY_ITEM_STATUS } from "@/stores/activity-types";
 
 export function AgentLinkPeek({ session }: { session: SessionListItem }): React.JSX.Element {
   const sync = useSessionSync({ sessionId: session.session_id });
   const projection = useMemo(
     () =>
-      sync?.projection.kind === SESSION_PROJECTION_KIND.authoritative
+      sync?.projection.kind === "authoritative"
         ? projectSessionDocumentUi(sync.projection.document)
         : undefined,
     [sync]
@@ -50,22 +44,17 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
   const sessionRunId = session.run.kind === SESSION_RUN.none ? null : session.run.run_id;
   const runId = current.runId ?? sessionRunId;
   const detail = useRunDetail(runId, {
-    epoch:
-      current.status === AGENT_PEEK_STATUS.running || current.status === AGENT_PEEK_STATUS.waiting
+    epoch: current.status === "running" || current.status === "waiting"
   });
   const run = detail?.run_id === runId ? detail : undefined;
   const presentation = agentPeekState(selection, run?.status ?? sessionRunStatus);
   const status = presentation.status;
   const running = isExecutingRunStatus(status);
-  const liveStatus = running || status === AGENT_PEEK_STATUS.waiting;
+  const liveStatus = running || status === "waiting";
   const catalog = serverModelsRemote.useValue();
   const steps =
     projection?.items
-      .filter(
-        (item) =>
-          selection?.run.kind === SESSION_RUN_STATE_KIND.running &&
-          item.turnId === selection.run.turnId
-      )
+      .filter((item) => selection?.run.kind === "running" && item.turnId === selection.run.turnId)
       .flatMap(activityItemsOf) ?? [];
   const call = liveStatus
     ? steps.findLast(
@@ -87,9 +76,7 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
   const statusText = agentStatusText(status);
   const activity = liveStatus ? live.readout.text : undefined;
   const text =
-    sync?.phase === SESSION_SYNC_STATE_PHASE.failed
-      ? "Couldn’t load current activity"
-      : (activity ?? statusText);
+    sync?.phase === "failed" ? "Couldn’t load current activity" : (activity ?? statusText);
   const runModel = run?.model.kind === RUN_MODEL.model ? run.model.model_id : undefined;
   const model = runId ? runModel : modelIdOf(session.chat_model);
   const StatusIcon = statusIcons[status];
@@ -107,7 +94,7 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
       <div className="agent-link-peek__meta">
         <div className="agent-link-peek__row text-ink-soft">
           <Activity01 size={ICON.XS} aria-hidden />
-          {status === AGENT_PEEK_STATUS.unknown && !activity ? (
+          {status === "unknown" && !activity ? (
             <Spinner label="Loading activity" />
           ) : (
             <span>{text}</span>
@@ -143,21 +130,21 @@ const statusIcons = {
 
 function agentStatusText(status: AgentPeekStatus): string {
   switch (status) {
-    case AGENT_PEEK_STATUS.running:
+    case "running":
       return "Replying";
-    case AGENT_PEEK_STATUS.pending:
+    case "pending":
       return "Queued";
-    case AGENT_PEEK_STATUS.waiting:
+    case "waiting":
       return "Asking";
-    case AGENT_PEEK_STATUS.completed:
+    case "completed":
       return "Finished";
-    case AGENT_PEEK_STATUS.cancelled:
+    case "cancelled":
       return "Stopped";
-    case AGENT_PEEK_STATUS.interrupted:
+    case "interrupted":
       return "Interrupted";
-    case AGENT_PEEK_STATUS.error:
+    case "error":
       return "Failed";
-    case AGENT_PEEK_STATUS.unknown:
+    case "unknown":
       return "Not known yet";
   }
 }

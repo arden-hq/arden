@@ -3,7 +3,6 @@ import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { browserBridge } from "@/lib/desktop/bridge";
 import { listWords } from "@arden-hq/std/count";
-import { BROWSER_TAB_OWNERSHIP } from "@/lib/desktop/bridgeValues";
 import { APPROVAL_DECISION } from "@/actions/approvals";
 
 type Answer = "once" | "always" | "deny";
@@ -21,7 +20,7 @@ export function SitePermissionPrompt({
   anchor: RefObject<HTMLElement | null>;
   hidden: boolean;
 }): React.JSX.Element {
-  const request = tab.ownership === BROWSER_TAB_OWNERSHIP.user ? tab.permission_request : null;
+  const request = tab.ownership === "user" ? tab.permission_request : null;
   const [closedRef, setClosedRef] = useState<string | null>(null);
   const open = !hidden && request !== null && request.request_ref !== closedRef;
 

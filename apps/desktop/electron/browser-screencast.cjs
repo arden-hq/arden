@@ -1,5 +1,3 @@
-const { CDP_METHOD } = require("./cdp-values.cjs");
-
 const EVERY_NTH_FRAME = 3;
 const MAX_WIDTH = 640;
 const MAX_HEIGHT = 360;
@@ -57,7 +55,7 @@ function createScreencast({ onFrame }) {
       try {
         if (!cdp.isAttached()) cdp.attach("1.3");
         await cdp.sendCommand(
-          CDP_METHOD.startScreencast,
+          "Page.startScreencast",
           mode === CAST_MODE.keepalive
             ? KEEPALIVE
             : {
@@ -72,10 +70,10 @@ function createScreencast({ onFrame }) {
     };
     /** @param {unknown} _event @param {string} method @param {{ sessionId?: number, data?: string, metadata?: { deviceWidth?: number, deviceHeight?: number } }} params @param {string} [sessionId] */
     const onMessage = (_event, method, params, sessionId) => {
-      if (method !== CDP_METHOD.screencastFrame || sessionId) return;
+      if (method !== "Page.screencastFrame" || sessionId) return;
       if (typeof params.sessionId === "number") {
         void cdp
-          .sendCommand(CDP_METHOD.screencastFrameAck, { sessionId: params.sessionId })
+          .sendCommand("Page.screencastFrameAck", { sessionId: params.sessionId })
           .catch(() => {});
       }
       if (mode === CAST_MODE.keepalive || typeof params.data !== "string") return;
@@ -90,8 +88,8 @@ function createScreencast({ onFrame }) {
       if (mode === CAST_MODE.keepalive || !live || contents.isDestroyed() || !cdp.isAttached())
         return;
       try {
-        const { cssLayoutViewport: viewport } = await cdp.sendCommand(CDP_METHOD.getLayoutMetrics);
-        const shot = await cdp.sendCommand(CDP_METHOD.captureScreenshot, {
+        const { cssLayoutViewport: viewport } = await cdp.sendCommand("Page.getLayoutMetrics");
+        const shot = await cdp.sendCommand("Page.captureScreenshot", {
           format: "jpeg",
           quality: QUALITY
         });
@@ -122,7 +120,7 @@ function createScreencast({ onFrame }) {
         cdp.off("detach", onDetach);
         contents.off("did-stop-loading", onLoaded);
         if (!contents.isDestroyed() && cdp.isAttached()) {
-          void cdp.sendCommand(CDP_METHOD.stopScreencast).catch(() => {});
+          void cdp.sendCommand("Page.stopScreencast").catch(() => {});
         }
       }
     });

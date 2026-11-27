@@ -2,10 +2,7 @@ import clsx from "clsx";
 import { FieldRow } from "@/components/layout/FieldRow";
 import { Stack } from "@/components/layout/Layout";
 import { AddBtn, RemoveBtn } from "@/features/settings/components/mcp/atoms";
-import {
-  type McpSecretDraft,
-  MCP_SECRET_DRAFT_KIND
-} from "@/features/settings/components/mcp/payload";
+import { type McpSecretDraft } from "@/features/settings/components/mcp/payload";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
@@ -80,7 +77,7 @@ export function SecretEditor({
   return (
     <Stack>
       {drafts.map((draft, index) =>
-        draft.kind === MCP_SECRET_DRAFT_KIND.retain ? (
+        draft.kind === "retain" ? (
           <FieldRow
             key={`${draft.name}:${index}`}
             fields={[

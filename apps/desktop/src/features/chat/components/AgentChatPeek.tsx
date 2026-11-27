@@ -1,9 +1,6 @@
 import { HISTORY_WINDOW, RUNTIME_RUN } from "@arden-hq/protocol/chat";
 import { RUN_MODEL, RUN_REASONING } from "@arden-hq/protocol/runs";
 import { SESSION_FORK, SESSION_PARENT } from "@arden-hq/protocol/sessions";
-import type { ValueTable } from "@/lib/valueTable";
-import { CHILD_CHAT_PHASE } from "@/stores/peek-types";
-import { SERVER_EVENT_TYPE } from "@/lib/protocolValues/events";
 import { INTERACTION_KIND, ROLE } from "@arden-hq/std/message-vocabulary";
 import { UI_ROLE } from "@/stores/message-types";
 import { CONTENT_LINE } from "@/components/ui/ListRow";
@@ -27,11 +24,7 @@ import { LiveTraceRowView } from "@/features/chat/components/LiveTraceRow";
 import { DelegatedWorkRow } from "@/features/chat/components/DelegatedWorkRow";
 import { ongoingTopLevelCall } from "@/features/chat/lib/workingLabel";
 import { agentPeekState } from "@/components/domain/preview/agentPeekState";
-import {
-  compactingControl,
-  type LiveFacts,
-  PRIMARY_RUN_CONTROL_KIND
-} from "@/domain/run/liveStatus";
+import { compactingControl, type LiveFacts } from "@/domain/run/liveStatus";
 import type { AgentChatPeekState, ChildChatDraftState } from "@/stores/peek-types";
 import { getChatHistoryApi, type HistoryMessage } from "@/api/chat";
 import { dismissChildChat } from "@/actions/child-chat";
@@ -58,15 +51,9 @@ import {
   type AgentSessionView
 } from "@/features/chat/lib/agentChatTranscript";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import { ActivityLane } from "@/features/chat/components/ActivityLane";
 import { AgentPeekComposer } from "@/features/chat/components/AgentPeekComposer";
 import { useAgentPeekComposer } from "@/features/chat/lib/useAgentPeekComposer";
-import {
-  SESSION_PROJECTION_KIND,
-  SESSION_RUN_STATE_KIND,
-  SESSION_SYNC_STATE_PHASE
-} from "@/session-sync/stateMachineTypes";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 type FetchedPrompt = { readonly sessionId: string; readonly prompt: string | null };
@@ -82,29 +69,25 @@ type PeekTarget =
   | { readonly kind: "agent"; readonly peek: AgentChatPeekState }
   | { readonly kind: "side"; readonly draft: Exclude<ChildChatDraftState, { phase: "closing" }> };
 
-const PEEK_TARGET_KIND: ValueTable<PeekTarget["kind"]> = { agent: "agent", side: "side" };
-
 export function AgentChatPeek(): React.JSX.Element | null {
   const peek = useStore((s) => s.agentChatPeek);
   const side = useStore((s) => s.childChatDraft);
   useOnMount(() => {
-    if (useStore.getState().childChatDraft?.phase === CHILD_CHAT_PHASE.closing) dismissChildChat();
+    if (useStore.getState().childChatDraft?.phase === "closing") dismissChildChat();
   });
   if (peek) return <AgentChatPeekContent key={peek.sessionId} target={{ kind: "agent", peek }} />;
-  if (side && side.phase !== CHILD_CHAT_PHASE.closing)
+  if (side && side.phase !== "closing")
     return <AgentChatPeekContent key={side.requestId} target={{ kind: "side", draft: side }} />;
   return null;
 }
 
 function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const setAgentChatPeek = useStore((s) => s.setAgentChatPeek);
-  const side = target.kind === PEEK_TARGET_KIND.side ? target.draft : undefined;
-  const peek = target.kind === PEEK_TARGET_KIND.agent ? target.peek : undefined;
+  const side = target.kind === "side" ? target.draft : undefined;
+  const peek = target.kind === "agent" ? target.peek : undefined;
   const disposable = side !== undefined;
   const sessionId =
-    target.kind === PEEK_TARGET_KIND.agent
-      ? target.peek.sessionId
-      : (target.draft.sessionId ?? null);
+    target.kind === "agent" ? target.peek.sessionId : (target.draft.sessionId ?? null);
   const childChat = side?.sourceSessionId !== undefined;
   const { engine, attachScroller } = useScrollEngine();
   const { attachContent } = engine;
@@ -117,11 +100,9 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const { submittedText, sending, preparing } = composer;
   const sync = useSessionSync({ sessionId });
   const sessionView = useMemo<AgentSessionView>(() => {
-    if (sync?.projection.kind === SESSION_PROJECTION_KIND.authoritative)
+    if (sync?.projection.kind === "authoritative")
       return { kind: "ready", selection: selectSessionDocument(sync.projection.document) };
-    return sync?.phase === SESSION_SYNC_STATE_PHASE.failed
-      ? { kind: "failed" }
-      : { kind: "loading" };
+    return sync?.phase === "failed" ? { kind: "failed" } : { kind: "loading" };
   }, [sync]);
   const currentSessionId = useStore((s) => s.currentSessionId);
   const root = useStore((s) =>
@@ -146,7 +127,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const sideSource = side?.sourceSessionId;
   const selection = sessionView.kind === LOAD_PHASE.ready ? sessionView.selection : undefined;
   const messages = selection?.messages ?? emptyMessages;
-  const running = selection?.run.kind === SESSION_RUN_STATE_KIND.running;
+  const running = selection?.run.kind === "running";
   const terminalEventKey = useMemo(() => {
     let key: string | undefined;
     for (const event of selection?.events ?? []) {
@@ -165,10 +146,10 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const reading = selection !== undefined && selectReadingMessage(selection);
   const lastReply = replies[replies.length - 1];
   const resolvedRun = useMemo(() => agentPeekState(selection, undefined), [selection]);
-  const submitted = side?.phase === CHILD_CHAT_PHASE.sending ? side.submittedText : submittedText;
+  const submitted = side?.phase === "sending" ? side.submittedText : submittedText;
   const firstSendPending =
-    side?.phase === CHILD_CHAT_PHASE.sending ||
-    (side?.phase === CHILD_CHAT_PHASE.open &&
+    side?.phase === "sending" ||
+    (side?.phase === "open" &&
       submittedText !== undefined &&
       replies.length === 0 &&
       sessionView.kind !== LOAD_PHASE.failed);
@@ -180,22 +161,18 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   const liveSteps = useMemo(() => liveSegment?.trace ?? [], [liveSegment]);
   const shownReplies = replies.filter((reply) => reply !== liveSegment);
   const liveRunId =
-    sync?.phase === SESSION_SYNC_STATE_PHASE.live &&
-    selection?.run.kind === SESSION_RUN_STATE_KIND.running
-      ? selection.run.runId
-      : undefined;
+    sync?.phase === "live" && selection?.run.kind === "running" ? selection.run.runId : undefined;
   const liveFacts = useMemo(() => {
     const ongoing = ongoingTopLevelCall(liveSteps);
     const compaction = selection?.events.findLast(
       (event) =>
-        (event.type === SERVER_EVENT_TYPE.compactionStarted ||
-          event.type === SERVER_EVENT_TYPE.compactionFinished) &&
+        (event.type === "compaction_started" || event.type === "compaction_finished") &&
         event.run_id === liveRunId
     );
     return {
       control:
-        resolvedRun.control.kind === PRIMARY_RUN_CONTROL_KIND.none
-          ? compactingControl(compaction?.type === SERVER_EVENT_TYPE.compactionStarted)
+        resolvedRun.control.kind === "none"
+          ? compactingControl(compaction?.type === "compaction_started")
           : resolvedRun.control,
       reading,
       work: ongoing !== null ? "tool" : "model",
@@ -378,7 +355,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
             onJump={showInChat}
           />
         )}
-        <EdgeScroll look={EDGE_SCROLL_LOOK.peek} ref={attachScroller}>
+        <EdgeScroll look="peek" ref={attachScroller}>
           <ActivityLane
             ref={attachContent}
             className="agent-chat-peek__messages flex flex-col"
@@ -386,7 +363,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
             activity={
               liveStands && (firstSendPending || sending || liveActivity.visible) ? (
                 <LiveTraceRowView
-                  connected={sync?.phase === SESSION_SYNC_STATE_PHASE.live}
+                  connected={sync?.phase === "live"}
                   readout={liveActivity.readout}
                 />
               ) : (

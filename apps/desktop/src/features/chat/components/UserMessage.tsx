@@ -4,7 +4,7 @@ import { UI_ROLE } from "@/stores/message-types";
 import { Bubble, BubbleLabel, MessageContent } from "@/components/layout/MessageContent";
 import { chatGroupAttributes } from "@/domain/chat/chatGroups";
 import { messageChatGroupMark } from "@/stores/transcript-display";
-import { CHAT_ROLE, chatRole } from "@/domain/chat/chatRole";
+import { chatRole } from "@/domain/chat/chatRole";
 import { sessionByRef } from "@/stores/session-sets";
 import { SEPARATOR } from "@/lib/menu/model";
 import { copyEntry } from "@/lib/menu/menuEntries";
@@ -27,7 +27,6 @@ import type { SessionListItem } from "@/api/types";
 import { viewSkill } from "@/actions/skills";
 import { navigateToSession } from "@/actions/navigation";
 import { chatRefsIn, splitMentions, type MentionSegment } from "@/features/chat/lib/chatMentions";
-import type { ValueTable } from "@/lib/valueTable";
 import { ICON } from "@/lib/theme/icons";
 import { MessageFrame } from "@/features/chat/components/MessageActions";
 import { useNativeMenu } from "@/lib/menu/nativeContextMenu";
@@ -40,17 +39,10 @@ import {
   useRoleMessage,
   useSourceFocused
 } from "@/features/chat/lib/messageShared";
-import { HISTORY_IMAGE_MEDIA_TYPE } from "@/lib/protocolValues/chat";
 
 type MessageSegment =
   | MentionSegment
   | { readonly kind: "reference"; readonly reference: InlineReference };
-
-const MESSAGE_SEGMENT_KIND: ValueTable<Exclude<MessageSegment, string>["kind"]> = {
-  chat: "chat",
-  skill: "skill",
-  reference: "reference"
-};
 
 const trimmedNameOf = (session: { readonly name: SessionName } | undefined): string | undefined =>
   session === undefined ? undefined : nameText(session.name)?.trim();
@@ -138,9 +130,9 @@ function ChatTaskMessageBubble({ request }: { request: string }) {
 
 function imageSource(image: UiMessageImage): string {
   switch (image.mediaType) {
-    case HISTORY_IMAGE_MEDIA_TYPE.imagePng:
+    case "image/png":
       return `data:image/png;base64,${image.data}`;
-    case HISTORY_IMAGE_MEDIA_TYPE.imageJpeg:
+    case "image/jpeg":
       return `data:image/jpeg;base64,${image.data}`;
   }
 }
@@ -183,9 +175,7 @@ function mentionSegmentsOf(
   });
   const tail = content.slice(references.at(-1)?.end ?? 0);
   const segments = [...pieces, ...(splitMentions(tail, skills, sessions) ?? [tail])];
-  return segments.some(
-    (segment) => typeof segment !== "string" && segment.kind !== MESSAGE_SEGMENT_KIND.reference
-  )
+  return segments.some((segment) => typeof segment !== "string" && segment.kind !== "reference")
     ? segments
     : null;
 }
@@ -240,7 +230,7 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
         entryAnimation(message, "board-arrive"),
         sourceFocused && SOURCE_FOCUS_SCROLL_CLASS
       )}
-      {...chatRole(CHAT_ROLE.user)}
+      {...chatRole("user")}
       {...chatGroupAttributes(messageChatGroupMark(message))}
       data-id={id}
       data-reveal-scope
@@ -275,7 +265,7 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
                         {mentionSegments.map((segment, i) => {
                           if (typeof segment === "string") return <span key={i}>{segment}</span>;
                           switch (segment.kind) {
-                            case MESSAGE_SEGMENT_KIND.reference:
+                            case "reference":
                               return (
                                 <DestinationLink
                                   key={i}
@@ -285,9 +275,9 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
                                   {segment.reference.label}
                                 </DestinationLink>
                               );
-                            case MESSAGE_SEGMENT_KIND.skill:
+                            case "skill":
                               return <SkillInlineToken key={i} skill={segment.skill} />;
-                            case MESSAGE_SEGMENT_KIND.chat:
+                            case "chat":
                               return <ChatInlineToken key={i} session={segment.session} />;
                           }
                         })}

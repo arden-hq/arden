@@ -25,12 +25,7 @@ import { userErrorText } from "@/lib/format/userErrorText";
 import { ICON } from "@/lib/theme/icons";
 import { SESSION_RUN } from "@arden-hq/protocol/sessions";
 import { subscribeAutomationEvents } from "@/lib/data/automationEventTaps";
-import { AUTOMATION_EVENT_TYPE_2 } from "@/lib/protocolValues/events";
 import { useSubscription } from "@/lib/react/useSubscription";
-import {
-  BROWSER_PROCEDURE_JOB_STATUS,
-  BROWSER_PROCEDURE_STATUS
-} from "@/lib/protocolValues/browser-procedures";
 
 const STATUS_WORDS = {
   candidate: "Not used yet",
@@ -50,10 +45,7 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
   useSubscription(
     () =>
       subscribeAutomationEvents((event) => {
-        if (
-          event.type === AUTOMATION_EVENT_TYPE_2.sessionActivity &&
-          event.session.run.kind === SESSION_RUN.settled
-        ) {
+        if (event.type === "session_activity" && event.session.run.kind === SESSION_RUN.settled) {
           void refresh();
         }
       }),
@@ -113,12 +105,11 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
           {!data.enabled && (
             <InlineError tone="muted">Automatic learning and reuse are off.</InlineError>
           )}
-          {data.enabled &&
-            data.jobs.some((job) => job.status !== BROWSER_PROCEDURE_JOB_STATUS.failed) && (
-              <InlineError tone="muted">Learning from completed browser tasks…</InlineError>
-            )}
+          {data.enabled && data.jobs.some((job) => job.status !== "failed") && (
+            <InlineError tone="muted">Learning from completed browser tasks…</InlineError>
+          )}
           {data.jobs
-            .filter((job) => job.status === BROWSER_PROCEDURE_JOB_STATUS.failed)
+            .filter((job) => job.status === "failed")
             .map((job) => (
               <InlineError key={job.id}>
                 {job.error ?? "A browser procedure could not be learned."}
@@ -144,7 +135,7 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
                     )
                   }
                   selected={procedure.id === selectedId}
-                  quiet={procedure.status === BROWSER_PROCEDURE_STATUS.disabled}
+                  quiet={procedure.status === "disabled"}
                   onClick={() =>
                     setSelectedId((current) =>
                       current === procedure.id ? undefined : procedure.id
@@ -159,7 +150,7 @@ export function BrowserProcedures({ onClose }: { onClose: () => void }): ReactEl
                     node: (
                       <SwitchControl
                         aria-label={`Enable ${procedure.name}`}
-                        checked={procedure.status !== BROWSER_PROCEDURE_STATUS.disabled}
+                        checked={procedure.status !== "disabled"}
                         disabled={mutation.busy || read.error !== null}
                         onChange={(enabled) =>
                           void mutation.run(async () => {

@@ -17,15 +17,8 @@ import type { PreparedRoute } from "@/lib/navigation/preparedRoute";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
 import { selectRoute } from "@/lib/shell/route";
 import { routeDestination, WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
-import { type PanelOpen, type RoutePanel, WORKSPACE_PANEL } from "@/stores/workspace";
+import { type PanelOpen, type RoutePanel } from "@/stores/workspace";
 import type { AppDestination } from "@/api/navigation";
-import {
-  APP_DESTINATION_KIND,
-  AUTOMATION_DESTINATION,
-  MEMORY_DESTINATION,
-  SESSION_DESTINATION_TURN,
-  SETTINGS_DESTINATION_TAB
-} from "@/lib/protocolValues/misc";
 import { spaceIdOf } from "@arden-hq/protocol/sessions";
 import { type AppDestinationRef, APP_DESTINATION_REF_KIND } from "@/lib/navigation/appDestination";
 import type { LoadHistoryOptions } from "@/actions/history";
@@ -39,19 +32,11 @@ import { getState, setState } from "@/stores";
 import { automationsRemote } from "@/stores/server-lists";
 import { composerDraftKey } from "@/stores/composer-draft";
 import type { State } from "@/stores/types";
-import {
-  openMainSpace,
-  openSpace,
-  type SpaceOpening,
-  SPACE_OPENING
-} from "@/actions/spaces/detail";
+import { openMainSpace, openSpace, type SpaceOpening } from "@/actions/spaces/detail";
 import { landOnChatKey } from "@/lib/navigation/chatLanding";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
-import {
-  APP_NAVIGATION_FAILURE_REASON,
-  type AppNavigationResult
-} from "@/actions/navigationResult";
+import { type AppNavigationResult } from "@/actions/navigationResult";
 
 async function enterPreparedRoute(route: PreparedRoute, enter: () => void): Promise<void> {
   const intent = beginNavigation();
@@ -85,13 +70,13 @@ const memoryOpen = (path: string | null | undefined, anchor?: string): PanelOpen
 export function currentDestination(): AppDestination {
   const state = getState();
   const route = selectRoute(state);
-  if (route.panel && state.workspace && state.workspace.panel !== WORKSPACE_PANEL.settings)
+  if (route.panel && state.workspace && state.workspace.panel !== "settings")
     return routeDestination(state.workspace);
   if (route.sessionId)
     return {
       kind: "session",
       session_id: route.sessionId,
-      turn: { kind: SESSION_DESTINATION_TURN.latest }
+      turn: { kind: "latest" }
     };
   if (route.spaceKey) return { kind: "space", space_id: route.spaceKey };
   return route.newChat
@@ -127,8 +112,8 @@ async function resolveAppDestinationRef(
           session_id: session.session_id,
           turn:
             reference.turn_id === undefined
-              ? { kind: SESSION_DESTINATION_TURN.latest }
-              : { kind: SESSION_DESTINATION_TURN.turn, turn_id: reference.turn_id }
+              ? { kind: "latest" }
+              : { kind: "turn", turn_id: reference.turn_id }
         };
   }
   return undefined;
@@ -145,7 +130,7 @@ export async function applyAppDestination(
 }
 
 function arrivalOf(opening: SpaceOpening): AppNavigationResult {
-  return opening === SPACE_OPENING.failed
+  return opening === "failed"
     ? { ok: false, error: "That space did not open.", reason: "resolve_failed" }
     : { ok: true };
 }
@@ -154,12 +139,12 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
   const intent = beginNavigation();
   const state = getState();
   switch (destination.kind) {
-    case APP_DESTINATION_KIND.home:
+    case "home":
       if (destination.newChatSpaceId === undefined) return arrivalOf(await openMainSpace());
       goToNewSessionHome(destination.newChatSpaceId);
       setState({ newChatOpen: true });
       return { ok: true };
-    case APP_DESTINATION_KIND.session:
+    case "session":
       if (!isKnownSessionId(destination.session_id)) {
         try {
           if ((await resolveSessionId(destination.session_id)) === null) {
@@ -172,20 +157,20 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       if (intent.aborted) return { ok: true };
       await switchSession(
         destination.session_id,
-        destination.turn.kind === SESSION_DESTINATION_TURN.latest
+        destination.turn.kind === "latest"
           ? undefined
           : { around: destination.turn.turn_id, focusMessageId: destination.turn.turn_id }
       );
       return { ok: true };
-    case APP_DESTINATION_KIND.settings:
+    case "settings":
       state.openPanel({
         panel: "settings",
-        tab: destination.tab.kind === SETTINGS_DESTINATION_TAB.tab ? destination.tab.tab_id : null
+        tab: destination.tab.kind === "tab" ? destination.tab.tab_id : null
       });
       return { ok: true };
-    case APP_DESTINATION_KIND.automation:
+    case "automation":
       if (
-        destination.target.kind === AUTOMATION_DESTINATION.automation &&
+        destination.target.kind === "automation" &&
         !automationsRemote
           .get()
           ?.some((automation) => automation.task_id === taskIdOf(destination.target))
@@ -196,21 +181,19 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
           reason: "unavailable"
         };
       }
-      if (destination.target.kind === AUTOMATION_DESTINATION.automation)
+      if (destination.target.kind === "automation")
         await openAutomationTarget(destination.target.task_id);
       else await enterPanel(WORKSPACE_ROUTES.automations.home);
       return { ok: true };
-    case APP_DESTINATION_KIND.task:
+    case "task":
       openTaskPeek(destination.item_id, null, destination.file ?? null);
       return { ok: true };
-    case APP_DESTINATION_KIND.memory:
+    case "memory":
       await enterPanel(
-        memoryOpen(
-          destination.target.kind === MEMORY_DESTINATION.page ? destination.target.path : null
-        )
+        memoryOpen(destination.target.kind === "page" ? destination.target.path : null)
       );
       return { ok: true };
-    case APP_DESTINATION_KIND.space:
+    case "space":
       if (!state.spaces.recordsById[destination.space_id]) {
         return { ok: false, error: "That space is no longer available.", reason: "unavailable" };
       }
@@ -220,8 +203,7 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
 
 const taskIdOf = (
   target: Extract<AppDestination, { kind: "automation" }>["target"]
-): string | undefined =>
-  target.kind === AUTOMATION_DESTINATION.automation ? target.task_id : undefined;
+): string | undefined => (target.kind === "automation" ? target.task_id : undefined);
 
 function knownSessionIdIn(state: State, sessionId: string): boolean {
   return (
@@ -241,7 +223,7 @@ function spaceOfSession(sessionId: string): string | null | undefined {
 
 export function recordCurrentDestination(): void {
   const now = currentDestination();
-  rememberReloadPlace(now.kind === APP_DESTINATION_KIND.session ? now.session_id : undefined);
+  rememberReloadPlace(now.kind === "session" ? now.session_id : undefined);
   const current = appHistory.current;
   if (current && sameDestination(current, now)) return;
   if (current && replacesHistoryEntry(current, now, spaceOfSession)) {
@@ -253,17 +235,16 @@ export function recordCurrentDestination(): void {
   publishHistory();
 }
 
-const MOVEMENT = { back: "back", forward: "forward" } as const;
-type Movement = (typeof MOVEMENT)[keyof typeof MOVEMENT];
+type Movement = "back" | "forward";
 
 async function step(movement: Movement): Promise<void> {
-  const target = movement === MOVEMENT.back ? appHistory.back() : appHistory.forward();
+  const target = movement === "back" ? appHistory.back() : appHistory.forward();
   if (!target) return;
   const result = await applyAppDestination(target);
   if (!result.ok) {
-    if (result.reason === APP_NAVIGATION_FAILURE_REASON.unavailable) await step(movement);
+    if (result.reason === "unavailable") await step(movement);
     else {
-      if (movement === MOVEMENT.back) appHistory.forward();
+      if (movement === "back") appHistory.forward();
       else appHistory.back();
       publishHistory();
       throw new Error(result.error);

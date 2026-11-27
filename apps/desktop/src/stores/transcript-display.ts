@@ -1,7 +1,6 @@
-import { ASSISTANT_TEXT_PHASE, HISTORY_TOOL_CALL_EXECUTION } from "@/lib/protocolValues/chat";
 import { UI_ROLE } from "@/stores/message-types";
 import { toolDisplay } from "@/domain/tool-display";
-import { TOOL_DISPLAY_CARD } from "@/lib/protocolValues/tools";
+import { TOOL_DISPLAY_CARD } from "@arden-hq/protocol/tools";
 import { equalChatGroupMarks, type ChatGroupMark } from "@/domain/chat/chatGroups";
 import { handoffSource } from "@/domain/chat/handoff";
 import {
@@ -15,14 +14,7 @@ import { isAskCall } from "@arden-hq/protocol/views";
 import type { AssistantMessage, Role, UiMessage, UiMessageOf } from "@/stores/message-types";
 import { ACTIVITY_ITEM_PRESENTATION } from "@/stores/activity-types";
 
-export const TRANSCRIPT_PHASE_ROLE = {
-  card: "card",
-  input: "input",
-  work: "work",
-  report: "report",
-  message: "message"
-} as const;
-type TranscriptPhaseRole = (typeof TRANSCRIPT_PHASE_ROLE)[keyof typeof TRANSCRIPT_PHASE_ROLE];
+type TranscriptPhaseRole = "card" | "input" | "work" | "report" | "message";
 
 export interface TranscriptDisplayMeta {
   groupMark: ChatGroupMark;
@@ -109,7 +101,7 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
       activity?.items.filter(
         (item) =>
           toolDisplay(item.kind).card === TOOL_DISPLAY_CARD.command &&
-          item.toolExecution !== HISTORY_TOOL_CALL_EXECUTION.provider
+          item.toolExecution !== "provider"
       ).length ?? 0
   };
 }
@@ -123,8 +115,7 @@ export function messageChatGroupMark(
     turnId: message.turnId ?? null,
     at: message.turn?.startedAt ?? null,
     until:
-      message.role === UI_ROLE.assistant &&
-      message.assistantPhase !== ASSISTANT_TEXT_PHASE.commentary
+      message.role === UI_ROLE.assistant && message.assistantPhase !== "commentary"
         ? (message.turn?.endedAt ?? null)
         : null,
     continues

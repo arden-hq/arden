@@ -45,15 +45,11 @@ import {
   withoutTitleDate,
   type WorkspaceDir
 } from "@/features/memory/lib/workspaceTree";
-import {
-  type MemoryRailMode,
-  MEMORY_RAIL_MODE
-} from "@/features/memory/components/notebookRailMode";
+import { type MemoryRailMode } from "@/features/memory/components/notebookRailMode";
 import { RailRow, RailSearchLabel, RailSearchMeta } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
 import { Section } from "@/components/layout/Layout";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { EDGE_SCROLL_LOOK } from "@/components/ui/EdgeScrollValues";
 import {
   FOLDER_PAGE_CAP,
   NOTEBOOK_COLLAPSED_KEY,
@@ -416,7 +412,7 @@ export function NotebookRail({
       );
     }
     if (searchOpen) return searchList();
-    return mode === MEMORY_RAIL_MODE.files ? files : notebook;
+    return mode === "files" ? files : notebook;
   };
 
   return (
@@ -486,7 +482,7 @@ export function NotebookRail({
               }
         }
       />
-      <EdgeScroll ref={scrollerRef} look={EDGE_SCROLL_LOOK.memoryRail}>
+      <EdgeScroll ref={scrollerRef} look="memoryRail">
         <BlurSwap variant="block" swapKey={searchOpen ? "search" : mode}>
           {body()}
         </BlurSwap>

@@ -4,7 +4,6 @@ import { runBuiltinCommand } from "@/actions/builtins";
 import { filterEntityReferences, referenceDetail } from "@/lib/navigation/entityReferences";
 import { useEntityReferences } from "@/features/chat/lib/useEntityReferences";
 import {
-  COMMAND_ENTRY_KIND,
   type CommandEntry,
   filterCommands,
   mentionEntries,
@@ -74,15 +73,13 @@ export function useComposerPicker({
     if (mention?.trigger === MENTION_TRIGGER.entity) {
       return mentionEntries(
         referenceTargets,
-        filterCommands(allCommands, query).filter(
-          (entry) => entry.kind === COMMAND_ENTRY_KIND.skill
-        ),
+        filterCommands(allCommands, query).filter((entry) => entry.kind === "skill"),
         chatTargets
       );
     }
     const matches = filterCommands(allCommands, query);
     return mention !== null && mention.start > 0
-      ? matches.filter((entry) => entry.kind === COMMAND_ENTRY_KIND.skill)
+      ? matches.filter((entry) => entry.kind === "skill")
       : matches;
   }, [allCommands, referenceTargets, chatTargets, mention, query]);
   const [dismissedQuery, setDismissedQuery] = useState<string | null>(null);
@@ -90,19 +87,19 @@ export function useComposerPicker({
   const pickerOpen = query !== null && query !== dismissedQuery && filteredCommands.length > 0;
   function applyPickerSelection(entry: CommandEntry) {
     const el = inputRef.current;
-    if (entry.kind === COMMAND_ENTRY_KIND.builtin) {
+    if (entry.kind === "builtin") {
       setDraft("");
       void runBuiltinCommand(entry.name, "");
       return;
     }
-    if (entry.kind === COMMAND_ENTRY_KIND.reference) {
+    if (entry.kind === "reference") {
       if (!entry.reference || !el || mention === null) return;
       insertEntityReference(el, mention.start, caret, entry.reference);
       setDraft(serializeEditor(el));
       setCaret(caretOffset(el));
       return;
     }
-    if (entry.kind === COMMAND_ENTRY_KIND.chat) {
+    if (entry.kind === "chat") {
       if (!entry.session || !el || mention === null) return;
       insertChatMention(el, mention.start, caret, entry.session);
       setDraft(serializeEditor(el));

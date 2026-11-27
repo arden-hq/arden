@@ -5,18 +5,17 @@ import {
   navigateToDestination,
   navigateToSession
 } from "@/actions/navigation";
-import { TOAST_TARGET_KIND } from "@/lib/toast/taskToast";
 
 configureToastOpener(async (target) => {
   switch (target.kind) {
-    case TOAST_TARGET_KIND.session:
+    case "session":
       await navigateToSession(target.sessionId);
       return { ok: true };
-    case TOAST_TARGET_KIND.automation:
+    case "automation":
       if (target.taskId) await navigateToAutomationTarget(target.taskId, { run: "latest" });
       else await navigateToAutomations(null);
       return { ok: true };
-    case TOAST_TARGET_KIND.destination:
+    case "destination":
       return navigateToDestination(target.destination);
   }
 });

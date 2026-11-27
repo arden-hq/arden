@@ -31,7 +31,7 @@ import {
   SettingsSkeleton,
   SettingsSubRow
 } from "@/features/settings/components/SettingsPage";
-import { useAutosave, AUTOSAVE_STATUS_KIND } from "@/features/settings/lib/useAutosave";
+import { useAutosave } from "@/features/settings/lib/useAutosave";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { showNotice } from "@/lib/toast/toast";
 import { useMutationState } from "@/hooks/useMutationState";
@@ -45,7 +45,6 @@ import { Stack, Section } from "@/components/layout/Layout";
 import { Text } from "@/components/layout/Text";
 import { CleanupPlan, SpaceUsed } from "@/features/settings/components/StorageParts";
 import { measuredLine, useNow } from "@/features/settings/lib/storageUsage";
-import { STORAGE_CATEGORY_ID } from "@/lib/protocolValues/storage";
 
 const MAX_SPACE_ISSUE = "Enter at least 0.1 GB, or leave it empty for no limit.";
 
@@ -193,13 +192,13 @@ export function StorageTab(): React.JSX.Element {
 
   const categoryAction = (id: StorageCategory["id"]) => {
     switch (id) {
-      case STORAGE_CATEGORY_ID.other:
+      case "other":
         return (
           <Button size="sm" variant="quiet" onClick={openFiles}>
             Inspect files
           </Button>
         );
-      case STORAGE_CATEGORY_ID.chats:
+      case "chats":
         return (
           <Button
             size="sm"
@@ -209,7 +208,7 @@ export function StorageTab(): React.JSX.Element {
             Manage chats
           </Button>
         );
-      case STORAGE_CATEGORY_ID.skills:
+      case "skills":
         return (
           <Button
             size="sm"
@@ -219,7 +218,7 @@ export function StorageTab(): React.JSX.Element {
             Manage skills
           </Button>
         );
-      case STORAGE_CATEGORY_ID.housekeeping:
+      case "housekeeping":
         return (
           <Button
             size="sm"
@@ -231,9 +230,9 @@ export function StorageTab(): React.JSX.Element {
             {tidyMutation.busy ? "Tidying…" : "Tidy up"}
           </Button>
         );
-      case STORAGE_CATEGORY_ID.channels:
-      case STORAGE_CATEGORY_ID.agents:
-      case STORAGE_CATEGORY_ID.knowledge:
+      case "channels":
+      case "agents":
+      case "knowledge":
         return null;
     }
   };
@@ -285,7 +284,7 @@ export function StorageTab(): React.JSX.Element {
         label="Cleanup rules"
         foot="Never deleted: the open chat, pinned chats, and chats tied to a Space, Task, Automation or unfinished work."
       >
-        {policy.status.kind === AUTOSAVE_STATUS_KIND.unavailable ? (
+        {policy.status.kind === "unavailable" ? (
           <SettingsError
             title="Couldn’t load your cleanup rules"
             message={policy.status.error}

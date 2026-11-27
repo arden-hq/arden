@@ -7,8 +7,6 @@ const path = require("node:path");
 const { ipcContract, defineHandlers } = require("./ipc-contract.cjs");
 const { errorText } = require("./unknown.cjs");
 const { installPerformanceAccess } = require("./performance-access.cjs");
-const { MENU_ROLE } = require("./menu-values.cjs");
-const { CDP_METHOD } = require("./cdp-values.cjs");
 
 const RECORDING_OWNER = Object.freeze({ menu: "menu", agent: "agent" });
 const RECORD_ACTION = Object.freeze({ start: "start", stop: "stop" });
@@ -84,7 +82,7 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
     try {
       if (!show) {
         if (fpsContents && !fpsContents.isDestroyed() && fpsContents.debugger.isAttached()) {
-          await fpsContents.debugger.sendCommand(CDP_METHOD.setShowFPSCounter, { show: false });
+          await fpsContents.debugger.sendCommand("Overlay.setShowFPSCounter", { show: false });
           fpsContents.debugger.detach();
         }
         fpsContents = undefined;
@@ -108,7 +106,7 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
       };
       target.debugger.once("detach", detached);
       target.once("destroyed", detached);
-      await target.debugger.sendCommand(CDP_METHOD.setShowFPSCounter, { show: true });
+      await target.debugger.sendCommand("Overlay.setShowFPSCounter", { show: true });
       fpsItem.checked = true;
     } catch (error) {
       if (fpsContents && !fpsContents.isDestroyed() && fpsContents.debugger.isAttached())
@@ -256,7 +254,7 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
   /** @param {import("electron").Menu} parent */
   function clearDefaultDevToolsShortcut(parent) {
     for (const item of parent.items) {
-      if (/** @type {string | undefined} */ (item.role) === MENU_ROLE.toggledevtools) {
+      if (/** @type {string | undefined} */ (item.role) === "toggledevtools") {
         item.accelerator = null;
         item.registerAccelerator = false;
       }

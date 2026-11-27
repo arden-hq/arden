@@ -24,7 +24,7 @@ export function SpaceLoadState({
   }, [onRetry, spaceKey]);
   const held = useHeldForOutage({ failed, retry });
   const slot = useLoadingSlot(!failed || held);
-  const fill = frame === SPACE_LOAD_STATE_FRAME.page;
+  const fill = frame === "page";
   const state =
     failed && !held ? (
       <Callout
@@ -49,5 +49,4 @@ export function SpaceLoadState({
   return <ViewFill place="notice">{state}</ViewFill>;
 }
 
-const SPACE_LOAD_STATE_FRAME = { page: "page", inline: "inline" } as const;
-type SpaceLoadStateFrame = (typeof SPACE_LOAD_STATE_FRAME)[keyof typeof SPACE_LOAD_STATE_FRAME];
+type SpaceLoadStateFrame = "page" | "inline";

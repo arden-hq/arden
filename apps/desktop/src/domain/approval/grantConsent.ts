@@ -4,7 +4,6 @@ import {
   type GoogleAccount,
   type GoogleGrant
 } from "@arden-hq/protocol/google";
-import { GOOGLE_AUTHORIZATION_STATUS } from "@/lib/protocolValues/google";
 
 const CONSENT_POLL_MS = 1_500;
 
@@ -37,10 +36,7 @@ function accountFor(accounts: ReadonlyArray<GoogleAccount>, need: GrantNeed) {
 function grantMissing(account: GoogleAccount, grant: GoogleGrant): boolean {
   const { service } = GOOGLE_GRANTS[grant];
   const authorization = account.authorizations.find((item) => item.service === service);
-  return (
-    authorization?.status === GOOGLE_AUTHORIZATION_STATUS.ready &&
-    !googleAccountHasGrant(account, grant)
-  );
+  return authorization?.status === "ready" && !googleAccountHasGrant(account, grant);
 }
 
 export async function ensureGoogleGrant(

@@ -5,7 +5,6 @@ import { Input } from "@/components/ui/Input";
 import { Spinner } from "@/components/ui/Spinner";
 import { ICON } from "@/lib/theme/icons";
 import { DynamicIconSwap } from "@/components/ui/IconSwap";
-import { KEY } from "@/lib/dom/keys";
 
 interface SearchInputProps {
   value: string;
@@ -27,12 +26,7 @@ interface SearchInputProps {
   >;
 }
 
-const SEARCH_INPUT_PROPS_SIZE = {
-  default: "default",
-  compact: "compact",
-  command: "command"
-} as const;
-type SearchInputPropsSize = (typeof SEARCH_INPUT_PROPS_SIZE)[keyof typeof SEARCH_INPUT_PROPS_SIZE];
+type SearchInputPropsSize = "default" | "compact" | "command";
 
 export function SearchInput({
   value,
@@ -50,7 +44,7 @@ export function SearchInput({
   onClose,
   inputProps
 }: SearchInputProps): React.JSX.Element {
-  const command = size === SEARCH_INPUT_PROPS_SIZE.command;
+  const command = size === "command";
   return (
     <Input
       {...(inputRef === undefined ? {} : { ref: inputRef })}
@@ -61,7 +55,7 @@ export function SearchInput({
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(event) => {
         inputProps?.onKeyDown?.(event);
-        if (onClose === undefined || event.key !== KEY.escape) return;
+        if (onClose === undefined || event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
         onClose();
@@ -71,7 +65,7 @@ export function SearchInput({
       aria-busy={busy || undefined}
       autoFocus={autoFocus}
       spellCheck={false}
-      size={size === SEARCH_INPUT_PROPS_SIZE.default ? "md" : size}
+      size={size === "default" ? "md" : size}
       className={clsx(className, fill && "arden-field-fill")}
       slotStart={
         command ? undefined : (

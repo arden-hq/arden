@@ -2,7 +2,7 @@ import { pickModelName } from "@/components/domain/modelPickerOptions";
 import { useStore } from "@/stores/index";
 import { sessionByRef } from "@/stores/session-sets";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
-import { DESTINATION_KIND, type Destination } from "@/domain/approval/automationApproval";
+import { type Destination } from "@/domain/approval/automationApproval";
 
 export function DestinationName({
   destination,
@@ -12,16 +12,16 @@ export function DestinationName({
   chatName: string | null;
 }): React.JSX.Element {
   const named = useStore((state) =>
-    destination.kind === DESTINATION_KIND.chat
+    destination.kind === "chat"
       ? (sessionByRef(state.sessions, destination.ref)?.name ?? destination.ref)
       : null
   );
   switch (destination.kind) {
-    case DESTINATION_KIND.current:
+    case "current":
       return <>This chat{chatName ? `, ${chatName}` : ""}</>;
-    case DESTINATION_KIND.own:
+    case "own":
       return <>Its own chat</>;
-    case DESTINATION_KIND.chat:
+    case "chat":
       return <>{named}</>;
   }
 }

@@ -1,4 +1,3 @@
-import { CHILD_CHAT_PHASE } from "@/stores/peek-types";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 import { useMutationState } from "@/hooks/useMutationState";
@@ -56,11 +55,11 @@ export function useAgentPeekComposer({
   const sendState = useMutationState();
   const sending = sendState.busy;
   const [retry, setRetry] = useState<Retry | null>(null);
-  const preparing = side !== undefined && side.phase !== CHILD_CHAT_PHASE.open;
+  const preparing = side !== undefined && side.phase !== "open";
   const composerText = preparing ? side.text : (retry?.displayText ?? draft);
   const { error: sendError, fail: setSendError } = sendState;
   const send = () => {
-    if (!composerText.trim() || sending || side?.phase === CHILD_CHAT_PHASE.sending) return;
+    if (!composerText.trim() || sending || side?.phase === "sending") return;
     follow();
     if (preparing) {
       setSubmittedText(composerText.trim());

@@ -2,8 +2,6 @@ import { RecoveryDeadline, recoveryRetryDelay } from "@/lib/data/recoveryPolicy"
 import type { SessionSync } from "@/session-sync/registry";
 import type { RecoveryEpisode, SessionSyncTimerAdapter } from "@/session-sync/runtimeTypes";
 import {
-  SESSION_SYNC_RESUME_MODE,
-  SESSION_SYNC_STATE_PHASE,
   type SessionSyncState,
   type SessionSyncTransportFailure
 } from "@/session-sync/stateMachineTypes";
@@ -15,23 +13,18 @@ export function isExplicitRefreshTransition<Content, EventPayload>(
   state: SessionSyncState<Content, EventPayload>
 ): boolean {
   if (
-    state.phase === SESSION_SYNC_STATE_PHASE.resuming &&
-    state.mode === SESSION_SYNC_RESUME_MODE.cold &&
+    state.phase === "resuming" &&
+    state.mode === "cold" &&
     state.retryFailure === undefined &&
     state.overflowRestarts === 0 &&
-    (prior.phase === SESSION_SYNC_STATE_PHASE.failed || state.generation !== prior.generation)
+    (prior.phase === "failed" || state.generation !== prior.generation)
   ) {
     return true;
   }
   return (
-    (state.phase === SESSION_SYNC_STATE_PHASE.resuming ||
-      state.phase === SESSION_SYNC_STATE_PHASE.catchingUp) &&
+    (state.phase === "resuming" || state.phase === "catching_up") &&
     state.refreshQueued &&
-    !(
-      (prior.phase === SESSION_SYNC_STATE_PHASE.resuming ||
-        prior.phase === SESSION_SYNC_STATE_PHASE.catchingUp) &&
-      prior.refreshQueued
-    )
+    !((prior.phase === "resuming" || prior.phase === "catching_up") && prior.refreshQueued)
   );
 }
 

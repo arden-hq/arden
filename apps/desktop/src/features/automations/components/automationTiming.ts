@@ -1,4 +1,3 @@
-import { PENDING_APPROVALS_KIND } from "@/domain/automation/automationKinds";
 import { formatRelativeFromNow } from "@/lib/format/format";
 import {
   AUTOMATION_STATE_WORDS,
@@ -7,18 +6,17 @@ import {
 } from "@arden-hq/protocol/automations";
 import { nextRunAt, runningSince } from "@/domain/automation/automationFacts";
 import { countOf } from "@arden-hq/std/count";
-import { AUTOMATION_STATE } from "@/lib/protocolValues/automations";
 
 export function automationTimingStatus(
   automation: Automation,
   trigger: string,
   planResumes?: string | undefined
 ): string {
-  if (automation.pending_approvals.kind === PENDING_APPROVALS_KIND.pending) {
+  if (automation.pending_approvals.kind === "pending") {
     return `${countOf(automation.pending_approvals.count, "request")} to review`;
   }
   const state = automationState(automation);
-  if (state === AUTOMATION_STATE.askingConnection || state === AUTOMATION_STATE.askingApproval)
+  if (state === "asking_connection" || state === "asking_approval")
     return AUTOMATION_STATE_WORDS[state];
   if (automation.enabled && planResumes !== undefined)
     return `paused on your plan limit, resumes ${planResumes}`;

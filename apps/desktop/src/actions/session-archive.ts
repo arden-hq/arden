@@ -1,4 +1,3 @@
-import { CHAT_KIND } from "@/domain/automation/automationKinds";
 import { SESSION_NAME } from "@arden-hq/protocol/sessions";
 import { EMPTY_COMPOSER_DRAFT, composerDraftKey } from "@/stores/composer-draft";
 import { listWords } from "@arden-hq/std/count";
@@ -38,8 +37,7 @@ export async function archiveSession(sessionId: string): Promise<void> {
   const wasOpen = s.currentSessionId === sessionId;
   const remaining = s.sessions.filter((sess) => sess.session_id !== sessionId);
   const deleted = (automationsRemote.get() ?? []).filter(
-    (automation) =>
-      automation.chat.kind !== CHAT_KIND.none && automation.chat.session_id === sessionId
+    (automation) => automation.chat.kind !== "none" && automation.chat.session_id === sessionId
   );
   s.setSessions(remaining);
   try {

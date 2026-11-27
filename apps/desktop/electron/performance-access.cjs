@@ -5,7 +5,6 @@ const path = require("node:path");
 const { randomBytes, timingSafeEqual } = require("node:crypto");
 const { errorText, fieldOf } = require("./unknown.cjs");
 const { parseJsonText } = require("./api-response.cjs");
-const { CONTENT_TYPE, HTTP_METHOD } = require("./http-values.cjs");
 
 const DIAGNOSTIC_PATH = Object.freeze({
   status: "/status",
@@ -23,7 +22,7 @@ async function startPerformanceAccess({ dataRoot, buildLabel, recorder }) {
   const expectedAuthorization = Buffer.from(`Bearer ${capability}`);
   const discoveryPath = path.join(dataRoot, "desktop-diagnostics.json");
   const server = http.createServer(async (request, response) => {
-    response.setHeader("Content-Type", CONTENT_TYPE.json);
+    response.setHeader("Content-Type", "application/json");
     response.setHeader("Cache-Control", "no-store");
     /** @param {number} status @param {object} value */
     const send = (status, value) => {
@@ -49,13 +48,13 @@ async function startPerformanceAccess({ dataRoot, buildLabel, recorder }) {
       return;
     }
     try {
-      if (request.method === HTTP_METHOD.get && request.url === DIAGNOSTIC_PATH.status) {
+      if (request.method === "GET" && request.url === DIAGNOSTIC_PATH.status) {
         send(200, recorder.state());
-      } else if (request.method === HTTP_METHOD.post && request.url === DIAGNOSTIC_PATH.start) {
+      } else if (request.method === "POST" && request.url === DIAGNOSTIC_PATH.start) {
         send(200, await recorder.record("start"));
-      } else if (request.method === HTTP_METHOD.post && request.url === DIAGNOSTIC_PATH.stop) {
+      } else if (request.method === "POST" && request.url === DIAGNOSTIC_PATH.stop) {
         send(200, await recorder.record("stop"));
-      } else if (request.method === HTTP_METHOD.post && request.url === DIAGNOSTIC_PATH.export) {
+      } else if (request.method === "POST" && request.url === DIAGNOSTIC_PATH.export) {
         send(200, await recorder.export(path.join(dataRoot, "diagnostics")));
       } else {
         send(404, { error: "Unknown desktop diagnostic command." });

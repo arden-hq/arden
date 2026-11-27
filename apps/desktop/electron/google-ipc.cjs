@@ -1,6 +1,5 @@
 const { importGoogleOAuthClient } = require("./google-oauth-client.cjs");
 const { ipcContract: ipc, defineHandlers } = require("./ipc-contract.cjs");
-const { HTTP_METHOD } = require("./http-values.cjs");
 
 /**
  * @param {{
@@ -42,7 +41,7 @@ function registerGoogleIpc({ ipcMain, trust, BrowserWindow, dialog, request }) {
             };
             const response = await request({
               path: googleRoutes.client,
-              method: HTTP_METHOD.post,
+              method: "POST",
               body: JSON.stringify(client)
             });
             if (!response.ok) throw new Error("Google client could not be saved");

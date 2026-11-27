@@ -37,10 +37,9 @@ import { ToolsSection } from "@/features/settings/components/mcp/ToolsSection";
 import { EventsSection } from "@/features/settings/components/mcp/EventsSection";
 import { mcpToolSource } from "@/features/settings/components/mcp/toolSource";
 import { Stack } from "@/components/layout/Layout";
-import { MCP_AUTH_MODE, MCP_TRANSPORT_TYPE } from "@/lib/protocolValues/mcp";
 import { DIALOG_MODE, type DialogMode } from "@/features/settings/lib/dialogMode";
 
-type TransportType = (typeof MCP_TRANSPORT_TYPE)[keyof typeof MCP_TRANSPORT_TYPE];
+type TransportType = "stdio" | "http";
 const { Tabs, Tab } = createTabs<TransportType>();
 
 export function ServerForm({
@@ -62,39 +61,37 @@ export function ServerForm({
   const [name, setName] = useState(server?.name ?? "");
   const [transport, setTransport] = useState<TransportType>(initialTransport?.type ?? "http");
   const [command, setCommand] = useState(
-    initialTransport?.type === MCP_TRANSPORT_TYPE.stdio ? initialTransport.command : ""
+    initialTransport?.type === "stdio" ? initialTransport.command : ""
   );
   const [argsList, setArgsList] = useState<string[]>(
-    initialTransport?.type === MCP_TRANSPORT_TYPE.stdio && initialTransport.args.length > 0
+    initialTransport?.type === "stdio" && initialTransport.args.length > 0
       ? [...initialTransport.args]
       : [""]
   );
   const [environment, setEnvironment] = useState<McpSecretDraft[]>(
-    initialTransport?.type === MCP_TRANSPORT_TYPE.stdio
+    initialTransport?.type === "stdio"
       ? retainedSecretDrafts(initialTransport.environmentKeys)
       : [emptySecretDraft()]
   );
-  const [url, setUrl] = useState(
-    initialTransport?.type === MCP_TRANSPORT_TYPE.http ? initialTransport.url : ""
-  );
+  const [url, setUrl] = useState(initialTransport?.type === "http" ? initialTransport.url : "");
   const [auth, setAuth] = useState<McpAuthMode>(
-    initialTransport?.type === MCP_TRANSPORT_TYPE.http ? initialTransport.auth : "none"
+    initialTransport?.type === "http" ? initialTransport.auth : "none"
   );
   const [headers, setHeaders] = useState<McpSecretDraft[]>(
-    initialTransport?.type === MCP_TRANSPORT_TYPE.http
+    initialTransport?.type === "http"
       ? retainedSecretDrafts(initialTransport.headerKeys)
       : [emptySecretDraft()]
   );
 
   const nameValid = /^[a-z][a-z0-9_-]{0,31}$/.test(name.trim());
   const transportValid =
-    transport === MCP_TRANSPORT_TYPE.stdio
+    transport === "stdio"
       ? command.trim().length > 0 && secretDraftsValid(environment)
-      : url.trim().length > 0 && (auth !== MCP_AUTH_MODE.headers || secretDraftsValid(headers));
+      : url.trim().length > 0 && (auth !== "headers" || secretDraftsValid(headers));
   const valid = nameValid && transportValid;
 
   function transportInput() {
-    return transport === MCP_TRANSPORT_TYPE.stdio
+    return transport === "stdio"
       ? buildMcpTransportInput({
           type: "stdio",
           command,
@@ -189,7 +186,7 @@ export function ServerForm({
           <Tab value="http">Streamable HTTP</Tab>
         </Tabs>
 
-        {transport === MCP_TRANSPORT_TYPE.stdio ? (
+        {transport === "stdio" ? (
           <StdioFields
             command={command}
             onCommand={setCommand}

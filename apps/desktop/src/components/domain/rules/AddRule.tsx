@@ -30,13 +30,8 @@ import { quoted } from "@arden-hq/std/count";
 import { RULE_ICON } from "./ruleIcon";
 import { WordsRuleDialog } from "./WordsRuleDialog";
 import "./rules.css";
-import {
-  NEW_PERMISSION_RULE_KIND,
-  PERMISSION_RULE_SUBJECT_KIND
-} from "@/lib/protocolValues/permissions";
 
-const DRAFT = { words: "words", command: "command", tool: "tool" } as const;
-type Draft = (typeof DRAFT)[keyof typeof DRAFT];
+type Draft = "words" | "command" | "tool";
 
 const DRAFT_TITLE: Record<Draft, string> = {
   words: "Rule in your words",
@@ -99,7 +94,7 @@ export function AddRule({
     chosen?: NewPermissionRule["decision"]
   ) => {
     let decision: NewPermissionRule["decision"] = chosen ?? "allow";
-    if (subject.kind === NEW_PERMISSION_RULE_KIND.hostCommands) decision = "ask";
+    if (subject.kind === "host_commands") decision = "ask";
     await run(async () => {
       const next = await saveRule({ list: target, decision, subject });
       onSaved(next);
@@ -115,13 +110,11 @@ export function AddRule({
   const entriesFor = (target: PermissionRuleList): MenuEntry[] => {
     const ruled = new Set(
       held(target).flatMap((rule) =>
-        rule.subject.kind === PERMISSION_RULE_SUBJECT_KIND.connector ? [rule.subject.server] : []
+        rule.subject.kind === "connector" ? [rule.subject.server] : []
       )
     );
     const connectors = (servers ?? []).filter((server) => !ruled.has(server.name));
-    const hostAsks = held(target).some(
-      (rule) => rule.subject.kind === PERMISSION_RULE_SUBJECT_KIND.hostCommands
-    );
+    const hostAsks = held(target).some((rule) => rule.subject.kind === "host_commands");
     return [
       {
         id: "words",
@@ -191,12 +184,12 @@ export function AddRule({
     draft === undefined
       ? []
       : held(draft.list).flatMap((rule) =>
-          rule.subject.kind === PERMISSION_RULE_SUBJECT_KIND.tool ? [rule.subject.tool] : []
+          rule.subject.kind === "tool" ? [rule.subject.tool] : []
         )
   );
 
   let draftBody: ReactNode = null;
-  if (draft?.kind === DRAFT.tool)
+  if (draft?.kind === "tool")
     draftBody = (
       <ToolPick
         ruled={ruledTools}
@@ -227,7 +220,7 @@ export function AddRule({
         ariaLabel="Add rule"
         entries={menu === null ? [] : entries}
       />
-      {draft?.kind === DRAFT.words && (
+      {draft?.kind === "words" && (
         <WordsRuleDialog
           open
           list={draft.list}
@@ -236,12 +229,12 @@ export function AddRule({
         />
       )}
       <Dialog
-        open={draft !== undefined && draft.kind !== DRAFT.words}
+        open={draft !== undefined && draft.kind !== "words"}
         onClose={() => setDraft(undefined)}
         size="sm"
         header={{ title: draft === undefined ? "" : DRAFT_TITLE[draft.kind] }}
         ariaLabel="Add rule"
-        {...(draft?.kind === DRAFT.tool
+        {...(draft?.kind === "tool"
           ? {}
           : {
               footer: (
@@ -283,8 +276,8 @@ function TextDraft({
       <Input
         autoFocus
         aria-label={DRAFT_TITLE[draft]}
-        placeholder={draft === TEXT_DRAFT.command ? "gh pr view" : "Edit your email"}
-        className={draft === TEXT_DRAFT.command ? "font-mono" : undefined}
+        placeholder={draft === "command" ? "gh pr view" : "Edit your email"}
+        className={draft === "command" ? "font-mono" : undefined}
         value={text}
         error={error}
         onChange={(event) => setText(event.target.value)}
@@ -293,8 +286,7 @@ function TextDraft({
   );
 }
 
-const TEXT_DRAFT = { command: "command" } as const;
-type TextDraftDraft = (typeof TEXT_DRAFT)[keyof typeof TEXT_DRAFT];
+type TextDraftDraft = "command";
 
 function ToolPick({
   ruled,

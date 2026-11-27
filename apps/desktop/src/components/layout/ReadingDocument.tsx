@@ -1,23 +1,21 @@
 import type { ReactNode } from "react";
 import "./reading-document.css";
 
-const READING_PAGE_KIND = { read: "read", source: "source" } as const;
-
 type ReadingPageProps = {
   title: string;
   crumb: ReactNode;
   children: ReactNode;
 } & (
   | {
-      kind: typeof READING_PAGE_KIND.read;
+      kind: "read";
       properties?: ReactNode;
       notice?: ReactNode;
     }
-  | { kind: typeof READING_PAGE_KIND.source }
+  | { kind: "source" }
 );
 
 export function ReadingPage(props: ReadingPageProps): React.JSX.Element {
-  const reading = props.kind === READING_PAGE_KIND.read;
+  const reading = props.kind === "read";
   const Crumb = reading ? "div" : "p";
   const heading = <h1 className="layout-reading-page__title">{props.title}</h1>;
   return (
