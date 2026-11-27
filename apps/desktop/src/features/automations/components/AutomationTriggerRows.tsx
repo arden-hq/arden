@@ -1,5 +1,13 @@
+import {
+  AUTOMATION_ACTIVITY_TRIGGERS,
+  AUTOMATION_EVENTS,
+  TRIGGER_STATE,
+  type AutomationEventType,
+  type AutomationOldCondition,
+  type AutomationTriggerSpec
+} from "@arden-hq/protocol/automations";
 import { useState, type JSX } from "react";
-import { useMcpServers } from "@/stores/server-lists";
+import { ScheduleEditor } from "@/components/domain/ScheduleEditor";
 import {
   Bot,
   Brain,
@@ -20,26 +28,15 @@ import {
   type ArdenIcon
 } from "@/components/icons";
 import {
-  AUTOMATION_ACTIVITY_TRIGGERS,
-  AUTOMATION_EVENTS,
-  TRIGGER_STATE,
-  type AutomationEventType,
-  type AutomationOldCondition,
-  type AutomationTriggerSpec
-} from "@arden-hq/protocol/automations";
-import { CloseButton } from "@/components/ui/CloseButton";
-import {
+  SetupLabel,
   SetupRow,
   SetupRowContent,
-  SetupLabel,
   SetupTriggerFrame
 } from "@/components/layout/SetupRows";
+import { CloseButton } from "@/components/ui/CloseButton";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
-import type { MenuAction, MenuEntry } from "@/lib/menu/model";
-import { ScheduleEditor } from "@/components/domain/ScheduleEditor";
-import { useEventCatalog } from "@/hooks/useEventCatalog";
-import { appEventChoices, appEventLabel, type AppEventChoice } from "@/domain/automation/appEvents";
+import { appEventChoices, appEventLabel } from "@/domain/automation/appEvents";
 import { triggerMenuGroups } from "@/domain/automation/triggerMenuGroups";
 import {
   DEFAULT_SCHEDULE,
@@ -47,7 +44,10 @@ import {
   triggerSpecFromSchedule,
   type Schedule
 } from "@/domain/automation/triggerSchedule";
-import { triggerRowValue } from "@/features/automations/lib/runSetup";
+import { triggerRowValue } from "@/features/automations/lib/schedule";
+import { useEventCatalog } from "@/hooks/useEventCatalog";
+import type { MenuAction, MenuEntry } from "@/lib/menu/model";
+import { useMcpServers } from "@/stores/server-lists";
 
 const NEW_TIME_TRIGGER: AutomationTriggerSpec = {
   type: "time",
@@ -76,56 +76,19 @@ const GROUP_ICONS: Record<string, ArdenIcon> = {
   work: CheckList
 };
 
-function kindIcon(row: Schedule): ArdenIcon {
-  switch (row.kind) {
-    case "at":
-    case "every":
-      return TimeSchedule;
-    case "idle":
-      return Hourglass;
-    case "count":
-      return Hash;
-    case "event":
-      return EVENT_ICONS[row.event];
-  }
-}
+const kindIcon = (row: Schedule): ArdenIcon => {
+  if (row.kind === "at" || row.kind === "every") return TimeSchedule;
+  if (row.kind === "idle") return Hourglass;
+  if (row.kind === "count") return Hash;
+  return EVENT_ICONS[row.event];
+};
 
-function appEventTrigger(choice: AppEventChoice): AutomationTriggerSpec {
-  return triggerSpecFromSchedule({
-    ...DEFAULT_SCHEDULE,
-    kind: "event",
-    event: "mcp.event",
-    mcpEvent: { server: choice.server, event: choice.event.name, arguments: {} }
-  });
-}
-
-function appEventTag(added: boolean, choice: AppEventChoice): string | undefined {
-  if (added) return "Added";
-  return choice.needsArguments ? "Set up in chat" : undefined;
-}
-
-function kindLabel(row: Schedule): string {
-  switch (row.kind) {
-    case "at":
-    case "every":
-      return "Schedule";
-    case "idle":
-      return AUTOMATION_ACTIVITY_TRIGGERS.idle.name;
-    case "count":
-      return AUTOMATION_ACTIVITY_TRIGGERS.count.name;
-    case "event":
-      return AUTOMATION_EVENTS[row.event].name;
-  }
-}
-
-function eventTrigger(eventType: AutomationEventType): AutomationTriggerSpec {
-  return triggerSpecFromSchedule({
-    ...DEFAULT_SCHEDULE,
-    kind: "event",
-    event: eventType,
-    lead: eventType === "event_approaching" ? "15" : ""
-  });
-}
+const kindLabel = (row: Schedule): string => {
+  if (row.kind === "at" || row.kind === "every") return "Schedule";
+  if (row.kind === "idle") return AUTOMATION_ACTIVITY_TRIGGERS.idle.name;
+  if (row.kind === "count") return AUTOMATION_ACTIVITY_TRIGGERS.count.name;
+  return AUTOMATION_EVENTS[row.event].name;
+};
 
 export function AutomationTriggerRows({
   rows,
@@ -151,56 +114,43 @@ export function AutomationTriggerRows({
   onAdd: (trigger: AutomationTriggerSpec) => void;
 }): JSX.Element {
   const catalog = useEventCatalog();
-  const servers = useMcpServers();
-  const appEvents = appEventChoices(servers);
-  const offered = catalog.filter(
-    (entry) => AUTOMATION_EVENTS[entry.event_type].audience === "user"
-  );
-  const internal = catalog.filter(
-    (entry) => AUTOMATION_EVENTS[entry.event_type].audience === "internal"
-  );
+  const appEvents = appEventChoices(useMcpServers());
+  const offered = catalog.filter((e) => AUTOMATION_EVENTS[e.event_type].audience === "user");
+  const internal = catalog.filter((e) => AUTOMATION_EVENTS[e.event_type].audience === "internal");
   const [addAt, setAddAt] = useState<MenuAt | null>(null);
   const kinds = rows.map(triggerKind);
-  const eventTypes = rows.flatMap((row) => (row.kind === "event" ? [row.event] : []));
-  const appEventsAdded = rows.flatMap((row) =>
-    row.kind === "event" && row.mcpEvent !== null
-      ? [`${row.mcpEvent.server}/${row.mcpEvent.event}`]
-      : []
+  const eventTypes = rows.flatMap((r) => (r.kind === "event" ? [r.event] : []));
+  const appEventsAdded = rows.flatMap((r) =>
+    r.kind === "event" && r.mcpEvent ? [`${r.mcpEvent.server}/${r.mcpEvent.event}`] : []
   );
-  const add = (trigger: AutomationTriggerSpec) => {
-    onAdd(trigger);
-  };
-  const { groups, flat } = triggerMenuGroups(offered.map((entry) => entry.event_type));
-  const offersAppEvents = offered.some((entry) => entry.event_type === "mcp.event");
-  const appServers = offersAppEvents ? [...new Set(appEvents.map((choice) => choice.server))] : [];
+  const { groups, flat } = triggerMenuGroups(offered.map((e) => e.event_type));
+  const appServers = offered.some((e) => e.event_type === "mcp.event")
+    ? [...new Set(appEvents.map((c) => c.server))]
+    : [];
+
   const eventItem = (eventType: AutomationEventType): MenuAction => ({
     id: eventType,
     icon: EVENT_ICONS[eventType],
     label: AUTOMATION_EVENTS[eventType].label,
     tag: eventTypes.includes(eventType) ? "Added" : undefined,
-    run: () => add(eventTrigger(eventType))
+    run: () =>
+      onAdd(
+        triggerSpecFromSchedule({
+          ...DEFAULT_SCHEDULE,
+          kind: "event",
+          event: eventType,
+          lead: eventType === "event_approaching" ? "15" : ""
+        })
+      )
   });
-  const appActions = (server: string): MenuAction[] =>
-    appEvents
-      .filter((choice) => choice.server === server)
-      .map((choice) => ({
-        id: `${choice.server}/${choice.event.name}`,
-        icon: EVENT_ICONS["mcp.event"],
-        label: appEventLabel(
-          choice.event.name,
-          appEvents.filter((c) => c.server === server).map((c) => c.event.name)
-        ),
-        tag: appEventTag(appEventsAdded.includes(`${choice.server}/${choice.event.name}`), choice),
-        disabled: choice.needsArguments,
-        run: () => add(appEventTrigger(choice))
-      }));
+
   const entries: MenuEntry[] = [
     { id: "time", type: "heading", label: "Time" },
     {
       id: "schedule",
       icon: TimeSchedule,
       label: kinds.includes("time") ? "Another schedule" : "On a schedule",
-      run: () => add(NEW_TIME_TRIGGER)
+      run: () => onAdd(NEW_TIME_TRIGGER)
     },
     { id: "activity", type: "heading", label: "Activity" },
     {
@@ -209,7 +159,7 @@ export function AutomationTriggerRows({
       label: AUTOMATION_ACTIVITY_TRIGGERS.idle.name,
       tag: kinds.includes("idle") ? "Added" : undefined,
       disabled: kinds.includes("idle"),
-      run: () => add({ type: "idle", idle_minutes: 10 })
+      run: () => onAdd({ type: "idle", idle_minutes: 10 })
     },
     {
       id: "count",
@@ -217,7 +167,7 @@ export function AutomationTriggerRows({
       label: AUTOMATION_ACTIVITY_TRIGGERS.count.label,
       tag: kinds.includes("count") ? "Added" : undefined,
       disabled: kinds.includes("count"),
-      run: () => add({ type: "count", every_n: 10 })
+      run: () => onAdd({ type: "count", every_n: 10 })
     },
     ...(flat.length > 0 || groups.length > 0 || appServers.length > 0
       ? [{ id: "events", type: "heading" as const, label: "Events" }]
@@ -230,13 +180,38 @@ export function AutomationTriggerRows({
       children: group.events.map(eventItem)
     })),
     ...flat.map(eventItem),
-    ...appServers.map((server) => ({
-      id: `app:${server}`,
-      icon: EVENT_ICONS["mcp.event"],
-      label: server,
-      tag: String(appEvents.filter((choice) => choice.server === server).length),
-      children: appActions(server)
-    })),
+    ...appServers.map((server) => {
+      const choices = appEvents.filter((c) => c.server === server);
+      const names = choices.map((c) => c.event.name);
+      return {
+        id: `app:${server}`,
+        icon: EVENT_ICONS["mcp.event"],
+        label: server,
+        tag: String(choices.length),
+        children: choices.map((choice) => {
+          const id = `${choice.server}/${choice.event.name}`;
+          let tag: string | undefined;
+          if (appEventsAdded.includes(id)) tag = "Added";
+          else if (choice.needsArguments) tag = "Set up in chat";
+          return {
+            id,
+            icon: EVENT_ICONS["mcp.event"],
+            label: appEventLabel(choice.event.name, names),
+            tag,
+            disabled: choice.needsArguments,
+            run: () =>
+              onAdd(
+                triggerSpecFromSchedule({
+                  ...DEFAULT_SCHEDULE,
+                  kind: "event",
+                  event: "mcp.event",
+                  mcpEvent: { server: choice.server, event: choice.event.name, arguments: {} }
+                })
+              )
+          };
+        })
+      };
+    }),
     ...(internal.length > 0
       ? [
           { id: "internal-sep", type: "separator" as const },
@@ -245,7 +220,7 @@ export function AutomationTriggerRows({
             icon: Settings,
             label: "Arden internals",
             tag: String(internal.length),
-            children: internal.map((entry) => eventItem(entry.event_type))
+            children: internal.map((e) => eventItem(e.event_type))
           }
         ]
       : [])

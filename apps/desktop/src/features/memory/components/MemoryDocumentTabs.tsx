@@ -1,19 +1,27 @@
-import { useOncePerFrame } from "@/lib/react/useFrames";
-import { afterFrames } from "@/lib/dom/schedule";
 import { useCallback, useRef, useState } from "react";
-import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { Button } from "@/components/ui/Button";
-import { DocumentTabs } from "@/components/ui/DocumentTabs";
-import { documentTabShells } from "@/components/ui/documentTabGeometry";
 import type { ContextMenuPosition } from "@/components/ui/ContextMenu";
+import { DocumentTabs } from "@/components/ui/DocumentTabs";
 import { ContextMenuItem } from "@/components/ui/MenuItem";
-import { stem } from "@/features/memory/lib/workspaceTree";
+import { documentTabShells } from "@/components/ui/documentTabGeometry";
+import { stem } from "@/features/memory/lib/memoryModel";
+import { afterFrames } from "@/lib/dom/schedule";
 import { measureCssLength } from "@/lib/motion/boardMotion";
-import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useOncePerFrame } from "@/lib/react/useFrames";
+import { useShortcut } from "@/lib/shell/shortcutLayer";
 
-interface MemoryDocumentTabsProps {
+export function MemoryDocumentTabs({
+  paths,
+  titleForPath,
+  activeIndex,
+  disabled = false,
+  onSelect,
+  onClose,
+  onOpenContextMenu
+}: {
   paths: readonly string[];
   titleForPath?: (path: string) => string | undefined;
   activeIndex: number;
@@ -28,95 +36,62 @@ interface MemoryDocumentTabsProps {
     x: number,
     y: number
   ) => void;
-}
-
-interface TabOverflowState {
-  overflowing: boolean;
-  hiddenCount: number;
-}
-
-const EMPTY_OVERFLOW: TabOverflowState = { overflowing: false, hiddenCount: 0 };
-
-function countFullyHiddenTabs(
-  stripRect: Pick<DOMRect, "left" | "right">,
-  tabRects: readonly Pick<DOMRect, "left" | "right">[]
-) {
-  return tabRects.filter(
-    (rect) => rect.right <= stripRect.left + 0.5 || rect.left >= stripRect.right - 0.5
-  ).length;
-}
-
-export function MemoryDocumentTabs({
-  paths,
-  titleForPath,
-  activeIndex,
-  disabled = false,
-  onSelect,
-  onClose,
-  onOpenContextMenu
-}: MemoryDocumentTabsProps): React.JSX.Element {
+}): React.JSX.Element {
   const label = (path: string) => titleForPath?.(path) ?? stem(path);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const [overflow, setOverflow] = useState<TabOverflowState>(EMPTY_OVERFLOW);
+  const [overflow, setOverflow] = useState({ overflowing: false, hiddenCount: 0 });
   const [menuOpen, setMenuOpen] = useState(false);
-  const tabTokensRef = useRef<{
-    gap: number;
-    minWidth: number;
-    instrumentGap: number;
-  } | null>(null);
+  const tokensRef = useRef<{ gap: number; minWidth: number; instrumentGap: number } | null>(null);
   const pathsSignature = paths.join("\u0000");
 
   const updateOverflow = useCallback(() => {
     const root = rootRef.current;
     const list = listRef.current;
     if (!root || !list) return;
-    if (!tabTokensRef.current) {
-      const readLength = (name: string) => measureCssLength(name, root);
-      tabTokensRef.current = {
-        gap: readLength("--space-1"),
-        minWidth: readLength("--tab-overflow-min-width"),
-        instrumentGap: readLength("--instrument-layout-gap")
+    if (!tokensRef.current) {
+      tokensRef.current = {
+        gap: measureCssLength("--space-1", root),
+        minWidth: measureCssLength("--tab-overflow-min-width", root),
+        instrumentGap: measureCssLength("--instrument-layout-gap", root)
       };
     }
-    const { gap, minWidth, instrumentGap } = tabTokensRef.current;
-
+    const { gap, minWidth, instrumentGap } = tokensRef.current;
     const tabs = documentTabShells({ list });
     const natural =
-      tabs.reduce((width, tab) => width + tab.getBoundingClientRect().width, 0) +
+      tabs.reduce((sum, tab) => sum + tab.getBoundingClientRect().width, 0) +
       gap * Math.max(0, tabs.length - 1);
     const instruments = root.closest(".memory-ws")?.querySelector<HTMLElement>(".mw-instruments");
-    const instrumentsLeft = instruments?.getBoundingClientRect().left ?? window.innerWidth;
-    const rootLeft = root.getBoundingClientRect().left;
-    const available = Math.max(minWidth, instrumentsLeft - rootLeft - instrumentGap);
-    const hasOverflow = natural > available;
-    const width = `${hasOverflow ? Math.round(available) : Math.ceil(natural)}px`;
-
+    const available = Math.max(
+      minWidth,
+      (instruments?.getBoundingClientRect().left ?? window.innerWidth) -
+        root.getBoundingClientRect().left -
+        instrumentGap
+    );
+    const overflowing = natural > available;
+    const width = `${overflowing ? Math.round(available) : Math.ceil(natural)}px`;
     if (root.style.width !== width) root.style.width = width;
-    if (!hasOverflow) list.scrollLeft = 0;
+    if (!overflowing) list.scrollLeft = 0;
 
     const listRect = list.getBoundingClientRect();
-    const next: TabOverflowState = {
-      overflowing: hasOverflow,
-      hiddenCount: hasOverflow
-        ? countFullyHiddenTabs(
-            listRect,
-            tabs.map((tab) => tab.getBoundingClientRect())
-          )
-        : 0
-    };
-    setOverflow((current) =>
-      current.overflowing === next.overflowing && current.hiddenCount === next.hiddenCount
-        ? current
-        : next
+    const hiddenCount = overflowing
+      ? tabs.filter((tab) => {
+          const r = tab.getBoundingClientRect();
+          return r.right <= listRect.left + 0.5 || r.left >= listRect.right - 0.5;
+        }).length
+      : 0;
+    setOverflow((cur) =>
+      cur.overflowing === overflowing && cur.hiddenCount === hiddenCount
+        ? cur
+        : { overflowing, hiddenCount }
     );
-    if (!hasOverflow || next.hiddenCount === 0) setMenuOpen(false);
+    if (!overflowing || hiddenCount === 0) setMenuOpen(false);
   }, []);
 
   const overflowFrame = useOncePerFrame(updateOverflow);
-  const scheduleUpdateOverflow = overflowFrame.request;
+  const schedule = overflowFrame.request;
+  const deps = [pathsSignature, updateOverflow, schedule];
 
-  const overflowDeps = [pathsSignature, updateOverflow, scheduleUpdateOverflow];
   useAfterLayout(() => {
     if (!rootRef.current || !listRef.current) return;
     const cancel = afterFrames(1, updateOverflow);
@@ -124,24 +99,24 @@ export function MemoryDocumentTabs({
       cancel();
       overflowFrame.cancel();
     };
-  }, overflowDeps);
+  }, deps);
   useResizeObserver(
     () => {
       const root = rootRef.current;
-      if (!root || !listRef.current) return [];
-      return [
-        root,
-        listRef.current,
-        root.closest(".memory-ws")?.querySelector<HTMLElement>(".mw-instruments")
-      ];
+      return root && listRef.current
+        ? [
+            root,
+            listRef.current,
+            root.closest(".memory-ws")?.querySelector<HTMLElement>(".mw-instruments")
+          ]
+        : [];
     },
-    scheduleUpdateOverflow,
-    overflowDeps,
+    schedule,
+    deps,
     { beforePaint: true }
   );
-  useEventListener(listRef, "scroll", scheduleUpdateOverflow, { passive: true });
-  useEventListener(window, "resize", scheduleUpdateOverflow);
-
+  useEventListener(listRef, "scroll", schedule, { passive: true });
+  useEventListener(window, "resize", schedule);
   useAfterLayout(() => afterFrames(1, updateOverflow), [activeIndex, paths.length, updateOverflow]);
 
   useShortcut("closeMemoryTab", (event) => {
@@ -185,7 +160,6 @@ export function MemoryDocumentTabs({
           ) : undefined
         }
       />
-
       <AnchoredPopover
         id="memory-tab-overflow-menu"
         open={menuOpen}

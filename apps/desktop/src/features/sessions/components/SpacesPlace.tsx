@@ -19,7 +19,7 @@ import { getEventCoordinates } from "@dnd-kit/utilities";
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { SpaceTile } from "@/features/sessions/components/SpaceTile";
-import { SpaceDetail } from "@/features/sessions/components/SpaceDetail";
+import { SpaceDetail } from "@/features/sessions/components/SpaceTile";
 import { pinSpaces } from "@/actions/spaces/records";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";

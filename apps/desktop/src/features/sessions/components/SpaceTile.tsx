@@ -1,11 +1,37 @@
+import { LAST_LINE, SPACE_UNSEEN } from "@arden-hq/protocol/spaces";
 import { navigateToSpace } from "@/actions/navigation";
+import { SPACE_MARK_STATE } from "@/components/domain/space-mark/causticRenderer";
 import { SPACE_ROW_MARK_SIZE, SpaceMark } from "@/components/domain/space-mark/SpaceMark";
 import { CORNER } from "@/components/layout/corners";
+import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button, type ButtonProps } from "@/components/ui/Button";
 import { StatusMark } from "@/components/ui/StatusMark";
-import { SpaceDetail } from "@/features/sessions/components/SpaceDetail";
 import type { SpaceItem } from "@/features/sessions/lib/useSpaces";
-import { SPACE_MARK_STATE } from "@/components/domain/space-mark/causticRenderer";
+import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
+import { useWorkingStripText } from "@/stores/working-strip-text";
+
+export function SpaceDetail({
+  space: { space, ask, state, workingSessionId, workingRunId }
+}: {
+  readonly space: SpaceItem;
+}): React.JSX.Element | null {
+  const working = state === SPACE_MARK_STATE.working || state === SPACE_MARK_STATE.blocked;
+  const text = useWorkingStripText({ sessionId: workingSessionId, runId: workingRunId });
+  const { readout } = useSessionLiveStatus({
+    sessionId: workingSessionId,
+    runId: workingRunId,
+    observeProgress: false
+  });
+  const unseenLine = space.unseen.kind === SPACE_UNSEEN.unseen ? space.unseen.line : null;
+  const lastLine = space.last_line.kind === LAST_LINE.line ? space.last_line.text : null;
+  const label = working ? (text ?? readout.text) : (ask ?? lastLine ?? unseenLine);
+  if (!label) return null;
+  return (
+    <BlurSwap swapKey={label} className="max-w-full">
+      <span className="truncate">{label}</span>
+    </BlurSwap>
+  );
+}
 
 export function SpaceTile({
   space: item,

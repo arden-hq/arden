@@ -1,23 +1,22 @@
-import { SourceTextarea } from "@/components/layout/SourceTextarea";
-import { ProseEditorLayout } from "@/components/layout/ProseEditorLayout";
-import { MetaText } from "@/components/layout/DetailText";
-import { useAfterFrames } from "@/lib/react/useFrames";
-import { Kbd } from "@/components/ui/Kbd";
+import { countOf } from "@arden-hq/std/count";
 import { useRef, useState, type JSX } from "react";
-import { EmptyLine } from "@/components/ui/EmptyLine";
+import { MetaText } from "@/components/layout/DetailText";
+import { Card, Section } from "@/components/layout/Layout";
+import { ProseEditorLayout } from "@/components/layout/ProseEditorLayout";
+import { SourceTextarea } from "@/components/layout/SourceTextarea";
 import { Button } from "@/components/ui/Button";
 import { ClampedText } from "@/components/ui/ClampedText";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { EmptyLine } from "@/components/ui/EmptyLine";
+import { Kbd } from "@/components/ui/Kbd";
 import { Markdown } from "@/components/ui/Markdown";
 import { PageModal } from "@/components/ui/PageModal";
 import { createTabs } from "@/components/ui/Tabs";
-import { Card, Section } from "@/components/layout/Layout";
-import { countOf } from "@arden-hq/std/count";
-import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { useAfterFrames } from "@/lib/react/useFrames";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 
-type EditorTab = "write" | "preview";
-const { Tabs, Tab } = createTabs<EditorTab>();
+const { Tabs, Tab } = createTabs<"write" | "preview">();
 
 export function AutomationInstructions({
   prompt,
@@ -79,10 +78,10 @@ export function AutomationInstructions({
           onSave={(next) => {
             setEditing(null);
             editRef.current?.focus();
-            if (next === prompt) return;
-            void onSave(next).then((saved) => {
-              if (!saved) setEditing({ draft: next });
-            });
+            if (next !== prompt)
+              void onSave(next).then((saved) => {
+                if (!saved) setEditing({ draft: next });
+              });
           }}
           onCancel={() => {
             setEditing(null);
@@ -108,7 +107,7 @@ function InstructionsEditor({
   onCancel: () => void;
 }): JSX.Element {
   const [text, setText] = useState(initialText);
-  const [tab, setTab] = useState<EditorTab>("write");
+  const [tab, setTab] = useState<"write" | "preview">("write");
   const [confirming, setConfirming] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const edited = text !== prompt;
@@ -131,23 +130,14 @@ function InstructionsEditor({
     !confirming
   );
 
-  const cancel = () => {
-    if (edited) {
-      setConfirming(true);
-      return;
-    }
-    onCancel();
-  };
+  const cancel = () => (edited ? setConfirming(true) : onCancel());
 
   return (
     <>
       <PageModal
         open
         onClose={cancel}
-        header={{
-          title: "Edit instructions",
-          meta: automationName
-        }}
+        header={{ title: "Edit instructions", meta: automationName }}
         ariaLabel="Edit instructions"
         size="xl"
         fullHeight

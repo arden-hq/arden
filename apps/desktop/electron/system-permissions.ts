@@ -17,8 +17,40 @@ import type { ScreenAccess } from "./hand-capture.cjs";
 import { defineHandlers, ipcContract } from "./ipc-contract.cjs";
 import { nativeHelper } from "./native-helpers.ts";
 import type { NotificationAccess } from "./notification-access.cjs";
-import { helperBounds, isRect } from "./permission-helper-layout.cjs";
 import { ardenWindowArguments } from "./renderer-frames.cjs";
+
+type Rect = { x: number; y: number; width: number; height: number };
+const isRect = (value: {
+  x: unknown;
+  y: unknown;
+  width: unknown;
+  height: unknown;
+}): value is Rect => [value.x, value.y, value.width, value.height].every(Number.isFinite);
+function helperBounds({ frame, area }: { frame?: Rect; area: Rect }): Rect {
+  const height = Math.min(64, area.height);
+  if (!frame) {
+    const width = Math.min(560, area.width);
+    return {
+      x: Math.round(area.x + (area.width - width) / 2),
+      y: Math.round(area.y + area.height - height - 24),
+      width,
+      height
+    };
+  }
+  const width = Math.min(Math.max(frame.width, 480), area.width);
+  const x = Math.max(
+    area.x,
+    Math.min(frame.x + (frame.width - width) / 2, area.x + area.width - width)
+  );
+  const below = frame.y + frame.height + 8;
+  const y = below + height <= area.y + area.height ? below : frame.y + frame.height - height - 8;
+  return {
+    x: Math.round(x),
+    y: Math.round(Math.max(area.y, Math.min(y, area.y + area.height - height))),
+    width,
+    height
+  };
+}
 import {
   FOLDERS,
   FULL_DISK_PROBES,

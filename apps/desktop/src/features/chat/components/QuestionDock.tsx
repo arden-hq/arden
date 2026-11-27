@@ -16,14 +16,13 @@ import { CardHead } from "@/components/ui/CardParts";
 import { formatPastInWords } from "@/lib/format/format";
 import { subscribeDockLanding, type DrawnQuestion } from "@/lib/navigation/chatLanding";
 import { useChatWork } from "./chatQuestionHooks";
-import { useWaitingPages, type DockPage } from "./dockPages";
+import { useWaitingPages, type DockPage } from "./chatApprovals";
 import { ForeignSource } from "./ChatQuestions";
 import { ApprovalBanner } from "./ApprovalBanner";
 import { Pager } from "@/components/ui/Pager";
 import { useOpenRepliesIn } from "@/stores/reply-index";
 import { RepliesDock } from "./MessageReplies";
 import { DockCard } from "@/components/layout/DockCard";
-import "@/features/chat/components/ask-dock.css";
 import { useSubscription } from "@/lib/react/useSubscription";
 
 const NO_PROPOSALS: readonly PlacedProposals[] = [];

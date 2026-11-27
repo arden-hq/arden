@@ -1,23 +1,15 @@
-import { SettingsRows } from "@/components/layout/SettingsRows";
 import type { GoogleAccount, GoogleServiceId } from "@arden-hq/protocol/google";
-import { usePresenceInert } from "@/lib/motion/presence";
 import { useRef, useState, type JSX } from "react";
-
 import {
   cancelGoogleOAuth,
   disconnectGoogleAccount,
-  prepareGoogleClientReplacement,
-  startGoogleOAuth
+  prepareGoogleClientReplacement
 } from "@/api/google";
+import { CardBlock, Section, Stack } from "@/components/layout/Layout";
+import { SettingsRows } from "@/components/layout/SettingsRows";
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { TabPanels } from "@/components/ui/TabPanels";
-import {
-  GOOGLE_SERVICES,
-  GOOGLE_SERVICE_META,
-  accountsForGoogleService
-} from "@/features/settings/components/googleServices";
-import { GoogleClientSetup } from "@/features/settings/components/GoogleClientSetup";
 import {
   SettingsDataRow,
   SettingsError,
@@ -25,15 +17,24 @@ import {
   SettingsStatus,
   SettingsSubPage
 } from "@/features/settings/components/SettingsPage";
-import { ToolsSection } from "@/features/settings/components/mcp/ToolsSection";
-import { openAuthorization } from "@/lib/desktop/openAuthorization";
+import { ToolsSection } from "@/features/settings/components/ToolsTab";
+import {
+  accountsForGoogleService,
+  GOOGLE_SERVICE_META,
+  GOOGLE_SERVICES,
+  googleSetupError,
+  startAndOpenGoogleOAuth,
+  type GoogleClientImportReceipt
+} from "@/features/settings/lib/googleSetup";
 import { useMutationState } from "@/hooks/useMutationState";
-import { CardBlock, Section, Stack } from "@/components/layout/Layout";
+import { googleBridge } from "@/lib/desktop/bridge";
+import { openAuthorization } from "@/lib/desktop/openAuthorization";
+import { reportActionFailure } from "@/lib/format/actionFailure";
+import { usePresenceInert } from "@/lib/motion/presence";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
-function authorizationFor(account: GoogleAccount, service: GoogleServiceId) {
-  return account.authorizations.find((authorization) => authorization.service === service);
-}
+const GOOGLE_SETUP_GUIDE =
+  "https://developers.google.com/workspace/guides/create-credentials#desktop-app";
 
 export function GoogleConnectionManage({
   service,
@@ -52,31 +53,21 @@ export function GoogleConnectionManage({
   onClose: () => void;
   onChanged: () => Promise<void>;
 }): JSX.Element {
-  const mutation = useMutationState();
-  const { error, run } = mutation;
+  const { busy: mutating, error, run } = useMutationState();
   const [importing, setImporting] = useState(false);
-  const busy = mutation.busy || importing;
   const [settingUpClient, setSettingUpClient] = useState(false);
   const [clientUpdated, setClientUpdated] = useState(false);
+  const busy = mutating || importing;
   const meta = GOOGLE_SERVICE_META[service];
   const bound = accountsForGoogleService(accounts, service);
-  const signInTitle = bound.length === 0 ? "Connect an account" : "Add another account";
   const showSetup = !oauthConfigured || settingUpClient;
 
-  function authorize(target = service): void {
+  const authorize = (target = service) =>
     void run(async () => {
-      const result = await startGoogleOAuth(target);
-      try {
-        await openAuthorization(result.authorizationUrl);
-      } catch (cause) {
-        await cancelGoogleOAuth();
-        throw cause;
-      }
+      await startAndOpenGoogleOAuth(target);
       await onChanged();
     });
-  }
-
-  function replaceClient(): void {
+  const replaceClient = () =>
     void run(async () => {
       const receipt = await prepareGoogleClientReplacement(accounts.length > 0);
       await onChanged();
@@ -84,13 +75,67 @@ export function GoogleConnectionManage({
         throw new Error("Google connections changed. Review the accounts and try again.");
       setSettingUpClient(true);
     });
+
+  let signInTitle = bound.length === 0 ? "Connect an account" : "Add another account";
+  if (clientUpdated) signInTitle = "Reconnect an account";
+
+  let tabContent: JSX.Element;
+  if (showSetup) {
+    tabContent = (
+      <SetupBranch takeFocus={settingUpClient}>
+        <GoogleClientSetup
+          onBusyChange={setImporting}
+          onConfigured={async () => {
+            await onChanged();
+            setSettingUpClient(false);
+            setClientUpdated(true);
+          }}
+        />
+      </SetupBranch>
+    );
+  } else if (clientSettings) {
+    tabContent = (
+      <CardBlock>
+        <p>Client updated. Reconnect the Google services you use.</p>
+        <Stack row>
+          {GOOGLE_SERVICES.map((target) => (
+            <Button key={target} size="sm" disabled={busy} onClick={() => authorize(target)}>
+              Connect {GOOGLE_SERVICE_META[target].label}
+            </Button>
+          ))}
+        </Stack>
+      </CardBlock>
+    );
+  } else {
+    tabContent = <SignInBranch title={signInTitle} busy={busy} onAuthorize={() => authorize()} />;
   }
 
-  function disconnect(account: GoogleAccount): void {
-    void run(async () => {
-      await disconnectGoogleAccount(service, account.id);
-      await onChanged();
-    });
+  let clientControl: JSX.Element;
+  if (settingUpClient) {
+    clientControl = (
+      <Button disabled={busy} onClick={() => setSettingUpClient(false)}>
+        Cancel setup
+      </Button>
+    );
+  } else if (accounts.length > 0) {
+    clientControl = (
+      <ConfirmAction
+        label="Change Google client"
+        description={`Disconnect all ${accounts.length} Google ${accounts.length === 1 ? "account" : "accounts"} from Gmail, Calendar and Drive, and cancel pending sign-ins. Then choose a new Desktop client JSON. Cancelling the file picker leaves accounts disconnected.`}
+        confirmLabel="Disconnect and continue"
+        busy={busy}
+        tone="neutral"
+        onConfirm={replaceClient}
+      >
+        Change
+      </ConfirmAction>
+    );
+  } else {
+    clientControl = (
+      <Button disabled={busy} onClick={replaceClient}>
+        Change Google client
+      </Button>
+    );
   }
 
   return (
@@ -138,7 +183,8 @@ export function GoogleConnectionManage({
             )}
             <SettingsRows>
               {(clientSettings ? [] : bound).map((account) => {
-                const lapsed = authorizationFor(account, service)?.status !== "ready";
+                const lapsed =
+                  account.authorizations.find((a) => a.service === service)?.status !== "ready";
                 return (
                   <SettingsDataRow
                     key={account.id}
@@ -165,7 +211,12 @@ export function GoogleConnectionManage({
                           description={`${meta.label} tools stop using this account. You can sign in again later.`}
                           confirmLabel="Disconnect"
                           busy={busy}
-                          onConfirm={() => disconnect(account)}
+                          onConfirm={() =>
+                            void run(async () => {
+                              await disconnectGoogleAccount(service, account.id);
+                              await onChanged();
+                            })
+                          }
                         >
                           Disconnect
                         </ConfirmAction>
@@ -175,45 +226,7 @@ export function GoogleConnectionManage({
                 );
               })}
               <TabPanels value={showSetup ? "setup" : "sign-in"} direction={showSetup ? 1 : -1}>
-                {showSetup ? (
-                  <SetupBranch takeFocus={settingUpClient}>
-                    <GoogleClientSetup
-                      onBusyChange={setImporting}
-                      onConfigured={async () => {
-                        await onChanged();
-                        setSettingUpClient(false);
-                        setClientUpdated(true);
-                      }}
-                    />
-                  </SetupBranch>
-                ) : (
-                  <>
-                    {clientSettings && (
-                      <CardBlock>
-                        <p>Client updated. Reconnect the Google services you use.</p>
-                        <Stack row>
-                          {GOOGLE_SERVICES.map((target) => (
-                            <Button
-                              key={target}
-                              size="sm"
-                              disabled={busy}
-                              onClick={() => authorize(target)}
-                            >
-                              Connect {GOOGLE_SERVICE_META[target].label}
-                            </Button>
-                          ))}
-                        </Stack>
-                      </CardBlock>
-                    )}
-                    {!clientSettings && (
-                      <SignInBranch
-                        title={clientUpdated ? "Reconnect an account" : signInTitle}
-                        busy={busy}
-                        onAuthorize={() => authorize()}
-                      />
-                    )}
-                  </>
-                )}
+                {tabContent}
               </TabPanels>
             </SettingsRows>
           </Stack>
@@ -222,35 +235,7 @@ export function GoogleConnectionManage({
       {oauthConfigured && (
         <Section label={clientSettings ? "Client settings" : "Google sign-in"}>
           <SettingsRows>
-            <SettingsSettingRow
-              title="Google client"
-              control={
-                <>
-                  {settingUpClient && (
-                    <Button disabled={busy} onClick={() => setSettingUpClient(false)}>
-                      Cancel setup
-                    </Button>
-                  )}
-                  {!settingUpClient && accounts.length > 0 && (
-                    <ConfirmAction
-                      label="Change Google client"
-                      description={`Disconnect all ${accounts.length} Google ${accounts.length === 1 ? "account" : "accounts"} from Gmail, Calendar and Drive, and cancel pending sign-ins. Then choose a new Desktop client JSON. Cancelling the file picker leaves accounts disconnected.`}
-                      confirmLabel="Disconnect and continue"
-                      busy={busy}
-                      tone="neutral"
-                      onConfirm={replaceClient}
-                    >
-                      Change
-                    </ConfirmAction>
-                  )}
-                  {!settingUpClient && accounts.length === 0 && (
-                    <Button disabled={busy} onClick={replaceClient}>
-                      Change Google client
-                    </Button>
-                  )}
-                </>
-              }
-            />
+            <SettingsSettingRow title="Google client" control={clientControl} />
           </SettingsRows>
         </Section>
       )}
@@ -259,13 +244,56 @@ export function GoogleConnectionManage({
   );
 }
 
-function SetupBranch({
-  takeFocus,
-  children
+function GoogleClientSetup({
+  onConfigured,
+  onBusyChange
 }: {
-  takeFocus: boolean;
-  children: JSX.Element;
-}): JSX.Element {
+  onConfigured: () => Promise<void>;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  const { busy, error, run, fail } = useMutationState();
+  const importClient = () => {
+    onBusyChange?.(true);
+    void run(
+      async () => {
+        const receipt: GoogleClientImportReceipt = await googleBridge().importClient();
+        if (receipt.status === "failed") fail(googleSetupError(receipt.reason));
+        if (receipt.status === "configured") await onConfigured();
+      },
+      (cause) =>
+        `Google setup couldn’t finish. ${reportActionFailure("import Google client", cause)}`
+    ).finally(() => onBusyChange?.(false));
+  };
+  return (
+    <CardBlock>
+      <p>
+        Create a Desktop app OAuth client, download its JSON file, then import it here. You’ll sign
+        in to Google afterward.
+      </p>
+      {error !== null && <SettingsError title="Setup needs attention" message={error} />}
+      <Stack row>
+        <Button
+          size="sm"
+          variant="quiet"
+          onClick={() =>
+            void openAuthorization(GOOGLE_SETUP_GUIDE).catch((cause: unknown) =>
+              fail(
+                `The setup guide couldn’t open. ${reportActionFailure("open Google setup guide", cause)}`
+              )
+            )
+          }
+        >
+          Open setup guide
+        </Button>
+        <Button size="sm" disabled={busy} onClick={importClient}>
+          {busy ? "Importing…" : "Import client file"}
+        </Button>
+      </Stack>
+    </CardBlock>
+  );
+}
+
+function SetupBranch({ takeFocus, children }: { takeFocus: boolean; children: JSX.Element }) {
   const presence = usePresenceInert();
   const host = useRef<HTMLDivElement>(null);
   useFocusWhen(takeFocus, () =>
@@ -286,7 +314,7 @@ function SignInBranch({
   title: string;
   busy: boolean;
   onAuthorize: () => void;
-}): JSX.Element {
+}) {
   const presence = usePresenceInert();
   return (
     <div {...presence}>

@@ -1,7 +1,7 @@
-import { PendingLayout } from "@/components/ui/PendingLayout";
 import { Suspense } from "react";
-import { AnswerBlockPending } from "@/features/chat/answer-ui/AnswerBlockPending";
+import { PendingLayout } from "@/components/ui/PendingLayout";
 import { lazyComponent } from "@/lib/react/lazyComponent";
+import { AnswerBlockPending } from "./answerParts";
 
 const AnswerBlock = lazyComponent(() =>
   import("@/features/chat/answer-ui/AnswerBlock").then((module) => module.default)

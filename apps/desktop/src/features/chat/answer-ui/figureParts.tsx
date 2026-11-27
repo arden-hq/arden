@@ -1,17 +1,30 @@
-import { TableSortButton } from "@/components/ui/TableSortButton";
-import { MetricGrid, MetricTile } from "@/components/layout/MetricTile";
-import { useRef, useState } from "react";
-import { useIsStreaming, type ComponentRenderer } from "@openuidev/react-lang";
+import { use, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import type { Format, PartProps } from "@arden-hq/answer-ui";
-import { LinePlot } from "@/components/ui/charts/LinePlot";
+import {
+  PlotSpec,
+  formatAxis,
+  formulaValue,
+  plotData,
+  type Format,
+  type PartProps,
+  type PlotData
+} from "@arden-hq/answer-ui";
+import { useIsStreaming, type ComponentRenderer } from "@openuidev/react-lang";
+import { MetricGrid, MetricTile } from "@/components/layout/MetricTile";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { BlockHeader } from "@/features/chat/answer-ui/blockHeader";
-import { Figure, Glyph } from "@/features/chat/answer-ui/partKit";
-import { asNumber, useRowKeys, useRowMotion } from "@/features/chat/answer-ui/rows";
-import { isLongCell, isWholeToken } from "@/lib/table/longCell";
-import { sortedRowOrder, type SortDirection } from "@/features/chat/answer-ui/tableSort";
+import { TableSortButton } from "@/components/ui/TableSortButton";
+import { LinePlot } from "@/components/ui/charts/LinePlot";
 import { useAfterLayout } from "@/lib/react/observeLayout";
+import { isLongCell, isWholeToken } from "@/lib/table/longCell";
+import {
+  asNumber,
+  sortedRowOrder,
+  useRowKeys,
+  useRowMotion,
+  type SortDirection
+} from "./answerRuntime";
+import { AnswerBlockSnapContext } from "./blockHost";
+import { BlockHeader, Figure, Glyph } from "./answerParts";
 
 export const HeaderPart: ComponentRenderer<PartProps<"Header">> = ({ props }) => (
   <BlockHeader title={props.title} subtitle={props.subtitle} />
@@ -70,19 +83,14 @@ export const BarChartPart: ComponentRenderer<PartProps<"BarChart">> = ({ props }
 };
 
 const NUMERIC = /^[\s$€£¥−+-]*\d[\d,.\s]*(%|[a-z ]{0,6})?$/i;
-const isNumericCol = (cells: readonly unknown[], format: Format | undefined) =>
-  (format !== undefined && format !== "text") ||
-  (cells.length > 0 && cells.every((c) => typeof c === "number" || NUMERIC.test(String(c))));
+const AU_TABLE_CELL =
+  "max-w-96 break-words py-2 px-[var(--au-inset)] text-ink-soft transition-[background-color,color] duration-[var(--motion-snap)] ease-[var(--smooth-out)]";
+const CALLOUT_TITLE_TONE: Record<string, string> = { good: "text-success", warn: "text-warning" };
 
 interface TableSort {
   readonly column: number;
   readonly direction: SortDirection;
 }
-
-const nextSort = (current: TableSort | undefined, column: number): TableSort | undefined => {
-  if (current?.column !== column) return { column, direction: "ascending" };
-  return current.direction === "ascending" ? { column, direction: "descending" } : undefined;
-};
 
 function useLockedColumns(labels: readonly string[], rows: string) {
   const grid = useRef<HTMLDivElement>(null);
@@ -115,18 +123,17 @@ function useLockedColumns(labels: readonly string[], rows: string) {
   return grid;
 }
 
-const AU_TABLE_CELL =
-  "max-w-96 break-words py-2 px-[var(--au-inset)] text-ink-soft transition-[background-color,color] duration-[var(--motion-snap)] ease-[var(--smooth-out)]";
-const CALLOUT_TITLE_TONE: Record<string, string> = {
-  good: "text-success",
-  warn: "text-warning"
-};
-
 export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
   const cols = props.columns.map((c) => c.props);
   const rows = Math.max(0, ...cols.map((c) => c.cells.length));
   const rowNames = cols[0]?.label === "";
-  const numeric = cols.map((c, i) => !(rowNames && i === 0) && isNumericCol(c.cells, c.format));
+  const numeric = cols.map(
+    (c, i) =>
+      !(rowNames && i === 0) &&
+      ((c.format !== undefined && c.format !== "text") ||
+        (c.cells.length > 0 &&
+          c.cells.every((v) => typeof v === "number" || NUMERIC.test(String(v)))))
+  );
   const [sort, setSort] = useState<TableSort | undefined>(undefined);
   const sortedBy = sort === undefined ? undefined : cols[sort.column];
   const order =
@@ -144,6 +151,11 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
     cols.map((c) => c.label),
     keys.join("\u0000")
   );
+  const toggleSort = (column: number) =>
+    setSort((current) => {
+      if (current?.column !== column) return { column, direction: "ascending" };
+      return current.direction === "ascending" ? { column, direction: "descending" } : undefined;
+    });
   return (
     <div
       className="surface-panel overflow-hidden [font:var(--type-label)]"
@@ -155,22 +167,19 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
           {head ? (
             <div className="grid col-span-full grid-cols-subgrid" role="row">
               {cols.map((c, i) => {
-                const direction = sort?.column === i ? sort.direction : undefined;
+                const sortState = sort?.column === i ? sort.direction : "none";
                 return (
                   <span
                     key={i}
                     role="columnheader"
-                    aria-sort={sortable && c.label !== "" ? (direction ?? "none") : undefined}
+                    aria-sort={sortable && c.label !== "" ? sortState : undefined}
                     className={`${AU_TABLE_CELL} self-end pt-2.5 pb-2 [font:var(--type-meta)] ${c.highlight ? "bg-accent-soft text-accent-ink font-semibold" : "font-medium text-muted"} ${numeric[i] ? "text-end tabular-nums" : ""} ${isWholeToken(c.label) ? "whitespace-nowrap" : ""}`}
                     data-hl={c.highlight ? "" : undefined}
                     data-num={numeric[i] ? "" : undefined}
                     data-whole={isWholeToken(c.label) ? "" : undefined}
                   >
                     {sortable && c.label !== "" ? (
-                      <TableSortButton
-                        numeric={numeric[i] ?? false}
-                        onSort={() => setSort((current) => nextSort(current, i))}
-                      >
+                      <TableSortButton numeric={numeric[i] ?? false} onSort={() => toggleSort(i)}>
                         {c.label}
                       </TableSortButton>
                     ) : (
@@ -288,6 +297,9 @@ export const StepsPart: ComponentRenderer<PartProps<"Steps">> = ({ props, render
 
 const PLOT_W = 600;
 const PLOT_H = 180;
+const PATH_POINTS = 200;
+const Y_TICKS = 4;
+const X_TICKS = 5;
 
 export const LineChartPart: ComponentRenderer<PartProps<"LineChart">> = ({ props }) => {
   const series = props.series.map((s) => s.props);
@@ -298,13 +310,6 @@ export const LineChartPart: ComponentRenderer<PartProps<"LineChart">> = ({ props
   const n = Math.max(1, props.labels.length - 1);
   const y = (v: number) =>
     PLOT_H - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo || 1)) * PLOT_H;
-  const path = (vals: readonly number[]) =>
-    vals
-      .map(
-        (v, i) =>
-          `${i === 0 ? "M" : "L"}${((i / n) * PLOT_W).toFixed(1)},${y(asNumber(v)).toFixed(1)}`
-      )
-      .join(" ");
   const ticks = [lo, (lo + hi) / 2, hi];
   return (
     <LinePlot
@@ -316,8 +321,121 @@ export const LineChartPart: ComponentRenderer<PartProps<"LineChart">> = ({ props
         .slice()
         .reverse()
         .map((t) => String(Number(t.toFixed(2))))}
-      paths={series.map((s) => path(s.values))}
+      paths={series.map((s) =>
+        s.values
+          .map(
+            (v, i) =>
+              `${i === 0 ? "M" : "L"}${((i / n) * PLOT_W).toFixed(1)},${y(asNumber(v)).toFixed(1)}`
+          )
+          .join(" ")
+      )}
       xTicks={props.labels.map((text, i) => ({ text, at: i / n }))}
     />
+  );
+};
+
+export const FormulaPart: ComponentRenderer<PartProps<"Formula">> = ({ props }) => {
+  const value = formulaValue(props.fn, props.vars ?? {});
+  return (
+    <MetricTile
+      label={props.label}
+      value={
+        value.kind === "value" ? (
+          <Figure value={value.value} format={props.format ?? "number"} />
+        ) : (
+          "—"
+        )
+      }
+      valueTitle={value.kind === "invalid" ? `Can’t compute: ${value.reason}` : undefined}
+      detail={props.hint}
+    />
+  );
+};
+
+function niceStep(raw: number): number {
+  if (!(raw > 0)) return 1;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  return ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((m) => m * power >= raw - 1e-12) ?? 10) * power;
+}
+
+export const PlotPart: ComponentRenderer<PartProps<"Plot">> = ({ props }) => {
+  const streaming = useIsStreaming();
+  const snap = use(AnswerBlockSnapContext);
+  const checked = PlotSpec.safeParse(props.spec);
+  const spec = checked.success ? checked.data : undefined;
+  const data: PlotData | undefined = spec === undefined || streaming ? undefined : plotData(spec);
+  const height = Math.min(360, Math.max(120, spec?.height ?? PLOT_H));
+  const format: Format = spec?.format ?? "number";
+  const drawn = data?.kind === "plot" ? data : undefined;
+  const values = drawn?.series.flatMap((s) => s.values.filter((v) => v !== undefined)) ?? [];
+  let lo = 0;
+  let hi = 1;
+  if (values.length > 0) {
+    const low = Math.min(0, ...values);
+    const high = Math.max(...values);
+    lo = spec?.min ?? (low < 0 ? -niceStep(-low) : 0);
+    if (spec?.max !== undefined) hi = spec.max > lo ? spec.max : lo + 1;
+    else hi = lo + niceStep((high - lo) / (Y_TICKS - 1)) * (Y_TICKS - 1);
+  }
+  const y = (v: number) => height - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * height;
+  const from = drawn?.xs[0] ?? 0;
+  const to = drawn?.xs.at(-1) ?? 1;
+  const x = (v: number) => ((v - from) / (to - from || 1)) * PLOT_W;
+  const path = (series: ReadonlyArray<number | undefined>) => {
+    const xs = drawn?.xs ?? [];
+    let last = series.find((v) => v !== undefined) ?? lo;
+    const points = xs.map((xv, i) => {
+      last = series[i] ?? last;
+      return `${x(xv).toFixed(1)},${y(last).toFixed(1)}`;
+    });
+    const end = points.at(-1) ?? `0,${height}`;
+    while (points.length < PATH_POINTS) points.push(end);
+    return `M${points.join(" L")}`;
+  };
+  const yTicks = Array.from({ length: Y_TICKS }, (_, i) => lo + ((hi - lo) * i) / (Y_TICKS - 1));
+  const xValues: number[] = [];
+  if (drawn) {
+    let size = niceStep(Math.max((to - from) / (X_TICKS - 1), spec?.x.step ?? 0));
+    if (spec?.x.step !== undefined)
+      size = Math.max(spec.x.step, Math.round(size / spec.x.step) * spec.x.step);
+    for (
+      let t = Math.ceil(from / size - 1e-9) * size;
+      t <= to + size * 1e-9 && xValues.length < X_TICKS;
+      t += size
+    )
+      xValues.push(t);
+  }
+  let problem: string | undefined;
+  if (!streaming && !checked.success)
+    problem = checked.error.issues[0]?.message ?? "the spec does not read";
+  else if (data?.kind === "invalid") problem = data.reason;
+  return (
+    <LinePlot
+      names={spec?.series.map((s) => s.name) ?? []}
+      width={PLOT_W}
+      height={height}
+      gridY={yTicks.map(y)}
+      yLabels={yTicks
+        .slice()
+        .reverse()
+        .map((t) => (drawn ? formatAxis(t, format) : ""))}
+      paths={drawn?.series.map((s) => path(s.values)) ?? []}
+      xTicks={Array.from({ length: X_TICKS }, (_, i) => {
+        const t = xValues[i];
+        return {
+          text: t === undefined ? "" : String(Number(t.toFixed(2))),
+          at: t === undefined ? 0 : x(t) / PLOT_W,
+          hidden: t === undefined
+        };
+      })}
+      title={spec?.x.label}
+      snap={snap}
+    >
+      {problem !== undefined ? (
+        <div className="[font:var(--type-meta)] text-muted">
+          This plot can’t be drawn: {problem}
+        </div>
+      ) : null}
+    </LinePlot>
   );
 };

@@ -1,28 +1,43 @@
+import { useRef, useState, type CSSProperties } from "react";
 import { Stack } from "@/components/layout/Layout";
-import { ListRow } from "@/components/ui/ListRow";
-import { Toolbar } from "@/components/ui/Toolbar";
 import { Button } from "@/components/ui/Button";
-import { createTabs } from "@/components/ui/Tabs";
-import { useRef, useState } from "react";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { ListRow } from "@/components/ui/ListRow";
 import { Portal } from "@/components/ui/Portal";
 import { ReanchorOnViewport } from "@/components/ui/ReanchorOnViewport";
-import { Checkbox } from "@/components/ui/Checkbox";
-import { InspectOverlay, type InspectTarget } from "@/features/inspect/components/InspectOverlay";
+import { createTabs } from "@/components/ui/Tabs";
+import { Toolbar } from "@/components/ui/Toolbar";
+import {
+  measureElement,
+  resolveInspectTarget,
+  type ElementMetrics,
+  type InspectMode
+} from "@/features/inspect/lib/inspect";
 import { useOverlayFootprint } from "@/lib/dom/overlayFootprint";
-import { resolveInspectTarget, type InspectMode } from "@/features/inspect/lib/target";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { INSPECT_HOVER_COLOUR, INSPECT_PIN_COLOURS } from "@/lib/theme/palettes";
 
 const { Tabs, Tab } = createTabs<InspectMode>();
 
-interface Pin {
+type ColorVarStyle = CSSProperties & { "--inspect-color": string; "--inspect-radius": string };
+
+interface InspectTarget {
   el: Element;
   color: string;
+  pinned: boolean;
 }
 
-const PALETTE = INSPECT_PIN_COLOURS;
-const HOVER_COLOR = INSPECT_HOVER_COLOUR;
+const keys = new WeakMap<Element, string>();
+let nextKey = 0;
+function elementKey(el: Element): string {
+  let key = keys.get(el);
+  if (!key) {
+    key = `inspect-${nextKey++}`;
+    keys.set(el, key);
+  }
+  return key;
+}
 
 export function Inspect({
   onClose,
@@ -32,7 +47,7 @@ export function Inspect({
   controlsVisible?: boolean;
 }): React.JSX.Element | null {
   const [hoverEl, setHoverEl] = useState<Element | null>(null);
-  const [pins, setPins] = useState<Pin[]>([]);
+  const [pins, setPins] = useState<{ el: Element; color: string }[]>([]);
   const [mode, setMode] = useState<InspectMode>("control");
   const [centers, setCenters] = useState(false);
   const [showType, setShowType] = useState(false);
@@ -64,11 +79,16 @@ export function Inspect({
         if (idx >= 0) return prev.filter((_, i) => i !== idx);
         return [
           ...prev,
-          { el: target, color: PALETTE[prev.length % PALETTE.length] ?? PALETTE[0] }
+          {
+            el: target,
+            color:
+              INSPECT_PIN_COLOURS[prev.length % INSPECT_PIN_COLOURS.length] ??
+              INSPECT_PIN_COLOURS[0]
+          }
         ];
       });
     } else {
-      setPins([{ el: target, color: PALETTE[0] }]);
+      setPins([{ el: target, color: INSPECT_PIN_COLOURS[0] }]);
     }
   };
   useEventListener(window, "click", pinTarget, { capture: true });
@@ -87,7 +107,7 @@ export function Inspect({
     .filter((p, index, all) => all.findIndex((other) => other.el === p.el) === index);
   const hovered = hoverEl?.isConnected ? resolveInspectTarget(hoverEl, mode) : undefined;
   if (hovered && !targets.some((p) => p.el === hovered)) {
-    targets.push({ el: hovered, color: HOVER_COLOR, pinned: false });
+    targets.push({ el: hovered, color: INSPECT_HOVER_COLOUR, pinned: false });
   }
   const typeTarget = pins.at(-1)?.el ?? hoverEl;
   const type = showType && typeTarget?.isConnected ? getComputedStyle(typeTarget) : undefined;
@@ -97,7 +117,15 @@ export function Inspect({
       <ReanchorOnViewport onReposition={() => forceRemeasure((n) => n + 1)} />
       <Portal into="app">
         <div data-overlay-layer="inspect" data-inspect-ui>
-          <InspectOverlay targets={targets} centers={centers} />
+          <div data-inspect-ui className="inspect-overlay">
+            {targets.map((target) => (
+              <InspectTargetView
+                key={target.pinned ? elementKey(target.el) : "__hover__"}
+                target={target}
+                centers={centers}
+              />
+            ))}
+          </div>
         </div>
       </Portal>
       <Stack ref={controls} data-inspect-ui role="group" aria-label="Inspect controls">
@@ -145,6 +173,116 @@ export function Inspect({
           </output>
         )}
       </Stack>
+    </>
+  );
+}
+
+function InspectTargetView({ target, centers }: { target: InspectTarget; centers: boolean }) {
+  const metrics = measureElement(target.el);
+  const { rect, padding } = metrics;
+  const style: ColorVarStyle = {
+    "--inspect-color": target.color,
+    "--inspect-radius": metrics.borderRadius
+  };
+  const paddingStrips = [
+    padding.top > 0
+      ? {
+          key: "t",
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: padding.top,
+          val: padding.top
+        }
+      : null,
+    padding.bottom > 0
+      ? {
+          key: "b",
+          left: rect.left,
+          top: rect.bottom - padding.bottom,
+          width: rect.width,
+          height: padding.bottom,
+          val: padding.bottom
+        }
+      : null,
+    padding.left > 0
+      ? {
+          key: "l",
+          left: rect.left,
+          top: rect.top,
+          width: padding.left,
+          height: rect.height,
+          val: padding.left
+        }
+      : null,
+    padding.right > 0
+      ? {
+          key: "r",
+          left: rect.right - padding.right,
+          top: rect.top,
+          width: padding.right,
+          height: rect.height,
+          val: padding.right
+        }
+      : null
+  ].filter((s): s is NonNullable<typeof s> => s !== null);
+
+  return (
+    <div className="inspect-target" style={style} data-inspect-ui>
+      <span className="inspect-guide" data-axis="x" style={{ left: rect.left }} />
+      <span className="inspect-guide" data-axis="x" style={{ left: rect.right }} />
+      <span className="inspect-guide" data-axis="y" style={{ top: rect.top }} />
+      <span className="inspect-guide" data-axis="y" style={{ top: rect.bottom }} />
+      {centers && (
+        <>
+          <span
+            className="inspect-guide"
+            data-axis="x"
+            data-center
+            style={{ left: rect.left + rect.width / 2 }}
+          />
+          <span
+            className="inspect-guide"
+            data-axis="y"
+            data-center
+            style={{ top: rect.top + rect.height / 2 }}
+          />
+        </>
+      )}
+      <div
+        className="inspect-box"
+        style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
+      />
+      {paddingStrips.map((s) => (
+        <div
+          key={s.key}
+          className="inspect-padding-strip"
+          style={{ left: s.left, top: s.top, width: s.width, height: s.height }}
+        >
+          {s.width > 20 && s.height > 14 && (
+            <span className="inspect-strip-label">{Number(s.val.toFixed(2))}</span>
+          )}
+        </div>
+      ))}
+      <GapStrips metrics={metrics} />
+    </div>
+  );
+}
+
+function GapStrips({ metrics }: { metrics: ElementMetrics }) {
+  return (
+    <>
+      {metrics.gap.map((g, i) => (
+        <div
+          key={i}
+          className="inspect-gap-strip"
+          style={{ left: g.rect.left, top: g.rect.top, width: g.rect.width, height: g.rect.height }}
+        >
+          {(g.axis === "row" ? g.rect.width > 18 : g.rect.height > 14) && (
+            <span className="inspect-strip-label">{Number(g.size.toFixed(2))}</span>
+          )}
+        </div>
+      ))}
     </>
   );
 }

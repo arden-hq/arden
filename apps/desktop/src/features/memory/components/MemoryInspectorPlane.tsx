@@ -1,12 +1,14 @@
+import { Skeleton } from "@/components/ui/Skeleton";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { WorkspaceResizeHandle } from "@/components/workspace/WorkspaceResizeHandle";
-import { Skeleton } from "@/components/ui/Skeleton";
+import {
+  MemoryInspector,
+  type MemoryInspectorProps
+} from "@/features/memory/components/MemoryInspector";
+import type { MemoryInspectorPane } from "@/features/memory/hooks/useMemoryInspector";
 import { localWidth } from "@/hooks/useDragWidth";
-import { MemoryInspector } from "@/features/memory/components/MemoryInspector";
 
 const CTX_WIDTH = localWidth("arden.desktop.memory.ctxWidth", 296);
-
-type InspectorProps = React.ComponentProps<typeof MemoryInspector>;
 
 export function MemoryInspectorPlane({
   open,
@@ -16,9 +18,9 @@ export function MemoryInspectorPlane({
   onClose
 }: {
   open: boolean;
-  pane: NonNullable<InspectorProps["activePane"]>;
+  pane: MemoryInspectorPane;
   layoutTarget: () => HTMLElement | null;
-  inspector: Omit<InspectorProps, "activePane" | "onClose"> | null;
+  inspector: MemoryInspectorProps | null;
   onClose: () => void;
 }): React.JSX.Element {
   return (
@@ -43,7 +45,7 @@ export function MemoryInspectorPlane({
             className="max-[900px]:hidden"
           />
           {inspector ? (
-            <MemoryInspector {...inspector} activePane={pane} onClose={onClose} />
+            <MemoryInspector {...inspector} pane={pane} onClose={onClose} />
           ) : (
             <Skeleton height="2rem" />
           )}

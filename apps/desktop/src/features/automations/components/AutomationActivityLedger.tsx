@@ -1,7 +1,6 @@
-import { MetaText, RunSummary } from "@/components/layout/DetailText";
-import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
+import { formatDuration } from "@arden-hq/std/time";
 import { useState, type ReactNode } from "react";
-import { EmptyLine } from "@/components/ui/EmptyLine";
+import type { AutomationRun } from "@/api/types";
 import {
   AlertCircle,
   CancelCircle,
@@ -11,26 +10,30 @@ import {
   DashedCircle,
   Loader2
 } from "@/components/icons";
-import type { AutomationRun } from "@/api/types";
-import type { ContextMenuPosition } from "@/components/ui/ContextMenu";
+import { MetaText, RunSummary } from "@/components/layout/DetailText";
+import { ListLoading } from "@/components/layout/ListState";
+import { NoticeSlot } from "@/components/layout/NoticeSlot";
+import { RowList, type RowListColumn } from "@/components/layout/RowList";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
+import type { ContextMenuPosition } from "@/components/ui/ContextMenu";
+import { EmptyLine } from "@/components/ui/EmptyLine";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { ListRow } from "@/components/ui/ListRow";
-import { RowList, type RowListColumn } from "@/components/layout/RowList";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { ListLoading } from "@/components/layout/ListState";
-import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { StatusMark } from "@/components/ui/StatusMark";
-import type { StatusTone } from "@/lib/theme/statusTone";
-import { formatDuration } from "@arden-hq/std/time";
+import { isMenuKey, menuAtPointer, menuAtRow } from "@/components/ui/rowMenu";
+import {
+  runStampParts,
+  skippedEventWords,
+  type LedgerEntry
+} from "@/features/automations/lib/automationRuns";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
-import { runStampParts } from "@/features/automations/components/runStampParts";
-import { skippedEventWords, type LedgerEntry } from "@/features/automations/lib/skippedRuns";
 import { ICON } from "@/lib/theme/icons";
+import type { StatusTone } from "@/lib/theme/statusTone";
 
-type RunGlyphStatus = AutomationRun["status"];
+type RunStatus = AutomationRun["status"];
 
 interface RowHandlers {
   summarize: (run: AutomationRun) => string;
@@ -48,74 +51,50 @@ const LEDGER_COLUMNS = [
   { slot: "end", size: "content", narrow: "hide" }
 ] satisfies readonly RowListColumn[];
 
-export function AutomationActivityLedger({
-  runs,
-  runsError,
-  ledger,
-  onRetry,
-  ...handlers
-}: RowHandlers & {
-  runs: AutomationRun[] | null;
-  runsError: string | null;
-  ledger: readonly LedgerEntry[];
-  onRetry: () => void;
-}): React.JSX.Element {
-  const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set());
-  if (runs === null) {
-    return (
-      <ListLoading label="Loading automation activity">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <Skeleton key={index} height={42} radius={8} />
-        ))}
-      </ListLoading>
-    );
-  }
-  if (runsError) {
-    return (
-      <NoticeSlot kind="activity">
-        <Callout
-          tone="bad"
-          title="Couldn’t load activity"
-          action={
-            <Button variant="quiet" size="sm" onClick={onRetry}>
-              Retry
-            </Button>
-          }
-        >
-          {runsError}
-        </Callout>
-      </NoticeSlot>
-    );
-  }
-  if (ledger.length === 0) {
-    return <EmptyLine>No runs yet.</EmptyLine>;
-  }
-  const toggleFold = (key: string) =>
-    setOpenFolds((current) => {
-      const next = new Set(current);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+const RUN_HISTORY_LABEL: Record<AutomationRun["context_mode"], string> = {
+  fresh: "Started fresh",
+  continue: "Read the chat",
+  fork: "Read a copy"
+};
+
+const RUN_STATUS_STYLE: Record<RunStatus, { tone: StatusTone; Icon: typeof CheckCircle2 }> = {
+  completed: { tone: "ok", Icon: CheckCircle2 },
+  failed: { tone: "bad", Icon: CancelCircle },
+  blocked: { tone: "warn", Icon: AlertCircle },
+  running: { tone: "accent", Icon: Loader2 },
+  cancelled: { tone: "warn", Icon: AlertCircle },
+  interrupted: { tone: "neutral", Icon: AlertCircle },
+  skipped: { tone: "neutral", Icon: DashedCircle }
+};
+
+function RunStatusGlyph({ status }: { status: RunStatus }) {
+  const { tone, Icon } = RUN_STATUS_STYLE[status];
   return (
-    <RowList columns={LEDGER_COLUMNS} rowSize="comfortable">
-      {ledger.map((entry) =>
-        entry.kind === "run" ? (
-          <RunRow key={entry.run.id} run={entry.run} {...handlers} />
-        ) : (
-          <SkipFold
-            key={entry.key}
-            runs={entry.runs}
-            open={openFolds.has(entry.key)}
-            onToggle={() => toggleFold(entry.key)}
-          >
-            {entry.runs.map((run) => (
-              <RunRow key={run.id} run={run} {...handlers} />
-            ))}
-          </SkipFold>
-        )
-      )}
-    </RowList>
+    <StatusMark kind="glyph" tone={tone}>
+      <Icon size={ICON.SM} spin={status === "running" ? "loader" : undefined} aria-hidden />
+    </StatusMark>
   );
+}
+
+function stampCells(iso: string) {
+  const stamp = runStampParts(iso);
+  return {
+    stamp,
+    cells: [
+      <MetaText as="time" key="day" dateTime={iso}>
+        {stamp.day}
+      </MetaText>,
+      <MetaText as="time" key="time" dateTime={iso}>
+        {stamp.time}
+      </MetaText>
+    ]
+  };
+}
+
+function runDuration(run: AutomationRun): string {
+  if (run.status === "running") return "in progress";
+  const ms = Date.parse(run.ended_at) - Date.parse(run.started_at);
+  return Number.isFinite(ms) && ms >= 1000 ? formatDuration(ms, { units: 1 }) : "not recorded";
 }
 
 function RunRow({
@@ -125,7 +104,7 @@ function RunRow({
   canOpenRunMenu,
   onOpenRunMenu
 }: RowHandlers & { run: AutomationRun }) {
-  const stamp = runStampParts(run.started_at);
+  const { stamp, cells } = stampCells(run.started_at);
   const runTitle = `${stamp.day} ${stamp.time}`.trim();
   const skipped = run.status === "skipped" ? skippedEventWords(run.skip.event) : null;
   const summary = skipped === null ? summarize(run) : `${skipped.subject} ${skipped.predicate}`;
@@ -150,21 +129,13 @@ function RunRow({
           : undefined
       }
       onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (!canOpenRunMenu(run)) return;
-        if (!isMenuKey(event)) return;
+        if (event.target !== event.currentTarget || !canOpenRunMenu(run) || !isMenuKey(event))
+          return;
         event.preventDefault();
         onOpenRunMenu(run, runTitle, menuAtRow(event.currentTarget));
       }}
       lead={<RunStatusGlyph status={run.status} />}
-      before={[
-        <MetaText as="time" key="day" dateTime={run.started_at}>
-          {stamp.day}
-        </MetaText>,
-        <MetaText as="time" key="time" dateTime={run.started_at}>
-          {stamp.time}
-        </MetaText>
-      ]}
+      before={cells}
       label={
         <RunSummary>
           <BlurSwap swapKey={summary} className="max-w-full">
@@ -197,8 +168,7 @@ function SkipFold({
   onToggle: () => void;
   children: ReactNode;
 }) {
-  const newest = runs[0];
-  const stamp = runStampParts(newest.started_at);
+  const { stamp, cells } = stampCells(runs[0].started_at);
   const label = `${runs.length} events skipped`;
   return (
     <ListRow
@@ -210,14 +180,7 @@ function SkipFold({
       aria-label={`${stamp.day} ${stamp.time}: ${label}. Not a match.`}
       onClick={onToggle}
       lead={<RunStatusGlyph status="skipped" />}
-      before={[
-        <MetaText as="time" key="day" dateTime={newest.started_at}>
-          {stamp.day}
-        </MetaText>,
-        <MetaText as="time" key="time" dateTime={newest.started_at}>
-          {stamp.time}
-        </MetaText>
-      ]}
+      before={cells}
       label={<RunSummary>{label}</RunSummary>}
       meta={<MetaText>Not a match</MetaText>}
       end={{ kind: "chevron", node: <ChevronDown size={ICON.XS} aria-hidden /> }}
@@ -227,51 +190,72 @@ function SkipFold({
   );
 }
 
-const RUN_HISTORY_LABEL: Record<AutomationRun["context_mode"], string> = {
-  fresh: "Started fresh",
-  continue: "Read the chat",
-  fork: "Read a copy"
-};
-
-const RUN_STATUS_ICONS: Record<Exclude<RunGlyphStatus, "skipped">, typeof CheckCircle2> = {
-  completed: CheckCircle2,
-  failed: CancelCircle,
-  blocked: AlertCircle,
-  running: Loader2,
-  cancelled: AlertCircle,
-  interrupted: AlertCircle
-};
-
-const RUN_STATUS_TONES: Record<RunGlyphStatus, StatusTone> = {
-  completed: "ok",
-  failed: "bad",
-  blocked: "warn",
-  running: "accent",
-  cancelled: "warn",
-  interrupted: "neutral",
-  skipped: "neutral"
-};
-
-function RunStatusGlyph({ status }: { status: RunGlyphStatus }) {
-  if (status === "skipped") {
+export function AutomationActivityLedger({
+  runs,
+  runsError,
+  ledger,
+  onRetry,
+  ...handlers
+}: RowHandlers & {
+  runs: AutomationRun[] | null;
+  runsError: string | null;
+  ledger: readonly LedgerEntry[];
+  onRetry: () => void;
+}): React.JSX.Element {
+  const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set());
+  if (runs === null) {
     return (
-      <StatusMark kind="glyph" tone={RUN_STATUS_TONES.skipped}>
-        <DashedCircle size={ICON.SM} aria-hidden />
-      </StatusMark>
+      <ListLoading label="Loading automation activity">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} height={42} radius={8} />
+        ))}
+      </ListLoading>
     );
   }
-  const StatusIcon = RUN_STATUS_ICONS[status];
-  return (
-    <StatusMark kind="glyph" tone={RUN_STATUS_TONES[status]}>
-      <StatusIcon size={ICON.SM} spin={status === "running" ? "loader" : undefined} aria-hidden />
-    </StatusMark>
-  );
-}
+  if (runsError) {
+    return (
+      <NoticeSlot kind="activity">
+        <Callout
+          tone="bad"
+          title="Couldn’t load activity"
+          action={
+            <Button variant="quiet" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          }
+        >
+          {runsError}
+        </Callout>
+      </NoticeSlot>
+    );
+  }
+  if (ledger.length === 0) return <EmptyLine>No runs yet.</EmptyLine>;
 
-function runDuration(run: AutomationRun): string {
-  if (run.status === "running") return "in progress";
-  const milliseconds = Date.parse(run.ended_at) - Date.parse(run.started_at);
-  return Number.isFinite(milliseconds) && milliseconds >= 1000
-    ? formatDuration(milliseconds, { units: 1 })
-    : "not recorded";
+  const toggleFold = (key: string) =>
+    setOpenFolds((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+
+  return (
+    <RowList columns={LEDGER_COLUMNS} rowSize="comfortable">
+      {ledger.map((entry) =>
+        entry.kind === "run" ? (
+          <RunRow key={entry.run.id} run={entry.run} {...handlers} />
+        ) : (
+          <SkipFold
+            key={entry.key}
+            runs={entry.runs}
+            open={openFolds.has(entry.key)}
+            onToggle={() => toggleFold(entry.key)}
+          >
+            {entry.runs.map((run) => (
+              <RunRow key={run.id} run={run} {...handlers} />
+            ))}
+          </SkipFold>
+        )
+      )}
+    </RowList>
+  );
 }

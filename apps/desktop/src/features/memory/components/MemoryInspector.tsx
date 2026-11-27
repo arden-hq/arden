@@ -5,84 +5,75 @@ import {
   WIKI_CHAT_SUMMARY
 } from "@arden-hq/protocol/wiki";
 import { upperFirst } from "@arden-hq/std/text";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
+import { navigateToAppDestinationRef } from "@/actions/navigation";
 import { usePreview } from "@/components/domain/preview/usePreview";
-import {
-  ReferenceList,
-  ReferenceRow,
-  HistoryRows,
-  HistoryRow
-} from "@/components/layout/ReferenceList";
+import { MessageCircle } from "@/components/icons";
+import { SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { ListState } from "@/components/layout/ListState";
-import { Skeleton } from "@/components/ui/Skeleton";
+import {
+  HistoryRow,
+  HistoryRows,
+  ReferenceList,
+  ReferenceRow
+} from "@/components/layout/ReferenceList";
+import { BlurSwap } from "@/components/ui/BlurSwap";
 import { EmptyLine } from "@/components/ui/EmptyLine";
 import { InlineError } from "@/components/ui/InlineError";
-import { navigateToAppDestinationRef } from "@/actions/navigation";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { TabPanels } from "@/components/ui/TabPanels";
+import { createTabs } from "@/components/ui/Tabs";
+import { useTabDirection } from "@/components/ui/useTabDirection";
 import { chatPlaceLine } from "@/domain/chat/chatPlace";
+import type { MemoryInspectorPane } from "@/features/memory/hooks/useMemoryInspector";
+import {
+  pageEditStat,
+  parentDir,
+  stem,
+  type MemoryArtifactDetail,
+  type MemoryLink,
+  type PageEditEvent,
+  type PageEditHistory,
+  type PageLinks
+} from "@/features/memory/lib/memoryModel";
+import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { LOAD_PHASE, loadView } from "@/lib/data/loadView";
 import { formatMessageTime } from "@/lib/format/format";
-import { MessageCircle } from "@/components/icons";
-import { BlurSwap } from "@/components/ui/BlurSwap";
-import { SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
-import { createTabs } from "@/components/ui/Tabs";
-import { TabPanels } from "@/components/ui/TabPanels";
-import { useTabDirection } from "@/components/ui/useTabDirection";
-import { MemoryDiffOverlay } from "@/features/memory/components/MemoryDiffOverlay";
-import { pageEditStat } from "@/features/memory/components/memoryDiff";
-import type {
-  MemoryArtifactDetail,
-  MemoryLink,
-  PageEditEvent,
-  PageEditHistory,
-  PageLinks
-} from "@/features/memory/lib/notebookTypes";
-import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
-import { type MemoryInspectorPane } from "@/features/memory/components/memoryInspectorPane";
 import { ICON } from "@/lib/theme/icons";
 
 const PANE_ORDER: readonly MemoryInspectorPane[] = ["links", "activity"];
 type LinkDirection = "chats" | "outgoing" | "incoming";
-const LINK_DIRECTION_ORDER: readonly LinkDirection[] = ["outgoing", "incoming", "chats"];
-
+const LINK_ORDER: readonly LinkDirection[] = ["outgoing", "incoming", "chats"];
 const { Tabs, Tab } = createTabs<LinkDirection>();
 const ACTIVITY_PREVIEW = 8;
-
-function stem(path: string): string {
-  return (path.split("/").pop() ?? path).replace(/\.md$/, "");
-}
-
-function parentDir(path: string): string {
-  return path.includes("/") ? path.split("/").slice(0, -1).join("/") : "";
-}
-
 const savedDay = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
-function IncomingLinkRow({
-  sourcePath,
+function LinkPreviewRow({
+  path,
   title,
-  links,
+  metadata,
+  citations,
   disabled,
   onOpen
 }: {
-  readonly sourcePath: string;
+  readonly path: string | null | undefined;
   readonly title: string;
-  readonly links: readonly MemoryLink[];
+  readonly metadata?: string | undefined;
+  readonly citations?: { link: string; mention: string }[] | undefined;
   readonly disabled: boolean;
   readonly onOpen: () => void;
 }) {
-  const preview = usePreview(
-    { kind: "memory", path: sourcePath },
-    {
-      label: title,
-      side: "inline",
-      citations: links.map((link) => ({ link: link.context, mention: link.display }))
-    }
-  );
+  const preview = usePreview(path ? { kind: "memory", path } : undefined, {
+    label: title,
+    side: "inline",
+    ...(citations ? { citations } : {})
+  });
   return (
     <>
       <ReferenceRow
         label={title}
+        metadata={metadata}
         disabled={disabled}
         trigger={preview.triggerProps}
         onClick={onOpen}
@@ -90,6 +81,21 @@ function IncomingLinkRow({
       {preview.card}
     </>
   );
+}
+
+export interface MemoryInspectorProps {
+  page: MemoryArtifactDetail;
+  links: PageLinks | null;
+  history: PageEditHistory | null;
+  linksLoading: boolean;
+  historyLoading: boolean;
+  linkError: string | null;
+  historyError: string | null;
+  navigationDisabled: boolean;
+  titleForPath: (path: string) => string | undefined;
+  onNavigate: (path: string, anchor: string | null) => void;
+  onRetryLinks: () => void;
+  onOpenDiff: (event: PageEditEvent, trigger: HTMLButtonElement) => void;
 }
 
 export function MemoryInspector({
@@ -106,181 +112,48 @@ export function MemoryInspector({
   onRetryLinks,
   onClose,
   onOpenDiff,
-  activePane = "links"
-}: {
-  page: MemoryArtifactDetail;
-  links: PageLinks | null;
-  history: PageEditHistory | null;
-  linksLoading: boolean;
-  historyLoading: boolean;
-  linkError: string | null;
-  historyError: string | null;
-  navigationDisabled: boolean;
-  titleForPath: (path: string) => string | undefined;
-  onNavigate: (path: string, anchor: string | null) => void;
-  onRetryLinks: () => void;
-  onClose: () => void;
-  onOpenDiff?: (event: PageEditEvent, trigger: HTMLButtonElement) => void;
-  activePane?: MemoryInspectorPane;
-}): React.JSX.Element {
+  pane
+}: MemoryInspectorProps & { pane: MemoryInspectorPane; onClose: () => void }): React.JSX.Element {
   const contentRef = useRef<HTMLDivElement>(null);
-  const pane = activePane;
   const [linkDirection, setLinkDirection] = useState<LinkDirection>("outgoing");
-  const [localDiffEvent, setLocalDiffEvent] = useState<PageEditEvent | null>(null);
-  const [localDiffOpen, setLocalDiffOpen] = useState(false);
   const [activityExpanded, setActivityExpanded] = useState(false);
   const paneDirection = useTabDirection(PANE_ORDER, pane);
-  const linkDirectionMotion = useTabDirection(LINK_DIRECTION_ORDER, linkDirection);
+  const linkMotion = useTabDirection(LINK_ORDER, linkDirection);
 
-  const pageChanged = useDepsChanged([page.path]);
-  if (pageChanged) {
+  if (useDepsChanged([page.path])) {
     setLinkDirection("outgoing");
-    setLocalDiffEvent(null);
-    setLocalDiffOpen(false);
     setActivityExpanded(false);
   }
 
   const outgoing = useMemo(() => {
     const seen = new Set<string>();
-    const rows: MemoryLink[] = [];
-    for (const link of links?.outgoing ?? []) {
-      const key = link.resolvedPath ?? link.target;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      rows.push(link);
-    }
-    return rows;
+    return (links?.outgoing ?? []).filter((l) => {
+      const k = l.resolvedPath ?? l.target;
+      return !seen.has(k) && Boolean(seen.add(k));
+    });
   }, [links]);
 
   const backlinkGroups = useMemo(() => {
     const groups = new Map<string, MemoryLink[]>();
-    for (const link of links?.backlinks ?? []) {
-      const group = groups.get(link.sourcePath);
-      if (group) group.push(link);
-      else groups.set(link.sourcePath, [link]);
+    for (const l of links?.backlinks ?? []) {
+      const list = groups.get(l.sourcePath);
+      if (list) list.push(l);
+      else groups.set(l.sourcePath, [l]);
     }
     return [...groups];
   }, [links]);
 
   const cameFrom = links?.cameFrom ?? [];
-
-  const events = useMemo(() => {
-    const list = [...(history?.events ?? [])];
-    list.sort((a, b) => b.sequence - a.sequence);
-    return list;
-  }, [history]);
+  const events = useMemo(
+    () => [...(history?.events ?? [])].sort((a, b) => b.sequence - a.sequence),
+    [history]
+  );
   const visibleEvents = activityExpanded ? events : events.slice(0, ACTIVITY_PREVIEW);
-  const openDiff = (event: PageEditEvent, trigger: HTMLButtonElement) => {
-    if (onOpenDiff) {
-      onOpenDiff(event, trigger);
-      return;
-    }
-    setLocalDiffEvent(event);
-    setLocalDiffOpen(true);
-  };
-
   const historyView = loadView({
     error: Boolean(historyError),
     loading: historyLoading && !history,
     empty: events.length === 0
   });
-  const renderLinkBody = (): ReactNode => {
-    if (linkError) {
-      return (
-        <ListState>
-          <InlineError onRetry={onRetryLinks}>{linkError}</InlineError>
-        </ListState>
-      );
-    }
-    if (linksLoading && !links)
-      return (
-        <ListState>
-          <Skeleton height="2rem" />
-        </ListState>
-      );
-    return (
-      <TabPanels value={linkDirection} direction={linkDirectionMotion}>
-        {linkDirection === "outgoing" && (
-          <ReferenceList>
-            {outgoing.length === 0 && <EmptyLine>No outgoing links.</EmptyLine>}
-            {outgoing.map((link) => {
-              const path = link.resolvedPath;
-              return (
-                <OutgoingLinkRow
-                  key={path ?? link.target}
-                  path={path}
-                  title={link.display || (path ? (titleForPath(path) ?? stem(path)) : link.target)}
-                  disabled={navigationDisabled || !path}
-                  onOpen={() => path && onNavigate(path, link.heading)}
-                />
-              );
-            })}
-          </ReferenceList>
-        )}
-        {linkDirection === "chats" && (
-          <div>
-            {cameFrom.length === 0 && (
-              <ListState>
-                <EmptyLine>No chats yet.</EmptyLine>
-              </ListState>
-            )}
-            {cameFrom.length > 0 && (
-              <ReferenceList heading="Came from">
-                {cameFrom.map((chat) => (
-                  <ReferenceRow
-                    key={chat.sessionRef}
-                    lead={<MessageCircle size={ICON.XS} aria-hidden />}
-                    label={
-                      chat.name.kind === WIKI_CHAT_NAME.named ? (
-                        chat.name.name
-                      ) : (
-                        <span className="text-muted">Untitled chat</span>
-                      )
-                    }
-                    summary={
-                      chat.summary.kind === WIKI_CHAT_SUMMARY.summarized
-                        ? inlineLabel(chat.summary.text)
-                        : undefined
-                    }
-                    metadata={chatPlaceLine({
-                      name: chat.name.kind === WIKI_CHAT_NAME.named ? chat.name.name : null,
-                      spaceName: chat.space.kind === WIKI_CHAT_SPACE.space ? chat.space.name : null,
-                      when:
-                        chat.source.kind === WIKI_CHAT_SOURCE.saved
-                          ? savedDay.format(new Date(chat.source.at))
-                          : null
-                    })}
-                    onClick={() =>
-                      void navigateToAppDestinationRef({
-                        kind: "session",
-                        session_ref: chat.sessionRef
-                      })
-                    }
-                  />
-                ))}
-              </ReferenceList>
-            )}
-          </div>
-        )}
-        {linkDirection === "incoming" && (
-          <ReferenceList>
-            {backlinkGroups.length === 0 && <EmptyLine>No incoming links.</EmptyLine>}
-            {backlinkGroups.map(([sourcePath, group]) => (
-              <IncomingLinkRow
-                key={sourcePath}
-                sourcePath={sourcePath}
-                title={titleForPath(sourcePath) ?? stem(sourcePath)}
-                links={group.slice(0, 2)}
-                disabled={navigationDisabled}
-                onOpen={() => onNavigate(sourcePath, null)}
-              />
-            ))}
-          </ReferenceList>
-        )}
-      </TabPanels>
-    );
-  };
-  const linkBody = renderLinkBody();
 
   return (
     <>
@@ -305,10 +178,115 @@ export function MemoryInspector({
         onClose={onClose}
         closeLabel="Close peek"
       />
-
       <SurfaceBody kind="peek" ref={contentRef}>
         <TabPanels value={pane} direction={paneDirection}>
-          {pane === "links" && linkBody}
+          {pane === "links" &&
+            (() => {
+              if (linkError) {
+                return (
+                  <ListState>
+                    <InlineError onRetry={onRetryLinks}>{linkError}</InlineError>
+                  </ListState>
+                );
+              }
+              if (linksLoading && !links) {
+                return (
+                  <ListState>
+                    <Skeleton height="2rem" />
+                  </ListState>
+                );
+              }
+              return (
+                <TabPanels value={linkDirection} direction={linkMotion}>
+                  {linkDirection === "outgoing" && (
+                    <ReferenceList>
+                      {outgoing.length === 0 && <EmptyLine>No outgoing links.</EmptyLine>}
+                      {outgoing.map((link) => {
+                        const path = link.resolvedPath;
+                        return (
+                          <LinkPreviewRow
+                            key={path ?? link.target}
+                            path={path}
+                            title={
+                              link.display ||
+                              (path ? (titleForPath(path) ?? stem(path)) : link.target)
+                            }
+                            metadata={path ? parentDir(path) || "pages" : "unresolved"}
+                            disabled={navigationDisabled || !path}
+                            onOpen={() => path && onNavigate(path, link.heading)}
+                          />
+                        );
+                      })}
+                    </ReferenceList>
+                  )}
+                  {linkDirection === "chats" && (
+                    <div>
+                      {cameFrom.length === 0 ? (
+                        <ListState>
+                          <EmptyLine>No chats yet.</EmptyLine>
+                        </ListState>
+                      ) : (
+                        <ReferenceList heading="Came from">
+                          {cameFrom.map((chat) => (
+                            <ReferenceRow
+                              key={chat.sessionRef}
+                              lead={<MessageCircle size={ICON.XS} aria-hidden />}
+                              label={
+                                chat.name.kind === WIKI_CHAT_NAME.named ? (
+                                  chat.name.name
+                                ) : (
+                                  <span className="text-muted">Untitled chat</span>
+                                )
+                              }
+                              summary={
+                                chat.summary.kind === WIKI_CHAT_SUMMARY.summarized
+                                  ? inlineLabel(chat.summary.text)
+                                  : undefined
+                              }
+                              metadata={chatPlaceLine({
+                                name:
+                                  chat.name.kind === WIKI_CHAT_NAME.named ? chat.name.name : null,
+                                spaceName:
+                                  chat.space.kind === WIKI_CHAT_SPACE.space
+                                    ? chat.space.name
+                                    : null,
+                                when:
+                                  chat.source.kind === WIKI_CHAT_SOURCE.saved
+                                    ? savedDay.format(new Date(chat.source.at))
+                                    : null
+                              })}
+                              onClick={() =>
+                                void navigateToAppDestinationRef({
+                                  kind: "session",
+                                  session_ref: chat.sessionRef
+                                })
+                              }
+                            />
+                          ))}
+                        </ReferenceList>
+                      )}
+                    </div>
+                  )}
+                  {linkDirection === "incoming" && (
+                    <ReferenceList>
+                      {backlinkGroups.length === 0 && <EmptyLine>No incoming links.</EmptyLine>}
+                      {backlinkGroups.map(([sourcePath, group]) => (
+                        <LinkPreviewRow
+                          key={sourcePath}
+                          path={sourcePath}
+                          title={titleForPath(sourcePath) ?? stem(sourcePath)}
+                          citations={group
+                            .slice(0, 2)
+                            .map((l) => ({ link: l.context, mention: l.display }))}
+                          disabled={navigationDisabled}
+                          onOpen={() => onNavigate(sourcePath, null)}
+                        />
+                      ))}
+                    </ReferenceList>
+                  )}
+                </TabPanels>
+              );
+            })()}
 
           {pane === "activity" && (
             <div>
@@ -335,7 +313,7 @@ export function MemoryInspector({
                           label: activityExpanded
                             ? "Show fewer"
                             : `All ${history?.total ?? events.length} events ›`,
-                          onToggle: () => setActivityExpanded((expanded) => !expanded)
+                          onToggle: () => setActivityExpanded((v) => !v)
                         }
                       : undefined
                   }
@@ -346,7 +324,7 @@ export function MemoryInspector({
                       time={formatMessageTime(Date.parse(event.occurredAt))}
                       actor={event.actor}
                       stat={pageEditStat(event)}
-                      onOpen={(trigger) => openDiff(event, trigger)}
+                      onOpen={(trigger) => onOpenDiff(event, trigger)}
                     />
                   ))}
                 </HistoryRows>
@@ -355,45 +333,6 @@ export function MemoryInspector({
           )}
         </TabPanels>
       </SurfaceBody>
-
-      {!onOpenDiff && localDiffEvent && (
-        <MemoryDiffOverlay
-          event={localDiffEvent}
-          path={page.path}
-          open={localDiffOpen}
-          onOpenChange={setLocalDiffOpen}
-          onExitComplete={() => setLocalDiffEvent(null)}
-        />
-      )}
-    </>
-  );
-}
-
-function OutgoingLinkRow({
-  path,
-  title,
-  disabled,
-  onOpen
-}: {
-  readonly path: string | null | undefined;
-  readonly title: string;
-  readonly disabled: boolean;
-  readonly onOpen: () => void;
-}) {
-  const preview = usePreview(path ? { kind: "memory", path } : undefined, {
-    label: title,
-    side: "inline"
-  });
-  return (
-    <>
-      <ReferenceRow
-        label={title}
-        metadata={path ? parentDir(path) || "pages" : "unresolved"}
-        disabled={disabled}
-        trigger={preview.triggerProps}
-        onClick={onOpen}
-      />
-      {preview.card}
     </>
   );
 }

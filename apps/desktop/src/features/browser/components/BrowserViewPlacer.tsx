@@ -4,10 +4,15 @@ import { useMemo, useRef } from "react";
 import { useMirror } from "@/lib/react/useMirror";
 import { browserBridge } from "@/lib/desktop/bridge";
 import { onThemeChange } from "@/lib/theme/themeChanges";
-import { readCursorTheme, sameCursorTheme } from "../lib/cursorTheme";
-import { usePaneFrozen } from "../lib/paneFreeze";
-import { chordEvent, hideSurface, toBrowserPlacements } from "../lib/placements";
-import { useViewportPlacements } from "../lib/viewportRect";
+import {
+  chordEvent,
+  hideSurface,
+  readCursorTheme,
+  sameCursorTheme,
+  toBrowserPlacements,
+  usePaneFrozen,
+  useViewportPlacements
+} from "../lib/browserSurface";
 import { useSubscription } from "@/lib/react/useSubscription";
 
 export function BrowserViewPlacer({ autoScale }: { autoScale: boolean }): null {

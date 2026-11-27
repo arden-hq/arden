@@ -8,7 +8,7 @@ import { placeCaretAtEnd } from "@/lib/dom/caret";
 import { draftOfMessage } from "@/features/chat/lib/composerHelpers";
 import { composerDraftKey, selectPendingFiles, selectPendingImages } from "@/stores/composer-draft";
 import { editStopsRun } from "@/actions/send-message";
-import { isWaitingQueuedMessage } from "@/features/chat/lib/queue";
+import { isWaitingQueuedMessage } from "@/features/chat/lib/messageShared";
 
 export function editMessage(id: string): void {
   const message = useStore.getState().messages.get(id);

@@ -1,5 +1,5 @@
 import { mergePagedHistoryMessage } from "@/stores/history-window";
-import type { StoreSet } from "@/stores/store-set";
+import type { StoreSet } from "@/stores/types";
 import { UI_ROLE } from "@/stores/message-types";
 import type { ActivityItem } from "@/stores/activity-types";
 import type { Actions, State } from "@/stores/types";

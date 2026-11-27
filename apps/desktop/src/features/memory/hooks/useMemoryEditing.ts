@@ -1,32 +1,41 @@
 import { WIKI_CONFLICT_CURRENT } from "@arden-hq/protocol/wiki";
-import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
-import { useShortcut } from "@/lib/shell/shortcutLayer";
-import { wikiRevisionConflict } from "@/api/wiki";
+import { useCallback, useRef, useState, type RefObject } from "react";
+import { invalidateMemoryPages } from "@/api/memoryArtifacts";
 import { applyPageEdit, previewPageEdit } from "@/api/memoryPageEdits";
+import {
+  previewWikiRename,
+  renameWikiPage,
+  wikiRevisionConflict,
+  type WikiRenamePlan,
+  type WikiRenamePreview
+} from "@/api/wiki";
 import type { MemoryConflict } from "@/features/memory/components/MemoryEditReview";
 import {
   clearDraft,
   clearDraftIfMatches,
   getDraft,
-  setDraft
-} from "@/features/memory/lib/draftStore";
+  setDraft,
+  type MemoryArtifactDetail,
+  type PageEditPreview
+} from "@/features/memory/lib/memoryModel";
+import { useMutationState } from "@/hooks/useMutationState";
+import { after } from "@/lib/dom/schedule";
+import { userErrorText } from "@/lib/format/userErrorText";
 import {
   serializeFrontmatter,
   splitFrontmatter,
   type Frontmatter
 } from "@/lib/markdown/frontmatter";
-import type { MemoryArtifactDetail, PageEditPreview } from "@/features/memory/lib/notebookTypes";
-import { useLatest } from "@/lib/react/useLatest";
-import { useAfterLayout } from "@/lib/react/observeLayout";
-import { useMirror } from "@/lib/react/useMirror";
 import { useExitDeadline } from "@/lib/motion/presence";
 import { MOTION } from "@/lib/motion/tokens";
-import { useMutationState } from "@/hooks/useMutationState";
-import { userErrorText } from "@/lib/format/userErrorText";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useEventListener } from "@/lib/react/useEventListener";
-import { useOnMount } from "@/lib/react/useOnMount";
-import { useNoteFocusReturn } from "@/features/memory/hooks/useNoteFocusReturn";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { useLatest } from "@/lib/react/useLatest";
+import { useMirror } from "@/lib/react/useMirror";
 import { useMounted } from "@/lib/react/useMounted";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useShortcut } from "@/lib/shell/shortcutLayer";
 
 interface EditingSession {
   path: string;
@@ -36,10 +45,6 @@ interface EditingSession {
   draftContent: string;
 }
 
-type ReviewState =
-  | { kind: "preview"; generation: number; snapshot: EditSnapshot; preview: PageEditPreview }
-  | { kind: "conflict"; generation: number; snapshot: EditSnapshot; conflict: MemoryConflict };
-
 interface EditSnapshot {
   requestGeneration: number;
   path: string;
@@ -48,97 +53,33 @@ interface EditSnapshot {
   candidateContent: string;
 }
 
-interface ReviewPresentation {
-  path: string;
-  baseContent: string;
-  draftContent: string;
-}
+type ReviewState =
+  | { kind: "preview"; generation: number; snapshot: EditSnapshot; preview: PageEditPreview }
+  | { kind: "conflict"; generation: number; snapshot: EditSnapshot; conflict: MemoryConflict };
 
-interface UseMemoryEditingOptions {
-  detail: MemoryArtifactDetail | null;
-  visibleDetail: MemoryArtifactDetail | null;
-  selectedPath: string | null;
-  layoutRef: RefObject<HTMLDivElement | null>;
-  mutationPendingRef: RefObject<boolean>;
-  onSaved: (path: string, revision: string) => void;
-  onRebased: (path: string, revision: string) => void;
-}
+const INTERACTIVE_SELECTOR =
+  "a[href],button,input,textarea,select,summary,[contenteditable]:not([contenteditable='false']),[role],[tabindex]:not([tabindex='-1'])";
 
-function editingMatchesSnapshot(editing: EditingSession | null, snapshot: EditSnapshot): boolean {
-  return (
-    editing?.path === snapshot.path &&
-    editing.baseRevision === snapshot.baseRevision &&
-    editing.baseContent === snapshot.baseContent &&
-    editing.draftContent === snapshot.candidateContent
-  );
-}
+const matchesSnap = (e: EditingSession | null, s: EditSnapshot) =>
+  e?.path === s.path &&
+  e.baseRevision === s.baseRevision &&
+  e.baseContent === s.baseContent &&
+  e.draftContent === s.candidateContent;
 
-function snapshotEditing(editing: EditingSession, requestGeneration: number): EditSnapshot {
-  return {
-    requestGeneration,
-    path: editing.path,
-    baseRevision: editing.baseRevision,
-    baseContent: editing.baseContent,
-    candidateContent: editing.draftContent
-  };
-}
-
-function conflictFromDrift(
-  draft: EditingSession,
-  detail: MemoryArtifactDetail,
-  requestGeneration: number,
-  generation: number
-): ReviewState {
-  return {
-    kind: "conflict",
-    generation,
-    snapshot: snapshotEditing(draft, requestGeneration),
-    conflict: {
-      currentRevision: detail.revision,
-      currentContent: detail.editableContent ?? detail.content
-    }
-  };
-}
+const snapshotOf = (e: EditingSession, requestGeneration: number): EditSnapshot => ({
+  requestGeneration,
+  path: e.path,
+  baseRevision: e.baseRevision,
+  baseContent: e.baseContent,
+  candidateContent: e.draftContent
+});
 
 function editConflict(reason: unknown): MemoryConflict | null {
-  const conflict = wikiRevisionConflict(reason);
-  if (conflict === null || conflict.current.kind !== WIKI_CONFLICT_CURRENT.page) return null;
-  return { currentRevision: conflict.current.version, currentContent: conflict.current.content };
+  const c = wikiRevisionConflict(reason);
+  return c?.current.kind === WIKI_CONFLICT_CURRENT.page
+    ? { currentRevision: c.current.version, currentContent: c.current.content }
+    : null;
 }
-
-const INTERACTIVE_SELECTOR = [
-  "a[href]",
-  "button",
-  "input",
-  "textarea",
-  "select",
-  "summary",
-  "[contenteditable]:not([contenteditable='false'])",
-  "[role]",
-  "[tabindex]:not([tabindex='-1'])"
-].join(",");
-
-function isInteractiveShortcutTarget(element: Element | null): boolean {
-  return element instanceof HTMLElement && element.closest(INTERACTIVE_SELECTOR) != null;
-}
-
-export type UseMemoryEditingResult = {
-  editing: EditingSession | null;
-  review: ReviewState | null;
-  reviewClosing: boolean;
-  editPending: boolean;
-  reviewPending: boolean;
-  error: string | null;
-  reviewPresentation: ReviewPresentation | null;
-  beginEditing: () => void;
-  closeEditor: () => void;
-  changeDraft: (draftContent: string) => void;
-  saveFrontmatter: (next: Frontmatter) => void;
-  finishReviewExit: () => void;
-  returnFromReview: () => void;
-  rebaseConflict: () => void;
-  applyReview: () => Promise<void>;
-};
 
 export function useMemoryEditing({
   detail,
@@ -148,7 +89,31 @@ export function useMemoryEditing({
   mutationPendingRef,
   onSaved,
   onRebased
-}: UseMemoryEditingOptions): UseMemoryEditingResult {
+}: {
+  detail: MemoryArtifactDetail | null;
+  visibleDetail: MemoryArtifactDetail | null;
+  selectedPath: string | null;
+  layoutRef: RefObject<HTMLDivElement | null>;
+  mutationPendingRef: RefObject<boolean>;
+  onSaved: (path: string, revision: string) => void;
+  onRebased: (path: string, revision: string) => void;
+}): {
+  editing: EditingSession | null;
+  review: ReviewState | null;
+  reviewClosing: boolean;
+  editPending: boolean;
+  reviewPending: boolean;
+  error: string | null;
+  reviewPresentation: { path: string; baseContent: string; draftContent: string } | null;
+  beginEditing: () => void;
+  closeEditor: () => void;
+  changeDraft: (draftContent: string) => void;
+  saveFrontmatter: (next: Frontmatter) => void;
+  finishReviewExit: () => void;
+  returnFromReview: () => void;
+  rebaseConflict: () => void;
+  applyReview: () => Promise<void>;
+} {
   const [editing, setEditing] = useState<EditingSession | null>(null);
   const [review, setReview] = useState<ReviewState | null>(null);
   const [reviewClosing, setReviewClosing] = useState(false);
@@ -157,31 +122,36 @@ export function useMemoryEditing({
 
   const editingRef = useLatest(editing);
   const reviewRef = useLatest(review);
-  const requestGeneration = useRef(0);
-  const previewController = useRef<AbortController | null>(null);
-  const reviewExitAction = useRef<{
-    readonly run: () => void;
-    readonly generation: number;
-    readonly survivesClear: boolean;
-  } | null>(null);
-  const reviewGeneration = useRef(0);
-  const applyGeneration = useRef(0);
+  const requestGen = useRef(0);
+  const reviewGen = useRef(0);
+  const applyGen = useRef(0);
+  const previewCtrl = useRef<AbortController | null>(null);
+  const exitAction = useRef<{ run: () => void; generation: number; survivesClear: boolean } | null>(
+    null
+  );
   const restoreNoteFocus = useRef(false);
   const mountedRef = useMounted();
 
   useOnMount(() => () => {
-    requestGeneration.current += 1;
-    applyGeneration.current += 1;
-    previewController.current?.abort();
+    requestGen.current += 1;
+    applyGen.current += 1;
+    previewCtrl.current?.abort();
   });
 
-  const closeEditor = useCallback(() => {
-    requestGeneration.current += 1;
-    previewController.current?.abort();
-    setEditing(null);
-  }, []);
+  const handleEditError = (reason: unknown, snapshot: EditSnapshot) => {
+    const conflict = editConflict(reason);
+    if (conflict)
+      setReview({ kind: "conflict", generation: ++reviewGen.current, snapshot, conflict });
+    else setError(userErrorText(reason));
+  };
 
-  const beginEditing = useCallback(() => {
+  const closeEditor = () => {
+    requestGen.current += 1;
+    previewCtrl.current?.abort();
+    setEditing(null);
+  };
+
+  const beginEditing = () => {
     if (
       !visibleDetail ||
       visibleDetail.path !== selectedPath ||
@@ -190,7 +160,7 @@ export function useMemoryEditing({
     )
       return;
     const baseContent = visibleDetail.editableContent;
-    requestGeneration.current += 1;
+    requestGen.current += 1;
     setEditing({
       path: visibleDetail.path,
       title: visibleDetail.title,
@@ -200,30 +170,27 @@ export function useMemoryEditing({
     });
     setReview(null);
     setError(null);
-  }, [selectedPath, visibleDetail, setError]);
+  };
 
-  const changeDraft = useCallback(
-    (draftContent: string) => {
-      const current = editingRef.current;
-      if (!current) return;
-      requestGeneration.current += 1;
-      previewController.current?.abort();
-      if (draftContent === current.baseContent) clearDraft(current.path, current.baseRevision);
-      else setDraft(current.path, current.baseRevision, draftContent);
-      setEditing({ ...current, draftContent });
-    },
-    [editingRef]
-  );
+  const changeDraft = (draftContent: string) => {
+    const cur = editingRef.current;
+    if (!cur) return;
+    requestGen.current += 1;
+    previewCtrl.current?.abort();
+    if (draftContent === cur.baseContent) clearDraft(cur.path, cur.baseRevision);
+    else setDraft(cur.path, cur.baseRevision, draftContent);
+    setEditing({ ...cur, draftContent });
+  };
 
   useAfterLayout(() => {
     if (
       !editing ||
       !detail ||
       detail.path !== editing.path ||
-      detail.revision === editing.baseRevision
+      detail.revision === editing.baseRevision ||
+      reviewPending
     )
       return;
-    if (reviewPending) return;
     const currentContent = detail.editableContent ?? detail.content;
     if (editing.draftContent === editing.baseContent) {
       clearDraft(editing.path, editing.baseRevision);
@@ -236,110 +203,90 @@ export function useMemoryEditing({
       });
       return;
     }
-    setReview((current) =>
-      current?.kind === "conflict" && current.conflict.currentRevision === detail.revision
-        ? current
-        : conflictFromDrift(editing, detail, requestGeneration.current, ++reviewGeneration.current)
+    setReview((cur) =>
+      cur?.kind === "conflict" && cur.conflict.currentRevision === detail.revision
+        ? cur
+        : {
+            kind: "conflict",
+            generation: ++reviewGen.current,
+            snapshot: snapshotOf(editing, requestGen.current),
+            conflict: { currentRevision: detail.revision, currentContent }
+          }
     );
   }, [detail, editing, reviewPending]);
 
-  const previewSnapshot = useCallback(
-    async (snapshot: EditSnapshot, requireCurrentDraft: boolean) => {
-      previewController.current?.abort();
-      const controller = new AbortController();
-      previewController.current = controller;
-      setError(null);
-      const superseded = () =>
-        controller.signal.aborted ||
-        requestGeneration.current !== snapshot.requestGeneration ||
-        (requireCurrentDraft && !editingMatchesSnapshot(editingRef.current, snapshot));
-      const perform = async (): Promise<void> => {
-        try {
-          const preview = await previewPageEdit(
-            {
-              path: snapshot.path,
-              baseRevision: snapshot.baseRevision,
-              content: snapshot.candidateContent,
-              actor: "user:desktop"
-            },
-            { signal: controller.signal }
-          );
-          if (superseded()) return;
-          setReview({ kind: "preview", generation: ++reviewGeneration.current, snapshot, preview });
-        } catch (reason) {
-          if (!mountedRef.current || superseded()) return;
-          const conflict = editConflict(reason);
-          if (conflict)
-            setReview({
-              kind: "conflict",
-              generation: ++reviewGeneration.current,
-              snapshot,
-              conflict
-            });
-          else setError(userErrorText(reason));
-        }
-      };
-      await runPreview(perform);
-    },
-    [editingRef, setError, mountedRef, runPreview]
-  );
+  const previewSnapshot = async (snapshot: EditSnapshot, requireCurrentDraft: boolean) => {
+    previewCtrl.current?.abort();
+    const ctrl = new AbortController();
+    previewCtrl.current = ctrl;
+    setError(null);
+    const superseded = () =>
+      ctrl.signal.aborted ||
+      requestGen.current !== snapshot.requestGeneration ||
+      (requireCurrentDraft && !matchesSnap(editingRef.current, snapshot));
+    await runPreview(async () => {
+      try {
+        const preview = await previewPageEdit(
+          {
+            path: snapshot.path,
+            baseRevision: snapshot.baseRevision,
+            content: snapshot.candidateContent,
+            actor: "user:desktop"
+          },
+          { signal: ctrl.signal }
+        );
+        if (!superseded())
+          setReview({ kind: "preview", generation: ++reviewGen.current, snapshot, preview });
+      } catch (reason: unknown) {
+        if (mountedRef.current && !superseded()) handleEditError(reason, snapshot);
+      }
+    });
+  };
 
-  const saveFrontmatter = useCallback(
-    (next: Frontmatter) => {
-      if (
-        !visibleDetail ||
-        visibleDetail.path !== selectedPath ||
-        visibleDetail.editableContent == null ||
-        mutationPendingRef.current
-      )
-        return;
-      const { body } = splitFrontmatter(visibleDetail.editableContent);
-      const candidateContent = serializeFrontmatter(next) + body;
-      if (candidateContent === visibleDetail.editableContent) return;
-      const snapshot: EditSnapshot = {
-        requestGeneration: ++requestGeneration.current,
+  const saveFrontmatter = (next: Frontmatter) => {
+    if (
+      !visibleDetail ||
+      visibleDetail.path !== selectedPath ||
+      visibleDetail.editableContent == null ||
+      mutationPendingRef.current
+    )
+      return;
+    const candidateContent =
+      serializeFrontmatter(next) + splitFrontmatter(visibleDetail.editableContent).body;
+    if (candidateContent === visibleDetail.editableContent) return;
+    void previewSnapshot(
+      {
+        requestGeneration: ++requestGen.current,
         path: visibleDetail.path,
         baseRevision: visibleDetail.revision,
         baseContent: visibleDetail.editableContent,
         candidateContent
-      };
-      void previewSnapshot(snapshot, false);
-    },
-    [mutationPendingRef, previewSnapshot, selectedPath, visibleDetail]
-  );
+      },
+      false
+    );
+  };
 
-  const requestEditPreview = useCallback(() => {
-    const current = editingRef.current;
-    if (!current || current.draftContent === current.baseContent || editPending) return;
-    const snapshot = snapshotEditing(current, ++requestGeneration.current);
-    void previewSnapshot(snapshot, true);
-  }, [editPending, editingRef, previewSnapshot]);
-
-  const requestReviewExit = useCallback(
-    (afterExit: () => void, options: { readonly survivesClear?: boolean } = {}) => {
-      const current = reviewRef.current;
-      if (!current || reviewExitAction.current) return;
-      reviewExitAction.current = {
-        run: afterExit,
-        generation: current.generation,
-        survivesClear: options.survivesClear === true
-      };
-      setReviewClosing(true);
-    },
-    [reviewRef]
-  );
+  const requestReviewExit = (run: () => void, survivesClear = false) => {
+    const cur = reviewRef.current;
+    if (!cur || exitAction.current) return;
+    exitAction.current = { run, generation: cur.generation, survivesClear };
+    setReviewClosing(true);
+  };
 
   const runReviewExit = useCallback(() => {
-    const afterExit = reviewExitAction.current;
-    reviewExitAction.current = null;
+    const action = exitAction.current;
+    exitAction.current = null;
     setReviewClosing(false);
-    if (afterExit === null) return;
-    if (afterExit.survivesClear || reviewRef.current?.generation === afterExit.generation) {
-      afterExit.run();
-    }
+    if (action && (action.survivesClear || reviewRef.current?.generation === action.generation))
+      action.run();
   }, [reviewRef]);
-  const reviewExit = useExitDeadline(reviewClosing, reviewClosing, MOTION.base, runReviewExit);
-  const finishReviewExit = reviewExit.onExitComplete;
+
+  const finishReviewExit = useExitDeadline(
+    reviewClosing,
+    reviewClosing,
+    MOTION.base,
+    runReviewExit
+  ).onExitComplete;
   useMirror(
     review === null && reviewClosing,
     (exited) => {
@@ -348,38 +295,20 @@ export function useMemoryEditing({
     { restartOn: [finishReviewExit] }
   );
 
-  const completeLocalSave = useCallback(
-    (revision: string, snapshot: EditSnapshot, activeReviewGeneration: number) => {
-      const finish = () => {
-        clearDraftIfMatches(snapshot.path, snapshot.baseRevision, snapshot.candidateContent);
-        if (!mountedRef.current || reviewRef.current?.generation !== activeReviewGeneration) return;
-        if (editingMatchesSnapshot(editingRef.current, snapshot)) setEditing(null);
-        setReview((current) => (current?.generation === activeReviewGeneration ? null : current));
+  const returnFromReview = () => {
+    if (!reviewPending)
+      requestReviewExit(() => {
+        setReview(null);
         setError(null);
-        restoreNoteFocus.current = true;
-        onSaved(snapshot.path, revision);
-      };
-      if (!mountedRef.current) {
-        finish();
-        return;
-      }
-      requestReviewExit(finish, { survivesClear: true });
-    },
-    [editingRef, onSaved, requestReviewExit, reviewRef, setError, mountedRef]
-  );
+      });
+  };
 
-  const returnFromReview = useCallback(() => {
-    if (reviewPending) return;
-    requestReviewExit(() => {
-      setReview(null);
-      setError(null);
-    });
-  }, [requestReviewExit, reviewPending, setError]);
-
-  const rebaseConflict = useCallback(() => {
+  const rebaseConflict = () => {
     if (!editing || review?.kind !== "conflict") return;
-    const { currentRevision, currentContent } = review.conflict;
-    const { snapshot } = review;
+    const {
+      conflict: { currentRevision, currentContent },
+      snapshot
+    } = review;
     requestReviewExit(() => {
       setDraft(snapshot.path, currentRevision, snapshot.candidateContent);
       setEditing({
@@ -393,44 +322,45 @@ export function useMemoryEditing({
       setReview(null);
       setError(null);
     });
-  }, [editing, onRebased, requestReviewExit, review, setError]);
+  };
 
-  const applyReview = useCallback(async () => {
-    const activeReview = reviewRef.current;
-    if (!activeReview || activeReview.kind === "conflict" || mutationPendingRef.current) return;
-    const transactionGeneration = ++applyGeneration.current;
-    const activeReviewGeneration = activeReview.generation;
+  const applyReview = async () => {
+    const active = reviewRef.current;
+    if (!active || active.kind === "conflict" || mutationPendingRef.current) return;
+    const txGen = ++applyGen.current;
+    const revGen = active.generation;
     mutationPendingRef.current = true;
-    const gone = () =>
-      !mountedRef.current ||
-      applyGeneration.current !== transactionGeneration ||
-      reviewRef.current?.generation !== activeReviewGeneration;
-    const perform = async (): Promise<void> => {
+    await runApply(async () => {
       try {
-        const result = await applyPageEdit({
-          preview: activeReview.preview
-        });
-        if (applyGeneration.current !== transactionGeneration) return;
-        completeLocalSave(result.revision, activeReview.snapshot, activeReviewGeneration);
-      } catch (reason) {
-        if (gone()) return;
-        const conflict = editConflict(reason);
-        if (conflict) {
-          setReview({
-            kind: "conflict",
-            generation: ++reviewGeneration.current,
-            snapshot: activeReview.snapshot,
-            conflict
-          });
-        } else {
-          setError(userErrorText(reason));
-        }
+        const result = await applyPageEdit({ preview: active.preview });
+        if (applyGen.current !== txGen) return;
+        const finish = () => {
+          clearDraftIfMatches(
+            active.snapshot.path,
+            active.snapshot.baseRevision,
+            active.snapshot.candidateContent
+          );
+          if (!mountedRef.current || reviewRef.current?.generation !== revGen) return;
+          if (matchesSnap(editingRef.current, active.snapshot)) setEditing(null);
+          setReview((cur) => (cur?.generation === revGen ? null : cur));
+          setError(null);
+          restoreNoteFocus.current = true;
+          onSaved(active.snapshot.path, result.revision);
+        };
+        if (mountedRef.current) requestReviewExit(finish, true);
+        else finish();
+      } catch (reason: unknown) {
+        if (
+          mountedRef.current &&
+          applyGen.current === txGen &&
+          reviewRef.current?.generation === revGen
+        )
+          handleEditError(reason, active.snapshot);
       }
-    };
-    await runApply(perform).finally(() => {
-      if (applyGeneration.current === transactionGeneration) mutationPendingRef.current = false;
+    }).finally(() => {
+      if (applyGen.current === txGen) mutationPendingRef.current = false;
     });
-  }, [runApply, completeLocalSave, mutationPendingRef, reviewRef, setError, mountedRef]);
+  };
 
   useAfterLayout(() => {
     if (mutationPendingRef.current || !editing || selectedPath === editing.path) return;
@@ -453,19 +383,16 @@ export function useMemoryEditing({
 
   const editorOwnsKey = (event: KeyboardEvent): boolean => {
     if (mutationPendingRef.current) return false;
-    const target = event.target instanceof Element ? event.target : null;
-    const focused = document.activeElement;
-    const editorTextarea = [target, focused].some(
-      (element) =>
-        element instanceof HTMLTextAreaElement && element.closest("[data-memory-editor]") != null
+    const els = [event.target instanceof Element ? event.target : null, document.activeElement];
+    return (
+      els.some(
+        (el) =>
+          (el instanceof HTMLTextAreaElement && el.closest("[data-memory-editor]") != null) ||
+          (el instanceof HTMLElement && el.closest('button[aria-label="Edit memory note"]') != null)
+      ) || !els.some((el) => el instanceof HTMLElement && el.closest(INTERACTIVE_SELECTOR) != null)
     );
-    const editButton = [target, focused].some(
-      (element) =>
-        element instanceof HTMLElement &&
-        element.closest('button[aria-label="Edit memory note"]') != null
-    );
-    return editorTextarea || editButton || ![target, focused].some(isInteractiveShortcutTarget);
   };
+
   useShortcut("editMemoryPage", (event) => {
     if (!editorOwnsKey(event)) return false;
     if (!editing && (!visibleDetail?.editable || visibleDetail.editableContent == null))
@@ -474,28 +401,41 @@ export function useMemoryEditing({
     (editing ? closeEditor : beginEditing)();
     return true;
   });
+
   useShortcut("previewMemoryEdit", (event) => {
     if (!editorOwnsKey(event) || !editing || review) return false;
     event.preventDefault();
-    requestEditPreview();
+    const cur = editingRef.current;
+    if (cur && cur.draftContent !== cur.baseContent && !editPending)
+      void previewSnapshot(snapshotOf(cur, ++requestGen.current), true);
     return true;
   });
 
-  useNoteFocusReturn({
-    pending: restoreNoteFocus,
-    layoutRef,
-    visibleDetail,
-    overlaid: Boolean(editing) || Boolean(review)
-  });
-
-  const reviewPresentation = useMemo<ReviewPresentation | null>(() => {
-    if (!review) return null;
-    return {
-      path: review.snapshot.path,
-      baseContent: review.snapshot.baseContent,
-      draftContent: review.snapshot.candidateContent
-    };
-  }, [review]);
+  useFocusWhen(
+    !editing && !review && visibleDetail !== null,
+    () => {
+      if (!restoreNoteFocus.current || !visibleDetail) return;
+      const tryFocus = () => {
+        const article = Array.from(
+          layoutRef.current?.querySelectorAll<HTMLElement>("[data-memory-note-path]") ?? []
+        )
+          .filter((el) => el.dataset.memoryNotePath === visibleDetail.path)
+          .at(-1);
+        if (!article) return;
+        if (
+          document.activeElement !== document.body &&
+          document.activeElement !== article &&
+          !restoreNoteFocus.current
+        )
+          return;
+        article.focus({ preventScroll: true });
+        if (document.activeElement === article) restoreNoteFocus.current = false;
+      };
+      queueMicrotask(tryFocus);
+      return after(260, tryFocus);
+    },
+    { restartOn: [layoutRef, visibleDetail] }
+  );
 
   return {
     editing,
@@ -504,7 +444,13 @@ export function useMemoryEditing({
     editPending,
     reviewPending,
     error,
-    reviewPresentation,
+    reviewPresentation: review
+      ? {
+          path: review.snapshot.path,
+          baseContent: review.snapshot.baseContent,
+          draftContent: review.snapshot.candidateContent
+        }
+      : null,
     beginEditing,
     closeEditor,
     changeDraft,
@@ -514,4 +460,92 @@ export function useMemoryEditing({
     rebaseConflict,
     applyReview
   };
+}
+
+export interface WikiRenameAsk {
+  pageId: string;
+  oldPath: string;
+  newPath: string;
+  newTitle: string;
+}
+
+export type WikiRenameStep =
+  | { kind: "edit"; ask: WikiRenameAsk }
+  | { kind: "review"; ask: WikiRenameAsk; preview: WikiRenamePreview; changed: boolean };
+
+const describeRenameError = (reason: unknown): string =>
+  wikiRevisionConflict(reason)
+    ? "Memory changed while Arden checked the rename. Try again."
+    : userErrorText(reason);
+
+export function useWikiRename(onRenamed: (plan: WikiRenamePlan) => void): {
+  step: WikiRenameStep | null;
+  pending: boolean;
+  error: string | null;
+  open: (page: { pageId: string; path: string; title: string }) => void;
+  close: () => void;
+  edit: () => void;
+  preview: (ask: WikiRenameAsk) => Promise<void>;
+  confirm: (review: Extract<WikiRenameStep, { kind: "review" }>) => Promise<void>;
+} {
+  const [step, setStep] = useState<WikiRenameStep | null>(null);
+  const { busy: pending, error, run, reset } = useMutationState();
+
+  const open = useCallback(
+    (page: { pageId: string; path: string; title: string }) => {
+      reset();
+      setStep({
+        kind: "edit",
+        ask: { pageId: page.pageId, oldPath: page.path, newPath: page.path, newTitle: page.title }
+      });
+    },
+    [reset]
+  );
+
+  const close = useCallback(() => {
+    if (pending) return;
+    reset();
+    setStep(null);
+  }, [pending, reset]);
+
+  const edit = useCallback(() => {
+    if (pending) return;
+    reset();
+    setStep((cur) => cur && { kind: "edit", ask: cur.ask });
+  }, [pending, reset]);
+
+  const preview = useCallback(
+    async (ask: WikiRenameAsk) => {
+      if (pending) return;
+      await run(async () => {
+        const res = await previewWikiRename({
+          pageId: ask.pageId,
+          newPath: ask.newPath,
+          newTitle: ask.newTitle
+        });
+        setStep({ kind: "review", ask, preview: res, changed: false });
+      }, describeRenameError);
+    },
+    [pending, run]
+  );
+
+  const confirm = useCallback(
+    async (review: Extract<WikiRenameStep, { kind: "review" }>) => {
+      if (pending) return;
+      await run(async () => {
+        try {
+          const plan = await renameWikiPage(review.preview.request);
+          invalidateMemoryPages();
+          setStep(null);
+          onRenamed(plan);
+        } catch (reason: unknown) {
+          if (!wikiRevisionConflict(reason)) throw reason;
+          setStep({ ...review, changed: true });
+        }
+      }, describeRenameError);
+    },
+    [onRenamed, pending, run]
+  );
+
+  return { step, pending, error, open, close, edit, preview, confirm };
 }

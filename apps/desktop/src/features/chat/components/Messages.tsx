@@ -1,12 +1,18 @@
-import { liveTurnPhase } from "@/features/chat/lib/liveTurnPhase";
+import { liveTurnPhase } from "@/features/chat/lib/turnPhases";
 import { ActivityLane } from "@/features/chat/components/ActivityLane";
 import { TAIL_OPENING, chatTurnRows } from "@/features/chat/lib/chatVirtualizer";
-import { useChatEntryDestination } from "@/features/chat/hooks/useChatEntryDestination";
+import {
+  shouldLoadOlderPage,
+  useChatEntryDestination,
+  useChatOpenPaint,
+  useChatSegments,
+  useSegmentRhythm,
+  useUnreadCount
+} from "@/features/chat/hooks/useChatTranscript";
 import { abandonMessageJump, jumpToLatest } from "@/actions/messageJump";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { recordRender } from "@/lib/dom/devRenderCounts";
 import { AnimatePresence, motion } from "motion/react";
-import { SelectionReplyPill } from "@/features/chat/components/SelectionReplyPill";
 import clsx from "clsx";
 import { ChevronDown } from "@/components/icons";
 import { useShallow } from "zustand/react/shallow";
@@ -16,8 +22,15 @@ import { messageSegmentKey } from "@/domain/chat/messageSegments";
 import { createSenderRunsSelector } from "@/domain/chat/senderRuns";
 import { firstMessageIdInSourceFocus } from "@/domain/chat/messageSourceFocus";
 import { loadNewerHistory, loadOlderHistory } from "@/actions/history";
-import { ForkedFromRow } from "@/features/chat/components/ForkedFromRow";
-import { ThreadFromRow } from "@/features/chat/components/ThreadFromRow";
+import {
+  ChatRow,
+  ForkedFromRow,
+  SelectionReplyPill,
+  ThreadFromRow,
+  TranscriptRun,
+  TurnBoundary
+} from "@/features/chat/components/CommunicationRow";
+import { NewLine } from "@/features/chat/components/MessageActions";
 import {
   EXIT_FAST,
   POPOVER_ENTER_TRANSITION,
@@ -33,16 +46,12 @@ import { selectSessionSpaceKey } from "@/stores/session-space";
 import { LoadingOrb } from "@/components/domain/space-mark/LoadingOrb";
 import { MessageActionsHost } from "@/features/chat/components/MessageActions";
 import { useSwipeReply } from "@/features/chat/lib/useSwipeReply";
-import { TranscriptRun } from "@/features/chat/components/TranscriptRun";
 import { LiveTraceRow } from "@/features/chat/components/LiveTraceRow";
 import { DelegatedWorkRow } from "@/features/chat/components/DelegatedWorkRow";
-import { TurnBoundary } from "@/features/chat/components/TurnBoundary";
-import { ChatRow } from "@/features/chat/components/ChatRow";
 import { ICON } from "@/lib/theme/icons";
 import { useChatWindow } from "@/features/chat/hooks/useChatWindow";
 import type { ProposalPlace } from "@/domain/chat/proposalPlacement";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
-import { shouldLoadOlderPage } from "@/features/chat/lib/chatPaging";
 import { selectChatEmpty } from "@/features/chat/lib/emptyChat";
 import { selectAtMainChat } from "@/stores/session-space";
 import { ChatHeadAsks, ChatLanding, ChatProposals } from "./ChatQuestions";
@@ -55,18 +64,14 @@ import {
   useContinuityLane,
   type MarkerHost
 } from "@/features/chat/hooks/useContinuityLane";
-import { NewLine } from "@/features/chat/components/CommunicationRow";
 import { useLatest } from "@/lib/react/useLatest";
-import { useSegmentRhythm } from "@/features/chat/hooks/useSegmentRhythm";
-import { useChatOpenPaint } from "@/features/chat/hooks/useChatOpenPaint";
 import { useSessionSyncFailed } from "@/session-sync/useSessionSync";
 import { countOf } from "@arden-hq/std/count";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { CHAT_BOTTOM_READER, readChatBottom } from "@/features/chat/lib/chatBottom";
+import { CHAT_BOTTOM_READER } from "@/components/ui/chatBottomReader";
+import { readChatBottom } from "@/features/chat/lib/messageShared";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useAfterLayout } from "@/lib/react/observeLayout";
-import { useUnreadCount } from "@/features/chat/hooks/useUnreadCount";
-import { useChatSegments } from "@/features/chat/hooks/useChatSegments";
 import { CHAT_ENTRY_PLACING } from "@/lib/dom/chatOpenPerformance";
 
 const NO_LANDING: Landing = { kind: "none" };
@@ -368,7 +373,7 @@ export function Messages(): React.JSX.Element {
           data-chat-segment-index={index}
           data-gap-before={rows.gapBeforeAt(index)}
         >
-          <TranscriptRun run={run} segments={displaySegments} onManualResize={engine.hold} />
+          <TranscriptRun run={run} segments={displaySegments} />
           {index === hostSegmentIndex && !(running && index === activeTurnIndex) && (
             <NewLine label={continuity.newLineLabel} />
           )}

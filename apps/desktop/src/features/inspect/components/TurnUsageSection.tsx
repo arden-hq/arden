@@ -13,8 +13,13 @@ import { fetchRunEvents } from "@/api/runs";
 import { getSessionUsageApi } from "@/api/usage";
 import { Button } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
-import { runEventRows } from "@/features/inspect/lib/runEvents";
-import { turnUsage, type TurnCall, type TurnUsage } from "@/features/inspect/lib/turnUsage";
+import type { DeveloperView } from "@/features/inspect/lib/developer";
+import {
+  runEventRows,
+  turnUsage,
+  type TurnCall,
+  type TurnUsage
+} from "@/features/inspect/lib/inspect";
 import { formatDurationFine } from "@arden-hq/std/time";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { useThrottledRun } from "@/lib/react/useTimeout";
@@ -23,7 +28,6 @@ import { compactCount } from "@arden-hq/std/count";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import { selectCurrentSessionRunning } from "@/stores/run-lifecycle";
-import { type DeveloperView } from "@/features/inspect/lib/developer";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { useOnMount } from "@/lib/react/useOnMount";
 

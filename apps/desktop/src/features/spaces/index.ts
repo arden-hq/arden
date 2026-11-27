@@ -1,3 +1,2 @@
-export { SpaceRoom } from "./components/SpaceRoom";
-export { SpacePanelHost } from "./components/SpacePanelHost";
-export { MainLanding } from "./components/MainLanding";
+export { SpaceRoom, MainLanding } from "./components/SpaceRoom";
+export { SpacePanelHost } from "./components/SpacePeek";

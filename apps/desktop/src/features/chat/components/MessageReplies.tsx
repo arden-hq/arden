@@ -10,7 +10,7 @@ import { navigateToMessage } from "@/actions/navigation";
 import { lightReplySource } from "@/features/chat/lib/replySource";
 import { useNativeMenu } from "@/lib/menu/nativeContextMenu";
 import { copyText } from "@/lib/desktop/clipboard";
-import { contentExcerpt, replyExcerpt } from "@/features/chat/components/replyQuoteText";
+import { contentExcerpt, replyExcerpt } from "@/features/chat/lib/replyQuotes";
 import {
   closeReplies,
   selectReplyIndex,

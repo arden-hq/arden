@@ -1,21 +1,22 @@
-import { SettingsRows } from "@/components/layout/SettingsRows";
-import { useCopy } from "@/hooks/useCopy";
-import { useState, type JSX, type ReactNode } from "react";
 import { mcpOAuthRedirectUri, type McpPreset } from "@arden-hq/protocol/mcp";
-import { installMcpPreset, startMcpOAuth } from "@/api/mcp";
+import { useState, type JSX, type ReactNode } from "react";
+import { CardBlock, Section, Stack } from "@/components/layout/Layout";
+import { SettingsRows } from "@/components/layout/SettingsRows";
 import { Button } from "@/components/ui/Button";
+import { SettingsError, SettingsSettingRow } from "@/features/settings/components/SettingsPage";
+import {
+  mcpClientImportError,
+  startPresetOAuth,
+  type McpClientApp,
+  type McpClientImportReceipt
+} from "@/features/settings/lib/mcpSetup";
+import { useCachedRead } from "@/hooks/useCachedRead";
+import { useCopy } from "@/hooks/useCopy";
+import { useMutationState } from "@/hooks/useMutationState";
 import { mcpBridge } from "@/lib/desktop/bridge";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
-import { useCachedRead } from "@/hooks/useCachedRead";
-import {
-  type McpClientApp,
-  type McpClientImportReceipt,
-  mcpClientImportError,
-  openPendingAuthorization
-} from "@/features/settings/lib/mcpSetup";
-import { useMutationState } from "@/hooks/useMutationState";
-import { CardBlock, Section, Stack } from "@/components/layout/Layout";
-import { SettingsError, SettingsSettingRow } from "../SettingsPage";
+
+type ClientSource = "arden" | "custom" | "missing";
 
 export function McpClientSetup({
   preset,
@@ -33,71 +34,65 @@ export function McpClientSetup({
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [copied, copy] = useCopy();
   const appId: McpClientApp = preset.id === "github" ? "github" : "slack";
-  const title = preset.title;
+  const { title } = preset;
   const read = useCachedRead(`${title} app`, () => mcpBridge().clientState(appId));
-  const source = read.value?.source;
+  const source: ClientSource | undefined = read.value?.source;
   const { busy, error, run } = useMutationState();
   const failure =
     error ??
     (read.error === null
       ? undefined
       : "App credentials couldn’t be read. Restart Arden and try again.");
-  const connect = async (): Promise<void> => {
-    const installed = await installMcpPreset(preset.id);
-    const server = installed.servers[0];
-    if (server === undefined) throw new Error(`${title} didn’t install. Try connecting again.`);
-    const authorization = await startMcpOAuth(server.name);
-    await onChanged();
-    await openPendingAuthorization(authorization);
-  };
-  const importClient = (): void => {
+
+  const connect = () =>
+    startPresetOAuth(preset.id, [], `${title} didn’t install. Try connecting again.`, onChanged);
+
+  const importClient = () =>
     void run(async () => {
       const receipt: McpClientImportReceipt = await mcpBridge().importClient(appId);
-      if (receipt.status === "failed") {
-        throw new Error(mcpClientImportError(receipt.reason, title));
-      }
+      if (receipt.status === "failed") throw new Error(mcpClientImportError(receipt.reason, title));
       if (receipt.status === "cancelled") return;
       await read.refresh();
       await onChanged();
       await connect();
     });
-  };
-  const copyManifest = (): void => {
+
+  const copyManifest = () =>
     void run(async () => {
       if (preset.auth.type !== "oauth") return;
-      const written = await copy(
-        JSON.stringify(
-          {
-            display_information: {
-              name: "Arden",
-              description: "Connect Arden to your Slack workspace"
-            },
-            features: {
-              bot_user: {
-                display_name: "Arden",
-                always_online: false
-              }
-            },
-            oauth_config: {
-              redirect_urls: [mcpOAuthRedirectUri],
-              scopes: {
-                bot: ["users:read"],
-                user: preset.auth.scopes
-              }
-            },
-            settings: {
-              org_deploy_enabled: false,
-              socket_mode_enabled: false,
-              token_rotation_enabled: false
-            }
-          },
-          null,
-          2
-        )
-      );
-      if (!written) throw new Error("The manifest couldn’t be copied. Try again.");
+      const manifest = {
+        display_information: {
+          name: "Arden",
+          description: "Connect Arden to your Slack workspace"
+        },
+        features: { bot_user: { display_name: "Arden", always_online: false } },
+        oauth_config: {
+          redirect_urls: [mcpOAuthRedirectUri],
+          scopes: { bot: ["users:read"], user: preset.auth.scopes }
+        },
+        settings: {
+          org_deploy_enabled: false,
+          socket_mode_enabled: false,
+          token_rotation_enabled: false
+        }
+      };
+      if (!(await copy(JSON.stringify(manifest, null, 2))))
+        throw new Error("The manifest couldn’t be copied. Try again.");
     });
-  };
+
+  let appTitle = `${title} app`;
+  if (source === "custom") appTitle = `Your ${title} app`;
+  else if (source === "arden") appTitle = `Arden’s ${title} app`;
+
+  let appDetail: string | undefined;
+  if (source === undefined) appDetail = "Checking app credentials…";
+  else if (source === "missing")
+    appDetail = `This version of Arden is missing its ${title} connection. Update Arden and try again.`;
+  else if (source === "custom") appDetail = "Credentials saved";
+
+  const signInLabel = source === "missing" ? "Set up app" : "Sign in";
+  const appActionLabel = source === "custom" ? "Replace app" : "Use your own app";
+
   return (
     <>
       {failure !== undefined && (
@@ -112,14 +107,11 @@ export function McpClientSetup({
           size="sm"
           disabled={busy || source === undefined}
           onClick={() => {
-            if (source === "missing") {
-              setAdvancedOpen(true);
-              return;
-            }
-            void run(connect);
+            if (source === "missing") setAdvancedOpen(true);
+            else void run(connect);
           }}
         >
-          {busy ? "Signing in…" : signInAction(source)}
+          {busy ? "Signing in…" : signInLabel}
         </Button>
       )}
       <Section
@@ -129,8 +121,8 @@ export function McpClientSetup({
       >
         <SettingsRows>
           <SettingsSettingRow
-            title={appTitle(source, title)}
-            detail={appDetail(source, title)}
+            title={appTitle}
+            detail={appDetail}
             control={
               <Stack row>
                 {hasAccount && (source === "arden" || source === "custom") && (
@@ -139,7 +131,7 @@ export function McpClientSetup({
                   </Button>
                 )}
                 <Button size="sm" disabled={busy || source === undefined} onClick={importClient}>
-                  {busy ? "Setting up…" : appAction(source)}
+                  {busy ? "Setting up…" : appActionLabel}
                 </Button>
               </Stack>
             }
@@ -190,37 +182,4 @@ export function McpClientSetup({
       </Section>
     </>
   );
-}
-
-type Source = "arden" | "custom" | "missing";
-
-function signInAction(source: Source | undefined): string {
-  return source === "missing" ? "Set up app" : "Sign in";
-}
-
-function appTitle(source: Source | undefined, title: string): string {
-  switch (source) {
-    case "custom":
-      return `Your ${title} app`;
-    case "arden":
-      return `Arden’s ${title} app`;
-    case "missing":
-    case undefined:
-      return `${title} app`;
-  }
-}
-function appDetail(source: Source | undefined, title: string): string | undefined {
-  switch (source) {
-    case undefined:
-      return "Checking app credentials…";
-    case "missing":
-      return `This version of Arden is missing its ${title} connection. Update Arden and try again.`;
-    case "custom":
-      return "Credentials saved";
-    case "arden":
-      return undefined;
-  }
-}
-function appAction(source: Source | undefined): string {
-  return source === "custom" ? "Replace app" : "Use your own app";
 }

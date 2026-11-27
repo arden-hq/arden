@@ -8,6 +8,7 @@ import {
   Edit3,
   GitBranch,
   HelpCircle,
+  History,
   Layers,
   MessageCircle,
   RotateCcw,
@@ -227,7 +228,7 @@ function Footer({ active, trigger }: { active?: CommandEntry | undefined; trigge
   return <PickerFooter action={footerAction(active, trigger)} />;
 }
 
-export function PickerFooter({ action }: { action: string }): React.JSX.Element {
+function PickerFooter({ action }: { action: string }): React.JSX.Element {
   return (
     <ComposerPickerFooter>
       <ComposerPickerHint icon={<span className="font-mono">↑↓</span>} label="navigate" />
@@ -250,4 +251,43 @@ type Trigger = (typeof MENTION_TRIGGER)[keyof typeof MENTION_TRIGGER];
 function footerAction(active: CommandEntry, trigger: Trigger): string {
   if (trigger === MENTION_TRIGGER.entity) return `reference ${quoted(active.name)}`;
   return `run /${active.name}`;
+}
+
+export function PromptHistoryPicker({
+  prompts,
+  index,
+  setIndex,
+  onSelect
+}: {
+  prompts: ReadonlyArray<string>;
+  index: number;
+  setIndex: (index: number) => void;
+  onSelect: (prompt: string) => void;
+}): React.JSX.Element {
+  const rootRef = useRef<HTMLDivElement>(null);
+  useOverlayFootprint(rootRef, true);
+  return (
+    <ComposerPickerLayout ref={rootRef}>
+      <ComposerPickerSection>
+        {prompts.map((prompt, i) => (
+          <PickerRow
+            key={prompt}
+            active={i === index}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              onSelect(prompt);
+            }}
+            onMouseMove={() => setIndex(i)}
+            quiet
+            lead={<History size={ICON.XS} />}
+          >
+            <span className="text-sm text-ink truncate min-w-0 flex-1 text-left" title={prompt}>
+              {prompt}
+            </span>
+          </PickerRow>
+        ))}
+      </ComposerPickerSection>
+      <PickerFooter action="use" />
+    </ComposerPickerLayout>
+  );
 }

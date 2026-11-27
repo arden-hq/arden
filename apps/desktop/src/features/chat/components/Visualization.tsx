@@ -18,6 +18,8 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import {
   buildSrcdoc,
   hostTheme,
+  loadVisualizationFontFaces,
+  loadVisualizationLibrarySources,
   snapshotThemeVars,
   VISUALIZATION_SANDBOX
 } from "@/features/chat/lib/srcdoc";
@@ -25,10 +27,6 @@ import {
   useVisualizationFrame,
   VISUALIZATION_FRAME_SRC
 } from "@/features/chat/hooks/useVisualizationFrame";
-import {
-  loadVisualizationFontFaces,
-  loadVisualizationLibrarySources
-} from "@/features/chat/lib/visualizationLibraries";
 import type { VisualizationReference } from "@/features/chat/lib/visualizationReference";
 import { PresenceRise } from "@/components/ui/PresenceRise";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -219,6 +217,32 @@ export function Visualization({
         </HoverActions>
       )}
       {content}
+      <VisualizationActions
+        promptText={promptText}
+        linkUrl={linkUrl}
+        onClearPrompt={() => setPromptText(null)}
+        onClearLink={() => setLinkUrl(null)}
+      />
+      {modal}
+    </section>
+  );
+}
+
+type VisualizationVariant = "inline" | "modal";
+
+export function VisualizationActions({
+  promptText,
+  linkUrl,
+  onClearPrompt,
+  onClearLink
+}: {
+  readonly promptText: string | null;
+  readonly linkUrl: string | null;
+  readonly onClearPrompt: () => void;
+  readonly onClearLink: () => void;
+}): React.JSX.Element {
+  return (
+    <>
       <AnimatePresence initial={false}>
         {promptText !== null && (
           <VisualizationAction
@@ -226,10 +250,10 @@ export function Visualization({
             label="Send to chat:"
             value={promptText}
             confirmLabel="Send to chat"
-            onDismiss={() => setPromptText(null)}
+            onDismiss={onClearPrompt}
             onConfirm={() => {
               void sendMessage(promptText, { sentFrom: "visualization" });
-              setPromptText(null);
+              onClearPrompt();
             }}
           />
         )}
@@ -241,22 +265,19 @@ export function Visualization({
             label="Open link:"
             value={linkUrl}
             confirmLabel="Open link"
-            onDismiss={() => setLinkUrl(null)}
+            onDismiss={onClearLink}
             onConfirm={() => {
               void linksBridge().openExternal(linkUrl);
-              setLinkUrl(null);
+              onClearLink();
             }}
           />
         )}
       </AnimatePresence>
-      {modal}
-    </section>
+    </>
   );
 }
 
-type VisualizationVariant = "inline" | "modal";
-
-export function VisualizationAction({
+function VisualizationAction({
   label,
   value,
   confirmLabel,

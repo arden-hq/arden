@@ -1,8 +1,34 @@
 import { createDaemonLog } from "./daemon-log.cjs";
 import { launchDaemon } from "./daemon-launch.cjs";
 import { createRequestRelay } from "./daemon-request-relay.cjs";
-import { awaitDaemonExit } from "./daemon-stop.cjs";
 import type { ProviderChange } from "./daemon-messages.cjs";
+
+function awaitDaemonExit({
+  running,
+  graceMs,
+  log
+}: {
+  running: { generation: number; child: { kill(): unknown }; exitPromise: Promise<void> };
+  graceMs: number;
+  log: (event: Record<string, unknown>) => void;
+}): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const killTimer = setTimeout(() => {
+      log({ source: "supervisor", event: "stop_forced", generation: running.generation });
+      running.child.kill();
+    }, graceMs);
+    running.exitPromise.then(
+      () => {
+        clearTimeout(killTimer);
+        resolve();
+      },
+      (cause) => {
+        clearTimeout(killTimer);
+        reject(cause);
+      }
+    );
+  });
+}
 import {
   ServerSupervisorError,
   prepareDatabaseFile,

@@ -17,7 +17,6 @@
   --mw-chrome-top: calc((var(--mw-head-height) - var(--document-strip-block-size)) / 2);
   --mw-peek-top: var(--memory-peek-top);
   --mw-space-height: calc(var(--control-size-sm) + 6px);
-
   position: relative;
   display: block;
   width: 100%;
@@ -51,7 +50,6 @@
     --memory-instrument-expanded-width,
     var(--instrument-min-expanded-width)
   );
-
   padding-top: var(--mw-head-height);
   transition:
     opacity var(--motion-base) var(--smooth-out),
@@ -134,7 +132,6 @@
 }
 
 .memory-surface .mw-instruments.collapsed .mw-instrument-items {
-  position: absolute;
   width: max-content;
   opacity: 0;
   pointer-events: none;
@@ -174,9 +171,6 @@
   overflow: auto;
   overscroll-behavior: contain;
   scroll-padding-block-start: var(--scroll-edge-start);
-}
-
-.memory-surface .mw-scroller {
   padding-inline: 1.75rem;
 }
 
@@ -228,16 +222,15 @@
   transition: filter var(--motion-base) var(--smooth-out);
 }
 
-.memory-edit-review__sheet {
-  --memory-review-inline: 18px;
-  height: 100%;
+.memory-edit-review__sheet,
+.memory-edit-review__body {
   min-height: 0;
   overflow: hidden;
 }
 
-.memory-edit-review__body {
-  min-height: 0;
-  overflow: hidden;
+.memory-edit-review__sheet {
+  --memory-review-inline: 18px;
+  height: 100%;
 }
 
 @media (max-width: 740px) {
@@ -260,8 +253,6 @@
   }
 
   .memory-surface .mw-context {
-    right: 1rem;
-    bottom: 3rem;
     width: min(var(--mw-ctx-w), calc(100vw - 2rem));
   }
 }
@@ -271,10 +262,7 @@
     display: block;
   }
 
-  .memory-surface .mw-instrument > span:not(.mw-instrument-count):not(.t-icon-swap) {
-    display: none;
-  }
-
+  .memory-surface .mw-instrument > span:not(.mw-instrument-count):not(.t-icon-swap),
   .memory-surface .mw-instrument-count {
     display: none;
   }
@@ -284,10 +272,7 @@
   .memory-surface [data-memory-zone="workspace"],
   .memory-surface .mw-context-plane,
   .memory-surface .mw-instrument-items,
-  .memory-surface .mw-instrument-collapse svg {
-    transition-duration: 1ms;
-  }
-
+  .memory-surface .mw-instrument-collapse svg,
   .memory-surface .memory-focus-cache,
   .memory-surface .memory-focus-plane {
     transition-duration: 1ms;

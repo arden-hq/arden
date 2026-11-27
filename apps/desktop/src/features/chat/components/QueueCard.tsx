@@ -20,18 +20,8 @@ import { QUEUED_STATUS } from "@/stores/queue-types";
 import { selectDraft, selectPendingFiles, selectPendingImages } from "@/stores/composer-draft";
 import { ICON } from "@/lib/theme/icons";
 import { MotionMark } from "@/components/ui/MotionMark";
-import { EXIT_FAST, SPRING_BUMP } from "@/lib/motion/tokens";
-import {
-  QUEUE_ITEM_HEIGHT_PX,
-  QUEUE_MIRROR_MS,
-  QUEUE_SPRING,
-  QUEUE_STACK_GAP_PX,
-  QUEUE_STACK_MAX_PEEKS,
-  QUEUE_STACK_PEEK_PX,
-  QUEUE_STACK_SCALE_STEP,
-  isWaitingQueuedMessage,
-  queueStackExtentPx
-} from "@/features/chat/lib/queue";
+import { EXIT_FAST, SPRING_BUMP, SPRING_DISCLOSURE } from "@/lib/motion/tokens";
+import { isWaitingQueuedMessage } from "@/features/chat/lib/messageShared";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { useLatest } from "@/lib/react/useLatest";
 import { useCardChord } from "@/features/chat/hooks/useCardChord";
@@ -42,6 +32,21 @@ import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { useMirror } from "@/lib/react/useMirror";
 import { withCssVars } from "@/lib/dom/cssVars";
 import "@/components/layout/lead.css";
+
+const QUEUE_MIRROR_MS = 2000;
+const QUEUE_ITEM_HEIGHT_PX = 44;
+const QUEUE_COMPOSER_GAP_PX = 8;
+const QUEUE_STACK_PEEK_PX = 12;
+const QUEUE_STACK_SCALE_STEP = 0.05;
+const QUEUE_STACK_GAP_PX = 8;
+const QUEUE_STACK_MAX_PEEKS = 2;
+const QUEUE_SPRING = SPRING_DISCLOSURE;
+const queueStackExtentPx = (total: number): number =>
+  total <= 0
+    ? 0
+    : QUEUE_ITEM_HEIGHT_PX +
+      Math.min(total - 1, QUEUE_STACK_MAX_PEEKS) * QUEUE_STACK_PEEK_PX +
+      QUEUE_COMPOSER_GAP_PX;
 
 interface QueueCardProps {
   onEdit: (message: QueuedMessage) => void;

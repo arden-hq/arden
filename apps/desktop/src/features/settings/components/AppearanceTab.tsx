@@ -1,11 +1,28 @@
-import { Button } from "@/components/ui/Button";
-import { SettingsRows } from "@/components/layout/SettingsRows";
-import { Kbd } from "@/components/ui/Kbd";
 import { useRef, useState } from "react";
-import { useSubscription } from "@/lib/react/useSubscription";
-import { useMutationState } from "@/hooks/useMutationState";
+import { Section, Stack } from "@/components/layout/Layout";
+import { SettingsRows } from "@/components/layout/SettingsRows";
+import { BlurSwap } from "@/components/ui/BlurSwap";
+import { Button } from "@/components/ui/Button";
 import { InlineError } from "@/components/ui/InlineError";
+import { Kbd } from "@/components/ui/Kbd";
+import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
+import {
+  RestoreDefaults,
+  SettingsPageAction,
+  SettingsSegmented,
+  SettingsSegmentRow,
+  SettingsSettingRow,
+  SettingsSliderRow,
+  SettingsSwitchRow
+} from "@/features/settings/components/SettingsPage";
+import { INTERFACE_SIZE_RANGE, useInterfaceZoom } from "@/hooks/useInterfaceZoom";
+import { useMutationState } from "@/hooks/useMutationState";
+import { READING_TEXT_SIZES } from "@/hooks/useReadingTextSizeEffect";
+import { READING_WIDTHS } from "@/hooks/useReadingWidthEffect";
 import { handCaptureBridge, quickCaptureBridge } from "@/lib/desktop/bridge";
+import { eventToAccelerator, formatAccelerator } from "@/lib/format/accelerator";
+import { useSubscription } from "@/lib/react/useSubscription";
+import { ACCENT_PALETTES } from "@/lib/theme/palettes";
 import {
   DEFAULT_PREFS,
   HAND_CAPTURE_BOTH_COMMAND,
@@ -15,26 +32,9 @@ import {
   type LinkOpenBehavior,
   type NotificationLevel,
   type Prefs,
-  type ReadingTextSize,
   type ReduceMotion,
   type ThemeChoice
 } from "@/stores";
-import { READING_WIDTHS } from "@/hooks/useReadingWidthEffect";
-import { READING_TEXT_SIZES } from "@/hooks/useReadingTextSizeEffect";
-import { INTERFACE_SIZE_RANGE, useInterfaceZoom } from "@/hooks/useInterfaceZoom";
-import { Slider } from "@/components/ui/Slider";
-import { eventToAccelerator, formatAccelerator } from "@/lib/format/accelerator";
-import { BlurSwap } from "@/components/ui/BlurSwap";
-import { SwitchControl } from "@/components/ui/SwitchControl";
-import { Swatches, type SwatchOption } from "@/components/ui/Swatches";
-import { createTabs } from "@/components/ui/Tabs";
-import { ACCENT_PALETTES } from "@/lib/theme/palettes";
-import { RestoreDefaults } from "@/features/settings/components/RestoreDefaults";
-import { Section, Stack } from "@/components/layout/Layout";
-import {
-  SettingsPageAction,
-  SettingsSettingRow
-} from "@/features/settings/components/SettingsPage";
 
 const APPEARANCE_KEYS = [
   "theme",
@@ -51,85 +51,67 @@ const APPEARANCE_KEYS = [
   "automaticUpdates"
 ] as const;
 type AppearanceKey = (typeof APPEARANCE_KEYS)[number];
-
-const THEMES: { id: ThemeChoice; label: string }[] = [
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
-  { id: "system", label: "System" }
-];
-
-const CORNER_PROFILES: { id: CornerProfile; label: string }[] = [
-  { id: "round", label: "Round" },
-  { id: "square", label: "Soft square" }
-];
-
-const LINK_OPEN_BEHAVIORS: { id: LinkOpenBehavior; label: string }[] = [
-  { id: "system", label: "Your browser" },
-  { id: "arden", label: "Arden" }
-];
-
-const NOTIFICATION_LEVELS: { id: NotificationLevel; label: string }[] = [
-  { id: "off", label: "Off" },
-  { id: "needs_you", label: "Questions & approvals" },
-  { id: "everything", label: "Everything" }
-];
-
-const DICTATION_ENGINES: { id: DictationEngine; label: string }[] = [
-  { id: "chatgpt", label: "ChatGPT" },
-  { id: "mac", label: "On this Mac" }
-];
-
 type HandShortcutMode = "both" | "custom" | "off";
-const HAND_SHORTCUT_MODES: { id: HandShortcutMode; label: string }[] = [
-  { id: "both", label: "⇧ + both ⌘" },
-  { id: "custom", label: "Custom" },
-  { id: "off", label: "Off" }
+
+const THEMES: ReadonlyArray<{ value: ThemeChoice; label: string }> = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "System" }
 ];
+const CORNER_PROFILES: ReadonlyArray<{ value: CornerProfile; label: string }> = [
+  { value: "round", label: "Round" },
+  { value: "square", label: "Soft square" }
+];
+const TEXT_SIZES = READING_TEXT_SIZES.map(({ id, label }) => ({ value: id, label }));
+const MOTIONS: ReadonlyArray<{ value: ReduceMotion; label: string }> = [
+  { value: "system", label: "System" },
+  { value: "reduce", label: "Reduce" }
+];
+const NOTIFICATIONS: ReadonlyArray<{ value: NotificationLevel; label: string }> = [
+  { value: "off", label: "Off" },
+  { value: "needs_you", label: "Questions & approvals" },
+  { value: "everything", label: "Everything" }
+];
+const DICTATIONS: ReadonlyArray<{ value: DictationEngine; label: string }> = [
+  { value: "chatgpt", label: "ChatGPT" },
+  { value: "mac", label: "On this Mac" }
+];
+const LINK_OPENS: ReadonlyArray<{ value: LinkOpenBehavior; label: string }> = [
+  { value: "system", label: "Your browser" },
+  { value: "arden", label: "Arden" }
+];
+const HAND_MODES: ReadonlyArray<{ value: HandShortcutMode; label: string }> = [
+  { value: "both", label: "⇧ + both ⌘" },
+  { value: "custom", label: "Custom" },
+  { value: "off", label: "Off" }
+];
+const ACCENT_SWATCHES: readonly SwatchOption<string>[] = ACCENT_PALETTES.map((p) => ({
+  value: p.id,
+  name: p.name,
+  fill: p.light.accent
+}));
 
 const bindQuickCapture = (accelerator: string) => quickCaptureBridge().setShortcut(accelerator);
 const bindHandCapture = (shortcut: string): Promise<boolean> =>
   handCaptureBridge()?.setShortcut(shortcut) ?? Promise.resolve(false);
 
-const ThemeTabs = createTabs<ThemeChoice>();
-const HandShortcutTabs = createTabs<HandShortcutMode>();
-const NotificationTabs = createTabs<NotificationLevel>();
-const DictationTabs = createTabs<DictationEngine>();
-const CornerTabs = createTabs<CornerProfile>();
-const TextSizeTabs = createTabs<ReadingTextSize>();
-const MotionTabs = createTabs<ReduceMotion>();
-const MOTION_CHOICES: { id: ReduceMotion; label: string }[] = [
-  { id: "system", label: "System" },
-  { id: "reduce", label: "Reduce" }
-];
-const LinkOpenTabs = createTabs<LinkOpenBehavior>();
-
 export function AppearanceTab(): React.JSX.Element {
   const prefs = useStore((s) => s.prefs);
-  const {
-    theme,
-    accent,
-    cornerProfile,
-    readingWidth,
-    readingTextSize,
-    reduceMotion,
-    linkOpenBehavior,
-    notificationLevel,
-    dictationEngine,
-    automaticUpdates,
-    showInNotch
-  } = prefs;
   const setPref = useStore((s) => s.setPref);
   const interfaceZoom = useInterfaceZoom();
 
   const applyAppearance = async (next: Pick<Prefs, AppearanceKey>) => {
-    if (next.quickCaptureShortcut !== useStore.getState().prefs.quickCaptureShortcut) {
-      const accepted = await quickCaptureBridge().setShortcut(next.quickCaptureShortcut);
-      if (!accepted) throw new Error("The shortcut could not be registered.");
-    }
-    if (next.handCaptureShortcut !== useStore.getState().prefs.handCaptureShortcut) {
-      const accepted = await bindHandCapture(next.handCaptureShortcut);
-      if (!accepted) throw new Error("The shortcut could not be registered.");
-    }
+    const cur = useStore.getState().prefs;
+    if (
+      next.quickCaptureShortcut !== cur.quickCaptureShortcut &&
+      !(await bindQuickCapture(next.quickCaptureShortcut))
+    )
+      throw new Error("The shortcut could not be registered.");
+    if (
+      next.handCaptureShortcut !== cur.handCaptureShortcut &&
+      !(await bindHandCapture(next.handCaptureShortcut))
+    )
+      throw new Error("The shortcut could not be registered.");
     for (const key of APPEARANCE_KEYS) setPref(key, next[key]);
   };
 
@@ -144,20 +126,14 @@ export function AppearanceTab(): React.JSX.Element {
           noun="Appearance"
         />
       </SettingsPageAction>
+
       <Section label="Look">
         <SettingsRows>
-          <SettingsSettingRow
+          <SettingsSegmentRow
             title="Theme"
-            control={
-              <ThemeTabs.Tabs
-                variant="segmented"
-                size="sm"
-                label="Theme"
-                value={theme}
-                onChange={(v) => setPref("theme", v)}
-                options={THEMES.map((t) => ({ value: t.id, label: t.label }))}
-              />
-            }
+            value={prefs.theme}
+            options={THEMES}
+            onChange={(v) => setPref("theme", v)}
           />
           <SettingsSettingRow
             title="Accent color"
@@ -165,170 +141,83 @@ export function AppearanceTab(): React.JSX.Element {
               <Swatches
                 size="standard"
                 label="Accent palette"
-                value={accent}
+                value={prefs.accent}
                 options={ACCENT_SWATCHES}
                 onChange={(id) => setPref("accent", id)}
               />
             }
           />
-          <SettingsSettingRow
+          <SettingsSegmentRow
             title="Corner shape"
-            control={
-              <CornerTabs.Tabs
-                variant="segmented"
-                size="sm"
-                label="Corner shape"
-                value={cornerProfile}
-                onChange={(v) => setPref("cornerProfile", v)}
-              >
-                {CORNER_PROFILES.map((p) => (
-                  <CornerTabs.Tab key={p.id} value={p.id}>
-                    {p.label}
-                  </CornerTabs.Tab>
-                ))}
-              </CornerTabs.Tabs>
-            }
+            value={prefs.cornerProfile}
+            options={CORNER_PROFILES}
+            onChange={(v) => setPref("cornerProfile", v)}
           />
-          <SettingsSettingRow
+          <SettingsSliderRow
             title="Page width"
-            control={
-              <Slider
-                label="Page width"
-                value={Math.max(
-                  0,
-                  READING_WIDTHS.findIndex((width) => width.id === readingWidth)
-                )}
-                stops={READING_WIDTHS.map((width) => width.label)}
-                onChange={(index) => {
-                  const width = READING_WIDTHS[index];
-                  if (width !== undefined) setPref("readingWidth", width.id);
-                }}
-              />
-            }
+            value={Math.max(
+              0,
+              READING_WIDTHS.findIndex((w) => w.id === prefs.readingWidth)
+            )}
+            stops={READING_WIDTHS.map((w) => w.label)}
+            onChange={(i) => {
+              const width = READING_WIDTHS[i];
+              if (width !== undefined) setPref("readingWidth", width.id);
+            }}
           />
-          <SettingsSettingRow
+          <SettingsSegmentRow
             title="Chat text size"
-            control={
-              <TextSizeTabs.Tabs
-                variant="segmented"
-                size="sm"
-                label="Chat text size"
-                value={readingTextSize}
-                onChange={(value) => setPref("readingTextSize", value)}
-              >
-                {READING_TEXT_SIZES.map((size) => (
-                  <TextSizeTabs.Tab key={size.id} value={size.id}>
-                    {size.label}
-                  </TextSizeTabs.Tab>
-                ))}
-              </TextSizeTabs.Tabs>
-            }
+            value={prefs.readingTextSize}
+            options={TEXT_SIZES}
+            onChange={(v) => setPref("readingTextSize", v)}
           />
-          <SettingsSettingRow
+          <SettingsSegmentRow
             title="Motion"
-            control={
-              <MotionTabs.Tabs
-                variant="segmented"
-                size="sm"
-                label="Motion"
-                value={reduceMotion}
-                onChange={(value) => setPref("reduceMotion", value)}
-              >
-                {MOTION_CHOICES.map((choice) => (
-                  <MotionTabs.Tab key={choice.id} value={choice.id}>
-                    {choice.label}
-                  </MotionTabs.Tab>
-                ))}
-              </MotionTabs.Tabs>
-            }
+            value={prefs.reduceMotion}
+            options={MOTIONS}
+            onChange={(v) => setPref("reduceMotion", v)}
           />
-          <SettingsSettingRow
+          <SettingsSliderRow
             title="Interface size"
-            control={
-              <Slider
-                label="Interface size"
-                value={interfaceZoom.percent}
-                min={INTERFACE_SIZE_RANGE.min}
-                max={INTERFACE_SIZE_RANGE.max}
-                step={INTERFACE_SIZE_RANGE.step}
-                unit="percent"
-                onChange={interfaceZoom.setPercent}
-              />
-            }
+            value={interfaceZoom.percent}
+            min={INTERFACE_SIZE_RANGE.min}
+            max={INTERFACE_SIZE_RANGE.max}
+            step={INTERFACE_SIZE_RANGE.step}
+            unit="percent"
+            onChange={interfaceZoom.setPercent}
           />
         </SettingsRows>
       </Section>
 
       <Section label="While Arden works">
         <SettingsRows>
-          <SettingsSettingRow
+          <SettingsSegmentRow
             title="Notifications"
-            control={
-              <NotificationTabs.Tabs
-                variant="segmented"
-                size="sm"
-                label="Notifications"
-                value={notificationLevel}
-                onChange={(value) => setPref("notificationLevel", value)}
-              >
-                {NOTIFICATION_LEVELS.map((level) => (
-                  <NotificationTabs.Tab key={level.id} value={level.id}>
-                    {level.label}
-                  </NotificationTabs.Tab>
-                ))}
-              </NotificationTabs.Tabs>
-            }
+            value={prefs.notificationLevel}
+            options={NOTIFICATIONS}
+            onChange={(v) => setPref("notificationLevel", v)}
           />
-          <SettingsSettingRow
+          <SettingsSegmentRow
             title="Dictation"
-            control={
-              <DictationTabs.Tabs
-                variant="segmented"
-                size="sm"
-                label="Dictation"
-                value={dictationEngine}
-                onChange={(value) => setPref("dictationEngine", value)}
-              >
-                {DICTATION_ENGINES.map((engine) => (
-                  <DictationTabs.Tab key={engine.id} value={engine.id}>
-                    {engine.label}
-                  </DictationTabs.Tab>
-                ))}
-              </DictationTabs.Tabs>
-            }
+            value={prefs.dictationEngine}
+            options={DICTATIONS}
+            onChange={(v) => setPref("dictationEngine", v)}
           />
-          <SettingsSettingRow
+          <SettingsSwitchRow
             title="Show Arden in the notch"
-            control={
-              <SwitchControl
-                checked={showInNotch}
-                onChange={(next) => setPref("showInNotch", next)}
-                aria-label="Show Arden in the notch"
-              />
-            }
+            checked={prefs.showInNotch}
+            onChange={(next) => setPref("showInNotch", next)}
           />
         </SettingsRows>
       </Section>
 
       <Section label="Links and shortcuts">
         <SettingsRows>
-          <SettingsSettingRow
+          <SettingsSegmentRow
             title="Open links in"
-            control={
-              <LinkOpenTabs.Tabs
-                variant="segmented"
-                size="sm"
-                label="Open links in"
-                value={linkOpenBehavior}
-                onChange={(value) => setPref("linkOpenBehavior", value)}
-              >
-                {LINK_OPEN_BEHAVIORS.map((behavior) => (
-                  <LinkOpenTabs.Tab key={behavior.id} value={behavior.id}>
-                    {behavior.label}
-                  </LinkOpenTabs.Tab>
-                ))}
-              </LinkOpenTabs.Tabs>
-            }
+            value={prefs.linkOpenBehavior}
+            options={LINK_OPENS}
+            onChange={(v) => setPref("linkOpenBehavior", v)}
           />
           <SettingsSettingRow
             title="Quick capture shortcut"
@@ -336,7 +225,7 @@ export function AppearanceTab(): React.JSX.Element {
               <ShortcutRecorder
                 value={prefs.quickCaptureShortcut}
                 bind={bindQuickCapture}
-                onBound={(accelerator) => setPref("quickCaptureShortcut", accelerator)}
+                onBound={(a) => setPref("quickCaptureShortcut", a)}
               />
             }
           />
@@ -346,20 +235,20 @@ export function AppearanceTab(): React.JSX.Element {
 
       <Section label="Updates">
         <SettingsRows>
-          <SettingsSettingRow
+          <SettingsSwitchRow
             title="Automatic updates"
-            control={
-              <SwitchControl
-                checked={automaticUpdates}
-                onChange={(next) => setPref("automaticUpdates", next)}
-                aria-label="Automatic updates"
-              />
-            }
+            checked={prefs.automaticUpdates}
+            onChange={(next) => setPref("automaticUpdates", next)}
           />
         </SettingsRows>
       </Section>
     </>
   );
+}
+
+function ShortcutKeys({ accelerator }: { accelerator: string }) {
+  if (!accelerator) return "Disabled";
+  return <Kbd keys={formatAccelerator(accelerator)} aria-label={formatAccelerator(accelerator)} />;
 }
 
 function ShortcutRecorder({
@@ -381,13 +270,11 @@ function ShortcutRecorder({
 
   useSubscription(() => {
     if (!recording) return;
-
     const previous = value;
     let bound = false;
     let active = true;
     let submitting = false;
-
-    const globalChordReleased = bind("").catch(() => false);
+    const released = bind("").catch(() => false);
 
     const record = async (event: KeyboardEvent) => {
       event.preventDefault();
@@ -401,9 +288,7 @@ function ShortcutRecorder({
       const accelerator = eventToAccelerator(event);
       if (!accelerator) return;
       submitting = true;
-      const unregistered = await globalChordReleased;
-      if (!active) return;
-      const ok = unregistered && (await bind(accelerator).catch(() => false));
+      const ok = (await released) && active && (await bind(accelerator).catch(() => false));
       if (!active) return;
       if (ok) {
         bound = true;
@@ -417,7 +302,6 @@ function ShortcutRecorder({
     };
     const handler = (event: KeyboardEvent) => void record(event);
     window.addEventListener("keydown", handler, true);
-
     return () => {
       active = false;
       window.removeEventListener("keydown", handler, true);
@@ -458,7 +342,7 @@ function HandCaptureShortcut() {
   const [choosingCustom, setChoosingCustom] = useState(false);
   const { error, run, reset } = useMutationState();
   const bound = handShortcutMode(value);
-  const mode = choosingCustom ? "custom" : bound;
+  const mode: HandShortcutMode = choosingCustom ? "custom" : bound;
 
   const choose = async (next: HandShortcutMode) => {
     if (next === "custom") {
@@ -477,26 +361,19 @@ function HandCaptureShortcut() {
 
   return (
     <Stack end gap="sm">
-      <HandShortcutTabs.Tabs
-        variant="segmented"
-        size="sm"
+      <SettingsSegmented
         label="Hand it to Arden shortcut"
         value={mode}
+        options={HAND_MODES}
         onChange={(next) => void choose(next)}
-      >
-        {HAND_SHORTCUT_MODES.map((option) => (
-          <HandShortcutTabs.Tab key={option.id} value={option.id}>
-            {option.label}
-          </HandShortcutTabs.Tab>
-        ))}
-      </HandShortcutTabs.Tabs>
+      />
       {mode === "custom" && (
         <ShortcutRecorder
           key={choosingCustom ? "choosing" : "bound"}
           value={value}
           bind={bindHandCapture}
           startRecording={choosingCustom}
-          onBound={(accelerator) => setPref("handCaptureShortcut", accelerator)}
+          onBound={(a) => setPref("handCaptureShortcut", a)}
           onDone={() => setChoosingCustom(false)}
         />
       )}
@@ -507,15 +384,4 @@ function HandCaptureShortcut() {
       )}
     </Stack>
   );
-}
-
-const ACCENT_SWATCHES: readonly SwatchOption<string>[] = ACCENT_PALETTES.map((p) => ({
-  value: p.id,
-  name: p.name,
-  fill: p.light.accent
-}));
-
-function ShortcutKeys({ accelerator }: { accelerator: string }) {
-  if (!accelerator) return "Disabled";
-  return <Kbd keys={formatAccelerator(accelerator)} aria-label={formatAccelerator(accelerator)} />;
 }

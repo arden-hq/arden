@@ -23,14 +23,8 @@ import reducedMotionStyles from "@/design/reduced-motion.css?raw";
 import scrollStyles from "@/design/scroll.css?raw";
 import tickMask from "@/design/tick.svg?inline";
 import visualizationCharts from "./visualization-charts.js?raw";
-import visualizationChartMarks from "./visualization-chart-marks.js?raw";
-import visualizationChartAxes from "./visualization-chart-axes.js?raw";
-import visualizationChartCursor from "./visualization-chart-cursor.js?raw";
-import visualizationChartSvg from "./visualization-chart-svg.js?raw";
+import visualizationChartSpecials from "./visualization-chart-specials.js?raw";
 import visualizationTip from "./visualization-tip.js?raw";
-import visualizationTimeline from "./visualization-timeline.js?raw";
-import visualizationHistogram from "./visualization-histogram.js?raw";
-import visualizationHeatmap from "./visualization-heatmap.js?raw";
 import visualizationDiagram from "./visualization-diagram.js?raw";
 import visualizationRuntime from "./visualization-runtime.js?raw";
 
@@ -118,6 +112,19 @@ export interface BuildVisualizationDocumentOptions {
 
 export type VisualizationLibrarySources = Readonly<Partial<Record<VisualizationLibrary, string>>>;
 
+export async function loadVisualizationLibrarySources(
+  libraries: ReadonlyArray<VisualizationLibrary>
+): Promise<VisualizationLibrarySources> {
+  if (!libraries.includes("d3")) return {};
+  const { D3_SOURCE } = await import("./d3Source");
+  return { d3: D3_SOURCE };
+}
+
+export async function loadVisualizationFontFaces(): Promise<string> {
+  const { VISUALIZATION_FONT_FACES } = await import("./fontSource");
+  return VISUALIZATION_FONT_FACES;
+}
+
 const script = (source: string): string =>
   `<script>${source.replaceAll("</script", "<\\/script")}</script>`;
 
@@ -176,7 +183,7 @@ const oncePerFrame = ${oncePerFrame.toString()};`;
   return (
     `<!doctype html><html style="color-scheme:${theme}" data-visualization-runtime="${VISUALIZATION_RUNTIME_VERSION}">` +
     `<head><meta charset="utf-8">${VISUALIZATION_CSP_META}` +
-    `<style>${fontFaces}:root{${themeVars};--tick-mask:url("${tickMask}")}${visualizationStyles}${chartPalette}${chartStyles}${layoutStyles}${pushStyles}${chartLayoutStyles}${cornerStyles}${rowStyles}${rowHairlines}${scrollStyles}${reducedMotionStyles}</style>${librariesSource}${script(`(() => {\n"use strict";\n${chartLayoutSource}\n${scheduleSource}\n${scrollFadeSource}\n${visualizationCharts}\n${visualizationChartMarks}\n${visualizationChartAxes}\n${visualizationChartCursor}\n${visualizationChartSvg}\n${visualizationTip}\n${visualizationTimeline}\n${visualizationHistogram}\n${visualizationHeatmap}\n${visualizationDiagram}\n${visualizationRuntime}\n})();`)}` +
+    `<style>${fontFaces}:root{${themeVars};--tick-mask:url("${tickMask}")}${visualizationStyles}${chartPalette}${chartStyles}${layoutStyles}${pushStyles}${chartLayoutStyles}${cornerStyles}${rowStyles}${rowHairlines}${scrollStyles}${reducedMotionStyles}</style>${librariesSource}${script(`(() => {\n"use strict";\n${chartLayoutSource}\n${scheduleSource}\n${scrollFadeSource}\n${visualizationCharts}\n${visualizationChartSpecials}\n${visualizationTip}\n${visualizationDiagram}\n${visualizationRuntime}\n})();`)}` +
     `</head><body>${html}</body></html>`
   );
 }

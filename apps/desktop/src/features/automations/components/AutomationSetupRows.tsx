@@ -1,36 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { type ArdenIcon } from "@/components/icons";
-import { Button } from "@/components/ui/Button";
-import { SetupLabel, SetupReset, SetupRow } from "@/components/layout/SetupRows";
+import type { ArdenIcon } from "@/components/icons";
+import { SetupGroupFrame, SetupLabel, SetupRow, SetupValue } from "@/components/layout/SetupRows";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { ValueTrigger } from "@/components/ui/ValueTrigger";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
+import type { SummaryPart } from "@/features/automations/lib/schedule";
 import type { MenuEntry } from "@/lib/menu/model";
-
-export function ResettableSetupRow({
-  changed,
-  disabled,
-  onReset,
-  children
-}: {
-  changed: boolean;
-  disabled: boolean;
-  onReset: () => void;
-  children: ReactNode;
-}): React.JSX.Element {
-  if (!changed) return <>{children}</>;
-  return (
-    <SetupReset
-      action={
-        <Button size="sm" variant="quiet" disabled={disabled} onClick={onReset}>
-          Reset
-        </Button>
-      }
-    >
-      {children}
-    </SetupReset>
-  );
-}
 
 export function SetupMenuRow({
   icon,
@@ -50,9 +25,8 @@ export function SetupMenuRow({
   disabled?: boolean;
   set?: boolean;
   entries: readonly MenuEntry[];
-}): React.JSX.Element {
+}): ReactNode {
   const [at, setAt] = useState<MenuAt | null>(null);
-  const open = at !== null;
   return (
     <>
       <SetupRow
@@ -63,9 +37,9 @@ export function SetupMenuRow({
           node: (
             <ValueTrigger
               label={`${label}: ${title}`}
-              open={open}
+              open={at !== null}
               disabled={disabled}
-              onOpen={(event) => setAt(open ? null : menuUnder(event, "end"))}
+              onOpen={(e) => setAt(at !== null ? null : menuUnder(e, "end"))}
             >
               <span data-set={set || undefined}>{value}</span>
             </ValueTrigger>
@@ -76,5 +50,51 @@ export function SetupMenuRow({
       </SetupRow>
       <ContextMenu state={at} onClose={() => setAt(null)} ariaLabel={menuLabel} entries={entries} />
     </>
+  );
+}
+
+export function SetupGroup({
+  icon,
+  label,
+  summary,
+  note,
+  changed = false,
+  open,
+  onToggle,
+  children
+}: {
+  icon: ArdenIcon;
+  label: string;
+  summary: readonly SummaryPart[];
+  note?: string | undefined;
+  changed?: boolean;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <SetupGroupFrame
+      open={open}
+      head={
+        <SetupRow
+          as="button"
+          role="group"
+          aria-expanded={open}
+          title={summary.map((p) => p.text).join(" ")}
+          onClick={onToggle}
+        >
+          <SetupLabel icon={icon} label={label} changed={changed} depth="group" />
+          <SetupValue summary note={note}>
+            {summary.map((part, i) => (
+              <span key={`${i}:${part.text}`} data-set={part.set || undefined}>
+                {part.text}
+              </span>
+            ))}
+          </SetupValue>
+        </SetupRow>
+      }
+    >
+      {children}
+    </SetupGroupFrame>
   );
 }

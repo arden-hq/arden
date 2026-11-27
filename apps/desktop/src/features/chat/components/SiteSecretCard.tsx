@@ -1,14 +1,15 @@
-import { APPROVAL_CARD_DETAIL, type ApprovalCardDetail } from "@arden-hq/protocol/chat";
-import { useMutationState } from "@/hooks/useMutationState";
-import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { useState, type FormEvent } from "react";
+import { APPROVAL_CARD_DETAIL, type ApprovalCardDetail } from "@arden-hq/protocol/chat";
+import { APPROVAL_DECISION } from "@/actions/approvals";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
+import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
 import { CardHead } from "@/components/ui/CardParts";
 import { Input } from "@/components/ui/Input";
-import type { ApprovalState } from "@/stores";
-import { APPROVAL_DECISION, respondToApproval } from "@/actions/approvals";
-import { browserBridge } from "@/lib/desktop/bridge";
 import { SAVE_FAILED } from "@/domain/vault/vaultWords";
+import { useMutationState } from "@/hooks/useMutationState";
+import { browserBridge } from "@/lib/desktop/bridge";
+import type { ApprovalState } from "@/stores";
+import { dismissApprovalOutcome, type ApprovalDismiss } from "./chatApprovals";
 
 type SiteSecretDetail = Extract<
   ApprovalCardDetail,
@@ -24,14 +25,13 @@ export function SiteSecretCard({
   approval: ApprovalState;
   secret: SiteSecretDetail;
   live: boolean;
-  onDismissWith: (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
+  onDismissWith: ApprovalDismiss;
 }): React.JSX.Element {
   const [value, setValue] = useState("");
   const [userName, setUserName] = useState("");
   const { busy, error, run } = useMutationState();
   const [dismissing, setDismissing] = useState(false);
   const saving = busy || dismissing;
-  const failed = error !== null;
   const tabIndex = live ? 0 : -1;
 
   const save = async (event?: FormEvent) => {
@@ -49,9 +49,7 @@ export function SiteSecretCard({
     setDismissing(true);
     setValue("");
     setUserName("");
-    onDismissWith("approve", () =>
-      respondToApproval(approval.toolId, true, "", "none", approval.runId)
-    );
+    dismissApprovalOutcome(approval, true, onDismissWith);
   };
 
   return (
@@ -67,6 +65,8 @@ export function SiteSecretCard({
       </div>
       <ApprovalDecisionRow
         approval={approval}
+        disabled={!live || saving}
+        allowDisabled={value.length === 0}
         context={
           <ApprovalSections kind="secret">
             {secret.purpose && <p className="text-sm text-muted">{secret.purpose}</p>}
@@ -78,7 +78,6 @@ export function SiteSecretCard({
             <p className="text-xs text-muted">
               Arden types it only on this site and never shows it to the agent.
             </p>
-
             <div className="approval-secret-field">
               <Input
                 size="sm"
@@ -104,20 +103,16 @@ export function SiteSecretCard({
                 spellCheck={false}
                 value={value}
                 disabled={saving}
-                error={failed ? SAVE_FAILED : undefined}
+                error={error !== null ? SAVE_FAILED : undefined}
                 onChange={(event) => setValue(event.target.value)}
               />
             </div>
           </ApprovalSections>
         }
-        disabled={!live || saving}
-        allowDisabled={value.length === 0}
         onDecision={(decision) => {
           if (decision === APPROVAL_DECISION.approve) void save();
           else if (decision === APPROVAL_DECISION.reject)
-            onDismissWith("reject", () =>
-              respondToApproval(approval.toolId, false, "", "none", approval.runId)
-            );
+            dismissApprovalOutcome(approval, false, onDismissWith);
         }}
       />
     </form>

@@ -1,6 +1,6 @@
 import { UI_ROLE } from "@/stores/message-types";
 import type { ActivityMessage, UiMessage } from "@/stores/message-types";
-import type { SessionUsage, UsageSnapshot } from "@/stores/usage-types";
+import type { SessionUsage, UsageSnapshot } from "@/stores/types";
 import type { State } from "@/stores/types";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
 import { mergeSourceRefs } from "@/stores/sourceRefs";

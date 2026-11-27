@@ -1,3 +1,4 @@
+import { automationState } from "@arden-hq/protocol/automations";
 import {
   dayWordsInSentence,
   formatClock,
@@ -6,7 +7,6 @@ import {
   machineTimeZone
 } from "@arden-hq/std/time";
 import type { Automation } from "@/api/types";
-import { automationState } from "@arden-hq/protocol/automations";
 import { formatTrigger } from "@/domain/automation/agentRun";
 import {
   lastResultText,
@@ -17,9 +17,6 @@ import {
 } from "@/domain/automation/automationFacts";
 import { pausedLine } from "@/domain/automation/automationOutcome";
 import { formatRelativeFromNow } from "@/lib/format/format";
-
-const AUTOMATION_BLOCKED = "blocked";
-const AUTOMATION_FAILED = "failed";
 
 export const HOME_TAG = {
   failing: "failing",
@@ -40,33 +37,55 @@ export interface HomeTile {
   readonly members: ReadonlyArray<Automation>;
 }
 
-interface HomeUnchanged {
-  readonly automation: Automation;
-  readonly reason: string;
-}
-
-export interface HomeModel {
-  readonly tiles: ReadonlyArray<HomeTile>;
-  readonly unchanged: ReadonlyArray<HomeUnchanged>;
-}
-
+export const HEADLINE_WIDTH = 72;
 const MIN = 60_000;
 const IDLE_ACTIVITY: Automation["activity"] = { kind: "idle" };
 
-const isFailing = (a: Automation): boolean => a.enabled && latestFailed(a);
+export const isBlocked = (a: Automation): boolean => automationState(a) === "blocked";
+export const latestFailed = (a: Automation): boolean => automationState(a) === "failed";
 
-export const isBlocked = (a: Automation): boolean => automationState(a) === AUTOMATION_BLOCKED;
-export const latestFailed = (a: Automation): boolean => automationState(a) === AUTOMATION_FAILED;
+const sameLocalDay = (at: number, now: number) =>
+  localDayOf(at, machineTimeZone()) === localDayOf(now, machineTimeZone());
 
-const needingALook = (automations: ReadonlyArray<Automation>): Automation[] =>
-  automations.filter((a) => isFailing(a) || isBlocked(a));
+export const startOfToday = (now: number): number => {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+};
 
-const isRunning = (a: Automation): boolean => runningSince(a) !== null;
+export const dueLine = (iso: string, now: number): string => {
+  const at = Date.parse(iso);
+  return sameLocalDay(at, now)
+    ? `at ${formatClock(at)}`
+    : dayWordsInSentence(formatDayClock(at, now));
+};
 
-const needsAttention = (a: Automation): boolean => waitingOn(a) !== null;
+export const triggerLine = (a: Automation): string =>
+  a.triggers.length ? a.triggers.map(formatTrigger).join(", ") : "no trigger";
 
-const isIdle = (a: Automation): boolean =>
-  a.enabled && runningSince(a) === null && lastRunAt(a) === null;
+export const runningFor = (a: Automation, now: number): string => {
+  const since = runningSince(a);
+  if (since === null) return "running";
+  const m = Math.max(0, Math.round((now - Date.parse(since)) / MIN));
+  return m < 1 ? "just started" : `running for ${m} min`;
+};
+
+export const sinceLabel = (seenAt: number, now: number): string => {
+  if (!sameLocalDay(seenAt, now)) return `since ${dayWordsInSentence(formatDayClock(seenAt, now))}`;
+  return seenAt === startOfToday(now) ? "since midnight" : `since ${formatClock(seenAt)}`;
+};
+
+export function runsLine(statuses: ReadonlyArray<string>): string {
+  const words: Readonly<Record<string, string>> = { completed: "ok", interrupted: "stopped" };
+  const groups: { word: string; n: number }[] = [];
+  for (const st of [...statuses].reverse()) {
+    const word = words[st] ?? st;
+    const last = groups.at(-1);
+    if (last?.word === word) last.n += 1;
+    else groups.push({ word, n: 1 });
+  }
+  return groups.map((g) => (g.n > 1 ? `${g.n} ${g.word}` : g.word)).join(", then ");
+}
 
 function wroteSince(a: Automation, seenAt: number): boolean {
   const ranAt = lastRunAt(a);
@@ -81,221 +100,146 @@ function wroteSince(a: Automation, seenAt: number): boolean {
   return Number.isFinite(at) && at > seenAt;
 }
 
-function nextDue(
-  automations: ReadonlyArray<Automation>,
-  now: number
-): { readonly automation: Automation; readonly dueAt: string } | null {
-  let best: { readonly automation: Automation; readonly dueAt: string } | null = null;
-  let bestAt = Infinity;
-  for (const a of automations) {
-    const dueAt = nextRunAt(a);
-    if (!a.enabled || dueAt === null) continue;
-    const at = Date.parse(dueAt);
-    if (!Number.isFinite(at) || at < now - MIN) continue;
-    if (at < bestAt) {
-      best = { automation: a, dueAt };
-      bestAt = at;
-    }
-  }
-  return best;
-}
-
-function countdown(iso: string, now: number): { numeral: string; unit: string } {
-  const left = Math.max(0, Date.parse(iso) - now);
-  const minutes = Math.round(left / MIN);
-  if (minutes < 60) return { numeral: String(minutes), unit: "min" };
-  const hours = Math.round(minutes / 60);
-  return { numeral: String(hours), unit: hours === 1 ? "hour" : "hours" };
-}
-
-function sameLocalDay(at: number, now: number): boolean {
-  const zone = machineTimeZone();
-  return localDayOf(at, zone) === localDayOf(now, zone);
-}
-
-export function dueLine(iso: string, now: number): string {
-  const at = Date.parse(iso);
-  return sameLocalDay(at, now)
-    ? `at ${formatClock(at)}`
-    : dayWordsInSentence(formatDayClock(at, now));
-}
-
-export function triggerLine(a: Automation): string {
-  const t = a.triggers[0];
-  if (t) return a.triggers.map((x) => formatTrigger(x)).join(", ");
-  return "no trigger";
-}
-
-export function runningFor(a: Automation, now: number): string {
-  const since = runningSince(a);
-  if (since === null) return "running";
-  const m = Math.max(0, Math.round((now - Date.parse(since)) / MIN));
-  return m < 1 ? "just started" : `running for ${m} min`;
-}
-
-function unchangedReason(a: Automation): string {
-  if (!a.enabled) return pausedLine(a);
-  const ranAt = lastRunAt(a);
-  if (ranAt !== null) return `ran ${formatRelativeFromNow(ranAt)}`;
-  const dueAt = nextRunAt(a);
-  if (dueAt !== null) return `due ${formatRelativeFromNow(dueAt)}`;
-  return "no trigger";
-}
-
-function failingUnit(count: number, blocked: boolean): string {
-  if (blocked) return count === 1 ? "needs a look" : "need a look";
-  return count === 1 ? "failure" : "failures";
-}
-
 export function deriveHome(
   automations: ReadonlyArray<Automation>,
   seenAt: number,
   now: number
-): HomeModel {
+): {
+  tiles: HomeTile[];
+  unchanged: { automation: Automation; reason: string }[];
+} {
   const tiles: HomeTile[] = [];
   const placed = new Set<string>();
+  const place = (tile: HomeTile) => {
+    tiles.push(tile);
+    tile.members.forEach((a) => placed.add(a.task_id));
+  };
 
-  const waiting = automations.filter(needsAttention);
-  const needs = waiting[0];
-  if (needs) {
-    tiles.push({
+  const waiting = automations.filter((a) => waitingOn(a) !== null);
+  if (waiting[0]) {
+    place({
       tag: "needs",
       weight: 3,
-      automation: needs,
+      automation: waiting[0],
       numeral: String(waiting.length),
       unit: waiting.length === 1 ? "request" : "requests",
       members: waiting
     });
-    waiting.forEach((a) => placed.add(a.task_id));
   }
 
-  const failing = needingALook(automations);
-  const bad = failing[0];
-  if (bad) {
-    const count = failing.length;
-    tiles.push({
+  const failing = automations.filter((a) => (a.enabled && latestFailed(a)) || isBlocked(a));
+  if (failing[0]) {
+    const blocked = failing.some(isBlocked);
+    let unit: string;
+    if (blocked) unit = failing.length === 1 ? "needs a look" : "need a look";
+    else unit = failing.length === 1 ? "failure" : "failures";
+    place({
       tag: "failing",
       weight: 3,
-      automation: bad,
-      numeral: String(count),
-      unit: failingUnit(count, failing.some(isBlocked)),
+      automation: failing[0],
+      numeral: String(failing.length),
+      unit,
       members: failing
     });
-    failing.forEach((a) => placed.add(a.task_id));
   }
 
-  const next = nextDue(automations, now);
+  let next: { automation: Automation; dueAt: string; at: number } | null = null;
+  for (const a of automations) {
+    const dueAt = nextRunAt(a);
+    if (!a.enabled || dueAt === null) continue;
+    const at = Date.parse(dueAt);
+    if (Number.isFinite(at) && at >= now - MIN && (!next || at < next.at))
+      next = { automation: a, dueAt, at };
+  }
   if (next) {
-    const { numeral, unit } = countdown(next.dueAt, now);
-    tiles.push({
+    const mins = Math.round(Math.max(0, next.at - now) / MIN);
+    const hours = Math.round(mins / 60);
+    let unit = "hours";
+    if (mins < 60) unit = "min";
+    else if (hours === 1) unit = "hour";
+    place({
       tag: "next",
-      weight: bad || needs ? 2 : 3,
+      weight: failing[0] || waiting[0] ? 2 : 3,
       automation: next.automation,
-      numeral,
+      numeral: String(mins < 60 ? mins : hours),
       unit,
       members: [next.automation]
     });
-    placed.add(next.automation.task_id);
   }
 
   const fresh = automations.filter((a) => wroteSince(a, seenAt));
-  if (fresh.length) {
-    tiles.push({
+  if (fresh[0]) {
+    place({
       tag: "new",
       weight: 2,
-      automation: fresh[0] as Automation,
+      automation: fresh[0],
       numeral: String(fresh.length),
       unit: "written",
       members: fresh
     });
-    fresh.forEach((a) => placed.add(a.task_id));
   }
 
-  automations
-    .filter((a) => isRunning(a) && !needsAttention(a))
-    .forEach((a) => {
-      tiles.push({ tag: "now", weight: 1, automation: a, members: [a] });
-      placed.add(a.task_id);
-    });
-
-  automations.filter(isIdle).forEach((a) => {
-    tiles.push({ tag: "still", weight: 1, automation: a, members: [a] });
-    placed.add(a.task_id);
-  });
+  for (const a of automations) {
+    if (runningSince(a) !== null && waitingOn(a) === null)
+      place({ tag: "now", weight: 1, automation: a, members: [a] });
+    else if (a.enabled && runningSince(a) === null && lastRunAt(a) === null)
+      place({ tag: "still", weight: 1, automation: a, members: [a] });
+  }
 
   const unchanged = automations
     .filter((a) => !placed.has(a.task_id))
-    .map((a) => ({ automation: a, reason: unchangedReason(a) }));
+    .map((a) => {
+      const ran = lastRunAt(a);
+      const due = nextRunAt(a);
+      let reason = "no trigger";
+      if (!a.enabled) reason = pausedLine(a);
+      else if (ran !== null) reason = `ran ${formatRelativeFromNow(ran)}`;
+      else if (due !== null) reason = `due ${formatRelativeFromNow(due)}`;
+      return { automation: a, reason };
+    });
 
   return { tiles, unchanged };
 }
 
-export function sinceLabel(seenAt: number, now: number): string {
-  if (!sameLocalDay(seenAt, now)) {
-    return `since ${dayWordsInSentence(formatDayClock(seenAt, now))}`;
-  }
-  return seenAt === startOfToday(now) ? "since midnight" : `since ${formatClock(seenAt)}`;
-}
-
-export function startOfToday(now: number): number {
-  const d = new Date(now);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
-interface PackedTile<T> {
-  readonly tile: T;
-  readonly cols: number;
-  readonly rows: number;
-}
-export interface PackedRow<T> {
-  readonly kind: "hero" | "medium" | "small";
-  readonly tiles: ReadonlyArray<PackedTile<T>>;
-}
-
 export function packRows<T extends { readonly weight: 1 | 2 | 3 }>(
   tiles: ReadonlyArray<T>
-): PackedRow<T>[] {
+): {
+  readonly kind: "hero" | "medium" | "small";
+  readonly tiles: ReadonlyArray<{ readonly tile: T; readonly cols: number; readonly rows: number }>;
+}[] {
   const big = tiles.filter((t) => t.weight === 3);
-  const mediums = tiles.filter((t) => t.weight === 2);
+  let rest = tiles.filter((t) => t.weight === 2);
   const smalls = tiles.filter((t) => t.weight === 1);
-  const rows: PackedRow<T>[] = [];
-  const share = (items: ReadonlyArray<T>, kind: "medium" | "small", perRow: number) => {
+  const rows: {
+    readonly kind: "hero" | "medium" | "small";
+    readonly tiles: ReadonlyArray<{
+      readonly tile: T;
+      readonly cols: number;
+      readonly rows: number;
+    }>;
+  }[] = [];
+
+  for (const hero of big) {
+    const side = rest.slice(0, 2);
+    rest = rest.slice(side.length);
+    rows.push({
+      kind: "hero",
+      tiles: side.length
+        ? [
+            { tile: hero, cols: 8, rows: 2 },
+            ...side.map((tile) => ({ tile, cols: 4, rows: side.length === 1 ? 2 : 1 }))
+          ]
+        : [{ tile: hero, cols: 12, rows: 1 }]
+    });
+  }
+  for (const [items, kind, perRow] of [
+    [rest, "medium", 3],
+    [smalls, "small", 4]
+  ] as const) {
     for (let i = 0; i < items.length; i += perRow) {
       const slice = items.slice(i, i + perRow);
       rows.push({ kind, tiles: slice.map((tile) => ({ tile, cols: 12 / slice.length, rows: 1 })) });
     }
-  };
-  let rest = mediums;
-  for (const hero of big) {
-    const side = rest.slice(0, 2);
-    rest = rest.slice(side.length);
-    if (side.length === 0) rows.push({ kind: "hero", tiles: [{ tile: hero, cols: 12, rows: 1 }] });
-    else
-      rows.push({
-        kind: "hero",
-        tiles: [
-          { tile: hero, cols: 8, rows: 2 },
-          ...side.map((tile) => ({ tile, cols: 4, rows: side.length === 1 ? 2 : 1 }))
-        ]
-      });
   }
-  share(rest, "medium", 3);
-  share(smalls, "small", 4);
   return rows;
-}
-
-export const HEADLINE_WIDTH = 72;
-
-export function runsLine(statuses: ReadonlyArray<string>): string {
-  const words: Readonly<Record<string, string>> = { completed: "ok", interrupted: "stopped" };
-  const word = (st: string) => words[st] ?? st;
-  const groups: { word: string; n: number }[] = [];
-  for (const st of [...statuses].reverse()) {
-    const w = word(st);
-    const last = groups[groups.length - 1];
-    if (last && last.word === w) last.n += 1;
-    else groups.push({ word: w, n: 1 });
-  }
-  return groups.map((g) => (g.n > 1 ? `${g.n} ${g.word}` : g.word)).join(", then ");
 }

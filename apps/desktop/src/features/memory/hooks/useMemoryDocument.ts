@@ -6,59 +6,61 @@ import {
   type RefObject,
   type SetStateAction
 } from "react";
-import { wikiRevisionConflict } from "@/api/wiki";
+import { readMemoryArtifactDetail, rebuildMemoryArtifactSummaries } from "@/api/memoryArtifacts";
 import { archiveMemoryArtifact, getPageHistory, restorePageVersion } from "@/api/memoryPageEdits";
 import { getPageLinks } from "@/api/memoryPageLinks";
-import { readMemoryArtifactDetail, rebuildMemoryArtifactSummaries } from "@/api/memoryArtifacts";
-import { pageEditRestore } from "@/features/memory/components/memoryDiff";
-import { clearDraft } from "@/features/memory/lib/draftStore";
-import type {
-  MemoryArtifactDetail,
-  MemoryArtifactSummary,
-  PageEditEvent,
-  PageEditHistory,
-  PageLinks
-} from "@/features/memory/lib/notebookTypes";
-import { isMissingArtifactError } from "@/features/memory/lib/wikiResolution";
+import { wikiRevisionConflict } from "@/api/wiki";
+import type { SummaryRequest } from "@/features/memory/hooks/useMemorySummaries";
+import {
+  clearDraft,
+  isMissingArtifactError,
+  pageEditRestore,
+  type MemoryArtifactDetail,
+  type MemoryArtifactSummary,
+  type PageEditEvent,
+  type PageEditHistory,
+  type PageLinks
+} from "@/features/memory/lib/memoryModel";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { useMutationState } from "@/hooks/useMutationState";
 import { userErrorText } from "@/lib/format/userErrorText";
-import type { SummaryRequest } from "@/features/memory/hooks/useMemorySummaries";
-import { useOnMount } from "@/lib/react/useOnMount";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useMounted } from "@/lib/react/useMounted";
+import { useOnMount } from "@/lib/react/useOnMount";
 
-interface UseMemoryDocumentOptions {
+interface SummariesBridge {
+  setArtifacts: Dispatch<SetStateAction<MemoryArtifactSummary[]>>;
+  load: (onAccepted?: () => void) => Promise<boolean>;
+  beginSummaryRequest: () => SummaryRequest;
+  isCurrentSummaryRequest: (request: SummaryRequest) => boolean;
+  acceptSummaries: (artifacts: MemoryArtifactSummary[], directories?: string[]) => void;
+}
+
+export function useMemoryDocument({
+  selectedArtifact,
+  navigationVersion,
+  activeDetail,
+  setActiveDetail,
+  setTabs,
+  setDiffClosing,
+  mutationPendingRef,
+  diffEvent,
+  clearSelection,
+  isSelected,
+  summaries
+}: {
   selectedArtifact: MemoryArtifactSummary | null;
   navigationVersion: number;
   activeDetail: MemoryArtifactDetail | null;
   setActiveDetail: Dispatch<SetStateAction<MemoryArtifactDetail | null>>;
+  setTabs: Dispatch<SetStateAction<string[]>>;
+  setDiffClosing: Dispatch<SetStateAction<boolean>>;
   mutationPendingRef: RefObject<boolean>;
   diffEvent: PageEditEvent | null;
-  onRevision: (path: string, revision: string) => void;
-  onMissing: (path: string) => void;
-  onRestoreArtifact: (artifact: MemoryArtifactDetail) => void;
-  onArchived: (path: string) => void;
-  refreshSummaries: () => Promise<boolean>;
-  beginSummaryRequest: () => SummaryRequest;
-  isCurrentSummaryRequest: (request: SummaryRequest) => boolean;
-  acceptSummaries: (artifacts: MemoryArtifactSummary[], directories?: string[]) => void;
-  closeDiff: () => void;
+  clearSelection: (path?: string) => void;
   isSelected: (path: string) => boolean;
-}
-
-interface InspectorRefresh {
-  begin: () => void;
-  accept: (path: string, history: PageEditHistory, links: PageLinks) => void;
-}
-
-function restoreFailure(reason: unknown): string {
-  return wikiRevisionConflict(reason)
-    ? "Memory changed since you opened this, so nothing was restored. Try again."
-    : userErrorText(reason);
-}
-
-export type UseMemoryDocumentResult = {
+  summaries: SummariesBridge;
+}): {
   visibleDetail: MemoryArtifactDetail | null;
   archiveError: string | null;
   contentLoading: boolean;
@@ -72,55 +74,35 @@ export type UseMemoryDocumentResult = {
   clearNotice: () => void;
   handleSaved: (path: string, revision: string) => void;
   handleRebased: (path: string, revision: string) => void;
-  restore: (inspector: InspectorRefresh) => Promise<void>;
+  restore: (inspector: {
+    begin: () => void;
+    accept: (path: string, history: PageEditHistory, links: PageLinks) => void;
+  }) => Promise<void>;
   archive: (page: Pick<MemoryArtifactDetail, "path" | "title" | "revision">) => Promise<void>;
   clearRestoreError: () => void;
-};
-
-export function useMemoryDocument({
-  selectedArtifact,
-  navigationVersion,
-  activeDetail,
-  setActiveDetail,
-  mutationPendingRef,
-  diffEvent,
-  onRevision,
-  onMissing,
-  onRestoreArtifact,
-  onArchived,
-  refreshSummaries,
-  beginSummaryRequest,
-  isCurrentSummaryRequest,
-  acceptSummaries,
-  closeDiff,
-  isSelected
-}: UseMemoryDocumentOptions): UseMemoryDocumentResult {
+} {
   const [contentLoading, setContentLoading] = useState(false);
   const { error: contentError, fail: setContentError } = useMutationState();
   const [contentNotice, setContentNotice] = useState<string | null>(null);
   const [contentRefreshKey, setContentRefreshKey] = useState(0);
-  const {
-    busy: restorePending,
-    error: restoreError,
-    fail: setRestoreError,
-    run: runRestore,
-    reset: clearRestoreError
-  } = useMutationState();
-  const {
-    busy: archivePending,
-    error: archiveError,
-    fail: setArchiveError,
-    run: runArchive
-  } = useMutationState();
-  const restoreGeneration = useRef(0);
+  const restoreState = useMutationState();
+  const archiveState = useMutationState();
+  const restoreGen = useRef(0);
   const mountedRef = useMounted();
+  const { setArtifacts, load, beginSummaryRequest, isCurrentSummaryRequest, acceptSummaries } =
+    summaries;
 
   useOnMount(() => () => {
-    restoreGeneration.current += 1;
+    restoreGen.current += 1;
   });
 
-  const navigated = useDepsChanged([navigationVersion]);
-  if (navigated && navigationVersion > 0) setContentNotice(null);
+  if (useDepsChanged([navigationVersion]) && navigationVersion > 0) setContentNotice(null);
+
+  const updateRevision = useCallback(
+    (path: string, revision: string) =>
+      setArtifacts((cur) => cur.map((a) => (a.path === path ? { ...a, revision } : a))),
+    [setArtifacts]
+  );
 
   const selectedPath = selectedArtifact?.path;
   const selectedRevision = selectedArtifact?.revision;
@@ -131,23 +113,23 @@ export function useMemoryDocument({
         setContentLoading(false);
         return;
       }
-      setActiveDetail((current) => (current?.path === selectedPath ? current : null));
+      setActiveDetail((cur) => (cur?.path === selectedPath ? cur : null));
       setContentLoading(true);
       setContentError(null);
       readMemoryArtifactDetail(selectedPath, { signal })
-        .then((response) => {
+        .then(({ artifact: detail }) => {
           if (signal.aborted || !mountedRef.current) return;
-          const detail = response.artifact;
           setActiveDetail(detail);
-          if (detail.revision !== selectedRevision) onRevision(detail.path, detail.revision);
+          if (detail.revision !== selectedRevision) updateRevision(detail.path, detail.revision);
         })
-        .catch((reason) => {
+        .catch((reason: unknown) => {
           if (signal.aborted || !mountedRef.current) return;
           if (isMissingArtifactError(reason)) {
-            onMissing(selectedPath);
+            setArtifacts((cur) => cur.filter((a) => a.path !== selectedPath));
+            if (!mutationPendingRef.current) clearSelection(selectedPath);
             setActiveDetail(null);
             setContentNotice("That memory note changed or disappeared; refreshed the index.");
-            void refreshSummaries();
+            void load();
             return;
           }
           setContentError(userErrorText(reason));
@@ -157,15 +139,17 @@ export function useMemoryDocument({
         });
     },
     [
+      clearSelection,
       contentRefreshKey,
-      onMissing,
-      onRevision,
-      refreshSummaries,
+      load,
+      mountedRef,
+      mutationPendingRef,
       selectedPath,
       selectedRevision,
       setActiveDetail,
+      setArtifacts,
       setContentError,
-      mountedRef
+      updateRevision
     ]
   );
 
@@ -177,183 +161,136 @@ export function useMemoryDocument({
       ? activeDetail
       : null;
 
-  const refresh = useCallback(() => {
-    setContentRefreshKey((key) => key + 1);
-  }, []);
-
-  const handleSaved = useCallback(
-    (path: string, revision: string) => {
-      onRevision(path, revision);
-      setContentNotice("Saved memory note.");
-      setContentRefreshKey((key) => key + 1);
-      void refreshSummaries();
-    },
-    [onRevision, refreshSummaries]
-  );
-
-  const handleRebased = useCallback(
-    (path: string, revision: string) => {
-      setActiveDetail(null);
-      onRevision(path, revision);
-      setContentRefreshKey((key) => key + 1);
-    },
-    [onRevision, setActiveDetail]
-  );
-
-  const restore = useCallback(
-    async (inspector: InspectorRefresh) => {
-      const event = diffEvent;
-      const page = visibleDetail;
-      const side = event && pageEditRestore(event);
-      if (
-        !event ||
-        !side ||
-        !page ||
-        page.path !== event.path ||
-        page.repositoryHead == null ||
-        mutationPendingRef.current
-      )
-        return;
-      const restoredNotice = side === "before" ? "Undid this change." : "Restored this version.";
-
-      const generation = ++restoreGeneration.current;
-      mutationPendingRef.current = true;
-      const gone = () => !mountedRef.current || restoreGeneration.current !== generation;
-      const refreshGone = (request: ReturnType<typeof beginSummaryRequest>) =>
-        request.controller.signal.aborted ||
-        !isCurrentSummaryRequest(request) ||
-        restoreGeneration.current !== generation;
-      const expectedHead = page.repositoryHead;
-      const perform = async (): Promise<void> => {
+  const restore = async (inspector: {
+    begin: () => void;
+    accept: (path: string, history: PageEditHistory, links: PageLinks) => void;
+  }) => {
+    const side = diffEvent && pageEditRestore(diffEvent);
+    if (
+      !diffEvent ||
+      !side ||
+      !visibleDetail ||
+      visibleDetail.path !== diffEvent.path ||
+      visibleDetail.repositoryHead == null ||
+      mutationPendingRef.current
+    )
+      return;
+    const notice = side === "before" ? "Undid this change." : "Restored this version.";
+    const gen = ++restoreGen.current;
+    mutationPendingRef.current = true;
+    const gone = () => !mountedRef.current || restoreGen.current !== gen;
+    const page = visibleDetail;
+    const expectedHead = visibleDetail.repositoryHead;
+    await restoreState
+      .run(async () => {
         try {
-          const restored = await restorePageVersion({
+          const { artifact } = await restorePageVersion({
             path: page.path,
-            commitId: event.id,
+            commitId: diffEvent.id,
             side,
             expectedVersion: page.revision,
             expectedHead
           });
           if (gone()) return;
-
-          onRestoreArtifact(restored.artifact);
-          setActiveDetail(restored.artifact);
+          const { content: _c, editableContent: _e, frontmatter: _f, ...summary } = artifact;
+          setArtifacts((cur) => cur.map((a) => (a.path === artifact.path ? summary : a)));
+          setActiveDetail(artifact);
           setContentError(null);
-          setContentNotice(restoredNotice);
-          closeDiff();
+          setContentNotice(notice);
+          setDiffClosing(true);
 
-          const refreshRequest = beginSummaryRequest();
+          const req = beginSummaryRequest();
           inspector.begin();
+          const refreshStale = () =>
+            req.controller.signal.aborted ||
+            !isCurrentSummaryRequest(req) ||
+            restoreGen.current !== gen;
           try {
-            const [summaries, history, links] = await Promise.all([
-              rebuildMemoryArtifactSummaries({ signal: refreshRequest.controller.signal }),
-              getPageHistory(
-                { path: page.path, limit: 100 },
-                { signal: refreshRequest.controller.signal }
-              ),
+            const [res, history, links] = await Promise.all([
+              rebuildMemoryArtifactSummaries({ signal: req.controller.signal }),
+              getPageHistory({ path: page.path, limit: 100 }, { signal: req.controller.signal }),
               getPageLinks(
                 { path: page.path, limit: 100, offset: 0 },
-                { signal: refreshRequest.controller.signal }
+                { signal: req.controller.signal }
               )
             ]);
-            if (refreshGone(refreshRequest)) return;
-
-            acceptSummaries(summaries.artifacts, summaries.directories);
+            if (refreshStale()) return;
+            acceptSummaries(res.artifacts, res.directories);
             inspector.accept(page.path, history, links);
-            if (isSelected(page.path)) {
-              setActiveDetail(restored.artifact);
-            }
-          } catch (reason) {
-            if (refreshGone(refreshRequest)) return;
-            const detail = userErrorText(reason);
-            setContentNotice(`${restoredNotice} Related page data refresh failed: ${detail}`);
-            setContentRefreshKey((key) => key + 1);
-            void refreshSummaries();
-          }
-        } catch (reason) {
-          if (gone()) return;
-          setRestoreError(restoreFailure(reason));
-        }
-      };
-      await runRestore(perform).finally(() => {
-        if (restoreGeneration.current === generation) mutationPendingRef.current = false;
-      });
-    },
-    [
-      acceptSummaries,
-      beginSummaryRequest,
-      closeDiff,
-      diffEvent,
-      isCurrentSummaryRequest,
-      isSelected,
-      mutationPendingRef,
-      onRestoreArtifact,
-      refreshSummaries,
-      runRestore,
-      setActiveDetail,
-      setRestoreError,
-      visibleDetail,
-      setContentError,
-      mountedRef
-    ]
-  );
-
-  const archive = useCallback(
-    async (page: Pick<MemoryArtifactDetail, "path" | "title" | "revision">) => {
-      if (archivePending || restorePending || mutationPendingRef.current) return;
-      const perform = async (): Promise<void> => {
-        try {
-          await archiveMemoryArtifact({
-            path: page.path,
-            baseRevision: page.revision
-          });
-          clearDraft(page.path, page.revision);
-          onArchived(page.path);
-          setActiveDetail((current) => (current?.path === page.path ? null : current));
-          setContentNotice(`Archived ${page.title}.`);
-          await refreshSummaries();
-        } catch (reason) {
-          if (wikiRevisionConflict(reason)) {
-            setArchiveError(
-              `Couldn’t archive ${page.title}: the page changed. Review the refreshed page and try again.`
+            if (isSelected(page.path)) setActiveDetail(artifact);
+          } catch (reason: unknown) {
+            if (refreshStale()) return;
+            setContentNotice(
+              `${notice} Related page data refresh failed: ${userErrorText(reason)}`
             );
-            setContentRefreshKey((key) => key + 1);
-          } else {
-            setArchiveError(`Couldn’t archive ${page.title}: ${userErrorText(reason)}`);
+            setContentRefreshKey((k) => k + 1);
+            void load();
           }
+        } catch (reason: unknown) {
+          if (gone()) return;
+          restoreState.fail(restoreErrorText(reason));
         }
-      };
-      await runArchive(perform);
-    },
-    [
-      runArchive,
-      archivePending,
-      mutationPendingRef,
-      onArchived,
-      refreshSummaries,
-      restorePending,
-      setActiveDetail,
-      setArchiveError
-    ]
-  );
+      })
+      .finally(() => {
+        if (restoreGen.current === gen) mutationPendingRef.current = false;
+      });
+  };
 
-  const clearNotice = useCallback(() => setContentNotice(null), []);
+  const archive = async (page: Pick<MemoryArtifactDetail, "path" | "title" | "revision">) => {
+    if (archiveState.busy || restoreState.busy || mutationPendingRef.current) return;
+    await archiveState.run(async () => {
+      try {
+        await archiveMemoryArtifact({ path: page.path, baseRevision: page.revision });
+        clearDraft(page.path, page.revision);
+        setTabs((cur) => cur.filter((p) => p !== page.path));
+        clearSelection(page.path);
+        setActiveDetail((cur) => (cur?.path === page.path ? null : cur));
+        setContentNotice(`Archived ${page.title}.`);
+        await load();
+      } catch (reason: unknown) {
+        if (wikiRevisionConflict(reason)) {
+          archiveState.fail(
+            `Couldn’t archive ${page.title}: the page changed. Review the refreshed page and try again.`
+          );
+          setContentRefreshKey((k) => k + 1);
+        } else {
+          archiveState.fail(`Couldn’t archive ${page.title}: ${userErrorText(reason)}`);
+        }
+      }
+    });
+  };
 
   return {
     visibleDetail,
-    archiveError,
+    archiveError: archiveState.error,
     contentLoading,
     contentError,
     contentNotice,
     contentRefreshKey,
-    restorePending,
-    restoreError,
-    pageMutationPending: archivePending || restorePending,
-    refresh,
-    clearNotice,
-    handleSaved,
-    handleRebased,
+    restorePending: restoreState.busy,
+    restoreError: restoreState.error,
+    pageMutationPending: archiveState.busy || restoreState.busy,
+    refresh: () => setContentRefreshKey((k) => k + 1),
+    clearNotice: () => setContentNotice(null),
+    handleSaved: (path: string, revision: string) => {
+      updateRevision(path, revision);
+      setContentNotice("Saved memory note.");
+      setContentRefreshKey((k) => k + 1);
+      void load();
+    },
+    handleRebased: (path: string, revision: string) => {
+      setActiveDetail(null);
+      updateRevision(path, revision);
+      setContentRefreshKey((k) => k + 1);
+    },
     restore,
     archive,
-    clearRestoreError
+    clearRestoreError: restoreState.reset
   };
+}
+
+function restoreErrorText(reason: unknown): string {
+  return wikiRevisionConflict(reason)
+    ? "Memory changed since you opened this, so nothing was restored. Try again."
+    : userErrorText(reason);
 }

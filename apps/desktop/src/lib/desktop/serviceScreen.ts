@@ -7,7 +7,7 @@ import {
   type ServiceMigration
 } from "@/lib/desktop/serviceLifecycle";
 
-export type ServiceFailureReason = NonNullable<ServiceLifecycleState["reason"]>;
+type ServiceFailureReason = NonNullable<ServiceLifecycleState["reason"]>;
 
 export const RESTART_ATTEMPTS = 3;
 

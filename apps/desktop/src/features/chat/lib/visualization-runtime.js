@@ -1,80 +1,44 @@
 (() => {
   "use strict";
 
-  const JSON_RPC_VERSION = "2.0";
-  const HOST_METHOD = Object.freeze({
-    hostContextChanged: "ui/host-context-changed",
-    specChanged: "ui/spec-changed"
-  });
-  const HOST_THEME = Object.freeze({ light: "light", dark: "dark" });
-  const SPEC_KIND = Object.freeze({ chart: "chart", diagram: "diagram" });
-  const LIBRARY = Object.freeze({ d3: "d3" });
-  const INPUT_TYPE = Object.freeze({ range: "range" });
-  const MUTATION_TYPE = Object.freeze({ childList: "childList" });
-  const MUTATED_ATTRIBUTE = Object.freeze({ value: "value" });
-  const READY_STATE = Object.freeze({ loading: "loading" });
-  const POINTER_TYPE = Object.freeze({ touch: "touch" });
-  const TOOLTIP_PLACEMENT = Object.freeze({
-    top: "top",
-    right: "right",
-    bottom: "bottom",
-    left: "left"
-  });
-  const KEY = Object.freeze({
-    escape: "Escape",
-    arrowLeft: "ArrowLeft",
-    arrowRight: "ArrowRight",
-    home: "Home",
-    end: "End"
-  });
-
   let prompted = false;
   let currentContext = null;
   document.documentElement.dataset.reduceMotion = String(
     matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 
-  const send = (method, params) => {
-    parent.postMessage({ jsonrpc: JSON_RPC_VERSION, method, params }, "*");
-  };
+  const send = (method, params) => parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
 
-  const applyContext = (context) => {
-    if (context == null || typeof context !== "object") return;
+  const applyContext = (ctx) => {
+    if (ctx == null || typeof ctx !== "object") return;
     const root = document.documentElement;
-    if (context.theme === HOST_THEME.light || context.theme === HOST_THEME.dark) {
-      root.style.colorScheme = context.theme;
-      root.dataset.theme = context.theme;
+    if (ctx.theme === "light" || ctx.theme === "dark") {
+      root.style.colorScheme = ctx.theme;
+      root.dataset.theme = ctx.theme;
     }
-    if (typeof context.themeVars === "string") {
-      for (const declaration of context.themeVars.split(";")) {
-        const separator = declaration.indexOf(":");
-        if (separator > 0) {
-          root.style.setProperty(declaration.slice(0, separator), declaration.slice(separator + 1));
-        }
+    if (typeof ctx.themeVars === "string") {
+      for (const decl of ctx.themeVars.split(";")) {
+        const sep = decl.indexOf(":");
+        if (sep > 0) root.style.setProperty(decl.slice(0, sep), decl.slice(sep + 1));
       }
     }
-    if (typeof context.reduceMotion === "boolean") {
-      root.dataset.reduceMotion = String(context.reduceMotion);
-    }
-    if (typeof context.maxHeight === "number") {
-      root.style.setProperty("--visualization-max-height", `${context.maxHeight}px`);
-    }
-    currentContext = context;
+    if (typeof ctx.reduceMotion === "boolean") root.dataset.reduceMotion = String(ctx.reduceMotion);
+    if (typeof ctx.maxHeight === "number")
+      root.style.setProperty("--visualization-max-height", `${ctx.maxHeight}px`);
+    currentContext = ctx;
   };
 
-  const sizeReport = oncePerFrame(() =>
+  const sizeReport = oncePerFrame(() => {
+    const body = document.body;
     send("ui/size-changed", {
       width: document.documentElement.clientWidth,
-      height: contentHeight()
-    })
-  );
+      height:
+        body == null
+          ? 0
+          : Math.ceil(Math.max(body.getBoundingClientRect().height, body.scrollHeight))
+    });
+  });
   const reportSize = () => sizeReport.request();
-
-  const contentHeight = () => {
-    const body = document.body;
-    if (body == null) return 0;
-    return Math.ceil(Math.max(body.getBoundingClientRect().height, body.scrollHeight));
-  };
 
   const syncRange = (input) => {
     const min = Number(input.min || 0);
@@ -82,14 +46,11 @@
     const ratio = max > min ? (Number(input.value) - min) / (max - min) : 0;
     input.style.setProperty("--viz-range-ratio", String(Math.min(1, Math.max(0, ratio))));
   };
-  const syncRanges = () => {
-    for (const input of document.querySelectorAll("input[type='range']")) syncRange(input);
-  };
+  const syncRanges = () => document.querySelectorAll("input[type='range']").forEach(syncRange);
   document.addEventListener(
     "input",
-    (event) => {
-      if (event.target instanceof HTMLInputElement && event.target.type === INPUT_TYPE.range)
-        syncRange(event.target);
+    (e) => {
+      if (e.target instanceof HTMLInputElement && e.target.type === "range") syncRange(e.target);
     },
     true
   );
@@ -99,11 +60,8 @@
     prompted = true;
     send("ui/prompt", { text: text.trim().slice(0, 2_000) });
   };
-
   const openLink = (url) => {
-    if (typeof url === "string" && /^https?:\/\//.test(url)) {
-      send("ui/open-link", { url });
-    }
+    if (typeof url === "string" && /^https?:\/\//.test(url)) send("ui/open-link", { url });
   };
 
   window.arden = Object.freeze({
@@ -112,7 +70,7 @@
       return currentContext;
     },
     d3: window.d3 ?? null,
-    hasLibrary: (name) => name === LIBRARY.d3 && window.d3 != null,
+    hasLibrary: (name) => name === "d3" && window.d3 != null,
     prompt: proposePrompt,
     openLink,
     chart,
@@ -123,44 +81,30 @@
   new ResizeObserver(reportSize).observe(document.documentElement);
   window.addEventListener("load", reportSize);
   window.addEventListener("message", (event) => {
-    if (event.source !== parent) return;
-    const message = event.data;
-    if (
-      message?.jsonrpc === JSON_RPC_VERSION &&
-      message.method === HOST_METHOD.hostContextChanged
-    ) {
-      applyContext(message.params);
+    if (event.source !== parent || event.data?.jsonrpc !== "2.0") return;
+    if (event.data.method === "ui/host-context-changed") applyContext(event.data.params);
+    if (event.data.method === "ui/spec-changed") {
+      const host = document.getElementById("arden-spec");
+      const p = event.data.params;
+      if (host == null || p == null || typeof p !== "object") return;
+      if (p.kind === "chart") chart(host, p.spec);
+      else if (p.kind === "diagram") diagram(host, p.spec);
+      send("ui/spec-drawn", {});
     }
-    if (message?.jsonrpc === JSON_RPC_VERSION && message.method === HOST_METHOD.specChanged) {
-      drawSpec(message.params);
-    }
   });
-
-  function drawSpec(params) {
-    const host = document.getElementById("arden-spec");
-    if (host == null || params == null || typeof params !== "object") return;
-    if (params.kind === SPEC_KIND.chart) chart(host, params.spec);
-    else if (params.kind === SPEC_KIND.diagram) diagram(host, params.spec);
-    send("ui/spec-drawn", {});
-  }
-  window.addEventListener("error", (event) => {
-    send("ui/error", { message: String(event.message || "Script error") });
-  });
-  window.addEventListener("unhandledrejection", (event) => {
-    const reason = event.reason;
-    send("ui/error", {
-      message: String(reason?.message ?? reason ?? "Unhandled rejection")
-    });
-  });
-
+  window.addEventListener("error", (e) =>
+    send("ui/error", { message: String(e.message || "Script error") })
+  );
+  window.addEventListener("unhandledrejection", (e) =>
+    send("ui/error", { message: String(e.reason?.message ?? e.reason ?? "Unhandled rejection") })
+  );
   document.addEventListener(
     "click",
-    (event) => {
-      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (anchor == null) return;
-      const href = anchor.getAttribute("href") ?? "";
-      if (href.startsWith("#")) return;
-      event.preventDefault();
+    (e) => {
+      const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      const href = a?.getAttribute("href") ?? "";
+      if (!a || href.startsWith("#")) return;
+      e.preventDefault();
       openLink(href);
     },
     true
@@ -169,54 +113,20 @@
   const HEADER_ARROW = /[↑↓↕⇅⇵▲▼△▽⬆⬇]\uFE0E?/u;
   const HEADER_ARROWS = new RegExp(HEADER_ARROW.source, "gu");
 
-  const initializeDocument = () => {
-    new ResizeObserver(reportSize).observe(document.body);
-    new MutationObserver((records) => {
-      if (records.some((record) => record.type === MUTATION_TYPE.childList)) pruneTooltips();
-      if (
-        records.some(
-          (record) =>
-            record.type === MUTATION_TYPE.childList ||
-            record.attributeName === MUTATED_ATTRIBUTE.value
-        )
-      )
-        syncRanges();
-      dropHeaderArrows();
-      reportSize();
-    }).observe(document.body, {
-      attributes: true,
-      childList: true,
-      characterData: true,
-      subtree: true
-    });
-    installDiagramMarkers();
-    installTooltips();
-    installTabs();
-    syncRanges();
-    dropHeaderArrows();
-    reportSize();
-    send("ui/document-ready", {});
-  };
-  if (document.readyState === READY_STATE.loading) {
-    document.addEventListener("DOMContentLoaded", initializeDocument, { once: true });
-  } else {
-    initializeDocument();
-  }
-
-  function dropHeaderArrows() {
-    const sorted = 'th:is([aria-sort="ascending"], [aria-sort="descending"])';
-    for (const button of document.querySelectorAll(`${sorted} :is(button, .btn)`)) {
-      const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        const text = node.data;
-        if (!HEADER_ARROW.test(text)) continue;
-        const kept = text.replace(HEADER_ARROWS, " ").replace(/\s{2,}/g, " ");
-        node.data = kept.trim() === "" ? "" : kept;
+  const dropHeaderArrows = () => {
+    for (const btn of document.querySelectorAll(
+      'th:is([aria-sort="ascending"], [aria-sort="descending"]) :is(button, .btn)'
+    )) {
+      const walker = document.createTreeWalker(btn, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+        if (!HEADER_ARROW.test(n.data)) continue;
+        const kept = n.data.replace(HEADER_ARROWS, " ").replace(/\s{2,}/g, " ");
+        n.data = kept.trim() === "" ? "" : kept;
       }
     }
-  }
+  };
 
-  function installDiagramMarkers() {
+  const installDiagramMarkers = () => {
     const defs = svgElement("svg", {
       width: 0,
       height: 0,
@@ -250,30 +160,26 @@
       defs.append(marker);
     }
     document.body.append(defs);
-  }
+  };
 
-  function installTooltips() {
-    const tooltipId = `arden-visualization-tooltip-${
-      window.crypto?.randomUUID?.() ?? Date.now().toString(36)
-    }`;
+  const installTooltips = () => {
+    const tooltipId = `arden-visualization-tooltip-${window.crypto?.randomUUID?.() ?? Date.now().toString(36)}`;
     let tooltip = null;
     let active = null;
     let pending = null;
     let cancelOpen = null;
     let touchPinned = false;
-
-    const triggerFor = (target) =>
-      target instanceof Element ? target.closest("[data-tooltip]") : null;
+    const triggerFor = (t) => (t instanceof Element ? t.closest("[data-tooltip]") : null);
     const clearTimer = () => {
       cancelOpen?.();
       cancelOpen = null;
       pending = null;
     };
-    const setDescription = (trigger, enabled) => {
+    const setDesc = (trigger, on) => {
       const ids = new Set(
         (trigger.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean)
       );
-      if (enabled) ids.add(tooltipId);
+      if (on) ids.add(tooltipId);
       else ids.delete(tooltipId);
       if (ids.size === 0) trigger.removeAttribute("aria-describedby");
       else trigger.setAttribute("aria-describedby", [...ids].join(" "));
@@ -281,53 +187,40 @@
     const close = () => {
       clearTimer();
       touchPinned = false;
-      if (active != null) setDescription(active, false);
+      if (active != null) setDesc(active, false);
       active = null;
       hideTooltip(tooltip);
     };
+    const opposite = { top: "bottom", right: "left", bottom: "top", left: "right" };
     const position = (trigger) => {
       if (tooltip == null) return;
-      const triggerRect = trigger.getBoundingClientRect();
-      const tipRect = tooltip.getBoundingClientRect();
+      const tr = trigger.getBoundingClientRect();
+      const tip = tooltip.getBoundingClientRect();
       const gap = 6;
-      const requested = trigger.getAttribute("data-tooltip-placement") ?? TOOLTIP_PLACEMENT.top;
+      const req = trigger.getAttribute("data-tooltip-placement") ?? "top";
       const space = {
-        top: triggerRect.top,
-        right: innerWidth - triggerRect.right,
-        bottom: innerHeight - triggerRect.bottom,
-        left: triggerRect.left
+        top: tr.top,
+        right: innerWidth - tr.right,
+        bottom: innerHeight - tr.bottom,
+        left: tr.left
       };
-      const vertical =
-        requested === TOOLTIP_PLACEMENT.top || requested === TOOLTIP_PLACEMENT.bottom;
-      const required = vertical ? tipRect.height : tipRect.width;
-      const opposite = {
-        top: TOOLTIP_PLACEMENT.bottom,
-        right: TOOLTIP_PLACEMENT.left,
-        bottom: TOOLTIP_PLACEMENT.top,
-        left: TOOLTIP_PLACEMENT.right
-      };
-      const placement =
-        space[requested] >= required + gap
-          ? requested
-          : (opposite[requested] ?? TOOLTIP_PLACEMENT.top);
-      let x = triggerRect.left + (triggerRect.width - tipRect.width) / 2;
-      let y = triggerRect.top + (triggerRect.height - tipRect.height) / 2;
-      if (placement === TOOLTIP_PLACEMENT.top) y = triggerRect.top - tipRect.height - gap;
-      if (placement === TOOLTIP_PLACEMENT.bottom) y = triggerRect.bottom + gap;
-      if (placement === TOOLTIP_PLACEMENT.left) x = triggerRect.left - tipRect.width - gap;
-      if (placement === TOOLTIP_PLACEMENT.right) x = triggerRect.right + gap;
+      const reqSize = req === "top" || req === "bottom" ? tip.height : tip.width;
+      const place = space[req] >= reqSize + gap ? req : (opposite[req] ?? "top");
+      let x = tr.left + (tr.width - tip.width) / 2;
+      let y = tr.top + (tr.height - tip.height) / 2;
+      if (place === "top") y = tr.top - tip.height - gap;
+      if (place === "bottom") y = tr.bottom + gap;
+      if (place === "left") x = tr.left - tip.width - gap;
+      if (place === "right") x = tr.right + gap;
       placeTooltip(tooltip, { x, y });
     };
     const open = (trigger) => {
       clearTimer();
       const text = trigger.getAttribute("data-tooltip")?.trim() ?? "";
-      if (text === "" || !trigger.isConnected) return;
-      if (active != null && active !== trigger) setDescription(active, false);
+      if (!text || !trigger.isConnected) return;
+      if (active != null && active !== trigger) setDesc(active, false);
       active = trigger;
-      tooltip ??= Object.assign(document.createElement("div"), {
-        id: tooltipId,
-        className: "tooltip"
-      });
+      tooltip ??= el("div", { id: tooltipId, className: "tooltip" });
       tooltip.setAttribute("role", "tooltip");
       const tip = parseChartTip(trigger.getAttribute("data-tip"));
       chartTooltipShell(tooltip, tip !== null);
@@ -336,103 +229,83 @@
         anchor: trigger,
         onDisconnect: close
       });
-      setDescription(trigger, true);
+      setDesc(trigger, true);
       position(trigger);
     };
     const requestOpen = (trigger, immediate) => {
       if (trigger === active || trigger === pending) return;
       clearTimer();
       pending = trigger;
-      if (immediate) {
-        open(trigger);
-        return;
-      }
+      if (immediate) return open(trigger);
       cancelOpen = after(500, () => open(trigger));
     };
-
-    document.addEventListener("pointerover", (event) => {
-      if (event.pointerType === POINTER_TYPE.touch) return;
-      const trigger = triggerFor(event.target);
-      if (trigger != null && !trigger.contains(event.relatedTarget)) {
-        requestOpen(trigger, false);
-      }
+    document.addEventListener("pointerover", (e) => {
+      if (e.pointerType === "touch") return;
+      const tr = triggerFor(e.target);
+      if (tr != null && !tr.contains(e.relatedTarget)) requestOpen(tr, false);
     });
-    document.addEventListener("pointerout", (event) => {
+    document.addEventListener("pointerout", (e) => {
       if (touchPinned) return;
-      const trigger = triggerFor(event.target);
-      if (trigger != null && !trigger.contains(event.relatedTarget)) close();
+      const tr = triggerFor(e.target);
+      if (tr != null && !tr.contains(e.relatedTarget)) close();
     });
-    document.addEventListener("focusin", (event) => {
-      const trigger = triggerFor(event.target);
-      if (trigger != null) requestOpen(trigger, true);
+    document.addEventListener("focusin", (e) => {
+      const tr = triggerFor(e.target);
+      if (tr != null) requestOpen(tr, true);
     });
-    document.addEventListener("focusout", (event) => {
-      const trigger = triggerFor(event.target);
-      if (trigger != null && !trigger.contains(event.relatedTarget)) close();
+    document.addEventListener("focusout", (e) => {
+      const tr = triggerFor(e.target);
+      if (tr != null && !tr.contains(e.relatedTarget)) close();
     });
-    document.addEventListener("click", (event) => {
-      if (!(event instanceof PointerEvent) || event.pointerType !== POINTER_TYPE.touch) return;
-      const trigger = triggerFor(event.target);
-      if (trigger == null || (touchPinned && trigger === active)) {
-        close();
-        return;
-      }
-      open(trigger);
+    document.addEventListener("click", (e) => {
+      if (!(e instanceof PointerEvent) || e.pointerType !== "touch") return;
+      const tr = triggerFor(e.target);
+      if (tr == null || (touchPinned && tr === active)) return close();
+      open(tr);
       touchPinned = true;
     });
-    document.addEventListener("keydown", (event) => {
-      if (event.key === KEY.escape) close();
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") close();
     });
-    window.addEventListener("resize", () => {
-      if (active != null) position(active);
-    });
-    window.addEventListener(
-      "scroll",
-      () => {
-        if (active != null) position(active);
-      },
-      true
-    );
-  }
+    const reposition = () => active != null && position(active);
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+  };
 
-  function installTabs() {
-    const tabsFor = (tab) =>
-      [...tab.closest('[role="tablist"]').querySelectorAll('[role="tab"]')].filter(
-        (candidate) =>
-          !candidate.disabled && candidate.getAttribute("aria-disabled") !== String(true)
-      );
+  const installTabs = () => {
+    const enabled = (tab) => !tab.disabled && tab.getAttribute("aria-disabled") !== "true";
     const select = (tab) => {
       const list = tab.closest('[role="tablist"]');
       if (list == null) return;
-      for (const candidate of list.querySelectorAll('[role="tab"]')) {
-        const selected = candidate === tab;
-        candidate.classList.toggle("active", selected);
-        candidate.setAttribute("aria-selected", String(selected));
-        candidate.tabIndex = selected ? 0 : -1;
-        const panelId = candidate.getAttribute("aria-controls");
-        const panel = panelId == null ? null : document.getElementById(panelId);
-        if (panel != null) panel.hidden = !selected;
+      for (const c of list.querySelectorAll('[role="tab"]')) {
+        const on = c === tab;
+        c.classList.toggle("active", on);
+        c.setAttribute("aria-selected", String(on));
+        c.tabIndex = on ? 0 : -1;
+        const panel = c.getAttribute("aria-controls")
+          ? document.getElementById(c.getAttribute("aria-controls"))
+          : null;
+        if (panel != null) panel.hidden = !on;
       }
       reportSize();
     };
-    document.addEventListener("click", (event) => {
-      const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null;
-      if (tab != null && !tab.disabled && tab.getAttribute("aria-disabled") !== String(true)) {
-        select(tab);
-      }
+    document.addEventListener("click", (e) => {
+      const tab = e.target instanceof Element ? e.target.closest('[role="tab"]') : null;
+      if (tab != null && enabled(tab)) select(tab);
     });
-    document.addEventListener("keydown", (event) => {
-      const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null;
-      if (tab == null || ![KEY.arrowLeft, KEY.arrowRight, KEY.home, KEY.end].includes(event.key)) {
-        return;
-      }
-      const tabs = tabsFor(tab);
+    document.addEventListener("keydown", (e) => {
+      const tab = e.target instanceof Element ? e.target.closest('[role="tab"]') : null;
+      if (tab == null || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+      const tabs = [...tab.closest('[role="tablist"]').querySelectorAll('[role="tab"]')].filter(
+        enabled
+      );
       const current = tabs.indexOf(tab);
       if (current < 0 || tabs.length === 0) return;
-      event.preventDefault();
-      const step = event.key === KEY.arrowRight ? 1 : -1;
-      const nextByKey = { [KEY.home]: 0, [KEY.end]: tabs.length - 1 };
-      const next = nextByKey[event.key] ?? (current + step + tabs.length) % tabs.length;
+      e.preventDefault();
+      const nextByKey = { Home: 0, End: tabs.length - 1 };
+      const next =
+        nextByKey[e.key] ??
+        (current + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
       tabs[next].focus();
       select(tabs[next]);
     });
@@ -442,5 +315,30 @@
         list.querySelector('[role="tab"]');
       if (selected != null) select(selected);
     }
-  }
+  };
+
+  const initializeDocument = () => {
+    new ResizeObserver(reportSize).observe(document.body);
+    new MutationObserver((records) => {
+      if (records.some((r) => r.type === "childList")) pruneTooltips();
+      if (records.some((r) => r.type === "childList" || r.attributeName === "value")) syncRanges();
+      dropHeaderArrows();
+      reportSize();
+    }).observe(document.body, {
+      attributes: true,
+      childList: true,
+      characterData: true,
+      subtree: true
+    });
+    installDiagramMarkers();
+    installTooltips();
+    installTabs();
+    syncRanges();
+    dropHeaderArrows();
+    reportSize();
+    send("ui/document-ready", {});
+  };
+  if (document.readyState === "loading")
+    document.addEventListener("DOMContentLoaded", initializeDocument, { once: true });
+  else initializeDocument();
 })();

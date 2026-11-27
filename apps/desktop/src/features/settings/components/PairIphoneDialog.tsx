@@ -1,8 +1,6 @@
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
-import { useMutationState } from "@/hooks/useMutationState";
-import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { useCallback, useState, type ReactNode } from "react";
-import { useTimeout } from "@/lib/react/useTimeout";
+import { APPROVAL_DECISION } from "@/actions/approvals";
 import {
   createRelayPairOfferApi,
   decideRelayPairApi,
@@ -12,21 +10,21 @@ import {
   type RelayPairRequest,
   type RelayStatus
 } from "@/api/relay";
-import { Button } from "@/components/ui/Button";
-import { reportActionFailure } from "@/lib/format/actionFailure";
-import { showNotice } from "@/lib/toast/toast";
-import { Dialog } from "@/components/ui/Dialog";
+import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { Stack } from "@/components/layout/Layout";
-import { Text } from "@/components/layout/Text";
 import { QrCode, QrPlaceholder } from "@/components/layout/QrCode";
+import { Text } from "@/components/layout/Text";
+import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
+import { useMutationState } from "@/hooks/useMutationState";
+import { reportActionFailure } from "@/lib/format/actionFailure";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
-import { APPROVAL_DECISION } from "@/actions/approvals";
+import { showNotice } from "@/lib/toast/toast";
 
 const POLL_MS = 1_000;
 const REFRESH_BEFORE_MS = 30_000;
 const PAIRED_HOLD_MS = 1_400;
-
-type PairRequest = RelayPairRequest;
 
 export function PairIphoneDialog({
   open,
@@ -39,7 +37,7 @@ export function PairIphoneDialog({
 }): React.JSX.Element {
   const [offer, setOffer] = useState<RelayPairOffer>();
   const [offerFailed, setOfferFailed] = useState(false);
-  const [request, setRequest] = useState<PairRequest | null>(null);
+  const [request, setRequest] = useState<RelayPairRequest | null>(null);
   const [left, setLeft] = useState(false);
   const [paired, setPaired] = useState<string>();
   const { busy, run } = useMutationState();
@@ -98,62 +96,13 @@ export function PairIphoneDialog({
     );
   };
 
-  const close = () => {
-    onClose(request !== null && paired === undefined ? decide(false) : undefined);
-  };
+  const close = () => onClose(request !== null && paired === undefined ? decide(false) : undefined);
 
-  const step = pairStep({
-    paired,
-    request,
-    busy,
-    decide: (allow) => void decide(allow),
-    offer,
-    offerFailed,
-    left,
-    retry: () => void refreshOffer(),
-    close
-  });
-
-  return (
-    <Dialog
-      open={open}
-      elevated
-      ariaLabel="Pair an iPhone"
-      size="sm"
-      onClose={close}
-      header={{ title: step.title, closable: false }}
-      footer={step.footer}
-      swapKey={step.key}
-    >
-      {step.body}
-    </Dialog>
-  );
-}
-
-function pairStep({
-  paired,
-  request,
-  busy,
-  decide,
-  offer,
-  offerFailed,
-  left,
-  retry,
-  close
-}: {
-  paired: string | undefined;
-  request: PairRequest | null;
-  busy: boolean;
-  decide: (allow: boolean) => void;
-  offer: RelayPairOffer | undefined;
-  offerFailed: boolean;
-  left: boolean;
-  retry: () => void;
-  close: () => void;
-}): { key: string; title: string; body: ReactNode; footer?: ReactNode } {
-  if (paired !== undefined) return { key: "paired", title: `${paired} is paired`, body: null };
-  if (request !== null) {
-    return {
+  let step: { key: string; title: string; body: ReactNode; footer?: ReactNode };
+  if (paired !== undefined) {
+    step = { key: "paired", title: `${paired} is paired`, body: null };
+  } else if (request !== null) {
+    step = {
       key: "compare",
       title: "Compare codes",
       body: (
@@ -172,55 +121,61 @@ function pairStep({
           focusDecision="always_allow"
           disabled={busy}
           onDecision={(decision) => {
-            if (decision === APPROVAL_DECISION.alwaysAllow) decide(true);
-            if (decision === APPROVAL_DECISION.reject) decide(false);
+            if (decision === APPROVAL_DECISION.alwaysAllow) void decide(true);
+            if (decision === APPROVAL_DECISION.reject) void decide(false);
           }}
         />
       )
     };
-  }
-  return {
-    key: "scan",
-    title: "Pair an iPhone",
-    body: (
-      <Stack gap="md" centered>
-        <PairQr offer={offer} failed={offerFailed} retry={retry} />
-        <Text size="label" tone="muted">
-          {left
-            ? "Your iPhone stopped waiting. Scan again to pair."
-            : "Scan with Arden on your iPhone."}
-        </Text>
-      </Stack>
-    ),
-    footer: (
-      <Button variant="quiet" onClick={close}>
-        Close
-      </Button>
-    )
-  };
-}
-
-function PairQr({
-  offer,
-  failed,
-  retry
-}: {
-  offer: RelayPairOffer | undefined;
-  failed: boolean;
-  retry: () => void;
-}) {
-  if (failed) {
-    return (
-      <QrPlaceholder>
-        <Text size="label" tone="muted">
-          Can’t reach the relay.
-        </Text>
-        <Button size="sm" variant="quiet" onClick={retry}>
-          Try again
+  } else {
+    let qr: ReactNode = <QrPlaceholder busy />;
+    if (offerFailed) {
+      qr = (
+        <QrPlaceholder>
+          <Text size="label" tone="muted">
+            Can’t reach the relay.
+          </Text>
+          <Button size="sm" variant="quiet" onClick={() => void refreshOffer()}>
+            Try again
+          </Button>
+        </QrPlaceholder>
+      );
+    } else if (offer !== undefined) {
+      qr = <QrCode value={offer.link} label="Pairing code for Arden on iPhone" />;
+    }
+    step = {
+      key: "scan",
+      title: "Pair an iPhone",
+      body: (
+        <Stack gap="md" centered>
+          {qr}
+          <Text size="label" tone="muted">
+            {left
+              ? "Your iPhone stopped waiting. Scan again to pair."
+              : "Scan with Arden on your iPhone."}
+          </Text>
+        </Stack>
+      ),
+      footer: (
+        <Button variant="quiet" onClick={close}>
+          Close
         </Button>
-      </QrPlaceholder>
-    );
+      )
+    };
   }
-  if (offer === undefined) return <QrPlaceholder busy />;
-  return <QrCode value={offer.link} label="Pairing code for Arden on iPhone" />;
+
+  return (
+    <Dialog
+      open={open}
+      elevated
+      ariaLabel="Pair an iPhone"
+      size="sm"
+      onClose={close}
+      header={{ title: step.title, closable: false }}
+      footer={step.footer}
+      swapKey={step.key}
+    >
+      {step.body}
+    </Dialog>
+  );
 }

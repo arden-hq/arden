@@ -1,6 +1,7 @@
 import { useRef, useState, type RefObject } from "react";
-import { useEventListener } from "@/lib/react/useEventListener";
+import { measureCssLength } from "@/lib/motion/boardMotion";
 import { useResizeObserver } from "@/lib/react/observeLayout";
+import { useEventListener } from "@/lib/react/useEventListener";
 import { useLatest } from "@/lib/react/useLatest";
 
 export function useInstrumentsFit(
@@ -12,51 +13,40 @@ export function useInstrumentsFit(
   const collapsedByFit = useRef(false);
   const fitOverride = useRef(false);
 
-  const syncInstrumentFit = () => {
+  const sync = () => {
     const root = layoutRef.current;
     if (!root) return;
     const tabStrip = root.querySelector<HTMLElement>(".mw-tab-strip");
     const instruments = root.querySelector<HTMLElement>(".mw-instruments");
-    const instrumentItems = root.querySelector<HTMLElement>(".mw-instrument-items");
-    const instrumentCollapse = root.querySelector<HTMLElement>(".mw-instrument-collapse");
-    if (!tabStrip || !instruments || !instrumentItems || !instrumentCollapse) return;
+    const items = root.querySelector<HTMLElement>(".mw-instrument-items");
+    const collapseBtn = root.querySelector<HTMLElement>(".mw-instrument-collapse");
+    if (!tabStrip || !instruments || !items || !collapseBtn) return;
+
+    const width = Math.ceil(
+      items.scrollWidth +
+        collapseBtn.offsetWidth +
+        measureCssLength("--selection-track-gap", instruments) +
+        measureCssLength("--selection-track-padding", instruments) * 2
+    );
+    if (Number.isFinite(width))
+      root.style.setProperty("--memory-instrument-expanded-width", `${width}px`);
 
     const rootFontSize =
       Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const instrumentStyle = getComputedStyle(instruments);
-    const cssLength = (name: string) => {
-      const value = instrumentStyle.getPropertyValue(name).trim();
-      return value.endsWith("rem")
-        ? Number.parseFloat(value) * rootFontSize
-        : Number.parseFloat(value);
-    };
-    const measuredInstrumentWidth = Math.ceil(
-      instrumentItems.scrollWidth +
-        instrumentCollapse.offsetWidth +
-        cssLength("--selection-track-gap") +
-        cssLength("--selection-track-padding") * 2
-    );
-    if (Number.isFinite(measuredInstrumentWidth)) {
-      root.style.setProperty("--memory-instrument-expanded-width", `${measuredInstrumentWidth}px`);
-    }
-    const expandedRoomValue = getComputedStyle(root)
-      .getPropertyValue("--instrument-expanded-room")
-      .trim();
-    const expandedRoom = expandedRoomValue.endsWith("rem")
-      ? Number.parseFloat(expandedRoomValue) * rootFontSize
-      : Number.parseFloat(expandedRoomValue);
-    if (!Number.isFinite(expandedRoom)) return;
+    const rawRoom = getComputedStyle(root).getPropertyValue("--instrument-expanded-room").trim();
+    const room = rawRoom.endsWith("rem")
+      ? Number.parseFloat(rawRoom) * rootFontSize
+      : Number.parseFloat(rawRoom);
+    if (!Number.isFinite(room)) return;
 
-    const shouldFitCollapse =
-      instruments.getBoundingClientRect().right - tabStrip.getBoundingClientRect().left <
-      expandedRoom;
-    if (!shouldFitCollapse) fitOverride.current = false;
-
-    if (shouldFitCollapse && !fitOverride.current && !collapsedRef.current) {
+    const shouldCollapse =
+      instruments.getBoundingClientRect().right - tabStrip.getBoundingClientRect().left < room;
+    if (!shouldCollapse) fitOverride.current = false;
+    if (shouldCollapse && !fitOverride.current && !collapsedRef.current) {
       collapsedByFit.current = true;
       collapsedRef.current = true;
       setCollapsed(true);
-    } else if (!shouldFitCollapse && collapsedRef.current && collapsedByFit.current) {
+    } else if (!shouldCollapse && collapsedRef.current && collapsedByFit.current) {
       collapsedByFit.current = false;
       collapsedRef.current = false;
       setCollapsed(false);
@@ -66,28 +56,27 @@ export function useInstrumentsFit(
   useResizeObserver(
     () => {
       const root = layoutRef.current;
-      if (!root) return [];
-      return [
-        root,
-        ...root.querySelectorAll<HTMLElement>(".mw-instrument-items, .mw-instrument-collapse")
-      ];
+      return root
+        ? [
+            root,
+            ...root.querySelectorAll<HTMLElement>(".mw-instrument-items, .mw-instrument-collapse")
+          ]
+        : [];
     },
-    syncInstrumentFit,
+    sync,
     [collapsed, collapsedRef, layoutRef, tabCount],
     { beforePaint: true, immediate: true }
   );
-  useEventListener(window, "resize", syncInstrumentFit, { beforePaint: true });
+  useEventListener(window, "resize", sync, { beforePaint: true });
 
-  const toggle = () => {
-    if (collapsed && collapsedByFit.current) {
-      fitOverride.current = true;
-    } else if (!collapsed) {
-      fitOverride.current = false;
+  return {
+    collapsed,
+    toggle: () => {
+      if (collapsed && collapsedByFit.current) fitOverride.current = true;
+      else if (!collapsed) fitOverride.current = false;
+      collapsedByFit.current = false;
+      collapsedRef.current = !collapsed;
+      setCollapsed(!collapsed);
     }
-    collapsedByFit.current = false;
-    collapsedRef.current = !collapsed;
-    setCollapsed(!collapsed);
   };
-
-  return { collapsed, toggle };
 }

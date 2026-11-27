@@ -7,16 +7,14 @@ import type {
   session as SessionNamespace
 } from "electron";
 import type { BrowserScope } from "@arden-hq/protocol/browser-scope";
-import { createAgentActivity } from "./browser-agent-activity.cjs";
+import { handOver } from "./browser-cdp-adapter.ts";
 import type { CursorOverlay } from "./browser-cursor-overlay.ts";
 import {
   acceptBrowserDownload,
   createDownloadRegistry,
+  noteBrowserUse,
   type DownloadRegistry
 } from "./browser-downloads.ts";
-import { bindGuest } from "./browser-guest-binding.cjs";
-import { navigationUrl } from "./browser-local-tab.cjs";
-import { loadUntilReady } from "./browser-page-load.cjs";
 import {
   createPermissionSpace,
   type PermissionSpace,
@@ -35,15 +33,286 @@ import {
   agentOwnsKeyboard,
   newTabRecord,
   pagePreferences,
+  POINTER_TYPE,
+  POINTER_TYPES,
   publicTab,
   syncMenuShortcuts,
   type AgentPointer,
   type BrowserTab
 } from "./browser-tab.cjs";
-import { localPage } from "./browser-url-policy.cjs";
+import {
+  htmlPagePath,
+  localPage,
+  mayLoadFile,
+  normalizeBrowserUrl,
+  tabUrl
+} from "./browser-url-policy.cjs";
 import { BrowserViewSync } from "./browser-view-sync.cjs";
 import type { BrowserSurface } from "./browser-views.cjs";
+import { isOneOf } from "./unknown.cjs";
 import { appChord, type AppChord } from "./vendor/shared.cjs";
+import { cutText } from "./vendor/std.cjs";
+
+const DEFAULT_ACTION = "Working in browser";
+const ACTION_LIMIT = 120;
+const FAVICON_URL_LIMIT = 2_048;
+const FAVICON_PROTOCOLS = new Set(["http:", "https:"]);
+
+function navigationUrl(tab: { localRoot: string | null; localPdf: boolean }, value: unknown) {
+  const url = tabUrl(tab, value);
+  if (url.startsWith("file:")) htmlPagePath(url);
+  return url;
+}
+
+function navigationAbortError(): Error {
+  const error = new Error("Browser navigation was cancelled");
+  error.name = "AbortError";
+  return error;
+}
+
+async function loadUntilReady(
+  contents: WebContents,
+  url: unknown,
+  {
+    signal,
+    userAgent,
+    localRoot = null
+  }: {
+    signal?: AbortSignal | undefined;
+    userAgent?: string | undefined;
+    localRoot?: string | null;
+  } = {}
+): Promise<void> {
+  const target = normalizeBrowserUrl(url, localRoot);
+  if (signal?.aborted) throw navigationAbortError();
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      contents.removeListener("dom-ready", onReady);
+      contents.removeListener("did-fail-load", onFailed);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const settle = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      fn();
+    };
+    const onReady = () => settle(() => resolve());
+    const onFailed = (
+      _event: unknown,
+      errorCode: number,
+      errorDescription: string,
+      validatedUrl: string,
+      isMainFrame: boolean
+    ) => {
+      if (isMainFrame === false) return;
+      const detail = errorDescription || `Navigation failed (${errorCode ?? "unknown"})`;
+      settle(() => reject(new Error(`${detail} loading '${validatedUrl || target}'`)));
+    };
+    const onAbort = () => {
+      contents.stop?.();
+      settle(() => reject(navigationAbortError()));
+    };
+    contents.once("dom-ready", onReady);
+    contents.on("did-fail-load", onFailed);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let load: Promise<void>;
+    try {
+      load = contents.loadURL(target, userAgent ? { userAgent } : undefined);
+    } catch (error) {
+      settle(() => reject(error));
+      return;
+    }
+    Promise.resolve(load).then(
+      () => settle(() => resolve()),
+      (error) => settle(() => reject(error))
+    );
+  });
+}
+
+function createAgentActivity({
+  tabs,
+  emit,
+  view,
+  onPointerChange
+}: {
+  tabs: Map<string, BrowserTab>;
+  emit: () => void;
+  view: InstanceType<typeof BrowserViewSync>;
+  onPointerChange: (update: { tab_ref: string; pointer: AgentPointer }) => void;
+}) {
+  const holds = new Map<string, number>();
+  const useAt = new Map<string, number>();
+  const noteUse = (sessionId: string | null, tabRef?: string) =>
+    noteBrowserUse(useAt, tabs, sessionId, tabRef);
+  function acquire(tab: BrowserTab, action: unknown = DEFAULT_ACTION) {
+    const count = holds.get(tab.id) ?? 0;
+    holds.set(tab.id, count + 1);
+    tab.lastUsedAt = Date.now();
+    tab.agentAction = cutText(String(action || DEFAULT_ACTION), ACTION_LIMIT);
+    noteUse(tab.sessionId);
+    if (count === 0) {
+      tab.agentActive = true;
+      syncMenuShortcuts(tab);
+      tab.agentActivitySequence += 1;
+      tab.agentActivityAt = Date.now();
+      tab.guest?.setBackgroundThrottling?.(false);
+      view.syncStream(tab);
+    }
+    emit();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      noteUse(tab.sessionId);
+      tab.lastUsedAt = Date.now();
+      const next = Math.max(0, (holds.get(tab.id) ?? 0) - 1);
+      if (next === 0) {
+        holds.delete(tab.id);
+        tab.agentActive = false;
+        syncMenuShortcuts(tab);
+        tab.agentAction = null;
+        tab.agentPointer = null;
+        view.syncStream(tab);
+        view.syncThrottling(tab);
+        view.syncCursor();
+      } else {
+        holds.set(tab.id, next);
+      }
+      emit();
+    };
+  }
+  function reportPointer(
+    tab: BrowserTab,
+    event: { x?: unknown; y?: unknown; type?: unknown } = {}
+  ) {
+    if (!tab.agentActive || tab.ownership === "user") return;
+    const x = Number(event.x);
+    const y = Number(event.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const type = isOneOf(POINTER_TYPES, event.type) ? event.type : POINTER_TYPE.move;
+    tab.agentPointerSequence += 1;
+    tab.agentPointer = { x, y, type, sequence: tab.agentPointerSequence };
+    onPointerChange({ tab_ref: tab.id, pointer: { ...tab.agentPointer } });
+    view.syncCursor();
+  }
+  return {
+    useAt,
+    noteUse,
+    acquire,
+    reportPointer,
+    forget: (tabRef: string) => holds.delete(tabRef),
+    clear: () => holds.clear()
+  };
+}
+
+function usableFavicon(value: string): boolean {
+  try {
+    return value.length <= FAVICON_URL_LIMIT && isOneOf(FAVICON_PROTOCOLS, new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+
+function bindGuest(
+  {
+    profile,
+    emit,
+    syncThrottling,
+    permissions,
+    openTab,
+    adoptTab,
+    destroyed
+  }: {
+    profile: BrowserProfile;
+    emit: () => void;
+    syncThrottling: (tab: BrowserTab) => void;
+    permissions: { pageChanged: (tab: BrowserTab, url: string) => void };
+    openTab: (options: { url: string; openerTabId: string }) => Promise<unknown>;
+    adoptTab: (options: {
+      profile: BrowserProfile;
+      select: boolean;
+      openerTabId: string;
+      adopted: WebContents;
+    }) => void;
+    destroyed: (tab: BrowserTab) => void;
+  },
+  tab: BrowserTab,
+  contents: WebContents
+) {
+  tab.guest = contents;
+  if (tab.cardShop !== null) handOver(contents);
+  contents.setUserAgent?.(profile.session.getUserAgent());
+  const revise = () => {
+    tab.revision += 1;
+    emit();
+  };
+  contents.on("page-title-updated", emit);
+  contents.on("page-favicon-updated", (_event, favicons) => {
+    tab.faviconUrl = favicons.find(usableFavicon) ?? null;
+    emit();
+  });
+  contents.on("did-start-loading", emit);
+  contents.on("did-stop-loading", revise);
+  contents.once("did-stop-loading", () => {
+    tab.loadedOnce = true;
+  });
+  contents.on("did-stop-loading", () => syncThrottling(tab));
+  contents.on("did-navigate", () => syncThrottling(tab));
+  contents.on("did-navigate", revise);
+  contents.on("did-navigate", (_event, url) => {
+    if (!url.startsWith("file:")) tab.localRoot = null;
+    permissions.pageChanged(tab, url);
+  });
+  contents.on("will-frame-navigate", (event) => {
+    if (event.url.startsWith("file:") && !mayLoadFile(tab, event.url)) event.preventDefault();
+  });
+  contents.on("did-navigate-in-page", revise);
+  contents.on("render-process-gone", revise);
+  const validateNavigation = (event: { preventDefault(): void }, target: string) => {
+    try {
+      tabUrl(tab, target);
+    } catch {
+      event.preventDefault();
+    }
+  };
+  contents.on("will-navigate", (event, target) => {
+    validateNavigation(event, target);
+    if (tab.localPdf && /^https?:/i.test(target))
+      void openTab({ url: target, openerTabId: tab.id }).catch(() => undefined);
+  });
+  contents.on("will-redirect", validateNavigation);
+  contents.once("destroyed", () => {
+    if (tab.guest === contents) destroyed(tab);
+  });
+  contents.setWindowOpenHandler((details) => {
+    try {
+      normalizeBrowserUrl(details.url);
+    } catch {
+      return { action: "deny" };
+    }
+    if (details.disposition === "other") return { action: "deny" };
+    return {
+      action: "allow",
+      outlivesOpener: true,
+      overrideBrowserWindowOptions: { webPreferences: pagePreferences(profile, false) },
+      createWindow: (options) => {
+        const adopted = (options as { webContents?: WebContents }).webContents;
+        if (!adopted) throw new Error("Chromium made no page for the new tab");
+        adoptTab({
+          profile,
+          select: details.disposition !== "background-tab",
+          openerTabId: tab.id,
+          adopted
+        });
+        return adopted;
+      }
+    };
+  });
+  syncMenuShortcuts(tab);
+  emit();
+}
 
 export type BrowserState = ReturnType<BrowserManager["state"]>;
 

@@ -1,15 +1,4 @@
-import { ViewFill } from "@/components/layout/ViewFill";
-import { EmptyMessage } from "@/components/layout/EmptyMessage";
-import { useMutationState } from "@/hooks/useMutationState";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import { useMirror } from "@/lib/react/useMirror";
-import { useSubscription } from "@/lib/react/useSubscription";
-import { useAfterLayout } from "@/lib/react/observeLayout";
-import { useViewStore } from "@/stores/view";
-import { automationsRemote } from "@/stores/server-lists";
-import { ArrowLeft02, TimeSchedule } from "@/components/icons";
-import { useStore } from "@/stores";
-import { panelOf } from "@/stores/workspace";
 import {
   deleteAutomation,
   duplicateAutomation,
@@ -18,41 +7,53 @@ import {
   runAutomationWithEvent,
   toggleAutomation
 } from "@/actions/automations";
-import { listAutomationRunsApi } from "@/api/automations";
-import { isApiStatus } from "@/api/core";
-import { runStampParts } from "@/features/automations/components/runStampParts";
-import { cancelRun } from "@/api/chat";
 import { goBack } from "@/actions/navigation";
-import { setNavigationGuard } from "@/lib/navigation/navigationGuard";
 import { switchSession } from "@/actions/sessions";
+import { listAutomationRunsApi } from "@/api/automations";
+import { cancelRun } from "@/api/chat";
+import { isApiStatus } from "@/api/core";
 import type { Automation, AutomationRun } from "@/api/types";
-import type { AutomationPreset } from "@/features/automations/lib/templates";
-import { runChatSessionId } from "@/features/automations/lib/runFacts";
+import { ArrowLeft02, TimeSchedule } from "@/components/icons";
+import { EmptyMessage } from "@/components/layout/EmptyMessage";
+import { ViewFill } from "@/components/layout/ViewFill";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { TabPanels } from "@/components/ui/TabPanels";
+import { SidebarPlacePortal } from "@/components/workspace/SidebarPlaceSlot";
 import { automationChatId } from "@/domain/automation/automationFilters";
-import { AutomationRail } from "@/features/automations/components/AutomationRail";
-import { groupAutomations } from "@/features/automations/components/automationGroups";
-import { AutomationsPlaceHead } from "@/features/automations/components/AutomationsPlaceHead";
-import { AutomationDetail } from "@/features/automations/components/AutomationDetail";
-import { type DetailSeed } from "@/features/automations/hooks/useAutomationForm";
+import {
+  AutomationDeleteDialog,
+  AutomationDetail
+} from "@/features/automations/components/AutomationDetail";
+import {
+  AutomationRail,
+  AutomationsPlaceHead
+} from "@/features/automations/components/AutomationRail";
+import { NewAutomationMenu } from "@/features/automations/components/NewAutomationMenu";
 import {
   AutomationRunPeek,
   type RunPeek
 } from "@/features/automations/components/AutomationRunPeek";
 import { AutomationsHome } from "@/features/automations/components/AutomationsHome";
-import { NewAutomationMenu } from "@/features/automations/components/NewAutomationMenu";
-import { AutomationDeleteDialog } from "@/features/automations/components/AutomationDeleteDialog";
-import { Button } from "@/components/ui/Button";
-import { TabPanels } from "@/components/ui/TabPanels";
-import { SidebarPlacePortal } from "@/components/workspace/SidebarPlaceSlot";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import type { DetailSeed } from "@/features/automations/hooks/useAutomationDetail";
+import { runChatSessionId, runTitleOf } from "@/features/automations/lib/automationRuns";
+import { groupAutomations } from "@/features/automations/lib/schedule";
+import type { AutomationPreset } from "@/features/automations/lib/templates";
+import { useMutationState } from "@/hooks/useMutationState";
+import { reportActionFailure } from "@/lib/format/actionFailure";
+import { setNavigationGuard } from "@/lib/navigation/navigationGuard";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useLatest } from "@/lib/react/useLatest";
+import { useMirror } from "@/lib/react/useMirror";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { useSubscription } from "@/lib/react/useSubscription";
 import { ICON } from "@/lib/theme/icons";
 import { showToast } from "@/lib/toast/toast";
-import { reportActionFailure } from "@/lib/format/actionFailure";
-import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { useOnMount } from "@/lib/react/useOnMount";
-
-type Draft = { key: number; preset: AutomationPreset | null };
+import { useStore } from "@/stores";
+import { automationsRemote } from "@/stores/server-lists";
+import { useViewStore } from "@/stores/view";
+import { panelOf } from "@/stores/workspace";
 
 type Intent =
   | { kind: "back" }
@@ -64,13 +65,7 @@ type Intent =
   | { kind: "overview" }
   | { kind: "leave"; resume: () => void };
 
-const RUNS_READ = 50;
-
-function reportAutomationActionFailure(
-  action: string,
-  automation: Automation,
-  error: unknown
-): void {
+function reportActionError(action: string, automation: Automation, error: unknown): void {
   showToast({
     id: `automation-${action}-fail:${automation.task_id}:${Date.now()}`,
     title: `Couldn’t ${action} automation`,
@@ -87,19 +82,17 @@ export function AutomationsModal({
 }: {
   readonly failures: ReactNode;
 }): React.JSX.Element {
-  return <AutomationsWorkspace failures={failures} />;
-}
-
-function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
-  const allAutomations = automationsRemote.useValue();
-  const target = useStore((state) => panelOf(state.workspace, "automations")?.target ?? null);
-  const clearPanelTarget = useStore((state) => state.clearPanelTarget);
+  const automations = automationsRemote.useValue();
+  const target = useStore((s) => panelOf(s.workspace, "automations")?.target ?? null);
+  const clearPanelTarget = useStore((s) => s.clearPanelTarget);
+  const setPanelCurrent = useStore((s) => s.setPanelCurrent);
+  const newAutomationRequested = useViewStore((s) => s.newAutomationRequested);
+  const setNewAutomationRequested = useViewStore((s) => s.setNewAutomationRequested);
 
   const headRef = useRef<HTMLDivElement>(null);
-  const draftSequence = useRef(0);
-
+  const draftSeq = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<{ key: number; preset: AutomationPreset | null } | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [search, setSearch] = useState<string | undefined>(undefined);
   const [detailDirty, setDetailDirty] = useState(false);
@@ -110,93 +103,75 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
   const [openLatestRun, setOpenLatestRun] = useState(false);
   const [detailAxis, setDetailAxis] = useState<"x" | "y">("y");
   const [detailDirection, setDetailDirection] = useState(1);
+  const [deleteTarget, setDeleteTarget] = useState<Automation | null>(null);
+  const { busy: deleting, run: runDelete } = useMutationState();
 
-  const automations = allAutomations;
   const selected = useMemo(
-    () => automations?.find((automation) => automation.task_id === selectedId) ?? null,
+    () => automations?.find((a) => a.task_id === selectedId) ?? null,
     [automations, selectedId]
   );
   const emptyState = useMemo(
-    () =>
-      automations !== null &&
-      automations !== undefined &&
-      groupAutomations(automations).user.length === 0,
+    () => automations != null && groupAutomations(automations).user.length === 0,
     [automations]
   );
-  const selectedSeed: DetailSeed | null = selected
-    ? { kind: "existing", automation: selected }
-    : null;
-  const seed: DetailSeed | null = draft ? { kind: "draft", preset: draft.preset } : selectedSeed;
-  const selectedKey = selected ? selected.task_id : "home";
-  const detailKey = draft ? `draft-${draft.key}` : selectedKey;
+  let seed: DetailSeed | null = null;
+  if (draft) seed = { kind: "draft", preset: draft.preset };
+  else if (selected) seed = { kind: "existing", automation: selected };
+
   const executeIntent = useCallback(
     (intent: Intent) => {
       setPendingIntent(null);
       setRunPeek(null);
-
       if (intent.kind === "back") return;
       setDetailDirty(false);
-      if (intent.kind === "close") {
-        void goBack();
-        return;
+      switch (intent.kind) {
+        case "close":
+          void goBack();
+          return;
+        case "leave":
+          intent.resume();
+          return;
+        case "channel":
+          void switchSession(intent.sessionId);
+          return;
+        case "discard-draft":
+          setDetailAxis("y");
+          setDetailDirection(1);
+          setDraft(null);
+          return;
+        case "overview":
+          setDetailAxis("y");
+          setDetailDirection(-1);
+          setDraft(null);
+          setSelectedId(null);
+          return;
+        case "select": {
+          const curIdx = automations?.findIndex((a) => a.task_id === selectedId) ?? -1;
+          const nextIdx = automations?.findIndex((a) => a.task_id === intent.taskId) ?? -1;
+          setDetailAxis("y");
+          setDetailDirection(curIdx >= 0 && nextIdx < curIdx ? -1 : 1);
+          setDraft(null);
+          setSelectedId(intent.taskId);
+          return;
+        }
+        case "new":
+          draftSeq.current += 1;
+          setDetailAxis("x");
+          setDetailDirection(1);
+          setDraft({ key: draftSeq.current, preset: intent.preset });
       }
-      if (intent.kind === "leave") {
-        intent.resume();
-        return;
-      }
-      if (intent.kind === "channel") {
-        void switchSession(intent.sessionId);
-        return;
-      }
-      if (intent.kind === "discard-draft") {
-        setDetailAxis("y");
-        setDetailDirection(1);
-        setDraft(null);
-        return;
-      }
-      if (intent.kind === "overview") {
-        setDetailAxis("y");
-        setDetailDirection(-1);
-        setDraft(null);
-        setSelectedId(null);
-        return;
-      }
-      if (intent.kind === "select") {
-        const currentIndex =
-          automations?.findIndex((automation) => automation.task_id === selectedId) ?? -1;
-        const nextIndex =
-          automations?.findIndex((automation) => automation.task_id === intent.taskId) ?? -1;
-        setDetailAxis("y");
-        setDetailDirection(currentIndex >= 0 && nextIndex < currentIndex ? -1 : 1);
-        setDraft(null);
-        setSelectedId(intent.taskId);
-        return;
-      }
-
-      draftSequence.current += 1;
-      setDetailAxis("x");
-      setDetailDirection(1);
-      setDraft({ key: draftSequence.current, preset: intent.preset });
     },
     [automations, selectedId]
   );
 
   const requestIntent = useCallback(
     (intent: Intent) => {
-      if (intent.kind === "back") {
-        executeIntent(intent);
-        return;
-      }
-      if (detailDirty) {
-        setPendingIntent(intent);
-        return;
-      }
-      executeIntent(intent);
+      if (intent.kind !== "back" && detailDirty) setPendingIntent(intent);
+      else executeIntent(intent);
     },
     [detailDirty, executeIntent]
   );
 
-  const setPanelCurrent = useStore((state) => state.setPanelCurrent);
   useMirror(
     selectedId,
     (id) => {
@@ -204,7 +179,6 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
     },
     { restartOn: [draft, setPanelCurrent] }
   );
-
   useSubscription(() => {
     setNavigationGuard((resume) => {
       if (!detailDirtyRef.current) return true;
@@ -213,14 +187,31 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
     });
     return () => setNavigationGuard(null);
   }, [detailDirtyRef]);
+  useOnMount(() => {
+    void fetchAutomations();
+  });
+  useSubscription(() => () => setNewAutomationRequested(false), [setNewAutomationRequested]);
 
-  const runRailAutomation = useCallback(async (automation: Automation) => {
-    try {
-      await runAutomation(automation.task_id);
-    } catch (error) {
-      reportAutomationActionFailure("run", automation, error);
-    }
-  }, []);
+  useAfterLayout(() => {
+    if (!target || !automations?.some((a) => a.task_id === target.id)) return;
+    setDraft(null);
+    setDetailAxis("y");
+    setDetailDirection(1);
+    setSelectedId(target.id);
+    setOpenLatestRun(target.run === "latest");
+    clearPanelTarget("automations");
+  }, [automations, clearPanelTarget, target]);
+
+  const runRailAction = useCallback(
+    async (action: string, automation: Automation, fn: () => Promise<unknown>) => {
+      try {
+        await fn();
+      } catch (error) {
+        reportActionError(action, automation, error);
+      }
+    },
+    []
+  );
 
   const runWithEvent = useCallback(async (run: AutomationRun) => {
     try {
@@ -241,125 +232,94 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
         return;
       }
     }
-    const runs = await listAutomationRunsApi(run.task_id, RUNS_READ).catch(() => null);
+    const runs = await listAutomationRunsApi(run.task_id, 50).catch(() => null);
     if (runs !== null) setLatestRuns(runs);
   }, []);
 
   const openRunById = useCallback(
     async (taskId: string, runId: number) => {
-      const known = latestRuns?.find((run) => run.id === runId);
       const run =
-        known ??
-        (await listAutomationRunsApi(taskId, RUNS_READ).catch(() => [])).find(
-          (candidate) => candidate.id === runId
-        );
-      if (run === undefined) return;
+        latestRuns?.find((r) => r.id === runId) ??
+        (await listAutomationRunsApi(taskId, 50).catch(() => [])).find((r) => r.id === runId);
+      if (!run) return;
       const chatId = runChatSessionId(run);
-      if (chatId !== null) {
-        requestIntent({ kind: "channel", sessionId: chatId });
-        return;
-      }
-      const stamp = runStampParts(run.started_at);
-      setRunPeek({ run, runTitle: `${stamp.day} ${stamp.time}`.trim() });
+      if (chatId !== null) requestIntent({ kind: "channel", sessionId: chatId });
+      else setRunPeek({ run, runTitle: runTitleOf(run.started_at) });
     },
     [latestRuns, requestIntent]
   );
 
-  const duplicateRailAutomation = useCallback(
-    async (automation: Automation) => {
-      try {
-        const duplicate = await duplicateAutomation(automation);
-        requestIntent({ kind: "select", taskId: duplicate.task_id });
-      } catch (error) {
-        reportAutomationActionFailure("duplicate", automation, error);
-      }
-    },
-    [requestIntent]
+  const duplicateRail = useCallback(
+    (a: Automation) =>
+      void runRailAction("duplicate", a, async () => {
+        const copy = await duplicateAutomation(a);
+        requestIntent({ kind: "select", taskId: copy.task_id });
+      }),
+    [requestIntent, runRailAction]
   );
 
-  const toggleRailAutomation = useCallback(async (automation: Automation) => {
-    try {
-      await toggleAutomation(automation.task_id);
-    } catch (error) {
-      reportAutomationActionFailure(automation.enabled ? "pause" : "resume", automation, error);
-    }
-  }, []);
-
-  const stopRailAutomation = useCallback(async (automation: Automation) => {
-    const sessionId = automationChatId(automation);
-    try {
-      await cancelRun(null, sessionId);
-    } catch (error) {
-      reportAutomationActionFailure("stop", automation, error);
-    }
-  }, []);
-
-  const [deleteTarget, setDeleteTarget] = useState<Automation | null>(null);
-  const { busy: deleting, run: runDelete } = useMutationState();
-  const deleteRailAutomation = async (automation: Automation) => {
-    await runDelete(
-      async () => {
-        await deleteAutomation(automation.task_id);
-        setDeleteTarget(null);
-        if (selectedId === automation.task_id) {
+  let paneContent: ReactNode = null;
+  if (seed) {
+    paneContent = (
+      <AutomationDetail
+        seed={seed}
+        onClose={() => requestIntent({ kind: "close" })}
+        onCreated={(created) => {
+          setDraft(null);
+          setSelectedId(created.task_id);
+          setDetailDirty(false);
+        }}
+        onDiscardDraft={() => requestIntent({ kind: "discard-draft" })}
+        onDeleted={() => {
           setSelectedId(null);
           setDetailDirty(false);
-        }
-      },
-      { onError: (_message, error) => reportAutomationActionFailure("delete", automation, error) }
+        }}
+        onDirtyChange={setDetailDirty}
+        onOpenChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
+        onOpenRunChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
+        onDuplicate={seed.kind === "existing" ? () => duplicateRail(seed.automation) : undefined}
+        onOpenRun={(run, runTitle) => setRunPeek({ run, runTitle })}
+        onRunsRead={setLatestRuns}
+        onOpenTrigger={() => setRunPeek(null)}
+        openLatestRun={openLatestRun}
+        onLatestRunConsumed={() => setOpenLatestRun(false)}
+      />
     );
-  };
-
-  useOnMount(() => {
-    void fetchAutomations();
-  });
-
-  const newAutomationRequested = useViewStore((state) => state.newAutomationRequested);
-  const setNewAutomationRequested = useViewStore((state) => state.setNewAutomationRequested);
-  useSubscription(() => () => setNewAutomationRequested(false), [setNewAutomationRequested]);
-
-  useAfterLayout(() => {
-    if (!target || !automations?.some((automation) => automation.task_id === target.id)) return;
-    setDraft(null);
-    setDetailAxis("y");
-    setDetailDirection(1);
-    setSelectedId(target.id);
-    setOpenLatestRun(target.run === "latest");
-    clearPanelTarget("automations");
-  }, [automations, clearPanelTarget, target]);
-
-  const homePane = automations ? (
-    <AutomationsHome
-      automations={automations}
-      onSelect={(taskId) => requestIntent({ kind: "select", taskId })}
-      onOpenLatestRun={(taskId) => {
-        setOpenLatestRun(true);
-        requestIntent({ kind: "select", taskId });
-      }}
-      onOpenChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
-      onRunNow={(automation) => void runRailAutomation(automation)}
-      onToggle={(automation) => void toggleRailAutomation(automation)}
-      onNew={(preset) => requestIntent({ kind: "new", preset })}
-      onBrowseTemplates={() => setNewOpen(true)}
-    />
-  ) : null;
-  const idlePane = emptyState ? (
-    <EmptyMessage
-      kind="automation"
-      illustration={<TimeSchedule size={ICON.HERO} aria-hidden="true" />}
-      title="No automations yet"
-      actions={
-        <>
-          <Button onClick={() => setNewOpen(true)}>Browse templates</Button>
-          <Button variant="quiet" onClick={() => requestIntent({ kind: "new", preset: null })}>
-            Start from scratch
-          </Button>
-        </>
-      }
-    />
-  ) : (
-    homePane
-  );
+  } else if (emptyState) {
+    paneContent = (
+      <EmptyMessage
+        kind="automation"
+        illustration={<TimeSchedule size={ICON.HERO} aria-hidden="true" />}
+        title="No automations yet"
+        actions={
+          <>
+            <Button onClick={() => setNewOpen(true)}>Browse templates</Button>
+            <Button variant="quiet" onClick={() => requestIntent({ kind: "new", preset: null })}>
+              Start from scratch
+            </Button>
+          </>
+        }
+      />
+    );
+  } else if (automations) {
+    paneContent = (
+      <AutomationsHome
+        automations={automations}
+        onSelect={(taskId) => requestIntent({ kind: "select", taskId })}
+        onOpenLatestRun={(taskId) => {
+          setOpenLatestRun(true);
+          requestIntent({ kind: "select", taskId });
+        }}
+        onOpenChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
+        onRunNow={(a) => void runRailAction("run", a, () => runAutomation(a.task_id))}
+        onToggle={(a) =>
+          void runRailAction(a.enabled ? "pause" : "resume", a, () => toggleAutomation(a.task_id))
+        }
+        onNew={(preset) => requestIntent({ kind: "new", preset })}
+        onBrowseTemplates={() => setNewOpen(true)}
+      />
+    );
+  }
 
   return (
     <ViewFill as="section" place="pane" label="Automations">
@@ -379,10 +339,16 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
               selectedId={draft ? null : selectedId}
               search={search}
               onSelect={(taskId) => requestIntent({ kind: "select", taskId })}
-              onRunNow={(automation) => void runRailAutomation(automation)}
-              onDuplicate={(automation) => void duplicateRailAutomation(automation)}
-              onToggle={(automation) => void toggleRailAutomation(automation)}
-              onStop={(automation) => void stopRailAutomation(automation)}
+              onRunNow={(a) => void runRailAction("run", a, () => runAutomation(a.task_id))}
+              onDuplicate={duplicateRail}
+              onToggle={(a) =>
+                void runRailAction(a.enabled ? "pause" : "resume", a, () =>
+                  toggleAutomation(a.task_id)
+                )
+              }
+              onStop={(a) =>
+                void runRailAction("stop", a, () => cancelRun(null, automationChatId(a)))
+              }
               onOpenChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
               onDelete={setDeleteTarget}
             />
@@ -401,38 +367,13 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
             Automations
           </Button>
         </div>
-        <TabPanels value={detailKey} direction={detailDirection} axis={detailAxis} size="fill">
-          {seed ? (
-            <AutomationDetail
-              seed={seed}
-              onClose={() => requestIntent({ kind: "close" })}
-              onCreated={(created) => {
-                setDraft(null);
-                setSelectedId(created.task_id);
-                setDetailDirty(false);
-              }}
-              onDiscardDraft={() => requestIntent({ kind: "discard-draft" })}
-              onDeleted={() => {
-                setSelectedId(null);
-                setDetailDirty(false);
-              }}
-              onDirtyChange={setDetailDirty}
-              onOpenChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
-              onOpenRunChannel={(sessionId) => requestIntent({ kind: "channel", sessionId })}
-              onDuplicate={
-                seed.kind === "existing"
-                  ? () => void duplicateRailAutomation(seed.automation)
-                  : undefined
-              }
-              onOpenRun={(run, runTitle) => setRunPeek({ run, runTitle })}
-              onRunsRead={setLatestRuns}
-              onOpenTrigger={() => setRunPeek(null)}
-              openLatestRun={openLatestRun}
-              onLatestRunConsumed={() => setOpenLatestRun(false)}
-            />
-          ) : (
-            idlePane
-          )}
+        <TabPanels
+          value={draft ? `draft-${draft.key}` : (selected?.task_id ?? "home")}
+          direction={detailDirection}
+          axis={detailAxis}
+          size="fill"
+        >
+          {paneContent}
         </TabPanels>
       </ViewFill>
 
@@ -461,7 +402,19 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
         mutable
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => {
-          if (deleteTarget) void deleteRailAutomation(deleteTarget);
+          if (!deleteTarget) return;
+          const targetAuto = deleteTarget;
+          void runDelete(
+            async () => {
+              await deleteAutomation(targetAuto.task_id);
+              setDeleteTarget(null);
+              if (selectedId === targetAuto.task_id) {
+                setSelectedId(null);
+                setDetailDirty(false);
+              }
+            },
+            { onError: (_m, error) => reportActionError("delete", targetAuto, error) }
+          );
         }}
       />
 

@@ -1,5 +1,5 @@
-import { nameText } from "@arden-hq/protocol/sessions";
-import { sessionById } from "@/stores/session-sets";
+import { modelIdOf, nameText, spaceIdOf } from "@arden-hq/protocol/sessions";
+import { sessionById, sessionByRef } from "@/stores/session-sets";
 import { BareButton, Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
 import { Fact, FactList, FactValue } from "@/components/ui/FactList";
@@ -58,10 +58,6 @@ import { ICON } from "@/lib/theme/icons";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { countOf } from "@arden-hq/std/count";
 import {
-  useDestinationEntries,
-  useModelEntries
-} from "@/features/chat/automation/automationApprovalEntries";
-import {
   AUTOMATION_ACTIVITY_TRIGGERS,
   AUTOMATION_EVENTS,
   decodeTimeTrigger,
@@ -77,9 +73,14 @@ import {
   type Schedule
 } from "@/domain/automation/triggerSchedule";
 import { MenuHeading } from "@/components/ui/MenuItem";
-import { DestinationName, ModelName } from "@/features/chat/automation/AutomationCardNames";
+import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
+import { pickModelName } from "@/components/domain/modelPickerOptions";
+import { isMentionableChat } from "@/domain/chat/sessionPresentation";
 
 type Dismiss = (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
+
+const ROWS = Object.keys(AUTOMATION_CARD_ROWS) as ReadonlyArray<AutomationCardRow>;
+const OFFERED_CHATS = 4;
 
 export function AutomationApprovalCard({
   approval,
@@ -88,10 +89,7 @@ export function AutomationApprovalCard({
   onDismissWith
 }: {
   approval: ApprovalState;
-  automation: {
-    readonly fields: ReadonlyArray<string>;
-    readonly requested: CallArguments;
-  };
+  automation: { readonly fields: ReadonlyArray<string>; readonly requested: CallArguments };
   live: boolean;
   onDismissWith: Dismiss;
 }): React.JSX.Element {
@@ -102,18 +100,22 @@ export function AutomationApprovalCard({
     return saved === undefined ? requested : { ...requested, ...saved };
   });
   const [instructionsOpen, setInstructionsOpen] = useState(false);
-  const chatName = useStore((state) => {
-    const id = approval.sessionId ?? state.currentSessionId;
-    const named = sessionById(state.sessions, id);
-    return named === undefined ? null : nameText(named.name);
-  });
+  const sessions = useStore((state) => state.sessions);
+  const spaces = useStore((state) => state.spaces.recordsById);
+  const currentSessionId = useStore((state) => state.currentSessionId);
+  const catalog = serverModelsRemote.useValue();
+  const config = serverConfigRemote.useValue();
+  const ownerSession = sessionById(sessions, approval.sessionId ?? currentSessionId);
+  const chatName = ownerSession === undefined ? null : nameText(ownerSession.name);
   const tab = live ? 0 : -1;
   const now = useTimeTicker(60_000);
 
   const setCurrent = (next: CallArguments) => {
     setCurrentState(next);
-    const edited = ROWS.some((row) => rowEdited(row, requested, next));
-    setApprovalEditsDraft(toolId, edited ? editablePatch(fields, next) : undefined);
+    setApprovalEditsDraft(
+      toolId,
+      ROWS.some((row) => rowEdited(row, requested, next)) ? editablePatch(fields, next) : undefined
+    );
   };
   const edited = (row: AutomationCardRow) => rowEdited(row, requested, current);
   const changes = ROWS.filter(edited).length;
@@ -131,25 +133,85 @@ export function AutomationApprovalCard({
   const name = typeof current["name"] === "string" ? current["name"] : "";
   const prompt = typeof current["prompt"] === "string" ? current["prompt"] : "";
   const destination = destinationOf(current);
+  const requestedDestination = destinationOf(requested);
   const lead = eventLead(current);
   const triggers = cardTriggers(current);
   const firstRun = cardFirstRun(current, { afterMs: now, zone: DateTime.zoneMakeLocal() });
   const history = current["history"] === "chat" ? "reads the chat" : "starts fresh each run";
   const model = typeof current["model"] === "string" ? current["model"] : null;
+  const requestedModel = typeof requested["model"] === "string" ? requested["model"] : null;
 
-  const destinationEntries = useDestinationEntries({
-    current: destination,
-    requested: destinationOf(requested),
-    chatName,
-    sessionId: approval.sessionId ?? undefined,
-    onPick: (next) => setCurrent(withDestination(current, next))
-  });
-  const modelEntries = useModelEntries({
-    current: model,
-    requested: typeof requested["model"] === "string" ? requested["model"] : null,
-    sessionId: approval.sessionId ?? undefined,
-    onPick: (next) => setCurrent(withModel(current, next))
-  });
+  const here = approval.sessionId ?? null;
+  const others = sessions
+    .filter((s) => s.session_id !== here && isMentionableChat(s))
+    .slice(0, OFFERED_CHATS);
+  const destRows = [
+    ...(requestedDestination.kind === "chat" &&
+    !others.some((s) => s.public_ref === requestedDestination.ref)
+      ? [{ ref: requestedDestination.ref, name: requestedDestination.ref, space: undefined }]
+      : []),
+    ...others.map((s) => {
+      const sid = spaceIdOf(s.space);
+      return {
+        ref: s.public_ref ?? "",
+        name: nameText(s.name) ?? "Untitled chat",
+        space: sid === null ? undefined : spaces[sid]?.name
+      };
+    })
+  ];
+  const destinationEntries: MenuEntry[] = [
+    { id: "dest-head", type: "heading", label: "Where each run’s report goes" },
+    {
+      id: "current",
+      label: chatName ? `This chat, ${chatName}` : "This chat",
+      hint: "Reports here; shares this chat’s action mode",
+      checked: destination.kind === "current",
+      run: () => setCurrent(withDestination(current, { kind: "current" }))
+    },
+    {
+      id: "own",
+      label: "Its own chat",
+      hint: "A chat of its own under Automations",
+      checked: destination.kind === "own",
+      run: () => setCurrent(withDestination(current, { kind: "own" }))
+    },
+    ...destRows.map((row) => ({
+      id: `chat:${row.ref}`,
+      label: row.name,
+      suffix: row.space,
+      hint: "Reports there; shares that chat’s action mode",
+      checked: destination.kind === "chat" && destination.ref === row.ref,
+      run: () => setCurrent(withDestination(current, { kind: "chat", ref: row.ref }))
+    }))
+  ];
+
+  const background = config?.models.roles.background.modelId ?? null;
+  const thisChat =
+    (ownerSession === undefined ? null : modelIdOf(ownerSession.chat_model)) ??
+    config?.models.chat.modelId ??
+    null;
+  const modelChoices = [...new Set([thisChat, requestedModel].filter((m) => m !== null))];
+  const backgroundLabel = background
+    ? `${pickModelName(background, catalog)}, Background`
+    : "Background model";
+  const modelEntries: MenuEntry[] = [
+    { id: "model-head", type: "heading", label: "Model for its runs" },
+    {
+      id: "background",
+      label: backgroundLabel,
+      hint: "The Background role’s model",
+      checked: model === null,
+      run: () => setCurrent(withModel(current, null))
+    },
+    ...modelChoices.map((choice) => ({
+      id: choice,
+      label: pickModelName(choice, catalog),
+      hint: choice === thisChat ? "This chat’s model" : "The model Arden proposed",
+      checked: model === choice,
+      run: () => setCurrent(withModel(current, choice))
+    }))
+  ];
+
   const whenEntries: MenuEntry[] = [];
   if (lead !== undefined) {
     whenEntries.push(
@@ -175,6 +237,20 @@ export function AutomationApprovalCard({
       )
     });
   }
+
+  let destLabel: string;
+  if (destination.kind === "current") destLabel = `This chat${chatName ? `, ${chatName}` : ""}`;
+  else if (destination.kind === "own") destLabel = "Its own chat";
+  else {
+    const target = sessionByRef(sessions, destination.ref);
+    destLabel = (target === undefined ? null : nameText(target.name)) ?? destination.ref;
+  }
+
+  let modelValue: ReactNode;
+  if (model === null && field("Model")?.startsWith("The chat") === true)
+    modelValue = field("Model");
+  else if (model !== null) modelValue = pickModelName(model, catalog);
+  else modelValue = backgroundLabel;
 
   return (
     <ApprovalFrame
@@ -207,7 +283,6 @@ export function AutomationApprovalCard({
                 {field("About")}
               </p>
             )}
-
             <ApprovalFacts>
               <FactList kind="chips">
                 <FactRow
@@ -235,7 +310,7 @@ export function AutomationApprovalCard({
                   tab={tab}
                   value={
                     <>
-                      <DestinationName destination={destination} chatName={chatName} />
+                      {destLabel}
                       <span className="text-muted ml-1.5">{history}</span>
                     </>
                   }
@@ -273,19 +348,12 @@ export function AutomationApprovalCard({
                   edited={edited("model")}
                   onReset={() => reset("model")}
                   tab={tab}
-                  value={
-                    model === null && field("Model")?.startsWith("The chat") === true ? (
-                      field("Model")
-                    ) : (
-                      <ModelName model={model} />
-                    )
-                  }
+                  value={modelValue}
                   menuLabel="Model for its runs"
                   entries={modelEntries}
                 />
               </FactList>
             </ApprovalFacts>
-
             <Disclosure
               label={instructionsOpen ? "Instructions" : "Full instructions"}
               meta={countOf(prompt.length, "character")}
@@ -329,8 +397,6 @@ export function AutomationApprovalCard({
     </ApprovalFrame>
   );
 }
-
-const ROWS = Object.keys(AUTOMATION_CARD_ROWS) as ReadonlyArray<AutomationCardRow>;
 
 function FactRow({
   label,
@@ -427,19 +493,19 @@ function modeValue(
   stated: string | undefined
 ): ReactNode {
   if (destination.kind === "own") return approvalModeOf(currentMode(current)).label;
-  const unmoved = JSON.stringify(destinationOf(requested)) === JSON.stringify(destination);
-  if (unmoved && stated !== undefined) return <MutedTail text={stated} />;
+  if (
+    JSON.stringify(destinationOf(requested)) === JSON.stringify(destination) &&
+    stated !== undefined
+  ) {
+    const [head, ...rest] = stated.split(/ · |, /);
+    return (
+      <>
+        {head}
+        {rest.length > 0 && <span className="text-muted ml-1.5">{rest.join(", ")}</span>}
+      </>
+    );
+  }
   return destination.kind === "current" ? "Same as this chat" : "Same as that chat";
-}
-
-function MutedTail({ text }: { text: string }): React.JSX.Element {
-  const [head, ...rest] = text.split(/ · |, /);
-  return (
-    <>
-      {head}
-      {rest.length > 0 && <span className="text-muted ml-1.5">{rest.join(", ")}</span>}
-    </>
-  );
 }
 
 function whenValue(
@@ -449,9 +515,7 @@ function whenValue(
 ): ReactNode {
   if (lead !== undefined) return <b>{eventLeadWords(lead)}</b>;
   if (triggers === undefined) return stated;
-  return (
-    <b>{triggers.map((trigger) => scheduleLabel(scheduleFromTrigger(trigger))).join(" or ")}</b>
-  );
+  return <b>{triggers.map((t) => scheduleLabel(scheduleFromTrigger(t))).join(" or ")}</b>;
 }
 
 function triggerName(row: Schedule): string {
@@ -481,7 +545,12 @@ function WhenEditor({
     setRows(nextRows);
     if (!nextRows.every(scheduleValid)) return;
     const nextTriggers = nextRows.map(triggerSpecFromSchedule);
-    if (nextTriggers.every(keptByServer)) onChange(nextTriggers);
+    if (
+      nextTriggers.every(
+        (trigger) => trigger.type !== "time" || decodeTimeTrigger(trigger.schedule) !== undefined
+      )
+    )
+      onChange(nextTriggers);
   };
   return (
     <div className="w-80 grid gap-2">
@@ -495,8 +564,4 @@ function WhenEditor({
       ))}
     </div>
   );
-}
-
-function keptByServer(trigger: AutomationTriggerSpec): boolean {
-  return trigger.type !== "time" || decodeTimeTrigger(trigger.schedule) !== undefined;
 }

@@ -1,26 +1,24 @@
-import { SettingsRows } from "@/components/layout/SettingsRows";
 import {
   DEFAULT_INTELLIGENCE_SETTINGS,
   type IntelligenceSettings
 } from "@arden-hq/protocol/settings";
-
+import { restoreModelScope } from "@/actions/server";
 import {
   getIntelligenceSettingsApi,
   updateIntelligenceSettingsApi
 } from "@/api/intelligenceSettings";
-import { Slider, SliderSkeleton } from "@/components/ui/Slider";
-import { RestoreDefaults } from "@/features/settings/components/RestoreDefaults";
-import { ModelDefaults } from "@/features/settings/components/ModelsTab";
-import { ModelSourceSections } from "@/features/settings/components/models/ModelSourceSections";
 import { Section } from "@/components/layout/Layout";
+import { SettingsRows } from "@/components/layout/SettingsRows";
+import { ModelDefaults } from "@/features/settings/components/ModelsTab";
+import { ModelSourceSections } from "@/features/settings/components/models/SearchModelSection";
 import {
+  RestoreDefaults,
   SettingsError,
   SettingsPageAction,
-  SettingsSettingRow
+  SettingsSliderRow
 } from "@/features/settings/components/SettingsPage";
-import { restoreModelScope } from "@/actions/server";
-import { serverConfigRemote } from "@/stores/server-lists";
 import { useAutosave } from "@/features/settings/lib/useAutosave";
+import { serverConfigRemote } from "@/stores/server-lists";
 
 const ADVANCED_KEYS = [
   "maxAgentDepth",
@@ -39,6 +37,7 @@ export function AdvancedTab(): React.JSX.Element {
     load: getIntelligenceSettingsApi,
     save: updateIntelligenceSettingsApi
   });
+
   if (settings.status.kind === "unavailable") {
     return (
       <SettingsError
@@ -48,9 +47,8 @@ export function AdvancedTab(): React.JSX.Element {
       />
     );
   }
+
   const draft = settings.draft;
-  const levels = draft === null ? null : Math.min(2, Math.max(0, draft.maxAgentDepth - 1));
-  const loading = <SliderSkeleton />;
 
   return (
     <>
@@ -76,116 +74,64 @@ export function AdvancedTab(): React.JSX.Element {
       )}
       <Section label="Sub-agents">
         <SettingsRows>
-          <SettingsSettingRow
+          <SettingsSliderRow
             title="Depth"
-            control={
-              levels === null ? (
-                <SliderSkeleton />
-              ) : (
-                <Slider
-                  label="Sub-agents"
-                  value={levels}
-                  stops={SUB_AGENT_STOPS}
-                  onChange={(next) => settings.edit({ maxAgentDepth: next + 1 })}
-                />
-              )
-            }
+            label="Sub-agents"
+            value={draft === null ? null : Math.min(2, Math.max(0, draft.maxAgentDepth - 1))}
+            stops={SUB_AGENT_STOPS}
+            onChange={(next) => settings.edit({ maxAgentDepth: next + 1 })}
           />
-          <SettingsSettingRow
+          <SettingsSliderRow
             title="Per chat"
-            control={
-              draft === null ? (
-                <SliderSkeleton />
-              ) : (
-                <Slider
-                  label="Sub-agents per chat"
-                  value={draft.maxConcurrentAgents}
-                  min={1}
-                  max={10}
-                  unit="count"
-                  onChange={(maxConcurrentAgents) => settings.edit({ maxConcurrentAgents })}
-                />
-              )
-            }
+            label="Sub-agents per chat"
+            value={draft?.maxConcurrentAgents ?? null}
+            min={1}
+            max={10}
+            unit="count"
+            onChange={(maxConcurrentAgents) => settings.edit({ maxConcurrentAgents })}
           />
         </SettingsRows>
       </Section>
       <Section label="Background work">
         <SettingsRows>
-          <SettingsSettingRow
+          <SettingsSliderRow
             title="Background jobs at once"
-            control={
-              draft === null ? (
-                <SliderSkeleton />
-              ) : (
-                <Slider
-                  label="Background jobs at once"
-                  value={draft.maxConcurrentWorkers}
-                  min={1}
-                  max={32}
-                  unit="count"
-                  onChange={(maxConcurrentWorkers) => settings.edit({ maxConcurrentWorkers })}
-                />
-              )
-            }
+            value={draft?.maxConcurrentWorkers ?? null}
+            min={1}
+            max={32}
+            unit="count"
+            onChange={(maxConcurrentWorkers) => settings.edit({ maxConcurrentWorkers })}
           />
         </SettingsRows>
       </Section>
       <Section label="Summarizing long chats">
         <SettingsRows>
-          <SettingsSettingRow
+          <SettingsSliderRow
             title="Summarize when context is full"
-            control={
-              draft === null ? (
-                loading
-              ) : (
-                <Slider
-                  label="Summarize when context is full"
-                  value={toPercent(draft.compactionThreshold)}
-                  min={10}
-                  max={100}
-                  step={5}
-                  unit="percent"
-                  onChange={(percent) => settings.edit({ compactionThreshold: percent / 100 })}
-                />
-              )
-            }
+            value={draft === null ? null : toPercent(draft.compactionThreshold)}
+            min={10}
+            max={100}
+            step={5}
+            unit="percent"
+            onChange={(percent) => settings.edit({ compactionThreshold: percent / 100 })}
           />
-          <SettingsSettingRow
+          <SettingsSliderRow
             title="Keep newest messages as written"
-            control={
-              draft === null ? (
-                loading
-              ) : (
-                <Slider
-                  label="Keep newest messages as written"
-                  value={toPercent(draft.compactionKeepRatio)}
-                  min={5}
-                  max={100}
-                  step={5}
-                  unit="percent"
-                  onChange={(percent) => settings.edit({ compactionKeepRatio: percent / 100 })}
-                />
-              )
-            }
+            value={draft === null ? null : toPercent(draft.compactionKeepRatio)}
+            min={5}
+            max={100}
+            step={5}
+            unit="percent"
+            onChange={(percent) => settings.edit({ compactionKeepRatio: percent / 100 })}
           />
-          <SettingsSettingRow
+          <SettingsSliderRow
             title="Summary length"
-            control={
-              draft === null ? (
-                loading
-              ) : (
-                <Slider
-                  label="Summary length"
-                  value={draft.summaryMaxTokens}
-                  min={256}
-                  max={8_000}
-                  step={128}
-                  unit={{ spelled: "tokens", one: "token" }}
-                  onChange={(summaryMaxTokens) => settings.edit({ summaryMaxTokens })}
-                />
-              )
-            }
+            value={draft?.summaryMaxTokens ?? null}
+            min={256}
+            max={8_000}
+            step={128}
+            unit={{ spelled: "tokens", one: "token" }}
+            onChange={(summaryMaxTokens) => settings.edit({ summaryMaxTokens })}
           />
         </SettingsRows>
       </Section>

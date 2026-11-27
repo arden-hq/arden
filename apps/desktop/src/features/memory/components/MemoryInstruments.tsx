@@ -1,7 +1,6 @@
 import clsx from "clsx";
-import { shortcutCaps } from "@/lib/shell/shortcuts";
-import { Button } from "@/components/ui/Button";
-import { Tooltip } from "@/components/ui/Tooltip";
+import { useReducedMotionConfig } from "motion/react";
+import { useRef, type ReactNode } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -10,20 +9,19 @@ import {
   MoreHorizontal,
   SquarePen
 } from "@/components/icons";
-import { IconSwap } from "@/components/ui/IconSwap";
-import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
-import { type MemoryInspectorPane } from "@/features/memory/components/memoryInspectorPane";
-import type { MemoryArtifactDetail } from "@/features/memory/lib/notebookTypes";
-import { useRef, type ReactNode } from "react";
-import { useReducedMotionConfig } from "motion/react";
-import { TabIndicator } from "@/components/ui/TabIndicator";
-import { useSelectionIndicator } from "@/components/ui/useSelectionIndicator";
 import { CORNER } from "@/components/layout/corners";
+import { Button } from "@/components/ui/Button";
+import { IconSwap } from "@/components/ui/IconSwap";
+import { TabIndicator } from "@/components/ui/TabIndicator";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
+import { useSelectionIndicator } from "@/components/ui/useSelectionIndicator";
+import type { MemoryInspectorPane } from "@/features/memory/hooks/useMemoryInspector";
+import type { MemoryArtifactDetail } from "@/features/memory/lib/memoryModel";
+import { shortcutCaps } from "@/lib/shell/shortcuts";
 import { ICON } from "@/lib/theme/icons";
 
-export type MemoryPageContextMenuState = MenuAt & {
-  page: MemoryArtifactDetail;
-};
+export type MemoryPageContextMenuState = MenuAt & { page: MemoryArtifactDetail };
 
 export function MemoryInstruments({
   collapsed,
@@ -59,12 +57,25 @@ export function MemoryInstruments({
   openPageMenu: (menu: MemoryPageContextMenuState) => void;
 }): ReactNode {
   const itemsRef = useRef<HTMLDivElement>(null);
-  const reducedMotion = useReducedMotionConfig() ?? false;
   const { geometry, ready } = useSelectionIndicator({
     containerRef: itemsRef,
     value: inspectorOpen ? inspectorPane : undefined,
     kind: "instruments"
   });
+  const readOnly =
+    !editing && detail !== null && (!detail.editable || detail.editableContent == null);
+  const panes = [
+    {
+      id: "links" as const,
+      label: "Links",
+      ariaLabel: `Links, ${outgoingLinks}`,
+      title: "Links",
+      Icon: Link01,
+      count: outgoingLinks
+    },
+    { id: "activity" as const, label: "Activity", ariaLabel: "Activity", Icon: Clock }
+  ];
+
   return (
     <div
       className={clsx("ornament ready mw-instruments", collapsed && "collapsed")}
@@ -83,60 +94,33 @@ export function MemoryInstruments({
           variant="instruments"
           geometry={geometry}
           ready={ready}
-          reducedMotion={reducedMotion}
+          reducedMotion={useReducedMotionConfig() ?? false}
         />
-        <Button
-          variant="bare"
-          className={clsx(
-            "oinst mw-instrument",
-            inspectorOpen && inspectorPane === "links" && "on"
-          )}
-          disabled={reviewPending}
-          data-selection-value="links"
-          {...CORNER.fill}
-          title="Links"
-          aria-label={`Links, ${outgoingLinks}`}
-          aria-pressed={inspectorOpen && inspectorPane === "links"}
-          onClick={() => {
-            if (inspectorOpen && inspectorPane === "links") setInspectorVisibility(false);
-            else openInspectorPane("links");
-          }}
-        >
-          <Link01 className="mw-instrument-icon" size={ICON.SM} aria-hidden />
-          <span>Links</span>
-          <span className="oc mw-instrument-count">{outgoingLinks}</span>
-        </Button>
-        <Button
-          variant="bare"
-          className={clsx(
-            "oinst mw-instrument",
-            inspectorOpen && inspectorPane === "activity" && "on"
-          )}
-          disabled={reviewPending}
-          data-selection-value="activity"
-          {...CORNER.fill}
-          aria-label="Activity"
-          aria-pressed={inspectorOpen && inspectorPane === "activity"}
-          onClick={() => {
-            if (inspectorOpen && inspectorPane === "activity") setInspectorVisibility(false);
-            else openInspectorPane("activity");
-          }}
-        >
-          <Clock className="mw-instrument-icon" size={ICON.SM} aria-hidden />
-          <span>Activity</span>
-        </Button>
+        {panes.map(({ id, label, ariaLabel, title, Icon, count }) => {
+          const active = inspectorOpen && inspectorPane === id;
+          return (
+            <Button
+              key={id}
+              variant="bare"
+              className={clsx("oinst mw-instrument", active && "on")}
+              disabled={reviewPending}
+              data-selection-value={id}
+              {...CORNER.fill}
+              title={title}
+              aria-label={ariaLabel}
+              aria-pressed={active}
+              onClick={() => (active ? setInspectorVisibility(false) : openInspectorPane(id))}
+            >
+              <Icon className="mw-instrument-icon" size={ICON.SM} aria-hidden />
+              <span>{label}</span>
+              {count !== undefined && <span className="oc mw-instrument-count">{count}</span>}
+            </Button>
+          );
+        })}
         <span className="odiv mw-instrument-divider" aria-hidden />
         <Tooltip
-          label={
-            !editing && detail && (!detail.editable || detail.editableContent == null)
-              ? "Read-only page"
-              : "Edit source"
-          }
-          shortcut={
-            !editing && detail && (!detail.editable || detail.editableContent == null)
-              ? undefined
-              : shortcutCaps("editMemoryPage")
-          }
+          label={readOnly ? "Read-only page" : "Edit source"}
+          shortcut={readOnly ? undefined : shortcutCaps("editMemoryPage")}
         >
           <Button
             iconOnly
@@ -150,10 +134,7 @@ export function MemoryInstruments({
               pageMutationPending ||
               (!editing && (!detail?.editable || detail.editableContent == null))
             }
-            onClick={() => {
-              if (editing) closeEditor();
-              else beginEditing();
-            }}
+            onClick={editing ? closeEditor : beginEditing}
           >
             <SquarePen aria-hidden />
           </Button>

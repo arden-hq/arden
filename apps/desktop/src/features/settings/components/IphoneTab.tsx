@@ -1,41 +1,69 @@
-import { SettingsRows } from "@/components/layout/SettingsRows";
 import { useRef, useState } from "react";
-import { statusWord } from "@/domain/status/statusWord";
-import { useMutationState } from "@/hooks/useMutationState";
 import {
   getRelayStatusApi,
-  removeRelayDeviceApi,
   RELAY_PAIR_REQUEST,
   RELAY_PRESENCE,
   RELAY_SETTING,
+  removeRelayDeviceApi,
   updateRelaySettingsApi,
   type RelayStatus
 } from "@/api/relay";
+import { Section } from "@/components/layout/Layout";
+import { SettingsRows } from "@/components/layout/SettingsRows";
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
-import { SwitchControl } from "@/components/ui/SwitchControl";
-import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
+import { statusWord } from "@/domain/status/statusWord";
+import { PairIphoneDialog } from "@/features/settings/components/PairIphoneDialog";
+import {
+  SettingsDataRow,
+  SettingsError,
+  SettingsSettingRow,
+  SettingsSwitchRow
+} from "@/features/settings/components/SettingsPage";
+import { useMutationState } from "@/hooks/useMutationState";
 import { appBridge } from "@/lib/desktop/bridge";
 import { reportActionFailure } from "@/lib/format/actionFailure";
-import { showNotice } from "@/lib/toast/toast";
 import { formatRelativePastAgo } from "@/lib/format/format";
-import { PairIphoneDialog } from "./PairIphoneDialog";
-import { Section } from "@/components/layout/Layout";
-import { SettingsDataRow, SettingsError, SettingsSettingRow } from "./SettingsPage";
 import { useOnMount } from "@/lib/react/useOnMount";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
+import { showNotice } from "@/lib/toast/toast";
 
 const POLL_MS = 1_500;
+
+const connectionWord = (status: RelayStatus): string | null =>
+  statusWord(status.connection, {
+    connecting: "Connecting…",
+    idle: "Not connected",
+    off: "Not connected",
+    unavailable: "Not connected"
+  });
+
+const lastSeen = (device: RelayStatus["devices"][number]): string => {
+  if (device.presence.state === RELAY_PRESENCE.online) return "Online";
+  return device.presence.state === RELAY_PRESENCE.unseen
+    ? "Not seen yet"
+    : `Seen ${formatRelativePastAgo(device.presence.last_seen_at)}`;
+};
+
+const awakeLine = (status: RelayStatus | undefined): string => {
+  const runs = status?.keeping_awake ?? 0;
+  if (runs === 0) return "";
+  return runs === 1
+    ? "Keeping it awake while 1 run works"
+    : `Keeping it awake while ${runs} runs work`;
+};
 
 export function IphoneTab(): React.JSX.Element {
   const [status, setStatus] = useState<RelayStatus>();
   const [pairing, setPairing] = useState(false);
   const [pairKey, setPairKey] = useState(0);
+  const { busy, run } = useMutationState();
+  const denial = useRef({ inFlight: 0, epoch: 0 });
+
   const startPairing = () => {
     setPairKey((key) => key + 1);
     setPairing(true);
   };
-  const { busy, run } = useMutationState();
-  const denial = useRef({ inFlight: 0, epoch: 0 });
   const afterDenial = (settled: Promise<void>) => {
     const state = denial.current;
     state.inFlight += 1;
@@ -72,7 +100,9 @@ export function IphoneTab(): React.JSX.Element {
   return (
     <>
       <Section label="iPhone" meta={status === undefined ? undefined : connectionWord(status)}>
-        {!unavailable && (
+        {unavailable ? (
+          <SettingsError title="Not available" message="This Mac has no secure storage for keys." />
+        ) : (
           <SettingsRows>
             <SettingsSettingRow
               title="Pair an iPhone"
@@ -83,9 +113,6 @@ export function IphoneTab(): React.JSX.Element {
               }
             />
           </SettingsRows>
-        )}
-        {unavailable && (
-          <SettingsError title="Not available" message="This Mac has no secure storage for keys." />
         )}
       </Section>
 
@@ -131,25 +158,20 @@ export function IphoneTab(): React.JSX.Element {
 
       <Section label="This Mac">
         <SettingsRows>
-          <SettingsSettingRow
+          <SettingsSwitchRow
             title="Keep awake while Arden works"
             detail={awakeLine(status)}
-            control={
-              <SwitchControl
-                checked={status?.keep_awake ?? true}
-                disabled={status === undefined || busy}
-                onChange={(next) =>
-                  void act(
-                    () =>
-                      updateRelaySettingsApi({
-                        setting: RELAY_SETTING.keep_awake,
-                        keep_awake: next
-                      }),
-                    "change keep awake"
-                  )
-                }
-                aria-label="Keep awake while Arden works"
-              />
+            checked={status?.keep_awake ?? true}
+            disabled={status === undefined || busy}
+            onChange={(next) =>
+              void act(
+                () =>
+                  updateRelaySettingsApi({
+                    setting: RELAY_SETTING.keep_awake,
+                    keep_awake: next
+                  }),
+                "change keep awake"
+              )
             }
           />
           <OpenAtLoginRow />
@@ -174,44 +196,16 @@ function OpenAtLoginRow() {
     };
   });
   return (
-    <SettingsSettingRow
+    <SettingsSwitchRow
       title="Open Arden at login"
-      control={
-        <SwitchControl
-          checked={open ?? false}
-          disabled={open === undefined}
-          onChange={(next) => {
-            setOpen(next);
-            void appBridge()
-              .setOpenAtLogin(next)
-              .then(setOpen, () => setOpen(!next));
-          }}
-          aria-label="Open Arden at login"
-        />
-      }
+      checked={open ?? false}
+      disabled={open === undefined}
+      onChange={(next) => {
+        setOpen(next);
+        void appBridge()
+          .setOpenAtLogin(next)
+          .then(setOpen, () => setOpen(!next));
+      }}
     />
   );
 }
-
-const connectionWord = (status: RelayStatus): string | null =>
-  statusWord(status.connection, {
-    connecting: "Connecting…",
-    idle: "Not connected",
-    off: "Not connected",
-    unavailable: "Not connected"
-  });
-
-const lastSeen = (device: RelayStatus["devices"][number]): string => {
-  if (device.presence.state === RELAY_PRESENCE.online) return "Online";
-  return device.presence.state === RELAY_PRESENCE.unseen
-    ? "Not seen yet"
-    : `Seen ${formatRelativePastAgo(device.presence.last_seen_at)}`;
-};
-
-const awakeLine = (status: RelayStatus | undefined): string => {
-  const runs = status?.keeping_awake ?? 0;
-  if (runs === 0) return "";
-  return runs === 1
-    ? "Keeping it awake while 1 run works"
-    : `Keeping it awake while ${runs} runs work`;
-};

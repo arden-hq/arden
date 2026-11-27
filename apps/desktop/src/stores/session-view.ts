@@ -1,7 +1,8 @@
 import { pageAfter, pageBefore } from "@/api/chat";
 import type { HistoryPage } from "@/api/chat";
-import type { HistoryPhase } from "@/stores/domains";
 import { type RelativeSide } from "@/lib/relativeSide";
+
+type HistoryPhase = "idle" | "cached-preview";
 
 export interface SessionViewState {
   currentSessionId: string | null;

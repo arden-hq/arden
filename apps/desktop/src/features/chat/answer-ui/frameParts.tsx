@@ -1,41 +1,44 @@
-import { useMutationState } from "@/hooks/useMutationState";
-import { useAfterFrames } from "@/lib/react/useFrames";
 import { useMemo, useRef, useState } from "react";
-import { useIsStreaming, type ComponentRenderer } from "@openuidev/react-lang";
-import { AnimatePresence } from "motion/react";
 import { ChartSpec, DiagramSpec, type PartProps } from "@arden-hq/answer-ui";
 import type { VisualizationLibrary } from "@arden-hq/protocol";
-import { sendMessage } from "@/actions/send-message";
+import { cutText, foldSpace } from "@arden-hq/std/text";
+import { useIsStreaming, type ComponentRenderer } from "@openuidev/react-lang";
 import { Download } from "@/components/icons";
-import { HoverActions } from "@/components/ui/ExpandSheet";
 import { Button } from "@/components/ui/Button";
-import { VisualizationAction } from "@/features/chat/components/Visualization";
+import { HoverActions } from "@/components/ui/ExpandSheet";
+import { VisualizationActions } from "@/features/chat/components/Visualization";
 import {
-  useVisualizationFrame,
+  BRIDGE_METHOD,
   VISUALIZATION_FRAME_SRC,
-  BRIDGE_METHOD
+  useVisualizationFrame
 } from "@/features/chat/hooks/useVisualizationFrame";
 import {
+  VISUALIZATION_SANDBOX,
   buildSrcdoc,
   hostTheme,
+  loadVisualizationFontFaces,
+  loadVisualizationLibrarySources,
   snapshotThemeVars,
-  VISUALIZATION_SANDBOX,
   type VisualizationLibrarySources
 } from "@/features/chat/lib/srcdoc";
-import {
-  loadVisualizationFontFaces,
-  loadVisualizationLibrarySources
-} from "@/features/chat/lib/visualizationLibraries";
-import { useLatest } from "@/lib/react/useLatest";
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { linksBridge } from "@/lib/desktop/bridge";
+import { useMutationState } from "@/hooks/useMutationState";
 import { downloadText } from "@/lib/dom/sessionExport";
-import { cutText, foldSpace } from "@arden-hq/std/text";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useAfterFrames } from "@/lib/react/useFrames";
+import { useLatest } from "@/lib/react/useLatest";
 import { useMirror } from "@/lib/react/useMirror";
 
 type SpecKind = "chart" | "diagram";
-
 const NO_LIBRARIES: readonly VisualizationLibrary[] = [];
+const RESERVED_HEIGHT: Record<SpecKind, number> = { chart: 230, diagram: 120 };
+const SPEC_HOSTS: Record<SpecKind, string> = {
+  chart: '<div id="arden-spec" class="chart"></div>',
+  diagram: '<div id="arden-spec"></div>'
+};
+const AU_FRAME =
+  "surface-panel px-[var(--au-inset)] py-[var(--au-inset-block)] flex flex-col gap-2 min-w-0";
+const AU_FRAME_DOC =
+  'block w-full border-0 data-[placed]:transition-[height] data-[placed]:duration-[var(--motion-snap)] data-[placed]:ease-[var(--smooth-out)] [[data-reduce-motion="true"]_&]:transition-none';
 
 function useSrcdoc(html: string | undefined, libraries: readonly VisualizationLibrary[]): string {
   const [sources, setSources] = useState<
@@ -65,23 +68,11 @@ function useSrcdoc(html: string | undefined, libraries: readonly VisualizationLi
   }, [html, sources, wantsD3]);
 }
 
-const RESERVED_HEIGHT: Record<SpecKind, number> = { chart: 230, diagram: 120 };
-
 function usePlaced(measured: boolean, height: number | null): boolean {
   const [placed, setPlaced] = useState(false);
   useAfterFrames(() => setPlaced(true), placed || !measured ? null : 2, { restartOn: [height] });
   return placed;
 }
-
-const SPEC_HOSTS: Record<SpecKind, string> = {
-  chart: '<div id="arden-spec" class="chart"></div>',
-  diagram: '<div id="arden-spec"></div>'
-};
-
-const AU_FRAME =
-  "surface-panel px-[var(--au-inset)] py-[var(--au-inset-block)] flex flex-col gap-2 min-w-0";
-const AU_FRAME_DOC =
-  'block w-full border-0 data-[placed]:transition-[height] data-[placed]:duration-[var(--motion-snap)] data-[placed]:ease-[var(--smooth-out)] [[data-reduce-motion="true"]_&]:transition-none';
 
 function SpecFrame({
   kind,
@@ -125,14 +116,15 @@ function SpecFrame({
   );
   const placed = usePlaced(drawn, height);
   const problem = !streaming && !checked.success ? checked.error.issues[0] : undefined;
-  const waiting = !drawn && problem === undefined;
   return (
     <div
       className={AU_FRAME}
       data-surface-level="2"
       data-kind={kind}
       style={
-        waiting ? { minHeight: `calc(${RESERVED_HEIGHT[kind]}px + 2 * var(--space-3))` } : undefined
+        !drawn && problem === undefined
+          ? { minHeight: `calc(${RESERVED_HEIGHT[kind]}px + 2 * var(--space-3))` }
+          : undefined
       }
     >
       <iframe
@@ -154,6 +146,12 @@ function SpecFrame({
   );
 }
 
+function titleOf(spec: unknown, fallback: string): string {
+  const title =
+    typeof spec === "object" && spec !== null && "title" in spec ? spec.title : undefined;
+  return typeof title === "string" && title !== "" ? title : fallback;
+}
+
 export const ChartPart: ComponentRenderer<PartProps<"Chart">> = ({ props }) => (
   <SpecFrame kind="chart" title={titleOf(props.spec, "Chart")} spec={props.spec} />
 );
@@ -162,20 +160,11 @@ export const DiagramPart: ComponentRenderer<PartProps<"Diagram">> = ({ props }) 
   <SpecFrame kind="diagram" title={titleOf(props.spec, "Diagram")} spec={props.spec} />
 );
 
-function titleOf(spec: unknown, fallback: string): string {
-  const title =
-    typeof spec === "object" && spec !== null && "title" in spec ? spec.title : undefined;
-  return typeof title === "string" && title !== "" ? title : fallback;
-}
-
-const APP_MIN_HEIGHT = 80;
-const APP_MAX_HEIGHT = 1_600;
-
 export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
   const streaming = useIsStreaming();
   const srcdoc = useSrcdoc(streaming ? undefined : props.html, props.libraries ?? NO_LIBRARIES);
-  const [promptText, setPromptText] = useState<string | undefined>(undefined);
-  const [linkUrl, setLinkUrl] = useState<string | undefined>(undefined);
+  const [promptText, setPromptText] = useState<string | null>(null);
+  const [linkUrl, setLinkUrl] = useState<string | null>(null);
   const { error: failure, fail: setFailure } = useMutationState();
   const { frame, height, initialize } = useVisualizationFrame({
     srcdoc,
@@ -187,11 +176,12 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
   });
   const reserved =
     typeof props.height === "number" && Number.isFinite(props.height)
-      ? Math.min(Math.max(props.height, APP_MIN_HEIGHT), APP_MAX_HEIGHT)
+      ? Math.min(Math.max(props.height, 80), 1_600)
       : undefined;
-  const shownHeight =
-    srcdoc === "" || height === null ? (reserved ?? 0) : Math.min(height, APP_MAX_HEIGHT);
+  const shownHeight = srcdoc === "" || height === null ? (reserved ?? 0) : Math.min(height, 1_600);
   const placed = usePlaced(srcdoc !== "" && height !== null, height);
+  const exportName =
+    cutText(foldSpace(props.title.replace(/[/\\:*?"<>|]+/g, " ")), 80, { suffix: "" }) || "App";
   return (
     <div className={AU_FRAME} data-surface-level="2" data-reveal-scope data-kind="app">
       {srcdoc !== "" ? (
@@ -204,7 +194,7 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
             onClick={() =>
               downloadText({
                 content: srcdoc,
-                filename: `${fileName(props.title)}.html`,
+                filename: `${exportName}.html`,
                 mediaType: "text/html"
               })
             }
@@ -226,39 +216,12 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
       {failure !== null ? (
         <div className="[font:var(--type-meta)] text-muted">This app stopped: {failure}</div>
       ) : null}
-      <AnimatePresence initial={false}>
-        {promptText !== undefined && (
-          <VisualizationAction
-            key="prompt"
-            label="Send to chat:"
-            value={promptText}
-            confirmLabel="Send to chat"
-            onDismiss={() => setPromptText(undefined)}
-            onConfirm={() => {
-              void sendMessage(promptText, { sentFrom: "visualization" });
-              setPromptText(undefined);
-            }}
-          />
-        )}
-      </AnimatePresence>
-      <AnimatePresence initial={false}>
-        {linkUrl !== undefined && (
-          <VisualizationAction
-            key="link"
-            label="Open link:"
-            value={linkUrl}
-            confirmLabel="Open link"
-            onDismiss={() => setLinkUrl(undefined)}
-            onConfirm={() => {
-              void linksBridge().openExternal(linkUrl);
-              setLinkUrl(undefined);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      <VisualizationActions
+        promptText={promptText}
+        linkUrl={linkUrl}
+        onClearPrompt={() => setPromptText(null)}
+        onClearLink={() => setLinkUrl(null)}
+      />
     </div>
   );
 };
-
-const fileName = (title: string) =>
-  cutText(foldSpace(title.replace(/[/\\:*?"<>|]+/g, " ")), 80, { suffix: "" }) || "App";

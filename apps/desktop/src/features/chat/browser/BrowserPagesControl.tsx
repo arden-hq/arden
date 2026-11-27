@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { HeadTrigger, TriggerText } from "@/components/ui/HeadTrigger";
@@ -11,10 +11,9 @@ import {
 import { MenuList } from "@/components/ui/MenuList";
 import { SiteMark, SiteMarkStack } from "@/components/ui/SiteMark";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { agentUsesTab, type OpenPages } from "@/domain/browser/openPages";
+import { agentUsesTab, openPages, type OpenPages } from "@/domain/browser/openPages";
 import { useRunEngaged } from "@/hooks/useRunEngagement";
 import { closeBrowserPages, openBrowserOnNewTab, openBrowserPage } from "@/actions/browserPane";
-import { useOpenPages } from "./useOpenPages";
 import { useBrowserState } from "@/hooks/useBrowserState";
 import { siteHost } from "@/lib/browser/siteHost";
 import { useStore } from "@/stores/index";
@@ -26,15 +25,24 @@ export function BrowserPagesControl({
 }: {
   sessionId: string | null;
 }): React.JSX.Element | null {
-  const open = useOpenPages(sessionId);
-  const browserHasTabs = useBrowserState((state) => state.available && state.tabs.length > 0);
+  const browser = useBrowserState();
+  const engaged = useRunEngaged("browser");
+  const open = useMemo(
+    () => (browser.active_session_ref === sessionId ? openPages(browser.tabs, engaged) : undefined),
+    [browser, sessionId, engaged]
+  );
   const paneHidden = useStore((state) => state.browserPaneHidden);
   const hideBrowserPane = useStore((state) => state.hideBrowserPane);
   if (open === undefined) return null;
-  const paneOpen = browserHasTabs && !paneHidden && open.pages.some((tab) => tab.selected);
+  const paneOpen =
+    browser.available &&
+    browser.tabs.length > 0 &&
+    !paneHidden &&
+    open.pages.some((tab) => tab.selected);
   return (
     <PagesPill
       open={open}
+      engaged={engaged}
       paneOpen={paneOpen}
       onToggleSingle={() => (paneOpen ? hideBrowserPane() : openBrowserPage(open.pages[0].tab_ref))}
     />
@@ -43,16 +51,17 @@ export function BrowserPagesControl({
 
 function PagesPill({
   open,
+  engaged,
   paneOpen,
   onToggleSingle
 }: {
   open: OpenPages;
+  engaged: ReadonlySet<string>;
   paneOpen: boolean;
   onToggleSingle: () => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const engaged = useRunEngaged("browser");
   const many = open.pages.length > 1;
   if (menuOpen && !many) setMenuOpen(false);
   const closeMenu = () => setMenuOpen(false);

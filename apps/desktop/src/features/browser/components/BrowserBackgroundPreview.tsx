@@ -29,7 +29,7 @@ import { SiteMark } from "@/components/ui/SiteMark";
 import { AgentCursor } from "@/components/ui/AgentCursor";
 import { useBrowserPreview, previewOwnerPresent } from "@/hooks/useBrowserPreview";
 import { siteHost } from "@/lib/browser/siteHost";
-import { shrinkImage } from "../lib/shrinkImage";
+import { shrinkImage } from "../lib/browserSurface";
 import { agentUsesTab } from "@/domain/browser/openPages";
 import { useRunEngaged } from "@/hooks/useRunEngagement";
 import { useThrottledRun } from "@/lib/react/useTimeout";

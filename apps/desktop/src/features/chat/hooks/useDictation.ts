@@ -13,15 +13,6 @@ import {
 } from "@/lib/desktop/speech";
 import { renderDraft } from "@/features/chat/lib/mentionEditor";
 import { placeCaretAtEnd } from "@/lib/dom/caret";
-import { rmsOf } from "@/features/chat/lib/dictationLine";
-import {
-  DICTATION_IDLE,
-  dictationTakesEscape,
-  dictationTold,
-  reduceDictation,
-  type DictationClip,
-  type DictationState
-} from "@/features/chat/lib/dictation";
 import { registerDictationHost } from "@/features/chat/lib/dictationRequest";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useTimeout } from "@/lib/react/useTimeout";
@@ -34,6 +25,80 @@ import { DICTATION_ENGINE } from "@/stores/pref-types";
 const PREPARING_AFTER_MS = 600;
 const TOLD_MS = 4_000;
 const RECORD_TYPE = "audio/webm;codecs=opus";
+
+interface DictationClip {
+  readonly blob: Blob;
+  readonly durationMs: number;
+}
+
+type DictationBlock = "denied" | "unavailable" | "speechDenied" | "noSpeechModel";
+
+export type DictationState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "starting" }
+  | { readonly kind: "recording"; readonly startedAt: number }
+  | { readonly kind: "transcribing"; readonly clip: DictationClip }
+  | { readonly kind: "failed"; readonly clip: DictationClip; readonly told: boolean }
+  | { readonly kind: "blocked"; readonly reason: DictationBlock; readonly told: boolean };
+
+type DictationEvent =
+  | { readonly type: "start" }
+  | { readonly type: "opened"; readonly at: number }
+  | { readonly type: "refused"; readonly reason: DictationBlock }
+  | { readonly type: "stopped"; readonly clip: DictationClip }
+  | { readonly type: "transcribed" }
+  | { readonly type: "unusable"; readonly reason: "speechDenied" | "noSpeechModel" }
+  | { readonly type: "failed" }
+  | { readonly type: "retry" }
+  | { readonly type: "quiet" }
+  | { readonly type: "cancel" };
+
+const DICTATION_IDLE: DictationState = { kind: "idle" };
+
+const dictationTold = (
+  state: DictationState
+): state is Extract<DictationState, { readonly told: boolean }> => "told" in state && state.told;
+
+const dictationTakesEscape = (state: DictationState): boolean =>
+  state.kind !== "idle" && state.kind !== "blocked";
+
+function reduceDictation(state: DictationState, event: DictationEvent): DictationState {
+  switch (event.type) {
+    case "start":
+      return state.kind === "idle" || state.kind === "blocked" ? { kind: "starting" } : state;
+    case "opened":
+      return state.kind === "starting" ? { kind: "recording", startedAt: event.at } : state;
+    case "refused":
+      return state.kind === "starting"
+        ? { kind: "blocked", reason: event.reason, told: true }
+        : state;
+    case "stopped":
+      return state.kind === "recording" ? { kind: "transcribing", clip: event.clip } : state;
+    case "transcribed":
+      return state.kind === "transcribing" ? DICTATION_IDLE : state;
+    case "unusable":
+      return state.kind === "transcribing"
+        ? { kind: "blocked", reason: event.reason, told: true }
+        : state;
+    case "failed":
+      return state.kind === "transcribing"
+        ? { kind: "failed", clip: state.clip, told: true }
+        : state;
+    case "retry":
+      return state.kind === "failed" ? { kind: "transcribing", clip: state.clip } : state;
+    case "quiet":
+      return dictationTold(state) ? { ...state, told: false } : state;
+    case "cancel":
+      return state.kind === "idle" || state.kind === "blocked" ? state : DICTATION_IDLE;
+  }
+}
+
+function rmsOf(samples: Float32Array): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (const sample of samples) sum += sample * sample;
+  return Math.sqrt(sum / samples.length);
+}
 
 export interface Dictation {
   readonly state: DictationState;

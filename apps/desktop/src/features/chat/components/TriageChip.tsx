@@ -1,19 +1,28 @@
+import { AnimatePresence, useIsPresent } from "motion/react";
+import { resolveConnection } from "@/actions/connections";
+import { acceptTriage, closeTriageReceipt, dismissTriage, undoTriage } from "@/actions/triage";
+import { ConnectionRequest } from "@/components/domain/ConnectionRequest";
+import { SpaceName } from "@/components/domain/space-mark/SpaceName";
+import { Mail, Plug } from "@/components/icons";
 import { BareButton } from "@/components/ui/Button";
 import { CloseButton } from "@/components/ui/CloseButton";
-import { acceptTriage, closeTriageReceipt, dismissTriage, undoTriage } from "@/actions/triage";
-import { selectSettledSession } from "@/stores/session-sets";
-import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { Collapse } from "@/components/ui/Collapse";
-import { useStore } from "@/stores";
-import { triageSuggestion } from "@/stores/triage-domain";
+import { PresenceRise } from "@/components/ui/PresenceRise";
+import { connectionTitle } from "@/domain/approval/connectionSnapshot";
+import { SECTION_ENTER } from "@/features/chat/lib/composerMotion";
+import { ICON } from "@/lib/theme/icons";
+import { useStore, type PendingConnection } from "@/stores";
+import { selectSettledSession } from "@/stores/session-sets";
 import { selectMainSpaceId } from "@/stores/session-space";
+import { triageSuggestion } from "@/stores/triage-domain";
+import { useTaskConnections } from "./chatApprovals";
 
 export function TriageChip(): React.JSX.Element {
   const sessionId = useStore((state) => state.currentSessionId);
   const filed = useStore((state) =>
     state.currentSessionId ? state.triage.filedBySession[state.currentSessionId] : undefined
   );
-  const session = useStore((state) => selectSettledSession(state));
+  const session = useStore(selectSettledSession);
   const mainId = useStore(selectMainSpaceId);
   const suggestion = session === undefined ? undefined : triageSuggestion(session, mainId);
   const show = sessionId !== null && (filed !== undefined || suggestion !== undefined);
@@ -71,10 +80,61 @@ export function TriageChip(): React.JSX.Element {
               aria-label={filed !== undefined ? "Close" : "Dismiss suggestion"}
               data-hit="24"
               className="grid shrink-0 size-5 place-items-center rounded-control text-whisper transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] [@media(hover:hover)]:hover:bg-state-hover-bg [@media(hover:hover)]:hover:text-ink-soft"
-            ></CloseButton>
+            />
           </div>
         )}
       </div>
     </Collapse>
+  );
+}
+
+function ConnectionBannerRequest({ connection }: { connection: PendingConnection }) {
+  const isPresent = useIsPresent();
+  const Icon = connection.integrationId === "gmail" ? Mail : Plug;
+  return (
+    <PresenceRise
+      as="section"
+      enter={SECTION_ENTER}
+      className="board-connection reading-column mb-2"
+    >
+      <div className="board-connection-banner chat-card rounded-panel border border-line flex items-start gap-3">
+        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-icon bg-surface-soft text-ink-soft">
+          <Icon size={ICON.MD} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <ConnectionRequest
+            connection={connection}
+            mutable={isPresent}
+            onResolve={(approved) =>
+              isPresent ? resolveConnection(connection, approved) : Promise.resolve()
+            }
+          >
+            <div className="chat-card-title text-ink">{connectionTitle(connection)}</div>
+          </ConnectionRequest>
+        </div>
+      </div>
+    </PresenceRise>
+  );
+}
+
+export function ConnectionBanner(): React.JSX.Element {
+  const taskConnections = useTaskConnections();
+  const connection = useStore((state) =>
+    state.pendingConnections.find(
+      (pending) =>
+        !taskConnections.some(
+          (task) => task.run_id === pending.runId && task.tool_call_id === pending.toolId
+        )
+    )
+  );
+  return (
+    <AnimatePresence initial={false} mode="wait">
+      {connection && (
+        <ConnectionBannerRequest
+          key={JSON.stringify([connection.runId, connection.toolId, connection.connectionId])}
+          connection={connection}
+        />
+      )}
+    </AnimatePresence>
   );
 }

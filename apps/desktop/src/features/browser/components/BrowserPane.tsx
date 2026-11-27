@@ -25,9 +25,7 @@ import { Button } from "@/components/ui/Button";
 import { CloseButton } from "@/components/ui/CloseButton";
 import { IconSwap } from "@/components/ui/IconSwap";
 import { RightPanelResizeHandle } from "@/components/workspace/RightPanelResizeHandle";
-import { publishViewportRect } from "../lib/viewportRect";
-import { usePaneStill } from "../lib/usePaneStill";
-import { addressTarget } from "../lib/addressInput";
+import { addressTarget, publishViewportRect, usePaneStill } from "../lib/browserSurface";
 import {
   clearAddressFocus,
   openTabForTyping,

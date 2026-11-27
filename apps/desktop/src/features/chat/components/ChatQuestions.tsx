@@ -31,10 +31,9 @@ import {
   type DrawnQuestion
 } from "@/lib/navigation/chatLanding";
 import { useShallow } from "zustand/react/shallow";
+import { AnsweredFold, QuestionTimeline } from "./AnsweredFold";
 import { ProposalFold, type SettledProposalState } from "./ProposalFold";
-import { QuestionTimeline } from "./QuestionStack";
 import { observeChatSurfaceBoundaries } from "@/features/chat/lib/chatSurfaceBoundaries";
-import { AnsweredFold } from "./AnsweredFold";
 import { useProposalRows, useSpaceProposals, type ProposalRowState } from "@/stores/proposals";
 import {
   placeProposals,

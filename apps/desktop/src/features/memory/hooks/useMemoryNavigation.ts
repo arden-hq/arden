@@ -1,98 +1,76 @@
 import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
-import { readStoredText, writeStoredText } from "@/lib/data/storage";
-import { decodeJsonText } from "@/lib/data/jsonText";
 import { slugify } from "@arden-hq/std/slug";
-import { usePollLoop } from "@/lib/react/usePollLoop";
+import { resolveMemoryPath } from "@/api/memoryPath";
+import {
+  README_FILE,
+  type MemoryArtifactDetail,
+  type MemoryArtifactSummary
+} from "@/features/memory/lib/memoryModel";
+import { decodeJsonText } from "@/lib/data/jsonText";
+import { readStoredText, writeStoredText } from "@/lib/data/storage";
+import { NavigationHistory as GenericHistory } from "@/lib/navigation/navigationHistory";
+import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useLatest } from "@/lib/react/useLatest";
 import { useMirror } from "@/lib/react/useMirror";
-import { useAfterLayout } from "@/lib/react/observeLayout";
-import { resolveMemoryPath } from "@/api/memoryPath";
+import { usePollLoop } from "@/lib/react/usePollLoop";
 import { useStore } from "@/stores";
 import { panelOf } from "@/stores/workspace";
-import {
-  NavigationHistory,
-  type NavigationLocation
-} from "@/features/memory/lib/navigationHistory";
-import type {
-  MemoryArtifactDetail,
-  MemoryArtifactSummary
-} from "@/features/memory/lib/notebookTypes";
-import { MEMORY_FILE } from "@/features/memory/lib/memoryPaths";
 
 const LAST_PATH_KEY = "arden.desktop.memory.lastPath";
 
-interface MemoryFocusToken {
-  kind: MemoryFocusTokenKind;
-  target: string;
-  occurrence: number;
+interface NavigationLocation {
+  path: string;
+  anchor: string | null;
+  scrollTop: number;
+  focusSelector: string | null;
 }
 
-type MemoryFocusTokenKind = "wikilink" | "inline";
+function findNoteScroller(root: HTMLElement | null, path: string): HTMLElement | null {
+  const article = Array.from(
+    root?.querySelectorAll<HTMLElement>("[data-memory-note-path]") ?? []
+  ).find((el) => el.dataset.memoryNotePath === path);
+  return article?.querySelector<HTMLElement>("[data-memory-note-scroll]") ?? null;
+}
+
+function matchingTargets(scroller: HTMLElement, kind: "wikilink" | "inline", target: string) {
+  const attr = kind === "wikilink" ? "data-wikilink" : "data-memory-path";
+  return Array.from(scroller.querySelectorAll<HTMLElement>(`[${attr}]`)).filter(
+    (el) => (kind === "wikilink" ? el.dataset.wikilink : el.dataset.memoryPath) === target
+  );
+}
 
 function focusToken(element: HTMLElement, scroller: HTMLElement): string | null {
-  const inlineKind = element.dataset.memoryPath != null ? "inline" : null;
-  const kind: MemoryFocusTokenKind | null =
-    element.dataset.wikilink != null ? "wikilink" : inlineKind;
+  let kind: "wikilink" | "inline" | null = null;
+  if (element.dataset.wikilink != null) kind = "wikilink";
+  else if (element.dataset.memoryPath != null) kind = "inline";
   const target = kind === "wikilink" ? element.dataset.wikilink : element.dataset.memoryPath;
   if (!kind || target == null) return null;
-  const attribute = kind === "wikilink" ? "data-wikilink" : "data-memory-path";
-  const matches = Array.from(scroller.querySelectorAll<HTMLElement>(`[${attribute}]`)).filter(
-    (candidate) =>
-      (kind === "wikilink" ? candidate.dataset.wikilink : candidate.dataset.memoryPath) === target
-  );
-  const occurrence = matches.indexOf(element);
-  return occurrence < 0
-    ? null
-    : JSON.stringify({ kind, target, occurrence } satisfies MemoryFocusToken);
+  const occurrence = matchingTargets(scroller, kind, target).indexOf(element);
+  return occurrence < 0 ? null : JSON.stringify({ kind, target, occurrence });
 }
 
 function restoreFocusToken(value: string, scroller: HTMLElement) {
-  let decoded: unknown;
   try {
-    decoded = decodeJsonText(value);
+    const decoded = decodeJsonText(value) as Partial<{
+      kind: "wikilink" | "inline";
+      target: string;
+      occurrence: number;
+    }> | null;
+    if (
+      !decoded ||
+      (decoded.kind !== "wikilink" && decoded.kind !== "inline") ||
+      typeof decoded.target !== "string" ||
+      !Number.isInteger(decoded.occurrence) ||
+      (decoded.occurrence ?? -1) < 0
+    )
+      return;
+    matchingTargets(scroller, decoded.kind, decoded.target)[decoded.occurrence ?? 0]?.focus({
+      preventScroll: true
+    });
   } catch {
     return;
   }
-  if (typeof decoded !== "object" || decoded === null) return;
-  const token = decoded as MemoryFocusToken;
-  if (
-    (token.kind !== "wikilink" && token.kind !== "inline") ||
-    typeof token.target !== "string" ||
-    !Number.isInteger(token.occurrence) ||
-    token.occurrence < 0
-  )
-    return;
-  const attribute = token.kind === "wikilink" ? "data-wikilink" : "data-memory-path";
-  const matches = Array.from(scroller.querySelectorAll<HTMLElement>(`[${attribute}]`)).filter(
-    (candidate) =>
-      (token.kind === "wikilink" ? candidate.dataset.wikilink : candidate.dataset.memoryPath) ===
-      token.target
-  );
-  matches[token.occurrence]?.focus({ preventScroll: true });
 }
-
-interface UseMemoryNavigationOptions {
-  artifacts: MemoryArtifactSummary[];
-  activeDetail: MemoryArtifactDetail | null;
-  loading: boolean;
-  activeTab: number;
-  tabs: string[];
-  workspaceEmpty: boolean;
-  layoutRef: RefObject<HTMLDivElement | null>;
-  mutationPendingRef: RefObject<boolean>;
-  onWorkspaceOpened: () => void;
-}
-
-export type UseMemoryNavigationResult = {
-  selectedPath: string | null;
-  selectedArtifact: MemoryArtifactSummary | null;
-  navigationVersion: number;
-  recentPaths: string[];
-  navigateTo: (requestedPath: string, anchor?: string | null) => void;
-  selectFile: (path: string) => void;
-  clearSelection: (path?: string) => void;
-  isSelected: (path: string) => boolean;
-};
 
 export function useMemoryNavigation({
   artifacts,
@@ -104,14 +82,38 @@ export function useMemoryNavigation({
   layoutRef,
   mutationPendingRef,
   onWorkspaceOpened
-}: UseMemoryNavigationOptions): UseMemoryNavigationResult {
+}: {
+  artifacts: MemoryArtifactSummary[];
+  activeDetail: MemoryArtifactDetail | null;
+  loading: boolean;
+  activeTab: number;
+  tabs: string[];
+  workspaceEmpty: boolean;
+  layoutRef: RefObject<HTMLDivElement | null>;
+  mutationPendingRef: RefObject<boolean>;
+  onWorkspaceOpened: () => void;
+}): {
+  selectedPath: string | null;
+  selectedArtifact: MemoryArtifactSummary | null;
+  navigationVersion: number;
+  recentPaths: string[];
+  navigateTo: (requestedPath: string, anchor?: string | null) => void;
+  selectFile: (path: string) => void;
+  clearSelection: (path?: string) => void;
+  isSelected: (path: string) => boolean;
+} {
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [historyLocations, setHistoryLocations] = useState<readonly NavigationLocation[]>([]);
   const [navigationVersion, setNavigationVersion] = useState(0);
-  const memoryTarget = useStore((state) => panelOf(state.workspace, "memory")?.target ?? null);
-  const clearPanelTarget = useStore((state) => state.clearPanelTarget);
-  const setPanelCurrent = useStore((state) => state.setPanelCurrent);
-  const navigationHistory = useRef(new NavigationHistory());
+  const memoryTarget = useStore((s) => panelOf(s.workspace, "memory")?.target ?? null);
+  const clearPanelTarget = useStore((s) => s.clearPanelTarget);
+  const setPanelCurrent = useStore((s) => s.setPanelCurrent);
+  const history = useRef(
+    new GenericHistory<NavigationLocation>(
+      (a, b) => a.path === b.path && a.anchor === b.anchor,
+      100
+    )
+  );
   const pendingRestore = useRef<NavigationLocation | null>(null);
   const restoreByPath = useRef(new Map<string, NavigationLocation>());
 
@@ -135,59 +137,27 @@ export function useMemoryNavigation({
       if (selected.path !== selectedPath) setSelectedPath(selected.path);
       return;
     }
-    const stored = readStoredText(LAST_PATH_KEY);
-    const restored =
-      stored === undefined ? null : (resolveMemoryPath(artifacts, stored)?.path ?? null);
-    const activeTabPath = tabs[activeTab];
-    const tabFallback =
-      activeTabPath == null ? null : (resolveMemoryPath(artifacts, activeTabPath)?.path ?? null);
+    const resolve = (p: string | undefined) =>
+      p == null ? null : (resolveMemoryPath(artifacts, p)?.path ?? null);
     const fallback =
-      tabFallback ??
-      restored ??
-      (artifacts.some((artifact) => artifact.path === MEMORY_FILE.readme)
-        ? MEMORY_FILE.readme
-        : null) ??
+      resolve(tabs[activeTab]) ??
+      resolve(readStoredText(LAST_PATH_KEY)) ??
+      (artifacts.some((a) => a.path === README_FILE) ? README_FILE : null) ??
       artifacts[0]?.path ??
       null;
     if (fallback) {
-      navigationHistory.current.push({
-        path: fallback,
-        anchor: null,
-        scrollTop: 0,
-        focusSelector: null
-      });
-      setHistoryLocations(navigationHistory.current.locations());
+      history.current.push({ path: fallback, anchor: null, scrollTop: 0, focusSelector: null });
+      setHistoryLocations(history.current.locations());
     }
     setSelectedPath(fallback);
   }, [activeTab, artifacts, loading, mutationPendingRef, selectedPath, tabs, workspaceEmpty]);
-
-  const currentLocation = useCallback((): NavigationLocation | null => {
-    const path = currentPathRef.current;
-    if (!path) return null;
-    const article = Array.from(
-      layoutRef.current?.querySelectorAll<HTMLElement>("[data-memory-note-path]") ?? []
-    ).find((candidate) => candidate.dataset.memoryNotePath === path);
-    const scroller = article?.querySelector<HTMLElement>("[data-memory-note-scroll]");
-    const active = document.activeElement;
-    const focusSelector =
-      active instanceof HTMLElement && scroller?.contains(active)
-        ? focusToken(active, scroller)
-        : null;
-    const current = navigationHistory.current.current;
-    return {
-      path,
-      anchor: current?.path === path ? current.anchor : null,
-      scrollTop: scroller?.scrollTop ?? 0,
-      focusSelector
-    };
-  }, [currentPathRef, layoutRef]);
 
   const navigateTo = useCallback(
     (requestedPath: string, anchor: string | null = null) => {
       if (mutationPendingRef.current) return;
       const path = resolveMemoryPath(artifacts, requestedPath)?.path ?? requestedPath;
       if (workspaceEmpty) onWorkspaceOpened();
-      const destination = navigationHistory.current.current;
+      const destination = history.current.current;
       if (
         destination?.path === path &&
         destination.anchor === anchor &&
@@ -195,36 +165,40 @@ export function useMemoryNavigation({
       ) {
         if (anchor) {
           pendingRestore.current = destination;
-          setHistoryLocations(navigationHistory.current.locations());
+          setHistoryLocations(history.current.locations());
         }
         return;
       }
-      const current = currentLocation();
-      if (current) {
-        navigationHistory.current.replaceCurrent(current);
+      const prevPath = currentPathRef.current;
+      if (prevPath) {
+        const scroller = findNoteScroller(layoutRef.current, prevPath);
+        const active = document.activeElement;
+        const current: NavigationLocation = {
+          path: prevPath,
+          anchor: destination?.path === prevPath ? destination.anchor : null,
+          scrollTop: scroller?.scrollTop ?? 0,
+          focusSelector:
+            active instanceof HTMLElement && scroller?.contains(active)
+              ? focusToken(active, scroller)
+              : null
+        };
+        history.current.replaceCurrent(current);
         restoreByPath.current.set(current.path, current);
       }
       const remembered = anchor ? null : restoreByPath.current.get(path);
-      const next = {
+      const next: NavigationLocation = {
         path,
         anchor,
         scrollTop: remembered?.scrollTop ?? 0,
         focusSelector: remembered?.focusSelector ?? null
       };
-      navigationHistory.current.push(next);
+      history.current.push(next);
       pendingRestore.current = next;
-      setHistoryLocations(navigationHistory.current.locations());
-      setNavigationVersion((version) => version + 1);
+      setHistoryLocations(history.current.locations());
+      setNavigationVersion((v) => v + 1);
       setSelectedPath(path);
     },
-    [
-      artifacts,
-      currentLocation,
-      currentPathRef,
-      mutationPendingRef,
-      onWorkspaceOpened,
-      workspaceEmpty
-    ]
+    [artifacts, currentPathRef, layoutRef, mutationPendingRef, onWorkspaceOpened, workspaceEmpty]
   );
 
   useAfterLayout(() => {
@@ -232,8 +206,8 @@ export function useMemoryNavigation({
     const target = resolveMemoryPath(artifacts, memoryTarget.path);
     if (!target) return;
     clearPanelTarget("memory");
-    if (selectedPath === target.path && !memoryTarget.anchor) return;
-    navigateTo(target.path, memoryTarget.anchor);
+    if (selectedPath !== target.path || memoryTarget.anchor)
+      navigateTo(target.path, memoryTarget.anchor);
   }, [artifacts, clearPanelTarget, loading, memoryTarget, navigateTo, selectedPath]);
 
   useMirror(currentPath, (path) => setPanelCurrent("memory", path), {
@@ -247,10 +221,7 @@ export function useMemoryNavigation({
       let attempts = 0;
       return () => {
         if (!detail || !location || location.path !== detail.path) return null;
-        const article = Array.from(
-          layoutRef.current?.querySelectorAll<HTMLElement>("[data-memory-note-path]") ?? []
-        ).find((candidate) => candidate.dataset.memoryNotePath === location.path);
-        const scroller = article?.querySelector<HTMLElement>("[data-memory-note-scroll]");
+        const scroller = findNoteScroller(layoutRef.current, location.path);
         if (!scroller) {
           attempts += 1;
           return attempts < 60 ? 16 : null;
@@ -260,11 +231,7 @@ export function useMemoryNavigation({
           const normalized = slugify(location.anchor);
           const heading = Array.from(
             scroller.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")
-          ).find(
-            (candidate) =>
-              candidate.id === location.anchor ||
-              slugify(candidate.textContent ?? "") === normalized
-          );
+          ).find((el) => el.id === location.anchor || slugify(el.textContent ?? "") === normalized);
           if (heading) {
             heading.tabIndex = -1;
             heading.scrollIntoView({ block: "start" });
@@ -283,28 +250,23 @@ export function useMemoryNavigation({
   const recentPaths = useMemo(() => {
     const seen = new Set<string>();
     const paths: string[] = [];
-    for (const location of historyLocations) {
-      if (location.path === currentPath || seen.has(location.path)) continue;
-      seen.add(location.path);
-      paths.push(location.path);
+    for (const loc of historyLocations) {
+      if (loc.path === currentPath || seen.has(loc.path)) continue;
+      seen.add(loc.path);
+      paths.push(loc.path);
     }
     return paths;
   }, [currentPath, historyLocations]);
 
   const clearSelection = useCallback((path?: string) => {
-    setSelectedPath((current) => (path == null || current === path ? null : current));
+    setSelectedPath((cur) => (path == null || cur === path ? null : cur));
   }, []);
 
   const isSelected = useCallback(
     (path: string) => currentPathRef.current === path,
     [currentPathRef]
   );
-  const selectFile = useCallback(
-    (path: string) => {
-      navigateTo(path, null);
-    },
-    [navigateTo]
-  );
+  const selectFile = useCallback((path: string) => navigateTo(path, null), [navigateTo]);
 
   return {
     selectedPath,
