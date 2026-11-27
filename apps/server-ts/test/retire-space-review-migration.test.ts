@@ -3,7 +3,7 @@ import { SqlClient } from "effect/unstable/sql"
 import { DatabaseSync } from "node:sqlite"
 import { describe, expect, it } from "vitest"
 import { RunPolicySchema } from "../src/execution/policy.js"
-import { baselineStatements } from "../src/persistence/migrations/0001_baseline.js"
+import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
 import { retireSpaceReview } from "../src/persistence/migrations/0207_retire_space_review.js"
 import { BASELINE_VERSION, migrations } from "../src/persistence/migrations/index.js"
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
@@ -61,10 +61,7 @@ const createPre207Database = (): DatabaseSync => {
   for (const statement of baselineStatements) database.exec(statement)
   database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
   const before207 = migrations.filter((migration) => migration.version < retireSpaceReview.version)
-  for (const step of pendingMigrationSteps(
-    { kind: "pending", from: BASELINE_VERSION, bridge: undefined },
-    before207
-  ))
+  for (const step of pendingMigrationSteps({ kind: "pending", from: BASELINE_VERSION }, before207))
     step.run(database)
   database.exec("PRAGMA foreign_keys = ON")
   return database
@@ -230,7 +227,7 @@ describe("migration 0207 retire_space_review", () => {
       expect(readState()).toEqual(first)
 
       for (const step of pendingMigrationSteps(
-        { kind: "pending", from: retireSpaceReview.version, bridge: undefined },
+        { kind: "pending", from: retireSpaceReview.version },
         migrations
       ))
         step.run(database)

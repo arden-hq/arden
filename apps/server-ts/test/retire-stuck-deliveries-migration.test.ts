@@ -3,7 +3,7 @@ import { Schema } from "effect"
 import { DatabaseSync } from "node:sqlite"
 import { describe, expect, it } from "vitest"
 import { RunDeliveryPayloadSchema } from "../src/persistence/deliveries/model.js"
-import { baselineStatements } from "../src/persistence/migrations/0001_baseline.js"
+import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
 import { retireStuckDeliveries } from "../src/persistence/migrations/0202_retire_stuck_deliveries.js"
 import { BASELINE_VERSION, migrations } from "../src/persistence/migrations/index.js"
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
@@ -32,7 +32,7 @@ const createPre202Database = (): DatabaseSync => {
     (migration) => migration.version < retireStuckDeliveries.version
   )
   for (const step of pendingMigrationSteps(
-    { kind: "pending", from: BASELINE_VERSION, bridge: undefined },
+    { kind: "pending", from: BASELINE_VERSION },
     before202
   )) {
     step.run(database)

@@ -9,10 +9,10 @@ const JSON_CONTAINER_OPENERS: ReadonlySet<string> = new Set(["{", "["])
 const JSON_QUOTE = '"'
 const JSON_ESCAPE = "\\"
 
-export const spaceText = (text: string): string =>
+const spaceText = (text: string): string =>
   text.replace(OLD_WORDS, (word) => NEW_WORD[word] ?? word)
 
-export const hasOldWord = (text: string): boolean => OLD_WORD.test(text)
+const hasOldWord = (text: string): boolean => OLD_WORD.test(text)
 
 const looksLikeJson = (text: string): boolean => {
   const start = text.trimStart()[0]

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
 import { describe, expect, it } from "vitest"
-import { baselineStatements } from "../src/persistence/migrations/0001_baseline.js"
+import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
 import { BASELINE_VERSION, migrations } from "../src/persistence/migrations/index.js"
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
 import { captureStatements } from "../src/persistence/sqlite/tells/capture.js"
@@ -11,10 +11,7 @@ const RESOLVED = "2026-11-26T10:01:00.000Z"
 const runUpTo = (database: DatabaseSync, from: number, maxVersion: number): void => {
   const subset = migrations.filter((migration) => migration.version <= maxVersion)
   try {
-    for (const step of pendingMigrationSteps(
-      { kind: "pending", from, bridge: undefined },
-      subset
-    )) {
+    for (const step of pendingMigrationSteps({ kind: "pending", from }, subset)) {
       step.run(database)
     }
   } finally {

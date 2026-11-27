@@ -1,18 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
 import { errorMessage } from "@arden-hq/std/errors"
-import {
-  classifySchemaManifest,
-  manifestOf,
-  readForeignTableReferences,
-  readSchemaManifest,
-  SCHEMA_MANIFEST_VERDICT
-} from "../schema/manifest.js"
-import {
-  applySchemaTransitions,
-  findSchemaTransition,
-  type SchemaTransitionPath
-} from "../schema/transitions.js"
-import { baselineStatements } from "./0001_baseline.js"
+import { readSchemaManifest } from "../schema/manifest.js"
 import {
   BASELINE_VERSION,
   checkMigrationOrder,
@@ -34,11 +22,7 @@ export type MigrationPlan =
   | { readonly kind: typeof MIGRATION_PLAN.fresh }
   | { readonly kind: typeof MIGRATION_PLAN.current }
   | { readonly kind: typeof MIGRATION_PLAN.newer; readonly version: number }
-  | {
-      readonly kind: typeof MIGRATION_PLAN.pending
-      readonly from: number
-      readonly bridge: SchemaTransitionPath | undefined
-    }
+  | { readonly kind: typeof MIGRATION_PLAN.pending; readonly from: number }
   | { readonly kind: typeof MIGRATION_PLAN.unsupported; readonly problems: ReadonlyArray<string> }
 
 export const planMigrations = (
@@ -49,22 +33,14 @@ export const planMigrations = (
   const version = readUserVersion(database)
   if (version > latest) return { kind: MIGRATION_PLAN.newer, version }
   if (version === latest) return { kind: MIGRATION_PLAN.current }
-  if (version > 0) return { kind: MIGRATION_PLAN.pending, from: version, bridge: undefined }
-  const live = readSchemaManifest(database)
-  if (live.length === 0) return { kind: MIGRATION_PLAN.fresh }
-  const baseline = manifestOf(baselineStatements)
-  const foreign = readForeignTableReferences(database, baseline, live)
-  const verdict = classifySchemaManifest(baseline, live, foreign)
-  if (verdict.kind === SCHEMA_MANIFEST_VERDICT.current)
-    return { kind: MIGRATION_PLAN.pending, from: 0, bridge: undefined }
-  const bridge = findSchemaTransition(baseline, live, foreign)
-  if (bridge !== undefined) return { kind: MIGRATION_PLAN.pending, from: 0, bridge }
+  if (version >= BASELINE_VERSION) return { kind: MIGRATION_PLAN.pending, from: version }
+  if (version === 0 && readSchemaManifest(database).length === 0)
+    return { kind: MIGRATION_PLAN.fresh }
   return {
     kind: MIGRATION_PLAN.unsupported,
-    problems:
-      verdict.kind === SCHEMA_MANIFEST_VERDICT.incompatible
-        ? verdict.problems
-        : verdict.missing.map((row) => `${row.type}:${row.name} is missing`)
+    problems: [
+      `Database schema version ${version} is older than the minimum supported version ${BASELINE_VERSION} (Arden v0.3.0). Open this data with Arden v0.3.0 first to upgrade it, then update.`
+    ]
   }
 }
 
@@ -87,39 +63,21 @@ export interface MigrationStep {
 export const pendingMigrationSteps = (
   plan: Extract<MigrationPlan, { kind: typeof MIGRATION_PLAN.pending }>,
   list: ReadonlyArray<Migration> = migrations
-): ReadonlyArray<MigrationStep> => {
-  const bridge = plan.bridge
-  const baseline: ReadonlyArray<MigrationStep> =
-    plan.from === 0
-      ? [
-          {
-            version: BASELINE_VERSION,
-            name: "baseline",
-            run: (database) =>
-              migrateInTransaction(database, BASELINE_VERSION, "baseline", WHOLE, () => {
-                if (bridge !== undefined) bridgeToBaseline(database, bridge)
-              })
-          }
-        ]
-      : []
-  return [
-    ...baseline,
-    ...list
-      .filter((migration) => migration.version > plan.from)
-      .map((migration): MigrationStep => ({
-        version: migration.version,
-        name: migration.name,
-        run: (database) =>
-          migrateInTransaction(
-            database,
-            migration.version,
-            migration.name,
-            migration.foreignKeys ?? WHOLE,
-            () => migration.up(database)
-          )
-      }))
-  ]
-}
+): ReadonlyArray<MigrationStep> =>
+  list
+    .filter((migration) => migration.version > plan.from)
+    .map((migration): MigrationStep => ({
+      version: migration.version,
+      name: migration.name,
+      run: (database) =>
+        migrateInTransaction(
+          database,
+          migration.version,
+          migration.name,
+          migration.foreignKeys ?? WHOLE,
+          () => migration.up(database)
+        )
+    }))
 
 const WHOLE: MigrationForeignKeys = { kind: FOREIGN_KEY_CHECK.whole }
 
@@ -188,16 +146,6 @@ const hasBrokenReference = (database: DatabaseSync, foreignKeys: MigrationForeig
         (table) => check.get(table) !== undefined
       )
     }
-  }
-}
-
-const bridgeToBaseline = (database: DatabaseSync, bridge: SchemaTransitionPath): void => {
-  // A table renamed aside keeps the REFERENCES text of its child tables: https://www.sqlite.org/pragma.html#pragma_legacy_alter_table
-  database.exec("PRAGMA legacy_alter_table = ON")
-  try {
-    applySchemaTransitions(database, bridge)
-  } finally {
-    database.exec("PRAGMA legacy_alter_table = OFF")
   }
 }
 

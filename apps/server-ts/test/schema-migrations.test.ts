@@ -3,9 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { Effect, Exit } from "effect"
+import { Cause, Effect, Exit } from "effect"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { baselineStatements } from "../src/persistence/migrations/0001_baseline.js"
+import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
 import {
   BASELINE_VERSION,
   LATEST_SCHEMA_VERSION,
@@ -13,6 +13,7 @@ import {
   type Migration
 } from "../src/persistence/migrations/index.js"
 import {
+  MIGRATION_PLAN,
   MigrationError,
   pendingMigrationSteps,
   planMigrations
@@ -22,6 +23,7 @@ import {
   readSchemaManifest,
   schemaIdentity
 } from "../src/persistence/schema/manifest.js"
+import { StorageStartupError } from "../src/persistence/service.js"
 import { migrateAtStartup } from "../src/persistence/sqlite/release-safety.js"
 import { releasedMigrationSql } from "./fixtures/migration-sql-pins.js"
 
@@ -68,11 +70,7 @@ const renderedMigrationSql = (): Readonly<Record<number, string>> => {
       ...migration,
       up: (target) => migration.up(recording(target, logs.get(migration.version) ?? []))
     }))
-    runMigrations(
-      database,
-      { kind: "pending", from: BASELINE_VERSION, bridge: undefined },
-      recorded
-    )
+    runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, recorded)
     return Object.fromEntries([
       [BASELINE_VERSION, digest(baselineStatements)],
       ...[...logs].map(([version, log]) => [version, digest(log)])
@@ -101,7 +99,7 @@ const withDatabase = <A>(use: (database: DatabaseSync) => A): A => {
   }
 }
 
-const createBaseline = (version: 0 | 1): void =>
+const createBaseline = (version: number = BASELINE_VERSION): void =>
   withDatabase((database) => {
     database.exec("PRAGMA journal_mode = WAL")
     for (const statement of baselineStatements) database.exec(statement)
@@ -164,7 +162,7 @@ const enforcedParentDrops = (list: ReadonlyArray<Migration>): ReadonlyArray<stri
   try {
     for (const statement of baselineStatements) database.exec(statement)
     database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
-    runMigrations(database, { kind: "pending", from: BASELINE_VERSION, bridge: undefined }, watched)
+    runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, watched)
   } finally {
     database.close()
   }
@@ -178,7 +176,7 @@ describe("schema migrations", () => {
 
   it("no migration that keeps foreign keys on drops a table another table references", () => {
     const parents: Migration = {
-      version: 2,
+      version: BASELINE_VERSION + 1,
       name: "adds_parents",
       foreignKeys: { kind: "enforced" },
       up: (database) => {
@@ -195,9 +193,13 @@ describe("schema migrations", () => {
       foreignKeys: { kind: "enforced" },
       up: (database) => database.exec(`DROP TABLE IF EXISTS "${table}"`)
     })
-    expect(enforcedParentDrops([parents, drops(3, "leaves"), drops(4, "parents")])).toEqual([
-      "4 parents"
-    ])
+    expect(
+      enforcedParentDrops([
+        parents,
+        drops(BASELINE_VERSION + 2, "leaves"),
+        drops(BASELINE_VERSION + 3, "parents")
+      ])
+    ).toEqual([`${BASELINE_VERSION + 3} parents`])
     expect(enforcedParentDrops(migrations)).toEqual([])
   })
 
@@ -205,8 +207,8 @@ describe("schema migrations", () => {
     const database = new DatabaseSync(":memory:")
     try {
       for (const statement of baselineStatements) database.exec(statement)
-      database.exec("PRAGMA user_version = 1")
-      runMigrations(database, { kind: "pending", from: 1, bridge: undefined })
+      database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
+      runMigrations(database, { kind: "pending", from: BASELINE_VERSION })
       const migrated = new Map(
         readSchemaManifest(database).map((row) => [schemaIdentity(row), row])
       )
@@ -230,15 +232,17 @@ describe("schema migrations", () => {
   })
 
   it("rolls back a failing migration, keeping every earlier one", () => {
-    createBaseline(1)
+    createBaseline()
+    const firstVersion = BASELINE_VERSION + 1
+    const secondVersion = BASELINE_VERSION + 2
     const fixtures: ReadonlyArray<Migration> = [
       {
-        version: 2,
+        version: firstVersion,
         name: "adds_notes",
         up: (database) => database.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY)")
       },
       {
-        version: 3,
+        version: secondVersion,
         name: "breaks_midway",
         up: (database) => {
           database.exec("CREATE TABLE doomed (id INTEGER PRIMARY KEY)")
@@ -247,8 +251,8 @@ describe("schema migrations", () => {
         }
       }
     ]
-    const beforeThree = withDatabase((database) => {
-      runMigrations(database, { kind: "pending", from: 1, bridge: undefined }, fixtures.slice(0, 1))
+    const beforeSecond = withDatabase((database) => {
+      runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, fixtures.slice(0, 1))
       return snapshot(database)
     })
 
@@ -264,17 +268,19 @@ describe("schema migrations", () => {
     })
 
     expect(failed?.cause).toBeInstanceOf(MigrationError)
-    expect(failed?.cause).toMatchObject({ version: 3 })
+    expect(failed?.cause).toMatchObject({ version: secondVersion })
     expect(failed?.inTransaction).toBe(false)
-    expect(failed?.after).toEqual(beforeThree)
-    expect(withDatabase((database) => snapshot(database))).toEqual(beforeThree)
-    expect(beforeThree.version).toEqual({ user_version: 2 })
+    expect(failed?.after).toEqual(beforeSecond)
+    expect(withDatabase((database) => snapshot(database))).toEqual(beforeSecond)
+    expect(beforeSecond.version).toEqual({ user_version: firstVersion })
   })
 
   it("refuses a migration that breaks a reference, however it declares its foreign keys", () => {
-    createBaseline(1)
+    createBaseline()
+    const firstVersion = BASELINE_VERSION + 1
+    const secondVersion = BASELINE_VERSION + 2
     const parents: Migration = {
-      version: 2,
+      version: firstVersion,
       name: "adds_parents",
       foreignKeys: { kind: "enforced" },
       up: (database) => {
@@ -287,18 +293,18 @@ describe("schema migrations", () => {
       }
     }
     const dangling: Migration = {
-      version: 3,
+      version: secondVersion,
       name: "writes_dangling",
       foreignKeys: { kind: "enforced" },
       up: (database) => database.exec("INSERT INTO children (id, parent_id) VALUES (30, 99)")
     }
     const wholeDangling: Migration = {
-      version: 3,
+      version: secondVersion,
       name: "writes_dangling_undeclared",
       up: (database) => database.exec("INSERT INTO children (id, parent_id) VALUES (30, 99)")
     }
     const lossyRebuild: Migration = {
-      version: 3,
+      version: secondVersion,
       name: "rebuilds_parents_losing_a_row",
       foreignKeys: { kind: "rebuilds", tables: ["parents"] },
       up: (database) => {
@@ -325,15 +331,15 @@ describe("schema migrations", () => {
     expect(run([parents])).toBeUndefined()
     expect(run([parents, dangling])).toBeInstanceOf(MigrationError)
     expect(run([parents, wholeDangling])).toBeInstanceOf(MigrationError)
-    expect(run([parents, lossyRebuild])).toMatchObject({ version: 3 })
+    expect(run([parents, lossyRebuild])).toMatchObject({ version: secondVersion })
     expect(children()).toEqual([{ id: 10 }, { id: 20 }])
     expect(withDatabase((database) => database.prepare("PRAGMA user_version").get())).toEqual({
-      user_version: 2
+      user_version: firstVersion
     })
   })
 
   it("refuses a database a newer build wrote, untouched", async () => {
-    createBaseline(1)
+    createBaseline()
     withDatabase((database) => database.exec(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION + 1}`))
     const before = withDatabase((database) => snapshot(database))
 
@@ -343,8 +349,42 @@ describe("schema migrations", () => {
     expect(withDatabase((database) => snapshot(database))).toEqual(before)
   })
 
+  it.each([0, 1, BASELINE_VERSION - 1])(
+    "refuses a pre-v0.3.0 database at version %i untouched with a clear error",
+    async (oldVersion) => {
+      createBaseline(oldVersion)
+      const before = withDatabase((database) => snapshot(database))
+
+      const plan = withDatabase((database) => planMigrations(database))
+      expect(plan.kind).toBe(MIGRATION_PLAN.unsupported)
+      if (plan.kind === MIGRATION_PLAN.unsupported) {
+        expect(plan.problems.join(" ")).toContain("v0.3.0")
+        expect(plan.problems.join(" ")).toContain(String(BASELINE_VERSION))
+      }
+
+      const result = await Effect.runPromiseExit(migrateAtStartup(filename))
+
+      expect(Exit.isFailure(result)).toBe(true)
+      if (Exit.isFailure(result)) {
+        const failure = Cause.squash(result.cause)
+        expect(failure).toBeInstanceOf(StorageStartupError)
+        expect(Reflect.get(Object(failure), "message")).toContain("v0.3.0")
+      }
+      expect(withDatabase((database) => snapshot(database))).toEqual(before)
+    }
+  )
+
+  it("plans a brand-new empty database as fresh", () => {
+    const database = new DatabaseSync(":memory:")
+    try {
+      expect(planMigrations(database)).toEqual({ kind: MIGRATION_PLAN.fresh })
+    } finally {
+      database.close()
+    }
+  })
+
   it("never migrates while another connection has the database open", async () => {
-    createBaseline(0)
+    createBaseline()
     const other = new DatabaseSync(filename)
     other.prepare("SELECT count(*) FROM sessions").get()
     try {
@@ -353,6 +393,9 @@ describe("schema migrations", () => {
     } finally {
       other.close()
     }
-    expect(withDatabase((database) => planMigrations(database))).toMatchObject({ from: 0 })
+    expect(withDatabase((database) => planMigrations(database))).toEqual({
+      kind: MIGRATION_PLAN.pending,
+      from: BASELINE_VERSION
+    })
   })
 })

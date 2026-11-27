@@ -5,7 +5,7 @@ import { join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { DatabaseSync } from "node:sqlite"
 import { errorMessage } from "@arden-hq/std/errors"
-import { LATEST_SCHEMA_VERSION } from "../dist/persistence/migrations/index.js"
+import { BASELINE_VERSION, LATEST_SCHEMA_VERSION } from "../dist/persistence/migrations/index.js"
 import {
   MIGRATION_PLAN,
   openDatabaseForMigration,
@@ -72,7 +72,8 @@ const lastReleaseTag = () =>
 
 const tag = values.from === undefined ? (values.tag ?? lastReleaseTag()) : undefined
 const from = values.from === undefined ? versionAtTag(tag) : Number(values.from)
-if (!Number.isSafeInteger(from) || from < 1) fail("--from must be a migration version (1 or more)")
+if (!Number.isSafeInteger(from) || from < BASELINE_VERSION)
+  fail(`--from must be a migration version (${BASELINE_VERSION} or more)`)
 if (from >= LATEST_SCHEMA_VERSION) {
   console.log(
     `Nothing to time: ${tag ?? `version ${from}`} is already at migration ${from}, and this build's latest is ${LATEST_SCHEMA_VERSION}.`

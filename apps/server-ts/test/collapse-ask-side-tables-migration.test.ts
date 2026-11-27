@@ -12,7 +12,7 @@ import { FocusChoicesApi } from "../src/http/focus-choices/api.js"
 import { FocusChoiceHandlers } from "../src/http/focus-choices/handlers.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { FocusChoiceStore } from "../src/persistence/focus-choices/store.js"
-import { baselineStatements } from "../src/persistence/migrations/0001_baseline.js"
+import { baselineStatements } from "../src/persistence/migrations/0173_baseline.js"
 import { BASELINE_VERSION, migrations } from "../src/persistence/migrations/index.js"
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
 import { AuthorityHistoryStore } from "../src/persistence/permissions/history.js"
@@ -32,10 +32,7 @@ const T2 = "2026-11-26T10:02:00.000Z"
 const runUpTo = (database: DatabaseSync, from: number, maxVersion: number): void => {
   const subset = migrations.filter((migration) => migration.version <= maxVersion)
   try {
-    for (const step of pendingMigrationSteps(
-      { kind: "pending", from, bridge: undefined },
-      subset
-    )) {
+    for (const step of pendingMigrationSteps({ kind: "pending", from }, subset)) {
       step.run(database)
     }
   } finally {
