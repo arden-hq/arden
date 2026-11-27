@@ -1,22 +1,20 @@
 import { strict } from "../common/boundary.js"
-import { Effect, Schema, SchemaTransformation } from "effect"
+import { Schema, SchemaTransformation } from "effect"
+import type { Mapped } from "../common/json.js"
 import { withExtras } from "../common/schema.js"
-import {
-  MODEL_RESET_SCOPE,
-  MODEL_ROLE,
-  MODEL_SETTINGS_CHANGE,
-  MODEL_TARGET,
-  REASONING_TARGET,
-  type ModelAssignment,
-  type ModelCatalog,
-  type ModelOption,
-  type ModelProvider,
-  type ModelRole,
-  type ModelSettingsChange,
-  type ModelSettingsResponse,
-  type ModelSettingsPatch,
-  type ReasoningTarget
-} from "./contracts.js"
+
+export const MODEL_ROLE = { background: "background", helper: "helper" } as const
+export type ModelRole = (typeof MODEL_ROLE)[keyof typeof MODEL_ROLE]
+export const MODEL_RESET_SCOPE = { chat: "chat", roles: "roles" } as const
+export type ModelResetScope = (typeof MODEL_RESET_SCOPE)[keyof typeof MODEL_RESET_SCOPE]
+export const MODEL_TARGET = { none: "none", chat: "chat", model: "model" } as const
+export const REASONING_TARGET = { default: "default", effort: "effort" } as const
+export const MODEL_SETTINGS_CHANGE = {
+  chatModel: "chat_model",
+  modelReasoning: "model_reasoning",
+  roleModel: "role_model",
+  roleReasoning: "role_reasoning"
+} as const
 
 const ModelIdSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512))
 const LabelSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512))
@@ -33,13 +31,15 @@ const ReasoningSchema = Schema.Union([
 type ModelSlotWire = typeof ModelSlotSchema.Type
 type ReasoningWire = typeof ReasoningSchema.Type
 
+export type ReasoningTarget = typeof ReasoningSchema.Type
+
 const ModelIdsSchema = Schema.UniqueArray(ModelIdSchema)
 const NonEmptyModelIdsSchema = Schema.NonEmptyArray(ModelIdSchema).check(Schema.isUnique())
 const ReasoningEffortListSchema = Schema.UniqueArray(ReasoningEffortSchema)
 const ReasoningEffortsByModelSchema = Schema.Record(ModelIdSchema, ReasoningEffortListSchema)
 const SelectedReasoningByModelSchema = Schema.Record(ModelIdSchema, ReasoningEffortSchema)
 
-export const ModelProviderResponseSchema = withExtras({
+const ModelProviderResponseSchema = withExtras({
   provider: ModelIdSchema,
   label: LabelSchema,
   models: NonEmptyModelIdsSchema
@@ -110,10 +110,10 @@ export const modelSettingsResponseFields = {
 
 type ModelSettingsWireFields = Schema.Struct<typeof modelSettingsResponseFields>["Type"]
 
-export const modelIdOf = (slot: ModelSlotWire): string | null =>
+const modelIdOf = (slot: ModelSlotWire): string | null =>
   slot.kind === MODEL_TARGET.model ? slot.model_id : null
 
-export const effortOf = (reasoning: ReasoningWire): string | null =>
+const effortOf = (reasoning: ReasoningWire): string | null =>
   reasoning.kind === REASONING_TARGET.effort ? reasoning.effort : null
 
 export const modelSlotOf = (modelId: string | null): ModelSlotWire =>
@@ -175,18 +175,18 @@ export const ModelSettingsPatchRequestSchema = Schema.Struct({
   changes: Schema.NonEmptyArray(ModelSettingsChangeRequestSchema)
 }).annotate({ parseOptions: strict })
 
-type ModelProviderWire = Schema.Schema.Type<typeof ModelProviderResponseSchema>
-type ModelCatalogWire = Schema.Schema.Type<typeof ModelCatalogResponseSchema>
-type ModelSettingsPatchRequestWire = Schema.Schema.Type<typeof ModelSettingsPatchRequestSchema>
-type ModelSettingsChangeWire = Schema.Schema.Type<typeof ModelSettingsChangeRequestSchema>
+type ModelProviderWire = typeof ModelProviderResponseSchema.Type
+type ModelCatalogWire = typeof ModelCatalogResponseSchema.Type
+type ModelSettingsPatchRequestWire = typeof ModelSettingsPatchRequestSchema.Type
+type ModelSettingsChangeWire = typeof ModelSettingsChangeRequestSchema.Type
 
-const mapModel = (catalog: ModelCatalogWire, modelId: string): ModelOption => ({
+const mapModel = (catalog: ModelCatalogWire, modelId: string) => ({
   id: modelId,
   name: catalog.names[modelId] ?? modelId,
   reasoningEfforts: catalog.reasoning_efforts[modelId] ?? []
 })
 
-const mapProvider = (catalog: ModelCatalogWire, group: ModelProviderWire): ModelProvider => {
+const mapProvider = (catalog: ModelCatalogWire, group: ModelProviderWire) => {
   const { provider, label, models, id: _id, name: _name, ...extras } = group
   return {
     ...extras,
@@ -196,7 +196,7 @@ const mapProvider = (catalog: ModelCatalogWire, group: ModelProviderWire): Model
   }
 }
 
-export const mapCatalog = (catalog: ModelCatalogWire): ModelCatalog => {
+const mapCatalogValue = (catalog: ModelCatalogWire) => {
   const {
     models: _models,
     names: _names,
@@ -212,12 +212,12 @@ const effectiveAssignment = (
   modelId: string | null,
   override: string | null,
   modelDefaults: Readonly<Record<string, string>>
-): ModelAssignment => ({
+) => ({
   modelId,
   reasoningEffort: override ?? (modelId === null ? null : (modelDefaults[modelId] ?? null))
 })
 
-export const mapSettings = (settings: ModelSettingsWireFields): ModelSettingsResponse => ({
+const mapSettingsValue = (settings: ModelSettingsWireFields) => ({
   chat: effectiveAssignment(
     modelIdOf(settings.chat_model),
     effortOf(settings.reasoning),
@@ -232,83 +232,74 @@ export const mapSettings = (settings: ModelSettingsWireFields): ModelSettingsRes
         settings.model_reasoning_efforts
       )
     ])
-  ) as Record<ModelRole, ModelAssignment>,
+  ) as Readonly<Record<ModelRole, ModelAssignment>>,
   chatReasoningEfforts: settings.reasoning_efforts,
   reasoningByModel: settings.model_reasoning_efforts,
   atDefaults: settings.at_defaults
 })
 
-const reasoningToWire = (reasoning: ReasoningTarget): ReasoningWire =>
-  reasoning.kind === REASONING_TARGET.effort
-    ? { kind: reasoning.kind, effort: reasoning.effort }
-    : { kind: reasoning.kind }
-
-const reasoningFromWire = (reasoning: ReasoningWire): ReasoningTarget =>
-  reasoning.kind === REASONING_TARGET.effort
-    ? { kind: reasoning.kind, effort: reasoning.effort }
-    : { kind: reasoning.kind }
-
-const changeToWire = (change: ModelSettingsChange): ModelSettingsChangeWire => {
+const changeFromWire = (change: ModelSettingsChangeWire) => {
   switch (change.kind) {
     case MODEL_SETTINGS_CHANGE.chatModel:
       return {
         kind: change.kind,
         model:
           change.model.kind === MODEL_TARGET.model
-            ? { kind: change.model.kind, model_id: change.model.modelId }
+            ? { kind: change.model.kind, modelId: change.model.model_id }
             : { kind: change.model.kind }
       }
     case MODEL_SETTINGS_CHANGE.modelReasoning:
-      return {
-        kind: change.kind,
-        model_id: change.modelId,
-        reasoning: reasoningToWire(change.reasoning)
-      }
+      return { kind: change.kind, modelId: change.model_id, reasoning: change.reasoning }
     case MODEL_SETTINGS_CHANGE.roleModel:
       return {
         kind: change.kind,
         role: change.role,
         model:
           change.model.kind === MODEL_TARGET.model
-            ? { kind: change.model.kind, model_id: change.model.modelId }
+            ? { kind: change.model.kind, modelId: change.model.model_id }
             : { kind: change.model.kind }
       }
     case MODEL_SETTINGS_CHANGE.roleReasoning:
-      return { kind: change.kind, role: change.role, reasoning: reasoningToWire(change.reasoning) }
+      return { kind: change.kind, role: change.role, reasoning: change.reasoning }
   }
 }
 
-const changeFromWire = (change: ModelSettingsChangeWire): ModelSettingsChange => {
+export type ModelOption = Mapped<typeof mapModel>
+export type ModelProvider = Mapped<typeof mapProvider>
+export type ModelCatalog = Mapped<typeof mapCatalogValue>
+export type ModelAssignment = Mapped<typeof effectiveAssignment>
+export type ModelSettingsResponse = Mapped<typeof mapSettingsValue>
+export type ModelSettings = Pick<ModelSettingsResponse, "chat" | "roles">
+export type ModelSettingsChange = Mapped<typeof changeFromWire>
+export type ModelSettingsPatch = ReadonlyArray<ModelSettingsChange>
+
+export const mapCatalog = (catalog: ModelCatalogWire): ModelCatalog => mapCatalogValue(catalog)
+export const mapSettings = (settings: ModelSettingsWireFields): ModelSettingsResponse =>
+  mapSettingsValue(settings)
+
+export const changeToWire = (change: ModelSettingsChange): ModelSettingsChangeWire => {
   switch (change.kind) {
     case MODEL_SETTINGS_CHANGE.chatModel:
       return {
         kind: change.kind,
         model:
           change.model.kind === MODEL_TARGET.model
-            ? { kind: change.model.kind, modelId: change.model.model_id }
+            ? { kind: change.model.kind, model_id: change.model.modelId }
             : { kind: change.model.kind }
       }
     case MODEL_SETTINGS_CHANGE.modelReasoning:
-      return {
-        kind: change.kind,
-        modelId: change.model_id,
-        reasoning: reasoningFromWire(change.reasoning)
-      }
+      return { kind: change.kind, model_id: change.modelId, reasoning: change.reasoning }
     case MODEL_SETTINGS_CHANGE.roleModel:
       return {
         kind: change.kind,
         role: change.role,
         model:
           change.model.kind === MODEL_TARGET.model
-            ? { kind: change.model.kind, modelId: change.model.model_id }
+            ? { kind: change.model.kind, model_id: change.model.modelId }
             : { kind: change.model.kind }
       }
     case MODEL_SETTINGS_CHANGE.roleReasoning:
-      return {
-        kind: change.kind,
-        role: change.role,
-        reasoning: reasoningFromWire(change.reasoning)
-      }
+      return { kind: change.kind, role: change.role, reasoning: change.reasoning }
   }
 }
 
@@ -319,22 +310,6 @@ export const ModelResetRequestSchema = Schema.Struct({
   scope: Schema.Literals(Object.values(MODEL_RESET_SCOPE))
 })
 
-export const encodeModelResetEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(ModelResetRequestSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
-
-export const encodeModelSettingsPatchEffect = (
-  value: ModelSettingsPatch
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(ModelSettingsPatchRequestSchema)(
-    { changes: value.map(changeToWire) },
-    strict
-  ).pipe(Effect.map(JSON.stringify))
-
-// https://developers.openai.com/api/docs/guides/speech-to-text
 export const TRANSCRIBE_MAX_BYTES = 25 * 1024 * 1024
 
 const AudioMediaTypeSchema = Schema.Literals([

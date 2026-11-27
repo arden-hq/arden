@@ -12,6 +12,8 @@ export const RUN_QUESTION_FILTER = {
 } as const
 export const RUN_LIST_FILTER = { all: "all", session: "session" } as const
 export const RUN_QUESTION_STATE = { actionable: "actionable", all: "all" } as const
+export const RUN_LIST_PAGE_MAX = 500
+export const WORKER_ATTEMPT_PAGE_MAX = 100
 
 export type RunPage<Cursor> =
   | { readonly kind: typeof RUN_PAGE.first }
@@ -20,51 +22,6 @@ export type RunPage<Cursor> =
 export type RunPageNext<Cursor> =
   | { readonly kind: typeof RUN_PAGE_NEXT.end }
   | { readonly kind: typeof RUN_PAGE_NEXT.more; readonly cursor: Cursor }
-
-export type RunQuestionFilter =
-  | { readonly kind: typeof RUN_QUESTION_FILTER.all }
-  | { readonly kind: typeof RUN_QUESTION_FILTER.space; readonly space_id: string }
-  | { readonly kind: typeof RUN_QUESTION_FILTER.session; readonly session_id: string }
-  | { readonly kind: typeof RUN_QUESTION_FILTER.task; readonly item_id: string }
-
-export type RunQuestionState = (typeof RUN_QUESTION_STATE)[keyof typeof RUN_QUESTION_STATE]
-
-export interface RunQuestionListOptions {
-  readonly filter: RunQuestionFilter
-  readonly state: RunQuestionState
-  readonly page: RunPage<string>
-}
-
-export interface WorkerAttemptPageOptions {
-  readonly limit: number
-  readonly page: RunPage<number>
-}
-
-export type RunListFilter =
-  | { readonly kind: typeof RUN_LIST_FILTER.all }
-  | { readonly kind: typeof RUN_LIST_FILTER.session; readonly session_id: string }
-
-export interface RunListOptions {
-  readonly filter: RunListFilter
-  readonly active: boolean
-  readonly limit: number
-  readonly page: RunPage<string>
-}
-
-export interface RunEventPageOptions {
-  readonly afterSequence: number
-  readonly limit: number
-}
-
-export interface UsageReportOptions {
-  readonly days: number
-}
-
-export interface SessionUsageOptions {
-  readonly limit: number
-}
-
-export const RUN_LIST_PAGE_MAX = 500
 
 const runPageSchema = <C extends Schema.Top>(cursor: C) =>
   Schema.Union([
@@ -79,7 +36,6 @@ const runPageNextSchema = <C extends Schema.Top>(cursor: C) =>
   ])
 
 export const RunCursorPageNextSchema = runPageNextSchema(Schema.NonEmptyString)
-
 export const RunAttemptPageNextSchema = runPageNextSchema(PositiveIntSchema)
 
 const identity = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(1024))
@@ -91,10 +47,7 @@ export const RunQuestionFilterSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(RUN_QUESTION_FILTER.task), item_id: identity })
 ])
 
-export const RunQuestionStateSchema = Schema.Literals([
-  RUN_QUESTION_STATE.actionable,
-  RUN_QUESTION_STATE.all
-] as const)
+export const RunQuestionStateSchema = Schema.Literals(Object.values(RUN_QUESTION_STATE))
 
 export const RunQuestionListOptionsSchema = Schema.Struct({
   filter: RunQuestionFilterSchema,
@@ -102,18 +55,18 @@ export const RunQuestionListOptionsSchema = Schema.Struct({
   page: runPageSchema(identity)
 })
 
-export const WORKER_ATTEMPT_PAGE_MAX = 100
-
 export const WorkerAttemptPageOptionsSchema = Schema.Struct({
   limit: PositiveIntSchema.check(Schema.isLessThanOrEqualTo(WORKER_ATTEMPT_PAGE_MAX)),
   page: runPageSchema(PositiveIntSchema)
 })
 
+const RunListFilterSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(RUN_LIST_FILTER.all) }),
+  Schema.Struct({ kind: Schema.Literal(RUN_LIST_FILTER.session), session_id: routeSegment() })
+])
+
 export const RunListOptionsSchema = Schema.Struct({
-  filter: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(RUN_LIST_FILTER.all) }),
-    Schema.Struct({ kind: Schema.Literal(RUN_LIST_FILTER.session), session_id: routeSegment() })
-  ]),
+  filter: RunListFilterSchema,
   active: Schema.Boolean,
   limit: PositiveIntSchema.check(Schema.isLessThanOrEqualTo(RUN_LIST_PAGE_MAX)),
   page: runPageSchema(Schema.NonEmptyString)
@@ -131,3 +84,13 @@ export const UsageReportOptionsSchema = Schema.Struct({
 export const SessionUsageOptionsSchema = Schema.Struct({
   limit: PositiveIntSchema.check(Schema.isLessThanOrEqualTo(50))
 })
+
+export type RunQuestionFilter = typeof RunQuestionFilterSchema.Type
+export type RunQuestionState = typeof RunQuestionStateSchema.Type
+export type RunQuestionListOptions = typeof RunQuestionListOptionsSchema.Type
+export type WorkerAttemptPageOptions = typeof WorkerAttemptPageOptionsSchema.Type
+export type RunListFilter = typeof RunListFilterSchema.Type
+export type RunListOptions = typeof RunListOptionsSchema.Type
+export type RunEventPageOptions = typeof RunEventPageOptionsSchema.Type
+export type UsageReportOptions = typeof UsageReportOptionsSchema.Type
+export type SessionUsageOptions = typeof SessionUsageOptionsSchema.Type

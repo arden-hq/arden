@@ -1,4 +1,4 @@
-import type { PermissionPathAccess, PermissionRuleDecision } from "./contracts.js"
+import type { PermissionPathAccess, PermissionRuleDecision } from "./schema.js"
 
 export const DECISION_WORD = {
   allow: "Allow",

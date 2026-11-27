@@ -1,23 +1,16 @@
 import type { Schema } from "effect"
-import { HISTORY_WINDOW, RECEIPT_RUN } from "./contracts.js"
-import type {
-  ActiveRunSummary,
-  HistoryWindow,
-  TurnWorkWindow,
-  CancelResponse,
-  ChatAcknowledgement,
-  ChatReceipt,
-  QueuedCancelResponse,
-  ReadResponse,
-  RunsStatus
-} from "./contracts.js"
-import type {
-  ActiveRunSummarySchema,
-  CancelResponseSchema,
-  ChatAcknowledgementSchema,
-  ChatReceiptResponseSchema,
-  QueuedCancelResponseSchema,
-  RunsStatusSchema
+import type { Mapped } from "../common/json.js"
+import { HISTORY_WINDOW } from "./history-query-schema.js"
+import {
+  RECEIPT_RUN,
+  type ActiveRunSummarySchema,
+  type CancelResponseSchema,
+  type ChatAcknowledgementSchema,
+  type ChatReceiptResponseSchema,
+  type HistoryWindow,
+  type QueuedCancelResponseSchema,
+  type RunsStatusSchema,
+  type TurnWorkWindow
 } from "./facade-schema.js"
 import type { MarkSessionReadResponseSchema } from "./schema.js"
 
@@ -29,7 +22,7 @@ type ReadResponseWire = Schema.Schema.Type<typeof MarkSessionReadResponseSchema>
 type ActiveRunSummaryWire = Schema.Schema.Type<typeof ActiveRunSummarySchema>
 type RunsStatusWire = Schema.Schema.Type<typeof RunsStatusSchema>
 
-const mapActiveRunSummary = (run: ActiveRunSummaryWire): ActiveRunSummary => {
+const mapActiveRunSummary = (run: ActiveRunSummaryWire) => {
   const {
     run_id,
     turn_id,
@@ -70,7 +63,7 @@ const mapActiveRunSummary = (run: ActiveRunSummaryWire): ActiveRunSummary => {
   }
 }
 
-export const mapRunsStatus = (response: RunsStatusWire): RunsStatus => {
+const mapRunsStatusValue = (response: RunsStatusWire) => {
   const {
     observed_at,
     total_retained,
@@ -88,11 +81,12 @@ export const mapRunsStatus = (response: RunsStatusWire): RunsStatus => {
   }
 }
 
-export const mapChatReceipt = (receipt: ChatReceiptWire): ChatReceipt => {
+const mapChatReceiptValue = (receipt: ChatReceiptWire) => {
   const {
     run,
     session_id,
     status,
+    delivery,
     client_id,
     sessionId: _sessionId,
     clientId: _clientId,
@@ -103,11 +97,12 @@ export const mapChatReceipt = (receipt: ChatReceiptWire): ChatReceipt => {
     run: run.kind === RECEIPT_RUN.run ? { kind: run.kind, runId: run.run_id } : run,
     sessionId: session_id,
     status,
+    delivery,
     clientId: client_id
   }
 }
 
-export const mapCancelResponse = (response: CancelResponseWire): CancelResponse => {
+const mapCancelResponseValue = (response: CancelResponseWire) => {
   const {
     run_id,
     cancel_requested,
@@ -120,19 +115,17 @@ export const mapCancelResponse = (response: CancelResponseWire): CancelResponse 
   return { ...extras, status, runId: run_id, cancelRequested: cancel_requested }
 }
 
-export const mapQueuedCancelResponse = (
-  response: QueuedCancelResponseWire
-): QueuedCancelResponse => {
+const mapQueuedCancelResponseValue = (response: QueuedCancelResponseWire) => {
   const { client_id, status, clientId: _clientId, ...extras } = response
   return { ...extras, status, clientId: client_id }
 }
 
-export const mapChatAcknowledgement = (response: ChatAcknowledgementWire): ChatAcknowledgement => {
+const mapChatAcknowledgementValue = (response: ChatAcknowledgementWire) => {
   const { status, ...extras } = response
   return { ...extras, status }
 }
 
-export const mapReadResponse = (response: ReadResponseWire): ReadResponse => {
+const mapReadResponseValue = (response: ReadResponseWire) => {
   const {
     session_id,
     has_unread,
@@ -140,12 +133,29 @@ export const mapReadResponse = (response: ReadResponseWire): ReadResponse => {
     hasUnread: _hasUnread,
     ...extras
   } = response
-  return {
-    ...extras,
-    sessionId: session_id,
-    hasUnread: has_unread
-  }
+  return { ...extras, sessionId: session_id, hasUnread: has_unread }
 }
+
+export type ActiveRunSummary = Mapped<typeof mapActiveRunSummary>
+export type RunsStatus = Mapped<typeof mapRunsStatusValue>
+export type ChatReceipt = Mapped<typeof mapChatReceiptValue>
+export type ReceiptRun = ChatReceipt["run"]
+export type CancelResponse = Mapped<typeof mapCancelResponseValue>
+export type QueuedCancelResponse = Mapped<typeof mapQueuedCancelResponseValue>
+export type ChatAcknowledgement = Mapped<typeof mapChatAcknowledgementValue>
+export type ReadResponse = Mapped<typeof mapReadResponseValue>
+
+export const mapRunsStatus = (response: RunsStatusWire): RunsStatus => mapRunsStatusValue(response)
+export const mapChatReceipt = (receipt: ChatReceiptWire): ChatReceipt =>
+  mapChatReceiptValue(receipt)
+export const mapCancelResponse = (response: CancelResponseWire): CancelResponse =>
+  mapCancelResponseValue(response)
+export const mapQueuedCancelResponse = (response: QueuedCancelResponseWire): QueuedCancelResponse =>
+  mapQueuedCancelResponseValue(response)
+export const mapChatAcknowledgement = (response: ChatAcknowledgementWire): ChatAcknowledgement =>
+  mapChatAcknowledgementValue(response)
+export const mapReadResponse = (response: ReadResponseWire): ReadResponse =>
+  mapReadResponseValue(response)
 
 type TurnWorkWindowQuery =
   | { readonly window: typeof HISTORY_WINDOW.latest }

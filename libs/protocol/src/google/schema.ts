@@ -1,21 +1,13 @@
 import { PLAIN_HTTP, SERVER_URL_ISSUE, serverUrlIssue } from "@arden-hq/std/url"
-import { strict } from "../common/boundary.js"
-import { Effect, Schema } from "effect"
-import { encodeSegment } from "../common/routes.js"
-import type { Agrees, Assert } from "../common/type-agreement.js"
-import {
-  GOOGLE_AUTHORIZATION_STATUS,
-  GOOGLE_GRANT,
-  GOOGLE_SERVICE_ID,
-  type GoogleAccount,
-  type GoogleAuthorizationStatus,
-  type GoogleAccountListResponse,
-  type GoogleDisconnectReceipt,
-  type GoogleOAuthStartResponse,
-  type GoogleServiceAuthorization
-} from "./contracts.js"
+import { Schema } from "effect"
+import type { Mapped } from "../common/json.js"
 
-const googlePath = "/google"
+export const GOOGLE_SERVICE_ID = {
+  gmail: "gmail",
+  calendar: "calendar",
+  googleDrive: "google_drive"
+} as const
+export const GOOGLE_AUTHORIZATION_STATUS = { ready: "ready", needsAuth: "needs_auth" } as const
 
 export const GoogleServiceIdSchema = Schema.Literals(Object.values(GOOGLE_SERVICE_ID))
 
@@ -25,17 +17,16 @@ export const GoogleAccountIdSchema = Schema.Trimmed.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+$/)
 )
 
-export const GoogleAccountGrantsSchema = Schema.Array(
-  Schema.Struct({
-    account_id: Schema.NonEmptyString.check(Schema.isMaxLength(255)).annotate({
-      description:
-        "Stable Google account ID from connected accounts; never an email or display name."
-    }),
-    service: GoogleServiceIdSchema.annotate({
-      description: "Google service this account grant authorizes."
-    })
+const GoogleAccountGrantSchema = Schema.Struct({
+  account_id: Schema.NonEmptyString.check(Schema.isMaxLength(255)).annotate({
+    description: "Stable Google account ID from connected accounts; never an email or display name."
+  }),
+  service: GoogleServiceIdSchema.annotate({
+    description: "Google service this account grant authorizes."
   })
-).check(
+})
+
+export const GoogleAccountGrantsSchema = Schema.Array(GoogleAccountGrantSchema).check(
   Schema.isMaxLength(128),
   Schema.makeFilter((accounts) =>
     new Set(accounts.map((account) => JSON.stringify([account.account_id, account.service])))
@@ -132,80 +123,60 @@ export const GoogleDisconnectReceiptSchema = Schema.Struct({
   account_id: GoogleAccountIdSchema
 })
 
-const mapAuthorization = (
-  authorization: typeof GoogleAuthorizationSchema.Type
-): GoogleServiceAuthorization => ({
-  service: authorization.service,
-  scopes: authorization.scopes,
-  status: authorization.status
-})
+export const GoogleGrantSchema = Schema.Literals([
+  "gmail_drafts",
+  "gmail_modify",
+  "calendar_list",
+  "calendar_freebusy",
+  "drive_read",
+  "drive_manage"
+] as const)
 
-const mapAccount = (account: typeof GoogleAccountSchema.Type): GoogleAccount => ({
-  id: account.id,
-  email: account.email,
-  authorizations: account.authorizations.map(mapAuthorization)
-})
+export type GoogleServiceId = typeof GoogleServiceIdSchema.Type
+export type GoogleAccountGrant = typeof GoogleAccountGrantSchema.Type
+export type GoogleAuthorizationStatus = typeof GoogleAuthorizationStatusSchema.Type
+export type GoogleServiceAuthorization = typeof GoogleAuthorizationSchema.Type
+export type GoogleAccount = typeof GoogleAccountSchema.Type
+export type GoogleGrant = typeof GoogleGrantSchema.Type
 
-export const toGoogleAccountList = (
-  response: typeof GoogleAccountListResponseSchema.Type
-): GoogleAccountListResponse => ({
+const mapGoogleAccountList = (response: typeof GoogleAccountListResponseSchema.Type) => ({
   oauthConfigured: response.oauth_configured,
   pendingOAuth: response.pending_oauth,
-  accounts: response.accounts.map(mapAccount)
+  accounts: response.accounts
 })
 
-export const toGoogleOAuthStart = (
-  response: typeof GoogleOAuthStartResponseSchema.Type
-): GoogleOAuthStartResponse => ({
+const mapGoogleOAuthStart = (response: typeof GoogleOAuthStartResponseSchema.Type) => ({
   service: response.service,
   authorizationUrl: response.authorization_url,
   expiresAt: response.expires_at,
   status: response.status
 })
 
-export const toGoogleDisconnectReceipt = (
-  response: typeof GoogleDisconnectReceiptSchema.Type
-): GoogleDisconnectReceipt => ({
+const mapGoogleDisconnectReceipt = (response: typeof GoogleDisconnectReceiptSchema.Type) => ({
   status: response.status,
   service: response.service,
   accountId: response.account_id
 })
 
-export const encodeGoogleOAuthPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(GoogleServiceIdSchema)(value).pipe(
-    Effect.map((service) => `${googlePath}/${encodeSegment(service)}/oauth`)
+export type GoogleAccountListResponse = Mapped<typeof mapGoogleAccountList>
+export type GoogleOAuthStartResponse = Mapped<typeof mapGoogleOAuthStart>
+export type GoogleDisconnectReceipt = Mapped<typeof mapGoogleDisconnectReceipt>
+
+export const toGoogleAccountList = (
+  response: typeof GoogleAccountListResponseSchema.Type
+): GoogleAccountListResponse => mapGoogleAccountList(response)
+
+export const toGoogleOAuthStart = (
+  response: typeof GoogleOAuthStartResponseSchema.Type
+): GoogleOAuthStartResponse => mapGoogleOAuthStart(response)
+
+export const toGoogleDisconnectReceipt = (
+  response: typeof GoogleDisconnectReceiptSchema.Type
+): GoogleDisconnectReceipt => mapGoogleDisconnectReceipt(response)
+
+export const accountReadyFor = (account: GoogleAccount, service: GoogleServiceId): boolean =>
+  account.authorizations.some(
+    (authorization) =>
+      authorization.service === service &&
+      authorization.status === GOOGLE_AUTHORIZATION_STATUS.ready
   )
-
-export const GoogleGrantSchema = Schema.Literals(Object.values(GOOGLE_GRANT))
-
-export const encodeGoogleGrantPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(Schema.Tuple([GoogleAccountIdSchema, GoogleGrantSchema]))(
-    value,
-    strict
-  ).pipe(
-    Effect.map(
-      ([accountId, grant]) =>
-        `${googlePath}/accounts/${encodeSegment(accountId)}/grants/${encodeSegment(grant)}`
-    )
-  )
-
-export const encodeGoogleAccountPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(Schema.Tuple([GoogleServiceIdSchema, GoogleAccountIdSchema]))(
-    value,
-    strict
-  ).pipe(
-    Effect.map(
-      ([service, accountId]) =>
-        `${googlePath}/${encodeSegment(service)}/accounts/${encodeSegment(accountId)}`
-    )
-  )
-
-export type GoogleAuthorizationStatusAgrees = Assert<
-  Agrees<(typeof GoogleAuthorizationStatusSchema)["Type"], GoogleAuthorizationStatus>
->

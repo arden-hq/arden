@@ -1,70 +1,64 @@
-import { decoderFor, runBoundary, strict } from "../common/boundary.js"
+import { routeFor, strictDecoderFor, strictEncoderFor } from "../common/boundary.js"
 import {
+  MarketplaceSkillInstallInputSchema,
   MarketplaceSkillListResponseSchema,
+  MarketplaceSkillSearchTextSchema,
+  SetSkillEnabledInputSchema,
+  SKILL_NAME_PATTERN,
   SkillContentSchema,
-  SkillSchema,
   SkillInstallReceiptSchema,
   SkillListResponseSchema,
+  SkillNameSchema,
   SkillRemoveReceiptSchema,
-  SkillToggleReceiptSchema,
-  encodeMarketplaceSkillInstallRequestEffect,
-  encodeMarketplaceSkillSearchPathEffect,
-  encodeSetSkillEnabledRequestEffect,
-  encodeSkillContentPathEffect,
-  encodeSkillItemPathEffect,
-  SKILL_NAME_PATTERN
+  SkillSchema,
+  SkillToggleReceiptSchema
 } from "./schema.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
 
 export const skillDecoders = {
-  list: decoderFor(SkillListResponseSchema, "Invalid skill list", strict),
-  skill: decoderFor(SkillSchema, "Invalid skill", strict),
-  marketplace: decoderFor(
+  list: strictDecoderFor(SkillListResponseSchema, "Invalid skill list"),
+  skill: strictDecoderFor(SkillSchema, "Invalid skill"),
+  marketplace: strictDecoderFor(
     MarketplaceSkillListResponseSchema,
-    "Invalid skill marketplace response",
-    strict
+    "Invalid skill marketplace response"
   ),
-  content: decoderFor(SkillContentSchema, "Invalid skill content", strict),
-  installed: decoderFor(SkillInstallReceiptSchema, "Invalid skill install response", strict),
-  toggled: decoderFor(SkillToggleReceiptSchema, "Invalid skill toggle response", strict),
-  removed: decoderFor(SkillRemoveReceiptSchema, "Invalid skill removal response", strict)
+  content: strictDecoderFor(SkillContentSchema, "Invalid skill content"),
+  installed: strictDecoderFor(SkillInstallReceiptSchema, "Invalid skill install response"),
+  toggled: strictDecoderFor(SkillToggleReceiptSchema, "Invalid skill toggle response"),
+  removed: strictDecoderFor(SkillRemoveReceiptSchema, "Invalid skill removal response")
 } as const
 
+const encodeInstall = strictEncoderFor(
+  MarketplaceSkillInstallInputSchema,
+  "Invalid marketplace skill install request"
+)
+const encodeEnabled = strictEncoderFor(SetSkillEnabledInputSchema, "Invalid skill toggle request")
+
 export const skillRequests = {
-  installMarketplace(id: string): string {
-    return runBoundary(
-      encodeMarketplaceSkillInstallRequestEffect({ id }),
-      "Invalid marketplace skill install request",
-      "encode"
-    )
-  },
-  setEnabled(enabled: boolean): string {
-    return runBoundary(
-      encodeSetSkillEnabledRequestEffect({ enabled }),
-      "Invalid skill toggle request",
-      "encode"
-    )
-  }
+  installMarketplace: (id: string): string => encodeInstall({ id }),
+  setEnabled: (enabled: boolean): string => encodeEnabled({ enabled })
 } as const
 
 export const skillRoutes = {
   collection: "/skills",
   marketplacePopular: "/skills/marketplace/popular",
-  marketplaceSearch(query: string): string {
-    return runBoundary(
-      encodeMarketplaceSkillSearchPathEffect(query),
-      "Invalid skill marketplace search",
-      "encode"
-    )
-  },
+  marketplaceSearch: routeFor(
+    MarketplaceSkillSearchTextSchema,
+    (query) => `/skills/marketplace/search?${new URLSearchParams({ q: query }).toString()}`,
+    "Invalid skill marketplace search"
+  ),
   marketplaceInstall: "/skills/marketplace/install",
-  item(name: string): string {
-    return runBoundary(encodeSkillItemPathEffect(name), "Invalid skill route", "encode")
-  },
-  content(name: string): string {
-    return runBoundary(encodeSkillContentPathEffect(name), "Invalid skill-content route", "encode")
-  }
+  item: routeFor(
+    SkillNameSchema,
+    (name) => `/skills/${encodeURIComponent(name)}`,
+    "Invalid skill route"
+  ),
+  content: routeFor(
+    SkillNameSchema,
+    (name) => `/skills/${encodeURIComponent(name)}/content`,
+    "Invalid skill-content route"
+  )
 } as const
 
 const SKILL_MENTION = new RegExp(`(?:^|(?<=\\s))/(${SKILL_NAME_PATTERN})(?![\\w/-])`, "g")

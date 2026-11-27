@@ -1,16 +1,14 @@
-import { decoderFor, runBoundary } from "../common/boundary.js"
+import { decoderFor, routeFor } from "../common/boundary.js"
 import {
-  SessionPermissionSchema,
-  DefaultApprovalModeSchema,
-  PermissionRuleListResponseSchema,
   CommandSandboxStatusSchema,
+  DefaultApprovalModeSchema,
+  PermissionIdSchema,
+  PermissionRuleListResponseSchema,
   PermissionWordsCompiledSchema,
-  encodeAutomationRulesPathEffect,
-  encodePermissionRulePathEffect,
-  encodeSpaceRulesPathEffect
+  SessionPermissionSchema
 } from "./schema.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
 export * from "./modes.js"
 export * from "./words.js"
 
@@ -29,21 +27,19 @@ export const permissionRoutes = {
   commandSandbox: "/permissions/command-sandbox",
   defaultMode: "/permissions/default-mode",
   session: (sessionId: string): string => `/permissions/sessions/${encodeURIComponent(sessionId)}`,
-  spaceRules(spaceId: string): string {
-    return runBoundary(encodeSpaceRulesPathEffect(spaceId), "Invalid Space rules route", "encode")
-  },
-  automationRules(automationId: string): string {
-    return runBoundary(
-      encodeAutomationRulesPathEffect(automationId),
-      "Invalid Automation rules route",
-      "encode"
-    )
-  },
-  rule(id: string): string {
-    return runBoundary(
-      encodePermissionRulePathEffect(id),
-      "Invalid permission rule route",
-      "encode"
-    )
-  }
+  spaceRules: routeFor(
+    PermissionIdSchema,
+    (id) => `/permissions/rules/spaces/${encodeURIComponent(id)}`,
+    "Invalid Space rules route"
+  ),
+  automationRules: routeFor(
+    PermissionIdSchema,
+    (id) => `/permissions/rules/automations/${encodeURIComponent(id)}`,
+    "Invalid Automation rules route"
+  ),
+  rule: routeFor(
+    PermissionIdSchema,
+    (id) => `/permissions/rules/${encodeURIComponent(id)}`,
+    "Invalid permission rule route"
+  )
 } as const

@@ -1,18 +1,19 @@
-import { makeEncoder, projectedDecoderFor } from "../common/boundary.js"
-import type { IntelligenceSettingsPatch } from "./contracts.js"
+import { projectedDecoderFor, strictEncoderFor } from "../common/boundary.js"
 import {
+  IntelligenceSettingsPatchRequestSchema,
   IntelligenceSettingsResponseSchema,
   mapSettings,
-  encodeIntelligenceSettingsPatchEffect
+  type IntelligenceSettingsPatch
 } from "./schema.js"
 import {
+  LimitSettingsPatchRequestSchema,
   LimitSettingsResponseSchema,
   mapLimitSettings,
-  encodeLimitSettingsPatchEffect,
   type LimitSettingsPatch
 } from "./limits.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
+export * from "./limits.js"
 
 export const intelligenceSettingsDecoders = {
   settings: projectedDecoderFor(
@@ -23,34 +24,16 @@ export const intelligenceSettingsDecoders = {
 } as const
 
 export const intelligenceSettingsRequests = {
-  update: makeEncoder<IntelligenceSettingsPatch>(
-    encodeIntelligenceSettingsPatchEffect,
-    "Invalid intelligence settings patch"
+  update: strictEncoderFor(
+    IntelligenceSettingsPatchRequestSchema,
+    "Invalid intelligence settings patch",
+    (changes: IntelligenceSettingsPatch) => ({ changes })
   )
 } as const
 
 export const intelligenceSettingsRoutes = Object.freeze({
   settings: "/settings/intelligence"
 })
-
-export {
-  applyLimitSettingsPatch,
-  DEFAULT_LIMIT_SETTINGS,
-  effectiveBackgroundLimit,
-  KEEP_GOING,
-  LIMIT_SETTINGS_CHANGE,
-  PLAN_STOP,
-  TOKEN_CAP
-} from "./limits.js"
-export type {
-  AutomationLimit,
-  KeepGoing,
-  LimitSettings,
-  LimitSettingsChange,
-  LimitSettingsPatch,
-  PlanStop,
-  TokenCap
-} from "./limits.js"
 
 export const limitSettingsDecoders = {
   settings: projectedDecoderFor(
@@ -61,9 +44,10 @@ export const limitSettingsDecoders = {
 } as const
 
 export const limitSettingsRequests = {
-  update: makeEncoder<LimitSettingsPatch>(
-    encodeLimitSettingsPatchEffect,
-    "Invalid limit settings patch"
+  update: strictEncoderFor(
+    LimitSettingsPatchRequestSchema,
+    "Invalid limit settings patch",
+    (changes: LimitSettingsPatch) => ({ changes })
   )
 } as const
 

@@ -1,26 +1,19 @@
-import { Effect, Schema, type SchemaAST } from "effect"
+import { Effect, Schema } from "effect"
+import type { Mapped } from "../common/json.js"
 import {
   IsoDateTimeStringSchema,
-  withExtras,
   NonNegativeIntSchema,
-  PositiveIntSchema
+  PositiveIntSchema,
+  withExtras
 } from "../common/schema.js"
-import {
-  STORAGE_CATEGORY,
-  STORAGE_CLEANUP_ACTION,
-  STORAGE_CURRENT_SESSION,
-  STORAGE_LIMIT,
-  type StorageCategory,
-  type StorageCleanupAction,
-  type StorageCleanupContext,
-  type StorageCleanupPlan,
-  type StorageCleanupRun,
-  type StorageOverview,
-  type StorageSettings,
-  type StorageStatus
-} from "./contracts.js"
 
-const strict: SchemaAST.ParseOptions = { onExcessProperty: "error" }
+export const STORAGE_LIMIT = { unlimited: "unlimited", limited: "limited" } as const
+export const STORAGE_CURRENT_SESSION = { none: "none", session: "session" } as const
+export const STORAGE_CLEANUP_ACTION = {
+  delete_archived_session: "delete_archived_session",
+  delete_inactive_session: "delete_inactive_session"
+} as const
+
 const NonEmptyTextSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(4_096))
 const SessionIdSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(255))
 const MaxSpaceGiBSchema = Schema.Number.check(
@@ -38,11 +31,19 @@ const CurrentSessionSchema = Schema.Union([
     session_id: SessionIdSchema
   })
 ])
-export const StoragePlanIdSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))
+const StoragePlanIdSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))
 
-const StorageCategoryIdSchema = Schema.Literals(Object.values(STORAGE_CATEGORY))
+const StorageCategoryIdSchema = Schema.Literals([
+  "chats",
+  "channels",
+  "agents",
+  "knowledge",
+  "skills",
+  "housekeeping",
+  "other"
+] as const)
 
-export const StorageCategoryResponseSchema = withExtras({
+const StorageCategoryResponseSchema = withExtras({
   id: StorageCategoryIdSchema,
   label: NonEmptyTextSchema,
   total_bytes: NonNegativeIntSchema,
@@ -51,7 +52,7 @@ export const StorageCategoryResponseSchema = withExtras({
   detail: Schema.String.check(Schema.isMaxLength(4_096))
 })
 
-export const StorageStatusResponseSchema = withExtras({
+const StorageStatusResponseSchema = withExtras({
   total_bytes: NonNegativeIntSchema,
   budget: Schema.Union([
     Schema.Struct({ kind: Schema.Literal(STORAGE_LIMIT.unlimited) }),
@@ -94,7 +95,7 @@ export const StorageOverviewResponseSchema = withExtras({
   settings: StorageSettingsResponseSchema
 })
 
-export const StorageCleanupActionResponseSchema = withExtras({
+const StorageCleanupActionResponseSchema = withExtras({
   kind: Schema.Literals(Object.values(STORAGE_CLEANUP_ACTION)),
   resource_id: NonEmptyTextSchema,
   name: NonEmptyTextSchema,
@@ -177,21 +178,24 @@ export const StorageCleanupRequestSchema = Schema.Struct({
   ...StorageCleanupContextRequestSchema.fields
 })
 
-const StorageSettingsPatchInputSchema = Schema.Struct({
+export const StorageSettingsPatchInputSchema = Schema.Struct({
   maxSpace: MaxSpaceSchema,
   allowArchivedSessionDeletion: Schema.Boolean,
   allowInactiveSessionDeletion: Schema.Boolean,
   inactiveSessionDays: PositiveIntSchema.check(Schema.isLessThanOrEqualTo(3_650)),
   minimumCurrentSessions: PositiveIntSchema.check(Schema.isLessThanOrEqualTo(100_000))
 })
-const StorageCleanupContextInputSchema = Schema.Struct({
-  currentSession: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(STORAGE_CURRENT_SESSION.none) }),
-    Schema.Struct({
-      kind: Schema.Literal(STORAGE_CURRENT_SESSION.session),
-      sessionId: SessionIdSchema
-    })
-  ]),
+
+const StorageCurrentSessionInputSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(STORAGE_CURRENT_SESSION.none) }),
+  Schema.Struct({
+    kind: Schema.Literal(STORAGE_CURRENT_SESSION.session),
+    sessionId: SessionIdSchema
+  })
+])
+
+export const StorageCleanupContextInputSchema = Schema.Struct({
+  currentSession: StorageCurrentSessionInputSchema,
   pinnedSessionIds: Schema.Array(SessionIdSchema)
 }).check(
   Schema.makeFilter((context) => {
@@ -202,17 +206,37 @@ const StorageCleanupContextInputSchema = Schema.Struct({
   })
 )
 
-type StorageCategoryWire = Schema.Schema.Type<typeof StorageCategoryResponseSchema>
-type StorageStatusWire = Schema.Schema.Type<typeof StorageStatusResponseSchema>
-type StorageSettingsWire = Schema.Schema.Type<typeof StorageSettingsResponseSchema>
-type StorageOverviewWire = Schema.Schema.Type<typeof StorageOverviewResponseSchema>
-type StorageCleanupActionWire = Schema.Schema.Type<typeof StorageCleanupActionResponseSchema>
-type StorageCleanupPlanWire = Schema.Schema.Type<typeof StorageCleanupPlanResponseSchema>
-type StorageCleanupRunWire = Schema.Schema.Type<typeof StorageCleanupRunResponseSchema>
+export const StorageCleanupRunInputSchema = Schema.Struct({
+  planId: StoragePlanIdSchema,
+  context: StorageCleanupContextInputSchema
+})
 
-const storagePlanIds = new WeakMap<StorageCleanupPlan, string>()
+export type StorageCategoryId = typeof StorageCategoryIdSchema.Type
+export type StorageSpaceLimit = typeof MaxSpaceSchema.Type
+export type StorageSettings = typeof StorageSettingsPatchInputSchema.Type
+export type StorageSettingsPatch = StorageSettings
+export type StorageCurrentSession = typeof StorageCurrentSessionInputSchema.Type
+export type StorageCleanupContext = typeof StorageCleanupContextInputSchema.Type
+export type StorageCleanupActionKind =
+  (typeof STORAGE_CLEANUP_ACTION)[keyof typeof STORAGE_CLEANUP_ACTION]
 
-const mapCategory = (category: StorageCategoryWire): StorageCategory => ({
+export const DEFAULT_STORAGE_SETTINGS: StorageSettings = Object.freeze({
+  maxSpace: { kind: STORAGE_LIMIT.unlimited },
+  allowArchivedSessionDeletion: false,
+  allowInactiveSessionDeletion: false,
+  inactiveSessionDays: 90,
+  minimumCurrentSessions: 100
+})
+
+type StorageCategoryWire = typeof StorageCategoryResponseSchema.Type
+type StorageStatusWire = typeof StorageStatusResponseSchema.Type
+type StorageSettingsWire = typeof StorageSettingsResponseSchema.Type
+type StorageOverviewWire = typeof StorageOverviewResponseSchema.Type
+type StorageCleanupActionWire = typeof StorageCleanupActionResponseSchema.Type
+type StorageCleanupPlanWire = typeof StorageCleanupPlanResponseSchema.Type
+type StorageCleanupRunWire = typeof StorageCleanupRunResponseSchema.Type
+
+const mapCategory = (category: StorageCategoryWire) => ({
   id: category.id,
   label: category.label,
   totalBytes: category.total_bytes,
@@ -221,7 +245,7 @@ const mapCategory = (category: StorageCategoryWire): StorageCategory => ({
   detail: category.detail
 })
 
-const mapStatus = (status: StorageStatusWire): StorageStatus => ({
+const mapStatus = (status: StorageStatusWire) => ({
   totalBytes: status.total_bytes,
   budget:
     status.budget.kind === STORAGE_LIMIT.limited
@@ -235,7 +259,7 @@ const mapStatus = (status: StorageStatusWire): StorageStatus => ({
   categories: status.categories.map(mapCategory)
 })
 
-export const mapSettings = (settings: StorageSettingsWire): StorageSettings => ({
+const mapSettingsValue = (settings: StorageSettingsWire): StorageSettings => ({
   maxSpace: settings.max_space,
   allowArchivedSessionDeletion: settings.allow_archived_session_deletion,
   allowInactiveSessionDeletion: settings.allow_inactive_session_deletion,
@@ -243,12 +267,12 @@ export const mapSettings = (settings: StorageSettingsWire): StorageSettings => (
   minimumCurrentSessions: settings.minimum_current_sessions
 })
 
-export const mapOverview = (overview: StorageOverviewWire): StorageOverview => ({
+const mapOverviewValue = (overview: StorageOverviewWire) => ({
   status: mapStatus(overview.status),
-  settings: mapSettings(overview.settings)
+  settings: mapSettingsValue(overview.settings)
 })
 
-const mapAction = (action: StorageCleanupActionWire): StorageCleanupAction => ({
+const mapAction = (action: StorageCleanupActionWire) => ({
   kind: action.kind,
   resourceId: action.resource_id,
   name: action.name,
@@ -258,41 +282,64 @@ const mapAction = (action: StorageCleanupActionWire): StorageCleanupAction => ({
   description: action.description
 })
 
-const mapPlan = (plan: StorageCleanupPlanWire): StorageCleanupPlan => {
-  const mapped: StorageCleanupPlan = {
-    beforeBytes: plan.before_bytes,
-    target:
-      plan.target.kind === STORAGE_LIMIT.limited
-        ? {
-            kind: plan.target.kind,
-            budgetBytes: plan.target.budget_bytes,
-            targetBytes: plan.target.target_bytes
-          }
-        : plan.target,
-    estimatedAfterBytes: plan.estimated_after_bytes,
-    estimatedReclaimableBytes: plan.estimated_reclaimable_bytes,
-    attainable: plan.attainable,
-    actions: plan.actions.map(mapAction),
-    blockers: [...plan.blockers],
-    createdAt: plan.created_at
-  }
+const mapPlanValue = (plan: StorageCleanupPlanWire) => ({
+  beforeBytes: plan.before_bytes,
+  target:
+    plan.target.kind === STORAGE_LIMIT.limited
+      ? {
+          kind: plan.target.kind,
+          budgetBytes: plan.target.budget_bytes,
+          targetBytes: plan.target.target_bytes
+        }
+      : plan.target,
+  estimatedAfterBytes: plan.estimated_after_bytes,
+  estimatedReclaimableBytes: plan.estimated_reclaimable_bytes,
+  attainable: plan.attainable,
+  actions: plan.actions.map(mapAction),
+  blockers: [...plan.blockers],
+  createdAt: plan.created_at
+})
+
+const mapRunValue = (run: StorageCleanupRunWire) => ({
+  reclaimedBytes: run.reclaimed_bytes,
+  actionsCompleted: run.actions_completed,
+  overview: mapOverviewValue(run.overview)
+})
+
+export type StorageCategory = Mapped<typeof mapCategory>
+export type StorageStatus = Mapped<typeof mapStatus>
+export type StorageBudget = StorageStatus["budget"]
+export type StorageOverview = Mapped<typeof mapOverviewValue>
+export type StorageCleanupAction = Mapped<typeof mapAction>
+export type StorageCleanupPlan = Mapped<typeof mapPlanValue>
+export type StorageCleanupTarget = StorageCleanupPlan["target"]
+export type StorageCleanupRun = Mapped<typeof mapRunValue>
+
+export interface PreparedStorageCleanupPreview {
+  readonly body: string
+  readonly decode: (value: unknown) => StorageCleanupPlan
+}
+
+export interface PreparedStorageCleanupRequest {
+  readonly body: string
+  readonly decode: (value: unknown) => StorageCleanupRun
+}
+
+const storagePlanIds = new WeakMap<StorageCleanupPlan, string>()
+
+export const mapSettings = (settings: StorageSettingsWire): StorageSettings =>
+  mapSettingsValue(settings)
+export const mapOverview = (overview: StorageOverviewWire): StorageOverview =>
+  mapOverviewValue(overview)
+
+export const mapPlan = (plan: StorageCleanupPlanWire): StorageCleanupPlan => {
+  const mapped: StorageCleanupPlan = mapPlanValue(plan)
   storagePlanIds.set(mapped, plan.plan_id)
   return mapped
 }
 
-const mapRun = (run: StorageCleanupRunWire): StorageCleanupRun => ({
-  reclaimedBytes: run.reclaimed_bytes,
-  actionsCompleted: run.actions_completed,
-  overview: mapOverview(run.overview)
-})
-
 export const getStoragePlanId = (plan: StorageCleanupPlan): string | undefined =>
   storagePlanIds.get(plan)
-
-export const decodeStorageCleanupPlanEffect = (
-  value: unknown
-): Effect.Effect<StorageCleanupPlan, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(StorageCleanupPlanResponseSchema)(value).pipe(Effect.map(mapPlan))
 
 export const decodeStorageCleanupRunForPlanEffect = (
   value: unknown,
@@ -311,22 +358,7 @@ export const decodeStorageCleanupRunForPlanEffect = (
         return undefined
       })
     )
-  )(value).pipe(Effect.map(mapRun))
-
-export const encodeStorageSettingsPatchEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(StorageSettingsPatchInputSchema)(value, strict).pipe(
-    Effect.map((settings) =>
-      JSON.stringify({
-        max_space: settings.maxSpace,
-        allow_archived_session_deletion: settings.allowArchivedSessionDeletion,
-        allow_inactive_session_deletion: settings.allowInactiveSessionDeletion,
-        inactive_session_days: settings.inactiveSessionDays,
-        minimum_current_sessions: settings.minimumCurrentSessions
-      })
-    )
-  )
+  )(value).pipe(Effect.map(mapRunValue))
 
 export const currentSessionToWire = (
   current: StorageCleanupContext["currentSession"]
@@ -341,33 +373,3 @@ export const currentSessionFromWire = (
   current.kind === STORAGE_CURRENT_SESSION.session
     ? { kind: current.kind, sessionId: current.session_id }
     : current
-
-export const encodeStorageCleanupContextEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(StorageCleanupContextInputSchema)(value, strict).pipe(
-    Effect.map((context) =>
-      JSON.stringify({
-        current_session: currentSessionToWire(context.currentSession),
-        pinned_session_ids: context.pinnedSessionIds
-      })
-    )
-  )
-
-export const encodeStorageCleanupRequestEffect = (
-  planId: unknown,
-  context: StorageCleanupContext
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(StoragePlanIdSchema)(planId).pipe(
-    Effect.flatMap((validPlanId) =>
-      Schema.decodeUnknownEffect(StorageCleanupContextInputSchema)(context, strict).pipe(
-        Effect.map((validContext) =>
-          JSON.stringify({
-            plan_id: validPlanId,
-            current_session: currentSessionToWire(validContext.currentSession),
-            pinned_session_ids: validContext.pinnedSessionIds
-          })
-        )
-      )
-    )
-  )

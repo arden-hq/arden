@@ -1,43 +1,46 @@
 import { Schema } from "effect"
 import { withExtras } from "../common/schema.js"
-import { APPROVAL_MODES } from "../permissions/modes.js"
-import {
-  ANSWER_SHAPE,
-  APPROVAL_REPLY,
-  APPROVED_AS,
-  ARGUMENT_EDITS,
-  CANCEL_TARGET,
-  CHAT_CAPTURE,
-  CHAT_REPLY_QUOTES_MAX,
-  CONNECTION_RESULT,
-  DECISION_ASKED,
-  FOLDER_ATTACH,
-  GRANT_LIST,
-  RELAY_COMMAND,
-  REQUESTED_MODE,
-  STANDING_GRANT,
-  TOOL_DECISION
-} from "./contracts.js"
-import { SENT_FROM } from "./history-message.js"
+import { APPROVAL_MODES, type ApprovalMode } from "../permissions/modes.js"
+import type { PERMISSION_RULE_LIST } from "../permissions/schema.js"
 import {
   ChatCaptureViaSchema,
   ChatImageSchema,
-  ChatSentFromSchema,
-  ReplyContextSchema
+  ReplyContextSchema,
+  SentFromSchema
 } from "./history-message-schema.js"
+import { CHAT_REPLY_QUOTES_MAX } from "./schema-fields.js"
 
-const tagged = <const Tag extends string>(kind: Tag) =>
-  Schema.Struct({ kind: Schema.Literal(kind) })
+export type ChatApprovalMode = ApprovalMode
+export type StandingRuleList =
+  | typeof PERMISSION_RULE_LIST.space
+  | typeof PERMISSION_RULE_LIST.global
+
+export const APPROVAL_REPLY = { none: "none", deny: "deny" } as const
+export const REQUESTED_MODE = { current: "current", mode: "mode" } as const
+export const CHAT_CAPTURE = { none: "none", capture: "capture" } as const
+export const ANSWER_SHAPE = { free: "free", schema: "schema" } as const
+export const STANDING_GRANT = { once: "once", standing: "standing" } as const
+export const GRANT_LIST = { cardDefault: "default", space: "space", global: "global" } as const
+export const TOOL_DECISION = {
+  unstated: "unstated",
+  denied: "denied",
+  approved: "approved"
+} as const
+export const FOLDER_ATTACH = { keep: "keep", attach: "attach" } as const
+export const ARGUMENT_EDITS = { asAsked: "as_asked", edited: "edited" } as const
+export const APPROVED_AS = { asAsked: "as_asked", draft: "draft" } as const
+export const DECISION_ASKED = { unstated: "unstated", at: "at" } as const
+export const RELAY_COMMAND = { none: "none", command: "command" } as const
+export const CONNECTION_RESULT = { cardDefault: "default", stated: "stated" } as const
+export const CANCEL_TARGET = { run: "run", session: "session" } as const
+export const TOOL_APPROVAL_ALTERNATIVE = { draft: "draft" } as const
+export type ToolApprovalAlternative =
+  (typeof TOOL_APPROVAL_ALTERNATIVE)[keyof typeof TOOL_APPROVAL_ALTERNATIVE]
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
 
-export const SentFromSchema = Schema.Union([
-  tagged(SENT_FROM.typed),
-  Schema.Struct({ kind: Schema.Literal(SENT_FROM.surface), surface: ChatSentFromSchema })
-])
-
 export const RequestedApprovalModeSchema = Schema.Union([
-  tagged(REQUESTED_MODE.current),
+  Schema.Struct({ kind: Schema.Literal(REQUESTED_MODE.current) }),
   Schema.Struct({
     kind: Schema.Literal(REQUESTED_MODE.mode),
     mode: Schema.Literals(APPROVAL_MODES)
@@ -45,22 +48,28 @@ export const RequestedApprovalModeSchema = Schema.Union([
 ])
 
 export const ChatCaptureSchema = Schema.Union([
-  tagged(CHAT_CAPTURE.none),
+  Schema.Struct({ kind: Schema.Literal(CHAT_CAPTURE.none) }),
   Schema.Struct({ kind: Schema.Literal(CHAT_CAPTURE.capture), via: ChatCaptureViaSchema })
 ])
 
 export const AnswerShapeSchema = Schema.Union([
-  tagged(ANSWER_SHAPE.free),
+  Schema.Struct({ kind: Schema.Literal(ANSWER_SHAPE.free) }),
   Schema.Struct({ kind: Schema.Literal(ANSWER_SHAPE.schema), schema: JsonObject })
 ])
 
+const GrantListSchema = Schema.Literals(Object.values(GRANT_LIST))
+
 const StandingGrantSchema = Schema.Union([
-  tagged(STANDING_GRANT.once),
-  Schema.Struct({
-    kind: Schema.Literal(STANDING_GRANT.standing),
-    list: Schema.Literals([GRANT_LIST.cardDefault, GRANT_LIST.space, GRANT_LIST.global])
-  })
+  Schema.Struct({ kind: Schema.Literal(STANDING_GRANT.once) }),
+  Schema.Struct({ kind: Schema.Literal(STANDING_GRANT.standing), list: GrantListSchema })
 ])
+
+const ArgumentEditsSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(ARGUMENT_EDITS.asAsked) }),
+  Schema.Struct({ kind: Schema.Literal(ARGUMENT_EDITS.edited), arguments: JsonObject })
+])
+
+const ApprovedAsSchema = Schema.Literals(Object.values(APPROVED_AS))
 
 export const ToolDecisionSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(TOOL_DECISION.unstated), grant: StandingGrantSchema }),
@@ -68,12 +77,9 @@ export const ToolDecisionSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(TOOL_DECISION.approved),
     grant: StandingGrantSchema,
-    folder: Schema.Literals([FOLDER_ATTACH.keep, FOLDER_ATTACH.attach]),
-    edits: Schema.Union([
-      tagged(ARGUMENT_EDITS.asAsked),
-      Schema.Struct({ kind: Schema.Literal(ARGUMENT_EDITS.edited), arguments: JsonObject })
-    ]),
-    as: Schema.Literals([APPROVED_AS.asAsked, APPROVED_AS.draft])
+    folder: Schema.Literals(Object.values(FOLDER_ATTACH)),
+    edits: ArgumentEditsSchema,
+    as: ApprovedAsSchema
   })
 ]).check(
   Schema.makeFilter((decision) =>
@@ -86,17 +92,17 @@ export const ToolDecisionSchema = Schema.Union([
 )
 
 export const DecisionAskedSchema = Schema.Union([
-  tagged(DECISION_ASKED.unstated),
+  Schema.Struct({ kind: Schema.Literal(DECISION_ASKED.unstated) }),
   Schema.Struct({ kind: Schema.Literal(DECISION_ASKED.at), at: Schema.NonEmptyString })
 ])
 
 export const RelayCommandSchema = Schema.Union([
-  tagged(RELAY_COMMAND.none),
+  Schema.Struct({ kind: Schema.Literal(RELAY_COMMAND.none) }),
   Schema.Struct({ kind: Schema.Literal(RELAY_COMMAND.command), id: Schema.NonEmptyString })
 ])
 
 export const ConnectionResultTextSchema = Schema.Union([
-  tagged(CONNECTION_RESULT.cardDefault),
+  Schema.Struct({ kind: Schema.Literal(CONNECTION_RESULT.cardDefault) }),
   Schema.Struct({ kind: Schema.Literal(CONNECTION_RESULT.stated), text: Schema.String })
 ])
 
@@ -114,7 +120,7 @@ export const ChatRequestSchema = withExtras({
   images: Schema.Array(ChatImageSchema),
   reply_to: Schema.Array(ReplyContextSchema).check(Schema.isMaxLength(CHAT_REPLY_QUOTES_MAX)),
   approval_reply: Schema.Union([
-    tagged(APPROVAL_REPLY.none),
+    Schema.Struct({ kind: Schema.Literal(APPROVAL_REPLY.none) }),
     Schema.Struct({
       kind: Schema.Literal(APPROVAL_REPLY.deny),
       run_id: Schema.NonEmptyString,
@@ -152,3 +158,15 @@ export const CancelRequestSchema = Schema.Union([
     hold_queue: Schema.Boolean
   })
 ])
+
+export type RequestedApprovalMode = typeof RequestedApprovalModeSchema.Type
+export type ChatCapture = typeof ChatCaptureSchema.Type
+export type AnswerShape = typeof AnswerShapeSchema.Type
+export type GrantList = typeof GrantListSchema.Type
+export type StandingGrant = typeof StandingGrantSchema.Type
+export type ArgumentEdits = typeof ArgumentEditsSchema.Type
+export type ApprovedAs = typeof ApprovedAsSchema.Type
+export type ToolDecision = typeof ToolDecisionSchema.Type
+export type DecisionAsked = typeof DecisionAskedSchema.Type
+export type RelayCommand = typeof RelayCommandSchema.Type
+export type ConnectionResultText = typeof ConnectionResultTextSchema.Type

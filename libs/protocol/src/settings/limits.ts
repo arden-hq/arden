@@ -1,97 +1,16 @@
-import { Effect, Schema, type SchemaAST } from "effect"
-import type { JsonRecord } from "../common/json.js"
+import { Effect, Schema } from "effect"
+import { strict } from "../common/boundary.js"
 import { IsoDateTimeStringSchema, withExtras } from "../common/schema.js"
 
 export const PLAN_STOP = { unlimited: "unlimited", at: "at" } as const
-
-export type PlanStop =
-  | { readonly kind: "unlimited" }
-  | { readonly kind: "at"; readonly percent: number }
-
 export const TOKEN_CAP = { uncapped: "uncapped", capped: "capped" } as const
-
-export type TokenCap =
-  | { readonly kind: "uncapped" }
-  | { readonly kind: "capped"; readonly tokens: number }
-
 export const KEEP_GOING = { off: "off", until: "until" } as const
-
-export type KeepGoing =
-  | { readonly kind: "off" }
-  | { readonly kind: "until"; readonly until: string }
-
-export interface AutomationLimit extends JsonRecord {
-  readonly pause: PlanStop
-  readonly cap: TokenCap
-}
-
-export interface LimitSettings extends JsonRecord {
-  readonly ardenLimit: PlanStop
-  readonly backgroundLimit: PlanStop
-  readonly keepGoing: KeepGoing
-  readonly automationLimits: Readonly<Record<string, AutomationLimit>>
-}
-
 export const LIMIT_SETTINGS_CHANGE = {
   ardenLimit: "arden_limit",
   backgroundLimit: "background_limit",
   keepGoing: "keep_going",
   automationLimit: "automation_limit"
 } as const
-
-export type LimitSettingsChange =
-  | { readonly kind: "arden_limit"; readonly value: PlanStop }
-  | { readonly kind: "background_limit"; readonly value: PlanStop }
-  | { readonly kind: "keep_going"; readonly value: KeepGoing }
-  | {
-      readonly kind: "automation_limit"
-      readonly automation: string
-      readonly value: AutomationLimit
-    }
-
-export type LimitSettingsPatch = ReadonlyArray<LimitSettingsChange>
-
-export const DEFAULT_LIMIT_SETTINGS: LimitSettings = Object.freeze({
-  ardenLimit: { kind: PLAN_STOP.at, percent: 90 },
-  backgroundLimit: { kind: PLAN_STOP.at, percent: 70 },
-  keepGoing: { kind: KEEP_GOING.off },
-  automationLimits: {}
-})
-
-export const effectiveBackgroundLimit = (settings: LimitSettings): PlanStop => {
-  const { ardenLimit, backgroundLimit } = settings
-  if (ardenLimit.kind === PLAN_STOP.unlimited) return backgroundLimit
-  if (backgroundLimit.kind === PLAN_STOP.unlimited) return ardenLimit
-  return backgroundLimit.percent <= ardenLimit.percent ? backgroundLimit : ardenLimit
-}
-
-const isUnlimited = (limit: AutomationLimit): boolean =>
-  limit.pause.kind === PLAN_STOP.unlimited && limit.cap.kind === TOKEN_CAP.uncapped
-
-const applyLimitChange = (settings: LimitSettings, change: LimitSettingsChange): LimitSettings => {
-  switch (change.kind) {
-    case LIMIT_SETTINGS_CHANGE.ardenLimit:
-      return { ...settings, ardenLimit: change.value }
-    case LIMIT_SETTINGS_CHANGE.backgroundLimit:
-      return { ...settings, backgroundLimit: change.value }
-    case LIMIT_SETTINGS_CHANGE.keepGoing:
-      return { ...settings, keepGoing: change.value }
-    case LIMIT_SETTINGS_CHANGE.automationLimit: {
-      const { [change.automation]: _previous, ...others } = settings.automationLimits
-      return {
-        ...settings,
-        automationLimits: isUnlimited(change.value)
-          ? others
-          : { ...others, [change.automation]: change.value }
-      }
-    }
-  }
-}
-
-export const applyLimitSettingsPatch = (
-  settings: LimitSettings,
-  patch: LimitSettingsPatch
-): LimitSettings => patch.reduce(applyLimitChange, settings)
 
 const PercentSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(10),
@@ -152,7 +71,57 @@ export const LimitSettingsPatchRequestSchema = Schema.Struct({
   changes: Schema.NonEmptyArray(LimitSettingsChangeSchema)
 })
 
-type LimitSettingsWire = Schema.Schema.Type<typeof LimitSettingsResponseSchema>
+export type PlanStop = typeof PlanStopSchema.Type
+export type TokenCap = typeof TokenCapSchema.Type
+export type KeepGoing = typeof KeepGoingSchema.Type
+export type AutomationLimit = typeof AutomationLimitSchema.Type
+export type LimitSettings = typeof LimitSettingsSchema.Type
+export type LimitSettingsChange = typeof LimitSettingsChangeSchema.Type
+export type LimitSettingsPatch = ReadonlyArray<LimitSettingsChange>
+
+export const DEFAULT_LIMIT_SETTINGS: LimitSettings = Object.freeze({
+  ardenLimit: { kind: PLAN_STOP.at, percent: 90 },
+  backgroundLimit: { kind: PLAN_STOP.at, percent: 70 },
+  keepGoing: { kind: KEEP_GOING.off },
+  automationLimits: {}
+})
+
+export const effectiveBackgroundLimit = (settings: LimitSettings): PlanStop => {
+  const { ardenLimit, backgroundLimit } = settings
+  if (ardenLimit.kind === PLAN_STOP.unlimited) return backgroundLimit
+  if (backgroundLimit.kind === PLAN_STOP.unlimited) return ardenLimit
+  return backgroundLimit.percent <= ardenLimit.percent ? backgroundLimit : ardenLimit
+}
+
+const isUnlimited = (limit: AutomationLimit): boolean =>
+  limit.pause.kind === PLAN_STOP.unlimited && limit.cap.kind === TOKEN_CAP.uncapped
+
+const applyLimitChange = (settings: LimitSettings, change: LimitSettingsChange): LimitSettings => {
+  switch (change.kind) {
+    case LIMIT_SETTINGS_CHANGE.ardenLimit:
+      return { ...settings, ardenLimit: change.value }
+    case LIMIT_SETTINGS_CHANGE.backgroundLimit:
+      return { ...settings, backgroundLimit: change.value }
+    case LIMIT_SETTINGS_CHANGE.keepGoing:
+      return { ...settings, keepGoing: change.value }
+    case LIMIT_SETTINGS_CHANGE.automationLimit: {
+      const { [change.automation]: _previous, ...others } = settings.automationLimits
+      return {
+        ...settings,
+        automationLimits: isUnlimited(change.value)
+          ? others
+          : { ...others, [change.automation]: change.value }
+      }
+    }
+  }
+}
+
+export const applyLimitSettingsPatch = (
+  settings: LimitSettings,
+  patch: LimitSettingsPatch
+): LimitSettings => patch.reduce(applyLimitChange, settings)
+
+type LimitSettingsWire = typeof LimitSettingsResponseSchema.Type
 
 export const mapLimitSettings = (wire: LimitSettingsWire): LimitSettings => ({
   ardenLimit: wire.arden_limit,
@@ -168,18 +137,9 @@ export const limitSettingsResponse = (settings: LimitSettings): LimitSettingsWir
   automation_limits: settings.automationLimits
 })
 
-const strict: SchemaAST.ParseOptions = { onExcessProperty: "error" }
-
 export const decodeLimitSettingsPatchRequestEffect = (
   value: unknown
 ): Effect.Effect<LimitSettingsPatch, Schema.SchemaError, never> =>
   Schema.decodeUnknownEffect(LimitSettingsPatchRequestSchema)(value, strict).pipe(
     Effect.map((patch) => patch.changes)
-  )
-
-export const encodeLimitSettingsPatchEffect = (
-  value: LimitSettingsPatch
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(LimitSettingsPatchRequestSchema)({ changes: value }, strict).pipe(
-    Effect.map(JSON.stringify)
   )

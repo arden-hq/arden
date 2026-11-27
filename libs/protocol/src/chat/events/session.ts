@@ -7,78 +7,15 @@ import {
   sessionEvent,
   NonNegativeIntSchema
 } from "../../common/schema.js"
-import type { Agrees, Assert } from "../../common/type-agreement.js"
-import type { JsonRecord } from "../../common/json.js"
-import type { SessionFocus } from "../../sessions/focus/contracts.js"
-import type { TodoListItem } from "../../sessions/todos/contracts.js"
-
-export interface MessageIngestedEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.messageIngested
-  readonly client_id: string
-  readonly run_id: string
-}
-
-export interface TranscriptChangedEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.transcriptChanged
-}
-
-export interface CompactionStartedEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.compactionStarted
-  readonly run_id: string
-  readonly compaction_id: string
-  readonly messages_before: number
-}
 
 export const COMPACTION_OUTCOME = {
   succeeded: "succeeded",
   failed: "failed",
   cancelled: "cancelled"
 } as const
-
 export type CompactionOutcome = (typeof COMPACTION_OUTCOME)[keyof typeof COMPACTION_OUTCOME]
 
-export interface CompactionFinishedEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.compactionFinished
-  readonly run_id: string
-  readonly compaction_id: string
-  readonly outcome: CompactionOutcome
-  readonly messages_before: number
-  readonly messages_after: number
-}
-
-export interface FocusUpdatedEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.focusUpdated
-  readonly session_id: string
-  readonly focus: SessionFocus
-}
-
-export interface FocusClearedEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.focusCleared
-  readonly session_id: string
-}
-
-export interface TodoUpdatedEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.todoUpdated
-  readonly run_id: string
-  readonly tool_call_id: string
-  readonly explanation: TodoExplanation
-  readonly items: ReadonlyArray<TodoListItem>
-}
-
 export const TODO_EXPLANATION = { none: "none", given: "given" } as const
-
-export type TodoExplanation =
-  | { readonly kind: typeof TODO_EXPLANATION.none }
-  | { readonly kind: typeof TODO_EXPLANATION.given; readonly text: string }
-
-export type SessionStateEvent =
-  | MessageIngestedEvent
-  | TranscriptChangedEvent
-  | CompactionStartedEvent
-  | CompactionFinishedEvent
-  | FocusUpdatedEvent
-  | FocusClearedEvent
-  | TodoUpdatedEvent
 
 export const MessageIngestedEventSchema = event(SERVER_EVENT_TYPE.messageIngested, {
   client_id: Schema.String,
@@ -133,13 +70,15 @@ export const FocusClearedEventSchema = sessionEvent(
   {}
 )
 
+const TodoExplanationSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(TODO_EXPLANATION.none) }),
+  Schema.Struct({ kind: Schema.Literal(TODO_EXPLANATION.given), text: Schema.String })
+])
+
 export const TodoUpdatedEventSchema = event(SERVER_EVENT_TYPE.todoUpdated, {
   run_id: Schema.String,
   tool_call_id: Schema.String,
-  explanation: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(TODO_EXPLANATION.none) }),
-    Schema.Struct({ kind: Schema.Literal(TODO_EXPLANATION.given), text: Schema.String })
-  ]),
+  explanation: TodoExplanationSchema,
   items: Schema.Array(TodoListItemSchema)
 })
 
@@ -153,6 +92,12 @@ export const sessionStateEventSchemas = [
   TodoUpdatedEventSchema
 ] as const
 
-export type SessionStateEventAgrees = Assert<
-  Agrees<(typeof sessionStateEventSchemas)[number]["Type"], SessionStateEvent>
->
+export type TodoExplanation = typeof TodoExplanationSchema.Type
+export type MessageIngestedEvent = typeof MessageIngestedEventSchema.Type
+export type TranscriptChangedEvent = typeof TranscriptChangedEventSchema.Type
+export type CompactionStartedEvent = typeof CompactionStartedEventSchema.Type
+export type CompactionFinishedEvent = typeof CompactionFinishedEventSchema.Type
+export type FocusUpdatedEvent = typeof FocusUpdatedEventSchema.Type
+export type FocusClearedEvent = typeof FocusClearedEventSchema.Type
+export type TodoUpdatedEvent = typeof TodoUpdatedEventSchema.Type
+export type SessionStateEvent = (typeof sessionStateEventSchemas)[number]["Type"]

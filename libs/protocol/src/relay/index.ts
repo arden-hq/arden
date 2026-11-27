@@ -1,14 +1,13 @@
-import { decoderFor, makeEncoder } from "../common/boundary.js"
-export { RELAY_CONNECTION, RELAY_PAIR_REQUEST, RELAY_PRESENCE, RELAY_SETTING } from "./schema.js"
+import { decoderFor, strictEncoderFor } from "../common/boundary.js"
 import {
   RELAY_CONNECTION,
-  encodeRelayPairDecisionEffect,
-  encodeRelaySettingsPatchEffect,
+  RelayPairDecisionSchema,
   RelayPairOfferSchema,
-  RelayStatusSchema,
-  type RelayPairDecisionSchema,
-  type RelaySettingsPatchSchema
+  RelaySettingsPatchSchema,
+  RelayStatusSchema
 } from "./schema.js"
+
+export { RELAY_CONNECTION, RELAY_PAIR_REQUEST, RELAY_PRESENCE, RELAY_SETTING } from "./schema.js"
 
 export type RelayStatus = typeof RelayStatusSchema.Type
 export type RelayDevice = RelayStatus["devices"][number]
@@ -24,14 +23,8 @@ export const relayDecoders = {
 } as const
 
 export const relayRequests = {
-  decision: makeEncoder<RelayPairDecision>(
-    encodeRelayPairDecisionEffect,
-    "Invalid pairing decision"
-  ),
-  settings: makeEncoder<RelaySettingsPatch>(
-    encodeRelaySettingsPatchEffect,
-    "Invalid iPhone settings"
-  )
+  decision: strictEncoderFor(RelayPairDecisionSchema, "Invalid pairing decision"),
+  settings: strictEncoderFor(RelaySettingsPatchSchema, "Invalid iPhone settings")
 } as const
 
 export const relayRoutes = {

@@ -1,40 +1,7 @@
 import { SERVER_EVENT_TYPE } from "../../common/event-types.js"
 import { Schema } from "effect"
 import { event } from "../../common/schema.js"
-import type { Agrees, Assert } from "../../common/type-agreement.js"
-import type { JsonRecord } from "../../common/json.js"
-import {
-  ContentStartSchema,
-  MessageClosureSchema,
-  StreamRecordSchema,
-  type ContentStart,
-  type MessageClosure,
-  type StreamRecord
-} from "./text.js"
-
-export interface ReasoningMessageStartEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.reasoningMessageStart
-  readonly message_id: string
-  readonly record: StreamRecord
-}
-
-export interface ReasoningMessageContentEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.reasoningMessageContent
-  readonly message_id: string
-  readonly delta: string
-}
-
-export interface ReasoningMessageEndEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.reasoningMessageEnd
-  readonly message_id: string
-  readonly closure: MessageClosure
-  readonly content_start: ContentStart
-}
-
-export type ReasoningStreamEvent =
-  | ReasoningMessageStartEvent
-  | ReasoningMessageContentEvent
-  | ReasoningMessageEndEvent
+import { ContentStartSchema, MessageClosureSchema, StreamRecordSchema } from "./text.js"
 
 export const ReasoningMessageStartEventSchema = event(SERVER_EVENT_TYPE.reasoningMessageStart, {
   message_id: Schema.String,
@@ -58,6 +25,7 @@ export const reasoningStreamEventSchemas = [
   ReasoningMessageEndEventSchema
 ] as const
 
-export type ReasoningStreamEventAgrees = Assert<
-  Agrees<(typeof reasoningStreamEventSchemas)[number]["Type"], ReasoningStreamEvent>
->
+export type ReasoningMessageStartEvent = typeof ReasoningMessageStartEventSchema.Type
+export type ReasoningMessageContentEvent = typeof ReasoningMessageContentEventSchema.Type
+export type ReasoningMessageEndEvent = typeof ReasoningMessageEndEventSchema.Type
+export type ReasoningStreamEvent = (typeof reasoningStreamEventSchemas)[number]["Type"]

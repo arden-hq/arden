@@ -1,6 +1,6 @@
 import { SERVER_EVENT_TYPE } from "../common/event-types.js"
 import { isPublicActivityTool } from "../views/tool-words.js"
-import type { ChatProjectionEvent } from "./events/stream.js"
+import type { ChatProjectionEvent } from "./schema.js"
 import { RUN_ACTIVITY_TARGET } from "./events/run.js"
 import { TOOL_PARENT, TOOL_PRESENTATION } from "./tool-face.js"
 import type { JsonRecord } from "../common/json.js"

@@ -1,43 +1,37 @@
 import {
-  decoderFor,
-  makeEncoder,
-  projectedDecoderFor,
-  runBoundary,
-  strict
+  routeFor,
+  strictDecoderFor,
+  strictEncoderFor,
+  strictProjectedDecoderFor
 } from "../common/boundary.js"
-import type {
-  GitHubConnectRequest,
-  McpPresetId,
-  McpServerInput,
-  McpServerUpdate
-} from "./contracts.js"
 import {
+  GitHubConnectRequestSchema,
+  GitHubConnectionStateSchema,
+  GitHubReadOnlyRequestSchema,
+  McpCreateServerRequestSchema,
   McpOAuthStartResponseSchema,
   McpOfferDeclineReceiptSchema,
+  McpOfferDeclineRequestSchema,
   McpOfferListSchema,
-  encodeMcpOfferDeclineRequestEffect,
-  toMcpOAuthStart,
+  McpPresetIdSchema,
   McpPresetInstallResponseSchema,
-  mapPresetInstall,
   McpPresetListResponseSchema,
-  toMcpPresetList,
   McpRemoveReceiptSchema,
-  McpServerSchema,
-  mapServer,
   McpServerListResponseSchema,
+  McpServerNameSchema,
+  McpServerSchema,
+  McpSetEnabledRequestSchema,
+  McpUpdateServerRequestSchema,
+  mapPresetInstall,
+  mapServer,
+  toGitHubConnectionState,
+  toMcpOAuthStart,
+  toMcpPresetList,
   toMcpServerList,
-  encodeMcpCreateServerRequestEffect,
-  encodeMcpPresetPathEffect,
-  encodeMcpServerPathEffect,
-  encodeMcpSetEnabledRequestEffect,
-  encodeMcpUpdateServerRequestEffect,
-  encodeGitHubConnectRequestEffect,
-  encodeGitHubReadOnlyRequestEffect,
-  GitHubConnectionStateSchema,
-  toGitHubConnectionState
+  type McpPresetId
 } from "./schema.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
 export * from "./status.js"
 
 export const mcpOAuthClientReferences = {
@@ -53,80 +47,68 @@ export const mcpOAuthClientReferences = {
 export const mcpOAuthRedirectUri = "http://127.0.0.1:19876/mcp/oauth/callback"
 
 export const mcpDecoders = {
-  presets: projectedDecoderFor(
+  presets: strictProjectedDecoderFor(
     McpPresetListResponseSchema,
     toMcpPresetList,
-    "Invalid MCP preset catalog",
-    strict
+    "Invalid MCP preset catalog"
   ),
-  installed: projectedDecoderFor(
+  installed: strictProjectedDecoderFor(
     McpPresetInstallResponseSchema,
     mapPresetInstall,
-    "Invalid MCP preset installation",
-    strict
+    "Invalid MCP preset installation"
   ),
-  list: projectedDecoderFor(
+  list: strictProjectedDecoderFor(
     McpServerListResponseSchema,
     toMcpServerList,
-    "Invalid MCP server list",
-    strict
+    "Invalid MCP server list"
   ),
-  server: projectedDecoderFor(McpServerSchema, mapServer, "Invalid MCP server", strict),
-  oauth: projectedDecoderFor(
+  server: strictProjectedDecoderFor(McpServerSchema, mapServer, "Invalid MCP server"),
+  oauth: strictProjectedDecoderFor(
     McpOAuthStartResponseSchema,
     toMcpOAuthStart,
-    "Invalid MCP OAuth response",
-    strict
+    "Invalid MCP OAuth response"
   ),
-  removed: decoderFor(McpRemoveReceiptSchema, "Invalid MCP removal response", strict),
-  offers: decoderFor(McpOfferListSchema, "Invalid MCP offer list", strict),
-  offerDeclined: decoderFor(McpOfferDeclineReceiptSchema, "Invalid MCP offer response", strict),
-  github: projectedDecoderFor(
+  removed: strictDecoderFor(McpRemoveReceiptSchema, "Invalid MCP removal response"),
+  offers: strictDecoderFor(McpOfferListSchema, "Invalid MCP offer list"),
+  offerDeclined: strictDecoderFor(McpOfferDeclineReceiptSchema, "Invalid MCP offer response"),
+  github: strictProjectedDecoderFor(
     GitHubConnectionStateSchema,
     toGitHubConnectionState,
-    "Invalid GitHub connection state",
-    strict
+    "Invalid GitHub connection state"
   )
 } as const
 
+const encodeSetEnabled = strictEncoderFor(McpSetEnabledRequestSchema, "Invalid MCP enabled request")
+const encodeDeclineOffer = strictEncoderFor(
+  McpOfferDeclineRequestSchema,
+  "Invalid MCP offer request"
+)
+const encodeGitHubReadOnly = strictEncoderFor(
+  GitHubReadOnlyRequestSchema,
+  "Invalid GitHub read-only request"
+)
+
 export const mcpRequests = {
-  create: makeEncoder<McpServerInput>(
-    encodeMcpCreateServerRequestEffect,
-    "Invalid MCP server request"
-  ),
-  update: makeEncoder<McpServerUpdate>(
-    encodeMcpUpdateServerRequestEffect,
-    "Invalid MCP server update"
-  ),
-  setEnabled: (enabled: boolean): string =>
-    runBoundary(
-      encodeMcpSetEnabledRequestEffect({ enabled }),
-      "Invalid MCP enabled request",
-      "encode"
-    ),
+  create: strictEncoderFor(McpCreateServerRequestSchema, "Invalid MCP server request"),
+  update: strictEncoderFor(McpUpdateServerRequestSchema, "Invalid MCP server update"),
+  setEnabled: (enabled: boolean): string => encodeSetEnabled({ enabled }),
   declineOffer: (sessionId: string, toolCallId: string): string =>
-    runBoundary(
-      encodeMcpOfferDeclineRequestEffect({ session_id: sessionId, tool_call_id: toolCallId }),
-      "Invalid MCP offer request",
-      "encode"
-    ),
-  githubConnect: makeEncoder<GitHubConnectRequest>(
-    encodeGitHubConnectRequestEffect,
-    "Invalid GitHub connect request"
-  ),
-  githubReadOnly: (readOnly: boolean): string =>
-    runBoundary(
-      encodeGitHubReadOnlyRequestEffect({ read_only: readOnly }),
-      "Invalid GitHub read-only request",
-      "encode"
-    )
+    encodeDeclineOffer({ session_id: sessionId, tool_call_id: toolCallId }),
+  githubConnect: strictEncoderFor(GitHubConnectRequestSchema, "Invalid GitHub connect request"),
+  githubReadOnly: (readOnly: boolean): string => encodeGitHubReadOnly({ read_only: readOnly })
 } as const
 
-const serverPath = (name: string) =>
-  runBoundary(encodeMcpServerPathEffect(name), "Invalid MCP server route", "encode")
+const serverPath = routeFor(
+  McpServerNameSchema,
+  (name) => `/mcp/servers/${encodeURIComponent(name)}`,
+  "Invalid MCP server route"
+)
 
-const presetPath = (presetId: McpPresetId) =>
-  runBoundary(encodeMcpPresetPathEffect(presetId), "Invalid MCP preset route", "encode")
+const presetPath = routeFor(
+  McpPresetIdSchema,
+  (presetId) => `/mcp/presets/${encodeURIComponent(presetId)}`,
+  "Invalid MCP preset route"
+)
 
 export const mcpRoutes = {
   collection: "/mcp/servers",

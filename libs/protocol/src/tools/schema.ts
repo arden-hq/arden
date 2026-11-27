@@ -1,14 +1,20 @@
 import { Schema } from "effect"
+import type { Mapped } from "../common/json.js"
 import { withExtras } from "../common/schema.js"
-import {
-  TOOL_ACTION,
-  TOOL_APPROVAL_OVERRIDE,
-  TOOL_SCOPE,
-  type ToolCatalogEntry,
-  type ToolCatalogResponse,
-  type ToolPolicy
-} from "./contracts.js"
-import { ToolDisplayWireSchema, toToolDisplay } from "./display.js"
+import { ToolDisplayWireSchema, toToolDisplay, type ToolDisplay } from "./display.js"
+
+export const TOOL_ACTION = {
+  read: "read",
+  draft: "draft",
+  write: "write",
+  execute: "execute"
+} as const
+export type ToolAction = (typeof TOOL_ACTION)[keyof typeof TOOL_ACTION]
+export type ToolScope = "internal" | "external"
+export const TOOL_APPROVAL_OVERRIDE = { approve: "approve", ask: "ask", deny: "deny" } as const
+export type ToolApprovalOverride =
+  (typeof TOOL_APPROVAL_OVERRIDE)[keyof typeof TOOL_APPROVAL_OVERRIDE]
+export type ToolDefaultApproval = Exclude<ToolApprovalOverride, typeof TOOL_APPROVAL_OVERRIDE.deny>
 
 const nonEmptyText = Schema.String.check(Schema.isMinLength(1))
 const toolName = Schema.String.check(
@@ -19,10 +25,9 @@ const toolName = Schema.String.check(
   )
 )
 
-export const ToolActionSchema = Schema.Literals(Object.values(TOOL_ACTION))
-export const ToolScopeSchema = Schema.Literals(Object.values(TOOL_SCOPE))
-export const ToolApprovalOverrideSchema = Schema.Literals(Object.values(TOOL_APPROVAL_OVERRIDE))
-export const ToolDefaultApprovalSchema = Schema.Literals([
+const ToolActionSchema = Schema.Literals(Object.values(TOOL_ACTION))
+const ToolScopeSchema = Schema.Literals(["internal", "external"] as const)
+const ToolDefaultApprovalSchema = Schema.Literals([
   TOOL_APPROVAL_OVERRIDE.approve,
   TOOL_APPROVAL_OVERRIDE.ask
 ])
@@ -32,14 +37,14 @@ const ToolPermissionListSchema = Schema.Array(nonEmptyText).check(
   )
 )
 
-export const ToolPolicySchema = withExtras({
+const ToolPolicySchema = withExtras({
   action: ToolActionSchema,
   scope: ToolScopeSchema,
   requires_approval: Schema.Boolean,
   permissions: ToolPermissionListSchema
 })
 
-export const ToolCatalogEntrySchema = withExtras({
+const ToolCatalogEntrySchema = withExtras({
   name: toolName,
   display_name: nonEmptyText,
   description: Schema.String,
@@ -68,21 +73,12 @@ export const ToolCatalogResponseSchema = withExtras({
   })
 )
 
-type ToolPolicyWire = Schema.Schema.Type<typeof ToolPolicySchema>
-type ToolCatalogEntryWire = Schema.Schema.Type<typeof ToolCatalogEntrySchema>
-
-const mapToolPolicy = (policy: ToolPolicyWire): ToolPolicy => {
+const mapToolPolicy = (policy: typeof ToolPolicySchema.Type) => {
   const { action, scope, requires_approval, permissions, ...extras } = policy
-  return {
-    ...extras,
-    action,
-    scope,
-    requiresApproval: requires_approval,
-    permissions
-  }
+  return { ...extras, action, scope, requiresApproval: requires_approval, permissions }
 }
 
-const mapToolCatalogEntry = (tool: ToolCatalogEntryWire): ToolCatalogEntry => {
+const mapToolCatalogEntry = (tool: typeof ToolCatalogEntrySchema.Type) => {
   const {
     name,
     display_name,
@@ -110,15 +106,21 @@ const mapToolCatalogEntry = (tool: ToolCatalogEntryWire): ToolCatalogEntry => {
   }
 }
 
-export const toToolCatalogResponse = (
-  response: typeof ToolCatalogResponseSchema.Type
-): ToolCatalogResponse => {
+const mapToolCatalogResponse = (response: typeof ToolCatalogResponseSchema.Type) => {
   const { tools, unlisted, ...extras } = response
   return {
     ...extras,
     tools: tools.map(mapToolCatalogEntry),
     unlisted: Object.fromEntries(
       Object.entries(unlisted).map(([name, wire]) => [name, toToolDisplay(wire)])
-    )
+    ) as Readonly<Record<string, ToolDisplay>>
   }
 }
+
+export type ToolPolicy = Mapped<typeof mapToolPolicy>
+export type ToolCatalogEntry = Mapped<typeof mapToolCatalogEntry>
+export type ToolCatalogResponse = Mapped<typeof mapToolCatalogResponse>
+
+export const toToolCatalogResponse = (
+  response: typeof ToolCatalogResponseSchema.Type
+): ToolCatalogResponse => mapToolCatalogResponse(response)

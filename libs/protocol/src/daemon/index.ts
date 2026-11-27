@@ -6,7 +6,19 @@ import {
   OperationalEventMessageSchema
 } from "./schema.js"
 
-export * from "./contracts.js"
+export {
+  CLI_ACCESS_FILE,
+  CONFIGURED_SERVER_EXIT,
+  LOCAL_CAPABILITY_HEADER,
+  OFFERED_TOOLS,
+  OPERATIONAL_SESSION,
+  PREVIOUS_WRITE,
+  RUN_EXECUTION,
+  SERVER_BOOT_HEADER,
+  STREAM_MARK,
+  daemonHandshake
+} from "./schema.js"
+export type * from "./schema.js"
 export * from "./command-line-routes.js"
 
 export const daemonDecoders = {

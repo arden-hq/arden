@@ -1,16 +1,13 @@
-import { decoderFor, makeEncoder, runBoundary } from "../../common/boundary.js"
-import type { AcknowledgeSpaceContinuityRequest } from "./contracts.js"
+import { decoderFor, routeFor, strictEncoderFor } from "../../common/boundary.js"
+import { encodeSegment, routeSegment } from "../../common/routes.js"
 import {
+  AcknowledgeSpaceContinuityRequestSchema,
   SpaceContinuitySeenStateSchema,
-  SpaceContinuityStateResponseSchema,
-  encodeAcknowledgeSpaceContinuityRequestEffect
+  SpaceContinuityStateResponseSchema
 } from "./schema.js"
-import {
-  encodeSpaceContinuityAcknowledgePathEffect,
-  encodeSpaceContinuityStatePathEffect
-} from "./routes.js"
 
-export * from "./contracts.js"
+export { RENDERED_CONTINUITY_RECORD, SEEN_ACKNOWLEDGEMENT } from "./schema.js"
+export type * from "./schema.js"
 
 export const spaceContinuityDecoders = {
   seen: decoderFor(SpaceContinuitySeenStateSchema, "Invalid Space continuity seen state"),
@@ -18,20 +15,21 @@ export const spaceContinuityDecoders = {
 } as const
 
 export const spaceContinuityRequests = {
-  acknowledge: makeEncoder<AcknowledgeSpaceContinuityRequest>(
-    encodeAcknowledgeSpaceContinuityRequestEffect,
+  acknowledge: strictEncoderFor(
+    AcknowledgeSpaceContinuityRequestSchema,
     "Invalid Space continuity acknowledgement"
   )
 } as const
 
-const route = (program: ReturnType<typeof encodeSpaceContinuityStatePathEffect>): string =>
-  runBoundary(program, "Invalid Space continuity route", "encode")
-
 export const spaceContinuityRoutes = {
-  state(spaceId: string): string {
-    return route(encodeSpaceContinuityStatePathEffect(spaceId))
-  },
-  acknowledge(spaceId: string): string {
-    return route(encodeSpaceContinuityAcknowledgePathEffect(spaceId))
-  }
+  state: routeFor(
+    routeSegment(),
+    (spaceId) => `/spaces/${encodeSegment(spaceId)}/continuity/state`,
+    "Invalid Space continuity route"
+  ),
+  acknowledge: routeFor(
+    routeSegment(),
+    (spaceId) => `/spaces/${encodeSegment(spaceId)}/continuity/acknowledge`,
+    "Invalid Space continuity route"
+  )
 } as const

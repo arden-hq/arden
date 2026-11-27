@@ -11,6 +11,8 @@ import {
   ConnectionAccountSchema
 } from "./approval-fields-schema.js"
 
+export const RUNTIME_RUN = { idle: "idle", active: "active" } as const
+
 export const RuntimeApprovalSnapshotSchema = withExtras({
   tool_id: Schema.String,
   source: Schema.Literals(["run", "deferred"] as const),
@@ -60,4 +62,26 @@ export const ActiveRunSnapshotSchema = withExtras({
   pending_connections: Schema.Array(RuntimeConnectionSnapshotSchema),
   waiting_tool_call_ids: Schema.Array(Schema.String)
 })
+
+const RuntimeRunSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(RUNTIME_RUN.idle) }),
+  Schema.Struct({ kind: Schema.Literal(RUNTIME_RUN.active), run: ActiveRunSnapshotSchema })
+])
+
+export const SessionRuntimeSnapshotSchema = withExtras({
+  session_id: Schema.String,
+  latest_event_seq: Schema.Int,
+  checkpoint_seq: Schema.Int,
+  active_run: RuntimeRunSchema,
+  blocking_work: Schema.Boolean,
+  pending_approvals: Schema.Array(RuntimeApprovalSnapshotSchema),
+  pending_connections: Schema.Array(RuntimeConnectionSnapshotSchema)
+})
+
+export type RuntimeApprovalSnapshot = typeof RuntimeApprovalSnapshotSchema.Type
+export type RuntimeConnectionSnapshot = typeof RuntimeConnectionSnapshotSchema.Type
+export type ActiveRunSnapshot = typeof ActiveRunSnapshotSchema.Type
+export type RuntimeRun = typeof RuntimeRunSchema.Type
+export type SessionRuntimeSnapshot = typeof SessionRuntimeSnapshotSchema.Type
+
 export * from "./approval-fields-schema.js"

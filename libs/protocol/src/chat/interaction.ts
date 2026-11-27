@@ -1,27 +1,37 @@
-import { INTERACTION_KIND, type InteractionKind } from "@arden-hq/std/message-vocabulary"
-import { Schema } from "effect"
-
 import {
-  ACTOR_NAME,
+  INTERACTION_KIND,
   INTERACTION_KINDS,
   INTERACTION_OUTCOMES,
-  INTERACTION_PREVIEW,
-  INTERACTION_REFERENCE,
   INTERACTION_SOURCES,
-  SENDER_ADDRESS,
-  SENDER_CAUSE,
-  type Interaction,
-  type InteractionSender
-} from "./history.js"
+  type InteractionKind
+} from "@arden-hq/std/message-vocabulary"
+import { Schema } from "effect"
 
-const tagged = <const Tag extends string>(kind: Tag) =>
-  Schema.Struct({ kind: Schema.Literal(kind) })
+export {
+  INTERACTION_KINDS,
+  INTERACTION_OUTCOMES,
+  INTERACTION_SOURCES,
+  type InteractionKind,
+  type InteractionOutcome,
+  type InteractionSource
+} from "@arden-hq/std/message-vocabulary"
+
+export const ACTOR_NAME = { unnamed: "unnamed", named: "named" } as const
+export const INTERACTION_REFERENCE = {
+  message: "message",
+  run: "run",
+  toolCall: "tool_call",
+  workflow: "workflow"
+} as const
+export const SENDER_ADDRESS = { unaddressed: "unaddressed", addressed: "addressed" } as const
+export const INTERACTION_PREVIEW = { unpreviewed: "unpreviewed", previewed: "previewed" } as const
+export const SENDER_CAUSE = { untraced: "untraced", traced: "traced" } as const
 
 export const InteractionActorSchema = Schema.Struct({
   source: Schema.Literals(INTERACTION_SOURCES),
   id: Schema.NonEmptyString,
   name: Schema.Union([
-    tagged(ACTOR_NAME.unnamed),
+    Schema.Struct({ kind: Schema.Literal(ACTOR_NAME.unnamed) }),
     Schema.Struct({ kind: Schema.Literal(ACTOR_NAME.named), text: Schema.String })
   ])
 })
@@ -37,14 +47,14 @@ export const InteractionReferenceSchema = Schema.Struct({
 })
 
 export const InteractionPreviewSchema = Schema.Union([
-  tagged(INTERACTION_PREVIEW.unpreviewed),
+  Schema.Struct({ kind: Schema.Literal(INTERACTION_PREVIEW.unpreviewed) }),
   Schema.Struct({ kind: Schema.Literal(INTERACTION_PREVIEW.previewed), text: Schema.String })
 ])
 
 const senderFields = {
   from: InteractionActorSchema,
   to: Schema.Union([
-    tagged(SENDER_ADDRESS.unaddressed),
+    Schema.Struct({ kind: Schema.Literal(SENDER_ADDRESS.unaddressed) }),
     Schema.Struct({
       kind: Schema.Literal(SENDER_ADDRESS.addressed),
       recipient: InteractionRecipientSchema
@@ -52,7 +62,7 @@ const senderFields = {
   ]),
   preview: InteractionPreviewSchema,
   caused_by: Schema.Union([
-    tagged(SENDER_CAUSE.untraced),
+    Schema.Struct({ kind: Schema.Literal(SENDER_CAUSE.untraced) }),
     Schema.Struct({
       kind: Schema.Literal(SENDER_CAUSE.traced),
       reference: InteractionReferenceSchema
@@ -74,12 +84,12 @@ export const interactionSenderFields = [
   }
 ] as const
 
-export const InteractionSenderSchema: Schema.Codec<InteractionSender> = Schema.Union([
+export const InteractionSenderSchema = Schema.Union([
   Schema.Struct(interactionSenderFields[0]),
   Schema.Struct(interactionSenderFields[1])
 ])
 
-export const InteractionSchema: Schema.Codec<Interaction> = Schema.Union([
+export const InteractionSchema = Schema.Union([
   Schema.Struct({ ...interactionSenderFields[0], content: Schema.String }),
   Schema.Struct({ ...interactionSenderFields[1], content: Schema.String })
 ])
@@ -90,3 +100,16 @@ export const AgentResultSchema = Schema.Struct({
   content: Schema.String,
   preview: InteractionPreviewSchema
 })
+
+export type ActorName = typeof InteractionActorSchema.fields.name.Type
+export type InteractionActor = typeof InteractionActorSchema.Type
+export type InteractionRecipient = typeof InteractionRecipientSchema.Type
+export type InteractionReferenceType =
+  (typeof INTERACTION_REFERENCE)[keyof typeof INTERACTION_REFERENCE]
+export type InteractionReference = typeof InteractionReferenceSchema.Type
+export type SenderAddress = typeof senderFields.to.Type
+export type InteractionPreview = typeof InteractionPreviewSchema.Type
+export type SenderCause = typeof senderFields.caused_by.Type
+export type InteractionSender = typeof InteractionSenderSchema.Type
+export type Interaction = typeof InteractionSchema.Type
+export type AgentResult = typeof AgentResultSchema.Type

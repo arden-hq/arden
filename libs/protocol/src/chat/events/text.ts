@@ -1,69 +1,11 @@
 import { SERVER_EVENT_TYPE } from "../../common/event-types.js"
 import { Schema } from "effect"
 import { event } from "../../common/schema.js"
-import type { Agrees, Assert } from "../../common/type-agreement.js"
-import type { AssistantTextPhase } from "../history.js"
-import { TEXT_PHASE } from "../history-message.js"
-import type { JsonRecord } from "../../common/json.js"
+import { TEXT_PHASE } from "../history-message-schema.js"
 
 export const STREAM_RECORD = { part: "part", unowned: "unowned" } as const
-
-export type StreamRecord =
-  | { readonly kind: typeof STREAM_RECORD.part; readonly record_id: string }
-  | { readonly kind: typeof STREAM_RECORD.unowned }
-
 export const MESSAGE_CLOSURE = { complete: "complete", abandoned: "abandoned" } as const
-
-export type MessageClosure =
-  | { readonly kind: typeof MESSAGE_CLOSURE.complete; readonly content: string }
-  | { readonly kind: typeof MESSAGE_CLOSURE.abandoned }
-
 export const CONTENT_START = { unanchored: "unanchored", anchored: "anchored" } as const
-
-export type ContentStart =
-  | { readonly kind: typeof CONTENT_START.unanchored }
-  | { readonly kind: typeof CONTENT_START.anchored; readonly seq: number }
-
-export const messageEnd = (
-  content: string | undefined
-): { readonly closure: MessageClosure; readonly content_start: ContentStart } => ({
-  closure:
-    content === undefined
-      ? { kind: MESSAGE_CLOSURE.abandoned }
-      : { kind: MESSAGE_CLOSURE.complete, content },
-  content_start: { kind: CONTENT_START.unanchored }
-})
-
-export interface TextMessageStartEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.textMessageStart
-  readonly message_id: string
-  readonly record: StreamRecord
-}
-
-export interface TextMessageContentEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.textMessageContent
-  readonly message_id: string
-  readonly delta: string
-}
-
-export interface TextMessageEndEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.textMessageEnd
-  readonly message_id: string
-  readonly closure: MessageClosure
-  readonly content_start: ContentStart
-}
-
-export interface TextMessagePhaseEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.textMessagePhase
-  readonly message_id: string
-  readonly phase: AssistantTextPhase
-}
-
-export type TextStreamEvent =
-  | TextMessageStartEvent
-  | TextMessageContentEvent
-  | TextMessageEndEvent
-  | TextMessagePhaseEvent
 
 export const StreamRecordSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(STREAM_RECORD.part), record_id: Schema.String }),
@@ -108,6 +50,21 @@ export const textStreamEventSchemas = [
   TextMessagePhaseEventSchema
 ] as const
 
-export type TextStreamEventAgrees = Assert<
-  Agrees<(typeof textStreamEventSchemas)[number]["Type"], TextStreamEvent>
->
+export type StreamRecord = typeof StreamRecordSchema.Type
+export type MessageClosure = typeof MessageClosureSchema.Type
+export type ContentStart = typeof ContentStartSchema.Type
+export type TextMessageStartEvent = typeof TextMessageStartEventSchema.Type
+export type TextMessageContentEvent = typeof TextMessageContentEventSchema.Type
+export type TextMessageEndEvent = typeof TextMessageEndEventSchema.Type
+export type TextMessagePhaseEvent = typeof TextMessagePhaseEventSchema.Type
+export type TextStreamEvent = (typeof textStreamEventSchemas)[number]["Type"]
+
+export const messageEnd = (
+  content: string | undefined
+): { readonly closure: MessageClosure; readonly content_start: ContentStart } => ({
+  closure:
+    content === undefined
+      ? { kind: MESSAGE_CLOSURE.abandoned }
+      : { kind: MESSAGE_CLOSURE.complete, content },
+  content_start: { kind: CONTENT_START.unanchored }
+})

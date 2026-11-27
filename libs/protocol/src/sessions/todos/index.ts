@@ -1,14 +1,16 @@
-import { decoderFor, makeEncoder, runBoundary } from "../../common/boundary.js"
-import type { SetTodoOverrideRequest } from "./contracts.js"
+import { decoderFor, routeFor, strictEncoderFor } from "../../common/boundary.js"
+import { encodeSegment, routeSegment } from "../../common/routes.js"
 import {
   EffectiveSessionTodoResponseSchema,
-  encodeSetTodoOverrideRequestEffect,
+  SetTodoOverrideRequestSchema,
   TodoLifecycleResponseSchema,
   TodoSnapshotSchema
 } from "./schema.js"
-import { encodeTodoOverridePathEffect, encodeTodoPathEffect } from "./routes.js"
 
-export * from "./contracts.js"
+export { SESSION_TODO, TODO_EXPLANATION, TODO_REASON, TODO_STATUS } from "./schema.js"
+export type * from "./schema.js"
+
+const todoPath = (sessionId: string): string => `/sessions/${encodeSegment(sessionId)}/todo`
 
 export const todoDecoders = {
   response: decoderFor(EffectiveSessionTodoResponseSchema, "Invalid session-todo response"),
@@ -17,21 +19,14 @@ export const todoDecoders = {
 } as const
 
 export const todoRequests = {
-  setOverride: makeEncoder<SetTodoOverrideRequest>(
-    encodeSetTodoOverrideRequestEffect,
-    "Invalid todo-override request"
-  )
+  setOverride: strictEncoderFor(SetTodoOverrideRequestSchema, "Invalid todo-override request")
 } as const
 
 export const todoRoutes = {
-  item(sessionId: string): string {
-    return runBoundary(encodeTodoPathEffect(sessionId), "Invalid session-todo route", "encode")
-  },
-  override(sessionId: string): string {
-    return runBoundary(
-      encodeTodoOverridePathEffect(sessionId),
-      "Invalid todo-override route",
-      "encode"
-    )
-  }
+  item: routeFor(routeSegment(), todoPath, "Invalid session-todo route"),
+  override: routeFor(
+    routeSegment(),
+    (sessionId) => `${todoPath(sessionId)}/override`,
+    "Invalid todo-override route"
+  )
 } as const

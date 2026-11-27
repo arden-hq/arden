@@ -1,20 +1,18 @@
 import { Schema, SchemaTransformation } from "effect"
-import { eventTypeLiterals } from "../common/event-types.js"
-import type {
-  ChatProjectionEvent,
-  ChatServerEvent,
-  FramedChatProjectionEvent,
-  SnapshotProjectionEvent
-} from "./events/stream.js"
-import type { JsonRecord } from "../common/json.js"
-import type { Agrees, Assert } from "../common/type-agreement.js"
-import { ACTIVE_WORK } from "./history.js"
-import { HistoryPageSchema, TurnShellSchema } from "./history-page-schema.js"
-import type { HistoryResponse } from "./history.js"
-import type { TurnDetailsResponse, TurnWorkResponse } from "./history.js"
-import { CHAT_RECEIPT_STATUS, TOOL_CALL_RETURN } from "./contracts.js"
-import type { ChatReceiptStatus, ToolCallResponse } from "./contracts.js"
+import { eventTypeLiterals, SERVER_EVENT_TYPE } from "../common/event-types.js"
+import type { ChatEventFrame, Framed } from "../common/event-fields.js"
 import { event, isChatEventFrame, withExtras, NonNegativeIntSchema } from "../common/schema.js"
+import { HistoryPageSchema, TurnShellSchema } from "./history-page-schema.js"
+import { ContextBudgetSnapshotSchema, HistoryMessageSchema } from "./history-message-schema.js"
+import { SessionRuntimeSnapshotSchema } from "./runtime-schema.js"
+import {
+  runLifecycleEventSchemas,
+  textStreamEventSchemas,
+  reasoningStreamEventSchemas,
+  toolCallEventSchemas,
+  approvalEventSchemas,
+  sessionStateEventSchemas
+} from "./events/families.js"
 
 export * from "./events/run.js"
 export * from "./events/text.js"
@@ -29,21 +27,34 @@ export * from "./history-page-schema.js"
 export * from "./history-tool-call.js"
 export * from "./history-message-schema.js"
 export * from "./request-schema.js"
-import { ContextBudgetSnapshotSchema, HistoryMessageSchema } from "./history-message-schema.js"
-import {
-  ActiveRunSnapshotSchema,
-  RuntimeApprovalSnapshotSchema,
-  RuntimeConnectionSnapshotSchema
-} from "./runtime-schema.js"
-import { RUNTIME_RUN } from "./runtime.js"
-import {
-  runLifecycleEventSchemas,
-  textStreamEventSchemas,
-  reasoningStreamEventSchemas,
-  toolCallEventSchemas,
-  approvalEventSchemas,
-  sessionStateEventSchemas
-} from "./events/families.js"
+export { QuestionAnswerSchema, chatIdentifier as ChatIdentifierSchema } from "./schema-fields.js"
+
+export const CHAT_RECEIPT_STATUS = {
+  running: "running",
+  queued: "queued",
+  ingested: "ingested",
+  accepted: "accepted",
+  cancelled: "cancelled",
+  busy: "busy",
+  steered: "steered",
+  active: "active",
+  resumed: "resumed",
+  completed: "completed",
+  error: "error",
+  failed: "failed",
+  interrupted: "interrupted"
+} as const
+
+export const CHAT_DELIVERY = { started: "started", steered: "steered", none: "none" } as const
+export const ACTIVE_WORK = { idle: "idle", running: "running" } as const
+export const TOOL_CALL_RETURN = { pending: "pending", returned: "returned" } as const
+export const TOOL_RESULT_VALUE = { value: "value", unavailable: "unavailable" } as const
+export const TOOL_RESULT_VALUE_GAP = {
+  noCall: "no_call",
+  notJson: "not_json",
+  noPath: "no_path",
+  tooLarge: "too_large"
+} as const
 
 export const StreamKeepaliveEventSchema = event("stream_keepalive", {
   session_id: Schema.NonEmptyString,
@@ -66,9 +77,13 @@ const chatProjectionEventSchemas = [
   ...sessionStateEventSchemas
 ] as const
 
-export const ChatProjectionEventSchema: Schema.Codec<ChatProjectionEvent> = Schema.Union(
-  chatProjectionEventSchemas
-)
+export const ChatProjectionEventSchema = Schema.Union(chatProjectionEventSchemas)
+export type ChatProjectionEvent = typeof ChatProjectionEventSchema.Type
+export type FramedChatProjectionEvent = Framed<ChatProjectionEvent, ChatEventFrame>
+export type SnapshotProjectionEvent = Framed<
+  ChatProjectionEvent,
+  ChatEventFrame & { readonly replay: true }
+>
 
 export const FramedChatProjectionEventSchema = ChatProjectionEventSchema.pipe(
   Schema.refine((event): event is FramedChatProjectionEvent => isChatEventFrame(event), {
@@ -80,6 +95,27 @@ export const CHAT_PROJECTION_EVENT_TYPES: ReadonlySet<string> = eventTypeLiteral
   chatProjectionEventSchemas
 )
 
+export const EPHEMERAL_CHAT_EVENT_TYPES = [
+  SERVER_EVENT_TYPE.textMessageContent,
+  SERVER_EVENT_TYPE.reasoningMessageContent,
+  SERVER_EVENT_TYPE.toolCallArgs,
+  SERVER_EVENT_TYPE.toolCallOutputDelta,
+  SERVER_EVENT_TYPE.toolCallProgress,
+  SERVER_EVENT_TYPE.runActivity,
+  SERVER_EVENT_TYPE.inputTaken,
+  SERVER_EVENT_TYPE.streamRetry,
+  SERVER_EVENT_TYPE.tokenUsage
+] as const satisfies ReadonlyArray<ChatProjectionEvent["type"]>
+
+export type EphemeralChatEventType = (typeof EPHEMERAL_CHAT_EVENT_TYPES)[number]
+
+const ephemeralChatEventTypes: ReadonlySet<string> = new Set(EPHEMERAL_CHAT_EVENT_TYPES)
+
+export const isEphemeralChatEvent = <Event extends { readonly type: string }>(
+  event: Event
+): event is Extract<Event, { readonly type: EphemeralChatEventType }> =>
+  ephemeralChatEventTypes.has(event.type)
+
 const isKnownProjectionEventCandidate = (value: unknown): boolean =>
   typeof value === "object" &&
   value !== null &&
@@ -87,24 +123,16 @@ const isKnownProjectionEventCandidate = (value: unknown): boolean =>
   typeof value.type === "string" &&
   CHAT_PROJECTION_EVENT_TYPES.has(value.type)
 
-export type ChatProjectionEventAgrees = Assert<
-  Agrees<(typeof chatProjectionEventSchemas)[number]["Type"], ChatProjectionEvent>
->
-
 export const ChatReceiptStatusSchema = Schema.Literals(Object.values(CHAT_RECEIPT_STATUS))
+export type ChatReceiptStatus = typeof ChatReceiptStatusSchema.Type
+export const ChatDeliverySchema = Schema.Literals(Object.values(CHAT_DELIVERY))
+export type ChatDelivery = typeof ChatDeliverySchema.Type
 
-export const SessionRuntimeSnapshotSchema = withExtras({
-  session_id: Schema.String,
-  latest_event_seq: Schema.Int,
-  checkpoint_seq: Schema.Int,
-  active_run: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(RUNTIME_RUN.idle) }),
-    Schema.Struct({ kind: Schema.Literal(RUNTIME_RUN.active), run: ActiveRunSnapshotSchema })
-  ]),
-  blocking_work: Schema.Boolean,
-  pending_approvals: Schema.Array(RuntimeApprovalSnapshotSchema),
-  pending_connections: Schema.Array(RuntimeConnectionSnapshotSchema)
-})
+export const chatDelivery = (status: ChatReceiptStatus): ChatDelivery => {
+  if (status === CHAT_RECEIPT_STATUS.running) return CHAT_DELIVERY.started
+  if (status === CHAT_RECEIPT_STATUS.queued) return CHAT_DELIVERY.steered
+  return CHAT_DELIVERY.none
+}
 
 export const TurnDetailsQuerySchema = withExtras({
   session_id: Schema.NonEmptyString,
@@ -117,29 +145,30 @@ export const ToolCallQuerySchema = withExtras({
   tool_call_id: Schema.NonEmptyString
 })
 
-export const ToolCallResponseSchema: Schema.Codec<ToolCallResponse> = withExtras({
+const ToolCallReturnSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(TOOL_CALL_RETURN.pending) }),
+  Schema.Struct({ kind: Schema.Literal(TOOL_CALL_RETURN.returned), text: Schema.String })
+])
+
+export const ToolCallResponseSchema = withExtras({
   tool_call_id: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
   arguments: Schema.String,
-  result: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(TOOL_CALL_RETURN.pending) }),
-    Schema.Struct({ kind: Schema.Literal(TOOL_CALL_RETURN.returned), text: Schema.String })
-  ]),
+  result: ToolCallReturnSchema,
   is_error: Schema.Boolean
 })
+
+export type ToolCallReturn = typeof ToolCallReturnSchema.Type
+export type ToolCallResponse = typeof ToolCallResponseSchema.Type
+
+export const callResult = (text: string | undefined): ToolCallReturn =>
+  text === undefined
+    ? { kind: TOOL_CALL_RETURN.pending }
+    : { kind: TOOL_CALL_RETURN.returned, text }
 
 export const ToolResultValueQuerySchema = Schema.Struct({
   path: Schema.String
 })
-
-export const TOOL_RESULT_VALUE = { value: "value", unavailable: "unavailable" } as const
-
-export const TOOL_RESULT_VALUE_GAP = {
-  noCall: "no_call",
-  notJson: "not_json",
-  noPath: "no_path",
-  tooLarge: "too_large"
-} as const
 
 export const ToolResultValueResponseSchema = Schema.Union([
   Schema.Struct({ status: Schema.Literal(TOOL_RESULT_VALUE.value), value: Schema.Json }),
@@ -148,7 +177,6 @@ export const ToolResultValueResponseSchema = Schema.Union([
     reason: Schema.Literals(Object.values(TOOL_RESULT_VALUE_GAP))
   })
 ])
-
 export type ToolResultValueResponse = typeof ToolResultValueResponseSchema.Type
 
 export const MarkSessionReadResponseSchema = withExtras({
@@ -156,29 +184,35 @@ export const MarkSessionReadResponseSchema = withExtras({
   has_unread: Schema.Boolean
 })
 
-export const TurnWorkResponseSchema: Schema.Codec<TurnWorkResponse> = withExtras({
+export const TurnWorkResponseSchema = withExtras({
   turn_id: Schema.NonEmptyString,
   messages: Schema.Array(HistoryMessageSchema),
   page: HistoryPageSchema
 })
+export type TurnWorkResponse = typeof TurnWorkResponseSchema.Type
 
-export const TurnDetailsResponseSchema: Schema.Codec<TurnDetailsResponse> = withExtras({
+export const TurnDetailsResponseSchema = withExtras({
   turn_id: Schema.NonEmptyString,
   messages: Schema.Array(HistoryMessageSchema),
   complete: Schema.Boolean
 })
+export type TurnDetailsResponse = typeof TurnDetailsResponseSchema.Type
 
-export const HistoryResponseSchema: Schema.Codec<HistoryResponse> = withExtras({
+const ActiveWorkSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(ACTIVE_WORK.idle) }),
+  Schema.Struct({ kind: Schema.Literal(ACTIVE_WORK.running), work: TurnWorkResponseSchema })
+])
+export type ActiveWork = typeof ActiveWorkSchema.Type
+
+export const HistoryResponseSchema = withExtras({
   messages: Schema.Array(HistoryMessageSchema),
-  active_work_tail: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(ACTIVE_WORK.idle) }),
-    Schema.Struct({ kind: Schema.Literal(ACTIVE_WORK.running), work: TurnWorkResponseSchema })
-  ]),
+  active_work_tail: ActiveWorkSchema,
   runtime: SessionRuntimeSnapshotSchema,
   page: HistoryPageSchema,
   context_budget: ContextBudgetSnapshotSchema,
   turn_shells: Schema.Array(TurnShellSchema)
 })
+export type HistoryResponse = typeof HistoryResponseSchema.Type
 
 export const SnapshotProjectionEventSchema = ChatProjectionEventSchema.pipe(
   Schema.refine(
@@ -284,16 +318,11 @@ const chatServerEventSchemas = [
   StreamOverflowEventSchema
 ] as const
 
-export const ChatServerEventSchema: Schema.Codec<ChatServerEvent, JsonRecord> =
-  Schema.Union(chatServerEventSchemas)
+export const ChatServerEventSchema = Schema.Union(chatServerEventSchemas)
 
-export type ChatServerEventAgrees = Assert<
-  Agrees<(typeof chatServerEventSchemas)[number]["Type"], ChatServerEvent>
->
-
-export type ChatReceiptStatusAgrees = Assert<
-  Agrees<(typeof ChatReceiptStatusSchema)["Type"], ChatReceiptStatus>
->
-
-export { QuestionAnswerSchema } from "./schema-fields.js"
-export { chatIdentifier as ChatIdentifierSchema } from "./schema-fields.js"
+export type StreamKeepaliveEvent = typeof StreamKeepaliveEventSchema.Type
+export type SessionResumeSnapshot = typeof SessionResumeSnapshotSchema.Type
+export type StreamSnapshotEvent = typeof StreamSnapshotEventSchema.Type
+export type StreamLiveEvent = typeof StreamLiveEventSchema.Type
+export type StreamOverflowEvent = typeof StreamOverflowEventSchema.Type
+export type ChatServerEvent = typeof ChatServerEventSchema.Type

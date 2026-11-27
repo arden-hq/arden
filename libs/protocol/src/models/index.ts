@@ -1,16 +1,17 @@
-import { decoderFor, makeEncoder, projectedDecoderFor } from "../common/boundary.js"
-import type { ModelResetScope, ModelSettingsPatch } from "./contracts.js"
+import { decoderFor, projectedDecoderFor, strictEncoderFor } from "../common/boundary.js"
 import {
   ModelCatalogResponseSchema,
-  mapCatalog,
+  ModelResetRequestSchema,
+  ModelSettingsPatchRequestSchema,
   ModelSettingsResponseSchema,
+  TranscribeResponseSchema,
+  changeToWire,
+  mapCatalog,
   mapSettings,
-  encodeModelResetEffect,
-  encodeModelSettingsPatchEffect,
-  TranscribeResponseSchema
+  type ModelSettingsPatch
 } from "./schema.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
 
 export const modelDecoders = {
   catalog: projectedDecoderFor(ModelCatalogResponseSchema, mapCatalog, "Invalid model catalog"),
@@ -19,13 +20,11 @@ export const modelDecoders = {
 } as const
 
 export const modelRequests = {
-  reset: makeEncoder<{ readonly scope: ModelResetScope }>(
-    encodeModelResetEffect,
-    "Invalid model reset"
-  ),
-  update: makeEncoder<ModelSettingsPatch>(
-    encodeModelSettingsPatchEffect,
-    "Invalid model settings patch"
+  reset: strictEncoderFor(ModelResetRequestSchema, "Invalid model reset"),
+  update: strictEncoderFor(
+    ModelSettingsPatchRequestSchema,
+    "Invalid model settings patch",
+    (value: ModelSettingsPatch) => ({ changes: value.map(changeToWire) })
   )
 } as const
 

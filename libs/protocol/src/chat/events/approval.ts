@@ -6,7 +6,7 @@ import {
   event,
   sessionEvent
 } from "../../common/schema.js"
-import { ApprovalActionsDescriptorSchema, type ApprovalActionsDescriptor } from "../approvals.js"
+import { ApprovalActionsDescriptorSchema } from "../approvals.js"
 import {
   ApprovalAskedSchema,
   ApprovalAskerSchema,
@@ -16,35 +16,10 @@ import {
   ApprovalPreviewSchema,
   ConnectionAccountSchema
 } from "../approval-fields-schema.js"
-import type { Agrees, Assert } from "../../common/type-agreement.js"
-import type { JsonRecord } from "../../common/json.js"
-import type {
-  ApprovalAsked,
-  ApprovalAsker,
-  ApprovalCard,
-  ApprovalDiff,
-  ApprovalGrantFolder,
-  ApprovalPreview,
-  ConnectionAccount,
-  ConnectionAction,
-  ConnectionState
-} from "../runtime.js"
-import { RuleSavedInSchema, type RuleSavedIn } from "../../runs/questions.js"
+import { RuleSavedInSchema } from "../../runs/questions.js"
 
 export const DECISION_ROUTE_SOURCE = { run: "run", deferred: "deferred" } as const
-
 export type DecisionRouteSource = (typeof DECISION_ROUTE_SOURCE)[keyof typeof DECISION_ROUTE_SOURCE]
-
-export interface DecisionRoute extends JsonRecord {
-  readonly source_kind: DecisionRouteSource
-  readonly source_session_id: string
-  readonly basis:
-    | "source_v1"
-    | "agent_delegation_v1"
-    | "side_outcome_recovery_v1"
-    | "automation_creator_v1"
-    | "destination_v1"
-}
 
 const DecisionRouteSchema = Schema.Struct({
   source_kind: Schema.Literals(Object.values(DECISION_ROUTE_SOURCE)),
@@ -57,67 +32,6 @@ const DecisionRouteSchema = Schema.Struct({
     "destination_v1"
   ] as const)
 })
-
-export interface ApprovalNeededEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.approvalNeeded
-  readonly tool_id: string
-  readonly asked: ApprovalAsked
-  readonly name: string
-  readonly preview: ApprovalPreview
-  readonly diff: ApprovalDiff
-  readonly run_id: string
-  readonly session_id: string
-  readonly action: string
-  readonly rule_places: ReadonlyArray<RuleSavedIn>
-  readonly can_attach_folder_to_space: boolean
-  readonly grant_folder: ApprovalGrantFolder
-  readonly card: ApprovalCard
-  readonly decision_route: DecisionRoute
-  readonly asker: ApprovalAsker
-  readonly actions: ApprovalActionsDescriptor
-}
-
-export interface ApprovalResolvedEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.approvalResolved
-  readonly run_id: string
-  readonly tool_id: string
-  readonly approved: boolean
-  readonly decision_route: DecisionRoute
-}
-
-export interface ConnectionNeededEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.connectionNeeded
-  readonly run_id: string
-  readonly session_id: string
-  readonly tool_id: string
-  readonly integration_id: string
-  readonly connection_id: string
-  readonly label: string
-  readonly reason: ConnectionState
-  readonly detail: string
-  readonly capability: string
-  readonly action: ConnectionAction
-  readonly settings_tab: string
-  readonly required_scopes: ReadonlyArray<string>
-  readonly source: "recovery" | "suggestion"
-  readonly account: ConnectionAccount
-  readonly decision_route: DecisionRoute
-}
-
-export interface ConnectionResolvedEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.connectionResolved
-  readonly run_id: string
-  readonly tool_id: string
-  readonly connection_id: string
-  readonly approved: boolean
-  readonly decision_route: DecisionRoute
-}
-
-export type ApprovalEvent =
-  | ApprovalNeededEvent
-  | ApprovalResolvedEvent
-  | ConnectionNeededEvent
-  | ConnectionResolvedEvent
 
 export const ApprovalNeededEventSchema = sessionEvent(
   SERVER_EVENT_TYPE.approvalNeeded,
@@ -183,6 +97,9 @@ export const approvalEventSchemas = [
   ConnectionResolvedEventSchema
 ] as const
 
-export type ApprovalEventAgrees = Assert<
-  Agrees<(typeof approvalEventSchemas)[number]["Type"], ApprovalEvent>
->
+export type DecisionRoute = typeof DecisionRouteSchema.Type
+export type ApprovalNeededEvent = typeof ApprovalNeededEventSchema.Type
+export type ApprovalResolvedEvent = typeof ApprovalResolvedEventSchema.Type
+export type ConnectionNeededEvent = typeof ConnectionNeededEventSchema.Type
+export type ConnectionResolvedEvent = typeof ConnectionResolvedEventSchema.Type
+export type ApprovalEvent = (typeof approvalEventSchemas)[number]["Type"]

@@ -1,27 +1,29 @@
-import { Effect, Schema } from "effect"
-import { strict } from "../../common/boundary.js"
-import { NonNegativeIntSchema, PositiveIntSchema } from "../../common/schema.js"
+import { Schema } from "effect"
 import { QueryBooleanTextSchema } from "../../common/routes.js"
+import { NonNegativeIntSchema, PositiveIntSchema } from "../../common/schema.js"
 import {
-  trimmedText,
+  WIKI_DIFF_BASE,
+  WIKI_LIST_START,
+  WIKI_PAGE_MAX_LIMIT,
   WikiDiffBaseSchema,
-  WikiPageIdSchema,
-  WikiRevisionIdSchema
+  WikiRevisionIdSchema,
+  trimmedText
 } from "./shared.js"
-import { WIKI_DIFF_BASE, WIKI_LIST_START, WIKI_PAGE_MAX_LIMIT } from "../contracts.js"
 
 const ListLimitSchema = PositiveIntSchema.check(Schema.isLessThanOrEqualTo(WIKI_PAGE_MAX_LIMIT))
 const HistoryLimitSchema = PositiveIntSchema.check(Schema.isLessThanOrEqualTo(200))
 const DiffLimitSchema = PositiveIntSchema.check(Schema.isLessThanOrEqualTo(65_536))
 const CursorSchema = trimmedText(1_024)
 
+const WikiListStartSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(WIKI_LIST_START.first) }),
+  Schema.Struct({ kind: Schema.Literal(WIKI_LIST_START.after), cursor: CursorSchema })
+])
+
 export const WikiPageListOptionsSchema = Schema.Struct({
   includeRedirects: Schema.Boolean,
   limit: ListLimitSchema,
-  start: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(WIKI_LIST_START.first) }),
-    Schema.Struct({ kind: Schema.Literal(WIKI_LIST_START.after), cursor: CursorSchema })
-  ])
+  start: WikiListStartSchema
 })
 
 export const WikiHistoryRouteOptionsSchema = Schema.Struct({ limit: HistoryLimitSchema })
@@ -76,108 +78,8 @@ export const WikiDiffQuerySchema = Schema.Union([
   })
 ])
 
-const encodePagePath = (pageId: string) => `/admin/wiki/pages/${encodeURIComponent(pageId)}`
-
-export const encodeWikiPagesPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(WikiPageListOptionsSchema)(value, strict).pipe(
-    Effect.map((options) => {
-      const query = new URLSearchParams({
-        include_redirects: String(options.includeRedirects),
-        limit: String(options.limit),
-        start: options.start.kind
-      })
-      if (options.start.kind === WIKI_LIST_START.after) query.set("cursor", options.start.cursor)
-      return `/admin/wiki/pages?${query.toString()}`
-    })
-  )
-
-export const encodeWikiPagePathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(WikiPageIdSchema)(value, strict).pipe(Effect.map(encodePagePath))
-
-export const encodeWikiArchivePathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(WikiPageIdSchema)(value, strict).pipe(
-    Effect.map((pageId) => `${encodePagePath(pageId)}/archive`)
-  )
-
-export const encodeWikiRestoreArchivedPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(WikiPageIdSchema)(value, strict).pipe(
-    Effect.map((pageId) => `${encodePagePath(pageId)}/restore`)
-  )
-
-export const encodeWikiHistoryPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(
-    Schema.Struct({
-      pageId: WikiPageIdSchema,
-      options: WikiHistoryRouteOptionsSchema
-    })
-  )(value, strict).pipe(
-    Effect.map(({ pageId, options }) => `${encodePagePath(pageId)}/history?limit=${options.limit}`)
-  )
-
-export const encodeWikiHistoryRestorePathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(
-    Schema.Struct({
-      pageId: WikiPageIdSchema,
-      commitId: WikiRevisionIdSchema
-    })
-  )(value, strict).pipe(
-    Effect.map(
-      ({ pageId, commitId }) =>
-        `${encodePagePath(pageId)}/history/${encodeURIComponent(commitId)}/restore`
-    )
-  )
-
-export const encodeWikiDiffPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(
-    Schema.Struct({
-      pageId: WikiPageIdSchema,
-      options: WikiDiffRouteOptionsSchema
-    })
-  )(value, strict).pipe(
-    Effect.map(({ pageId, options }) => {
-      const query = new URLSearchParams({
-        target: options.target,
-        offset: String(options.offset),
-        limit: String(options.limit),
-        from: options.base.kind
-      })
-      if (options.base.kind === WIKI_DIFF_BASE.version) query.set("base", options.base.version)
-      return `${encodePagePath(pageId)}/diff?${query.toString()}`
-    })
-  )
-
-export const encodeWikiVersionDiffPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(
-    Schema.Struct({
-      pageId: WikiPageIdSchema,
-      options: WikiVersionDiffRouteOptionsSchema
-    })
-  )(value, strict).pipe(
-    Effect.map(({ pageId, options }) => {
-      const query = new URLSearchParams({ before: options.before, after: options.after })
-      return `${encodePagePath(pageId)}/versions/diff?${query.toString()}`
-    })
-  )
-
-export const encodeWikiLinksPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(WikiPageIdSchema)(value, strict).pipe(
-    Effect.map((pageId) => `${encodePagePath(pageId)}/links`)
-  )
+export type WikiListStart = typeof WikiListStartSchema.Type
+export type WikiPageListOptions = typeof WikiPageListOptionsSchema.Type
+export type WikiHistoryRouteOptions = typeof WikiHistoryRouteOptionsSchema.Type
+export type WikiDiffRouteOptions = typeof WikiDiffRouteOptionsSchema.Type
+export type WikiVersionDiffRouteOptions = typeof WikiVersionDiffRouteOptionsSchema.Type

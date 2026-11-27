@@ -1,13 +1,28 @@
-import { decoderFor, makeEncoder, runBoundary } from "../../common/boundary.js"
-import type { SaveAnswerBlockInput } from "./contracts.js"
+import { Schema } from "effect"
+import { decoderFor, routeFor, strictEncoderFor } from "../../common/boundary.js"
+import { encodeSegment, routeSegment } from "../../common/routes.js"
+import { NonNegativeIntSchema } from "../../common/schema.js"
 import {
   AnswerBlockStatesSchema,
-  SavedAnswerBlockSchema,
-  encodeSaveAnswerBlockRequestEffect
+  SaveAnswerBlockInputSchema,
+  SavedAnswerBlockSchema
 } from "./schema.js"
-import { encodeAnswerBlockPathEffect, encodeAnswerBlockStatesPathEffect } from "./routes.js"
 
-export * from "./contracts.js"
+export type * from "./schema.js"
+
+const statesPath = (sessionId: string): string =>
+  `/sessions/${encodeSegment(sessionId)}/answer-blocks`
+
+const blockRoute = routeFor(
+  Schema.Struct({
+    sessionId: routeSegment(),
+    messageId: routeSegment(),
+    blockIndex: NonNegativeIntSchema
+  }),
+  ({ sessionId, messageId, blockIndex }) =>
+    `${statesPath(sessionId)}/${encodeSegment(messageId)}/${blockIndex}`,
+  "Invalid answer block route"
+)
 
 export const answerBlockDecoders = {
   states: decoderFor(AnswerBlockStatesSchema, "Invalid answer block values"),
@@ -15,25 +30,11 @@ export const answerBlockDecoders = {
 } as const
 
 export const answerBlockRequests = {
-  save: makeEncoder<SaveAnswerBlockInput>(
-    encodeSaveAnswerBlockRequestEffect,
-    "Invalid answer block values request"
-  )
+  save: strictEncoderFor(SaveAnswerBlockInputSchema, "Invalid answer block values request")
 } as const
 
 export const answerBlockRoutes = {
-  states(sessionId: string): string {
-    return runBoundary(
-      encodeAnswerBlockStatesPathEffect(sessionId),
-      "Invalid answer block values route",
-      "encode"
-    )
-  },
-  block(sessionId: string, messageId: string, blockIndex: number): string {
-    return runBoundary(
-      encodeAnswerBlockPathEffect({ sessionId, messageId, blockIndex }),
-      "Invalid answer block route",
-      "encode"
-    )
-  }
+  states: routeFor(routeSegment(), statesPath, "Invalid answer block values route"),
+  block: (sessionId: string, messageId: string, blockIndex: number): string =>
+    blockRoute({ sessionId, messageId, blockIndex })
 } as const

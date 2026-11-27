@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Schema } from "effect"
 import { IsoDateTimeStringSchema, NonNegativeIntSchema } from "../common/schema.js"
 import { RunContextSchema } from "./context.js"
 import { RunCursorPageNextSchema } from "./list-options.js"
@@ -286,13 +286,6 @@ export type RunQuestionContent = typeof RunQuestionContentSchema.Type
 export type RunQuestionAnswerValue = RunQuestionAnswer
 export type RunQuestionList = typeof RunQuestionListSchema.Type
 export type ResolveRunQuestionInput = typeof ResolveRunQuestionInputSchema.Type
-
-export const encodeResolveRunQuestionEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(ResolveRunQuestionInputSchema)(value, {
-    onExcessProperty: "error"
-  }).pipe(Effect.map(JSON.stringify))
 
 export const settledQuestionDrawn = (
   question: Pick<typeof RunQuestionSchema.Type, "status">

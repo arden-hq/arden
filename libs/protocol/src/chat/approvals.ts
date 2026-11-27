@@ -1,15 +1,10 @@
 import { Schema } from "effect"
-import type { Agrees, Assert } from "../common/type-agreement.js"
-import {
-  ApprovalPresentationFieldSchema,
-  type ApprovalPresentationField
-} from "./approval-presentation.js"
+import { ApprovalPresentationFieldSchema } from "./approval-presentation.js"
 
 export const APPROVAL_ACTION_KIND = {
   permission: "permission",
   outcome: "outcome"
 } as const
-
 export type ApprovalActionKind = (typeof APPROVAL_ACTION_KIND)[keyof typeof APPROVAL_ACTION_KIND]
 
 export const APPROVAL_ACTION_DECISION = {
@@ -20,7 +15,6 @@ export const APPROVAL_ACTION_DECISION = {
   allowForSpace: "allow_for_space",
   saveDraft: "save_draft"
 } as const
-
 export type ApprovalActionDecision =
   (typeof APPROVAL_ACTION_DECISION)[keyof typeof APPROVAL_ACTION_DECISION]
 
@@ -36,18 +30,7 @@ export interface ApprovalActionOption<
   readonly decision: Decision
 }
 
-export const APPROVAL_ALTERNATIVE = {
-  none: "none",
-  offered: "offered"
-} as const
-
-export type ApprovalAlternative =
-  | { readonly kind: typeof APPROVAL_ALTERNATIVE.none }
-  | {
-      readonly kind: typeof APPROVAL_ALTERNATIVE.offered
-      readonly label: string
-      readonly decision: typeof APPROVAL_ACTION_DECISION.saveDraft
-    }
+export const APPROVAL_ALTERNATIVE = { none: "none", offered: "offered" } as const
 
 export const APPROVAL_CARD_DETAIL = {
   none: "none",
@@ -61,23 +44,14 @@ export const APPROVAL_CARD_DETAIL = {
   calendar: "calendar",
   automation: "automation"
 } as const
-
 export type ApprovalCardDetailKind =
   (typeof APPROVAL_CARD_DETAIL)[keyof typeof APPROVAL_CARD_DETAIL]
 
-export const APPROVAL_FILE_CHANGE_MODE = {
-  created: "created",
-  changed: "changed"
-} as const
-
+export const APPROVAL_FILE_CHANGE_MODE = { created: "created", changed: "changed" } as const
 export type ApprovalFileChangeMode =
   (typeof APPROVAL_FILE_CHANGE_MODE)[keyof typeof APPROVAL_FILE_CHANGE_MODE]
 
-export const APPROVAL_VAULT_KEY_MODE = {
-  use: "use",
-  ask: "ask"
-} as const
-
+export const APPROVAL_VAULT_KEY_MODE = { use: "use", ask: "ask" } as const
 export type ApprovalVaultKeyMode =
   (typeof APPROVAL_VAULT_KEY_MODE)[keyof typeof APPROVAL_VAULT_KEY_MODE]
 
@@ -86,113 +60,10 @@ export const MAIL_EDIT_FIELD = {
   body: "body",
   omitAttachments: "omit_attachments"
 } as const
-
 export type MailEditField = (typeof MAIL_EDIT_FIELD)[keyof typeof MAIL_EDIT_FIELD]
 
-export const MAIL_EDIT_BODY_KEY = {
-  body: "body",
-  note: "note"
-} as const
-
+export const MAIL_EDIT_BODY_KEY = { body: "body", note: "note" } as const
 export type MailEditBodyKey = (typeof MAIL_EDIT_BODY_KEY)[keyof typeof MAIL_EDIT_BODY_KEY]
-
-export interface MailApprovalEdit {
-  readonly account: string | null
-  readonly fields: ReadonlyArray<MailEditField>
-  readonly body_key: MailEditBodyKey
-  readonly subject: string
-  readonly body: string
-  readonly omit_attachments: ReadonlyArray<number>
-}
-
-export type ApprovalCardDetail =
-  | { readonly kind: typeof APPROVAL_CARD_DETAIL.none }
-  | {
-      readonly kind: typeof APPROVAL_CARD_DETAIL.command
-      readonly cwd: string
-      readonly access: string
-      readonly command: string
-      readonly running: string | null
-      readonly warnings: ReadonlyArray<string>
-    }
-  | {
-      readonly kind: typeof APPROVAL_CARD_DETAIL.fileChange
-      readonly mode: typeof APPROVAL_FILE_CHANGE_MODE.created
-      readonly name: string
-      readonly directory: string
-      readonly meta: string
-      readonly content: string
-    }
-  | {
-      readonly kind: typeof APPROVAL_CARD_DETAIL.fileChange
-      readonly mode: typeof APPROVAL_FILE_CHANGE_MODE.changed
-      readonly name: string
-      readonly directory: string
-      readonly meta: string
-    }
-  | {
-      readonly kind: typeof APPROVAL_CARD_DETAIL.siteSecret
-      readonly origin: string
-      readonly host: string
-      readonly name: string
-      readonly purpose: string | null
-    }
-  | {
-      readonly kind: typeof APPROVAL_CARD_DETAIL.vaultKey
-      readonly mode: ApprovalVaultKeyMode
-      readonly name: string
-      readonly addresses: ReadonlyArray<string>
-      readonly reason: string | null
-    }
-  | {
-      readonly kind: typeof APPROVAL_CARD_DETAIL.vaultCardPay
-      readonly card: string
-      readonly card_id: string
-      readonly shop: string
-      readonly shop_host: string
-      readonly tab_ref: string
-      readonly amount: string
-      readonly currency: string
-      readonly reason: string | null
-    }
-  | {
-      readonly kind: typeof APPROVAL_CARD_DETAIL.vaultCardFrame
-      readonly card: string
-      readonly card_id: string
-      readonly shop: string
-      readonly shop_host: string
-      readonly tab_ref: string
-      readonly frame: string
-      readonly frame_host: string
-    }
-  | {
-      readonly kind: typeof APPROVAL_CARD_DETAIL.mail
-      readonly from: string
-      readonly to: ReadonlyArray<string>
-      readonly cc: ReadonlyArray<string>
-      readonly subject: string
-      readonly body: string
-      readonly edit: MailApprovalEdit | null
-    }
-  | {
-      readonly kind: typeof APPROVAL_CARD_DETAIL.calendar
-      readonly account: string | null
-      readonly heading: string
-      readonly fields: ReadonlyArray<ApprovalPresentationField>
-    }
-  | { readonly kind: typeof APPROVAL_CARD_DETAIL.automation }
-
-export interface ApprovalActionsDescriptor {
-  readonly kind: ApprovalActionKind
-  readonly headline: string
-  readonly primary: ApprovalActionOption<typeof APPROVAL_ACTION_DECISION.approve>
-  readonly reject: ApprovalActionOption<typeof APPROVAL_ACTION_DECISION.reject>
-  readonly standing: ReadonlyArray<ApprovalActionOption<ApprovalStandingDecision>>
-  readonly alternative: ApprovalAlternative
-  readonly editable: boolean
-  readonly allows_shortcut: boolean
-  readonly detail: ApprovalCardDetail
-}
 
 const NullableStringSchema = Schema.Union([Schema.String, Schema.Null])
 
@@ -323,6 +194,7 @@ export const ApprovalActionsDescriptorSchema = Schema.Struct({
   detail: ApprovalCardDetailSchema
 })
 
-export type ApprovalActionsDescriptorAgrees = Assert<
-  Agrees<typeof ApprovalActionsDescriptorSchema.Type, ApprovalActionsDescriptor>
->
+export type ApprovalAlternative = typeof ApprovalAlternativeSchema.Type
+export type MailApprovalEdit = typeof MailApprovalEditSchema.Type
+export type ApprovalCardDetail = typeof ApprovalCardDetailSchema.Type
+export type ApprovalActionsDescriptor = typeof ApprovalActionsDescriptorSchema.Type

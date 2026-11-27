@@ -1,42 +1,61 @@
-import { nonRelativePathSegment } from "../common/routes.js"
-import { SpaceApprovalModeSchema } from "../spaces/schema.js"
-import { Effect, Schema } from "effect"
+import { Schema } from "effect"
 import { AutomationToolScopeSchema } from "../automations/schema.js"
-import {
-  AUTOMATION_APPROVAL,
-  COMMAND_SANDBOX_STATUS,
-  INHERITED_MODE,
-  PERMISSION_PATH_ACCESS,
-  PERMISSION_RULE_DECISION,
-  PERMISSION_RULE_LIST,
-  PERMISSION_RULE_ORIGIN,
-  PERMISSION_RULE_SUBJECT,
-  PERMISSION_TOOL_OWNER,
-  SESSION_PERMISSION,
-  WORDS_RULE_REPLACES,
-  type CommandSandboxStatus,
-  type NewPermissionRule,
-  type PermissionRuleItem,
-  type PermissionRuleListResponse,
-  type PermissionWordsCompiled,
-  type NewWordsRule,
-  type CompiledRule,
-  type PermissionRuleList,
-  type SessionPermission,
-  type DefaultApprovalMode
-} from "./contracts.js"
+import { nonRelativePathSegment } from "../common/routes.js"
 import { withExtras } from "../common/schema.js"
+import { SpaceApprovalModeSchema } from "../spaces/schema.js"
+import { APPROVAL_MODE, type ApprovalMode } from "./modes.js"
+
+export const COMMAND_SANDBOX_STATUS = {
+  notLinux: "not_linux",
+  ready: "ready",
+  missing: "missing",
+  noNamespaces: "no_namespaces",
+  failed: "failed"
+} as const
+export const LOCKED_CATEGORIES = ["move_money", "passwords", "delete_account"] as const
+export type LockedCategory = (typeof LOCKED_CATEGORIES)[number]
+export const PERMISSION_RULE_DECISION = { allow: "allow", ask: "ask", never: "never" } as const
+export const PERMISSION_RULE_LIST = {
+  global: "global",
+  system: "system",
+  space: "space",
+  automation: "automation"
+} as const
+export const PERMISSION_RULE_SUBJECT = {
+  tool: "tool",
+  site: "site",
+  connector: "connector",
+  command: "command",
+  hostCommands: "host_commands",
+  words: "words",
+  path: "path",
+  vaultKey: "vault_key"
+} as const
+export const PERMISSION_TOOL_OWNER = { arden: "arden", connector: "connector" } as const
+export const PERMISSION_RULE_ORIGIN = { standalone: "standalone", words: "words" } as const
+export const PERMISSION_PATH_ACCESS = { read: "read", change: "change" } as const
+export const DEFAULT_APPROVAL_MODE: ApprovalMode = APPROVAL_MODE.safe
+export const SESSION_PERMISSION = {
+  chat: "chat",
+  automation: "automation",
+  inherited: "inherited"
+} as const
+export const AUTOMATION_APPROVAL = { space: "space", own: "own" } as const
+export const INHERITED_MODE = { set: "set", unset: "unset" } as const
+export const WORDS_RULE_REPLACES = { nothing: "nothing", rule: "rule" } as const
 
 const boundedNonEmpty = (maximum: number) =>
   Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(maximum))
 export const PermissionIdSchema = boundedNonEmpty(128).check(nonRelativePathSegment)
 
-export const CommandSandboxStatusSchema: Schema.Codec<CommandSandboxStatus> = withExtras({
+export const CommandSandboxStatusSchema = withExtras({
   status: Schema.Literals(Object.values(COMMAND_SANDBOX_STATUS))
 })
 
 const RuleDecisionSchema = Schema.Literals(Object.values(PERMISSION_RULE_DECISION))
-const RuleListSchema: Schema.Codec<PermissionRuleList> = Schema.Union([
+const PathAccessSchema = Schema.Literals(Object.values(PERMISSION_PATH_ACCESS))
+
+const RuleListSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_LIST.global) }),
   Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_LIST.system) }),
   Schema.Struct({
@@ -49,19 +68,21 @@ const RuleListSchema: Schema.Codec<PermissionRuleList> = Schema.Union([
   })
 ])
 
+const PermissionToolOwnerSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(PERMISSION_TOOL_OWNER.arden) }),
+  Schema.Struct({
+    kind: Schema.Literal(PERMISSION_TOOL_OWNER.connector),
+    server: boundedNonEmpty(256),
+    title: boundedNonEmpty(512)
+  })
+])
+
 const PermissionRuleSubjectSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(PERMISSION_RULE_SUBJECT.tool),
     tool: boundedNonEmpty(256),
     title: boundedNonEmpty(512),
-    owner: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal(PERMISSION_TOOL_OWNER.arden) }),
-      Schema.Struct({
-        kind: Schema.Literal(PERMISSION_TOOL_OWNER.connector),
-        server: boundedNonEmpty(256),
-        title: boundedNonEmpty(512)
-      })
-    ])
+    owner: PermissionToolOwnerSchema
   }),
   Schema.Struct({
     kind: Schema.Literal(PERMISSION_RULE_SUBJECT.site),
@@ -86,7 +107,7 @@ const PermissionRuleSubjectSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(PERMISSION_RULE_SUBJECT.path),
     path: boundedNonEmpty(1000),
-    access: Schema.Literals(Object.values(PERMISSION_PATH_ACCESS))
+    access: PathAccessSchema
   }),
   Schema.Struct({
     kind: Schema.Literal(PERMISSION_RULE_SUBJECT.vaultKey),
@@ -95,112 +116,25 @@ const PermissionRuleSubjectSchema = Schema.Union([
   })
 ])
 
-export const PermissionRuleItemSchema: Schema.Codec<PermissionRuleItem> = withExtras({
+const PermissionRuleOriginSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_ORIGIN.standalone) }),
+  Schema.Struct({
+    kind: Schema.Literal(PERMISSION_RULE_ORIGIN.words),
+    rule_id: PermissionIdSchema
+  })
+])
+
+const PermissionRuleItemSchema = withExtras({
   id: PermissionIdSchema,
   list: RuleListSchema,
   decision: RuleDecisionSchema,
-  from: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_ORIGIN.standalone) }),
-    Schema.Struct({
-      kind: Schema.Literal(PERMISSION_RULE_ORIGIN.words),
-      rule_id: PermissionIdSchema
-    })
-  ]),
+  from: PermissionRuleOriginSchema,
   subject: PermissionRuleSubjectSchema
 })
 
-export const PermissionRuleListResponseSchema: Schema.Codec<PermissionRuleListResponse> =
-  withExtras({ rules: Schema.Array(PermissionRuleItemSchema) })
-
-export const NewPermissionRuleSchema: Schema.Codec<NewPermissionRule> = Schema.Struct({
-  list: RuleListSchema,
-  decision: RuleDecisionSchema,
-  subject: Schema.Union([
-    Schema.Struct({
-      kind: Schema.Literal(PERMISSION_RULE_SUBJECT.tool),
-      tool: boundedNonEmpty(256)
-    }),
-    Schema.Struct({
-      kind: Schema.Literal(PERMISSION_RULE_SUBJECT.connector),
-      server: boundedNonEmpty(256)
-    }),
-    Schema.Struct({
-      kind: Schema.Literal(PERMISSION_RULE_SUBJECT.command),
-      command: boundedNonEmpty(512)
-    }),
-    Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_SUBJECT.hostCommands) }),
-    Schema.Struct({
-      kind: Schema.Literal(PERMISSION_RULE_SUBJECT.words),
-      text: boundedNonEmpty(2000)
-    }),
-    Schema.Struct({
-      kind: Schema.Literal(PERMISSION_RULE_SUBJECT.path),
-      path: boundedNonEmpty(1000),
-      access: Schema.Literals(Object.values(PERMISSION_PATH_ACCESS))
-    })
-  ])
+export const PermissionRuleListResponseSchema = withExtras({
+  rules: Schema.Array(PermissionRuleItemSchema)
 })
-
-export const PermissionRuleDecisionPatchSchema = Schema.Struct({ decision: RuleDecisionSchema })
-
-export const encodeSpaceRulesPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(PermissionIdSchema)(value).pipe(
-    Effect.map((id) => `/permissions/rules/spaces/${encodeURIComponent(id)}`)
-  )
-
-export const encodeAutomationRulesPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(PermissionIdSchema)(value).pipe(
-    Effect.map((id) => `/permissions/rules/automations/${encodeURIComponent(id)}`)
-  )
-
-export const encodePermissionRulePathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(PermissionIdSchema)(value).pipe(
-    Effect.map((id) => `/permissions/rules/${encodeURIComponent(id)}`)
-  )
-
-export const ApprovalModeSchema = SpaceApprovalModeSchema
-
-export const DefaultApprovalModeSchema: Schema.Codec<DefaultApprovalMode> = Schema.Struct({
-  approval_mode: ApprovalModeSchema
-})
-
-export const SessionPermissionPatchRequestSchema = Schema.Struct({
-  approval_mode: ApprovalModeSchema
-})
-export const SessionPermissionSchema: Schema.Codec<SessionPermission> = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal(SESSION_PERMISSION.chat),
-    approval_mode: ApprovalModeSchema
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(SESSION_PERMISSION.automation),
-    automation_id: Schema.String,
-    tool_scope: AutomationToolScopeSchema,
-    approval: Schema.Union([
-      Schema.Struct({
-        kind: Schema.Literal(AUTOMATION_APPROVAL.space),
-        approval_mode: ApprovalModeSchema
-      }),
-      Schema.Struct({ kind: Schema.Literal(AUTOMATION_APPROVAL.own), auto_approve: Schema.Boolean })
-    ])
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(SESSION_PERMISSION.inherited),
-    mode: Schema.Union([
-      Schema.Struct({
-        kind: Schema.Literal(INHERITED_MODE.set),
-        approval_mode: ApprovalModeSchema
-      }),
-      Schema.Struct({ kind: Schema.Literal(INHERITED_MODE.unset) })
-    ])
-  })
-])
 
 const CompiledSubjectSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_SUBJECT.tool), tool: boundedNonEmpty(256) }),
@@ -215,11 +149,64 @@ const CompiledSubjectSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(PERMISSION_RULE_SUBJECT.path),
     path: boundedNonEmpty(1000),
-    access: Schema.Literals(Object.values(PERMISSION_PATH_ACCESS))
+    access: PathAccessSchema
   })
 ])
 
-export const CompiledRuleSchema: Schema.Codec<CompiledRule> = withExtras({
+export const NewPermissionRuleSchema = Schema.Struct({
+  list: RuleListSchema,
+  decision: RuleDecisionSchema,
+  subject: Schema.Union([
+    ...CompiledSubjectSchema.members,
+    Schema.Struct({ kind: Schema.Literal(PERMISSION_RULE_SUBJECT.hostCommands) }),
+    Schema.Struct({
+      kind: Schema.Literal(PERMISSION_RULE_SUBJECT.words),
+      text: boundedNonEmpty(2000)
+    })
+  ])
+})
+
+export const PermissionRuleDecisionPatchSchema = Schema.Struct({ decision: RuleDecisionSchema })
+
+export const ApprovalModeSchema = SpaceApprovalModeSchema
+
+export const DefaultApprovalModeSchema = Schema.Struct({ approval_mode: ApprovalModeSchema })
+
+export const SessionPermissionPatchRequestSchema = Schema.Struct({
+  approval_mode: ApprovalModeSchema
+})
+
+const AutomationApprovalSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal(AUTOMATION_APPROVAL.space),
+    approval_mode: ApprovalModeSchema
+  }),
+  Schema.Struct({ kind: Schema.Literal(AUTOMATION_APPROVAL.own), auto_approve: Schema.Boolean })
+])
+
+const InheritedModeSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(INHERITED_MODE.set), approval_mode: ApprovalModeSchema }),
+  Schema.Struct({ kind: Schema.Literal(INHERITED_MODE.unset) })
+])
+
+export const SessionPermissionSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal(SESSION_PERMISSION.chat),
+    approval_mode: ApprovalModeSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(SESSION_PERMISSION.automation),
+    automation_id: Schema.String,
+    tool_scope: AutomationToolScopeSchema,
+    approval: AutomationApprovalSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(SESSION_PERMISSION.inherited),
+    mode: InheritedModeSchema
+  })
+])
+
+const CompiledRuleSchema = withExtras({
   decision: RuleDecisionSchema,
   subject: CompiledSubjectSchema
 })
@@ -229,7 +216,7 @@ export const PermissionWordsSchema = Schema.Struct({
   list: RuleListSchema
 })
 
-export const PermissionWordsCompiledSchema: Schema.Codec<PermissionWordsCompiled> = withExtras({
+export const PermissionWordsCompiledSchema = withExtras({
   decision: RuleDecisionSchema,
   rules: Schema.Array(
     withExtras({
@@ -241,13 +228,43 @@ export const PermissionWordsCompiledSchema: Schema.Codec<PermissionWordsCompiled
   dropped: Schema.Array(boundedNonEmpty(500))
 })
 
-export const NewWordsRuleSchema: Schema.Codec<NewWordsRule> = withExtras({
+const WordsRuleReplacesSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(WORDS_RULE_REPLACES.nothing) }),
+  Schema.Struct({ kind: Schema.Literal(WORDS_RULE_REPLACES.rule), rule_id: PermissionIdSchema })
+])
+
+export const NewWordsRuleSchema = withExtras({
   list: RuleListSchema,
   text: boundedNonEmpty(2000),
   decision: RuleDecisionSchema,
   rules: Schema.Array(CompiledRuleSchema).check(Schema.isMaxLength(16)),
-  replaces: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(WORDS_RULE_REPLACES.nothing) }),
-    Schema.Struct({ kind: Schema.Literal(WORDS_RULE_REPLACES.rule), rule_id: PermissionIdSchema })
-  ])
+  replaces: WordsRuleReplacesSchema
 })
+
+export type CommandSandboxStatus = typeof CommandSandboxStatusSchema.Type
+export type PermissionRuleDecision = typeof RuleDecisionSchema.Type
+export type PermissionRuleList = typeof RuleListSchema.Type
+export type PermissionToolOwner = typeof PermissionToolOwnerSchema.Type
+export type PermissionRuleSubject = typeof PermissionRuleSubjectSchema.Type
+export type PermissionRuleOrigin = typeof PermissionRuleOriginSchema.Type
+export type PermissionRuleItem = typeof PermissionRuleItemSchema.Type
+export type PermissionRuleListResponse = typeof PermissionRuleListResponseSchema.Type
+export type NewPermissionRule = typeof NewPermissionRuleSchema.Type
+export type PermissionPathAccess = typeof PathAccessSchema.Type
+export type DefaultApprovalMode = typeof DefaultApprovalModeSchema.Type
+export type AutomationApproval = typeof AutomationApprovalSchema.Type
+export type InheritedMode = typeof InheritedModeSchema.Type
+export type SessionPermission = typeof SessionPermissionSchema.Type
+export type CompiledRule = typeof CompiledRuleSchema.Type
+export type PermissionWordsCompiled = typeof PermissionWordsCompiledSchema.Type
+export type WordsRuleReplaces = typeof WordsRuleReplacesSchema.Type
+export type NewWordsRule = typeof NewWordsRuleSchema.Type
+
+export const sessionApprovalMode = (permission: SessionPermission): ApprovalMode | null => {
+  if (permission.kind === SESSION_PERMISSION.chat) return permission.approval_mode
+  if (permission.kind === SESSION_PERMISSION.automation)
+    return permission.approval.kind === AUTOMATION_APPROVAL.space
+      ? permission.approval.approval_mode
+      : null
+  return permission.mode.kind === INHERITED_MODE.set ? permission.mode.approval_mode : null
+}

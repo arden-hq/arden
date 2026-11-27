@@ -1,21 +1,10 @@
-import { strict } from "../common/boundary.js"
-import { Effect, Schema } from "effect"
-import {
-  SKILL_ORIGIN,
-  SKILL_PLACE,
-  SKILL_VERSION,
-  type MarketplaceSkillListResponse,
-  type Skill,
-  type SkillContent,
-  type SkillInstallReceipt,
-  type SkillListResponse,
-  type SkillRemoveReceipt,
-  type SkillToggleReceipt
-} from "./contracts.js"
+import { Schema } from "effect"
 import { NonNegativeIntSchema } from "../common/schema.js"
 import { splitMarketplaceSkillId, type MarketplaceSkillAddress } from "./marketplace-id.js"
 
-const skillsCollectionPath = "/skills"
+export const SKILL_VERSION = { versioned: "versioned", unversioned: "unversioned" } as const
+export const SKILL_PLACE = { builtin: "builtin", local: "local" } as const
+export const SKILL_ORIGIN = { arden: "arden", shared: "shared" } as const
 
 export const SKILL_NAME_PATTERN = "[a-z0-9_][a-z0-9_-]{0,63}"
 
@@ -34,7 +23,7 @@ export const MarketplaceSkillSourceSchema = Schema.String.check(
   Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{0,38})\/[a-z0-9](?:[a-z0-9._-]{0,99})$/i)
 )
 
-export const MarketplaceSkillAuthorSchema = Schema.String.check(
+const MarketplaceSkillAuthorSchema = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(39),
   Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{0,38})$/i)
@@ -43,7 +32,7 @@ export const MarketplaceSkillAuthorSchema = Schema.String.check(
 const isMarketplaceSkillSource = Schema.is(MarketplaceSkillSourceSchema)
 const isSkillName = Schema.is(SkillNameSchema)
 
-export const MarketplaceSkillIdSchema = Schema.String.check(
+const MarketplaceSkillIdSchema = Schema.String.check(
   Schema.isMinLength(5),
   Schema.isMaxLength(256),
   Schema.makeFilter((value) => {
@@ -70,7 +59,7 @@ export const MarketplaceSkillSearchQuerySchema = Schema.Struct({
   q: MarketplaceSkillSearchTextSchema
 })
 
-export const SkillMarketplaceUrlSchema = Schema.String.check(
+const SkillMarketplaceUrlSchema = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(2_048),
   Schema.isPattern(/^https:\/\/skills\.sh\//)
@@ -81,7 +70,7 @@ export const SkillDescriptionSchema = Schema.String.check(
   Schema.isMaxLength(4_096)
 )
 
-export const SkillContentBodySchema = Schema.String.check(
+const SkillContentBodySchema = Schema.String.check(
   Schema.makeFilter((value) =>
     new TextEncoder().encode(value).byteLength <= 512 * 1024
       ? undefined
@@ -94,22 +83,24 @@ const SkillVersionStateSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(SKILL_VERSION.unversioned) })
 ])
 
-export const SkillSchema: Schema.Codec<Skill> = Schema.Struct({
+const SkillPlaceSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(SKILL_PLACE.builtin), invocable: Schema.Boolean }),
+  Schema.Struct({
+    kind: Schema.Literal(SKILL_PLACE.local),
+    origin: Schema.Literals(Object.values(SKILL_ORIGIN)),
+    path: Schema.String
+  })
+])
+
+export const SkillSchema = Schema.Struct({
   name: SkillNameSchema,
   description: SkillDescriptionSchema,
   version: SkillVersionStateSchema,
   enabled: Schema.Boolean,
-  place: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(SKILL_PLACE.builtin), invocable: Schema.Boolean }),
-    Schema.Struct({
-      kind: Schema.Literal(SKILL_PLACE.local),
-      origin: Schema.Literals(Object.values(SKILL_ORIGIN)),
-      path: Schema.String
-    })
-  ])
+  place: SkillPlaceSchema
 })
 
-export const SkillListResponseSchema: Schema.Codec<SkillListResponse> = Schema.Struct({
+export const SkillListResponseSchema = Schema.Struct({
   skills: Schema.Array(SkillSchema)
 }).check(
   Schema.makeFilter((response) => {
@@ -120,7 +111,7 @@ export const SkillListResponseSchema: Schema.Codec<SkillListResponse> = Schema.S
   })
 )
 
-export const MarketplaceSkillSchema = Schema.Struct({
+const MarketplaceSkillSchema = Schema.Struct({
   id: MarketplaceSkillIdSchema,
   name: SkillNameSchema,
   author: MarketplaceSkillAuthorSchema,
@@ -142,42 +133,41 @@ export const MarketplaceSkillSchema = Schema.Struct({
   })
 )
 
-export const MarketplaceSkillListResponseSchema: Schema.Codec<MarketplaceSkillListResponse> =
-  Schema.Struct({
-    skills: Schema.Array(MarketplaceSkillSchema)
-  }).check(
-    Schema.makeFilter((response) => {
-      const ids = new Set(response.skills.map((skill) => skill.id))
-      return ids.size === response.skills.length
-        ? undefined
-        : { path: ["skills"], issue: "contains duplicate marketplace IDs" }
-    })
-  )
+export const MarketplaceSkillListResponseSchema = Schema.Struct({
+  skills: Schema.Array(MarketplaceSkillSchema)
+}).check(
+  Schema.makeFilter((response) => {
+    const ids = new Set(response.skills.map((skill) => skill.id))
+    return ids.size === response.skills.length
+      ? undefined
+      : { path: ["skills"], issue: "contains duplicate marketplace IDs" }
+  })
+)
 
 export const MarketplaceSkillInstallInputSchema = Schema.Struct({
   id: MarketplaceSkillIdSchema
 })
 
-export const SkillInstallReceiptSchema: Schema.Codec<SkillInstallReceipt> = Schema.Struct({
+export const SkillInstallReceiptSchema = Schema.Struct({
   status: Schema.Literal("installed"),
   name: SkillNameSchema,
   description: SkillDescriptionSchema,
   version: SkillVersionStateSchema
 })
 
-export const SkillContentSchema: Schema.Codec<SkillContent> = Schema.Struct({
+export const SkillContentSchema = Schema.Struct({
   name: SkillNameSchema,
   description: SkillDescriptionSchema,
   version: SkillVersionStateSchema,
   content: SkillContentBodySchema
 })
 
-export const SkillToggleReceiptSchema: Schema.Codec<SkillToggleReceipt> = Schema.Struct({
+export const SkillToggleReceiptSchema = Schema.Struct({
   name: SkillNameSchema,
   enabled: Schema.Boolean
 })
 
-export const SkillRemoveReceiptSchema: Schema.Codec<SkillRemoveReceipt> = Schema.Struct({
+export const SkillRemoveReceiptSchema = Schema.Struct({
   status: Schema.Literal("removed"),
   name: SkillNameSchema
 })
@@ -186,38 +176,18 @@ export const SetSkillEnabledInputSchema = Schema.Struct({
   enabled: Schema.Boolean
 })
 
-export const encodeSetSkillEnabledRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(SetSkillEnabledInputSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
+export type SkillOrigin = (typeof SKILL_ORIGIN)[keyof typeof SKILL_ORIGIN]
+export type SkillVersion = typeof SkillVersionStateSchema.Type
+export type SkillPlace = typeof SkillPlaceSchema.Type
+export type Skill = typeof SkillSchema.Type
+export type SkillListResponse = typeof SkillListResponseSchema.Type
+export type MarketplaceSkill = typeof MarketplaceSkillSchema.Type
+export type MarketplaceSkillListResponse = typeof MarketplaceSkillListResponseSchema.Type
+export type MarketplaceSkillInstallInput = typeof MarketplaceSkillInstallInputSchema.Type
+export type SkillInstallReceipt = typeof SkillInstallReceiptSchema.Type
+export type SkillContent = typeof SkillContentSchema.Type
+export type SkillToggleReceipt = typeof SkillToggleReceiptSchema.Type
+export type SkillRemoveReceipt = typeof SkillRemoveReceiptSchema.Type
 
-export const encodeMarketplaceSkillInstallRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(MarketplaceSkillInstallInputSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
-
-export const encodeMarketplaceSkillSearchPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(MarketplaceSkillSearchTextSchema)(value, strict).pipe(
-    Effect.map((query) => {
-      const search = new URLSearchParams({ q: query })
-      return `${skillsCollectionPath}/marketplace/search?${search.toString()}`
-    })
-  )
-
-export const encodeSkillItemPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(SkillNameSchema)(value).pipe(
-    Effect.map((name) => `${skillsCollectionPath}/${encodeURIComponent(name)}`)
-  )
-
-export const encodeSkillContentPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  encodeSkillItemPathEffect(value).pipe(Effect.map((path) => `${path}/content`))
+export const skillVersionText = (version: SkillVersion): string | null =>
+  version.kind === SKILL_VERSION.versioned ? version.version : null

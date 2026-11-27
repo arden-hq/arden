@@ -1,6 +1,15 @@
 import { Schema } from "effect"
 import { withExtras } from "../common/schema.js"
-import { HISTORY_WINDOW, TURN_WORK_VIEW } from "./contracts.js"
+
+export const HISTORY_WINDOW = {
+  latest: "latest",
+  before: "before",
+  after: "after",
+  around: "around",
+  aroundSeq: "around_seq"
+} as const
+
+export const TURN_WORK_VIEW = { full: "full", compact: "compact" } as const
 
 const historyLimitSchema = Schema.NumberFromString.check(
   Schema.isInt(),
@@ -30,6 +39,7 @@ export const HistoryQuerySchema = Schema.Union(
 )
 
 export const TurnWorkViewSchema = Schema.Literals(Object.values(TURN_WORK_VIEW))
+export type TurnWorkView = typeof TurnWorkViewSchema.Type
 
 export const TurnWorkQuerySchema = Schema.Union(
   turnWorkWindowQueries.map((window) =>

@@ -1,38 +1,35 @@
 import { Schema } from "effect"
+
+export const GOOGLE_CLIENT_SECRET = { public: "public", confidential: "confidential" } as const
+export const GOOGLE_CLIENT_BLOCK = {
+  accountsConnected: "accounts_connected",
+  authorizationPending: "authorization_pending"
+} as const
+export const GOOGLE_CLIENT_CONFIGURED = { configured: "configured", blocked: "blocked" } as const
+
 export const GoogleOAuthCancelledSchema = Schema.Struct({ status: Schema.Literal("cancelled") })
-import {
-  GOOGLE_CLIENT_BLOCK,
-  GOOGLE_CLIENT_CONFIGURED,
-  GOOGLE_CLIENT_REPLACEMENT,
-  GOOGLE_CLIENT_SECRET,
-  type GoogleClientConfigured,
-  type GoogleClientReplacement,
-  type GoogleDesktopClientFile,
-  type GoogleOAuthClient
-} from "./contracts.js"
 
 const GoogleClientBlockSchema = Schema.Literals(Object.values(GOOGLE_CLIENT_BLOCK))
 
-export const GoogleClientReplacementSchema: Schema.Codec<GoogleClientReplacement> = Schema.Union([
-  Schema.Struct({ status: Schema.Literal(GOOGLE_CLIENT_REPLACEMENT.ready) }),
+export const GoogleClientReplacementSchema = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("ready") }),
+  Schema.Struct({ status: Schema.Literal("blocked"), reason: GoogleClientBlockSchema })
+])
+
+const GoogleClientSecretSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(GOOGLE_CLIENT_SECRET.public) }),
   Schema.Struct({
-    status: Schema.Literal(GOOGLE_CLIENT_REPLACEMENT.blocked),
-    reason: GoogleClientBlockSchema
+    kind: Schema.Literal(GOOGLE_CLIENT_SECRET.confidential),
+    clientSecret: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(512))
   })
 ])
 
-export const GoogleOAuthClientSchema: Schema.Codec<GoogleOAuthClient> = Schema.Struct({
+export const GoogleOAuthClientSchema = Schema.Struct({
   clientId: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
-  secret: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(GOOGLE_CLIENT_SECRET.public) }),
-    Schema.Struct({
-      kind: Schema.Literal(GOOGLE_CLIENT_SECRET.confidential),
-      clientSecret: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(512))
-    })
-  ])
+  secret: GoogleClientSecretSchema
 })
 
-export const GoogleClientConfiguredSchema: Schema.Codec<GoogleClientConfigured> = Schema.Union([
+export const GoogleClientConfiguredSchema = Schema.Union([
   Schema.Struct({ status: Schema.Literal(GOOGLE_CLIENT_CONFIGURED.configured) }),
   Schema.Struct({
     status: Schema.Literal(GOOGLE_CLIENT_CONFIGURED.blocked),
@@ -40,7 +37,7 @@ export const GoogleClientConfiguredSchema: Schema.Codec<GoogleClientConfigured> 
   })
 ])
 
-export const GoogleDesktopClientFileSchema: Schema.Codec<GoogleDesktopClientFile> = Schema.Struct({
+export const GoogleDesktopClientFileSchema = Schema.Struct({
   installed: Schema.Struct({
     client_id: Schema.Trimmed.check(
       Schema.isMinLength(1),
@@ -58,3 +55,17 @@ export const GoogleDesktopClientFileSchema: Schema.Codec<GoogleDesktopClientFile
     redirect_uris: Schema.Array(Schema.Literals(["http://localhost", "http://127.0.0.1"]))
   })
 })
+
+export type GoogleClientSecret = typeof GoogleClientSecretSchema.Type
+export type GoogleOAuthClient = typeof GoogleOAuthClientSchema.Type
+export type GoogleClientBlock = typeof GoogleClientBlockSchema.Type
+export type GoogleClientConfigured = typeof GoogleClientConfiguredSchema.Type
+export type GoogleClientReplacement = typeof GoogleClientReplacementSchema.Type
+export type GoogleDesktopClientFile = typeof GoogleDesktopClientFileSchema.Type
+
+export const sameGoogleClient = (left: GoogleOAuthClient, right: GoogleOAuthClient): boolean =>
+  left.clientId === right.clientId &&
+  (left.secret.kind === GOOGLE_CLIENT_SECRET.confidential
+    ? right.secret.kind === GOOGLE_CLIENT_SECRET.confidential &&
+      left.secret.clientSecret === right.secret.clientSecret
+    : right.secret.kind === GOOGLE_CLIENT_SECRET.public)

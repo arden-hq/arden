@@ -3,9 +3,13 @@ import {
   mapSettings,
   ModelSettingsPatchRequestSchema,
   modelSettingsConsistency,
-  modelSettingsResponseFields
+  modelSettingsResponseFields,
+  type ModelSettingsResponse
 } from "../models/schema.js"
-import type { ConfigSettings } from "./contracts.js"
+
+export type ConfigSettings = {
+  readonly models: ModelSettingsResponse
+}
 
 export const ConfigPatchRequestSchema = ModelSettingsPatchRequestSchema
 

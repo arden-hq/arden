@@ -1,12 +1,17 @@
-import { Effect, Schema, type SchemaAST } from "effect"
+import { Effect, Schema } from "effect"
+import { strict } from "../common/boundary.js"
 import { withExtras } from "../common/schema.js"
-import {
-  INTELLIGENCE_SETTINGS_CHANGE,
-  type IntelligenceSettings,
-  type IntelligenceSettingsPatch
-} from "./contracts.js"
 
-const strict: SchemaAST.ParseOptions = { onExcessProperty: "error" }
+export const INTELLIGENCE_SETTINGS_CHANGE = {
+  assistantName: "assistant_name",
+  maxAgentDepth: "max_agent_depth",
+  maxConcurrentAgents: "max_concurrent_agents",
+  maxConcurrentWorkers: "max_concurrent_workers",
+  compactionThreshold: "compaction_threshold",
+  compactionKeepRatio: "compaction_keep_ratio",
+  summaryMaxTokens: "summary_max_tokens"
+} as const
+
 const MaxAgentDepthSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
   Schema.isLessThanOrEqualTo(3)
@@ -31,7 +36,6 @@ const SummaryMaxTokensSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(256),
   Schema.isLessThanOrEqualTo(8_000)
 )
-
 const AssistantNameSchema = Schema.Trim.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(40),
@@ -58,25 +62,85 @@ export const IntelligenceSettingsResponseSchema = withExtras({
   summary_max_tokens: SummaryMaxTokensSchema
 })
 
-const valueChange = <K extends string, S extends Schema.Top>(kind: K, value: S) =>
-  Schema.Struct({ kind: Schema.Literal(kind), value })
-
 const IntelligenceSettingsChangeSchema = Schema.Union([
-  valueChange(INTELLIGENCE_SETTINGS_CHANGE.assistantName, AssistantNameSchema),
-  valueChange(INTELLIGENCE_SETTINGS_CHANGE.maxAgentDepth, MaxAgentDepthSchema),
-  valueChange(INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentAgents, MaxConcurrentAgentsSchema),
-  valueChange(INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentWorkers, MaxConcurrentWorkersSchema),
-  valueChange(INTELLIGENCE_SETTINGS_CHANGE.compactionThreshold, CompactionThresholdSchema),
-  valueChange(INTELLIGENCE_SETTINGS_CHANGE.compactionKeepRatio, CompactionKeepRatioSchema),
-  valueChange(INTELLIGENCE_SETTINGS_CHANGE.summaryMaxTokens, SummaryMaxTokensSchema)
+  Schema.Struct({
+    kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.assistantName),
+    value: AssistantNameSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.maxAgentDepth),
+    value: MaxAgentDepthSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentAgents),
+    value: MaxConcurrentAgentsSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentWorkers),
+    value: MaxConcurrentWorkersSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.compactionThreshold),
+    value: CompactionThresholdSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.compactionKeepRatio),
+    value: CompactionKeepRatioSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(INTELLIGENCE_SETTINGS_CHANGE.summaryMaxTokens),
+    value: SummaryMaxTokensSchema
+  })
 ])
 
 export const IntelligenceSettingsPatchRequestSchema = Schema.Struct({
   changes: Schema.NonEmptyArray(IntelligenceSettingsChangeSchema)
 })
 
-type IntelligenceSettingsWire = Schema.Schema.Type<typeof IntelligenceSettingsResponseSchema>
-export const mapSettings = (settings: IntelligenceSettingsWire): IntelligenceSettings => ({
+export type IntelligenceSettings = typeof IntelligenceSettingsSchema.Type
+export type IntelligenceSettingsChange = typeof IntelligenceSettingsChangeSchema.Type
+export type IntelligenceSettingsPatch = ReadonlyArray<IntelligenceSettingsChange>
+
+const applyIntelligenceChange = (
+  settings: IntelligenceSettings,
+  change: IntelligenceSettingsChange
+): IntelligenceSettings => {
+  switch (change.kind) {
+    case INTELLIGENCE_SETTINGS_CHANGE.assistantName:
+      return { ...settings, assistantName: change.value }
+    case INTELLIGENCE_SETTINGS_CHANGE.maxAgentDepth:
+      return { ...settings, maxAgentDepth: change.value }
+    case INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentAgents:
+      return { ...settings, maxConcurrentAgents: change.value }
+    case INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentWorkers:
+      return { ...settings, maxConcurrentWorkers: change.value }
+    case INTELLIGENCE_SETTINGS_CHANGE.compactionThreshold:
+      return { ...settings, compactionThreshold: change.value }
+    case INTELLIGENCE_SETTINGS_CHANGE.compactionKeepRatio:
+      return { ...settings, compactionKeepRatio: change.value }
+    case INTELLIGENCE_SETTINGS_CHANGE.summaryMaxTokens:
+      return { ...settings, summaryMaxTokens: change.value }
+  }
+}
+
+export const applyIntelligenceSettingsPatch = (
+  settings: IntelligenceSettings,
+  patch: IntelligenceSettingsPatch
+): IntelligenceSettings => patch.reduce(applyIntelligenceChange, settings)
+
+export const DEFAULT_INTELLIGENCE_SETTINGS: IntelligenceSettings = Object.freeze({
+  assistantName: "Arden",
+  maxAgentDepth: 3,
+  maxConcurrentAgents: 4,
+  maxConcurrentWorkers: 4,
+  compactionThreshold: 0.8,
+  compactionKeepRatio: 0.2,
+  summaryMaxTokens: 1_500
+})
+
+export const mapSettings = (
+  settings: typeof IntelligenceSettingsResponseSchema.Type
+): IntelligenceSettings => ({
   assistantName: settings.assistant_name,
   maxAgentDepth: settings.max_agent_depth,
   maxConcurrentAgents: settings.max_concurrent_agents,
@@ -92,11 +156,3 @@ export const decodeIntelligenceSettingsPatchRequestEffect = (
   Schema.decodeUnknownEffect(IntelligenceSettingsPatchRequestSchema)(value, strict).pipe(
     Effect.map((patch) => patch.changes)
   )
-
-export const encodeIntelligenceSettingsPatchEffect = (
-  value: IntelligenceSettingsPatch
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(IntelligenceSettingsPatchRequestSchema)(
-    { changes: value },
-    strict
-  ).pipe(Effect.map(JSON.stringify))

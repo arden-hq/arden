@@ -1,32 +1,34 @@
-import { Effect, Schema } from "effect"
+import { Schema } from "effect"
 import { ContinuitySourceCursorSchema } from "../../chat/communication-schema.js"
 import {
   IsoDateTimeStringSchema,
-  withExtras,
   NonNegativeIntSchema,
-  PositiveIntSchema
+  PositiveIntSchema,
+  withExtras
 } from "../../common/schema.js"
-import type { SpaceContinuitySeenState, SpaceContinuityStateResponse } from "./contracts.js"
-import { RENDERED_CONTINUITY_RECORD, SEEN_ACKNOWLEDGEMENT } from "./contracts.js"
+
+export const SEEN_ACKNOWLEDGEMENT = { never: "never", acknowledged: "acknowledged" } as const
+export const RENDERED_CONTINUITY_RECORD = { arrival: "arrival", question: "question" } as const
 
 const IdentifierSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))
 
-export const SpaceContinuitySeenStateSchema: Schema.Codec<SpaceContinuitySeenState> = withExtras({
+const SeenAcknowledgementSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(SEEN_ACKNOWLEDGEMENT.never) }),
+  Schema.Struct({
+    kind: Schema.Literal(SEEN_ACKNOWLEDGEMENT.acknowledged),
+    at: IsoDateTimeStringSchema
+  })
+]).pipe(Schema.toTaggedUnion("kind"))
+
+export const SpaceContinuitySeenStateSchema = withExtras({
   state_version: NonNegativeIntSchema,
   seen_through: ContinuitySourceCursorSchema,
-  acknowledgement: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(SEEN_ACKNOWLEDGEMENT.never) }),
-    Schema.Struct({
-      kind: Schema.Literal(SEEN_ACKNOWLEDGEMENT.acknowledged),
-      at: IsoDateTimeStringSchema
-    })
-  ]).pipe(Schema.toTaggedUnion("kind"))
+  acknowledgement: SeenAcknowledgementSchema
 })
 
-export const SpaceContinuityStateResponseSchema: Schema.Codec<SpaceContinuityStateResponse> =
-  withExtras({
-    seen: SpaceContinuitySeenStateSchema
-  })
+export const SpaceContinuityStateResponseSchema = withExtras({
+  seen: SpaceContinuitySeenStateSchema
+})
 
 const RenderedContinuityRecordSchema = Schema.Union([
   Schema.Struct({
@@ -59,9 +61,8 @@ export const AcknowledgeSpaceContinuityRequestSchema = Schema.Struct({
   )
 })
 
-export const encodeAcknowledgeSpaceContinuityRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(AcknowledgeSpaceContinuityRequestSchema)(value, {
-    onExcessProperty: "error"
-  }).pipe(Effect.map(JSON.stringify))
+export type SeenAcknowledgement = typeof SeenAcknowledgementSchema.Type
+export type SpaceContinuitySeenState = typeof SpaceContinuitySeenStateSchema.Type
+export type SpaceContinuityStateResponse = typeof SpaceContinuityStateResponseSchema.Type
+export type RenderedContinuityRecord = typeof RenderedContinuityRecordSchema.Type
+export type AcknowledgeSpaceContinuityRequest = typeof AcknowledgeSpaceContinuityRequestSchema.Type

@@ -1,132 +1,19 @@
 import { Schema } from "effect"
-import type { JsonValue } from "../common/json.js"
-import type { GoogleGrant } from "../google/contracts.js"
 import { GoogleGrantSchema } from "../google/schema.js"
-import type { Agrees, Assert } from "../common/type-agreement.js"
 
 export const PREVIOUS_VALUE = { none: "none", previous: "previous" } as const
-
-export type PreviousValue =
-  | { readonly kind: typeof PREVIOUS_VALUE.none }
-  | { readonly kind: typeof PREVIOUS_VALUE.previous; readonly text: string }
-
-export interface ApprovalPresentationField {
-  readonly label: string
-  readonly value: string
-  readonly from: PreviousValue
-}
-
-export interface ApprovalPresentationBody {
-  readonly label: string
-  readonly text: string
-  readonly before: PreviousValue
-}
-
 export const EDITABLE_KIND = {
   fixed: "fixed",
   arguments: "arguments",
   mailDraft: "mail_draft"
 } as const
-
-interface EditableArguments {
-  readonly fields: ReadonlyArray<string>
-  readonly arguments: { readonly [key: string]: JsonValue }
-}
-
-export type ApprovalPresentationEditable =
-  | (EditableArguments & { readonly kind: typeof EDITABLE_KIND.arguments })
-  | (EditableArguments & {
-      readonly kind: typeof EDITABLE_KIND.mailDraft
-      readonly account: string
-    })
-
-export type ApprovalEditable =
-  | { readonly kind: typeof EDITABLE_KIND.fixed }
-  | ApprovalPresentationEditable
-
 export const IMAGE_RING = { unmarked: "unmarked", marked: "marked" } as const
-
-export type ImageRing =
-  | { readonly kind: typeof IMAGE_RING.unmarked }
-  | {
-      readonly kind: typeof IMAGE_RING.marked
-      readonly x: number
-      readonly y: number
-      readonly width: number
-      readonly height: number
-    }
-
-export interface ApprovalPresentationImage {
-  readonly src: string
-  readonly width: number
-  readonly height: number
-  readonly ring: ImageRing
-}
-
 export const PRESENTATION_IMAGE = { none: "none", image: "image" } as const
-
-export type PresentationImage =
-  | { readonly kind: typeof PRESENTATION_IMAGE.none }
-  | ({ readonly kind: typeof PRESENTATION_IMAGE.image } & ApprovalPresentationImage)
-
-export interface ApprovalPresentationGrant {
-  readonly grant: GoogleGrant
-  readonly account: string
-}
-
 export const NEEDS_GRANT = { none: "none", needed: "needed" } as const
-
-export type NeedsGrant =
-  | { readonly kind: typeof NEEDS_GRANT.none }
-  | ({ readonly kind: typeof NEEDS_GRANT.needed } & ApprovalPresentationGrant)
-
 export const PRESENTATION_BODY = { none: "none", body: "body" } as const
-
 export const COMMAND_BODY_LABEL = "Command"
-
-export type PresentationBody =
-  | { readonly kind: typeof PRESENTATION_BODY.none }
-  | ({ readonly kind: typeof PRESENTATION_BODY.body } & ApprovalPresentationBody)
-
 export const PRESENTATION_TEXT = { none: "none", text: "text" } as const
-
-export type PresentationText =
-  | { readonly kind: typeof PRESENTATION_TEXT.none }
-  | { readonly kind: typeof PRESENTATION_TEXT.text; readonly text: string }
-
 export const APPROVAL_ATTACHMENT = { file: "file", link: "link" } as const
-
-export type ApprovalAttachment =
-  | {
-      readonly kind: typeof APPROVAL_ATTACHMENT.file
-      readonly index: number
-      readonly name: string
-      readonly media_type: string
-      readonly size: number
-    }
-  | {
-      readonly kind: typeof APPROVAL_ATTACHMENT.link
-      readonly name: string
-      readonly media_type: string
-      readonly url: string
-    }
-
-export interface ApprovalPresentation {
-  readonly attachments: ReadonlyArray<ApprovalAttachment>
-  readonly title: string
-  readonly subject: PresentationText
-  readonly fields: ReadonlyArray<ApprovalPresentationField>
-  readonly body: PresentationBody
-  readonly approve_label: PresentationText
-  readonly reject_label: PresentationText
-  readonly note: PresentationText
-  readonly why: PresentationText
-  readonly grant_label: PresentationText
-  readonly grant_rule: PresentationText
-  readonly needs_grant: NeedsGrant
-  readonly editable: ApprovalEditable
-  readonly image: PresentationImage
-}
 
 export const APPROVAL_FIELD_LABEL = Object.freeze({
   site: "Site",
@@ -181,18 +68,15 @@ const editableFields = {
   arguments: EditableArgumentsSchema
 }
 
-const tagged = <const Tag extends string>(kind: Tag) =>
-  Schema.Struct({ kind: Schema.Literal(kind) })
-
 const presentationText = (maximum: number) =>
   Schema.Union([
-    tagged(PRESENTATION_TEXT.none),
+    Schema.Struct({ kind: Schema.Literal(PRESENTATION_TEXT.none) }),
     Schema.Struct({ kind: Schema.Literal(PRESENTATION_TEXT.text), text: boundedText(maximum) })
   ])
 
 const previousValue = (maximum: number) =>
   Schema.Union([
-    tagged(PREVIOUS_VALUE.none),
+    Schema.Struct({ kind: Schema.Literal(PREVIOUS_VALUE.none) }),
     Schema.Struct({ kind: Schema.Literal(PREVIOUS_VALUE.previous), text: boundedText(maximum) })
   ])
 
@@ -218,6 +102,67 @@ export const ApprovalPresentationFieldSchema = Schema.Struct({
   from: previousValue(APPROVAL_PRESENTATION_LIMITS.fieldValue)
 })
 
+const BodyFields = {
+  label: boundedText(APPROVAL_PRESENTATION_LIMITS.bodyLabel),
+  text: boundedText(APPROVAL_PRESENTATION_LIMITS.bodyText),
+  before: previousValue(APPROVAL_PRESENTATION_LIMITS.bodyText)
+}
+
+const PresentationBodySchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(PRESENTATION_BODY.none) }),
+  Schema.Struct({ kind: Schema.Literal(PRESENTATION_BODY.body), ...BodyFields })
+])
+
+const GrantFields = {
+  grant: GoogleGrantSchema,
+  account: boundedText(APPROVAL_PRESENTATION_LIMITS.fieldValue)
+}
+
+const NeedsGrantSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(NEEDS_GRANT.none) }),
+  Schema.Struct({ kind: Schema.Literal(NEEDS_GRANT.needed), ...GrantFields })
+])
+
+const ApprovalPresentationEditableSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(EDITABLE_KIND.arguments), ...editableFields }),
+  Schema.Struct({
+    kind: Schema.Literal(EDITABLE_KIND.mailDraft),
+    ...editableFields,
+    account: boundedText(APPROVAL_PRESENTATION_LIMITS.fieldValue)
+  })
+])
+
+const ApprovalEditableSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(EDITABLE_KIND.fixed) }),
+  ApprovalPresentationEditableSchema
+])
+
+const ImageRingSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(IMAGE_RING.unmarked) }),
+  Schema.Struct({
+    kind: Schema.Literal(IMAGE_RING.marked),
+    x: fraction,
+    y: fraction,
+    width: fraction,
+    height: fraction
+  })
+])
+
+const ImageFields = {
+  src: Schema.String.check(
+    Schema.isMaxLength(APPROVAL_PRESENTATION_LIMITS.imageSrc),
+    Schema.isPattern(INLINE_IMAGE)
+  ),
+  width: imageSide,
+  height: imageSide,
+  ring: ImageRingSchema
+}
+
+const PresentationImageSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(PRESENTATION_IMAGE.none) }),
+  Schema.Struct({ kind: Schema.Literal(PRESENTATION_IMAGE.image), ...ImageFields })
+])
+
 export const ApprovalPresentationSchema = Schema.Struct({
   attachments: Schema.Array(ApprovalAttachmentSchema).check(Schema.isMaxLength(500)),
   title: boundedText(APPROVAL_PRESENTATION_LIMITS.title),
@@ -225,65 +170,32 @@ export const ApprovalPresentationSchema = Schema.Struct({
   fields: Schema.Array(ApprovalPresentationFieldSchema).check(
     Schema.isMaxLength(APPROVAL_PRESENTATION_LIMITS.fields)
   ),
-  body: Schema.Union([
-    tagged(PRESENTATION_BODY.none),
-    Schema.Struct({
-      kind: Schema.Literal(PRESENTATION_BODY.body),
-      label: boundedText(APPROVAL_PRESENTATION_LIMITS.bodyLabel),
-      text: boundedText(APPROVAL_PRESENTATION_LIMITS.bodyText),
-      before: previousValue(APPROVAL_PRESENTATION_LIMITS.bodyText)
-    })
-  ]),
+  body: PresentationBodySchema,
   approve_label: presentationText(APPROVAL_PRESENTATION_LIMITS.decisionLabel),
   reject_label: presentationText(APPROVAL_PRESENTATION_LIMITS.decisionLabel),
   note: presentationText(APPROVAL_PRESENTATION_LIMITS.note),
   why: presentationText(APPROVAL_PRESENTATION_LIMITS.why),
   grant_label: presentationText(APPROVAL_PRESENTATION_LIMITS.decisionLabel),
   grant_rule: presentationText(APPROVAL_PRESENTATION_LIMITS.grantRule),
-  needs_grant: Schema.Union([
-    tagged(NEEDS_GRANT.none),
-    Schema.Struct({
-      kind: Schema.Literal(NEEDS_GRANT.needed),
-      grant: GoogleGrantSchema,
-      account: boundedText(APPROVAL_PRESENTATION_LIMITS.fieldValue)
-    })
-  ]),
-  editable: Schema.Union([
-    tagged(EDITABLE_KIND.fixed),
-    Schema.Struct({ kind: Schema.Literal(EDITABLE_KIND.arguments), ...editableFields }),
-    Schema.Struct({
-      kind: Schema.Literal(EDITABLE_KIND.mailDraft),
-      ...editableFields,
-      account: boundedText(APPROVAL_PRESENTATION_LIMITS.fieldValue)
-    })
-  ]),
-  image: Schema.Union([
-    tagged(PRESENTATION_IMAGE.none),
-    Schema.Struct({
-      kind: Schema.Literal(PRESENTATION_IMAGE.image),
-      src: Schema.String.check(
-        Schema.isMaxLength(APPROVAL_PRESENTATION_LIMITS.imageSrc),
-        Schema.isPattern(INLINE_IMAGE)
-      ),
-      width: imageSide,
-      height: imageSide,
-      ring: Schema.Union([
-        tagged(IMAGE_RING.unmarked),
-        Schema.Struct({
-          kind: Schema.Literal(IMAGE_RING.marked),
-          x: fraction,
-          y: fraction,
-          width: fraction,
-          height: fraction
-        })
-      ])
-    })
-  ])
+  needs_grant: NeedsGrantSchema,
+  editable: ApprovalEditableSchema,
+  image: PresentationImageSchema
 })
 
-export type ApprovalPresentationAgrees = Assert<
-  Agrees<typeof ApprovalPresentationSchema.Type, ApprovalPresentation>
->
+export type PreviousValue = typeof ApprovalPresentationFieldSchema.fields.from.Type
+export type ApprovalPresentationField = typeof ApprovalPresentationFieldSchema.Type
+export type ApprovalPresentationBody = Schema.Struct<typeof BodyFields>["Type"]
+export type ApprovalPresentationEditable = typeof ApprovalPresentationEditableSchema.Type
+export type ApprovalEditable = typeof ApprovalEditableSchema.Type
+export type ImageRing = typeof ImageRingSchema.Type
+export type ApprovalPresentationImage = Schema.Struct<typeof ImageFields>["Type"]
+export type PresentationImage = typeof PresentationImageSchema.Type
+export type ApprovalPresentationGrant = Schema.Struct<typeof GrantFields>["Type"]
+export type NeedsGrant = typeof NeedsGrantSchema.Type
+export type PresentationBody = typeof PresentationBodySchema.Type
+export type PresentationText = typeof ApprovalPresentationSchema.fields.subject.Type
+export type ApprovalAttachment = typeof ApprovalAttachmentSchema.Type
+export type ApprovalPresentation = typeof ApprovalPresentationSchema.Type
 
 export const VERIFY_OUTCOME_ACTION = "verify_outcome"
 

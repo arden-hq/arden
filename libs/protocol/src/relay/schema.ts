@@ -1,5 +1,4 @@
-import { Effect, Schema } from "effect"
-import { strict } from "../common/boundary.js"
+import { Schema } from "effect"
 import { IsoDateTimeStringSchema, NonNegativeIntSchema } from "../common/schema.js"
 
 export const RELAY_PRESENCE = { online: "online", offline: "offline", unseen: "unseen" } as const
@@ -73,15 +72,3 @@ export const RelaySettingsPatchSchema = Schema.Union([
   }),
   Schema.Struct({ setting: Schema.Literal(RELAY_SETTING.keep_awake), keep_awake: Schema.Boolean })
 ])
-
-export const encodeRelayPairDecisionEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.encodeUnknownEffect(Schema.fromJsonString(RelayPairDecisionSchema))(value, strict)
-
-export const encodeRelaySettingsPatchEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(RelaySettingsPatchSchema)(value, strict).pipe(
-    Effect.map((patch) => JSON.stringify(patch))
-  )

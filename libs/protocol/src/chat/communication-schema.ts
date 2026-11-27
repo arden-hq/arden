@@ -5,13 +5,27 @@ import {
   NonNegativeIntSchema,
   PositiveIntSchema
 } from "../common/schema.js"
-import {
-  ARRIVAL_EVENT,
-  UPDATE_WEIGHT,
-  COMMUNICATION_DOOR,
-  type ChatUpdate,
-  type CommunicationEnvelope
-} from "./communication.js"
+
+export const COMMUNICATION_DOOR = {
+  task: "task",
+  session: "session",
+  automation: "automation",
+  run: "run",
+  automationRun: "automation_run",
+  artifact: "artifact"
+} as const
+
+export const ARRIVAL_EVENT = {
+  finished: "finished",
+  blocked: "blocked",
+  needsYou: "needs_you",
+  failed: "failed",
+  paused: "paused",
+  told: "told",
+  met: "met"
+} as const
+
+export const UPDATE_WEIGHT = { owed: "owed", news: "news" } as const
 
 const IdentifierSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))
 const LabelSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(160))
@@ -139,7 +153,7 @@ export const UpdateEventSchema = Schema.Literals([
 
 export const UpdateDrawnWeightSchema = Schema.Literals(Object.values(UPDATE_WEIGHT))
 
-export const ChatUpdateSchema: Schema.Codec<ChatUpdate> = withExtras({
+export const ChatUpdateSchema = withExtras({
   key: IdentifierSchema,
   weight: UpdateDrawnWeightSchema,
   event: UpdateEventSchema,
@@ -147,9 +161,25 @@ export const ChatUpdateSchema: Schema.Codec<ChatUpdate> = withExtras({
   door: CommunicationDoorSchema
 })
 
-export const CommunicationEnvelopeSchema: Schema.Codec<CommunicationEnvelope> = Schema.Union([
+export const CommunicationEnvelopeSchema = Schema.Union([
   withExtras({
     kind: Schema.Literal("arrival"),
     arrival: CommunicationArrivalSchema
   })
 ]).pipe(Schema.toTaggedUnion("kind"))
+
+export type TaskCommunicationDoor = typeof TaskCommunicationDoorSchema.Type
+export type SessionCommunicationDoor = typeof SessionCommunicationDoorSchema.Type
+export type AutomationCommunicationDoor = typeof AutomationCommunicationDoorSchema.Type
+export type RunCommunicationDoor = typeof RunCommunicationDoorSchema.Type
+export type AutomationRunCommunicationDoor = typeof AutomationRunCommunicationDoorSchema.Type
+export type ArtifactCommunicationDoor = typeof ArtifactCommunicationDoorSchema.Type
+export type CommunicationDoor = typeof CommunicationDoorSchema.Type
+export type CommunicationAttentionReference = typeof CommunicationAttentionReferenceSchema.Type
+export type ContinuitySourceCursor = typeof ContinuitySourceCursorSchema.Type
+export type CommunicationArrival = typeof CommunicationArrivalSchema.Type
+export type ArrivalEvent = (typeof ARRIVAL_EVENT)[keyof typeof ARRIVAL_EVENT]
+export type UpdateEvent = typeof UpdateEventSchema.Type
+export type UpdateWeight = typeof UpdateDrawnWeightSchema.Type
+export type ChatUpdate = typeof ChatUpdateSchema.Type
+export type CommunicationEnvelope = typeof CommunicationEnvelopeSchema.Type

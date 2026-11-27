@@ -1,84 +1,84 @@
-import { decoderFor, projectedDecoderFor, runBoundary, strict } from "../common/boundary.js"
+import { Schema } from "effect"
+import { routeFor, strictDecoderFor, strictProjectedDecoderFor } from "../common/boundary.js"
+import { encodeSegment } from "../common/routes.js"
 import {
   GoogleClientConfiguredSchema,
+  GoogleClientReplacementSchema,
   GoogleDesktopClientFileSchema,
-  GoogleOAuthCancelledSchema,
-  GoogleClientReplacementSchema
+  GoogleOAuthCancelledSchema
 } from "./client.js"
-import type { GoogleGrant, GoogleServiceId } from "./contracts.js"
 import {
+  GoogleAccountIdSchema,
   GoogleAccountListResponseSchema,
   GoogleDisconnectReceiptSchema,
+  GoogleGrantSchema,
   GoogleOAuthStartResponseSchema,
-  encodeGoogleAccountPathEffect,
-  encodeGoogleGrantPathEffect,
-  encodeGoogleOAuthPathEffect,
+  GoogleServiceIdSchema,
   toGoogleAccountList,
   toGoogleDisconnectReceipt,
-  toGoogleOAuthStart
+  toGoogleOAuthStart,
+  type GoogleGrant,
+  type GoogleServiceId
 } from "./schema.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
+export * from "./client.js"
 export { GOOGLE_GRANTS, googleAccountHasGrant } from "./grants.js"
 export { currentGmailUrl, gmailThreadUrl, gmailViewUrl } from "./gmail-links.js"
-export { GoogleGrantSchema } from "./schema.js"
 
 export const googleDecoders = {
-  cancelled: decoderFor(GoogleOAuthCancelledSchema, "Invalid Google cancellation response", strict),
-  replacement: decoderFor(
+  cancelled: strictDecoderFor(GoogleOAuthCancelledSchema, "Invalid Google cancellation response"),
+  replacement: strictDecoderFor(
     GoogleClientReplacementSchema,
-    "Invalid Google replacement response",
-    strict
+    "Invalid Google replacement response"
   ),
-  clientFile: decoderFor(
+  clientFile: strictDecoderFor(
     GoogleDesktopClientFileSchema,
-    "Choose a Google Desktop app client file",
-    strict
+    "Choose a Google Desktop app client file"
   ),
-  configured: decoderFor(GoogleClientConfiguredSchema, "Invalid Google setup response", strict),
-  accounts: projectedDecoderFor(
+  configured: strictDecoderFor(GoogleClientConfiguredSchema, "Invalid Google setup response"),
+  accounts: strictProjectedDecoderFor(
     GoogleAccountListResponseSchema,
     toGoogleAccountList,
-    "Invalid Google account list",
-    strict
+    "Invalid Google account list"
   ),
-  oauth: projectedDecoderFor(
+  oauth: strictProjectedDecoderFor(
     GoogleOAuthStartResponseSchema,
     toGoogleOAuthStart,
-    "Invalid Google OAuth response",
-    strict
+    "Invalid Google OAuth response"
   ),
-  removed: projectedDecoderFor(
+  removed: strictProjectedDecoderFor(
     GoogleDisconnectReceiptSchema,
     toGoogleDisconnectReceipt,
-    "Invalid Google disconnect receipt",
-    strict
+    "Invalid Google disconnect receipt"
   )
 } as const
 
-const oauthPath = (service: GoogleServiceId): string =>
-  runBoundary(encodeGoogleOAuthPathEffect(service), "Invalid Google OAuth route", "encode")
+const accountRoute = routeFor(
+  Schema.Tuple([GoogleServiceIdSchema, GoogleAccountIdSchema]),
+  ([service, accountId]) =>
+    `/google/${encodeSegment(service)}/accounts/${encodeSegment(accountId)}`,
+  "Invalid Google account route"
+)
 
-const accountPath = (service: GoogleServiceId, accountId: string): string =>
-  runBoundary(
-    encodeGoogleAccountPathEffect([service, accountId]),
-    "Invalid Google account route",
-    "encode"
-  )
-
-const grantPath = (accountId: string, grant: GoogleGrant): string =>
-  runBoundary(
-    encodeGoogleGrantPathEffect([accountId, grant]),
-    "Invalid Google grant route",
-    "encode"
-  )
+const grantRoute = routeFor(
+  Schema.Tuple([GoogleAccountIdSchema, GoogleGrantSchema]),
+  ([accountId, grant]) =>
+    `/google/accounts/${encodeSegment(accountId)}/grants/${encodeSegment(grant)}`,
+  "Invalid Google grant route"
+)
 
 export const googleRoutes = {
   accounts: "/google/accounts",
   client: "/google/client",
   cancelOAuth: "/google/oauth",
   replacement: "/google/client/replacement",
-  oauth: oauthPath,
-  disconnect: accountPath,
-  grant: grantPath
+  oauth: routeFor(
+    GoogleServiceIdSchema,
+    (service) => `/google/${encodeSegment(service)}/oauth`,
+    "Invalid Google OAuth route"
+  ),
+  disconnect: (service: GoogleServiceId, accountId: string): string =>
+    accountRoute([service, accountId]),
+  grant: (accountId: string, grant: GoogleGrant): string => grantRoute([accountId, grant])
 } as const
