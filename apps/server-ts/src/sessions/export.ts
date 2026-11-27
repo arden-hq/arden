@@ -1,6 +1,10 @@
-import { SESSION_EXPORT_FORMAT } from "@arden-hq/protocol/sessions"
 import { CONTENT_BLOCK_TYPE } from "@arden-hq/loop"
-import type { SessionExportFormat, SessionExportResponse } from "@arden-hq/protocol/sessions"
+import {
+  SESSION_EXPORT_FORMAT,
+  type SessionExportFormat,
+  type SessionExportResponse
+} from "@arden-hq/protocol/sessions"
+import { sha256Hex } from "@arden-hq/std/hash"
 import { DateTime, Effect, Predicate } from "effect"
 import type { ActiveSessionSnapshot } from "../persistence/sessions/model.js"
 import type {
@@ -8,7 +12,6 @@ import type {
   TranscriptMessageRecord
 } from "../persistence/transcript/model.js"
 import { TranscriptQueryError, type TranscriptQueries } from "../persistence/transcript/queries.js"
-import { sha256Hex } from "@arden-hq/std/hash"
 
 const TRANSCRIPT_PAGE_SIZE = 250
 
@@ -85,11 +88,7 @@ export const readSessionExportTranscript = Effect.fn("SessionExport.readTranscri
   transcript: TranscriptQueries["Service"],
   sessionId: string
 ) {
-  const latest = yield* transcript.page({
-    _tag: "Latest",
-    sessionId,
-    limit: 1
-  })
+  const latest = yield* transcript.page({ _tag: "Latest", sessionId, limit: 1 })
   const throughSequence = latest.lastSequence
   if (throughSequence === null) return []
 
@@ -163,13 +162,25 @@ export const renderSessionExport = (
 ): SessionExportResponse => {
   const filenameBase = safeFilenameBase(model.session.name ?? model.session.public_ref)
   const warnings = [...SESSION_EXPORT_WARNINGS]
+  const details = coverage(model.throughSequence)
   switch (format) {
     case SESSION_EXPORT_FORMAT.archive:
       return {
         format,
         filename: `${filenameBase}.arden.json`,
         media_type: "application/vnd.arden.session+json",
-        content: `${JSON.stringify(archiveDocument(model), null, 2)}\n`,
+        content: `${JSON.stringify(
+          {
+            format: "arden.session.archive",
+            version: 1,
+            exported_at: model.exportedAt,
+            coverage: details,
+            snapshot: model.session,
+            transcript: { through_sequence: model.throughSequence, records: model.records }
+          },
+          null,
+          2
+        )}\n`,
         warnings
       }
     case SESSION_EXPORT_FORMAT.json:
@@ -177,7 +188,18 @@ export const renderSessionExport = (
         format,
         filename: `${filenameBase}.json`,
         media_type: "application/json",
-        content: `${JSON.stringify(readableDocument(model), null, 2)}\n`,
+        content: `${JSON.stringify(
+          {
+            format: "arden.session.transcript",
+            version: 1,
+            exported_at: model.exportedAt,
+            coverage: details,
+            session: model.session,
+            messages: model.records
+          },
+          null,
+          2
+        )}\n`,
         warnings
       }
     case SESSION_EXPORT_FORMAT.jsonl:
@@ -185,7 +207,18 @@ export const renderSessionExport = (
         format,
         filename: `${filenameBase}.jsonl`,
         media_type: "application/x-ndjson",
-        content: renderJsonl(model),
+        content: `${[
+          JSON.stringify({
+            type: "header",
+            format: "arden.session.jsonl",
+            version: 1,
+            exported_at: model.exportedAt,
+            coverage: details,
+            through_sequence: model.throughSequence,
+            snapshot: model.session
+          }),
+          ...model.records.map((record) => JSON.stringify({ type: "message", ...record }))
+        ].join("\n")}\n`,
         warnings
       }
     case SESSION_EXPORT_FORMAT.markdown:
@@ -193,48 +226,16 @@ export const renderSessionExport = (
         format,
         filename: `${filenameBase}.md`,
         media_type: "text/markdown",
-        content: renderMarkdown(model),
+        content: renderMarkdown(model, details),
         warnings
       }
   }
 }
 
-const archiveDocument = (model: SessionExportModel) => ({
-  format: "arden.session.archive",
-  version: 1,
-  exported_at: model.exportedAt,
-  coverage: coverage(model.throughSequence),
-  snapshot: model.session,
-  transcript: {
-    through_sequence: model.throughSequence,
-    records: model.records
-  }
-})
-
-const readableDocument = (model: SessionExportModel) => ({
-  format: "arden.session.transcript",
-  version: 1,
-  exported_at: model.exportedAt,
-  coverage: coverage(model.throughSequence),
-  session: model.session,
-  messages: model.records
-})
-
-const renderJsonl = (model: SessionExportModel): string =>
-  `${[
-    JSON.stringify({
-      type: "header",
-      format: "arden.session.jsonl",
-      version: 1,
-      exported_at: model.exportedAt,
-      coverage: coverage(model.throughSequence),
-      through_sequence: model.throughSequence,
-      snapshot: model.session
-    }),
-    ...model.records.map((record) => JSON.stringify({ type: "message", ...record }))
-  ].join("\n")}\n`
-
-const renderMarkdown = (model: SessionExportModel): string => {
+const renderMarkdown = (
+  model: SessionExportModel,
+  details: ReturnType<typeof coverage>
+): string => {
   const sections = [
     "# Arden Session Export",
     "",
@@ -242,7 +243,13 @@ const renderMarkdown = (model: SessionExportModel): string => {
     "",
     "## Coverage",
     "",
-    ...coverageLines(model),
+    "Included:",
+    ...details.included.map((item) => `- ${item}`),
+    "",
+    "Excluded or normalized:",
+    ...details.excluded.map((item) => `- ${item}`),
+    ...details.normalization.map((item) => `- ${item}`),
+    `- ${SESSION_EXPORT_WARNINGS[SESSION_EXPORT_WARNINGS.length - 1]}`,
     "",
     "## Session snapshot",
     "",
@@ -275,19 +282,6 @@ const renderMarkdown = (model: SessionExportModel): string => {
   return `${sections.join("\n").trimEnd()}\n`
 }
 
-const coverageLines = (model: SessionExportModel): ReadonlyArray<string> => {
-  const details = coverage(model.throughSequence)
-  return [
-    "Included:",
-    ...details.included.map((item) => `- ${item}`),
-    "",
-    "Excluded or normalized:",
-    ...details.excluded.map((item) => `- ${item}`),
-    ...details.normalization.map((item) => `- ${item}`),
-    `- ${SESSION_EXPORT_WARNINGS[SESSION_EXPORT_WARNINGS.length - 1]}`
-  ]
-}
-
 const renderDisplayContent = (content: unknown): string => {
   if (typeof content === "string") {
     return content.length === 0 ? "_No display text._" : markdownDisplayText(content)
@@ -300,16 +294,15 @@ const renderDisplayContent = (content: unknown): string => {
     if (!Predicate.isObject(block)) {
       return ["_Structured content block; full data is in the canonical envelope below._"]
     }
-    const value = block
-    if (value.type === CONTENT_BLOCK_TYPE.text && typeof value.text === "string") {
-      return [markdownDisplayText(value.text)]
+    if (block.type === CONTENT_BLOCK_TYPE.text && typeof block.text === "string") {
+      return [markdownDisplayText(block.text)]
     }
-    if (value.type === CONTENT_BLOCK_TYPE.image) {
-      const mediaType = typeof value.media_type === "string" ? value.media_type : "unknown type"
-      const bytes = typeof value.data === "string" ? value.data.length : 0
+    if (block.type === CONTENT_BLOCK_TYPE.image) {
+      const mediaType = typeof block.media_type === "string" ? block.media_type : "unknown type"
+      const bytes = typeof block.data === "string" ? block.data.length : 0
       return [`_Embedded image (${mediaType}; ${bytes} encoded characters). Full data is below._`]
     }
-    const kind = typeof value.type === "string" ? value.type : "structured"
+    const kind = typeof block.type === "string" ? block.type : "structured"
     return [`_${kind} content block; full data is in the canonical envelope below._`]
   })
   return rendered.length === 0 ? "_No display content._" : rendered.join("\n\n")

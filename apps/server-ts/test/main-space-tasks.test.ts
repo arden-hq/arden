@@ -8,7 +8,7 @@ import { makeSessionTriage, makeSessionTriageAction } from "../src/assist/sessio
 import { appendMessagesInTransaction } from "../src/persistence/sqlite/chat-transcript.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { WorkStore } from "../src/persistence/work/store.js"
-import { spaceConversationContextSnapshot } from "../src/context/space.js"
+import { spaceConversationContextSnapshot } from "../src/context/space-render.js"
 import { partialService, serverRunContext } from "./kit.js"
 import { makeOnboardingFinishTool } from "../src/tools/onboarding.js"
 

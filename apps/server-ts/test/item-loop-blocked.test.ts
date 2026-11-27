@@ -4,13 +4,13 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Clock, Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
-import { makeHandlerItemRunner } from "../src/automations/handler-item-run.js"
+import { makeHandlerItemRunner } from "../src/automations/system.js"
 import {
   MEMORY_CAPTURE_AUTOMATION_ID,
   memoryCaptureHandler
-} from "../src/automations/handlers/memory-capture.js"
-import type { SystemHandlerServices } from "../src/automations/system-handler.js"
-import { renderAutomationJob } from "../src/automations/job-prompt.js"
+} from "../src/automations/handlers/system-handlers.js"
+import type { SystemHandlerServices } from "../src/automations/runner.js"
+import { renderAutomationJob } from "../src/automations/runner.js"
 import { awaitEnded } from "../src/automations/runner.js"
 import type { ChatMessage } from "../src/chat/message.js"
 import { mapWriteError } from "../src/chat/message-errors.js"

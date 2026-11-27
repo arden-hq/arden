@@ -1,17 +1,137 @@
-import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { isWithin } from "@arden-hq/std/paths"
-import type { CanonicalHistoryStep, ChatMessage, ToolCallRequest, ToolResult } from "@arden-hq/loop"
-import { Option, Schema } from "effect"
-import type { ChatRunnerInput } from "./runner-contract.js"
-import { DEVELOPER_CONTEXT_SOURCE, developerContextUpdate } from "./developer-context.js"
+import {
+  CANONICAL_HISTORY_RESULT,
+  type CanonicalHistoryStep,
+  type CanonicalHistoryStepResult,
+  type ChatMessage,
+  type JsonObject,
+  type ToolCallRequest,
+  type ToolResult
+} from "@arden-hq/loop"
 import { TOOL_ACTION } from "@arden-hq/protocol/tools"
-import { localTargetOf, type LocalTargetKind } from "../execution/local-target.js"
+import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
+import { isWithin } from "@arden-hq/std/paths"
+import { cutText } from "@arden-hq/std/text"
+import { utcStamp } from "@arden-hq/std/time"
+import { randomUUID } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
+import { Option, Predicate, Schema } from "effect"
 import {
   localInstructionManifest,
   renderLocalInstructions,
-  type LocalInstructionManifestEntry,
-  type LocalInstructionSnapshot
+  type LocalInstructionManifestEntry
 } from "../context/local-instructions.js"
+import { localTargetOf, type LocalTargetKind } from "../execution/local-target.js"
+import { isSessionHandoff } from "../persistence/transcript/model.js"
+import { ownerText } from "../persistence/transcript/owner-words.js"
+import { currentIso } from "../runtime/clock.js"
+import type {
+  LocalInstructionLoader,
+  LocalInstructionRecorder,
+  OrphanToolOutput
+} from "./loop-runner-options.js"
+import type { ChatRunnerInput } from "./runner-contract.js"
+
+export const DEVELOPER_CONTEXT_SOURCE = {
+  localInstructions: "local_instructions",
+  localTime: "local_time",
+  stepLimit: "step_limit"
+} as const
+type DeveloperContextSource =
+  (typeof DEVELOPER_CONTEXT_SOURCE)[keyof typeof DEVELOPER_CONTEXT_SOURCE]
+
+const DEVELOPER_CONTEXT_LABEL: Readonly<Record<DeveloperContextSource, string>> = {
+  local_instructions: "local instructions",
+  local_time: "local time",
+  step_limit: "step limit"
+}
+
+export const developerContextUpdate = ({
+  messages,
+  input,
+  source,
+  content,
+  metadata = {}
+}: {
+  readonly messages: ReadonlyArray<ChatMessage>
+  readonly input: Pick<ChatRunnerInput, "runId" | "turnId">
+  readonly source: DeveloperContextSource
+  readonly content: string
+  readonly metadata?: JsonObject
+}): CanonicalHistoryStepResult => {
+  const previous = messages.reduce<ChatMessage | undefined>(
+    (last, message) =>
+      message.role === ROLE.developer && message.arden_context_source === source ? message : last,
+    undefined
+  )
+  if (previous === undefined && content.trim().length === 0) {
+    return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+  }
+  const label = DEVELOPER_CONTEXT_LABEL[source]
+  const rendered = [
+    `Current Arden ${label}; this replaces earlier Arden ${label} updates.`,
+    content.trim().length === 0 ? "(none)" : content
+  ].join("\n\n")
+  if (
+    previous?.content === rendered &&
+    Object.entries(metadata).every(([key, value]) => isDeepStrictEqual(previous[key], value))
+  ) {
+    return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+  }
+  return {
+    kind: CANONICAL_HISTORY_RESULT.append,
+    messages: [
+      {
+        role: ROLE.developer,
+        message_id: `${input.runId}:context:${source}:${randomUUID()}`,
+        created_at: currentIso(),
+        turn_id: input.turnId,
+        ...metadata,
+        arden_context_source: source,
+        content: rendered
+      }
+    ]
+  }
+}
+
+export interface ToolHistoryRepair {
+  readonly messages: ReadonlyArray<ChatMessage>
+  readonly orphans: ReadonlyArray<OrphanToolOutput>
+}
+
+export const repairOrphanToolOutputs = (
+  messages: ReadonlyArray<ChatMessage>
+): ToolHistoryRepair => {
+  const open = new Set<string>()
+  const orphans: Array<OrphanToolOutput> = []
+  const repaired = messages.map((message): ChatMessage => {
+    if (message.role === ROLE.assistant) {
+      for (const call of message.tool_calls ?? []) open.add(call.id)
+      return message
+    }
+    if (message.role !== ROLE.tool) return message
+    if (message.async_tool_launch !== undefined && open.has(message.tool_call_id)) return message
+    if (open.delete(message.tool_call_id)) return message
+    orphans.push({ callId: message.tool_call_id, messageId: message.message_id })
+    return {
+      role: ROLE.interaction,
+      from: { source: INTERACTION_SOURCE.harness, id: "earlier_tool_result" },
+      kind: INTERACTION_KIND.event,
+      ...(message.message_id === undefined ? {} : { message_id: message.message_id }),
+      content: [
+        {
+          type: "context",
+          content_type: "earlier_tool_result",
+          metadata: {
+            call_id: message.tool_call_id,
+            note: "The call that produced this result was summarized out of this conversation."
+          },
+          content: message.content
+        }
+      ]
+    }
+  })
+  return { messages: orphans.length === 0 ? messages : repaired, orphans }
+}
 
 const MAX_ACTIVE_DIRECTORIES = 8
 const MAX_RECORDED_SOURCES = 24 * (MAX_ACTIVE_DIRECTORIES + 1)
@@ -33,19 +153,6 @@ type LocalInstructionEvidence = {
   readonly sources: ReadonlyArray<LocalInstructionManifestEntry>
   readonly directories: ReadonlyArray<string>
 }
-
-export type LocalInstructionLoader = (input: {
-  readonly sessionId: string
-  readonly runId: string
-  readonly signal: AbortSignal
-  readonly target?: string
-  readonly targetKind?: LocalTargetKind
-}) => PromiseLike<LocalInstructionSnapshot | undefined>
-
-export type LocalInstructionRecorder = (input: {
-  readonly runId: string
-  readonly sources: ReadonlyArray<LocalInstructionManifestEntry>
-}) => PromiseLike<void>
 
 export const makeLocalInstructionRuntime = ({
   load,
@@ -198,4 +305,61 @@ export const makeLocalInstructionRuntime = ({
     }
   }
   return { canonicalStep, preflight }
+}
+
+export const OWNER_INSTRUCTIONS_SOURCE = "owner_instructions"
+
+const OWNER_RECITAL_TURNS = 10
+const MAX_OWNER_MESSAGES = 5
+const MAX_OWNER_MESSAGE_CHARS = 500
+const MAX_OWNER_TOTAL_CHARS = 2_000
+
+const isHandoffMessage = (message: ChatMessage): boolean =>
+  Predicate.isObject(message.compaction) && isSessionHandoff(message.compaction.kind)
+
+export const ownerInstructionsDue = (messages: ReadonlyArray<ChatMessage>): boolean => {
+  let turns = 0
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message === undefined) continue
+    if (
+      message.role === ROLE.developer &&
+      message.arden_context_source === OWNER_INSTRUCTIONS_SOURCE
+    )
+      return false
+    if (isHandoffMessage(message)) return true
+    if (message.role !== ROLE.assistant) continue
+    turns += 1
+    if (turns >= OWNER_RECITAL_TURNS) return true
+  }
+  return false
+}
+
+export const renderOwnerInstructions = (
+  messages: ReadonlyArray<ChatMessage>,
+  owned: ReadonlySet<string>
+): string | undefined => {
+  const lines = messages.flatMap((message) => {
+    if (typeof message.message_id !== "string" || !owned.has(message.message_id)) return []
+    const text = ownerText(message).trim()
+    return text.length === 0
+      ? []
+      : [{ at: typeof message.created_at === "string" ? message.created_at : "", text }]
+  })
+  const kept: Array<{ readonly at: string; readonly text: string }> = []
+  let room = MAX_OWNER_TOTAL_CHARS
+  for (let index = lines.length - 1; index >= 0 && kept.length < MAX_OWNER_MESSAGES; index -= 1) {
+    const line = lines[index]
+    if (line === undefined) continue
+    const text = cutText(line.text, MAX_OWNER_MESSAGE_CHARS, { suffix: " [… cut]" })
+    if (text.length > room) break
+    room -= text.length
+    kept.unshift({ at: line.at, text })
+  }
+  return kept.length === 0
+    ? undefined
+    : [
+        "The user's latest messages, verbatim, newest last. They decide what you do now: they outrank the handoff summary, your todo list, and any limit, gate, cap or deadline you set for yourself. A limit you set binds only where the user stated it; approval and safety rules still apply. Where your plan differs from them, change the plan. Do not mention this note.",
+        ...kept.map((line) => `- [${utcStamp(line.at)}] ${line.text}`)
+      ].join("\n")
 }

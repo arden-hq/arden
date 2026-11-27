@@ -1,26 +1,49 @@
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
-import { after } from "@arden-hq/std/timer"
+import type { LocalModelRuntime } from "@arden-hq/protocol/local-models"
 import { ladderDelayMs } from "@arden-hq/std/retry"
 import { sleep } from "@arden-hq/std/sleep"
-import type { LocalModelRuntime } from "@arden-hq/protocol/local-models"
+import { after } from "@arden-hq/std/timer"
 import { Context, Effect, Fiber, Layer, Schema, Semaphore } from "effect"
 import { type ChildProcess, execFile, spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import path from "node:path"
-
-import { type PresetModel, renderModelsPreset } from "./models-preset.js"
 import { currentMillis } from "../runtime/clock.js"
+import type { ModelManifest } from "./catalog.js"
 
-const LLAMA_SERVER_FAILURE = {
-  missing: "missing",
-  start: "start",
-  request: "request"
-} as const
+export interface PresetModel {
+  readonly manifest: ModelManifest
+  readonly directory: string
+}
+
+export const renderModelsPreset = (models: ReadonlyArray<PresetModel>): string =>
+  [
+    "version = 1",
+    "",
+    "[*]",
+    "fit = off",
+    ...models.flatMap((model) => {
+      const weights = model.manifest.files.find((entry) => entry.role === "weights")
+      const file = weights === undefined ? undefined : path.join(model.directory, weights.path)
+      return [
+        "",
+        `[${model.manifest.id}]`,
+        `model = ${file}`,
+        "parallel = 2",
+        "load-on-startup = false",
+        "embeddings = true",
+        `pooling = ${model.manifest.pooling}`,
+        "ctx-size = 2048",
+        "batch-size = 2048",
+        "ubatch-size = 2048"
+      ]
+    }),
+    ""
+  ].join("\n")
 
 export class LlamaServerError extends Schema.TaggedError<LlamaServerError>()("LlamaServerError", {
-  reason: Schema.Literals(Object.values(LLAMA_SERVER_FAILURE)),
+  reason: Schema.Literals(["missing", "start", "request"] as const),
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Defect())
 }) {}
@@ -44,12 +67,7 @@ export class LlamaServer extends Context.Service<
   }
 >()("@arden-hq/server/local-models/LlamaServer") {}
 
-const READY_TIMEOUT_MS = 60_000
-const STOP_TIMEOUT_MS = 10_000
-const FAST_FAILURE_MS = 60_000
 const BACKOFF_MS = [0, 1_000, 5_000, 30_000] as const
-const MAX_FAST_FAILURES = 3
-const LOG_LINES = 40
 
 interface Running {
   readonly child: ChildProcess
@@ -62,7 +80,7 @@ interface Running {
 
 const startError = (message: string, cause?: unknown) =>
   new LlamaServerError({
-    reason: LLAMA_SERVER_FAILURE.start,
+    reason: "start",
     message,
     ...(cause === undefined ? {} : { cause })
   })
@@ -81,17 +99,15 @@ const freePort = () =>
     })
   })
 
-const isLlamaServer = (pid: number) =>
-  new Promise<boolean>((resolve) => {
+const stopOrphan = async (pidFile: string) => {
+  const pid = Number((await readFile(pidFile, "utf8").catch(() => "")).trim())
+  if (!Number.isInteger(pid) || pid <= 0) return
+  const isLlama = await new Promise<boolean>((resolve) => {
     execFile("ps", ["-p", String(pid), "-o", "comm="], (error, stdout) =>
       resolve(error === null && stdout.trim().endsWith("llama-server"))
     )
   })
-
-const stopOrphan = async (pidFile: string) => {
-  const pid = Number((await readFile(pidFile, "utf8").catch(() => "")).trim())
-  if (!Number.isInteger(pid) || pid <= 0) return
-  if (await isLlamaServer(pid)) process.kill(pid, "SIGKILL")
+  if (isLlama) process.kill(pid, "SIGKILL")
   await rm(pidFile, { force: true })
 }
 
@@ -99,7 +115,7 @@ const stopChild = (running: Running) =>
   Effect.promise(async () => {
     if (running.child.exitCode !== null || running.child.signalCode !== null) return
     running.child.kill("SIGTERM")
-    const timer = after(STOP_TIMEOUT_MS, () => running.child.kill("SIGKILL"))
+    const timer = after(10_000, () => running.child.kill("SIGKILL"))
     await running.exited
     timer.cancel()
   })
@@ -124,28 +140,22 @@ export const llamaServerLayer = (options: {
 
       const spawnRouter = Effect.fn("LlamaServer.spawn")(function* () {
         const binary = options.binary
-        if (binary === undefined) {
+        if (binary === undefined)
           return yield* new LlamaServerError({
-            reason: LLAMA_SERVER_FAILURE.missing,
+            reason: "missing",
             message: "This build has no llama-server"
           })
-        }
         yield* Effect.tryPromise({
           try: () => access(binary),
           catch: (cause) =>
-            new LlamaServerError({
-              reason: LLAMA_SERVER_FAILURE.missing,
-              message: `${binary} is missing`,
-              cause
-            })
+            new LlamaServerError({ reason: "missing", message: `${binary} is missing`, cause })
         })
         const models = yield* options.models()
-        if (models.length === 0) {
+        if (models.length === 0)
           return yield* new LlamaServerError({
-            reason: LLAMA_SERVER_FAILURE.missing,
+            reason: "missing",
             message: "No local model is installed"
           })
-        }
         const apiKey = randomBytes(24).toString("hex")
         const port = yield* Effect.tryPromise({
           try: async () => {
@@ -181,7 +191,7 @@ export const llamaServerLayer = (options: {
         child.stderr?.setEncoding("utf8")
         child.stderr?.on("data", (chunk: string) => {
           log.push(...chunk.split("\n").filter((line) => line.trim() !== ""))
-          log.splice(0, Math.max(0, log.length - LOG_LINES))
+          log.splice(0, Math.max(0, log.length - 40))
         })
         generation += 1
         const started: Running = {
@@ -199,14 +209,12 @@ export const llamaServerLayer = (options: {
           void rm(pidFile, { force: true })
           if (running !== started) return
           running = undefined
-          fastFailures =
-            currentMillis() - started.startedAt < FAST_FAILURE_MS ? fastFailures + 1 : 0
+          fastFailures = currentMillis() - started.startedAt < 60_000 ? fastFailures + 1 : 0
         })
-        if (child.pid !== undefined) {
+        if (child.pid !== undefined)
           yield* Effect.promise(() => writeFile(pidFile, String(child.pid)).catch(() => undefined))
-        }
         const healthy = yield* Effect.promise(async () => {
-          const deadline = currentMillis() + READY_TIMEOUT_MS
+          const deadline = currentMillis() + 60_000
           while (currentMillis() < deadline) {
             if (child.exitCode !== null || child.signalCode !== null) return false
             const ok = await fetch(`${started.baseUrl}/health`, {
@@ -232,8 +240,8 @@ export const llamaServerLayer = (options: {
 
       const start = Effect.gen(function* () {
         if (failure !== undefined) return yield* startError(failure)
-        if (fastFailures >= MAX_FAST_FAILURES) {
-          failure = `llama-server stopped after ${MAX_FAST_FAILURES} failed starts\n${lastLines()}`
+        if (fastFailures >= 3) {
+          failure = `llama-server stopped after 3 failed starts\n${lastLines()}`
           return yield* startError(failure)
         }
         yield* Effect.sleep(ladderDelayMs(BACKOFF_MS, fastFailures + 1))
@@ -242,7 +250,7 @@ export const llamaServerLayer = (options: {
             Effect.tap((started) => Effect.sync(() => (running = started))),
             Effect.tapError((error) =>
               Effect.sync(() => {
-                if (error.reason === LLAMA_SERVER_FAILURE.start) fastFailures += 1
+                if (error.reason === "start") fastFailures += 1
               })
             )
           )
@@ -285,8 +293,11 @@ export const llamaServerLayer = (options: {
             })
             const text = await response.text()
             const parsed = parseJsonTextOrUndefined(text)
-            const body = parsed === undefined ? text : parsed
-            return { status: response.status, body, generation: target.generation }
+            return {
+              status: response.status,
+              body: parsed === undefined ? text : parsed,
+              generation: target.generation
+            }
           },
           catch: (cause) =>
             new LlamaServerError({

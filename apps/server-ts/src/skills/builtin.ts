@@ -1,12 +1,11 @@
 import { SKILL_PLACE, SKILL_VERSION, type Skill } from "@arden-hq/protocol/skills"
-import type { SkillLoadedContent } from "./skill-schemas.js"
+import { parseSkillMetadata, type SkillLoadedContent } from "./skill-schemas.js"
 import { catalogSignatures } from "@arden-hq/answer-ui"
 import { compilePromptTemplate, renderPromptTemplate } from "@arden-hq/prompt-template"
 import { PLATFORM } from "@arden-hq/std/process"
 import { Effect } from "effect"
 
 import { readAuthoredFile } from "../prompts/catalog.js"
-import { parseSkillMetadata } from "./metadata.js"
 import { type SkillError, skillError, type SkillOperation } from "./errors.js"
 
 export interface BuiltInSkill {

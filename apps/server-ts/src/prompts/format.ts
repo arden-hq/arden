@@ -4,9 +4,8 @@ export const joinPromptSections = (
   sections: ReadonlyArray<string | undefined>
 ): string | undefined => {
   const present = sections.flatMap((section) => {
-    if (section === undefined) return []
-    const trimmed = section.trim()
-    return trimmed === "" ? [] : [trimmed]
+    const trimmed = section?.trim()
+    return trimmed ? [trimmed] : []
   })
   return present.length === 0 ? undefined : present.join("\n\n")
 }
@@ -15,14 +14,15 @@ export const renderPromptSection = (heading: string, body: string): string =>
   `## ${heading}\n\n${body.trim()}`
 
 export const markdownValue = (value: JsonValue, indent = ""): string => {
-  if (Array.isArray(value)) {
-    if (value.length === 0) return `${indent}None.`
-    return value.map((entry) => bullet(undefined, entry, indent)).join("\n")
-  }
+  if (Array.isArray(value))
+    return value.length === 0
+      ? `${indent}None.`
+      : value.map((entry) => bullet(undefined, entry, indent)).join("\n")
   if (value !== null && typeof value === "object") {
     const fields = Object.entries(value)
-    if (fields.length === 0) return `${indent}None.`
-    return fields.map(([name, entry]) => bullet(name, entry, indent)).join("\n")
+    return fields.length === 0
+      ? `${indent}None.`
+      : fields.map(([name, entry]) => bullet(name, entry, indent)).join("\n")
   }
   return scalar(value)
     .split("\n")
@@ -34,9 +34,9 @@ const bullet = (name: string | undefined, value: JsonValue, indent: string): str
   const label = name === undefined ? "" : `${name}:`
   if (value !== null && typeof value === "object")
     return `${indent}-${label === "" ? "" : ` ${label}`}\n${markdownValue(value, `${indent}  `)}`
-  const [first, ...rest] = scalar(value).split("\n")
+  const [first = "", ...rest] = scalar(value).split("\n")
   return [
-    `${indent}- ${label === "" ? "" : `${label} `}${first ?? ""}`,
+    `${indent}- ${label === "" ? "" : `${label} `}${first}`,
     ...rest.map((line) => `${indent}  ${line}`)
   ].join("\n")
 }

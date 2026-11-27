@@ -1,45 +1,56 @@
-import { STORE_REASON } from "../persistence/errors.js"
-import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
-import type {
-  HistoryResponse,
-  HistoryRouteOptions,
-  TurnDetailsResponse,
-  TurnDetailsRouteOptions,
-  TurnWorkResponse,
-  TurnWorkRouteOptions,
-  ToolCallRouteOptions,
-  ToolCallResponse,
-  ToolResultValueRouteOptions,
-  ToolResultValueResponse
-} from "@arden-hq/protocol/chat"
+import { Buffer } from "node:buffer"
 import {
+  ACTIVE_WORK,
   callResult,
+  CONTEXT_LIMIT,
+  CONTEXT_MODEL,
   HISTORY_WINDOW,
+  PAGE_BOUNDS,
+  pageBounds,
   TOOL_CALL_STATUS,
-  TURN_WORK_VIEW
+  TURN_ENDING,
+  TURN_WORK_VIEW,
+  type ActiveWork,
+  type ContextBudgetSnapshot,
+  type HistoryPage,
+  type HistoryResponse,
+  type HistoryRouteOptions,
+  type ToolCallResponse,
+  type ToolCallRouteOptions,
+  type ToolResultValueResponse,
+  type ToolResultValueRouteOptions,
+  type TurnDetailsResponse,
+  type TurnDetailsRouteOptions,
+  type TurnEnding,
+  type TurnWorkResponse,
+  type TurnWorkRouteOptions
 } from "@arden-hq/protocol/chat"
-import { IDLE_WORK, pageBefore, runningWork, turnEnding } from "./history-shells.js"
+import { isForegroundRunStatus } from "@arden-hq/protocol/runs"
+import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { readToolResult } from "@arden-hq/answer-ui/tool-result"
-import { Context, Effect, Layer, Predicate } from "effect"
+import { ROLE, TOOL_EXECUTION } from "@arden-hq/std/message-vocabulary"
+import { Context, Effect, Layer, Predicate, Schedule, Schema } from "effect"
+import { contentText } from "../lib/text.js"
+import { STORE_REASON } from "../persistence/errors.js"
+import { ChatEventStore } from "../persistence/events/store.js"
+import { ModelStore } from "../persistence/models/store.js"
+import { RunQueries } from "../persistence/runs/queries.js"
 import type { SessionHistoryHeader } from "../persistence/sessions/model.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
-import { RunQueries } from "../persistence/runs/queries.js"
+import {
+  ToolHistoryQueries,
+  type ToolExecutionResultMetadata
+} from "../persistence/tools/history-queries.js"
+import type { ToolExecutionStoreError } from "../persistence/tools/store.js"
 import type { TranscriptMessageRecord, TranscriptPage } from "../persistence/transcript/model.js"
 import {
   TranscriptQueries,
   type TranscriptQueryFailure
 } from "../persistence/transcript/queries.js"
 import { SessionTurnQueries } from "../persistence/turns/queries.js"
-import { ChatEventStore } from "../persistence/events/store.js"
-import { ModelStore } from "../persistence/models/store.js"
-import {
-  ToolHistoryQueries,
-  type ToolExecutionResultMetadata
-} from "../persistence/tools/history-queries.js"
-import type { ToolExecutionStoreError } from "../persistence/tools/store.js"
-import { unresolvedBudget, type HistoryRows } from "./history-budget.js"
 import {
   ChatHistoryError,
+  ChatHistoryInvalidCursor,
   ChatSessionNotFound,
   ChatTurnNotFound,
   type ChatHistoryFailure
@@ -47,9 +58,9 @@ import {
 import {
   activeRunSnapshot,
   compactTurnWork,
-  contentText,
   historyPage,
   historyToolCallIds,
+  historyToolCalls,
   isConversationRecord,
   mergeTurnWorkRecords,
   pinnedConversationCalls,
@@ -57,15 +68,210 @@ import {
   requireTurnStamps,
   toolResultTexts,
   workSources,
+  type ChatHandoffSource,
   type StampedTranscriptMessageRecord
-} from "./history-projection.js"
-import { historyToolCalls } from "./history-tool-calls.js"
-import type { ChatHandoffSource } from "./history-rows.js"
-import { loadStableSnapshot, loadStableTurnWorkSnapshot } from "./history-snapshot.js"
+} from "./history-rows.js"
 import { chatOpenTimer, logChatOpenTiming } from "./open-timing.js"
 
 const TURN_WORK_PAGE_CARRIERS = 100
 const TURN_DETAILS_PAGES = 10
+
+const IDLE_WORK: ActiveWork = { kind: ACTIVE_WORK.idle }
+
+const runningWork = (work: TurnWorkResponse): ActiveWork => ({
+  kind: ACTIVE_WORK.running,
+  work: boundActiveWorkTail(work)
+})
+
+const pageBefore = (page: HistoryPage): string | undefined =>
+  page.bounds.kind === PAGE_BOUNDS.bounded ? page.bounds.before : undefined
+
+const turnEnding = (
+  failure: { readonly code: string; readonly message: string } | undefined
+): TurnEnding =>
+  failure === undefined
+    ? { kind: TURN_ENDING.ended }
+    : { kind: TURN_ENDING.failed, code: failure.code, message: failure.message }
+
+class HistorySnapshotChanged extends Schema.TaggedError<HistorySnapshotChanged>()(
+  "HistorySnapshotChanged",
+  {
+    before: Schema.Int,
+    after: Schema.Int
+  }
+) {}
+
+const snapshotRetry = {
+  times: 7,
+  schedule: Schedule.exponential("10 millis"),
+  while: (error: unknown) => error instanceof HistorySnapshotChanged
+}
+
+const loadPage = Effect.fn("ChatHistory.loadPage")(function* (
+  transcript: TranscriptQueries["Service"],
+  sessionId: string,
+  input: HistoryRouteOptions
+): Effect.fn.Return<TranscriptPage, TranscriptQueryFailure | ChatHistoryInvalidCursor> {
+  const { limit, window } = input
+  switch (window.kind) {
+    case HISTORY_WINDOW.latest:
+      return yield* transcript.conversationPage({ _tag: "Latest", sessionId, limit })
+    case HISTORY_WINDOW.aroundSeq:
+      return yield* transcript.conversationPage({
+        _tag: "Around",
+        sessionId,
+        limit,
+        sequence: window.seq
+      })
+    case HISTORY_WINDOW.around: {
+      const sequence = yield* transcript.resolveReference(sessionId, window.cursor)
+      if (sequence === null) {
+        return yield* new ChatHistoryInvalidCursor({ sessionId, cursor: window.cursor })
+      }
+      return yield* transcript.conversationPage({ _tag: "Around", sessionId, limit, sequence })
+    }
+    case HISTORY_WINDOW.before:
+    case HISTORY_WINDOW.after: {
+      const sequence = yield* transcript.resolveConversationReference(sessionId, window.cursor)
+      if (sequence === null) {
+        return yield* new ChatHistoryInvalidCursor({ sessionId, cursor: window.cursor })
+      }
+      return yield* transcript.conversationPage({
+        _tag: window.kind === HISTORY_WINDOW.before ? "Before" : "After",
+        sessionId,
+        limit,
+        sequence
+      })
+    }
+  }
+})
+
+const loadTurnWorkPage = Effect.fn("ChatHistory.loadTurnWorkPage")(function* (
+  transcript: TranscriptQueries["Service"],
+  input: TurnWorkRouteOptions
+): Effect.fn.Return<TranscriptPage, TranscriptQueryFailure | ChatHistoryInvalidCursor> {
+  const { limit, window } = input
+  if (window.kind === HISTORY_WINDOW.latest) {
+    return yield* transcript.turnWorkPage({
+      _tag: "Latest",
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+      limit
+    })
+  }
+  const sequence = yield* transcript.resolveTurnWorkReference(
+    input.sessionId,
+    input.turnId,
+    window.cursor
+  )
+  if (sequence === null) {
+    return yield* new ChatHistoryInvalidCursor({
+      sessionId: input.sessionId,
+      cursor: window.cursor
+    })
+  }
+  return yield* transcript.turnWorkPage({
+    _tag: window.kind === HISTORY_WINDOW.before ? "Before" : "After",
+    sessionId: input.sessionId,
+    turnId: input.turnId,
+    limit,
+    sequence
+  })
+})
+
+const loadStableSnapshot = Effect.fn("ChatHistory.loadStableSnapshot")(
+  function* (
+    transcript: TranscriptQueries["Service"],
+    runs: RunQueries["Service"],
+    journal: ChatEventStore["Service"],
+    sessionId: string,
+    input: HistoryRouteOptions
+  ) {
+    const before = yield* journal.watermarks(sessionId)
+    const run = yield* runs.latestForSession(sessionId)
+    const page = yield* loadPage(transcript, sessionId, input)
+    const isLatestPage = input.window.kind === HISTORY_WINDOW.latest
+    const activeTurnId =
+      isLatestPage && run !== null && isForegroundRunStatus(run.status) ? run.turnId : null
+    const workPage =
+      activeTurnId !== null
+        ? yield* transcript.turnWorkPage({
+            _tag: "Latest",
+            sessionId,
+            turnId: activeTurnId,
+            limit: 100
+          })
+        : null
+    const workResults =
+      workPage === null || activeTurnId === null
+        ? []
+        : yield* transcript.toolResultsFor(
+            sessionId,
+            [activeTurnId],
+            historyToolCallIds(workPage.records),
+            "compact"
+          )
+    const after = yield* journal.watermarks(sessionId)
+    if (before.checkpointSequence !== after.checkpointSequence) {
+      return yield* new HistorySnapshotChanged({
+        before: before.checkpointSequence,
+        after: after.checkpointSequence
+      })
+    }
+    return {
+      page,
+      run,
+      work:
+        workPage === null || activeTurnId === null
+          ? null
+          : { turnId: activeTurnId, page: workPage, results: workResults },
+      watermark: after
+    }
+  },
+  Effect.retry(snapshotRetry),
+  Effect.catchTag(
+    "HistorySnapshotChanged",
+    (error) =>
+      new ChatHistoryError({
+        message: "Chat history changed repeatedly while reading its checkpoint",
+        cause: error
+      })
+  )
+)
+
+const loadStableTurnWorkSnapshot = Effect.fn("ChatHistory.loadStableTurnWorkSnapshot")(
+  function* (
+    transcript: TranscriptQueries["Service"],
+    journal: ChatEventStore["Service"],
+    input: TurnWorkRouteOptions
+  ) {
+    const before = yield* journal.watermarks(input.sessionId)
+    const page = yield* loadTurnWorkPage(transcript, input)
+    const results = yield* transcript.toolResultsFor(
+      input.sessionId,
+      [input.turnId],
+      historyToolCallIds(page.records),
+      input.view
+    )
+    const after = yield* journal.watermarks(input.sessionId)
+    if (before.checkpointSequence !== after.checkpointSequence) {
+      return yield* new HistorySnapshotChanged({
+        before: before.checkpointSequence,
+        after: after.checkpointSequence
+      })
+    }
+    return { page, results }
+  },
+  Effect.retry(snapshotRetry),
+  Effect.catchTag(
+    "HistorySnapshotChanged",
+    (error) =>
+      new ChatHistoryError({
+        message: "Turn work changed repeatedly while reading its checkpoint",
+        cause: error
+      })
+  )
+)
 
 interface ContextBudgetInput {
   readonly model: string | null
@@ -323,6 +529,7 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
           )
           return input.view === TURN_WORK_VIEW.compact ? compactTurnWork(response) : response
         })
+
         const getTurnDetails = Effect.fn("ChatHistory.getTurnDetails")(function* (
           input: TurnDetailsRouteOptions
         ): Effect.fn.Return<TurnDetailsResponse, ChatHistoryFailure> {
@@ -371,6 +578,7 @@ export class ChatHistory extends Context.Service<ChatHistory, ChatHistoryShape>(
             complete
           }
         })
+
         const getToolCall = Effect.fn("ChatHistory.getToolCall")(function* (
           input: ToolCallRouteOptions
         ): Effect.fn.Return<ToolCallResponse, ChatHistoryFailure> {
@@ -510,4 +718,118 @@ const projectTurnWork = Effect.fn("ChatHistory.projectTurnWork")(function* (
     messages,
     page: historyPage(carrierPage)
   }
+})
+
+const ACTIVE_WORK_TAIL_BYTES = 1024 * 1024
+
+export const encodeSnapshotJson = (
+  value: unknown
+): { readonly data: string; readonly bytes: number } => {
+  const data = JSON.stringify(value)
+  if (data === undefined) throw new TypeError("Snapshot value cannot be encoded as JSON")
+  return { data, bytes: Buffer.byteLength(data, "utf8") }
+}
+
+export const snapshotJsonBytes = (value: unknown): number => encodeSnapshotJson(value).bytes
+
+export type HistoryRows = Pick<
+  HistoryResponse,
+  "messages" | "active_work_tail" | "runtime" | "page" | "turn_shells"
+>
+
+const boundActiveWorkTail = (
+  work: TurnWorkResponse,
+  capacity = ACTIVE_WORK_TAIL_BYTES
+): TurnWorkResponse => {
+  if (snapshotJsonBytes(work) <= capacity) return work
+  const carriers = work.messages.filter((message) => message.role !== ROLE.tool)
+  const ownerByCall = new Map<string, string>()
+  const costByCarrier = new Map<string, number>()
+  for (const carrier of carriers) {
+    costByCarrier.set(carrier.message_id, snapshotJsonBytes(carrier) + 1)
+    for (const call of carrier.role === ROLE.assistant ? carrier.tool_calls : []) {
+      if (call.execution !== TOOL_EXECUTION.provider) ownerByCall.set(call.id, carrier.message_id)
+    }
+  }
+  for (const message of work.messages) {
+    if (message.role !== ROLE.tool) continue
+    const owner = ownerByCall.get(message.tool_call_id)
+    if (owner !== undefined)
+      costByCarrier.set(owner, (costByCarrier.get(owner) ?? 0) + snapshotJsonBytes(message) + 1)
+  }
+  let payloadBytes = [...costByCarrier.values()].reduce((sum, value) => sum + value, 0)
+  let start = 0
+  const pageAt = (index: number): TurnWorkResponse["page"] => ({
+    ...work.page,
+    bounds: pageBounds(
+      carriers[index]?.message_id,
+      index < carriers.length ? carriers.at(-1)?.message_id : undefined
+    ),
+    has_more_before: index > 0 || work.page.has_more_before
+  })
+  const removed = new Set<string>()
+  for (const carrier of carriers) {
+    const headerBytes = snapshotJsonBytes({ ...work, messages: [], page: pageAt(start) })
+    if (headerBytes + Math.max(0, payloadBytes - 1) <= capacity) break
+    start += 1
+    removed.add(carrier.message_id)
+    payloadBytes -= costByCarrier.get(carrier.message_id) ?? 0
+  }
+  return {
+    ...work,
+    messages: work.messages.filter((message) => {
+      if (message.role !== ROLE.tool) return !removed.has(message.message_id)
+      const owner = ownerByCall.get(message.tool_call_id)
+      return owner !== undefined && !removed.has(owner)
+    }),
+    page: pageAt(start)
+  }
+}
+
+export const boundConversationWindow = <H extends HistoryRows>(history: H, capacity: number): H => {
+  if (snapshotJsonBytes(history) <= capacity) return history
+  const after = history.page.bounds.kind === PAGE_BOUNDS.bounded ? history.page.bounds.after : ""
+  const fixedBytes =
+    snapshotJsonBytes({
+      ...history,
+      messages: [],
+      page: { ...history.page, bounds: pageBounds("", after), has_more_before: true }
+    }) - snapshotJsonBytes("")
+  const messageBytes = history.messages.map((message) => snapshotJsonBytes(message) + 1)
+  let payloadBytes = messageBytes.reduce((sum, size) => sum + size, 0)
+  let start = 0
+  for (let index = 0; index < history.messages.length; index += 1) {
+    const size =
+      fixedBytes +
+      snapshotJsonBytes(history.messages[start]?.message_id ?? null) +
+      Math.max(0, payloadBytes - 1)
+    if (size <= capacity || start === history.messages.length - 1) break
+    payloadBytes -= messageBytes[start] ?? 0
+    start += 1
+  }
+  if (start === 0) return history
+  const messages = history.messages.slice(start)
+  return {
+    ...history,
+    messages,
+    page: {
+      ...history.page,
+      bounds: pageBounds(messages[0]?.message_id, after),
+      has_more_before: true
+    }
+  }
+}
+
+const unresolvedBudget = (input: {
+  readonly model: string | null
+  readonly inputTokens: number
+  readonly messageCount: number
+}): ContextBudgetSnapshot => ({
+  kind: CONTEXT_LIMIT.unresolved,
+  model:
+    input.model === null
+      ? { kind: CONTEXT_MODEL.unselected }
+      : { kind: CONTEXT_MODEL.selected, model_id: input.model },
+  input_tokens: input.inputTokens,
+  message_count: input.messageCount
 })

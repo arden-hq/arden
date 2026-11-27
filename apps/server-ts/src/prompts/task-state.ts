@@ -3,11 +3,11 @@ import { PROMPTS } from "./catalog.js"
 import { renderPromptSection } from "./format.js"
 import { chatHref } from "../sessions/chat-href.js"
 
-const recordLine = (value: string): string => `- ${value.trim().replaceAll(/\n\s*/g, "\n  ")}`
-
 const section = (name: string, lines: ReadonlyArray<string>): ReadonlyArray<string> => [
   `${name}:`,
-  ...(lines.length === 0 ? ["- none"] : lines.map(recordLine))
+  ...(lines.length === 0
+    ? ["- none"]
+    : lines.map((value) => `- ${value.trim().replaceAll(/\n\s*/g, "\n  ")}`))
 ]
 
 const recordText = (state: TaskStateView | undefined): string => {

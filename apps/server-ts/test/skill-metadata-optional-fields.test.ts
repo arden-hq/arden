@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { expect, it } from "vitest"
-import { parseSkillMetadata } from "../src/skills/metadata.js"
+import { parseSkillMetadata } from "../src/skills/skill-schemas.js"
 
 const parse = (...frontmatter: ReadonlyArray<string>) =>
   Effect.runPromise(

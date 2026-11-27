@@ -1,3 +1,4 @@
+import { answerBlockText } from "@arden-hq/answer-ui"
 import {
   ACTOR_NAME,
   AGENT_RESULT_ROW,
@@ -5,33 +6,23 @@ import {
   COMMUNICATION_ROW,
   FORWARDED_FROM,
   FROM_CHAT,
-  QUESTION_ANSWER_ROW,
-  SENT_FROM,
-  UPDATE_ROW,
   INTERACTION_PREVIEW,
   PAGE_BOUNDS,
+  QUESTION_ANSWER_ROW,
   RUNTIME_RUN,
+  SENT_FROM,
   TOOL_CALL_STATUS,
-  TOOL_DATA
-} from "@arden-hq/protocol/chat"
-import {
-  INTERACTION_KIND,
-  INTERACTION_OUTCOME,
-  INTERACTION_SOURCE,
-  ROLE
-} from "@arden-hq/std/message-vocabulary"
-import { answerBlockText } from "@arden-hq/answer-ui"
-import {
+  TOOL_DATA,
+  UPDATE_ROW,
   answerBlockLabel,
   previewLine,
-  replaceAnswerBlocks,
   previewMarkup,
+  replaceAnswerBlocks,
   splitAttachedFiles,
   withFileNames,
   type HistoryMessage,
   type HistoryResponse,
   type HistoryToolCall,
-  type InteractionPreview,
   type InteractionSender
 } from "@arden-hq/protocol/chat"
 import {
@@ -41,16 +32,21 @@ import {
   type MobileConversationItem
 } from "@arden-hq/protocol/mobile"
 import { TOOL_TITLE, isActiveRunStatus } from "@arden-hq/protocol/runs"
-import type { RunProgressRecord } from "../persistence/runs/queries.js"
 import {
+  VIEWED_TOOL,
   isCommandArrival,
-  isInternalWorkMessage,
   isCorrespondence,
-  isSenderArrival,
-  VIEWED_TOOL
+  isInternalWorkMessage,
+  isSenderArrival
 } from "@arden-hq/protocol/views"
-
+import {
+  INTERACTION_KIND,
+  INTERACTION_OUTCOME,
+  INTERACTION_SOURCE,
+  ROLE
+} from "@arden-hq/std/message-vocabulary"
 import type { JsonObject } from "../persistence/json.js"
+import type { RunProgressRecord } from "../persistence/runs/queries.js"
 import { addLinkKeys, ardenPlace, newLinkKeys, placeHome, type PhoneHome } from "./places.js"
 
 type Page = Pick<MobileConversation, "items" | "live" | "before" | "latest_event_seq">
@@ -61,6 +57,8 @@ export interface ConversationLookups {
   readonly names: ReadonlyMap<string, string>
   readonly savedBlocks?: ReadonlyMap<string, ReadonlyMap<number, JsonObject>>
 }
+
+const LINK = /\[([^\]]*)\]\(([^)\s]+)\)/g
 
 export function conversationPage({
   history,
@@ -110,24 +108,21 @@ export function conversationLookupKeys(history: HistoryResponse): {
   readonly taskIds: ReadonlyArray<string>
   readonly sessionIds: ReadonlyArray<string>
 } {
-  const { refs, taskIds } = newLinkKeys()
+  const keys = newLinkKeys()
   const sessionIds = new Set<string>()
-  const linkRefs = (markdown: string) => {
-    for (const match of markdown.matchAll(LINK)) addLinkKeys({ refs, taskIds }, match[2])
-  }
   for (const message of history.messages) {
     if (internalWorkMessage(message)) continue
-    linkRefs(message.content)
+    for (const match of message.content.matchAll(LINK)) addLinkKeys(keys, match[2])
     const handoff = handoffOf(message)
     if (handoff !== undefined) sessionIds.add(handoff.session_id)
     if (message.role === ROLE.interaction && message.from.source === INTERACTION_SOURCE.agent)
-      refs.add(message.from.id)
+      keys.refs.add(message.from.id)
     for (const call of message.role === ROLE.assistant ? message.tool_calls : []) {
       const send = sendOf(call)
-      if (send !== undefined) refs.add(send.ref)
+      if (send !== undefined) keys.refs.add(send.ref)
     }
   }
-  return { refs: [...refs], taskIds: [...taskIds], sessionIds: [...sessionIds] }
+  return { refs: [...keys.refs], taskIds: [...keys.taskIds], sessionIds: [...sessionIds] }
 }
 
 function messageItems(
@@ -137,31 +132,26 @@ function messageItems(
   const at = message.created_at
   if (message.role === ROLE.assistant) {
     if (message.content.trim() === "") return []
-    return [
-      {
-        kind: "reply",
-        id: message.message_id,
-        markdown: phoneLinks(
-          answerBlocksAsText(message.content, lookups.savedBlocks?.get(message.message_id)),
-          lookups
-        )
-      }
-    ]
+    const saved = lookups.savedBlocks?.get(message.message_id) ?? new Map<number, JsonObject>()
+    const text = replaceAnswerBlocks(message.content, (body, index) => {
+      const rendered = answerBlockText(body, saved.get(index) ?? {})
+      return rendered.length > 0 ? rendered : answerBlockLabel(body)
+    })
+    return [{ kind: "reply", id: message.message_id, markdown: phoneLinks(text, lookups) }]
   }
   if (internalWorkMessage(message)) return []
   if (isForwarded(message)) return [userItem(message)]
   if (message.role === ROLE.user)
     return message.question_answer.kind === QUESTION_ANSWER_ROW.none ? [userItem(message)] : []
   if (message.role !== ROLE.interaction) return []
-  const automation = message.automation
-  if (automation.kind === AUTOMATION_ROW.automation) {
+  if (message.automation.kind === AUTOMATION_ROW.automation) {
     return [
       {
         kind: "sender",
         id: message.message_id,
-        sender: { kind: "automation", name: automation.name },
-        preview: previewMarkup(automation.prompt) ?? "",
-        body: automation.prompt,
+        sender: { kind: "automation", name: message.automation.name },
+        preview: previewMarkup(message.automation.prompt) ?? "",
+        body: message.automation.prompt,
         failed: false,
         at
       }
@@ -169,27 +159,32 @@ function messageItems(
   }
   const handoff = handoffOf(message)
   if (handoff !== undefined) {
+    const title = lookups.names.get(handoff.session_id)
     return [
       {
         kind: "handoff",
         id: message.message_id,
         from_session_id: handoff.session_id,
-        from_title: titleOf(lookups.names.get(handoff.session_id)),
+        from_title: title === undefined ? { kind: "unnamed" } : { kind: "named", title },
         markdown: phoneLinks(message.content, lookups),
         at
       }
     ]
   }
   if (!isSenderArrival(message) || isCorrespondence(message)) return []
-  const body = message.content
+  const preview =
+    message.preview.kind === INTERACTION_PREVIEW.previewed ? message.preview.text.trim() : ""
   return [
     {
       kind: "sender",
       id: message.message_id,
       sender: senderOf(message, lookups),
-      preview: previewMarkup(previewText(message.preview) || body) ?? "",
-      body: phoneLinks(body, lookups),
-      failed: failed(message),
+      preview: previewMarkup(preview || message.content) ?? "",
+      body: phoneLinks(message.content, lookups),
+      failed:
+        message.kind === INTERACTION_KIND.completion &&
+        message.outcome !== INTERACTION_OUTCOME.completed &&
+        message.outcome !== INTERACTION_OUTCOME.interrupted,
       at
     }
   ]
@@ -228,24 +223,24 @@ const senderOf = (sender: InteractionSender, lookups: ConversationLookups): Send
   return { kind: "agent", name, chat: chatLink(lookups.sessionIds.get(sender.from.id)) }
 }
 
-const previewText = (preview: InteractionPreview): string =>
-  preview.kind === INTERACTION_PREVIEW.previewed ? preview.text.trim() : ""
-
 const chatLink = (sessionId: string | undefined): MobileChatLink =>
   sessionId === undefined
     ? { kind: MOBILE_CHAT_LINK.unlinked }
     : { kind: MOBILE_CHAT_LINK.linked, session_id: sessionId }
 
-const titleOf = (title: string | undefined) =>
-  title === undefined ? { kind: "unnamed" as const } : { kind: "named" as const, title }
+const isForwarded = (message: HistoryMessage): boolean =>
+  (message.role === ROLE.user || message.role === ROLE.interaction) &&
+  message.forwarded_from.kind === FORWARDED_FROM.forwarded
 
-const failed = (sender: InteractionSender): boolean =>
-  sender.kind === INTERACTION_KIND.completion &&
-  sender.outcome !== INTERACTION_OUTCOME.completed &&
-  sender.outcome !== INTERACTION_OUTCOME.interrupted
+const handoffOf = (
+  message: HistoryMessage
+): { readonly session_id: string; readonly session_ref: string } | undefined =>
+  message.role === ROLE.interaction && message.from_chat.kind === FROM_CHAT.handedOver
+    ? message.from_chat
+    : undefined
 
-function internalWorkMessage(message: HistoryMessage): boolean {
-  return isInternalWorkMessage({
+const internalWorkMessage = (message: HistoryMessage): boolean =>
+  isInternalWorkMessage({
     role: message.role,
     forwarded: isForwarded(message),
     carriesWork:
@@ -265,28 +260,19 @@ function internalWorkMessage(message: HistoryMessage): boolean {
           }
         : { kind: "unattributed" }
   })
-}
-
-const isForwarded = (message: HistoryMessage): boolean =>
-  (message.role === ROLE.user || message.role === ROLE.interaction) &&
-  message.forwarded_from.kind === FORWARDED_FROM.forwarded
-
-const handoffOf = (
-  message: HistoryMessage
-): { readonly session_id: string; readonly session_ref: string } | undefined =>
-  message.role === ROLE.interaction && message.from_chat.kind === FROM_CHAT.handedOver
-    ? message.from_chat
-    : undefined
 
 function sendOf(call: HistoryToolCall): { ref: string; title: string } | undefined {
-  if (call.name !== VIEWED_TOOL.session_send_message) return undefined
-  if (call.status.kind === TOOL_CALL_STATUS.settled && call.status.is_error) return undefined
-  if (call.data.kind !== TOOL_DATA.attached) return undefined
+  if (
+    call.name !== VIEWED_TOOL.session_send_message ||
+    (call.status.kind === TOOL_CALL_STATUS.settled && call.status.is_error) ||
+    call.data.kind !== TOOL_DATA.attached
+  )
+    return undefined
   const data = call.data.value
   const ref = "session_ref" in data ? data.session_ref : undefined
   if (typeof ref !== "string" || ref === "") return undefined
-  const sources = "source_refs" in data && Array.isArray(data.source_refs) ? data.source_refs : []
-  const first: unknown = sources[0]
+  const first: unknown =
+    "source_refs" in data && Array.isArray(data.source_refs) ? data.source_refs[0] : undefined
   const title =
     typeof first === "object" &&
     first !== null &&
@@ -310,38 +296,23 @@ function sentItem(
   return { kind: "sent", id: call.id, chat: chatLink(sessionId), title }
 }
 
-const LINK = /\[([^\]]*)\]\(([^)\s]+)\)/g
-
-function answerBlocksAsText(
-  markdown: string,
-  saved: ReadonlyMap<number, JsonObject> = new Map()
-): string {
-  return replaceAnswerBlocks(markdown, (body, index) => {
-    const text = answerBlockText(body, saved.get(index) ?? {})
-    return text.length > 0 ? text : answerBlockLabel(body)
-  })
-}
-
-function phoneLinks(markdown: string, lookups: ConversationLookups): string {
-  return markdown.replace(LINK, (whole, words: string, target: string) => {
-    if (/^https?:/i.test(target) || /^mailto:/i.test(target)) return whole
+const phoneLinks = (markdown: string, lookups: ConversationLookups): string =>
+  markdown.replace(LINK, (whole, words: string, target: string) => {
+    if (/^(?:https?|mailto):/i.test(target)) return whole
     const place = ardenPlace(target)
-    if (place === undefined) return words
-    const home = placeHome(place, lookups)
+    const home = place === undefined ? undefined : placeHome(place, lookups)
     return home === undefined
       ? words
       : `[${words}](arden://${home.kind}/${encodeURIComponent(home.id)})`
   })
-}
 
 function liveText(progress: RunProgressRecord | undefined): string {
   const tools = progress?.active_tools ?? []
-  const titles = tools.flatMap((tool) =>
-    tool.title.kind === TOOL_TITLE.titled && tool.title.title.trim() !== ""
-      ? [tool.title.title]
-      : []
-  )
-  const titled = titles.at(-1)
+  const titled = tools
+    .flatMap((t) =>
+      t.title.kind === TOOL_TITLE.titled && t.title.title.trim() !== "" ? [t.title.title] : []
+    )
+    .at(-1)
   if (titled !== undefined) return titled.trim()
   return tools.length > 0 ? "Working" : "Thinking"
 }

@@ -116,20 +116,15 @@ export const RunAuthoritySchema = Schema.Struct({
 })
 export type RunAuthority = typeof RunAuthoritySchema.Type
 
-const EXECUTION_OWNER = {
-  automation: "automation",
-  task: "task"
-} as const
-
 export type ExecutionOwner =
   | {
-      readonly kind: typeof EXECUTION_OWNER.automation
+      readonly kind: "automation"
       readonly key: string
       readonly purpose: typeof JOB_PURPOSE.userAutomation | typeof JOB_PURPOSE.system
       readonly handler: string | null
     }
   | {
-      readonly kind: typeof EXECUTION_OWNER.task
+      readonly kind: "task"
       readonly key: string
       readonly spaceId: string | null
     }
@@ -221,9 +216,9 @@ const automationActorFacts = (
 ): { readonly purpose: JobPurpose; readonly handler: string | null } => {
   if (owner === null) return { purpose: JOB_PURPOSE.userAutomation, handler: null }
   switch (owner.kind) {
-    case EXECUTION_OWNER.automation:
+    case "automation":
       return { purpose: owner.purpose, handler: owner.handler }
-    case EXECUTION_OWNER.task:
+    case "task":
       return { purpose: JOB_PURPOSE.taskExecution, handler: null }
   }
 }
@@ -241,11 +236,11 @@ const approvalSource = (
       : stricterSource(current, { kind: APPROVAL_SOURCE.chat, session_id: authority })
   }
   switch (owner.kind) {
-    case EXECUTION_OWNER.automation:
+    case "automation":
       return isUserAutomationPurpose(owner.purpose)
         ? { kind: APPROVAL_SOURCE.chat, session_id: runAuthorityChat(policy, sessionId) }
         : { kind: APPROVAL_SOURCE.automation, automation_id: owner.key }
-    case EXECUTION_OWNER.task:
+    case "task":
       return owner.spaceId === null
         ? { kind: APPROVAL_SOURCE.automation, automation_id: owner.key }
         : { kind: APPROVAL_SOURCE.space_thread, space_id: owner.spaceId }

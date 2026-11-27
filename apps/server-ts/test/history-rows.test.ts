@@ -1,8 +1,7 @@
 import { HistoryMessageSchema } from "@arden-hq/protocol/effect/chat"
 import { DateTime, Schema } from "effect"
 import { expect, it } from "vitest"
-import type { StampedTranscriptMessageRecord } from "../src/chat/history-projection.js"
-import { projectMessage } from "../src/chat/history-rows.js"
+import { projectMessage, type StampedTranscriptMessageRecord } from "../src/chat/history-rows.js"
 import { StoredMessageEnvelopeSchema } from "../src/persistence/transcript/model.js"
 
 const AT = "2026-11-24T09:00:00.000Z"

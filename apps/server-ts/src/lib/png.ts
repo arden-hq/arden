@@ -7,23 +7,12 @@ export interface RgbaImage {
 }
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-
-const PNG_CHUNK = {
-  header: "IHDR",
-  data: "IDAT",
-  palette: "PLTE",
-  transparency: "tRNS",
-  end: "IEND"
-} as const
-type PngChunkType = (typeof PNG_CHUNK)[keyof typeof PNG_CHUNK]
-const isChunk = (type: string, chunk: PngChunkType): boolean => type === chunk
-
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }
 
 export const pngSize = (bytes: Uint8Array): { width: number; height: number } | undefined => {
   if (bytes.length < 24 || !SIGNATURE.equals(bytes.subarray(0, 8))) return undefined
   const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  if (view.toString("latin1", 12, 16) !== PNG_CHUNK.header) return undefined
+  if (view.toString("latin1", 12, 16) !== "IHDR") return undefined
   return { width: view.readUInt32BE(16), height: view.readUInt32BE(20) }
 }
 
@@ -33,15 +22,31 @@ export const decodePng = (bytes: Uint8Array): RgbaImage | undefined => {
   const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const bitDepth = view[24] ?? 0
   const colorType = view[25] ?? -1
-  const interlace = view[28]
   const channels = CHANNELS[colorType]
-  if (channels === undefined || interlace !== 0 || ![1, 2, 4, 8, 16].includes(bitDepth)) {
+  if (channels === undefined || view[28] !== 0 || ![1, 2, 4, 8, 16].includes(bitDepth))
+    return undefined
+  const dataChunks: Array<Buffer> = []
+  let palette: Uint8Array = new Uint8Array(0)
+  let transparency: Uint8Array = new Uint8Array(0)
+  let offset = 8
+  while (offset + 8 <= view.length) {
+    const length = view.readUInt32BE(offset)
+    const type = view.toString("latin1", offset + 4, offset + 8)
+    const body = view.subarray(offset + 8, offset + 8 + length)
+    if (body.length !== length) return undefined
+    if (type === "IDAT") dataChunks.push(body)
+    else if (type === "PLTE") palette = body
+    else if (type === "tRNS") transparency = body
+    else if (type === "IEND") break
+    offset += 12 + length
+  }
+  if (dataChunks.length === 0) return undefined
+  let data: Buffer
+  try {
+    data = inflateSync(Buffer.concat(dataChunks))
+  } catch {
     return undefined
   }
-  const chunks = readChunks(view)
-  if (chunks === undefined) return undefined
-  const data = chunks.data.length === 0 ? undefined : inflate(Buffer.concat(chunks.data))
-  if (data === undefined) return undefined
   const rowBytes = Math.ceil((size.width * channels * bitDepth) / 8)
   if (data.length < (rowBytes + 1) * size.height) return undefined
   const raw = unfilter(data, rowBytes, size.height, Math.max(1, (channels * bitDepth) / 8))
@@ -49,13 +54,12 @@ export const decodePng = (bytes: Uint8Array): RgbaImage | undefined => {
   const pixels = new Uint8Array(size.width * size.height * 4)
   const maxSample = (1 << Math.min(bitDepth, 8)) - 1
   const sample = (row: number, index: number): number => {
-    const offset = row * rowBytes
-    if (bitDepth === 16) return raw[offset + index * 2] ?? 0
-    if (bitDepth === 8) return raw[offset + index] ?? 0
+    const rowOffset = row * rowBytes
+    if (bitDepth === 16) return raw[rowOffset + index * 2] ?? 0
+    if (bitDepth === 8) return raw[rowOffset + index] ?? 0
     const perByte = 8 / bitDepth
-    const byte = raw[offset + Math.floor(index / perByte)] ?? 0
-    const shift = 8 - bitDepth * ((index % perByte) + 1)
-    return (byte >> shift) & maxSample
+    const byte = raw[rowOffset + Math.floor(index / perByte)] ?? 0
+    return (byte >> (8 - bitDepth * ((index % perByte) + 1))) & maxSample
   }
   const scale = (value: number): number =>
     colorType === 3 || bitDepth >= 8 ? value : Math.round((value * 255) / maxSample)
@@ -65,10 +69,10 @@ export const decodePng = (bytes: Uint8Array): RgbaImage | undefined => {
       const first = x * channels
       if (colorType === 3) {
         const entry = sample(y, first)
-        pixels[out] = chunks.palette[entry * 3] ?? 0
-        pixels[out + 1] = chunks.palette[entry * 3 + 1] ?? 0
-        pixels[out + 2] = chunks.palette[entry * 3 + 2] ?? 0
-        pixels[out + 3] = chunks.transparency[entry] ?? 255
+        pixels[out] = palette[entry * 3] ?? 0
+        pixels[out + 1] = palette[entry * 3 + 1] ?? 0
+        pixels[out + 2] = palette[entry * 3 + 2] ?? 0
+        pixels[out + 3] = transparency[entry] ?? 255
         continue
       }
       const gray = colorType === 0 || colorType === 4
@@ -91,11 +95,9 @@ export const encodePng = (image: RgbaImage): Buffer => {
   const current = new Uint8Array(rowBytes)
   let previous = new Uint8Array(rowBytes)
   for (let y = 0; y < image.height; y += 1) {
-    for (let x = 0; x < image.width; x += 1) {
-      for (let c = 0; c < channels; c += 1) {
+    for (let x = 0; x < image.width; x += 1)
+      for (let c = 0; c < channels; c += 1)
         current[x * channels + c] = image.pixels[(y * image.width + x) * 4 + c] ?? 0
-      }
-    }
     const { filter, line } = bestFilter(current, previous, channels)
     const offset = y * (rowBytes + 1)
     rows[offset] = filter
@@ -113,35 +115,6 @@ export const encodePng = (image: RgbaImage): Buffer => {
     chunk("IDAT", deflateSync(rows)),
     chunk("IEND", Buffer.alloc(0))
   ])
-}
-
-const readChunks = (
-  view: Buffer
-): { data: Array<Buffer>; palette: Uint8Array; transparency: Uint8Array } | undefined => {
-  const data: Array<Buffer> = []
-  let palette: Uint8Array = new Uint8Array(0)
-  let transparency: Uint8Array = new Uint8Array(0)
-  let offset = 8
-  while (offset + 8 <= view.length) {
-    const length = view.readUInt32BE(offset)
-    const type = view.toString("latin1", offset + 4, offset + 8)
-    const body = view.subarray(offset + 8, offset + 8 + length)
-    if (body.length !== length) return undefined
-    if (isChunk(type, PNG_CHUNK.data)) data.push(body)
-    if (isChunk(type, PNG_CHUNK.palette)) palette = body
-    if (isChunk(type, PNG_CHUNK.transparency)) transparency = body
-    if (isChunk(type, PNG_CHUNK.end)) break
-    offset += 12 + length
-  }
-  return { data, palette, transparency }
-}
-
-const inflate = (data: Buffer): Buffer | undefined => {
-  try {
-    return inflateSync(data)
-  } catch {
-    return undefined
-  }
 }
 
 const unfilter = (
@@ -167,15 +140,6 @@ const unfilter = (
   return out
 }
 
-const paeth = (left: number, up: number, upLeft: number): number => {
-  const estimate = left + up - upLeft
-  const toLeft = Math.abs(estimate - left)
-  const toUp = Math.abs(estimate - up)
-  const toUpLeft = Math.abs(estimate - upLeft)
-  if (toLeft <= toUp && toLeft <= toUpLeft) return left
-  return toUp <= toUpLeft ? up : upLeft
-}
-
 const bestFilter = (
   current: Uint8Array,
   previous: Uint8Array,
@@ -190,8 +154,7 @@ const bestFilter = (
       const left = i >= bpp ? (current[i - bpp] ?? 0) : 0
       const up = previous[i] ?? 0
       const upLeft = i >= bpp ? (previous[i - bpp] ?? 0) : 0
-      const predicted = predict(filter, left, up, upLeft)
-      const residual = (value - predicted) & 0xff
+      const residual = (value - predict(filter, left, up, upLeft)) & 0xff
       line[i] = residual
       cost += residual < 128 ? residual : 256 - residual
     }
@@ -201,18 +164,18 @@ const bestFilter = (
 }
 
 const predict = (filter: number, left: number, up: number, upLeft: number): number => {
-  switch (filter) {
-    case 1:
-      return left
-    case 2:
-      return up
-    case 3:
-      return (left + up) >> 1
-    case 4:
-      return paeth(left, up, upLeft)
-    default:
-      return 0
+  if (filter === 1) return left
+  if (filter === 2) return up
+  if (filter === 3) return (left + up) >> 1
+  if (filter === 4) {
+    const estimate = left + up - upLeft
+    const toLeft = Math.abs(estimate - left)
+    const toUp = Math.abs(estimate - up)
+    const toUpLeft = Math.abs(estimate - upLeft)
+    if (toLeft <= toUp && toLeft <= toUpLeft) return left
+    return toUp <= toUpLeft ? up : upLeft
   }
+  return 0
 }
 
 const chunk = (type: string, body: Buffer): Buffer => {

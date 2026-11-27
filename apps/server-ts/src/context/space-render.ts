@@ -1,11 +1,18 @@
-import { type TaskRecord } from "../persistence/work/task-record.js"
+import { RUN_PAGE, RUN_QUESTION_FILTER, RUN_QUESTION_STATE } from "@arden-hq/protocol/runs"
 import { isTaskUnfinished } from "@arden-hq/protocol/spaces/work"
-import { activityWords } from "../persistence/work/public.js"
-import { Schema } from "effect"
-import { PROMPTS } from "../prompts/catalog.js"
-import { renderPromptSection } from "../prompts/format.js"
 import { sha256Base64Url } from "@arden-hq/std/hash"
 import { byteLength, clipLine, cutBytes, cutText } from "@arden-hq/std/text"
+import { Effect, Schema } from "effect"
+import { ACTOR, isUserAutomation, type Actor } from "../execution/authority.js"
+import type { RenderedMemory } from "../memory/retrieval.js"
+import type { MemoryTurn } from "../memory/service.js"
+import { isSpaceWorkJob } from "../persistence/job-classification.js"
+import type { SpaceStore } from "../persistence/spaces/store.js"
+import { activityWords } from "../persistence/work/public.js"
+import type { WorkStore } from "../persistence/work/store.js"
+import { type TaskRecord } from "../persistence/work/task-record.js"
+import { PROMPTS } from "../prompts/catalog.js"
+import { renderPromptSection } from "../prompts/format.js"
 import { chatHref } from "../sessions/chat-href.js"
 
 export interface SpaceView {
@@ -20,7 +27,7 @@ export interface SpaceView {
   readonly tasks: ReadonlyArray<SpaceTaskView>
 }
 
-interface SpaceChatView {
+export interface SpaceChatView {
   readonly session_id: string
   readonly session_ref: string | undefined
   readonly name: string
@@ -50,6 +57,17 @@ type SpaceTaskView = Pick<
   | "next_attempt_at"
 >
 
+export interface SpacePageShown {
+  readonly outcome: "whole" | "cut" | "dropped"
+  readonly sent: number
+}
+
+export interface SpacePageInput {
+  readonly pageId: string
+  readonly version: string
+  readonly list: (maxBytes: number) => RenderedMemory
+}
+
 export const SPACE_INSTRUCTIONS_MAX_BYTES = 4_000
 const SPACE_PAGE_MAX_BYTES = 4_000
 const SPACE_CHANGES_MAX_BYTES = 4_000
@@ -57,8 +75,55 @@ const SETTLED_TASKS_SHOWN = 15
 const TRACKED_SETTLED_TASKS = 30
 const TRACKED_CHATS = 50
 const MORE_LINE_BYTES = 120
-
 const INSTRUCTIONS_CUT = "\n[Cut to fit: the rest of the Space instructions is left out.]"
+const SPACE_CONTEXT_AUTHORITY = renderPromptSection(
+  "Space context authority",
+  PROMPTS.spaceAuthority
+)
+const SPACE_THREADS = renderPromptSection(
+  "Before you answer: is this a new thread?",
+  PROMPTS.spaceThreads
+)
+
+export const SpaceFactsSchema = Schema.Struct({
+  name: Schema.String,
+  instructions: Schema.String,
+  chats: Schema.Array(
+    Schema.Struct({ id: Schema.String, name: Schema.String, summary: Schema.String })
+  ),
+  page: Schema.optionalKey(Schema.Struct({ path: Schema.String, content: Schema.String })),
+  questions: Schema.Array(Schema.Struct({ id: Schema.String, prompt: Schema.String })),
+  tasks: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      title: Schema.String,
+      status: Schema.Literals(["open", "deferred", "done", "cancelled"]),
+      state: Schema.String
+    })
+  )
+})
+export type SpaceFacts = typeof SpaceFactsSchema.Type
+
+export const digest = (value: string): string => sha256Base64Url(value).slice(0, 16)
+
+const fitInstructions = (instructions: string, room: number): string =>
+  cutBytes(instructions, Math.max(0, room), { suffix: INSTRUCTIONS_CUT })
+
+const renderSpaceInstructionsSection = (
+  space: {
+    readonly space_id: string
+    readonly name: string
+    readonly instructions: string | null | undefined
+  },
+  maxBytes: number = SPACE_INSTRUCTIONS_MAX_BYTES
+): string | undefined => {
+  const trimmed = space.instructions?.trim()
+  if (!trimmed) return undefined
+  return renderPromptSection(
+    "Space instructions",
+    `Operating instructions for Space "${space.name}" (space_id ${space.space_id}). Follow them within higher-priority instructions.\n\n${fitInstructions(trimmed, maxBytes)}`
+  )
+}
 
 export const renderSpaceContext = (
   view: SpaceView,
@@ -71,10 +136,7 @@ export const renderSpaceContext = (
     readonly instructionsBytes: number
     readonly pageBytes: number
   }
-): {
-  readonly text: string
-  readonly page: SpacePageShown | undefined
-} => {
+): { readonly text: string; readonly page: SpacePageShown | undefined } => {
   const intro = [
     "## Current Space",
     "",
@@ -110,6 +172,7 @@ export const renderSpaceContext = (
   const settled = tasks
     .filter((task) => !isTaskUnfinished(task.status))
     .slice(0, SETTLED_TASKS_SHOWN)
+  const hiddenTasks = tasks.length - open.length - settled.length
   place(
     fitList({
       title: `Open questions (${view.questions.length}):`,
@@ -122,10 +185,9 @@ export const renderSpaceContext = (
     fitList({
       title: `Tasks (${open.length} open, ${tasks.length - open.length} settled):`,
       lines: [...open, ...settled].map(taskLine),
-      more: (count) =>
-        `+${count + tasks.length - open.length - settled.length} more Tasks — use space_board_read`,
+      more: (count) => `+${count + hiddenTasks} more Tasks — use space_board_read`,
       budget: remaining,
-      hidden: tasks.length - open.length - settled.length
+      hidden: hiddenTasks
     })
   )
   place(
@@ -139,64 +201,15 @@ export const renderSpaceContext = (
   const page =
     view.page === undefined ? undefined : pageBlock(view.page, Math.min(remaining, pageBytes))
   place(page?.text)
-  return {
-    text: [head, ...blocks, navigation].join("\n\n"),
-    page: spacePageShown(view.page, page)
+  let shown: SpacePageShown | undefined
+  if (view.page !== undefined) {
+    shown =
+      page === undefined
+        ? { outcome: "dropped", sent: 0 }
+        : { outcome: page.sent === view.page.content.length ? "whole" : "cut", sent: page.sent }
   }
+  return { text: [head, ...blocks, navigation].join("\n\n"), page: shown }
 }
-
-const fitInstructions = (instructions: string, room: number): string =>
-  cutBytes(instructions, Math.max(0, room), { suffix: INSTRUCTIONS_CUT })
-
-export const renderSpaceInstructionsSection = (
-  space: {
-    readonly space_id: string
-    readonly name: string
-    readonly instructions: string | null | undefined
-  },
-  maxBytes: number = SPACE_INSTRUCTIONS_MAX_BYTES
-): string | undefined => {
-  const trimmed = space.instructions?.trim()
-  if (trimmed === undefined || trimmed === "") return undefined
-  const preamble = `Operating instructions for Space "${space.name}" (space_id ${space.space_id}). Follow them within higher-priority instructions.\n\n`
-  return renderPromptSection(
-    "Space instructions",
-    `${preamble}${fitInstructions(trimmed, maxBytes)}`
-  )
-}
-
-export interface SpacePageShown {
-  readonly outcome: "whole" | "cut" | "dropped"
-  readonly sent: number
-}
-
-const spacePageShown = (
-  page: SpaceView["page"],
-  block: { readonly sent: number } | undefined
-): SpacePageShown | undefined => {
-  if (page === undefined) return undefined
-  if (block === undefined) return { outcome: "dropped", sent: 0 }
-  return { outcome: block.sent === page.content.length ? "whole" : "cut", sent: block.sent }
-}
-
-export const SpaceFactsSchema = Schema.Struct({
-  name: Schema.String,
-  instructions: Schema.String,
-  chats: Schema.Array(
-    Schema.Struct({ id: Schema.String, name: Schema.String, summary: Schema.String })
-  ),
-  page: Schema.optionalKey(Schema.Struct({ path: Schema.String, content: Schema.String })),
-  questions: Schema.Array(Schema.Struct({ id: Schema.String, prompt: Schema.String })),
-  tasks: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      title: Schema.String,
-      status: Schema.Literals(["open", "deferred", "done", "cancelled"]),
-      state: Schema.String
-    })
-  )
-})
-export type SpaceFacts = typeof SpaceFactsSchema.Type
 
 export const spaceFacts = (view: SpaceView): SpaceFacts => ({
   name: view.name,
@@ -256,6 +269,137 @@ export const renderSpaceChanges = (
   return [list ?? "## Current Space — what changed", ...blocks].join("\n\n")
 }
 
+const chatView = (session: {
+  readonly session_id: string
+  readonly session_ref: string | undefined
+  readonly name: string | null
+  readonly summary: string | null
+}): SpaceChatView => ({
+  session_id: session.session_id,
+  session_ref: session.session_ref,
+  name: session.name ?? "Untitled",
+  summary: session.summary ?? undefined
+})
+
+export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversationSnapshot")(
+  function* ({
+    spaceId,
+    sessionId,
+    spaces,
+    memory,
+    work
+  }: {
+    readonly spaceId: string | undefined
+    readonly sessionId: string
+    readonly spaces: SpaceStore["Service"]
+    readonly memory: MemoryTurn | undefined
+    readonly work: Pick<WorkStore["Service"], "questions">
+  }) {
+    if (spaceId === undefined) return undefined
+    const space = yield* spaces.get(spaceId)
+    if (space === null) return undefined
+    const detail = yield* spaces.detail(spaceId, { recentChats: TRACKED_CHATS })
+    const conversation = detail?.sessions.find(
+      (session) => session.session_id === detail.conversation_session_id
+    )
+    const chats = (detail?.sessions ?? []).filter(
+      (session) => session.session_id !== detail?.conversation_session_id
+    )
+    const questions = yield* work.questions({
+      filter: { kind: RUN_QUESTION_FILTER.space, space_id: spaceId },
+      state: RUN_QUESTION_STATE.actionable,
+      page: { kind: RUN_PAGE.first }
+    })
+    const items = new Map((detail?.work.work_items ?? []).map((task) => [task.item_id, task]))
+    const page =
+      space.page_id === null || memory === undefined
+        ? undefined
+        : yield* memory
+            .readContent(space.page_id)
+            .pipe(Effect.catchTag("WikiError", () => Effect.succeed(undefined)))
+    return {
+      view: {
+        space_id: space.space_id,
+        name: space.name,
+        instructions: space.instructions ?? undefined,
+        isConversation: sessionId === detail?.conversation_session_id,
+        conversation: conversation === undefined ? undefined : chatView(conversation),
+        chats: chats.map(chatView),
+        page: page === undefined ? undefined : { path: page.path, content: page.content },
+        questions: questions.questions.map((question) => ({
+          question_id: question.question_id,
+          prompt: question.content.prompt,
+          detail: question.content.detail ?? undefined,
+          choices: question.content.choices.map((choice) => choice.label),
+          task:
+            question.context.task === null
+              ? undefined
+              : cutText(
+                  items.get(question.context.task.item_id)?.text ?? question.context.task.item_id,
+                  160
+                )
+        })),
+        tasks: detail?.work.work_items ?? []
+      } satisfies SpaceView,
+      authority: SPACE_CONTEXT_AUTHORITY,
+      threads: SPACE_THREADS,
+      ...(page === undefined || memory === undefined
+        ? {}
+        : {
+            page: {
+              pageId: page.pageId,
+              version: page.version,
+              list: memory.spaceList({ pageId: page.pageId, pagePath: page.path })
+            } satisfies SpacePageInput
+          })
+    }
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Space conversation context unavailable", cause).pipe(Effect.as(undefined))
+  )
+)
+
+const receivesSpaceInstructions = (actor: Actor): boolean => {
+  switch (actor.kind) {
+    case ACTOR.person:
+    case ACTOR.unrecorded:
+      return false
+    case ACTOR.automation:
+      return isUserAutomation(actor) || isSpaceWorkJob(actor)
+    case ACTOR.taskWorker:
+      return true
+    case ACTOR.agent:
+      return actor.root !== ACTOR.unrecorded
+  }
+}
+
+export const spaceInstructionsContext = Effect.fn("Context.spaceInstructions")(function* ({
+  spaceId,
+  actor,
+  spaces,
+  sessionId,
+  runId
+}: {
+  readonly spaceId: string | undefined
+  readonly actor: Actor
+  readonly spaces: Pick<SpaceStore["Service"], "get">
+  readonly sessionId: string
+  readonly runId: string
+}) {
+  if (spaceId === undefined || !receivesSpaceInstructions(actor)) return undefined
+  return yield* spaces.get(spaceId).pipe(
+    Effect.map((found) => (found === null ? undefined : renderSpaceInstructionsSection(found))),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Space instructions unavailable", {
+        sessionId,
+        runId,
+        spaceId,
+        cause
+      }).pipe(Effect.as(undefined))
+    )
+  )
+})
+
 const questionChanges = (previous: SpaceFacts, view: SpaceView): ReadonlyArray<string> => {
   const before = new Set(previous.questions.map((question) => question.id))
   const now = new Set(view.questions.map((question) => question.question_id))
@@ -276,8 +420,8 @@ const taskChanges = (
 ): ReadonlyArray<string> => {
   const before = new Map(previous.tasks.map((task) => [task.id, task]))
   const tracked = new Set(current.tasks.map((task) => task.id))
-  const changed = rankedTasks(view.tasks.filter((task) => tracked.has(task.item_id))).flatMap(
-    (task) => {
+  return [
+    ...rankedTasks(view.tasks.filter((task) => tracked.has(task.item_id))).flatMap((task) => {
       const was = before.get(task.item_id)
       if (was === undefined) return [`- New Task: ${taskLine(task).slice(2)}`]
       const title = taskTitle(task)
@@ -290,12 +434,11 @@ const taskChanges = (
           ? []
           : [`- Task ${taskLink(task)} is now ${state} (was ${was.state}).`])
       ]
-    }
-  )
-  const gone = previous.tasks
-    .filter((task) => !tracked.has(task.id) && isTaskUnfinished(task.status))
-    .map((task) => `- Task "${task.title}" is no longer on this Space.`)
-  return [...changed, ...gone]
+    }),
+    ...previous.tasks
+      .filter((task) => !tracked.has(task.id) && isTaskUnfinished(task.status))
+      .map((task) => `- Task "${task.title}" is no longer on this Space.`)
+  ]
 }
 
 const chatChanges = (
@@ -366,18 +509,13 @@ const rankedTasks = (tasks: ReadonlyArray<SpaceTaskView>): ReadonlyArray<SpaceTa
     )
     .map((entry) => entry.task)
 
-const stateWords = (task: SpaceTaskView): ReadonlyArray<string> => {
-  if (!isTaskUnfinished(task.status)) return [task.status]
-  return [task.status, task.owner, boardActivity(task)]
-}
-
-const boardActivity = (task: SpaceTaskView): string =>
-  activityWords(task, (reason) => cutText(reason, 160)) ?? "idle"
+const stateWords = (task: SpaceTaskView): ReadonlyArray<string> =>
+  isTaskUnfinished(task.status)
+    ? [task.status, task.owner, activityWords(task, (reason) => cutText(reason, 160)) ?? "idle"]
+    : [task.status]
 
 const taskTitle = (task: SpaceTaskView): string => clipLine(task.text, 160)
-
 const linkLabel = (label: string): string => label.replace(/[\\[\]]/g, "\\$&")
-
 const taskLink = (task: SpaceTaskView): string =>
   `[${linkLabel(taskTitle(task))}](arden:task/${encodeURIComponent(task.item_id)})`
 
@@ -460,5 +598,3 @@ const fitList = ({
   const left = lines.length - kept.length
   return [title, ...kept, ...(left + hidden > 0 ? [more(left)] : [])].join("\n")
 }
-
-export const digest = (value: string): string => sha256Base64Url(value).slice(0, 16)

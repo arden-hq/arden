@@ -1,61 +1,47 @@
 import { parseJsonText, parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
-import { after, type Timer } from "@arden-hq/std/timer"
 import { formatBytes } from "@arden-hq/std/count"
-import { getQuickJS, type QuickJSDeferredPromise, type QuickJSHandle } from "quickjs-emscripten"
-import { Predicate, Schema } from "effect"
 import { errorMessage } from "@arden-hq/std/errors"
-import { currentMillis } from "../../runtime/clock.js"
+import { after, type Timer } from "@arden-hq/std/timer"
+import { Predicate, Schema } from "effect"
+import { getQuickJS, type QuickJSDeferredPromise, type QuickJSHandle } from "quickjs-emscripten"
 import { isJsonObject } from "../../persistence/json.js"
-import {
-  CODE_MODE_FAILURE,
-  CODE_MODE_STATUS,
-  type CodeModeFailure,
-  type CodeModeOutcome
-} from "./code-mode-outcome.js"
+import { currentMillis } from "../../runtime/clock.js"
 
-export type { CodeModeOutcome } from "./code-mode-outcome.js"
-
-const DEFAULT_TIMEOUT_MS = 30_000
-const DEFAULT_MAX_CALLS = 12
-const DEFAULT_MAX_CONCURRENCY = 4
-const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024
 const MEGABYTE = 1024 * 1024
-const MEMORY_LIMIT_BYTES = 256 * MEGABYTE
 const MIN_MEMORY_LIMIT_BYTES = 64 * MEGABYTE
+const MEMORY_LIMIT_BYTES = 256 * MEGABYTE
 const SHARED_HEAP_BUDGET_BYTES = 1024 * MEGABYTE
-let liveRuntimes = 0
-const memoryLimitBytes = (): number =>
-  Math.max(
-    MIN_MEMORY_LIMIT_BYTES,
-    Math.min(MEMORY_LIMIT_BYTES, Math.floor(SHARED_HEAP_BUDGET_BYTES / (liveRuntimes + 1)))
-  )
-const MAX_RESULT_BYTES = MIN_MEMORY_LIMIT_BYTES
-const STACK_LIMIT_BYTES = 1024 * 1024
+const STACK_LIMIT_BYTES = MEGABYTE
 const DRAIN_BUDGET_MS = 50
-
-interface CodeModeCall {
-  readonly index: number
-  readonly name: string
-  readonly args: Readonly<Record<string, Schema.Json>>
-  readonly signal: AbortSignal
-}
+let liveRuntimes = 0
 
 export const CODE_MODE_RUNTIME_NAME = "Code Mode"
 
-const CODE_MODE_INTERRUPT = { aborted: "aborted", timedOut: "timed_out" } as const
-type CodeModeInterrupt = (typeof CODE_MODE_INTERRUPT)[keyof typeof CODE_MODE_INTERRUPT]
+type CodeModeFailure = "cancelled" | "timed_out" | "runtime"
+type CodeModeInterrupt = "aborted" | "timed_out"
 
-const GUEST_SETTLED = "settled"
-
-const failureReason = (interrupted: CodeModeInterrupt | undefined): CodeModeFailure =>
-  interrupted === CODE_MODE_INTERRUPT.aborted
-    ? CODE_MODE_FAILURE.cancelled
-    : (interrupted ?? CODE_MODE_FAILURE.runtime)
+export type CodeModeOutcome =
+  | {
+      readonly status: "completed"
+      readonly value: Schema.Json
+      readonly calls: ReadonlyArray<string>
+    }
+  | {
+      readonly status: "failed"
+      readonly error: string
+      readonly reason: CodeModeFailure
+      readonly calls: ReadonlyArray<string>
+    }
 
 export interface CodeModeOptions {
   readonly code: string
   readonly signal: AbortSignal
-  readonly call: (request: CodeModeCall) => Promise<Schema.Json>
+  readonly call: (request: {
+    readonly index: number
+    readonly name: string
+    readonly args: Readonly<Record<string, Schema.Json>>
+    readonly signal: AbortSignal
+  }) => Promise<Schema.Json>
   readonly timeoutMs?: number
   readonly maxCalls?: number
   readonly maxConcurrency?: number
@@ -63,7 +49,7 @@ export interface CodeModeOptions {
   readonly runtimeName?: string
 }
 
-interface HostEnvelope {
+type HostEnvelope = {
   readonly ok: boolean
   readonly result?: Schema.Json
   readonly error?: { readonly message: string }
@@ -73,30 +59,8 @@ type ResultHandles =
   | { readonly value: QuickJSHandle; readonly error: undefined }
   | { readonly value?: undefined; readonly error: QuickJSHandle }
 
-class Semaphore {
-  readonly #limit: number
-  #active = 0
-  readonly #waiting: Array<() => void> = []
-
-  constructor(limit: number) {
-    this.#limit = limit
-  }
-
-  async use<A>(effect: () => Promise<A>): Promise<A> {
-    if (this.#active >= this.#limit) {
-      await new Promise<void>((resolve) => this.#waiting.push(resolve))
-    }
-    this.#active += 1
-    try {
-      return await effect()
-    } finally {
-      this.#active -= 1
-      this.#waiting.shift()?.()
-    }
-  }
-}
-
-const byteLength = (value: string): number => Buffer.byteLength(value, "utf8")
+const failureReason = (interrupted: CodeModeInterrupt | undefined): CodeModeFailure =>
+  interrupted === "aborted" ? "cancelled" : (interrupted ?? "runtime")
 
 const safeJson = (value: unknown): string => {
   const json = JSON.stringify(value)
@@ -118,43 +82,31 @@ export const readableRuntimeError = (message: string): string =>
     ? "Result too large: the script ran out of memory. Fetch or read less data, narrow it before parsing, or process it in pieces."
     : message
 
-const GuestEnvelopeSchema = Schema.Union([
-  Schema.Struct({ ok: Schema.Literal(true), value: Schema.optionalKey(Schema.Json) }),
-  Schema.Struct({
-    ok: Schema.Literal(false),
-    error: Schema.optionalKey(Schema.Struct({ message: Schema.optionalKey(Schema.String) }))
-  })
-])
-const isGuestEnvelope = Schema.is(GuestEnvelopeSchema)
+const isGuestEnvelope = Schema.is(
+  Schema.Union([
+    Schema.Struct({ ok: Schema.Literal(true), value: Schema.optionalKey(Schema.Json) }),
+    Schema.Struct({
+      ok: Schema.Literal(false),
+      error: Schema.optionalKey(Schema.Struct({ message: Schema.optionalKey(Schema.String) }))
+    })
+  ])
+)
 
 const interruptedMessage = (
   interrupted: CodeModeInterrupt | undefined,
   fallback: string,
   timeoutMs: number
 ): string => {
-  if (interrupted === CODE_MODE_INTERRUPT.aborted) return "Code Mode was cancelled"
-  if (interrupted === CODE_MODE_INTERRUPT.timedOut)
-    return `Code Mode timed out after ${timeoutMs}ms`
+  if (interrupted === "aborted") return "Code Mode was cancelled"
+  if (interrupted === "timed_out") return `Code Mode timed out after ${timeoutMs}ms`
   return fallback
-}
-
-const terminalInterrupt = (
-  signal: AbortSignal,
-  deadline: number,
-  interrupted: CodeModeInterrupt | undefined
-): CodeModeInterrupt | undefined => {
-  if (signal.aborted) return CODE_MODE_INTERRUPT.aborted
-  if (currentMillis() >= deadline) return CODE_MODE_INTERRUPT.timedOut
-  return interrupted
 }
 
 const guestProgram = (code: string): string => `
       (async () => {
         try {
           const value = await (async () => { "use strict"; ${code}\n })();
-          if (JSON.stringify(value) === undefined) {
-            throw new TypeError("Code Mode result must be JSON-serializable");
-          }
+          if (JSON.stringify(value) === undefined) throw new TypeError("Code Mode result must be JSON-serializable");
           return JSON.stringify({ ok: true, value });
         } catch (error) {
           return JSON.stringify({
@@ -172,70 +124,129 @@ const guestProgram = (code: string): string => `
 export const CODE_MODE_FRAME_LINES =
   guestProgram("\u0001").split("\u0001")[0]?.match(/\n/g)?.length ?? 0
 
+const GUEST_BOOTSTRAP = `
+(() => {
+  const call = globalThis.__ardenCall;
+  const parseUrl = globalThis.__ardenParseUrl;
+  delete globalThis.__ardenCall;
+  delete globalThis.__ardenParseUrl;
+  globalThis.tools = Object.freeze({
+    call: async (name, args = {}) => {
+      let encoded;
+      try { encoded = JSON.stringify(args); }
+      catch { throw new TypeError("Tool arguments must be JSON-serializable"); }
+      if (encoded === undefined) throw new TypeError("Tool arguments must be JSON-serializable");
+      const response = JSON.parse(await call(String(name), encoded));
+      if (response.ok) return response.result;
+      throw new Error(response.error?.message || "Tool call failed");
+    }
+  });
+  const form = (t) => encodeURIComponent(t).replace(/%20/g, "+").replace(/[!'()~]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  const dec = (s) => { try { return decodeURIComponent(s.replace(/\\+/g, " ")); } catch { return s; } };
+  class URLSearchParams {
+    #p = [];
+    constructor(init = "") {
+      if (typeof init === "object" && init !== null) {
+        const es = typeof init[Symbol.iterator] === "function" ? [...init] : Object.entries(init);
+        this.#p = es.map(([k, v]) => [String(k), String(v)]);
+      } else {
+        for (const part of String(init).replace(/^\\?/, "").split("&")) {
+          if (!part) continue;
+          const at = part.indexOf("=");
+          this.#p.push(at === -1 ? [dec(part), ""] : [dec(part.slice(0, at)), dec(part.slice(at + 1))]);
+        }
+      }
+    }
+    get size() { return this.#p.length; }
+    get(n) { const h = this.#p.find(([k]) => k === n); return h ? h[1] : null; }
+    getAll(n) { return this.#p.filter(([k]) => k === n).map(([, v]) => v); }
+    has(n) { return this.#p.some(([k]) => k === n); }
+    append(n, v) { this.#p.push([String(n), String(v)]); }
+    set(n, v) {
+      const i = this.#p.findIndex(([k]) => k === n);
+      if (i === -1) return this.append(n, v);
+      this.#p[i][1] = String(v);
+      this.#p = this.#p.filter(([k], idx) => k !== n || idx === i);
+    }
+    delete(n) { this.#p = this.#p.filter(([k]) => k !== n); }
+    keys() { return this.#p.map(([k]) => k)[Symbol.iterator](); }
+    values() { return this.#p.map(([, v]) => v)[Symbol.iterator](); }
+    entries() { return this.#p.map(([k, v]) => [k, v])[Symbol.iterator](); }
+    [Symbol.iterator]() { return this.entries(); }
+    forEach(fn) { for (const [k, v] of this.#p) fn(v, k, this); }
+    toString() { return this.#p.map(([k, v]) => form(k) + "=" + form(v)).join("&"); }
+  }
+  class URL {
+    #raw; #base; #origin; #prefix;
+    constructor(input, base) {
+      const json = parseUrl(String(input), base === undefined ? "" : String(base));
+      if (!json) throw new TypeError("Invalid URL: " + String(input).slice(0, 200));
+      const p = JSON.parse(json);
+      this.protocol = p[0]; this.username = p[1]; this.password = p[2];
+      this.hostname = p[3]; this.port = p[4]; this.pathname = p[5];
+      this.#raw = p[6]; this.hash = p[7]; this.#origin = p[8]; this.#prefix = p[9];
+      this.searchParams = new URLSearchParams(this.#raw);
+      this.#base = this.searchParams.toString();
+    }
+    get search() { const s = this.searchParams.toString(); return s === this.#base ? this.#raw : s ? "?" + s : ""; }
+    get host() { return this.port ? this.hostname + ":" + this.port : this.hostname; }
+    get origin() { return this.#origin; }
+    get href() { return this.#prefix + this.pathname + this.search + this.hash; }
+    toString() { return this.href; }
+    toJSON() { return this.href; }
+  }
+  globalThis.URL = URL;
+  globalThis.URLSearchParams = URLSearchParams;
+  globalThis.console = undefined;
+  globalThis.Date = undefined;
+  Math.random = undefined;
+})()
+`
+
 export async function executeCodeMode(options: CodeModeOptions): Promise<CodeModeOutcome> {
   const runtimeName = options.runtimeName ?? CODE_MODE_RUNTIME_NAME
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const maxCalls = options.maxCalls ?? DEFAULT_MAX_CALLS
-  const maxConcurrency = options.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY
-  const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES
+  const timeoutMs = options.timeoutMs ?? 30_000
+  const maxCalls = options.maxCalls ?? 12
+  const maxConcurrency = options.maxConcurrency ?? 4
+  const maxOutputBytes = options.maxOutputBytes ?? MEGABYTE
   const deadline = currentMillis() + timeoutMs
   const calls: string[] = []
-  const semaphore = new Semaphore(maxConcurrency)
+  let activeCalls = 0
+  const waitingCalls: Array<() => void> = []
   let totalOutputBytes = 0
   let callIndex = 0
   let finished = false
-  const failed = (
-    error: string,
-    reason: CodeModeFailure = CODE_MODE_FAILURE.runtime
-  ): CodeModeOutcome => ({
-    status: CODE_MODE_STATUS.failed,
+  const failed = (error: string, reason: CodeModeFailure = "runtime"): CodeModeOutcome => ({
+    status: "failed",
     error: readableRuntimeError(error),
     reason,
     calls
   })
+  const errEnv = (message: string): string =>
+    safeJson({ ok: false, error: { message } } satisfies HostEnvelope)
 
   const hostCall = async (name: string, argsJson: string): Promise<string> => {
-    const index = callIndex
-    callIndex += 1
+    const index = callIndex++
     if (index >= maxCalls) {
-      return safeJson({
-        ok: false,
-        error: {
-          message:
-            runtimeName === CODE_MODE_RUNTIME_NAME
-              ? `Code Mode allows at most ${maxCalls} tool calls`
-              : `${runtimeName} allows at most ${maxCalls} calls`
-        }
-      } satisfies HostEnvelope)
+      return errEnv(
+        runtimeName === CODE_MODE_RUNTIME_NAME
+          ? `Code Mode allows at most ${maxCalls} tool calls`
+          : `${runtimeName} allows at most ${maxCalls} calls`
+      )
     }
     const args = parseJsonTextOrUndefined(argsJson)
-    if (args === undefined) {
-      return safeJson({
-        ok: false,
-        error: { message: "Tool arguments must be valid JSON" }
-      } satisfies HostEnvelope)
-    }
-    if (!isJsonObject(args)) {
-      return safeJson({
-        ok: false,
-        error: { message: "Tool arguments must be a JSON object" }
-      } satisfies HostEnvelope)
-    }
+    if (args === undefined) return errEnv("Tool arguments must be valid JSON")
+    if (!isJsonObject(args)) return errEnv("Tool arguments must be a JSON object")
     calls.push(name)
+    if (activeCalls >= maxConcurrency) await new Promise<void>((r) => waitingCalls.push(r))
+    activeCalls += 1
     try {
-      const result = await semaphore.use(() =>
-        options.call({
-          index,
-          name,
-          args,
-          signal: options.signal
-        })
-      )
+      const result = await options.call({ index, name, args, signal: options.signal })
       const json = safeJson({ ok: true, result } satisfies HostEnvelope)
-      const jsonBytes = byteLength(json)
-      if (jsonBytes > MAX_RESULT_BYTES) {
+      const jsonBytes = Buffer.byteLength(json, "utf8")
+      if (jsonBytes > MIN_MEMORY_LIMIT_BYTES) {
         throw new Error(
-          `Result too large: a tool returned ${formatBytes(jsonBytes)}, more than the ${formatBytes(MAX_RESULT_BYTES)} a script can hold. Ask for less data.`
+          `Result too large: a tool returned ${formatBytes(jsonBytes)}, more than the ${formatBytes(MIN_MEMORY_LIMIT_BYTES)} a script can hold. Ask for less data.`
         )
       }
       totalOutputBytes += jsonBytes
@@ -244,55 +255,38 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
       }
       return json
     } catch (cause) {
-      return safeJson({
-        ok: false,
-        error: { message: errorMessage(cause, guestErrorMessage(cause)) }
-      } satisfies HostEnvelope)
+      return errEnv(errorMessage(cause, guestErrorMessage(cause)))
+    } finally {
+      activeCalls -= 1
+      waitingCalls.shift()?.()
     }
   }
 
   const quickJs = await getQuickJS()
   const runtime = quickJs.newRuntime()
-  runtime.setMemoryLimit(memoryLimitBytes())
+  runtime.setMemoryLimit(
+    Math.max(
+      MIN_MEMORY_LIMIT_BYTES,
+      Math.min(MEMORY_LIMIT_BYTES, Math.floor(SHARED_HEAP_BUDGET_BYTES / (liveRuntimes + 1)))
+    )
+  )
   runtime.setMaxStackSize(STACK_LIMIT_BYTES)
   const context = runtime.newContext()
   const deferreds = new Set<QuickJSDeferredPromise>()
   let abandoned: ResultHandles | undefined
 
   const pumpJobs = (): void => {
-    if (finished) return
-    runtime.executePendingJobs().error?.dispose()
-  }
-  const drainJobs = (): void => {
-    const drainDeadline = currentMillis() + DRAIN_BUDGET_MS
-    runtime.setInterruptHandler(() => currentMillis() >= drainDeadline)
-    while (currentMillis() < drainDeadline) {
-      const jobs = runtime.executePendingJobs()
-      jobs.error?.dispose()
-      if (jobs.error === undefined && jobs.value === 0) break
-    }
-    runtime.removeInterruptHandler()
-  }
-  const cleanup = (): void => {
-    if (finished) return
-    finished = true
-    for (const deferred of deferreds) deferred.dispose()
-    abandoned?.value?.dispose()
-    abandoned?.error?.dispose()
-    drainJobs()
-    context.dispose()
-    runtime.dispose()
-    liveRuntimes -= 1
+    if (!finished) runtime.executePendingJobs().error?.dispose()
   }
 
   let interrupted: CodeModeInterrupt | undefined
   runtime.setInterruptHandler(() => {
     if (options.signal.aborted) {
-      interrupted = CODE_MODE_INTERRUPT.aborted
+      interrupted = "aborted"
       return true
     }
     if (currentMillis() >= deadline) {
-      interrupted = CODE_MODE_INTERRUPT.timedOut
+      interrupted = "timed_out"
       return true
     }
     return false
@@ -319,9 +313,7 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
           settle(json)
         } catch {
           try {
-            settle(
-              safeJson({ ok: false, error: { message: "out of memory" } } satisfies HostEnvelope)
-            )
+            settle(errEnv("out of memory"))
           } catch {}
         }
         deferreds.delete(deferred)
@@ -333,121 +325,34 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     context.setProp(context.global, "__ardenCall", rpc)
     rpc.dispose()
 
-    const bootstrap = context.evalCode(`
-      (() => {
-        const call = globalThis.__ardenCall;
-        delete globalThis.__ardenCall;
-        const rpc = async (name, args = {}) => {
-          let encoded;
-          try { encoded = JSON.stringify(args); }
-          catch { throw new TypeError("Tool arguments must be JSON-serializable"); }
-          if (encoded === undefined) {
-            throw new TypeError("Tool arguments must be JSON-serializable");
-          }
-          const response = JSON.parse(await call(String(name), encoded));
-          if (response.ok) return response.result;
-          throw new Error(response.error?.message || "Tool call failed");
-        };
-        globalThis.tools = Object.freeze({ call: rpc });
-        // A deterministic, offline URL: parse, resolve, read parts, searchParams.
-        const form = (text) => encodeURIComponent(text).replace(/%20/g, "+").replace(/[!'()~]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
-        class URLSearchParams {
-          #pairs = [];
-          constructor(init = "") {
-            if (typeof init === "object" && init !== null) {
-              const entries = typeof init[Symbol.iterator] === "function" ? [...init] : Object.entries(init);
-              this.#pairs = entries.map(([k, v]) => [String(k), String(v)]);
-              return;
-            }
-            const decode = (s) => { try { return decodeURIComponent(s.replace(/\\+/g, " ")); } catch { return s; } };
-            for (const part of String(init).replace(/^\\?/, "").split("&")) {
-              if (part === "") continue;
-              const at = part.indexOf("=");
-              this.#pairs.push(at === -1 ? [decode(part), ""] : [decode(part.slice(0, at)), decode(part.slice(at + 1))]);
-            }
-          }
-          get size() { return this.#pairs.length; }
-          get(name) { const hit = this.#pairs.find(([k]) => k === name); return hit ? hit[1] : null; }
-          getAll(name) { return this.#pairs.filter(([k]) => k === name).map(([, v]) => v); }
-          has(name) { return this.#pairs.some(([k]) => k === name); }
-          append(name, value) { this.#pairs.push([String(name), String(value)]); }
-          set(name, value) {
-            const at = this.#pairs.findIndex(([k]) => k === name);
-            if (at === -1) { this.append(name, value); return; }
-            this.#pairs[at][1] = String(value);
-            this.#pairs = this.#pairs.filter(([k], i) => k !== name || i === at);
-          }
-          delete(name) { this.#pairs = this.#pairs.filter(([k]) => k !== name); }
-          keys() { return this.#pairs.map(([k]) => k)[Symbol.iterator](); }
-          values() { return this.#pairs.map(([, v]) => v)[Symbol.iterator](); }
-          entries() { return this.#pairs.map(([k, v]) => [k, v])[Symbol.iterator](); }
-          [Symbol.iterator]() { return this.entries(); }
-          forEach(fn) { for (const [k, v] of this.#pairs) fn(v, k, this); }
-          toString() { return this.#pairs.map(([k, v]) => form(k) + "=" + form(v)).join("&"); }
-        }
-        const squashDots = (path) => {
-          const segments = path.split("/").slice(1);
-          const kept = [];
-          segments.forEach((segment, i) => {
-            if (segment !== "." && segment !== "..") { kept.push(segment); return; }
-            if (segment === "..") kept.pop();
-            if (i === segments.length - 1) kept.push("");
-          });
-          return "/" + kept.join("/");
-        };
-        class URL {
-          #raw = "";
-          #baseline = "";
-          #authority = false;
-          constructor(input, base) {
-            const text = String(input).trim();
-            const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):(?:\\/\\/(?:([^\\/?#@]*)@)?(\\[[^\\]]*\\]|[^\\/?#:]*)(?::(\\d*))?)?([^?#]*)(\\?[^#]*)?(#.*)?$/.exec(text);
-            if (match === null || (match[3] === undefined && /^https?$/i.test(match[1]))) {
-              if (base === undefined) throw new TypeError("Invalid URL: " + text.slice(0, 200));
-              const root = new URL(base);
-              const head = root.protocol + "//" + root.host;
-              const here = head + root.pathname;
-              if (text.startsWith("//")) return new URL(root.protocol + text);
-              if (text.startsWith("/")) return new URL(head + text);
-              if (text.startsWith("?")) return new URL(here + text);
-              if (text === "" || text.startsWith("#")) return new URL(here + root.search + text);
-              return new URL(here.replace(/[^\\/]*$/, "") + text);
-            }
-            const [, scheme, userinfo, host, port, path, query, hash] = match;
-            this.protocol = scheme.toLowerCase() + ":";
-            this.username = userinfo ? userinfo.split(":")[0] : "";
-            this.password = userinfo && userinfo.includes(":") ? userinfo.slice(userinfo.indexOf(":") + 1) : "";
-            this.hostname = (host || "").toLowerCase();
-            this.port = port === { "http:": "80", "https:": "443" }[this.protocol] ? "" : port || "";
-            const route = (path || (host === undefined ? "" : "/")).replace(/ /g, "%20");
-            this.pathname = /^https?:$/.test(this.protocol) ? squashDots(route) : route;
-            this.hash = hash && hash !== "#" ? hash : "";
-            this.#authority = host !== undefined;
-            this.#raw = query && query !== "?" ? query : "";
-            this.searchParams = new URLSearchParams(this.#raw);
-            this.#baseline = this.searchParams.toString();
-          }
-          // Untouched, the query keeps its original spelling; edited, it is rewritten.
-          get search() {
-            const now = this.searchParams.toString();
-            return now === this.#baseline ? this.#raw : now ? "?" + now : "";
-          }
-          get host() { return this.port ? this.hostname + ":" + this.port : this.hostname; }
-          get origin() { return /^https?:$/.test(this.protocol) ? this.protocol + "//" + this.host : "null"; }
-          get href() {
-            const auth = this.username ? this.username + (this.password ? ":" + this.password : "") + "@" : "";
-            return this.protocol + (this.#authority ? "//" + auth + this.host : "") + this.pathname + this.search + this.hash;
-          }
-          toString() { return this.href; }
-          toJSON() { return this.href; }
-        }
-        globalThis.URL = URL;
-        globalThis.URLSearchParams = URLSearchParams;
-        globalThis.console = undefined;
-        globalThis.Date = undefined;
-        Math.random = undefined;
-      })()
-    `)
+    const parseUrlFn = context.newFunction("__ardenParseUrl", (inputHandle, baseHandle) => {
+      try {
+        const rawBase = context.getString(baseHandle)
+        const u = new URL(context.getString(inputHandle), rawBase === "" ? undefined : rawBase)
+        const tailLen = u.pathname.length + u.search.length + u.hash.length
+        const prefix = u.href.slice(0, u.href.length - tailLen)
+        return context.newString(
+          JSON.stringify([
+            u.protocol,
+            u.username,
+            u.password,
+            u.hostname,
+            u.port,
+            u.pathname,
+            u.search,
+            u.hash,
+            u.origin,
+            prefix
+          ])
+        )
+      } catch {
+        return context.newString("")
+      }
+    })
+    context.setProp(context.global, "__ardenParseUrl", parseUrlFn)
+    parseUrlFn.dispose()
+
+    const bootstrap = context.evalCode(GUEST_BOOTSTRAP)
     if (bootstrap.error !== undefined) {
       const message = guestErrorMessage(context.dump(bootstrap.error))
       bootstrap.error.dispose()
@@ -473,25 +378,23 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     })
     pumpJobs()
 
-    const timeout = new Promise<typeof CODE_MODE_INTERRUPT.timedOut>((resolve) => {
-      timer = after(Math.max(0, deadline - currentMillis()), () =>
-        resolve(CODE_MODE_INTERRUPT.timedOut)
-      )
+    const timeout = new Promise<"timed_out">((resolve) => {
+      timer = after(Math.max(0, deadline - currentMillis()), () => resolve("timed_out"))
     })
-    const aborted = new Promise<typeof CODE_MODE_INTERRUPT.aborted>((resolve) => {
+    const aborted = new Promise<"aborted">((resolve) => {
       if (options.signal.aborted) {
-        resolve(CODE_MODE_INTERRUPT.aborted)
+        resolve("aborted")
         return
       }
-      abortListener = () => resolve(CODE_MODE_INTERRUPT.aborted)
+      abortListener = () => resolve("aborted")
       options.signal.addEventListener("abort", abortListener, { once: true })
     })
     const outcome = await Promise.race([
-      guestPromise.then((result) => ({ status: GUEST_SETTLED, result }) as const),
+      guestPromise.then((result) => ({ status: "settled" as const, result })),
       timeout.then((status) => ({ status, result: undefined })),
       aborted.then((status) => ({ status, result: undefined }))
     ])
-    if (outcome.status !== GUEST_SETTLED) {
+    if (outcome.status !== "settled") {
       return failed(
         interruptedMessage(outcome.status, "Code Mode failed", timeoutMs),
         failureReason(outcome.status)
@@ -508,21 +411,39 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     outcome.result.value.dispose()
     if (!isGuestEnvelope(envelope)) return failed("Code Mode returned an invalid result")
     if (!envelope.ok) {
-      const terminal = terminalInterrupt(options.signal, deadline, interrupted)
+      let terminal: CodeModeInterrupt | undefined = interrupted
+      if (options.signal.aborted) terminal = "aborted"
+      else if (currentMillis() >= deadline) terminal = "timed_out"
       return failed(
         interruptedMessage(terminal, envelope.error?.message ?? "Code Mode failed", timeoutMs),
         failureReason(terminal)
       )
     }
     const resultJson = safeJson(envelope.value ?? null)
-    if (byteLength(resultJson) > maxOutputBytes) {
+    if (Buffer.byteLength(resultJson, "utf8") > maxOutputBytes) {
       return failed(`Code Mode result exceeded ${maxOutputBytes} bytes`)
     }
-    return { status: CODE_MODE_STATUS.completed, value: envelope.value ?? null, calls }
+    return { status: "completed", value: envelope.value ?? null, calls }
   } finally {
     timer?.cancel()
     if (abortListener !== undefined) options.signal.removeEventListener("abort", abortListener)
     runtime.removeInterruptHandler()
-    cleanup()
+    if (!finished) {
+      finished = true
+      for (const deferred of deferreds) deferred.dispose()
+      abandoned?.value?.dispose()
+      abandoned?.error?.dispose()
+      const drainDeadline = currentMillis() + DRAIN_BUDGET_MS
+      runtime.setInterruptHandler(() => currentMillis() >= drainDeadline)
+      while (currentMillis() < drainDeadline) {
+        const jobs = runtime.executePendingJobs()
+        jobs.error?.dispose()
+        if (jobs.error === undefined && jobs.value === 0) break
+      }
+      runtime.removeInterruptHandler()
+      context.dispose()
+      runtime.dispose()
+      liveRuntimes -= 1
+    }
   }
 }

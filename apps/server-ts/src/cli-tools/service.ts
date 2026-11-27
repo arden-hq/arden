@@ -1,10 +1,90 @@
-import type { CliToolsReport } from "@arden-hq/protocol/cli-tools"
+import type {
+  CliToolsPathSource,
+  CliToolsReport,
+  CliToolSignIn,
+  CliToolVersion
+} from "@arden-hq/protocol/cli-tools"
 import { Context, DateTime, Duration, Effect, Layer, Ref } from "effect"
-
+import {
+  PROBE_RESULT,
+  mergePath,
+  readLoginShellPath,
+  resolveLoginShellPath,
+  runBounded as run
+} from "../runtime/login-shell-path.js"
+import { locateExecutable } from "../runtime/which.js"
 import type { SkillError } from "../skills/errors.js"
 import { SkillCatalog } from "../skills/service.js"
-import { skillFor } from "./catalog.js"
-import { type CliToolsDetection, detectCliTools } from "./detect.js"
+import { CLI_TOOLS, parseVersion, skillFor, type CliToolEntry } from "./catalog.js"
+
+interface DetectedCliTool {
+  readonly entry: CliToolEntry
+  readonly command: string
+  readonly path: string
+  readonly version: CliToolVersion
+  readonly signIn: CliToolSignIn
+}
+
+export interface CliToolsDetection {
+  readonly tools: ReadonlyArray<DetectedCliTool>
+  readonly pathSource: CliToolsPathSource
+}
+
+const detectCliTools = async ({
+  environment,
+  refreshPath = false
+}: {
+  readonly environment?: NodeJS.ProcessEnv
+  readonly refreshPath?: boolean
+} = {}): Promise<CliToolsDetection> => {
+  const shellPath =
+    environment === undefined
+      ? await resolveLoginShellPath({ refresh: refreshPath })
+      : await readLoginShellPath(environment)
+  const inherited = environment ?? process.env
+  const path = mergePath(shellPath, inherited["PATH"])
+  const probeEnv: NodeJS.ProcessEnv = {
+    ...inherited,
+    PATH: path,
+    NO_COLOR: "1",
+    CI: "1",
+    PAGER: "cat",
+    GH_PAGER: "cat",
+    GH_PROMPT_DISABLED: "1",
+    NO_UPDATE_NOTIFIER: "1",
+    CHECKPOINT_DISABLE: "1"
+  }
+  const found = await Promise.all(
+    CLI_TOOLS.map(async (entry) => {
+      for (const command of entry.commands) {
+        const located = await locateExecutable(command, path)
+        if (located !== undefined) return [{ entry, command, path: located }]
+      }
+      return []
+    })
+  )
+  const tools = await Promise.all(
+    found.flat().map(async ({ entry, command, path: executable }) => {
+      const [version, signIn] = await Promise.all([
+        entry.version === undefined
+          ? Promise.resolve<CliToolVersion>({ kind: "unreported" })
+          : run(executable, entry.version, probeEnv).then((r): CliToolVersion =>
+              r.kind === PROBE_RESULT.exited && r.code === 0
+                ? parseVersion(r.output)
+                : { kind: "unreported" }
+            ),
+        entry.signIn === undefined
+          ? Promise.resolve<CliToolSignIn>("unknown")
+          : run(executable, entry.signIn, probeEnv).then((r): CliToolSignIn => {
+              if (r.kind !== PROBE_RESULT.exited) return "unknown"
+              return r.code === 0 ? "signed_in" : "signed_out"
+            })
+      ])
+      return { entry, command, path: executable, version, signIn }
+    })
+  )
+  return { tools, pathSource: shellPath === undefined ? "process" : "login_shell" }
+}
 
 export class CliTools extends Context.Service<
   CliTools,
@@ -40,8 +120,7 @@ export const cliToolsLayer = ({
             detectedOnce = true
             return detect(refreshPath)
           })
-          const checkedAt = yield* DateTime.now
-          const detected = { result, checkedAt: DateTime.formatIso(checkedAt) }
+          const detected = { result, checkedAt: DateTime.formatIso(yield* DateTime.now) }
           yield* Ref.set(last, detected)
           return detected
         }),

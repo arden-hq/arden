@@ -8,7 +8,6 @@ export interface ImageSize {
   readonly height: number
 }
 
-// https://developers.openai.com/api/docs/guides/images-vision
 export const OPENAI_IMAGE_INPUT: ImageInputLimits = {
   patchSize: 32,
   fitSide: 2048,

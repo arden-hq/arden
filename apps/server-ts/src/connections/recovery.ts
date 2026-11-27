@@ -18,14 +18,11 @@ const boundedString = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLen
 export const CONNECTION_PAUSE_REASON = "connection"
 
 export const CONNECTION_PROVIDER = { google: "google", mcp: "mcp" } as const
-
 export type ConnectionProvider = (typeof CONNECTION_PROVIDER)[keyof typeof CONNECTION_PROVIDER]
-
-const ConnectionProviderSchema = Schema.Literals(Object.values(CONNECTION_PROVIDER))
 
 export const ConnectionRequiredDataSchema = Schema.Struct({
   _tag: Schema.Literal("ConnectionRequired"),
-  provider: ConnectionProviderSchema,
+  provider: Schema.Literals(Object.values(CONNECTION_PROVIDER)),
   service: boundedString,
   label: boundedString,
   reason: ConnectionStateSchema,
@@ -33,9 +30,7 @@ export const ConnectionRequiredDataSchema = Schema.Struct({
   capability: boundedString,
   action: ConnectionActionSchema,
   settings_tab: AppSettingsTabIdSchema,
-  required_scopes: Schema.Array(
-    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024))
-  ),
+  required_scopes: Schema.Array(boundedString),
   source: Schema.Literals(["recovery", "suggestion"] as const),
   account_ref: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(320))
@@ -69,7 +64,6 @@ export const CONNECTION_CHECK_FAILURE = {
   unavailable: "unavailable",
   storage: "storage"
 } as const
-
 export type ConnectionCheckFailure =
   (typeof CONNECTION_CHECK_FAILURE)[keyof typeof CONNECTION_CHECK_FAILURE]
 
@@ -89,17 +83,13 @@ export const connectionId = (runId: string, toolCallId: string): string =>
   `connection:${runId}:${toolCallId}`
 
 export const isConnectionRequiredData = Schema.is(
-  Schema.Struct({
-    _tag: ConnectionRequiredDataSchema.fields._tag
-  })
+  Schema.Struct({ _tag: ConnectionRequiredDataSchema.fields._tag })
 )
-
-const DECISION_DELIVERY = { run: "blocking", deferred: "deferred" } as const
 
 export const pendingConnectionDecision = (
   call: { readonly runId: string; readonly sessionId: string; readonly toolCallId: string },
   data: ConnectionRequiredData,
-  source: keyof typeof DECISION_DELIVERY
+  source: "run" | "deferred"
 ): PendingConnectionDecision => ({
   snapshot: {
     run_id: call.runId,
@@ -115,7 +105,7 @@ export const pendingConnectionDecision = (
     settings_tab: data.settings_tab,
     required_scopes: data.required_scopes,
     source: data.source,
-    decision_delivery: DECISION_DELIVERY[source],
+    decision_delivery: source === "run" ? "blocking" : "deferred",
     account:
       data.account_ref === undefined
         ? { kind: CONNECTION_ACCOUNT.default }
@@ -136,23 +126,21 @@ export const connectionNeededEvent = (
   return { type: "connection_needed", ...fields, decision_route: decisionRoute }
 }
 
-export const requestConnection = (input: RequestConnectionInput): PauseRequested => {
-  const data: ConnectionRequiredData = {
-    _tag: "ConnectionRequired",
-    provider: input.provider,
-    service: input.service,
-    label: input.label,
-    reason: input.reason,
-    detail: input.detail,
-    capability: input.capability,
-    action: input.action,
-    settings_tab: input.settingsTab,
-    required_scopes: [...input.requiredScopes],
-    source: input.source ?? "recovery",
-    ...(input.accountRef === undefined ? {} : { account_ref: input.accountRef })
-  }
-  return new PauseRequested(CONNECTION_PAUSE_REASON, input.detail, {
+export const requestConnection = (input: RequestConnectionInput): PauseRequested =>
+  new PauseRequested(CONNECTION_PAUSE_REASON, input.detail, {
     preview: `${input.label} needs attention`,
-    data
+    data: {
+      _tag: "ConnectionRequired",
+      provider: input.provider,
+      service: input.service,
+      label: input.label,
+      reason: input.reason,
+      detail: input.detail,
+      capability: input.capability,
+      action: input.action,
+      settings_tab: input.settingsTab,
+      required_scopes: [...input.requiredScopes],
+      source: input.source ?? "recovery",
+      ...(input.accountRef === undefined ? {} : { account_ref: input.accountRef })
+    } satisfies ConnectionRequiredData
   })
-}

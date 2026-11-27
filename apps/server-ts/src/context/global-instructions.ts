@@ -2,10 +2,9 @@ import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { Effect, Layer } from "effect"
 import { readFile, rm } from "node:fs/promises"
 import { dirname } from "node:path"
-
 import { isErrnoCode } from "../fs/private-store.js"
-import { PROMPTS } from "../prompts/catalog.js"
 import { baseSystemPrompt } from "../models/instructions.js"
+import { PROMPTS } from "../prompts/catalog.js"
 import { joinPromptSections, renderPromptSection } from "../prompts/format.js"
 import { isRulesPage } from "../wiki/code-owned-pages.js"
 import { Wiki } from "../wiki/service.js"
@@ -46,11 +45,9 @@ export const rulesMoveLayer = (file: string): Layer.Layer<never, never, Wiki> =>
     )
   )
 
-const GLOBAL_LOAD = { read: "read", failed: "failed" } as const
-
 export type GlobalInstructionsLoad =
-  | { readonly kind: typeof GLOBAL_LOAD.read; readonly page: PageRecord }
-  | { readonly kind: typeof GLOBAL_LOAD.failed }
+  | { readonly kind: "read"; readonly page: PageRecord }
+  | { readonly kind: "failed" }
 
 export const loadForRun = (wiki: Wiki["Service"]): Effect.Effect<GlobalInstructionsLoad> =>
   wiki.snapshot().pipe(
@@ -68,7 +65,7 @@ export const loadForRun = (wiki: Wiki["Service"]): Effect.Effect<GlobalInstructi
   )
 
 const rulesText = (load: GlobalInstructionsLoad): string | undefined => {
-  if (load.kind === GLOBAL_LOAD.failed) return undefined
+  if (load.kind === "failed") return undefined
   const rules = load.page.page.body.trim()
   return rules === "" ? undefined : rules
 }
@@ -77,20 +74,20 @@ export const globalInstructionManifest = (
   file: string,
   load: GlobalInstructionsLoad
 ): ReadonlyArray<LocalInstructionManifestEntry> => {
-  const entry = (
-    status: LocalInstructionManifestEntry["status"],
-    digest: string | null
-  ): LocalInstructionManifestEntry => ({
-    root: dirname(file),
-    path: file,
-    scope: dirname(file),
-    status,
-    digest
-  })
-  if (load.kind === GLOBAL_LOAD.failed) return [entry("unreadable", null)]
-  return rulesText(load) === undefined
-    ? [entry("empty", null)]
-    : [entry("loaded", load.page.resource.versionId)]
+  const dir = dirname(file)
+  const rules = rulesText(load)
+  let status: "unreadable" | "empty" | "loaded" = "loaded"
+  if (load.kind === "failed") status = "unreadable"
+  else if (rules === undefined) status = "empty"
+  return [
+    {
+      root: dir,
+      path: file,
+      scope: dir,
+      status,
+      digest: status === "loaded" && load.kind === "read" ? load.page.resource.versionId : null
+    }
+  ]
 }
 
 export const chatSystemPrompt = (

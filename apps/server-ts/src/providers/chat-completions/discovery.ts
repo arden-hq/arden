@@ -30,10 +30,6 @@ export const DISCOVERY_FAILURE = {
   noToolCalls: "no_tool_calls"
 } as const
 
-const LLAMA_ROLE = { router: "router" } as const
-const isRouter = (role: string | undefined): role is typeof LLAMA_ROLE.router =>
-  role === LLAMA_ROLE.router
-
 export type DiscoveryFailure =
   | {
       readonly reason: typeof DISCOVERY_FAILURE.notLlamaCpp
@@ -212,7 +208,7 @@ const llamaEntry = async (
       model: id,
       listed: server.models.map((model) => model.id)
     })
-  if (!isRouter(server.props.role)) return llamaModel(id, server.props, undefined)
+  if (server.props.role !== "router") return llamaModel(id, server.props, undefined)
   const own = await getJson(input, `${root}/props?model=${encodeURIComponent(id)}&autoload=false`)
   const loaded = decodeProps(own.body)
   if (own.status === 200 && Option.isSome(loaded)) return llamaModel(id, loaded.value, undefined)

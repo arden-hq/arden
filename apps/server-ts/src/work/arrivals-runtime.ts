@@ -1,18 +1,29 @@
 import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
 import { INTERACTION_KIND, INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary"
 import { Cause, Effect, Exit, Layer, Option, Stream } from "effect"
-import { arrivalBatches } from "./arrival-batches.js"
-import type { StoredInteractionSender } from "../persistence/transcript/interaction.js"
 import type { ChatSendInput } from "../chat/message-input.js"
 import { isPermanentChatDeliveryFailure } from "../chat/message-errors.js"
 import { ChatMessage } from "../chat/message.js"
 import { RUN_DELIVERY_KIND, type RunDelivery } from "../persistence/deliveries/model.js"
 import { LIFECYCLE_DELIVERY, SessionLifecycleEvents } from "../persistence/sessions/events.js"
 import { INTERNAL_LIFECYCLE_EVENT } from "../persistence/sessions/internal-events.js"
+import type { StoredInteractionSender } from "../persistence/transcript/interaction.js"
 import { WorkStore, type WorkStoreError } from "../persistence/work/store.js"
 import { DELIVERY_OUTBOX, DeliveryScheduler } from "../runtime/delivery-scheduler.js"
 import { serializeOperationalCause } from "../runtime/operational-events.js"
 import { outboxRetryDelayMs, type Outbox } from "../runtime/outbox.js"
+
+const arrivalBatches = (
+  deliveries: ReadonlyArray<RunDelivery>
+): ReadonlyArray<ReadonlyArray<RunDelivery>> => {
+  const sessions = new Map<string, Array<RunDelivery>>()
+  for (const delivery of deliveries) {
+    const batch = sessions.get(delivery.payload.sessionId)
+    if (batch === undefined) sessions.set(delivery.payload.sessionId, [delivery])
+    else batch.push(delivery)
+  }
+  return [...sessions.values()]
+}
 
 const arrivalSender = (delivery: RunDelivery): StoredInteractionSender | undefined => {
   if (delivery.interaction !== undefined) {

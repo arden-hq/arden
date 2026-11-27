@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
-import { automationRunEndedEvent } from "../src/automations/producers/automation-run.js"
+import { automationRunEndedEvent } from "../src/automations/event-producers.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import {
   causedChainDepth,

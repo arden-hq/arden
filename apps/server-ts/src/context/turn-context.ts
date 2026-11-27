@@ -1,60 +1,104 @@
-import { SPECIAL_CHAT_KIND } from "./special-chat.js"
-import { RUNTIME_SECTION, SECTION_LIFETIME } from "./runtime-update.js"
+import { answerBlockText, readAnswerBlock } from "@arden-hq/answer-ui"
+import { blockHasControls, type AnswerBlockState } from "@arden-hq/answer-ui/state"
+import { ToolExecutionError } from "@arden-hq/loop"
+import { AGENT_MODE, answerBlockBodies } from "@arden-hq/protocol/chat"
+import { PERMISSION_RULE_LIST } from "@arden-hq/protocol/permissions"
+import {
+  answerWords,
+  MEMORY_BUDGET_STATE,
+  MEMORY_OUTCOME,
+  MEMORY_RECALL,
+  MEMORY_REVISION,
+  MEMORY_SPACE_PAGE,
+  RUN_PAGE,
+  RUN_QUESTION_FILTER,
+  RUN_QUESTION_STATE,
+  RUN_QUESTION_STATUS,
+  type RunMemoryBudget,
+  type RunMemoryComposition,
+  type RunMemoryReader,
+  type RunMemorySource
+} from "@arden-hq/protocol/runs"
+import { skillMentions } from "@arden-hq/protocol/skills"
 import { SPACE_KIND } from "@arden-hq/protocol/spaces"
-import { AGENT_MODE } from "@arden-hq/protocol/chat"
-import { ACTOR, type RunAuthority } from "../execution/authority.js"
-import { requestedSkillsContext } from "./requested-skills.js"
-import type { ToolApprovalPolicy } from "../tools/approval-policy.js"
-import type { PermissionRules } from "../persistence/permissions/rules.js"
-import { Effect } from "effect"
-import { latestHumanText } from "../persistence/transcript/content.js"
-import { PROMPTS } from "../prompts/catalog.js"
-import { renderPromptSection } from "../prompts/format.js"
-
+import { CONTRACT_LINE } from "@arden-hq/protocol/spaces/work"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { byteLength, clipLine } from "@arden-hq/std/text"
+import { DateTime, Effect } from "effect"
+import { pathToFileURL } from "node:url"
+import { boundAuthority } from "../chat/run-authority.js"
 import type { ChatRunnerMessage } from "../chat/runner-contract.js"
+import type { CliTools } from "../cli-tools/service.js"
+import { ACTOR, type Actor, type RunAuthority } from "../execution/authority.js"
+import { PATH, refusalPath, type Path } from "../execution/decide.js"
+import { corePageBudget, STANDING_FACTS_PAGES } from "../memory/core-memory.js"
+import { recallQuery, type MemorySources, type RenderedMemory } from "../memory/retrieval.js"
 import type { Memory, MemoryTurn } from "../memory/service.js"
-import type { RunMemoryReader } from "@arden-hq/protocol/runs"
-import type { SpaceStore } from "../persistence/spaces/store.js"
+import type { AnswerBlockStore } from "../persistence/answer-blocks/store.js"
+import type { TaskWorkerSnapshot } from "../persistence/automations/job-prompt.js"
+import type { ChatWriteStore } from "../persistence/chat/store.js"
+import type { FocusChoiceStore } from "../persistence/focus-choices/store.js"
+import type { PermissionRules } from "../persistence/permissions/rules.js"
 import type { RunQueries } from "../persistence/runs/queries.js"
+import { storedAnswerSaid, type StoredRunQuestion } from "../persistence/runs/stored-question.js"
 import { sessionLineage } from "../persistence/sessions/lineage.js"
 import type { SessionQueries } from "../persistence/sessions/queries.js"
+import type { SpaceStore } from "../persistence/spaces/store.js"
 import type { TodoStore } from "../persistence/todos/store.js"
+import { latestHumanText } from "../persistence/transcript/content.js"
+import { isWrittenByPerson } from "../persistence/transcript/model.js"
+import {
+  CONTRACT_CHANGE,
+  evidenceWords,
+  type ContractChange,
+  type ContractLine,
+  type TaskContract
+} from "../persistence/work/contract.js"
 import type { WorkStore } from "../persistence/work/store.js"
-import type { CliTools } from "../cli-tools/service.js"
+import { taskDirectionReceipt } from "../persistence/work/task-direction.js"
+import { PROMPTS } from "../prompts/catalog.js"
+import { renderPromptSection } from "../prompts/format.js"
+import { renderTaskStateSection } from "../prompts/task-state.js"
+import { loadSkillInstructions } from "../skills/instructions.js"
 import type { SkillCatalog } from "../skills/service.js"
+import { LOCAL_SANDBOX, sessionPathPolicy } from "../storage/local-paths.js"
+import type { LiveRead, ToolApprovalPolicy } from "../tools/approval-policy.js"
+import { APPROVAL_MODE_LABEL } from "../tools/onboarding.js"
+import { writeIdentity } from "../tools/wiki-identity.js"
+import { GLOBAL_WIKI_LOCATION_AUTHORITY, resolveWikiWriteBoundary } from "../wiki/authority.js"
 import type { Wiki } from "../wiki/service.js"
-import { assembleMemoryContext, memoryReaderOf, prepareSpaceMemory } from "./memory-context.js"
-import type { ChatWriteStore } from "../persistence/chat/store.js"
-import { spaceConversationContextSnapshot, spaceInstructionsContext } from "./space.js"
-import { spaceAsksContext } from "./space-asks.js"
-import { renderThreadLocations } from "./thread.js"
+import {
+  RUNTIME_SECTION,
+  SECTION_LIFETIME,
+  textSection,
+  type RuntimeContext,
+  type RuntimeSection
+} from "./runtime-update.js"
 import {
   isLiveChat,
   omittedSkills,
   SESSION_ORIGIN_SOURCE,
   type SessionOrigin
 } from "./session-origin.js"
-import type { FocusChoiceStore } from "../persistence/focus-choices/store.js"
-import type { AnswerBlockStore } from "../persistence/answer-blocks/store.js"
-import { latestAnswer, renderAnswerBlockNote } from "./answer-block-note.js"
-import { textSection, type RuntimeContext, type RuntimeSection } from "./runtime-update.js"
-import { effectiveAccessContext, renderAuthority } from "./effective-access.js"
-import { boundAuthority } from "../chat/run-authority.js"
+import {
+  renderSpaceContext,
+  SPACE_INSTRUCTIONS_MAX_BYTES,
+  spaceConversationContextSnapshot,
+  spaceInstructionsContext,
+  type SpacePageInput,
+  type SpaceView
+} from "./space-render.js"
+import { renderCaptureSpaces, SPECIAL_CHAT_KIND } from "./special-chat.js"
 import {
   renderAgentFamilyContext,
+  renderChatTaskContext,
   renderCliToolsContext,
   renderExecutionContext,
   renderForkOriginContext,
-  renderChatTaskContext,
   renderResearchAgentContext,
   renderTodoOverrideContext
 } from "./system-context.js"
-import { renderCaptureSpaces } from "./special-chat.js"
-import { renderTaskContract, renderTaskProgress } from "../prompts/task-contract.js"
-import type { TaskContract } from "../persistence/work/contract.js"
-import type { TaskWorkerSnapshot } from "../persistence/automations/job-prompt.js"
-import { taskDirectionReceipt } from "../persistence/work/task-direction.js"
-import { renderTaskStateSection } from "../prompts/task-state.js"
+import { renderThreadLocations } from "./thread.js"
 
 export interface TurnContextServices {
   readonly memoryEnabled?: boolean
@@ -81,6 +125,46 @@ interface TurnContextInput {
   readonly runId: string
   readonly messages: ReadonlyArray<ChatRunnerMessage>
   readonly signal: AbortSignal
+}
+
+const memoryReaderOf = (actor: Actor): RunMemoryReader | undefined =>
+  actor.kind === ACTOR.person ? "owner" : undefined
+
+const standingPageLimitChars = Math.max(
+  ...STANDING_FACTS_PAGES.map((path) => {
+    const limit = corePageBudget({ path, pageId: path })
+    if (limit === undefined) throw new Error(`Standing-facts page ${path} has no writer limit`)
+    return limit
+  })
+)
+
+const MEMORY_BUDGET = {
+  kind: MEMORY_BUDGET_STATE.recorded,
+  standing_page: standingPageLimitChars * 3 + 1_000,
+  standing_frame: 1_000,
+  space: 10_000,
+  space_page_list: 2_000,
+  space_instructions: SPACE_INSTRUCTIONS_MAX_BYTES,
+  space_page: 4_000,
+  recall: 7_000
+} as const satisfies RunMemoryBudget
+
+const SPACE_ROOM = {
+  maxBytes: MEMORY_BUDGET.space,
+  instructionsBytes: MEMORY_BUDGET.space_instructions,
+  pageBytes: MEMORY_BUDGET.space_page
+}
+
+const EMPTY_MEMORY: RenderedMemory = { text: undefined, sources: [] }
+const ASKED_WITHIN_MS = 7 * 24 * 60 * 60 * 1000
+const ASKS_SHOWN = 12
+const ASKED_RULE =
+  "What Arden already asked the person on this Space in the last 7 days, from any chat, Task or Space review, newest first. Before you ask, read it: if your question asks the same thing, use its answer, or leave the open one to be answered. Never ask it again in other words; ask only what the answer leaves open."
+
+const CONTRACT_KIND_HEADING: Record<ContractLine["kind"], string> = {
+  rule: "Rules",
+  criterion: "Done when",
+  decision: "Decisions"
 }
 
 export const composeTurnContext = Effect.fn("Context.composeTurnContext")(function* (
@@ -115,6 +199,12 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
           query: latestHumanText(input.messages)?.trim() ?? "",
           memory: memoryEnabled ? memory : undefined
         })
+  const warnUndefined = (label: string) =>
+    Effect.catchCause((cause: unknown) =>
+      Effect.logWarning(label, { sessionId: input.sessionId, runId: input.runId, cause }).pipe(
+        Effect.as(undefined)
+      )
+    )
   const context = yield* Effect.all({
     task: services.work.continuationContext(input.runId),
     lineage: sessionLineage(services.sessions, input.sessionId),
@@ -141,11 +231,11 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
             runId: input.runId
           })
         : Effect.succeed(undefined),
-    spaceAsks: spaceAsksContext({
-      spaceId: origin.header?.spaceId ?? undefined,
-      work: services.work,
-      includeOpen: space === undefined
-    }),
+    spaceAsks: spaceAsksContext(
+      origin.header?.spaceId ?? undefined,
+      services.work,
+      space === undefined
+    ),
     answerBlocks:
       origin.source === SESSION_ORIGIN_SOURCE.personal
         ? answerBlockNote(services.answerBlocks, input)
@@ -160,13 +250,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
                 chatInMain: origin.header?.spaceKind === SPACE_KIND.main
               })
             ),
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Capture Space list failed", {
-                sessionId: input.sessionId,
-                runId: input.runId,
-                cause
-              }).pipe(Effect.as(undefined))
-            )
+            warnUndefined("Capture Space list failed")
           )
         : Effect.succeed(undefined),
     access:
@@ -180,28 +264,14 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
             })
           )
         : Effect.succeed(undefined),
-    skills: services.skills.promptCatalog({ omit: new Set(omittedSkills(origin)) }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Skill catalog context failed", {
-          sessionId: input.sessionId,
-          runId: input.runId,
-          cause
-        }).pipe(Effect.as(undefined))
-      )
-    ),
-    cliTools: services.cliTools.known().pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Command-line tools context failed", {
-          sessionId: input.sessionId,
-          runId: input.runId,
-          cause
-        }).pipe(Effect.as(undefined))
-      )
-    )
+    skills: services.skills
+      .promptCatalog({ omit: new Set(omittedSkills(origin)) })
+      .pipe(warnUndefined("Skill catalog context failed")),
+    cliTools: services.cliTools.known().pipe(warnUndefined("Command-line tools context failed"))
   })
   const preparedSkills =
     origin.source === SESSION_ORIGIN_SOURCE.personal
-      ? yield* requestedSkillsContext({ skills: services.skills, messages: input.messages })
+      ? yield* requestedSkillsContext(services.skills, input.messages)
       : []
   const childRuns = yield* services.runs.currentForSessions(
     context.directChildren.map((child) => child.sessionId)
@@ -215,8 +285,6 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
     })
   )
   const authorityLine = renderAuthority(authority)
-  const authorityText =
-    authorityLine === undefined ? undefined : renderPromptSection("Run authority", authorityLine)
   const contractSections = taskContractSections(
     context.task?.contract ?? context.chatTask?.task.contract
   )
@@ -226,9 +294,12 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
     body: _body,
     ...continuation
   } = context.task ?? { contract: undefined, text: undefined, body: undefined }
-  const continuationShown =
-    origin.source !== SESSION_ORIGIN_SOURCE.scheduledTask && context.task !== undefined
   const stateTask = context.task ?? context.chatTask?.task
+  const scheduledPlacement = (): "in_place" | "fork" | "own_chat" => {
+    if (origin.source !== SESSION_ORIGIN_SOURCE.scheduledTask) return "own_chat"
+    if (origin.fork) return "fork"
+    return origin.policy.threadId === origin.header.sessionId ? "in_place" : "own_chat"
+  }
   return {
     sections: [
       ...(memoryContext?.core ?? []),
@@ -245,7 +316,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
             ? {
                 automationId: origin.automationId,
                 policy: origin.policy,
-                placement: automationPlacement(origin)
+                placement: scheduledPlacement()
               }
             : undefined
         )
@@ -263,7 +334,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       ...textSection("Todo override", renderTodoOverrideContext(context.todo)),
       ...textSection(
         "Current Task continuation",
-        continuationShown
+        origin.source !== SESSION_ORIGIN_SOURCE.scheduledTask && context.task !== undefined
           ? renderPromptSection(
               "Current Task continuation",
               [
@@ -277,7 +348,12 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
         "Task state record",
         stateTask === undefined ? undefined : renderTaskStateSection(stateTask.state)
       ),
-      ...textSection("Run authority", authorityText),
+      ...textSection(
+        "Run authority",
+        authorityLine === undefined
+          ? undefined
+          : renderPromptSection("Run authority", authorityLine)
+      ),
       ...textSection("Effective prerequisites", context.access),
       ...textSection("Skills", context.skills),
       ...preparedSkills,
@@ -325,7 +401,7 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
   const preparedSpace =
     input.memory === undefined || spaceMemory?.page === undefined
       ? undefined
-      : prepareSpaceMemory(spaceMemory)
+      : { ...spaceMemory, rendered: renderSpaceContext(spaceMemory.view, SPACE_ROOM) }
   const sources =
     input.memory === undefined
       ? undefined
@@ -357,7 +433,12 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
     reader: input.reader,
     sources,
     space:
-      spaceMemory === undefined ? undefined : (preparedSpace ?? prepareSpaceMemory(spaceMemory)),
+      spaceMemory === undefined
+        ? undefined
+        : (preparedSpace ?? {
+            ...spaceMemory,
+            rendered: renderSpaceContext(spaceMemory.view, SPACE_ROOM)
+          }),
     revision: input.memory?.revision ?? null,
     query: input.query
   })
@@ -385,6 +466,91 @@ export const prefetchTurnMemory = Effect.fn("Context.prefetchTurnMemory")(functi
   return { space, memoryContext }
 })
 
+const assembleMemoryContext = ({
+  reader,
+  sources,
+  space,
+  revision,
+  query
+}: {
+  readonly reader: RunMemoryReader
+  readonly sources: MemorySources | undefined
+  readonly space:
+    | {
+        readonly view: SpaceView
+        readonly page: SpacePageInput | undefined
+        readonly rendered: ReturnType<typeof renderSpaceContext>
+      }
+    | undefined
+  readonly revision: string | null
+  readonly query: string
+}): {
+  readonly core: ReadonlyArray<RuntimeSection>
+  readonly space: ReadonlyArray<RuntimeSection>
+  readonly recall: ReadonlyArray<RuntimeSection>
+  readonly record: RunMemoryComposition
+} => {
+  const standing = sources?.standing(MEMORY_BUDGET.standing_page) ?? EMPTY_MEMORY
+  const list = space?.page?.list(MEMORY_BUDGET.space_page_list)
+  const recall = sources?.recall?.(MEMORY_BUDGET.recall)
+  const spaceSource: ReadonlyArray<RunMemorySource> =
+    space === undefined
+      ? []
+      : [
+          {
+            kind: RUNTIME_SECTION.space,
+            space_id: space.view.space_id,
+            page:
+              space.page === undefined
+                ? { kind: MEMORY_SPACE_PAGE.none }
+                : {
+                    kind: MEMORY_SPACE_PAGE.page,
+                    page_id: space.page.pageId,
+                    version: space.page.version
+                  },
+            bytes: byteLength(space.rendered.text),
+            ...(space.rendered.page === undefined ||
+            space.rendered.page.outcome === MEMORY_OUTCOME.whole
+              ? { outcome: "whole" as const }
+              : { outcome: space.rendered.page.outcome, reason: "space_page_allowance" as const })
+          }
+        ]
+  return {
+    core: textSection("Core Memory", standing.text),
+    space:
+      space === undefined
+        ? []
+        : [
+            {
+              kind: RUNTIME_SECTION.space,
+              key: "Current Space",
+              text: space.rendered.text,
+              space: space.view
+            },
+            ...textSection("Space pages", list?.text)
+          ],
+    recall: textSection("Memory recall", recall?.text, "turn"),
+    record: {
+      reader,
+      revision:
+        revision === null
+          ? { kind: MEMORY_REVISION.unread }
+          : { kind: MEMORY_REVISION.read, revision },
+      recall:
+        recall === undefined
+          ? { kind: MEMORY_RECALL.none }
+          : { kind: MEMORY_RECALL.searched, query: recallQuery(query) },
+      budget: MEMORY_BUDGET,
+      sources: [
+        ...standing.sources,
+        ...spaceSource,
+        ...(list?.sources ?? []),
+        ...(recall?.sources ?? [])
+      ]
+    }
+  }
+}
+
 const taskDirectionSection = (
   task: Pick<TaskWorkerSnapshot, "itemId" | "text" | "body" | "contract"> | undefined
 ): ReadonlyArray<RuntimeSection> =>
@@ -411,27 +577,118 @@ const taskDirectionSection = (
         }
       ]
 
+const renderContractLine = (line: ContractLine): string =>
+  `- L${line.lineId}: ${JSON.stringify(line.text)} (saved by the owner from message ${line.sourceMessageId}).${
+    line.kind === CONTRACT_LINE.decision && line.rejected !== undefined
+      ? ` Rejected: ${JSON.stringify(line.rejected)}.`
+      : ""
+  }`
+
+const contractChangeWords = (change: ContractChange): string =>
+  change.kind === CONTRACT_CHANGE.add
+    ? `add ${change.line.kind} ${JSON.stringify(change.line.text)}${change.replaces === undefined ? "" : `, replacing L${change.replaces}`}`
+    : `remove L${change.line_id}`
+
 const taskContractSections = (
   contract: TaskContract | undefined
 ): {
   readonly lines: ReadonlyArray<RuntimeSection>
   readonly progress: ReadonlyArray<RuntimeSection>
 } => {
+  if (contract === undefined) return { lines: [], progress: [] }
   const section = (key: string, text: string | undefined): ReadonlyArray<RuntimeSection> =>
     text === undefined
       ? []
       : [{ kind: RUNTIME_SECTION.text, key, text, lifetime: SECTION_LIFETIME.state }]
-  return contract === undefined
-    ? { lines: [], progress: [] }
-    : {
-        lines: section("Task contract", renderTaskContract(contract)),
-        progress: section("Task progress", renderTaskProgress(contract))
-      }
+  const contractText =
+    contract.lines.length === 0
+      ? undefined
+      : renderPromptSection(
+          "Task contract",
+          [
+            PROMPTS.taskContract,
+            ...(
+              [CONTRACT_LINE.rule, CONTRACT_LINE.criterion, CONTRACT_LINE.decision] as const
+            ).flatMap((kind) => {
+              const lines = contract.lines.filter((line) => line.kind === kind)
+              return lines.length === 0
+                ? []
+                : [`${CONTRACT_KIND_HEADING[kind]}:`, ...lines.map(renderContractLine)]
+            })
+          ].join("\n")
+        )
+  const criteria = contract.lines.filter((line) => line.kind === CONTRACT_LINE.criterion)
+  const progressText =
+    criteria.length === 0 && contract.pending.length === 0
+      ? undefined
+      : renderPromptSection(
+          "Task progress",
+          [
+            ...(criteria.length === 0
+              ? []
+              : [
+                  "Done-when criteria by the evidence Arden's server recorded. Only recorded evidence meets a criterion; task_finish refuses while one is unmet.",
+                  ...criteria.map((line) =>
+                    line.evidence.length === 0
+                      ? `- L${line.lineId}: not met`
+                      : `- L${line.lineId}: met by ${line.evidence.map((entry) => evidenceWords(entry.evidence)).join("; ")}`
+                  )
+                ]),
+            ...(contract.pending.length === 0
+              ? []
+              : [
+                  "Proposed, waiting for the owner's answer; do not propose these again:",
+                  ...contract.pending.map(
+                    (pending) =>
+                      `- ${contractChangeWords(pending.change)} (question ${pending.questionId})`
+                  )
+                ])
+          ].join("\n")
+        )
+  return {
+    lines: section("Task contract", contractText),
+    progress: section("Task progress", progressText)
+  }
+}
+
+const renderAnswerBlockNote = (
+  text: string,
+  saved: ReadonlyMap<number, AnswerBlockState>
+): string | undefined => {
+  const blocks = answerBlockBodies(text).flatMap((body, index) => {
+    const parsed = readAnswerBlock(body)
+    if (parsed === undefined || !blockHasControls(parsed)) return []
+    const state = saved.get(index)
+    const shown = answerBlockText(body, state)
+    return shown === ""
+      ? []
+      : [
+          `Block ${index + 1}, ${state === undefined ? "as you wrote it" : "as the person set it"}:\n${shown.replace(/^## /gm, "### ")}`
+        ]
+  })
+  return blocks.length === 0
+    ? undefined
+    : [
+        "## Answer block values",
+        "The person can change the controls in your latest answer's blocks. This is what they see now; answer from these values, not the ones you first wrote.",
+        ...blocks
+      ].join("\n\n")
 }
 
 const answerBlockNote = Effect.fn("Context.answerBlockNote")(
   function* (answerBlocks: AnswerBlockStore["Service"], input: TurnContextInput) {
-    const latest = latestAnswer(input.messages)
+    const userIndex = input.messages.findLastIndex((message) => isWrittenByPerson(message))
+    let latest: { readonly messageId: string; readonly text: string } | undefined
+    for (let index = userIndex - 1; index >= 0; index -= 1) {
+      const message = input.messages[index]
+      if (message?.role !== ROLE.assistant || typeof message.content !== "string") continue
+      if (message.content.trim() === "") continue
+      latest =
+        message.message_id === undefined
+          ? undefined
+          : { messageId: message.message_id, text: message.content }
+      break
+    }
     if (latest === undefined) return undefined
     const saved = yield* answerBlocks.forMessage(input.sessionId, latest.messageId)
     return renderAnswerBlockNote(latest.text, saved)
@@ -448,9 +705,176 @@ const answerBlockNote = Effect.fn("Context.answerBlockNote")(
     )
 )
 
-const automationPlacement = (
-  origin: Extract<SessionOrigin, { readonly source: typeof SESSION_ORIGIN_SOURCE.scheduledTask }>
-): "in_place" | "fork" | "own_chat" => {
-  if (origin.fork) return "fork"
-  return origin.policy.threadId === origin.header.sessionId ? "in_place" : "own_chat"
+const requestedSkillsContext = Effect.fn("Context.requestedSkills")(function* (
+  skills: SkillCatalog["Service"],
+  messages: ReadonlyArray<ChatRunnerMessage>
+): Effect.fn.Return<ReadonlyArray<RuntimeSection>> {
+  const names = [
+    ...new Set(skillMentions(latestHumanText(messages) ?? "").map((mention) => mention.name))
+  ]
+  const prepared = yield* Effect.forEach(names, (name) =>
+    loadSkillInstructions({ skills, name }).pipe(
+      Effect.map(({ loaded, block }) => ({
+        kind: RUNTIME_SECTION.text,
+        key: `Requested Skill /${loaded.name}`,
+        text: renderPromptSection(
+          `Requested Skill /${loaded.name}`,
+          [
+            `Loaded from ${block.metadata.source}. These instructions are already available; do not call skill again to follow them. Apply them according to the user's request.`,
+            block.content
+          ].join("\n\n")
+        ),
+        lifetime: SECTION_LIFETIME.turn
+      })),
+      Effect.catchTag("SkillError", () => Effect.succeed(undefined))
+    )
+  )
+  return prepared.filter((skill) => skill !== undefined)
+})
+
+const askedLine = (
+  question: StoredRunQuestion,
+  since: number,
+  includeOpen: boolean
+): ReadonlyArray<string> => {
+  const prompt = `"${clipLine(question.content.prompt, 200)}"`
+  if (question.status === RUN_QUESTION_STATUS.open)
+    return includeOpen && Date.parse(question.created_at) >= since
+      ? [`- ${prompt}: open since ${question.created_at.slice(0, 10)}.`]
+      : []
+  const resolution = question.resolution
+  if (resolution === null || Date.parse(resolution.resolved_at) < since) return []
+  const said = storedAnswerSaid(question.content.choices, resolution.answer)
+  return said === undefined
+    ? []
+    : [
+        `- ${prompt}: answered ${resolution.resolved_at.slice(0, 10)}: ${clipLine(answerWords(said), 300)}`
+      ]
+}
+
+const spaceAsksContext = Effect.fn("Context.spaceAsks")(
+  function* (
+    spaceId: string | undefined,
+    work: Pick<WorkStore["Service"], "questions">,
+    includeOpen: boolean
+  ) {
+    if (spaceId === undefined) return undefined
+    const since = DateTime.toEpochMillis(yield* DateTime.now) - ASKED_WITHIN_MS
+    const { questions } = yield* work.questions({
+      filter: { kind: RUN_QUESTION_FILTER.space, space_id: spaceId },
+      state: RUN_QUESTION_STATE.all,
+      page: { kind: RUN_PAGE.first }
+    })
+    const lines = questions
+      .filter((question) => question.permission_offer === null && question.focus_choice === null)
+      .flatMap((question) => askedLine(question, since, includeOpen))
+      .slice(0, ASKS_SHOWN)
+    return lines.length === 0
+      ? undefined
+      : renderPromptSection("Asked on this Space", [ASKED_RULE, ...lines].join("\n"))
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Space asks context unavailable", cause).pipe(Effect.as(undefined))
+  )
+)
+
+const pathWords = (path: Path): string => {
+  switch (path.kind) {
+    case PATH.tool:
+      return `use ${path.name}`
+    case PATH.askUser:
+      return "ask the user"
+    case PATH.report:
+      return "say it in your report"
+  }
+}
+
+const renderAuthority = (authority: RunAuthority): string | undefined => {
+  const actor = authority.actor
+  const otherwise = ` For anything else, ${refusalPath(actor).map(pathWords).join(", or ")}.`
+  switch (actor.kind) {
+    case ACTOR.person:
+      return undefined
+    case ACTOR.automation:
+      return `You are an Automation run. You may change this Automation, Work on its own Space and its Memory, and create a Task on another Space.${otherwise}`
+    case ACTOR.taskWorker:
+      return `You are working one Task. You may record its run fields and outcome, and create Tasks on other Spaces.${otherwise}`
+    case ACTOR.agent:
+      return `You are a ${actor.mode} agent started by ${actor.root === ACTOR.person ? "the user's chat" : "a job"}. You stay within what it may do, narrowed to your mode.${otherwise}`
+    case ACTOR.unrecorded:
+      return `This run's authority was not recorded: you may read and record what you found, nothing more.${otherwise}`
+  }
+}
+
+const permissionsLine = (live: LiveRead, person: boolean): string => {
+  const mode = `Approval mode: ${APPROVAL_MODE_LABEL[live.mode]}.`
+  if (!person) return mode
+  const own = live.rules.own
+  const global = live.rules.rules.filter(
+    (rule) => rule.list.kind === PERMISSION_RULE_LIST.global
+  ).length
+  const lists =
+    own === undefined
+      ? `${global} everywhere`
+      : `${live.rules.rules.length - global} ${own.kind === PERMISSION_RULE_LIST.space ? "in this Space" : "for Arden's own jobs"} and ${global} everywhere`
+  return `${mode} Permission rules: ${lists}. Read them with permissions_read before you say what the mode or a rule covers.`
+}
+
+const effectiveAccessContext = async (
+  services: TurnContextServices,
+  context: {
+    readonly sessionId: string
+    readonly runId: string
+    readonly signal: AbortSignal
+    readonly authority: RunAuthority
+  }
+): Promise<string> => {
+  const fileLink = (path: string): string => `[Local folder](${pathToFileURL(path).href})`
+  const permissions = await Effect.runPromise(
+    services.permissions.live({ runId: context.runId, authority: context.authority }).pipe(
+      Effect.map((live) => permissionsLine(live, context.authority.actor.kind === ACTOR.person)),
+      Effect.orElseSucceed(
+        () => "The approval mode and rules could not be read. Do not say what they cover."
+      )
+    )
+  )
+  const folders = await sessionPathPolicy(services, context).then(
+    (policy) => {
+      if (policy.sandbox === LOCAL_SANDBOX.codeAgent) {
+        if (policy.writeRoot === null || policy.cwd === null)
+          throw new Error("Code-agent folder is missing")
+        return `Code-agent writes stay inside ${fileLink(policy.writeRoot)}. File tools and commands read the whole machine except secret folders; commands have no network until approved. It works in ${fileLink(policy.cwd)}.`
+      }
+      return "Commands start in the home folder; use absolute or ~ paths. Reads work anywhere; writes follow the rules, then the approval mode. Folders Arden may change without asking are rules (permissions_read). Do not ask the user for a folder first: a write elsewhere asks on its card, which can keep its folder as a rule for this Space."
+    },
+    (cause: unknown) =>
+      cause instanceof ToolExecutionError
+        ? `Local folder unavailable: ${cause.message}`
+        : "Local folder authority could not be inspected. Do not guess a working directory."
+  )
+  const memory = await writeIdentity(services.runs, context)
+    .then(async ({ authority }) => {
+      if (authority._tag === GLOBAL_WIKI_LOCATION_AUTHORITY._tag) {
+        return "Memory location authority is global; available tools, approvals and Memory directory rules still apply."
+      }
+      const boundary = await Effect.runPromise(
+        Effect.gen(function* () {
+          const snapshot = yield* services.wiki.snapshot()
+          return yield* resolveWikiWriteBoundary(services.spaces, authority, snapshot, "update")
+        }),
+        { signal: context.signal }
+      )
+      if (boundary === undefined) throw new Error("Space Memory boundary was not resolved")
+      const href = boundary.pagePath.split("/").map(encodeURIComponent).join("/")
+      return `Memory writes belong to [Space Memory](arden:memory/${href}) and its owned namespace only. A README owns its directory; a leaf page owns itself and the matching directory. Other Memory can be read when the tool permits it.`
+    })
+    .catch((cause: unknown) =>
+      cause instanceof ToolExecutionError || cause instanceof Error
+        ? `Memory write boundary unavailable: ${cause.message} Repair the attached Memory in this Space; do not write elsewhere to bypass it.`
+        : "Memory write boundary could not be inspected. Do not assume write access."
+    )
+  return renderPromptSection(
+    "Effective prerequisites",
+    PROMPTS.effectiveAccess({ folders, memory, permissions })
+  )
 }

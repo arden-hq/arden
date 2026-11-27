@@ -26,18 +26,10 @@ export class DownloadError extends Schema.TaggedError<DownloadError>()("Download
   cause: Schema.optionalKey(Schema.Defect())
 }) {}
 
-const DOWNLOAD_RECEIVED = { done: "done", http: "http" } as const
-
-type Received =
-  | { readonly kind: typeof DOWNLOAD_RECEIVED.done; readonly bytes: number; readonly hash: Hash }
-  | { readonly kind: typeof DOWNLOAD_RECEIVED.http; readonly status: number }
-
-type Fetch = (input: string, init: RequestInit) => Promise<Response>
-
 interface FileDownloadOptions {
   readonly file: DownloadFile
   readonly destination: string
-  readonly fetch: Fetch
+  readonly fetch: (input: string, init: RequestInit) => Promise<Response>
   readonly onBytes: (receivedBytes: number) => void
 }
 
@@ -61,11 +53,6 @@ const sizeOf = async (file: string): Promise<number | undefined> => {
 
 const hashInto = async (hash: Hash, file: string) => {
   for await (const chunk of createReadStream(file)) hash.update(chunk)
-}
-
-const contentRangeStart = (response: Response): number | undefined => {
-  const match = /^bytes (\d+)-/u.exec(response.headers.get("content-range") ?? "")
-  return match?.[1] === undefined ? undefined : Number(match[1])
 }
 
 const appendBody = async (
@@ -110,20 +97,26 @@ export const downloadFile = Effect.fn("Downloads.file")(function* (options: File
   })
 
   const received = yield* Effect.tryPromise({
-    try: async (signal): Promise<Received> => {
+    try: async (
+      signal
+    ): Promise<
+      | { readonly kind: "done"; readonly bytes: number; readonly hash: Hash }
+      | { readonly kind: "http"; readonly status: number }
+    > => {
       const onDisk = (await sizeOf(partial)) ?? 0
       const kept = onDisk <= file.bytes ? onDisk : 0
       const hash = createHash("sha256")
       if (kept > 0) await hashInto(hash, partial)
-      if (kept === file.bytes) return { kind: DOWNLOAD_RECEIVED.done, bytes: kept, hash }
+      if (kept === file.bytes) return { kind: "done", bytes: kept, hash }
       const response = await options.fetch(file.url, {
         redirect: "follow",
         signal,
         ...(kept > 0 ? { headers: { range: `bytes=${kept}-` } } : {})
       })
-      if (response.status === 206 && contentRangeStart(response) === kept) {
+      const rangeStart = /^bytes (\d+)-/u.exec(response.headers.get("content-range") ?? "")?.[1]
+      if (response.status === 206 && rangeStart !== undefined && Number(rangeStart) === kept) {
         return {
-          kind: DOWNLOAD_RECEIVED.done,
+          kind: "done",
           bytes: await appendBody(options, partial, response, kept, hash),
           hash
         }
@@ -131,28 +124,26 @@ export const downloadFile = Effect.fn("Downloads.file")(function* (options: File
       if (response.status === 200) {
         const fresh = createHash("sha256")
         return {
-          kind: DOWNLOAD_RECEIVED.done,
+          kind: "done",
           bytes: await appendBody(options, partial, response, 0, fresh),
           hash: fresh
         }
       }
       await response.body?.cancel()
-      return { kind: DOWNLOAD_RECEIVED.http, status: response.status }
+      return { kind: "http", status: response.status }
     },
     catch: (cause) =>
       fail("incomplete", file, "The download stopped before the file was complete", cause)
   })
 
-  if (received.kind === DOWNLOAD_RECEIVED.http) {
+  if (received.kind === "http")
     return yield* fail("http", file, `The server answered HTTP ${received.status}`)
-  }
   if (received.bytes > file.bytes) {
     yield* Effect.promise(() => rm(partial, { force: true }))
     return yield* fail("size", file, `The server sent more than ${file.bytes} bytes`)
   }
-  if (received.bytes < file.bytes) {
+  if (received.bytes < file.bytes)
     return yield* fail("incomplete", file, `Received ${received.bytes} of ${file.bytes} bytes`)
-  }
   if (received.hash.digest("hex") !== file.sha256) {
     yield* Effect.promise(() => rm(partial, { force: true }))
     return yield* fail("hash", file, "The file failed SHA-256 verification")

@@ -2,25 +2,19 @@ import {
   LOCAL_MODEL_INSTALL_REASON,
   LOCAL_MODEL_INSTALL_STATE,
   LOCAL_MODEL_KIND,
-  type LocalModelInstallReason
+  type LocalModelInfo,
+  type LocalModelInstall,
+  type LocalModelInstallReason,
+  type LocalModelsStatus
 } from "@arden-hq/protocol/local-models"
-import { DOWNLOAD_REASON } from "../lib/download.js"
 import { embeddingSearchUsesModel, isEmbeddingSearchStopped } from "@arden-hq/protocol/embeddings"
-import type {
-  LocalModelInfo,
-  LocalModelInstall,
-  LocalModelsStatus
-} from "@arden-hq/protocol/local-models"
 import { Context, Effect, FiberMap, Layer, Schema } from "effect"
-import { mkdir, readFile, statfs, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises"
 import path from "node:path"
-
-import { LOCAL_MODEL_CATALOG } from "./catalog.js"
-import { bytesOnDisk, installedState, installModel, removeModel } from "./download.js"
-import { LlamaServer } from "./llama-server.js"
-import type { ModelManifest } from "./manifest.js"
-import type { PresetModel } from "./models-preset.js"
 import { WikiEmbeddingIndex } from "../embedding/wiki-index.js"
+import { DOWNLOAD_REASON, DownloadError, downloadFile } from "../lib/download.js"
+import { LOCAL_MODEL_CATALOG, type ModelManifest } from "./catalog.js"
+import { LlamaServer, type PresetModel } from "./llama-server.js"
 
 export class LocalModelNotFound extends Schema.TaggedError<LocalModelNotFound>()(
   "LocalModelNotFound",
@@ -49,7 +43,7 @@ export class LocalModels extends Context.Service<
 >()("@arden-hq/server/local-models/LocalModels") {}
 
 const DISK_HEADROOM_BYTES = 1024 * 1024 * 1024
-const RESUME_DELAY = "10 seconds"
+const INSTALLED_MARKER = "installed.json"
 
 type Live =
   | { readonly state: "downloading"; readonly receivedBytes: number; readonly totalBytes: number }
@@ -59,32 +53,108 @@ const totalBytesOf = (manifest: ModelManifest) =>
   manifest.files.reduce((sum, file) => sum + file.bytes, 0)
 
 const ResumeSchema = Schema.fromJsonString(Schema.Struct({ resume: Schema.Array(Schema.String) }))
+const InstalledMarkerSchema = Schema.fromJsonString(
+  Schema.Struct({ id: Schema.String, files: Schema.Array(Schema.String) })
+)
 
-const DISK_FULL = { noSpace: "ENOSPC" } as const
+const sizeOf = async (file: string): Promise<number | undefined> => {
+  const details = await stat(file).catch(() => undefined)
+  return details?.isFile() === true ? details.size : undefined
+}
 
-type DiskFullCode = (typeof DISK_FULL)[keyof typeof DISK_FULL]
-const isDiskFull = (code: unknown): code is DiskFullCode => code === DISK_FULL.noSpace
+const bytesOnDisk = Effect.fn("LocalModels.bytesOnDisk")(function* (
+  manifest: ModelManifest,
+  root: string
+) {
+  const directory = path.join(root, manifest.id)
+  const sizes = yield* Effect.promise(() =>
+    Promise.all(
+      manifest.files.map(async (file) => {
+        const destination = path.join(directory, file.path)
+        const done = await sizeOf(destination)
+        if (done === file.bytes) return done
+        return Math.min((await sizeOf(`${destination}.partial`)) ?? 0, file.bytes)
+      })
+    )
+  )
+  return sizes.reduce((sum, size) => sum + size, 0)
+})
+
+const installedState = Effect.fn("LocalModels.installedState")(function* (
+  manifest: ModelManifest,
+  root: string
+) {
+  const directory = path.join(root, manifest.id)
+  const marker = yield* Effect.promise(() =>
+    readFile(path.join(directory, INSTALLED_MARKER), "utf8").catch(() => undefined)
+  )
+  const decoded =
+    marker === undefined
+      ? undefined
+      : yield* Schema.decodeUnknownEffect(InstalledMarkerSchema)(marker).pipe(
+          Effect.orElseSucceed(() => undefined)
+        )
+  const expected = manifest.files.map((file) => file.sha256)
+  if (
+    decoded?.id === manifest.id &&
+    decoded.files.length === expected.length &&
+    decoded.files.every((sha, index) => sha === expected[index])
+  )
+    return "installed" as const
+  const exists = yield* Effect.promise(() =>
+    stat(directory).then(
+      () => true,
+      () => false
+    )
+  )
+  return exists ? ("partial" as const) : ("absent" as const)
+})
+
+const installModel = Effect.fn("LocalModels.installModel")(function* (
+  manifest: ModelManifest,
+  root: string,
+  onProgress: (receivedBytes: number) => void
+) {
+  const directory = path.join(root, manifest.id)
+  let finishedBytes = 0
+  for (const file of manifest.files) {
+    yield* downloadFile({
+      file,
+      destination: path.join(directory, file.path),
+      fetch: globalThis.fetch,
+      onBytes: (receivedBytes) => onProgress(finishedBytes + receivedBytes)
+    })
+    finishedBytes += file.bytes
+  }
+  yield* Effect.tryPromise({
+    try: () =>
+      writeFile(
+        path.join(directory, INSTALLED_MARKER),
+        JSON.stringify({ id: manifest.id, files: manifest.files.map((file) => file.sha256) })
+      ),
+    catch: (cause) =>
+      new DownloadError({
+        reason: "io",
+        path: INSTALLED_MARKER,
+        message: "Could not record the installed model",
+        cause
+      })
+  })
+})
 
 const isNoSpace = (error: unknown): boolean => {
   let current: unknown = error
   for (let depth = 0; depth < 8 && typeof current === "object" && current !== null; depth += 1) {
-    if ("code" in current && isDiskFull(current.code)) return true
+    if ("code" in current && current.code === "ENOSPC") return true
     current = "cause" in current ? current.cause : undefined
   }
   return false
 }
 
 const failureReason = (reason: string): LocalModelInstallReason => {
-  switch (reason) {
-    case DOWNLOAD_REASON.http:
-    case DOWNLOAD_REASON.incomplete:
-      return "network"
-    case DOWNLOAD_REASON.hash:
-    case DOWNLOAD_REASON.size:
-      return "hash"
-    default:
-      return "disk"
-  }
+  if (reason === DOWNLOAD_REASON.http || reason === DOWNLOAD_REASON.incomplete) return "network"
+  if (reason === DOWNLOAD_REASON.hash || reason === DOWNLOAD_REASON.size) return "hash"
+  return "disk"
 }
 
 const freeBytesAt = (directory: string) =>
@@ -134,7 +204,7 @@ export const localModelsLayer = (options: {
         )
 
       const refreshInstalled = (manifest: ModelManifest) =>
-        installedState({ manifest, root: options.root }).pipe(
+        installedState(manifest, options.root).pipe(
           Effect.tap((state) =>
             Effect.sync(() => {
               if (state === LOCAL_MODEL_INSTALL_STATE.installed) installed.add(manifest.id)
@@ -148,7 +218,7 @@ export const localModelsLayer = (options: {
         const current = live.get(manifest.id)
         if (current !== undefined) return current
         if (installed.has(manifest.id)) return { state: "installed" } as const
-        const received = yield* bytesOnDisk({ manifest, root: options.root })
+        const received = yield* bytesOnDisk(manifest, options.root)
         return received === 0
           ? ({ state: "absent" } as const)
           : ({
@@ -214,7 +284,7 @@ export const localModelsLayer = (options: {
         error: { readonly reason: string }
       ) {
         const totalBytes = totalBytesOf(manifest)
-        const receivedBytes = yield* bytesOnDisk({ manifest, root: options.root })
+        const receivedBytes = yield* bytesOnDisk(manifest, options.root)
         const noSpace = isNoSpace(error)
         if (noSpace) {
           live.set(manifest.id, {
@@ -230,9 +300,8 @@ export const localModelsLayer = (options: {
             totalBytes
           })
         }
-        if (noSpace || failureReason(error.reason) !== LOCAL_MODEL_INSTALL_REASON.network) {
+        if (noSpace || failureReason(error.reason) !== LOCAL_MODEL_INSTALL_REASON.network)
           yield* writeResume((ids) => ids.delete(manifest.id))
-        }
         yield* Effect.logWarning("A local model download failed", { id: manifest.id, error })
       })
 
@@ -240,19 +309,12 @@ export const localModelsLayer = (options: {
         const totalBytes = totalBytesOf(manifest)
         live.set(manifest.id, {
           state: "downloading",
-          receivedBytes: yield* bytesOnDisk({ manifest, root: options.root }),
+          receivedBytes: yield* bytesOnDisk(manifest, options.root),
           totalBytes
         })
-        yield* installModel({
-          manifest,
-          root: options.root,
-          onProgress: (progress) =>
-            live.set(manifest.id, {
-              state: "downloading",
-              receivedBytes: progress.receivedBytes,
-              totalBytes
-            })
-        }).pipe(
+        yield* installModel(manifest, options.root, (receivedBytes) =>
+          live.set(manifest.id, { state: "downloading", receivedBytes, totalBytes })
+        ).pipe(
           Effect.matchEffect({
             onSuccess: () => markInstalled(manifest),
             onFailure: (error) => failed(manifest, error)
@@ -263,8 +325,7 @@ export const localModelsLayer = (options: {
 
       const start = Effect.fn("LocalModels.start")(function* (manifest: ModelManifest) {
         if (installed.has(manifest.id) || (yield* FiberMap.has(downloads, manifest.id))) return
-        const neededBytes =
-          totalBytesOf(manifest) - (yield* bytesOnDisk({ manifest, root: options.root }))
+        const neededBytes = totalBytesOf(manifest) - (yield* bytesOnDisk(manifest, options.root))
         yield* Effect.promise(() => mkdir(options.root, { recursive: true }).catch(() => undefined))
         const free = yield* freeBytesAt(options.root)
         if (free !== undefined && free < neededBytes + DISK_HEADROOM_BYTES) {
@@ -285,7 +346,7 @@ export const localModelsLayer = (options: {
       })
 
       yield* Effect.forkScoped(
-        Effect.sleep(RESUME_DELAY).pipe(
+        Effect.sleep("10 seconds").pipe(
           Effect.andThen(readResume),
           Effect.flatMap((ids) =>
             Effect.forEach(
@@ -301,17 +362,19 @@ export const localModelsLayer = (options: {
       )
 
       const remove = Effect.fn("LocalModels.remove")(function* (id: string) {
-        const manifest = yield* find(id)
+        yield* find(id)
         const search = yield* embeddings.status().pipe(Effect.orElseSucceed(() => undefined))
-        const inUse = search !== undefined && embeddingSearchUsesModel(search, id)
-        if (inUse) return yield* new LocalModelInUse({ id })
+        if (search !== undefined && embeddingSearchUsesModel(search, id))
+          return yield* new LocalModelInUse({ id })
         yield* FiberMap.remove(downloads, id)
         yield* writeResume((ids) => ids.delete(id))
         live.delete(id)
         const wasInstalled = installed.delete(id)
-        yield* removeModel({ manifest, root: options.root }).pipe(
-          Effect.mapError((cause) => new LocalModelsError({ message: cause.message, cause }))
-        )
+        yield* Effect.tryPromise({
+          try: () => rm(path.join(options.root, id), { recursive: true, force: true }),
+          catch: (cause) =>
+            new LocalModelsError({ message: "Could not delete the model files", cause })
+        })
         if (wasInstalled) yield* llama.restart()
         return yield* status()
       })
@@ -344,17 +407,13 @@ export const localModelsLayer = (options: {
   )
 
 export const installedPresetModels = (root: string): Effect.Effect<ReadonlyArray<PresetModel>> =>
-  Effect.filter(LOCAL_MODEL_CATALOG, (manifest) =>
-    installedState({ manifest, root }).pipe(
-      Effect.map((state) => state === LOCAL_MODEL_INSTALL_STATE.installed)
-    )
-  ).pipe(
+  Effect.filter(LOCAL_MODEL_CATALOG, (manifest) => isInstalled(root, manifest)).pipe(
     Effect.map((manifests) =>
       manifests.map((manifest) => ({ manifest, directory: path.join(root, manifest.id) }))
     )
   )
 
 export const isInstalled = (root: string, manifest: ModelManifest): Effect.Effect<boolean> =>
-  installedState({ manifest, root }).pipe(
+  installedState(manifest, root).pipe(
     Effect.map((state) => state === LOCAL_MODEL_INSTALL_STATE.installed)
   )

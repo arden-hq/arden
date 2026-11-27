@@ -1,7 +1,7 @@
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 import { APPROVAL_MODES } from "@arden-hq/protocol/permissions"
 import { errorMessage } from "@arden-hq/std/errors"
-import { baseUrlIssue, type BaseUrlIssue, SERVER_URL_ISSUE, WEB_PROTOCOL } from "@arden-hq/std/url"
+import { baseUrlIssue, SERVER_URL_ISSUE, WEB_PROTOCOL, type BaseUrlIssue } from "@arden-hq/std/url"
 import { Schema } from "effect"
 import { readFile } from "node:fs/promises"
 import { isAbsolute } from "node:path"
@@ -25,40 +25,32 @@ export const SERVE_PROVIDER = {
   codexLogin: "codex-login"
 } as const
 
-const ProviderSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal(SERVE_PROVIDER.responses),
-    baseUrl: text,
-    apiKeyEnv: text
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(SERVE_PROVIDER.codex),
-    accessTokenEnv: text,
-    accountIdEnv: Schema.optionalKey(text)
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(SERVE_PROVIDER.chatCompletions),
-    baseUrl: text,
-    apiKeyEnv: Schema.optionalKey(text),
-    server: Schema.optionalKey(Schema.Literals(CHAT_COMPLETIONS_SERVERS))
-  }),
-  Schema.Struct({ kind: Schema.Literal(SERVE_PROVIDER.codexLogin) })
-])
-
-const McpServerSchema = Schema.Struct({
-  name: text,
-  command: text,
-  args: Schema.Array(Schema.String),
-  cwd: Schema.optionalKey(text),
-  environment: Schema.optionalKey(Schema.Record(text, text))
-})
-
 const SettingsSchema = Schema.Struct({
   dataDirectory: absolute,
   port: Schema.optionalKey(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65535))
   ),
-  provider: Schema.optionalKey(ProviderSchema),
+  provider: Schema.optionalKey(
+    Schema.Union([
+      Schema.Struct({
+        kind: Schema.Literal(SERVE_PROVIDER.responses),
+        baseUrl: text,
+        apiKeyEnv: text
+      }),
+      Schema.Struct({
+        kind: Schema.Literal(SERVE_PROVIDER.codex),
+        accessTokenEnv: text,
+        accountIdEnv: Schema.optionalKey(text)
+      }),
+      Schema.Struct({
+        kind: Schema.Literal(SERVE_PROVIDER.chatCompletions),
+        baseUrl: text,
+        apiKeyEnv: Schema.optionalKey(text),
+        server: Schema.optionalKey(Schema.Literals(CHAT_COMPLETIONS_SERVERS))
+      }),
+      Schema.Struct({ kind: Schema.Literal(SERVE_PROVIDER.codexLogin) })
+    ])
+  ),
   model: Schema.optionalKey(text),
   reasoningEffort: Schema.optionalKey(text),
   contextLimit: Schema.optionalKey(positive),
@@ -99,7 +91,17 @@ const SettingsSchema = Schema.Struct({
   memory: Schema.optionalKey(Schema.Boolean),
   automations: Schema.optionalKey(Schema.Boolean),
   keepAutomations: Schema.optionalKey(names),
-  mcpServers: Schema.optionalKey(Schema.Array(McpServerSchema)),
+  mcpServers: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: text,
+        command: text,
+        args: Schema.Array(Schema.String),
+        cwd: Schema.optionalKey(text),
+        environment: Schema.optionalKey(Schema.Record(text, text))
+      })
+    )
+  ),
   skillRoots: Schema.optionalKey(Schema.Array(absolute)),
   commandSandbox: Schema.optionalKey(Schema.Boolean),
   idleCompactionAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))
@@ -162,25 +164,28 @@ export const parseSettings = (value: unknown): Settings => {
 type BaseUrlProvider = Extract<NonNullable<Settings["provider"]>, { readonly baseUrl: string }>
 
 const checkBaseUrl = (provider: BaseUrlProvider): void => {
-  const sendsKey = provider.apiKeyEnv !== undefined
-  const issue = baseUrlIssue(provider.baseUrl, { http: sendsKey ? "loopback" : "any" })
+  const issue = baseUrlIssue(provider.baseUrl, {
+    http: provider.apiKeyEnv !== undefined ? "loopback" : "any"
+  })
   if (issue === undefined) return
-  throw new SettingsError(
-    `Invalid settings: \`provider.baseUrl\` ${issue === SERVER_URL_ISSUE.insecure ? insecureReason(provider) : BASE_URL_ISSUES[issue]}`
-  )
-}
-
-const insecureReason = (provider: BaseUrlProvider): string => {
-  const url = new URL(provider.baseUrl)
-  if (url.protocol !== WEB_PROTOCOL.http)
-    return provider.apiKeyEnv === undefined
-      ? "must use HTTPS or HTTP"
-      : "must use HTTPS or loopback HTTP"
-  const remedy =
-    provider.kind === SERVE_PROVIDER.responses
-      ? "use HTTPS; a `responses` provider always sends a key"
-      : "use HTTPS, or remove `apiKeyEnv` if the server needs no key"
-  return `would send the key in clear text to ${url.hostname}: ${remedy}`
+  let reason: string
+  if (issue !== SERVER_URL_ISSUE.insecure) reason = BASE_URL_ISSUES[issue]
+  else {
+    const url = new URL(provider.baseUrl)
+    if (url.protocol !== WEB_PROTOCOL.http)
+      reason =
+        provider.apiKeyEnv === undefined
+          ? "must use HTTPS or HTTP"
+          : "must use HTTPS or loopback HTTP"
+    else {
+      const remedy =
+        provider.kind === SERVE_PROVIDER.responses
+          ? "use HTTPS; a `responses` provider always sends a key"
+          : "use HTTPS, or remove `apiKeyEnv` if the server needs no key"
+      reason = `would send the key in clear text to ${url.hostname}: ${remedy}`
+    }
+  }
+  throw new SettingsError(`Invalid settings: \`provider.baseUrl\` ${reason}`)
 }
 
 type ModelField = "model" | "contextLimit"

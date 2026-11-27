@@ -1,8 +1,11 @@
 import { DateTime, Layer } from "effect"
 import { AutomationRules } from "../persistence/automations/model.js"
-import { eventsFromJournal, eventTriggerMatches } from "./event-producers.js"
-import { automationRunEndedEvent } from "./producers/automation-run.js"
-import { chatQuietEvent } from "./producers/chat.js"
+import {
+  automationRunEndedEvent,
+  chatQuietEvent,
+  eventsFromJournal,
+  eventTriggerMatches
+} from "./event-producers.js"
 import { connectionItemEvent } from "./producers/connection-item.js"
 import { nextScheduleRunAt, oneShotSchedule, personalAutomationTriggers } from "./schedule.js"
 import { handlerItemOwner, systemSpec } from "./system.js"

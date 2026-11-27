@@ -9,7 +9,7 @@ import {
   LOCAL_EMBEDDING_MODELS,
   LOCAL_MODEL_CATALOG
 } from "../src/local-models/catalog.js"
-import { renderModelsPreset } from "../src/local-models/models-preset.js"
+import { renderModelsPreset } from "../src/local-models/llama-server.js"
 import type { ModelCatalog } from "../src/models/catalog.js"
 import {
   StructuredCompletionError,

@@ -1,28 +1,44 @@
+import { AGENT_MODE } from "@arden-hq/protocol/chat"
+import { isTerminalRunStatus } from "@arden-hq/protocol/runs"
 import {
-  MUTATION_BLOCKER,
-  TOOL_EXECUTION_BEGIN,
-  TOOL_STORE_FAILURE
-} from "../persistence/tools/store.js"
+  failedToolResult,
+  PauseRequested,
+  ToolExecutionError,
+  type HeldToolCall,
+  type ToolResult
+} from "@arden-hq/loop"
+import { Cause, Effect, Option, Result, Semaphore } from "effect"
+import { RecordedToolPause } from "../execution/recorded-tool-pause.js"
+import type { ChatSendReceipt } from "../persistence/chat/send-contracts.js"
+import {
+  CHAT_AGENT_SPAWN_REASON,
+  ChatAgentSpawnError,
+  ChatWriteConflictError,
+  ChatWriteError,
+  ChatWriteStore,
+  type ChatWriteResume,
+  type ChatWriteSpawnAgentInput
+} from "../persistence/chat/store.js"
+import type { CommittedEventBatch, EventDraft } from "../persistence/events/model.js"
+import { ChatEventStore } from "../persistence/events/store.js"
 import { RUN_AUTHORITY_STATE } from "../persistence/sqlite/run-context.js"
 import { TOOL_STATUS } from "../persistence/sqlite/status-sets.js"
 import { CALL_PLAN } from "../persistence/sqlite/task-next-move.js"
-import type { ChatSendReceipt } from "../persistence/chat/send-contracts.js"
 import { cleanApprovalDraft } from "../persistence/tools/approval-draft.js"
-import { failedToolResult, PauseRequested, ToolExecutionError } from "@arden-hq/loop"
-import type { ToolResult } from "@arden-hq/loop"
-import { Cause, Effect, Result, Semaphore } from "effect"
-import { ChatEventStore } from "../persistence/events/store.js"
-import { toolRefusal } from "../tools/tool-failure.js"
-import type { CommittedEventBatch, EventDraft } from "../persistence/events/model.js"
-import { ChatWriteStore, type ChatWriteResume } from "../persistence/chat/store.js"
 import {
+  MUTATION_BLOCKER,
+  TOOL_EXECUTION_BEGIN,
   TOOL_MUTATION_STALLED,
   TOOL_OUTCOME_UNCERTAIN,
   TOOL_PERSISTENCE_FAILED,
+  TOOL_STORE_FAILURE,
   ToolExecutionStore,
   ToolExecutionStoreError,
   type ToolExecutionIdentity
 } from "../persistence/tools/store.js"
+import { TASK_TOOL_CALL_PLAN, taskDirectionReview } from "../persistence/work/task-direction.js"
+import { toolFailure, toolRefusal } from "../tools/tool-failure.js"
+import type { ChatMessageFailure } from "./message-errors.js"
 import type {
   ChatRunnerSendMessageRequest,
   ChatRunnerSpawnAgentRequest,
@@ -30,13 +46,7 @@ import type {
   ChatRunnerTools,
   ServerToolRun
 } from "./runner-contract.js"
-import type { ChatMessageFailure } from "./message-errors.js"
-import type { HeldBackground } from "./held-background.js"
-import { RecordedToolPause } from "../execution/recorded-tool-pause.js"
-import { taskDirectionReview } from "../persistence/work/task-direction.js"
-import { toolOutputEvent, toolProgressEvent, toolWaitingEvent } from "./tool-events.js"
-import { spawnFailure, spawnInput, toolIdentity } from "./tool-request-mapping.js"
-import { makeMutationLanes, type MutationHalt, type MutationLane } from "./mutation-lanes.js"
+import { toolOutputEvent, toolProgressEvent, toolWaitingEvent } from "./loop-events.js"
 
 export interface ToolHost {
   readonly lifecycle: Semaphore.Semaphore
@@ -64,6 +74,18 @@ export interface ToolRun {
 
 type ToolOperation = Parameters<ChatRunnerTools["execute"]>[1]
 
+interface MutationHalt {
+  readonly reason: string
+  readonly detail?: string | undefined
+  readonly recordedToolCallId?: string
+}
+
+interface MutationLane {
+  halt: MutationHalt | undefined
+  readonly permit: Semaphore.Semaphore
+  readonly backgrounded: Set<string>
+}
+
 interface Halt extends MutationHalt {
   readonly cause?: Cause.Cause<unknown>
 }
@@ -87,6 +109,142 @@ const UNRECORDED_APPROVAL_RESULT = Object.freeze({
   retryable: false,
   data: Object.freeze({ outcome: "approval_not_recorded" })
 } satisfies ToolResult)
+
+const makeLane = (): MutationLane => ({
+  halt: undefined,
+  permit: Semaphore.makeUnsafe(1),
+  backgrounded: new Set<string>()
+})
+
+const makeMutationLanes = () => {
+  const foreground = makeLane()
+  const detachedDefault = makeLane()
+  const detachedByOrigin = new Map<string, MutationLane>()
+
+  const forRequest = (request: ChatRunnerToolRequest, detached: boolean): MutationLane => {
+    if (!detached) return foreground
+    if (request.plan?.kind !== TASK_TOOL_CALL_PLAN.call) return detachedDefault
+    let lane = detachedByOrigin.get(request.plan.toolCallId)
+    if (lane === undefined) {
+      lane = makeLane()
+      detachedByOrigin.set(request.plan.toolCallId, lane)
+    }
+    return lane
+  }
+
+  const serialize = <A, E>(
+    lane: MutationLane,
+    toolCallId: string,
+    effect: Effect.Effect<A, E>,
+    backgrounded: Promise<void> | undefined
+  ): Effect.Effect<A, E> =>
+    Effect.uninterruptibleMask((restore) =>
+      restore(lane.permit.take(1)).pipe(
+        Effect.andThen(() => {
+          let held = true
+          const release = (): void => {
+            if (!held) return
+            held = false
+            Effect.runSync(lane.permit.release(1))
+          }
+          void backgrounded?.then(
+            () => {
+              if (!held) return
+              lane.backgrounded.add(toolCallId)
+              release()
+            },
+            () => undefined
+          )
+          return restore(effect).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                lane.backgrounded.delete(toolCallId)
+                release()
+              })
+            )
+          )
+        })
+      )
+    )
+
+  return { forRequest, serialize }
+}
+
+const toolIdentity = (
+  run: { readonly runId: string; readonly sessionId: string },
+  request: ChatRunnerToolRequest
+): ToolExecutionIdentity => ({
+  runId: run.runId,
+  sessionId: run.sessionId,
+  toolCallId: request.toolCallId,
+  toolName: request.name,
+  arguments: request.args,
+  changesState: request.changesState,
+  ...(request.effect === undefined ? {} : { effect: request.effect }),
+  ...(request.source === undefined ? {} : { source: request.source })
+})
+
+const spawnInput = (
+  run: { readonly runId: string; readonly sessionId: string },
+  request: ChatRunnerSpawnAgentRequest
+): ChatWriteSpawnAgentInput => {
+  const base = {
+    parent: {
+      runId: run.runId,
+      sessionId: run.sessionId,
+      toolCallId: request.toolCallId,
+      toolName: "spawn_agent",
+      arguments: request.arguments,
+      changesState: true,
+      effect: "arden_db"
+    } satisfies ToolExecutionIdentity,
+    task: request.task,
+    ...(request.outputSchema === undefined ? {} : { outputSchema: request.outputSchema }),
+    ...(request.taskItemId === undefined ? {} : { taskItemId: request.taskItemId }),
+    ...(request.model === undefined ? {} : { model: request.model }),
+    ...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
+    ...(request.defaultModel === undefined ? {} : { defaultModel: request.defaultModel }),
+    ...(request.name === undefined ? {} : { name: request.name }),
+    ...(request.forkHistory === undefined ? {} : { forkHistory: request.forkHistory })
+  }
+  return request.mode === AGENT_MODE.code
+    ? {
+        ...base,
+        mode: "code",
+        workspace: request.workspace,
+        ...(request.requestedWorkingDirectory === undefined
+          ? {}
+          : { requestedWorkingDirectory: request.requestedWorkingDirectory })
+      }
+    : { ...base, mode: request.mode }
+}
+
+const spawnErrorPreview = (reason: ChatAgentSpawnError["reason"]): string => {
+  switch (reason) {
+    case CHAT_AGENT_SPAWN_REASON.maxDepth:
+      return "Agent depth limit reached"
+    case CHAT_AGENT_SPAWN_REASON.invalidParent:
+      return "Agent was not started"
+    case CHAT_AGENT_SPAWN_REASON.workingDirectory:
+      return "Working directory required"
+  }
+}
+
+const spawnFailure = (cause: unknown): ToolExecutionError => {
+  if (cause instanceof ChatAgentSpawnError) {
+    return new ToolExecutionError(cause.message, {
+      preview: spawnErrorPreview(cause.reason),
+      retryable: cause.retryable
+    })
+  }
+  if (cause instanceof ChatWriteError) return toolFailure(cause, "Agent was not started")
+  if (cause instanceof ChatWriteConflictError)
+    return toolRefusal(cause.message, "Agent was not started")
+  return new ToolExecutionError("The agent Session could not be started", {
+    preview: "Agent was not started",
+    retryable: true
+  })
+}
 
 export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* (
   host: ToolHost,
@@ -485,3 +643,64 @@ export const advanceEventSequence = (
 ): void => {
   run.eventSequence.value = Math.max(run.eventSequence.value ?? 0, committed.headSequence)
 }
+
+export interface HeldBackground {
+  readonly hold: (runId: string, calls: ReadonlyArray<HeldToolCall>) => void
+  readonly claim: (
+    runId: string,
+    toolCallIds: ReadonlyArray<string>
+  ) => ReadonlyMap<string, HeldToolCall>
+  readonly held: (runId: string) => ReadonlySet<string>
+  readonly stop: (runIds?: ReadonlyArray<string>) => void
+}
+
+export const makeHeldBackground = (): HeldBackground => {
+  const runs = new Map<string, Map<string, HeldToolCall>>()
+  return {
+    hold: (runId, calls) => {
+      const held = runs.get(runId) ?? new Map<string, HeldToolCall>()
+      runs.set(runId, held)
+      for (const call of calls) {
+        held.set(call.toolCallId, call)
+        void call.result.finally(() => {
+          if (held.get(call.toolCallId) === call) held.delete(call.toolCallId)
+          if (held.size === 0 && runs.get(runId) === held) runs.delete(runId)
+        })
+      }
+    },
+    claim: (runId, toolCallIds) => {
+      const held = runs.get(runId)
+      return new Map(
+        toolCallIds.flatMap((id) => {
+          const call = held?.get(id)
+          return call === undefined ? [] : [[id, call] as const]
+        })
+      )
+    },
+    held: (runId) => new Set(runs.get(runId)?.keys()),
+    stop: (runIds) => {
+      for (const runId of runIds ?? [...runs.keys()])
+        for (const call of runs.get(runId)?.values() ?? []) call.stop()
+    }
+  }
+}
+
+export const stopHeldOfEndedRuns = Effect.fn("HeldBackground.stopHeldOfEndedRuns")(function* (
+  heldBackground: HeldBackground,
+  runs: {
+    readonly get: (runId: string) => Effect.Effect<{ readonly status: string } | null, unknown>
+  },
+  runIds: ReadonlyArray<string>
+) {
+  for (const runId of runIds) {
+    if (heldBackground.held(runId).size === 0) continue
+    const run = yield* runs.get(runId).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("Could not check whether a run with held calls ended", { runId, cause })
+      ),
+      Effect.option
+    )
+    if (Option.isNone(run)) continue
+    if (run.value === null || isTerminalRunStatus(run.value.status)) heldBackground.stop([runId])
+  }
+})

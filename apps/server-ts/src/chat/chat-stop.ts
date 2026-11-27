@@ -17,13 +17,7 @@ import {
 } from "./message-errors.js"
 import { ChatMessage } from "./message.js"
 
-const CHAT_END = { archive: "archive", delete: "delete" } as const
-
-export type ChatEnd = (typeof CHAT_END)[keyof typeof CHAT_END]
-
-const RUN_WORK = { reply: "reply", agent: "agent", automation: "automation" } as const
-type RunWorkKind = (typeof RUN_WORK)[keyof typeof RUN_WORK]
-const isRunWork = (run: { readonly kind: string }, kind: RunWorkKind): boolean => run.kind === kind
+export type ChatEnd = "archive" | "delete"
 
 export const END_RESULT = { ended: "ended", not_found: "not_found", running: "running" } as const
 
@@ -109,7 +103,7 @@ export class ChatStop extends Context.Service<
         action: ChatEnd,
         mutation: MutationOperationIdentity | undefined
       ) =>
-        (action === CHAT_END.archive
+        (action === "archive"
           ? sessions.archive(sessionId, mutation)
           : sessions.permanentDelete(sessionId)
         ).pipe(Effect.map((found): ChatEndResult => ({ kind: found ? "ended" : "not_found" })))
@@ -201,9 +195,9 @@ export class ChatStop extends Context.Service<
 const STOP_ATTEMPTS = 3
 
 const countRunningWork = (work: ChatWork, commands: number): ChatRunningWork => ({
-  replies: work.runs.filter((run) => isRunWork(run, RUN_WORK.reply)).length,
-  agents: work.runs.filter((run) => isRunWork(run, RUN_WORK.agent)).length,
-  automations: work.runs.filter((run) => isRunWork(run, RUN_WORK.automation)).length,
+  replies: work.runs.filter((run) => run.kind === "reply").length,
+  agents: work.runs.filter((run) => run.kind === "agent").length,
+  automations: work.runs.filter((run) => run.kind === "automation").length,
   workflows: work.workflows.length,
   commands
 })

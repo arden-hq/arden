@@ -1,4 +1,3 @@
-import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
   SESSION_TRIAGE_ACTION,
   SESSION_TRIAGE_DECISION,
@@ -7,36 +6,35 @@ import {
   type SessionTriageDecision,
   type SessionTriageTarget
 } from "@arden-hq/protocol/sessions"
-import { SPACE_KIND } from "@arden-hq/protocol/spaces"
-import { STORE_REASON } from "../persistence/errors.js"
+import { SPACE_INSTRUCTIONS_INPUT, SPACE_KIND } from "@arden-hq/protocol/spaces"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { cutText } from "@arden-hq/std/text"
 import { DateTime, Effect, Schema } from "effect"
-
 import {
-  type StructuredCompletion,
-  StructuredCompletionError
+  StructuredCompletionError,
+  type StructuredCompletion
 } from "../models/structured-completion.js"
-import { SpaceStoreError, type SpaceStore } from "../persistence/spaces/store.js"
+import { STORE_REASON } from "../persistence/errors.js"
 import type { ActiveSessionSnapshot, SessionHeaderSnapshot } from "../persistence/sessions/model.js"
-import type { SessionQueries } from "../persistence/sessions/queries.js"
-import { type SessionStore, SessionStoreError } from "../persistence/sessions/store.js"
+import type { SessionQueries, SessionQueryFailure } from "../persistence/sessions/queries.js"
+import { SessionStoreError, type SessionStore } from "../persistence/sessions/store.js"
 import {
-  freshTriage,
   NO_TRIAGE,
   StoredTriageSchema,
   TRIAGE_OUTCOME,
+  freshTriage,
   type StoredTriage
 } from "../persistence/sessions/triage.js"
-import { type StoredMessageEnvelope, visibleMessageCount } from "../persistence/transcript/model.js"
+import { SpaceStoreError, type SpaceStore } from "../persistence/spaces/store.js"
+import {
+  isWrittenByPerson,
+  visibleMessageCount,
+  type StoredMessageEnvelope
+} from "../persistence/transcript/model.js"
+import { transcriptSearchText } from "../persistence/transcript/search-text.js"
 import { PROMPTS } from "../prompts/catalog.js"
 import type { Wiki } from "../wiki/service.js"
 import { createSpaceWithPage } from "../wiki/space-page.js"
-import { SPACE_INSTRUCTIONS_INPUT } from "@arden-hq/protocol/spaces"
-import { conversationLine, newestWithinBudget } from "./conversation.js"
-import type { SessionQueryFailure } from "../persistence/sessions/queries.js"
-
-const TRIAGE_MESSAGE_MAX_CHARS = 4_000
-const TRIAGE_TRANSCRIPT_MAX_CHARS = 24_000
-const TRIAGE_TITLE_MAX_CHARS = 200
 
 export interface SessionTriageDependencies {
   readonly completion: Pick<StructuredCompletion["Service"], "runTool">
@@ -50,17 +48,13 @@ export interface SessionTriageDependencies {
   readonly zone?: DateTime.TimeZone
 }
 
-const TRIAGE_CONFLICT = { stale: "stale", busy: "busy" } as const
-
 export class SessionTriageConflict extends Schema.TaggedError<SessionTriageConflict>()(
   "SessionTriageConflict",
-  { reason: Schema.Literals(Object.values(TRIAGE_CONFLICT)), message: Schema.String }
+  { reason: Schema.Literals(["stale", "busy"] as const), message: Schema.String }
 ) {}
 
 const staleSuggestion = (message = "This suggestion no longer applies") =>
-  new SessionTriageConflict({ reason: TRIAGE_CONFLICT.stale, message })
-
-const BUSY_MESSAGE = "Arden is still working in this Chat. File it once the work is done."
+  new SessionTriageConflict({ reason: "stale", message })
 
 export const makeSessionTriage = (
   dependencies: SessionTriageDependencies
@@ -105,7 +99,7 @@ export const makeSessionTriage = (
     const validated = yield* validatedTriageDecision(output, candidates)
     const decision =
       validated.decision === SESSION_TRIAGE_DECISION.create &&
-      nameTaken(spaces, validated.new_title)
+      spaces.some((space) => space.name.toLowerCase() === validated.new_title?.toLowerCase())
         ? { ...NO_TRIAGE, rationale: validated.rationale }
         : validated
     const checked = {
@@ -159,9 +153,8 @@ export const makeSessionTriageAction = (
         if (
           stored.outcome !== TRIAGE_OUTCOME.suggested &&
           stored.outcome !== TRIAGE_OUTCOME.dismissed
-        ) {
+        )
           return yield* staleSuggestion("Only a suggestion can be dismissed")
-        }
         yield* dependencies.store.saveTriage(sessionId, {
           ...stored,
           outcome: TRIAGE_OUTCOME.dismissed
@@ -169,15 +162,16 @@ export const makeSessionTriageAction = (
         return NO_TRIAGE
       }
       case SESSION_TRIAGE_ACTION.accept: {
-        if (stored.outcome !== TRIAGE_OUTCOME.suggested || !mainChat(session)) {
+        if (stored.outcome !== TRIAGE_OUTCOME.suggested || !mainChat(session))
           return yield* staleSuggestion()
-        }
-        if (yield* dependencies.sessions.blockingWork(sessionId)) {
-          return yield* new SessionTriageConflict({ reason: "busy", message: BUSY_MESSAGE })
-        }
+        if (yield* dependencies.sessions.blockingWork(sessionId))
+          return yield* new SessionTriageConflict({
+            reason: "busy",
+            message: "Arden is still working in this Chat. File it once the work is done."
+          })
         const filed = yield* fileChat(dependencies, sessionId, stored.decision).pipe(
           Effect.catchTag("SessionTriageConflict", (conflict) =>
-            conflict.reason === TRIAGE_CONFLICT.stale
+            conflict.reason === "stale"
               ? dependencies.store
                   .saveTriage(sessionId, { ...stored, outcome: TRIAGE_OUTCOME.dismissed })
                   .pipe(Effect.andThen(Effect.fail(conflict)))
@@ -194,21 +188,17 @@ export const makeSessionTriageAction = (
         return movedTo({ space_id: filed.space_id, title: filed.title }, stored.decision.rationale)
       }
       case SESSION_TRIAGE_ACTION.undo: {
-        if (stored.outcome !== TRIAGE_OUTCOME.filed) {
+        if (stored.outcome !== TRIAGE_OUTCOME.filed)
           return yield* staleSuggestion("Triage did not file this Chat")
-        }
         const { space_id: spaceId, created } = stored.filed
         if (created) yield* dependencies.store.releaseSpaceConversation(spaceId, sessionId)
         yield* requireMoved(yield* dependencies.store.moveToSpace(sessionId, undefined))
-        if (created) yield* retireCreatedSpace(dependencies, spaceId)
+        if (created) yield* dependencies.spaces.archive(spaceId)
         yield* dependencies.store.saveTriage(sessionId, { ...stored, outcome: "undone" })
         return NO_TRIAGE
       }
     }
   })
-
-const retireCreatedSpace = (dependencies: SessionTriageDependencies, spaceId: string) =>
-  dependencies.spaces.archive(spaceId)
 
 const fileChat = Effect.fn("SessionTriage.fileChat")(function* (
   dependencies: SessionTriageDependencies,
@@ -243,7 +233,7 @@ const fileChat = Effect.fn("SessionTriage.fileChat")(function* (
       }).pipe(
         Effect.onError(() =>
           dependencies.store.moveToSpace(sessionId, undefined).pipe(
-            Effect.andThen(retireCreatedSpace(dependencies, space.space_id)),
+            Effect.andThen(dependencies.spaces.archive(space.space_id)),
             Effect.catchCause((cause) =>
               Effect.logWarning("Could not take back a Space made for a failed filing", {
                 sessionId,
@@ -261,11 +251,6 @@ const fileChat = Effect.fn("SessionTriage.fileChat")(function* (
       return yield* staleSuggestion()
   }
 })
-
-const nameTaken = (
-  spaces: ReadonlyArray<{ readonly name: string }>,
-  title: string | null
-): boolean => spaces.some((space) => space.name.toLowerCase() === title?.toLowerCase())
 
 const requireMoved = (moved: string | undefined) =>
   moved !== undefined
@@ -315,20 +300,28 @@ const storedTriage = (
 const invalidOutput = (message: string) =>
   new StructuredCompletionError({ reason: "invalid_output", message })
 
-const triageTranscript = (messages: ReadonlyArray<StoredMessageEnvelope>): string =>
-  newestWithinBudget(
-    messages.slice(-12).flatMap((message) => conversationLine(message, TRIAGE_MESSAGE_MAX_CHARS)),
-    TRIAGE_TRANSCRIPT_MAX_CHARS
-  )
+const triageTranscript = (messages: ReadonlyArray<StoredMessageEnvelope>): string => {
+  const entries = messages.slice(-12).flatMap((message): ReadonlyArray<string> => {
+    if (message.role !== ROLE.assistant && !isWrittenByPerson(message)) return []
+    const content = transcriptSearchText(message)
+    return content === null ? [] : [`${message.role}: ${cutText(content, 4_000)}`]
+  })
+  const selected: Array<string> = []
+  let length = 0
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]
+    if (entry === undefined) continue
+    const sep = selected.length === 0 ? 0 : 2
+    if (length + sep + entry.length > 24_000) break
+    selected.unshift(entry)
+    length += sep + entry.length
+  }
+  return selected.join("\n\n")
+}
 
 const TriageOutputSchema = Schema.Struct({
   decision: Schema.Literals(["move", "create", "none"] as const),
-  target: Schema.NullOr(
-    Schema.Struct({
-      space_id: Schema.String,
-      title: Schema.String
-    })
-  ),
+  target: Schema.NullOr(Schema.Struct({ space_id: Schema.String, title: Schema.String })),
   new_title: Schema.NullOr(Schema.String),
   confident: Schema.Boolean,
   rationale: Schema.String
@@ -360,7 +353,7 @@ const validatedTriageDecision = (
         : Effect.succeed({
             decision: SESSION_TRIAGE_DECISION.create,
             target: null,
-            new_title: title.slice(0, TRIAGE_TITLE_MAX_CHARS),
+            new_title: title.slice(0, 200),
             rationale: decision.rationale
           })
     }

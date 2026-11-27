@@ -18,9 +18,8 @@ import { RelayStore, type PairedDevice } from "../src/persistence/relay/store.js
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { sqlitePersistenceLayer } from "./fixtures/temp-database.js"
 import type { Notice } from "../src/persistence/sqlite/notices.js"
-import { loadMacIdentity } from "../src/relay/identity.js"
 import { memoryVault } from "./fixtures/memory-vault.js"
-import type { Loopback, LoopbackResponse } from "../src/relay/ports.js"
+import { loadMacIdentity, type Loopback, type LoopbackResponse } from "../src/relay/ports.js"
 import { deliverPushes, pushPayload, runPushes, type PushNotice } from "../src/relay/push.js"
 
 describe("relay push", () => {

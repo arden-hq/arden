@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
-import { wikiMaintenanceHandler } from "../src/automations/handlers/wiki-maintenance.js"
+import { wikiMaintenanceHandler } from "../src/automations/handlers/system-handlers.js"
 import { automationWikiChangeSinkLayer } from "../src/automations/wiki-change-sink.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import { WikiChangeSink } from "../src/wiki/publication.js"

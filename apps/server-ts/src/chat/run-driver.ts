@@ -1,51 +1,231 @@
-import { TOOL_KIND, TOOL_PRESENTATION } from "@arden-hq/protocol/chat"
-import type { StoredRunTerminalResult } from "../persistence/runs/stored-result.js"
-import { tokenUsageEvent } from "./token-usage-event.js"
 import {
   AGENT_EVENT_TAG,
   HISTORY_CHANGE_KIND,
   StopReason,
   type AgentEvent,
-  type Result as LoopResult
+  type Result as LoopResult,
+  type ToolCall,
+  type ToolStarted
 } from "@arden-hq/loop"
-import { Cause, Effect, Schema, Stream } from "effect"
-import { ChatEventStore } from "../persistence/events/store.js"
-import { WorkStore } from "../persistence/work/store.js"
+import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import {
-  ChatWriteStore,
+  TOKEN_USAGE_SCOPE,
+  TOOL_KIND,
+  TOOL_PRESENTATION,
+  contextSize,
+  contextUsage
+} from "@arden-hq/protocol/chat"
+import { isPublicActivityTool } from "@arden-hq/protocol/views"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { Cause, Effect, Schema, Stream } from "effect"
+import {
   CHAT_WRITE_FINISH,
+  ChatWriteStore,
   MODEL_ADMISSION,
-  type ModelAdmission,
-  type ChatCheckpointAnchor
+  type ChatCheckpointAnchor,
+  type ModelAdmission
 } from "../persistence/chat/store.js"
+import { ChatEventStore } from "../persistence/events/store.js"
+import type { StoredRunTerminalResult } from "../persistence/runs/stored-result.js"
+import { WorkStore } from "../persistence/work/store.js"
+import { Diagnostics } from "../runtime/diagnostics.js"
+import {
+  advanceEventSequence,
+  makeDurableTools,
+  whileRunActive,
+  type ToolRun
+} from "./durable-tools.js"
 import {
   answerFixInHistory,
   makeLoopEventMapper,
   terminalTextAnchor,
   type ChatEventBatch
 } from "./loop-events.js"
-import { makeCheckpointGate } from "./checkpoint-gate.js"
-import { makeResultHistoryProjector } from "./result-history.js"
-import { advanceEventSequence, makeDurableTools, whileRunActive } from "./durable-tools.js"
 import { ChatMessageError, mapWriteError } from "./message-errors.js"
-import { isPublicActivityTool } from "@arden-hq/protocol/views"
-import { makeRunPurposeObserver, type RunPurposeObserver } from "./run-purpose-observer.js"
-import { Diagnostics } from "../runtime/diagnostics.js"
 import {
-  type ChatRun,
-  type RunHost,
-  type RunServices,
   accumulateRunTotals,
   appendEventBatches,
   finishWithFailure,
   historyError,
   isAgentEvent,
+  makeResultHistoryProjector,
   pausedRunFailure,
   runTotalsUsage,
   runnerError,
   toChatRunnerMessages,
-  toRunModelMessages
+  toRunModelMessages,
+  type ChatRun,
+  type RunHost,
+  type RunServices
 } from "./run-driver-support.js"
+import type { ChatRunnerContextReport, ChatRunnerMessage } from "./runner-contract.js"
+
+interface CheckpointRequest {
+  readonly messages: ReadonlyArray<ChatRunnerMessage>
+  readonly revision?: number
+  readonly context: ChatRunnerContextReport | undefined
+  readonly completionMessageId: string | undefined
+  readonly eventSequence: number | undefined
+}
+
+const sameContext = (
+  left: ChatRunnerContextReport | undefined,
+  right: ChatRunnerContextReport | undefined
+): boolean =>
+  left === right ||
+  (left !== undefined &&
+    right !== undefined &&
+    left.inputTokens === right.inputTokens &&
+    left.usage.prompt === right.usage.prompt &&
+    left.usage.completion === right.usage.completion &&
+    left.usage.cache_read === right.usage.cache_read &&
+    left.usage.cache_write === right.usage.cache_write)
+
+const sameCheckpoint = (left: CheckpointRequest, right: CheckpointRequest): boolean =>
+  left.eventSequence === right.eventSequence &&
+  left.completionMessageId === right.completionMessageId &&
+  sameContext(left.context, right.context) &&
+  (left.revision !== undefined && right.revision !== undefined
+    ? left.revision === right.revision
+    : left.messages.length === right.messages.length &&
+      left.messages.every((message, index) => message === right.messages[index]))
+
+const makeCheckpointGate = (): ((
+  request: CheckpointRequest,
+  write: () => Promise<number | undefined>
+) => Promise<void>) => {
+  let stored: { readonly request: CheckpointRequest; readonly done: Promise<void> } | undefined
+  return (request, write) => {
+    if (stored !== undefined && sameCheckpoint(stored.request, request)) return stored.done
+    const done = write().then(
+      (covered) => {
+        if (stored?.request === request)
+          stored = { request: { ...request, eventSequence: covered }, done }
+      },
+      (error: unknown) => {
+        if (stored?.request === request) stored = undefined
+        throw error
+      }
+    )
+    stored = { request, done }
+    return done
+  }
+}
+
+const tokenUsageEvent = (
+  run: { readonly runId: string; readonly sessionId: string },
+  context: ChatRunnerContextReport,
+  messageCount: number
+): ChatProjectionEvent => ({
+  type: "token_usage",
+  run_id: run.runId,
+  session_id: run.sessionId,
+  scope: TOKEN_USAGE_SCOPE.run,
+  usage: contextUsage(context.usage),
+  context: contextSize(context.inputTokens),
+  message_count: messageCount
+})
+
+type RunPurposeLaunchRequest = Omit<Parameters<RunHost["scheduleRunPurpose"]>[0], "settled">
+
+interface RunPurposeObserver {
+  readonly begin: () => void
+  readonly checkpoint: (messages: ReadonlyArray<ChatRunnerMessage>) => void
+  readonly steer: (messages: ReadonlyArray<ChatRunnerMessage>) => void
+  readonly work: (event: ToolStarted) => void
+  readonly stop: () => void
+}
+
+const makeRunPurposeObserver = ({
+  run,
+  turnId,
+  messages,
+  launch
+}: {
+  readonly run: ToolRun
+  readonly turnId: string
+  readonly messages: ReadonlyArray<ChatRunnerMessage>
+  readonly launch: (request: RunPurposeLaunchRequest, settled: () => void) => void
+}): RunPurposeObserver => {
+  let latest = messages
+  let revision = 0
+  let began = false
+  let pending: { readonly batch: ReadonlyArray<ToolCall>; readonly revision: number } | undefined
+  let active: AbortController | undefined
+  let stopped = false
+  const seen = new Set<string>()
+
+  const start = (): void => {
+    if (stopped || active !== undefined || pending === undefined) return
+    const snapshot = pending
+    pending = undefined
+    const controller = new AbortController()
+    active = controller
+    launch(
+      {
+        run: { ...run, signal: AbortSignal.any([run.signal, controller.signal]) },
+        turnId,
+        batch: snapshot.batch,
+        unchanged: () => !stopped && snapshot.revision === revision
+      },
+      () => {
+        if (active !== controller) return
+        active = undefined
+        start()
+      }
+    )
+  }
+
+  const stop = (): void => {
+    stopped = true
+    pending = undefined
+    active?.abort()
+    run.signal.removeEventListener("abort", stop)
+  }
+  if (run.signal.aborted) stop()
+  else run.signal.addEventListener("abort", stop, { once: true })
+
+  const describeTask = (): void => {
+    began = true
+    pending = { batch: [], revision }
+    start()
+  }
+
+  return {
+    begin: () => {
+      if (!began && !stopped) describeTask()
+    },
+    checkpoint: (history) => {
+      latest = history
+    },
+    steer: (accepted) => {
+      if (stopped) return
+      revision += 1
+      latest = [...latest, ...accepted]
+      active?.abort()
+      describeTask()
+    },
+    work: (event) => {
+      if (stopped || seen.has(event.tool_id)) return
+      const assistant = latest.findLast(
+        (message) =>
+          message.role === ROLE.assistant &&
+          message.tool_calls?.some((call) => call.id === event.tool_id)
+      )
+      const batch = (assistant?.role === ROLE.assistant ? assistant.tool_calls : undefined) ?? [
+        {
+          id: event.tool_id,
+          type: "function",
+          function: { name: event.name, arguments: JSON.stringify(event.args) }
+        }
+      ]
+      for (const call of batch) seen.add(call.id)
+      pending = { batch, revision }
+      start()
+    },
+    stop
+  }
+}
 
 export const runChat = Effect.fn("ChatMessage.runChat")(function* (
   host: RunHost,

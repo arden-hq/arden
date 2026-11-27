@@ -16,19 +16,14 @@ import {
 } from "../persistence/chat/store.js"
 import { ToolExecutionStore } from "../persistence/tools/store.js"
 import { TerminalSessions } from "../terminals/service.js"
-import { chatRunnerSource, type ChatRunnerOptions } from "./runner-source.js"
 import { ModelProviderService, planReadingFor } from "../models/provider.js"
 import { StructuredCompletion } from "../models/structured-completion.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SessionStore } from "../persistence/sessions/store.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
-import { makeAgentRunScheduler } from "./agent-run-scheduler.js"
-import { makePendingArrivals } from "./pending-arrivals.js"
 import { isApprovalMode } from "@arden-hq/protocol/permissions"
-import { type ToolHost } from "./durable-tools.js"
-import { makeHeldBackground, stopHeldOfEndedRuns } from "./held-background.js"
+import { makeHeldBackground, stopHeldOfEndedRuns, type ToolHost } from "./durable-tools.js"
 import { makeHelperJobs } from "./helper-jobs.js"
-import { startRunRecovery } from "./run-recovery.js"
 import { runChat } from "./run-driver.js"
 import { type TaskContinuationInput, type RunHost, type RunServices } from "./run-driver-support.js"
 import {
@@ -40,12 +35,19 @@ import {
 import { taskContinuation, receipt, type ChatSendInput } from "./message-input.js"
 import { STOP_REASON, type ChatMessageShape, type StopReason } from "./message-shape.js"
 import { ServerLifecycle } from "../runtime/lifecycle.js"
-import { makeDeliverBootArrivals } from "./message-boot.js"
-import { makeResolveTool } from "./message-resolve-tool.js"
-import { makeStartAutomation } from "./message-automation.js"
-import { makeDetachedRun } from "./message-detached-run.js"
-import { makePrepare } from "./message-prepare.js"
-import { makeCancellation } from "./message-cancellation.js"
+import {
+  chatRunnerSource,
+  makeAgentRunScheduler,
+  makeCancellation,
+  makeDeliverBootArrivals,
+  makeDetachedRun,
+  makePendingArrivals,
+  makePrepare,
+  makeResolveTool,
+  makeStartAutomation,
+  startRunRecovery,
+  type ChatRunnerOptions
+} from "./message-ops.js"
 
 const drainStatus = (reason: StopReason): string =>
   reason === STOP_REASON.quit

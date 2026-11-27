@@ -1,7 +1,7 @@
 import type { ToolEntry, Toolset } from "@arden-hq/loop"
 import { expect, it } from "vitest"
-import { memoryCaptureHandler } from "../src/automations/handlers/memory-capture.js"
-import { wikiMaintenanceHandler } from "../src/automations/handlers/wiki-maintenance.js"
+import { memoryCaptureHandler } from "../src/automations/handlers/system-handlers.js"
+import { wikiMaintenanceHandler } from "../src/automations/handlers/system-handlers.js"
 
 const NAMES = ["wiki_read_page", "session_read", "session_search_transcripts", "wiki_merge_page"]
 const base = (): Toolset => ({

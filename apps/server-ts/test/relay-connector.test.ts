@@ -34,8 +34,12 @@ import { WebSocketServer, type WebSocket } from "ws"
 import type { SseFrame } from "@arden-hq/protocol"
 import type { PairedDevice } from "../src/persistence/relay/store.js"
 import { RelayConnector } from "../src/relay/connector.js"
-import { loadMacIdentity } from "../src/relay/identity.js"
-import type { CommandLog, DeviceRegistry, Loopback } from "../src/relay/ports.js"
+import {
+  loadMacIdentity,
+  type CommandLog,
+  type DeviceRegistry,
+  type Loopback
+} from "../src/relay/ports.js"
 import { memoryVault } from "./fixtures/memory-vault.js"
 
 const waitFor = async <T>(read: () => T | undefined, what: string): Promise<T> => {

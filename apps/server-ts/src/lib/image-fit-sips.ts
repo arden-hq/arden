@@ -5,19 +5,9 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
-
 import { fitDimensions, type ImageSize } from "./prompt-image.js"
 
-const SIPS_IMAGE_FORMAT = {
-  png: "png",
-  jpeg: "jpeg",
-  gif: "gif",
-  webp: "webp",
-  heic: "heic"
-} as const
-export type SipsImageFormat = (typeof SIPS_IMAGE_FORMAT)[keyof typeof SIPS_IMAGE_FORMAT]
-
-const SIPS_SOURCE = { file: "file", bytes: "bytes" } as const
+export type SipsImageFormat = "png" | "jpeg" | "gif" | "webp" | "heic"
 
 export interface SipsFittedImage {
   readonly mediaType: "image/png" | "image/jpeg"
@@ -28,22 +18,10 @@ export interface SipsFittedImage {
 
 const run = promisify(execFile)
 
-const sourceSize = async (
-  file: string,
-  signal: AbortSignal | undefined
-): Promise<ImageSize | undefined> => {
-  const { stdout } = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", file], {
-    signal
-  })
-  const width = Number(/pixelWidth:\s*(\d+)/.exec(stdout)?.[1])
-  const height = Number(/pixelHeight:\s*(\d+)/.exec(stdout)?.[1])
-  return width > 0 && height > 0 ? { width, height } : undefined
-}
-
 export const fitImageWithSips = async (input: {
   readonly source:
-    | { readonly kind: typeof SIPS_SOURCE.file; readonly file: string }
-    | { readonly kind: typeof SIPS_SOURCE.bytes; readonly bytes: Uint8Array }
+    | { readonly kind: "file"; readonly file: string }
+    | { readonly kind: "bytes"; readonly bytes: Uint8Array }
   readonly format: SipsImageFormat
   readonly limits: Pick<ImageInputLimits, "patchSize" | "fitSide" | "fitPatches"> | undefined
   readonly signal?: AbortSignal | undefined
@@ -51,23 +29,27 @@ export const fitImageWithSips = async (input: {
   if (process.platform !== PLATFORM.darwin) return undefined
   const directory = await mkdtemp(path.join(tmpdir(), "arden-fit-image-"))
   const file =
-    input.source.kind === SIPS_SOURCE.file
+    input.source.kind === "file"
       ? input.source.file
       : path.join(directory, `source.${input.format}`)
-  const photo = input.format === SIPS_IMAGE_FORMAT.jpeg || input.format === SIPS_IMAGE_FORMAT.heic
+  const photo = input.format === "jpeg" || input.format === "heic"
   const output = path.join(directory, photo ? "image.jpg" : "image.png")
   try {
-    if (input.source.kind === SIPS_SOURCE.bytes) await writeFile(file, input.source.bytes)
-    const source = await sourceSize(file, input.signal)
-    if (source === undefined) return undefined
-    const limits = input.limits
+    if (input.source.kind === "bytes") await writeFile(file, input.source.bytes)
+    const { stdout } = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", file], {
+      signal: input.signal
+    })
+    const width = Number(/pixelWidth:\s*(\d+)/.exec(stdout)?.[1])
+    const height = Number(/pixelHeight:\s*(\d+)/.exec(stdout)?.[1])
+    if (!(width > 0 && height > 0)) return undefined
+    const source: ImageSize = { width, height }
     const size =
-      limits === undefined
+      input.limits === undefined
         ? source
         : fitDimensions(
             source,
-            { maxSide: limits.fitSide, maxPatches: limits.fitPatches },
-            limits.patchSize
+            { maxSide: input.limits.fitSide, maxPatches: input.limits.fitPatches },
+            input.limits.patchSize
           )
     await run(
       "sips",
