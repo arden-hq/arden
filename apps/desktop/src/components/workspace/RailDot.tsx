@@ -1,6 +1,7 @@
 import { StatusMark } from "@/components/ui/StatusMark";
 import type { StatusTone } from "@/lib/theme/statusTone";
-import { type RailLane } from "@/components/workspace/railLane";
+
+type RailLane = "dot" | "glyph";
 
 export type RailStatus = "calm" | "working" | "unread" | "ask" | "blocked";
 

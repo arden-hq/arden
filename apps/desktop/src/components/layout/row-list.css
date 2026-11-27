@@ -7,6 +7,9 @@
   inherits: false;
 }
 :root {
+  --list-row-height: initial;
+  --list-row-pad-block: initial;
+  --toolbar-gap: var(--space-2);
   --row-gap-tight: var(--space-1-5);
   --row-gap-regular: var(--space-2);
   --row-gap-wide: var(--space-2-5);
@@ -33,7 +36,6 @@
   --row-column-gap: var(--row-gap);
   --row-lead-size: var(--row-lead-glyph);
   --row-cell-width: auto;
-  --row-end-width: auto;
   --row-body-gap: var(--space-0-5);
   --row-detail-size: var(--text-metadata);
   --row-title-tracking: normal;
@@ -53,7 +55,8 @@
     calc(var(--row-pad-inline) - var(--row-lead-hang) - var(--row-field-border, 0px));
   border: 0;
   color: var(--row-ink, var(--ink-soft));
-  background: var(--row-rest-bg, none);
+  --row-rest-bg: none;
+  background: var(--row-rest-bg);
   font-size: var(--row-font-size, var(--text-label));
   line-height: var(--leading-body);
   text-align: start;
@@ -199,20 +202,6 @@
 }
 .list-row:has(> .list-row__shortcut:last-child) {
   padding-inline-end: calc((var(--row-height) - var(--row-shortcut-size)) / 2);
-}
-.list-row__end {
-  width: var(--row-end-width);
-  margin-inline-start: var(--row-end-start, auto);
-}
-
-.list-row__swap {
-  display: inline-grid;
-  min-width: 1.375rem;
-  align-items: center;
-  justify-items: end;
-}
-.list-row__swap > * {
-  grid-area: 1 / 1;
 }
 
 :where(.row-list) {

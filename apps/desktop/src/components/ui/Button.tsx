@@ -58,6 +58,68 @@ type ButtonPropsTextRole = "metadata" | "inline" | "add" | "toolbar" | "link" | 
 
 const BUTTON_ICON_PX = ICON.MD;
 
+const ICON_SIZE_CLASS: Record<ButtonSize, string> = {
+  "2xs": "[--icon-button-size:var(--control-size-2xs)]",
+  xs: "[--icon-button-size:var(--control-size-xs)]",
+  sm: "[--icon-button-size:var(--control-size-sm)]",
+  md: "[--icon-button-size:var(--control-size-md)]",
+  lg: "[--icon-button-size:var(--control-size-lg)]"
+};
+
+const ICON_FOOTPRINT_CLASS: Record<ButtonPropsIconFootprint, string> = {
+  inline:
+    "[--icon-size:var(--control-lane-inline-glyph)] [--icon-button-size:var(--control-lane-inline-width)] w-[var(--control-lane-inline-width)] h-[var(--control-lane-inline-height)] rounded-tag",
+  row: "[--icon-size:var(--control-lane-row-glyph)] [--icon-button-size:var(--control-lane-row-width)] w-[var(--control-lane-row-width)] h-[var(--control-lane-row-height)] rounded-tag",
+  padded:
+    "[--icon-button-size:calc(var(--icon-size)+var(--button-pad-inline-sm)*2)] w-[calc(var(--icon-size)+var(--button-pad-inline-sm)*2)] h-[var(--control-size-sm)]"
+};
+
+const ICON_TONE_CLASS: Record<IconTone, string> = {
+  muted:
+    "text-muted hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--state-hover-bg)]",
+  faint:
+    "text-muted hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--state-hover-bg)]",
+  primary:
+    "text-[var(--paper)] bg-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-[var(--paper)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:opacity-90 hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-ink",
+  secondary:
+    "text-ink bg-[var(--control-bg)] shadow-[var(--control-shadow)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--control-hover-bg)]"
+};
+
+const BUTTON_SIZE_CLASS: Record<ButtonSize, string> = {
+  "2xs":
+    "px-2 [--hang-start:var(--space-2)] [--hang-end:var(--space-2)] min-h-[var(--control-size-2xs)]",
+  xs: "px-2 [--hang-start:var(--space-2)] [--hang-end:var(--space-2)] min-h-[var(--control-size-xs)]",
+  sm: "px-[var(--button-pad-inline-sm)] [--hang-start:var(--button-pad-inline-sm)] [--hang-end:var(--button-pad-inline-sm)] min-h-[var(--control-size-sm)]",
+  md: "px-[0.8125rem] [--hang-start:0.8125rem] [--hang-end:0.8125rem] min-h-[var(--control-size-md)]",
+  lg: "px-[0.8125rem] [--hang-start:0.8125rem] [--hang-end:0.8125rem] min-h-[var(--control-size-lg)]"
+};
+
+const BUTTON_VARIANT_CLASS: Record<Exclude<ButtonVariant, "bare">, string> = {
+  secondary:
+    "text-ink bg-[var(--control-bg)] shadow-[var(--control-shadow)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--control-hover-bg)]",
+  primary:
+    "text-[var(--on-action)] bg-[var(--action)] shadow-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:opacity-90 hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--action)]",
+  ghost:
+    "[--hang-ink:1] text-muted bg-transparent shadow-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--state-hover-bg)]",
+  quiet:
+    "text-ink-soft bg-[var(--well)] shadow-[inset_0_0_0_var(--border-width)_var(--control-line)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--control-hover-bg)]",
+  outline:
+    "[--r-control:var(--r-pill)] px-2.5 [--hang-start:var(--space-2-5)] [--hang-end:var(--space-2-5)] text-ink bg-[var(--paper)] shadow-[inset_0_0_0_var(--border-width)_var(--line-strong)] text-[length:var(--text-metadata)] font-medium hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[color-mix(in_oklab,var(--ink)_6%,var(--paper))]",
+  danger:
+    "[--hang-ink:1] text-bad bg-transparent shadow-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--danger-bg)]"
+};
+
+const BUTTON_TEXT_ROLE_CLASS: Record<ButtonPropsTextRole, string> = {
+  metadata:
+    "px-[var(--button-pad-inline-metadata)] [--hang-start:var(--button-pad-inline-metadata)] [--hang-end:var(--button-pad-inline-metadata)] [--hang-ink:1] min-h-0 text-muted bg-transparent shadow-none [font:inherit] text-[length:var(--text-metadata)] font-normal cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-transparent hover:not-aria-[disabled=true]:not-aria-[busy=true]:shadow-none active:transform-none",
+  inline:
+    "px-[var(--button-pad-inline-metadata)] [--hang-start:var(--button-pad-inline-metadata)] [--hang-end:var(--button-pad-inline-metadata)] [--hang-ink:1] min-h-0 text-muted bg-transparent shadow-none [font:var(--weight-medium)_var(--text-label)/1.2_var(--sans)] cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-transparent hover:not-aria-[disabled=true]:not-aria-[busy=true]:shadow-none active:transform-none",
+  add: "",
+  toolbar: "",
+  link: "px-0 [--hang-start:0px] [--hang-end:0px] min-h-0 border-0 text-muted bg-none shadow-none [font:var(--type-label)] underline decoration-line-strong underline-offset-[3px] cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:shadow-none",
+  name: "px-0 [--hang-start:0px] [--hang-end:0px] min-h-0 min-w-0 overflow-hidden border-0 text-inherit bg-none shadow-none [font:inherit] text-left text-ellipsis whitespace-nowrap cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-inherit hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:underline hover:not-aria-[disabled=true]:not-aria-[busy=true]:underline-offset-[3px]"
+};
+
 function buttonIcon(icon: ButtonIcon | undefined): ReactNode {
   if (icon === undefined) return null;
   return typeof icon === "function" ? (
@@ -122,7 +184,7 @@ export function Button({
   const pressed = active || undefined;
   const content =
     textRole === "toolbar" ? (
-      <span className="arden-button__toolbar-label">{children}</span>
+      <span className="arden-button__toolbar-label @max-[46rem]:hidden">{children}</span>
     ) : (
       children
     );
@@ -157,15 +219,28 @@ export function Button({
       aria-busy={busy || undefined}
       aria-disabled={unavailable || undefined}
       aria-keyshortcuts={ariaShortcut(shortcut)}
+      data-icon-button=""
       data-active={active ? "true" : undefined}
       data-size={size}
       data-tone={iconTone}
       data-shape={shape}
       data-icon-footprint={iconFootprint}
-      data-hit={iconFootprint === "inline" || iconFootprint === "row" ? "24" : undefined}
+      data-hit={
+        iconFootprint === "inline" || iconFootprint === "row" || size === "2xs" ? "24" : undefined
+      }
       data-danger={danger ? "true" : undefined}
       data-push={push || undefined}
-      className={clsx("arden-icon-button", className)}
+      className={clsx(
+        "arden-icon-button [--hang-start:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] [--hang-end:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] relative grid place-items-center flex-none p-0 rounded-[var(--end-control-radius,var(--r-icon))] transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [&>svg]:size-[var(--icon-size)] [&>.t-icon-swap]:size-[var(--icon-size)] [&_.t-icon]:size-[var(--icon-size)] [&_.t-icon>svg]:size-[var(--icon-size)] [&_.t-icon]:items-center [&_.t-icon]:justify-center [.line\_\_end_&]:shrink-0 [.rail-actions>&]:bg-[var(--state-hover-bg)] [.rail-actions>&]:text-muted [.rail-actions>&:hover]:bg-[var(--state-selected-bg)] [.rail-actions>&:hover]:text-ink-soft",
+        iconFootprint
+          ? ICON_FOOTPRINT_CLASS[iconFootprint]
+          : clsx(ICON_SIZE_CLASS[size], "w-[var(--icon-button-size)] h-[var(--icon-button-size)]"),
+        ICON_TONE_CLASS[iconTone],
+        active && !danger && "text-ink bg-[var(--state-selected-bg)]",
+        danger && "hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-bad",
+        danger && active && "text-bad bg-[var(--danger-bg)]",
+        className
+      )}
       onClick={press}
       {...rest}
     >
@@ -188,7 +263,41 @@ export function Button({
       aria-busy={busy || undefined}
       aria-disabled={unavailable || undefined}
       aria-keyshortcuts={ariaShortcut(shortcut)}
-      className={clsx("arden-button", className)}
+      className={clsx(
+        "arden-button [--hang-ink:0] inline-flex items-center justify-center gap-[var(--button-gap,var(--space-2))] py-0 rounded-control text-[length:var(--text-label)] font-medium whitespace-nowrap transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default aria-[busy=true]:relative aria-[busy=true]:not-disabled:text-muted disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [.line\_\_end_&]:shrink [.line\_\_end_&]:overflow-hidden [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:min-w-0 [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:truncate [.rail-actions>&]:bg-[var(--state-hover-bg)] [.rail-actions>&]:text-muted [.rail-actions>&:hover]:bg-[var(--state-selected-bg)] [.rail-actions>&:hover]:text-ink-soft",
+        steady !== "compact" && "[.line\_\_end_&]:justify-start [.line\_\_end_&]:min-w-0",
+        BUTTON_SIZE_CLASS[size],
+        BUTTON_VARIANT_CLASS[variant],
+        Leading &&
+          !Trailing &&
+          (size === "sm"
+            ? "ps-[0.4375rem] [--hang-start:calc(0.4375rem+var(--control-glyph-bearing))]"
+            : "ps-2.5 [--hang-start:calc(var(--space-2-5)+var(--control-glyph-bearing))]"),
+        Trailing &&
+          !Leading &&
+          (size === "sm"
+            ? "pe-[0.4375rem] [--hang-end:calc(0.4375rem+var(--control-glyph-bearing))]"
+            : "pe-2.5 [--hang-end:calc(var(--space-2-5)+var(--control-glyph-bearing))]"),
+        textRole && BUTTON_TEXT_ROLE_CLASS[textRole],
+        textRole === "toolbar" &&
+          Leading &&
+          "px-2 [--hang-start:calc(var(--space-2)+var(--control-glyph-bearing))] [--hang-end:var(--space-2)] [--button-gap:var(--space-1)] flex-none text-[length:var(--text-metadata)] @max-[46rem]:px-0 @max-[46rem]:w-[var(--control-size-sm)] @max-[46rem]:[--button-gap:0]",
+        textRole === "add" &&
+          Leading &&
+          (size === "xs"
+            ? "ps-0 pe-1.5 [--hang-start:var(--control-glyph-bearing)] [--hang-end:var(--space-1-5)] [--button-gap:var(--space-1)] font-normal"
+            : "px-2 [--hang-start:calc(var(--space-2)+var(--control-glyph-bearing))] [--hang-end:var(--space-2)] [--button-gap:var(--space-1-5)]"),
+        steady === true && "min-w-29.25 tabular-nums",
+        steady === "compact" && "min-w-18",
+        tone === "accent" && "text-accent-strong",
+        tone === "danger" &&
+          "text-bad hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-bad hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--danger-line)]",
+        active &&
+          (tone === "accent"
+            ? "bg-accent-soft shadow-[var(--shadow-2),inset_0_0_0_1px_color-mix(in_oklab,var(--accent)_50%,transparent)]"
+            : "text-ink bg-[var(--state-selected-bg)]"),
+        className
+      )}
       onClick={press}
       {...rest}
     >

@@ -12,7 +12,6 @@ import { ApprovalWhy } from "@/components/domain/ApprovalWhy";
 import { CardContent, CardFoot } from "@/components/ui/CardParts";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
-import "@/components/ui/approval-decision.css";
 
 type AlwaysAllowPlace = ApprovalActionOption<ApprovalStandingDecision>;
 

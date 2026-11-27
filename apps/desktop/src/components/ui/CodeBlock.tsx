@@ -105,7 +105,13 @@ export function CodeBlock({
     );
   }
   return (
-    <div ref={ref} className="code-block" data-language={language || undefined} data-reveal-scope>
+    <div
+      ref={ref}
+      className="code-block"
+      data-fenced=""
+      data-language={language || undefined}
+      data-reveal-scope
+    >
       <HoverActions>
         <CopyButton
           text={raw}

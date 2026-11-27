@@ -4,7 +4,6 @@ import { BareButton } from "@/components/ui/Button";
 import { CORNER } from "@/components/layout/corners";
 import { LIST_ROW } from "@/components/ui/ListRow";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import "./authored-rows.css";
 
 export type WorkMainTrigger = Pick<
   HTMLAttributes<HTMLButtonElement>,
@@ -118,7 +117,7 @@ export function WorkListRow({
 }
 
 const INLINE_ROWS_CLASS =
-  "inline-rows relative flex flex-col p-1 rounded-[var(--surface-radius)] shadow-[inset_0_0_0_var(--border-width)_var(--edge)]";
+  "relative flex flex-col p-1 rounded-[var(--surface-radius)] [--surface-radius:var(--r-menu)] [--surface-inset:var(--space-1)] [.md.typeset_&:not(.au-block_*)]:mt-[var(--space-1-5)] [.md.typeset_&:not(.au-block_*)]:mb-[var(--typeset-block-flow)] shadow-[inset_0_0_0_var(--border-width)_var(--edge)]";
 
 export function WorkListFrame({
   dragLabel,

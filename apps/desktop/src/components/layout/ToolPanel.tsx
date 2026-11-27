@@ -1,5 +1,4 @@
 import type { ReactElement, ReactNode, Ref } from "react";
-import { NonModalDialog } from "@/components/ui/NonModalDialog";
 import { CORNER } from "./corners";
 
 export function ToolPanel({
@@ -16,8 +15,10 @@ export function ToolPanel({
   children: ReactNode;
 }): ReactElement {
   return (
-    <NonModalDialog
+    <section
       ref={ref}
+      role="dialog"
+      aria-modal={false}
       hidden={hidden}
       className="fixed top-13 right-3 z-[calc(var(--z-demo)+2)] w-[var(--surface-width-inspector)] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-68px)] text-ink text-xs leading-[var(--leading-metadata)] [&_:focus-visible]:outline-none [&_:focus-visible]:shadow-[var(--focus-ring)] surface-peek scroll-frame"
       {...CORNER.shell}
@@ -25,6 +26,6 @@ export function ToolPanel({
       aria-label={label}
     >
       {children}
-    </NonModalDialog>
+    </section>
   );
 }

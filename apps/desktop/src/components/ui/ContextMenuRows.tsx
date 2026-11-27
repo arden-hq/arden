@@ -1,7 +1,6 @@
 import type { ComponentProps } from "react";
 import { ContextMenuItem, MenuHeading } from "@/components/ui/MenuItem";
 import { ariaShortcut } from "@/lib/format/shortcut";
-import { nestedOpener } from "@/components/ui/nestedOpener";
 import {
   isDivider,
   type MenuAction,
@@ -27,7 +26,7 @@ export function ContextMenuRows({
         <SubmenuRow
           key={entry.id}
           entry={entry}
-          {...nestedOpener(entry.id)}
+          data-nested-opener={entry.id}
           onClick={() => openView(entry.id)}
         />
       );
@@ -37,7 +36,7 @@ export function ContextMenuRows({
         key={entry.id}
         entry={entry}
         sub={entry.keepOpen}
-        {...(entry.keepOpen ? nestedOpener(entry.id) : {})}
+        data-nested-opener={entry.keepOpen ? entry.id : undefined}
         onClick={() => {
           if (!entry.keepOpen) onClose();
           entry.run();

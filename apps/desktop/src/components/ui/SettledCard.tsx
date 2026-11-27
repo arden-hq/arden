@@ -26,7 +26,7 @@ export function SettledCard({
   const source = useContext(ChatGroupSourceContext);
   return (
     <motion.div
-      className="settled-card"
+      className="settled-card group/settled [--row-pad-inline:calc(var(--chat-line)-var(--border-width))] w-fit max-w-[var(--bubble-measure)] border border-line rounded-panel [border-start-start-radius:var(--chat-join-start,var(--r-panel))] [border-end-start-radius:var(--chat-join-end,var(--r-panel))] overflow-hidden bg-[var(--paper)]"
       {...chatRole("system")}
       {...(source === null ? {} : chatGroupAttributes(source))}
       {...attributes}
@@ -38,7 +38,11 @@ export function SettledCard({
       transition={TEXT_SWAP_TRANSITION}
     >
       {children}
-      {actions && <div className="settled-card__actions">{actions}</div>}
+      {actions && (
+        <div className="settled-card__actions pt-3 px-[calc(var(--chat-line)-var(--border-width))] pb-3.5 empty:hidden">
+          {actions}
+        </div>
+      )}
     </motion.div>
   );
 }
@@ -51,7 +55,10 @@ export function SettledCardSection({
   id?: string;
 }): React.JSX.Element {
   return (
-    <div className="settled-card__section" data-id={id}>
+    <div
+      className="pt-3 px-[calc(var(--chat-line)-var(--border-width))] pb-3.5 group-[:not(:has(.choice-pills,.settled-card__actions:not(:empty)))]/settled:py-[calc(var(--space-2)-var(--border-width))]"
+      data-id={id}
+    >
       {children}
     </div>
   );
@@ -87,8 +94,13 @@ export function SettledCardPart({
   kind: "task" | "question" | "answer" | "note" | "proposal-note";
   children: ReactNode;
 }): ReactElement {
+  let pad = "pt-2 first:pt-0 [[data-settled-part=task]+&]:pt-1";
+  if (kind === "proposal-note") pad = "pt-1 first:pt-0";
+  else if (kind === "note") pad = "pt-1.5";
+  else if (kind === "question")
+    pad = "pt-2 first:pt-0 [[data-settled-part=task]+&]:pt-1 [[data-settled-part=note]+&]:pt-0";
   return (
-    <div className="settled-card__part" data-settled-part={kind}>
+    <div className={`min-w-0 ${pad}`} data-settled-part={kind}>
       {children}
     </div>
   );

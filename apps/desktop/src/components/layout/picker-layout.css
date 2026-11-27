@@ -39,7 +39,7 @@
 }
 
 [data-picker-layout="palette"] .picker-layout__search > .arden-field-shell {
-  padding-inline: var(--picker-row-inset);
+  --field-pad-inline: var(--picker-row-inset);
 }
 .picker-layout__results {
   min-height: 0;

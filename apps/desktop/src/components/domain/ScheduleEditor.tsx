@@ -1,5 +1,12 @@
 import { wallClockWords } from "@arden-hq/std/time";
-import { useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode
+} from "react";
 import { AUTOMATION_ACTIVITY_TRIGGERS } from "@arden-hq/protocol/automations";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
@@ -24,7 +31,7 @@ import {
   unitWord
 } from "@/domain/automation/cadence";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
-import { MultiChoiceGroup, MultiChoiceOption } from "@/components/layout/MultiChoiceGroup";
+import { CORNER } from "@/components/layout/corners";
 import { DAY_LABELS } from "@/lib/format/calendarWords";
 
 type StripPart = "at" | "start" | "end" | "move" | "draw";
@@ -416,10 +423,9 @@ function DayStrip({
       <span className="absolute top-1 h-1 rounded-pill left-0 right-0 bg-surface-soft shadow-[inset_0_0_0_1px_var(--edge)]" />
       {windowed && (
         <span
-          className="absolute top-1 h-1 rounded-pill bg-[color-mix(in_oklab,var(--accent)_22%,transparent)] data-[part]:cursor-grab"
+          className="absolute top-1 h-1 [--hit-inset-block:-5px] [--hit-inset-inline:0px] rounded-pill bg-[color-mix(in_oklab,var(--accent)_22%,transparent)] data-[part]:cursor-grab"
           data-part="move"
           data-hit="24"
-          data-hit-reach="strip"
           style={{ left: pct(from), width: pct(to - from) }}
         />
       )}
@@ -501,4 +507,42 @@ function hourEdge(hour: number): "start" | "end" | undefined {
   if (hour === 0) return "start";
   if (hour === 24) return "end";
   return undefined;
+}
+
+function MultiChoiceGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div
+      className="multi-choice inline-flex gap-0.5 p-0.5 rounded-control bg-[var(--well)] [--surface-radius:var(--r-control)] [--surface-inset:var(--space-0-5)]"
+      {...CORNER.control}
+      role="group"
+      aria-label={label}
+    >
+      {children}
+    </div>
+  );
+}
+
+function MultiChoiceOption({
+  label,
+  pressed,
+  onClick,
+  children
+}: {
+  label: string;
+  pressed: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="min-w-[var(--control-size-sm)] h-5 px-1 text-muted text-xs font-medium transition-colors duration-fast ease-out aria-[pressed=true]:text-ink aria-[pressed=true]:bg-[var(--control-selected-bg)] aria-[pressed=true]:shadow-[0_0_0_1px_light-dark(var(--shadow-edge),transparent)]"
+      {...CORNER.fill}
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
 }

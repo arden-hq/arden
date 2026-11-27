@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { ChartLayout } from "./ChartLayout";
+import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
+import { stackAttributes } from "@/components/layout/stackAttributes";
+import { chartPartAttributes } from "./chartLayoutRecipe";
 import "@/components/ui/charts/charts.css";
 
 function ChartSwatch({ color, shape = "square" }: { color: string; shape?: ChartSwatchShape }) {
@@ -30,9 +32,15 @@ export function ChartKey({
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <ChartLayout part="key">
+    <div
+      {...chartPartAttributes({
+        part: "key",
+        stack: stackAttributes,
+        hairlines: ROW_LIST_HAIRLINES
+      })}
+    >
       <ChartSwatch color={color} {...(shape === undefined ? {} : { shape })} />
       <span className="chart-key__label">{children}</span>
-    </ChartLayout>
+    </div>
   );
 }

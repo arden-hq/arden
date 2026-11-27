@@ -1,4 +1,3 @@
-import "@/components/layout/hit-reach.css";
 import type { Ref } from "react";
 import { Switch } from "@base-ui/react/switch";
 import clsx from "clsx";
@@ -31,11 +30,10 @@ export function SwitchControl({
       disabled={disabled}
       onCheckedChange={onChange}
       data-hit="24"
-      data-hit-reach="switch"
       aria-label={ariaLabel}
       aria-labelledby={labelledBy}
       className={clsx(
-        "switch-control relative inline-flex items-center shrink-0 p-0 w-8 h-4.5 border-0 rounded-control [[data-corners=square]_&]:rounded-tag cursor-default disabled:cursor-not-allowed appearance-none transition-colors duration-fast ease-out focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]",
+        "switch-control [--hit-inset-block:-0.25rem] [--hit-inset-inline:-0.1875rem] relative inline-flex items-center shrink-0 p-0 w-8 h-4.5 border-0 rounded-control [[data-corners=square]_&]:rounded-tag cursor-default disabled:cursor-not-allowed appearance-none transition-colors duration-fast ease-out focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]",
         checked
           ? "switch-control-on bg-ink shadow-none"
           : "bg-[var(--switch-track)] shadow-[var(--switch-track-shadow)]",

@@ -1,7 +1,7 @@
+import clsx from "clsx";
 import { useId, useState, type ReactElement, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { InlineError } from "@/components/ui/InlineError";
-import "@/components/layout/field-controls.css";
 import { useExitDeadline } from "@/lib/motion/presence";
 import {
   RISE_IN,
@@ -64,7 +64,12 @@ export function FieldGroup(props: FieldGroupProps): ReactElement {
   );
   return (
     <div
-      className="arden-field-group"
+      className={clsx(
+        "arden-field-group grid gap-1.5",
+        props.kind === "input" &&
+          (props.appearance === "sentence-number" || props.appearance === "sentence-time") &&
+          "[--field-pad-inline:0px]"
+      )}
       data-size={props.kind === "input" ? props.size : undefined}
       data-appearance={props.kind === "input" ? props.appearance : undefined}
     >

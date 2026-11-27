@@ -1,4 +1,4 @@
-import { ChartLayout } from "./ChartLayout";
+import { ChartLayout } from "./chartPrimitives";
 import { ChartKey } from "@/components/ui/charts/ChartSwatch";
 
 export interface ChartLegendEntry {

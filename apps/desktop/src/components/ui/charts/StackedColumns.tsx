@@ -1,7 +1,6 @@
 import clsx from "clsx";
-import { ChartHit } from "@/components/ui/charts/ChartHit";
-import { ChartTip } from "@/components/ui/charts/ChartTip";
-import { useChartHover } from "@/components/ui/charts/useChartHover";
+import { ChartHit, ChartTip } from "./chartPrimitives";
+import { useChartHover } from "./chartLayoutRecipe";
 
 interface StackedColumnPart {
   readonly key: string;

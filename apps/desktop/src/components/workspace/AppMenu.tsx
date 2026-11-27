@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import clsx from "clsx";
 import { openFeedback } from "@/actions/feedback";
 import { navigateToPanel } from "@/actions/navigation";
@@ -18,14 +18,21 @@ import {
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { ContextMenuItem, MenuItemScope } from "@/components/ui/MenuItem";
 import { DynamicIconSwap, IconSwap } from "@/components/ui/IconSwap";
-import { NavRow } from "@/components/workspace/NavRow";
-import { UpdatePill } from "@/components/workspace/UpdatePill";
-import { AppMenuPlan } from "@/components/workspace/AppMenuPlan";
-import { ReleaseChangelog } from "@/components/workspace/ReleaseChangelog";
+import { RailRow } from "@/components/workspace/RailRow";
+import { Spinner } from "@/components/ui/Spinner";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { CORNER } from "@/components/layout/corners";
 import { Button } from "@/components/ui/Button";
+import { Disclosure } from "@/components/ui/Disclosure";
+import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
+import { Meter, MeterField } from "@/components/ui/Meter";
 import { useIsDark } from "@/components/domain/ThemeToggle";
+import { useTimeTicker } from "@/hooks/useTimeTicker";
 import { ICON } from "@/lib/theme/icons";
+import { resetPhrase, stopPercent, windowName } from "@/lib/planLimits";
+import { releaseDay, type ReleaseNotes, type UpdateNotes } from "@/lib/desktop/whatsNew";
 import { useStore, type ThemeChoice } from "@/stores";
+import { usePlanLimitsStore } from "@/stores/plan-limits";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { actOnUpdate, useUpdateState } from "@/lib/desktop/appUpdate";
 import { useReleaseHistory } from "@/lib/desktop/releaseHistory";
@@ -73,7 +80,7 @@ export function AppMenu({
   return (
     <div
       ref={anchor}
-      className={compact ? "sidebar-card__app" : "workspace-rail__app-trigger"}
+      className={compact ? "sidebar-card__app" : "flex min-w-0 flex-1 items-center gap-1"}
       data-tour={compact ? undefined : MENU_TOUR}
     >
       {compact ? (
@@ -96,8 +103,10 @@ export function AppMenu({
         </Button>
       ) : (
         <>
-          <NavRow
-            icon={<ArdenMark size={ICON.MD} />}
+          <RailRow
+            kind="nav"
+            className="flex-1"
+            mark={<ArdenMark size={ICON.MD} />}
             label="Arden"
             active={open}
             onClick={() => setOpen((current) => !current)}
@@ -280,4 +289,216 @@ function UpdateIcon({
 }) {
   const Glyph = UPDATE_ICON[icon];
   return <Glyph size={ICON.SM} spin={busy ? "loader" : undefined} aria-hidden />;
+}
+
+function AppMenuPlan({ onOpen }: { onOpen: () => void }) {
+  const plan = usePlanLimitsStore((state) => state.report?.plans[0]);
+  const arden = usePlanLimitsStore((state) =>
+    state.settings === null ? null : stopPercent(state.settings.ardenLimit)
+  );
+  const now = useTimeTicker(60_000);
+  if (plan === undefined || plan.windows.length === 0) return null;
+  return (
+    <>
+      {plan.windows.map((window) => {
+        const used = Math.min(100, Math.round(window.used_percent));
+        const stopped = arden !== null && used >= arden;
+        return (
+          <ContextMenuItem
+            key={window.window_seconds}
+            role="menuitem"
+            tabIndex={-1}
+            rich
+            onClick={onOpen}
+          >
+            <MeterField
+              label={`Codex ${windowName(window)}`}
+              readout={used >= 100 ? "Used up" : `${used}%`}
+            >
+              <Meter
+                value={used}
+                tone="level"
+                role="meter"
+                label={`Codex ${windowName(window)} limit used`}
+              />
+            </MeterField>
+            <span className="text-muted text-xs whitespace-nowrap">
+              {stopped && used < 100 ? "Arden stopped. " : ""}Resets{" "}
+              {resetPhrase(window.resets_at, now)}
+            </span>
+          </ContextMenuItem>
+        );
+      })}
+      <div
+        className="flex-none h-0 mt-[calc(-1*var(--list-gap))] border-0 bg-none"
+        role="separator"
+      />
+    </>
+  );
+}
+
+function ReleaseChangelog({
+  open,
+  onClose,
+  anchor,
+  history,
+  installed,
+  dismissGroup
+}: {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly anchor: RefObject<HTMLElement | null>;
+  readonly history: readonly ReleaseNotes[];
+  readonly installed: string;
+  readonly dismissGroup: string;
+}) {
+  return (
+    <AnchoredPopover
+      open={open}
+      onClose={onClose}
+      anchor={anchor}
+      side="inline"
+      role="dialog"
+      size="md"
+      title="What’s new"
+      cap="24.5rem"
+      dismissGroup={dismissGroup}
+    >
+      <div className={ROW_LIST_HAIRLINES}>
+        {history.map((notes) => (
+          <ReleaseDisclosure
+            key={notes.version}
+            notes={notes}
+            installed={notes.version === installed}
+          />
+        ))}
+      </div>
+    </AnchoredPopover>
+  );
+}
+
+function ReleaseDisclosure({
+  notes,
+  installed
+}: {
+  readonly notes: ReleaseNotes;
+  readonly installed: boolean;
+}) {
+  const [expanded, setExpanded] = useState(installed);
+  const day = releaseDay(notes.date);
+  return (
+    <section data-row-group="">
+      <Disclosure
+        density="regular"
+        label={notes.version}
+        meta={<time dateTime={notes.date}>{installed ? `Installed, ${day}` : day}</time>}
+        open={expanded}
+        onOpenChange={setExpanded}
+        bodyClassName="pt-1 pb-2.5"
+      >
+        <ReleaseNotesLists notes={notes} />
+      </Disclosure>
+    </section>
+  );
+}
+
+function UpdatePill() {
+  const { state, row } = useUpdateState();
+  if (state.kind !== "ready" && state.kind !== "restarting") return null;
+  const restarting = state.kind === "restarting";
+  const notes = state.kind === "ready" ? state.notes : undefined;
+  const hasNotes = notes !== undefined && (notes.new.length > 0 || notes.fixed.length > 0);
+  return (
+    <Tooltip
+      label={
+        hasNotes ? (
+          <UpdateNotesCard version={state.version} notes={notes} />
+        ) : (
+          `Arden ${state.version} is ready. Restart to update`
+        )
+      }
+      side="top"
+      align={hasNotes ? "end" : "center"}
+      className={
+        hasNotes
+          ? "grid! w-61! max-w-none! gap-3 p-3! border border-line rounded-menu! text-ink! bg-[var(--floating)]! shadow-pop! text-sm!"
+          : undefined
+      }
+      disabled={restarting}
+    >
+      <button
+        type="button"
+        className="inline-flex h-[var(--workspace-rail-nav-row-height)] flex-none items-center px-2.5 text-accent-strong bg-accent-soft [font:var(--weight-medium)_var(--text-label)/1_var(--sans)] whitespace-nowrap hover:not-disabled:bg-[color-mix(in_oklab,var(--accent)_20%,transparent)] [&:disabled]:cursor-default [&:disabled]:opacity-100 [&_:not(.icon-spin)>svg]:mr-1.5"
+        {...CORNER.row}
+        aria-label={`Restart to update to Arden ${state.version}`}
+        disabled={restarting}
+        onClick={() => void actOnUpdate("row")}
+      >
+        <BlurSwap swapKey={restarting ? row.label : "update"}>
+          {restarting ? (
+            <>
+              <Spinner size={ICON.XS} tone="current" delay={false} className="mr-1.5" />
+              {row.label}
+            </>
+          ) : (
+            <>
+              <RefreshCw size={ICON.SM} aria-hidden />
+              Update
+            </>
+          )}
+        </BlurSwap>
+      </button>
+    </Tooltip>
+  );
+}
+
+function UpdateNotesCard({
+  version,
+  notes
+}: {
+  readonly version: string;
+  readonly notes: UpdateNotes;
+}) {
+  return (
+    <>
+      <div className="flex items-baseline justify-between gap-3 whitespace-nowrap [&_strong]:text-ink [&_strong]:[font:var(--weight-medium)_var(--text-label)/20px_var(--sans)] [&_time]:text-muted [&_time]:[font:var(--type-meta-strong)]">
+        <strong>Arden {version} is ready</strong>
+        {notes.date !== undefined && <time dateTime={notes.date}>{releaseDay(notes.date)}</time>}
+      </div>
+      <ReleaseNotesLists notes={notes} />
+      <div className="pt-2 border-t border-line text-muted [font:var(--type-meta)]">
+        Click Update to restart
+      </div>
+    </>
+  );
+}
+
+function ReleaseNotesLists({
+  notes
+}: {
+  readonly notes: { readonly new: readonly string[]; readonly fixed: readonly string[] };
+}) {
+  const sections = [
+    { name: "New", items: notes.new },
+    { name: "Fixed", items: notes.fixed }
+  ].filter((section) => section.items.length > 0);
+  return (
+    <div className="grid gap-2">
+      {sections.map((section) => (
+        <section key={section.name}>
+          <h3 className="my-0 text-muted [font:var(--type-meta)] font-medium">{section.name}</h3>
+          <ul className="mt-1 mb-0 mx-0 p-0 list-none grid gap-1.5">
+            {section.items.map((item) => (
+              <li
+                key={item}
+                className="relative pl-3.5 text-ink-soft font-normal text-sm leading-5 text-pretty before:content-[''] before:absolute before:left-0.5 before:top-2.25 before:size-1 before:rounded-full before:bg-muted"
+              >
+                {item}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
 }

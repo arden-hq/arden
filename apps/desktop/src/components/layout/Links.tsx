@@ -1,6 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
-import { nestedOpener } from "@/components/ui/nestedOpener";
 import { ChevronRight } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
 
@@ -28,7 +27,7 @@ export function Links({ links }: { links: readonly Link[] }): React.JSX.Element 
             variant="quiet"
             size="sm"
             animateLabelWidth={false}
-            {...(link.nestedViewId === undefined ? {} : nestedOpener(link.nestedViewId))}
+            data-nested-opener={link.nestedViewId}
             leadingIcon={link.icon}
             trailingIcon={<ChevronRight size={ICON.SM} aria-hidden />}
             title={link.title}

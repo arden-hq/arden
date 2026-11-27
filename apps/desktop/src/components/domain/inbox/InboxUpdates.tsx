@@ -14,7 +14,7 @@ export function InboxUpdates({
   const view = useMemo(() => (inbox ? failuresOf(inbox) : null), [inbox]);
   const phase = useStore((s) => s.inbox.phase);
   return (
-    <section className="sidebar-failures" aria-label="Failed">
+    <section className="pb-1" aria-label="Failed">
       <InboxPeek
         extra={extra}
         lane="kind"

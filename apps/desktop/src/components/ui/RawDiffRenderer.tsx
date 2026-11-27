@@ -116,22 +116,36 @@ function pairedLine(group: DiffLineGroup, index: number) {
   );
 }
 
-function PairedLines({
+function CollapsibleGroup({
   group,
-  from = 0,
-  to
+  total,
+  columnSpan = 1,
+  expanded,
+  onToggle,
+  renderLine
 }: {
   group: DiffLineGroup;
-  from?: number;
-  to?: number;
+  total: number;
+  columnSpan?: number;
+  expanded: boolean;
+  onToggle: () => void;
+  renderLine: (index: number) => React.JSX.Element;
 }) {
-  const count = Math.max(group.beforeLines.length, group.afterLines.length);
-  const end = to ?? count;
+  const range = (from: number, to: number) =>
+    Array.from({ length: Math.max(0, to - from) }, (_, offset) => renderLine(from + offset));
+  if (group.kind === DIFF_LINE_GROUP_KIND.changed || total < COLLAPSE_THRESHOLD)
+    return <>{range(0, total)}</>;
   return (
     <>
-      {Array.from({ length: Math.max(0, end - from) }, (_, offset) =>
-        pairedLine(group, from + offset)
-      )}
+      {range(0, LEADING_CONTEXT)}
+      <ExpandRow
+        hidden={total - LEADING_CONTEXT - TRAILING_CONTEXT}
+        expanded={expanded}
+        onToggle={onToggle}
+        columnSpan={columnSpan}
+      />
+      {expanded && range(LEADING_CONTEXT, total - TRAILING_CONTEXT)}
+      {range(total - TRAILING_CONTEXT, total)}
     </>
   );
 }
@@ -169,31 +183,6 @@ function ExpandRow({
   );
 }
 
-function PairedGroup({
-  group,
-  expanded,
-  onToggle
-}: {
-  group: DiffLineGroup;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const count = group.beforeLines.length;
-  if (group.kind === DIFF_LINE_GROUP_KIND.changed || count < COLLAPSE_THRESHOLD)
-    return <PairedLines group={group} />;
-  const hidden = count - LEADING_CONTEXT - TRAILING_CONTEXT;
-  return (
-    <>
-      <PairedLines group={group} to={LEADING_CONTEXT} />
-      <ExpandRow hidden={hidden} expanded={expanded} onToggle={onToggle} columnSpan={2} />
-      {expanded && (
-        <PairedLines group={group} from={LEADING_CONTEXT} to={count - TRAILING_CONTEXT} />
-      )}
-      <PairedLines group={group} from={count - TRAILING_CONTEXT} />
-    </>
-  );
-}
-
 function SplitComparison({
   groups,
   expanded,
@@ -226,91 +215,18 @@ function SplitComparison({
       </div>
       <div role="rowgroup" data-raw-diff-lines>
         {groups.map((group) => (
-          <PairedGroup
+          <CollapsibleGroup
             key={group.id}
             group={group}
+            total={Math.max(group.beforeLines.length, group.afterLines.length)}
+            columnSpan={2}
             expanded={expanded.has(group.id)}
             onToggle={() => onToggle(group.id)}
+            renderLine={(index) => pairedLine(group, index)}
           />
         ))}
       </div>
     </section>
-  );
-}
-
-function StackedLine({
-  group,
-  side,
-  index
-}: {
-  group: DiffLineGroup;
-  side: RelativeSide;
-  index: number;
-}) {
-  const line = side === "before" ? group.beforeLines[index] : group.afterLines[index];
-  const change = group.kind === DIFF_LINE_GROUP_KIND.changed ? SIDE_CHANGE[side] : undefined;
-  return (
-    <div role="row" key={`${group.id}:${side}:${index}`}>
-      <RawCell side={side} line={line} number={lineNumber(group, side, index)} change={change} />
-    </div>
-  );
-}
-
-function StackedLines({
-  group,
-  side,
-  from = 0,
-  to
-}: {
-  group: DiffLineGroup;
-  side: RelativeSide;
-  from?: number;
-  to?: number;
-}) {
-  const lines = side === "before" ? group.beforeLines : group.afterLines;
-  return (
-    <>
-      {lines.slice(from, to).map((_, offset) => (
-        <StackedLine
-          key={`${group.id}:${side}:${from + offset}`}
-          group={group}
-          side={side}
-          index={from + offset}
-        />
-      ))}
-    </>
-  );
-}
-
-function StackedGroup({
-  group,
-  side,
-  expanded,
-  onToggle
-}: {
-  group: DiffLineGroup;
-  side: RelativeSide;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const sideLines = side === "before" ? group.beforeLines : group.afterLines;
-  if (group.kind === DIFF_LINE_GROUP_KIND.changed || sideLines.length < COLLAPSE_THRESHOLD)
-    return <StackedLines group={group} side={side} />;
-  const hidden = sideLines.length - LEADING_CONTEXT - TRAILING_CONTEXT;
-  return (
-    <>
-      <StackedLines group={group} side={side} to={LEADING_CONTEXT} />
-      <ExpandRow hidden={hidden} expanded={expanded} onToggle={onToggle} />
-      {expanded && (
-        <StackedLines
-          group={group}
-          side={side}
-          from={LEADING_CONTEXT}
-          to={sideLines.length - TRAILING_CONTEXT}
-        />
-      )}
-      <StackedLines group={group} side={side} from={sideLines.length - TRAILING_CONTEXT} />
-    </>
   );
 }
 
@@ -332,15 +248,30 @@ function StackedPane({
         {side === "before" ? "Before" : "After"}
       </h2>
       <div role="rowgroup" data-raw-diff-lines>
-        {groups.map((group) => (
-          <StackedGroup
-            key={`${side}:${group.id}`}
-            group={group}
-            side={side}
-            expanded={expanded.has(group.id)}
-            onToggle={() => onToggle(group.id)}
-          />
-        ))}
+        {groups.map((group) => {
+          const sideLines = side === "before" ? group.beforeLines : group.afterLines;
+          const change =
+            group.kind === DIFF_LINE_GROUP_KIND.changed ? SIDE_CHANGE[side] : undefined;
+          return (
+            <CollapsibleGroup
+              key={`${side}:${group.id}`}
+              group={group}
+              total={sideLines.length}
+              expanded={expanded.has(group.id)}
+              onToggle={() => onToggle(group.id)}
+              renderLine={(index) => (
+                <div role="row" key={`${group.id}:${side}:${index}`}>
+                  <RawCell
+                    side={side}
+                    line={sideLines[index]}
+                    number={lineNumber(group, side, index)}
+                    change={change}
+                  />
+                </div>
+              )}
+            />
+          );
+        })}
       </div>
     </section>
   );

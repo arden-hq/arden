@@ -1,4 +1,3 @@
-import "@/components/layout/hit-reach.css";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import clsx from "clsx";
 import { X } from "@/components/icons";
@@ -151,9 +150,8 @@ export function Badge({
       {onRemove !== undefined && (
         <button
           type="button"
-          className="relative inline-grid place-items-center flex-none rounded-mark text-inherit transition-[color,background] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink hover:bg-[var(--state-hover-bg)]"
+          className="relative [--hit-inset:-6px] inline-grid place-items-center flex-none rounded-mark text-inherit transition-[color,background] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink hover:bg-[var(--state-hover-bg)]"
           data-hit="24"
-          data-hit-reach="badge"
           aria-label={removeLabel}
           onClick={onRemove}
         >

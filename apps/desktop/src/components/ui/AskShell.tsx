@@ -34,12 +34,17 @@ export function AskShell({
 }): React.JSX.Element {
   return (
     <section
-      className="ask-block"
+      className="ask-block [--column-room:var(--space-4)] min-w-0 text-[length:var(--text-body)] data-[state=open]:bg-[var(--card)] [.ask-stack>&]:[--column-room:calc(var(--chat-line)-var(--border-width))]"
       data-state={state}
       data-question-id={questionId}
       data-continuity-record={record}
     >
-      <BlurSwap variant="block" swapKey={reading} className="ask-block__layout" column>
+      <BlurSwap
+        variant="block"
+        swapKey={reading}
+        className="ask-block__layout [&>[data-card-actions]]:pt-3 has-[>.ask-block__body>[data-ask-part=choices]]:[&>[data-card-actions]]:pt-2"
+        column
+      >
         <CardHead
           source={head?.source}
           when={head?.when}
@@ -81,8 +86,15 @@ export function AskPart({
   kind: "detail" | "answer" | "timer" | "choices" | "status";
   children: ReactNode;
 }): ReactElement {
+  let pad = "pt-1.5";
+  if (kind === "timer") pad = "pt-3";
+  else if (kind === "choices" || kind === "status") pad = "pt-2";
   return (
-    <div data-ask-part={kind} data-column="">
+    <div
+      className={`[--column-room:var(--space-2)] ${pad} ${kind === "status" ? "[&>*]:my-0" : ""}`}
+      data-ask-part={kind}
+      data-column=""
+    >
       {children}
     </div>
   );

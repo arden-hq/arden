@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import clsx from "clsx";
 import { Stack } from "@/components/layout/Layout";
-import "@/components/layout/choice-card.css";
 
 type Checklist = "checklist";
 
@@ -83,7 +82,7 @@ export function ChoiceCard(props: ChoiceCardProps): React.JSX.Element {
       className={clsx(
         "choice-card__mark shadow-[inset_0_0_0_1.5px_var(--line-strong)] transition-[box-shadow,background-color] duration-fast ease-out group-aria-[checked=true]/card:bg-accent",
         checklist
-          ? "mt-0.5 size-4.5 rounded-tag grid place-items-center group-aria-[checked=true]/card:shadow-none"
+          ? "mt-0.5 size-4.5 rounded-tag grid place-items-center group-aria-[checked=true]/card:shadow-none group-aria-[checked=true]/card:after:content-[''] group-aria-[checked=true]/card:after:size-full group-aria-[checked=true]/card:after:bg-[var(--on-accent)] group-aria-[checked=true]/card:after:[mask:var(--tick-mask)_center/contain_no-repeat] group-aria-[checked=true]/card:after:[animation:choice-card-check_var(--motion-snap)_var(--smooth-out)_both]"
           : "size-4 rounded-full group-aria-[checked=true]/card:shadow-[inset_0_0_0_4px_var(--panel),0_0_0_1.5px_var(--accent)]"
       )}
       aria-hidden

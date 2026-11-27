@@ -6,7 +6,6 @@ import {
   type ReactNode,
   type Ref
 } from "react";
-import "@/components/layout/menu-item.css";
 import clsx from "clsx";
 import { ChevronRight } from "@/components/icons";
 import { ChoiceCheck } from "@/components/ui/ChoiceCheck";

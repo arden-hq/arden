@@ -33,7 +33,13 @@ import { ICON } from "@/lib/theme/icons";
 import { arrivingRowMotion, reducedRowMotion } from "@/lib/motion/rowMotion";
 import { EXIT_FAST, MOTION, ROW_EXIT, SPRING_LAYOUT } from "@/lib/motion/tokens";
 import { Badge } from "@/components/ui/Badge";
-import { OnlyIfAdd, OnlyIfField } from "@/components/layout/OnlyIf";
+import { EndSlot } from "@/components/ui/EndSlot";
+import { endMarks, type LineEnd } from "@/components/ui/lineEnd";
+import { Textarea } from "@/components/ui/Textarea";
+import { CORNER } from "@/components/layout/corners";
+
+const ONLY_IF_CLASS =
+  "grid grid-cols-[0.625rem_auto_minmax(0,1fr)] items-start gap-x-1.5 text-muted text-[length:var(--text-label)] before:content-[''] before:h-3.5 before:-mt-1 before:ml-1 before:border-l before:border-b before:border-line-strong before:rounded-bl-mark";
 
 type BooleanText = "true" | "false";
 
@@ -464,4 +470,79 @@ function coerceConditionValue(
     return raw.trim() && Number.isFinite(number) ? number : raw;
   }
   return raw;
+}
+
+function OnlyIfField({
+  value,
+  maxLength,
+  placeholder,
+  autoFocus,
+  onChange,
+  onFocus,
+  onBlur,
+  onClear
+}: {
+  value: string;
+  maxLength: number;
+  placeholder: string;
+  autoFocus: boolean;
+  onChange: (value: string) => void;
+  onFocus: () => void;
+  onBlur: () => void;
+  onClear: () => void;
+}) {
+  const clear: LineEnd = {
+    kind: "icon",
+    node: (
+      <Button
+        iconOnly
+        size="2xs"
+        className="text-muted"
+        data-reveal
+        aria-label="Remove condition"
+        title="Run on every event"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClear}
+      >
+        <X size={ICON.XS} />
+      </Button>
+    )
+  };
+  return (
+    <div className={ONLY_IF_CLASS}>
+      <span className="h-[var(--control-size-xs)] flex items-center">only if</span>
+      <span
+        className="line-field [--end-host-size:var(--control-size-xs)] [--end-host-radius:var(--r-self)] bg-[var(--state-hover-bg)] hover:bg-[var(--state-selected-bg)] transition-[background] duration-fast ease-out"
+        {...CORNER.fill}
+        {...endMarks(clear)}
+        data-reveal-scope
+      >
+        <Textarea
+          className="flex-1 w-auto min-h-[var(--end-host-size)] py-0.5 pe-0 ps-2 border-0 text-ink bg-transparent hover:bg-transparent focus:bg-transparent text-[length:var(--text-label)] leading-5 resize-none [field-sizing:content] transition-[background] duration-fast ease-out placeholder:text-[var(--placeholder)]"
+          rows={1}
+          maxLength={maxLength}
+          value={value}
+          placeholder={placeholder}
+          aria-label="Run only if"
+          autoFocus={autoFocus}
+          onChange={(event) => onChange(event.target.value)}
+          onFocus={onFocus}
+          onBlur={onBlur}
+        />
+        <EndSlot end={clear} part="automation-trigger-editor" />
+      </span>
+    </div>
+  );
+}
+
+function OnlyIfAdd({ onAdd }: { onAdd: () => void }) {
+  return (
+    <div
+      className={`${ONLY_IF_CLASS} [&>.arden-button]:col-[2/-1] [&>.arden-button]:justify-self-start`}
+    >
+      <Button variant="ghost" size="xs" textRole="add" onClick={onAdd}>
+        Only if…
+      </Button>
+    </div>
+  );
 }

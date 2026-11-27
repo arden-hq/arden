@@ -111,7 +111,7 @@ export function CardContent({
   actions?: ReactNode;
 }): ReactElement {
   const bodyClass = {
-    ask: "ask-block__body",
+    ask: "ask-block__body [--hang-start:var(--space-2)] [--hang-end:var(--space-2)]",
     proposal: "proposal-offer__body",
     approval: "approval-decision__details",
     security: "board-capability__body"

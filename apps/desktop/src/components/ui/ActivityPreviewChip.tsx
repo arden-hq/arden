@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { Tooltip } from "@/components/ui/Tooltip";
-import "@/components/layout/activity-preview.css";
 
 export function ActivityPreviewChip({
   mark,

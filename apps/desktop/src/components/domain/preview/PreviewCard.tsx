@@ -5,7 +5,7 @@ import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { Skeleton, SkeletonGroup } from "@/components/ui/Skeleton";
 import { AgentLinkPeek } from "./AgentLinkPeek";
 import type { PreviewKind } from "./previewTarget";
-import type { PreviewData } from "./previewSources";
+import type { PreviewData } from "./usePreview";
 
 export interface PreviewCitation {
   readonly link: string;

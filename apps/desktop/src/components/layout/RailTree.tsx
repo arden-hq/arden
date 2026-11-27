@@ -32,7 +32,7 @@ export function RailTreeChildren({
 }): ReactNode {
   return (
     <div
-      className="rail-tree__children relative grid grid-cols-[minmax(0,1fr)] gap-px"
+      className="rail-tree__children [--rail-tree-lead:calc(var(--rail-lead-inset)+var(--rail-depth,0)*var(--rail-tree-step))] relative grid grid-cols-[minmax(0,1fr)] gap-px before:content-[''] before:absolute before:top-0.5 before:bottom-0.5 before:left-[calc(var(--rail-tree-lead)+var(--rail-lead-size)/2-0.5px)] before:border-l before:border-line"
       style={withCssVars({ "--rail-depth": depth })}
     >
       {children}

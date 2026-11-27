@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import clsx from "clsx";
 import { Card, Stack } from "@/components/layout/Layout";
-import { ChartLayout } from "./ChartLayout";
+import { ChartLayout } from "./chartPrimitives";
 import { ChartLegend } from "@/components/ui/charts/ChartLegend";
 import { seriesColor } from "@/components/ui/charts/series";
 import { withCssVars } from "@/lib/dom/cssVars";

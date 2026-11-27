@@ -40,17 +40,21 @@ export function RemoteImageCard({
   const srcs = images.map((image) => image.src);
   const many = srcs.length > 1;
   return (
-    <span className="remote-image" data-remote-image="" title={[WHY, ...srcs].join("\n")}>
-      <span className="remote-image__label">
-        <span className="remote-image__icon" aria-hidden="true">
+    <span
+      className="flex flex-col items-center justify-center gap-2.5 w-full min-h-40 box-border mt-[var(--typeset-flow)] mb-0 [p_&]:mt-0 p-4 [.au-block_&]:my-0 [.au-block_&]:p-0 rounded-panel bg-[var(--image-slot)] text-[var(--typeset-muted)] text-sm"
+      data-remote-image=""
+      title={[WHY, ...srcs].join("\n")}
+    >
+      <span className="flex items-center gap-1.5 max-w-full min-w-0">
+        <span className="inline-flex flex-none size-[1em] [&_svg]:size-full" aria-hidden="true">
           <Globe02 />
         </span>
-        <span className="remote-image__text">
+        <span className="min-w-0 truncate">
           {many ? "Images" : "Image"} from{" "}
-          <span className="remote-image__host">{host ?? `${hosts.length} sites`}</span>
+          <span className="text-ink-soft">{host ?? `${hosts.length} sites`}</span>
         </span>
       </span>
-      <span className="remote-image__actions">
+      <span className="flex flex-wrap justify-center gap-2">
         <Button size="sm" onClick={() => showRemoteImages(srcs)}>
           {many ? "Show images" : "Show image"}
         </Button>

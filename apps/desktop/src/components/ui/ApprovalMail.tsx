@@ -51,7 +51,10 @@ export function ApprovalMailDetails({
   );
 
   return (
-    <div className="approval-mail [&>.fact-list]:pt-1 [&>.fact-list]:pb-0.5" data-approval-mail>
+    <div
+      className="min-w-0 px-[var(--approval-document-inset,var(--space-5))] [&>.fact-list]:pt-1 [&>.fact-list]:pb-0.5"
+      data-approval-mail
+    >
       <FactList>
         {showFrom && (
           <Fact label="From" kind="text">
@@ -71,15 +74,15 @@ export function ApprovalMailDetails({
           </Fact>
         )}
       </FactList>
-      <h3 className="approval-mail__subject min-w-0 my-0 text-base font-semibold leading-[var(--leading-body)] [overflow-wrap:anywhere]">
+      <h3 className="min-w-0 my-0 pt-2.5 pb-1 text-base font-semibold leading-[var(--leading-body)] [overflow-wrap:anywhere]">
         {subjectField}
       </h3>
       <div
-        className="approval-mail__body scroll-frame text-base leading-[var(--leading-body)] max-h-42 [.approval-document--editor_&]:max-h-80 text-ink"
+        className="scroll-frame mt-1 mb-3 text-base leading-[var(--leading-body)] max-h-42 [.approval-document--editor_&]:max-h-80 text-ink"
         data-plate="well"
       >
         <EdgeScroll
-          className="scroll-frame__body approval-document__payload"
+          className="scroll-frame__body overscroll-contain [--scroll-edge-start:var(--space-3)] [--scroll-edge-end:var(--space-4)]"
           tabIndex={edits?.tabIndex ?? 0}
           role="region"
           aria-label="Message body"
@@ -99,7 +102,7 @@ export function ApprovalMailDetails({
         </EdgeScroll>
       </div>
       {attachments.length > 0 && (
-        <div className="approval-mail__attachments">
+        <div className="[--row-pad-inline:0px] py-3">
           <ApprovalAttachments
             attachments={attachments}
             omitted={edits?.words.omit_attachments}

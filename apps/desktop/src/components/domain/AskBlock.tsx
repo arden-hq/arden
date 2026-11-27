@@ -5,10 +5,20 @@ import "@/components/ui/work-rows.css";
 import { ENTER_KEY, ESCAPE_KEY } from "@/lib/shell/shortcuts";
 import { useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { useTimeTicker } from "@/hooks/useTimeTicker";
-import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
+import {
+  QUESTION_PART,
+  QUESTION_TEXT,
+  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_CONTINUATION as RUN_QUESTION_CONTINUATION_KIND,
+  RUN_QUESTION_STATUS,
+  RUN_QUESTION_TIMER_STATUS,
+  RUN_TASK_BINDING,
+  type RunQuestion as Question
+} from "@arden-hq/protocol/runs";
 import type { SpaceTask } from "@/api/spaces";
 import { formatMessageTime, formatPastInWords } from "@/lib/format/format";
 import { resolveQuestion } from "@/actions/questions";
+import { navigateToRun } from "@/actions/navigation";
 import {
   answerInComposer,
   scopeOwned,
@@ -20,14 +30,17 @@ import { DestinationLink } from "@/components/domain/DestinationLink";
 import { taskTitle } from "@/domain/task/title";
 import { Markdown } from "@/components/ui/Markdown";
 import { Button } from "@/components/ui/Button";
+import { ContextMenuItem, MenuFieldRow } from "@/components/ui/MenuItem";
+import { Check, Clock } from "@/components/icons";
+import { ICON } from "@/lib/theme/icons";
 import {
+  continuationText,
   pickedAnswer,
   questionAnswerFailureMessage,
   questionDetailText,
   resolutionOf,
   timerOf
 } from "@/domain/run/runQuestion";
-import { QUESTION_PART, RUN_TASK_BINDING } from "@arden-hq/protocol/runs";
 import { AskPart, AskShell, type AskHead } from "@/components/ui/AskShell";
 import { CardFoot } from "@/components/ui/CardParts";
 import { FocusAsk } from "@/components/domain/FocusAsk";
@@ -36,10 +49,19 @@ import { questionContext } from "@/domain/run/questionContext";
 import { answerText, continuityRecordKey, OFFER_CLOSE } from "@/components/domain/askAnswers";
 import { InlineError } from "@/components/ui/InlineError";
 import { inlineLabel } from "@/lib/markdown/inlineMarkup";
-import { ChoiceRows } from "@/components/domain/AskChoiceRows";
-import { continuationStatus } from "@/components/domain/askContinuation";
-import { type OtherRow } from "@/components/domain/askChoiceModel";
-import { RUN_QUESTION_STATUS, RUN_QUESTION_TIMER_STATUS } from "@arden-hq/protocol/runs";
+
+const CONTINUATION_IS_NEWS_MS = 10 * 60_000;
+const STATUS_CLASS =
+  "flex-none text-[length:var(--text-body)] leading-[var(--leading-reading)] [&_svg]:flex-none";
+const RUN_CLASS =
+  "text-ink-soft [font:inherit] font-medium cursor-default hover:text-ink hover:underline hover:decoration-line-strong hover:underline-offset-[3px] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] focus-visible:rounded-hair";
+
+type OtherRow =
+  | { kind: "field"; filled: boolean; field: ReactNode }
+  | { kind: "button"; open: boolean; onOpen: () => void }
+  | null;
+
+const digitKey = (n: number): string | undefined => (n > 9 ? undefined : String(n));
 
 const SKIP_LABEL = "Skip";
 const OTHER_TARGET = "other";
@@ -242,7 +264,7 @@ export function AskBlock({
   };
   const freeField = (onCancel: (() => void) | null) => (
     <Input
-      className="ask-block__free-field"
+      className="h-[var(--control-size-sm)] min-h-[var(--control-size-sm)]"
       value={draft}
       placeholder="Write your answer"
       aria-label="Your answer"
@@ -271,7 +293,7 @@ export function AskBlock({
   const contextActions = context.actions ? (
     <Markdown
       content={context.actions}
-      className="ask-block__context-actions"
+      className="flex flex-wrap gap-1.5 [&>p]:contents [&_.markdown-link-action]:min-h-[var(--control-size-sm)] [&_.markdown-link-action]:px-2.5 [&_.markdown-link-action]:max-w-full [&_.markdown-link-action]:bg-[var(--panel-strong)] [&_.markdown-link-action]:text-ink [&_.markdown-link-action]:[font:var(--type-body)] [&_.markdown-link-action]:font-medium [&_.markdown-link-action]:no-underline [&_.markdown-link-action]:whitespace-normal [&_.markdown-link-action]:[overflow-wrap:anywhere] [&_.markdown-link-action:hover]:bg-[var(--state-hover-bg)] [&_.markdown-link-action:hover]:no-underline [&_.markdown-link-action:focus-visible]:shadow-[var(--focus-ring)] [&_span.markdown-link-action]:shadow-none [&_span.markdown-link-action]:bg-[var(--well)] [&_span.markdown-link-action]:text-muted [&_span.markdown-link-action]:cursor-default"
       standaloneLinkActions
     />
   ) : (
@@ -469,7 +491,10 @@ export function AskBlock({
       )}
       {context.body && (
         <AskPart kind="detail">
-          <div className="ask-block__detail" title={inlineLabel(context.body)}>
+          <div
+            className="[--typeset-size:var(--text-body)] [--typeset-leading:var(--leading-reading)] [--typeset-ink:var(--muted)] my-0 max-w-[64ch] text-muted [font:var(--type-chat-detail)] [text-wrap:pretty] line-clamp-2"
+            title={inlineLabel(context.body)}
+          >
             <Markdown content={context.body} className="typeset-compact" />
           </div>
         </AskPart>
@@ -508,4 +533,162 @@ export function AskBlock({
       )}
     </AskShell>
   );
+}
+
+function ChoiceRows({
+  question,
+  choices,
+  disabled,
+  picked,
+  onPick,
+  other,
+  numbered
+}: {
+  question: Question;
+  choices: Question["content"]["choices"];
+  disabled: boolean;
+  picked?: ReadonlySet<string> | undefined;
+  onPick: (choiceId: string) => void;
+  other: OtherRow;
+  numbered: boolean;
+}) {
+  const role = picked === undefined ? "radio" : "checkbox";
+  const mark = (checked: boolean) =>
+    picked === undefined ? undefined : (
+      <span
+        className="mt-[calc((1lh-var(--select-mark-size))/2)] inline-grid place-items-center size-[var(--select-mark-size)] flex-none rounded-full text-transparent shadow-[inset_0_0_0_var(--select-mark-ring)_var(--control-edge)] transition-[background,box-shadow,color,transform] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:shadow-[inset_0_0_0_var(--select-mark-ring)_var(--ink-soft)] group-hover/choice:group-enabled/choice:not-data-[checked]:shadow-[inset_0_0_0_var(--select-mark-ring)_var(--ink-soft)] active:scale-[var(--press-scale)] data-[checked=true]:text-paper data-[checked=true]:bg-ink data-[checked=true]:shadow-[inset_0_0_0_var(--select-mark-ring)_var(--ink)]"
+        aria-hidden
+        data-checked={checked ? "true" : undefined}
+      >
+        <Check size={ICON.XS} />
+      </span>
+    );
+  return (
+    <div
+      className="ask-block__choices grid gap-0.5 [--hang-start:var(--space-2)] [--hang-end:var(--space-2)]"
+      role={picked === undefined ? "radiogroup" : "group"}
+      aria-label={question.content.prompt}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(`[role=${role}]`)];
+        const at = rows.findIndex((row) => row === event.target);
+        if (at < 0) return;
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        rows[(at + step + rows.length) % rows.length]?.focus();
+      }}
+    >
+      {choices.map((choice, index) => (
+        <ContextMenuItem
+          key={choice.id}
+          role={role}
+          aria-checked={picked?.has(choice.id) ?? false}
+          tabIndex={index === 0 ? 0 : -1}
+          rich
+          className="ask-block__choice group/choice"
+          disabled={disabled}
+          leading={mark(picked?.has(choice.id) ?? false)}
+          shortcut={numbered ? digitKey(index + 1) : undefined}
+          aria-keyshortcuts={numbered && index < 9 ? String(index + 1) : undefined}
+          onClick={() => onPick(choice.id)}
+        >
+          <span className="grid flex-1 min-w-0 gap-0.5">
+            <span className="text-[length:var(--text-body)] leading-[var(--leading-reading)]">
+              {choice.label}
+            </span>
+            {choice.detail.kind === QUESTION_TEXT.given && (
+              <span className="text-muted text-[length:var(--text-body)] leading-[var(--leading-reading)] [text-wrap:pretty]">
+                {choice.detail.text}
+              </span>
+            )}
+          </span>
+        </ContextMenuItem>
+      ))}
+      {other !== null &&
+        (other.kind === "field" ? (
+          <MenuFieldRow
+            className="ask-block__choice group/choice"
+            leading={picked !== undefined ? mark(other.filled) : undefined}
+            shortcut={numbered ? digitKey(choices.length + 1) : undefined}
+          >
+            {other.field}
+          </MenuFieldRow>
+        ) : (
+          <ContextMenuItem
+            role={role}
+            aria-checked={other.open}
+            tabIndex={-1}
+            rich
+            className="ask-block__choice group/choice"
+            disabled={disabled}
+            leading={mark(other.open)}
+            shortcut={numbered ? digitKey(choices.length + 1) : undefined}
+            aria-keyshortcuts={
+              numbered && choices.length < 9 ? String(choices.length + 1) : undefined
+            }
+            onClick={other.onOpen}
+          >
+            <span className="grid flex-1 min-w-0 gap-0.5">
+              <span className="text-muted text-[length:var(--text-body)] leading-[var(--leading-reading)]">
+                Something else…
+              </span>
+            </span>
+          </ContextMenuItem>
+        ))}
+    </div>
+  );
+}
+
+function continuationStatus(question: Question): { key: string; line: ReactNode } | null {
+  const continuation = question.continuation;
+  if (
+    continuation.kind === RUN_QUESTION_CONTINUATION_KIND.none ||
+    resolutionOf(question)?.answer.kind === RUN_QUESTION_ANSWER_KIND.hold
+  )
+    return null;
+  if (continuation.kind === RUN_QUESTION_CONTINUATION_KIND.withdrawn)
+    return {
+      key: "withdrawn",
+      line: (
+        <p className={STATUS_CLASS} role="status">
+          {continuationText(continuation)}
+        </p>
+      )
+    };
+  const resolution = resolutionOf(question);
+  if (
+    resolution === undefined ||
+    Date.now() - Date.parse(resolution.resolved_at) >= CONTINUATION_IS_NEWS_MS ||
+    continuation.kind === RUN_QUESTION_CONTINUATION_KIND.steered
+  )
+    return null;
+  if (
+    continuation.kind === RUN_QUESTION_CONTINUATION_KIND.queued ||
+    continuation.kind === RUN_QUESTION_CONTINUATION_KIND.steering
+  )
+    return {
+      key: continuation.kind,
+      line: (
+        <p className={STATUS_CLASS} role="status">
+          <Clock size={ICON.XS} aria-hidden />
+          {continuationText(continuation)}
+        </p>
+      )
+    };
+  return {
+    key: "started",
+    line: (
+      <p className={STATUS_CLASS} role="status">
+        <Check size={ICON.XS} aria-hidden />
+        Arden picked this up.{" "}
+        <button
+          type="button"
+          className={RUN_CLASS}
+          onClick={() => void navigateToRun(continuation.run_id)}
+        >
+          View progress
+        </button>
+      </p>
+    )
+  };
 }

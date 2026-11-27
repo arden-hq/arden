@@ -1,8 +1,0 @@
-.approval-card__from {
-  margin-block: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--muted);
-  font: var(--type-meta);
-}

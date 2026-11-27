@@ -1,7 +1,5 @@
-import "./sizes.css";
 import "./layout.css";
 import "./push.css";
-import "./settings-rows.css";
 import "./plate.css";
 import "./inset.css";
 import type { ComponentPropsWithRef, FormEventHandler, ReactNode, Ref } from "react";
@@ -50,6 +48,47 @@ const TITLE_TAG: Record<SurfaceKind, "h1" | "h2" | "strong"> = {
   bar: "h2",
   peek: "h2",
   dialog: "strong"
+};
+
+const HEAD_KIND_CLASS: Record<SurfaceKind, string> = {
+  page: "pt-0 pb-4 min-h-0 [--head-pad-start:calc(var(--surface-inset)+var(--text-inset))] [--line-inset-end:var(--surface-inset)] gap-y-3.5 [.surface-page[data-page=reading]>&]:[--head-pad-start:var(--card-inset)] [.surface-page[data-page=reading]>&]:[--line-inset-end:0px] [.surface-page[data-page=reading]>&]:mx-[var(--page-inline)]",
+  bar: "py-0 min-h-13 [--head-pad-start:var(--chrome-chat-title-start)] [--line-inset-end:var(--chrome-chat-title-end-inset)] [&>.surface-head__lead]:gap-1.5",
+  peek: "pt-[var(--surface-inset)] pb-0 min-h-0 [--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]",
+  dialog:
+    "pt-[var(--surface-inset)] pb-0 min-h-0 [--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]"
+};
+
+const HEAD_TITLE_KIND_CLASS: Record<SurfaceKind, string> = {
+  page: "flex items-center min-h-[var(--control-size-md)] [font:var(--type-page-title)] tracking-[var(--tracking-title)] text-balance whitespace-normal",
+  bar: "text-[length:var(--text-body)] font-medium tracking-[var(--tracking-heading)]",
+  peek: "text-[length:var(--text-label)] font-medium",
+  dialog: "text-[length:var(--text-base)] font-semibold"
+};
+
+const PAGE_KIND_CLASS: Record<SurfacePageKind, string> = {
+  reading:
+    "[--page-inline:calc((100%-min(100%,var(--reading-width)))/2+var(--content-gutter))] grid grid-rows-[auto_minmax(0,1fr)] h-full py-0",
+  editor:
+    "reading-column [--surface-inset:var(--space-1-5)] [--content-gutter:clamp(1rem,2.5vw,2rem)] max-[31rem]:[--content-gutter:var(--space-3)] grid grid-rows-[auto_minmax(0,1fr)] has-[>.layout-foot]:grid-rows-[auto_minmax(0,1fr)_3.375rem] h-full pt-[2.875rem] max-[46.25rem]:pt-14 pb-0"
+};
+
+const BODY_KIND_CLASS: Record<Exclude<SurfaceBodyKind, "list">, string> = {
+  content:
+    "grid flex-auto content-start gap-[var(--section-gap)] grid-cols-[minmax(0,1fr)] pt-[var(--section-gap)] px-[var(--surface-inset)] pb-[var(--surface-inset)] first:pt-[var(--surface-inset)]",
+  peek: "block py-3.5 pb-[var(--surface-inset)] px-[var(--surface-inset)] [&>:last-child]:mb-0",
+  plain: "block py-3.5 pb-[var(--surface-inset)] px-[var(--surface-inset)] [&>:last-child]:mb-0",
+  reading:
+    "block py-3.5 pb-[var(--surface-inset)] px-[var(--surface-inset)] [&>:last-child]:mb-0 text-ink [overflow-wrap:anywhere] focus:outline-none",
+  review:
+    "[--diff-inset:var(--surface-inset)] grid flex-auto content-start gap-[var(--section-gap)] grid-cols-[minmax(0,1fr)] pt-1 px-[var(--surface-inset)] pb-[var(--surface-inset)]"
+};
+
+const SECTION_VARIANT_CLASS: Record<SectionVariant, string> = {
+  rail: "[--section-label-height:2rem] [--row-hang-edge:0px] [--row-content-inset:var(--rail-label-inset)] [&_.disclosure__head]:[--row-pad-inline:var(--rail-label-inset)] [&_.disclosure__head]:[--line-inset-end:var(--rail-end-inset)] [&_.disclosure__label]:text-muted [&_.disclosure__label]:[font:var(--weight-semibold)_var(--workspace-rail-section-size)/var(--workspace-rail-section-leading)_var(--sans)] [&_.disclosure__tail]:gap-1.5",
+  plain: "",
+  "compact-picker": "[--section-label-height:0px] [--section-label-gap:var(--space-1-5)]",
+  document:
+    "[--row-content-inset:var(--space-2)] [--row-hang-edge:var(--space-2)] [--section-label-gap:var(--space-0-5)] [&>.disclosure>.disclosure__heading]:justify-self-start [&>.disclosure>.disclosure__heading]:min-w-0 [&_.disclosure__label]:text-[length:var(--text-label)] [&_.disclosure__label]:normal-case [&_.disclosure__label]:tracking-normal"
 };
 
 export function SurfaceHead({
@@ -112,10 +151,18 @@ export function SurfaceHead({
         )}
       </>
     ) : undefined;
+  const headTitleInset = (kind === "peek" || kind === "dialog") && !stacked;
   return (
     <Line
       as="header"
       part="surface-head"
+      skin={clsx(
+        "[--line-pad-start:var(--head-pad-start)] [--line-end-min:0px] [--line-hangs:0] [container:surface-head/inline-size] flex-none",
+        HEAD_KIND_CLASS[kind],
+        row && "py-0 min-h-[var(--modal-head-height)]",
+        stacked && "[&>.line__main]:flex-col [&>.line__main]:items-stretch [&>.line__main]:gap-1",
+        wrap !== undefined && "items-start!"
+      )}
       data={{
         "data-kind": kind,
         "data-row": row ? "" : undefined,
@@ -125,7 +172,15 @@ export function SurfaceHead({
       end={end === undefined ? undefined : { kind: "icon", node: end }}
     >
       {nav !== undefined ? (
-        <div className="surface-head__nav flex flex-1 items-center min-w-0 overflow-clip [overflow-clip-margin:var(--space-1)]">
+        <div
+          className={clsx(
+            "surface-head__nav flex flex-1 items-center min-w-0 overflow-clip [overflow-clip-margin:var(--space-1)]",
+            (back == null || back === false) &&
+              (headTitleInset
+                ? "[--tab-word-inset:max(0px,calc(var(--text-inset)-var(--row-inset)))] ps-[min(var(--row-inset),var(--text-inset))]"
+                : "[--tab-word-inset:0px] ps-0")
+          )}
+        >
           {nav}
         </div>
       ) : (
@@ -133,7 +188,17 @@ export function SurfaceHead({
           <Title
             ref={titleRef}
             id={titleId}
-            className="surface-head__title"
+            className={clsx(
+              "surface-head__title min-w-0 my-0 text-ink",
+              stacked
+                ? "flex-none [font:var(--weight-medium)_var(--text-subsection)/1.25_var(--sans)] truncate"
+                : clsx("flex-auto", wrap === undefined && "truncate", HEAD_TITLE_KIND_CLASS[kind]),
+              (back == null || back === false) && headTitleInset && "first:ps-[var(--text-inset)]",
+              wrap !== undefined &&
+                "mt-[calc((var(--control-size-sm)-1lh)/2)] whitespace-normal leading-normal [overflow-wrap:anywhere] [text-wrap:pretty]",
+              wrap === "clamped" && "line-clamp-3",
+              wrap === "open" && "block"
+            )}
             data-wrap={wrap}
             onClick={onTitleClick}
           >
@@ -159,7 +224,19 @@ export function SurfaceHead({
           </Title>
         </Tooltip>
       )}
-      {meta != null && <span className="surface-head__meta">{meta}</span>}
+      {meta != null && (
+        <span
+          className={clsx(
+            "surface-head__meta min-w-0 text-muted [font:var(--type-meta)] tabular-nums",
+            stacked ? "flex-none overflow-visible whitespace-normal" : "truncate",
+            kind === "bar"
+              ? "max-w-[30ch] flex-[0_1_auto] text-[length:var(--text-metadata)]"
+              : "flex-none"
+          )}
+        >
+          {meta}
+        </span>
+      )}
       {status != null && (
         <StatusMark kind="word" tone={statusTone ?? "neutral"} className="shrink-0" live>
           {status}
@@ -181,9 +258,7 @@ export function SurfacePage({
   return (
     <SurfaceKindContext value="page">
       <article
-        className={
-          kind === SURFACE_PAGE_KIND.editor ? "surface-page reading-column" : "surface-page"
-        }
+        className={clsx("surface-page", PAGE_KIND_CLASS[kind])}
         data-page={kind}
         aria-labelledby={labelledBy}
       >
@@ -213,10 +288,16 @@ export function SurfaceBody(
       }
 ): React.JSX.Element {
   const surfaceKind = use(SurfaceKindContext);
+  const sharedBody =
+    "layout-body scroll-thin flex-auto min-w-0 min-h-0 overflow-y-auto overscroll-contain [&>*]:min-w-0 has-[>[data-bleed]]:px-0 has-[>[data-bleed]]:[&>:not([data-bleed])]:mx-[var(--surface-inset)] [.surface-page[data-page=reading]>&[data-kind=page]]:py-4 [.surface-page[data-page=reading]>&[data-kind=page]]:pb-6 [.surface-page[data-page=reading]>&[data-kind=page]]:px-[var(--page-inline)]";
   if (props.kind === SURFACE_BODY_KIND.list) {
     return (
       <EdgeScroll
-        className={clsx("layout-body scroll-thin", ROW_LIST)}
+        className={clsx(
+          sharedBody,
+          "[--list-row-height:var(--control-size-lg)] [--list-row-pad-block:var(--space-1)] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-inset)] grid content-start gap-[var(--section-gap)] grid-cols-[minmax(0,1fr)] pt-[var(--section-gap)] px-[var(--surface-inset)] pb-[var(--surface-inset)] first:pt-[var(--surface-inset)]",
+          ROW_LIST
+        )}
         data-body="list"
         data-kind={surfaceKind}
         role="region"
@@ -231,8 +312,11 @@ export function SurfaceBody(
   const body = {
     ...content,
     className: clsx(
-      "layout-body",
-      "scroll-thin",
+      sharedBody,
+      BODY_KIND_CLASS[kind],
+      surfaceKind === "page" &&
+        kind !== SURFACE_BODY_KIND.peek &&
+        "pb-[max(var(--surface-inset),var(--section-gap))]",
       (kind === SURFACE_BODY_KIND.peek ||
         kind === SURFACE_BODY_KIND.reading ||
         surfaceKind === "page") &&
@@ -310,7 +394,17 @@ export function Section({
   ) : null;
   const lineEnd = sectionEnd(end, shownMeta, fold !== undefined);
   const body = (
-    <div className="layout-section__body" data-section-layout={variant}>
+    <div
+      className={clsx(
+        "layout-section__body grid grid-cols-[minmax(0,1fr)] min-w-0",
+        variant === SECTION_VARIANT.rail
+          ? "gap-[var(--list-gap)] [.layout-section__top+&]:pt-[var(--list-gap)] [.disclosure__body>&]:pt-[var(--list-gap)]"
+          : "gap-[var(--section-label-gap)] [.layout-section__top+&]:pt-[var(--section-label-gap)] [.disclosure__body>&]:pt-[var(--section-label-gap)]",
+        variant === SECTION_VARIANT.plain &&
+          "px-[var(--card-inset)] [--row-content-inset:var(--space-2)] [--row-hang-edge:var(--space-2)] [.layout-section__body[data-section-layout=plain]_&]:px-0"
+      )}
+      data-section-layout={variant}
+    >
       {children}
       {present(foot) && (
         <div className="text-muted [font:var(--type-meta)] [&_.arden-button[data-text-role=link]]:[font:inherit]">
@@ -319,12 +413,19 @@ export function Section({
       )}
     </div>
   );
+  const sectionClass = clsx(
+    "layout-section [--row-hang-edge:0px] [--row-content-inset:var(--card-inset)] [.layout-card_&]:[--row-hang-edge:var(--card-row-inset)] [.layout-card_&]:[--row-content-inset:var(--card-row-inset)] grid min-w-0",
+    variant && SECTION_VARIANT_CLASS[variant],
+    variant === SECTION_VARIANT.plain &&
+      "[.layout-section__body[data-section-layout=plain]_&]:[--row-content-inset:var(--space-2)]",
+    ROW_LIST
+  );
   if (fold !== undefined) {
     const held = fold === true ? {} : fold;
     return (
       <section
         ref={ref}
-        className={clsx("layout-section", ROW_LIST)}
+        className={sectionClass}
         data-variant={variant}
         data-reveal-scope
         aria-label={label}
@@ -349,13 +450,37 @@ export function Section({
   return (
     <section
       ref={ref}
-      className={clsx("layout-section", ROW_LIST)}
+      className={sectionClass}
       data-variant={variant}
       data-reveal-scope
       aria-labelledby={labelId}
     >
-      <Line part="layout-section__top" end={lineEnd}>
-        <Label id={labelId} className="layout-section__label">
+      <Line
+        part="layout-section__top"
+        skin={clsx(
+          "[--line-pad-start:var(--card-inset)] [--line-inset-end:var(--card-inset)] [--hang-start:var(--card-inset)] [--hang-end:var(--card-inset)] min-h-[var(--section-label-height)] [.layout-card_&]:[--line-pad-start:0px] [.layout-card_&]:[--line-inset-end:0px] [.layout-card_&]:[--hang-start:0px] [.layout-card_&]:[--hang-end:0px]",
+          variant === SECTION_VARIANT.rail &&
+            "[--line-pad-start:var(--rail-label-inset)] [--line-inset-end:var(--rail-end-inset)] [--hang-start:var(--rail-label-inset)] [--hang-end:var(--rail-end-inset)] min-h-8",
+          variant === SECTION_VARIANT.compactPicker &&
+            "[--line-pad-start:0px] [--line-inset-end:0px] [--hang-start:0px] [--hang-end:0px]",
+          variant === SECTION_VARIANT.plain &&
+            "[.layout-section__body[data-section-layout=plain]_&]:[--line-pad-start:0px] [.layout-section__body[data-section-layout=plain]_&]:[--line-inset-end:0px]"
+        )}
+        end={lineEnd}
+      >
+        <Label
+          id={labelId}
+          className={clsx(
+            "layout-section__label min-w-0 my-0 truncate text-muted",
+            variant === SECTION_VARIANT.rail &&
+              "[font:var(--weight-semibold)_var(--workspace-rail-section-size)/var(--workspace-rail-section-leading)_var(--sans)]",
+            variant === SECTION_VARIANT.compactPicker &&
+              "text-[length:var(--text-label)] font-medium",
+            variant !== SECTION_VARIANT.rail &&
+              variant !== SECTION_VARIANT.compactPicker &&
+              "[font:var(--type-group-label)]"
+          )}
+        >
           {label}
         </Label>
       </Line>
@@ -405,6 +530,42 @@ export function SettingsRows({
   );
 }
 
+const SETTINGS_DENSITY = [
+  "[--list-row-pad-block:var(--space-2-5)] [--list-row-height:calc(var(--control-size-md)+2*var(--list-row-pad-block))]",
+  "[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)] [&>*]:col-span-full",
+  "[&:has(>[data-setting-columns=connection])]:[grid-template-columns:[start]_var(--card-row-inset)_[lead]_var(--row-lead-logo)_var(--row-gap-logo)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
+  "[&:has(>[data-setting-columns=account])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_150px_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
+  "[&:has(>[data-setting-columns=tool])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_74px_[edge]_var(--card-row-inset)]",
+  "[&:has(>[data-setting-columns=skill])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
+  "[&:has(>[data-setting-columns=archive])]:[grid-template-columns:[start]_var(--card-row-inset)_[lead]_var(--row-lead-logo-sm)_var(--row-gap-logo)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
+  "[&:has(>[data-setting-columns=file])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_76px_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
+  "[&:has(>[data-setting-columns=rule])]:[grid-template-columns:[start]_var(--card-row-inset)_[lead]_var(--row-lead-mark)_var(--row-gap-logo)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_var(--row-gap-logo)_[end]_var(--control-size-sm)_[edge]_var(--card-row-inset)]",
+  "[&:has(>[data-setting-columns=place])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
+  "[&_[data-settings-row]]:[--row-ink:var(--ink)] [&_[data-settings-row]]:[--row-lead-size:var(--row-lead-mark)] [&_[data-settings-row]]:text-[length:inherit] [&_[data-settings-row]]:leading-[inherit]",
+  "[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:grid [&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[--row-pad-inline:var(--card-row-inset)] max-[32.5rem]:[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[--row-pad-inline:var(--space-3)]",
+  "[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[grid-template-columns:[start]_calc(var(--row-pad-inline)-var(--row-lead-hang,0px))_[lead]_0px_0px_[body]_minmax(0,1fr)_var(--row-column-gap-lg)_[end]_minmax(0,max-content)_[edge]_var(--row-pad-inline)]",
+  "[&:has(>[data-settings-row][data-lead])>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[grid-template-columns:[start]_calc(var(--row-pad-inline)-var(--row-lead-hang,0px))_[lead]_calc(var(--row-lead-mark)+var(--row-lead-hang,0px))_var(--row-gap-wide)_[body]_minmax(0,1fr)_var(--row-column-gap-lg)_[end]_minmax(0,max-content)_[edge]_var(--row-pad-inline)]",
+  "[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:gap-x-0 [&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:px-0 [&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:w-full",
+  "[&_[data-settings-row]>.list-row\\_\\_lead]:[--row-lead-end:0px] [&_[data-settings-row]>.list-row\\_\\_lead]:[grid-column:lead] [&_[data-settings-row]>.list-row\\_\\_body]:[grid-column:body]",
+  "[&_[data-settings-row]>.list-row\\_\\_end]:[--row-end-start:0px] [&_[data-settings-row]>.list-row\\_\\_end]:[grid-column:end/-1] [&_[data-settings-row]>.list-row\\_\\_end]:w-auto [&_[data-settings-row]>.list-row\\_\\_end]:pe-[var(--line-pad-end)]",
+  "[&_[data-settings-row=setting]]:[--row-body-gap:var(--space-1)] [&_[data-settings-row=setting]]:[--row-detail-size:var(--text-label)]",
+  "[&_[data-settings-row=setting]>.list-row\\_\\_body]:max-w-full [&_[data-settings-row=setting]_.list-row\\_\\_title]:text-ink [&_[data-settings-row=setting]_.list-row\\_\\_title]:text-[length:var(--text-body)]",
+  "[&_[data-settings-row=setting]_.list-row\\_\\_detail]:max-w-[26rem] [&_[data-settings-row=setting]_.list-row\\_\\_detail]:overflow-visible [&_[data-settings-row=setting]_.list-row\\_\\_detail]:whitespace-normal [&_[data-settings-row=setting]_.list-row\\_\\_detail]:[text-overflow:clip]",
+  "[&_[data-settings-row=setting]:has(.list-row\\_\\_detail)>.list-row\\_\\_lead]:self-start [&_[data-settings-row=setting]:has(.list-row\\_\\_detail)>.list-row\\_\\_lead]:mt-0.5",
+  "[&_[data-settings-row=setting][data-progress]]:items-start [&_[data-settings-row=setting][data-progress]]:tabular-nums [&_[data-settings-row=setting][data-progress]]:[text-wrap:pretty]",
+  "[&>[data-settings-row=dependent]]:[--row-height:0px] [&>[data-settings-row=dependent]]:[--row-pad-block:0px] [&>[data-settings-row=dependent]]:[--row-ink:var(--ink-soft)] [&>[data-settings-row=dependent]]:text-[length:var(--text-label)] [&>[data-settings-row=dependent]]:pb-[calc(var(--space-3)+var(--row-end-end))] [&>[data-settings-row=dependent]:not(:has(+[data-settings-row=dependent]))]:pb-[calc(var(--space-1-5)+var(--row-end-end))] [&>[data-settings-row=dependent][data-lead]]:[--row-height:calc(var(--control-size-sm)+var(--space-1-5))] [&>[data-settings-row=dependent][data-lead]]:pb-[var(--row-end-end)]",
+  "[&>:is([data-settings-row=data],.setting-data-head)]:grid [&>:is([data-settings-row=data],.setting-data-head)]:grid-cols-subgrid [&>:is([data-settings-row=data],.setting-data-head)]:gap-x-0 [&>:is([data-settings-row=data],.setting-data-head)]:px-0 [&>:is([data-settings-row=data],.setting-data-head)]:w-full",
+  "[&_[data-settings-row=data]]:[--row-body-gap:var(--space-1)] [&_[data-settings-row=data]]:[--row-detail-size:var(--text-label)] [&_[data-settings-row=data]]:[--row-pad-inline:var(--card-row-inset)]",
+  "[&_[data-setting-columns=connection]]:[--row-lead-size:var(--row-lead-logo)] [&_[data-setting-columns=archive]]:[--row-lead-size:var(--row-lead-logo-sm)]",
+  "[&_[data-settings-row=data]>.list-row\\_\\_cell]:[grid-column:cell] [&_[data-settings-row=data]>.list-row\\_\\_cell]:w-auto [&_[data-settings-row=data]>.list-row\\_\\_cell]:flex [&_[data-settings-row=data]>.list-row\\_\\_cell]:justify-end [&_[data-settings-row=data]>.list-row\\_\\_cell]:text-right",
+  "[&_[data-settings-row=data][data-muted]>.list-row\\_\\_body]:opacity-[var(--opacity-disabled)]",
+  "[&_[data-settings-row=data][data-setting-columns=file]>.list-row\\_\\_cell]:text-ink-soft [&_[data-settings-row=data][data-setting-columns=file]>.list-row\\_\\_cell]:text-[length:var(--text-label)] [&_[data-settings-row=data][data-setting-columns=file]>.list-row\\_\\_cell]:tabular-nums",
+  "[&_[data-settings-row=data]:is([data-setting-columns=model],[data-setting-columns=place])>.list-row\\_\\_cell]:tabular-nums",
+  "[&_[data-settings-row=data][data-setting-columns=model]:not([data-end])>.list-row\\_\\_cell]:[grid-column:cell/-2]",
+  "[&_[data-settings-row=data]>.list-row\\_\\_lead]:[grid-column:1/body] [&_[data-settings-row=data]>.list-row\\_\\_lead]:w-auto [&_[data-settings-row=data]>.list-row\\_\\_lead]:justify-items-start [&_[data-settings-row=data]>.list-row\\_\\_lead]:ps-[calc(var(--card-row-inset)-var(--row-lead-hang))]",
+  "[&_[data-settings-row=data]_.list-row\\_\\_detail_b]:text-ink-soft [&_[data-settings-row=data]_.list-row\\_\\_detail_b]:font-medium"
+].join(" ");
+
 function CardFrame({
   kind,
   label,
@@ -418,7 +579,18 @@ function CardFrame({
 }) {
   return (
     <div
-      className={clsx("layout-card", kind === CARD_KIND.rows && ROW_LIST)}
+      className={clsx(
+        "layout-card [--surface-radius:var(--r-self)] min-w-0 p-[var(--surface-inset)] empty:hidden",
+        kind === CARD_KIND.rows &&
+          clsx(
+            "[--surface-inset:calc(var(--card-inset)-var(--card-row-inset))] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-row-inset)] [--row-pad-block:var(--space-1)] bg-[var(--group-fill)] [&_.layout-card-block]:px-[var(--card-row-inset)]",
+            rowDensity === "settings" ? ["grid", SETTINGS_DENSITY] : "flex flex-col",
+            ROW_LIST
+          ),
+        kind === CARD_KIND.text && "[--surface-inset:var(--card-inset)] bg-[var(--group-fill)]",
+        kind === CARD_KIND.hang &&
+          "[--surface-inset:var(--card-inset)] flex flex-col gap-2 bg-transparent transition-colors duration-fast ease-out hover:has-[:read-write]:bg-[var(--state-hover-bg)] focus-within:bg-[var(--state-hover-bg)] [.surface-peek:not([data-pointer=moved])_&:not(:focus-within)]:bg-transparent [&>.arden-note-field]:block [&>.arden-note-field]:min-h-0 [&>.arden-note-field]:text-ink-soft [&>.arden-note-field]:[field-sizing:content]"
+      )}
       {...CORNER.fill}
       data-kind={kind}
       data-row-density={rowDensity}

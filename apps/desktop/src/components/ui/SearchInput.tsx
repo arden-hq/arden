@@ -66,7 +66,7 @@ export function SearchInput({
       autoFocus={autoFocus}
       spellCheck={false}
       size={size === "default" ? "md" : size}
-      className={clsx(className, fill && "arden-field-fill")}
+      className={clsx(className, fill && "w-full min-w-0 flex-1")}
       slotStart={
         command ? undefined : (
           <DynamicIconSwap

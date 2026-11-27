@@ -1,12 +1,16 @@
 import { ExternalLinkFaviconContext, LinkActionContext } from "@/lib/markdown/proseLinkContext";
-import { use, useSyncExternalStore } from "react";
+import { use, useSyncExternalStore, type ReactNode } from "react";
 import { useMirror } from "@/lib/react/useMirror";
 import clsx from "clsx";
-import { Globe02 } from "@/components/icons";
+import { FileText, Globe02 } from "@/components/icons";
 import { ExternalLink } from "@/components/ui/ExternalLink";
 import { MemoryLink } from "@/components/domain/MemoryLink";
-import { DestinationLink } from "@/components/domain/DestinationLink";
-import { LocalFileLink } from "@/components/domain/LocalFileLink";
+import { DestinationLink, DestinationLinkLabel } from "@/components/domain/DestinationLink";
+import { useLocalFileOpener } from "@/components/domain/localFileOpener";
+import { PermissionRecovery } from "@/components/permissions/PermissionRecovery";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { useTruncatedWithin } from "@/hooks/useTruncated";
+import { fileName } from "@/lib/navigation/fileLocation";
 import {
   faviconFromCache,
   linkFaviconDomain,
@@ -132,12 +136,66 @@ function ExternalLinkIcon({ domain }: { domain: string }) {
   useMirror(domain, requestFavicon);
   return (
     <span
-      className="external-link__icon"
+      className="group/fav relative size-[1em] me-[0.3em] inline-flex items-center justify-center text-[var(--typeset-muted)] align-[-0.14em]"
       aria-hidden="true"
       data-favicon={icon ? "loaded" : undefined}
     >
-      <Globe02 className="external-link__fallback" />
-      {icon && <img className="external-link__favicon" src={icon} alt="" decoding="async" />}
+      <Globe02 className="size-[0.9em] group-data-[favicon=loaded]/fav:hidden" />
+      {icon && (
+        <img
+          data-external-favicon=""
+          className="external-link__favicon absolute inset-0 size-[1em] my-0 block"
+          src={icon}
+          alt=""
+          decoding="async"
+        />
+      )}
     </span>
+  );
+}
+
+function LocalFileLink({
+  path,
+  href,
+  className,
+  title,
+  children
+}: {
+  path: string;
+  href: string;
+  className?: string | undefined;
+  title?: string | undefined;
+  children: ReactNode;
+}) {
+  const label = typeof children === "string" ? children : fileName(path);
+  const { failure, recovering, retry, open, dismiss } = useLocalFileOpener(path, label);
+  const [labelRef, wholeLabel] = useTruncatedWithin<HTMLAnchorElement>(children);
+  return (
+    <>
+      <Tooltip
+        label={failure?.message ?? wholeLabel ?? title ?? ""}
+        disabled={!failure && wholeLabel === null && !title}
+      >
+        <a
+          ref={labelRef}
+          href={href}
+          className={clsx(
+            "wikilink",
+            "destination-link",
+            failure && "wikilink--unresolved",
+            className
+          )}
+          data-local-file-path={path}
+          data-local-file-unavailable={failure ? "true" : undefined}
+          onClick={(event) => {
+            event.preventDefault();
+            open();
+          }}
+        >
+          <DestinationLinkLabel icon={<FileText />}>{children}</DestinationLinkLabel>
+        </a>
+      </Tooltip>
+      {recovering && <PermissionRecovery onRetry={retry} onDismiss={dismiss} />}
+    </>
   );
 }

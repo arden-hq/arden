@@ -8,12 +8,21 @@ import {
 } from "react";
 import { ListRow } from "@/components/ui/ListRow";
 import type { PresenceInertProps } from "@/lib/motion/presence";
-import { fieldHostAttributes } from "@/components/ui/fieldHost";
 import clsx from "clsx";
 import { FactValueContext } from "@/lib/markdown/proseLinkContext";
 import { pillAttributes } from "@/components/ui/pill";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { withCssVars } from "@/lib/dom/cssVars";
+
+function fieldHostAttributes({ editing }: { editing: boolean }): {
+  className: string;
+  "data-editing": string | undefined;
+} {
+  return {
+    className: "arden-field-host",
+    "data-editing": editing ? "" : undefined
+  };
+}
 
 type FactKind = "text" | "line" | "code" | "chips";
 const FactListContext = createContext<{ layout: FactListLayout; kind: FactKind }>({
