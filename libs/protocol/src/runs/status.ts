@@ -1,6 +1,6 @@
 import type { RuntimeRunStatus } from "../chat/runtime.js"
 export { RUN_STATUS } from "../chat/runtime.js"
-import type { EndedRunDetail, RunDetail } from "./contracts.js"
+import type { EndedRunDetail, RunDetail } from "./schema.js"
 import { RuntimeRunStatusSchema } from "../common/schema.js"
 
 const runStatusIsTerminal = {

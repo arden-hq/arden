@@ -7,7 +7,7 @@ import {
   type SpaceTask,
   type SpaceTaskStatus,
   type UnfinishedTaskStatus
-} from "./contracts.js"
+} from "./schema.js"
 
 export const isTaskUnfinished = (status: SpaceTaskStatus): status is UnfinishedTaskStatus =>
   status === TASK_STATUS.open || status === TASK_STATUS.deferred

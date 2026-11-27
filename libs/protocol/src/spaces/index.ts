@@ -1,27 +1,20 @@
 import { Schema } from "effect"
-import { decoderFor, makeEncoder, runBoundary } from "../common/boundary.js"
-import type { CreateSpaceInput, PinnedSpacesInput, UpdateSpaceInput } from "./contracts.js"
+import { decoderFor, routeFor, strictEncoderFor } from "../common/boundary.js"
+import { encodeSegment, routeSegment } from "../common/routes.js"
 import {
-  SpaceConversationResponseSchema,
+  CreateSpaceInputSchema,
+  PinnedSpacesInputSchema,
   SpaceArchiveResponseSchema,
+  SpaceConversationResponseSchema,
   SpaceDetailSchema,
   SpaceEndConflictSchema,
-  SpaceSchema,
   SpaceListResponseSchema,
+  SpaceSchema,
   SpacesOverviewSchema,
-  encodeCreateSpaceRequestEffect,
-  encodePinnedSpacesRequestEffect,
-  encodeUpdateSpaceRequestEffect
+  UpdateSpaceInputSchema
 } from "./schema.js"
-import {
-  encodeSpaceConversationPathEffect,
-  encodeSpaceInstructionsPathEffect,
-  encodeSpaceItemPathEffect,
-  encodeSpacePagePathEffect,
-  encodeSpaceRestorePathEffect
-} from "./routes.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
 
 export const isSpaceEndConflict = Schema.is(SpaceEndConflictSchema)
 
@@ -35,39 +28,26 @@ export const spaceDecoders = {
 } as const
 
 export const spaceRequests = {
-  create: makeEncoder<CreateSpaceInput>(
-    encodeCreateSpaceRequestEffect,
-    "Invalid create-Space request"
-  ),
-  update: makeEncoder<UpdateSpaceInput>(encodeUpdateSpaceRequestEffect, "Invalid Space update"),
-  pinned: makeEncoder<PinnedSpacesInput>(encodePinnedSpacesRequestEffect, "Invalid pinned Spaces")
+  create: strictEncoderFor(CreateSpaceInputSchema, "Invalid create-Space request"),
+  update: strictEncoderFor(UpdateSpaceInputSchema, "Invalid Space update"),
+  pinned: strictEncoderFor(PinnedSpacesInputSchema, "Invalid pinned Spaces")
 } as const
 
-const route = (program: ReturnType<typeof encodeSpaceItemPathEffect>, message: string): string =>
-  runBoundary(program, message, "encode")
+const spacePath = (suffix: string, message: string) =>
+  routeFor(routeSegment(), (spaceId) => `/spaces/${encodeSegment(spaceId)}${suffix}`, message)
+
+const itemRoute = spacePath("", "Invalid Space route")
 
 export const spaceRoutes = {
   collection: "/spaces",
   overview: "/spaces/overview",
   pinned: "/spaces/pinned",
   archived: "/spaces/archived",
-  item(spaceId: string): string {
-    return route(encodeSpaceItemPathEffect(spaceId), "Invalid Space route")
-  },
-  conversation(spaceId: string): string {
-    return route(encodeSpaceConversationPathEffect(spaceId), "Invalid Space-conversation route")
-  },
-  page(spaceId: string): string {
-    return route(encodeSpacePagePathEffect(spaceId), "Invalid Space-page route")
-  },
-  archive(spaceId: string, { stop }: { readonly stop: boolean }): string {
-    return `${route(encodeSpaceItemPathEffect(spaceId), "Invalid Space route")}${stop ? "?stop=true" : ""}`
-  },
-  restore(spaceId: string): string {
-    return route(encodeSpaceRestorePathEffect(spaceId), "Invalid Space-restore route")
-  },
-  instructions(spaceId: string): string {
-    return route(encodeSpaceInstructionsPathEffect(spaceId), "Invalid Space-instructions route")
-  }
+  item: itemRoute,
+  conversation: spacePath("/conversation", "Invalid Space-conversation route"),
+  page: spacePath("/page", "Invalid Space-page route"),
+  archive: (spaceId: string, { stop }: { readonly stop: boolean }): string =>
+    `${itemRoute(spaceId)}${stop ? "?stop=true" : ""}`,
+  restore: spacePath("/restore", "Invalid Space-restore route"),
+  instructions: spacePath("/instructions/generate", "Invalid Space-instructions route")
 } as const
-export type { SpaceApprovalMode } from "./contracts.js"

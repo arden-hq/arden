@@ -1,6 +1,4 @@
 import { Schema } from "effect"
-import { IsoDateTimeStringSchema } from "../common/schema.js"
-import { ApprovalActionsDescriptorSchema } from "../chat/approvals.js"
 import {
   ApprovalAskerSchema,
   ApprovalCardSchema,
@@ -8,19 +6,29 @@ import {
   ApprovalGrantFolderSchema,
   ApprovalPreviewSchema
 } from "../chat/approval-fields-schema.js"
+import { ApprovalActionsDescriptorSchema } from "../chat/approvals.js"
 import { RuntimeConnectionSnapshotSchema } from "../chat/schema.js"
-import {
-  APPROVAL_CONNECTION,
-  APPROVAL_TEXT,
-  DECISION_DELIVERY,
-  isConnectionApproval,
-  type RunApproval
-} from "./approvals.js"
+import { IsoDateTimeStringSchema, withExtras } from "../common/schema.js"
 import { RuleSavedInSchema } from "./questions.js"
+
+export const APPROVAL_TEXT = { none: "none", text: "text" } as const
+export const INTEGRATION_CONNECTION_APPROVAL = "integration_connection"
+export const APPROVAL_CONNECTION = { none: "none", connection: "connection" } as const
+export const DECISION_DELIVERY = { blocking: "blocking", deferred: "deferred" } as const
 
 const ApprovalTextSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(APPROVAL_TEXT.none) }),
   Schema.Struct({ kind: Schema.Literal(APPROVAL_TEXT.text), text: Schema.String })
+])
+
+const DecisionDeliverySchema = Schema.Literals(Object.values(DECISION_DELIVERY))
+
+const ApprovalConnectionSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(APPROVAL_CONNECTION.none) }),
+  Schema.Struct({
+    kind: Schema.Literal(APPROVAL_CONNECTION.connection),
+    connection: RuntimeConnectionSnapshotSchema
+  })
 ])
 
 export const runApprovalFields = {
@@ -30,15 +38,9 @@ export const runApprovalFields = {
   destination_session_id: Schema.String,
   asker: ApprovalAskerSchema,
   tool_call_id: Schema.String,
-  decision_delivery: Schema.Literals(Object.values(DECISION_DELIVERY)),
+  decision_delivery: DecisionDeliverySchema,
   kind: Schema.String,
-  connection: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(APPROVAL_CONNECTION.none) }),
-    Schema.Struct({
-      kind: Schema.Literal(APPROVAL_CONNECTION.connection),
-      connection: RuntimeConnectionSnapshotSchema
-    })
-  ]),
+  connection: ApprovalConnectionSchema,
   tool_name: Schema.String,
   action: Schema.String,
   preview: ApprovalPreviewSchema,
@@ -52,6 +54,16 @@ export const runApprovalFields = {
   grant_folder: ApprovalGrantFolderSchema,
   actions: ApprovalActionsDescriptorSchema
 } as const
+
+const RunApprovalSchema = withExtras(runApprovalFields)
+
+export type RunApprovalText = typeof ApprovalTextSchema.Type
+export type DecisionDelivery = typeof DecisionDeliverySchema.Type
+export type RunApprovalConnection = typeof ApprovalConnectionSchema.Type
+export type RunApproval = typeof RunApprovalSchema.Type
+
+export const isConnectionApproval = (approval: Pick<RunApproval, "kind">): boolean =>
+  approval.kind === INTEGRATION_CONNECTION_APPROVAL
 
 export const checkRunApprovalConnection = (
   approval: Pick<RunApproval, "kind" | "connection" | "run_id" | "tool_call_id">

@@ -1,20 +1,31 @@
 import { Schema } from "effect"
-import {
-  OFFERED_TOOLS,
-  OPERATIONAL_SESSION,
-  PREVIOUS_WRITE,
-  RUN_EXECUTION,
-  STREAM_MARK,
-  daemonHandshake,
-  type CliAccess,
-  type ConfiguredServerReady,
-  type OperationalEventMessage
-} from "./contracts.js"
+import type { JsonRecord } from "../common/json.js"
 import {
   IsoDateTimeStringSchema,
   NonNegativeIntSchema,
   PositiveIntSchema
 } from "../common/schema.js"
+
+export const daemonHandshake = {
+  daemonVersion: "1.0.0",
+  protocolVersion: 1,
+  schemaVersion: 1,
+  capabilities: {
+    httpApi: true,
+    sessionEvents: true,
+    automationEvents: true
+  }
+} as const
+
+export const SERVER_BOOT_HEADER = "x-arden-boot"
+export const LOCAL_CAPABILITY_HEADER = "x-arden-local-capability"
+export const CLI_ACCESS_FILE = "cli-access.json"
+export const CONFIGURED_SERVER_EXIT = { settings: 2, providerUnreachable: 3 } as const
+export const OPERATIONAL_SESSION = { none: "none", session: "session" } as const
+export const PREVIOUS_WRITE = { none: "none", operation: "operation" } as const
+export const RUN_EXECUTION = { neverAcquired: "never_acquired", acquired: "acquired" } as const
+export const STREAM_MARK = { unseen: "unseen", seen: "seen" } as const
+export const OFFERED_TOOLS = { all: "all", listed: "listed" } as const
 
 const CauseSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_000))
 const IdentifierSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))
@@ -50,9 +61,11 @@ const ProviderModelPhaseFields = {
   scheduledBackoffMs: NonNegativeIntSchema
 }
 
-export const ModelPhaseTimingSchema = Schema.Union([
-  Schema.Struct(LocalModelPhaseFields),
-  Schema.Struct(ProviderModelPhaseFields)
+const LocalModelPhaseTimingSchema = Schema.Struct(LocalModelPhaseFields)
+const ProviderModelPhaseTimingSchema = Schema.Struct(ProviderModelPhaseFields)
+const ModelPhaseTimingSchema = Schema.Union([
+  LocalModelPhaseTimingSchema,
+  ProviderModelPhaseTimingSchema
 ])
 
 const ModelPhaseEventFields = {
@@ -77,6 +90,20 @@ const IdleCompactionFields = {
   sessionId: IdentifierSchema,
   reason: Schema.String
 }
+
+const StorageWriteWaitOperationalEventSchema = Schema.Struct({
+  ...OperationalEventBaseFields,
+  code: Schema.Literal("storage.write_wait"),
+  severity: Schema.Literal("warning"),
+  lane: Schema.Literals(["interactive", "ordinary"] as const),
+  operation: Schema.String,
+  previous: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal(PREVIOUS_WRITE.none) }),
+    Schema.Struct({ kind: Schema.Literal(PREVIOUS_WRITE.operation), operation: Schema.String })
+  ]),
+  waitMs: NonNegativeIntSchema,
+  queued: NonNegativeIntSchema
+})
 
 export const OperationalEventSchema = Schema.Union([
   Schema.Struct({
@@ -171,19 +198,7 @@ export const OperationalEventSchema = Schema.Union([
     decision: Schema.Literal("failed"),
     cause: CauseSchema
   }),
-  Schema.Struct({
-    ...OperationalEventBaseFields,
-    code: Schema.Literal("storage.write_wait"),
-    severity: Schema.Literal("warning"),
-    lane: Schema.Literals(["interactive", "ordinary"] as const),
-    operation: Schema.String,
-    previous: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal(PREVIOUS_WRITE.none) }),
-      Schema.Struct({ kind: Schema.Literal(PREVIOUS_WRITE.operation), operation: Schema.String })
-    ]),
-    waitMs: NonNegativeIntSchema,
-    queued: NonNegativeIntSchema
-  }),
+  StorageWriteWaitOperationalEventSchema,
   Schema.Struct({
     ...OperationalEventBaseFields,
     code: Schema.Literal("storage.write_slow"),
@@ -200,7 +215,7 @@ export const OperationalEventSchema = Schema.Union([
   })
 ])
 
-export const OperationalEventMessageSchema: Schema.Codec<OperationalEventMessage> = Schema.Struct({
+export const OperationalEventMessageSchema = Schema.Struct({
   type: Schema.Literal("operational_event"),
   event: OperationalEventSchema
 })
@@ -210,7 +225,7 @@ export const DaemonClientHandshakeSchema = Schema.Struct({
   schemaVersion: Schema.Literal(daemonHandshake.schemaVersion)
 })
 
-export const DaemonReadyMessageSchema = Schema.Struct({
+const DaemonReadyMessageSchema = Schema.Struct({
   type: Schema.Literal("ready"),
   appVersion: Schema.String.check(Schema.isMinLength(1)),
   daemonVersion: Schema.Literal(daemonHandshake.daemonVersion),
@@ -226,7 +241,7 @@ export const DaemonReadyMessageSchema = Schema.Struct({
   serverUrl: Schema.String.check(Schema.isMinLength(1))
 })
 
-export const CliAccessSchema: Schema.Codec<CliAccess> = Schema.Struct({
+export const CliAccessSchema = Schema.Struct({
   version: Schema.Literal(1),
   serverUrl: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048)),
   capability: Schema.String.check(Schema.isMinLength(32), Schema.isMaxLength(512)),
@@ -235,20 +250,34 @@ export const CliAccessSchema: Schema.Codec<CliAccess> = Schema.Struct({
 
 const PathSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096))
 const NamesSchema = Schema.Array(Schema.String.check(Schema.isMinLength(1)))
+const OfferedToolsSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(OFFERED_TOOLS.all) }),
+  Schema.Struct({ kind: Schema.Literal(OFFERED_TOOLS.listed), names: NamesSchema })
+])
 
-export const ConfiguredServerReadySchema: Schema.Codec<ConfiguredServerReady> = Schema.Struct({
+export const ConfiguredServerReadySchema = Schema.Struct({
   type: Schema.Literal("ready"),
   url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048)),
   dataDirectory: PathSchema,
   accessFile: PathSchema,
   usageFile: PathSchema,
-  offeredTools: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(OFFERED_TOOLS.all) }),
-    Schema.Struct({ kind: Schema.Literal(OFFERED_TOOLS.listed), names: NamesSchema })
-  ]),
+  offeredTools: OfferedToolsSchema,
   toolsWithoutRule: NamesSchema,
   mcpServers: NamesSchema,
   provider: IdentifierSchema,
   model: IdentifierSchema,
   contextWindow: PositiveIntSchema
 })
+
+export type DaemonClientHandshake = typeof DaemonClientHandshakeSchema.Type
+export type DaemonReadyMessage = typeof DaemonReadyMessageSchema.Type
+export type StreamMark = typeof StreamMarkSchema.Type
+export type LocalModelPhaseTiming = typeof LocalModelPhaseTimingSchema.Type
+export type ProviderModelPhaseTiming = typeof ProviderModelPhaseTimingSchema.Type
+export type ModelPhaseTiming = typeof ModelPhaseTimingSchema.Type
+export type OperationalEvent = typeof OperationalEventSchema.Type & JsonRecord
+export type OperationalEventMessage = typeof OperationalEventMessageSchema.Type
+export type StorageWriteWaitOperationalEvent = typeof StorageWriteWaitOperationalEventSchema.Type
+export type CliAccess = typeof CliAccessSchema.Type
+export type OfferedTools = typeof OfferedToolsSchema.Type
+export type ConfiguredServerReady = typeof ConfiguredServerReadySchema.Type

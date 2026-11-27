@@ -1,10 +1,10 @@
+import { AUTOMATION_RUN_STATUS, type AutomationRunStatus } from "./outcome.js"
 import {
-  AUTOMATION_RUN_STATUS,
+  AutomationActivitySchema,
+  AutomationLastRunSchema,
   type Automation,
-  type AutomationRunStatus,
   type AutomationWaitingOn
-} from "./contracts.js"
-import { AutomationActivitySchema, AutomationLastRunSchema } from "./projection-schema.js"
+} from "./projection-schema.js"
 
 export const AUTOMATION_STATE = {
   asking_connection: "asking_connection",

@@ -1,29 +1,56 @@
+import { projectedDecoderFor, routeFor, runBoundary } from "../common/boundary.js"
 import { ProtocolError } from "../common/errors.js"
 import { decodeStorageBackfills } from "./backfills.js"
 import { decodeStorageFiles } from "./files.js"
 import { decodeStorageRetention, encodeStorageRetention } from "./retention.js"
-import { makeEncoder, projectedDecoderFor, runBoundary } from "../common/boundary.js"
-import type {
-  PreparedStorageCleanupPreview,
-  PreparedStorageCleanupRequest,
-  StorageCleanupContext,
-  StorageCleanupPlan,
-  StorageSettingsPatch
-} from "./contracts.js"
 import {
-  decodeStorageCleanupPlanEffect,
-  decodeStorageCleanupRunForPlanEffect,
+  StorageCleanupContextInputSchema,
+  StorageCleanupPlanResponseSchema,
+  StorageCleanupRunInputSchema,
   StorageOverviewResponseSchema,
+  StorageSettingsPatchInputSchema,
   StorageSettingsResponseSchema,
+  currentSessionToWire,
+  decodeStorageCleanupRunForPlanEffect,
+  getStoragePlanId,
   mapOverview,
+  mapPlan,
   mapSettings,
-  encodeStorageCleanupContextEffect,
-  encodeStorageCleanupRequestEffect,
-  encodeStorageSettingsPatchEffect,
-  getStoragePlanId
+  type PreparedStorageCleanupPreview,
+  type PreparedStorageCleanupRequest,
+  type StorageCleanupContext,
+  type StorageCleanupPlan
 } from "./schema.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
+export * from "./retention.js"
+export * from "./files.js"
+export * from "./backfills.js"
+
+const decodeCleanupPlan = projectedDecoderFor(
+  StorageCleanupPlanResponseSchema,
+  mapPlan,
+  "Invalid Storage cleanup preview"
+)
+const encodeCleanupContext = routeFor(
+  StorageCleanupContextInputSchema,
+  (context) =>
+    JSON.stringify({
+      current_session: currentSessionToWire(context.currentSession),
+      pinned_session_ids: context.pinnedSessionIds
+    }),
+  "Invalid Storage cleanup context"
+)
+const encodeCleanupRun = routeFor(
+  StorageCleanupRunInputSchema,
+  ({ planId, context }) =>
+    JSON.stringify({
+      plan_id: planId,
+      current_session: currentSessionToWire(context.currentSession),
+      pinned_session_ids: context.pinnedSessionIds
+    }),
+  "Invalid Storage cleanup request"
+)
 
 export const storageDecoders = {
   backfills: decodeStorageBackfills,
@@ -44,17 +71,8 @@ export const storageDecoders = {
 export const storageRequests = {
   updateRetention: encodeStorageRetention,
   preview: (context: StorageCleanupContext): PreparedStorageCleanupPreview => ({
-    body: runBoundary(
-      encodeStorageCleanupContextEffect(context),
-      "Invalid Storage cleanup context",
-      "encode"
-    ),
-    decode: (value: unknown): StorageCleanupPlan =>
-      runBoundary(
-        decodeStorageCleanupPlanEffect(value),
-        "Invalid Storage cleanup preview",
-        "decode"
-      )
+    body: encodeCleanupContext(context),
+    decode: decodeCleanupPlan
   }),
   execute: (
     plan: StorageCleanupPlan,
@@ -68,11 +86,7 @@ export const storageRequests = {
       )
     }
     return {
-      body: runBoundary(
-        encodeStorageCleanupRequestEffect(planId, context),
-        "Invalid Storage cleanup request",
-        "encode"
-      ),
+      body: encodeCleanupRun({ planId, context }),
       decode: (value: unknown) =>
         runBoundary(
           decodeStorageCleanupRunForPlanEffect(value, planId, plan.actions.length),
@@ -81,8 +95,16 @@ export const storageRequests = {
         )
     }
   },
-  updateSettings: makeEncoder<StorageSettingsPatch>(
-    encodeStorageSettingsPatchEffect,
+  updateSettings: routeFor(
+    StorageSettingsPatchInputSchema,
+    (settings) =>
+      JSON.stringify({
+        max_space: settings.maxSpace,
+        allow_archived_session_deletion: settings.allowArchivedSessionDeletion,
+        allow_inactive_session_deletion: settings.allowInactiveSessionDeletion,
+        inactive_session_days: settings.inactiveSessionDays,
+        minimum_current_sessions: settings.minimumCurrentSessions
+      }),
     "Invalid Storage settings patch"
   )
 } as const
@@ -97,14 +119,3 @@ export const storageRoutes = Object.freeze({
   cleanup: "/storage/cleanup",
   tidy: "/storage/tidy"
 })
-
-export {
-  DEFAULT_STORAGE_RETENTION,
-  RETENTION,
-  type RetentionPeriod,
-  type StorageRetention
-} from "./retention.js"
-
-export type { StorageFile, StorageFiles } from "./files.js"
-export { STORAGE_FILE_KIND } from "./files.js"
-export type { StorageBackfill, StorageBackfills } from "./backfills.js"

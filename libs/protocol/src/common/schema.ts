@@ -5,19 +5,10 @@ import {
   AUTOMATION_DESTINATION,
   MEMORY_DESTINATION,
   SESSION_DESTINATION_TURN,
-  SETTINGS_DESTINATION_TAB,
-  type AppSettingsTabId
+  SETTINGS_DESTINATION_TAB
 } from "./navigation.js"
 import { PROVIDER_COST } from "./event-fields.js"
-import type { Agrees, Assert } from "./type-agreement.js"
-import {
-  CONNECTION_ACTION,
-  CONNECTION_STATE,
-  RUN_STATUS,
-  type ConnectionState,
-  type RuntimeRunStatus
-} from "../chat/runtime.js"
-import { TODO_REASON, TODO_STATUS } from "../sessions/todos/contracts.js"
+import { CONNECTION_ACTION, CONNECTION_STATE, RUN_STATUS } from "../chat/runtime.js"
 
 export const extraFields = [Schema.Record(Schema.String, Schema.Unknown)] as const
 export const unknownRecord = Schema.Record(Schema.String, Schema.Unknown)
@@ -111,10 +102,6 @@ export const ConnectionActionSchema = Schema.Literals(Object.values(CONNECTION_A
 
 export const AppSettingsTabIdSchema = Schema.Literals(Object.values(APP_SETTINGS_TAB))
 
-export type AppSettingsTabIdAgrees = Assert<
-  Agrees<typeof AppSettingsTabIdSchema.Type, AppSettingsTabId>
->
-
 export const AppDestinationSchema = Schema.Union([
   withExtras({ kind: Schema.Literal(APP_DESTINATION.home) }),
   withExtras({
@@ -176,10 +163,25 @@ export const SessionFocusSchema = withExtras({
   updated_at: IsoDateTimeStringSchema
 })
 
+export type SessionFocus = typeof SessionFocusSchema.Type
+
+export const TODO_STATUS = {
+  pending: "pending",
+  in_progress: "in_progress",
+  completed: "completed",
+  cancelled: "cancelled"
+} as const
+
+export const TODO_REASON = { unstated: "unstated", stated: "stated" } as const
+
+export type TodoStatus = (typeof TODO_STATUS)[keyof typeof TODO_STATUS]
+export type PlannedTodoStatus = Exclude<TodoStatus, typeof TODO_STATUS.cancelled>
+
 const TodoReasonSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(TODO_REASON.unstated) }),
   Schema.Struct({ kind: Schema.Literal(TODO_REASON.stated), text: Schema.String })
 ])
+export type TodoCancelReason = typeof TodoReasonSchema.Type
 
 export const PlannedTodoStatusSchema = Schema.Literals([
   TODO_STATUS.pending,
@@ -187,20 +189,21 @@ export const PlannedTodoStatusSchema = Schema.Literals([
   TODO_STATUS.completed
 ] as const)
 
-export const TodoListItemSchema = Schema.Union([
-  withExtras({ id: Schema.String, content: Schema.String, status: PlannedTodoStatusSchema }),
-  withExtras({
-    id: Schema.String,
-    content: Schema.String,
-    status: Schema.Literal(TODO_STATUS.cancelled),
-    reason: TodoReasonSchema
-  })
-])
+const PlannedTodoItemSchema = withExtras({
+  id: Schema.String,
+  content: Schema.String,
+  status: PlannedTodoStatusSchema
+})
 
-export type RuntimeRunStatusAgrees = Assert<
-  Agrees<(typeof RuntimeRunStatusSchema)["Type"], RuntimeRunStatus>
->
+const CancelledTodoItemSchema = withExtras({
+  id: Schema.String,
+  content: Schema.String,
+  status: Schema.Literal(TODO_STATUS.cancelled),
+  reason: TodoReasonSchema
+})
 
-export type ConnectionStateAgrees = Assert<
-  Agrees<(typeof ConnectionStateSchema)["Type"], ConnectionState>
->
+export const TodoListItemSchema = Schema.Union([PlannedTodoItemSchema, CancelledTodoItemSchema])
+
+export type PlannedTodoItem = typeof PlannedTodoItemSchema.Type
+export type CancelledTodoItem = typeof CancelledTodoItemSchema.Type
+export type TodoListItem = typeof TodoListItemSchema.Type

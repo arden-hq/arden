@@ -6,66 +6,54 @@ import {
   serverUrlIssue,
   type ServerUrlIssue
 } from "@arden-hq/std/url"
-import { strict } from "../common/boundary.js"
-import { Effect, Schema } from "effect"
+import { Schema } from "effect"
+import type { Mapped } from "../common/json.js"
 import { MCP_CONNECTION_STATUS } from "./status.js"
-import {
-  GITHUB_CONNECTION,
-  GITHUB_CONNECTION_SOURCE,
-  MCP_ACCOUNT,
-  MCP_AUTH,
-  MCP_DIAGNOSTICS,
-  MCP_EVENT_DELIVERY,
-  MCP_FOLDER,
-  MCP_OAUTH_CLIENT,
-  MCP_OAUTH_START,
-  MCP_OFFER_DECLINE,
-  MCP_OFFER_OUTCOME,
-  MCP_PRESET_AUTH,
-  MCP_PRESET_ID,
-  MCP_SERVER_DETAIL,
-  MCP_SERVER_PRESET,
-  MCP_TOOL_TITLE,
-  MCP_TRANSPORT,
-  type GitHubConnectionState,
-  type McpOAuthStartResponse,
-  type McpPresetInstallResponse,
-  type McpPresetListResponse,
-  type McpServer,
-  type McpServerListResponse,
-  type McpRemoveReceipt,
-  type McpTool
-} from "./contracts.js"
 
-const collectionPath = "/mcp/servers"
+export const MCP_PRESET_ID = {
+  github: "github",
+  linear: "linear",
+  notion: "notion",
+  slack: "slack",
+  vercel: "vercel"
+} as const
+export const MCP_PRESET_AUTH = { oauth: "oauth", token: "token" } as const
+export const MCP_OAUTH_CLIENT = { confidential: "confidential", dynamic: "dynamic" } as const
+export const MCP_TRANSPORT = { stdio: "stdio", http: "http" } as const
+export const MCP_AUTH = { none: "none", oauth: "oauth", headers: "headers" } as const
+export const MCP_FOLDER = { keep: "keep", home: "home", folder: "folder" } as const
+export const MCP_TOOL_TITLE = { untitled: "untitled", titled: "titled" } as const
+export const MCP_EVENT_DELIVERY = { poll: "poll", push: "push", webhook: "webhook" } as const
+export const MCP_SERVER_PRESET = { custom: "custom", preset: "preset" } as const
+export const MCP_SERVER_DETAIL = { quiet: "quiet", shown: "shown" } as const
+export const MCP_DIAGNOSTICS = { clean: "clean", captured: "captured" } as const
+export const MCP_ACCOUNT = { unknown: "unknown", identified: "identified" } as const
+export const MCP_OAUTH_START = {
+  connected: "connected",
+  authorized: "authorized",
+  pending: "pending"
+} as const
+export const GITHUB_CONNECTION = { disconnected: "disconnected", connected: "connected" } as const
+export const GITHUB_CONNECTION_SOURCE = { token: "token", app: "app" } as const
 
 export const McpServerNameSchema = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,31}$/))
-
 const McpRemoteToolNameSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
-
 export const McpPresetIdSchema = Schema.Literals(Object.values(MCP_PRESET_ID))
-
 const McpPresetTitleSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))
-
 const McpPresetDescriptionSchema = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(1_000)
 )
-
 const McpOAuthScopeSchema = Schema.String.check(
   Schema.isPattern(/^[\x21\x23-\x5B\x5D-\x7E]+$/u),
   Schema.isMaxLength(512)
 )
-
 const McpQualifiedToolNameSchema = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/))
-
 const McpSecretNameSchema = Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/))
-
 const McpSecretValueSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16_384))
-
 const McpSecretRecordSchema = Schema.Record(McpSecretNameSchema, McpSecretValueSchema)
 
-export const McpSecretPatchSchema = Schema.Struct({
+const McpSecretPatchSchema = Schema.Struct({
   set: McpSecretRecordSchema,
   retain: Schema.Array(McpSecretNameSchema)
 }).check(
@@ -80,10 +68,8 @@ export const McpSecretPatchSchema = Schema.Struct({
 )
 
 const McpCommandSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048))
-
 const McpArgumentSchema = Schema.String.check(Schema.isMaxLength(8_192))
-
-const McpFolderSchema = Schema.String.check(
+const McpFolderPathSchema = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(4_096),
   Schema.isPattern(/^\//)
@@ -128,13 +114,13 @@ const SortedUniqueScopesSchema = Schema.Array(McpOAuthScopeSchema).check(
   })
 )
 
-export const McpPresetServerSchema = Schema.Struct({
+const McpPresetServerSchema = Schema.Struct({
   name: McpServerNameSchema,
   title: McpPresetTitleSchema,
   url: McpUrlSchema
 })
 
-export const McpPresetSchema = Schema.Struct({
+const McpPresetSchema = Schema.Struct({
   id: McpPresetIdSchema,
   title: McpPresetTitleSchema,
   description: McpPresetDescriptionSchema,
@@ -170,19 +156,25 @@ export const McpPresetListResponseSchema = Schema.Struct({
   )
 })
 
-export const McpStdioTransportInputSchema = Schema.Struct({
+const McpFolderSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(MCP_FOLDER.home) }),
+  Schema.Struct({ kind: Schema.Literal(MCP_FOLDER.folder), path: McpFolderPathSchema })
+])
+
+const McpFolderInputSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(MCP_FOLDER.keep) }),
+  ...McpFolderSchema.members
+])
+
+const McpStdioTransportInputSchema = Schema.Struct({
   type: Schema.Literal(MCP_TRANSPORT.stdio),
   command: McpCommandSchema,
   args: Schema.Array(McpArgumentSchema).check(Schema.isMaxLength(128)),
   environment: McpSecretPatchSchema,
-  cwd: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(MCP_FOLDER.keep) }),
-    Schema.Struct({ kind: Schema.Literal(MCP_FOLDER.home) }),
-    Schema.Struct({ kind: Schema.Literal(MCP_FOLDER.folder), path: McpFolderSchema })
-  ])
+  cwd: McpFolderInputSchema
 })
 
-export const McpHttpTransportInputSchema = Schema.Struct({
+const McpHttpTransportInputSchema = Schema.Struct({
   type: Schema.Literal(MCP_TRANSPORT.http),
   url: McpUrlSchema,
   auth: McpAuthSchema,
@@ -196,7 +188,7 @@ export const McpHttpTransportInputSchema = Schema.Struct({
   )
 )
 
-export const McpTransportInputSchema = Schema.Union([
+const McpTransportInputSchema = Schema.Union([
   McpStdioTransportInputSchema,
   McpHttpTransportInputSchema
 ])
@@ -217,19 +209,19 @@ export const McpOfferDeclineRequestSchema = Schema.Struct({
   tool_call_id: Schema.NonEmptyString
 })
 
+const McpOfferOutcomeSchema = Schema.Literals(["open", "connected", "declined", "expired"] as const)
 export const McpOfferListSchema = Schema.Struct({
   offers: Schema.Array(
     Schema.Struct({
       tool_call_id: Schema.NonEmptyString,
-      outcome: Schema.Literals(Object.values(MCP_OFFER_OUTCOME)),
+      outcome: McpOfferOutcomeSchema,
       offered_at: Schema.NonEmptyString
     })
   )
 })
 
-export const McpOfferDeclineReceiptSchema = Schema.Struct({
-  outcome: Schema.Literals(Object.values(MCP_OFFER_DECLINE))
-})
+const McpOfferDeclineSchema = Schema.Literals(["declined", "already_answered"] as const)
+export const McpOfferDeclineReceiptSchema = Schema.Struct({ outcome: McpOfferDeclineSchema })
 
 const McpConnectionStatusSchema = Schema.Literals(Object.values(MCP_CONNECTION_STATUS))
 
@@ -242,75 +234,82 @@ const SortedUniqueNamesSchema = Schema.Array(McpSecretNameSchema).check(
   })
 )
 
-export const McpStdioTransportSchema = Schema.Struct({
+const McpStdioTransportSchema = Schema.Struct({
   type: Schema.Literal(MCP_TRANSPORT.stdio),
   command: McpCommandSchema,
   args: Schema.Array(McpArgumentSchema).check(Schema.isMaxLength(128)),
   environment_keys: SortedUniqueNamesSchema,
-  cwd: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(MCP_FOLDER.home) }),
-    Schema.Struct({ kind: Schema.Literal(MCP_FOLDER.folder), path: McpFolderSchema })
-  ])
+  cwd: McpFolderSchema
 })
 
-export const McpHttpTransportSchema = Schema.Struct({
+const McpHttpTransportSchema = Schema.Struct({
   type: Schema.Literal(MCP_TRANSPORT.http),
   url: McpUrlSchema,
   auth: McpAuthSchema,
   header_keys: SortedUniqueNamesSchema
 })
 
-export const McpTransportSchema = Schema.Union([McpStdioTransportSchema, McpHttpTransportSchema])
+const McpTransportSchema = Schema.Union([McpStdioTransportSchema, McpHttpTransportSchema])
 
-export const McpToolSchema = Schema.Struct({
+const McpToolTitleSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(MCP_TOOL_TITLE.untitled) }),
+  Schema.Struct({
+    kind: Schema.Literal(MCP_TOOL_TITLE.titled),
+    text: Schema.String.check(Schema.isMaxLength(512))
+  })
+])
+
+const McpToolSchema = Schema.Struct({
   name: McpRemoteToolNameSchema,
   full_name: McpQualifiedToolNameSchema,
-  title: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(MCP_TOOL_TITLE.untitled) }),
-    Schema.Struct({
-      kind: Schema.Literal(MCP_TOOL_TITLE.titled),
-      text: Schema.String.check(Schema.isMaxLength(512))
-    })
-  ]),
+  title: McpToolTitleSchema,
   description: Schema.String.check(Schema.isMaxLength(32_768))
 })
 
-export const McpEventSchema = Schema.Struct({
+const McpEventSchema = Schema.Struct({
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
   description: Schema.String.check(Schema.isMaxLength(32_768)),
   delivery: Schema.Array(Schema.Literals(Object.values(MCP_EVENT_DELIVERY))),
   input_schema: Schema.Record(Schema.String, Schema.Unknown)
 })
 
+const McpServerPresetSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(MCP_SERVER_PRESET.custom) }),
+  Schema.Struct({ kind: Schema.Literal(MCP_SERVER_PRESET.preset), id: McpPresetIdSchema })
+])
+
+const McpServerDetailSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(MCP_SERVER_DETAIL.quiet) }),
+  Schema.Struct({
+    kind: Schema.Literal(MCP_SERVER_DETAIL.shown),
+    text: Schema.String.check(Schema.isMaxLength(1_000))
+  })
+])
+
+const McpDiagnosticsSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(MCP_DIAGNOSTICS.clean) }),
+  Schema.Struct({
+    kind: Schema.Literal(MCP_DIAGNOSTICS.captured),
+    text: Schema.String.check(Schema.isMaxLength(8_192))
+  })
+])
+
+const McpAccountSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(MCP_ACCOUNT.unknown) }),
+  Schema.Struct({
+    kind: Schema.Literal(MCP_ACCOUNT.identified),
+    identity: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))
+  })
+])
+
 export const McpServerSchema = Schema.Struct({
   name: McpServerNameSchema,
-  preset: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(MCP_SERVER_PRESET.custom) }),
-    Schema.Struct({ kind: Schema.Literal(MCP_SERVER_PRESET.preset), id: McpPresetIdSchema })
-  ]),
+  preset: McpServerPresetSchema,
   enabled: Schema.Boolean,
   status: McpConnectionStatusSchema,
-  detail: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(MCP_SERVER_DETAIL.quiet) }),
-    Schema.Struct({
-      kind: Schema.Literal(MCP_SERVER_DETAIL.shown),
-      text: Schema.String.check(Schema.isMaxLength(1_000))
-    })
-  ]),
-  diagnostics: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(MCP_DIAGNOSTICS.clean) }),
-    Schema.Struct({
-      kind: Schema.Literal(MCP_DIAGNOSTICS.captured),
-      text: Schema.String.check(Schema.isMaxLength(8_192))
-    })
-  ]),
-  account: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(MCP_ACCOUNT.unknown) }),
-    Schema.Struct({
-      kind: Schema.Literal(MCP_ACCOUNT.identified),
-      identity: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))
-    })
-  ]),
+  detail: McpServerDetailSchema,
+  diagnostics: McpDiagnosticsSchema,
+  account: McpAccountSchema,
   transport: McpTransportSchema,
   tools: Schema.Array(McpToolSchema).check(
     Schema.makeFilter((tools) => {
@@ -378,16 +377,69 @@ export const McpOAuthStartResponseSchema = Schema.Union([
   })
 ])
 
-export const McpRemoveReceiptSchema: Schema.Codec<McpRemoveReceipt> = Schema.Struct({
+export const McpRemoveReceiptSchema = Schema.Struct({
   status: Schema.Literal("removed"),
   name: McpServerNameSchema
 })
 
-const mapTool = (tool: typeof McpToolSchema.Type): McpTool => ({
+export const GitHubConnectionStateSchema = Schema.Struct({
+  connection: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal(GITHUB_CONNECTION.disconnected) }),
+    Schema.Struct({
+      kind: Schema.Literal(GITHUB_CONNECTION.connected),
+      read_only: Schema.Boolean,
+      source: Schema.Literals(Object.values(GITHUB_CONNECTION_SOURCE))
+    })
+  ])
+})
+
+const GitHubTokenSchema = Schema.String.check(
+  Schema.isMinLength(20),
+  Schema.isMaxLength(512),
+  Schema.isPattern(/^[A-Za-z0-9_]+$/)
+)
+
+export const GitHubConnectRequestSchema = Schema.Struct({ token: GitHubTokenSchema })
+export const GitHubReadOnlyRequestSchema = Schema.Struct({ read_only: Schema.Boolean })
+
+export type McpPresetId = typeof McpPresetIdSchema.Type
+export type McpPresetServer = typeof McpPresetServerSchema.Type
+export type McpOAuthClient = (typeof MCP_OAUTH_CLIENT)[keyof typeof MCP_OAUTH_CLIENT]
+export type McpSecretPatch = typeof McpSecretPatchSchema.Type
+export type McpTransportKind = (typeof MCP_TRANSPORT)[keyof typeof MCP_TRANSPORT]
+export type McpAuth = typeof McpAuthSchema.Type
+export type McpFolder = typeof McpFolderSchema.Type
+export type McpFolderInput = typeof McpFolderInputSchema.Type
+export type McpToolTitle = typeof McpToolTitleSchema.Type
+export type McpEventDelivery = (typeof MCP_EVENT_DELIVERY)[keyof typeof MCP_EVENT_DELIVERY]
+export type McpServerPreset = typeof McpServerPresetSchema.Type
+export type McpServerDetail = typeof McpServerDetailSchema.Type
+export type McpDiagnostics = typeof McpDiagnosticsSchema.Type
+export type McpAccount = typeof McpAccountSchema.Type
+export type McpStdioTransportInput = typeof McpStdioTransportInputSchema.Type
+export type McpHttpTransportInput = typeof McpHttpTransportInputSchema.Type
+export type McpTransportInput = typeof McpTransportInputSchema.Type
+export type McpServerInput = typeof McpCreateServerRequestSchema.Type
+export type McpServerUpdate = typeof McpUpdateServerRequestSchema.Type
+export type McpOfferOutcome = typeof McpOfferOutcomeSchema.Type
+export type McpOfferDecline = typeof McpOfferDeclineSchema.Type
+export type McpRemoveReceipt = typeof McpRemoveReceiptSchema.Type
+export type GitHubConnectionSource =
+  (typeof GITHUB_CONNECTION_SOURCE)[keyof typeof GITHUB_CONNECTION_SOURCE]
+export type GitHubConnectRequest = typeof GitHubConnectRequestSchema.Type
+
+const mapTool = (tool: typeof McpToolSchema.Type) => ({
   name: tool.name,
   fullName: tool.full_name,
   title: tool.title,
   description: tool.description
+})
+
+const mapEvent = (event: typeof McpEventSchema.Type) => ({
+  name: event.name,
+  description: event.description,
+  delivery: event.delivery,
+  inputSchema: event.input_schema
 })
 
 const mapPreset = (preset: typeof McpPresetSchema.Type) => ({
@@ -422,7 +474,7 @@ const mapTransport = (transport: typeof McpTransportSchema.Type) =>
         headerKeys: transport.header_keys
       }
 
-export const mapServer = (server: typeof McpServerSchema.Type): McpServer => ({
+const mapServerValue = (server: typeof McpServerSchema.Type) => ({
   name: server.name,
   preset: server.preset,
   enabled: server.enabled,
@@ -432,102 +484,28 @@ export const mapServer = (server: typeof McpServerSchema.Type): McpServer => ({
   account: server.account,
   transport: mapTransport(server.transport),
   tools: server.tools.map(mapTool),
-  events: server.events.map((event) => ({
-    name: event.name,
-    description: event.description,
-    delivery: event.delivery,
-    inputSchema: event.input_schema
-  }))
+  events: server.events.map(mapEvent)
 })
 
-export const mapPresetInstall = (
-  response: typeof McpPresetInstallResponseSchema.Type
-): McpPresetInstallResponse => ({
+const mapPresetInstallValue = (response: typeof McpPresetInstallResponseSchema.Type) => ({
   presetId: response.preset_id,
-  servers: response.servers.map(mapServer)
+  servers: response.servers.map(mapServerValue)
 })
 
-export const toMcpPresetList = (
-  response: typeof McpPresetListResponseSchema.Type
-): McpPresetListResponse => ({ presets: response.presets.map(mapPreset) })
+const mapPresetListValue = (response: typeof McpPresetListResponseSchema.Type) => ({
+  presets: response.presets.map(mapPreset)
+})
 
-export const toMcpServerList = (
-  response: typeof McpServerListResponseSchema.Type
-): McpServerListResponse => ({ servers: response.servers.map(mapServer) })
+const mapServerListValue = (response: typeof McpServerListResponseSchema.Type) => ({
+  servers: response.servers.map(mapServerValue)
+})
 
-export const toMcpOAuthStart = (
-  response: typeof McpOAuthStartResponseSchema.Type
-): McpOAuthStartResponse =>
+const mapOAuthStartValue = (response: typeof McpOAuthStartResponseSchema.Type) =>
   response.status === MCP_OAUTH_START.pending
     ? { name: response.name, status: response.status, authorizationUrl: response.authorization_url }
     : { name: response.name, status: response.status }
 
-export const encodeMcpCreateServerRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(McpCreateServerRequestSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
-
-export const encodeMcpUpdateServerRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(McpUpdateServerRequestSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
-
-export const encodeMcpSetEnabledRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(McpSetEnabledRequestSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
-
-export const encodeMcpOfferDeclineRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(McpOfferDeclineRequestSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
-
-export const encodeMcpServerPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(McpServerNameSchema)(value).pipe(
-    Effect.map((name) => `${collectionPath}/${encodeURIComponent(name)}`)
-  )
-
-export const encodeMcpPresetPathEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(McpPresetIdSchema)(value).pipe(
-    Effect.map((presetId) => `/mcp/presets/${encodeURIComponent(presetId)}`)
-  )
-
-export const GitHubConnectionStateSchema = Schema.Struct({
-  connection: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(GITHUB_CONNECTION.disconnected) }),
-    Schema.Struct({
-      kind: Schema.Literal(GITHUB_CONNECTION.connected),
-      read_only: Schema.Boolean,
-      source: Schema.Literals(Object.values(GITHUB_CONNECTION_SOURCE))
-    })
-  ])
-})
-
-const GitHubTokenSchema = Schema.String.check(
-  Schema.isMinLength(20),
-  Schema.isMaxLength(512),
-  Schema.isPattern(/^[A-Za-z0-9_]+$/)
-)
-
-export const GitHubConnectRequestSchema = Schema.Struct({ token: GitHubTokenSchema })
-
-export const GitHubReadOnlyRequestSchema = Schema.Struct({ read_only: Schema.Boolean })
-
-export const toGitHubConnectionState = (
-  response: typeof GitHubConnectionStateSchema.Type
-): GitHubConnectionState => ({
+const mapGitHubConnectionStateValue = (response: typeof GitHubConnectionStateSchema.Type) => ({
   connection:
     response.connection.kind === GITHUB_CONNECTION.connected
       ? {
@@ -538,16 +516,40 @@ export const toGitHubConnectionState = (
       : response.connection
 })
 
-export const encodeGitHubConnectRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(GitHubConnectRequestSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
+export type McpPreset = Mapped<typeof mapPreset>
+export type McpPresetOAuth = Extract<
+  McpPreset["auth"],
+  { readonly type: typeof MCP_PRESET_AUTH.oauth }
+>
+export type McpPresetToken = Extract<
+  McpPreset["auth"],
+  { readonly type: typeof MCP_PRESET_AUTH.token }
+>
+export type McpPresetListResponse = Mapped<typeof mapPresetListValue>
+export type McpTransport = Mapped<typeof mapTransport>
+export type McpStdioTransport = Extract<McpTransport, { readonly type: typeof MCP_TRANSPORT.stdio }>
+export type McpHttpTransport = Extract<McpTransport, { readonly type: typeof MCP_TRANSPORT.http }>
+export type McpTool = Mapped<typeof mapTool>
+export type McpEvent = Mapped<typeof mapEvent>
+export type McpServer = Mapped<typeof mapServerValue>
+export type McpServerListResponse = Mapped<typeof mapServerListValue>
+export type McpPresetInstallResponse = Mapped<typeof mapPresetInstallValue>
+export type McpOAuthStartResponse = Mapped<typeof mapOAuthStartValue>
+export type GitHubConnectionState = Mapped<typeof mapGitHubConnectionStateValue>
 
-export const encodeGitHubReadOnlyRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(GitHubReadOnlyRequestSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
+export const mapServer = (server: typeof McpServerSchema.Type): McpServer => mapServerValue(server)
+export const mapPresetInstall = (
+  response: typeof McpPresetInstallResponseSchema.Type
+): McpPresetInstallResponse => mapPresetInstallValue(response)
+export const toMcpPresetList = (
+  response: typeof McpPresetListResponseSchema.Type
+): McpPresetListResponse => mapPresetListValue(response)
+export const toMcpServerList = (
+  response: typeof McpServerListResponseSchema.Type
+): McpServerListResponse => mapServerListValue(response)
+export const toMcpOAuthStart = (
+  response: typeof McpOAuthStartResponseSchema.Type
+): McpOAuthStartResponse => mapOAuthStartValue(response)
+export const toGitHubConnectionState = (
+  response: typeof GitHubConnectionStateSchema.Type
+): GitHubConnectionState => mapGitHubConnectionStateValue(response)

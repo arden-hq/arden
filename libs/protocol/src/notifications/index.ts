@@ -1,4 +1,4 @@
-import type { RecordToldEvent, RecordToldStatus } from "../events/contracts.js"
+import type { RecordToldEvent, RecordToldStatus } from "../events/schema.js"
 
 export const NOTICE_RECORD = { ending: "ending", entity: "entity", ask: "ask" } as const
 

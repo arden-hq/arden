@@ -1,5 +1,5 @@
 import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
-import { INTERACTION_REFERENCE, SENDER_CAUSE, type InteractionSender } from "../chat/history.js"
+import { INTERACTION_REFERENCE, SENDER_CAUSE, type InteractionSender } from "../chat/interaction.js"
 
 export interface WorkMessageFacts {
   readonly role: string

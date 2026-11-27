@@ -1,26 +1,16 @@
-import { decoderFor, makeEncoder } from "../common/boundary.js"
-import type { DismissInboxRequest, MarkInboxReadRequest } from "./contracts.js"
-import {
-  InboxViewSchema,
-  encodeDismissInboxRequestEffect,
-  encodeMarkInboxReadRequestEffect
-} from "./schema.js"
+import { decoderFor, strictEncoderFor } from "../common/boundary.js"
+import { DismissInboxRequestSchema, InboxViewSchema, MarkInboxReadRequestSchema } from "./schema.js"
 
-export * from "./contracts.js"
+export { INBOX_ITEM_LIMIT, INBOX_ITEM_SOURCE, INBOX_SCOPE, INBOX_SPACE } from "./schema.js"
+export type * from "./schema.js"
 
 export const inboxDecoders = {
   view: decoderFor(InboxViewSchema, "Invalid Inbox response")
 } as const
 
 export const inboxRequests = {
-  markRead: makeEncoder<MarkInboxReadRequest>(
-    encodeMarkInboxReadRequestEffect,
-    "Invalid Inbox read request"
-  ),
-  dismiss: makeEncoder<DismissInboxRequest>(
-    encodeDismissInboxRequestEffect,
-    "Invalid Inbox dismiss request"
-  )
+  markRead: strictEncoderFor(MarkInboxReadRequestSchema, "Invalid Inbox read request"),
+  dismiss: strictEncoderFor(DismissInboxRequestSchema, "Invalid Inbox dismiss request")
 } as const
 
 export const inboxRoutes = Object.freeze({

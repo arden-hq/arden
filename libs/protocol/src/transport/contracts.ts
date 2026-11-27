@@ -1,4 +1,4 @@
-import type { ServerEvent } from "../events/contracts.js"
+import type { ServerEvent } from "../events/schema.js"
 
 export const SSE_FRAME_ID = { anonymous: "anonymous", identified: "identified" } as const
 

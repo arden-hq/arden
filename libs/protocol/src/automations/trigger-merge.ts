@@ -1,10 +1,10 @@
-import type { AutomationCondition } from "./contracts.js"
 import {
   APP_EVENT,
   LEAD_EVENT,
   TRIGGER_INPUT,
   TRIGGER_STATE,
   TRIGGER_TYPE,
+  type AutomationCondition,
   type EventLead,
   type OldEventCondition,
   type RunOnlyIf,
@@ -15,7 +15,7 @@ import {
   type EventTriggerEdit,
   type KeptField,
   type McpEventSelector
-} from "./trigger-contracts.js"
+} from "./trigger-schema.js"
 
 export interface StoredTriggers {
   readonly triggers: ReadonlyArray<AutomationTrigger>

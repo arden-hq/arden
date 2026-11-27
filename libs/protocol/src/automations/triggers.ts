@@ -1,5 +1,6 @@
 import { countOf } from "@arden-hq/std/count"
-import type { AutomationConditionOperator, AutomationEventCatalogField } from "./contracts.js"
+import type { AutomationEventCatalogField } from "./schema.js"
+import type { AutomationConditionOperator } from "./trigger-schema.js"
 
 export const TEXT_OPERATORS = [
   "eq",

@@ -1,22 +1,29 @@
-import { makeEncoder, projectedDecoderFor, runBoundary } from "../common/boundary.js"
-import type { ChatEndpointDraft, ModelEndpointDraft, ModelEndpointKind } from "./contracts.js"
+import { decoderFor, projectedDecoderFor, routeFor, strictEncoderFor } from "../common/boundary.js"
 import {
+  CHAT_ENDPOINT_AUTH,
+  CHAT_ENDPOINT_SERVICE,
   ChatEndpointCheckResponseSchema,
+  ChatEndpointDraftRequestSchema,
+  ChatEndpointIdSchema,
   ChatEndpointSaveResponseSchema,
-  encodeChatEndpointDraftEffect,
-  encodeChatEndpointPathEffect,
+  MODEL_ENDPOINT_AUTH,
+  ModelEndpointCheckResponseSchema,
+  ModelEndpointDraftRequestSchema,
+  ModelEndpointSaveResponseSchema,
+  ModelEndpointsResponseSchema,
   mapChatEndpointCheck,
   mapChatEndpointSave,
-  encodeModelEndpointDraftEffect,
-  mapModelEndpointCheck,
-  mapModelEndpoints,
   mapModelEndpointSave,
-  ModelEndpointCheckResponseSchema,
-  ModelEndpointSaveResponseSchema,
-  ModelEndpointsResponseSchema
+  mapModelEndpoints,
+  type ChatEndpointDraft,
+  type ModelEndpointDraft,
+  type ModelEndpointKind
 } from "./schema.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
+
+const encodeDraftWire = strictEncoderFor(ModelEndpointDraftRequestSchema, "Invalid model endpoint")
+const encodeChatDraftWire = strictEncoderFor(ChatEndpointDraftRequestSchema, "Invalid model server")
 
 export const modelEndpointDecoders = {
   endpoints: projectedDecoderFor(
@@ -29,11 +36,7 @@ export const modelEndpointDecoders = {
     mapModelEndpointSave,
     "Invalid model endpoint save result"
   ),
-  check: projectedDecoderFor(
-    ModelEndpointCheckResponseSchema,
-    mapModelEndpointCheck,
-    "Invalid model endpoint check"
-  ),
+  check: decoderFor(ModelEndpointCheckResponseSchema, "Invalid model endpoint check"),
   chatSave: projectedDecoderFor(
     ChatEndpointSaveResponseSchema,
     mapChatEndpointSave,
@@ -47,12 +50,45 @@ export const modelEndpointDecoders = {
 } as const
 
 export const modelEndpointRequests = {
-  draft: makeEncoder<ModelEndpointDraft>(encodeModelEndpointDraftEffect, "Invalid model endpoint"),
-  chatDraft: makeEncoder<ChatEndpointDraft>(encodeChatEndpointDraftEffect, "Invalid model server")
+  draft: (draft: ModelEndpointDraft): string =>
+    encodeDraftWire({
+      base_url: draft.baseUrl,
+      format: draft.format,
+      model: draft.model,
+      input: draft.input,
+      auth:
+        draft.auth.kind === MODEL_ENDPOINT_AUTH.bearer
+          ? { kind: MODEL_ENDPOINT_AUTH.bearer, api_key: draft.auth.apiKey }
+          : draft.auth
+    }),
+  chatDraft: (draft: ChatEndpointDraft): string =>
+    encodeChatDraftWire(
+      draft.service === CHAT_ENDPOINT_SERVICE.llamaCpp
+        ? {
+            service: draft.service,
+            base_url: draft.baseUrl,
+            auth:
+              draft.auth.kind === CHAT_ENDPOINT_AUTH.bearer
+                ? { kind: CHAT_ENDPOINT_AUTH.bearer, api_key: draft.auth.apiKey }
+                : draft.auth
+          }
+        : {
+            service: draft.service,
+            base_url: draft.baseUrl,
+            models: draft.models,
+            auth:
+              draft.auth.kind === CHAT_ENDPOINT_AUTH.bearer
+                ? { kind: CHAT_ENDPOINT_AUTH.bearer, api_key: draft.auth.apiKey }
+                : draft.auth
+          }
+    )
 } as const
 
-const chatServerPath = (id: string): string =>
-  runBoundary(encodeChatEndpointPathEffect(id), "Invalid model server route", "encode")
+const chatServerPath = routeFor(
+  ChatEndpointIdSchema,
+  (valid) => `/model-endpoints/chat/${valid}`,
+  "Invalid model server route"
+)
 
 export const modelEndpointRoutes = {
   list: "/model-endpoints",

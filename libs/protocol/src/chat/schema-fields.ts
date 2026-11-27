@@ -1,7 +1,11 @@
+import { IMAGE_MEDIA_TYPE } from "@arden-hq/std/message-vocabulary"
 import { Schema } from "effect"
-import { CHAT_MESSAGE_MAX_LENGTH } from "./contracts.js"
-import { IMAGE_MEDIA_TYPE } from "./history.js"
 import { nonRelativePathSegment } from "../common/routes.js"
+
+export const CHAT_REPLY_QUOTES_MAX = 10
+export const CHAT_MESSAGE_MAX_LENGTH = 100_000
+export const CHAT_QUEUE_LIMIT = 10
+export const HISTORY_PAGE_LIMIT = 100
 
 export const ImageMediaTypeSchema = Schema.Literals(Object.values(IMAGE_MEDIA_TYPE))
 export const ImageDataSchema = Schema.String.check(Schema.isMinLength(1), Schema.isBase64())

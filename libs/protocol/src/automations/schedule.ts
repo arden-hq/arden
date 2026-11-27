@@ -1,15 +1,15 @@
 import { parseCalendarDay } from "@arden-hq/std/time"
 import { DateTime, Option, Schema } from "effect"
 import {
+  AutomationTriggerSchema,
   TRIGGER_STATE,
   TRIGGER_TYPE,
   type AutomationTriggerSpec,
   type IntervalWindow,
   type TimeTriggerSchedule,
   type TriggerDays
-} from "./trigger-contracts.js"
+} from "./trigger-schema.js"
 import { parseIntervalMinutes } from "./interval.js"
-import { AutomationTriggerSchema } from "./trigger-schema.js"
 
 const decodeStoredTriggers = Schema.decodeUnknownOption(Schema.Array(AutomationTriggerSchema))
 

@@ -4,7 +4,7 @@ import {
   type GoogleAccount,
   type GoogleGrant,
   type GoogleServiceId
-} from "./contracts.js"
+} from "./schema.js"
 
 interface GoogleGrantScopes {
   readonly service: GoogleServiceId

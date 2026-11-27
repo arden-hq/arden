@@ -1,19 +1,29 @@
 import { Schema } from "effect"
+import type { Mapped } from "../common/json.js"
 import { NonNegativeIntSchema, withExtras } from "../common/schema.js"
-import { MODEL_ENDPOINT_INPUT } from "../model-endpoints/contracts.js"
-import {
-  LOCAL_MODEL_INSTALL_REASON,
-  LOCAL_MODEL_INSTALL_STATE,
-  LOCAL_MODEL_KIND,
-  LOCAL_MODEL_RUNTIME,
-  LOCAL_MODELS_FREE_SPACE,
-  type LocalModelInfo,
-  type LocalModelInstall,
-  type LocalModelsStatus
-} from "./contracts.js"
+import { MODEL_ENDPOINT_INPUT } from "../model-endpoints/schema.js"
+
+export const LOCAL_MODEL_INSTALL_STATE = {
+  absent: "absent",
+  downloading: "downloading",
+  stopped: "stopped",
+  failed: "failed",
+  noSpace: "no_space",
+  installed: "installed"
+} as const
+export const LOCAL_MODEL_INSTALL_REASON = {
+  network: "network",
+  hash: "hash",
+  disk: "disk"
+} as const
+export const LOCAL_MODEL_KIND = { embedding: "embedding" } as const
+export const LOCAL_MODELS_FREE_SPACE = { measured: "measured", unmeasured: "unmeasured" } as const
+
+export type LocalModelInstallReason =
+  (typeof LOCAL_MODEL_INSTALL_REASON)[keyof typeof LOCAL_MODEL_INSTALL_REASON]
+export type LocalModelKind = (typeof LOCAL_MODEL_KIND)[keyof typeof LOCAL_MODEL_KIND]
 
 const ModelIdSchema = Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u))
-
 const bytes = { received_bytes: NonNegativeIntSchema, total_bytes: NonNegativeIntSchema }
 
 const InstallWireSchema = Schema.Union([
@@ -50,33 +60,30 @@ const ModelWireSchema = withExtras({
 })
 
 const RuntimeWireSchema = Schema.Union([
-  withExtras({
-    state: Schema.Literals([
-      LOCAL_MODEL_RUNTIME.stopped,
-      LOCAL_MODEL_RUNTIME.starting,
-      LOCAL_MODEL_RUNTIME.running
-    ])
+  withExtras({ state: Schema.Literals(["stopped", "starting", "running"] as const) }),
+  withExtras({ state: Schema.Literal("failed"), error: Schema.NonEmptyString })
+])
+
+const FreeSpaceSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal(LOCAL_MODELS_FREE_SPACE.measured),
+    bytes: NonNegativeIntSchema
   }),
-  withExtras({ state: Schema.Literal(LOCAL_MODEL_RUNTIME.failed), error: Schema.NonEmptyString })
+  Schema.Struct({ kind: Schema.Literal(LOCAL_MODELS_FREE_SPACE.unmeasured) })
 ])
 
 export const LocalModelsStatusResponseSchema = withExtras({
   models: Schema.Array(ModelWireSchema),
-  free_space: Schema.Union([
-    Schema.Struct({
-      kind: Schema.Literal(LOCAL_MODELS_FREE_SPACE.measured),
-      bytes: NonNegativeIntSchema
-    }),
-    Schema.Struct({ kind: Schema.Literal(LOCAL_MODELS_FREE_SPACE.unmeasured) })
-  ]),
+  free_space: FreeSpaceSchema,
   runtime: RuntimeWireSchema
 })
 
-type InstallWire = Schema.Schema.Type<typeof InstallWireSchema>
-type ModelWire = Schema.Schema.Type<typeof ModelWireSchema>
-type StatusWire = Schema.Schema.Type<typeof LocalModelsStatusResponseSchema>
+export type LocalModelsFreeSpace = typeof FreeSpaceSchema.Type
+type InstallWire = typeof InstallWireSchema.Type
+type ModelWire = typeof ModelWireSchema.Type
+type StatusWire = typeof LocalModelsStatusResponseSchema.Type
 
-const installFromWire = (install: InstallWire): LocalModelInstall => {
+const installFromWire = (install: InstallWire) => {
   switch (install.state) {
     case LOCAL_MODEL_INSTALL_STATE.absent:
     case LOCAL_MODEL_INSTALL_STATE.installed:
@@ -103,6 +110,34 @@ const installFromWire = (install: InstallWire): LocalModelInstall => {
       }
   }
 }
+
+const modelFromWire = (model: ModelWire) => ({
+  id: model.id,
+  kind: model.kind,
+  name: model.name,
+  license: model.license,
+  licenseUrl: model.license_url,
+  input: model.input,
+  totalBytes: model.total_bytes,
+  install: installFromWire(model.install)
+})
+
+const mapLocalModelsStatusValue = (status: StatusWire) => ({
+  models: status.models.map(modelFromWire),
+  freeSpace: status.free_space,
+  runtime:
+    status.runtime.state === "failed"
+      ? { state: "failed" as const, error: status.runtime.error }
+      : { state: status.runtime.state }
+})
+
+export type LocalModelInstall = Mapped<typeof installFromWire>
+export type LocalModelInfo = Mapped<typeof modelFromWire>
+export type LocalModelsStatus = Mapped<typeof mapLocalModelsStatusValue>
+export type LocalModelRuntime = LocalModelsStatus["runtime"]
+
+export const mapLocalModelsStatus = (status: StatusWire): LocalModelsStatus =>
+  mapLocalModelsStatusValue(status)
 
 const installToWire = (install: LocalModelInstall): InstallWire => {
   switch (install.state) {
@@ -132,26 +167,6 @@ const installToWire = (install: LocalModelInstall): InstallWire => {
   }
 }
 
-const modelFromWire = (model: ModelWire): LocalModelInfo => ({
-  id: model.id,
-  kind: model.kind,
-  name: model.name,
-  license: model.license,
-  licenseUrl: model.license_url,
-  input: model.input,
-  totalBytes: model.total_bytes,
-  install: installFromWire(model.install)
-})
-
-export const mapLocalModelsStatus = (status: StatusWire): LocalModelsStatus => ({
-  models: status.models.map(modelFromWire),
-  freeSpace: status.free_space,
-  runtime:
-    status.runtime.state === LOCAL_MODEL_RUNTIME.failed
-      ? { state: LOCAL_MODEL_RUNTIME.failed, error: status.runtime.error }
-      : { state: status.runtime.state }
-})
-
 export const localModelsStatusResponse = (status: LocalModelsStatus): StatusWire => ({
   models: status.models.map((model) => ({
     id: model.id,
@@ -165,7 +180,7 @@ export const localModelsStatusResponse = (status: LocalModelsStatus): StatusWire
   })),
   free_space: status.freeSpace,
   runtime:
-    status.runtime.state === LOCAL_MODEL_RUNTIME.failed
-      ? { state: LOCAL_MODEL_RUNTIME.failed, error: status.runtime.error }
+    status.runtime.state === "failed"
+      ? { state: "failed", error: status.runtime.error }
       : { state: status.runtime.state }
 })

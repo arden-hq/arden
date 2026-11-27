@@ -1,33 +1,34 @@
-import { SERVER_EVENT_TYPE, eventTypeLiterals } from "../common/event-types.js"
 import { Schema } from "effect"
-import type { Agrees, Assert } from "../common/type-agreement.js"
-import { ENTITY_TARGET, LINK, TASK_SPACE } from "../common/links.js"
-import { SessionListItemSchema } from "../sessions/state-schema.js"
-import type { EventFrame, Framed } from "../common/event-fields.js"
-import {
-  NAVIGATION_MODE,
-  RECORD_TOLD_STATUS,
-  TASK_WORK_STATE,
-  type AutomationEvent,
-  type LifecycleFeedBody,
-  type RecordToldStatus,
-  type ServerEvent,
-  type TaskWorkChangedEvent
-} from "./contracts.js"
-import { NAVIGATION_ASKED_BY } from "../common/navigation.js"
-import type { JsonRecord } from "../common/json.js"
 import { AUTOMATION_RUN_OUTCOMES } from "../automations/outcome.js"
-
 import { ChatServerEventSchema, StreamKeepaliveEventSchema } from "../chat/schema.js"
+import type { EventFrame, Framed } from "../common/event-fields.js"
+import { SERVER_EVENT_TYPE, eventTypeLiterals } from "../common/event-types.js"
+import { ENTITY_TARGET, LINK, TASK_SPACE } from "../common/links.js"
+import { NAVIGATION_ASKED_BY } from "../common/navigation.js"
 import {
   AppDestinationSchema,
   IsoDateTimeStringSchema,
+  NonNegativeIntSchema,
   event,
   isEventFrame,
-  sessionEvent,
-  NonNegativeIntSchema
+  sessionEvent
 } from "../common/schema.js"
 import { ACTIVE_RUN_STATUSES } from "../runs/status.js"
+import { SessionListItemSchema } from "../sessions/state-schema.js"
+
+export * from "../common/links.js"
+
+export const RECORD_TOLD_STATUS = {
+  finished: "finished",
+  blocked: "blocked",
+  failed: "failed",
+  cancelled: "cancelled",
+  silent: "silent",
+  waiting: "waiting",
+  done: "done",
+  paused: "paused",
+  posted: "posted"
+} as const
 
 export const StreamResetEventSchema = event(SERVER_EVENT_TYPE.streamReset, {
   session_id: Schema.NonEmptyString,
@@ -95,16 +96,16 @@ export const ChatInputCommittedEventSchema = event(SERVER_EVENT_TYPE.chatInputCo
 export const SessionBlockingWorkEventSchema = sessionEvent(
   SERVER_EVENT_TYPE.sessionBlockingWork,
   Schema.NonEmptyString,
-  {
-    blocking_work: Schema.Boolean
-  }
+  { blocking_work: Schema.Boolean }
 )
+
+const NavigationModeSchema = Schema.Literals(["offer", "open"] as const)
 
 export const NavigationRequestedEventSchema = event(SERVER_EVENT_TYPE.navigationRequested, {
   origin_session_id: Schema.NonEmptyString,
   destination: AppDestinationSchema,
   label: Schema.NonEmptyString,
-  mode: Schema.Literals(Object.values(NAVIGATION_MODE)),
+  mode: NavigationModeSchema,
   asked_by: Schema.Union([
     Schema.Struct({ kind: Schema.Literal(NAVIGATION_ASKED_BY.untracked) }),
     Schema.Struct({
@@ -118,15 +119,17 @@ export const McpServerChangedEventSchema = event(SERVER_EVENT_TYPE.mcpServerChan
   server: Schema.NonEmptyString
 })
 
+const EntityKindSchema = Schema.Literals([
+  "session",
+  "space",
+  "automation",
+  "permission",
+  "task",
+  "proposal"
+] as const)
+
 export const EntityChangedEventSchema = event(SERVER_EVENT_TYPE.entityChanged, {
-  kind: Schema.Literals([
-    "session",
-    "space",
-    "automation",
-    "permission",
-    "task",
-    "proposal"
-  ] as const),
+  kind: EntityKindSchema,
   target: Schema.Union([
     Schema.Struct({ kind: Schema.Literal(ENTITY_TARGET.many) }),
     Schema.Struct({ kind: Schema.Literal(ENTITY_TARGET.one), id: Schema.NonEmptyString })
@@ -177,50 +180,26 @@ const taskWorkEventFields = {
   started_at: IsoDateTimeStringSchema
 }
 
-export const TaskWorkChangedEventSchema: Schema.Codec<TaskWorkChangedEvent> = Schema.Union([
-  event(SERVER_EVENT_TYPE.taskWorkChanged, {
-    ...taskWorkEventFields,
-    state: Schema.Literal(TASK_WORK_STATE.running),
-    phase: Schema.Literals(ACTIVE_RUN_STATUSES),
-    ended_at: Schema.Null,
-    outcome: Schema.Null
-  }),
-  event(SERVER_EVENT_TYPE.taskWorkChanged, {
-    ...taskWorkEventFields,
-    state: Schema.Literal(TASK_WORK_STATE.ended),
-    phase: Schema.Literal(TASK_WORK_STATE.ended),
-    ended_at: IsoDateTimeStringSchema,
-    outcome: Schema.Literals(["finished", "failed", "stopped"] as const)
-  })
+const TaskWorkRunningEventSchema = event(SERVER_EVENT_TYPE.taskWorkChanged, {
+  ...taskWorkEventFields,
+  state: Schema.Literal("running"),
+  phase: Schema.Literals(ACTIVE_RUN_STATUSES),
+  ended_at: Schema.Null,
+  outcome: Schema.Null
+})
+
+const TaskWorkEndedEventSchema = event(SERVER_EVENT_TYPE.taskWorkChanged, {
+  ...taskWorkEventFields,
+  state: Schema.Literal("ended"),
+  phase: Schema.Literal("ended"),
+  ended_at: IsoDateTimeStringSchema,
+  outcome: Schema.Literals(["finished", "failed", "stopped"] as const)
+})
+
+export const TaskWorkChangedEventSchema = Schema.Union([
+  TaskWorkRunningEventSchema,
+  TaskWorkEndedEventSchema
 ])
-
-const automationEventSchemas = [
-  AutomationProgressEventSchema,
-  AutomationFinishedEventSchema,
-  RecordToldEventSchema,
-  SessionCreatedEventSchema,
-  SessionActivityEventSchema,
-  ChatInputCommittedEventSchema,
-  SessionBlockingWorkEventSchema,
-  NavigationRequestedEventSchema,
-  McpServerChangedEventSchema,
-  EntityChangedEventSchema,
-  WorkChangedEventSchema,
-  TaskProposalChangedEventSchema,
-  FocusChoiceChangedEventSchema,
-  TaskWorkChangedEventSchema,
-  TaskVisibilityChangedEventSchema,
-  QuestionChangedEventSchema,
-  StreamKeepaliveEventSchema,
-  StreamResetEventSchema
-] as const
-
-export const AutomationEventSchema: Schema.Codec<AutomationEvent, JsonRecord> =
-  Schema.Union(automationEventSchemas)
-
-export type AutomationEventAgrees = Assert<
-  Agrees<(typeof automationEventSchemas)[number]["Type"], AutomationEvent>
->
 
 const lifecycleFeedSchemas = [
   AutomationProgressEventSchema,
@@ -241,11 +220,19 @@ const lifecycleFeedSchemas = [
   QuestionChangedEventSchema
 ] as const
 
-const LifecycleFeedBodySchema: Schema.Codec<LifecycleFeedBody, JsonRecord> =
-  Schema.Union(lifecycleFeedSchemas)
+const LifecycleFeedBodySchema = Schema.Union(lifecycleFeedSchemas)
+export type LifecycleFeedBody = typeof LifecycleFeedBodySchema.Type
+
+const automationEventSchemas = [
+  ...lifecycleFeedSchemas,
+  StreamKeepaliveEventSchema,
+  StreamResetEventSchema
+] as const
+
+export const AutomationEventSchema = Schema.Union(automationEventSchemas)
 
 const FramedLifecycleFeedEventSchema = LifecycleFeedBodySchema.pipe(
-  Schema.refine((event): event is Framed<LifecycleFeedBody, EventFrame> => isEventFrame(event), {
+  Schema.refine((ev): ev is Framed<LifecycleFeedBody, EventFrame> => isEventFrame(ev), {
     message: "lifecycle events must carry seq, timestamp and replay"
   })
 )
@@ -256,17 +243,33 @@ const serverEventSchemas = [
   StreamResetEventSchema
 ] as const
 
-export const ServerEventSchema: Schema.Codec<ServerEvent, JsonRecord> =
-  Schema.Union(serverEventSchemas)
+export const ServerEventSchema = Schema.Union(serverEventSchemas)
 
 export const SERVER_EVENT_TYPES: ReadonlySet<string> = eventTypeLiterals(serverEventSchemas)
 
 export const isKnownServerEventType = (type: string): boolean => SERVER_EVENT_TYPES.has(type)
 
-export type ServerEventAgrees = Assert<
-  Agrees<(typeof serverEventSchemas)[number]["Type"], ServerEvent>
->
-
-export type RecordToldStatusAgrees = Assert<
-  Agrees<(typeof RecordToldStatusSchema)["Type"], RecordToldStatus>
->
+export type StreamResetEvent = typeof StreamResetEventSchema.Type
+export type AutomationProgressEvent = typeof AutomationProgressEventSchema.Type
+export type AutomationFinishedEvent = typeof AutomationFinishedEventSchema.Type
+export type RecordToldStatus = typeof RecordToldStatusSchema.Type
+export type RecordToldEvent = typeof RecordToldEventSchema.Type
+export type SessionCreatedEvent = typeof SessionCreatedEventSchema.Type
+export type SessionActivityEvent = typeof SessionActivityEventSchema.Type
+export type ChatInputCommittedEvent = typeof ChatInputCommittedEventSchema.Type
+export type SessionBlockingWorkEvent = typeof SessionBlockingWorkEventSchema.Type
+export type NavigationMode = typeof NavigationModeSchema.Type
+export type NavigationRequestedEvent = typeof NavigationRequestedEventSchema.Type
+export type McpServerChangedEvent = typeof McpServerChangedEventSchema.Type
+export type EntityKind = typeof EntityKindSchema.Type
+export type EntityChangedEvent = typeof EntityChangedEventSchema.Type
+export type QuestionChangedEvent = typeof QuestionChangedEventSchema.Type
+export type TaskVisibilityChangedEvent = typeof TaskVisibilityChangedEventSchema.Type
+export type WorkChangedEvent = typeof WorkChangedEventSchema.Type
+export type TaskProposalChangedEvent = typeof TaskProposalChangedEventSchema.Type
+export type FocusChoiceChangedEvent = typeof FocusChoiceChangedEventSchema.Type
+export type TaskWorkRunningEvent = typeof TaskWorkRunningEventSchema.Type
+export type TaskWorkEndedEvent = typeof TaskWorkEndedEventSchema.Type
+export type TaskWorkChangedEvent = typeof TaskWorkChangedEventSchema.Type
+export type AutomationEvent = typeof AutomationEventSchema.Type
+export type ServerEvent = typeof ServerEventSchema.Type

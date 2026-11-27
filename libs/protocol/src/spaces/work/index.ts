@@ -1,49 +1,33 @@
-import { decoderFor, makeEncoder, runBoundary } from "../../common/boundary.js"
-import type { SpaceWorkPageOptions, SpaceTask } from "./contracts.js"
-import type {
-  AcknowledgeTaskResultInput,
-  CreateChatTaskInput,
-  CreateLooseTaskInput,
-  CreateSpaceTaskAttachmentInput,
-  CreateSpaceTaskCommentInput,
-  MoveTaskToChatInput,
-  NewTaskInput,
-  TaskChange
-} from "./input-contracts.js"
+import { decoderFor, makeEncoder, routeFor, strictEncoderFor } from "../../common/boundary.js"
+import { encodeSegment, routeSegment } from "../../common/routes.js"
+import { PositiveIntSchema } from "../../common/schema.js"
+import { UpdateSpaceTaskRequestSchema, type TaskChange } from "./change-schema.js"
 import {
-  WorkOkResponseSchema,
-  SpaceWorkPageSchema,
+  CreateChatTaskInputSchema,
+  CreateLooseTaskInputSchema,
+  NewTaskInputSchema
+} from "./input-schema.js"
+import { SpaceWorkPageOptionsSchema, WORK_PAGE_SCOPE, WORK_PAGE_START } from "./page-schema.js"
+import {
+  AcknowledgeTaskResultInputSchema,
+  CreateSpaceTaskCommentInputSchema,
+  MoveTaskToChatInputSchema,
   SpaceTaskAttachmentSchema,
   SpaceTaskCommentSchema,
   SpaceTaskSchema,
+  SpaceWorkPageSchema,
+  StopSpaceTaskInputSchema,
   StopSpaceTaskResponseSchema,
-  encodeCreateSpaceTaskAttachmentRequestEffect
+  WorkOkResponseSchema,
+  encodeCreateSpaceTaskAttachmentRequestEffect,
+  type CreateSpaceTaskAttachmentInput,
+  type SpaceTask
 } from "./schema.js"
-import { encodeUpdateSpaceTaskRequestEffect } from "./change-schema.js"
-import {
-  encodeMoveTaskToChatEffect,
-  encodeAcknowledgeTaskResultEffect,
-  encodeCreateSpaceTaskCommentRequestEffect,
-  encodeNewTaskRequestEffect,
-  encodeCreateLooseTaskRequestEffect,
-  encodeCreateChatTaskRequestEffect,
-  encodeStopSpaceTaskRequestEffect
-} from "./codecs.js"
-import {
-  encodeChatTaskPathEffect,
-  encodeTaskChatPathEffect,
-  encodeTaskResultReadPathEffect,
-  encodeWorkAttachmentPathEffect,
-  encodeWorkAttachmentUploadPathEffect,
-  encodeWorkCollectionPathEffect,
-  encodeWorkCommentPathEffect,
-  encodeWorkItemPathEffect,
-  encodeWorkPagePathEffect,
-  encodeWorkStopPathEffect
-} from "./routes.js"
 
-export * from "./contracts.js"
-export * from "./input-contracts.js"
+export * from "./schema.js"
+export * from "./input-schema.js"
+export * from "./change-schema.js"
+export * from "./page-schema.js"
 export * from "./words.js"
 
 export const workDecoders = {
@@ -55,96 +39,87 @@ export const workDecoders = {
   page: decoderFor(SpaceWorkPageSchema, "Invalid Work page response")
 } as const
 
+const encodeUpdate = strictEncoderFor(UpdateSpaceTaskRequestSchema, "Invalid update-work request")
+const encodeStop = strictEncoderFor(StopSpaceTaskInputSchema, "Invalid Task stop request")
+
 export const workRequests = {
-  moveToChat: makeEncoder<MoveTaskToChatInput>(
-    encodeMoveTaskToChatEffect,
-    "Invalid Task move request"
-  ),
-  resultRead: makeEncoder<AcknowledgeTaskResultInput>(
-    encodeAcknowledgeTaskResultEffect,
-    "Invalid result-read request"
-  ),
-  create: makeEncoder<NewTaskInput>(encodeNewTaskRequestEffect, "Invalid create-work request"),
-  createLoose: makeEncoder<CreateLooseTaskInput>(
-    encodeCreateLooseTaskRequestEffect,
-    "Invalid create-work request"
-  ),
-  createChatTask: makeEncoder<CreateChatTaskInput>(
-    encodeCreateChatTaskRequestEffect,
-    "Invalid chat Task request"
-  ),
-  comment: makeEncoder<CreateSpaceTaskCommentInput>(
-    encodeCreateSpaceTaskCommentRequestEffect,
-    "Invalid work-comment request"
-  ),
+  moveToChat: strictEncoderFor(MoveTaskToChatInputSchema, "Invalid Task move request"),
+  resultRead: strictEncoderFor(AcknowledgeTaskResultInputSchema, "Invalid result-read request"),
+  create: strictEncoderFor(NewTaskInputSchema, "Invalid create-work request"),
+  createLoose: strictEncoderFor(CreateLooseTaskInputSchema, "Invalid create-work request"),
+  createChatTask: strictEncoderFor(CreateChatTaskInputSchema, "Invalid chat Task request"),
+  comment: strictEncoderFor(CreateSpaceTaskCommentInputSchema, "Invalid work-comment request"),
   attachment: makeEncoder<CreateSpaceTaskAttachmentInput>(
     encodeCreateSpaceTaskAttachmentRequestEffect,
     "Invalid work-attachment request"
   ),
-  update(currentTask: SpaceTask, changes: ReadonlyArray<TaskChange>): string {
-    return runBoundary(
-      encodeUpdateSpaceTaskRequestEffect({ expected_updated_at: currentTask.updated_at, changes }),
-      "Invalid update-work request",
-      "encode"
-    )
-  },
-  stop(currentTask: SpaceTask): string {
-    return runBoundary(
-      encodeStopSpaceTaskRequestEffect({ expected_updated_at: currentTask.updated_at }),
-      "Invalid Task stop request",
-      "encode"
-    )
-  }
+  update: (currentTask: SpaceTask, changes: ReadonlyArray<TaskChange>): string =>
+    encodeUpdate({ expected_updated_at: currentTask.updated_at, changes }),
+  stop: (currentTask: SpaceTask): string =>
+    encodeStop({ expected_updated_at: currentTask.updated_at })
 } as const
 
+const itemRoute = (suffix: string, message: string) =>
+  routeFor(routeSegment(), (itemId) => `/spaces/work/${encodeSegment(itemId)}${suffix}`, message)
+
 export const workRoutes = {
-  taskChat(itemId: string): string {
-    return runBoundary(encodeTaskChatPathEffect(itemId), "Invalid Task chat route", "encode")
-  },
-  resultRead(itemId: string): string {
-    return runBoundary(
-      encodeTaskResultReadPathEffect(itemId),
-      "Invalid result-read route",
-      "encode"
-    )
-  },
-  chatTask(sessionId: string): string {
-    return runBoundary(encodeChatTaskPathEffect(sessionId), "Invalid chat Task route", "encode")
-  },
-  page(options: SpaceWorkPageOptions): string {
-    return runBoundary(encodeWorkPagePathEffect(options), "Invalid Work page route", "encode")
-  },
-  attachment(attachmentId: number): string {
-    return runBoundary(
-      encodeWorkAttachmentPathEffect(attachmentId),
-      "Invalid work-attachment route",
-      "encode"
-    )
-  },
-  collection(spaceId: string): string {
-    return runBoundary(
-      encodeWorkCollectionPathEffect(spaceId),
-      "Invalid Space-work route",
-      "encode"
-    )
-  },
-  looseCollection(): string {
-    return "/spaces/work"
-  },
-  item(itemId: string): string {
-    return runBoundary(encodeWorkItemPathEffect(itemId), "Invalid work-item route", "encode")
-  },
-  stop(itemId: string): string {
-    return runBoundary(encodeWorkStopPathEffect(itemId), "Invalid Task stop route", "encode")
-  },
-  comment(itemId: string): string {
-    return runBoundary(encodeWorkCommentPathEffect(itemId), "Invalid work-comment route", "encode")
-  },
-  attachmentUpload(itemId: string): string {
-    return runBoundary(
-      encodeWorkAttachmentUploadPathEffect(itemId),
-      "Invalid work-attachment-upload route",
-      "encode"
-    )
-  }
+  taskChat: itemRoute("/chat", "Invalid Task chat route"),
+  resultRead: itemRoute("/result-read", "Invalid result-read route"),
+  chatTask: routeFor(
+    routeSegment(),
+    (sessionId) => `/sessions/${encodeSegment(sessionId)}/chat-task`,
+    "Invalid chat Task route"
+  ),
+  page: routeFor(
+    SpaceWorkPageOptionsSchema,
+    (options) => {
+      const query = new URLSearchParams({ scope: options.scope.kind })
+      switch (options.scope.kind) {
+        case WORK_PAGE_SCOPE.all:
+          break
+        case WORK_PAGE_SCOPE.space:
+          query.set("space_id", options.scope.space_id)
+          break
+        case WORK_PAGE_SCOPE.chat:
+          query.set("session_id", options.scope.session_id)
+          break
+        case WORK_PAGE_SCOPE.turn:
+          query.set("session_id", options.scope.session_id)
+          query.set("turn_id", options.scope.turn_id)
+          break
+        case WORK_PAGE_SCOPE.item:
+          query.set("item_id", options.scope.item_id)
+          break
+      }
+      query.set("start", options.start.kind)
+      switch (options.start.kind) {
+        case WORK_PAGE_START.first:
+          break
+        case WORK_PAGE_START.after:
+          query.set("cursor", options.start.cursor)
+          break
+        case WORK_PAGE_START.with_item:
+          query.set("target_item_id", options.start.item_id)
+          break
+      }
+      query.set("limit", String(options.limit))
+      return `/spaces/work/all?${query.toString()}`
+    },
+    "Invalid Work page route"
+  ),
+  attachment: routeFor(
+    PositiveIntSchema,
+    (attachmentId) => `/spaces/work/attachments/${attachmentId}`,
+    "Invalid work-attachment route"
+  ),
+  collection: routeFor(
+    routeSegment(),
+    (spaceId) => `/spaces/${encodeSegment(spaceId)}/work`,
+    "Invalid Space-work route"
+  ),
+  looseCollection: (): string => "/spaces/work",
+  item: itemRoute("", "Invalid work-item route"),
+  stop: itemRoute("/stop", "Invalid Task stop route"),
+  comment: itemRoute("/comments", "Invalid work-comment route"),
+  attachmentUpload: itemRoute("/attachments", "Invalid work-attachment-upload route")
 } as const

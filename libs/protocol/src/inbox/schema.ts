@@ -1,17 +1,23 @@
-import { Effect, Schema } from "effect"
-import { IsoDateTimeStringSchema, withExtras, NonNegativeIntSchema } from "../common/schema.js"
+import { Schema } from "effect"
+import { IsoDateTimeStringSchema, NonNegativeIntSchema, withExtras } from "../common/schema.js"
 import { checkRunApprovalConnection, runApprovalFields } from "../runs/approval-schema.js"
 import { RunQuestionSchema } from "../runs/questions.js"
-import {
-  INBOX_SCOPE,
-  INBOX_ITEM_LIMIT,
-  INBOX_ITEM_SOURCE,
-  INBOX_PLAN_LIMIT_LEVEL,
-  INBOX_SPACE,
-  type InboxItemSource
-} from "./contracts.js"
 import { TaskWaitingOnSchema } from "../spaces/work/schema.js"
-import type { InboxGroupKind, InboxView } from "./contracts.js"
+
+export const INBOX_SCOPE = { all: "all", items: "items", group: "group" } as const
+export const INBOX_ITEM_LIMIT = 100
+export const INBOX_SPACE = { loose: "loose", space: "space" } as const
+export const INBOX_ITEM_SOURCE = {
+  blocked_task: "blocked_task",
+  approval: "approval",
+  failure: "failure",
+  question: "question",
+  incident: "incident",
+  plan_limit: "plan_limit"
+} as const
+
+export type InboxItemSource = (typeof INBOX_ITEM_SOURCE)[keyof typeof INBOX_ITEM_SOURCE]
+export type InboxTaskWaitingOn = typeof TaskWaitingOnSchema.Type
 
 export const InboxSpaceSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(INBOX_SPACE.loose) }),
@@ -61,9 +67,9 @@ const InboxFailureOriginSchema = Schema.Union([
 ]).pipe(Schema.toTaggedUnion("kind"))
 
 const InboxPlanLimitReachedSchema = Schema.Union([
-  Schema.Struct({ level: Schema.Literal(INBOX_PLAN_LIMIT_LEVEL.used_up) }),
+  Schema.Struct({ level: Schema.Literal("used_up") }),
   Schema.Struct({
-    level: Schema.Literals([INBOX_PLAN_LIMIT_LEVEL.background, INBOX_PLAN_LIMIT_LEVEL.arden]),
+    level: Schema.Literals(["background", "arden"] as const),
     limit_percent: Schema.Number
   })
 ])
@@ -77,7 +83,7 @@ const inboxItemBase = {
   read_mark: InboxReadMarkSchema
 } as const
 
-export const InboxBlockedTaskItemSchema = withExtras({
+const InboxBlockedTaskItemSchema = withExtras({
   ...inboxItemBase,
   source: Schema.Literal(INBOX_ITEM_SOURCE.blocked_task),
   space: InboxSpaceSchema,
@@ -89,13 +95,13 @@ export const InboxBlockedTaskItemSchema = withExtras({
   ask: InboxTaskAskSchema
 })
 
-export const InboxApprovalItemSchema = withExtras({
+const InboxApprovalItemSchema = withExtras({
   ...inboxItemBase,
   source: Schema.Literal(INBOX_ITEM_SOURCE.approval),
   ...runApprovalFields
 }).check(Schema.makeFilter(checkRunApprovalConnection))
 
-export const InboxFailureGroupItemSchema = withExtras({
+const InboxFailureGroupItemSchema = withExtras({
   ...inboxItemBase,
   source: Schema.Literal(INBOX_ITEM_SOURCE.failure),
   space: InboxSpaceSchema,
@@ -107,7 +113,13 @@ export const InboxFailureGroupItemSchema = withExtras({
   automation_paused: Schema.Boolean
 })
 
-export const InboxIncidentItemSchema = withExtras({
+const InboxQuestionItemSchema = withExtras({
+  ...inboxItemBase,
+  source: Schema.Literal(INBOX_ITEM_SOURCE.question),
+  question: RunQuestionSchema
+})
+
+const InboxIncidentItemSchema = withExtras({
   ...inboxItemBase,
   source: Schema.Literal(INBOX_ITEM_SOURCE.incident),
   incident_id: Schema.String,
@@ -117,7 +129,7 @@ export const InboxIncidentItemSchema = withExtras({
   source_run_id: Schema.String
 })
 
-export const InboxPlanLimitItemSchema = withExtras({
+const InboxPlanLimitItemSchema = withExtras({
   ...inboxItemBase,
   source: Schema.Literal(INBOX_ITEM_SOURCE.plan_limit),
   reached: InboxPlanLimitReachedSchema,
@@ -126,12 +138,8 @@ export const InboxPlanLimitItemSchema = withExtras({
   resets_at: IsoDateTimeStringSchema
 })
 
-export const InboxItemSchema = Schema.Union([
-  withExtras({
-    ...inboxItemBase,
-    source: Schema.Literal(INBOX_ITEM_SOURCE.question),
-    question: RunQuestionSchema
-  }),
+const InboxItemSchema = Schema.Union([
+  InboxQuestionItemSchema,
   InboxBlockedTaskItemSchema,
   InboxApprovalItemSchema,
   InboxIncidentItemSchema,
@@ -139,14 +147,16 @@ export const InboxItemSchema = Schema.Union([
   InboxPlanLimitItemSchema
 ]).pipe(Schema.toTaggedUnion("source"))
 
-const SOURCE_BY_GROUP_KIND: Record<InboxGroupKind, InboxItemSource> = {
+const SOURCE_BY_GROUP_KIND = {
   space: INBOX_ITEM_SOURCE.blocked_task,
   questions: INBOX_ITEM_SOURCE.question,
   approvals: INBOX_ITEM_SOURCE.approval,
   incidents: INBOX_ITEM_SOURCE.incident,
   failures: INBOX_ITEM_SOURCE.failure,
   limits: INBOX_ITEM_SOURCE.plan_limit
-}
+} as const
+
+export type InboxGroupKind = keyof typeof SOURCE_BY_GROUP_KIND
 
 const inboxGroupBase = {
   key: Schema.String,
@@ -155,19 +165,18 @@ const inboxGroupBase = {
   items: Schema.Array(InboxItemSchema)
 } as const
 
-export const InboxGroupSchema = Schema.Union([
-  withExtras({ ...inboxGroupBase, kind: Schema.Literal("space"), space: InboxSpaceSchema }),
-  withExtras({
-    ...inboxGroupBase,
-    kind: Schema.Literals([
-      "questions",
-      "approvals",
-      "incidents",
-      "failures",
-      "limits"
-    ] as const satisfies ReadonlyArray<InboxGroupKind>)
-  })
-]).check(
+const InboxSpaceGroupSchema = withExtras({
+  ...inboxGroupBase,
+  kind: Schema.Literal("space"),
+  space: InboxSpaceSchema
+})
+
+const InboxSourceGroupSchema = withExtras({
+  ...inboxGroupBase,
+  kind: Schema.Literals(["questions", "approvals", "incidents", "failures", "limits"] as const)
+})
+
+const InboxGroupSchema = Schema.Union([InboxSpaceGroupSchema, InboxSourceGroupSchema]).check(
   Schema.makeFilter((group) =>
     group.items.every((item) => item.group_key === group.key)
       ? undefined
@@ -185,7 +194,7 @@ export const InboxGroupSchema = Schema.Union([
   )
 )
 
-export const InboxViewSchema: Schema.Codec<InboxView> = withExtras({
+export const InboxViewSchema = withExtras({
   generated_at: IsoDateTimeStringSchema,
   count: NonNegativeIntSchema,
   unread_count: NonNegativeIntSchema,
@@ -236,11 +245,8 @@ export const InboxViewSchema: Schema.Codec<InboxView> = withExtras({
   })
 )
 
-export const MarkAllInboxReadRequestSchema = Schema.Struct({
-  scope: Schema.Literal(INBOX_SCOPE.all)
-})
-
-export const MarkInboxItemsReadRequestSchema = Schema.Struct({
+const MarkAllInboxReadRequestSchema = Schema.Struct({ scope: Schema.Literal(INBOX_SCOPE.all) })
+const MarkInboxItemsReadRequestSchema = Schema.Struct({
   scope: Schema.Literal(INBOX_SCOPE.items),
   keys: Schema.Array(Schema.String).check(
     Schema.isMinLength(1),
@@ -253,19 +259,15 @@ export const MarkInboxReadRequestSchema = Schema.Union([
   MarkInboxItemsReadRequestSchema
 ]).pipe(Schema.toTaggedUnion("scope"))
 
-export const DismissAllInboxRequestSchema = Schema.Struct({
-  scope: Schema.Literal(INBOX_SCOPE.all)
-})
-
-export const DismissInboxItemsRequestSchema = Schema.Struct({
+const DismissAllInboxRequestSchema = Schema.Struct({ scope: Schema.Literal(INBOX_SCOPE.all) })
+const DismissInboxItemsRequestSchema = Schema.Struct({
   scope: Schema.Literal(INBOX_SCOPE.items),
   keys: Schema.Array(Schema.String).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(INBOX_ITEM_LIMIT)
   )
 })
-
-export const DismissInboxGroupRequestSchema = Schema.Struct({
+const DismissInboxGroupRequestSchema = Schema.Struct({
   scope: Schema.Literal(INBOX_SCOPE.group),
   group_key: Schema.String.check(Schema.isMinLength(1))
 })
@@ -276,31 +278,28 @@ export const DismissInboxRequestSchema = Schema.Union([
   DismissInboxItemsRequestSchema
 ]).pipe(Schema.toTaggedUnion("scope"))
 
-export const decodeMarkInboxReadRequestEffect = (
-  value: unknown
-): Effect.Effect<
-  | { readonly scope: typeof INBOX_SCOPE.all }
-  | { readonly scope: typeof INBOX_SCOPE.items; readonly keys: readonly string[] },
-  Schema.SchemaError,
-  never
-> => Schema.decodeUnknownEffect(MarkInboxReadRequestSchema)(value, { onExcessProperty: "error" })
-
-export const encodeMarkInboxReadRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  decodeMarkInboxReadRequestEffect(value).pipe(Effect.map(JSON.stringify))
-
-export const decodeDismissInboxRequestEffect = (
-  value: unknown
-): Effect.Effect<
-  | { readonly scope: typeof INBOX_SCOPE.all }
-  | { readonly scope: typeof INBOX_SCOPE.group; readonly group_key: string }
-  | { readonly scope: typeof INBOX_SCOPE.items; readonly keys: readonly string[] },
-  Schema.SchemaError,
-  never
-> => Schema.decodeUnknownEffect(DismissInboxRequestSchema)(value, { onExcessProperty: "error" })
-
-export const encodeDismissInboxRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  decodeDismissInboxRequestEffect(value).pipe(Effect.map(JSON.stringify))
+export type InboxSpace = typeof InboxSpaceSchema.Type
+export type InboxReadMark = typeof InboxReadMarkSchema.Type
+export type InboxTaskNumbering = typeof InboxTaskNumberingSchema.Type
+export type InboxTaskAsk = typeof InboxTaskAskSchema.Type
+export type InboxFailureRun = typeof InboxFailureRunSchema.Type
+export type InboxFailureOrigin = typeof InboxFailureOriginSchema.Type
+export type InboxPlanLimitReached = typeof InboxPlanLimitReachedSchema.Type
+export type InboxBlockedTaskItem = typeof InboxBlockedTaskItemSchema.Type
+export type InboxApprovalItem = typeof InboxApprovalItemSchema.Type
+export type InboxFailureGroupItem = typeof InboxFailureGroupItemSchema.Type
+export type InboxQuestionItem = typeof InboxQuestionItemSchema.Type
+export type InboxIncidentItem = typeof InboxIncidentItemSchema.Type
+export type InboxPlanLimitItem = typeof InboxPlanLimitItemSchema.Type
+export type InboxItem = typeof InboxItemSchema.Type
+export type InboxSpaceGroup = typeof InboxSpaceGroupSchema.Type
+export type InboxSourceGroup = typeof InboxSourceGroupSchema.Type
+export type InboxGroup = typeof InboxGroupSchema.Type
+export type InboxView = typeof InboxViewSchema.Type
+export type MarkAllInboxReadRequest = typeof MarkAllInboxReadRequestSchema.Type
+export type MarkInboxItemsReadRequest = typeof MarkInboxItemsReadRequestSchema.Type
+export type MarkInboxReadRequest = typeof MarkInboxReadRequestSchema.Type
+export type DismissAllInboxRequest = typeof DismissAllInboxRequestSchema.Type
+export type DismissInboxGroupRequest = typeof DismissInboxGroupRequestSchema.Type
+export type DismissInboxItemsRequest = typeof DismissInboxItemsRequestSchema.Type
+export type DismissInboxRequest = typeof DismissInboxRequestSchema.Type

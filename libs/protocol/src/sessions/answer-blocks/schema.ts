@@ -1,29 +1,22 @@
-import { Effect, Schema } from "effect"
+import { Schema } from "effect"
+import type { JsonValue } from "../../common/json.js"
 import { NonNegativeIntSchema, withExtras } from "../../common/schema.js"
-import type { Agrees, Assert } from "../../common/type-agreement.js"
-import type { AnswerBlockStates, SavedAnswerBlock } from "./contracts.js"
 
 const AnswerBlockValuesSchema = Schema.Record(Schema.String, Schema.Json)
 
-export const SavedAnswerBlockSchema: Schema.Codec<SavedAnswerBlock> = withExtras({
+export const SavedAnswerBlockSchema = withExtras({
   message_id: Schema.NonEmptyString,
   block_index: NonNegativeIntSchema,
   state: AnswerBlockValuesSchema
 })
 
-export const AnswerBlockStatesSchema: Schema.Codec<AnswerBlockStates> = withExtras({
+export const AnswerBlockStatesSchema = withExtras({
   blocks: Schema.Array(SavedAnswerBlockSchema)
 })
 
 export const SaveAnswerBlockInputSchema = Schema.Struct({ state: AnswerBlockValuesSchema })
 
-export type SavedAnswerBlockAgrees = Assert<
-  Agrees<typeof SavedAnswerBlockSchema.Type, SavedAnswerBlock>
->
-
-export const encodeSaveAnswerBlockRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(SaveAnswerBlockInputSchema)(value, {
-    onExcessProperty: "error"
-  }).pipe(Effect.map(JSON.stringify))
+export type AnswerBlockValues = Readonly<Record<string, JsonValue>>
+export type SavedAnswerBlock = typeof SavedAnswerBlockSchema.Type
+export type AnswerBlockStates = typeof AnswerBlockStatesSchema.Type
+export type SaveAnswerBlockInput = typeof SaveAnswerBlockInputSchema.Type

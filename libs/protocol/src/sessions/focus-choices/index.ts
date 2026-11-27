@@ -1,13 +1,30 @@
-import { decoderFor, makeEncoder, runBoundary } from "../../common/boundary.js"
-import type { ResolveFocusChoiceInput } from "./contracts.js"
+import { Schema } from "effect"
+import { decoderFor, routeFor, strictEncoderFor } from "../../common/boundary.js"
+import { encodeSegment, routeSegment } from "../../common/routes.js"
 import {
   FocusChoiceSchema,
-  ResolveFocusChoiceResponseSchema,
-  encodeResolveFocusChoiceRequestEffect
+  ResolveFocusChoiceInputSchema,
+  ResolveFocusChoiceResponseSchema
 } from "./schema.js"
-import { encodeFocusChoicePathEffect, encodeFocusChoiceResolvePathEffect } from "./routes.js"
 
-export * from "./contracts.js"
+export {
+  FOCUS_CHOICE_DECISION,
+  FOCUS_CHOICE_STATUS,
+  FOCUS_CHOICE_TARGET,
+  focusOpenLabel
+} from "./schema.js"
+export type * from "./schema.js"
+
+const address = Schema.Struct({ spaceId: routeSegment(), questionId: routeSegment() })
+const choicePath = (suffix: "" | "/resolve", message: string) => {
+  const encode = routeFor(
+    address,
+    ({ spaceId, questionId }) =>
+      `/spaces/${encodeSegment(spaceId)}/focus-choices/${encodeSegment(questionId)}${suffix}`,
+    message
+  )
+  return (spaceId: string, questionId: string): string => encode({ spaceId, questionId })
+}
 
 export const focusChoiceDecoders = {
   choice: decoderFor(FocusChoiceSchema, "Invalid Focus choice"),
@@ -15,25 +32,13 @@ export const focusChoiceDecoders = {
 } as const
 
 export const focusChoiceRequests = {
-  resolve: makeEncoder<ResolveFocusChoiceInput>(
-    encodeResolveFocusChoiceRequestEffect,
+  resolve: strictEncoderFor(
+    ResolveFocusChoiceInputSchema,
     "Invalid Focus choice resolution request"
   )
 } as const
 
 export const focusChoiceRoutes = {
-  item(spaceId: string, questionId: string): string {
-    return runBoundary(
-      encodeFocusChoicePathEffect({ spaceId, questionId }),
-      "Invalid Focus choice route",
-      "encode"
-    )
-  },
-  resolve(spaceId: string, questionId: string): string {
-    return runBoundary(
-      encodeFocusChoiceResolvePathEffect({ spaceId, questionId }),
-      "Invalid Focus choice resolution route",
-      "encode"
-    )
-  }
+  item: choicePath("", "Invalid Focus choice route"),
+  resolve: choicePath("/resolve", "Invalid Focus choice resolution route")
 } as const

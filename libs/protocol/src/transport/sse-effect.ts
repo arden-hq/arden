@@ -18,7 +18,7 @@ import {
   type SseDecodeOptions,
   type SseFrame
 } from "./contracts.js"
-import type { ServerEvent } from "../events/contracts.js"
+import type { ServerEvent } from "../events/schema.js"
 import { notifyRetry, parserOptions } from "./retry.js"
 
 class EventTypeMismatch extends Data.TaggedError("EventTypeMismatch")<{

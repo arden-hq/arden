@@ -1,37 +1,31 @@
-import { Effect, Schema, type SchemaAST } from "effect"
-import type { Agrees, Assert } from "../common/type-agreement.js"
-import type {
-  AutomationRunStatus,
-  AutomationEventCatalogResponse,
-  DeleteAutomationResponse,
-  RunAutomationResponse,
-  ToggleAutomationResponse
-} from "./contracts.js"
-import {
-  SYSTEM_AUTOMATION_SETTING,
-  AUTOMATION_CATALOG_FIELD_TYPE,
-  AUTOMATION_CHAT_CHOICE,
-  AUTOMATION_HISTORY,
-  AUTOMATION_RUN_STATUS
-} from "./contracts.js"
-import { withExtras, NonNegativeIntSchema } from "../common/schema.js"
-import { AUTOMATION_EVENT_TYPE } from "./triggers.js"
+import { Schema } from "effect"
+import { NonNegativeIntSchema, withExtras } from "../common/schema.js"
+import { APPROVAL_MODES } from "../permissions/modes.js"
+import { AUTOMATION_RUN_STATUS } from "./outcome.js"
 import {
   AutomationConditionOperatorSchema,
   AutomationTriggerInputSchema,
   AutomationTriggerSpecInputSchema,
   AutomationTriggerSpecSchema
 } from "./trigger-schema.js"
-import { APPROVAL_MODES } from "../permissions/modes.js"
+import { AUTOMATION_EVENT_TYPE } from "./triggers.js"
 
-const strict: SchemaAST.ParseOptions = { onExcessProperty: "error" }
+export const AUTOMATION_HISTORY = { fresh: "fresh", chat: "chat" } as const
+export const AUTOMATION_CHAT_CHOICE = { own: "own", yours: "yours" } as const
+export const SYSTEM_AUTOMATION_SETTING = {
+  triggers: "triggers",
+  model: "model",
+  prompt: "prompt",
+  enabled: "enabled"
+} as const
+
 const TrimmedTextSchema = Schema.Trim.check(Schema.isMinLength(1))
 const DescriptionSchema = TrimmedTextSchema.check(Schema.isMaxLength(220))
 export const AutomationTextSchema = TrimmedTextSchema
 export const AutomationDescriptionTextSchema = DescriptionSchema
 const AutomationEventTypeSchema = Schema.Literals(Object.values(AUTOMATION_EVENT_TYPE))
 
-export const SettableAutomationToolScopeSchema = Schema.Literals([
+const SettableAutomationToolScopeSchema = Schema.Literals([
   "read_only",
   "reports",
   "browser",
@@ -50,7 +44,7 @@ export const AutomationToolScopeSchema = Schema.Literals([
 
 export const AutomationHistorySchema = Schema.Literals(Object.values(AUTOMATION_HISTORY))
 
-export const AutomationChatChoiceSchema = Schema.Union([
+const AutomationChatChoiceSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(AUTOMATION_CHAT_CHOICE.own) }),
   Schema.Struct({
     kind: Schema.Literal(AUTOMATION_CHAT_CHOICE.yours),
@@ -100,10 +94,7 @@ export const AutomationChangeSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("description"), description: DescriptionSchema }),
   Schema.Struct({ kind: Schema.Literal("model"), model: AutomationModelInputSchema }),
   Schema.Struct({ kind: Schema.Literal("history"), history: AutomationHistorySchema }),
-  Schema.Struct({
-    kind: Schema.Literal("triggers"),
-    triggers: TriggerInputsSchema
-  }),
+  Schema.Struct({ kind: Schema.Literal("triggers"), triggers: TriggerInputsSchema }),
   Schema.Struct({ kind: Schema.Literal("enabled"), enabled: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("cooldown"), cooldown: AutomationCooldownInputSchema })
 ]).pipe(Schema.toTaggedUnion("kind"))
@@ -140,66 +131,51 @@ export const ResetAutomationSettingInputSchema = Schema.Struct({
   setting: SystemAutomationSettingSchema
 })
 
-export const AutomationEventCatalogFieldSchema = withExtras({
+const AutomationCatalogFieldTypeSchema = Schema.Literals([
+  "int",
+  "float",
+  "str",
+  "bool",
+  "list"
+] as const)
+
+const AutomationEventCatalogFieldSchema = withExtras({
   field: Schema.NonEmptyString,
   label: Schema.NonEmptyString,
   hint: Schema.String,
-  type: Schema.Literals(Object.values(AUTOMATION_CATALOG_FIELD_TYPE)),
+  type: AutomationCatalogFieldTypeSchema,
   operators: Schema.Array(AutomationConditionOperatorSchema)
 })
 
-export const AutomationEventCatalogEntrySchema = withExtras({
+const AutomationEventCatalogEntrySchema = withExtras({
   event_type: AutomationEventTypeSchema,
   label: Schema.NonEmptyString,
   fields: Schema.Array(AutomationEventCatalogFieldSchema)
 })
 
-export const AutomationEventCatalogResponseSchema: Schema.Codec<AutomationEventCatalogResponse> =
-  withExtras({
-    events: Schema.Array(AutomationEventCatalogEntrySchema)
-  })
-
-export const ToggleAutomationResponseSchema: Schema.Codec<ToggleAutomationResponse> = withExtras({
-  enabled: Schema.Boolean
+export const AutomationEventCatalogResponseSchema = withExtras({
+  events: Schema.Array(AutomationEventCatalogEntrySchema)
 })
 
-export const RunAutomationResponseSchema: Schema.Codec<RunAutomationResponse> = withExtras({
-  status: Schema.Literal("started")
-})
+export const ToggleAutomationResponseSchema = withExtras({ enabled: Schema.Boolean })
+export const RunAutomationResponseSchema = withExtras({ status: Schema.Literal("started") })
+export const DeleteAutomationResponseSchema = withExtras({ status: Schema.Literal("deleted") })
 
-export const DeleteAutomationResponseSchema: Schema.Codec<DeleteAutomationResponse> = withExtras({
-  status: Schema.Literal("deleted")
-})
-
-export const encodeCreateAutomationRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(CreateAutomationInputSchema)(value, strict).pipe(
-    Effect.map((input) => ({
-      ...input,
-      idempotency_key: globalThis.crypto.randomUUID(),
-      idempotency_scope: "global" as const
-    })),
-    Effect.flatMap((request) =>
-      Schema.decodeUnknownEffect(InternalCreateAutomationRequestSchema)(request, strict)
-    ),
-    Effect.map(JSON.stringify)
-  )
-
-export const encodeResetAutomationSettingRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(ResetAutomationSettingInputSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
-
-export const encodeUpdateAutomationRequestEffect = (
-  value: unknown
-): Effect.Effect<string, Schema.SchemaError, never> =>
-  Schema.decodeUnknownEffect(UpdateAutomationInputSchema)(value, strict).pipe(
-    Effect.map(JSON.stringify)
-  )
-
-export type AutomationRunStatusAgrees = Assert<
-  Agrees<(typeof AutomationRunStatusSchema)["Type"], AutomationRunStatus>
->
+export type SettableAutomationToolScope = typeof SettableAutomationToolScopeSchema.Type
+export type AutomationToolScope = typeof AutomationToolScopeSchema.Type
+export type AutomationHistory = typeof AutomationHistorySchema.Type
+export type AutomationChatChoice = typeof AutomationChatChoiceSchema.Type
+export type AutomationDescriptionInput = typeof AutomationDescriptionInputSchema.Type
+export type CreateAutomationInput = typeof CreateAutomationInputSchema.Type
+export type AutomationChange = typeof AutomationChangeSchema.Type
+export type UpdateAutomationInput = typeof UpdateAutomationInputSchema.Type
+export type SystemAutomationSetting = typeof SystemAutomationSettingSchema.Type
+export type SystemAutomationSettings = typeof SystemAutomationSettingsSchema.Type
+export type ResetAutomationSettingInput = typeof ResetAutomationSettingInputSchema.Type
+export type AutomationCatalogFieldType = typeof AutomationCatalogFieldTypeSchema.Type
+export type AutomationEventCatalogField = typeof AutomationEventCatalogFieldSchema.Type
+export type AutomationEventCatalogEntry = typeof AutomationEventCatalogEntrySchema.Type
+export type AutomationEventCatalogResponse = typeof AutomationEventCatalogResponseSchema.Type
+export type ToggleAutomationResponse = typeof ToggleAutomationResponseSchema.Type
+export type RunAutomationResponse = typeof RunAutomationResponseSchema.Type
+export type DeleteAutomationResponse = typeof DeleteAutomationResponseSchema.Type

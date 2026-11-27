@@ -1,47 +1,36 @@
-import { strict } from "../common/boundary.js"
-import { Effect, Schema } from "effect"
+import { Schema } from "effect"
 import { IsoDateTimeStringSchema, NonNegativeIntSchema, withExtras } from "../common/schema.js"
 import { ACTIVE_RUN_STATUSES } from "../runs/status.js"
 import {
   APPROVAL_REPLY,
-  CANCEL_TARGET,
-  CHAT_DELIVERY,
-  CHAT_QUEUE_LIMIT,
-  CHAT_RECEIPT_STATUS,
-  CHAT_REPLY_QUOTES_MAX,
-  HISTORY_WINDOW,
-  QUEUED_FAILURE,
-  RECEIPT_RUN
-} from "./contracts.js"
-import {
   AnswerShapeSchema,
+  CANCEL_TARGET,
   ChatCaptureSchema,
   ConnectionResultTextSchema,
   DecisionAskedSchema,
   RelayCommandSchema,
   RequestedApprovalModeSchema,
-  SentFromSchema,
   ToolDecisionSchema
 } from "./request-schema.js"
-import type {
-  HistoryWindow,
-  PreparedChatMessage,
-  QueuedChatMessage,
-  QueuedChatMessages
-} from "./contracts.js"
-import { ChatImageSchema, ChatReceiptStatusSchema, TurnWorkViewSchema } from "./schema.js"
+import { ChatImageSchema, SentFromSchema } from "./history-message-schema.js"
+import { HISTORY_WINDOW, TurnWorkViewSchema } from "./history-query-schema.js"
+import { ChatDeliverySchema, ChatReceiptStatusSchema, CHAT_RECEIPT_STATUS } from "./schema.js"
 import {
+  CHAT_QUEUE_LIMIT,
+  CHAT_REPLY_QUOTES_MAX,
   chatIdentifier,
   chatMessage,
   ImageDataSchema,
   ImageMediaTypeSchema
 } from "./schema-fields.js"
 
-type EncodedText = Effect.Effect<string, Schema.SchemaError>
+export const RECEIPT_RUN = { none: "none", run: "run" } as const
+export const QUEUED_FAILURE = { none: "none", failed: "failed" } as const
 
 const chatResult = Schema.String.check(Schema.isMaxLength(100_000))
 
 export const ActiveRunStatusSchema = Schema.Literals(ACTIVE_RUN_STATUSES)
+export type ActiveRunStatus = typeof ActiveRunStatusSchema.Type
 
 export const ActiveRunSummarySchema = withExtras({
   run_id: chatIdentifier,
@@ -78,11 +67,17 @@ export const ChatReplyContextSchema = Schema.Struct({
   role: Schema.Literals(["user", "assistant"] as const),
   content: chatMessage
 })
+export type ChatReplyContext = typeof ChatReplyContextSchema.Type
+
+export const chatReplyContexts = (
+  replyTo: ChatReplyContext | ReadonlyArray<ChatReplyContext> | undefined
+): ReadonlyArray<ChatReplyContext> => {
+  if (replyTo === undefined) return []
+  return "messageId" in replyTo ? [replyTo] : replyTo
+}
 
 const ImageInputSchema = Schema.Struct({ mediaType: ImageMediaTypeSchema, data: ImageDataSchema })
-
-const imageWire = (images: ReadonlyArray<typeof ImageInputSchema.Type>) =>
-  images.map((image) => ({ type: "image" as const, media_type: image.mediaType, data: image.data }))
+export type ChatImageInput = typeof ImageInputSchema.Type
 
 export const ChatMessageInputSchema = Schema.Struct({
   sessionId: chatIdentifier,
@@ -109,6 +104,13 @@ export const ChatMessageInputSchema = Schema.Struct({
       : { path: ["message"], issue: "message or images must contain content" }
   )
 )
+export type ApprovalReply = typeof ChatMessageInputSchema.fields.approvalReply.Type
+export type ChatMessageInput = typeof ChatMessageInputSchema.Type
+
+export interface PreparedChatMessage {
+  readonly body: string
+  readonly clientId: string
+}
 
 export const ToolResultInputSchema = Schema.Struct({
   runId: chatIdentifier,
@@ -118,6 +120,7 @@ export const ToolResultInputSchema = Schema.Struct({
   asked: DecisionAskedSchema,
   command: RelayCommandSchema
 })
+export type ToolResultInput = typeof ToolResultInputSchema.Type
 
 export const ConnectionResultInputSchema = Schema.Struct({
   runId: chatIdentifier,
@@ -126,6 +129,7 @@ export const ConnectionResultInputSchema = Schema.Struct({
   result: ConnectionResultTextSchema,
   approved: Schema.Boolean
 })
+export type ConnectionResultInput = typeof ConnectionResultInputSchema.Type
 
 export const CancelInputSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(CANCEL_TARGET.run), runId: chatIdentifier }),
@@ -135,6 +139,7 @@ export const CancelInputSchema = Schema.Union([
     holdQueue: Schema.Boolean
   })
 ])
+export type CancelInput = typeof CancelInputSchema.Type
 
 const pageLimit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))
 
@@ -144,51 +149,60 @@ const turnWorkWindowSchemas = [
   Schema.Struct({ kind: Schema.Literal(HISTORY_WINDOW.after), cursor: chatIdentifier })
 ] as const
 
+const TurnWorkWindowSchema = Schema.Union(turnWorkWindowSchemas)
+const HistoryWindowSchema = Schema.Union([
+  ...turnWorkWindowSchemas,
+  Schema.Struct({ kind: Schema.Literal(HISTORY_WINDOW.around), cursor: chatIdentifier }),
+  Schema.Struct({ kind: Schema.Literal(HISTORY_WINDOW.aroundSeq), seq: NonNegativeIntSchema })
+])
+
+export type TurnWorkWindow = typeof TurnWorkWindowSchema.Type
+export type HistoryWindow = typeof HistoryWindowSchema.Type
+
 export const HistoryRouteOptionsSchema = Schema.Struct({
   sessionId: chatIdentifier,
   limit: pageLimit,
-  window: Schema.Union([
-    ...turnWorkWindowSchemas,
-    Schema.Struct({ kind: Schema.Literal(HISTORY_WINDOW.around), cursor: chatIdentifier }),
-    Schema.Struct({ kind: Schema.Literal(HISTORY_WINDOW.aroundSeq), seq: NonNegativeIntSchema })
-  ])
+  window: HistoryWindowSchema
 })
+export type HistoryRouteOptions = typeof HistoryRouteOptionsSchema.Type
 
 export const TurnWorkRouteOptionsSchema = Schema.Struct({
   sessionId: chatIdentifier,
   turnId: chatIdentifier,
   limit: pageLimit,
-  window: Schema.Union(turnWorkWindowSchemas),
+  window: TurnWorkWindowSchema,
   view: TurnWorkViewSchema
 })
+export type TurnWorkRouteOptions = typeof TurnWorkRouteOptionsSchema.Type
 
-const TurnDetailsRouteOptionsSchema = Schema.Struct({
+export const TurnDetailsRouteOptionsSchema = Schema.Struct({
   sessionId: chatIdentifier,
   turnId: chatIdentifier
 })
+export type TurnDetailsRouteOptions = typeof TurnDetailsRouteOptionsSchema.Type
 
 export const ToolCallRouteOptionsSchema = Schema.Struct({
   sessionId: chatIdentifier,
   turnId: chatIdentifier,
   toolCallId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
 })
+export type ToolCallRouteOptions = typeof ToolCallRouteOptionsSchema.Type
 
-const ReadPathInputSchema = Schema.Struct({
-  sessionId: chatIdentifier
+export const ToolResultValueRouteOptionsSchema = Schema.Struct({
+  sessionId: chatIdentifier,
+  toolCallId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  path: Schema.String.check(Schema.isMaxLength(500))
 })
+export type ToolResultValueRouteOptions = typeof ToolResultValueRouteOptionsSchema.Type
 
-const EventPathInputSchema = Schema.Struct({
-  sessionId: chatIdentifier
-})
+export const SessionIdAddressSchema = Schema.Struct({ sessionId: chatIdentifier })
+export type ReadAddress = typeof SessionIdAddressSchema.Type
 
-const QueuePathInputSchema = Schema.Struct({
-  sessionId: chatIdentifier
-})
-
-const QueuedMessagePathInputSchema = Schema.Struct({
+export const QueuedMessageAddressSchema = Schema.Struct({
   clientId: chatIdentifier,
   sessionId: chatIdentifier
 })
+export type QueuedMessageAddress = typeof QueuedMessageAddressSchema.Type
 
 export const ChatReceiptResponseSchema = withExtras({
   run: Schema.Union([
@@ -197,7 +211,7 @@ export const ChatReceiptResponseSchema = withExtras({
   ]),
   session_id: chatIdentifier,
   status: ChatReceiptStatusSchema,
-  delivery: Schema.Literals([CHAT_DELIVERY.started, CHAT_DELIVERY.steered, CHAT_DELIVERY.none]),
+  delivery: ChatDeliverySchema,
   client_id: chatIdentifier
 }).check(
   Schema.makeFilter((receipt) =>
@@ -207,9 +221,7 @@ export const ChatReceiptResponseSchema = withExtras({
   )
 )
 
-export const ChatAcknowledgementSchema = withExtras({
-  status: Schema.Literal("ok")
-})
+export const ChatAcknowledgementSchema = withExtras({ status: Schema.Literal("ok") })
 
 export const ConnectionResumeResponseSchema = withExtras({
   resumed: Schema.Array(
@@ -256,27 +268,29 @@ const QueueOrderSchema = Schema.Array(chatIdentifier).check(
 
 export const ReorderChatQueueRequestSchema = Schema.Struct({ client_ids: QueueOrderSchema })
 
-export const encodeReorderChatQueueRequestEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(
-    Schema.Struct({
-      sessionId: chatIdentifier,
-      clientIds: QueueOrderSchema
-    })
-  )(value, strict).pipe(Effect.map((input) => JSON.stringify({ client_ids: input.clientIds })))
+export const ReorderChatQueueInputSchema = Schema.Struct({
+  sessionId: chatIdentifier,
+  clientIds: QueueOrderSchema
+})
+export type ReorderChatQueueInput = typeof ReorderChatQueueInputSchema.Type
 
-export const QueuedChatMessageSchema: Schema.Codec<QueuedChatMessage> = withExtras({
+const QueuedFailureSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(QUEUED_FAILURE.none) }),
+  Schema.Struct({ kind: Schema.Literal(QUEUED_FAILURE.failed), reason: Schema.NonEmptyString })
+])
+export type QueuedFailure = typeof QueuedFailureSchema.Type
+
+export const QueuedChatMessageSchema = withExtras({
   client_id: chatIdentifier,
   message: chatMessage,
   images: Schema.Array(ChatImageSchema),
   enqueued_at: IsoDateTimeStringSchema,
   sent_from: SentFromSchema,
-  failure: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(QUEUED_FAILURE.none) }),
-    Schema.Struct({ kind: Schema.Literal(QUEUED_FAILURE.failed), reason: Schema.NonEmptyString })
-  ])
+  failure: QueuedFailureSchema
 })
+export type QueuedChatMessage = typeof QueuedChatMessageSchema.Type
 
-export const QueuedChatMessagesSchema: Schema.Codec<QueuedChatMessages> = withExtras({
+export const QueuedChatMessagesSchema = withExtras({
   session_id: chatIdentifier,
   messages: Schema.Array(QueuedChatMessageSchema).check(
     Schema.makeFilter((messages) =>
@@ -286,6 +300,7 @@ export const QueuedChatMessagesSchema: Schema.Codec<QueuedChatMessages> = withEx
     )
   )
 })
+export type QueuedChatMessages = typeof QueuedChatMessagesSchema.Type
 
 export const EnqueueChatMessageInputSchema = Schema.Struct({
   sessionId: chatIdentifier,
@@ -294,179 +309,4 @@ export const EnqueueChatMessageInputSchema = Schema.Struct({
   images: Schema.Array(ImageInputSchema),
   sentFrom: SentFromSchema
 }).check(queuedMessageContent)
-
-export const encodeChatMessageRequestEffect = (
-  value: unknown
-): Effect.Effect<PreparedChatMessage, Schema.SchemaError> =>
-  Schema.decodeUnknownEffect(ChatMessageInputSchema)(value, strict).pipe(
-    Effect.map((input): PreparedChatMessage => ({
-      clientId: input.clientId,
-      body: JSON.stringify({
-        session_id: input.sessionId,
-        client_id: input.clientId,
-        message: input.message,
-        images: imageWire(input.images),
-        reply_to: input.replyTo.map((quoted) => ({
-          message_id: quoted.messageId,
-          role: quoted.role,
-          content: quoted.content
-        })),
-        approval_reply:
-          input.approvalReply.kind === APPROVAL_REPLY.deny
-            ? {
-                kind: APPROVAL_REPLY.deny,
-                run_id: input.approvalReply.runId,
-                tool_id: input.approvalReply.toolId
-              }
-            : input.approvalReply,
-        approval_mode: input.approvalMode,
-        sent_from: input.sentFrom,
-        capture: input.capture,
-        output_schema: input.outputSchema
-      })
-    }))
-  )
-
-export const encodeEnqueueChatMessageRequestEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(EnqueueChatMessageInputSchema)(value, strict).pipe(
-    Effect.map((input) =>
-      JSON.stringify({
-        client_id: input.clientId,
-        message: input.message,
-        images: imageWire(input.images),
-        sent_from: input.sentFrom
-      })
-    )
-  )
-
-export const encodeToolResultRequestEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(ToolResultInputSchema)(value, strict).pipe(
-    Effect.map((input) =>
-      JSON.stringify({
-        run_id: input.runId,
-        tool_id: input.toolId,
-        result: input.result,
-        decision: input.decision,
-        asked: input.asked,
-        command: input.command
-      })
-    )
-  )
-
-export const encodeConnectionResultRequestEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(ConnectionResultInputSchema)(value, strict).pipe(
-    Effect.map((input) =>
-      JSON.stringify({
-        run_id: input.runId,
-        tool_id: input.toolId,
-        connection_id: input.connectionId,
-        result: input.result,
-        approved: input.approved
-      })
-    )
-  )
-
-export const encodeCancelRequestEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(CancelInputSchema)(value, strict).pipe(
-    Effect.map((input) =>
-      input.kind === CANCEL_TARGET.run
-        ? JSON.stringify({ kind: input.kind, run_id: input.runId })
-        : JSON.stringify({
-            kind: input.kind,
-            session_id: input.sessionId,
-            hold_queue: input.holdQueue
-          })
-    )
-  )
-
-const windowQuery = (query: URLSearchParams, window: HistoryWindow): void => {
-  query.set("window", window.kind)
-  if (window.kind === HISTORY_WINDOW.aroundSeq) query.set("seq", String(window.seq))
-  else if (window.kind !== HISTORY_WINDOW.latest) query.set("cursor", window.cursor)
-}
-
-export const encodeHistoryPathEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(HistoryRouteOptionsSchema)(value, strict).pipe(
-    Effect.map((options) => {
-      const query = new URLSearchParams({
-        session_id: options.sessionId,
-        limit: String(options.limit)
-      })
-      windowQuery(query, options.window)
-      return `/session/history?${query.toString()}`
-    })
-  )
-
-export const encodeTurnWorkPathEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(TurnWorkRouteOptionsSchema)(value, strict).pipe(
-    Effect.map((options) => {
-      const query = new URLSearchParams({
-        session_id: options.sessionId,
-        turn_id: options.turnId,
-        limit: String(options.limit),
-        view: options.view
-      })
-      windowQuery(query, options.window)
-      return `/session/turn-work?${query.toString()}`
-    })
-  )
-
-export const encodeTurnDetailsPathEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(TurnDetailsRouteOptionsSchema)(value, strict).pipe(
-    Effect.map((options) => {
-      const query = new URLSearchParams({
-        session_id: options.sessionId,
-        turn_id: options.turnId
-      })
-      return `/session/turn-details?${query.toString()}`
-    })
-  )
-
-export const encodeToolCallPathEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(ToolCallRouteOptionsSchema)(value, strict).pipe(
-    Effect.map((options) => {
-      const query = new URLSearchParams({
-        session_id: options.sessionId,
-        turn_id: options.turnId,
-        tool_call_id: options.toolCallId
-      })
-      return `/session/tool-call?${query.toString()}`
-    })
-  )
-
-const ToolResultValueRouteOptionsSchema = Schema.Struct({
-  sessionId: chatIdentifier,
-  toolCallId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
-  path: Schema.String.check(Schema.isMaxLength(500))
-})
-
-export const encodeToolResultValuePathEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(ToolResultValueRouteOptionsSchema)(value, strict).pipe(
-    Effect.map((options) => {
-      const query = new URLSearchParams({ path: options.path })
-      return `/sessions/${encodeURIComponent(options.sessionId)}/tool-results/${encodeURIComponent(options.toolCallId)}?${query.toString()}`
-    })
-  )
-
-export const encodeReadPathEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(ReadPathInputSchema)(value, strict).pipe(
-    Effect.map(({ sessionId }) => `/sessions/${encodeURIComponent(sessionId)}/read`)
-  )
-
-export const encodeEventPathEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(EventPathInputSchema)(value, strict).pipe(
-    Effect.map(({ sessionId }) => `/chat/events/${encodeURIComponent(sessionId)}`)
-  )
-
-export const encodeQueuePathEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(QueuePathInputSchema)(value, strict).pipe(
-    Effect.map(({ sessionId }) => `/sessions/${encodeURIComponent(sessionId)}/queue`)
-  )
-
-export const encodeQueuedMessagePathEffect = (value: unknown): EncodedText =>
-  Schema.decodeUnknownEffect(QueuedMessagePathInputSchema)(value, strict).pipe(
-    Effect.map(
-      ({ clientId, sessionId }) =>
-        `/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(clientId)}`
-    )
-  )
+export type EnqueueChatMessageInput = typeof EnqueueChatMessageInputSchema.Type

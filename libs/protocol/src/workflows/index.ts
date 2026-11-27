@@ -1,18 +1,22 @@
-import { decoderFor, makeEncoder, runBoundary } from "../common/boundary.js"
-import type { ScriptRetryRequest, WorkflowRouteTarget } from "./contracts.js"
+import { decoderFor, routeFor, strictEncoderFor } from "../common/boundary.js"
+import { appendSearch, encodeSegment } from "../common/routes.js"
 import {
   ScriptDetailSchema,
+  ScriptRetryRequestSchema,
   ScriptSummarySchema,
-  encodeScriptRetryRequestEffect
+  WorkflowRouteTargetSchema
 } from "./schema.js"
-import {
-  encodeScriptCancelPathEffect,
-  encodeScriptItemPathEffect,
-  encodeScriptRetryPathEffect
-} from "./routes.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
 export * from "./status.js"
+
+const scriptRoute = (action: "" | "/retry" | "/cancel", message: string) =>
+  routeFor(
+    WorkflowRouteTargetSchema,
+    ({ workflowRef, sessionId }) =>
+      appendSearch(`/scripts/${encodeSegment(workflowRef)}${action}`, [["session_id", sessionId]]),
+    message
+  )
 
 export const scriptDecoders = {
   detail: decoderFor(ScriptDetailSchema, "Invalid script-detail response"),
@@ -20,24 +24,11 @@ export const scriptDecoders = {
 } as const
 
 export const scriptRequests = {
-  retry: makeEncoder<ScriptRetryRequest>(
-    encodeScriptRetryRequestEffect,
-    "Invalid script-retry request"
-  )
+  retry: strictEncoderFor(ScriptRetryRequestSchema, "Invalid script-retry request")
 } as const
 
 export const scriptRoutes = {
-  item(target: WorkflowRouteTarget): string {
-    return runBoundary(encodeScriptItemPathEffect(target), "Invalid script route", "encode")
-  },
-  retry(target: WorkflowRouteTarget): string {
-    return runBoundary(encodeScriptRetryPathEffect(target), "Invalid script-retry route", "encode")
-  },
-  cancel(target: WorkflowRouteTarget): string {
-    return runBoundary(
-      encodeScriptCancelPathEffect(target),
-      "Invalid script-cancel route",
-      "encode"
-    )
-  }
+  item: scriptRoute("", "Invalid script route"),
+  retry: scriptRoute("/retry", "Invalid script-retry route"),
+  cancel: scriptRoute("/cancel", "Invalid script-cancel route")
 } as const

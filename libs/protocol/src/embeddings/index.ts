@@ -1,12 +1,18 @@
-import { makeEncoder, projectedDecoderFor } from "../common/boundary.js"
-import type { EmbeddingModelChoice } from "./contracts.js"
+import { projectedDecoderFor, strictEncoderFor } from "../common/boundary.js"
 import {
+  EMBEDDING_MODEL_CHOICE,
   EmbeddingIndexStatusResponseSchema,
-  encodeEmbeddingModelChoiceEffect,
-  mapStatus
+  EmbeddingModelChoiceRequestSchema,
+  mapStatus,
+  type EmbeddingModelChoice
 } from "./schema.js"
 
-export * from "./contracts.js"
+export * from "./schema.js"
+
+const encodeModelChoiceWire = strictEncoderFor(
+  EmbeddingModelChoiceRequestSchema,
+  "Invalid embedding model choice"
+)
 
 export const embeddingDecoders = {
   status: projectedDecoderFor(
@@ -17,10 +23,12 @@ export const embeddingDecoders = {
 } as const
 
 export const embeddingRequests = {
-  model: makeEncoder<EmbeddingModelChoice>(
-    encodeEmbeddingModelChoiceEffect,
-    "Invalid embedding model choice"
-  )
+  model: (value: EmbeddingModelChoice): string =>
+    encodeModelChoiceWire(
+      value.kind === EMBEDDING_MODEL_CHOICE.off
+        ? { model_id: null, keep_index: value.keepIndex }
+        : { model_id: value.modelId }
+    )
 } as const
 
 export const embeddingRoutes = {

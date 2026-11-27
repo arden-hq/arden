@@ -1,5 +1,4 @@
 import { Schema } from "effect"
-import type { JsonRecord } from "../common/json.js"
 import { NonNegativeIntSchema, PositiveIntSchema, withExtras } from "../common/schema.js"
 
 export const MEMORY_OUTCOME = {
@@ -8,116 +7,16 @@ export const MEMORY_OUTCOME = {
   cut: "cut",
   dropped: "dropped"
 } as const
-
-export type RunMemoryOutcome = (typeof MEMORY_OUTCOME)[keyof typeof MEMORY_OUTCOME]
-
-export type RunMemoryCutReason =
-  | "standing_page_allowance"
-  | "index_allowance"
-  | "space_page_allowance"
-  | "recall_allowance"
-
-export type RunMemoryReader = "owner" | "worker"
-
-export type RunMemoryPlacement =
-  | {
-      readonly bytes: number
-      readonly outcome: typeof MEMORY_OUTCOME.whole | typeof MEMORY_OUTCOME.passage
-    }
-  | {
-      readonly bytes: number
-      readonly outcome: typeof MEMORY_OUTCOME.cut | typeof MEMORY_OUTCOME.dropped
-      readonly reason: RunMemoryCutReason
-    }
-
 export const MEMORY_SPACE_PAGE = { none: "none", page: "page" } as const
-
 export const MEMORY_SOURCE = {
   space: "space",
   core: "core",
   recalled: "recalled",
   index: "index"
 } as const
-
-export type RunMemorySpacePage =
-  | { readonly kind: typeof MEMORY_SPACE_PAGE.none }
-  | {
-      readonly kind: typeof MEMORY_SPACE_PAGE.page
-      readonly page_id: string
-      readonly version: string
-    }
-
-export type RunMemorySpaceSource = JsonRecord & {
-  readonly kind: typeof MEMORY_SOURCE.space
-  readonly space_id: string
-  readonly page: RunMemorySpacePage
-} & RunMemoryPlacement
-
-export type RunMemoryCoreSource = JsonRecord & {
-  readonly kind: typeof MEMORY_SOURCE.core
-  readonly page_id: string
-  readonly version: string
-} & RunMemoryPlacement
-
-export type RunMemoryRecallRole = "knowledge" | "record" | "contract" | "unrecorded"
-
-export type RunMemoryRecalledSource = JsonRecord & {
-  readonly kind: typeof MEMORY_SOURCE.recalled
-  readonly role: RunMemoryRecallRole
-  readonly page_id: string
-  readonly version: string
-} & RunMemoryPlacement
-
-export type RunMemoryIndexSource = JsonRecord & {
-  readonly kind: typeof MEMORY_SOURCE.index
-  readonly root: string
-  readonly listed: number
-  readonly folded: ReadonlyArray<{ readonly folder: string; readonly pages: number }>
-} & RunMemoryPlacement
-
-export type RunMemorySource =
-  | RunMemorySpaceSource
-  | RunMemoryCoreSource
-  | RunMemoryRecalledSource
-  | RunMemoryIndexSource
-
-export interface RunMemoryAllowances extends JsonRecord {
-  readonly standing_page: number
-  readonly standing_frame: number
-  readonly space: number
-  readonly space_instructions: number
-  readonly space_page: number
-  readonly space_page_list: number
-  readonly recall: number
-}
-
 export const MEMORY_BUDGET_STATE = { unrecorded: "unrecorded", recorded: "recorded" } as const
-
-export type RunMemoryBudget = RunMemoryAllowances & {
-  readonly kind: typeof MEMORY_BUDGET_STATE.recorded
-}
-
 export const MEMORY_REVISION = { unread: "unread", read: "read" } as const
-
-export type RunMemoryRevision =
-  | { readonly kind: typeof MEMORY_REVISION.unread }
-  | { readonly kind: typeof MEMORY_REVISION.read; readonly revision: string }
-
 export const MEMORY_RECALL = { none: "none", searched: "searched" } as const
-
-export type RunMemoryRecall =
-  | { readonly kind: typeof MEMORY_RECALL.none }
-  | { readonly kind: typeof MEMORY_RECALL.searched; readonly query: string }
-
-export interface RunMemoryContext extends JsonRecord {
-  readonly reader: RunMemoryReader
-  readonly revision: RunMemoryRevision
-  readonly recall: RunMemoryRecall
-  readonly budget: { readonly kind: typeof MEMORY_BUDGET_STATE.unrecorded } | RunMemoryBudget
-  readonly sources: ReadonlyArray<RunMemorySource>
-}
-
-export type RunMemoryComposition = RunMemoryContext & { readonly budget: RunMemoryBudget }
 
 const IdentifierSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(1_024))
 
@@ -126,6 +25,14 @@ const RunMemoryCutReasonSchema = Schema.Literals([
   "index_allowance",
   "space_page_allowance",
   "recall_allowance"
+] as const)
+
+const RunMemoryReaderSchema = Schema.Literals(["owner", "worker"] as const)
+const RunMemoryRecallRoleSchema = Schema.Literals([
+  "knowledge",
+  "record",
+  "contract",
+  "unrecorded"
 ] as const)
 
 const placements = [
@@ -140,28 +47,35 @@ const placements = [
   }
 ] as const
 
+const RunMemoryPlacementSchema = Schema.Union([
+  Schema.Struct(placements[0]),
+  Schema.Struct(placements[1])
+])
+
 const pageFields = { page_id: IdentifierSchema, version: IdentifierSchema }
+
+const RunMemorySpacePageSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(MEMORY_SPACE_PAGE.none) }),
+  Schema.Struct({ kind: Schema.Literal(MEMORY_SPACE_PAGE.page), ...pageFields })
+])
 
 const sourceKinds = [
   {
     kind: Schema.Literal(MEMORY_SOURCE.space),
     space_id: IdentifierSchema,
-    page: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal(MEMORY_SPACE_PAGE.none) }),
-      Schema.Struct({ kind: Schema.Literal(MEMORY_SPACE_PAGE.page), ...pageFields })
-    ])
+    page: RunMemorySpacePageSchema
   },
   { kind: Schema.Literal(MEMORY_SOURCE.core), ...pageFields },
   {
     kind: Schema.Literal(MEMORY_SOURCE.recalled),
-    role: Schema.Literals(["knowledge", "record", "contract", "unrecorded"] as const),
+    role: RunMemoryRecallRoleSchema,
     ...pageFields
   },
   {
     kind: Schema.Literal(MEMORY_SOURCE.index),
     root: Schema.String,
     listed: NonNegativeIntSchema,
-    folded: Schema.Array(withExtras({ folder: Schema.String, pages: PositiveIntSchema }))
+    folded: Schema.Array(Schema.Struct({ folder: Schema.String, pages: PositiveIntSchema }))
   }
 ] as const
 
@@ -181,19 +95,59 @@ const allowances = {
   recall: PositiveIntSchema
 }
 
-export const RunMemoryContextSchema: Schema.Codec<RunMemoryContext> = withExtras({
-  reader: Schema.Literals(["owner", "worker"] as const),
-  revision: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(MEMORY_REVISION.unread) }),
-    Schema.Struct({ kind: Schema.Literal(MEMORY_REVISION.read), revision: IdentifierSchema })
-  ]),
-  recall: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal(MEMORY_RECALL.none) }),
-    Schema.Struct({ kind: Schema.Literal(MEMORY_RECALL.searched), query: Schema.String })
-  ]),
+const RunMemoryAllowancesSchema = withExtras(allowances)
+const RunMemoryBudgetSchema = withExtras({
+  kind: Schema.Literal(MEMORY_BUDGET_STATE.recorded),
+  ...allowances
+})
+
+const RunMemoryRevisionSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(MEMORY_REVISION.unread) }),
+  Schema.Struct({ kind: Schema.Literal(MEMORY_REVISION.read), revision: IdentifierSchema })
+])
+
+const RunMemoryRecallSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(MEMORY_RECALL.none) }),
+  Schema.Struct({ kind: Schema.Literal(MEMORY_RECALL.searched), query: Schema.String })
+])
+
+export const RunMemoryContextSchema = withExtras({
+  reader: RunMemoryReaderSchema,
+  revision: RunMemoryRevisionSchema,
+  recall: RunMemoryRecallSchema,
   budget: Schema.Union([
     Schema.Struct({ kind: Schema.Literal(MEMORY_BUDGET_STATE.unrecorded) }),
-    withExtras({ kind: Schema.Literal(MEMORY_BUDGET_STATE.recorded), ...allowances })
+    RunMemoryBudgetSchema
   ]),
   sources: Schema.Array(RunMemorySourceSchema)
 })
+
+export type RunMemoryOutcome = (typeof MEMORY_OUTCOME)[keyof typeof MEMORY_OUTCOME]
+export type RunMemoryCutReason = typeof RunMemoryCutReasonSchema.Type
+export type RunMemoryReader = typeof RunMemoryReaderSchema.Type
+export type RunMemoryPlacement = typeof RunMemoryPlacementSchema.Type
+export type RunMemorySpacePage = typeof RunMemorySpacePageSchema.Type
+export type RunMemoryRecallRole = typeof RunMemoryRecallRoleSchema.Type
+export type RunMemorySource = typeof RunMemorySourceSchema.Type
+export type RunMemorySpaceSource = Extract<
+  RunMemorySource,
+  { readonly kind: typeof MEMORY_SOURCE.space }
+>
+export type RunMemoryCoreSource = Extract<
+  RunMemorySource,
+  { readonly kind: typeof MEMORY_SOURCE.core }
+>
+export type RunMemoryRecalledSource = Extract<
+  RunMemorySource,
+  { readonly kind: typeof MEMORY_SOURCE.recalled }
+>
+export type RunMemoryIndexSource = Extract<
+  RunMemorySource,
+  { readonly kind: typeof MEMORY_SOURCE.index }
+>
+export type RunMemoryAllowances = typeof RunMemoryAllowancesSchema.Type
+export type RunMemoryBudget = typeof RunMemoryBudgetSchema.Type
+export type RunMemoryRevision = typeof RunMemoryRevisionSchema.Type
+export type RunMemoryRecall = typeof RunMemoryRecallSchema.Type
+export type RunMemoryContext = typeof RunMemoryContextSchema.Type
+export type RunMemoryComposition = RunMemoryContext & { readonly budget: RunMemoryBudget }

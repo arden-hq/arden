@@ -1,93 +1,17 @@
 import { SERVER_EVENT_TYPE } from "../../common/event-types.js"
 import { Schema } from "effect"
 import { event } from "../../common/schema.js"
-import type { Agrees, Assert } from "../../common/type-agreement.js"
-import type { JsonRecord } from "../../common/json.js"
 import {
   GmailSendSchema,
   ToolDataSchema,
   ToolExecutionSchema,
   ToolFaceFields,
   ToolKindSchema,
-  ToolRetrySchema,
-  type GmailSend,
-  type ToolData,
-  type ToolExecution,
-  type ToolFace,
-  type ToolKind,
-  type ToolRetry
+  ToolRetrySchema
 } from "../tool-face.js"
 
 export const TOOL_OUTPUT_STREAM = { stdout: "stdout", stderr: "stderr" } as const
-
 export type ToolOutputStream = (typeof TOOL_OUTPUT_STREAM)[keyof typeof TOOL_OUTPUT_STREAM]
-
-export interface ToolCallStartEvent extends JsonRecord, ToolFace {
-  readonly type: typeof SERVER_EVENT_TYPE.toolCallStart
-  readonly tool_call_id: string
-  readonly tool_call_name: string
-}
-
-export interface ToolCallArgsEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.toolCallArgs
-  readonly tool_call_id: string
-  readonly delta: string
-  readonly execution: ToolExecution
-}
-
-export interface ToolCallOutputDeltaEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.toolCallOutputDelta
-  readonly tool_call_id: string
-  readonly delta: string
-  readonly stream: ToolOutputStream
-  readonly execution: ToolExecution
-}
-
-export interface ToolCallProgressEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.toolCallProgress
-  readonly tool_call_id: string
-  readonly message: string
-  readonly data: ToolData
-  readonly execution: ToolExecution
-}
-
-export interface ToolCallWaitingEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.toolCallWaiting
-  readonly tool_call_id: string
-  readonly execution: ToolExecution
-}
-
-export interface ToolCallEndEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.toolCallEnd
-  readonly tool_call_id: string
-  readonly execution: ToolExecution
-}
-
-export interface ToolCallResultEvent extends JsonRecord {
-  readonly type: typeof SERVER_EVENT_TYPE.toolCallResult
-  readonly tool_call_id: string
-  readonly name: string
-  readonly content: string
-  readonly preview: string
-  readonly display_name: string
-  readonly kind: ToolKind
-  readonly is_error: boolean
-  readonly retry: ToolRetry
-  readonly duration_ms: number
-  readonly data: ToolData
-  readonly source_refs: ReadonlyArray<unknown>
-  readonly gmail_send: GmailSend
-  readonly execution: ToolExecution
-}
-
-export type ToolCallEvent =
-  | ToolCallStartEvent
-  | ToolCallArgsEvent
-  | ToolCallOutputDeltaEvent
-  | ToolCallProgressEvent
-  | ToolCallWaitingEvent
-  | ToolCallEndEvent
-  | ToolCallResultEvent
 
 export const ToolCallStartEventSchema = event(SERVER_EVENT_TYPE.toolCallStart, {
   tool_call_id: Schema.String,
@@ -151,6 +75,11 @@ export const toolCallEventSchemas = [
   ToolCallResultEventSchema
 ] as const
 
-export type ToolCallEventAgrees = Assert<
-  Agrees<(typeof toolCallEventSchemas)[number]["Type"], ToolCallEvent>
->
+export type ToolCallStartEvent = typeof ToolCallStartEventSchema.Type
+export type ToolCallArgsEvent = typeof ToolCallArgsEventSchema.Type
+export type ToolCallOutputDeltaEvent = typeof ToolCallOutputDeltaEventSchema.Type
+export type ToolCallProgressEvent = typeof ToolCallProgressEventSchema.Type
+export type ToolCallWaitingEvent = typeof ToolCallWaitingEventSchema.Type
+export type ToolCallEndEvent = typeof ToolCallEndEventSchema.Type
+export type ToolCallResultEvent = typeof ToolCallResultEventSchema.Type
+export type ToolCallEvent = (typeof toolCallEventSchemas)[number]["Type"]

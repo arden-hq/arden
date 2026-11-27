@@ -1,15 +1,59 @@
-import { isRelativePathSegment, nonRelativePathSegment } from "../../common/routes.js"
 import { Schema } from "effect"
-
+import type { JsonValue } from "../../common/json.js"
+import { isRelativePathSegment, nonRelativePathSegment } from "../../common/routes.js"
 import { IsoDateTimeStringSchema } from "../../common/schema.js"
-import {
-  WIKI_DIFF_BASE,
-  WIKI_EXCERPT,
-  WIKI_MOMENT,
-  WIKI_PAGE_LIFECYCLE,
-  WIKI_RESOURCE_STATE,
-  WIKI_RESTORE_SIDE
-} from "../contracts.js"
+
+export const WIKI_PAGE_DEFAULT_LIMIT = 100
+export const WIKI_PAGE_MAX_LIMIT = 100
+export const WIKI_HISTORY_DEFAULT_LIMIT = 50
+
+export const WIKI_REPORT_FIELDS = {
+  automationId: "producer_automation_id",
+  runId: "producer_run_id",
+  period: "observation_period",
+  sources: "source_refs",
+  legacyNote: "provenance_note"
+} as const
+
+export type WikiReportField = (typeof WIKI_REPORT_FIELDS)[keyof typeof WIKI_REPORT_FIELDS]
+
+const wikiReportFields: ReadonlySet<string> = new Set<WikiReportField>(
+  Object.values(WIKI_REPORT_FIELDS)
+)
+
+const isWikiReportField = (key: string): key is WikiReportField => wikiReportFields.has(key)
+
+export function isWikiProducerField({
+  metadata,
+  key
+}: {
+  readonly metadata: Readonly<Record<string, JsonValue>>
+  readonly key: string
+}): boolean {
+  const producer = metadata[WIKI_REPORT_FIELDS.automationId]
+  return typeof producer === "string" && producer.length > 0 && isWikiReportField(key)
+}
+
+export function wikiProducerFieldsUnchanged({
+  before,
+  after
+}: {
+  readonly before: Readonly<Record<string, JsonValue>>
+  readonly after: Readonly<Record<string, JsonValue>>
+}): boolean {
+  return Object.values(WIKI_REPORT_FIELDS).every(
+    (key) =>
+      !isWikiProducerField({ metadata: before, key }) ||
+      JSON.stringify(before[key]) === JSON.stringify(after[key])
+  )
+}
+
+export const WIKI_RESTORE_SIDE = { after: "after", before: "before" } as const
+export const WIKI_PAGE_LIFECYCLE = { active: "active", redirect: "redirect" } as const
+export const WIKI_EXCERPT = { blank: "blank", text: "text" } as const
+export const WIKI_MOMENT = { unrecorded: "unrecorded", at: "at" } as const
+export const WIKI_DIFF_BASE = { empty: "empty", version: "version" } as const
+export const WIKI_LIST_START = { first: "first", after: "after" } as const
 
 const WIKI_LINK_RESERVED = { open: "[", close: "]", pipe: "|", heading: "#" } as const
 type WikiLinkReserved = (typeof WIKI_LINK_RESERVED)[keyof typeof WIKI_LINK_RESERVED]
@@ -53,7 +97,7 @@ export const WikiPathSchema = trimmedText(4_096).check(
   })
 )
 export const WikiTitleSchema = trimmedText(4_096)
-export const WikiResourceStateSchema = Schema.Literals(Object.values(WIKI_RESOURCE_STATE))
+export const WikiResourceStateSchema = Schema.Literals(["active", "archived"] as const)
 export const WikiRestoreSideSchema = Schema.Literals(Object.values(WIKI_RESTORE_SIDE))
 export const WikiMetadataSchema = Schema.Record(Schema.String, Schema.Json)
 
@@ -93,3 +137,10 @@ export const pageFields = {
   created: WikiMomentSchema,
   updated: WikiMomentSchema
 } as const
+
+export type WikiResourceState = typeof WikiResourceStateSchema.Type
+export type WikiRestoreSide = typeof WikiRestoreSideSchema.Type
+export type WikiPageLifecycle = typeof WikiPageLifecycleSchema.Type
+export type WikiExcerpt = typeof WikiExcerptSchema.Type
+export type WikiMoment = typeof WikiMomentSchema.Type
+export type WikiDiffBase = typeof WikiDiffBaseSchema.Type

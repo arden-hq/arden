@@ -1,5 +1,14 @@
 import { Schema } from "effect"
-import { AUTOMATION_RUN_STATUS, type AutomationRunStatus } from "./contracts.js"
+
+export const AUTOMATION_RUN_STATUS = {
+  running: "running",
+  completed: "completed",
+  blocked: "blocked",
+  failed: "failed",
+  cancelled: "cancelled",
+  interrupted: "interrupted"
+} as const
+export type AutomationRunStatus = (typeof AUTOMATION_RUN_STATUS)[keyof typeof AUTOMATION_RUN_STATUS]
 
 export const AUTOMATION_RUN_OUTCOME = {
   finished: "finished",
