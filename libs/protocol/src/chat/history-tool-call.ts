@@ -37,12 +37,5 @@ export const HistoryToolCallSchema = withExtras({
   gmail_send: GmailSendSchema,
   data: ToolDataSchema
 })
-
-export type ToolCallStarted = (typeof HistoryToolCallSchema.Type)["started"]
-export type ToolCallResult = (typeof HistoryToolCallSchema.Type)["result"]
-export type ToolDuration = Extract<
-  typeof ToolCallStatusSchema.Type,
-  { readonly kind: typeof TOOL_CALL_STATUS.settled }
->["duration"]
 export type ToolCallStatus = typeof ToolCallStatusSchema.Type
 export type HistoryToolCall = typeof HistoryToolCallSchema.Type

@@ -73,7 +73,6 @@ export const LimitSettingsPatchRequestSchema = Schema.Struct({
 
 export type PlanStop = typeof PlanStopSchema.Type
 export type TokenCap = typeof TokenCapSchema.Type
-export type KeepGoing = typeof KeepGoingSchema.Type
 export type AutomationLimit = typeof AutomationLimitSchema.Type
 export type LimitSettings = typeof LimitSettingsSchema.Type
 export type LimitSettingsChange = typeof LimitSettingsChangeSchema.Type

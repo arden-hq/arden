@@ -61,7 +61,3 @@ export type AppDestination =
   | { readonly kind: typeof APP_DESTINATION.space; readonly space_id: string }
 
 export const NAVIGATION_ASKED_BY = { untracked: "untracked", tool_call: "tool_call" } as const
-
-export type NavigationAskedBy =
-  | { readonly kind: typeof NAVIGATION_ASKED_BY.untracked }
-  | { readonly kind: typeof NAVIGATION_ASKED_BY.tool_call; readonly tool_call_id: string }

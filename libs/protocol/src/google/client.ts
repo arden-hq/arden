@@ -55,12 +55,8 @@ export const GoogleDesktopClientFileSchema = Schema.Struct({
     redirect_uris: Schema.Array(Schema.Literals(["http://localhost", "http://127.0.0.1"]))
   })
 })
-
-export type GoogleClientSecret = typeof GoogleClientSecretSchema.Type
 export type GoogleOAuthClient = typeof GoogleOAuthClientSchema.Type
-export type GoogleClientBlock = typeof GoogleClientBlockSchema.Type
 export type GoogleClientConfigured = typeof GoogleClientConfiguredSchema.Type
-export type GoogleClientReplacement = typeof GoogleClientReplacementSchema.Type
 export type GoogleDesktopClientFile = typeof GoogleDesktopClientFileSchema.Type
 
 export const sameGoogleClient = (left: GoogleOAuthClient, right: GoogleOAuthClient): boolean =>

@@ -7,17 +7,11 @@ export const BROWSER_PROCEDURE_STATUS = {
   disabled: "disabled"
 } as const
 
-export type BrowserProcedureStatus =
-  (typeof BROWSER_PROCEDURE_STATUS)[keyof typeof BROWSER_PROCEDURE_STATUS]
-
 export const BROWSER_PROCEDURE_JOB_STATUS = {
   pending: "pending",
   running: "running",
   failed: "failed"
 } as const
-
-export type BrowserProcedureJobStatus =
-  (typeof BROWSER_PROCEDURE_JOB_STATUS)[keyof typeof BROWSER_PROCEDURE_JOB_STATUS]
 
 export const BrowserProcedureSummarySchema = Schema.Struct({
   id: Schema.String,

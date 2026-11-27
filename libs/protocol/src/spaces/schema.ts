@@ -1,10 +1,8 @@
 import { Schema } from "effect"
 import { IsoDateTimeStringSchema, withExtras } from "../common/schema.js"
-import { APPROVAL_MODES, type ApprovalMode } from "../permissions/modes.js"
+import { APPROVAL_MODES } from "../permissions/modes.js"
 import { ChatRunningWorkSchema } from "../sessions/schema.js"
 import { SpaceSnapshotSchema, SpaceTaskStatusSchema, TaskOwnerSchema } from "./work/schema.js"
-
-export type SpaceApprovalMode = ApprovalMode
 export const DEFAULT_TASK_INFERENCE_POLICY = { enabled: true } as const
 export const LOCAL_FOLDER_LIMITS = { count: 32, length: 1_000 } as const
 
@@ -165,8 +163,6 @@ const spaceUnseenFields = {
   line: Schema.String
 } as const
 
-const SpaceUnseenSchema = withExtras(spaceUnseenFields)
-
 const SpaceUnseenEntrySchema = withExtras({
   ...spaceUnseenFields,
   space_id: Schema.NonEmptyString,
@@ -290,25 +286,15 @@ export type SpacePage = typeof SpacePageSchema.Type
 export type SpaceState = typeof SpaceStateSchema.Type
 export type Space = typeof SpaceSchema.Type
 export type SpaceListResponse = typeof SpaceListResponseSchema.Type
-export type SpaceInstructionsInput = typeof SpaceInstructionsInputSchema.Type
 export type CreateSpaceInput = typeof CreateSpaceInputSchema.Type
 export type SpaceChange = typeof SpaceChangeSchema.Type
-export type SpaceExpectedVersion = typeof SpaceExpectedVersionSchema.Type
 export type UpdateSpaceInput = typeof UpdateSpaceInputSchema.Type
 export type SpaceArchiveResponse = typeof SpaceArchiveResponseSchema.Type
 export type SpaceEndConflict = typeof SpaceEndConflictSchema.Type
-export type SpaceUnseen = typeof SpaceUnseenSchema.Type
-export type SpaceUnseenEntry = typeof SpaceUnseenEntrySchema.Type
-export type SpaceUnseenState = typeof SpaceUnseenStateSchema.Type
 export type LastLine = typeof LastLineSchema.Type
 export type SpaceSummary = typeof SpaceSummarySchema.Type
-export type SpaceBriefDone = typeof SpaceBriefDoneSchema.Type
-export type SpaceBriefActive = typeof SpaceBriefActiveSchema.Type
-export type SpacesBrief = typeof SpacesBriefSchema.Type
-export type PinnedSpacesInput = typeof PinnedSpacesInputSchema.Type
 export type SpacesOverview = typeof SpacesOverviewSchema.Type
 export type SessionName = typeof SessionNameSchema.Type
-export type ChatSummaryState = typeof ChatSummaryStateSchema.Type
 export type SpaceSession = typeof SpaceSessionSchema.Type
 export type SpaceConversation = typeof SpaceConversationSchema.Type
 export type SpaceDetail = typeof SpaceDetailSchema.Type

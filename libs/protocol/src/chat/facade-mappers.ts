@@ -139,7 +139,6 @@ const mapReadResponseValue = (response: ReadResponseWire) => {
 export type ActiveRunSummary = Mapped<typeof mapActiveRunSummary>
 export type RunsStatus = Mapped<typeof mapRunsStatusValue>
 export type ChatReceipt = Mapped<typeof mapChatReceiptValue>
-export type ReceiptRun = ChatReceipt["run"]
 export type CancelResponse = Mapped<typeof mapCancelResponseValue>
 export type QueuedCancelResponse = Mapped<typeof mapQueuedCancelResponseValue>
 export type ChatAcknowledgement = Mapped<typeof mapChatAcknowledgementValue>

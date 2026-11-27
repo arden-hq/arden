@@ -25,13 +25,6 @@ export const AutomationTextSchema = TrimmedTextSchema
 export const AutomationDescriptionTextSchema = DescriptionSchema
 const AutomationEventTypeSchema = Schema.Literals(Object.values(AUTOMATION_EVENT_TYPE))
 
-const SettableAutomationToolScopeSchema = Schema.Literals([
-  "read_only",
-  "reports",
-  "browser",
-  "all"
-] as const)
-
 export const AutomationToolScopeSchema = Schema.Literals([
   "read_only",
   "reports",
@@ -160,22 +153,16 @@ export const AutomationEventCatalogResponseSchema = withExtras({
 export const ToggleAutomationResponseSchema = withExtras({ enabled: Schema.Boolean })
 export const RunAutomationResponseSchema = withExtras({ status: Schema.Literal("started") })
 export const DeleteAutomationResponseSchema = withExtras({ status: Schema.Literal("deleted") })
-
-export type SettableAutomationToolScope = typeof SettableAutomationToolScopeSchema.Type
 export type AutomationToolScope = typeof AutomationToolScopeSchema.Type
 export type AutomationHistory = typeof AutomationHistorySchema.Type
 export type AutomationChatChoice = typeof AutomationChatChoiceSchema.Type
-export type AutomationDescriptionInput = typeof AutomationDescriptionInputSchema.Type
 export type CreateAutomationInput = typeof CreateAutomationInputSchema.Type
 export type AutomationChange = typeof AutomationChangeSchema.Type
 export type UpdateAutomationInput = typeof UpdateAutomationInputSchema.Type
 export type SystemAutomationSetting = typeof SystemAutomationSettingSchema.Type
 export type SystemAutomationSettings = typeof SystemAutomationSettingsSchema.Type
-export type ResetAutomationSettingInput = typeof ResetAutomationSettingInputSchema.Type
-export type AutomationCatalogFieldType = typeof AutomationCatalogFieldTypeSchema.Type
 export type AutomationEventCatalogField = typeof AutomationEventCatalogFieldSchema.Type
 export type AutomationEventCatalogEntry = typeof AutomationEventCatalogEntrySchema.Type
-export type AutomationEventCatalogResponse = typeof AutomationEventCatalogResponseSchema.Type
 export type ToggleAutomationResponse = typeof ToggleAutomationResponseSchema.Type
 export type RunAutomationResponse = typeof RunAutomationResponseSchema.Type
 export type DeleteAutomationResponse = typeof DeleteAutomationResponseSchema.Type

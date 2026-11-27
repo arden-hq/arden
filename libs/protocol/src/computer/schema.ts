@@ -168,22 +168,15 @@ export const ComputerStepSchema = Schema.Struct({
   window: ComputerWindowSchema,
   frames: Schema.Array(ComputerFrameSchema)
 })
-
-export type ComputerPermissions = typeof ComputerPermissionsSchema.Type
-export type ComputerInstallation = typeof ComputerInstallationSchema.Type
 export type ComputerSetup = typeof ComputerSetupSchema.Type
 export type ComputerApp = typeof ComputerAppSchema.Type
 export type ComputerFeedback = typeof FeedbackSchema.Type
-export type ComputerDelivery = (typeof COMPUTER_DELIVERY)[keyof typeof COMPUTER_DELIVERY]
 export type ComputerOperation = typeof ComputerOperationSchema.Type
-export type ComputerPreviewRef = typeof ComputerPreviewRefSchema.Type
 export type ComputerSession = typeof ComputerSessionSchema.Type
 export type ComputerMode = (typeof COMPUTER_MODE)[keyof typeof COMPUTER_MODE]
-export type ComputerActivity = (typeof COMPUTER_ACTIVITY)[keyof typeof COMPUTER_ACTIVITY]
 export type ComputerStatus = typeof ComputerStatusSchema.Type
 export type ComputerFrameCapture = typeof ComputerFrameCaptureSchema.Type
 export type ComputerPreview = typeof ComputerPreviewSchema.Type
 export type ComputerWindow = typeof ComputerWindowSchema.Type
-export type ComputerStepKind = (typeof COMPUTER_STEP)[keyof typeof COMPUTER_STEP]
 export type ComputerFrame = typeof ComputerFrameSchema.Type
 export type ComputerStep = typeof ComputerStepSchema.Type

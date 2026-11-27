@@ -12,8 +12,6 @@ const StorageBackfillSchema = Schema.Struct({
 export const StorageBackfillsSchema = Schema.Struct({
   backfills: Schema.Array(StorageBackfillSchema)
 })
-
-export type StorageBackfill = typeof StorageBackfillSchema.Type
 export type StorageBackfills = typeof StorageBackfillsSchema.Type
 
 export const decodeStorageBackfills = decoderFor(

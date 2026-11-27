@@ -225,22 +225,6 @@ export const DaemonClientHandshakeSchema = Schema.Struct({
   schemaVersion: Schema.Literal(daemonHandshake.schemaVersion)
 })
 
-const DaemonReadyMessageSchema = Schema.Struct({
-  type: Schema.Literal("ready"),
-  appVersion: Schema.String.check(Schema.isMinLength(1)),
-  daemonVersion: Schema.Literal(daemonHandshake.daemonVersion),
-  protocolVersion: Schema.Literal(daemonHandshake.protocolVersion),
-  schemaVersion: Schema.Literal(daemonHandshake.schemaVersion),
-  capabilities: Schema.Struct({
-    httpApi: Schema.Literal(daemonHandshake.capabilities.httpApi),
-    sessionEvents: Schema.Literal(daemonHandshake.capabilities.sessionEvents),
-    automationEvents: Schema.Literal(daemonHandshake.capabilities.automationEvents)
-  }),
-  hostname: Schema.Literal("127.0.0.1"),
-  port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
-  serverUrl: Schema.String.check(Schema.isMinLength(1))
-})
-
 export const CliAccessSchema = Schema.Struct({
   version: Schema.Literal(1),
   serverUrl: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048)),
@@ -268,16 +252,10 @@ export const ConfiguredServerReadySchema = Schema.Struct({
   model: IdentifierSchema,
   contextWindow: PositiveIntSchema
 })
-
-export type DaemonClientHandshake = typeof DaemonClientHandshakeSchema.Type
-export type DaemonReadyMessage = typeof DaemonReadyMessageSchema.Type
 export type StreamMark = typeof StreamMarkSchema.Type
-export type LocalModelPhaseTiming = typeof LocalModelPhaseTimingSchema.Type
-export type ProviderModelPhaseTiming = typeof ProviderModelPhaseTimingSchema.Type
 export type ModelPhaseTiming = typeof ModelPhaseTimingSchema.Type
 export type OperationalEvent = typeof OperationalEventSchema.Type & JsonRecord
 export type OperationalEventMessage = typeof OperationalEventMessageSchema.Type
 export type StorageWriteWaitOperationalEvent = typeof StorageWriteWaitOperationalEventSchema.Type
 export type CliAccess = typeof CliAccessSchema.Type
-export type OfferedTools = typeof OfferedToolsSchema.Type
 export type ConfiguredServerReady = typeof ConfiguredServerReadySchema.Type

@@ -167,19 +167,8 @@ export const CommunicationEnvelopeSchema = Schema.Union([
     arrival: CommunicationArrivalSchema
   })
 ]).pipe(Schema.toTaggedUnion("kind"))
-
-export type TaskCommunicationDoor = typeof TaskCommunicationDoorSchema.Type
-export type SessionCommunicationDoor = typeof SessionCommunicationDoorSchema.Type
-export type AutomationCommunicationDoor = typeof AutomationCommunicationDoorSchema.Type
-export type RunCommunicationDoor = typeof RunCommunicationDoorSchema.Type
-export type AutomationRunCommunicationDoor = typeof AutomationRunCommunicationDoorSchema.Type
-export type ArtifactCommunicationDoor = typeof ArtifactCommunicationDoorSchema.Type
 export type CommunicationDoor = typeof CommunicationDoorSchema.Type
-export type CommunicationAttentionReference = typeof CommunicationAttentionReferenceSchema.Type
-export type ContinuitySourceCursor = typeof ContinuitySourceCursorSchema.Type
 export type CommunicationArrival = typeof CommunicationArrivalSchema.Type
 export type ArrivalEvent = (typeof ARRIVAL_EVENT)[keyof typeof ARRIVAL_EVENT]
-export type UpdateEvent = typeof UpdateEventSchema.Type
-export type UpdateWeight = typeof UpdateDrawnWeightSchema.Type
 export type ChatUpdate = typeof ChatUpdateSchema.Type
 export type CommunicationEnvelope = typeof CommunicationEnvelopeSchema.Type

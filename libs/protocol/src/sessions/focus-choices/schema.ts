@@ -24,7 +24,6 @@ const FocusChoiceTargetSchema = Schema.Union([
 ])
 
 const FocusChoiceDecisionSchema = Schema.Literals(Object.values(FOCUS_CHOICE_DECISION))
-const FocusChoiceStatusSchema = Schema.Literals(Object.values(FOCUS_CHOICE_STATUS))
 
 const focusChoiceFields = {
   choice_id: identity,
@@ -71,10 +70,6 @@ export const ResolveFocusChoiceResponseSchema = withExtras({
 )
 
 export type FocusChoiceTarget = typeof FocusChoiceTargetSchema.Type
-export type FocusChoiceStatus = typeof FocusChoiceStatusSchema.Type
-export type FocusChoiceDecision = typeof FocusChoiceDecisionSchema.Type
-export type OfferedFocusChoice = typeof OfferedFocusChoiceSchema.Type
-export type SettledFocusChoice = typeof SettledFocusChoiceSchema.Type
 export type FocusChoice = typeof FocusChoiceSchema.Type
 export type ResolveFocusChoiceInput = typeof ResolveFocusChoiceInputSchema.Type
 export type ResolveFocusChoiceResponse = typeof ResolveFocusChoiceResponseSchema.Type

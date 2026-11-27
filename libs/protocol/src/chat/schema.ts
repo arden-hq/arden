@@ -319,9 +319,6 @@ const chatServerEventSchemas = [
 ] as const
 
 export const ChatServerEventSchema = Schema.Union(chatServerEventSchemas)
-
-export type StreamKeepaliveEvent = typeof StreamKeepaliveEventSchema.Type
-export type SessionResumeSnapshot = typeof SessionResumeSnapshotSchema.Type
 export type StreamSnapshotEvent = typeof StreamSnapshotEventSchema.Type
 export type StreamLiveEvent = typeof StreamLiveEventSchema.Type
 export type StreamOverflowEvent = typeof StreamOverflowEventSchema.Type

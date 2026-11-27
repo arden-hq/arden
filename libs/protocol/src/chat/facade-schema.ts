@@ -104,7 +104,6 @@ export const ChatMessageInputSchema = Schema.Struct({
       : { path: ["message"], issue: "message or images must contain content" }
   )
 )
-export type ApprovalReply = typeof ChatMessageInputSchema.fields.approvalReply.Type
 export type ChatMessageInput = typeof ChatMessageInputSchema.Type
 
 export interface PreparedChatMessage {
@@ -196,13 +195,11 @@ export const ToolResultValueRouteOptionsSchema = Schema.Struct({
 export type ToolResultValueRouteOptions = typeof ToolResultValueRouteOptionsSchema.Type
 
 export const SessionIdAddressSchema = Schema.Struct({ sessionId: chatIdentifier })
-export type ReadAddress = typeof SessionIdAddressSchema.Type
 
 export const QueuedMessageAddressSchema = Schema.Struct({
   clientId: chatIdentifier,
   sessionId: chatIdentifier
 })
-export type QueuedMessageAddress = typeof QueuedMessageAddressSchema.Type
 
 export const ChatReceiptResponseSchema = withExtras({
   run: Schema.Union([
@@ -272,13 +269,11 @@ export const ReorderChatQueueInputSchema = Schema.Struct({
   sessionId: chatIdentifier,
   clientIds: QueueOrderSchema
 })
-export type ReorderChatQueueInput = typeof ReorderChatQueueInputSchema.Type
 
 const QueuedFailureSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(QUEUED_FAILURE.none) }),
   Schema.Struct({ kind: Schema.Literal(QUEUED_FAILURE.failed), reason: Schema.NonEmptyString })
 ])
-export type QueuedFailure = typeof QueuedFailureSchema.Type
 
 export const QueuedChatMessageSchema = withExtras({
   client_id: chatIdentifier,

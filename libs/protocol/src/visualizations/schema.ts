@@ -6,7 +6,6 @@ export const VISUALIZATION_RUNTIME_VERSION = 2 as const
 export const VISUALIZATION_LIBRARIES = ["d3"] as const
 export type VisualizationLibrary = (typeof VISUALIZATION_LIBRARIES)[number]
 export const VISUALIZATION_KIND = { html: "html", image: "image", file: "file" } as const
-export type VisualizationKind = (typeof VISUALIZATION_KIND)[keyof typeof VISUALIZATION_KIND]
 export const ARTIFACT_ROLES = ["output", "working"] as const
 export type ArtifactRole = (typeof ARTIFACT_ROLES)[number]
 export const ARTIFACT_PRODUCER = { unrecorded: "unrecorded", run: "run", turn: "turn" } as const
@@ -17,7 +16,6 @@ export const VisualizationRefSchema = Schema.String.check(
 )
 export const VisualizationKindSchema = Schema.Literals(Object.values(VISUALIZATION_KIND))
 export const VisualizationModeSchema = Schema.Literals(["normal", "wide"] as const)
-export type VisualizationMode = typeof VisualizationModeSchema.Type
 export const ArtifactRoleSchema = Schema.Literals(ARTIFACT_ROLES)
 export const VisualizationLibrariesSchema = Schema.Array(
   Schema.Literals(VISUALIZATION_LIBRARIES)
@@ -27,7 +25,6 @@ const ArtifactOperationSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(ARTIFACT_OPERATION.unkeyed) }),
   Schema.Struct({ kind: Schema.Literal(ARTIFACT_OPERATION.keyed), key: Schema.String })
 ])
-export type ArtifactOperation = typeof ArtifactOperationSchema.Type
 
 const ManifestFacts = {
   runtime_version: Schema.Literal(VISUALIZATION_RUNTIME_VERSION),
@@ -92,8 +89,6 @@ const mapVisualizationManifest = (manifest: typeof VisualizationManifestResponse
     ? { ...facts, kind: manifest.kind, filename: manifest.filename }
     : { ...facts, kind: manifest.kind }
 }
-
-export type ArtifactProducer = Mapped<typeof producerOf>
 export type VisualizationManifest = Mapped<typeof mapVisualizationManifest>
 
 export const toVisualizationManifest = (

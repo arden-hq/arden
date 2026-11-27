@@ -240,20 +240,13 @@ export const NewWordsRuleSchema = withExtras({
   rules: Schema.Array(CompiledRuleSchema).check(Schema.isMaxLength(16)),
   replaces: WordsRuleReplacesSchema
 })
-
-export type CommandSandboxStatus = typeof CommandSandboxStatusSchema.Type
 export type PermissionRuleDecision = typeof RuleDecisionSchema.Type
 export type PermissionRuleList = typeof RuleListSchema.Type
-export type PermissionToolOwner = typeof PermissionToolOwnerSchema.Type
 export type PermissionRuleSubject = typeof PermissionRuleSubjectSchema.Type
-export type PermissionRuleOrigin = typeof PermissionRuleOriginSchema.Type
 export type PermissionRuleItem = typeof PermissionRuleItemSchema.Type
-export type PermissionRuleListResponse = typeof PermissionRuleListResponseSchema.Type
 export type NewPermissionRule = typeof NewPermissionRuleSchema.Type
 export type PermissionPathAccess = typeof PathAccessSchema.Type
 export type DefaultApprovalMode = typeof DefaultApprovalModeSchema.Type
-export type AutomationApproval = typeof AutomationApprovalSchema.Type
-export type InheritedMode = typeof InheritedModeSchema.Type
 export type SessionPermission = typeof SessionPermissionSchema.Type
 export type CompiledRule = typeof CompiledRuleSchema.Type
 export type PermissionWordsCompiled = typeof PermissionWordsCompiledSchema.Type

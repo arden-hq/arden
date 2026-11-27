@@ -96,10 +96,5 @@ export const approvalEventSchemas = [
   ConnectionNeededEventSchema,
   ConnectionResolvedEventSchema
 ] as const
-
-export type DecisionRoute = typeof DecisionRouteSchema.Type
 export type ApprovalNeededEvent = typeof ApprovalNeededEventSchema.Type
-export type ApprovalResolvedEvent = typeof ApprovalResolvedEventSchema.Type
 export type ConnectionNeededEvent = typeof ConnectionNeededEventSchema.Type
-export type ConnectionResolvedEvent = typeof ConnectionResolvedEventSchema.Type
-export type ApprovalEvent = (typeof approvalEventSchemas)[number]["Type"]

@@ -8,7 +8,6 @@ export {
   CLI_TOOL_VERSION,
   CLI_TOOLS_PATH_SOURCE,
   type CliTool,
-  type CliToolLogin,
   type CliToolSignIn,
   type CliToolSkill,
   type CliToolVersion,

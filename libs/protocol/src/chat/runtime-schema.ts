@@ -81,7 +81,6 @@ export const SessionRuntimeSnapshotSchema = withExtras({
 export type RuntimeApprovalSnapshot = typeof RuntimeApprovalSnapshotSchema.Type
 export type RuntimeConnectionSnapshot = typeof RuntimeConnectionSnapshotSchema.Type
 export type ActiveRunSnapshot = typeof ActiveRunSnapshotSchema.Type
-export type RuntimeRun = typeof RuntimeRunSchema.Type
 export type SessionRuntimeSnapshot = typeof SessionRuntimeSnapshotSchema.Type
 
 export * from "./approval-fields-schema.js"

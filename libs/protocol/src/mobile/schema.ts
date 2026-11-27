@@ -218,7 +218,6 @@ export type MobileChatLink = typeof MobileChatLinkSchema.Type
 export type MobileChange = typeof MobileChangeSchema.Type
 export type MobileAsk = typeof MobileAskSchema.Type
 export type MobileHome = typeof MobileHomeSchema.Type
-export type MobileStateLine = typeof MobileStateLineSchema.Type
 export type MobileSpaces = typeof MobileSpacesSchema.Type
 export type MobileConversationItem = typeof MobileConversationItemSchema.Type
 export type MobileConversation = typeof MobileConversationSchema.Type

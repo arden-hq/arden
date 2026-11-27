@@ -451,8 +451,6 @@ const spaceTaskFields = {
   ]).pipe(Schema.toTaggedUnion("kind"))
 } as const
 
-const SpaceTaskFieldsSchema = withExtras(spaceTaskFields)
-
 export const SpaceTaskSchema = Schema.Union([
   withExtras({
     ...spaceTaskFields,
@@ -654,33 +652,16 @@ export const encodeCreateSpaceTaskAttachmentRequestEffect = (
 
 export type SpaceTaskStatus = typeof SpaceTaskStatusSchema.Type
 export type UnfinishedTaskStatus = typeof TASK_STATUS.open | typeof TASK_STATUS.deferred
-export type FinishedTaskStatus = typeof TASK_STATUS.done | typeof TASK_STATUS.cancelled
 export type SpaceTaskEventType = typeof SpaceTaskEventTypeSchema.Type
 export type SpaceTaskActor = (typeof SPACE_TASK_CREATED_BY)[keyof typeof SPACE_TASK_CREATED_BY]
-export type SpaceTaskCreatedBy = typeof SpaceTaskCreatedBySchema.Type
 export type SpaceTaskActivity = typeof SpaceTaskActivitySchema.Type
-export type SpaceTaskEventContentKind = typeof SpaceTaskEventContentKindSchema.Type
 export type SpaceTaskStopKind = typeof SpaceTaskStopKindSchema.Type
 export type SpaceTaskWaitingOn = typeof TaskWaitingOnSchema.Type
-export type SpaceTaskOwner = typeof TaskOwnerSchema.Type
 export type SpaceTaskRunsIn = typeof TaskRunsInSchema.Type
-export type SpaceTaskCommentKind = typeof TaskCommentKindSchema.Type
-export type SpaceTaskCaptureBasis = Exclude<
-  (typeof SPACE_TASK_CAPTURE_BASIS)[keyof typeof SPACE_TASK_CAPTURE_BASIS],
-  typeof SPACE_TASK_CAPTURE_BASIS.unrecorded
->
 export type SpaceTaskCaptureInput = typeof SpaceTaskCaptureInputSchema.Type
 export type SourceRevision = typeof SourceRevisionSchema.Type
-export type SourceTurn = typeof SourceTurnSchema.Type
 export type SpaceTaskSource = typeof SpaceTaskSourceSchema.Type
 export type TaskSpace = typeof TaskSpaceSchema.Type
-export type TaskStop = typeof TaskStopSchema.Type
-export type TaskActivityState = typeof TaskActivityStateSchema.Type
-export type TaskBlockState = typeof TaskBlockStateSchema.Type
-export type SpaceTaskFields = typeof SpaceTaskFieldsSchema.Type
-export type SpaceTaskProgress =
-  | { readonly status: UnfinishedTaskStatus }
-  | { readonly status: FinishedTaskStatus; readonly completed_at: string }
 export type SpaceTask = typeof SpaceTaskSchema.Type
 export type SpaceTaskEvidence = typeof SpaceTaskEvidenceSchema.Type
 export type SpaceTaskContractLine = typeof SpaceTaskContractLineSchema.Type
@@ -691,29 +672,13 @@ export type SpaceTaskEvent = typeof SpaceTaskEventSchema.Type
 export type RunRef = typeof RunRefSchema.Type
 export type SpaceTaskResult = typeof SpaceTaskResultSchema.Type
 export type SpaceSnapshot = typeof SpaceSnapshotSchema.Type
-export type TaskRunState = typeof TaskRunStateSchema.Type
 export type SpaceTaskRun = typeof SpaceTaskRunSchema.Type
 export type SpaceWorkPage = typeof SpaceWorkPageSchema.Type
 export type TaskBody = typeof TaskBodyReadSchema.Type
 export type TaskStateRejected = typeof TaskStateRejectedSchema.Type
-export type JobHandle = typeof JobHandleSchema.Type
-export type TaskJob = typeof TaskJobSchema.Type
-export type TaskDue = typeof TaskDueSchema.Type
 export type TaskNextAttempt = typeof TaskNextAttemptSchema.Type
 export type CreateSpaceTaskCommentInput = typeof CreateSpaceTaskCommentInputSchema.Type
 export type CreateSpaceTaskAttachmentRequest = typeof CreateSpaceTaskAttachmentInputSchema.Type
 export type CreateSpaceTaskAttachmentInput =
   typeof CreateSpaceTaskAttachmentConsumerInputSchema.Type
-export type MoveTaskToChatInput = typeof MoveTaskToChatInputSchema.Type
-export type AcknowledgeTaskResultInput = typeof AcknowledgeTaskResultInputSchema.Type
-export type StopSpaceTaskRunOutcome = (typeof StopSpaceTaskRunResultSchema.Type)["outcome"]
-export type StopSpaceTaskState = (typeof StopSpaceTaskResponseSchema.Type)["state"]
 export type StopSpaceTaskResponse = typeof StopSpaceTaskResponseSchema.Type
-
-const FINISHED_TASK_STATUSES: ReadonlySet<SpaceTaskStatus> = new Set([
-  TASK_STATUS.done,
-  TASK_STATUS.cancelled
-])
-
-export const isFinishedTaskStatus = (status: SpaceTaskStatus): status is FinishedTaskStatus =>
-  FINISHED_TASK_STATUSES.has(status)

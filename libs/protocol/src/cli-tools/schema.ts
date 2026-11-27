@@ -56,7 +56,6 @@ export const CliToolsReportSchema = withExtras({
 export type CliToolSignIn = (typeof CLI_TOOL_SIGN_IN)[keyof typeof CLI_TOOL_SIGN_IN]
 export type CliToolSkill = typeof CliToolSkillSchema.Type
 export type CliToolVersion = typeof CliToolVersionSchema.Type
-export type CliToolLogin = typeof CliToolLoginSchema.Type
 export type CliTool = typeof CliToolSchema.Type
 export type CliToolsPathSource = (typeof CLI_TOOLS_PATH_SOURCE)[keyof typeof CLI_TOOLS_PATH_SOURCE]
 export type CliToolsReport = typeof CliToolsReportSchema.Type

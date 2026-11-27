@@ -159,17 +159,8 @@ export const AutomationListResponseSchema = withExtras({
 })
 
 export type AutomationWaitingOn = typeof AutomationWaitingOnSchema.Type
-export type AutomationPendingCard = typeof AutomationPendingCardSchema.Type
-export type AutomationPendingApprovals = typeof AutomationPendingApprovalsSchema.Type
-export type AutomationOwnChat = typeof AutomationOwnChatSchema.Type
-export type AutomationChat = typeof AutomationChatSchema.Type
-export type SystemAutomationChat = typeof SystemAutomationChatSchema.Type
 export type AutomationDescription = typeof AutomationDescriptionSchema.Type
 export type AutomationModel = typeof AutomationModelSchema.Type
-export type AutomationLastRun = typeof AutomationLastRunSchema.Type
-export type AutomationLastResult = typeof AutomationLastResultSchema.Type
-export type AutomationNextRun = typeof AutomationNextRunSchema.Type
-export type AutomationActivity = typeof AutomationActivitySchema.Type
 export type AutomationCooldown = typeof AutomationCooldownSchema.Type
 export type AutomationOldCondition = typeof AutomationOldConditionSchema.Type
 export type AutomationFields = typeof AutomationFieldsSchema.Type

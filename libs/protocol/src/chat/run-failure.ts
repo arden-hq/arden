@@ -63,21 +63,6 @@ export const runFailureText = (
   }
 }
 
-const TASK_REFUSAL = /^\w+ refused the run \(HTTP \d+\): /
-
-export const FAILURE_SURFACE = { chat: "chat", task: "task" } as const
-
-export type FailureSurface = (typeof FAILURE_SURFACE)[keyof typeof FAILURE_SURFACE]
-
-export const failureSentence = (message: string, surface: FailureSurface): string => {
-  const failure = runFailureText(undefined, message)
-  const sentence =
-    failure.kind === RUN_FAILURE_TEXT.explained
-      ? failure.text
-      : (providerSentence(message) ?? message.replace(TASK_REFUSAL, ""))
-  return surface === FAILURE_SURFACE.task ? inTaskWords(sentence) : sentence
-}
-
 export const inTaskWords = (reason: string): string =>
   reason
     .replace(

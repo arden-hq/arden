@@ -59,8 +59,6 @@ export function callSubject(call: CallWordsInput, max: number): CallSubject | nu
   return subjectFromArgs(call.args, max)
 }
 
-export const CODE_MODE_PHASE_KIND = VIEWED_TOOL.code_mode_phase
-
 const SCRIPT_TOOLS: ReadonlySet<string> = new Set<ViewedTool>([
   VIEWED_TOOL.code_mode,
   VIEWED_TOOL.code_mode_phase
@@ -165,10 +163,6 @@ function webPageAction(call: CallWordsInput): string | undefined {
   if (call.name.toLowerCase() !== VIEWED_TOOL.web_search) return undefined
   const type = call.args?.type
   return typeof type === "string" && isWebPageAction(type) ? WEB_PAGE_ACTION_WORDS[type] : undefined
-}
-
-export function readsPagesOnly(calls: readonly CallWordsInput[]): boolean {
-  return calls.every((call) => webPageAction(call) !== undefined)
 }
 
 function savedArtifactDetail(args: CallWordsInput["args"], max: number): string | null {

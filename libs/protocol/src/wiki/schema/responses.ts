@@ -233,18 +233,7 @@ export const WikiRevisionConflictResponseSchema = Schema.Union([
   WikiRevisionConflictEnvelopeSchema,
   WikiRevisionConflictDetailSchema
 ])
-
-export type WikiNextPage = typeof WikiNextPageSchema.Type
 export type WikiEditAction = typeof WikiEditActionSchema.Type
-export type WikiCommitParent = typeof WikiCommitParentSchema.Type
-export type WikiLinkStatus = (typeof WIKI_LINK_STATUS)[keyof typeof WIKI_LINK_STATUS]
-export type WikiLinkAnchor = typeof WikiLinkAnchorSchema.Type
-export type WikiLinkLabel = typeof WikiLinkLabelSchema.Type
-export type WikiChatName = typeof WikiChatNameSchema.Type
-export type WikiChatSpace = typeof WikiChatSpaceSchema.Type
-export type WikiChatSource = typeof WikiChatSourceSchema.Type
-export type WikiChatSummary = typeof WikiChatSummarySchema.Type
-export type WikiConflictCurrent = typeof WikiConflictCurrentSchema.Type
 export type WikiRevisionConflict = typeof WikiRevisionConflictDetailSchema.Type
 
 const mapPageSummary = (page: typeof WikiPageSummarySchema.Type | typeof WikiPageSchema.Type) => {

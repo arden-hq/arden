@@ -175,15 +175,9 @@ export const SkillRemoveReceiptSchema = Schema.Struct({
 export const SetSkillEnabledInputSchema = Schema.Struct({
   enabled: Schema.Boolean
 })
-
-export type SkillOrigin = (typeof SKILL_ORIGIN)[keyof typeof SKILL_ORIGIN]
 export type SkillVersion = typeof SkillVersionStateSchema.Type
-export type SkillPlace = typeof SkillPlaceSchema.Type
 export type Skill = typeof SkillSchema.Type
-export type SkillListResponse = typeof SkillListResponseSchema.Type
 export type MarketplaceSkill = typeof MarketplaceSkillSchema.Type
-export type MarketplaceSkillListResponse = typeof MarketplaceSkillListResponseSchema.Type
-export type MarketplaceSkillInstallInput = typeof MarketplaceSkillInstallInputSchema.Type
 export type SkillInstallReceipt = typeof SkillInstallReceiptSchema.Type
 export type SkillContent = typeof SkillContentSchema.Type
 export type SkillToggleReceipt = typeof SkillToggleReceiptSchema.Type

@@ -16,9 +16,6 @@ export const INBOX_ITEM_SOURCE = {
   plan_limit: "plan_limit"
 } as const
 
-export type InboxItemSource = (typeof INBOX_ITEM_SOURCE)[keyof typeof INBOX_ITEM_SOURCE]
-export type InboxTaskWaitingOn = typeof TaskWaitingOnSchema.Type
-
 export const InboxSpaceSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(INBOX_SPACE.loose) }),
   Schema.Struct({
@@ -156,8 +153,6 @@ const SOURCE_BY_GROUP_KIND = {
   limits: INBOX_ITEM_SOURCE.plan_limit
 } as const
 
-export type InboxGroupKind = keyof typeof SOURCE_BY_GROUP_KIND
-
 const inboxGroupBase = {
   key: Schema.String,
   title: Schema.String,
@@ -279,7 +274,6 @@ export const DismissInboxRequestSchema = Schema.Union([
 ]).pipe(Schema.toTaggedUnion("scope"))
 
 export type InboxSpace = typeof InboxSpaceSchema.Type
-export type InboxReadMark = typeof InboxReadMarkSchema.Type
 export type InboxTaskNumbering = typeof InboxTaskNumberingSchema.Type
 export type InboxTaskAsk = typeof InboxTaskAskSchema.Type
 export type InboxFailureRun = typeof InboxFailureRunSchema.Type
@@ -288,18 +282,8 @@ export type InboxPlanLimitReached = typeof InboxPlanLimitReachedSchema.Type
 export type InboxBlockedTaskItem = typeof InboxBlockedTaskItemSchema.Type
 export type InboxApprovalItem = typeof InboxApprovalItemSchema.Type
 export type InboxFailureGroupItem = typeof InboxFailureGroupItemSchema.Type
-export type InboxQuestionItem = typeof InboxQuestionItemSchema.Type
-export type InboxIncidentItem = typeof InboxIncidentItemSchema.Type
 export type InboxPlanLimitItem = typeof InboxPlanLimitItemSchema.Type
 export type InboxItem = typeof InboxItemSchema.Type
-export type InboxSpaceGroup = typeof InboxSpaceGroupSchema.Type
-export type InboxSourceGroup = typeof InboxSourceGroupSchema.Type
 export type InboxGroup = typeof InboxGroupSchema.Type
 export type InboxView = typeof InboxViewSchema.Type
-export type MarkAllInboxReadRequest = typeof MarkAllInboxReadRequestSchema.Type
-export type MarkInboxItemsReadRequest = typeof MarkInboxItemsReadRequestSchema.Type
-export type MarkInboxReadRequest = typeof MarkInboxReadRequestSchema.Type
-export type DismissAllInboxRequest = typeof DismissAllInboxRequestSchema.Type
-export type DismissInboxGroupRequest = typeof DismissInboxGroupRequestSchema.Type
-export type DismissInboxItemsRequest = typeof DismissInboxItemsRequestSchema.Type
 export type DismissInboxRequest = typeof DismissInboxRequestSchema.Type

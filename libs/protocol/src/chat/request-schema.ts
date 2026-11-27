@@ -158,15 +158,5 @@ export const CancelRequestSchema = Schema.Union([
     hold_queue: Schema.Boolean
   })
 ])
-
-export type RequestedApprovalMode = typeof RequestedApprovalModeSchema.Type
-export type ChatCapture = typeof ChatCaptureSchema.Type
-export type AnswerShape = typeof AnswerShapeSchema.Type
-export type GrantList = typeof GrantListSchema.Type
 export type StandingGrant = typeof StandingGrantSchema.Type
-export type ArgumentEdits = typeof ArgumentEditsSchema.Type
-export type ApprovedAs = typeof ApprovedAsSchema.Type
 export type ToolDecision = typeof ToolDecisionSchema.Type
-export type DecisionAsked = typeof DecisionAskedSchema.Type
-export type RelayCommand = typeof RelayCommandSchema.Type
-export type ConnectionResultText = typeof ConnectionResultTextSchema.Type

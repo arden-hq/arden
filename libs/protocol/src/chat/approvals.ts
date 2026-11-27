@@ -5,7 +5,6 @@ export const APPROVAL_ACTION_KIND = {
   permission: "permission",
   outcome: "outcome"
 } as const
-export type ApprovalActionKind = (typeof APPROVAL_ACTION_KIND)[keyof typeof APPROVAL_ACTION_KIND]
 
 export const APPROVAL_ACTION_DECISION = {
   approve: "approve",
@@ -44,16 +43,10 @@ export const APPROVAL_CARD_DETAIL = {
   calendar: "calendar",
   automation: "automation"
 } as const
-export type ApprovalCardDetailKind =
-  (typeof APPROVAL_CARD_DETAIL)[keyof typeof APPROVAL_CARD_DETAIL]
 
 export const APPROVAL_FILE_CHANGE_MODE = { created: "created", changed: "changed" } as const
-export type ApprovalFileChangeMode =
-  (typeof APPROVAL_FILE_CHANGE_MODE)[keyof typeof APPROVAL_FILE_CHANGE_MODE]
 
 export const APPROVAL_VAULT_KEY_MODE = { use: "use", ask: "ask" } as const
-export type ApprovalVaultKeyMode =
-  (typeof APPROVAL_VAULT_KEY_MODE)[keyof typeof APPROVAL_VAULT_KEY_MODE]
 
 export const MAIL_EDIT_FIELD = {
   subject: "subject",
@@ -63,7 +56,6 @@ export const MAIL_EDIT_FIELD = {
 export type MailEditField = (typeof MAIL_EDIT_FIELD)[keyof typeof MAIL_EDIT_FIELD]
 
 export const MAIL_EDIT_BODY_KEY = { body: "body", note: "note" } as const
-export type MailEditBodyKey = (typeof MAIL_EDIT_BODY_KEY)[keyof typeof MAIL_EDIT_BODY_KEY]
 
 const NullableStringSchema = Schema.Union([Schema.String, Schema.Null])
 
@@ -193,8 +185,6 @@ export const ApprovalActionsDescriptorSchema = Schema.Struct({
   allows_shortcut: Schema.Boolean,
   detail: ApprovalCardDetailSchema
 })
-
-export type ApprovalAlternative = typeof ApprovalAlternativeSchema.Type
 export type MailApprovalEdit = typeof MailApprovalEditSchema.Type
 export type ApprovalCardDetail = typeof ApprovalCardDetailSchema.Type
 export type ApprovalActionsDescriptor = typeof ApprovalActionsDescriptorSchema.Type

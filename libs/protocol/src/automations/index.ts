@@ -40,8 +40,6 @@ const AutomationEventRouteOptionsSchema = Schema.Union([
 const AutomationRunsRouteOptionsSchema = Schema.Struct({
   limit: PositiveIntSchema.check(Schema.isLessThanOrEqualTo(200))
 })
-
-export type AutomationEventRouteOptions = typeof AutomationEventRouteOptionsSchema.Type
 export type AutomationRunsRouteOptions = typeof AutomationRunsRouteOptionsSchema.Type
 
 export const automationDecoders = {

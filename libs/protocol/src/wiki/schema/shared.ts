@@ -137,8 +137,6 @@ export const pageFields = {
   created: WikiMomentSchema,
   updated: WikiMomentSchema
 } as const
-
-export type WikiResourceState = typeof WikiResourceStateSchema.Type
 export type WikiRestoreSide = typeof WikiRestoreSideSchema.Type
 export type WikiPageLifecycle = typeof WikiPageLifecycleSchema.Type
 export type WikiExcerpt = typeof WikiExcerptSchema.Type

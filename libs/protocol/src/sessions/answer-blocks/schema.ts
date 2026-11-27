@@ -19,4 +19,3 @@ export const SaveAnswerBlockInputSchema = Schema.Struct({ state: AnswerBlockValu
 export type AnswerBlockValues = Readonly<Record<string, JsonValue>>
 export type SavedAnswerBlock = typeof SavedAnswerBlockSchema.Type
 export type AnswerBlockStates = typeof AnswerBlockStatesSchema.Type
-export type SaveAnswerBlockInput = typeof SaveAnswerBlockInputSchema.Type

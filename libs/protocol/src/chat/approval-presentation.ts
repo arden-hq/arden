@@ -184,14 +184,8 @@ export const ApprovalPresentationSchema = Schema.Struct({
 
 export type PreviousValue = typeof ApprovalPresentationFieldSchema.fields.from.Type
 export type ApprovalPresentationField = typeof ApprovalPresentationFieldSchema.Type
-export type ApprovalPresentationBody = Schema.Struct<typeof BodyFields>["Type"]
 export type ApprovalPresentationEditable = typeof ApprovalPresentationEditableSchema.Type
-export type ApprovalEditable = typeof ApprovalEditableSchema.Type
-export type ImageRing = typeof ImageRingSchema.Type
-export type ApprovalPresentationImage = Schema.Struct<typeof ImageFields>["Type"]
-export type PresentationImage = typeof PresentationImageSchema.Type
 export type ApprovalPresentationGrant = Schema.Struct<typeof GrantFields>["Type"]
-export type NeedsGrant = typeof NeedsGrantSchema.Type
 export type PresentationBody = typeof PresentationBodySchema.Type
 export type PresentationText = typeof ApprovalPresentationSchema.fields.subject.Type
 export type ApprovalAttachment = typeof ApprovalAttachmentSchema.Type

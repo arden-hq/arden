@@ -350,7 +350,6 @@ export type RunOnlyIf = typeof RunOnlyIfSchema.Type
 export type OldEventCondition = typeof OldEventConditionSchema.Type
 export type McpEventSelector = typeof McpEventSelectorSchema.Type
 export type KeptField = typeof KeptSchema.Type
-export type McpEventChoice = typeof McpEventChoiceSchema.Type
 export type AutomationTriggerSpec = typeof AutomationTriggerSpecInputSchema.Type
 export type TimeTriggerSpec = Extract<
   AutomationTriggerSpec,

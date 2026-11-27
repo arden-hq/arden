@@ -403,29 +403,16 @@ export const GitHubConnectRequestSchema = Schema.Struct({ token: GitHubTokenSche
 export const GitHubReadOnlyRequestSchema = Schema.Struct({ read_only: Schema.Boolean })
 
 export type McpPresetId = typeof McpPresetIdSchema.Type
-export type McpPresetServer = typeof McpPresetServerSchema.Type
 export type McpOAuthClient = (typeof MCP_OAUTH_CLIENT)[keyof typeof MCP_OAUTH_CLIENT]
 export type McpSecretPatch = typeof McpSecretPatchSchema.Type
 export type McpTransportKind = (typeof MCP_TRANSPORT)[keyof typeof MCP_TRANSPORT]
 export type McpAuth = typeof McpAuthSchema.Type
-export type McpFolder = typeof McpFolderSchema.Type
 export type McpFolderInput = typeof McpFolderInputSchema.Type
-export type McpToolTitle = typeof McpToolTitleSchema.Type
 export type McpEventDelivery = (typeof MCP_EVENT_DELIVERY)[keyof typeof MCP_EVENT_DELIVERY]
-export type McpServerPreset = typeof McpServerPresetSchema.Type
-export type McpServerDetail = typeof McpServerDetailSchema.Type
-export type McpDiagnostics = typeof McpDiagnosticsSchema.Type
-export type McpAccount = typeof McpAccountSchema.Type
-export type McpStdioTransportInput = typeof McpStdioTransportInputSchema.Type
 export type McpHttpTransportInput = typeof McpHttpTransportInputSchema.Type
 export type McpTransportInput = typeof McpTransportInputSchema.Type
 export type McpServerInput = typeof McpCreateServerRequestSchema.Type
 export type McpServerUpdate = typeof McpUpdateServerRequestSchema.Type
-export type McpOfferOutcome = typeof McpOfferOutcomeSchema.Type
-export type McpOfferDecline = typeof McpOfferDeclineSchema.Type
-export type McpRemoveReceipt = typeof McpRemoveReceiptSchema.Type
-export type GitHubConnectionSource =
-  (typeof GITHUB_CONNECTION_SOURCE)[keyof typeof GITHUB_CONNECTION_SOURCE]
 export type GitHubConnectRequest = typeof GitHubConnectRequestSchema.Type
 
 const mapTool = (tool: typeof McpToolSchema.Type) => ({
@@ -517,19 +504,9 @@ const mapGitHubConnectionStateValue = (response: typeof GitHubConnectionStateSch
 })
 
 export type McpPreset = Mapped<typeof mapPreset>
-export type McpPresetOAuth = Extract<
-  McpPreset["auth"],
-  { readonly type: typeof MCP_PRESET_AUTH.oauth }
->
-export type McpPresetToken = Extract<
-  McpPreset["auth"],
-  { readonly type: typeof MCP_PRESET_AUTH.token }
->
 export type McpPresetListResponse = Mapped<typeof mapPresetListValue>
 export type McpTransport = Mapped<typeof mapTransport>
 export type McpStdioTransport = Extract<McpTransport, { readonly type: typeof MCP_TRANSPORT.stdio }>
-export type McpHttpTransport = Extract<McpTransport, { readonly type: typeof MCP_TRANSPORT.http }>
-export type McpTool = Mapped<typeof mapTool>
 export type McpEvent = Mapped<typeof mapEvent>
 export type McpServer = Mapped<typeof mapServerValue>
 export type McpServerListResponse = Mapped<typeof mapServerListValue>

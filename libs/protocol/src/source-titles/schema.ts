@@ -5,8 +5,6 @@ export const SOURCE_INPUT = { ref: "ref", place: "place" } as const
 export const SOURCE_LINK = { linked: "linked", unlinked: "unlinked" } as const
 export const SOURCE_DATE = { dated: "dated", undated: "undated" } as const
 export const SOURCE_METADATA_STATUS = { resolved: "resolved", unavailable: "unavailable" } as const
-export type SourceMetadataStatus =
-  (typeof SOURCE_METADATA_STATUS)[keyof typeof SOURCE_METADATA_STATUS]
 export const SOURCE_UNAVAILABLE = {
   notConnected: "not_connected",
   notFound: "not_found",
@@ -14,7 +12,6 @@ export const SOURCE_UNAVAILABLE = {
   unavailable: "unavailable",
   unnamed: "unnamed"
 } as const
-export type SourceUnavailable = (typeof SOURCE_UNAVAILABLE)[keyof typeof SOURCE_UNAVAILABLE]
 export const SOURCE_PROVIDER = {
   gmail: "gmail",
   web: "web",

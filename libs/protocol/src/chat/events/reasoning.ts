@@ -24,8 +24,3 @@ export const reasoningStreamEventSchemas = [
   ReasoningMessageContentEventSchema,
   ReasoningMessageEndEventSchema
 ] as const
-
-export type ReasoningMessageStartEvent = typeof ReasoningMessageStartEventSchema.Type
-export type ReasoningMessageContentEvent = typeof ReasoningMessageContentEventSchema.Type
-export type ReasoningMessageEndEvent = typeof ReasoningMessageEndEventSchema.Type
-export type ReasoningStreamEvent = (typeof reasoningStreamEventSchemas)[number]["Type"]

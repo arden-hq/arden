@@ -90,10 +90,6 @@ export const GmailSendSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(GMAIL_SEND.unconfirmed) }),
   Schema.Struct({ kind: Schema.Literal(GMAIL_SEND.confirmed), receipt: GmailSendReceiptSchema })
 ])
-
-export type ToolParent = typeof ToolFaceFields.parent.Type
-export type ToolTitle = typeof ToolFaceFields.title.Type
-export type ToolIcon = typeof ToolFaceFields.icon.Type
 export type ToolNoun = typeof ToolFaceFields.noun.Type
 export type ToolSource = typeof ToolFaceFields.source.Type
 export type ToolFace = Schema.Struct<typeof ToolFaceFields>["Type"]

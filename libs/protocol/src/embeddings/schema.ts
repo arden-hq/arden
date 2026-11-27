@@ -17,10 +17,6 @@ export const EMBEDDING_MODEL_CHOICE = { model: "model", off: "off" } as const
 export type EmbeddingModelChoiceKind =
   (typeof EMBEDDING_MODEL_CHOICE)[keyof typeof EMBEDDING_MODEL_CHOICE]
 
-export type EmbeddingIndexState = (typeof EMBEDDING_STATE)[keyof typeof EMBEDDING_STATE]
-export type EmbeddingIndexRole = "serving" | "building"
-export type EmbeddingPhase = "loading" | "pages"
-
 const ModelIdSchema = Schema.NonEmptyString.check(Schema.isMaxLength(512))
 const ErrorTextSchema = Schema.NonEmptyString.check(Schema.isMaxLength(4_096))
 
@@ -93,8 +89,6 @@ export const EmbeddingIndexStatusResponseSchema = Schema.Union([
     error: ErrorTextSchema
   }).check(pagesWithinTotal)
 ])
-
-export type EmbeddingEta = typeof EtaSchema.Type
 type EmbeddingIndexStatusWire = typeof EmbeddingIndexStatusResponseSchema.Type
 type ModelRefWire = typeof ModelRefWireSchema.Type
 
@@ -176,9 +170,6 @@ const modelChoiceFromWire = (choice: typeof EmbeddingModelChoiceRequestSchema.Ty
   "keep_index" in choice
     ? { kind: EMBEDDING_MODEL_CHOICE.off, keepIndex: choice.keep_index }
     : { kind: EMBEDDING_MODEL_CHOICE.model, modelId: choice.model_id }
-
-export type EmbeddingModelInfo = Mapped<typeof modelInfoFromWire>
-export type EmbeddingStoredIndex = Mapped<typeof storedIndexFromWire>
 export type EmbeddingModelRef = Mapped<typeof modelRefFromWire>
 export type EmbeddingIndexStatus = Mapped<typeof mapStatusValue>
 export type EmbeddingModelChoice = Mapped<typeof modelChoiceFromWire>

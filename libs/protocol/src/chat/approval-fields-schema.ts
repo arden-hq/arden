@@ -54,4 +54,3 @@ export type ApprovalAsked = typeof ApprovalAskedSchema.Type
 export type ApprovalPreview = typeof ApprovalPreviewSchema.Type
 export type ApprovalDiff = typeof ApprovalDiffSchema.Type
 export type ApprovalCard = typeof ApprovalCardSchema.Type
-export type ConnectionAccount = typeof ConnectionAccountSchema.Type

@@ -9,9 +9,7 @@ export {
   type LocalModelInfo,
   type LocalModelInstall,
   type LocalModelInstallReason,
-  type LocalModelKind,
   type LocalModelRuntime,
-  type LocalModelsFreeSpace,
   type LocalModelsStatus
 } from "./schema.js"
 

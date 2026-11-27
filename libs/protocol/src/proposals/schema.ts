@@ -237,11 +237,6 @@ export const ChatActionRetirementSourceSchema = Schema.Struct({
   revision: identity
 })
 
-export const TaskProposalRetirementSourceSchema = Schema.Union([
-  SpaceTaskSourceSchema,
-  ChatActionRetirementSourceSchema
-])
-
 export const TaskProposalConflictKindSchema = Schema.Literals([
   "proposal_changed",
   "source_changed",
@@ -255,32 +250,17 @@ export const TaskProposalConflictSchema = Schema.Struct({
   kind: TaskProposalConflictKindSchema,
   message: Schema.String
 })
-
-export type TaskProposalPlace =
-  (typeof TASK_PROPOSAL_PLACEMENT)[keyof typeof TASK_PROPOSAL_PLACEMENT]
-export type TaskProposalSignalSender = typeof SignalSenderSchema.Type
 export type TaskProposalRetirementEvidence = typeof TaskProposalRetirementEvidenceSchema.Type
 export type TaskProposalRetirement = typeof TaskProposalRetirementSchema.Type
-export type TaskProposalPlacement = typeof TaskProposalPlacementSchema.Type
-export type TaskProposalBody = typeof TaskProposalBodySchema.Type
-export type TaskProposalSignal = typeof TaskProposalSignalSchema.Type
-export type TaskProposalOrigin = typeof TaskProposalOriginSchema.Type
-export type TaskProposalPutOff = typeof TaskProposalPutOffSchema.Type
-export type TaskProposalStartedTask = typeof TaskProposalStartedTaskSchema.Type
 export type TaskProposalFields = typeof TaskProposalFieldsSchema.Type
 export type TaskProposalState = typeof TaskProposalStateSchema.Type
-export type TaskProposalStatus = (typeof TASK_PROPOSAL_STATUS)[keyof typeof TASK_PROPOSAL_STATUS]
 export type TaskProposal = typeof TaskProposalSchema.Type
 export type TaskProposalList = typeof TaskProposalListSchema.Type
 export type TaskProposalScope =
   | { readonly place: typeof TASK_PROPOSAL_PLACEMENT.space; readonly spaceId: string }
   | { readonly place: typeof TASK_PROPOSAL_PLACEMENT.chat; readonly sessionId: string }
-export type TaskProposalStartSpace = typeof TaskProposalStartSpaceSchema.Type
-export type TaskProposalAcceptedIn = typeof TaskProposalAcceptedInSchema.Type
 export type ResolveTaskProposalInput = typeof ResolveTaskProposalInputSchema.Type
 export type ResolveTaskProposalTask = typeof ResolveTaskProposalTaskSchema.Type
 export type ResolveTaskProposalResponse = typeof ResolveTaskProposalResponseSchema.Type
 export type ChatActionRetirementSource = typeof ChatActionRetirementSourceSchema.Type
-export type TaskProposalRetirementSource = typeof TaskProposalRetirementSourceSchema.Type
-export type TaskProposalConflictKind = typeof TaskProposalConflictKindSchema.Type
 export type TaskProposalConflict = typeof TaskProposalConflictSchema.Type

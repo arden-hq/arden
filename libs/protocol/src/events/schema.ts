@@ -248,16 +248,11 @@ export const ServerEventSchema = Schema.Union(serverEventSchemas)
 export const SERVER_EVENT_TYPES: ReadonlySet<string> = eventTypeLiterals(serverEventSchemas)
 
 export const isKnownServerEventType = (type: string): boolean => SERVER_EVENT_TYPES.has(type)
-
-export type StreamResetEvent = typeof StreamResetEventSchema.Type
 export type AutomationProgressEvent = typeof AutomationProgressEventSchema.Type
 export type AutomationFinishedEvent = typeof AutomationFinishedEventSchema.Type
 export type RecordToldStatus = typeof RecordToldStatusSchema.Type
 export type RecordToldEvent = typeof RecordToldEventSchema.Type
-export type SessionCreatedEvent = typeof SessionCreatedEventSchema.Type
-export type SessionActivityEvent = typeof SessionActivityEventSchema.Type
 export type ChatInputCommittedEvent = typeof ChatInputCommittedEventSchema.Type
-export type SessionBlockingWorkEvent = typeof SessionBlockingWorkEventSchema.Type
 export type NavigationMode = typeof NavigationModeSchema.Type
 export type NavigationRequestedEvent = typeof NavigationRequestedEventSchema.Type
 export type McpServerChangedEvent = typeof McpServerChangedEventSchema.Type
@@ -268,8 +263,6 @@ export type TaskVisibilityChangedEvent = typeof TaskVisibilityChangedEventSchema
 export type WorkChangedEvent = typeof WorkChangedEventSchema.Type
 export type TaskProposalChangedEvent = typeof TaskProposalChangedEventSchema.Type
 export type FocusChoiceChangedEvent = typeof FocusChoiceChangedEventSchema.Type
-export type TaskWorkRunningEvent = typeof TaskWorkRunningEventSchema.Type
-export type TaskWorkEndedEvent = typeof TaskWorkEndedEventSchema.Type
 export type TaskWorkChangedEvent = typeof TaskWorkChangedEventSchema.Type
 export type AutomationEvent = typeof AutomationEventSchema.Type
 export type ServerEvent = typeof ServerEventSchema.Type

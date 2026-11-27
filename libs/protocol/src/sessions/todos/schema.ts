@@ -70,8 +70,6 @@ const todoFields = {
 
 export const TodoSnapshotSchema = withExtras(todoFields)
 
-const EffectiveSessionTodoSchema = withExtras({ ...todoFields, edited: Schema.Boolean })
-
 export const EffectiveSessionTodoResponseSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(SESSION_TODO.none) }),
   withExtras({ ...todoFields, kind: Schema.Literal(SESSION_TODO.list), edited: Schema.Boolean })
@@ -83,11 +81,8 @@ export const TodoLifecycleResponseSchema = withExtras({
 })
 
 export type TodoExplanation = typeof TodoExplanationSchema.Type
-export type PlannedTodoInput = typeof PlannedTodoInputSchema.Type
-export type CancelledTodoInput = typeof CancelledTodoInputSchema.Type
 export type TodoOverrideItemInput = typeof TodoOverrideItemInputSchema.Type
 export type SetTodoOverrideRequest = typeof SetTodoOverrideRequestSchema.Type
 export type TodoSnapshot = typeof TodoSnapshotSchema.Type
-export type EffectiveSessionTodo = typeof EffectiveSessionTodoSchema.Type
 export type EffectiveSessionTodoResponse = typeof EffectiveSessionTodoResponseSchema.Type
 export type TodoLifecycleResponse = typeof TodoLifecycleResponseSchema.Type

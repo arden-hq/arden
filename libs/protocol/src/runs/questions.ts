@@ -82,9 +82,6 @@ export const ANSWER_WITHDRAWAL_REASON = {
   spacePolicyChanged: "space_policy_changed"
 } as const
 
-export type AnswerWithdrawalReason =
-  (typeof ANSWER_WITHDRAWAL_REASON)[keyof typeof ANSWER_WITHDRAWAL_REASON]
-
 export const AnswerWithdrawalReasonSchema = Schema.Literals(Object.values(ANSWER_WITHDRAWAL_REASON))
 
 export const RUN_QUESTION_CONTINUATION = {
@@ -133,7 +130,6 @@ export const RuleSavedInSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(RULE_SAVED_IN.everywhere) })
 ])
 export type RuleSavedIn = typeof RuleSavedInSchema.Type
-export const isRuleSavedIn = Schema.is(RuleSavedInSchema)
 
 export const OFFER_TOOL = { other: "other", tool: "tool" } as const
 export const OFFER_SAVED = { unsaved: "unsaved", saved: "saved" } as const
@@ -155,8 +151,6 @@ export const RUN_QUESTION_STATUS = {
   closed: "closed",
   resolved: "resolved"
 } as const
-
-export type RunQuestionStatus = (typeof RUN_QUESTION_STATUS)[keyof typeof RUN_QUESTION_STATUS]
 
 export const RUN_QUESTION_TIMER_STATUS = {
   pending: "pending",
@@ -282,7 +276,6 @@ export const answerWords = (said: AnswerSaid): string =>
     .join("; ")
 
 export type RunQuestion = typeof RunQuestionSchema.Type
-export type RunQuestionContent = typeof RunQuestionContentSchema.Type
 export type RunQuestionAnswerValue = RunQuestionAnswer
 export type RunQuestionList = typeof RunQuestionListSchema.Type
 export type ResolveRunQuestionInput = typeof ResolveRunQuestionInputSchema.Type

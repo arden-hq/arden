@@ -215,10 +215,7 @@ export type StorageCategoryId = typeof StorageCategoryIdSchema.Type
 export type StorageSpaceLimit = typeof MaxSpaceSchema.Type
 export type StorageSettings = typeof StorageSettingsPatchInputSchema.Type
 export type StorageSettingsPatch = StorageSettings
-export type StorageCurrentSession = typeof StorageCurrentSessionInputSchema.Type
 export type StorageCleanupContext = typeof StorageCleanupContextInputSchema.Type
-export type StorageCleanupActionKind =
-  (typeof STORAGE_CLEANUP_ACTION)[keyof typeof STORAGE_CLEANUP_ACTION]
 
 export const DEFAULT_STORAGE_SETTINGS: StorageSettings = Object.freeze({
   maxSpace: { kind: STORAGE_LIMIT.unlimited },
@@ -307,8 +304,6 @@ const mapRunValue = (run: StorageCleanupRunWire) => ({
 })
 
 export type StorageCategory = Mapped<typeof mapCategory>
-export type StorageStatus = Mapped<typeof mapStatus>
-export type StorageBudget = StorageStatus["budget"]
 export type StorageOverview = Mapped<typeof mapOverviewValue>
 export type StorageCleanupAction = Mapped<typeof mapAction>
 export type StorageCleanupPlan = Mapped<typeof mapPlanValue>

@@ -134,8 +134,6 @@ export const GoogleGrantSchema = Schema.Literals([
 
 export type GoogleServiceId = typeof GoogleServiceIdSchema.Type
 export type GoogleAccountGrant = typeof GoogleAccountGrantSchema.Type
-export type GoogleAuthorizationStatus = typeof GoogleAuthorizationStatusSchema.Type
-export type GoogleServiceAuthorization = typeof GoogleAuthorizationSchema.Type
 export type GoogleAccount = typeof GoogleAccountSchema.Type
 export type GoogleGrant = typeof GoogleGrantSchema.Type
 

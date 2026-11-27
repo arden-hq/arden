@@ -21,7 +21,6 @@ export const LOCAL_MODELS_FREE_SPACE = { measured: "measured", unmeasured: "unme
 
 export type LocalModelInstallReason =
   (typeof LOCAL_MODEL_INSTALL_REASON)[keyof typeof LOCAL_MODEL_INSTALL_REASON]
-export type LocalModelKind = (typeof LOCAL_MODEL_KIND)[keyof typeof LOCAL_MODEL_KIND]
 
 const ModelIdSchema = Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u))
 const bytes = { received_bytes: NonNegativeIntSchema, total_bytes: NonNegativeIntSchema }
@@ -77,8 +76,6 @@ export const LocalModelsStatusResponseSchema = withExtras({
   free_space: FreeSpaceSchema,
   runtime: RuntimeWireSchema
 })
-
-export type LocalModelsFreeSpace = typeof FreeSpaceSchema.Type
 type InstallWire = typeof InstallWireSchema.Type
 type ModelWire = typeof ModelWireSchema.Type
 type StatusWire = typeof LocalModelsStatusResponseSchema.Type

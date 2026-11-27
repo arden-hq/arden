@@ -68,11 +68,9 @@ export {
   type ChatReceipt,
   type QueuedCancelResponse,
   type ReadResponse,
-  type ReceiptRun,
   type RunsStatus
 } from "./facade-mappers.js"
 export * from "./activity.js"
-export * from "./answered-in-turn.js"
 export * from "./preview-line.js"
 export * from "./citation-markers.js"
 export * from "./answer-blocks.js"

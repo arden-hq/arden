@@ -11,12 +11,10 @@ import {
   SessionTypeSchema,
   withExtras
 } from "../common/schema.js"
-import { SessionNameSchema, type SessionType } from "../sessions/state-schema.js"
+import { SessionNameSchema } from "../sessions/state-schema.js"
 import { RUN_MODEL, RUN_REASONING } from "./run-states.js"
 import { RunUsageSchema } from "./schema.js"
 import { MODEL_CALL_KIND, USAGE_ORIGIN } from "./usage.js"
-
-export type UsageSessionType = SessionType
 
 export const USAGE_SPACE = { none: "none", space: "space", removed: "removed" } as const
 export const USAGE_CHAT = { none: "none", chat: "chat" } as const
@@ -201,24 +199,11 @@ export const SessionUsageReportSchema = withExtras({
 })
 
 export type UsageSpace = typeof UsageSpaceSchema.Type
-export type UsageChat = typeof UsageChatSchema.Type
 export type UsageDailyCell = typeof UsageDailyCellSchema.Type
 export type UsageTopSession = typeof UsageTopSessionSchema.Type
-export type UsageAutomation = typeof UsageAutomationSchema.Type
-export type UsageTask = typeof UsageTaskSchema.Type
-export type UsageRowSpace = typeof UsageRowSpaceSchema.Type
-export type UsageHandler = typeof UsageHandlerSchema.Type
-export type UsageDestination = typeof UsageDestinationSchema.Type
-export type UsagePurpose = typeof UsagePurposeSchema.Type
-export type UsageOutcome = typeof UsageOutcomeSchema.Type
 export type UsageAutomationOutcome = typeof UsageAutomationOutcomeSchema.Type
 export type UsageAutomationRow = typeof UsageAutomationRowSchema.Type
 export type UsageReport = typeof UsageReportSchema.Type
-export type RunCallMeter = typeof RunCallMeterSchema.Type
 export type RunStamp = typeof StampSchema.Type
-export type RunModelCall = typeof RunModelCallSchema.Type
-export type RunTiming = typeof RunTimingSchema.Type
-export type RunTurnPlace = typeof RunTurnPlaceSchema.Type
-export type RunContextWindow = typeof RunContextWindowSchema.Type
 export type SessionRunUsage = typeof SessionRunUsageSchema.Type
 export type SessionUsageReport = typeof SessionUsageReportSchema.Type

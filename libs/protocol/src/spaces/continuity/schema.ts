@@ -60,8 +60,6 @@ export const AcknowledgeSpaceContinuityRequestSchema = Schema.Struct({
     })
   )
 })
-
-export type SeenAcknowledgement = typeof SeenAcknowledgementSchema.Type
 export type SpaceContinuitySeenState = typeof SpaceContinuitySeenStateSchema.Type
 export type SpaceContinuityStateResponse = typeof SpaceContinuityStateResponseSchema.Type
 export type RenderedContinuityRecord = typeof RenderedContinuityRecordSchema.Type

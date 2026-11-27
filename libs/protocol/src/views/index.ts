@@ -1,6 +1,4 @@
 export * from "./tool-words.js"
-export * from "./activity-summary.js"
-export * from "./turn-heading.js"
 export * from "./space-state.js"
 export * from "./call-words.js"
 export * from "./senders.js"

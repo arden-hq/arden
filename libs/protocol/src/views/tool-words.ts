@@ -64,11 +64,6 @@ export function toolNoun(kind: string): ToolNoun | null {
   return words?.kind === TOOL_GROUP.noun ? words.noun : null
 }
 
-export function toolManyWords(kind: string): VerbPhrase | undefined {
-  const words = TOOL_GROUP_WORDS[kind.toLowerCase()]
-  return words?.kind === TOOL_GROUP.many ? words.many : undefined
-}
-
 export interface ToolNaming {
   readonly name: string
   readonly displayName: string | null
@@ -239,12 +234,6 @@ const isPastVerb = (word: string): word is PastVerb => Object.hasOwn(VERB_FORMS,
 
 export function waitingVerb(verb: string): string {
   return verbIn(verb, "waiting")
-}
-
-export function failedVerb(verb: string): string {
-  const waiting = verbIn(verb, "waiting")
-  if (waiting === verb && !isPastVerb(verb.split(" ", 1)[0] ?? "")) return verb
-  return `Failed to ${waiting.charAt(0).toLowerCase()}${waiting.slice(1)}`
 }
 
 export function runningVerb(verb: string): string {

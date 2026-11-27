@@ -39,7 +39,6 @@ export const HistoryQuerySchema = Schema.Union(
 )
 
 export const TurnWorkViewSchema = Schema.Literals(Object.values(TURN_WORK_VIEW))
-export type TurnWorkView = typeof TurnWorkViewSchema.Type
 
 export const TurnWorkQuerySchema = Schema.Union(
   turnWorkWindowQueries.map((window) =>

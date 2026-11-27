@@ -94,8 +94,6 @@ const allowances = {
   space_page_list: PositiveIntSchema,
   recall: PositiveIntSchema
 }
-
-const RunMemoryAllowancesSchema = withExtras(allowances)
 const RunMemoryBudgetSchema = withExtras({
   kind: Schema.Literal(MEMORY_BUDGET_STATE.recorded),
   ...allowances
@@ -121,33 +119,10 @@ export const RunMemoryContextSchema = withExtras({
   ]),
   sources: Schema.Array(RunMemorySourceSchema)
 })
-
-export type RunMemoryOutcome = (typeof MEMORY_OUTCOME)[keyof typeof MEMORY_OUTCOME]
-export type RunMemoryCutReason = typeof RunMemoryCutReasonSchema.Type
 export type RunMemoryReader = typeof RunMemoryReaderSchema.Type
 export type RunMemoryPlacement = typeof RunMemoryPlacementSchema.Type
-export type RunMemorySpacePage = typeof RunMemorySpacePageSchema.Type
 export type RunMemoryRecallRole = typeof RunMemoryRecallRoleSchema.Type
 export type RunMemorySource = typeof RunMemorySourceSchema.Type
-export type RunMemorySpaceSource = Extract<
-  RunMemorySource,
-  { readonly kind: typeof MEMORY_SOURCE.space }
->
-export type RunMemoryCoreSource = Extract<
-  RunMemorySource,
-  { readonly kind: typeof MEMORY_SOURCE.core }
->
-export type RunMemoryRecalledSource = Extract<
-  RunMemorySource,
-  { readonly kind: typeof MEMORY_SOURCE.recalled }
->
-export type RunMemoryIndexSource = Extract<
-  RunMemorySource,
-  { readonly kind: typeof MEMORY_SOURCE.index }
->
-export type RunMemoryAllowances = typeof RunMemoryAllowancesSchema.Type
 export type RunMemoryBudget = typeof RunMemoryBudgetSchema.Type
-export type RunMemoryRevision = typeof RunMemoryRevisionSchema.Type
-export type RunMemoryRecall = typeof RunMemoryRecallSchema.Type
 export type RunMemoryContext = typeof RunMemoryContextSchema.Type
 export type RunMemoryComposition = RunMemoryContext & { readonly budget: RunMemoryBudget }

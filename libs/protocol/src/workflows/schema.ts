@@ -145,15 +145,11 @@ export type WorkflowSourceRef = typeof WorkflowSourceRefSchema.Type
 export type WorkflowRecovery = typeof WorkflowRecoverySchema.Type
 export type WorkflowPreview = typeof WorkflowPreviewSchema.Type
 export type WorkflowError = typeof WorkflowErrorSchema.Type
-export type ScriptEnd = typeof ScriptEndSchema.Type
-export type ScriptFailure = typeof ScriptFailureSchema.Type
 export type ScriptSummary = typeof ScriptSummarySchema.Type
 export type ScriptAgentAttempt = typeof ScriptAgentAttemptSchema.Type
 export type ScriptAgent = typeof ScriptAgentSchema.Type
 export type ScriptExecution = typeof ScriptExecutionSchema.Type
 export type ScriptDetail = typeof ScriptDetailSchema.Type
-export type WorkflowRouteTarget = typeof WorkflowRouteTargetSchema.Type
-export type ScriptRetryRequest = typeof ScriptRetryRequestSchema.Type
 
 export const NO_RECOVERY: WorkflowRecovery = { kind: WORKFLOW_RECOVERY.none }
 export const MESSAGE_PREVIEW: WorkflowPreview = { kind: WORKFLOW_PREVIEW.message }

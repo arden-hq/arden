@@ -31,7 +31,6 @@ export const RULE_ACTION = {
   run: "Run",
   hostCommands: "Run commands on your Mac"
 } as const
-
 export type RuleAction = (typeof RULE_ACTION)[keyof typeof RULE_ACTION]
 
 export const PATH_ACTION: Record<PermissionPathAccess, string> = {

@@ -12,13 +12,9 @@ export {
   VISUALIZATION_KIND,
   VISUALIZATION_LIBRARIES,
   VISUALIZATION_RUNTIME_VERSION,
-  type ArtifactOperation,
-  type ArtifactProducer,
   type ArtifactRole,
-  type VisualizationKind,
   type VisualizationLibrary,
-  type VisualizationManifest,
-  type VisualizationMode
+  type VisualizationManifest
 } from "./schema.js"
 
 export const visualizationDecoders = {

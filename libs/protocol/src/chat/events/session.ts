@@ -13,7 +13,6 @@ export const COMPACTION_OUTCOME = {
   failed: "failed",
   cancelled: "cancelled"
 } as const
-export type CompactionOutcome = (typeof COMPACTION_OUTCOME)[keyof typeof COMPACTION_OUTCOME]
 
 export const TODO_EXPLANATION = { none: "none", given: "given" } as const
 
@@ -93,11 +92,3 @@ export const sessionStateEventSchemas = [
 ] as const
 
 export type TodoExplanation = typeof TodoExplanationSchema.Type
-export type MessageIngestedEvent = typeof MessageIngestedEventSchema.Type
-export type TranscriptChangedEvent = typeof TranscriptChangedEventSchema.Type
-export type CompactionStartedEvent = typeof CompactionStartedEventSchema.Type
-export type CompactionFinishedEvent = typeof CompactionFinishedEventSchema.Type
-export type FocusUpdatedEvent = typeof FocusUpdatedEventSchema.Type
-export type FocusClearedEvent = typeof FocusClearedEventSchema.Type
-export type TodoUpdatedEvent = typeof TodoUpdatedEventSchema.Type
-export type SessionStateEvent = (typeof sessionStateEventSchemas)[number]["Type"]

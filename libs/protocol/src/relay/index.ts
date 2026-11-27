@@ -1,6 +1,5 @@
 import { decoderFor, strictEncoderFor } from "../common/boundary.js"
 import {
-  RELAY_CONNECTION,
   RelayPairDecisionSchema,
   RelayPairOfferSchema,
   RelaySettingsPatchSchema,
@@ -10,11 +9,8 @@ import {
 export { RELAY_CONNECTION, RELAY_PAIR_REQUEST, RELAY_PRESENCE, RELAY_SETTING } from "./schema.js"
 
 export type RelayStatus = typeof RelayStatusSchema.Type
-export type RelayDevice = RelayStatus["devices"][number]
 export type RelayPairRequest = Extract<RelayStatus["pair_request"], { readonly kind: "waiting" }>
-export type RelayConnection = (typeof RELAY_CONNECTION)[keyof typeof RELAY_CONNECTION]
 export type RelayPairOffer = typeof RelayPairOfferSchema.Type
-export type RelayPairDecision = typeof RelayPairDecisionSchema.Type
 export type RelaySettingsPatch = typeof RelaySettingsPatchSchema.Type
 
 export const relayDecoders = {
