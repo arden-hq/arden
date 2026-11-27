@@ -10,20 +10,20 @@ import type { ChatEventStore } from "../events/store.js"
 import { JsonObjectSchema } from "../json.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import { toldKey, UnitOfWork } from "../unit-of-work.js"
-import { announceRunAskChange } from "./ask-changes.js"
-import { decisionRoutesSql } from "./pending-decision-cards.js"
+import {
+  announceRunAskChange,
+  appendQuestionChange,
+  decisionRoutesSql,
+  questionVisiblePredicate,
+  runAsksVisiblePredicate
+} from "./run-question-read.js"
 import {
   decisionRouteChanges,
   journalDecisionRouteChange,
   type DecisionRouteChange,
   type DecisionRouteRef
 } from "./decision-route-journal.js"
-import {
-  appendQuestionChange,
-  questionVisiblePredicate,
-  runAsksVisiblePredicate
-} from "./question-events.js"
-import { runColumns, runDestinationSessionId } from "./run-destination.js"
+import { runColumns, runDestinationSessionId } from "./run-context.js"
 import { tellInOwnSavepoint } from "./tells/savepoint.js"
 import { appendEscalatedApprovalDraft } from "./tool-approvals.js"
 
@@ -70,7 +70,7 @@ const cardClosedEvent = (
   },
   payloadJson: string,
   approved: boolean
-): ChatProjectionEvent => {
+) => {
   const payload = Option.getOrUndefined(decodeObject(payloadJson))
   const connection = Option.getOrUndefined(
     Schema.decodeUnknownOption(ConnectionRequiredDataSchema)(payload?.["approval_data"])
@@ -82,14 +82,14 @@ const cardClosedEvent = (
   } as const
   return connection === undefined
     ? {
-        type: "approval_resolved",
+        type: "approval_resolved" as const,
         run_id: card.run_id,
         tool_id: card.tool_call_id,
         approved,
         decision_route: decisionRoute
       }
     : {
-        type: "connection_resolved",
+        type: "connection_resolved" as const,
         run_id: card.run_id,
         tool_id: card.tool_call_id,
         connection_id: connectionId(card.run_id, card.tool_call_id),

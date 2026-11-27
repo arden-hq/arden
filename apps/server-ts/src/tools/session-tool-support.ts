@@ -250,7 +250,6 @@ export const formatMessage = (
   const line =
     body.length === 0 ? `#${record.sequence} [${role}]` : `#${record.sequence} [${role}] ${body}`
   if (end >= full.length) return line
-  // oxlint-disable-next-line arden/restricted-owner -- a window over the message, naming the call that reads on; not a cut of its own
   return `${line}\n[truncated: shown ${start === 0 ? "" : `${start}-`}${end} of ${full.length} chars; continue with ${view.continueRead(record.sequence, end)}]`
 }
 

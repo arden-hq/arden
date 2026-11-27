@@ -19,21 +19,19 @@ import {
   AutomationTriggersSchema,
   listenerTriggers,
   scheduleEffect
-} from "./automation-schedule.js"
+} from "./automation-trigger-arming.js"
 import { freshTriggerIds } from "@arden-hq/protocol/automations"
 import { encodeJson } from "./json.js"
 import { systemTakesTrigger } from "../automations/system-settings.js"
-import { insertSession } from "./session-insert.js"
-import { haltAutomation } from "./automation-halt.js"
-import { resumeOnTriggers } from "./automation-resume.js"
-import { renameOwnedJob } from "./job-labels.js"
+import { insertSession } from "./session-rows.js"
+import { haltAutomation } from "./automation-authority.js"
+import { resumeOnTriggers } from "./automation-auto-pause.js"
+import { renameOwnedJob } from "./space-row.js"
 import { iso } from "../../runtime/clock.js"
 
-const SYSTEM_SESSION = { chat: "chat", none: "none" } as const
-
 type SystemSession =
-  | { readonly kind: typeof SYSTEM_SESSION.chat; readonly id: string; readonly create: boolean }
-  | { readonly kind: typeof SYSTEM_SESSION.none; readonly id: null; readonly create: false }
+  | { readonly kind: "chat"; readonly id: string; readonly create: boolean }
+  | { readonly kind: "none"; readonly id: null; readonly create: false }
 
 interface StoredSystemAutomation {
   readonly task_id: string
@@ -85,27 +83,25 @@ const currentNextRunAt = (input: {
   return input.row.next_run_at !== null && !input.spec.rearmOnSeed ? input.row.next_run_at : next
 }
 
-const OWNER_TRIGGERS_KIND = { spec: "spec", owner: "owner", noneTaken: "none_taken" } as const
-
 type OwnerTriggers =
-  | { readonly kind: typeof OWNER_TRIGGERS_KIND.spec }
-  | { readonly kind: typeof OWNER_TRIGGERS_KIND.owner; readonly triggers: string }
-  | { readonly kind: typeof OWNER_TRIGGERS_KIND.noneTaken }
+  | { readonly kind: "spec" }
+  | { readonly kind: "owner"; readonly triggers: string }
+  | { readonly kind: "none_taken" }
 
 const ownerTriggers = Effect.fn("SqliteAutomationStore.ownerTriggers")(function* (
   spec: SystemAutomationSpec,
   row: StoredSystemAutomation
-): Effect.fn.Return<OwnerTriggers, AutomationStoreError> {
-  if (row.triggers_source !== TRIGGERS_SOURCE.manual) return { kind: OWNER_TRIGGERS_KIND.spec }
-  const kept: OwnerTriggers = { kind: OWNER_TRIGGERS_KIND.owner, triggers: row.triggers }
+) {
+  if (row.triggers_source !== TRIGGERS_SOURCE.manual) return { kind: "spec" as const }
+  const kept: OwnerTriggers = { kind: "owner", triggers: row.triggers }
   if (spec.triggerScope === SYSTEM_TRIGGER_SCOPE.any) return kept
   const stored = yield* listenerTriggers({ task_id: spec.automationId, triggers: row.triggers })
   if (stored === undefined) return kept
   const taken = stored.filter((trigger) => systemTakesTrigger(spec, trigger))
-  if (taken.length === 0) return { kind: OWNER_TRIGGERS_KIND.noneTaken }
+  if (taken.length === 0) return { kind: "none_taken" as const }
   if (taken.length === stored.length) return kept
   return {
-    kind: OWNER_TRIGGERS_KIND.owner,
+    kind: "owner" as const,
     triggers: yield* encodeJson(AutomationTriggersSchema, taken).pipe(
       Effect.mapError((cause) =>
         seedError("Could not encode the system Automation triggers", spec.automationId, cause)
@@ -116,11 +112,11 @@ const ownerTriggers = Effect.fn("SqliteAutomationStore.ownerTriggers")(function*
 
 const storedTriggers = (owner: OwnerTriggers, specTriggers: string): string => {
   switch (owner.kind) {
-    case OWNER_TRIGGERS_KIND.spec:
+    case "spec":
       return specTriggers
-    case OWNER_TRIGGERS_KIND.owner:
+    case "owner":
       return owner.triggers
-    case OWNER_TRIGGERS_KIND.noneTaken:
+    case "none_taken":
       return "[]"
   }
 }
@@ -156,7 +152,7 @@ export const seedSystemAutomations = Effect.fn("SqliteAutomationStore.seedSystem
   }: Pick<PersistenceDeps, "writer" | "sessionEvents"> & {
     readonly rules: AutomationRules["Service"]
     readonly specs: ReadonlyArray<SystemAutomationSpec>
-  }): Effect.fn.Return<void, AutomationStoreError> {
+  }) {
     const sql = writer.sql
     const schedules = yield* Effect.forEach(specs, (spec) =>
       specSchedule(rules, spec, "seed_builtin")
@@ -188,12 +184,12 @@ export const seedSystemAutomations = Effect.fn("SqliteAutomationStore.seedSystem
 
             const session: SystemSession = spec.chatSession
               ? {
-                  kind: SYSTEM_SESSION.chat,
+                  kind: "chat",
                   id: row?.thread_id ?? (yield* nextId),
                   create: row === undefined || row.thread_id === null
                 }
-              : { kind: SYSTEM_SESSION.none, id: null, create: false }
-            if (session.kind === SYSTEM_SESSION.chat && session.create) {
+              : { kind: "none", id: null, create: false }
+            if (session.kind === "chat" && session.create) {
               yield* insertSession({
                 sql,
                 session: {
@@ -232,7 +228,7 @@ export const seedSystemAutomations = Effect.fn("SqliteAutomationStore.seedSystem
             }
 
             const owner = yield* ownerTriggers(spec, row)
-            const noneTaken = owner.kind === OWNER_TRIGGERS_KIND.noneTaken
+            const noneTaken = owner.kind === "none_taken"
             const stored = storedTriggers(owner, triggers)
             const userOwnsTriggers = stored !== triggers
             const resumes =

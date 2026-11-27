@@ -9,7 +9,7 @@ import type { Backfill } from "../src/persistence/sqlite/backfills/backfill.js"
 import {
   makeBackfillChunks,
   type BackfillState
-} from "../src/persistence/sqlite/backfills/store.js"
+} from "../src/persistence/sqlite/backfills/runtime.js"
 import { makeWriter } from "../src/persistence/sqlite/deps.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { dataBackfillsSchemaSection } from "../src/persistence/schema/sections/data-backfills.js"

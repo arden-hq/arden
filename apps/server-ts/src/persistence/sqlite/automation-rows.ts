@@ -1,26 +1,341 @@
-import { STORE_REASON } from "../errors.js"
-import { AUTOMATION_APPROVAL } from "@arden-hq/protocol/permissions"
-import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
-import { RunOriginSchema } from "../runs/stored-context.js"
-import type { TriggersSource } from "../automations/model.js"
-import type { AutomationContextMode, AutomationToolScope } from "@arden-hq/protocol/automations"
-import { Effect, Result, Schema, type SchemaAST } from "effect"
-import { type AutomationRules, type SystemAutomationSpec } from "../automations/model.js"
-import { AutomationStoreError, type AutomationQueueSource } from "../automations/store.js"
-import { JOB_PURPOSE, JobPurposeSchema, type JobClassification } from "../job-classification.js"
-import { JOB_SUBJECT_KIND, TaskItemId, taskJobId } from "../space-job-id.js"
-import type { PersistenceDeps } from "./deps.js"
+import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { SqlClient, Statement } from "effect/unstable/sql"
+import type { SqlError } from "effect/unstable/sql/SqlError"
+import { AUTOMATION_APPROVAL } from "@arden-hq/protocol/permissions"
 import {
-  ownerJson,
-  type DefinitionOwner,
-  type WorkOwner,
-  ContextModeSchema,
-  WorkOwnerSchema,
-  ownerJoin
-} from "./automation-owner.js"
-export { hasOwner, ownerJoin, ownerJson } from "./automation-owner.js"
-export type { DefinitionOwner, WorkOwner } from "./automation-owner.js"
+  AUTOMATION_EVENT_TYPE,
+  AUTOMATION_OCCURRENCE,
+  AUTOMATION_RUN_SKIP_REASON,
+  type AutomationContextMode,
+  type AutomationRun,
+  type AutomationToolScope,
+  type AutomationTrigger,
+  type AutomationTriggerContext,
+  type EventAutomationTrigger,
+  isAutomationEventType,
+  TRIGGER_TYPE
+} from "@arden-hq/protocol/automations"
+import {
+  AutomationRunSchema,
+  AutomationRunSkipSchema,
+  AutomationSkipRunWithEventSchema,
+  AutomationToolScopeSchema,
+  AutomationTriggerContextSchema
+} from "@arden-hq/protocol/effect/automations"
+import { Effect, Result, Schema, type SchemaAST } from "effect"
+import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
+
+import type { EventBatch } from "../automations/event-batch.js"
+import type { PersistenceDeps } from "./deps.js"
+import {
+  AutomationId,
+  type AutomationRules,
+  type AutomationTriggerEvent,
+  type SystemAutomationSpec,
+  type TriggersSource
+} from "../automations/model.js"
+import {
+  AutomationSubjectSchema,
+  JOB_SUBJECT_KIND,
+  SpaceId,
+  TaskItemId,
+  taskJobId,
+  TaskSubjectSchema
+} from "../space-job-id.js"
+import { HandlerItemSchema } from "../automations/handler-item.js"
+import { JOB_PURPOSE, type JobClassification, JobPurposeSchema } from "../job-classification.js"
+import { RunOriginSchema } from "../runs/stored-context.js"
+import { STORE_REASON } from "../errors.js"
+import { batchedEventOf, producerAutomationId } from "../automations/event-cause.js"
+import { decodeJson, encodeJson, type JsonColumnError } from "./json.js"
+import { inArdenWords } from "../restart-notice.js"
+import { runOnlyIfSentences } from "../automations/event-words.js"
+import { shownRunStatus } from "./automation-run-outcome.js"
+import { taskStandsSql } from "./work-records.js"
+import {
+  type AutomationQueueSource,
+  AutomationStoreError,
+  type StoredAutomationRunSkip
+} from "../automations/store.js"
+
+export const listensForEvents = (
+  sql: SqlClient.SqlClient,
+  table: Statement.Fragment
+): Statement.Statement<Row> => sql`(${table}.enabled = 1 OR ${table}.paused_at IS NOT NULL)`
+
+export const queuedEventType = (
+  sql: SqlClient.SqlClient,
+  context: Statement.Fragment = sql`context`
+): Statement.Statement<Row> =>
+  sql`json_extract(${context}, '$.trigger_context_snapshot.event_type')`
+
+export const eventBatchOf = (
+  context: QueueContext,
+  pausedSince?: string
+): EventBatch | undefined => {
+  if (context.event_batch !== undefined)
+    return { ...context.event_batch, overflow: context.event_batch.overflow ?? [] }
+  const snapshot = context.trigger_context_snapshot
+  if (snapshot?.source !== AUTOMATION_OCCURRENCE.event) return undefined
+  const event = batchedEventOf(snapshot)
+  return {
+    events: [
+      context.run_only_if === undefined ? event : { ...event, run_only_if: context.run_only_if }
+    ],
+    overflow: [],
+    omitted: 0,
+    ...(pausedSince === undefined ? {} : { paused_since: pausedSince })
+  }
+}
+
+export const listensFor = (input: {
+  readonly pausedAt: string | null
+  readonly eventType: string
+}): boolean => input.pausedAt === null || input.eventType !== AUTOMATION_EVENT_TYPE.chat_quiet
+
+export const batchSize = (batch: QueueContext["event_batch"]): number =>
+  batch === undefined ? 1 : batch.events.length + (batch.overflow?.length ?? 0)
+
+export const matchEvent = (
+  rules: AutomationRules["Service"],
+  triggers: ReadonlyArray<AutomationTrigger>,
+  event: AutomationTriggerEvent
+): { matched: EventAutomationTrigger[]; runOnlyIf: readonly [string, ...string[]] | undefined } => {
+  const matched = triggers.filter(
+    (trigger): trigger is EventAutomationTrigger =>
+      trigger.type === TRIGGER_TYPE.event && rules.eventMatches(trigger, event)
+  )
+  return { matched, runOnlyIf: matched.length > 0 ? runOnlyIfSentences(matched) : undefined }
+}
+
+export const eventFromSnapshot = (context: QueueContext): AutomationTriggerEvent | undefined => {
+  const snapshot = context.trigger_context_snapshot
+  if (
+    snapshot?.source !== AUTOMATION_OCCURRENCE.event ||
+    !isAutomationEventType(snapshot.event_type)
+  )
+    return undefined
+  return {
+    eventType: snapshot.event_type,
+    eventKey: snapshot.event_key,
+    producedBy: producerAutomationId(snapshot.produced_by),
+    chainDepth: snapshot.chain_depth,
+    context: snapshot.context
+  }
+}
+
+export interface AutomationRunRow {
+  readonly id: number
+  readonly task_id: string
+  readonly chat_run_id: string | null
+  readonly chat_session_id: string | null
+  readonly context_mode: AutomationContextMode
+  readonly started_at: string
+  readonly ended_at: string | null
+  readonly outcome: string | null
+  readonly result: string | null
+  readonly error: string | null
+  readonly skip_json: string | null
+}
+
+const chatOf = (row: AutomationRunRow) => {
+  if (row.chat_run_id !== null) {
+    return { kind: "chat_run", session_id: row.chat_session_id, run_id: row.chat_run_id } as const
+  }
+  return row.chat_session_id === null
+    ? ({ kind: "none" } as const)
+    : ({ kind: "chat", session_id: row.chat_session_id } as const)
+}
+
+const outputOf = (result: string | null, error: string | null) => {
+  if (result === null) return error === null ? { kind: "none" } : { kind: "error", error }
+  return error === null ? { kind: "result", result } : { kind: "result_and_error", result, error }
+}
+
+export const SkippedWakeSchema = Schema.Struct({
+  prompt: Schema.String,
+  run_with_event: AutomationSkipRunWithEventSchema
+})
+
+export const skipRan = (
+  sql: SqlClient.SqlClient,
+  skippedRunId: number | undefined,
+  taskId: string,
+  runId: number
+): Effect.Effect<ReadonlyArray<Row>, SqlError> =>
+  skippedRunId === undefined
+    ? Effect.succeed([])
+    : sql`UPDATE automation_runs
+  SET skip_json = json_set(skip_json, '$.run_with_event', json_object('kind', 'started',
+    'at', json_extract(skip_json, '$.run_with_event.at'), 'run_id', ${runId}))
+  WHERE id = ${skippedRunId} AND task_id = ${taskId}
+    AND json_extract(skip_json, '$.run_with_event.kind') IN ('queued', 'started')`
+
+export const askedToRun = AutomationSkipRunWithEventSchema.isAnyOf(["queued", "started"])
+
+export const automationRunOfRow = (
+  row: AutomationRunRow
+): Effect.Effect<AutomationRun, Schema.SchemaError | JsonColumnError> =>
+  Effect.gen(function* () {
+    const base = {
+      id: row.id,
+      task_id: row.task_id,
+      context_mode: row.context_mode,
+      started_at: row.started_at
+    }
+    const result = inArdenWords(row.result)
+    if (row.skip_json !== null) {
+      return {
+        ...base,
+        status: "skipped",
+        ended_at: row.ended_at,
+        result,
+        skip: yield* decodeJson(AutomationRunSkipSchema, row.skip_json)
+      }
+    }
+    const status = yield* shownRunStatus(row.outcome)
+    const ran = {
+      ...base,
+      status,
+      chat: chatOf(row),
+      output: outputOf(result, inArdenWords(row.error))
+    }
+    return row.outcome === null ? ran : { ...ran, ended_at: row.ended_at }
+  }).pipe(
+    Effect.flatMap((run) => Schema.decodeUnknownEffect(AutomationRunSchema)(run)),
+    Effect.map((run): AutomationRun => run)
+  )
+
+export const skipEnd = (
+  skip: StoredAutomationRunSkip
+): {
+  readonly outcome: "skipped:prefilter"
+  readonly result: "Run only if said no to this event; no run started."
+} => {
+  switch (skip.reason) {
+    case AUTOMATION_RUN_SKIP_REASON.prefilter:
+      return {
+        outcome: "skipped:prefilter",
+        result: "Run only if said no to this event; no run started."
+      } as const
+  }
+}
+
+export const countsAsRun = (
+  sql: SqlClient.SqlClient,
+  run: Statement.Fragment
+): Statement.Statement<Row> =>
+  sql`(CASE WHEN ${run}.outcome IS NULL
+      THEN ${run}.skip_json IS NULL AND ${run}.disposition IS NOT 'superseded'
+      ELSE ${run}.outcome <> 'superseded' AND ${run}.outcome NOT GLOB 'skipped:*' END)`
+
+export const openRunSince = (
+  sql: SqlClient.SqlClient,
+  automationId: Statement.Fragment
+): Statement.Statement<Row> =>
+  sql`(SELECT MIN(open_run.started_at) FROM automation_runs AS open_run
+    WHERE open_run.status = 'running' AND open_run.task_id = ${automationId})`
+
+export const jobHeldSince = (sql: SqlClient.SqlClient, task: string): Statement.Statement<Row> =>
+  sql`${sql.literal(task)}.job_held_since`
+
+const ContextModeSchema = Schema.Literals(["fresh", "continue", "fork"])
+
+const AuthoredConfigSchema = Schema.Struct({
+  ref: Schema.String,
+  name: Schema.String,
+  prompt: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  contextMode: ContextModeSchema,
+  chatId: Schema.NullOr(Schema.String),
+  chatOrigin: Schema.NullOr(Schema.String),
+  handler: Schema.NullOr(Schema.String),
+  triggers: Schema.String,
+  cooldownMinutes: Schema.NullOr(Schema.Number),
+  instructionRevisionId: Schema.NullOr(Schema.Number)
+})
+
+const DefinitionPolicySchema = Schema.Struct({
+  toolScope: AutomationToolScopeSchema,
+  autoApprove: Schema.Boolean
+})
+
+const DefinitionStateSchema = Schema.Struct({
+  enabled: Schema.Boolean,
+  heldSince: Schema.NullOr(Schema.String),
+  nextRunAt: Schema.NullOr(Schema.String),
+  lastRunAt: Schema.NullOr(Schema.String),
+  lastResult: Schema.NullOr(Schema.String)
+})
+
+const AutomationOwnerSchema = Schema.Struct({
+  ...AutomationSubjectSchema.fields,
+  key: AutomationId,
+  purpose: Schema.Literals(["user_automation", "system"]),
+  authored: AuthoredConfigSchema,
+  policy: DefinitionPolicySchema,
+  state: DefinitionStateSchema
+})
+
+const TaskOwnerSchema = Schema.Struct({
+  ...TaskSubjectSchema.fields,
+  key: AutomationId,
+  spaceId: Schema.NullOr(SpaceId),
+  text: Schema.String,
+  stands: Schema.Boolean,
+  chatId: Schema.NullOr(Schema.String)
+})
+
+const WorkOwnerSchema = Schema.Union([AutomationOwnerSchema, TaskOwnerSchema])
+
+export type WorkOwner = typeof WorkOwnerSchema.Type
+
+export type DefinitionOwner = Extract<WorkOwner, { readonly kind: "automation" }>
+
+export const ownerJoin = (
+  sql: SqlClient.SqlClient,
+  key: Statement.Fragment = sql`queue.task_id`
+): Statement.Fragment => sql`
+  LEFT JOIN scheduled_tasks AS task
+    ON task.task_id = ${key} AND task.purpose IN ('user_automation', 'system')
+  LEFT JOIN space_job_keys AS job_key
+    ON task.task_id IS NULL AND job_key.automation_id = ${key}
+  LEFT JOIN space_tasks AS item ON item.item_id = job_key.item_id`
+
+export const hasOwner = (sql: SqlClient.SqlClient): Statement.Fragment =>
+  sql`(task.task_id IS NOT NULL OR item.item_id IS NOT NULL)`
+
+const jsonBool = (sql: SqlClient.SqlClient, value: Statement.Fragment) =>
+  sql`json(CASE WHEN ${value} THEN 'true' ELSE 'false' END)`
+
+export const ownerJson = (
+  sql: SqlClient.SqlClient,
+  key: Statement.Fragment = sql`queue.task_id`
+): Statement.Fragment => sql`CASE
+  WHEN task.task_id IS NOT NULL THEN json_object(
+    'kind', 'automation', 'key', task.task_id, 'automationId', task.task_id,
+    'purpose', task.purpose,
+    'authored', json_object(
+      'ref', task.automation_ref, 'name', task.name, 'prompt', task.prompt, 'model', task.model,
+      'contextMode', task.context_mode, 'chatId', task.thread_id,
+      'chatOrigin', (SELECT set_chat.origin_automation_id FROM sessions AS set_chat
+        WHERE set_chat.session_id = task.thread_id),
+      'handler', task.handler, 'triggers', task.triggers,
+      'cooldownMinutes', task.cooldown_minutes,
+      'instructionRevisionId', task.instruction_revision_id),
+    'policy', json_object('toolScope', task.tool_scope,
+      'autoApprove', ${jsonBool(sql, sql`task.auto_approve = 1`)}),
+    'state', json_object('enabled', ${jsonBool(sql, sql`task.enabled = 1`)},
+      'heldSince', ${jobHeldSince(sql, "task")}, 'nextRunAt', task.next_run_at,
+      'lastRunAt', task.last_run_at, 'lastResult', task.last_result))
+  WHEN item.item_id IS NOT NULL THEN json_object(
+    'kind', 'task', 'key', ${key}, 'itemId', item.item_id, 'spaceId', item.space_id,
+    'text', item.text, 'stands', ${jsonBool(sql, taskStandsSql(sql, "item"))},
+    'chatId', (SELECT own.session_id FROM sessions AS own
+      WHERE own.origin_automation_id = ${key} AND own.session_type = 'channel'
+        AND own.archived_at IS NULL
+      ORDER BY own.started_at, own.session_id LIMIT 1))
+END`
 
 export type StoreOperation = AutomationStoreError["operation"]
 
@@ -309,3 +624,118 @@ export type AutomationStoreDeps = Pick<
 > & {
   readonly rules: AutomationRules["Service"]
 }
+
+const BatchedEventSchema = Schema.Struct({
+  event_type: Schema.NonEmptyString,
+  event_key: Schema.NonEmptyString,
+  queued_at: Schema.String,
+  produced_by: Schema.NullOr(Schema.NonEmptyString),
+  chain_depth: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  context: Schema.Record(Schema.String, Schema.Json),
+  run_only_if: Schema.optionalKey(Schema.NonEmptyArray(Schema.String))
+})
+
+const EventBatchSchema = Schema.Struct({
+  events: Schema.NonEmptyArray(BatchedEventSchema),
+  overflow: Schema.optionalKey(Schema.Array(BatchedEventSchema)),
+  omitted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  unchecked: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  paused_since: Schema.optionalKey(Schema.String)
+})
+
+export const QueueContextSchema = Schema.Struct({
+  scheduled_for: Schema.NullOr(Schema.String),
+  automation_run_id: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  trigger_context_snapshot: Schema.optionalKey(AutomationTriggerContextSchema),
+  trigger_context: Schema.optionalKey(Schema.String),
+  triggering_change: Schema.optionalKey(Schema.String),
+  run_only_if: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+  event_batch: Schema.optionalKey(EventBatchSchema),
+  from_skipped_run: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  person_change_at: Schema.optionalKey(Schema.String),
+  handler_item: Schema.optionalKey(HandlerItemSchema)
+})
+export type QueueContext = typeof QueueContextSchema.Type
+
+export const decodeQueueContext = (
+  row: Pick<QueueEntry, "context" | "task_id">,
+  operation: StoreOperation
+): Effect.Effect<QueueContext, AutomationStoreError> =>
+  decodeJson(QueueContextSchema, row.context).pipe(
+    Effect.mapError((cause) =>
+      storeError(
+        operation,
+        "corrupt",
+        "Stored Automation job context is corrupt",
+        row.task_id,
+        cause
+      )
+    )
+  )
+
+export const encodeQueueContext = (
+  context: QueueContext,
+  operation: StoreOperation,
+  automationId: string
+): Effect.Effect<string, AutomationStoreError> =>
+  encodeJson(QueueContextSchema, context).pipe(
+    Effect.mapError((cause) =>
+      storeError(
+        operation,
+        "storage",
+        "Could not encode the Automation job context",
+        automationId,
+        cause
+      )
+    )
+  )
+
+export const triggerContextForClaim = (options: {
+  readonly context: QueueContext
+  readonly source: AutomationQueueSource
+  readonly createdAt: string
+}): AutomationTriggerContext | undefined => {
+  if (options.context.trigger_context_snapshot !== undefined)
+    return options.context.trigger_context_snapshot
+  const queued_at = options.createdAt
+  switch (options.source) {
+    case AUTOMATION_OCCURRENCE.manual:
+      return { source: "manual", queued_at }
+    case AUTOMATION_OCCURRENCE.wake:
+      return { source: "wake", queued_at }
+    case AUTOMATION_OCCURRENCE.scheduled:
+      return options.context.scheduled_for === null
+        ? undefined
+        : { source: "scheduled", queued_at, scheduled_for: options.context.scheduled_for }
+    case AUTOMATION_OCCURRENCE.idle:
+    case AUTOMATION_OCCURRENCE.count:
+    case AUTOMATION_OCCURRENCE.event:
+      return undefined
+  }
+}
+
+const occurrenceCauses = (context: QueueContext) => {
+  const snapshot = context.trigger_context_snapshot
+  if (snapshot === undefined) return []
+  return snapshot.source === AUTOMATION_OCCURRENCE.coalesced ? snapshot.causes : [snapshot]
+}
+
+export const answersSchedule = (context: QueueContext, source: AutomationQueueSource): boolean =>
+  source === AUTOMATION_OCCURRENCE.scheduled ||
+  occurrenceCauses(context).some((cause) => cause.source === AUTOMATION_OCCURRENCE.scheduled)
+
+export const consumeIdleInput = Effect.fn("AutomationOccurrence.consumeIdleInput")(
+  function* (options: {
+    readonly sql: SqlClient.SqlClient
+    readonly automationId: string
+    readonly context: QueueContext
+  }) {
+    const sequences = occurrenceCauses(options.context).flatMap((cause) =>
+      cause.source === AUTOMATION_OCCURRENCE.idle ? [cause.input_sequence] : []
+    )
+    if (sequences.length === 0) return
+    yield* options.sql`UPDATE automation_idle_state
+    SET consumed_input_sequence = MAX(consumed_input_sequence, ${Math.max(...sequences)})
+    WHERE task_id = ${options.automationId}`
+  }
+)

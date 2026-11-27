@@ -70,8 +70,8 @@ interface Rendering<Sql> {
   readonly concat: (parts: ReadonlyArray<Sql | string>) => Sql
 }
 
-const fragments = (sql: SqlClient.SqlClient): Rendering<Statement.Fragment> => ({
-  value: (value) => sql`${value}`,
+const fragments = (sql: SqlClient.SqlClient) => ({
+  value: (value: unknown) => sql`${value}`,
   and: sql.and,
   concat: sql.join("", false)
 })

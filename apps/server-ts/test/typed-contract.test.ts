@@ -4,7 +4,7 @@ import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
 import { AutomationQueue } from "../src/persistence/automations/queue.js"
 import { taskJobId } from "../src/persistence/space-job-id.js"
-import { sessionPresentations } from "../src/persistence/sqlite/session-presentation.js"
+import { sessionPresentations } from "../src/persistence/sqlite/session-rows.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 

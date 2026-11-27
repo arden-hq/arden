@@ -5,7 +5,7 @@ import {
 } from "../persistence/tools/store.js"
 import { RUN_AUTHORITY_STATE } from "../persistence/sqlite/run-context.js"
 import { TOOL_STATUS } from "../persistence/sqlite/status-sets.js"
-import { CALL_PLAN } from "../persistence/sqlite/task-direction.js"
+import { CALL_PLAN } from "../persistence/sqlite/task-next-move.js"
 import type { ChatSendReceipt } from "../persistence/chat/send-contracts.js"
 import { cleanApprovalDraft } from "../persistence/tools/approval-draft.js"
 import { failedToolResult, PauseRequested, ToolExecutionError } from "@arden-hq/loop"

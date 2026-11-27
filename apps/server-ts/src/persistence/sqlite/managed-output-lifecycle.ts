@@ -1,10 +1,162 @@
-import { backoffDelayMs } from "@arden-hq/std/retry"
 import { DateTime, Effect } from "effect"
+import { ERRNO, isErrnoCode } from "@arden-hq/std/errors"
+import { backoffDelayMs } from "@arden-hq/std/retry"
+import { randomUUID } from "node:crypto"
 
+import type { PersistenceDeps, Writer } from "./deps.js"
+import { CHAT_UPLOAD_MESSAGES_BACKFILL, listUploadRefsChunk } from "./chat-transcript.js"
 import { ManagedOutputLifecycleStore, UPLOAD_DECISION } from "../managed-output/lifecycle-store.js"
-import { CHAT_UPLOAD_MESSAGES_BACKFILL, listUploadRefsChunk } from "./chat-upload-messages.js"
-import type { PersistenceDeps } from "./deps.js"
-import { makeManagedOutputFence } from "./managed-output-fence.js"
+import {
+  type DriveUploadKey,
+  DriveUploadStore,
+  DriveUploadStoreError
+} from "../drive-uploads/store.js"
+
+interface Row {
+  readonly session_id: string
+  readonly account_ref: string
+  readonly operation_key: string
+  readonly remote_file_id: string
+  readonly request_hash: string
+  readonly intent_hash: string
+  readonly snapshot_json: string
+  readonly status: "reserved" | "confirmed"
+}
+
+const reservation = (row: Row) => ({
+  sessionId: row.session_id,
+  account: row.account_ref,
+  operationKey: row.operation_key,
+  remoteFileId: row.remote_file_id,
+  requestHash: row.request_hash,
+  intentHash: row.intent_hash,
+  snapshotJson: row.snapshot_json,
+  status: row.status
+})
+
+export const makeDriveUploadStore = ({
+  writer
+}: Pick<PersistenceDeps, "writer">): DriveUploadStore["Service"] => {
+  const failure = (cause: unknown) =>
+    new DriveUploadStoreError({
+      message: "The Drive upload record could not be read or saved.",
+      cause
+    })
+  const get: DriveUploadStore["Service"]["get"] = (key) =>
+    writer.reader<Row>`
+    SELECT * FROM drive_uploads WHERE session_id=${key.sessionId} AND account_ref=${key.account} AND operation_key=${key.operationKey}
+  `.pipe(
+      Effect.map((rows) => (rows[0] === undefined ? undefined : reservation(rows[0]))),
+      Effect.mapError(failure)
+    )
+  const reserve: DriveUploadStore["Service"]["reserve"] = (input) =>
+    writer
+      .transact(
+        Effect.gen(function* () {
+          yield* writer.sql`INSERT INTO drive_uploads
+        (session_id,account_ref,operation_key,remote_file_id,request_hash,intent_hash,snapshot_json,status)
+        VALUES (${input.sessionId},${input.account},${input.operationKey},${input.remoteFileId},${input.requestHash},${input.intentHash},${input.snapshotJson},'reserved')
+        ON CONFLICT(session_id,account_ref,operation_key) DO NOTHING`
+          const rows =
+            yield* writer.sql<Row>`SELECT * FROM drive_uploads WHERE session_id=${input.sessionId} AND account_ref=${input.account} AND operation_key=${input.operationKey}`
+          const row = rows[0]
+          if (row === undefined)
+            return yield* new DriveUploadStoreError({
+              message: "The Drive upload could not be reserved."
+            })
+          return reservation(row)
+        })
+      )
+      .pipe(Effect.mapError(failure))
+  const confirm = (key: DriveUploadKey) =>
+    writer
+      .run(writer.sql`
+    UPDATE drive_uploads SET status='confirmed' WHERE session_id=${key.sessionId} AND account_ref=${key.account} AND operation_key=${key.operationKey}
+  `)
+      .pipe(Effect.asVoid, Effect.mapError(failure))
+  return DriveUploadStore.of({ get, reserve, confirm })
+}
+
+const active = new Set<string>()
+
+const ownerAlive = (pid: number): boolean => {
+  if (pid === process.pid) return true
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (cause) {
+    return !isErrnoCode(cause, ERRNO.ESRCH)
+  }
+}
+
+interface ManagedOutputFence {
+  readonly run: <A>(action: () => Promise<A>) => Promise<A>
+  readonly drain: () => Promise<void>
+}
+
+const makeManagedOutputFence = (writer: Writer) => {
+  const sql = writer.sql
+  const operations = new Set<Promise<unknown>>()
+  let closing = false
+  const claim = Effect.fn("ManagedOutputFence.claim")(function* (token: string) {
+    return yield* writer.transact(
+      Effect.gen(function* () {
+        yield* sql`INSERT INTO managed_output_lifecycle_lock (singleton_id, generation)
+          VALUES (1, 0) ON CONFLICT(singleton_id) DO NOTHING`
+        const rows = yield* sql<{
+          readonly holder_pid: number | null
+          readonly holder_token: string | null
+        }>`SELECT holder_pid, holder_token FROM managed_output_lifecycle_lock WHERE singleton_id = 1`
+        const row = rows[0]
+        if (row === undefined) throw new Error("Managed-output fence is missing")
+        if (row.holder_pid !== null && row.holder_token !== null) {
+          const ours = row.holder_pid === process.pid
+          const held = ours ? active.has(row.holder_token) : ownerAlive(row.holder_pid)
+          if (held) return false
+        }
+        yield* sql`UPDATE managed_output_lifecycle_lock
+          SET generation = generation + 1, holder_pid = ${process.pid}, holder_token = ${token}
+          WHERE singleton_id = 1`
+        return true
+      })
+    )
+  })
+  const acquire = Effect.fn("ManagedOutputFence.acquire")(function* (token: string) {
+    while (!(yield* claim(token))) yield* Effect.sleep("10 millis")
+  })
+  const release = Effect.fn("ManagedOutputFence.release")(function* (token: string) {
+    yield* writer.transact(sql`UPDATE managed_output_lifecycle_lock
+      SET holder_pid = NULL, holder_token = NULL
+      WHERE singleton_id = 1 AND holder_pid = ${process.pid} AND holder_token = ${token}`)
+  })
+  const run: ManagedOutputFence["run"] = (action) => {
+    if (closing) return Promise.reject(new Error("Managed-output lifecycle is closing"))
+    const token = randomUUID()
+    active.add(token)
+    const operation = (async () => {
+      try {
+        await Effect.runPromise(acquire(token))
+        try {
+          return await action()
+        } finally {
+          await Effect.runPromise(release(token))
+        }
+      } finally {
+        active.delete(token)
+      }
+    })()
+    operations.add(operation)
+    void operation.finally(() => operations.delete(operation)).catch(() => undefined)
+    return operation
+  }
+  return {
+    run,
+    drain: async () => {
+      closing = true
+      while (operations.size > 0) await Promise.allSettled([...operations])
+    }
+  }
+}
 
 const UPLOAD_REMOVAL_TRIES = 5
 

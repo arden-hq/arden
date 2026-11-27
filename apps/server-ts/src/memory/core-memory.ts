@@ -67,7 +67,6 @@ export const coreCondenseNotice = (page: {
   `- ${page.path}: ${page.chars} characters; it is sent to every run, whole up to ${page.budget}. ` +
   `Bring it to ${page.target} or fewer. ${CORE_CONDENSE_ADVICE}`
 
-/** How far a page body is over its limit, or undefined when it fits or has none. */
 export const overPageLimit = (page: {
   readonly path: string
   readonly pageId: string

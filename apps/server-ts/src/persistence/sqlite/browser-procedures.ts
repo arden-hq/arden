@@ -1,38 +1,24 @@
+import type { SqlClient, SqlError } from "effect/unstable/sql"
+import { ACTIVE_RUN_STATUSES } from "@arden-hq/protocol/runs"
+import { BrowserProcedureJobSchema } from "@arden-hq/protocol/browser-procedures"
+import { DateTime, Effect, Option, Schema } from "effect"
+import { WORKFLOW_STATUS } from "@arden-hq/protocol/workflows"
 import { randomUUID } from "node:crypto"
+import { type JobLease, JobLeaseLostError } from "@arden-hq/jobs"
+
+import type { WriterDeps } from "./deps.js"
+import { BrowserProcedureStore, BrowserProcedureStoreError } from "../browser-procedures/store.js"
+import { CALL_CHANGE, type CallChange } from "./script-store.js"
 import {
   CAPTURE_LEARNING,
   captureLearning,
-  procedureInputHash
-} from "../browser-procedures/model.js"
-import { DateTime, Effect, Option, Schema } from "effect"
-import { WORKFLOW_STATUS } from "@arden-hq/protocol/workflows"
-import { CALL_CHANGE, type CallChange } from "./script-derive.js"
-import type { SqlClient } from "effect/unstable/sql"
-import {
-  BrowserProcedureJobSchema,
-  type BrowserProcedureSummary
-} from "@arden-hq/protocol/browser-procedures"
-import { BrowserProcedureStore, BrowserProcedureStoreError } from "../browser-procedures/store.js"
-import {
+  ProcedureEvidenceSchema,
+  procedureInputHash,
+  type ProcedureJob,
   ProcedurePolicySchema,
   ProcedureSpecSchema,
-  ProcedureEvidenceSchema,
-  type ProcedureEvidence,
   type StoredProcedure
 } from "../browser-procedures/model.js"
-import { condenseBrowserRun, type BrowserRunCall } from "../browser-procedures/condense.js"
-import { jsonText } from "../json.js"
-import type { WriterDeps } from "./deps.js"
-import { ACTIVE_RUN_STATUSES } from "@arden-hq/protocol/runs"
-import { callChange } from "./run-effects.js"
-
-const PROCEDURE_SETTLE = {
-  succeeded: "succeeded",
-  failed: "failed",
-  uncertain: "uncertain",
-  not_applicable: "not_applicable"
-} as const
-type ProcedureSettle = (typeof PROCEDURE_SETTLE)[keyof typeof PROCEDURE_SETTLE]
 import { RejectedToolResultSchema } from "../tools/store.js"
 import {
   activeRunStatusList,
@@ -42,9 +28,123 @@ import {
   statusSqlList,
   UNRESOLVED_TOOL_STATUSES
 } from "./status-sets.js"
-import { fullResultJson } from "./tool-result-storage.js"
-import { makeBrowserProcedureJobs } from "./browser-procedure-jobs.js"
-import { descendantCalls, descendantCallsOfColumns } from "./detached-workflow-calls.js"
+import { callChange } from "./run-authority.js"
+import { descendantCalls, descendantCallsOfColumns } from "./run-cause.js"
+import { fullResultJson } from "./tool-rows.js"
+import { jsonText } from "../json.js"
+import { type BrowserRunCall, condenseBrowserRun } from "../browser-procedures/condense.js"
+
+const makeBrowserProcedureJobs = (
+  deps: WriterDeps,
+  enabled: Effect.Effect<boolean, SqlError.SqlError>
+): BrowserProcedureStore["Service"]["jobs"] => {
+  const { writer } = deps
+  const { sql, reader } = writer
+  const leased = <A>(id: string, token: string, body: Effect.Effect<A, unknown>) =>
+    writer.transact(
+      Effect.gen(function* () {
+        const rows = yield* sql<{
+          readonly id: string
+        }>`SELECT id FROM browser_procedure_jobs WHERE id=${id} AND lease_token=${token} AND status='running'`
+        if (rows.length === 0) return yield* Effect.fail(new JobLeaseLostError(id))
+        return yield* body
+      })
+    )
+  return {
+    recoverExpired: (at) =>
+      Effect.runPromise(
+        writer
+          .run(
+            sql`UPDATE browser_procedure_jobs SET status=CASE WHEN attempts<3 THEN 'pending' ELSE 'failed' END,lease_token=NULL,lease_until=NULL,updated_at=${DateTime.formatIso(DateTime.makeUnsafe(at))} WHERE status='running' AND lease_until<=${at}`
+          )
+          .pipe(Effect.as(0))
+      ),
+    claim: (input) =>
+      Effect.runPromise(
+        writer.transact(
+          Effect.gen(function* () {
+            if (!(yield* enabled)) return []
+            const rows = yield* sql<{
+              readonly id: string
+              readonly run_id: string
+              readonly attempts: number
+            }>`SELECT id,run_id,attempts FROM browser_procedure_jobs WHERE status='pending' AND attempts<3 AND (retry_at IS NULL OR retry_at<=${input.now}) ORDER BY created_at LIMIT ${input.limit}`
+            const leases: Array<JobLease<ProcedureJob>> = []
+            for (const row of rows) {
+              const token = randomUUID()
+              yield* sql`UPDATE browser_procedure_jobs SET status='running',attempts=attempts+1,lease_token=${token},lease_until=${input.now + input.leaseDurationMs},updated_at=${DateTime.formatIso(DateTime.makeUnsafe(input.now))} WHERE id=${row.id}`
+              leases.push({
+                id: row.id,
+                token,
+                attempt: row.attempts + 1,
+                payload: { id: row.id, runId: row.run_id, attempts: row.attempts + 1 },
+                leasedAt: input.now,
+                expiresAt: input.now + input.leaseDurationMs
+              })
+            }
+            return leases
+          })
+        )
+      ),
+    renew: (input) =>
+      Effect.runPromise(
+        leased(
+          input.id,
+          input.token,
+          Effect.gen(function* () {
+            const rows = yield* sql<{
+              readonly run_id: string
+              readonly attempts: number
+            }>`SELECT run_id,attempts FROM browser_procedure_jobs WHERE id=${input.id}`
+            const row = rows[0]
+            if (row === undefined) return yield* Effect.fail(new JobLeaseLostError(input.id))
+            yield* sql`UPDATE browser_procedure_jobs SET lease_until=${input.now + input.leaseDurationMs} WHERE id=${input.id}`
+            return {
+              id: input.id,
+              token: input.token,
+              attempt: row.attempts,
+              payload: { id: input.id, runId: row.run_id, attempts: row.attempts },
+              leasedAt: input.now,
+              expiresAt: input.now + input.leaseDurationMs
+            }
+          })
+        )
+      ),
+    complete: (input) =>
+      Effect.runPromise(
+        leased(
+          input.id,
+          input.token,
+          sql`UPDATE browser_procedure_jobs SET status='completed',lease_token=NULL,lease_until=NULL,error=NULL,updated_at=${DateTime.formatIso(DateTime.makeUnsafe(input.completedAt))} WHERE id=${input.id}`
+        ).pipe(Effect.asVoid)
+      ),
+    fail: (input) =>
+      Effect.runPromise(
+        leased(
+          input.id,
+          input.token,
+          sql`UPDATE browser_procedure_jobs SET status=${input.retryAt === null ? "failed" : "pending"},retry_at=${input.retryAt},error=${input.error},lease_token=NULL,lease_until=NULL,updated_at=${DateTime.formatIso(DateTime.makeUnsafe(input.failedAt))} WHERE id=${input.id}`
+        ).pipe(Effect.asVoid)
+      ),
+    release: (input) =>
+      Effect.runPromise(
+        leased(
+          input.id,
+          input.token,
+          sql`UPDATE browser_procedure_jobs SET status=CASE WHEN attempts<3 THEN 'pending' ELSE 'failed' END,lease_token=NULL,lease_until=NULL,updated_at=${DateTime.formatIso(DateTime.makeUnsafe(input.releasedAt))} WHERE id=${input.id}`
+        ).pipe(Effect.asVoid)
+      ),
+    nextDueAt: (at) =>
+      Effect.runPromise(
+        reader<{
+          readonly at: number | null
+        }>`SELECT MIN(retry_at) at FROM browser_procedure_jobs WHERE status='pending' AND retry_at>${at}`.pipe(
+          Effect.map((rows) => rows[0]?.at ?? undefined)
+        )
+      )
+  }
+}
+type ProcedureSettle = "succeeded" | "failed" | "uncertain" | "not_applicable"
 
 const failure = (cause: unknown) =>
   new BrowserProcedureStoreError({ message: "Could not update browser procedures", cause })
@@ -85,21 +185,19 @@ interface Row {
   readonly specification_json: string
   readonly evidence_json: string
 }
-const summary = (row: Row): BrowserProcedureSummary => ({
+const summary = (row: Row) => ({
   id: row.id,
   name: row.name,
   description: row.description,
   origin: row.origin,
   profile_ref: row.profile_ref,
-  status: row.enabled === 1 ? row.status : "disabled",
+  status: row.enabled === 1 ? row.status : ("disabled" as const),
   revision: row.revision,
   success_count: row.success_count,
   failure_count: row.failure_count,
   updated_at: row.updated_at
 })
-const decode = Effect.fn("BrowserProcedures.decode")(function* (
-  row: Row
-): Effect.fn.Return<StoredProcedure, Schema.SchemaError> {
+const decode = Effect.fn("BrowserProcedures.decode")(function* (row: Row) {
   return {
     id: row.id,
     origin: row.origin,
@@ -229,9 +327,7 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
       SET outcome = ${outcome}, outcome_reason = ${reason.trim().slice(0, 2000) || "No reason given."}
       WHERE run_id = ${runId}`)
   })
-  const evidence = Effect.fn("BrowserProcedures.evidence")(function* (
-    runId: string
-  ): Effect.fn.Return<ProcedureEvidence | undefined, unknown> {
+  const evidence = Effect.fn("BrowserProcedures.evidence")(function* (runId: string) {
     const sensitive = yield* reader<{
       readonly blocked: number
     }>`SELECT EXISTS(SELECT 1 FROM tool_calls WHERE run_id=${runId} AND (tool_name='browser_ask_secret' OR (tool_name='browser_act' AND json_type(arguments_json,'$.secret') IS NOT NULL))) blocked`
@@ -347,9 +443,9 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
         const at = yield* now
         const rejected = yield* loadRejection(sql, runId, toolCallId)
         yield* sql`UPDATE browser_procedure_invocations SET status=${rejected === undefined ? status : "failed"},ended_at=${at} WHERE run_id=${runId} AND tool_call_id=${toolCallId}`
-        if (rejected !== undefined || status === PROCEDURE_SETTLE.not_applicable) return
-        yield* sql`UPDATE browser_procedures SET status=CASE WHEN status='suspended' THEN 'suspended' WHEN ${status === PROCEDURE_SETTLE.succeeded ? 1 : 0} THEN 'accepted' ELSE 'suspended' END,
-        success_count=success_count+${status === PROCEDURE_SETTLE.succeeded ? 1 : 0}, failure_count=failure_count+${status === PROCEDURE_SETTLE.succeeded ? 0 : 1},updated_at=${at}
+        if (rejected !== undefined || status === "not_applicable") return
+        yield* sql`UPDATE browser_procedures SET status=CASE WHEN status='suspended' THEN 'suspended' WHEN ${status === "succeeded" ? 1 : 0} THEN 'accepted' ELSE 'suspended' END,
+        success_count=success_count+${status === "succeeded" ? 1 : 0}, failure_count=failure_count+${status === "succeeded" ? 0 : 1},updated_at=${at}
         WHERE id=${row.procedure_id} AND revision=${row.revision}`
       })
     )
@@ -401,22 +497,17 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
           script.status === WORKFLOW_STATUS.succeeded &&
             result !== undefined &&
             Option.isSome(result)
-            ? PROCEDURE_SETTLE.succeeded
-            : PROCEDURE_SETTLE.uncertain
+            ? "succeeded"
+            : "uncertain"
         )
         continue
       }
       const changed = yield* mayHaveChanged(row.run_id, row.tool_call_id)
-      const failureStatus =
-        row.status === PROCEDURE_SETTLE.uncertain || changed
-          ? PROCEDURE_SETTLE.uncertain
-          : PROCEDURE_SETTLE.failed
+      const failureStatus = row.status === "uncertain" || changed ? "uncertain" : "failed"
       yield* settle(
         row.run_id,
         row.tool_call_id,
-        row.status !== PROCEDURE_SETTLE.uncertain && Option.isSome(outcome)
-          ? PROCEDURE_SETTLE.succeeded
-          : failureStatus
+        row.status !== "uncertain" && Option.isSome(outcome) ? "succeeded" : failureStatus
       )
     }
   })

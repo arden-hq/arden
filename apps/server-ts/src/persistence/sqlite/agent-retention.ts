@@ -10,10 +10,9 @@ import { decodeJson, encodeJson } from "./json.js"
 import { transcriptSearchText } from "../transcript/search-text.js"
 import { JsonObjectSchema } from "../json.js"
 import { rebuildSessionTurns } from "./turns.js"
-import { replaceActiveContext } from "./active-context.js"
 import { sessionActiveWorkSql } from "./work-retention.js"
-import { latestSessionRunQuery } from "./session-latest-run.js"
-import { deleteRunSidecarsBySessionInTransaction } from "./run-sidecar-mutations.js"
+import { latestSessionRunQuery, replaceActiveContext } from "./session-rows.js"
+import { deleteRunSidecarsBySessionInTransaction } from "./run-authority.js"
 import type { PersistenceDeps } from "./deps.js"
 import { isTerminalRunStatus } from "@arden-hq/protocol/runs"
 
@@ -38,14 +37,14 @@ interface ResultMessageRow {
   readonly message_json: string
 }
 
-const retentionError = (cause: unknown): StorageStartupError =>
+const retentionError = (cause: unknown) =>
   new StorageStartupError({
     operation: "initialize",
     message: "Could not compact expired run traces",
     cause
   })
 
-const minimalResult = (message: StoredMessageEnvelope): StoredMessageEnvelope => ({
+const minimalResult = (message: StoredMessageEnvelope) => ({
   message_id: message.message_id,
   role: ROLE.assistant,
   created_at: message.created_at,

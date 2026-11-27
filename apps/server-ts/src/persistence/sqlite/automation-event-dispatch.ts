@@ -12,15 +12,20 @@ import type { AutomationTriggers } from "../automations/triggers.js"
 import { WikiEventOutbox } from "../automations/wiki-event-outbox.js"
 import type { JsonColumnError } from "./json.js"
 import type { SessionLifecycleEventError } from "../sessions/events.js"
-import { listenerTriggers } from "./automation-schedule.js"
+import { listenerTriggers } from "./automation-trigger-arming.js"
 import { enqueue } from "./automation-enqueue.js"
-import { listensFor, listensForEvents, eventBatchOf, matchEvent } from "./automation-listening.js"
-import type { QueueContext } from "./automation-queue-context.js"
+import {
+  eventBatchOf,
+  listensFor,
+  listensForEvents,
+  matchEvent,
+  type QueueContext
+} from "./automation-rows.js"
 import type { PersistenceDeps } from "./deps.js"
 import { touchCause } from "./effect-targets.js"
 import type { UnitOfWork } from "../unit-of-work.js"
 import { POSITION_ADVANCE } from "../reader-position.js"
-import { readerPosition } from "./reader-position.js"
+import { readerPosition } from "./recorded-history.js"
 import { iso } from "../../runtime/clock.js"
 import { eventCauseOf } from "../automations/event-cause.js"
 

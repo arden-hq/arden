@@ -1,42 +1,410 @@
-import { stripCitationMarkers } from "@arden-hq/protocol/chat"
-import { Effect, Schema } from "effect"
 import type { SqlClient, Statement } from "effect/unstable/sql"
+import type { SqlError } from "effect/unstable/sql/SqlError"
 import {
-  TranscriptDataCorruptionError,
-  TranscriptQueryError,
-  TranscriptSearchError,
-  type ConversationFind,
-  type ConversationFindHit,
-  type ChatSearchChat
-} from "../transcript/queries.js"
-import { findTextRanges } from "@arden-hq/protocol/views"
-import {
-  TranscriptSearchInputSchema,
-  TranscriptSearchPageSchema,
-  type TranscriptSearchInput
-} from "../transcript/model.js"
-import { catchUpTranscriptSearch } from "./search.js"
-import {
-  findSnippet,
-  markFtsQueryWords,
-  markWords,
-  snippetWithFileNames,
-  visibleText,
-  wordStartRanges
-} from "./find-snippet.js"
-import {
-  rankedRows,
-  isInternalSearchMessage,
-  indexIsCurrent,
-  ftsQueryForFindText,
-  bracketed,
-  ftsQueryForWords,
-  type SearchRow,
-  isMalformedFtsQuery,
-  searchError
-} from "./transcript-search-text.js"
-import type { TranscriptQueries } from "../transcript/queries.js"
+  ChatForwardedSourceSchema,
+  ChatHandoffSourceSchema,
+  ChatUpdateSchema,
+  CommunicationEnvelopeSchema
+} from "@arden-hq/protocol/effect/chat"
+import { Effect, Option, Predicate, Schema } from "effect"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { findTextRanges, isAgentInstruction, isInternalWorkMessage } from "@arden-hq/protocol/views"
+import { splitAttachedFiles, stripCitationMarkers } from "@arden-hq/protocol/chat"
+
 import { STORE_REASON } from "../errors.js"
+import { StoredAgentResultSchema, wireSenderOf } from "../transcript/interaction.js"
+import {
+  StoredMessageEnvelopeSchema,
+  type TranscriptSearchInput,
+  TranscriptSearchInputSchema,
+  TranscriptSearchPageSchema
+} from "../transcript/model.js"
+import { agentResultPresentation } from "./agent-result-presentation.js"
+import { catchUpTranscriptSearch } from "./search.js"
+import { decodeJson } from "./json.js"
+import {
+  type ChatSearchChat,
+  type ConversationFindHit,
+  TranscriptDataCorruptionError,
+  type TranscriptQueries,
+  TranscriptQueryError,
+  TranscriptSearchError
+} from "../transcript/queries.js"
+
+const SNIPPET_OPEN = "\u0002"
+const SNIPPET_CLOSE = "\u0003"
+
+const LEAD_CHARS = 24
+const MAX_CHARS = 160
+
+interface FindSnippet {
+  readonly text: string
+  readonly ranges: ReadonlyArray<readonly [start: number, end: number]>
+}
+
+const findSnippet = (marked: string): FindSnippet => {
+  const flat = marked
+    .replace(/```[\w-]*/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim()
+  let text = ""
+  const ranges: Array<readonly [number, number]> = []
+  let open: number | undefined
+  for (const char of flat) {
+    if (char === SNIPPET_OPEN) open = text.length
+    else if (char === SNIPPET_CLOSE) {
+      if (open !== undefined && text.length > open) ranges.push([open, text.length])
+      open = undefined
+    } else text += char
+  }
+  const first = ranges[0]?.[0] ?? 0
+  let start = 0
+  if (first > LEAD_CHARS) {
+    const space = text.indexOf(" ", first - LEAD_CHARS)
+    start = space >= 0 && space < first ? space + 1 : first - LEAD_CHARS
+  }
+  const end = Math.min(text.length, Math.max(start + MAX_CHARS, ranges[0]?.[1] ?? 0))
+  const lead = start > 0 ? "…" : ""
+  const tail = end < text.length ? "…" : ""
+  const shift = lead.length - start
+  return {
+    text: `${lead}${text.slice(start, end).trimEnd()}${tail}`,
+    ranges: ranges
+      .filter(([from, to]) => from >= start && to <= end)
+      .map(([from, to]) => [from + shift, to + shift] as const)
+  }
+}
+
+const MARKS = new RegExp(`[${SNIPPET_OPEN}${SNIPPET_CLOSE}]`, "gu")
+
+const snippetWithFileNames = (marked: string, searchText: string): string => {
+  const { files } = splitAttachedFiles(searchText)
+  if (files.length === 0) return marked
+  const lines = files.map((file) => `Attached: ${file.path}${file.directory ? "/" : ""}`)
+  const nameOf = (line: string) => {
+    const plain = line.replace(MARKS, "").replace(/^…/u, "").replace(/…$/u, "")
+    if (!plain.includes("/") || !lines.some((full) => full.includes(plain))) return undefined
+    const body = line.replace(/\/(?=[\u0002\u0003]*…?$)/u, "")
+    return body.slice(body.lastIndexOf("/") + 1)
+  }
+  let out = ""
+  let afterName = false
+  marked.split("\n").forEach((line, index) => {
+    const name = nameOf(line)
+    if (index > 0) out += name !== undefined && afterName ? ", " : "\n"
+    out += name ?? line
+    afterName = name !== undefined
+  })
+  return out
+}
+
+const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/u
+const MARKDOWN_IMAGE = /!\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)/gu
+const MARKDOWN_LINK = /\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"\n]*")?\)/gu
+
+export const visibleText = (text: string): string =>
+  text
+    .split(CODE)
+    .map((part, index) =>
+      index % 2 === 1 ? part : part.replace(MARKDOWN_IMAGE, "").replace(MARKDOWN_LINK, "$1")
+    )
+    .join("")
+
+const WORD_CHAR = /[\p{L}\p{N}]/u
+
+const foldAccents = (text: string): string =>
+  text
+    .split("")
+    .map((unit) => {
+      const base = unit.normalize("NFD").replace(/\p{M}/gu, "")
+      return base.length === 1 ? base : unit
+    })
+    .join("")
+
+const wordStartRanges = (text: string, query: string) => {
+  const folded = foldAccents(text)
+  const words = foldAccents(query)
+    .split(/\s+/u)
+    .filter((word) => word.length > 0)
+  const perWord = words.map((word, index) =>
+    indexedWordRanges(folded, { word, prefix: index === words.length - 1 })
+  )
+  if (perWord.length === 0 || perWord.some((ranges) => ranges.length === 0)) return undefined
+  return perWord.flat().toSorted((a, b) => a[0] - b[0] || b[1] - a[1])
+}
+
+const markWords = (text: string, query: string) => {
+  const ranges = wordStartRanges(text, query)
+  return ranges === undefined ? undefined : markRanges(text, ranges)
+}
+
+const markFtsQueryWords = (text: string, query: string): string => {
+  const folded = foldAccents(text)
+  const ranges = ftsQueryWords(foldAccents(query)).flatMap((term) =>
+    indexedWordRanges(folded, term).map(([start, end]) => [start, wordEnd(folded, end)] as const)
+  )
+  return markRanges(
+    text,
+    ranges.toSorted((a, b) => a[0] - b[0] || b[1] - a[1])
+  )
+}
+
+const WORD_REST = /[\p{L}\p{N}]*/uy
+
+const wordEnd = (text: string, from: number): number => {
+  WORD_REST.lastIndex = from
+  WORD_REST.exec(text)
+  return WORD_REST.lastIndex
+}
+
+interface IndexedWord {
+  readonly word: string
+  readonly prefix: boolean
+}
+
+const indexedWordRanges = (folded: string, { word, prefix }: IndexedWord) =>
+  findTextRanges(folded, word).filter(
+    ([start, end]) =>
+      !WORD_CHAR.test(folded.charAt(start - 1)) && (prefix || !WORD_CHAR.test(folded.charAt(end)))
+  )
+
+const FTS_COLUMN_SEPARATOR = ":"
+const FTS_PREFIX_MARKER = "*"
+const FTS_OPERATORS = new Set(["AND", "OR", "NOT", "NEAR"])
+const FTS_TOKEN = /,\s*\d+|"((?:[^"]|"")*)"(\*?)|([\p{L}\p{N}_]+)(\*?)(:?)/gu
+const INDEX_WORD = /[\p{L}\p{N}]+/gu
+
+const ftsQueryWords = (query: string) =>
+  [...query.matchAll(FTS_TOKEN)].flatMap(([, phrase, phraseStar, bare, bareStar, column]) => {
+    if (bare !== undefined && (column === FTS_COLUMN_SEPARATOR || FTS_OPERATORS.has(bare)))
+      return []
+    const words = [...(phrase?.replaceAll('""', '"') ?? bare ?? "").matchAll(INDEX_WORD)].map(
+      ([word]) => word
+    )
+    const star = (phrase === undefined ? bareStar : phraseStar) === FTS_PREFIX_MARKER
+    return words.map((word, index) => ({ word, prefix: star && index === words.length - 1 }))
+  })
+
+const markRanges = (
+  text: string,
+  ranges: ReadonlyArray<readonly [start: number, end: number]>
+): string => {
+  let out = ""
+  let at = 0
+  for (const [start, end] of ranges) {
+    if (start < at) continue
+    out += `${text.slice(at, start)}${SNIPPET_OPEN}${text.slice(start, end)}${SNIPPET_CLOSE}`
+    at = end
+  }
+  return out + text.slice(at)
+}
+
+const indexIsCurrent = (searchSql: SqlClient.SqlClient) => searchSql`NOT EXISTS (
+    SELECT 1 FROM transcript_search_changes AS pending
+    WHERE pending.sequence > (
+        SELECT applied_sequence FROM search.transcript_cursor WHERE singleton_id = 1
+      )
+      AND pending.message_rowid = m.message_rowid
+  )`
+
+const rankedRows = (
+  searchSql: SqlClient.SqlClient,
+  {
+    grouped,
+    clauses,
+    limit,
+    offset
+  }: {
+    readonly grouped: boolean
+    readonly clauses: ReadonlyArray<Statement.Fragment>
+    readonly limit: number
+    readonly offset: number
+  }
+) =>
+  searchSql<SearchRow>`
+    WITH matched AS (
+      SELECT m.message_rowid AS rid,
+             m.session_id,
+             session_messages_fts.rank AS score,
+             m.created_at
+      FROM search.session_messages_fts
+      JOIN session_messages AS m ON m.message_rowid = session_messages_fts.rowid
+      JOIN sessions AS s ON s.session_id = m.session_id
+      WHERE ${searchSql.and(clauses)}
+    ),
+    ordered AS (
+      SELECT rid, session_id, score, created_at,
+             COUNT(*) OVER (PARTITION BY session_id) AS match_count,
+             ROW_NUMBER() OVER (
+               PARTITION BY session_id
+               ORDER BY score ASC, julianday(created_at) DESC, rid DESC
+             ) AS position
+      FROM matched
+    ),
+    page AS (
+      SELECT rid, session_id, match_count,
+             ${grouped ? searchSql`score * (1 + ln(match_count))` : searchSql`score`} AS weight,
+             created_at
+      FROM ordered
+      WHERE ${grouped ? searchSql`position = 1` : searchSql`1`}
+      ORDER BY weight ASC, julianday(created_at) DESC, rid DESC
+      LIMIT ${limit + 1} OFFSET ${offset}
+    )
+    SELECT s.session_id,
+           s.public_ref,
+           s.name AS session_name,
+           (SELECT name FROM spaces WHERE space_id = s.space_id) AS space_name,
+           m.message_id,
+           m.seq,
+           m.role,
+           m.created_at,
+           m.search_text,
+           page.match_count
+    FROM page
+    JOIN session_messages AS m ON m.message_rowid = page.rid
+    JOIN sessions AS s ON s.session_id = m.session_id
+    ORDER BY page.weight ASC, julianday(page.created_at) DESC, page.rid DESC
+  `.pipe(
+    Effect.mapError((cause) =>
+      isMalformedFtsQuery(cause)
+        ? searchError("invalid", "Invalid FTS5 transcript query", cause)
+        : searchError("storage", "Could not search transcripts", cause)
+    )
+  )
+
+const bracketed = ({ text, ranges }: FindSnippet): string => {
+  let out = ""
+  let at = 0
+  for (const [start, end] of ranges) {
+    out += `${text.slice(at, start)}[${text.slice(start, end)}]`
+    at = end
+  }
+  return out + text.slice(at)
+}
+
+const ftsQueryForFindText = (text: string) => ftsQueryForWords(text, { prefixLast: true })
+
+const ftsQueryForWords = (
+  text: string,
+  options: { readonly prefixLast: boolean } = { prefixLast: false }
+) => {
+  const words = text.split(/\s+/u).filter((word) => word.length > 0)
+  if (words.length === 0) return undefined
+  return words
+    .map((word, index) => {
+      const quoted = `"${word.replaceAll('"', '""')}"`
+      return options.prefixLast && index === words.length - 1 ? `${quoted}*` : quoted
+    })
+    .join(" ")
+}
+
+const isInternalSearchMessage = Effect.fn("SqliteTranscriptQueries.isInternalSearchMessage")(
+  function* (
+    sql: SqlClient.SqlClient,
+    row: {
+      readonly session_id: string
+      readonly message_id: string
+      readonly message_json: string
+      readonly parent_session_ref?: string | null
+    }
+  ) {
+    const envelope = yield* decodeJson(StoredMessageEnvelopeSchema, row.message_json)
+    if (envelope.role !== ROLE.interaction) return false
+    const sender = wireSenderOf(envelope)
+    const fromChat = Option.getOrUndefined(
+      Schema.decodeUnknownOption(ChatHandoffSourceSchema)(envelope.from_chat)
+    )
+    const forwardedFrom = Option.getOrUndefined(
+      Schema.decodeUnknownOption(ChatForwardedSourceSchema)(envelope.forwarded_from)
+    )
+    const instructionSource = isAgentInstruction(sender, row.parent_session_ref ?? undefined)
+      ? (row.parent_session_ref ?? undefined)
+      : undefined
+    const sourceSessionRef = fromChat?.session_ref ?? instructionSource
+    if (
+      isInternalWorkMessage({
+        role: envelope.role,
+        forwarded: forwardedFrom !== undefined,
+        carriesWork:
+          Option.isSome(
+            Schema.decodeUnknownOption(CommunicationEnvelopeSchema)(envelope.communication)
+          ) ||
+          Option.isSome(Schema.decodeUnknownOption(ChatUpdateSchema)(envelope.update)) ||
+          Option.isSome(Schema.decodeUnknownOption(StoredAgentResultSchema)(envelope.agent_result)),
+        sender:
+          sender === undefined
+            ? { kind: "unattributed" }
+            : {
+                kind: "attributed",
+                sender,
+                origin:
+                  sourceSessionRef === undefined
+                    ? { kind: "direct" }
+                    : { kind: "from_chat", sessionRef: sourceSessionRef }
+              }
+      })
+    )
+      return true
+    return isInternalWorkMessage({
+      role: envelope.role,
+      forwarded: false,
+      carriesWork:
+        (yield* agentResultPresentation(sql, row.session_id, row.message_id)) !== undefined,
+      sender: { kind: "unattributed" }
+    })
+  },
+  (effect, _sql, row) =>
+    effect.pipe(
+      Effect.mapError(
+        (cause) =>
+          new TranscriptDataCorruptionError({
+            sessionId: row.session_id,
+            message: "Could not classify a search result",
+            cause
+          })
+      )
+    )
+)
+
+interface SearchRow {
+  readonly session_id: string
+  readonly public_ref: string
+  readonly session_name: string | null
+  readonly space_name: string | null
+  readonly message_id: string
+  readonly seq: number
+  readonly role: string
+  readonly created_at: string
+  readonly search_text: string | null
+  readonly match_count: number
+}
+
+const searchError = (
+  reason: "invalid" | "not_found" | "storage",
+  message: string,
+  cause?: unknown
+) =>
+  new TranscriptSearchError({
+    reason,
+    message,
+    ...(cause === undefined ? {} : { cause })
+  })
+
+const EXACT_MALFORMED_FTS_MESSAGES: ReadonlySet<string> = new Set(["unterminated string"])
+
+const isMalformedFtsQuery = (error: SqlError): boolean => {
+  const cause = error.reason.cause
+  if (!Predicate.hasProperty(cause, "message") || !Predicate.isString(cause.message)) {
+    return false
+  }
+  const message = cause.message.toLowerCase()
+  return (
+    message.startsWith("fts5: syntax error") ||
+    message.startsWith("no such column:") ||
+    message.startsWith("unknown special query:") ||
+    EXACT_MALFORMED_FTS_MESSAGES.has(message)
+  )
+}
 
 interface SearchScopeRow {
   readonly space_id: string | null
@@ -402,7 +770,7 @@ const makeConversationFind = (sql: SqlClient.SqlClient, conversation: Statement.
   Effect.fn("SqliteTranscriptQueries.findInConversation")(function* (
     sessionId: string,
     query: string
-  ): Effect.fn.Return<ConversationFind, TranscriptQueryError | TranscriptDataCorruptionError> {
+  ) {
     const needle = query.trim()
     if (needle.length === 0) return { hits: [], truncated: false }
     const narrow = ASCII_ONLY.test(needle)

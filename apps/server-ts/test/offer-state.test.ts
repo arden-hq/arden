@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
 import { TaskProposalStore } from "../src/persistence/proposals/store.js"
-import { OFFER_EXPIRY_HOURS } from "../src/persistence/sqlite/offer-rules.js"
+import { OFFER_EXPIRY_HOURS } from "../src/persistence/sqlite/permission-rules.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const NOW = Date.now()

@@ -4,8 +4,7 @@ import { ResolveFocusChoiceInputSchema } from "@arden-hq/protocol/effect/session
 import {
   FOCUS_CHOICE_DECISION,
   FOCUS_CHOICE_STATUS,
-  FOCUS_CHOICE_TARGET,
-  type FocusChoice
+  FOCUS_CHOICE_TARGET
 } from "@arden-hq/protocol/sessions/focus-choices"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { DateTime, Effect, Predicate, Schema } from "effect"
@@ -28,20 +27,18 @@ import { SessionStoreError } from "../sessions/store.js"
 import type { StoredThread } from "../sessions/thread.js"
 import { isWrittenByPerson } from "../transcript/model.js"
 import { userContent } from "../transcript/user-content.js"
-import type { UnitOfWork } from "../unit-of-work.js"
 import type { FocusQuestionTargetInput, WorkStoreError } from "../work/store.js"
 import { userChatSql } from "./chat-ownership.js"
-import { writeError } from "./chat-write-errors.js"
+import { writeError } from "./session-rows.js"
 import { nextId, type Writer } from "./deps.js"
 import { decodeJson } from "./json.js"
-import { messageTurnIdSql } from "./message-turns.js"
-import { appendQuestionChange } from "./question-events.js"
+import { messageTurnIdSql } from "./turns.js"
+import { appendQuestionChange } from "./run-question-read.js"
 import { answerQuestionInTransaction } from "./question-settle.js"
-import { runColumns, runDestinationSessionId } from "./run-destination.js"
+import { runColumns, runDestinationSessionId } from "./run-context.js"
 import { runMayActSql } from "./run-liveness.js"
 import { createSessionInTransaction } from "./session-lifecycle.js"
-import { enqueueRunDelivery } from "./work-delivery-routing.js"
-import { workError } from "./work-records.js"
+import { enqueueRunDelivery, workError } from "./work-records.js"
 
 interface RawFocusChoiceRow {
   readonly question_id: string
@@ -63,11 +60,7 @@ interface FocusTx {
 
 const CORRUPT_CHOICE = "Stored Focus choice is corrupt"
 
-const failure = (
-  reason: FocusChoiceStoreError["reason"],
-  message: string,
-  cause?: unknown
-): FocusChoiceStoreError =>
+const failure = (reason: FocusChoiceStoreError["reason"], message: string, cause?: unknown) =>
   new FocusChoiceStoreError({ reason, message, ...(cause === undefined ? {} : { cause }) })
 
 const mapStoreError = (message: string) => (cause: unknown) =>
@@ -139,7 +132,7 @@ const readRow = Effect.fn("FocusChoice.readRow")(function* (
     : yield* decodeLoaded(rows[0])
 })
 
-const project = (loaded: LoadedFocusChoice): Effect.Effect<FocusChoice, FocusChoiceStoreError> =>
+const project = (loaded: LoadedFocusChoice) =>
   focusChoiceModel
     .projectStoredFocusChoice(loaded)
     .pipe(Effect.mapError(mapStoreError(CORRUPT_CHOICE)))
@@ -339,7 +332,7 @@ export const recordFocusChoiceInTransaction = Effect.fn("FocusChoice.recordInTra
       readonly runId: string
       readonly target: FocusQuestionTargetInput
     }
-  ): Effect.fn.Return<FocusChoice, WorkStoreError, UnitOfWork> {
+  ) {
     const { sql } = options
     const destination = runDestinationSessionId(sql, runColumns(sql, "run"))
     const source = (yield* sql<{

@@ -1,54 +1,368 @@
-import type { RunOrigin } from "../runs/stored-context.js"
-import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
+import type { SqlClient, Statement } from "effect/unstable/sql"
 import {
   AUTOMATION_RUN_OUTCOME,
   automationRepeats,
   type AutomationRunOutcome
 } from "@arden-hq/protocol/automations"
 import { AUTOMATION_TRIGGER_SOURCE } from "@arden-hq/protocol/effect/automations"
-import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { Effect, Schema } from "effect"
-import type { SqlClient } from "effect/unstable/sql"
-import type { SqlError } from "effect/unstable/sql/SqlError"
-import { serializeOperationalCause } from "../../runtime/operational-events.js"
-import { isUserAutomationPurpose, type JobPurpose } from "../job-classification.js"
-import type { SessionLifecycleEvents } from "../sessions/events.js"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { isTerminalRunStatus, RUN_ORIGIN } from "@arden-hq/protocol/runs"
+import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
+import { type AgentMode, UPDATE_WEIGHT } from "@arden-hq/protocol/chat"
+
+import type { ChatEventStore } from "../events/store.js"
+import type { ChatRunRecord } from "../runs/model.js"
 import type { EndedAutomationRun } from "./automation-run-outcome.js"
-import { addressOfRun, RUN_RECORD } from "./run-destination.js"
-import { changedRunOutcome, newsRunOutcome, quietRunOutcome } from "./run-outcomes.js"
-import { readTaskState } from "../work/task-state.js"
-import { activeRunStatusList } from "./status-sets.js"
+import type { QueueWriter } from "./automation-enqueue.js"
+import type { RunContext, RunOrigin } from "../runs/stored-context.js"
+import type { StoredMessageEnvelope } from "../transcript/model.js"
+import {
+  ATTENTION_VERDICT,
+  type AttentionVerdict,
+  classifyAttention,
+  EXECUTION_OUTCOME,
+  type ExecutionOutcome,
+  type ExecutionOutcomeKind,
+  ExecutionOutcomeKindSchema,
+  isEndingShown
+} from "../runs/outcome-verdict.js"
 import {
   ENDING_DETAIL,
   ENDING_PURPOSE,
-  EndingPurposeSchema,
-  PlaceKindSchema,
-  RUN_TERMINAL,
   type EndingDetail,
   type EndingPurpose,
+  EndingPurposeSchema,
   type EndingRecord,
+  PLACE_KIND,
+  PlaceKindSchema,
+  RUN_TERMINAL,
   type RunTerminal
 } from "../runs/ending.js"
-import {
-  EXECUTION_OUTCOME,
-  ExecutionOutcomeKindSchema,
-  isEndingShown,
-  type ExecutionOutcome
-} from "../runs/outcome-verdict.js"
-import { deliver } from "./run-ending-delivery.js"
+import { SessionLifecycleEventError, type SessionLifecycleEvents } from "../sessions/events.js"
+import { activeRunStatusList } from "./status-sets.js"
+import { addressOfRun, chatRow, type Place, RUN_RECORD, type RunAddress } from "./run-context.js"
+import { announceNotice } from "./notices.js"
+import { applySpaceMoveAtRunEnd } from "./session-archive.js"
+import { declaredNewsSql, quietRunSql, runChangedSql } from "../schema/run-change.js"
+import { type ArrivalEvent, deliverAttention, taskDoor } from "./owner-update.js"
+import { enqueueRunDelivery } from "./work-records.js"
+import { feedsActivityTriggers } from "../automations/triggers.js"
+import { hasResumableTail } from "./chat-transcript.js"
+import { isUserAutomationPurpose, type JobPurpose } from "../job-classification.js"
+import { parentCompletion } from "../runs/parent-completion.js"
+import { readRunCause } from "./run-cause.js"
+import { readTaskState } from "../work/task-state.js"
+import { runDoor, type SourceRunRow } from "./continuity.js"
+import { serializeOperationalCause } from "../../runtime/operational-events.js"
+import { recordTaskReport, settleTaskRun } from "./task-next-move.js"
 
-const ENDING = { run: "run", occurrence: "occurrence" } as const
+export const workerNames: Record<AgentMode, string> = {
+  code: "Code worker",
+  research: "Research worker",
+  work: "Worker"
+}
+
+const deliver = Effect.fn("RunEnding.deliver")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly record: EndingRecord
+    readonly address: RunAddress
+    readonly now: string
+    readonly sessionEvents?: SessionLifecycleEvents["Service"]
+  }
+) {
+  const { record, address, sessionEvents } = input
+  const { place, source } = address
+  const { context, owner } = address.reply
+  if (record.purpose === ENDING_PURPOSE.taskExecution && owner?.kind === RUN_ORIGIN.task)
+    yield* tellCriteriaMet(sql, {
+      runId: record.runId,
+      itemId: owner.item_id,
+      place,
+      source,
+      occurredAt: record.occurredAt,
+      ...(sessionEvents === undefined ? {} : { sessionEvents })
+    }).pipe(
+      Effect.catch((cause) => Effect.logWarning("A met criterion was not told", cause)),
+      Effect.catchDefect((defect) => Effect.logWarning("A met criterion was not told", defect))
+    )
+  if (record.placeKind === PLACE_KIND.parent) {
+    if (context === undefined || record.place === null || address.agent === undefined)
+      return yield* Effect.fail(new Error("The worker outcome has no parent to return to"))
+    const state = (yield* sql<{
+      readonly status: ChatRunRecord["status"]
+      readonly stop_reason: ChatRunRecord["stopReason"]
+      readonly no_change_reason: string | null
+    }>`SELECT status, stop_reason, json_extract(metadata_json, '$.no_change_reason') AS no_change_reason
+      FROM chat_runs WHERE run_id = ${record.runId}`)[0]
+    if (state === undefined) return yield* Effect.fail(new Error("The worker run is missing"))
+    const report = parentCompletion({
+      runId: record.runId,
+      sessionRef: source.source_ref,
+      status: state.status,
+      stopReason: state.stop_reason,
+      ending: record.outcome,
+      noChangeReason: state.no_change_reason ?? undefined
+    })
+    yield* enqueueRunDelivery({
+      sql,
+      eventId: `ending:run:${record.runId}`,
+      subject: `${workerNames[address.agent.mode]} ${report.label}`,
+      body: report.text,
+      payload: {
+        kind: "result",
+        sessionId: record.place,
+        context,
+        runIds: [record.runId],
+        questionId: null
+      },
+      now: input.now
+    })
+    return
+  }
+  const verdict = classifyAttention(record.outcome, {
+    kind: "stored_ending",
+    purpose: record.purpose,
+    placeKind: record.placeKind,
+    shown: record.shown
+  })
+  if (verdict.kind === ATTENTION_VERDICT.silent) return
+  if (context === undefined || owner === undefined)
+    return yield* Effect.fail(new Error("The ending has no chat to be told in"))
+  if (verdict.kind === ATTENTION_VERDICT.interrupt && place.kind !== PLACE_KIND.chat)
+    return yield* Effect.fail(new Error("The ending has no chat to be told in"))
+  const destination = place.kind === PLACE_KIND.chat ? place.row : undefined
+  const spaceId =
+    destination === undefined ? yield* spaceIdOfOwner(sql, owner, source.session_id) : undefined
+  yield* deliverAttention({
+    sql,
+    verdict,
+    occurrenceKey: `ending:run:${record.runId}`,
+    source: { kind: "ending", runId: record.runId },
+    sourceRunId: record.runId,
+    sourceSessionRef: source.source_ref,
+    destination,
+    spaceId,
+    sessionEvents,
+    line: record.outcome.text,
+    door: yield* doorOf(sql, owner, source, context),
+    event:
+      record.outcome.kind === EXECUTION_OUTCOME.finished &&
+      record.outcome.detail === ENDING_DETAIL.step
+        ? "told"
+        : arrivalEvent(record.outcome.kind),
+    occurredAt: record.occurredAt
+  })
+})
+
+const spaceIdOfOwner = Effect.fn("RunEnding.spaceIdOfOwner")(function* (
+  sql: SqlClient.SqlClient,
+  owner: RunOrigin,
+  sessionId: string
+) {
+  switch (owner.kind) {
+    case RUN_ORIGIN.task:
+      return (
+        (yield* sql<{ readonly space_id: string | null }>`
+          SELECT space_id FROM space_tasks WHERE item_id = ${owner.item_id} LIMIT 1`)[0]
+          ?.space_id ?? null
+      )
+    case RUN_ORIGIN.automation:
+      return (
+        (yield* sql<{ readonly space_id: string | null }>`
+          SELECT COALESCE(task.owner_space_id, session.space_id) AS space_id
+          FROM scheduled_tasks AS task
+          LEFT JOIN sessions AS session ON session.session_id = task.thread_id
+          WHERE task.task_id = ${owner.automation_id} LIMIT 1`)[0]?.space_id ?? null
+      )
+    case RUN_ORIGIN.chat:
+    case RUN_ORIGIN.unrecorded:
+      return (
+        (yield* sql<{ readonly space_id: string | null }>`
+          SELECT space_id FROM sessions WHERE session_id = ${sessionId} LIMIT 1`)[0]?.space_id ??
+        null
+      )
+  }
+})
+
+const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
+  sql: SqlClient.SqlClient,
+  wake: {
+    readonly runId: string
+    readonly itemId: string
+    readonly place: Place
+    readonly source: SourceRunRow
+    readonly occurredAt: string
+    readonly sessionEvents?: SessionLifecycleEvents["Service"]
+  }
+) {
+  const closed = yield* sql`SELECT 1 FROM space_task_events
+    WHERE item_id = ${wake.itemId} AND run_ref = ${wake.runId}
+      AND event_type IN ('done', 'cancelled') LIMIT 1`
+  if (closed.length > 0) return
+  const task = (yield* sql<{ readonly text: string; readonly space_id: string | null }>`
+    SELECT text, space_id FROM space_tasks WHERE item_id = ${wake.itemId}`)[0]
+  if (task === undefined) return
+  const met = yield* sql<{
+    readonly line_id: number
+    readonly text: string
+    readonly attachment_id: number | null
+    readonly attachment_name: string | null
+  }>`SELECT line.line_id, line.text,
+      json_extract(line.evidence_json, '$[#-1].evidence.attachment_id') AS attachment_id,
+      json_extract(line.evidence_json, '$[#-1].evidence.name') AS attachment_name
+    FROM task_contract_lines AS line
+    JOIN chat_runs AS run ON run.run_id = ${wake.runId}
+    WHERE line.item_id = ${wake.itemId} AND line.kind = 'criterion' AND line.retired_at IS NULL
+      AND line.line_id IN (SELECT json_extract(call.arguments_json, '$.line_id') FROM tool_calls AS call
+        WHERE call.run_id = ${wake.runId} AND call.tool_name = 'task_criterion_met'
+          AND call.status = 'completed' AND COALESCE(json_extract(call.result_json, '$.is_error'), 0) = 0)
+      AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE(line.evidence_json, '[]')) AS entry
+        WHERE julianday(json_extract(entry.value, '$.recorded_at')) < julianday(run.started_at))
+    ORDER BY line.line_id`
+  if (met.length === 0) return
+  let destination = wake.place.row
+  if (wake.place.kind === PLACE_KIND.own) destination = yield* chatRow(sql, wake.place.sessionId)
+  const verdict: AttentionVerdict =
+    wake.place.kind === PLACE_KIND.chat
+      ? { kind: ATTENTION_VERDICT.interrupt, urgency: UPDATE_WEIGHT.news }
+      : { kind: ATTENTION_VERDICT.digest }
+  for (const line of met)
+    yield* deliverAttention({
+      sql,
+      verdict,
+      occurrenceKey: `criterion-met:${wake.runId}:${line.line_id}`,
+      source: { kind: "met", runId: wake.runId, lineId: line.line_id },
+      sourceRunId: wake.runId,
+      sourceSessionRef: wake.source.source_ref,
+      destination,
+      spaceId: task.space_id,
+      sessionEvents: wake.sessionEvents,
+      line: line.text,
+      door:
+        line.attachment_id !== null && line.attachment_name !== null
+          ? {
+              kind: "artifact",
+              label: line.attachment_name,
+              item_id: wake.itemId,
+              attachment_id: line.attachment_id,
+              href: `arden:task/${encodeURIComponent(wake.itemId)}`
+            }
+          : taskDoor(wake.itemId, task.text),
+      event: "met",
+      occurredAt: wake.occurredAt
+    })
+})
+
+const arrivalEvent = (outcome: ExecutionOutcomeKind): ArrivalEvent => {
+  switch (outcome) {
+    case EXECUTION_OUTCOME.blocked:
+      return "blocked"
+    case EXECUTION_OUTCOME.failed:
+      return "failed"
+    case EXECUTION_OUTCOME.finished:
+    case EXECUTION_OUTCOME.cancelled:
+    case EXECUTION_OUTCOME.silent:
+    case EXECUTION_OUTCOME.waiting:
+      return "finished"
+  }
+}
+
+export const doorOf = Effect.fn("RunEnding.door")(function* (
+  sql: SqlClient.SqlClient,
+  origin: RunOrigin,
+  source: SourceRunRow,
+  context: RunContext
+) {
+  if (origin.kind === RUN_ORIGIN.task) {
+    const task = (yield* sql<{ readonly text: string }>`SELECT text FROM space_tasks
+      WHERE item_id = ${origin.item_id}`)[0]
+    return taskDoor(origin.item_id, task?.text ?? "Task")
+  }
+  return yield* runDoor(sql, "Open run", source, context)
+})
+
+export const appendRunSettledInTransaction = Effect.fn("SessionLifecycleEvents.appendRunSettled")(
+  function* (
+    sql: SqlClient.SqlClient,
+    sessionEvents: SessionLifecycleEvents["Service"],
+    runId: string
+  ) {
+    const rows = yield* sql<{
+      readonly session_id: string
+      readonly status: string
+      readonly assistant_message_id: string
+      readonly session_type: string | null
+      readonly origin_automation_id: string | null
+    }>`
+      SELECT run.session_id, run.status, run.assistant_message_id,
+        session.session_type, session.origin_automation_id
+      FROM chat_runs AS run
+      JOIN sessions AS session ON session.session_id = run.session_id
+      WHERE run.run_id = ${runId}
+    `.pipe(
+      Effect.mapError(
+        (cause) =>
+          new SessionLifecycleEventError({
+            operation: "append",
+            message: "Could not read the settled run",
+            cause
+          })
+      )
+    )
+    const row = rows[0]
+    if (row === undefined || !isTerminalRunStatus(row.status)) return
+    yield* sessionEvents.appendEventInTransaction({
+      type: "run_settled",
+      run_id: runId,
+      session_id: row.session_id,
+      status: row.status,
+      final_message_id: row.assistant_message_id,
+      personal: feedsActivityTriggers({
+        sessionType: row.session_type ?? "chat",
+        originAutomationId: row.origin_automation_id
+      }),
+      ...(yield* readRunCause(sql, runId))
+    })
+  }
+)
+
+export const completedRunReply = Effect.fn("RunCompletion.reply")(function* (
+  sql: SqlClient.SqlClient,
+  runId: string,
+  messages: ReadonlyArray<StoredMessageEnvelope>
+) {
+  const last = messages.at(-1)
+  if (last === undefined) return undefined
+  const rows = yield* sql<{ readonly completion_message_id: string | null }>`
+    SELECT completion_message_id FROM chat_runs WHERE run_id = ${runId}
+  `
+  if (rows[0]?.completion_message_id !== last.message_id) return undefined
+  return hasResumableTail(messages, last.role === ROLE.tool) ? undefined : last
+})
+
+export const quietRunOutcome = (
+  sql: SqlClient.SqlClient,
+  run: "run" | "chat"
+): Statement.Fragment => sql.literal(quietRunSql(`${run}.run_id`, `${run}.metadata_json`))
+
+const changedRunOutcome = (sql: SqlClient.SqlClient, run: "run" | "chat") =>
+  sql.literal(runChangedSql(`${run}.run_id`))
+
+const newsRunOutcome = (sql: SqlClient.SqlClient, run: "run" | "chat") =>
+  sql.literal(declaredNewsSql(`${run}.run_id`))
 
 type Ending =
   | {
-      readonly kind: typeof ENDING.run
+      readonly kind: "run"
       readonly runId: string
       readonly terminal: RunTerminal
       readonly now: string
       readonly occurredAt?: string
     }
   | {
-      readonly kind: typeof ENDING.occurrence
+      readonly kind: "occurrence"
       readonly purpose: JobPurpose
       readonly run: EndedAutomationRun
     }
@@ -77,7 +391,7 @@ const saidOf = (input: {
   readonly agent: boolean
 }): ExecutionOutcome => {
   const { ending } = input
-  if (ending.kind === ENDING.run) return saidOfRun(ending.terminal, input.agent, input.facts)
+  if (ending.kind === "run") return saidOfRun(ending.terminal, input.agent, input.facts)
   return saidOfOccurrence(ending.run, input.purpose, input.facts)
 }
 
@@ -150,7 +464,7 @@ const saidOfOccurrence = (
 
 const saidDamaged = (ending: Ending): ExecutionOutcome => {
   const terminal: RunTerminal =
-    ending.kind === ENDING.run ? ending.terminal : { status: RUN_TERMINAL.failed, error: "" }
+    ending.kind === "run" ? ending.terminal : { status: RUN_TERMINAL.failed, error: "" }
   switch (terminal.status) {
     case RUN_TERMINAL.cancelled:
       return { kind: EXECUTION_OUTCOME.cancelled, detail: ENDING_DETAIL.damaged, text: DAMAGED_RUN }
@@ -170,14 +484,14 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
   ending: Ending,
   sessionEvents?: SessionLifecycleEvents["Service"]
 ) {
-  const runId = ending.kind === ENDING.run ? ending.runId : ending.run.chatRunId
+  const runId = ending.kind === "run" ? ending.runId : ending.run.chatRunId
   if (runId === null) return undefined
   const address = yield* addressOfRun(sql, runId)
   if (address === undefined) return undefined
   const { origin, owner, place, agent } = address
   const owned = origin?.kind === RUN_ORIGIN.automation || origin?.kind === RUN_ORIGIN.task
   const purpose: EndingPurpose =
-    ending.kind === ENDING.occurrence &&
+    ending.kind === "occurrence" &&
     !(ending.purpose === ENDING_PURPOSE.system && owner?.kind === RUN_ORIGIN.automation)
       ? ending.purpose
       : yield* purposeOf(sql, owner)
@@ -222,8 +536,8 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
     outcome,
     place: place.sessionId ?? null,
     placeKind: place.kind,
-    occurredAt: ending.kind === ENDING.run ? (ending.occurredAt ?? ending.now) : ending.run.endedAt,
-    decided: ending.kind === ENDING.occurrence || !owned,
+    occurredAt: ending.kind === "run" ? (ending.occurredAt ?? ending.now) : ending.run.endedAt,
+    decided: ending.kind === "occurrence" || !owned,
     shown: isEndingShown(outcome, {
       purpose,
       placeKind: place.kind,
@@ -248,12 +562,12 @@ export const recordEnding = Effect.fn("RunEnding.record")(function* (
       delivery_error = excluded.delivery_error
     WHERE run_endings.decided = 0
     RETURNING run_id`
-  if (ending.kind === ENDING.occurrence) yield* decideOccurrenceEndings(sql, ending.run)
+  if (ending.kind === "occurrence") yield* decideOccurrenceEndings(sql, ending.run)
   if (stored.length === 0 || !record.decided) return record
   yield* deliver(sql, {
     record,
     address,
-    now: ending.kind === ENDING.run ? ending.now : ending.run.endedAt,
+    now: ending.kind === "run" ? ending.now : ending.run.endedAt,
     ...(sessionEvents === undefined ? {} : { sessionEvents })
   }).pipe(
     Effect.catch((cause) => keepError(sql, runId, cause)),
@@ -299,7 +613,7 @@ const keepError = (sql: SqlClient.SqlClient, runId: string, cause: unknown) =>
 export const purposeOf = Effect.fn("RunEnding.purpose")(function* (
   sql: SqlClient.SqlClient,
   origin: RunOrigin | undefined
-): Effect.fn.Return<EndingPurpose, SqlError> {
+) {
   if (origin === undefined) return ENDING_PURPOSE.chat
   switch (origin.kind) {
     case RUN_ORIGIN.task:
@@ -497,4 +811,48 @@ const wakeAdded = Effect.fn("RunEnding.wakeAdded")(function* (
   const record = yield* readTaskState(task.state)
   if (record?.run_id !== runId || record.added === undefined) return []
   return [...record.added.done, ...record.added.decided]
+})
+
+export const settleRun = Effect.fn("RunSettle.settle")(function* (
+  writer: QueueWriter & { readonly chatEvents: ChatEventStore["Service"] },
+  input: {
+    readonly runId: string
+    readonly terminal: RunTerminal
+    readonly now: string
+    readonly occurredAt?: string
+  }
+) {
+  const { runId, terminal, now } = input
+  yield* recordEnding(
+    writer.sql,
+    {
+      kind: "run",
+      runId,
+      terminal,
+      now,
+      ...(input.occurredAt === undefined ? {} : { occurredAt: input.occurredAt })
+    },
+    writer.sessionEvents
+  )
+  if (terminal.status === RUN_TERMINAL.completed) yield* recordTaskReport(writer, runId)
+  yield* settleTaskRun(writer, runId, now)
+  const lateMove = yield* applySpaceMoveAtRunEnd({
+    sql: writer.sql,
+    runId
+  })
+  if (lateMove !== undefined) {
+    const [origin] = yield* writer.sql<{ readonly session_id: string }>`
+      SELECT call.session_id FROM tool_calls AS call
+      JOIN chat_runs AS ending ON ending.run_id = ${runId}
+      WHERE call.run_id = ${lateMove.runId} AND call.tool_call_id = ${lateMove.toolCallId}
+        AND call.session_id <> ending.session_id
+        AND EXISTS (SELECT 1 FROM session_mutation_links AS link
+          WHERE link.run_id = call.run_id AND link.tool_call_id = call.tool_call_id)`
+    if (origin !== undefined)
+      yield* writer.chatEvents.appendInTransaction({
+        sessionId: origin.session_id,
+        events: [{ event: { type: "transcript_changed" } }]
+      })
+  }
+  yield* announceNotice(writer.sql, writer.sessionEvents, `ending:${runId}`)
 })

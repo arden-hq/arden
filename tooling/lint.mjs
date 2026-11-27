@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process"
 import { resolve } from "node:path"
-import { baselinedRules } from "./lint-plugin.mjs"
+import { customRules } from "./lint-plugin.mjs"
 
 const root = resolve(import.meta.dirname, "..")
 const oxlint = resolve(root, "node_modules/oxlint/bin/oxlint")
@@ -18,17 +18,17 @@ const directiveLines = (() => {
     return []
   }
 })()
-const baselinedNames = new Set(baselinedRules.map(({ rule }) => `arden/${rule}`))
-const disabledBaselined = directiveLines.filter((line) => {
+const enforcedNames = new Set(customRules.map(({ rule }) => `arden/${rule}`))
+const disabledEnforced = directiveLines.filter((line) => {
   const directive = line.match(/(?:\/\/|\/\*)\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?(.*)$/)
   if (directive === null) return false
   const ruleList = directive[1].split(/\s--\s|\*\//)[0].trim()
   if (ruleList === "") return true
-  return ruleList.split(/[\s,]+/).some((name) => baselinedNames.has(name))
+  return ruleList.split(/[\s,]+/).some((name) => enforcedNames.has(name))
 })
-if (disabledBaselined.length > 0) {
-  console.error("These lines switch off every rule, or a rule that has a baseline. Name the rule you switch off, and never a baselined one: fix the case instead, old cases are already allowed:")
-  for (const line of disabledBaselined) console.error(`  ${line}`)
+if (disabledEnforced.length > 0) {
+  console.error("These lines switch off every rule, or an enforced arden/* rule. Name the rule you switch off, and fix enforced arden/* violations instead:")
+  for (const line of disabledEnforced) console.error(`  ${line}`)
   process.exitCode = 1
 }
 

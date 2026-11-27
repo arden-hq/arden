@@ -1,32 +1,408 @@
-import { journalRunIdSql } from "./journal-run-boundary.js"
-import { readRunAuthority } from "./run-authority.js"
-import { readMemoryContext } from "./run-sidecar-mutations.js"
-import { readCause } from "./run-cause.js"
-import { readChatWork } from "./chat-work.js"
-import { makeRunProgressQuery, makeWaitingToolCallsQuery } from "./run-progress.js"
-import { runGoogleAccounts } from "./run-google-accounts.js"
-import { readRunLiveness } from "./run-liveness.js"
+import type { GoogleServiceId } from "@arden-hq/protocol/google"
+import type { SqlClient } from "effect/unstable/sql"
 import { DateTime, Effect, Schema } from "effect"
+import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
+import { isActiveRunStatus, TOOL_TITLE } from "@arden-hq/protocol/runs"
 import { journalRecordsSql } from "@arden-hq/journal/effect"
-import { ChatRunRecordSchema } from "../runs/model.js"
+
+import type { EndingRecord } from "../runs/ending.js"
+import type { ExecutionOutcomeKind } from "../runs/outcome-verdict.js"
+import type { PersistenceDeps, Writer } from "./deps.js"
 import { JsonObjectSchema } from "../json.js"
-import { makeSessionRunQueries } from "./run-session-queries.js"
+import { RunPolicySchema } from "../../execution/policy.js"
+import { activeRunStatusList } from "./status-sets.js"
+import { decodeJson } from "./json.js"
+import { decodeStoredChatEvent } from "../events/stored-chat-event.js"
+import { journalRunIdSql } from "./journal-retention.js"
+import { parkedOnQuota, quotaPauseUntil } from "./run-wait.js"
+import { readCause } from "./run-cause.js"
+import { readMemoryContext, readRunAuthority } from "./run-authority.js"
+import { readRunLiveness, runMayActSql } from "./run-liveness.js"
+import { runAncestors, sessionDescendants } from "./tree-walk.js"
 import {
   type ActiveRunSnapshot,
   ActiveRunSnapshotSchema,
+  type ChatWork,
+  type ChatWorkRunKind,
+  RunDataCorruptionError,
   type RunEventPageInput,
   type RunEventPageRecord,
   type RunListInput,
-  RunDataCorruptionError,
+  type RunProgressRecord,
   RunQueries,
-  RunQueryError
+  RunQueryError,
+  type SessionRunReference
 } from "../runs/queries.js"
-import { decodeJson } from "./json.js"
-import { decodeStoredChatEvent } from "../events/stored-chat-event.js"
-import type { PersistenceDeps } from "./deps.js"
-import { activeRunStatusList } from "./status-sets.js"
-import { runAncestors } from "./tree-walk.js"
-import { parkedOnQuota, quotaPauseUntil } from "./run-wait.js"
+import { type ChatRunRecord, ChatRunRecordSchema } from "../runs/model.js"
+import { userAutomationSql } from "./authority-sql.js"
+
+const ActivityEventSchema = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("TOOL_CALL_START"),
+    tool_call_id: Schema.NonEmptyString,
+    title: Schema.NullOr(Schema.String)
+  }),
+  Schema.Struct({
+    type: Schema.Literals(["TOOL_CALL_END", "TOOL_CALL_RESULT"]),
+    tool_call_id: Schema.NonEmptyString
+  }),
+  Schema.Struct({
+    type: Schema.Literal("model_response_reset"),
+    tool_call_ids: Schema.Array(Schema.NonEmptyString)
+  })
+])
+
+const makeRunProgressQuery = ({
+  sql,
+  get,
+  snapshot
+}: {
+  readonly sql: SqlClient.SqlClient
+  readonly get: RunQueries["Service"]["get"]
+  readonly snapshot: Writer["snapshot"]
+}) =>
+  Effect.fn("SqliteRunQueries.progress")(
+    function* (runId: string) {
+      const run = yield* get(runId)
+      if (run === null) return null
+      const checkpoint = run.lastSequence ?? 0
+      const [newest] = yield* sql<{ readonly sequence: number }>`
+    SELECT sequence FROM ${journalRecordsSql(sql)}
+    WHERE stream_id = ${run.sessionId} AND sequence > ${checkpoint}
+      AND ${journalRunIdSql(sql)} = ${run.runId}
+    ORDER BY sequence DESC LIMIT 1
+  `
+      const base = {
+        run_id: run.runId,
+        session_id: run.sessionId,
+        status: run.status,
+        started_at: DateTime.formatIso(run.startedAt),
+        through_sequence: Math.max(newest?.sequence ?? 0, checkpoint),
+        trace_removed: run.metadata.trace_removed_at != null
+      }
+      if (base.trace_removed || !isActiveRunStatus(run.status)) {
+        return { ...base, active_tools: [] } satisfies RunProgressRecord
+      }
+      const rows = yield* sql<{ readonly data_json: string }>`
+    SELECT CASE WHEN event_type = 'model_response_reset'
+      THEN json_object('type', event_type, 'tool_call_ids', json_extract(data_json, '$.tool_call_ids'))
+      ELSE json_object('type', event_type, 'tool_call_id', json_extract(data_json, '$.tool_call_id'),
+        'title', COALESCE(json_extract(data_json, '$.title.text'), json_extract(data_json, '$.display_title'))) END AS data_json
+    FROM ${journalRecordsSql(sql)}
+    WHERE stream_id = ${run.sessionId}
+      AND sequence <= ${base.through_sequence}
+      AND sequence >= COALESCE((
+        SELECT sequence FROM ${journalRecordsSql(sql)}
+        WHERE stream_id = ${run.sessionId} AND sequence <= ${base.through_sequence}
+          AND event_type = 'RUN_STARTED'
+          AND ${journalRunIdSql(sql)} = ${run.runId}
+        ORDER BY sequence DESC LIMIT 1
+      ), 0)
+      AND ${journalRunIdSql(sql)} = ${run.runId}
+      AND event_type IN ('TOOL_CALL_START', 'TOOL_CALL_END', 'TOOL_CALL_RESULT', 'model_response_reset')
+    ORDER BY sequence ASC
+  `
+      const active = new Map<string, RunProgressRecord["active_tools"][number]>()
+      for (const row of rows) {
+        const event = yield* decodeJson(ActivityEventSchema, row.data_json).pipe(
+          Effect.mapError(
+            (cause) =>
+              new RunDataCorruptionError({ runId, message: "Run activity is corrupt", cause })
+          )
+        )
+        switch (event.type) {
+          case SERVER_EVENT_TYPE.toolCallStart:
+            active.set(event.tool_call_id, {
+              tool_call_id: event.tool_call_id,
+              title:
+                event.title === null
+                  ? { kind: TOOL_TITLE.untitled }
+                  : { kind: TOOL_TITLE.titled, title: event.title }
+            })
+            break
+          case SERVER_EVENT_TYPE.toolCallEnd:
+          case SERVER_EVENT_TYPE.toolCallResult:
+            active.delete(event.tool_call_id)
+            break
+          case SERVER_EVENT_TYPE.modelResponseReset:
+            for (const id of event.tool_call_ids) active.delete(id)
+            break
+        }
+      }
+      return { ...base, active_tools: [...active.values()] } satisfies RunProgressRecord
+    },
+    snapshot,
+    Effect.catchTag("SqlError", (cause) =>
+      Effect.fail(
+        new RunQueryError({
+          operation: "progress",
+          message: "Could not read Run activity",
+          cause
+        })
+      )
+    )
+  )
+
+const WaitingEventSchema = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literals(["TOOL_CALL_WAITING", "TOOL_CALL_START", "TOOL_CALL_RESULT"]),
+    tool_call_id: Schema.NonEmptyString
+  }),
+  Schema.Struct({
+    type: Schema.Literal("model_response_reset"),
+    tool_call_ids: Schema.Array(Schema.NonEmptyString)
+  })
+])
+
+type WaitingEvent = (typeof WaitingEventSchema)["Type"]
+
+const foldWaitingToolCalls = (events: ReadonlyArray<WaitingEvent>) => {
+  const waiting = new Set<string>()
+  for (const event of events) {
+    switch (event.type) {
+      case SERVER_EVENT_TYPE.toolCallWaiting:
+        waiting.add(event.tool_call_id)
+        break
+      case SERVER_EVENT_TYPE.toolCallStart:
+      case SERVER_EVENT_TYPE.toolCallResult:
+        waiting.delete(event.tool_call_id)
+        break
+      case SERVER_EVENT_TYPE.modelResponseReset:
+        for (const id of event.tool_call_ids) waiting.delete(id)
+        break
+    }
+  }
+  return [...waiting]
+}
+
+const makeWaitingToolCallsQuery = ({
+  sql,
+  get
+}: {
+  readonly sql: SqlClient.SqlClient
+  readonly get: RunQueries["Service"]["get"]
+}) =>
+  Effect.fn("SqliteRunQueries.waitingToolCalls")(
+    function* (runId: string) {
+      const run = yield* get(runId)
+      if (run === null || !isActiveRunStatus(run.status)) return []
+      const rows = yield* sql<{ readonly data_json: string }>`
+    SELECT CASE WHEN event_type = 'model_response_reset'
+      THEN json_object('type', event_type, 'tool_call_ids', json_extract(data_json, '$.tool_call_ids'))
+      ELSE json_object('type', event_type, 'tool_call_id', json_extract(data_json, '$.tool_call_id')) END AS data_json
+    FROM ${journalRecordsSql(sql)}
+    WHERE stream_id = ${run.sessionId}
+      AND sequence >= COALESCE((
+        SELECT sequence FROM ${journalRecordsSql(sql)}
+        WHERE stream_id = ${run.sessionId}
+          AND event_type = 'RUN_STARTED'
+          AND ${journalRunIdSql(sql)} = ${run.runId}
+        ORDER BY sequence DESC LIMIT 1
+      ), 0)
+      AND ${journalRunIdSql(sql)} = ${run.runId}
+      AND event_type IN ('TOOL_CALL_WAITING', 'TOOL_CALL_START', 'TOOL_CALL_RESULT', 'model_response_reset')
+    ORDER BY sequence ASC
+  `
+      const events: Array<WaitingEvent> = []
+      for (const row of rows) {
+        events.push(
+          yield* decodeJson(WaitingEventSchema, row.data_json).pipe(
+            Effect.mapError(
+              (cause) =>
+                new RunDataCorruptionError({ runId, message: "Run activity is corrupt", cause })
+            )
+          )
+        )
+      }
+      return foldWaitingToolCalls(events)
+    },
+    Effect.catchTag("SqlError", (cause) =>
+      Effect.fail(
+        new RunQueryError({
+          operation: "progress",
+          message: "Could not read the Run's waiting calls",
+          cause
+        })
+      )
+    )
+  )
+
+const makeSessionRunQueries = (sql: SqlClient.SqlClient) => ({
+  sessionId: Effect.fn("SqliteRunQueries.sessionId")(function* (runId: string) {
+    const rows = yield* sql<{
+      readonly session_id: string
+    }>`SELECT session_id FROM chat_runs WHERE run_id = ${runId}`.pipe(
+      Effect.mapError(
+        (cause) =>
+          new RunQueryError({
+            operation: "get",
+            message: "Could not resolve the run's session",
+            cause
+          })
+      )
+    )
+    return rows[0]?.session_id
+  }),
+  currentForSessions: Effect.fn("SqliteRunQueries.currentForSessions")(function* (
+    sessionIds: ReadonlyArray<string>
+  ) {
+    if (sessionIds.length === 0) return new Map<string, SessionRunReference>()
+    const rows = yield* sql<{
+      readonly run_id: string
+      readonly session_id: string
+      readonly status: ChatRunRecord["status"]
+      readonly ending_run_id: string | null
+      readonly ending_status: ExecutionOutcomeKind | null
+      readonly ending_detail: string | null
+      readonly ending_occurred_at: string | null
+    }>`WITH ranked AS (
+      SELECT run.run_id, run.session_id, run.status, ROW_NUMBER() OVER (
+        PARTITION BY session_id ORDER BY
+          CASE WHEN status IN ${activeRunStatusList} THEN 0 ELSE 1 END,
+          started_at DESC, run_id DESC
+      ) AS position FROM chat_runs AS run WHERE session_id IN ${sql.in([...new Set(sessionIds)])}
+    )
+    SELECT run.run_id, run.session_id, run.status, ending.run_id AS ending_run_id, ending.status AS ending_status,
+      ending.detail AS ending_detail, ending.occurred_at AS ending_occurred_at
+    FROM ranked AS run
+    LEFT JOIN run_endings AS ending ON ending.run_id = (
+      SELECT decided.run_id FROM chat_runs AS ended
+      JOIN run_endings AS decided ON decided.run_id = ended.run_id AND decided.decided = 1
+      WHERE ended.session_id = run.session_id
+      ORDER BY ended.started_at DESC, ended.run_id DESC LIMIT 1
+    )
+    WHERE run.position = 1`.pipe(
+      Effect.mapError(
+        (cause) =>
+          new RunQueryError({
+            operation: "current_for_sessions",
+            message: "Could not load current session runs",
+            cause
+          })
+      )
+    )
+    const references = rows.map((row) => {
+      const current = { runId: row.run_id, status: row.status }
+      const latestEnding =
+        row.ending_run_id === null || row.ending_status === null || row.ending_occurred_at === null
+          ? undefined
+          : {
+              runId: row.ending_run_id,
+              outcome: { kind: row.ending_status, detail: row.ending_detail },
+              occurredAt: row.ending_occurred_at
+            }
+      return [row.session_id, { current, latestEnding }] as const
+    })
+    return new Map(references)
+  }),
+  ending: Effect.fn("SqliteRunQueries.ending")(function* (runId: string) {
+    const rows = yield* sql<{
+      readonly run_id: string
+      readonly purpose: EndingRecord["purpose"]
+      readonly status: ExecutionOutcomeKind
+      readonly detail: string | null
+      readonly text: string
+      readonly place: string | null
+      readonly place_kind: EndingRecord["placeKind"]
+      readonly occurred_at: string
+      readonly shown: number
+    }>`SELECT run_id, purpose, status, detail, text, place, place_kind, occurred_at, shown
+      FROM run_endings WHERE run_id = ${runId} AND decided = 1`.pipe(
+      Effect.mapError(
+        (cause) =>
+          new RunQueryError({
+            operation: "ending",
+            message: "Could not load the decided ending",
+            cause
+          })
+      )
+    )
+    const row = rows[0]
+    return row === undefined
+      ? undefined
+      : {
+          runId: row.run_id,
+          purpose: row.purpose,
+          outcome: { kind: row.status, detail: row.detail, text: row.text },
+          place: row.place,
+          placeKind: row.place_kind,
+          occurredAt: row.occurred_at,
+          shown: row.shown === 1,
+          decided: true
+        }
+  })
+})
+
+const readChatWork = Effect.fn("ChatWork.read")(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string
+) {
+  const family = sql`WITH RECURSIVE ${sessionDescendants(sql, {
+    name: "family",
+    from: sql`SELECT ${sessionId} AS session_id
+      UNION
+      SELECT attempt.chat_session_id FROM automation_runs AS attempt
+        JOIN scheduled_tasks AS task ON task.task_id = attempt.task_id
+        WHERE task.thread_id = ${sessionId} AND ${userAutomationSql("task")}
+          AND attempt.status = 'running' AND attempt.chat_session_id IS NOT NULL`,
+    where: sql`child.session_type = 'agent'`
+  })}`
+  const sessions = yield* sql<{ readonly session_id: string }>`${family}
+    SELECT session_id FROM family ORDER BY session_id`
+  const runs = yield* sql<{ readonly run_id: string; readonly kind: ChatWorkRunKind }>`${family}
+    SELECT run.run_id,
+      CASE
+        WHEN EXISTS (SELECT 1 FROM automation_runs AS attempt
+          JOIN scheduled_tasks AS task ON task.task_id = attempt.task_id
+          WHERE attempt.chat_run_id = run.run_id AND task.thread_id = ${sessionId}
+            AND ${userAutomationSql("task")})
+          THEN 'automation'
+        WHEN run.session_id = ${sessionId} THEN 'reply'
+        ELSE 'agent'
+      END AS kind
+    FROM chat_runs AS run
+    WHERE run.session_id IN (SELECT session_id FROM family)
+      AND run.status IN ${activeRunStatusList}
+    ORDER BY run.started_at, run.run_id`
+  const workflows = yield* sql<{ readonly script_ref: string }>`${family}
+    SELECT script.script_ref FROM code_mode_scripts AS script
+      JOIN sessions AS origin ON origin.public_ref = script.origin_session_ref
+    WHERE origin.session_id IN (SELECT session_id FROM family) AND script.status = 'running'
+    ORDER BY script.script_ref`
+  return {
+    sessionIds: sessions.map((row) => row.session_id),
+    runs: runs.map((row) => ({ runId: row.run_id, kind: row.kind })),
+    workflows: workflows.map((row) => row.script_ref)
+  } satisfies ChatWork
+})
+
+export const runGoogleAccounts = Effect.fn("RunQueries.googleAccounts")(function* (
+  sql: SqlClient.SqlClient,
+  runId: string,
+  service: GoogleServiceId
+) {
+  return yield* Effect.gen(function* () {
+    const rows = yield* sql<{ readonly policy: string | null }>`
+      SELECT json_extract(run.metadata_json, '$.run_policy') AS policy FROM chat_runs AS run
+      WHERE run.run_id = ${runId} AND ${runMayActSql(sql, "run")}
+    `
+    if (!rows[0]?.policy) return []
+    const policy = yield* decodeJson(RunPolicySchema, rows[0].policy)
+    if (policy.google_accounts === null) return null
+    return policy.google_accounts
+      .filter((grant) => grant.service === service)
+      .map((grant) => grant.account_id)
+  }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new RunQueryError({
+          operation: "google_accounts",
+          message: "Could not validate Run account access",
+          cause
+        })
+    )
+  )
+})
 
 interface RunRow {
   readonly run_id: string

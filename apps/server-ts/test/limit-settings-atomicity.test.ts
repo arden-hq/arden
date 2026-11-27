@@ -8,7 +8,7 @@ import {
   PLAN_STOP,
   type PlanStop
 } from "@arden-hq/protocol/settings"
-import { makeLimitSettingsStore } from "../src/persistence/sqlite/limit-settings.js"
+import { makeLimitSettingsStore } from "../src/persistence/sqlite/settings-document.js"
 import { makeWriter } from "../src/persistence/sqlite/deps.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 

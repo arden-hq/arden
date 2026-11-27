@@ -1,7 +1,7 @@
 import { TASK_PROPOSAL_STATUS } from "@arden-hq/protocol/proposals"
 import { SESSION_NAME } from "@arden-hq/protocol/chat"
 import type { ChatProjectionEvent, EntityKind } from "@arden-hq/protocol"
-import { entityTarget, taskSpace } from "../event-links.js"
+import { entityTarget, taskSpace } from "../events.js"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import type { ChatEventStore } from "../../events/store.js"

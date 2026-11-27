@@ -1,82 +1,139 @@
-import { freshRow } from "./automation-enqueue.js"
+import type { SqlClient } from "effect/unstable/sql"
+import type { SqlError } from "effect/unstable/sql/SqlError"
+import {
+  AUTOMATION_RUN_OUTCOME,
+  type AutomationRunOutcome,
+  ranOutcome,
+  TRIGGER_STATE
+} from "@arden-hq/protocol/automations"
+import { Effect } from "effect"
+import { OPERATIONAL_SESSION } from "@arden-hq/protocol/daemon"
+import {
+  type JobCompleteInput,
+  type JobFailInput,
+  JobLeaseLostError,
+  type JobReleaseInput
+} from "@arden-hq/jobs"
+
+import type {
+  AutomationRules,
+  EndedAutomationRun as AutomationRunEndedEndedAutomationRun
+} from "../automations/model.js"
+import type { SessionLifecycleEventError } from "../sessions/events.js"
+import type { UnitOfWork } from "../unit-of-work.js"
+import type { WorkStoreError } from "../work/store.js"
 import {
   AUTOMATION_FOLLOWUP,
-  HANDLER_TOOL_NAMES,
-  type AutomationFollowup
+  type AutomationFollowup,
+  HANDLER_TOOL_NAMES
 } from "../automations/queue.js"
-import { JOB_SUBJECT_KIND } from "../space-job-id.js"
-import { isUserAutomationPurpose, isSpaceWorkJob, type JobPurpose } from "../job-classification.js"
-import { readAutomationFollowup } from "./automation-followup.js"
-import { haltAutomation } from "./automation-halt.js"
-import { recordTaskReport } from "./work-events.js"
-import { answersSchedule, consumeIdleInput } from "./automation-occurrence.js"
-import { quietRunOutcome } from "./run-outcomes.js"
-import { recordAutomationEvent } from "./entity-events.js"
-import { announceNotice } from "./notices.js"
-import { recordEnding } from "./run-ending.js"
-import { ENDING_DETAIL, type EndingRecord } from "../runs/ending.js"
-import { EXECUTION_OUTCOME } from "../runs/outcome-verdict.js"
-import type { EndedAutomationRun as EndedAutomationRunEvent } from "../automations/model.js"
-import { endAutoResumes, endStreak, pauseOnGivingUp } from "./automation-auto-pause.js"
-import { parseLease } from "./automation-lease.js"
-import { JobLeaseLostError } from "@arden-hq/jobs"
-import { Effect } from "effect"
 import {
   AUTOMATION_JOB_OUTCOME,
   AUTOMATION_JOB_STATUS,
+  type AutomationJobDeferral,
   type AutomationJobOutcome,
   type AutomationJobResult,
-  type AutomationJobSkip
+  type AutomationJobSettlement,
+  type AutomationJobSkip,
+  AutomationStoreError
 } from "../automations/store.js"
 import {
-  AUTOMATION_RUN_OUTCOME,
-  ranOutcome,
-  TRIGGER_STATE,
-  type AutomationRunOutcome
-} from "@arden-hq/protocol/automations"
-import { deleteAutomationRow } from "./automation-removal.js"
-import { decodeJson } from "./json.js"
-import { makeSpaceJobSql } from "./space-jobs.js"
-import { AutomationTriggersSchema, scheduleEffect } from "./automation-schedule.js"
-import { makeTriggerArming } from "./automation-trigger-arming.js"
-import { makeAutomationEventDispatch } from "./automation-event-dispatch.js"
-import { raiseRunEnded } from "./automation-run-ended.js"
-import {
-  type StoreOperation,
-  type QueueEntry,
-  boundAttemptJson,
-  storeError,
-  decodeBoundAttempt,
-  decodeOwner,
-  isDefinition,
-  ownerJoin,
-  ownerJson
-} from "./automation-rows.js"
-import { iso } from "../../runtime/clock.js"
+  AutomationTriggersSchema,
+  makeTriggerArming,
+  scheduleEffect
+} from "./automation-trigger-arming.js"
+import { ENDING_DETAIL, type EndingRecord } from "../runs/ending.js"
+import { EXECUTION_OUTCOME } from "../runs/outcome-verdict.js"
+import { JOB_SUBJECT_KIND } from "../space-job-id.js"
 import { activeRunStatusList } from "./status-sets.js"
-import { skipEnd } from "./automation-skip-record.js"
-import { hasOpenRunAsks } from "./run-asks.js"
 import {
   announceEnded,
   endAutomationRun,
   type EndedAutomationRun
 } from "./automation-run-outcome.js"
-import { decodeQueueContext } from "./automation-queue-context.js"
-import type { AutomationStoreDeps } from "./automation-rows.js"
-import type { BoundAttempt } from "./automation-rows.js"
-import type { QueueContext } from "./automation-queue-context.js"
-import type { AutomationStoreError } from "../automations/store.js"
-import type { SqlError } from "effect/unstable/sql/SqlError"
-import type { JsonColumnError } from "./json.js"
-import type { SessionLifecycleEventError } from "../sessions/events.js"
-import type { WorkStoreError } from "../work/store.js"
-import type { UnitOfWork } from "../unit-of-work.js"
-import type { WorkOwner } from "./automation-owner.js"
-import { JOB_PURPOSE } from "../job-classification.js"
+import { announceNotice, recordAutomationEvent } from "./notices.js"
+import {
+  answersSchedule,
+  type AutomationStoreDeps,
+  type BoundAttempt,
+  boundAttemptJson,
+  consumeIdleInput,
+  decodeBoundAttempt,
+  decodeOwner,
+  decodeQueueContext,
+  isDefinition,
+  ownerJoin,
+  ownerJson,
+  type QueueContext,
+  type QueueEntry,
+  skipEnd,
+  storeError,
+  type StoreOperation,
+  type WorkOwner
+} from "./automation-rows.js"
+import { decodeJson, type JsonColumnError } from "./json.js"
+import { deleteAutomationRow, haltAutomation } from "./automation-authority.js"
+import { endAutoResumes, endStreak, pauseOnGivingUp } from "./automation-auto-pause.js"
+import { freshRow, parseLease } from "./automation-enqueue.js"
+import { hasOpenRunAsks } from "./run-cause.js"
+import {
+  isSpaceWorkJob,
+  isUserAutomationPurpose,
+  JOB_PURPOSE,
+  type JobPurpose
+} from "../job-classification.js"
+import { iso } from "../../runtime/clock.js"
+import { makeSpaceJobSql } from "./space-jobs.js"
+import { quietRunOutcome, recordEnding } from "./run-ending.js"
+import { readAutomationFollowup } from "./automation-followup.js"
+import { recordTaskReport } from "./task-next-move.js"
+import {
+  type DispatchInTransaction,
+  makeAutomationEventDispatch
+} from "./automation-event-dispatch.js"
 
-const SETTLE = { complete: "complete", fail: "fail", claim: "claim" } as const
+const raiseRunEnded = Effect.fn("AutomationSettlement.raiseRunEnded")(function* (input: {
+  readonly sql: SqlClient.SqlClient
+  readonly rules: AutomationRules["Service"]
+  readonly dispatch: DispatchInTransaction
+  readonly automationId: string
+  readonly purpose: "user_automation" | "system"
+  readonly attemptId: number
+  readonly outcome: AutomationRunEndedEndedAutomationRun["outcome"]
+  readonly text: string
+  readonly sessionId: string | null
+  readonly context: QueueContext
+}) {
+  const rows = yield* input.sql<{
+    readonly name: string
+    readonly automation_ref: string
+    readonly public_ref: string | null
+  }>`
+    SELECT task.name, task.automation_ref, session.public_ref
+    FROM scheduled_tasks AS task
+    LEFT JOIN sessions AS session ON session.session_id = ${input.sessionId}
+    WHERE task.task_id = ${input.automationId}
+  `
+  const row = rows[0]
+  if (row === undefined) return
+  const event = input.rules.runEndedEvent({
+    attemptId: input.attemptId,
+    automationId: input.automationId,
+    automationRef: row.automation_ref,
+    name: row.name,
+    purpose: input.purpose,
+    outcome: input.outcome,
+    text: input.text,
+    chat:
+      input.sessionId === null || row.public_ref === null
+        ? undefined
+        : { sessionId: input.sessionId, publicRef: row.public_ref },
+    wokenBy: input.context.trigger_context_snapshot
+  })
+  if (event !== undefined) yield* input.dispatch(event)
+})
 
-type SettleOperation = (typeof SETTLE)[keyof typeof SETTLE]
+type SettleOperation = "complete" | "fail" | "claim"
 
 type FencedDeps = Pick<AutomationStoreDeps, "writer" | "sessionEvents" | "rules">
 
@@ -175,7 +232,7 @@ export const makeFencedOccurrences = ({
           }
     const settledRunId = settled.runId
     const settledSessionId = settled.sessionId
-    if (operation === SETTLE.complete && settledRunId !== null) {
+    if (operation === "complete" && settledRunId !== null) {
       const owned = yield* sql`SELECT 1 FROM chat_runs AS chat
               JOIN automation_runs AS attempt ON attempt.id = ${fenced.parsed.runId}
               WHERE chat.run_id = ${settledRunId} AND chat.session_id = ${settledSessionId}
@@ -424,10 +481,7 @@ const jobDone = (input: {
     input.outcome === AUTOMATION_JOB_OUTCOME.no_change) &&
   (input.followup === AUTOMATION_FOLLOWUP.stop || (input.followup === undefined && input.spent))
 
-const toldOutcomeOf = (
-  record: EndingRecord | undefined,
-  run: EndedAutomationRun
-): { readonly outcome: EndedAutomationRunEvent["outcome"]; readonly text: string } | undefined => {
+const toldOutcomeOf = (record: EndingRecord | undefined, run: EndedAutomationRun) => {
   if (record === undefined)
     return run.outcome === AUTOMATION_RUN_OUTCOME.failed
       ? {
@@ -462,10 +516,207 @@ const toldOutcomeOf = (
   }
 }
 
-const noInput = (
-  outcome: AutomationJobOutcome,
-  ranModel: boolean
-): Exclude<AutomationJobOutcome, "no_input"> => {
+const noInput = (outcome: AutomationJobOutcome, ranModel: boolean) => {
   if (outcome !== AUTOMATION_JOB_OUTCOME.no_input) return outcome
   return ranModel ? "finished" : "no_change"
+}
+
+const AUTOMATION_DEFERRAL_MIN_MS = 1_000
+
+const AUTOMATION_DEFERRAL_MAX_MS = 30_000
+
+const PLAN_LIMIT_RECHECK_MS = 15 * 60_000
+
+const LONGEST_DEFERRAL_MS: Record<AutomationJobDeferral["cause"], number> = {
+  session_busy: AUTOMATION_DEFERRAL_MAX_MS,
+  no_model: AUTOMATION_DEFERRAL_MAX_MS,
+  plan_limit: PLAN_LIMIT_RECHECK_MS
+}
+
+export type SettlementDeps = Pick<
+  AutomationStoreDeps,
+  "writer" | "sessionEvents" | "rules" | "diagnostics"
+>
+
+type SettlementFailure =
+  | AutomationStoreError
+  | ((WorkStoreError | SqlError | JsonColumnError | SessionLifecycleEventError) & JobLeaseLostError)
+
+interface AutomationJobSettlementStore {
+  readonly completeEffect: (
+    input: JobCompleteInput<AutomationJobSettlement>
+  ) => Effect.Effect<void, SettlementFailure>
+  readonly failEffect: (input: JobFailInput) => Effect.Effect<void, SettlementFailure>
+  readonly releaseEffect: (
+    input: JobReleaseInput
+  ) => Effect.Effect<void, AutomationStoreError | (SqlError & JobLeaseLostError)>
+}
+
+export const makeAutomationJobSettlement = ({
+  writer,
+  sessionEvents,
+  rules,
+  diagnostics
+}: SettlementDeps): AutomationJobSettlementStore => {
+  const sql = writer.sql
+  const { loadFenced, settleFenced } = makeFencedOccurrences({ writer, sessionEvents, rules })
+  const releaseDefinitionHold = (owner: WorkOwner | undefined) =>
+    isDefinition(owner)
+      ? sql`UPDATE scheduled_tasks SET job_held_since = NULL WHERE task_id = ${owner.key}`.pipe(
+          Effect.asVoid
+        )
+      : Effect.void
+  const settle = Effect.fn("SqliteAutomationStore.settle")(function* (
+    input: { readonly id: string; readonly token: string },
+    settledAt: number,
+    operation: "complete" | "fail",
+    ending: AutomationJobResult | AutomationJobSkip
+  ) {
+    yield* writer
+      .transact(
+        Effect.gen(function* () {
+          const fenced = yield* loadFenced(input, operation, settledAt)
+          yield* settleFenced(fenced, settledAt, operation, ending)
+        })
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          cause instanceof AutomationStoreError || cause instanceof JobLeaseLostError
+            ? cause
+            : storeError(operation, "storage", "Could not settle Automation job", undefined, cause)
+        )
+      )
+  })
+
+  const deferEffect = Effect.fn("SqliteAutomationStore.defer")(function* (
+    input: JobCompleteInput<AutomationJobDeferral>
+  ) {
+    const deferred = yield* writer
+      .transact(
+        Effect.gen(function* () {
+          const fenced = yield* loadFenced(input, "defer", input.completedAt)
+          const requestedRetryAt = Number.isFinite(input.result.retryAt)
+            ? input.result.retryAt
+            : input.completedAt + AUTOMATION_DEFERRAL_MIN_MS
+          const longest = LONGEST_DEFERRAL_MS[input.result.cause]
+          const nextAttemptAt = iso(
+            Math.min(
+              input.completedAt + longest,
+              Math.max(input.completedAt + AUTOMATION_DEFERRAL_MIN_MS, requestedRetryAt)
+            )
+          )
+          yield* sql`
+          UPDATE automation_event_queue
+          SET claimed_at = NULL,
+              hold_started_at = NULL,
+              lease_expires_at = NULL,
+              attempt_count = MAX(0, attempt_count - 1),
+              last_error = NULL,
+              next_attempt_at = ${nextAttemptAt}
+          WHERE id = ${fenced.parsed.queueId}
+        `
+          yield* releaseDefinitionHold(fenced.owner)
+          return {
+            automationTaskId: fenced.queue.task_id,
+            automationRunId: fenced.parsed.runId,
+            queueId: fenced.parsed.queueId,
+            nextAttemptAt
+          }
+        })
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          cause instanceof AutomationStoreError || cause instanceof JobLeaseLostError
+            ? cause
+            : storeError("defer", "storage", "Could not defer Automation firing", undefined, cause)
+        )
+      )
+    yield* diagnostics.operational({
+      code: "automation.firing_deferred",
+      severity: "info",
+      cause: input.result.reason,
+      ...deferred,
+      session:
+        input.result.sessionId === null
+          ? { kind: OPERATIONAL_SESSION.none }
+          : { kind: OPERATIONAL_SESSION.session, sessionId: input.result.sessionId }
+    })
+  })
+
+  const completeEffect = (input: JobCompleteInput<AutomationJobSettlement>) => {
+    const result = input.result
+    switch (result.status) {
+      case AUTOMATION_JOB_STATUS.deferred:
+        return deferEffect({ ...input, result })
+      case AUTOMATION_JOB_STATUS.skipped:
+      case AUTOMATION_JOB_STATUS.ended:
+        return settle(input, input.completedAt, "complete", result)
+    }
+  }
+
+  const failEffect = Effect.fn("SqliteAutomationStore.fail")(function* (input: JobFailInput) {
+    const retryAt = input.retryAt
+    if (retryAt === null) {
+      return yield* settle(input, input.failedAt, "fail", {
+        status: "ended",
+        outcome: "failed",
+        result: null,
+        error: input.error,
+        chatRunId: null,
+        chatSessionId: null
+      })
+    }
+    yield* writer
+      .transact(
+        Effect.gen(function* () {
+          const fenced = yield* loadFenced(input, "fail", input.failedAt)
+          yield* sql`
+          UPDATE automation_event_queue
+          SET claimed_at = NULL, hold_started_at = NULL, lease_expires_at = NULL,
+              last_error = ${input.error},
+              next_attempt_at = ${iso(retryAt)}
+          WHERE id = ${fenced.parsed.queueId}
+        `
+          yield* releaseDefinitionHold(fenced.owner)
+          yield* sessionEvents.appendEventInTransaction({
+            type: "automation_progress",
+            task_id: fenced.queue.task_id,
+            status: "retrying"
+          })
+        })
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          cause instanceof AutomationStoreError || cause instanceof JobLeaseLostError
+            ? cause
+            : storeError("fail", "storage", "Could not retry Automation job", undefined, cause)
+        )
+      )
+  })
+
+  const releaseEffect = Effect.fn("SqliteAutomationStore.release")(function* (
+    input: JobReleaseInput
+  ) {
+    yield* writer
+      .transact(
+        Effect.gen(function* () {
+          const fenced = yield* loadFenced(input, "release", input.releasedAt)
+          yield* sql`
+        UPDATE automation_event_queue
+        SET claimed_at = NULL, hold_started_at = NULL, lease_expires_at = NULL
+        WHERE id = ${fenced.parsed.queueId}
+      `
+          yield* releaseDefinitionHold(fenced.owner)
+        })
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          cause instanceof AutomationStoreError || cause instanceof JobLeaseLostError
+            ? cause
+            : storeError("release", "storage", "Could not release Automation job", undefined, cause)
+        )
+      )
+  })
+
+  return { completeEffect, failEffect, releaseEffect }
 }

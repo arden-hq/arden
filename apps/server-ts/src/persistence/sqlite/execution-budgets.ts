@@ -1,7 +1,7 @@
 import { DateTime, Effect } from "effect"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import { WorkStoreError } from "../work/store.js"
-import { runCancellationRequested } from "./run-cancellation.js"
+import { runCancellationRequested } from "./run-cause.js"
 import { modelTurnRunStatusList } from "./status-sets.js"
 import type { Row } from "effect/unstable/sql/SqlConnection"
 

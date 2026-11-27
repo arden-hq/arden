@@ -1,11 +1,5 @@
 import { AUTOMATION_CONTEXT_MODE } from "@arden-hq/protocol/automations"
-import type { ModelContextBudget } from "../models/store.js"
-import type {
-  ModelAssignment,
-  ModelResetScope,
-  ModelRole,
-  ModelSettingsPatch
-} from "@arden-hq/protocol/models"
+import type { ModelResetScope, ModelRole, ModelSettingsPatch } from "@arden-hq/protocol/models"
 import { CONTEXT_LIMIT } from "@arden-hq/protocol/chat"
 import { Effect, Result, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
@@ -186,7 +180,7 @@ export const readModelSelection = Effect.fn("SqliteModelStore.readSelection")(fu
   sql: SqlClient.SqlClient,
   runtime: ModelSettingsRuntime,
   sessionId: string
-): Effect.fn.Return<ModelAssignment, ModelStoreError> {
+) {
   const override = yield* loadSessionModel(sql, sessionId, "selection")
   if (!runtime.available) return { modelId: null, reasoningEffort: null }
   return yield* lift(
@@ -257,9 +251,7 @@ export const makeModelStore = ({
       )
       .pipe(Effect.mapError(preserve("patch", "Could not complete model settings update")))
   })
-  const selection = Effect.fn("SqliteModelStore.selection")(function* (
-    value: string
-  ): Effect.fn.Return<ModelAssignment, ModelStoreError> {
+  const selection = Effect.fn("SqliteModelStore.selection")(function* (value: string) {
     const sessionId = yield* Schema.decodeUnknownEffect(Id)(value).pipe(
       Effect.mapError((cause) =>
         error("selection", "invalid", "Session id must not be empty", undefined, cause)
@@ -330,7 +322,7 @@ export const makeModelStore = ({
     readonly modelId: string | null
     readonly inputTokens: number
     readonly messageCount: number
-  }): Effect.fn.Return<ModelContextBudget, ModelStoreError> {
+  }) {
     const valid = yield* Schema.decodeUnknownEffect(BudgetInput)(input, {
       onExcessProperty: "error"
     }).pipe(

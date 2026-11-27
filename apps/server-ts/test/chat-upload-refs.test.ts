@@ -8,7 +8,7 @@ import { expect, it } from "vitest"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
 import { ManagedOutputLifecycleStore } from "../src/persistence/managed-output/lifecycle-store.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
-import { CHAT_UPLOAD_MESSAGES_BACKFILL } from "../src/persistence/sqlite/chat-upload-messages.js"
+import { CHAT_UPLOAD_MESSAGES_BACKFILL } from "../src/persistence/sqlite/chat-transcript.js"
 import { PersistenceWriteQueue } from "../src/persistence/write-queue.js"
 import { recoveredSqlitePersistenceLayer } from "../src/runtime/persistence-layer.js"
 

@@ -19,18 +19,18 @@ import { SessionStoreError } from "../sessions/store.js"
 import type { StoredMessageEnvelope } from "../transcript/model.js"
 import type { PersistenceDeps } from "./deps.js"
 import { appendMessagesInTransaction } from "./chat-transcript.js"
-import { threadTaken } from "./connection-item-evidence.js"
-import { jobMayPublish } from "./automation-lease.js"
-import { recordAutomationPosted } from "./entity-events.js"
-import { mainSpaceId } from "./main-space.js"
-import { messageQuote } from "./message-quote.js"
+import { threadTaken } from "./permissions.js"
+import { jobMayPublish } from "./automation-enqueue.js"
+import { recordAutomationPosted } from "./notices.js"
+import { mainSpaceId } from "./space-row.js"
+import { messageQuote } from "./turns.js"
 import { chatHasActiveWork } from "./session-archive.js"
-import { eventThreadLiveSql } from "./event-thread-live.js"
+import { eventThreadLiveSql } from "./events.js"
 import { decodeJson } from "./json.js"
-import { liftChat } from "./session-unread.js"
-import { ensureSpaceConversationInTransaction } from "./space-conversation.js"
+import { liftChat } from "./session-rows.js"
+import { ensureSpaceConversationInTransaction } from "./space-jobs.js"
 import { makeWorkCaptureSql } from "./work-capture.js"
-import { makeWorkEvents } from "./work-events.js"
+import { makeWorkEvents } from "./task-next-move.js"
 
 interface ThreadHit {
   readonly session_id: string
@@ -172,9 +172,7 @@ export const makePostStore = ({
     }
   })
 
-  const post = Effect.fn("PostStore.post")(function* (
-    input: PostInput
-  ): Effect.fn.Return<PostedMessage, PostStoreError> {
+  const post = Effect.fn("PostStore.post")(function* (input: PostInput) {
     const deliveryId = postDeliveryId(input.attemptId)
     const messageId = postMessageId(deliveryId)
     return yield* writer

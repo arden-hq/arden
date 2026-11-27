@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
-import { readTaskDirection } from "../src/persistence/sqlite/task-direction.js"
+import { readTaskDirection } from "../src/persistence/sqlite/task-next-move.js"
 import { DeferredToolCalls } from "../src/persistence/tools/deferred.js"
 import { ToolExecutionStore, type ToolExecutionIdentity } from "../src/persistence/tools/store.js"
 import {

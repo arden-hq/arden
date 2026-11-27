@@ -1,9 +1,197 @@
-import { Effect } from "effect"
-import type { SqlClient, Statement } from "effect/unstable/sql"
-import { causedChainDepth } from "../automations/chain-depth.js"
-import type { RunCause } from "../runs/queries.js"
-import { SessionLifecycleEventError } from "../sessions/events.js"
+import type { Row } from "effect/unstable/sql/SqlConnection"
+import type {
+  SqlError as DetachedWorkflowCallsSqlError,
+  SqlClient,
+  Statement
+} from "effect/unstable/sql"
 import type { SqlError } from "effect/unstable/sql/SqlError"
+import { Effect } from "effect"
+import { isActiveRunStatus } from "@arden-hq/protocol/runs"
+
+import type { RunCause } from "../runs/queries.js"
+import { DETACHED_WORKFLOW_OWNER_TOOLS, NESTING, type NestingKind } from "../tools/tool-roles.js"
+import { RUN_EXECUTION_MODE } from "../../execution/policy.js"
+import { SessionLifecycleEventError, type SessionLifecycleEvents } from "../sessions/events.js"
+import { activeRunStatusList, openPendingApprovalSql, TOOL_STATUS } from "./status-sets.js"
+import { causedChainDepth } from "../automations/chain-depth.js"
+import { closeQuestionInTransaction } from "./question-settle.js"
+import { preserveToolError, toolError, type ToolOperation } from "./tool-rows.js"
+import { runDescendants } from "./tree-walk.js"
+
+const storedScripts = (
+  sql: SqlClient.SqlClient,
+  runId: string,
+  toolCallIds: ReadonlyArray<string>
+) =>
+  sql<{ readonly tool_call_id: string; readonly script_tool_call_id: string }>`
+    SELECT tool_call_id, script_tool_call_id FROM tool_calls
+    WHERE run_id = ${runId} AND tool_call_id IN ${sql.in(toolCallIds)}
+      AND script_tool_call_id IS NOT NULL`
+
+export const requireLiveWorkflowOwner = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  identity: { readonly runId: string; readonly toolCallId: string },
+  operation: ToolOperation,
+  planned?: { readonly script: string | undefined }
+) {
+  const owner =
+    planned === undefined
+      ? (yield* storedScripts(sql, identity.runId, [identity.toolCallId]).pipe(
+          Effect.mapError(preserveToolError(operation, identity))
+        ))[0]?.script_tool_call_id
+      : planned.script
+  if (owner === undefined) return
+  const rows = yield* sql<{ readonly status: string }>`
+    SELECT status FROM code_mode_scripts
+    WHERE origin_run_id = ${identity.runId} AND origin_tool_call_id = ${owner}
+  `.pipe(Effect.mapError(preserveToolError(operation, identity)))
+  if (rows[0] !== undefined && rows[0].status !== TOOL_STATUS.running)
+    return yield* toolError(operation, "conflict", "The owning script has stopped", identity)
+})
+
+export const detachedOwnedCalls = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  runId: string,
+  owners: ReadonlyMap<string, string>
+): Effect.fn.Return<ReadonlySet<string>, DetachedWorkflowCallsSqlError.SqlError> {
+  if (owners.size === 0) return new Set()
+  const rows = yield* sql<{ readonly tool_call_id: string }>`
+    SELECT tool_call_id FROM tool_calls
+    WHERE run_id = ${runId}
+      AND tool_call_id IN ${sql.in([...new Set(owners.values())])}
+      AND tool_name IN ${sql.in(DETACHED_WORKFLOW_OWNER_TOOLS)}
+      AND ((status = 'completed' AND NOT EXISTS (
+        SELECT 1 FROM code_mode_scripts AS script
+        WHERE script.origin_run_id = tool_calls.run_id
+          AND script.origin_tool_call_id = tool_calls.tool_call_id
+      )) OR EXISTS (
+        SELECT 1 FROM code_mode_scripts AS script
+        WHERE script.origin_run_id = tool_calls.run_id
+          AND script.origin_tool_call_id = tool_calls.tool_call_id
+          AND script.status = 'running'
+      ))
+  `
+  const completed = new Set(rows.map((row) => row.tool_call_id))
+  return new Set([...owners].flatMap(([id, owner]) => (completed.has(owner) ? [id] : [])))
+})
+
+export const detachedWorkflowCalls = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  runId: string,
+  toolCallIds: ReadonlyArray<string>
+): Effect.fn.Return<ReadonlySet<string>, DetachedWorkflowCallsSqlError.SqlError> {
+  if (toolCallIds.length === 0) return new Set()
+  const rows = yield* storedScripts(sql, runId, toolCallIds)
+  return yield* detachedOwnedCalls(
+    sql,
+    runId,
+    new Map(rows.map((row) => [row.tool_call_id, row.script_tool_call_id]))
+  )
+})
+
+export const descendantCalls = (
+  sql: SqlClient.SqlClient,
+  runId: string | Statement.Fragment,
+  ancestor: string | Statement.Fragment,
+  firstNesting?: NestingKind
+): Statement.Fragment => sql`(
+  WITH RECURSIVE descendant(tool_call_id) AS (
+    SELECT tool_call_id FROM tool_calls
+    WHERE run_id = ${runId} AND parent_tool_call_id = ${ancestor}
+      ${firstNesting === undefined ? sql`` : sql`AND nesting = ${firstNesting}`}
+    UNION
+    SELECT child.tool_call_id FROM tool_calls AS child
+    JOIN descendant ON child.parent_tool_call_id = descendant.tool_call_id
+    WHERE child.run_id = ${runId}
+  )
+  SELECT tool_call_id FROM descendant)`
+
+export const descendantCallsOfColumns = (runId: string, ancestor: string): string => `(
+  WITH RECURSIVE descendant(tool_call_id) AS (
+    SELECT tool_call_id FROM tool_calls WHERE run_id = ${runId} AND parent_tool_call_id = ${ancestor}
+    UNION
+    SELECT child.tool_call_id FROM tool_calls AS child
+    JOIN descendant ON child.parent_tool_call_id = descendant.tool_call_id
+    WHERE child.run_id = ${runId}
+  )
+  SELECT tool_call_id FROM descendant)`
+
+const IDLE_GAP = "50 millis"
+const BUSY_GAP = "1 second"
+
+export const runIsActive = (reader: SqlClient.SqlClient): Effect.Effect<boolean, SqlError, never> =>
+  reader<{ readonly active: number }>`
+    SELECT 1 AS active FROM chat_runs WHERE status IN ${activeRunStatusList} LIMIT 1`.pipe(
+    Effect.map((rows) => rows.length > 0)
+  )
+
+export const pauseBetweenBatches = (active: boolean): Effect.Effect<void, never, never> =>
+  Effect.sleep(active ? BUSY_GAP : IDLE_GAP)
+
+const CANCELLED_APPROVAL_RESOLUTION = '{"approved":false,"feedback":null}'
+
+export const hasOpenRunAsks = Effect.fn("RunAsks.hasOpen")(function* (
+  sql: SqlClient.SqlClient,
+  runId: string
+) {
+  const rows = yield* sql`SELECT 1 FROM run_questions
+    WHERE run_id = ${runId} AND resolution IS NULL AND closed_at IS NULL
+    UNION ALL
+    SELECT 1 FROM pending_approvals
+    WHERE run_id = ${runId} AND ${openPendingApprovalSql()}
+    LIMIT 1`
+  return rows.length > 0
+})
+
+export const closeRunAsks = Effect.fn("RunAsks.close")(function* (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly runs: Statement.Fragment
+  readonly now: string
+}) {
+  const { sql, runs, now } = options
+  const open = yield* sql<{ readonly question_id: string }>`SELECT question_id FROM run_questions
+    WHERE run_id IN (${runs}) AND resolution IS NULL AND closed_at IS NULL`
+  for (const question of open)
+    yield* closeQuestionInTransaction({
+      sql,
+      questionId: question.question_id,
+      timer: "cancelled",
+      now
+    })
+  yield* sql`UPDATE pending_approvals SET status = 'rejected',
+      resolved_at = COALESCE(resolved_at, ${now}),
+      resolution_json = COALESCE(resolution_json, ${CANCELLED_APPROVAL_RESOLUTION})
+    WHERE run_id IN (${runs}) AND ${openPendingApprovalSql()}`
+})
+
+export const scriptOwnsRun = Effect.fn("RunOwner.scriptOwnsRun")(function* (
+  sql: SqlClient.SqlClient,
+  runId: string
+) {
+  const rows = yield* sql<{ readonly present: number }>`
+    SELECT 1 AS present
+    FROM chat_runs AS run
+    JOIN sessions AS child ON child.session_id = run.session_id
+    JOIN code_mode_scripts AS script ON script.origin_run_id = child.parent_run_id
+    JOIN tool_calls AS spawn ON spawn.run_id = child.parent_run_id
+      AND spawn.tool_call_id = child.parent_tool_call_id
+      AND spawn.parent_tool_call_id = script.origin_tool_call_id
+      AND spawn.nesting = ${NESTING.workflow}
+    JOIN script_agent_calls AS agent ON agent.run_id = spawn.run_id
+      AND agent.tool_call_id = spawn.tool_call_id
+    WHERE run.run_id = ${runId}
+      AND run.client_id = 'spawn:' || child.parent_run_id || ':' || child.parent_tool_call_id
+    LIMIT 1
+  `
+  return rows.length > 0
+})
+
+export const runAuthorityChatSql = (
+  sql: SqlClient.SqlClient,
+  metadata: Statement.Fragment,
+  sessionId: Statement.Fragment
+): Statement.Fragment =>
+  sql`COALESCE(json_extract(${metadata}, '$.run_policy.authority_session_id'), ${sessionId})`
 
 const delegationRoot = (run: string): string =>
   `FROM chat_runs AS root
@@ -33,10 +221,7 @@ export const causingWakeDepth = (
         ${delegationRoot(run)}), 0)
     )`)
 
-const attemptWakeDepth = (
-  sql: SqlClient.SqlClient,
-  attempt: string
-): ReturnType<SqlClient.SqlClient["literal"]> =>
+const attemptWakeDepth = (sql: SqlClient.SqlClient, attempt: string) =>
   sql.literal(`COALESCE(json_extract(${attempt}.origin, '$.chain_depth'), 0)`)
 
 export const taskWakeDepth = (
@@ -97,5 +282,66 @@ export const readRunCause = Effect.fn("SessionLifecycleEvents.readRunCause")(fun
   return {
     produced_by: producedBy,
     chain_depth: causedChainDepth(producedBy, cause.wakeDepth)
+  }
+})
+
+export const appendRunsFencedInTransaction = Effect.fn("SessionLifecycleEvents.appendRunsFenced")(
+  function* (
+    sql: SqlClient.SqlClient,
+    sessionEvents: SessionLifecycleEvents["Service"],
+    runs: ReadonlyArray<{ readonly run_id: string; readonly session_id: string }>
+  ) {
+    for (const run of runs) {
+      yield* sessionEvents.appendEventInTransaction({
+        type: "run_fenced",
+        run_id: run.run_id,
+        session_id: run.session_id,
+        ...(yield* readRunCause(sql, run.run_id))
+      })
+    }
+  }
+)
+
+export const runCancellationRequested = (
+  sql: SqlClient.SqlClient,
+  metadata: Statement.Fragment
+): Statement.Statement<Row> => sql`json_extract(${metadata}, '$.cancelled_by_run_id') IS NOT NULL`
+
+export const fenceRunCancellation = Effect.fn("RunCancellation.fence")(function* (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly sessionEvents: SessionLifecycleEvents["Service"]
+  readonly runId: string
+  readonly now: string
+}) {
+  const { sql, runId, now } = options
+  const roots = yield* sql<{
+    readonly mode: string | null
+  }>`SELECT json_extract(metadata_json, '$.run_policy.execution.mode') AS mode
+    FROM chat_runs WHERE run_id = ${runId}`
+  const cascade = roots[0]?.mode === RUN_EXECUTION_MODE.worker
+  const tree = sql`WITH RECURSIVE ${runDescendants(sql, {
+    name: "cancelled_branch",
+    from: sql`SELECT ${runId} AS run_id`,
+    where: sql`${cascade ? 1 : 0} = 1`
+  })}`
+  const affected = yield* sql<{
+    readonly run_id: string
+    readonly session_id: string
+    readonly status: string
+  }>`
+    ${tree}
+    UPDATE chat_runs SET metadata_json = json_set(metadata_json, '$.cancelled_by_run_id',
+      COALESCE(json_extract(metadata_json, '$.cancelled_by_run_id'), ${runId}))
+    WHERE run_id = ${runId}
+      OR (${cascade ? 1 : 0} = 1 AND run_id IN (SELECT run_id FROM cancelled_branch))
+    RETURNING run_id, session_id, status`
+  yield* appendRunsFencedInTransaction(sql, options.sessionEvents, affected)
+  yield* closeRunAsks({
+    sql,
+    runs: sql`${tree} SELECT run_id FROM cancelled_branch`,
+    now
+  })
+  return {
+    activeRunIds: affected.filter((run) => isActiveRunStatus(run.status)).map((run) => run.run_id)
   }
 })

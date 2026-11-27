@@ -1,44 +1,154 @@
-import { RUN_QUESTION_ANSWER, RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs"
-import { FOCUS_CHOICE_DECISION } from "@arden-hq/protocol/sessions/focus-choices"
-import { STORE_REASON } from "../errors.js"
-import {
-  StoredResolveInputSchema,
-  StoredRunQuestionContentSchema,
-  type StoredResolveInput,
-  type StoredRunQuestion,
-  type StoredRunQuestionContent,
-  type StoredRunQuestionList
-} from "../runs/stored-question.js"
+import type { SqlClient } from "effect/unstable/sql"
 import { DateTime, Effect, Schema } from "effect"
+import {
+  FOCUS_CHOICE_DECISION,
+  type FocusChoiceTarget,
+  focusOpenLabel
+} from "@arden-hq/protocol/sessions/focus-choices"
+import {
+  answerWords,
+  QUESTION_TEXT,
+  RUN_QUESTION_ANSWER,
+  RUN_QUESTION_STATUS,
+  type RunQuestionListOptions
+} from "@arden-hq/protocol/runs"
+import { sha256Hex } from "@arden-hq/std/hash"
+
+import type { ContractProposalRecord } from "../work/contract.js"
+import type { PermissionOfferRecord } from "../permissions/offer.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
-import { WorkStore, WorkStoreError, type FocusQuestionTargetInput } from "../work/store.js"
-import { makeRunQuestionReader } from "./run-question-read.js"
-import { workError } from "./work-records.js"
-import { assertRunTaskAuthority } from "./run-task-authority.js"
-import { holdQuestionTask } from "./work-holds.js"
-import { readOpenTaskQuestionIds } from "./question-events.js"
-import { journalAskChange } from "./ask-changes.js"
-import { makeEnsureSpaceConversation } from "./space-conversation.js"
-import { matchesRecordedFocusTarget, recordFocusChoiceInTransaction } from "./focus-choices.js"
-import { offerAnswerMisfit, recordPermissionOfferInTransaction } from "./permission-offers.js"
+import type { Writer } from "./deps.js"
+import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
+import { STORE_REASON } from "../errors.js"
+import { answerQuestionInTransaction, closeQuestionInTransaction } from "./question-settle.js"
+import { assertRunTaskAuthority } from "./run-authority.js"
 import {
   contractAnswerMisfit,
   isContractProposal,
   recordContractProposalInTransaction
 } from "./task-contract.js"
-import { answerQuestionInTransaction, closeQuestionInTransaction } from "./question-settle.js"
-import type { Writer } from "./deps.js"
+import { decodeJson } from "./json.js"
+import {
+  journalAskChange,
+  makeRunQuestionReader,
+  readOpenTaskQuestionIds
+} from "./run-question-read.js"
+import { makeEnsureSpaceConversation, makeSpaceJobSql } from "./space-jobs.js"
+import { matchesRecordedFocusTarget, recordFocusChoiceInTransaction } from "./focus-choices.js"
+import { offerAnswerMisfit, recordPermissionOfferInTransaction } from "./permission-rules.js"
 import { runMayActSql } from "./run-liveness.js"
 import { stoppedRunSql } from "./status-sets.js"
-import { decodeJson } from "./json.js"
-import { answerMisfit, questionAnswerBody } from "./question-answer.js"
-import { focusOpenLabel, type FocusChoiceTarget } from "@arden-hq/protocol/sessions/focus-choices"
-import type { RunQuestionListOptions } from "@arden-hq/protocol/runs"
-import { sha256Hex } from "@arden-hq/std/hash"
-import type { PermissionOfferRecord } from "../permissions/offer.js"
-import type { ContractProposalRecord } from "../work/contract.js"
-import { enqueueRunDelivery } from "./work-delivery-routing.js"
-import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
+import {
+  storedAnswerSaid,
+  type StoredResolveAnswer,
+  type StoredResolveInput,
+  StoredResolveInputSchema,
+  type StoredRunQuestion,
+  type StoredRunQuestionContent,
+  StoredRunQuestionContentSchema,
+  type StoredRunQuestionList
+} from "../runs/stored-question.js"
+import { taskOpenSql } from "./task-status-sql.js"
+import { type AddedTaskHistory, blockTaskOnYou, journalTaskHistory } from "./task-next-move.js"
+import { type FocusQuestionTargetInput, WorkStore, WorkStoreError } from "../work/store.js"
+import { enqueueRunDelivery, workError } from "./work-records.js"
+
+const holdQuestionTask = Effect.fn("WorkQuestions.holdTask")(function* (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly sessionEvents: SessionLifecycleEvents["Service"]
+  readonly question: StoredRunQuestion
+  readonly now: string
+}) {
+  const { sql, question, now } = options
+  const binding = question.context.task
+  if (!binding) return yield* workError("invalid", "Only a Task question can be kept on hold")
+  const rows = yield* sql<{
+    readonly space_id: string | null
+    readonly generation: number
+    readonly updated_at: string
+  }>`
+    SELECT task.space_id, task.generation, task.updated_at FROM space_tasks AS task
+    LEFT JOIN spaces AS space ON space.space_id = task.space_id
+    WHERE task.item_id = ${binding.item_id} AND task.generation = ${binding.generation}
+      AND ${taskOpenSql("task")}
+      AND (task.space_id IS NULL OR space.archived_at IS NULL)`
+  const task = rows[0]
+  if (!task)
+    return yield* workError(
+      "conflict",
+      "This question no longer belongs to the current Task attempt"
+    )
+  const previous = yield* Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString)(task.updated_at)
+  const at =
+    now > task.updated_at ? now : DateTime.formatIso(DateTime.add(previous, { milliseconds: 1 }))
+  yield* blockTaskOnYou(sql, { where: sql`item_id = ${binding.item_id}`, at, fence: true })
+  yield* sql`INSERT INTO space_task_holds (item_id, question_id, task_generation, acknowledged_at)
+    VALUES (${binding.item_id}, ${question.question_id}, ${task.generation + 1}, ${now})
+    ON CONFLICT(item_id) DO UPDATE SET question_id = excluded.question_id,
+      task_generation = excluded.task_generation, acknowledged_at = excluded.acknowledged_at`
+  yield* makeSpaceJobSql(sql, options.sessionEvents).stopTask(binding.item_id)
+  yield* sql`UPDATE automation_deliveries SET status = 'discarded',
+    payload = json_set(payload, '$.withdrawal', json_object('at', ${now}, 'reason', 'task_changed'))
+    WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'answer'
+      AND json_extract(payload, '$.context.task.item_id') = ${binding.item_id}`
+  yield* journalTaskHistory(
+    sql,
+    options.sessionEvents,
+    yield* sql<AddedTaskHistory>`INSERT INTO space_task_events (space_id, item_id, run_ref, event_type, summary, created_at)
+      VALUES (${task.space_id}, ${binding.item_id}, ${question.run_id}, 'on_hold',
+        'Kept on hold. No automatic recheck.', ${at})
+      RETURNING event_id, item_id, run_ref`
+  )
+  return { spaceId: task.space_id, itemId: binding.item_id }
+})
+
+type Answer = StoredResolveAnswer
+type Asked = Pick<StoredRunQuestion, "question_id" | "content">
+
+const answerMisfit = (content: Asked["content"], answer: Answer) => {
+  const offered = (id: string) => content.choices.some((choice) => choice.id === id)
+  switch (answer.kind) {
+    case RUN_QUESTION_ANSWER.choice:
+      return offered(answer.choice_id) ? undefined : "That choice does not belong to this question"
+    case RUN_QUESTION_ANSWER.choices:
+      if (content.multiple !== true) return "This question takes one choice"
+      return answer.choice_ids.every(offered)
+        ? undefined
+        : "That choice does not belong to this question"
+    case RUN_QUESTION_ANSWER.text:
+    case RUN_QUESTION_ANSWER.hold:
+    case RUN_QUESTION_ANSWER.wait:
+    case RUN_QUESTION_ANSWER.dismiss:
+      return undefined
+  }
+}
+
+const questionAnswerBody = (question: Asked, answer: Answer) => {
+  if (answer.kind === RUN_QUESTION_ANSWER.dismiss)
+    return `<question_answer>${JSON.stringify({
+      question_id: question.question_id,
+      prompt: question.content.prompt,
+      skipped: true,
+      instruction:
+        "The user skipped this question. Continue without this answer within your existing authority. Do not ask it again or treat skipping as consent or permission."
+    })}</question_answer>`
+  if (answer.kind === RUN_QUESTION_ANSWER.wait) return undefined
+  const said = storedAnswerSaid(question.content.choices, answer)
+  if (said === undefined) return undefined
+  const several =
+    question.content.multiple === true || answer.kind === RUN_QUESTION_ANSWER.choices
+      ? { chosen: said.chosen }
+      : {}
+  const typed = said.typed.kind === QUESTION_TEXT.given ? { own_answer: said.typed.text } : {}
+  return `<question_answer>${JSON.stringify({
+    question_id: question.question_id,
+    prompt: question.content.prompt,
+    answer: answerWords(said),
+    ...several,
+    ...typed,
+    instruction: "Continue from this answer within your existing authority."
+  })}</question_answer>`
+}
 
 const focusChoices = [
   { id: "continue_here", label: "Continue here" },
@@ -52,11 +162,7 @@ const namedFocusChoices = (target: FocusChoiceTarget) =>
       : choice
   )
 
-const sameAsked = (
-  recorded: string,
-  asked: StoredRunQuestionContent,
-  focus: boolean
-): Effect.Effect<boolean, WorkStoreError> =>
+const sameAsked = (recorded: string, asked: StoredRunQuestionContent, focus: boolean) =>
   !focus
     ? Effect.succeed(recorded === JSON.stringify(asked))
     : decodeJson(StoredRunQuestionContentSchema, recorded).pipe(
@@ -104,7 +210,7 @@ export const makeWorkQuestionSql = (options: {
 
   const ensureQuestionDestination = Effect.fn("StoredRunQuestion.ensureDestination")(function* (
     runId: string
-  ): Effect.fn.Return<void, WorkStoreError> {
+  ) {
     const rows = yield* sql<{ readonly space_id: string | null }>`
       SELECT CASE json_extract(run.metadata_json, '$.run_context.origin.kind')
         WHEN 'task' THEN (

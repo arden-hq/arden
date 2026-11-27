@@ -1,47 +1,119 @@
-import { JOB_SUBJECT_KIND } from "../space-job-id.js"
-import { Effect, Option, Schema } from "effect"
-import { ApprovalModeSchema } from "@arden-hq/protocol/effect/permissions"
+import type { Row } from "effect/unstable/sql/SqlConnection"
+import type { SqlClient, SqlError, Statement } from "effect/unstable/sql"
 import {
   APPROVAL_MODE,
+  type ApprovalMode,
   AUTOMATION_APPROVAL,
   DEFAULT_APPROVAL_MODE,
   isApprovalMode,
-  narrowerApprovalMode,
-  type ApprovalMode
+  narrowerApprovalMode
 } from "@arden-hq/protocol/permissions"
-import type { SqlClient, Statement } from "effect/unstable/sql"
-import {
-  RunCapabilitySchema,
-  RunPolicySchema,
-  narrowCapabilities,
-  meetCapabilities,
-  runApprovalMode,
-  RUN_CAPABILITY,
-  RUN_EXECUTION_MODE,
-  runAuthorityChat,
-  SessionResourceReachSchema,
-  type SessionResourceReach,
-  type RunCapability,
-  type RunPolicy
-} from "../../execution/policy.js"
-import { ACTOR, RunAuthoritySchema } from "../../execution/authority.js"
+import { ApprovalModeSchema } from "@arden-hq/protocol/effect/permissions"
+import { Effect, Option, Schema } from "effect"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { TaskInferencePolicySchema } from "@arden-hq/protocol/effect/spaces"
+
+import { ACTOR, RunAuthoritySchema } from "../../execution/authority.js"
+import { JOB_SUBJECT_KIND } from "../space-job-id.js"
 import { WorkStoreError } from "../work/store.js"
-import { decodeJson } from "./json.js"
-import { runAuthorityChatSql } from "./run-authority-chat.js"
 import {
   createExecutionBudget,
   readBudgetRemaining,
   readExecutionBudget
 } from "./execution-budgets.js"
-import { readCopySource } from "./automation-copy.js"
-import { taskOpenSql } from "./task-status-sql.js"
-import { defaultModeSql } from "./default-approval-mode.js"
-import { ownerIsOn, ownerPolicy, readWorkOwner } from "./automation-rows.js"
+import { decodeJson, type JsonColumnError } from "./json.js"
+import { defaultModeSql } from "./permission-rules.js"
 import { isUserAutomationPurpose } from "../job-classification.js"
-import type { Row } from "effect/unstable/sql/SqlConnection"
-import { intersectGoogleAccounts, intersectResourceSessions } from "./run-policy-intersect.js"
+import {
+  meetCapabilities,
+  narrowCapabilities,
+  RUN_CAPABILITY,
+  RUN_EXECUTION_MODE,
+  runApprovalMode,
+  runAuthorityChat,
+  type RunCapability,
+  RunCapabilitySchema,
+  type RunPolicy,
+  RunPolicySchema,
+  type SessionResourceReach,
+  SessionResourceReachSchema
+} from "../../execution/policy.js"
+import { ownerIsOn, ownerPolicy, readWorkOwner } from "./automation-rows.js"
+import { runAuthorityChatSql } from "./run-cause.js"
+import { taskOpenSql } from "./task-status-sql.js"
+import { userAutomationSql } from "./authority-sql.js"
+
+const intersectGoogleAccounts = (
+  left: RunPolicy["google_accounts"],
+  right: RunPolicy["google_accounts"]
+) => {
+  if (left === null) return right
+  if (right === null) return left
+  return left.filter((grant) =>
+    right.some(
+      (allowed) => allowed.account_id === grant.account_id && allowed.service === grant.service
+    )
+  )
+}
+
+const intersectResourceSessions = (
+  current: ReadonlyArray<SessionResourceReach>,
+  previous: ReadonlyArray<SessionResourceReach>
+) =>
+  current.flatMap((resource) => {
+    const held = previous.find(
+      (candidate) =>
+        candidate.session_id === resource.session_id &&
+        candidate.generation === resource.generation &&
+        candidate.authority_session_id === resource.authority_session_id &&
+        candidate.authority_generation === resource.authority_generation
+    )
+    return held === undefined
+      ? []
+      : [
+          {
+            ...resource,
+            capabilities: meetCapabilities(resource.capabilities, held.capabilities)
+          }
+        ]
+  })
+
+interface CopySource {
+  readonly sessionId: string
+  readonly automationId: string
+  readonly approvalMode: string | undefined
+}
+
+const copySourceRows = (sql: SqlClient.SqlClient, sessionId: Statement.Fragment) => sql`
+  SELECT source.session_id, copy.origin_automation_id AS automation_id,
+      json_extract(source.metadata, '$.approval_mode') AS approval_mode
+    FROM sessions AS copy
+    JOIN scheduled_tasks AS automation ON automation.task_id = copy.origin_automation_id
+    JOIN sessions AS source
+      ON source.session_id = COALESCE(
+        json_extract(copy.metadata, '$.fork_origin.sourceSessionId'),
+        json_extract(copy.metadata, '$.fork_of.source_session_id'))
+    WHERE copy.session_id = ${sessionId} AND copy.session_type = 'chat'
+      AND copy.parent_session_id IS NOT NULL AND ${userAutomationSql("automation")}`
+
+const readCopySource = Effect.fn("AutomationCopy.source")(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string
+) {
+  const rows = yield* sql<{
+    readonly session_id: string
+    readonly automation_id: string
+    readonly approval_mode: string | null
+  }>`${copySourceRows(sql, sql`${sessionId}`)}`
+  const row = rows[0]
+  return row === undefined
+    ? undefined
+    : ({
+        sessionId: row.session_id,
+        automationId: row.automation_id,
+        approvalMode: row.approval_mode ?? undefined
+      } satisfies CopySource)
+})
 
 export const workerScopes = {
   code: RUN_CAPABILITY.agentCode,
@@ -216,7 +288,7 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
     readonly sharesRunId?: string | undefined
     readonly workerScope?: WorkerScope
   }
-): Effect.fn.Return<RunPolicy, WorkStoreError> {
+): Effect.fn.Return<RunPolicy, WorkStoreError | SqlError.SqlError | JsonColumnError> {
   return yield* Effect.gen(function* () {
     if (options.parentRunId !== undefined) {
       const rows = yield* sql<{ readonly policy: string | null; readonly revoked: number }>`
@@ -274,9 +346,9 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
     let capability: RunCapability = options.workerScope ?? "all"
     let approvalMode = options.approvalMode
     let authoritySessionId = options.sessionId
-    let budgetTask: BudgetTask = { kind: BUDGET_TASK.homeChat, sessionId: options.sessionId }
+    let budgetTask: BudgetTask = { kind: "home_chat", sessionId: options.sessionId }
     if (options.automationId !== undefined) {
-      budgetTask = { kind: BUDGET_TASK.none }
+      budgetTask = { kind: "none" }
       const owner = yield* readWorkOwner(sql, options.automationId)
       const around = yield* sql<{
         readonly default_mode: string
@@ -321,8 +393,7 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
         if (job.approval.kind === AUTOMATION_APPROVAL.space) approvalMode = inSpaceMode("allow")
         else approvalMode = job.approval.autoApprove ? "allow" : "ask"
       }
-      if (owner.kind === JOB_SUBJECT_KIND.task)
-        budgetTask = { kind: BUDGET_TASK.task, itemId: owner.itemId }
+      if (owner.kind === JOB_SUBJECT_KIND.task) budgetTask = { kind: "task", itemId: owner.itemId }
     } else {
       const copy = yield* readCopySource(sql, options.sessionId)
       if (copy !== undefined) {
@@ -416,8 +487,7 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
           FROM chat_runs AS run LEFT JOIN execution_budgets AS budget
             ON budget.budget_id = json_extract(run.metadata_json, '$.run_policy.budget_id')
           WHERE run.run_id = ${options.sharesRunId}`)[0]
-    if (options.taskItemId !== undefined)
-      budgetTask = { kind: BUDGET_TASK.task, itemId: options.taskItemId }
+    if (options.taskItemId !== undefined) budgetTask = { kind: "task", itemId: options.taskItemId }
     const budgetId = yield* runBudget(sql, {
       runId: options.runId,
       ...(options.automationTokenLimit === undefined
@@ -462,12 +532,10 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(function* (
   )
 })
 
-const BUDGET_TASK = { task: "task", homeChat: "home_chat", none: "none" } as const
-
 type BudgetTask =
-  | { readonly kind: typeof BUDGET_TASK.task; readonly itemId: string }
-  | { readonly kind: typeof BUDGET_TASK.homeChat; readonly sessionId: string }
-  | { readonly kind: typeof BUDGET_TASK.none }
+  | { readonly kind: "task"; readonly itemId: string }
+  | { readonly kind: "home_chat"; readonly sessionId: string }
+  | { readonly kind: "none" }
 
 const runBudget = Effect.fn("RunPolicy.budget")(function* (
   sql: SqlClient.SqlClient,
@@ -479,13 +547,13 @@ const runBudget = Effect.fn("RunPolicy.budget")(function* (
   }
 ) {
   const subject = options.budgetTask
-  if (subject.kind !== BUDGET_TASK.none) {
+  if (subject.kind !== "none") {
     const task = (yield* sql<{ readonly budget_id: string }>`
       SELECT budget.budget_id
       FROM space_tasks AS item JOIN execution_budgets AS budget ON budget.task_item_id = item.item_id
       WHERE ${taskOpenSql("item")} AND item.owner = 'worker'
         AND ${
-          subject.kind === BUDGET_TASK.task
+          subject.kind === "task"
             ? sql`item.item_id = ${subject.itemId}`
             : sql`item.home_session_id = ${subject.sessionId} AND item.runs_in = 'chat'
                 AND item.blocked = 0`

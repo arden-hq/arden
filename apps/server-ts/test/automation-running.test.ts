@@ -5,7 +5,7 @@ import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import { AutomationId } from "../src/persistence/automations/model.js"
 import { AutomationQueue } from "../src/persistence/automations/queue.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
-import { automationsOfChat } from "../src/persistence/sqlite/automation-removal.js"
+import { automationsOfChat } from "../src/persistence/sqlite/automation-authority.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { changes, newAutomation, everyTrigger } from "./fixtures/automation-input.js"
 

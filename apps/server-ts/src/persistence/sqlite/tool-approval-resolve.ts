@@ -1,50 +1,256 @@
-import { DateTime, Effect, Option } from "effect"
-import type { SqlClient } from "effect/unstable/sql"
-import { JsonObjectSchema } from "../json.js"
+import type { SqlError } from "effect/unstable/sql/SqlError"
+import { DateTime, Effect, Option, Result, Schema } from "effect"
+import { SqlClient } from "effect/unstable/sql"
+import { isTerminalRunStatus, type RuleSavedIn, RUN_STATUS } from "@arden-hq/protocol/runs"
+
+import type { PersistenceDeps } from "./deps.js"
+import type { RuleList } from "../permissions/rules.js"
+import type { SessionLifecycleEventError } from "../sessions/events.js"
+import type { UnitOfWork } from "../unit-of-work.js"
+import {
+  APPROVAL_STATUS,
+  type ApprovalRow,
+  type ChatRunRow,
+  decodePendingConnection,
+  decodeResult,
+  loadApprovalRow,
+  preserveToolError,
+  storedResultJson,
+  TOOL_APPROVAL_KIND,
+  type ToolCallRow,
+  toolError,
+  type UpdatedToolRow
+} from "./tool-rows.js"
+import { BROWSER_PERMISSION_TOOL } from "../tools/tool-roles.js"
+import { TOOL_STATUS } from "./status-sets.js"
+import { announceRunAskChange } from "./run-question-read.js"
+import { approvedEdits, saveCardRule } from "./tool-approvals.js"
+import { ardenStateRoot, resolveLocalDirectory } from "../../storage/local-paths.js"
+import { decodeJson, encodeJson } from "./json.js"
+import { detachedWorkflowCalls, requireLiveWorkflowOwner } from "./run-cause.js"
+import { noApprovalForRun } from "./permissions.js"
+import { readRunAuthority, RUN_AUTHORITY_STATE } from "./run-context.js"
+import { recordCommandResult } from "./relay.js"
+import { saveRuleInTransaction } from "./permission-rules.js"
+import { spaceFolderGrantOf } from "../permissions/space-folder-approval.js"
 import {
   confirmedToolOutcomeResult,
   rejectedToolResult,
-  ToolExecutionStore,
-  ToolExecutionStoreError,
   type ResolveToolApprovalInput,
-  type ResolveToolApprovalResult
+  type ResolveToolApprovalResult,
+  type ToolExecutionIdentity,
+  ToolExecutionStore,
+  ToolExecutionStoreError
 } from "../tools/store.js"
-import { spaceFolderGrantOf } from "../permissions/space-folder-approval.js"
-import { resolveLocalDirectory } from "../../storage/local-paths.js"
-import { decodeJson, encodeJson } from "./json.js"
-import type { RuleSavedIn } from "@arden-hq/protocol/runs"
-import type { PersistenceDeps } from "./deps.js"
-import {
-  APPROVAL_STATUS,
-  TOOL_APPROVAL_KIND,
-  type ToolCallRow,
-  type ChatRunRow,
-  type UpdatedToolRow,
-  toolError,
-  preserveToolError,
-  decodeResult,
-  decodePendingConnection,
-  loadApprovalRow
-} from "./tool-rows.js"
-import { storedResultJson } from "./tool-result-storage.js"
-import {
-  attachFolderToSpaceInTransaction,
-  type ApprovalFolderResolutions
-} from "./tool-approval-folders.js"
-import { isTerminalRunStatus, RUN_STATUS } from "@arden-hq/protocol/runs"
-import { TOOL_STATUS } from "./status-sets.js"
-import { BROWSER_PERMISSION_TOOL } from "../tools/tool-roles.js"
-import { announceRunAskChange } from "./ask-changes.js"
-import { recordCommandResult } from "./relay.js"
-import { noApprovalForRun } from "./approval-policy.js"
-import { detachedWorkflowCalls, requireLiveWorkflowOwner } from "./detached-workflow-calls.js"
-import { readRunAuthority, RUN_AUTHORITY_STATE } from "./run-context.js"
-import { decodeResolveInput, type ToolApprovalResolveInput } from "./tool-approval-input.js"
-import type { SqlError } from "effect/unstable/sql/SqlError"
-import type { SessionLifecycleEventError } from "../sessions/events.js"
-import type { UnitOfWork } from "../unit-of-work.js"
-import { ardenStateRoot } from "../../storage/local-paths.js"
-import { approvedEdits, saveCardRule } from "./tool-approval-rules.js"
+import { type JsonObject, JsonObjectSchema } from "../json.js"
+
+interface SpaceFolderRow {
+  readonly space_id: string
+}
+
+type ApprovalFolderResolutions = ReadonlyMap<string, Result.Result<string, unknown>>
+
+const requireApprovedFolder = Effect.fn("SqliteToolExecutionStore.requireApprovedFolder")(
+  function* (
+    folders: ApprovalFolderResolutions,
+    localFolder: string,
+    identity: Pick<ToolExecutionIdentity, "runId" | "toolCallId">
+  ) {
+    const resolution = folders.get(localFolder)
+    if (resolution === undefined) {
+      return yield* toolError(
+        "resolve",
+        "conflict",
+        "The approved Local folder changed after approval was requested",
+        identity
+      )
+    }
+    if (Result.isFailure(resolution)) {
+      return yield* toolError(
+        "resolve",
+        "conflict",
+        "The approved Local folder is no longer available",
+        identity,
+        resolution.failure
+      )
+    }
+    if (resolution.success !== localFolder) {
+      return yield* toolError(
+        "resolve",
+        "conflict",
+        "The approved Local folder now resolves somewhere else",
+        identity
+      )
+    }
+  }
+)
+
+const attachFolderToSpaceInTransaction = Effect.fn(
+  "SqliteToolExecutionStore.attachFolderToSpaceInTransaction"
+)(function* (
+  sql: SqlClient.SqlClient,
+  approval: ApprovalRow,
+  payload: JsonObject,
+  approvedFolders: ApprovalFolderResolutions,
+  identity: Pick<ToolExecutionIdentity, "runId" | "toolCallId">
+) {
+  const grant =
+    approval.kind === TOOL_APPROVAL_KIND.approval
+      ? spaceFolderGrantOf(approval.tool_name, payload["approval_data"])
+      : undefined
+  if (grant === undefined) {
+    return yield* toolError(
+      "resolve",
+      "blocked",
+      "This approval cannot attach a Local folder to a Space",
+      identity
+    )
+  }
+  const localFolder = grant.local_folder
+  yield* requireApprovedFolder(approvedFolders, localFolder, identity)
+  const rows = yield* sql<SpaceFolderRow>`
+    SELECT space.space_id
+    FROM sessions AS session
+    JOIN spaces AS space ON space.space_id = session.space_id
+    WHERE session.session_id = ${approval.session_id}
+      AND session.archived_at IS NULL
+      AND session.space_id = ${grant.space_id}
+      AND space.archived_at IS NULL
+    LIMIT 1
+  `.pipe(
+    Effect.mapError((cause) =>
+      toolError(
+        "resolve",
+        "storage",
+        "Could not read the Space for this Local folder approval",
+        identity,
+        cause
+      )
+    )
+  )
+  const row = rows[0]
+  if (row === undefined) {
+    return yield* toolError(
+      "resolve",
+      "conflict",
+      "The Session's Space changed after approval was requested",
+      identity
+    )
+  }
+  yield* saveFolderRule(sql, { kind: "space", spaceId: row.space_id }, localFolder, identity)
+})
+
+const saveFolderRule = (
+  sql: SqlClient.SqlClient,
+  list: RuleList,
+  folder: string,
+  identity: Pick<ToolExecutionIdentity, "runId" | "toolCallId">
+) =>
+  saveRuleInTransaction(sql, {
+    subject: { kind: "path", path: folder, access: "change" },
+    list,
+    decision: "allow",
+    source: { kind: "card", runId: identity.runId, toolCallId: identity.toolCallId }
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError((cause) => toolError("resolve", "blocked", cause.message, identity, cause))
+  )
+
+const ResolveToolApprovalInputSchema = Schema.Struct({
+  runId: Schema.NonEmptyString,
+  toolCallId: Schema.NonEmptyString,
+  approved: Schema.optionalKey(Schema.Boolean),
+  feedback: Schema.optionalKey(Schema.String),
+  grantStanding: Schema.optionalKey(Schema.Boolean),
+  grantList: Schema.optionalKey(Schema.Literals(["space", "global"])),
+  attachFolderToSpace: Schema.optionalKey(Schema.Boolean),
+  askedAt: Schema.optionalKey(Schema.NonEmptyString),
+  commandId: Schema.optionalKey(Schema.NonEmptyString)
+})
+
+const decodeResolveInput = Effect.fn("SqliteToolExecutionStore.decodeResolveInput")(function* (
+  input: ResolveToolApprovalInput
+) {
+  const { edits, alternative, ...fields } = input
+  const decoded = yield* Schema.decodeUnknownEffect(ResolveToolApprovalInputSchema)(fields, {
+    onExcessProperty: "error"
+  }).pipe(
+    Effect.mapError((cause) =>
+      toolError("resolve", "invalid", "Invalid tool approval decision", input, cause)
+    )
+  )
+  if (decoded.approved === undefined) {
+    return yield* toolError("resolve", "invalid", "Tool approval decision is required", decoded)
+  }
+  if (decoded.grantStanding === true && decoded.approved !== true) {
+    return yield* toolError(
+      "resolve",
+      "invalid",
+      "A standing permission requires approval",
+      decoded
+    )
+  }
+  if (decoded.grantList !== undefined && decoded.grantStanding !== true) {
+    return yield* toolError(
+      "resolve",
+      "invalid",
+      "Where to save names a standing permission",
+      decoded
+    )
+  }
+  if (decoded.attachFolderToSpace === true && decoded.approved !== true) {
+    return yield* toolError(
+      "resolve",
+      "invalid",
+      "Attaching a Local folder requires approval",
+      decoded
+    )
+  }
+  if (decoded.attachFolderToSpace === true && decoded.grantStanding === true) {
+    return yield* toolError(
+      "resolve",
+      "invalid",
+      "One approval cannot create two persistent grants",
+      decoded
+    )
+  }
+  if (edits !== undefined && decoded.approved !== true) {
+    return yield* toolError("resolve", "invalid", "Edits on the card require approval", decoded)
+  }
+  if (
+    alternative !== undefined &&
+    (decoded.approved !== true ||
+      decoded.grantStanding === true ||
+      decoded.attachFolderToSpace === true)
+  ) {
+    return yield* toolError(
+      "resolve",
+      "invalid",
+      "Save as draft is its own answer: it approves the draft and grants nothing",
+      decoded
+    )
+  }
+  const feedback = decoded.feedback?.trim() || null
+  return {
+    runId: decoded.runId,
+    toolCallId: decoded.toolCallId,
+    approved: decoded.approved,
+    feedback,
+    grantStanding: decoded.grantStanding === true,
+    grantList: decoded.grantList,
+    attachFolderToSpace: decoded.attachFolderToSpace === true,
+    edits: edits ?? null,
+    alternative: alternative ?? null,
+    askedAt: decoded.askedAt,
+    ...(decoded.commandId === undefined ? {} : { commandId: decoded.commandId })
+  }
+})
+
+interface ToolApprovalResolveInput {
+  readonly decision: Effect.Success<ReturnType<typeof decodeResolveInput>>
+  readonly timestamp: string
+  readonly approvedFolders: ApprovalFolderResolutions
+}
 
 const resolveApprovalFolders = Effect.fn("SqliteToolExecutionStore.resolveApprovalFolders")(
   function* (
@@ -56,7 +262,7 @@ const resolveApprovalFolders = Effect.fn("SqliteToolExecutionStore.resolveApprov
       readonly grantStanding: boolean
       readonly attachFolderToSpace: boolean
     }
-  ): Effect.fn.Return<ApprovalFolderResolutions, ToolExecutionStoreError> {
+  ) {
     if (!decision.grantStanding && !decision.attachFolderToSpace) return new Map()
     const approval = yield* loadApprovalRow(sql, decision.runId, decision.toolCallId, "resolve")
     if (approval === null) return new Map()

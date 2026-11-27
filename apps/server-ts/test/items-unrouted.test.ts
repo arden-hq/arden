@@ -4,7 +4,7 @@ import { expect, it } from "vitest"
 import { ConnectionItemStore } from "../src/persistence/connections/store.js"
 import { DayActivity } from "../src/persistence/automations/day-activity.js"
 import { TaskProposalStore } from "../src/persistence/proposals/store.js"
-import { assertItemEvidence } from "../src/persistence/sqlite/connection-item-evidence.js"
+import { assertItemEvidence } from "../src/persistence/sqlite/permissions.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const AT = "2026-11-20T00:00:00.000Z"

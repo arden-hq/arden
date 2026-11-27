@@ -1,57 +1,239 @@
-import { JOURNAL_DELIVERY } from "@arden-hq/journal/effect"
-import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
-import { ACTIVE_PROJECTION } from "../events/active-projection.js"
-import { runActivityView } from "@arden-hq/protocol/chat"
+import type { Row } from "effect/unstable/sql/SqlConnection"
+import type { SqlClient, Statement } from "effect/unstable/sql"
+import { ChatProjectionEventSchema } from "@arden-hq/protocol/effect/chat"
+import { DateTime, Effect, Schema, Stream } from "effect"
 import {
   appendInTransaction as appendJournalInTransaction,
+  type JournalRuntime as GenericJournalRuntime,
+  JOURNAL_DELIVERY,
+  type JournalAppendResult,
+  type JournalRecord,
   journalRecordsSql,
   journalStreamsSql,
-  readHeadSequence,
-  type JournalAppendResult,
-  type JournalRuntime as GenericJournalRuntime
+  readHeadSequence
 } from "@arden-hq/journal/effect"
-import { DateTime, Effect, Schema, Stream } from "effect"
-import type { SqlClient } from "effect/unstable/sql"
+import { isActiveRunStatus } from "@arden-hq/protocol/runs"
+import { runActivityView } from "@arden-hq/protocol/chat"
 import {
+  type ChatProjectionEvent,
+  ENTITY_TARGET,
+  type EntityChangeTarget,
+  LINK,
+  type LinkedAutomation,
+  type LinkedChat,
+  type LinkedTask,
+  SERVER_EVENT_TYPE,
+  TASK_SPACE,
+  type TaskSpace
+} from "@arden-hq/protocol"
+
+import type { PersistenceDeps } from "./deps.js"
+import {
+  ACTIVE_PROJECTION,
+  type ActiveProjectionState,
+  projectionBytes,
+  reduceActiveProjection,
+  terminalEventRunId,
+  terminalRunId
+} from "../events/active-projection.js"
+import { UnitOfWork } from "../unit-of-work.js"
+import { decodeStoredChatEvent } from "../events/stored-chat-event.js"
+import { deltaEventBytes, type DeltaWindow, makeDeltaWindow } from "../events/delta-telemetry.js"
+import { readLatestRunBoundary } from "./journal-retention.js"
+import {
+  type ChatEventDelivery,
+  type ChatEventOperation,
   ChatEventPageOverflow,
   ChatEventStore,
   ChatEventStoreError,
-  type ChatActiveProjection,
-  type ChatEventDelivery,
   type FollowChatEvents,
   type ReadChatActiveProjection,
   type ReadChatEventPage
 } from "../events/store.js"
-import { deltaEventBytes, makeDeltaWindow, type DeltaWindow } from "../events/delta-telemetry.js"
 import {
+  type CommitEventBatch,
   CommitEventBatchSchema,
+  type CommittedEventBatch,
+  EVENT_ADMISSION,
+  type EventDraft,
   EventWatermarksSchema,
   isDurableDraft,
-  type CommitEventBatch,
-  type CommittedEventBatch,
-  type EventPage,
-  type EventWatermarks
+  isEphemeralChatEvent
 } from "../events/model.js"
-import type { PersistenceDeps } from "./deps.js"
-import { UnitOfWork } from "../unit-of-work.js"
-import { readLatestRunBoundary } from "./journal-run-boundary.js"
 import { withContentAnchor } from "../events/content-anchor.js"
-import {
-  projectionBytes,
-  reduceActiveProjection,
-  terminalRunId,
-  type ActiveProjectionState
-} from "../events/active-projection.js"
-import { isActiveRunStatus } from "@arden-hq/protocol/runs"
-import {
-  ADMISSION_STATE,
-  type EventAdmissionState,
-  EventAdmissionRowSchema,
-  eventAdmissionState,
-  heldThrough,
-  rejectedDraftIndex
-} from "./event-admission.js"
-import { decodeRecord, eventError, journalDraft, mapError } from "./event-records.js"
+
+const pendingPostDeliverySql = (sql: SqlClient.SqlClient, deliveryId: Statement.Fragment) =>
+  sql`EXISTS (
+    SELECT 1 FROM automation_deliveries AS earlier
+    WHERE earlier.delivery_id = ${deliveryId} AND earlier.status = 'pending')`
+
+export const eventThreadLiveSql = (
+  sql: SqlClient.SqlClient,
+  mapped: string
+): Statement.Statement<Row> => sql`(
+    EXISTS (SELECT 1 FROM sessions AS chat
+      WHERE chat.session_id = ${sql(mapped)}.session_id
+        AND chat.archived_at IS NULL AND chat.space_id IS NOT NULL)
+    AND (EXISTS (SELECT 1 FROM session_messages AS message
+          WHERE message.session_id = ${sql(mapped)}.session_id
+            AND message.message_id = ${sql(mapped)}.message_id)
+      OR ${pendingPostDeliverySql(sql, sql`${sql(mapped)}.delivery_id`)}))`
+
+export const linkedChat = (sessionId: string | null): LinkedChat =>
+  sessionId === null ? { kind: LINK.none } : { kind: LINK.chat, session_id: sessionId }
+
+export const linkedAutomation = (automationId: string | null): LinkedAutomation =>
+  automationId === null
+    ? { kind: LINK.none }
+    : { kind: LINK.automation, automation_id: automationId }
+
+export const linkedTask = (itemId: string | null): LinkedTask =>
+  itemId === null ? { kind: LINK.none } : { kind: LINK.task, item_id: itemId }
+
+export const taskSpace = (spaceId: string | null): TaskSpace =>
+  spaceId === null ? { kind: TASK_SPACE.none } : { kind: TASK_SPACE.space, space_id: spaceId }
+
+export const entityTarget = (id: string | null): EntityChangeTarget =>
+  id === null ? { kind: ENTITY_TARGET.many } : { kind: ENTITY_TARGET.one, id }
+
+export const linkedItemId = (task: LinkedTask): string | null =>
+  task.kind === LINK.task ? task.item_id : null
+
+const EventAdmissionRowSchema = Schema.Struct({
+  event_type: Schema.Literals([
+    SERVER_EVENT_TYPE.runStarted,
+    SERVER_EVENT_TYPE.runFinished,
+    SERVER_EVENT_TYPE.runError,
+    SERVER_EVENT_TYPE.runCancelled
+  ] as const),
+  run_id: Schema.NonEmptyString
+})
+
+type EventAdmissionState =
+  | { readonly kind: "active"; readonly runId: string | undefined }
+  | { readonly kind: "terminal"; readonly runId: string }
+
+const eventAdmissionState = (current: ActiveProjectionState | undefined) => {
+  if (current === undefined) return undefined
+  if (current.kind === ACTIVE_PROJECTION.terminal)
+    return { kind: "terminal" as const, runId: current.runId }
+  return { kind: "active" as const, runId: current.runId }
+}
+
+const heldThrough = (projection: ActiveProjectionState | undefined): number => {
+  if (projection === undefined) return 0
+  switch (projection.kind) {
+    case ACTIVE_PROJECTION.ready:
+      return projection.records.reduce(
+        (highest, { record }) => Math.max(highest, record.sequence),
+        0
+      )
+    case ACTIVE_PROJECTION.overflow:
+      return projection.throughSequence
+    case ACTIVE_PROJECTION.terminal:
+      return 0
+  }
+}
+
+const draftRunId = (draft: EventDraft) => {
+  if (draft.runId !== undefined && draft.runId !== null) return draft.runId
+  return draft.event.type === SERVER_EVENT_TYPE.runStarted ? draft.event.run_id : undefined
+}
+
+const rejectsAppendDraft = (
+  current: EventAdmissionState | undefined,
+  draft: EventDraft
+): boolean => {
+  if (draft.admission === EVENT_ADMISSION.detached || current === undefined) return false
+  const endedRunId = terminalEventRunId(draft.event)
+  if (endedRunId !== undefined) {
+    return (
+      current.kind === ACTIVE_PROJECTION.terminal ||
+      (current.runId !== undefined && current.runId !== endedRunId)
+    )
+  }
+  const runId = draftRunId(draft)
+  if (current.kind === ACTIVE_PROJECTION.terminal) {
+    if (draft.event.type === SERVER_EVENT_TYPE.approvalResolved && runId === current.runId)
+      return false
+    return isEphemeralChatEvent(draft.event) || runId === current.runId
+  }
+  return current.runId !== undefined && runId !== undefined && current.runId !== runId
+}
+
+const advanceEventAdmission = (current: EventAdmissionState | undefined, draft: EventDraft) => {
+  if (draft.event.type === SERVER_EVENT_TYPE.runStarted) {
+    return { kind: "active" as const, runId: draft.event.run_id }
+  }
+  const endedRunId = terminalEventRunId(draft.event)
+  return endedRunId === undefined ? current : { kind: "terminal" as const, runId: endedRunId }
+}
+
+const rejectedDraftIndex = (
+  current: EventAdmissionState | undefined,
+  drafts: ReadonlyArray<EventDraft>
+) => {
+  let state = current
+  for (const [index, draft] of drafts.entries()) {
+    if (rejectsAppendDraft(state, draft)) return index
+    state = advanceEventAdmission(state, draft)
+  }
+  return undefined
+}
+
+const eventError = (operation: ChatEventOperation, message: string, cause?: unknown) =>
+  new ChatEventStoreError({ operation, message, ...(cause === undefined ? {} : { cause }) })
+
+const mapError = (operation: ChatEventOperation, message: string) => (cause: unknown) =>
+  cause instanceof ChatEventStoreError ? cause : eventError(operation, message, cause)
+
+const decodeRecord = Effect.fn("SqliteChatEventStore.decodeRecord")(function* (
+  record: JournalRecord,
+  operation: "read" | "follow"
+) {
+  const event = yield* decodeStoredChatEvent(record.data, record.streamId).pipe(
+    Effect.mapError((cause) => eventError(operation, "Stored Chat event is corrupt", cause))
+  )
+  if (event.type !== record.type) {
+    return yield* eventError(operation, "Stored Chat event type does not match its payload")
+  }
+  const createdAt = yield* Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString)(
+    record.createdAt
+  ).pipe(
+    Effect.mapError((cause) =>
+      eventError(operation, "Stored Chat event timestamp is corrupt", cause)
+    )
+  )
+  const attribute = record.attributes.runId
+  if (attribute !== undefined && (typeof attribute !== "string" || attribute.length === 0)) {
+    return yield* eventError(operation, "Stored Chat event runId is corrupt")
+  }
+  return {
+    sessionId: record.streamId,
+    sequence: record.sequence,
+    event,
+    createdAt,
+    durable: record.durable,
+    ...(attribute === undefined ? {} : { runId: attribute })
+  }
+})
+
+const encodeChatEvent = Schema.encodeEffect(Schema.toCodecJson(ChatProjectionEventSchema))
+
+const journalDraft = (
+  event: ChatProjectionEvent,
+  runId: string | null | undefined,
+  durable: boolean
+) =>
+  encodeChatEvent(event).pipe(
+    Effect.map((data) => ({
+      type: event.type,
+      data,
+      attributes: runId === undefined || runId === null ? {} : { runId },
+      durable
+    })),
+    Effect.mapError((cause) => eventError("append", "Chat event cannot be encoded", cause))
+  )
 
 const DEFAULT_ACTIVE_PROJECTION_CAPACITY_BYTES = 4 * 1024 * 1024
 const DEFAULT_ACTIVE_PROJECTION_GLOBAL_CAPACITY_BYTES = 16 * 1024 * 1024
@@ -129,7 +311,7 @@ export const makeChatEventStore = (
 
   const storedEventAdmission = Effect.fn("SqliteChatEventStore.storedEventAdmission")(function* (
     sessionId: string
-  ): Effect.fn.Return<EventAdmissionState | undefined, ChatEventStoreError> {
+  ) {
     const rows = yield* readLatestRunBoundary(sql, sessionId).pipe(
       Effect.mapError((cause) =>
         eventError("append", "Could not read the Chat event admission state", cause)
@@ -143,13 +325,13 @@ export const makeChatEventStore = (
       )
     )
     return valid.event_type === SERVER_EVENT_TYPE.runStarted
-      ? { kind: ADMISSION_STATE.active, runId: valid.run_id }
-      : { kind: ADMISSION_STATE.terminal, runId: valid.run_id }
+      ? { kind: "active" as const, runId: valid.run_id }
+      : { kind: "terminal" as const, runId: valid.run_id }
   })
 
   const appendInTransaction = Effect.fn("SqliteChatEventStore.appendInTransaction")(function* (
     batch: CommitEventBatch
-  ): Effect.fn.Return<CommittedEventBatch, ChatEventStoreError, UnitOfWork> {
+  ) {
     const valid = yield* Schema.decodeUnknownEffect(CommitEventBatchSchema)(batch).pipe(
       Effect.mapError((cause) => eventError("append", "Invalid Chat event batch", cause))
     )
@@ -162,7 +344,7 @@ export const makeChatEventStore = (
     let rejectedIndex = rejectedDraftIndex(admission, valid.events)
     if (
       rejectedIndex === 0 &&
-      admission?.kind === ADMISSION_STATE.active &&
+      admission?.kind === "active" &&
       admission.runId !== undefined &&
       valid.events[0]?.event.type === SERVER_EVENT_TYPE.runStarted
     ) {
@@ -174,7 +356,7 @@ export const makeChatEventStore = (
         )
       )
       if (runs[0] !== undefined && !isActiveRunStatus(runs[0].status)) {
-        admission = { kind: "terminal", runId: admission.runId }
+        admission = { kind: "terminal" as const, runId: admission.runId }
         rejectedIndex = rejectedDraftIndex(admission, valid.events)
       }
     }
@@ -237,7 +419,7 @@ export const makeChatEventStore = (
   const readWatermarks = Effect.fn("SqliteChatEventStore.watermarks")(function* (
     db: SqlClient.SqlClient,
     sessionId: string
-  ): Effect.fn.Return<EventWatermarks, ChatEventStoreError> {
+  ) {
     const rows = yield* db<WatermarkRow>`
       SELECT
         COALESCE(stream.head_sequence, 0) AS head_sequence,
@@ -284,7 +466,7 @@ export const makeChatEventStore = (
       activeProjections.get(committed.sessionId) ??
       (yield* storedEventAdmission(committed.sessionId).pipe(
         Effect.map((stored): ActiveProjectionState | undefined =>
-          stored?.kind === ADMISSION_STATE.active
+          stored?.kind === "active"
             ? { kind: "ready", runId: stored.runId, records: [], bytes: 0 }
             : undefined
         ),
@@ -341,9 +523,7 @@ export const makeChatEventStore = (
       .pipe(Effect.mapError(mapError("append", "Could not commit Chat events")))
   })
 
-  const readPage = Effect.fn("SqliteChatEventStore.readPage")(function* (
-    input: ReadChatEventPage
-  ): Effect.fn.Return<EventPage, ChatEventStoreError | ChatEventPageOverflow> {
+  const readPage = Effect.fn("SqliteChatEventStore.readPage")(function* (input: ReadChatEventPage) {
     if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 9_999) {
       return yield* eventError("read", "Event page limit must be an integer from 1 to 9999")
     }
@@ -412,7 +592,7 @@ export const makeChatEventStore = (
 
   const activeProjection = Effect.fn("SqliteChatEventStore.activeProjection")(function* (
     input: ReadChatActiveProjection
-  ): Effect.fn.Return<ChatActiveProjection, ChatEventStoreError> {
+  ) {
     if (
       !Number.isSafeInteger(input.afterSequence) ||
       input.afterSequence < 0 ||
@@ -428,14 +608,14 @@ export const makeChatEventStore = (
       trimFloor: trimFloors.get(input.sessionId) ?? 0
     }
     const current = activeProjections.get(input.sessionId)
-    if (current === undefined) return { ...coverage, kind: "complete", records: [] }
+    if (current === undefined) return { ...coverage, kind: "complete" as const, records: [] }
     if (current.kind === ACTIVE_PROJECTION.overflow) {
       return input.throughSequence > input.afterSequence
-        ? { ...coverage, kind: "overflow", throughSequence: current.throughSequence }
-        : { ...coverage, kind: "complete", records: [] }
+        ? { ...coverage, kind: "overflow" as const, throughSequence: current.throughSequence }
+        : { ...coverage, kind: "complete" as const, records: [] }
     }
     if (current.kind === ACTIVE_PROJECTION.terminal)
-      return { ...coverage, kind: "complete", records: [] }
+      return { ...coverage, kind: "complete" as const, records: [] }
     const partial = current.records.find(
       ({ fromSequence, record }) =>
         fromSequence <= input.throughSequence &&
@@ -443,11 +623,11 @@ export const makeChatEventStore = (
         (fromSequence <= input.afterSequence || record.sequence > input.throughSequence)
     )
     if (partial !== undefined) {
-      return { ...coverage, kind: "overflow", throughSequence: partial.record.sequence }
+      return { ...coverage, kind: "overflow" as const, throughSequence: partial.record.sequence }
     }
     return {
       ...coverage,
-      kind: "complete",
+      kind: "complete" as const,
       records: current.records
         .map(({ record }) => record)
         .filter(

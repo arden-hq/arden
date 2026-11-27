@@ -12,7 +12,7 @@ import {
 import { Diagnostics } from "./diagnostics.js"
 import { ServerLifecycle } from "./lifecycle.js"
 
-export { prepareReleaseStorage } from "../persistence/sqlite/release-safety.js"
+export { prepareReleaseStorage } from "../persistence/sqlite/schema-init.js"
 export type { SqlitePersistenceOptions } from "../persistence/sqlite/layer.js"
 
 const sqlitePersistenceLayer = (

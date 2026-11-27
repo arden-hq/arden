@@ -6,7 +6,7 @@ import { disposableForkSql } from "../schema/fork-disposition.js"
 import type { SqlClient } from "effect/unstable/sql"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import { decisionLineageSql } from "../schema/decision-visibility.js"
-import { decisionRoutesSql } from "./pending-decision-cards.js"
+import { decisionRoutesSql } from "./run-question-read.js"
 
 export interface DecisionRouteRef {
   readonly viewer_session_id: string

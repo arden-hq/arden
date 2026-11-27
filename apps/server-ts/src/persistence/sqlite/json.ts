@@ -11,7 +11,7 @@ const jsonString = Schema.toCodecJson(Schema.String)
 export const decodeJson = Effect.fn("SqliteJson.decodeJson")(function* <S extends Schema.Top>(
   schema: S,
   value: unknown
-): Effect.fn.Return<S["Type"], JsonColumnError, S["DecodingServices"]> {
+) {
   const text = yield* Schema.decodeUnknownEffect(jsonString)(value).pipe(
     Effect.mapError(
       (cause) =>
@@ -46,7 +46,7 @@ export const decodeJson = Effect.fn("SqliteJson.decodeJson")(function* <S extend
 export const encodeJson = Effect.fn("SqliteJson.encodeJson")(function* <S extends Schema.Top>(
   schema: S,
   value: S["Type"]
-): Effect.fn.Return<string, JsonColumnError, S["EncodingServices"]> {
+) {
   const encoded = yield* Schema.encodeEffect(Schema.toCodecJson(schema))(value).pipe(
     Effect.mapError(
       (cause) =>

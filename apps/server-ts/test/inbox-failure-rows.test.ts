@@ -6,7 +6,7 @@ import {
   endStreak,
   givesUp
 } from "../src/persistence/sqlite/automation-auto-pause.js"
-import { failureRows } from "../src/persistence/sqlite/inbox-failure-rows.js"
+import { failureRows } from "../src/persistence/sqlite/inbox.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const DAY = 86_400_000

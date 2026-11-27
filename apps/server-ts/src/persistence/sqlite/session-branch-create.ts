@@ -1,47 +1,106 @@
-import { SESSION_FORK_DISPOSITION } from "@arden-hq/protocol/sessions"
-import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { DateTime, Effect, Schema } from "effect"
-import { withoutTurnStamp } from "../transcript/model.js"
-import {
-  SessionStoreError,
-  type BranchedSession,
-  type BranchOptions,
-  type SessionStore
-} from "../sessions/store.js"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { SESSION_FORK_DISPOSITION } from "@arden-hq/protocol/sessions"
+
 import { JsonObjectSchema } from "../json.js"
-import { decodeJson, encodeJson } from "./json.js"
-import { rebuildSessionTurns } from "./turns.js"
-import { friendlySessionRef } from "../public-ref.js"
-import { nextId } from "./deps.js"
-import { insertSession } from "./session-insert.js"
-import { loadActiveContext, replaceActiveContext } from "./active-context.js"
-import {
-  makeSessionForkOrigin,
-  prepareForkContext,
-  sessionForkOriginMetadata
-} from "./session-fork.js"
 import { appendMessagesInTransaction } from "./chat-transcript.js"
-import { copyIntoOwnerChat } from "./memory-capture-positions.js"
-import { sessionBlockingWorkPredicate } from "./session-blocking-work.js"
-import type { PersistenceDeps } from "./deps.js"
+import { copyIntoOwnerChat } from "./memory.js"
+import { decodeJson, encodeJson } from "./json.js"
+import { friendlySessionRef } from "../public-ref.js"
+import { nextId, type PersistenceDeps } from "./deps.js"
+import { openPendingApprovalSql } from "./status-sets.js"
+import { ownerChatSpace } from "./space-row.js"
+import { rebuildSessionTurns } from "./turns.js"
+import { runAuthorityChatSql } from "./run-cause.js"
+import { sessionBlockingWorkPredicate } from "./session-archive.js"
+import { sessionDescendants } from "./tree-walk.js"
 import {
   type BranchMessageRow,
-  OptionalInputTokens,
+  decodeTranscriptRow,
+  insertSession,
+  loadActiveContext,
+  makeSessionForkOrigin,
   messageListEquivalent,
-  storeError,
+  OptionalInputTokens,
+  prepareForkContext,
+  replaceActiveContext,
+  sessionForkOriginMetadata,
   sessionIdSchema,
-  decodeTranscriptRow
+  sessionNameSchema,
+  storeError
 } from "./session-rows.js"
-import { openPendingApprovalSql } from "./status-sets.js"
-import { sessionDescendants } from "./tree-walk.js"
-import { ownerChatSpace } from "./main-space.js"
-import { runAuthorityChatSql } from "./run-authority-chat.js"
-import {
-  BranchOptionsSchema,
-  branchRequest,
-  type BranchSourceRow
-} from "./session-branch-request.js"
-import { makeBranchLoad } from "./session-branch-load.js"
+import { type BranchOptions, type SessionStore, SessionStoreError } from "../sessions/store.js"
+import { withoutTurnStamp } from "../transcript/model.js"
+
+const makeBranchLoad = (sql: PersistenceDeps["writer"]["sql"]) => {
+  const loadBranchedSession = Effect.fn("SessionBranch.loadPrepared")(function* (
+    sessionId: string
+  ) {
+    const rows = yield* sql<{
+      readonly session_id: string
+      readonly name: string | null
+      readonly started_at: string
+      readonly last_activity: string
+      readonly space_id: string | null
+      readonly source_session_id: string
+      readonly source_session_ref: string
+      readonly through_sequence: number
+      readonly source_message_id: string | null
+      readonly created_at: string
+    }>`SELECT s.session_id, s.name, s.started_at, s.last_activity, s.space_id,
+                 json_extract(s.metadata, '$.fork_origin.sourceSessionId') AS source_session_id,
+                 json_extract(s.metadata, '$.fork_origin.sourceSessionRef') AS source_session_ref,
+                 json_extract(s.metadata, '$.fork_origin.throughSequence') AS through_sequence,
+                 json_extract(s.metadata, '$.fork_origin.sourceMessageId') AS source_message_id,
+                 json_extract(s.metadata, '$.fork_origin.createdAt') AS created_at
+          FROM sessions AS s WHERE s.session_id = ${sessionId}`
+    const row = rows[0]
+    if (row === undefined) return undefined
+    const forkOrigin = yield* makeSessionForkOrigin({
+      sourceSessionId: row.source_session_id,
+      sourceSessionRef: row.source_session_ref,
+      throughSequence: row.through_sequence,
+      sourceMessageId: row.source_message_id,
+      createdAt: row.created_at
+    })
+    return {
+      sessionId: row.session_id,
+      name: row.name ?? undefined,
+      startedAt: row.started_at,
+      lastActivity: row.last_activity,
+      spaceId: row.space_id ?? undefined,
+      forkOrigin
+    }
+  })
+  return loadBranchedSession
+}
+
+const BranchOptionsSchema = Schema.Struct({
+  disposition: Schema.optionalKey(
+    Schema.UndefinedOr(Schema.Literals(Object.values(SESSION_FORK_DISPOSITION)))
+  ),
+  name: Schema.optionalKey(Schema.UndefinedOr(sessionNameSchema)),
+  upToMessageId: Schema.optionalKey(Schema.UndefinedOr(Schema.NonEmptyString)),
+  requestId: Schema.optionalKey(Schema.UndefinedOr(Schema.NonEmptyString)),
+  shareResources: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean))
+})
+
+const branchRequest = (input: BranchOptions, sourceSessionId: string): string =>
+  JSON.stringify({
+    sourceSessionId,
+    name: input.name ?? null,
+    upToMessageId: input.upToMessageId ?? null,
+    shareResources: input.shareResources === true,
+    disposition: input.disposition ?? SESSION_FORK_DISPOSITION.retained
+  })
+
+interface BranchSourceRow {
+  readonly public_ref: string
+  readonly name: string | null
+  readonly space_id: string | null
+  readonly metadata: string | null
+  readonly source_policy_generation: number
+}
 
 export const makeBranchCreation = (
   writer: PersistenceDeps["writer"]
@@ -51,7 +110,7 @@ export const makeBranchCreation = (
   const branch = Effect.fn("SqliteSessionStore.branch")(function* (
     sessionId: string,
     options: BranchOptions
-  ): Effect.fn.Return<BranchedSession | undefined, SessionStoreError> {
+  ) {
     const validSessionId = yield* Schema.decodeUnknownEffect(sessionIdSchema)(sessionId).pipe(
       Effect.mapError((cause) =>
         storeError("branch", "invalid", "Session id must not be empty", sessionId, cause)

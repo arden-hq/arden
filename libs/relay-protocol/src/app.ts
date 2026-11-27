@@ -242,7 +242,6 @@ export const decodeMacMessage = (value: unknown): MacMessage | undefined => {
 export const uuidv7 = ({ now = Date.now(), random = randomBytes(10) } = {}): string => {
   const bytes = new Uint8Array(16)
   const view = new DataView(bytes.buffer)
-  // oxlint-disable-next-line arden/restricted-owner -- 2^32 split, not a delay
   view.setUint16(0, Math.floor(now / 2 ** 32))
   view.setUint32(2, now >>> 0)
   bytes.set(random.subarray(0, 10), 6)

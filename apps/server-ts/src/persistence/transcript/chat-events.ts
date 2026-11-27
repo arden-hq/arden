@@ -93,7 +93,7 @@ interface AnswerEvent extends EventBase {
   readonly ref: string | undefined
 }
 
-export interface ApprovalEvent extends EventBase {
+interface ApprovalEvent extends EventBase {
   readonly kind: typeof CHAT_EVENT.approval
   readonly decision:
     | { readonly kind: typeof CHAT_APPROVAL_DECISION.approved }

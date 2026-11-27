@@ -4,8 +4,7 @@ import { type ChatTaskDraft, type KeyedTaskDraft } from "../work/task-input.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { cutText, firstLine } from "@arden-hq/std/text"
 import { captureMutationVersions } from "./mutation-links.js"
-import { assertRunTaskAuthority } from "./run-task-authority.js"
-import { readWorkState } from "./work-activity.js"
+import { assertRunTaskAuthority } from "./run-authority.js"
 import {
   type SpaceTaskCaptureInput,
   type SpaceTaskEventType,
@@ -24,16 +23,19 @@ import {
   TASK_SCOPE
 } from "../work/store.js"
 import { makeSpaceJobSql } from "./space-jobs.js"
-import { taskWaker } from "./space-job-types.js"
+import { taskWaker } from "./space-row.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import {
   decodeWorkItem as decodeWithSources,
+  ensureTaskBudget,
+  isOrdinaryChat,
+  makeWorkSourceSql,
+  readWorkState,
+  requireInChatHome,
   workItemColumns,
   type WorkItemRow
 } from "./work-items.js"
-import { taskScopeSql } from "./task-address.js"
-import { ensureTaskBudget, isOrdinaryChat, requireInChatHome } from "./in-chat-task.js"
-import { makeWorkSourceSql } from "./work-sources.js"
+import { taskScopeSql } from "./task-next-move.js"
 import type { Writer } from "./deps.js"
 import type { UnitOfWork } from "../unit-of-work.js"
 import { runMayActSql } from "./run-liveness.js"
@@ -45,10 +47,7 @@ const taskKey = (text: string): string => slugify(text, { max: 60, fallback: "ta
 const workError = (reason: WorkStoreError["reason"], message: string, cause?: unknown) =>
   new WorkStoreError({ reason, message, ...(cause === undefined ? {} : { cause }) })
 
-const freeItemId = Effect.fn("Work.freeItemId")(function* (
-  sql: SqlClient.SqlClient,
-  base: string
-): Effect.fn.Return<string, WorkStoreError> {
+const freeItemId = Effect.fn("Work.freeItemId")(function* (sql: SqlClient.SqlClient, base: string) {
   const taken = new Set(
     (yield* sql<{ readonly item_id: string }>`SELECT item_id FROM space_tasks
       WHERE item_id = ${base} OR item_id GLOB ${`${base}:*`}`.pipe(
@@ -316,7 +315,7 @@ export const makeWorkCaptureSql = (options: {
     fromChat?: string,
     originMessageId?: string,
     toolCallId?: string
-  ): Effect.fn.Return<TaskRecord, WorkStoreError> {
+  ) {
     return yield* writer
       .transact(
         Effect.gen(function* () {

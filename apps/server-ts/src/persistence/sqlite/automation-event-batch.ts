@@ -1,5 +1,4 @@
 import { SYSTEM_HANDLER } from "../automations/model.js"
-import { openRunSince } from "./automation-running.js"
 import { AUTOMATION_OCCURRENCE, isAutomationEventType } from "@arden-hq/protocol/automations"
 import { AutomationTriggerContextSchema } from "@arden-hq/protocol/effect/automations"
 import { Effect } from "effect"
@@ -13,22 +12,23 @@ import {
 } from "../automations/event-batch.js"
 import { renderEvent, renderEvents } from "../automations/event-text.js"
 import { skippedEventOf } from "../automations/event-words.js"
-import type {
-  AutomationJobPayload,
-  AutomationJobPrefilterEvent,
-  AutomationQueueSource
-} from "../automations/store.js"
+import type { AutomationJobPayload, AutomationQueueSource } from "../automations/store.js"
 import type { AutomationQueue } from "../automations/queue.js"
 import { freshRow } from "./automation-enqueue.js"
-import { eventBatchOf, queuedEventType } from "./automation-listening.js"
-import { triggerContextForClaim } from "./automation-occurrence.js"
-import type { QueueContext } from "./automation-queue-context.js"
 import { decodeJson } from "./json.js"
-import { storeError, type AutomationStoreDeps } from "./automation-rows.js"
+import {
+  type AutomationStoreDeps,
+  decodeQueueContext,
+  eventBatchOf,
+  openRunSince,
+  type QueueContext,
+  queuedEventType,
+  storeError,
+  triggerContextForClaim
+} from "./automation-rows.js"
 import { isUserAutomationPurpose } from "../job-classification.js"
 import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { Statement } from "effect/unstable/sql/Statement"
-import { decodeQueueContext } from "./automation-queue-context.js"
 import { batchedEventOf, eventCauseOf } from "../automations/event-cause.js"
 
 export const batchAtClaim = Effect.fn("AutomationEventBatch.batchAtClaim")(function* (options: {
@@ -191,7 +191,7 @@ export const jobPrefilter = (
   return { events: [first, ...rest] }
 }
 
-const prefilterEvent = (event: BatchedEvent, now: number): AutomationJobPrefilterEvent => {
+const prefilterEvent = (event: BatchedEvent, now: number) => {
   const key = eventKeyOf(event)
   if (event.run_only_if === undefined || !isAutomationEventType(event.event_type))
     return { key, sentences: null }

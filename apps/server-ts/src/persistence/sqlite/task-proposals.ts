@@ -1,63 +1,495 @@
-import { RECORDED_HISTORY_ERROR_TAG } from "../history.js"
+import type { SqlClient } from "effect/unstable/sql"
+import type { SqlError } from "effect/unstable/sql/SqlError"
+import { DateTime, Effect, Option, Schema } from "effect"
 import {
+  RESOLVED_PROPOSAL_TASK,
+  type ResolveTaskProposalTask,
   TASK_PROPOSAL_ACCEPTED_IN,
   TASK_PROPOSAL_DECISION,
   TASK_PROPOSAL_PLACEMENT,
+  TASK_PROPOSAL_RETIREMENT_SOURCE,
   TASK_PROPOSAL_START_SPACE,
   TASK_PROPOSAL_STATUS,
-  type TaskProposal,
+  type TaskProposalFields,
   type TaskProposalRetirement,
-  type TaskProposalScope
+  type TaskProposalRetirementEvidence,
+  type TaskProposalScope,
+  type TaskProposalState
 } from "@arden-hq/protocol/proposals"
-import { SPACE_TASK_CAPTURE_BASIS } from "@arden-hq/protocol/spaces/work"
-import { RunContextSchema } from "../runs/stored-context.js"
-import { publicTask } from "../work/public.js"
-import { TaskRecordSchema, TaskSourceRecordSchema } from "../work/task-record.js"
-import { decodeKeyedTaskDraftEffect } from "../work/task-input.js"
-import { captureMutationVersions } from "./mutation-links.js"
-import type { SqlClient } from "effect/unstable/sql"
-import { readRecordedHistory } from "./recorded-history.js"
-import { UNSTARTED } from "./proposal-task.js"
 import {
   ResolveTaskProposalInputSchema,
   TaskProposalSchema
 } from "@arden-hq/protocol/effect/proposals"
+import { SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
+import { SOURCE_KIND, SPACE_TASK_CAPTURE_BASIS } from "@arden-hq/protocol/spaces/work"
 import { SpaceTaskCaptureInputSchema } from "@arden-hq/protocol/effect/spaces/work"
-import { DateTime, Effect, Schema } from "effect"
-import {
-  TaskProposalStore,
-  TaskProposalStoreError,
-  type ProposeSpaceTaskInput
-} from "../proposals/store.js"
-import { TaskProposalConflictError } from "../proposals/conflict.js"
+
 import type { SessionLifecycleEvents } from "../sessions/events.js"
+import type { UnitOfWork } from "../unit-of-work.js"
+import type { WorkStoreError } from "../work/store.js"
 import type { Writer } from "./deps.js"
-import { decodeJson } from "./json.js"
-import { expireOverdueOffers, putOfferOff, restartOfferWait } from "./proposal-room.js"
-import { storedOfferStands } from "./offer-rules.js"
-import { makeWorkCaptureSql } from "./work-capture.js"
-import { makeWorkEvents } from "./work-events.js"
-import { assertInferenceAdmission, assertMainProposalAdmission } from "./work-inference.js"
-import { mainSpaceId } from "./main-space.js"
-import { sourceIdentity, normalized, evidenceKey } from "./proposal-evidence.js"
-import { projectRetirements } from "./proposal-retirement-view.js"
+import { RECORDED_HISTORY_ERROR_TAG } from "../history.js"
+import { RunContextSchema } from "../runs/stored-context.js"
+import { TaskProposalConflictError } from "../proposals/conflict.js"
 import {
-  SignalSnapshotSchema,
-  proposalFieldsOf,
-  proposalStateOf,
-  signalOf
-} from "./proposal-projection.js"
-import { isOrdinaryChat } from "./in-chat-task.js"
-import { refusedProposalStatusList } from "./status-sets.js"
-import {
-  TASK_PROPOSAL_ID_PREFIX,
-  proposalHash,
-  decided,
-  type ProposalRow,
+  assertInferenceAdmission,
+  assertMainProposalAdmission,
   canonicalizeSources,
-  failure
-} from "./task-proposal-support.js"
-import { makeTaskProposalStart } from "./task-proposal-start.js"
+  decided,
+  evidenceKey,
+  expireOverdueOffers,
+  failure,
+  normalized,
+  proposalHash,
+  type ProposalRow,
+  putOfferOff,
+  restartOfferWait,
+  sourceIdentity,
+  TASK_PROPOSAL_ID_PREFIX
+} from "./work-inference.js"
+import { captureMutationVersions } from "./mutation-links.js"
+import { decodeJson, type JsonColumnError } from "./json.js"
+import { decodeKeyedTaskDraftEffect } from "../work/task-input.js"
+import { githubItemUrl } from "../connections/item-url.js"
+import { isOrdinaryChat } from "./work-items.js"
+import { mainSpaceId } from "./space-row.js"
+import { makeWorkCaptureSql } from "./work-capture.js"
+import { makeWorkEvents } from "./task-next-move.js"
+import { publicSource, publicTask } from "../work/public.js"
+import { readRecordedHistory } from "./recorded-history.js"
+import { refusedProposalStatusList } from "./status-sets.js"
+import { storedOfferStands } from "./permission-rules.js"
+import {
+  type ProposeSpaceTaskInput,
+  type TaskProposalSettlementAuthority,
+  TaskProposalStore,
+  TaskProposalStoreError
+} from "../proposals/store.js"
+import {
+  type RetirementSourceRecord,
+  RetirementSourceRecordSchema,
+  type TaskRecord,
+  TaskRecordSchema,
+  type TaskSourceRecord,
+  TaskSourceRecordSchema
+} from "../work/task-record.js"
+import { userChatSql } from "./chat-ownership.js"
+
+type ProposalStartError =
+  | WorkStoreError
+  | SqlError
+  | TaskProposalStoreError
+  | TaskProposalConflictError
+  | JsonColumnError
+
+interface TaskProposalStart {
+  readonly startOnSpace: (
+    row: ProposalRow,
+    spaceId: string,
+    picked: string | undefined,
+    authority: TaskProposalSettlementAuthority
+  ) => Effect.Effect<TaskRecord, ProposalStartError, UnitOfWork>
+  readonly authoredWithoutSpace: (row: ProposalRow) => Effect.Effect<boolean, SqlError>
+  readonly startWithoutSpace: (
+    row: ProposalRow,
+    spaceId: string
+  ) => Effect.Effect<TaskRecord, Exclude<ProposalStartError, TaskProposalStoreError>, UnitOfWork>
+}
+
+const makeTaskProposalStart = ({
+  sql,
+  work
+}: {
+  readonly sql: SqlClient.SqlClient
+  readonly work: ReturnType<typeof makeWorkCaptureSql>
+}): TaskProposalStart => {
+  const assertItemsStored = Effect.fn("TaskProposal.assertItemsStored")(function* (
+    sources: ReadonlyArray<typeof TaskSourceRecordSchema.Type>
+  ) {
+    for (const source of sources) {
+      if (source.kind !== SOURCE_KIND.connection_item) continue
+      const stored = yield* sql`SELECT 1 FROM connection_items WHERE item_id = ${source.item_id}`
+      if (stored.length === 0)
+        return yield* new TaskProposalConflictError({
+          kind: "source_unavailable",
+          message: "That item expired"
+        })
+    }
+  })
+
+  const validateStoredSources = Effect.fn("TaskProposal.validateSources")(function* (
+    spaceId: string,
+    sources: ReadonlyArray<typeof TaskSourceRecordSchema.Type>,
+    authority: TaskProposalSettlementAuthority
+  ) {
+    for (const source of sources) {
+      if (source.kind === SOURCE_KIND.chat) {
+        const available = yield* sql`SELECT 1 FROM sessions AS session
+          JOIN chat_runs AS run ON run.session_id = session.session_id
+          WHERE session.space_id = ${spaceId} AND session.session_id = ${source.session_id}
+            AND ${userChatSql("session")}
+            AND session.archived_at IS NULL
+            AND json_extract(run.metadata_json, '$.turn_id') = ${source.turn_id}
+            AND ${source.revision} = ${source.turn_id}
+          LIMIT 1`
+        if (available.length === 0) {
+          return yield* new TaskProposalConflictError({
+            kind: "source_unavailable",
+            message: "Task proposal evidence is no longer available"
+          })
+        }
+      } else if (
+        source.kind === SOURCE_KIND.memory &&
+        !authority.memory.some(
+          (candidate) =>
+            candidate.page_ref === source.page_ref && candidate.revision === source.revision
+        )
+      ) {
+        return yield* new TaskProposalConflictError({
+          kind: "source_changed",
+          message: "Task proposal Memory evidence changed or left this Space"
+        })
+      }
+    }
+  })
+
+  const startOnSpace = Effect.fn("TaskProposal.startOnSpace")(function* (
+    row: ProposalRow,
+    spaceId: string,
+    picked: string | undefined,
+    authority: TaskProposalSettlementAuthority
+  ) {
+    if (picked !== undefined && picked !== spaceId)
+      return yield* failure("invalid", "A Space's proposal starts on that Space")
+    const spaces = yield* sql`SELECT 1 FROM spaces
+      WHERE space_id = ${spaceId} AND archived_at IS NULL`
+    if (spaces.length === 0) {
+      return yield* new TaskProposalConflictError({
+        kind: "space_unavailable",
+        message: "This Space is no longer available"
+      })
+    }
+    const authoringSources = yield* sql`SELECT 1
+      FROM sessions AS session
+      JOIN chat_runs AS run ON run.session_id = session.session_id
+      WHERE session.session_id = ${row.source_session_id}
+        AND session.space_id = ${spaceId}
+        AND session.archived_at IS NULL
+        AND run.run_id = ${row.source_run_id}
+        AND json_extract(run.metadata_json, '$.turn_id') = ${row.source_turn_id}
+      LIMIT 1`
+    if (authoringSources.length === 0) {
+      return yield* new TaskProposalConflictError({
+        kind: "source_unavailable",
+        message: "The Task proposal source is no longer available"
+      })
+    }
+    const sources = yield* decodeJson(Schema.Array(TaskSourceRecordSchema), row.sources_json)
+    yield* assertItemsStored(sources)
+    yield* validateStoredSources(spaceId, sources, authority)
+    return yield* work.createInTransaction({
+      scope: { kind: "space", spaceId },
+      input: { key: row.stable_key, text: row.text, body: row.body, owner: row.owner },
+      actor: "user",
+      taskSources: sources,
+      capture: yield* decodeJson(SpaceTaskCaptureInputSchema, row.capture_json),
+      settledInference: true,
+      reuseExisting: true
+    })
+  })
+
+  const authoredWithoutSpace = (row: ProposalRow) =>
+    sql`SELECT 1 FROM chat_runs WHERE run_id = ${row.source_run_id}
+      AND json_extract(metadata_json, '$.run_policy.space.space_id') IS NULL`.pipe(
+      Effect.map((rows) => rows.length > 0)
+    )
+
+  const startWithoutSpace = Effect.fn("TaskProposal.startWithoutSpace")(function* (
+    row: ProposalRow,
+    spaceId: string
+  ) {
+    const spaces =
+      yield* sql`SELECT 1 FROM spaces WHERE space_id = ${spaceId} AND archived_at IS NULL`
+    if (spaces.length === 0) {
+      return yield* new TaskProposalConflictError({
+        kind: "space_unavailable",
+        message: "That Space is archived"
+      })
+    }
+    const sources = yield* decodeJson(Schema.Array(TaskSourceRecordSchema), row.sources_json)
+    yield* assertItemsStored(sources)
+    return yield* work.createInTransaction({
+      scope: { kind: "space", spaceId },
+      input: { key: row.stable_key, text: row.text, body: row.body, owner: row.owner },
+      actor: "user",
+      taskSources: sources,
+      capture: yield* decodeJson(SpaceTaskCaptureInputSchema, row.capture_json),
+      settledInference: true,
+      reuseExisting: true
+    })
+  })
+  return { startOnSpace, authoredWithoutSpace, startWithoutSpace }
+}
+
+const StoredRetirementSchema = Schema.Struct({
+  reason: Schema.String,
+  sources: Schema.optionalKey(Schema.Array(RetirementSourceRecordSchema))
+})
+
+type StoredSource = RetirementSourceRecord
+
+const proposalRetirementViewNO_RETIREMENT: TaskProposalRetirement = { reason: "", evidence: [] }
+
+interface Names {
+  readonly chats: ReadonlyMap<string, string | null>
+  readonly tasks: ReadonlyMap<string, string>
+  readonly items: ReadonlyMap<string, { readonly title: string; readonly url: string | null }>
+}
+
+const projectRetirements = Effect.fn("TaskProposal.projectRetirements")(function* (
+  sql: SqlClient.SqlClient,
+  rows: ReadonlyArray<{ readonly proposal_id: string; readonly retirement_json: string | null }>
+) {
+  const stored = new Map<string, typeof StoredRetirementSchema.Type | undefined>()
+  for (const row of rows) {
+    if (row.retirement_json === null) continue
+    const decoded = yield* Effect.option(decodeJson(StoredRetirementSchema, row.retirement_json))
+    stored.set(row.proposal_id, Option.getOrUndefined(decoded))
+  }
+  const sources = [...stored.values()].flatMap((receipt) => receipt?.sources ?? [])
+  const names = yield* namesOf(sql, sources).pipe(
+    Effect.orElseSucceed((): Names => ({ chats: new Map(), tasks: new Map(), items: new Map() }))
+  )
+  const result = new Map<string, TaskProposalRetirement>()
+  for (const [proposalId, receipt] of stored) {
+    if (receipt === undefined) {
+      result.set(proposalId, proposalRetirementViewNO_RETIREMENT)
+      continue
+    }
+    const evidence = new Map<string, TaskProposalRetirementEvidence>()
+    for (const source of receipt.sources ?? []) {
+      const found = evidenceOf(source, names)
+      if (found !== undefined) evidence.set(JSON.stringify(found), found)
+    }
+    result.set(proposalId, { reason: receipt.reason, evidence: [...evidence.values()] })
+  }
+  return result
+})
+
+const namesOf = Effect.fn("TaskProposal.retirementNames")(function* (
+  sql: SqlClient.SqlClient,
+  sources: ReadonlyArray<StoredSource>
+) {
+  const ids = (pick: (source: StoredSource) => string | undefined) => [
+    ...new Set(sources.flatMap((source) => pick(source) ?? []))
+  ]
+  const sessionIds = ids((source) =>
+    source.kind === TASK_PROPOSAL_RETIREMENT_SOURCE.chat ||
+    source.kind === TASK_PROPOSAL_RETIREMENT_SOURCE.chat_action
+      ? source.session_id
+      : undefined
+  )
+  const taskIds = ids((source) =>
+    source.kind === TASK_PROPOSAL_RETIREMENT_SOURCE.task ? source.item_id : undefined
+  )
+  const itemIds = ids((source) =>
+    source.kind === TASK_PROPOSAL_RETIREMENT_SOURCE.connection_item ? source.item_id : undefined
+  )
+  const sessions =
+    sessionIds.length === 0
+      ? []
+      : yield* sql<{
+          readonly session_id: string
+          readonly name: string | null
+        }>`SELECT session_id, name FROM sessions WHERE session_id IN ${sql.in(sessionIds)}`
+  const tasks =
+    taskIds.length === 0
+      ? []
+      : yield* sql<{
+          readonly item_id: string
+          readonly text: string
+        }>`SELECT item_id, text FROM space_tasks WHERE item_id IN ${sql.in(taskIds)}`
+  const items =
+    itemIds.length === 0
+      ? []
+      : yield* sql<{
+          readonly item_id: string
+          readonly title: string
+          readonly source: string
+          readonly thread_key: string
+        }>`SELECT item_id, title, source, thread_key FROM connection_items
+          WHERE item_id IN ${sql.in(itemIds)}`
+  return {
+    chats: new Map(sessions.map((row) => [row.session_id, row.name?.trim() || null])),
+    tasks: new Map(tasks.map((row) => [row.item_id, row.text])),
+    items: new Map(
+      items.map((row) => [
+        row.item_id,
+        {
+          title: row.title,
+          url: row.source === SIGNAL_SOURCE.github ? (githubItemUrl(row.thread_key) ?? null) : null
+        }
+      ])
+    )
+  }
+})
+
+const evidenceOf = (source: StoredSource, names: Names) => {
+  switch (source.kind) {
+    case TASK_PROPOSAL_RETIREMENT_SOURCE.chat:
+    case TASK_PROPOSAL_RETIREMENT_SOURCE.chat_action: {
+      const label = names.chats.get(source.session_id)
+      return label === undefined
+        ? undefined
+        : {
+            kind: "chat" as const,
+            session_id: source.session_id,
+            turn:
+              source.turn_id === null
+                ? { kind: "whole_chat" as const }
+                : { kind: "turn" as const, turn_id: source.turn_id },
+            label:
+              label === null
+                ? { kind: "unnamed" as const }
+                : { kind: "named" as const, name: label }
+          }
+    }
+    case TASK_PROPOSAL_RETIREMENT_SOURCE.memory:
+      return { kind: "memory" as const, page_ref: source.page_ref }
+    case TASK_PROPOSAL_RETIREMENT_SOURCE.task: {
+      const label = names.tasks.get(source.item_id)
+      return label === undefined
+        ? undefined
+        : { kind: "task" as const, item_id: source.item_id, label }
+    }
+    case TASK_PROPOSAL_RETIREMENT_SOURCE.connection_item: {
+      const item = names.items.get(source.item_id)
+      return item === undefined
+        ? undefined
+        : {
+            kind: "connection_item" as const,
+            item_id: source.item_id,
+            label: item.title,
+            link:
+              item.url === null
+                ? { kind: "unlinked" as const }
+                : { kind: "linked" as const, url: item.url }
+          }
+    }
+    case TASK_PROPOSAL_RETIREMENT_SOURCE.space:
+      return undefined
+  }
+}
+
+const SignalSnapshotSchema = Schema.Struct({
+  source: Schema.NonEmptyString,
+  title: Schema.String,
+  from: Schema.NullOr(Schema.String)
+})
+
+const NO_RETIREMENT: TaskProposalRetirement = { reason: "", evidence: [] }
+
+const signalOf = (snapshot: typeof SignalSnapshotSchema.Type | undefined) =>
+  snapshot === undefined
+    ? { kind: "unsignalled" as const }
+    : {
+        kind: "signal" as const,
+        source: snapshot.source,
+        title: snapshot.title,
+        from:
+          snapshot.from === null
+            ? { kind: "unnamed" as const }
+            : { kind: "named" as const, name: snapshot.from }
+      }
+
+const settled =
+  (status: "rejected" | "expired") =>
+  (row: ProposalRow): TaskProposalState | undefined =>
+    row.settled_at === null ? undefined : { status, settled_at: row.settled_at }
+
+const STATE_OF: {
+  readonly [Status in ProposalRow["status"]]: (
+    row: ProposalRow,
+    retirement: TaskProposalRetirement | undefined
+  ) => TaskProposalState | undefined
+} = {
+  held: () => ({ status: "held" }),
+  offered: (row) => ({
+    status: "offered",
+    put_off:
+      row.put_off_until === null
+        ? { kind: "in_view" }
+        : { kind: "put_off", until: row.put_off_until }
+  }),
+  accepted: (row) =>
+    row.settled_at === null
+      ? undefined
+      : {
+          status: "accepted",
+          settled_at: row.settled_at,
+          task: row.item_id === null ? { kind: "gone" } : { kind: "kept", item_id: row.item_id }
+        },
+  rejected: settled("rejected"),
+  expired: settled("expired"),
+  retired: (row, retirement) =>
+    row.settled_at === null
+      ? undefined
+      : {
+          status: "retired",
+          settled_at: row.settled_at,
+          retirement: retirement ?? NO_RETIREMENT
+        }
+}
+
+const proposalStateOf = (row: ProposalRow, retirement: TaskProposalRetirement | undefined) =>
+  STATE_OF[row.status](row, retirement)
+
+const placementOf = (row: ProposalRow) => {
+  if (row.space_id !== null) return { kind: "space", space_id: row.space_id }
+  if (row.chat_session_id !== null) return { kind: "chat", session_id: row.chat_session_id }
+  return undefined
+}
+
+const proposalFieldsOf = (
+  row: ProposalRow,
+  parts: Pick<TaskProposalFields, "capture" | "signal"> & {
+    readonly sources: ReadonlyArray<TaskSourceRecord>
+  }
+) => {
+  const placement = placementOf(row)
+  if (placement === undefined) return undefined
+  return {
+    proposal_id: row.proposal_id,
+    placement,
+    stable_key: row.stable_key,
+    text: row.text,
+    body: row.body === null ? { kind: "plain" } : { kind: "detailed", text: row.body },
+    owner: row.owner,
+    ...parts,
+    sources: parts.sources.map(publicSource),
+    origin:
+      row.source_run_id === null ||
+      row.source_session_id === null ||
+      row.source_turn_id === null ||
+      row.source_tool_call_id === null
+        ? { kind: "router" }
+        : {
+            kind: "run",
+            run_id: row.source_run_id,
+            session_id: row.source_session_id,
+            turn_id: row.source_turn_id,
+            tool_call_id: row.source_tool_call_id
+          },
+    revision: row.revision,
+    created_at: row.created_at,
+    updated_at: row.updated_at
+  }
+}
+
+const UNSTARTED: Extract<
+  ResolveTaskProposalTask,
+  { readonly kind: typeof RESOLVED_PROPOSAL_TASK.unstarted }
+> = { kind: RESOLVED_PROPOSAL_TASK.unstarted }
 
 export const makeTaskProposalStore = (options: {
   readonly reader: SqlClient.SqlClient
@@ -77,7 +509,7 @@ export const makeTaskProposalStore = (options: {
   const project = Effect.fn("TaskProposal.project")(function* (
     row: ProposalRow,
     known?: ReadonlyMap<string, TaskProposalRetirement>
-  ): Effect.fn.Return<TaskProposal, TaskProposalStoreError> {
+  ) {
     const capture = yield* decodeJson(SpaceTaskCaptureInputSchema, row.capture_json).pipe(
       Effect.mapError(corrupt)
     )
@@ -100,9 +532,7 @@ export const makeTaskProposalStore = (options: {
     )
   })
 
-  const read = Effect.fn("TaskProposal.read")(function* (
-    proposalId: string
-  ): Effect.fn.Return<ProposalRow, TaskProposalStoreError> {
+  const read = Effect.fn("TaskProposal.read")(function* (proposalId: string) {
     const rows = yield* sql<ProposalRow>`SELECT * FROM task_proposals
       WHERE proposal_id = ${proposalId}`.pipe(
       Effect.mapError((cause) => failure("storage", "Could not read Task proposal", cause))

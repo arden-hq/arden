@@ -1,29 +1,262 @@
+import type { Row } from "effect/unstable/sql/SqlConnection"
+import type { SqlClient } from "effect/unstable/sql"
+import type { SqlError } from "effect/unstable/sql/SqlError"
+import type { Statement } from "effect/unstable/sql/Statement"
 import {
   AUTOMATION_EVENT_TYPE,
-  TRIGGER_TYPE,
+  AUTOMATION_OCCURRENCE,
   type AutomationCountThrough,
   type AutomationTrigger,
   type AutomationTriggerContext,
-  type EventAutomationTrigger
+  type AutomationTriggerInput,
+  type EventAutomationTrigger,
+  mergeTriggerInputs,
+  type StoredTriggers,
+  TRIGGER_MERGE,
+  TRIGGER_TYPE,
+  type TriggerMerge
 } from "@arden-hq/protocol/automations"
-import { Effect, Option } from "effect"
-import type { AutomationRules } from "../automations/model.js"
-import { decodeJson, encodeJson, type JsonColumnError } from "./json.js"
-import { QueueContextSchema } from "./automation-queue-context.js"
-import { AutomationStoreError } from "../automations/store.js"
-import { listenerTriggers } from "./automation-schedule.js"
+import {
+  AutomationCountThroughSchema,
+  AutomationTriggerSchema
+} from "@arden-hq/protocol/effect/automations"
+import { Effect, Option, Schema } from "effect"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+
 import type { PersistenceDeps } from "./deps.js"
-import { type StoreOperation, storeError } from "./automation-rows.js"
-import { iso } from "../../runtime/clock.js"
-import { triggerChangeText } from "./automation-chat-quiet.js"
-import { enqueue, freshRow } from "./automation-enqueue.js"
-import { eventFromSnapshot, matchEvent } from "./automation-listening.js"
-import type { SqlClient } from "effect/unstable/sql"
-import type { Statement } from "effect/unstable/sql/Statement"
-import type { Row } from "effect/unstable/sql/SqlConnection"
-import type { SqlError } from "effect/unstable/sql/SqlError"
 import type { SessionLifecycleEventError } from "../sessions/events.js"
 import type { UnitOfWork } from "../unit-of-work.js"
+import { AutomationStoreError } from "../automations/store.js"
+import {
+  eventFromSnapshot,
+  matchEvent,
+  QueueContextSchema,
+  storeError,
+  type StoreOperation
+} from "./automation-rows.js"
+import { chatActivitySql } from "./turns.js"
+import { decodeJson, encodeJson, type JsonColumnError } from "./json.js"
+import { enqueue, freshRow, type QueueWriter } from "./automation-enqueue.js"
+import { eventCauseOf } from "../automations/event-cause.js"
+import { hasRunOnlyIf } from "../automations/system-settings.js"
+import { iso } from "../../runtime/clock.js"
+import { renderEvent } from "../automations/event-text.js"
+import { runOnlyIfSentences } from "../automations/event-words.js"
+import {
+  type AutomationRules,
+  EVENT_TRIGGER_REFUSAL,
+  InvalidAutomationScheduleError,
+  type PersonalAutomationTriggers,
+  type QuietChat
+} from "../automations/model.js"
+
+const QUIET_AFTER_MS = 10 * 60_000
+
+export const loadQuietChat = Effect.fn("SqliteAutomationStore.loadQuietChat")(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string
+) {
+  const rows = yield* sql<{
+    readonly public_ref: string
+    readonly name: string | null
+    readonly space_name: string | null
+  }>`
+    SELECT s.public_ref, s.name, d.name AS space_name
+    FROM sessions AS s LEFT JOIN spaces AS d ON d.space_id = s.space_id
+    WHERE s.session_id = ${sessionId}
+      AND s.archived_at IS NULL
+  `
+  const chat = rows[0]
+  if (chat === undefined) return null
+  const messages = yield* sql<{
+    readonly seq: number
+    readonly role: typeof ROLE.user | typeof ROLE.assistant
+    readonly created_at: string
+    readonly text: string | null
+  }>`
+    SELECT seq, role, created_at, search_text AS text FROM session_messages
+    WHERE session_id = ${sessionId}
+      AND ${chatActivitySql(sql, sql`message_json`)}
+    ORDER BY seq DESC
+    LIMIT 200
+  `
+  return {
+    sessionId,
+    publicRef: chat.public_ref,
+    name: chat.name,
+    spaceName: chat.space_name,
+    messages: messages.map((message) => ({
+      seq: message.seq,
+      role: message.role,
+      createdAt: message.created_at,
+      text: message.text ?? ""
+    }))
+  } satisfies QuietChat
+})
+
+export const armChatQuiet = Effect.fn("SqliteAutomationStore.armChatQuiet")(function* (input: {
+  readonly writer: QueueWriter
+  readonly rules: AutomationRules["Service"]
+  readonly automationId: string
+  readonly trigger: EventAutomationTrigger
+  readonly chat: QuietChat
+  readonly atMs: number
+  readonly nowMs: number
+}) {
+  const { sql } = input.writer
+  const pendingKey = `chat.quiet:${input.chat.sessionId}`
+  const event = input.rules.chatQuietEvent(input.chat)
+  if (event === undefined || !input.rules.eventMatches(input.trigger, event)) {
+    yield* sql`
+      DELETE FROM automation_event_queue
+      WHERE task_id = ${input.automationId} AND source = 'event' AND event_key = ${pendingKey}
+        AND ${freshRow(sql)}
+    `
+    return
+  }
+  const snapshot = {
+    queued_at: iso(input.nowMs),
+    event_type: event.eventType,
+    event_key: event.eventKey,
+    produced_by: event.producedBy,
+    context: event.context
+  }
+  const runOnlyIf = runOnlyIfSentences([input.trigger])
+  yield* enqueue(input.writer, {
+    automationId: input.automationId,
+    source: "event",
+    key: pendingKey,
+    once: `${pendingKey}:${event.eventKey}`,
+    dueAt: input.atMs + QUIET_AFTER_MS,
+    pending: "replace",
+    context: {
+      scheduled_for: null,
+      automation_run_id: null,
+      trigger_context: renderEvent(snapshot, input.nowMs),
+      trigger_context_snapshot: eventCauseOf(snapshot),
+      ...(runOnlyIf === undefined ? {} : { run_only_if: runOnlyIf })
+    }
+  })
+})
+
+const triggerChangeText = Effect.fn("SqliteAutomationStore.triggerChangeText")(function* (
+  sql: SqlClient.SqlClient,
+  trigger:
+    | { readonly source: typeof AUTOMATION_OCCURRENCE.idle; readonly input_at: string }
+    | {
+        readonly source: typeof AUTOMATION_OCCURRENCE.count
+        readonly session_id: string
+        readonly through: AutomationCountThrough
+        readonly every_n: number
+      }
+) {
+  if (trigger.source === AUTOMATION_OCCURRENCE.idle) {
+    return `## Why this run\nThe user has written nothing since ${trigger.input_at}. Anything they said before then is already known; nothing new has arrived since.`
+  }
+  const rows = yield* sql<{ readonly public_ref: string; readonly name: string | null }>`
+      SELECT public_ref, name FROM sessions WHERE session_id = ${trigger.session_id}
+    `
+  const chat = rows[0]
+  if (chat === undefined) {
+    return `## Why this run\nA chat reached ${trigger.every_n} finished runs.`
+  }
+  const sequence = AutomationCountThroughSchema.match(trigger.through, {
+    unrecorded: () => null,
+    message: (through) => through.sequence
+  })
+  const through = sequence === null ? "" : `, through message ${sequence}`
+  return [
+    "## Why this run",
+    `Chat ${JSON.stringify(chat.name ?? "Untitled chat")} (session_ref ${chat.public_ref}) reached ${trigger.every_n} finished runs since this Automation last counted${through}.`,
+    `Read what changed with session_read(session_ref="${chat.public_ref}"${sequence === null ? "" : `, around_seq=${sequence}`}).`
+  ].join("\n")
+})
+
+export const AutomationTriggersSchema = Schema.Array(AutomationTriggerSchema)
+
+export const listenerTriggers = (row: {
+  readonly task_id: string
+  readonly triggers: string
+}): Effect.Effect<readonly AutomationTrigger[] | undefined, never, never> =>
+  decodeJson(AutomationTriggersSchema, row.triggers).pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("Skipping Automation with corrupt stored triggers", {
+        automationId: row.task_id,
+        cause
+      }).pipe(Effect.as(undefined))
+    )
+  )
+
+export const scheduleEffect = (
+  rules: AutomationRules["Service"],
+  triggers: Parameters<AutomationRules["Service"]["triggers"]>[0],
+  operation: AutomationStoreError["operation"],
+  automationId?: string
+): Effect.Effect<PersonalAutomationTriggers, AutomationStoreError> =>
+  Effect.try({
+    try: () => rules.triggers(triggers),
+    catch: (cause) =>
+      new AutomationStoreError({
+        operation,
+        reason: "invalid",
+        message:
+          cause instanceof InvalidAutomationScheduleError
+            ? cause.message
+            : "The Automation schedule is invalid",
+        ...(automationId === undefined ? {} : { automationId }),
+        cause
+      })
+  })
+
+export const writtenTriggers = (
+  stored: StoredTriggers,
+  sent: ReadonlyArray<AutomationTriggerInput>,
+  operation: AutomationStoreError["operation"],
+  automationId?: string
+): Effect.Effect<StoredTriggers, AutomationStoreError> => {
+  const merged = mergeTriggerInputs(stored, sent)
+  if (merged.kind === TRIGGER_MERGE.ok) return Effect.succeed(merged)
+  return Effect.fail(
+    new AutomationStoreError({
+      operation,
+      reason: "invalid",
+      message: MERGE_REFUSAL[merged.kind](merged.id),
+      ...(automationId === undefined ? {} : { automationId })
+    })
+  )
+}
+
+const MERGE_REFUSAL: Readonly<
+  Record<Exclude<TriggerMerge["kind"], typeof TRIGGER_MERGE.ok>, (id: string) => string>
+> = {
+  unknown_id: (id) => `This Automation has no trigger ${id}; send a new trigger without an id`,
+  deleted_id: (id) =>
+    `Trigger ${id} was deleted since these triggers were read; read the Automation again and send its current triggers`,
+  duplicate_id: (id) => `Trigger ${id} is sent twice`,
+  missing_app_event: () => EVENT_TRIGGER_REFUSAL.missingAppEvent
+}
+
+export const sameTriggers = (
+  left: ReadonlyArray<AutomationTrigger>,
+  right: ReadonlyArray<AutomationTrigger>
+): boolean => JSON.stringify(left.map(withoutId)) === JSON.stringify(right.map(withoutId))
+
+const withoutId = ({ id: _id, ...trigger }: AutomationTrigger) => trigger
+
+export const refuseSystemRunOnlyIf = (
+  triggers: ReadonlyArray<AutomationTrigger>,
+  automationId: string
+): Effect.Effect<void, AutomationStoreError> =>
+  triggers.some(hasRunOnlyIf)
+    ? Effect.fail(
+        new AutomationStoreError({
+          operation: "update",
+          reason: "invalid",
+          message: "This system Automation's triggers take no run_only_if sentence",
+          automationId
+        })
+      )
+    : Effect.void
 
 export const dropMeasuredRows = (sql: SqlClient.SqlClient, automationId: string): Statement<Row> =>
   sql`DELETE FROM automation_event_queue
@@ -110,7 +343,7 @@ export const makeTriggerArming = ({
   const sql = writer.sql
   const listeningAutomations = Effect.fn("SqliteAutomationStore.listeningAutomations")(function* (
     operation: StoreOperation
-  ): Effect.fn.Return<ReadonlyArray<ListeningAutomation>, AutomationStoreError> {
+  ) {
     const rows = yield* sql<{
       readonly task_id: string
       readonly triggers: string

@@ -1,23 +1,230 @@
-import { messageQuote } from "./message-quote.js"
+import type { Row } from "effect/unstable/sql/SqlConnection"
+import type { SqlClient } from "effect/unstable/sql"
+import type { SqlError } from "effect/unstable/sql/SqlError"
+import type { Statement } from "effect/unstable/sql/Statement"
+import { CommunicationArrivalSchema } from "@arden-hq/protocol/effect/chat"
+import { Context, DateTime, Effect, Option, Schema } from "effect"
+import { OwnerPresenceInputSchema } from "@arden-hq/protocol/effect/runs"
+import { canonicalJson } from "@arden-hq/std/json"
+import { cutText, foldSpace } from "@arden-hq/std/text"
+import { sha256Hex } from "@arden-hq/std/hash"
 import {
-  COMMUNICATION_DOOR,
   type ChatUpdate,
+  COMMUNICATION_DOOR,
+  type CommunicationArrival,
   type CommunicationDoor
 } from "@arden-hq/protocol/chat"
-import { Context, Effect, Option } from "effect"
-import type { SqlClient } from "effect/unstable/sql"
+
 import type { RunDeliveryPayload, TellDeliveryMeta } from "../deliveries/model.js"
-import { STORE_REASON } from "../errors.js"
+import type { SessionLifecycleEventError, SessionLifecycleEvents } from "../sessions/events.js"
+import type { WorkOwner } from "./automation-rows.js"
 import { ATTENTION_VERDICT, type AttentionVerdict } from "../runs/outcome-verdict.js"
-import type { SessionLifecycleEvents } from "../sessions/events.js"
+import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
+import { OwnerPresenceStore } from "../presence/store.js"
+import { STORE_REASON } from "../errors.js"
 import { SessionStoreError } from "../sessions/store.js"
+import { WorkStoreError } from "../work/store.js"
+import {
+  allocateSequence,
+  type CommunicationDeliveryPayload,
+  communicationError
+} from "./continuity.js"
 import { arrivalHeadline, arrivalSource, doorRef } from "../transcript/chat-events.js"
+import { chatRow, type DestinationRow } from "./run-context.js"
+import { enqueueRunDelivery, workError } from "./work-records.js"
+import { ensureSpaceConversationInTransaction } from "./space-jobs.js"
+import { insertSession } from "./session-rows.js"
+import { iso } from "../../runtime/clock.js"
+import { mainSpaceId } from "./space-row.js"
 import { makeUnitOfWork, UnitOfWork } from "../unit-of-work.js"
-import { postQuietLine } from "./ending-arrival.js"
-import { mainSpaceId } from "./main-space.js"
-import { chatRow, type DestinationRow } from "./run-destination.js"
-import { ensureSpaceConversationInTransaction } from "./space-conversation.js"
-import { enqueueRunDelivery } from "./work-delivery-routing.js"
+import { messageQuote } from "./turns.js"
+import { namedPublicRef } from "../public-ref.js"
+import { nextId, type PersistenceDeps } from "./deps.js"
+
+export type ArrivalEvent = ChatUpdate["event"]
+
+const LINE_LIMIT = 500
+
+const arrivalLine = (text: string): string => cutText(foldSpace(text), LINE_LIMIT)
+
+const postQuietLine = Effect.fn("EndingArrival.postQuietLine")(function* (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly occurrenceKey: string
+  readonly sourceRunId: string
+  readonly sourceSessionRef: string
+  readonly destination: DestinationRow
+  readonly line: string
+  readonly door: CommunicationDoor
+  readonly event: ArrivalEvent
+  readonly occurredAt: string
+  readonly tell?: TellDeliveryMeta | undefined
+}) {
+  const { sql, destination, event, occurredAt } = options
+  const line = arrivalLine(options.line)
+  if (line === "") return
+  const deliveryId = sha256Hex(options.occurrenceKey)
+  if (
+    (yield* sql`SELECT 1 FROM automation_deliveries WHERE delivery_id = ${deliveryId}`).length > 0
+  )
+    return
+  const sequence = yield* allocateSequence(sql)
+  const draft = {
+    arrival_id: deliveryId,
+    occurrence_key: options.occurrenceKey,
+    source_run_id: options.sourceRunId,
+    source_session_ref: options.sourceSessionRef,
+    destination_session_ref: destination.public_ref,
+    source_sequence: sequence,
+    occurred_at: occurredAt,
+    line,
+    door: options.door,
+    event
+  }
+  const payloadHash = sha256Hex(canonicalJson(draft))
+  const arrival: CommunicationArrival = yield* Schema.decodeUnknownEffect(
+    CommunicationArrivalSchema
+  )({
+    ...draft,
+    payload_hash: payloadHash
+  }).pipe(
+    Effect.mapError((cause) => communicationError("invalid", "Ending arrival is invalid", cause))
+  )
+  const payload: CommunicationDeliveryPayload = {
+    kind: "communication",
+    event,
+    occurrenceKey: options.occurrenceKey,
+    requestHash: payloadHash,
+    payloadHash,
+    sourceSequence: sequence,
+    sourceRunId: options.sourceRunId,
+    sourceSessionRef: options.sourceSessionRef,
+    destinationSessionId: destination.session_id,
+    destinationSpaceId: destination.space_id,
+    visible: true,
+    shown: false,
+    ...(options.tell === undefined ? {} : { tell: options.tell }),
+    arrival
+  }
+  yield* sql`INSERT INTO automation_deliveries (
+      delivery_id, task_id, delivered_at, subject, body, payload, status, created_at,
+      destinations, attempt_count, next_attempt_at, last_error, communication_sequence
+    ) VALUES (
+      ${deliveryId}, NULL, NULL, ${event}, ${arrival.line}, ${canonicalJson(payload)},
+      'pending', ${occurredAt}, '[]', 0, NULL, NULL, ${sequence}
+    ) ON CONFLICT(delivery_id) DO NOTHING`
+  yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.communication)
+})
+
+export const taskDoor = (itemId: string, title: string): CommunicationDoor => ({
+  kind: "task",
+  label: cutText(title, 160),
+  item_id: itemId,
+  href: `arden:task/${encodeURIComponent(itemId)}`
+})
+
+const PRESENCE_LEASE_MS = 30_000
+
+export const ownerPresentSql = (sql: SqlClient.SqlClient, at: string): Statement<Row> =>
+  sql`EXISTS (SELECT 1 FROM owner_presence WHERE lease_until > ${at})`
+
+export const makeOwnerPresenceStore = ({
+  writer
+}: Pick<PersistenceDeps, "writer">): OwnerPresenceStore["Service"] => {
+  const sql = writer.sql
+  return OwnerPresenceStore.of({
+    record: Effect.fn("OwnerPresenceStore.record")(function* (input) {
+      const valid = yield* Schema.decodeUnknownEffect(OwnerPresenceInputSchema)(input).pipe(
+        Effect.mapError((cause) => workError("invalid", "Invalid owner presence", cause))
+      )
+      return yield* writer
+        .transact(
+          Effect.gen(function* () {
+            const now = DateTime.formatIso(yield* DateTime.now)
+            const clients = yield* sql<{
+              readonly sequence: number
+            }>`SELECT sequence FROM owner_presence WHERE client_id = ${valid.client_id}`
+            if (clients[0] && clients[0].sequence >= valid.sequence) return
+            const lease = valid.active ? iso(Date.parse(now) + PRESENCE_LEASE_MS) : now
+            yield* sql`INSERT INTO owner_presence (client_id, sequence, last_seen_at, lease_until)
+              VALUES (${valid.client_id}, ${valid.sequence}, ${valid.active ? now : null}, ${lease})
+              ON CONFLICT(client_id) DO UPDATE SET sequence = excluded.sequence, lease_until = excluded.lease_until,
+                last_seen_at = COALESCE(excluded.last_seen_at, owner_presence.last_seen_at)`
+          })
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            cause instanceof WorkStoreError
+              ? cause
+              : workError("storage", "Could not update owner presence", cause)
+          )
+        )
+    })
+  })
+}
+
+export const attemptRunSessionId = (trunk: string, attemptId: number): string =>
+  `${trunk}::i${attemptId}`
+
+interface OwnerChats {
+  readonly openChat: (chat: {
+    readonly owner: WorkOwner
+    readonly name: string
+    readonly spaceId: string | null
+    readonly model: string | null
+    readonly now: string
+  }) => Effect.Effect<string, SqlError | SessionLifecycleEventError, UnitOfWork>
+  readonly isLiveChat: (sessionId: string) => Effect.Effect<boolean, SqlError>
+}
+
+export const makeOwnerChats = (
+  sql: SqlClient.SqlClient,
+  sessionEvents: SessionLifecycleEvents["Service"]
+): OwnerChats => {
+  const openChat = Effect.fn("SqliteAutomationStore.openChat")(function* (chat: {
+    readonly owner: WorkOwner
+    readonly name: string
+    readonly spaceId: string | null
+    readonly model: string | null
+    readonly now: string
+  }) {
+    const threadId = yield* nextId
+    const { owner } = chat
+    yield* insertSession({
+      sql,
+      session: {
+        type: "channel",
+        sessionId: threadId,
+        publicRef: namedPublicRef(chat.name, threadId),
+        startedAt: chat.now,
+        name: chat.name,
+        metadata: "{}",
+        spaceId: chat.spaceId,
+        chatModel: chat.model,
+        originAutomationId: owner.key
+      },
+      lifecycle: {
+        kind: "announce",
+        events: sessionEvents,
+        complete: sql`UPDATE scheduled_tasks SET thread_id = ${threadId}
+                WHERE task_id = ${owner.key} AND purpose IN ('user_automation', 'system')`.pipe(
+          Effect.asVoid
+        )
+      }
+    })
+    return threadId
+  })
+
+  const isLiveChat = Effect.fn("SqliteAutomationStore.isLiveChat")(function* (sessionId: string) {
+    const live = yield* sql<{ readonly session_id: string }>`
+      SELECT session_id FROM sessions
+      WHERE session_id = ${sessionId} AND archived_at IS NULL
+      LIMIT 1
+    `
+    return live.length > 0
+  })
+
+  return { openChat, isLiveChat }
+}
 
 export type UpdatePayload = Extract<RunDeliveryPayload, { readonly kind: "update" }>
 

@@ -1,10 +1,11 @@
-import { StoredRunQuestionContentSchema, type StoredRunQuestion } from "../runs/stored-question.js"
-import { RunContextSchema } from "../runs/stored-context.js"
-import { StoredRunQuestionSchema } from "../runs/stored-question.js"
-import { Effect, Option, Schema } from "effect"
-import type { SqlClient } from "effect/unstable/sql"
-import { journalRecordsSql } from "@arden-hq/journal/effect"
-import type { WorkStore, WorkStoreError } from "../work/store.js"
+import type { Statement } from "effect/unstable/sql/Statement"
+import type { Row } from "effect/unstable/sql/SqlConnection"
+import type {
+  Statement as PendingDecisionCardsStatement,
+  Statement as QuestionEventsStatement,
+  SqlClient
+} from "effect/unstable/sql"
+import { DateTime, Effect, Option, Schema } from "effect"
 import {
   RUN_PAGE,
   RUN_PAGE_NEXT,
@@ -12,15 +13,183 @@ import {
   RUN_QUESTION_STATE,
   type RunQuestionFilter
 } from "@arden-hq/protocol/runs"
-import type { Fragment, Statement } from "effect/unstable/sql/Statement"
-import type { Row } from "effect/unstable/sql/SqlConnection"
-import { SESSION_LIFECYCLE_STREAM_ID } from "../sessions/events.js"
+import { journalRecordsSql } from "@arden-hq/journal/effect"
+
+import type { WorkStore, WorkStoreError } from "../work/store.js"
+import { RunContextSchema } from "../runs/stored-context.js"
+import { SESSION_LIFECYCLE_STREAM_ID, type SessionLifecycleEvents } from "../sessions/events.js"
+import { causingAutomation, readRunCause } from "./run-cause.js"
 import { decodeJson } from "./json.js"
-import { questionVisiblePredicate } from "./question-events.js"
-import { runColumns, runDestinationSessionId } from "./run-destination.js"
-import { workError } from "./work-records.js"
-import { ruleSavedInSql } from "./permissions.js"
 import { decodeOpaque, encodeOpaque } from "../../lib/opaque-ref.js"
+import { liftChat } from "./session-rows.js"
+import { linkedTask } from "./events.js"
+import { ruleSavedInSql } from "./permissions.js"
+import { runColumns, type RunColumns, runDestinationSessionId } from "./run-context.js"
+import { taskOpenSql } from "./task-status-sql.js"
+import { toldKey, UnitOfWork } from "../unit-of-work.js"
+import { touch } from "./tells/capture.js"
+import {
+  type StoredRunQuestion,
+  StoredRunQuestionContentSchema,
+  StoredRunQuestionSchema
+} from "../runs/stored-question.js"
+import { workError } from "./work-records.js"
+
+const questionTaskAuthorityPredicate = (
+  sql: SqlClient.SqlClient,
+  metadata: QuestionEventsStatement.Fragment
+) => sql`(
+  json_extract(${metadata}, '$.run_context.task.item_id') IS NULL
+  OR EXISTS (
+    SELECT 1 FROM space_tasks AS question_task
+    LEFT JOIN spaces AS question_task_space ON question_task_space.space_id = question_task.space_id
+    WHERE question_task.item_id = json_extract(${metadata}, '$.run_context.task.item_id')
+      AND question_task.generation = json_extract(${metadata}, '$.run_context.task.generation')
+      AND ${taskOpenSql("question_task")}
+      AND (question_task.space_id IS NULL OR question_task_space.archived_at IS NULL)
+  )
+)`
+
+export const runAsksVisiblePredicate = (
+  sql: SqlClient.SqlClient,
+  run: RunColumns
+): QuestionEventsStatement.Statement<Row> =>
+  sql`${questionTaskAuthorityPredicate(sql, run.metadata)}
+    AND EXISTS (
+      SELECT 1 FROM sessions AS question_destination
+      LEFT JOIN spaces AS question_destination_space
+        ON question_destination_space.space_id = question_destination.space_id
+      WHERE question_destination.session_id = ${runDestinationSessionId(sql, run)}
+        AND question_destination.archived_at IS NULL
+        AND (
+          question_destination.space_id IS NULL
+          OR question_destination_space.archived_at IS NULL
+        )
+    )`
+
+export const questionVisiblePredicate = (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly run: RunColumns
+  readonly resolution: QuestionEventsStatement.Fragment
+  readonly closedAt: QuestionEventsStatement.Fragment
+}): QuestionEventsStatement.Statement<Row> => {
+  const { sql, run, resolution, closedAt } = options
+  return sql`${resolution} IS NULL AND ${closedAt} IS NULL
+    AND ${runAsksVisiblePredicate(sql, run)}`
+}
+
+export const appendQuestionChange = Effect.fn(function* (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly sessionEvents: Pick<SessionLifecycleEvents["Service"], "appendEventInTransaction">
+  readonly questionId: string
+}) {
+  const rows = yield* options.sql<{
+    readonly run_id: string
+    readonly session_id: string
+    readonly item_id: string | null
+  }>`SELECT q.run_id,
+    ${runDestinationSessionId(options.sql, runColumns(options.sql, "r"))} AS session_id,
+    json_extract(r.metadata_json, '$.run_context.task.item_id') AS item_id
+    FROM run_questions AS q JOIN chat_runs AS r ON r.run_id = q.run_id
+    WHERE q.question_id = ${options.questionId}`
+  const row = rows[0]
+  if (!row) return false
+  yield* (yield* UnitOfWork).markTold(toldKey.question(options.questionId))
+  yield* options.sessionEvents.appendEventInTransaction({
+    type: "question_changed",
+    question_id: options.questionId,
+    run_id: row.run_id,
+    session_id: row.session_id,
+    task: linkedTask(row.item_id)
+  })
+  return true
+})
+
+export const appendQuestionChanges = Effect.fn("QuestionEvents.appendMany")(function* (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly sessionEvents: Pick<SessionLifecycleEvents["Service"], "appendEventInTransaction">
+  readonly questionIds: ReadonlyArray<string>
+}) {
+  const questionIds = [...new Set(options.questionIds)].sort()
+  yield* Effect.forEach(
+    questionIds,
+    (questionId) =>
+      appendQuestionChange({
+        sql: options.sql,
+        sessionEvents: options.sessionEvents,
+        questionId
+      }),
+    { discard: true }
+  )
+})
+
+export const readOpenTaskQuestionIds = Effect.fn("QuestionEvents.readOpenTask")(function* (
+  sql: SqlClient.SqlClient,
+  itemId: string
+) {
+  const rows = yield* sql<{ readonly question_id: string }>`
+    SELECT question.question_id
+    FROM run_questions AS question
+    JOIN chat_runs AS run ON run.run_id = question.run_id
+    WHERE ${questionVisiblePredicate({
+      sql,
+      run: runColumns(sql, "run"),
+      resolution: sql`question.resolution`,
+      closedAt: sql`question.closed_at`
+    })}
+      AND json_extract(run.metadata_json, '$.run_context.task.item_id') = ${itemId}
+    ORDER BY question.question_id`
+  return rows.map((row) => row.question_id)
+})
+
+const asking = (sql: SqlClient.SqlClient) => sql`JOIN chat_runs AS card_run
+  ON card_run.run_id = source.run_id AND ${runAsksVisiblePredicate(sql, runColumns(sql, "card_run"))}`
+
+const destination = (sql: SqlClient.SqlClient) =>
+  sql`COALESCE(${runDestinationSessionId(sql, runColumns(sql, "card_run"))}, source.session_id)
+    AS destination_session_id,
+    COALESCE(json_extract(card_run.metadata_json, '$.run_context.belongs_to'),
+      json_extract(card_run.metadata_json, '$.run_context.origin')) AS work_json`
+
+export const pendingDecisionCards = (
+  sql: SqlClient.SqlClient,
+  session: PendingDecisionCardsStatement.Fragment = sql`1 = 1`
+): PendingDecisionCardsStatement.Statement<Row> => sql`
+  SELECT source.run_id, source.session_id, source.tool_call_id, source.tool_name,
+         source.action, source.scope, source.preview, source.diff, source.requested_at,
+         source.kind, source.payload_json, source.expires_at, source.result_feedback,
+         source.resolution_json, source.status, source.resolved_at,
+         CASE WHEN source.delivery_mode = 'deferred' THEN 'deferred' ELSE 'run' END AS source,
+         ${destination(sql)}
+  FROM pending_approvals AS source ${asking(sql)}
+  WHERE source.status = 'pending' AND ${session}
+`
+
+export const decisionRoutesSql = (
+  sql: SqlClient.SqlClient
+): PendingDecisionCardsStatement.Statement<Row> => sql`
+  SELECT visibility.viewer_session_id, visibility.source_session_id, visibility.source_kind,
+    visibility.run_id, visibility.tool_call_id, visibility.route_basis AS basis
+  FROM pending_decision_visibility AS visibility
+  UNION ALL
+  SELECT card.destination_session_id, card.session_id, card.source, card.run_id,
+    card.tool_call_id, 'destination_v1'
+  FROM (${pendingDecisionCards(sql)}) AS card
+  WHERE NOT EXISTS (SELECT 1 FROM pending_decision_visibility AS seen
+    WHERE seen.source_kind = card.source AND seen.run_id = card.run_id
+      AND seen.tool_call_id = card.tool_call_id
+      AND seen.viewer_session_id = card.destination_session_id)
+`
+
+export const visiblePendingDecisionCards = (
+  sql: SqlClient.SqlClient,
+  viewerSessionId: string
+): PendingDecisionCardsStatement.Statement<Row> => sql`
+  SELECT card.* FROM (${pendingDecisionCards(sql)}) AS card
+  WHERE EXISTS (SELECT 1 FROM (${decisionRoutesSql(sql)}) AS route
+    WHERE route.viewer_session_id = ${viewerSessionId} AND route.source_kind = card.source
+      AND route.run_id = card.run_id AND route.tool_call_id = card.tool_call_id)
+`
 
 export interface QuestionRow {
   readonly question_id: string
@@ -181,7 +350,7 @@ export const makeRunQuestionReader = (sql: SqlClient.SqlClient): RunQuestionRead
     return yield* decode(rows[0])
   })
 
-  const questionFilterClauses = (filter: RunQuestionFilter): ReadonlyArray<Fragment> => {
+  const questionFilterClauses = (filter: RunQuestionFilter) => {
     switch (filter.kind) {
       case RUN_QUESTION_FILTER.all:
         return []
@@ -248,3 +417,90 @@ export const makeRunQuestionReader = (sql: SqlClient.SqlClient): RunQuestionRead
   })
   return { get, questions, select, openSelect, decode }
 }
+
+type AskChange =
+  | {
+      readonly kind: "approval_opened"
+      readonly runId: string
+      readonly sessionId: string
+      readonly toolCallId: string
+      readonly toolName: string
+    }
+  | { readonly kind: "question_changed"; readonly questionId: string }
+
+export const journalAskChange = Effect.fn("AskChanges.journal")(function* (
+  sql: SqlClient.SqlClient,
+  sessionEvents: Pick<
+    SessionLifecycleEvents["Service"],
+    "appendEventInTransaction" | "appendInTransaction"
+  >,
+  change: AskChange
+) {
+  switch (change.kind) {
+    case "approval_opened": {
+      yield* markAskDestination(sql, sessionEvents, change.runId)
+      const cause = yield* readRunCause(sql, change.runId)
+      yield* sessionEvents.appendEventInTransaction({
+        type: "approval_waiting",
+        run_id: change.runId,
+        session_id: change.sessionId,
+        tool_call_id: change.toolCallId,
+        tool_name: change.toolName,
+        ...cause
+      })
+      return true
+    }
+    case "question_changed": {
+      const open = yield* sql<{ readonly run_id: string }>`SELECT run_id FROM run_questions
+        WHERE question_id = ${change.questionId} AND resolution IS NULL AND closed_at IS NULL`
+      if (open[0] !== undefined) yield* markAskDestination(sql, sessionEvents, open[0].run_id)
+      return yield* appendQuestionChange({ sql, sessionEvents, questionId: change.questionId })
+    }
+  }
+})
+
+const refreshAskDestination = Effect.fn("AskChanges.refreshDestination")(function* (
+  sql: SqlClient.SqlClient,
+  sessionEvents: Pick<SessionLifecycleEvents["Service"], "appendInTransaction">,
+  runId: string
+) {
+  const rows = yield* sql<{ readonly session_id: string }>`SELECT destination.session_id
+    FROM chat_runs AS run
+    JOIN sessions AS destination ON destination.session_id = ${runDestinationSessionId(sql, runColumns(sql, "run"))}
+    WHERE run.run_id = ${runId} AND destination.session_id <> run.session_id
+      AND destination.session_type IN ('chat', 'channel')`
+  if (rows[0] !== undefined)
+    yield* sessionEvents.appendInTransaction("session_activity", rows[0].session_id)
+})
+
+const markAskDestination = Effect.fn("AskChanges.markDestination")(function* (
+  sql: SqlClient.SqlClient,
+  sessionEvents: Pick<
+    SessionLifecycleEvents["Service"],
+    "appendEventInTransaction" | "appendInTransaction"
+  >,
+  runId: string
+) {
+  const at = DateTime.formatIso(yield* DateTime.now)
+  const rows = yield* sql<{ readonly session_id: string }>`SELECT destination.session_id
+    FROM chat_runs AS run
+    JOIN sessions AS destination ON destination.session_id = ${runDestinationSessionId(sql, runColumns(sql, "run"))}
+    WHERE run.run_id = ${runId} AND destination.session_id <> run.session_id
+      AND destination.session_type IN ('chat', 'channel')`
+  const destination = rows[0]
+  if (destination !== undefined)
+    yield* liftChat(sql, sessionEvents, { sessionId: destination.session_id, at })
+})
+
+export const announceRunAskChange = Effect.fn("AskChanges.announceRunAsk")(function* (
+  sql: SqlClient.SqlClient,
+  sessionEvents: SessionLifecycleEvents["Service"],
+  runId: string
+) {
+  yield* refreshAskDestination(sql, sessionEvents, runId)
+  const owners = yield* sql<{ readonly task_id: string | null }>`
+    SELECT ${causingAutomation(sql, "run")} AS task_id
+    FROM chat_runs AS run WHERE run.run_id = ${runId}`
+  for (const owner of owners)
+    if (owner.task_id !== null) yield* touch(sql, "automation", owner.task_id)
+})

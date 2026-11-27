@@ -4,7 +4,7 @@ import { expect, it } from "vitest"
 import { automationRulesLayer } from "../src/automations/rules.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import { AutomationId, AutomationRules } from "../src/persistence/automations/model.js"
-import { resumeDueAutomations } from "../src/persistence/sqlite/automation-resume.js"
+import { resumeDueAutomations } from "../src/persistence/sqlite/automation-auto-pause.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { changes } from "./fixtures/automation-input.js"
 

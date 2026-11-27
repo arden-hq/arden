@@ -1,9 +1,9 @@
 import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
 import { contextSize, messageEnd, RUN_USAGE } from "@arden-hq/protocol/chat"
 import { type StoredRunUsage, wireRunUsage } from "../runs/stored-result.js"
-import { journalRunIdSql } from "./journal-run-boundary.js"
+import { journalRunIdSql } from "./journal-retention.js"
 import { randomUUID } from "node:crypto"
-import type { RunEnding } from "./tool-uncertainty.js"
+import type { RunEnding } from "./tool-terminal.js"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import type { ChatRunErrorCode } from "@arden-hq/protocol/chat"
 import { journalRecordsSql } from "@arden-hq/journal/effect"
@@ -19,14 +19,12 @@ import {
   visibleMessageCount
 } from "../transcript/model.js"
 import { transcriptSearchText } from "../transcript/search-text.js"
-import { announceAnswers } from "./chat-pending.js"
-import { hasResumableTail } from "./chat-transcript.js"
+import { announceAnswers } from "./chat-queue.js"
+import { assistantTextStart, hasResumableTail, releaseKeyMessageCopies } from "./chat-transcript.js"
 import { decodeJson, encodeJson } from "./json.js"
 import { activeRunStatusList } from "./status-sets.js"
 import { appendSessionTurn } from "./turns.js"
 import type { RunTerminal } from "../runs/ending.js"
-import { releaseKeyMessageCopies } from "./chat-key-message.js"
-import { assistantTextStart } from "./assistant-text-start.js"
 import type { StreamedPart } from "../transcript/minted-ids.js"
 
 interface LatestMessageRow {

@@ -12,7 +12,7 @@ import type { AutomationDiagnostics } from "./diagnostics.js"
 import type { SystemAutomationSpec } from "./model.js"
 import type { AutomationStoreError } from "./store.js"
 import type { AutomationId } from "./model.js"
-import type { AutomationWriteSource } from "../sqlite/automation-instruction-provenance.js"
+import type { AutomationWriteSource } from "../sqlite/automation-update.js"
 
 export const PROMPT_WRITER = { owner: "owner", agent: "agent" } as const
 
