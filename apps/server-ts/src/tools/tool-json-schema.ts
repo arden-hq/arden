@@ -6,15 +6,13 @@ export const JSON_SCHEMA_TYPE = { object: "object", string: "string" } as const
 
 type JsonSchemaType = (typeof JSON_SCHEMA_TYPE)[keyof typeof JSON_SCHEMA_TYPE]
 
-const JSON_SCHEMA_KEYWORD = { type: "type", enum: "enum", const: "const" } as const
-
 export const isSchemaOfType = (
   schema: Readonly<Record<string, unknown>>,
   type: JsonSchemaType
-): boolean => schema[JSON_SCHEMA_KEYWORD.type] === type
+): boolean => schema.type === type
 
 export const takesAnyValue = (schema: Readonly<Record<string, unknown>>): boolean =>
-  schema[JSON_SCHEMA_KEYWORD.enum] === undefined && schema[JSON_SCHEMA_KEYWORD.const] === undefined
+  schema.enum === undefined && schema.const === undefined
 
 interface ObjectVariant {
   readonly properties: Readonly<Record<string, unknown>>
@@ -40,9 +38,7 @@ const stringEnum = (value: unknown): ReadonlyArray<unknown> | undefined =>
   Predicate.isObject(value) &&
   value.type === JSON_SCHEMA_TYPE.string &&
   Array.isArray(value.enum) &&
-  Object.keys(value).every(
-    (key) => key === JSON_SCHEMA_KEYWORD.type || key === JSON_SCHEMA_KEYWORD.enum
-  )
+  Object.keys(value).every((key) => key === "type" || key === "enum")
     ? value.enum
     : undefined
 

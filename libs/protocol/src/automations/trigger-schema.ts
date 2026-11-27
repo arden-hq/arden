@@ -225,41 +225,80 @@ const PLAIN_EVENT_TYPES = Object.values(AUTOMATION_EVENT_TYPE).filter(
   (type): type is PlainEventType => type !== LEAD_EVENT && type !== APP_EVENT
 )
 
-const triggerVariants = <
+const triggerFieldVariants = <
   const Id extends Schema.Struct.Fields,
   Filters extends Schema.Struct.Fields,
   Lead extends Schema.Top,
   App extends Schema.Top
 >(
-  struct: StructOf,
   id: Id,
   ev: { readonly filters: Filters; readonly lead: Lead; readonly app: App }
 ) =>
   [
-    struct({ ...id, type: Schema.Literal(TRIGGER_TYPE.time), schedule: TimeTriggerScheduleSchema }),
-    struct({
+    { ...id, type: Schema.Literal(TRIGGER_TYPE.time), schedule: TimeTriggerScheduleSchema },
+    {
       ...id,
       type: Schema.Literal(TRIGGER_TYPE.event),
       event_type: Schema.Literal(LEAD_EVENT),
       lead: ev.lead,
       ...ev.filters
-    }),
-    struct({
+    },
+    {
       ...id,
       type: Schema.Literal(TRIGGER_TYPE.event),
       event_type: Schema.Literal(APP_EVENT),
       mcp_event: ev.app,
       ...ev.filters
-    }),
-    struct({
+    },
+    {
       ...id,
       type: Schema.Literal(TRIGGER_TYPE.event),
       event_type: Schema.Literals(PLAIN_EVENT_TYPES),
       ...ev.filters
-    }),
-    struct({ ...id, type: Schema.Literal(TRIGGER_TYPE.idle), idle_minutes: PositiveIntSchema }),
-    struct({ ...id, type: Schema.Literal(TRIGGER_TYPE.count), every_n: PositiveIntSchema })
+    },
+    { ...id, type: Schema.Literal(TRIGGER_TYPE.idle), idle_minutes: PositiveIntSchema },
+    { ...id, type: Schema.Literal(TRIGGER_TYPE.count), every_n: PositiveIntSchema }
   ] as const
+
+const strictTriggers = <
+  const Id extends Schema.Struct.Fields,
+  Filters extends Schema.Struct.Fields,
+  Lead extends Schema.Top,
+  App extends Schema.Top
+>(
+  id: Id,
+  ev: { readonly filters: Filters; readonly lead: Lead; readonly app: App }
+) => {
+  const [time, lead, app, plain, idle, count] = triggerFieldVariants(id, ev)
+  return Schema.Union([
+    Schema.Struct(time),
+    Schema.Struct(lead),
+    Schema.Struct(app),
+    Schema.Struct(plain),
+    Schema.Struct(idle),
+    Schema.Struct(count)
+  ])
+}
+
+const extraTriggers = <
+  const Id extends Schema.Struct.Fields,
+  Filters extends Schema.Struct.Fields,
+  Lead extends Schema.Top,
+  App extends Schema.Top
+>(
+  id: Id,
+  ev: { readonly filters: Filters; readonly lead: Lead; readonly app: App }
+) => {
+  const [time, lead, app, plain, idle, count] = triggerFieldVariants(id, ev)
+  return Schema.Union([
+    withExtras(time),
+    withExtras(lead),
+    withExtras(app),
+    withExtras(plain),
+    withExtras(idle),
+    withExtras(count)
+  ])
+}
 
 const specEvent = (condition: Schema.Codec<AutomationCondition>) => ({
   filters: { run_only_if: RunOnlyIfSchema, condition: oldConditionSchema(condition) },
@@ -267,31 +306,28 @@ const specEvent = (condition: Schema.Codec<AutomationCondition>) => ({
   app: McpEventSelectorSchema
 })
 
-export const AutomationTriggerSchema = Schema.Union(
-  triggerVariants(withExtras, { id: TriggerIdSchema }, specEvent(AutomationConditionSchema))
+export const AutomationTriggerSchema = extraTriggers(
+  { id: TriggerIdSchema },
+  specEvent(AutomationConditionSchema)
 )
 
-export const AutomationTriggerSpecSchema = Schema.Union(
-  triggerVariants(withExtras, {}, specEvent(AutomationConditionSchema))
+export const AutomationTriggerSpecSchema = extraTriggers({}, specEvent(AutomationConditionSchema))
+
+export const AutomationTriggerSpecInputSchema = strictTriggers(
+  {},
+  specEvent(AutomationConditionInputSchema)
 )
 
-export const AutomationTriggerSpecInputSchema = Schema.Union(
-  triggerVariants(Schema.Struct, {}, specEvent(AutomationConditionInputSchema))
-)
-
-const AutomationTriggerEditInputSchema = Schema.Union(
-  triggerVariants(
-    Schema.Struct,
-    {},
-    {
-      filters: {
-        run_only_if: Schema.Union([RunOnlyIfSchema, KeptSchema]),
-        condition: Schema.Union([oldConditionSchema(AutomationConditionInputSchema), KeptSchema])
-      },
-      lead: Schema.Union([EventLeadSchema, KeptSchema]),
-      app: McpEventChoiceSchema
-    }
-  )
+const AutomationTriggerEditInputSchema = strictTriggers(
+  {},
+  {
+    filters: {
+      run_only_if: Schema.Union([RunOnlyIfSchema, KeptSchema]),
+      condition: Schema.Union([oldConditionSchema(AutomationConditionInputSchema), KeptSchema])
+    },
+    lead: Schema.Union([EventLeadSchema, KeptSchema]),
+    app: McpEventChoiceSchema
+  }
 )
 
 export const AutomationTriggerInputSchema = Schema.Union([
@@ -337,21 +373,14 @@ export type EventTriggerEdit = Extract<
   AutomationTriggerEdit,
   { readonly type: typeof TRIGGER_TYPE.event }
 >
-export type AutomationTrigger = typeof AutomationTriggerSchema.Type
-export type TimeAutomationTrigger = Extract<
-  AutomationTrigger,
-  { readonly type: typeof TRIGGER_TYPE.time }
->
-export type EventAutomationTrigger = Extract<
-  AutomationTrigger,
-  { readonly type: typeof TRIGGER_TYPE.event }
->
-export type IdleAutomationTrigger = Extract<
-  AutomationTrigger,
-  { readonly type: typeof TRIGGER_TYPE.idle }
->
-export type CountAutomationTrigger = Extract<
-  AutomationTrigger,
-  { readonly type: typeof TRIGGER_TYPE.count }
->
+type StoredTrigger<Spec> = Spec & { readonly id: string }
+export type TimeAutomationTrigger = StoredTrigger<TimeTriggerSpec>
+export type EventAutomationTrigger = StoredTrigger<EventTriggerSpec>
+export type IdleAutomationTrigger = StoredTrigger<IdleTriggerSpec>
+export type CountAutomationTrigger = StoredTrigger<CountTriggerSpec>
+export type AutomationTrigger =
+  | TimeAutomationTrigger
+  | EventAutomationTrigger
+  | IdleAutomationTrigger
+  | CountAutomationTrigger
 export type AutomationTriggerInput = typeof AutomationTriggerInputSchema.Type

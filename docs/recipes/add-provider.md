@@ -44,7 +44,7 @@ read the model list, decode each entry alone, return a `DiscoveredModel` per wan
     compat: { maxTokensField: …, reasoningEffort: reasoning ? "openrouter" : "none", … } }
 ```
 
-- Set each flag of `libs/loop/src/providers/chat-completions/compat.ts` from what the server reports or a live run showed, dated in a comment. Never branch on the provider id (`128010b`, `dc61667`).
+- Set each flag of `libs/loop/src/providers/chat-completions/provider.ts` from what the server reports or a live run showed, dated in a comment. Never branch on the provider id (`128010b`, `dc61667`).
 - The window is what one request gets (llama.cpp `n_ctx`, not `n_ctx_train`); on a router, the smaller of the model's and its main route's.
 - Fill `outputCap` where the server states one: a step writes at most the room the window leaves, never above it (`fb69717`, `08addb5`).
 - Offer only the efforts the server takes, and `none` only where thinking can be turned off (`dc61667`).
@@ -62,15 +62,14 @@ from the server's list today, not from memory (`f53b9ea`).
 ## 4. Offer it in the desktop, if asked
 
 The desktop's saved model server has its own service list, out of the typecheck's
-reach: `libs/protocol/src/model-endpoints/contracts.ts`, `libs/protocol/src/model-endpoints/schema.ts`,
+reach: `libs/protocol/src/model-endpoints/schema.ts`,
 `apps/server-ts/src/persistence/model-endpoints/store.ts`, and `SERVER_OF` plus the switch
 in `apps/server-ts/src/models/endpoints/chat.ts`. Test: `apps/server-ts/test/model-server-check.test.ts`.
 
 ## Case 2: a new wire
 
 Read "Writing a provider" in `libs/loop/README.md`. The example is `d51df8a`: an adapter
-folder like `libs/loop/src/providers/chat-completions/` (`provider.ts`, `request.ts`,
-`stream.ts`, `errors.ts`, `compat.ts`), an export in `libs/loop/package.json` and `libs/loop/src/index.ts`,
+folder like `libs/loop/src/providers/chat-completions/` (`provider.ts`, `stream.ts`), an export in `libs/loop/package.json` and `libs/loop/src/index.ts`,
 and `libs/loop/test/chat-completions-stream.test.ts` with recorded chunks. The host adds a
 `kind` in `settings.ts` and a route in `models.ts`.
 
