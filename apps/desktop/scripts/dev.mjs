@@ -427,6 +427,9 @@ try {
   execFileSync(process.execPath, [join(PACKAGE_DIR, "scripts", "build-electron-vendor.mjs")], {
     stdio: "inherit"
   });
+  execFileSync(process.execPath, [join(PACKAGE_DIR, "scripts", "build-electron.mjs")], {
+    stdio: "inherit"
+  });
   await seedProfileData();
   const rendererEnv = await startRenderer();
   const relayEnv = await startRelay();

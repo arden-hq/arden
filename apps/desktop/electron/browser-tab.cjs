@@ -1,5 +1,5 @@
 const { TAB_OWNER } = require("./browser-tab-values.cjs");
-const { permissionView } = require("./browser-permissions.cjs");
+const { permissionView } = require("./browser-permissions.ts");
 
 /** @typedef {import("electron").WebContents} WebContents */
 /** @typedef {{ x: number, y: number, type: "move" | "press" | "release" | "scroll", sequence: number }} AgentPointer */
@@ -28,12 +28,12 @@ const { permissionView } = require("./browser-permissions.cjs");
  *   loadedOnce: boolean,
  *   localRoot: string | null,
  *   localPdf: boolean,
- *   sleeping: import("./browser-residency.cjs").SleepingPage | null,
+ *   sleeping: import("./browser-residency.ts").SleepingPage | null,
  *   waking: Promise<void> | null,
  *   lastUsedAt: number,
  *   loads: number,
- *   permissionRequest: import("./browser-permissions.cjs").PermissionRequest | null,
- *   onceGrant: import("./browser-permissions.cjs").PermissionTab["onceGrant"],
+ *   permissionRequest: import("./browser-permissions.ts").PermissionRequest | null,
+ *   onceGrant: import("./browser-permissions.ts").PermissionTab["onceGrant"],
  *   cardShop: string | null,
  * }} BrowserTab
  */

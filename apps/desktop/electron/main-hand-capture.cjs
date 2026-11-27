@@ -1,7 +1,7 @@
 const { randomUUID } = require("node:crypto");
 const { formatBytes } = require("./vendor/std.cjs");
 const { HAND_CAPTURE_KIND, createHandCapture } = require("./hand-capture.cjs");
-const { nativeHelper } = require("./native-helpers.cjs");
+const { nativeHelper } = require("./native-helpers.ts");
 
 /** @param {import("./hand-capture.cjs").HandCaptureResult} result */
 function describeHandCapture(result) {

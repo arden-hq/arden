@@ -1,7 +1,7 @@
 const path = require("node:path");
 const { downloadUrl } = require("./release-channel.cjs");
 const { serviceTrayItems } = require("./service-tray.cjs");
-const { UPDATE_ASKED_FROM } = require("./update-values.cjs");
+const { UPDATE_ASKED_FROM } = require("./update-ipc.ts");
 
 const TRAY_ICON_PATH = path.join(__dirname, "icons", "trayTemplate.png");
 const TRAY_ACTION = Object.freeze({ retry: "retry", download: "download", report: "report" });
@@ -13,8 +13,8 @@ const TRAY_ACTION = Object.freeze({ retry: "retry", download: "download", report
  *   Tray: typeof import("electron").Tray,
  *   nativeImage: typeof import("electron").nativeImage,
  *   shell: import("electron").Shell,
- *   localService: ReturnType<typeof import("./local-service.cjs").createLocalService>,
- *   updates: ReturnType<typeof import("./main-updates.cjs").createUpdateHost>,
+ *   localService: import("./local-service.ts").LocalService,
+ *   updates: import("./main-updates.ts").UpdateHost,
  *   mainWindow: ReturnType<typeof import("./main-window.cjs").createMainWindow>,
  * }} deps
  */

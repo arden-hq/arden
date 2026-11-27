@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { fieldOf } = require("./unknown.cjs");
-const { nativeHelper } = require("./native-helpers.cjs");
+const { nativeHelper } = require("./native-helpers.ts");
 const { APP_BUNDLE_ID } = require("./app-identity-values.cjs");
 
 /** @typedef {import("./ipc-payloads.cjs").SystemPermissionStatus} NotificationAccess */

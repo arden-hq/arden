@@ -6,7 +6,7 @@ const { CURSOR_MOTION_SOURCE } = require("./vendor/shared.cjs");
 
 /**
  * @typedef {{
- *   theme: (theme: import("./browser-cursor-overlay.cjs").CursorTheme) => void,
+ *   theme: (theme: import("./browser-cursor-overlay.ts").CursorTheme) => void,
  *   update: (update: { x: number, y: number, width: number, height: number, label: string, place: boolean }) => void,
  * }} CursorPageApi
  */

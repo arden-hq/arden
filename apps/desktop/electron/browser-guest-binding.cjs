@@ -1,4 +1,4 @@
-const { handOver } = require("./browser-cdp-bridge.cjs");
+const { handOver } = require("./browser-cdp-adapter.ts");
 const { normalizeBrowserUrl, tabUrl } = require("./browser-url-policy.cjs");
 const { bindLocalTab } = require("./browser-local-tab.cjs");
 const { pagePreferences, syncMenuShortcuts } = require("./browser-tab.cjs");

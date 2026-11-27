@@ -1,6 +1,6 @@
 const { hostError } = require("./browser-tool-errors.cjs");
 const { countOf } = require("./vendor/std.cjs");
-const { downloadStartedNote } = require("./browser-downloads.cjs");
+const { downloadStartedNote } = require("./browser-downloads.ts");
 const { openForAgent } = require("./browser-tool-open.cjs");
 const { DISPOSITION } = require("./browser-tool-operation.cjs");
 const { requireSessionTab } = require("./browser-tool-session.cjs");

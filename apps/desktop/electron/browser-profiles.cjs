@@ -38,7 +38,7 @@ function isSecureBrowserUrl(value) {
  * @param {typeof import("electron").session} electronSession
  * @param {string} profileId already normalized
  * @param {{
- *   permissions: Pick<ReturnType<typeof import("./browser-permissions.cjs").createPermissionSpace>, "check" | "request">,
+ *   permissions: Pick<ReturnType<typeof import("./browser-permissions.ts").createPermissionSpace>, "check" | "request">,
  *   tabOf: (contents: import("electron").WebContents | undefined) => { localRoot: string | null, localPdf: boolean } | undefined,
  *   onDownload?: (event: import("electron").Event, item: import("electron").DownloadItem, contents: import("electron").WebContents) => void,
  *   choosePasskey?: PasskeyChooser,

@@ -3,14 +3,15 @@
   "version": "2.2.2",
   "private": true,
   "description": "Arden desktop client",
-  "main": "electron/main.cjs",
+  "main": "dist/electron/main.cjs",
   "type": "module",
   "scripts": {
     "build:server": "node scripts/build-server.mjs",
-    "dev": "node scripts/check-node.mjs && node scripts/prepare-terminal-native.cjs && node scripts/build-native-helpers.cjs && node scripts/sign-dev-electron.cjs && bun run build:server && node scripts/agent-browser-builder.cjs --install-dev && node scripts/dev.mjs",
-    "build": "node scripts/check-node.mjs && node scripts/build-server.mjs --release && node scripts/build-electron-vendor.mjs && node scripts/minify-electron.mjs && vite build",
+    "build:electron": "node scripts/build-electron-vendor.mjs && node scripts/build-electron.mjs",
+    "dev": "node scripts/check-node.mjs && node scripts/prepare-terminal-native.cjs && node scripts/build-native-helpers.cjs && node scripts/sign-dev-electron.cjs && bun run build:server && node scripts/dev.mjs",
+    "build": "node scripts/check-node.mjs && node scripts/build-server.mjs --release && node scripts/build-electron-vendor.mjs && node scripts/build-electron.mjs --release && vite build",
     "check:compiler": "node scripts/check-compiler.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop.tsbuildinfo && tsc -p tests/tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop-tests.tsbuildinfo",
+    "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop.tsbuildinfo && tsc -p electron/tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop-electron.tsbuildinfo && tsc -p tests/tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop-tests.tsbuildinfo",
     "test": "node scripts/build-electron-vendor.mjs && bun test tests"
   },
   "packageManager": "bun@1.4.4",
@@ -39,7 +40,6 @@
     "@types/mdast": "4.0.4",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "@types/ws": "8.18.2",
     "@vitejs/plugin-react": "6.1.1",
     "aws4fetch": "1.0.20",
     "babel-plugin-react-compiler": "1.0.0",
@@ -93,8 +93,7 @@
     "@arden-hq/protocol": "link:../../.engine/libs/protocol",
     "effect": "catalog:",
     "electron-updater": "6.8.9",
-    "node-pty": "1.1.0",
-    "ws": "8.22.0"
+    "node-pty": "1.1.0"
   },
   "build": {
     "appId": "com.arden.desktop",
@@ -151,7 +150,7 @@
     "extraMetadata": {
       "main": "electron/main.cjs"
     },
-    "afterPack": "scripts/agent-browser-builder.cjs",
+    "afterPack": "scripts/after-pack.cjs",
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,

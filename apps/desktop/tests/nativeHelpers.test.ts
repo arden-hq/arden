@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
-const { appleAppsHelper } = await import("../electron/daemon-environment.cjs");
-const { nativeHelper } = await import("../electron/native-helpers.cjs");
+const { appleAppsHelper } = await import("../electron/daemon-environment.ts");
+const { nativeHelper } = await import("../electron/native-helpers.ts");
 
 test("the engine is told where the Calendar, Reminders and Contacts helper is", () => {
   const { ARDEN_APPLE_APPS_HELPER: helper } = appleAppsHelper({ packaged: false });

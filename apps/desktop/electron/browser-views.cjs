@@ -1,11 +1,11 @@
-const { layoutFor } = require("./browser-placements.cjs");
+const { layoutFor } = require("./browser-placements.ts");
 
 const PARKED_BOUNDS = Object.freeze({ x: 0, y: 0, width: 1280, height: 720 });
 
 /**
  * @typedef {{
  *   contents: import("electron").WebContents,
- *   place: (placement: import("./browser-placements.cjs").ViewPlacement | null) => void,
+ *   place: (placement: import("./browser-placements.ts").ViewPlacement | null) => void,
  *   park: () => void,
  *   destroy: () => void,
  * }} BrowserSurface

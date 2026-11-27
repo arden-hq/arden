@@ -1,8 +1,8 @@
 import { CDP_METHOD } from "../../../tooling/cdp-values.mjs";
+import { EXTRA_CDP } from "../electron/browser-cdp-dom.ts";
 import { errorMessage } from "@arden-hq/std/errors";
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import net from "node:net";
 import { TOUCH_ANSWER } from "./brokerValues";
 import { FIRST_TAB_REF, PAGE_LOG_ENTRY, pay, gate, toolHost, bridgeModule, NUMBER, CODE, SHOP, STRIPE, VISA, cardsOn, fakeTab, field, PAY, onPage, inFrame, grantOf, paying, fillInto, UNTYPED, UNCONFIRMED, PAID, createSiteSecretTools, createSiteSecrets, memoryDocuments } from "./vaultCardRig";
 
@@ -290,40 +290,46 @@ describe("no connection to a handed-over tab", () => {
       sendCommand: async (method: string) => {
         if (method === CDP_METHOD.getTargetInfo) return target;
         if (method === CDP_METHOD.setFocusEmulationEnabled) return {};
+        if (method === EXTRA_CDP.getFullAXTree) return { nodes: [] };
         throw new Error(`Unexpected debugger command: ${method}`);
       }
     });
-    return { isDestroyed: () => false, debugger: debuggerApi };
+    return { isDestroyed: () => false, getURL: () => SHOP, debugger: debuggerApi };
   };
+
+  const adapterFor = (pages: Record<string, ReturnType<typeof contents>>) =>
+    new bridgeModule.DirectCdpAdapter({
+      browserManager: {
+        requireTab: (tabRef: string) => {
+          const guest = pages[tabRef];
+          if (!guest) throw new Error(`Unknown tab ${tabRef}`);
+          return { id: tabRef, ownership: "agent", viewScale: 1, guest };
+        },
+        acquireAgentActivity: () => () => {}
+      }
+    });
 
   test("a failed target lookup leaves the debugger available", async () => {
     const page = contents({ targetInfo: {} });
-    const bridge = bridgeModule.createCdpBridge();
-    await expect(bridge.issue(page)).rejects.toThrow("browser tab target is unavailable");
+    const adapter = adapterFor({ "tab-1": page });
+    await expect(adapter.execute("tab-1", "read", [])).rejects.toThrow("browser tab target is unavailable");
     expect(page.debugger.isAttached()).toBe(false);
   });
 
-  test("handing over closes the live connection, and none is issued again, by any bridge", async () => {
+  test("handing over closes the live session, and none is opened again", async () => {
     const page = contents();
-    const connection = await bridgeModule.createCdpBridge().issue(page);
-    const port = Number(new URL(connection.url).port);
-    const listening = () =>
-      new Promise<boolean>((resolve) => {
-        const socket = net.connect(port, "127.0.0.1");
-        socket.once("connect", () => {
-          socket.destroy();
-          resolve(true);
-        });
-        socket.once("error", () => resolve(false));
-      });
-    expect(await listening()).toBe(true);
+    const other = contents();
+    const adapter = adapterFor({ "tab-1": page, "tab-2": other });
+    const first = await adapter.execute("tab-1", "read", []);
+    expect(first).toMatchObject({ success: true });
+    expect(page.debugger.isAttached()).toBe(true);
     bridgeModule.handOver(page);
-    expect(await listening()).toBe(false);
-    for (const bridge of [bridgeModule.createCdpBridge(), bridgeModule.createCdpBridge()])
-      await expect(bridge.issue(page)).rejects.toThrow("belongs to the user");
-    const other = await bridgeModule.createCdpBridge().issue(contents());
-    expect(other.url).toContain("/cdp/");
-    other.close();
+    expect(page.debugger.isAttached()).toBe(false);
+    await expect(adapter.execute("tab-1", "read", [])).rejects.toThrow("belongs to the user");
+    const second = await adapter.execute("tab-2", "read", []);
+    expect(second).toMatchObject({ success: true });
+    adapter.release("tab-2");
+    expect(other.debugger.isAttached()).toBe(false);
   });
 
 });

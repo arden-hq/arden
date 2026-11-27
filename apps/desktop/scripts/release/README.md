@@ -17,7 +17,6 @@ These scripts build, sign, stage and publish the Apple Silicon release. They upl
 | `bump.mjs` | Sets the version in `apps/desktop/package.json` and `bun.lock` |
 | `macos.mjs` | `check`, `build`, `stage` and `publish` for the macOS app |
 | `update-smoke.mjs` | Installs a published version, updates it from the feed and reports each stage |
-| `browser-engine.mjs` | Builds the pinned browser engine. See `third_party/agent-browser/README.md` |
 
 ## `macos.mjs` commands
 

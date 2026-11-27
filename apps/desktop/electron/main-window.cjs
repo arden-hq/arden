@@ -1,7 +1,7 @@
 const path = require("node:path");
 const { reloadsAfterGone, createReloadThrottle } = require("./main-page-recovery.cjs");
 const { ardenWindowArguments } = require("./renderer-frames.cjs");
-const { rendererUrl } = require("./renderer-protocol.cjs");
+const { rendererUrl } = require("./renderer-protocol.ts");
 const { watchWindowPresentation } = require("./window-presentation.cjs");
 const { ipcContract: ipc } = require("./ipc-contract.cjs");
 const { URL_PROTOCOL } = require("./http-values.cjs");
@@ -20,9 +20,9 @@ const GESTURE = Object.freeze({ scrollBegin: "gestureScrollBegin", scrollEnd: "g
  *   devServerUrl: string | undefined,
  *   windowBounds: ReturnType<typeof import("./window-bounds.cjs").createWindowBounds>,
  *   interfaceZoom: ReturnType<typeof import("./interface-zoom.cjs").createInterfaceZoom>,
- *   desktopRecords: ReturnType<typeof import("./desktop-records.cjs").createDesktopRecords>,
- *   browser: ReturnType<typeof import("./browser-ipc.cjs").createDesktopBrowser>,
- *   contextMenus: ReturnType<typeof import("./context-menu.cjs").createContextMenus>,
+ *   desktopRecords: import("./desktop-records.ts").DesktopRecords,
+ *   browser: import("./browser-ipc.ts").DesktopBrowser,
+ *   contextMenus: import("./context-menu.ts").ContextMenuHost,
  *   links: ReturnType<typeof import("./links-ipc.cjs").createLinkRouter>,
  *   userTerminals: ReturnType<typeof import("./user-terminal.cjs").createUserTerminalRegistry<import("electron").WebContents>>,
  *   trust: ReturnType<typeof import("./main-trust.cjs").createRendererTrust>,

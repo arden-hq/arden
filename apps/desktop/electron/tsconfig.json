@@ -1,17 +1,11 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  // Type-only check of the main process, preload and injected scripts (plain
-  // CommonJS typed with JSDoc), strict. Not gated by `typecheck`:
-  // tooling/tsc-ratchet.mjs holds it, and its baseline is empty, so any error fails.
   "compilerOptions": {
     "target": "ES2022",
-    // DOM too: preload runs in a page.
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    // The workspace libraries by their sources, as every other check reads
-    // them: by their build output, this check failed on a fresh checkout
-    // until `build:libs` had run.
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
     "customConditions": ["arden-source"],
     "types": ["node"],
     "allowJs": true,
@@ -20,5 +14,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["**/*.cjs", "**/*.d.cts"]
+  "include": ["**/*.ts", "**/*.cjs", "**/*.d.cts"]
 }
