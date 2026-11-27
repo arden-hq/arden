@@ -11,20 +11,19 @@ import { DEFAULT_INTELLIGENCE_SETTINGS, DEFAULT_LIMIT_SETTINGS } from "@arden-hq
 import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { DATA_LOCATION, ServerConfig, type ServerConfigShape } from "../src/config/service.js"
-import { makeCompactionStep } from "../src/chat/loop-runner-middleware.js"
+import { makeCompactionStep } from "../src/chat/loop-runner.js"
 import {
   LOOP_COMPACTION_RESULT,
   type LoopChatCompactionResult
 } from "../src/chat/loop-runner-options.js"
 import type { ChatRunnerInput } from "../src/chat/runner-contract.js"
-import { handoffContent } from "../src/context/handoff.js"
+import { handoffContent, summarizeContext } from "../src/context/planner.js"
 import {
+  ContextCompaction,
   IdleCompactionQueue,
   type IdleCompactionDecision,
   type IdleCompactionRequest
-} from "../src/context/idle-queue.js"
-import { ContextCompaction } from "../src/context/service.js"
-import { summarizeContext } from "../src/context/summarizer.js"
+} from "../src/context/service.js"
 import { ModelCatalog } from "../src/models/catalog.js"
 import type { ModelHost } from "../src/models/host.js"
 import type { PlanLimitsSource } from "../src/models/plan-limits.js"

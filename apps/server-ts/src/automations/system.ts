@@ -1,17 +1,38 @@
-import type { HandlerItemInput, HandlerItemKind } from "../persistence/automations/handler-item.js"
+import { Effect } from "effect"
+import type { ChatMessage } from "../chat/message.js"
+import {
+  handlerItemClientId,
+  type HandlerItem,
+  type HandlerItemInput,
+  type HandlerItemKind
+} from "../persistence/automations/handler-item.js"
+import type { AutomationHandlerItems } from "../persistence/automations/handler-items.js"
 import {
   SYSTEM_HANDLER,
   isSystemHandlerId,
+  type AutomationId,
   type SystemAutomationSpec,
   type SystemHandlerId
 } from "../persistence/automations/model.js"
-import { chatSummariesHandler } from "./handlers/chat-summaries.js"
+import { OBSERVED_RUN, type TerminalAutomationChatRun } from "../persistence/automations/queue.js"
+import type { AutomationJobLease } from "../persistence/automations/store.js"
+import { EXECUTION_OUTCOME } from "../persistence/runs/outcome-verdict.js"
 import { dailySummaryHandler } from "./handlers/daily-summary.js"
-import { memoryCaptureHandler } from "./handlers/memory-capture.js"
-import { eventsHandler } from "./handlers/events.js"
-import { wikiMaintenanceHandler } from "./handlers/wiki-maintenance.js"
-import type { SystemAutomationHandler } from "./system-handler.js"
-import type { AutomationId } from "../persistence/automations/model.js"
+import {
+  chatSummariesHandler,
+  eventsHandler,
+  memoryCaptureHandler,
+  wikiMaintenanceHandler
+} from "./handlers/system-handlers.js"
+import {
+  retried,
+  startAutomationRun,
+  type AwaitAutomationRun,
+  type DescribedHandlerOutcome,
+  type HandlerItemOutcome,
+  type HandlerItemRunner,
+  type SystemAutomationHandler
+} from "./runner.js"
 
 export const SYSTEM_HANDLERS: { readonly [Id in SystemHandlerId]: SystemAutomationHandler<Id> } = {
   memory_capture: memoryCaptureHandler,
@@ -56,9 +77,66 @@ export const handlerItemOwner = (kind: HandlerItemKind): SystemHandlerId => {
 }
 
 export const handlerItemPrompt = (input: HandlerItemInput): string => {
-  const item = SYSTEM_HANDLERS[handlerItemOwner(input.data.kind)].item
-  const text = item?.text(input.data)
+  const text = SYSTEM_HANDLERS[handlerItemOwner(input.data.kind)].item?.text(input.data)
   if (text === undefined)
     throw new Error(`No system handler renders "${input.data.kind}" handler items`)
   return `${input.instructions}\n\n${text}`
 }
+
+const describeOutcome = (observed: TerminalAutomationChatRun): DescribedHandlerOutcome => {
+  if (observed.status === OBSERVED_RUN.cancelled)
+    return { state: EXECUTION_OUTCOME.cancelled, detail: observed.error, blocked: null }
+  if (observed.status === OBSERVED_RUN.failed)
+    return { state: EXECUTION_OUTCOME.failed, detail: observed.error, blocked: null }
+  if (observed.blocked !== null)
+    return {
+      state: EXECUTION_OUTCOME.blocked,
+      detail: observed.blocked.reason,
+      blocked: observed.blocked
+    }
+  return {
+    state: observed.wrote ? EXECUTION_OUTCOME.finished : EXECUTION_OUTCOME.silent,
+    detail: null,
+    blocked: null
+  }
+}
+
+export const makeHandlerItemRunner = (services: {
+  readonly chat: Pick<ChatMessage["Service"], "startAutomation">
+  readonly handlerItems: Pick<AutomationHandlerItems["Service"], "retryHandlerItem">
+  readonly awaitRun: AwaitAutomationRun
+}): HandlerItemRunner =>
+  Effect.fn("HandlerItemRunner")(function* (
+    job: AutomationJobLease,
+    initial: HandlerItem
+  ): Effect.fn.Return<HandlerItemOutcome, Error> {
+    let item = initial
+    const run = Effect.fn("HandlerItemRunner.run")(function* () {
+      let runId = item.runId
+      if (runId === null) {
+        const receipt = yield* startAutomationRun(services.chat, job, {
+          handlerItem: { id: item.id, attempt: item.attempt },
+          sessionId: item.input.sessionId,
+          clientId: handlerItemClientId(item),
+          prompt: handlerItemPrompt(item.input),
+          name: item.input.name
+        })
+        if (receipt.runId === null) throw new Error("Handler Chat Run has no identity")
+        runId = receipt.runId
+      }
+      return { ...(yield* services.awaitRun(runId)), runId }
+    })
+    const observed = yield* retried(yield* run(), item.attempt, () =>
+      services.handlerItems.retryHandlerItem(job, item).pipe(
+        Effect.flatMap((next) => {
+          item = next
+          return run()
+        })
+      )
+    )
+    return {
+      item: { ...item, runId: observed.runId },
+      result: observed.result,
+      ...describeOutcome(observed)
+    }
+  })

@@ -1,31 +1,25 @@
 import { ERRNO, isErrnoCode } from "@arden-hq/std/errors"
+import { sha256Hex } from "@arden-hq/std/hash"
 import { isWithin } from "@arden-hq/std/paths"
 import { open, realpath, stat } from "node:fs/promises"
 import path from "node:path"
-
+import { LOCAL_TARGET_KIND, type LocalTargetKind } from "../execution/local-target.js"
 import { PROMPTS } from "../prompts/catalog.js"
 import { renderPromptSection } from "../prompts/format.js"
 import type { SessionPathPolicy } from "../storage/local-paths.js"
-import { LOCAL_TARGET_KIND, type LocalTargetKind } from "../execution/local-target.js"
-import { sha256Hex } from "@arden-hq/std/hash"
 
 const FILE_NAMES = ["AGENTS.override.md", "AGENTS.md"] as const
 const MAX_TOTAL_BYTES = 32 * 1024
 const MAX_FILE_BYTES = 16 * 1024
 const MAX_SOURCES = 24
 
-const SOURCE_STATUS = {
-  loaded: "loaded",
-  empty: "empty",
-  unreadable: "unreadable",
-  truncated: "truncated"
-} as const
+type SourceStatus = "loaded" | "empty" | "unreadable" | "truncated"
 
 interface LocalInstructionSource {
   readonly path: string
   readonly scope: string
   readonly digest: string | undefined
-  readonly status: (typeof SOURCE_STATUS)[keyof typeof SOURCE_STATUS]
+  readonly status: SourceStatus
   readonly content: string | undefined
 }
 
@@ -41,7 +35,7 @@ export interface LocalInstructionManifestEntry {
   readonly root: string
   readonly path: string
   readonly scope: string
-  readonly status: LocalInstructionSource["status"]
+  readonly status: SourceStatus
   readonly digest: string | null
 }
 
@@ -97,16 +91,16 @@ export const loadLocalInstructions = async ({
     if (sources.length >= MAX_SOURCES || remaining === 0) break
     for (const name of FILE_NAMES) {
       if (sources.length >= MAX_SOURCES || remaining === 0) break
-      const candidate = path.join(scope, name)
-      const read = await readSource(candidate, scope, root, Math.min(remaining, MAX_FILE_BYTES))
+      const read = await readSource(
+        path.join(scope, name),
+        scope,
+        root,
+        Math.min(remaining, MAX_FILE_BYTES)
+      )
       if (read === undefined) continue
       sources.push(read.source)
       remaining -= read.bytesUsed
-      if (
-        read.source.status === SOURCE_STATUS.loaded ||
-        read.source.status === SOURCE_STATUS.truncated
-      )
-        break
+      if (read.source.status === "loaded" || read.source.status === "truncated") break
     }
   }
   const digest = sha256Hex(
@@ -125,6 +119,14 @@ const nearestGitRoot = async (ancestors: ReadonlyArray<string>): Promise<number>
   return 0
 }
 
+const unreadableSource = (
+  candidate: string,
+  scope: string
+): { readonly source: LocalInstructionSource; readonly bytesUsed: number } => ({
+  source: { path: candidate, scope, digest: undefined, status: "unreadable", content: undefined },
+  bytesUsed: 0
+})
+
 const readSource = async (
   candidate: string,
   scope: string,
@@ -135,30 +137,9 @@ const readSource = async (
   try {
     resolved = await realpath(candidate)
   } catch (cause) {
-    if (isErrnoCode(cause, ERRNO.ENOENT)) return undefined
-    return {
-      source: {
-        path: candidate,
-        scope,
-        digest: undefined,
-        status: "unreadable",
-        content: undefined
-      },
-      bytesUsed: 0
-    }
+    return isErrnoCode(cause, ERRNO.ENOENT) ? undefined : unreadableSource(candidate, scope)
   }
-  if (!isWithin(root, resolved)) {
-    return {
-      source: {
-        path: candidate,
-        scope,
-        digest: undefined,
-        status: "unreadable",
-        content: undefined
-      },
-      bytesUsed: 0
-    }
-  }
+  if (!isWithin(root, resolved)) return unreadableSource(candidate, scope)
   try {
     const file = await open(resolved, "r")
     try {
@@ -203,16 +184,7 @@ const readSource = async (
       await file.close()
     }
   } catch {
-    return {
-      source: {
-        path: candidate,
-        scope,
-        digest: undefined,
-        status: "unreadable",
-        content: undefined
-      },
-      bytesUsed: 0
-    }
+    return unreadableSource(candidate, scope)
   }
 }
 
@@ -233,7 +205,7 @@ export const renderLocalInstructions = (
 
 export const renderInstructionSource = (
   file: string,
-  status: LocalInstructionSource["status"],
+  status: SourceStatus,
   content: string | undefined
 ): string =>
   [`Source: ${JSON.stringify(file)} (${status})`, ...(content === undefined ? [] : [content])].join(

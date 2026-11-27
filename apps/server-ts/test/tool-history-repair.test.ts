@@ -1,7 +1,7 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import type { ChatMessage } from "@arden-hq/loop"
 import { expect, it } from "vitest"
-import { repairOrphanToolOutputs } from "../src/chat/tool-history-repair.js"
+import { repairOrphanToolOutputs } from "../src/chat/local-instruction-runtime.js"
 
 const call = { id: "bg", type: "function" as const, function: { name: "lookup", arguments: "{}" } }
 

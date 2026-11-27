@@ -1,7 +1,5 @@
 import { parseJsonText } from "@arden-hq/protocol/common"
 import { RELAY_CONNECTION } from "@arden-hq/protocol/relay"
-import { after, every, type Timer } from "@arden-hq/std/timer"
-import { ladderDelayMs } from "@arden-hq/std/retry"
 import {
   APNS_REASON,
   APP_MESSAGE_TAG,
@@ -10,6 +8,7 @@ import {
   PUSH_STATUS,
   RELAY_ERROR_CODE,
   ROLE,
+  addDeviceMessage,
   authMessage,
   bodyAad,
   BodyKind,
@@ -24,6 +23,8 @@ import {
   leaveDeviceMessage,
   macSessionKeys,
   openQueued,
+  pairCode,
+  pairTokenHash,
   parseRelayHeader,
   PartAssembler,
   removeDeviceMessage,
@@ -37,39 +38,34 @@ import {
   type AwakeState,
   type ClientHeader,
   type MacMessage,
+  type PairRequestHeader,
   type Peer,
   type RelayHeader
 } from "@arden-hq/relay-protocol"
+import { errorMessage } from "@arden-hq/std/errors"
+import { ladderDelayMs } from "@arden-hq/std/retry"
+import { after, every, type Timer } from "@arden-hq/std/timer"
+import { randomBytes } from "node:crypto"
 import { WebSocket, type RawData } from "ws"
 import type { PairedDevice, PushTarget } from "../persistence/relay/store.js"
-import type { MacIdentity } from "./identity.js"
-import { PhoneSession } from "./phone.js"
-import { RelayPairing, type PairRequest } from "./pairing.js"
-import type { CommandLog, DeviceRegistry, Loopback, RelayLog } from "./ports.js"
-import { errorMessage } from "@arden-hq/std/errors"
 import { currentMillis } from "../runtime/clock.js"
+import { PhoneSession } from "./phone.js"
+import type { CommandLog, DeviceRegistry, Loopback, MacIdentity, RelayLog } from "./ports.js"
 
-const ConnectorLimits = {
-  pingMs: 20_000,
-  silentMs: 60_000,
-  backoffMs: [1_000, 2_000, 5_000, 10_000, 30_000]
-} as const
-
+const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 30_000] as const
 const APNS_DEAD_TOKEN_REASONS: ReadonlySet<string> = new Set<ApnsReason>([
   APNS_REASON.Unregistered,
   APNS_REASON.BadDeviceToken
 ])
 
-export const CONNECTOR_STATE = {
-  connecting: RELAY_CONNECTION.connecting,
-  connected: RELAY_CONNECTION.connected
-} as const
+export type ConnectorState = typeof RELAY_CONNECTION.connecting | typeof RELAY_CONNECTION.connected
 
-export type ConnectorState = (typeof CONNECTOR_STATE)[keyof typeof CONNECTOR_STATE]
-
-interface Link {
-  readonly cipher: SessionCipher
-  readonly assembler: PartAssembler
+export interface PairRequest {
+  readonly dev: string
+  readonly name: string
+  readonly edPub: string
+  readonly xPub: string
+  readonly code: string
 }
 
 export interface RelayConnectorOptions {
@@ -89,28 +85,27 @@ export class RelayConnector {
   readonly #options: RelayConnectorOptions
   readonly #devices = new Map<string, PairedDevice>()
   readonly #online = new Set<string>()
-  readonly #links = new Map<string, Link>()
+  readonly #links = new Map<
+    string,
+    { readonly cipher: SessionCipher; readonly assembler: PartAssembler }
+  >()
   readonly #phones = new Map<string, PhoneSession>()
   readonly #pushes = new Map<string, string>()
   #socket: WebSocket | undefined
-  #state: ConnectorState = CONNECTOR_STATE.connecting
+  #state: ConnectorState = RELAY_CONNECTION.connecting
   #stopped = false
   #attempt = 0
   #heard = 0
   #heartbeat: Timer | undefined
   #retry: Timer | undefined
-  readonly #pairing: RelayPairing
+  #offer:
+    | { readonly token: Uint8Array; readonly expires: number; readonly link: string }
+    | undefined
+  #offerWaiter: { readonly hash: string; readonly settle: (ok: boolean) => void } | undefined
+  #pairRequest: { readonly request: PairRequest; readonly at: number } | undefined
 
   constructor(options: RelayConnectorOptions) {
     this.#options = options
-    this.#pairing = new RelayPairing({
-      identity: options.identity,
-      phoneRelayUrl: options.phoneRelayUrl,
-      macName: options.macName,
-      devices: options.devices,
-      send: (header) => this.#send(header),
-      added: (device) => this.#devices.set(device.dev, device)
-    })
   }
 
   get state(): ConnectorState {
@@ -118,7 +113,9 @@ export class RelayConnector {
   }
 
   get pairRequest(): PairRequest | undefined {
-    return this.#pairing.request
+    if (this.#pairRequest !== undefined && currentMillis() - this.#pairRequest.at > 5 * 60_000)
+      this.#pairRequest = undefined
+    return this.#pairRequest?.request
   }
 
   isOnline(dev: string): boolean {
@@ -134,7 +131,7 @@ export class RelayConnector {
     this.#stopped = true
     this.#retry?.cancel()
     this.#heartbeat?.cancel()
-    this.#pairing.refused()
+    this.#offerWaiter?.settle(false)
     for (const phone of this.#phones.values()) phone.close()
     this.#phones.clear()
     this.#links.clear()
@@ -143,17 +140,112 @@ export class RelayConnector {
   }
 
   async offer(): Promise<{ readonly link: string; readonly expires: number }> {
-    if (this.#state !== CONNECTOR_STATE.connected) throw new Error("The relay is not connected")
-    return this.#pairing.offer()
+    if (this.#state !== RELAY_CONNECTION.connected) throw new Error("The relay is not connected")
+    const live = this.#offer
+    if (live !== undefined && live.expires - currentMillis() > 60_000)
+      return { link: live.link, expires: live.expires }
+    const token = new Uint8Array(randomBytes(32))
+    const expires = currentMillis() + 10 * 60_000
+    const hash = pairTokenHash(token)
+    this.#offerWaiter?.settle(false)
+    const accepted = new Promise<boolean>((resolve) => {
+      const timer = after(5_000, () => resolve(false))
+      this.#offerWaiter = {
+        hash,
+        settle: (ok) => {
+          timer.cancel()
+          this.#offerWaiter = undefined
+          resolve(ok)
+        }
+      }
+    })
+    this.#send({ t: "pair_offer", token_hash: hash, expires })
+    if (!(await accepted)) throw new Error("The relay did not take the pairing code")
+    const { identity, phoneRelayUrl, macName } = this.#options
+    const params = new URLSearchParams({
+      v: "1",
+      relay: phoneRelayUrl,
+      mac: identity.macId,
+      name: macName,
+      ek: toB64url(identity.x.publicKey),
+      sk: toB64url(identity.ed.publicKey),
+      t: toB64url(token)
+    })
+    const link = `arden://pair?${params.toString()}`
+    this.#offer = { token, expires, link }
+    return { link, expires }
   }
 
-  decide(dev: string, allow: boolean): Promise<boolean> {
-    return this.#pairing.decide(dev, allow)
+  async decide(dev: string, allow: boolean): Promise<boolean> {
+    const request = this.pairRequest
+    if (request === undefined || request.dev !== dev) return false
+    this.#pairRequest = undefined
+    if (!allow) {
+      this.#send({ t: "pair_deny", dev })
+      return true
+    }
+    const device = await this.#options.devices.add({
+      dev: request.dev,
+      name: request.name,
+      edPub: request.edPub,
+      xPub: request.xPub
+    })
+    this.#devices.set(device.dev, device)
+    const signature = sign(
+      addDeviceMessage({ dev, edPublicKey: fromB64url(request.edPub) }),
+      this.#options.identity.ed.secretKey
+    )
+    this.#send({
+      t: "add_device",
+      dev,
+      ed_pub: request.edPub,
+      name: request.name,
+      sig_mac: toB64url(signature)
+    })
+    return true
   }
 
   async remove(dev: string): Promise<void> {
     await this.#forget(dev)
     this.#sendRemove(dev)
+  }
+
+  pushTargets(): ReadonlyArray<PairedDevice & { readonly push: PushTarget }> {
+    return [...this.#devices.values()].flatMap((device) =>
+      device.push === undefined ? [] : [{ ...device, push: device.push }]
+    )
+  }
+
+  push(input: {
+    readonly device: PairedDevice & { readonly push: PushTarget }
+    readonly collapseId: string
+    readonly category: string | undefined
+    readonly payload: Uint8Array
+  }): boolean {
+    if (this.#state !== RELAY_CONNECTION.connected || this.#socket?.readyState !== WebSocket.OPEN)
+      return false
+    const id = uuidv7()
+    if (this.#pushes.size > 256) this.#pushes.clear()
+    this.#pushes.set(id, input.device.dev)
+    const header = {
+      t: "push" as const,
+      id,
+      dev: input.device.dev,
+      token: input.device.push.token,
+      env: input.device.push.env,
+      topic: input.device.push.topic,
+      collapse_id: input.collapseId,
+      priority: "high" as const
+    }
+    this.#send(
+      input.category === undefined ? header : { ...header, category: input.category },
+      input.payload
+    )
+    return true
+  }
+
+  presence(state: AwakeState): void {
+    this.#send({ t: "presence", state })
   }
 
   async #forget(dev: string): Promise<void> {
@@ -183,50 +275,12 @@ export class RelayConnector {
     if (device !== undefined) this.#options.onDeviceLeft?.(dev)
   }
 
-  pushTargets(): ReadonlyArray<PairedDevice & { readonly push: PushTarget }> {
-    return [...this.#devices.values()].flatMap((device) =>
-      device.push === undefined ? [] : [{ ...device, push: device.push }]
-    )
-  }
-
-  push(input: {
-    readonly device: PairedDevice & { readonly push: PushTarget }
-    readonly collapseId: string
-    readonly category: string | undefined
-    readonly payload: Uint8Array
-  }): boolean {
-    if (this.#state !== CONNECTOR_STATE.connected || this.#socket?.readyState !== WebSocket.OPEN)
-      return false
-    const id = uuidv7()
-    if (this.#pushes.size > 256) this.#pushes.clear()
-    this.#pushes.set(id, input.device.dev)
-    const header = {
-      t: "push" as const,
-      id,
-      dev: input.device.dev,
-      token: input.device.push.token,
-      env: input.device.push.env,
-      topic: input.device.push.topic,
-      collapse_id: input.collapseId,
-      priority: "high" as const
-    }
-    this.#send(
-      input.category === undefined ? header : { ...header, category: input.category },
-      input.payload
-    )
-    return true
-  }
-
-  presence(state: AwakeState): void {
-    this.#send({ t: "presence", state })
-  }
-
   #connect(): void {
     if (this.#stopped) return
     const { relayUrl, identity } = this.#options
     const socket = new WebSocket(`${relayUrl.replace(/\/+$/, "")}/v1/connect?mac=${identity.macId}`)
     this.#socket = socket
-    this.#setState(CONNECTOR_STATE.connecting)
+    this.#state = RELAY_CONNECTION.connecting
     this.#heard = currentMillis()
     socket.on("message", (data: RawData, isBinary: boolean) => {
       if (this.#socket !== socket) return
@@ -235,23 +289,26 @@ export class RelayConnector {
     })
     socket.on("open", () => {
       this.#heartbeat?.cancel()
-      const beat = (): void => {
-        if (currentMillis() - this.#heard > ConnectorLimits.silentMs) socket.terminate()
-        else if (socket.readyState === WebSocket.OPEN) socket.send("ping")
-      }
-      this.#heartbeat = every(ConnectorLimits.pingMs, beat, { unref: true })
+      this.#heartbeat = every(
+        20_000,
+        () => {
+          if (currentMillis() - this.#heard > 60_000) socket.terminate()
+          else if (socket.readyState === WebSocket.OPEN) socket.send("ping")
+        },
+        { unref: true }
+      )
     })
     socket.on("error", () => {})
     socket.on("close", (code: number) => {
       if (this.#socket !== socket) return
       this.#socket = undefined
       this.#heartbeat?.cancel()
-      this.#dropAllLinks()
+      for (const dev of [...this.#links.keys()]) this.#dropLink(dev)
       this.#online.clear()
-      this.#setState(CONNECTOR_STATE.connecting)
+      this.#state = RELAY_CONNECTION.connecting
       if (this.#stopped) return
       this.#attempt += 1
-      const delay = ladderDelayMs(ConnectorLimits.backoffMs, this.#attempt)
+      const delay = ladderDelayMs(BACKOFF_MS, this.#attempt)
       this.#options.log("info", "Relay connection closed", { code, retryMs: delay })
       this.#retry = after(delay, () => this.#connect(), { unref: true })
     })
@@ -297,7 +354,7 @@ export class RelayConnector {
       }
       case HEADER_TAG.ready:
         this.#attempt = 0
-        this.#setState(CONNECTOR_STATE.connected)
+        this.#state = RELAY_CONNECTION.connected
         return this.#reconcile(header.peers)
       case HEADER_TAG.msg:
         return this.#onMessage(header.from, body)
@@ -310,17 +367,21 @@ export class RelayConnector {
           this.#online.delete(header.dev)
           this.#dropLink(header.dev)
         }
-        const at = header.last_seen > 0 ? header.last_seen : currentMillis()
-        return this.#options.devices.seen(header.dev, new Date(at))
+        return this.#options.devices.seen(
+          header.dev,
+          new Date(header.last_seen > 0 ? header.last_seen : currentMillis())
+        )
       }
       case HEADER_TAG.pair_request:
-        return this.#pairing.requested(header)
+        return this.#onPairRequest(header)
       case HEADER_TAG.pair_gone:
-        return this.#pairing.gone(header.dev)
+        if (this.#pairRequest?.request.dev === header.dev) this.#pairRequest = undefined
+        return
       case HEADER_TAG.pair_offered:
-        return this.#pairing.offered(header.token_hash)
+        if (this.#offerWaiter?.hash === header.token_hash) this.#offerWaiter.settle(true)
+        return
       case HEADER_TAG.error:
-        if (header.code === RELAY_ERROR_CODE.limit) this.#pairing.refused()
+        if (header.code === RELAY_ERROR_CODE.limit) this.#offerWaiter?.settle(false)
         this.#options.log("warning", "The relay refused a frame", { code: header.code })
         return
       case HEADER_TAG.device_left:
@@ -343,6 +404,26 @@ export class RelayConnector {
         if (header.status === PUSH_STATUS.rejected && APNS_DEAD_TOKEN_REASONS.has(header.reason))
           await this.#setPush(dev, undefined)
         return
+      }
+    }
+  }
+
+  #onPairRequest(header: PairRequestHeader): void {
+    const offer = this.#offer
+    if (offer === undefined || offer.expires < currentMillis()) return
+    this.#offer = undefined
+    this.#pairRequest = {
+      at: currentMillis(),
+      request: {
+        dev: header.dev,
+        name: header.name,
+        edPub: header.ed_pub,
+        xPub: header.x_pub,
+        code: pairCode({
+          token: offer.token,
+          phoneEdPublicKey: fromB64url(header.ed_pub),
+          phoneXPublicKey: fromB64url(header.x_pub)
+        })
       }
     }
   }
@@ -382,9 +463,7 @@ export class RelayConnector {
       if (message === undefined) throw new Error("unknown app message")
       this.#phone(from).handle(message)
     } catch (cause) {
-      this.#options.log("warning", "Phone session dropped", {
-        cause: errorMessage(cause)
-      })
+      this.#options.log("warning", "Phone session dropped", { cause: errorMessage(cause) })
       this.#dropLink(from)
     }
   }
@@ -420,9 +499,8 @@ export class RelayConnector {
     const link = this.#links.get(dev)
     if (link === undefined) return
     const aad = bodyAad({ sender: this.#options.identity.macId, receiver: dev })
-    for (const plaintext of encodeAppMessage(message)) {
+    for (const plaintext of encodeAppMessage(message))
       this.#send({ t: "msg", to: dev, id: uuidv7() }, link.cipher.seal(plaintext, aad))
-    }
   }
 
   async #onQueued(id: string, from: string, body: Uint8Array): Promise<void> {
@@ -438,9 +516,7 @@ export class RelayConnector {
       const message = decodePhoneMessage(parseJson(plaintext))
       if (message?.t === APP_MESSAGE_TAG.cmd) await this.#phone(from).command(message)
     } catch (cause) {
-      this.#options.log("warning", "Queued phone command dropped", {
-        cause: errorMessage(cause)
-      })
+      this.#options.log("warning", "Queued phone command dropped", { cause: errorMessage(cause) })
     } finally {
       this.#send({ t: "qack", id })
     }
@@ -468,17 +544,7 @@ export class RelayConnector {
   }
 
   #dropLink(dev: string): void {
-    if (!this.#links.delete(dev)) return
-    this.#phones.get(dev)?.detach()
-  }
-
-  #dropAllLinks(): void {
-    for (const dev of [...this.#links.keys()]) this.#dropLink(dev)
-  }
-
-  #setState(state: ConnectorState): void {
-    if (this.#state === state) return
-    this.#state = state
+    if (this.#links.delete(dev)) this.#phones.get(dev)?.detach()
   }
 }
 

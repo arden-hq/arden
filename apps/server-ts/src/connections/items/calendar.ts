@@ -1,27 +1,18 @@
 import type { GoogleAccount } from "@arden-hq/protocol/google"
 import { clipLine } from "@arden-hq/std/text"
 import { Clock, Effect, Option, Schema } from "effect"
-
 import {
-  calendarSyncUrl,
-  isCancelledStatus,
   CalendarSyncPageSchema,
   PRIMARY_CALENDAR,
+  calendarSyncUrl,
+  isCancelledStatus,
   type CalendarSyncEvent
 } from "../../google/calendar-client.js"
 import { GOOGLE_DIAGNOSTIC, type GoogleConnectionError } from "../../google/errors.js"
 import type { GoogleConnections } from "../../google/service.js"
-import type {
-  ConnectionItemDetail,
-  FetchedConnectionItem
-} from "../../persistence/connections/store.js"
+import type { FetchedConnectionItem } from "../../persistence/connections/store.js"
 import { iso } from "../../runtime/clock.js"
-import { redactText } from "./filter.js"
-
-const MAX_SYNC_PAGES = 100
-const CREATED_WITHIN_MS = 2 * 60_000
-const SUMMARY_CHARS = 200
-const KEPT_ATTENDEES = 20
+import { redactText } from "./gmail.js"
 
 export const calendarItemAccount = (accountId: string, calendarId: string): string =>
   calendarId === PRIMARY_CALENDAR ? accountId : `${accountId}:${calendarId}`
@@ -42,19 +33,25 @@ const KnownEventSchema = Schema.Struct({
   my_response: Schema.optionalKey(Schema.String)
 })
 type KnownEvent = (typeof KnownEventSchema)["Type"]
-type KnownEvents = { readonly [eventId: string]: KnownEvent }
 
-const SyncCursorSchema = Schema.Struct({
-  sync_token: Schema.NonEmptyString,
-  events: Schema.optionalKey(Schema.Record(Schema.String, KnownEventSchema))
-})
-const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(SyncCursorSchema))
+const decodeCursor = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      sync_token: Schema.NonEmptyString,
+      events: Schema.optionalKey(Schema.Record(Schema.String, KnownEventSchema))
+    })
+  )
+)
 
-const CALENDAR_CHANGE = { created: "created", changed: "changed", cancelled: "cancelled" } as const
+type CalendarChange = "created" | "changed" | "cancelled"
 
-type CalendarChange = (typeof CALENDAR_CHANGE)[keyof typeof CALENDAR_CHANGE]
+const CHANGE_WORDS: Record<CalendarChange, string> = {
+  created: "New event",
+  changed: "Event changed",
+  cancelled: "Event cancelled"
+}
 
-const timeOf = (value: string | undefined) => {
+const timeOf = (value: string | undefined): number | undefined => {
   const ms = Date.parse(value ?? "")
   return Number.isFinite(ms) ? ms : undefined
 }
@@ -68,18 +65,18 @@ const knownEvent = (event: CalendarSyncEvent): KnownEvent => {
   const start = event.start?.dateTime ?? event.start?.date
   const end = event.end?.dateTime ?? event.end?.date
   const organizer = event.organizer?.email?.trim()
-  const response = event.attendees?.find((attendee) => attendee.self === true)?.responseStatus
+  const response = event.attendees?.find((a) => a.self === true)?.responseStatus
   return {
-    summary: event.summary?.trim().slice(0, SUMMARY_CHARS) ?? "",
+    summary: event.summary?.trim().slice(0, 200) ?? "",
     ...(start === undefined ? {} : { start }),
     ...(end === undefined ? {} : { end }),
     location: event.location?.trim() ?? "",
     attendees: (event.attendees ?? [])
-      .flatMap((attendee) => {
-        const email = attendee.email?.trim()
+      .flatMap((a) => {
+        const email = a.email?.trim()
         return email === undefined || email === "" ? [] : [email]
       })
-      .slice(0, KEPT_ATTENDEES),
+      .slice(0, 20),
     recurring: event.recurrence !== undefined,
     ...(organizer === undefined || organizer === "" ? {} : { organizer }),
     ...(response === undefined ? {} : { my_response: response })
@@ -92,109 +89,53 @@ const calendarChange = (
   nowMs: number
 ): CalendarChange | undefined => {
   if (isCancelledStatus(event.status))
-    return known === undefined || endedBefore(known, nowMs) ? undefined : CALENDAR_CHANGE.cancelled
+    return known === undefined || endedBefore(known, nowMs) ? undefined : "cancelled"
   if (endedBefore(knownEvent(event), nowMs)) return undefined
   const created = Date.parse(event.created ?? "")
   const updated = Date.parse(event.updated ?? "")
-  return Number.isFinite(created) &&
-    Number.isFinite(updated) &&
-    updated - created <= CREATED_WITHIN_MS
-    ? CALENDAR_CHANGE.created
-    : CALENDAR_CHANGE.changed
+  return Number.isFinite(created) && Number.isFinite(updated) && updated - created <= 2 * 60_000
+    ? "created"
+    : "changed"
 }
 
-const changeDetail = (input: {
-  readonly account: Pick<GoogleAccount, "email">
-  readonly calendarId: string
-  readonly event: CalendarSyncEvent
-  readonly change: CalendarChange
-  readonly fields: KnownEvent
-}): ConnectionItemDetail => {
-  const { event, change, fields } = input
-  return {
-    change,
-    event_id: event.id,
-    account: input.account.email,
-    ...(input.calendarId === PRIMARY_CALENDAR ? {} : { calendar_id: input.calendarId }),
-    summary: fields.summary,
-    ...(fields.start === undefined ? {} : { start: fields.start }),
-    ...(change === CALENDAR_CHANGE.cancelled && fields.end !== undefined
-      ? { end: fields.end }
-      : {}),
-    location: fields.location,
-    attendees: [...fields.attendees],
-    recurring: fields.recurring,
-    ...(fields.organizer === undefined ? {} : { organizer: fields.organizer }),
-    ...(fields.my_response === undefined ? {} : { my_response: fields.my_response }),
-    ...(event.updated === undefined ? {} : { updated: event.updated })
-  }
-}
-
-const CHANGE_WORDS: Record<CalendarChange, string> = {
-  created: "New event",
-  changed: "Event changed",
-  cancelled: "Event cancelled"
-}
-
-const calendarItem = (input: {
-  readonly account: Pick<GoogleAccount, "id" | "email">
-  readonly calendarId: string
-  readonly event: CalendarSyncEvent
-  readonly known: KnownEvent | undefined
-  readonly nowMs: number
-}): FetchedConnectionItem | undefined => {
-  const { event } = input
-  const change = calendarChange(event, input.known, input.nowMs)
+const calendarItem = (
+  account: Pick<GoogleAccount, "id" | "email">,
+  calendarId: string,
+  event: CalendarSyncEvent,
+  known: KnownEvent | undefined,
+  nowMs: number
+): FetchedConnectionItem | undefined => {
+  const change = calendarChange(event, known, nowMs)
   if (change === undefined) return undefined
-  const fields = change === CALENDAR_CHANGE.cancelled ? input.known : knownEvent(event)
+  const fields = change === "cancelled" ? known : knownEvent(event)
   if (fields === undefined) return undefined
-  const revision =
-    change === CALENDAR_CHANGE.created
-      ? CALENDAR_CHANGE.created
-      : (event.updated ?? event.status ?? "")
+  const revision = change === "created" ? "created" : (event.updated ?? event.status ?? "")
   const when = fields.start === undefined ? "" : `, starts ${fields.start}`
   const where = fields.location === "" ? "" : `, at ${fields.location}`
   return {
     source: "calendar",
-    account: calendarItemAccount(input.account.id, input.calendarId),
+    account: calendarItemAccount(account.id, calendarId),
     externalId: `${event.id}:${revision}`,
     threadKey: event.id,
     title: clipLine(redactText(fields.summary, 300) || "Event without a title", 300),
     sender: fields.organizer === undefined ? undefined : clipLine(fields.organizer, 200),
-    receivedAt: event.updated ?? iso(input.nowMs),
+    receivedAt: event.updated ?? iso(nowMs),
     snippet: clipLine(redactText(`${CHANGE_WORDS[change]}${when}${where}.`, 280), 280),
-    detail: changeDetail({ ...input, change, fields })
-  }
-}
-
-const calendarSyncChanges = (input: {
-  readonly account: Pick<GoogleAccount, "id" | "email">
-  readonly calendarId: string
-  readonly items: ReadonlyArray<CalendarSyncEvent>
-  readonly known: KnownEvents
-  readonly baseline: boolean
-  readonly nowMs: number
-}): { readonly items: ReadonlyArray<FetchedConnectionItem>; readonly known: KnownEvents } => {
-  const items = input.baseline
-    ? []
-    : input.items.flatMap((event) => {
-        const item = calendarItem({
-          account: input.account,
-          calendarId: input.calendarId,
-          event,
-          known: input.known[event.id],
-          nowMs: input.nowMs
-        })
-        return item === undefined ? [] : [item]
-      })
-  const kept = new Map(Object.entries(input.known))
-  for (const event of input.items) {
-    if (isCancelledStatus(event.status)) kept.delete(event.id)
-    else kept.set(event.id, knownEvent(event))
-  }
-  return {
-    items,
-    known: Object.fromEntries([...kept].filter(([, known]) => !endedBefore(known, input.nowMs)))
+    detail: {
+      change,
+      event_id: event.id,
+      account: account.email,
+      ...(calendarId === PRIMARY_CALENDAR ? {} : { calendar_id: calendarId }),
+      summary: fields.summary,
+      ...(fields.start === undefined ? {} : { start: fields.start }),
+      ...(change === "cancelled" && fields.end !== undefined ? { end: fields.end } : {}),
+      location: fields.location,
+      attendees: [...fields.attendees],
+      recurring: fields.recurring,
+      ...(fields.organizer === undefined ? {} : { organizer: fields.organizer }),
+      ...(fields.my_response === undefined ? {} : { my_response: fields.my_response }),
+      ...(event.updated === undefined ? {} : { updated: event.updated })
+    }
   }
 }
 
@@ -222,18 +163,20 @@ export const fetchCalendar = Effect.fn("ConnectionItems.fetchCalendar")(function
               : Effect.fail(error)
           )
         )
-  const changes = calendarSyncChanges({
-    account,
-    calendarId,
-    items: synced.items,
-    known: synced.baseline ? {} : (cursor?.events ?? {}),
-    baseline: synced.baseline,
-    nowMs
-  })
-  return {
-    cursor: JSON.stringify({ sync_token: synced.syncToken, events: changes.known }),
-    items: changes.items
+  const knownBefore = synced.baseline ? {} : (cursor?.events ?? {})
+  const items = synced.baseline
+    ? []
+    : synced.items.flatMap((event) => {
+        const item = calendarItem(account, calendarId, event, knownBefore[event.id], nowMs)
+        return item === undefined ? [] : [item]
+      })
+  const kept = new Map(Object.entries(knownBefore))
+  for (const event of synced.items) {
+    if (isCancelledStatus(event.status)) kept.delete(event.id)
+    else kept.set(event.id, knownEvent(event))
   }
+  const known = Object.fromEntries([...kept].filter(([, entry]) => !endedBefore(entry, nowMs)))
+  return { cursor: JSON.stringify({ sync_token: synced.syncToken, events: known }), items }
 })
 
 const readPages = Effect.fnUntraced(function* (
@@ -247,7 +190,7 @@ const readPages = Effect.fnUntraced(function* (
 > {
   const items: Array<CalendarSyncEvent> = []
   let pageToken: string | undefined
-  for (let page = 0; page < MAX_SYNC_PAGES; page += 1) {
+  for (let page = 0; page < 100; page += 1) {
     const result = yield* google.request({
       service: "calendar",
       url: calendarSyncUrl({ ...from, pageToken, calendarId }).href,

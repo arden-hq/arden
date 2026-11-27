@@ -5,7 +5,7 @@ import { RunQuestionAnswerSchema } from "@arden-hq/protocol/effect/runs"
 import { Predicate, Schema } from "effect"
 import { expect, it } from "vitest"
 import { mobileAsks } from "../src/mobile/asks.js"
-import { runCommand } from "../src/relay/commands.js"
+import { runCommand } from "../src/relay/phone.js"
 import type { Loopback } from "../src/relay/ports.js"
 
 const approval = (toolCallId: string, toolName: string): RunApproval => ({

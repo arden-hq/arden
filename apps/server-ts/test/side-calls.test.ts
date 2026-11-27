@@ -4,7 +4,7 @@ import type { ModelCapabilities, ModelProvider, ModelProviderRequest } from "@ar
 import type { ModelAssignment } from "@arden-hq/protocol/models"
 import { Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { summarizeContext } from "../src/context/summarizer.js"
+import { summarizeContext } from "../src/context/planner.js"
 import { ModelCatalog } from "../src/models/catalog.js"
 import type { ModelHost } from "../src/models/host.js"
 import { ModelProviderService } from "../src/models/provider.js"

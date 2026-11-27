@@ -15,12 +15,14 @@ import { SemanticResponseError } from "@arden-hq/loop/provider-kit"
 import { APPROVAL_MODE } from "@arden-hq/protocol/permissions"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { describe, expect, it } from "vitest"
-import { DEVELOPER_CONTEXT_SOURCE } from "../src/chat/developer-context.js"
+import {
+  DEVELOPER_CONTEXT_SOURCE,
+  OWNER_INSTRUCTIONS_SOURCE
+} from "../src/chat/local-instruction-runtime.js"
 import { makeLoopChatRunner } from "../src/chat/loop-runner.js"
 import { LOOP_COMPACTION_RESULT } from "../src/chat/loop-runner-options.js"
 import type { ChatRunnerInput, ChatRunnerMessage } from "../src/chat/runner-contract.js"
 import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
-import { OWNER_INSTRUCTIONS_SOURCE } from "../src/context/owner-instructions.js"
 import { RUNTIME_SECTION, SECTION_LIFETIME } from "../src/context/runtime-update.js"
 import { TODO_REMINDER_SOURCE } from "../src/context/todo-reminder.js"
 import { COMPACTION_KIND } from "../src/persistence/transcript/model.js"

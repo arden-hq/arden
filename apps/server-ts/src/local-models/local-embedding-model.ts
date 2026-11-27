@@ -1,15 +1,13 @@
-import { MODEL_FILE_ROLE } from "./manifest.js"
 import { Effect, Layer, Schema } from "effect"
-
-import type { EmbeddingManifest } from "./catalog.js"
+import { MODEL_FILE_ROLE, type EmbeddingManifest } from "./catalog.js"
 import { LlamaServer, type LlamaServerError } from "./llama-server.js"
 import {
   EmbeddingModel,
   EmbeddingModelError,
   type EmbeddingDocument,
-  type EmbeddingDocumentChunk
-} from "../embedding/model.js"
-import type { EmbeddingModelSource } from "../embedding/models.js"
+  type EmbeddingDocumentChunk,
+  type EmbeddingModelSource
+} from "../embedding/models.js"
 
 const MAX_TOKENS = 512
 const OVERLAP_TOKENS = 64

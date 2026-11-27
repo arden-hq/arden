@@ -11,16 +11,20 @@ import { DEFAULT_INTELLIGENCE_SETTINGS, DEFAULT_LIMIT_SETTINGS } from "@arden-hq
 import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { DATA_LOCATION, ServerConfig, type ServerConfigShape } from "../src/config/service.js"
+import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
 import {
   estimateHistoryTokens,
   messageTextBytes,
-  messagesTextBytes
-} from "../src/context/handoff.js"
-import { makeIdleCompactor } from "../src/context/idle-compactor.js"
-import { TIME_SINCE_LAST_MESSAGE_CONTEXT } from "../src/context/idle-gap.js"
-import type { IdleCompactionCandidate, IdleCompactionDecision } from "../src/context/idle-queue.js"
-import { planCompaction } from "../src/context/planner.js"
-import { ContextCompaction, CONTEXT_COMPACTION_FAILURE } from "../src/context/service.js"
+  messagesTextBytes,
+  planCompaction
+} from "../src/context/planner.js"
+import {
+  ContextCompaction,
+  CONTEXT_COMPACTION_FAILURE,
+  makeIdleCompactor,
+  type IdleCompactionCandidate,
+  type IdleCompactionDecision
+} from "../src/context/service.js"
 import { ModelCatalog } from "../src/models/catalog.js"
 import type { ModelHost } from "../src/models/host.js"
 import type { PlanLimitsSource } from "../src/models/plan-limits.js"

@@ -1,0 +1,412 @@
+import { createTool, createToolset, type Toolset } from "@arden-hq/loop"
+import { ITEM_EVENTS } from "@arden-hq/protocol/automations"
+import { Effect, Schema } from "effect"
+import type { ChatMessage } from "../../chat/message.js"
+import { TOOL_DISPLAY_TITLE } from "../../execution/tool-call-presentation.js"
+import { mergeToolsets, withoutTools } from "../../execution/toolset-middleware.js"
+import type { Memory } from "../../memory/service.js"
+import type { HandlerItemDataOf } from "../../persistence/automations/handler-item.js"
+import {
+  AutomationId,
+  EVENTS_AUTOMATION_ID,
+  SYSTEM_HANDLER
+} from "../../persistence/automations/model.js"
+import {
+  OBSERVED_RUN,
+  type AutomationQueue,
+  type HandlerToolName
+} from "../../persistence/automations/queue.js"
+import type {
+  AutomationJobLease,
+  AutomationJobResult
+} from "../../persistence/automations/store.js"
+import {
+  POST_TASK_BRIEF_MAX,
+  POST_TASK_TITLE_MAX,
+  POST_TEXT_MAX,
+  PostTaskSchema,
+  PostTextSchema
+} from "../../persistence/posts/model.js"
+import type { PostStore } from "../../persistence/posts/store.js"
+import type { ReaderPosition } from "../../persistence/reader-position.js"
+import { PROMPTS } from "../../prompts/catalog.js"
+import { WIKI_MAINTENANCE_PREPARATION } from "../../wiki/maintenance.js"
+import type { Wiki } from "../../wiki/service.js"
+import {
+  handlerItemText,
+  jobResult,
+  runByRule,
+  runItemLoop,
+  type AutomationRunner,
+  type AwaitAutomationRun,
+  type ItemLoopServices,
+  type SystemAutomationHandler
+} from "../runner.js"
+
+const CHAT_SUMMARIES_AUTOMATION_ID = AutomationId.make("builtin-chat-summaries")
+export const MEMORY_CAPTURE_AUTOMATION_ID = AutomationId.make("builtin-memory-capture")
+const WIKI_MAINTENANCE_AUTOMATION_ID = AutomationId.make("builtin-wiki-maintenance")
+
+const DEFAULT_EVENTS_RULE =
+  "Something I'd want to know about or act on. Not newsletters, receipts or routine notices."
+
+const TIDY_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "session_read",
+  "session_search_transcripts",
+  "wiki_merge_page"
+])
+
+const POST_MESSAGE_TOOL = "post_message" satisfies HandlerToolName
+
+const PostMessageInputSchema = Schema.Struct({
+  space_id: Schema.NonEmptyString.annotate({
+    description: "The exact Space id from space_list."
+  }).pipe(Schema.optionalKey),
+  text: Schema.String.check(Schema.isMaxLength(POST_TEXT_MAX))
+    .annotate({ description: "The message, in Markdown." })
+    .pipe(Schema.decodeTo(PostTextSchema)),
+  task: Schema.Struct({
+    title: Schema.String.check(Schema.isMaxLength(POST_TASK_TITLE_MAX))
+      .annotate({ description: "A short name for the work." })
+      .pipe(Schema.decodeTo(PostTaskSchema.fields.title)),
+    brief: Schema.String.check(Schema.isMaxLength(POST_TASK_BRIEF_MAX))
+      .annotate({ description: "What Arden should do, and what it needs for it." })
+      .pipe(Schema.decodeTo(PostTaskSchema.fields.brief))
+  })
+    .annotate({ description: "Work Arden can do about it." })
+    .pipe(Schema.optionalKey)
+})
+export type PostMessageInput = typeof PostMessageInputSchema.Type
+
+const postMessageTool = createTool({
+  name: POST_MESSAGE_TOOL,
+  description:
+    "Post one message to the user in a Space's chat. Say what arrived, from whom, what they need to do and by when, in two or three sentences, with a link to the source. Leave space_id out if no Space fits. Add task only for work Arden can do.",
+  parameters: Schema.toStandardSchemaV1(PostMessageInputSchema),
+  metadata: {
+    display_name: "Post a message",
+    kind: "tool",
+    action: "write",
+    source: "_events",
+    changes_state: false,
+    concurrency_group: null,
+    destructive: false,
+    default_approval: "approve",
+    internal_catalog: true,
+    ends_turn: true
+  },
+  execute: async (input) => ({
+    result: JSON.stringify(input),
+    preview: "Message ready",
+    data: { post: input }
+  })
+})
+
+const bindPostToolset = createToolset([postMessageTool], {
+  toJsonSchema: (schema: Schema.Constraint): Record<string, unknown> =>
+    Schema.toJsonSchemaDocument(schema).schema,
+  displayTitle: TOOL_DISPLAY_TITLE
+})
+
+const withPostMessageTool = (base: Toolset): Toolset =>
+  mergeToolsets(base, { toolset: bindPostToolset(undefined), names: new Set([POST_MESSAGE_TOOL]) })
+
+export const makeEventsRunner = (services: {
+  readonly chat: Pick<ChatMessage["Service"], "startAutomation">
+  readonly queue: Pick<AutomationQueue["Service"], "prepareRunSession" | "handlerToolResult">
+  readonly posts: Pick<PostStore["Service"], "post">
+  readonly awaitRun: AwaitAutomationRun
+}): AutomationRunner =>
+  Effect.fn("EventsRunner")(function* (job) {
+    const itemIds = job.payload.handler === SYSTEM_HANDLER.events ? job.payload.itemIds : []
+    if (itemIds.length === 0) return jobResult.withoutRun("no_input", "Nothing arrived to check")
+    const sessionId =
+      job.payload.chatRun?.sessionId ?? (yield* services.queue.prepareRunSession(job))
+    const rules = [
+      ...new Set(job.payload.prefilter?.events.flatMap((event) => event.sentences ?? []) ?? [])
+    ]
+    const observed = yield* runByRule(services, job, {
+      sessionId,
+      prompt:
+        rules.length === 0
+          ? job.payload.prompt
+          : `${job.payload.prompt}\n\n## The user's rule\n${rules.join("\n")}`,
+      name: job.payload.name
+    })
+    const run = { chatRunId: observed.runId, chatSessionId: sessionId }
+    if (observed.status !== OBSERVED_RUN.completed)
+      return jobResult.failed(observed.error, observed.result, run)
+    if (observed.blocked !== null) return jobResult.blocked(observed.blocked, observed.result, run)
+    const content = yield* services.queue.handlerToolResult({
+      runId: observed.runId,
+      tool: POST_MESSAGE_TOOL
+    })
+    if (content === undefined) {
+      return observed.noChange !== null
+        ? jobResult.completed("no_change", observed.noChange, run)
+        : jobResult.failed(
+            "The run ended without posting a message or reporting no change",
+            observed.result,
+            run
+          )
+    }
+    const post = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(PostMessageInputSchema))(
+      content
+    )
+    yield* services.posts.post({
+      automationId: job.payload.automationId,
+      attemptId: job.payload.automationRunId,
+      lease: { id: job.id, token: job.token },
+      runId: observed.runId,
+      spaceId: post.space_id,
+      text: post.text,
+      task: post.task,
+      itemIds
+    })
+    return jobResult.completed("finished", post.text, run)
+  })
+
+export const eventsHandler: SystemAutomationHandler<"events"> = {
+  spec: {
+    automationId: EVENTS_AUTOMATION_ID,
+    name: "Events",
+    description:
+      "Post in the right Space when a mail, a notification or a calendar change matters to you.",
+    prompt: PROMPTS.events,
+    handler: "events",
+    triggers: ITEM_EVENTS.map((event_type) => ({
+      type: "event" as const,
+      event_type,
+      run_only_if: { kind: "sentence" as const, sentence: DEFAULT_EVENTS_RULE },
+      condition: { kind: "none" as const }
+    })),
+    enabled: true,
+    cooldownMinutes: 2,
+    toolScope: "read_only",
+    contextMode: "fresh",
+    chatSession: true,
+    manualRun: false,
+    promptEdit: "fixed",
+    triggerScope: "item_events",
+    rearmOnSeed: false
+  },
+  tools: withPostMessageTool,
+  run: (services) =>
+    makeEventsRunner({
+      chat: services.chat,
+      queue: services.queue,
+      posts: services.posts,
+      awaitRun: services.awaitRun
+    })
+}
+
+const currentSummaryText = (
+  summary: {
+    readonly title: string
+    readonly summary: string
+    readonly topics: ReadonlyArray<string>
+  } | null
+): string =>
+  summary === null
+    ? "## Current summary\nNone yet: this chat has not been summarized."
+    : [
+        "## Current summary",
+        `Title: ${summary.title}`,
+        `Summary: ${summary.summary}`,
+        `Topics: ${summary.topics.join("; ") || "none"}`
+      ].join("\n")
+
+export const chatSummariesHandler: SystemAutomationHandler<"chat_summaries"> = {
+  spec: {
+    automationId: CHAT_SUMMARIES_AUTOMATION_ID,
+    name: "Chat summaries",
+    description: "Keep a short summary of each chat, so Arden can link back to it later.",
+    prompt: PROMPTS.chatSummary,
+    handler: "chat_summaries",
+    triggers: [
+      {
+        type: "event",
+        event_type: "chat.quiet",
+        run_only_if: { kind: "any_event" },
+        condition: {
+          kind: "old",
+          condition: { kind: "compare", field: "chat.your_messages", op: "gte", value: 1 }
+        }
+      },
+      { type: "count", every_n: 25 }
+    ],
+    enabled: true,
+    cooldownMinutes: null,
+    toolScope: "chat_summary",
+    contextMode: "fork",
+    chatSession: false,
+    manualRun: false,
+    promptEdit: "owner",
+    triggerScope: "any",
+    rearmOnSeed: false
+  },
+  run: (services) =>
+    Effect.fn("ChatSummariesRunner")(function* (
+      job: AutomationJobLease
+    ): Effect.fn.Return<AutomationJobResult, Error> {
+      const fork = yield* services.queue.prepareForkSession(job)
+      if (fork === null) return jobResult.withoutRun("no_input", "No chat to summarize")
+      const sessionId = fork.sessionId
+      const current = yield* services.summaries.chat(fork.sourceSessionId)
+      const observed = yield* runByRule(services, job, {
+        sessionId,
+        prompt: `${job.payload.prompt}\n\n${currentSummaryText(current)}`,
+        name: job.payload.name
+      })
+      const run = { chatRunId: observed.runId, chatSessionId: sessionId }
+      if (observed.status !== OBSERVED_RUN.completed)
+        return jobResult.failed(observed.error, observed.result, run)
+      const saved = yield* services.summaries.chat(fork.sourceSessionId)
+      return saved?.runId === observed.runId
+        ? jobResult.completed("finished", "Chat summary saved", run)
+        : jobResult.completed("no_change", "No new summary saved for this chat", run)
+    })
+}
+
+const makeMemoryCaptureRunner =
+  (
+    services: ItemLoopServices & {
+      readonly memory: Pick<
+        Memory["Service"],
+        "nextCaptureBatch" | "completeCaptureBatch" | "skipCaptureBatch"
+      >
+    }
+  ): AutomationRunner =>
+  (job) => {
+    let retried = false
+    return runItemLoop(services, {
+      label: "Memory Capture",
+      kind: "memory",
+      next: Effect.fn("MemoryCapture.next")(function* () {
+        let batch = yield* services.memory.nextCaptureBatch(false)
+        if (batch === null && !retried) {
+          retried = true
+          batch = yield* services.memory.nextCaptureBatch(true)
+        }
+        return batch === null ? ("idle" as const) : { kind: "memory" as const, batch }
+      }),
+      commit: (data) => services.memory.completeCaptureBatch(data.batch),
+      skip: (data) =>
+        services.memory
+          .skipCaptureBatch(data.batch)
+          .pipe(
+            Effect.as(
+              `a batch of chat ${data.batch.identity.sessionId} (kept unread and tried again after a day)`
+            )
+          ),
+      summary: (item) =>
+        `memory capture: reviewed ${item?.reviewed ?? 0} batch(es), skipped ${item?.skipped ?? 0}`,
+      cancelled: "Memory capture cancelled",
+      incomplete: "Memory Capture review deferred"
+    })(job)
+  }
+
+export const memoryCaptureHandler: SystemAutomationHandler<"memory_capture"> = {
+  spec: {
+    automationId: MEMORY_CAPTURE_AUTOMATION_ID,
+    name: "Memory Capture",
+    description: "Update the Markdown Wiki from recent chat evidence.",
+    prompt: PROMPTS.memoryCapture,
+    handler: "memory_capture",
+    triggers: [
+      { type: "idle", idle_minutes: 10 },
+      { type: "count", every_n: 10 },
+      { type: "time", schedule: { kind: "daily", at: "02:30", days: "daily" } }
+    ],
+    enabled: true,
+    cooldownMinutes: 5,
+    toolScope: "memory_capture",
+    contextMode: "fresh",
+    chatSession: true,
+    manualRun: true,
+    promptEdit: "owner",
+    triggerScope: "any",
+    rearmOnSeed: true
+  },
+  item: handlerItemText("memory", (data) => data.batch.markdown),
+  tools: (base) => withoutTools(base, TIDY_ONLY_TOOLS),
+  run: (services) =>
+    makeMemoryCaptureRunner({
+      memory: services.memory,
+      handlerItems: services.handlerItems,
+      runItem: services.runItem
+    })
+}
+
+const makeWikiMaintenanceRunner = (
+  services: ItemLoopServices & {
+    readonly wiki: Pick<Wiki["Service"], "prepareMaintenance">
+    readonly position: ReaderPosition<string | null>
+  }
+): AutomationRunner => {
+  const moveOn = (data: HandlerItemDataOf<"wiki">) =>
+    services.position.advance({ expected: data.processedHead, next: data.sourceHead })
+  return runItemLoop(services, {
+    label: "Wiki Maintenance",
+    kind: "wiki",
+    next: Effect.fn("WikiMaintenance.next")(function* () {
+      const processedHead = yield* services.position.read()
+      const prepared = yield* services.wiki.prepareMaintenance({ processedHead })
+      if (prepared.kind === WIKI_MAINTENANCE_PREPARATION.idle) return "idle" as const
+      if (prepared.kind === WIKI_MAINTENANCE_PREPARATION.advance) {
+        yield* services.position.advance({ expected: processedHead, next: prepared.sourceHead })
+        return "advance" as const
+      }
+      return {
+        kind: "wiki" as const,
+        processedHead,
+        sourceHead: prepared.sourceHead,
+        markdown: prepared.markdown
+      }
+    }),
+    commit: moveOn,
+    skip: (data) =>
+      moveOn(data).pipe(Effect.as(`the Wiki changes up to ${data.sourceHead.slice(0, 12)}`)),
+    summary: (item) =>
+      item === undefined
+        ? "wiki maintenance: idle"
+        : `wiki maintenance: reviewed ${item.reviewed}, skipped ${item.skipped}`,
+    cancelled: "Wiki maintenance cancelled",
+    incomplete: "Wiki Maintenance review incomplete"
+  })
+}
+
+export const wikiMaintenanceHandler: SystemAutomationHandler<"wiki_maintenance"> = {
+  spec: {
+    automationId: WIKI_MAINTENANCE_AUTOMATION_ID,
+    name: "Wiki Maintenance",
+    description: "Reconcile cross-page Wiki consistency after each Wiki commit.",
+    prompt: PROMPTS.wikiMaintenance,
+    handler: "wiki_maintenance",
+    triggers: [
+      {
+        type: "event",
+        event_type: "wiki.changed",
+        run_only_if: { kind: "any_event" },
+        condition: { kind: "none" }
+      }
+    ],
+    enabled: true,
+    cooldownMinutes: null,
+    toolScope: "memory_capture",
+    contextMode: "fresh",
+    chatSession: true,
+    manualRun: true,
+    promptEdit: "owner",
+    triggerScope: "any",
+    rearmOnSeed: false
+  },
+  item: handlerItemText("wiki", (data) => data.markdown),
+  run: (services) =>
+    makeWikiMaintenanceRunner({
+      wiki: services.wiki,
+      position: services.positions.maintenance,
+      handlerItems: services.handlerItems,
+      runItem: services.runItem
+    })
+}

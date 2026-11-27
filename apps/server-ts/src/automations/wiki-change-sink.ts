@@ -6,8 +6,8 @@ import { WIKI_ORIGIN_KIND, wikiOriginSource, type WikiCommitOrigin } from "../wi
 import { shownPathToRuns } from "../wiki/change.js"
 import { isImportedPath } from "../wiki/collections.js"
 import { WikiChangeSink, WikiChangeSinkError } from "../wiki/publication.js"
-import { wikiChangedEvent } from "./producers/wiki.js"
-import { MEMORY_CAPTURE_AUTOMATION_ID } from "./handlers/memory-capture.js"
+import { wikiChangedEvent } from "./event-producers.js"
+import { MEMORY_CAPTURE_AUTOMATION_ID } from "./handlers/system-handlers.js"
 
 const producerWakeDepth = (origin: WikiCommitOrigin): number => {
   switch (origin.kind) {

@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect"
 import { OperationalEventSchema } from "@arden-hq/protocol/effect/daemon"
 import { describe, expect, it } from "vitest"
-import { eventsHandler } from "../src/automations/handlers/events.js"
-import { screenEventWake, type PrefilterFallback } from "../src/automations/prefilter.js"
+import { eventsHandler } from "../src/automations/handlers/system-handlers.js"
+import { screenEventWake, type PrefilterFallback } from "../src/automations/runtime.js"
 import { StructuredCompletionError } from "../src/models/structured-completion.js"
 import { AutomationId, EVENTS_AUTOMATION_ID } from "../src/persistence/automations/model.js"
 import type {

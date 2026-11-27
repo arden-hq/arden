@@ -17,7 +17,6 @@ import type {
 } from "../persistence/permissions/rules.js"
 import { ACTOR, isUserAutomation, rootOf, type RunAuthority } from "./authority.js"
 import { APPROVAL_SOURCE, approvalSources } from "./approval-source.js"
-import { firstAnswer, type Rung } from "./ladder.js"
 
 export type AutomationRuleList = Extract<
   RuleList,
@@ -123,49 +122,17 @@ const strongest = (rules: ReadonlyArray<PermissionRule>): RuleDecision | undefin
     undefined
   )
 
-interface MatchedRules {
-  readonly own: RuleList | undefined
-  readonly global: ReadonlyArray<PermissionRule>
-  readonly ownRules: ReadonlyArray<PermissionRule>
-}
-
-type RuleStage = Rung<MatchedRules, RuleDecision>
-
-const globalNeverIsAFloor: RuleStage = {
-  name: "global_never_is_a_floor",
-  answer: ({ global }) =>
-    global.some((rule) => rule.decision === PERMISSION_RULE_DECISION.never)
-      ? PERMISSION_RULE_DECISION.never
-      : undefined
-}
-
-const ownListDecides: RuleStage = {
-  name: "own_list_decides",
-  answer: ({ ownRules }) => strongest(ownRules)
-}
-
-const globalListDecides: RuleStage = {
-  name: "global_list_decides",
-  answer: ({ global }) => strongest(global)
-}
-
-const RULE_STAGES: ReadonlyArray<RuleStage> = [
-  globalNeverIsAFloor,
-  ownListDecides,
-  globalListDecides
-]
-
 export const ruleDecision = (
   run: RunRules,
   matches: (subject: RuleSubject) => boolean
 ): RuleDecision | undefined => {
   const matched = run.rules.filter((rule) => matches(rule.subject))
   const own = run.own
-  const inherited = firstAnswer(RULE_STAGES, {
-    own,
-    global: matched.filter((rule) => rule.list.kind === PERMISSION_RULE_LIST.global),
-    ownRules: own === undefined ? [] : matched.filter((rule) => sameList(rule.list, own))
-  })
+  const global = matched.filter((rule) => rule.list.kind === PERMISSION_RULE_LIST.global)
+  const ownRules = own === undefined ? [] : matched.filter((rule) => sameList(rule.list, own))
+  const inherited = global.some((rule) => rule.decision === PERMISSION_RULE_DECISION.never)
+    ? PERMISSION_RULE_DECISION.never
+    : (strongest(ownRules) ?? strongest(global))
   const automation = run.automation
   if (automation === undefined) return inherited
   const auto = strongest(matched.filter((rule) => sameList(rule.list, automation)))

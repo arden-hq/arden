@@ -1,54 +1,471 @@
-import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { isWrittenByPerson } from "../persistence/transcript/model.js"
+import { checkAnswerBlock, type BlockIssue, type CheckOptions } from "@arden-hq/answer-ui/check"
+import { ANSWER_UI_FENCE } from "@arden-hq/answer-ui/fence"
 import {
   CANONICAL_HISTORY_RESULT,
-  makeAgent,
-  resolveModelCapabilities,
+  MODEL_STREAM_ITEM_TAG,
   StopReason,
-  usageInputTokens
+  ToolChoice,
+  makeAgent,
+  pendingBackgroundCalls,
+  resolveModelCapabilities,
+  usageInputTokens,
+  type AgentStreamEvent,
+  type CanonicalHistoryContext,
+  type CanonicalHistoryStep,
+  type CanonicalHistoryStepResult,
+  type ChatMessage,
+  type MessageIdMinter,
+  type ModelProvider,
+  type ModelRequestProjection,
+  type ToolCallRequest,
+  type ToolResult,
+  type Toolset
 } from "@arden-hq/loop"
-import { CHAT_SENT_FROM } from "@arden-hq/protocol/chat"
-import type {
-  AgentStreamEvent,
-  ChatMessage,
-  Toolset,
-  ToolCallRequest,
-  ToolResult
-} from "@arden-hq/loop"
+import { CHAT_SENT_FROM, answerBlockBodies, answerBlockFences } from "@arden-hq/protocol/chat"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { ladderDelayMs } from "@arden-hq/std/retry"
+import { randomUUID } from "node:crypto"
+import { Option, Schema } from "effect"
+import { projectAnswerBlocks } from "../context/answer-blocks.js"
+import { projectCurrentIdleGap } from "../context/idle-gap.js"
+import {
+  isRuntimeContextSource,
+  presentedRuntimeState,
+  producingTaskDirection,
+  runtimeUpdate,
+  type RuntimeContext
+} from "../context/runtime-update.js"
+import { TODO_REMINDER_SOURCE, todoReminderDue } from "../context/todo-reminder.js"
+import { persistToolCallHost } from "../execution/tool-call-presentation.js"
+import { ToolEffectSchema } from "../execution/tool-effect.js"
+import { chatStepOutputLimit, outputLimitDelivery } from "../models/side-call.js"
+import { DIRECTION_REVIEW_HOST } from "../persistence/tools/mutation-receipt.js"
+import { mintedMessageId, mintedTurnRoot } from "../persistence/transcript/minted-ids.js"
+import { isWrittenByPerson } from "../persistence/transcript/model.js"
+import { currentIso, currentMillis } from "../runtime/clock.js"
+import { SKILL_CREATE_TOOL_NAME, SKILL_UPDATE_TOOL_NAME } from "../skills/guard.js"
+import {
+  DEVELOPER_CONTEXT_SOURCE,
+  OWNER_INSTRUCTIONS_SOURCE,
+  developerContextUpdate,
+  makeLocalInstructionRuntime,
+  ownerInstructionsDue,
+  renderOwnerInstructions,
+  repairOrphanToolOutputs
+} from "./local-instruction-runtime.js"
+import { answerFixInHistory } from "./loop-events.js"
+import {
+  LOOP_COMPACTION_RESULT,
+  type CompletedModelRequest,
+  type LoopChatRunnerOptions
+} from "./loop-runner-options.js"
+import { makeModelRequestMeter, responseUsage } from "./model-request-meter.js"
 import type {
   ChatRunner,
   ChatRunnerContextReport,
   ChatRunnerInput,
+  ChatRunnerMessage,
   ChatRunnerToolRequest
 } from "./runner-contract.js"
-import { ToolEffectSchema } from "../execution/tool-effect.js"
-import { Option, Schema } from "effect"
-import { persistToolCallHost } from "../execution/tool-call-presentation.js"
-import { observeModelRequests } from "./request-observation.js"
-import { makeModelRequestMeter, responseUsage } from "./model-request-meter.js"
-import { makeLocalInstructionRuntime } from "./local-instruction-runtime.js"
-import { answerBlockCorrection } from "./ui-blocks.js"
-import { answerFixInHistory } from "./loop-events.js"
-import { seenToolResult } from "../context/tool-result-ids.js"
-import { producingTaskDirection } from "../context/runtime-update.js"
-import { DIRECTION_REVIEW_HOST } from "../persistence/tools/mutation-receipt.js"
-import { chatStepOutputLimit, outputLimitDelivery } from "../models/side-call.js"
-import { type LoopChatRunnerOptions } from "./loop-runner-options.js"
-import {
-  initialMessages,
-  labelToolResultsProjection,
-  makeCompactionStep,
-  makeLocalTimeStep,
-  makeMessageIdMinter,
-  makeOwnerInstructionsStep,
-  makeStepLimitStep,
-  makeSystemContextStep,
-  makeTodoReminderStep,
-  makeToolHistoryRepairProjection,
-  projectAnswerBlocksProjection,
-  projectIdleGapProjection,
-  toLoopMessages
-} from "./loop-runner-middleware.js"
+
+const labelToolResults = (messages: ReadonlyArray<ChatMessage>): ReadonlyArray<ChatMessage> =>
+  messages.map((message) => {
+    if (message.role !== ROLE.tool) return message
+    const first = message.content.trimStart()[0]
+    return first === "{" || first === "["
+      ? { ...message, content: `[call id: ${message.tool_call_id}]\n${message.content}` }
+      : message
+  })
+
+const seenToolResult = (
+  messages: ReadonlyArray<ChatMessage>,
+  toolCallId: string
+): string | undefined => {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]
+    if (
+      message !== undefined &&
+      message.role === ROLE.tool &&
+      message.tool_call_id === toolCallId &&
+      message.async_tool_launch === undefined
+    )
+      return message.content
+  }
+  return undefined
+}
+
+const MAX_LISTED_ISSUES = 12
+
+const issueLine = (block: number | undefined, issue: BlockIssue): string => {
+  const where = [
+    ...(block === undefined ? [] : [`Block ${block}`]),
+    ...(issue.line === undefined ? [] : [`line ${issue.line}`])
+  ].join(", ")
+  return where.length === 0
+    ? issue.message
+    : `${where.charAt(0).toUpperCase()}${where.slice(1)}: ${issue.message}`
+}
+
+const answerBlockCorrection = (
+  text: string,
+  toolResult?: CheckOptions["toolResult"]
+): string | undefined => {
+  const blocks = answerBlockBodies(text)
+  const fences = answerBlockFences(text)
+  const problems = [
+    ...fences.flatMap((fence, index) =>
+      fence.nested
+        ? [
+            `${fences.length > 1 ? `Block ${index + 1}` : "The block"} is inside a list item or a quote. Write it at the top level of the answer, between paragraphs, and put the list or quote text beside it.`
+          ]
+        : []
+    ),
+    ...blocks.flatMap((body, index) =>
+      checkAnswerBlock(body, toolResult === undefined ? {} : { toolResult }).map((issue) =>
+        issueLine(blocks.length > 1 ? index + 1 : undefined, issue)
+      )
+    )
+  ]
+  if (problems.length === 0) return undefined
+  const listed = problems.slice(0, MAX_LISTED_ISSUES)
+  const more = problems.length - listed.length
+  return [
+    `Your answer has \`${ANSWER_UI_FENCE}\` ${blocks.length > 1 ? "blocks" : "a block"} that will not draw as written; the broken parts are dropped:`,
+    ...listed.map((problem) => `- ${problem}`),
+    ...(more > 0 ? [`- …and ${more} more.`] : []),
+    "Write your whole final answer again with these fixed. Keep everything else as it was, and do not mention the fix."
+  ].join("\n")
+}
+
+const observeModelRequests =
+  (
+    sessionId: string,
+    onComplete: ((input: CompletedModelRequest) => void) | undefined
+  ): ((stream: ModelProvider["stream"]) => ModelProvider["stream"]) =>
+  (stream: ModelProvider["stream"]): ModelProvider["stream"] =>
+    async function* (request) {
+      const startedAt = currentMillis()
+      const snapshot = { ...request, messages: [...request.messages] }
+      for await (const item of await stream(request)) {
+        if (item._tag === MODEL_STREAM_ITEM_TAG.completed) {
+          onComplete?.({
+            sessionId,
+            request: snapshot,
+            response: item,
+            startedAt
+          })
+        }
+        yield item
+      }
+    }
+
+const toLoopMessages = (messages: ReadonlyArray<ChatRunnerMessage>): ReadonlyArray<ChatMessage> =>
+  messages.map((message) => ({ ...message }))
+
+const initialMessages = async (
+  input: ChatRunnerInput,
+  systemPrompt: LoopChatRunnerOptions["systemPrompt"]
+): Promise<ReadonlyArray<ChatMessage>> => {
+  const resolved = typeof systemPrompt === "function" ? await systemPrompt() : systemPrompt
+  return [
+    ...(resolved === undefined ? [] : [{ role: ROLE.system, content: resolved }]),
+    ...toLoopMessages(input.messages)
+  ]
+}
+
+const tokenCount = (value: number | undefined): number =>
+  value !== undefined && Number.isFinite(value) && value >= 0 ? value : 0
+
+const previousInputTokens = (context: CanonicalHistoryContext): number | null => {
+  const usage = context.previousResponse?.usage
+  return usage === undefined
+    ? null
+    : tokenCount(usage.prompt_tokens) +
+        tokenCount(usage.cache_read_tokens) +
+        tokenCount(usage.cache_write_tokens)
+}
+
+const withStableSystemPrefix = (
+  current: ReadonlyArray<ChatMessage>,
+  replacement: ReadonlyArray<ChatMessage>
+): ReadonlyArray<ChatMessage> => {
+  const firstNonSystem = current.findIndex((message) => message.role !== ROLE.system)
+  const prefix = firstNonSystem < 0 ? current : current.slice(0, firstNonSystem)
+  return [...prefix, ...replacement.filter((message) => message.role !== ROLE.system)]
+}
+
+const PROACTIVE_BACKOFF_STEPS = [1, 2, 4] as const
+const MAX_CONSECUTIVE_OVERFLOW_FAILURES = 3
+
+export const makeCompactionStep = (
+  compact: NonNullable<LoopChatRunnerOptions["compact"]>,
+  input: ChatRunnerInput
+): CanonicalHistoryStep => {
+  let consecutiveFailures = 0
+  let skipProactiveSteps = 0
+  let consecutiveOverflowFailures = 0
+  return async (context) => {
+    const overflow = context.contextOverflow === true
+    if (overflow) {
+      if (consecutiveOverflowFailures >= MAX_CONSECUTIVE_OVERFLOW_FAILURES) {
+        return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+      }
+    } else if (skipProactiveSteps > 0) {
+      skipProactiveSteps -= 1
+      return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    }
+    const pending = pendingBackgroundCalls(context.messages)
+    const result = await compact({
+      sessionId: input.sessionId,
+      runId: input.runId,
+      model: context.model,
+      reasoningEffort: context.reasoningEffort ?? input.reasoningEffort,
+      messages: toLoopMessages(context.messages),
+      inputTokens: previousInputTokens(context),
+      overflow,
+      pendingCallIds: new Set(pending.map((call) => call.toolCall.id)),
+      signal: input.signal
+    })
+    switch (result.kind) {
+      case LOOP_COMPACTION_RESULT.retryableError: {
+        consecutiveFailures += 1
+        skipProactiveSteps = ladderDelayMs(PROACTIVE_BACKOFF_STEPS, consecutiveFailures)
+        if (overflow) consecutiveOverflowFailures += 1
+        return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+      }
+      case LOOP_COMPACTION_RESULT.unchanged:
+        return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+      case LOOP_COMPACTION_RESULT.replacement: {
+        consecutiveFailures = 0
+        skipProactiveSteps = 0
+        consecutiveOverflowFailures = 0
+        const compacted = withStableSystemPrefix(context.messages, toLoopMessages(result.messages))
+        return {
+          kind: CANONICAL_HISTORY_RESULT.replace,
+          messages: compacted,
+          ...(overflow ? { overflowAnswered: true as const } : {})
+        }
+      }
+      default: {
+        const _exhaustive: never = result
+        return _exhaustive
+      }
+    }
+  }
+}
+
+const makeMessageIdMinter = (
+  assistantMessageId: string,
+  messages: ReadonlyArray<ChatRunnerMessage>,
+  mintedMessageIds: ReadonlyArray<string>
+): MessageIdMinter => {
+  const claimed = new Set([
+    ...mintedMessageIds,
+    ...messages.flatMap((message) =>
+      message.role === ROLE.assistant && typeof message.message_id === "string"
+        ? [message.message_id]
+        : []
+    )
+  ])
+  let offset = 0
+  while (claimed.has(mintedTurnRoot(assistantMessageId, offset))) offset += 1
+  return (kind, position) =>
+    mintedMessageId(mintedTurnRoot(assistantMessageId, position.turn + offset), kind, position)
+}
+
+const makeToolHistoryRepairProjection = (
+  report: LoopChatRunnerOptions["onOrphanToolOutputs"],
+  input: ChatRunnerInput
+): ModelRequestProjection => {
+  const reported = new Set<string>()
+  return (request) => {
+    const repair = repairOrphanToolOutputs(request.messages)
+    if (repair.orphans.length === 0) return request
+    const fresh = repair.orphans.filter((orphan) => !reported.has(orphan.callId))
+    for (const orphan of fresh) reported.add(orphan.callId)
+    if (fresh.length > 0)
+      report?.({ sessionId: input.sessionId, runId: input.runId, orphans: fresh })
+    return { ...request, messages: repair.messages }
+  }
+}
+
+const makeStepLimitStep =
+  (input: ChatRunnerInput, maxSteps: number): CanonicalHistoryStep =>
+  (context) => {
+    const remaining = maxSteps - context.step
+    const saveThreshold = Math.ceil(maxSteps * 0.05)
+    const planThreshold = Math.ceil(maxSteps * 0.25)
+    let stage: "far" | "plan" | "save" | "final" = "far"
+    let note = ""
+    if (remaining <= 1) {
+      stage = "final"
+      note = `This is the last step of this run's ${maxSteps}-step limit. Tools are off for this step. Write your final reply now: what is done, what is left, where your work is saved.`
+    } else if (remaining <= saveThreshold) {
+      stage = "save"
+      note = `${saveThreshold} or fewer steps remain of this run's ${maxSteps}-step limit. Save your progress now (files, Task notes), then write your report.`
+    } else if (remaining <= planThreshold) {
+      stage = "plan"
+      note = `About ${planThreshold} steps remain of this run's ${maxSteps}-step limit. Continue the task: keep to the main goal, save progress as you go, and plan how to finish. Do not stop because of this note.`
+    }
+    const update = developerContextUpdate({
+      messages: context.messages,
+      input,
+      source: DEVELOPER_CONTEXT_SOURCE.stepLimit,
+      content: note
+    })
+    return stage === "final" ? { ...update, toolChoice: ToolChoice.NONE } : update
+  }
+
+const makeTodoReminderStep =
+  (
+    load: NonNullable<LoopChatRunnerOptions["todoReminder"]>,
+    input: ChatRunnerInput
+  ): CanonicalHistoryStep =>
+  async (context) => {
+    if (!todoReminderDue(context.messages)) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    const reminder = await load({ sessionId: input.sessionId, signal: input.signal })
+    if (reminder === undefined) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    return {
+      kind: CANONICAL_HISTORY_RESULT.append,
+      messages: [
+        {
+          role: ROLE.developer,
+          message_id: `${input.runId}:context:${TODO_REMINDER_SOURCE}:${randomUUID()}`,
+          created_at: currentIso(),
+          turn_id: input.turnId,
+          arden_context_source: TODO_REMINDER_SOURCE,
+          content: reminder
+        }
+      ]
+    }
+  }
+
+const makeOwnerInstructionsStep =
+  (
+    load: NonNullable<LoopChatRunnerOptions["ownerWords"]>,
+    input: ChatRunnerInput
+  ): CanonicalHistoryStep =>
+  async (context) => {
+    if (!ownerInstructionsDue(context.messages)) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    const owned = await load({
+      sessionId: input.sessionId,
+      messageIds: context.messages.flatMap((message) =>
+        message.role === ROLE.user && typeof message.message_id === "string"
+          ? [message.message_id]
+          : []
+      ),
+      signal: input.signal
+    })
+    const recital = renderOwnerInstructions(context.messages, owned)
+    if (recital === undefined) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+    return {
+      kind: CANONICAL_HISTORY_RESULT.append,
+      messages: [
+        {
+          role: ROLE.developer,
+          message_id: `${input.runId}:context:${OWNER_INSTRUCTIONS_SOURCE}:${randomUUID()}`,
+          created_at: currentIso(),
+          turn_id: input.turnId,
+          arden_context_source: OWNER_INSTRUCTIONS_SOURCE,
+          content: recital
+        }
+      ]
+    }
+  }
+
+const NO_RUNTIME_CONTEXT: RuntimeContext = { sections: [], endNote: undefined }
+
+const runtimeContextUpdate = (
+  messages: ReadonlyArray<ChatMessage>,
+  input: ChatRunnerInput,
+  context: RuntimeContext
+): CanonicalHistoryStepResult => {
+  const records = messages.filter(
+    (message) =>
+      message.role === ROLE.developer && isRuntimeContextSource(message.arden_context_source)
+  )
+  const update = runtimeUpdate({
+    presented: presentedRuntimeState(
+      records.map((record) => ({
+        update: record.arden_context_update,
+        state: record.arden_context_state
+      }))
+    ),
+    current: context,
+    endNoteDue: !records.some((record) => record.arden_context_run_id === input.runId)
+  })
+  if (update === undefined) return { kind: CANONICAL_HISTORY_RESULT.unchanged }
+  return {
+    kind: CANONICAL_HISTORY_RESULT.append,
+    messages: [
+      {
+        role: ROLE.developer,
+        message_id: `${input.runId}:context:runtime:${randomUUID()}`,
+        created_at: currentIso(),
+        turn_id: input.turnId,
+        arden_context_source: "runtime",
+        arden_context_run_id: input.runId,
+        arden_context_update: update.kind,
+        arden_context_state: update.state,
+        content: update.text
+      }
+    ]
+  }
+}
+
+const makeSystemContextStep = (
+  systemContext: NonNullable<LoopChatRunnerOptions["systemContext"]>,
+  input: ChatRunnerInput,
+  directionReviews: () => number
+): CanonicalHistoryStep => {
+  let cacheKey: string | null = null
+  let cached: RuntimeContext | undefined
+  return async (context) => {
+    const messages = toLoopMessages(context.messages)
+    const userIndex = messages.reduce(
+      (last, message, index) =>
+        message.role === ROLE.user || message.role === ROLE.interaction ? index : last,
+      -1
+    )
+    const user = userIndex < 0 ? undefined : messages[userIndex]
+    const catalogCalls = new Set(
+      context.messages.flatMap((message) =>
+        message.role === ROLE.assistant
+          ? (message.tool_calls ?? [])
+              .filter(
+                (call) =>
+                  call.function.name === SKILL_CREATE_TOOL_NAME ||
+                  call.function.name === SKILL_UPDATE_TOOL_NAME
+              )
+              .map((call) => call.id)
+          : []
+      )
+    )
+    const completedCatalogCalls = context.messages.flatMap((message) =>
+      message.role === ROLE.tool && catalogCalls.has(message.tool_call_id)
+        ? [message.tool_call_id]
+        : []
+    )
+    const key = JSON.stringify([
+      userIndex,
+      user?.message_id,
+      user?.content,
+      completedCatalogCalls,
+      directionReviews()
+    ])
+    if (cacheKey !== key) {
+      cached = await systemContext({
+        sessionId: input.sessionId,
+        runId: input.runId,
+        automationId: input.automationId,
+        messages,
+        signal: input.signal
+      })
+      cacheKey = key
+    }
+    return runtimeContextUpdate(context.messages, input, cached ?? NO_RUNTIME_CONTEXT)
+  }
+}
 
 export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
   async function* loopChatRunner(originalInput: ChatRunnerInput): AsyncIterable<AgentStreamEvent> {
@@ -204,15 +621,25 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
             ? []
             : [makeSystemContextStep(config.systemContext, input, () => directionReviews)]),
           ...(maxSteps === undefined ? [] : [makeStepLimitStep(input, maxSteps)]),
-          ...(localTime === undefined ? [] : [makeLocalTimeStep(localTime, input)]),
+          ...(localTime === undefined
+            ? []
+            : [
+                (stepContext: CanonicalHistoryContext) =>
+                  developerContextUpdate({
+                    messages: stepContext.messages,
+                    input,
+                    source: DEVELOPER_CONTEXT_SOURCE.localTime,
+                    content: localTime()
+                  })
+              ]),
           ...(todoReminder === undefined ? [] : [makeTodoReminderStep(todoReminder, input)]),
           ...(ownerWords === undefined ? [] : [makeOwnerInstructionsStep(ownerWords, input)]),
           ...(config.config?.prepareCanonicalHistory ?? [])
         ],
         projectModelRequest: [
-          labelToolResultsProjection,
-          projectAnswerBlocksProjection,
-          projectIdleGapProjection,
+          (request) => ({ ...request, messages: labelToolResults(request.messages) }),
+          (request) => ({ ...request, messages: projectAnswerBlocks(request.messages) }),
+          (request) => ({ ...request, messages: projectCurrentIdleGap(request.messages) }),
           makeToolHistoryRepairProjection(config.onOrphanToolOutputs, input),
           ...(config.config?.projectModelRequest ?? []),
           (request) => {

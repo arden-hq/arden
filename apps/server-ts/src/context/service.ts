@@ -1,54 +1,514 @@
 import {
-  COMPACTION_OPERATION,
-  CONTEXT_COMPACTION_FAILURE,
-  ContextCompactionError,
-  error,
-  mapEventError,
-  mapModelError,
-  mapSettingsError,
-  mapStoreError
-} from "./compaction-errors.js"
-
-export { CONTEXT_COMPACTION_FAILURE, ContextCompactionError }
-import { STORE_REASON } from "../persistence/errors.js"
-import { ROLE } from "@arden-hq/std/message-vocabulary"
+  usageInputTokens,
+  type AssistantMessage,
+  type CompletionResponse,
+  type ModelProvider,
+  type ModelProviderRequest,
+  type ProviderMessage
+} from "@arden-hq/loop"
 import { CONTEXT_COMPACTION_STATUS } from "@arden-hq/protocol/context"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { Clock, Context, DateTime, Effect, Exit, Layer, Schema } from "effect"
 import { randomUUID } from "node:crypto"
-import { ModelCatalog } from "../models/catalog.js"
 import { ServerConfig } from "../config/service.js"
-import { Context, DateTime, Effect, Exit, Layer } from "effect"
-import { ModelStore } from "../persistence/models/store.js"
-import { ModelProviderService } from "../models/provider.js"
 import { meteredModelCall } from "../models/call-usage.js"
-import { UsageStore } from "../persistence/usage/store.js"
-import { ChatEventStore } from "../persistence/events/store.js"
+import { ModelCatalog } from "../models/catalog.js"
+import {
+  currentPlanReading,
+  QUOTA_DECISION,
+  quotaDecision,
+  quotaLimits
+} from "../models/plan-limits.js"
+import { ModelProviderService } from "../models/provider.js"
 import {
   ContextCompactionStore,
-  type ContextCompactionSnapshot
+  type ContextCompactionSnapshot,
+  type ContextCompactionStoreError
 } from "../persistence/compaction/store.js"
+import { STORE_REASON } from "../persistence/errors.js"
+import { ChatEventStore, type ChatEventStoreError } from "../persistence/events/store.js"
+import { ModelStore, type ModelStoreError } from "../persistence/models/store.js"
+import {
+  IntelligenceSettingsStore,
+  LimitSettingsStore,
+  type IntelligenceSettingsStoreError
+} from "../persistence/settings/store.js"
 import {
   COMPACTION_KIND,
   type StoredMessageEnvelope,
   type TranscriptMessageDraft
 } from "../persistence/transcript/model.js"
+import { UsageStore } from "../persistence/usage/store.js"
+import { currentMillis } from "../runtime/clock.js"
+import { Diagnostics } from "../runtime/diagnostics.js"
+import { operationalCauseText } from "../runtime/operational-events.js"
 import {
   estimateHistoryTokens,
+  HANDOFF_BYTES_PER_TOKEN,
   handoffContent,
+  messagesTextBytes,
   messageTextBytes,
-  messagesTextBytes
-} from "./handoff.js"
-import { planCompaction, type CompactionPlan } from "./planner.js"
-import { summarizeContext } from "./summarizer.js"
-import { SummaryRequests } from "./summary-requests.js"
-import { Diagnostics } from "../runtime/diagnostics.js"
-import {
-  IdleCompactionQueue,
-  type IdleCompactionRequest,
-  type IdleCompactionCandidate,
-  type IdleCompactionDecision
-} from "./idle-queue.js"
-import { makeIdleCompactor } from "./idle-compactor.js"
-import { IntelligenceSettingsStore } from "../persistence/settings/store.js"
+  planCompaction,
+  summarizeContext,
+  type CompactionPlan
+} from "./planner.js"
+
+export const CONTEXT_COMPACTION_FAILURE = {
+  invalid: "invalid",
+  notFound: "not_found",
+  conflict: "conflict",
+  unavailable: "unavailable",
+  provider: "provider",
+  storage: "storage"
+} as const
+
+type CompactionOperation = "manual" | "automatic" | "idle"
+
+export class ContextCompactionError extends Schema.TaggedError<ContextCompactionError>()(
+  "ContextCompactionError",
+  {
+    operation: Schema.Literals(["manual", "automatic", "idle"]),
+    reason: Schema.Literals(Object.values(CONTEXT_COMPACTION_FAILURE)),
+    message: Schema.String,
+    sessionId: Schema.optionalKey(Schema.NonEmptyString),
+    runId: Schema.optionalKey(Schema.NonEmptyString),
+    cause: Schema.optionalKey(Schema.Defect())
+  }
+) {}
+
+const compactionError = (
+  operation: CompactionOperation,
+  reason: ContextCompactionError["reason"],
+  message: string,
+  input?: { readonly sessionId?: string; readonly runId?: string; readonly cause?: unknown }
+): ContextCompactionError =>
+  new ContextCompactionError({
+    operation,
+    reason,
+    message,
+    ...(input?.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+    ...(input?.runId === undefined ? {} : { runId: input.runId }),
+    ...(input?.cause === undefined ? {} : { cause: input.cause })
+  })
+
+const mapCompactionError = (
+  operation: CompactionOperation,
+  sessionId: string | undefined,
+  runId: string | undefined,
+  cause:
+    | ContextCompactionStoreError
+    | ModelStoreError
+    | IntelligenceSettingsStoreError
+    | ChatEventStoreError
+): ContextCompactionError => {
+  let reason: ContextCompactionError["reason"] = "storage"
+  if (cause._tag === "ContextCompactionStoreError") {
+    reason = cause.reason === STORE_REASON.corrupt ? STORE_REASON.storage : cause.reason
+  } else if (cause._tag === "ModelStoreError") {
+    reason =
+      cause.reason === STORE_REASON.unavailable || cause.reason === STORE_REASON.storage
+        ? cause.reason
+        : STORE_REASON.invalid
+  }
+  return compactionError(operation, reason, cause.message, {
+    ...(cause._tag === "ContextCompactionStoreError"
+      ? {
+          ...(cause.sessionId === undefined ? {} : { sessionId: cause.sessionId }),
+          ...(cause.runId === undefined ? {} : { runId: cause.runId })
+        }
+      : {
+          ...(sessionId === undefined ? {} : { sessionId }),
+          ...(runId === undefined ? {} : { runId })
+        }),
+    cause
+  })
+}
+
+interface SummaryRequest {
+  readonly sessionId: string
+  readonly provider: ModelProvider
+  readonly request: ModelProviderRequest
+}
+
+interface PrefixInput {
+  readonly sessionId: string
+  readonly provider: ModelProvider
+  readonly model: string
+  readonly reasoningEffort: string | null
+  readonly source: ReadonlyArray<StoredMessageEnvelope>
+  readonly history: ReadonlyArray<StoredMessageEnvelope>
+}
+
+export interface IdleCompactionRequest extends SummaryRequest {
+  readonly response: CompletionResponse
+  readonly startedAt: number
+}
+
+export interface IdleCompactionCandidate extends IdleCompactionRequest {
+  readonly dueAt: number
+  readonly inputTokens: number
+}
+
+export type IdleCompactionDecision =
+  | {
+      readonly sessionId: string
+      readonly decision: "queued" | "skipped" | "ran"
+      readonly reason: string
+    }
+  | {
+      readonly sessionId: string
+      readonly decision: "failed"
+      readonly reason: string
+      readonly cause: string
+    }
+
+const MIN_IDLE_INPUT_TOKENS = 64_000
+const IDLE_LATE_MS = 60_000
+
+const replayedAssistant = ({
+  content,
+  tool_calls,
+  reasoning_content,
+  provider_tool_calls,
+  output_parts,
+  ...carried
+}: ProviderMessage): AssistantMessage => ({
+  ...carried,
+  role: ROLE.assistant,
+  content: content ?? "",
+  tool_calls: tool_calls ?? [],
+  output_parts: output_parts ?? [],
+  ...(reasoning_content === null ? {} : { reasoning_content }),
+  ...(provider_tool_calls === null || provider_tool_calls === undefined
+    ? {}
+    : { provider_tool_calls })
+})
+
+const replayPrefix = (
+  saved: SummaryRequest | undefined,
+  input: PrefixInput
+): ModelProviderRequest | undefined => {
+  if (
+    saved === undefined ||
+    saved.provider !== input.provider ||
+    saved.request.model !== input.model ||
+    (saved.request.reasoningEffort ?? null) !== input.reasoningEffort ||
+    saved.request.responseFormat !== undefined
+  )
+    return undefined
+  const historyIds = new Set(input.history.map((message) => message.message_id))
+  const replay = saved.request.messages.filter(
+    (message) =>
+      message.role !== ROLE.system ||
+      (message.message_id !== undefined && historyIds.has(message.message_id))
+  )
+  if (
+    input.source.length === 0 ||
+    replay.length < input.source.length ||
+    replay.length > input.history.length ||
+    replay.some((message, index) => message.message_id !== input.history[index]?.message_id) ||
+    input.source.some((message, index) => message.message_id !== replay[index]?.message_id)
+  )
+    return undefined
+  return saved.request
+}
+
+class SummaryRequests {
+  private readonly requests = new Map<string, SummaryRequest>()
+
+  remember({ sessionId, provider, request }: SummaryRequest): SummaryRequest {
+    const { signal: _signal, steering: _steering, ...replay } = request
+    this.requests.delete(sessionId)
+    const saved = { sessionId, provider, request: { ...replay, messages: [...request.messages] } }
+    this.requests.set(sessionId, saved)
+    if (this.requests.size > 8) {
+      const oldest = this.requests.keys().next()
+      if (!oldest.done) this.requests.delete(oldest.value)
+    }
+    return saved
+  }
+
+  prefix(input: PrefixInput): ModelProviderRequest | undefined {
+    return replayPrefix(this.requests.get(input.sessionId), input)
+  }
+
+  forget(sessionId: string): void {
+    this.requests.delete(sessionId)
+  }
+}
+
+export class IdleCompactionQueue {
+  private readonly pending = new Map<string, IdleCompactionCandidate>()
+  private active: { readonly sessionId: string; readonly controller: AbortController } | undefined
+
+  constructor(
+    private readonly options: {
+      readonly delayMs: number
+      readonly isModelEligible?: (modelId: string) => boolean
+      readonly report?: (decision: IdleCompactionDecision) => void
+    }
+  ) {}
+
+  private rejection(input: IdleCompactionRequest, inputTokens: number): string | undefined {
+    if (input.response.finish_reason !== "stop") return "request did not end on stop"
+    if (
+      (input.response.message.tool_calls?.length ?? 0) > 0 ||
+      (input.response.message.provider_tool_calls?.length ?? 0) > 0
+    )
+      return "request ended on tool calls"
+    if (input.response.continuation === true) return "request is a continuation"
+    if (!(this.options.isModelEligible?.(input.request.model) ?? true))
+      return "model is not idle-capable"
+    if (input.request.responseFormat !== undefined) return "structured output request"
+    if (input.request.cacheScope === undefined) return "request has no cache scope"
+    if ((input.response.usage.cache_read_tokens ?? 0) === 0) return "no cache read"
+    if (inputTokens < MIN_IDLE_INPUT_TOKENS) return "under 64k input tokens"
+    return undefined
+  }
+
+  private decide(sessionId: string, decision: "queued" | "skipped", reason: string): void {
+    this.options.report?.({ sessionId, decision, reason })
+  }
+
+  remember(input: IdleCompactionRequest): void {
+    this.cancel(input.sessionId, "chat ran again")
+    if (this.options.delayMs <= 0) return
+    const inputTokens = usageInputTokens(input.response.usage)
+    const rejection = this.rejection(input, inputTokens)
+    if (rejection !== undefined) {
+      if (inputTokens >= MIN_IDLE_INPUT_TOKENS) this.decide(input.sessionId, "skipped", rejection)
+      return
+    }
+    this.pending.set(input.sessionId, {
+      ...input,
+      inputTokens,
+      dueAt: currentMillis() + this.options.delayMs
+    })
+    this.decide(
+      input.sessionId,
+      "queued",
+      `due in ${Math.round(this.options.delayMs / 1000)} seconds`
+    )
+    if (this.pending.size > 8) {
+      const oldest = this.pending.keys().next().value
+      if (oldest !== undefined) {
+        this.pending.delete(oldest)
+        this.decide(oldest, "skipped", "queue full, oldest dropped")
+      }
+    }
+  }
+
+  take(now: number): IdleCompactionCandidate | undefined {
+    for (const [id, candidate] of this.pending) {
+      if (now < candidate.startedAt) {
+        this.pending.delete(id)
+        this.decide(id, "skipped", "clock moved back")
+      }
+      if (now < candidate.dueAt) continue
+      this.pending.delete(id)
+      if (now - candidate.dueAt <= IDLE_LATE_MS) return candidate
+      this.decide(id, "skipped", "missed its time by over a minute")
+    }
+    return undefined
+  }
+
+  cancel(sessionId: string, reason: string): void {
+    if (this.pending.delete(sessionId)) this.decide(sessionId, "skipped", reason)
+    this.interrupt(sessionId)
+  }
+
+  interrupt(sessionId: string): void {
+    if (this.active?.sessionId === sessionId) this.active.controller.abort()
+  }
+
+  start(candidate: IdleCompactionCandidate): AbortController {
+    if (this.active !== undefined) throw new Error("Idle compaction is already running")
+    const controller = new AbortController()
+    this.active = { sessionId: candidate.sessionId, controller }
+    return controller
+  }
+
+  finish(controller: AbortController): void {
+    if (this.active?.controller === controller) this.active = undefined
+  }
+
+  clear(reason: string): void {
+    for (const id of this.pending.keys()) this.decide(id, "skipped", reason)
+    this.pending.clear()
+    this.active?.controller.abort()
+  }
+}
+
+export const makeIdleCompactor = Effect.fn("ContextCompaction.makeIdleCompactor")(
+  function* (input: {
+    readonly report: (decision: IdleCompactionDecision) => void
+    readonly commit: (
+      snapshot: ContextCompactionSnapshot,
+      plan: CompactionPlan,
+      summary: string
+    ) => Effect.Effect<unknown, unknown>
+  }) {
+    const provider = yield* ModelProviderService
+    const models = yield* ModelStore
+    const catalog = yield* ModelCatalog
+    const store = yield* ContextCompactionStore
+    const intelligence = yield* IntelligenceSettingsStore
+    const limits = yield* LimitSettingsStore
+    const usage = yield* UsageStore
+    const compact = Effect.fn("ContextCompaction.idle")(function* (
+      candidate: IdleCompactionCandidate,
+      signal: AbortSignal
+    ) {
+      const skip = (reason: string) =>
+        input.report({ sessionId: candidate.sessionId, decision: "skipped", reason })
+      const route = provider.current()
+      if (route?.provider !== candidate.provider) return skip("model route changed")
+      const planLimits = route.planLimits
+      if (planLimits === undefined) return skip("provider has no plan meter")
+      const now = yield* Clock.currentTimeMillis
+      if (now < candidate.dueAt || now - candidate.dueAt > IDLE_LATE_MS)
+        return skip("not at its time")
+      const reading = yield* Effect.promise(() => currentPlanReading(planLimits, now))
+      const checkedAt = yield* Clock.currentTimeMillis
+      if (reading === undefined) return skip("no plan reading")
+      if (checkedAt < reading.observedAt || checkedAt - reading.observedAt > IDLE_LATE_MS)
+        return skip("plan reading older than a minute")
+      if (!reading.windows.some((window) => window.resetsAt > checkedAt))
+        return skip("plan reading has no open window")
+      const quota = quotaDecision({
+        reading,
+        limits: quotaLimits(yield* limits.settings()),
+        quotaClass: "background",
+        itemLimitPercent: undefined,
+        now: checkedAt
+      })
+      if (quota.kind !== QUOTA_DECISION.admit) return skip(`quota paused: ${quota.reason}`)
+      const snapshot = yield* store.snapshot({ sessionId: candidate.sessionId, purpose: "idle" })
+      const selection = yield* models.selection(candidate.sessionId)
+      if (selection.modelId === null) return skip("chat has no model")
+      const modelId = selection.modelId
+      if (!route.planMeters(modelId)) return skip("chat model is not on the plan")
+      const controls = yield* intelligence.settings()
+      const plan = planCompaction(
+        snapshot.messages,
+        snapshot.ownerWords,
+        controls.compactionKeepRatio
+      )
+      if (plan === null) return skip("nothing to compact")
+      const cachedRequest = replayPrefix(candidate, {
+        sessionId: candidate.sessionId,
+        provider: route.provider,
+        model: modelId,
+        reasoningEffort: selection.reasoningEffort,
+        source: plan.source,
+        history: snapshot.messages
+      })
+      if (cachedRequest === undefined) return skip("request no longer a prefix of the chat")
+      const replayCount = cachedRequest.messages.filter(
+        (message) =>
+          message.role !== ROLE.system ||
+          snapshot.messages.some((stored) => stored.message_id === message.message_id)
+      ).length
+      const terminal = snapshot.messages.at(-1)
+      if (
+        snapshot.messages.length !== replayCount + 1 ||
+        terminal?.role !== ROLE.assistant ||
+        terminal.content !== candidate.response.message.content
+      )
+        return skip("chat changed after the request")
+      const budget = yield* models.contextBudget({
+        modelId,
+        inputTokens: candidate.inputTokens,
+        messageCount: snapshot.messages.length
+      })
+      if (
+        candidate.inputTokens +
+          candidate.response.usage.completion_tokens +
+          controls.summaryMaxTokens +
+          2_000 >=
+        budget.hard_limit
+      )
+        return skip("summary would not fit the context window")
+      const before = messagesTextBytes(snapshot.messages)
+      const tailBytes = messagesTextBytes(plan.tail)
+      const retained = tailBytes + Buffer.byteLength(handoffContent({ ...snapshot, summary: "" }))
+      if (tailBytes + controls.summaryMaxTokens * HANDOFF_BYTES_PER_TOKEN > before / 2)
+        return skip("kept tail too large to save half")
+      if (signal.aborted) return skip("aborted before the summary")
+      const submittedAt = yield* Clock.currentTimeMillis
+      if (
+        provider.current() !== route ||
+        submittedAt < candidate.dueAt ||
+        submittedAt - candidate.dueAt > IDLE_LATE_MS
+      )
+        return skip("route or time changed before the summary")
+      const summary = yield* meteredModelCall(
+        usage,
+        {
+          kind: "compaction",
+          owner: { type: "session", sessionId: candidate.sessionId },
+          modelId
+        },
+        (onResponse) =>
+          Effect.callback<string, unknown>((resume, fiberSignal) => {
+            const pending = summarizeContext({
+              provider: route.provider,
+              model: modelId,
+              reasoningEffort: selection.reasoningEffort,
+              sessionRef: snapshot.sessionRef,
+              sourceSessionRef: snapshot.sourceSessionRef,
+              sourceText: plan.sourceText,
+              contextWindow: budget.hard_limit,
+              maxOutputTokens: controls.summaryMaxTokens,
+              outputCap: catalog.installed().models.get(modelId)?.context.outputCap,
+              cachedRequest: {
+                ...cachedRequest,
+                messages: [...cachedRequest.messages, replayedAssistant(candidate.response.message)]
+              },
+              fallback: "none",
+              signal: AbortSignal.any([signal, fiberSignal]),
+              onResponse
+            })
+            pending.then(
+              (value) => resume(Effect.succeed(value)),
+              (cause: unknown) => resume(Effect.fail(cause))
+            )
+            return Effect.promise(() =>
+              pending.then(
+                () => undefined,
+                () => undefined
+              )
+            )
+          })
+      )
+      if (signal.aborted) return skip("aborted during the summary")
+      if (provider.current() !== route) return skip("model route changed during the summary")
+      if (retained + Buffer.byteLength(summary) > before / 2)
+        return skip("summary saved less than half")
+      yield* input.commit(snapshot, plan, summary)
+      input.report({
+        sessionId: candidate.sessionId,
+        decision: "ran",
+        reason: `${before} bytes to ${retained + Buffer.byteLength(summary)}`
+      })
+    })
+    return (candidate: IdleCompactionCandidate, signal: AbortSignal) =>
+      compact(candidate, signal).pipe(
+        Effect.onExit((exit) =>
+          Exit.isFailure(exit)
+            ? Effect.sync(() =>
+                input.report({
+                  sessionId: candidate.sessionId,
+                  decision: "failed",
+                  reason: signal.aborted ? "stopped by activity" : "error or timeout",
+                  cause: operationalCauseText(exit.cause)
+                })
+              )
+            : Effect.void
+        )
+      )
+  }
+)
 
 export type ManualCompactionResult =
   | { readonly status: typeof CONTEXT_COMPACTION_STATUS.noSession; readonly message: string }
@@ -85,15 +545,13 @@ const makeHandoff = Effect.fn("ContextCompaction.makeHandoff")(function* (
   snapshot: ContextCompactionSnapshot,
   plan: CompactionPlan,
   summary: string,
-  reason: "manual" | "automatic" | "idle",
+  reason: CompactionOperation,
   compactionId = randomUUID()
 ): Effect.fn.Return<TranscriptMessageDraft> {
   const createdAt = yield* DateTime.now
-  const createdAtText = DateTime.formatIso(createdAt)
-  const messageId = compactionId
   const preservedTailIds = plan.tail.map((message) => message.message_id)
   const receipt = {
-    compactionId: messageId,
+    compactionId,
     kind: COMPACTION_KIND.sessionHandoff,
     messageStartId: plan.messageStartId,
     messageEndId: plan.messageEndId,
@@ -105,14 +563,13 @@ const makeHandoff = Effect.fn("ContextCompaction.makeHandoff")(function* (
     messagesAfter: 1 + preservedTailIds.length,
     preservedTailIds
   }
-  const content = handoffContent({ ...snapshot, summary })
   const envelope: StoredMessageEnvelope = {
-    message_id: messageId,
+    message_id: compactionId,
     role: ROLE.assistant,
-    created_at: createdAtText,
-    content,
+    created_at: DateTime.formatIso(createdAt),
+    content: handoffContent({ ...snapshot, summary }),
     compaction: {
-      compaction_id: messageId,
+      compaction_id: compactionId,
       kind: receipt.kind,
       message_start_id: receipt.messageStartId,
       message_end_id: receipt.messageEndId,
@@ -126,7 +583,7 @@ const makeHandoff = Effect.fn("ContextCompaction.makeHandoff")(function* (
     }
   }
   return {
-    messageId,
+    messageId: compactionId,
     role: ROLE.assistant,
     envelope,
     clientId: null,
@@ -187,7 +644,7 @@ export class ContextCompaction extends Context.Service<
       const usage = yield* UsageStore
 
       const summarize = Effect.fn("ContextCompaction.summarize")(function* (
-        operation: "manual" | "automatic" | "idle",
+        operation: CompactionOperation,
         snapshot: ContextCompactionSnapshot,
         plan: CompactionPlan,
         maxOutputTokens: number,
@@ -195,7 +652,7 @@ export class ContextCompaction extends Context.Service<
       ) {
         const route = modelProvider.current()
         if (route === undefined) {
-          return yield* error(
+          return yield* compactionError(
             operation,
             "unavailable",
             "Context compaction provider is not configured",
@@ -210,12 +667,14 @@ export class ContextCompaction extends Context.Service<
             ? yield* models
                 .selection(snapshot.sessionId)
                 .pipe(
-                  Effect.mapError((cause) => mapModelError(operation, snapshot.sessionId, cause))
+                  Effect.mapError((cause) =>
+                    mapCompactionError(operation, snapshot.sessionId, undefined, cause)
+                  )
                 )
             : { modelId: snapshot.modelId, reasoningEffort: snapshot.reasoningEffort }
         const modelId = selection.modelId
         if (modelId === null) {
-          return yield* error(operation, "unavailable", "No Chat model is configured", {
+          return yield* compactionError(operation, "unavailable", "No Chat model is configured", {
             sessionId: snapshot.sessionId
           })
         }
@@ -225,7 +684,11 @@ export class ContextCompaction extends Context.Service<
             inputTokens: 0,
             messageCount: snapshot.messages.length
           })
-          .pipe(Effect.mapError((cause) => mapModelError(operation, snapshot.sessionId, cause)))
+          .pipe(
+            Effect.mapError((cause) =>
+              mapCompactionError(operation, snapshot.sessionId, undefined, cause)
+            )
+          )
         return yield* meteredModelCall(
           usage,
           {
@@ -259,7 +722,7 @@ export class ContextCompaction extends Context.Service<
                   })
                 }),
               catch: (cause) =>
-                error(operation, "provider", "Could not summarize the active context", {
+                compactionError(operation, "provider", "Could not summarize the active context", {
                   sessionId: snapshot.sessionId,
                   ...(snapshot.runId === null ? {} : { runId: snapshot.runId }),
                   cause
@@ -269,7 +732,7 @@ export class ContextCompaction extends Context.Service<
       })
 
       const commit = Effect.fn("ContextCompaction.commit")(function* (
-        operation: "manual" | "automatic" | "idle",
+        operation: CompactionOperation,
         snapshot: ContextCompactionSnapshot,
         plan: CompactionPlan,
         summary: string,
@@ -277,26 +740,24 @@ export class ContextCompaction extends Context.Service<
       ) {
         const handoff = yield* makeHandoff(snapshot, plan, summary, operation, compactionId)
         if (messageTextBytes(handoff.envelope) >= messagesTextBytes(plan.source))
-          return yield* error(
+          return yield* compactionError(
             operation,
             "invalid",
             "Compaction did not shrink the replaced history",
-            {
-              sessionId: snapshot.sessionId
-            }
+            { sessionId: snapshot.sessionId }
           )
         const committed = yield* store
           .commit({
             sessionId: snapshot.sessionId,
             ...(snapshot.runId === null ? {} : { runId: snapshot.runId }),
-            ...(operation === COMPACTION_OPERATION.idle
-              ? { purpose: COMPACTION_OPERATION.idle }
-              : {}),
+            ...(operation === "idle" ? { purpose: "idle" as const } : {}),
             expectedContextGeneration: snapshot.contextGeneration,
             expectedContextVersion: snapshot.contextVersion,
             handoff
           })
-          .pipe(Effect.mapError((cause) => mapStoreError(operation, cause)))
+          .pipe(
+            Effect.mapError((cause) => mapCompactionError(operation, undefined, undefined, cause))
+          )
         requests.forget(snapshot.sessionId)
         idleQueue.cancel(snapshot.sessionId, "context was compacted")
         return committed
@@ -305,7 +766,7 @@ export class ContextCompaction extends Context.Service<
       const manual = Effect.fn("ContextCompaction.manual")(function* (sessionId: string) {
         idleQueue.cancel(sessionId, "compacted by hand")
         const snapshot = yield* store.snapshot({ sessionId }).pipe(
-          Effect.mapError((cause) => mapStoreError("manual", cause)),
+          Effect.mapError((cause) => mapCompactionError("manual", undefined, undefined, cause)),
           Effect.catchTag("ContextCompactionError", (cause) =>
             cause.reason === STORE_REASON.not_found ? Effect.succeed(null) : Effect.fail(cause)
           )
@@ -315,7 +776,11 @@ export class ContextCompaction extends Context.Service<
         }
         const controls = yield* intelligence
           .settings()
-          .pipe(Effect.mapError((cause) => mapSettingsError("manual", snapshot.sessionId, cause)))
+          .pipe(
+            Effect.mapError((cause) =>
+              mapCompactionError("manual", snapshot.sessionId, undefined, cause)
+            )
+          )
         const plan = planCompaction(
           snapshot.messages,
           snapshot.ownerWords,
@@ -344,17 +809,20 @@ export class ContextCompaction extends Context.Service<
       ) {
         idleQueue.cancel(input.sessionId, "run is compacting itself")
         const measured = yield* store
-          .measure({
-            sessionId: input.sessionId,
-            runId: input.runId
-          })
-          .pipe(Effect.mapError((cause) => mapStoreError("automatic", cause)))
+          .measure({ sessionId: input.sessionId, runId: input.runId })
+          .pipe(
+            Effect.mapError((cause) => mapCompactionError("automatic", undefined, undefined, cause))
+          )
         const reported = input.inputTokens ?? storedInputTokens(measured)
         const loaded =
           reported === null
             ? yield* store
                 .snapshot({ sessionId: input.sessionId, runId: input.runId })
-                .pipe(Effect.mapError((cause) => mapStoreError("automatic", cause)))
+                .pipe(
+                  Effect.mapError((cause) =>
+                    mapCompactionError("automatic", undefined, undefined, cause)
+                  )
+                )
             : null
         const inputTokens =
           reported ?? (loaded === null ? 0 : estimateHistoryTokens(loaded.messages))
@@ -364,17 +832,28 @@ export class ContextCompaction extends Context.Service<
             inputTokens,
             messageCount: measured.messageCount
           })
-          .pipe(Effect.mapError((cause) => mapModelError("automatic", input.sessionId, cause)))
+          .pipe(
+            Effect.mapError((cause) =>
+              mapCompactionError("automatic", input.sessionId, undefined, cause)
+            )
+          )
         if (!input.overflow && inputTokens < budget.compaction_trigger) return null
         const snapshot =
           loaded ??
           (yield* store
             .snapshot({ sessionId: input.sessionId, runId: input.runId })
-            .pipe(Effect.mapError((cause) => mapStoreError("automatic", cause))))
-
+            .pipe(
+              Effect.mapError((cause) =>
+                mapCompactionError("automatic", undefined, undefined, cause)
+              )
+            ))
         const controls = yield* intelligence
           .settings()
-          .pipe(Effect.mapError((cause) => mapSettingsError("automatic", input.sessionId, cause)))
+          .pipe(
+            Effect.mapError((cause) =>
+              mapCompactionError("automatic", input.sessionId, undefined, cause)
+            )
+          )
         const plan = planCompaction(
           snapshot.messages,
           snapshot.ownerWords,
@@ -399,7 +878,11 @@ export class ContextCompaction extends Context.Service<
               }
             ]
           })
-          .pipe(Effect.mapError((cause) => mapEventError(input.sessionId, input.runId, cause)))
+          .pipe(
+            Effect.mapError((cause) =>
+              mapCompactionError("automatic", input.sessionId, input.runId, cause)
+            )
+          )
 
         const compact = Effect.gen(function* () {
           const summary = yield* summarize(
@@ -437,7 +920,9 @@ export class ContextCompaction extends Context.Service<
                 ]
               })
               .pipe(
-                Effect.mapError((cause) => mapEventError(input.sessionId, input.runId, cause)),
+                Effect.mapError((cause) =>
+                  mapCompactionError("automatic", input.sessionId, input.runId, cause)
+                ),
                 Effect.asVoid
               )
           })

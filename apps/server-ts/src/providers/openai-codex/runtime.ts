@@ -1,46 +1,58 @@
-import { parseJsonBody } from "@arden-hq/protocol/common"
-import { HttpStatusError, retrying } from "@arden-hq/loop/provider-kit"
-import { retryAfterHints } from "@arden-hq/std/retry"
-import { makeCodexApprovalReview } from "./approval-review.js"
-import type { ApprovalReviewSource, TranscriptionSource } from "../../models/provider.js"
-import { NodeHttpClient } from "@effect/platform-node"
 import {
+  MODEL_PROVIDER_PROTOCOL,
+  MODEL_STREAM_ITEM_TAG,
   REASONING_EFFORT,
+  ToolChoice,
   resolveModelCapabilities,
-  type ModelProvider,
-  MODEL_PROVIDER_PROTOCOL
+  type ModelProvider
 } from "@arden-hq/loop"
-import { Effect, Predicate } from "effect"
+import { HttpStatusError, retrying } from "@arden-hq/loop/provider-kit"
+import { parseJsonBody } from "@arden-hq/protocol/common"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { retryAfterHints } from "@arden-hq/std/retry"
+import { NodeHttpClient } from "@effect/platform-node"
+import { Effect, Option, Predicate, Schema } from "effect"
 import { HttpClient } from "effect/unstable/http/HttpClient"
 import {
   bodyFormData,
   get as getRequest,
-  type HttpClientRequest,
   post as postRequest,
-  setHeaders
+  setHeaders,
+  type HttpClientRequest
 } from "effect/unstable/http/HttpClientRequest"
+import { readFile } from "node:fs/promises"
 import { release } from "node:os"
-import { resolveCodexClientVersion, type HttpGet } from "./version.js"
-import type { ModelHost } from "../../models/host.js"
-import type { PlanLimitsSource } from "../../models/plan-limits.js"
+import { join } from "node:path"
+import { isErrnoCode } from "../../fs/private-store.js"
 import { OPENAI_IMAGE_INPUT } from "../../lib/prompt-image.js"
-import { makeCodexPlanLimits } from "./plan-limits.js"
+import type { ModelHost } from "../../models/host.js"
+import type { StoredPlanCredits as PlanCredits } from "../../models/plan-limits-shape.js"
+import type { PlanLimitsSource, PlanReading, PlanWindowReading } from "../../models/plan-limits.js"
+import type { ApprovalReviewSource, TranscriptionSource } from "../../models/provider.js"
+import { currentMillis } from "../../runtime/clock.js"
 import {
   makeOpenAiResponsesProvider,
   type OpenAiCredentialSnapshot,
-  type OpenAiCredentialSource
+  type OpenAiCredentialSource,
+  type OpenAiResponsesProviderOptions
 } from "../openai-responses/index.js"
-
-const CATALOG_VISIBILITY = { list: "list" } as const
-type CatalogVisibility = (typeof CATALOG_VISIBILITY)[keyof typeof CATALOG_VISIBILITY]
-const isListed = (visibility: unknown): visibility is CatalogVisibility =>
-  visibility === CATALOG_VISIBILITY.list
+import { codexHome } from "./cli-login.js"
 
 const CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex"
-
 export const CODEX_MODEL_PREFIX = "openai-codex/"
-const PROVIDER = Object.freeze({ id: "openai-codex", name: "OpenAI Codex" })
+const PROVIDER_ID = "openai-codex"
+const PROVIDER = Object.freeze({ id: PROVIDER_ID, name: "OpenAI Codex" })
 const CATALOG_TIMEOUT_MS = 5_000
+const WINDOWS = ["primary", "secondary"] as const
+const HISTORY_MS = 8 * 24 * 3_600_000
+const HISTORY_LIMIT = 2_000
+const CHAT_MODEL_PREFERENCE = ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.5"] as const
+const HELPER_MODEL_PREFERENCE = ["gpt-6.1-luna", "gpt-6-luna", "gpt-5.4-mini"] as const
+
+type HttpGet = (
+  url: string,
+  options: { readonly headers?: Readonly<Record<string, string>>; readonly signal?: AbortSignal }
+) => Promise<Response>
 
 class CodexAuthenticationError extends Error {}
 
@@ -51,28 +63,6 @@ interface CatalogModel {
   readonly efforts: ReadonlyArray<string>
   readonly defaultEffort: string | null
   readonly priority: number
-}
-
-const nodeHttpGet: HttpGet = (url, options) =>
-  nodeHttp(getRequest(url).pipe(setHeaders(options.headers ?? {})), options.signal)
-
-const nodeHttp = (
-  request: HttpClientRequest,
-  signal: AbortSignal | undefined
-): Promise<Response> => {
-  const program = Effect.gen(function* () {
-    const client = yield* HttpClient
-    const response = yield* client.execute(request)
-    const body = yield* response.text
-    return new Response(body, {
-      status: response.status,
-      headers: response.headers
-    })
-  }).pipe(Effect.provide(NodeHttpClient.layerNodeHttp))
-  if (signal === undefined) return Effect.runPromise(program)
-  return Effect.runPromise(program, { signal }).catch((error: unknown) => {
-    throw signal.aborted ? signal.reason : error
-  })
 }
 
 export interface OpenAiCodexRuntimeOptions {
@@ -94,24 +84,319 @@ export interface OpenAiCodexRuntime {
   readonly transcription: TranscriptionSource
 }
 
+const VersionSchema = Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/))
+const CacheVersionSchema = Schema.fromJsonString(Schema.Struct({ client_version: VersionSchema }))
+const PackageVersionSchema = Schema.Struct({ version: VersionSchema })
+
+const resolveCodexClientVersion = async (httpGet: HttpGet): Promise<string> => {
+  const cached = await readFile(join(codexHome(), "models_cache.json"), "utf8").catch(
+    (cause: unknown) => {
+      if (isErrnoCode(cause, "ENOENT")) return undefined
+      throw cause
+    }
+  )
+  if (cached !== undefined)
+    return Schema.decodeUnknownSync(CacheVersionSchema)(cached).client_version
+  const response = await httpGet("https://registry.npmjs.org/@openai/codex/latest", {
+    signal: AbortSignal.timeout(5_000)
+  })
+  if (!response.ok)
+    throw new Error(`Could not discover Codex client version (HTTP ${response.status})`)
+  return Schema.decodeUnknownSync(PackageVersionSchema)(await parseJsonBody(response)).version
+}
+
+const finite = (value: string | null): number | undefined => {
+  if (value === null || value.trim() === "") return undefined
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+const CreditsSchema = Schema.Struct({
+  has_credits: Schema.Boolean,
+  unlimited: Schema.Boolean,
+  balance: Schema.optional(Schema.NullOr(Schema.Union([Schema.String, Schema.Number])))
+})
+
+const readCredits = (body: unknown): PlanCredits | undefined => {
+  const decoded = Schema.decodeUnknownOption(CreditsSchema)(body)
+  if (Option.isNone(decoded)) return undefined
+  const credits = decoded.value
+  if (credits.unlimited) return { kind: "unlimited" }
+  const balance = finite(credits.balance == null ? null : String(credits.balance))
+  return {
+    kind: "limited",
+    available: credits.has_credits,
+    balance: balance !== undefined && balance >= 0 ? balance : null
+  }
+}
+
+const headerBoolean = (value: string | null): boolean | undefined => {
+  const token = value?.trim().toLowerCase()
+  if (token === "true" || token === "1") return true
+  if (token === "false" || token === "0") return false
+  return undefined
+}
+
+const resetTime = (
+  resetAt: number | null | undefined,
+  resetAfterSeconds: number | null | undefined,
+  now: number
+): number | undefined => {
+  if (resetAt != null) return resetAt * 1000
+  if (resetAfterSeconds != null) return now + resetAfterSeconds * 1000
+  return undefined
+}
+
+const shortestFirst = (windows: ReadonlyArray<PlanWindowReading>) =>
+  [...windows].sort((left, right) => left.windowSeconds - right.windowSeconds)
+
+const WindowSchema = Schema.Struct({
+  used_percent: Schema.Number,
+  limit_window_seconds: Schema.Number,
+  reset_at: Schema.optional(Schema.NullOr(Schema.Number)),
+  reset_after_seconds: Schema.optional(Schema.NullOr(Schema.Number))
+})
+
+const UsageSchema = Schema.Struct({
+  plan_type: Schema.optional(Schema.NullOr(Schema.String)),
+  credits: Schema.optional(Schema.Unknown),
+  rate_limit: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        primary_window: Schema.optional(Schema.NullOr(WindowSchema)),
+        secondary_window: Schema.optional(Schema.NullOr(WindowSchema))
+      })
+    )
+  )
+})
+
+const EventWindowSchema = Schema.Struct({
+  used_percent: Schema.Number,
+  window_minutes: Schema.optional(Schema.NullOr(Schema.Number)),
+  reset_at: Schema.optional(Schema.NullOr(Schema.Number))
+})
+
+const RateLimitEventSchema = Schema.Struct({
+  type: Schema.Literal("codex.rate_limits"),
+  plan_type: Schema.optional(Schema.NullOr(Schema.String)),
+  credits: Schema.optional(Schema.Unknown),
+  metered_limit_name: Schema.optional(Schema.NullOr(Schema.String)),
+  limit_name: Schema.optional(Schema.NullOr(Schema.String)),
+  rate_limits: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        primary: Schema.optional(Schema.NullOr(EventWindowSchema)),
+        secondary: Schema.optional(Schema.NullOr(EventWindowSchema))
+      })
+    )
+  )
+})
+
+const makeCodexPlanLimits = (fetchUsage: (signal: AbortSignal) => Promise<unknown>) => {
+  let latest: PlanReading | undefined
+  let kept: ReadonlyArray<PlanReading> = []
+  const listeners = new Set<() => void>()
+
+  const keep = (reading: PlanReading | undefined) => {
+    if (reading === undefined || (latest !== undefined && reading.observedAt < latest.observedAt))
+      return latest
+    const moved =
+      latest === undefined ||
+      reading.windows.length !== latest.windows.length ||
+      reading.windows.some((w, i) => w.usedPercent !== latest?.windows[i]?.usedPercent)
+    if (moved) {
+      kept = [
+        ...kept.filter((old) => old.observedAt >= reading.observedAt - HISTORY_MS),
+        reading
+      ].slice(-HISTORY_LIMIT)
+    }
+    latest = reading
+    for (const listener of listeners) listener()
+    return latest
+  }
+
+  const observe = (reading: PlanReading | undefined) => {
+    if (reading === undefined) return
+    keep({
+      ...reading,
+      windows: reading.windows.length > 0 ? reading.windows : (latest?.windows ?? []),
+      credits: reading.credits ?? latest?.credits
+    })
+  }
+
+  const observeHeaders = (headers: Headers) => {
+    const now = currentMillis()
+    const windows = WINDOWS.flatMap((name): ReadonlyArray<PlanWindowReading> => {
+      const used = finite(headers.get(`x-codex-${name}-used-percent`))
+      const minutes = finite(headers.get(`x-codex-${name}-window-minutes`))
+      const resetsAt = resetTime(
+        finite(headers.get(`x-codex-${name}-reset-at`)),
+        finite(headers.get(`x-codex-${name}-reset-after-seconds`)),
+        now
+      )
+      return used === undefined || minutes === undefined || minutes <= 0 || resetsAt === undefined
+        ? []
+        : [{ usedPercent: used, windowSeconds: minutes * 60, resetsAt }]
+    })
+    const credits = readCredits({
+      has_credits: headerBoolean(headers.get("x-codex-credits-has-credits")),
+      unlimited: headerBoolean(headers.get("x-codex-credits-unlimited")),
+      balance: headers.get("x-codex-credits-balance")
+    })
+    if (windows.length > 0 || credits !== undefined) {
+      observe({
+        provider: PROVIDER_ID,
+        plan: latest?.plan,
+        windows: shortestFirst(windows),
+        credits,
+        observedAt: now
+      })
+    }
+  }
+
+  const observeEvent = (body: unknown) => {
+    const decoded = Schema.decodeUnknownOption(RateLimitEventSchema)(body)
+    if (Option.isNone(decoded)) return
+    const event = decoded.value
+    const limit = event.metered_limit_name ?? event.limit_name
+    if (limit != null && limit !== "codex") return
+    const windows = [event.rate_limits?.primary, event.rate_limits?.secondary].flatMap(
+      (w): ReadonlyArray<PlanWindowReading> =>
+        w?.window_minutes != null && w.window_minutes > 0 && w.reset_at != null
+          ? [
+              {
+                usedPercent: w.used_percent,
+                windowSeconds: w.window_minutes * 60,
+                resetsAt: w.reset_at * 1000
+              }
+            ]
+          : []
+    )
+    const credits = readCredits(event.credits)
+    if (windows.length > 0 || credits !== undefined) {
+      observe({
+        provider: PROVIDER_ID,
+        plan: event.plan_type ?? latest?.plan,
+        windows: shortestFirst(windows),
+        credits,
+        observedAt: currentMillis()
+      })
+    }
+  }
+
+  return {
+    latest: () => latest,
+    history: () => kept,
+    onReading: (listener: () => void) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    refresh: async (signal: AbortSignal) => {
+      const body = await fetchUsage(signal)
+      const decoded = Schema.decodeUnknownOption(UsageSchema)(body)
+      if (Option.isNone(decoded)) return latest
+      const now = currentMillis()
+      const usage = decoded.value
+      const windows = [
+        usage.rate_limit?.primary_window,
+        usage.rate_limit?.secondary_window
+      ].flatMap((w): ReadonlyArray<PlanWindowReading> => {
+        if (w == null || w.limit_window_seconds <= 0) return []
+        const resetsAt = resetTime(w.reset_at, w.reset_after_seconds, now)
+        return resetsAt === undefined
+          ? []
+          : [{ usedPercent: w.used_percent, windowSeconds: w.limit_window_seconds, resetsAt }]
+      })
+      return keep({
+        provider: PROVIDER_ID,
+        plan: usage.plan_type ?? undefined,
+        windows: shortestFirst(windows),
+        credits: readCredits(usage.credits),
+        observedAt: now
+      })
+    },
+    observeHeaders,
+    observeEvent,
+    observingFetch:
+      (fetch: typeof globalThis.fetch): typeof globalThis.fetch =>
+      async (input, init) => {
+        const response = await fetch(input, init)
+        observeHeaders(response.headers)
+        return response
+      }
+  }
+}
+
+const makeCodexApprovalReview = (options: OpenAiResponsesProviderOptions): ApprovalReviewSource => {
+  const provider = makeOpenAiResponsesProvider({
+    ...options,
+    providerId: options.providerId ?? PROVIDER_ID,
+    headers: { ...options.headers, "x-codex-guardian": "reviewer" },
+    omitMaxOutputTokens: true
+  })
+  const modelId = "openai-codex/codex-auto-review"
+  return {
+    modelId,
+    complete: async ({ system, user, responseFormat, signal }) => {
+      signal.throwIfAborted()
+      for await (const item of await provider.stream({
+        messages: [
+          { role: ROLE.system, content: system },
+          { role: ROLE.user, content: user }
+        ],
+        model: modelId,
+        reasoningEffort: "low",
+        tools: [],
+        deferredTools: [],
+        toolChoice: ToolChoice.NONE,
+        responseFormat,
+        renderInteraction: () => {
+          throw new Error("Approval review has no interactions")
+        },
+        signal
+      })) {
+        if (item._tag === MODEL_STREAM_ITEM_TAG.completed) return item
+      }
+      throw new Error("Approval review completed without an assessment")
+    }
+  }
+}
+
+const nodeHttp = (
+  request: HttpClientRequest,
+  signal: AbortSignal | undefined
+): Promise<Response> => {
+  const program = Effect.gen(function* () {
+    const client = yield* HttpClient
+    const response = yield* client.execute(request)
+    return new Response(yield* response.text, {
+      status: response.status,
+      headers: response.headers
+    })
+  }).pipe(Effect.provide(NodeHttpClient.layerNodeHttp))
+  if (signal === undefined) return Effect.runPromise(program)
+  return Effect.runPromise(program, { signal }).catch((error: unknown) => {
+    throw signal.aborted ? signal.reason : error
+  })
+}
+
+const nodeHttpGet: HttpGet = (url, options) =>
+  nodeHttp(getRequest(url).pipe(setHeaders(options.headers ?? {})), options.signal)
+
 const nonEmpty = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0
 
 const positiveInt = (value: unknown): value is number =>
   Number.isSafeInteger(value) && typeof value === "number" && value > 0
 
-const finiteInt = (value: unknown): value is number =>
-  Number.isSafeInteger(value) && typeof value === "number"
-
 const decodeCatalog = (payload: unknown): ReadonlyArray<CatalogModel> => {
   if (!Predicate.isObject(payload) || !Array.isArray(payload.models))
     throw new Error("Invalid Codex model catalog")
   const seen = new Set<string>()
   const models: Array<CatalogModel> = []
-
   for (const raw of payload.models) {
     if (!Predicate.isObject(raw)) throw new Error("Invalid Codex model catalog entry")
-    if (!isListed(raw.visibility)) continue
+    if (raw.visibility !== "list") continue
     let contextWindow: number | null = null
     if (positiveInt(raw.context_window)) contextWindow = raw.context_window
     else if (positiveInt(raw.max_context_window)) contextWindow = raw.max_context_window
@@ -142,10 +427,12 @@ const decodeCatalog = (payload: unknown): ReadonlyArray<CatalogModel> => {
       efforts,
       defaultEffort:
         advertisedDefault ?? (efforts.includes("medium") ? "medium" : (efforts[0] ?? null)),
-      priority: finiteInt(raw.priority) ? raw.priority : Number.MAX_SAFE_INTEGER
+      priority:
+        Number.isSafeInteger(raw.priority) && typeof raw.priority === "number"
+          ? raw.priority
+          : Number.MAX_SAFE_INTEGER
     })
   }
-
   return models.sort((left, right) => left.priority - right.priority)
 }
 
@@ -202,12 +489,7 @@ const fetchLiveCatalog = async (
 
 const sendSignedIn = async (
   options: OpenAiCodexRuntimeOptions,
-  {
-    baseUrl,
-    clientVersion,
-    path,
-    signal
-  }: {
+  target: {
     readonly baseUrl: string
     readonly clientVersion: string
     readonly path: string
@@ -215,70 +497,16 @@ const sendSignedIn = async (
   },
   send: (url: string, headers: Readonly<Record<string, string>>) => Promise<Response>
 ): Promise<Response> => {
-  const url = `${baseUrl.replace(/\/codex$/, "")}/${path}`
+  const url = `${target.baseUrl.replace(/\/codex$/, "")}/${target.path}`
   const attempt = async (forceRefresh: boolean) => {
-    const credential = await options.credentials.get({ signal, forceRefresh })
-    return send(url, requestHeaders(credential, options.appVersion, clientVersion))
+    const credential = await options.credentials.get({ signal: target.signal, forceRefresh })
+    return send(url, requestHeaders(credential, options.appVersion, target.clientVersion))
   }
   const response = await attempt(false)
   return response.status === 401 ? attempt(true) : response
 }
 
-const fetchUsage = async (
-  options: OpenAiCodexRuntimeOptions,
-  baseUrl: string,
-  clientVersion: string,
-  signal: AbortSignal
-): Promise<unknown> => {
-  const httpGet = options.httpGet ?? nodeHttpGet
-  const response = await sendSignedIn(
-    options,
-    { baseUrl, clientVersion, path: "wham/usage", signal },
-    (url, headers) => httpGet(url, { headers, signal })
-  )
-  if (!response.ok) throw new Error(`Codex usage request failed (HTTP ${response.status})`)
-  return parseJsonBody(response)
-}
-
-const transcribe = async (
-  options: OpenAiCodexRuntimeOptions,
-  baseUrl: string,
-  clientVersion: string,
-  audio: { readonly bytes: Uint8Array; readonly mediaType: string },
-  signal: AbortSignal
-): Promise<string> => {
-  const extension = audio.mediaType.split(/[/;]/)[1] ?? "webm"
-  const response = await retrying(async () => {
-    const answer = await sendSignedIn(
-      options,
-      { baseUrl, clientVersion, path: "transcribe", signal },
-      (url, headers) => {
-        const form = new FormData()
-        form.append(
-          "file",
-          new Blob([audio.bytes], { type: audio.mediaType }),
-          `arden.${extension}`
-        )
-        return nodeHttp(postRequest(url).pipe(setHeaders(headers), bodyFormData(form)), signal)
-      }
-    )
-    if (answer.ok) return answer
-    throw new HttpStatusError(`Transcription failed (HTTP ${answer.status})`, {
-      status: answer.status,
-      ...retryAfterHints(answer.headers),
-      code: "provider_unavailable"
-    })
-  }, signal)
-  const body: unknown = await parseJsonBody(response)
-  if (!Predicate.hasProperty(body, "text") || typeof body.text !== "string")
-    throw new Error("Transcription returned no text")
-  return body.text
-}
-
 const modelId = (slug: string): string => `${CODEX_MODEL_PREFIX}${slug}`
-
-const CHAT_MODEL_PREFERENCE = ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.5"] as const
-const HELPER_MODEL_PREFERENCE = ["gpt-6.1-luna", "gpt-6-luna", "gpt-5.4-mini"] as const
 
 const makeHost = (catalog: ReadonlyArray<CatalogModel>): ModelHost => {
   const models = catalog.map((model) => ({
@@ -297,16 +525,15 @@ const makeHost = (catalog: ReadonlyArray<CatalogModel>): ModelHost => {
     slugs.map(modelId).find((id) => ids.has(id)) ?? first
   const chat = pick(CHAT_MODEL_PREFERENCE)
   const small = pick(HELPER_MODEL_PREFERENCE)
-  const defaults = Object.fromEntries(
-    catalog.flatMap((model) =>
-      model.defaultEffort === null ? [] : [[modelId(model.slug), model.defaultEffort]]
-    )
-  )
   return {
     models,
     defaults: {
       chatModelId: chat,
-      reasoningEfforts: defaults,
+      reasoningEfforts: Object.fromEntries(
+        catalog.flatMap((m) =>
+          m.defaultEffort === null ? [] : [[modelId(m.slug), m.defaultEffort]]
+        )
+      ),
       roles: {
         background: { modelId: chat, reasoningEffort: null },
         helper: { modelId: small, reasoningEffort: null }
@@ -319,13 +546,23 @@ export const makeOpenAiCodexRuntime = async (
   options: OpenAiCodexRuntimeOptions
 ): Promise<OpenAiCodexRuntime | null> => {
   const baseUrl = (options.baseUrl ?? CODEX_BASE_URL).replace(/\/+$/, "")
-  const resolveVersion =
-    options.resolveClientVersion ??
-    (() => resolveCodexClientVersion({ httpGet: options.httpGet ?? nodeHttpGet }))
+  const httpGet = options.httpGet ?? nodeHttpGet
+  const resolveVersion = options.resolveClientVersion ?? (() => resolveCodexClientVersion(httpGet))
   let clientVersion: string | undefined
-  const planLimits = makeCodexPlanLimits(async (signal) =>
-    fetchUsage(options, baseUrl, clientVersion ?? (await resolveVersion()), signal)
-  )
+  const planLimits = makeCodexPlanLimits(async (signal) => {
+    const response = await sendSignedIn(
+      options,
+      {
+        baseUrl,
+        clientVersion: clientVersion ?? (await resolveVersion()),
+        path: "wham/usage",
+        signal
+      },
+      (url, headers) => httpGet(url, { headers, signal })
+    )
+    if (!response.ok) throw new Error(`Codex usage request failed (HTTP ${response.status})`)
+    return parseJsonBody(response)
+  })
   const discover = async (initialCredential: OpenAiCredentialSnapshot) => {
     const version = await resolveVersion()
     clientVersion = version
@@ -335,7 +572,7 @@ export const makeOpenAiCodexRuntime = async (
       modelHost: makeHost(catalog),
       approvalReview: makeCodexApprovalReview({
         baseUrl,
-        providerId: PROVIDER.id,
+        providerId: PROVIDER_ID,
         credentials: options.credentials,
         modelPrefix: CODEX_MODEL_PREFIX,
         headers: codexClientHeaders(options.appVersion, version),
@@ -343,7 +580,7 @@ export const makeOpenAiCodexRuntime = async (
       }),
       provider: makeOpenAiResponsesProvider({
         baseUrl,
-        providerId: PROVIDER.id,
+        providerId: PROVIDER_ID,
         credentials: options.credentials,
         modelPrefix: CODEX_MODEL_PREFIX,
         headers: {
@@ -388,8 +625,38 @@ export const makeOpenAiCodexRuntime = async (
       onReading: planLimits.onReading
     },
     transcription: {
-      transcribe: async (audio, signal) =>
-        transcribe(options, baseUrl, clientVersion ?? (await resolveVersion()), audio, signal)
+      transcribe: async (audio, signal) => {
+        const version = clientVersion ?? (await resolveVersion())
+        const extension = audio.mediaType.split(/[/;]/)[1] ?? "webm"
+        const response = await retrying(async () => {
+          const answer = await sendSignedIn(
+            options,
+            { baseUrl, clientVersion: version, path: "transcribe", signal },
+            (url, headers) => {
+              const form = new FormData()
+              form.append(
+                "file",
+                new Blob([audio.bytes], { type: audio.mediaType }),
+                `arden.${extension}`
+              )
+              return nodeHttp(
+                postRequest(url).pipe(setHeaders(headers), bodyFormData(form)),
+                signal
+              )
+            }
+          )
+          if (answer.ok) return answer
+          throw new HttpStatusError(`Transcription failed (HTTP ${answer.status})`, {
+            status: answer.status,
+            ...retryAfterHints(answer.headers),
+            code: "provider_unavailable"
+          })
+        }, signal)
+        const body: unknown = await parseJsonBody(response)
+        if (!Predicate.hasProperty(body, "text") || typeof body.text !== "string")
+          throw new Error("Transcription returned no text")
+        return body.text
+      }
     },
     provider: {
       protocolVersion: MODEL_PROVIDER_PROTOCOL,

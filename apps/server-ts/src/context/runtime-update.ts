@@ -17,12 +17,7 @@ export const RUNTIME_SECTION = { text: "text", space: "space", direction: "direc
 
 export const SECTION_LIFETIME = { state: "state", turn: "turn" } as const
 
-const RUNTIME_CONTEXT_SOURCE = { runtime: "runtime" } as const
-export const isRuntimeContextSource = (
-  source: unknown
-): source is typeof RUNTIME_CONTEXT_SOURCE.runtime => source === RUNTIME_CONTEXT_SOURCE.runtime
-
-const RUNTIME_UPDATE = { full: "full", delta: "delta" } as const
+export const isRuntimeContextSource = (source: unknown): source is "runtime" => source === "runtime"
 
 export type RuntimeSection =
   | {
@@ -69,7 +64,7 @@ const RuntimeStateSchema = Schema.Struct({
 export type RuntimeState = typeof RuntimeStateSchema.Type
 
 export interface RuntimeUpdate {
-  readonly kind: (typeof RUNTIME_UPDATE)[keyof typeof RUNTIME_UPDATE]
+  readonly kind: "full" | "delta"
   readonly text: string
   readonly state: RuntimeState
 }
@@ -92,7 +87,7 @@ export const runtimeUpdate = ({
   if (presented === undefined) {
     if (current.sections.length === 0 && current.endNote === undefined) return undefined
     return {
-      kind: RUNTIME_UPDATE.full,
+      kind: "full",
       text: joinParts([
         FULL_HEADER,
         ...current.sections.map((section) => section.text),
@@ -117,8 +112,7 @@ export const presentedRuntimeState = (
   records: ReadonlyArray<{ readonly update: unknown; readonly state: unknown }>
 ): RuntimeState | undefined => {
   const latest = records.at(-1)
-  if (latest === undefined || !records.some((record) => record.update === RUNTIME_UPDATE.full))
-    return undefined
+  if (latest === undefined || !records.some((record) => record.update === "full")) return undefined
   return Option.getOrUndefined(decodeState(latest.state))
 }
 

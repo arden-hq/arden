@@ -1,12 +1,17 @@
-import { sleep } from "@arden-hq/std/sleep"
-import { RecordedToolPause } from "../execution/recorded-tool-pause.js"
 import type { JsonObject } from "@arden-hq/loop"
-import { WORKFLOW_EFFECT, WORKFLOW_STATUS, type WorkflowStatus } from "@arden-hq/protocol/workflows"
-
+import {
+  MESSAGE_PREVIEW,
+  WORKFLOW_EFFECT,
+  WORKFLOW_ERROR_CODE,
+  WORKFLOW_STATUS,
+  recoverBy,
+  type WorkflowStatus
+} from "@arden-hq/protocol/workflows"
+import { sleep } from "@arden-hq/std/sleep"
 import { Cause, Context, Effect, FiberSet, Layer, type Scope } from "effect"
-
-import type { ServerToolRun } from "../chat/runner-contract.js"
 import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
+import type { ServerToolRun } from "../chat/runner-contract.js"
+import { RecordedToolPause } from "../execution/recorded-tool-pause.js"
 import { RETRY_VERDICT, ScriptJournal, type RetryVerdict } from "../persistence/scripts/journal.js"
 import { ScriptResults } from "../persistence/scripts/results.js"
 import {
@@ -15,13 +20,76 @@ import {
   type ScriptRecord,
   type ScriptSettlement
 } from "../persistence/scripts/store.js"
+import { outboxRetryDelayMs } from "../runtime/outbox.js"
 import { drainScriptResults } from "./delivery.js"
 import { ScriptShutdown, type ScriptHost } from "./runtime/contract.js"
-import type { ScriptOutcome, ScriptProgress } from "./runtime/script-outcome.js"
-import { executeScriptAttempt, type AdoptedScript } from "./script-attempt.js"
-import { ATTEMPT_STEP, RETRY_CAUSE, attemptStep, interruptedByRestart } from "./script-retry.js"
-import { SCRIPT_OUTCOME_STATUS } from "./runtime/script-outcome.js"
 import { SCRIPT_PROGRESS_STATUS } from "./runtime/nested-trace.js"
+import {
+  SCRIPT_OUTCOME_STATUS,
+  type ScriptOutcome,
+  type ScriptProgress
+} from "./runtime/script-outcome.js"
+import { executeScriptAttempt, type AdoptedScript } from "./script-attempt.js"
+
+const MAX_AUTO_RETRIES = 3
+
+const interruptedByRestart: ScriptSettlement = {
+  status: "failed",
+  value: null,
+  error: {
+    code: "interrupted",
+    message: "Arden restarted while the script was running",
+    retryable: true,
+    recovery: recoverBy("retry"),
+    preview: MESSAGE_PREVIEW
+  },
+  sourceRefs: []
+}
+
+type AttemptStep =
+  | { readonly kind: "settle"; readonly settlement: ScriptSettlement }
+  | { readonly kind: "check" }
+  | { readonly kind: "retry"; readonly delayMs: number; readonly counted: boolean }
+
+const attemptStep = (input: {
+  readonly cause: "attempt" | "restart"
+  readonly settlement: ScriptSettlement
+  readonly autoRetries: number
+  readonly verdict: RetryVerdict | undefined
+}): AttemptStep => {
+  const restart = input.cause === "restart"
+  const transient =
+    input.settlement.status === WORKFLOW_STATUS.failed &&
+    input.settlement.error?.retryable === true &&
+    (input.settlement.error.code === WORKFLOW_ERROR_CODE.agent_failed ||
+      input.settlement.error.code === WORKFLOW_ERROR_CODE.interrupted)
+  if (!restart && (!transient || input.autoRetries >= MAX_AUTO_RETRIES)) {
+    return { kind: "settle", settlement: input.settlement }
+  }
+  if (input.verdict === undefined) return { kind: "check" }
+  if (input.verdict.kind === RETRY_VERDICT.allow) {
+    return restart
+      ? { kind: "retry", delayMs: outboxRetryDelayMs(1), counted: false }
+      : { kind: "retry", delayMs: outboxRetryDelayMs(input.autoRetries + 1), counted: true }
+  }
+  const failure = input.settlement.error?.message ?? "The script failed"
+  return {
+    kind: "settle",
+    settlement: {
+      ...input.settlement,
+      status: "needs_attention",
+      error: {
+        code: "uncertain_effect",
+        message: `${failure}. It did not run again by itself: an earlier step ${
+          input.verdict.effect === WORKFLOW_EFFECT.applied ? "changed" : "may have changed"
+        } something outside Arden.`,
+        retryable: false,
+        recovery: recoverBy("review what it changed before retrying"),
+        preview: MESSAGE_PREVIEW
+      }
+    }
+  }
+}
 
 interface ScriptBinding {
   readonly run: ServerToolRun
@@ -73,15 +141,13 @@ export const statusLine = (status: WorkflowStatus): string => {
   }
 }
 
-const DRIVE_START = { run: "run", after: "after" } as const
-
 type DriveStart =
   | {
-      readonly kind: typeof DRIVE_START.run
+      readonly kind: "run"
       readonly adopted: AdoptedScript | undefined
       readonly progress: ScriptProgressSnapshot
     }
-  | { readonly kind: typeof DRIVE_START.after; readonly settlement: ScriptSettlement }
+  | { readonly kind: "after"; readonly settlement: ScriptSettlement }
 
 interface LiveScript {
   readonly controller: AbortController
@@ -139,9 +205,6 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     originToolCallId: record.originToolCallId
   })
 
-  const sleepUnlessAborted = (ms: number, signal: AbortSignal): Promise<void> =>
-    sleep(ms, signal).catch(() => undefined)
-
   const drive = async (
     initial: ScriptRecord,
     binding: ScriptBinding,
@@ -155,7 +218,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     else shutdown.addEventListener("abort", stopForShutdown, { once: true })
     let record = initial
     let next = start
-    let progress = start.kind === DRIVE_START.run ? start.progress : emptyProgress
+    let progress = start.kind === "run" ? start.progress : emptyProgress
     let pendingProgress = Promise.resolve()
     const emit = (status: WorkflowStatus, message: string): Promise<void> => {
       const data = detachedScriptData({
@@ -185,7 +248,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     try {
       while (!controller.signal.aborted) {
         const settlement =
-          next.kind === DRIVE_START.after
+          next.kind === "after"
             ? next.settlement
             : await runAttempt(record, binding, next.adopted, controller.signal, {
                 onProgress: (current) => {
@@ -219,10 +282,10 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
         const step = await nextStep(
           record,
           settlement,
-          next.kind === DRIVE_START.after ? RETRY_CAUSE.restart : RETRY_CAUSE.attempt
+          next.kind === "after" ? "restart" : "attempt"
         )
-        if (step.kind === ATTEMPT_STEP.retry) {
-          await sleepUnlessAborted(step.delayMs, controller.signal)
+        if (step.kind === "retry") {
+          await sleep(step.delayMs, controller.signal).catch(() => undefined)
           if (controller.signal.aborted) return await stopped()
           record = await Effect.runPromise(
             store.nextAttempt({ ref: record.ref, attempt: record.attempt, auto: step.counted })
@@ -287,7 +350,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
   const nextStep = async (
     record: ScriptRecord,
     settlement: ScriptSettlement,
-    cause: (typeof RETRY_CAUSE)[keyof typeof RETRY_CAUSE]
+    cause: "attempt" | "restart"
   ) => {
     const step = attemptStep({
       cause,
@@ -295,12 +358,12 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       autoRetries: record.autoRetries,
       verdict: undefined
     })
-    if (step.kind !== ATTEMPT_STEP.check) return step
+    if (step.kind !== "check") return step
     const verdict = await Effect.runPromise(journal.retryVerdict(origin(record))).catch(
       (): RetryVerdict => ({ kind: RETRY_VERDICT.refuse, effect: WORKFLOW_EFFECT.unknown })
     )
     const checked = attemptStep({ cause, settlement, autoRetries: record.autoRetries, verdict })
-    return checked.kind === ATTEMPT_STEP.check ? { kind: ATTEMPT_STEP.settle, settlement } : checked
+    return checked.kind === "check" ? { kind: "settle" as const, settlement } : checked
   }
 
   const fork = (record: ScriptRecord, binding: ScriptBinding, start: DriveStart) =>
@@ -332,7 +395,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     live.has(input.record.ref) || input.record.status !== WORKFLOW_STATUS.running
       ? Effect.void
       : fork(input.record, input.binding, {
-          kind: DRIVE_START.run,
+          kind: "run",
           adopted: input.adopted,
           progress: input.progress
         })
@@ -351,10 +414,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       .activeChildRuns(origin(record))
       .pipe(Effect.mapError(journalFailure(record.ref)))
     if (children.length > 0) return
-    yield* fork(record, input.binding, {
-      kind: DRIVE_START.after,
-      settlement: interruptedByRestart
-    })
+    yield* fork(record, input.binding, { kind: "after", settlement: interruptedByRestart })
   })
 
   const retry: ScriptRunnerShape["retry"] = Effect.fn("ScriptRunner.retry")(function* (input) {
@@ -374,7 +434,7 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
     }
     const record = yield* store.retry({ ref: input.ref, expectedVersion: input.expectedVersion })
     yield* fork(record, input.binding, {
-      kind: DRIVE_START.run,
+      kind: "run",
       adopted: undefined,
       progress: emptyProgress
     })

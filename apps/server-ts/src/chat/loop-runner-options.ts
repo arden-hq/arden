@@ -3,20 +3,46 @@ import type {
   AgentHooks,
   AgentOptions,
   AgentOutputOptions,
+  CompletionResponse,
   ImageInput,
   ModelProvider,
+  ModelProviderRequest,
   Toolset
 } from "@arden-hq/loop"
-import type { ChatRunnerInput, ChatRunnerMessage, ServerToolRun } from "./runner-contract.js"
-import { type CompletedModelRequest } from "./request-observation.js"
-import {
-  type LocalInstructionLoader,
-  type LocalInstructionRecorder
-} from "./local-instruction-runtime.js"
-import type { AutomationId } from "../persistence/automations/model.js"
-import { type OrphanToolOutput } from "./tool-history-repair.js"
-import { type RuntimeContext } from "../context/runtime-update.js"
+import type {
+  LocalInstructionManifestEntry,
+  LocalInstructionSnapshot
+} from "../context/local-instructions.js"
+import type { RuntimeContext } from "../context/runtime-update.js"
+import type { LocalTargetKind } from "../execution/local-target.js"
 import type { ModelDefinition } from "../models/host.js"
+import type { AutomationId } from "../persistence/automations/model.js"
+import type { ChatRunnerInput, ChatRunnerMessage, ServerToolRun } from "./runner-contract.js"
+
+export interface CompletedModelRequest {
+  readonly sessionId: string
+  readonly request: ModelProviderRequest
+  readonly response: CompletionResponse
+  readonly startedAt: number
+}
+
+export interface OrphanToolOutput {
+  readonly callId: string
+  readonly messageId: string | undefined
+}
+
+export type LocalInstructionLoader = (input: {
+  readonly sessionId: string
+  readonly runId: string
+  readonly signal: AbortSignal
+  readonly target?: string
+  readonly targetKind?: LocalTargetKind
+}) => PromiseLike<LocalInstructionSnapshot | undefined>
+
+export type LocalInstructionRecorder = (input: {
+  readonly runId: string
+  readonly sources: ReadonlyArray<LocalInstructionManifestEntry>
+}) => PromiseLike<void>
 
 type LoopChatRunnerAgentOptions = Omit<AgentOptions, "provider" | "toolset" | "hooks"> & {
   readonly hooks?: Omit<

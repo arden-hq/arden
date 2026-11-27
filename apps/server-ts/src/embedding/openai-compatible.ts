@@ -2,8 +2,12 @@ import { parseJsonBody } from "@arden-hq/protocol/common"
 import { Effect, Layer, Schema } from "effect"
 
 import { EndpointCallError, failureForStatus } from "../models/endpoints/failure.js"
-import { EmbeddingModel, EmbeddingModelError, type EmbeddingDocumentChunk } from "./model.js"
-import type { EmbeddingModelSource } from "./models.js"
+import {
+  EmbeddingModel,
+  EmbeddingModelError,
+  type EmbeddingDocumentChunk,
+  type EmbeddingModelSource
+} from "./models.js"
 
 export interface EmbeddingEndpoint {
   readonly modelId: string

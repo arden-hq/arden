@@ -1,3 +1,4 @@
+import { ASSISTANT_OUTPUT_PART_TYPE } from "@arden-hq/loop"
 import {
   AGENT_RESULT_ROW,
   AUTOMATION_ROW,
@@ -7,32 +8,51 @@ import {
   CONTEXT_TEXT,
   FORWARDED_FROM,
   FROM_CHAT,
+  GMAIL_SEND,
   INTERACTION_REFERENCE,
   MESSAGE_CLIENT,
   OUTPUT_PART,
+  pageBounds,
   QUESTION_ANSWER_ROW,
   REASONING_ROW,
+  RUNTIME_RUN,
   SENT_FROM,
   STEER_STAMP,
   TEXT_PHASE,
+  TOOL_CALL_RESULT,
+  TOOL_CALL_STARTED,
   TOOL_CALL_STATUS,
   TOOL_DATA,
+  TOOL_DISPLAY_TITLE_ARGUMENT,
   TOOL_DURATION,
   TOOL_EXECUTION,
-  UPDATE_ROW,
+  TOOL_ICON,
+  TOOL_NOUN,
+  TOOL_PARENT,
+  TOOL_PRESENTATION,
+  TOOL_SOURCE,
+  TOOL_TITLE,
+  toolKindOf,
   toolRetry,
+  UPDATE_ROW,
   type AutomationRow,
   type ForwardedFrom,
+  type GmailSend,
   type HistoryAssistantMessage,
   type HistoryAssistantOutputPart,
   type HistoryContextBlock,
   type HistoryImage,
   type HistoryMessage,
+  type HistoryResponse,
   type HistoryToolCall,
   type ReasoningRow,
   type ToolCallStatus,
-  type ToolData
+  type ToolData,
+  type ToolExecution,
+  type ToolFace,
+  type TurnWorkResponse
 } from "@arden-hq/protocol/chat"
+import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 import {
   ChatForwardedSourceSchema,
   ChatHandoffSourceSchema,
@@ -41,8 +61,10 @@ import {
   ChatUpdateSchema,
   CommunicationEnvelopeSchema,
   ConnectionArrivalSchema,
+  GmailSendReceiptSchema,
   QuestionAnswerSchema
 } from "@arden-hq/protocol/effect/chat"
+import { isActiveRunStatus } from "@arden-hq/protocol/runs"
 import { isAgentInstruction } from "@arden-hq/protocol/views"
 import {
   INTERACTION_KIND,
@@ -50,9 +72,12 @@ import {
   INTERACTION_SOURCE,
   ROLE
 } from "@arden-hq/std/message-vocabulary"
-import { DateTime, Option, Predicate, Schema } from "effect"
+import { cutText } from "@arden-hq/std/text"
+import { DateTime, Effect, Option, Predicate, Schema } from "effect"
+import { contentText } from "../lib/text.js"
 import { isJsonObject } from "../persistence/json.js"
 import { isLegacyRestartInterruption, RESTART_INTERRUPTION } from "../persistence/restart-notice.js"
+import type { ChatRunRecord } from "../persistence/runs/model.js"
 import { upgradeQuestionData } from "../persistence/runs/stored-question-data.js"
 import type {
   AgentAssignment,
@@ -66,15 +91,423 @@ import {
   wireAgentResult,
   wireSender
 } from "../persistence/transcript/interaction.js"
-import { previewLine } from "../persistence/transcript/preview-line.js"
-import type { StampedTranscriptMessageRecord } from "./history-projection.js"
 import {
-  historyProviderToolCalls,
-  historyToolCalls,
-  withConversationResult,
-  withResultMetadata
-} from "./history-tool-calls.js"
-import { SURFACE, surfaceOfCall, surfaceOfPart, type Surface } from "./surface.js"
+  isSessionHandoff as isHandoffKind,
+  TRANSCRIPT_RESULT_PREVIEW_CHARS,
+  type TranscriptMessageRecord,
+  type TranscriptPage
+} from "../persistence/transcript/model.js"
+import { previewLine } from "../persistence/transcript/preview-line.js"
+import { ChatHistoryError } from "./history-errors.js"
+
+type Surface = "conversation" | "work"
+
+interface SurfaceCall {
+  readonly presentation?: unknown
+  readonly kind?: unknown
+}
+
+type SurfacePart =
+  | { readonly type: typeof ASSISTANT_OUTPUT_PART_TYPE.text }
+  | { readonly type: typeof ASSISTANT_OUTPUT_PART_TYPE.reasoning }
+  | {
+      readonly type: typeof ASSISTANT_OUTPUT_PART_TYPE.toolCall
+      readonly tool_call_id: string
+      readonly execution: "runtime" | "provider"
+    }
+
+const conversationCall = (call: SurfaceCall): boolean =>
+  call.presentation === TOOL_PRESENTATION.conversation
+
+const surfaceOfCall = (call: SurfaceCall, execution: "runtime" | "provider"): Surface =>
+  execution === TOOL_EXECUTION.runtime && conversationCall(call) ? "conversation" : "work"
+
+const surfaceOfPart = (part: SurfacePart, callsById: ReadonlyMap<string, SurfaceCall>): Surface => {
+  switch (part.type) {
+    case ASSISTANT_OUTPUT_PART_TYPE.text:
+      return "conversation"
+    case ASSISTANT_OUTPUT_PART_TYPE.reasoning:
+      return "work"
+    case ASSISTANT_OUTPUT_PART_TYPE.toolCall:
+      return surfaceOfCall(callsById.get(part.tool_call_id) ?? {}, part.execution)
+  }
+}
+
+type StoredCall = Readonly<Record<string, unknown>>
+
+const GMAIL_SEND_TOOLS: ReadonlySet<string> = new Set([
+  "email_send",
+  "email_reply",
+  "email_forward"
+])
+
+const decodeGmailSendReceipt = Schema.decodeUnknownOption(GmailSendReceiptSchema)
+
+const nonEmptyText = (value: unknown): string | undefined =>
+  Predicate.isString(value) && value.length > 0 ? value : undefined
+
+const storedFace = (call: StoredCall, name: string, execution: ToolExecution): ToolFace => {
+  const parent = nonEmptyText(call.parent_id)
+  const title = nonEmptyText(call.display_title)
+  const icon = nonEmptyText(call.icon)
+  const noun = nonEmptyText(call.noun)
+  const source = nonEmptyText(call.source)
+  return {
+    parent:
+      parent === undefined
+        ? { kind: TOOL_PARENT.root }
+        : { kind: TOOL_PARENT.child, parent_id: parent },
+    display_name: nonEmptyText(call.display_name) ?? name,
+    title:
+      title === undefined
+        ? { kind: TOOL_TITLE.untitled }
+        : { kind: TOOL_TITLE.titled, text: title },
+    kind: toolKindOf(call.kind),
+    icon: icon === undefined ? { kind: TOOL_ICON.plain } : { kind: TOOL_ICON.icon, name: icon },
+    noun: noun === undefined ? { kind: TOOL_NOUN.unnamed } : { kind: TOOL_NOUN.noun, text: noun },
+    source:
+      source === undefined
+        ? { kind: TOOL_SOURCE.unsourced }
+        : { kind: TOOL_SOURCE.source, name: source },
+    presentation:
+      call.presentation === TOOL_PRESENTATION.conversation ||
+      call.presentation === TOOL_PRESENTATION.status
+        ? call.presentation
+        : TOOL_PRESENTATION.work,
+    execution
+  }
+}
+
+const storedStatus = (call: StoredCall): ToolCallStatus =>
+  Predicate.isBoolean(call.is_error)
+    ? {
+        kind: TOOL_CALL_STATUS.settled,
+        is_error: call.is_error,
+        retry: toolRetry(Predicate.isBoolean(call.retryable) ? call.retryable : null),
+        duration: { kind: TOOL_DURATION.untimed }
+      }
+    : { kind: TOOL_CALL_STATUS.open }
+
+const storedCall = (
+  call: StoredCall,
+  identity: { readonly id: string; readonly name: string; readonly arguments: unknown },
+  execution: ToolExecution
+): HistoryToolCall => ({
+  id: identity.id,
+  name: identity.name,
+  arguments: Predicate.isString(identity.arguments)
+    ? identity.arguments
+    : JSON.stringify(identity.arguments ?? {}),
+  ...storedFace(call, identity.name, execution),
+  started: Predicate.isNumber(call.started_at)
+    ? { kind: TOOL_CALL_STARTED.at, at: call.started_at }
+    : { kind: TOOL_CALL_STARTED.unrecorded },
+  result: Predicate.isString(call.result)
+    ? { kind: TOOL_CALL_RESULT.shown, text: call.result }
+    : { kind: TOOL_CALL_RESULT.unshown },
+  status: storedStatus(call),
+  gmail_send: { kind: GMAIL_SEND.unconfirmed },
+  data:
+    execution === TOOL_EXECUTION.provider &&
+    Array.isArray(call.source_refs) &&
+    call.source_refs.length > 0
+      ? { kind: TOOL_DATA.attached, value: { source_refs: call.source_refs } }
+      : { kind: TOOL_DATA.none }
+})
+
+export const historyToolCalls = (value: unknown): ReadonlyArray<HistoryToolCall> => {
+  if (!Array.isArray(value)) return []
+  return value.filter(Predicate.isObject).flatMap((call) => {
+    const fn = Predicate.isObject(call.function) ? call.function : undefined
+    const fallbackName = fn !== undefined && Predicate.isString(fn.name) ? fn.name : undefined
+    const name = Predicate.isString(call.name) ? call.name : fallbackName
+    if (!Predicate.isString(call.id) || name === undefined) return []
+    return [
+      storedCall(
+        call,
+        { id: call.id, name, arguments: call.arguments ?? fn?.arguments },
+        TOOL_EXECUTION.runtime
+      )
+    ]
+  })
+}
+
+export const historyProviderToolCalls = (value: unknown): ReadonlyArray<HistoryToolCall> => {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter(Predicate.isObject)
+    .flatMap((call) =>
+      Predicate.isString(call.id) && Predicate.isString(call.name)
+        ? [
+            storedCall(
+              call,
+              { id: call.id, name: call.name, arguments: call.arguments },
+              TOOL_EXECUTION.provider
+            )
+          ]
+        : []
+    )
+}
+
+const gmailSend = (name: string, metadata: ToolExecutionResultMetadata): GmailSend => {
+  if (!GMAIL_SEND_TOOLS.has(name) || metadata.isError) return { kind: GMAIL_SEND.unconfirmed }
+  const receipt = decodeGmailSendReceipt(metadata.data?.["gmail_send_receipt"])
+  return Option.isSome(receipt)
+    ? { kind: GMAIL_SEND.confirmed, receipt: receipt.value }
+    : { kind: GMAIL_SEND.unconfirmed }
+}
+
+export const withResultMetadata = (
+  call: HistoryToolCall,
+  metadata: ToolExecutionResultMetadata | undefined
+): HistoryToolCall =>
+  metadata === undefined
+    ? call
+    : {
+        ...call,
+        status: {
+          kind: TOOL_CALL_STATUS.settled,
+          is_error: metadata.isError,
+          retry: toolRetry(metadata.retryable),
+          duration:
+            metadata.durationMs === undefined
+              ? { kind: TOOL_DURATION.untimed }
+              : { kind: TOOL_DURATION.timed, ms: metadata.durationMs }
+        },
+        gmail_send: gmailSend(call.name, metadata)
+      }
+
+export const withConversationResult = (
+  call: HistoryToolCall,
+  result: string | undefined,
+  metadata: ToolExecutionResultMetadata | undefined
+): HistoryToolCall => ({
+  ...call,
+  ...(result === undefined ? {} : { result: { kind: TOOL_CALL_RESULT.shown, text: result } }),
+  ...(metadata?.data === undefined
+    ? {}
+    : { data: { kind: TOOL_DATA.attached, value: metadata.data } })
+})
+
+export type StampedTranscriptMessageRecord = TranscriptMessageRecord & {
+  readonly envelope: TranscriptMessageRecord["envelope"] & { readonly turn_id: string }
+}
+
+const hasTurnStamp = (record: TranscriptMessageRecord): record is StampedTranscriptMessageRecord =>
+  Predicate.isString(record.envelope.turn_id) && record.envelope.turn_id.length > 0
+
+export const requireTurnStamps = Effect.fn("ChatHistory.requireTurnStamps")(function* (
+  records: ReadonlyArray<TranscriptMessageRecord>,
+  sessionId: string
+): Effect.fn.Return<ReadonlyArray<StampedTranscriptMessageRecord>, ChatHistoryError> {
+  const stamped = records.filter(hasTurnStamp)
+  if (stamped.length !== records.length) {
+    return yield* new ChatHistoryError({
+      message: `Transcript rows for ${sessionId} are missing durable turn identity`
+    })
+  }
+  return stamped
+})
+
+export const historyPage = (page: TranscriptPage): HistoryResponse["page"] => ({
+  has_more_before: page.hasMoreBefore,
+  has_more_after: page.hasMoreAfter,
+  bounds: pageBounds(page.records[0]?.messageId, page.records.at(-1)?.messageId)
+})
+
+export const activeRunSnapshot = (
+  run: ChatRunRecord | null,
+  latestEventSequence: number,
+  checkpointSequence: number,
+  pendingApprovals: HistoryResponse["runtime"]["pending_approvals"],
+  pendingConnections: HistoryResponse["runtime"]["pending_connections"],
+  waitingToolCallIds: ReadonlyArray<string>
+): HistoryResponse["runtime"]["active_run"] => {
+  if (run === null || !isActiveRunStatus(run.status)) return { kind: RUNTIME_RUN.idle }
+  return {
+    kind: RUNTIME_RUN.active,
+    run: {
+      run_id: run.runId,
+      turn_id: run.turnId,
+      status: run.status,
+      started_at: DateTime.formatIso(run.startedAt),
+      updated_at: DateTime.formatIso(run.updatedAt),
+      ended_at: null,
+      stop_reason: null,
+      checkpoint_seq: checkpointSequence,
+      latest_event_seq: run.lastSequence ?? latestEventSequence,
+      error_code: null,
+      error_message: null,
+      pending_approvals: pendingApprovals.filter((approval) => approval.run_id === run.runId),
+      pending_connections: pendingConnections.filter(
+        (connection) => connection.run_id === run.runId
+      ),
+      waiting_tool_call_ids: [...waitingToolCallIds]
+    }
+  }
+}
+
+export const pinnedConversationCalls = (
+  records: ReadonlyArray<StampedTranscriptMessageRecord>
+): ReadonlyMap<string, ReadonlyArray<string>> => {
+  const pinnedByTurn = new Map<string, Array<string>>()
+  for (const record of records) {
+    if (record.role !== ROLE.assistant) continue
+    const ids = historyToolCalls(record.envelope.tool_calls)
+      .filter(conversationCall)
+      .map((call) => call.id)
+    if (ids.length === 0) continue
+    pinnedByTurn.set(record.envelope.turn_id, [
+      ...(pinnedByTurn.get(record.envelope.turn_id) ?? []),
+      ...ids
+    ])
+  }
+  return pinnedByTurn
+}
+
+export const toolResultTexts = (
+  results: ReadonlyArray<TranscriptMessageRecord>
+): ReadonlyMap<string, string> => {
+  const texts = new Map<string, string>()
+  for (const result of results) {
+    const toolCallId = result.envelope.tool_call_id
+    if (Predicate.isString(toolCallId)) texts.set(toolCallId, contentText(result.envelope.content))
+  }
+  return texts
+}
+
+const isSessionHandoff = (envelope: Readonly<Record<string, unknown>>): boolean => {
+  const receipt = envelope.compaction
+  return Predicate.isObject(receipt) && isHandoffKind(receipt.kind)
+}
+
+export const isConversationRecord = (record: TranscriptMessageRecord): boolean =>
+  record.role !== ROLE.system &&
+  record.role !== ROLE.developer &&
+  !isSessionHandoff(record.envelope) &&
+  typeof record.envelope.forked_from !== "string"
+
+export const mergeTurnWorkRecords = (
+  carriers: ReadonlyArray<StampedTranscriptMessageRecord>,
+  results: ReadonlyArray<StampedTranscriptMessageRecord>
+): ReadonlyArray<StampedTranscriptMessageRecord> => {
+  const byId = new Map<string, StampedTranscriptMessageRecord>()
+  for (const record of [...carriers, ...results]) byId.set(record.messageId, record)
+  return [...byId.values()].sort((left, right) => left.sequence - right.sequence)
+}
+
+const compactText = (text: string): string => cutText(text, TRANSCRIPT_RESULT_PREVIEW_CHARS)
+
+const compactArguments = (raw: string): { readonly text: string; readonly changed: boolean } => {
+  const parsed = parseJsonTextOrUndefined(raw)
+  if (!Predicate.isObject(parsed) || Array.isArray(parsed)) {
+    return raw.length <= TRANSCRIPT_RESULT_PREVIEW_CHARS
+      ? { text: raw, changed: false }
+      : { text: compactText(raw), changed: true }
+  }
+  let changed = false
+  const compact: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(parsed)) {
+    if (Predicate.isString(value)) {
+      if (key === TOOL_DISPLAY_TITLE_ARGUMENT || value.length <= TRANSCRIPT_RESULT_PREVIEW_CHARS)
+        compact[key] = value
+      else {
+        compact[key] = compactText(value)
+        changed = true
+      }
+    } else if (value === null || Predicate.isNumber(value) || Predicate.isBoolean(value)) {
+      compact[key] = value
+    } else {
+      const json = JSON.stringify(value)
+      if (json.length <= TRANSCRIPT_RESULT_PREVIEW_CHARS) compact[key] = value
+      else changed = true
+    }
+  }
+  return { text: changed ? JSON.stringify(compact) : raw, changed }
+}
+
+export const compactTurnWork = (response: TurnWorkResponse): TurnWorkResponse => ({
+  ...response,
+  messages: response.messages.map((message) => {
+    if (message.role === ROLE.tool) {
+      const content = compactText(message.content)
+      return content === message.content ? message : { ...message, content, compact: true }
+    }
+    if (message.role !== ROLE.assistant) return message
+    let changed = false
+    const toolCalls = message.tool_calls.map((call) => {
+      const compacted = compactArguments(call.arguments)
+      const result =
+        call.result.kind === TOOL_CALL_RESULT.shown
+          ? { ...call.result, text: compactText(call.result.text) }
+          : call.result
+      if (!compacted.changed && result === call.result) return call
+      changed = true
+      return { ...call, arguments: compacted.text, result }
+    })
+    return changed ? { ...message, tool_calls: toolCalls, compact: true } : message
+  })
+})
+
+export interface MessageSources {
+  readonly pinnedResults: ReadonlyMap<string, string>
+  readonly parentSource: ChatHandoffSource | undefined
+  readonly assignment: AgentAssignment | undefined
+}
+
+export const workSources = (parentSource: ChatHandoffSource | undefined): MessageSources => ({
+  pinnedResults: new Map(),
+  parentSource,
+  assignment: undefined
+})
+
+export const projectMessages = Effect.fn("ChatHistory.projectMessages")(function* (
+  records: ReadonlyArray<StampedTranscriptMessageRecord>,
+  resultMetadata: ReadonlyMap<string, ToolExecutionResultMetadata>,
+  surface: Surface,
+  options: MessageSources
+): Effect.fn.Return<HistoryResponse["messages"], never> {
+  const messages: Array<HistoryResponse["messages"][number]> = []
+  for (const record of records) {
+    const projected = projectMessage(
+      record,
+      resultMetadata,
+      surface,
+      options.pinnedResults,
+      options.parentSource,
+      options.assignment
+    )
+    if (projected === null) continue
+    for (const warning of projected.warnings) {
+      yield* Effect.logWarning(warning, {
+        sessionId: record.sessionId,
+        messageId: record.messageId,
+        surface
+      })
+    }
+    messages.push(projected.message)
+  }
+  return messages
+})
+
+const storedToolCallIds = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value
+        .filter(Predicate.isObject)
+        .flatMap((call) => (Predicate.isString(call.id) ? [call.id] : []))
+    : []
+
+export const historyToolCallIds = (records: ReadonlyArray<TranscriptMessageRecord>): string[] => [
+  ...new Set(
+    records.flatMap((record) => [
+      ...storedToolCallIds(record.envelope.provider_tool_calls),
+      ...storedToolCallIds(record.envelope.tool_calls),
+      ...(record.role === ROLE.tool && Predicate.isString(record.envelope.tool_call_id)
+        ? [record.envelope.tool_call_id]
+        : [])
+    ])
+  )
+]
 
 const ReplyContextSchema = Schema.Struct({
   messageId: Schema.NonEmptyString,
@@ -157,7 +590,7 @@ export const projectMessage = (
   const envelope: Readonly<Record<string, unknown>> = record.envelope
   const contentValue = envelope.content
   const storedContent = contentText(contentValue)
-  const conversation = surface === SURFACE.conversation
+  const conversation = surface === "conversation"
   const replyTo = decoded(StoredReplySchema, envelope.replyTo)
   const base = {
     message_id: record.messageId,
@@ -263,7 +696,7 @@ const projectInteraction = (
   parentSource: ChatHandoffSource | undefined,
   assignment: AgentAssignment | undefined
 ): ProjectedMessage | null => {
-  const conversation = surface === SURFACE.conversation
+  const conversation = surface === "conversation"
   const storedContent = contentText(envelope.content)
   const legacyRestart = isLegacyRestartInterruption(storedContent)
   const decodedSender = decoded(StoredInteractionSenderSchema, envelope)
@@ -350,7 +783,7 @@ const conversationPartsAfterReconciliation = (
   textReconciled: boolean,
   storedContent: string
 ): ReadonlyArray<HistoryAssistantOutputPart> => {
-  if (surface === SURFACE.work || textReconciled) return parts
+  if (surface === "work" || textReconciled) return parts
   if (storedContent.length === 0) return parts.filter((part) => part.type !== OUTPUT_PART.text)
   return []
 }
@@ -378,7 +811,7 @@ const projectAssistant = (
   const providerIds = new Set(providerCalls.map((call) => call.id))
   const warnings: Array<string> = []
 
-  const decoded = Array.isArray(envelope.output_parts)
+  const decodedParts = Array.isArray(envelope.output_parts)
     ? envelope.output_parts.flatMap(
         (part, sourceIndex): ReadonlyArray<HistoryAssistantOutputPart> => {
           if (!Predicate.isObject(part)) return []
@@ -431,16 +864,18 @@ const projectAssistant = (
     : undefined
 
   const textJoin =
-    decoded === undefined
+    decodedParts === undefined
       ? storedContent
-      : decoded.flatMap((part) => (part.type === OUTPUT_PART.text ? [part.text] : [])).join("")
+      : decodedParts.flatMap((part) => (part.type === OUTPUT_PART.text ? [part.text] : [])).join("")
   const textReconciled = textJoin === storedContent
-  if (decoded !== undefined && !textReconciled) {
+  if (decodedParts !== undefined && !textReconciled) {
     warnings.push(
       `output_parts text (${textJoin.length} chars) does not cover content (${storedContent.length} chars); text parts dropped`
     )
   }
-  const surfaceParts = (decoded ?? []).filter((part) => surfaceOfPart(part, callsById) === surface)
+  const surfaceParts = (decodedParts ?? []).filter(
+    (part) => surfaceOfPart(part, callsById) === surface
+  )
   const outputParts = conversationPartsAfterReconciliation(
     surface,
     surfaceParts,
@@ -450,7 +885,7 @@ const projectAssistant = (
   const toolCalls = [...providerCalls, ...runtimeCalls]
     .filter((call) => surfaceOfCall(call, call.execution) === surface)
     .map((call) =>
-      surface === SURFACE.work
+      surface === "work"
         ? call
         : withConversationResult(call, pinnedResults.get(call.id), resultMetadata.get(call.id))
     )
@@ -459,10 +894,10 @@ const projectAssistant = (
       ? envelope.reasoning_content
       : undefined
   return {
-    content: surface === SURFACE.conversation ? storedContent : "",
+    content: surface === "conversation" ? storedContent : "",
     tool_calls: toolCalls,
     reasoning:
-      surface === SURFACE.work && reasoning !== undefined
+      surface === "work" && reasoning !== undefined
         ? { kind: REASONING_ROW.reasoned, text: reasoning }
         : { kind: REASONING_ROW.none },
     output_parts: outputParts,
@@ -470,22 +905,13 @@ const projectAssistant = (
   }
 }
 
-export const contentText = (value: unknown): string => {
-  if (Predicate.isString(value)) return value
-  if (!Array.isArray(value)) return ""
-  return value
-    .filter(Predicate.isObject)
-    .flatMap((block) => (Predicate.isString(block.text) ? [block.text] : []))
-    .join("\n\n")
-}
-
 const decodeHistoryImage = Schema.decodeUnknownOption(ChatImageSchema)
 
 const contentImages = (value: unknown): ReadonlyArray<HistoryImage> => {
   if (!Array.isArray(value)) return []
   return value.flatMap((block) => {
-    const decoded = decodeHistoryImage(block)
-    return Option.isSome(decoded) ? [decoded.value] : []
+    const decodedImage = decodeHistoryImage(block)
+    return Option.isSome(decodedImage) ? [decodedImage.value] : []
   })
 }
 

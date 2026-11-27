@@ -1,6 +1,7 @@
 import { errorMessage, redactedFailureText } from "@arden-hq/std/errors"
 import { backoffDelayMs } from "@arden-hq/std/retry"
 import { sleep as stdSleep } from "@arden-hq/std/sleep"
+
 export type MaybePromise<A> = A | PromiseLike<A>
 
 export interface JobLease<Payload> {
@@ -66,11 +67,8 @@ export type JobExecutor<Payload, Result> = (
 
 export class JobLeaseLostError extends Error {
   override readonly name = "JobLeaseLostError"
-  readonly jobId: string
-
-  constructor(jobId: string) {
+  constructor(readonly jobId: string) {
     super(`Lease lost for job ${jobId}`)
-    this.jobId = jobId
   }
 }
 
@@ -109,12 +107,7 @@ export interface JobWorker {
   runOnce(): Promise<number>
 }
 
-const DEFAULT_IDLE_TIMEOUT_MS = 60_000
-const ADMIT_RETRY_MS = 1_000
-const DEFAULT_LEASE_DURATION_MS = 30_000
-const DEFAULT_MAX_ATTEMPTS = 5
-
-const positiveInteger = (value: number, label: string): number => {
+const positiveInt = (value: number, label: string): number => {
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new TypeError(`${label} must be a positive safe integer`)
   }
@@ -126,27 +119,19 @@ const failureText = (cause: unknown): string =>
     cause instanceof Error ? `${cause.name}: ${cause.message}` : errorMessage(cause)
   ) || "Job execution failed"
 
-const abortError = (): DOMException => new DOMException("The job was cancelled", "AbortError")
-
 const defaultRetryDelay = (attempt: number): number =>
   backoffDelayMs({ initialMs: 1_000, maxMs: 60_000 }, attempt)
 
 export const makeJobWorker = <Payload, Result>(
   options: JobWorkerOptions<Payload, Result>
 ): JobWorker => {
+  const { driver, execute, now } = options
   const concurrency = options.concurrency ?? 1
-  if (typeof concurrency === "number") positiveInteger(concurrency, "concurrency")
-  const idleTimeoutMs = positiveInteger(
-    options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS,
-    "idleTimeoutMs"
-  )
-  const leaseDurationMs = positiveInteger(
-    options.leaseDurationMs ?? DEFAULT_LEASE_DURATION_MS,
-    "leaseDurationMs"
-  )
-  const maxAttempts = positiveInteger(options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS, "maxAttempts")
+  if (typeof concurrency === "number") positiveInt(concurrency, "concurrency")
+  const idleTimeoutMs = positiveInt(options.idleTimeoutMs ?? 60_000, "idleTimeoutMs")
+  const leaseDurationMs = positiveInt(options.leaseDurationMs ?? 30_000, "leaseDurationMs")
+  const maxAttempts = positiveInt(options.maxAttempts ?? 5, "maxAttempts")
   const workerId = options.workerId?.trim() || globalThis.crypto.randomUUID()
-  const now = options.now
   const sleep = options.sleep ?? stdSleep
   const retryDelay = options.retryDelayMs ?? defaultRetryDelay
   const active = new Map<string, { controller: AbortController; lease: JobLease<Payload> }>()
@@ -163,22 +148,21 @@ export const makeJobWorker = <Payload, Result>(
   let wakeRequested = false
   let interruptIdle: (() => void) | undefined
 
-  const reportSafely = async (cause: unknown): Promise<void> => {
+  const report = async (cause: unknown): Promise<void> => {
     try {
       await options.onError?.(cause)
     } catch {}
   }
 
-  const recover = async (): Promise<void> => {
-    if (recovered) return
-    await options.driver.recoverExpired(now())
-    recovered = true
+  const safely = async (fn: () => MaybePromise<unknown>): Promise<void> => {
+    try {
+      await fn()
+    } catch (cause) {
+      await report(cause)
+    }
   }
 
-  const renewUntilDone = async (
-    key: string,
-    state: { controller: AbortController; lease: JobLease<Payload> }
-  ): Promise<void> => {
+  const renewLoop = async (state: { controller: AbortController; lease: JobLease<Payload> }) => {
     const interval = Math.max(1, Math.floor(leaseDurationMs / 2))
     while (!state.controller.signal.aborted) {
       try {
@@ -188,7 +172,7 @@ export const makeJobWorker = <Payload, Result>(
       }
       if (state.controller.signal.aborted) return
       try {
-        state.lease = await options.driver.renew({
+        state.lease = await driver.renew({
           id: state.lease.id,
           token: state.lease.token,
           workerId,
@@ -197,10 +181,9 @@ export const makeJobWorker = <Payload, Result>(
         })
       } catch (cause) {
         state.controller.abort(cause)
-        await reportSafely(cause)
+        await report(cause)
         return
       }
-      active.set(key, state)
     }
   }
 
@@ -209,8 +192,8 @@ export const makeJobWorker = <Payload, Result>(
     let delay: number
     try {
       delay = retryDelay(attempt)
-    } catch (delayCause) {
-      await reportSafely(delayCause)
+    } catch (cause) {
+      await report(cause)
       delay = defaultRetryDelay(attempt)
     }
     return (
@@ -220,65 +203,51 @@ export const makeJobWorker = <Payload, Result>(
   }
 
   const process = async (initial: JobLease<Payload>): Promise<void> => {
-    const releaseLease = async (lease: JobLeaseRef): Promise<void> => {
-      try {
-        await options.driver.release({
-          id: lease.id,
-          token: lease.token,
-          releasedAt: now()
-        })
-      } catch (releaseCause) {
-        await reportSafely(releaseCause)
-      }
-    }
-    if (stopping || !accepting) {
-      await releaseLease(initial)
-      return
-    }
+    const release = (lease: JobLeaseRef) =>
+      safely(() => driver.release({ id: lease.id, token: lease.token, releasedAt: now() }))
+    if (stopping || !accepting) return release(initial)
     const controller = new AbortController()
     const key = `${initial.id}\0${initial.token}`
     const state = { controller, lease: initial }
-    const failAttemptWithBackoff = async (cause: unknown): Promise<void> => {
-      try {
-        await options.driver.fail({
+    const failWithBackoff = (cause: unknown) =>
+      safely(async () =>
+        driver.fail({
           id: state.lease.id,
           token: state.lease.token,
           failedAt: now(),
           error: failureText(cause),
           retryAt: await nextRetryAt(initial.attempt)
         })
-      } catch (failureCause) {
-        await reportSafely(failureCause)
-      }
-    }
+      )
     active.set(key, state)
-    const renewal = renewUntilDone(key, state)
+    const renewal = renewLoop(state)
     try {
       let result: Result
       try {
-        result = await options.execute(initial, { signal: controller.signal })
+        result = await execute(initial, { signal: controller.signal })
         if (controller.signal.aborted) {
           throw controller.signal.reason ?? new JobLeaseLostError(initial.id)
         }
       } catch (cause) {
-        if (stopping) {
-          await releaseLease(state.lease)
-        } else if (!(cause instanceof JobLeaseLostError) && !controller.signal.aborted) {
-          await failAttemptWithBackoff(cause)
+        if (stopping) await release(state.lease)
+        else {
+          if (!(cause instanceof JobLeaseLostError) && !controller.signal.aborted) {
+            await failWithBackoff(cause)
+          }
+          await report(cause)
         }
-        if (!stopping) await reportSafely(cause)
         return
       }
       try {
-        await options.driver.complete({
+        await driver.complete({
           id: state.lease.id,
           token: state.lease.token,
           completedAt: now(),
           result
         })
-      } catch (settleCause) {
-        await reportSafely(settleCause)
-        await failAttemptWithBackoff(settleCause)
+      } catch (cause) {
+        await report(cause)
+        await failWithBackoff(cause)
       }
     } finally {
       controller.abort()
@@ -287,91 +256,73 @@ export const makeJobWorker = <Payload, Result>(
     }
   }
 
-  const claimAvailable = async (): Promise<ReadonlyArray<Promise<void>>> => {
-    if (!accepting) return []
-    await recover()
-    lastAdmitAt = now()
-    capacity =
-      typeof concurrency === "number"
-        ? concurrency
-        : positiveInteger(await concurrency(), "concurrency")
-    const limit = capacity - pending.size
-    if (stopping || !accepting || limit <= 0) return []
-    const leases = await options.driver.claim({
-      workerId,
-      limit,
-      now: now(),
-      leaseDurationMs
-    })
-    lastClaimAt = now()
-    return leases.map((lease) => {
-      const execution = process(lease)
-        .catch(reportSafely)
-        .finally(() => {
-          pending.delete(execution)
-          wake()
-        })
-      pending.add(execution)
-      return execution
-    })
-  }
-
-  const admit = (): Promise<ReadonlyArray<Promise<void>>> => {
-    claiming ??= claimAvailable().finally(() => {
-      claiming = undefined
-    })
-    return claiming
-  }
-
-  const runOnce = async (): Promise<number> => {
-    if (!accepting) return 0
-    const executions = await admit()
-    await Promise.all(executions)
-    return executions.length
-  }
-
   function wake(): void {
     wakeRequested = true
     interruptIdle?.()
   }
 
-  const admitThenIdleDelay = async (): Promise<number | undefined> => {
-    if (!accepting) return idleTimeoutMs
-    const executions = await admit()
-    if (executions.length > 0) return undefined
-    const at = now()
-    const due = await options.driver.nextDueAt(at)
-    return due === undefined || due <= at
-      ? idleTimeoutMs
-      : Math.min(idleTimeoutMs, Math.max(0, due - now()))
-  }
-
-  const idle = async (durationMs: number): Promise<void> => {
-    if (stopping || wakeRequested) return
-    const controller = new AbortController()
-    interruptIdle = () => controller.abort()
-    nextWakeAt = now() + durationMs
-    try {
-      await sleep(durationMs, controller.signal)
-    } catch {
-    } finally {
-      interruptIdle = undefined
-      nextWakeAt = undefined
-    }
-  }
+  const admit = (): Promise<ReadonlyArray<Promise<void>>> =>
+    (claiming ??= (async () => {
+      if (!accepting) return []
+      if (!recovered) {
+        await driver.recoverExpired(now())
+        recovered = true
+      }
+      lastAdmitAt = now()
+      capacity =
+        typeof concurrency === "number"
+          ? concurrency
+          : positiveInt(await concurrency(), "concurrency")
+      const limit = capacity - pending.size
+      if (stopping || !accepting || limit <= 0) return []
+      const leases = await driver.claim({ workerId, limit, now: now(), leaseDurationMs })
+      lastClaimAt = now()
+      return leases.map((lease) => {
+        const execution = process(lease)
+          .catch(report)
+          .finally(() => {
+            pending.delete(execution)
+            wake()
+          })
+        pending.add(execution)
+        return execution
+      })
+    })().finally(() => {
+      claiming = undefined
+    }))
 
   const run = async (): Promise<void> => {
     try {
       while (!stopping) {
         wakeRequested = false
-        const delay = await admitThenIdleDelay().catch(async (cause: unknown) => {
-          await reportSafely(cause)
-          return Math.min(ADMIT_RETRY_MS, idleTimeoutMs)
+        const delay = await (async () => {
+          if (!accepting) return idleTimeoutMs
+          const executions = await admit()
+          if (executions.length > 0) return undefined
+          const at = now()
+          const due = await driver.nextDueAt(at)
+          return due === undefined || due <= at
+            ? idleTimeoutMs
+            : Math.min(idleTimeoutMs, Math.max(0, due - now()))
+        })().catch(async (cause: unknown) => {
+          await report(cause)
+          return Math.min(1_000, idleTimeoutMs)
         })
-        if (delay !== undefined) await idle(delay)
+        if (delay === undefined || stopping || wakeRequested) continue
+        const controller = new AbortController()
+        interruptIdle = () => controller.abort()
+        nextWakeAt = now() + delay
+        try {
+          await sleep(delay, controller.signal)
+        } catch {
+        } finally {
+          interruptIdle = undefined
+          nextWakeAt = undefined
+        }
       }
     } finally {
-      for (const state of active.values()) state.controller.abort(abortError())
+      for (const state of active.values())
+        state.controller.abort(new DOMException("The job was cancelled", "AbortError"))
       await Promise.allSettled(pending)
     }
   }
@@ -405,11 +356,17 @@ export const makeJobWorker = <Payload, Result>(
       if (current === undefined) return
       stopping = true
       interruptIdle?.()
-      for (const state of active.values()) state.controller.abort(abortError())
+      for (const state of active.values())
+        state.controller.abort(new DOMException("The job was cancelled", "AbortError"))
       await current
       if (loop === current) loop = undefined
     },
     wake,
-    runOnce
+    async runOnce() {
+      if (!accepting) return 0
+      const executions = await admit()
+      await Promise.all(executions)
+      return executions.length
+    }
   }
 }

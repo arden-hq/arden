@@ -4,7 +4,7 @@ import {
   historyToolCalls,
   withConversationResult,
   withResultMetadata
-} from "../src/chat/history-tool-calls.js"
+} from "../src/chat/history-rows.js"
 
 it("reads a stored call's face with tagged states and settles it from the result ledger", () => {
   const [call] = historyToolCalls([

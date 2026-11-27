@@ -1,7 +1,5 @@
 import { createServer, type ServerResponse } from "node:http"
 
-const LOOPBACK_HOST = "127.0.0.1"
-
 export interface LoopbackReply {
   readonly status: number
   readonly type: "html" | "text"
@@ -10,12 +8,7 @@ export interface LoopbackReply {
 
 export const LOOPBACK_PORT = { ephemeral: "ephemeral" } as const
 
-const LOOPBACK_METHOD = { GET: "GET" } as const
-
-type LoopbackMethod = (typeof LOOPBACK_METHOD)[keyof typeof LOOPBACK_METHOD]
-
-export const isLoopbackMethod = (method: string | undefined): method is LoopbackMethod =>
-  method === LOOPBACK_METHOD.GET
+export const isLoopbackMethod = (method: string | undefined): method is "GET" => method === "GET"
 
 export interface LoopbackRequest {
   readonly method: string | undefined
@@ -27,8 +20,6 @@ export interface LoopbackListener {
   readonly close: () => Promise<void>
 }
 
-const NOT_FOUND: LoopbackReply = { status: 404, type: "text", body: "Not found" }
-
 const CONTENT_TYPES: Record<LoopbackReply["type"], string> = {
   html: "text/html; charset=utf-8",
   text: "text/plain; charset=utf-8"
@@ -39,7 +30,7 @@ const write = (response: ServerResponse, reply: LoopbackReply): void => {
 }
 
 export const loopbackRedirectUri = (port: number, path: string): string =>
-  `http://${LOOPBACK_HOST}:${port}${path}`
+  `http://127.0.0.1:${port}${path}`
 
 export const listenLoopback = async ({
   port,
@@ -52,11 +43,12 @@ export const listenLoopback = async ({
   readonly respond: (request: LoopbackRequest) => LoopbackReply | Promise<LoopbackReply>
   readonly onError?: (cause: Error) => void
 }): Promise<LoopbackListener> => {
-  const base = loopbackRedirectUri(port === LOOPBACK_PORT.ephemeral ? 0 : port, path)
+  const numericPort = port === LOOPBACK_PORT.ephemeral ? 0 : port
+  const base = loopbackRedirectUri(numericPort, path)
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", base)
     if (url.pathname !== path) {
-      write(response, NOT_FOUND)
+      write(response, { status: 404, type: "text", body: "Not found" })
       return
     }
     void (async () => {
@@ -66,7 +58,7 @@ export const listenLoopback = async ({
   if (onError !== undefined) server.on("error", onError)
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject)
-    server.listen(port === LOOPBACK_PORT.ephemeral ? 0 : port, LOOPBACK_HOST, () => {
+    server.listen(numericPort, "127.0.0.1", () => {
       server.off("error", reject)
       resolve()
     })

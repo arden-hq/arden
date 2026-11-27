@@ -1,6 +1,13 @@
-import { bytes, similarity, vector } from "./embedding-vectors.js"
-import { WIKI_INDEX_ROLE } from "../persistence/memory/embedding-store.js"
 import type { EmbeddingIndexStatus } from "@arden-hq/protocol/embeddings"
+import {
+  WIKI_INDEX_ROLE,
+  WikiEmbeddingStore,
+  type WikiEmbeddingPageWrite
+} from "../persistence/memory/embedding-store.js"
+import { EmbeddingSettingsStore } from "../persistence/settings/store.js"
+import { ServerLifecycle } from "../runtime/lifecycle.js"
+import { Wiki } from "../wiki/service.js"
+import { activeRunPages, type Snapshot } from "../wiki/snapshot.js"
 import {
   Clock,
   Context,
@@ -13,15 +20,6 @@ import {
   Schema,
   Semaphore
 } from "effect"
-
-import {
-  WikiEmbeddingStore,
-  type WikiEmbeddingPageWrite
-} from "../persistence/memory/embedding-store.js"
-import { EmbeddingSettingsStore } from "../persistence/settings/store.js"
-import { ServerLifecycle } from "../runtime/lifecycle.js"
-import { Wiki } from "../wiki/service.js"
-import { type Snapshot } from "../wiki/snapshot.js"
 import {
   applyControl,
   CONTROL_REJECTION,
@@ -34,11 +32,10 @@ import {
   planIndex,
   searchSource,
   type EmbeddingControl,
+  type IndexPlan,
   type RunSample
 } from "./index-plan.js"
-import type { EmbeddingModel } from "./model.js"
-import { EmbeddingModels } from "./models.js"
-import { indexedPages, modelsInUse, pageVersions } from "./wiki-index-plan.js"
+import { EmbeddingModels, type EmbeddingModel, type EmbeddingModelEntry } from "./models.js"
 
 const MIN_QUERY_LENGTH = 12
 const SEARCH_LIMIT = 8
@@ -86,14 +83,33 @@ const indexError = (
   cause: unknown
 ) => new WikiEmbeddingIndexError({ operation, message, cause })
 
-const rankSemanticMatches = (
-  matches: ReadonlyArray<SemanticMemoryMatch>,
-  excludedPageIds: ReadonlySet<string> = new Set()
-): ReadonlyArray<SemanticMemoryMatch> =>
-  matches
-    .filter((match) => !excludedPageIds.has(match.pageId))
-    .sort((left, right) => right.score - left.score || left.pageId.localeCompare(right.pageId))
-    .slice(0, SEARCH_LIMIT)
+const indexedPages = (snapshot: Snapshot) =>
+  activeRunPages(snapshot.pages).filter((record) => record.page.body.trim() !== "")
+
+const pageVersions = (snapshot: Snapshot): ReadonlyMap<string, string> =>
+  new Map(indexedPages(snapshot).map((r) => [r.page.pageId, r.resource.versionId] as const))
+
+const modelsInUse = (
+  plan: IndexPlan,
+  catalog: ReadonlyArray<EmbeddingModelEntry>
+): ReadonlySet<string> => {
+  if (plan.kind === INDEX_PLAN.off || plan.kind === INDEX_PLAN.unavailable) return new Set()
+  if (plan.kind === INDEX_PLAN.steady) return new Set([plan.target.modelId])
+  const serving = plan.serving
+  const usable =
+    serving !== undefined &&
+    catalog.some((e) => e.modelId === serving.modelId && e.indexVersion === serving.indexVersion)
+  return new Set(usable ? [plan.target.modelId, serving.modelId] : [plan.target.modelId])
+}
+
+const similarity = (left: Float32Array, right: Float32Array): number => {
+  let score = 0
+  for (const [index, value] of left.entries()) {
+    const other = right[index]
+    if (other !== undefined) score += value * other
+  }
+  return score
+}
 
 const make = Effect.fn("WikiEmbeddingIndex.make")(function* () {
   const models = yield* EmbeddingModels
@@ -173,13 +189,14 @@ const make = Effect.fn("WikiEmbeddingIndex.make")(function* () {
           )
         for (const [index, chunk] of batch.entries()) {
           const embedding = embeddings[index]
-          if (embedding === undefined) {
+          if (embedding === undefined)
             return yield* indexError("index", "The embedding model skipped a Wiki chunk", undefined)
-          }
           writes.push({
             chunkIndex: offset + index,
             chunkText: chunk.excerpt,
-            embedding: bytes(embedding)
+            embedding: Uint8Array.from(
+              new Uint8Array(embedding.buffer, embedding.byteOffset, embedding.byteLength)
+            )
           })
         }
       }
@@ -278,9 +295,8 @@ const make = Effect.fn("WikiEmbeddingIndex.make")(function* () {
         }
         const target = plan.target
         if (!indexes.some((index) => index.indexVersion === target.indexVersion)) {
-          const startedAt = DateTime.formatIso(yield* DateTime.now)
           yield* store
-            .openBuilding({ ...target, startedAt })
+            .openBuilding({ ...target, startedAt: DateTime.formatIso(yield* DateTime.now) })
             .pipe(
               Effect.mapError((cause) => indexError("index", "Could not start a Wiki index", cause))
             )
@@ -407,8 +423,10 @@ const make = Effect.fn("WikiEmbeddingIndex.make")(function* () {
             )
           )
         yield* Ref.update(controls, (generation) => generation + 1)
-        if (request.kind !== EMBEDDING_CONTROL.pause) yield* Ref.set(lastError, undefined)
-        if (request.kind !== EMBEDDING_CONTROL.pause) yield* Ref.set(sample, undefined)
+        if (request.kind !== EMBEDDING_CONTROL.pause) {
+          yield* Ref.set(lastError, undefined)
+          yield* Ref.set(sample, undefined)
+        }
       })
     )
     const snapshot = yield* wiki
@@ -436,13 +454,12 @@ const make = Effect.fn("WikiEmbeddingIndex.make")(function* () {
         Effect.mapError((cause) => indexError("search", "Could not embed the Memory query", cause))
       )
     ).pipe(Effect.map((embedded) => embedded[0]))
-    if (queryVector === undefined) {
+    if (queryVector === undefined)
       return yield* indexError(
         "search",
         "The embedding model returned no vector for the Memory query",
         undefined
       )
-    }
     const chunks = yield* store
       .list(source.indexVersion)
       .pipe(
@@ -452,13 +469,17 @@ const make = Effect.fn("WikiEmbeddingIndex.make")(function* () {
     const best = new Map<string, SemanticMemoryMatch>()
     for (const chunk of chunks) {
       if (versions.get(chunk.pageId) !== chunk.pageVersion) continue
-      const score = similarity(queryVector, vector(chunk))
+      const copied = Uint8Array.from(chunk.embedding)
+      const vec = new Float32Array(copied.buffer, copied.byteOffset, copied.byteLength / 4)
+      const score = similarity(queryVector, vec)
       const previous = best.get(chunk.pageId)
-      if (Number.isFinite(score) && (previous === undefined || score > previous.score)) {
+      if (Number.isFinite(score) && (previous === undefined || score > previous.score))
         best.set(chunk.pageId, { pageId: chunk.pageId, chunkText: chunk.chunkText, score })
-      }
     }
-    return rankSemanticMatches([...best.values()], excludedPageIds)
+    return [...best.values()]
+      .filter((match) => !excludedPageIds.has(match.pageId))
+      .sort((left, right) => right.score - left.score || left.pageId.localeCompare(right.pageId))
+      .slice(0, SEARCH_LIMIT)
   })
 
   yield* lifecycle.background(

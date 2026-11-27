@@ -1,10 +1,9 @@
-import { type StoredRunQuestion } from "../persistence/runs/stored-question.js"
 import {
   APPROVAL_CARD,
-  COMMAND_BODY_LABEL,
-  PRESENTATION_BODY,
   APPROVAL_DIFF,
   APPROVAL_PREVIEW,
+  COMMAND_BODY_LABEL,
+  PRESENTATION_BODY,
   previewLine,
   type ApprovalPresentation
 } from "@arden-hq/protocol/chat"
@@ -19,11 +18,11 @@ import {
   APPROVAL_TEXT,
   isConnectionApproval,
   RUN_QUESTION_STATUS,
-  type RunApproval,
-  type RunApprovalText
+  type RunApproval
 } from "@arden-hq/protocol/runs"
 import { grantedOnlyInTheApp, type ToolDisplay } from "@arden-hq/protocol/tools"
 import { namedTool } from "@arden-hq/protocol/views"
+import { type StoredRunQuestion } from "../persistence/runs/stored-question.js"
 
 export interface AskPlace {
   readonly name: string | undefined
@@ -40,6 +39,18 @@ export const filingOf = (spaceId: string | null | undefined): MobileFiling =>
 const detailOf = (text: string | null | undefined): MobileDetail =>
   text === undefined || text === null ? { kind: "plain" } : { kind: "detailed", text }
 
+const oneLine = (text: string | null | undefined): string | undefined =>
+  previewLine(text ?? null) ?? undefined
+
+const presentationOf = (approval: RunApproval): ApprovalPresentation | undefined =>
+  approval.card.kind === APPROVAL_CARD.presented ? approval.card.presentation : undefined
+
+const previewOf = (approval: RunApproval): string | undefined =>
+  approval.preview.kind === APPROVAL_PREVIEW.preview ? approval.preview.text : undefined
+
+const descriptionOf = (approval: RunApproval): string | undefined =>
+  approval.description.kind === APPROVAL_TEXT.text ? approval.description.text : undefined
+
 export function mobileAsks({
   questions,
   approvals,
@@ -53,8 +64,6 @@ export function mobileAsks({
   readonly spaceNames: ReadonlyMap<string, string>
   readonly displayOf: (toolName: string) => ToolDisplay | undefined
 }): MobileAsk[] {
-  const answeredOnThePhone = (approval: RunApproval): boolean =>
-    !isConnectionApproval(approval) && !grantedOnlyInTheApp(displayOf(approval.tool_name))
   const where = (sessionId: string) => {
     const place = places.get(sessionId)
     const spaceId = place?.spaceId
@@ -66,11 +75,11 @@ export function mobileAsks({
     }
   }
   const open = questions.filter(
-    (question) =>
-      question.status === RUN_QUESTION_STATUS.open &&
-      places.get(question.destination_session_id)?.onboarding !== true
+    (q) =>
+      q.status === RUN_QUESTION_STATUS.open &&
+      places.get(q.destination_session_id)?.onboarding !== true
   )
-  const question = (asked: StoredRunQuestion): MobileAsk => ({
+  const toQuestion = (asked: StoredRunQuestion): MobileAsk => ({
     kind: "question",
     question_id: asked.question_id,
     run_id: asked.run_id,
@@ -79,17 +88,17 @@ export function mobileAsks({
     prompt: asked.content.prompt,
     detail: detailOf(asked.content.detail),
     multiple: asked.content.multiple === true,
-    options: asked.content.choices.map((choice) => ({
-      id: choice.id,
-      label: choice.label,
-      detail: detailOf(choice.detail)
+    options: asked.content.choices.map((c) => ({
+      id: c.id,
+      label: c.label,
+      detail: detailOf(c.detail)
     }))
   })
   return [
-    ...open.filter((asked) => asked.context.task !== null).map(question),
-    ...open.filter((asked) => asked.context.task === null).map(question),
+    ...open.filter((q) => q.context.task !== null).map(toQuestion),
+    ...open.filter((q) => q.context.task === null).map(toQuestion),
     ...approvals
-      .filter(answeredOnThePhone)
+      .filter((a) => !isConnectionApproval(a) && !grantedOnlyInTheApp(displayOf(a.tool_name)))
       .sort((a, b) => a.at.localeCompare(b.at))
       .map((approval): MobileAsk => ({
         kind: "approval",
@@ -103,48 +112,36 @@ export function mobileAsks({
   ]
 }
 
-const textOf = (text: RunApprovalText): string | undefined =>
-  text.kind === APPROVAL_TEXT.text ? text.text : undefined
-
-const previewOf = (approval: RunApproval): string | undefined =>
-  approval.preview.kind === APPROVAL_PREVIEW.preview ? approval.preview.text : undefined
-
-const presentationOf = (approval: RunApproval): ApprovalPresentation | undefined =>
-  approval.card.kind === APPROVAL_CARD.presented ? approval.card.presentation : undefined
-
-function approvalTitle(approval: RunApproval): string {
-  return (
-    oneLine(presentationOf(approval)?.title) ??
-    oneLine(textOf(approval.description)) ??
-    oneLine(previewOf(approval)) ??
-    namedTool({ name: approval.tool_name, displayName: null })
-  )
-}
+const approvalTitle = (approval: RunApproval): string =>
+  oneLine(presentationOf(approval)?.title) ??
+  oneLine(descriptionOf(approval)) ??
+  oneLine(previewOf(approval)) ??
+  namedTool({ name: approval.tool_name, displayName: null })
 
 function approvalChange(approval: RunApproval): MobileChange {
   const files =
     approval.diff.kind === APPROVAL_DIFF.diff ? parseUnifiedDiff(approval.diff.patch) : []
   if (files.length > 0) return { kind: "diff", files }
-  const body = presentationOf(approval)?.body
-  if (body?.kind === PRESENTATION_BODY.body && body.label === COMMAND_BODY_LABEL)
-    return { kind: "command", command: body.text }
-  const fields = (presentationOf(approval)?.fields ?? [])
-    .filter((field) => field.value.trim().length > 0)
+  const presentation = presentationOf(approval)
+  if (
+    presentation?.body.kind === PRESENTATION_BODY.body &&
+    presentation.body.label === COMMAND_BODY_LABEL
+  )
+    return { kind: "command", command: presentation.body.text }
+  const fields = (presentation?.fields ?? [])
+    .filter((f) => f.value.trim().length > 0)
     .slice(0, 2)
-    .map((field) => `${field.label}: ${field.value}`)
+    .map((f) => `${f.label}: ${f.value}`)
     .join(" · ")
   return {
     kind: "summary",
     text:
       oneLine(previewOf(approval)) ??
-      oneLine(textOf(approval.description)) ??
+      oneLine(descriptionOf(approval)) ??
       oneLine(fields) ??
       approvalTitle(approval)
   }
 }
-
-const oneLine = (text: string | null | undefined): string | undefined =>
-  previewLine(text ?? null) ?? undefined
 
 type DiffFile = Extract<MobileChange, { readonly kind: "diff" }>["files"][number]
 
@@ -155,36 +152,24 @@ function parseUnifiedDiff(patch: string): DiffFile[] {
   let inHunk = false
   for (const line of patch.split(/\r?\n/)) {
     if (line.startsWith("Index: ")) {
-      label = line.slice("Index: ".length).trim()
+      label = line.slice(7).trim()
       inHunk = false
-      continue
-    }
-    if (!inHunk && line.startsWith("--- ")) continue
-    if (!inHunk && line.startsWith("+++ ")) {
-      const named = stripDiffPrefix(line.slice(4).split("\t")[0]?.trim() ?? "")
-      label = named === "" || named === DEV_NULL ? label : named
-      continue
-    }
-    if (line.startsWith("@@")) {
+    } else if (!inHunk && line.startsWith("+++ ")) {
+      const named = (line.slice(4).split("\t")[0]?.trim() ?? "").replace(/^[ab]\//, "")
+      label = named === "" || named === "/dev/null" ? label : named
+    } else if (line.startsWith("@@")) {
       inHunk = true
       if (current === undefined || current.file !== (label ?? "")) {
         current = { file: label ?? "", lines: [] }
         files.push(current)
       }
-      continue
-    }
-    if (line.startsWith("diff --git ") || line.startsWith("===")) {
+    } else if (line.startsWith("diff --git ") || line.startsWith("===")) {
       inHunk = false
-      continue
+    } else if (inHunk && current !== undefined) {
+      if (line.startsWith("+")) current.lines.push({ kind: "added", text: line.slice(1) })
+      else if (line.startsWith("-")) current.lines.push({ kind: "removed", text: line.slice(1) })
+      else if (line.startsWith(" ")) current.lines.push({ kind: "context", text: line.slice(1) })
     }
-    if (!inHunk || current === undefined) continue
-    if (line.startsWith("+")) current.lines.push({ kind: "added", text: line.slice(1) })
-    else if (line.startsWith("-")) current.lines.push({ kind: "removed", text: line.slice(1) })
-    else if (line.startsWith(" ")) current.lines.push({ kind: "context", text: line.slice(1) })
   }
   return files.filter((file) => file.lines.length > 0)
 }
-
-const DEV_NULL = "/dev/null"
-
-const stripDiffPrefix = (path: string): string => path.replace(/^[ab]\//, "")

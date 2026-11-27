@@ -1,10 +1,9 @@
 import { SPACE_TASK_EVENT_TYPE } from "@arden-hq/protocol/spaces/work"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { PAGE_KIND, RECORD_PRODUCER } from "../../wiki/collections.js"
-import { CONTENT_BLOCK_TYPE } from "@arden-hq/loop"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { localDayOf, machineTimeZone } from "@arden-hq/std/time"
-import { DateTime, Effect, Predicate } from "effect"
+import { DateTime, Effect } from "effect"
 import type { SessionStore } from "../../persistence/sessions/store.js"
 import type { TranscriptQueries } from "../../persistence/transcript/queries.js"
 import type {
@@ -15,16 +14,21 @@ import type {
 import { ownerText } from "../../persistence/transcript/owner-words.js"
 import { DAILY_SUMMARY_AUTOMATION_ID } from "../../persistence/automations/model.js"
 import type { HandlerItemDataOf } from "../../persistence/automations/handler-item.js"
+import { extractContentText } from "../../lib/text.js"
 import { PROMPTS } from "../../prompts/catalog.js"
 import { markdownValue } from "../../prompts/format.js"
 import type { Wiki } from "../../wiki/service.js"
 import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "../../wiki/authority.js"
 import { automationOrigin } from "../../wiki/origin.js"
 import { pageKind, producingAutomation, recordFolders } from "../../wiki/collections.js"
-import { runItemLoop, type ItemLoopServices } from "../item-loop.js"
-import type { AutomationRunner } from "../runner.js"
 import type { ReaderPosition } from "../../persistence/reader-position.js"
-import { handlerItemText, type SystemAutomationHandler } from "../system-handler.js"
+import {
+  handlerItemText,
+  runItemLoop,
+  type AutomationRunner,
+  type ItemLoopServices,
+  type SystemAutomationHandler
+} from "../runner.js"
 import { chatHref } from "../../sessions/chat-href.js"
 
 const DAILY_DIRECTORY = "daily"
@@ -186,11 +190,9 @@ const itemExcerpts = (items: ReadonlyArray<DayItem>): Excerpts =>
     ITEM_SHARE
   )
 
-const DAY_PREPARATION = { settled: "settled", write: "write" } as const
-
 type DayPreparation =
-  | { readonly kind: typeof DAY_PREPARATION.settled; readonly note?: string }
-  | { readonly kind: typeof DAY_PREPARATION.write; readonly markdown: string }
+  | { readonly kind: "settled"; readonly note?: string }
+  | { readonly kind: "write"; readonly markdown: string }
 
 const makeDailySummaryRunner = (
   services: ItemLoopServices & {
@@ -242,7 +244,10 @@ const makeDailySummaryRunner = (
             const text =
               record.envelope.question_answer !== undefined
                 ? ownerText(record.envelope)
-                : contentText(record.envelope.content)
+                : extractContentText(record.envelope.content, {
+                    separator: "\n",
+                    textBlocksOnly: true
+                  })
             if (text.trim().length === 0) continue
             found.push({
               messageId: record.messageId,
@@ -289,8 +294,8 @@ const makeDailySummaryRunner = (
     if (existing !== undefined)
       return existing.page.lifecycle === WIKI_PAGE_LIFECYCLE.active &&
         producingAutomation(folders, existing.resource.path) === DAILY_SUMMARY_AUTOMATION_ID
-        ? { kind: DAY_PREPARATION.settled }
-        : { kind: DAY_PREPARATION.settled, note: `${path} is kept by another writer` }
+        ? { kind: "settled" }
+        : { kind: "settled", note: `${path} is kept by another writer` }
     const startMs = DateTime.toEpochMillis(start)
     const endMs = DateTime.toEpochMillis(end)
     const reports = snapshot.pages.filter((page) => {
@@ -324,7 +329,7 @@ const makeDailySummaryRunner = (
     }))
     const messages = chats.reduce((count, chat) => count + chat.length, 0)
     if (messages + reportCandidates.length + tasks.length + items.length === 0)
-      return { kind: DAY_PREPARATION.settled }
+      return { kind: "settled" }
     const used = (lines: ReadonlyArray<{ readonly text: string }>) =>
       lines.reduce((chars, line) => chars + line.text.length, 0)
     const chosen = pickChatExcerpts(chats, {
@@ -394,7 +399,7 @@ const makeDailySummaryRunner = (
       "Reports changed again after this day and unavailable records are not covered. This is not proof of all activity. Report edit dates do not establish event dates."
     ].join(" ")
     return {
-      kind: DAY_PREPARATION.write,
+      kind: "write",
       markdown: `Destination: ${path}\nObservation period for wiki_publish_report: ${JSON.stringify({ start: DateTime.formatIso(start), end: DateTime.formatIso(end) })} (end exclusive), ${timezone}\nSource refs:\n${markdownValue(sources)}\n${coverage}\n\n${evidence.join("\n\n")}`
     }
   })
@@ -412,7 +417,7 @@ const makeDailySummaryRunner = (
         const date = nextDay(settled)
         if (date >= today) return "idle" as const
         const prepared = yield* prepareDay(date)
-        if (prepared.kind === DAY_PREPARATION.settled) {
+        if (prepared.kind === "settled") {
           if (prepared.note !== undefined) notes.push(prepared.note)
           yield* services.position.advance({ expected: settled, next: date })
           return "advance" as const
@@ -433,19 +438,6 @@ const makeDailySummaryRunner = (
     })(job)
   }
 }
-
-const contentText = (content: unknown): string =>
-  typeof content === "string"
-    ? content
-    : (Array.isArray(content) ? content : [])
-        .flatMap((part) =>
-          Predicate.isObject(part) &&
-          part.type === CONTENT_BLOCK_TYPE.text &&
-          typeof part.text === "string"
-            ? [part.text]
-            : []
-        )
-        .join("\n")
 
 export const dailySummaryHandler: SystemAutomationHandler<"daily_summary"> = {
   spec: {

@@ -1,5 +1,5 @@
-import { sleep } from "@arden-hq/std/sleep"
-import { AWAKE_STATE } from "@arden-hq/relay-protocol"
+import { SSE_FRAME_ID, decodeSseFrameStream } from "@arden-hq/protocol"
+import { LOCAL_CAPABILITY_HEADER } from "@arden-hq/protocol/daemon"
 import {
   RELAY_CONNECTION,
   RELAY_PAIR_REQUEST,
@@ -9,7 +9,22 @@ import {
   type RelaySettingsPatch,
   type RelayStatus
 } from "@arden-hq/protocol/relay"
-import { Clock, Context, DateTime, Effect, Layer, Queue, Schedule, Schema, Stream } from "effect"
+import { AWAKE_STATE } from "@arden-hq/relay-protocol"
+import { errorMessage } from "@arden-hq/std/errors"
+import { sleep } from "@arden-hq/std/sleep"
+import {
+  Clock,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Queue,
+  Schedule,
+  Schema,
+  Stream
+} from "effect"
 import { HttpServer } from "effect/unstable/http"
 import { hostname } from "node:os"
 import type { PowerHost } from "../config/options.js"
@@ -18,14 +33,62 @@ import type { LocalAccess } from "../http/middleware/local-only.js"
 import { STORE_REASON } from "../persistence/errors.js"
 import { effectiveRelayUrl, RelayStore, type RelayStoreError } from "../persistence/relay/store.js"
 import { LIFECYCLE_DELIVERY, SessionLifecycleEvents } from "../persistence/sessions/events.js"
-import { CONNECTOR_STATE, RelayConnector } from "./connector.js"
-import { PUSH_RETRY, deliverPushes, pushPayload, runPushes, type PushRoute } from "./push.js"
-import { loadMacIdentity, type MacIdentity } from "./identity.js"
-import { relayLoopback } from "./loopback.js"
-import type { CommandLog, DeviceRegistry, RelayLog, RelayLogLevel } from "./ports.js"
-import { errorMessage } from "@arden-hq/std/errors"
 import { currentMillis, iso } from "../runtime/clock.js"
 import { ServerLifecycle } from "../runtime/lifecycle.js"
+import { RelayConnector } from "./connector.js"
+import {
+  loadMacIdentity,
+  type CommandLog,
+  type DeviceRegistry,
+  type Loopback,
+  type MacIdentity,
+  type RelayLog
+} from "./ports.js"
+import { PUSH_RETRY, deliverPushes, pushPayload, runPushes, type PushRoute } from "./push.js"
+
+const decodeLoopbackBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+
+export const relayLoopback = (
+  address: HttpServer.Address,
+  access: LocalAccess | undefined
+): Loopback => {
+  const base = Predicate.isTagged(address, "TcpAddress")
+    ? `http://127.0.0.1:${address.port}`
+    : "http://127.0.0.1"
+  const auth: Record<string, string> =
+    access === undefined ? {} : { [LOCAL_CAPABILITY_HEADER]: access.phoneCapability }
+  return {
+    request: async ({ method, path, body, signal }) => {
+      const response = await fetch(`${base}${path}`, {
+        method,
+        headers: body === undefined ? auth : { ...auth, "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(signal === undefined ? {} : { signal })
+      })
+      const text = await response.text()
+      return {
+        status: response.status,
+        body: text === "" ? null : Option.getOrElse(decodeLoopbackBody(text), () => null)
+      }
+    },
+    events: async function* ({ path, lastEventId, signal }) {
+      const response = await fetch(`${base}${path}`, {
+        headers: {
+          ...auth,
+          accept: "text/event-stream",
+          ...(lastEventId.kind === SSE_FRAME_ID.identified
+            ? { "last-event-id": lastEventId.id }
+            : {})
+        },
+        signal
+      })
+      if (!response.ok || response.body === null)
+        throw new Error(`The event stream answered ${response.status}`)
+      for await (const frame of decodeSseFrameStream(response.body))
+        yield { id: frame.id, data: frame.data }
+    }
+  }
+}
 
 export class RelayServiceError extends Schema.TaggedError<RelayServiceError>()(
   "RelayServiceError",
@@ -53,8 +116,6 @@ export class RelayService extends Context.Service<
   }
 >()("@arden-hq/server/relay/RelayService") {}
 
-const TICK = "15 seconds"
-
 const PUSH_WAKES: ReadonlySet<string> = new Set([
   "approval_waiting",
   "question_changed",
@@ -63,14 +124,6 @@ const PUSH_WAKES: ReadonlySet<string> = new Set([
   "automation_finished",
   "record_told"
 ])
-const RELAY_LOG: Record<RelayLogLevel, (message: string) => Effect.Effect<void>> = {
-  info: Effect.logInfo,
-  warning: Effect.logWarning
-}
-
-const COMMAND_RETENTION_DAYS = 7
-const PAIRING_WINDOW_MS = 10 * 60_000
-const CONNECT_WAIT_MS = 5_000
 
 export interface RelayLayerOptions {
   readonly vault: CredentialVault | undefined
@@ -92,7 +145,11 @@ export const relayLayer = (
       const loopback = relayLoopback(server.address, options.localAccess)
       const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect)
       const log: RelayLog = (level, message, fields = {}) => {
-        Effect.runFork(RELAY_LOG[level](message).pipe(Effect.annotateLogs(fields)))
+        Effect.runFork(
+          (level === "info" ? Effect.logInfo : Effect.logWarning)(message).pipe(
+            Effect.annotateLogs(fields)
+          )
+        )
       }
       const devices: DeviceRegistry = {
         list: () => run(store.devices()),
@@ -114,54 +171,54 @@ export const relayLayer = (
       let lane: Promise<void> = Promise.resolve()
 
       const reconcile = (): Promise<void> => {
-        lane = lane.then(async () => {
-          const settings = await run(store.settings())
-          const paired = await run(store.devices())
-          const wanted =
-            options.vault !== undefined &&
-            settings.enabled &&
-            (paired.length > 0 || pairingUntil > currentMillis())
-          if (wanted && connector?.url === effectiveRelayUrl(settings.relayUrl)) return
-          connector?.instance.stop()
-          connector = undefined
-          if (!wanted) return
-          const instance = new RelayConnector({
-            identity: await (identity ??= loadMacIdentity(options.vault)),
-            relayUrl: effectiveRelayUrl(settings.relayUrl),
-            phoneRelayUrl: phoneRelayUrl ?? effectiveRelayUrl(settings.relayUrl),
-            macName:
-              hostname()
-                .replace(/\.local$/, "")
-                .slice(0, 64) || "Mac",
-            devices,
-            commands,
-            loopback,
-            log,
-            onDeviceLeft: () => {
-              void reconcile()
-                .then(() => run(holdAwake()))
-                .catch((cause: unknown) =>
-                  log("warning", "Relay could not settle after a phone left", {
-                    cause: errorMessage(cause)
-                  })
+        lane = lane
+          .then(async () => {
+            const settings = await run(store.settings())
+            const paired = await run(store.devices())
+            const url = effectiveRelayUrl(settings.relayUrl)
+            const wanted =
+              options.vault !== undefined &&
+              settings.enabled &&
+              (paired.length > 0 || pairingUntil > currentMillis())
+            if (wanted && connector?.url === url) return
+            connector?.instance.stop()
+            connector = undefined
+            if (!wanted) return
+            const instance = new RelayConnector({
+              identity: await (identity ??= loadMacIdentity(options.vault)),
+              relayUrl: url,
+              phoneRelayUrl: phoneRelayUrl ?? url,
+              macName:
+                hostname()
+                  .replace(/\.local$/, "")
+                  .slice(0, 64) || "Mac",
+              devices,
+              commands,
+              loopback,
+              log,
+              onDeviceLeft: () => {
+                void reconcile()
+                  .then(() => run(holdAwake()))
+                  .catch((cause: unknown) =>
+                    log("warning", "Relay could not settle after a phone left", {
+                      cause: errorMessage(cause)
+                    })
+                  )
+              },
+              setKeepAwake: (on) =>
+                run(
+                  store
+                    .updateSettings({ keepAwake: on })
+                    .pipe(Effect.andThen(holdAwake()), Effect.asVoid)
                 )
-            },
-            setKeepAwake: (on) =>
-              run(
-                store
-                  .updateSettings({ keepAwake: on })
-                  .pipe(Effect.andThen(holdAwake()), Effect.asVoid)
-              )
+            })
+            connector = { url, instance }
+            await instance.start()
           })
-          connector = { url: effectiveRelayUrl(settings.relayUrl), instance }
-          await instance.start()
-        })
-        lane = lane.catch((cause: unknown) => {
-          identity = undefined
-          log("warning", "Relay could not start", {
-            cause: errorMessage(cause)
+          .catch((cause: unknown) => {
+            identity = undefined
+            log("warning", "Relay could not start", { cause: errorMessage(cause) })
           })
-        })
         return lane
       }
 
@@ -180,18 +237,15 @@ export const relayLayer = (
         yield* Effect.promise(reconcile)
         yield* wake
         yield* holdAwake()
-        const now = yield* DateTime.now
-        const retained = DateTime.formatIso(
-          DateTime.subtract(now, { days: COMMAND_RETENTION_DAYS })
-        )
+        const retained = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 7 }))
         yield* store.pruneCommands(retained)
         yield* store.pruneNotified(retained)
       }).pipe(Effect.catchCause((cause) => Effect.logWarning("Relay upkeep failed", { cause })))
-      yield* lifecycle.background(Effect.repeat(tick, Schedule.spaced(TICK)))
+      yield* lifecycle.background(Effect.repeat(tick, Schedule.spaced("15 seconds")))
 
       const pushRoute = Effect.fn("RelayService.pushRoute")(function* () {
         const live = connector?.instance
-        const targets = live?.state === CONNECTOR_STATE.connected ? live.pushTargets() : []
+        const targets = live?.state === RELAY_CONNECTION.connected ? live.pushTargets() : []
         const ready = identity
         if (live === undefined || targets.length === 0 || ready === undefined) return undefined
         const mac = yield* Effect.promise(() => ready)
@@ -203,21 +257,18 @@ export const relayLayer = (
             const sealed = pushPayload({ identity: mac, device, notice })
             return live.push({
               device,
-              collapseId: urlSafeCollapseId(notice.collapseId),
+              collapseId: notice.collapseId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64),
               category: sealed.category,
               payload: sealed.payload
             })
           }
         } satisfies PushRoute
       })
+
       const reconcilePushes = Effect.gen(function* () {
         yield* deliverPushes(
           {
-            state: {
-              loopback,
-              notices: store.notices,
-              notified: store.notified
-            },
+            state: { loopback, notices: store.notices, notified: store.notified },
             seeded: store.pushesSeeded,
             seed: store.seedNotified,
             claim: store.claimNotified,
@@ -229,6 +280,7 @@ export const relayLayer = (
         )
       }).pipe(Effect.tapError((cause) => Effect.logWarning("Relay push failed", { cause })))
       yield* lifecycle.background(runPushes({ wakes, reconcile: reconcilePushes }))
+
       const watchJournal = Effect.scoped(
         Effect.gen(function* () {
           const opened = yield* sessionEvents.open()
@@ -259,11 +311,11 @@ export const relayLayer = (
         const settings = yield* store.settings()
         const paired = yield* store.devices()
         const live = connector?.instance
-        const connection = connectionOf({
-          secure: options.vault !== undefined,
-          enabled: settings.enabled,
-          live: live?.state
-        })
+        const connection: RelayStatus["connection"] = (() => {
+          if (options.vault === undefined) return RELAY_CONNECTION.unavailable
+          if (!settings.enabled) return RELAY_CONNECTION.off
+          return live?.state ?? RELAY_CONNECTION.idle
+        })()
         const request = live?.pairRequest
         return {
           connection,
@@ -297,18 +349,15 @@ export const relayLayer = (
           return yield* unavailable("No secure storage for relay keys")
         const settings = yield* store.settings()
         if (!settings.enabled) return yield* unavailable("The relay is off")
-        pairingUntil = currentMillis() + PAIRING_WINDOW_MS
+        pairingUntil = currentMillis() + 10 * 60_000
         yield* Effect.promise(reconcile)
-        const instance = yield* Effect.promise(() => connected(() => connector?.instance))
+        const instance = yield* Effect.promise(() => waitConnected(() => connector?.instance))
         if (instance === undefined) return yield* unavailable("The relay is not connected")
         const offer = yield* Effect.tryPromise({
           try: () => instance.offer(),
           catch: (cause) => unavailable(errorMessage(cause, "Pairing failed"))
         })
-        return {
-          link: offer.link,
-          expires_at: iso(offer.expires)
-        } satisfies RelayPairOffer
+        return { link: offer.link, expires_at: iso(offer.expires) } satisfies RelayPairOffer
       })
 
       const decide = Effect.fn("RelayService.decide")(function* (input: {
@@ -378,28 +427,13 @@ const storeChange = (patch: RelaySettingsPatch) => {
   }
 }
 
-const connectionOf = (input: {
-  readonly secure: boolean
-  readonly enabled: boolean
-  readonly live: RelayStatus["connection"] | undefined
-}): RelayStatus["connection"] => {
-  if (!input.secure) return RELAY_CONNECTION.unavailable
-  if (!input.enabled) return RELAY_CONNECTION.off
-  return input.live ?? RELAY_CONNECTION.idle
-}
-
-const APNS_COLLAPSE_ID_MAX_LENGTH = 64
-
-const urlSafeCollapseId = (id: string): string =>
-  id.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, APNS_COLLAPSE_ID_MAX_LENGTH)
-
-const connected = async (
+const waitConnected = async (
   current: () => RelayConnector | undefined
 ): Promise<RelayConnector | undefined> => {
-  const deadline = currentMillis() + CONNECT_WAIT_MS
+  const deadline = currentMillis() + 5_000
   for (;;) {
     const instance = current()
-    if (instance?.state === CONNECTOR_STATE.connected) return instance
+    if (instance?.state === RELAY_CONNECTION.connected) return instance
     if (currentMillis() > deadline) return undefined
     await sleep(50)
   }

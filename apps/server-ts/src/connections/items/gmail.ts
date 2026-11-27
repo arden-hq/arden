@@ -1,9 +1,9 @@
-import { clipLine } from "@arden-hq/std/text"
 import {
   GOOGLE_AUTHORIZATION_STATUS,
   GOOGLE_SERVICE_ID,
   type GoogleAccount
 } from "@arden-hq/protocol/google"
+import { clipLine } from "@arden-hq/std/text"
 import { DateTime, Effect, Option, Schema } from "effect"
 import type { EffectTarget } from "../../execution/tool-effect.js"
 import { GOOGLE_DIAGNOSTIC, GoogleConnectionError } from "../../google/errors.js"
@@ -12,14 +12,41 @@ import type {
   ConnectionItemStore,
   FetchedConnectionItem
 } from "../../persistence/connections/store.js"
-import { redactText } from "./filter.js"
-import { FetchError } from "./fetch-error.js"
+
+export class FetchError extends Schema.TaggedError<FetchError>()("ConnectionFetchError", {
+  source: Schema.String,
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect())
+}) {}
+
+const ENTITIES: Readonly<Record<string, string>> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&nbsp;": " "
+}
+
+const CODE_WORDS =
+  /\b(codes?|passcode|pin|otp|one-time|verification|verify|2fa|two-factor|2-step|log ?in|sign-?in)\b/i
+
+export const redactText = (text: string, max: number): string => {
+  const plain = text
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (entity) => ENTITIES[entity] ?? entity)
+    .replace(/(https?:\/\/[^\s?#"'<>]+)[?#][^\s"'<>]*/g, "$1")
+    .replace(/(?<![\w/:.+=-])(?=[\w/+=-]*\d)(?=[\w/+=-]*[A-Za-z])[\w/+=-]{20,}/g, "[redacted]")
+    .replace(/\b\d{3}[- ]\d{3}\b|\b\d{5,}\b/g, "[number]")
+  const coded = CODE_WORDS.test(plain)
+    ? plain
+        .replace(/\b\d{4}\b/g, "[number]")
+        .replace(/\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,8}\b/g, "[redacted]")
+    : plain
+  return clipLine(coded, max)
+}
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me"
-const FIRST_FETCH_DAYS = 3
 const MAX_MESSAGES = 200
-const MAX_HISTORY_PAGES = 10
-const READ_CONCURRENCY = 5
 
 const ProfileSchema = Schema.Struct({ historyId: Schema.String })
 const MessageListSchema = Schema.Struct({
@@ -54,6 +81,8 @@ const MessageSchema = Schema.Struct({
   )
 })
 
+export const SENT_BY_OWNER = "sent_by_owner"
+
 export const gmailThreadTarget = (threadId: string): EffectTarget => ({
   source: "gmail",
   objectId: threadId
@@ -61,10 +90,17 @@ export const gmailThreadTarget = (threadId: string): EffectTarget => ({
 
 export const hasReadyGmail = (account: GoogleAccount): boolean =>
   account.authorizations.some(
-    (authorization) =>
-      authorization.service === GOOGLE_SERVICE_ID.gmail &&
-      authorization.status === GOOGLE_AUTHORIZATION_STATUS.ready
+    (auth) =>
+      auth.service === GOOGLE_SERVICE_ID.gmail && auth.status === GOOGLE_AUTHORIZATION_STATUS.ready
   )
+
+const httpStatus = (error: unknown, statuses: ReadonlyArray<number>): boolean =>
+  error instanceof GoogleConnectionError &&
+  error.diagnostic.kind === GOOGLE_DIAGNOSTIC.http &&
+  statuses.includes(error.diagnostic.status)
+
+const fetchFailed = (cause: unknown): FetchError =>
+  new FetchError({ source: "gmail", message: "Gmail fetch failed", cause })
 
 export const fetchGmail = Effect.fn("ConnectionItems.fetchGmail")(function* (input: {
   readonly google: Pick<GoogleConnections["Service"], "request">
@@ -82,18 +118,18 @@ export const fetchGmail = Effect.fn("ConnectionItems.fetchGmail")(function* (inp
   const fresh = Effect.gen(function* () {
     const profile = yield* get(ProfileSchema, `${API}/profile`)
     const query = new URLSearchParams({
-      q: `in:inbox newer_than:${FIRST_FETCH_DAYS}d -from:me`,
+      q: "in:inbox newer_than:3d -from:me",
       maxResults: String(MAX_MESSAGES)
     })
     const list = yield* get(MessageListSchema, `${API}/messages?${query}`)
-    return { cursor: profile.historyId, ids: (list.messages ?? []).map((message) => message.id) }
+    return { cursor: profile.historyId, ids: (list.messages ?? []).map((m) => m.id) }
   })
   const since = Effect.fnUntraced(function* (startHistoryId: string) {
     const records: Array<{ readonly id: string; readonly ids: ReadonlyArray<string> }> = []
     let pageToken: string | undefined
     let newest = startHistoryId
     let seen = 0
-    for (let page = 0; page < MAX_HISTORY_PAGES && seen <= MAX_MESSAGES; page += 1) {
+    for (let page = 0; page < 10 && seen <= MAX_MESSAGES; page += 1) {
       const query = new URLSearchParams({
         startHistoryId,
         historyTypes: "messageAdded",
@@ -111,18 +147,31 @@ export const fetchGmail = Effect.fn("ConnectionItems.fetchGmail")(function* (inp
       pageToken = history.nextPageToken
       if (pageToken === undefined) break
     }
-    return readUpTo(records, { startHistoryId, newest, complete: pageToken === undefined })
+    const ids = new Set<string>()
+    let last: string | undefined
+    for (const record of records) {
+      const added = record.ids.filter((id) => !ids.has(id))
+      if (ids.size > 0 && ids.size + added.length > MAX_MESSAGES)
+        return { cursor: last ?? startHistoryId, ids: [...ids] }
+      for (const id of added) ids.add(id)
+      last = record.id
+    }
+    return { cursor: pageToken === undefined ? newest : (last ?? startHistoryId), ids: [...ids] }
   })
-  // 404 for a history id past its retention: https://developers.google.com/workspace/gmail/api/guides/sync
-  const expired = (error: unknown) => httpStatus(error, [404])
   const found = yield* (
     input.cursor === undefined
       ? fresh
-      : since(input.cursor).pipe(Effect.catchIf(expired, () => fresh))
+      : since(input.cursor).pipe(
+          Effect.catchIf(
+            (e) => httpStatus(e, [404]),
+            () => fresh
+          )
+        )
   ).pipe(Effect.mapError(fetchFailed))
   const query = new URLSearchParams([
     ["format", "metadata"],
-    ...["From", "Subject"].map((header): [string, string] => ["metadataHeaders", header])
+    ["metadataHeaders", "From"],
+    ["metadataHeaders", "Subject"]
   ])
   const read = yield* Effect.forEach(
     found.ids,
@@ -145,41 +194,10 @@ export const fetchGmail = Effect.fn("ConnectionItems.fetchGmail")(function* (inp
           })
         )
       ),
-    { concurrency: READ_CONCURRENCY }
+    { concurrency: 5 }
   )
   return { cursor: found.cursor, items: read.filter((item) => item !== undefined) }
 })
-
-const readUpTo = (
-  records: ReadonlyArray<{ readonly id: string; readonly ids: ReadonlyArray<string> }>,
-  position: { readonly startHistoryId: string; readonly newest: string; readonly complete: boolean }
-): { readonly cursor: string; readonly ids: ReadonlyArray<string> } => {
-  const ids = new Set<string>()
-  let last: string | undefined
-  for (const record of records) {
-    const fresh = record.ids.filter((id) => !ids.has(id))
-    if (ids.size > 0 && ids.size + fresh.length > MAX_MESSAGES)
-      return { cursor: last ?? position.startHistoryId, ids: [...ids] }
-    for (const id of fresh) ids.add(id)
-    last = record.id
-  }
-  return {
-    cursor: position.complete ? position.newest : (last ?? position.startHistoryId),
-    ids: [...ids]
-  }
-}
-
-const httpStatus = (error: unknown, statuses: ReadonlyArray<number>): boolean =>
-  error instanceof GoogleConnectionError &&
-  error.diagnostic.kind === GOOGLE_DIAGNOSTIC.http &&
-  statuses.includes(error.diagnostic.status)
-
-const fetchFailed = (cause: unknown): FetchError =>
-  new FetchError({ source: "gmail", message: "Gmail fetch failed", cause })
-
-const SENT_LABEL = "SENT"
-
-export const SENT_BY_OWNER = "sent_by_owner"
 
 const toItem = Effect.fn("ConnectionItems.gmailItem")(function* (
   input: {
@@ -189,29 +207,28 @@ const toItem = Effect.fn("ConnectionItems.gmailItem")(function* (
   message: typeof MessageSchema.Type
 ): Effect.fn.Return<FetchedConnectionItem | undefined, FetchError> {
   const headers = new Map(
-    (message.payload?.headers ?? []).map((header) => [header.name.toLowerCase(), header.value])
+    (message.payload?.headers ?? []).map((h) => [h.name.toLowerCase(), h.value])
   )
   const from = headers.get("from") ?? ""
-  const subject = headers.get("subject") ?? ""
-  const sent = (message.labelIds ?? []).includes(SENT_LABEL)
-  const kept =
-    !sent ||
-    (yield* input.store
+  const sent = (message.labelIds ?? []).includes("SENT")
+  if (sent) {
+    const owned = yield* input.store
       .threadOwned({ source: "gmail", account: input.account.id, threadKey: message.threadId })
       .pipe(
         Effect.mapError(
           (cause) =>
             new FetchError({ source: "gmail", message: "Could not read the thread", cause })
         )
-      ))
-  if (!kept) return undefined
+      )
+    if (!owned) return undefined
+  }
   const received = Number(message.internalDate)
   return {
     source: "gmail",
     account: input.account.id,
     externalId: message.id,
     threadKey: message.threadId,
-    title: redactText(subject, 300) || "(no subject)",
+    title: redactText(headers.get("subject") ?? "", 300) || "(no subject)",
     sender: from.length === 0 ? undefined : clipLine(from, 200),
     receivedAt: Number.isFinite(received)
       ? DateTime.formatIso(DateTime.makeUnsafe(received))

@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
-import { eventsHandler } from "../src/automations/handlers/events.js"
+import { eventsHandler } from "../src/automations/handlers/system-handlers.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import { PostStore, type PostInput } from "../src/persistence/posts/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"

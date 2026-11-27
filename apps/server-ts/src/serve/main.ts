@@ -1,8 +1,8 @@
 import { CONFIGURED_SERVER_EXIT } from "@arden-hq/protocol/daemon"
 import { errorMessage } from "@arden-hq/std/errors"
 import { ProviderUnreachableError } from "./models.js"
-import { readSettings, SettingsError } from "./settings.js"
 import { readyLine, startConfigured, type StartedServer, type StartServer } from "./serve.js"
+import { readSettings, SettingsError } from "./settings.js"
 
 export const runConfigured = async (
   file: string | undefined,
@@ -34,12 +34,12 @@ export const runConfigured = async (
     process.stdout.write(`${JSON.stringify(readyLine(configured))}\n`)
   } catch (cause) {
     process.stderr.write(`arden: ${errorMessage(cause)}\n`)
-    process.exit(exitCodeOf(cause))
+    const code = (() => {
+      if (cause instanceof SettingsError) return CONFIGURED_SERVER_EXIT.settings
+      if (cause instanceof ProviderUnreachableError)
+        return CONFIGURED_SERVER_EXIT.providerUnreachable
+      return 1
+    })()
+    process.exit(code)
   }
-}
-
-const exitCodeOf = (cause: unknown): number => {
-  if (cause instanceof SettingsError) return CONFIGURED_SERVER_EXIT.settings
-  if (cause instanceof ProviderUnreachableError) return CONFIGURED_SERVER_EXIT.providerUnreachable
-  return 1
 }

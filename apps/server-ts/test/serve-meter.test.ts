@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
-import { meteredProvider, REQUEST_LIMIT_REACHED } from "../src/serve/meter.js"
+import { meteredProvider, REQUEST_LIMIT_REACHED } from "../src/serve/serve.js"
 
 const usageItem = { usage: { prompt_tokens: 7, completion_tokens: 2, cache_read_tokens: 3 } }
 

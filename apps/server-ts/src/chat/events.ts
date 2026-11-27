@@ -1,11 +1,18 @@
 import { JOURNAL_DELIVERY } from "@arden-hq/journal/effect"
-import { ACTIVE_PROJECTION } from "../persistence/events/active-projection.js"
-import type { SnapshotProjectionEvent } from "@arden-hq/protocol"
-import { HISTORY_WINDOW } from "@arden-hq/protocol/chat"
+import type {
+  FramedChatProjectionEvent,
+  SnapshotProjectionEvent,
+  StreamLiveEvent,
+  StreamOverflowEvent,
+  StreamSnapshotEvent
+} from "@arden-hq/protocol"
+import { HISTORY_WINDOW, type HistoryResponse } from "@arden-hq/protocol/chat"
+import { errorMessage } from "@arden-hq/std/errors"
 import { randomUUID } from "node:crypto"
 import {
-  Context,
   Cause,
+  Context,
+  DateTime,
   type Duration,
   Effect,
   Exit,
@@ -18,6 +25,7 @@ import {
   Stream
 } from "effect"
 import { Event as SseEvent } from "effect/unstable/encoding/Sse"
+import { ACTIVE_PROJECTION } from "../persistence/events/active-projection.js"
 import type { SessionEventRecord } from "../persistence/events/model.js"
 import {
   ChatEventStore,
@@ -25,11 +33,14 @@ import {
   type ChatEventStoreError
 } from "../persistence/events/store.js"
 import { Persistence } from "../persistence/service.js"
-import { boundConversationWindow } from "./history-budget.js"
-import { encodeSnapshotJson, snapshotJsonBytes } from "./snapshot-encoding.js"
-import { ChatHistory, type HistoryRead } from "./history.js"
+import {
+  boundConversationWindow,
+  ChatHistory,
+  encodeSnapshotJson,
+  snapshotJsonBytes,
+  type HistoryRead
+} from "./history.js"
 import type { ChatHistoryFailure } from "./history-errors.js"
-import { errorMessage } from "@arden-hq/std/errors"
 import {
   chatOpenTimer,
   chatOpenTracingEnabled,
@@ -37,15 +48,6 @@ import {
   type ChatOpenTimingPhase,
   type ChatOpenTimer
 } from "./open-timing.js"
-import {
-  chatEventFrame,
-  eventRecordToSse,
-  keepaliveEvent,
-  liveEvent,
-  overflowEvent,
-  snapshotEvent,
-  snapshotProtocolEvent
-} from "./event-frames.js"
 
 const KEEPALIVE_INTERVAL = "5 seconds"
 const RESUME_SNAPSHOT_CAPACITY_BYTES = 8 * 1024 * 1024
@@ -133,27 +135,20 @@ interface OpenResumeStreamInput {
   readonly resumeId: string | undefined
 }
 
-const RESUME_READ_KIND = { complete: "complete", overflow: "overflow" } as const
-
 type ResumeProjection =
   | {
-      readonly kind: typeof RESUME_READ_KIND.complete
+      readonly kind: "complete"
       readonly appliedSequence: number
       readonly snapshotData: string
     }
   | {
-      readonly kind: typeof RESUME_READ_KIND.overflow
+      readonly kind: "overflow"
       readonly safeCursor: number
     }
 
 type DurableResumeRange =
-  | {
-      readonly kind: typeof RESUME_READ_KIND.complete
-      readonly records: ReadonlyArray<SessionEventRecord>
-    }
-  | {
-      readonly kind: typeof RESUME_READ_KIND.overflow
-    }
+  | { readonly kind: "complete"; readonly records: ReadonlyArray<SessionEventRecord> }
+  | { readonly kind: "overflow" }
 
 interface ResumeSnapshotBudget {
   readonly bytes: number
@@ -163,14 +158,14 @@ interface ResumeSnapshotBudget {
 
 type ResumeRead =
   | {
-      readonly kind: typeof RESUME_READ_KIND.overflow
+      readonly kind: "overflow"
       readonly result: "active_overflow" | "initial_budget_overflow" | "durable_overflow"
       readonly checkpointSequence: number
       readonly activeEventCount: number
       readonly initialSnapshotBytes: number | undefined
     }
   | {
-      readonly kind: typeof RESUME_READ_KIND.complete
+      readonly kind: "complete"
       readonly history: HistoryRead
       readonly appliedSequence: number
       readonly checkpointSequence: number
@@ -178,17 +173,7 @@ type ResumeRead =
       readonly durable: ReadonlyArray<SessionEventRecord>
     }
 
-const COVERAGE = { checked: "checked", trusted: "trusted" } as const
-
-const STREAM_DELIVERY = { Event: "Event", Keepalive: "Keepalive" } as const
-
-type StreamTag = (typeof STREAM_DELIVERY)[keyof typeof STREAM_DELIVERY]
-const isKeepalive = <D extends { readonly _tag: StreamTag }>(
-  delivery: D
-): delivery is Extract<D, { readonly _tag: typeof STREAM_DELIVERY.Keepalive }> =>
-  delivery._tag === STREAM_DELIVERY.Keepalive
-
-type ResumeCoverage = (typeof COVERAGE)[keyof typeof COVERAGE]
+type ResumeCoverage = "checked" | "trusted"
 
 class ResumeSnapshotStale extends Schema.TaggedError<ResumeSnapshotStale>()("ResumeSnapshotStale", {
   appliedSequence: Schema.Int,
@@ -214,10 +199,7 @@ const openResumeStream = Effect.fn("ChatEventStream.openResume")(function* (
   options: OpenResumeStreamInput
 ): Effect.fn.Return<Stream.Stream<SseEvent, ChatStreamError>, ChatStreamError, Scope.Scope> {
   const opened = yield* options.events
-    .openFollow({
-      sessionId: options.input.sessionId,
-      startAt: "latest"
-    })
+    .openFollow({ sessionId: options.input.sessionId, startAt: "latest" })
     .pipe(Effect.mapError(toStreamError))
   const followerMs = options.timer?.mark("resume_follower")
   const capture = captureResumeProjection({
@@ -244,7 +226,7 @@ const openResumeStream = Effect.fn("ChatEventStream.openResume")(function* (
     })
   }
 
-  if (projection.kind === ACTIVE_PROJECTION.overflow) {
+  if (projection.kind === "overflow") {
     return Stream.make(
       overflowEvent(options.input.sessionId, projection.safeCursor, "active_projection")
     )
@@ -291,12 +273,12 @@ const captureResumeProjection = Effect.fn("ChatEventStream.captureResumeProjecti
           totalMs: timer.total(),
           result
         })
-  if (captured.kind === RESUME_READ_KIND.overflow) {
+  if (captured.kind === "overflow") {
     yield* report(captured.result, {
       activeEventCount: captured.activeEventCount,
       initialSnapshotBytes: captured.initialSnapshotBytes
     })
-    return { kind: RESUME_READ_KIND.overflow, safeCursor: captured.checkpointSequence }
+    return { kind: "overflow", safeCursor: captured.checkpointSequence }
   }
 
   const history = yield* input.history.withBudget(captured.history)
@@ -314,7 +296,7 @@ const captureResumeProjection = Effect.fn("ChatEventStream.captureResumeProjecti
     encoded.bytes > RESUME_SNAPSHOT_CAPACITY_BYTES
   ) {
     yield* report("final_budget_overflow", { activeEventCount: activeEvents.length })
-    return { kind: RESUME_READ_KIND.overflow, safeCursor: captured.checkpointSequence }
+    return { kind: "overflow", safeCursor: captured.checkpointSequence }
   }
   yield* report("complete", {
     finalProjectionMs: timer?.mark("resume_final_projection"),
@@ -322,7 +304,7 @@ const captureResumeProjection = Effect.fn("ChatEventStream.captureResumeProjecti
     finalSnapshotBytes: encoded.bytes
   })
   return {
-    kind: RESUME_READ_KIND.complete,
+    kind: "complete",
     appliedSequence: captured.appliedSequence,
     snapshotData: encoded.data
   }
@@ -352,7 +334,7 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
   })
   timer?.mark("resume_active_projection")
   if (
-    input.coverage === COVERAGE.checked &&
+    input.coverage === "checked" &&
     !projectionCoversSnapshot(active, { appliedSequence, checkpointSequence })
   ) {
     return yield* new ResumeSnapshotStale({
@@ -364,7 +346,7 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
   }
   if (active.kind === ACTIVE_PROJECTION.overflow) {
     return {
-      kind: RESUME_READ_KIND.overflow,
+      kind: "overflow",
       result: "active_overflow",
       checkpointSequence,
       activeEventCount: 0,
@@ -380,7 +362,7 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
     initialBytes > RESUME_SNAPSHOT_CAPACITY_BYTES
   ) {
     return {
-      kind: RESUME_READ_KIND.overflow,
+      kind: "overflow",
       result: "initial_budget_overflow",
       checkpointSequence,
       activeEventCount: active.records.length,
@@ -400,9 +382,9 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
     }
   })
   timer?.mark("resume_durable_range")
-  if (durable.kind === RESUME_READ_KIND.overflow) {
+  if (durable.kind === "overflow") {
     return {
-      kind: RESUME_READ_KIND.overflow,
+      kind: "overflow",
       result: "durable_overflow",
       checkpointSequence,
       activeEventCount: active.records.length,
@@ -410,7 +392,7 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
     }
   }
   return {
-    kind: RESUME_READ_KIND.complete,
+    kind: "complete",
     history: { history, budget: loaded.budget },
     appliedSequence,
     checkpointSequence,
@@ -440,7 +422,7 @@ const readDurableRange = Effect.fn("ChatEventStream.readDurableRange")(function*
         capacityBytes: RESUME_SNAPSHOT_CAPACITY_BYTES - bytes
       })
       .pipe(Effect.catchTag("ChatEventPageOverflow", () => Effect.succeed(undefined)))
-    if (page === undefined) return { kind: RESUME_READ_KIND.overflow }
+    if (page === undefined) return { kind: "overflow" }
     for (const record of page.records) {
       if (input.budget.occupiedSequences.has(record.sequence)) continue
       const projected = eventRecordToProjectionEvent(record)
@@ -449,7 +431,7 @@ const readDurableRange = Effect.fn("ChatEventStream.readDurableRange")(function*
         eventCount + 1 > RESUME_SNAPSHOT_CAPACITY_EVENTS ||
         nextBytes > RESUME_SNAPSHOT_CAPACITY_BYTES
       ) {
-        return { kind: RESUME_READ_KIND.overflow }
+        return { kind: "overflow" }
       }
       records.push(record)
       bytes = nextBytes
@@ -462,13 +444,95 @@ const readDurableRange = Effect.fn("ChatEventStream.readDurableRange")(function*
     }
     cursor = next
   }
-  return { kind: RESUME_READ_KIND.complete, records }
+  return { kind: "complete", records }
+})
+
+const chatEventFrame = (record: SessionEventRecord) => ({
+  session_id: record.sessionId,
+  seq: record.sequence,
+  timestamp: DateTime.toEpochMillis(record.createdAt)
 })
 
 const eventRecordToProjectionEvent = (record: SessionEventRecord): SnapshotProjectionEvent => ({
   ...record.event,
   ...chatEventFrame(record),
   replay: true
+})
+
+const eventRecordToSse = (record: SessionEventRecord, replay = false): SseEvent => {
+  const payload: FramedChatProjectionEvent = { ...record.event, ...chatEventFrame(record), replay }
+  return {
+    _tag: "Event",
+    id: String(record.sequence),
+    event: record.event.type,
+    data: JSON.stringify(payload)
+  }
+}
+
+const protocolEventToSse = (
+  event: StreamSnapshotEvent | StreamLiveEvent | StreamOverflowEvent
+): SseEvent => ({
+  _tag: "Event",
+  id: String(event.seq),
+  event: event.type,
+  data: JSON.stringify(event)
+})
+
+const snapshotEvent = (appliedSequence: number, data: string): SseEvent => ({
+  _tag: "Event",
+  id: String(appliedSequence),
+  event: "stream_snapshot",
+  data
+})
+
+const snapshotProtocolEvent = (
+  sessionId: string,
+  appliedSequence: number,
+  history: HistoryResponse,
+  activeEvents: ReadonlyArray<SnapshotProjectionEvent>
+): StreamSnapshotEvent => ({
+  type: "stream_snapshot",
+  session_id: sessionId,
+  seq: appliedSequence,
+  snapshot: {
+    version: 1,
+    applied_seq: appliedSequence,
+    history,
+    active_events: activeEvents
+  }
+})
+
+const liveEvent = (sessionId: string, caughtUpThrough: number): SseEvent =>
+  protocolEventToSse({
+    type: "stream_live",
+    session_id: sessionId,
+    seq: caughtUpThrough,
+    caught_up_through: caughtUpThrough
+  })
+
+const overflowEvent = (
+  sessionId: string,
+  cursor: number,
+  reason: StreamOverflowEvent["reason"]
+): SseEvent =>
+  protocolEventToSse({
+    type: "stream_overflow",
+    session_id: sessionId,
+    seq: cursor,
+    cursor,
+    reason
+  })
+
+const keepaliveEvent = (sessionId: string, sequence: number): SseEvent => ({
+  _tag: "Event",
+  id: String(sequence),
+  event: "stream_keepalive",
+  data: JSON.stringify({
+    type: "stream_keepalive",
+    session_id: sessionId,
+    seq: sequence,
+    latest_seq: sequence
+  })
 })
 
 const resumeDeliveryToSse = (
@@ -490,6 +554,10 @@ const parseSequence = (id: string | undefined): number | undefined => {
   return Number.isSafeInteger(sequence) && sequence >= 0 ? sequence : undefined
 }
 
+type KeepaliveDelivery =
+  | { readonly _tag: "Event"; readonly event: SseEvent }
+  | { readonly _tag: "Keepalive" }
+
 export const withKeepalives = <E>(
   source: Stream.Stream<SseEvent, E>,
   sessionId: string,
@@ -500,14 +568,14 @@ export const withKeepalives = <E>(
     Ref.make(initialSequence).pipe(
       Effect.map((lastSequence) =>
         Stream.merge(
-          source.pipe(Stream.map((event) => ({ _tag: STREAM_DELIVERY.Event, event }))),
+          source.pipe(Stream.map((event): KeepaliveDelivery => ({ _tag: "Event", event }))),
           Stream.fromSchedule(Schedule.spaced(interval)).pipe(
-            Stream.map(() => ({ _tag: STREAM_DELIVERY.Keepalive }))
+            Stream.map((): KeepaliveDelivery => ({ _tag: "Keepalive" }))
           ),
           { haltStrategy: "left" }
         ).pipe(
           Stream.mapEffect((delivery) => {
-            if (isKeepalive(delivery)) {
+            if (delivery._tag === "Keepalive") {
               return Ref.get(lastSequence).pipe(
                 Effect.map((sequence) => keepaliveEvent(sessionId, sequence))
               )

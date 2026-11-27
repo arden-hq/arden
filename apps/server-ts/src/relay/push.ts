@@ -1,35 +1,27 @@
-import { sha256Hex } from "@arden-hq/std/hash"
-import { cutText } from "@arden-hq/std/text"
-import { bodyAad, fromB64url, sealQueued, toB64url, utf8 } from "@arden-hq/relay-protocol"
-import { previewLine } from "@arden-hq/protocol/chat"
 import { RECORD_TOLD_STATUS } from "@arden-hq/protocol"
+import { previewLine } from "@arden-hq/protocol/chat"
 import { MOBILE_ASK } from "@arden-hq/protocol/mobile"
 import {
   NOTICE_RECORD,
   NOTICE_TIER,
   NOTIFICATION_LEVEL,
-  notifyOwner,
   noticeTier,
-  type NoticeRecord,
-  type NoticeTier
+  notifyOwner,
+  type NoticeRecord
 } from "@arden-hq/protocol/notifications"
-import { Duration, Effect, Queue, Schedule, Schema, type SchemaAST } from "effect"
+import { bodyAad, fromB64url, sealQueued, toB64url, utf8 } from "@arden-hq/relay-protocol"
+import { sha256Hex } from "@arden-hq/std/hash"
+import { cutText } from "@arden-hq/std/text"
+import { Duration, Effect, Queue, Schedule, Schema } from "effect"
+import { isUserAutomationPurpose } from "../persistence/job-classification.js"
 import type { PairedDevice, RelayStoreError } from "../persistence/relay/store.js"
+import { ENDING_PURPOSE } from "../persistence/runs/ending.js"
 import type { Notice } from "../persistence/sqlite/notices.js"
 import { iso } from "../runtime/clock.js"
-import type { MacIdentity } from "./identity.js"
-import type { Loopback } from "./ports.js"
-import { isUserAutomationPurpose } from "../persistence/job-classification.js"
-import { ENDING_PURPOSE } from "../persistence/runs/ending.js"
-import { HomeAsks } from "./home-asks.js"
+import type { Loopback, MacIdentity } from "./ports.js"
 
-const PUSH_NOTICE_KIND = {
-  approval: MOBILE_ASK.approval,
-  question: MOBILE_ASK.question,
-  finished: "finished"
-} as const
-
-type PushNoticeKind = (typeof PUSH_NOTICE_KIND)[keyof typeof PUSH_NOTICE_KIND]
+type PushNoticeKind = typeof MOBILE_ASK.approval | typeof MOBILE_ASK.question | "finished"
+type PushNews = "finished" | "stopped" | "posted"
 
 export interface PushNotice {
   readonly key: string
@@ -44,9 +36,28 @@ export interface PushNotice {
   readonly news?: PushNews
 }
 
-const PUSH_NEWS = { finished: "finished", stopped: "stopped", posted: "posted" } as const
-
-type PushNews = (typeof PUSH_NEWS)[keyof typeof PUSH_NEWS]
+const HomeAsks = Schema.Struct({
+  asks: Schema.Array(
+    Schema.Union([
+      Schema.Struct({
+        kind: Schema.Literal(MOBILE_ASK.question),
+        question_id: Schema.String,
+        session_id: Schema.String,
+        place: Schema.String,
+        prompt: Schema.String
+      }),
+      Schema.Struct({
+        kind: Schema.Literal(MOBILE_ASK.approval),
+        tool_id: Schema.String,
+        run_id: Schema.String,
+        session_id: Schema.String,
+        place: Schema.String,
+        title: Schema.String,
+        asked_at: Schema.String
+      })
+    ])
+  )
+})
 
 const FINISHED_ALERT: Record<PushNews, string> = {
   posted: "A new message",
@@ -61,14 +72,9 @@ const CATEGORY: Record<PushNoticeKind, string | undefined> = {
 }
 
 const fallbackAlert = (notice: PushNotice): string => {
-  switch (notice.kind) {
-    case PUSH_NOTICE_KIND.approval:
-      return "An approval request"
-    case PUSH_NOTICE_KIND.question:
-      return "A question from Arden"
-    case PUSH_NOTICE_KIND.finished:
-      return FINISHED_ALERT[notice.news ?? PUSH_NEWS.finished]
-  }
+  if (notice.kind === MOBILE_ASK.approval) return "An approval request"
+  if (notice.kind === MOBILE_ASK.question) return "A question from Arden"
+  return FINISHED_ALERT[notice.news ?? "finished"]
 }
 
 export const pushPayload = (input: {
@@ -95,10 +101,7 @@ export const pushPayload = (input: {
   })
   const kind = CATEGORY[notice.kind]
   const aps = {
-    alert: {
-      title: "Arden",
-      body: fallbackAlert(notice)
-    },
+    alert: { title: "Arden", body: fallbackAlert(notice) },
     "mutable-content": 1,
     sound: "default",
     ...(kind === undefined ? {} : { category: kind }),
@@ -111,12 +114,6 @@ class PushReadError extends Schema.TaggedError<PushReadError>()("PushReadError",
   message: Schema.String,
   cause: Schema.Defect()
 }) {}
-
-const FINISHED_WINDOW_MS = 60 * 60_000
-
-const RECENT = 50
-
-const loose: SchemaAST.ParseOptions = { onExcessProperty: "ignore" }
 
 export interface PushState {
   readonly loopback: Loopback
@@ -137,40 +134,56 @@ const phoneTells = (notice: Notice): notice is Notice & { readonly chatSessionId
       notice.status === RECORD_TOLD_STATUS.finished &&
       (notice.purpose === ENDING_PURPOSE.chat || isUserAutomationPurpose(notice.purpose))))
 
-const newsOf = (status: Notice["status"], tier: NoticeTier | undefined): PushNews => {
-  if (status === RECORD_TOLD_STATUS.posted) return PUSH_NEWS.posted
-  return tier === NOTICE_TIER.needs_you ? PUSH_NEWS.stopped : PUSH_NEWS.finished
-}
+const readHomeAsks = (loopback: Loopback) =>
+  Effect.tryPromise({
+    try: () => loopback.request({ method: "GET", path: "/mobile/home" }),
+    catch: (cause) => new PushReadError({ message: "Could not read /mobile/home", cause })
+  }).pipe(
+    Effect.flatMap((response) =>
+      response.status >= 200 && response.status < 300
+        ? Schema.decodeUnknownEffect(HomeAsks)(response.body, {
+            onExcessProperty: "ignore"
+          }).pipe(
+            Effect.mapError(
+              (cause) => new PushReadError({ message: "/mobile/home did not decode", cause })
+            )
+          )
+        : Effect.fail(
+            new PushReadError({
+              message: `/mobile/home answered ${response.status}`,
+              cause: response.body
+            })
+          )
+    )
+  )
 
 const unnotified = Effect.fn("Push.unnotified")(function* (state: PushState, now: number) {
-  const since = iso(now - FINISHED_WINDOW_MS)
-  const home = yield* read(state.loopback, "/mobile/home", HomeAsks)
-  const recorded = yield* state.notices({ since, limit: RECENT })
-  const asks = home.asks.map((ask): PushNotice =>
-    ask.kind === MOBILE_ASK.question
-      ? {
-          key: `ask:question:${ask.question_id}`,
-          kind: PUSH_NOTICE_KIND.question,
-          title: ask.place,
-          body: ask.prompt,
-          sessionId: ask.session_id,
-          collapseId: ask.question_id,
-          askId: ask.question_id
-        }
-      : {
-          key: `ask:approval:${sha256Hex(JSON.stringify([ask.run_id, ask.tool_id, ask.asked_at]))}`,
-          kind: PUSH_NOTICE_KIND.approval,
-          title: ask.place,
-          body: ask.title,
-          sessionId: ask.session_id,
-          collapseId: sha256Hex(JSON.stringify([ask.run_id, ask.tool_id])),
-          askId: ask.tool_id,
-          runId: ask.run_id,
-          askedAt: ask.asked_at
-        }
-  )
-  const candidates = [
-    ...asks,
+  const home = yield* readHomeAsks(state.loopback)
+  const recorded = yield* state.notices({ since: iso(now - 60 * 60_000), limit: 50 })
+  const candidates: PushNotice[] = [
+    ...home.asks.map((ask): PushNotice =>
+      ask.kind === MOBILE_ASK.question
+        ? {
+            key: `ask:question:${ask.question_id}`,
+            kind: MOBILE_ASK.question,
+            title: ask.place,
+            body: ask.prompt,
+            sessionId: ask.session_id,
+            collapseId: ask.question_id,
+            askId: ask.question_id
+          }
+        : {
+            key: `ask:approval:${sha256Hex(JSON.stringify([ask.run_id, ask.tool_id, ask.asked_at]))}`,
+            kind: MOBILE_ASK.approval,
+            title: ask.place,
+            body: ask.title,
+            sessionId: ask.session_id,
+            collapseId: sha256Hex(JSON.stringify([ask.run_id, ask.tool_id])),
+            askId: ask.tool_id,
+            runId: ask.run_id,
+            askedAt: ask.asked_at
+          }
+    ),
     ...recorded.flatMap((notice): ReadonlyArray<PushNotice> => {
       const record: NoticeRecord = {
         kind: notice.record,
@@ -185,17 +198,21 @@ const unnotified = Effect.fn("Push.unnotified")(function* (state: PushState, now
       )
         return []
       const tier = noticeTier(record)
+      const news: PushNews = (() => {
+        if (notice.status === RECORD_TOLD_STATUS.posted) return "posted"
+        return tier === NOTICE_TIER.needs_you ? "stopped" : "finished"
+      })()
       return [
         {
           key: notice.key,
-          kind: PUSH_NOTICE_KIND.finished,
+          kind: "finished",
           title: notice.title === "" ? "Arden" : notice.title,
           body: previewLine(notice.text) ?? "Finished",
           sessionId: notice.chatSessionId,
           collapseId:
             notice.status === RECORD_TOLD_STATUS.posted ? notice.key : notice.chatSessionId,
           askId: undefined,
-          news: newsOf(notice.status, tier)
+          news
         }
       ]
     })
@@ -253,27 +270,6 @@ export const deliverPushes = Effect.fn("Push.deliver")(function* (
     if (everyPhone) yield* delivery.claim(notice.key)
   }
 })
-
-const read = <A>(loopback: Loopback, path: string, schema: Schema.Decoder<A>) =>
-  Effect.tryPromise({
-    try: () => loopback.request({ method: "GET", path }),
-    catch: (cause) => new PushReadError({ message: `Could not read ${path}`, cause })
-  }).pipe(
-    Effect.flatMap((response) =>
-      response.status >= 200 && response.status < 300
-        ? Schema.decodeUnknownEffect(schema)(response.body, loose).pipe(
-            Effect.mapError(
-              (cause) => new PushReadError({ message: `${path} did not decode`, cause })
-            )
-          )
-        : Effect.fail(
-            new PushReadError({
-              message: `${path} answered ${response.status}`,
-              cause: response.body
-            })
-          )
-    )
-  )
 
 export const PUSH_RETRY = Schedule.exponential("1 second").pipe(
   Schedule.modifyDelay(({ duration }) =>

@@ -9,7 +9,7 @@ import { isSignalSource } from "@arden-hq/protocol/signals"
 import { gmailThreadTarget, hasReadyGmail, SENT_BY_OWNER } from "../../connections/items/gmail.js"
 import { calendarEventTarget } from "../../google/calendar-client.js"
 import { githubItemUrl } from "../../persistence/connections/item-url.js"
-import type { AutomationEventProducer } from "../event-producer.js"
+import type { AutomationEventProducer } from "../event-producers.js"
 
 type ItemFields = {
   readonly item_id: string
