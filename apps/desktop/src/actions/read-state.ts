@@ -18,7 +18,7 @@ function applyReadResult(
   let refreshSpaceOverview = false;
   setState((state) => {
     refreshSpaceOverview =
-      !result.hasUnread &&
+      !result.has_unread &&
       (state.sessions.some(
         (row) => row.session_id === sessionId && spaceIdOf(row.space) !== null && row.has_unread
       ) ||
@@ -31,8 +31,8 @@ function applyReadResult(
         ));
     return {
       sessions: state.sessions.map((row) =>
-        row.session_id === sessionId && row.has_unread !== result.hasUnread
-          ? { ...row, has_unread: result.hasUnread }
+        row.session_id === sessionId && row.has_unread !== result.has_unread
+          ? { ...row, has_unread: result.has_unread }
           : row
       )
     };

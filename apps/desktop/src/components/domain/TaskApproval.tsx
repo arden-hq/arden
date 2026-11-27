@@ -18,7 +18,7 @@ import { StepGlyph } from "@/components/domain/ActivityRows";
 import { CardHead } from "@/components/ui/CardParts";
 import { ConnectionRequest } from "@/components/domain/ConnectionRequest";
 import { Reveal } from "@/components/ui/Reveal";
-import { iconKeyForToolName } from "@arden-hq/protocol/views";
+import { iconKeyForToolName } from "@/domain/activity/callWords";
 import {
   connectionTitle,
   pendingConnectionFromSnapshot

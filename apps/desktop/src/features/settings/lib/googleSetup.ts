@@ -59,7 +59,7 @@ export function accountsForGoogleService(
 export async function startAndOpenGoogleOAuth(service: GoogleServiceId): Promise<void> {
   const result = await startGoogleOAuth(service);
   try {
-    await openAuthorization(result.authorizationUrl);
+    await openAuthorization(result.authorization_url);
   } catch (cause) {
     await cancelGoogleOAuth();
     throw cause;

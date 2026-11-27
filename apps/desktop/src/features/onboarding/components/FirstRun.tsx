@@ -203,7 +203,7 @@ function ModelsStep() {
                 <Badge variant="ghost">Recommended</Badge>
               </div>
               <div className="settings-setting-detail">
-                {formatBytes(search.totalBytes, { base: 1000 })}
+                {formatBytes(search.total_bytes, { base: 1000 })}
               </div>
             </div>
             <SwitchControl

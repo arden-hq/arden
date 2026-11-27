@@ -2,9 +2,9 @@ import { create } from "zustand";
 import type { PlanLimitsReport } from "@arden-hq/protocol/runs";
 import {
   LIMIT_SETTINGS_CHANGE,
-  type LimitSettings,
   type LimitSettingsChange,
-  type LimitSettingsPatch
+  type LimitSettingsPatch,
+  type LimitSettingsWire
 } from "@arden-hq/protocol/settings";
 import { getLimitSettingsApi, getPlanLimitsApi, updateLimitSettingsApi } from "@/api/limits";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
@@ -15,7 +15,7 @@ import { showNotice } from "@/lib/toast/toast";
 interface PlanLimitsState {
   readonly report: PlanLimitsReport | null;
   readonly reportFailed: boolean;
-  readonly settings: LimitSettings | null;
+  readonly settings: LimitSettingsWire | null;
   readonly closedLowNote: string | null;
 }
 
@@ -63,14 +63,14 @@ const EDIT_SETTLE_MS = 400;
 let pendingEdit: PlanLimitsEdit = {};
 let cancelEdit: Cancel | undefined;
 
-type PlanLimitsEdit = Partial<Pick<LimitSettings, "ardenLimit" | "backgroundLimit">>;
+type PlanLimitsEdit = Partial<Pick<LimitSettingsWire, "arden_limit" | "background_limit">>;
 
 function editChanges(edit: PlanLimitsEdit): LimitSettingsPatch {
   const changes: LimitSettingsChange[] = [];
-  if (edit.ardenLimit !== undefined)
-    changes.push({ kind: LIMIT_SETTINGS_CHANGE.ardenLimit, value: edit.ardenLimit });
-  if (edit.backgroundLimit !== undefined)
-    changes.push({ kind: LIMIT_SETTINGS_CHANGE.backgroundLimit, value: edit.backgroundLimit });
+  if (edit.arden_limit !== undefined)
+    changes.push({ kind: LIMIT_SETTINGS_CHANGE.ardenLimit, value: edit.arden_limit });
+  if (edit.background_limit !== undefined)
+    changes.push({ kind: LIMIT_SETTINGS_CHANGE.backgroundLimit, value: edit.background_limit });
   return changes;
 }
 

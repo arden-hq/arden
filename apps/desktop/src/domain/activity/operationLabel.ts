@@ -8,15 +8,14 @@ import { useStore } from "@/stores";
 import { sessionByRef } from "@/stores/session-sets";
 import { chatName } from "@/domain/chat/sessionPresentation";
 import {
-  SAVED_DRAFT_WORDS,
   callKindWords,
   callSubject,
-  parseCallArgs,
   waitingVerb,
   type CallSubject,
   type CallWordsInput,
   type StepIconKey
-} from "@arden-hq/protocol/views";
+} from "@/domain/activity/callWords";
+import { SAVED_DRAFT_WORDS, parseCallArgs } from "@arden-hq/protocol/views";
 import { toolDisplay } from "@/domain/tool-display";
 import { TOOL_DISPLAY_ROW } from "@arden-hq/protocol/tools";
 import { ACTIVITY_ITEM_STATUS } from "@/stores/activity-types";

@@ -24,7 +24,7 @@ import {
   Terminal,
   Wrench
 } from "@/components/icons";
-import type { CallSubjectKind, StepIconKey } from "@arden-hq/protocol/views";
+import type { CallSubjectKind, StepIconKey } from "@/domain/activity/callWords";
 
 const ICON_BY_KEY: Record<StepIconKey, ArdenIcon> = {
   search: Search,

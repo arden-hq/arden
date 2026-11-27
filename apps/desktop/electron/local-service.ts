@@ -265,8 +265,8 @@ export function createLocalService({
     if (supervisor?.getState().status === "stopped") return 0;
     const response = await request({ path: "/chat/runs/status", method: "GET", timeout: 2_000 });
     if (!response.ok) return undefined;
-    const { chatDecoders } = await import("@arden-hq/protocol/chat");
-    return chatDecoders.runsStatus(response.data).activeRuns.length;
+    const runs = fieldOf(response.data, "active_runs");
+    return Array.isArray(runs) ? runs.length : undefined;
   }
 
   function registerIpc(

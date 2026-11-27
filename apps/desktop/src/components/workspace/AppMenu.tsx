@@ -294,7 +294,7 @@ function UpdateIcon({
 function AppMenuPlan({ onOpen }: { onOpen: () => void }) {
   const plan = usePlanLimitsStore((state) => state.report?.plans[0]);
   const arden = usePlanLimitsStore((state) =>
-    state.settings === null ? null : stopPercent(state.settings.ardenLimit)
+    state.settings === null ? null : stopPercent(state.settings.arden_limit)
   );
   const now = useTimeTicker(60_000);
   if (plan === undefined || plan.windows.length === 0) return null;

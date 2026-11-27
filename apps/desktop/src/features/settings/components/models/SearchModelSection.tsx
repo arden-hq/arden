@@ -530,7 +530,7 @@ function SearchModelSection({
         disabled={reindex !== undefined}
         onConfirm={() => {
           if (modelId === SEARCH_ENDPOINT_MODEL_ID) setForm(undefined);
-          runIndex(() => setEmbeddingModelApi({ kind: "model", modelId }));
+          runIndex(() => setEmbeddingModelApi({ model_id: modelId }));
         }}
       >
         Use
@@ -542,7 +542,7 @@ function SearchModelSection({
     const dl = downloadOf(model.install, freeBytesOf(local));
     const parts = downloadParts(
       dl,
-      model.totalBytes,
+      model.total_bytes,
       SEARCH_MODELS[model.id]?.sub ?? "",
       () => runLocal(() => installLocalModelApi(model.id)),
       () => runLocal(() => stopLocalModelApi(model.id))
@@ -573,7 +573,7 @@ function SearchModelSection({
               {choiceOrSpace(model.id)}
               <ConfirmAction
                 label={`Remove ${model.name}`}
-                description={`This frees ${size(model.totalBytes)}.${indexNote} You can download it again.`}
+                description={`This frees ${size(model.total_bytes)}.${indexNote} You can download it again.`}
                 confirmLabel="Remove model"
                 onConfirm={() => runLocal(() => removeLocalModelApi(model.id))}
               />
@@ -667,7 +667,7 @@ function SearchModelSection({
                   onConfirm={() =>
                     runIndex(() =>
                       view.indexed === undefined
-                        ? setEmbeddingModelApi({ kind: "off", keepIndex: false })
+                        ? setEmbeddingModelApi({ model_id: null, keep_index: false })
                         : controlEmbeddingIndexApi("cancel")
                     )
                   }
@@ -747,13 +747,13 @@ function SearchModelSection({
                     label: `Delete ${size(bytesOf(active))}`,
                     tone: "danger",
                     onSelect: () =>
-                      runIndex(() => setEmbeddingModelApi({ kind: "off", keepIndex: false }))
+                      runIndex(() => setEmbeddingModelApi({ model_id: null, keep_index: false }))
                   },
                   {
                     label: "Keep index",
                     primary: true,
                     onSelect: () =>
-                      runIndex(() => setEmbeddingModelApi({ kind: "off", keepIndex: true }))
+                      runIndex(() => setEmbeddingModelApi({ model_id: null, keep_index: true }))
                   }
                 ]}
               >

@@ -2,43 +2,41 @@ import {
   type MarketplaceSkill,
   type Skill,
   type SkillContent,
-  skillDecoders,
   skillRequests,
   skillRoutes
 } from "@arden-hq/protocol/skills";
-import { apiDecoded } from "@/api/core";
+import { apiJson } from "@/api/core";
 
 export async function listSkills(): Promise<Skill[]> {
-  const { skills } = await apiDecoded(skillRoutes.collection, skillDecoders.list);
+  const { skills } = await apiJson<{ readonly skills: readonly Skill[] }>(skillRoutes.collection);
   return [...skills];
 }
 
 export async function searchMarketplaceSkills(query: string): Promise<MarketplaceSkill[]> {
-  const { skills } = await apiDecoded(
-    skillRoutes.marketplaceSearch(query),
-    skillDecoders.marketplace
+  const { skills } = await apiJson<{ readonly skills: readonly MarketplaceSkill[] }>(
+    skillRoutes.marketplaceSearch(query)
   );
   return [...skills];
 }
 
 export async function installMarketplaceSkill(id: string): Promise<void> {
-  await apiDecoded(skillRoutes.marketplaceInstall, skillDecoders.installed, {
+  await apiJson(skillRoutes.marketplaceInstall, {
     method: "POST",
     body: skillRequests.installMarketplace(id)
   });
 }
 
 export async function fetchSkillContent(name: string): Promise<SkillContent> {
-  return apiDecoded(skillRoutes.content(name), skillDecoders.content);
+  return apiJson(skillRoutes.content(name));
 }
 
 export async function setSkillEnabled(name: string, enabled: boolean): Promise<void> {
-  await apiDecoded(skillRoutes.item(name), skillDecoders.toggled, {
+  await apiJson(skillRoutes.item(name), {
     method: "PATCH",
     body: skillRequests.setEnabled(enabled)
   });
 }
 
 export async function removeSkill(name: string): Promise<void> {
-  await apiDecoded(skillRoutes.item(name), skillDecoders.removed, { method: "DELETE" });
+  await apiJson(skillRoutes.item(name), { method: "DELETE" });
 }

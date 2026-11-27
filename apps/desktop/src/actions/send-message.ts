@@ -98,15 +98,15 @@ async function adoptRunForUnknownSend(
   optimisticTurnId: string | null
 ): Promise<boolean> {
   try {
-    const { activeRuns } = await getActiveRunsApi();
-    const run = activeRuns.find(
+    const { active_runs } = await getActiveRunsApi();
+    const run = active_runs.find(
       (candidate) =>
-        candidate.sessionId === sessionId &&
-        candidate.turnId === clientId &&
+        candidate.session_id === sessionId &&
+        candidate.turn_id === clientId &&
         isForegroundRunStatus(candidate.status)
     );
     if (!run) return false;
-    markMessageRunStarted(sessionId, run.runId, optimisticTurnId);
+    markMessageRunStarted(sessionId, run.run_id, optimisticTurnId);
     refreshSessionSync({ sessionId });
     return true;
   } catch {

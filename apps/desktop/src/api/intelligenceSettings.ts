@@ -1,64 +1,63 @@
 import {
-  intelligenceSettingsDecoders,
   intelligenceSettingsRequests,
   intelligenceSettingsRoutes,
   INTELLIGENCE_SETTINGS_CHANGE,
-  type IntelligenceSettings,
   type IntelligenceSettingsChange,
-  type IntelligenceSettingsPatch
+  type IntelligenceSettingsPatch,
+  type IntelligenceSettingsWire
 } from "@arden-hq/protocol/settings";
 
-import { apiDecoded } from "@/api/core";
+import { apiJson } from "@/api/core";
 
-export const getIntelligenceSettingsApi = (): Promise<IntelligenceSettings> =>
-  apiDecoded(intelligenceSettingsRoutes.settings, intelligenceSettingsDecoders.settings);
+export const getIntelligenceSettingsApi = (): Promise<IntelligenceSettingsWire> =>
+  apiJson(intelligenceSettingsRoutes.settings);
 
 function intelligenceSettingsPatch(
-  edited: Partial<IntelligenceSettings>
+  edited: Partial<IntelligenceSettingsWire>
 ): IntelligenceSettingsPatch {
   const changes: IntelligenceSettingsChange[] = [];
-  if (edited.assistantName !== undefined)
+  if (edited.assistant_name !== undefined)
     changes.push({
       kind: INTELLIGENCE_SETTINGS_CHANGE.assistantName,
-      value: edited.assistantName
+      value: edited.assistant_name
     });
-  if (edited.maxAgentDepth !== undefined)
+  if (edited.max_agent_depth !== undefined)
     changes.push({
       kind: INTELLIGENCE_SETTINGS_CHANGE.maxAgentDepth,
-      value: edited.maxAgentDepth
+      value: edited.max_agent_depth
     });
-  if (edited.maxConcurrentAgents !== undefined)
+  if (edited.max_concurrent_agents !== undefined)
     changes.push({
       kind: INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentAgents,
-      value: edited.maxConcurrentAgents
+      value: edited.max_concurrent_agents
     });
-  if (edited.maxConcurrentWorkers !== undefined)
+  if (edited.max_concurrent_workers !== undefined)
     changes.push({
       kind: INTELLIGENCE_SETTINGS_CHANGE.maxConcurrentWorkers,
-      value: edited.maxConcurrentWorkers
+      value: edited.max_concurrent_workers
     });
-  if (edited.compactionThreshold !== undefined)
+  if (edited.compaction_threshold !== undefined)
     changes.push({
       kind: INTELLIGENCE_SETTINGS_CHANGE.compactionThreshold,
-      value: edited.compactionThreshold
+      value: edited.compaction_threshold
     });
-  if (edited.compactionKeepRatio !== undefined)
+  if (edited.compaction_keep_ratio !== undefined)
     changes.push({
       kind: INTELLIGENCE_SETTINGS_CHANGE.compactionKeepRatio,
-      value: edited.compactionKeepRatio
+      value: edited.compaction_keep_ratio
     });
-  if (edited.summaryMaxTokens !== undefined)
+  if (edited.summary_max_tokens !== undefined)
     changes.push({
       kind: INTELLIGENCE_SETTINGS_CHANGE.summaryMaxTokens,
-      value: edited.summaryMaxTokens
+      value: edited.summary_max_tokens
     });
   return changes;
 }
 
 export const updateIntelligenceSettingsApi = (
-  edited: Partial<IntelligenceSettings>
-): Promise<IntelligenceSettings> =>
-  apiDecoded(intelligenceSettingsRoutes.settings, intelligenceSettingsDecoders.settings, {
+  edited: Partial<IntelligenceSettingsWire>
+): Promise<IntelligenceSettingsWire> =>
+  apiJson(intelligenceSettingsRoutes.settings, {
     method: "PATCH",
     body: intelligenceSettingsRequests.update(intelligenceSettingsPatch(edited))
   });

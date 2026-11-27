@@ -1,5 +1,4 @@
 import {
-  relayDecoders,
   relayRequests,
   relayRoutes,
   type RelayPairOffer,
@@ -7,7 +6,7 @@ import {
   type RelayStatus
 } from "@arden-hq/protocol/relay";
 
-import { apiDecoded } from "@/api/core";
+import { apiJson } from "@/api/core";
 
 export {
   RELAY_PAIR_REQUEST,
@@ -18,23 +17,22 @@ export {
   type RelayStatus
 } from "@arden-hq/protocol/relay";
 
-export const getRelayStatusApi = (): Promise<RelayStatus> =>
-  apiDecoded(relayRoutes.status, relayDecoders.status);
+export const getRelayStatusApi = (): Promise<RelayStatus> => apiJson(relayRoutes.status);
 
 export const createRelayPairOfferApi = (): Promise<RelayPairOffer> =>
-  apiDecoded(relayRoutes.pair, relayDecoders.offer, { method: "POST", timeout: 15_000 });
+  apiJson(relayRoutes.pair, { method: "POST", timeout: 15_000 });
 
 export const decideRelayPairApi = (dev: string, allow: boolean): Promise<RelayStatus> =>
-  apiDecoded(relayRoutes.decision, relayDecoders.status, {
+  apiJson(relayRoutes.decision, {
     method: "POST",
     body: relayRequests.decision({ dev, allow })
   });
 
 export const removeRelayDeviceApi = (dev: string): Promise<RelayStatus> =>
-  apiDecoded(relayRoutes.device(dev), relayDecoders.status, { method: "DELETE" });
+  apiJson(relayRoutes.device(dev), { method: "DELETE" });
 
 export const updateRelaySettingsApi = (patch: RelaySettingsPatch): Promise<RelayStatus> =>
-  apiDecoded(relayRoutes.settings, relayDecoders.status, {
+  apiJson(relayRoutes.settings, {
     method: "PATCH",
     body: relayRequests.settings(patch)
   });

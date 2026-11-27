@@ -1,6 +1,6 @@
 import {
   DEFAULT_INTELLIGENCE_SETTINGS,
-  type IntelligenceSettings
+  type IntelligenceSettingsWire
 } from "@arden-hq/protocol/settings";
 import { restoreModelScope } from "@/actions/server";
 import {
@@ -21,19 +21,28 @@ import { useAutosave } from "@/features/settings/lib/useAutosave";
 import { serverConfigRemote } from "@/stores/server-lists";
 
 const ADVANCED_KEYS = [
-  "maxAgentDepth",
-  "maxConcurrentAgents",
-  "maxConcurrentWorkers",
-  "compactionThreshold",
-  "compactionKeepRatio",
-  "summaryMaxTokens"
+  "max_agent_depth",
+  "max_concurrent_agents",
+  "max_concurrent_workers",
+  "compaction_threshold",
+  "compaction_keep_ratio",
+  "summary_max_tokens"
 ] as const;
+const DEFAULT_ADVANCED_WIRE: IntelligenceSettingsWire = {
+  assistant_name: DEFAULT_INTELLIGENCE_SETTINGS.assistantName,
+  max_agent_depth: DEFAULT_INTELLIGENCE_SETTINGS.maxAgentDepth,
+  max_concurrent_agents: DEFAULT_INTELLIGENCE_SETTINGS.maxConcurrentAgents,
+  max_concurrent_workers: DEFAULT_INTELLIGENCE_SETTINGS.maxConcurrentWorkers,
+  compaction_threshold: DEFAULT_INTELLIGENCE_SETTINGS.compactionThreshold,
+  compaction_keep_ratio: DEFAULT_INTELLIGENCE_SETTINGS.compactionKeepRatio,
+  summary_max_tokens: DEFAULT_INTELLIGENCE_SETTINGS.summaryMaxTokens
+};
 const SUB_AGENT_STOPS = ["Off", "One level", "Two levels"] as const;
 const toPercent = (fraction: number): number => Math.round(fraction * 100);
 
 export function AdvancedTab(): React.JSX.Element {
   const { value: config } = serverConfigRemote.useEntry();
-  const settings = useAutosave<IntelligenceSettings>({
+  const settings = useAutosave<IntelligenceSettingsWire>({
     load: getIntelligenceSettingsApi,
     save: updateIntelligenceSettingsApi
   });
@@ -56,7 +65,7 @@ export function AdvancedTab(): React.JSX.Element {
         <SettingsPageAction>
           <RestoreDefaults
             current={draft}
-            defaults={DEFAULT_INTELLIGENCE_SETTINGS}
+            defaults={DEFAULT_ADVANCED_WIRE}
             keys={ADVANCED_KEYS}
             apply={settings.edit}
             status={{ busy: settings.busy, saved: settings.confirmed }}
@@ -77,18 +86,18 @@ export function AdvancedTab(): React.JSX.Element {
           <SettingsSliderRow
             title="Depth"
             label="Sub-agents"
-            value={draft === null ? null : Math.min(2, Math.max(0, draft.maxAgentDepth - 1))}
+            value={draft === null ? null : Math.min(2, Math.max(0, draft.max_agent_depth - 1))}
             stops={SUB_AGENT_STOPS}
-            onChange={(next) => settings.edit({ maxAgentDepth: next + 1 })}
+            onChange={(next) => settings.edit({ max_agent_depth: next + 1 })}
           />
           <SettingsSliderRow
             title="Per chat"
             label="Sub-agents per chat"
-            value={draft?.maxConcurrentAgents ?? null}
+            value={draft?.max_concurrent_agents ?? null}
             min={1}
             max={10}
             unit="count"
-            onChange={(maxConcurrentAgents) => settings.edit({ maxConcurrentAgents })}
+            onChange={(max_concurrent_agents) => settings.edit({ max_concurrent_agents })}
           />
         </SettingsRows>
       </Section>
@@ -96,11 +105,11 @@ export function AdvancedTab(): React.JSX.Element {
         <SettingsRows>
           <SettingsSliderRow
             title="Background jobs at once"
-            value={draft?.maxConcurrentWorkers ?? null}
+            value={draft?.max_concurrent_workers ?? null}
             min={1}
             max={32}
             unit="count"
-            onChange={(maxConcurrentWorkers) => settings.edit({ maxConcurrentWorkers })}
+            onChange={(max_concurrent_workers) => settings.edit({ max_concurrent_workers })}
           />
         </SettingsRows>
       </Section>
@@ -108,30 +117,30 @@ export function AdvancedTab(): React.JSX.Element {
         <SettingsRows>
           <SettingsSliderRow
             title="Summarize when context is full"
-            value={draft === null ? null : toPercent(draft.compactionThreshold)}
+            value={draft === null ? null : toPercent(draft.compaction_threshold)}
             min={10}
             max={100}
             step={5}
             unit="percent"
-            onChange={(percent) => settings.edit({ compactionThreshold: percent / 100 })}
+            onChange={(percent) => settings.edit({ compaction_threshold: percent / 100 })}
           />
           <SettingsSliderRow
             title="Keep newest messages as written"
-            value={draft === null ? null : toPercent(draft.compactionKeepRatio)}
+            value={draft === null ? null : toPercent(draft.compaction_keep_ratio)}
             min={5}
             max={100}
             step={5}
             unit="percent"
-            onChange={(percent) => settings.edit({ compactionKeepRatio: percent / 100 })}
+            onChange={(percent) => settings.edit({ compaction_keep_ratio: percent / 100 })}
           />
           <SettingsSliderRow
             title="Summary length"
-            value={draft?.summaryMaxTokens ?? null}
+            value={draft?.summary_max_tokens ?? null}
             min={256}
             max={8_000}
             step={128}
             unit={{ spelled: "tokens", one: "token" }}
-            onChange={(summaryMaxTokens) => settings.edit({ summaryMaxTokens })}
+            onChange={(summary_max_tokens) => settings.edit({ summary_max_tokens })}
           />
         </SettingsRows>
       </Section>

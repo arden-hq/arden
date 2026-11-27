@@ -1,5 +1,4 @@
 import {
-  inboxDecoders,
   inboxRequests,
   inboxRoutes,
   type DismissInboxRequest,
@@ -11,7 +10,7 @@ import {
   type InboxItem,
   type InboxView
 } from "@arden-hq/protocol/inbox";
-import { apiDecoded } from "@/api/core";
+import { apiJson } from "@/api/core";
 
 export type {
   DismissInboxRequest,
@@ -25,18 +24,18 @@ export type {
 };
 
 export function fetchInbox(): Promise<InboxView> {
-  return apiDecoded(inboxRoutes.view, inboxDecoders.view);
+  return apiJson<InboxView>(inboxRoutes.view);
 }
 
 export function markInboxRead(keys: string[] | null): Promise<InboxView> {
-  return apiDecoded(inboxRoutes.markRead, inboxDecoders.view, {
+  return apiJson<InboxView>(inboxRoutes.markRead, {
     method: "POST",
     body: inboxRequests.markRead(keys === null ? { scope: "all" } : { scope: "items", keys })
   });
 }
 
 export function dismissInbox(request: DismissInboxRequest): Promise<InboxView> {
-  return apiDecoded(inboxRoutes.dismiss, inboxDecoders.view, {
+  return apiJson<InboxView>(inboxRoutes.dismiss, {
     method: "POST",
     body: inboxRequests.dismiss(request)
   });

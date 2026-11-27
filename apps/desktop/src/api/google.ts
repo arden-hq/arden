@@ -1,28 +1,27 @@
 import {
-  googleDecoders,
   googleRoutes,
-  type GoogleAccountListResponse,
-  type GoogleDisconnectReceipt,
+  type GoogleAccountListWire,
+  type GoogleDisconnectReceiptWire,
   type GoogleGrant,
-  type GoogleOAuthStartResponse,
+  type GoogleOAuthStartWire,
   type GoogleServiceId
 } from "@arden-hq/protocol/google";
 
-import { apiDecoded } from "@/api/core";
+import { apiJson } from "@/api/core";
 
-export function listGoogleAccounts(): Promise<GoogleAccountListResponse> {
-  return apiDecoded(googleRoutes.accounts, googleDecoders.accounts);
+export function listGoogleAccounts(): Promise<GoogleAccountListWire> {
+  return apiJson(googleRoutes.accounts);
 }
 
-export function startGoogleOAuth(service: GoogleServiceId): Promise<GoogleOAuthStartResponse> {
-  return apiDecoded(googleRoutes.oauth(service), googleDecoders.oauth, { method: "POST" });
+export function startGoogleOAuth(service: GoogleServiceId): Promise<GoogleOAuthStartWire> {
+  return apiJson(googleRoutes.oauth(service), { method: "POST" });
 }
 
 export function disconnectGoogleAccount(
   service: GoogleServiceId,
   accountId: string
-): Promise<GoogleDisconnectReceipt> {
-  return apiDecoded(googleRoutes.disconnect(service, accountId), googleDecoders.removed, {
+): Promise<GoogleDisconnectReceiptWire> {
+  return apiJson(googleRoutes.disconnect(service, accountId), {
     method: "DELETE"
   });
 }
@@ -30,14 +29,14 @@ export function disconnectGoogleAccount(
 export function startGoogleGrant(
   accountId: string,
   grant: GoogleGrant
-): Promise<GoogleOAuthStartResponse> {
-  return apiDecoded(googleRoutes.grant(accountId, grant), googleDecoders.oauth, {
+): Promise<GoogleOAuthStartWire> {
+  return apiJson(googleRoutes.grant(accountId, grant), {
     method: "POST"
   });
 }
 
 export function cancelGoogleOAuth(): Promise<{ readonly status: "cancelled" }> {
-  return apiDecoded(googleRoutes.cancelOAuth, googleDecoders.cancelled, { method: "DELETE" });
+  return apiJson(googleRoutes.cancelOAuth, { method: "DELETE" });
 }
 
 export function prepareGoogleClientReplacement(
@@ -46,7 +45,7 @@ export function prepareGoogleClientReplacement(
   | { readonly status: "ready" }
   | { readonly status: "blocked"; readonly reason: "accounts_connected" | "authorization_pending" }
 > {
-  return apiDecoded(googleRoutes.replacement, googleDecoders.replacement, {
+  return apiJson(googleRoutes.replacement, {
     method: "POST",
     body: JSON.stringify({ disconnectAccounts })
   });

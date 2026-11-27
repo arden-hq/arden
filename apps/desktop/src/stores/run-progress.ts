@@ -1,12 +1,7 @@
 import { TOOL_TITLE } from "@arden-hq/protocol/chat";
 import { previewLine } from "@arden-hq/protocol/chat";
-import {
-  isActiveRunStatus,
-  runDecoders,
-  runRoutes,
-  type RunProgress
-} from "@arden-hq/protocol/runs";
-import { apiDecoded } from "@/api/core";
+import { isActiveRunStatus, runRoutes, type RunProgress } from "@arden-hq/protocol/runs";
+import { apiJson } from "@/api/core";
 import { after, type Cancel } from "@/lib/dom/schedule";
 
 export type RunProgressState =
@@ -192,7 +187,7 @@ export function selectRunProgress({ state }: { readonly state: RunProgressState 
 }
 
 const progress = createRunProgressStore({
-  read: (runId, signal) => apiDecoded(runRoutes.progress(runId), runDecoders.progress, { signal }),
+  read: (runId, signal) => apiJson<RunProgress>(runRoutes.progress(runId), { signal }),
   visible: () => !document.hidden
 });
 let observers = 0;
