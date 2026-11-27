@@ -13,75 +13,45 @@ import {
 } from "./shell-words.js"
 
 type Segment = ReadonlyArray<string>
-
 interface CommandPlace {
   readonly home: string
   readonly cwd: string | undefined
 }
 
+const wordsSet = (text: string): ReadonlySet<string> => new Set(text === "" ? [] : text.split(" "))
 const WRAPPER_DEPTH = 8
 
 const WRAPPERS: Readonly<Record<string, ReadonlySet<string>>> = {
-  sudo: new Set(["-u", "-g", "-U", "-C", "-D", "-h", "-p", "-r", "-t", "-T"]),
-  doas: new Set(["-u", "-C"]),
-  env: new Set(["-u", "-C", "--unset", "--chdir"]),
-  nice: new Set(["-n"]),
-  nohup: new Set(),
-  time: new Set(),
-  command: new Set(),
-  builtin: new Set(),
-  exec: new Set(["-a"]),
-  caffeinate: new Set(["-t", "-w"]),
-  stdbuf: new Set(["-i", "-o", "-e"]),
-  timeout: new Set(["-s", "-k", "--signal", "--kill-after"]),
-  xargs: new Set([
-    "-I",
-    "-i",
-    "-n",
-    "-P",
-    "-L",
-    "-l",
-    "-d",
-    "-E",
-    "-e",
-    "-s",
-    "-a",
-    "-J",
-    "-R",
-    "-S"
-  ])
+  sudo: wordsSet("-u -g -U -C -D -h -p -r -t -T"),
+  doas: wordsSet("-u -C"),
+  env: wordsSet("-u -C --unset --chdir"),
+  nice: wordsSet("-n"),
+  nohup: wordsSet(""),
+  time: wordsSet(""),
+  command: wordsSet(""),
+  builtin: wordsSet(""),
+  exec: wordsSet("-a"),
+  caffeinate: wordsSet("-t -w"),
+  stdbuf: wordsSet("-i -o -e"),
+  timeout: wordsSet("-s -k --signal --kill-after"),
+  xargs: wordsSet("-I -i -n -P -L -l -d -E -e -s -a -J -R -S")
 }
 
-const SCRIPT_RUNNERS = new Set(["eval", "watch"])
-
-const WATCH_VALUED = new Set(["-n", "--interval", "-d"])
-
+const SCRIPT_RUNNERS = wordsSet("eval watch")
+const WATCH_VALUED = wordsSet("-n --interval -d")
 const KEYWORDS: ReadonlySet<string> = new Set([...SHELL_FRAME, SHELL_CHARACTER.openBrace])
-
 const FIND_EXPRESSION_START: ReadonlySet<string> = new Set<ShellCharacter>([
   SHELL_CHARACTER.open,
   SHELL_CHARACTER.bang
 ])
-
 const EXEC_END: ReadonlySet<string> = new Set<ShellCharacter>([
   SHELL_CHARACTER.semicolon,
   SHELL_CHARACTER.plus
 ])
-
-const PARTITIONERS = new Set(["fdisk", "sfdisk", "gdisk"])
-
-const DISKUTIL_ERASE = new Set([
-  "erasedisk",
-  "erasevolume",
-  "partitiondisk",
-  "reformat",
-  "zerodisk",
-  "randomdisk",
-  "secureerase",
-  "deletecontainer",
-  "deletevolume"
-])
-
+const PARTITIONERS = wordsSet("fdisk sfdisk gdisk")
+const DISKUTIL_ERASE = wordsSet(
+  "erasedisk erasevolume partitiondisk reformat zerodisk randomdisk secureerase deletecontainer deletevolume"
+)
 const RECURSIVE_WRITERS: Readonly<Record<string, RegExp>> = {
   rm: /[rR]/,
   srm: /[rR]/,
@@ -89,66 +59,17 @@ const RECURSIVE_WRITERS: Readonly<Record<string, RegExp>> = {
   chown: /R/,
   chgrp: /R/
 }
-
-const FIND_FILTERS = new Set([
-  "-name",
-  "-iname",
-  "-path",
-  "-ipath",
-  "-wholename",
-  "-regex",
-  "-iregex",
-  "-newer",
-  "-mtime",
-  "-mmin",
-  "-atime",
-  "-amin",
-  "-ctime",
-  "-cmin",
-  "-size",
-  "-empty",
-  "-user",
-  "-group",
-  "-perm",
-  "-links",
-  "-inum",
-  "-samefile"
-])
-
-const NAME_TESTS = new Set(["-name", "-iname", "-path", "-ipath", "-wholename"])
-
-const EXEC_ACTIONS = new Set(["-exec", "-execdir", "-ok", "-okdir"])
-
+const FIND_FILTERS = wordsSet(
+  "-name -iname -path -ipath -wholename -regex -iregex -newer -mtime -mmin -atime -amin -ctime -cmin -size -empty -user -group -perm -links -inum -samefile"
+)
+const NAME_TESTS = wordsSet("-name -iname -path -ipath -wholename")
+const EXEC_ACTIONS = wordsSet("-exec -execdir -ok -okdir")
 const WILDCARD = /^(?:\*|\?|\[[^\]]*\])+$/
-
 const VOLUMES = "/Volumes"
-
-const SYSTEM_FOLDERS = new Set([
-  "/System",
-  "/Users",
-  "/usr",
-  "/bin",
-  "/sbin",
-  "/etc",
-  "/var",
-  "/private",
-  "/private/etc",
-  "/private/var",
-  "/Applications",
-  "/Library",
-  "/opt",
-  VOLUMES,
-  "/cores",
-  "/dev",
-  "/home",
-  "/root",
-  "/boot",
-  "/lib",
-  "/lib64"
-])
-
+const SYSTEM_FOLDERS = wordsSet(
+  "/System /Users /usr /bin /sbin /etc /var /private /private/etc /private/var /Applications /Library /opt /Volumes /cores /dev /home /root /boot /lib /lib64"
+)
 const HARMLESS_DEVICES = /^\/dev\/(null|zero|random|urandom|stdout|stderr|stdin|tty|fd\/\d+)$/
-
 const FORK_BOMB = /([^\s(){}|&;]+)\s*\(\s*\)\s*\{[^}]*?\1\s*\|\s*\1\s*&/
 
 export const isDestructiveCommand = (command: string, place: CommandPlace): boolean =>
@@ -190,15 +111,13 @@ const changedDirectory = (args: Segment, place: CommandPlace): string | undefine
 const fed = (segment: Segment): Segment => {
   const name = basename(segment[0] ?? "")
   const args = segment.slice(1)
-  if (name === COMMAND.echo || name === COMMAND.printf) return words(args)
+  if (name === COMMAND.echo || name === COMMAND.printf)
+    return args.filter((arg, index) => !isRedirect(arg) && !isRedirect(args[index - 1] ?? ""))
   if (name === COMMAND.cat) return hereStrings(segment)
   if (name === COMMAND.find) return findNarrows(args) ? [] : findStarts(args)
   if (name === COMMAND.ls) return operands(args).map((folder) => `${folder}/*`)
   return []
 }
-
-const words = (args: Segment): Segment =>
-  args.filter((arg, index) => !isRedirect(arg) && !isRedirect(args[index - 1] ?? ""))
 
 const destructiveSegment = (
   segment: Segment,
@@ -211,7 +130,12 @@ const destructiveSegment = (
   if (executable === undefined) return false
   const name = basename(executable).toLowerCase()
   const args = segment.slice(1)
-  if (writesDevice(segment)) return true
+  if (
+    segment.some(
+      (word, index) => word === SHELL_CHARACTER.output && device(segment[index + 1] ?? "")
+    )
+  )
+    return true
   if (name === COMMAND.env) {
     const script = splitString(args)
     if (script !== undefined) return destructive(script, place, depth + 1)
@@ -301,15 +225,12 @@ const hereStrings = (segment: Segment): Segment =>
     word === SHELL_CHARACTER.input ? [segment[index + 1] ?? ""] : []
   )
 
-const options = (args: Segment): Segment => {
+const recursive = (args: Segment, letter: RegExp): boolean => {
   const end = args.indexOf(OPTION.end)
-  return (end === -1 ? args : args.slice(0, end)).filter((arg) => arg.startsWith("-"))
+  return (end === -1 ? args : args.slice(0, end))
+    .filter((arg) => arg.startsWith("-"))
+    .some((arg) => arg === OPTION.recursive || (!arg.startsWith("--") && letter.test(arg.slice(1))))
 }
-
-const recursive = (args: Segment, letter: RegExp): boolean =>
-  options(args).some(
-    (arg) => arg === OPTION.recursive || (!arg.startsWith("--") && letter.test(arg.slice(1)))
-  )
 
 const operands = (args: Segment): Segment => {
   const found: string[] = []
@@ -357,53 +278,11 @@ const findDestroys = (args: Segment, place: CommandPlace): boolean => {
   )
 }
 
-const writesDevice = (segment: Segment): boolean =>
-  segment.some((word, index) => word === SHELL_CHARACTER.output && device(segment[index + 1] ?? ""))
+const device = (target: string): boolean =>
+  target.startsWith("/dev/") && !HARMLESS_DEVICES.test(target)
 
-const device = (path: string): boolean => path.startsWith("/dev/") && !HARMLESS_DEVICES.test(path)
-
-const protectedTree = (target: string, place: CommandPlace): boolean =>
-  braceAlternatives(target).some((word) => {
-    const path = resolved(word, place)
-    if (path === undefined) return false
-    const home = trimmed(place.home)
-    const tree = withoutWildcards(path)
-    if (tree === posix.sep || tree === home || SYSTEM_FOLDERS.has(tree)) return true
-    if (posix.dirname(tree) === VOLUMES) return true
-    const last = posix.basename(tree)
-    if (!/[*?[]/.test(last)) return false
-    const parent = posix.dirname(tree)
-    const pattern = globPattern(last)
-    return [...SYSTEM_FOLDERS, home].some(
-      (folder) => posix.dirname(folder) === parent && pattern.test(posix.basename(folder))
-    )
-  })
-
-const globPattern = (glob: string): RegExp => {
-  let source = ""
-  for (let index = 0; index < glob.length; index += 1) {
-    const character = glob[index] ?? ""
-    const close = character === SHELL_CHARACTER.openBracket ? glob.indexOf("]", index + 2) : -1
-    if (character === SHELL_CHARACTER.star) source += "[^/]*"
-    else if (character === SHELL_CHARACTER.question) source += "[^/]"
-    else if (close !== -1) {
-      const set = glob
-        .slice(index + 1, close)
-        .replace(/^!/, "^")
-        .replace(/\\/g, "\\\\")
-      source += `[${set}]`
-      index = close
-    } else source += escapeRegExp(character)
-  }
-  return new RegExp(`^${source}$`)
-}
-
-const resolved = (word: string, place: CommandPlace): string | undefined => {
-  const expanded = withHome(word, place.home)
-  if (/[$`]|^[<>]\(/.test(expanded)) return undefined
-  if (expanded.startsWith("/")) return trimmed(posix.normalize(expanded))
-  return place.cwd === undefined ? undefined : trimmed(posix.resolve(place.cwd, expanded))
-}
+const trimmed = (target: string): string =>
+  target.length > 1 && target.endsWith("/") ? target.slice(0, -1) : target
 
 const withHome = (word: string, home: string): string => {
   const own = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/
@@ -413,10 +292,29 @@ const withHome = (word: string, home: string): string => {
   return posix.join(posix.dirname(home), user[1] ?? "", word.slice(user[0].length))
 }
 
-const withoutWildcards = (path: string): string => {
-  let tree = path
-  while (tree !== posix.sep && WILDCARD.test(posix.basename(tree))) tree = posix.dirname(tree)
-  return tree
+const resolved = (word: string, place: CommandPlace): string | undefined => {
+  const expanded = withHome(word, place.home)
+  if (/[$`]|^[<>]\(/.test(expanded)) return undefined
+  if (expanded.startsWith("/")) return trimmed(posix.normalize(expanded))
+  return place.cwd === undefined ? undefined : trimmed(posix.resolve(place.cwd, expanded))
+}
+
+const globPattern = (glob: string): RegExp => {
+  let source = ""
+  for (let index = 0; index < glob.length; index += 1) {
+    const ch = glob[index] ?? ""
+    const close = ch === SHELL_CHARACTER.openBracket ? glob.indexOf("]", index + 2) : -1
+    if (ch === SHELL_CHARACTER.star) source += "[^/]*"
+    else if (ch === SHELL_CHARACTER.question) source += "[^/]"
+    else if (close !== -1) {
+      source += `[${glob
+        .slice(index + 1, close)
+        .replace(/^!/, "^")
+        .replace(/\\/g, "\\\\")}]`
+      index = close
+    } else source += escapeRegExp(ch)
+  }
+  return new RegExp(`^${source}$`)
 }
 
 const braceAlternatives = (word: string): ReadonlyArray<string> => {
@@ -430,5 +328,20 @@ const braceAlternatives = (word: string): ReadonlyArray<string> => {
     .slice(0, 64)
 }
 
-const trimmed = (path: string): string =>
-  path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path
+const protectedTree = (target: string, place: CommandPlace): boolean =>
+  braceAlternatives(target).some((word) => {
+    const targetPath = resolved(word, place)
+    if (targetPath === undefined) return false
+    const home = trimmed(place.home)
+    let tree = targetPath
+    while (tree !== posix.sep && WILDCARD.test(posix.basename(tree))) tree = posix.dirname(tree)
+    if (tree === posix.sep || tree === home || SYSTEM_FOLDERS.has(tree)) return true
+    if (posix.dirname(tree) === VOLUMES) return true
+    const last = posix.basename(tree)
+    if (!/[*?[]/.test(last)) return false
+    const parent = posix.dirname(tree)
+    const pattern = globPattern(last)
+    return [...SYSTEM_FOLDERS, home].some(
+      (folder) => posix.dirname(folder) === parent && pattern.test(posix.basename(folder))
+    )
+  })

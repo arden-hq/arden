@@ -1,9 +1,9 @@
 import { cutBytes } from "@arden-hq/std/text"
 import { Effect, Schema } from "effect"
 
-import { decodeGoogle } from "./google-request.js"
-import { readHtml } from "./html-content.js"
 import { iso } from "../runtime/clock.js"
+import { decodeGoogle, optS } from "./google-request.js"
+import { readHtml } from "./html-content.js"
 import { toolRefusal } from "./tool-failure.js"
 
 export const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
@@ -14,9 +14,7 @@ const MAX_THREAD_MESSAGE_BYTES = 16 * 1_024
 const MAX_THREAD_RENDERED_MESSAGE_BYTES = 24 * 1_024
 
 const GMAIL_BODY_MIME = { plain: "text/plain", html: "text/html" } as const
-
 type GmailBodyMime = (typeof GMAIL_BODY_MIME)[keyof typeof GMAIL_BODY_MIME]
-
 const GMAIL_BODY_MIMES: ReadonlySet<string | undefined> = new Set<GmailBodyMime>(
   Object.values(GMAIL_BODY_MIME)
 )
@@ -28,45 +26,33 @@ interface GmailPayload {
   readonly mimeType?: string
   readonly filename?: string
   readonly headers?: ReadonlyArray<{ readonly name: string; readonly value: string }>
-  readonly body?: {
-    readonly data?: string
-    readonly attachmentId?: string
-    readonly size?: number
-  }
+  readonly body?: { readonly data?: string; readonly attachmentId?: string; readonly size?: number }
   readonly parts?: ReadonlyArray<GmailPayload>
 }
 
+const opt = Schema.optionalKey
 const GmailPayloadSchema: Schema.Codec<GmailPayload> = Schema.Struct({
-  mimeType: Schema.optionalKey(Schema.String),
-  filename: Schema.optionalKey(Schema.String),
-  headers: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String }))
-  ),
-  body: Schema.optionalKey(
-    Schema.Struct({
-      data: Schema.optionalKey(Schema.String),
-      attachmentId: Schema.optionalKey(Schema.String),
-      size: Schema.optionalKey(Schema.Number)
-    })
-  ),
-  parts: Schema.optionalKey(Schema.Array(Schema.suspend(() => GmailPayloadSchema)))
+  mimeType: optS,
+  filename: optS,
+  headers: opt(Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String }))),
+  body: opt(Schema.Struct({ data: optS, attachmentId: optS, size: opt(Schema.Number) })),
+  parts: opt(Schema.Array(Schema.suspend(() => GmailPayloadSchema)))
 })
 
 const GmailMessageSchema = Schema.Struct({
   id: Schema.NonEmptyString,
   threadId: Schema.NonEmptyString,
-  internalDate: Schema.optionalKey(Schema.String),
-  snippet: Schema.optionalKey(Schema.String),
-  payload: Schema.optionalKey(GmailPayloadSchema)
+  internalDate: optS,
+  snippet: optS,
+  payload: opt(GmailPayloadSchema)
 })
 type GmailMessage = typeof GmailMessageSchema.Type
 
 export const message = decodeGoogle(GmailMessageSchema, { service: "gmail", label: "message" })
-
 export const thread = decodeGoogle(
   Schema.Struct({
     id: Schema.NonEmptyString,
-    snippet: Schema.optionalKey(Schema.String),
+    snippet: optS,
     messages: Schema.Array(GmailMessageSchema).pipe(Schema.withDecodingDefault(Effect.succeed([])))
   }),
   { service: "gmail", label: "thread" }
@@ -85,10 +71,7 @@ const decodeBody = (value: string): string => {
 
 export const payloadText = (
   payload: GmailPayload | undefined
-): {
-  readonly text: string
-  readonly attachments: ReadonlyArray<string>
-} => {
+): { readonly text: string; readonly attachments: ReadonlyArray<string> } => {
   if (payload === undefined) return { text: "", attachments: [] }
   const attachments: string[] = []
   const bodies: Record<GmailBodyMime, string> = {
@@ -101,16 +84,18 @@ export const payloadText = (
     if (data !== undefined && !part.filename) {
       const decoded = decodeBody(data)
       if (isGmailBodyMime(part.mimeType)) bodies[part.mimeType] += decoded
-      if (part.mimeType === undefined && bodies[GMAIL_BODY_MIME.plain] === "")
+      if (part.mimeType === undefined && bodies[GMAIL_BODY_MIME.plain] === "") {
         bodies[GMAIL_BODY_MIME.plain] += decoded
+      }
     }
     for (const child of part.parts ?? []) visit(child)
   }
   visit(payload)
   const plain = bodies[GMAIL_BODY_MIME.plain]
-  const html = bodies[GMAIL_BODY_MIME.html]
   return {
-    text: (plain.trim() || readHtml(html, { format: "text" }).content).slice(0, MAX_BODY_CHARS),
+    text: (
+      plain.trim() || readHtml(bodies[GMAIL_BODY_MIME.html], { format: "text" }).content
+    ).slice(0, MAX_BODY_CHARS),
     attachments
   }
 }
@@ -178,15 +163,21 @@ const encodedWords = (value: string): ReadonlyArray<string> => {
   return chunks.map((chunk) => `=?UTF-8?B?${Buffer.from(chunk, "utf8").toString("base64")}?=`)
 }
 
-const foldTokenHeader = (name: string, tokens: ReadonlyArray<string>): string => {
-  if (tokens.length === 0) return `${name}:`
+const foldHeader = (
+  name: string,
+  items: ReadonlyArray<string>,
+  joiner: " " | ", ",
+  wrapSuffix: "" | ","
+): string => {
+  const first = items[0]
+  if (first === undefined) return `${name}:`
   const lines: string[] = []
-  let current = `${name}: ${tokens[0]}`
-  for (const token of tokens.slice(1)) {
-    if (current.length + token.length + 1 <= 78) current = `${current} ${token}`
+  let current = `${name}: ${first}`
+  for (const item of items.slice(1)) {
+    if (current.length + item.length + joiner.length <= 78) current = `${current}${joiner}${item}`
     else {
-      lines.push(current)
-      current = ` ${token}`
+      lines.push(`${current}${wrapSuffix}`)
+      current = ` ${item}`
     }
   }
   lines.push(current)
@@ -194,25 +185,28 @@ const foldTokenHeader = (name: string, tokens: ReadonlyArray<string>): string =>
 }
 
 const foldAddressHeader = (name: string, addresses: ReadonlyArray<string>): string => {
-  const first = addresses[0]
-  if (first === undefined) throw toolRefusal(`${name} requires a recipient.`, "Invalid recipient")
-  const lines: string[] = []
-  let current = `${name}: ${first}`
-  for (const address of addresses.slice(1)) {
-    if (current.length + address.length + 2 <= 78) current = `${current}, ${address}`
-    else {
-      lines.push(`${current},`)
-      current = ` ${address}`
-    }
-  }
-  lines.push(current)
-  return lines.join("\r\n")
+  if (addresses.length === 0)
+    throw toolRefusal(`${name} requires a recipient.`, "Invalid recipient")
+  return foldHeader(name, addresses, ", ", ",")
 }
 
 export interface MessageAttachment {
   readonly filename: string
   readonly mimeType: string
   readonly bytes: Uint8Array
+}
+
+const oneLine = (value: string): string => value.replace(/[\r\n]+/gu, " ").trim()
+
+const parameterValue = (name: string, value: string): string => {
+  const clean = oneLine(value)
+  const fallback = clean.replace(/[^\x20-\x7e]/gu, "_").replace(/["\\]/gu, "\\$&")
+  if (/^[\x20-\x7e]*$/u.test(clean)) return `${name}="${fallback}"`
+  const encoded = encodeURIComponent(clean).replace(
+    /['()*]/gu,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+  )
+  return `${name}="${fallback}"; ${name}*=UTF-8''${encoded}`
 }
 
 export const rawMessage = ({
@@ -250,11 +244,11 @@ export const rawMessage = ({
     `From: ${sender}`,
     foldAddressHeader("To", to),
     ...(cc === undefined || cc.length === 0 ? [] : [foldAddressHeader("Cc", cc)]),
-    foldTokenHeader("Subject", encodedWords(subject)),
+    foldHeader("Subject", encodedWords(subject), " ", ""),
     `Message-ID: <${messageId}>`,
     "MIME-Version: 1.0",
     ...(inReplyTo === undefined ? [] : [`In-Reply-To: ${inReplyTo}`]),
-    ...(references === undefined ? [] : [foldTokenHeader("References", references.split(" "))])
+    ...(references === undefined ? [] : [foldHeader("References", references.split(" "), " ", "")])
   ]
   const textHeaders = [
     `Content-Type: ${html ? "text/html" : "text/plain"}; charset=UTF-8`,
@@ -268,12 +262,17 @@ export const rawMessage = ({
       const type = /^[\w.+-]+\/[\w.+-]+$/u.test(file.mimeType)
         ? file.mimeType
         : "application/octet-stream"
+      const b64 = (
+        Buffer.from(file.bytes)
+          .toString("base64")
+          .match(/.{1,76}/gu) ?? []
+      ).join("\r\n")
       return [
         `Content-Type: ${type}; ${parameterValue("name", file.filename)}`,
         `Content-Disposition: attachment; ${parameterValue("filename", file.filename)}`,
         "Content-Transfer-Encoding: base64",
         "",
-        base64Lines(file.bytes)
+        b64
       ].join("\r\n")
     })
   ]
@@ -290,27 +289,6 @@ export const rawMessage = ({
   }
   return bytes.toString("base64url")
 }
-
-const oneLine = (value: string): string => value.replace(/[\r\n]+/gu, " ").trim()
-
-/** Preserve Unicode filenames with RFC 2231 parameters and an ASCII fallback. */
-const parameterValue = (name: string, value: string): string => {
-  const clean = oneLine(value)
-  const fallback = clean.replace(/[^\x20-\x7e]/gu, "_").replace(/["\\]/gu, "\\$&")
-  if (/^[\x20-\x7e]*$/u.test(clean)) return `${name}="${fallback}"`
-  const encoded = encodeURIComponent(clean).replace(
-    /['()*]/gu,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
-  )
-  return `${name}="${fallback}"; ${name}*=UTF-8''${encoded}`
-}
-
-const base64Lines = (bytes: Uint8Array): string =>
-  (
-    Buffer.from(bytes)
-      .toString("base64")
-      .match(/.{1,76}/gu) ?? []
-  ).join("\r\n")
 
 export const rawForward = ({
   sender,
@@ -376,9 +354,7 @@ const MAILBOX_CHAR = {
   closeAngle: ">",
   separator: ","
 } as const
-
 type MailboxChar = (typeof MAILBOX_CHAR)[keyof typeof MAILBOX_CHAR]
-
 const MAILBOX_CHARS: ReadonlySet<string | undefined> = new Set<MailboxChar>(
   Object.values(MAILBOX_CHAR)
 )
@@ -423,7 +399,6 @@ export const mailboxAddresses = (value: string | undefined): ReadonlyArray<strin
   }
   if (quoted || angleDepth !== 0) return undefined
   tokens.push(value.slice(start))
-
   const addresses: string[] = []
   for (const raw of tokens) {
     const token = raw
@@ -495,30 +470,21 @@ export const chronologicalMessages = (
     })
     .map(({ item }) => item)
 
+const boundedText = (
+  value: string,
+  maxBytes: number,
+  suffix: string
+): { readonly text: string; readonly truncated: boolean } =>
+  Buffer.byteLength(value, "utf8") <= maxBytes
+    ? { text: value, truncated: false }
+    : { text: cutBytes(value, maxBytes, { suffix }), truncated: true }
+
 export const boundedThreadBody = (
   value: string
-): { readonly text: string; readonly truncated: boolean } => {
-  if (Buffer.byteLength(value, "utf8") <= MAX_THREAD_MESSAGE_BYTES) {
-    return { text: value, truncated: false }
-  }
-  return {
-    text: cutBytes(value, MAX_THREAD_MESSAGE_BYTES, {
-      suffix: "\n\n[Message body truncated by Arden.]"
-    }),
-    truncated: true
-  }
-}
+): { readonly text: string; readonly truncated: boolean } =>
+  boundedText(value, MAX_THREAD_MESSAGE_BYTES, "\n\n[Message body truncated by Arden.]")
 
 export const boundedRenderedMessage = (
   value: string
-): { readonly text: string; readonly truncated: boolean } => {
-  if (Buffer.byteLength(value, "utf8") <= MAX_THREAD_RENDERED_MESSAGE_BYTES) {
-    return { text: value, truncated: false }
-  }
-  return {
-    text: cutBytes(value, MAX_THREAD_RENDERED_MESSAGE_BYTES, {
-      suffix: "\n\n[Message output truncated by Arden.]"
-    }),
-    truncated: true
-  }
-}
+): { readonly text: string; readonly truncated: boolean } =>
+  boundedText(value, MAX_THREAD_RENDERED_MESSAGE_BYTES, "\n\n[Message output truncated by Arden.]")

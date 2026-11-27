@@ -1,9 +1,9 @@
+import { GoogleOAuthClientSchema } from "@arden-hq/protocol/effect/google"
 import {
   GOOGLE_CLIENT_SECRET,
   sameGoogleClient,
   type GoogleOAuthClient
 } from "@arden-hq/protocol/google"
-import { GoogleOAuthClientSchema } from "@arden-hq/protocol/effect/google"
 import { Schema } from "effect"
 import {
   readSecureDocument,
@@ -12,28 +12,18 @@ import {
 } from "../credentials/vault.js"
 
 const target = { documentKey: "google:oauth-client", binding: "google:oauth-client:v1" } as const
-const documentSchema = Schema.Union([
-  Schema.Struct({ version: Schema.Literal(2), client: GoogleOAuthClientSchema }),
-  Schema.Struct({
-    version: Schema.Literal(1),
-    client: Schema.Union([
-      Schema.Struct({ clientId: Schema.Trimmed, clientSecret: Schema.Trimmed }),
-      Schema.Struct({ clientId: Schema.Trimmed })
-    ])
-  })
-])
-const decodeDocument = Schema.decodeUnknownSync(documentSchema)
-const clientOf = (document: typeof documentSchema.Type): GoogleOAuthClient => {
-  if (document.version === 2) return document.client
-  const client = document.client
-  return {
-    clientId: client.clientId,
-    secret:
-      "clientSecret" in client
-        ? { kind: GOOGLE_CLIENT_SECRET.confidential, clientSecret: client.clientSecret }
-        : { kind: GOOGLE_CLIENT_SECRET.public }
-  }
-}
+const decodeDocument = Schema.decodeUnknownSync(
+  Schema.Union([
+    Schema.Struct({ version: Schema.Literal(2), client: GoogleOAuthClientSchema }),
+    Schema.Struct({
+      version: Schema.Literal(1),
+      client: Schema.Union([
+        Schema.Struct({ clientId: Schema.Trimmed, clientSecret: Schema.Trimmed }),
+        Schema.Struct({ clientId: Schema.Trimmed })
+      ])
+    })
+  ])
+)
 
 export function createGoogleClientConfiguration({
   vault,
@@ -47,14 +37,20 @@ export function createGoogleClientConfiguration({
 } {
   const load = async (): Promise<GoogleOAuthClient | undefined> => {
     const stored = await readSecureDocument(vault, target)
-    if (stored !== null) {
-      try {
-        return clientOf(decodeDocument(stored, { onExcessProperty: "error" }))
-      } catch {
-        throw new Error("Google client storage is invalid")
+    if (stored === null) return undefined
+    try {
+      const doc = decodeDocument(stored, { onExcessProperty: "error" })
+      if (doc.version === 2) return doc.client
+      return {
+        clientId: doc.client.clientId,
+        secret:
+          "clientSecret" in doc.client
+            ? { kind: GOOGLE_CLIENT_SECRET.confidential, clientSecret: doc.client.clientSecret }
+            : { kind: GOOGLE_CLIENT_SECRET.public }
       }
+    } catch {
+      throw new Error("Google client storage is invalid")
     }
-    return undefined
   }
   let initialization: Promise<void> | undefined
   const initialize = (): Promise<void> =>
@@ -62,9 +58,8 @@ export function createGoogleClientConfiguration({
       if ((await load()) !== undefined || seed === undefined) return
       await writeSecureDocument(vault, target, { version: 2, client: seed })
       const saved = await load()
-      if (saved === undefined || !sameGoogleClient(saved, seed)) {
+      if (saved === undefined || !sameGoogleClient(saved, seed))
         throw new Error("Google client seed verification failed")
-      }
     })().catch((error: unknown) => {
       initialization = undefined
       throw error

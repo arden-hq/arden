@@ -1,27 +1,31 @@
-import { ToolExecutionError } from "@arden-hq/loop"
+import type { WikiPage } from "@arden-hq/protocol/wiki"
+
 import { memoryHref } from "../lib/memory-link.js"
 import { markedProducer } from "../wiki/collections.js"
 import type { PageRecord } from "../wiki/snapshot.js"
-import type { ServerRunContext } from "./run-context.js"
 import { appliedReceipt, type CallIdentity } from "./call-receipt.js"
+import type { ServerRunContext } from "./run-context.js"
 import { passage } from "./source-passage.js"
+import { toolRefusal } from "./tool-failure.js"
 
 export const MAX_PAGE_SOURCES = 50
+
+export interface MemorySourceRef {
+  readonly excerpt?: string
+  readonly provider: string
+  readonly kind: string
+  readonly ref: string
+  readonly title: string
+  readonly use: "read" | "found"
+  readonly href: string
+}
 
 export const memorySource = (page: {
   readonly path: string
   readonly title: string
   readonly use: "read" | "found"
   readonly body?: string
-}): {
-  excerpt?: string
-  provider: string
-  kind: string
-  ref: string
-  title: string
-  use: "read" | "found"
-  href: string
-} => {
+}): MemorySourceRef => {
   const paragraph = page.body
     ?.split(/\n\s*\n/)
     .map((block) => block.trim())
@@ -44,18 +48,24 @@ export const memorySource = (page: {
   }
 }
 
-export const pageSource = (
-  record: PageRecord,
-  use: "read" | "found"
-): {
-  excerpt?: string
-  provider: string
-  kind: string
-  ref: string
-  title: string
-  use: "read" | "found"
-  href: string
-} => memorySource({ path: record.resource.path, title: record.page.title, use })
+export const pageSource = (record: PageRecord, use: "read" | "found"): MemorySourceRef =>
+  memorySource({ path: record.resource.path, title: record.page.title, use })
+
+const versionedEntry = (page: {
+  readonly pageId: string
+  readonly path: string
+  readonly title: string
+  readonly beforeVersion: string
+  readonly afterVersion: string
+}) => ({
+  kind: "versioned_resource" as const,
+  resourceRef: `memory:${page.pageId}`,
+  beforeVersion: page.beforeVersion,
+  afterVersion: page.afterVersion,
+  domain: "memory" as const,
+  title: page.title,
+  href: memoryHref(page.path)
+})
 
 export const pageReceipt = ({
   ctx,
@@ -71,15 +81,7 @@ export const pageReceipt = ({
   }
   readonly beforeVersion: string
 }): Readonly<Record<string, unknown>> =>
-  appliedReceipt(ctx, {
-    kind: "versioned_resource",
-    resourceRef: `memory:${page.pageId}`,
-    beforeVersion,
-    afterVersion: page.version,
-    domain: "memory",
-    title: page.title,
-    href: memoryHref(page.path)
-  })
+  appliedReceipt(ctx, versionedEntry({ ...page, beforeVersion, afterVersion: page.version }))
 
 export const pagesReceipt = (
   ctx: CallIdentity,
@@ -92,20 +94,7 @@ export const pagesReceipt = (
   }>
 ): Readonly<Record<string, unknown>> | undefined => {
   const changed = pages.filter((page) => page.beforeVersion !== page.afterVersion)
-  return changed.length === 0
-    ? undefined
-    : appliedReceipt(
-        ctx,
-        changed.map((page) => ({
-          kind: "versioned_resource" as const,
-          resourceRef: `memory:${page.pageId}`,
-          beforeVersion: page.beforeVersion,
-          afterVersion: page.afterVersion,
-          domain: "memory" as const,
-          title: page.title,
-          href: memoryHref(page.path)
-        }))
-      )
+  return changed.length === 0 ? undefined : appliedReceipt(ctx, changed.map(versionedEntry))
 }
 
 export const directoryReceipt = (
@@ -123,10 +112,7 @@ export const directoryReceipt = (
 export const requireObserved = (ctx: ServerRunContext, record: PageRecord): string => {
   const observed = ctx.observations.observed(record.page.pageId)
   if (observed !== undefined) return observed
-  throw new ToolExecutionError(`Read ${record.resource.path} before changing it, then retry.`, {
-    preview: "Read required",
-    retryable: false
-  })
+  throw toolRefusal(`Read ${record.resource.path} before changing it, then retry.`, "Read required")
 }
 
 export const reportProvenanceLines = (record: PageRecord): ReadonlyArray<string> => [
@@ -145,3 +131,33 @@ export const reportProvenanceLines = (record: PageRecord): ReadonlyArray<string>
       ]
     : [])
 ]
+
+export const pageData = (
+  record: PageRecord
+): {
+  page_ref: string
+  revision: string
+  path: string
+  title: string
+  aliases: string[]
+  lifecycle: "active" | "redirect"
+} => ({
+  page_ref: record.page.pageId,
+  revision: record.resource.versionId,
+  path: record.resource.path,
+  title: record.page.title,
+  aliases: [...record.page.aliases],
+  lifecycle: record.page.lifecycle
+})
+
+export const writtenPageData = (page: {
+  readonly path: string
+  readonly title: string
+  readonly aliases: ReadonlyArray<string>
+  readonly lifecycle: WikiPage["lifecycle"]
+}): { path: string; title: string; aliases: string[]; lifecycle: string } => ({
+  path: page.path,
+  title: page.title,
+  aliases: [...page.aliases],
+  lifecycle: page.lifecycle.kind
+})

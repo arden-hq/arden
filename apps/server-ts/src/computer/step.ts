@@ -1,10 +1,11 @@
-import type {
-  ComputerApp,
-  ComputerFrame,
-  ComputerStep,
-  ComputerWindow
+import {
+  COMPUTER_APP,
+  COMPUTER_STEP,
+  type ComputerApp,
+  type ComputerFrame,
+  type ComputerStep,
+  type ComputerWindow
 } from "@arden-hq/protocol/computer"
-import { COMPUTER_APP, COMPUTER_STEP } from "@arden-hq/protocol/computer"
 import { NATIVE_ACTION, NATIVE_BUTTON, type NativeAction } from "./contract.js"
 
 export const appNameOf = (app: ComputerApp): string | undefined =>
@@ -13,16 +14,12 @@ export const appNameOf = (app: ComputerApp): string | undefined =>
 const windowOf = (title: string | undefined): ComputerWindow =>
   title === undefined ? { kind: "untitled" } : { kind: "titled", title }
 
-function roleWords(role: string): string {
-  return role
-    .replace(/^AX/u, "")
-    .replace(/([a-z])([A-Z])/gu, "$1 $2")
-    .toLowerCase()
-}
-
 export function elementWords(element: { role?: string; label?: string }): string | undefined {
   const label = element.label?.trim()
-  const role = element.role === undefined ? undefined : roleWords(element.role)
+  const role = element.role
+    ?.replace(/^AX/u, "")
+    .replace(/([a-z])([A-Z])/gu, "$1 $2")
+    .toLowerCase()
   if (label) return role ? `${label} (${role})` : label
   return role ? role.charAt(0).toUpperCase() + role.slice(1) : undefined
 }
@@ -30,29 +27,11 @@ export function elementWords(element: { role?: string; label?: string }): string
 export const keyChord = (action: Extract<NativeAction, { action: "key" }>): string =>
   [...(action.modifiers ?? []), action.key].join("+")
 
-const NAMED_KEYS = new Set([
-  "return",
-  "enter",
-  "tab",
-  "escape",
-  "esc",
-  "space",
-  "delete",
-  "forwarddelete",
-  "backspace",
-  "home",
-  "end",
-  "pageup",
-  "pagedown",
-  "up",
-  "down",
-  "left",
-  "right",
-  "arrowup",
-  "arrowdown",
-  "arrowleft",
-  "arrowright"
-])
+const NAMED_KEYS = new Set(
+  "return enter tab escape esc space delete forwarddelete backspace home end pageup pagedown up down left right arrowup arrowdown arrowleft arrowright".split(
+    " "
+  )
+)
 
 const pressedKeys = (action: Extract<NativeAction, { action: "key" }>): string =>
   action.key.length === 1 ||
@@ -164,16 +143,6 @@ export const actStep = (
 
 export function scriptStep(steps: readonly ComputerStep[]): ComputerStep | undefined {
   const acts = steps.filter((step) => step.kind === COMPUTER_STEP.act)
-  const [act] = acts
-  const frames = replayFrames(steps)
-  if (act !== undefined && acts.length === 1) return { ...act, frames }
-  const last = (acts.length > 0 ? acts : steps).at(-1)
-  if (last === undefined) return undefined
-  if (acts.length === 0) return { ...last, frames }
-  return { ...last, title: `Used ${appNameOf(last.app) ?? "an app"}`, frames }
-}
-
-function replayFrames(steps: readonly ComputerStep[]): ComputerFrame[] {
   const frames: ComputerFrame[] = []
   let change: string | undefined
   for (const step of steps) {
@@ -183,5 +152,9 @@ function replayFrames(steps: readonly ComputerStep[]): ComputerFrame[] {
       change = undefined
     }
   }
-  return frames
+  if (acts.length === 1 && acts[0] !== undefined) return { ...acts[0], frames }
+  const last = (acts.length > 0 ? acts : steps).at(-1)
+  if (last === undefined) return undefined
+  if (acts.length === 0) return { ...last, frames }
+  return { ...last, title: `Used ${appNameOf(last.app) ?? "an app"}`, frames }
 }

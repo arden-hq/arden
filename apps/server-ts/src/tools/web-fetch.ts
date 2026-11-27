@@ -1,22 +1,23 @@
-import { abortAfter } from "@arden-hq/std/timer"
-import { clipLine } from "@arden-hq/std/text"
-import { countOf, formatBytes } from "@arden-hq/std/count"
-import { defineServerTool, type ServerTool } from "./define.js"
-import { readHtml, WEB_FORMAT } from "./html-content.js"
 import { ToolExecutionError } from "@arden-hq/loop"
-import { PUBLIC_WEB_URL, publicWebUrl, WEB_PROTOCOL, type WebUrlIssue } from "@arden-hq/std/url"
+import { countOf, formatBytes } from "@arden-hq/std/count"
 import { retryableStatus } from "@arden-hq/std/retry"
+import { clipLine } from "@arden-hq/std/text"
+import { abortAfter } from "@arden-hq/std/timer"
+import { PUBLIC_WEB_URL, publicWebUrl, WEB_PROTOCOL, type WebUrlIssue } from "@arden-hq/std/url"
 import { Effect, Schema } from "effect"
 import { lookup as dnsLookup } from "node:dns/promises"
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http"
 import { request as httpsRequest } from "node:https"
 import { BlockList, isIP, type LookupFunction } from "node:net"
 
+import { textBefore } from "../lib/text.js"
 import { bodyFields } from "./code-mode-result.js"
+import { defineServerTool, type ServerTool } from "./define.js"
+import { readHtml, WEB_FORMAT } from "./html-content.js"
 import { passage } from "./source-passage.js"
 import { selectText, textSelectFields } from "./text-select.js"
-import { textBefore } from "../lib/text.js"
 import { toolFault, toolRefusal } from "./tool-failure.js"
+import { defaultInt, EMPTY_PARAMS, params, readToolMeta } from "./tool-kit.js"
 
 const DEFAULT_TIMEOUT_SECONDS = 20
 const MAX_TIMEOUT_SECONDS = 60
@@ -26,43 +27,7 @@ const MAX_REDIRECTS = 5
 const FormatSchema = Schema.Literals(Object.values(WEB_FORMAT)).pipe(
   Schema.withDecodingDefault(Effect.succeed(WEB_FORMAT.markdown))
 )
-
-const LOCALHOST = "localhost"
-const IDENTITY_ENCODING = "identity"
-
-const WEB_MIME = {
-  html: "text/html",
-  eventStream: "text/event-stream",
-  json: "application/json",
-  ldJson: "application/ld+json",
-  xml: "application/xml",
-  xhtml: "application/xhtml+xml"
-} as const
-
-type WebMime = (typeof WEB_MIME)[keyof typeof WEB_MIME]
-
-const isMime = (mime: string, ...among: ReadonlyArray<WebMime>): boolean =>
-  among.some((candidate) => candidate === mime)
-
-const ParametersSchema = Schema.Struct({
-  url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096)).annotate({
-    description: "Complete public HTTP(S) URL to fetch."
-  }),
-  format: FormatSchema.pipe(
-    Schema.annotateEncoded({
-      description:
-        "Output format for HTML pages: markdown (readable, the default), text, or the html itself. Other text responses come back as they are."
-    })
-  ),
-  timeout_seconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_TIMEOUT_SECONDS }))
-    .pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_TIMEOUT_SECONDS)))
-    .pipe(
-      Schema.annotateEncoded({
-        description: `Whole-request timeout in seconds, from 1 to ${MAX_TIMEOUT_SECONDS}. Defaults to ${DEFAULT_TIMEOUT_SECONDS}.`
-      })
-    ),
-  ...textSelectFields
-})
+type WebFormat = typeof FormatSchema.Type
 
 export interface WebFetchAddress {
   readonly address: string
@@ -94,88 +59,37 @@ export interface FetchedPage {
 }
 
 const blockedIpv4 = new BlockList()
-for (const [network, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.88.99.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 4],
-  ["240.0.0.0", 4]
-] as const)
-  blockedIpv4.addSubnet(network, prefix, "ipv4")
+for (const entry of [
+  "0.0.0.0/8",
+  "10.0.0.0/8",
+  "100.64.0.0/10",
+  "127.0.0.0/8",
+  "169.254.0.0/16",
+  "172.16.0.0/12",
+  "192.0.0.0/24",
+  "192.0.2.0/24",
+  "192.88.99.0/24",
+  "192.168.0.0/16",
+  "198.18.0.0/15",
+  "198.51.100.0/24",
+  "203.0.113.0/24",
+  "224.0.0.0/4",
+  "240.0.0.0/4"
+]) {
+  const [net, prefix] = entry.split("/")
+  blockedIpv4.addSubnet(net ?? "", Number(prefix), "ipv4")
+}
 
 const publicIpv6 = new BlockList()
 publicIpv6.addSubnet("2000::", 3, "ipv6")
 const blockedIpv6 = new BlockList()
-for (const [network, prefix] of [
+for (const [net, prefix] of [
   ["2001::", 23],
   ["2001:db8::", 32],
   ["2002::", 16],
   ["3fff::", 20]
 ] as const)
-  blockedIpv6.addSubnet(network, prefix, "ipv6")
-
-const lookupHost = async (
-  hostname: string,
-  signal: AbortSignal
-): Promise<ReadonlyArray<WebFetchAddress>> =>
-  raceAbort(
-    dnsLookup(hostname, { all: true, verbatim: true }).then((addresses) =>
-      addresses.flatMap((address): ReadonlyArray<WebFetchAddress> =>
-        address.family === 4 || address.family === 6
-          ? [{ address: address.address, family: address.family }]
-          : []
-      )
-    ),
-    signal
-  )
-
-export const sendRequest = ({
-  url,
-  address,
-  headers,
-  signal,
-  method = "GET",
-  body
-}: WebFetchRequest): Promise<WebFetchResponse> =>
-  new Promise((resolve, reject) => {
-    const lookup: LookupFunction = (_hostname, options, callback): void => {
-      if (options.all === true) {
-        callback(null, [address])
-        return
-      }
-      callback(null, address.address, address.family)
-    }
-    const request = (url.protocol === WEB_PROTOCOL.https ? httpsRequest : httpRequest)(
-      url,
-      {
-        method,
-        headers,
-        lookup,
-        agent: false,
-        maxHeaderSize: 32 * 1024,
-        signal
-      },
-      (response) =>
-        resolve({
-          status: response.statusCode ?? 0,
-          headers: response.headers,
-          body: response,
-          cancel: () => response.destroy()
-        })
-    )
-    request.once("error", reject)
-    request.end(body)
-  })
+  blockedIpv6.addSubnet(net, prefix, "ipv6")
 
 const raceAbort = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T> =>
   new Promise((resolve, reject) => {
@@ -195,6 +109,44 @@ const raceAbort = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T> =>
     )
   })
 
+export const sendRequest = ({
+  url,
+  address,
+  headers,
+  signal,
+  method = "GET",
+  body
+}: WebFetchRequest): Promise<WebFetchResponse> =>
+  new Promise((resolve, reject) => {
+    const lookup: LookupFunction = (_hostname, options, callback): void => {
+      if (options.all === true) {
+        callback(null, [address])
+        return
+      }
+      callback(null, address.address, address.family)
+    }
+    const request = (url.protocol === WEB_PROTOCOL.https ? httpsRequest : httpRequest)(
+      url,
+      { method, headers, lookup, agent: false, maxHeaderSize: 32 * 1024, signal },
+      (response) =>
+        resolve({
+          status: response.statusCode ?? 0,
+          headers: response.headers,
+          body: response,
+          cancel: () => response.destroy()
+        })
+    )
+    request.once("error", reject)
+    request.end(body)
+  })
+
+const URL_REFUSAL: Record<WebUrlIssue, readonly [message: string, preview: string]> = {
+  invalid: ["web_fetch requires a complete, valid HTTP(S) URL.", "Invalid URL"],
+  scheme: ["web_fetch accepts only HTTP(S) URLs.", "Unsupported URL"],
+  credentials: ["web_fetch does not accept URLs containing credentials.", "Credential URL blocked"],
+  too_long: ["web_fetch URLs cannot exceed 4096 characters.", "URL too long"]
+}
+
 const canonicalUrl = (raw: string, base?: URL): URL => {
   if (raw !== raw.trim() || /[\u0000-\u001f\u007f]/u.test(raw)) {
     throw toolRefusal(
@@ -208,55 +160,48 @@ const canonicalUrl = (raw: string, base?: URL): URL => {
   throw toolRefusal(message, preview)
 }
 
-const URL_REFUSAL: Record<WebUrlIssue, readonly [message: string, preview: string]> = {
-  invalid: ["web_fetch requires a complete, valid HTTP(S) URL.", "Invalid URL"],
-  scheme: ["web_fetch accepts only HTTP(S) URLs.", "Unsupported URL"],
-  credentials: ["web_fetch does not accept URLs containing credentials.", "Credential URL blocked"],
-  too_long: ["web_fetch URLs cannot exceed 4096 characters.", "URL too long"]
-}
-
-const unbracketedHostname = (url: URL): string =>
-  url.hostname.startsWith("[") && url.hostname.endsWith("]")
-    ? url.hostname.slice(1, -1)
-    : url.hostname
-
 const isLocalHostname = (hostname: string): boolean => {
   const normalized = hostname.toLowerCase().replace(/\.$/u, "")
   return (
-    normalized === LOCALHOST ||
-    normalized.endsWith(".localhost") ||
-    normalized.endsWith(".local") ||
-    normalized.endsWith(".internal") ||
-    normalized.endsWith(".home.arpa")
+    normalized === "localhost" ||
+    [".localhost", ".local", ".internal", ".home.arpa"].some((suffix) =>
+      normalized.endsWith(suffix)
+    )
   )
 }
 
-const isPublicAddress = (address: WebFetchAddress): boolean => {
-  if (address.family === 4) return !blockedIpv4.check(address.address, "ipv4")
-  return publicIpv6.check(address.address, "ipv6") && !blockedIpv6.check(address.address, "ipv6")
-}
-
-const literalAddress = (hostname: string): WebFetchAddress | undefined => {
-  const family = isIP(hostname)
-  if (family === 4) return { address: hostname, family: 4 }
-  if (family === 6) return { address: hostname, family: 6 }
-  return undefined
-}
+const isPublicAddress = (address: WebFetchAddress): boolean =>
+  address.family === 4
+    ? !blockedIpv4.check(address.address, "ipv4")
+    : publicIpv6.check(address.address, "ipv6") && !blockedIpv6.check(address.address, "ipv6")
 
 export const publicAddress = async (url: URL, signal: AbortSignal): Promise<WebFetchAddress> => {
-  const hostname = unbracketedHostname(url)
+  const hostname =
+    url.hostname.startsWith("[") && url.hostname.endsWith("]")
+      ? url.hostname.slice(1, -1)
+      : url.hostname
   if (isLocalHostname(hostname)) {
     throw toolRefusal(
       "web_fetch cannot access local or private network hosts.",
       "Private host blocked"
     )
   }
-  const literal = literalAddress(hostname)
-  const addresses = literal === undefined ? await lookupHost(hostname, signal) : [literal]
+  const family = isIP(hostname)
+  const addresses: ReadonlyArray<WebFetchAddress> =
+    family === 4 || family === 6
+      ? [{ address: hostname, family }]
+      : await raceAbort(
+          dnsLookup(hostname, { all: true, verbatim: true }).then((found) =>
+            found.flatMap((entry): ReadonlyArray<WebFetchAddress> =>
+              entry.family === 4 || entry.family === 6
+                ? [{ address: entry.address, family: entry.family }]
+                : []
+            )
+          ),
+          signal
+        )
   const [first] = addresses
-  if (first === undefined) {
-    throw toolFault(`Could not resolve ${hostname}.`, "Host not found")
-  }
+  if (first === undefined) throw toolFault(`Could not resolve ${hostname}.`, "Host not found")
   if (addresses.some((address) => !isPublicAddress(address))) {
     throw toolRefusal(
       "web_fetch cannot access local, private, reserved, or mixed public/private hosts.",
@@ -268,57 +213,46 @@ export const publicAddress = async (url: URL, signal: AbortSignal): Promise<WebF
 
 const header = (headers: IncomingHttpHeaders, name: string): string | undefined => {
   const value = headers[name]
-  if (Array.isArray(value)) return value[0]
-  return value
+  return Array.isArray(value) ? value[0] : value
 }
 
-const accepts = (format: typeof FormatSchema.Type): string => {
-  switch (format) {
-    case WEB_FORMAT.markdown:
-      return "text/markdown, text/plain;q=0.9, text/html;q=0.8, application/json;q=0.7"
-    case WEB_FORMAT.text:
-      return "text/plain, text/markdown;q=0.9, text/html;q=0.8, application/json;q=0.7"
-    case WEB_FORMAT.html:
-      return "text/html, application/xhtml+xml;q=0.9, text/plain;q=0.8"
-  }
+const ACCEPT_BY_FORMAT: Record<WebFormat, string> = {
+  markdown: "text/markdown, text/plain;q=0.9, text/html;q=0.8, application/json;q=0.7",
+  text: "text/plain, text/markdown;q=0.9, text/html;q=0.8, application/json;q=0.7",
+  html: "text/html, application/xhtml+xml;q=0.9, text/plain;q=0.8"
 }
-
-const requestHeaders = (format: typeof FormatSchema.Type): Readonly<Record<string, string>> => ({
-  "user-agent": "Arden web_fetch",
-  accept: accepts(format),
-  "accept-language": "en-US,en;q=0.8",
-  "accept-encoding": "identity"
-})
-
-const isRedirect = (status: number): boolean =>
-  status === 301 || status === 302 || status === 303 || status === 307 || status === 308
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const READABLE_MIMES = new Set([
+  "application/json",
+  "application/ld+json",
+  "application/xml",
+  "application/xhtml+xml"
+])
+const HTML_MIMES = new Set(["text/html", "application/xhtml+xml"])
 
 const isReadableContentType = (mime: string): boolean =>
-  (mime.startsWith("text/") && !isMime(mime, WEB_MIME.eventStream)) ||
-  isMime(mime, WEB_MIME.json, WEB_MIME.ldJson, WEB_MIME.xml, WEB_MIME.xhtml) ||
+  (mime.startsWith("text/") && mime !== "text/event-stream") ||
+  READABLE_MIMES.has(mime) ||
   mime.endsWith("+json") ||
   mime.endsWith("+xml")
 
 const readBody = async (response: WebFetchResponse): Promise<Buffer> => {
   const length = Number(header(response.headers, "content-length"))
-  if (Number.isFinite(length) && length > MAX_RESPONSE_BYTES) {
-    response.cancel()
-    throw toolRefusal(
+  const tooLarge = () =>
+    toolRefusal(
       `Web response exceeds the ${formatBytes(MAX_RESPONSE_BYTES)} limit.`,
       "Response too large"
     )
+  if (Number.isFinite(length) && length > MAX_RESPONSE_BYTES) {
+    response.cancel()
+    throw tooLarge()
   }
   const chunks: Array<Buffer> = []
   let bytes = 0
   try {
     for await (const chunk of response.body) {
       bytes += chunk.byteLength
-      if (bytes > MAX_RESPONSE_BYTES) {
-        throw toolRefusal(
-          `Web response exceeds the ${formatBytes(MAX_RESPONSE_BYTES)} limit.`,
-          "Response too large"
-        )
-      }
+      if (bytes > MAX_RESPONSE_BYTES) throw tooLarge()
       chunks.push(Buffer.from(chunk))
     }
   } catch (cause) {
@@ -339,19 +273,20 @@ const decodeBody = (body: Buffer, contentType: string): string => {
 
 export const fetchPage = async (
   requested: URL,
-  format: typeof FormatSchema.Type,
+  format: WebFormat,
   signal: AbortSignal
 ): Promise<FetchedPage> => {
   let current = requested
+  const headers = {
+    "user-agent": "Arden web_fetch",
+    accept: ACCEPT_BY_FORMAT[format],
+    "accept-language": "en-US,en;q=0.8",
+    "accept-encoding": "identity"
+  }
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
     const address = await publicAddress(current, signal)
-    const response = await sendRequest({
-      url: current,
-      address,
-      headers: requestHeaders(format),
-      signal
-    })
-    if (isRedirect(response.status)) {
+    const response = await sendRequest({ url: current, address, headers, signal })
+    if (REDIRECT_STATUSES.has(response.status)) {
       response.cancel()
       const location = header(response.headers, "location")
       if (location === undefined || location.length === 0) {
@@ -372,7 +307,7 @@ export const fetchPage = async (
       throw failure(`Web server returned HTTP ${response.status}.`, `HTTP ${response.status}`)
     }
     const contentEncoding = header(response.headers, "content-encoding")?.trim().toLowerCase()
-    if (contentEncoding !== undefined && contentEncoding !== IDENTITY_ENCODING) {
+    if (contentEncoding !== undefined && contentEncoding !== "identity") {
       response.cancel()
       throw toolRefusal(
         `Web server ignored the identity encoding request (${contentEncoding}).`,
@@ -400,30 +335,7 @@ export const fetchPage = async (
   throw toolRefusal(`Web page exceeded ${MAX_REDIRECTS} redirects.`, "Too many redirects")
 }
 
-const boundedTitle = (title: string): string => clipLine(title, 256)
-
-const formatContent = (
-  page: FetchedPage,
-  format: typeof FormatSchema.Type
-): {
-  readonly content: string
-  readonly title: string | undefined
-  readonly body: string
-  readonly json: boolean
-} => {
-  const mime = textBefore(page.contentType, ";").trim().toLowerCase()
-  const rendered = isMime(mime, WEB_MIME.html, WEB_MIME.xhtml)
-    ? readHtml(page.content, { base: page.url, format })
-    : { content: page.content.trim(), title: undefined }
-  return {
-    content: rendered.content || "(page contained no readable text)",
-    title: rendered.title,
-    body: rendered.content,
-    json: isMime(mime, WEB_MIME.json) || mime.endsWith("+json")
-  }
-}
-
-const makeWebFetchTool = (): ServerTool =>
+export const webFetchTools = Effect.sync((): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: "web_fetch",
     summary: "Reads a web page.",
@@ -435,23 +347,35 @@ const makeWebFetchTool = (): ServerTool =>
       "For a large page or feed, set grep (a regular expression) to get only the matching lines with grep_context lines around them.",
       `It reads only text, HTML, JSON and XML responses up to ${formatBytes(MAX_RESPONSE_BYTES)}, and refuses local and private network hosts.`
     ].join(" "),
-    parameters: Schema.toStandardSchemaV1(ParametersSchema),
-    metadata: {
-      effect: "none",
+    parameters: params({
+      url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096)).annotate({
+        description: "Complete public HTTP(S) URL to fetch."
+      }),
+      format: FormatSchema.pipe(
+        Schema.annotateEncoded({
+          description:
+            "Output format for HTML pages: markdown (readable, the default), text, or the html itself. Other text responses come back as they are."
+        })
+      ),
+      timeout_seconds: defaultInt(
+        `Whole-request timeout in seconds, from 1 to ${MAX_TIMEOUT_SECONDS}. Defaults to ${DEFAULT_TIMEOUT_SECONDS}.`,
+        DEFAULT_TIMEOUT_SECONDS,
+        { min: 1, max: MAX_TIMEOUT_SECONDS }
+      ),
+      ...textSelectFields
+    }),
+    metadata: readToolMeta({
       display_name: "Web fetch",
       background: true,
       kind: "web",
-      action: "read",
       approval_preview: "Fetch a public web page.",
       source: "_web",
-      changes_state: false,
       concurrency_group: "web",
-      destructive: null,
       policy_scope: "external",
       permissions: ["web"],
       open_world: true,
       idempotent: true
-    },
+    }),
     execute: async (input, ctx) => {
       const requested = canonicalUrl(input.url)
       const timeout = abortAfter(
@@ -461,11 +385,17 @@ const makeWebFetchTool = (): ServerTool =>
       const signal = AbortSignal.any([ctx.signal, timeout.signal])
       try {
         const page = await fetchPage(requested, input.format, signal)
-        const { content, body, json, title: possibleTitle } = formatContent(page, input.format)
+        const mime = textBefore(page.contentType, ";").trim().toLowerCase()
+        const rendered = HTML_MIMES.has(mime)
+          ? readHtml(page.content, { base: page.url, format: input.format })
+          : { content: page.content.trim(), title: undefined }
+        const content = rendered.content || "(page contained no readable text)"
+        const json = mime === "application/json" || mime.endsWith("+json")
         ctx.run.codeMode.scriptFields(ctx.toolCallId, () =>
-          bodyFields(body, { declaredJson: json })
+          bodyFields(rendered.content, { declaredJson: json })
         )
-        const title = boundedTitle(possibleTitle ?? page.url.toString())
+        const title = clipLine(rendered.title ?? page.url.toString(), 256)
+        const excerpt = passage(content)
         const source_refs = [
           {
             provider: "web",
@@ -476,7 +406,7 @@ const makeWebFetchTool = (): ServerTool =>
             mime_type: page.contentType,
             use: "read" as const,
             href: page.url.toString(),
-            ...(passage(content) === undefined ? {} : { excerpt: passage(content) })
+            ...(excerpt === undefined ? {} : { excerpt })
           }
         ]
         const selected = selectText(content, input)
@@ -506,9 +436,7 @@ const makeWebFetchTool = (): ServerTool =>
             "Fetch timed out"
           )
         }
-        if (ctx.signal.aborted) {
-          throw toolFault("web_fetch was cancelled.", "Fetch cancelled")
-        }
+        if (ctx.signal.aborted) throw toolFault("web_fetch was cancelled.", "Fetch cancelled")
         throw toolFault(
           `Could not fetch ${requested.hostname}. Check the URL or retry.`,
           "Fetch failed"
@@ -517,6 +445,32 @@ const makeWebFetchTool = (): ServerTool =>
         timeout.cancel()
       }
     }
+  }),
+  defineServerTool({
+    name: "web_search",
+    summary: "Searches the web.",
+    description:
+      "Search the live public web and return cited sources. The model provider runs the search itself, so this tool is offered only with providers that support it.",
+    parameters: EMPTY_PARAMS,
+    parameterJsonSchema: { type: "object", properties: {}, additionalProperties: false },
+    metadata: readToolMeta({
+      display: [{ fact: "row", value: "web_sites" }],
+      hosted: true,
+      display_name: "Web search",
+      kind: "web",
+      approval_preview: "Search the public web.",
+      source: "_web",
+      concurrency_group: "web",
+      policy_scope: "external",
+      permissions: ["web"],
+      open_world: true,
+      idempotent: true
+    }),
+    execute: async () => {
+      throw toolFault(
+        "web_search requires an OpenAI Responses provider with hosted web search support.",
+        "Hosted web search unavailable"
+      )
+    }
   })
-
-export const webFetchTools = Effect.sync(() => [makeWebFetchTool()])
+])

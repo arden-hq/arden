@@ -1,165 +1,188 @@
-import { ToolExecutionError, type ToolContext } from "@arden-hq/loop"
+import type { ToolContext } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 
-import { defineServerTool, type ServerTool } from "./define.js"
-import { toolFailure } from "./tool-failure.js"
-import { recordApplied } from "../execution/tool-effect.js"
-import { WorkStore, type WorkStoreError } from "../persistence/work/store.js"
 import { AutomationBlockedKindSchema, AutomationQueue } from "../persistence/automations/queue.js"
-import type { AutomationStoreError } from "../persistence/automations/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
-import { appliedReceipt, inChatTarget } from "./call-receipt.js"
-import type { ServerRunContext } from "./run-context.js"
+import { TELL_OUTCOME, TELL_TEXT_LIMIT, WorkStore } from "../persistence/work/store.js"
 import { RUN_VERDICT, RUN_VERDICTS } from "../prompts/run-verdicts.js"
+import { appliedReceipt, inChatTarget } from "./call-receipt.js"
+import { defineServerTool, type ServerTool } from "./define.js"
+import type { ServerRunContext } from "./run-context.js"
+import { toolFailure, toolRefusal } from "./tool-failure.js"
+import { applyTool, enc, params, runEffect, trimField, writeToolMeta } from "./tool-kit.js"
 
 const ReportToolInputSchema = Schema.Union([
   Schema.Struct({
     event: Schema.Literal(RUN_VERDICT.blocked),
     kind: AutomationBlockedKindSchema.annotate({
-      description: [
-        "transient: a temporary problem that a later attempt may clear.",
-        "needs_input: the user must decide or supply something.",
-        "capability: no available tool can do this.",
-        "dependency: other work must finish first."
-      ].join(" ")
+      description:
+        "transient: a temporary problem that a later attempt may clear. needs_input: the user must decide or supply something. capability: no available tool can do this. dependency: other work must finish first."
     }),
-    line: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(400)).pipe(
-      Schema.annotateEncoded({
-        description:
-          "The user reads this. One or two plain sentences addressed to them: what is stuck and what they can do about it. Never name tools, IDs, rules or Arden's internal terms."
-      })
+    line: enc(
+      Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+      "The user reads this. One or two plain sentences addressed to them: what is stuck and what they can do about it. Never name tools, IDs, rules or Arden's internal terms."
     )
   }),
   Schema.Struct({
     event: Schema.Literal(RUN_VERDICT.news),
-    line: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(400)).pipe(
-      Schema.annotateEncoded({
-        description:
-          "The finding in one plain sentence addressed to the user. Never name tools, IDs, rules or Arden's internal terms."
-      })
+    line: enc(
+      Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+      "The finding in one plain sentence addressed to the user. Never name tools, IDs, rules or Arden's internal terms."
     )
   }),
   Schema.Struct({
     event: Schema.Literal(RUN_VERDICT.no_change),
-    evidence: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)).pipe(
-      Schema.annotateEncoded({
-        description: "Evidence checked and why it adds no meaningful change."
-      })
+    evidence: enc(
+      Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
+      "Evidence checked and why it adds no meaningful change."
     )
   })
 ]).pipe(Schema.toTaggedUnion("event"))
 
-const failure = (error: WorkStoreError | AutomationStoreError): ToolExecutionError =>
-  toolFailure(error, "Report not recorded")
-
-interface ReportToolServices {
-  readonly work: WorkStore["Service"]
-  readonly queue: AutomationQueue["Service"]
-  readonly sessions: SessionQueries["Service"]
+const chatReceipt = async (
+  sessions: SessionQueries["Service"],
+  ctx: ToolContext<ServerRunContext>,
+  chatId: string | undefined,
+  resourceRef: string,
+  title: string
+): Promise<Readonly<Record<string, unknown>>> => {
+  const header =
+    chatId === undefined
+      ? null
+      : await runEffect(
+          sessions.loadHistoryHeader(chatId).pipe(Effect.orElseSucceed(() => null)),
+          ctx.signal
+        )
+  return appliedReceipt(ctx, inChatTarget({ resourceRef, title, chat: header ?? undefined }))
 }
 
-const makeReportTool = ({ work, queue, sessions }: ReportToolServices): ServerTool =>
-  defineServerTool({
-    name: "report",
-    summary: "Reports back what a piece of work found, or that it could not finish.",
-    discovery: { group: "run_outcome" },
-    description: [
-      "Record a verdict on this Run: news, no_change or blocked. Your final reply is how the user hears what this Run did; a question or approval waiting on the user is its own record and needs no report.",
-      RUN_VERDICTS.news,
-      RUN_VERDICTS.no_change,
-      RUN_VERDICTS.blocked,
-      "A report does not update a Task or settle a question."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(ReportToolInputSchema),
-    metadata: {
-      display: [{ fact: "row", value: "report" }],
-      effect: "run_record",
-      outcome: true,
-      display_name: "Report",
-      kind: "tool",
-      action: "write",
-      source: "_runs",
-      changes_state: true,
-      target: "reported",
-      concurrency_group: "communication",
-      destructive: false,
-      idempotent: true,
-      ends_turn: { argument: "event", equals: "blocked" }
-    },
-    execute: async (input, ctx, effects) => {
-      if (input.event === RUN_VERDICT.blocked) {
-        await recordApplied(
-          effects,
-          Effect.runPromise(
-            queue
-              .reportBlocked({
-                sessionId: ctx.run.sessionId,
-                chatRunId: ctx.run.runId,
-                report: { kind: input.kind, reason: input.line }
-              })
-              .pipe(Effect.mapError(failure)),
-            { signal: ctx.signal }
-          )
-        )
-        return {
-          result: `Blocked: ${input.line}`,
-          preview: "Reported blocked",
-          data: { status: "blocked", kind: input.kind, reason: input.line },
-          host: await verdictReceipt(sessions, ctx, `Blocked: ${input.line}`)
-        }
-      }
-      if (input.event === RUN_VERDICT.news) {
-        effects.applied()
-        return {
-          result: "News recorded. Say it in your final reply; the user sees this Run's line.",
-          preview: "News recorded",
-          host: await verdictReceipt(sessions, ctx, `News: ${input.line}`)
-        }
-      }
-      const { quiet } = await recordApplied(
-        effects,
-        Effect.runPromise(
-          work.reportNoChange(ctx.run.runId, input.evidence).pipe(Effect.mapError(failure)),
-          { signal: ctx.signal }
-        )
-      )
-      const host = await verdictReceipt(sessions, ctx, `No change: ${input.evidence}`)
-      return quiet
-        ? {
-            host,
-            result:
-              "No-change outcome recorded. The Run remains inspectable; its routine completion will stay quiet if no actions or questions follow.",
-            preview: "No change recorded"
-          }
-        : {
-            host,
-            result:
-              "No-change reason recorded. This Run used a tool that may change state, so its result is delivered as usual instead of staying quiet.",
-            preview: "Delivered as usual"
-          }
-    }
-  })
-
-const verdictReceipt = async (
+const verdictReceipt = (
   sessions: SessionQueries["Service"],
   ctx: ToolContext<ServerRunContext>,
   title: string
-): Promise<Readonly<Record<string, unknown>>> => {
-  const header = await Effect.runPromise(
-    sessions.loadHistoryHeader(ctx.run.sessionId).pipe(Effect.orElseSucceed(() => null))
-  )
-  return appliedReceipt(
-    ctx,
-    inChatTarget({ resourceRef: `run:${ctx.run.runId}`, title, chat: header ?? undefined })
-  )
-}
+) => chatReceipt(sessions, ctx, ctx.run.sessionId, `run:${ctx.run.runId}`, title)
 
 export const reportTools = Effect.gen(function* () {
+  const work = yield* WorkStore
+  const queue = yield* AutomationQueue
+  const sessions = yield* SessionQueries
   return [
-    makeReportTool({
-      work: yield* WorkStore,
-      queue: yield* AutomationQueue,
-      sessions: yield* SessionQueries
+    defineServerTool({
+      name: "report",
+      summary: "Reports back what a piece of work found, or that it could not finish.",
+      discovery: { group: "run_outcome" },
+      description: [
+        "Record a verdict on this Run: news, no_change or blocked. Your final reply is how the user hears what this Run did; a question or approval waiting on the user is its own record and needs no report.",
+        RUN_VERDICTS.news,
+        RUN_VERDICTS.no_change,
+        RUN_VERDICTS.blocked,
+        "A report does not update a Task or settle a question."
+      ].join(" "),
+      parameters: Schema.toStandardSchemaV1(ReportToolInputSchema),
+      metadata: writeToolMeta({
+        display: [{ fact: "row", value: "report" }],
+        effect: "run_record",
+        outcome: true,
+        display_name: "Report",
+        source: "_runs",
+        concurrency_group: "communication",
+        destructive: false,
+        idempotent: true,
+        ends_turn: { argument: "event", equals: "blocked" }
+      }),
+      execute: async (input, ctx, effects) => {
+        if (input.event === RUN_VERDICT.blocked) {
+          await applyTool(
+            effects,
+            queue.reportBlocked({
+              sessionId: ctx.run.sessionId,
+              chatRunId: ctx.run.runId,
+              report: { kind: input.kind, reason: input.line }
+            }),
+            ctx.signal,
+            "Report not recorded"
+          )
+          return {
+            result: `Blocked: ${input.line}`,
+            preview: "Reported blocked",
+            data: { status: "blocked", kind: input.kind, reason: input.line },
+            host: await verdictReceipt(sessions, ctx, `Blocked: ${input.line}`)
+          }
+        }
+        if (input.event === RUN_VERDICT.news) {
+          effects.applied()
+          return {
+            result: "News recorded. Say it in your final reply; the user sees this Run's line.",
+            preview: "News recorded",
+            host: await verdictReceipt(sessions, ctx, `News: ${input.line}`)
+          }
+        }
+        const { quiet } = await applyTool(
+          effects,
+          work.reportNoChange(ctx.run.runId, input.evidence),
+          ctx.signal,
+          "Report not recorded"
+        )
+        const host = await verdictReceipt(sessions, ctx, `No change: ${input.evidence}`)
+        return {
+          host,
+          result: quiet
+            ? "No-change outcome recorded. The Run remains inspectable; its routine completion will stay quiet if no actions or questions follow."
+            : "No-change reason recorded. This Run used a tool that may change state, so its result is delivered as usual instead of staying quiet.",
+          preview: quiet ? "No change recorded" : "Delivered as usual"
+        }
+      }
     })
-  ]
+  ] satisfies ReadonlyArray<ServerTool>
+})
+
+export const tellTools = Effect.gen(function* () {
+  const work = yield* WorkStore
+  const sessions = yield* SessionQueries
+  return [
+    defineServerTool({
+      name: "tell",
+      summary: "Tells you about progress while it keeps working.",
+      discovery: { group: "run_outcome" },
+      description:
+        "Say something now to the person, or to the agent that started you, while you keep working: a milestone reached or a finding they should hear before you finish. It goes to the same place your final reply goes. Do not use it for the final result: your final reply is delivered by itself. Do not use it to ask a question: use ask_user instead. Use it rarely; only a few are allowed in one job.",
+      parameters: params({
+        text: trimField(
+          "One or two plain sentences addressed to the user: what you found or finished. Never name tools, IDs or Arden's internal terms.",
+          1,
+          TELL_TEXT_LIMIT
+        )
+      }),
+      metadata: writeToolMeta({
+        effect: "run_record",
+        outcome: true,
+        display_name: "Tell you",
+        source: "_runs",
+        concurrency_group: "communication",
+        destructive: false,
+        idempotent: true
+      }),
+      execute: async (input, ctx, effects) => {
+        const told = await runEffect(
+          work.tell({ runId: ctx.run.runId, toolCallId: ctx.toolCallId, text: input.text }),
+          ctx.signal
+        ).catch((error) => {
+          throw toolFailure(error, "Not told")
+        })
+        if (told.kind === TELL_OUTCOME.refused) throw toolRefusal(told.reason, "Not told")
+        effects.applied()
+        return {
+          result: "Told the user. Carry on with the work.",
+          preview: "Told you",
+          host: await chatReceipt(
+            sessions,
+            ctx,
+            told.chatId,
+            `tell:${ctx.run.runId}:${told.n}`,
+            input.text
+          )
+        }
+      }
+    })
+  ] satisfies ReadonlyArray<ServerTool>
 })

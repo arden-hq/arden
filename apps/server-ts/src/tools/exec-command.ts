@@ -1,25 +1,77 @@
-import { ToolExecutionError } from "@arden-hq/loop"
+import type { ToolContext } from "@arden-hq/loop"
+import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
+import { APPROVAL_MODE, PERMISSION_RULE_DECISION } from "@arden-hq/protocol/permissions"
+import { TERMINAL_ACCESS, TERMINAL_INPUT_STATUS } from "@arden-hq/protocol/sessions/terminals"
+import { countOf } from "@arden-hq/std/count"
+import { isWithin } from "@arden-hq/std/paths"
 import { Effect, Schema } from "effect"
+import { homedir } from "node:os"
+import path from "node:path"
 
-import { commandTarget } from "./action-targets.js"
-import { defineServerTool, type ServerTool } from "./define.js"
-import { RunQueries } from "../persistence/runs/queries.js"
-import { SpaceStore } from "../persistence/spaces/store.js"
-import { SessionQueries } from "../persistence/sessions/queries.js"
-import { PermissionRules } from "../persistence/permissions/rules.js"
-import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
 import { ConversationArtifacts } from "../artifacts/conversation.js"
+import { ServerConfig } from "../config/service.js"
+import { VaultKeys, type VaultKeysService } from "../credentials/vault-keys.js"
+import { sharedResourceSessions, type RunAuthority } from "../execution/authority.js"
+import { refusalPath } from "../execution/decide.js"
+import {
+  isSystemJobRun,
+  matchesHostCommands,
+  readRunRules,
+  ruleDecision,
+  type RunRules
+} from "../execution/rules.js"
+import { COMMAND_TOOL } from "../persistence/permissions/command-policy.js"
+import { PermissionRules } from "../persistence/permissions/rules.js"
+import { RunQueries } from "../persistence/runs/queries.js"
 import { sessionLineage } from "../persistence/sessions/lineage.js"
-import { changesNothing } from "./bash-safe-commands.js"
-import { commandCard, namesArdenData } from "./command-card.js"
+import { SessionQueries } from "../persistence/sessions/queries.js"
+import { SpaceStore } from "../persistence/spaces/store.js"
+import { resolveCommandSandbox } from "../runtime/command-sandbox.js"
+import { DataRoot } from "../runtime/data-root.js"
+import {
+  ardenStateRoot,
+  LOCAL_SANDBOX,
+  sessionPathPolicy,
+  type LocalPathServices
+} from "../storage/local-paths.js"
+import { PROCESS_EXIT, spawnLiveProcess, type ProcessExit } from "../terminals/live-process.js"
+import { TerminalSessions } from "../terminals/service.js"
+import { TERMINAL_EVENT, type TerminalInfo, type TerminalStore } from "../terminals/store.js"
+import { commandTarget } from "./action-targets.js"
+import type { HostCommandGrantPlan } from "./bash-permissions.js"
+import { changesNothing, commandReadsOnly } from "./bash-safe-commands.js"
 import { refuseNeverPaths } from "./command-paths.js"
-import { approvalPrompt, commandGrantPlan, networkReach, workingDirectory } from "./shell-policy.js"
+import { defineServerTool, type ServerApprovalPrompt, type ServerTool } from "./define.js"
+import { refusalError } from "./refusal.js"
+import type { ServerRunContext } from "./run-context.js"
 import {
   keyProxyFor,
   shellRuntime,
   type ShellRuntime,
   type ShellRuntimeOptions
 } from "./shell-invocation.js"
+import {
+  approvalPrompt,
+  approvalRule,
+  commandGrantPlan,
+  commandSkipsCard,
+  HOST_COMMAND_NEED,
+  hostCommandNeed,
+  networkReach,
+  ShellAccessSchema,
+  workingDirectory,
+  type ResolvedShell,
+  type TypedInto
+} from "./shell-policy.js"
+import {
+  COMMAND_STATE,
+  CommandInterrupted,
+  MAX_CAPTURE_BYTES,
+  runCommandUntil,
+  type CommandExited
+} from "./shell-run.js"
+import { toolRefusal } from "./tool-failure.js"
+import { optBool, optDesc, optInt, optStr, params, runEffect, strField } from "./tool-kit.js"
 import {
   EMPTY_LINE,
   INTERRUPT,
@@ -29,39 +81,181 @@ import {
   typedInputJudged,
   typedInputRefused,
   typeInto,
+  type TypedCommands,
   type TypedLine
 } from "./typed-input.js"
-import { sessionPathPolicy } from "../storage/local-paths.js"
-import { APPROVAL_MODE } from "@arden-hq/protocol/permissions"
-import { TERMINAL_INPUT_STATUS } from "@arden-hq/protocol/sessions/terminals"
-import { ServerConfig } from "../config/service.js"
-import { DataRoot } from "../runtime/data-root.js"
-import { resolveCommandSandbox } from "../runtime/command-sandbox.js"
-import { COMMAND_STATE, CommandInterrupted, runCommandUntil } from "./shell-run.js"
-import { TerminalSessions } from "../terminals/service.js"
-import { TERMINAL_EVENT, type TerminalInfo } from "../terminals/store.js"
-import { PROCESS_EXIT, spawnLiveProcess } from "../terminals/live-process.js"
-import { refusalPath } from "../execution/decide.js"
-import { refusalError } from "./refusal.js"
-import { toolRefusal } from "./tool-failure.js"
-import { VaultKeys } from "../credentials/vault-keys.js"
-import {
-  DEFAULT_WRITE_YIELD_MS,
-  DEFAULT_YIELD_MS,
-  ExecParametersSchema,
-  MAX_EXEC_YIELD_MS,
-  MIN_POLL_YIELD_MS,
-  WriteParametersSchema,
-  type ShellToolServices
-} from "./exec-command-parameters.js"
-import {
-  exitPreview,
-  exitedResult,
-  processState,
-  reachableTerminal,
-  terminalShell,
-  typedCard
-} from "./exec-command-support.js"
+
+const DEFAULT_YIELD_MS = 10_000
+const MAX_EXEC_YIELD_MS = 30_000
+const DEFAULT_WRITE_YIELD_MS = 1_000
+const MIN_POLL_YIELD_MS = 5_000
+const MAX_YIELD_INPUT_MS = 300_000
+const MIN_YIELD_MS = 250
+const MAX_COMMAND_LENGTH = 128_000
+
+const yieldTime = (description: string) => optInt(description, MIN_YIELD_MS, MAX_YIELD_INPUT_MS)
+
+interface ShellToolServices extends LocalPathServices {
+  readonly rules: PermissionRules["Service"]
+  readonly vault: VaultKeysService
+  readonly artifacts?: ConversationArtifacts["Service"]
+  readonly terminals: TerminalStore
+  readonly commandSandbox?: boolean
+}
+
+const namesArdenData = (
+  services: { readonly dataDir: string },
+  command: string,
+  resolved: Pick<ResolvedShell, "cwd" | "access">
+): boolean =>
+  resolved.access === TERMINAL_ACCESS.host &&
+  mentionsArdenData({ command, cwd: resolved.cwd, roots: ardenDataRoots(services.dataDir) })
+
+const commandCard = async (
+  services: { readonly rules: PermissionRules["Service"]; readonly dataDir: string },
+  input: {
+    readonly command: string
+    readonly resolved: Pick<ResolvedShell, "cwd" | "access" | "codeAgent">
+    readonly mode: ChatApprovalMode
+    readonly authority: RunAuthority
+    readonly plan?: (rules: RunRules) => Promise<HostCommandGrantPlan | undefined>
+    readonly typedInto?: TypedInto
+  }
+): Promise<ServerApprovalPrompt | undefined> => {
+  const { command, resolved } = input
+  if (resolved.access === TERMINAL_ACCESS.sandbox) return undefined
+  const ardenData = namesArdenData(services, command, resolved)
+  const rules = await runEffect(readRunRules(services.rules, input.authority)).catch(
+    () => undefined
+  )
+  const alwaysAsk =
+    rules === undefined || ruleDecision(rules, matchesHostCommands) === PERMISSION_RULE_DECISION.ask
+  const skips = commandSkipsCard({
+    access: resolved.access,
+    mode: input.mode,
+    alwaysAsk,
+    readsOnly: input.typedInto?.unknown !== true && commandReadsOnly(command, resolved.cwd),
+    codeAgent: resolved.codeAgent,
+    ardenData
+  })
+  const plan = rules === undefined ? undefined : await input.plan?.(rules)
+  const need = hostCommandNeed({
+    hostAsk: alwaysAsk,
+    rule: plan?.rule,
+    modeSkips: skips,
+    systemJob: isSystemJobRun(input.authority)
+  })
+  if (need === HOST_COMMAND_NEED.refuse)
+    throw toolRefusal(
+      `The user's rule says Arden never runs ${plan?.displayPrefixes.join(", ") ?? "this command"} on their Mac. Do not try another way; say what you needed instead.`,
+      "A rule refuses this command"
+    )
+  if (need === HOST_COMMAND_NEED.unlisted)
+    throw toolRefusal(
+      "No rule for Arden's own jobs allows this command, so it was not run. Do not try another way; say which command you needed and that the owner can allow it for Arden's own jobs.",
+      "No rule allows this command"
+    )
+  if (need === HOST_COMMAND_NEED.none || input.mode === APPROVAL_MODE.readOnly) return undefined
+  return approvalPrompt({
+    command,
+    resolved,
+    plan,
+    ardenData,
+    userOnly: need === HOST_COMMAND_NEED.ownerCard,
+    typedInto: input.typedInto
+  })
+}
+
+const exitedResult = async (
+  outcome: CommandExited,
+  {
+    cwd,
+    access,
+    preserveOutput,
+    ctx
+  }: {
+    readonly cwd: string
+    readonly access: string
+    readonly preserveOutput: (bytes: Buffer, truncated: boolean) => Promise<string | undefined>
+    readonly ctx: ToolContext<ServerRunContext>
+  }
+) => {
+  const artifactRef =
+    outcome.fullOutput !== undefined &&
+    (outcome.fullOutput.length > MAX_CAPTURE_BYTES || outcome.exitCode !== 0)
+      ? await preserveOutput(outcome.fullOutput, outcome.fullOutputTruncated)
+      : undefined
+  const artifactNote =
+    artifactRef === undefined
+      ? ""
+      : `\n\n${outcome.fullOutputTruncated ? "Output head and tail (middle omitted)" : "Full output"}: artifact_ref ${artifactRef}. To read it, copy it to a file with artifact_export, then use file_read.`
+  if (outcome.exitCode !== 0) {
+    throw toolRefusal(`${outcome.output}${artifactNote}`, `Exit ${outcome.exitCode}`)
+  }
+  return {
+    result: `${outcome.output}${artifactNote}`,
+    preview: countOf(outcome.output.split("\n").length, "output line"),
+    data: {
+      cwd,
+      access,
+      state: "exited",
+      ...(ctx.approval?.grantStanding === true && approvalRule(ctx.approval.data) !== undefined
+        ? { approval_rule: approvalRule(ctx.approval.data) }
+        : {}),
+      exit_code: outcome.exitCode,
+      stdout_bytes: outcome.stdoutBytes,
+      stderr_bytes: outcome.stderrBytes,
+      ...(artifactRef === undefined ? {} : { artifact_ref: artifactRef }),
+      output_artifact_truncated: outcome.fullOutputTruncated
+    }
+  }
+}
+
+const terminalShell = async (
+  services: ShellToolServices,
+  terminal: TerminalInfo,
+  ctx: { readonly run: ServerRunContext; readonly signal: AbortSignal }
+): Promise<Pick<ResolvedShell, "cwd" | "access" | "codeAgent">> => {
+  const session = await sessionPathPolicy(services, {
+    sessionId: ctx.run.sessionId,
+    runId: ctx.run.runId,
+    signal: ctx.signal
+  })
+  return {
+    cwd: terminal.cwd,
+    access: terminal.access,
+    codeAgent: session.sandbox === LOCAL_SANDBOX.codeAgent
+  }
+}
+
+const typedCard = (terminal: TerminalInfo, chars: string, commands: TypedCommands): TypedInto => ({
+  command: terminal.command,
+  toolCallId: terminal.toolCallId,
+  input: chars,
+  shown: commands.kind === TYPED_COMMANDS.lines ? commands.shown : chars,
+  unknown: commands.kind === TYPED_COMMANDS.lines && commands.unknown
+})
+
+const reachableTerminal = (
+  terminals: TerminalStore,
+  id: number,
+  run: ServerRunContext
+): TerminalInfo | undefined => {
+  const terminal = terminals.get(id)
+  if (terminal === undefined || terminal.sessionId === run.sessionId) return terminal
+  return sharedResourceSessions(run.authority, "agent_code").some(
+    (resource) => resource.session_id === terminal.sessionId
+  )
+    ? terminal
+    : undefined
+}
+
+const processState = (id: number, exit: ProcessExit | undefined): string => {
+  if (exit === undefined) return `Process running with session ID ${id}.`
+  return exit.kind === PROCESS_EXIT.code
+    ? `Process ${id} exited with code ${exit.code}.`
+    : `Process ${id} was stopped (${exit.signal}).`
+}
 
 const makeExecCommandTool = (
   services: ShellToolServices,
@@ -69,7 +263,7 @@ const makeExecCommandTool = (
 ): ServerTool => {
   const runtime = async (): Promise<ShellRuntime> =>
     shellRuntime({ commandSandbox: await resolveCommandSandbox(), ...options })
-  const tool: ServerTool = defineServerTool({
+  return defineServerTool({
     name: COMMAND_TOOL,
     summary: "Runs a command in a terminal on your Mac.",
     discovery: "always_loaded",
@@ -85,7 +279,28 @@ const makeExecCommandTool = (
       "Host access runs with no sandbox, with the user's HOME and PATH but without credential environment variables, and follows the chat's approval mode (the user may require their own approval for every host command). In a run no one is watching (an Automation, a Task's job, an agent a chat started), a host command that needs approval does not run then: its card waits for the user in this run's chat, and approving it runs the command. Skip it, finish the rest, and say in your report that it waits on the user's approval.",
       "Cancellation after the process starts can leave side effects with unknown outcome, so inspect state before retrying."
     ].join(" "),
-    parameters: Schema.toStandardSchemaV1(ExecParametersSchema),
+    parameters: params({
+      cmd: strField(
+        "Bash source passed to /bin/bash -c (1-128,000 characters). Each call starts a fresh process: quote paths and include all shell state the command needs.",
+        1,
+        MAX_COMMAND_LENGTH
+      ),
+      workdir: optStr(
+        "Directory to run in. Defaults to the current Local folder, must be inside allowed roots, and is required when no Local folder is set.",
+        1,
+        4_096
+      ),
+      access: optDesc(
+        ShellAccessSchema,
+        'Where the command runs. "sandbox" (the code-agent default): reads everything except secret folders, writes only the Local folder and temp, no network. "network": the same sandbox plus connections to other machines (not localhost or local sockets), for downloads, package installs, git over https and remote APIs; it follows the approval mode. "host" (the ordinary-Chat default): no sandbox, as the user would, behind approval; use it for ssh, saved logins or keys, and changes outside the Local folder.'
+      ),
+      tty: optBool(
+        "Run the command in a terminal with its input open, so write_stdin can answer its prompts and interactive tools behave as they would for a person. Defaults to false: input is closed, and a command that asks a question reads an empty answer."
+      ),
+      yield_time_ms: yieldTime(
+        "How long to wait for the command to finish before returning its session ID, in ms. Defaults to 10,000; waits at least 250 and at most 30,000, and larger values are cut to 30,000. The command keeps running after that."
+      )
+    }),
     metadata: {
       display: [
         { fact: "card", value: "command" },
@@ -138,9 +353,10 @@ const makeExecCommandTool = (
         ...(await runtime()),
         keyProxy: await keyProxyFor(services.vault, ctx.run.runId, access)
       }
-      const approvedCwd = ctx.approval?.data?.working_directory
-      const approvedAccess = ctx.approval?.data?.access
-      if (ctx.approval !== undefined && (approvedCwd !== cwd || approvedAccess !== access)) {
+      if (
+        ctx.approval !== undefined &&
+        (ctx.approval.data?.working_directory !== cwd || ctx.approval.data?.access !== access)
+      ) {
         throw toolRefusal(
           "The shell access changed after this command was approved. Request approval again.",
           "Shell access changed"
@@ -151,25 +367,25 @@ const makeExecCommandTool = (
         truncated: boolean
       ): Promise<string | undefined> => {
         if (services.artifacts === undefined || bytes.length === 0) return undefined
-        const lineage = await Effect.runPromise(
-          sessionLineage(services.sessions, ctx.run.sessionId)
-        )
-        const ownerSessionId = lineage.at(-1)?.sessionId
+        const ownerSessionId = (
+          await runEffect(sessionLineage(services.sessions, ctx.run.sessionId))
+        ).at(-1)?.sessionId
         if (ownerSessionId === undefined)
           throw toolRefusal("The command output owner could not be resolved.", "Output unavailable")
-        const manifest = await Effect.runPromise(
-          services.artifacts.createFile({
-            sessionId: ownerSessionId,
-            producerRunId: ctx.run.runId,
-            operationKey: `exec_command:${ctx.toolCallId}:output`,
-            source: { kind: "bytes", bytes, filename: "command-output.txt" },
-            title: "Command output",
-            summary: `${truncated ? "Output head and tail" : "Full output"} for command call ${ctx.toolCallId}`,
-            mediaType: "text/plain",
-            role: "working"
-          })
-        )
-        return manifest.ref
+        return (
+          await runEffect(
+            services.artifacts.createFile({
+              sessionId: ownerSessionId,
+              producerRunId: ctx.run.runId,
+              operationKey: `exec_command:${ctx.toolCallId}:output`,
+              source: { kind: "bytes", bytes, filename: "command-output.txt" },
+              title: "Command output",
+              summary: `${truncated ? "Output head and tail" : "Full output"} for command call ${ctx.toolCallId}`,
+              mediaType: "text/plain",
+              role: "working"
+            })
+          )
+        ).ref
       }
       const readsOnly = changesNothing(input.cmd, cwd)
       if (readsOnly) effects.unchanged()
@@ -226,10 +442,7 @@ const makeExecCommandTool = (
             message: `Command output saved as artifact_ref ${artifactRef}`,
             data: { artifact_ref: artifactRef, truncated: cause.outputTruncated }
           })
-        throw new ToolExecutionError(`${cause.message}${reference}`, {
-          preview: "Command interrupted",
-          retryable: false
-        })
+        throw toolRefusal(`${cause.message}${reference}`, "Command interrupted")
       }
       if (outcome.state === COMMAND_STATE.running) {
         if (terminalId === undefined) throw new Error("A running command has no terminal.")
@@ -252,7 +465,6 @@ const makeExecCommandTool = (
       return exitedResult(outcome, { cwd, access, preserveOutput, ctx })
     }
   })
-  return tool
 }
 
 const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
@@ -281,7 +493,19 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
       'Send "\\u0003" to stop it with Ctrl-C. Typing needs the command to have been started with tty=true.',
       "Only commands started in this Chat or a granted shared Session are reachable."
     ].join(" "),
-    parameters: Schema.toStandardSchemaV1(WriteParametersSchema),
+    parameters: params({
+      session_id: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)).annotate({
+        description: "The session ID exec_command returned for a command that was still running."
+      }),
+      chars: optStr(
+        'Characters to type, such as "y\\n". "\\u0003" sends Ctrl-C. Empty or omitted only reads new output.',
+        0,
+        8_000
+      ),
+      yield_time_ms: yieldTime(
+        "How long to wait for output. Defaults to 1,000 after typing and 5,000 for a read; waits at most 30,000, and a read at least 5,000. Returns early when the process ends."
+      )
+    }),
     metadata: {
       effect: "local_files",
       detached: true,
@@ -413,13 +637,17 @@ const makeWriteStdinTool = (services: ShellToolServices): ServerTool => {
       if (read === undefined) {
         throw toolRefusal(`Session ${input.session_id} is no longer available.`, "Unknown session")
       }
+      let exitLabel = "Still running"
+      if (read.exit !== undefined) {
+        exitLabel = read.exit.kind === PROCESS_EXIT.code ? `Exit ${read.exit.code}` : "Stopped"
+      }
       return {
         result: [
           processState(input.session_id, read.exit),
           ...(read.omitted === 0 ? [] : [`[${read.omitted} earlier characters were dropped]`]),
           read.output.length === 0 ? "(no new output)" : `Output:\n${read.output}`
         ].join("\n"),
-        preview: read.exit === undefined ? "Still running" : exitPreview(read.exit),
+        preview: exitLabel,
         data: {
           session_id: input.session_id,
           state: read.exit === undefined ? "running" : "exited",
@@ -444,3 +672,54 @@ export const shellTools = Effect.gen(function* () {
   }
   return [makeExecCommandTool(services), makeWriteStdinTool(services)]
 })
+
+const ARDEN_DATA_PATH_CHAR = /[A-Za-z0-9_.\-/~$]/
+
+const ardenDataRoots = (dataDir: string): ReadonlyArray<string> => [
+  ...new Set([path.resolve(dataDir), ardenStateRoot(dataDir)])
+]
+
+const dataSpellings = (root: string, home: string, cwd: string): ReadonlyArray<string> => {
+  const rel = (base: string) =>
+    root !== base && isWithin(base, root)
+      ? path.relative(base, root).split(path.sep).join("/")
+      : undefined
+  const fromHome = rel(home)
+  const fromCwd = rel(cwd)
+  return [
+    root,
+    ...(fromHome === undefined
+      ? []
+      : [`~/${fromHome}`, `$HOME/${fromHome}`, `\${HOME}/${fromHome}`]),
+    ...(fromCwd === undefined ? [] : [fromCwd, `./${fromCwd}`])
+  ]
+}
+
+const standaloneMention = (text: string, start: number, end: number): boolean => {
+  const prev = text[start - 1]
+  const next = text[end]
+  return (
+    (prev === undefined || !ARDEN_DATA_PATH_CHAR.test(prev)) &&
+    (next === undefined || next === "/" || !ARDEN_DATA_PATH_CHAR.test(next))
+  )
+}
+
+export const mentionsArdenData = (input: {
+  readonly command: string
+  readonly cwd: string
+  readonly roots: ReadonlyArray<string>
+  readonly home?: string
+}): boolean => {
+  const home = input.home ?? homedir()
+  if (input.roots.some((root) => isWithin(root, input.cwd))) return true
+  const text = input.command.replaceAll(/["']/g, "").toLowerCase()
+  return input.roots.some((root) =>
+    dataSpellings(root, home, input.cwd).some((spelling) => {
+      const needle = spelling.toLowerCase()
+      for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) {
+        if (standaloneMention(text, at, at + needle.length)) return true
+      }
+      return false
+    })
+  )
+}

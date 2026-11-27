@@ -62,7 +62,13 @@ it("removes space_page_* wrappers while keeping wiki_* tools in space, all and w
         )
       )
       const spaceNames = spaces.map((tool) => tool.definition.name)
-      expect(spaceNames).toEqual(["space_list", "space_board_read"])
+      expect(spaceNames).toEqual([
+        "space_list",
+        "space_board_read",
+        "space_archive",
+        "space_create",
+        "space_settings_update"
+      ])
       expect(spaceNames).not.toContain("space_page_read")
       expect(spaceNames).not.toContain("space_page_patch")
       expect(spaceNames).not.toContain("space_page_write")

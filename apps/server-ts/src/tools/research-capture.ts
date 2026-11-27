@@ -15,7 +15,8 @@ import type { ServerToolRun } from "../chat/runner-contract.js"
 import type { ToolsetMiddleware } from "../execution/toolset-middleware.js"
 import { workflowOperationId } from "../workflows/identity.js"
 import { readsOnly } from "../execution/impact.js"
-import { toolFailure, toolFault } from "./tool-failure.js"
+import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
+import { runEffect } from "./tool-kit.js"
 
 export const operationId = (
   ctx: {
@@ -86,47 +87,41 @@ export const captureResearchSources = (options: {
       ) {
         return next(request)
       }
-      const signal = request.signal === undefined ? undefined : { signal: request.signal }
-      const snapshot = await Effect.runPromise(sessions.loadHeaderSnapshot(run.sessionId), signal)
+      const snapshot = await runEffect(sessions.loadHeaderSnapshot(run.sessionId), request.signal)
       const agent =
         snapshot?.header.sessionType === SESSION_TYPE.agent
           ? readAgentSessionMetadata(snapshot.metadata)
           : null
       if (agent?.mode !== AGENT_MODE.research) return next(request)
-      if (agent.researchWorkspaceId === null) {
-        throw new ToolExecutionError(
+      if (agent.researchWorkspaceId === null)
+        throw toolRefusal(
           "This research agent has no workspace. Source reads are unavailable for every path; changing files will not repair it. Report the blocker instead of retrying other files.",
-          {
-            preview: "Research source capture failed",
-            retryable: false
-          }
+          "Research source capture failed"
         )
-      }
       const result = await next(request)
       if (result.is_error === true) return result
       const source = sourceIdentity(tool, request.args, result)
-      const captured = await Effect.runPromise(
-        workspace.captureSource({
-          workspaceId: agent.researchWorkspaceId,
-          operationId: workflowOperationId(
-            run.runId,
-            request.toolCallId,
-            "research_source_capture"
-          ),
-          ...source,
-          text: result.content
-        }),
-        signal
-      ).catch((cause: unknown) => {
-        throw researchCaptureFailure(cause)
-      })
+      const captured = await runEffect(
+        workspace
+          .captureSource({
+            workspaceId: agent.researchWorkspaceId,
+            operationId: workflowOperationId(
+              run.runId,
+              request.toolCallId,
+              "research_source_capture"
+            ),
+            ...source,
+            text: result.content
+          })
+          .pipe(Effect.mapError(researchCaptureFailure)),
+        request.signal
+      )
       const snapshotRef = captured.result["snapshot_ref"]
-      if (typeof snapshotRef !== "string") {
-        throw new ToolExecutionError("Research source capture returned no snapshot reference", {
-          preview: "Research source capture failed",
-          retryable: true
-        })
-      }
+      if (typeof snapshotRef !== "string")
+        throw toolFault(
+          "Research source capture returned no snapshot reference",
+          "Research source capture failed"
+        )
       return {
         ...result,
         content: `${canonicalResearchText(result.content)}\n\n[Research snapshot: ${snapshotRef}; workspace revision: ${captured.revision}]`,

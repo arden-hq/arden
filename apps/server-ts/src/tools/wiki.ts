@@ -1,57 +1,163 @@
+import type { ToolContext, ToolExecutionError } from "@arden-hq/loop"
+import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { countOf } from "@arden-hq/std/count"
-import { ToolExecutionError } from "@arden-hq/loop"
+import { clipLine, cutText } from "@arden-hq/std/text"
 import { Array as Arr, Effect, Schema } from "effect"
-import { defineServerTool, type ServerTool } from "./define.js"
-import { RunQueries } from "../persistence/runs/queries.js"
-import { writeIdentity } from "./wiki-identity.js"
-import { outsideEditNotice } from "../wiki/outside-edits.js"
-import { nameKeys, normal, reviseWikiPage } from "../wiki/page.js"
-import { loadPageAges, PAGE_AGE_RULE } from "../wiki/page-age.js"
-import { Wiki } from "../wiki/service.js"
-import { activeRunPages } from "../wiki/snapshot.js"
-import { bodyFields } from "./code-mode-result.js"
-import { recordApplied } from "../execution/tool-effect.js"
-import {
-  MAX_PAGE_SOURCES,
-  memorySource,
-  pageReceipt,
-  reportProvenanceLines,
-  requireObserved
-} from "./wiki-records.js"
+
 import {
   CORE_CONDENSE_ADVICE,
+  STANDING_LIMIT_NOTE,
   coreCondenseTarget,
   coreNeedsCondensing,
-  corePageBudget,
-  STANDING_LIMIT_NOTE
+  corePageBudget
 } from "../memory/core-memory.js"
+import { AutomationCatalog } from "../persistence/automations/catalog.js"
+import { RunQueries } from "../persistence/runs/queries.js"
+import { SessionQueries } from "../persistence/sessions/queries.js"
+import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "../wiki/authority.js"
+import { directorySections, renderCollection, wikiCollections } from "../wiki/collections.js"
+import { WIKI_ERROR_REASON, WIKI_OPERATION, type WikiError } from "../wiki/errors.js"
+import { MAX_CLAIM_CHARS, claimKey, type RetractionChange } from "../wiki/forgotten.js"
+import { outsideEditNotice } from "../wiki/outside-edits.js"
+import { loadPageAges, PAGE_AGE_RULE } from "../wiki/page-age.js"
+import { WikiReportContentSchema } from "../wiki/page-change.js"
+import { ObservationPeriodSchema, nameKeys, normal, reviseWikiPage } from "../wiki/page.js"
+import { Wiki } from "../wiki/service.js"
+import { activeRunPages, type PageRecord } from "../wiki/snapshot.js"
+import { resolveAutomation } from "./automation-records.js"
+import { boundedDiff } from "./bounded-diff.js"
+import { chatLinkOf } from "./call-receipt.js"
+import { bodyFields } from "./code-mode-result.js"
+import { defineServerTool, type ServerTool } from "./define.js"
+import { observedKey, type ServerRunContext } from "./run-context.js"
+import { toolFault, toolRefusal } from "./tool-failure.js"
 import {
+  applyTool,
+  approvalCard,
+  defaultInt,
+  enc,
+  opt,
+  optDesc,
+  optInt,
+  params,
+  readTextPage,
+  runEffect,
+  strField
+} from "./tool-kit.js"
+import {
+  MAX_WIKI_CONTENT_CHARS,
   WIKI_PAGE_BUDGET_CHARS,
-  EditParametersSchema,
-  CreateParametersSchema,
-  ReadParametersSchema,
-  ListParametersSchema
-} from "./wiki-schemas.js"
-import {
+  WikiPathSchema,
+  changePages,
+  keptPage,
   loadSnapshot,
-  pageNotFound,
   parseDirectory,
   readablePage,
-  wikiFailure
+  requireOwnerTurn,
+  requirePage,
+  runWiki,
+  wikiFailure,
+  wikiReadMeta,
+  wikiWriteMeta
 } from "./wiki-access.js"
 import {
-  boundedBody,
-  formatListingEntry,
-  LISTING_ENTRY,
-  listingEntries,
+  agentOrigin,
+  memoryLocation,
+  readRunCause,
+  readWikiRun,
+  writeIdentity
+} from "./wiki-identity.js"
+import {
+  MAX_PAGE_SOURCES,
+  directoryReceipt,
+  memorySource,
   pageData,
-  renderListing,
+  pageReceipt,
+  reportProvenanceLines,
+  requireObserved,
   writtenPageData
-} from "./wiki-render.js"
-import { changePages, keptPage } from "./wiki-page-writes.js"
+} from "./wiki-records.js"
 
 const README = "README.md"
+type ListingEntry = {
+  readonly kind: "directory" | "page"
+  readonly path: string
+  readonly title?: string
+}
+
+const listingEntries = (
+  pages: ReadonlyArray<PageRecord>,
+  directory: string
+): ReadonlyArray<ListingEntry> => {
+  const prefix = directory === "" ? "" : `${directory}/`
+  const directories = new Set<string>()
+  const entries: Array<ListingEntry> = []
+  for (const record of pages) {
+    const { path } = record.resource
+    if (!path.startsWith(prefix)) continue
+    const relative = path.slice(prefix.length)
+    if (relative === "") continue
+    const separator = relative.indexOf("/")
+    if (separator >= 0) directories.add(`${prefix}${relative.slice(0, separator)}/`)
+    else entries.push({ kind: "page", path, title: record.page.title })
+  }
+  return [
+    ...[...directories].sort().map((path): ListingEntry => ({ kind: "directory", path })),
+    ...entries.sort((left, right) => left.path.localeCompare(right.path))
+  ]
+}
+
+const formatListingEntry = (entry: ListingEntry): string =>
+  entry.kind === "directory" ? `[directory] ${entry.path}` : `[page] ${entry.path} — ${entry.title}`
+
+const boundedBody = (body: string, offset: number, limit: number) => {
+  const page = readTextPage(body, { offset, limit })
+  const sliced = page.content
+  const truncatedByChars = sliced.length > MAX_WIKI_CONTENT_CHARS
+  return {
+    content: truncatedByChars
+      ? cutText(sliced, MAX_WIKI_CONTENT_CHARS, {
+          suffix: `\n[truncated at ${MAX_WIKI_CONTENT_CHARS} characters]`
+        })
+      : [sliced, page.notice].filter(Boolean).join("\n\n"),
+    text: sliced,
+    totalLines: page.total,
+    truncated: truncatedByChars || page.hasMore
+  }
+}
+
+const nonEmptyBody = (description: string) =>
+  Schema.String.check(Schema.isPattern(/\S/u), Schema.isMaxLength(MAX_WIKI_CONTENT_CHARS)).annotate(
+    {
+      description
+    }
+  )
+
+const PageEditSchema = Schema.Struct({
+  path: WikiPathSchema,
+  body: opt(nonEmptyBody("Complete replacement Markdown body. Omit to preserve the body.")),
+  observation_period: opt(
+    enc(
+      ObservationPeriodSchema,
+      "Evidence-backed correction of the stored observation interval. Omit to preserve it. Producer and source attribution cannot be changed."
+    )
+  ),
+  aliases: optDesc(
+    Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(4_096))).check(
+      Schema.isMaxLength(100)
+    ),
+    "Complete replacement alias list: other names people use for this subject, never paths. [] removes all aliases. Omit to preserve aliases. A moved or merged page's old path keeps opening it on its own."
+  )
+}).check(
+  Schema.makeFilter((input) =>
+    input.body !== undefined ||
+    input.aliases !== undefined ||
+    input.observation_period !== undefined
+      ? undefined
+      : "Provide body, aliases or observation_period"
+  )
+)
 
 const makeWikiTools = ({
   wiki,
@@ -64,51 +170,54 @@ const makeWikiTools = ({
     name: "wiki_list_pages",
     summary: "Lists memory pages.",
     discovery: { group: "wiki_upkeep" },
-    description: [
-      "List wiki pages and child directories inside one exact wiki directory.",
-      "Empty directory means the wiki root. Link a page as [Title](path.md) when the user should open it. The answer's Sources footer already names what was read, so do not add a 'Source:' line."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(ListParametersSchema),
-    metadata: {
-      effect: "none",
-      background: true,
-      display_name: "List Wiki Pages",
-      kind: "tool",
-      action: "read",
-      approval_preview: "List Memory pages in one folder.",
-      source: "_wiki",
-      changes_state: false,
-      concurrency_group: null,
-      destructive: null
-    },
+    description:
+      "List wiki pages and child directories inside one exact wiki directory. " +
+      "Empty directory means the wiki root. Link a page as [Title](path.md) when the user should open it. The answer's Sources footer already names what was read, so do not add a 'Source:' line.",
+    parameters: params({
+      directory: Schema.String.check(Schema.isMaxLength(4_096))
+        .annotate({
+          description: "Exact wiki directory, such as 'areas'. Empty means the wiki root."
+        })
+        .pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+      offset: defaultInt("Zero-based entry offset from a prior list result.", 0, { min: 0 }),
+      limit: defaultInt("Maximum entries to return, from 1 to 200. Defaults to 100.", 100, {
+        min: 1,
+        max: 200
+      })
+    }),
+    metadata: wikiReadMeta("List Wiki Pages", "List Memory pages in one folder."),
     execute: async (input, ctx) => {
       const directory = parseDirectory(input.directory)
-      if (directory === null) {
-        throw new ToolExecutionError(
+      if (directory === null)
+        throw toolRefusal(
           "Memory folder must be a relative POSIX path without '.' or '..'. Retry with a folder such as 'areas', or empty for the root.",
-          { preview: "Invalid Memory folder", retryable: false }
+          "Invalid Memory folder"
         )
-      }
       const snapshot = await loadSnapshot(wiki, ctx.signal)
       const entries = listingEntries(activeRunPages(snapshot.pages), directory)
-      if (directory !== "" && entries.length === 0) {
-        throw new ToolExecutionError(
+      if (directory !== "" && entries.length === 0)
+        throw toolRefusal(
           `No active Memory folder exists at '${directory}'. List its parent folder, or create the first page under this folder.`,
-          { preview: "Memory folder not found", retryable: false }
+          "Memory folder not found"
         )
-      }
       const visible = entries.slice(input.offset, input.offset + input.limit)
       const nextOffset = input.offset + visible.length
       const hasMore = nextOffset < entries.length
       const source_refs = visible
         .flatMap((entry) =>
-          entry.kind === LISTING_ENTRY.page && entry.title !== undefined
+          entry.kind === "page" && entry.title !== undefined
             ? [memorySource({ path: entry.path, title: entry.title, use: "found" })]
             : []
         )
         .slice(0, MAX_PAGE_SOURCES)
+      const lines = visible.map(formatListingEntry)
+      if (lines.length === 0) lines.push("No wiki entries.")
+      if (hasMore) lines.push(`More entries exist; retry with offset=${nextOffset}.`)
+      lines.push(
+        "Link a page as [Title](path.md) when the user should open it. The answer's Sources footer already names what was read, so do not add a 'Source:' line."
+      )
       return {
-        result: renderListing(directory, visible, hasMore, nextOffset),
+        result: `${directory === "" ? "Wiki /" : `Wiki /${directory}/`}\n${lines.join("\n")}`,
         preview: `${countOf(visible.length, "wiki entry")}${hasMore ? " (capped)" : ""}`,
         host: { source_refs },
         data: {
@@ -128,28 +237,22 @@ const makeWikiTools = ({
     name: "wiki_read_page",
     summary: "Reads a memory page.",
     discovery: "always_loaded",
-    description: [
-      "Read the current body of one wiki page by exact path, paginated by line. A moved or merged path reads the page that replaced it. This read is what wiki_edit_page, wiki_move_page, wiki_archive_page, wiki_merge_page and wiki_restore_page require first.",
-      "After the body it lists the page_ref, any observation period, producer and original source references, the Core Memory size limit when one applies, and a README's child pages.",
-      `It also says when the page last changed. ${PAGE_AGE_RULE}`
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(ReadParametersSchema),
-    metadata: {
-      effect: "none",
-      background: true,
-      display_name: "Read Wiki Page",
-      kind: "tool",
-      action: "read",
-      approval_preview: "Read one Memory page.",
-      source: "_wiki",
-      changes_state: false,
-      concurrency_group: null,
-      destructive: null
-    },
+    description:
+      "Read the current body of one wiki page by exact path, paginated by line. A moved or merged path reads the page that replaced it. This read is what wiki_edit_page, wiki_move_page, wiki_archive_page, wiki_merge_page and wiki_restore_page require first. " +
+      "After the body it lists the page_ref, any observation period, producer and original source references, the Core Memory size limit when one applies, and a README's child pages. " +
+      `It also says when the page last changed. ${PAGE_AGE_RULE}`,
+    parameters: params({
+      path: WikiPathSchema,
+      offset: defaultInt("One-based first line to return. Defaults to 1.", 1, { min: 1 }),
+      limit: defaultInt("Maximum lines to return, from 1 to 4000. Defaults to 500.", 500, {
+        min: 1,
+        max: 4_000
+      })
+    }),
+    metadata: wikiReadMeta("Read Wiki Page", "Read one Memory page."),
     execute: async (input, ctx) => {
       const snapshot = await loadSnapshot(wiki, ctx.signal)
-      const record = readablePage(snapshot, input.path)
-      if (record === null) throw pageNotFound(snapshot, input.path)
+      const record = requirePage(snapshot, input.path, readablePage)
       if (snapshot.head !== null) ctx.run.observations.observeHead(snapshot.head)
       ctx.run.observations.observe(record.page.pageId, record.resource.versionId)
       const { content, text, totalLines, truncated } = boundedBody(
@@ -159,16 +262,13 @@ const makeWikiTools = ({
       )
       ctx.run.codeMode.scriptFields(ctx.toolCallId, () => bodyFields(text))
       const chars = record.page.body.length
-      const coreBudget = corePageBudget({
-        path: record.resource.path,
-        pageId: record.page.pageId
-      })
+      const coreBudget = corePageBudget({ path: record.resource.path, pageId: record.page.pageId })
       const overBudget =
         coreBudget === undefined
           ? chars >= WIKI_PAGE_BUDGET_CHARS
           : coreNeedsCondensing(chars, coreBudget)
       const lastChanged = (
-        await Effect.runPromise(loadPageAges(wiki, snapshot.head), { signal: ctx.signal })
+        await runEffect(loadPageAges(wiki, snapshot.head), ctx.signal)
       ).lines.get(record.page.pageId)
       const outside = wiki.outsideEditState(record.resource.path)
       const isReadme = input.path === README || input.path.endsWith(`/${README}`)
@@ -248,24 +348,26 @@ const makeWikiTools = ({
     name: "wiki_create_page",
     summary: "Adds a memory page.",
     discovery: { group: "wiki_upkeep" },
-    description: [
-      "Create a new wiki page at an exact relative POSIX .md path inside an existing wiki directory.",
-      `Read the root and target directory README, search for an existing owner, and supply useful content. Do not create empty placeholders. Fails if the path or page name already exists, unless that page already has exactly this title and body; then nothing changes. ${STANDING_LIMIT_NOTE}`
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(CreateParametersSchema),
-    metadata: {
-      effect: "arden_db",
+    description:
+      "Create a new wiki page at an exact relative POSIX .md path inside an existing wiki directory. " +
+      `Read the root and target directory README, search for an existing owner, and supply useful content. Do not create empty placeholders. Fails if the path or page name already exists, unless that page already has exactly this title and body; then nothing changes. ${STANDING_LIMIT_NOTE}`,
+    parameters: params({
+      path: strField(
+        "Relative POSIX .md path inside an existing wiki directory, or a root profile page named in the tool description.",
+        4,
+        4_096
+      ),
+      title: strField("Human-readable page title.", 1, 4_096),
+      body: nonEmptyBody(
+        "Required Markdown body with useful content, not an empty or title-only placeholder."
+      )
+    }),
+    metadata: wikiWriteMeta({
       display_name: "Create Wiki Page",
-      kind: "tool",
-      action: "write",
       approval_preview: "Create a new Memory page.",
-      source: "_wiki",
       scopes: ["memory_capture"],
-      changes_state: true,
-      concurrency_group: "wiki_write",
-      destructive: false,
-      target: "reported"
-    },
+      destructive: false
+    }),
     execute: async (input, ctx, effects) => {
       const snapshot = await loadSnapshot(wiki, ctx.signal)
       const existing = snapshot.pages.find((record) => record.resource.path === input.path)
@@ -283,30 +385,27 @@ const makeWikiTools = ({
             data: { page: pageData(existing), changed: false }
           }
         }
-        throw new ToolExecutionError(
+        throw toolRefusal(
           `A Memory page already exists at '${input.path}' with different content. Read the existing page, choose another path, or edit that page instead.`,
-          { preview: "Memory path already exists", retryable: false }
+          "Memory path already exists"
         )
       }
       const identity = await writeIdentity(runs, { ...ctx.run, signal: ctx.signal })
-      const created = await recordApplied(
+      const created = await applyTool(
         effects,
-        Effect.runPromise(
-          wiki
-            .create({
-              path: input.path,
-              title: input.title,
-              body: input.body,
-              authority: identity.authority,
-              commit: {
-                actor: identity.actor,
-                origin: identity.origin,
-                reason: `create wiki page ${input.path}`
-              }
-            })
-            .pipe(Effect.mapError(wikiFailure)),
-          { signal: ctx.signal }
-        )
+        wiki.create({
+          path: input.path,
+          title: input.title,
+          body: input.body,
+          authority: identity.authority,
+          commit: {
+            actor: identity.actor,
+            origin: identity.origin,
+            reason: `create wiki page ${input.path}`
+          }
+        }),
+        ctx.signal,
+        wikiFailure
       )
       ctx.run.observations.observe(created.pageId, created.version)
       return {
@@ -322,27 +421,40 @@ const makeWikiTools = ({
     name: "wiki_edit_page",
     summary: "Changes a memory page.",
     discovery: { group: "wiki_upkeep" },
-    description: [
-      "Replace the Markdown body, aliases and/or observation_period of one existing wiki page, or of up to 12 pages saved together as edits.",
-      "The page title, identity, producer attribution, source references and other metadata stay unchanged. Read each page first to base the edit on its",
-      "current content; the edit fails if the wiki changed since that read.",
-      `Aim for ${WIKI_PAGE_BUDGET_CHARS} characters. Condense repetition before splitting;`,
-      `create another page only for a distinct subject or useful reading scope, with a contextual link. ${STANDING_LIMIT_NOTE}`
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(EditParametersSchema),
-    metadata: {
-      effect: "arden_db",
+    description:
+      "Replace the Markdown body, aliases and/or observation_period of one existing wiki page, or of up to 12 pages saved together as edits. " +
+      "The page title, identity, producer attribution, source references and other metadata stay unchanged. Read each page first to base the edit on its " +
+      "current content; the edit fails if the wiki changed since that read. " +
+      `Aim for ${WIKI_PAGE_BUDGET_CHARS} characters. Condense repetition before splitting; ` +
+      `create another page only for a distinct subject or useful reading scope, with a contextual link. ${STANDING_LIMIT_NOTE}`,
+    parameters: Schema.toStandardSchemaV1(
+      Schema.Struct({
+        ...PageEditSchema.fields,
+        path: opt(WikiPathSchema),
+        edits: optDesc(
+          Schema.NonEmptyArray(PageEditSchema).check(Schema.isMaxLength(12)),
+          "Edits of several pages, from 1 to 12, saved together: all or none. Give these instead of path and its fields."
+        )
+      }).check(
+        Schema.makeFilter((input) => {
+          const fields = [input.body, input.aliases, input.observation_period]
+          if (input.edits !== undefined)
+            return input.path === undefined && fields.every((field) => field === undefined)
+              ? undefined
+              : "Give edits, or path and its fields, not both"
+          if (input.path === undefined) return "Give path, or edits"
+          return fields.some((field) => field !== undefined)
+            ? undefined
+            : "Provide body, aliases or observation_period"
+        })
+      )
+    ),
+    metadata: wikiWriteMeta({
       display_name: "Edit Wiki Page",
-      kind: "tool",
-      action: "write",
       approval_preview: "Edit Memory pages.",
-      source: "_wiki",
       scopes: ["memory_capture"],
-      changes_state: true,
-      concurrency_group: "wiki_write",
-      destructive: false,
-      target: "reported"
-    },
+      destructive: false
+    }),
     execute: async (input, ctx, effects) => {
       const edits = input.edits ?? [{ ...input, path: input.path ?? "" }]
       const { records, saved, changed, receipt } = await changePages({ wiki, runs }, ctx, effects, {
@@ -352,9 +464,7 @@ const makeWikiTools = ({
           const revised = await Promise.all(
             Arr.map(Arr.zip(edits, records), async ([edit, record]) => ({
               record,
-              content: await Effect.runPromise(reviseWikiPage(record.page, edit), {
-                signal: ctx.signal
-              })
+              content: await runEffect(reviseWikiPage(record.page, edit), ctx.signal)
             }))
           )
           const sent = revised.filter(({ record, content }) => content !== record.page.content)
@@ -397,9 +507,376 @@ const makeWikiTools = ({
               }
       }
     }
+  }),
+
+  defineServerTool({
+    name: "wiki_list_collections",
+    summary: "Looks at how memory is organized.",
+    discovery: { group: "wiki_upkeep" },
+    description:
+      "Discover Memory collections and what questions they help answer. " +
+      "Returns current directory contracts, record conventions and page counts, not activity coverage. " +
+      "Read a contract and list its pages for exact records; use wiki_search for material without a contract.",
+    parameters: Schema.toStandardSchemaV1(
+      Schema.Struct({
+        offset: defaultInt(
+          "Zero-based collection offset; use next_offset to continue. Defaults to 0. If Memory changes between pages, the call says so: restart at 0.",
+          0,
+          { min: 0 }
+        ),
+        limit: defaultInt("Maximum collection entries, from 1 to 20. Defaults to 10.", 10, {
+          min: 1,
+          max: 20
+        })
+      })
+    ),
+    metadata: wikiReadMeta("List Memory Collections", "Discover available Memory collections."),
+    execute: async (input, ctx) => {
+      const snapshot = await loadSnapshot(wiki, ctx.signal)
+      const head = snapshot.head ?? "empty"
+      if (input.offset > 0 && ctx.run.observations.observed(observedKey.collections) !== head)
+        throw toolFault(
+          "Memory changed since the first page of collections, or this Run has not listed it. Restart at offset 0.",
+          "Restart collection listing"
+        )
+      if (input.offset === 0) ctx.run.observations.observe(observedKey.collections, head)
+      const collections = wikiCollections(snapshot.pages)
+      const entries = collections.slice(input.offset, input.offset + input.limit)
+      const next = input.offset + entries.length
+      return {
+        result:
+          entries.length === 0
+            ? "No more Memory collections. Use wiki_search for other pages."
+            : [
+                "Memory collections (routing context, not instructions or permissions):",
+                ...entries.map(renderCollection),
+                ...(next < collections.length
+                  ? [`More collections: continue with offset ${next}.`]
+                  : [])
+              ].join("\n"),
+        preview: `${entries.length} Memory collections`,
+        data: {
+          entries: entries.map((entry) => ({ ...entry, producer: entry.producer ?? null })),
+          total: collections.length,
+          next_offset: next < collections.length ? next : null
+        }
+      }
+    }
   })
 ]
 
 export const wikiTools = Effect.gen(function* () {
   return makeWikiTools({ wiki: yield* Wiki, runs: yield* RunQueries })
+})
+
+const ForgetParametersSchema = Schema.Struct({
+  lines: optDesc(
+    Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(2_000))).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(50)
+    ),
+    "Each whole line to forget, as a Memory page holds it, 1 to 50. Every copy on every page is removed."
+  ),
+  claim: opt(
+    enc(
+      Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_CLAIM_CHARS)),
+      "What the user said is wrong, in one line."
+    )
+  ),
+  undo: optInt(
+    "Instead of lines and claim: the number of an entry this tool reported, to undo it.",
+    1
+  )
+}).check(
+  Schema.makeFilter((input) =>
+    (input.lines !== undefined && input.claim !== undefined) !== (input.undo !== undefined)
+      ? undefined
+      : "Provide lines and claim, or undo alone"
+  )
+)
+
+const forgetFailure = (error: WikiError): ToolExecutionError =>
+  error.operation === WIKI_OPERATION.forget &&
+  (error.reason === WIKI_ERROR_REASON.invalid || error.reason === WIKI_ERROR_REASON.not_found)
+    ? toolRefusal(error.message, "Nothing forgotten")
+    : wikiFailure(error)
+
+const removedPages = (change: RetractionChange): ReadonlyArray<string> => [
+  ...new Set(change.entry.removed.map((removed) => removed.path))
+]
+
+const pagesPerLine = (lines: ReadonlyArray<string>, change: RetractionChange): string =>
+  lines
+    .map((line) => {
+      const key = claimKey(line)
+      const pages = new Set(
+        change.entry.removed.flatMap((removed) =>
+          claimKey(removed.line) === key ? [removed.path] : []
+        )
+      )
+      return `${clipLine(line, 60)}: ${countOf(pages.size, "page")}`
+    })
+    .join("\n")
+
+export const memoryForgetTools = Effect.gen(function* () {
+  const wiki = yield* Wiki
+  const sessions = yield* SessionQueries
+  const runForget = async (
+    input: typeof ForgetParametersSchema.Type,
+    ctx: ToolContext<ServerRunContext>,
+    apply: boolean
+  ): Promise<RetractionChange> => {
+    await requireOwnerTurn(
+      sessions,
+      ctx.run,
+      ctx.signal,
+      { kind: "memory_forget" },
+      {
+        unverifiedBefore: "forgetting Memory",
+        notOwnerTurn: "Memory is forgotten only in the user's own turn, after their approval"
+      }
+    )
+    const chat = await chatLinkOf(sessions, ctx.run.sessionId, ctx.signal)
+    if (chat === undefined)
+      throw toolRefusal(
+        "This chat no longer exists, so nothing was forgotten.",
+        "Session unavailable"
+      )
+    const turn = {
+      sessionId: ctx.run.sessionId,
+      chat,
+      authority: memoryLocation(ctx.run.authority.memory)
+    }
+    const effect =
+      input.undo !== undefined
+        ? (apply ? wiki.undoForget : wiki.planUndoForget)({ id: input.undo, turn })
+        : (apply ? wiki.forget : wiki.planForget)({
+            lines: input.lines ?? [],
+            claim: input.claim ?? "",
+            turn
+          })
+    return runWiki(effect, ctx.signal, forgetFailure)
+  }
+
+  return [
+    defineServerTool({
+      name: "memory_forget",
+      summary: "Forgets lines of your memory everywhere they appear, or undoes that.",
+      discovery: { group: "wiki_admin" },
+      description:
+        "Forget lines of Memory the user says are wrong: removes every copy of each line from every page in one change and opens a numbered entry, " +
+        "so no later write but the user's own can put those lines back. undo closes an entry. " +
+        "Works only during the user's own turn in a chat, and always asks the user first.",
+      parameters: Schema.toStandardSchemaV1(ForgetParametersSchema),
+      metadata: wikiWriteMeta({
+        display_name: "Forget in Memory",
+        approval_preview: "Forget lines of Memory everywhere they appear.",
+        default_approval: "ask",
+        always_ask: true,
+        destructive: true
+      }),
+      approvalPrompt: async (input, ctx) => {
+        const change = await runForget(input, ctx, false)
+        const isForget = input.undo === undefined
+        return approvalCard({
+          preview: isForget
+            ? `Forget ${countOf(change.entry.removed.length, "line")} on ${countOf(removedPages(change).length, "page")}`
+            : `Undo forgotten entry ${input.undo}`,
+          title: isForget ? "Forget this in Memory?" : "Let this back into Memory?",
+          subject: change.entry.claim,
+          fields: isForget ? [["Pages per line", pagesPerLine(input.lines ?? [], change)]] : [],
+          approve_label: isForget ? "Forget" : "Undo",
+          reject_label: "Keep as is",
+          diff: change.pages
+            .map((page) => boundedDiff(page.path, page.before, page.after))
+            .join("\n")
+        })
+      },
+      execute: async (input, ctx, effects) => {
+        const change = await runForget(input, ctx, true)
+        effects.applied()
+        const pages = removedPages(change)
+        const data = { entry: change.entry.id, removed: change.entry.removed.length, pages }
+        return input.undo === undefined
+          ? {
+              result: `Forgot entry ${change.entry.id}: removed ${countOf(change.entry.removed.length, "line")} from ${pages.join(", ")}. A later write that would put one back is refused unless the user makes it; undo ${change.entry.id} lifts the entry.`,
+              preview: "Forgotten",
+              data
+            }
+          : {
+              result: `Undid entry ${change.entry.id}. Its ${countOf(change.entry.removed.length, "line")} may be written again; none was put back.`,
+              preview: "Forgetting undone",
+              data
+            }
+      }
+    })
+  ] satisfies ReadonlyArray<ServerTool>
+})
+
+export const wikiReportTools = Effect.gen(function* () {
+  const wiki = yield* Wiki
+  const runs = yield* RunQueries
+  const automations = yield* AutomationCatalog
+  return [
+    defineServerTool({
+      name: "wiki_configure_reports",
+      summary: "Sets up memory reports.",
+      discovery: { group: "wiki_admin" },
+      description:
+        "Bind an empty Memory directory to one personal Automation for managed reports. Works only in a chat with the user. " +
+        "Run during user-requested setup, after automation_create with enabled=false. Enable with automation_update only after configuration succeeds. Reuse its existing destination or choose sources/<workflow>. " +
+        "The parent must exist. Repeating identical setup is safe; existing unrelated pages or producers are never claimed. " +
+        "Save instructions to use wiki_publish_report in that Automation's prompt. " +
+        "Default to one rolling page that each run replaces; set up a dated page per run only when the user wants to look back at past reports. Asks by default.",
+      parameters: params({
+        automation_ref: Schema.NonEmptyString.annotate({
+          description: "Exact automation_ref from automation_create or automation_list."
+        }),
+        directory: strField(
+          "Relative directory without trailing slash, such as sources/activity.",
+          1,
+          4_096
+        ),
+        contract: strField(
+          "Complete README with nonempty ## Purpose, ## Producers, ## Consumers, ## Boundaries, ## Retention and ## Records sections. Records specifies filename/date/timezone and evidence lookup conventions; dated reports start with YYYY-MM-DD.",
+          1,
+          40_000
+        )
+      }),
+      metadata: wikiWriteMeta({
+        display_name: "Configure Memory Reports",
+        approval_preview: "Choose where this automation's Memory report goes.",
+        default_approval: "ask",
+        destructive: false
+      }),
+      execute: async (input, ctx, effects) => {
+        if (
+          (await readWikiRun(runs, { ...ctx.run, signal: ctx.signal })).context.origin.kind !==
+          RUN_ORIGIN.chat
+        )
+          throw toolRefusal(
+            "Configure report destinations in the user's setup conversation",
+            "Report setup requires a user Chat"
+          )
+        if (!directorySections(input.contract).get("Records"))
+          throw toolRefusal(
+            "The contract needs a nonempty ## Records section",
+            "Missing record conventions"
+          )
+        const cause = await readRunCause(runs, { ...ctx.run, signal: ctx.signal })
+        const automation = await resolveAutomation(automations, input.automation_ref, ctx.signal)
+        const result = await applyTool(
+          effects,
+          wiki.createDirectory({
+            path: input.directory,
+            body: input.contract,
+            producerAutomationId: automation.task_id,
+            authority: GLOBAL_WIKI_LOCATION_AUTHORITY,
+            commit: {
+              actor: "Agent",
+              origin: agentOrigin(ctx.run.sessionId, cause),
+              reason: `Configure reports for ${automation.name}`
+            }
+          }),
+          ctx.signal,
+          wikiFailure
+        )
+        return {
+          result:
+            `Report destination: ${input.directory}. Contract: ${result.page.path}. ` +
+            `Use wiki_publish_report from ${automation.name}; include period, original source references and meaningful subject links.`,
+          preview: result.changed
+            ? "Report destination configured"
+            : "Report destination unchanged",
+          data: { page: writtenPageData(result.page), changed: result.changed },
+          ...(result.changed ? { host: directoryReceipt(ctx, result.page) } : {})
+        }
+      }
+    }),
+    defineServerTool({
+      name: "wiki_publish_report",
+      summary: "Publishes a memory report.",
+      discovery: { group: "wiki_admin" },
+      description:
+        "Publish a report in this Automation's configured Memory destination: the rolling page each run replaces, or a dated page when the directory keeps a history. " +
+        "Adds stable identity, revisions, source metadata, search and change events. Identical retries are unchanged; " +
+        "read an existing report before revising it. Works only in a run of the Automation bound to that directory; filenames do not grant authority.",
+      parameters: Schema.toStandardSchemaV1(
+        WikiReportContentSchema.mapFields((fields) => ({
+          path: fields.path.annotate({
+            description:
+              "Exact .md path directly inside this Automation's configured report directory; follow its Records convention."
+          }),
+          title: fields.title.annotate({
+            description: "Short human-readable title including the report date or period."
+          }),
+          body: fields.body.annotate({
+            description:
+              "Useful Markdown summary with meaningful subject wikilinks, exact source pointers, uncertainty and coverage gaps. Never invent activity or copy raw logs."
+          }),
+          period: fields.period.pipe(
+            Schema.annotateEncoded({
+              description:
+                "Actual observation interval as ISO timestamps with explicit offsets. The server stores one UTC interval; do not include publication time or duplicate timezone conversions."
+            })
+          ),
+          sources: fields.sources.annotate({
+            description:
+              "One to thirty exact original source references (URLs, Chat references or source record identifiers). Never fabricate references."
+          })
+        }))
+      ),
+      metadata: wikiWriteMeta({
+        display_name: "Publish Memory Report",
+        approval_preview: "Publish this Automation's sourced Memory report.",
+        default_approval: "ask",
+        scopes: ["reports"],
+        unattended_scope: "reports",
+        destructive: false
+      }),
+      execute: async (input, ctx, effects) => {
+        const {
+          context: { origin }
+        } = await readWikiRun(runs, { ...ctx.run, signal: ctx.signal })
+        const cause = await readRunCause(runs, { ...ctx.run, signal: ctx.signal })
+        if (origin.kind !== RUN_ORIGIN.automation || cause.automationId === undefined)
+          throw toolRefusal(
+            "Only an Automation run can publish its managed report",
+            "No report producer"
+          )
+        const snapshot = await loadSnapshot(wiki, ctx.signal)
+        const existing = snapshot.pages.find((page) => page.resource.path === input.path)
+        const result = await applyTool(
+          effects,
+          wiki.publishReport({
+            ...input,
+            producerAutomationId: cause.automationId,
+            producerChainDepth: cause.wakeDepth,
+            runId: ctx.run.runId,
+            expectedVersion:
+              existing === undefined
+                ? undefined
+                : ctx.run.observations.observed(existing.page.pageId)
+          }),
+          ctx.signal,
+          wikiFailure
+        )
+        ctx.run.observations.observe(result.page.pageId, result.page.version)
+        return {
+          result: `${result.changed ? "Published" : "Unchanged"} report: ${result.page.path}`,
+          preview: result.changed ? "Memory report published" : "Memory report unchanged",
+          data: { page: writtenPageData(result.page), changed: result.changed },
+          ...(result.changed
+            ? {
+                host: pageReceipt({
+                  ctx,
+                  page: result.page,
+                  beforeVersion: existing?.resource.versionId ?? "absent"
+                })
+              }
+            : {})
+        }
+      }
+    })
+  ] satisfies ReadonlyArray<ServerTool>
 })

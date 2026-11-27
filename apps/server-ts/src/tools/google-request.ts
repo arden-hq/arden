@@ -1,4 +1,4 @@
-import { ToolExecutionError, type PauseRequested } from "@arden-hq/loop"
+import { type PauseRequested, type ToolExecutionError } from "@arden-hq/loop"
 import {
   GOOGLE_SERVICE_ID,
   type GoogleAccount,
@@ -6,15 +6,120 @@ import {
 } from "@arden-hq/protocol/google"
 import { Effect, Option, Schema } from "effect"
 
-import { GOOGLE_SERVICE_NAMES, googleConnectionPause } from "../google/recovery.js"
+import type { CallEffects } from "../execution/tool-effect.js"
 import {
+  GOOGLE_API_ERROR_REASON,
   GOOGLE_CONNECTION_REASON,
   GOOGLE_DIAGNOSTIC,
-  GOOGLE_API_ERROR_REASON,
   type GoogleConnectionError
 } from "../google/errors.js"
+import { GOOGLE_SERVICE_NAMES, googleConnectionPause } from "../google/recovery.js"
+import type { ServerToolMetadataInput } from "./define.js"
+import { decodeOpaque } from "../lib/opaque-ref.js"
 import type { GoogleToolConnections } from "./google-accounts.js"
-import type { CallEffects } from "../execution/tool-effect.js"
+import { toolOutcomeError, toolRefusal } from "./tool-failure.js"
+import { opt, readToolMeta, runEffect, writeToolMeta } from "./tool-kit.js"
+
+export const MAX_FOUND_SOURCES = 50
+export const optS = opt(Schema.String)
+export const optB = opt(Schema.Boolean)
+
+export const decodeGooglePageRef = <S extends Schema.Top & { readonly DecodingServices: never }>(
+  schema: S,
+  value: string | undefined,
+  invalidMessage: string,
+  matches: (decoded: S["Type"]) => boolean
+): S["Type"] | undefined => {
+  if (value === undefined) return undefined
+  const decoded = Option.getOrUndefined(decodeOpaque(schema, value))
+  if (decoded === undefined || !matches(decoded))
+    throw toolRefusal(invalidMessage, "Invalid page reference")
+  return decoded
+}
+
+const SERVICE_PERMISSION: Readonly<Record<GoogleServiceId, string>> = {
+  gmail: "email",
+  calendar: "calendar",
+  google_drive: "google_drive"
+}
+
+export const googleReadMeta = (
+  service: GoogleServiceId,
+  display_name: string,
+  approval_preview: string,
+  extra?: Partial<ServerToolMetadataInput>
+): ServerToolMetadataInput =>
+  readToolMeta({
+    display_name,
+    approval_preview,
+    source: service,
+    policy_scope: "external",
+    permissions: [SERVICE_PERMISSION[service]],
+    ...extra
+  })
+
+export const googleWriteMeta = (
+  service: GoogleServiceId,
+  display_name: string,
+  approval_preview: string,
+  extra: Partial<ServerToolMetadataInput> & {
+    readonly destructive: boolean
+    readonly effect?: ServerToolMetadataInput["effect"]
+  }
+): ServerToolMetadataInput =>
+  writeToolMeta({
+    display_name,
+    approval_preview,
+    source: service,
+    effect: extra.effect ?? "external",
+    default_approval: "ask",
+    policy_scope: "external",
+    permissions: [SERVICE_PERMISSION[service]],
+    idempotent: false,
+    ...extra
+  })
+
+export const jsonInit = (
+  method: string,
+  body: unknown,
+  headers?: Readonly<Record<string, string>>
+): RequestInit => ({
+  method,
+  headers: { "content-type": "application/json", ...headers },
+  body: JSON.stringify(body)
+})
+
+export const urlWith = (
+  base: string | URL,
+  params: Readonly<Record<string, string | ReadonlyArray<string> | undefined>>
+): string => {
+  const url = base instanceof URL ? new URL(base.href) : new URL(base)
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined) continue
+    if (Array.isArray(value)) {
+      for (const item of value) url.searchParams.append(key, item)
+    } else {
+      url.searchParams.set(key, value as string)
+    }
+  }
+  return url.href
+}
+
+export type GoogleClientCall = (
+  url: string,
+  accountRef: string | undefined,
+  signal: AbortSignal,
+  options?: {
+    readonly init?: RequestInit
+    readonly effects?: CallEffects
+    readonly response?: { readonly kind: "binary"; readonly maxBytes: number }
+  }
+) => Promise<{ readonly account: GoogleAccount; readonly value: unknown }>
+
+export const makeGoogleClient =
+  (google: GoogleToolConnections, service: GoogleServiceId): GoogleClientCall =>
+  (url, accountRef, signal, options) =>
+    googleCall({ google, service, url, accountRef, signal, ...options })
 
 export const googleCall = async ({
   google,
@@ -35,7 +140,7 @@ export const googleCall = async ({
   readonly effects?: CallEffects
   readonly response?: { readonly kind: "binary"; readonly maxBytes: number }
 }): Promise<{ readonly account: GoogleAccount; readonly value: unknown }> =>
-  Effect.runPromise(
+  runEffect(
     google
       .request({
         service,
@@ -49,7 +154,7 @@ export const googleCall = async ({
         Effect.tapError((error) => Effect.sync(() => recordGoogleAnswer(effects, error))),
         Effect.mapError((error) => googleToolFailure(error, service, accountRef))
       ),
-    { signal }
+    signal
   )
 
 export const recordGoogleAnswer = (
@@ -74,13 +179,11 @@ export const decodeGoogle = <S extends Schema.ConstraintDecoder<unknown>>(
   const decode = Schema.decodeUnknownOption(schema)
   const names = GOOGLE_SERVICE_NAMES[service]
   return (value) =>
-    Option.getOrThrowWith(
-      decode(value),
-      () =>
-        new ToolExecutionError(`${names.label} returned an invalid ${label}.`, {
-          preview: `Invalid ${names.failure} response`,
-          retryable: false
-        })
+    Option.getOrThrowWith(decode(value), () =>
+      toolRefusal(
+        `${names.label} returned an invalid ${label}.`,
+        `Invalid ${names.failure} response`
+      )
     )
 }
 
@@ -94,16 +197,16 @@ export const googleToolFailure = (
     error.diagnostic.kind === GOOGLE_DIAGNOSTIC.http &&
     error.diagnostic.status === 412
   ) {
-    return new ToolExecutionError(
+    return toolRefusal(
       "This Calendar event changed before the update reached Google. Read the event and request approval again; the update was not applied.",
-      { preview: "Calendar event changed", retryable: false }
+      "Calendar event changed"
     )
   }
   const pause = googleConnectionPause(error, service, accountRef)
   if (pause !== undefined) return pause
   const names = GOOGLE_SERVICE_NAMES[service]
   const failure = (preview: string, retryable = false): ToolExecutionError =>
-    new ToolExecutionError(error.message, { preview, retryable })
+    toolOutcomeError(error.message, preview, retryable)
   switch (error.reason) {
     case GOOGLE_CONNECTION_REASON.authRequired:
     case GOOGLE_CONNECTION_REASON.notConfigured:

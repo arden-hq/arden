@@ -12,7 +12,7 @@ import { ToolExecutionStore } from "../src/persistence/tools/store.js"
 import { TranscriptQueries } from "../src/persistence/transcript/queries.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { approvalReviewAuthority } from "../src/tools/approval-review-authority.js"
-import { chatHandoff } from "../src/tools/chat-handoff.js"
+import { chatHandoff } from "../src/tools/session-actions.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const AT = "2026-10-14T16:12:46.510Z"

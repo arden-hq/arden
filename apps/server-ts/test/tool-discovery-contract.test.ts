@@ -1,8 +1,7 @@
-import { Schema } from "effect"
 import { expect, it } from "vitest"
 import { defineServerTool, type ToolDiscovery } from "../src/tools/define.js"
 import { applyToolCatalog, preloadToolNames } from "../src/tools/tool-catalog.js"
-import { EmptyParametersSchema } from "../src/tools/automation-tool-schema.js"
+import { EMPTY_PARAMS } from "../src/tools/tool-kit.js"
 
 const tool = (
   name: string,
@@ -13,7 +12,7 @@ const tool = (
     summary: `Does ${name}.`,
     ...(extra.discovery === undefined ? {} : { discovery: extra.discovery as ToolDiscovery }),
     description: `The long text the model reads for ${name}.`,
-    parameters: Schema.toStandardSchemaV1(EmptyParametersSchema),
+    parameters: EMPTY_PARAMS,
     metadata: {
       effect: "none",
       display_name: name,

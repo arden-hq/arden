@@ -2,11 +2,10 @@ import { LOCAL_FOLDER_LIMITS } from "@arden-hq/protocol/spaces"
 import { access } from "node:fs/promises"
 import path from "node:path"
 
-import { Effect } from "effect"
-
 import type { SpaceFolderApprovalData } from "../persistence/permissions/space-folder-approval.js"
 import { type LocalPathServices } from "../storage/local-paths.js"
 import type { ServerRunContext } from "./run-context.js"
+import { runEffect } from "./tool-kit.js"
 import { tooWide } from "../fs/protected-paths.js"
 import { realHome } from "../storage/local-directory.js"
 import { ardenStateRoot } from "../storage/local-paths.js"
@@ -74,13 +73,13 @@ export const folderGrantFor = async (
     tooWide(folder, { stateRoots: [ardenStateRoot(services.dataDir)], home: realHome() })
   )
     return undefined
-  const snapshot = await Effect.runPromise(
+  const snapshot = await runEffect(
     services.sessions.loadHeaderSnapshot(ctx.run.sessionId),
-    { signal: ctx.signal }
+    ctx.signal
   )
   const spaceId = snapshot?.header.spaceId ?? null
   if (spaceId === null) return undefined
-  const space = await Effect.runPromise(services.spaces.get(spaceId), { signal: ctx.signal })
+  const space = await runEffect(services.spaces.get(spaceId), ctx.signal)
   return space !== null && space.archived_at == null
     ? { place: "space", id: spaceId, folder }
     : undefined

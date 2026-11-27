@@ -6,18 +6,14 @@ import {
   MCP_SERVER_PRESET,
   MCP_TOOL_TITLE,
   MCP_TRANSPORT,
-  type McpFolder,
   type McpServer
 } from "@arden-hq/protocol/mcp"
 import type { ConnectedServer } from "../persistence/capability-offers/match.js"
-import type { RuntimeEntry } from "./runtime-state.js"
-
-const publicFolder = (cwd: string | null): McpFolder =>
-  cwd === null ? { kind: MCP_FOLDER.home } : { kind: MCP_FOLDER.folder, path: cwd }
+import type { RuntimeEntry } from "./runtime.js"
 
 export const publicServer = (entry: RuntimeEntry, identity: string | null): McpServer => {
   const { config } = entry
-  const transport = config.transport
+  const { transport } = config
   return {
     name: config.name,
     preset:
@@ -45,7 +41,10 @@ export const publicServer = (entry: RuntimeEntry, identity: string | null): McpS
             command: transport.command,
             args: transport.args,
             environmentKeys: transport.environmentKeys,
-            cwd: publicFolder(transport.cwd)
+            cwd:
+              transport.cwd === null
+                ? { kind: MCP_FOLDER.home }
+                : { kind: MCP_FOLDER.folder, path: transport.cwd }
           }
         : {
             type: "http",

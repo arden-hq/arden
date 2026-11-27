@@ -1,24 +1,24 @@
 import type { PauseRequested } from "@arden-hq/loop"
-import { GoogleServiceIdSchema } from "@arden-hq/protocol/effect/google"
-import type { GoogleServiceId } from "@arden-hq/protocol/google"
 import {
   CONNECTION_ACCOUNT,
   CONNECTION_ACTION,
   CONNECTION_STATE,
   type ConnectionState
 } from "@arden-hq/protocol/chat"
+import { GoogleServiceIdSchema } from "@arden-hq/protocol/effect/google"
+import type { GoogleServiceId } from "@arden-hq/protocol/google"
 import { Effect, Schema } from "effect"
 
 import {
   CONNECTION_CHECK_FAILURE,
   CONNECTION_PROVIDER,
   ConnectionCheckError,
-  type ConnectionCheckFailure,
   requestConnection,
-  type ConnectionCheck
+  type ConnectionCheck,
+  type ConnectionCheckFailure
 } from "../connections/recovery.js"
 import type { GoogleConnectionError, GoogleConnectionReason } from "./errors.js"
-import { GOOGLE_SCOPES } from "./oauth-endpoints.js"
+import { GOOGLE_SCOPES } from "./oauth.js"
 import { GoogleConnections } from "./service.js"
 
 export const GOOGLE_SERVICE_NAMES: Readonly<
@@ -32,14 +32,9 @@ export const GOOGLE_SERVICE_NAMES: Readonly<
   google_drive: { label: "Google Drive", account: "Drive", failure: "Google Drive" }
 }
 
-const PAUSE_STATE: Record<GoogleConnectionReason, ConnectionState | undefined> = {
-  access_denied: undefined,
+const PAUSE_STATE: Partial<Record<GoogleConnectionReason, ConnectionState>> = {
   not_configured: CONNECTION_STATE.notConfigured,
-  auth_required: CONNECTION_STATE.authRequired,
-  not_found: undefined,
-  invalid_response: undefined,
-  provider: undefined,
-  storage: undefined
+  auth_required: CONNECTION_STATE.authRequired
 }
 
 export const googleConnectionPause = (
@@ -77,9 +72,6 @@ const CHECK_FAILURE: Record<GoogleConnectionReason, ConnectionCheckFailure> = {
   storage: CONNECTION_CHECK_FAILURE.storage
 }
 
-const checkError = (error: GoogleConnectionError): ConnectionCheckError =>
-  new ConnectionCheckError({ reason: CHECK_FAILURE[error.reason], cause: error })
-
 export const googleConnectionCheck: Effect.Effect<ConnectionCheck, never, GoogleConnections> =
   Effect.gen(function* () {
     const google = yield* GoogleConnections
@@ -94,7 +86,12 @@ export const googleConnectionCheck: Effect.Effect<ConnectionCheck, never, Google
                 ? decision.snapshot.account.ref
                 : undefined
             )
-            .pipe(Effect.mapError(checkError))
+            .pipe(
+              Effect.mapError(
+                (error) =>
+                  new ConnectionCheckError({ reason: CHECK_FAILURE[error.reason], cause: error })
+              )
+            )
         )
       )
   })

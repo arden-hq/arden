@@ -1,58 +1,41 @@
 import { ToolExecutionError } from "@arden-hq/loop"
+import { COMMAND_SANDBOX_STATUS } from "@arden-hq/protocol/permissions"
+import { TERMINAL_ACCESS, type TerminalAccess } from "@arden-hq/protocol/sessions/terminals"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { PLATFORM } from "@arden-hq/std/process"
 import { mkdirSync, realpathSync, statSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import path from "node:path"
+
+import { keyVariables, type VaultKeysService } from "../credentials/vault-keys.js"
 import {
-  type CommandSandbox,
-  type CommandSandboxGap,
+  BUBBLEWRAP_PATH,
   isCommandSandboxGap,
-  resolvedCommandSandbox
+  resolvedCommandSandbox,
+  type CommandSandbox,
+  type CommandSandboxGap
 } from "../runtime/command-sandbox.js"
 import {
-  type GitConfigEntry,
   SAFE_BARE_REPOSITORY,
   withGitConfig,
-  withSafeGit
+  withSafeGit,
+  type GitConfigEntry
 } from "../runtime/git-environment.js"
 import { mergePath, resolvedLoginShellPath } from "../runtime/login-shell-path.js"
 import {
   LOCAL_SANDBOX,
+  sandboxRule,
   type LocalPathPolicy,
-  type SandboxRule,
-  sandboxRule
+  type SandboxRule
 } from "../storage/local-paths.js"
-import { COMMAND_SANDBOX_STATUS } from "@arden-hq/protocol/permissions"
-import { TERMINAL_ACCESS, type TerminalAccess } from "@arden-hq/protocol/sessions/terminals"
-import { type HiddenEntry, linuxSandboxCommand } from "./linux-sandbox.js"
 import { toolRefusal } from "./tool-failure.js"
-import { keyVariables, type VaultKeysService } from "../credentials/vault-keys.js"
 
-const SSH_AUTH_SOCK = "SSH_AUTH_SOCK"
-
-const HOST_ENVIRONMENT_VARIABLES = [
-  "SHELL",
-  "USER",
-  "LOGNAME",
-  "SSH_AUTH_SOCK",
-  "HTTP_PROXY",
-  "HTTPS_PROXY",
-  "NO_PROXY",
-  "http_proxy",
-  "https_proxy",
-  "no_proxy",
-  "SSL_CERT_FILE",
-  "SSL_CERT_DIR",
-  "XDG_CONFIG_HOME",
-  "XDG_CACHE_HOME",
-  "XDG_DATA_HOME",
-  "XDG_STATE_HOME",
-  "XDG_RUNTIME_DIR"
-] as const
-
+const HOST_ENVIRONMENT_VARIABLES =
+  "SHELL USER LOGNAME SSH_AUTH_SOCK HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy SSL_CERT_FILE SSL_CERT_DIR XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR".split(
+    " "
+  )
 const SANDBOX_ENVIRONMENT_VARIABLES = HOST_ENVIRONMENT_VARIABLES.filter(
-  (name) => name !== SSH_AUTH_SOCK
+  (name) => name !== "SSH_AUTH_SOCK"
 )
 
 const userEnvironment = (
@@ -86,13 +69,15 @@ export const hostEnvironment = (runtime: ShellRuntime): NodeJS.ProcessEnv =>
 
 const sandboxPath = (value: string): string => value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')
 
-const SLASH_TMP = ((): string => {
+const realPathOrSelf = (target: string): string => {
   try {
-    return realpathSync("/tmp")
+    return realpathSync(target)
   } catch {
-    return "/tmp"
+    return target
   }
-})()
+}
+
+const SLASH_TMP = realPathOrSelf("/tmp")
 
 interface SandboxLocations {
   readonly temporaryDirectory: string
@@ -110,35 +95,6 @@ const sandboxWriteRoots = (
   }
   return [policy.writeRoot, ...rule.extraWriteRoots, temporaryDirectory, SLASH_TMP]
 }
-
-const commandSandboxRule = (
-  policy: LocalPathPolicy,
-  homeDirectory: string,
-  platform: NodeJS.Platform
-): SandboxRule => {
-  const rule = sandboxRule(policy, homeDirectory, platform)
-  if (rule === undefined) throw new Error("A confined command has no read rule.")
-  return rule
-}
-
-const sandboxFileRules = (
-  policy: LocalPathPolicy,
-  rule: SandboxRule,
-  { temporaryDirectory }: SandboxLocations
-): ReadonlyArray<string> => [
-  "(allow file-read*)",
-  ...sandboxWriteRoots(policy, rule, temporaryDirectory).map(
-    (root) => `(allow file-write* (subpath "${sandboxPath(root)}"))`
-  ),
-  ...rule.hidden.map((root) => `(deny file-read* file-write* (subpath "${sandboxPath(root)}"))`),
-  ...rule.writeProtected.map((root) => `(deny file-write* (subpath "${sandboxPath(root)}"))`),
-  ...rule.writeProtectedPatterns.map((pattern) => `(deny file-write* (regex #"${pattern}"))`),
-  ...rule.anchors.map(
-    (root) =>
-      `(deny file-write-unlink (require-all (literal "${sandboxPath(root)}") (vnode-type DIRECTORY)))`
-  ),
-  ...rule.reopened.map((root) => `(allow file-read* (subpath "${sandboxPath(root)}"))`)
-]
 
 const NETWORK_SANDBOX_RULES = [
   "(allow network-outbound)",
@@ -159,11 +115,6 @@ const PROCESS_SANDBOX_RULES = [
 const confined = (policy: LocalPathPolicy): boolean =>
   policy.sandbox === LOCAL_SANDBOX.approvedLocal || policy.sandbox === LOCAL_SANDBOX.codeAgent
 
-const keyProxyRules = (policy: LocalPathPolicy, keyProxy: KeyProxy | undefined) =>
-  policy.network === true && keyProxy !== undefined
-    ? [`(allow network-outbound (remote ip "localhost:${keyProxy.port}"))`]
-    : []
-
 const makeSandboxProfile = (
   policy: LocalPathPolicy,
   rule: SandboxRule,
@@ -176,8 +127,21 @@ const makeSandboxProfile = (
     '(import "system.sb")',
     ...PROCESS_SANDBOX_RULES,
     ...(policy.network === true ? NETWORK_SANDBOX_RULES : []),
-    ...keyProxyRules(policy, keyProxy),
-    ...sandboxFileRules(policy, rule, locations)
+    ...(policy.network === true && keyProxy !== undefined
+      ? [`(allow network-outbound (remote ip "localhost:${keyProxy.port}"))`]
+      : []),
+    "(allow file-read*)",
+    ...sandboxWriteRoots(policy, rule, locations.temporaryDirectory).map(
+      (root) => `(allow file-write* (subpath "${sandboxPath(root)}"))`
+    ),
+    ...rule.hidden.map((root) => `(deny file-read* file-write* (subpath "${sandboxPath(root)}"))`),
+    ...rule.writeProtected.map((root) => `(deny file-write* (subpath "${sandboxPath(root)}"))`),
+    ...rule.writeProtectedPatterns.map((pattern) => `(deny file-write* (regex #"${pattern}"))`),
+    ...rule.anchors.map(
+      (root) =>
+        `(deny file-write-unlink (require-all (literal "${sandboxPath(root)}") (vnode-type DIRECTORY)))`
+    ),
+    ...rule.reopened.map((root) => `(allow file-read* (subpath "${sandboxPath(root)}"))`)
   ].join(" ")
 
 const agentSocketPaths = (runtime: ShellRuntime, homeDirectory: string): ReadonlyArray<string> => [
@@ -211,38 +175,23 @@ const SANDBOX_GIT_CONFIG: ReadonlyArray<GitConfigEntry> = [
   SAFE_BARE_REPOSITORY
 ]
 
-const commandEnvironment = (
-  policy: LocalPathPolicy,
-  options: ShellRuntime,
-  locations: SandboxLocations
-): NodeJS.ProcessEnv => ({
-  ...baseEnvironment(policy, options, locations),
-  ...options.keyProxy?.variables
-})
-
 const baseEnvironment = (
   policy: LocalPathPolicy,
   options: ShellRuntime,
   locations: SandboxLocations
 ): NodeJS.ProcessEnv => {
-  switch (policy.sandbox) {
-    case LOCAL_SANDBOX.hostApproved:
-      return withSafeGit(hostEnvironment(options))
-    case LOCAL_SANDBOX.approvedLocal:
-    case LOCAL_SANDBOX.codeAgent:
-      return withGitConfig(
-        {
-          ...userEnvironment(
-            { ...options, temporaryDirectory: locations.ownTemporaryDirectory },
-            SANDBOX_ENVIRONMENT_VARIABLES
-          ),
-          PYTHONDONTWRITEBYTECODE: "1"
-        },
-        SANDBOX_GIT_CONFIG
-      )
-    case null:
-      return withSafeGit(options.environment)
-  }
+  if (policy.sandbox === LOCAL_SANDBOX.hostApproved) return withSafeGit(hostEnvironment(options))
+  if (policy.sandbox === null) return withSafeGit(options.environment)
+  return withGitConfig(
+    {
+      ...userEnvironment(
+        { ...options, temporaryDirectory: locations.ownTemporaryDirectory },
+        SANDBOX_ENVIRONMENT_VARIABLES
+      ),
+      PYTHONDONTWRITEBYTECODE: "1"
+    },
+    SANDBOX_GIT_CONFIG
+  )
 }
 
 export interface KeyProxy {
@@ -262,16 +211,12 @@ export interface ShellRuntime {
 
 export type ShellRuntimeOptions = Partial<ShellRuntime>
 
-const loginPathFor = (options: ShellRuntimeOptions): string | undefined => {
-  if ("loginPath" in options) return options.loginPath
-  return options.environment === undefined ? resolvedLoginShellPath() : undefined
-}
-
 export const shellRuntime = (options: ShellRuntimeOptions): ShellRuntime => {
   const platform = options.platform ?? process.platform
+  const defaultLoginPath = options.environment === undefined ? resolvedLoginShellPath() : undefined
   return {
     environment: options.environment ?? process.env,
-    loginPath: loginPathFor(options),
+    loginPath: "loginPath" in options ? options.loginPath : defaultLoginPath,
     homeDirectory: options.homeDirectory ?? homedir(),
     temporaryDirectory: options.temporaryDirectory ?? tmpdir(),
     platform,
@@ -283,19 +228,20 @@ export const shellRuntime = (options: ShellRuntimeOptions): ShellRuntime => {
   }
 }
 
-export const sandboxUnavailableMessage = (gap: CommandSandboxGap): string => {
-  switch (gap) {
-    case COMMAND_SANDBOX_STATUS.missing:
-      return "Arden needs bubblewrap to run commands safely on Linux. Install it (for example `sudo apt install bubblewrap`) and try again."
-    case COMMAND_SANDBOX_STATUS.noNamespaces:
-      return "Arden needs bubblewrap to run commands safely on Linux, but this system doesn't let it create user namespaces. Allow unprivileged user namespaces (on Ubuntu 24.04 and later, with an AppArmor profile for bwrap) and try again."
-    case COMMAND_SANDBOX_STATUS.failed:
-      return "Arden needs bubblewrap to run commands safely on Linux, but it couldn't start here. Check that `bwrap --ro-bind / / true` works, then try again."
-  }
+const SANDBOX_GAP_MESSAGE: Record<CommandSandboxGap, string> = {
+  [COMMAND_SANDBOX_STATUS.missing]:
+    "Arden needs bubblewrap to run commands safely on Linux. Install it (for example `sudo apt install bubblewrap`) and try again.",
+  [COMMAND_SANDBOX_STATUS.noNamespaces]:
+    "Arden needs bubblewrap to run commands safely on Linux, but this system doesn't let it create user namespaces. Allow unprivileged user namespaces (on Ubuntu 24.04 and later, with an AppArmor profile for bwrap) and try again.",
+  [COMMAND_SANDBOX_STATUS.failed]:
+    "Arden needs bubblewrap to run commands safely on Linux, but it couldn't start here. Check that `bwrap --ro-bind / / true` works, then try again."
 }
 
+export const sandboxUnavailableMessage = (gap: CommandSandboxGap): string =>
+  SANDBOX_GAP_MESSAGE[gap]
+
 export const sandboxUnavailable = (gap: CommandSandboxGap): ToolExecutionError =>
-  toolRefusal(sandboxUnavailableMessage(gap), "Sandbox unavailable")
+  toolRefusal(SANDBOX_GAP_MESSAGE[gap], "Sandbox unavailable")
 
 export interface ShellInvocation {
   readonly executable: string
@@ -304,56 +250,16 @@ export interface ShellInvocation {
   readonly env: NodeJS.ProcessEnv
 }
 
-export const shellInvocation = (
-  command: string,
-  cwd: string,
-  policy: LocalPathPolicy,
-  runtime: ShellRuntime
-): ShellInvocation => {
-  const { platform } = runtime
-  if (!confined(policy))
-    return {
-      executable: "/bin/bash",
-      args: ["-c", command],
-      cwd,
-      env: commandEnvironment(policy, runtime, sandboxLocations(policy, runtime))
+const existingEntries = (
+  paths: ReadonlyArray<string>
+): ReadonlyArray<{ readonly path: string; readonly directory: boolean }> =>
+  paths.flatMap((target) => {
+    try {
+      return [{ path: target, directory: statSync(target).isDirectory() }]
+    } catch {
+      return []
     }
-  if (platform !== PLATFORM.darwin && platform !== PLATFORM.linux) {
-    throw toolRefusal("Shell isolation is not implemented on this platform.", "Sandbox unavailable")
-  }
-  if (platform === PLATFORM.linux && isCommandSandboxGap(runtime.commandSandbox)) {
-    throw sandboxUnavailable(runtime.commandSandbox)
-  }
-  const locations = sandboxLocations(policy, runtime)
-  const env = commandEnvironment(policy, runtime, locations)
-  const rule = commandSandboxRule(policy, locations.homeDirectory, platform)
-  const shell = ((): { readonly executable: string; readonly args: ReadonlyArray<string> } => {
-    if (platform === PLATFORM.linux)
-      return linuxSandboxCommand({
-        command,
-        cwd,
-        policy,
-        writable: sandboxWriteRoots(policy, rule, locations.temporaryDirectory),
-        hidden: existingEntries([
-          ...rule.hidden,
-          ...agentSocketPaths(runtime, locations.homeDirectory)
-        ]),
-        writeProtected: existingEntries(rule.writeProtected).map((entry) => entry.path),
-        reopened: rule.reopened
-      })
-    return {
-      executable: "/usr/bin/sandbox-exec",
-      args: [
-        "-p",
-        makeSandboxProfile(policy, rule, locations, runtime.keyProxy),
-        "/bin/bash",
-        "-c",
-        command
-      ]
-    }
-  })()
-  return { executable: shell.executable, args: shell.args, cwd, env }
-}
+  })
 
 const sandboxLocations = (policy: LocalPathPolicy, runtime: ShellRuntime): SandboxLocations => {
   if (!confined(policy) || policy.writeRoot === null)
@@ -371,22 +277,78 @@ const sandboxLocations = (policy: LocalPathPolicy, runtime: ShellRuntime): Sandb
   }
 }
 
-const realPathOrSelf = (target: string): string => {
-  try {
-    return realpathSync(target)
-  } catch {
-    return target
+export const shellInvocation = (
+  command: string,
+  cwd: string,
+  policy: LocalPathPolicy,
+  runtime: ShellRuntime
+): ShellInvocation => {
+  const { platform } = runtime
+  const locations = sandboxLocations(policy, runtime)
+  const env = { ...baseEnvironment(policy, runtime, locations), ...runtime.keyProxy?.variables }
+  if (!confined(policy)) return { executable: "/bin/bash", args: ["-c", command], cwd, env }
+  if (platform !== PLATFORM.darwin && platform !== PLATFORM.linux) {
+    throw toolRefusal("Shell isolation is not implemented on this platform.", "Sandbox unavailable")
+  }
+  if (platform === PLATFORM.linux && isCommandSandboxGap(runtime.commandSandbox)) {
+    throw sandboxUnavailable(runtime.commandSandbox)
+  }
+  const rule = sandboxRule(policy, locations.homeDirectory, platform)
+  if (rule === undefined) throw new Error("A confined command has no read rule.")
+  if (platform === PLATFORM.linux) {
+    const writable = sandboxWriteRoots(policy, rule, locations.temporaryDirectory)
+    const hidden = existingEntries([
+      ...rule.hidden,
+      ...agentSocketPaths(runtime, locations.homeDirectory)
+    ])
+    const writeProtected = existingEntries(rule.writeProtected).map((entry) => entry.path)
+    return {
+      executable: BUBBLEWRAP_PATH,
+      args: [
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-pid",
+        "--unshare-user",
+        ...(policy.network === true ? [] : ["--unshare-net"]),
+        "--cap-drop",
+        "ALL",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        ...writable.flatMap((root) => ["--bind-try", root, root]),
+        ...hidden.flatMap((entry) =>
+          entry.directory ? ["--tmpfs", entry.path] : ["--ro-bind", "/dev/null", entry.path]
+        ),
+        ...writeProtected.flatMap((target) => ["--ro-bind", target, target]),
+        ...rule.reopened.flatMap((root) => ["--ro-bind-try", root, root]),
+        "--chdir",
+        cwd,
+        "--",
+        "/bin/bash",
+        "-c",
+        command
+      ],
+      cwd,
+      env
+    }
+  }
+  return {
+    executable: "/usr/bin/sandbox-exec",
+    args: [
+      "-p",
+      makeSandboxProfile(policy, rule, locations, runtime.keyProxy),
+      "/bin/bash",
+      "-c",
+      command
+    ],
+    cwd,
+    env
   }
 }
-
-const existingEntries = (paths: ReadonlyArray<string>): ReadonlyArray<HiddenEntry> =>
-  paths.flatMap((target) => {
-    try {
-      return [{ path: target, directory: statSync(target).isDirectory() }]
-    } catch {
-      return []
-    }
-  })
 
 export const keyProxyFor = async (
   vault: VaultKeysService,

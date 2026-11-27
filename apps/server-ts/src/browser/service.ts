@@ -3,8 +3,15 @@ import { SessionQueries } from "../persistence/sessions/queries.js"
 import type { ModelContentBlock } from "@arden-hq/loop"
 import { Context, Effect, Layer, Schema } from "effect"
 
-const BoundedString = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(50_000))
-export const TabRefSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))
+const opt = Schema.optionalKey
+const bounded = (max: number, min = 1) =>
+  Schema.String.check(Schema.isMinLength(min), Schema.isMaxLength(max))
+const BoundedString = bounded(50_000)
+const OriginSchema = bounded(2_048)
+const NodeRefSchema = Schema.String.check(Schema.isPattern(/^@e[1-9][0-9]*$/u))
+const MediaDataSchema = bounded(12_000_000)
+const WaitTimeoutSchema = Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))
+export const TabRefSchema = bounded(128)
 export const ProfileRefSchema = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/u))
 const RevisionSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -15,13 +22,11 @@ export const SITE_PERMISSION = {
   microphone: "microphone",
   location: "location"
 } as const
-
 export const SitePermissionSchema = Schema.Literals(Object.values(SITE_PERMISSION))
 export type SitePermission = typeof SitePermissionSchema.Type
 export const SitePermissionRequestRefSchema = Schema.String.check(
   Schema.isPattern(/^permission-[a-f0-9]{1,64}$/u)
 )
-
 export const SiteSecretNameSchema = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,47}$/u))
 export const CardIdSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{24}$/u))
 export const CardFillFieldSchema = Schema.Literals([
@@ -52,20 +57,18 @@ export const BROWSER_TARGET_KIND = {
   title: "title",
   testid: "testid"
 } as const
-const BrowserTargetKindSchema = Schema.Literals(Object.values(BROWSER_TARGET_KIND))
-
 const BrowserTargetSchema = Schema.Struct({
-  nodeRef: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^@e[1-9][0-9]*$/u))),
-  kind: Schema.optionalKey(BrowserTargetKindSchema),
-  value: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_000))),
-  name: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_000))),
+  nodeRef: opt(NodeRefSchema),
+  kind: opt(Schema.Literals(Object.values(BROWSER_TARGET_KIND))),
+  value: opt(bounded(1_000)),
+  name: opt(bounded(1_000)),
   exact: Schema.Boolean
 })
-
 const PointSchema = Schema.Struct({
   x: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThan(1)),
   y: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThan(1))
 })
+
 export const BROWSER_OPERATION = {
   pointer: "pointer",
   tabs: "tabs",
@@ -82,9 +85,7 @@ export const BROWSER_OPERATION = {
   card_checkout: "card_checkout",
   card_frame: "card_frame"
 } as const
-
 export const BROWSER_SNAPSHOT_MODE = { interactive: "interactive", text: "text" } as const
-
 export const BROWSER_WAIT_CONDITION = {
   load: "load",
   url: "url",
@@ -93,11 +94,8 @@ export const BROWSER_WAIT_CONDITION = {
   time: "time",
   download: "download"
 } as const
-
 export const BROWSER_DISPOSITION = { current: "current", new: "new" } as const
-
 export const BROWSER_POINTER_ACTION = { click: "click", drag: "drag" } as const
-
 export const BROWSER_ACT_ACTION = {
   click: "click",
   dblclick: "dblclick",
@@ -111,7 +109,6 @@ export const BROWSER_ACT_ACTION = {
   uncheck: "uncheck",
   scroll: "scroll"
 } as const
-
 export const SITE_PERMISSION_ANSWER = { once: "once", always: "always", deny: "deny" } as const
 
 const PointerFields = {
@@ -119,7 +116,13 @@ const PointerFields = {
   tabRef: TabRefSchema,
   profileRef: ProfileRefSchema,
   origin: BoundedString,
-  screenshotRef: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))
+  screenshotRef: TabRefSchema
+}
+const ActionScopeFields = {
+  tabRef: TabRefSchema,
+  profileRef: ProfileRefSchema,
+  origin: OriginSchema,
+  expectedRevision: RevisionSchema
 }
 const BrowserOperationSchema = Schema.Union([
   Schema.Struct({
@@ -136,9 +139,9 @@ const BrowserOperationSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal(BROWSER_OPERATION.tabs) }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.open),
-    url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096)),
+    url: bounded(4_096),
     disposition: Schema.Literals(Object.values(BROWSER_DISPOSITION)),
-    tabRef: Schema.optionalKey(TabRefSchema),
+    tabRef: opt(TabRefSchema),
     profileRef: ProfileRefSchema
   }),
   Schema.Struct({ type: Schema.Literal(BROWSER_OPERATION.close), tabRef: TabRefSchema }),
@@ -146,10 +149,8 @@ const BrowserOperationSchema = Schema.Union([
     type: Schema.Literal(BROWSER_OPERATION.snapshot),
     tabRef: TabRefSchema,
     mode: Schema.Literals(["interactive", "text"] as const),
-    scope: Schema.optionalKey(
-      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_000))
-    ),
-    depth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 }))),
+    scope: opt(bounded(1_000)),
+    depth: opt(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 }))),
     maxChars: Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 50_000 }))
   }),
   Schema.Struct({
@@ -160,89 +161,74 @@ const BrowserOperationSchema = Schema.Union([
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.target),
     tabRef: TabRefSchema,
-    nodeRef: Schema.String.check(Schema.isPattern(/^@e[1-9][0-9]*$/u))
+    nodeRef: NodeRefSchema
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.act),
-    tabRef: TabRefSchema,
-    profileRef: ProfileRefSchema,
-    origin: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048)),
-    expectedRevision: RevisionSchema,
+    ...ActionScopeFields,
     action: Schema.Literals(Object.values(BROWSER_ACT_ACTION)),
-    target: Schema.optionalKey(BrowserTargetSchema),
-    value: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
-    secret: Schema.optionalKey(SiteSecretNameSchema),
-    values: Schema.optionalKey(
+    target: opt(BrowserTargetSchema),
+    value: opt(Schema.String.check(Schema.isMaxLength(20_000))),
+    secret: opt(SiteSecretNameSchema),
+    values: opt(
       Schema.Array(Schema.String.check(Schema.isMaxLength(20_000))).check(
         Schema.isMinLength(1),
         Schema.isMaxLength(100)
       )
     ),
-    direction: Schema.optionalKey(Schema.Literals(["up", "down", "left", "right"] as const)),
-    amount: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })))
+    direction: opt(Schema.Literals(["up", "down", "left", "right"] as const)),
+    amount: opt(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })))
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.upload),
-    tabRef: TabRefSchema,
-    profileRef: ProfileRefSchema,
-    origin: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048)),
-    expectedRevision: RevisionSchema,
-    nodeRef: Schema.String.check(Schema.isPattern(/^@e[1-9][0-9]*$/u)),
-    files: Schema.Array(
-      Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(4_096))
-    ).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_UPLOAD_FILES))
+    ...ActionScopeFields,
+    nodeRef: NodeRefSchema,
+    files: Schema.Array(bounded(4_096, 2)).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MAX_UPLOAD_FILES)
+    )
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.wait),
     tabRef: TabRefSchema,
     condition: Schema.Literals(["load", "url", "text", "element", "time"] as const),
-    value: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096)),
-    timeoutMs: Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))
+    value: bounded(4_096),
+    timeoutMs: WaitTimeoutSchema
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.permission),
     tabRef: TabRefSchema,
     requestRef: SitePermissionRequestRefSchema,
-    origin: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048)),
+    origin: OriginSchema,
     permissions: Schema.Array(SitePermissionSchema).check(
       Schema.isMinLength(1),
       Schema.isMaxLength(3)
     ),
     answer: Schema.Literals(Object.values(SITE_PERMISSION_ANSWER))
   }),
-  Schema.Struct({
-    type: Schema.Literal(BROWSER_OPERATION.site_secrets),
-    origin: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048))
-  }),
+  Schema.Struct({ type: Schema.Literal(BROWSER_OPERATION.site_secrets), origin: OriginSchema }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.card_checkout),
-    tabRef: TabRefSchema,
-    profileRef: ProfileRefSchema,
-    origin: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048)),
-    expectedRevision: RevisionSchema,
+    ...ActionScopeFields,
     card: CardIdSchema,
     fields: Schema.Array(
-      Schema.Struct({
-        nodeRef: Schema.String.check(Schema.isPattern(/^@e[1-9][0-9]*$/u)),
-        field: CardFillFieldSchema
-      })
+      Schema.Struct({ nodeRef: NodeRefSchema, field: CardFillFieldSchema })
     ).check(Schema.isMinLength(1), Schema.isMaxLength(6)),
-    payRef: Schema.String.check(Schema.isPattern(/^@e[1-9][0-9]*$/u))
+    payRef: NodeRefSchema
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.card_frame),
     tabRef: TabRefSchema,
-    shop: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048)),
-    frame: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_048))
+    shop: OriginSchema,
+    frame: OriginSchema
   }),
   Schema.Struct({
     type: Schema.Literal(BROWSER_OPERATION.wait),
     tabRef: TabRefSchema,
     condition: Schema.Literal("download"),
-    timeoutMs: Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))
+    timeoutMs: WaitTimeoutSchema
   })
 ])
-
 type BrowserOperation = (typeof BrowserOperationSchema)["Type"]
 
 const PAGE_CHANGING_OPERATIONS: ReadonlySet<BrowserOperation["type"]> = new Set([
@@ -259,12 +245,12 @@ const ModelContentSchema = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("image"),
     media_type: Schema.Literal("image/png"),
-    data: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(12_000_000))
+    data: MediaDataSchema
   }),
   Schema.Struct({
     type: Schema.Literal("audio"),
     media_type: BoundedString,
-    data: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(12_000_000))
+    data: MediaDataSchema
   }),
   Schema.Struct({
     type: Schema.Literal("context"),
@@ -276,21 +262,17 @@ const ModelContentSchema = Schema.Union([
 
 export const BrowserOutputSchema = Schema.Struct({
   result: Schema.String.check(Schema.isMaxLength(50_000)),
-  preview: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
+  preview: bounded(500),
   data: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   modelContent: Schema.optionalKey(Schema.Array(ModelContentSchema).check(Schema.isMaxLength(4))),
   observation: Schema.optionalKey(
     Schema.Struct({
       tabRef: TabRefSchema,
       revision: RevisionSchema,
-      targets: Schema.Record(
-        Schema.String.check(Schema.isPattern(/^@e[1-9][0-9]*$/u)),
-        Schema.String.check(Schema.isMaxLength(600))
-      )
+      targets: Schema.Record(NodeRefSchema, Schema.String.check(Schema.isMaxLength(600)))
     })
   )
 })
-
 export interface BrowserOutput extends Omit<typeof BrowserOutputSchema.Type, "modelContent"> {
   readonly modelContent?: ReadonlyArray<ModelContentBlock>
 }
@@ -312,9 +294,7 @@ export const BROWSER_ERROR_CODE = {
   cancelled: "browser_cancelled",
   internalError: "browser_internal_error"
 } as const
-
 export const BrowserErrorCodeSchema = Schema.Literals(Object.values(BROWSER_ERROR_CODE))
-
 export type BrowserErrorCode = typeof BrowserErrorCodeSchema.Type
 
 export class BrowserClientError extends Error {
@@ -340,14 +320,19 @@ export interface BrowserRequest {
   readonly sessionId: string
   readonly operation: BrowserOperation
 }
-
 export interface ScopedBrowserRequest extends BrowserRequest {
   readonly scope: BrowserScopeSnapshot
 }
-
 export interface BrowserBroker {
   readonly request: (request: ScopedBrowserRequest, signal: AbortSignal) => Promise<BrowserOutput>
 }
+
+const clientError = (
+  code: BrowserErrorCode,
+  message: string,
+  retryable = false,
+  outcomeUnknown = false
+): BrowserClientError => new BrowserClientError({ code, message, retryable, outcomeUnknown })
 
 export class BrowserClient extends Context.Service<
   BrowserClient,
@@ -369,49 +354,39 @@ export class BrowserClient extends Context.Service<
           function* (request: BrowserRequest, signal: AbortSignal) {
             if (broker === undefined)
               return yield* Effect.fail(
-                new BrowserClientError({
-                  code: "browser_unavailable",
-                  message:
-                    "The integrated browser needs Arden Desktop. Open Arden and let its window load, then check browser_tabs. Use web_fetch for public page text when sufficient.",
-                  retryable: false,
-                  outcomeUnknown: false
-                })
+                clientError(
+                  "browser_unavailable",
+                  "The integrated browser needs Arden Desktop. Open Arden and let its window load, then check browser_tabs. Use web_fetch for public page text when sufficient."
+                )
               )
             const scope = yield* sessions
               .browserScope({ kind: "session", sessionId: request.sessionId })
               .pipe(
-                Effect.mapError(
-                  () =>
-                    new BrowserClientError({
-                      code: "browser_internal_error",
-                      message: "Could not resolve this chat's browser",
-                      retryable: true,
-                      outcomeUnknown: false
-                    })
+                Effect.mapError(() =>
+                  clientError(
+                    "browser_internal_error",
+                    "Could not resolve this chat's browser",
+                    true
+                  )
                 )
               )
             if (scope === undefined)
               return yield* Effect.fail(
-                new BrowserClientError({
-                  code: "invalid_browser_request",
-                  message: "The browser's chat no longer exists",
-                  retryable: false,
-                  outcomeUnknown: false
-                })
+                clientError("invalid_browser_request", "The browser's chat no longer exists")
               )
             return yield* Effect.tryPromise({
               try: () => broker.request({ ...request, scope }, signal),
               catch: (cause) => {
                 if (cause instanceof BrowserClientError) return cause
                 const action = dispatchesPageChange(request.operation)
-                return new BrowserClientError({
-                  code: action ? "browser_action_outcome_unknown" : "browser_internal_error",
-                  message: action
+                return clientError(
+                  action ? "browser_action_outcome_unknown" : "browser_internal_error",
+                  action
                     ? "Browser action failed without a confirmed outcome; inspect the page before another action"
                     : "Arden Desktop browser request failed",
-                  retryable: !action,
-                  outcomeUnknown: action
-                })
+                  !action,
+                  action
+                )
               }
             })
           },

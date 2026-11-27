@@ -1,120 +1,519 @@
+import { PauseRequested, type ToolContext, type ToolResultOutput } from "@arden-hq/loop"
+import { EDITABLE_KIND, type ApprovalPresentationEditable } from "@arden-hq/protocol/chat"
+import { gmailThreadUrl } from "@arden-hq/protocol/google"
 import { countOf } from "@arden-hq/std/count"
-import type { ToolResultOutput } from "@arden-hq/loop"
-import { Effect, Schema } from "effect"
+import { sha256Base64Url } from "@arden-hq/std/hash"
+import { DateTime, Effect, Option, Schema } from "effect"
 
+import { gmailThreadTarget } from "../connections/items/gmail.js"
 import type { CallEffects } from "../execution/tool-effect.js"
+import {
+  GOOGLE_API_ERROR_REASON,
+  GOOGLE_CONNECTION_REASON,
+  GOOGLE_DIAGNOSTIC
+} from "../google/errors.js"
+import type { JsonObject } from "../persistence/json.js"
+import type { ApprovalPresentationDraft } from "../persistence/tools/approval-draft.js"
+import { TOOL_OUTCOME_UNCERTAIN } from "../persistence/tools/store.js"
+import type { ApprovalEditLine, ServerApprovalEdits } from "./approval-edits.js"
+import { defineServerTool, type ServerTool, type ServerToolMetadataInput } from "./define.js"
+import {
+  requiredAccountRefSchema,
+  strField,
+  strList,
+  type GoogleToolConnections
+} from "./google-accounts.js"
 import type { DraftMessage } from "./google-gmail-draft.js"
 import {
-  EmailAttachmentsSchema,
-  OmitAttachmentsSchema,
-  gmailFilesCard,
-  gmailFilesForExecution
-} from "./google-gmail-files.js"
-import type { SharedFileAccess } from "./shared-files.js"
-
-import { defineServerTool, type ServerTool } from "./define.js"
-import { jsonArguments } from "./automation-create-card.js"
-import { requiredAccountRefDescription, type GoogleToolConnections } from "./google-accounts.js"
+  GMAIL_API,
+  MAX_BODY_CHARS,
+  MAX_EMAIL_ATTACHMENT_BYTES,
+  header,
+  mailboxAddresses,
+  message,
+  normalizeMessageId,
+  normalizeReferences,
+  rawMessage,
+  uniqueAddresses,
+  validRecipient,
+  type MessageAttachment
+} from "./google-gmail-mime.js"
+import { messageRef, parseMessageRef, threadRef } from "./google-gmail-refs.js"
 import {
-  bodyProblem,
-  REPLY_APPROVAL_EDITS,
-  replyEditable,
-  SEND_APPROVAL_EDITS,
-  sendEditable
-} from "./google-gmail-edits.js"
-import { gmailSend } from "./google-gmail-request.js"
-import { MAX_BODY_CHARS, rawMessage, uniqueAddresses, validRecipient } from "./google-gmail-mime.js"
-import { messageRef, threadRef } from "./google-gmail-refs.js"
-import { sha256Base64Url } from "@arden-hq/std/hash"
+  googleToolFailure,
+  googleWriteMeta,
+  makeGoogleClient,
+  optS,
+  recordGoogleAnswer,
+  urlWith
+} from "./google-request.js"
+import type { ServerRunContext } from "./run-context.js"
+import {
+  FileRefSchema,
+  preparedFilesApproval,
+  type FileRef,
+  type SharedFileAccess
+} from "./shared-files.js"
 import { toolRefusal } from "./tool-failure.js"
-import { MAX_RECIPIENTS, recipientPresentationFields } from "./google-gmail-recipients.js"
 import {
-  ReplyParametersSchema,
-  approvalReplyData,
-  approvedReplyEnvelope,
-  prepareReply
-} from "./google-gmail-reply.js"
+  approvalCard,
+  defaultBool,
+  jsonArguments,
+  opt,
+  optDesc,
+  params,
+  runEffect
+} from "./tool-kit.js"
 
-const sendParametersSchema = (emails: ReadonlyArray<string>) =>
-  Schema.Struct({
-    account_ref: Schema.String.annotate({
-      description: requiredAccountRefDescription(
-        "gmail",
-        "Exact email address of the connected Gmail account that will send the message.",
-        emails
-      )
-    }).check(Schema.isMinLength(1), Schema.isMaxLength(320)),
-    recipient: Schema.String.annotate({
-      description: "Single To email address. Put additional recipients in cc."
-    }).check(Schema.isMinLength(3), Schema.isMaxLength(320)),
-    cc: Schema.optionalKey(
-      Schema.Array(Schema.String.check(Schema.isMinLength(3), Schema.isMaxLength(320)))
-        .annotate({
-          description:
-            "Additional Cc email addresses. Duplicates are removed; To plus Cc may contain at most 50 recipients."
-        })
-        .check(Schema.isMaxLength(MAX_RECIPIENTS))
-    ),
-    subject: Schema.String.annotate({
-      description: "Subject line, up to 998 characters. May be empty; line breaks are rejected."
-    }).check(Schema.isMaxLength(998)),
-    body: Schema.String.annotate({
-      description: "Message body, from 1 to 200,000 characters. Plain text unless html is true."
-    }).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BODY_CHARS)),
-    attachments: EmailAttachmentsSchema,
-    omit_attachments: OmitAttachmentsSchema,
-    html: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))).pipe(
-      Schema.annotateEncoded({
-        description: "Send body as text/html when true or text/plain when false. Defaults to false."
-      })
-    )
+export const MAX_RECIPIENTS = 50
+const APPROVAL_RECIPIENT_FIELD_CHARS = 4_000
+const GMAIL_REPLY_CARD = "gmail_reply_v1"
+
+const SEND_EDITABLE_FIELDS = ["subject", "body", "omit_attachments"] as const
+const REPLY_EDITABLE_FIELDS = ["body", "omit_attachments"] as const
+
+const mailEditable =
+  (fields: ReadonlyArray<string>) =>
+  (input: unknown, account: string): ApprovalPresentationEditable => ({
+    kind: EDITABLE_KIND.mailDraft,
+    fields,
+    arguments: jsonArguments(input),
+    account
   })
-interface SendEnvelope {
+
+const sendEditable = mailEditable(SEND_EDITABLE_FIELDS)
+const replyEditable = mailEditable(REPLY_EDITABLE_FIELDS)
+
+export const MAIL_EDIT_FIELD = {
+  subject: "subject",
+  body: "body",
+  omit_attachments: "omit_attachments"
+} as const
+type MailEditField = (typeof MAIL_EDIT_FIELD)[keyof typeof MAIL_EDIT_FIELD]
+
+interface MailEditLine extends ApprovalEditLine {
+  readonly field: MailEditField
+}
+
+interface MailWords {
+  readonly subject?: string
+  readonly body: string
+  readonly omit_attachments?: ReadonlyArray<number>
+}
+
+export const mailEditLines = (
+  requested: MailWords,
+  edited: MailWords
+): ReadonlyArray<MailEditLine> => {
+  const lines: Array<MailEditLine> = []
+  if (
+    requested.subject !== undefined &&
+    edited.subject !== undefined &&
+    requested.subject !== edited.subject
+  ) {
+    lines.push({
+      field: MAIL_EDIT_FIELD.subject,
+      label: "Subject",
+      from: `"${requested.subject}"`,
+      to: `"${edited.subject}"`
+    })
+  }
+  if (requested.body !== edited.body) {
+    lines.push({
+      field: MAIL_EDIT_FIELD.body,
+      label: "Message",
+      from: `"${requested.body}"`,
+      to: `"${edited.body}"`
+    })
+  }
+  if (
+    JSON.stringify(requested.omit_attachments ?? []) !==
+    JSON.stringify(edited.omit_attachments ?? [])
+  ) {
+    const formatOmit = (list: ReadonlyArray<number> | undefined) =>
+      (list ?? []).map((index) => String(index + 1)).join(", ") || "None"
+    lines.push({
+      field: MAIL_EDIT_FIELD.omit_attachments,
+      label: "Omitted attachments",
+      from: formatOmit(requested.omit_attachments),
+      to: formatOmit(edited.omit_attachments)
+    })
+  }
+  return lines
+}
+
+const bodyProblem = (input: { readonly body: string }): string | undefined =>
+  input.body.trim() === "" ? "An email needs words in its body." : undefined
+
+const SEND_APPROVAL_EDITS: ServerApprovalEdits<MailWords & { readonly subject: string }> = {
+  fields: SEND_EDITABLE_FIELDS,
+  check: (input) =>
+    (/[\r\n]/u.test(input.subject) ? "Email subjects cannot contain line breaks." : undefined) ??
+    bodyProblem(input),
+  describe: mailEditLines
+}
+
+const REPLY_APPROVAL_EDITS: ServerApprovalEdits<MailWords> = {
+  fields: REPLY_EDITABLE_FIELDS,
+  check: bodyProblem,
+  describe: mailEditLines
+}
+export const mailApprovalData = <A>(
+  schema: Schema.Top & { readonly Type: A },
+  data: unknown,
+  message: string
+): A => {
+  const decoded = Option.getOrUndefined(
+    Schema.decodeUnknownOption(schema as Schema.Decoder<A>)(data)
+  )
+  if (decoded === undefined) throw toolRefusal(message, "Approval mismatch")
+  return decoded
+}
+
+export const mailFiles = (
+  files: SharedFileAccess,
+  toolName: string,
+  ctx: ToolContext<ServerRunContext>,
+  intent: JsonObject,
+  refs: ReadonlyArray<FileRef> = [],
+  omit?: ReadonlyArray<number>
+): Promise<ReadonlyArray<MessageAttachment>> =>
+  gmailFilesForExecution({
+    omit,
+    services: files,
+    ctx,
+    refs,
+    key: `${toolName}:${ctx.toolCallId}`,
+    intent
+  })
+
+export const EmailAttachmentsSchema = optDesc(
+  Schema.Array(FileRefSchema).check(Schema.isMaxLength(100)),
+  "Files to attach: a chat attachment number, artifact_ref, or allowed local path. Use chat_files_list to find reusable file references. Up to 25 MiB total."
+)
+
+export const OmitAttachmentsSchema = optDesc(
+  Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 499 }))).check(
+    Schema.isMaxLength(500)
+  ),
+  "Set by the approval card when the user removes an attachment: zero-based positions in attachments to leave out. Do not set it; leave a file out of attachments instead."
+)
+
+const recipientPresentationFields = (
+  label: "To" | "Cc",
+  recipients: ReadonlyArray<string>
+): ReadonlyArray<{ readonly label: string; readonly value: string }> => {
+  const chunks: string[] = []
+  let current = ""
+  for (const recipient of recipients) {
+    const candidate = current === "" ? recipient : `${current}, ${recipient}`
+    if (candidate.length <= APPROVAL_RECIPIENT_FIELD_CHARS) current = candidate
+    else {
+      if (current !== "") chunks.push(current)
+      current = recipient
+    }
+  }
+  if (current !== "") chunks.push(current)
+  return chunks.map((value, index) => ({
+    label: index === 0 ? label : `${label} ${index + 1}`,
+    value
+  }))
+}
+
+type MailFileRequest = {
+  readonly omit?: ReadonlyArray<number> | undefined
+  readonly services: SharedFileAccess
+  readonly ctx: ToolContext<ServerRunContext>
+  readonly refs: ReadonlyArray<FileRef>
+  readonly key: string
+  readonly intent: JsonObject
+}
+
+const gmailFilesCard = async ({
+  services,
+  ctx,
+  refs,
+  key,
+  intent
+}: MailFileRequest): Promise<{
+  readonly attachments: NonNullable<ApprovalPresentationDraft["attachments"]>
+  readonly data: JsonObject
+}> => {
+  const files =
+    refs.length === 0
+      ? []
+      : await services.prepare({ ctx, refs, key, maxBytes: MAX_EMAIL_ATTACHMENT_BYTES })
+  return {
+    attachments: files.map((file, index) => ({
+      kind: "file" as const,
+      index,
+      name: file.name,
+      media_type: file.media_type,
+      size: file.size
+    })),
+    data: { shared_files: preparedFilesApproval({ key, refs, files, intent }) }
+  }
+}
+
+export const gmailFilesForExecution = async ({
+  services,
+  ctx,
+  refs,
+  key,
+  intent,
+  omit = []
+}: MailFileRequest): Promise<ReadonlyArray<MessageAttachment>> => {
+  if (refs.length === 0 && ctx.approval === undefined && omit.length === 0) return []
+  const files = await services.forExecution({
+    ctx,
+    refs,
+    key,
+    intent,
+    maxBytes: MAX_EMAIL_ATTACHMENT_BYTES
+  })
+  if (omit.some((index) => !Number.isInteger(index) || index < 0 || index >= files.length))
+    throw toolRefusal("An omitted attachment is not on this email.", "Invalid attachment selection")
+  return files.filter((_, index) => !omit.includes(index))
+}
+
+const SentMessageSchema = Schema.Struct({
+  id: Schema.NonEmptyString,
+  threadId: Schema.NonEmptyString
+})
+
+const uncertainGmailError = (error: Parameters<typeof googleToolFailure>[0], account: string) =>
+  (error.reason === GOOGLE_CONNECTION_REASON.invalidResponse &&
+    error.diagnostic.kind === GOOGLE_DIAGNOSTIC.http) ||
+  (error.reason === GOOGLE_CONNECTION_REASON.provider &&
+    (error.diagnostic.kind === GOOGLE_DIAGNOSTIC.transport ||
+      (error.diagnostic.kind === GOOGLE_DIAGNOSTIC.http &&
+        error.diagnostic.reason === GOOGLE_API_ERROR_REASON.provider)))
+    ? new PauseRequested(TOOL_OUTCOME_UNCERTAIN)
+    : googleToolFailure(error, "gmail", account)
+
+export const gmailSend = async ({
+  google,
+  account,
+  subject,
+  body,
+  signal,
+  effects
+}: {
+  readonly google: GoogleToolConnections
   readonly account: string
+  readonly subject: string
+  readonly body: { readonly raw: string; readonly threadId?: string }
+  readonly signal: AbortSignal
+  readonly effects: CallEffects
+}): Promise<{ readonly id: string; readonly threadId: string; readonly confirmedAt: string }> => {
+  const title = subject || "(no subject)"
+  if (body.threadId !== undefined)
+    await effects.target({
+      ...gmailThreadTarget(body.threadId),
+      title,
+      href: gmailThreadUrl(account, body.threadId)
+    })
+  const sent = await runEffect(
+    google
+      .request({
+        service: "gmail",
+        url: `${GMAIL_API}/messages/send`,
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+          signal
+        },
+        accountRef: account
+      })
+      .pipe(
+        Effect.tapError((error) => Effect.sync(() => recordGoogleAnswer(effects, error))),
+        Effect.mapError((error) => uncertainGmailError(error, account))
+      ),
+    signal
+  )
+  const decoded = Schema.decodeUnknownOption(SentMessageSchema)(sent.value)
+  if (
+    Option.isNone(decoded) ||
+    (body.threadId !== undefined && decoded.value.threadId !== body.threadId)
+  ) {
+    effects.sent()
+    throw new PauseRequested(TOOL_OUTCOME_UNCERTAIN)
+  }
+  effects.applied()
+  if (body.threadId === undefined)
+    await effects.created({
+      source: "gmail",
+      objectId: decoded.value.id,
+      title,
+      href: gmailThreadUrl(account, decoded.value.threadId)
+    })
+  return {
+    id: decoded.value.id,
+    threadId: decoded.value.threadId,
+    confirmedAt: DateTime.formatIso(DateTime.nowUnsafe())
+  }
+}
+
+export interface ReplyEnvelope {
+  readonly account: string
+  readonly originalThreadId: string
   readonly to: ReadonlyArray<string>
   readonly cc: ReadonlyArray<string>
   readonly subject: string
-  readonly body: string
-  readonly html: boolean
+  readonly inReplyTo?: string
+  readonly references?: string
 }
 
-const requireBody = (body: string): void => {
-  const problem = bodyProblem({ body })
-  if (problem !== undefined) throw toolRefusal(problem, "Empty email body")
-}
-
-const prepareSend = (input: {
-  readonly account_ref: string
-  readonly recipient: string
-  readonly cc?: ReadonlyArray<string>
-  readonly subject: string
-  readonly body: string
-  readonly html: boolean
-}): SendEnvelope => {
-  if (!validRecipient(input.recipient)) {
-    throw toolRefusal("A valid recipient email address is required.", "Invalid recipient")
-  }
-  if ((input.cc ?? []).some((recipient) => !validRecipient(recipient))) {
-    throw toolRefusal("Every Cc value must be a valid email address.", "Invalid Cc recipient")
-  }
-  if (!validRecipient(input.account_ref)) {
-    throw toolRefusal("Use the exact connected Gmail account email.", "Invalid Gmail account")
-  }
-  if (/[\r\n]/u.test(input.subject)) {
-    throw toolRefusal("Email subjects cannot contain line breaks.", "Invalid email subject")
-  }
-  requireBody(input.body)
-  const cc = uniqueAddresses(input.cc ?? [], new Set([input.recipient.toLowerCase()]))
-  if (1 + cc.length > MAX_RECIPIENTS) {
-    throw toolRefusal("This email has too many recipients.", "Too many recipients")
-  }
+export const prepareReply = async (
+  google: GoogleToolConnections,
+  messageReference: string,
+  replyAll: boolean,
+  signal: AbortSignal
+): Promise<ReplyEnvelope> => {
+  const ref = parseMessageRef(messageReference)
+  const res = await makeGoogleClient(google, "gmail")(
+    urlWith(`${GMAIL_API}/messages/${encodeURIComponent(ref.id)}`, {
+      format: "metadata",
+      metadataHeaders: ["Reply-To", "From", "To", "Cc", "Subject", "Message-ID", "References"]
+    }),
+    ref.account,
+    signal
+  )
+  const original = message(res.value)
+  if (original.id !== ref.id)
+    throw toolRefusal("Gmail returned a different message.", "Invalid Gmail response")
+  const [from, replyTo, originalTo, originalCc] = ["From", "Reply-To", "To", "Cc"].map((name) =>
+    mailboxAddresses(header(original.payload, name))
+  )
+  if (!from || !replyTo || !originalTo || !originalCc)
+    throw toolRefusal(
+      "The original email has a recipient header Arden cannot safely reconstruct.",
+      "Cannot safely reply"
+    )
+  const own = res.account.email.toLowerCase()
+  const replyCandidates = uniqueAddresses(replyTo.length > 0 ? replyTo : from, new Set([own]))
+  const to =
+    replyCandidates.length > 0 ? replyCandidates : uniqueAddresses(originalTo, new Set([own]))
+  if (to.length === 0)
+    throw toolRefusal("The original email has no valid reply address.", "Cannot reply")
+  const cc = replyAll
+    ? uniqueAddresses(
+        [...originalTo, ...originalCc],
+        new Set([own, ...to.map((r) => r.toLowerCase())])
+      )
+    : []
+  if (to.length + cc.length > MAX_RECIPIENTS)
+    throw toolRefusal("This reply has too many recipients.", "Too many recipients")
+  const subject = header(original.payload, "Subject") ?? ""
+  const rawMessageId = header(original.payload, "Message-ID")
+  const originalMessageId =
+    rawMessageId === undefined ? undefined : normalizeMessageId(rawMessageId)
+  const rawReferences = header(original.payload, "References")
+  const previousReferences =
+    rawReferences === undefined ? undefined : normalizeReferences(rawReferences)
+  if (
+    (rawMessageId !== undefined && originalMessageId === null) ||
+    (rawReferences !== undefined && previousReferences === null)
+  )
+    throw toolRefusal(
+      "The original email has malformed reply headers Arden cannot safely preserve.",
+      "Cannot safely reply"
+    )
+  const references = [previousReferences, originalMessageId].filter(Boolean).join(" ") || undefined
   return {
-    account: input.account_ref,
-    to: [input.recipient],
+    account: res.account.email,
+    originalThreadId: original.threadId,
+    to,
     cc,
-    subject: input.subject,
-    body: input.body,
-    html: input.html
+    subject: /^re:/iu.test(subject) ? subject : `Re: ${subject}`,
+    ...(originalMessageId ? { inReplyTo: originalMessageId } : {}),
+    ...(references === undefined ? {} : { references })
+  }
+}
+
+const approvalReplyData = (
+  input: { readonly message_ref: string; readonly reply_all: boolean },
+  envelope: ReplyEnvelope
+) => ({
+  kind: GMAIL_REPLY_CARD,
+  message_ref: input.message_ref,
+  reply_all: input.reply_all,
+  account: envelope.account,
+  original_thread_id: envelope.originalThreadId,
+  to: [...envelope.to],
+  cc: [...envelope.cc],
+  subject: envelope.subject,
+  ...(envelope.inReplyTo === undefined ? {} : { in_reply_to: envelope.inReplyTo }),
+  ...(envelope.references === undefined ? {} : { references: envelope.references })
+})
+
+export const validateRecipients = (
+  to: ReadonlyArray<string>,
+  cc: ReadonlyArray<string>,
+  toError = "Every To value must be a valid email address."
+): { readonly to: ReadonlyArray<string>; readonly cc: ReadonlyArray<string> } => {
+  if (to.some((address) => !validRecipient(address)))
+    throw toolRefusal(toError, "Invalid recipient")
+  if (cc.some((address) => !validRecipient(address)))
+    throw toolRefusal("Every Cc value must be a valid email address.", "Invalid Cc recipient")
+  const uniqueTo = uniqueAddresses(to, new Set())
+  const uniqueCc = uniqueAddresses(cc, new Set(uniqueTo.map((address) => address.toLowerCase())))
+  if (uniqueTo.length + uniqueCc.length > MAX_RECIPIENTS)
+    throw toolRefusal("This email has too many recipients.", "Too many recipients")
+  return { to: uniqueTo, cc: uniqueCc }
+}
+
+const ValidEmailSchema = Schema.String.check(
+  Schema.makeFilter((v) => (validRecipient(v) ? undefined : "invalid"))
+)
+const ApprovedReplySchema = Schema.Struct({
+  kind: Schema.Literal(GMAIL_REPLY_CARD),
+  message_ref: Schema.NonEmptyString,
+  reply_all: Schema.Boolean,
+  account: ValidEmailSchema,
+  original_thread_id: Schema.NonEmptyString,
+  to: Schema.Array(ValidEmailSchema).check(Schema.isMinLength(1)),
+  cc: Schema.Array(ValidEmailSchema),
+  subject: Schema.String,
+  in_reply_to: optS,
+  references: optS
+})
+
+const mismatch = () =>
+  toolRefusal(
+    "The approved Gmail recipient envelope is missing or no longer matches this call.",
+    "Approval mismatch"
+  )
+
+const approvedReplyEnvelope = (
+  input: { readonly message_ref: string; readonly reply_all: boolean },
+  data: Readonly<Record<string, unknown>> | undefined
+): ReplyEnvelope => {
+  const decoded = mailApprovalData(
+    ApprovedReplySchema,
+    data,
+    "The approved Gmail recipient envelope is missing or no longer matches this call."
+  )
+  if (
+    decoded.message_ref !== input.message_ref ||
+    decoded.reply_all !== input.reply_all ||
+    decoded.to.length + decoded.cc.length > MAX_RECIPIENTS
+  )
+    throw mismatch()
+  const inReplyTo =
+    decoded.in_reply_to === undefined ? undefined : normalizeMessageId(decoded.in_reply_to)
+  const references =
+    decoded.references === undefined ? undefined : normalizeReferences(decoded.references)
+  if (inReplyTo === null || references === null) throw mismatch()
+  return {
+    account: decoded.account,
+    originalThreadId: decoded.original_thread_id,
+    to: decoded.to,
+    cc: decoded.cc,
+    subject: decoded.subject,
+    ...(inReplyTo === undefined ? {} : { inReplyTo }),
+    ...(references === undefined ? {} : { references })
   }
 }
 
@@ -129,6 +528,153 @@ export type SaveCardDraft = (request: {
 export const localMessageId = (seed: string): string =>
   `arden-${sha256Base64Url(seed).slice(0, 32)}@local.arden`
 
+const requireBody = (body: string): void => {
+  const problem = bodyProblem({ body })
+  if (problem !== undefined) throw toolRefusal(problem, "Empty email body")
+}
+
+export const mailWriteMeta = (
+  display_name: string,
+  approval_preview: string,
+  fact: "send" | "reply" | "forward"
+): ServerToolMetadataInput =>
+  googleWriteMeta("gmail", display_name, approval_preview, {
+    display: [{ fact: "mail", value: fact }],
+    concurrency_group: "gmail_write",
+    destructive: false
+  })
+
+const ReplyParametersSchema = Schema.Struct({
+  message_ref: strField(
+    "Exact account-qualified message_ref returned by email_search or email_thread_read.",
+    3,
+    1_024
+  ),
+  body: strField("Plain-text reply body, from 1 to 200,000 characters.", 1, MAX_BODY_CHARS),
+  attachments: EmailAttachmentsSchema,
+  omit_attachments: OmitAttachmentsSchema,
+  reply_all: defaultBool(
+    "When true, also include the original To and Cc recipients, excluding the connected account and duplicates. Defaults to false."
+  )
+})
+
+const prepareSend = (input: {
+  readonly account_ref: string
+  readonly recipient: string
+  readonly cc?: ReadonlyArray<string>
+  readonly subject: string
+  readonly body: string
+  readonly html: boolean
+}) => {
+  if (!validRecipient(input.account_ref))
+    throw toolRefusal("Use the exact connected Gmail account email.", "Invalid Gmail account")
+  if (/[\r\n]/u.test(input.subject))
+    throw toolRefusal("Email subjects cannot contain line breaks.", "Invalid email subject")
+  requireBody(input.body)
+  const { to, cc } = validateRecipients(
+    [input.recipient],
+    input.cc ?? [],
+    "A valid recipient email address is required."
+  )
+  return {
+    account: input.account_ref,
+    to,
+    cc,
+    subject: input.subject,
+    body: input.body,
+    html: input.html
+  }
+}
+
+export const mailPrompt = async (req: {
+  readonly files: SharedFileAccess
+  readonly toolName: string
+  readonly ctx: ToolContext<ServerRunContext>
+  readonly refs?: ReadonlyArray<FileRef> | undefined
+  readonly intent: JsonObject
+  readonly preview: string
+  readonly title: string
+  readonly approve_label: string
+  readonly account: string
+  readonly to: ReadonlyArray<string>
+  readonly cc: ReadonlyArray<string>
+  readonly subject: string
+  readonly body: { readonly label: string; readonly text: string }
+  readonly editable?: ApprovalPresentationDraft["editable"] | undefined
+  readonly extraData?: JsonObject | undefined
+}): Promise<ReturnType<typeof approvalCard>> => {
+  const card = await gmailFilesCard({
+    services: req.files,
+    ctx: req.ctx,
+    refs: req.refs ?? [],
+    key: `${req.toolName}:${req.ctx.toolCallId}`,
+    intent: req.intent
+  })
+  return approvalCard({
+    preview: req.preview,
+    title: req.title,
+    approve_label: req.approve_label,
+    fields: [
+      ["From", req.account],
+      ...recipientPresentationFields("To", req.to),
+      ...recipientPresentationFields("Cc", req.cc),
+      ["Subject", req.subject || "(no subject)"]
+    ],
+    attachments: card.attachments,
+    body: req.body,
+    ...(req.editable === undefined ? {} : { editable: req.editable }),
+    data: req.extraData === undefined ? card.data : { ...req.extraData, ...card.data }
+  })
+}
+
+export const deliverMail = async (req: {
+  readonly google: GoogleToolConnections
+  readonly account: string
+  readonly to: ReadonlyArray<string>
+  readonly cc: ReadonlyArray<string>
+  readonly subject: string
+  readonly raw: string
+  readonly threadId?: string
+  readonly ctx: ToolContext<ServerRunContext>
+  readonly effects: CallEffects
+  readonly result: string
+  readonly preview: string
+  readonly extraData?: Record<string, unknown>
+}): Promise<ToolResultOutput> => {
+  const sent = await gmailSend({
+    google: req.google,
+    account: req.account,
+    subject: req.subject,
+    body: req.threadId === undefined ? { raw: req.raw } : { raw: req.raw, threadId: req.threadId },
+    signal: req.ctx.signal,
+    effects: req.effects
+  })
+  return {
+    result: req.result,
+    preview: req.preview,
+    data: {
+      account_ref: req.account,
+      recipient: req.to[0],
+      message_ref: messageRef(req.account, sent.id),
+      thread_ref: threadRef(req.account, sent.threadId),
+      gmail_send_receipt: {
+        kind: "gmail_send_v1",
+        provider_message_id: sent.id,
+        provider_thread_id: sent.threadId,
+        recipient: req.to[0],
+        confirmed_at: sent.confirmedAt
+      },
+      cc: req.cc,
+      ...req.extraData
+    }
+  }
+}
+
+export const ccFieldSchema = (
+  description: string
+): Schema.optionalKey<Schema.$Array<Schema.String>> =>
+  opt(strList(description, 3, 320, MAX_RECIPIENTS))
+
 export const gmailSendTools = ({
   google,
   emails,
@@ -140,95 +686,91 @@ export const gmailSendTools = ({
   readonly files: SharedFileAccess
   readonly saveDraft: SaveCardDraft
 }): ReadonlyArray<ServerTool> => {
-  const SendParametersSchema = sendParametersSchema(emails)
+  const resolveReply = async (
+    input: typeof ReplyParametersSchema.Type,
+    ctx: ToolContext<ServerRunContext>
+  ) => {
+    const envelope =
+      ctx.approval === undefined
+        ? await prepareReply(google, input.message_ref, input.reply_all, ctx.signal)
+        : approvedReplyEnvelope(input, ctx.approval.data)
+    const attachments = await mailFiles(
+      files,
+      "email_reply",
+      ctx,
+      jsonArguments(approvalReplyData(input, envelope)),
+      input.attachments,
+      input.omit_attachments
+    )
+    return { envelope, attachments }
+  }
+  const sendIntent = (e: ReturnType<typeof prepareSend>) =>
+    jsonArguments({ account: e.account, to: e.to, cc: e.cc, html: e.html })
+
   return [
     defineServerTool({
       name: "email_send",
       summary: "Sends an email.",
       discovery: { group: "email" },
-      description: [
-        "Send a new plain-text or HTML email from an explicit connected Gmail account.",
-        "The user cannot edit an HTML email or save it as a draft from the approval card.",
-        "Use email_reply for an existing conversation."
-      ].join(" "),
-      parameters: Schema.toStandardSchemaV1(SendParametersSchema),
-      metadata: {
-        effect: "external",
-        display_name: "Send Email",
-        kind: "tool",
-        action: "write",
-        approval_preview: "Send this email.",
-        display: [{ fact: "mail", value: "send" }],
-        source: "gmail",
-        changes_state: true,
-        concurrency_group: "gmail_write",
-        destructive: false,
-        default_approval: "ask",
-        policy_scope: "external",
-        permissions: ["email"],
-        idempotent: false,
-        target: "reported"
-      },
-      approvalPrompt: async (input, ctx) => {
-        const envelope = prepareSend(input)
-        const attachments = await gmailFilesCard({
-          services: files,
+      description:
+        "Send a new plain-text or HTML email from an explicit connected Gmail account. The user cannot edit an HTML email or save it as a draft from the approval card. Use email_reply for an existing conversation.",
+      parameters: params({
+        account_ref: requiredAccountRefSchema(
+          "gmail",
+          "Exact email address of the connected Gmail account that will send the message.",
+          emails
+        ),
+        recipient: strField("Single To email address. Put additional recipients in cc.", 3, 320),
+        cc: ccFieldSchema(
+          "Additional Cc email addresses. Duplicates are removed; To plus Cc may contain at most 50 recipients."
+        ),
+        subject: strField(
+          "Subject line, up to 998 characters. May be empty; line breaks are rejected.",
+          0,
+          998
+        ),
+        body: strField(
+          "Message body, from 1 to 200,000 characters. Plain text unless html is true.",
+          1,
+          MAX_BODY_CHARS
+        ),
+        attachments: EmailAttachmentsSchema,
+        omit_attachments: OmitAttachmentsSchema,
+        html: defaultBool(
+          "Send body as text/html when true or text/plain when false. Defaults to false."
+        )
+      }),
+      metadata: mailWriteMeta("Send Email", "Send this email.", "send"),
+      approvalPrompt: (input, ctx) => {
+        const e = prepareSend(input)
+        return mailPrompt({
+          files,
+          toolName: "email_send",
           ctx,
-          refs: input.attachments ?? [],
-          key: `email_send:${ctx.toolCallId}`,
-          intent: jsonArguments({
-            account: envelope.account,
-            to: envelope.to,
-            cc: envelope.cc,
-            html: envelope.html
-          })
+          refs: input.attachments,
+          intent: sendIntent(e),
+          preview: `Send email to ${e.to[0]}`,
+          title: "Send this email?",
+          approve_label: "Send",
+          ...e,
+          body: { label: e.html ? "HTML body" : "Message", text: e.body },
+          editable: e.html ? undefined : sendEditable(input, e.account)
         })
-        return {
-          preview: `Send email to ${envelope.to[0]}`,
-          presentation: {
-            title: "Send this email?",
-            approve_label: "Send",
-            fields: [
-              { label: "From", value: envelope.account },
-              ...recipientPresentationFields("To", envelope.to),
-              ...recipientPresentationFields("Cc", envelope.cc),
-              { label: "Subject", value: envelope.subject || "(no subject)" }
-            ],
-            attachments: attachments.attachments,
-            body: { label: envelope.html ? "HTML body" : "Message", text: envelope.body },
-            ...(envelope.html ? {} : { editable: sendEditable(input, envelope.account) })
-          },
-          data: attachments.data
-        }
       },
       approvalEdits: SEND_APPROVAL_EDITS,
       approvalDraft: async (input, ctx, effects) => {
-        const envelope = prepareSend(input)
-        if (envelope.html) {
-          throw toolRefusal("An HTML email cannot be saved as a draft here.", "No draft")
-        }
-        const attachments = await gmailFilesForExecution({
-          omit: input.omit_attachments,
-          services: files,
+        const e = prepareSend(input)
+        if (e.html) throw toolRefusal("An HTML email cannot be saved as a draft here.", "No draft")
+        const attachments = await mailFiles(
+          files,
+          "email_send",
           ctx,
-          refs: input.attachments ?? [],
-          key: `email_send:${ctx.toolCallId}`,
-          intent: jsonArguments({
-            account: envelope.account,
-            to: envelope.to,
-            cc: envelope.cc,
-            html: envelope.html
-          })
-        })
+          sendIntent(e),
+          input.attachments,
+          input.omit_attachments
+        )
         return saveDraft({
-          draft: {
-            attachments,
-            account: envelope.account,
-            to: envelope.to,
-            cc: envelope.cc,
-            subject: envelope.subject,
-            body: envelope.body
-          },
+          draft: { ...e, attachments },
           toolName: "email_send",
           toolCallId: ctx.toolCallId,
           signal: ctx.signal,
@@ -236,204 +778,120 @@ export const gmailSendTools = ({
         })
       },
       execute: async (input, ctx, effects) => {
-        const envelope = prepareSend(input)
-        const attachments = await gmailFilesForExecution({
-          omit: input.omit_attachments,
-          services: files,
+        const e = prepareSend(input)
+        const attachments = await mailFiles(
+          files,
+          "email_send",
           ctx,
-          refs: input.attachments ?? [],
-          key: `email_send:${ctx.toolCallId}`,
-          intent: jsonArguments({
-            account: envelope.account,
-            to: envelope.to,
-            cc: envelope.cc,
-            html: envelope.html
-          })
-        })
-        const raw = rawMessage({
-          attachments,
-          sender: envelope.account,
-          to: envelope.to,
-          cc: envelope.cc,
-          subject: envelope.subject,
-          body: envelope.body,
-          html: envelope.html,
-          messageId: localMessageId(ctx.toolCallId)
-        })
-        const sent = await gmailSend({
+          sendIntent(e),
+          input.attachments,
+          input.omit_attachments
+        )
+        return deliverMail({
           google,
-          account: envelope.account,
-          subject: envelope.subject,
-          body: { raw },
-          signal: ctx.signal,
-          effects
+          ...e,
+          raw: rawMessage({
+            attachments,
+            sender: e.account,
+            to: e.to,
+            cc: e.cc,
+            subject: e.subject,
+            body: e.body,
+            html: e.html,
+            messageId: localMessageId(ctx.toolCallId)
+          }),
+          ctx,
+          effects,
+          result: `Email sent to ${e.to[0]}.`,
+          preview: `Sent to ${e.to[0]}`
         })
-        return {
-          result: `Email sent to ${envelope.to[0]}.`,
-          preview: `Sent to ${envelope.to[0]}`,
-          data: {
-            account_ref: envelope.account,
-            recipient: envelope.to[0],
-            cc: envelope.cc,
-            message_ref: messageRef(envelope.account, sent.id),
-            thread_ref: threadRef(envelope.account, sent.threadId),
-            gmail_send_receipt: {
-              kind: "gmail_send_v1",
-              provider_message_id: sent.id,
-              provider_thread_id: sent.threadId,
-              recipient: envelope.to[0],
-              confirmed_at: sent.confirmedAt
-            }
-          }
-        }
       }
     }),
     defineServerTool({
       name: "email_reply",
       summary: "Replies to an email.",
       discovery: { group: "email" },
-      description: [
-        "Send a plain-text reply in the source message's existing Gmail thread, with optional reply-all recipient reconstruction.",
-        "Use email_send for a new conversation."
-      ].join(" "),
+      description:
+        "Send a plain-text reply in the source message's existing Gmail thread, with optional reply-all recipient reconstruction. Use email_send for a new conversation.",
       parameters: Schema.toStandardSchemaV1(ReplyParametersSchema),
-      metadata: {
-        effect: "external",
-        display_name: "Reply to Email",
-        kind: "tool",
-        action: "write",
-        approval_preview: "Send this Gmail reply.",
-        display: [{ fact: "mail", value: "reply" }],
-        source: "gmail",
-        changes_state: true,
-        concurrency_group: "gmail_write",
-        destructive: false,
-        default_approval: "ask",
-        policy_scope: "external",
-        permissions: ["email"],
-        idempotent: false,
-        target: "reported"
-      },
+      metadata: mailWriteMeta("Reply to Email", "Send this Gmail reply.", "reply"),
       approvalPrompt: async (input, ctx) => {
         requireBody(input.body)
-        const envelope = await prepareReply(google, input.message_ref, input.reply_all, ctx.signal)
-        const attachments = await gmailFilesCard({
-          services: files,
+        const e = await prepareReply(google, input.message_ref, input.reply_all, ctx.signal)
+        const replyData = approvalReplyData(input, e)
+        return mailPrompt({
+          files,
+          toolName: "email_reply",
           ctx,
-          refs: input.attachments ?? [],
-          key: `email_reply:${ctx.toolCallId}`,
-          intent: jsonArguments(approvalReplyData(input, envelope))
+          refs: input.attachments,
+          intent: jsonArguments(replyData),
+          preview: input.reply_all ? "Reply to everyone" : `Reply to ${e.to[0]}`,
+          title: input.reply_all ? "Reply to everyone?" : "Send this reply?",
+          approve_label: "Send",
+          account: e.account,
+          to: e.to,
+          cc: e.cc,
+          subject: e.subject,
+          body: { label: "Message", text: input.body },
+          editable: replyEditable(input, e.account),
+          extraData: replyData
         })
-        return {
-          preview: input.reply_all ? "Reply to everyone" : `Reply to ${envelope.to[0]}`,
-          presentation: {
-            title: input.reply_all ? "Reply to everyone?" : "Send this reply?",
-            approve_label: "Send",
-            fields: [
-              { label: "From", value: envelope.account },
-              ...recipientPresentationFields("To", envelope.to),
-              ...recipientPresentationFields("Cc", envelope.cc),
-              { label: "Subject", value: envelope.subject || "(no subject)" }
-            ],
-            attachments: attachments.attachments,
-            body: { label: "Message", text: input.body },
-            editable: replyEditable(input, envelope.account)
-          },
-          data: { ...approvalReplyData(input, envelope), ...attachments.data }
-        }
       },
       approvalEdits: REPLY_APPROVAL_EDITS,
       approvalDraft: async (input, ctx, effects) => {
-        const envelope =
-          ctx.approval === undefined
-            ? await prepareReply(google, input.message_ref, input.reply_all, ctx.signal)
-            : approvedReplyEnvelope(input, ctx.approval.data)
-        const attachments = await gmailFilesForExecution({
-          omit: input.omit_attachments,
-          services: files,
-          ctx,
-          refs: input.attachments ?? [],
-          key: `email_reply:${ctx.toolCallId}`,
-          intent: jsonArguments(approvalReplyData(input, envelope))
-        })
+        const { envelope: e, attachments } = await resolveReply(input, ctx)
         return saveDraft({
-          draft: {
-            attachments,
-            account: envelope.account,
-            to: envelope.to,
-            cc: envelope.cc,
-            subject: envelope.subject,
-            body: input.body,
-            thread: {
-              id: envelope.originalThreadId,
-              ...(envelope.inReplyTo === undefined ? {} : { inReplyTo: envelope.inReplyTo }),
-              ...(envelope.references === undefined ? {} : { references: envelope.references })
-            }
-          },
           toolName: "email_reply",
           toolCallId: ctx.toolCallId,
           signal: ctx.signal,
-          effects
+          effects,
+          draft: {
+            attachments,
+            account: e.account,
+            to: e.to,
+            cc: e.cc,
+            subject: e.subject,
+            body: input.body,
+            thread: {
+              id: e.originalThreadId,
+              ...(e.inReplyTo === undefined ? {} : { inReplyTo: e.inReplyTo }),
+              ...(e.references === undefined ? {} : { references: e.references })
+            }
+          }
         })
       },
       execute: async (input, ctx, effects) => {
         requireBody(input.body)
-        const envelope =
-          ctx.approval === undefined
-            ? await prepareReply(google, input.message_ref, input.reply_all, ctx.signal)
-            : approvedReplyEnvelope(input, ctx.approval.data)
-        const attachments = await gmailFilesForExecution({
-          omit: input.omit_attachments,
-          services: files,
-          ctx,
-          refs: input.attachments ?? [],
-          key: `email_reply:${ctx.toolCallId}`,
-          intent: jsonArguments(approvalReplyData(input, envelope))
-        })
-        const raw = rawMessage({
-          attachments,
-          sender: envelope.account,
-          to: envelope.to,
-          cc: envelope.cc,
-          subject: envelope.subject,
-          body: input.body,
-          html: false,
-          messageId: localMessageId(ctx.toolCallId),
-          ...(envelope.inReplyTo === undefined ? {} : { inReplyTo: envelope.inReplyTo }),
-          ...(envelope.references === undefined ? {} : { references: envelope.references })
-        })
-        const sent = await gmailSend({
+        const { envelope: e, attachments } = await resolveReply(input, ctx)
+        const recipients = e.to.join(", ")
+        return deliverMail({
           google,
-          account: envelope.account,
-          subject: envelope.subject,
-          body: { raw, threadId: envelope.originalThreadId },
-          signal: ctx.signal,
-          effects
-        })
-        const recipients = envelope.to.join(", ")
-        return {
+          account: e.account,
+          to: e.to,
+          cc: e.cc,
+          subject: e.subject,
+          threadId: e.originalThreadId,
+          raw: rawMessage({
+            attachments,
+            sender: e.account,
+            to: e.to,
+            cc: e.cc,
+            subject: e.subject,
+            body: input.body,
+            html: false,
+            messageId: localMessageId(ctx.toolCallId),
+            ...(e.inReplyTo === undefined ? {} : { inReplyTo: e.inReplyTo }),
+            ...(e.references === undefined ? {} : { references: e.references })
+          }),
+          ctx,
+          effects,
           result:
-            envelope.cc.length === 0
+            e.cc.length === 0
               ? `Reply sent to ${recipients}.`
-              : `Reply sent to ${recipients}, with Cc to ${envelope.cc.join(", ")}.`,
-          preview: `Replied to ${countOf(envelope.to.length + envelope.cc.length, "recipient")}`,
-          data: {
-            account_ref: envelope.account,
-            recipient: envelope.to[0],
-            recipients: envelope.to,
-            cc: envelope.cc,
-            reply_all: input.reply_all,
-            message_ref: messageRef(envelope.account, sent.id),
-            thread_ref: threadRef(envelope.account, sent.threadId),
-            gmail_send_receipt: {
-              kind: "gmail_send_v1",
-              provider_message_id: sent.id,
-              provider_thread_id: sent.threadId,
-              recipient: envelope.to[0],
-              confirmed_at: sent.confirmedAt
-            }
-          }
-        }
+              : `Reply sent to ${recipients}, with Cc to ${e.cc.join(", ")}.`,
+          preview: `Replied to ${countOf(e.to.length + e.cc.length, "recipient")}`,
+          extraData: { recipients: e.to, reply_all: input.reply_all }
+        })
       }
     })
   ]

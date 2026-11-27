@@ -3,15 +3,19 @@ import type { ImageInputLimits } from "@arden-hq/loop"
 import path from "node:path"
 import { extractText, getDocumentProxy } from "unpdf"
 
-import { fitPng, fitsLimits, imageSize, patchCount, type ImageSize } from "../lib/prompt-image.js"
 import { fitImageWithSips } from "../lib/image-fit-sips.js"
+import { fitPng, fitsLimits, imageSize, patchCount, type ImageSize } from "../lib/prompt-image.js"
 
-const IMAGE_FORMAT = { png: "png", jpeg: "jpeg", gif: "gif", webp: "webp", heic: "heic" } as const
-
-export type ImageFormat = (typeof IMAGE_FORMAT)[keyof typeof IMAGE_FORMAT]
+const FORMAT_NAMES = {
+  png: "PNG",
+  jpeg: "JPEG",
+  gif: "GIF",
+  webp: "WebP",
+  heic: "HEIC"
+} as const
+export type ImageFormat = keyof typeof FORMAT_NAMES
 
 export const FILE_KIND = { text: "text", pdf: "pdf", image: "image", binary: "binary" } as const
-
 export type FileKind =
   | { readonly kind: typeof FILE_KIND.text }
   | { readonly kind: typeof FILE_KIND.pdf }
@@ -19,34 +23,7 @@ export type FileKind =
   | { readonly kind: typeof FILE_KIND.binary; readonly label: string }
 
 const GIT_BINARY_SNIFF_BYTES = 8_000
-
-const startsWith = (bytes: Uint8Array, signature: ReadonlyArray<number>, at = 0): boolean =>
-  signature.every((byte, index) => bytes[at + index] === byte)
-
-const ascii = (bytes: Uint8Array, from: number, to: number): string =>
-  String.fromCharCode(...bytes.subarray(from, to))
-
-const PASSWORD_EXCEPTION = "PasswordException"
-
-const MAGIC = { gif: "GIF8", riff: "RIFF", webp: "WEBP", ftyp: "ftyp", pdf: "%PDF-" } as const
-
-type Magic = (typeof MAGIC)[keyof typeof MAGIC]
-
-const hasMagic = (bytes: Uint8Array, magic: Magic, at: number): boolean =>
-  String.fromCharCode(...bytes.subarray(at, at + magic.length)) === magic
-
 const HEIF_BRANDS: ReadonlySet<string> = new Set(["heic", "heix", "heim", "heis", "mif1", "msf1"])
-
-const imageFormat = (bytes: Uint8Array): ImageFormat | undefined => {
-  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "png"
-  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "jpeg"
-  if (hasMagic(bytes, MAGIC.gif, 0)) return IMAGE_FORMAT.gif
-  if (hasMagic(bytes, MAGIC.riff, 0) && hasMagic(bytes, MAGIC.webp, 8)) return IMAGE_FORMAT.webp
-  if (hasMagic(bytes, MAGIC.ftyp, 4) && HEIF_BRANDS.has(ascii(bytes, 8, 12)))
-    return IMAGE_FORMAT.heic
-  return undefined
-}
-
 const BINARY_LABELS: Readonly<Record<string, string>> = {
   ".doc": "a Word document",
   ".docx": "a Word document",
@@ -57,12 +34,26 @@ const BINARY_LABELS: Readonly<Record<string, string>> = {
   ".zip": "a ZIP archive"
 }
 
+const startsWith = (bytes: Uint8Array, sig: ReadonlyArray<number>): boolean =>
+  sig.every((byte, index) => bytes[index] === byte)
+
+const ascii = (bytes: Uint8Array, from: number, to: number): string =>
+  String.fromCharCode(...bytes.subarray(from, to))
+
+const imageFormat = (bytes: Uint8Array): ImageFormat | undefined => {
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "png"
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "jpeg"
+  if (ascii(bytes, 0, 4) === "GIF8") return "gif"
+  if (ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP") return "webp"
+  if (ascii(bytes, 4, 8) === "ftyp" && HEIF_BRANDS.has(ascii(bytes, 8, 12))) return "heic"
+  return undefined
+}
+
 const binaryLabel = (bytes: Uint8Array, name: string): string => {
-  const extension = path.extname(name).toLowerCase()
-  const known = BINARY_LABELS[extension]
-  if (known !== undefined) return known
+  const ext = path.extname(name).toLowerCase()
+  if (BINARY_LABELS[ext] !== undefined) return BINARY_LABELS[ext]
   if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return "a ZIP archive"
-  return extension.length > 1 ? `a binary ${extension} file` : "a binary file"
+  return ext.length > 1 ? `a binary ${ext} file` : "a binary file"
 }
 
 export const fileKind = (input: {
@@ -70,7 +61,7 @@ export const fileKind = (input: {
   readonly name: string
 }): FileKind => {
   const { bytes } = input
-  if (hasMagic(bytes, MAGIC.pdf, 0)) return { kind: FILE_KIND.pdf }
+  if (ascii(bytes, 0, 5) === "%PDF-") return { kind: FILE_KIND.pdf }
   const format = imageFormat(bytes)
   if (format !== undefined) return { kind: "image", format }
   if (bytes.subarray(0, GIT_BINARY_SNIFF_BYTES).includes(0)) {
@@ -100,7 +91,7 @@ export const readPdfText = async (bytes: Uint8Array): Promise<PdfText> => {
   try {
     document = await getDocumentProxy(new Uint8Array(bytes), { verbosity: 0 })
   } catch (cause) {
-    return cause instanceof Error && cause.name === PASSWORD_EXCEPTION
+    return cause instanceof Error && cause.name === "PasswordException"
       ? { kind: "locked" }
       : { kind: "unreadable" }
   }
@@ -131,21 +122,20 @@ export const pdfRefusal = (
   outcome: Exclude<PdfText, { readonly kind: "text" }>,
   imagesShown: boolean
 ): string => {
-  switch (outcome.kind) {
-    case PDF_TEXT.locked:
-      return `${name} is a password-protected PDF, so file_read cannot read its text.`
-    case PDF_TEXT.unreadable:
-      return `${name} starts like a PDF but could not be parsed, so file_read cannot read its text.`
-    case PDF_TEXT.noText:
-      return [
-        `${name} is a PDF of ${countOf(outcome.pages, "page")} with no text layer (it is probably scanned), so it has no text to read.`,
-        ...(imagesShown
-          ? [
-              "To see it, render its pages to PNG files with exec_command and read those images with file_read."
-            ]
-          : [])
-      ].join(" ")
+  if (outcome.kind === PDF_TEXT.locked) {
+    return `${name} is a password-protected PDF, so file_read cannot read its text.`
   }
+  if (outcome.kind === PDF_TEXT.unreadable) {
+    return `${name} starts like a PDF but could not be parsed, so file_read cannot read its text.`
+  }
+  return [
+    `${name} is a PDF of ${countOf(outcome.pages, "page")} with no text layer (it is probably scanned), so it has no text to read.`,
+    ...(imagesShown
+      ? [
+          "To see it, render its pages to PNG files with exec_command and read those images with file_read."
+        ]
+      : [])
+  ].join(" ")
 }
 
 export interface ModelImage {
@@ -153,14 +143,6 @@ export interface ModelImage {
   readonly data: Buffer
   readonly source: ImageSize
   readonly size: ImageSize
-}
-
-const FORMAT_NAMES: Record<ImageFormat, string> = {
-  png: "PNG",
-  jpeg: "JPEG",
-  gif: "GIF",
-  webp: "WebP",
-  heic: "HEIC"
 }
 
 export const imageRefusal = (name: string, format: ImageFormat): string =>
@@ -176,21 +158,26 @@ export const imageForModel = async (input: {
   readonly limits: ImageInputLimits | undefined
   readonly signal: AbortSignal
 }): Promise<ModelImage | undefined> => {
-  const limits = input.limits
-  const fits = (size: ImageSize): boolean =>
-    limits === undefined ||
-    fitsLimits(size, { maxSide: limits.fitSide, maxPatches: limits.fitPatches }, limits.patchSize)
+  const { limits } = input
   const direct = (): ModelImage | undefined => {
-    if (input.format === IMAGE_FORMAT.png) {
+    if (input.format === "png") {
       if (limits !== undefined) return fitPng({ bytes: input.bytes, limits })
       const size = imageSize(input.bytes, "image/png")
       return size === undefined
         ? undefined
         : { mediaType: "image/png", data: Buffer.from(input.bytes), source: size, size }
     }
-    if (input.format !== IMAGE_FORMAT.jpeg) return undefined
+    if (input.format !== "jpeg") return undefined
     const size = imageSize(input.bytes, "image/jpeg")
-    return size !== undefined && fits(size)
+    const ok =
+      size !== undefined &&
+      (limits === undefined ||
+        fitsLimits(
+          size,
+          { maxSide: limits.fitSide, maxPatches: limits.fitPatches },
+          limits.patchSize
+        ))
+    return ok
       ? { mediaType: "image/jpeg", data: Buffer.from(input.bytes), source: size, size }
       : undefined
   }
@@ -199,7 +186,7 @@ export const imageForModel = async (input: {
     (await fitImageWithSips({
       source: { kind: "file", file: input.file },
       format: input.format,
-      limits: input.limits,
+      limits,
       signal: input.signal
     }).catch((cause: unknown) => {
       if (input.signal.aborted) throw cause

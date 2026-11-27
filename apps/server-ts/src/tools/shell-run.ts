@@ -1,14 +1,5 @@
-import { after } from "@arden-hq/std/timer"
-import { makeToolOutputStream, OUTPUT_STREAM, type ToolOutputFrame } from "./output-stream.js"
-import { BoundedCapture } from "./bash-capture.js"
-import {
-  sandboxDenialNote,
-  sandboxUnavailable,
-  shellInvocation,
-  shellRuntime,
-  type ShellInvocation,
-  type ShellRuntimeOptions
-} from "./shell-invocation.js"
+import { after, type Timer } from "@arden-hq/std/timer"
+
 import { BUBBLEWRAP_PATH, bubblewrapFailure } from "../runtime/command-sandbox.js"
 import type { LocalPathPolicy } from "../storage/local-paths.js"
 import {
@@ -17,10 +8,132 @@ import {
   type LiveProcess,
   type ProcessInput
 } from "../terminals/live-process.js"
+import {
+  sandboxDenialNote,
+  sandboxUnavailable,
+  shellInvocation,
+  shellRuntime,
+  type ShellInvocation,
+  type ShellRuntimeOptions
+} from "./shell-invocation.js"
 import { toolFault, toolRefusal } from "./tool-failure.js"
 
 const MAX_ARTIFACT_BYTES = 16 * 1024 * 1024
 export const MAX_CAPTURE_BYTES = 1024 * 1024
+const FRAME_BYTES = 8 * 1024
+const FLUSH_INTERVAL_MS = 50
+const EMPTY = Buffer.alloc(0)
+
+type ToolOutputStreamName = "stdout" | "stderr"
+interface ToolOutputFrame {
+  readonly stream: ToolOutputStreamName
+  readonly delta: string
+}
+
+class BoundedCapture {
+  readonly #half: number
+  #head = Buffer.alloc(0)
+  #tail = Buffer.alloc(0)
+  #total = 0
+
+  constructor(readonly limit: number) {
+    this.#half = Math.floor(limit / 2)
+  }
+
+  append(chunk: Buffer): void {
+    this.#total += chunk.byteLength
+    if (this.#head.byteLength < this.#half) {
+      this.#head = Buffer.concat([
+        this.#head,
+        chunk.subarray(0, this.#half - this.#head.byteLength)
+      ])
+    }
+    this.#tail = Buffer.concat([this.#tail, chunk])
+    if (this.#tail.byteLength > this.#half) {
+      this.#tail = this.#tail.subarray(this.#tail.byteLength - this.#half)
+    }
+  }
+
+  get totalBytes(): number {
+    return this.#total
+  }
+
+  bytes(): Buffer {
+    if (this.#total <= this.limit) {
+      if (this.#total <= this.#head.byteLength) return this.#head
+      const overlap = Math.max(0, this.#head.byteLength + this.#tail.byteLength - this.#total)
+      return Buffer.concat([this.#head, this.#tail.subarray(overlap)])
+    }
+    return Buffer.concat([
+      this.#head,
+      Buffer.from(`\n\n[... ${this.#total - this.limit} bytes omitted ...]\n\n`),
+      this.#tail
+    ])
+  }
+
+  text(): string {
+    return this.bytes().toString("utf8")
+  }
+}
+
+const utf8FrameLength = (buffer: Buffer, limit: number): number => {
+  const end = Math.min(buffer.byteLength, limit)
+  if (end === 0) return 0
+  const floor = Math.max(0, end - 4)
+  let lead = end - 1
+  while (lead > floor && (buffer.readUInt8(lead) & 0xc0) === 0x80) lead -= 1
+  const byte = buffer.readUInt8(lead)
+  let width = 4
+  if (byte < 0x80) width = 1
+  else if (byte < 0xe0) width = 2
+  else if (byte < 0xf0) width = 3
+  return lead + width <= end ? end : lead
+}
+
+const makeToolOutputStream = (
+  emit: (frame: ToolOutputFrame) => Promise<void>,
+  quotaBytes: number
+) => {
+  const pending = new Map<ToolOutputStreamName, Buffer>()
+  let budget = quotaBytes
+  let closed = false
+  let timer: Timer | undefined
+  let settled: Promise<void> = Promise.resolve()
+
+  const drain = (final: boolean): void => {
+    timer?.cancel()
+    timer = undefined
+    for (const [stream, buffered] of pending) {
+      let rest = buffered
+      while (budget > 0 && rest.byteLength > 0) {
+        const limit = Math.min(FRAME_BYTES, budget)
+        const length =
+          final && rest.byteLength <= limit ? rest.byteLength : utf8FrameLength(rest, limit)
+        if (length === 0) break
+        const delta = rest.subarray(0, length).toString("utf8")
+        settled = settled.then(() => emit({ stream, delta })).catch(() => undefined)
+        budget -= length
+        rest = rest.subarray(length)
+      }
+      pending.set(stream, budget > 0 ? rest : EMPTY)
+    }
+  }
+
+  return {
+    write: (stream: ToolOutputStreamName, chunk: Buffer): void => {
+      if (closed || budget <= 0) return
+      const buffered = Buffer.concat([pending.get(stream) ?? EMPTY, chunk])
+      pending.set(stream, buffered)
+      if (buffered.byteLength >= FRAME_BYTES) drain(false)
+      else if (timer === undefined) timer = after(FLUSH_INTERVAL_MS, () => drain(false))
+    },
+    close: (): Promise<void> => {
+      drain(true)
+      closed = true
+      return settled
+    }
+  }
+}
 
 export class CommandInterrupted extends Error {
   constructor(
@@ -56,6 +169,13 @@ interface CommandOptions extends ShellRuntimeOptions {
   readonly spawn?: (invocation: ShellInvocation, input: ProcessInput) => LiveProcess
 }
 
+const formatOutput = (stdout: BoundedCapture, stderr: BoundedCapture): string => {
+  const stderrText = stderr.text()
+  return [stdout.text(), ...(stderrText.length === 0 ? [] : [`[stderr]\n${stderrText}`])]
+    .filter((part) => part.length > 0)
+    .join("\n")
+}
+
 export const runCommandUntil = (
   command: string,
   cwd: string,
@@ -82,10 +202,9 @@ export const runCommandUntil = (
       reject(cause)
       return
     }
-    const input = options.input ?? "closed"
     const child = (options.spawn ?? ((spec, mode) => spawnLiveProcess(spec, { input: mode })))(
       invocation,
-      input
+      options.input ?? "closed"
     )
     let settled = false
 
@@ -100,21 +219,25 @@ export const runCommandUntil = (
       if (live === undefined) effect()
       else void live.close().then(effect)
     }
-    const uncertain = (message: string): void => {
+    const onAbort = (): void => {
       child.kill()
       finish(() =>
-        reject(new CommandInterrupted(message, full.bytes(), full.totalBytes > MAX_ARTIFACT_BYTES))
+        reject(
+          new CommandInterrupted(
+            "The command was cancelled after it started; its side effects may have landed.",
+            full.bytes(),
+            full.totalBytes > MAX_ARTIFACT_BYTES
+          )
+        )
       )
     }
-    const onAbort = (): void =>
-      uncertain("The command was cancelled after it started; its side effects may have landed.")
     const timer = after(options.yieldMs, () =>
       finish(() => resolve({ state: COMMAND_STATE.running, output: formatOutput(stdout, stderr) }))
     )
 
     signal.addEventListener("abort", onAbort, { once: true })
     const stopData = child.onData((stream, chunk) => {
-      ;(stream === OUTPUT_STREAM.stdout ? stdout : stderr).append(chunk)
+      ;(stream === "stdout" ? stdout : stderr).append(chunk)
       if (options.captureFullOutput) full.append(chunk)
       live?.write(stream, chunk)
     })
@@ -165,10 +288,3 @@ export const runCommandUntil = (
     )
     if (signal.aborted) onAbort()
   })
-
-const formatOutput = (stdout: BoundedCapture, stderr: BoundedCapture): string => {
-  const stderrText = stderr.text()
-  return [stdout.text(), ...(stderrText.length === 0 ? [] : [`[stderr]\n${stderrText}`])]
-    .filter((part) => part.length > 0)
-    .join("\n")
-}

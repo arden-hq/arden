@@ -1,26 +1,94 @@
-import { scopedRunToolNames, scopedToolNames } from "./tool-scopes.js"
-import { makeReviewPlans } from "./review-plans.js"
-import { RUN_CAPABILITY, type ToolScopeKey } from "../execution/policy.js"
-import { summaryOf, type ServerTool } from "./define.js"
-import { makeToolApprovalPolicy, reachOf, toolRule } from "./approval-policy.js"
-import { ApprovalPolicyStore } from "../persistence/permissions/approval-policy.js"
-import { ModelStore } from "../persistence/models/store.js"
-import { ModelCatalog } from "../models/catalog.js"
-import { createToolset, ToolExecutionError, type Toolset } from "@arden-hq/loop"
-import type { ToolCatalogResponse } from "@arden-hq/protocol/tools"
-import { PERMISSION_RULE_DECISION, type NewPermissionRule } from "@arden-hq/protocol/permissions"
+import {
+  createToolset,
+  failedToolResult,
+  ToolExecutionError,
+  type ToolCallRequest,
+  type ToolResult,
+  type Toolset
+} from "@arden-hq/loop"
+import {
+  PERMISSION_RULE_DECISION,
+  PERMISSION_RULE_SUBJECT,
+  SESSION_PERMISSION,
+  type NewPermissionRule
+} from "@arden-hq/protocol/permissions"
+import type { ToolCatalogResponse, ToolDisplay } from "@arden-hq/protocol/tools"
 import { Context, Effect, Layer, Option, Schema } from "effect"
-import { TranscriptQueries } from "../persistence/transcript/queries.js"
+
+import {
+  ManagedOutputs,
+  type ManagedOutputWriter
+} from "../artifacts/managed-output/managed-output.js"
+import { validateProcedureCall } from "../browser/procedures/service.js"
+import type { ServerToolRun } from "../chat/runner-contract.js"
+import { APPROVAL_SOURCE } from "../execution/approval-source.js"
+import { authorityScopes } from "../execution/authority.js"
+import { RUN_CAPABILITY, type ToolScopeKey } from "../execution/policy.js"
+import { readCommandViews, readJobShell } from "../execution/rules.js"
+import { TOOL_DISPLAY_TITLE } from "../execution/tool-call-presentation.js"
+import { withMiddleware, type ToolsetMiddleware } from "../execution/toolset-middleware.js"
+import { canonicalRulePath } from "../fs/protected-paths.js"
+import { parseMcpSource } from "../mcp/naming.js"
+import { mcpServiceTitle } from "../mcp/transport.js"
+import { meteredModelCall } from "../models/call-usage.js"
+import { ModelCatalog } from "../models/catalog.js"
+import { ModelProviderService } from "../models/provider.js"
+import { StructuredCompletion } from "../models/structured-completion.js"
+import { AutomationCatalog } from "../persistence/automations/catalog.js"
+import { BrowserProcedureStore } from "../persistence/browser-procedures/store.js"
+import { JsonObjectSchema } from "../persistence/json.js"
+import { McpStore } from "../persistence/mcp/store.js"
+import { ModelStore } from "../persistence/models/store.js"
+import { ApprovalPolicyStore } from "../persistence/permissions/approval-policy.js"
 import {
   PermissionRules,
   PermissionRulesError,
+  wordsRuleText,
   type RuleSubject
 } from "../persistence/permissions/rules.js"
-import { checkToolContract } from "./tool-contract.js"
+import { PermissionStore } from "../persistence/permissions/store.js"
+import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionLifecycleEvents } from "../persistence/sessions/events.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
-import { AutomationCatalog } from "../persistence/automations/catalog.js"
-import { unlistedToolDisplay } from "./display.js"
+import { cleanApprovalDraft } from "../persistence/tools/approval-draft.js"
+import { DeferredToolCalls } from "../persistence/tools/deferred.js"
+import {
+  ToolExecutionStore,
+  type ApprovalAlternativeInput,
+  type ApprovalEditsInput
+} from "../persistence/tools/store.js"
+import { ROLE_TOOLS } from "../persistence/tools/tool-roles.js"
+import { TranscriptQueries } from "../persistence/transcript/queries.js"
+import { UsageStore } from "../persistence/usage/store.js"
+import { WorkStore } from "../persistence/work/store.js"
+import { ResearchWorkspace } from "../research/workspace.js"
+import { skillGuard } from "../skills/guard.js"
+import { WorkflowHost } from "../workflows/host.js"
+import type { ScriptHost } from "../workflows/runtime/contract.js"
+import { makeApprovalGate } from "./approval-gate.js"
+import { makeToolApprovalPolicy, reachOf, toolRule } from "./approval-policy.js"
+import { approvalReviewAuthority } from "./approval-review-authority.js"
+import { makeApprovalReview } from "./approval-review.js"
+import { makeCodeModeHost } from "./code-mode-host.js"
+import { summaryOf, type ServerTool } from "./define.js"
+import { makePermissionOffers } from "./permission-offer.js"
+import {
+  builtinTools,
+  catalogEntry,
+  makeExecutionProfile,
+  toolProviders,
+  type RuleNames,
+  type ScopedToolsetOptions
+} from "./registry-profile.js"
+import { captureResearchSources } from "./research-capture.js"
+import { compileWords, type CompiledWords } from "./rule-compile.js"
+import {
+  makeBrowserObservationRegistry,
+  makeObservationRegistry,
+  makeReviewPlans,
+  type ServerRunContext
+} from "./run-context.js"
+import { namedCommandGrant } from "./shell-policy.js"
 import {
   applyToolCatalog,
   ownedToolNames,
@@ -29,56 +97,13 @@ import {
   treeToolNames,
   type ChatPreload
 } from "./tool-catalog.js"
-import { ModelProviderService } from "../models/provider.js"
-import { UsageStore } from "../persistence/usage/store.js"
-import { StructuredCompletion } from "../models/structured-completion.js"
-import { TOOL_DISPLAY_TITLE } from "../execution/tool-call-presentation.js"
-import { authorityScopes } from "../execution/authority.js"
-import { makeApprovalGate } from "./approval-gate.js"
-import { readJobShell } from "../execution/rules.js"
-import { WorkStore } from "../persistence/work/store.js"
-import type { ScriptHost } from "../workflows/runtime/contract.js"
-import type { ServerToolRun } from "../chat/runner-contract.js"
-import { WorkflowHost } from "../workflows/host.js"
-import {
-  makeBrowserObservationRegistry,
-  makeObservationRegistry,
-  type ServerRunContext
-} from "./run-context.js"
-import { liveToolset } from "./live-toolset.js"
-import { PermissionStore } from "../persistence/permissions/store.js"
-import { McpStore } from "../persistence/mcp/store.js"
-import { DeferredToolCalls } from "../persistence/tools/deferred.js"
-import { JsonObjectSchema } from "../persistence/json.js"
-import { cleanApprovalDraft } from "../persistence/tools/approval-draft.js"
-import { BrowserProcedureStore } from "../persistence/browser-procedures/store.js"
-import { validateProcedureCall } from "../browser/procedures/guards.js"
-import { vaultResultScrub } from "./vault.js"
-import { RunQueries } from "../persistence/runs/queries.js"
-import { skillGuard } from "../skills/guard.js"
-import { withMiddleware } from "../execution/toolset-middleware.js"
-import { localizeOutputs } from "./localize-outputs.js"
-import { makeCodeModeHost } from "./code-mode-host.js"
-import { makeWorkflowNodeRunner } from "./workflow-node-runner.js"
-import { ResearchWorkspace } from "../research/workspace.js"
-import { captureResearchSources } from "./research-capture.js"
-import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
+import { checkToolContract } from "./tool-contract.js"
+import { toolRefusal } from "./tool-failure.js"
 import { toolParametersJsonSchema } from "./tool-json-schema.js"
-import { ROLE_TOOLS } from "../persistence/tools/tool-roles.js"
-import type { ApprovalAlternativeInput, ApprovalEditsInput } from "../persistence/tools/store.js"
-import { ToolExecutionStore } from "../persistence/tools/store.js"
-import {
-  type RuleNames,
-  type ScopedToolsetOptions,
-  builtinTools,
-  catalogEntry,
-  makeExecutionProfile,
-  toolProviders
-} from "./registry-profile.js"
-import { makeRegistryOffers } from "./registry-offers.js"
-import { makeRegistryApprovalReview } from "./registry-approval-review.js"
-import { makeRegistryRules } from "./registry-rules.js"
-import { type CompiledWords } from "./rule-compile.js"
+import { runEffect } from "./tool-kit.js"
+import { scopedRunToolNames, scopedToolNames } from "./tool-scopes.js"
+import { vaultResultScrub } from "./vault.js"
+import { makeWorkflowNodeRunner } from "./workflow-node-runner.js"
 
 export class ServerToolRegistry extends Context.Service<
   ServerToolRegistry,
@@ -121,34 +146,12 @@ export class ServerToolRegistry extends Context.Service<
       const structured = yield* StructuredCompletion
       const work = yield* WorkStore
       const mcpServers = yield* McpStore
-      const approvalPolicy = makeToolApprovalPolicy({ policy, rules })
-      const offers = makeRegistryOffers({
-        permissions,
-        work,
-        approvalPolicy,
-        policy,
-        sessions,
-        rules,
-        mcpServers,
-        compileWords: (text, sessionId) => Effect.runPromise(compileFor({ text, sessionId }))
-      })
       const modelProvider = yield* ModelProviderService
       const usageStore = yield* UsageStore
-      const approvalReview = makeRegistryApprovalReview({
-        structured,
-        policy,
-        runs,
-        sessions,
-        transcript,
-        automations,
-        work,
-        modelProvider,
-        usageStore
-      })
       const researchWorkspace = yield* ResearchWorkspace
       const outputs = yield* ManagedOutputs
-
       const procedureStore = yield* BrowserProcedureStore
+      const approvalPolicy = makeToolApprovalPolicy({ policy, rules })
       const scrub = yield* vaultResultScrub
       const builtins = yield* builtinTools
       const missingRole = ROLE_TOOLS.find(
@@ -160,15 +163,178 @@ export class ServerToolRegistry extends Context.Service<
       const providers = yield* toolProviders
       yield* checkToolContract([...builtins, ...providers[0].catalog()])
       const executionProfile = makeExecutionProfile(builtins)
+      const listMcpServers = () =>
+        mcpServers.list().pipe(Effect.mapError(rulesError("Could not read the connectors")))
+      const allTools = (): ReadonlyArray<ServerTool> => [
+        ...builtins,
+        ...providers.flatMap((provider) => provider.catalog())
+      ]
       const cardTool = (name: string): ServerTool | undefined =>
-        builtins.find((tool) => tool.definition.name === name) ??
-        providers
-          .flatMap((provider) => provider.catalog())
-          .find((tool) => tool.definition.name === name)
-      const publicTools = () =>
-        [...builtins, ...providers.flatMap((provider) => provider.catalog())].filter(
-          (tool) => !tool.meta.internal_catalog
-        )
+        allTools().find((tool) => tool.definition.name === name)
+      const publicTools = () => allTools().filter((tool) => !tool.meta.internal_catalog)
+      const serverOf = (tool: ServerTool): string | null =>
+        parseMcpSource(tool.meta.source)?.serverName ?? null
+      const rulesError = (message: string) => (cause: unknown) =>
+        new PermissionRulesError({ operation: "list", reason: "storage", message, cause })
+      const invalidRule = (message: string) =>
+        new PermissionRulesError({ operation: "save", reason: "invalid", message })
+
+      const ruleNames = Effect.fn("ServerToolRegistry.ruleNames")(function* () {
+        const servers = yield* listMcpServers()
+        const titles = new Map(servers.map((server) => [server.name, mcpServiceTitle(server)]))
+        const tools = new Map(publicTools().map((tool) => [tool.definition.name, tool]))
+        return {
+          tool: (name) => {
+            const tool = tools.get(name)
+            if (tool === undefined) return undefined
+            const server = serverOf(tool)
+            return { title: toolTitle(tool, server), server }
+          },
+          connector: (server) => titles.get(server)
+        } satisfies RuleNames
+      })
+
+      const settingsRuleSubjects = Effect.fn("ServerToolRegistry.settingsRuleSubjects")(function* (
+        subject: NewPermissionRule["subject"]
+      ): Effect.fn.Return<ReadonlyArray<RuleSubject>, PermissionRulesError> {
+        switch (subject.kind) {
+          case PERMISSION_RULE_SUBJECT.tool: {
+            const tool = publicTools().find(
+              (candidate) => candidate.definition.name === subject.tool
+            )
+            if (tool === undefined) return yield* invalidRule(`Unknown tool: ${subject.tool}`)
+            if (tool.meta.always_ask === true)
+              return yield* invalidRule("Arden always asks before this")
+            return [{ kind: "tool", tool: subject.tool, server: serverOf(tool) }]
+          }
+          case PERMISSION_RULE_SUBJECT.connector:
+            return [{ kind: "connector", server: subject.server }]
+          case PERMISSION_RULE_SUBJECT.command: {
+            const plan = yield* Effect.promise(() =>
+              namedCommandGrant({ own: undefined, rules: [] }, subject.command)
+            )
+            const matched = plan.offer?.rules ?? []
+            if (matched.length !== 1)
+              return yield* invalidRule("Arden keeps one lasting rule for one command")
+            return matched.map((rule) => ({
+              kind: "command" as const,
+              executable: rule.executable_path,
+              argumentPrefix: rule.argument_prefix
+            }))
+          }
+          case PERMISSION_RULE_SUBJECT.hostCommands:
+            return [{ kind: "host_commands" }]
+          case PERMISSION_RULE_SUBJECT.words:
+            return [{ kind: "words", text: wordsRuleText(subject.text) }]
+          case PERMISSION_RULE_SUBJECT.path: {
+            const kept = yield* Effect.promise(() => canonicalRulePath(subject.path))
+            if (kept === undefined) return yield* invalidRule("Pick a folder by its full path")
+            return [{ kind: "path", path: kept, access: subject.access }]
+          }
+        }
+      })
+
+      const compileFor = Effect.fn("ServerToolRegistry.compileWords")(function* ({
+        text,
+        sessionId
+      }: {
+        readonly text: string
+        readonly sessionId: string | null
+      }): Effect.fn.Return<CompiledWords, PermissionRulesError> {
+        const servers = yield* listMcpServers()
+        return yield* compileWords({
+          text,
+          sessionId,
+          role: sessionId === null ? "helper" : { chat: sessionId },
+          structured,
+          tools: publicTools()
+            .filter((tool) => tool.meta.always_ask !== true)
+            .map((tool) => ({
+              name: tool.definition.name,
+              title: toolTitle(tool, serverOf(tool))
+            })),
+          connectors: servers.map((server) => ({
+            name: server.name,
+            title: mcpServiceTitle(server)
+          })),
+          subjects: settingsRuleSubjects
+        })
+      })
+
+      const offers = makePermissionOffers({
+        permissions,
+        work,
+        live: (run) =>
+          runEffect(approvalPolicy.live({ runId: run.runId, authority: run.authority })),
+        modeHolder: (run) => {
+          const follows = run.authority.approval.follows
+          if (follows.kind !== APPROVAL_SOURCE.chat) return Promise.resolve(undefined)
+          return runEffect(
+            Effect.gen(function* () {
+              const permission = yield* policy.session(follows.session_id)
+              if (permission.kind !== SESSION_PERMISSION.chat) return undefined
+              const session = yield* sessions.loadHistoryHeader(follows.session_id)
+              return {
+                sessionId: follows.session_id,
+                name: session?.name ?? "",
+                mode: permission.approval_mode
+              }
+            })
+          )
+        },
+        commandGrant: async (run, command) => {
+          const views = await runEffect(readCommandViews(rules, run.authority))
+          return {
+            grant: await namedCommandGrant(views.run, command),
+            system: await namedCommandGrant(views.system, command),
+            alwaysAsk: views.alwaysAsk
+          }
+        },
+        compileWords: (text, sessionId) => runEffect(compileFor({ text, sessionId })),
+        connectorTitles: () =>
+          runEffect(
+            mcpServers
+              .list()
+              .pipe(
+                Effect.map(
+                  (servers) =>
+                    new Map(servers.map((server) => [server.name, mcpServiceTitle(server)]))
+                )
+              )
+          )
+      })
+
+      const approvalReview = makeApprovalReview({
+        structured,
+        endings: (runId) => runEffect(policy.reviewEndings(runId)),
+        record: (record) => runEffect(policy.recordReview(record)),
+        authority: approvalReviewAuthority({ runs, sessions, transcript, automations, work }),
+        source: (sessionId) => {
+          const reviewer = modelProvider.current()?.approvalReview
+          if (reviewer === undefined) return undefined
+          return {
+            modelId: reviewer.modelId,
+            complete: (input) =>
+              runEffect(
+                meteredModelCall(
+                  usageStore,
+                  {
+                    kind: "helper_review",
+                    owner: { type: "session", sessionId },
+                    modelId: reviewer.modelId
+                  },
+                  (onResponse) =>
+                    Effect.tryPromise(async () => {
+                      const response = await reviewer.complete(input)
+                      onResponse(response)
+                      return response
+                    })
+                ),
+                input.signal
+              )
+          }
+        }
+      })
 
       const catalog = Effect.fn("ServerToolRegistry.catalog")(function* () {
         const [, mcp] = providers
@@ -189,11 +355,6 @@ export class ServerToolRegistry extends Context.Service<
         }
       })
 
-      const { ruleNames, settingsRuleSubjects, compileFor } = makeRegistryRules({
-        mcpServers,
-        structured,
-        publicTools
-      })
       const observedState = (): Pick<
         ServerRunContext,
         "observations" | "browserObservations" | "reviewPlans"
@@ -208,10 +369,7 @@ export class ServerToolRegistry extends Context.Service<
         options: ScopedToolsetOptions,
         run: ServerToolRun,
         observed: ReturnType<typeof observedState>
-      ): {
-        readonly toolset: Toolset
-        readonly workflowHost: ScriptHost
-      } => {
+      ): { readonly toolset: Toolset; readonly workflowHost: ScriptHost } => {
         const runTools = providers.flatMap((provider) => provider.forRun(run))
         const current = [...builtins, ...runTools]
         const scopes = scopedToolNames(current)
@@ -220,15 +378,12 @@ export class ServerToolRegistry extends Context.Service<
           scopes,
           scope,
           options.intersectScopes ?? [],
-          {
-            kind: "run",
-            actor: run.authority.actor
-          },
+          { kind: "run", actor: run.authority.actor },
           options.shellByRules ?? false
         )
         const byName = new Map(current.map((tool) => [tool.definition.name, tool]))
         const approvals = async (_run: unknown, names: ReadonlyArray<string>) =>
-          Effect.runPromise(
+          runEffect(
             approvalPolicy.decisions({
               runId: run.runId,
               authority: run.authority,
@@ -239,9 +394,9 @@ export class ServerToolRegistry extends Context.Service<
         const approvalGate = makeApprovalGate({
           review: approvalReview,
           policy: {
-            live: (current) => Effect.runPromise(approvalPolicy.live(current)),
+            live: (current) => runEffect(approvalPolicy.live(current)),
             defer: ({ run: current, toolCallId, name, args, changesState, prompt }) =>
-              Effect.runPromise(
+              runEffect(
                 Effect.gen(function* () {
                   const decoded = Schema.decodeUnknownOption(JsonObjectSchema)(args)
                   if (Option.isNone(decoded))
@@ -281,14 +436,12 @@ export class ServerToolRegistry extends Context.Service<
                   source: { kind: "approvals" }
                 })
                 .catch((cause: unknown) =>
-                  Effect.runPromise(
-                    Effect.logWarning("Permission offer failed", { tool: name, cause })
-                  )
+                  runEffect(Effect.logWarning("Permission offer failed", { tool: name, cause }))
                 )
             },
             refusals: ({ run: current, name }) =>
-              Effect.runPromise(policy.refusedCalls({ runId: current.runId, toolName: name })),
-            planned: (call) => Effect.runPromise(executions.admitPlanned(call)),
+              runEffect(policy.refusedCalls({ runId: current.runId, toolName: name })),
+            planned: (call) => runEffect(executions.admitPlanned(call)),
             reach: ({ run: current, name, live }) => {
               const tool = byName.get(name)
               return tool === undefined
@@ -323,14 +476,13 @@ export class ServerToolRegistry extends Context.Service<
           ...nodes,
           agent: async (request, observer) => {
             if (
-              (await Effect.runPromise(
-                procedureStore.scope(run.runId, request.parentToolCallId)
-              )) !== undefined
+              (await runEffect(procedureStore.scope(run.runId, request.parentToolCallId))) !==
+              undefined
             )
-              throw new ToolExecutionError("A saved browser procedure cannot start agents.", {
-                preview: "Browser steps only",
-                retryable: false
-              })
+              throw toolRefusal(
+                "A saved browser procedure cannot start agents.",
+                "Browser steps only"
+              )
             return nodes.agent(request, observer)
           },
           tool: codeMode.call,
@@ -351,11 +503,12 @@ export class ServerToolRegistry extends Context.Service<
           ...run,
           ...observed,
           mayUseBrowserTab: async (tabRef, toolCallId) => {
-            const owner = await Effect.runPromise(procedureStore.tabOwner(tabRef))
+            const owner = await runEffect(procedureStore.tabOwner(tabRef))
             if (owner === undefined) return true
             if (owner.runId !== run.runId || toolCallId === undefined) return false
-            const call = { runId: run.runId, toolCallId }
-            return Effect.runPromise(executions.descends(call, owner.parentToolCallId))
+            return runEffect(
+              executions.descends({ runId: run.runId, toolCallId }, owner.parentToolCallId)
+            )
           },
           codeMode,
           scriptHost,
@@ -388,7 +541,7 @@ export class ServerToolRegistry extends Context.Service<
         const declared =
           options.declareTree === true
             ? async () => {
-                const live = await Effect.runPromise(
+                const live = await runEffect(
                   approvalPolicy.live({ runId: run.runId, authority: run.authority })
                 )
                 const names = treeToolNames(current, scopes)
@@ -424,7 +577,7 @@ export class ServerToolRegistry extends Context.Service<
             build: () => bindTools(scope, options, run, observed).toolset,
             initial: { revision, toolset: bindTools(scope, options, run, observed).toolset },
             onBuildFailure: (cause) =>
-              void Effect.runPromise(
+              void runEffect(
                 Effect.logWarning("A running chat kept its tools: the new tool list failed", {
                   runId: run.runId,
                   cause
@@ -467,3 +620,102 @@ export const RegistryWorkflowHost = Layer.effect(
     return WorkflowHost.of({ forRun: (run) => registry.workflowHost("all", run) })
   })
 )
+
+const UNLISTED_TOOL_DISPLAY: Readonly<Record<string, ToolDisplay>> = {
+  no_reply: [{ fact: "trail", value: "hidden" }],
+  automation_blocked: [{ fact: "row", value: "blocked" }],
+  load_tools: [{ fact: "result", value: "tool_list" }],
+  tool_search: [{ fact: "result", value: "tool_list" }]
+}
+
+const unlistedToolDisplay = (
+  displayOf: (name: string) => ToolDisplay | undefined
+): Readonly<Record<string, ToolDisplay>> => ({
+  ...UNLISTED_TOOL_DISPLAY,
+  bash: displayOf("exec_command") ?? []
+})
+
+const toolTitle = (tool: ServerTool, server: string | null): string => {
+  const name = tool.meta.display_name
+  const suffix = server === null ? "" : ` (${server})`
+  return suffix !== "" && name.endsWith(suffix)
+    ? name.slice(0, -suffix.length).replace(/[_-]+/gu, " ").trim()
+    : name
+}
+
+const liveToolset = (options: {
+  readonly revision: () => string
+  readonly build: () => Toolset
+  readonly initial: { readonly revision: string; readonly toolset: Toolset }
+  readonly onBuildFailure?: (cause: unknown) => void
+}): Toolset => {
+  let built = options.initial
+  let rebuilding: Promise<Toolset> | undefined
+  let failedRevision: string | undefined
+  const seed = (toolset: Toolset, names: ReadonlySet<string>) =>
+    toolset.seedLoadedNames === undefined ? toolset.load(names) : toolset.seedLoadedNames(names)
+  const rebuild = async (revision: string): Promise<Toolset> => {
+    let toolset: Toolset
+    try {
+      toolset = options.build()
+    } catch (cause) {
+      failedRevision = revision
+      options.onBuildFailure?.(cause)
+      return built.toolset
+    }
+    const loaded = await built.toolset.loadedNames()
+    if (loaded.size > 0) await seed(toolset, loaded)
+    built = { revision, toolset }
+    return toolset
+  }
+  const current = (): Toolset | Promise<Toolset> => {
+    if (rebuilding !== undefined) return rebuilding
+    const revision = options.revision()
+    if (revision === built.revision || revision === failedRevision) return built.toolset
+    rebuilding = rebuild(revision).finally(() => {
+      rebuilding = undefined
+    })
+    return rebuilding
+  }
+  const { displayTitle } = built.toolset
+  return {
+    ...(displayTitle === undefined ? {} : { displayTitle }),
+    entries: async () => (await current()).entries(),
+    metadata: async (name) => (await current()).metadata?.(name),
+    loadedNames: async () => (await current()).loadedNames(),
+    load: async (names) => (await current()).load(names),
+    seedLoadedNames: async (names) => void (await seed(await current(), names)),
+    execute: async (request: ToolCallRequest) => (await current()).execute(request),
+    decorateResult: (request: ToolCallRequest, result: ToolResult) =>
+      built.toolset.decorateResult?.(request, result) ?? result
+  }
+}
+
+export const localizeOutputs = (options: {
+  readonly outputs: Pick<ManagedOutputWriter, "localizeToolResult">
+  readonly sessionId: string
+  readonly onResult?: (request: ToolCallRequest, result: ToolResult) => void
+}): ToolsetMiddleware => {
+  const localize = (request: ToolCallRequest, result: ToolResult): Promise<ToolResult> =>
+    options.outputs.localizeToolResult({
+      sessionId: options.sessionId,
+      result,
+      source: { kind: "tool", name: request.name, call_id: request.toolCallId }
+    })
+  return {
+    execute: async (request, next) => {
+      let result: ToolResult
+      try {
+        result = await next(request)
+      } catch (cause) {
+        if (!(cause instanceof ToolExecutionError)) throw cause
+        const failure = failedToolResult(cause)
+        const localized = await localize(request, failure)
+        if (localized === failure) throw cause
+        return localized
+      }
+      options.onResult?.(request, result)
+      return localize(request, result)
+    }
+  }
+}

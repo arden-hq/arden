@@ -1,25 +1,36 @@
-import { ToolExecutionError } from "@arden-hq/loop"
+import { sha256Hex } from "@arden-hq/std/hash"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { Effect, Schema } from "effect"
-import { defineServerTool, type ServerTool } from "./define.js"
-import { EmptyParametersSchema } from "./automation-tool-schema.js"
-import { SessionQueries } from "../persistence/sessions/queries.js"
-import { WorkStore } from "../persistence/work/store.js"
 import { readSpecialChat, SPECIAL_CHAT_KIND } from "../context/special-chat.js"
-import { OFFER_OUTCOME } from "./permission-offer.js"
-import { toolFailure } from "./tool-failure.js"
+import { ACTOR, takesAnswersMidRun } from "../execution/authority.js"
+import { FocusChoiceStore } from "../persistence/focus-choices/store.js"
+import { SessionQueries } from "../persistence/sessions/queries.js"
+import { itemPage, taskFileHref, WorkStore } from "../persistence/work/store.js"
 import {
   AskUserParametersSchema,
-  askUserQuestion,
   PermissionOfferParametersSchema,
+  askUserQuestion,
   permissionRequest,
   questionData
 } from "./ask-user-input.js"
-import { recordApplied } from "../execution/tool-effect.js"
-import { ACTOR, takesAnswersMidRun } from "../execution/authority.js"
-import { FocusChoiceStore } from "../persistence/focus-choices/store.js"
 import { appliedReceipt, inChatTarget } from "./call-receipt.js"
+import { defineServerTool, type ServerTool } from "./define.js"
+import { OFFER_OUTCOME } from "./permission-offer.js"
 import type { ServerRunContext } from "./run-context.js"
+import { namedLink, taskUrl } from "./task-handle.js"
+import { toolRefusal } from "./tool-failure.js"
+import {
+  applyTool,
+  EMPTY_PARAMS,
+  nonEmptyField,
+  params,
+  readToolMeta,
+  runEffect,
+  runTool,
+  strField,
+  trimField,
+  writeToolMeta
+} from "./tool-kit.js"
 
 interface WorkToolServices {
   readonly work: WorkStore["Service"]
@@ -28,10 +39,19 @@ interface WorkToolServices {
 }
 
 const BringBackParametersSchema = Schema.Struct({
-  thread_id: Schema.NonEmptyString.annotate({
-    description: "The thread's id from the Threads context."
-  })
+  thread_id: nonEmptyField("The thread's id from the Threads context.")
 })
+
+const thisChat = (
+  services: WorkToolServices,
+  run: Pick<ServerRunContext, "sessionId">
+): Promise<{ readonly publicRef: string } | undefined> =>
+  runEffect(
+    services.sessions.loadHistoryHeader(run.sessionId).pipe(
+      Effect.map((header) => header ?? undefined),
+      Effect.orElseSucceed(() => undefined)
+    )
+  )
 
 const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> => [
   defineServerTool({
@@ -41,44 +61,37 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
     description:
       'Ask one specific question in everyday language. Questions block by default. Only add timeout with an explicit first-choice fallback for work you already have authority to do; never time out a request for approval or permission. Ask for the concrete action or decision itself — "Reconnect Gmail for tim@example.com?", "Sign in to LinkedIn in the in-app browser, then answer Done" — never describe your own state ("I need some input"). When the answers are choices, the question names them: "Send the draft, or keep editing?", not "Still want this?"; put why you ask in detail. Keep answer labels short and concrete, such as \'Describe the task\' rather than \'Provide the specific objective\'. For a review or action on something outside the card, detail must include the actual material or a direct Markdown link labeled for the action. Reuse an exact destination returned by a tool; never ask the user to find the item or link only to its parent Task when a file link exists. The question stays open after this Run ends, in Chat, Task peek and the Inbox; a Task is optional. Never say where its card sits ("above", "below"). Do not poll or repeat the question. This records a question, never an approval to perform an external action; to offer a lasting permission change, use permission_offer.',
     parameters: Schema.toStandardSchemaV1(AskUserParametersSchema),
-    metadata: {
+    metadata: writeToolMeta({
       effect: "run_record",
       outcome: true,
       display_name: "Ask you",
-      kind: "tool",
-      action: "write",
       source: "_spaces",
-      changes_state: true,
-      target: "reported",
       destructive: false,
       concurrency_group: "space_work",
       approval_preview: "Ask a question in this conversation."
-    },
+    }),
     execute: async (input, ctx, effects) => {
       const { content, focusTarget } = askUserQuestion(input)
       const first = content.choices[0]
       if (input.timeout !== undefined && first === undefined)
-        throw new ToolExecutionError("A timed question needs an explicit first choice")
+        throw toolRefusal("A timed question needs an explicit first choice")
       const timeout =
         input.timeout !== undefined && first !== undefined
           ? { seconds: input.timeout.seconds ?? 120, fallbackChoiceId: first.id }
           : undefined
-      const question = await recordApplied(
+      const question = await applyTool(
         effects,
-        Effect.runPromise(
-          services.work
-            .askQuestion({
-              runId: ctx.run.runId,
-              toolCallId: ctx.toolCallId,
-              content,
-              ...(timeout === undefined ? {} : { timeout }),
-              ...(focusTarget === undefined ? {} : { focusTarget })
-            })
-            .pipe(Effect.mapError((error) => toolFailure(error, "Question not asked"))),
-          { signal: ctx.signal }
-        )
+        services.work.askQuestion({
+          runId: ctx.run.runId,
+          toolCallId: ctx.toolCallId,
+          content,
+          ...(timeout === undefined ? {} : { timeout }),
+          ...(focusTarget === undefined ? {} : { focusTarget })
+        }),
+        ctx.signal,
+        "Question not asked"
       )
-      const chat = await Effect.runPromise(
+      const chat = await runEffect(
         services.sessions.loadHeaderSnapshot(ctx.run.sessionId).pipe(
           Effect.map((session) => ({
             onboarding:
@@ -89,9 +102,8 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
           })),
           Effect.orElseSucceed(() => ({ onboarding: false, agentChat: false, header: undefined }))
         ),
-        { signal: ctx.signal }
+        ctx.signal
       )
-      const onboarding = chat.onboarding
       const waitingNote = (() => {
         if (timeout !== undefined)
           return `If no answer arrives within ${timeout.seconds} seconds, your first-choice fallback resumes this work under existing authority. Do independent work or end this Run while waiting. Do not poll, repeat the question, or treat silence as consent.`
@@ -102,7 +114,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
           : "Continue independent work, or end this Run while waiting for the answer."
       })()
       return {
-        result: onboarding
+        result: chat.onboarding
           ? `Asked question_id ${question.question_id}. The card is showing. End your turn now with no text; an answer or Skip starts the next turn.`
           : `Asked question_id ${question.question_id}. The user sees it as a card in Chat; never say where it sits ("above", "below") — call it the question, or name the choice. ${waitingNote}`,
         preview: question.content.prompt,
@@ -125,29 +137,25 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
     description:
       'Offer the person a lasting permission change after they say, in their own message in this turn, what you may or may not do ("you can call GitHub when you want", "you can always upload my CV", "stop asking me about clicks", "all granted"). When their words name what and whether, offer it at once; ask only what they left out with ask_user. Offer in any approval mode: a rule holds for every chat of its Space or everywhere. The card names the change and where it holds, and only their tap saves it, so never say it is saved before they answer. The offer does not wait: carry on with the work, and their answer arrives at your next step. If the offer is refused, say so; never ask a plain question in its place, since a plain answer saves nothing. Read rules with permissions_read before changing or removing one.',
     parameters: Schema.toStandardSchemaV1(PermissionOfferParametersSchema),
-    metadata: {
+    metadata: writeToolMeta({
       effect: "run_record",
       display_name: "Offer permission",
-      kind: "tool",
-      action: "write",
       source: "_spaces",
-      changes_state: true,
-      target: "reported",
       destructive: false,
       concurrency_group: "space_work",
       approval_preview: "Offer a permission change in this conversation."
-    },
+    }),
     execute: async (input, ctx, effects) => {
       const offered = await ctx.run.offerPermission({
         toolCallId: ctx.toolCallId,
         request: permissionRequest(input.permission)
       })
-      if (offered.kind === OFFER_OUTCOME.offered) effects.applied()
       if (offered.kind !== OFFER_OUTCOME.offered)
         return {
           result: `No card shown. ${offered.kind === OFFER_OUTCOME.refused ? offered.reason : "Nothing to offer."}`,
           preview: "No permission offered"
         }
+      effects.applied()
       return {
         result: `Offered: ${offered.prompt} (question_id ${offered.questionId}). The user sees it as a card in Chat; only their tap saves it, so do not say it is saved. Carry on with the work; their answer arrives at your next step.`,
         preview: `Offered: ${offered.prompt}`,
@@ -168,23 +176,17 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
     discovery: "always_loaded",
     description:
       "Read this chat's approval mode, the permission rules it follows (its Space's list and Everywhere, with each rule's id), and the tools whose own check still asks for some calls in this mode whatever the rules say. Call it before you tell the user what a mode or rule covers, and before you offer to change or remove a rule. Works only in the user's own chat.",
-    parameters: Schema.toStandardSchemaV1(EmptyParametersSchema),
-    metadata: {
-      effect: "none",
+    parameters: EMPTY_PARAMS,
+    metadata: readToolMeta({
       display_name: "Read Permissions",
-      kind: "tool",
-      action: "read",
       approval_preview: "Read this chat's permissions.",
-      source: "_system",
-      changes_state: false,
-      concurrency_group: null,
-      destructive: null
-    },
+      source: "_system"
+    }),
     execute: async (_input, ctx) => {
       if (ctx.run.authority.actor.kind !== ACTOR.person)
-        throw new ToolExecutionError(
+        throw toolRefusal(
           "Only the person's own chat reads its permission rules. If a call is refused, say so in your report.",
-          { preview: "Not available here", retryable: false }
+          "Not available here"
         )
       const view = await ctx.run.readPermissions()
       return {
@@ -205,45 +207,30 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
     description:
       "Bring a thread that moved to another chat back into this chat, when the user asks to continue it here. thread_id is the id the Threads context names. The other chat stops working on it; continue the thread here afterwards. Never call it on your own initiative.",
     parameters: Schema.toStandardSchemaV1(BringBackParametersSchema),
-    metadata: {
+    metadata: writeToolMeta({
       effect: "arden_db",
       display_name: "Bring thread back",
-      kind: "tool",
-      action: "write",
       source: "_spaces",
-      changes_state: true,
-      target: "reported",
       destructive: false,
       idempotent: true,
       concurrency_group: "space_work",
       approval_preview: "Bring a thread back to this chat."
-    },
+    }),
     execute: async (input, ctx, effects) => {
-      await recordApplied(
+      await applyTool(
         effects,
-        Effect.runPromise(
-          services.focusChoices
-            .bringBack({
-              threadId: input.thread_id,
-              sessionId: ctx.run.sessionId,
-              clientId: `bring-back:${ctx.run.runId}:${ctx.toolCallId}`
-            })
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new ToolExecutionError(error.message, {
-                    preview: "Thread not brought back",
-                    retryable: false
-                  })
-              )
-            ),
-          { signal: ctx.signal }
-        )
+        services.focusChoices.bringBack({
+          threadId: input.thread_id,
+          sessionId: ctx.run.sessionId,
+          clientId: `bring-back:${ctx.run.runId}:${ctx.toolCallId}`
+        }),
+        ctx.signal,
+        (error) => toolRefusal(error.message, "Thread not brought back")
       )
       const [threads, chat] = await Promise.all([
-        Effect.runPromise(
+        runEffect(
           services.focusChoices.threads(ctx.run.sessionId).pipe(Effect.orElseSucceed(() => [])),
-          { signal: ctx.signal }
+          ctx.signal
         ),
         thisChat(services, ctx.run)
       ])
@@ -265,21 +252,158 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
   })
 ]
 
-const thisChat = (
-  services: WorkToolServices,
-  run: Pick<ServerRunContext, "sessionId">
-): Promise<{ readonly publicRef: string } | undefined> =>
-  Effect.runPromise(
-    services.sessions.loadHistoryHeader(run.sessionId).pipe(
-      Effect.map((header) => header ?? undefined),
-      Effect.orElseSucceed(() => undefined)
-    )
-  )
-
 export const workTools = Effect.gen(function* () {
-  return makeWorkTools({
-    work: yield* WorkStore,
-    sessions: yield* SessionQueries,
-    focusChoices: yield* FocusChoiceStore
-  })
+  const work = yield* WorkStore
+  return [
+    ...makeWorkTools({
+      work,
+      sessions: yield* SessionQueries,
+      focusChoices: yield* FocusChoiceStore
+    }),
+    taskSaveResultTool(work),
+    taskMoveHereTool(work)
+  ]
 })
+
+const loadTaskItem = async (
+  work: WorkStore["Service"],
+  itemId: string,
+  signal: AbortSignal,
+  missingMessage: string,
+  failurePreview: string
+) => {
+  const page = await runTool(work.page(itemPage(itemId)), signal, failurePreview)
+  const task = page.items.find((item) => item.item_id === itemId)
+  if (task === undefined) throw toolRefusal(missingMessage, "Task unavailable")
+  return { page, task }
+}
+
+const taskSaveResultTool = (work: WorkStore["Service"]): ServerTool =>
+  defineServerTool({
+    name: "task_save_result",
+    summary: "Saves a Task’s report.",
+    discovery: { group: "tasks" },
+    description:
+      "Save a named Markdown report in the Task's Files so the user can open the complete result. This works without a Local folder or permission to edit Memory. Save the actual deliverable here when no other authorized destination is available. This does not mark the Task done or claim that a requested external write succeeded. Use the returned attachment_id as completion evidence. Repeating the same Task, name and content reuses the saved report.",
+    parameters: params({
+      item_id: nonEmptyField("Exact item_id of the Task returned by space_board_read."),
+      name: trimField(
+        "Short descriptive Markdown filename, for example role-fit-brief.md.",
+        1,
+        255
+      ),
+      content: strField(
+        "The complete Markdown deliverable, with named evidence links. Include limitations and remaining work.",
+        1,
+        500_000
+      )
+    }),
+    metadata: writeToolMeta({
+      effect: "arden_db",
+      scopes: ["worker", "agent_research", "agent_code"],
+      display_name: "Save Task report",
+      source: "_spaces",
+      destructive: false,
+      concurrency_group: "space_work",
+      approval_preview: "Save a report in this Task's Files."
+    }),
+    execute: async (input, ctx, effects) => {
+      if (input.content.trim().length === 0)
+        throw toolRefusal("The report must contain the actual result", "Empty report")
+      const { page, task } = await loadTaskItem(
+        work,
+        input.item_id,
+        ctx.signal,
+        "Task not found. Read the current Task before saving its report.",
+        "Task report not saved"
+      )
+      const data = new TextEncoder().encode(input.content)
+      const attachment = await runTool(
+        work.createAttachment(
+          { kind: "item", itemId: task.item_id },
+          { name: input.name, media_type: "text/markdown", data },
+          ctx.run.runId
+        ),
+        ctx.signal,
+        "Task report not saved"
+      )
+      const saved = !page.attachments.some(
+        (existing) => existing.attachment_id === attachment.attachment_id
+      )
+      if (saved) effects.applied()
+      else effects.unchanged()
+      const url = taskUrl(task)
+      const fileUrl = taskFileHref(task.item_id, attachment.attachment_id)
+      return {
+        result: `Saved ${namedLink(attachment.name, fileUrl)} in ${namedLink(task.text, url)} with attachment ID ${attachment.attachment_id}. Link the report as [report](${fileUrl}), never through the Task link. The Task remains ${task.status}; when the requested outcome is achieved, use completion evidence {"kind":"attachment","attachment_id":${attachment.attachment_id},"description":"what this file proves"}.`,
+        preview: attachment.name,
+        data: {
+          attachment_id: attachment.attachment_id,
+          task_url: url,
+          file_url: fileUrl,
+          attachment
+        },
+        ...(saved
+          ? {
+              host: appliedReceipt(ctx, {
+                kind: "versioned_resource",
+                resourceRef: `task_file:${attachment.attachment_id}`,
+                beforeVersion: "absent",
+                afterVersion: sha256Hex(data),
+                domain: "file",
+                title: attachment.name,
+                href: fileUrl
+              })
+            }
+          : {})
+      }
+    }
+  })
+
+const taskMoveHereTool = (work: WorkStore["Service"]): ServerTool =>
+  defineServerTool({
+    name: "task_move_here",
+    summary: "Moves a Task to this chat.",
+    discovery: { group: "tasks" },
+    description:
+      "Move an existing Task to the current chat when the user asks for its updates, questions or results here instead of where it is. The Task then belongs to this chat: everything it asks or reports comes here, and it works here when it runs in a chat. It keeps its Space and keeps working as before. Mentioning or linking a Task is not a request to move it.",
+    parameters: params({
+      item_id: nonEmptyField("Exact item_id returned by space_board_read for the existing Task.")
+    }),
+    metadata: writeToolMeta({
+      effect: "arden_db",
+      display_name: "Move Task here",
+      source: "_spaces",
+      destructive: false,
+      concurrency_group: "space_work",
+      approval_preview: "Move the Task to this chat."
+    }),
+    execute: async (input, ctx, effects) => {
+      const { task } = await loadTaskItem(
+        work,
+        input.item_id,
+        ctx.signal,
+        "Read the current Task before moving it.",
+        "Task not moved"
+      )
+      await applyTool(
+        effects,
+        work.moveToChat({ itemId: task.item_id, sessionId: ctx.run.sessionId }),
+        ctx.signal,
+        "Task not moved"
+      )
+      const url = taskUrl(task)
+      return {
+        result: `Moved ${namedLink(task.text, url)} to this chat.`,
+        preview: "Task moved here",
+        data: { task_url: url },
+        host: appliedReceipt(ctx, {
+          kind: "target",
+          resourceRef: `task:${task.item_id}`,
+          domain: "task",
+          title: task.text,
+          href: url
+        })
+      }
+    }
+  })

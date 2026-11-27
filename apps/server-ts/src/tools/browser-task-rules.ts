@@ -2,14 +2,15 @@ import { Option, Schema } from "effect"
 
 import { BROWSER_ACT_ACTION } from "../browser/service.js"
 import { atNodeRef } from "./browser-support.js"
+import { opt } from "./tool-kit.js"
 
 const isAct = Schema.is(
   Schema.Struct({
     action: Schema.String,
-    value: Schema.optionalKey(Schema.String),
-    values: Schema.optionalKey(Schema.Array(Schema.String)),
-    secret: Schema.optionalKey(Schema.String),
-    target: Schema.optionalKey(Schema.Struct({ node_ref: Schema.optionalKey(Schema.String) }))
+    value: opt(Schema.String),
+    values: opt(Schema.Array(Schema.String)),
+    secret: opt(Schema.String),
+    target: opt(Schema.Struct({ node_ref: opt(Schema.String) }))
   })
 )
 
@@ -21,34 +22,19 @@ const CHOICE_ROLES: ReadonlySet<string> = new Set([
   "menuitemradio",
   "menuitemcheckbox"
 ])
+const decodeJsonString = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String))
 
 const choiceOf = (label: string): string | undefined => {
   const space = label.indexOf(" ")
   const role = space < 0 ? label : label.slice(0, space)
-  return CHOICE_ROLES.has(role) ? (labelName(label) ?? "") : undefined
-}
-
-const labelName = (label: string): string | undefined => {
-  const space = label.indexOf(" ")
-  if (space < 0) return undefined
-  const name = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String))(
-    label.slice(space + 1)
-  )
-  return Option.isSome(name) ? name.value.trim() : undefined
+  if (!CHOICE_ROLES.has(role)) return undefined
+  const name =
+    space < 0 ? undefined : Option.getOrUndefined(decodeJsonString(label.slice(space + 1)))
+  return name?.trim() ?? ""
 }
 
 const normalized = (text: string): string =>
   text.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim()
-
-const valueLine = (
-  line: string
-): { readonly label: string; readonly value: string } | undefined => {
-  const colon = line.indexOf(":")
-  if (colon <= 0) return undefined
-  const value = line.slice(colon + 1).trim()
-  return value === "" ? undefined : { label: normalized(line.slice(0, colon)), value }
-}
-
 const digitsOf = (text: string): string => text.replace(/\D+/gu, "")
 const isNumberLike = (text: string): boolean => /^[\s()+\-./]*$/u.test(text.replace(/\d+/gu, ""))
 const words = (text: string): ReadonlyArray<string> =>
@@ -68,8 +54,9 @@ export const typingRule = (
   const candidates = values
     .split("\n")
     .flatMap((line) => {
-      const parsed = valueLine(line)
-      return parsed === undefined ? [line] : [line, parsed.value]
+      const colon = line.indexOf(":")
+      const val = colon > 0 ? line.slice(colon + 1).trim() : ""
+      return val === "" ? [line] : [line, val]
     })
     .map(normalized)
     .filter((candidate) => candidate !== "")
@@ -88,11 +75,11 @@ export const typingRule = (
       digits.length > 0 &&
       candidates.some((candidate) => {
         const number = digitsOf(candidate)
-        if (number === "") return false
         return (
-          number === digits ||
-          (digits.length >= 7 && number.endsWith(digits)) ||
-          candidate.split(/\D+/u).includes(digits)
+          number !== "" &&
+          (number === digits ||
+            (digits.length >= 7 && number.endsWith(digits)) ||
+            candidate.split(/\D+/u).includes(digits))
         )
       })
     )

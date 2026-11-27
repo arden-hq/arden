@@ -1,50 +1,35 @@
-import { ToolExecutionError } from "@arden-hq/loop"
+import type { ToolExecutionError } from "@arden-hq/loop"
 import type { Automation } from "@arden-hq/protocol/automations"
 import { Effect } from "effect"
-import { STORE_REASON } from "../persistence/errors.js"
 import type { AutomationCatalog } from "../persistence/automations/catalog.js"
-import { RECORDED_HISTORY_THROUGH } from "../persistence/history.js"
 import type { AutomationStoreError } from "../persistence/automations/store.js"
+import { STORE_REASON } from "../persistence/errors.js"
+import { RECORDED_HISTORY_THROUGH } from "../persistence/history.js"
+import type { SessionListEntry, SessionStore } from "../persistence/sessions/store.js"
 import type { MakeMutationReceiptInput } from "../persistence/tools/mutation-receipt.js"
-import type {
-  SessionListEntry,
-  SessionStore,
-  SessionStoreError
-} from "../persistence/sessions/store.js"
-import { toolFailure } from "./tool-failure.js"
+import { toolFailure, toolRefusal } from "./tool-failure.js"
+import { runEffect, runTool } from "./tool-kit.js"
 
-const failurePreview = (error: AutomationStoreError): string => {
-  switch (error.reason) {
-    case STORE_REASON.invalid:
-      return "Invalid Automation request"
-    case STORE_REASON.not_found:
-      return "Automation not found"
-    case STORE_REASON.conflict:
-      return "Automation changed"
-    case STORE_REASON.corrupt:
-      return "Automation data is corrupt"
-    case STORE_REASON.storage:
-      return "Automations unavailable"
-  }
+const FAILURE_PREVIEW: Record<AutomationStoreError["reason"], string> = {
+  [STORE_REASON.invalid]: "Invalid Automation request",
+  [STORE_REASON.not_found]: "Automation not found",
+  [STORE_REASON.conflict]: "Automation changed",
+  [STORE_REASON.corrupt]: "Automation data is corrupt",
+  [STORE_REASON.storage]: "Automations unavailable"
 }
 
 export const storeFailure = (error: AutomationStoreError): ToolExecutionError =>
-  toolFailure(error, failurePreview(error))
+  toolFailure(error, FAILURE_PREVIEW[error.reason])
 
 export const resolveAutomation = async (
   store: AutomationCatalog["Service"],
   automationRef: string,
   signal: AbortSignal
 ): Promise<Automation> => {
-  const automations = await Effect.runPromise(store.list().pipe(Effect.mapError(storeFailure)), {
-    signal
-  })
+  const automations = await runTool(store.list(), signal, storeFailure)
   const automation = automations.find((candidate) => candidate.automation_ref === automationRef)
   if (automation !== undefined) return automation
-  throw new ToolExecutionError(`No Automation ${automationRef}`, {
-    preview: "Automation not found",
-    retryable: false
-  })
+  throw toolRefusal(`No Automation ${automationRef}`, "Automation not found")
 }
 
 export const lastAutomationVersion = (
@@ -52,7 +37,7 @@ export const lastAutomationVersion = (
   automation: Pick<Automation, "task_id">,
   signal: AbortSignal
 ): Promise<number | undefined> =>
-  Effect.runPromise(
+  runEffect(
     store
       .history({
         id: automation.task_id,
@@ -64,7 +49,7 @@ export const lastAutomationVersion = (
         Effect.map((page) => page.through_version),
         Effect.orElseSucceed(() => undefined)
       ),
-    { signal }
+    signal
   )
 
 type Resource = Extract<
@@ -103,21 +88,16 @@ export const deletedAutomationResource = (
         afterVersion: "absent"
       }
 
-const sessionStoreFailure = (error: SessionStoreError): ToolExecutionError =>
-  toolFailure(error, "Chat unavailable")
-
 export const resolveChatRef = async (
   store: SessionStore["Service"],
   sessionRef: string,
   signal: AbortSignal
 ): Promise<SessionListEntry> => {
-  const [session] = await Effect.runPromise(
-    store.list({ sessionRef, scope: "all", limit: 1 }).pipe(Effect.mapError(sessionStoreFailure)),
-    { signal }
+  const [session] = await runTool(
+    store.list({ sessionRef, scope: "all", limit: 1 }),
+    signal,
+    "Chat unavailable"
   )
   if (session !== undefined) return session
-  throw new ToolExecutionError(`No active Chat ${sessionRef}`, {
-    preview: "Chat not found",
-    retryable: false
-  })
+  throw toolRefusal(`No active Chat ${sessionRef}`, "Chat not found")
 }

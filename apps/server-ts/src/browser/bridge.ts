@@ -13,26 +13,25 @@ import {
   BrowserOutputSchema,
   dispatchesPageChange,
   type BrowserBroker,
+  type BrowserErrorCode,
   type BrowserOutput,
   type ScopedBrowserRequest
 } from "./service.js"
 
 const DEFAULT_TIMEOUT_MS = 65_000
-
 const BROWSER_PORT_MESSAGE = { request: "browser_request", response: "browser_response" } as const
-
 const RequestIdSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))
-
-const BrowserSuccessSchema = Schema.Struct({
+const ResponseHeader = {
   type: Schema.Literal(BROWSER_PORT_MESSAGE.response),
-  requestId: RequestIdSchema,
+  requestId: RequestIdSchema
+}
+const BrowserSuccessSchema = Schema.Struct({
+  ...ResponseHeader,
   ok: Schema.Literal(true),
   output: BrowserOutputSchema
 })
-
 const BrowserFailureSchema = Schema.Struct({
-  type: Schema.Literal(BROWSER_PORT_MESSAGE.response),
-  requestId: RequestIdSchema,
+  ...ResponseHeader,
   ok: Schema.Literal(false),
   error: Schema.Struct({
     code: BrowserErrorCodeSchema,
@@ -41,9 +40,7 @@ const BrowserFailureSchema = Schema.Struct({
     outcomeUnknown: Schema.Boolean
   })
 })
-
 const BrowserResponseSchema = Schema.Union([BrowserSuccessSchema, BrowserFailureSchema])
-
 const isBrowserResponse = Schema.is(BrowserResponseSchema)
 
 type BrowserResponseError = Extract<
@@ -66,16 +63,17 @@ export const createBrowserBrokerBridge = (
     decode: decodeBrowserResponse,
     cancelMessage: "browser_cancel"
   })
-
-  const request = (input: ScopedBrowserRequest, signal: AbortSignal): Promise<BrowserOutput> => {
-    const action = dispatchesPageChange(input.operation)
-    return rpc.request(
-      { sessionId: input.sessionId, operation: input.operation, scope: input.scope },
-      { signal, fail: (failure) => browserFailure(failure, action) }
-    )
+  return {
+    request: (input: ScopedBrowserRequest, signal: AbortSignal): Promise<BrowserOutput> => {
+      const action = dispatchesPageChange(input.operation)
+      return rpc.request(
+        { sessionId: input.sessionId, operation: input.operation, scope: input.scope },
+        { signal, fail: (failure) => browserFailure(failure, action) }
+      )
+    },
+    handleMessage: rpc.handleMessage,
+    close: rpc.abortAll
   }
-
-  return { request, handleMessage: rpc.handleMessage, close: rpc.abortAll }
 }
 
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1({
@@ -125,61 +123,58 @@ const decodeBrowserResponse = (
     : { kind: "error", requestId: input.requestId, error: input.error }
 }
 
+const fail = (
+  code: BrowserErrorCode,
+  message: string,
+  retryable: boolean,
+  outcomeUnknown: boolean
+): BrowserClientError => new BrowserClientError({ code, message, retryable, outcomeUnknown })
+
 const browserFailure = (
   failure: ParentPortFailure<BrowserResponseError>,
   action: boolean
 ): BrowserClientError => {
   switch (failure.kind) {
-    case PARENT_PORT_FAILURE.aborted:
-      return failure.dispatched
-        ? new BrowserClientError({
-            code: "browser_cancelled",
-            message: action
-              ? "Browser action was cancelled after dispatch; inspect the page before another action"
-              : "Browser request was cancelled",
-            retryable: !action,
-            outcomeUnknown: action
-          })
-        : new BrowserClientError({
-            code: "browser_cancelled",
-            message: "Browser request was cancelled",
-            retryable: true,
-            outcomeUnknown: false
-          })
+    case PARENT_PORT_FAILURE.aborted: {
+      const uncertain = failure.dispatched && action
+      return fail(
+        "browser_cancelled",
+        uncertain
+          ? "Browser action was cancelled after dispatch; inspect the page before another action"
+          : "Browser request was cancelled",
+        !uncertain,
+        uncertain
+      )
+    }
     case PARENT_PORT_FAILURE.timeout:
-      return new BrowserClientError({
-        code: action ? "browser_action_outcome_unknown" : "browser_internal_error",
-        message: action
+      return fail(
+        action ? "browser_action_outcome_unknown" : "browser_internal_error",
+        action
           ? "The browser action timed out after dispatch; inspect the page before another action"
           : "Arden Desktop browser request timed out",
-        retryable: !action,
-        outcomeUnknown: action
-      })
+        !action,
+        action
+      )
     case PARENT_PORT_FAILURE.stopped:
-      return new BrowserClientError({
-        code: action ? "browser_action_outcome_unknown" : "browser_cancelled",
-        message: action
+      return fail(
+        action ? "browser_action_outcome_unknown" : "browser_cancelled",
+        action
           ? "Browser broker stopped after action dispatch; inspect the page before another action"
           : "Browser broker stopped",
-        retryable: !action,
-        outcomeUnknown: action
-      })
+        !action,
+        action
+      )
     case PARENT_PORT_FAILURE.dispatch_failed:
-      return new BrowserClientError({
-        code: "browser_internal_error",
-        message: "Browser request could not be dispatched",
-        retryable: true,
-        outcomeUnknown: false
-      })
+      return fail("browser_internal_error", "Browser request could not be dispatched", true, false)
     case PARENT_PORT_FAILURE.invalid_response:
-      return new BrowserClientError({
-        code: action ? "browser_action_outcome_unknown" : "browser_internal_error",
-        message: action
+      return fail(
+        action ? "browser_action_outcome_unknown" : "browser_internal_error",
+        action
           ? "Arden's browser sent back a reply Arden could not read, so it is unknown whether the action ran. Take a fresh snapshot before another action."
           : "Arden's browser sent back a reply Arden could not read. Retrying will fail the same way; use browser_screenshot or web_fetch instead.",
-        retryable: false,
-        outcomeUnknown: action
-      })
+        false,
+        action
+      )
     case PARENT_PORT_FAILURE.rejected:
       return new BrowserClientError(failure.error)
   }

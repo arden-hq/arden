@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { usageMoney } from "../src/tools/usage-money.js"
+import { usageMoney } from "../src/tools/internal-state.js"
 
 const cell = (cost: number | undefined) => ({ ...(cost === undefined ? {} : { cost }) })
 

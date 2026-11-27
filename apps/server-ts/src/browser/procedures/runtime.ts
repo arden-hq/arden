@@ -1,11 +1,11 @@
 import { makeJobWorker } from "@arden-hq/jobs"
+import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
 import { Effect, Layer, Stream } from "effect"
 import { BrowserProcedureStore } from "../../persistence/browser-procedures/store.js"
-import { SERVER_EVENT_TYPE } from "@arden-hq/protocol"
 import { LIFECYCLE_DELIVERY, SessionLifecycleEvents } from "../../persistence/sessions/events.js"
 import { INTERNAL_LIFECYCLE_EVENT } from "../../persistence/sessions/internal-events.js"
-import { ServerLifecycle } from "../../runtime/lifecycle.js"
 import { currentMillis } from "../../runtime/clock.js"
+import { ServerLifecycle } from "../../runtime/lifecycle.js"
 import { BrowserProcedures } from "./service.js"
 
 export const BrowserProcedureRuntime = Layer.effectDiscard(

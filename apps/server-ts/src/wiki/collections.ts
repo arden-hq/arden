@@ -1,8 +1,7 @@
-import { MARKDOWN_NODE } from "./markdown-node.js"
 import { PATH_SEGMENT, RESOURCE_STATE } from "@arden-hq/revisions/effect"
-import { WIKI_REPORT_FIELDS, WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
-import { parseCalendarDay } from "@arden-hq/std/time"
+import { WIKI_PAGE_LIFECYCLE, WIKI_REPORT_FIELDS } from "@arden-hq/protocol/wiki"
 import { byteLength, clipLine } from "@arden-hq/std/text"
+import { parseCalendarDay } from "@arden-hq/std/time"
 import type { Nodes } from "mdast"
 import { fromMarkdown } from "mdast-util-from-markdown"
 import { posix } from "node:path"
@@ -18,8 +17,8 @@ export const DIRECTORY_CONTRACT_HEADINGS = [
   "Retention"
 ] as const
 
-export const hasText = (node: Nodes): boolean => {
-  if (node.type === MARKDOWN_NODE.html || node.type === MARKDOWN_NODE.definition) return false
+const hasText = (node: Nodes): boolean => {
+  if (node.type === "html" || node.type === "definition") return false
   if ("value" in node) return node.value.trim().length > 0
   return "children" in node && node.children.some(hasText)
 }
@@ -28,41 +27,37 @@ export const directorySections = (body: string): ReadonlyMap<string, string> => 
   const nodes = fromMarkdown(body).children
   const sections = new Map<string, string>()
   for (const [index, node] of nodes.entries()) {
-    if (node.type !== MARKDOWN_NODE.heading || node.depth !== 2) continue
-    const name = node.children.map((child) => ("value" in child ? child.value : "")).join("")
+    if (node.type !== "heading" || node.depth !== 2) continue
     const start = node.position?.end.offset
+    if (start === undefined) continue
+    const name = node.children.map((c) => ("value" in c ? c.value : "")).join("")
     const following = nodes.slice(index + 1)
-    const boundary = following.findIndex(
-      (next) => next.type === MARKDOWN_NODE.heading && next.depth <= 2
-    )
+    const boundary = following.findIndex((n) => n.type === "heading" && n.depth <= 2)
     const content = boundary < 0 ? following : following.slice(0, boundary)
     const end = boundary < 0 ? undefined : following[boundary]?.position?.start.offset
-    if (start !== undefined)
-      sections.set(name, content.some(hasText) ? body.slice(start, end).trim() : "")
+    sections.set(name, content.some(hasText) ? body.slice(start, end).trim() : "")
   }
   return sections
 }
 
 const pageSections = new WeakMap<ParsedWikiPage, ReadonlyMap<string, string>>()
 const sectionsOf = (page: ParsedWikiPage): ReadonlyMap<string, string> => {
-  const cached = pageSections.get(page)
-  if (cached !== undefined) return cached
-  const sections = directorySections(page.body)
-  pageSections.set(page, sections)
+  let sections = pageSections.get(page)
+  if (sections === undefined) {
+    sections = directorySections(page.body)
+    pageSections.set(page, sections)
+  }
   return sections
 }
 
 export const IMPORTED_DIRECTORY = "imported"
-
 export const isImportedPath = (path: string): boolean =>
   path.toLowerCase().startsWith(`${IMPORTED_DIRECTORY}/`)
 
 export const RECORD_PRODUCER = { automation: "automation", import: "import" } as const
-
 type RecordProducer =
   | { readonly kind: typeof RECORD_PRODUCER.automation; readonly automationId: string }
   | { readonly kind: typeof RECORD_PRODUCER.import }
-
 interface RecordFolder {
   readonly directory: string
   readonly producer: RecordProducer
@@ -74,16 +69,6 @@ const IMPORTED_FOLDER: RecordFolder = {
 }
 
 export const PAGE_KIND = { knowledge: "knowledge", contract: "contract", record: "record" } as const
-
-export const MDAST_NODE = { heading: "heading", paragraph: "paragraph" } as const
-
-type MdastNodeType = (typeof MDAST_NODE)[keyof typeof MDAST_NODE]
-
-export const isMdastNode = <Type extends MdastNodeType>(
-  node: Nodes,
-  type: Type
-): node is Extract<Nodes, { readonly type: Type }> => node.type === type
-
 export type PageKind =
   | { readonly kind: typeof PAGE_KIND.knowledge }
   | { readonly kind: typeof PAGE_KIND.contract; readonly folder: RecordFolder }
@@ -92,7 +77,6 @@ export type PageKind =
       readonly folder: RecordFolder
       readonly day: string | undefined
     }
-
 export type RecordFolders = ReadonlyMap<string, RecordFolder>
 
 export const markedProducer = (page: ParsedWikiPage): string | undefined => {
@@ -100,45 +84,38 @@ export const markedProducer = (page: ParsedWikiPage): string | undefined => {
   return typeof producer === "string" && producer.length > 0 ? producer : undefined
 }
 
-const folderProducer = (readmePath: string, page: ParsedWikiPage): RecordProducer | undefined => {
-  if (isImportedPath(readmePath)) return IMPORTED_FOLDER.producer
-  const automationId = markedProducer(page)
-  return automationId === undefined ? undefined : { kind: RECORD_PRODUCER.automation, automationId }
-}
-
 export const recordFolders = (pages: ReadonlyArray<PageRecord>): RecordFolders => {
   const folders = new Map<string, RecordFolder>([[normal(IMPORTED_DIRECTORY), IMPORTED_FOLDER]])
-  for (const record of pages) {
-    const path = record.resource.path
+  for (const r of pages) {
+    const { path } = r.resource
     if (
-      record.resource.state !== RESOURCE_STATE.active ||
-      record.page.lifecycle !== WIKI_PAGE_LIFECYCLE.active ||
+      r.resource.state !== RESOURCE_STATE.active ||
+      r.page.lifecycle !== WIKI_PAGE_LIFECYCLE.active ||
       !isReadme(path) ||
       posix.dirname(path) === PATH_SEGMENT.current
     )
       continue
-    const directory = posix.dirname(path)
-    const producer = folderProducer(path, record.page)
-    if (producer !== undefined) folders.set(normal(directory), { directory, producer })
+    const automationId = markedProducer(r.page)
+    let producer: RecordProducer | undefined
+    if (isImportedPath(path)) producer = IMPORTED_FOLDER.producer
+    else if (automationId !== undefined) producer = { kind: "automation", automationId }
+    if (producer !== undefined) {
+      const directory = posix.dirname(path)
+      folders.set(normal(directory), { directory, producer })
+    }
   }
   return folders
 }
 
 const DAY_PREFIX = /^(\d{4}-\d{2}-\d{2})(?:$|[^\d])/u
-
 const dayOfName = (path: string): string | undefined => {
   const day = DAY_PREFIX.exec(posix.basename(path, posix.extname(path)))?.[1]
   return day !== undefined && parseCalendarDay(day) !== undefined ? day : undefined
 }
 
-const KNOWLEDGE_PAGE: PageKind = { kind: PAGE_KIND.knowledge }
-
-const folderContract = (folders: RecordFolders, path: string): PageKind | undefined => {
+export const pageKind = (folders: RecordFolders, path: string): PageKind => {
   const own = folders.get(normal(posix.dirname(path)))
-  return own !== undefined && isReadme(path) ? { kind: PAGE_KIND.contract, folder: own } : undefined
-}
-
-const recordPage = (folders: RecordFolders, path: string): PageKind | undefined => {
+  if (own !== undefined && isReadme(path)) return { kind: "contract", folder: own }
   for (
     let at = posix.dirname(path);
     at !== PATH_SEGMENT.current && at !== posix.sep;
@@ -147,21 +124,17 @@ const recordPage = (folders: RecordFolders, path: string): PageKind | undefined 
     const folder = folders.get(normal(at))
     if (folder !== undefined)
       return {
-        kind: PAGE_KIND.record,
+        kind: "record",
         folder,
-        day: folder.producer.kind === RECORD_PRODUCER.automation ? dayOfName(path) : undefined
+        day: folder.producer.kind === "automation" ? dayOfName(path) : undefined
       }
   }
-  return undefined
+  return { kind: "knowledge" }
 }
-
-export const pageKind = (folders: RecordFolders, path: string): PageKind =>
-  folderContract(folders, path) ?? recordPage(folders, path) ?? KNOWLEDGE_PAGE
 
 export const producingAutomation = (folders: RecordFolders, path: string): string | undefined => {
   const kind = pageKind(folders, path)
-  return kind.kind !== PAGE_KIND.knowledge &&
-    kind.folder.producer.kind === RECORD_PRODUCER.automation
+  return kind.kind !== "knowledge" && kind.folder.producer.kind === "automation"
     ? kind.folder.producer.automationId
     : undefined
 }
@@ -193,57 +166,52 @@ export const wikiCollections = (pages: ReadonlyArray<RunPage>): ReadonlyArray<Wi
   }
   return active
     .filter(
-      (record) =>
-        isReadme(record.resource.path) &&
-        posix.dirname(record.resource.path) !== PATH_SEGMENT.current
+      (r) => isReadme(r.resource.path) && posix.dirname(r.resource.path) !== PATH_SEGMENT.current
     )
-    .map((record): WikiCollection => {
-      const directory = posix.dirname(record.resource.path)
-      const sections = sectionsOf(record.page)
-      const kind = pageKind(folders, record.resource.path)
+    .map((r): WikiCollection => {
+      const directory = posix.dirname(r.resource.path)
+      const sections = sectionsOf(r.page)
+      const kind = pageKind(folders, r.resource.path)
       return {
         directory,
-        path: record.resource.path,
-        pageId: record.page.pageId,
-        version: record.resource.versionId,
-        title: record.page.title,
+        path: r.resource.path,
+        pageId: r.page.pageId,
+        version: r.resource.versionId,
+        title: r.page.title,
         purpose: excerpt(sections.get("Purpose")),
         producers: excerpt(sections.get("Producers")),
         consumers: excerpt(sections.get("Consumers")),
         records: excerpt(sections.get("Records")),
         producer:
-          kind.kind === PAGE_KIND.contract &&
-          kind.folder.producer.kind === RECORD_PRODUCER.automation
+          kind.kind === "contract" && kind.folder.producer.kind === "automation"
             ? kind.folder.producer.automationId
             : undefined,
-        contract: DIRECTORY_CONTRACT_HEADINGS.every((heading) => sections.get(heading))
+        contract: DIRECTORY_CONTRACT_HEADINGS.every((h) => sections.get(h))
           ? "complete"
           : "incomplete",
         pageCount: (directPages.get(directory.toLowerCase()) ?? 1) - 1
       }
     })
-    .sort((left, right) => left.directory.localeCompare(right.directory))
+    .sort((a, b) => a.directory.localeCompare(b.directory))
 }
 
-export const renderCollection = (collection: WikiCollection): string =>
+export const renderCollection = (c: WikiCollection): string =>
   [
-    `- ${collection.path}: ${collection.purpose || excerpt(collection.title)}`,
-    `(${collection.pageCount} direct pages; ${collection.contract} contract)`,
-    ...(collection.producers ? [`Producers (declared): ${collection.producers}`] : []),
-    ...(collection.consumers ? [`Read for: ${collection.consumers}`] : []),
-    ...(collection.records ? [`Records: ${collection.records}`] : [])
+    `- ${c.path}: ${c.purpose || excerpt(c.title)}`,
+    `(${c.pageCount} direct pages; ${c.contract} contract)`,
+    ...(c.producers ? [`Producers (declared): ${c.producers}`] : []),
+    ...(c.consumers ? [`Read for: ${c.consumers}`] : []),
+    ...(c.records ? [`Records: ${c.records}`] : [])
   ].join(" ")
 
 interface MemoryIndexLine {
   readonly path: string
   readonly summary: string | null
 }
-
 interface MemoryIndexFold {
   readonly folder: string
   readonly pages: number
 }
-
 export interface MemoryIndex {
   readonly root: string
   readonly lines: ReadonlyArray<MemoryIndexLine>
@@ -253,90 +221,84 @@ export interface MemoryIndex {
   readonly bytes: number
 }
 
-const INDEX_SUMMARY_CHARS = 120
-
 const indexLine = ({ path, summary }: MemoryIndexLine): string =>
   summary === null ? `- ${path}` : `- ${path}: ${summary}`
-
 const foldLine = (folder: string): string => `- ${folder === "" ? "(top level)" : folder}/ (folded)`
+const folderKey = (path: string): string => {
+  const folder = posix.dirname(path)
+  return folder === PATH_SEGMENT.current ? "" : folder
+}
 
 export const memoryIndex = (
   pages: ReadonlyArray<RunPage>,
   options: {
     readonly root: string
     readonly maxBytes: number
-    readonly leaveOut?: (record: PageRecord) => boolean
+    readonly leaveOut?: (r: PageRecord) => boolean
   }
 ): MemoryIndex => {
   const prefix = options.root === "" ? "" : `${options.root}/`.toLowerCase()
   const listed = activeRunPages(pages)
     .filter(
-      (record) =>
-        record.resource.path.toLowerCase().startsWith(prefix) && options.leaveOut?.(record) !== true
+      (r) => r.resource.path.toLowerCase().startsWith(prefix) && options.leaveOut?.(r) !== true
     )
-    .map((record) => ({
-      path: record.resource.path,
-      summary: wikiPageSummary(record.page, INDEX_SUMMARY_CHARS)
-    }))
-    .sort((left, right) => left.path.localeCompare(right.path))
+    .map((r) => ({ path: r.resource.path, summary: wikiPageSummary(r.page, 120) }))
+    .sort((a, b) => a.path.localeCompare(b.path))
   const byFolder = new Map<string, Array<MemoryIndexLine>>()
   for (const line of listed) {
-    const folder = posix.dirname(line.path)
-    const key = folder === PATH_SEGMENT.current ? "" : folder
+    const key = folderKey(line.path)
     byFolder.set(key, [...(byFolder.get(key) ?? []), line])
   }
-  const lineBytes = (lines: ReadonlyArray<MemoryIndexLine>): number =>
-    lines.reduce((sum, line) => sum + byteLength(indexLine(line)) + 1, 0)
+  const lineBytes = (lines: ReadonlyArray<MemoryIndexLine>) =>
+    lines.reduce((sum, l) => sum + byteLength(indexLine(l)) + 1, 0)
   const folded: Array<MemoryIndexFold> = []
   let bytes = lineBytes(listed)
   while (bytes > options.maxBytes) {
     const next = [...byFolder]
-      .filter(([folder]) => !folded.some((fold) => fold.folder === folder))
+      .filter(([f]) => !folded.some((x) => x.folder === f))
       .map(([folder, lines]) => ({
         folder,
         lines,
         saves: lineBytes(lines) - byteLength(foldLine(folder)) - 1
       }))
-      .filter((candidate) => candidate.saves > 0)
+      .filter((c) => c.saves > 0)
       .sort(
-        (left, right) =>
-          Number(left.folder === options.root) - Number(right.folder === options.root) ||
-          right.lines.length - left.lines.length ||
-          left.folder.localeCompare(right.folder)
+        (a, b) =>
+          Number(a.folder === options.root) - Number(b.folder === options.root) ||
+          b.lines.length - a.lines.length ||
+          a.folder.localeCompare(b.folder)
       )[0]
     if (next === undefined) break
     folded.push({ folder: next.folder, pages: next.lines.length })
     bytes -= next.saves
   }
-  const foldedFolders = new Set(folded.map((fold) => fold.folder))
-  const lines = listed.filter((line) => {
-    const folder = posix.dirname(line.path)
-    return !foldedFolders.has(folder === PATH_SEGMENT.current ? "" : folder)
-  })
+  const foldedSet = new Set(folded.map((f) => f.folder))
   const entries = [
-    ...lines.map((line) => ({ key: line.path, text: indexLine(line), line, fold: undefined })),
+    ...listed
+      .filter((l) => !foldedSet.has(folderKey(l.path)))
+      .map((line) => ({ key: line.path, text: indexLine(line), line, fold: undefined })),
     ...folded.map((fold) => ({
       key: `${fold.folder}/`,
       text: foldLine(fold.folder),
       line: undefined,
       fold
     }))
-  ].sort((left, right) => left.key.localeCompare(right.key))
+  ].sort((a, b) => a.key.localeCompare(b.key))
   let shown = entries.length
-  let shownBytes = entries.reduce((sum, entry) => sum + byteLength(entry.text) + 1, 0) - 1
+  let shownBytes = entries.reduce((sum, e) => sum + byteLength(e.text) + 1, 0) - 1
   while (shown > 0 && shownBytes > options.maxBytes) {
     shown -= 1
     shownBytes -= byteLength(entries[shown]?.text ?? "") + 1
   }
   const kept = entries.slice(0, shown)
-  const text = kept.map((entry) => entry.text).join("\n")
+  const text = kept.map((e) => e.text).join("\n")
   return {
     root: options.root,
-    lines: kept.flatMap((entry) => (entry.line === undefined ? [] : [entry.line])),
-    folded: folded.filter((fold) => kept.some((entry) => entry.fold === fold)),
+    lines: kept.flatMap((e) => (e.line === undefined ? [] : [e.line])),
+    folded: folded.filter((f) => kept.some((e) => e.fold === f)),
     unlisted: entries
       .slice(shown)
-      .reduce((sum, entry) => sum + (entry.fold === undefined ? 1 : entry.fold.pages), 0),
+      .reduce((sum, e) => sum + (e.fold === undefined ? 1 : e.fold.pages), 0),
     text,
     bytes: byteLength(text)
   }

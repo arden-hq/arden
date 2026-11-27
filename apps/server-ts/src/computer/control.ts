@@ -1,13 +1,3 @@
-import type {
-  ComputerApp,
-  ComputerFeedback,
-  ComputerFrameCapture,
-  ComputerMode,
-  ComputerOperation,
-  ComputerPreview,
-  ComputerSession,
-  ComputerStatus
-} from "@arden-hq/protocol/computer"
 import {
   COMPUTER_ACTIVITY,
   COMPUTER_APP,
@@ -15,26 +5,33 @@ import {
   COMPUTER_MODE,
   COMPUTER_OPERATION,
   COMPUTER_PREVIEW,
-  COMPUTER_SESSION
+  COMPUTER_SESSION,
+  type ComputerApp,
+  type ComputerFeedback,
+  type ComputerFrameCapture,
+  type ComputerMode,
+  type ComputerOperation,
+  type ComputerPreview,
+  type ComputerSession,
+  type ComputerStatus
 } from "@arden-hq/protocol/computer"
 
-const SURFACE = { desktop: "desktop", window: "window" } as const
 const UNCLAIMED: ComputerSession = { kind: COMPUTER_SESSION.unclaimed }
 const UNIDENTIFIED: ComputerApp = { kind: COMPUTER_APP.unidentified }
 const UNLABELLED: ComputerOperation = { kind: COMPUTER_OPERATION.unlabelled }
 const EMPTY: ComputerPreview = { kind: COMPUTER_PREVIEW.empty }
 
 export type ComputerSurface =
-  | { readonly kind: typeof SURFACE.desktop }
-  | { readonly kind: typeof SURFACE.window; readonly id: string }
+  | { readonly kind: "desktop" }
+  | { readonly kind: "window"; readonly id: string }
 
 type LabelledOperation = Extract<ComputerOperation, { kind: typeof COMPUTER_OPERATION.labelled }>
 
-export const DESKTOP: ComputerSurface = { kind: SURFACE.desktop }
+export const DESKTOP: ComputerSurface = { kind: "desktop" }
 export const windowSurface = (target: {
   readonly pid: number
   readonly window_id: number
-}): ComputerSurface => ({ kind: SURFACE.window, id: `${target.pid}:${target.window_id}` })
+}): ComputerSurface => ({ kind: "window", id: `${target.pid}:${target.window_id}` })
 export const labelled = (
   label: string,
   delivery: LabelledOperation["delivery"],
@@ -42,14 +39,20 @@ export const labelled = (
 ): LabelledOperation => ({ kind: COMPUTER_OPERATION.labelled, label, delivery, feedback })
 
 const sameSurface = (left: ComputerSurface, right: ComputerSurface): boolean =>
-  left.kind === SURFACE.desktop
-    ? right.kind === SURFACE.desktop
-    : right.kind === SURFACE.window && left.id === right.id
+  left.kind === "desktop"
+    ? right.kind === "desktop"
+    : right.kind === "window" && left.id === right.id
 
 export class ComputerControl {
   #epoch = new AbortController()
   #generation = 0
   #foregroundSession: string | undefined
+  #session: ComputerSession = UNCLAIMED
+  #preview: ComputerPreview = EMPTY
+  #surface: ComputerSurface = DESKTOP
+  #mode: ComputerMode = COMPUTER_MODE.ready
+  #active: object | undefined
+  #activity: ComputerStatus["activity"] = "idle"
 
   get generation(): number {
     return this.#generation
@@ -59,9 +62,6 @@ export class ComputerControl {
     if (this.#active === undefined || this.#session.kind === COMPUTER_SESSION.unclaimed) return
     this.#session = { ...this.#session, target, application }
   }
-  #session: ComputerSession = UNCLAIMED
-  #preview: ComputerPreview = EMPTY
-  #surface: ComputerSurface = DESKTOP
 
   preview(): ComputerPreview {
     return this.#preview
@@ -94,10 +94,6 @@ export class ComputerControl {
       }
     }
   }
-
-  #mode: ComputerMode = COMPUTER_MODE.ready
-  #active: object | undefined
-  #activity: ComputerStatus["activity"] = "idle"
 
   status(): ComputerStatus {
     return {
@@ -160,17 +156,16 @@ export class ComputerControl {
     this.#active = token
     if (previous.kind === COMPUTER_SESSION.unclaimed || previous.session_id !== sessionId)
       this.#foregroundSession = undefined
+    const preserveFeedback =
+      operation.feedback.kind === COMPUTER_FEEDBACK.unlocated &&
+      same &&
+      kept.operation.kind === COMPUTER_OPERATION.labelled
     this.#session = {
       ...kept,
       operation: replace
         ? {
             ...operation,
-            feedback:
-              operation.feedback.kind === COMPUTER_FEEDBACK.unlocated &&
-              same &&
-              kept.operation.kind === COMPUTER_OPERATION.labelled
-                ? kept.operation.feedback
-                : operation.feedback
+            feedback: preserveFeedback ? kept.operation.feedback : operation.feedback
           }
         : kept.operation
     }
@@ -198,17 +193,13 @@ export class ComputerControl {
   }
 
   requireForeground(sessionId: string): void {
-    if (this.#mode === COMPUTER_MODE.ready && this.#foregroundSession === sessionId) return
-    if (this.#session.kind === COMPUTER_SESSION.claimed)
+    if (this.foregroundAllowed(sessionId)) return
+    if (this.#session.kind === COMPUTER_SESSION.claimed) {
       this.#session = {
         ...this.#session,
-        operation: {
-          kind: "labelled",
-          label: "Waiting for foreground access",
-          delivery: "foreground",
-          feedback: { kind: "unlocated" }
-        }
+        operation: labelled("Waiting for foreground access", "foreground")
       }
+    }
     throw new Error(
       "Foreground input is not allowed yet. Continue with background control or a non-activating app API. If foreground is essential, call computer_act directly (not inside a computer script): the user is asked on a card and can allow it for this chat. Do not bypass this with shell, AppleScript activation, or another input tool."
     )
@@ -231,6 +222,6 @@ export class ComputerControl {
     this.#mode = COMPUTER_MODE.ready
     this.#session = UNCLAIMED
     this.#preview = EMPTY
-    this.#surface = { kind: "desktop" }
+    this.#surface = DESKTOP
   }
 }

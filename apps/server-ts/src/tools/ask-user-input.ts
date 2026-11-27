@@ -9,8 +9,19 @@ import { ApprovalModeSchema } from "@arden-hq/protocol/effect/permissions"
 import type { OfferRequest } from "./permission-offer-facts.js"
 import { wordsRuleText } from "../persistence/permissions/rules.js"
 
-const WORDS_OFFER_MAX = 120
 import { slugify } from "@arden-hq/std/slug"
+import {
+  enc,
+  nonEmptyField,
+  opt,
+  optBool,
+  optDesc,
+  optInt,
+  strField,
+  trimField
+} from "./tool-kit.js"
+
+const WORDS_OFFER_MAX = 120
 
 type QuestionContent = typeof StoredRunQuestionContentSchema.Type
 const choiceFields = StoredRunQuestionContentSchema.fields.choices.value.fields
@@ -20,32 +31,23 @@ const FocusTargetSchema = Schema.Union([
     kind: Schema.Literal("existing").annotate({
       description: "Open an existing ordinary Chat."
     }),
-    session_ref: Schema.NonEmptyString.check(Schema.isMaxLength(1024)).annotate({
-      description: "Exact reference of another active ordinary Chat in the current Space."
-    })
+    session_ref: strField(
+      "Exact reference of another active ordinary Chat in the current Space.",
+      1,
+      1024
+    )
   }),
   Schema.Struct({
     kind: Schema.Literal("create").annotate({
       description: "Create one new ordinary Chat."
     }),
-    name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(160)).pipe(
-      Schema.annotateEncoded({
-        description: "Name for one new ordinary Chat in the current Space."
-      })
-    ),
-    purpose: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(400)).pipe(
-      Schema.annotateEncoded({
-        description: "One sentence: what the thread is for."
-      })
-    ),
-    starts_with: Schema.Array(
-      Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300))
-    ).pipe(
-      Schema.check(Schema.isMaxLength(6)),
-      Schema.annotateEncoded({
-        description:
-          "What is already decided, then the next step, one short line each. The new Chat starts from these."
-      })
+    name: trimField("Name for one new ordinary Chat in the current Space.", 1, 160),
+    purpose: trimField("One sentence: what the thread is for.", 1, 400),
+    starts_with: enc(
+      Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(300))).pipe(
+        Schema.check(Schema.isMaxLength(6))
+      ),
+      "What is already decided, then the next step, one short line each. The new Chat starts from these."
     )
   })
 ]).annotate({
@@ -66,37 +68,29 @@ export const AskUserParametersSchema = Schema.Struct({
     description:
       "At most one short sentence of context the answer depends on, or the material itself behind an exact Markdown link on its own paragraph: [Open draft](returned-file-url), [Open form](verified-url), [Review changes](verified-url). The card shows two lines of it; do not restate the question or say what you have not done yet. Standalone links appear as contextual action buttons; label the actual action and reuse a verified destination, never guess one. Opening a link does not answer the question. Use null for a self-contained question."
   }),
-  choices: Schema.optionalKey(
-    Schema.Array(ChoiceInputSchema)
-      .annotate({
-        description:
-          'Put your most probable, preferred answer first: the option you would choose by default. Up to six answer labels, e.g. ["Cancel it", "Keep it open"]. The user picks one, or several when multiple is true, and can always type their own answer instead or beside them; the card has its own close button (Skip, or Keep on hold on a Task question), so never offer one. Leave out for a free-text answer or when focus_target is set.'
-      })
-      .check(Schema.isMaxLength(6))
+  choices: optDesc(
+    Schema.Array(ChoiceInputSchema).check(Schema.isMaxLength(6)),
+    'Put your most probable, preferred answer first: the option you would choose by default. Up to six answer labels, e.g. ["Cancel it", "Keep it open"]. The user picks one, or several when multiple is true, and can always type their own answer instead or beside them; the card has its own close button (Skip, or Keep on hold on a Task question), so never offer one. Leave out for a free-text answer or when focus_target is set.'
   ),
-  multiple: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "true only when the user may pick more than one choice, e.g. which of these to keep. Leave out for one choice."
-    })
+  multiple: optBool(
+    "true only when the user may pick more than one choice, e.g. which of these to keep. Leave out for one choice."
   ),
-  timeout: Schema.optionalKey(
+  timeout: optDesc(
     Schema.Struct({
-      fallback: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(160)).annotate({
-        description:
-          "Exact label of the first choice: your explicit fallback if the user is away. Only use an action already authorized; never use silence as permission."
-      }),
-      seconds: Schema.optionalKey(
-        Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(2147483)).annotate({
-          description: "Seconds to wait. Defaults to 120 (2 minutes); choose longer when useful."
-        })
+      fallback: trimField(
+        "Exact label of the first choice: your explicit fallback if the user is away. Only use an action already authorized; never use silence as permission.",
+        1,
+        160
+      ),
+      seconds: optInt(
+        "Seconds to wait. Defaults to 120 (2 minutes); choose longer when useful.",
+        1,
+        2147483
       )
-    }).annotate({
-      description:
-        "Optional timer. Omit for a blocking decision, approval, or permission. Expiry continues with the first choice under existing authority."
-    })
+    }),
+    "Optional timer. Omit for a blocking decision, approval, or permission. Expiry continues with the first choice under existing authority."
   ),
-  focus_target: Schema.optionalKey(FocusTargetSchema)
+  focus_target: opt(FocusTargetSchema)
 }).check(
   Schema.makeFilter((input) => {
     const choices = (input.choices ?? []).length
@@ -121,21 +115,18 @@ type AskUserInput = typeof AskUserParametersSchema.Type
 export const PermissionOfferParametersSchema = Schema.Struct({
   permission: Schema.Union([
     Schema.Struct({
-      tool: Schema.NonEmptyString.check(Schema.isMaxLength(256)).annotate({
-        description: "Exact name of the tool the person spoke about."
-      }),
-      decision: Schema.optionalKey(
-        Schema.Literals(["allow", "ask", "deny"]).annotate({
-          description:
-            "allow (default): use it without asking. ask: always ask before it. deny: turn it off."
-        })
+      tool: strField("Exact name of the tool the person spoke about.", 1, 256),
+      decision: optDesc(
+        Schema.Literals(["allow", "ask", "deny"]),
+        "allow (default): use it without asking. ask: always ask before it. deny: turn it off."
       )
     }),
     Schema.Struct({
-      connector: Schema.NonEmptyString.check(Schema.isMaxLength(256)).annotate({
-        description:
-          'The MCP server whose tools may all run without asking, as their source names it ("you can call GitHub when you want"). Prefer it over one tool when the person names the service.'
-      })
+      connector: strField(
+        'The MCP server whose tools may all run without asking, as their source names it ("you can call GitHub when you want"). Prefer it over one tool when the person names the service.',
+        1,
+        256
+      )
     }),
     Schema.Struct({
       mode: ApprovalModeSchema.annotate({
@@ -144,33 +135,31 @@ export const PermissionOfferParametersSchema = Schema.Struct({
       })
     }),
     Schema.Struct({
-      command: Schema.NonEmptyString.check(Schema.isMaxLength(512)).annotate({
-        description:
-          'A host command whose prefix may run without asking, as the person would type it ("git push", "runpodctl get pod"). Its card also offers Arden\'s own jobs, the list a built-in automation runs commands under.'
-      })
+      command: strField(
+        'A host command whose prefix may run without asking, as the person would type it ("git push", "runpodctl get pod"). Its card also offers Arden\'s own jobs, the list a built-in automation runs commands under.',
+        1,
+        512
+      )
     }),
     Schema.Struct({
-      path: Schema.NonEmptyString.check(Schema.isMaxLength(1000)).annotate({
-        description:
-          'A folder or file by its full path or from ~ ("~/Documents", "~/src/demo"). read: use its files (open, attach, upload); change: write them. allow: without asking; never: not at all ("never touch Documents" is read, never).'
-      }),
+      path: strField(
+        'A folder or file by its full path or from ~ ("~/Documents", "~/src/demo"). read: use its files (open, attach, upload); change: write them. allow: without asking; never: not at all ("never touch Documents" is read, never).',
+        1,
+        1000
+      ),
       access: Schema.Literals(["read", "change"]),
       decision: Schema.Literals(["allow", "never"])
     }),
     Schema.Struct({
-      rule: Schema.NonEmptyString.annotate({
-        description: "The id of a rule from permissions_read, to change or remove."
-      }),
+      rule: nonEmptyField("The id of a rule from permissions_read, to change or remove."),
       decision: Schema.Literals(["allow", "ask", "never", "remove"])
     }),
     Schema.Struct({
-      words: Schema.String.check(
-        Schema.isMinLength(1),
-        Schema.isMaxLength(WORDS_OFFER_MAX)
-      ).annotate({
-        description:
-          'The action the rule is about, as a short phrase: "uploading my CV to job sites", "sending an email", "pushing to GitHub". Name the action only, as general as their words allow: no when, why, project or task ("after each slice", "for this branch", "on one GPU"). The decision goes in `decision`, never in the words: no "always", "never", "you can", "without asking". No caveats, no "this does not cover…". For what no tool, connector or command names; the Auto reviewer reads it, in Auto only.'
-      }),
+      words: strField(
+        'The action the rule is about, as a short phrase: "uploading my CV to job sites", "sending an email", "pushing to GitHub". Name the action only, as general as their words allow: no when, why, project or task ("after each slice", "for this branch", "on one GPU"). The decision goes in `decision`, never in the words: no "always", "never", "you can", "without asking". No caveats, no "this does not cover…". For what no tool, connector or command names; the Auto reviewer reads it, in Auto only.',
+        1,
+        WORDS_OFFER_MAX
+      ),
       decision: Schema.Literals(["allow", "ask", "never"])
     })
   ]).annotate({

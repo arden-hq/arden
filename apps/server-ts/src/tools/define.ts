@@ -16,6 +16,7 @@ import { ToolDisplaySchema } from "@arden-hq/protocol/effect/tools"
 import { Effect, Option, Predicate, Schema } from "effect"
 
 import { LocalTargetSchema } from "../execution/local-target.js"
+import type { ServerToolRun } from "../chat/runner-contract.js"
 import type { ServerRunContext } from "./run-context.js"
 import {
   executeEdited,
@@ -37,6 +38,7 @@ import {
 import { mutationReceiptHost, readMutationReceipt } from "../persistence/tools/mutation-receipt.js"
 
 export const TOOL_REQUIREMENT = { boundary: "boundary" } as const
+const opt = Schema.optionalKey
 
 const ServerToolMetadataInputSchema = Schema.Struct({
   display_name: Schema.String,
@@ -46,40 +48,40 @@ const ServerToolMetadataInputSchema = Schema.Struct({
   changes_state: Schema.Boolean,
   concurrency_group: Schema.NullOr(Schema.String),
   destructive: Schema.NullOr(Schema.Boolean),
-  approval_preview: Schema.optionalKey(Schema.String),
-  default_approval: Schema.optionalKey(Schema.Literals(["approve", "ask"])),
-  policy_scope: Schema.optionalKey(Schema.Literals(["internal", "external"])),
-  permissions: Schema.optionalKey(Schema.Array(Schema.String)),
-  open_world: Schema.optionalKey(Schema.Boolean),
-  idempotent: Schema.optionalKey(Schema.Boolean),
-  internal_catalog: Schema.optionalKey(Schema.Boolean),
-  invocation_only: Schema.optionalKey(Schema.Literal(true)),
-  scopes: Schema.optionalKey(Schema.Array(Schema.Literals(SCOPE_KEYS))),
-  actor: Schema.optionalKey(Schema.Literal("user_automation")),
-  outcome: Schema.optionalKey(Schema.Boolean),
+  approval_preview: opt(Schema.String),
+  default_approval: opt(Schema.Literals(["approve", "ask"])),
+  policy_scope: opt(Schema.Literals(["internal", "external"])),
+  permissions: opt(Schema.Array(Schema.String)),
+  open_world: opt(Schema.Boolean),
+  idempotent: opt(Schema.Boolean),
+  internal_catalog: opt(Schema.Boolean),
+  invocation_only: opt(Schema.Literal(true)),
+  scopes: opt(Schema.Array(Schema.Literals(SCOPE_KEYS))),
+  actor: opt(Schema.Literal("user_automation")),
+  outcome: opt(Schema.Boolean),
   effect: ToolEffectSchema,
-  unattended_scope: Schema.optionalKey(Schema.Literals(SCOPE_KEYS)),
-  private_scope: Schema.optionalKey(Schema.Literals(SCOPE_KEYS)),
-  code_mode: Schema.optionalKey(Schema.Boolean),
-  read_only_mode: Schema.optionalKey(Schema.Literal("self_gated")),
-  local_target: Schema.optionalKey(LocalTargetSchema),
-  presentation: Schema.optionalKey(Schema.Literals(["work", "conversation", "status"])),
-  display: Schema.optionalKey(ToolDisplaySchema),
-  background: Schema.optionalKey(Schema.Boolean),
-  detached: Schema.optionalKey(Schema.Boolean),
-  hosted: Schema.optionalKey(Schema.Boolean),
-  ends_turn: Schema.optionalKey(
+  unattended_scope: opt(Schema.Literals(SCOPE_KEYS)),
+  private_scope: opt(Schema.Literals(SCOPE_KEYS)),
+  code_mode: opt(Schema.Boolean),
+  read_only_mode: opt(Schema.Literal("self_gated")),
+  local_target: opt(LocalTargetSchema),
+  presentation: opt(Schema.Literals(["work", "conversation", "status"])),
+  display: opt(ToolDisplaySchema),
+  background: opt(Schema.Boolean),
+  detached: opt(Schema.Boolean),
+  hosted: opt(Schema.Boolean),
+  ends_turn: opt(
     Schema.Union([
       Schema.Boolean,
       Schema.Struct({ argument: Schema.String, equals: Schema.String })
     ])
   ),
-  approval_bypass: Schema.optionalKey(Schema.Boolean),
-  requirement: Schema.optionalKey(Schema.Literal(TOOL_REQUIREMENT.boundary)),
-  always_ask: Schema.optionalKey(Schema.Boolean),
-  refuse_unattended: Schema.optionalKey(Schema.Boolean),
-  standing: Schema.optionalKey(Schema.Literals(["always", "requirement"])),
-  target: Schema.optionalKey(Schema.Literal("reported"))
+  approval_bypass: opt(Schema.Boolean),
+  requirement: opt(Schema.Literal(TOOL_REQUIREMENT.boundary)),
+  always_ask: opt(Schema.Boolean),
+  refuse_unattended: opt(Schema.Boolean),
+  standing: opt(Schema.Literals(["always", "requirement"])),
+  target: opt(Schema.Literal("reported"))
 }).check(
   Schema.makeFilter((metadata) =>
     metadata.invocation_only === true &&
@@ -367,4 +369,10 @@ const withReceipt = async (
       host: { ...failure.host, ...receipt("threw") }
     })
   }
+}
+
+export interface ToolProvider {
+  readonly catalog: () => ReadonlyArray<ServerTool>
+  readonly forRun: (run: ServerToolRun) => ReadonlyArray<ServerTool>
+  readonly revision?: () => string
 }

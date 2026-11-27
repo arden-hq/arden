@@ -1,21 +1,26 @@
-import { after } from "@arden-hq/std/timer"
-import { formatBytes } from "@arden-hq/std/count"
+import { CLI_TOOLS_PATH_SOURCE } from "@arden-hq/protocol/cli-tools"
 import { MCP_AUTH, MCP_OAUTH_CLIENT, MCP_PRESET_AUTH, MCP_TRANSPORT } from "@arden-hq/protocol/mcp"
 import { HTTP_METHOD } from "@arden-hq/relay-protocol"
+import { formatBytes } from "@arden-hq/std/count"
+import { errorMessage } from "@arden-hq/std/errors"
+import { cutText } from "@arden-hq/std/text"
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import type {
   FetchLike,
   Transport,
   TransportSendOptions
 } from "@modelcontextprotocol/sdk/shared/transport.js"
-import { deserializeMessage, serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js"
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js"
-import { spawn, type ChildProcess } from "node:child_process"
+import { access, stat } from "node:fs/promises"
+import { homedir } from "node:os"
+import { dirname, resolve } from "node:path"
 
-import type { McpStoredServer } from "../persistence/mcp/store.js"
-import { resolveLoginShellPath } from "../runtime/login-shell-path.js"
-import { prepareMcpStdioLaunch, type McpStdioLaunch } from "./launch.js"
-import { redactSecrets, StderrTail } from "./stderr-tail.js"
+import type { McpStoredServer, McpStoredTransport } from "../persistence/mcp/store.js"
+import { withSafeGit } from "../runtime/git-environment.js"
+import { mergePath, resolveLoginShellPath } from "../runtime/login-shell-path.js"
+import { locateExecutable } from "../runtime/which.js"
+import { MCP_FAILURE_REASON, McpStartFailure } from "./errors.js"
 import { McpOAuthProvider } from "./oauth.js"
 import {
   MCP_PRESETS,
@@ -24,38 +29,138 @@ import {
   type McpStaticOAuthMetadata
 } from "./presets.js"
 import { KeyedSerialQueue } from "./serial.js"
-import {
-  resolveMcpOAuthClient,
-  type McpOAuthVault,
-  type McpOAuthVaultTarget,
-  type McpTransportSecretTarget
-} from "./vault.js"
-import { errorMessage, toError } from "@arden-hq/std/errors"
-import { canDetach, signalProcessGroup } from "@arden-hq/std/process"
+import { resolveMcpOAuthClient, type McpOAuthVault, type McpOAuthVaultTarget } from "./vault.js"
+
+const INHERITED_VARIABLES = [
+  "HOME",
+  "LOGNAME",
+  "USER",
+  "SHELL",
+  "TERM",
+  "LANG",
+  "LC_ALL",
+  "TMPDIR",
+  "TZ",
+  "__CF_USER_TEXT_ENCODING",
+  "SSL_CERT_FILE",
+  "NODE_EXTRA_CA_CERTS",
+  "NODE_USE_SYSTEM_CA"
+] as const
+
+type StdioTransport = Extract<McpStoredTransport, { readonly type: typeof MCP_TRANSPORT.stdio }>
+
+export interface McpStdioLaunch {
+  readonly executable: string
+  readonly args: ReadonlyArray<string>
+  readonly cwd: string
+  readonly environment: Readonly<Record<string, string>>
+  readonly secretValues: ReadonlyArray<string>
+}
+
+export const prepareMcpStdioLaunch = async ({
+  transport,
+  secrets,
+  loginPath,
+  inherited = process.env,
+  home = homedir()
+}: {
+  readonly transport: StdioTransport
+  readonly secrets: Readonly<Record<string, string>>
+  readonly loginPath: string | undefined
+  readonly inherited?: NodeJS.ProcessEnv
+  readonly home?: string
+}): Promise<McpStdioLaunch> => {
+  const cwd = transport.cwd ?? home
+  const folder = await stat(cwd).then(
+    (entry) => entry.isDirectory(),
+    () => false
+  )
+  if (!folder) throw new McpStartFailure({ reason: MCP_FAILURE_REASON.badFolder, folder: cwd })
+  const searchPath = secrets["PATH"] ?? mergePath(loginPath, inherited["PATH"])
+  const command = transport.command.includes("/")
+    ? resolve(cwd, transport.command)
+    : transport.command
+  const executable = await locateExecutable(command, searchPath)
+  if (executable === undefined) {
+    const exists =
+      transport.command.includes("/") &&
+      (await access(command).then(
+        () => true,
+        () => false
+      ))
+    throw new McpStartFailure(
+      exists
+        ? { reason: MCP_FAILURE_REASON.notExecutable, path: command }
+        : {
+            reason: MCP_FAILURE_REASON.commandNotFound,
+            command: transport.command,
+            pathSource:
+              loginPath === undefined
+                ? CLI_TOOLS_PATH_SOURCE.process
+                : CLI_TOOLS_PATH_SOURCE.loginShell
+          }
+    )
+  }
+  return {
+    executable,
+    args: transport.args,
+    cwd,
+    environment: withSafeGit({
+      ...Object.fromEntries(
+        INHERITED_VARIABLES.flatMap((name) =>
+          inherited[name] === undefined ? [] : [[name, inherited[name]]]
+        )
+      ),
+      NO_UPDATE_NOTIFIER: "1",
+      npm_config_update_notifier: "false",
+      ...secrets,
+      PATH: mergePath(dirname(executable), searchPath)
+    }),
+    secretValues: Object.values(secrets)
+  }
+}
 
 const MAX_REDIRECTS = 10
-const MAX_HTTP_RESPONSE_BYTES = 16 * 1_024 * 1_024
-const MAX_STDIO_MESSAGE_BYTES = 16 * 1_024 * 1_024
-const PROCESS_EXIT_GRACE_MS = 250
+const MAX_TRANSPORT_BYTES = 16 * 1_024 * 1_024
+const MAX_TAIL_CHARS = 8 * 1_024
+const REDACTED = "[redacted]"
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const STRIP_CHARS =
+  /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-_]|[\u0000-\u0008\u000b-\u001f\u007f]/g
+const TOKEN_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, REDACTED],
+  [/\bsk-[A-Za-z0-9_-]{16,}/g, REDACTED],
+  [/\bxox[abposr]-[A-Za-z0-9-]{10,}/g, REDACTED],
+  [/\bAKIA[0-9A-Z]{16}\b/g, REDACTED],
+  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, REDACTED],
+  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`],
+  [
+    /\b([A-Za-z_-]*(?:token|secret|password|passwd|api[_-]?key)[A-Za-z_-]*)(\s*[=:]\s*)(["']?)[^\s"']{4,}/gi,
+    `$1$2$3${REDACTED}`
+  ],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, REDACTED]
+]
 
-const redirectStatuses = new Set([301, 302, 303, 307, 308])
+export const redactTextSecrets = (text: string): string =>
+  TOKEN_PATTERNS.reduce((current, [pattern, repl]) => current.replace(pattern, repl), text)
 
-const MCP_RESPONSE_LIMIT = { declared: "declared_length", streamed: "streamed_bytes" } as const
-
-type McpResponseLimit = (typeof MCP_RESPONSE_LIMIT)[keyof typeof MCP_RESPONSE_LIMIT]
-
-const HEAD_METHOD = "HEAD"
+const redactSecrets = (text: string, secrets: ReadonlyArray<string>): string | undefined => {
+  if (secrets.some((secret) => secret.length < 4)) return undefined
+  const saved = [...secrets]
+    .sort((a, b) => b.length - a.length)
+    .reduce((current, secret) => current.split(secret).join(REDACTED), text)
+  return redactTextSecrets(saved).slice(-MAX_TAIL_CHARS)
+}
 
 class McpHttpResponseTooLargeError extends Error {
   readonly code = "MCP_HTTP_RESPONSE_TOO_LARGE"
-
   constructor(
-    readonly reason: McpResponseLimit,
+    readonly reason: "declared_length" | "streamed_bytes",
     readonly observedBytes: number
   ) {
     super(
-      `MCP HTTP response exceeded Arden's ${formatBytes(MAX_HTTP_RESPONSE_BYTES)} transport limit (${observedBytes} bytes ${
-        reason === MCP_RESPONSE_LIMIT.declared ? "declared" : "received"
+      `MCP HTTP response exceeded Arden's ${formatBytes(MAX_TRANSPORT_BYTES)} transport limit (${observedBytes} bytes ${
+        reason === "declared_length" ? "declared" : "received"
       }). Ask the MCP server to return a smaller result or a resource link.`
     )
     this.name = "McpHttpResponseTooLargeError"
@@ -66,20 +171,17 @@ const redirectedRequest = (request: Request, response: Response): Request => {
   const location = response.headers.get("location")
   if (location === null) return request
   const nextUrl = new URL(location, request.url)
-  const originalUrl = new URL(request.url)
-  if (nextUrl.origin !== originalUrl.origin) {
+  if (nextUrl.origin !== new URL(request.url).origin)
     throw new Error("MCP HTTP redirect to a different origin is not allowed")
-  }
   const becomesGet =
     response.status === 303 ||
     ((response.status === 301 || response.status === 302) && request.method === HTTP_METHOD.POST)
   if (!becomesGet) return new Request(nextUrl, request)
   const headers = new Headers(request.headers)
-  for (const name of ["content-encoding", "content-length", "content-type", "transfer-encoding"]) {
+  for (const name of ["content-encoding", "content-length", "content-type", "transfer-encoding"])
     headers.delete(name)
-  }
   return new Request(nextUrl, {
-    method: request.method === HEAD_METHOD ? HEAD_METHOD : HTTP_METHOD.GET,
+    method: request.method === "HEAD" ? "HEAD" : HTTP_METHOD.GET,
     headers,
     signal: request.signal
   })
@@ -87,65 +189,48 @@ const redirectedRequest = (request: Request, response: Response): Request => {
 
 const boundedResponse = async (response: Response): Promise<Response> => {
   const declaredBytes = Number(response.headers.get("content-length"))
-  if (Number.isFinite(declaredBytes) && declaredBytes > MAX_HTTP_RESPONSE_BYTES) {
+  if (Number.isFinite(declaredBytes) && declaredBytes > MAX_TRANSPORT_BYTES) {
     await response.body?.cancel().catch(() => undefined)
-    throw new McpHttpResponseTooLargeError(MCP_RESPONSE_LIMIT.declared, declaredBytes)
+    throw new McpHttpResponseTooLargeError("declared_length", declaredBytes)
   }
   if (response.body === null) return response
-  if (response.headers.get("content-type")?.includes("text/event-stream") === true) {
-    return new Response(response.body.pipeThrough(boundedSseEvents()), response)
-  }
-
-  let receivedBytes = 0
-  const body = response.body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        receivedBytes += chunk.byteLength
-        if (receivedBytes > MAX_HTTP_RESPONSE_BYTES) {
-          controller.error(
-            new McpHttpResponseTooLargeError(MCP_RESPONSE_LIMIT.streamed, receivedBytes)
-          )
-          return
-        }
-        controller.enqueue(chunk)
-      }
-    })
-  )
-  return new Response(body, response)
-}
-
-const LINE_FEED = 0x0a
-const CARRIAGE_RETURN = 0x0d
-
-const boundedSseEvents = (): TransformStream<Uint8Array, Uint8Array> => {
-  let eventBytes = 0
+  const sse = response.headers.get("content-type")?.includes("text/event-stream") === true
+  let bytes = 0
   let lineFeeds = 0
-  return new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      for (const byte of chunk) {
-        if (byte === CARRIAGE_RETURN) continue
-        lineFeeds = byte === LINE_FEED ? lineFeeds + 1 : 0
-        eventBytes = lineFeeds >= 2 ? 0 : eventBytes + 1
-      }
-      if (eventBytes > MAX_HTTP_RESPONSE_BYTES) {
-        controller.error(new McpHttpResponseTooLargeError(MCP_RESPONSE_LIMIT.streamed, eventBytes))
-        return
-      }
-      controller.enqueue(chunk)
-    }
-  })
+  return new Response(
+    response.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          if (sse) {
+            for (const byte of chunk) {
+              if (byte === 0x0d) continue
+              lineFeeds = byte === 0x0a ? lineFeeds + 1 : 0
+              bytes = lineFeeds >= 2 ? 0 : bytes + 1
+            }
+          } else {
+            bytes += chunk.byteLength
+          }
+          if (bytes > MAX_TRANSPORT_BYTES) {
+            controller.error(new McpHttpResponseTooLargeError("streamed_bytes", bytes))
+            return
+          }
+          controller.enqueue(chunk)
+        }
+      })
+    ),
+    response
+  )
 }
 
 export const createSameOriginFetch = (): FetchLike => async (input, init) => {
   let request = new Request(input, { ...init, redirect: "manual" })
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
     const response = await globalThis.fetch(request.clone(), { redirect: "manual" })
-    if (!redirectStatuses.has(response.status) || response.headers.get("location") === null) {
+    if (!REDIRECT_STATUSES.has(response.status) || response.headers.get("location") === null)
       return boundedResponse(response)
-    }
     if (redirects === MAX_REDIRECTS) {
       await response.body?.cancel()
-      throw new Error("MCP HTTP request exceeded the redirect limit")
+      break
     }
     const next = redirectedRequest(request, response)
     await response.body?.cancel()
@@ -153,32 +238,6 @@ export const createSameOriginFetch = (): FetchLike => async (input, init) => {
   }
   throw new Error("MCP HTTP request exceeded the redirect limit")
 }
-
-const withRequestHeaders =
-  (fetch: FetchLike, headers: () => Promise<Readonly<Record<string, string>>>): FetchLike =>
-  async (input, init) => {
-    const merged = new Headers(init?.headers)
-    for (const [name, value] of Object.entries(await headers())) merged.set(name, value)
-    return fetch(input, { ...init, headers: merged })
-  }
-
-const waitForClose = (child: ChildProcess, timeoutMs: number): Promise<void> =>
-  new Promise((resolve) => {
-    const onClose = () => {
-      timer.cancel()
-      resolve()
-    }
-    const timer = after(timeoutMs, () => {
-      child.off("close", onClose)
-      resolve()
-    })
-    child.once("close", onClose)
-  })
-
-const waitForExit = (child: ChildProcess, timeoutMs: number): Promise<void> =>
-  child.exitCode !== null || child.signalCode !== null
-    ? Promise.resolve()
-    : waitForClose(child, timeoutMs)
 
 export type McpOwnedTransport = McpStdioTransport | StreamableHTTPClientTransport
 
@@ -194,29 +253,18 @@ export interface McpTransportOptions {
 }
 
 export const mcpOAuthVaultTarget = (config: McpStoredServer): McpOAuthVaultTarget => {
-  if (config.transport.type !== MCP_TRANSPORT.http) {
+  if (config.transport.type !== MCP_TRANSPORT.http)
     throw new Error("Only HTTP MCP servers have OAuth credential targets")
-  }
-  if (config.presetId === null) {
+  if (config.presetId === null)
     return {
       credentialKey: `server:${config.name}`,
       binding: `server:${config.name}:${config.transport.url}`
     }
-  }
   const auth = MCP_PRESETS[config.presetId].auth
-  if (resolveMcpPresetServer(config) === undefined || auth.type !== MCP_PRESET_AUTH.oauth) {
+  if (resolveMcpPresetServer(config) === undefined || auth.type !== MCP_PRESET_AUTH.oauth)
     throw new Error("Stored MCP preset identity does not match its trusted definition")
-  }
-  return {
-    credentialKey: auth.credentialKey,
-    binding: `preset:${config.presetId}`
-  }
+  return { credentialKey: auth.credentialKey, binding: `preset:${config.presetId}` }
 }
-
-export const mcpTransportSecretTarget = (config: McpStoredServer): McpTransportSecretTarget => ({
-  secretKey: `transport:${config.name}`,
-  binding: `server:${config.name}`
-})
 
 export const mcpStaticOAuth = (config: McpStoredServer): McpStaticOAuthMetadata | undefined => {
   if (config.presetId === null || resolveMcpPresetServer(config) === undefined) return undefined
@@ -259,9 +307,14 @@ export const makeMcpTransport = async (
       })
     )
   }
+  const baseFetch = createSameOriginFetch()
   if (usesPresetToken(config)) {
     return new StreamableHTTPClientTransport(new URL(value.url), {
-      fetch: options.wrapFetch(withRequestHeaders(createSameOriginFetch(), options.presetHeaders))
+      fetch: options.wrapFetch(async (input, init) => {
+        const merged = new Headers(init?.headers)
+        for (const [k, v] of Object.entries(await options.presetHeaders())) merged.set(k, v)
+        return baseFetch(input, { ...init, headers: merged })
+      })
     })
   }
   const staticOAuth = mcpStaticOAuth(config)
@@ -277,11 +330,11 @@ export const makeMcpTransport = async (
         })
       : undefined
   return new StreamableHTTPClientTransport(new URL(value.url), {
-    fetch: options.wrapFetch(createSameOriginFetch()),
+    fetch: options.wrapFetch(baseFetch),
     ...(oauth === undefined ? {} : { authProvider: oauth }),
-    ...(value.auth !== MCP_AUTH.headers
-      ? {}
-      : { requestInit: { headers: options.transportSecrets } })
+    ...(value.auth === MCP_AUTH.headers
+      ? { requestInit: { headers: options.transportSecrets } }
+      : {})
   })
 }
 
@@ -290,14 +343,33 @@ export class McpStdioTransport implements Transport {
   onerror?: NonNullable<Transport["onerror"]>
   onmessage?: NonNullable<Transport["onmessage"]>
 
-  private child: ChildProcess | undefined
-  private readBuffer = Buffer.alloc(0)
+  private readonly inner: StdioClientTransport
+  private stderrText = ""
   private closePromise: Promise<void> | undefined
-  private closeNotified = false
-  private readonly stderr = new StderrTail()
   private ended = false
 
-  constructor(private readonly launch: McpStdioLaunch) {}
+  constructor(private readonly launch: McpStdioLaunch) {
+    this.inner = new StdioClientTransport({
+      command: launch.executable,
+      args: [...launch.args],
+      cwd: launch.cwd,
+      env: { ...launch.environment },
+      stderr: "pipe",
+      maxBufferSize: MAX_TRANSPORT_BYTES
+    })
+    this.inner.stderr?.on("data", (chunk: Buffer | string) => {
+      const text = typeof chunk === "string" ? chunk : chunk.toString("utf8")
+      const next = this.stderrText + text.replace(STRIP_CHARS, "")
+      if (next.length <= MAX_TAIL_CHARS) {
+        this.stderrText = next
+        return
+      }
+      const cut = next.slice(next.length - MAX_TAIL_CHARS)
+      const lineStart = cut.indexOf("\n")
+      this.stderrText = lineStart === -1 ? "" : cut.slice(lineStart + 1)
+    })
+    this.inner.stderr?.on("error", () => undefined)
+  }
 
   get executable(): string {
     return this.launch.executable
@@ -308,7 +380,12 @@ export class McpStdioTransport implements Transport {
   }
 
   stderrTail(): string | undefined {
-    return this.stderr.read(this.launch.secretValues)
+    const text = this.stderrText
+      .split("\n")
+      .map((line) => cutText(line.replace(/\r$/, "").trimEnd(), 1_000))
+      .join("\n")
+      .trim()
+    return text.length === 0 ? undefined : redactSecrets(text, this.launch.secretValues)
   }
 
   diagnostics(cause: unknown): string | undefined {
@@ -321,46 +398,14 @@ export class McpStdioTransport implements Transport {
   }
 
   async start(): Promise<void> {
-    if (this.child !== undefined) throw new Error("MCP stdio transport is already started")
-    const child = spawn(this.launch.executable, [...this.launch.args], {
-      env: this.launch.environment,
-      cwd: this.launch.cwd,
-      stdio: ["pipe", "pipe", "pipe"],
-      shell: false,
-      windowsHide: true,
-      detached: canDetach
-    })
-    this.child = child
-    const stdout = child.stdout
-    if (stdout === null || child.stdin === null) {
-      await this.close()
-      throw new Error("MCP stdio transport did not receive pipes")
-    }
-    stdout.on("data", (chunk: Buffer) => this.receive(chunk))
-    child.stderr?.setEncoding("utf8")
-    child.stderr?.on("data", (chunk: string) => this.stderr.push(chunk))
-    child.stderr?.on("error", () => undefined)
-    stdout.on("error", (cause) => this.onerror?.(cause))
-    child.stdin.on("error", (cause) => this.onerror?.(cause))
-    child.on("close", () => {
+    this.inner.onmessage = (message) => this.onmessage?.(message)
+    this.inner.onerror = (cause) => this.onerror?.(cause)
+    this.inner.onclose = () => {
       this.ended = true
-      if (this.child === child) this.child = undefined
-      void this.beginTermination(child)
-    })
+      this.onclose?.()
+    }
     try {
-      await new Promise<void>((resolve, reject) => {
-        const onError = (cause: Error) => {
-          child.off("spawn", onSpawn)
-          reject(cause)
-        }
-        const onSpawn = () => {
-          child.off("error", onError)
-          child.on("error", (cause) => this.onerror?.(cause))
-          resolve()
-        }
-        child.once("error", onError)
-        child.once("spawn", onSpawn)
-      })
+      await this.inner.start()
     } catch (cause) {
       this.ended = true
       await this.close()
@@ -369,69 +414,11 @@ export class McpStdioTransport implements Transport {
   }
 
   async close(): Promise<void> {
-    if (this.closePromise !== undefined) return this.closePromise
-    const child = this.child
-    this.child = undefined
-    if (child === undefined) return
-    await this.beginTermination(child)
+    this.closePromise ??= this.inner.close()
+    await this.closePromise
   }
 
-  async send(message: JSONRPCMessage, _options?: TransportSendOptions): Promise<void> {
-    const child = this.child
-    const stdin = child?.stdin
-    if (child === undefined || stdin === undefined || stdin === null)
-      throw new Error("MCP stdio transport is not connected")
-    const failure = await new Promise<Error | undefined>((resolve) => {
-      stdin.write(serializeMessage(message), (cause) => resolve(cause ?? undefined))
-    })
-    if (failure === undefined) return
-    if (!this.ended) await waitForClose(child, PROCESS_EXIT_GRACE_MS)
-    throw failure
-  }
-
-  private receive(chunk: Buffer): void {
-    this.readBuffer = Buffer.concat([this.readBuffer, chunk])
-    if (this.readBuffer.length > MAX_STDIO_MESSAGE_BYTES) {
-      this.onerror?.(new Error("MCP stdio message exceeded the size limit"))
-      void this.close()
-      return
-    }
-    let newline = this.readBuffer.indexOf(10)
-    while (newline >= 0) {
-      const line = this.readBuffer.subarray(0, newline).toString("utf8").replace(/\r$/, "")
-      this.readBuffer = this.readBuffer.subarray(newline + 1)
-      if (line.length > 0) {
-        try {
-          this.onmessage?.(deserializeMessage(line))
-        } catch (cause) {
-          this.onerror?.(toError(cause))
-        }
-      }
-      newline = this.readBuffer.indexOf(10)
-    }
-  }
-
-  private async terminate(child: ChildProcess): Promise<void> {
-    try {
-      child.stdin?.end()
-    } catch {}
-    await waitForExit(child, PROCESS_EXIT_GRACE_MS)
-    signalProcessGroup(child.pid, "SIGTERM", (signal) => child.kill(signal))
-    await waitForExit(child, PROCESS_EXIT_GRACE_MS)
-    signalProcessGroup(child.pid, "SIGKILL", (signal) => child.kill(signal))
-    await waitForExit(child, PROCESS_EXIT_GRACE_MS)
-    this.readBuffer = Buffer.alloc(0)
-  }
-
-  private beginTermination(child: ChildProcess): Promise<void> {
-    if (this.closePromise !== undefined) return this.closePromise
-    this.closePromise = this.terminate(child).finally(() => this.notifyClose())
-    return this.closePromise
-  }
-
-  private notifyClose(): void {
-    if (this.closeNotified) return
-    this.closeNotified = true
-    this.onclose?.()
+  send(message: JSONRPCMessage, _options?: TransportSendOptions): Promise<void> {
+    return this.inner.send(message)
   }
 }

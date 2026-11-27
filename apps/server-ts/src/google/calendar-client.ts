@@ -2,55 +2,49 @@ import { Schema } from "effect"
 import type { EffectTarget } from "../execution/tool-effect.js"
 
 const CALENDAR_API = "https://www.googleapis.com/calendar/v3"
-
 export const PRIMARY_CALENDAR = "primary"
 
 const eventsEndpoint = (calendarId: string): string =>
   `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events`
 
-export const calendarListUrl = (pageToken?: string): URL => {
-  const url = new URL(`${CALENDAR_API}/users/me/calendarList`)
-  url.searchParams.set("maxResults", "250")
-  if (pageToken !== undefined) url.searchParams.set("pageToken", pageToken)
+const withParams = (base: string, params: Record<string, string | undefined>): URL => {
+  const url = new URL(base)
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) url.searchParams.set(key, value)
+  }
   return url
 }
+
+export const calendarListUrl = (pageToken?: string): URL =>
+  withParams(`${CALENDAR_API}/users/me/calendarList`, { maxResults: "250", pageToken })
 
 export const calendarListEntryUrl = (calendarId: string): URL =>
   new URL(`${CALENDAR_API}/users/me/calendarList/${encodeURIComponent(calendarId)}`)
 
 export const calendarFreeBusyUrl = (): URL => new URL(`${CALENDAR_API}/freeBusy`)
 
+const opt = Schema.optionalKey
+const optS = opt(Schema.String)
+const optB = opt(Schema.Boolean)
+
 export const CalendarListEntrySchema = Schema.Struct({
   id: Schema.NonEmptyString,
-  summary: Schema.optionalKey(Schema.String),
-  summaryOverride: Schema.optionalKey(Schema.String),
-  accessRole: Schema.optionalKey(Schema.String),
-  primary: Schema.optionalKey(Schema.Boolean),
-  timeZone: Schema.optionalKey(Schema.String),
-  selected: Schema.optionalKey(Schema.Boolean),
-  deleted: Schema.optionalKey(Schema.Boolean)
+  summary: optS,
+  summaryOverride: optS,
+  accessRole: optS,
+  primary: optB,
+  timeZone: optS,
+  selected: optB,
+  deleted: optB
 })
 export type CalendarListEntry = (typeof CalendarListEntrySchema)["Type"]
 
 export const CalendarListSchema = Schema.Struct({
-  items: Schema.optionalKey(Schema.Array(CalendarListEntrySchema)),
-  nextPageToken: Schema.optionalKey(Schema.String)
+  items: opt(Schema.Array(CalendarListEntrySchema)),
+  nextPageToken: optS
 })
 
-const CALENDAR_ACCESS_ROLE = {
-  freeBusyReader: "freeBusyReader",
-  reader: "reader",
-  writer: "writer",
-  owner: "owner"
-} as const
-
-type CalendarAccessRole = (typeof CALENDAR_ACCESS_ROLE)[keyof typeof CALENDAR_ACCESS_ROLE]
-
-const WRITE_ROLES: ReadonlySet<string | undefined> = new Set<CalendarAccessRole>([
-  CALENDAR_ACCESS_ROLE.owner,
-  CALENDAR_ACCESS_ROLE.writer
-])
-
+const WRITE_ROLES: ReadonlySet<string | undefined> = new Set(["owner", "writer"])
 export const canWriteCalendar = (accessRole: string | undefined): boolean =>
   WRITE_ROLES.has(accessRole)
 
@@ -58,7 +52,7 @@ export const isWatchedCalendar = (entry: CalendarListEntry): boolean =>
   entry.primary !== true &&
   entry.deleted !== true &&
   entry.selected === true &&
-  (canWriteCalendar(entry.accessRole) || entry.accessRole === CALENDAR_ACCESS_ROLE.reader)
+  (canWriteCalendar(entry.accessRole) || entry.accessRole === "reader")
 
 export interface CalendarEventListQuery {
   readonly timeMin: string
@@ -69,17 +63,16 @@ export interface CalendarEventListQuery {
   readonly pageToken?: string
 }
 
-export const calendarEventListUrl = (query: CalendarEventListQuery): URL => {
-  const url = new URL(eventsEndpoint(query.calendarId ?? PRIMARY_CALENDAR))
-  url.searchParams.set("singleEvents", "true")
-  url.searchParams.set("orderBy", "startTime")
-  url.searchParams.set("timeMin", query.timeMin)
-  if (query.timeMax !== undefined) url.searchParams.set("timeMax", query.timeMax)
-  url.searchParams.set("maxResults", String(query.maxResults))
-  if (query.query !== undefined && query.query !== "") url.searchParams.set("q", query.query)
-  if (query.pageToken !== undefined) url.searchParams.set("pageToken", query.pageToken)
-  return url
-}
+export const calendarEventListUrl = (query: CalendarEventListQuery): URL =>
+  withParams(eventsEndpoint(query.calendarId ?? PRIMARY_CALENDAR), {
+    singleEvents: "true",
+    orderBy: "startTime",
+    timeMin: query.timeMin,
+    timeMax: query.timeMax,
+    maxResults: String(query.maxResults),
+    q: query.query === "" ? undefined : query.query,
+    pageToken: query.pageToken
+  })
 
 export const calendarEventsUrl = (calendarId: string = PRIMARY_CALENDAR): URL =>
   new URL(eventsEndpoint(calendarId))
@@ -92,41 +85,27 @@ export const calendarEventTarget = (eventId: string): EffectTarget => ({
   objectId: eventId
 })
 
-const CalendarEventStartSchema = Schema.Struct({
-  date: Schema.optionalKey(Schema.String),
-  dateTime: Schema.optionalKey(Schema.String),
-  timeZone: Schema.optionalKey(Schema.String)
-})
-
+const CalendarEventStartSchema = Schema.Struct({ date: optS, dateTime: optS, timeZone: optS })
 export const CalendarAttachmentSchema = Schema.Struct({
-  fileId: Schema.optionalKey(Schema.String),
+  fileId: optS,
   fileUrl: Schema.NonEmptyString,
-  title: Schema.optionalKey(Schema.String),
-  mimeType: Schema.optionalKey(Schema.String),
-  iconLink: Schema.optionalKey(Schema.String)
+  title: optS,
+  mimeType: optS,
+  iconLink: optS
 })
-
-const CalendarAttendeeSchema = Schema.Struct({
-  email: Schema.optionalKey(Schema.String),
-  responseStatus: Schema.optionalKey(Schema.String),
-  self: Schema.optionalKey(Schema.Boolean)
-})
-
-const CalendarOrganizerSchema = Schema.Struct({
-  email: Schema.optionalKey(Schema.String),
-  self: Schema.optionalKey(Schema.Boolean)
-})
-
-const CalendarEventSchema = Schema.Struct({
+const CalendarEventCommonFields = {
   id: Schema.NonEmptyString,
-  attachments: Schema.optionalKey(Schema.Array(CalendarAttachmentSchema)),
-  summary: Schema.optionalKey(Schema.String),
-  location: Schema.optionalKey(Schema.String),
-  start: CalendarEventStartSchema,
-  end: Schema.optionalKey(CalendarEventStartSchema),
-  organizer: Schema.optionalKey(CalendarOrganizerSchema),
-  attendees: Schema.optionalKey(Schema.Array(CalendarAttendeeSchema)),
-  status: Schema.optionalKey(Schema.String)
+  attachments: opt(Schema.Array(CalendarAttachmentSchema)),
+  summary: optS,
+  location: optS,
+  end: opt(CalendarEventStartSchema),
+  organizer: opt(Schema.Struct({ email: optS, self: optB })),
+  attendees: opt(Schema.Array(Schema.Struct({ email: optS, responseStatus: optS, self: optB }))),
+  status: optS
+}
+const CalendarEventSchema = Schema.Struct({
+  ...CalendarEventCommonFields,
+  start: CalendarEventStartSchema
 })
 export type CalendarListedEvent = (typeof CalendarEventSchema)["Type"]
 
@@ -135,14 +114,13 @@ export const CALENDAR_EVENT_STATUS = {
   tentative: "tentative",
   cancelled: "cancelled"
 } as const
-
 export const isCancelledStatus = (
   status: string | undefined
 ): status is typeof CALENDAR_EVENT_STATUS.cancelled => status === CALENDAR_EVENT_STATUS.cancelled
 
 export const CalendarEventListSchema = Schema.Struct({
-  items: Schema.optionalKey(Schema.Array(CalendarEventSchema)),
-  nextPageToken: Schema.optionalKey(Schema.String)
+  items: opt(Schema.Array(CalendarEventSchema)),
+  nextPageToken: optS
 })
 
 export const calendarSyncUrl = (
@@ -150,33 +128,24 @@ export const calendarSyncUrl = (
     readonly pageToken: string | undefined
     readonly calendarId?: string
   }
-): URL => {
-  const url = new URL(eventsEndpoint(query.calendarId ?? PRIMARY_CALENDAR))
-  if ("syncToken" in query) url.searchParams.set("syncToken", query.syncToken)
-  else url.searchParams.set("timeMin", query.timeMin)
-  url.searchParams.set("maxResults", "250")
-  if (query.pageToken !== undefined) url.searchParams.set("pageToken", query.pageToken)
-  return url
-}
+): URL =>
+  withParams(eventsEndpoint(query.calendarId ?? PRIMARY_CALENDAR), {
+    ...("syncToken" in query ? { syncToken: query.syncToken } : { timeMin: query.timeMin }),
+    maxResults: "250",
+    pageToken: query.pageToken
+  })
 
 const CalendarSyncEventSchema = Schema.Struct({
-  id: Schema.NonEmptyString,
-  attachments: Schema.optionalKey(Schema.Array(CalendarAttachmentSchema)),
-  status: Schema.optionalKey(Schema.String),
-  summary: Schema.optionalKey(Schema.String),
-  location: Schema.optionalKey(Schema.String),
-  start: Schema.optionalKey(CalendarEventStartSchema),
-  end: Schema.optionalKey(CalendarEventStartSchema),
-  organizer: Schema.optionalKey(CalendarOrganizerSchema),
-  attendees: Schema.optionalKey(Schema.Array(CalendarAttendeeSchema)),
-  recurrence: Schema.optionalKey(Schema.Array(Schema.String)),
-  created: Schema.optionalKey(Schema.String),
-  updated: Schema.optionalKey(Schema.String)
+  ...CalendarEventCommonFields,
+  start: opt(CalendarEventStartSchema),
+  recurrence: opt(Schema.Array(Schema.String)),
+  created: optS,
+  updated: optS
 })
 export type CalendarSyncEvent = (typeof CalendarSyncEventSchema)["Type"]
 
 export const CalendarSyncPageSchema = Schema.Struct({
-  items: Schema.optionalKey(Schema.Array(CalendarSyncEventSchema)),
-  nextPageToken: Schema.optionalKey(Schema.String),
-  nextSyncToken: Schema.optionalKey(Schema.String)
+  items: opt(Schema.Array(CalendarSyncEventSchema)),
+  nextPageToken: optS,
+  nextSyncToken: optS
 })

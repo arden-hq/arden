@@ -13,7 +13,7 @@ import { expect, it } from "vitest"
 
 import type { ChatRunnerToolRequest } from "../src/chat/runner-contract.js"
 import { TOOL_DISPLAY_TITLE } from "../src/execution/tool-call-presentation.js"
-import { localizeOutputs } from "../src/tools/localize-outputs.js"
+import { localizeOutputs } from "../src/tools/registry.js"
 import { withMiddleware } from "../src/execution/toolset-middleware.js"
 import { makeCodeModeHost } from "../src/tools/code-mode-host.js"
 import { defineServerTool } from "../src/tools/define.js"

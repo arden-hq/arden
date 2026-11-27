@@ -3,13 +3,12 @@ import { sha256Hex } from "@arden-hq/std/hash"
 import { Effect } from "effect"
 
 import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "./authority.js"
-import { createPage, updatePage } from "./commit.js"
-import { type WikiWrite } from "./commit-write-types.js"
-import { mapRevisionError, type WikiError, wikiError } from "./errors.js"
 import { isImportedPath } from "./collections.js"
+import { createPage, updatePage, type WikiWrite } from "./commit-write-types.js"
+import { mapRev, wikiError, type WikiError } from "./errors.js"
+import type { WikiChanges } from "./page-change.js"
 import { formatRedirectPage, namesTakenAt, normal, reviseWikiPage } from "./page.js"
 import { activeRunPages } from "./snapshot.js"
-import type { WikiChanges } from "./page-change.js"
 
 interface ContentStepPage {
   readonly path: string
@@ -17,17 +16,14 @@ interface ContentStepPage {
   readonly aliases: ReadonlyArray<string>
   readonly body: string
 }
-
 export interface ContentStepRedirect {
   readonly path: string
   readonly to: number
 }
-
-export interface ContentStepRewrite {
+interface ContentStepRewrite {
   readonly pages: ReadonlyArray<ContentStepPage>
   readonly redirects: ReadonlyArray<ContentStepRedirect>
 }
-
 export interface WikiContentStep<E> {
   readonly name: string
   readonly reason: string
@@ -41,7 +37,6 @@ export const CONTENT_STEP_RESULT = {
   alreadyApplied: "already_applied",
   applied: "applied"
 } as const
-
 type WikiContentStepResult =
   | { readonly kind: typeof CONTENT_STEP_RESULT.alreadyApplied }
   | {
@@ -56,12 +51,7 @@ export interface WikiContentStepMethods {
 }
 
 const ORIGIN_PREFIX = "memory.content-step."
-
 export const isContentStepOrigin = (origin: string): boolean => origin.startsWith(ORIGIN_PREFIX)
-
-const receiptKey = (name: string): string => `memory-content-step:${name}`
-
-const redirectId = (path: string): string => `wiki-redirect:path:${sha256Hex(normal(path))}`
 
 export const makeWikiContentStepMethods = (
   repository: ManagedFileRepositoryShape,
@@ -70,11 +60,9 @@ export const makeWikiContentStepMethods = (
   applyContentStep: Effect.fn("Wiki.applyContentStep")(function* <E>(
     step: WikiContentStep<E>
   ): Effect.fn.Return<WikiContentStepResult, WikiError | E> {
-    const key = receiptKey(step.name)
-    const receipt = yield* repository
-      .idempotencyReceipt(key)
-      .pipe(Effect.mapError(mapRevisionError("read")))
-    if (receipt !== null) return { kind: CONTENT_STEP_RESULT.alreadyApplied }
+    const key = `memory-content-step:${step.name}`
+    if ((yield* mapRev(repository.idempotencyReceipt(key), "read")) !== null)
+      return { kind: "already_applied" }
     const { value: applied } = yield* changes.change(
       {
         operation: "update",
@@ -87,7 +75,6 @@ export const makeWikiContentStepMethods = (
         const pages = activeRunPages(snapshot.pages).filter(
           ({ resource }) => !isImportedPath(resource.path)
         )
-        const taken = namesTakenAt(snapshot.wholeSet.map((record) => record.resource.path))
         const rewritten = yield* step.rewrite(
           pages.map(({ page, resource }) => ({
             path: resource.path,
@@ -95,10 +82,10 @@ export const makeWikiContentStepMethods = (
             aliases: page.aliases,
             body: page.body
           })),
-          taken
+          namesTakenAt(snapshot.wholeSet.map((r) => r.resource.path))
         )
         const changed: Array<string> = []
-        const operations: Array<WikiWrite> = []
+        const writes: Array<WikiWrite> = []
         for (const [index, record] of pages.entries()) {
           const next = rewritten.pages[index]
           if (next === undefined) continue
@@ -112,15 +99,14 @@ export const makeWikiContentStepMethods = (
           )
           if (content === record.page.content) continue
           changed.push(record.resource.path)
-          operations.push(updatePage(record.resource, content))
+          writes.push(updatePage(record.resource, content))
         }
-        const redirects = rewritten.redirects.flatMap(({ path, to }) => {
-          const target = pages[to]
-          return target === undefined ? [] : [{ path, target }]
-        })
+        const redirects = rewritten.redirects.flatMap(({ path, to }) =>
+          pages[to] === undefined ? [] : [{ path, target: pages[to] }]
+        )
         for (const { path, target } of redirects) {
-          const pageId = redirectId(path)
-          operations.push(
+          const pageId = `wiki-redirect:path:${sha256Hex(normal(path))}`
+          writes.push(
             createPage(
               pageId,
               path,
@@ -133,19 +119,13 @@ export const makeWikiContentStepMethods = (
           )
         }
         return {
-          writes: operations,
-          value: {
-            head: snapshot.head,
-            changed: [...changed, ...redirects.map(({ path }) => path)]
-          }
+          writes,
+          value: { head: snapshot.head, changed: [...changed, ...redirects.map((r) => r.path)] }
         }
       })
     )
-    if (applied.head !== null) {
-      yield* repository
-        .finalizeIdempotencyReceipt(key, key)
-        .pipe(Effect.mapError(mapRevisionError("update")))
-    }
-    return { kind: CONTENT_STEP_RESULT.applied, changedPaths: applied.changed }
+    if (applied.head !== null)
+      yield* mapRev(repository.finalizeIdempotencyReceipt(key, key), "update")
+    return { kind: "applied", changedPaths: applied.changed }
   })
 })

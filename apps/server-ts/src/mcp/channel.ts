@@ -1,5 +1,8 @@
+import type { JsonValue } from "@arden-hq/protocol"
 import { parseJsonBody, parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
+import { MCP_TRANSPORT, type McpTransportKind } from "@arden-hq/protocol/mcp"
 import { after } from "@arden-hq/std/timer"
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import type {
   FetchLike,
   Transport,
@@ -13,9 +16,6 @@ import {
   type JSONRPCMessage,
   type MessageExtraInfo
 } from "@modelcontextprotocol/sdk/types.js"
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
-import type { JsonValue } from "@arden-hq/protocol"
-import { MCP_TRANSPORT, type McpTransportKind } from "@arden-hq/protocol/mcp"
 import { Predicate } from "effect"
 
 import {
@@ -28,21 +28,23 @@ import {
   type McpEventError,
   type McpStreamSignal
 } from "./events/wire.js"
-import { ownRequestId, RESPONSE_OWNER, responseOwner } from "./own-request-id.js"
+
+const OWN_ID_PREFIX = "arden-mcp-"
+const RESPONSE_OWNER = { channel: "channel", client: "client" } as const
+type ResponseOwner =
+  | { readonly kind: typeof RESPONSE_OWNER.channel; readonly id: string }
+  | { readonly kind: typeof RESPONSE_OWNER.client }
+const ownRequestId = (sequence: number): string => `${OWN_ID_PREFIX}${sequence}`
+const responseOwner = (value: unknown): ResponseOwner =>
+  typeof value === "string" && value.startsWith(OWN_ID_PREFIX)
+    ? { kind: RESPONSE_OWNER.channel, id: value }
+    : { kind: RESPONSE_OWNER.client }
 
 const DISCOVER_TIMEOUT_MS = 5_000
-
 const INTERNAL_ERROR = -32_603
 const METHOD_NOT_FOUND = -32_601
 const INVALID_REQUEST = -32_600
-
-const OLDER_SERVER_CODES: ReadonlySet<number> = new Set([
-  METHOD_NOT_FOUND,
-  INVALID_REQUEST,
-  -32_602,
-  -32_000
-])
-
+const OLDER_SERVER_CODES = new Set([METHOD_NOT_FOUND, INVALID_REQUEST, -32_602, -32_000])
 // modelcontextprotocol/modelcontextprotocol#2243 modelcontextprotocol/modelcontextprotocol#3415
 const NAMED_METHODS = new Set([
   "tools/call",
@@ -52,6 +54,7 @@ const NAMED_METHODS = new Set([
   "events/subscribe",
   "events/unsubscribe"
 ])
+const textEncoder = new TextEncoder()
 
 export class McpEventRequestError extends Error {
   constructor(
@@ -64,28 +67,13 @@ export class McpEventRequestError extends Error {
   }
 }
 
-const MCP_LIFECYCLE = { session: "session", stateless: "stateless" } as const
-
-type Lifecycle = (typeof MCP_LIFECYCLE)[keyof typeof MCP_LIFECYCLE]
-
-const MCP_METHOD = {
-  initialize: "initialize",
-  cancelled: "notifications/cancelled"
-} as const
-
-type McpMethod = (typeof MCP_METHOD)[keyof typeof MCP_METHOD]
-
-const isMethod = (message: { readonly method: string }, method: McpMethod): boolean =>
-  message.method === method
+const reqErr = (message: string, code?: number, cause?: unknown): McpEventRequestError =>
+  new McpEventRequestError(message, code, cause === undefined ? undefined : { cause })
 
 export const MCP_EVENT_STREAM_END = { ended: "ended", refused: "refused" } as const
-
-interface PendingRequest {
-  readonly resolve: (result: unknown) => void
-  readonly reject: (error: McpEventRequestError) => void
-}
-
-const textEncoder = new TextEncoder()
+export type McpEventStreamEnd =
+  | { readonly kind: typeof MCP_EVENT_STREAM_END.ended }
+  | { readonly kind: typeof MCP_EVENT_STREAM_END.refused; readonly error: McpEventError }
 
 export interface McpChannelTransport {
   onclose?: (() => void) | undefined
@@ -95,23 +83,16 @@ export interface McpChannelTransport {
   send(message: JSONRPCMessage, options?: TransportSendOptions): Promise<void>
   close(): Promise<void>
 }
-
-export type McpEventStreamEnd =
-  | { readonly kind: typeof MCP_EVENT_STREAM_END.ended }
-  | { readonly kind: typeof MCP_EVENT_STREAM_END.refused; readonly error: McpEventError }
-
 export interface McpEventStreamRequest {
   readonly name: string
   readonly arguments: Readonly<Record<string, JsonValue>>
   readonly cursor: string | undefined
   readonly maxAgeMs: number
 }
-
 export interface McpEventStreamHandlers {
   readonly onSignal: (signal: McpStreamSignal) => void
   readonly onEnd: (end: McpEventStreamEnd) => void
 }
-
 export interface McpEventStream {
   readonly cancel: () => void
 }
@@ -121,16 +102,21 @@ export class McpChannel {
   onerror?: NonNullable<Transport["onerror"]>
   onmessage?: NonNullable<Transport["onmessage"]>
 
-  private lifecycle: Lifecycle = MCP_LIFECYCLE.session
+  private stateless = false
   private eventsOffered = false
   private closed = false
   private nextId = 1
   private readonly streams = new Map<string, McpEventStreamHandlers>()
-  private readonly requests = new Map<string, PendingRequest>()
+  private readonly requests = new Map<
+    string,
+    {
+      readonly resolve: (result: unknown) => void
+      readonly reject: (error: McpEventRequestError) => void
+    }
+  >()
   private readonly fetches = new Map<string, AbortController>()
   private readonly unfetched = new Set<string>()
   private readonly cancelledBeforeFetch = new Set<string>()
-
   private attached: McpChannelTransport | undefined
 
   constructor(private readonly delivery: McpTransportKind) {}
@@ -139,7 +125,9 @@ export class McpChannel {
     inner.onmessage = (message, extra) => this.receive(message, extra)
     inner.onclose = () => {
       this.closed = true
-      this.endAll()
+      for (const id of [...this.streams.keys()]) this.finish(id, { kind: "ended" })
+      for (const f of this.fetches.values()) f.abort()
+      for (const req of [...this.requests.values()]) req.reject(reqErr("MCP connection closed"))
       this.onclose?.()
     }
     inner.onerror = (error) => this.onerror?.(error)
@@ -154,66 +142,6 @@ export class McpChannel {
 
   get offersEvents(): boolean {
     return this.eventsOffered
-  }
-
-  request(
-    method: string,
-    params: Readonly<Record<string, unknown>>,
-    options: { readonly timeoutMs: number; readonly signal?: AbortSignal }
-  ): Promise<unknown> {
-    if (!this.eventsOffered) {
-      return Promise.reject(new McpEventRequestError("MCP server offers no events", undefined))
-    }
-    return this.sendOwn(method, params, options.timeoutMs, options.signal)
-  }
-
-  private sendOwn(
-    method: string,
-    params: Readonly<Record<string, unknown>>,
-    timeoutMs: number,
-    signal: AbortSignal | undefined
-  ): Promise<unknown> {
-    if (this.closed) {
-      return Promise.reject(new McpEventRequestError(`MCP ${method} failed: closed`, undefined))
-    }
-    const id = ownRequestId(this.nextId++)
-    return new Promise<unknown>((resolve, reject) => {
-      const settle = () => {
-        timer.cancel()
-        signal?.removeEventListener("abort", aborted)
-        this.requests.delete(id)
-      }
-      const fail = (error: McpEventRequestError) => {
-        settle()
-        reject(error)
-      }
-      const aborted = () => fail(new McpEventRequestError(`MCP ${method} was cancelled`, undefined))
-      const timer = after(timeoutMs, () =>
-        fail(new McpEventRequestError(`MCP ${method} timed out`, undefined))
-      )
-      if (signal?.aborted === true) {
-        aborted()
-        return
-      }
-      signal?.addEventListener("abort", aborted, { once: true })
-      this.requests.set(id, {
-        resolve: (result) => {
-          settle()
-          resolve(result)
-        },
-        reject: fail
-      })
-      this.inner
-        .send({
-          jsonrpc: "2.0",
-          id,
-          method,
-          params: statelessParams(params)
-        })
-        .catch((cause: unknown) =>
-          fail(new McpEventRequestError(`MCP ${method} failed`, undefined, { cause }))
-        )
-    })
   }
 
   get sessionId(): string | undefined {
@@ -231,32 +159,79 @@ export class McpChannel {
   }
 
   setProtocolVersion(version: string): void {
-    const inner = this.inner
-    if (inner instanceof StreamableHTTPClientTransport) inner.setProtocolVersion(version)
+    if (this.inner instanceof StreamableHTTPClientTransport) this.inner.setProtocolVersion(version)
+  }
+
+  request(
+    method: string,
+    params: Readonly<Record<string, unknown>>,
+    options: { readonly timeoutMs: number; readonly signal?: AbortSignal }
+  ): Promise<unknown> {
+    if (!this.eventsOffered) return Promise.reject(reqErr("MCP server offers no events"))
+    return this.sendOwn(method, params, options.timeoutMs, options.signal)
+  }
+
+  private sendOwn(
+    method: string,
+    params: Readonly<Record<string, unknown>>,
+    timeoutMs: number,
+    signal: AbortSignal | undefined
+  ): Promise<unknown> {
+    if (this.closed) return Promise.reject(reqErr(`MCP ${method} failed: closed`))
+    const id = ownRequestId(this.nextId++)
+    return new Promise<unknown>((resolve, reject) => {
+      const settle = () => {
+        timer.cancel()
+        signal?.removeEventListener("abort", aborted)
+        this.requests.delete(id)
+      }
+      const fail = (error: McpEventRequestError) => {
+        settle()
+        reject(error)
+      }
+      const aborted = () => fail(reqErr(`MCP ${method} was cancelled`))
+      const timer = after(timeoutMs, () => fail(reqErr(`MCP ${method} timed out`)))
+      if (signal?.aborted === true) {
+        aborted()
+        return
+      }
+      signal?.addEventListener("abort", aborted, { once: true })
+      this.requests.set(id, {
+        resolve: (result) => {
+          settle()
+          resolve(result)
+        },
+        reject: fail
+      })
+      this.inner
+        .send({ jsonrpc: "2.0", id, method, params: statelessParams(params) })
+        .catch((cause: unknown) => fail(reqErr(`MCP ${method} failed`, undefined, cause)))
+    })
   }
 
   send(message: JSONRPCMessage, options?: TransportSendOptions): Promise<void> {
     if (
       this.delivery === MCP_TRANSPORT.http &&
       isJSONRPCRequest(message) &&
-      isMethod(message, MCP_METHOD.initialize)
-    ) {
+      message.method === "initialize"
+    )
       return this.initialize(message, options)
-    }
-    if (this.lifecycle === MCP_LIFECYCLE.session) return this.inner.send(message, options)
+    if (!this.stateless) return this.inner.send(message, options)
     if (isJSONRPCRequest(message)) {
       const key = String(message.id)
       this.unfetched.add(key)
       return this.inner
         .send({ ...message, params: statelessParams(message.params ?? {}) }, options)
-        .finally(() => this.forgetUnfetched(key))
+        .finally(() => {
+          this.unfetched.delete(key)
+          this.cancelledBeforeFetch.delete(key)
+        })
     }
     if (isJSONRPCNotification(message)) {
-      if (isMethod(message, MCP_METHOD.cancelled)) {
+      if (message.method === "notifications/cancelled") {
         const requestId = message.params?.["requestId"]
-        if (typeof requestId === "string" || typeof requestId === "number") {
+        if (typeof requestId === "string" || typeof requestId === "number")
           this.abortFetch(String(requestId))
-        }
       }
       return Promise.resolve()
     }
@@ -275,7 +250,7 @@ export class McpChannel {
         throw cause.code === undefined && cause.cause !== undefined ? cause.cause : cause
       })
     if (discovered === undefined) return this.inner.send(message, options)
-    this.lifecycle = MCP_LIFECYCLE.stateless
+    this.stateless = true
     this.eventsOffered = discovered.events
     queueMicrotask(() =>
       this.onmessage?.({ jsonrpc: "2.0", id: message.id, result: discovered.initialize })
@@ -284,7 +259,9 @@ export class McpChannel {
 
   openStream(request: McpEventStreamRequest, handlers: McpEventStreamHandlers): McpEventStream {
     const id = ownRequestId(this.nextId++)
-    const cancel = () => this.cancel(id)
+    const cancel = () => {
+      if (this.streams.delete(id)) this.abortFetch(id)
+    }
     if (this.closed) {
       handlers.onEnd({ kind: "ended" })
       return { cancel }
@@ -304,7 +281,10 @@ export class McpChannel {
         })
       })
       .catch(() => this.finish(id, { kind: "ended" }))
-      .finally(() => this.forgetUnfetched(id))
+      .finally(() => {
+        this.unfetched.delete(id)
+        this.cancelledBeforeFetch.delete(id)
+      })
     return { cancel }
   }
 
@@ -330,8 +310,10 @@ export class McpChannel {
           await fetch(url, { ...init, signal, headers: statelessHeaders(init?.headers, request) }),
           request.id
         )
-        const eventStream = response.headers.get("content-type")?.includes("text/event-stream")
-        if (response.body === null || eventStream !== true) {
+        if (
+          response.body === null ||
+          response.headers.get("content-type")?.includes("text/event-stream") !== true
+        ) {
           this.fetches.delete(key)
           return response
         }
@@ -341,9 +323,8 @@ export class McpChannel {
         return new Response(endWith(response.body, result, ended), response)
       } catch (cause) {
         this.fetches.delete(key)
-        if (abort.signal.aborted && init?.signal?.aborted !== true) {
+        if (abort.signal.aborted && init?.signal?.aborted !== true)
           return new Response(null, { status: 202 })
-        }
         throw cause
       }
     }
@@ -355,29 +336,11 @@ export class McpChannel {
     else if (this.unfetched.has(key)) this.cancelledBeforeFetch.add(key)
   }
 
-  private forgetUnfetched(key: string): void {
-    this.unfetched.delete(key)
-    this.cancelledBeforeFetch.delete(key)
-  }
-
-  private cancel(id: string): void {
-    if (this.streams.delete(id)) this.abortFetch(id)
-  }
-
   private finish(id: string, end: McpEventStreamEnd): void {
     const stream = this.streams.get(id)
     if (stream === undefined) return
     this.streams.delete(id)
     stream.onEnd(end)
-  }
-
-  private endAll(): void {
-    const open = [...this.streams.keys()]
-    for (const id of open) this.finish(id, { kind: "ended" })
-    for (const fetch of this.fetches.values()) fetch.abort()
-    for (const request of [...this.requests.values()]) {
-      request.reject(new McpEventRequestError("MCP connection closed", undefined))
-    }
   }
 
   private receive(message: JSONRPCMessage, extra?: MessageExtraInfo): void {
@@ -394,9 +357,7 @@ export class McpChannel {
         const request = this.requests.get(owner.id)
         if (request !== undefined) {
           if (isJSONRPCResultResponse(message)) request.resolve(message.result)
-          else {
-            request.reject(new McpEventRequestError(message.error.message, message.error.code))
-          }
+          else request.reject(reqErr(message.error.message, message.error.code))
           return
         }
         this.finish(
@@ -423,13 +384,15 @@ interface StatelessRequest {
 
 const statelessRequest = (body: RequestInit["body"]): StatelessRequest | undefined => {
   if (typeof body !== "string" || !body.includes(EVENTS_PROTOCOL_VERSION)) return undefined
-  const message = parseJsonTextOrUndefined(body)
-  if (!Predicate.isObject(message)) return undefined
-  const { id, method, params } = message
-  if ((typeof id !== "string" && typeof id !== "number") || typeof method !== "string") {
+  const msg = parseJsonTextOrUndefined(body)
+  if (!Predicate.isObject(msg)) return undefined
+  const { id, method, params } = msg
+  if (
+    (typeof id !== "string" && typeof id !== "number") ||
+    typeof method !== "string" ||
+    !isStatelessParams(params)
+  )
     return undefined
-  }
-  if (!isStatelessParams(params)) return undefined
   const name = Predicate.isObject(params) ? params["name"] : undefined
   return { id, method, name: typeof name === "string" ? name : undefined }
 }
@@ -440,29 +403,23 @@ const statelessHeaders = (headers: RequestInit["headers"], own: StatelessRequest
   merged.set("mcp-protocol-version", EVENTS_PROTOCOL_VERSION)
   merged.set("mcp-method", own.method)
   if (NAMED_METHODS.has(own.method) && own.name !== undefined) {
-    merged.set("mcp-name", headerName(own.name))
+    const safe =
+      /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/.test(own.name) &&
+      !own.name.startsWith("=?base64?")
+    merged.set(
+      "mcp-name",
+      safe ? own.name : `=?base64?${Buffer.from(own.name, "utf8").toString("base64")}?=`
+    )
   }
   return merged
 }
 
-const headerName = (name: string): string =>
-  /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/.test(name) && !name.startsWith("=?base64?")
-    ? name
-    : `=?base64?${Buffer.from(name, "utf8").toString("base64")}?=`
-
-const authorizationChallenge = (response: Response): boolean =>
-  response.status === 401 ||
-  (response.status === 403 &&
-    response.headers.get("www-authenticate")?.includes("insufficient_scope") === true)
-
-const refusalCode = (status: number): number => {
-  if (status === 404 || status === 405) return METHOD_NOT_FOUND
-  if (status === 400) return INVALID_REQUEST
-  return INTERNAL_ERROR
-}
-
 const statelessResponse = async (response: Response, id: string | number): Promise<Response> => {
-  if (response.ok || authorizationChallenge(response)) {
+  const authChallenge =
+    response.status === 401 ||
+    (response.status === 403 &&
+      response.headers.get("www-authenticate")?.includes("insufficient_scope") === true)
+  if (response.ok || authChallenge) {
     if (!response.headers.has("mcp-session-id")) return response
     const headers = new Headers(response.headers)
     headers.delete("mcp-session-id")
@@ -471,13 +428,20 @@ const statelessResponse = async (response: Response, id: string | number): Promi
   const body: unknown = await parseJsonBody(response).catch(() => undefined)
   const error =
     Predicate.isObject(body) && Predicate.isObject(body["error"]) ? body["error"] : undefined
-  const statusCode = refusalCode(response.status)
-  const code = error !== undefined && typeof error["code"] === "number" ? error["code"] : statusCode
-  const message =
-    error !== undefined && typeof error["message"] === "string"
-      ? error["message"]
-      : `HTTP ${response.status}`
-  return Response.json({ jsonrpc: "2.0", id, error: { code, message } })
+  let fallback = INTERNAL_ERROR
+  if (response.status === 404 || response.status === 405) fallback = METHOD_NOT_FOUND
+  else if (response.status === 400) fallback = INVALID_REQUEST
+  return Response.json({
+    jsonrpc: "2.0",
+    id,
+    error: {
+      code: error !== undefined && typeof error["code"] === "number" ? error["code"] : fallback,
+      message:
+        error !== undefined && typeof error["message"] === "string"
+          ? error["message"]
+          : `HTTP ${response.status}`
+    }
+  })
 }
 
 const endWith = (

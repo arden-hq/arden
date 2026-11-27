@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { expect, it } from "vitest"
-import { searchPages } from "../src/tools/wiki-search.js"
+import { searchPages } from "../src/tools/wiki-operations.js"
 import { formatWikiPage, parseWikiPage } from "../src/wiki/page.js"
 import { runPage } from "./kit.js"
 

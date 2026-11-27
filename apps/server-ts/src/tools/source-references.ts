@@ -1,4 +1,3 @@
-import { DateTime, Effect, Schema } from "effect"
 import { accountReadyFor } from "@arden-hq/protocol/google"
 import {
   SOURCE_DATE,
@@ -11,32 +10,84 @@ import {
   type SourceMetadata,
   type SourceMetadataInput
 } from "@arden-hq/protocol/source-titles"
-import { PUBLIC_WEB_URL, publicWebUrl } from "@arden-hq/std/url"
-import type { GoogleToolConnections } from "./google-accounts.js"
-import { googleCall, decodeGoogle } from "./google-request.js"
-import { GMAIL_REF_KIND, gmailRefKind, parseGmailRef } from "./google-gmail-refs.js"
-import { GMAIL_API, message, thread, header, messageDate } from "./google-gmail-mime.js"
-import { emailSource } from "./google-gmail-source.js"
-import { parseFileRef } from "./google-drive-support.js"
-import { AutomationId } from "../persistence/automations/model.js"
+import { clipLine } from "@arden-hq/std/text"
+import { PUBLIC_WEB_URL, publicWebUrl, webSourceTitle } from "@arden-hq/std/url"
+import { DateTime, Effect, Schema } from "effect"
+
 import type { AutomationCatalog } from "../persistence/automations/catalog.js"
+import { AutomationId } from "../persistence/automations/model.js"
 import type { RunQueries } from "../persistence/runs/queries.js"
 import type { SessionQueries } from "../persistence/sessions/queries.js"
+import { currentMillis } from "../runtime/clock.js"
 import { automationResource } from "./automation-records.js"
 import { chatTarget } from "./call-receipt.js"
-import { makeSourceTitles } from "./source-titles.js"
-import { currentMillis } from "../runtime/clock.js"
+import type { GoogleToolConnections } from "./google-accounts.js"
+import { parseFileRef } from "./google-drive-support.js"
+import { GMAIL_API, header, message, messageDate, thread } from "./google-gmail-mime.js"
+import { GMAIL_REF_KIND, emailSource, gmailRefKind, parseGmailRef } from "./google-gmail-refs.js"
+import { decodeGoogle, googleCall } from "./google-request.js"
+import { readHtml } from "./html-content.js"
+import { opt, runEffect } from "./tool-kit.js"
+import { fetchPage } from "./web-fetch.js"
 
 const unlinked: SourceLink = { kind: SOURCE_LINK.unlinked }
 const undated = { kind: SOURCE_DATE.undated } as const
 const linkTo = (href: string | null | undefined): SourceLink =>
   href === null || href === undefined ? unlinked : { kind: SOURCE_LINK.linked, href }
 
+const HTML_MIMES = new Set(["text/html", "application/xhtml+xml"])
+
+const makeSourceTitles = () => {
+  const cache = new Map<string, { title: string | null; expires: number }>()
+  const pending = new Map<string, Promise<string | null>>()
+  const active = new Set<Promise<string | null>>()
+  return async (input: {
+    readonly url: string
+    readonly title: string
+  }): Promise<string | null> => {
+    const page = publicWebUrl(input.url)
+    if (page.kind !== PUBLIC_WEB_URL.ok) return null
+    const own = webSourceTitle(input.title, input.url)
+    if (own !== undefined) return own
+    const key = page.url.href
+    const hit = cache.get(key)
+    if (hit !== undefined && hit.expires > currentMillis()) return hit.title
+    const joined = pending.get(key)
+    if (joined !== undefined) return joined
+    if (pending.size >= 32) return null
+    const run = (async () => {
+      while (active.size >= 4) await Promise.race(active)
+      const fetch = fetchPage(page.url, "html", AbortSignal.timeout(5000))
+        .then((result) => {
+          const mime = result.contentType.split(";", 1)[0]?.trim().toLowerCase() ?? ""
+          if (!HTML_MIMES.has(mime)) return null
+          const title = readHtml(result.content, { format: "html" }).title
+          const named = title === undefined ? undefined : webSourceTitle(title, input.url)
+          return named === undefined ? null : clipLine(named, 256)
+        })
+        .catch(() => null)
+      active.add(fetch)
+      const title = await fetch
+      active.delete(fetch)
+      cache.delete(key)
+      cache.set(key, { title, expires: currentMillis() + (title === null ? 300_000 : 86_400_000) })
+      if (cache.size > 512) {
+        const oldest = cache.keys().next().value
+        if (oldest !== undefined) cache.delete(oldest)
+      }
+      pending.delete(key)
+      return title
+    })()
+    pending.set(key, run)
+    return run
+  }
+}
+
 const DriveMetadata = decodeGoogle(
   Schema.Struct({
     id: Schema.NonEmptyString,
     name: Schema.NonEmptyString,
-    webViewLink: Schema.optionalKey(Schema.String)
+    webViewLink: opt(Schema.String)
   }),
   { service: "google_drive", label: "file" }
 )
@@ -56,7 +107,7 @@ export function makeSourceReferences({
     sources: ReadonlyArray<SourceMetadataInput>
   ) => Promise<ReadonlyArray<SourceMetadata>>
 } {
-  const titles = makeSourceTitles()
+  const readTitle = makeSourceTitles()
   const cache = new Map<string, { at: number; value: SourceMetadata }>()
   const pending = new Map<string, Promise<SourceMetadata>>()
   const active = new Set<Promise<SourceMetadata>>()
@@ -119,13 +170,12 @@ export function makeSourceReferences({
         const accounts = google
           .accounts()
           .filter((account) => accountReadyFor(account, "google_drive"))
-        const account = accounts.find((entry) => {
-          if (ref.accountRef === undefined) return accounts.length === 1
-          return (
-            entry.id === ref.accountRef ||
-            entry.email.toLowerCase() === ref.accountRef.toLowerCase()
-          )
-        })
+        const account = accounts.find((entry) =>
+          ref.accountRef === undefined
+            ? accounts.length === 1
+            : entry.id === ref.accountRef ||
+              entry.email.toLowerCase() === ref.accountRef.toLowerCase()
+        )
         if (account) accountKey = account.id
         else if (web.kind !== PUBLIC_WEB_URL.ok) return unavailable("not_connected")
       } catch {
@@ -144,26 +194,30 @@ export function makeSourceReferences({
       try {
         if (provider === SOURCE_PROVIDER.arden && kind === SOURCE_PLACE_KIND.automation) {
           if (!automations) return unavailable("unsupported")
-          const automation = await Effect.runPromise(automations.get(AutomationId.make(input.ref)))
+          const automation = await runEffect(automations.get(AutomationId.make(input.ref)))
           if (!automation) return unavailable("not_found")
-          const link = linkTo(automationResource(automation).href)
-          return { ...identity, status: "resolved", title: automation.name, date: undated, link }
+          return {
+            ...identity,
+            status: "resolved",
+            title: automation.name,
+            date: undated,
+            link: linkTo(automationResource(automation).href)
+          }
         }
         if (provider === SOURCE_PROVIDER.arden && kind === SOURCE_PLACE_KIND.run) {
           if (!runs || !sessions) return unavailable("unsupported")
-          const run = await Effect.runPromise(runs.get(input.ref))
+          const run = await runEffect(runs.get(input.ref))
           if (!run) return unavailable("not_found")
-          const session = await Effect.runPromise(sessions.loadHistoryHeader(run.sessionId))
+          const session = await runEffect(sessions.loadHistoryHeader(run.sessionId))
           const title = session?.name ?? "Run"
-          const link = linkTo(
-            session === null ? null : chatTarget({ ...session, turnId: run.turnId }, title).href
-          )
           return {
             ...identity,
             status: "resolved",
             title,
             date: { kind: SOURCE_DATE.dated, at: DateTime.formatIso(run.startedAt) },
-            link
+            link: linkTo(
+              session === null ? null : chatTarget({ ...session, turnId: run.turnId }, title).href
+            )
           }
         }
         if (provider === SOURCE_PROVIDER.gmail) {
@@ -205,7 +259,7 @@ export function makeSourceReferences({
         }
         if (drive && accountKey === "") {
           if (web.kind !== PUBLIC_WEB_URL.ok) return unavailable("not_connected")
-          const title = await titles.read({ url: web.url.href, title: place?.title ?? "" })
+          const title = await readTitle({ url: web.url.href, title: place?.title ?? "" })
           if (title === null) return unavailable("not_connected")
           return {
             ...identity,
@@ -239,7 +293,7 @@ export function makeSourceReferences({
           }
         }
         if (web.kind !== PUBLIC_WEB_URL.ok) return unavailable("unsupported")
-        const title = await titles.read({ url: web.url.href, title: place?.title ?? "" })
+        const title = await readTitle({ url: web.url.href, title: place?.title ?? "" })
         return title === null
           ? unavailable("unnamed")
           : {
@@ -274,7 +328,7 @@ export function makeSourceReferences({
   }
   return {
     read: async (sources) =>
-      Effect.runPromise(
+      runEffect(
         Effect.forEach(sources, (source) => Effect.promise(() => readOne(source)), {
           concurrency: 4
         })

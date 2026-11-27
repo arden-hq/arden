@@ -1,10 +1,10 @@
-import { access, rm, writeFile } from "node:fs/promises"
-import { Context, Effect, Layer, Schema } from "effect"
-import { NativeDriver } from "./driver.js"
-import { ComputerControl } from "./control.js"
-import { KeyedSerialQueue } from "../mcp/serial.js"
-import { CuaSetup } from "./setup.js"
 import type { ComputerSetup } from "@arden-hq/protocol/computer"
+import { Context, Effect, Layer, Schema } from "effect"
+import { access, rm, writeFile } from "node:fs/promises"
+import { KeyedSerialQueue } from "../mcp/serial.js"
+import { ComputerControl } from "./control.js"
+import { NativeDriver } from "./driver.js"
+import { CuaSetup } from "./install.js"
 
 const desktopPid = (): number | undefined => {
   const pid = Number(process.env.ARDEN_DESKTOP_PROCESS_PID)
@@ -35,7 +35,7 @@ export class ComputerService extends Context.Service<
                 return setup.app(signal)
               }, desktopPid())
           ),
-          (driver) => Effect.promise(() => driver.close())
+          (d) => Effect.promise(() => d.close())
         )
         const setup: CuaSetup = yield* Effect.acquireRelease(
           Effect.sync(
@@ -45,14 +45,13 @@ export class ComputerService extends Context.Service<
                 maintain: (operation) => driver.maintain(operation)
               })
           ),
-          (setup) => Effect.promise(() => setup.close())
+          (s) => Effect.promise(() => s.close())
         )
         const initialized: Promise<void> = setup.initialize()
         yield* Effect.forkScoped(Effect.promise(() => initialized))
-        const pauseFile = options.pauseFile
         const control = new ComputerControl()
         const paused = yield* Effect.promise(() =>
-          access(pauseFile).then(
+          access(options.pauseFile).then(
             () => true,
             (cause: unknown) => !Schema.is(Schema.Struct({ code: Schema.Literal("ENOENT") }))(cause)
           )
@@ -71,7 +70,7 @@ export class ComputerService extends Context.Service<
             control.pause()
             return queue.run("takeover", async () => {
               try {
-                await writeFile(pauseFile, "paused\n", { mode: 0o600 })
+                await writeFile(options.pauseFile, "paused\n", { mode: 0o600 })
               } finally {
                 await driver.stop()
               }
@@ -80,7 +79,7 @@ export class ComputerService extends Context.Service<
           resume: () => {
             const requested = ++revision
             return queue.run("takeover", async () => {
-              await rm(pauseFile, { force: true })
+              await rm(options.pauseFile, { force: true })
               if (requested === revision) control.resume()
             })
           }

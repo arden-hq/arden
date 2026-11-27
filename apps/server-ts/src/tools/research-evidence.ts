@@ -1,36 +1,41 @@
-import { countOf } from "@arden-hq/std/count"
+import { ToolExecutionError, type ToolContext } from "@arden-hq/loop"
 import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
-import { ToolExecutionError } from "@arden-hq/loop"
+import { countOf } from "@arden-hq/std/count"
+import { sha256Hex } from "@arden-hq/std/hash"
 import { Effect, Schema } from "effect"
 
-import { defineServerTool, type ServerTool } from "./define.js"
+import type { CallEffects } from "../execution/tool-effect.js"
 import { StructuredCompletion, StructuredCompletionError } from "../models/structured-completion.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { mutationReceiptHost } from "../persistence/tools/mutation-receipt.js"
+import { ResearchClaimStatusSchema } from "../research/model.js"
+import type { ResearchMutationReceipt, ResearchReviewPage } from "../research/workspace-model.js"
+import type { ResearchWorkspaceError } from "../research/workspace-storage.js"
 import { ResearchWorkspace } from "../research/workspace.js"
-import {
-  type ResearchMutationReceipt,
-  type ResearchReviewPage
-} from "../research/workspace-model.js"
-import { ResearchWorkspaceError } from "../research/workspace-storage.js"
 import { readAgentSessionMetadata } from "../sessions/agent-mode.js"
-import type { ServerRunContext } from "./run-context.js"
-import { recordApplied } from "../execution/tool-effect.js"
-import { sha256Hex } from "@arden-hq/std/hash"
-import { toolFailure } from "./tool-failure.js"
-import {
-  ClaimCheckParametersSchema,
-  ClaimRecordParametersSchema,
-  ClaimReviewParametersSchema,
-  EvidenceRecordParametersSchema
-} from "./research-evidence-parameters.js"
+import { defineServerTool, type ServerTool } from "./define.js"
 import { operationId } from "./research-capture.js"
+import type { ServerRunContext } from "./run-context.js"
+import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
+import {
+  applyTool,
+  intField,
+  optDesc,
+  optInt,
+  optStr,
+  params,
+  readToolMeta,
+  runEffect,
+  runTool,
+  strField,
+  writeToolMeta
+} from "./tool-kit.js"
 
-const VerifierOutputSchema = Schema.Struct({
-  verdict: Schema.Literals(["supports", "contradicts", "qualifies", "irrelevant"] as const),
-  rationale: Schema.String.check(Schema.isMaxLength(4_000))
-})
+const ExpectedRevisionSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const ClaimRefSchema = Schema.String.check(Schema.isPattern(/^claim-[a-f0-9]{32}$/))
+const REVISION_DESC =
+  "Exact workspace revision: 0 for a fresh workspace, otherwise the revision reported by the latest claim tool result, claim_review, or the workspace revision line on a read result."
 
 const VERIFIER_SYSTEM = [
   "Evaluate one atomic claim against one source snapshot only.",
@@ -41,11 +46,10 @@ const VERIFIER_SYSTEM = [
   "Do not use outside knowledge or reconcile this source with other sources."
 ].join(" ")
 
-interface ResearchToolServices {
-  readonly workspace: ResearchWorkspace["Service"]
-  readonly sessions: SessionQueries["Service"]
-  readonly structured: StructuredCompletion["Service"]
-}
+const VerifierOutputSchema = Schema.Struct({
+  verdict: Schema.Literals(["supports", "contradicts", "qualifies", "irrelevant"] as const),
+  rationale: Schema.String.check(Schema.isMaxLength(4_000))
+})
 
 const WORKSPACE_PREVIEWS: Record<ResearchWorkspaceError["reason"], string> = {
   invalid: "Invalid research record",
@@ -58,52 +62,6 @@ const WORKSPACE_PREVIEWS: Record<ResearchWorkspaceError["reason"], string> = {
 
 const workspaceError = (failure: ResearchWorkspaceError): ToolExecutionError =>
   toolFailure(failure, WORKSPACE_PREVIEWS[failure.reason])
-
-const structuredError = (failure: StructuredCompletionError): ToolExecutionError =>
-  toolFailure(failure, "Claim check unavailable")
-
-const researchWorkspace = async (
-  services: ResearchToolServices,
-  context: { readonly sessionId: string; readonly signal: AbortSignal }
-): Promise<string> => {
-  const snapshot = await Effect.runPromise(
-    services.sessions.loadHeaderSnapshot(context.sessionId),
-    {
-      signal: context.signal
-    }
-  )
-  const agent =
-    snapshot?.header.sessionType === SESSION_TYPE.agent
-      ? readAgentSessionMetadata(snapshot.metadata)
-      : null
-  if (agent?.mode !== AGENT_MODE.research || agent.researchWorkspaceId === null) {
-    throw new ToolExecutionError(
-      "Claim tools are available only inside a research agent with a task workspace.",
-      { preview: "Research workspace unavailable", retryable: false }
-    )
-  }
-  return agent.researchWorkspaceId
-}
-
-const mutationHost = (
-  ctx: { readonly toolCallId: string; readonly run: Pick<ServerRunContext, "runId"> },
-  workspaceId: string,
-  beforeRevision: number,
-  receipt: ResearchMutationReceipt
-): Readonly<Record<string, unknown>> =>
-  mutationReceiptHost({
-    identity: { runId: ctx.run.runId, toolCallId: ctx.toolCallId },
-    outcome: receipt.changed ? "applied" : "no_op",
-    resource: {
-      kind: "versioned_resource",
-      resourceRef: `research-workspace:${workspaceId}`,
-      beforeVersion: String(beforeRevision),
-      afterVersion: String(receipt.revision)
-    }
-  })
-
-const verifierInputHash = (user: string): string =>
-  sha256Hex(JSON.stringify({ version: 1, system: VERIFIER_SYSTEM, user }))
 
 const renderReview = (page: ResearchReviewPage): string => {
   const lines = [
@@ -139,204 +97,254 @@ const renderReview = (page: ResearchReviewPage): string => {
   return lines.join("\n")
 }
 
-const makeResearchEvidenceTools = (services: ResearchToolServices): ReadonlyArray<ServerTool> => [
-  defineServerTool({
-    name: "claim_record",
-    discovery: { group: "research" },
-    description: [
-      "Record one atomic, qualified claim before gathering evidence.",
-      "Then read sources, call evidence_record for exact spans, counter-search, call claim_check, and finish with claim_review."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(ClaimRecordParametersSchema),
-    metadata: {
-      effect: "arden_db",
-      display_name: "Record Claim",
-      kind: "research",
-      action: "write",
-      approval_preview: "Record a research claim.",
-      source: "_research",
-      changes_state: true,
-      target: "reported",
-      concurrency_group: "research_workspace",
-      destructive: false,
-      default_approval: "approve",
-      idempotent: true,
-      internal_catalog: true,
-      private_scope: "agent_research"
-    },
-    execute: async (input, ctx, effects) => {
-      const workspaceId = await researchWorkspace(services, {
-        sessionId: ctx.run.sessionId,
-        signal: ctx.signal
-      })
-      const op = operationId(ctx, "claim_record")
-      const receipt = await recordApplied(
-        effects,
-        Effect.runPromise(
-          services.workspace
-            .claimRecord({
-              workspaceId,
-              expectedRevision: input.expected_revision,
-              operationId: op,
-              statement: input.statement,
-              qualifiers: input.qualifiers ?? [],
-              asOf: input.as_of ?? null
-            })
-            .pipe(Effect.mapError(workspaceError)),
-          { signal: ctx.signal }
-        )
+const researchReadMeta = (display_name: string, approval_preview: string) =>
+  readToolMeta({
+    display_name,
+    kind: "research",
+    approval_preview,
+    source: "_research",
+    concurrency_group: "research_workspace",
+    default_approval: "approve",
+    idempotent: true,
+    internal_catalog: true,
+    private_scope: "agent_research"
+  })
+
+const researchWriteMeta = (display_name: string, approval_preview: string) =>
+  writeToolMeta({
+    effect: "arden_db",
+    destructive: false,
+    display_name,
+    kind: "research",
+    approval_preview,
+    source: "_research",
+    concurrency_group: "research_workspace",
+    default_approval: "approve",
+    idempotent: true,
+    internal_catalog: true,
+    private_scope: "agent_research"
+  })
+
+export const researchEvidenceTools = Effect.gen(function* () {
+  const workspace = yield* ResearchWorkspace
+  const sessions = yield* SessionQueries
+  const structured = yield* StructuredCompletion
+
+  const researchWorkspace = async (ctx: {
+    readonly run: { readonly sessionId: string }
+    readonly signal: AbortSignal
+  }): Promise<string> => {
+    const snapshot = await runEffect(sessions.loadHeaderSnapshot(ctx.run.sessionId), ctx.signal)
+    const agent =
+      snapshot?.header.sessionType === SESSION_TYPE.agent
+        ? readAgentSessionMetadata(snapshot.metadata)
+        : null
+    if (agent?.mode !== AGENT_MODE.research || agent.researchWorkspaceId === null)
+      throw toolRefusal(
+        "Claim tools are available only inside a research agent with a task workspace.",
+        "Research workspace unavailable"
       )
-      const claimRef =
-        typeof receipt.result["claim_ref"] === "string" ? receipt.result["claim_ref"] : null
-      return {
-        result: JSON.stringify({
-          claim_ref: claimRef,
-          revision: receipt.revision,
-          changed: receipt.changed,
-          next: "Read a relevant source and record an exact evidence span."
-        }),
-        preview: receipt.changed ? "Claim recorded" : "Claim already recorded",
-        data: { claim_ref: claimRef, revision: receipt.revision, changed: receipt.changed },
-        host: mutationHost(ctx, workspaceId, input.expected_revision, receipt)
-      }
+    return agent.researchWorkspaceId
+  }
+
+  const runWrite = async (
+    ctx: ToolContext<ServerRunContext>,
+    effects: CallEffects,
+    expectedRevision: number,
+    effect: (workspaceId: string) => Effect.Effect<ResearchMutationReceipt, ResearchWorkspaceError>
+  ): Promise<{
+    readonly receipt: ResearchMutationReceipt
+    readonly host: Readonly<Record<string, unknown>>
+  }> => {
+    const workspaceId = await researchWorkspace(ctx)
+    const receipt = await applyTool(effects, effect(workspaceId), ctx.signal, workspaceError)
+    return {
+      receipt,
+      host: mutationReceiptHost({
+        identity: { runId: ctx.run.runId, toolCallId: ctx.toolCallId },
+        outcome: receipt.changed ? "applied" : "no_op",
+        resource: {
+          kind: "versioned_resource",
+          resourceRef: `research-workspace:${workspaceId}`,
+          beforeVersion: String(expectedRevision),
+          afterVersion: String(receipt.revision)
+        }
+      })
     }
-  }),
-  defineServerTool({
-    name: "evidence_record",
-    discovery: { group: "research" },
-    description: [
-      "Bind an exact canonical-text span of an already captured source snapshot to a recorded claim.",
-      "Every successful read tool result in a research run ends with its snapshot_ref; this tool does not fetch anything.",
-      "The relation is provisional; counter-search before claim_check."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(EvidenceRecordParametersSchema),
-    metadata: {
-      effect: "arden_db",
-      display_name: "Record Evidence",
-      kind: "research",
-      action: "write",
-      approval_preview: "Record source evidence.",
-      source: "_research",
-      changes_state: true,
-      target: "reported",
-      concurrency_group: "research_workspace",
-      destructive: false,
-      default_approval: "approve",
-      idempotent: true,
-      internal_catalog: true,
-      private_scope: "agent_research"
-    },
-    execute: async (input, ctx, effects) => {
-      const workspaceId = await researchWorkspace(services, {
-        sessionId: ctx.run.sessionId,
-        signal: ctx.signal
-      })
-      const op = operationId(ctx, "evidence_record")
-      const receipt = await recordApplied(
-        effects,
-        Effect.runPromise(
-          services.workspace
-            .evidenceRecord({
-              workspaceId,
-              expectedRevision: input.expected_revision,
-              operationId: op,
-              claimRef: input.claim_ref,
-              relation: input.relation,
-              snapshotRef: input.snapshot_ref,
-              start: input.start,
-              end: input.end,
-              excerpt: input.excerpt,
-              note: input.note ?? null
-            })
-            .pipe(Effect.mapError(workspaceError)),
-          { signal: ctx.signal }
+  }
+
+  const writeResult = (
+    receipt: ResearchMutationReceipt,
+    host: Readonly<Record<string, unknown>>,
+    next: string,
+    preview: string
+  ) => ({
+    result: JSON.stringify({
+      ...receipt.result,
+      revision: receipt.revision,
+      changed: receipt.changed,
+      next
+    }),
+    preview,
+    data: { ...receipt.result, revision: receipt.revision, changed: receipt.changed },
+    host
+  })
+
+  return [
+    defineServerTool({
+      name: "claim_record",
+      discovery: { group: "research" },
+      description:
+        "Record one atomic, qualified claim before gathering evidence. Then read sources, call evidence_record for exact spans, counter-search, call claim_check, and finish with claim_review.",
+      parameters: params({
+        expected_revision: ExpectedRevisionSchema.annotate({ description: REVISION_DESC }),
+        statement: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(8_000)).pipe(
+          Schema.annotateEncoded({
+            description:
+              "One atomic, qualified, time-scoped claim. Record it before seeking evidence."
+          })
+        ),
+        qualifiers: optDesc(
+          Schema.Array(Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(1_000))).check(
+            Schema.isMaxLength(32)
+          ),
+          "Conditions, population, scope, or other qualifiers that must remain attached."
+        ),
+        as_of: optStr("Date, version, or time window to which the claim applies.", 0, 128)
+      }),
+      metadata: researchWriteMeta("Record Claim", "Record a research claim."),
+      execute: async (input, ctx, effects) => {
+        const { receipt, host } = await runWrite(ctx, effects, input.expected_revision, (id) =>
+          workspace.claimRecord({
+            workspaceId: id,
+            expectedRevision: input.expected_revision,
+            operationId: operationId(ctx, "claim_record"),
+            statement: input.statement,
+            qualifiers: input.qualifiers ?? [],
+            asOf: input.as_of ?? null
+          })
         )
-      )
-      return {
-        result: JSON.stringify({
-          ...receipt.result,
-          revision: receipt.revision,
-          changed: receipt.changed,
-          next: "Counter-search for conflicting evidence, then run claim_check."
+        const claimRef =
+          typeof receipt.result["claim_ref"] === "string" ? receipt.result["claim_ref"] : null
+        return writeResult(
+          { ...receipt, result: { claim_ref: claimRef } },
+          host,
+          "Read a relevant source and record an exact evidence span.",
+          receipt.changed ? "Claim recorded" : "Claim already recorded"
+        )
+      }
+    }),
+    defineServerTool({
+      name: "evidence_record",
+      discovery: { group: "research" },
+      description:
+        "Bind an exact canonical-text span of an already captured source snapshot to a recorded claim. Every successful read tool result in a research run ends with its snapshot_ref; this tool does not fetch anything. The relation is provisional; counter-search before claim_check.",
+      parameters: params({
+        expected_revision: ExpectedRevisionSchema.annotate({ description: REVISION_DESC }),
+        claim_ref: ClaimRefSchema.annotate({
+          description: "Recorded claim to which this source span applies."
         }),
-        preview: receipt.changed ? "Evidence recorded" : "Evidence already recorded",
-        data: { ...receipt.result, revision: receipt.revision, changed: receipt.changed },
-        host: mutationHost(ctx, workspaceId, input.expected_revision, receipt)
-      }
-    }
-  }),
-  defineServerTool({
-    name: "claim_check",
-    discovery: { group: "research" },
-    description: [
-      "Independently check each selected evidence span against its claim in an isolated no-tool verifier.",
-      "It makes one model call per evidence span, one after another, so many spans take a while.",
-      "The caller cannot supply the verdict. Mixed and insufficient evidence remain explicit.",
-      "Fails if the workspace revision changed."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(ClaimCheckParametersSchema),
-    metadata: {
-      effect: "arden_db",
-      display_name: "Check Claims",
-      kind: "research",
-      action: "write",
-      approval_preview: "Run independent claim checks.",
-      source: "_research",
-      changes_state: true,
-      target: "reported",
-      concurrency_group: "research_workspace",
-      destructive: false,
-      default_approval: "approve",
-      idempotent: true,
-      internal_catalog: true,
-      private_scope: "agent_research"
-    },
-    execute: async (input, ctx, effects) => {
-      const workspaceId = await researchWorkspace(services, {
-        sessionId: ctx.run.sessionId,
-        signal: ctx.signal
-      })
-      const prepared = await Effect.runPromise(
-        services.workspace
-          .verifierItems(workspaceId, input.claim_refs ?? [])
-          .pipe(Effect.mapError(workspaceError)),
-        { signal: ctx.signal }
-      )
-      if (prepared.revision !== input.expected_revision) {
-        throw new ToolExecutionError(
-          `Research state is at revision ${prepared.revision}; review it and retry.`,
-          { preview: "Research state changed", retryable: true }
+        snapshot_ref: Schema.String.check(Schema.isPattern(/^source-[a-f0-9]{32}$/)).annotate({
+          description: "Snapshot reference appended to a successful research read tool result."
+        }),
+        relation: Schema.Literals(["supports", "contradicts", "qualifies"] as const).annotate({
+          description: "Your provisional relation. claim_check independently evaluates it later."
+        }),
+        start: intField("Zero-based start character in canonical text (NFC with LF newlines).", 0),
+        end: intField("Exclusive end character in canonical text.", 1),
+        excerpt: strField("Exact source substring selected by start and end.", 1, 20_000),
+        note: optStr("Optional explanation of relevance or scope.", 0, 4_000)
+      }),
+      metadata: researchWriteMeta("Record Evidence", "Record source evidence."),
+      execute: async (input, ctx, effects) => {
+        const { receipt, host } = await runWrite(ctx, effects, input.expected_revision, (id) =>
+          workspace.evidenceRecord({
+            workspaceId: id,
+            expectedRevision: input.expected_revision,
+            operationId: operationId(ctx, "evidence_record"),
+            claimRef: input.claim_ref,
+            relation: input.relation,
+            snapshotRef: input.snapshot_ref,
+            start: input.start,
+            end: input.end,
+            excerpt: input.excerpt,
+            note: input.note ?? null
+          })
+        )
+        return writeResult(
+          receipt,
+          host,
+          "Counter-search for conflicting evidence, then run claim_check.",
+          receipt.changed ? "Evidence recorded" : "Evidence already recorded"
         )
       }
-      if (prepared.items.length === 0) {
-        throw new ToolExecutionError(
-          "No source snapshots are attached to the selected claims. Record evidence first.",
-          { preview: "Evidence required", retryable: false }
+    }),
+    defineServerTool({
+      name: "claim_check",
+      discovery: { group: "research" },
+      description:
+        "Independently check each selected evidence span against its claim in an isolated no-tool verifier. It makes one model call per evidence span, one after another, so many spans take a while. The caller cannot supply the verdict. Mixed and insufficient evidence remain explicit. Fails if the workspace revision changed.",
+      parameters: params({
+        expected_revision: ExpectedRevisionSchema.annotate({
+          description:
+            "Exact workspace revision from the latest claim tool result or claim_review. The check fails if the workspace has changed since."
+        }),
+        claim_refs: optDesc(
+          Schema.Array(ClaimRefSchema).check(
+            Schema.isMinLength(1),
+            Schema.isMaxLength(50),
+            Schema.isUnique()
+          ),
+          "Claims to check. Omit to check every claim that has recorded evidence."
         )
-      }
-      const checks = []
-      for (const item of prepared.items) {
-        const user = JSON.stringify({
-          claim: {
-            statement: item.claim.statement,
-            qualifiers: item.claim.qualifiers,
-            as_of: item.claim.asOf
-          },
-          source: {
-            snapshot_ref: item.snapshot.snapshotRef,
-            locator: item.snapshot.locator,
-            published_at: item.snapshot.publishedAt,
-            selected_evidence_span: {
-              evidence_ref: item.evidence.evidenceRef,
-              start: item.evidence.start,
-              end: item.evidence.end,
-              text: item.evidence.excerpt
+      }),
+      metadata: researchWriteMeta("Check Claims", "Run independent claim checks."),
+      execute: async (input, ctx, effects) => {
+        const workspaceId = await researchWorkspace(ctx)
+        const prepared = await runTool(
+          workspace.verifierItems(workspaceId, input.claim_refs ?? []),
+          ctx.signal,
+          workspaceError
+        )
+        if (prepared.revision !== input.expected_revision)
+          throw toolFault(
+            `Research state is at revision ${prepared.revision}; review it and retry.`,
+            "Research state changed"
+          )
+        if (prepared.items.length === 0)
+          throw toolRefusal(
+            "No source snapshots are attached to the selected claims. Record evidence first.",
+            "Evidence required"
+          )
+        const checks: Array<{
+          readonly claimRef: string
+          readonly snapshotRef: string
+          readonly evidenceRefs: ReadonlyArray<string>
+          readonly verdict: (typeof VerifierOutputSchema.Type)["verdict"]
+          readonly rationale: string
+          readonly verifierInputHash: string
+        }> = []
+        for (const item of prepared.items) {
+          const user = JSON.stringify({
+            claim: {
+              statement: item.claim.statement,
+              qualifiers: item.claim.qualifiers,
+              as_of: item.claim.asOf
+            },
+            source: {
+              snapshot_ref: item.snapshot.snapshotRef,
+              locator: item.snapshot.locator,
+              published_at: item.snapshot.publishedAt,
+              selected_evidence_span: {
+                evidence_ref: item.evidence.evidenceRef,
+                start: item.evidence.start,
+                end: item.evidence.end,
+                text: item.evidence.excerpt
+              }
             }
-          }
-        })
-        const verdict = await Effect.runPromise(
-          services.structured
-            .run({
+          })
+          const verdict = await runTool(
+            structured.run({
               role: "helper",
               usage: {
                 kind: "claim_check",
@@ -348,102 +356,67 @@ const makeResearchEvidenceTools = (services: ResearchToolServices): ReadonlyArra
               outputName: "claim_check",
               maxOutputTokens: 500,
               signal: ctx.signal
-            })
-            .pipe(Effect.mapError(structuredError)),
-          { signal: ctx.signal }
+            }),
+            ctx.signal,
+            (failure: StructuredCompletionError) => toolFailure(failure, "Claim check unavailable")
+          )
+          checks.push({
+            claimRef: item.claim.claimRef,
+            snapshotRef: item.snapshot.snapshotRef,
+            evidenceRefs: [item.evidence.evidenceRef],
+            verdict: verdict.verdict,
+            rationale: verdict.rationale,
+            verifierInputHash: sha256Hex(
+              JSON.stringify({ version: 1, system: VERIFIER_SYSTEM, user })
+            )
+          })
+        }
+        const { receipt, host } = await runWrite(ctx, effects, input.expected_revision, (id) =>
+          workspace.recordChecks({
+            workspaceId: id,
+            expectedRevision: input.expected_revision,
+            operationId: operationId(ctx, "claim_check"),
+            checks
+          })
         )
-        checks.push({
-          claimRef: item.claim.claimRef,
-          snapshotRef: item.snapshot.snapshotRef,
-          evidenceRefs: [item.evidence.evidenceRef],
-          verdict: verdict.verdict,
-          rationale: verdict.rationale,
-          verifierInputHash: verifierInputHash(user)
-        })
-      }
-      const op = operationId(ctx, "claim_check")
-      const receipt = await recordApplied(
-        effects,
-        Effect.runPromise(
-          services.workspace
-            .recordChecks({
-              workspaceId,
-              expectedRevision: input.expected_revision,
-              operationId: op,
-              checks
-            })
-            .pipe(Effect.mapError(workspaceError)),
-          { signal: ctx.signal }
+        return writeResult(
+          receipt,
+          host,
+          "Review mixed, insufficient, and contradicted claims before synthesis.",
+          `Checked ${countOf(checks.length, "evidence span")}`
         )
-      )
-      return {
-        result: JSON.stringify({
-          ...receipt.result,
-          revision: receipt.revision,
-          changed: receipt.changed,
-          next: "Review mixed, insufficient, and contradicted claims before synthesis."
-        }),
-        preview: `Checked ${countOf(checks.length, "evidence span")}`,
-        data: { ...receipt.result, revision: receipt.revision, changed: receipt.changed },
-        host: mutationHost(ctx, workspaceId, input.expected_revision, receipt)
       }
-    }
-  }),
-  defineServerTool({
-    name: "claim_review",
-    discovery: { group: "research" },
-    description: [
-      "Read a bounded page of claims with evidence, independent checks, contradictions, and gaps.",
-      "Review unresolved states before synthesis and abstain when support remains insufficient."
-    ].join(" "),
-    parameters: Schema.toStandardSchemaV1(ClaimReviewParametersSchema),
-    metadata: {
-      effect: "none",
-      display_name: "Review Claims",
-      kind: "research",
-      action: "read",
-      approval_preview: "Review research claims.",
-      source: "_research",
-      changes_state: false,
-      concurrency_group: "research_workspace",
-      destructive: null,
-      default_approval: "approve",
-      idempotent: true,
-      internal_catalog: true,
-      private_scope: "agent_research"
-    },
-    execute: async (input, ctx) => {
-      const workspaceId = await researchWorkspace(services, {
-        sessionId: ctx.run.sessionId,
-        signal: ctx.signal
-      })
-      const page = await Effect.runPromise(
-        services.workspace
-          .review(workspaceId, {
+    }),
+    defineServerTool({
+      name: "claim_review",
+      discovery: { group: "research" },
+      description:
+        "Read a bounded page of claims with evidence, independent checks, contradictions, and gaps. Review unresolved states before synthesis and abstain when support remains insufficient.",
+      parameters: params({
+        statuses: optDesc(
+          Schema.Array(ResearchClaimStatusSchema).check(Schema.isMinLength(1), Schema.isUnique()),
+          "Claim statuses to include. Omit to include every status."
+        ),
+        cursor: optStr("Opaque cursor returned by a previous claim_review call.", 0, 2_048),
+        limit: optInt("Maximum claims to return, from 1 through 100. Defaults to 20.", 1, 100)
+      }),
+      metadata: researchReadMeta("Review Claims", "Review research claims."),
+      execute: async (input, ctx) => {
+        const page = await runTool(
+          workspace.review(await researchWorkspace(ctx), {
             ...(input.statuses === undefined ? {} : { statuses: input.statuses }),
             ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
             ...(input.limit === undefined ? {} : { limit: input.limit })
-          })
-          .pipe(Effect.mapError(workspaceError)),
-        { signal: ctx.signal }
-      )
-      return {
-        result: renderReview(page),
-        preview: `${countOf(page.claims.length, "claim")}`,
-        data: {
-          revision: page.revision,
-          count: page.claims.length,
-          next_cursor: page.nextCursor
+          }),
+          ctx.signal,
+          workspaceError
+        )
+        return {
+          result: renderReview(page),
+          preview: countOf(page.claims.length, "claim"),
+          data: { revision: page.revision, count: page.claims.length, next_cursor: page.nextCursor }
         }
       }
-    }
-  })
-]
-
-export const researchEvidenceTools = Effect.gen(function* () {
-  return makeResearchEvidenceTools({
-    workspace: yield* ResearchWorkspace,
-    sessions: yield* SessionQueries,
-    structured: yield* StructuredCompletion
-  })
+    })
+  ] satisfies ReadonlyArray<ServerTool>
 })
