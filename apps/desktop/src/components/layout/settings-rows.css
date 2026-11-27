@@ -210,10 +210,6 @@
   }
 }
 
-.arden-meter-field[data-bar] {
-  width: var(--bar-width);
-  max-width: 100%;
-}
 .settings-value {
   color: var(--ink-soft);
   font-size: var(--text-label);

@@ -43,7 +43,7 @@ export function TaskApproval({
   if (snapshot !== null) {
     const connection = pendingConnectionFromSnapshot(snapshot);
     return (
-      <div className="task-peek__approval">
+      <div className="task-peek__approval min-w-0">
         <ConnectionRequest
           connection={connection}
           mutable={mutable}
@@ -74,15 +74,21 @@ export function TaskApproval({
   const actionable = mutable;
 
   return (
-    <div className="task-peek__approval">
-      <h3 className="task-peek__label">
+    <div className="task-peek__approval min-w-0">
+      <h3 className="flex items-baseline gap-1 mt-0 mb-1.5 text-muted text-[length:var(--text-metadata)] font-medium leading-[var(--leading-metadata)] [&_small]:text-[length:var(--text-metadata)] [&_small]:font-normal">
         Approval <small>since {formatRelativePast(approval.at)}</small>
       </h3>
-      <div className="task-peek__held">
+      <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-y-2 gap-x-2.5 items-start min-w-0 [&>svg]:mt-0.5 [&>svg]:text-muted">
         <StepGlyph iconKey={iconKeyForToolName(approval.tool_name)} errored={false} />
-        <span className="task-peek__held-what">{what}</span>
-        {body && <p className="task-peek__held-draft">{body}</p>}
-        <div className="task-peek__decisions">
+        <span className="text-ink [font:var(--type-control)] [text-wrap:pretty] [overflow-wrap:anywhere]">
+          {what}
+        </span>
+        {body && (
+          <p className="col-start-2 min-w-0 mt-0.5 mb-0 text-ink-soft line-clamp-2 [overflow-wrap:anywhere]">
+            {body}
+          </p>
+        )}
+        <div className="col-start-2 flex items-center gap-2 min-w-0 mt-2">
           <Button variant="quiet" size="sm" disabled={!actionable} onClick={openRun}>
             Open in chat
           </Button>
@@ -90,7 +96,10 @@ export function TaskApproval({
         </div>
         <AnimatePresence initial={false}>
           {error && (
-            <Reveal key="error" className="task-peek__held-error">
+            <Reveal
+              key="error"
+              className="col-start-2 min-w-0 mt-1.5 mb-0 text-bad [font:var(--type-meta)]"
+            >
               <InlineError>{error}</InlineError>
             </Reveal>
           )}

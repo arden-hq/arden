@@ -8,7 +8,6 @@ import {
 } from "react";
 import { useMergedRef } from "@/hooks/useMergedRef";
 import { useScrollFade } from "@/components/ui/scrollFade";
-import "@/components/ui/rich-text-field.css";
 import { isImeKey } from "@/lib/dom/keyboard";
 
 export function RichTextField({
@@ -45,7 +44,10 @@ export function RichTextField({
       data-empty={empty ? "true" : undefined}
       data-placeholder={placeholder}
       data-completion={completion}
-      className={clsx("rich-text-field", className)}
+      className={clsx(
+        "relative whitespace-pre-wrap [overflow-wrap:break-word] data-[empty=true]:before:content-[attr(data-placeholder)] data-[empty=true]:before:absolute data-[empty=true]:before:max-w-full data-[empty=true]:before:text-[var(--placeholder)] data-[empty=true]:before:pointer-events-none data-[completion]:after:content-[attr(data-completion)] data-[completion]:after:text-[var(--placeholder)] data-[completion]:after:pointer-events-none",
+        className
+      )}
       onKeyDown={(event) => {
         if (isImeKey(event)) return;
         onKeyDown?.(event);

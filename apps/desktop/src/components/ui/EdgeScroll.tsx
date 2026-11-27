@@ -4,23 +4,26 @@ import { useMergedRef } from "@/hooks/useMergedRef";
 import { SCROLL_FADE, watchFade } from "@/components/ui/scrollFade";
 import { CHAT_BOTTOM_READER } from "@/components/ui/chatBottomReader";
 import { ROW_REACH } from "@/components/ui/ListRow";
-import "@/components/layout/edge-scroll-looks.css";
 
 const LOOK_CLASS: Record<EdgeScrollLook, string | undefined> = {
   plain: undefined,
-  peek: "agent-chat-peek__scroll flex-1 min-h-0 overflow-y-auto",
-  picker: "composer-picker-scroll scroll-thin",
+  peek: "overflow-x-clip flex-1 min-h-0 overflow-y-auto",
+  picker: "max-h-80 overflow-y-auto scroll-thin",
   transcript: "board-chat__scroll",
-  terminalHistory: "chat-agent-terminal__scroll",
+  terminalHistory:
+    "chat-agent-terminal__scroll flex-1 min-h-0 overflow-auto flex flex-col pt-0.5 px-4 pb-4 max-[600px]:px-2",
   note: "mw-scroller scroll-thin min-w-0",
-  conflict: "memory-edit-review__conflict grid min-w-0 flex-1 overflow-auto lg:grid-cols-2",
-  navigation: "edge-scroll-navigation scroll-thin",
-  rail: `sidebar-place__scroll workspace-rail__scroll ${ROW_REACH}`,
-  memoryRail: `sidebar-place__scroll workspace-rail__scroll memory-place__scroll ${ROW_REACH}`,
-  logBody: "edge-scroll-log scroll-frame__body",
-  events: "edge-scroll-events",
+  conflict: "min-h-0 grid min-w-0 flex-1 overflow-auto lg:grid-cols-2",
+  navigation:
+    "flex-1 py-2 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+  rail: `sidebar-place__scroll flex-1 min-h-0 overflow-y-auto pt-1 pb-4 [scrollbar-width:none] ${ROW_REACH}`,
+  memoryRail: `sidebar-place__scroll flex-1 min-h-0 overflow-y-auto pt-1 pb-4 [scrollbar-width:none] memory-place__scroll ${ROW_REACH}`,
+  logBody:
+    "py-2.5 px-3 overflow-x-auto [font:11.5px/1.55_var(--mono)] text-ink-soft whitespace-pre select-text scroll-frame__body",
+  events:
+    "flex flex-col max-h-60 overflow-y-auto [--list-row-height:1.25rem] [--row-font-size:var(--text-metadata)]",
   dockPage: "ask-dock__page",
-  instructionsPreview: "edge-scroll-prose-preview",
+  instructionsPreview: "absolute inset-0 overflow-auto pt-4 px-5 pb-8",
   tabStrip: "browser-preview__tabs"
 };
 

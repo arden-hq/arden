@@ -163,7 +163,7 @@ export function TaskPeekMenu({
           ]}
         >
           {(openView) => (
-            <div className="task-menu__rows">
+            <div className="w-47">
               <ContextMenuRows
                 entries={menuEntries}
                 onClose={() => setMenuOpen(false)}

@@ -94,19 +94,23 @@ export function DockCard({
   });
   return (
     <>
-      <svg className="ask-dock__defs" width="0" height="0" aria-hidden>
+      <svg className="absolute size-0" width="0" height="0" aria-hidden>
         <filter id={filter} x="-10%" y="-10%" width="120%" height="120%">
           <feGaussianBlur in="SourceGraphic" stdDeviation="4" />
           <feColorMatrix mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -11" />
         </filter>
       </svg>
-      <div ref={shadowRef} className="ask-dock__layer ask-dock__layer--shadow" aria-hidden>
+      <div
+        ref={shadowRef}
+        className="absolute inset-0 z-[var(--z-base)] pointer-events-none [&>div]:absolute [&>div]:top-0 [&>div]:rounded-panel [&>div]:shadow-[var(--shadow-3)]"
+        aria-hidden
+      >
         <div />
         <div />
       </div>
       <div
         ref={gooRef}
-        className="ask-dock__layer ask-dock__layer--goo"
+        className="absolute inset-0 z-[var(--z-base)] pointer-events-none [&>div]:absolute [&>div]:top-0 [&>div]:rounded-panel [&>div]:bg-[var(--card)]"
         style={{ filter: `url(#${filter})` }}
         aria-hidden
       >

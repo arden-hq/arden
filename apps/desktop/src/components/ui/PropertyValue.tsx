@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/Button";
 import { X } from "@/components/icons";
 import { formatMessageTime } from "@/lib/format/format";
 import { ICON } from "@/lib/theme/icons";
-import "@/components/ui/property-value.css";
 
 export function PropertyValue({
   value,
@@ -20,10 +19,12 @@ export function PropertyValue({
   const web = links && typeof value === "string" ? publicWebUrl(value) : undefined;
   if (web?.kind === "ok") {
     return (
-      <span className="property-value md typeset typeset-compact">
-        <ProseLink href={raw} title={raw}>
-          {raw}
-        </ProseLink>
+      <span className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere] [&>.md.typeset]:[font:inherit]! [&>.md.typeset]:[line-height:inherit]!">
+        <span className="md typeset typeset-compact">
+          <ProseLink href={raw} title={raw}>
+            {raw}
+          </ProseLink>
+        </span>
       </span>
     );
   }
@@ -36,7 +37,7 @@ export function PropertyValue({
     Number.isFinite(Date.parse(start)) &&
     Number.isFinite(Date.parse(end));
   return (
-    <span className="property-value" title={raw}>
+    <span className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]" title={raw}>
       {interval
         ? `${formatMessageTime(Date.parse(start))} – ${formatMessageTime(Date.parse(end))}`
         : raw}
@@ -52,7 +53,7 @@ export function PropertyValueList({
   onRemove?: ((index: number) => void) | undefined;
 }): JSX.Element {
   return (
-    <EdgeScroll className="property-value-list scroll-thin">
+    <EdgeScroll className="max-h-56 overflow-auto scroll-thin [&_.md.typeset]:[font:inherit]! [&_.md.typeset]:[line-height:inherit]! [&_.md.typeset>ol]:my-0! [&_.arden-icon-button]:inline-grid! [&_.arden-icon-button]:align-middle [&_li>button]:ms-1">
       <div className="md typeset typeset-compact">
         <ol>
           {values.map((value, index) => (

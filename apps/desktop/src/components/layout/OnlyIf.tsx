@@ -8,6 +8,9 @@ import { ICON } from "@/lib/theme/icons";
 import { CORNER } from "./corners";
 import "./only-if.css";
 
+const ONLY_IF_CLASS =
+  "grid grid-cols-[0.625rem_auto_minmax(0,1fr)] items-start gap-x-1.5 text-muted text-[length:var(--text-label)] before:content-[''] before:h-3.5 before:-mt-1 before:ml-1 before:border-l before:border-b before:border-line-strong before:rounded-bl-mark";
+
 export function OnlyIfField({
   value,
   maxLength,
@@ -45,8 +48,8 @@ export function OnlyIfField({
     )
   };
   return (
-    <div className="only-if">
-      <span>only if</span>
+    <div className={ONLY_IF_CLASS}>
+      <span className="h-[var(--control-size-xs)] flex items-center">only if</span>
       <span
         className="only-if__token line-field"
         {...CORNER.fill}
@@ -73,7 +76,9 @@ export function OnlyIfField({
 
 export function OnlyIfAdd({ onAdd }: { onAdd: () => void }): ReactElement {
   return (
-    <div className="only-if">
+    <div
+      className={`${ONLY_IF_CLASS} [&>.arden-button]:col-[2/-1] [&>.arden-button]:justify-self-start`}
+    >
       <Button variant="ghost" size="xs" textRole="add" onClick={onAdd}>
         Only if…
       </Button>

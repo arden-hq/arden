@@ -19,11 +19,13 @@ export function DoneActionCards({
     <SettledCard key={index} fresh={fresh} {...(recordKeys === undefined ? {} : { recordKeys })}>
       <SettledCardSection>
         <SettledCardPart kind="question">
-          <p className="ask-fold__question ask-fold__question--inline">
+          <p className="my-0 text-muted [font:var(--type-chat-detail)] [text-wrap:pretty] flex items-center h-[1lh] [&>svg]:me-2">
             {glyph}
             <InlineMarkup text={action.lead} />
             {action.at !== null && (
-              <span className="ask-fold__time">{settledClock(action.at)}</span>
+              <span className="ml-2 text-muted [font:var(--type-meta)] text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
+                {settledClock(action.at)}
+              </span>
             )}
           </p>
         </SettledCardPart>

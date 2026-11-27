@@ -1,13 +1,13 @@
-import { afterFrames } from "@/lib/dom/schedule";
-import { useAfterFrames } from "@/lib/react/useFrames";
-import { useRef, useState, type KeyboardEvent } from "react";
-import { ListRow } from "@/components/ui/ListRow";
+import { useMemo, useRef, useState, type RefObject } from "react";
+import { Select as BaseSelect } from "@base-ui/react/select";
+import clsx from "clsx";
 import { ChevronDown } from "@/components/icons";
 import { ChoiceCheck } from "@/components/ui/ChoiceCheck";
-import clsx from "clsx";
-import { ICON } from "@/lib/theme/icons";
-import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { FieldGroup } from "@/components/ui/FieldGroup";
+import { ListRow } from "@/components/ui/ListRow";
+import { useScrollFade } from "@/components/ui/scrollFade";
+import { OverlayLayerScope, useOverlayLayer } from "@/lib/dom/overlayStack";
+import { ICON } from "@/lib/theme/icons";
 import "@/components/layout/field-controls.css";
 
 interface SelectOption<T extends string> {
@@ -43,100 +43,28 @@ export function Select<T extends string>({
   size = "md",
   appearance = "field"
 }: SelectProps<T>): React.JSX.Element {
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const typeahead = useRef<{ query: string; at: number }>({ query: "", at: 0 });
+  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useMemo<RefObject<HTMLDivElement | null>>(
+    () => ({ current: popupEl }),
+    [popupEl]
+  );
+  const overlayLayer = useOverlayLayer(overlayRef, open && popupEl !== null, () => setOpen(false), {
+    blocksInput: false
+  });
+  useScrollFade(listRef, open);
 
   const selected = options.find((o) => o.value === value);
-  const selectedIndex = options.findIndex((o) => o.value === value);
-
-  const close = () => {
-    setOpen(false);
-    triggerRef.current?.focus();
-  };
-
-  const select = (v: T) => {
-    onChange(v);
-    setOpen(false);
-    afterFrames(1, () => triggerRef.current?.focus());
-  };
-
-  useAfterFrames(
-    () => {
-      const items = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
-      if (!items || items.length === 0) return;
-      (items[selectedIndex >= 0 ? selectedIndex : 0] ?? items[0])?.focus();
-    },
-    open ? 1 : null,
-    { restartOn: [selectedIndex] }
-  );
-
-  const onTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (
-      !open &&
-      (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ")
-    ) {
-      e.preventDefault();
-      setOpen(true);
-    }
-  };
-
-  const focusOption = (index: number) => {
-    const items = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
-    items?.[index]?.focus();
-  };
-
-  const onListKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const count = options.length;
-    if (count === 0) return;
-    const current = options.findIndex(
-      (o) => o.value === (e.target as HTMLElement).getAttribute("data-value")
-    );
-    const idx = current === -1 ? 0 : current;
-
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      focusOption((idx + 1) % count);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      focusOption((idx - 1 + count) % count);
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      focusOption(0);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      focusOption(count - 1);
-    } else if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      const option = options[current];
-      if (option !== undefined) select(option.value);
-    } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      const now = e.timeStamp;
-      const ta = typeahead.current;
-      ta.query = now - ta.at > 500 ? e.key : ta.query + e.key;
-      ta.at = now;
-      const q = ta.query.toLowerCase();
-      const match = options.findIndex((o) => o.label.toLowerCase().startsWith(q));
-      if (match !== -1) focusOption(match);
-    }
-  };
-
   const listName = ariaLabel ?? label;
+
   const trigger = (binding?: { id: string; "aria-describedby": string | undefined }) => (
-    <button
-      ref={triggerRef}
-      type="button"
-      role="combobox"
+    <BaseSelect.Trigger
       {...binding}
       data-size={size}
       data-appearance={appearance}
-      aria-haspopup="listbox"
-      aria-expanded={open}
       aria-label={ariaLabel}
       disabled={disabled}
-      onClick={() => setOpen((v) => !v)}
-      onKeyDown={onTriggerKeyDown}
       className={clsx("arden-field inline-flex items-center justify-between", className)}
     >
       <span
@@ -151,11 +79,19 @@ export function Select<T extends string>({
           open && "rotate-180"
         )}
       />
-    </button>
+    </BaseSelect.Trigger>
   );
 
   return (
-    <>
+    <BaseSelect.Root
+      value={value || null}
+      open={open}
+      disabled={disabled}
+      onOpenChange={setOpen}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+    >
       {label === undefined || appearance !== "field" ? (
         trigger()
       ) : (
@@ -163,65 +99,57 @@ export function Select<T extends string>({
           {(binding) => trigger(binding)}
         </FieldGroup>
       )}
-
-      <AnchoredPopover
-        open={open}
-        onClose={close}
-        anchor={triggerRef}
-        {...(listName === undefined ? {} : { ariaLabel: listName })}
-        cap="min(20rem, 60vh)"
-        padding="tight"
-        className="min-w-[var(--select-measure)]"
-      >
-        <div
-          ref={listRef}
-          role="listbox"
-          aria-label={listName}
-          onKeyDown={onListKeyDown}
-          className="flex flex-col gap-0.5 outline-none"
-        >
-          {options.map((opt) => (
-            <SelectItem
-              key={opt.value}
-              option={opt}
-              selected={opt.value === value}
-              tabbable={opt.value === value || (selectedIndex === -1 && opt === options[0])}
-              onSelect={() => select(opt.value)}
-            />
-          ))}
-        </div>
-      </AnchoredPopover>
-    </>
-  );
-}
-
-function SelectItem<T extends string>({
-  option,
-  selected,
-  tabbable,
-  onSelect
-}: {
-  option: SelectOption<T>;
-  selected: boolean;
-  tabbable: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <ListRow
-      as="button"
-      role="option"
-      aria-selected={selected}
-      data-value={option.value}
-      tabIndex={tabbable ? 0 : -1}
-      onClick={onSelect}
-    >
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate">{option.label}</span>
-        {option.description && (
-          <span className="truncate text-xs text-muted">{option.description}</span>
-        )}
-      </span>
-      {selected && <ChoiceCheck />}
-    </ListRow>
+      <BaseSelect.Portal>
+        <OverlayLayerScope layer={overlayLayer}>
+          <BaseSelect.Positioner
+            align="start"
+            side="bottom"
+            sideOffset={6}
+            collisionPadding={16}
+            alignItemWithTrigger={false}
+            style={{ zIndex: "var(--z-nested)" }}
+          >
+            <BaseSelect.Popup
+              ref={setPopupEl}
+              aria-label={listName}
+              data-popover-inset="tight"
+              style={{ minWidth: "var(--select-measure)" }}
+              className="surface-panel surface-popover scroll-frame max-h-[min(20rem,60vh)]"
+            >
+              <BaseSelect.List
+                ref={listRef}
+                aria-label={listName}
+                className="scroll-frame__body outline-none"
+              >
+                {options.map((opt) => (
+                  <BaseSelect.Item
+                    key={opt.value}
+                    value={opt.value}
+                    render={(props, state) => (
+                      <ListRow
+                        {...props}
+                        interactive
+                        selected={state.selected}
+                        highlighted={state.highlighted}
+                      >
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate">{opt.label}</span>
+                          {opt.description && (
+                            <span className="truncate text-xs text-muted">{opt.description}</span>
+                          )}
+                        </span>
+                        <BaseSelect.ItemIndicator>
+                          <ChoiceCheck />
+                        </BaseSelect.ItemIndicator>
+                      </ListRow>
+                    )}
+                  />
+                ))}
+              </BaseSelect.List>
+            </BaseSelect.Popup>
+          </BaseSelect.Positioner>
+        </OverlayLayerScope>
+      </BaseSelect.Portal>
+    </BaseSelect.Root>
   );
 }

@@ -1,4 +1,3 @@
-import "@/components/layout/app-menu.css";
 import { Spinner } from "@/components/ui/Spinner";
 import { ICON } from "@/lib/theme/icons";
 import { RefreshCw } from "@/components/icons";
@@ -26,12 +25,16 @@ export function UpdatePill(): React.JSX.Element | null {
       }
       side="top"
       align={hasNotes ? "end" : "center"}
-      className={hasNotes ? "update-notes-card" : undefined}
+      className={
+        hasNotes
+          ? "grid! w-61! max-w-none! gap-3 p-3! border border-line rounded-menu! text-ink! bg-[var(--floating)]! shadow-pop! text-sm!"
+          : undefined
+      }
       disabled={restarting}
     >
       <button
         type="button"
-        className="update-pill"
+        className="inline-flex h-[var(--workspace-rail-nav-row-height)] flex-none items-center px-2.5 text-accent-strong bg-accent-soft [font:var(--weight-medium)_var(--text-label)/1_var(--sans)] whitespace-nowrap hover:not-disabled:bg-[color-mix(in_oklab,var(--accent)_20%,transparent)] [&:disabled]:cursor-default [&:disabled]:opacity-100 [&_:not(.icon-spin)>svg]:mr-1.5"
         {...CORNER.row}
         aria-label={`Restart to update to Arden ${state.version}`}
         disabled={restarting}
@@ -40,7 +43,7 @@ export function UpdatePill(): React.JSX.Element | null {
         <BlurSwap swapKey={restarting ? row.label : "update"}>
           {restarting ? (
             <>
-              <Spinner size={ICON.XS} tone="current" delay={false} className="update-pill__spin" />
+              <Spinner size={ICON.XS} tone="current" delay={false} className="mr-1.5" />
               {row.label}
             </>
           ) : (
@@ -69,7 +72,9 @@ function UpdateNotesCard({
         {notes.date !== undefined && <time dateTime={notes.date}>{releaseDay(notes.date)}</time>}
       </div>
       <ReleaseNotesLists notes={notes} />
-      <div className="update-notes-card__hint">Click Update to restart</div>
+      <div className="pt-2 border-t border-line text-muted [font:var(--type-meta)]">
+        Click Update to restart
+      </div>
     </>
   );
 }

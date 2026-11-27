@@ -280,7 +280,7 @@ export function PaletteBody({
             }}
             placeholder={view.placeholder}
             spellCheck={false}
-            className="command-palette__input"
+            className="min-w-0 flex-1 h-full p-0 border-0 outline-none text-ink bg-transparent [font:var(--weight-heading)_var(--text-lede)/1.2_var(--sans)] focus-visible:outline-none placeholder:text-placeholder"
           />
         </div>
       </div>
@@ -294,7 +294,7 @@ export function PaletteBody({
               <Command.Group
                 key={section}
                 heading={<span className="picker-layout__heading">{SECTION_LABEL[section]}</span>}
-                className="command-palette__group"
+                className="[&_[cmdk-group-items]]:grid [&_[cmdk-group-items]]:gap-[var(--list-gap)]"
               >
                 {items.map((entry) => {
                   return (

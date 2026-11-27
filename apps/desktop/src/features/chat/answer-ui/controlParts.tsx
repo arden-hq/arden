@@ -27,14 +27,21 @@ export const ChildPart: ComponentRenderer<unknown> = () => null;
 
 const { Tabs: SegmentedTabs, Tab: SegmentedTab } = createTabs<string>();
 
+const AU_FIELD =
+  "grid items-center gap-3 min-h-[var(--control-size-md)] [&>[role=tablist]]:justify-self-start";
+const AU_FIELD_LABELED = `${AU_FIELD} grid-cols-[var(--au-field-label-track)_minmax(0,1fr)]`;
+const AU_FIELD_LABEL = "[font:var(--type-label)] text-ink-soft";
+const AU_STEPPER_BTN =
+  "appearance-none border-0 w-[var(--control-size-sm)] h-[calc(var(--control-size-sm)-var(--space-1))] rounded-control bg-[light-dark(var(--panel),var(--control-bg))] shadow-[var(--control-shadow)] text-ink [font:var(--type-label)] text-lede cursor-default transition-[transform,opacity] duration-[var(--motion-snap)] ease-[var(--smooth-out)] active:scale-[var(--press-scale)] disabled:cursor-default";
+
 export const SegmentedPart: ComponentRenderer<PartProps<"Segmented">> = ({ props }) => {
   const field = useStateField(props.name, props.value);
   const off = useControlsOff();
   const items = props.options.map((o) => o.props);
   const current = String(field.value ?? items[0]?.value ?? "");
   return (
-    <div className="au-field">
-      {props.label ? <span className="au-field__label">{props.label}</span> : null}
+    <div className={props.label ? AU_FIELD_LABELED : `${AU_FIELD} grid-cols-[minmax(0,1fr)]`}>
+      {props.label ? <span className={AU_FIELD_LABEL}>{props.label}</span> : null}
       <SegmentedTabs
         value={current}
         onChange={(next) => {
@@ -67,8 +74,8 @@ export const SliderPart: ComponentRenderer<PartProps<"Slider">> = ({ props }) =>
   const off = useControlsOff();
   const value = asNumber(field.value ?? props.min);
   return (
-    <div className="au-field au-field--slider">
-      <span className="au-field__label">{props.label}</span>
+    <div className={`au-field ${AU_FIELD_LABELED}`}>
+      <span className={AU_FIELD_LABEL}>{props.label}</span>
       {props.stops && props.stops.length > 1 ? (
         <Slider
           label={props.label}
@@ -97,10 +104,12 @@ export const SwitchPart: ComponentRenderer<PartProps<"Switch">> = ({ props }) =>
   const field = useStateField(props.label, props.value);
   const off = useControlsOff();
   return (
-    <label className="au-switch">
-      <span className="au-switch__text">
-        <span className="au-switch__label">{props.label}</span>
-        {props.hint ? <span className="au-switch__hint">{props.hint}</span> : null}
+    <label className="flex items-center justify-between gap-3 min-h-[var(--control-size-md)] cursor-default">
+      <span className="flex flex-col min-w-0">
+        <span className={AU_FIELD_LABEL}>{props.label}</span>
+        {props.hint ? (
+          <span className="[font:var(--type-meta)] text-muted">{props.hint}</span>
+        ) : null}
       </span>
       <SwitchControl
         checked={field.value === true}
@@ -119,22 +128,28 @@ export const StepperPart: ComponentRenderer<PartProps<"Stepper">> = ({ props }) 
   const set = (next: number) => field.setValue(Math.min(props.max, Math.max(props.min, next)));
   const noun = props.label.toLowerCase();
   return (
-    <div className="au-field">
-      <span className="au-field__label">{props.label}</span>
-      <span className="au-stepper" data-plate="tray" data-tone="tint">
+    <div className={AU_FIELD_LABELED}>
+      <span className={AU_FIELD_LABEL}>{props.label}</span>
+      <span
+        className="inline-flex items-center gap-1 justify-self-start"
+        data-plate="tray"
+        data-tone="tint"
+      >
         <Button
           variant="bare"
-          className="au-stepper__btn"
+          className={AU_STEPPER_BTN}
           aria-label={`Fewer ${noun}`}
           disabled={off || n <= props.min}
           onClick={() => set(n - 1)}
         >
           −
         </Button>
-        <span className="au-stepper__value tabular-nums">{n}</span>
+        <span className="min-w-6 text-center [font:var(--type-label)] font-semibold text-ink tabular-nums">
+          {n}
+        </span>
         <Button
           variant="bare"
-          className="au-stepper__btn"
+          className={AU_STEPPER_BTN}
           aria-label={`More ${noun}`}
           disabled={off || n >= props.max}
           onClick={() => set(n + 1)}

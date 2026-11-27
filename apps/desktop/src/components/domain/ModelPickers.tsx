@@ -160,34 +160,34 @@ function ModelCatalog({
             }
             side={anchored && heldSide ? heldSide : side}
             align={align}
-            className="model-picker__positioner"
+            className="z-[var(--z-nested)] outline-none"
           >
             <Combobox.Popup
               ref={popupRef}
               aria-label="Choose model"
               data-picker-layout="catalog"
               className={clsx(
-                "model-picker__popup model-picker__model-menu surface-popover",
+                "model-picker__popup surface-popover max-h-[var(--available-height)] overflow-hidden text-ink outline-none",
                 PICKER_POPUP_MOTION
               )}
             >
-              <div {...CORNER.fill} className="model-picker__search picker-layout__search">
+              <div
+                {...CORNER.fill}
+                className="flex-none min-w-0 min-h-[var(--control-size-lg)] px-3 grid grid-cols-[var(--icon-size)_minmax(0,1fr)] items-center gap-2 border border-line-strong text-muted bg-[var(--field-bg)] shadow-[var(--field-shadow)] transition-[border-color,box-shadow,background] duration-[var(--motion-base)] ease-[var(--smooth-out)] hover:bg-[var(--panel-strong)] focus-within:border-[var(--field-ring-focus)] focus-within:shadow-[var(--field-shadow),var(--field-halo)] [&>svg]:size-[var(--icon-size)] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-full [&_input]:p-0 [&_input]:border-0 [&_input]:text-ink [&_input]:bg-transparent [&_input]:outline-none [&_input]:text-[length:var(--text-label)] [&_input::placeholder]:text-placeholder"
+              >
                 <Search aria-hidden />
                 <Combobox.Input placeholder="Search models…" />
               </div>
               <Combobox.Empty className={emptyLineClass()}>No matches.</Combobox.Empty>
-              <Combobox.List
-                ref={listRef}
-                className="model-picker__model-list picker-layout__results"
-              >
+              <Combobox.List ref={listRef} className="picker-layout__results max-h-50">
                 {(group: { value: string; items: string[] }) => (
                   <Combobox.Group
                     key={group.value}
                     items={group.items}
-                    className="model-picker__group"
+                    className="flex flex-col gap-y-[var(--list-gap)] not-last:pb-[var(--picker-gap)]"
                   >
                     {groups.length > 1 && (
-                      <Combobox.GroupLabel className="picker-layout__heading">
+                      <Combobox.GroupLabel className="block pt-2 px-[var(--picker-row-inset)] pb-1 text-muted [font:var(--weight-semibold)_var(--text-metadata)/1_var(--sans)] select-none">
                         {group.value}
                       </Combobox.GroupLabel>
                     )}
@@ -265,11 +265,17 @@ function SizedLane({
 
   return (
     <span
-      className={clsx("model-picker__lane", className)}
+      className={clsx(
+        "relative inline-flex items-center overflow-clip [overflow-clip-margin:2px] transition-[width] duration-[var(--motion-sheet)] ease-[var(--smooth-out)]",
+        className
+      )}
       style={width === undefined ? undefined : { width }}
     >
-      <span className="model-picker__lane-live">{children}</span>
-      <span aria-hidden className="model-picker__lane-sizers">
+      <span className="inline-flex items-center whitespace-nowrap">{children}</span>
+      <span
+        aria-hidden
+        className="absolute top-0 left-0 invisible pointer-events-none whitespace-nowrap"
+      >
         {options.map((option) => (
           <span
             key={option}
@@ -301,13 +307,22 @@ function EffortScale({
   const unset = effort === null;
 
   return (
-    <div className="composer-effort" data-unset={unset ? "" : undefined}>
-      <div className="composer-effort__head">
-        <span className="composer-effort__name">Effort</span>
+    <div
+      className="relative mt-[var(--picker-gap)] pt-2.5 grid gap-[var(--picker-gap)] before:content-[''] before:absolute before:top-0 before:inset-x-[var(--picker-row-inset)] before:h-[var(--border-width)] before:bg-line before:pointer-events-none"
+      data-unset={unset ? "" : undefined}
+    >
+      <div className="min-h-[var(--control-size-sm)] py-0 ps-[var(--picker-row-inset)] pe-1 flex items-center gap-1.5">
+        <span className="flex-none text-ink-soft [font:var(--weight-regular)_var(--text-label)/1_var(--sans)]">
+          Effort
+        </span>
         <SizedLane
           options={laneOptions}
           value={reasoningEffortLabel(effort)}
-          className="composer-effort__level"
+          className={`min-w-0 whitespace-nowrap [font:var(--weight-medium)_var(--text-label)/1_var(--sans)] ${
+            unset
+              ? "text-[color-mix(in_oklab,var(--muted)_62%,transparent)] font-normal"
+              : "text-ink"
+          }`}
         >
           <BlurSwap swapKey={reasoningEffortLabel(effort)} pace="considered">
             {reasoningEffortLabel(effort)}
@@ -315,7 +330,7 @@ function EffortScale({
         </SizedLane>
         <button
           type="button"
-          className="composer-effort__reset"
+          className="ms-auto flex-none py-1 px-1.5 border-0 text-muted bg-transparent [font:var(--weight-regular)_var(--text-label)/1_var(--sans)] cursor-default transition-[color,background] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink hover:bg-[var(--state-hover-bg)]"
           {...CORNER.fill}
           hidden={unset}
           onClick={() => onSelect(null)}
@@ -323,7 +338,7 @@ function EffortScale({
           Reset
         </button>
       </div>
-      <div className="composer-effort__scale" onKeyDown={(event) => event.stopPropagation()}>
+      <div className="flex justify-center" onKeyDown={(event) => event.stopPropagation()}>
         <Slider
           label="Reasoning effort"
           stops={stops}
@@ -386,19 +401,19 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
           </Combobox.Trigger>
         ) : (
           <Combobox.Trigger
-            className="composer-model-trigger"
+            className="h-[var(--control-size-md)] min-w-0 px-2.5 inline-flex items-center gap-1.5 border-0 rounded-control text-ink [font:var(--weight-regular)_var(--text-label)/1_var(--sans)] outline-none bg-[light-dark(var(--paper),var(--field-bg))] shadow-[var(--field-ringed-shadow)] transition-[background,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-[var(--field-hover-bg)] data-[popup-open]:bg-[var(--state-hover-bg)] active:scale-[var(--press-scale)] focus-visible:shadow-[var(--field-ringed-shadow),var(--focus-ring)]"
             data-appearance={props.appearance}
             title={currentModel ?? undefined}
             aria-label={ariaLabel}
           >
-            <BlurSwap swapKey={pillText} pace="considered" className="composer-model-trigger__name">
+            <BlurSwap swapKey={pillText} pace="considered" className="flex-1 min-w-0 truncate">
               {pillText}
             </BlurSwap>
             {hasEfforts && currentEffort !== null && (
               <SizedLane
                 options={efforts.map(reasoningEffortLabel)}
                 value={reasoningEffortLabel(currentEffort)}
-                className="composer-model-trigger__effort"
+                className="flex-none text-muted whitespace-nowrap"
               >
                 <BlurSwap swapKey={currentEffort} pace="considered">
                   {reasoningEffortLabel(currentEffort)}

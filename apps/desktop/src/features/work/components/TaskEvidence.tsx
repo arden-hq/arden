@@ -141,7 +141,7 @@ export const TaskEvidence = forwardRef<
         }}
       />
       {busy && (
-        <p className="task-peek__muted" role="status">
+        <p className="text-muted" role="status">
           Working on the file…
         </p>
       )}
@@ -296,13 +296,13 @@ function AttachmentPreview({
   return (
     <>
       {state.truncated && (
-        <p className="task-peek__muted">Preview shortened. Download to read the full file.</p>
+        <p className="text-muted">Preview shortened. Download to read the full file.</p>
       )}
       {state.content.length === 0 ? (
-        <p className="task-peek__muted">This file is empty.</p>
+        <p className="text-muted">This file is empty.</p>
       ) : (
         <div
-          className="task-peek__file-content scroll-thin"
+          className="[overflow-wrap:anywhere] scroll-thin"
           role="region"
           aria-label={attachment.name}
           tabIndex={0}

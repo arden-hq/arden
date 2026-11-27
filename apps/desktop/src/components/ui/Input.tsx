@@ -132,14 +132,14 @@ export function Input({
             {slotStart}
             {input}
             {(slotEnd != null || showClear || revealable) && (
-              <span className="arden-field-trailing">
+              <span className="justify-self-end inline-flex items-center gap-1 ms-1 text-muted [font:var(--type-meta-strong)] tabular-nums whitespace-nowrap">
                 {slotEnd != null && <span>{slotEnd}</span>}
                 {showClear && (
                   <button
                     type="button"
                     onClick={onClear}
                     aria-label={clearLabel}
-                    className="arden-field-action"
+                    className="size-[var(--icon-size)] grid place-items-center rounded-tag text-inherit hover:text-ink hover:bg-[var(--state-hover-bg)]"
                   >
                     <X size={ICON.MD} />
                   </button>
@@ -152,7 +152,7 @@ export function Input({
                     aria-pressed={shown}
                     disabled={rest.disabled === true || asking}
                     tabIndex={rest.tabIndex}
-                    className="arden-field-action"
+                    className="size-[var(--icon-size)] grid place-items-center rounded-tag text-inherit hover:text-ink hover:bg-[var(--state-hover-bg)]"
                   >
                     {shown ? <ViewOff size={ICON.MD} /> : <View size={ICON.MD} />}
                   </button>

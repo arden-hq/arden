@@ -14,7 +14,14 @@ export function SidebarPlaceSlot({ label }: { readonly label: string }): React.J
     slot = element;
     for (const listener of listeners) listener();
   }, []);
-  return <div ref={attach} className="sidebar-place-slot" aria-label={label} role="region" />;
+  return (
+    <div
+      ref={attach}
+      className="flex min-h-0 flex-1 flex-col [&>*]:flex [&>*]:min-h-0 [&>*]:flex-1 [&>*]:flex-col"
+      aria-label={label}
+      role="region"
+    />
+  );
 }
 
 export function SidebarPlacePortal({

@@ -1,5 +1,6 @@
 import "@/components/layout/hit-reach.css";
 import type { Ref } from "react";
+import { Switch } from "@base-ui/react/switch";
 import clsx from "clsx";
 
 interface SwitchControlProps {
@@ -22,20 +23,32 @@ export function SwitchControl({
   ref
 }: SwitchControlProps): React.JSX.Element {
   return (
-    <button
+    <Switch.Root
       ref={ref}
-      type="button"
-      role="switch"
+      nativeButton
+      render={<button type="button" />}
+      checked={checked}
+      disabled={disabled}
+      onCheckedChange={onChange}
       data-hit="24"
       data-hit-reach="switch"
-      aria-checked={checked}
       aria-label={ariaLabel}
       aria-labelledby={labelledBy}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={clsx("switch-control", checked && "switch-control-on", className)}
+      className={clsx(
+        "switch-control relative inline-flex items-center shrink-0 p-0 w-8 h-4.5 border-0 rounded-control [[data-corners=square]_&]:rounded-tag cursor-default disabled:cursor-not-allowed appearance-none transition-colors duration-fast ease-out focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]",
+        checked
+          ? "switch-control-on bg-ink shadow-none"
+          : "bg-[var(--switch-track)] shadow-[var(--switch-track-shadow)]",
+        className
+      )}
     >
-      <span aria-hidden className="switch-control-knob" />
-    </button>
+      <Switch.Thumb
+        aria-hidden
+        className={clsx(
+          "switch-control-knob absolute z-[var(--z-raised)] top-0.5 left-0.5 size-3.5 rounded-control [[data-corners=square]_&]:rounded-mark shadow-[var(--switch-thumb-shadow)] pointer-events-none transition-transform duration-fast ease-out",
+          checked ? "bg-surface translate-x-3.5" : "bg-[var(--switch-thumb)]"
+        )}
+      />
+    </Switch.Root>
   );
 }

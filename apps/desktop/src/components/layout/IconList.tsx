@@ -1,8 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
-import "./icon-list.css";
 
 export function IconList({ children }: { children: ReactNode }): ReactElement {
-  return <ul className="icon-list">{children}</ul>;
+  return <ul className="flex flex-col gap-3 my-0 px-0 list-none">{children}</ul>;
 }
 
 export function IconListItem({
@@ -13,8 +12,10 @@ export function IconListItem({
   children: ReactNode;
 }): ReactElement {
   return (
-    <li>
-      <span aria-hidden>{icon}</span>
+    <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-3 items-start text-ink-soft text-base leading-[var(--leading-body)] text-pretty">
+      <span aria-hidden className="flex items-center h-[calc(1em*var(--leading-body))] text-muted">
+        {icon}
+      </span>
       <span>{children}</span>
     </li>
   );

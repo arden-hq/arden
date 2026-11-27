@@ -51,18 +51,24 @@ export function HandoffMessage({ id }: { id: string }): React.JSX.Element | null
   const at = message.turn?.startedAt;
   return (
     <article
-      className={clsx("chat-handoff", entryAnimation(message, "animate-fade-in"))}
+      className={clsx(
+        "grid grid-cols-[minmax(0,1fr)] min-w-0 mb-3 justify-self-start max-w-[var(--bubble-measure)]",
+        entryAnimation(message, "animate-fade-in")
+      )}
       data-id={id}
       data-source-index={message.sourceIndex}
     >
       <Card>
-        <div className="chat-relation" role="note">
+        <div
+          className="flex flex-wrap items-center gap-x-1.5 gap-y-1 py-0 mb-2 [font:var(--type-meta)] text-muted [&_svg]:flex-none"
+          role="note"
+        >
           <Reply size={ICON.XS} aria-hidden />
           <span>From</span>
           <DestinationLink
             destinationRef={{ kind: "session", session_ref: source.sessionRef }}
             href={`arden:session/${source.sessionRef}`}
-            className="chat-relation__name"
+            className="font-medium"
           >
             {sourceName}
           </DestinationLink>
@@ -76,8 +82,8 @@ export function HandoffMessage({ id }: { id: string }): React.JSX.Element | null
 
 function ClampedBrief({ content }: { content: string }) {
   return (
-    <div className="chat-handoff__brief">
-      <ClampedText lines={5} className="chat-handoff__clip">
+    <div>
+      <ClampedText lines={5} className="leading-[var(--leading-reading)]">
         <Markdown content={content} className="board-assistant__prose break-words" />
       </ClampedText>
     </div>

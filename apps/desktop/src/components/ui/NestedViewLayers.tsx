@@ -1,8 +1,14 @@
 import { useRef, useState, type ReactNode } from "react";
+import clsx from "clsx";
 import { useReducedMotionConfig } from "motion/react";
 import "@/components/ui/nested-views.css";
-import "@/components/layout/navigation.css";
 import { useResizeObserver } from "@/lib/react/observeLayout";
+
+const LAYER_KIND_CLASS: Record<NestedLayer["kind"], string> = {
+  menu: "flex flex-col gap-[var(--list-gap)]",
+  "menu-form": "flex flex-col gap-[var(--list-gap)] w-59 pt-0.5 px-1 pb-1.5",
+  peek: "w-full flex flex-col min-h-0 max-h-[calc(100dvh-3.5rem-var(--floating-edge))]"
+};
 
 export interface NestedLayer {
   readonly id: string;
@@ -44,7 +50,7 @@ export function NestedViewLayers({
         return (
           <div
             key={layer.id}
-            className="nested-views__layer"
+            className={clsx("nested-views__layer", LAYER_KIND_CLASS[layer.kind])}
             data-nested-kind={layer.kind}
             ref={live ? liveRef : undefined}
             role={layer.title ? "group" : undefined}

@@ -29,7 +29,10 @@ export function WorkspaceRailFooter({
   label: string;
 }): React.JSX.Element {
   return (
-    <nav className="workspace-rail__footer" aria-label={label}>
+    <nav
+      className="workspace-rail__footer flex relative flex-none flex-col items-stretch mt-auto pt-[calc(var(--row-inset)+1px)]"
+      aria-label={label}
+    >
       {children}
     </nav>
   );

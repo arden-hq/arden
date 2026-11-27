@@ -10,8 +10,7 @@ import {
 import clsx from "clsx";
 import type { ArdenIcon } from "@/components/icons";
 import { Spinner } from "@/components/ui/Spinner";
-import { Tooltip } from "@/components/ui/Tooltip";
-import type { TooltipSide } from "@/components/ui/tooltipPlacement";
+import { Tooltip, type TooltipSide } from "@/components/ui/Tooltip";
 import { useLabelWidth } from "@/hooks/useLabelWidth";
 import { useMergedRef } from "@/hooks/useMergedRef";
 import { useTruncatedWithin } from "@/hooks/useTruncated";
@@ -62,10 +61,14 @@ const BUTTON_ICON_PX = ICON.MD;
 function buttonIcon(icon: ButtonIcon | undefined): ReactNode {
   if (icon === undefined) return null;
   return typeof icon === "function" ? (
-    createElement(icon, { size: BUTTON_ICON_PX, className: "arden-button__icon" })
+    createElement(icon, { size: BUTTON_ICON_PX, className: "arden-button__icon shrink-0" })
   ) : (
-    <span className="arden-button__icon">{icon}</span>
+    <span className="arden-button__icon inline-flex shrink-0">{icon}</span>
   );
+}
+
+export function BareButton(props: Omit<ButtonProps, "variant">): React.JSX.Element {
+  return <Button variant="bare" {...props} />;
 }
 
 export function Button({
@@ -192,8 +195,8 @@ export function Button({
       {buttonIcon(Leading)}
       {busy ? (
         <>
-          <span className="arden-button__label">{children}</span>
-          <span className="arden-button__spinner">
+          <span className="opacity-0">{children}</span>
+          <span className="absolute inset-0 grid place-items-center">
             <Spinner size={ICON.SM} delay={false} />
           </span>
         </>

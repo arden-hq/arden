@@ -47,7 +47,6 @@ import { SidebarPlacePortal } from "@/components/workspace/SidebarPlaceSlot";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useLatest } from "@/lib/react/useLatest";
 import { ICON } from "@/lib/theme/icons";
-import "@/features/automations/components/automations-workspace.css";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
@@ -393,14 +392,15 @@ function AutomationsWorkspace({ failures }: { readonly failures: ReactNode }) {
       </SidebarPlacePortal>
 
       <ViewFill as="main" place="pane">
-        <Button
-          className="automation-workspace__back"
-          variant="quiet"
-          leadingIcon={ArrowLeft02}
-          onClick={() => requestIntent({ kind: "back" })}
-        >
-          Automations
-        </Button>
+        <div className="hidden max-[46.25rem]:block max-[46.25rem]:absolute max-[46.25rem]:z-[var(--z-sticky)] max-[46.25rem]:top-[var(--chrome-control-inset)] max-[46.25rem]:left-[var(--chrome-sidebar-toggle-left)] max-[46.25rem]:pl-3.5">
+          <Button
+            variant="quiet"
+            leadingIcon={ArrowLeft02}
+            onClick={() => requestIntent({ kind: "back" })}
+          >
+            Automations
+          </Button>
+        </div>
         <TabPanels value={detailKey} direction={detailDirection} axis={detailAxis} size="fill">
           {seed ? (
             <AutomationDetail

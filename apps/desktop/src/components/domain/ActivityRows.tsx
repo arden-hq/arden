@@ -63,7 +63,15 @@ export function StepGlyph({
   appIcon?: string | undefined;
 }): React.JSX.Element {
   if (appIcon !== undefined && !errored)
-    return <img className="step-app-glyph" src={appIcon} alt="" width={size} height={size} />;
+    return (
+      <img
+        className="block flex-none object-contain"
+        src={appIcon}
+        alt=""
+        width={size}
+        height={size}
+      />
+    );
   const Icon = errored ? AlertCircle : ICON_BY_KEY[iconKey];
   return <Icon size={size} className={errored ? "text-bad" : undefined} />;
 }

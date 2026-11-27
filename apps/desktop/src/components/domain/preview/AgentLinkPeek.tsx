@@ -81,18 +81,22 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
   const model = runId ? runModel : modelIdOf(session.chat_model);
   const StatusIcon = statusIcons[status];
   const workspace = agentWorkspaceOf(session);
+  const rowClass =
+    "flex items-start gap-2 [&>svg]:flex-none [&>svg]:mt-0.5 [&>svg]:text-muted [&>span]:min-w-0 [&>span]:[overflow-wrap:anywhere]";
   return (
     <>
-      <header className="object-preview__head">
+      <header className="min-w-0 grid gap-0.5">
         <div className="flex items-start gap-2">
           <span className="shrink-0 text-muted mt-0.5" role="img" aria-label={statusText}>
             {running ? <MotionMark motion="relay" size={ICON.SM} /> : <StatusIcon size={ICON.SM} />}
           </span>
-          <b className="agent-link-peek__name">{nameText(session.name)?.trim() || "Agent"}</b>
+          <b className="min-w-0 text-ink [font:var(--weight-semibold)_var(--text-body)/1.3_var(--sans)] tracking-[var(--tracking-title)] whitespace-normal [overflow-wrap:anywhere]">
+            {nameText(session.name)?.trim() || "Agent"}
+          </b>
         </div>
       </header>
-      <div className="agent-link-peek__meta">
-        <div className="agent-link-peek__row text-ink-soft">
+      <div className="grid gap-1 [font:var(--type-meta)] text-muted">
+        <div className={`${rowClass} text-ink-soft`}>
           <Activity01 size={ICON.XS} aria-hidden />
           {status === "unknown" && !activity ? (
             <Spinner label="Loading activity" />
@@ -101,13 +105,13 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
           )}
         </div>
         {model && (
-          <div className="agent-link-peek__row">
+          <div className={rowClass}>
             <Sparkles size={ICON.XS} aria-hidden />
             <span>{pickModelName(model, catalog)}</span>
           </div>
         )}
         {workspace !== undefined && (
-          <div className="agent-link-peek__row">
+          <div className={rowClass}>
             <Folder size={ICON.XS} aria-hidden />
             <span className="font-mono">{workspace}</span>
           </div>

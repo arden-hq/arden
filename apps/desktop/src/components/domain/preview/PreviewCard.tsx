@@ -75,38 +75,51 @@ export function PreviewCard({
   });
   return (
     <>
-      <header className="object-preview__head">
-        <b>
+      <header className="min-w-0 grid gap-0.5">
+        <b className="min-w-0 text-ink [font:var(--weight-semibold)_var(--text-body)/1.3_var(--sans)] tracking-[var(--tracking-title)]">
           <BlurSwap swapKey={data?.title ?? ""} className="max-w-full">
-            <span className="object-preview__title">{data?.title ?? label}</span>
+            <span className="line-clamp-2 [overflow-wrap:anywhere]">{data?.title ?? label}</span>
           </BlurSwap>
         </b>
-        {data?.meta && <small>{data.meta}</small>}
+        {data?.meta && (
+          <small className="truncate text-muted [font:var(--type-meta)]">{data.meta}</small>
+        )}
       </header>
       {cited.map((citation, index) => (
-        <p key={index} className="object-preview__excerpt object-preview__citation">
+        <p
+          key={index}
+          className="object-preview__citation my-0 line-clamp-5 text-ink text-base leading-[var(--leading-body)]"
+        >
           {citedText(citation.line, citation.mention)}
         </p>
       ))}
       {cited.length === 0 && (data === undefined || data.body !== undefined) && (
         <BlurSwap variant="block" swapKey={phase.kind}>
           {phase.kind === "loading" && (
-            <SkeletonGroup className="object-preview__lines">
+            <SkeletonGroup className="grid gap-1.5 py-0.5">
               <Skeleton height="0.75rem" />
               <Skeleton height="0.75rem" width="72%" />
             </SkeletonGroup>
           )}
           {phase.kind === "missing" && (
-            <p className="object-preview__state">Couldn’t find this {NOUN[kind]}.</p>
+            <p className="my-0 text-muted [font:var(--weight-heading)_var(--text-label)/1.5_var(--sans)] text-pretty">
+              Couldn’t find this {NOUN[kind]}.
+            </p>
           )}
           {phase.kind === "error" && (
-            <p className="object-preview__state">Couldn’t load this {NOUN[kind]}.</p>
+            <p className="my-0 text-muted [font:var(--weight-heading)_var(--text-label)/1.5_var(--sans)] text-pretty">
+              Couldn’t load this {NOUN[kind]}.
+            </p>
           )}
-          {data?.body && <p className="object-preview__excerpt">{data.body}</p>}
+          {data?.body && (
+            <p className="my-0 line-clamp-5 text-ink text-base leading-[var(--leading-body)]">
+              {data.body}
+            </p>
+          )}
         </BlurSwap>
       )}
       {(data?.space || data?.where) && (
-        <footer className="object-preview__foot">
+        <footer className="truncate text-muted [font:var(--type-meta)]">
           {data.space && <SpaceName spaceKey={data.space.key}>{data.space.title}</SpaceName>}
           {data.space && data.where && ", "}
           {data.where}

@@ -77,7 +77,6 @@
   --space-5: 1.25rem;
   --space-6: 1.5rem;
   --space-8: 2rem;
-  --space-10: 2.5rem;
   --list-gap: 2px;
   --row-inset: var(--space-1);
   --glyph-bearing: 2px;
@@ -238,7 +237,6 @@
   --popover-offset-above: calc(-1 * var(--popover-offset));
   --popover-blur: var(--motion-blur-subtle);
   --popover-scale: 0.985;
-  --session-title-fade: 1.5rem;
   --bar-width: 17.25rem;
   --floating-edge: 1rem;
   --shell-titlebar-height: 3rem;
@@ -289,7 +287,6 @@
   --r-mark: 4px;
   --surface-radius: var(--r-panel);
   --surface-inset: 0px;
-  --content-line: calc(var(--surface-inset) + var(--card-inset));
   --pill-height: var(--control-size-xs);
   --pill-pad: var(--space-2-5);
   --pill-pad-lead: var(--space-2);

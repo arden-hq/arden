@@ -1,5 +1,5 @@
-import "@/components/layout/app-menu.css";
 import { useRef, useState } from "react";
+import clsx from "clsx";
 import { openFeedback } from "@/actions/feedback";
 import { navigateToPanel } from "@/actions/navigation";
 import { shortcutLabel } from "@/lib/shell/shortcuts";
@@ -114,16 +114,19 @@ export function AppMenu({
         matchAnchorWidth={!compact}
         variant="menu"
         ariaLabel="Arden"
-        className="app-menu"
+        className="w-62! min-w-45!"
         dismissGroup={MENU_GROUP}
       >
         <MenuItemScope appearance="rail">
-          <div ref={versionLine} className="app-menu__version">
+          <div
+            ref={versionLine}
+            className="flex min-h-[var(--control-size-sm)] items-center justify-between gap-2 py-1.5 px-2 text-muted text-xs"
+          >
             <span>Arden {__APP_VERSION__}</span>
             {history.length > 0 && (
               <button
                 type="button"
-                className="app-menu__whats-new"
+                className="p-0 border-0 rounded-mark bg-none text-inherit [font:inherit] underline decoration-transparent underline-offset-[2px] cursor-default transition-[color,text-decoration-color] duration-fast ease-out hover:text-ink aria-[expanded=true]:text-ink hover:decoration-[color-mix(in_oklab,var(--ink)_35%,transparent)]"
                 aria-haspopup="dialog"
                 aria-expanded={changelog}
                 onClick={() => setChangelog((current) => !current)}
@@ -135,11 +138,16 @@ export function AppMenu({
           <ContextMenuItem
             role="menuitem"
             tabIndex={-1}
-            className="app-menu__update"
             data-attention={update.attention || undefined}
             data-tone={update.icon === "alert" ? "danger" : undefined}
             leading={
-              <span className="app-menu__update-icon">
+              <span
+                className={clsx(
+                  "inline-grid place-items-center leading-none",
+                  update.icon === "alert" && "text-bad",
+                  update.icon !== "alert" && update.attention && "text-accent"
+                )}
+              >
                 <DynamicIconSwap swapKey={update.icon}>
                   <UpdateIcon icon={update.icon} busy={update.busy} />
                 </DynamicIconSwap>
@@ -148,7 +156,7 @@ export function AppMenu({
             trailing={
               update.trailing === undefined ? undefined : (
                 <span
-                  className="app-menu__update-trailing"
+                  className="flex-none text-muted tabular-nums whitespace-nowrap"
                   data-action={update.trailingAction || undefined}
                 >
                   {update.trailing}
@@ -161,11 +169,11 @@ export function AppMenu({
               void actOnUpdate("row");
             }}
           >
-            <BlurSwap swapKey={update.label} className="app-menu__update-label">
+            <BlurSwap swapKey={update.label} className="block! truncate">
               {update.label}
             </BlurSwap>
             {update.enabled || update.title === undefined ? null : (
-              <span className="app-menu__update-hint">{update.title}</span>
+              <span className="block text-muted text-xs">{update.title}</span>
             )}
           </ContextMenuItem>
           <ContextMenuItem
@@ -192,7 +200,10 @@ export function AppMenu({
           >
             Memory
           </ContextMenuItem>
-          <div className="arden-context-menu__separator" role="separator" />
+          <div
+            className="flex-none h-0 mt-[calc(-1*var(--list-gap))] border-0 bg-none"
+            role="separator"
+          />
           <AppMenuPlan
             onOpen={() => {
               setOpen(false);
@@ -209,7 +220,11 @@ export function AppMenu({
                 iconB={<Moon02 size={ICON.SM} />}
               />
             }
-            trailing={<span className="arden-context-menu__value">{THEME_LABEL[theme]}</span>}
+            trailing={
+              <span className="pl-3 flex-none text-muted text-metadata tabular-nums">
+                {THEME_LABEL[theme]}
+              </span>
+            }
             onClick={() => setPref("theme", NEXT_THEME[theme])}
           >
             Theme
@@ -225,7 +240,10 @@ export function AppMenu({
           >
             Send feedback
           </ContextMenuItem>
-          <div className="arden-context-menu__separator" role="separator" />
+          <div
+            className="flex-none h-0 mt-[calc(-1*var(--list-gap))] border-0 bg-none"
+            role="separator"
+          />
           <ContextMenuItem
             role="menuitem"
             tabIndex={-1}

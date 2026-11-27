@@ -2,7 +2,6 @@ import { useRef, type ReactNode } from "react";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { AnimatePresence, motion, useIsPresent, useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
-import "@/components/ui/blur-swap.css";
 import {
   BLUR,
   DISTANCE,
@@ -69,10 +68,13 @@ export function BlurSwap({
   const exit = { opacity: 0, transform: `translateY(${exitY})`, filter: `blur(${blurPx}px)` };
   const transition = swapTransition(variant, pace);
 
-  if (reducedMotion) return <span className={clsx("blur-swap", className)}>{children}</span>;
+  if (reducedMotion)
+    return <span className={clsx("inline-flex items-center", className)}>{children}</span>;
 
   return (
-    <span className={clsx("blur-swap blur-swap--live", rolling && "blur-swap--roll", className)}>
+    <span
+      className={clsx("inline-flex items-center relative", rolling && "overflow-hidden", className)}
+    >
       <AnimatePresence initial={false}>
         <SwapLayer
           key={swapKey}

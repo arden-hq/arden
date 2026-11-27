@@ -2,7 +2,9 @@ import type { ReactElement, ReactNode } from "react";
 import { ListRow, ROW_LIST, type ListRowProps } from "@/components/ui/ListRow";
 import { RowList } from "./RowList";
 import { Button } from "@/components/ui/Button";
-import "./reference-list.css";
+import { withCssVars } from "@/lib/dom/cssVars";
+
+const HISTORY_ROWS_STYLE = withCssVars({ "--history-item-gap": "var(--space-1)" });
 
 export function ReferenceList({
   heading,
@@ -12,9 +14,15 @@ export function ReferenceList({
   children: ReactNode;
 }): ReactElement {
   return (
-    <div className={`reference-list ${ROW_LIST}`}>
-      {heading !== undefined && <p className="reference-list__heading">{heading}</p>}
-      <div className="reference-list__items">{children}</div>
+    <div className={`${ROW_LIST} [--row-body-gap:var(--space-0-5)] min-w-0 grid gap-2.5`}>
+      {heading !== undefined && (
+        <p className="my-0 px-[var(--row-content-inset)] text-muted [font:var(--type-meta)]">
+          {heading}
+        </p>
+      )}
+      <div className="grid gap-[var(--list-gap)] [&>.empty-line]:py-0 [&>.empty-line]:px-[var(--row-content-inset)]">
+        {children}
+      </div>
     </div>
   );
 }
@@ -54,13 +62,13 @@ export function ReferenceRow({
   return (
     <ListRow
       as="button"
-      className="reference-row"
+      className="[--row-font-size:var(--text-body)] [--row-title-weight:var(--weight-medium)] [--row-detail-size:var(--text-label)] focus-visible:[--reveal:1] focus-visible:[--reveal-delay:0ms] [&_.list-row\_\_detail]:grid [&_.list-row\_\_detail]:gap-[var(--row-body-gap)] [&_.list-row\_\_detail]:whitespace-normal"
       density={summary != null || metadata != null ? "tall" : "regular"}
       label={
         lead === undefined ? (
           label
         ) : (
-          <span className="reference-row__label">
+          <span className="flex min-w-0 items-center gap-[var(--row-gap-tight)] [&>svg]:flex-none [&>svg]:text-muted [&>span]:min-w-0 [&>span]:overflow-hidden [&>span]:text-ellipsis">
             {lead}
             <span>{label}</span>
           </span>
@@ -70,8 +78,12 @@ export function ReferenceRow({
       detail={
         summary != null || metadata != null ? (
           <>
-            {summary != null && <span className="reference-row__summary">{summary}</span>}
-            {metadata != null && <span className="reference-row__metadata">{metadata}</span>}
+            {summary != null && (
+              <span className="line-clamp-2 text-ink-soft leading-[var(--leading-body)] text-pretty">
+                {summary}
+              </span>
+            )}
+            {metadata != null && <span className="min-w-0 truncate">{metadata}</span>}
           </>
         ) : undefined
       }
@@ -90,7 +102,7 @@ export function HistoryRows({
   toggle?: { label: string; onToggle: () => void } | undefined;
 }): ReactElement {
   return (
-    <div className="history-rows">
+    <div className="grid gap-6" style={HISTORY_ROWS_STYLE}>
       <RowList
         profile="history"
         columns={[
@@ -102,7 +114,7 @@ export function HistoryRows({
         {children}
       </RowList>
       {toggle !== undefined && (
-        <div className="history-rows__toggle">
+        <div className="[--hang-start:var(--button-pad-inline-sm)]">
           <Button variant="ghost" size="sm" onClick={toggle.onToggle}>
             {toggle.label}
           </Button>
@@ -126,7 +138,7 @@ export function HistoryRow({
   return (
     <ListRow
       as="button"
-      className="history-row"
+      className="[--row-pad-block:var(--space-2)] text-muted [font:var(--type-meta-strong)] tabular-nums"
       label={actor}
       before={[time]}
       meta={stat}

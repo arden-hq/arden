@@ -1,9 +1,0 @@
-.lifted-mark {
-  display: grid;
-  place-items: center;
-  width: var(--rail-space-height);
-  height: var(--rail-space-height);
-  background: var(--panel);
-  box-shadow: var(--shadow-2);
-  cursor: grabbing;
-}

@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
+import clsx from "clsx";
 import { ChartHit } from "@/components/ui/charts/ChartHit";
 import { ChartTip } from "@/components/ui/charts/ChartTip";
 import { useChartHover } from "@/components/ui/charts/useChartHover";
-import "@/components/layout/mini-chart.css";
 
 export interface MiniChartPoint {
   readonly label: string;
@@ -26,23 +26,26 @@ export function MiniBars({
   const active = points[Number(hover.active?.key)];
   return (
     <>
-      <div className="mini-chart mini-chart--bar" data-active={active !== undefined || undefined}>
+      <div className="flex gap-1 items-end h-26" data-active={active !== undefined || undefined}>
         {points.map((point, index) => (
           <ChartHit
             key={`${point.label}:${index}`}
             as="div"
-            className="mini-chart__col"
+            className="flex-1 min-w-0 h-full flex flex-col gap-1 items-center"
             hover={hover}
             hitKey={String(index)}
             label={`${point.label}, ${point.value}`}
           >
-            <div className="mini-chart__slot">
+            <div className="w-full flex-1 min-h-0 flex items-end">
               <div
-                className="mini-chart__bar"
+                className={clsx(
+                  "w-full min-h-0.5 bg-accent rounded-t-mark rounded-b-hair relative transition-opacity duration-fast ease-out",
+                  active !== undefined && hover.active?.key !== String(index) && "opacity-35"
+                )}
                 style={{ blockSize: `${(point.number / peak) * 100}%` }}
               />
             </div>
-            <span className="mini-chart__label">{point.label}</span>
+            <span className="text-whisper [font:var(--type-meta)] tabular-nums">{point.label}</span>
           </ChartHit>
         ))}
       </div>
@@ -69,17 +72,28 @@ export function MiniLine({
     .join(" ");
   return (
     <>
-      <div className="mini-chart mini-chart--line">
-        <div className="mini-chart__plot">
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-            <path className="mini-chart__area" d={`${path} L100,100 L0,100 Z`} />
-            <path className="mini-chart__line" d={path} />
+      <div>
+        <div className="relative h-22">
+          <svg
+            className="w-full h-full block overflow-visible"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden
+          >
+            <path
+              className="fill-[var(--accent)] opacity-12 stroke-none"
+              d={`${path} L100,100 L0,100 Z`}
+            />
+            <path
+              className="fill-none stroke-[var(--accent)] [stroke-width:1.6] [vector-effect:non-scaling-stroke] [stroke-linejoin:round] [stroke-linecap:round]"
+              d={path}
+            />
           </svg>
           {points.map((point, index) => (
             <ChartHit
               key={`${point.label}:${index}`}
               as="div"
-              className="mini-chart__hit"
+              className="absolute inset-y-0 start-[var(--x)] w-[14%] -translate-x-1/2"
               hover={hover}
               hitKey={String(index)}
               label={`${point.label}, ${point.value}`}
@@ -88,13 +102,21 @@ export function MiniLine({
                 "--y": `${coords[index]?.y ?? 0}%`
               }}
             >
-              <span className="mini-chart__mark" />
+              <span
+                className={clsx(
+                  "absolute top-[var(--y)] start-1/2 size-1.75 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow-[0_0_0_6px_var(--state-hover-bg)] transition-opacity duration-fast ease-out",
+                  hover.active?.key === String(index) ? "opacity-100" : "opacity-0"
+                )}
+              />
             </ChartHit>
           ))}
         </div>
-        <div className="mini-chart__axis">
+        <div className="flex justify-between mt-1">
           {points.map((point, index) => (
-            <span key={`${point.label}:${index}`} className="mini-chart__label">
+            <span
+              key={`${point.label}:${index}`}
+              className="text-whisper [font:var(--type-meta)] tabular-nums"
+            >
               {point.label}
             </span>
           ))}

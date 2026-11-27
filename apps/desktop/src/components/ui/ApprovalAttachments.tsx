@@ -2,12 +2,10 @@ import type { ApprovalPresentation } from "@arden-hq/protocol/chat";
 import { formatBytes } from "@arden-hq/std/count";
 import { FileText, Link2 } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
-import { Badge } from "@/components/ui/Badge";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { ExternalLink } from "@/components/ui/ExternalLink";
 import { RotateCcw, Trash2 } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
-import "@/components/ui/approval-document.css";
 
 export function ApprovalAttachments({
   attachments,
@@ -23,12 +21,12 @@ export function ApprovalAttachments({
   if (attachments.length === 0) return null;
   return (
     <EdgeScroll
-      className="approval-attachments approval-document__payload"
+      className="approval-attachments approval-document__payload max-h-[var(--approval-attachments-cap,10rem)] [--scroll-edge-end:var(--space-3)]"
       tabIndex={tabIndex}
       role="region"
       aria-label="Attachments"
     >
-      <ul className="approval-document__attachments">
+      <ul className="flex min-w-0 flex-wrap gap-1.5 my-0 p-0 list-none">
         {attachments.map((file, position) => {
           const removed = file.kind === "file" && omitted.includes(file.index);
           const link =
@@ -38,21 +36,16 @@ export function ApprovalAttachments({
               ? file.url
               : undefined;
           return (
-            <li className="approval-document__attachment" key={position}>
-              <Badge
-                className="approval-document__file"
-                size="lg"
-                shape="rounded"
-                wrap
-                icon={
-                  file.kind === "file" ? (
+            <li className="inline-flex min-w-0 items-center gap-1" key={position}>
+              <span className="grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 max-w-[min(24rem,100%)] min-w-0 min-h-[var(--control-size-md)] rounded-inner bg-surface-soft py-1.5 px-2.5 text-ink-soft text-xs font-normal leading-[var(--leading-metadata)] whitespace-normal">
+                <span className="row-span-2 inline-flex shrink-0 text-muted [&_svg]:size-[var(--pill-icon)] [&_svg]:flex-none">
+                  {file.kind === "file" ? (
                     <FileText aria-hidden size={ICON.SM} />
                   ) : (
                     <Link2 aria-hidden size={ICON.SM} />
-                  )
-                }
-              >
-                <span className="approval-document__file-copy">
+                  )}
+                </span>
+                <span className="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
                   {link ? (
                     <ExternalLink href={link} tabIndex={tabIndex}>
                       {file.name}
@@ -63,12 +56,12 @@ export function ApprovalAttachments({
                     </span>
                   )}
                   {file.kind === "file" && (
-                    <span className="approval-document__attachment-size">
+                    <span className="flex-none text-muted text-xs tabular-nums">
                       {formatBytes(file.size)}
                     </span>
                   )}
                 </span>
-              </Badge>
+              </span>
               {file.kind === "file" && onOmit && (
                 <Button
                   iconOnly

@@ -1,5 +1,5 @@
-import "./fact-span.css";
 import type { ReactNode, Ref } from "react";
+import clsx from "clsx";
 import { Reveal } from "@/components/ui/Reveal";
 
 export function FactSpan({
@@ -13,8 +13,10 @@ export function FactSpan({
   ref?: Ref<HTMLDivElement> | undefined;
   children: ReactNode;
 }): React.JSX.Element {
-  const className =
-    kind === "columns" ? "layout-fact-span layout-fact-span--columns" : "layout-fact-span";
+  const className = clsx(
+    "grid col-span-full min-w-0 [&>.arden-button]:justify-self-start [&>.arden-button]:ms-[calc(-1*var(--hang-start)*var(--hang-ink))]",
+    kind === "columns" ? "grid-cols-subgrid" : "grid-cols-[minmax(0,1fr)]"
+  );
   return reveal ? (
     <Reveal ref={ref} className={className}>
       {children}

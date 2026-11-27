@@ -1,20 +1,23 @@
 import type { ReactElement, ReactNode } from "react";
-import "./detail-text.css";
 
 export function DetailCrumb({ children }: { children: ReactNode }): ReactElement {
-  return <div className="detail-crumb">{children}</div>;
+  return (
+    <div className="text-muted text-xs font-medium leading-[var(--leading-metadata)] tracking-[var(--tracking-caps)] lowercase">
+      {children}
+    </div>
+  );
 }
 
 export function DetailIntro({ children }: { children: ReactNode }): ReactElement {
-  return <div className="detail-intro">{children}</div>;
+  return <div className="pt-1.5">{children}</div>;
 }
 
 export function DetailSummary({ children }: { children: ReactNode }): ReactElement {
-  return <p className="detail-summary">{children}</p>;
+  return <p className="min-h-5 text-muted text-sm leading-[var(--leading-body)]">{children}</p>;
 }
 
 export function DetailNote({ children }: { children: ReactNode }): ReactElement {
-  return <p className="detail-note">{children}</p>;
+  return <p className="text-muted text-xs leading-[var(--leading-body)]">{children}</p>;
 }
 
 type MetaTextTag = "p" | "span" | "time";
@@ -32,12 +35,20 @@ export function MetaText({
 }): ReactElement {
   const Tag = as;
   return (
-    <Tag id={id} className="meta-text" dateTime={as === "time" ? dateTime : undefined}>
+    <Tag
+      id={id}
+      className="my-0 text-muted text-xs font-medium leading-[var(--leading-metadata)] tabular-nums"
+      dateTime={as === "time" ? dateTime : undefined}
+    >
       {children}
     </Tag>
   );
 }
 
 export function RunSummary({ children }: { children: ReactNode }): ReactElement {
-  return <span className="run-summary">{children}</span>;
+  return (
+    <span className="text-ink-soft text-xs [[data-automation-activity-row][data-status=failed]_&]:text-bad [[data-automation-activity-row][data-status=skipped]_&]:text-muted">
+      {children}
+    </span>
+  );
 }

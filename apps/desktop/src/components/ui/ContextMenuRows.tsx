@@ -51,7 +51,12 @@ export function ContextMenuRows({
 export function EntryDivider({ entry }: { entry: MenuDivider }): React.JSX.Element {
   switch (entry.type) {
     case "separator":
-      return <div className="arden-context-menu__separator" role="separator" />;
+      return (
+        <div
+          className="flex-none h-0 mt-[calc(-1*var(--list-gap))] border-0 bg-none"
+          role="separator"
+        />
+      );
     case "heading":
       return <MenuHeading>{entry.label}</MenuHeading>;
     case "field":
@@ -83,7 +88,7 @@ export function SubmenuRow({
 }
 
 function MenuValue({ children }: { children: string }) {
-  return <span className="arden-context-menu__value">{children}</span>;
+  return <span className="pl-3 flex-none text-muted text-metadata tabular-nums">{children}</span>;
 }
 
 export function MenuActionItem({
@@ -112,7 +117,7 @@ export function MenuActionItem({
       {...props}
     >
       {twoLines ? (
-        <span className="arden-context-menu__text">
+        <span className="min-w-0 grid [&_small]:text-muted [&_small]:text-metadata [&_small]:leading-metadata [&_small]:whitespace-normal [&_small[data-suffix]]:inline [&_small[data-suffix]]:whitespace-nowrap">
           <span>
             {entry.label}
             {entry.suffix !== undefined && <small data-suffix>{` ${entry.suffix}`}</small>}

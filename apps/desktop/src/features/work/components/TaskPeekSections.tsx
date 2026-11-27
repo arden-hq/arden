@@ -74,7 +74,7 @@ export function taskFacts({
   const endedAt = taskRunEndedAt(run);
   const met = criteria.filter((line) => line.met.kind === CRITERION_MET.met).length;
   return (
-    <FactChips className={`task-peek__facts ${CONTENT_LINE}`} aria-label="Task facts">
+    <FactChips className={`flex-none mt-2.5 ${CONTENT_LINE}`} aria-label="Task facts">
       {home !== null && (
         <FactChip onClick={() => void navigateToTaskHome(item)}>
           {item.space.kind === TASK_SPACE.loose ? (
@@ -316,7 +316,7 @@ export function taskNoteSection({
         note.steps.length === 0 &&
         !note.more &&
         criteria.length === 0 &&
-        rules.length === 0 && <p className="task-peek__muted">This Task has no description yet.</p>}
+        rules.length === 0 && <p className="text-muted">This Task has no description yet.</p>}
     </TaskNoteBody>
   );
 }
@@ -414,7 +414,7 @@ export function taskWakeForm({
 }): ReactNode {
   return (
     <form
-      className="task-peek__wake"
+      className="flex flex-wrap gap-2 [&_label]:w-full"
       onSubmit={(event) => {
         event.preventDefault();
         const timestamp = new Date(wakeDate).getTime();

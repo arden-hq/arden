@@ -1,7 +1,7 @@
 import type { ReactNode, RefCallback } from "react";
+import clsx from "clsx";
 import { Reply } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
-import "./reply-line.css";
 
 export type ReplySide = "start" | "end";
 
@@ -20,13 +20,16 @@ export function ReplyLine({
     <button
       ref={menuRef}
       type="button"
-      className="layout-reply-line"
+      className={clsx(
+        "flex items-center gap-1.5 w-max min-w-0 max-w-[max(100%,24ch)] px-[var(--chat-line)] [font:var(--type-meta)] text-whisper text-start cursor-pointer transition-colors duration-panel ease-out hover:text-ink-soft [&>svg]:flex-none",
+        side === "end" ? "self-end justify-end" : "self-start"
+      )}
       data-side={side}
       title={excerpt}
       onClick={onActivate}
     >
       <Reply size={ICON.XS} aria-hidden />
-      <span className="layout-reply-line__excerpt">{excerpt}</span>
+      <span className="min-w-0 truncate">{excerpt}</span>
     </button>
   );
 }
@@ -45,7 +48,7 @@ export function ReplyCount({
   return (
     <button
       type="button"
-      className="layout-reply-count"
+      className="px-[var(--chat-line)] [font:var(--type-meta)] text-muted cursor-pointer transition-colors duration-panel ease-out hover:text-ink aria-expanded:text-ink aria-expanded:underline [aria-expanded='true']:[text-underline-position:from-font]"
       data-side={side}
       aria-expanded={open}
       onClick={onToggle}

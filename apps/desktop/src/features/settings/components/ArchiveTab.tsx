@@ -22,7 +22,7 @@ import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
 import { ICON } from "@/lib/theme/icons";
 import { SearchInput } from "@/components/ui/SearchInput";
-import { Button } from "@/components/ui/Button";
+import { BareButton, Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
 import {
@@ -326,16 +326,15 @@ function ArchivedRow({
         columns="archive"
         selected={selected}
         lead={
-          <Button
-            variant="bare"
+          <BareButton
             aria-pressed={selected}
             aria-label={selected ? `Deselect ${name}` : `Select ${name}`}
             disabled={disabled}
-            className="settings-select-mark"
+            className="inline-grid place-items-center size-[var(--select-mark-size)] flex-none rounded-full text-transparent shadow-[inset_0_0_0_var(--select-mark-ring)_var(--control-edge)] transition-[background,box-shadow,color,transform] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:shadow-[inset_0_0_0_var(--select-mark-ring)_var(--ink-soft)] active:scale-[var(--press-scale)] focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_var(--select-mark-ring)_var(--ink),var(--focus-ring)] aria-pressed:text-paper aria-pressed:bg-ink aria-pressed:shadow-[inset_0_0_0_var(--select-mark-ring)_var(--ink)]"
             onClick={onToggle}
           >
             <Check size={ICON.XS} />
-          </Button>
+          </BareButton>
         }
         title={name}
         sub={error ?? entry.line}

@@ -12,6 +12,7 @@ import { WorkspaceResizeHandle } from "@/components/workspace/WorkspaceResizeHan
 import { localWidth } from "@/hooks/useDragWidth";
 import { useRetainedWhile } from "@/hooks/useRetainedWhile";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
+import "@/features/automations/components/automations-workspace.css";
 
 export type RunPeek = { run: AutomationRun; runTitle: string };
 

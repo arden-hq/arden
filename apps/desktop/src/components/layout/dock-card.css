@@ -74,26 +74,3 @@
 .ask-dock__page > :is(.ask-block, .ask-dock__offer) {
   --dock-page-inline: 0px;
 }
-
-.ask-dock__defs {
-  position: absolute;
-  width: 0;
-  height: 0;
-}
-.ask-dock__layer {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-.ask-dock__layer > div {
-  position: absolute;
-  top: 0;
-  border-radius: var(--r-panel);
-}
-.ask-dock__layer--shadow > div {
-  box-shadow: var(--shadow-3);
-}
-.ask-dock__layer--goo > div {
-  background: var(--card);
-}

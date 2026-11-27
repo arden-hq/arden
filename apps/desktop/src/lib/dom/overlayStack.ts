@@ -258,46 +258,6 @@ function syncInertState(): void {
   }
 }
 
-function isAnchorReachable(anchor: HTMLElement | null): boolean {
-  if (anchor === null || !anchor.isConnected) return false;
-  if (anchor.closest("[inert]") !== null) return false;
-  return typeof anchor.checkVisibility !== "function" || anchor.checkVisibility();
-}
-
-export function useCloseWhenAnchorUnreachable(
-  anchor: RefObject<HTMLElement | null>,
-  open: boolean,
-  close: () => void
-): void {
-  const onClose = useRef(close);
-  useLayoutEffect(() => {
-    onClose.current = close;
-  });
-  useEffect(() => {
-    const element = anchor.current;
-    if (!open || element === null) return;
-    const check = () => {
-      if (!isAnchorReachable(element)) onClose.current();
-    };
-    check();
-    const unsubscribe = subscribeOverlays(check);
-    const mutations = new MutationObserver(check);
-    mutations.observe(document.body, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["inert", "hidden"]
-    });
-    const boxes =
-      typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(check);
-    boxes?.observe(element);
-    return () => {
-      unsubscribe();
-      mutations.disconnect();
-      boxes?.disconnect();
-    };
-  }, [anchor, open]);
-}
-
 function claimsEscape(target: EventTarget | null, top: OverlayEntry): boolean {
   const scope = target instanceof Element ? target.closest("[data-escape-scope]") : null;
   return scope !== null && top.element.contains(scope);

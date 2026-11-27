@@ -16,7 +16,6 @@ import { SEPARATOR, type MenuEntry } from "@/lib/menu/model";
 import { ICON } from "@/lib/theme/icons";
 import { LOCKED_ICON, RULE_ICON, RuleIcon } from "./ruleIcon";
 import { WordsRuleDialog } from "./WordsRuleDialog";
-import "./rules.css";
 
 interface RuleRowParts {
   readonly icon: ReactNode;
@@ -71,7 +70,10 @@ export function PermissionRuleRow({
       {chassis({
         icon: <RuleIcon icon={RULE_ICON[rule.subject.kind]} />,
         title: words ?? <RuleWords sentence={sentence} />,
-        state: state === undefined ? undefined : <span className="rule-state">{state}</span>,
+        state:
+          state === undefined ? undefined : (
+            <span className="text-muted [font:var(--type-meta)] whitespace-nowrap">{state}</span>
+          ),
         onContextMenu: (event) => {
           event.preventDefault();
           setMenu({
@@ -154,7 +156,7 @@ export function LockedRuleRow({
       kind: "icon",
       node: (
         <span
-          className="rule-lock"
+          className="text-muted"
           data-control-placeholder="icon"
           role="img"
           aria-label="Always asks"
@@ -171,7 +173,9 @@ function RuleWords({ sentence }: { sentence: ReturnType<typeof ruleSentence> }):
   return (
     <>
       {sentence.before}
-      <code className="rule-code">{sentence.code}</code>
+      <code className="py-[0.125em] px-[0.3em] rounded-mark bg-code-bg font-mono text-[var(--code-inline-size)] font-normal leading-none">
+        {sentence.code}
+      </code>
       {sentence.after}
     </>
   );

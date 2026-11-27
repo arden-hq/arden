@@ -39,7 +39,7 @@ export function AgentPeekComposer({
             <CloseButton
               variant="bare"
               key={index}
-              className="agent-chat-peek__attachment"
+              className="inline-flex items-center gap-1 py-0.5 px-2 border border-edge rounded-full text-metadata text-muted hover:text-danger"
               title="Remove image"
               disabled={retry !== null}
               onClick={() => setImages((current) => current.filter((_, i) => i !== index))}
@@ -51,7 +51,7 @@ export function AgentPeekComposer({
             <CloseButton
               variant="bare"
               key={file.path}
-              className="agent-chat-peek__attachment"
+              className="inline-flex items-center gap-1 py-0.5 px-2 border border-edge rounded-full text-metadata text-muted hover:text-danger"
               title={file.path}
               aria-label={`Remove attached file ${file.name}`}
               disabled={retry !== null}

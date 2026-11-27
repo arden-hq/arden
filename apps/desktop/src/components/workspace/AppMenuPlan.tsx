@@ -1,4 +1,3 @@
-import "@/components/layout/app-menu.css";
 import type { JSX } from "react";
 import { Meter, MeterField } from "@/components/ui/Meter";
 import { ContextMenuItem } from "@/components/ui/MenuItem";
@@ -37,14 +36,17 @@ export function AppMenuPlan({ onOpen }: { onOpen: () => void }): JSX.Element | n
                 label={`Codex ${windowName(window)} limit used`}
               />
             </MeterField>
-            <span className="app-menu__plan-sub">
+            <span className="text-muted text-xs whitespace-nowrap">
               {stopped && used < 100 ? "Arden stopped. " : ""}Resets{" "}
               {resetPhrase(window.resets_at, now)}
             </span>
           </ContextMenuItem>
         );
       })}
-      <div className="arden-context-menu__separator" role="separator" />
+      <div
+        className="flex-none h-0 mt-[calc(-1*var(--list-gap))] border-0 bg-none"
+        role="separator"
+      />
     </>
   );
 }

@@ -78,6 +78,11 @@ const SPEC_HOSTS: Record<SpecKind, string> = {
   diagram: '<div id="arden-spec"></div>'
 };
 
+const AU_FRAME =
+  "surface-panel px-[var(--au-inset)] py-[var(--au-inset-block)] flex flex-col gap-2 min-w-0";
+const AU_FRAME_DOC =
+  'block w-full border-0 data-[placed]:transition-[height] data-[placed]:duration-[var(--motion-snap)] data-[placed]:ease-[var(--smooth-out)] [[data-reduce-motion="true"]_&]:transition-none';
+
 function SpecFrame({
   kind,
   title,
@@ -123,7 +128,7 @@ function SpecFrame({
   const waiting = !drawn && problem === undefined;
   return (
     <div
-      className="au-frame surface-panel"
+      className={AU_FRAME}
       data-surface-level="2"
       data-kind={kind}
       style={
@@ -137,11 +142,11 @@ function SpecFrame({
         src={VISUALIZATION_FRAME_SRC}
         title={title}
         style={{ height: drawn && problem === undefined ? (height ?? 0) : 0 }}
-        className="au-frame__doc"
+        className={AU_FRAME_DOC}
         data-placed={placed ? "" : undefined}
       />
       {problem !== undefined ? (
-        <div className="au-frame__problem">
+        <div className="[font:var(--type-meta)] text-muted">
           This {kind} can’t be drawn: {problem.message}
         </div>
       ) : null}
@@ -188,12 +193,7 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
     srcdoc === "" || height === null ? (reserved ?? 0) : Math.min(height, APP_MAX_HEIGHT);
   const placed = usePlaced(srcdoc !== "" && height !== null, height);
   return (
-    <div
-      className="au-frame surface-panel"
-      data-surface-level="2"
-      data-reveal-scope
-      data-kind="app"
-    >
+    <div className={AU_FRAME} data-surface-level="2" data-reveal-scope data-kind="app">
       {srcdoc !== "" ? (
         <HoverActions>
           <Button
@@ -220,11 +220,11 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
         src={VISUALIZATION_FRAME_SRC}
         title={props.title}
         style={{ height: shownHeight }}
-        className="au-frame__doc"
+        className={AU_FRAME_DOC}
         data-placed={placed ? "" : undefined}
       />
       {failure !== null ? (
-        <div className="au-frame__problem">This app stopped: {failure}</div>
+        <div className="[font:var(--type-meta)] text-muted">This app stopped: {failure}</div>
       ) : null}
       <AnimatePresence initial={false}>
         {promptText !== undefined && (

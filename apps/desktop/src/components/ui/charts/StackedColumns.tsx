@@ -1,7 +1,7 @@
+import clsx from "clsx";
 import { ChartHit } from "@/components/ui/charts/ChartHit";
 import { ChartTip } from "@/components/ui/charts/ChartTip";
 import { useChartHover } from "@/components/ui/charts/useChartHover";
-import "@/components/ui/charts/stacked-columns.css";
 
 interface StackedColumnPart {
   readonly key: string;
@@ -64,16 +64,21 @@ export function StackedColumns({
 
   return (
     <div
-      className="stacked-columns"
+      className="relative pt-2 px-4 pb-2.5"
       data-hover-day={hovered?.key}
       data-picked={pickedKey ?? undefined}
       data-focus={focusKey !== null || undefined}
     >
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="group" aria-label={label}>
+      <svg
+        className="block w-full h-auto [&_text]:[font:var(--type-meta)] [&_text]:fill-[var(--muted)] [&_text]:tabular-nums"
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        role="group"
+        aria-label={label}
+      >
         {gridValues.map((value) => (
           <line
             key={value}
-            className="stacked-columns__grid"
+            className="stroke-[var(--chart-grid)] stroke-1"
             x1={PAD_LEFT}
             x2={WIDTH - PAD_RIGHT}
             y1={y(value)}
@@ -84,7 +89,7 @@ export function StackedColumns({
           {format(top)}
         </text>
         <line
-          className="stacked-columns__axis"
+          className="stroke-[var(--line-strong)] stroke-1"
           x1={PAD_LEFT}
           x2={WIDTH - PAD_RIGHT}
           y1={y(0)}
@@ -92,6 +97,12 @@ export function StackedColumns({
         />
         {columns.map((column, columnIndex) => {
           const x = PAD_LEFT + slot * columnIndex + (slot - barWidth) / 2;
+          const isHot = hover.active?.key === column.key;
+          const isPressed = focusKey === column.key;
+          const isDimmed = (hovered !== undefined && !isHot) || (focusKey !== null && !isPressed);
+          let bandFill = "fill-transparent";
+          if (isPressed) bandFill = "fill-[var(--state-selected-bg)]";
+          else if (isHot) bandFill = "fill-[var(--state-hover-bg)]";
           let stacked = 0;
           const marks = column.parts.map((part, position) => {
             const yTop = y(stacked + part.value);
@@ -99,10 +110,15 @@ export function StackedColumns({
             stacked += part.value;
             const isTop = position === column.parts.length - 1;
             const height = Math.max(1, yBottom - yTop - (isTop ? 0 : 2));
+            const markClass = clsx(
+              "transition-opacity duration-fast ease-out",
+              pickedKey !== null && pickedKey !== part.key && "opacity-22"
+            );
             if (!isTop) {
               return (
                 <rect
                   key={part.key}
+                  className={markClass}
                   data-picked={pickedKey === part.key || undefined}
                   x={x}
                   y={yTop}
@@ -120,6 +136,7 @@ export function StackedColumns({
             return (
               <path
                 key={part.key}
+                className={markClass}
                 data-picked={pickedKey === part.key || undefined}
                 d={path}
                 fill={part.color}
@@ -130,22 +147,34 @@ export function StackedColumns({
             <ChartHit
               key={column.key}
               as="g"
-              className="stacked-columns__col"
+              className="[&:focus-visible_.stacked-columns__band]:stroke-[var(--ink)] [&:focus-visible_.stacked-columns__band]:stroke-2"
               hover={hover}
               hitKey={column.key}
               label={column.focusLabel}
-              pressed={focusKey === column.key}
+              pressed={isPressed}
               onPress={() => onToggleFocus(column.key)}
             >
               <rect
-                className="stacked-columns__band"
+                className={clsx(
+                  "stacked-columns__band transition-[fill] duration-fast ease-out",
+                  bandFill
+                )}
                 x={PAD_LEFT + slot * columnIndex + 1}
                 y={PAD_TOP}
                 width={slot - 2}
                 height={plotHeight}
                 rx={6}
               />
-              {marks.length > 0 && <g className="stacked-columns__marks">{marks}</g>}
+              {marks.length > 0 && (
+                <g
+                  className={clsx(
+                    "transition-opacity duration-fast ease-out",
+                    isDimmed && "opacity-45"
+                  )}
+                >
+                  {marks}
+                </g>
+              )}
             </ChartHit>
           );
         })}

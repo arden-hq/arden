@@ -63,25 +63,25 @@ function OfferCard({
   const Icon = DESTINATION_ICONS[request.destination.kind];
   return (
     <motion.section
-      className="board-redirect"
+      className="@container"
       aria-label="Suggested destination"
       aria-hidden={!isPresent || undefined}
       inert={!isPresent || undefined}
       {...phaseMotion}
     >
-      <div className="board-redirect__card chat-card rounded-panel border border-line">
+      <div className="chat-card grid grid-cols-[calc(var(--space-5)+var(--space-0-5))_minmax(0,1fr)_auto] @max-sm:grid-cols-[calc(var(--space-5)+var(--space-0-5))_minmax(0,1fr)] items-start gap-x-2 gap-y-1 rounded-panel border border-line">
         <span className="grid h-4 w-4 place-items-center rounded-icon bg-surface-soft text-muted">
           <Icon size={ICON.XS} aria-hidden />
         </span>
         <span className="chat-card-title col-start-2 min-w-0 break-words">{request.label}</span>
 
         {error && (
-          <div className="board-redirect__status">
+          <div className="col-[2/-1] [overflow-wrap:anywhere]">
             <InlineError tone="muted">{error}</InlineError>
           </div>
         )}
 
-        <div className="board-redirect__actions">
+        <div className="col-start-3 row-start-1 row-span-2 self-center flex gap-2 ms-2 @max-sm:col-start-2 @max-sm:row-auto @max-sm:justify-start @max-sm:ms-0 @max-sm:mt-1">
           <Button variant="quiet" size="sm" onClick={onDismiss}>
             Dismiss
           </Button>

@@ -56,7 +56,7 @@ export function FindBar({
       ref={boxRef}
       role="search"
       aria-label={label}
-      className="find-bar"
+      className="absolute top-[var(--find-bar-top)] right-4 z-[calc(var(--z-popover)+1)] rounded-control text-muted bg-[var(--panel)] shadow-md"
       data-escape-scope
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -65,7 +65,7 @@ export function FindBar({
         onClose();
       }}
     >
-      <div className="find-bar__row arden-icon-row">
+      <div className="arden-icon-row min-h-[var(--control-size-md)] pr-1 pl-2.5">
         <input
           ref={inputRef}
           autoFocus
@@ -80,9 +80,12 @@ export function FindBar({
             event.preventDefault();
             onStep(event.shiftKey ? -1 : 1);
           }}
-          className="find-bar__input"
+          className="flex-1 w-42 min-h-[var(--control-size-sm)] border-0 outline-none text-ink bg-transparent text-sm placeholder:text-[var(--placeholder)]"
         />
-        <span className="find-bar__count" aria-live="polite">
+        <span
+          className="min-w-14 text-muted [font:var(--type-meta-strong)] text-right tabular-nums"
+          aria-live="polite"
+        >
           <AnimatedValue>{countText}</AnimatedValue>
         </span>
         <Button

@@ -1,13 +1,18 @@
-import "@/components/layout/content-layout.css";
 import clsx from "clsx";
 import { useRef, type ComponentPropsWithoutRef } from "react";
 import { useScrollFade } from "@/components/ui/scrollFade";
+import { withCssVars } from "@/lib/dom/cssVars";
 
 export interface CodeWellProps extends ComponentPropsWithoutRef<"pre"> {
   padded?: boolean;
   presentation?: "well" | "reading";
   size?: "compact";
 }
+
+const COMPACT_EDGE_STYLE = withCssVars({
+  "--scroll-edge-start": "var(--space-3)",
+  "--scroll-edge-end": "var(--space-3)"
+});
 
 export function CodeWell({
   padded = true,
@@ -18,17 +23,53 @@ export function CodeWell({
 }: CodeWellProps): React.JSX.Element {
   const body = useRef<HTMLPreElement>(null);
   useScrollFade(body, true);
+  const reading = presentation === "reading";
+  if (reading) {
+    return (
+      <div
+        data-code-presentation={presentation}
+        data-code-size={size}
+        className={clsx(
+          "min-w-0 max-w-full my-0 rounded-house [font:var(--type-code)] [overflow-wrap:anywhere] whitespace-pre-wrap bg-none text-ink-soft text-[length:var(--text-label)] leading-[var(--leading-reading)] max-h-none overflow-visible",
+          className
+        )}
+      >
+        <pre
+          {...props}
+          ref={body}
+          className={clsx(
+            "my-0 [font:inherit] whitespace-inherit rounded-[inherit] [overscroll-behavior:inherit] overflow-visible",
+            padded ? "p-3" : "p-0"
+          )}
+        />
+      </div>
+    );
+  }
+  let sizeClass = "max-h-[min(40vh,24rem)]";
+  if (size === "compact") {
+    sizeClass = padded
+      ? "overscroll-contain min-h-[calc(1lh+2*var(--space-3))] max-h-[calc(4lh+2*var(--space-3))]"
+      : "overscroll-contain min-h-[1lh] max-h-[4lh]";
+  }
   return (
     <div
       data-code-presentation={presentation}
       data-code-size={size}
+      style={size === "compact" ? COMPACT_EDGE_STYLE : undefined}
       className={clsx(
-        "arden-code-well scroll-frame",
-        padded && "arden-code-well--padded",
+        "scroll-frame min-w-0 max-w-full my-0 rounded-house [font:var(--type-code)] [overflow-wrap:anywhere] whitespace-pre-wrap bg-[var(--well)] text-ink-soft",
+        sizeClass,
         className
       )}
     >
-      <pre {...props} ref={body} className="arden-code-well__body scroll-frame__body" />
+      <pre
+        {...props}
+        ref={body}
+        className={clsx(
+          "scroll-frame__body my-0 [font:inherit] whitespace-inherit rounded-[inherit] [overscroll-behavior:inherit]",
+          padded ? "p-3" : "p-0"
+        )}
+      />
     </div>
   );
 }

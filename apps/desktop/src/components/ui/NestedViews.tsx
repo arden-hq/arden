@@ -101,7 +101,10 @@ export function NestedViews({
                   >
                     Back
                   </ContextMenuItem>
-                  <div className="arden-context-menu__separator" role="separator" />
+                  <div
+                    className="flex-none h-0 mt-[calc(-1*var(--list-gap))] border-0 bg-none"
+                    role="separator"
+                  />
                   {view.render(open)}
                 </>
               ) : (

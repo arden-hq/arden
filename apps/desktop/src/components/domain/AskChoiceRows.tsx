@@ -27,7 +27,7 @@ export function ChoiceRows({
   const mark = (checked: boolean) =>
     picked === undefined ? undefined : (
       <span
-        className="arden-select-mark ask-block__mark"
+        className="mt-[calc((1lh-var(--select-mark-size))/2)] inline-grid place-items-center size-[var(--select-mark-size)] flex-none rounded-full text-transparent shadow-[inset_0_0_0_var(--select-mark-ring)_var(--control-edge)] transition-[background,box-shadow,color,transform] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:shadow-[inset_0_0_0_var(--select-mark-ring)_var(--ink-soft)] group-hover/choice:group-enabled/choice:not-data-[checked]:shadow-[inset_0_0_0_var(--select-mark-ring)_var(--ink-soft)] active:scale-[var(--press-scale)] data-[checked=true]:text-paper data-[checked=true]:bg-ink data-[checked=true]:shadow-[inset_0_0_0_var(--select-mark-ring)_var(--ink)]"
         aria-hidden
         data-checked={checked ? "true" : undefined}
       >
@@ -56,17 +56,21 @@ export function ChoiceRows({
           aria-checked={picked?.has(choice.id) ?? false}
           tabIndex={index === 0 ? 0 : -1}
           rich
-          className="ask-block__choice"
+          className="ask-block__choice group/choice"
           disabled={disabled}
           leading={mark(picked?.has(choice.id) ?? false)}
           shortcut={numbered ? digitKey(index + 1) : undefined}
           aria-keyshortcuts={numbered && index < 9 ? String(index + 1) : undefined}
           onClick={() => onPick(choice.id)}
         >
-          <span className="ask-block__choice-text">
-            <span className="ask-block__choice-label">{choice.label}</span>
+          <span className="grid flex-1 min-w-0 gap-0.5">
+            <span className="text-[length:var(--text-body)] leading-[var(--leading-reading)]">
+              {choice.label}
+            </span>
             {choice.detail.kind === QUESTION_TEXT.given && (
-              <span className="ask-block__choice-detail">{choice.detail.text}</span>
+              <span className="text-muted text-[length:var(--text-body)] leading-[var(--leading-reading)] [text-wrap:pretty]">
+                {choice.detail.text}
+              </span>
             )}
           </span>
         </ContextMenuItem>
@@ -74,7 +78,7 @@ export function ChoiceRows({
       {other !== null &&
         (other.kind === "field" ? (
           <MenuFieldRow
-            className="ask-block__choice ask-block__other"
+            className="ask-block__choice group/choice"
             leading={picked !== undefined ? mark(other.filled) : undefined}
             shortcut={numbered ? digitKey(choices.length + 1) : undefined}
           >
@@ -86,7 +90,7 @@ export function ChoiceRows({
             aria-checked={other.open}
             tabIndex={-1}
             rich
-            className="ask-block__choice"
+            className="ask-block__choice group/choice"
             disabled={disabled}
             leading={mark(other.open)}
             shortcut={numbered ? digitKey(choices.length + 1) : undefined}
@@ -95,8 +99,8 @@ export function ChoiceRows({
             }
             onClick={other.onOpen}
           >
-            <span className="ask-block__choice-text">
-              <span className="ask-block__choice-label ask-block__choice-label--other">
+            <span className="grid flex-1 min-w-0 gap-0.5">
+              <span className="text-muted text-[length:var(--text-body)] leading-[var(--leading-reading)]">
                 Something else…
               </span>
             </span>

@@ -15,7 +15,10 @@ export function BrandMark({
   if (!isBrandSlug(slug)) {
     return (
       <span
-        className={clsx("arden-brand-mark", "is-fallback", className)}
+        className={clsx(
+          "flex-none grid place-items-center rounded-tag text-ink-soft bg-[var(--card)] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--ink)_8%,transparent)] text-xs font-semibold leading-none",
+          className
+        )}
         style={{ width: size, height: size }}
         aria-hidden="true"
       >
@@ -27,7 +30,7 @@ export function BrandMark({
   const logo = BRAND_LOGOS[slug];
   return (
     <svg
-      className={clsx("arden-brand-mark", logo.mono && "is-mono", className)}
+      className={clsx("flex-none block", logo.mono && "text-ink", className)}
       viewBox={logo.viewBox}
       width={size}
       height={size}

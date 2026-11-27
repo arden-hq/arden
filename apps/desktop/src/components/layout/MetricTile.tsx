@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import "./metric-tile.css";
+import clsx from "clsx";
 
 export function MetricGrid({
   ruled = false,
@@ -9,7 +9,15 @@ export function MetricGrid({
   children: ReactNode;
 }): ReactElement {
   return (
-    <div className="metric-grid" data-ruled={ruled || undefined}>
+    <div
+      className={clsx(
+        "grid gap-2",
+        ruled
+          ? "grid-cols-4 gap-x-8 max-[32.5rem]:grid-cols-2 [&>*+*]:before:inset-y-0 [&>*+*]:before:right-auto [&>*+*]:before:-left-4 [&>*+*]:before:w-px [&>*+*]:before:h-auto"
+          : "grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]"
+      )}
+      data-ruled={ruled || undefined}
+    >
       {children}
     </div>
   );
@@ -27,12 +35,19 @@ export function MetricTile({
   valueTitle?: string | undefined;
 }): ReactElement {
   return (
-    <div className="metric-tile">
-      <div className="metric-tile__label">{label}</div>
-      <div className="metric-tile__value" title={valueTitle}>
+    <div className="py-2.5 px-3 rounded-panel bg-[var(--metric-ground,var(--panel))] shadow-sm [&>*+*]:mt-1 [[data-ruled]>&]:p-0 [[data-ruled]>&]:rounded-none [[data-ruled]>&]:bg-none [[data-ruled]>&]:shadow-none">
+      <div className="text-muted [font:var(--type-meta)] tabular-nums">{label}</div>
+      <div
+        className="text-lg font-semibold leading-[var(--leading-title)] tracking-[var(--tracking-title)] tabular-nums [[data-ruled]>&]:mt-1.5 [[data-ruled]>&]:text-[var(--text-section)]"
+        title={valueTitle}
+      >
         {value}
       </div>
-      {detail ? <div className="metric-tile__detail">{detail}</div> : null}
+      {detail ? (
+        <div className="mt-0.5 text-muted [font:var(--type-meta)] [[data-ruled]>&]:min-h-4 [[data-ruled]>&]:mt-1">
+          {detail}
+        </div>
+      ) : null}
     </div>
   );
 }

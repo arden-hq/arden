@@ -42,7 +42,7 @@ export function Row({
                 node: (
                   <>
                     {entry.hint && (
-                      <span className="command-palette__row-hint">
+                      <span className="min-w-0 flex-none text-muted [font:var(--type-meta-strong)] truncate">
                         {entry.space === undefined ? (
                           entry.hint
                         ) : (
@@ -51,11 +51,7 @@ export function Row({
                       </span>
                     )}
                     {entry.children && (
-                      <ChevronRight
-                        size={ICON.XS}
-                        className="command-palette__row-chevron"
-                        aria-hidden
-                      />
+                      <ChevronRight size={ICON.XS} className="flex-none text-muted" aria-hidden />
                     )}
                   </>
                 )

@@ -1,4 +1,3 @@
-import "@/components/layout/table-layout.css";
 import "@/components/ui/work-rows.css";
 import { useCopy } from "@/hooks/useCopy";
 import {
@@ -40,7 +39,13 @@ export function TableCell({
       title={wide && text.length > 0 ? text : undefined}
       data-whole={isWholeToken(text) ? "" : undefined}
     >
-      <div className="md-table__cell-text" data-long={isLongCell(text) ? "" : undefined}>
+      <div
+        className={clsx(
+          "md-table__cell-text max-w-96 break-words data-[long]:min-w-56",
+          wide && "block max-w-68 truncate"
+        )}
+        data-long={isLongCell(text) ? "" : undefined}
+      >
         {children}
       </div>
     </td>
@@ -91,7 +96,13 @@ export function SortableTable({
     };
   }, []);
   const parsed = useMemo(() => readTable(children), [children]);
-  if (parsed === null) return <table>{children}</table>;
+  if (parsed === null) {
+    return (
+      <table className="table max-w-full overflow-visible border-separate border-spacing-0 [&_thead_th]:py-[0.65em] [&_thead_th]:px-[1em] [&_:is(tbody,tfoot)_:is(td,th)]:py-[0.75em] [&_:is(tbody,tfoot)_:is(td,th)]:px-[1em] [&_:is(tbody,tfoot)_:is(td,th)]:align-top [&_th:first-child]:ps-0 [&_td:first-child]:ps-0">
+        {children}
+      </table>
+    );
+  }
   const { head, body, bodyNode } = parsed;
   const wide = !inSheet && head.length > 5;
   const key = sortKey(body.cells);
@@ -129,7 +140,12 @@ export function SortableTable({
   return (
     <WideTableContext value={wide}>
       <div
-        className={clsx("md-table relative", wide && "md-table--wide", tall && "md-table--tall")}
+        className={clsx(
+          "md-table relative min-w-0 max-w-full has-[.table-sort]:[--hang-start:var(--space-1)] [&_table]:table [&_table]:max-w-full [&_table]:overflow-visible [&_table]:border-separate [&_table]:border-spacing-0 [&_thead_th]:py-[0.65em] [&_thead_th]:px-[1em] [&_thead_th:has(.table-sort)]:px-[calc(1em-var(--space-1))] [&_:is(tbody,tfoot)_:is(td,th)]:py-[0.75em] [&_:is(tbody,tfoot)_:is(td,th)]:px-[1em] [&_:is(tbody,tfoot)_:is(td,th)]:align-top [&_th:first-child]:ps-0 [&_td:first-child]:ps-0 [[data-column]>&:has(.table-sort)_td:first-child]:ps-1 [&_:is(th,td)[data-whole]]:whitespace-nowrap [&_:is(th,td)[data-whole]_:is(code,kbd,samp)]:[text-wrap-mode:inherit]",
+          wide &&
+            "md-table--wide [&_:is(th,td)]:whitespace-nowrap [&_:is(code,kbd,samp)]:[text-wrap-mode:inherit]",
+          tall && "md-table--tall"
+        )}
         data-reveal-scope
       >
         <HoverActions pinned={menu !== null}>
@@ -177,7 +193,14 @@ export function SortableTable({
             </div>
           </ExpandSheet>
         )}
-        <EdgeScroll className="md-table__scroll" horizontal ref={scroller}>
+        <EdgeScroll
+          className={clsx(
+            "min-w-0 max-w-full overscroll-x-contain [&>table]:w-max [&>table]:min-w-full [&>table]:my-0",
+            tall && "max-h-76 overflow-y-auto"
+          )}
+          horizontal
+          ref={scroller}
+        >
           <table>
             <thead>
               <tr>
@@ -189,7 +212,7 @@ export function SortableTable({
                     data-whole={isWholeToken(extractText(label).trim()) ? "" : undefined}
                     {...(sortable ? { "aria-sort": ariaSort(current, index) } : null)}
                   >
-                    <div className="md-table__cell-text">
+                    <div className={clsx("md-table__cell-text", wide && "block max-w-68 truncate")}>
                       {sortable ? (
                         <TableSortButton onSort={() => onSort(index)}>{label}</TableSortButton>
                       ) : (
@@ -208,7 +231,7 @@ export function SortableTable({
           </table>
         </EdgeScroll>
         {tall && (
-          <div className="md-table__foot">
+          <div className="md-table__foot flex items-center">
             {windowed ? `${WINDOW} of ${body.rows.length}` : `${body.rows.length} rows`}
           </div>
         )}

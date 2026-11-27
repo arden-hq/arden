@@ -83,11 +83,7 @@ export function RunDotLoader({
   );
 
   return (
-    <span
-      ref={host}
-      className={clsx("run-dot-loader", className)}
-      style={{ rotate: `${shown.turn}deg` }}
-    >
+    <span ref={host} className={clsx("grid", className)} style={{ rotate: `${shown.turn}deg` }}>
       <DotLoader
         key={shown.mount}
         variant={shown.motion}

@@ -1,6 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
 import { encode } from "uqr";
-import "./qr-code.css";
 
 export function QrCode({ value, label }: { value: string; label: string }): ReactElement {
   const { data, size } = encode(value, { border: 2 });
@@ -9,14 +8,14 @@ export function QrCode({ value, label }: { value: string; label: string }): Reac
     .join("");
   return (
     <svg
-      className="qr-code"
+      className="size-46 rounded-inner"
       viewBox={`0 0 ${size} ${size}`}
       role="img"
       aria-label={label}
       shapeRendering="crispEdges"
     >
-      <rect width={size} height={size} className="qr-code__light" />
-      <path d={path} className="qr-code__dark" />
+      <rect width={size} height={size} className="fill-white" />
+      <path d={path} className="fill-black" />
     </svg>
   );
 }
@@ -29,7 +28,11 @@ export function QrPlaceholder({
   children?: ReactNode;
 }): ReactElement {
   return (
-    <div className="qr-code" data-empty aria-busy={busy || undefined}>
+    <div
+      className="size-46 rounded-inner grid place-content-center gap-2 bg-surface-sunken"
+      data-empty
+      aria-busy={busy || undefined}
+    >
       {children}
     </div>
   );

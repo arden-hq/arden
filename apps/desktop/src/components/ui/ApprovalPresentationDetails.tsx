@@ -114,7 +114,7 @@ function CommandDetails({ command }: { command: CommandDetail }) {
   return (
     <>
       <CodeWell
-        className="arden-code-well--statement"
+        className="text-ink leading-[var(--leading-body)]"
         size="compact"
         tabIndex={0}
         role="region"

@@ -29,7 +29,6 @@ import { useMcpServers } from "@/stores/server-lists";
 import { quoted } from "@arden-hq/std/count";
 import { RULE_ICON } from "./ruleIcon";
 import { WordsRuleDialog } from "./WordsRuleDialog";
-import "./rules.css";
 
 type Draft = "words" | "command" | "tool";
 
@@ -307,7 +306,7 @@ function ToolPick({
     );
   }, [read.value, query, ruled]);
   return (
-    <div className="rule-pick">
+    <div className="grid gap-3">
       <SearchInput value={query} onChange={setQuery} placeholder="Search tools" autoFocus />
       {error !== undefined && <InlineError>{error}</InlineError>}
       <div className="row-list">

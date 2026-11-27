@@ -25,9 +25,9 @@ export function LoadingMark({
       role="status"
       aria-live="polite"
       className={clsx(
-        "loading-mark",
-        fill && "loading-mark--fill",
-        block && "loading-mark--block",
+        "pointer-events-none",
+        fill && "absolute inset-0 grid place-items-center",
+        block && "grid place-items-center py-10",
         className
       )}
     >
@@ -35,7 +35,10 @@ export function LoadingMark({
         {shown && (
           <motion.div
             key="mark"
-            className="loading-mark__pair"
+            className={clsx(
+              "inline-flex items-center gap-3 text-muted [font:var(--type-body)]",
+              fill && "-translate-y-[6%]"
+            )}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{
@@ -45,7 +48,7 @@ export function LoadingMark({
             transition={reduced ? { duration: MOTION.reduced } : ROUTE_FADE_TRANSITION}
           >
             <LoadingOrb spaceKey={spaceKey} />
-            <span className="loading-mark__label dp-running-text">{label}</span>
+            <span className="whitespace-nowrap dp-running-text">{label}</span>
           </motion.div>
         )}
       </AnimatePresence>

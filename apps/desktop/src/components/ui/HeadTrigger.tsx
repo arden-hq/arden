@@ -1,7 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
-import "@/components/layout/head-trigger.css";
 
 export function HeadTrigger({
   active = false,
@@ -22,7 +21,7 @@ export function HeadTrigger({
       {...rest}
       data-active={active || undefined}
       data-lead={lead === undefined ? undefined : ""}
-      className="head-trigger"
+      className="relative -top-px flex flex-none items-center gap-1.5 h-[var(--control-size-sm)] max-w-45 px-2.5 py-0 rounded-pill bg-surface-soft text-ink-soft text-sm whitespace-nowrap transition-[background,color] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-fill-hover hover:text-ink data-[active]:bg-fill-selected data-[active]:text-ink @max-[34em]/surface-head:data-[lead]:px-1.5"
     >
       {lead}
       {children}
@@ -38,7 +37,7 @@ export function TriggerText({
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <BlurSwap swapKey={swapKey} className="head-trigger__text">
+    <BlurSwap swapKey={swapKey} className="min-w-0 max-w-full @max-[34em]/surface-head:hidden">
       {children}
     </BlurSwap>
   );

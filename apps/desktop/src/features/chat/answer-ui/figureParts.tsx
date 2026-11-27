@@ -1,6 +1,5 @@
 import { TableSortButton } from "@/components/ui/TableSortButton";
 import { MetricGrid, MetricTile } from "@/components/layout/MetricTile";
-import "@/components/layout/table-layout.css";
 import { useRef, useState } from "react";
 import { useIsStreaming, type ComponentRenderer } from "@openuidev/react-lang";
 import { AnimatePresence, motion } from "motion/react";
@@ -37,22 +36,28 @@ export const BarChartPart: ComponentRenderer<PartProps<"BarChart">> = ({ props }
   const rowMotion = useRowMotion(keys);
   const peak = Math.max(...values, 0) || 1;
   return (
-    <div className="au-bars-panel surface-panel" data-surface-level="2">
-      <div className="au-bars">
+    <div className="surface-panel px-[var(--au-inset)]" data-surface-level="2">
+      <div className="grid grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-3 items-center py-[calc(var(--au-inset-block)-var(--space-2-5)/2)]">
         <AnimatePresence key={rowMotion.presence} initial={false}>
           {props.labels.map((label, i) => {
             const v = values[i] ?? 0;
             return (
-              <motion.div key={keys[i]} className="au-bars__row" {...rowMotion.row}>
-                <span className="au-bars__label">{label}</span>
-                <span className="au-bars__track">
+              <motion.div
+                key={keys[i]}
+                className="grid col-span-full grid-cols-subgrid items-center"
+                {...rowMotion.row}
+              >
+                <span className="[font:var(--type-label)] text-ink-soft py-[calc(var(--space-2-5)/2)]">
+                  {label}
+                </span>
+                <span className="block h-2">
                   <span
-                    className="au-bars__bar"
+                    className="block h-full rounded-tag bg-line-strong data-[top]:bg-accent transition-[inline-size,background-color] duration-[var(--motion-snap)] ease-[var(--smooth-out)]"
                     style={{ inlineSize: `${Math.max(0.5, (v / peak) * 100)}%` }}
                     data-top={v === mark ? "" : undefined}
                   />
                 </span>
-                <span className="au-bars__value">
+                <span className="[font:var(--type-meta-strong)] tabular-nums text-ink-soft text-right min-w-10 py-[calc(var(--space-2-5)/2)]">
                   <Figure value={v} format={props.format ?? "number"} />
                 </span>
               </motion.div>
@@ -110,6 +115,13 @@ function useLockedColumns(labels: readonly string[], rows: string) {
   return grid;
 }
 
+const AU_TABLE_CELL =
+  "max-w-96 break-words py-2 px-[var(--au-inset)] text-ink-soft transition-[background-color,color] duration-[var(--motion-snap)] ease-[var(--smooth-out)]";
+const CALLOUT_TITLE_TONE: Record<string, string> = {
+  good: "text-success",
+  warn: "text-warning"
+};
+
 export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
   const cols = props.columns.map((c) => c.props);
   const rows = Math.max(0, ...cols.map((c) => c.cells.length));
@@ -133,11 +145,15 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
     keys.join("\u0000")
   );
   return (
-    <div className="au-table surface-panel" data-surface-level="2" role="table">
+    <div
+      className="surface-panel overflow-hidden [font:var(--type-label)]"
+      data-surface-level="2"
+      role="table"
+    >
       <EdgeScroll horizontal>
-        <div ref={grid} className="au-table__grid">
+        <div ref={grid} className="grid">
           {head ? (
-            <div className="au-table__row au-table__row--head" role="row">
+            <div className="grid col-span-full grid-cols-subgrid" role="row">
               {cols.map((c, i) => {
                 const direction = sort?.column === i ? sort.direction : undefined;
                 return (
@@ -145,7 +161,7 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
                     key={i}
                     role="columnheader"
                     aria-sort={sortable && c.label !== "" ? (direction ?? "none") : undefined}
-                    className="au-table__cell"
+                    className={`${AU_TABLE_CELL} self-end pt-2.5 pb-2 [font:var(--type-meta)] ${c.highlight ? "bg-accent-soft text-accent-ink font-semibold" : "font-medium text-muted"} ${numeric[i] ? "text-end tabular-nums" : ""} ${isWholeToken(c.label) ? "whitespace-nowrap" : ""}`}
                     data-hl={c.highlight ? "" : undefined}
                     data-num={numeric[i] ? "" : undefined}
                     data-whole={isWholeToken(c.label) ? "" : undefined}
@@ -166,34 +182,46 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
             </div>
           ) : null}
           <AnimatePresence key={rowMotion.presence} initial={false}>
-            {order.map((r, position) => (
-              <motion.div
-                key={keys[position]}
-                className="au-table__row"
-                role="row"
-                {...rowMotion.row}
-              >
-                {cols.map((c, i) =>
-                  rowNames && i === 0 ? (
-                    <span key={i} role="rowheader" className="au-table__cell au-table__cell--name">
-                      {String(c.cells[r] ?? "")}
-                    </span>
-                  ) : (
-                    <span
-                      key={i}
-                      role="cell"
-                      className="au-table__cell"
-                      data-hl={c.highlight ? "" : undefined}
-                      data-num={numeric[i] ? "" : undefined}
-                      data-long={isLongCell(String(c.cells[r] ?? "")) ? "" : undefined}
-                      data-whole={isWholeToken(String(c.cells[r] ?? "")) ? "" : undefined}
-                    >
-                      <Figure value={c.cells[r]} format={c.format ?? "text"} />
-                    </span>
-                  )
-                )}
-              </motion.div>
-            ))}
+            {order.map((r, position) => {
+              const ruled = head || position > 0 ? "border-t border-line" : "";
+              return (
+                <motion.div
+                  key={keys[position]}
+                  className="grid col-span-full grid-cols-subgrid"
+                  role="row"
+                  {...rowMotion.row}
+                >
+                  {cols.map((c, i) => {
+                    if (rowNames && i === 0) {
+                      return (
+                        <span
+                          key={i}
+                          role="rowheader"
+                          className={`${AU_TABLE_CELL} ${ruled} text-muted`}
+                        >
+                          {String(c.cells[r] ?? "")}
+                        </span>
+                      );
+                    }
+                    const text = String(c.cells[r] ?? "");
+                    const isNum = numeric[i] === true;
+                    return (
+                      <span
+                        key={i}
+                        role="cell"
+                        className={`${AU_TABLE_CELL} ${ruled} ${c.highlight ? "bg-accent-soft text-ink font-medium" : ""} ${isNum ? "text-end tabular-nums whitespace-nowrap" : ""} ${isLongCell(text) ? "min-w-56" : ""} ${isWholeToken(text) ? "whitespace-nowrap" : ""}`}
+                        data-hl={c.highlight ? "" : undefined}
+                        data-num={isNum ? "" : undefined}
+                        data-long={isLongCell(text) ? "" : undefined}
+                        data-whole={isWholeToken(text) ? "" : undefined}
+                      >
+                        <Figure value={c.cells[r]} format={c.format ?? "text"} />
+                      </span>
+                    );
+                  })}
+                </motion.div>
+              );
+            })}
           </AnimatePresence>
         </div>
       </EdgeScroll>
@@ -201,21 +229,37 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
   );
 };
 
-export const CalloutPart: ComponentRenderer<PartProps<"Callout">> = ({ props }) => (
-  <div className="au-callout surface-panel" data-surface-level="2" data-tone={props.tone ?? "info"}>
-    <div className="au-callout__title">{props.title}</div>
-    {props.text ? <div className="au-callout__text">{props.text}</div> : null}
-  </div>
-);
+export const CalloutPart: ComponentRenderer<PartProps<"Callout">> = ({ props }) => {
+  const tone = props.tone ?? "info";
+  return (
+    <div
+      className="surface-panel px-[var(--au-inset)] py-[var(--au-inset-block)]"
+      data-surface-level="2"
+      data-tone={tone}
+    >
+      <div
+        className={`[font:var(--type-label)] font-semibold transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] ${CALLOUT_TITLE_TONE[tone] ?? "text-ink"}`}
+      >
+        {props.title}
+      </div>
+      {props.text ? (
+        <div className="mt-0.5 [font:var(--type-meta)] text-muted">{props.text}</div>
+      ) : null}
+    </div>
+  );
+};
 
 export const TilePart: ComponentRenderer<PartProps<"Tile">> = ({ props }) => (
-  <div className="au-tile surface-panel" data-surface-level="2">
-    <span className="au-tile__icon">
+  <div
+    className="surface-panel px-[var(--au-inset)] py-[var(--au-inset-block)] flex items-start gap-2.5 min-w-0"
+    data-surface-level="2"
+  >
+    <span className="flex-none grid place-items-center size-[var(--control-size-sm)] rounded-control bg-state-hover-bg text-ink-soft">
       <Glyph name={props.icon} />
     </span>
-    <span className="au-tile__text">
-      <span className="au-tile__label">{props.label}</span>
-      <span className="au-tile__value">
+    <span className="flex flex-col min-w-0">
+      <span className="[font:var(--type-meta)] text-muted">{props.label}</span>
+      <span className="[font:var(--type-label)] text-ink">
         <Figure value={props.value} format={props.format ?? "text"} />
       </span>
     </span>
@@ -223,18 +267,23 @@ export const TilePart: ComponentRenderer<PartProps<"Tile">> = ({ props }) => (
 );
 
 export const TilesPart: ComponentRenderer<PartProps<"Tiles">> = ({ props, renderNode }) => (
-  <div className="au-tiles">{renderNode(props.tiles)}</div>
+  <div className="grid grid-cols-[repeat(auto-fit,minmax(calc(var(--space-4)*9.5),1fr))] gap-2">
+    {renderNode(props.tiles)}
+  </div>
 );
 
 export const StepPart: ComponentRenderer<PartProps<"Step">> = ({ props }) => (
-  <li className="au-step" data-inset="step">
-    <span className="au-step__title">{props.title}</span>
-    {props.body ? <span className="au-step__text">{props.body}</span> : null}
+  <li
+    className="au-step relative flex flex-col min-h-[var(--control-size-sm)] justify-center"
+    data-inset="step"
+  >
+    <span className="[font:var(--type-label)] text-ink">{props.title}</span>
+    {props.body ? <span className="[font:var(--type-meta)] text-muted">{props.body}</span> : null}
   </li>
 );
 
 export const StepsPart: ComponentRenderer<PartProps<"Steps">> = ({ props, renderNode }) => (
-  <ol className="au-steps">{renderNode(props.items)}</ol>
+  <ol className="au-steps flex flex-col gap-3">{renderNode(props.items)}</ol>
 );
 
 const PLOT_W = 600;

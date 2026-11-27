@@ -35,7 +35,7 @@ export function ConnectionRequest({
     );
   };
   return (
-    <div className="connection-request" aria-busy={busy}>
+    <div className="grid min-w-0 gap-2" aria-busy={busy}>
       {children}
       <p className="text-sm leading-5 text-muted">{connection.capability}</p>
       {connection.accountRef && (

@@ -20,15 +20,20 @@ export const ImagePart: ComponentRenderer<PartProps<"Image">> = ({ props }) => {
   if (host === undefined) return null;
   if (failed === props.src)
     return (
-      <figure className="au-image">
-        <div className="au-image__failed">{props.caption || "The image did not load"}</div>
+      <figure className="flex flex-col gap-1.5">
+        <div className="grid place-items-center min-h-24 px-[var(--au-inset)] py-[var(--au-inset-block)] rounded-panel bg-[var(--au-slot)] [font:var(--type-meta)] text-muted text-center">
+          {props.caption || "The image did not load"}
+        </div>
       </figure>
     );
   return (
-    <figure className="au-image" onErrorCapture={() => setFailed(props.src)}>
+    <figure
+      className="flex flex-col gap-1.5 [&>button]:block [&>button]:w-full [&_img]:block [&_img]:w-full [&_img]:max-h-112 [&_img]:object-contain [&_img]:bg-sunken [&_img]:rounded-panel [&_img]:shadow-[var(--shadow-2)]"
+      onErrorCapture={() => setFailed(props.src)}
+    >
       <RemoteImage src={props.src} alt={props.caption ?? ""} trustable={!streaming} />
       {props.caption ? (
-        <figcaption className="au-image__caption">{props.caption}</figcaption>
+        <figcaption className="[font:var(--type-meta)] text-muted">{props.caption}</figcaption>
       ) : null}
     </figure>
   );

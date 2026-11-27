@@ -1,23 +1,13 @@
 import type { ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { rowMenuTriggers } from "@/components/ui/rowMenu";
-import {
-  createContext,
-  use,
-  useCallback,
-  useRef,
-  useState,
-  type ReactNode,
-  type Ref,
-  type RefObject
-} from "react";
+import { createContext, use, useRef, type ReactNode, type Ref, type RefObject } from "react";
+import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { useReducedMotionConfig } from "motion/react";
 import clsx from "clsx";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useTruncated } from "@/hooks/useTruncated";
-import { rovingIndex } from "@/lib/dom/keyboard";
 import { useSelectionIndicator } from "@/components/ui/useSelectionIndicator";
 import { TabIndicator } from "@/components/ui/TabIndicator";
-import "@/components/layout/navigation.css";
 import "@/components/layout/rail-list.css";
 import { CORNER } from "@/components/layout/corners";
 
@@ -27,16 +17,14 @@ type Orientation = "horizontal" | "vertical";
 const LIST_CLASS: Record<Variant, string> = {
   plain: "flex",
   sidebar: "flex",
-  segmented: "arden-segmented",
+  segmented:
+    "arden-segmented justify-self-start self-start inline-flex items-center rounded-[var(--surface-radius)] bg-[var(--well)] data-[fill=true]:flex data-[fill=true]:w-full",
   pill: "arden-pill-tabs"
 };
 type Size = "sm" | "md" | "lg";
 
 interface TabsContextValue<T extends string> {
   value: T;
-  select: (value: T) => void;
-  tabValues: WeakMap<HTMLElement, T>;
-  orientation: Orientation;
   variant: Variant;
 }
 
@@ -87,7 +75,7 @@ export type TabProps<T extends string> = TabBase<T> &
 
 function tabLabel(children: ReactNode, labelRef?: Ref<HTMLSpanElement>): ReactNode {
   return (
-    <span ref={labelRef} className="arden-tab-label">
+    <span ref={labelRef} className="min-w-0 truncate">
       {children}
     </span>
   );
@@ -126,68 +114,70 @@ export function createTabs<T extends string>(): {
       value: variant === "plain" || variant === "pill" ? undefined : value,
       kind: variant === "sidebar" ? "sidebar" : "segmented"
     });
-    const [tabValues] = useState(() => new WeakMap<HTMLElement, T>());
-    const select = useCallback(
-      (nextValue: T) => {
-        if (nextValue === value) return;
-        onChange(nextValue);
-      },
-      [onChange, value]
-    );
 
     return (
-      <TabsContext.Provider value={{ value, select, tabValues, orientation, variant }}>
-        <div
-          ref={listRef}
-          role="tablist"
-          aria-label={label}
-          aria-orientation={orientation}
-          data-tabs-variant={variant}
-          data-size={size}
-          data-fill={fill ? "true" : undefined}
-          data-tabs-overflow={overflow}
-          data-selection-track={variant === "segmented" ? "segmented" : undefined}
-          {...(variant === "segmented" ? CORNER.control : {})}
-          className={clsx(
-            "arden-tabs",
-            LIST_CLASS[variant],
-            orientation === "vertical" && "flex-col"
-          )}
+      <TabsContext.Provider value={{ value, variant }}>
+        <BaseTabs.Root
+          value={value}
+          orientation={orientation}
+          className="contents"
+          onValueChange={(next: T) => {
+            if (next !== value) onChange(next);
+          }}
         >
-          {variant !== "plain" && variant !== "pill" && (
-            <TabIndicator
-              variant={variant}
-              geometry={geometry}
-              ready={ready}
-              reducedMotion={reducedMotion}
-            />
-          )}
-          {options?.map((option) =>
-            typeof option.label === "string" ? (
-              <Tab
-                key={option.value}
-                value={option.value}
-                label={option.label}
-                lead={option.icon}
-                title={option.tooltip}
-                shortcut={option.shortcut}
-                disabled={option.disabled}
+          <BaseTabs.List
+            ref={listRef}
+            activateOnFocus
+            aria-label={label}
+            data-tabs-variant={variant}
+            data-size={size}
+            data-fill={fill ? "true" : undefined}
+            data-tabs-overflow={overflow}
+            data-selection-track={variant === "segmented" ? "segmented" : undefined}
+            {...(variant === "segmented" ? CORNER.control : {})}
+            className={clsx(
+              "arden-tabs relative",
+              LIST_CLASS[variant],
+              orientation === "vertical" && "flex-col",
+              overflow === "scroll-capped" &&
+                "shrink-0 [&_[role=tab]]:flex-none [&_[role=tab]]:max-w-40"
+            )}
+          >
+            {variant !== "plain" && variant !== "pill" && (
+              <TabIndicator
+                variant={variant}
+                geometry={geometry}
+                ready={ready}
+                reducedMotion={reducedMotion}
               />
-            ) : (
-              <Tab
-                key={option.value}
-                value={option.value}
-                title={option.tooltip}
-                shortcut={option.shortcut}
-                disabled={option.disabled}
-              >
-                {option.icon}
-                {tabLabel(option.label)}
-              </Tab>
-            )
-          )}
-          {children}
-        </div>
+            )}
+            {options?.map((option) =>
+              typeof option.label === "string" ? (
+                <Tab
+                  key={option.value}
+                  value={option.value}
+                  label={option.label}
+                  lead={option.icon}
+                  title={option.tooltip}
+                  shortcut={option.shortcut}
+                  disabled={option.disabled}
+                />
+              ) : (
+                <Tab
+                  key={option.value}
+                  value={option.value}
+                  title={option.tooltip}
+                  shortcut={option.shortcut}
+                  disabled={option.disabled}
+                >
+                  {option.icon}
+                  {tabLabel(option.label)}
+                </Tab>
+              )
+            )}
+            {children}
+          </BaseTabs.List>
+        </BaseTabs.Root>
       </TabsContext.Provider>
     );
   }
@@ -211,73 +201,55 @@ export function createTabs<T extends string>(): {
     const labelText = label ?? (typeof children === "string" ? children : undefined);
     const fullLabel = tabName(labelText, count);
     const [labelRef, labelCut] = useTruncated<HTMLSpanElement>(labelText ?? "");
-
     const menu = onMenu ? rowMenuTriggers(onMenu) : undefined;
-    const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-      menu?.onKeyDown(event);
-      const horizontal = ctx.orientation === "horizontal";
-      const nextKey = horizontal ? "ArrowRight" : "ArrowDown";
-      const prevKey = horizontal ? "ArrowLeft" : "ArrowUp";
-      if (![nextKey, prevKey, "Home", "End"].includes(event.key)) return;
-      const tablist = event.currentTarget.closest('[role="tablist"]');
-      if (!tablist) return;
-      const tabs = Array.from(
-        tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]:not([disabled])')
-      );
-      const index = tabs.indexOf(event.currentTarget);
-      if (index === -1) return;
-      event.preventDefault();
-      const next = rovingIndex({
-        key: event.key,
-        current: index,
-        count: tabs.length,
-        forward: nextKey
-      });
-      const target = tabs[next];
-      if (target === undefined) return;
-      target.focus();
-      const nextValue = ctx.tabValues.get(target);
-      if (nextValue !== undefined) ctx.select(nextValue);
-    };
+
+    function tabButtonClass(variant: typeof ctx.variant): string {
+      if (variant === "sidebar") return "arden-tab group relative z-[var(--z-raised)]";
+      if (variant === "pill") {
+        return "arden-pill-tab group relative z-[var(--z-raised)] inline-flex min-w-0 shrink-[1000000] aria-selected:shrink aria-selected:max-w-full items-center min-h-[var(--control-size-sm)] px-[var(--pill-tab-pad)] rounded-control text-muted [font:var(--type-body)] whitespace-nowrap transition-[color,background] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink aria-selected:text-ink aria-selected:bg-[var(--state-selected-bg)]";
+      }
+      return "group relative z-[var(--z-raised)] inline-flex items-center justify-center flex-1 min-h-[var(--tab-control-size)] px-[var(--tab-inline-padding)] text-muted text-[length:var(--text-label)] font-medium whitespace-nowrap transition-[color,transform] duration-[var(--tabs-dur)] ease-[var(--smooth-out)] aria-selected:text-ink [[data-size=lg]_&]:px-3.5 [[data-size=lg]_&]:text-[length:var(--text-body)]";
+    }
+
+    function tabContentClass(variant: typeof ctx.variant): string {
+      if (variant === "sidebar") return "arden-tab-content relative z-[var(--z-control-content)]";
+      if (variant === "pill") {
+        return "relative z-[var(--z-control-content)] inline-flex min-w-0 overflow-hidden items-center gap-[var(--tab-content-gap)] [&>svg]:flex-none";
+      }
+      return "relative z-[var(--z-control-content)] inline-flex items-center gap-[var(--tab-content-gap)] [&>svg]:flex-none";
+    }
 
     const button = (
-      <button
-        ref={(node) => {
-          if (node) ctx.tabValues.set(node, value);
-        }}
-        type="button"
-        role="tab"
+      <BaseTabs.Tab
+        value={value}
         id={id}
         aria-label={ariaLabel ?? fullLabel}
         aria-controls={controls}
-        aria-selected={active}
-        tabIndex={active ? 0 : -1}
         data-active={active ? "true" : undefined}
         data-tab-value={value}
         data-selection-value={value}
         disabled={disabled}
-        onClick={() => ctx.select(value)}
-        onKeyDown={onKeyDown}
+        onKeyDown={menu?.onKeyDown}
         onContextMenu={menu?.onContextMenu}
         {...(ctx.variant === "segmented" ? CORNER.fill : {})}
-        className={clsx(
-          "arden-tab group",
-          ctx.variant === "segmented" && "arden-segmented-tab",
-          ctx.variant === "pill" && "arden-pill-tab"
-        )}
+        className={tabButtonClass(ctx.variant)}
       >
-        <span className="arden-tab-content relative z-[var(--z-control-content)]">
+        <span className={tabContentClass(ctx.variant)}>
           {label !== undefined && (
             <>
               {lead}
               {tabLabel(label, labelRef)}
-              {count !== undefined && <span className="arden-tab-count">{count}</span>}
+              {count !== undefined && (
+                <span className="arden-tab-count flex-none ms-[calc(var(--tab-count-gap)-var(--tab-content-gap))] text-muted [font:var(--type-meta-strong)] tabular-nums">
+                  {count}
+                </span>
+              )}
             </>
           )}
           {label === undefined && typeof children === "string" && tabLabel(children, labelRef)}
           {label === undefined && typeof children !== "string" && children}
         </span>
-      </button>
+      </BaseTabs.Tab>
     );
 
     const hint = title ?? (labelCut ? fullLabel : undefined);

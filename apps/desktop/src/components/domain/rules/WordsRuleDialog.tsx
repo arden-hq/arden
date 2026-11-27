@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { ruleSentence, ruleText } from "@/domain/approval/ruleSentence";
-import "./rules.css";
 
 export function WordsRuleDialog({
   open,
@@ -110,7 +109,7 @@ export function WordsRuleDialog({
           />
         </form>
       ) : (
-        <div className="rule-pick">
+        <div className="grid gap-3">
           {error !== null && <InlineError>{error}</InlineError>}
           <div className="row-list" role="list" aria-label="What Arden will hold to">
             {compiled.rules.map((rule, index) => (

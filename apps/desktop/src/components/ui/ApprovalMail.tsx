@@ -12,8 +12,6 @@ import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { InlineEditField } from "@/components/ui/InlineEditField";
 import { type MailWords } from "@/domain/approval/approvalMail";
-import "@/components/ui/approval-document.css";
-import "@/components/layout/approval-facts.css";
 
 export type MailDetail = Extract<
   ApprovalCardDetail,
@@ -53,7 +51,7 @@ export function ApprovalMailDetails({
   );
 
   return (
-    <div className="approval-mail" data-approval-mail>
+    <div className="approval-mail [&>.fact-list]:pt-1 [&>.fact-list]:pb-0.5" data-approval-mail>
       <FactList>
         {showFrom && (
           <Fact label="From" kind="text">
@@ -73,8 +71,13 @@ export function ApprovalMailDetails({
           </Fact>
         )}
       </FactList>
-      <h3 className="approval-mail__subject">{subjectField}</h3>
-      <div className="approval-mail__body scroll-frame" data-plate="well">
+      <h3 className="approval-mail__subject min-w-0 my-0 text-base font-semibold leading-[var(--leading-body)] [overflow-wrap:anywhere]">
+        {subjectField}
+      </h3>
+      <div
+        className="approval-mail__body scroll-frame text-base leading-[var(--leading-body)] max-h-42 [.approval-document--editor_&]:max-h-80 text-ink"
+        data-plate="well"
+      >
         <EdgeScroll
           className="scroll-frame__body approval-document__payload"
           tabIndex={edits?.tabIndex ?? 0}
@@ -85,7 +88,7 @@ export function ApprovalMailDetails({
             <Textarea
               appearance="inline"
               aria-label="Message"
-              className="approval-mail__message"
+              className="block [field-sizing:content] [overflow-wrap:anywhere]"
               value={edits.words.body}
               tabIndex={edits.tabIndex}
               onChange={(event) => edits.onChange({ ...edits.words, body: event.target.value })}
@@ -120,7 +123,10 @@ function Recipient({ address }: { address: string }) {
       shape="rounded"
       wrap
       icon={
-        <span aria-hidden className="approval-mail__avatar">
+        <span
+          aria-hidden
+          className="grid size-4 flex-none place-items-center rounded-full bg-accent-soft text-accent-strong text-xs leading-none"
+        >
           {address.charAt(0).toUpperCase()}
         </span>
       }

@@ -1,5 +1,4 @@
 import "@/components/layout/overhang.css";
-import "@/components/layout/resize-separator.css";
 import { useRef } from "react";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 
@@ -35,7 +34,7 @@ export function ResizeSeparator({
       ref={separator}
       aria-valuemin={min}
       aria-valuenow={value}
-      className="resize-separator"
+      className="z-[2] cursor-row-resize touch-none after:content-[''] after:absolute after:top-1 after:inset-x-0 after:h-0.5 after:bg-transparent hover:after:bg-muted focus-visible:after:bg-muted"
       onPointerDown={(event) => {
         drag.current = { y: event.clientY, value };
         event.currentTarget.setPointerCapture(event.pointerId);

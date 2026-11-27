@@ -43,7 +43,7 @@ export function DotLoader({
     <span
       aria-hidden
       className={clsx(
-        "dot-loader",
+        "dot-loader inline-grid flex-none size-[var(--dot-loader-size)] isolate align-middle",
         `dot-loader--${chroma}`,
         still && "dot-loader--still",
         paused && "dot-loader--paused",
@@ -54,7 +54,7 @@ export function DotLoader({
       {layers.map((channel, i) => (
         <span
           key={i}
-          className="dot-loader__layer"
+          className="[grid-area:1/1] overflow-hidden scale-[var(--dot-loader-scale,1)]"
           style={
             channel &&
             withCssVars({

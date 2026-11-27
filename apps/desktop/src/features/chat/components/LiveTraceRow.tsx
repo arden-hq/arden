@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/Button";
+import { BareButton } from "@/components/ui/Button";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { foregroundRunControl, type LiveReadout } from "@/domain/run/liveStatus";
 import clsx from "clsx";
@@ -102,6 +102,11 @@ const RECONNECTING_READOUT: LiveReadout = {
   callId: null
 };
 
+const LIVE_ROW =
+  "board-live-row relative flex items-center gap-[var(--trail-gap)] w-full min-h-[var(--activity-row-height)] rounded-row text-start transition-[background] duration-[var(--motion-snap)] ease-[var(--smooth-out)]";
+const LIVE_GLYPH =
+  "board-live-row__glyph grid place-items-center size-[var(--trail-gutter)] flex-none text-muted";
+
 export function LiveTraceRowView({
   readout,
   connected: surfaceConnected,
@@ -122,25 +127,27 @@ export function LiveTraceRowView({
   const [visible, setVisible] = useState(false);
   useTimeout(() => setVisible(true), APPEAR_DELAY_MS);
   return (
-    <Button
-      variant="bare"
+    <BareButton
       disabled={onOpen === undefined}
       onClick={onOpen}
       aria-label={label}
       title={onOpen === undefined ? (shown.title ?? undefined) : "Show steps"}
       data-active={visible ? "true" : undefined}
-      className="board-live-row"
+      className={`${LIVE_ROW} enabled:cursor-pointer`}
       data-inset="live-row"
     >
       {visible && (
-        <span className="board-live-row__glyph">
+        <span className={LIVE_GLYPH}>
           <RunDotLoader work={shown.work} paused={shown.waiting} />
         </span>
       )}
       <span
         aria-live="polite"
         aria-atomic="true"
-        className={clsx("board-live-row__label", shown.waiting && "board-live-row__label--wait")}
+        className={clsx(
+          "board-live-row__label flex-initial min-w-0 truncate [font:var(--type-trail-active)] has-[[data-leaving]]:overflow-visible has-[[data-leaving]]:[text-overflow:clip]",
+          shown.waiting ? "text-warning" : "text-ink"
+        )}
       >
         {visible && (
           <BlurSwap swapKey={label} variant="drift" className="max-w-full">
@@ -148,7 +155,7 @@ export function LiveTraceRowView({
           </BlurSwap>
         )}
       </span>
-    </Button>
+    </BareButton>
   );
 }
 
@@ -159,9 +166,13 @@ function LiveNeedRow({ item, mirror }: { item: ActivityItem; mirror: WorkingStri
   const label = detail ? `${future}, ${detail}` : future;
   usePublishWorkingStripText(mirror, label);
   return (
-    <div className="board-live-row board-live-row--need" data-inset="live-row" data-active="true">
-      <Button variant="bare" className="board-live-row__toggle" disabled aria-label={label}>
-        <span className="board-live-row__glyph">
+    <div className={`${LIVE_ROW} col-span-full gap-2`} data-inset="live-row" data-active="true">
+      <BareButton
+        className="flex flex-1 items-center gap-[var(--trail-gap)] min-w-0 p-0 text-left disabled:cursor-default"
+        disabled
+        aria-label={label}
+      >
+        <span className={LIVE_GLYPH}>
           <Clock size={ICON.SM} className="text-warn" />
         </span>
         <span className="board-trace-row__line">
@@ -174,7 +185,7 @@ function LiveNeedRow({ item, mirror }: { item: ActivityItem; mirror: WorkingStri
             />
           )}
         </span>
-      </Button>
+      </BareButton>
       <ReviewJump toolId={item.id} />
     </div>
   );

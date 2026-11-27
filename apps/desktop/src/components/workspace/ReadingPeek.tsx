@@ -44,7 +44,7 @@ export function ReadingPeek({
       closeOnOutsidePointerDown
       ariaLabel={ariaLabel ?? title}
       layer={layer}
-      className="reading-peek"
+      className="fixed top-14 right-[var(--floating-edge,1rem)] w-[min(40rem,calc(100vw-2rem))] max-h-[calc(100vh-4.625rem)] rounded-panel"
     >
       <SurfaceHead
         title={title}

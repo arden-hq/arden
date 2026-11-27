@@ -1,5 +1,5 @@
-import "@/components/ui/disclosure.css";
 import { useId, useState, type ReactNode, type Ref } from "react";
+import { Collapsible } from "@base-ui/react/collapsible";
 import clsx from "clsx";
 import { ChevronRight } from "@/components/icons";
 import { Collapse } from "@/components/ui/Collapse";
@@ -58,54 +58,85 @@ export function Disclosure({
   const open = openProp ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;
   const arrow = disabled ? undefined : (
-    <ChevronRight aria-hidden size={ICON.SM} className="disclosure__chevron" />
+    <ChevronRight
+      aria-hidden
+      size={ICON.SM}
+      className={clsx(
+        "text-muted transition-transform duration-panel ease-out",
+        open && "rotate-90",
+        skin !== undefined && "size-3.5"
+      )}
+    />
   );
   const tail = (
-    <span className="disclosure__tail">
+    <span className="disclosure__tail inline-flex items-center">
       {meta}
       {arrow}
     </span>
   );
   const tailEnd: LineEnd | undefined =
-    chevron === "end" && end === undefined
-      ? {
-          kind: "chevron",
-          node: tail
-        }
-      : undefined;
+    chevron === "end" && end === undefined ? { kind: "chevron", node: tail } : undefined;
   const rowMeta = chevron === "end" ? tail : meta;
+  let endMeta: ReactNode;
+  if (tailEnd === undefined && metaPosition === "end") {
+    endMeta =
+      skin !== undefined ? (
+        <span className="text-xs text-muted tabular-nums">{rowMeta}</span>
+      ) : (
+        rowMeta
+      );
+  }
   const head = (
-    <ListRow
-      as="button"
-      density={density}
-      sizing={metaPosition === "label" ? "content" : undefined}
-      wrap={wrap}
-      end={end === undefined ? tailEnd : { ...end, place: "beside" }}
-      tabIndex={tabIndex}
-      hang={skin !== "trail"}
-      className="disclosure__head"
-      aria-expanded={disabled ? undefined : open}
-      aria-controls={disabled ? undefined : bodyId}
+    <Collapsible.Trigger
       disabled={disabled}
-      tag={
-        chevron === "label" ? (
-          <>
-            {metaPosition === "label" && <span className="list-row__meta">{meta}</span>}
-            {arrow}
-          </>
-        ) : undefined
+      render={
+        <ListRow
+          as="button"
+          density={density}
+          sizing={metaPosition === "label" ? "content" : undefined}
+          wrap={wrap}
+          end={end === undefined ? tailEnd : { ...end, place: "beside" }}
+          tabIndex={tabIndex}
+          hang={skin !== "trail"}
+          className={clsx(
+            "disclosure__head",
+            align === "center" && "justify-center [&_.list-row__body]:flex-none",
+            skin === "trail" && "disabled:cursor-default",
+            skin === "section" && "self-center"
+          )}
+          aria-controls={disabled ? undefined : bodyId}
+          tag={
+            chevron === "label" ? (
+              <>
+                {metaPosition === "label" && <span className="list-row__meta">{meta}</span>}
+                {arrow}
+              </>
+            ) : undefined
+          }
+          label={
+            <span className="disclosure__label">
+              {skin === "section" ? (
+                <span className="text-sm font-medium text-muted">{label}</span>
+              ) : (
+                label
+              )}
+            </span>
+          }
+          meta={endMeta}
+        />
       }
-      label={<span className="disclosure__label">{label}</span>}
-      meta={tailEnd === undefined && metaPosition === "end" ? rowMeta : undefined}
-      onClick={() => setOpen(!open)}
     />
   );
   const Heading = headingLevel === undefined ? undefined : (`h${headingLevel}` as const);
   return (
-    <div
+    <Collapsible.Root
       ref={ref}
+      open={open}
+      disabled={disabled}
+      onOpenChange={setOpen}
       className={clsx(
         "disclosure",
+        skin === "section" && "grid grid-rows-[minmax(var(--section-label-height),auto)_auto]",
         note && "text-xs text-muted agent-chat-peek__context",
         className
       )}
@@ -113,22 +144,20 @@ export function Disclosure({
       data-skin={skin}
       data-chevron={chevron}
     >
-      {Heading === undefined ? head : <Heading className="disclosure__heading">{head}</Heading>}
+      {Heading === undefined ? (
+        head
+      ) : (
+        <Heading className="disclosure__heading font-[inherit]">{head}</Heading>
+      )}
       <Collapse open={open} mode="height" lazy={lazy}>
-        <div
-          id={bodyId}
-          className={clsx("disclosure__body", bodyClassName)}
-          style={note ? { marginTop: "var(--space-1)" } : undefined}
-        >
+        <div id={bodyId} className={clsx("disclosure__body", note && "mt-1", bodyClassName)}>
           {children}
         </div>
       </Collapse>
-    </div>
+    </Collapsible.Root>
   );
 }
 
 type DisclosureSkin = "trail" | "section";
-
 type DisclosureMetaPosition = "end" | "label";
-
 type DisclosureChevron = "end" | "label";

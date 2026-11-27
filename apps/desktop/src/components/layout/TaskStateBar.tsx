@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
+import clsx from "clsx";
 import { ROUTE_FADE_TRANSITION, EXIT_FAST, MOTION } from "@/lib/motion/tokens";
 import { type WorkState } from "@/domain/work/workState";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { CONTENT_LINE } from "@/components/ui/ListRow";
-import "./task-state-bar.css";
 
 export function TaskStateBar({
   state,
@@ -24,17 +24,21 @@ export function TaskStateBar({
   return (
     <>
       <div
-        className={`task-peek__state ${CONTENT_LINE}`}
+        className={clsx(
+          "flex items-center flex-none gap-1 pt-3 [&>.arden-button]:text-ink-soft [&>.task-peek__stop]:text-ink [&>.arden-icon-button]:text-muted",
+          live ? "pb-0.5" : "pb-3.5",
+          CONTENT_LINE
+        )}
         data-line=""
         data-state={state}
         data-stop={stop}
         data-live={live ? "" : undefined}
       >
         {badge}
-        <span className="task-peek__grow" />
+        <span className="flex-1" />
         {children}
       </div>
-      {live && <div className={`task-peek__live-slot ${CONTENT_LINE}`}>{live}</div>}
+      {live && <div className={clsx("flex-none mb-3", CONTENT_LINE)}>{live}</div>}
       <AnimatePresence initial={false}>{rule && <TaskRule key="rule" />}</AnimatePresence>
     </>
   );
@@ -43,7 +47,7 @@ export function TaskStateBar({
 export function TaskStateMark({ state }: { readonly state?: WorkState }): React.JSX.Element {
   return (
     <span
-      className="task-peek__mark"
+      className="inline-grid place-items-center"
       data-working={state === "working" ? "true" : undefined}
       aria-hidden
     >
@@ -56,7 +60,7 @@ function TaskRule(): React.JSX.Element {
   const reducedMotion = useReducedMotionConfig();
   return (
     <motion.div
-      className="task-peek__rule"
+      className="flex-none h-px mx-4 bg-line"
       aria-hidden
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}

@@ -6,16 +6,6 @@
   --row-pad-inline: var(--menu-row-inset);
   --row-gap: var(--menu-row-gap);
 }
-
-.arden-context-menu__label {
-  padding: var(--space-1) var(--menu-row-inset);
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-metadata);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .menu-row[data-appearance="rail"] {
   padding-block: var(--space-1);
   font-size: var(--text-body);
@@ -30,12 +20,10 @@
   height: var(--icon-size);
   stroke-width: 1.25;
 }
-
 .menu-row[data-appearance="rail"]:disabled {
   color: var(--muted);
   background: none;
 }
-
 .menu-row[data-appearance="rail"][data-rich] {
   height: auto;
   min-height: 0;
@@ -44,31 +32,6 @@
   gap: var(--space-1-5);
   padding-block: var(--space-2);
 }
-
-.menu-row-close {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: var(--space-1);
-}
-.menu-row-close > .menu-row {
-  flex: 1;
-  min-width: 0;
-}
-.menu-row__title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.menu-row__detail {
-  flex: none;
-  color: var(--muted);
-  font-size: var(--text-metadata);
-}
-
-.arden-context-menu__sub-glyph,
 .arden-context-menu__shortcut,
 .arden-context-menu__value {
   margin-inline-start: auto;

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import "@/components/layout/navigation.css";
+import clsx from "clsx";
 
 export function TabPanels({
   value,
@@ -17,16 +17,26 @@ export function TabPanels({
   if (!moved && value !== first) setMoved(true);
   const entering = moved || value !== first;
   return (
-    <div key={value} data-tab-panel-size={size} className={entering ? "tab-panel-in" : undefined}>
+    <div
+      key={value}
+      data-tab-panel-size={size}
+      className={clsx(
+        entering && "tab-panel-in",
+        size === "height" && "h-full",
+        size === "fill" && "relative size-full"
+      )}
+    >
       {children}
     </div>
   );
 }
 
 const TAB_PANEL_CLASS: Record<TabPanelKind, string> = {
-  ["terminal"]: "chat-terminal__surface",
-  ["agentTerminal"]: "chat-agent-terminal",
-  ["task"]: "task-peek__panel"
+  ["terminal"]:
+    "chat-terminal__surface absolute inset-0 flex flex-col px-4 pb-2.5 max-[600px]:px-2 hidden:hidden",
+  ["agentTerminal"]: "chat-agent-terminal absolute inset-0 flex flex-col min-h-0 hidden:hidden",
+  ["task"]:
+    "task-peek__panel hidden:hidden [&>*+*]:mt-3.5 [&>*+*]:border-t [&>*+*]:border-line [&>*+*]:pt-3.5 [&>[role=alert]]:border-t-0 [&>[role=alert]]:pt-0"
 };
 
 export function TabPanel({

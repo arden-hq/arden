@@ -8,7 +8,6 @@ import { useTruncatedWithin } from "@/hooks/useTruncated";
 import { useMergedRef } from "@/hooks/useMergedRef";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useMirror } from "@/lib/react/useMirror";
-import "./preview.css";
 import type { PreviewPhase } from "@/components/domain/preview/PreviewCard";
 
 interface PreviewOptions {
@@ -118,12 +117,12 @@ export function usePreview(target: PreviewTarget | undefined, options: PreviewOp
       instant={hover.instant}
       leaveInstantly={hover.leaveInstantly}
       passive
-      className="object-preview"
+      className="w-80 max-w-[min(20rem,calc(100vw-1.5rem))]"
       closeOnScroll
       onMouseEnter={hover.cancelHide}
       onMouseLeave={hover.scheduleHide}
     >
-      <div className="object-preview__body" data-preview-phase={phase.kind}>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2" data-preview-phase={phase.kind}>
         {open && previewable && target !== undefined && (
           <PreviewCard
             kind={target.kind}
@@ -132,7 +131,11 @@ export function usePreview(target: PreviewTarget | undefined, options: PreviewOp
             citations={options.citations}
           />
         )}
-        {open && labelHint && <p className="object-preview__written-label">{wholeLabel}</p>}
+        {open && labelHint && (
+          <p className="my-0 text-muted [font:var(--type-meta)] [overflow-wrap:anywhere]">
+            {wholeLabel}
+          </p>
+        )}
       </div>
     </AnchoredPopover>
   );

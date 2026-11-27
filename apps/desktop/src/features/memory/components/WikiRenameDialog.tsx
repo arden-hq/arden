@@ -37,7 +37,7 @@ function pathProblem(path: string): string | null {
 
 function Arrow() {
   return (
-    <span className="wiki-rename-sheet__arrow" aria-hidden>
+    <span className="px-1 text-muted" aria-hidden>
       →
     </span>
   );
@@ -187,7 +187,7 @@ export function WikiRenameDialog({
               aria-describedby={(validationError ?? error) ? "wiki-rename-validation" : undefined}
               onInput={() => setValidationError(null)}
             />
-            <p className="wiki-rename-sheet__current">
+            <p className="max-w-[65ch] my-0 text-muted text-[length:var(--text-body)] leading-[var(--leading-body)] [&_code]:text-ink [&_code]:[font:var(--type-code-meta)]">
               Current path: <code>{ask.oldPath}</code>
             </p>
             {(validationError ?? error) && (

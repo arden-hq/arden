@@ -25,11 +25,15 @@ export function InlineError({
       id={id}
       role={role ?? (tone === "bad" ? "alert" : "status")}
       data-tone={tone}
-      className={clsx("inline-error", className)}
+      className={clsx(
+        "inline-error text-sm leading-[var(--leading-body)] [overflow-wrap:anywhere]",
+        tone === "muted" ? "text-muted" : "text-bad",
+        className
+      )}
     >
       {children}
       {(onRetry || action) && (
-        <span className="inline-error__action">
+        <span className="inline-flex items-center gap-2 ms-2 align-middle">
           {onRetry && (
             <Button variant="quiet" size="sm" onClick={onRetry}>
               Retry

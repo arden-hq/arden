@@ -1,4 +1,3 @@
-import "@/components/layout/review-jump.css";
 import { after, afterFrames } from "@/lib/dom/schedule";
 import { ArrowDown02 } from "@/components/icons";
 import { getState } from "@/stores";
@@ -29,7 +28,7 @@ export function ReviewJump({ toolId }: { toolId: string }): React.JSX.Element {
   return (
     <button
       type="button"
-      className="board-trace-row__need"
+      className="inline-flex flex-none items-center gap-1 p-0 [font:var(--type-meta)] font-medium tabular-nums text-warn whitespace-nowrap hover:underline hover:underline-offset-[3px]"
       title="Go to the card"
       onClick={(event) => {
         event.stopPropagation();

@@ -8,13 +8,22 @@ import { ICON } from "@/lib/theme/icons";
 import { CORNER } from "./corners";
 
 export function SetupRows({ children }: { children: ReactNode }): ReactElement {
-  return <div className="automation-setup">{children}</div>;
+  return (
+    <div className="grid gap-0 motion-reduce:[&_.automation-setup-trigger\_\_remove]:transition-none">
+      {children}
+    </div>
+  );
 }
 
 function SetupBody({ open, children }: { open: boolean; children: ReactNode }): ReactElement {
   return (
-    <div className="automation-setup-body" inert={!open}>
-      <div className="automation-setup-body__in">{children}</div>
+    <div
+      className="grid grid-rows-[0fr] opacity-0 invisible [transition:grid-template-rows_var(--motion-snap)_var(--smooth-out),opacity_var(--motion-snap)_var(--smooth-out),visibility_0s_linear_var(--motion-snap)] group-data-[open]/setup-panel:grid-rows-[1fr] group-data-[open]/setup-panel:opacity-100 group-data-[open]/setup-panel:visible group-data-[open]/setup-panel:[transition:grid-template-rows_var(--motion-snap)_var(--smooth-out),opacity_var(--motion-snap)_var(--smooth-out),visibility_0s] motion-reduce:transition-none"
+      inert={!open}
+    >
+      <div className="min-h-0 overflow-clip [overflow-clip-margin:var(--space-1-5)] grid gap-0">
+        {children}
+      </div>
     </div>
   );
 }
@@ -29,7 +38,7 @@ export function SetupGroupFrame({
   children: ReactNode;
 }): ReactElement {
   return (
-    <div className="automation-setup-group" data-open={open || undefined}>
+    <div className="group/setup-panel" data-open={open || undefined}>
       {head}
       <SetupBody open={open}>{children}</SetupBody>
     </div>
@@ -47,14 +56,16 @@ export function SetupTriggerFrame({
 }): ReactElement {
   return (
     <div
-      className="automation-setup-trigger"
+      className="automation-setup-trigger group/setup-panel group/setup-trigger relative transition-[background-color,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] data-[open]:bg-[var(--card)] data-[open]:shadow-sm data-[open]:[--reveal:1] data-[open]:[--reveal-events:auto] data-[open]:[--surface-inset:var(--space-2)] motion-reduce:transition-none"
       data-reveal-scope=""
       data-open={open || undefined}
       {...(open ? CORNER.fill : {})}
     >
       {head}
       <SetupBody open={open}>
-        <div className="automation-setup-trigger__editor">{children}</div>
+        <div className="pt-0 pr-2 pb-2 pl-[calc(var(--space-2)+var(--icon-size)+var(--row-gap-wide))] [&_.automation-trigger-editor\_\_row:first-child]:pt-1.5">
+          {children}
+        </div>
       </SetupBody>
     </div>
   );
@@ -68,7 +79,7 @@ export function SetupChildren({
   onBlur: FocusEventHandler<HTMLDivElement>;
 }): ReactElement {
   return (
-    <div className="automation-setup-triggers" onBlur={onBlur}>
+    <div className="grid gap-0" onBlur={onBlur}>
       {children}
     </div>
   );
@@ -82,7 +93,7 @@ export function SetupReset({
   action: ReactNode;
 }): ReactElement {
   return (
-    <div className="automation-setup-row-reset">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
       {children}
       {action}
     </div>
@@ -123,12 +134,15 @@ export function SetupLabel({
   depth?: SetupLabelDepth;
 }): ReactElement {
   return (
-    <span className="automation-setup-row__label">
-      <span aria-hidden className="automation-setup-row__detail-icon">
+    <span className="min-w-0 grid grid-cols-[var(--icon-size)_minmax(0,1fr)] items-center gap-[var(--row-gap-wide)] [&>svg]:text-muted [&>span]:min-w-0">
+      <span
+        aria-hidden
+        className="inline-flex justify-center text-muted group-[]/setup-child:[&>svg]:opacity-80 group-[]/setup-add:[&>svg]:opacity-100"
+      >
         {Icon && <Icon size={depth === "group" ? ICON.MD : ICON.SM} />}
       </span>
       <span>
-        <b>
+        <b className="inline-flex items-center gap-1.5 text-ink text-sm font-medium whitespace-nowrap group-[]/setup-child:text-ink-soft group-[]/setup-child:font-normal group-data-[open]/setup-trigger:group-[]/setup-trigger-head:text-ink group-[]/setup-add:text-muted group-hover/setup-add:text-ink">
           {label}
           {changed && (
             <Badge tone="accent" shape="rounded">
@@ -158,11 +172,21 @@ export function SetupValue({
       end={{
         kind: "chevron",
         node: (
-          <span className="automation-setup-row__value">
-            <span className={summary ? "automation-setup-group__summary" : undefined}>
+          <span className='min-w-0 max-w-full justify-self-end inline-flex items-center gap-1.5 text-muted text-sm transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] [&>span]:min-w-0 [&>span]:truncate [&_[data-set]]:text-ink-soft [&_em]:not-italic [&>svg]:flex-none [&>svg]:transition-[rotate,opacity] [&>svg]:duration-[var(--motion-snap)] [&>svg]:ease-[var(--smooth-out)] motion-reduce:[&>svg]:transition-none group-[:is(:hover,[data-popup-open]):not(:disabled,[data-static])]/setup-row:text-ink group-[&[aria-haspopup][aria-expanded="true"]]/setup-child:text-ink group-[]/setup-group-head:inline-grid group-[]/setup-group-head:grid-cols-[minmax(0,auto)_auto] group-[]/setup-group-head:[&>span]:[grid-area:1/1] group-[]/setup-group-head:[&>span]:justify-self-end group-[]/setup-group-head:[&>span]:max-w-full group-[]/setup-group-head:[&>span]:text-right group-[]/setup-group-head:[&>span]:transition-opacity group-[]/setup-group-head:[&>span]:duration-[var(--motion-snap)] group-[]/setup-group-head:[&>span]:ease-[var(--smooth-out)] motion-reduce:group-[]/setup-group-head:[&>span]:transition-none group-[]/setup-group-head:[&>svg]:[grid-area:1/2] group-aria-expanded/setup-group-head:[&>svg]:rotate-180 group-[]/setup-trigger-head:[&>svg]:invisible group-[]/setup-trigger-head:[&>span]:transition-opacity group-[]/setup-trigger-head:[&>span]:duration-[var(--motion-snap)] group-[]/setup-trigger-head:[&>span]:ease-[var(--smooth-out)] group-data-[open]/setup-trigger:group-[]/setup-trigger-head:[&>span]:opacity-0'>
+            <span
+              className={
+                summary
+                  ? "inline-flex gap-2 group-aria-expanded/setup-group-head:opacity-0"
+                  : undefined
+              }
+            >
               {children}
             </span>
-            {summary && <span className="automation-setup-group__note">{note}</span>}
+            {summary && (
+              <span className="opacity-0 group-aria-expanded/setup-group-head:opacity-100">
+                {note}
+              </span>
+            )}
             <ChevronDown size={ICON.XS} aria-hidden data-reveal={summary ? undefined : ""} />
           </span>
         )

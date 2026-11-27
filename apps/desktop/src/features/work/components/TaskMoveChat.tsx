@@ -91,8 +91,8 @@ function ChatPicker({
       chatLabel(session).toLocaleLowerCase().includes(query.toLocaleLowerCase())
   );
   return (
-    <div className="task-peek__chat-picker">
-      <p className="task-peek__muted">
+    <div className="[&>*+*]:mt-2">
+      <p className="text-muted">
         Choose a Chat. This Task’s questions, approvals and results go there.
       </p>
       <Input
@@ -102,7 +102,10 @@ function ChatPicker({
         onChange={(event) => setQuery(event.target.value)}
         autoFocus
       />
-      <ul ref={options} className="task-peek__chat-options scroll-thin">
+      <ul
+        ref={options}
+        className="list-none my-0 p-0 max-h-50 overflow-y-auto scroll-thin [&_button]:w-full [&_button]:min-h-10 [&_button]:justify-start [&_button]:text-start"
+      >
         {available.map((session) => (
           <li key={session.session_id}>
             <Button
@@ -123,13 +126,13 @@ function ChatPicker({
         </InlineError>
       )}
       {page.status.kind === LOAD_PHASE.ready && available.length === 0 && (
-        <p className="task-peek__muted">
+        <p className="text-muted">
           {query
             ? "No matching Chats in this list."
             : "Create a Chat in this Space, then move it there."}
         </p>
       )}
-      <div className="task-peek__chat-picker-actions">
+      <div className="flex items-center justify-end gap-2">
         {page.cursor && (
           <Button
             size="sm"

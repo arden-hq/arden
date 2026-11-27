@@ -36,7 +36,7 @@ export function SiteFavicon({
         draggable={false}
         onError={() => dropFavicon(host)}
         style={box}
-        className={clsx("site-favicon", className)}
+        className={clsx("site-favicon flex-none block", className)}
       />
     );
   }
@@ -45,7 +45,10 @@ export function SiteFavicon({
     <span
       aria-hidden
       style={{ ...box, fontSize: Math.round(size * 0.58) }}
-      className={clsx("site-favicon site-favicon--letter", className)}
+      className={clsx(
+        "flex-none rounded-tag grid place-items-center bg-state-selected-bg text-muted font-semibold leading-none uppercase",
+        className
+      )}
     >
       {(host[0] ?? "?").toUpperCase()}
     </span>

@@ -29,7 +29,13 @@ export function NavRow({
       active={active}
       mark={icon}
       label={label}
-      trailing={trailing ? <span className="workspace-rail__row-meta">{trailing}</span> : null}
+      trailing={
+        trailing ? (
+          <span className="text-muted [font:var(--weight-medium)_var(--workspace-rail-meta-size)/var(--workspace-rail-meta-leading)_var(--sans)] tabular-nums">
+            {trailing}
+          </span>
+        ) : null
+      }
     />
   );
 }
