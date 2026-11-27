@@ -40,17 +40,13 @@
   },
   "dependencies": {
     "@arden-hq/std": "workspace:*",
-    "@effect/platform-node": "catalog:",
-    "@effect/platform-node-shared": "4.0.0-beta.107",
-    "diff": "9.0.0",
-    "proper-lockfile": "4.1.2"
+    "diff": "9.0.0"
   },
   "peerDependencies": {
     "effect": "4.0.0-beta.107"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@types/proper-lockfile": "4.1.4",
     "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

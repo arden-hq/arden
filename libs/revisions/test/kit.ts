@@ -1,8 +1,10 @@
 import { Effect } from "effect"
 
-import { ManagedFileRepository } from "../src/repository/service.js"
-import { type ManagedFileRepositoryShape } from "../src/repository/service-types.js"
-import { managedFileRepositoryNodeLayer } from "../src/storage/node.js"
+import {
+  ManagedFileRepository,
+  managedFileRepositoryNodeLayer,
+  type ManagedFileRepositoryShape
+} from "../src/effect/index.js"
 
 export const useRepository = <A, E>(
   root: string,
@@ -29,6 +31,3 @@ export const present = <A>(value: A | null | undefined, what: string): A => {
   if (value === null || value === undefined) throw new Error(`expected ${what}`)
   return value
 }
-
-export const firstOf = <A>(items: ReadonlyArray<A>, what: string): A =>
-  present(items[0], `a ${what}`)

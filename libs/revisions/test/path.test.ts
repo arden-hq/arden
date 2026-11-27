@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 
-import { normalizeRelativePath } from "../src/domain/model.js"
+import { normalizeRelativePath } from "../src/model.js"
 
 describe("managed paths", () => {
   it("accepts canonical paths and rejects unsafe paths", () => {

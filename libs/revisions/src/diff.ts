@@ -1,15 +1,15 @@
+import { compareCodePoints } from "@arden-hq/std/json"
 import { structuredPatch } from "diff"
 import { Effect } from "effect"
 
 import type { ResourceSnapshot } from "./change-set.js"
-import { ResourceVersion } from "./model.js"
 import {
   CorruptRepositoryError,
   InvalidRevisionInputError,
-  RevisionContentLimitError
+  RevisionContentLimitError,
+  type RevisionError
 } from "./errors.js"
-import type { RevisionError } from "./errors.js"
-import { compareCodePoints } from "@arden-hq/std/json"
+import { ResourceVersion } from "./model.js"
 
 export interface ResourceDiff {
   readonly resourceId: string
@@ -28,23 +28,13 @@ export interface ResourceDiffPage {
   readonly unifiedDiff: string
 }
 
-export interface UnifiedDiffPage {
-  readonly offset: number
-  readonly endOffset: number
-  readonly hasMore: boolean
-  readonly text: string
-}
-
-export type BlobReader = (blobId: string) => Effect.Effect<Uint8Array, RevisionError>
-export type BlobSizer = (blobId: string) => Effect.Effect<number, RevisionError>
+type BlobReader = (blobId: string) => Effect.Effect<Uint8Array, RevisionError>
+type BlobSizer = (blobId: string) => Effect.Effect<number, RevisionError>
 
 const failInput = (message: string): Effect.Effect<never, InvalidRevisionInputError> =>
   Effect.fail(new InvalidRevisionInputError({ message }))
 
-const resourceVersionEqual = (
-  left: ResourceVersion | null,
-  right: ResourceVersion | null
-): boolean =>
+const versionsEqual = (left: ResourceVersion | null, right: ResourceVersion | null): boolean =>
   left === right ||
   (left !== null &&
     right !== null &&
@@ -62,12 +52,12 @@ const unifiedRange = (start: number, count: number): string => {
   return `${start},${count}`
 }
 
-const unifiedDiffChunks = (
+const unifiedDiffText = (
   before: Uint8Array,
   after: Uint8Array,
   oldLabel: string,
   newLabel: string
-): readonly string[] => {
+): string => {
   const patch = structuredPatch(
     oldLabel,
     newLabel,
@@ -77,8 +67,7 @@ const unifiedDiffChunks = (
     undefined,
     { context: 3 }
   )
-  if (patch.hunks.length === 0) return []
-
+  if (patch.hunks.length === 0) return ""
   const chunks: string[] = [`--- ${oldLabel}\n`, `+++ ${newLabel}\n`]
   for (const hunk of patch.hunks) {
     chunks.push(
@@ -86,25 +75,40 @@ const unifiedDiffChunks = (
     )
     for (const line of hunk.lines) chunks.push(`${line}\n`)
   }
-  return chunks
+  return chunks.join("")
 }
 
-const unifiedDiff = (
-  before: Uint8Array,
-  after: Uint8Array,
-  oldLabel: string,
-  newLabel: string
-): string => unifiedDiffChunks(before, after, oldLabel, newLabel).join("")
-
-const codePoints = (value: string): readonly string[] => Array.from(value)
-
-const renderPage = Effect.fn("renderPage")(function* (
-  chunks: readonly string[],
+const validatePageArgs = Effect.fn("validatePageArgs")(function* (
+  resourceId: string,
   offset: number,
   limit: number,
   tail: boolean
-): Effect.fn.Return<UnifiedDiffPage, InvalidRevisionInputError> {
-  const points = codePoints(chunks.join(""))
+): Effect.fn.Return<void, InvalidRevisionInputError> {
+  if (typeof resourceId !== "string" || resourceId.length === 0)
+    return yield* failInput("resource_id must be a nonempty string")
+  if (!Number.isInteger(offset) || offset < 0)
+    return yield* failInput("offset must be a nonnegative integer")
+  if (!Number.isInteger(limit) || limit <= 0)
+    return yield* failInput("limit must be a positive integer")
+  if (typeof tail !== "boolean") return yield* failInput("tail must be a bool")
+  if (tail && offset !== 0) return yield* failInput("offset must be zero when tail is requested")
+})
+
+const sliceDiffPage = Effect.fn("sliceDiffPage")(function* (
+  text: string,
+  offset: number,
+  limit: number,
+  tail: boolean
+): Effect.fn.Return<
+  {
+    readonly offset: number
+    readonly endOffset: number
+    readonly hasMore: boolean
+    readonly text: string
+  },
+  InvalidRevisionInputError
+> {
+  const points = Array.from(text)
   if (tail) {
     const pageOffset = points.length === 0 ? 0 : Math.floor((points.length - 1) / limit) * limit
     return {
@@ -126,41 +130,7 @@ const renderPage = Effect.fn("renderPage")(function* (
   }
 })
 
-const validatePageArguments = Effect.fn("validatePageArguments")(function* (
-  resourceId: string,
-  offset: number,
-  limit: number,
-  tail: boolean
-): Effect.fn.Return<void, InvalidRevisionInputError> {
-  if (typeof resourceId !== "string" || resourceId.length === 0)
-    return yield* failInput("resource_id must be a nonempty string")
-  if (!Number.isInteger(offset) || offset < 0)
-    return yield* failInput("offset must be a nonnegative integer")
-  if (!Number.isInteger(limit) || limit <= 0)
-    return yield* failInput("limit must be a positive integer")
-  if (typeof tail !== "boolean") return yield* failInput("tail must be a bool")
-  if (tail && offset !== 0) return yield* failInput("offset must be zero when tail is requested")
-})
-
-const unifiedDiffPage = Effect.fn("unifiedDiffPage")(function* (
-  before: Uint8Array,
-  after: Uint8Array,
-  oldLabel: string,
-  newLabel: string,
-  offset: number,
-  limit: number,
-  tail: boolean
-): Effect.fn.Return<UnifiedDiffPage, InvalidRevisionInputError> {
-  yield* validatePageArguments("diff", offset, limit, tail)
-  return yield* renderPage(
-    unifiedDiffChunks(before, after, oldLabel, newLabel),
-    offset,
-    limit,
-    tail
-  )
-})
-
-export const diff = Effect.fn("diff")(function* (
+export const diffSnapshots = Effect.fn("diffSnapshots")(function* (
   before: ResourceSnapshot,
   after: ResourceSnapshot,
   resourceIds: Iterable<string> | null | undefined,
@@ -172,7 +142,7 @@ export const diff = Effect.fn("diff")(function* (
       return yield* failInput("resource_ids must be an iterable of resource IDs")
     }
     const values = [...resourceIds]
-    if (!values.every((resourceId) => typeof resourceId === "string" && resourceId.length > 0)) {
+    if (!values.every((id) => typeof id === "string" && id.length > 0)) {
       return yield* failInput("resource_ids must contain only nonempty strings")
     }
     selected = new Set(values)
@@ -184,16 +154,16 @@ export const diff = Effect.fn("diff")(function* (
     if (selected !== null && !selected.has(resourceId)) continue
     const old = before.get(resourceId) ?? null
     const next = after.get(resourceId) ?? null
-    if (resourceVersionEqual(old, next)) continue
-    const oldContent = old === null ? new Uint8Array() : yield* readBlob(old.blobId)
-    const newContent = next === null ? new Uint8Array() : yield* readBlob(next.blobId)
+    if (versionsEqual(old, next)) continue
+    const oldBytes = old === null ? new Uint8Array() : yield* readBlob(old.blobId)
+    const newBytes = next === null ? new Uint8Array() : yield* readBlob(next.blobId)
     result.push({
       resourceId,
       before: old,
       after: next,
-      unifiedDiff: unifiedDiff(
-        oldContent,
-        newContent,
+      unifiedDiff: unifiedDiffText(
+        oldBytes,
+        newBytes,
         old?.path ?? "/dev/null",
         next?.path ?? "/dev/null"
       )
@@ -202,7 +172,7 @@ export const diff = Effect.fn("diff")(function* (
   return result
 })
 
-export const diffPage = Effect.fn("diffPage")(function* (
+export const diffResourcePage = Effect.fn("diffResourcePage")(function* (
   before: ResourceVersion | null,
   after: ResourceVersion | null,
   resourceId: string,
@@ -211,20 +181,19 @@ export const diffPage = Effect.fn("diffPage")(function* (
   tail: boolean,
   readBlob: BlobReader
 ): Effect.fn.Return<ResourceDiffPage, RevisionError> {
-  yield* validatePageArguments(resourceId, offset, limit, tail)
-  if (resourceVersionEqual(before, after))
+  yield* validatePageArgs(resourceId, offset, limit, tail)
+  if (versionsEqual(before, after)) {
     return yield* failInput(`resource did not change between revisions: ${resourceId}`)
-  const oldContent = before === null ? new Uint8Array() : yield* readBlob(before.blobId)
-  const newContent = after === null ? new Uint8Array() : yield* readBlob(after.blobId)
-  const page = yield* unifiedDiffPage(
-    oldContent,
-    newContent,
+  }
+  const oldBytes = before === null ? new Uint8Array() : yield* readBlob(before.blobId)
+  const newBytes = after === null ? new Uint8Array() : yield* readBlob(after.blobId)
+  const text = unifiedDiffText(
+    oldBytes,
+    newBytes,
     before?.path ?? "/dev/null",
-    after?.path ?? "/dev/null",
-    offset,
-    limit,
-    tail
+    after?.path ?? "/dev/null"
   )
+  const page = yield* sliceDiffPage(text, offset, limit, tail)
   return {
     resourceId,
     before,
@@ -255,22 +224,24 @@ export const diffVersionsPage = Effect.fn("diffVersionsPage")(function* (
   }
   const resource = after ?? before
   if (resource === null) return yield* failInput("a resource diff requires before or after")
-  if (resourceVersionEqual(before, after)) {
+  if (versionsEqual(before, after)) {
     return yield* failInput(`resource did not change between versions: ${resource.resourceId}`)
   }
-  yield* validatePageArguments(resource.resourceId, offset, limit, tail)
+  yield* validatePageArgs(resource.resourceId, offset, limit, tail)
   if (
     sourceByteLimit !== null &&
     sourceByteLimit !== undefined &&
     (!Number.isInteger(sourceByteLimit) || sourceByteLimit <= 0)
-  )
+  ) {
     return yield* failInput("source_byte_limit must be a positive integer or None")
+  }
 
-  const versions = [before, after].filter((version): version is ResourceVersion => version !== null)
-  const unique = new Map<string, ResourceVersion>()
-  for (const version of versions) unique.set(version.blobId, version)
+  const uniqueIds = new Set<string>()
+  if (before !== null) uniqueIds.add(before.blobId)
+  if (after !== null) uniqueIds.add(after.blobId)
+
   let actualBytes = 0
-  for (const version of unique.values()) actualBytes += yield* blobSize(version.blobId)
+  for (const blobId of uniqueIds) actualBytes += yield* blobSize(blobId)
   if (sourceByteLimit !== null && sourceByteLimit !== undefined && actualBytes > sourceByteLimit) {
     return yield* new RevisionContentLimitError({
       actualBytes,
@@ -280,13 +251,11 @@ export const diffVersionsPage = Effect.fn("diffVersionsPage")(function* (
   }
 
   const contents = new Map<string, Uint8Array>()
-  for (const version of unique.values())
-    contents.set(version.blobId, yield* readBlob(version.blobId))
-  const readExactBlob: BlobReader = (blobId) => {
-    const content = contents.get(blobId)
-    return content === undefined
-      ? Effect.fail(new CorruptRepositoryError({ message: `source blob is missing: ${blobId}` }))
-      : Effect.succeed(content)
-  }
-  return yield* diffPage(before, after, resource.resourceId, offset, limit, tail, readExactBlob)
+  for (const blobId of uniqueIds) contents.set(blobId, yield* readBlob(blobId))
+  return yield* diffResourcePage(before, after, resource.resourceId, offset, limit, tail, (id) => {
+    const found = contents.get(id)
+    return found === undefined
+      ? Effect.fail(new CorruptRepositoryError({ message: `source blob is missing: ${id}` }))
+      : Effect.succeed(found)
+  })
 })

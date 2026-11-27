@@ -2,9 +2,7 @@ import { Schema } from "effect"
 
 export class RevisionConflictError extends Schema.TaggedError<RevisionConflictError>()(
   "RevisionConflictError",
-  {
-    message: Schema.String
-  }
+  { message: Schema.String }
 ) {}
 
 export class WorkingFileChangedError extends Schema.TaggedError<WorkingFileChangedError>()(
@@ -19,9 +17,7 @@ export class IdempotencyConflictError extends Schema.TaggedError<IdempotencyConf
 
 export class CorruptRepositoryError extends Schema.TaggedError<CorruptRepositoryError>()(
   "CorruptRepositoryError",
-  {
-    message: Schema.String
-  }
+  { message: Schema.String }
 ) {}
 
 export class RevisionContentLimitError extends Schema.TaggedError<RevisionContentLimitError>()(

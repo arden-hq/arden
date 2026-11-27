@@ -1,0 +1,249 @@
+import { errorMessage } from "@arden-hq/std/errors"
+import { sha256Hex } from "@arden-hq/std/hash"
+import { Clock, Effect, Result } from "effect"
+
+import {
+  applyChangeSet,
+  computeRequestHash,
+  decodeChangeSet,
+  type AdoptWorkingChangeOptions,
+  type CommitInput,
+  type CommitResult,
+  type MaterializationRow
+} from "./change-set.js"
+import {
+  CorruptRepositoryError,
+  IdempotencyConflictError,
+  RevisionConflictError,
+  RevisionStorageError,
+  WorkingFileChangedError,
+  type RevisionError
+} from "./errors.js"
+import { Commit, canonicalBytes, formatTimestamp } from "./model.js"
+import type { SqliteRevisionStore } from "./store.js"
+import {
+  WORKING_FILE_CHANGE_KIND,
+  removeWorkingFile,
+  workingHash,
+  writeWorkingFile,
+  type AdoptableWorkingChange
+} from "./working.js"
+
+export const dbTry = <A>(operation: string, fn: () => A): Effect.Effect<A, RevisionError> =>
+  Effect.try({
+    try: fn,
+    catch: (cause) =>
+      cause instanceof CorruptRepositoryError || cause instanceof RevisionStorageError
+        ? cause
+        : new RevisionStorageError({ message: `${operation}: ${errorMessage(cause)}`, cause })
+  })
+
+export interface CommitContext {
+  readonly store: SqliteRevisionStore
+  readonly workingRoot: string
+  readonly historyRoot: string
+  readonly checkpoint?: (stage: string) => Effect.Effect<void, RevisionError>
+}
+
+const readStoredBlob = Effect.fn("RevisionCommit.readStoredBlob")(function* (
+  store: SqliteRevisionStore,
+  blobId: string
+) {
+  const bytes = yield* dbTry("read blob", () => store.readBlob(blobId))
+  if (bytes === null)
+    return yield* new CorruptRepositoryError({ message: `blob is missing: ${blobId}` })
+  return bytes
+})
+
+const rollbackDisk = Effect.fn("RevisionCommit.rollbackDisk")(function* (
+  workingRoot: string,
+  historyRoot: string,
+  written: ReadonlyArray<{ readonly path: string; readonly oldBytes: Uint8Array | null }>
+) {
+  for (const entry of [...written].reverse()) {
+    yield* Effect.ignore(
+      entry.oldBytes === null
+        ? removeWorkingFile(workingRoot, historyRoot, entry.path)
+        : writeWorkingFile(workingRoot, historyRoot, entry.path, entry.oldBytes)
+    )
+  }
+})
+
+export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
+  ctx: CommitContext,
+  request: CommitInput,
+  adoptedPath: string | null
+): Effect.fn.Return<CommitResult, RevisionError> {
+  const { store, workingRoot, historyRoot, checkpoint } = ctx
+  const changeSet = yield* decodeChangeSet(request)
+  const requestHash = yield* computeRequestHash(changeSet)
+
+  yield* dbTry("begin transaction", () => store.beginImmediate())
+  const writtenDisk: Array<{ readonly path: string; readonly oldBytes: Uint8Array | null }> = []
+  let committed = false
+
+  const body = Effect.gen(function* () {
+    const existing = yield* dbTry("check idempotency", () =>
+      store.findReceipt(changeSet.idempotencyKey)
+    )
+    if (existing !== null) {
+      if (existing.requestHash !== requestHash) {
+        return yield* new IdempotencyConflictError({
+          message: `idempotency key was reused for a different request: ${changeSet.idempotencyKey}`
+        })
+      }
+      const replayed = yield* dbTry("load replayed commit", () =>
+        store.loadCommit(existing.commitId)
+      )
+      if (replayed === null) {
+        return yield* new CorruptRepositoryError({
+          message: `idempotency commit is missing: ${existing.commitId}`
+        })
+      }
+      yield* dbTry("end replay tx", () => store.rollbackTx())
+      committed = true
+      return { commit: replayed, replayed: true } satisfies CommitResult
+    }
+
+    const oldHead = yield* dbTry("read head", () => store.head()?.commitId ?? null)
+    if (
+      (changeSet.expectedHead !== null &&
+        changeSet.expectedHead !== undefined &&
+        changeSet.expectedHead !== oldHead) ||
+      (changeSet.enforceExpectedHead === true && (changeSet.expectedHead ?? null) !== oldHead)
+    ) {
+      return yield* new RevisionConflictError({
+        message: `expected head changed: expected ${changeSet.expectedHead ?? "null"}, found ${oldHead ?? "null"}`
+      })
+    }
+
+    const before = yield* dbTry("read current resources", () => store.currentMap())
+    const applied = yield* applyChangeSet(changeSet, before)
+
+    for (const row of applied.rows) {
+      const current = yield* workingHash(workingRoot, historyRoot, row.path)
+      if (adoptedPath !== null && row.path === adoptedPath) {
+        if (current !== row.newBlob) {
+          return yield* new RevisionConflictError({
+            message: `working file changed after the scan: ${row.path}`
+          })
+        }
+      } else if (current !== row.oldBlob && current !== row.newBlob) {
+        return yield* new WorkingFileChangedError({
+          path: row.path,
+          message: `${row.path} differs from its history: it was changed outside the repository`
+        })
+      }
+    }
+
+    const ts = formatTimestamp(yield* Clock.currentTimeMillis)
+    const commitId = sha256Hex(
+      canonicalBytes({
+        parent_id: oldHead,
+        actor: changeSet.actor,
+        origin: changeSet.origin,
+        reason: changeSet.reason,
+        timestamp: ts,
+        changes: applied.changes
+      })
+    )
+    const commit = new Commit({
+      commitId,
+      parentId: oldHead,
+      treeId: commitId,
+      actor: changeSet.actor,
+      origin: changeSet.origin,
+      reason: changeSet.reason,
+      timestamp: ts,
+      changes: applied.changes
+    })
+
+    yield* dbTry("stage commit in sqlite", () =>
+      store.insertCommitData({
+        commit,
+        idempotencyKey: changeSet.idempotencyKey,
+        requestHash,
+        payloads: applied.payloads
+      })
+    )
+    if (checkpoint !== undefined) yield* checkpoint("after_prepared")
+
+    if (adoptedPath === null) {
+      const orderedRows: readonly MaterializationRow[] = [
+        ...applied.rows.filter((row) => row.newBlob === null),
+        ...applied.rows.filter((row) => row.newBlob !== null)
+      ]
+      for (const row of orderedRows) {
+        const oldBytes =
+          row.oldBlob === null
+            ? null
+            : (applied.payloads.get(row.oldBlob) ?? (yield* readStoredBlob(store, row.oldBlob)))
+        if (row.newBlob === null) {
+          yield* removeWorkingFile(workingRoot, historyRoot, row.path)
+        } else {
+          const newBytes =
+            applied.payloads.get(row.newBlob) ?? (yield* readStoredBlob(store, row.newBlob))
+          yield* writeWorkingFile(workingRoot, historyRoot, row.path, newBytes)
+        }
+        writtenDisk.push({ path: row.path, oldBytes })
+      }
+    } else {
+      const adoptedRow = applied.rows.find((row) => row.path === adoptedPath)
+      if (adoptedRow !== undefined) {
+        if ((yield* workingHash(workingRoot, historyRoot, adoptedPath)) !== adoptedRow.newBlob) {
+          return yield* new RevisionConflictError({
+            message: `working file changed after the scan: ${adoptedPath}`
+          })
+        }
+      }
+    }
+
+    if (checkpoint !== undefined) yield* checkpoint("before_ref")
+    yield* dbTry("commit sqlite transaction", () => store.commitTx())
+    committed = true
+    if (checkpoint !== undefined) yield* checkpoint("after_ref")
+    return { commit, replayed: false } satisfies CommitResult
+  })
+
+  const outcome = yield* Effect.result(body)
+  if (Result.isFailure(outcome)) {
+    if (!committed) {
+      yield* rollbackDisk(workingRoot, historyRoot, writtenDisk)
+      yield* Effect.sync(() => store.rollbackTx())
+    }
+    return yield* outcome.failure
+  }
+  return outcome.success
+})
+
+export const executeAdopt = (
+  ctx: CommitContext,
+  change: AdoptableWorkingChange,
+  input: AdoptWorkingChangeOptions
+): Effect.Effect<CommitResult, RevisionError> =>
+  executeCommit(
+    ctx,
+    {
+      operations: [
+        change.kind === WORKING_FILE_CHANGE_KIND.changed
+          ? {
+              _tag: "Update",
+              resourceId: change.resource.resourceId,
+              expectedVersion: change.resource.versionId,
+              content: change.content
+            }
+          : {
+              _tag: "Archive",
+              resourceId: change.resource.resourceId,
+              expectedVersion: change.resource.versionId
+            }
+      ],
+      actor: input.actor,
+      origin: input.origin,
+      reason: input.reason,
+      ...(input.expectedHead === null
+        ? { expectedHead: null, enforceExpectedHead: true }
+        : { expectedHead: input.expectedHead })
+    },
+    change.resource.path
+  )

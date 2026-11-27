@@ -1,13 +1,27 @@
 import { posix, win32 } from "node:path"
 
+import { sha256Hex } from "@arden-hq/std/hash"
+import { canonicalJson } from "@arden-hq/std/json"
 import { Effect, Schema } from "effect"
 
 import { InvalidRevisionInputError, UnsafePathError } from "./errors.js"
-import { canonicalJsonl } from "./format.js"
-import { sha256Hex } from "@arden-hq/std/hash"
 
 const NonEmptyText = Schema.String.check(Schema.isMinLength(1))
 const Hash = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))
+
+const encoder = new TextEncoder()
+export const encodeUtf8 = (value: string): Uint8Array => encoder.encode(value)
+
+export const canonicalBytes = (value: unknown): Uint8Array =>
+  encodeUtf8(`${canonicalJson(value, { lenient: true })}\n`)
+
+export const validHash = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{64}$/.test(value)
+
+export const formatTimestamp = (milliseconds: number): string => {
+  const iso = new Date(milliseconds).toISOString()
+  return `${iso.slice(0, 19)}.${iso.slice(20, 23)}000Z`
+}
 
 export const RESOURCE_STATE = { active: "active", archived: "archived" } as const
 export type ResourceState = (typeof RESOURCE_STATE)[keyof typeof RESOURCE_STATE]
@@ -70,14 +84,14 @@ export class Update extends Schema.TaggedClass<Update>()(OPERATION_TAG.Update, {
   content: Schema.Uint8Array
 }) {}
 
-class Move extends Schema.TaggedClass<Move>()(OPERATION_TAG.Move, {
+export class Move extends Schema.TaggedClass<Move>()(OPERATION_TAG.Move, {
   resourceId: NonEmptyText,
   expectedVersion: Hash,
   path: NonEmptyText,
   content: Schema.optionalKey(Schema.Uint8Array)
 }) {}
 
-class Archive extends Schema.TaggedClass<Archive>()(OPERATION_TAG.Archive, {
+export class Archive extends Schema.TaggedClass<Archive>()(OPERATION_TAG.Archive, {
   resourceId: NonEmptyText,
   expectedVersion: Hash
 }) {}
@@ -148,44 +162,28 @@ export const makeVersion = Effect.fn("makeVersion")(function* (
   previousVersionId: string | null = null
 ): Effect.fn.Return<ResourceVersion, UnsafePathError | InvalidRevisionInputError> {
   const normalizedPath = yield* normalizeRelativePath(path)
-  const validResourceId = yield* Schema.decodeUnknownEffect(NonEmptyText)(resourceId).pipe(
-    Effect.mapError(
-      () => new InvalidRevisionInputError({ message: "resourceId must not be empty" })
-    )
-  )
-  const validBlobId = yield* Schema.decodeUnknownEffect(Hash)(blobId).pipe(
-    Effect.mapError(
-      () => new InvalidRevisionInputError({ message: "blobId must be a SHA-256 identifier" })
-    )
-  )
-  const validState = yield* Schema.decodeUnknownEffect(ResourceState)(state).pipe(
-    Effect.mapError(
-      () => new InvalidRevisionInputError({ message: "state must be active or archived" })
-    )
-  )
-  const validPreviousId =
-    previousVersionId === null
-      ? null
-      : yield* Schema.decodeUnknownEffect(Hash)(previousVersionId).pipe(
-          Effect.mapError(
-            () =>
-              new InvalidRevisionInputError({
-                message: "previousVersionId must be a SHA-256 identifier"
-              })
-          )
-        )
+  if (resourceId.length === 0)
+    return yield* new InvalidRevisionInputError({ message: "resourceId must not be empty" })
+  if (!validHash(blobId))
+    return yield* new InvalidRevisionInputError({
+      message: "blobId must be a SHA-256 identifier"
+    })
+  if (previousVersionId !== null && !validHash(previousVersionId))
+    return yield* new InvalidRevisionInputError({
+      message: "previousVersionId must be a SHA-256 identifier"
+    })
   const identity = {
-    blob_id: validBlobId,
+    blob_id: blobId,
     path: normalizedPath,
-    previous_version_id: validPreviousId,
-    resource_id: validResourceId,
-    state: validState
+    previous_version_id: previousVersionId,
+    resource_id: resourceId,
+    state
   } as const
   return new ResourceVersion({
-    resourceId: validResourceId,
+    resourceId,
     path: normalizedPath,
-    blobId: validBlobId,
-    state: validState,
-    versionId: sha256Hex(canonicalJsonl(identity))
+    blobId,
+    state,
+    versionId: sha256Hex(canonicalBytes(identity))
   })
 })

@@ -1,19 +1,9 @@
+import { randomUUID } from "node:crypto"
+
+import { sha256Hex } from "@arden-hq/std/hash"
+import { compareCodePoints } from "@arden-hq/std/json"
 import { Effect, Schema } from "effect"
 
-import {
-  CHANGE_ACTION_OF,
-  ChangeSet,
-  OPERATION_TAG,
-  Operation as OperationSchema,
-  RESOURCE_STATE,
-  ResourceChange,
-  ResourceVersion,
-  isActive,
-  makeVersion,
-  normalizeRelativePath,
-  type ChangeAction
-} from "./model.js"
-import type { Operation } from "./model.js"
 import {
   CorruptRepositoryError,
   InvalidRevisionInputError,
@@ -21,10 +11,21 @@ import {
   RevisionConflictError,
   UnsafePathError
 } from "./errors.js"
-import { canonicalJsonl, encodeUtf8 } from "./format.js"
-import type { JsonRecord, JsonValue } from "./format.js"
-import { compareCodePoints } from "@arden-hq/std/json"
-import { sha256Hex } from "@arden-hq/std/hash"
+import {
+  CHANGE_ACTION_OF,
+  ChangeSet,
+  OPERATION_TAG,
+  RESOURCE_STATE,
+  ResourceChange,
+  ResourceVersion,
+  canonicalBytes,
+  isActive,
+  makeVersion,
+  normalizeRelativePath,
+  type ChangeAction,
+  type Commit,
+  type Operation
+} from "./model.js"
 
 export type ResourceSnapshot = ReadonlyMap<string, ResourceVersion>
 
@@ -41,10 +42,20 @@ export interface AppliedChangeSet {
   readonly rows: readonly MaterializationRow[]
 }
 
-export interface RequestIdentity {
-  readonly request: JsonRecord
-  readonly requestHash: string
-  readonly keyHash: string
+export type CommitInput = Omit<typeof ChangeSet.Encoded, "idempotencyKey"> & {
+  readonly idempotencyKey?: string
+}
+
+export interface CommitResult {
+  readonly commit: Commit
+  readonly replayed: boolean
+}
+
+export interface AdoptWorkingChangeOptions {
+  readonly actor: string
+  readonly origin: string
+  readonly reason: string
+  readonly expectedHead: string | null
 }
 
 type ChangeSetError =
@@ -59,12 +70,6 @@ const failInput = (message: string): Effect.Effect<never, InvalidRevisionInputEr
 
 const failConflict = (message: string): Effect.Effect<never, RevisionConflictError> =>
   Effect.fail(new RevisionConflictError({ message }))
-
-const failCorrupt = (message: string): Effect.Effect<never, CorruptRepositoryError> =>
-  Effect.fail(new CorruptRepositoryError({ message }))
-
-const failNoChanges = (message: string): Effect.Effect<never, NoChangesError> =>
-  Effect.fail(new NoChangesError({ message }))
 
 const bytesEqual = (left: Uint8Array, right: Uint8Array): boolean =>
   left.length === right.length && left.every((value, index) => value === right[index])
@@ -82,16 +87,6 @@ const rejectAncestorCollisions = (
   return Effect.succeed(undefined)
 }
 
-const validateActivePaths = Effect.fn("validateActivePaths")(function* (
-  resources: ResourceSnapshot
-): Effect.fn.Return<void, RevisionConflictError> {
-  const paths = [...resources.values()].filter(isActive).map((version) => version.path)
-  if (new Set(paths).size !== paths.length) {
-    return yield* failConflict("two active resources cannot share one path")
-  }
-  yield* rejectAncestorCollisions(paths)
-})
-
 const activePathBlobs = Effect.fn("activePathBlobs")(function* (
   resources: ResourceSnapshot
 ): Effect.fn.Return<ReadonlyMap<string, string>, RevisionConflictError> {
@@ -106,44 +101,13 @@ const activePathBlobs = Effect.fn("activePathBlobs")(function* (
   return paths
 })
 
-export const materializationRows = Effect.fn("materializationRows")(function* (
-  before: ResourceSnapshot,
-  after: ResourceSnapshot
-): Effect.fn.Return<readonly MaterializationRow[], RevisionConflictError> {
-  const oldPaths = yield* activePathBlobs(before)
-  const newPaths = yield* activePathBlobs(after)
-  const paths = [...new Set([...oldPaths.keys(), ...newPaths.keys()])].sort(compareCodePoints)
-  return paths
-    .filter((path) => oldPaths.get(path) !== newPaths.get(path))
-    .map((path) => ({
-      path,
-      oldBlob: oldPaths.get(path) ?? null,
-      newBlob: newPaths.get(path) ?? null
-    }))
-})
-
-const validateOperationSchema = Effect.fn("validateOperationSchema")(function* (
-  operation: unknown
-): Effect.fn.Return<Operation, InvalidRevisionInputError> {
-  return yield* Schema.decodeUnknownEffect(OperationSchema)(operation).pipe(
-    Effect.mapError(
-      () =>
-        new InvalidRevisionInputError({
-          message: "operations contain an invalid revision operation"
-        })
-    )
-  )
-})
-
-const validateChangeSet = Effect.fn("validateChangeSet")(function* (
-  value: unknown
+export const decodeChangeSet = Effect.fn("decodeChangeSet")(function* (
+  request: CommitInput
 ): Effect.fn.Return<ChangeSet, InvalidRevisionInputError> {
-  const changeSet = yield* Schema.decodeUnknownEffect(ChangeSet)(value).pipe(
-    Effect.mapError(
-      () => new InvalidRevisionInputError({ message: "change set has an invalid shape" })
-    )
-  )
-  for (const operation of changeSet.operations) yield* validateOperationSchema(operation)
+  const changeSet = yield* Schema.decodeUnknownEffect(ChangeSet)({
+    ...request,
+    idempotencyKey: request.idempotencyKey ?? randomUUID()
+  }).pipe(Effect.mapError((cause) => new InvalidRevisionInputError({ message: cause.message })))
   if (
     changeSet.expectedHead !== null &&
     changeSet.expectedHead !== undefined &&
@@ -170,23 +134,26 @@ const recordPayload = (
   const blobId = sha256Hex(copy)
   const existing = payloads.get(blobId)
   if (existing !== undefined && !bytesEqual(existing, copy)) {
-    return failCorrupt(`SHA-256 collision for blob ${blobId}`)
+    return Effect.fail(
+      new CorruptRepositoryError({ message: `SHA-256 collision for blob ${blobId}` })
+    )
   }
   payloads.set(blobId, copy)
   return Effect.succeed(blobId)
 }
 
+const isSameSubstance = (before: ResourceVersion, after: ResourceVersion): boolean =>
+  before.path === after.path && before.blobId === after.blobId && before.state === after.state
+
 export const applyChangeSet = Effect.fn("applyChangeSet")(function* (
-  value: ChangeSet,
+  changeSet: ChangeSet,
   current: ResourceSnapshot
 ): Effect.fn.Return<AppliedChangeSet, ChangeSetError> {
-  const changeSet = yield* validateChangeSet(value)
-  yield* validateActivePaths(current)
+  const oldPaths = yield* activePathBlobs(current)
   const ordered = [...changeSet.operations].sort((left, right) =>
     compareCodePoints(left.resourceId, right.resourceId)
   )
-  const resourceIds = ordered.map((operation) => operation.resourceId)
-  if (new Set(resourceIds).size !== resourceIds.length) {
+  if (new Set(ordered.map((operation) => operation.resourceId)).size !== ordered.length) {
     return yield* failInput("a change set may touch each resource only once")
   }
 
@@ -196,8 +163,8 @@ export const applyChangeSet = Effect.fn("applyChangeSet")(function* (
 
   for (const operation of ordered) {
     const before = current.get(operation.resourceId)
-    let after: ResourceVersion
     const action = CHANGE_ACTION_OF[operation._tag]
+    let after: ResourceVersion
 
     if (operation._tag === OPERATION_TAG.Create) {
       if (before !== undefined)
@@ -218,7 +185,6 @@ export const applyChangeSet = Effect.fn("applyChangeSet")(function* (
           `resource ${operation.resourceId} changed: expected ${operation.expectedVersion}, found ${before.versionId}`
         )
       }
-
       if (operation._tag === OPERATION_TAG.Update) {
         yield* requireActive(before, action)
         const blobId = yield* recordPayload(payloads, operation.content)
@@ -268,61 +234,60 @@ export const applyChangeSet = Effect.fn("applyChangeSet")(function* (
     }
 
     if (before !== undefined && isSameSubstance(before, after)) {
-      return yield* failNoChanges(`${action} produces no change for ${operation.resourceId}`)
+      return yield* new NoChangesError({
+        message: `${action} produces no change for ${operation.resourceId}`
+      })
     }
     resulting.set(operation.resourceId, after)
-    changes.push(
-      new ResourceChange({
-        action,
-        before: before ?? null,
-        after
-      })
-    )
+    changes.push(new ResourceChange({ action, before: before ?? null, after }))
   }
 
-  yield* validateActivePaths(resulting)
-  const rows = yield* materializationRows(current, resulting)
+  const newPaths = yield* activePathBlobs(resulting)
+  const paths = [...new Set([...oldPaths.keys(), ...newPaths.keys()])].sort(compareCodePoints)
+  const rows: MaterializationRow[] = paths
+    .filter((path) => oldPaths.get(path) !== newPaths.get(path))
+    .map((path) => ({
+      path,
+      oldBlob: oldPaths.get(path) ?? null,
+      newBlob: newPaths.get(path) ?? null
+    }))
   return { resulting, changes, payloads, rows }
 })
 
-const isSameSubstance = (before: ResourceVersion, after: ResourceVersion): boolean =>
-  before.path === after.path && before.blobId === after.blobId && before.state === after.state
-
-const operationRequestRecord = Effect.fn("operationRequestRecord")(function* (
+const operationRecord = Effect.fn("operationRecord")(function* (
   operation: Operation
-): Effect.fn.Return<JsonRecord, UnsafePathError> {
-  const base: Record<string, JsonValue> = {
+): Effect.fn.Return<Record<string, unknown>, UnsafePathError> {
+  const base: Record<string, unknown> = {
     resource_id: operation.resourceId,
     operation: CHANGE_ACTION_OF[operation._tag]
   }
   if (operation._tag === OPERATION_TAG.Create) {
     base.path = yield* normalizeRelativePath(operation.path)
     base.content_hash = sha256Hex(operation.content)
-  } else {
-    base.expected_version = operation.expectedVersion
-    if (operation._tag === OPERATION_TAG.Update) {
-      base.content_hash = sha256Hex(operation.content)
-    } else if (operation._tag === OPERATION_TAG.Move) {
-      base.path = yield* normalizeRelativePath(operation.path)
-      base.content_hash = operation.content === undefined ? null : sha256Hex(operation.content)
-    } else if (operation._tag === OPERATION_TAG.Restore) {
-      base.path = operation.path === undefined ? null : yield* normalizeRelativePath(operation.path)
-      base.content_hash = operation.content === undefined ? null : sha256Hex(operation.content)
-    }
+    return base
+  }
+  base.expected_version = operation.expectedVersion
+  if (operation._tag === OPERATION_TAG.Update) {
+    base.content_hash = sha256Hex(operation.content)
+  } else if (operation._tag === OPERATION_TAG.Move) {
+    base.path = yield* normalizeRelativePath(operation.path)
+    base.content_hash = operation.content === undefined ? null : sha256Hex(operation.content)
+  } else if (operation._tag === OPERATION_TAG.Restore) {
+    base.path = operation.path === undefined ? null : yield* normalizeRelativePath(operation.path)
+    base.content_hash = operation.content === undefined ? null : sha256Hex(operation.content)
   }
   return base
 })
 
-export const requestIdentity = Effect.fn("requestIdentity")(function* (
-  value: ChangeSet
-): Effect.fn.Return<RequestIdentity, InvalidRevisionInputError | UnsafePathError> {
-  const changeSet = yield* validateChangeSet(value)
-  const operations: JsonRecord[] = []
+export const computeRequestHash = Effect.fn("computeRequestHash")(function* (
+  changeSet: ChangeSet
+): Effect.fn.Return<string, UnsafePathError> {
   const ordered = [...changeSet.operations].sort((left, right) =>
     compareCodePoints(left.resourceId, right.resourceId)
   )
-  for (const operation of ordered) operations.push(yield* operationRequestRecord(operation))
-  const request: Record<string, JsonValue> = {
+  const operations: Record<string, unknown>[] = []
+  for (const operation of ordered) operations.push(yield* operationRecord(operation))
+  const request: Record<string, unknown> = {
     version: 1,
     actor: changeSet.actor,
     origin: changeSet.origin,
@@ -331,10 +296,5 @@ export const requestIdentity = Effect.fn("requestIdentity")(function* (
     operations
   }
   if (changeSet.enforceExpectedHead === true) request.enforce_expected_head = true
-  const encoded = canonicalJsonl(request)
-  return {
-    request,
-    requestHash: sha256Hex(encoded),
-    keyHash: sha256Hex(encodeUtf8(changeSet.idempotencyKey))
-  }
+  return sha256Hex(canonicalBytes(request))
 })
