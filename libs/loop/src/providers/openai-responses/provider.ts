@@ -1,4 +1,4 @@
-import { parseJsonText } from "@arden-hq/std/json-text"
+import type OpenAI from "openai"
 import {
   MODEL_PROVIDER_PROTOCOL,
   MODEL_STREAM_ITEM_TAG,
@@ -10,14 +10,13 @@ import {
 import {
   checkTransportOptions,
   DEFAULT_MAX_ATTEMPTS,
+  makeOpenAiClient,
   providerAuthHeaders,
   SemanticResponseError,
-  SSE_DONE,
-  streamSse,
+  streamOpenAi,
+  type OpenAiStreamMapper,
   type ProviderAuth,
-  type ProviderAuthHeadersOptions,
-  type SseEvent,
-  type SseEventMapper
+  type ProviderAuthHeadersOptions
 } from "../kit/index.js"
 import {
   asRecord,
@@ -28,10 +27,9 @@ import {
   OpenAiResponsesProviderError,
   responsesRoute,
   statusFailureCode,
-  type RawResponseEvent,
   type ResponsesPayload
 } from "./request.js"
-import { makeEventMapper } from "./response.js"
+import { makeEventMapper, responseStreamError } from "./response.js"
 import {
   openResponsesSession,
   type ConnectResponsesWebSocket,
@@ -72,24 +70,10 @@ const DEFAULT_CAPABILITIES: ModelCapabilities = Object.freeze({
   steering: "boundary"
 })
 
-const rawEvent = (event: SseEvent): RawResponseEvent => {
-  const trimmed = event.data.trim()
-  if (trimmed === SSE_DONE) return { type: "response.done" }
-  if (trimmed.length === 0) return { type: event.event }
-  let decoded: unknown
-  try {
-    decoded = parseJsonText(event.data)
-  } catch {
-    throw new SemanticResponseError("OpenAI returned an invalid SSE event")
-  }
-  const record = asRecord(decoded)
-  if (record === null) throw new SemanticResponseError("OpenAI returned an invalid SSE event")
-  return typeof record.type === "string" ? record : { ...record, type: event.event }
-}
-
 interface ResolvedOptions {
   readonly auth: OpenAiResponsesAuth
-  readonly fetch: typeof globalThis.fetch
+  readonly client: OpenAI
+  readonly url: string
   readonly baseUrl: string
   readonly providerId: string
   readonly idleTimeoutMs: number
@@ -100,12 +84,11 @@ interface ResolvedOptions {
 const streamResponse = (
   request: ModelProviderRequest,
   options: ResolvedOptions,
-  payloadJson: string
-): AsyncGenerator<ModelStreamItem> =>
-  streamSse({
-    url: `${options.baseUrl}/responses`,
-    body: payloadJson,
-    fetch: options.fetch,
+  payload: ResponsesPayload
+): AsyncGenerator<ModelStreamItem> => {
+  const body = payload as unknown as OpenAI.Responses.ResponseCreateParamsStreaming
+  return streamOpenAi({
+    url: options.url,
     auth: options.auth,
     headers:
       options.cacheScopeHeader === undefined || request.cacheScope === undefined
@@ -117,15 +100,32 @@ const streamResponse = (
     label: LABEL,
     errorClass: OpenAiResponsesProviderError,
     classifyStatus: (status, detail) => statusFailureCode(status, detail ?? null),
-    mapper: (): SseEventMapper => {
+    mapStreamError: (error) => {
+      const record = asRecord(error.error)
+      if (record === null) return responseStreamError({ type: "error", message: error.message })
+      return responseStreamError(
+        "error" in record || "type" in record ? record : { type: "error", error: record }
+      )
+    },
+    open: ({ headers, signal }) => options.client.responses.create(body, { headers, signal }),
+    mapper: (): OpenAiStreamMapper<unknown> => {
       const map = makeEventMapper({
         requestedModel: request.model,
         toolSearch: request.toolSearch,
         providerId: options.providerId
       })
-      return { event: (event) => map(rawEvent(event)), end: () => [] }
+      return {
+        chunk: (event) => {
+          const record = asRecord(event)
+          if (record === null)
+            throw new SemanticResponseError("OpenAI returned an invalid SSE event")
+          return map(record)
+        },
+        end: () => []
+      }
     }
   })
+}
 
 const streamWithEncryptedReasoningRecovery = async function* (
   request: ModelProviderRequest,
@@ -135,7 +135,7 @@ const streamWithEncryptedReasoningRecovery = async function* (
 ): AsyncGenerator<ModelStreamItem> {
   let emitted = false
   try {
-    for await (const item of streamResponse(request, options, JSON.stringify(payload))) {
+    for await (const item of streamResponse(request, options, payload)) {
       if (item._tag !== MODEL_STREAM_ITEM_TAG.providerStreamRetry) emitted = true
       yield item
     }
@@ -156,7 +156,7 @@ const streamWithEncryptedReasoningRecovery = async function* (
     delayMs: 0,
     reason: "unverifiable encrypted reasoning"
   }
-  yield* streamResponse(request, options, JSON.stringify(strippedPayload()))
+  yield* streamResponse(request, options, strippedPayload())
 }
 
 export const makeOpenAiResponsesProvider = (
@@ -168,11 +168,17 @@ export const makeOpenAiResponsesProvider = (
     maxAttempts: options.maxAttempts,
     errorClass: OpenAiResponsesProviderError
   })
-  const baseUrl = options.baseUrl ?? "https://api.openai.com/v1"
+  const rawBaseUrl = options.baseUrl ?? "https://api.openai.com/v1"
+  const baseUrl = rawBaseUrl.endsWith("/") ? rawBaseUrl.slice(0, -1) : rawBaseUrl
+  const client = makeOpenAiClient({
+    baseUrl,
+    fetch: options.fetch ?? globalThis.fetch
+  })
   const resolved: ResolvedOptions = Object.freeze({
     auth: options.auth,
-    fetch: options.fetch ?? globalThis.fetch,
-    baseUrl: baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl,
+    client,
+    url: client.buildURL("/responses", null),
+    baseUrl,
     providerId: options.providerId ?? DEFAULT_PROVIDER_ID,
     idleTimeoutMs: options.idleTimeoutMs ?? 120_000,
     maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,

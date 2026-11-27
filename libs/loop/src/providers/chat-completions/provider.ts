@@ -1,3 +1,4 @@
+import type OpenAI from "openai"
 import { isRecord } from "@arden-hq/std/json"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
@@ -23,20 +24,21 @@ import {
   DEFAULT_MAX_ATTEMPTS,
   isImageMediaType,
   isToolSearchCall,
+  makeOpenAiClient,
   MISSING_TOOL_OUTPUT,
   orderToolHistory,
   projectToolHistory,
   ProviderError,
   rendersAsText,
   sameRoute,
-  streamSse,
+  streamOpenAi,
   TOOL_SEARCH_TOOL_NAME,
   type MessageRoute,
   type ProviderAuth,
   type ToolHistoryBatch,
   type ToolHistoryWire
 } from "../kit/index.js"
-import { API, makeChunkMapper, statusFailureCode } from "./stream.js"
+import { API, errorFrameFailure, makeChunkMapper, statusFailureCode } from "./stream.js"
 
 export { API, errorFrameFailure, statusFailureCode } from "./stream.js"
 export type { ProviderAuth, ProviderAuthHeadersOptions } from "../kit/index.js"
@@ -529,15 +531,23 @@ export const makeChatCompletionsProvider = (
     ...(compat.imageInput ? { imageInput: { limits: undefined } } : {})
   })
   const fetch = options.fetch ?? globalThis.fetch
+  const client = makeOpenAiClient({
+    baseUrl,
+    fetch,
+    ...(options.headers === undefined ? {} : { headers: options.headers })
+  })
+  const url = client.buildURL("/chat/completions", null)
   const generateId = options.generateId ?? (() => `call_${globalThis.crypto.randomUUID()}`)
   return Object.freeze({
     protocolVersion: MODEL_PROVIDER_PROTOCOL,
     capabilities: options.capabilities ?? (() => capabilities),
-    stream: (request: ModelProviderRequest) =>
-      streamSse({
-        url: `${baseUrl}/chat/completions`,
-        body: JSON.stringify(makePayload(request, context)),
-        fetch,
+    stream: (request: ModelProviderRequest) => {
+      const payload = makePayload(
+        request,
+        context
+      ) as unknown as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming
+      return streamOpenAi({
+        url,
         auth: options.auth,
         headers: options.headers ?? {},
         idleTimeoutMs: options.idleTimeoutMs ?? 120_000,
@@ -546,6 +556,8 @@ export const makeChatCompletionsProvider = (
         label,
         errorClass: ChatCompletionsProviderError,
         classifyStatus: statusFailureCode,
+        mapStreamError: (error) => errorFrameFailure(label, { error: error.error }),
+        open: ({ headers, signal }) => client.chat.completions.create(payload, { headers, signal }),
         mapper: () =>
           makeChunkMapper({
             requestedModel: request.model,
@@ -556,5 +568,6 @@ export const makeChatCompletionsProvider = (
             callsAllowed: request.toolChoice !== ToolChoice.NONE
           })
       })
+    }
   })
 }
