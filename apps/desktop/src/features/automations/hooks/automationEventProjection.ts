@@ -39,16 +39,19 @@ import { isPrimarySessionSuppressed } from "@/stores/suppressed-sessions";
 import { applyTaskWorkChanged, refreshTasks, resyncTaskScopes, useTaskStore } from "@/stores/tasks";
 
 export function syncActiveRunsSnapshot(runs: ReadonlyArray<ActiveRunSummary>): void {
-  useStore
-    .getState()
-    .syncActiveRuns(
-      runs.map(({ runId, turnId, sessionId, status }) => ({ runId, turnId, sessionId, status }))
-    );
+  useStore.getState().syncActiveRuns(
+    runs.map(({ run_id, turn_id, session_id, status }) => ({
+      runId: run_id,
+      turnId: turn_id,
+      sessionId: session_id,
+      status
+    }))
+  );
 }
 
 export async function readActiveRunsSnapshot(): Promise<ReadonlyArray<ActiveRunSummary> | null> {
   try {
-    return (await getActiveRunsApi()).activeRuns;
+    return (await getActiveRunsApi()).active_runs;
   } catch {
     return null;
   }

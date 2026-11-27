@@ -1,35 +1,34 @@
 import {
   type BrowserProcedureDetail,
   type BrowserProcedureList,
-  browserProcedureDecoders,
   browserProcedureRequests,
   browserProcedureRoutes
 } from "@arden-hq/protocol/browser-procedures";
-import { apiDecoded } from "@/api/core";
+import { apiJson } from "@/api/core";
 
 export function listBrowserProcedures(signal: AbortSignal): Promise<BrowserProcedureList> {
-  return apiDecoded(browserProcedureRoutes.list, browserProcedureDecoders.list, { signal });
+  return apiJson(browserProcedureRoutes.list, { signal });
 }
 
 export function fetchBrowserProcedure(
   id: string,
   signal: AbortSignal
 ): Promise<BrowserProcedureDetail> {
-  return apiDecoded(browserProcedureRoutes.detail(id), browserProcedureDecoders.detail, { signal });
+  return apiJson(browserProcedureRoutes.detail(id), { signal });
 }
 
 export async function setBrowserProcedureEnabled(input: {
   id: string;
   enabled: boolean;
 }): Promise<void> {
-  await apiDecoded(browserProcedureRoutes.procedure(input.id), browserProcedureDecoders.mutation, {
+  await apiJson(browserProcedureRoutes.procedure(input.id), {
     method: "PATCH",
     body: browserProcedureRequests.setEnabled({ enabled: input.enabled })
   });
 }
 
 export async function setBrowserProceduresEnabled(input: { enabled: boolean }): Promise<void> {
-  await apiDecoded(browserProcedureRoutes.settings, browserProcedureDecoders.mutation, {
+  await apiJson(browserProcedureRoutes.settings, {
     method: "PATCH",
     body: browserProcedureRequests.setEnabled(input)
   });

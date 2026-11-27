@@ -12,7 +12,7 @@ import {
 } from "@arden-hq/protocol/runs";
 import { nameText } from "@arden-hq/protocol/sessions";
 import {
-  effectiveBackgroundLimit,
+  effectiveBackgroundLimitWire,
   KEEP_GOING,
   LIMIT_SETTINGS_CHANGE
 } from "@arden-hq/protocol/settings";
@@ -561,12 +561,12 @@ function PlanLimitsSection(): JSX.Element | null {
   const now = useTimeTicker(60_000);
   if (settings === null) return null;
 
-  const arden = stopPercent(settings.ardenLimit);
-  const bg = stopPercent(effectiveBackgroundLimit(settings));
-  const ownBg = stopPercent(settings.backgroundLimit);
+  const arden = stopPercent(settings.arden_limit);
+  const bg = stopPercent(effectiveBackgroundLimitWire(settings));
+  const ownBg = stopPercent(settings.background_limit);
   const keepGoing =
-    settings.keepGoing.kind === KEEP_GOING.until && Date.parse(settings.keepGoing.until) > now
-      ? settings.keepGoing.until
+    settings.keep_going.kind === KEEP_GOING.until && Date.parse(settings.keep_going.until) > now
+      ? settings.keep_going.until
       : null;
 
   return (
@@ -615,7 +615,7 @@ function PlanLimitsSection(): JSX.Element | null {
           stops={ARDEN_STOPS.map((s) => (s === null ? "Never stop" : `${s}%`))}
           onChange={(i) => {
             const stop = ARDEN_STOPS[i];
-            if (stop !== undefined) editPlanLimits({ ardenLimit: planStop(stop) });
+            if (stop !== undefined) editPlanLimits({ arden_limit: planStop(stop) });
           }}
         />
         <SettingsSliderRow
@@ -625,7 +625,7 @@ function PlanLimitsSection(): JSX.Element | null {
           stops={BACKGROUND_STOPS.map((s) => (s === null ? "Never pause" : `${s}%`))}
           onChange={(i) => {
             const stop = BACKGROUND_STOPS[i];
-            if (stop !== undefined) editPlanLimits({ backgroundLimit: planStop(stop) });
+            if (stop !== undefined) editPlanLimits({ background_limit: planStop(stop) });
           }}
         />
       </SettingsRows>

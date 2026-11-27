@@ -7,7 +7,7 @@ import {
   type CliTool,
   type CliToolsReport
 } from "@arden-hq/protocol/cli-tools";
-import type { GoogleAccountListResponse, GoogleServiceId } from "@arden-hq/protocol/google";
+import type { GoogleAccountListWire, GoogleServiceId } from "@arden-hq/protocol/google";
 import type {
   GitHubConnectionState,
   McpPreset,
@@ -76,7 +76,7 @@ type View =
   | { kind: "preset"; id: McpPresetId };
 
 interface Connections {
-  google: GoogleAccountListResponse;
+  google: GoogleAccountListWire;
   presets: ReadonlyArray<McpPreset>;
   servers: ReadonlyArray<McpServer>;
   github: GitHubConnectionState;
@@ -242,7 +242,7 @@ export function ConnectionsTab(): React.JSX.Element {
                   key={service}
                   service={service}
                   accounts={google?.accounts ?? []}
-                  oauthConfigured={google?.oauthConfigured ?? false}
+                  oauthConfigured={google?.oauth_configured ?? false}
                   onManage={() => {
                     setView({ kind: "google", service });
                     void refresh();
@@ -339,8 +339,8 @@ export function ConnectionsTab(): React.JSX.Element {
         service={view.kind === "google" ? view.service : "gmail"}
         clientSettings={view.kind === "googleClient"}
         accounts={google?.accounts ?? []}
-        oauthConfigured={google?.oauthConfigured ?? false}
-        pendingOAuth={google?.pendingOAuth ?? []}
+        oauthConfigured={google?.oauth_configured ?? false}
+        pendingOAuth={google?.pending_oauth ?? []}
         onClose={back}
         onChanged={changed}
       />

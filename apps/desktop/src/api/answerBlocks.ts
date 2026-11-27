@@ -1,17 +1,16 @@
 import {
-  answerBlockDecoders,
   answerBlockRequests,
   answerBlockRoutes,
   type AnswerBlockStates,
   type AnswerBlockValues,
   type SavedAnswerBlock
 } from "@arden-hq/protocol/sessions/answer-blocks";
-import { apiDecoded } from "@/api/core";
+import { apiJson } from "@/api/core";
 
 export type { AnswerBlockValues };
 
 export function fetchAnswerBlockStates(sessionId: string): Promise<AnswerBlockStates> {
-  return apiDecoded(answerBlockRoutes.states(sessionId), answerBlockDecoders.states);
+  return apiJson<AnswerBlockStates>(answerBlockRoutes.states(sessionId));
 }
 
 export function saveAnswerBlockState(
@@ -20,9 +19,8 @@ export function saveAnswerBlockState(
   blockIndex: number,
   state: AnswerBlockValues
 ): Promise<SavedAnswerBlock> {
-  return apiDecoded(
-    answerBlockRoutes.block(sessionId, messageId, blockIndex),
-    answerBlockDecoders.saved,
-    { method: "PUT", body: answerBlockRequests.save({ state }) }
-  );
+  return apiJson<SavedAnswerBlock>(answerBlockRoutes.block(sessionId, messageId, blockIndex), {
+    method: "PUT",
+    body: answerBlockRequests.save({ state })
+  });
 }

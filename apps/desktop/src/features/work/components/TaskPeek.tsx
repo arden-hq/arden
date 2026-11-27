@@ -19,7 +19,7 @@ import {
   type SpaceWorkPage,
   type TaskChange
 } from "@arden-hq/protocol/spaces/work";
-import { iconKeyForText } from "@arden-hq/protocol/views";
+import { iconKeyForText } from "@/domain/activity/callWords";
 import {
   navigateToRun,
   navigateToSession,

@@ -26,7 +26,8 @@ import {
   type WikiRestoreSide,
   type WikiRevisionConflict
 } from "@arden-hq/protocol/wiki";
-import { ApiError, apiDecoded, isApiStatus } from "@/api/core";
+import { ApiError, apiDecoded, apiJson, isApiStatus } from "@/api/core";
+import { isRecord } from "@arden-hq/std/json";
 
 export type {
   WikiDiffBase,
@@ -92,12 +93,35 @@ function pageGuard(input: {
 }
 
 export function wikiRevisionConflict(error: unknown): WikiRevisionConflict | null {
-  if (!isApiStatus(error, 409)) return null;
-  try {
-    return wikiDecoders.revisionConflict(error.data);
-  } catch {
+  if (!isApiStatus(error, 409) || !isRecord(error.data)) return null;
+  const candidate = isRecord(error.data.detail) ? error.data.detail : error.data;
+  if (candidate.error !== "page_revision_conflict" || typeof candidate.message !== "string") {
     return null;
   }
+  if (!isRecord(candidate.current) || typeof candidate.current.kind !== "string") return null;
+  if (candidate.current.kind === "unavailable") {
+    return {
+      error: "page_revision_conflict",
+      message: candidate.message,
+      current: { kind: "unavailable" }
+    };
+  }
+  if (
+    candidate.current.kind === "page" &&
+    typeof candidate.current.version === "string" &&
+    typeof candidate.current.content === "string"
+  ) {
+    return {
+      error: "page_revision_conflict",
+      message: candidate.message,
+      current: {
+        kind: "page",
+        version: candidate.current.version,
+        content: candidate.current.content
+      }
+    };
+  }
+  return null;
 }
 
 const KEPT_PAGES = [
@@ -246,11 +270,11 @@ export function updateWikiPage(input: UpdateWikiPageInput): Promise<WikiPage> {
   });
 }
 
-export function archiveWikiPage(input: ArchiveWikiPageInput): Promise<void> {
-  return apiDecoded(wikiRoutes.archive(input.pageId), wikiDecoders.archived, {
+export async function archiveWikiPage(input: ArchiveWikiPageInput): Promise<void> {
+  await apiJson<void>(wikiRoutes.archive(input.pageId), {
     method: "POST",
     body: wikiRequests.archive(pageGuard(input))
-  }).then(() => undefined);
+  });
 }
 
 export function restoreWikiHistory(input: RestoreWikiHistoryInput): Promise<WikiPage> {

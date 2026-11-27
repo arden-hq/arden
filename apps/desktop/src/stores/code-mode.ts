@@ -1,7 +1,8 @@
 import { RUN_STATUS, type RuntimeRunStatus } from "@arden-hq/protocol/chat";
 import { AGENT_RUN } from "@arden-hq/protocol/workflows";
 import { countOf } from "@arden-hq/std/count";
-import { callKindWords, namedTool, runningVerb, toolMeta } from "@arden-hq/protocol/views";
+import { callKindWords, runningVerb, toolMeta } from "@/domain/activity/callWords";
+import { namedTool } from "@arden-hq/protocol/views";
 import {
   parseWorkflowStatus,
   type ScriptAgent,

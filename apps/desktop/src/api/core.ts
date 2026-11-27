@@ -71,6 +71,14 @@ export async function apiDecoded<T>(
   return decode(response.data);
 }
 
+function trustedDaemonJson<T>(value: unknown): T {
+  return value as T;
+}
+
+export function apiJson<T>(path: string, init: ApiRequestInit = {}): Promise<T> {
+  return apiDecoded(path, trustedDaemonJson<T>, init);
+}
+
 export async function checkHealth(): Promise<HealthCheck> {
   try {
     const health = await apiDecoded(healthRoutes.status, healthDecoders.status, { timeout: 5_000 });

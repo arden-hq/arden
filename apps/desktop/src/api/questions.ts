@@ -3,7 +3,6 @@ import {
   RUN_PAGE_NEXT,
   RUN_QUESTION_FILTER,
   RUN_QUESTION_STATE,
-  runDecoders,
   runEncoders,
   runRoutes,
   type RunQuestion,
@@ -13,7 +12,7 @@ import {
   type RunQuestionState,
   type ResolveRunQuestionInput
 } from "@arden-hq/protocol/runs";
-import { apiDecoded } from "@/api/core";
+import { apiJson } from "@/api/core";
 
 export interface QuestionQuery {
   readonly space_id?: string;
@@ -47,12 +46,11 @@ export async function fetchQuestions(
   cursor: string | undefined,
   { signal }: { readonly signal?: AbortSignal } = {}
 ): Promise<QuestionPage> {
-  const list = await apiDecoded(
+  const list = await apiJson<RunQuestionList>(
     runRoutes.questions({
       ...options,
       page: cursor === undefined ? { kind: RUN_PAGE.first } : { kind: RUN_PAGE.after, cursor }
     }),
-    runDecoders.questions,
     { signal }
   );
   return {
@@ -62,7 +60,7 @@ export async function fetchQuestions(
 }
 
 export const answerQuestion = (id: string, input: ResolveRunQuestionInput): Promise<RunQuestion> =>
-  apiDecoded(runRoutes.answerQuestion(id), runDecoders.question, {
+  apiJson<RunQuestion>(runRoutes.answerQuestion(id), {
     method: "POST",
     body: runEncoders.answerQuestion(input)
   });

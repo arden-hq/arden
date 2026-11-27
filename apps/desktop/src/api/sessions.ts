@@ -1,11 +1,11 @@
-import { chatDecoders, chatRoutes, type ReadResponse } from "@arden-hq/protocol/chat";
+import { chatRoutes, type ReadResponse } from "@arden-hq/protocol/chat";
 import {
-  spaceDecoders,
   spaceRequests,
   spaceRoutes,
   isSpaceEndConflict,
   type CreateSpaceInput,
-  type SpaceEndConflict
+  type SpaceEndConflict,
+  type SpaceListResponse
 } from "@arden-hq/protocol/spaces";
 import {
   isSessionEndConflict,
@@ -16,10 +16,10 @@ import {
   SESSION_SUMMARY,
   SESSION_LIST_FILTER,
   SESSION_LIST_PAGE,
-  sessionDecoders,
   sessionRequests,
   sessionRoutes,
   type ArchivedSession,
+  type ArchivedSessionsResponse,
   type ChatRunningWork,
   type BranchSessionRequest,
   type BranchSessionResponse,
@@ -46,7 +46,7 @@ import {
   type SessionExportResponse,
   type StartOnboardingResponse
 } from "@arden-hq/protocol/sessions";
-import { apiDecoded, isApiStatus } from "@/api/core";
+import { apiJson, isApiStatus } from "@/api/core";
 import type { Space, SessionListItem } from "@/api/types";
 
 export const SESSION_PAGE_SIZE = 100;
@@ -108,9 +108,8 @@ export function nextCursorOf(next: SessionPage["next"]): SessionListCursor | nul
 }
 
 export async function listSessionsPageApi(query: SessionQuery): Promise<SessionPage> {
-  const response = await apiDecoded(
-    sessionRoutes.list(sessionListOptions(query)),
-    sessionDecoders.listResponse
+  const response = await apiJson<SessionListResponse>(
+    sessionRoutes.list(sessionListOptions(query))
   );
   return {
     sessions: [...response.sessions],
@@ -131,9 +130,8 @@ export function splitSessionCollections(sessions: readonly SessionListItem[]): S
 }
 
 export async function listRecentPrimarySessionsApi(limit: number): Promise<SessionListItem[]> {
-  const response = await apiDecoded(
-    sessionRoutes.list(sessionListOptions({ limit, scope: "primary" })),
-    sessionDecoders.listResponse
+  const response = await apiJson<SessionListResponse>(
+    sessionRoutes.list(sessionListOptions({ limit, scope: "primary" }))
   );
   return [...response.sessions];
 }
@@ -141,14 +139,14 @@ export async function listRecentPrimarySessionsApi(limit: number): Promise<Sessi
 export async function createSessionApi(
   input: CreateSessionRequest
 ): Promise<CreateSessionResponse> {
-  return apiDecoded(sessionRoutes.collection, sessionDecoders.createResponse, {
+  return apiJson<CreateSessionResponse>(sessionRoutes.collection, {
     method: "POST",
     body: sessionRequests.create(input)
   });
 }
 
 export async function renameSessionApi(sessionId: string, name: string): Promise<void> {
-  await apiDecoded(sessionRoutes.item(sessionId), sessionDecoders.renameResponse, {
+  await apiJson(sessionRoutes.item(sessionId), {
     method: "PATCH",
     body: sessionRequests.rename(name)
   });
@@ -158,37 +156,37 @@ export async function setSessionModelApi(
   sessionId: string,
   model: SessionChatModel
 ): Promise<void> {
-  await apiDecoded(sessionRoutes.model(sessionId), sessionDecoders.modelResponse, {
+  await apiJson(sessionRoutes.model(sessionId), {
     method: "PUT",
     body: sessionRequests.setModel(model)
   });
 }
 
 export async function clearSessionApi(target: SessionTarget): Promise<void> {
-  await apiDecoded(sessionRoutes.clear, sessionDecoders.clearResponse, {
+  await apiJson(sessionRoutes.clear, {
     method: "POST",
     body: sessionRequests.clear(target)
   });
 }
 
 export async function revertSessionApi(input: RevertSessionRequest): Promise<void> {
-  await apiDecoded(sessionRoutes.revert, sessionDecoders.revertResponse, {
+  await apiJson(sessionRoutes.revert, {
     method: "POST",
     body: sessionRequests.revert(input)
   });
 }
 
 export function markSessionReadApi(sessionId: string): Promise<ReadResponse> {
-  return apiDecoded(chatRoutes.markRead({ sessionId }), chatDecoders.read, { method: "POST" });
+  return apiJson<ReadResponse>(chatRoutes.markRead({ sessionId }), { method: "POST" });
 }
 
 export async function listSpacesApi(): Promise<Space[]> {
-  const response = await apiDecoded(spaceRoutes.collection, spaceDecoders.list);
+  const response = await apiJson<SpaceListResponse>(spaceRoutes.collection);
   return [...response.spaces];
 }
 
 export function createSpaceApi(payload: CreateSpaceInput): Promise<Space> {
-  return apiDecoded(spaceRoutes.collection, spaceDecoders.space, {
+  return apiJson<Space>(spaceRoutes.collection, {
     method: "POST",
     body: spaceRequests.create(payload)
   });
@@ -198,7 +196,7 @@ export async function archiveSpaceApi(
   spaceId: string,
   { stop }: { readonly stop: boolean }
 ): Promise<void> {
-  await apiDecoded(spaceRoutes.archive(spaceId, { stop }), spaceDecoders.archived, {
+  await apiJson(spaceRoutes.archive(spaceId, { stop }), {
     method: "DELETE"
   });
 }
@@ -210,20 +208,20 @@ export function busySpaceChatsOf(error: unknown): SpaceEndConflict["chats"] | un
 }
 
 export async function moveSessionToSpaceApi(sessionId: string, space: SessionSpace): Promise<void> {
-  await apiDecoded(sessionRoutes.moveToSpace(sessionId), sessionDecoders.moved, {
+  await apiJson(sessionRoutes.moveToSpace(sessionId), {
     method: "POST",
     body: sessionRequests.moveToSpace(space)
   });
 }
 
 export function startOnboardingApi(sessionId: string): Promise<StartOnboardingResponse> {
-  return apiDecoded(sessionRoutes.onboarding(sessionId), sessionDecoders.onboardingResponse, {
+  return apiJson<StartOnboardingResponse>(sessionRoutes.onboarding(sessionId), {
     method: "POST"
   });
 }
 
 export function triageSessionApi(sessionId: string): Promise<SessionTriageDecision> {
-  return apiDecoded(sessionRoutes.triage(sessionId), sessionDecoders.triage, {
+  return apiJson<SessionTriageDecision>(sessionRoutes.triage(sessionId), {
     method: "POST"
   });
 }
@@ -232,7 +230,7 @@ export function settleTriageApi(
   sessionId: string,
   action: SessionTriageAction
 ): Promise<SessionTriageDecision> {
-  return apiDecoded(sessionRoutes.triage(sessionId), sessionDecoders.triage, {
+  return apiJson<SessionTriageDecision>(sessionRoutes.triage(sessionId), {
     method: "PUT",
     body: sessionRequests.triageAction(action)
   });
@@ -242,7 +240,7 @@ export function exportSessionApi(
   sessionId: string,
   format: SessionExportFormat
 ): Promise<SessionExportResponse> {
-  return apiDecoded(sessionRoutes.export(sessionId, format), sessionDecoders.exported);
+  return apiJson<SessionExportResponse>(sessionRoutes.export(sessionId, format));
 }
 
 export function findInChatApi(
@@ -250,18 +248,18 @@ export function findInChatApi(
   query: string,
   signal: AbortSignal
 ): Promise<ChatFindResponse> {
-  return apiDecoded(sessionRoutes.find(sessionId, query), sessionDecoders.find, { signal });
+  return apiJson<ChatFindResponse>(sessionRoutes.find(sessionId, query), { signal });
 }
 
 export function searchChatsApi(query: string, signal: AbortSignal): Promise<ChatSearchResponse> {
-  return apiDecoded(sessionRoutes.search(query), sessionDecoders.search, { signal });
+  return apiJson<ChatSearchResponse>(sessionRoutes.search(query), { signal });
 }
 
 export async function archiveSessionApi(
   sessionId: string,
   { stop }: { readonly stop: boolean }
 ): Promise<void> {
-  await apiDecoded(sessionRoutes.archive(sessionId, { stop }), sessionDecoders.lifecycleResponse, {
+  await apiJson(sessionRoutes.archive(sessionId, { stop }), {
     method: "DELETE"
   });
 }
@@ -275,18 +273,18 @@ export function runningWorkOf(error: unknown): ChatRunningWork | undefined {
 export type { ArchivedSession };
 
 export async function listArchivedSessionsApi(): Promise<ArchivedSession[]> {
-  const response = await apiDecoded(sessionRoutes.archived, sessionDecoders.archivedResponse);
+  const response = await apiJson<ArchivedSessionsResponse>(sessionRoutes.archived);
   return [...response.sessions];
 }
 
 export async function restoreSessionApi(sessionId: string): Promise<void> {
-  await apiDecoded(sessionRoutes.restore(sessionId), sessionDecoders.lifecycleResponse, {
+  await apiJson(sessionRoutes.restore(sessionId), {
     method: "POST"
   });
 }
 
 export async function continueRunApi(sessionId: string): Promise<void> {
-  await apiDecoded(sessionRoutes.continueRun(sessionId), sessionDecoders.lifecycleResponse, {
+  await apiJson(sessionRoutes.continueRun(sessionId), {
     method: "POST"
   });
 }
@@ -295,25 +293,21 @@ export async function permanentlyDeleteSessionApi(
   sessionId: string,
   { stop }: { readonly stop: boolean }
 ): Promise<void> {
-  await apiDecoded(
-    sessionRoutes.permanentDelete(sessionId, { stop }),
-    sessionDecoders.lifecycleResponse,
-    { method: "DELETE" }
-  );
+  await apiJson(sessionRoutes.permanentDelete(sessionId, { stop }), { method: "DELETE" });
 }
 
 export function branchSessionApi(
   sessionId: string,
   payload: BranchSessionRequest
 ): Promise<BranchSessionResponse> {
-  return apiDecoded(sessionRoutes.branch(sessionId), sessionDecoders.branchResponse, {
+  return apiJson<BranchSessionResponse>(sessionRoutes.branch(sessionId), {
     method: "POST",
     body: sessionRequests.branch(payload)
   });
 }
 
 export function handCaptureApi(input: HandCaptureRequest): Promise<HandCaptureResponse> {
-  return apiDecoded(sessionRoutes.capture, sessionDecoders.capture, {
+  return apiJson<HandCaptureResponse>(sessionRoutes.capture, {
     method: "POST",
     body: sessionRequests.capture(input)
   });

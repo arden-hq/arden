@@ -1,62 +1,63 @@
-import type { StorageBackfills, StorageFiles, StorageRetention } from "@arden-hq/protocol/storage";
-import {
-  storageDecoders,
-  storageRequests,
-  storageRoutes,
-  type StorageCleanupContext,
-  type StorageCleanupPlan,
-  type StorageCleanupRun,
-  type StorageOverview,
-  type StorageSettings,
-  type StorageSettingsPatch
+import type {
+  StorageBackfills,
+  StorageCleanupContextWire,
+  StorageCleanupPlanWire,
+  StorageCleanupRunWire,
+  StorageFiles,
+  StorageOverviewWire,
+  StorageRetentionWire,
+  StorageSettingsWire
 } from "@arden-hq/protocol/storage";
+import { storageRequests, storageRoutes } from "@arden-hq/protocol/storage";
 
-import { apiDecoded } from "@/api/core";
+import { apiJson } from "@/api/core";
 
-export const getStorageOverviewApi = (): Promise<StorageOverview> =>
-  apiDecoded(storageRoutes.overview, storageDecoders.overview);
+export const getStorageOverviewApi = (): Promise<StorageOverviewWire> =>
+  apiJson(storageRoutes.overview);
 
-export const getStorageSettingsApi = (): Promise<StorageSettings> =>
-  apiDecoded(storageRoutes.settings, storageDecoders.settings);
+export const getStorageSettingsApi = (): Promise<StorageSettingsWire> =>
+  apiJson(storageRoutes.settings);
 
-export const updateStorageSettingsApi = (patch: StorageSettingsPatch): Promise<StorageOverview> =>
-  apiDecoded(storageRoutes.settings, storageDecoders.overview, {
+export const updateStorageSettingsApi = (
+  patch: StorageSettingsWire
+): Promise<StorageOverviewWire> =>
+  apiJson(storageRoutes.settings, {
     method: "PATCH",
     body: storageRequests.updateSettings(patch)
   });
 
 export const previewStorageCleanupApi = (
-  context: StorageCleanupContext
-): Promise<StorageCleanupPlan> => {
-  const request = storageRequests.preview(context);
-  return apiDecoded(storageRoutes.cleanupPreview, request.decode, {
+  context: StorageCleanupContextWire
+): Promise<StorageCleanupPlanWire> =>
+  apiJson(storageRoutes.cleanupPreview, {
     method: "POST",
-    body: request.body
+    body: storageRequests.preview(context)
   });
-};
 
 export const executeStorageCleanupApi = (
-  plan: StorageCleanupPlan,
-  context: StorageCleanupContext
-): Promise<StorageCleanupRun> => {
-  const request = storageRequests.execute(plan, context);
-  return apiDecoded(storageRoutes.cleanup, request.decode, { method: "POST", body: request.body });
-};
+  plan: StorageCleanupPlanWire,
+  context: StorageCleanupContextWire
+): Promise<StorageCleanupRunWire> =>
+  apiJson(storageRoutes.cleanup, {
+    method: "POST",
+    body: storageRequests.execute({ plan_id: plan.plan_id, ...context })
+  });
 
-export const tidyStorageApi = (): Promise<StorageOverview> =>
-  apiDecoded(storageRoutes.tidy, storageDecoders.overview, { method: "POST" });
+export const tidyStorageApi = (): Promise<StorageOverviewWire> =>
+  apiJson(storageRoutes.tidy, { method: "POST" });
 
-export const getStorageFilesApi = (): Promise<StorageFiles> =>
-  apiDecoded(storageRoutes.files, storageDecoders.files);
+export const getStorageFilesApi = (): Promise<StorageFiles> => apiJson(storageRoutes.files);
 
-export const getStorageRetentionApi = (): Promise<StorageRetention> =>
-  apiDecoded(storageRoutes.retention, storageDecoders.retention);
+export const getStorageRetentionApi = (): Promise<StorageRetentionWire> =>
+  apiJson(storageRoutes.retention);
 
-export const updateStorageRetentionApi = (settings: StorageRetention): Promise<StorageRetention> =>
-  apiDecoded(storageRoutes.retention, storageDecoders.retention, {
+export const updateStorageRetentionApi = (
+  settings: StorageRetentionWire
+): Promise<StorageRetentionWire> =>
+  apiJson(storageRoutes.retention, {
     method: "PUT",
     body: storageRequests.updateRetention(settings)
   });
 
 export const getStorageBackfillsApi = (): Promise<StorageBackfills> =>
-  apiDecoded(storageRoutes.backfills, storageDecoders.backfills);
+  apiJson(storageRoutes.backfills);

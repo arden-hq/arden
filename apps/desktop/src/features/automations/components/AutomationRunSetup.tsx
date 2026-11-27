@@ -9,7 +9,7 @@ import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
 import type { SessionPermission } from "@arden-hq/protocol/permissions";
 import { modelIdOf, spaceIdOf } from "@arden-hq/protocol/sessions";
 import {
-  effectiveBackgroundLimit,
+  effectiveBackgroundLimitWire,
   LIMIT_SETTINGS_CHANGE,
   TOKEN_CAP
 } from "@arden-hq/protocol/settings";
@@ -153,9 +153,9 @@ export function AutomationRunSetup({
   const limitSettings = usePlanLimitsStore((s) => s.settings);
   const limits = useMemo(() => {
     if (!limitSettings) return null;
-    const own = limitSettings.automationLimits[automation?.task_id ?? ""];
+    const own = limitSettings.automation_limits[automation?.task_id ?? ""];
     return {
-      background: stopPercent(effectiveBackgroundLimit(limitSettings)),
+      background: stopPercent(effectiveBackgroundLimitWire(limitSettings)),
       pauseAt: own === undefined ? null : stopPercent(own.pause),
       cap: own?.cap.kind === TOKEN_CAP.capped ? own.cap.tokens : null
     };

@@ -1,5 +1,4 @@
 import {
-  modelEndpointDecoders,
   modelEndpointRequests,
   modelEndpointRoutes,
   type ChatEndpointDraft,
@@ -10,16 +9,16 @@ import {
   type ModelEndpointSaveResult
 } from "@arden-hq/protocol/model-endpoints";
 
-import { apiDecoded } from "@/api/core";
+import { apiJson } from "@/api/core";
 
 export const getModelEndpointsApi = (): Promise<ModelEndpoints> =>
-  apiDecoded(modelEndpointRoutes.list, modelEndpointDecoders.endpoints);
+  apiJson(modelEndpointRoutes.list);
 
 export const saveModelEndpointApi = (
   kind: ModelEndpointKind,
   draft: ModelEndpointDraft
 ): Promise<ModelEndpointSaveResult> =>
-  apiDecoded(modelEndpointRoutes.endpoint(kind), modelEndpointDecoders.save, {
+  apiJson(modelEndpointRoutes.endpoint(kind), {
     method: "PUT",
     body: modelEndpointRequests.draft(draft)
   });
@@ -27,7 +26,7 @@ export const saveModelEndpointApi = (
 const SERVER_CHECK_TIMEOUT_MS = 90_000;
 
 export const addModelServerApi = (draft: ChatEndpointDraft): Promise<ChatEndpointSaveResult> =>
-  apiDecoded(modelEndpointRoutes.chatServers, modelEndpointDecoders.chatSave, {
+  apiJson(modelEndpointRoutes.chatServers, {
     method: "POST",
     body: modelEndpointRequests.chatDraft(draft),
     timeout: SERVER_CHECK_TIMEOUT_MS
@@ -37,13 +36,13 @@ export const replaceModelServerApi = (
   id: string,
   draft: ChatEndpointDraft
 ): Promise<ChatEndpointSaveResult> =>
-  apiDecoded(modelEndpointRoutes.chatServer(id), modelEndpointDecoders.chatSave, {
+  apiJson(modelEndpointRoutes.chatServer(id), {
     method: "PUT",
     body: modelEndpointRequests.chatDraft(draft),
     timeout: SERVER_CHECK_TIMEOUT_MS
   });
 
 export const removeModelServerApi = (id: string): Promise<ModelEndpoints> =>
-  apiDecoded(modelEndpointRoutes.chatServer(id), modelEndpointDecoders.endpoints, {
+  apiJson(modelEndpointRoutes.chatServer(id), {
     method: "DELETE"
   });

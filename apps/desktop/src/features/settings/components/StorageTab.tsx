@@ -3,13 +3,13 @@ import {
   STORAGE_CURRENT_SESSION,
   STORAGE_LIMIT,
   type RetentionPeriod,
-  type StorageCategory,
-  type StorageCleanupAction,
-  type StorageCleanupContext,
-  type StorageCleanupPlan,
-  type StorageOverview,
-  type StorageRetention,
-  type StorageSettings,
+  type StorageCategoryWire,
+  type StorageCleanupActionWire,
+  type StorageCleanupContextWire,
+  type StorageCleanupPlanWire,
+  type StorageOverviewWire,
+  type StorageRetentionWire,
+  type StorageSettingsWire,
   type StorageSpaceLimit
 } from "@arden-hq/protocol/storage";
 import { countOf, formatBytes, listWords } from "@arden-hq/std/count";
@@ -73,14 +73,14 @@ const STORAGE_COLUMNS = [
 ] as const;
 const RETENTION_RULES = [
   {
-    key: "agentTrace",
+    key: "agent_trace",
     title: "Trim finished agent logs",
     detail: "Runs every hour",
     subTitle: "Keep logs for",
     max: 365
   },
   {
-    key: "wikiHistory",
+    key: "wiki_history",
     title: "Clean old wiki history",
     detail: "Runs every week",
     subTitle: "Keep history for",
@@ -102,14 +102,14 @@ function parseMaxSpace(text: string): StorageSpaceLimit | undefined {
     : undefined;
 }
 
-function actionLine(action: StorageCleanupAction): string {
+function actionLine(action: StorageCleanupActionWire): string {
   const parts = [
     ...(action.agents > 0 ? [countOf(action.agents, "agent")] : []),
-    ...(action.sideChats > 0 ? [countOf(action.sideChats, "side chat")] : [])
+    ...(action.side_chats > 0 ? [countOf(action.side_chats, "side chat")] : [])
   ];
   const prefix = action.kind === "delete_archived_session" ? "Archived chat" : "Unused chat";
   const suffix = parts.length === 0 ? "" : ` with ${listWords(parts)}`;
-  return `${prefix}${suffix}, ${formatBytes(action.sizeBytes)}`;
+  return `${prefix}${suffix}, ${formatBytes(action.size_bytes)}`;
 }
 
 function measuredLine(measuring: boolean, checkedAt: string | undefined, now: number): string {
@@ -140,17 +140,17 @@ export function StorageTab(): React.JSX.Element {
 
   const [maxSpaceText, setMaxSpaceText] = useState<string | null>(null);
   const [maxSpaceIssue, setMaxSpaceIssue] = useState<string | null>(null);
-  const [plan, setPlan] = useState<StorageCleanupPlan | null>(null);
+  const [plan, setPlan] = useState<StorageCleanupPlanWire | null>(null);
   const cleanup = useMutationState();
   const tidyMutation = useMutationState();
 
   const { mutate: mutateOverview, refresh: measure } = reading;
   const setOverview = useCallback(
-    (next: StorageOverview) => mutateOverview(() => next),
+    (next: StorageOverviewWire) => mutateOverview(() => next),
     [mutateOverview]
   );
 
-  const policy = useAutosave<StorageSettings>({
+  const policy = useAutosave<StorageSettingsWire>({
     load: getStorageSettingsApi,
     save: async (patch, stored) => {
       const next = await updateStorageSettingsApi({ ...stored, ...patch });
@@ -159,26 +159,26 @@ export function StorageTab(): React.JSX.Element {
     }
   });
 
-  const cleanupContext = useMemo<StorageCleanupContext>(
+  const cleanupContext = useMemo<StorageCleanupContextWire>(
     () => ({
-      currentSession:
+      current_session:
         currentSessionId === null
           ? { kind: STORAGE_CURRENT_SESSION.none }
-          : { kind: STORAGE_CURRENT_SESSION.session, sessionId: currentSessionId },
-      pinnedSessionIds
+          : { kind: STORAGE_CURRENT_SESSION.session, session_id: currentSessionId },
+      pinned_session_ids: pinnedSessionIds
     }),
     [currentSessionId, pinnedSessionIds]
   );
   if (useDepsChanged([cleanupContext])) setPlan(null);
 
   const categories = useMemo(
-    () => [...(overview?.status.categories ?? [])].sort((a, b) => b.totalBytes - a.totalBytes),
+    () => [...(overview?.status.categories ?? [])].sort((a, b) => b.total_bytes - a.total_bytes),
     [overview?.status.categories]
   );
 
   const settings = policy.draft;
   const busy = cleanup.busy || policy.busy || tidyMutation.busy || measuring;
-  const editPolicy = (patch: Partial<StorageSettings>) => {
+  const editPolicy = (patch: Partial<StorageSettingsWire>) => {
     policy.edit(patch);
     setPlan(null);
   };
@@ -187,7 +187,7 @@ export function StorageTab(): React.JSX.Element {
     setMaxSpaceText(text);
     const parsed = parseMaxSpace(text);
     setMaxSpaceIssue(parsed === undefined ? MAX_SPACE_ISSUE : null);
-    if (parsed !== undefined) editPolicy({ maxSpace: parsed });
+    if (parsed !== undefined) editPolicy({ max_space: parsed });
   };
 
   const executeCleanup = async () => {
@@ -202,8 +202,8 @@ export function StorageTab(): React.JSX.Element {
         );
         setOverview(result.overview);
         showNotice({
-          title: `Deleted ${countOf(result.actionsCompleted, "chat")}`,
-          detail: `${formatBytes(result.reclaimedBytes)} less on disk.`
+          title: `Deleted ${countOf(result.actions_completed, "chat")}`,
+          detail: `${formatBytes(result.reclaimed_bytes)} less on disk.`
         });
         setPlan(null);
         await Promise.allSettled([refreshSessions(), fetchArchivedSessions()]);
@@ -213,7 +213,7 @@ export function StorageTab(): React.JSX.Element {
     );
   };
 
-  const categoryAction = (id: StorageCategory["id"]) => {
+  const categoryAction = (id: StorageCategoryWire["id"]) => {
     if (id === "housekeeping") {
       return (
         <Button
@@ -222,12 +222,12 @@ export function StorageTab(): React.JSX.Element {
           disabled={busy}
           aria-busy={tidyMutation.busy || undefined}
           onClick={() => {
-            const before = overview?.status.totalBytes ?? 0;
+            const before = overview?.status.total_bytes ?? 0;
             void tidyMutation.run(async () => {
               const next = await tidyStorageApi();
               setOverview(next);
               setPlan(null);
-              const freed = before - next.status.totalBytes;
+              const freed = before - next.status.total_bytes;
               showNotice({
                 title:
                   freed > 0 ? `Freed ${formatBytes(freed)}` : "There’s no space to free right now"
@@ -239,7 +239,9 @@ export function StorageTab(): React.JSX.Element {
         </Button>
       );
     }
-    const actionMap: Partial<Record<StorageCategory["id"], { label: string; run: () => void }>> = {
+    const actionMap: Partial<
+      Record<StorageCategoryWire["id"], { label: string; run: () => void }>
+    > = {
       other: {
         label: "Inspect files",
         run: () => {
@@ -277,7 +279,7 @@ export function StorageTab(): React.JSX.Element {
         </Button>
       </SettingsPageAction>
 
-      <Section label="Space used" meta={measuredLine(measuring, overview?.status.checkedAt, now)}>
+      <Section label="Space used" meta={measuredLine(measuring, overview?.status.checked_at, now)}>
         {measureError !== null && overview === undefined ? (
           <SettingsError
             title="Couldn’t measure storage"
@@ -322,8 +324,8 @@ export function StorageTab(): React.JSX.Element {
                       inputMode="decimal"
                       value={
                         maxSpaceText ??
-                        (settings.maxSpace.kind === STORAGE_LIMIT.limited
-                          ? String(settings.maxSpace.gib)
+                        (settings.max_space.kind === STORAGE_LIMIT.limited
+                          ? String(settings.max_space.gib)
                           : "")
                       }
                       error={maxSpaceIssue}
@@ -338,35 +340,35 @@ export function StorageTab(): React.JSX.Element {
             />
             <SettingsSliderRow
               title="Newest chats kept"
-              value={settings?.minimumCurrentSessions ?? null}
+              value={settings?.minimum_current_sessions ?? null}
               min={1}
               max={1_000}
               unit={{ spelled: "chats", one: "chat" }}
-              onChange={(minimumCurrentSessions) => editPolicy({ minimumCurrentSessions })}
+              onChange={(minimum_current_sessions) => editPolicy({ minimum_current_sessions })}
             />
             <SettingsSwitchRow
               title="Delete archived chats"
-              checked={settings?.allowArchivedSessionDeletion ?? null}
-              onChange={(allowArchivedSessionDeletion) =>
-                editPolicy({ allowArchivedSessionDeletion })
+              checked={settings?.allow_archived_session_deletion ?? null}
+              onChange={(allow_archived_session_deletion) =>
+                editPolicy({ allow_archived_session_deletion })
               }
             />
             <SettingsSwitchRow
               title="Delete unused chats"
-              checked={settings?.allowInactiveSessionDeletion ?? null}
-              onChange={(allowInactiveSessionDeletion) =>
-                editPolicy({ allowInactiveSessionDeletion })
+              checked={settings?.allow_inactive_session_deletion ?? null}
+              onChange={(allow_inactive_session_deletion) =>
+                editPolicy({ allow_inactive_session_deletion })
               }
             />
-            {settings?.allowInactiveSessionDeletion && (
+            {settings?.allow_inactive_session_deletion && (
               <SettingsSliderRow
                 sub
                 title="Unused for"
-                value={settings.inactiveSessionDays}
+                value={settings.inactive_session_days}
                 min={1}
                 max={365}
                 unit={{ spelled: "days", one: "day" }}
-                onChange={(inactiveSessionDays) => editPolicy({ inactiveSessionDays })}
+                onChange={(inactive_session_days) => editPolicy({ inactive_session_days })}
               />
             )}
           </SettingsRows>
@@ -438,7 +440,7 @@ function CleanupPlan({
   onCancel,
   onDelete
 }: {
-  plan: StorageCleanupPlan;
+  plan: StorageCleanupPlanWire;
   busy: boolean;
   cleaning: boolean;
   onCancel: () => void;
@@ -453,7 +455,7 @@ function CleanupPlan({
     <>
       {plan.actions.map((action) => (
         <SettingsDataRow
-          key={`${action.kind}:${action.resourceId}`}
+          key={`${action.kind}:${action.resource_id}`}
           columns="skill"
           title={action.name}
           sub={actionLine(action)}
@@ -494,10 +496,10 @@ function SpaceUsed({
   stale,
   action
 }: {
-  overview: StorageOverview | undefined;
-  categories: ReadonlyArray<StorageCategory>;
+  overview: StorageOverviewWire | undefined;
+  categories: ReadonlyArray<StorageCategoryWire>;
   stale: boolean;
-  action: (id: StorageCategory["id"]) => React.ReactNode;
+  action: (id: StorageCategoryWire["id"]) => React.ReactNode;
 }) {
   const [backfill, setBackfill] = useState<string | undefined>(undefined);
   usePollLoop(
@@ -522,7 +524,7 @@ function SpaceUsed({
       )
   );
 
-  const total = overview?.status.totalBytes ?? 0;
+  const total = overview?.status.total_bytes ?? 0;
   const budget = overview?.status.budget;
   return (
     <SettingsRows>
@@ -539,9 +541,10 @@ function SpaceUsed({
                 {backfill}
               </StatusMark>
             )}
-            {budget?.kind === STORAGE_LIMIT.limited && budget.overBudgetBytes > 0 && (
+            {budget?.kind === STORAGE_LIMIT.limited && budget.over_budget_bytes > 0 && (
               <StatusMark kind="word" tone="warn">
-                {formatBytes(budget.overBudgetBytes)} over your {formatBytes(budget.maxBytes)} limit
+                {formatBytes(budget.over_budget_bytes)} over your {formatBytes(budget.max_bytes)}{" "}
+                limit
               </StatusMark>
             )}
           </>
@@ -554,12 +557,12 @@ function SpaceUsed({
           <SegmentedMeter
             label="Storage by kind"
             segments={categories
-              .filter((c) => c.totalBytes > 0)
+              .filter((c) => c.total_bytes > 0)
               .map((c) => ({
                 key: c.id,
-                value: c.totalBytes,
+                value: c.total_bytes,
                 color: seriesColor(categories.indexOf(c)),
-                title: `${c.label}, ${formatBytes(c.totalBytes)}`
+                title: `${c.label}, ${formatBytes(c.total_bytes)}`
               }))}
           />
         )}
@@ -589,9 +592,9 @@ function SpaceUsed({
                   </span>
                 </DataCell>
                 <DataCell kind="detail">{c.detail}</DataCell>
-                <DataCell kind="number">{formatBytes(c.totalBytes)}</DataCell>
+                <DataCell kind="number">{formatBytes(c.total_bytes)}</DataCell>
                 <DataCell kind="share">
-                  {total === 0 ? "0%" : `${Math.round((c.totalBytes / total) * 100)}%`}
+                  {total === 0 ? "0%" : `${Math.round((c.total_bytes / total) * 100)}%`}
                 </DataCell>
                 <DataCell kind="action">{action(c.id)}</DataCell>
               </DataLine>
@@ -602,17 +605,17 @@ function SpaceUsed({
 }
 
 function StorageRetentionSettings() {
-  const retention = useAutosave<StorageRetention>({
+  const retention = useAutosave<StorageRetentionWire>({
     load: getStorageRetentionApi,
     save: (patch, stored) => updateStorageRetentionApi({ ...stored, ...patch })
   });
-  const [pending, setPending] = useState<Partial<StorageRetention> | null>(null);
+  const [pending, setPending] = useState<Partial<StorageRetentionWire> | null>(null);
   const draft = retention.draft;
-  const view: StorageRetention | null = draft === null ? null : { ...draft, ...pending };
+  const view: StorageRetentionWire | null = draft === null ? null : { ...draft, ...pending };
 
-  const edit = (patch: Partial<StorageRetention>) => {
+  const edit = (patch: Partial<StorageRetentionWire>) => {
     if (draft === null) return;
-    const trims = (Object.keys(patch) as Array<keyof StorageRetention>).some((k) => {
+    const trims = (Object.keys(patch) as Array<keyof StorageRetentionWire>).some((k) => {
       const nextDays = daysOf(patch[k] ?? draft[k]);
       const prevDays = daysOf(draft[k]);
       return nextDays !== null && (prevDays === null || nextDays < prevDays);
@@ -626,7 +629,7 @@ function StorageRetentionSettings() {
         ? null
         : (Object.fromEntries(
             Object.entries(pending).filter(([k]) => !(k in patch))
-          ) as Partial<StorageRetention>);
+          ) as Partial<StorageRetentionWire>);
     setPending(rest !== null && Object.keys(rest).length > 0 ? rest : null);
     retention.edit(patch);
   };
@@ -644,7 +647,7 @@ function StorageRetentionSettings() {
   }
 
   const enabled =
-    view !== null && (daysOf(view.agentTrace) !== null || daysOf(view.wikiHistory) !== null);
+    view !== null && (daysOf(view.agent_trace) !== null || daysOf(view.wiki_history) !== null);
   let meta: "On" | "Off" | undefined;
   if (view !== null) meta = enabled ? "On" : "Off";
 

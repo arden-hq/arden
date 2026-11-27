@@ -6,10 +6,10 @@ import {
   type PlanWindow
 } from "@arden-hq/protocol/runs";
 import {
-  effectiveBackgroundLimit,
+  effectiveBackgroundLimitWire,
   KEEP_GOING,
   PLAN_STOP,
-  type LimitSettings,
+  type LimitSettingsWire,
   type PlanStop
 } from "@arden-hq/protocol/settings";
 import { formatClock, formatDayWord } from "@arden-hq/std/time";
@@ -72,15 +72,15 @@ const LOW_PERCENT = 80;
 
 export function chatLimitState(
   plan: PlanLimits | undefined,
-  settings: LimitSettings | null,
+  settings: LimitSettingsWire | null,
   now: number
 ): ChatLimitState {
   const window = tightestWindow(plan, now);
   if (window === undefined) return { kind: "clear" };
   const credits: PlanCredits = plan?.credits ?? { kind: PLAN_CREDITS.unreported };
   if (window.used_percent >= 100 && !hasPlanCredits(credits)) return { kind: "used_up", window };
-  const limit = settings === null ? null : stopPercent(settings.ardenLimit);
-  const until = settings?.keepGoing.kind === KEEP_GOING.until ? settings.keepGoing.until : null;
+  const limit = settings === null ? null : stopPercent(settings.arden_limit);
+  const until = settings?.keep_going.kind === KEEP_GOING.until ? settings.keep_going.until : null;
   const keepGoing = until !== null && Date.parse(until) > now;
   if (
     window.used_percent >= 100 &&
@@ -120,14 +120,14 @@ export function windowName(window: Pick<PlanWindow, "window_seconds">): string {
 
 export function automationPlanHold(
   plan: PlanLimits | undefined,
-  settings: LimitSettings | null,
+  settings: LimitSettingsWire | null,
   automationId: string,
   now: number
 ): string | undefined {
   if (plan === undefined || settings === null) return undefined;
-  const background = stopPercent(effectiveBackgroundLimit(settings));
+  const background = stopPercent(effectiveBackgroundLimitWire(settings));
   const own = stopPercent(
-    settings.automationLimits[automationId]?.pause ?? { kind: PLAN_STOP.unlimited }
+    settings.automation_limits[automationId]?.pause ?? { kind: PLAN_STOP.unlimited }
   );
   const limit = own === null || (background !== null && background < own) ? background : own;
   const blocking = plan.windows.filter(
