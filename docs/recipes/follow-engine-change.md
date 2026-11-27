@@ -106,5 +106,4 @@ What each failure means:
   equals an engine tool name; use `toolDisplay()`.
 
 None of them catch a wrong shape at runtime (decoders throw in `apps/desktop/src/api/core.ts`),
-`apps/desktop/electron/daemon-messages.cjs`, the fixture server
-`apps/desktop/demo/builder/daemon.ts` (nothing typechecks it) or old saved state.
+`apps/desktop/electron/daemon-messages.cjs` or old saved state.
