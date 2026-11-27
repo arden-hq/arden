@@ -48,7 +48,7 @@ const CAL_CARD: ToolDisplay = [{ fact: "card", value: TOOL_DISPLAY_CARD.calendar
 const CAL_TOOLS =
   "calendar_create_event calendar_edit_event calendar_delete_event calendar_respond mac_calendar_create_event mac_calendar_edit_event mac_calendar_delete_event mac_reminders_create mac_reminders_edit mac_reminders_complete mac_reminders_delete"
 
-const SERVER_TOOL_DISPLAY: Readonly<Record<string, ToolDisplay>> = {
+export const SERVER_TOOL_DISPLAY: Readonly<Record<string, ToolDisplay>> = {
   ...LEGACY_TOOL_DISPLAY,
   ...Object.fromEntries(CAL_TOOLS.split(" ").map((t) => [t, CAL_CARD])),
   email_draft: [{ fact: "mail", value: TOOL_DISPLAY_MAIL.draft }],

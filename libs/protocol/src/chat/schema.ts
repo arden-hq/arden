@@ -5,6 +5,7 @@ import { event, isChatEventFrame, withExtras, NonNegativeIntSchema } from "../co
 import { HistoryPageSchema, TurnShellSchema } from "./history-page-schema.js"
 import { ContextBudgetSnapshotSchema, HistoryMessageSchema } from "./history-message-schema.js"
 import { SessionRuntimeSnapshotSchema } from "./runtime-schema.js"
+import type { CanonicalTranscript, CanonicalTurnWork } from "./transcript-row.js"
 import {
   runLifecycleEventSchemas,
   textStreamEventSchemas,
@@ -27,6 +28,7 @@ export * from "./history-page-schema.js"
 export * from "./history-tool-call.js"
 export * from "./history-message-schema.js"
 export * from "./request-schema.js"
+export * from "./transcript-row.js"
 export { QuestionAnswerSchema, chatIdentifier as ChatIdentifierSchema } from "./schema-fields.js"
 
 export const CHAT_RECEIPT_STATUS = {
@@ -189,7 +191,9 @@ export const TurnWorkResponseSchema = withExtras({
   messages: Schema.Array(HistoryMessageSchema),
   page: HistoryPageSchema
 })
-export type TurnWorkResponse = typeof TurnWorkResponseSchema.Type
+export type TurnWorkResponse = typeof TurnWorkResponseSchema.Type & {
+  readonly transcript: CanonicalTurnWork
+}
 
 export const TurnDetailsResponseSchema = withExtras({
   turn_id: Schema.NonEmptyString,
@@ -212,7 +216,9 @@ export const HistoryResponseSchema = withExtras({
   context_budget: ContextBudgetSnapshotSchema,
   turn_shells: Schema.Array(TurnShellSchema)
 })
-export type HistoryResponse = typeof HistoryResponseSchema.Type
+export type HistoryResponse = typeof HistoryResponseSchema.Type & {
+  readonly transcript: CanonicalTranscript
+}
 
 export const SnapshotProjectionEventSchema = ChatProjectionEventSchema.pipe(
   Schema.refine(

@@ -43,7 +43,8 @@ const resumeHistory = {
     input_tokens: 0,
     message_count: 0
   },
-  turn_shells: []
+  turn_shells: [],
+  transcript: { rows: [], active_activity_id: null }
 }
 
 it("rejects frame ids that could inject fields and headers that disagree with the data", () => {
