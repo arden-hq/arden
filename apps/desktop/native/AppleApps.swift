@@ -485,15 +485,14 @@ func applyEventFields(_ event: EKEvent, _ arguments: Arguments) throws {
   if let id = arguments.value("calendar") { event.calendar = try targetCalendar(id, for: .event) }
 }
 
-func runCalendar(_ verb: String, _ arguments: Arguments) throws {
+func runCalendar(_ verb: String, _ arguments: Arguments) throws -> Any {
   try ensureAccess(.calendar)
   switch verb {
   case "list":
     let fallback = eventStore.defaultCalendarForNewEvents?.calendarIdentifier
-    emit(
-      eventStore.calendars(for: .event).sorted { $0.title < $1.title }.map {
-        calendarRecord($0, isDefault: $0.calendarIdentifier == fallback)
-      })
+    return eventStore.calendars(for: .event).sorted { $0.title < $1.title }.map {
+      calendarRecord($0, isDefault: $0.calendarIdentifier == fallback)
+    }
 
   case "events":
     let limit = try arguments.limit(default: 50, most: 500)
@@ -514,14 +513,14 @@ func runCalendar(_ verb: String, _ arguments: Arguments) throws {
     )
     .filter { matches(arguments.value("query"), [$0.title, $0.location, $0.notes]) }
     .sorted { $0.startDate < $1.startDate }
-    emit([
+    return [
       "from": stamp(start), "to": stamp(end),
       "events": found.prefix(limit).map { eventRecord($0, full: false) },
       "more": found.count > limit
-    ])
+    ]
 
   case "get":
-    emit(eventRecord(try findEvent(try arguments.subject("event id")), full: true))
+    return eventRecord(try findEvent(try arguments.subject("event id")), full: true)
 
   case "create":
     let event = EKEvent(eventStore: eventStore)
@@ -541,7 +540,7 @@ func runCalendar(_ verb: String, _ arguments: Arguments) throws {
       event.addAlarm(EKAlarm(relativeOffset: -(try alertMinutes(text)) * 60))
     }
     try eventStore.save(event, span: .thisEvent, commit: true)
-    emit(eventRecord(event, full: true))
+    return eventRecord(event, full: true)
 
   case "update":
     let event = try findEvent(try arguments.subject("event id"))
@@ -577,16 +576,17 @@ func runCalendar(_ verb: String, _ arguments: Arguments) throws {
       throw Failure(code: "usage", message: "--end must not be before --start.")
     }
     try eventStore.save(event, span: try span(arguments), commit: true)
-    emit(eventRecord(event, full: true))
+    return eventRecord(event, full: true)
 
   case "delete":
     let id = try arguments.subject("event id")
     let event = try findEvent(id)
     let title = event.title ?? ""
     try eventStore.remove(event, span: try span(arguments), commit: true)
-    emit(["deleted": id, "title": title])
+    return ["deleted": id, "title": title]
 
-  default: break
+  default:
+    throw Failure(code: "usage", message: "Unknown calendar verb \(verb).")
   }
 }
 
@@ -667,15 +667,14 @@ func applyReminderFields(_ reminder: EKReminder, _ arguments: Arguments) throws 
   }
 }
 
-func runReminders(_ verb: String, _ arguments: Arguments) throws {
+func runReminders(_ verb: String, _ arguments: Arguments) throws -> Any {
   try ensureAccess(.reminders)
   switch verb {
   case "lists":
     let fallback = eventStore.defaultCalendarForNewReminders()?.calendarIdentifier
-    emit(
-      eventStore.calendars(for: .reminder).sorted { $0.title < $1.title }.map {
-        calendarRecord($0, isDefault: $0.calendarIdentifier == fallback)
-      })
+    return eventStore.calendars(for: .reminder).sorted { $0.title < $1.title }.map {
+      calendarRecord($0, isDefault: $0.calendarIdentifier == fallback)
+    }
 
   case "list":
     let limit = try arguments.limit(default: 50, most: 500)
@@ -715,10 +714,10 @@ func runReminders(_ verb: String, _ arguments: Arguments) throws {
       default: return (left.title ?? "") < (right.title ?? "")
       }
     }
-    emit(["reminders": found.prefix(limit).map(reminderRecord), "more": found.count > limit])
+    return ["reminders": found.prefix(limit).map(reminderRecord), "more": found.count > limit]
 
   case "get":
-    emit(reminderRecord(try findReminder(try arguments.subject("reminder id"))))
+    return reminderRecord(try findReminder(try arguments.subject("reminder id")))
 
   case "create":
     let reminder = EKReminder(eventStore: eventStore)
@@ -732,13 +731,13 @@ func runReminders(_ verb: String, _ arguments: Arguments) throws {
       reminder.addRecurrenceRule(try repeatRule(rule))
     }
     try eventStore.save(reminder, commit: true)
-    emit(reminderRecord(reminder))
+    return reminderRecord(reminder)
 
   case "update":
     let reminder = try findReminder(try arguments.subject("reminder id"))
     try applyReminderFields(reminder, arguments)
     try eventStore.save(reminder, commit: true)
-    emit(reminderRecord(reminder))
+    return reminderRecord(reminder)
 
   case "complete":
     let reminder = try findReminder(try arguments.subject("reminder id"))
@@ -750,16 +749,17 @@ func runReminders(_ verb: String, _ arguments: Arguments) throws {
     if complete && !reminder.isCompleted {
       record["note"] = "This occurrence is done. The reminder repeats, so it now shows its next due date."
     }
-    emit(record)
+    return record
 
   case "delete":
     let id = try arguments.subject("reminder id")
     let reminder = try findReminder(id)
     let title = reminder.title ?? ""
     try eventStore.remove(reminder, commit: true)
-    emit(["deleted": id, "title": title])
+    return ["deleted": id, "title": title]
 
-  default: break
+  default:
+    throw Failure(code: "usage", message: "Unknown reminders verb \(verb).")
   }
 }
 
@@ -803,7 +803,7 @@ func contactRecord(_ contact: CNContact, full: Bool) -> [String: Any] {
   return record
 }
 
-func runContacts(_ verb: String, _ arguments: Arguments) throws {
+func runContacts(_ verb: String, _ arguments: Arguments) throws -> Any {
   try ensureAccess(.contacts)
   let summaryKeys: [CNKeyDescriptor] = [
     CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
@@ -824,10 +824,10 @@ func runContacts(_ verb: String, _ arguments: Arguments) throws {
       predicate = CNContact.predicateForContacts(matchingName: query)
     }
     let found = try contactStore.unifiedContacts(matching: predicate, keysToFetch: summaryKeys)
-    emit([
+    return [
       "contacts": found.prefix(limit).map { contactRecord($0, full: false) },
       "more": found.count > limit
-    ])
+    ]
 
   case "get":
     let id = try arguments.subject("contact id")
@@ -837,16 +837,16 @@ func runContacts(_ verb: String, _ arguments: Arguments) throws {
         CNContactBirthdayKey, CNContactPostalAddressesKey, CNContactUrlAddressesKey
       ].map { $0 as CNKeyDescriptor }
     do {
-      emit(
-        contactRecord(
-          try contactStore.unifiedContact(withIdentifier: id, keysToFetch: keys), full: true))
+      return contactRecord(
+        try contactStore.unifiedContact(withIdentifier: id, keysToFetch: keys), full: true)
     } catch let error as CNError where error.code == .recordDoesNotExist {
       throw Failure(
         code: "not_found",
         message: "No contact has this id. Search again with `arden-apple contacts search`.")
     }
 
-  default: break
+  default:
+    throw Failure(code: "usage", message: "Unknown contacts verb \(verb).")
   }
 }
 
@@ -901,8 +901,472 @@ let COMMANDS: [String: [String: [String]]] = [
   "contacts": ["search": ["limit"], "get": []]
 ]
 
+func dispatchCommand(_ app: String, _ verb: String, _ arguments: Arguments) throws -> Any {
+  switch app {
+  case "calendar": return try runCalendar(verb, arguments)
+  case "reminders": return try runReminders(verb, arguments)
+  default: return try runContacts(verb, arguments)
+  }
+}
+
+// MARK: MCP stdio server
+
+let MCP_WHEN =
+  "a day (2026-11-18), a time in this Mac's time zone (2026-11-18T09:30) or a time with an offset (2026-11-18T09:30:00+01:00)"
+
+func mcpToolDef(
+  _ name: String,
+  _ title: String,
+  _ description: String,
+  properties: [String: Any] = [:],
+  required: [String] = [],
+  readOnly: Bool,
+  destructive: Bool = false,
+  idempotent: Bool = true
+) -> [String: Any] {
+  var schema: [String: Any] = [
+    "type": "object",
+    "properties": properties,
+    "additionalProperties": false
+  ]
+  if !required.isEmpty { schema["required"] = required }
+  return [
+    "name": name,
+    "title": title,
+    "description": description,
+    "inputSchema": schema,
+    "annotations": [
+      "title": title,
+      "readOnlyHint": readOnly,
+      "destructiveHint": destructive,
+      "idempotentHint": idempotent,
+      "openWorldHint": false
+    ]
+  ]
+}
+
+func mcpToolsList() -> [[String: Any]] {
+  let str: (String) -> [String: Any] = { ["type": "string", "description": $0] }
+  let intRange: (String, Int, Int) -> [String: Any] = {
+    ["type": "integer", "minimum": $1, "maximum": $2, "description": $0]
+  }
+  let boolField: (String) -> [String: Any] = { ["type": "boolean", "description": $0] }
+  let strArr: (String) -> [String: Any] = {
+    ["type": "array", "items": ["type": "string"], "description": $0]
+  }
+  let repeatProp: (String) -> [String: Any] = {
+    [
+      "type": "string",
+      "enum": ["daily", "weekly", "monthly", "yearly"],
+      "description": "Makes the \($0) repeat: daily, weekly, monthly or yearly."
+    ]
+  }
+  let scopeProp: [String: Any] = [
+    "type": "string",
+    "enum": ["this", "future"],
+    "description":
+      "For a repeating event: \"this\" (default) changes only this occurrence; \"future\" changes it and every later one."
+  ]
+  let priorityProp: [String: Any] = [
+    "type": "string",
+    "enum": ["none", "low", "medium", "high"],
+    "description": "Priority: none, low, medium or high."
+  ]
+  return [
+    mcpToolDef(
+      "mac_calendar_list_calendars", "List Mac Calendars",
+      "List the calendars in this Mac's Calendar app across every macOS account (iCloud, Exchange, Google and others).",
+      readOnly: true),
+    mcpToolDef(
+      "mac_calendar_search", "Search Mac Calendar",
+      "Search or list events in this Mac's Calendar app, soonest first. Covers the next 7 days unless from and to say otherwise.",
+      properties: [
+        "query": str("Text to find in an event's title, place or notes."),
+        "from": str("Start of the window (\(MCP_WHEN)). Defaults to now."),
+        "to": str("End of the window (\(MCP_WHEN)). Defaults to 7 days after from."),
+        "calendar_ids": strArr("Only these calendars: ids from mac_calendar_list_calendars."),
+        "limit": intRange("Most results to return (1-500). Defaults to 50.", 1, 500)
+      ],
+      readOnly: true),
+    mcpToolDef(
+      "mac_calendar_read_event", "Read Mac Calendar Event",
+      "Open one event in this Mac's Calendar app by its event_ref: time, calendar, place, notes, link, alerts, organizer and guests.",
+      properties: ["event_ref": str("The event_ref from mac_calendar_search.")],
+      required: ["event_ref"], readOnly: true),
+    mcpToolDef(
+      "mac_calendar_create_event", "Create Mac Calendar Event",
+      "Create an event in this Mac's Calendar app, in the default calendar unless calendar_id names another.",
+      properties: [
+        "title": str("The event's title."),
+        "start": str("When the event starts (\(MCP_WHEN))."),
+        "end": str("When the event ends (\(MCP_WHEN))."),
+        "all_day": boolField("true for an all-day event."),
+        "calendar_id": str("Target calendar id from mac_calendar_list_calendars."),
+        "location": str("Where the event is."),
+        "notes": str("Notes for the event."),
+        "url": str("A full link, such as https://example.com."),
+        "repeat": repeatProp("event"),
+        "alert_minutes": intRange("Alert minutes before start (0-40320).", 0, 40_320)
+      ],
+      required: ["title", "start"], readOnly: false, destructive: false, idempotent: false),
+    mcpToolDef(
+      "mac_calendar_edit_event", "Edit Mac Calendar Event",
+      "Change an event in this Mac's Calendar app. Omitted fields stay as they are; empty location, notes or url clears them.",
+      properties: [
+        "event_ref": str("The event_ref from mac_calendar_search."),
+        "title": str("The event's title."),
+        "start": str("New start (\(MCP_WHEN))."),
+        "end": str("New end (\(MCP_WHEN))."),
+        "calendar_id": str("Move the event to this calendar id."),
+        "location": str("New place. Empty removes it."),
+        "notes": str("New notes. Empty removes them."),
+        "url": str("New link. Empty removes it."),
+        "scope": scopeProp
+      ],
+      required: ["event_ref"], readOnly: false, destructive: false, idempotent: true),
+    mcpToolDef(
+      "mac_calendar_delete_event", "Delete Mac Calendar Event",
+      "Delete an event from this Mac's Calendar app. Cannot be undone.",
+      properties: [
+        "event_ref": str("The event_ref from mac_calendar_search."),
+        "scope": scopeProp
+      ],
+      required: ["event_ref"], readOnly: false, destructive: true, idempotent: true),
+    mcpToolDef(
+      "mac_reminders_list_lists", "List Reminders Lists",
+      "List the lists in this Mac's Reminders app: id, title, account, writable status, and default.",
+      readOnly: true),
+    mcpToolDef(
+      "mac_reminders_search", "Search Reminders",
+      "Search or list reminders in this Mac's Reminders app: open ones soonest due first, or finished ones with completed=true.",
+      properties: [
+        "query": str("Text to find in a reminder's title or notes."),
+        "list_ids": strArr("Only these lists: ids from mac_reminders_list_lists."),
+        "completed": boolField("true lists finished reminders instead of open ones."),
+        "due_before": str("Only reminders due before this (\(MCP_WHEN))."),
+        "limit": intRange("Most results to return (1-500). Defaults to 50.", 1, 500)
+      ],
+      readOnly: true),
+    mcpToolDef(
+      "mac_reminders_create", "Add Reminder",
+      "Add a reminder to this Mac's Reminders app, in the default list unless list_id names another.",
+      properties: [
+        "title": str("The reminder's title."),
+        "due": str("When it is due (\(MCP_WHEN))."),
+        "list_id": str("Target list id from mac_reminders_list_lists."),
+        "notes": str("Notes for the reminder."),
+        "priority": priorityProp,
+        "url": str("A full link, such as https://example.com."),
+        "repeat": repeatProp("reminder (needs due)")
+      ],
+      required: ["title"], readOnly: false, destructive: false, idempotent: false),
+    mcpToolDef(
+      "mac_reminders_edit", "Edit Reminder",
+      "Change a reminder in this Mac's Reminders app. Omitted fields stay as they are; empty due, notes or url clears them.",
+      properties: [
+        "reminder_ref": str("The reminder_ref from mac_reminders_search."),
+        "title": str("The reminder's title."),
+        "due": str("New due date or time (\(MCP_WHEN)). Empty removes it."),
+        "list_id": str("Move the reminder to this list id."),
+        "notes": str("New notes. Empty removes them."),
+        "priority": priorityProp,
+        "url": str("New link. Empty removes it.")
+      ],
+      required: ["reminder_ref"], readOnly: false, destructive: false, idempotent: true),
+    mcpToolDef(
+      "mac_reminders_complete", "Complete Reminder",
+      "Mark a reminder done in this Mac's Reminders app, or with reopen=true mark it not done again.",
+      properties: [
+        "reminder_ref": str("The reminder_ref from mac_reminders_search."),
+        "reopen": boolField("true marks a finished reminder as not done again.")
+      ],
+      required: ["reminder_ref"], readOnly: false, destructive: false, idempotent: false),
+    mcpToolDef(
+      "mac_reminders_delete", "Delete Reminder",
+      "Delete a reminder from this Mac's Reminders app. Cannot be undone.",
+      properties: ["reminder_ref": str("The reminder_ref from mac_reminders_search.")],
+      required: ["reminder_ref"], readOnly: false, destructive: true, idempotent: true),
+    mcpToolDef(
+      "mac_contacts_search", "Search Contacts",
+      "Look up people in this Mac's Contacts app by name, email address or phone number. Read-only.",
+      properties: [
+        "query": str("A name, email address or phone number."),
+        "limit": intRange("Most results to return (1-100). Defaults to 20.", 1, 100)
+      ],
+      required: ["query"], readOnly: true),
+    mcpToolDef(
+      "mac_contacts_read", "Read Contact",
+      "Open one contact in this Mac's Contacts app by its contact_ref.",
+      properties: ["contact_ref": str("The contact_ref from mac_contacts_search.")],
+      required: ["contact_ref"], readOnly: true)
+  ]
+}
+
+func mcpToolErrorWords(_ message: String) -> String {
+  var text = message
+  let commands: [(String, String)] = [
+    ("`arden-apple calendar list`", "mac_calendar_list_calendars"),
+    ("`arden-apple calendar events`", "mac_calendar_search"),
+    ("`arden-apple reminders lists`", "mac_reminders_list_lists"),
+    ("`arden-apple reminders list`", "mac_reminders_search"),
+    ("`arden-apple contacts search`", "mac_contacts_search")
+  ]
+  for (from, to) in commands { text = text.replacingOccurrences(of: from, with: to) }
+  let flags: [(String, String)] = [
+    ("--calendar", "calendar_id"), ("--list", "list_id"), ("--all-day", "all_day"),
+    ("--due-before", "due_before"), ("--alert", "alert_minutes"), ("--span", "scope"),
+    ("--undo", "reopen"), ("--", "")
+  ]
+  for (from, to) in flags { text = text.replacingOccurrences(of: from, with: to) }
+  return text
+}
+
+func mcpOpt(_ args: [String: Any], _ key: String, flag: String, into tokens: inout [String]) {
+  guard let raw = args[key] else { return }
+  if let text = raw as? String {
+    tokens.append(contentsOf: ["--\(flag)", text])
+  } else if let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+    tokens.append(contentsOf: ["--\(flag)", number.stringValue])
+  }
+}
+
+func mcpFlag(_ args: [String: Any], _ key: String, flag: String, into tokens: inout [String]) {
+  if let bool = args[key] as? Bool, bool { tokens.append("--\(flag)") }
+}
+
+func mcpArray(_ args: [String: Any], _ key: String, flag: String, into tokens: inout [String]) {
+  if let list = args[key] as? [String] {
+    for item in list { tokens.append(contentsOf: ["--\(flag)", item]) }
+  }
+}
+
+func mcpSubject(_ args: [String: Any], _ key: String, what: String) throws -> String {
+  guard let value = args[key] as? String, !value.isEmpty else {
+    throw Failure(code: "usage", message: "\(key) is required.")
+  }
+  guard !value.hasPrefix("-") else {
+    throw Failure(code: "usage", message: "\(what) cannot start with a dash.")
+  }
+  return value
+}
+
+func runMcpToolCall(_ name: String, _ args: [String: Any]) throws -> (Any, String?) {
+  var tokens: [String] = []
+  var wrapKey: String? = nil
+  switch name {
+  case "mac_calendar_list_calendars":
+    tokens = ["calendar", "list"]
+    wrapKey = "calendars"
+  case "mac_calendar_search":
+    tokens = ["calendar", "events"]
+    mcpOpt(args, "from", flag: "from", into: &tokens)
+    mcpOpt(args, "to", flag: "to", into: &tokens)
+    mcpArray(args, "calendar_ids", flag: "calendar", into: &tokens)
+    mcpOpt(args, "query", flag: "query", into: &tokens)
+    mcpOpt(args, "limit", flag: "limit", into: &tokens)
+  case "mac_calendar_read_event":
+    tokens = ["calendar", "get", try mcpSubject(args, "event_ref", what: "event_ref")]
+  case "mac_calendar_create_event":
+    if let allDay = args["all_day"] as? Bool, allDay {
+      let start = args["start"] as? String ?? ""
+      let end = args["end"] as? String
+      let isDay: (String) -> Bool = {
+        $0.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
+      }
+      if !isDay(start) || (end != nil && !isDay(end!)) {
+        throw Failure(
+          code: "usage", message: "With all_day, give start and end as days, such as 2026-11-18.")
+      }
+    }
+    tokens = ["calendar", "create"]
+    mcpOpt(args, "title", flag: "title", into: &tokens)
+    mcpOpt(args, "start", flag: "start", into: &tokens)
+    mcpOpt(args, "end", flag: "end", into: &tokens)
+    mcpFlag(args, "all_day", flag: "all-day", into: &tokens)
+    mcpOpt(args, "calendar_id", flag: "calendar", into: &tokens)
+    mcpOpt(args, "location", flag: "location", into: &tokens)
+    mcpOpt(args, "notes", flag: "notes", into: &tokens)
+    mcpOpt(args, "url", flag: "url", into: &tokens)
+    mcpOpt(args, "repeat", flag: "repeat", into: &tokens)
+    mcpOpt(args, "alert_minutes", flag: "alert", into: &tokens)
+  case "mac_calendar_edit_event":
+    let changeKeys = ["title", "start", "end", "calendar_id", "location", "notes", "url"]
+    guard changeKeys.contains(where: { args[$0] != nil }) else {
+      throw Failure(code: "usage", message: "Provide at least one event change.")
+    }
+    tokens = ["calendar", "update", try mcpSubject(args, "event_ref", what: "event_ref")]
+    mcpOpt(args, "title", flag: "title", into: &tokens)
+    mcpOpt(args, "start", flag: "start", into: &tokens)
+    mcpOpt(args, "end", flag: "end", into: &tokens)
+    mcpOpt(args, "calendar_id", flag: "calendar", into: &tokens)
+    mcpOpt(args, "location", flag: "location", into: &tokens)
+    mcpOpt(args, "notes", flag: "notes", into: &tokens)
+    mcpOpt(args, "url", flag: "url", into: &tokens)
+    mcpOpt(args, "scope", flag: "span", into: &tokens)
+  case "mac_calendar_delete_event":
+    tokens = ["calendar", "delete", try mcpSubject(args, "event_ref", what: "event_ref")]
+    mcpOpt(args, "scope", flag: "span", into: &tokens)
+  case "mac_reminders_list_lists":
+    tokens = ["reminders", "lists"]
+    wrapKey = "lists"
+  case "mac_reminders_search":
+    tokens = ["reminders", "list"]
+    mcpArray(args, "list_ids", flag: "list", into: &tokens)
+    mcpFlag(args, "completed", flag: "completed", into: &tokens)
+    mcpOpt(args, "due_before", flag: "due-before", into: &tokens)
+    mcpOpt(args, "query", flag: "query", into: &tokens)
+    mcpOpt(args, "limit", flag: "limit", into: &tokens)
+  case "mac_reminders_create":
+    if args["repeat"] != nil && args["due"] == nil {
+      throw Failure(code: "usage", message: "A repeating reminder needs due.")
+    }
+    tokens = ["reminders", "create"]
+    mcpOpt(args, "title", flag: "title", into: &tokens)
+    mcpOpt(args, "due", flag: "due", into: &tokens)
+    mcpOpt(args, "list_id", flag: "list", into: &tokens)
+    mcpOpt(args, "notes", flag: "notes", into: &tokens)
+    mcpOpt(args, "priority", flag: "priority", into: &tokens)
+    mcpOpt(args, "url", flag: "url", into: &tokens)
+    mcpOpt(args, "repeat", flag: "repeat", into: &tokens)
+  case "mac_reminders_edit":
+    let changeKeys = ["title", "due", "list_id", "notes", "priority", "url"]
+    guard changeKeys.contains(where: { args[$0] != nil }) else {
+      throw Failure(code: "usage", message: "Provide at least one reminder change.")
+    }
+    tokens = ["reminders", "update", try mcpSubject(args, "reminder_ref", what: "reminder_ref")]
+    mcpOpt(args, "title", flag: "title", into: &tokens)
+    mcpOpt(args, "due", flag: "due", into: &tokens)
+    mcpOpt(args, "list_id", flag: "list", into: &tokens)
+    mcpOpt(args, "notes", flag: "notes", into: &tokens)
+    mcpOpt(args, "priority", flag: "priority", into: &tokens)
+    mcpOpt(args, "url", flag: "url", into: &tokens)
+  case "mac_reminders_complete":
+    tokens = ["reminders", "complete", try mcpSubject(args, "reminder_ref", what: "reminder_ref")]
+    mcpFlag(args, "reopen", flag: "undo", into: &tokens)
+  case "mac_reminders_delete":
+    tokens = ["reminders", "delete", try mcpSubject(args, "reminder_ref", what: "reminder_ref")]
+  case "mac_contacts_search":
+    tokens = ["contacts", "search", try mcpSubject(args, "query", what: "query")]
+    mcpOpt(args, "limit", flag: "limit", into: &tokens)
+  case "mac_contacts_read":
+    tokens = ["contacts", "get", try mcpSubject(args, "contact_ref", what: "contact_ref")]
+  default:
+    throw Failure(code: "usage", message: "Unknown tool: \(name)")
+  }
+  let arguments = try Arguments(tokens)
+  let app = arguments.positional[0]
+  let verb = arguments.positional[1]
+  guard let options = COMMANDS[app]?[verb] else {
+    throw Failure(code: "usage", message: "Unsupported command \(app) \(verb).")
+  }
+  try arguments.allow(options)
+  try checkValues(app, verb, arguments)
+  return (try dispatchCommand(app, verb, arguments), wrapKey)
+}
+
+func emitJsonRpc(_ payload: [String: Any]) {
+  emit(payload)
+}
+
+func runMcpServer() {
+  while let line = readLine(strippingNewline: true) {
+    let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { continue }
+    guard let data = trimmed.data(using: .utf8),
+      let request = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    else {
+      emitJsonRpc([
+        "jsonrpc": "2.0", "id": NSNull(),
+        "error": ["code": -32700, "message": "Parse error"]
+      ])
+      continue
+    }
+    let id = request["id"]
+    guard let method = request["method"] as? String else {
+      if let id = id {
+        emitJsonRpc([
+          "jsonrpc": "2.0", "id": id,
+          "error": ["code": -32600, "message": "Invalid Request"]
+        ])
+      }
+      continue
+    }
+    // Notifications carry no id and expect no reply.
+    if id == nil { continue }
+    let params = request["params"] as? [String: Any] ?? [:]
+    switch method {
+    case "initialize":
+      let version = (params["protocolVersion"] as? String) ?? "2025-03-26"
+      emitJsonRpc([
+        "jsonrpc": "2.0",
+        "id": id!,
+        "result": [
+          "protocolVersion": version,
+          "capabilities": ["tools": [String: Any]()],
+          "serverInfo": ["name": "arden-apple", "version": VERSION]
+        ]
+      ])
+    case "ping":
+      emitJsonRpc(["jsonrpc": "2.0", "id": id!, "result": [String: Any]()])
+    case "tools/list":
+      emitJsonRpc(["jsonrpc": "2.0", "id": id!, "result": ["tools": mcpToolsList()]])
+    case "tools/call":
+      guard let toolName = params["name"] as? String else {
+        emitJsonRpc([
+          "jsonrpc": "2.0", "id": id!,
+          "error": ["code": -32602, "message": "Missing tool name"]
+        ])
+        continue
+      }
+      let toolArgs = params["arguments"] as? [String: Any] ?? [:]
+      do {
+        let (raw, wrapKey) = try runMcpToolCall(toolName, toolArgs)
+        let structured: [String: Any]
+        if let key = wrapKey {
+          structured = [key: raw]
+        } else if let obj = raw as? [String: Any] {
+          structured = obj
+        } else {
+          structured = ["result": raw]
+        }
+        let encoded = try JSONSerialization.data(
+          withJSONObject: structured, options: [.sortedKeys, .withoutEscapingSlashes])
+        let text = String(data: encoded, encoding: .utf8) ?? "{}"
+        emitJsonRpc([
+          "jsonrpc": "2.0",
+          "id": id!,
+          "result": [
+            "content": [["type": "text", "text": text]],
+            "structuredContent": structured
+          ]
+        ])
+      } catch {
+        let failure =
+          error as? Failure ?? Failure(code: "failed", message: error.localizedDescription)
+        emitJsonRpc([
+          "jsonrpc": "2.0",
+          "id": id!,
+          "result": [
+            "isError": true,
+            "content": [["type": "text", "text": mcpToolErrorWords(failure.message)]]
+          ]
+        ])
+      }
+    default:
+      emitJsonRpc([
+        "jsonrpc": "2.0", "id": id!,
+        "error": ["code": -32601, "message": "Method not found: \(method)"]
+      ])
+    }
+  }
+}
+
 func run() throws {
   let tokens = Array(CommandLine.arguments.dropFirst())
+  if tokens.first == "mcp" {
+    runMcpServer()
+    return
+  }
   if tokens.isEmpty || ["help", "--help", "-h"].contains(tokens[0]) {
     print(USAGE)
     return
@@ -939,11 +1403,7 @@ func run() throws {
       code: "usage",
       message: "Unexpected word \"\(arguments.positional.last!)\". Put a value with spaces in quotes.")
   }
-  switch app {
-  case "calendar": try runCalendar(verb, arguments)
-  case "reminders": try runReminders(verb, arguments)
-  default: try runContacts(verb, arguments)
-  }
+  emit(try dispatchCommand(app, verb, arguments))
 }
 
 do {
