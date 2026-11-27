@@ -1,10 +1,9 @@
 import { memo } from "react";
 import { InlineError } from "@/components/ui/InlineError";
 import { Message } from "@/features/chat/components/Message";
-import { ConversationCardView } from "@/features/chat/components/ConversationCard";
-import type { ConversationCard } from "@/features/chat/components/conversationCards";
+import { ConversationCardView } from "@/features/chat/components/CapabilityCard";
 import { TurnQuestions } from "@/features/chat/components/ChatQuestions";
-import { type TurnPhase } from "@/features/chat/lib/turnPhases";
+import { type ConversationCard, type TurnPhase } from "@/features/chat/lib/turnPhases";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 export interface WorkPagingProps {
   readonly owner: boolean;

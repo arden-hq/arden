@@ -1,29 +1,17 @@
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { useCallback, useRef, useState } from "react";
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { useOnMount } from "@/lib/react/useOnMount";
 import { SAVED_HOLD_MS, useMutationState } from "@/hooks/useMutationState";
 import { useTimeoutFlag } from "@/hooks/useTimeoutFlag";
-import { useLatest } from "@/lib/react/useLatest";
 import { userErrorText } from "@/lib/format/userErrorText";
-
-const AUTOSAVE_DEBOUNCE_MS = 500;
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useLatest } from "@/lib/react/useLatest";
+import { useOnMount } from "@/lib/react/useOnMount";
 
 type AutosaveIssues<T> = Partial<Record<keyof T, string>>;
-
-interface AutosaveOptions<T extends object> {
-  load: () => Promise<T>;
-  save: (patch: Partial<T>, stored: T) => Promise<T>;
-  validate?: (draft: T) => AutosaveIssues<T>;
-  debounceMs?: number;
-}
-
 type AutosaveStatus =
   | { kind: "loading" }
   | { kind: "unavailable"; error: string }
   | { kind: "ready" };
-
-const LOADING: AutosaveStatus = { kind: "loading" };
 
 export interface Autosave<T extends object> {
   status: AutosaveStatus;
@@ -38,21 +26,23 @@ export interface Autosave<T extends object> {
   reload: () => void;
 }
 
-const keysOf = <T extends object>(value: Partial<T>): Array<keyof T> =>
-  Object.keys(value) as Array<keyof T>;
+const LOADING: AutosaveStatus = { kind: "loading" };
+const keysOf = <T extends object>(v: Partial<T>): Array<keyof T> =>
+  Object.keys(v) as Array<keyof T>;
 
 export function useAutosave<T extends object>({
   load,
   save,
   validate,
-  debounceMs = AUTOSAVE_DEBOUNCE_MS
-}: AutosaveOptions<T>): Autosave<T> {
+  debounceMs = 500
+}: {
+  load: () => Promise<T>;
+  save: (patch: Partial<T>, stored: T) => Promise<T>;
+  validate?: (draft: T) => AutosaveIssues<T>;
+  debounceMs?: number;
+}): Autosave<T> {
   const [loadRequest, setLoadRequest] = useState(0);
-  const [settled, setSettled] = useState<{
-    readonly request: number;
-    readonly status: AutosaveStatus;
-  } | null>(null);
-  const status = settled?.request === loadRequest ? settled.status : LOADING;
+  const [settled, setSettled] = useState<{ request: number; status: AutosaveStatus } | null>(null);
   const [draft, setDraft] = useState<T | null>(null);
   const [stored, setStored] = useState<T | null>(null);
   const { busy, error: saveError, run: runSave, reset: resetSaveError } = useMutationState();
@@ -68,53 +58,42 @@ export function useAutosave<T extends object>({
   const disposedRef = useRef(false);
   const latest = useLatest({ save, validate });
 
-  const pendingPatch = useCallback((): Partial<T> => {
-    const current = draftRef.current;
-    const truth = storedRef.current;
-    if (current === null || truth === null) return {};
-    const held: AutosaveIssues<T> = latest.current.validate?.(current) ?? {};
-    const patch: Partial<T> = {};
-    for (const key of editedRef.current) {
-      if (held[key] !== undefined) continue;
-      if (Object.is(current[key], truth[key])) {
-        editedRef.current.delete(key);
-        continue;
-      }
-      patch[key] = current[key];
-    }
-    return patch;
-  }, [latest]);
-
   const flush = useCallback(() => {
     const send = (): void => {
       timerRef.current?.();
       timerRef.current = undefined;
-      if (busyRef.current || storedRef.current === null) return;
-      const patch = pendingPatch();
+      const cur = draftRef.current;
+      const truth = storedRef.current;
+      if (busyRef.current || cur === null || truth === null) return;
+      const held: AutosaveIssues<T> = latest.current.validate?.(cur) ?? {};
+      const patch: Partial<T> = {};
+      for (const k of editedRef.current) {
+        if (held[k] !== undefined) continue;
+        if (Object.is(cur[k], truth[k])) editedRef.current.delete(k);
+        else patch[k] = cur[k];
+      }
       const sent = keysOf(patch);
-      for (const key of sent) editedRef.current.delete(key);
+      for (const k of sent) editedRef.current.delete(k);
       if (!disposedRef.current) setHasEdits(editedRef.current.size > 0);
       if (sent.length === 0) return;
       busyRef.current = true;
-      const truth = storedRef.current;
       void runSave(async () => {
         let next: T;
         try {
           next = await latest.current.save(patch, truth);
         } catch (cause) {
           busyRef.current = false;
-          for (const key of sent) editedRef.current.add(key);
+          for (const k of sent) editedRef.current.add(k);
           if (!disposedRef.current) setHasEdits(true);
           throw cause;
         }
         storedRef.current = next;
         if (!disposedRef.current) setStored(next);
-        const current = draftRef.current;
-        if (current !== null) {
-          const merged = { ...current };
-          for (const key of sent) {
-            if (!editedRef.current.has(key) && Object.is(current[key], patch[key]))
-              merged[key] = next[key];
+        const now = draftRef.current;
+        if (now !== null) {
+          const merged = { ...now };
+          for (const k of sent) {
+            if (!editedRef.current.has(k) && Object.is(now[k], patch[k])) merged[k] = next[k];
           }
           draftRef.current = merged;
           if (!disposedRef.current) setDraft(merged);
@@ -128,15 +107,15 @@ export function useAutosave<T extends object>({
       });
     };
     send();
-  }, [debounceMs, fireConfirmed, latest, runSave, pendingPatch]);
+  }, [debounceMs, fireConfirmed, latest, runSave]);
 
   const edit = useCallback(
     (patch: Partial<T>) => {
-      const current = draftRef.current;
-      if (current === null) return;
-      const merged = { ...current, ...patch };
+      const cur = draftRef.current;
+      if (cur === null) return;
+      const merged = { ...cur, ...patch };
       draftRef.current = merged;
-      for (const key of keysOf(patch)) editedRef.current.add(key);
+      for (const k of keysOf(patch)) editedRef.current.add(k);
       setHasEdits(editedRef.current.size > 0);
       setDraft(merged);
       setIssues(latest.current.validate?.(merged) ?? {});
@@ -150,7 +129,6 @@ export function useAutosave<T extends object>({
     resetSaveError();
     flush();
   }, [flush, resetSaveError]);
-
   const reload = useCallback(() => setLoadRequest((n) => n + 1), []);
 
   useAsyncWork(
@@ -169,8 +147,8 @@ export function useAutosave<T extends object>({
           setSettled({ request, status: { kind: "ready" } });
         },
         (cause: unknown) => {
-          if (signal.aborted) return;
-          setSettled({ request, status: { kind: "unavailable", error: userErrorText(cause) } });
+          if (!signal.aborted)
+            setSettled({ request, status: { kind: "unavailable", error: userErrorText(cause) } });
         }
       );
     },
@@ -187,7 +165,7 @@ export function useAutosave<T extends object>({
   });
 
   return {
-    status,
+    status: settled?.request === loadRequest ? settled.status : LOADING,
     draft,
     stored,
     busy,

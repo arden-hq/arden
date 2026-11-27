@@ -684,3 +684,31 @@
 .board-shell-content[data-service-banner="true"] .board-chat__lane {
   --chat-banner-room: calc(108px - var(--chat-head-clear));
 }
+
+[data-ask-dock] > .board-composer {
+  z-index: 2;
+  --composer-lift: 0 0 transparent;
+  background: transparent;
+}
+
+.board-chat
+  :is(
+    .md.typeset :is(h5, h6),
+    .chat-relation,
+    .chat-agent-terminal__prompt,
+    .chat-agent-terminal__output
+  ) {
+  font-size: var(--text-body);
+}
+.board-chat .chat-relation {
+  gap: var(--space-2);
+}
+.board-chat .chat-relation > svg {
+  width: var(--trail-glyph);
+  height: var(--trail-glyph);
+  flex-shrink: 0;
+}
+.board-chat .board-trace-row,
+.board-chat .board-trace-row:hover {
+  background: transparent;
+}

@@ -2,7 +2,7 @@ import { after, oncePerFrame, type Cancel } from "@/lib/dom/schedule";
 import type { RefObject } from "react";
 import { UI_ROLE } from "@/stores/message-types";
 import { replyToMessage } from "@/features/chat/lib/messageActions";
-import { slotIn, type HostedRow } from "@/features/chat/lib/messageRow";
+import { slotIn, type HostedRow } from "@/features/chat/lib/messageShared";
 import { isMomentumTail, MOMENTUM_SAMPLE_SIZE } from "@/features/chat/lib/trackpadMomentum";
 import { hapticTickBridge, optionalWindowBridge } from "@/lib/desktop/bridge";
 import { useSubscription } from "@/lib/react/useSubscription";

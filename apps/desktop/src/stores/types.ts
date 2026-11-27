@@ -1,3 +1,4 @@
+import type { StoreApi } from "zustand";
 import type { ChatReplyContext } from "@arden-hq/protocol/chat";
 import type { Skill } from "@arden-hq/protocol/skills";
 import type { HistoryPage } from "@/api/chat";
@@ -14,8 +15,6 @@ import type {
   FreshRead
 } from "@/stores/decision-receipts";
 import type { MessageSourceFocus } from "@/domain/chat/messageSourceFocus";
-import type { AutomationStreamDomainState } from "@/stores/automation-domain";
-import type { InboxDomainState, InboxPhase } from "@/stores/inbox-domain";
 import type { TriageDomainState, TriageFiling } from "@/stores/triage-domain";
 import type { BackgroundAgentsDomainState } from "@/stores/background-agent-domain";
 import type { SessionViewState } from "@/stores/session-view";
@@ -28,6 +27,7 @@ import type {
   WorkspacePanel
 } from "@/stores/workspace";
 import type { ShellLayout } from "@/lib/shell/shellOwnership";
+import type { LOAD_PHASE } from "@/lib/data/loadView";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { LocalTranscript } from "@/stores/local-transcript";
 import type { AttachedFile, ComposerDraft, DraftSettlement } from "@/stores/composer-draft";
@@ -55,12 +55,69 @@ import {
   type UiMessageImage,
   type UiMessagePatch
 } from "@/stores/message-types";
-import { type SessionUsage, type UsageReading } from "@/stores/usage-types";
 import {
   type AgentChatPeekState,
   type ChildChatDraftState,
   type WorkPeekState
 } from "@/stores/peek-types";
+
+export type StoreSet = StoreApi<State & Actions>["setState"];
+
+export interface SessionContextBudget {
+  model: string;
+  hardLimit: number;
+  compactionTrigger: number;
+}
+
+export interface UsageReading {
+  readonly prompt: number;
+  readonly completion: number;
+  readonly total: number | null;
+  readonly cache_read: number | null;
+  readonly cache_write: number | null;
+  readonly cost: number | null;
+  readonly exclusive_cost: number | null;
+  readonly contextInputTokens: number | null;
+  readonly messageCount: number | null;
+  readonly scope: "run" | "tool" | null;
+}
+
+export interface UsageSnapshot {
+  readonly contextInputTokens: number;
+  readonly messageCount: number | null;
+  readonly contextBudget: SessionContextBudget | null;
+}
+
+export interface SessionUsage {
+  contextInputTokens: number;
+  contextCachedTokens: number | null;
+  observedPromptTokens: number;
+  observedCompletionTokens: number;
+  observedCacheReadTokens: number;
+  observedCacheWriteTokens: number;
+  totalTokens: number;
+  totalCost: number;
+  messageCount: number | null;
+  contextBudget: SessionContextBudget | null;
+}
+
+interface AutomationStreamDomainState {
+  phase: "idle" | "connecting" | "connected" | "reconnecting" | "stale" | "failed";
+  statuses: Record<string, string>;
+  error: string | null;
+  updatedAt: number | null;
+}
+
+type InboxPhase =
+  | typeof LOAD_PHASE.idle
+  | typeof LOAD_PHASE.loading
+  | typeof LOAD_PHASE.ready
+  | typeof LOAD_PHASE.error;
+
+interface InboxDomainState {
+  view: InboxView | null;
+  phase: InboxPhase;
+}
 
 export interface State {
   sessions: SessionListItem[];

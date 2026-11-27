@@ -1,17 +1,36 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { PromptHistoryPicker } from "@/features/chat/components/PromptHistoryPicker";
-import {
-  RECENT_PROMPTS,
-  loadPromptHistory,
-  promptCompletion,
-  rememberPrompt
-} from "@/features/chat/lib/promptHistory";
+import { PromptHistoryPicker } from "@/features/chat/components/CommandPicker";
+import { readStored, writeStored } from "@/lib/data/storage";
 
-interface PromptHistory {
-  readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => boolean;
-  readonly remember: (sent: string) => void;
-  readonly picker: ReactNode;
-  readonly completion: string | undefined;
+const STORAGE_KEY = "arden.desktop.promptHistory.v1";
+const MENTION_OR_REFERENCE = /(^|\s)[/@]|[{[]/;
+
+const loadPromptHistory = (): string[] =>
+  readStored(STORAGE_KEY, (v) =>
+    Array.isArray(v) ? v.filter((item) => typeof item === "string") : undefined
+  ) ?? [];
+
+function rememberPrompt(history: ReadonlyArray<string>, sent: string): string[] {
+  const text = sent.trim();
+  if (text.length < 12 || text.length > 240 || text.includes("\n")) return [...history];
+  const key = text.toLowerCase();
+  const next = [text, ...history.filter((item) => item.toLowerCase() !== key)].slice(0, 50);
+  writeStored(STORAGE_KEY, next);
+  return next;
+}
+
+function promptCompletion(draft: string, history: ReadonlyArray<string>): string | undefined {
+  if (
+    draft.trim().length < 2 ||
+    /^\s/.test(draft) ||
+    draft.includes("\n") ||
+    MENTION_OR_REFERENCE.test(draft)
+  )
+    return undefined;
+  const typed = draft.toLowerCase();
+  return history
+    .find((item) => item.length > draft.length && item.toLowerCase().startsWith(typed))
+    ?.slice(draft.length);
 }
 
 export function usePromptHistory({
@@ -24,20 +43,23 @@ export function usePromptHistory({
   caret: number;
   blocked: boolean;
   setDraft: (text: string) => void;
-}): PromptHistory {
+}): {
+  readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => boolean;
+  readonly remember: (sent: string) => void;
+  readonly picker: ReactNode;
+  readonly completion: string | undefined;
+} {
   const [history, setHistory] = useState(loadPromptHistory);
   const [recentOpen, setRecentOpen] = useState(false);
   const [index, setIndex] = useState(0);
-  const recent = history.slice(0, RECENT_PROMPTS);
+  const recent = history.slice(0, 5);
   const listed = recentOpen && !blocked && draft.length === 0 && recent.length > 0;
   const rest =
     blocked || listed || caret !== draft.length ? undefined : promptCompletion(draft, history);
-
   const fill = (text: string) => {
     setRecentOpen(false);
     setDraft(text);
   };
-
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): boolean => {
     if (event.altKey || event.shiftKey) return false;
     if (event.metaKey || event.ctrlKey) {
@@ -50,14 +72,12 @@ export function usePromptHistory({
     if (listed) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        const step = event.key === "ArrowDown" ? 1 : -1;
-        setIndex((index + step + recent.length) % recent.length);
+        setIndex((index + (event.key === "ArrowDown" ? 1 : -1) + recent.length) % recent.length);
         return true;
       }
       if (event.key === "Enter" || event.key === "Tab") {
         event.preventDefault();
-        const picked = recent[index];
-        if (picked !== undefined) fill(picked);
+        if (recent[index] !== undefined) fill(recent[index]);
         return true;
       }
       if (event.key === "Escape") {
@@ -80,7 +100,6 @@ export function usePromptHistory({
     }
     return false;
   };
-
   return {
     onKeyDown,
     completion: rest,

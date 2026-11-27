@@ -1,9 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { APPLE_TEAM_ID, APP_BUNDLE_ID } = require("./app-identity-values.cjs");
-const { showMessageBox } = require("./message-box.cjs");
 
-const KEYCHAIN_ACCESS_GROUP = `${APPLE_TEAM_ID}.${APP_BUNDLE_ID}.webauthn`;
+const KEYCHAIN_ACCESS_GROUP = "95656N7448.com.arden.desktop.webauthn";
 const PROMPT_REASON = "sign in to $1";
 
 /**
@@ -39,7 +37,7 @@ function pageUrl(/** @type {import("electron").WebFrameMain | null} */ frame) {
  *   window: () => import("electron").BrowserWindow | null,
  * }} host
  */
-function createPasskeyChooser({ dialog, openExternal, window }) {
+function createPasskeyChooser({ dialog, openExternal, window: getWindow }) {
   let asking = false;
   /**
    * @param {import("electron").SelectWebauthnAccountDetails} details
@@ -61,13 +59,19 @@ function createPasskeyChooser({ dialog, openExternal, window }) {
         ...(url ? ["Open in default browser"] : []),
         "Cancel"
       ];
-      const { response } = await showMessageBox(dialog, window(), {
+      const owner = getWindow();
+      /** @type {import("electron").MessageBoxOptions} */
+      const opts = {
         type: "none",
         message: `Sign in to ${details.relyingPartyId}`,
         buttons,
         cancelId: buttons.length - 1,
         defaultId: 0
-      });
+      };
+      const { response } =
+        owner && !owner.isDestroyed()
+          ? await dialog.showMessageBox(owner, opts)
+          : await dialog.showMessageBox(opts);
       if (response < accounts.length) chosen = accounts[response]?.credentialId;
       else if (url && response === accounts.length) await openExternal(url).catch(() => undefined);
     } finally {

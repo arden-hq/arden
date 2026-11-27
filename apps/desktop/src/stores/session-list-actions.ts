@@ -1,10 +1,9 @@
 import { SESSION_RUN } from "@arden-hq/protocol/sessions";
 import { overlayPendingSteers } from "@/stores/history-window";
-import type { StoreSet } from "@/stores/store-set";
+import type { Actions, State, StoreSet } from "@/stores/types";
 import { selectSessionSpaceKey } from "@/stores/session-space";
 import { isActiveRunStatus } from "@arden-hq/protocol/runs";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
-import type { Actions, State } from "@/stores/types";
 import { commitRebuilt } from "@/stores/transcript-commit";
 import { blankSessionView, pickSessionScoped } from "@/stores/session-cache";
 import { reduceSessionSelected } from "@/stores/session-view";

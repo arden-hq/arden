@@ -1,17 +1,15 @@
-import { ICON } from "@/lib/theme/icons";
 import type { GoogleAccount, GoogleServiceId } from "@arden-hq/protocol/google";
 import type { JSX } from "react";
-
-import { cancelGoogleOAuth, startGoogleOAuth } from "@/api/google";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { ConnectionAction } from "@/features/settings/components/mcp/connectionStatus";
 import { SettingsDataRow, SettingsStatus } from "@/features/settings/components/SettingsPage";
-import { openAuthorization } from "@/lib/desktop/openAuthorization";
-import { useMutationState } from "@/hooks/useMutationState";
 import {
   accountsForGoogleService,
-  GOOGLE_SERVICE_META
-} from "@/features/settings/components/googleServices";
+  GOOGLE_SERVICE_META,
+  startAndOpenGoogleOAuth
+} from "@/features/settings/lib/googleSetup";
+import { useMutationState } from "@/hooks/useMutationState";
+import { ICON } from "@/lib/theme/icons";
 
 function needsSignIn(accounts: ReadonlyArray<GoogleAccount>, service: GoogleServiceId): boolean {
   return accounts.some((account) =>
@@ -38,64 +36,41 @@ export function GoogleServiceRow({
   const { busy, error, run } = useMutationState();
   const meta = GOOGLE_SERVICE_META[service];
   const bound = accountsForGoogleService(accounts, service);
+  let action: "Set up" | "Connect" | "Manage" = "Set up";
+  if (oauthConfigured) action = bound.length > 0 ? "Manage" : "Connect";
 
-  function connect(): void {
-    void run(async () => {
-      const result = await startGoogleOAuth(service);
-      try {
-        await openAuthorization(result.authorizationUrl);
-      } catch (cause) {
-        await cancelGoogleOAuth();
-        throw cause;
-      }
-      onManage();
-    });
-  }
+  let status: JSX.Element;
+  if (bound.length === 0) status = <SettingsStatus word="Not connected" />;
+  else if (needsSignIn(bound, service))
+    status = <SettingsStatus word="Needs sign-in" tone="warn" />;
+  else
+    status = (
+      <SettingsStatus word={`${bound.length} ${bound.length === 1 ? "account" : "accounts"}`} />
+    );
 
-  const action = googleAction({ oauthConfigured, connected: bound.length });
   return (
     <SettingsDataRow
       columns="connection"
       lead={<BrandMark slug={meta.brand} label={meta.label} size={ICON.XL} />}
       title={meta.label}
       sub={error ?? meta.subtitle}
-      cell={<GoogleServiceStatus accounts={bound} service={service} />}
+      cell={status}
       end={
         <ConnectionAction
           label={action}
           title={meta.label}
           disabled={busy}
-          onClick={action === GOOGLE_ACTION.connect ? connect : onManage}
+          onClick={
+            action === "Connect"
+              ? () =>
+                  void run(async () => {
+                    await startAndOpenGoogleOAuth(service);
+                    onManage();
+                  })
+              : onManage
+          }
         />
       }
     />
   );
-}
-
-function GoogleServiceStatus({
-  accounts,
-  service
-}: {
-  accounts: ReadonlyArray<GoogleAccount>;
-  service: GoogleServiceId;
-}): JSX.Element {
-  if (accounts.length === 0) return <SettingsStatus word="Not connected" />;
-  if (needsSignIn(accounts, service)) return <SettingsStatus word="Needs sign-in" tone="warn" />;
-  return (
-    <SettingsStatus word={`${accounts.length} ${accounts.length === 1 ? "account" : "accounts"}`} />
-  );
-}
-
-const GOOGLE_ACTION = { setUp: "Set up", connect: "Connect", manage: "Manage" } as const;
-type GoogleAction = (typeof GOOGLE_ACTION)[keyof typeof GOOGLE_ACTION];
-
-function googleAction({
-  oauthConfigured,
-  connected
-}: {
-  oauthConfigured: boolean;
-  connected: number;
-}): GoogleAction {
-  if (!oauthConfigured) return "Set up";
-  return connected > 0 ? "Manage" : "Connect";
 }

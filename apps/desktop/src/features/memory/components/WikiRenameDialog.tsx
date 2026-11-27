@@ -1,26 +1,19 @@
-import { useRef, useState } from "react";
 import { WikiPathSchema } from "@arden-hq/protocol/effect/wiki";
 import { countOf } from "@arden-hq/std/count";
 import { Result, Schema } from "effect";
+import { useRef, useState } from "react";
 import { Stack } from "@/components/layout/Layout";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Fact, FactList } from "@/components/ui/FactList";
 import { InlineError } from "@/components/ui/InlineError";
 import { Input } from "@/components/ui/Input";
+import type { useWikiRename } from "@/features/memory/hooks/useMemoryEditing";
 import { useMutationState } from "@/hooks/useMutationState";
-import { type WikiRenameAsk, type WikiRenameStep } from "@/features/memory/hooks/useWikiRename";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
 const RENAME_FORM_ID = "wiki-rename-form";
-
-const REVIEW_ACTION = {
-  current: { idle: "Rename", busy: "Renaming…" },
-  changed: { idle: "Preview again", busy: "Checking…" }
-} as const;
-
 const decodePath = Schema.decodeUnknownResult(WikiPathSchema);
-
 const PATH_PROBLEM: Readonly<Record<string, string>> = {
   "must be a normalized relative Markdown path":
     "The path must end in .md, like notes/plan.md, and can’t start with / or have an empty folder name.",
@@ -35,31 +28,18 @@ function pathProblem(path: string): string | null {
   return PATH_PROBLEM[reason] ?? `This path can’t be used: ${reason}.`;
 }
 
-function Arrow() {
-  return (
-    <span className="px-1 text-muted" aria-hidden>
-      →
-    </span>
-  );
-}
+const Arrow = () => (
+  <span className="px-1 text-muted" aria-hidden>
+    →
+  </span>
+);
 
 export function WikiRenameDialog({
-  step,
-  pending,
-  error,
-  onClose,
-  onEdit,
-  onPreview,
-  onConfirm
+  rename
 }: {
-  step: WikiRenameStep | null;
-  pending: boolean;
-  error: string | null;
-  onClose: () => void;
-  onEdit: () => void;
-  onPreview: (ask: WikiRenameAsk) => void;
-  onConfirm: (review: Extract<WikiRenameStep, { kind: "review" }>) => void;
+  rename: ReturnType<typeof useWikiRename>;
 }): React.JSX.Element | null {
+  const { step, pending, error, close, edit, preview, confirm } = rename;
   const [held, setHeld] = useState(step);
   const { error: validationError, fail: setValidationError } = useMutationState();
   if (step !== null && step !== held) {
@@ -83,11 +63,13 @@ export function WikiRenameDialog({
   if (shown === null) return null;
   const { ask } = shown;
   const review = shown.kind === "review" ? shown : null;
+  let reviewActionLabel = pending ? "Renaming…" : "Rename";
+  if (review?.changed) reviewActionLabel = pending ? "Checking…" : "Preview again";
 
   return (
     <Dialog
       open={step !== null}
-      onClose={onClose}
+      onClose={close}
       size="md"
       disableEscape={pending}
       ariaLabel={`Rename ${ask.oldPath}`}
@@ -95,21 +77,21 @@ export function WikiRenameDialog({
       footer={
         review ? (
           <>
-            <Button variant="quiet" disabled={pending} onClick={onEdit}>
+            <Button variant="quiet" disabled={pending} onClick={edit}>
               Back
             </Button>
             <Button
               ref={actionRef}
               variant="primary"
               disabled={pending}
-              onClick={() => (review.changed ? onPreview(ask) : onConfirm(review))}
+              onClick={() => void (review.changed ? preview(ask) : confirm(review))}
             >
-              {REVIEW_ACTION[review.changed ? "changed" : "current"][pending ? "busy" : "idle"]}
+              {reviewActionLabel}
             </Button>
           </>
         ) : (
           <>
-            <Button variant="quiet" disabled={pending} onClick={onClose}>
+            <Button variant="quiet" disabled={pending} onClick={close}>
               Cancel
             </Button>
             <Button variant="primary" type="submit" form={RENAME_FORM_ID} disabled={pending}>
@@ -163,7 +145,7 @@ export function WikiRenameDialog({
               return;
             }
             setValidationError(null);
-            onPreview({ ...ask, newPath, newTitle });
+            void preview({ ...ask, newPath, newTitle });
           }}
         >
           <Stack gap="lg">

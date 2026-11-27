@@ -3,8 +3,10 @@ import { UI_ROLE } from "@/stores/message-types";
 import { runFailureText } from "@arden-hq/protocol/chat";
 import { LIVE_WORK_TAIL_ITEMS } from "@/stores/transcript-projection-types";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
-import { projectToolCallArguments } from "@/domain/activity/toolCallMetadata";
-import { formatCallTarget } from "@/stores/tool-call-target";
+import {
+  mayCloseJsonContainer,
+  projectToolCallArguments
+} from "@/domain/activity/toolCallMetadata";
 import {
   ACTIVITY_ITEM_PRESENTATION,
   type ActivityItem,
@@ -26,6 +28,16 @@ import { toolDisplay } from "@/domain/tool-display";
 import { turnMeta } from "@/stores/turn-meta";
 import { activityRow, assistantRow, errorRow } from "@/stores/ui-message";
 import { TOOL_DISPLAY_TRAIL } from "@arden-hq/protocol/tools";
+
+export function formatCallTarget(name: string, argsJson: string, displayName?: string): string {
+  const label = displayName || name;
+  if (!mayCloseJsonContainer(argsJson)) return label;
+  const args = parseCallArgs(projectToolCallArguments(argsJson).args);
+  if (!args) return label;
+  const entries = Object.entries(args);
+  if (entries.length === 0) return label;
+  return `${label}(${entries.map(([k, v]) => `${k}=${JSON.stringify(v) ?? String(v)}`).join(", ")})`;
+}
 
 export function turnErrorRow(
   turnId: string,

@@ -2,12 +2,16 @@ import { overlayOwnsPress } from "@/lib/dom/overlayStack";
 import { viewState } from "@/stores/view";
 import { useLatest } from "@/lib/react/useLatest";
 import { recordChordApproval } from "@/hooks/useApproveChordHint";
-import {
-  decideCardChord,
-  type CardChordAnswer,
-  type CardChordKind
-} from "@/features/chat/lib/cardChord";
 import { useSubscription } from "@/lib/react/useSubscription";
+
+const CARD_CHORD_ARM_MS = 400;
+const IME_CONSUMED_KEY_CODE = 229;
+
+export type CardChordKind = "queued" | "approval" | "question";
+export type CardChordAnswer = "absent" | "blocked" | "ready";
+
+const PRIORITY: readonly CardChordKind[] = ["approval", "question", "queued"];
+const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 
 interface Claim {
   readonly kind: CardChordKind;
@@ -18,37 +22,43 @@ interface Claim {
 
 const claims = new Set<Claim>();
 
-const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-
 function onKeyDown(event: KeyboardEvent): void {
-  const views = Array.from(claims, (claim) => ({
-    kind: claim.kind,
-    armedAt: claim.armedAt,
-    answer: claim.answer(event),
-    claim
-  }));
-  const decision = decideCardChord(
-    {
-      key: event.key,
-      metaKey: event.metaKey,
-      ctrlKey: event.ctrlKey,
-      shiftKey: event.shiftKey,
-      altKey: event.altKey,
-      repeat: event.repeat,
-      isComposing: event.isComposing,
-      keyCode: event.keyCode,
-      inTextField: event.target instanceof Element && event.target.closest(TEXT_FIELD) !== null,
-      at: event.timeStamp
-    },
-    views,
-    overlayOwnsPress(event.target) || viewState().commandPickerOpen
-  );
-  if (decision.kind === "pass") return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (decision.kind !== "fire") return;
-  if (decision.claim.claim.kind === "approval") recordChordApproval();
-  decision.claim.claim.fire(event);
+  const chord =
+    event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey;
+  const digit =
+    !chord &&
+    /^[1-9]$/.test(event.key) &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !(event.target instanceof Element && event.target.closest(TEXT_FIELD) !== null);
+  if ((!chord && !digit) || event.isComposing || event.keyCode === IME_CONSUMED_KEY_CODE) return;
+  if (overlayOwnsPress(event.target) || viewState().commandPickerOpen) return;
+
+  for (const kind of PRIORITY) {
+    let matched: { claim: Claim; answer: CardChordAnswer } | undefined;
+    for (const claim of claims) {
+      if (claim.kind !== kind || (kind === "question") === chord) continue;
+      const answer = claim.answer(event);
+      if (answer !== "absent") {
+        matched = { claim, answer };
+        break;
+      }
+    }
+    if (matched === undefined) continue;
+    event.preventDefault();
+    event.stopPropagation();
+    if (
+      event.repeat ||
+      event.timeStamp - matched.claim.armedAt < CARD_CHORD_ARM_MS ||
+      matched.answer === "blocked"
+    )
+      return;
+    if (matched.claim.kind === "approval") recordChordApproval();
+    matched.claim.fire(event);
+    return;
+  }
 }
 
 export function useCardChord(

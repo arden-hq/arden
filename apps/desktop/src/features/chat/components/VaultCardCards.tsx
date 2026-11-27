@@ -1,20 +1,19 @@
 import { useState } from "react";
 import { APPROVAL_CARD_DETAIL, type ApprovalCardDetail } from "@arden-hq/protocol/chat";
-import { ApprovalSections } from "@/components/layout/ApprovalCardParts";
-import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
-import { CardHead } from "@/components/ui/CardParts";
+import { APPROVAL_DECISION } from "@/actions/approvals";
 import { InlineError } from "@/components/ui/InlineError";
-import { APPROVAL_DECISION, respondToApproval } from "@/actions/approvals";
 import {
   AMOUNT_SOURCE,
+  NO_TOUCH_ID,
   cardRefusalLine,
-  frameSource,
-  NO_TOUCH_ID
+  frameSource
 } from "@/domain/approval/vaultCardApproval";
 import { useMutationState } from "@/hooks/useMutationState";
 import { vaultBridge } from "@/lib/desktop/bridge";
-import type { ApprovalState } from "@/stores";
 import { useOnMount } from "@/lib/react/useOnMount";
+import type { ApprovalState } from "@/stores";
+import { SecretApprovalCard } from "./SecretApprovalCard";
+import { dismissApprovalOutcome, type ApprovalDismiss } from "./chatApprovals";
 
 type VaultCardDetailKind =
   | typeof APPROVAL_CARD_DETAIL.vaultCardPay
@@ -24,26 +23,22 @@ interface CardProps<Kind extends VaultCardDetailKind> {
   approval: ApprovalState;
   card: Extract<ApprovalCardDetail, { readonly kind: Kind }>;
   live: boolean;
-  onDismissWith: (reason: "approve" | "reject", run: () => void | Promise<void>) => void;
+  onDismissWith: ApprovalDismiss;
 }
 
-function Title({ approval, fallback }: { approval: ApprovalState; fallback: string }) {
-  return (
-    <div className="approval-card__heading">
-      <CardHead
-        title={
-          <h3 className="chat-card-title text-ink">{approval.presentation?.title ?? fallback}</h3>
-        }
-      />
-    </div>
-  );
-}
+const REFUSALS: ReadonlySet<string> = new Set<CardPaymentRefusal>([
+  "no_touch_id",
+  "no_card",
+  "tab",
+  "shop",
+  "amount",
+  "cancelled",
+  "no_approval",
+  "frame"
+]);
+const isRefusal = (answer: string): answer is CardPaymentRefusal => REFUSALS.has(answer);
 
-function useCardStep(
-  approval: ApprovalState,
-  shopHost: string,
-  onDismissWith: CardProps<typeof APPROVAL_CARD_DETAIL.vaultCardPay>["onDismissWith"]
-) {
+function useCardStep(approval: ApprovalState, shopHost: string, onDismissWith: ApprovalDismiss) {
   const mutation = useMutationState();
   const [dismissing, setDismissing] = useState(false);
   const run = async (step: (sessionId: string) => Promise<string>, done: string) => {
@@ -59,31 +54,18 @@ function useCardStep(
     });
     if (ran && answer.value === done) {
       setDismissing(true);
-      onDismissWith("approve", () =>
-        respondToApproval(approval.toolId, true, "", "none", approval.runId)
-      );
+      dismissApprovalOutcome(approval, true, onDismissWith);
       return;
     }
     mutation.fail(cardRefusalLine(isRefusal(answer.value) ? answer.value : "cancelled", shopHost));
   };
-  const deny = () =>
-    onDismissWith("reject", () =>
-      respondToApproval(approval.toolId, false, "", "none", approval.runId)
-    );
-  return { busy: mutation.busy || dismissing, refused: mutation.error, run, deny };
+  return {
+    busy: mutation.busy || dismissing,
+    refused: mutation.error,
+    run,
+    deny: () => dismissApprovalOutcome(approval, false, onDismissWith)
+  };
 }
-
-const REFUSALS: ReadonlySet<string> = new Set<CardPaymentRefusal>([
-  "no_touch_id",
-  "no_card",
-  "tab",
-  "shop",
-  "amount",
-  "cancelled",
-  "no_approval",
-  "frame"
-]);
-const isRefusal = (answer: string): answer is CardPaymentRefusal => REFUSALS.has(answer);
 
 export function PayCard({
   approval,
@@ -119,25 +101,20 @@ export function PayCard({
       "approved"
     );
   return (
-    <div className="site-secret-card">
-      <Title approval={approval} fallback={`Pay at ${card.shop_host}?`} />
-      <ApprovalDecisionRow
-        approval={approval}
-        disabled={!live || step.busy}
-        canApprove={touchId !== false}
-        allowDisabled={touchId === undefined}
-        context={
-          <ApprovalSections kind="secret">
-            <div className="text-sm text-ink">{card.card}</div>
-            {card.reason && <div className="text-sm text-muted">{card.reason}</div>}
-            <div className="text-sm text-muted">{AMOUNT_SOURCE}</div>
-            {touchId === false && <div className="text-sm text-muted">{NO_TOUCH_ID}</div>}
-            {step.refused && <InlineError>{step.refused}</InlineError>}
-          </ApprovalSections>
-        }
-        onDecision={(decision) => (decision === APPROVAL_DECISION.reject ? step.deny() : pay())}
-      />
-    </div>
+    <SecretApprovalCard
+      approval={approval}
+      fallbackTitle={`Pay at ${card.shop_host}?`}
+      disabled={!live || step.busy}
+      canApprove={touchId !== false}
+      allowDisabled={touchId === undefined}
+      onDecision={(decision) => (decision === APPROVAL_DECISION.reject ? step.deny() : pay())}
+    >
+      <div className="text-sm text-ink">{card.card}</div>
+      {card.reason && <div className="text-sm text-muted">{card.reason}</div>}
+      <div className="text-sm text-muted">{AMOUNT_SOURCE}</div>
+      {touchId === false && <div className="text-sm text-muted">{NO_TOUCH_ID}</div>}
+      {step.refused && <InlineError>{step.refused}</InlineError>}
+    </SecretApprovalCard>
   );
 }
 
@@ -160,20 +137,15 @@ export function FrameCard({
       "allowed"
     );
   return (
-    <div className="site-secret-card">
-      <Title approval={approval} fallback={`Give your card to ${card.frame_host}?`} />
-      <ApprovalDecisionRow
-        approval={approval}
-        disabled={!live || step.busy}
-        context={
-          <ApprovalSections kind="secret">
-            <div className="text-sm text-ink">{frameSource(card)}</div>
-            <div className="text-sm text-muted">Arden does not know this payment company.</div>
-            {step.refused && <InlineError>{step.refused}</InlineError>}
-          </ApprovalSections>
-        }
-        onDecision={(decision) => (decision === APPROVAL_DECISION.reject ? step.deny() : allow())}
-      />
-    </div>
+    <SecretApprovalCard
+      approval={approval}
+      fallbackTitle={`Give your card to ${card.frame_host}?`}
+      disabled={!live || step.busy}
+      onDecision={(decision) => (decision === APPROVAL_DECISION.reject ? step.deny() : allow())}
+    >
+      <div className="text-sm text-ink">{frameSource(card)}</div>
+      <div className="text-sm text-muted">Arden does not know this payment company.</div>
+      {step.refused && <InlineError>{step.refused}</InlineError>}
+    </SecretApprovalCard>
   );
 }

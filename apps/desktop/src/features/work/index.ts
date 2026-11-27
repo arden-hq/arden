@@ -1,1 +1,1 @@
-export { TaskPeek } from "./components/TaskPeekQuery";
+export { TaskPeek } from "./components/TaskPeek";

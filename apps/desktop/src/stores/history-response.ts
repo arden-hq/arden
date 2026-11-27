@@ -26,7 +26,7 @@ import {
   type SessionScoped
 } from "@/stores/session-cache";
 import type { ApprovalState } from "@/stores/activity-types";
-import type { SessionContextBudget, SessionUsage } from "@/stores/usage-types";
+import type { SessionContextBudget, SessionUsage } from "@/stores/types";
 import type { UiMessage } from "@/stores/message-types";
 import { turnMeta } from "@/stores/turn-meta";
 import { userRow } from "@/stores/ui-message";

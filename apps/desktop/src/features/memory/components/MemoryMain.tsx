@@ -1,17 +1,13 @@
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { EmptyMessage } from "@/components/layout/EmptyMessage";
+import { MemoryEditor, MemoryNote } from "@/features/memory/components/MemoryNote";
 import { MOTION, ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
-import { MemoryEditor } from "@/features/memory/components/MemoryEditor";
-import { MemoryNote } from "@/features/memory/components/MemoryNote";
 
-const MEMORY_PAGE_SWAP_VARIANTS = {
+const SWAP = {
   enter: { opacity: 0 },
   center: { opacity: 1, transition: ROUTE_FADE_TRANSITION },
   exit: { opacity: 0, pointerEvents: "none" as const, transition: ROUTE_FADE_TRANSITION }
 } as const;
-
-type EditorProps = React.ComponentProps<typeof MemoryEditor>;
-type NoteProps = React.ComponentProps<typeof MemoryNote>;
 
 export function MemoryMain({
   labelledBy,
@@ -21,10 +17,10 @@ export function MemoryMain({
   note
 }: {
   labelledBy: string | undefined;
-  editor: EditorProps | null;
+  editor: React.ComponentProps<typeof MemoryEditor> | null;
   pageKey: string;
   workspaceEmpty: boolean;
-  note: NoteProps;
+  note: React.ComponentProps<typeof MemoryNote>;
 }): React.JSX.Element {
   const reduce = useReducedMotionConfig();
   return (
@@ -42,7 +38,7 @@ export function MemoryMain({
         <AnimatePresence initial={false} mode="sync">
           <motion.div
             key={pageKey}
-            variants={MEMORY_PAGE_SWAP_VARIANTS}
+            variants={SWAP}
             className="absolute inset-0 min-h-0"
             initial={reduce ? false : "enter"}
             animate="center"

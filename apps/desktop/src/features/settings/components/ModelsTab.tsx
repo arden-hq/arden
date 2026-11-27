@@ -1,45 +1,81 @@
-import { SettingsRows } from "@/components/layout/SettingsRows";
-import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
+import type { ChatModelEndpoint, ModelEndpoints } from "@arden-hq/protocol/model-endpoints";
 import {
   MODEL_SETTINGS_CHANGE,
   MODEL_TARGET,
   REASONING_TARGET,
-  type ModelProvider,
   type ModelRole,
   type ReasoningTarget
 } from "@arden-hq/protocol/models";
+import { useId, useRef, useState, type ReactNode } from "react";
 import {
   fetchServerConfig,
   restoreModelScope,
   updateModelSettingsOptimistic
 } from "@/actions/server";
-import { ModelPicker } from "@/components/domain/ModelPickers";
-import { catalogReasoningEfforts } from "@/components/domain/modelPickerOptions";
-import { useMutationState } from "@/hooks/useMutationState";
-import { settingsErrorMessage } from "@/features/settings/lib/settingsLoadState";
-import { RestoreDefaultsButton } from "@/features/settings/components/RestoreDefaults";
-import { Section } from "@/components/layout/Layout";
 import {
+  addModelServerApi,
+  getModelEndpointsApi,
+  removeModelServerApi,
+  replaceModelServerApi
+} from "@/api/modelEndpoints";
+import { catalogReasoningEfforts } from "@/components/domain/modelPickerOptions";
+import { ModelPicker } from "@/components/domain/ModelPickers";
+import { Section, Stack } from "@/components/layout/Layout";
+import { SettingsRows } from "@/components/layout/SettingsRows";
+import { Text } from "@/components/layout/Text";
+import { Button } from "@/components/ui/Button";
+import { ConfirmAction } from "@/components/ui/ConfirmAction";
+import { Dialog } from "@/components/ui/Dialog";
+import { Input } from "@/components/ui/Input";
+import {
+  CheckLine,
+  KeyField,
+  ModelRow,
+  ModelStatus,
+  ServiceSwitch
+} from "@/features/settings/components/models/SearchModelSection";
+import {
+  RestoreDefaultsButton,
   SettingsEmpty,
   SettingsError,
   SettingsPageAction,
   SettingsSettingRow,
   SettingsSkeleton
 } from "@/features/settings/components/SettingsPage";
-import { CodexAccountSection } from "@/features/settings/components/CodexAccountSection";
-import { ModelServersSection } from "@/features/settings/components/models/ModelServersSection";
+import { DIALOG_MODE } from "@/features/settings/lib/dialogMode";
+import { hostOf } from "@/features/settings/lib/endpointCheck";
+import {
+  openServerForm,
+  readServerForm,
+  SERVER_SERVICE_LABEL,
+  SERVER_SERVICES,
+  serverDetail,
+  serverFormWords,
+  serverHealth,
+  serverKeepsKey,
+  withServerService,
+  type ServerForm,
+  type ServerHealth
+} from "@/features/settings/lib/modelServers";
+import { codexHint, useCodexAccount } from "@/hooks/useCodexAccount";
+import { useModelEndpoints } from "@/hooks/useModelReads";
+import { useMutationState } from "@/hooks/useMutationState";
+import { LOAD_PHASE } from "@/lib/data/loadView";
+import { userErrorText } from "@/lib/format/userErrorText";
+import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
 
-const NEW_CHATS = { title: "Model for new chats" };
-
-const KIND_LABELS: Record<ModelRole, { title: string }> = {
-  background: { title: "Background work model" },
-  helper: { title: "Helper model" }
+const ROLE_TITLES: Record<ModelRole, string> = {
+  background: "Background work model",
+  helper: "Helper model"
 };
-
+const SETTINGS_MODEL_KINDS: ModelRole[] = ["background", "helper"];
+const SERVER_STATUS: Record<ServerHealth, { readonly word: string; readonly tone?: "bad" }> = {
+  works: { word: "In use" },
+  unreachable: { word: "Unreachable", tone: "bad" },
+  key_refused: { word: "Key refused", tone: "bad" }
+};
 const reasoningTarget = (effort: string | null): ReasoningTarget =>
   effort === null ? { kind: REASONING_TARGET.default } : { kind: REASONING_TARGET.effort, effort };
-
-const SETTINGS_MODEL_KINDS: ModelRole[] = ["background", "helper"];
 
 export function ModelsTab(): React.JSX.Element {
   return (
@@ -51,10 +87,289 @@ export function ModelsTab(): React.JSX.Element {
   );
 }
 
+function CodexAccountSection() {
+  const { status, busy, changeConnection } = useCodexAccount();
+  const state = status?.state;
+  let actionLabel = busy ? "Waiting…" : "Sign in";
+  if (state === "connected") actionLabel = "Sign out";
+  else if (status?.canReset) actionLabel = "Clear saved login";
+
+  return (
+    <Section label="ChatGPT account">
+      <SettingsRows>
+        <SettingsSettingRow
+          title="ChatGPT"
+          detail={codexHint(status)}
+          control={
+            status === null ? (
+              <SettingsSkeleton width={80} />
+            ) : (
+              <Button
+                variant={state === "connected" || status.canReset ? "secondary" : "primary"}
+                onClick={() => void changeConnection()}
+                disabled={busy || (state === "unavailable" && !status.canReset)}
+              >
+                {actionLabel}
+              </Button>
+            )
+          }
+        />
+      </SettingsRows>
+    </Section>
+  );
+}
+
+type DialogTarget = { kind: "add" } | { kind: "edit"; server: ChatModelEndpoint };
+
+function serverRowDetail(server: ChatModelEndpoint, health: ServerHealth): ReactNode {
+  if (health === "works") return serverDetail(server);
+  if (health === "unreachable")
+    return "The server could not be reached. Its models fail until it answers.";
+  return (
+    <Text as="span" size="label" tone="bad">
+      The service refused the key. Its models fail until you fix it.
+    </Text>
+  );
+}
+
+function ModelServersSection() {
+  const endpoints = useModelEndpoints();
+  const [dialog, setDialog] = useState<{ target: DialogTarget; open: boolean; key: number }>();
+  const servers = endpoints.state.kind === LOAD_PHASE.ready ? endpoints.state.value.chat : [];
+  const open = (target: DialogTarget) =>
+    setDialog({ target, open: true, key: (dialog?.key ?? 0) + 1 });
+  const closeIfStillShown = (key: number) =>
+    setDialog((shown) => (shown?.key === key ? { ...shown, open: false } : shown));
+
+  if (endpoints.state.kind === LOAD_PHASE.failed) {
+    return (
+      <Section label="Model servers">
+        <SettingsError
+          title="Couldn’t load your model servers"
+          message={endpoints.state.message}
+          onRetry={endpoints.retry}
+        />
+      </Section>
+    );
+  }
+
+  return (
+    <Section label="Model servers">
+      <SettingsRows>
+        {servers.map((server) => {
+          const health = serverHealth(server);
+          return (
+            <ModelRow
+              key={server.id}
+              title={server.group}
+              sub={serverRowDetail(server, health)}
+              status={<ModelStatus {...SERVER_STATUS[health]} />}
+              end={
+                <Button
+                  size="sm"
+                  variant={health === "key_refused" ? undefined : "ghost"}
+                  onClick={() => open({ kind: "edit", server })}
+                >
+                  {health === "key_refused" ? "Fix" : "Edit"}
+                </Button>
+              }
+            />
+          );
+        })}
+        <ModelRow
+          title="Add a server"
+          sub="llama.cpp, OpenRouter, or another chat model server."
+          end={
+            endpoints.state.kind === LOAD_PHASE.loading ? (
+              <SettingsSkeleton width={48} />
+            ) : (
+              <Button size="sm" onClick={() => open({ kind: "add" })}>
+                Add
+              </Button>
+            )
+          }
+        />
+      </SettingsRows>
+      {dialog !== undefined && (
+        <ModelServerDialog
+          key={dialog.key}
+          open={dialog.open}
+          saved={dialog.target.kind === DIALOG_MODE.edit ? dialog.target.server : undefined}
+          onClose={() => closeIfStillShown(dialog.key)}
+          onSaved={() => closeIfStillShown(dialog.key)}
+          onChanged={() => void endpoints.apply(getModelEndpointsApi).catch(endpoints.retry)}
+          onRemoved={(next) => void endpoints.apply(() => Promise.resolve(next))}
+        />
+      )}
+    </Section>
+  );
+}
+
+function ModelServerDialog({
+  open,
+  saved,
+  onClose,
+  onSaved,
+  onChanged,
+  onRemoved
+}: {
+  open: boolean;
+  saved: ChatModelEndpoint | undefined;
+  onClose: () => void;
+  onSaved: () => void;
+  onChanged: () => void;
+  onRemoved: (endpoints: ModelEndpoints) => void;
+}) {
+  const formId = useId();
+  const [form, setForm] = useState<ServerForm>(() => openServerForm(saved));
+  const [serviceSwitched, setServiceSwitched] = useState(false);
+  const latestAsk = useRef(0);
+  const read = readServerForm(form, saved);
+  const checking = form.check.kind === "checking" || form.check.kind === "removing";
+
+  const cancel = () => {
+    latestAsk.current += 1;
+    onClose();
+  };
+  const edit = (patch: Partial<Omit<ServerForm, "check">>) => {
+    if (checking) return;
+    latestAsk.current += 1;
+    setForm({ ...form, ...patch, check: { kind: "idle" } });
+  };
+
+  const save = () => {
+    if (read.kind !== "draft" || checking) return;
+    const { draft } = read;
+    const ask = ++latestAsk.current;
+    const typed = form;
+    setForm({ ...typed, check: { kind: "checking" } });
+    const answer = (next: ServerForm["check"]) => {
+      if (latestAsk.current === ask) setForm({ ...typed, check: next });
+    };
+    (saved === undefined ? addModelServerApi(draft) : replaceModelServerApi(saved.id, draft)).then(
+      (result) => {
+        if (result.result === "saved") {
+          onChanged();
+          if (latestAsk.current === ask) onSaved();
+          return;
+        }
+        answer({ kind: "failed", failure: result, host: hostOf(draft.baseUrl) });
+      },
+      (cause: unknown) => answer({ kind: "error", message: userErrorText(cause) })
+    );
+  };
+
+  const remove = (server: ChatModelEndpoint) => {
+    const ask = ++latestAsk.current;
+    setForm({ ...form, check: { kind: "removing" } });
+    removeModelServerApi(server.id).then(
+      (next) => {
+        onRemoved(next);
+        if (latestAsk.current === ask) onSaved();
+      },
+      (cause: unknown) => {
+        if (latestAsk.current === ask)
+          setForm({ ...form, check: { kind: "error", message: userErrorText(cause) } });
+      }
+    );
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={cancel}
+      size="md"
+      header={{ title: saved?.group ?? "Add a server" }}
+      footerStart={
+        saved !== undefined && (
+          <ConfirmAction
+            label={`Remove ${saved.group}`}
+            description="Its models leave Arden’s model list. You can add it again later."
+            confirmLabel="Remove server"
+            busy={checking}
+            triggerSize="md"
+            onConfirm={() => remove(saved)}
+          >
+            Remove server
+          </ConfirmAction>
+        )
+      }
+      footer={
+        <>
+          <Button variant="quiet" onClick={cancel}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            disabled={read.kind !== "draft" || checking}
+          >
+            Check and save
+          </Button>
+        </>
+      }
+    >
+      <Stack
+        as="form"
+        id={formId}
+        gap="md"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <ServiceSwitch
+          services={SERVER_SERVICES}
+          labels={SERVER_SERVICE_LABEL}
+          value={form.service}
+          onChange={(service) => {
+            if (checking) return;
+            latestAsk.current += 1;
+            setServiceSwitched(true);
+            setForm(withServerService(service, saved));
+          }}
+        />
+        {form.service !== "openrouter" && (
+          <Input
+            label="Address"
+            size="sm"
+            autoFocus={!serviceSwitched}
+            placeholder="https://…/v1"
+            spellCheck={false}
+            value={form.address}
+            onChange={(e) => edit({ address: e.currentTarget.value })}
+          />
+        )}
+        {form.service !== "llama.cpp" && (
+          <>
+            <KeyField
+              autoFocus={!serviceSwitched && form.service === "openrouter"}
+              value={form.key}
+              keeps={serverKeepsKey(form, saved)}
+              optional={form.service === "custom"}
+              onChange={(key) => edit({ key })}
+            />
+            <Input
+              label="Models"
+              size="sm"
+              placeholder="Model names, separated by commas"
+              spellCheck={false}
+              value={form.models}
+              onChange={(e) => edit({ models: e.currentTarget.value })}
+            />
+          </>
+        )}
+        <CheckLine words={serverFormWords(form, saved)} />
+      </Stack>
+    </Dialog>
+  );
+}
+
 export function ModelDefaults({
   only = "chat"
 }: {
-  only?: ModelDefaultsOnly;
+  only?: "chat" | "background-helper";
 }): React.JSX.Element | null {
   const { value: config, error: configError } = serverConfigRemote.useEntry();
   const { value: models, error: modelsError } = serverModelsRemote.useEntry();
@@ -65,10 +380,10 @@ export function ModelDefaults({
     return (
       <Section label="Default models">
         <SettingsRows>
-          {[NEW_CHATS, KIND_LABELS.background, KIND_LABELS.helper].map((meta) => (
+          {["Model for new chats", ROLE_TITLES.background, ROLE_TITLES.helper].map((title) => (
             <SettingsSettingRow
-              key={meta.title}
-              title={meta.title}
+              key={title}
+              title={title}
               control={<SettingsSkeleton width={120} />}
             />
           ))}
@@ -76,20 +391,17 @@ export function ModelDefaults({
       </Section>
     );
   }
-
   if (!config || !models) {
     return (
       <Section label="Default models">
         <SettingsError
           title="Couldn’t load your models"
-          message={settingsErrorMessage(loadError ?? "")}
+          message={loadError ?? ""}
           onRetry={() => void fetchServerConfig()}
         />
       </Section>
     );
   }
-
-  const commit = (key: string, work: () => Promise<void>) => runAs(key, work);
 
   const cfg = config.models;
   const chatModel = cfg.chat.modelId;
@@ -100,8 +412,39 @@ export function ModelDefaults({
       </Section>
     );
   }
+  if (only !== "chat" && !SETTINGS_MODEL_KINDS.some((k) => cfg.roles[k].modelId)) return null;
 
-  if (only !== "chat" && !SETTINGS_MODEL_KINDS.some((kind) => cfg.roles[kind].modelId)) return null;
+  type Slot = {
+    key: string;
+    title: string;
+    current: string | null;
+    effort: string | null;
+    role?: ModelRole;
+  };
+  const slots: Slot[] =
+    only === "chat"
+      ? [
+          {
+            key: "chat_model",
+            title: "Model for new chats",
+            current: chatModel,
+            effort: chatModel ? (cfg.reasoningByModel[chatModel] ?? null) : null
+          }
+        ]
+      : SETTINGS_MODEL_KINDS.flatMap((role) => {
+          const setup = cfg.roles[role];
+          return setup.modelId
+            ? [
+                {
+                  key: role,
+                  title: ROLE_TITLES[role],
+                  current: setup.modelId,
+                  effort: setup.reasoningEffort ?? cfg.reasoningByModel[setup.modelId] ?? null,
+                  role
+                }
+              ]
+            : [];
+        });
 
   return (
     <>
@@ -117,128 +460,59 @@ export function ModelDefaults({
       )}
       <Section label={only === "chat" ? "Default models" : "Models"}>
         <SettingsRows>
-          {only === "chat" && (
-            <ModelSetting
-              title={NEW_CHATS.title}
-              current={chatModel}
-              savingModel={isBusy("chat_model:model") || isBusy("reset")}
-              savingReasoning={isBusy("chat_model:reasoning") || isBusy("reset")}
-              groups={models.providers}
-              efforts={chatModel ? catalogReasoningEfforts(models, chatModel) : []}
-              currentReasoning={chatModel ? (cfg.reasoningByModel[chatModel] ?? null) : null}
-              onSelect={(model) => {
-                if (model === chatModel) return;
-                void commit("chat_model:model", () =>
-                  updateModelSettingsOptimistic([
-                    {
-                      kind: MODEL_SETTINGS_CHANGE.chatModel,
-                      model: { kind: MODEL_TARGET.model, modelId: model }
+          {slots.map((slot) => (
+            <SettingsSettingRow
+              key={slot.key}
+              title={slot.title}
+              control={
+                <ModelPicker
+                  currentModel={slot.current}
+                  currentEffort={slot.effort}
+                  efforts={slot.current ? catalogReasoningEfforts(models, slot.current) : []}
+                  groups={models.providers}
+                  side="bottom"
+                  appearance="field"
+                  disabled={
+                    isBusy(`${slot.key}:model`) ||
+                    isBusy(`${slot.key}:reasoning`) ||
+                    isBusy("reset")
+                  }
+                  onSelectModel={(modelId) => {
+                    if (modelId === slot.current) return;
+                    const model = { kind: MODEL_TARGET.model, modelId } as const;
+                    void runAs(`${slot.key}:model`, () =>
+                      updateModelSettingsOptimistic([
+                        slot.role
+                          ? { kind: MODEL_SETTINGS_CHANGE.roleModel, role: slot.role, model }
+                          : { kind: MODEL_SETTINGS_CHANGE.chatModel, model }
+                      ])
+                    );
+                  }}
+                  onSelectEffort={(effort) => {
+                    const reasoning = reasoningTarget(effort);
+                    if (slot.role) {
+                      const role = slot.role;
+                      void runAs(`${slot.key}:reasoning`, () =>
+                        updateModelSettingsOptimistic([
+                          { kind: MODEL_SETTINGS_CHANGE.roleReasoning, role, reasoning }
+                        ])
+                      );
+                    } else if (slot.current) {
+                      const modelId = slot.current;
+                      void runAs(`${slot.key}:reasoning`, () =>
+                        updateModelSettingsOptimistic([
+                          { kind: MODEL_SETTINGS_CHANGE.modelReasoning, modelId, reasoning }
+                        ])
+                      );
                     }
-                  ])
-                );
-              }}
-              onSetReasoning={(effort) => {
-                if (!chatModel) return;
-                void commit("chat_model:reasoning", () =>
-                  updateModelSettingsOptimistic([
-                    {
-                      kind: MODEL_SETTINGS_CHANGE.modelReasoning,
-                      modelId: chatModel,
-                      reasoning: reasoningTarget(effort)
-                    }
-                  ])
-                );
-              }}
+                  }}
+                />
+              }
             />
-          )}
-
-          {(only === "chat" ? [] : SETTINGS_MODEL_KINDS).map((kind) => {
-            const setup = cfg.roles[kind];
-            const current = setup.modelId;
-            if (!current) return null;
-            const meta = KIND_LABELS[kind];
-            return (
-              <ModelSetting
-                key={kind}
-                title={meta.title}
-                current={current}
-                savingModel={isBusy(`${kind}:model`) || isBusy("reset")}
-                savingReasoning={isBusy(`${kind}:reasoning`) || isBusy("reset")}
-                groups={models.providers}
-                efforts={catalogReasoningEfforts(models, current)}
-                currentReasoning={setup.reasoningEffort ?? cfg.reasoningByModel[current] ?? null}
-                onSelect={(model) => {
-                  if (model === current) return;
-                  void commit(`${kind}:model`, () =>
-                    updateModelSettingsOptimistic([
-                      {
-                        kind: MODEL_SETTINGS_CHANGE.roleModel,
-                        role: kind,
-                        model: { kind: MODEL_TARGET.model, modelId: model }
-                      }
-                    ])
-                  );
-                }}
-                onSetReasoning={(effort) => {
-                  void commit(`${kind}:reasoning`, () =>
-                    updateModelSettingsOptimistic([
-                      {
-                        kind: MODEL_SETTINGS_CHANGE.roleReasoning,
-                        role: kind,
-                        reasoning: reasoningTarget(effort)
-                      }
-                    ])
-                  );
-                }}
-              />
-            );
-          })}
+          ))}
         </SettingsRows>
       </Section>
       {error && <SettingsError title="Couldn’t update model" message={error} />}
     </>
-  );
-}
-
-type ModelDefaultsOnly = "chat" | "background-helper";
-
-function ModelSetting({
-  title,
-  current,
-  groups,
-  savingModel,
-  savingReasoning,
-  efforts,
-  currentReasoning,
-  onSelect,
-  onSetReasoning
-}: {
-  title: string;
-  current: string | null;
-  groups: ReadonlyArray<ModelProvider>;
-  savingModel: boolean;
-  savingReasoning: boolean;
-  efforts: ReadonlyArray<string>;
-  currentReasoning: string | null;
-  onSelect: (model: string) => void;
-  onSetReasoning: (effort: string | null) => void;
-}) {
-  return (
-    <SettingsSettingRow
-      title={title}
-      control={
-        <ModelPicker
-          currentModel={current}
-          currentEffort={currentReasoning}
-          efforts={efforts}
-          groups={groups}
-          side="bottom"
-          appearance="field"
-          disabled={savingModel || savingReasoning}
-          onSelectModel={onSelect}
-          onSelectEffort={onSetReasoning}
-        />
-      }
-    />
   );
 }

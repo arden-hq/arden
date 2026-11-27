@@ -1,76 +1,71 @@
-import { ViewFill } from "@/components/layout/ViewFill";
-import { NoticeSlot } from "@/components/layout/NoticeSlot";
-import { useShortcut } from "@/lib/shell/shortcutLayer";
-import { useRefReader } from "@/hooks/useRefReader";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import clsx from "clsx";
-import { type WikiRenamePlan } from "@/api/wiki";
+import { useCallback, useMemo, useRef, useState } from "react";
+import type { WikiRenamePlan } from "@/api/wiki";
+import { NoticeSlot } from "@/components/layout/NoticeSlot";
+import { ViewFill } from "@/components/layout/ViewFill";
 import { ContextMenu } from "@/components/ui/ContextMenu";
+import { InlineError } from "@/components/ui/InlineError";
 import { SidebarPlacePortal } from "@/components/workspace/SidebarPlaceSlot";
-import { NotebookRail } from "@/features/memory/components/NotebookRail";
-import {
-  loadRailMode,
-  persistRailMode,
-  type MemoryRailMode
-} from "@/features/memory/components/notebookRailMode";
-import { MemoryMain } from "@/features/memory/components/MemoryMain";
-import { MemoryInspectorPlane } from "@/features/memory/components/MemoryInspectorPlane";
-import { MemoryEditReview } from "@/features/memory/components/MemoryEditReview";
 import { MemoryDiffOverlay } from "@/features/memory/components/MemoryDiffOverlay";
-import { MemoryQuickSwitcher } from "@/features/memory/components/MemoryQuickSwitcher";
 import { MemoryDocumentTabs } from "@/features/memory/components/MemoryDocumentTabs";
+import { MemoryEditReview } from "@/features/memory/components/MemoryEditReview";
+import { MemoryInspectorPlane } from "@/features/memory/components/MemoryInspectorPlane";
 import { MemoryInstruments } from "@/features/memory/components/MemoryInstruments";
+import { MemoryMain } from "@/features/memory/components/MemoryMain";
+import { MemoryQuickSwitcher } from "@/features/memory/components/MemoryQuickSwitcher";
+import { NotebookRail } from "@/features/memory/components/NotebookRail";
 import { WikiRenameDialog } from "@/features/memory/components/WikiRenameDialog";
-import { useMemoryVaultReconciliation } from "@/features/memory/hooks/useMemoryVaultReconciliation";
-import { useMemoryEditing } from "@/features/memory/hooks/useMemoryEditing";
-import { useMemoryDocument } from "@/features/memory/hooks/useMemoryDocument";
-import { useMemoryInspector } from "@/features/memory/hooks/useMemoryInspector";
 import { useInstrumentsFit } from "@/features/memory/hooks/useInstrumentsFit";
-import { useMemorySummaries } from "@/features/memory/hooks/useMemorySummaries";
+import { useMemoryDocument } from "@/features/memory/hooks/useMemoryDocument";
+import { useMemoryEditing, useWikiRename } from "@/features/memory/hooks/useMemoryEditing";
+import { useMemoryInspector } from "@/features/memory/hooks/useMemoryInspector";
 import { useMemoryNavigation } from "@/features/memory/hooks/useMemoryNavigation";
-import { useMemoryArtifactUpdates } from "@/features/memory/hooks/useMemoryArtifactUpdates";
-import { useMemoryDiffOverlay } from "@/features/memory/hooks/useMemoryDiffOverlay";
-import { useMemoryContextMenus } from "@/features/memory/hooks/useMemoryContextMenus";
-import { useMemoryTabActions } from "@/features/memory/hooks/useMemoryTabActions";
-import { useWikiRename } from "@/features/memory/hooks/useWikiRename";
-import { memoryWikiHandlers } from "@/features/memory/lib/wikiResolution";
-import { isNotebookResourcePath } from "@/features/memory/lib/notebookIndex";
+import {
+  useMemorySummaries,
+  useMemoryVaultReconciliation
+} from "@/features/memory/hooks/useMemorySummaries";
+import { useMemoryTabsAndMenus } from "@/features/memory/hooks/useMemoryTabs";
 import {
   buildWorkspaceTree,
   displayTitle,
-  withoutTitleDate
-} from "@/features/memory/lib/workspaceTree";
-import { InlineError } from "@/components/ui/InlineError";
-import type { MemoryArtifactDetail } from "@/features/memory/lib/notebookTypes";
+  isNotebookResourcePath,
+  loadRailMode,
+  memoryWikiHandlers,
+  persistRailMode,
+  withoutTitleDate,
+  type MemoryArtifactDetail,
+  type MemoryRailMode,
+  type PageEditEvent
+} from "@/features/memory/lib/memoryModel";
+import { useRefReader } from "@/hooks/useRefReader";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useTimeout } from "@/lib/react/useTimeout";
+import { useShortcut } from "@/lib/shell/shortcutLayer";
 
 export function ArtifactMemoryView(): React.JSX.Element {
-  const {
-    artifacts,
-    setArtifacts,
-    directories,
-    loading,
-    rebuilding,
-    error,
-    load,
-    rebuild: rebuildSummaries,
-    beginSummaryRequest,
-    isCurrentSummaryRequest,
-    acceptSummaries
-  } = useMemorySummaries();
+  const summaries = useMemorySummaries();
   const [activeDetail, setActiveDetail] = useState<MemoryArtifactDetail | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [railMode, setRailMode] = useState<MemoryRailMode>(loadRailMode);
   const [tabs, setTabs] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState(0);
   const [workspaceEmpty, setWorkspaceEmpty] = useState(false);
+  const [diffEvent, setDiffEvent] = useState<PageEditEvent | null>(null);
+  const [diffClosing, setDiffClosing] = useState(false);
 
   const layoutRef = useRef<HTMLDivElement>(null);
   const layoutTarget = useRefReader(layoutRef);
   const mutationPendingRef = useRef(false);
   const mutationPending = useRefReader(mutationPendingRef);
-  const { diffEvent, diffClosing, setDiffClosing, openDiff, finishDiffExit } = useMemoryDiffOverlay(
-    { mutationPending }
+  const diffReturnFocus = useRef<HTMLElement | null>(null);
+
+  useTimeout(
+    () => {
+      const target = diffReturnFocus.current;
+      diffReturnFocus.current = null;
+      if (target?.isConnected && !target.closest("[inert]")) target.focus({ preventScroll: true });
+    },
+    diffEvent ? null : 0
   );
 
   const { collapsed: instrumentsCollapsed, toggle: toggleInstruments } = useInstrumentsFit(
@@ -78,42 +73,34 @@ export function ArtifactMemoryView(): React.JSX.Element {
     tabs.length
   );
 
-  useAsyncWork(() => load(), [load]);
+  useAsyncWork(() => summaries.load(), [summaries.load]);
 
-  const navigableArtifacts = useMemo(
-    () => artifacts.filter((artifact) => isNotebookResourcePath(artifact.path)),
-    [artifacts]
+  const navigable = useMemo(
+    () => summaries.artifacts.filter((a) => isNotebookResourcePath(a.path)),
+    [summaries.artifacts]
   );
   const titles = useMemo(
-    () => new Map(artifacts.map((artifact) => [artifact.path, displayTitle(artifact)])),
-    [artifacts]
+    () => new Map(summaries.artifacts.map((a) => [a.path, displayTitle(a)])),
+    [summaries.artifacts]
   );
   const titleForPath = useCallback((path: string) => titles.get(path), [titles]);
   const tabTitleForPath = useCallback(
     (path: string) => {
-      const title = titles.get(path);
-      return title === undefined ? undefined : withoutTitleDate(title);
+      const t = titles.get(path);
+      return t === undefined ? undefined : withoutTitleDate(t);
     },
     [titles]
   );
   const workspaceTree = useMemo(
-    () => buildWorkspaceTree(navigableArtifacts, directories),
-    [directories, navigableArtifacts]
+    () => buildWorkspaceTree(navigable, summaries.directories),
+    [navigable, summaries.directories]
   );
   const openWorkspace = useCallback(() => setWorkspaceEmpty(false), []);
-  const {
-    selectedPath: selected,
-    selectedArtifact: selectedMeta,
-    navigationVersion,
-    recentPaths,
-    navigateTo,
-    selectFile,
-    clearSelection,
-    isSelected
-  } = useMemoryNavigation({
-    artifacts: navigableArtifacts,
+
+  const nav = useMemoryNavigation({
+    artifacts: navigable,
     activeDetail,
-    loading,
+    loading: summaries.loading,
     activeTab,
     tabs,
     workspaceEmpty,
@@ -121,176 +108,90 @@ export function ArtifactMemoryView(): React.JSX.Element {
     mutationPendingRef,
     onWorkspaceOpened: openWorkspace
   });
+  const selectedPath = nav.selectedArtifact?.path ?? null;
 
-  const {
-    updateArtifactRevision,
-    removeMissingArtifact,
-    replaceRestoredArtifact,
-    closeDiffAfterRestore,
-    handleArchived
-  } = useMemoryArtifactUpdates({
-    setArtifacts,
+  const doc = useMemoryDocument({
+    selectedArtifact: nav.selectedArtifact,
+    navigationVersion: nav.navigationVersion,
+    activeDetail,
+    setActiveDetail,
     setTabs,
     setDiffClosing,
     mutationPendingRef,
-    clearSelection
-  });
-  const {
-    visibleDetail,
-    archiveError,
-    contentLoading,
-    contentError,
-    contentNotice,
-    contentRefreshKey,
-    restorePending,
-    restoreError,
-    pageMutationPending,
-    refresh: refreshDetail,
-    clearNotice: clearContentNotice,
-    handleSaved: handleMemorySaved,
-    handleRebased: handleMemoryRebased,
-    restore: restoreDocument,
-    archive: archiveDocument,
-    clearRestoreError
-  } = useMemoryDocument({
-    selectedArtifact: selectedMeta,
-    navigationVersion,
-    activeDetail,
-    setActiveDetail,
-    mutationPendingRef,
     diffEvent,
-    onRevision: updateArtifactRevision,
-    onMissing: removeMissingArtifact,
-    onRestoreArtifact: replaceRestoredArtifact,
-    onArchived: handleArchived,
-    refreshSummaries: load,
-    beginSummaryRequest,
-    isCurrentSummaryRequest,
-    acceptSummaries,
-    closeDiff: closeDiffAfterRestore,
-    isSelected
+    clearSelection: nav.clearSelection,
+    isSelected: nav.isSelected,
+    summaries
   });
 
-  const {
-    editing,
-    review: editReview,
-    reviewClosing,
-    editPending,
-    reviewPending,
-    error: editError,
-    reviewPresentation,
-    beginEditing,
-    closeEditor,
-    changeDraft,
-    saveFrontmatter,
-    finishReviewExit,
-    returnFromReview: returnFromEditReview,
-    rebaseConflict,
-    applyReview: applyEditReview
-  } = useMemoryEditing({
+  const edit = useMemoryEditing({
     detail: activeDetail,
-    visibleDetail,
-    selectedPath: selectedMeta?.path ?? null,
+    visibleDetail: doc.visibleDetail,
+    selectedPath,
     layoutRef,
     mutationPendingRef,
-    onSaved: handleMemorySaved,
-    onRebased: handleMemoryRebased
+    onSaved: doc.handleSaved,
+    onRebased: doc.handleRebased
   });
+  const { reviewClosing, finishReviewExit } = edit;
 
-  const {
-    open: inspectorOpen,
-    pane: inspectorPane,
-    detail: inspectorDetail,
-    detailIsCurrent: inspectorDetailIsCurrent,
-    links: currentPageLinks,
-    history: currentPageHistory,
-    linksLoading,
-    historyLoading,
-    linkError,
-    historyError,
-    setVisible: setInspectorVisibility,
-    openPane: openInspectorPane,
-    retryLinks,
-    beginExternalRefresh: beginInspectorRefresh,
-    acceptExternalRefresh: acceptInspectorRefresh
-  } = useMemoryInspector({
-    selectedPath: selectedMeta?.path ?? null,
+  const inspector = useMemoryInspector({
+    selectedPath,
     activeDetail,
-    visibleDetail,
-    contentRefreshKey
+    visibleDetail: doc.visibleDetail,
+    contentRefreshKey: doc.contentRefreshKey
   });
 
+  const { load: loadSummaries } = summaries;
+  const { navigateTo } = nav;
   const onRenamed = useCallback(
     (plan: WikiRenamePlan) => {
-      void load(() => navigateTo(plan.newPath, null));
+      void loadSummaries(() => navigateTo(plan.newPath, null));
     },
-    [load, navigateTo]
+    [loadSummaries, navigateTo]
   );
   const rename = useWikiRename(onRenamed);
-  const openRename = rename.open;
 
   useShortcut("openMemoryPage", (event) => {
-    if (editing != null || reviewPending) return false;
+    if (edit.editing != null || edit.reviewPending) return false;
     event.preventDefault();
     setSwitcherOpen(true);
     return true;
   });
 
-  useMemoryVaultReconciliation({
-    selectedPath: selectedMeta?.path ?? null,
-    refreshSelectedDetail: refreshDetail,
-    refreshSummaries: load
-  });
+  useMemoryVaultReconciliation(selectedPath, doc.refresh, summaries.load);
 
   const wikiHandlers = useMemo(
-    () => memoryWikiHandlers(currentPageLinks, navigableArtifacts, navigateTo),
-    [navigableArtifacts, currentPageLinks, navigateTo]
+    () => memoryWikiHandlers(inspector.links, navigable, nav.navigateTo),
+    [inspector.links, nav.navigateTo, navigable]
   );
 
-  const rebuild = () => {
-    clearContentNotice();
-    rebuildSummaries();
-  };
-
-  const { switchTab, closeTabs, closeTab } = useMemoryTabActions({
+  const menus = useMemoryTabsAndMenus({
     tabs,
     setTabs,
     activeTab,
     setActiveTab,
     setWorkspaceEmpty,
-    currentPath: selectedMeta?.path ?? selected,
+    currentPath: nav.selectedArtifact?.path ?? nav.selectedPath,
+    artifacts: summaries.artifacts,
+    visibleDetail: doc.visibleDetail,
+    editing: edit.editing,
+    reviewPending: edit.reviewPending,
+    pageMutationPending: doc.pageMutationPending,
     mutationPending,
-    navigateTo,
-    clearSelection,
-    hideInspector: () => setInspectorVisibility(false)
+    navigateTo: nav.navigateTo,
+    clearSelection: nav.clearSelection,
+    hideInspector: () => inspector.setVisible(false),
+    beginEditing: edit.beginEditing,
+    openRename: rename.open,
+    archiveDocument: doc.archive
   });
-  const {
-    tabContextMenu,
-    setTabContextMenu,
-    pageContextMenu,
-    setPageContextMenu,
-    pageMenuEntries,
-    pageContextEntries,
-    tabContextEntries,
-    openTabContextMenu
-  } = useMemoryContextMenus({
-    artifacts,
-    visibleDetail,
-    editing,
-    reviewPending,
-    pageMutationPending,
-    mutationPendingRef,
-    beginEditing,
-    openRename,
-    archiveDocument,
-    closeTabs,
-    switchTab
-  });
-  const selectRailMode = useCallback((mode: MemoryRailMode) => {
+
+  const selectRailMode = (mode: MemoryRailMode) => {
     if (mutationPendingRef.current) return;
     setRailMode(mode);
     persistRailMode(mode);
-  }, []);
+  };
 
   return (
     <>
@@ -300,35 +201,38 @@ export function ArtifactMemoryView(): React.JSX.Element {
         className={clsx(
           "memory-ws",
           instrumentsCollapsed && "instruments-collapsed",
-          editing && !editReview && "note-editing"
+          edit.editing && !edit.review && "note-editing"
         )}
       >
         <div className="memory-focus-cache">
-          <div className="memory-focus-plane" inert={editReview || diffEvent ? true : undefined}>
+          <div className="memory-focus-plane" inert={edit.review || diffEvent ? true : undefined}>
             <SidebarPlacePortal>
               <div data-memory-zone="rail" className="memory-place-host">
                 <NotebookRail
                   mode={railMode}
                   tree={workspaceTree}
-                  allNotes={navigableArtifacts}
-                  selectedPath={selectedMeta?.path ?? null}
-                  loading={loading}
-                  error={error}
-                  rebuilding={rebuilding}
-                  navigationDisabled={reviewPending}
+                  allNotes={navigable}
+                  selectedPath={selectedPath}
+                  loading={summaries.loading}
+                  error={summaries.error}
+                  rebuilding={summaries.rebuilding}
+                  navigationDisabled={edit.reviewPending}
                   onModeChange={selectRailMode}
-                  onSelect={selectFile}
-                  onRetry={() => void load()}
-                  onRebuild={rebuild}
-                  pageMenu={(artifact, open) => pageMenuEntries(artifact, { open })}
+                  onSelect={nav.selectFile}
+                  onRetry={() => void summaries.load()}
+                  onRebuild={() => {
+                    doc.clearNotice();
+                    summaries.rebuild();
+                  }}
+                  pageMenu={(artifact, open) => menus.pageMenuEntries(artifact, { open })}
                 />
               </div>
             </SidebarPlacePortal>
 
             <ViewFill place="column" memoryZone="workspace">
-              {archiveError && (
+              {doc.archiveError && (
                 <NoticeSlot kind="memory-review">
-                  <InlineError>{archiveError}</InlineError>
+                  <InlineError>{doc.archiveError}</InlineError>
                 </NoticeSlot>
               )}
               {tabs.length > 0 && (
@@ -336,22 +240,22 @@ export function ArtifactMemoryView(): React.JSX.Element {
                   paths={tabs}
                   titleForPath={tabTitleForPath}
                   activeIndex={activeTab}
-                  disabled={reviewPending}
-                  onSelect={switchTab}
-                  onClose={closeTab}
-                  onOpenContextMenu={openTabContextMenu}
+                  disabled={edit.reviewPending}
+                  onSelect={menus.switchTab}
+                  onClose={menus.closeTab}
+                  onOpenContextMenu={menus.openTabContextMenu}
                 />
               )}
 
               <ContextMenu
-                state={tabContextMenu}
-                onClose={() => setTabContextMenu(null)}
-                entries={tabContextEntries}
+                state={menus.tabContextMenu}
+                onClose={() => menus.setTabContextMenu(null)}
+                entries={menus.tabContextEntries}
               />
               <ContextMenu
-                state={pageContextMenu}
-                onClose={() => setPageContextMenu(null)}
-                entries={pageContextEntries}
+                state={menus.pageContextMenu}
+                onClose={() => menus.setPageContextMenu(null)}
+                entries={menus.pageContextEntries}
                 ariaLabel="Page actions"
               />
 
@@ -359,92 +263,98 @@ export function ArtifactMemoryView(): React.JSX.Element {
                 <MemoryInstruments
                   collapsed={instrumentsCollapsed}
                   onToggleCollapsed={toggleInstruments}
-                  inspectorOpen={inspectorOpen}
-                  inspectorPane={inspectorPane}
-                  setInspectorVisibility={setInspectorVisibility}
-                  openInspectorPane={openInspectorPane}
-                  outgoingLinks={currentPageLinks?.totalOutgoing ?? 0}
-                  reviewPending={reviewPending}
-                  editing={Boolean(editing)}
-                  reviewing={Boolean(editReview)}
-                  detail={visibleDetail}
-                  pageMutationPending={pageMutationPending}
-                  beginEditing={beginEditing}
-                  closeEditor={closeEditor}
-                  openPageMenu={setPageContextMenu}
+                  inspectorOpen={inspector.open}
+                  inspectorPane={inspector.pane}
+                  setInspectorVisibility={inspector.setVisible}
+                  openInspectorPane={inspector.openPane}
+                  outgoingLinks={inspector.links?.totalOutgoing ?? 0}
+                  reviewPending={edit.reviewPending}
+                  editing={Boolean(edit.editing)}
+                  reviewing={Boolean(edit.review)}
+                  detail={doc.visibleDetail}
+                  pageMutationPending={doc.pageMutationPending}
+                  beginEditing={edit.beginEditing}
+                  closeEditor={edit.closeEditor}
+                  openPageMenu={menus.setPageContextMenu}
                 />
               )}
+
               <MemoryMain
                 labelledBy={tabs.length > 0 ? `memory-note-tab-${activeTab}` : undefined}
-                pageKey={selectedMeta?.path ?? "empty"}
+                pageKey={selectedPath ?? "empty"}
                 workspaceEmpty={workspaceEmpty}
                 editor={
-                  editing
+                  edit.editing
                     ? {
-                        path: editing.path,
-                        title: titleForPath(editing.path) ?? editing.path,
-                        baseContent: editing.baseContent,
-                        value: editing.draftContent,
-                        saving: editPending,
-                        error: editError,
-                        onClose: closeEditor,
-                        onChange: changeDraft
+                        path: edit.editing.path,
+                        title: titleForPath(edit.editing.path) ?? edit.editing.path,
+                        baseContent: edit.editing.baseContent,
+                        value: edit.editing.draftContent,
+                        saving: edit.editPending,
+                        error: edit.error,
+                        onClose: edit.closeEditor,
+                        onChange: edit.changeDraft
                       }
                     : null
                 }
                 note={{
-                  summary: selectedMeta,
-                  detail: visibleDetail,
-                  listLoading: loading,
-                  contentLoading,
-                  contentNotice,
-                  contentError,
+                  summary: nav.selectedArtifact,
+                  detail: doc.visibleDetail,
+                  listLoading: summaries.loading,
+                  contentLoading: doc.contentLoading,
+                  contentNotice: doc.contentNotice,
+                  contentError: doc.contentError,
                   wikiHandlers,
                   onFrontmatterChange:
-                    visibleDetail?.editable && visibleDetail.editableContent != null
-                      ? saveFrontmatter
+                    doc.visibleDetail?.editable && doc.visibleDetail.editableContent != null
+                      ? edit.saveFrontmatter
                       : undefined,
                   onRetry: () => {
-                    if (selectedMeta) refreshDetail();
+                    if (nav.selectedArtifact) doc.refresh();
                   }
                 }}
               />
             </ViewFill>
 
             <MemoryInspectorPlane
-              open={inspectorOpen}
-              pane={inspectorPane}
+              open={inspector.open}
+              pane={inspector.pane}
               layoutTarget={layoutTarget}
-              onClose={() => setInspectorVisibility(false)}
+              onClose={() => inspector.setVisible(false)}
               inspector={
-                inspectorDetail
+                inspector.detail
                   ? {
-                      page: inspectorDetail,
-                      links: currentPageLinks,
-                      history: currentPageHistory,
-                      linksLoading: linksLoading || !inspectorDetailIsCurrent,
-                      historyLoading: historyLoading || !inspectorDetailIsCurrent,
-                      linkError: inspectorDetailIsCurrent ? linkError : null,
-                      historyError: inspectorDetailIsCurrent ? historyError : null,
-                      navigationDisabled: reviewPending || !inspectorDetailIsCurrent,
+                      page: inspector.detail,
+                      links: inspector.links,
+                      history: inspector.history,
+                      linksLoading: inspector.linksLoading || !inspector.detailIsCurrent,
+                      historyLoading: inspector.historyLoading || !inspector.detailIsCurrent,
+                      linkError: inspector.detailIsCurrent ? inspector.linkError : null,
+                      historyError: inspector.detailIsCurrent ? inspector.historyError : null,
+                      navigationDisabled: edit.reviewPending || !inspector.detailIsCurrent,
                       titleForPath,
-                      onNavigate: navigateTo,
-                      onRetryLinks: retryLinks,
+                      onNavigate: nav.navigateTo,
+                      onRetryLinks: inspector.retryLinks,
                       onOpenDiff: (event, trigger) => {
-                        void openDiff(event, trigger, clearRestoreError);
+                        if (mutationPendingRef.current) return;
+                        if (!diffEvent) diffReturnFocus.current = trigger;
+                        setDiffClosing(false);
+                        doc.clearRestoreError();
+                        setDiffEvent(event);
                       }
                     }
                   : null
               }
             />
+
             <MemoryQuickSwitcher
               open={switcherOpen}
-              artifacts={navigableArtifacts}
-              recentPaths={recentPaths}
+              artifacts={navigable}
+              recentPaths={nav.recentPaths}
               onClose={() => setSwitcherOpen(false)}
               onSelect={(path) => {
                 setSwitcherOpen(false);
-                navigateTo(path, null);
+                nav.navigateTo(path, null);
               }}
             />
           </div>
@@ -455,56 +365,49 @@ export function ArtifactMemoryView(): React.JSX.Element {
             event={diffEvent}
             path={diffEvent.path}
             open={!diffClosing}
-            restorePending={restorePending}
-            restoreError={restoreError}
+            restorePending={doc.restorePending}
+            restoreError={doc.restoreError}
             onRestore={
-              visibleDetail?.path === diffEvent.path && visibleDetail.repositoryHead != null
-                ? () => {
-                    void restoreDocument({
-                      begin: beginInspectorRefresh,
-                      accept: acceptInspectorRefresh
-                    });
-                  }
+              doc.visibleDetail?.path === diffEvent.path && doc.visibleDetail.repositoryHead != null
+                ? () =>
+                    void doc.restore({
+                      begin: inspector.beginExternalRefresh,
+                      accept: inspector.acceptExternalRefresh
+                    })
                 : undefined
             }
             onOpenChange={(open) => setDiffClosing(!open)}
             onExitComplete={() => {
-              finishDiffExit(clearRestoreError);
+              setDiffEvent(null);
+              setDiffClosing(false);
+              doc.clearRestoreError();
             }}
           />
         )}
 
-        {editReview && reviewPresentation && (
+        {edit.review && edit.reviewPresentation && (
           <MemoryEditReview
-            kind={editReview.kind}
+            kind={edit.review.kind}
             reviewId={
-              editReview.kind === "preview"
-                ? editReview.preview.id
-                : `conflict:${editReview.conflict.currentRevision}`
+              edit.review.kind === "preview"
+                ? edit.review.preview.id
+                : `conflict:${edit.review.conflict.currentRevision}`
             }
-            path={reviewPresentation.path}
-            baseContent={reviewPresentation.baseContent}
-            draftContent={reviewPresentation.draftContent}
-            conflict={editReview.kind === "conflict" ? editReview.conflict : undefined}
-            pending={reviewPending}
-            error={editError}
+            path={edit.reviewPresentation.path}
+            baseContent={edit.reviewPresentation.baseContent}
+            draftContent={edit.reviewPresentation.draftContent}
+            conflict={edit.review.kind === "conflict" ? edit.review.conflict : undefined}
+            pending={edit.reviewPending}
+            error={edit.error}
             closing={reviewClosing}
             onExitComplete={finishReviewExit}
-            onApply={() => void applyEditReview()}
-            onCancel={returnFromEditReview}
-            onRebase={rebaseConflict}
+            onApply={() => void edit.applyReview()}
+            onCancel={edit.returnFromReview}
+            onRebase={edit.rebaseConflict}
           />
         )}
       </div>
-      <WikiRenameDialog
-        step={rename.step}
-        pending={rename.pending}
-        error={rename.error}
-        onClose={rename.close}
-        onEdit={rename.edit}
-        onPreview={(ask) => void rename.preview(ask)}
-        onConfirm={(review) => void rename.confirm(review)}
-      />
+      <WikiRenameDialog rename={rename} />
     </>
   );
 }

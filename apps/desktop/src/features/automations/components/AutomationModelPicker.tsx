@@ -1,20 +1,36 @@
-import { useMemo } from "react";
 import {
   MODEL_SETTINGS_CHANGE,
   REASONING_TARGET,
   type ModelSettingsChange,
   type ReasoningTarget
 } from "@arden-hq/protocol/models";
-import { useMutationState } from "@/hooks/useMutationState";
-import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
+import { useMemo } from "react";
 import { fetchServerConfig, updateModelSettings } from "@/actions/server";
-import { Sparkles } from "@/components/icons";
 import { ModelPicker } from "@/components/domain/ModelPickers";
-import { catalogReasoningEfforts, pickerProviders } from "@/components/domain/modelPickerOptions";
-import { useAutomationModel } from "@/features/automations/hooks/useRunSetupReads";
+import {
+  catalogReasoningEfforts,
+  pickerProviders,
+  pickModelName
+} from "@/components/domain/modelPickerOptions";
+import { Sparkles } from "@/components/icons";
 import { SetupRowContent } from "@/components/layout/SetupRows";
+import { useMutationState } from "@/hooks/useMutationState";
 import { reportActionFailure } from "@/lib/format/actionFailure";
+import { modelTail } from "@/lib/models/modelNames";
 import { showNotice } from "@/lib/toast/toast";
+import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
+
+function useAutomationModel(model: string | null, chatModel?: string | null) {
+  const catalog = serverModelsRemote.useValue();
+  const config = serverConfigRemote.useValue();
+  const inherited =
+    chatModel === undefined ? undefined : (chatModel ?? config?.models.chat.modelId);
+  const effectiveModel = model ?? inherited ?? config?.models.roles.background?.modelId ?? "";
+  let label = "Background model";
+  if (model) label = modelTail(model);
+  else if (chatModel !== undefined) label = pickModelName(effectiveModel, catalog);
+  return { catalog, config, effectiveModel, label };
+}
 
 export function AutomationModelPicker({
   mutable,
@@ -29,12 +45,8 @@ export function AutomationModelPicker({
   changed?: boolean | undefined;
   onChange: (model: string | null) => void;
 }): React.JSX.Element {
-  const catalog = serverModelsRemote.useValue();
-  const config = serverConfigRemote.useValue();
+  const { catalog, config, effectiveModel, label } = useAutomationModel(model, chatModel);
   const { busy: pendingEffort, run } = useMutationState();
-
-  const background = config?.models.roles.background;
-  const { effectiveModel, label } = useAutomationModel({ model, chatModel });
   const groups = useMemo(
     () => pickerProviders(catalog, config, effectiveModel),
     [catalog, config, effectiveModel]
@@ -75,7 +87,7 @@ export function AutomationModelPicker({
       currentModel={effectiveModel}
       currentEffort={
         model === null && chatModel === undefined
-          ? (background?.reasoningEffort ?? null)
+          ? (config?.models.roles.background?.reasoningEffort ?? null)
           : (config?.models.reasoningByModel[effectiveModel] ?? null)
       }
       groups={groups}

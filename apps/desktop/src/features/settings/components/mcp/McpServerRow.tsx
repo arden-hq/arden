@@ -1,7 +1,6 @@
-import type { ConnectionActionLabel } from "@/features/settings/components/mcp/connectionStatusValues";
-import { ICON } from "@/lib/theme/icons";
 import { MCP_SIGN_IN_ACTION, mcpServerNeedsSignIn, type McpServer } from "@arden-hq/protocol/mcp";
-
+import { countOf } from "@arden-hq/std/count";
+import type { JSX } from "react";
 import { reconnectMcpServer, startMcpOAuth } from "@/api/mcp";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { resolveBrandSlug } from "@/components/brand/resolveBrandSlug";
@@ -9,10 +8,14 @@ import {
   ConnectionAction,
   ConnectionStatus
 } from "@/features/settings/components/mcp/connectionStatus";
-import { connectionSummary } from "@/features/settings/components/mcp/connectionFailure";
 import { SettingsDataRow } from "@/features/settings/components/SettingsPage";
-import { openPendingAuthorization } from "@/features/settings/lib/mcpSetup";
+import {
+  connectionSummary,
+  openPendingAuthorization,
+  type ConnectionActionLabel
+} from "@/features/settings/lib/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
+import { ICON } from "@/lib/theme/icons";
 
 function serverPlace(server: McpServer): string {
   if (server.transport.type === "stdio") return server.transport.command;
@@ -31,33 +34,33 @@ export function McpServerRow({
   server: McpServer;
   onManage: () => void;
   onChanged: () => Promise<void>;
-}): React.JSX.Element {
+}): JSX.Element {
   const { busy, error, run } = useMutationState();
   const oauth = server.transport.type === "http" && server.transport.auth === "oauth";
-  const toolLabel = `${server.tools.length} ${server.tools.length === 1 ? "tool" : "tools"}`;
 
-  function authenticate(): void {
-    void run(async () => {
-      const result = await startMcpOAuth(server.name);
-      await onChanged();
-      await openPendingAuthorization(result);
-    });
-  }
-
-  function reconnect(): void {
-    void run(async () => {
-      await reconnectMcpServer(server.name);
-      await onChanged();
-    });
-  }
-
-  const action = serverAction();
-
-  function serverAction(): { label: ConnectionActionLabel; run: () => void } {
-    if (mcpServerNeedsSignIn(server) && oauth)
-      return { label: MCP_SIGN_IN_ACTION, run: authenticate };
-    if (server.enabled && server.status === "failed") return { label: "Retry", run: reconnect };
-    return { label: "Manage", run: onManage };
+  let action: { label: ConnectionActionLabel; run: () => void } = {
+    label: "Manage",
+    run: onManage
+  };
+  if (mcpServerNeedsSignIn(server) && oauth) {
+    action = {
+      label: MCP_SIGN_IN_ACTION,
+      run: () =>
+        void run(async () => {
+          const result = await startMcpOAuth(server.name);
+          await onChanged();
+          await openPendingAuthorization(result);
+        })
+    };
+  } else if (server.enabled && server.status === "failed") {
+    action = {
+      label: "Retry",
+      run: () =>
+        void run(async () => {
+          await reconnectMcpServer(server.name);
+          await onChanged();
+        })
+    };
   }
 
   return (
@@ -74,7 +77,13 @@ export function McpServerRow({
         />
       }
       title={server.name}
-      sub={error ?? connectionSummary([server], `${serverPlace(server)}, ${toolLabel}`)}
+      sub={
+        error ??
+        connectionSummary(
+          [server],
+          `${serverPlace(server)}, ${countOf(server.tools.length, "tool")}`
+        )
+      }
       cell={<ConnectionStatus servers={[server]} />}
       end={
         <ConnectionAction

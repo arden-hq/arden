@@ -15,7 +15,7 @@ import {
   selectForegroundConnectionLabel,
   selectForegroundThinking
 } from "@/features/chat/lib/foregroundRunStatus";
-import { ongoingForegroundCall } from "@/features/chat/lib/workingLabel";
+import { ongoingForegroundCall } from "@/features/chat/lib/messageShared";
 import { usePublishWorkingStripText, type WorkingStripTarget } from "@/stores/working-strip-text";
 import { operationLabel, waitingCallVerb } from "@/domain/activity/operationLabel";
 import { CallObject } from "@/components/domain/ActivityRows";

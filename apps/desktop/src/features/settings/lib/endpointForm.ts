@@ -16,9 +16,7 @@ export const ENDPOINT_PRESETS = {
 } as const;
 
 type EndpointPreset = keyof typeof ENDPOINT_PRESETS;
-
 export type EndpointService = EndpointPreset | "custom";
-
 export const ENDPOINT_SERVICES: ReadonlyArray<EndpointService> = ["openrouter", "custom"];
 
 export type EndpointCheck =
@@ -40,13 +38,22 @@ export interface EndpointForm {
   readonly check: EndpointCheck;
 }
 
-function serviceOf(saved: ModelEndpoint): EndpointService {
-  const preset = ENDPOINT_SERVICES.find(
+const BLANK_FORM: EndpointForm = {
+  url: "",
+  model: "",
+  key: "",
+  header: false,
+  headerName: "X-Api-Key",
+  headerValue: "",
+  service: "custom",
+  check: { kind: "empty" }
+};
+
+const serviceOf = (saved: ModelEndpoint): EndpointService =>
+  ENDPOINT_SERVICES.find(
     (service): service is EndpointPreset =>
       service !== "custom" && sameOrigin(saved.baseUrl, ENDPOINT_PRESETS[service].url)
-  );
-  return preset ?? "custom";
-}
+  ) ?? "custom";
 
 function withEndpointPreset(form: EndpointForm, preset: EndpointPreset): EndpointForm {
   const selected = ENDPOINT_PRESETS[preset];
@@ -81,26 +88,22 @@ export function withEndpointService(
 }
 
 export function openForm(saved: ModelEndpoint | null): EndpointForm {
-  const blank: EndpointForm = {
-    url: "",
-    model: "",
-    key: "",
-    header: false,
-    headerName: "X-Api-Key",
-    headerValue: "",
-    service: "custom",
-    check: { kind: "empty" }
-  };
-  if (saved === null) return withEndpointPreset(blank, "openrouter");
+  if (saved === null) return withEndpointPreset(BLANK_FORM, "openrouter");
   return {
-    ...blank,
+    ...BLANK_FORM,
     url: saved.baseUrl,
     model: saved.model,
     header: saved.auth.kind === "header",
-    headerName: saved.auth.kind === "header" ? saved.auth.name : blank.headerName,
+    headerName: saved.auth.kind === "header" ? saved.auth.name : BLANK_FORM.headerName,
     service: serviceOf(saved)
   };
 }
+
+export const savedEndpointOf = (slot: ModelEndpointSlot): ModelEndpoint | null =>
+  slot.state === MODEL_ENDPOINT_SLOT.saved ? slot.endpoint : null;
+
+export const savedKeyAt = (saved: ModelEndpoint | null): string | undefined =>
+  saved?.auth.kind === "bearer" ? saved.baseUrl : undefined;
 
 export function draftOf(
   form: EndpointForm,
@@ -109,33 +112,25 @@ export function draftOf(
   const url = form.url.trim();
   const model = form.model.trim();
   if (url === "" || model === "") return undefined;
-  const auth = authOf(form, saved);
-  if (auth === undefined) return undefined;
-  return { baseUrl: url, format: "openai-embeddings", model, input: "text", auth };
-}
-
-function authOf(
-  form: EndpointForm,
-  saved: ModelEndpoint | null
-): ModelEndpointDraft["auth"] | undefined {
+  let auth: ModelEndpointDraft["auth"] | undefined;
   if (form.header) {
     const name = form.headerName.trim();
-    if (form.headerValue !== "" && name !== "")
-      return { kind: "header", name, value: form.headerValue };
-    return saved?.auth.kind === "header" &&
+    if (form.headerValue !== "" && name !== "") {
+      auth = { kind: "header", name, value: form.headerValue };
+    } else if (
+      saved?.auth.kind === "header" &&
       saved.auth.name === name &&
       sameOrigin(saved.baseUrl, form.url)
-      ? { kind: "keep" }
-      : undefined;
+    ) {
+      auth = { kind: "keep" };
+    }
+  } else {
+    auth = keyAuth({ key: form.key, url: form.url, savedKeyAt: savedKeyAt(saved) });
   }
-  return keyAuth({ key: form.key, url: form.url, savedKeyAt: savedKeyAt(saved) });
+  return auth === undefined
+    ? undefined
+    : { baseUrl: url, format: "openai-embeddings", model, input: "text", auth };
 }
-
-export const savedEndpointOf = (slot: ModelEndpointSlot): ModelEndpoint | null =>
-  slot.state === MODEL_ENDPOINT_SLOT.saved ? slot.endpoint : null;
-
-export const savedKeyAt = (saved: ModelEndpoint | null): string | undefined =>
-  saved?.auth.kind === "bearer" ? saved.baseUrl : undefined;
 
 export function checkOf(result: ModelEndpointSaveResult): EndpointCheck {
   switch (result.result) {

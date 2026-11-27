@@ -39,7 +39,7 @@ import type {
   TranscriptProjectionTarget
 } from "@/stores/transcript-projection-types";
 import { toolDisplay } from "@/domain/tool-display";
-import { formatCallTarget } from "@/stores/tool-call-target";
+import { formatCallTarget } from "@/stores/transcript-projection-helpers";
 
 const toolExecution = (value: unknown): "runtime" | "provider" =>
   value === "provider" ? "provider" : "runtime";

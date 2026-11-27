@@ -1,24 +1,23 @@
-import { useAfterFrames } from "@/lib/react/useFrames";
-import { use, useCallback, useMemo, useRef, useState } from "react";
-import { useTimeout } from "@/lib/react/useTimeout";
-import { completeStatements, guardBlock } from "@arden-hq/answer-ui";
+import { createElement, use, useCallback, useMemo, useRef, useState } from "react";
+import {
+  ANSWER_PARTS,
+  ANSWER_UI_ROOT,
+  COMPONENT_NAMES,
+  completeStatements,
+  guardBlock,
+  type ComponentName,
+  type PartProps
+} from "@arden-hq/answer-ui";
 import { answerBlockBodies } from "@arden-hq/protocol/chat";
-import { type ParseResult } from "@openuidev/lang-core";
-import { Renderer } from "@openuidev/react-lang";
+import type { ParseResult } from "@openuidev/lang-core";
+import { Renderer, createLibrary, type ComponentRenderer } from "@openuidev/react-lang";
+import type { AnswerBlockValues } from "@/api/answerBlocks";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { MOTION } from "@/lib/motion/tokens";
-import { AnswerBlockPending } from "@/features/chat/answer-ui/AnswerBlockPending";
-import { answerLibrary } from "@/features/chat/answer-ui/answerLibrary";
-import {
-  AnswerBlockHostContext,
-  AnswerBlockReadyContext,
-  AnswerBlockSnapContext
-} from "@/features/chat/answer-ui/blockHost";
-import {
-  blockOrdinal,
-  sameBodyBefore,
-  trackDrawnBlock
-} from "@/features/chat/answer-ui/blockIdentity";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useAfterFrames } from "@/lib/react/useFrames";
+import { useTimeout } from "@/lib/react/useTimeout";
 import {
   answerBlockRead,
   flushAnswerBlock,
@@ -28,11 +27,115 @@ import {
   writeAnswerBlock,
   type AnswerBlockAddress
 } from "@/stores/answerBlockState";
-import type { AnswerBlockValues } from "@/api/answerBlocks";
-import { toolResultProvider } from "@/features/chat/answer-ui/toolResults";
-import "@/features/chat/answer-ui/answer-ui.css";
-import { useAfterLayout } from "@/lib/react/observeLayout";
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import {
+  AnswerBlockPending,
+  ButtonPart,
+  ChecklistPart,
+  ChildPart,
+  CopyPart,
+  GalleryPart,
+  ImagePart,
+  ListPart,
+  OptionCardsPart,
+  RowPart,
+  RowsPart,
+  SegmentedPart,
+  SliderPart,
+  StackPart,
+  StepperPart,
+  SwitchPart,
+  TabsPart,
+  VisualCardsPart
+} from "./answerParts";
+import {
+  BarChartPart,
+  CalloutPart,
+  FormulaPart,
+  HeaderPart,
+  LineChartPart,
+  MetricPart,
+  PlotPart,
+  StepPart,
+  StepsPart,
+  SummaryPart,
+  TablePart,
+  TilePart,
+  TilesPart
+} from "./figureParts";
+import { AppPart, ChartPart, DiagramPart } from "./frameParts";
+import {
+  blockOrdinal,
+  keyedRenderNode,
+  sameBodyBefore,
+  toolResultProvider,
+  trackDrawnBlock
+} from "./answerRuntime";
+import {
+  AnswerBlockHostContext,
+  AnswerBlockReadyContext,
+  AnswerBlockSnapContext
+} from "./blockHost";
+import "./answer-ui.css";
+
+const RENDERERS = {
+  Stack: StackPart,
+  Header: HeaderPart,
+  Option: ChildPart,
+  Segmented: SegmentedPart,
+  Slider: SliderPart,
+  Switch: SwitchPart,
+  Metric: MetricPart,
+  Formula: FormulaPart,
+  Summary: SummaryPart,
+  BarChart: BarChartPart,
+  Col: ChildPart,
+  Table: TablePart,
+  Callout: CalloutPart,
+  Row: RowPart,
+  List: ListPart,
+  VisualCard: ChildPart,
+  VisualCards: VisualCardsPart,
+  OptionCard: ChildPart,
+  OptionCards: OptionCardsPart,
+  Tile: TilePart,
+  Tiles: TilesPart,
+  Step: StepPart,
+  Steps: StepsPart,
+  TabItem: ChildPart,
+  Tabs: TabsPart,
+  Photo: ChildPart,
+  Gallery: GalleryPart,
+  Stepper: StepperPart,
+  CheckItem: ChildPart,
+  Checklist: ChecklistPart,
+  Copy: CopyPart,
+  Series: ChildPart,
+  LineChart: LineChartPart,
+  Plot: PlotPart,
+  Chart: ChartPart,
+  Diagram: DiagramPart,
+  App: AppPart,
+  Rows: RowsPart,
+  Image: ImagePart,
+  Button: ButtonPart
+} satisfies { readonly [K in ComponentName]: ComponentRenderer<PartProps<K>> };
+
+function inBlock<R extends ComponentRenderer<never>>(Part: R): R {
+  const part: ComponentRenderer<never> = Part;
+  const InBlock: ComponentRenderer<never> = (props) =>
+    use(AnswerBlockReadyContext)
+      ? createElement(part, { ...props, renderNode: keyedRenderNode(props.renderNode) })
+      : null;
+  return InBlock as R;
+}
+
+const answerLibrary = createLibrary({
+  root: ANSWER_UI_ROOT,
+  components: COMPONENT_NAMES.map((name) => ({
+    ...ANSWER_PARTS[name],
+    component: inBlock(RENDERERS[name])
+  }))
+});
 
 export default function AnswerBlock({
   body,

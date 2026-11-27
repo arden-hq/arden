@@ -1,13 +1,11 @@
-import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { useRef, useState } from "react";
-import { InlineError } from "@/components/ui/InlineError";
+import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { DiffReview } from "@/components/ui/DiffReview";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
+import { InlineError } from "@/components/ui/InlineError";
 import { useResizeObserver } from "@/lib/react/observeLayout";
-
-const REVISION_LABEL_LENGTH = 8;
 
 export interface MemoryConflict {
   currentRevision: string;
@@ -29,7 +27,7 @@ export function MemoryEditReview({
   closing = false,
   onExitComplete
 }: {
-  kind: MemoryEditReviewKind;
+  kind: "preview" | "conflict";
   reviewId: string;
   path: string;
   baseContent: string;
@@ -45,18 +43,27 @@ export function MemoryEditReview({
 }): React.JSX.Element {
   const sheetRef = useRef<HTMLDivElement>(null);
   const [stacked, setStacked] = useState(true);
-
   useResizeObserver(
     sheetRef,
     () => {
-      const container = sheetRef.current;
-      if (container) setStacked(container.clientWidth < 860);
+      if (sheetRef.current) setStacked(sheetRef.current.clientWidth < 860);
     },
     [],
     { immediate: true }
   );
 
   const shown = kind === "conflict" ? conflict : undefined;
+  const conflictPanes = shown
+    ? [
+        {
+          label: "Current page",
+          heading: `Current page, rev ${shown.currentRevision.slice(0, 8)}`,
+          content: shown.currentContent
+        },
+        { label: "Your draft", heading: "Your draft", content: draftContent }
+      ]
+    : [];
+
   return (
     <Dialog
       open={!closing}
@@ -67,44 +74,25 @@ export function MemoryEditReview({
       scroll={false}
       disableEscape={pending}
       ariaLabel={shown ? `Three-way conflict for ${path}` : `Review memory edit for ${path}`}
-      header={
-        shown
-          ? {
-              title: "Page changed elsewhere",
-              meta: path
-            }
-          : { title: "Review changes", meta: path }
-      }
+      header={{ title: shown ? "Page changed elsewhere" : "Review changes", meta: path }}
       footer={
-        shown ? (
-          <>
-            <Button aria-label="Back to draft" disabled={pending} onClick={onCancel}>
-              Back to draft
-            </Button>
-            <Button
-              variant="primary"
-              aria-label="Continue with current page"
-              disabled={pending}
-              onClick={onRebase}
-            >
-              Continue with current
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button disabled={pending} onClick={onCancel}>
-              Back to edit
-            </Button>
-            <Button
-              variant="primary"
-              aria-label="Apply changes"
-              disabled={pending}
-              onClick={onApply}
-            >
-              Apply changes
-            </Button>
-          </>
-        )
+        <>
+          <Button
+            aria-label={shown ? "Back to draft" : undefined}
+            disabled={pending}
+            onClick={onCancel}
+          >
+            {shown ? "Back to draft" : "Back to edit"}
+          </Button>
+          <Button
+            variant="primary"
+            aria-label={shown ? "Continue with current page" : "Apply changes"}
+            disabled={pending}
+            onClick={shown ? onRebase : onApply}
+          >
+            {shown ? "Continue with current" : "Apply changes"}
+          </Button>
+        </>
       }
     >
       <div
@@ -112,45 +100,31 @@ export function MemoryEditReview({
         data-memory-edit-review
         className="memory-edit-review__sheet flex min-w-0 flex-col outline-none"
       >
+        <p role="status" aria-live="polite" className="sr-only">
+          {shown
+            ? `Conflict ${reviewId} detected for ${path}. Your draft is preserved.`
+            : `Reviewing changes to ${path}, review ${reviewId}`}
+        </p>
         {shown ? (
-          <>
-            <p role="status" aria-live="polite" className="sr-only">
-              Conflict {reviewId} detected for {path}. Your draft is preserved.
-            </p>
-            <EdgeScroll look="conflict" data-inset="review">
+          <EdgeScroll look="conflict" data-inset="review">
+            {conflictPanes.map((pane) => (
               <section
-                aria-label="Current page"
+                key={pane.label}
+                aria-label={pane.label}
                 className="flex min-h-[var(--review-pane-height)] min-w-0 flex-col"
               >
-                <h2 className="mb-1 text-xs font-semibold text-muted">
-                  Current page, rev {shown.currentRevision.slice(0, REVISION_LABEL_LENGTH)}
-                </h2>
+                <h2 className="mb-1 text-xs font-semibold text-muted">{pane.heading}</h2>
                 <DiffReview
                   before={{ path, content: baseContent }}
-                  after={{ path, content: shown.currentContent }}
+                  after={{ path, content: pane.content }}
                   layout="stacked"
                   hideFooter
                 />
               </section>
-              <section
-                aria-label="Your draft"
-                className="flex min-h-[var(--review-pane-height)] min-w-0 flex-col"
-              >
-                <h2 className="mb-1 text-xs font-semibold text-muted">Your draft</h2>
-                <DiffReview
-                  before={{ path, content: baseContent }}
-                  after={{ path, content: draftContent }}
-                  layout="stacked"
-                  hideFooter
-                />
-              </section>
-            </EdgeScroll>
-          </>
+            ))}
+          </EdgeScroll>
         ) : (
           <>
-            <p role="status" aria-live="polite" className="sr-only">
-              {`Reviewing changes to ${path}, review ${reviewId}`}
-            </p>
             <div className="memory-edit-review__body min-w-0 flex-1" data-inset="review">
               <DiffReview
                 before={{ path, content: baseContent }}
@@ -171,5 +145,3 @@ export function MemoryEditReview({
     </Dialog>
   );
 }
-
-type MemoryEditReviewKind = "preview" | "conflict";

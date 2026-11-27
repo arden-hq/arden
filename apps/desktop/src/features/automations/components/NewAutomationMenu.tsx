@@ -1,28 +1,22 @@
-import type { RefObject } from "react";
 import {
   AUTOMATION_ACTIVITY_TRIGGERS,
   AUTOMATION_EVENTS,
   TRIGGER_STATE
 } from "@arden-hq/protocol/automations";
+import type { RefObject } from "react";
 import { Stack } from "@/components/layout/Layout";
-import { TEMPLATES, type AutomationPreset } from "@/features/automations/lib/templates";
 import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { MenuHeading, MenuItem } from "@/components/ui/MenuItem";
+import { TEMPLATES, type AutomationPreset } from "@/features/automations/lib/templates";
 
 function cadenceForPayload(payload: AutomationPreset): string | undefined {
   const [trigger] = payload.triggers;
-  if (trigger === undefined) return undefined;
+  if (!trigger) return undefined;
   switch (trigger.type) {
     case "time":
-      switch (trigger.schedule.kind) {
-        case TRIGGER_STATE.interval:
-          return `every ${trigger.schedule.every}`;
-        case TRIGGER_STATE.daily:
-          return trigger.schedule.days;
-        case TRIGGER_STATE.next:
-        case TRIGGER_STATE.once:
-          return "once";
-      }
+      if (trigger.schedule.kind === TRIGGER_STATE.interval)
+        return `every ${trigger.schedule.every}`;
+      return trigger.schedule.kind === TRIGGER_STATE.daily ? trigger.schedule.days : "once";
     case "event":
       return AUTOMATION_EVENTS[trigger.event_type].name;
     case "idle":
@@ -30,44 +24,6 @@ function cadenceForPayload(payload: AutomationPreset): string | undefined {
     case "count":
       return AUTOMATION_ACTIVITY_TRIGGERS.count.summary(trigger.every_n);
   }
-}
-
-function RichRow({
-  title,
-  description,
-  cadence,
-  onClick
-}: {
-  title: string;
-  description?: string | undefined;
-  cadence?: string | undefined;
-  onClick: () => void;
-}) {
-  return (
-    <MenuItem
-      rich
-      tall
-      trailing={
-        cadence ? (
-          <Stack row nowrap push>
-            <em className="shrink-0 whitespace-nowrap text-2xs font-medium leading-[var(--leading-metadata)] not-italic text-muted tabular-nums">
-              {cadence}
-            </em>
-          </Stack>
-        ) : null
-      }
-      onClick={onClick}
-    >
-      <span className="grid min-w-0 gap-0.5">
-        <b className="block text-xs font-medium leading-[var(--leading-label)]">{title}</b>
-        {description && (
-          <small className="block text-2xs leading-[var(--leading-metadata)] text-muted">
-            {description}
-          </small>
-        )}
-      </span>
-    </MenuItem>
-  );
 }
 
 export function NewAutomationMenu({
@@ -85,7 +41,22 @@ export function NewAutomationMenu({
     onPick(preset);
     onClose();
   };
-
+  const items = [
+    ...TEMPLATES.map((t) => ({
+      key: t.id,
+      title: t.name,
+      description: t.blurb,
+      cadence: cadenceForPayload(t.payload),
+      preset: t.payload as AutomationPreset | null
+    })),
+    {
+      key: "scratch",
+      title: "Start from scratch",
+      description: undefined,
+      cadence: undefined,
+      preset: null
+    }
+  ];
   return (
     <AnchoredPopover
       open={open}
@@ -96,16 +67,32 @@ export function NewAutomationMenu({
       menuSize="broad"
     >
       <MenuHeading>Templates</MenuHeading>
-      {TEMPLATES.map((t) => (
-        <RichRow
-          key={t.id}
-          title={t.name}
-          description={t.blurb}
-          cadence={cadenceForPayload(t.payload)}
-          onClick={() => pick(t.payload)}
-        />
+      {items.map((item) => (
+        <MenuItem
+          key={item.key}
+          rich
+          tall
+          trailing={
+            item.cadence ? (
+              <Stack row nowrap push>
+                <em className="shrink-0 whitespace-nowrap text-2xs font-medium leading-[var(--leading-metadata)] not-italic text-muted tabular-nums">
+                  {item.cadence}
+                </em>
+              </Stack>
+            ) : null
+          }
+          onClick={() => pick(item.preset)}
+        >
+          <span className="grid min-w-0 gap-0.5">
+            <b className="block text-xs font-medium leading-[var(--leading-label)]">{item.title}</b>
+            {item.description && (
+              <small className="block text-2xs leading-[var(--leading-metadata)] text-muted">
+                {item.description}
+              </small>
+            )}
+          </span>
+        </MenuItem>
       ))}
-      <RichRow title="Start from scratch" onClick={() => pick(null)} />
     </AnchoredPopover>
   );
 }

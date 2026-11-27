@@ -1,15 +1,39 @@
-import { useCachedRead } from "@/hooks/useCachedRead";
+import { useMemo } from "react";
 import { openWorkflowReference } from "@/actions/workflows";
 import { InlineError } from "@/components/ui/InlineError";
 import { Spinner } from "@/components/ui/Spinner";
-import { useMemo } from "react";
-import type { ScriptCallItem } from "@/stores/activity-types";
-import { workflowRunFromItem, settledTrace } from "@/stores/workflow-trace";
-import { useReconciledWorkflowTrace } from "@/hooks/useDurableWorkflow";
+import { isCodeMode } from "@/domain/activity/agent";
 import { WorkResults } from "@/features/chat/components/WorkResults";
+import { useCachedRead } from "@/hooks/useCachedRead";
+import { useReconciledWorkflowTrace } from "@/hooks/useDurableWorkflow";
 import { LOAD_PHASE } from "@/lib/data/loadView";
+import type { ActivityItem } from "@/stores";
+import { ACTIVITY_ITEM_PRESENTATION, type ScriptCallItem } from "@/stores/activity-types";
+import { workflowRunFromItem, settledTrace } from "@/stores/workflow-trace";
 
-export function WorkflowWork({
+export function WorkEvidence({
+  items,
+  sessionId,
+  messageId
+}: {
+  items: readonly ActivityItem[];
+  sessionId: string | null;
+  messageId?: string | undefined;
+}): React.JSX.Element {
+  const visibleItems = items.filter(
+    (item) => item.presentation !== ACTIVITY_ITEM_PRESENTATION.status
+  );
+  return (
+    <>
+      {visibleItems.filter(isCodeMode).map((item) => (
+        <WorkflowWork key={item.id} item={item} sessionId={sessionId} messageId={messageId} />
+      ))}
+      <WorkResults items={visibleItems.filter((item) => !isCodeMode(item))} messageId={messageId} />
+    </>
+  );
+}
+
+function WorkflowWork({
   item,
   sessionId,
   messageId

@@ -1,28 +1,115 @@
-import { QUESTION_TEXT } from "@arden-hq/protocol/runs";
-import { resolutionOf, timerOf } from "@/domain/run/runQuestion";
-import { Button } from "@/components/ui/Button";
-import { RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND } from "@arden-hq/protocol/runs";
-import { startedGroupMark } from "@/domain/chat/chatGroups";
-import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
-import { Fragment, useRef, useState } from "react";
 import clsx from "clsx";
-import type { RunQuestion as Question } from "@arden-hq/protocol/runs";
+import { Fragment, useCallback, useRef, useState, type ReactNode } from "react";
+import {
+  QUESTION_TEXT,
+  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
+  type RunQuestion as Question
+} from "@arden-hq/protocol/runs";
+import type { FocusChoice } from "@arden-hq/protocol/sessions/focus-choices";
+import { answerText, chosenIds, continuityRecordKey } from "@/components/domain/askAnswers";
+import { AskStack } from "@/components/ui/AskShell";
+import { Button } from "@/components/ui/Button";
+import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import {
   ChoicePills,
   SettledCard,
-  SettledCardSection,
   SettledCardPart,
+  SettledCardSection,
   type ChoicePill
 } from "@/components/ui/SettledCard";
-import { InlineMarkup } from "@/components/ui/InlineMarkup";
-import { answerText, chosenIds, continuityRecordKey } from "@/components/domain/askAnswers";
-import { continuedElsewhere, numberedItems, timerTook } from "@/domain/run/answeredStretches";
-import type { FocusChoice } from "@arden-hq/protocol/sessions/focus-choices";
-import { useFocusChoice } from "@/stores/focusChoices";
-import { MessageActionTray, MessageTimestamp } from "./MessageActions";
-import { NewLineFor } from "./CommunicationRow";
-import { ChatDoorLine } from "./ChatDoorLine";
+import { ChatGroupSource } from "@/domain/chat/ChatGroupSource";
+import {
+  chatGroupAttributes,
+  sameChatGroup,
+  startedGroupMark,
+  type ChatGroupMark
+} from "@/domain/chat/chatGroups";
+import {
+  continuedElsewhere,
+  numberedItems,
+  questionPieces,
+  timerTook
+} from "@/domain/run/answeredStretches";
+import { resolutionOf, timerOf } from "@/domain/run/runQuestion";
+import { observeChatSurfaceBoundaries } from "@/features/chat/lib/chatSurfaceBoundaries";
 import { useResizeObserver } from "@/lib/react/observeLayout";
+import { useFocusChoice } from "@/stores/focusChoices";
+import { ChatDoorLine, MessageActionTray, MessageTimestamp, NewLineFor } from "./MessageActions";
+
+export function QuestionTimeline({
+  questions,
+  continuity,
+  heldApart,
+  answeredElsewhere,
+  nameOf,
+  after,
+  children
+}: {
+  questions: readonly Question[];
+  after?: ChatGroupMark | null | undefined;
+  continuity: boolean;
+  heldApart: ReadonlySet<string>;
+  answeredElsewhere: ReadonlySet<string>;
+  nameOf: (question: Question) => string | undefined;
+  children: (question: Question) => ReactNode;
+}): React.JSX.Element | null {
+  const pieces = questionPieces(questions, answeredElsewhere);
+  const first = pieces[0]?.questions[0];
+  const mark: ChatGroupMark | null =
+    first === undefined
+      ? null
+      : startedGroupMark({
+          runId: first.run_id,
+          turnId: first.turn_id,
+          at: Date.parse(first.created_at)
+        });
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    if (node === null || node.closest(".chat-row") !== null) return;
+    return observeChatSurfaceBoundaries(node);
+  }, []);
+  if (pieces.length === 0) return null;
+  return (
+    <div
+      ref={attach}
+      className="ask-timeline"
+      {...(mark === null ? {} : chatGroupAttributes(mark))}
+      data-group-break={
+        pieces[0]?.kind === "answered" || sameChatGroup(after, mark) ? undefined : ""
+      }
+    >
+      {pieces.map((piece) => {
+        if (piece.kind === "cards") {
+          const rows = piece.questions.map((question) => ({
+            question,
+            key: continuityRecordKey(question, continuity)
+          }));
+          return (
+            <Fragment key={piece.key}>
+              <NewLineFor recordKey={rows[0]?.key} />
+              <AskStack>
+                {rows.map(({ question, key }, index) => (
+                  <Fragment key={question.question_id}>
+                    {index > 0 && <NewLineFor recordKey={key} />}
+                    {children(question)}
+                  </Fragment>
+                ))}
+              </AskStack>
+            </Fragment>
+          );
+        }
+        return (
+          <AnsweredFold
+            key={piece.key}
+            questions={piece.questions}
+            continuity={continuity}
+            fresh={piece.questions.some((question) => heldApart.has(question.question_id))}
+            nameOf={nameOf}
+          />
+        );
+      })}
+    </div>
+  );
+}
 
 export function AnsweredFold({
   questions,
@@ -38,27 +125,31 @@ export function AnsweredFold({
   return questions.map((question) => {
     const key = continuityRecordKey(question, continuity);
     const keys = key === undefined ? [] : [key];
+    const mark = startedGroupMark({
+      runId: question.run_id,
+      turnId: question.turn_id,
+      at: Date.parse(question.created_at)
+    });
     if (continuedElsewhere(question)) {
       return (
         <ContinuedLine
           key={question.question_id}
           question={question}
+          mark={mark}
           recordKeys={keys}
           fresh={fresh}
         />
       );
     }
-    const at = answeredAt(question);
+    const at =
+      resolutionOf(question)?.resolved_at ??
+      (timerTook(question) ? timerOf(question)?.expires_at : undefined);
+    const typed = bubbleText(question);
+    const name = nameOf(question);
     return (
       <Fragment key={question.question_id}>
         <NewLineFor recordKey={keys} />
-        <ChatGroupSource
-          mark={startedGroupMark({
-            runId: question.run_id,
-            turnId: question.turn_id,
-            at: Date.parse(question.created_at)
-          })}
-        >
+        <ChatGroupSource mark={mark}>
           <div className="w-fit max-w-full" data-reveal-scope>
             {at !== undefined && (
               <MessageActionTray aria-label="Message time">
@@ -66,7 +157,29 @@ export function AnsweredFold({
               </MessageActionTray>
             )}
             <SettledCard fresh={fresh} recordKeys={keys}>
-              <AnsweredRow question={question} name={nameOf(question)} />
+              <SettledCardSection id={question.question_id}>
+                {name !== undefined && (
+                  <SettledCardPart kind="task">
+                    <p
+                      className="my-0 p-0 max-w-full truncate text-muted [font:var(--type-meta)]"
+                      title={name}
+                    >
+                      {name}
+                    </p>
+                  </SettledCardPart>
+                )}
+                <SettledCardPart kind="question">
+                  <p className="my-0 text-muted [font:var(--type-chat-detail)] [text-wrap:pretty]">
+                    <InlineMarkup text={question.content.prompt} />
+                  </p>
+                </SettledCardPart>
+                <ChoicePills pills={offeredPills(question)} />
+                {typed !== undefined && (
+                  <SettledCardPart kind="answer">
+                    <AnswerBubble text={typed} />
+                  </SettledCardPart>
+                )}
+              </SettledCardSection>
             </SettledCard>
           </div>
         </ChatGroupSource>
@@ -77,22 +190,20 @@ export function AnsweredFold({
 
 function ContinuedLine({
   question,
+  mark,
   recordKeys,
   fresh
 }: {
   question: Question;
+  mark: ChatGroupMark;
   recordKeys: readonly string[];
   fresh: boolean;
 }) {
   const choice = useFocusChoice(question)?.value ?? null;
+  const focusTargetName = (target: FocusChoice["target"]) =>
+    target.kind === "existing" ? target.label : target.name;
   return (
-    <ChatGroupSource
-      mark={startedGroupMark({
-        runId: question.run_id,
-        turnId: question.turn_id,
-        at: Date.parse(question.created_at)
-      })}
-    >
+    <ChatGroupSource mark={mark}>
       <ChatDoorLine
         verb="Continued in"
         sessionRef={choice?.status === "settled" ? choice.result_session_ref : null}
@@ -101,39 +212,6 @@ function ContinuedLine({
         fresh={fresh}
       />
     </ChatGroupSource>
-  );
-}
-
-function focusTargetName(target: FocusChoice["target"]): string {
-  return target.kind === "existing" ? target.label : target.name;
-}
-
-function AnsweredRow({ question, name }: { question: Question; name: string | undefined }) {
-  const typed = bubbleText(question);
-  return (
-    <SettledCardSection id={question.question_id}>
-      {name !== undefined && (
-        <SettledCardPart kind="task">
-          <p
-            className="my-0 p-0 max-w-full truncate text-muted [font:var(--type-meta)]"
-            title={name}
-          >
-            {name}
-          </p>
-        </SettledCardPart>
-      )}
-      <SettledCardPart kind="question">
-        <p className="my-0 text-muted [font:var(--type-chat-detail)] [text-wrap:pretty]">
-          <InlineMarkup text={question.content.prompt} />
-        </p>
-      </SettledCardPart>
-      <ChoicePills pills={offeredPills(question)} />
-      {typed !== undefined && (
-        <SettledCardPart kind="answer">
-          <AnswerBubble text={typed} />
-        </SettledCardPart>
-      )}
-    </SettledCardSection>
   );
 }
 
@@ -197,11 +275,4 @@ function bubbleText(question: Question): string | undefined {
       ? answer.typed.text.trim() || undefined
       : undefined;
   return answerText(question);
-}
-
-function answeredAt(question: Question): string | undefined {
-  return (
-    resolutionOf(question)?.resolved_at ??
-    (timerTook(question) ? timerOf(question)?.expires_at : undefined)
-  );
 }

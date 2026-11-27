@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { fieldOf } = require("./unknown.cjs");
 const { nativeHelper } = require("./native-helpers.ts");
-const { APP_BUNDLE_ID } = require("./app-identity-values.cjs");
+const APP_BUNDLE_ID = "com.arden.desktop";
 
 /** @typedef {import("./ipc-payloads.cjs").SystemPermissionStatus} NotificationAccess */
 

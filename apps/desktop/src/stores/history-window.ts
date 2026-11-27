@@ -1,4 +1,4 @@
-import type { StoreSet } from "@/stores/store-set";
+import type { StoreSet } from "@/stores/types";
 import { UI_ROLE } from "@/stores/message-types";
 import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
 import { replaceEqualDeep, shareMapValues } from "@/lib/data/structuralSharing";
@@ -11,7 +11,6 @@ import { carryTurnWork, carryTurnWorkRequests } from "@/stores/turn-work";
 import type { HistoryPage } from "@/api/chat";
 import { normalizeActivityGroups } from "@/stores/session-cache";
 import { reduceHistoryLoadSucceeded, reduceHistoryPageLoading } from "@/stores/session-view";
-import { reduceQueuedMessagesPersisted } from "@/stores/queued-lifecycle";
 import {
   pendingSteerMessages,
   reduceCanonicalPendingSteers,
@@ -131,7 +130,7 @@ function mergeHistoryWindow(
           turnWork,
           inputTakenRunId: null
         }),
-    ...reduceQueuedMessagesPersisted(state, persistedIds)
+    queuedMessages: state.queuedMessages.filter((message) => !persistedIds.has(message.clientId))
   };
 }
 

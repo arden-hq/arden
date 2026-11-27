@@ -1,9 +1,23 @@
 const path = require("node:path");
-const { reloadsAfterGone, createReloadThrottle } = require("./main-page-recovery.cjs");
 const { ardenWindowArguments } = require("./renderer-frames.cjs");
 const { rendererUrl } = require("./renderer-protocol.ts");
 const { watchWindowPresentation } = require("./window-presentation.cjs");
 const { ipcContract: ipc } = require("./ipc-contract.cjs");
+
+const RELOAD_INTERVAL_MS = 30_000;
+/** @param {string} reason */
+const reloadsAfterGone = (reason) => reason !== "clean-exit";
+function createReloadThrottle() {
+  let last = Number.NEGATIVE_INFINITY;
+  return {
+    reserve() {
+      const at = Date.now();
+      const next = Math.max(at, last + RELOAD_INTERVAL_MS);
+      last = next;
+      return next - at;
+    }
+  };
+}
 
 const TRAFFIC_LIGHT_INSET = { x: 18, y: 18 };
 const TRAFFIC_LIGHT_SIZE = 14;

@@ -11,12 +11,14 @@ import { createKeyedSelector } from "@/lib/data/keyedSelector";
 import { compareProjectedItems } from "@/stores/history-response";
 import { recordRender } from "@/lib/dom/devRenderCounts";
 import { TurnPhaseView, type WorkPagingProps } from "@/features/chat/components/TurnPhase";
-import { buildTurnPhases, turnEnded, turnQuestionsPlace } from "@/features/chat/lib/turnPhases";
-import { turnAnswerId } from "@/domain/chat/turnAnswer";
 import {
-  type ConversationCard,
-  conversationCardsOf
-} from "@/features/chat/components/conversationCards";
+  buildTurnPhases,
+  conversationCardsOf,
+  turnEnded,
+  turnQuestionsPlace,
+  type ConversationCard
+} from "@/features/chat/lib/turnPhases";
+import { turnAnswerId } from "@/domain/chat/turnAnswer";
 import { createTurnDisplaySelector } from "@/stores/transcript-display";
 import { selectTurnWork } from "@/stores/turn-work";
 import { TurnQuestions } from "@/features/chat/components/ChatQuestions";

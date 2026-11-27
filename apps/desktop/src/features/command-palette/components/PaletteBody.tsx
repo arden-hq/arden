@@ -1,15 +1,16 @@
-import { conversationSessionIdOf } from "@/api/spaces";
 import { useCallback, useMemo, useRef } from "react";
-import { emptyLineClass } from "@/components/ui/emptyLineClass";
-import { PaletteCommand as Command } from "@/components/ui/PaletteCommand";
-import { PaletteBreadcrumbs } from "@/components/ui/PaletteBreadcrumbs";
-import { Row } from "@/features/command-palette/components/Row";
-import { filterEntries, groupBySection } from "@/lib/menu/commandEntries/filter";
-import { dismissTopBlockingOverlay } from "@/lib/dom/overlayStack";
-import { useEntries } from "@/hooks/useEntries";
-import { Folder, MessageSquare } from "@/components/icons";
 import { navigateToSession } from "@/actions/navigation";
 import { askToRenameSpace, performSpaceAction } from "@/actions/spaces/effects";
+import { conversationSessionIdOf } from "@/api/spaces";
+import type { SessionListItem } from "@/api/types";
+import { SpaceName, SpaceStateMark } from "@/components/domain/space-mark/SpaceName";
+import { ChevronRight, Folder, MessageSquare } from "@/components/icons";
+import { emptyLineClass } from "@/components/ui/emptyLineClass";
+import { ListRow } from "@/components/ui/ListRow";
+import { PaletteBreadcrumbs } from "@/components/ui/PaletteBreadcrumbs";
+import { PaletteCommand as Command } from "@/components/ui/PaletteCommand";
+import { useScrollFade } from "@/components/ui/scrollFade";
+import { chatName, spaceListedChats } from "@/domain/chat/sessionPresentation";
 import {
   spaceActionTarget,
   spaceActionsOffered,
@@ -17,28 +18,46 @@ import {
   type SpaceActionTarget,
   type SpaceOfferedAction
 } from "@/domain/space/spaceActions";
+import { useEntries } from "@/hooks/useEntries";
+import { dismissTopBlockingOverlay } from "@/lib/dom/overlayStack";
 import { formatRelativePast } from "@/lib/format/format";
-import { useStore } from "@/stores";
-import { spaceListedChats } from "@/domain/chat/sessionPresentation";
-import {
-  selectSessionSpaceKey,
-  selectAtSpaceHome,
-  selectSpaceKind,
-  selectSpaceWritable
-} from "@/stores/session-space";
-import type { SessionListItem } from "@/api/types";
+import { filterEntries, groupBySection } from "@/lib/menu/commandEntries/filter";
 import {
   SECTION_LABEL,
   type CommandEntry,
-  type Crumb,
-  type CommandView
+  type CommandView,
+  type Crumb
 } from "@/lib/menu/commandEntries/types";
-import { chatName } from "@/domain/chat/sessionPresentation";
-import { useScrollFade } from "@/components/ui/scrollFade";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { ICON } from "@/lib/theme/icons";
+import { useStore } from "@/stores";
+import {
+  selectAtSpaceHome,
+  selectSessionSpaceKey,
+  selectSpaceKind,
+  selectSpaceWritable
+} from "@/stores/session-space";
 
 const LIST_ID = "command-palette-listbox";
-const optionId = (entryId: string) => `${LIST_ID}-opt-${entryId}`;
+const NO_CRUMBS: Crumb[] = [];
+
+function spaceChatsView(space: SpaceActionTarget, chats: readonly SessionListItem[]): CommandView {
+  return {
+    placeholder: `Search ${space.title} chats`,
+    entries: chats.map((chat) => {
+      const label = chatName(chat);
+      return {
+        id: `space-chat:${chat.session_id}`,
+        section: "suggested" as const,
+        label,
+        hint: formatRelativePast(chat.last_activity),
+        icon: MessageSquare,
+        run: () => navigateToSession(chat.session_id),
+        search: `${label.toLowerCase()} chat ${space.title.toLowerCase()}`
+      };
+    })
+  };
+}
 
 function spacePaletteRow(
   action: SpaceOfferedAction,
@@ -72,24 +91,6 @@ function spacePaletteRow(
   }
 }
 
-function spaceChatsView(space: SpaceActionTarget, chats: readonly SessionListItem[]): CommandView {
-  return {
-    placeholder: `Search ${space.title} chats`,
-    entries: chats.map((chat) => {
-      const label = chatName(chat);
-      return {
-        id: `space-chat:${chat.session_id}`,
-        section: "suggested" as const,
-        label,
-        hint: formatRelativePast(chat.last_activity),
-        icon: MessageSquare,
-        run: () => navigateToSession(chat.session_id),
-        search: `${label.toLowerCase()} chat ${space.title.toLowerCase()}`
-      };
-    })
-  };
-}
-
 function spacePaletteEntry(
   context: SpaceActionContext,
   chats: readonly SessionListItem[]
@@ -111,8 +112,6 @@ function spacePaletteEntry(
   };
 }
 
-const NO_CRUMBS: Crumb[] = [];
-
 function resolveView(
   rootEntries: CommandEntry[],
   crumbs: readonly Crumb[]
@@ -121,20 +120,13 @@ function resolveView(
   let placeholder = "Search chats or run a command";
   for (const crumb of crumbs) {
     const folder = entries.find((e) => e.id === crumb.id && e.children);
-    if (!folder || !folder.children) {
-      return {
-        view: { placeholder, entries: rootEntries },
-        staleCrumbs: true
-      };
-    }
+    if (!folder?.children)
+      return { view: { placeholder, entries: rootEntries }, staleCrumbs: true };
     const next = folder.children();
     entries = next.entries;
     placeholder = next.placeholder;
   }
-  return {
-    view: { placeholder, entries },
-    staleCrumbs: false
-  };
+  return { view: { placeholder, entries }, staleCrumbs: false };
 }
 
 function useSpacePaletteEntry(): CommandEntry | null {
@@ -153,18 +145,20 @@ function useSpacePaletteEntry(): CommandEntry | null {
     const detail = detailByKey[key];
     const source = detail ?? overview?.spaces.find((row) => row.key === key);
     if (!source) return null;
-    const context: SpaceActionContext = {
-      space: spaceActionTarget(source, kind),
-      reach: "typed",
-      mutable: writable,
-      panels: ["chats"],
-      atSpaceHome: selectAtSpaceHome(
-        { sessions, currentSessionId, pendingSessionId },
-        key,
-        conversationSessionIdOf(detail)
-      )
-    };
-    return spacePaletteEntry(context, spaceListedChats(sessions, key));
+    return spacePaletteEntry(
+      {
+        space: spaceActionTarget(source, kind),
+        reach: "typed",
+        mutable: writable,
+        panels: ["chats"],
+        atSpaceHome: selectAtSpaceHome(
+          { sessions, currentSessionId, pendingSessionId },
+          key,
+          conversationSessionIdOf(detail)
+        )
+      },
+      spaceListedChats(sessions, key)
+    );
   }, [key, kind, currentSessionId, pendingSessionId, detailByKey, writable, overview, sessions]);
 }
 
@@ -194,16 +188,13 @@ export function PaletteBody({
     () => (spaceEntry ? [spaceEntry, ...appEntries] : appEntries),
     [spaceEntry, appEntries]
   );
-
   const { view, staleCrumbs } = useMemo(
     () => resolveView(rootEntries, crumbs),
     [rootEntries, crumbs]
   );
-
   const liveCrumbs = staleCrumbs ? NO_CRUMBS : crumbs;
-
   const filtered = useMemo(() => filterEntries(view.entries, query), [view.entries, query]);
-
+  const grouped = useMemo(() => groupBySection(filtered), [filtered]);
   useFocusWhen(true, () => inputRef.current?.focus());
 
   const changeQuery = useCallback(
@@ -214,30 +205,10 @@ export function PaletteBody({
     [setIndex, setQuery]
   );
 
-  const pushCrumb = useCallback(
-    (entry: CommandEntry) => {
+  const activate = (entry: CommandEntry) => {
+    if (entry.children) {
       setCrumbs([...liveCrumbs, { id: entry.id, label: entry.label }]);
       changeQuery("");
-    },
-    [changeQuery, liveCrumbs, setCrumbs]
-  );
-
-  const popCrumb = useCallback(() => {
-    setCrumbs(liveCrumbs.slice(0, -1));
-    changeQuery("");
-  }, [changeQuery, liveCrumbs, setCrumbs]);
-
-  const popTo = useCallback(
-    (depth: number) => {
-      setCrumbs(liveCrumbs.slice(0, depth));
-      changeQuery("");
-    },
-    [changeQuery, liveCrumbs, setCrumbs]
-  );
-
-  function activate(entry: CommandEntry) {
-    if (entry.children) {
-      pushCrumb(entry);
       return;
     }
     if (entry.run) {
@@ -245,12 +216,10 @@ export function PaletteBody({
       dismissTopBlockingOverlay();
       void entry.run();
     }
-  }
+  };
 
   const safe = filtered.length === 0 ? 0 : Math.min(Math.max(index, 0), filtered.length - 1);
   const selectedValue = filtered[safe]?.id ?? "";
-
-  const grouped = useMemo(() => groupBySection(filtered), [filtered]);
 
   return (
     <Command
@@ -266,7 +235,13 @@ export function PaletteBody({
     >
       <div className="picker-layout__search">
         <div className="picker-layout__search-line">
-          <PaletteBreadcrumbs crumbs={liveCrumbs} onJump={popTo} />
+          <PaletteBreadcrumbs
+            crumbs={liveCrumbs}
+            onJump={(depth) => {
+              setCrumbs(liveCrumbs.slice(0, depth));
+              changeQuery("");
+            }}
+          />
           <Command.Input
             ref={inputRef}
             value={query}
@@ -274,8 +249,8 @@ export function PaletteBody({
             onKeyDown={(e) => {
               if (e.key === "Backspace" && query.length === 0 && liveCrumbs.length > 0) {
                 e.preventDefault();
-                popCrumb();
-                return;
+                setCrumbs(liveCrumbs.slice(0, -1));
+                changeQuery("");
               }
             }}
             placeholder={view.placeholder}
@@ -297,13 +272,57 @@ export function PaletteBody({
                 className="[&_[cmdk-group-items]]:grid [&_[cmdk-group-items]]:gap-[var(--list-gap)]"
               >
                 {items.map((entry) => {
+                  const Icon = entry.icon;
                   return (
-                    <Row
+                    <Command.Item
                       key={entry.id}
-                      entry={entry}
-                      optionId={optionId(entry.id)}
-                      onClick={() => activate(entry)}
-                    />
+                      asChild
+                      value={entry.id}
+                      keywords={entry.search.split(" ")}
+                      id={`${LIST_ID}-opt-${entry.id}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onSelect={() => activate(entry)}
+                    >
+                      <ListRow
+                        look="palette"
+                        lead={
+                          entry.space !== undefined && !entry.hint ? (
+                            <SpaceStateMark spaceKey={entry.space} size={ICON.MD} />
+                          ) : (
+                            <Icon size={ICON.MD} />
+                          )
+                        }
+                        label={entry.label}
+                        shortcut={entry.shortcut}
+                        end={
+                          entry.hint || entry.children
+                            ? {
+                                kind: entry.children ? "chevron" : "value",
+                                node: (
+                                  <>
+                                    {entry.hint && (
+                                      <span className="min-w-0 flex-none text-muted [font:var(--type-meta-strong)] truncate">
+                                        {entry.space === undefined ? (
+                                          entry.hint
+                                        ) : (
+                                          <SpaceName spaceKey={entry.space}>{entry.hint}</SpaceName>
+                                        )}
+                                      </span>
+                                    )}
+                                    {entry.children && (
+                                      <ChevronRight
+                                        size={ICON.XS}
+                                        className="flex-none text-muted"
+                                        aria-hidden
+                                      />
+                                    )}
+                                  </>
+                                )
+                              }
+                            : undefined
+                        }
+                      />
+                    </Command.Item>
                   );
                 })}
               </Command.Group>

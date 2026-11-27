@@ -1,12 +1,12 @@
-import type { Automation } from "@/api/types";
 import { navigateToAutomations } from "@/actions/navigation";
+import type { Automation } from "@/api/types";
 import { Zap } from "@/components/icons";
-import { ICON } from "@/lib/theme/icons";
-import { InlineMarkup } from "@/components/ui/InlineMarkup";
-import { inlineLabel } from "@/lib/markdown/inlineMarkup";
-import { outcomeLabel } from "@/domain/automation/automationOutcome";
-import { RailRow } from "@/components/workspace/RailRow";
 import { RailList } from "@/components/layout/RailList";
+import { InlineMarkup } from "@/components/ui/InlineMarkup";
+import { RailRow } from "@/components/workspace/RailRow";
+import { outcomeLabel } from "@/domain/automation/automationOutcome";
+import { inlineLabel } from "@/lib/markdown/inlineMarkup";
+import { ICON } from "@/lib/theme/icons";
 
 export function AutomationUpdates({
   rows

@@ -1,25 +1,31 @@
-import { ICON } from "@/lib/theme/icons";
 import {
+  GITHUB_CONNECTION_SOURCE,
   MCP_SIGN_IN_ACTION,
   mcpServersState,
+  type GitHubConnectionState,
   type McpPreset,
   type McpPresetId,
   type McpServer
 } from "@arden-hq/protocol/mcp";
-import { installMcpPreset, reconnectMcpServer, startMcpOAuth } from "@/api/mcp";
+import type { JSX } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import {
   ConnectionAction,
   ConnectionStatus
 } from "@/features/settings/components/mcp/connectionStatus";
-import { connectionSummary } from "@/features/settings/components/mcp/connectionFailure";
-import { SettingsDataRow } from "@/features/settings/components/SettingsPage";
-import { openPendingAuthorization } from "@/features/settings/lib/mcpSetup";
-import { useMutationState } from "@/hooks/useMutationState";
+import { SettingsDataRow, SettingsStatus } from "@/features/settings/components/SettingsPage";
 import {
   CONNECTION_ACTION_LABEL,
+  connectedGitHub,
+  connectionFailure,
+  connectionSummary,
+  reconnectEnabledServers,
+  serverAccountIdentity,
+  startPresetOAuth,
   type ConnectionActionLabel
-} from "@/features/settings/components/mcp/connectionStatusValues";
+} from "@/features/settings/lib/mcpSetup";
+import { useMutationState } from "@/hooks/useMutationState";
+import { ICON } from "@/lib/theme/icons";
 
 const PRESET_BRANDS: Record<McpPresetId, string> = {
   github: "github",
@@ -39,43 +45,29 @@ export function McpPresetRow({
   servers: ReadonlyArray<McpServer>;
   onChanged: () => Promise<void>;
   onManage: () => void;
-}): React.JSX.Element {
+}): JSX.Element {
   const { busy, error, run } = useMutationState();
-  const installed = servers.length > 0;
-  const enabled = servers.filter((server) => server.enabled);
-
-  async function authorize(targets: ReadonlyArray<McpServer>): Promise<void> {
-    const server = targets.find((candidate) => candidate.enabled) ?? targets[0];
-    if (!server) throw new Error(`${preset.title} did not install any services.`);
-    const result = await startMcpOAuth(server.name);
-    await onChanged();
-    await openPendingAuthorization(result);
-  }
-
-  function reconnect(): void {
-    void run(async () => {
-      for (const server of enabled) await reconnectMcpServer(server.name);
-      await onChanged();
-    });
-  }
-
-  function connect(): void {
-    void run(async () => {
-      const targets = installed ? servers : (await installMcpPreset(preset.id)).servers;
-      await authorize(targets);
-    });
-  }
-
-  const action = presetAction();
-
-  function presetAction(): { label: ConnectionActionLabel; run: () => void } {
-    if (!installed) return { label: "Connect", run: connect };
-    const state = mcpServersState(servers);
-    if (state === "needs_auth")
-      return { label: MCP_SIGN_IN_ACTION, run: () => void run(() => authorize(servers)) };
-    if (state === "failed") return { label: "Retry", run: reconnect };
-    return { label: "Manage", run: onManage };
-  }
+  const connect = () =>
+    void run(() =>
+      startPresetOAuth(
+        preset.id,
+        servers,
+        `${preset.title} did not install any services.`,
+        onChanged
+      )
+    );
+  const state = mcpServersState(servers);
+  let action: { label: ConnectionActionLabel; run: () => void } = {
+    label: "Manage",
+    run: onManage
+  };
+  if (servers.length === 0) action = { label: "Connect", run: connect };
+  else if (state === "needs_auth") action = { label: MCP_SIGN_IN_ACTION, run: connect };
+  else if (state === "failed")
+    action = {
+      label: "Retry",
+      run: () => void run(() => reconnectEnabledServers(servers, onChanged))
+    };
 
   return (
     <SettingsDataRow
@@ -93,6 +85,80 @@ export function McpPresetRow({
             onClick={action.run}
           />
           {preset.id === "slack" && action.label !== CONNECTION_ACTION_LABEL.manage && (
+            <ConnectionAction
+              label="Manage"
+              title={preset.title}
+              disabled={busy}
+              onClick={onManage}
+            />
+          )}
+        </>
+      }
+    />
+  );
+}
+
+export function GitHubRow({
+  preset,
+  servers,
+  github,
+  onChanged,
+  onManage
+}: {
+  preset: McpPreset;
+  servers: ReadonlyArray<McpServer>;
+  github: GitHubConnectionState | undefined;
+  onChanged: () => Promise<void>;
+  onManage: () => void;
+}): JSX.Element {
+  const { busy, error, run } = useMutationState();
+  const connection = connectedGitHub(github);
+  const connected = connection !== undefined && servers.length > 0;
+  const failure = connected ? connectionFailure(servers) : null;
+  const login = servers.flatMap((server) => serverAccountIdentity(server) ?? [])[0];
+  const method = connection?.source === GITHUB_CONNECTION_SOURCE.app ? "GitHub App" : "token";
+  const line = [login, method, connection?.readOnly === false ? undefined : "Read-only"]
+    .filter((part) => part !== undefined)
+    .join(", ");
+
+  return (
+    <SettingsDataRow
+      columns="connection"
+      lead={<BrandMark slug="github" label={preset.title} size={ICON.XL} />}
+      title={preset.title}
+      sub={error ?? (connected ? connectionSummary(servers, line) : preset.description)}
+      cell={
+        connected ? <ConnectionStatus servers={servers} /> : <SettingsStatus word="Not connected" />
+      }
+      end={
+        <>
+          {failure !== null && (
+            <ConnectionAction
+              label="Retry"
+              title={preset.title}
+              disabled={busy}
+              onClick={() => void run(() => reconnectEnabledServers(servers, onChanged))}
+            />
+          )}
+          <ConnectionAction
+            label={connected ? "Manage" : "Connect"}
+            title={preset.title}
+            disabled={busy}
+            onClick={
+              connected
+                ? onManage
+                : () =>
+                    void run(() =>
+                      startPresetOAuth(
+                        preset.id,
+                        [],
+                        "GitHub didn’t install. Try connecting again.",
+                        onChanged
+                      )
+                    )
+            }
+          />
+          {!connected && (
             <ConnectionAction
               label="Manage"
               title={preset.title}

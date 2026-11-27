@@ -5,21 +5,19 @@ import {
   SCROLL_INTENT_KIND,
   SCROLL_INTENT_DIRECTION
 } from "@/lib/dom/scrollIntent";
-import { scrollTailTop } from "@/lib/dom/scrollTail";
 import {
+  anchorTopOf as anchorTopFor,
+  captureAnchor,
   glideStep,
+  landingAnchor,
   nextScrollMode,
   plannedScrollTop,
+  scrollTailTop,
+  type AnchorEdge,
   type ScrollAnchor,
   type ScrollEvent,
   type ScrollMode
 } from "@/lib/dom/scrollPlan";
-import {
-  anchorTopOf as anchorTopFor,
-  captureAnchor,
-  landingAnchor,
-  type AnchorEdge
-} from "@/lib/dom/scrollAnchor";
 import type {
   FollowCommand,
   Gliding,

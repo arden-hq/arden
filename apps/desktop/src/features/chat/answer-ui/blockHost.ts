@@ -1,5 +1,7 @@
-import { createContext, use } from "react";
-import { useIsStreaming } from "@openuidev/react-lang";
+import { createContext } from "react";
+import { ANSWER_UI_FENCE } from "@arden-hq/answer-ui/fence";
+import { answerBlockLabel, replaceAnswerBlocks } from "@arden-hq/protocol/chat";
+import { savedAnswerBlock } from "@/stores/answerBlockState";
 
 export interface AnswerBlockHost {
   readonly sessionId: string;
@@ -10,12 +12,20 @@ export interface AnswerBlockHost {
 }
 
 export const AnswerBlockHostContext = createContext<AnswerBlockHost | null>(null);
-
-export function useControlsOff(): boolean {
-  const host = use(AnswerBlockHostContext);
-  return useIsStreaming() || host?.beingFixed === true;
-}
-
 export const AnswerBlockReadyContext = createContext(true);
-
 export const AnswerBlockSnapContext = createContext(false);
+
+export async function messageCopyText(
+  sessionId: string | null,
+  messageId: string,
+  content: string
+): Promise<string> {
+  if (!content.includes(ANSWER_UI_FENCE)) return content;
+  const { answerBlockText } = await import("@arden-hq/answer-ui");
+  return replaceAnswerBlocks(content, (body, blockIndex) => {
+    const values =
+      sessionId === null ? undefined : savedAnswerBlock({ sessionId, messageId, blockIndex });
+    const text = answerBlockText(body, values);
+    return text.length > 0 ? text : answerBlockLabel(body);
+  });
+}

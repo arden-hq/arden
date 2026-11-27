@@ -1,17 +1,124 @@
-import { useState, type ReactNode } from "react";
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { useTimeout } from "@/lib/react/useTimeout";
-import { selectSettledSession } from "@/stores/session-sets";
-import { useStore } from "@/stores";
-import { selectSessionSpaceKey } from "@/stores/session-space";
-import { isAtSpaceHome } from "@/domain/chat/sessionPresentation";
+import { useCallback, useState, type ReactNode } from "react";
 import { SPACE_CONVERSATION } from "@arden-hq/protocol/spaces";
+import { RUN_PAGE, RUN_QUESTION_FILTER, RUN_QUESTION_STATE } from "@arden-hq/protocol/runs";
 import { fetchSpaceDetail } from "@/actions/spaces/records";
-import { SpaceHomeStatus } from "./SpaceActions";
-import { SpaceLoadState } from "./SpaceLoadState";
+import {
+  forgetLandingFailure,
+  landWhereNothingIsOpen,
+  retryLanding,
+  useLanding
+} from "@/actions/landing";
+import { LoadFailure } from "@/components/domain/LoadFailure";
+import { LoadingMark } from "@/components/domain/LoadingMark";
 import { ViewFill, ViewFillMain } from "@/components/layout/ViewFill";
+import { Button } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
+import { useLoadingSlot } from "@/components/ui/useLoadingSlot";
+import { isAtSpaceHome } from "@/domain/chat/sessionPresentation";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { LOAD_PHASE } from "@/lib/data/loadView";
+import { useHeldForOutage } from "@/lib/desktop/serviceScreen";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useTimeout } from "@/lib/react/useTimeout";
+import { useStore } from "@/stores";
+import { useQuestionScope } from "@/stores/questions";
+import { selectSettledSession } from "@/stores/session-sets";
+import { selectMainSpaceId, selectSessionSpaceKey } from "@/stores/session-space";
+
+export function SpaceLoadState({
+  spaceKey,
+  failed,
+  frame,
+  onRetry
+}: {
+  spaceKey: string | null;
+  failed: boolean;
+  frame: "page" | "inline";
+  onRetry?: () => void;
+}): React.JSX.Element {
+  const retry = useCallback(() => {
+    if (onRetry) onRetry();
+    else if (spaceKey !== null) void fetchSpaceDetail(spaceKey);
+  }, [onRetry, spaceKey]);
+  const held = useHeldForOutage({ failed, retry });
+  const slot = useLoadingSlot(!failed || held);
+  const fill = frame === "page";
+  const state =
+    failed && !held ? (
+      <Callout
+        tone="bad"
+        title="Couldn’t load this Space"
+        action={
+          <Button size="sm" onClick={retry}>
+            Retry
+          </Button>
+        }
+      />
+    ) : (
+      <LoadingMark
+        shown={slot.shown}
+        label="Loading the Space…"
+        spaceKey={spaceKey}
+        fill={fill}
+        block={!fill}
+      />
+    );
+  return fill ? <ViewFill place="notice">{state}</ViewFill> : state;
+}
+
+function SpaceStatusFailure({ title, onRetry }: { title: string; onRetry: () => void }) {
+  return (
+    <div className="reading-column mb-2">
+      <Callout
+        tone="bad"
+        title={title}
+        action={
+          <Button size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+        }
+      />
+    </div>
+  );
+}
+
+function SpaceHomeStatus({
+  spaceKey,
+  loaded,
+  coldFailure,
+  refreshFailed,
+  onRetry
+}: {
+  spaceKey: string;
+  loaded: boolean;
+  coldFailure: boolean;
+  refreshFailed: boolean;
+  onRetry: () => void;
+}): React.JSX.Element | null {
+  const { phase, retry } = useQuestionScope({
+    filter: { kind: RUN_QUESTION_FILTER.space, space_id: spaceKey },
+    state: RUN_QUESTION_STATE.actionable,
+    page: { kind: RUN_PAGE.first }
+  });
+  const spaceHeld = useHeldForOutage({ failed: coldFailure || refreshFailed, retry: onRetry });
+  const questionsHeld = useHeldForOutage({ failed: phase === LOAD_PHASE.error, retry });
+
+  if (!loaded) {
+    return coldFailure && !spaceHeld ? (
+      <SpaceStatusFailure title="Couldn’t load this Space" onRetry={onRetry} />
+    ) : null;
+  }
+  return (
+    <>
+      {refreshFailed && !spaceHeld && (
+        <SpaceStatusFailure title="Couldn’t update this Space." onRetry={onRetry} />
+      )}
+      {phase === LOAD_PHASE.error && !questionsHeld && (
+        <LoadFailure kind="questions" onRetry={retry} />
+      )}
+    </>
+  );
+}
 
 export function SpaceRoom({
   spaceKey,
@@ -39,22 +146,23 @@ export function SpaceRoom({
   const spaceSessionReady =
     currentSessionId !== null && (currentSessionSpaceKey === spaceKey || atHome);
   const [failedRefreshSpace, setFailedRefreshSpace] = useState<string>();
-  const detailFailed = !detail && phase === LOAD_PHASE.error;
 
-  const readyChanged = useDepsChanged([phase === LOAD_PHASE.ready]);
-  if (readyChanged) setFailedRefreshSpace(undefined);
+  if (useDepsChanged([phase === LOAD_PHASE.ready])) setFailedRefreshSpace(undefined);
   useTimeout(
     () => setFailedRefreshSpace(spaceKey),
     phase === LOAD_PHASE.error && detail ? 1_000 : null,
-    {
-      restartOn: [spaceKey, detail]
-    }
+    { restartOn: [spaceKey, detail] }
   );
-
   useAsyncWork(() => fetchSpaceDetail(spaceKey), [spaceKey]);
 
   if (!spaceSessionReady) {
-    return <SpaceLoadState spaceKey={spaceKey} failed={detailFailed} frame="page" />;
+    return (
+      <SpaceLoadState
+        spaceKey={spaceKey}
+        failed={!detail && phase === LOAD_PHASE.error}
+        frame="page"
+      />
+    );
   }
 
   const refreshFailed = phase !== LOAD_PHASE.ready && failedRefreshSpace === spaceKey;
@@ -80,5 +188,24 @@ export function SpaceRoom({
         )}
       </ViewFillMain>
     </ViewFill>
+  );
+}
+
+export function MainLanding(): React.JSX.Element {
+  const connected = useStore((s) => s.connected);
+  const mainId = useStore(selectMainSpaceId);
+  const panelOpen = useStore((s) => s.workspace !== null);
+  const failed = useLanding((s) => s.failed);
+  useAsyncWork(() => {
+    if (!connected) return forgetLandingFailure();
+    return panelOpen ? undefined : landWhereNothingIsOpen();
+  }, [connected, mainId, panelOpen]);
+  return (
+    <SpaceLoadState
+      spaceKey={mainId}
+      failed={failed}
+      onRetry={() => void retryLanding()}
+      frame="page"
+    />
   );
 }

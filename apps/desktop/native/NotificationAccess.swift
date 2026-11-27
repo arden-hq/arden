@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import UserNotifications
 import NodeAPI
@@ -12,10 +13,18 @@ private struct SettingsResult {
 // posting process, so Bundle.main is the notification owner's bundle.
 @_cdecl("napi_register_module_v1")
 public func initialize(_ env: napi_env?, _ exports: napi_value?) -> napi_value? {
-    var function: napi_value?
-    guard napi_create_function(env, "query", -1, query, nil, &function) == napi_ok,
-          napi_set_named_property(env, exports, "query", function) == napi_ok else { return nil }
+    var queryFn: napi_value?
+    var hapticFn: napi_value?
+    guard napi_create_function(env, "query", -1, query, nil, &queryFn) == napi_ok,
+          napi_set_named_property(env, exports, "query", queryFn) == napi_ok,
+          napi_create_function(env, "hapticTick", -1, hapticTick, nil, &hapticFn) == napi_ok,
+          napi_set_named_property(env, exports, "hapticTick", hapticFn) == napi_ok else { return nil }
     return exports
+}
+
+private func hapticTick(_ env: napi_env?, _ info: napi_callback_info?) -> napi_value? {
+    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    return nil
 }
 
 private func query(_ env: napi_env?, _ info: napi_callback_info?) -> napi_value? {

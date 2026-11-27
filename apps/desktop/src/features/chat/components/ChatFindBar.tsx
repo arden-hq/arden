@@ -18,11 +18,12 @@ import {
   findMatches,
   firstFindIndex,
   landingTurns,
+  registerChatFindHost,
   rowsForStoredMessage,
   stepFindIndex,
-  type FindMatch
+  type FindMatch,
+  type FindOpening
 } from "@/features/chat/lib/chatFind";
-import { registerChatFindHost, type FindOpening } from "@/features/chat/lib/chatFindRequest";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useLatest } from "@/lib/react/useLatest";

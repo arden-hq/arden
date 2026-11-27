@@ -1,11 +1,11 @@
 import { useState } from "react";
+import { Palette } from "@/components/ui/Palette";
+import { useDepsChanged } from "@/hooks/useDepsChanged";
+import { canDismissTopBlockingOverlay, hasBlockingOverlay } from "@/lib/dom/overlayStack";
+import type { Crumb } from "@/lib/menu/commandEntries/types";
 import { useShortcut } from "@/lib/shell/shortcutLayer";
 import { useViewStore } from "@/stores/view";
-import { Palette } from "@/components/ui/Palette";
-import { PaletteBody } from "@/features/command-palette/components/PaletteBody";
-import type { Crumb } from "@/lib/menu/commandEntries/types";
-import { canDismissTopBlockingOverlay, hasBlockingOverlay } from "@/lib/dom/overlayStack";
-import { useDepsChanged } from "@/hooks/useDepsChanged";
+import { PaletteBody } from "./PaletteBody";
 
 export function CommandPalette(): React.JSX.Element {
   const open = useViewStore((s) => s.paletteOpen);
@@ -23,8 +23,7 @@ export function CommandPalette(): React.JSX.Element {
     return true;
   });
 
-  const openChanged = useDepsChanged([open]);
-  if (openChanged && open) {
+  if (useDepsChanged([open]) && open) {
     setQuery("");
     setIndex(0);
     setCrumbs([]);

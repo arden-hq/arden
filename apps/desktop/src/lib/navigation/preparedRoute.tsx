@@ -1,5 +1,10 @@
 import { createElement, type ComponentType, type ReactElement } from "react";
-import type { PreparedRouteState } from "@/lib/navigation/preparedRouteValues";
+import { LOAD_PHASE } from "@/lib/data/loadView";
+
+type PreparedRouteState =
+  | typeof LOAD_PHASE.loading
+  | typeof LOAD_PHASE.failed
+  | typeof LOAD_PHASE.ready;
 
 export interface PreparedRoute {
   readonly ready: boolean;

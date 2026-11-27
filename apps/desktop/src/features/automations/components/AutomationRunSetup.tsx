@@ -1,25 +1,47 @@
-import { sessionById } from "@/stores/session-sets";
-import { useState, type JSX, type ReactNode } from "react";
-import { useOnMount } from "@/lib/react/useOnMount";
-import { useLatest } from "@/lib/react/useLatest";
-import type { Automation, SessionListItem } from "@/api/types";
-import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
-import type { SessionPermission } from "@arden-hq/protocol/permissions";
 import {
   TRIGGER_STATE,
+  type AutomationChatChoice,
+  type AutomationHistory,
   type AutomationTriggerSpec,
   type SystemAutomationSetting
 } from "@arden-hq/protocol/automations";
-import { modelIdOf } from "@arden-hq/protocol/sessions";
+import type { ChatApprovalMode } from "@arden-hq/protocol/chat";
+import type { SessionPermission } from "@arden-hq/protocol/permissions";
+import { modelIdOf, spaceIdOf } from "@arden-hq/protocol/sessions";
 import {
+  effectiveBackgroundLimit,
+  LIMIT_SETTINGS_CHANGE,
+  TOKEN_CAP
+} from "@arden-hq/protocol/settings";
+import { compactCount } from "@arden-hq/std/count";
+import { useMemo, useState, type JSX } from "react";
+import type { Automation, SessionListItem } from "@/api/types";
+import {
+  Activity01,
+  ChevronRight,
   Clock,
+  History,
   MessageCircle,
+  MessageSquare,
   PauseCircle,
   RotateCcw,
   Shield,
   Sparkles,
-  type ArdenIcon
+  Target,
+  Zap
 } from "@/components/icons";
+import {
+  SetupChildren,
+  SetupReset,
+  SetupRow,
+  SetupRowContent,
+  SetupRows
+} from "@/components/layout/SetupRows";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { APPROVAL_MODES } from "@/domain/approval/approvalModes";
+import { nextRunAt } from "@/domain/automation/automationFacts";
+import { automationChatId } from "@/domain/automation/automationFilters";
 import {
   listedTriggerOf,
   scheduleFromTrigger,
@@ -28,45 +50,50 @@ import {
   triggerSummary,
   type Schedule
 } from "@/domain/automation/triggerSchedule";
+import { chatSpaceName } from "@/domain/chat/chatPlace";
+import { chatName, isConversationSession } from "@/domain/chat/sessionPresentation";
+import { TOKEN_CAP_CHOICES } from "@/domain/run/tokenCaps";
 import {
-  afterTriggerAdded,
   afterTriggerRemoved,
   ALL_CLOSED,
-  howSummary,
+  followsChatModel,
   limitsSummary,
   toggleGroup,
   toggleTrigger,
-  whenOpenNote,
-  whereSummary,
+  type FormState,
   type RunSetupGroup,
-  type RunSetupOpen,
-  type SummaryPart
-} from "@/features/automations/lib/runSetup";
-import { followsChatModel, type FormState } from "@/features/automations/lib/schedule";
-import { defaultTriggerSummary } from "./automationDetailModel";
-import { HistoryRow } from "./AutomationDetailParts";
-import {
-  chatRowLabel,
-  useAutomationModel,
-  useAutomationPlanLimits
-} from "@/features/automations/hooks/useRunSetupReads";
-import { automationChatId } from "@/domain/automation/automationFilters";
-import { nextRunAt } from "@/domain/automation/automationFacts";
-import { AutomationChatRow } from "./AutomationFutureSetup";
+  type RunSetupOpen
+} from "@/features/automations/lib/schedule";
+import { SEPARATOR } from "@/lib/menu/model";
+import { planStop, stopPercent } from "@/lib/planLimits";
+import { useLatest } from "@/lib/react/useLatest";
+import { useOnMount } from "@/lib/react/useOnMount";
+import { updatePlanLimits, usePlanLimitsStore } from "@/stores/plan-limits";
+import { sessionById } from "@/stores/session-sets";
 import { AutomationModelPicker } from "./AutomationModelPicker";
-import { AutomationPlanLimitRows } from "./AutomationPlanLimitRows";
-import { ResettableSetupRow } from "./AutomationSetupRows";
-import {
-  SetupRows,
-  SetupGroupFrame,
-  SetupChildren,
-  SetupLabel,
-  SetupValue,
-  SetupRow,
-  SetupRowContent
-} from "@/components/layout/SetupRows";
+import { SetupGroup, SetupMenuRow } from "./AutomationSetupRows";
 import { AutomationTriggerRows } from "./AutomationTriggerRows";
-import { actionModeLabel, actionModeRow } from "./automationModeRows";
+import { pickModelName } from "@/components/domain/modelPickerOptions";
+import { modelTail } from "@/lib/models/modelNames";
+import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
+
+const PAUSE_CHOICES = [30, 40, 50, 60] as const;
+const HISTORY_CHOICES = [
+  { value: "fresh", label: "Starts fresh", hint: "Each run starts with no history" },
+  { value: "chat", label: "Reads the chat", hint: "Each run reads the chat first" }
+] as const;
+type TriggerRows = readonly [Schedule, ...Schedule[]];
+
+function chatRowLabel(choice: AutomationChatChoice, chosen: SessionListItem | null): string {
+  if (choice.kind === "own") return "Its own chat";
+  return chosen === null ? "One of your chats" : chatName(chosen);
+}
+const actionModeLabel = (mode: ChatApprovalMode) =>
+  APPROVAL_MODES.find((e) => e.key === mode)?.label ?? mode;
+const defaultTriggerSummary = (system: Extract<Automation, { kind: "system" }>["settings"]) => {
+  const [first, ...rest] = system.default_triggers;
+  return first ? triggerSummary({ ...scheduleFromTrigger(first), otherTriggers: rest }) : "None";
+};
 
 export function AutomationRunSetup({
   automation,
@@ -102,47 +129,65 @@ export function AutomationRunSetup({
   onOpenTriggers?: (() => void) | undefined;
 }): JSX.Element {
   const [open, setOpen] = useState<RunSetupOpen>(ALL_CLOSED);
+  const [edit, setEdit] = useState<TriggerRows | null>(null);
+  const [chatQuery, setChatQuery] = useState("");
   const system = automation?.kind === "system" ? automation.settings : null;
-  const builtin = Boolean(automation?.builtin);
   const setup = form.setup;
-  const savedChatId = automation === null ? null : automationChatId(automation);
-  const dueAt = automation === null ? null : nextRunAt(automation);
+  const savedChatId = automation ? automationChatId(automation) : null;
+  const dueAt = automation ? nextRunAt(automation) : null;
   const draft = automation === null;
   const sharedChat = followsChatModel(setup);
-  const yourChatId = setup?.chat.kind === "yours" ? setup.chat.session_id : null;
-  const yourChat = yourChatId === null ? null : (sessionById(sessions, yourChatId) ?? null);
+  const yourChat =
+    setup?.chat.kind === "yours" ? (sessionById(sessions, setup.chat.session_id) ?? null) : null;
   const fixedModel = system !== null && !system.settable.includes("model");
-  const yourChatModel = yourChat === null ? null : modelIdOf(yourChat.chat_model);
-  const chatModel = sharedChat ? yourChatModel : undefined;
-  const model = useAutomationModel({ model: form.model, chatModel });
-  const limits = useAutomationPlanLimits(automation?.task_id ?? "");
+  let chatModel: string | null | undefined;
+  if (sharedChat) chatModel = yourChat ? modelIdOf(yourChat.chat_model) : null;
+  const catalog = serverModelsRemote.useValue();
+  const config = serverConfigRemote.useValue();
+  const inherited =
+    chatModel === undefined ? undefined : (chatModel ?? config?.models.chat.modelId);
+  const effectiveModel = form.model ?? inherited ?? config?.models.roles.background?.modelId ?? "";
+  let modelLabel = "Background model";
+  if (form.model) modelLabel = modelTail(form.model);
+  else if (chatModel !== undefined) modelLabel = pickModelName(effectiveModel, catalog);
+  const limitSettings = usePlanLimitsStore((s) => s.settings);
+  const limits = useMemo(() => {
+    if (!limitSettings) return null;
+    const own = limitSettings.automationLimits[automation?.task_id ?? ""];
+    return {
+      background: stopPercent(effectiveBackgroundLimit(limitSettings)),
+      pauseAt: own === undefined ? null : stopPercent(own.pause),
+      cap: own?.cap.kind === TOKEN_CAP.capped ? own.cap.tokens : null
+    };
+  }, [automation?.task_id, limitSettings]);
+
   const triggersChanged = system?.changed.includes("triggers") ?? false;
   const modelChanged = system?.changed.includes("model") ?? false;
-  const showMode = !builtin && (draft || permission?.kind === "chat");
+  const showMode = !automation?.builtin && (draft || permission?.kind === "chat");
   const modeValue = permission?.kind === "chat" ? permission.approval_mode : draftMode;
+  const rows: TriggerRows = edit ?? [
+    { ...form.schedule, otherTriggers: [] },
+    ...form.schedule.otherTriggers.map(scheduleFromTrigger)
+  ];
+  const scheduleOfRows = ([head, ...rest]: TriggerRows): Schedule => ({
+    ...head,
+    otherTriggers: rest.map(listedTriggerOf)
+  });
 
-  const [edit, setEdit] = useState<TriggerRows | null>(null);
-  const rows = edit ?? rowsOf(form.schedule);
-  const schedule = edit ? scheduleOfRows(edit) : form.schedule;
   const flush = (next: TriggerRows | null = edit) => {
-    if (next === null) return;
-    if (!next.every((row) => scheduleValid(row))) {
-      setEdit(next);
-      return;
-    }
+    if (!next) return;
+    if (!next.every(scheduleValid)) return setEdit(next);
     setEdit(null);
     onSave({ schedule: scheduleOfRows(next) });
   };
   const latestFlush = useLatest(flush);
   useOnMount(() => () => latestFlush.current());
 
-  const setRows = (next: readonly Schedule[]) => {
+  const commitRows = (next: readonly Schedule[], immediate: boolean) => {
     const [head, ...rest] = next;
-    if (head !== undefined) setEdit([head, ...rest]);
-  };
-  const commitRows = (next: readonly Schedule[]) => {
-    const [head, ...rest] = next;
-    if (head !== undefined) flush([head, ...rest]);
+    if (!head) return;
+    if (immediate) flush([head, ...rest]);
+    else setEdit([head, ...rest]);
   };
   const toggle = (group: RunSetupGroup) => {
     flush();
@@ -151,28 +196,61 @@ export function AutomationRunSetup({
     setOpen(next);
   };
 
-  const oldCondition = (row: Schedule) =>
-    row.id === null
-      ? undefined
-      : automation?.old_conditions.find((condition) => condition.trigger_id === row.id);
+  const dueDate = dueAt ? new Date(dueAt) : null;
   const anchorMinute =
-    dueAt !== null && rows.filter((row) => triggerKind(row) === "time").length === 1
-      ? minuteOfDay(dueAt)
+    dueDate &&
+    !Number.isNaN(dueDate.getTime()) &&
+    rows.filter((r) => triggerKind(r) === "time").length === 1
+      ? dueDate.getHours() * 60 + dueDate.getMinutes()
       : undefined;
 
-  const where =
-    setup === null
-      ? undefined
-      : whereSummary({
-          chat: chatRowLabel(setup.chat, yourChat),
-          ownChat: setup.chat.kind === "own",
-          history: setup.history
-        });
-  const how = howSummary({
-    model: fixedModel ? "Same as each chat" : model.label,
-    modelSet: !fixedModel && form.model !== null,
-    actionMode: showMode ? actionModeLabel(modeValue) : undefined
-  });
+  const saveSetup = (
+    patch: Partial<{ chat: AutomationChatChoice; history: AutomationHistory }>
+  ) => {
+    if (!setup) return;
+    const next = { ...setup, ...patch };
+    onSave({ setup: next, ...(followsChatModel(next) ? { model: null } : {}) });
+  };
+
+  const saveLimit = (pauseAtPercent: number | null, maxTokensPerRun: number | null) => {
+    if (!automation) return;
+    void updatePlanLimits([
+      {
+        kind: LIMIT_SETTINGS_CHANGE.automationLimit,
+        automation: automation.task_id,
+        value: {
+          pause: planStop(pauseAtPercent),
+          cap:
+            maxTokensPerRun === null
+              ? { kind: TOKEN_CAP.uncapped }
+              : { kind: TOKEN_CAP.capped, tokens: maxTokensPerRun }
+        }
+      }
+    ]);
+  };
+
+  const spaceOf = (s: SessionListItem) => {
+    const id = spaceIdOf(s.space);
+    return chatSpaceName(chatName(s), id === null ? undefined : spaceNames[id]) ?? undefined;
+  };
+  const needle = chatQuery.trim().toLocaleLowerCase();
+  const filteredChats = sessions
+    .filter(
+      (s) =>
+        isConversationSession(s) &&
+        (needle === "" || chatName(s).toLocaleLowerCase().includes(needle))
+    )
+    .slice(0, 8);
+  const chosenSpace = yourChat ? spaceOf(yourChat) : undefined;
+  const modelNode = (
+    <AutomationModelPicker
+      mutable={mutable && !sharedChat}
+      changed={modelChanged}
+      model={form.model}
+      chatModel={chatModel}
+      onChange={(next) => onSave({ model: next })}
+    />
+  );
 
   return (
     <SetupRows>
@@ -180,25 +258,30 @@ export function AutomationRunSetup({
         icon={Clock}
         label="When"
         changed={triggersChanged}
-        summary={[{ text: triggerSummary(schedule, dueAt), set: false }]}
-        note={whenOpenNote(rows.length)}
+        summary={[
+          { text: triggerSummary(edit ? scheduleOfRows(edit) : form.schedule, dueAt), set: false }
+        ]}
+        note={rows.length > 1 ? "Runs when any trigger fires" : undefined}
         open={open.group === "when"}
         onToggle={() => toggle("when")}
       >
         <SetupChildren
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) flush();
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) flush();
           }}
         >
           <AutomationTriggerRows
             rows={rows}
             openIndex={open.group === "when" ? open.trigger : undefined}
-            oldCondition={oldCondition}
+            oldCondition={(row) =>
+              row.id === null
+                ? undefined
+                : automation?.old_conditions.find((c) => c.trigger_id === row.id)
+            }
             runOnlyIf={
               system === null ||
               system.default_triggers.some(
-                (trigger) =>
-                  trigger.type === "event" && trigger.run_only_if.kind === TRIGGER_STATE.sentence
+                (t) => t.type === "event" && t.run_only_if.kind === TRIGGER_STATE.sentence
               )
             }
             anchor={anchorMinute}
@@ -208,15 +291,21 @@ export function AutomationRunSetup({
               setOpen(toggleTrigger(open, index));
             }}
             onChange={(index, next) =>
-              setRows(rows.map((row, i) => (i === index ? { ...next, otherTriggers: [] } : row)))
+              commitRows(
+                rows.map((row, i) => (i === index ? { ...next, otherTriggers: [] } : row)),
+                false
+              )
             }
             onRemove={(index) => {
-              commitRows(rows.filter((_, i) => i !== index));
+              commitRows(
+                rows.filter((_, i) => i !== index),
+                true
+              );
               setOpen(afterTriggerRemoved(open, index, rows.length - 1));
             }}
             onAdd={(trigger: AutomationTriggerSpec) => {
-              commitRows([...rows, scheduleFromTrigger(trigger)]);
-              setOpen(afterTriggerAdded(rows.length + 1));
+              commitRows([...rows, scheduleFromTrigger(trigger)], true);
+              setOpen({ group: "when", trigger: rows.length });
             }}
           />
           {system !== null && triggersChanged && (
@@ -239,38 +328,106 @@ export function AutomationRunSetup({
         </SetupChildren>
       </SetupGroup>
 
-      {setup !== null && where !== undefined && (
+      {setup !== null && (
         <SetupGroup
           icon={MessageCircle}
           label="Where"
-          summary={where}
+          summary={[
+            { text: chatRowLabel(setup.chat, yourChat), set: setup.chat.kind !== "own" },
+            setup.history === "fresh"
+              ? { text: "Starts fresh", set: false }
+              : { text: "Reads the chat", set: true }
+          ]}
           open={open.group === "where"}
           onToggle={() => toggle("where")}
         >
-          <AutomationChatRow
-            choice={setup.chat}
-            sessions={sessions}
-            spaceNames={spaceNames}
+          <SetupMenuRow
+            icon={MessageSquare}
+            label="Chat"
+            set={setup.chat.kind === "yours"}
+            value={
+              <>
+                {chatRowLabel(setup.chat, yourChat)}
+                {chosenSpace && <em> in {chosenSpace}</em>}
+              </>
+            }
+            title={
+              chosenSpace
+                ? `${chatRowLabel(setup.chat, yourChat)} in ${chosenSpace}`
+                : chatRowLabel(setup.chat, yourChat)
+            }
+            menuLabel="Automation chat"
             disabled={!mutable}
-            onChange={(chat) =>
-              onSave({
-                setup: { ...setup, chat },
-                ...(followsChatModel({ ...setup, chat }) ? { model: null } : {})
-              })
-            }
-            onOpenChat={
-              savedChatId !== null && onOpenChannel ? () => onOpenChannel(savedChatId) : undefined
-            }
+            entries={[
+              {
+                id: "own",
+                label: "Its own chat",
+                hint: "Just for this automation",
+                checked: setup.chat.kind === "own",
+                run: () => {
+                  setChatQuery("");
+                  if (setup.chat.kind !== "own") saveSetup({ chat: { kind: "own" } });
+                }
+              },
+              SEPARATOR,
+              { id: "yours", type: "heading", label: "Or one of your chats" },
+              {
+                id: "search",
+                type: "field",
+                node: (
+                  <Input
+                    size="sm"
+                    aria-label="Search chats"
+                    placeholder="Search chats"
+                    value={chatQuery}
+                    onChange={(e) => setChatQuery(e.target.value)}
+                  />
+                )
+              },
+              ...filteredChats.map((s) => ({
+                id: s.session_id,
+                label: chatName(s),
+                suffix: spaceOf(s),
+                checked: setup.chat.kind === "yours" && setup.chat.session_id === s.session_id,
+                run: () => {
+                  setChatQuery("");
+                  if (setup.chat.kind !== "yours" || yourChat?.session_id !== s.session_id)
+                    saveSetup({ chat: { kind: "yours", session_id: s.session_id } });
+                }
+              })),
+              ...(filteredChats.length === 0
+                ? [{ id: "none", type: "heading" as const, label: "No matching chats" }]
+                : []),
+              ...(savedChatId !== null && onOpenChannel
+                ? [
+                    { id: "open-sep", type: "separator" as const },
+                    {
+                      id: "open",
+                      label: "Open chat",
+                      icon: ChevronRight,
+                      run: () => onOpenChannel(savedChatId)
+                    }
+                  ]
+                : [])
+            ]}
           />
-          <HistoryRow
-            value={setup.history}
+          <SetupMenuRow
+            icon={History}
+            label="History"
+            value={HISTORY_CHOICES.find((c) => c.value === setup.history)?.label ?? ""}
+            title={HISTORY_CHOICES.find((c) => c.value === setup.history)?.label ?? ""}
+            set={setup.history !== "fresh"}
+            menuLabel="Automation history"
             disabled={!mutable}
-            onChange={(history) =>
-              onSave({
-                setup: { ...setup, history },
-                ...(followsChatModel({ ...setup, history }) ? { model: null } : {})
-              })
-            }
+            entries={HISTORY_CHOICES.map((c) => ({
+              id: c.value,
+              label: c.label,
+              hint: c.hint,
+              checked: setup.history === c.value,
+              run: () => {
+                if (setup.history !== c.value) saveSetup({ history: c.value });
+              }
+            }))}
           />
         </SetupGroup>
       )}
@@ -278,39 +435,67 @@ export function AutomationRunSetup({
       <SetupGroup
         icon={Shield}
         label="How"
-        summary={how}
+        summary={[
+          {
+            text: fixedModel ? "Same as each chat" : modelLabel,
+            set: !fixedModel && form.model !== null
+          },
+          ...(showMode ? [{ text: actionModeLabel(modeValue), set: false }] : [])
+        ]}
         open={open.group === "how"}
         onToggle={() => toggle("how")}
       >
-        {fixedModel ? (
-          <SetupRow static>
-            <SetupRowContent icon={Sparkles} label="Model" value="Same as each chat" />
-          </SetupRow>
-        ) : (
-          <ResettableSetupRow
-            changed={modelChanged}
-            disabled={!mutable || locked}
-            onReset={() => onReset("model")}
-          >
-            <AutomationModelPicker
-              mutable={mutable && !sharedChat}
-              changed={modelChanged}
-              model={form.model}
-              chatModel={chatModel}
-              onChange={(next) => onSave({ model: next })}
-            />
-          </ResettableSetupRow>
-        )}
-        {showMode &&
-          actionModeRow({
-            sharedChat,
-            value: modeValue,
-            disabled: !mutable || permissionSaving || (draft && sharedChat),
-            onChange: (next) => {
-              if (draft) onDraftMode(next);
-              else onChangeMode(next);
+        {(() => {
+          if (fixedModel) {
+            return (
+              <SetupRow static>
+                <SetupRowContent icon={Sparkles} label="Model" value="Same as each chat" />
+              </SetupRow>
+            );
+          }
+          if (modelChanged) {
+            return (
+              <SetupReset
+                action={
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    disabled={!mutable || locked}
+                    onClick={() => onReset("model")}
+                  >
+                    Reset
+                  </Button>
+                }
+              >
+                {modelNode}
+              </SetupReset>
+            );
+          }
+          return modelNode;
+        })()}
+        {showMode && (
+          <SetupMenuRow
+            icon={Zap}
+            label="Action mode"
+            value={actionModeLabel(modeValue)}
+            title={
+              sharedChat
+                ? `${actionModeLabel(modeValue)}, shared with the chat`
+                : actionModeLabel(modeValue)
             }
-          })}
+            menuLabel="Automation action mode"
+            disabled={!mutable || permissionSaving || (draft && sharedChat)}
+            entries={APPROVAL_MODES.map((m) => ({
+              id: m.key,
+              label: m.label,
+              hint: m.detail,
+              checked: m.key === modeValue,
+              run: () => {
+                if (m.key !== modeValue) (draft ? onDraftMode : onChangeMode)(m.key);
+              }
+            }))}
+          />
+        )}
       </SetupGroup>
 
       {automation && limits !== null && (
@@ -321,78 +506,67 @@ export function AutomationRunSetup({
           open={open.group === "limits"}
           onToggle={() => toggle("limits")}
         >
-          <AutomationPlanLimitRows
-            automationId={automation.task_id}
-            limits={limits}
-            mutable={mutable}
-          />
+          {(() => {
+            const { background, pauseAt, cap } = limits;
+            const ownPause = pauseAt !== null && (background === null || pauseAt < background);
+            const bgLabel = background === null ? "Never" : `${background}%`;
+            const pauseValue = ownPause ? `${pauseAt}%` : `With background (${bgLabel})`;
+            const capValue = cap === null ? "No cap" : compactCount(cap);
+            return (
+              <>
+                <SetupMenuRow
+                  icon={Activity01}
+                  label="Plan limit"
+                  value={pauseValue}
+                  title={pauseValue}
+                  set={ownPause}
+                  menuLabel="Automation plan limit"
+                  disabled={!mutable}
+                  entries={[
+                    {
+                      id: "same",
+                      label: `Same as background (${bgLabel})`,
+                      checked: pauseAt === null,
+                      run: () => pauseAt !== null && saveLimit(null, cap)
+                    },
+                    ...PAUSE_CHOICES.map((pct) => ({
+                      id: String(pct),
+                      label: `${pct}%`,
+                      checked: pauseAt === pct,
+                      disabled: background !== null && pct >= background,
+                      run: () => pauseAt !== pct && saveLimit(pct, cap)
+                    }))
+                  ]}
+                />
+                <SetupMenuRow
+                  icon={Target}
+                  label="Most per run"
+                  value={capValue}
+                  title={capValue}
+                  set={cap !== null}
+                  menuLabel="Most tokens per run"
+                  disabled={!mutable}
+                  entries={[
+                    {
+                      id: "none",
+                      label: "No cap",
+                      checked: cap === null,
+                      run: () => cap !== null && saveLimit(pauseAt, null)
+                    },
+                    ...TOKEN_CAP_CHOICES.map((count) => ({
+                      id: String(count),
+                      label: compactCount(count),
+                      hint: "A run that reaches it stops",
+                      checked: cap === count,
+                      run: () => cap !== count && saveLimit(pauseAt, count)
+                    }))
+                  ]}
+                />
+              </>
+            );
+          })()}
         </SetupGroup>
       )}
     </SetupRows>
   );
-}
-
-function SetupGroup({
-  icon: Icon,
-  label,
-  summary,
-  note,
-  changed = false,
-  open,
-  disabled = false,
-  onToggle,
-  children
-}: {
-  icon: ArdenIcon;
-  label: string;
-  summary: readonly SummaryPart[];
-  note?: string | undefined;
-  changed?: boolean;
-  open: boolean;
-  disabled?: boolean;
-  onToggle: () => void;
-  children: ReactNode;
-}): JSX.Element {
-  const text = summary.map((part) => part.text).join(" ");
-  return (
-    <SetupGroupFrame
-      open={open}
-      head={
-        <SetupRow
-          as="button"
-          role="group"
-          aria-expanded={open}
-          title={text}
-          disabled={disabled}
-          onClick={onToggle}
-        >
-          <SetupLabel icon={Icon} label={label} changed={changed} depth="group" />
-          <SetupValue summary note={note}>
-            {summary.map((part, index) => (
-              <span key={`${index}:${part.text}`} data-set={part.set || undefined}>
-                {part.text}
-              </span>
-            ))}
-          </SetupValue>
-        </SetupRow>
-      }
-    >
-      {children}
-    </SetupGroupFrame>
-  );
-}
-
-type TriggerRows = readonly [Schedule, ...Schedule[]];
-
-function rowsOf(schedule: Schedule): [Schedule, ...Schedule[]] {
-  return [{ ...schedule, otherTriggers: [] }, ...schedule.otherTriggers.map(scheduleFromTrigger)];
-}
-
-function scheduleOfRows([head, ...rest]: TriggerRows): Schedule {
-  return { ...head, otherTriggers: rest.map(listedTriggerOf) };
-}
-
-function minuteOfDay(iso: string): number | undefined {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? undefined : date.getHours() * 60 + date.getMinutes();
 }

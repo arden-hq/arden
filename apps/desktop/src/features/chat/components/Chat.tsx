@@ -1,44 +1,75 @@
-import { useRef, type ReactNode } from "react";
-import { selectSettledSession, sessionById } from "@/stores/session-sets";
-import { useStore } from "@/stores";
-import { resolveChatHeader } from "@/features/chat/lib/header";
-import { navigateToSession, navigateToSpace } from "@/actions/navigation";
-import { navigateToAutomations } from "@/actions/navigation";
-import { openTaskPeek } from "@/stores/tasks";
-import { Messages } from "@/features/chat/components/Messages";
-import { selectChatEmpty } from "@/features/chat/lib/emptyChat";
-import { BrowserPagesControl } from "@/features/chat/browser/BrowserPagesControl";
-import { ChatTerminalLayout } from "@/features/chat/terminal/ChatTerminalLayout";
-import { Composer } from "@/features/chat/components/Composer";
-import { ApprovalBanner } from "@/features/chat/components/ApprovalBanner";
-import { ConnectionBanner } from "@/features/chat/components/ConnectionBanner";
-import { TriageChip } from "@/features/chat/components/TriageChip";
-import { useChatTriage } from "@/hooks/useChatTriage";
-import { Button } from "@/components/ui/Button";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { navigateToAutomations, navigateToSession, navigateToSpace } from "@/actions/navigation";
+import { continueRunInChat } from "@/actions/sessions";
 import { usePreview } from "@/components/domain/preview/usePreview";
 import type { PreviewTarget } from "@/components/domain/preview/previewTarget";
-import { automationsRemote } from "@/stores/server-lists";
+import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { SurfaceHead } from "@/components/layout/Layout";
 import { SurfaceKindScope } from "@/components/layout/SurfaceKind";
-import { useConversationReadMarker } from "@/features/chat/hooks/useConversationReadMarker";
-import { ChatSyncStatus } from "@/features/chat/components/ChatSyncStatus";
-import { ChatLoadErrors, ChatQuestions } from "@/features/chat/components/ChatQuestions";
-import { automationRefOf } from "@/domain/automation/automationRef";
-import { WorkflowReconcilers } from "@/features/chat/components/WorkflowReconcilers";
 import { BlurSwap } from "@/components/ui/BlurSwap";
-import { RunCopyBar } from "@/features/chat/components/RunCopyBar";
-import { ChatFindBar } from "@/features/chat/components/ChatFindBar";
+import { Button } from "@/components/ui/Button";
+import { Callout } from "@/components/ui/Callout";
+import { HeadTrigger } from "@/components/ui/HeadTrigger";
+import { InlineError } from "@/components/ui/InlineError";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { automationRefOf } from "@/domain/automation/automationRef";
 import { isRunCopy } from "@/domain/chat/sessionPresentation";
-import { SpacePill } from "@/features/chat/components/SpacePill";
-import "@/features/chat/chat-reading.css";
+import { BrowserPagesControl } from "@/features/chat/browser/BrowserPagesControl";
+import { ApprovalBanner } from "@/features/chat/components/ApprovalBanner";
+import { ChatFindBar } from "@/features/chat/components/ChatFindBar";
+import { ChatLoadErrors, ChatQuestions } from "@/features/chat/components/ChatQuestions";
+import { Composer } from "@/features/chat/components/Composer";
+import { CHAT_BOTTOM_READER } from "@/components/ui/chatBottomReader";
+import { Messages } from "@/features/chat/components/Messages";
+import { ConnectionBanner, TriageChip } from "@/features/chat/components/TriageChip";
+import { useConversationReadMarker } from "@/features/chat/hooks/useChatTranscript";
+import { clearChatBottom, writeChatBottom } from "@/features/chat/lib/messageShared";
+import { selectChatEmpty } from "@/features/chat/lib/emptyChat";
+import { resolveChatHeader } from "@/features/chat/lib/header";
+import { ChatTerminalLayout } from "@/features/chat/terminal/ChatTerminalLayout";
+import { useChatTriage } from "@/hooks/useChatTriage";
+import { useReconciledWorkflowTrace } from "@/hooks/useDurableWorkflow";
+import { useTruncated } from "@/hooks/useTruncated";
+import { serviceBridge } from "@/lib/desktop/bridge";
+import { serviceLifecycle } from "@/lib/desktop/serviceLifecycle";
+import { useHeldForOutage } from "@/lib/desktop/serviceScreen";
 import { bindChatInset } from "@/lib/navigation/chatLanding";
-import {
-  CHAT_BOTTOM_READER,
-  clearChatBottom,
-  writeChatBottom
-} from "@/features/chat/lib/chatBottom";
 import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useDenseArray } from "@/lib/react/useDenseArray";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import { retrySessionSync } from "@/session-sync/client";
+import { useSessionSync } from "@/session-sync/useSessionSync";
+import { useStore } from "@/stores";
+import { automationsRemote } from "@/stores/server-lists";
+import { selectSettledSession, sessionById } from "@/stores/session-sets";
+import { toggleSpacePanel, useSpacePanelStore } from "@/stores/space-panel";
+import { openTaskPeek } from "@/stores/tasks";
+import {
+  isLiveWorkflowRun,
+  workflowRunsFromMessages,
+  type PeekWorkflowRun
+} from "@/stores/workflow-trace";
+
+function SpacePill({ spaceKey, name }: { spaceKey: string; name: string }) {
+  const shownName = useStore((s) => s.spaces.detailByKey[spaceKey]?.title) ?? name;
+  const open = useSpacePanelStore((state) => state.spaceKey === spaceKey);
+  const [textRef, truncated] = useTruncated<HTMLSpanElement>(shownName);
+  return (
+    <Tooltip label={shownName} disabled={!truncated || open}>
+      <HeadTrigger
+        aria-label={`${shownName} Space`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        active={open}
+        onClick={() => toggleSpacePanel(spaceKey)}
+      >
+        <SpaceName spaceKey={spaceKey} textRef={textRef}>
+          {shownName}
+        </SpaceName>
+      </HeadTrigger>
+    </Tooltip>
+  );
+}
 
 function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | undefined }) {
   const sessionId = useStore((s) => s.currentSessionId);
@@ -58,11 +89,6 @@ function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | 
   const presentation = sessionById(sessions, sessionId)?.presentation;
   const spaceHome =
     space !== null && presentation?.kind === "conversation" && presentation.role === "space";
-  const swapTitle = (
-    <BlurSwap swapKey={shownTitle} className="max-w-full">
-      <span className={spaceHome ? "sr-only" : "truncate"}>{shownTitle}</span>
-    </BlurSwap>
-  );
   const automations = automationsRemote.useValue();
   let crumbTarget: PreviewTarget | undefined;
   if (!owner) {
@@ -113,7 +139,11 @@ function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | 
           </>
         ) : undefined
       }
-      title={swapTitle}
+      title={
+        <BlurSwap swapKey={shownTitle} className="max-w-full">
+          <span className={spaceHome ? "sr-only" : "truncate"}>{shownTitle}</span>
+        </BlurSwap>
+      }
       titleText={spaceHome ? undefined : shownTitle}
       meta={label}
       actions={
@@ -123,6 +153,81 @@ function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | 
         </>
       }
     />
+  );
+}
+
+function ChatSyncStatus({ sessionId }: { readonly sessionId: string }) {
+  const sync = useSessionSync({ sessionId });
+  const retryAfterOutage = useCallback(() => retrySessionSync({ sessionId }), [sessionId]);
+  const held = useHeldForOutage({ failed: sync?.phase === "failed", retry: retryAfterOutage });
+  if (held || sync?.phase !== "failed") return null;
+  const invalid =
+    sync.failure.reason === "protocol" ||
+    sync.failure.reason === "projection" ||
+    sync.failure.reason === "http";
+  const retry = () => {
+    if (serviceLifecycle.getSnapshot()?.status === "failed") {
+      void serviceBridge()
+        .restart()
+        .catch((error: unknown) => console.error("[arden] Local service retry failed", error));
+      return;
+    }
+    retrySessionSync({ sessionId });
+  };
+  return (
+    <div className="reading-column mb-2">
+      <Callout
+        tone="bad"
+        title={invalid ? "Chat updates couldn’t be read." : "Chat updates are unavailable."}
+        action={
+          <Button size="sm" onClick={retry}>
+            Retry
+          </Button>
+        }
+      />
+    </div>
+  );
+}
+
+function WorkflowRunReconciler({ run, sessionId }: { run: PeekWorkflowRun; sessionId: string }) {
+  useReconciledWorkflowTrace(run, sessionId, { pollIntervalMs: 30_000 });
+  return null;
+}
+
+function WorkflowReconcilers() {
+  const sessionId = useStore((s) => s.currentSessionId);
+  const workflowRuns = useStore(useDenseArray((s) => workflowRunsFromMessages(s.messages)));
+  const liveRuns = useMemo(() => workflowRuns.filter(isLiveWorkflowRun), [workflowRuns]);
+  if (sessionId === null) return null;
+  return liveRuns.map((run) => (
+    <WorkflowRunReconciler key={run.workflowRef} run={run} sessionId={sessionId} />
+  ));
+}
+
+function RunCopyBar({ sessionId }: { sessionId: string }) {
+  const [state, setState] = useState<"failed" | "idle" | "continuing">("idle");
+  const continueIt = () => {
+    setState("continuing");
+    continueRunInChat(sessionId).then(
+      () => setState("idle"),
+      () => setState("failed")
+    );
+  };
+  return (
+    <div className="reading-column pb-4">
+      <div className="flex items-center justify-between gap-3 rounded-card bg-surface-soft py-2 pr-2 pl-4 text-sm text-ink-soft">
+        {state === "failed" ? (
+          <InlineError className="min-w-0 truncate">
+            Couldn’t continue it in a chat. The run may still be working.
+          </InlineError>
+        ) : (
+          <span className="min-w-0 truncate">Read-only copy of this run.</span>
+        )}
+        <Button size="sm" disabled={state === "continuing"} onClick={continueIt}>
+          Continue in a chat
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -158,10 +263,8 @@ export function Chat({
       if (host.style.getPropertyValue(name) !== value) host.style.setProperty(name, value);
     };
     const apply = () => {
-      const bottom = `${el.getBoundingClientRect().height}px`;
-      const stageHeight = stage ? `${stage.getBoundingClientRect().height}px` : null;
-      writeChatBottom(host, bottom);
-      if (stageHeight !== null) write("--chat-stage-h", stageHeight);
+      writeChatBottom(host, `${el.getBoundingClientRect().height}px`);
+      if (stage) write("--chat-stage-h", `${stage.getBoundingClientRect().height}px`);
     };
     const unbind = bindChatInset({ element: el, apply });
     return () => {

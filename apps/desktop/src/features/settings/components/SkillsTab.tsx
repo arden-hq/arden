@@ -1,17 +1,11 @@
-import { rowMenuTriggers } from "@/components/ui/rowMenu";
-import { SettingsRows } from "@/components/layout/SettingsRows";
-import type { MenuEntry } from "@/lib/menu/model";
-import { MoreRow } from "@/components/ui/PanelRows";
-import { useFold } from "@/components/ui/useFold";
-import { Toolbar } from "@/components/ui/Toolbar";
 import {
   SKILL_ORIGIN,
   SKILL_PLACE,
   type MarketplaceSkill,
   type Skill
 } from "@arden-hq/protocol/skills";
-import { useMemo, useRef, useState, type ReactElement } from "react";
-import { useTimeout } from "@/lib/react/useTimeout";
+import { compactCount, countOf, quoted } from "@arden-hq/std/count";
+import { useRef, useState, type ReactElement } from "react";
 import { revealLocalPath } from "@/actions/localFiles";
 import { viewSkill } from "@/actions/skills";
 import {
@@ -21,47 +15,55 @@ import {
   searchMarketplaceSkills,
   setSkillEnabled
 } from "@/api/skills";
-import { MoreHorizontal } from "@/components/icons";
+import { Check, MoreHorizontal } from "@/components/icons";
+import { Section } from "@/components/layout/Layout";
+import { SettingsRows } from "@/components/layout/SettingsRows";
 import { AnimatedValue } from "@/components/ui/AnimatedValue";
 import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { ContextMenu } from "@/components/ui/ContextMenu";
+import { ExternalLink } from "@/components/ui/ExternalLink";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
+import { MoreRow } from "@/components/ui/PanelRows";
+import { rowMenuTriggers } from "@/components/ui/rowMenu";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { StatusMark } from "@/components/ui/StatusMark";
 import { SwitchControl } from "@/components/ui/SwitchControl";
-import { createTabs } from "@/components/ui/Tabs";
-import { SaveStatus } from "@/features/settings/components/SaveStatus";
-import { Section } from "@/components/layout/Layout";
+import { Toolbar } from "@/components/ui/Toolbar";
+import { useFold } from "@/components/ui/useFold";
 import {
+  SaveStatus,
   SettingsDataRow,
   SettingsEmpty,
   SettingsError,
   SettingsPageAction,
-  SettingsSkeleton
+  SettingsSegmented,
+  SettingsSkeletonRows
 } from "@/features/settings/components/SettingsPage";
-import { copyText } from "@/lib/desktop/clipboard";
-import { settingsErrorMessage } from "@/features/settings/lib/settingsLoadState";
 import { useCachedRead } from "@/hooks/useCachedRead";
 import { useMutationState } from "@/hooks/useMutationState";
-import { useStore } from "@/stores";
+import { copyText } from "@/lib/desktop/clipboard";
 import { userErrorText } from "@/lib/format/userErrorText";
+import type { MenuEntry } from "@/lib/menu/model";
+import { useTimeout } from "@/lib/react/useTimeout";
 import { ICON } from "@/lib/theme/icons";
-import { quoted } from "@arden-hq/std/count";
-import { MarketplaceSkills } from "@/features/settings/components/MarketplaceSkills";
-import {
-  MARKETPLACE_SEARCH_DELAY_MS,
-  formatSkillCount,
-  shownMarketplace,
-  type MarketplaceResult,
-  type MarketplaceState
-} from "@/features/settings/lib/marketplaceState";
+import { useStore } from "@/stores";
 
 type View = "installed" | "browse";
-const { Tabs, Tab } = createTabs<View>();
+type MarketplaceResult =
+  | { kind: "ready"; attempt: number; query: string; skills: ReadonlyArray<MarketplaceSkill> }
+  | { kind: "error"; attempt: number; query: string; message: string };
+type MarketplaceState =
+  | { kind: "too_short"; query: string }
+  | { kind: "loading"; query: string }
+  | MarketplaceResult;
 
-const SHARED_ROOT = "~/.agents/skills";
-
+const VIEW_OPTIONS: ReadonlyArray<{ value: View; label: string }> = [
+  { value: "installed", label: "Installed" },
+  { value: "browse", label: "Browse" }
+];
 const NO_SKILLS: Skill[] = [];
+const skillPath = (s: Skill) => (s.place.kind === SKILL_PLACE.local ? s.place.path : undefined);
 
 async function readSkills(): Promise<Skill[]> {
   const skills = await listSkills();
@@ -70,113 +72,95 @@ async function readSkills(): Promise<Skill[]> {
 }
 
 export function SkillsTab(): ReactElement {
-  const setSkillsInStore = useStore((state) => state.setSkills);
+  const setSkillsInStore = useStore((s) => s.setSkills);
   const { busy, saved, error, run } = useMutationState();
   const [view, setView] = useState<View>("installed");
   const read = useCachedRead("skills", readSkills);
   const loadError = read.loading || read.error === null ? null : userErrorText(read.error);
   const skills = read.error === null ? (read.value ?? null) : NO_SKILLS;
-  const refresh = read.refresh;
+  const { refresh } = read;
   const [marketplaceResult, setMarketplaceResult] = useState<MarketplaceResult | null>(null);
-  const [marketplaceAttempt, setMarketplaceAttempt] = useState(0);
-  const nextMarketplaceAttempt = () => setMarketplaceAttempt((current) => current + 1);
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
+  const bumpAttempt = () => setAttempt((n) => n + 1);
 
-  const needle = query.trim().toLowerCase();
-  const marketplaceQuery = query.trim();
-  const installed = useMemo(() => {
-    const all = skills ?? [];
-    if (!needle) return all;
-    return all.filter((skill) =>
-      `${skill.name} ${skill.description}`.toLowerCase().includes(needle)
-    );
-  }, [skills, needle]);
-  const marketplace = shownMarketplace(marketplaceResult, marketplaceQuery, marketplaceAttempt);
+  const trimmed = query.trim();
+  const needle = trimmed.toLowerCase();
+  const allSkills = skills ?? [];
+  const installed = needle
+    ? allSkills.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(needle))
+    : allSkills;
+
+  let marketplace: MarketplaceState = { kind: "loading", query: trimmed };
+  if (trimmed.length < 2) marketplace = { kind: "too_short", query: trimmed };
+  else if (marketplaceResult !== null && marketplaceResult.attempt === attempt)
+    marketplace = marketplaceResult;
 
   useTimeout(
     (signal) => {
-      const attempt = marketplaceAttempt;
-      const searched = marketplaceQuery;
+      const curAttempt = attempt;
+      const searched = trimmed;
       void searchMarketplaceSkills(searched).then(
         (nextSkills) => {
           if (!signal.aborted)
-            setMarketplaceResult({ kind: "ready", attempt, query: searched, skills: nextSkills });
+            setMarketplaceResult({
+              kind: "ready",
+              attempt: curAttempt,
+              query: searched,
+              skills: nextSkills
+            });
         },
         (failure: unknown) => {
-          if (signal.aborted) return;
-          setMarketplaceResult({
-            kind: "error",
-            attempt,
-            query: searched,
-            message: userErrorText(failure)
-          });
+          if (!signal.aborted)
+            setMarketplaceResult({
+              kind: "error",
+              attempt: curAttempt,
+              query: searched,
+              message: userErrorText(failure)
+            });
         }
       );
     },
-    view === "browse" && marketplaceQuery.length >= 2 ? MARKETPLACE_SEARCH_DELAY_MS : null,
-    { restartOn: [marketplaceQuery, marketplaceAttempt] }
+    view === "browse" && trimmed.length >= 2 ? 300 : null,
+    { restartOn: [trimmed, attempt] }
   );
 
-  const showView = (next: View): void => {
-    if (next === "browse" && view !== "browse") nextMarketplaceAttempt();
+  const showView = (next: View) => {
+    if (next === "browse" && view !== "browse") bumpAttempt();
     setView(next);
   };
-  const changeQuery = (next: string): void => {
-    if (next.trim() !== marketplaceQuery) nextMarketplaceAttempt();
-    setQuery(next);
-  };
+  const markMarketplace = (match: (item: MarketplaceSkill) => boolean, nextInstalled: boolean) =>
+    setMarketplaceResult((cur) =>
+      cur?.kind === "ready"
+        ? {
+            ...cur,
+            skills: cur.skills.map((item) =>
+              match(item) ? { ...item, installed: nextInstalled } : item
+            )
+          }
+        : cur
+    );
 
-  function toggle(skill: Skill, enabled: boolean): void {
-    const apply = (items: Skill[]): Skill[] =>
+  const toggle = (skill: Skill, enabled: boolean) => {
+    const apply = (items: Skill[]) =>
       items.map((item) => (item.name === skill.name ? { ...item, enabled } : item));
-    read.mutate((current) => (current ? apply(current) : current));
+    read.mutate((cur) => (cur ? apply(cur) : cur));
     setSkillsInStore(apply(useStore.getState().skills));
     void run(async () => {
       try {
         await setSkillEnabled(skill.name, enabled);
-      } catch (updateError) {
+      } catch (e) {
         await refresh();
-        throw updateError;
+        throw e;
       }
       await refresh();
     });
-  }
+  };
 
-  function remove(skill: Skill): void {
-    void run(async () => {
-      await removeSkill(skill.name);
-      await refresh();
-      setMarketplaceResult((current) =>
-        current?.kind === "ready"
-          ? {
-              ...current,
-              skills: current.skills.map((item) =>
-                item.name === skill.name ? { ...item, installed: false } : item
-              )
-            }
-          : current
-      );
-    });
-  }
-
-  function install(skill: MarketplaceSkill): void {
-    void run(async () => {
-      await installMarketplaceSkill(skill.id);
-      await refresh();
-      setMarketplaceResult((current) =>
-        current?.kind === "ready"
-          ? {
-              ...current,
-              skills: current.skills.map((item) =>
-                item.id === skill.id ? { ...item, installed: true } : item
-              )
-            }
-          : current
-      );
-    });
-  }
-
-  const count = shownCount({ view, skills, installed, marketplace });
+  let count: string | undefined;
+  if (view === "installed")
+    count = skills === null ? undefined : countOf(installed.length, "skill");
+  else if (marketplace.kind === "ready") count = countOf(marketplace.skills.length, "skill");
 
   return (
     <>
@@ -184,13 +168,13 @@ export function SkillsTab(): ReactElement {
         <SaveStatus busy={busy} saved={saved} />
       </SettingsPageAction>
       <Toolbar label="Find skills">
-        <Tabs variant="pill" value={view} onChange={showView}>
-          <Tab value="installed">Installed</Tab>
-          <Tab value="browse">Browse</Tab>
-        </Tabs>
+        <SettingsSegmented variant="pill" value={view} options={VIEW_OPTIONS} onChange={showView} />
         <SearchInput
           value={query}
-          onChange={changeQuery}
+          onChange={(next) => {
+            if (next.trim() !== trimmed) bumpAttempt();
+            setQuery(next);
+          }}
           placeholder={view === "installed" ? "Search skills" : "Search skills.sh"}
           ariaLabel={view === "installed" ? "Search installed skills" : "Search skills.sh"}
           busy={view === "browse" && marketplace.kind === "loading"}
@@ -204,62 +188,123 @@ export function SkillsTab(): ReactElement {
       {view === "browse" && (
         <MarketplaceSkills
           state={marketplace}
-          mutationBusy={busy}
-          onInstall={install}
-          onRetry={nextMarketplaceAttempt}
+          busy={busy}
+          onRetry={bumpAttempt}
+          onInstall={(skill) =>
+            void run(async () => {
+              await installMarketplaceSkill(skill.id);
+              await refresh();
+              markMarketplace((item) => item.id === skill.id, true);
+            })
+          }
         />
       )}
       {view === "installed" && loadError !== null && (
         <SettingsError
           title="Couldn’t load skills"
-          message={settingsErrorMessage(loadError)}
+          message={loadError}
           onRetry={() => void refresh()}
         />
       )}
-      {view === "installed" && loadError === null && skills === null && <LoadingSkills />}
+      {view === "installed" && loadError === null && skills === null && (
+        <Section label="Yours">
+          <SettingsSkeletonRows columns="skill" title={140} sub={320} />
+        </Section>
+      )}
       {view === "installed" && loadError === null && skills !== null && (
         <InstalledSkills
           skills={installed}
-          query={query.trim()}
+          query={trimmed}
           busy={busy}
-          onRemove={remove}
           onToggle={toggle}
           onBrowse={() => showView("browse")}
+          onRemove={(skill) =>
+            void run(async () => {
+              await removeSkill(skill.name);
+              await refresh();
+              markMarketplace((item) => item.name === skill.name, false);
+            })
+          }
         />
       )}
     </>
   );
 }
 
-function shownCount({
-  view,
-  skills,
-  installed,
-  marketplace
+function MarketplaceSkills({
+  state,
+  busy,
+  onInstall,
+  onRetry
 }: {
-  view: View;
-  skills: ReadonlyArray<Skill> | null;
-  installed: ReadonlyArray<Skill>;
-  marketplace: MarketplaceState;
-}): string | undefined {
-  if (view === "installed") return skills === null ? undefined : formatSkillCount(installed.length);
-  return marketplace.kind === "ready" ? formatSkillCount(marketplace.skills.length) : undefined;
+  state: MarketplaceState;
+  busy: boolean;
+  onInstall: (skill: MarketplaceSkill) => void;
+  onRetry: () => void;
+}) {
+  switch (state.kind) {
+    case "too_short":
+      return <SettingsEmpty title="Search skills.sh" detail="Type at least 2 characters." />;
+    case "error":
+      return (
+        <SettingsError
+          title="Couldn’t search skills.sh"
+          message={state.message}
+          onRetry={onRetry}
+        />
+      );
+    case "loading":
+      return (
+        <Section label="Results">
+          <SettingsSkeletonRows columns="skill" title={140} sub={260} />
+        </Section>
+      );
+    case "ready":
+      if (state.skills.length === 0)
+        return <SettingsEmpty title={`No skills on skills.sh match ${quoted(state.query)}`} />;
+      return (
+        <Section label="Results" meta={`${state.skills.length}`}>
+          <SettingsRows>
+            {state.skills.map((skill) => (
+              <SettingsDataRow
+                key={skill.id}
+                columns="skill"
+                title={
+                  <ExternalLink href={skill.url} name>
+                    {skill.name}
+                  </ExternalLink>
+                }
+                sub={`by ${skill.author}, ${skill.source}, ${compactCount(skill.installs)} installs`}
+                endKind={skill.installed ? "icon" : "value"}
+                end={
+                  skill.installed ? (
+                    <StatusMark kind="glyph" label="Installed">
+                      <Check size={ICON.SM} />
+                    </StatusMark>
+                  ) : (
+                    <Button size="sm" disabled={busy} onClick={() => onInstall(skill)}>
+                      Install
+                    </Button>
+                  )
+                }
+              />
+            ))}
+          </SettingsRows>
+        </Section>
+      );
+  }
 }
 
-function LoadingSkills(): ReactElement {
+function SkillName({ skill }: { skill: Skill }) {
   return (
-    <Section label="Yours">
-      <SettingsRows>
-        {[0, 1, 2].map((index) => (
-          <SettingsDataRow
-            key={index}
-            columns="skill"
-            title={<SettingsSkeleton width={140} />}
-            sub={<SettingsSkeleton width={320} />}
-          />
-        ))}
-      </SettingsRows>
-    </Section>
+    <Button
+      variant="bare"
+      textRole="name"
+      onClick={() => void viewSkill(skill.name)}
+      title={skillPath(skill) ?? skill.name}
+    >
+      {skill.name}
+    </Button>
   );
 }
 
@@ -271,25 +316,24 @@ function InstalledSkills({
   onToggle,
   onBrowse
 }: {
-  readonly skills: ReadonlyArray<Skill>;
-  readonly query: string;
-  readonly busy: boolean;
-  readonly onRemove: (skill: Skill) => void;
-  readonly onToggle: (skill: Skill, enabled: boolean) => void;
-  readonly onBrowse: () => void;
-}): ReactElement {
+  skills: ReadonlyArray<Skill>;
+  query: string;
+  busy: boolean;
+  onRemove: (skill: Skill) => void;
+  onToggle: (skill: Skill, enabled: boolean) => void;
+  onBrowse: () => void;
+}) {
   const shared = skills.filter(
-    (skill) => skill.place.kind === SKILL_PLACE.local && skill.place.origin === SKILL_ORIGIN.shared
+    (s) => s.place.kind === SKILL_PLACE.local && s.place.origin === SKILL_ORIGIN.shared
   );
   const sharedFold = useFold(shared);
-  if (query && skills.length === 0) {
+  if (query && skills.length === 0)
     return <SettingsEmpty title={`No skills match ${quoted(query)}`} />;
-  }
   const yours = skills.filter(
-    (skill) => skill.place.kind === SKILL_PLACE.local && skill.place.origin !== SKILL_ORIGIN.shared
+    (s) => s.place.kind === SKILL_PLACE.local && s.place.origin !== SKILL_ORIGIN.shared
   );
-  const builtins = skills.filter((skill) => skill.place.kind === SKILL_PLACE.builtin);
-  const visibleShared = sharedFold.shown;
+  const builtins = skills.filter((s) => s.place.kind === SKILL_PLACE.builtin);
+
   return (
     <>
       {(yours.length > 0 || !query) && (
@@ -321,11 +365,11 @@ function InstalledSkills({
       {shared.length > 0 && (
         <Section
           label="Shared with your other agents"
-          meta={`${shared.length}, from ${SHARED_ROOT}`}
+          meta={`${shared.length}, from ~/.agents/skills`}
           fold={{ defaultOpen: false }}
         >
           <SettingsRows>
-            {visibleShared.map((skill) => (
+            {sharedFold.shown.map((skill) => (
               <SettingsDataRow
                 key={skill.name}
                 columns="skill"
@@ -368,46 +412,56 @@ function InstalledSkills({
   );
 }
 
-function skillPath(skill: Skill): string | undefined {
-  return skill.place.kind === SKILL_PLACE.local ? skill.place.path : undefined;
-}
-
-function SkillName({ skill }: { readonly skill: Skill }): ReactElement {
-  return (
-    <Button
-      variant="bare"
-      textRole="name"
-      onClick={() => void viewSkill(skill.name)}
-      title={skillPath(skill) ?? skill.name}
-    >
-      {skill.name}
-    </Button>
-  );
-}
-
 function YourSkillRow({
   skill,
   busy,
   onRemove,
   onToggle
 }: {
-  readonly skill: Skill;
-  readonly busy: boolean;
-  readonly onRemove: (skill: Skill) => void;
-  readonly onToggle: (skill: Skill, enabled: boolean) => void;
-}): ReactElement {
+  skill: Skill;
+  busy: boolean;
+  onRemove: (skill: Skill) => void;
+  onToggle: (skill: Skill, enabled: boolean) => void;
+}) {
   const more = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const menuTriggers = rowMenuTriggers(setMenu);
+  const triggers = rowMenuTriggers(setMenu);
+  const path = skillPath(skill);
+  const entries: MenuEntry[] = menu
+    ? [
+        { id: "open", label: "Open", run: () => void viewSkill(skill.name) },
+        ...(path
+          ? [{ id: "reveal", label: "Show in Finder", run: () => void revealLocalPath(path) }]
+          : []),
+        { id: "sep-copy", type: "separator" },
+        { id: "copy-name", label: "Copy name", run: () => void copyText(skill.name) },
+        ...(path ? [{ id: "copy-path", label: "Copy path", run: () => void copyText(path) }] : []),
+        { id: "sep-toggle", type: "separator" },
+        {
+          id: "toggle",
+          label: skill.enabled ? "Disable" : "Enable",
+          run: () => onToggle(skill, !skill.enabled)
+        },
+        { id: "sep-remove", type: "separator" },
+        {
+          id: "remove",
+          label: "Remove…",
+          tone: "danger",
+          disabled: busy,
+          run: () => setConfirming(true)
+        }
+      ]
+    : [];
+
   return (
     <>
       <SettingsDataRow
         columns="skill"
         title={<SkillName skill={skill} />}
         sub={skill.description}
-        onKeyDown={menuTriggers.onKeyDown}
-        onContextMenu={menuTriggers.onContextMenu}
+        onKeyDown={triggers.onKeyDown}
+        onContextMenu={triggers.onContextMenu}
         end={
           <>
             <Button
@@ -433,11 +487,7 @@ function YourSkillRow({
         state={menu}
         onClose={() => setMenu(null)}
         ariaLabel="Skill actions"
-        entries={
-          menu
-            ? skillMenuEntries(skill, { busy, onToggle, onRemove: () => setConfirming(true) })
-            : []
-        }
+        entries={entries}
       />
       <ConfirmAction
         anchor={more}
@@ -451,38 +501,4 @@ function YourSkillRow({
       />
     </>
   );
-}
-
-function skillMenuEntries(
-  skill: Skill,
-  row: {
-    readonly busy: boolean;
-    readonly onToggle: (skill: Skill, enabled: boolean) => void;
-    readonly onRemove: () => void;
-  }
-): MenuEntry[] {
-  const path = skillPath(skill);
-  return [
-    { id: "open", label: "Open", run: () => void viewSkill(skill.name) },
-    ...(path
-      ? [{ id: "reveal", label: "Show in Finder", run: () => void revealLocalPath(path) }]
-      : []),
-    { id: "sep-copy", type: "separator" },
-    { id: "copy-name", label: "Copy name", run: () => void copyText(skill.name) },
-    ...(path ? [{ id: "copy-path", label: "Copy path", run: () => void copyText(path) }] : []),
-    { id: "sep-toggle", type: "separator" },
-    {
-      id: "toggle",
-      label: skill.enabled ? "Disable" : "Enable",
-      run: () => row.onToggle(skill, !skill.enabled)
-    },
-    { id: "sep-remove", type: "separator" },
-    {
-      id: "remove",
-      label: "Remove…",
-      tone: "danger",
-      disabled: row.busy,
-      run: row.onRemove
-    }
-  ];
 }
