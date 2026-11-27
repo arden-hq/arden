@@ -36,18 +36,15 @@ export function createSessionSyncReducer<Content, Event>({
   maxOverflowRestarts = 3,
   overflowStrategy = "cold_resume"
 }: SessionSyncReducerOptions<Content, Event>): SessionSyncReducer<Content, Event> {
-  if (!Number.isInteger(maxPendingItems) || maxPendingItems < 1) {
+  if (!Number.isInteger(maxPendingItems) || maxPendingItems < 1)
     throw new Error(`maxPendingItems must be a positive integer, received ${maxPendingItems}`);
-  }
-  if (!Number.isInteger(maxOverflowRestarts) || maxOverflowRestarts < 0) {
+  if (!Number.isInteger(maxOverflowRestarts) || maxOverflowRestarts < 0)
     throw new Error(
       `maxOverflowRestarts must be a non-negative integer, received ${maxOverflowRestarts}`
     );
-  }
 
   return (state, input) => {
     if (input.sessionId !== state.sessionId) return unchanged(state);
-
     switch (input.type) {
       case "observer_acquired":
         return acquireObserver(state, input.initialMode);
@@ -58,67 +55,93 @@ export function createSessionSyncReducer<Content, Event>({
       case "cache_preview_received":
         return installPreview(state, input.document);
       case "snapshot_received":
-        if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        return installSnapshot(state, input.snapshot, applyEvent);
+        return isCurrentGeneration(state, input.generation)
+          ? installSnapshot(state, input.snapshot, applyEvent)
+          : unchanged(state);
       case "event_received":
-        if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        return receiveStreamItem(
-          state,
-          { kind: "event", event: input.event },
-          applyEvent,
-          maxPendingItems,
-          overflowStrategy,
-          maxOverflowRestarts
-        );
+        return isCurrentGeneration(state, input.generation)
+          ? receiveStreamItem(
+              state,
+              { kind: "event", event: input.event },
+              applyEvent,
+              maxPendingItems,
+              overflowStrategy,
+              maxOverflowRestarts
+            )
+          : unchanged(state);
       case "live_received":
-        if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        return receiveStreamItem(
-          state,
-          { kind: "live", caughtUpThrough: input.caughtUpThrough },
-          applyEvent,
-          maxPendingItems,
-          overflowStrategy,
-          maxOverflowRestarts
-        );
+        return isCurrentGeneration(state, input.generation)
+          ? receiveStreamItem(
+              state,
+              { kind: "live", caughtUpThrough: input.caughtUpThrough },
+              applyEvent,
+              maxPendingItems,
+              overflowStrategy,
+              maxOverflowRestarts
+            )
+          : unchanged(state);
       case "invalidation_received":
-        if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        if (input.sequence <= state.appliedSequence) return unchanged(state);
-        return refresh(state);
+        return isCurrentGeneration(state, input.generation) &&
+          input.sequence > state.appliedSequence
+          ? refresh(state)
+          : unchanged(state);
       case "overflow_received":
-        if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        return handleOverflow(state, overflowStrategy, maxOverflowRestarts, input.reason);
+        return isCurrentGeneration(state, input.generation)
+          ? handleOverflow(state, overflowStrategy, maxOverflowRestarts, input.reason)
+          : unchanged(state);
       case "protocol_error_received":
-        if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        return fail(state, { reason: "protocol", message: input.message }, true);
+        return isCurrentGeneration(state, input.generation)
+          ? fail(state, { reason: "protocol", message: input.message }, true)
+          : unchanged(state);
       case "projection_error_received":
-        if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        return fail(state, { reason: "projection", message: input.message }, true);
+        return isCurrentGeneration(state, input.generation)
+          ? fail(state, { reason: "projection", message: input.message }, true)
+          : unchanged(state);
       case "transport_closed":
-        if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        if (state.phase === "closed" || state.phase === "failed") return unchanged(state);
-        const failure = preferTransportFailure(retryFailureOf(state), input.failure);
-        return restart(state, retryMode(state), false, state.overflowRestarts, failure);
-      case "recovery_failed":
-        if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        return fail(state, input.failure, true);
-      case "watchdog_fired":
-        if (!isCurrentGeneration(state, input.generation)) return unchanged(state);
-        if (!hasWatchdog(state)) {
+        if (
+          !isCurrentGeneration(state, input.generation) ||
+          state.phase === "closed" ||
+          state.phase === "failed"
+        )
           return unchanged(state);
-        }
         return restart(
           state,
           retryMode(state),
-          true,
+          false,
           state.overflowRestarts,
-          retryFailureOf(state) ?? {
-            reason: "transport",
-            kind: "error",
-            message: "Chat stream stopped responding"
-          }
+          preferTransportFailure(retryFailureOf(state), input.failure)
         );
+      case "recovery_failed":
+        return isCurrentGeneration(state, input.generation)
+          ? fail(state, input.failure, true)
+          : unchanged(state);
+      case "watchdog_fired":
+        return isCurrentGeneration(state, input.generation) && hasWatchdog(state)
+          ? restart(
+              state,
+              retryMode(state),
+              true,
+              state.overflowRestarts,
+              retryFailureOf(state) ?? {
+                reason: "transport",
+                kind: "error",
+                message: "Chat stream stopped responding"
+              }
+            )
+          : unchanged(state);
     }
   };
+}
+
+function stopCommands<Content, Event>(
+  state: SessionSyncState<Content, Event>,
+  closeCurrent: boolean
+): SessionSyncCommand[] {
+  const commands: SessionSyncCommand[] = [];
+  if (hasWatchdog(state)) commands.push(cancelWatchdog(state));
+  if (closeCurrent && state.phase !== "closed" && state.phase !== "failed")
+    commands.push(closeTransport(state));
+  return commands;
 }
 
 function refresh<Content, Event>(
@@ -130,8 +153,7 @@ function refresh<Content, Event>(
       state.phase === "catching_up") &&
     state.mode === "cold"
   ) {
-    if (state.refreshQueued) return unchanged(state);
-    return changed({ ...state, refreshQueued: true });
+    return state.refreshQueued ? unchanged(state) : changed({ ...state, refreshQueued: true });
   }
   return restart(state, "cold", state.phase !== "closed" && state.phase !== "failed", 0, undefined);
 }
@@ -140,10 +162,8 @@ function acquireObserver<Content, Event>(
   state: SessionSyncState<Content, Event>,
   initialMode: SessionSyncResumeMode
 ): SessionSyncTransition<Content, Event> {
-  if (state.observerCount > 0 || state.phase !== "closed") {
+  if (state.observerCount > 0 || state.phase !== "closed")
     return changed({ ...state, observerCount: state.observerCount + 1 });
-  }
-
   const next = startResuming<Content, Event>(
     state,
     initialMode,
@@ -159,18 +179,8 @@ function releaseObserver<Content, Event>(
   state: SessionSyncState<Content, Event>
 ): SessionSyncTransition<Content, Event> {
   if (state.observerCount === 0) return unchanged(state);
-  if (state.observerCount > 1) {
-    return changed({ ...state, observerCount: state.observerCount - 1 });
-  }
-
-  const commands: SessionSyncCommand[] = [];
-  if (hasWatchdog(state)) {
-    commands.push(cancelWatchdog(state));
-  }
-  if (state.phase !== "closed" && state.phase !== "failed") {
-    commands.push(closeTransport(state));
-  }
-  return changed(toClosed(state), commands);
+  if (state.observerCount > 1) return changed({ ...state, observerCount: state.observerCount - 1 });
+  return changed(toClosed(state), stopCommands(state, true));
 }
 
 function installSnapshot<Content, Event>(
@@ -189,7 +199,6 @@ function installSnapshot<Content, Event>(
       true
     );
   }
-
   let nextState: SessionSyncState<Content, Event> = {
     phase: "catching_up",
     sessionId: state.sessionId,
@@ -203,7 +212,6 @@ function installSnapshot<Content, Event>(
     retryFailure: state.retryFailure
   };
   const commands: SessionSyncCommand[] = [];
-
   for (const item of state.pending) {
     const transition: SessionSyncTransition<Content, Event> = applyStreamItem(
       nextState,
@@ -226,10 +234,9 @@ function receiveStreamItem<Content, Event>(
   maxOverflowRestarts: number
 ): SessionSyncTransition<Content, Event> {
   if (state.phase === "resuming") {
-    if (state.pending.length >= maxPendingItems) {
-      return handleOverflow(state, overflowStrategy, maxOverflowRestarts, undefined);
-    }
-    return changed({ ...state, pending: [...state.pending, item] });
+    return state.pending.length >= maxPendingItems
+      ? handleOverflow(state, overflowStrategy, maxOverflowRestarts, undefined)
+      : changed({ ...state, pending: [...state.pending, item] });
   }
   return applyStreamItem(state, item, applyEvent);
 }
@@ -240,25 +247,24 @@ function applyStreamItem<Content, Event>(
   applyEvent: SessionSyncReducerOptions<Content, Event>["applyEvent"]
 ): SessionSyncTransition<Content, Event> {
   if (item.kind === "live") return applyLiveMarker(state, item.caughtUpThrough);
-  if (state.phase !== "catching_up" && state.phase !== "live") return unchanged(state);
-  if (item.event.sequence <= state.appliedSequence) return unchanged(state);
-  if (state.projection.kind !== "authoritative") {
+  if (
+    (state.phase !== "catching_up" && state.phase !== "live") ||
+    item.event.sequence <= state.appliedSequence
+  )
+    return unchanged(state);
+  if (state.projection.kind !== "authoritative")
     return fail(
       state,
       { reason: "protocol", message: "stream event arrived without an authoritative snapshot" },
       true
     );
-  }
-
   const projected = applyEvent(state.projection.document.content, item.event.payload);
-  if (projected.kind === "failed") {
+  if (projected.kind === "failed")
     return fail(state, { reason: "projection", message: projected.message }, true);
-  }
-
-  const document = {
+  const document: SessionDocument<Content> = {
     content: projected.content,
     run: applyRunTransition(state.projection.document.run, item.event.run)
-  } satisfies SessionDocument<Content>;
+  };
   return changed({
     ...state,
     appliedSequence: item.event.sequence,
@@ -270,9 +276,8 @@ function applyLiveMarker<Content, Event>(
   state: SessionSyncState<Content, Event>,
   caughtUpThrough: number
 ): SessionSyncTransition<Content, Event> {
-  if (state.phase === "live") return unchanged(state);
   if (state.phase !== "catching_up") return unchanged(state);
-  if (caughtUpThrough < state.appliedSequence) {
+  if (caughtUpThrough < state.appliedSequence)
     return fail(
       state,
       {
@@ -281,11 +286,8 @@ function applyLiveMarker<Content, Event>(
       },
       true
     );
-  }
-  if (state.mode === "cold" && state.refreshQueued) {
+  if (state.mode === "cold" && state.refreshQueued)
     return restart(state, "cold", true, 0, undefined);
-  }
-
   return changed(
     {
       phase: "live",
@@ -305,29 +307,21 @@ function applyRunTransition(
   run: SessionRunState,
   transition: SessionRunTransition
 ): SessionRunState {
-  switch (transition.kind) {
-    case "unchanged":
-      return run;
-    case "started":
-      return { kind: "running", runId: transition.runId, turnId: transition.turnId };
-    case "terminal":
-      if (run.kind === "running" && run.runId !== transition.runId) return run;
-      if (
-        run.kind === "running" &&
-        run.turnId !== null &&
-        transition.turnId !== null &&
-        run.turnId !== transition.turnId
-      )
-        return run;
-      return { kind: "idle" };
-  }
+  if (transition.kind === "unchanged") return run;
+  if (transition.kind === "started")
+    return { kind: "running", runId: transition.runId, turnId: transition.turnId };
+  if (
+    run.kind === "running" &&
+    (run.runId !== transition.runId ||
+      (run.turnId !== null && transition.turnId !== null && run.turnId !== transition.turnId))
+  )
+    return run;
+  return { kind: "idle" };
 }
-
-type Strategy = "cold_resume" | "fail";
 
 function handleOverflow<Content, Event>(
   state: SessionSyncState<Content, Event>,
-  strategy: Strategy,
+  strategy: "cold_resume" | "fail",
   maxOverflowRestarts: number,
   source: SessionSyncOverflowSource | undefined
 ): SessionSyncTransition<Content, Event> {
@@ -335,28 +329,28 @@ function handleOverflow<Content, Event>(
     strategy === "fail" ||
     (source !== "active_projection" && state.overflowRestarts >= maxOverflowRestarts)
   ) {
-    return fail(state, { reason: "overflow", message: overflowFailureMessage(source) }, true);
+    return fail(
+      state,
+      {
+        reason: "overflow",
+        message:
+          source === "active_projection"
+            ? "Live activity outgrew the reload window. It clears when the current work finishes"
+            : "Live updates fell behind. Reloading could not catch up"
+      },
+      true
+    );
   }
   const overflowRestarts = state.overflowRestarts + 1;
+  const delay = overflowRestarts * OVERFLOW_RESUME_DELAY_STEP_MS;
   return restart(
     state,
     "cold",
     true,
     overflowRestarts,
     undefined,
-    source === "active_projection"
-      ? Math.min(
-          overflowRestarts * OVERFLOW_RESUME_DELAY_STEP_MS,
-          MAX_ACTIVE_PROJECTION_RESUME_DELAY_MS
-        )
-      : overflowRestarts * OVERFLOW_RESUME_DELAY_STEP_MS
+    source === "active_projection" ? Math.min(delay, MAX_ACTIVE_PROJECTION_RESUME_DELAY_MS) : delay
   );
-}
-
-function overflowFailureMessage(source: SessionSyncOverflowSource | undefined): string {
-  return source === "active_projection"
-    ? "Live activity outgrew the reload window. It clears when the current work finishes"
-    : "Live updates fell behind. Reloading could not catch up";
 }
 
 function restart<Content, Event>(
@@ -376,15 +370,10 @@ function restart<Content, Event>(
     overflowRestarts,
     retryFailure
   );
-  const commands: SessionSyncCommand[] = [];
-  if (hasWatchdog(state)) {
-    commands.push(cancelWatchdog(state));
-  }
-  if (closeCurrent && state.phase !== "closed" && state.phase !== "failed") {
-    commands.push(closeTransport(state));
-  }
-  commands.push(...resumeCommands(next, resumeDelayMs));
-  return changed(next, commands);
+  return changed(next, [
+    ...stopCommands(state, closeCurrent),
+    ...resumeCommands(next, resumeDelayMs)
+  ]);
 }
 
 function fail<Content, Event>(
@@ -392,13 +381,6 @@ function fail<Content, Event>(
   failure: SessionSyncFailure,
   closeCurrent: boolean
 ): SessionSyncTransition<Content, Event> {
-  const commands: SessionSyncCommand[] = [];
-  if (hasWatchdog(state)) {
-    commands.push(cancelWatchdog(state));
-  }
-  if (closeCurrent && state.phase !== "closed" && state.phase !== "failed") {
-    commands.push(closeTransport(state));
-  }
   return changed(
     {
       phase: "failed",
@@ -410,48 +392,29 @@ function fail<Content, Event>(
       projection: state.projection,
       failure
     },
-    commands
+    stopCommands(state, closeCurrent)
   );
 }
 
-function retryMode<Content, Event>(state: SessionSyncState<Content, Event>): SessionSyncResumeMode {
-  if (state.phase === "resuming" || state.phase === "catching_up") return state.mode;
-  return "incremental";
-}
-
-function retryFailureOf<Content, Event>(
-  state: SessionSyncState<Content, Event>
-): SessionSyncTransportFailure | undefined {
-  if (state.phase === "resuming" || state.phase === "catching_up") {
-    return state.retryFailure;
-  }
-  return undefined;
-}
-
-function preferTransportFailure(
+const retryMode = <C, E>(state: SessionSyncState<C, E>): SessionSyncResumeMode =>
+  state.phase === "resuming" || state.phase === "catching_up" ? state.mode : "incremental";
+const retryFailureOf = <C, E>(
+  state: SessionSyncState<C, E>
+): SessionSyncTransportFailure | undefined =>
+  state.phase === "resuming" || state.phase === "catching_up" ? state.retryFailure : undefined;
+const preferTransportFailure = (
   previous: SessionSyncTransportFailure | undefined,
   current: SessionSyncTransportFailure
-): SessionSyncTransportFailure {
-  switch (current.kind) {
-    case "error":
-      return current;
-    case "closed":
-      return previous?.kind === "error" ? previous : current;
-  }
-}
-
-function isCurrentGeneration<Content, Event>(
-  state: SessionSyncState<Content, Event>,
-  generation: number
-): boolean {
-  return state.phase !== "closed" && state.phase !== "failed" && generation === state.generation;
-}
-
-function hasWatchdog<Content, Event>(
-  state: SessionSyncState<Content, Event>
+): SessionSyncTransportFailure => {
+  if (current.kind === "error") return current;
+  return previous?.kind === "error" ? previous : current;
+};
+const isCurrentGeneration = <C, E>(state: SessionSyncState<C, E>, generation: number): boolean =>
+  state.phase !== "closed" && state.phase !== "failed" && generation === state.generation;
+const hasWatchdog = <C, E>(
+  state: SessionSyncState<C, E>
 ): state is
-  | ResumingSessionSyncState<Content, Event>
-  | CatchingUpSessionSyncState<Content>
-  | LiveSessionSyncState<Content> {
-  return state.phase === "resuming" || state.phase === "catching_up" || state.phase === "live";
-}
+  | ResumingSessionSyncState<C, E>
+  | CatchingUpSessionSyncState<C>
+  | LiveSessionSyncState<C> =>
+  state.phase === "resuming" || state.phase === "catching_up" || state.phase === "live";

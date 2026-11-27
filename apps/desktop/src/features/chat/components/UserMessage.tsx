@@ -140,7 +140,7 @@ function imageSource(image: UiMessageImage): string {
 const UserMessageImages = memo(function UserMessageImages({
   images
 }: {
-  images: UiMessageImage[];
+  images: readonly UiMessageImage[];
 }) {
   const sources = useMemo(() => images.map(imageSource), [images]);
   return (

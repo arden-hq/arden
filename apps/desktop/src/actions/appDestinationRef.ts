@@ -16,18 +16,16 @@ export function resolveAppDestinationRefIn(
     case APP_DESTINATION_REF_KIND.settings:
       return {
         kind: "settings",
-        tab:
-          reference.tab === undefined ? { kind: "general" } : { kind: "tab", tab_id: reference.tab }
+        tab: reference.tab == null ? { kind: "general" } : { kind: "tab", tab_id: reference.tab }
       };
     case APP_DESTINATION_REF_KIND.memory:
       return {
         kind: "memory",
-        target:
-          reference.path === undefined ? { kind: "index" } : { kind: "page", path: reference.path }
+        target: reference.path == null ? { kind: "index" } : { kind: "page", path: reference.path }
       };
     case APP_DESTINATION_REF_KIND.session: {
       const turn: SessionDestinationTurn =
-        reference.turn_id === undefined
+        reference.turn_id == null
           ? { kind: "latest" }
           : { kind: "turn", turn_id: reference.turn_id };
       const session = sessionByRef(state.sessions, reference.session_ref);
@@ -41,8 +39,7 @@ export function resolveAppDestinationRefIn(
         : { kind: "session", session_id: agentSessionId, turn };
     }
     case APP_DESTINATION_REF_KIND.automation: {
-      if (reference.automation_ref === undefined)
-        return { kind: "automation", target: { kind: "list" } };
+      if (reference.automation_ref == null) return { kind: "automation", target: { kind: "list" } };
       const automation = automationsRemote
         .get()
         ?.find((candidate) => candidate.automation_ref === reference.automation_ref);

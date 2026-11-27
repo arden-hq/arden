@@ -38,7 +38,6 @@ import { beginChatOpen, failChatOpen, markChatOpen } from "@/lib/dom/chatOpenPer
 import { hydrateAgentRoster, refreshSessions, resolveSessionId } from "@/actions/session-roster";
 
 let releaseHeldSessionLease: (() => void) | null = null;
-
 function holdSessionLease(release: (() => void) | null): void {
   releaseHeldSessionLease?.();
   releaseHeldSessionLease = release;
@@ -50,18 +49,18 @@ export async function switchSession(
 ): Promise<void> {
   const intent = beginNavigation();
   const s = getState();
-  const navigationId =
-    s.currentSessionId === sessionId
-      ? undefined
-      : beginChatOpen({ sessionId, warm: false, signal: intent });
+  const switched = s.currentSessionId !== sessionId;
+  const navigationId = switched
+    ? beginChatOpen({ sessionId, warm: false, signal: intent })
+    : undefined;
   const lease = acquireSessionSync({ sessionId });
-  if (s.currentSessionId !== sessionId) setState({ pendingSessionId: sessionId });
+  if (switched) setState({ pendingSessionId: sessionId });
   setState({ workspace: null });
   viewState().closePalette();
-  getState().setAgentChatPeek(null);
-  getState().setWorkPeek(null);
-  if (s.currentSessionId !== sessionId) closeReplies();
-  getState().setCurrentSession(sessionId);
+  s.setAgentChatPeek(null);
+  s.setWorkPeek(null);
+  if (switched) closeReplies();
+  s.setCurrentSession(sessionId);
   materializeSessionSyncState(lease.sync.getSnapshot());
   const focus = historyOptions.focusMessageId
     ? focusMessageInChat(sessionId, historyOptions.focusMessageId, { phase: "loading" })
@@ -79,20 +78,13 @@ export async function switchSession(
       sync: lease.sync,
       signal: intent
     });
-    if (intent.aborted || getState().currentSessionId !== sessionId) {
-      abandonFocus();
-      return;
-    }
+    if (intent.aborted || getState().currentSessionId !== sessionId) return abandonFocus();
     materializeSessionSyncState(authoritative);
     markChatOpen({ sessionId, phase: "authoritative_wait_done", navigationId });
     void hydrateAgentRoster({ scope: "parent" }).catch(() => undefined);
-    if (historyOptions.around !== undefined || historyOptions.aroundSeq !== undefined) {
+    if (historyOptions.around !== undefined || historyOptions.aroundSeq !== undefined)
       await loadHistoryAround(sessionId, historyOptions);
-    }
-    if (intent.aborted || getState().currentSessionId !== sessionId) {
-      abandonFocus();
-      return;
-    }
+    if (intent.aborted || getState().currentSessionId !== sessionId) return abandonFocus();
     if (focus) readyMessageJump(focus);
   } catch (error) {
     abandonFocus();
@@ -106,22 +98,23 @@ export async function switchSession(
 
 export async function loadHistoryAround(
   sessionId: string,
-  historyOptions: LoadHistoryOptions
+  options: LoadHistoryOptions
 ): Promise<void> {
   const lease = acquireSessionSync({ sessionId });
   try {
     const authoritative = waitForAuthoritativeSessionSync({ sync: lease.sync })
       .then((state) => {
         materializeSessionSyncState(state);
-        if (state.projection.kind !== "authoritative") {
+        if (state.projection.kind !== "authoritative")
           throw new Error("Session sync authority resolved without an authoritative document");
-        }
         return new Set(
-          state.projection.document.content.history.messages.map((message) => message.message_id)
+          state.projection.document.content.history.transcript.rows.flatMap((row) =>
+            row.sourceMessageId === null ? [] : [row.sourceMessageId]
+          )
         );
       })
       .finally(lease.release);
-    await loadAroundHistory({ sessionId, options: historyOptions, authoritative });
+    await loadAroundHistory({ sessionId, options, authoritative });
   } finally {
     lease.release();
   }
@@ -129,9 +122,8 @@ export async function loadHistoryAround(
 
 export function goToNewSessionHome(spaceId: string | null = null): void {
   beginNavigation();
-  setState({ newChatOpen: false });
+  setState({ newChatOpen: false, workspace: null });
   const s = getState();
-  setState({ workspace: null });
   viewState().closePalette();
   closeReplies();
   s.setCurrentSession(null);
@@ -166,42 +158,43 @@ export async function provisionSession(
   return session;
 }
 
-export async function renameSession(sessionId: string, name: string): Promise<void> {
+async function mutateSessionRow(
+  sessionId: string,
+  patch: Partial<SessionListItem>,
+  persist: () => Promise<unknown>
+): Promise<void> {
   const s = getState();
-  const trimmed = name.trim();
-  if (!trimmed) return;
   s.setSessions(
-    s.sessions.map((sess) =>
-      sess.session_id === sessionId
-        ? { ...sess, name: { kind: SESSION_NAME.named, name: trimmed } }
-        : sess
-    )
+    s.sessions.map((sess) => (sess.session_id === sessionId ? { ...sess, ...patch } : sess))
   );
   try {
-    await renameSessionApi(sessionId, trimmed);
-    void refreshOpenSpaceDetail();
-    void refreshQuestions();
+    await persist();
   } catch (error) {
     void refreshSessions();
     throw error;
   }
 }
 
-export async function setChatModel(sessionId: string, model: string): Promise<void> {
-  const s = getState();
-  const chatModel: SessionChatModel = { kind: SESSION_MODEL.pinned, model_id: model };
-  s.setSessions(
-    s.sessions.map((sess) =>
-      sess.session_id === sessionId ? { ...sess, chat_model: chatModel } : sess
-    )
+export async function renameSession(sessionId: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  await mutateSessionRow(
+    sessionId,
+    { name: { kind: SESSION_NAME.named, name: trimmed } },
+    async () => {
+      await renameSessionApi(sessionId, trimmed);
+      void refreshOpenSpaceDetail();
+      void refreshQuestions();
+    }
   );
-  try {
-    await setSessionModelApi(sessionId, chatModel);
-  } catch (error) {
-    void refreshSessions();
-    throw error;
-  }
 }
+
+export const setChatModel = (sessionId: string, model: string): Promise<void> =>
+  mutateSessionRow(
+    sessionId,
+    { chat_model: { kind: SESSION_MODEL.pinned, model_id: model } satisfies SessionChatModel },
+    () => setSessionModelApi(sessionId, { kind: SESSION_MODEL.pinned, model_id: model })
+  );
 
 export function toggleSessionPin(sessionId: string): void {
   const s = getState();

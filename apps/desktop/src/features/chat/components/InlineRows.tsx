@@ -160,7 +160,7 @@ function InlineRow({ row }: { readonly row: InlineRowRef }) {
   }
   if (
     row.destination.kind === APP_DESTINATION_REF_KIND.automation &&
-    row.destination.automation_ref !== undefined
+    row.destination.automation_ref != null
   ) {
     return <InlineAutomationRow automationRef={row.destination.automation_ref} />;
   }

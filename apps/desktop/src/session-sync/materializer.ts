@@ -1,26 +1,21 @@
-import { isRunTerminalEvent } from "@arden-hq/protocol/chat";
-import { rebaseRetainedHistoryResults } from "@/stores/retained-history";
-import { invalidateRunProgress } from "@/stores/run-progress";
-import { measurePhase } from "@/lib/dom/mainThreadPerformance";
-import { currentChatOpenNavigationId, markChatOpen } from "@/lib/dom/chatOpenPerformance";
-import { moduleState } from "@/lib/data/moduleState";
-import { oncePerFrame } from "@/lib/dom/schedule";
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import { RUN_PROGRESS_EVENT_TYPES } from "@arden-hq/protocol/runs";
-import {
-  type SessionDocumentContent,
-  type SessionDocumentSelection
-} from "@/session-sync/documentTypes";
-import { semanticEventKey } from "@/session-sync/documentMutation";
-import { createSessionUiCursor, type SessionUiCursor } from "@/session-sync/uiProjection";
-import { type SessionSyncRuntimeTransition } from "@/session-sync/runtimeTypes";
+import { moduleState } from "@/lib/data/moduleState";
+import { currentChatOpenNavigationId, markChatOpen } from "@/lib/dom/chatOpenPerformance";
+import { measurePhase } from "@/lib/dom/mainThreadPerformance";
+import { oncePerFrame } from "@/lib/dom/schedule";
+import { selectSessionDocument } from "@/session-sync/document";
+import type { SessionDocumentContent } from "@/session-sync/documentTypes";
+import { holdsLiveEvent, redrawsForRetry } from "@/session-sync/answerRetry";
+import type { SessionSyncRuntimeTransition } from "@/session-sync/runtimeTypes";
+import type { SessionSyncState } from "@/session-sync/stateMachineTypes";
+import { isStreamedDelta, queueStreamedDelta } from "@/session-sync/streamedDeltas";
 import { getState, setState } from "@/stores";
 import {
   applyAcceptedServerEvent,
   LIVE_WORK_TAIL_ITEMS,
   type ServerEventEffect
 } from "@/stores/chat-stream";
-import { asksFromRuntime, runtimeView, sessionStateFromSnapshot } from "@/stores/history-response";
 import {
   approvalsStillAsked,
   connectionsStillAsked,
@@ -33,215 +28,38 @@ import {
   reduceRunStarted,
   reduceStreamLive
 } from "@/stores/run-lifecycle";
-import { reduceHistoryLoadFailed } from "@/stores/session-view";
+import { invalidateRunProgress } from "@/stores/run-progress";
+import { asksFromRuntime, runtimeView, sessionStateFromSnapshot } from "@/stores/runtime-snapshot";
 import { reduceSessionRenamed } from "@/stores/session-rows";
-import { newestHistoryActivityId } from "@/stores/transcript-projection-helpers";
-import { reapplyRetainedHistoryContext } from "@/session-sync/historyReapply";
-import { clearRetainedHistoryContext } from "@/stores/retained-history";
-import { isStreamedDelta, queueStreamedDelta } from "@/session-sync/streamedDeltas";
-import { holdsLiveEvent, redrawsForRetry, type AnswerRetry } from "@/session-sync/answerRetry";
-import { commitProjectedRows, type RendererSyncState } from "@/session-sync/commitProjection";
+import { reduceHistoryLoadFailed } from "@/stores/session-view";
 
+export type RendererSyncState = SessionSyncState<SessionDocumentContent, FramedChatProjectionEvent>;
 type RendererSyncTransition = SessionSyncRuntimeTransition<
   SessionDocumentContent,
   FramedChatProjectionEvent
 >;
-
-type SessionUpdatedEvent = Extract<FramedChatProjectionEvent, { readonly type: "session_updated" }>;
-
 interface MaterializedCursor {
   readonly sessionId: string;
   readonly visit: number;
   readonly generation: number;
   readonly appliedSequence: number;
 }
-
-interface SessionSyncProjectionSink {
-  readonly selectedSessionId: () => string | null;
-  readonly selectedVisit: () => number;
-  readonly install: (state: RendererSyncState) => void;
-  readonly applyEvent: (event: FramedChatProjectionEvent, state: RendererSyncState) => void;
-  readonly applyEffects?: (event: FramedChatProjectionEvent) => void;
-  readonly fail: (state: Extract<RendererSyncState, { readonly phase: "failed" }>) => void;
-  readonly recover: () => void;
-  readonly streamLive: () => void;
-  readonly renameSession: (event: SessionUpdatedEvent) => void;
-}
-
-class SessionSyncMaterializer {
-  readonly #sink: SessionSyncProjectionSink;
-  #materialized: MaterializedCursor | null = null;
-
-  constructor(sink: SessionSyncProjectionSink) {
-    this.#sink = sink;
-  }
-
-  readonly transition = (transition: RendererSyncTransition): void => {
-    if (transition.current === transition.previous) return;
-    if (transition.frame.type === "snapshot") {
-      const { runtime } = transition.frame.snapshot.document.content.history;
-      getState().forgetAnsweredDecisions(transition.sessionId, {
-        ...asksFromRuntime(runtime),
-        listed: listedDecisions(runtime)
-      });
-    }
-    if (transition.frame.type === "event")
-      getState().hearAsk(liveAskOf(transition.frame.event.payload));
-    if (
-      transition.frame.type === "snapshot" ||
-      (transition.frame.type === "event" &&
-        RUN_PROGRESS_EVENT_TYPES.has(transition.frame.event.payload.type))
-    ) {
-      invalidateRunProgress({ kind: "session", sessionId: transition.sessionId });
-    }
-    if (this.#sink.selectedSessionId() !== transition.sessionId) {
-      const renamed = renameHeard(transition);
-      if (renamed !== undefined) this.#sink.renameSession(renamed);
-      return;
-    }
-    if (transition.current.phase === "failed") {
-      this.#sink.fail(transition.current);
-      return;
-    }
-
-    switch (transition.frame.type) {
-      case "snapshot":
-        this.#install(transition.current);
-        return;
-      case "event":
-        this.#applyIncremental(transition);
-        return;
-      case "live":
-        this.#reachLive(transition.current);
-        return;
-      case "invalidate":
-      case "overflow":
-      case "protocol_error":
-      case "fatal":
-      case "closed":
-      case "activity":
-      case "watchdog":
-        return;
-    }
-  };
-
-  readonly reconcile = (state: RendererSyncState | undefined): void => {
-    if (state === undefined || this.#sink.selectedSessionId() !== state.sessionId) return;
-    if (state.phase === "failed") {
-      this.#sink.fail(state);
-      return;
-    }
-    if (state.phase !== "catching_up" && state.phase !== "live") return;
-    if (this.#matches(state)) {
-      if (state.phase === "live") this.#sink.recover();
-      return;
-    }
-    this.#install(state);
-  };
-
-  reset(): void {
-    this.#materialized = null;
-    selectedProjectionCursor = null;
-    clearRetainedHistoryContext();
-  }
-
-  #install(state: RendererSyncState): void {
-    if (state.projection.kind !== "authoritative") return;
-    this.#sink.install(state);
-    this.#materialized = cursorOf(state, this.#sink.selectedVisit());
-    if (state.phase === "live") this.#sink.recover();
-  }
-
-  #applyIncremental(transition: RendererSyncTransition): void {
-    if (transition.frame.type !== "event") return;
-    if (transition.current.phase !== "catching_up" && transition.current.phase !== "live") {
-      return;
-    }
-    if (
-      this.#materialized?.sessionId !== transition.sessionId ||
-      this.#materialized.visit !== this.#sink.selectedVisit() ||
-      this.#materialized.generation !== transition.previous.generation ||
-      this.#materialized.appliedSequence !== transition.previous.appliedSequence ||
-      transition.current.appliedSequence !== transition.frame.event.sequence
-    ) {
-      this.#sink.applyEffects?.(transition.frame.event.payload);
-      this.#install(transition.current);
-      return;
-    }
-
-    const retryBefore = answerRetryOf(transition.previous);
-    const retryAfter = answerRetryOf(transition.current);
-    if (redrawsForRetry(retryBefore, retryAfter)) {
-      this.#sink.applyEffects?.(transition.frame.event.payload);
-      this.#install(transition.current);
-      return;
-    }
-    if (!holdsLiveEvent(retryAfter, transition.frame.event.payload)) {
-      this.#sink.applyEvent(transition.frame.event.payload, transition.current);
-    } else {
-      this.#sink.applyEffects?.(transition.frame.event.payload);
-    }
-    this.#materialized = cursorOf(transition.current, this.#sink.selectedVisit());
-  }
-
-  #reachLive(state: RendererSyncState): void {
-    if (state.phase !== "live" || state.projection.kind !== "authoritative") return;
-    this.#sink.streamLive();
-    if (!this.#matches(state, { ignoreSequence: true })) {
-      this.#install(state);
-      return;
-    }
-    this.#materialized = cursorOf(state, this.#sink.selectedVisit());
-    this.#sink.recover();
-  }
-
-  #matches(state: RendererSyncState, options: { readonly ignoreSequence?: boolean } = {}): boolean {
-    return (
-      this.#materialized?.sessionId === state.sessionId &&
-      this.#materialized.visit === this.#sink.selectedVisit() &&
-      this.#materialized.generation === state.generation &&
-      (options.ignoreSequence === true ||
-        this.#materialized.appliedSequence === state.appliedSequence)
-    );
-  }
-}
-
-function answerRetryOf(state: RendererSyncState): AnswerRetry | undefined {
-  return state.projection.kind === "authoritative"
-    ? state.projection.document.content.answerRetry
-    : undefined;
-}
-
-function renameHeard(transition: RendererSyncTransition): SessionUpdatedEvent | undefined {
-  if (transition.frame.type === "event") {
-    const event = transition.frame.event.payload;
-    return event.type === "session_updated" ? event : undefined;
-  }
-  if (
-    transition.frame.type !== "snapshot" ||
-    transition.current.projection.kind !== "authoritative"
-  )
-    return undefined;
-  return transition.current.projection.document.content.events.find(
-    (event): event is SessionUpdatedEvent => event.type === "session_updated"
-  );
-}
-
 type ServerEffectRunner = (effects: readonly ServerEventEffect[]) => void;
-let runEffects: ServerEffectRunner = () => {};
 
+let runEffects: ServerEffectRunner = () => {};
 export function configureServerEffectRunner(run: ServerEffectRunner): void {
   runEffects = run;
 }
+const applyAcceptedEffects = (event: FramedChatProjectionEvent) =>
+  runEffects(applyAcceptedServerEvent(event));
 
-interface PendingDeltas {
-  readonly sessionId: string | null;
-  readonly visit: number;
-  state: RendererSyncState;
-  readonly events: Parameters<typeof queueStreamedDelta>[0];
-}
 interface DeltaBatch {
-  pending: PendingDeltas | null;
+  pending: {
+    readonly sessionId: string | null;
+    readonly visit: number;
+    state: RendererSyncState;
+    readonly events: Parameters<typeof queueStreamedDelta>[0];
+  } | null;
 }
 const deltas = moduleState<DeltaBatch>(() => ({ pending: null }), dropStreamedDeltas);
 const deltaFrame = oncePerFrame(flushStreamedDeltas);
@@ -251,13 +69,11 @@ function dropStreamedDeltas(batch: DeltaBatch = deltas()): void {
   batch.pending = null;
 }
 
-let selectedProjectionCursor: SessionUiCursor | null = null;
-
 function flushStreamedDeltas(): void {
   const pending = deltas().pending;
   dropStreamedDeltas();
   if (
-    pending === null ||
+    !pending ||
     pending.sessionId !== getState().currentSessionId ||
     pending.visit !== getState().sessionView.historyVisit
   )
@@ -265,20 +81,10 @@ function flushStreamedDeltas(): void {
   measurePhase("sync:apply-deltas", () => {
     for (const event of pending.events) applyAcceptedEffects(event);
     if (pending.state.projection.kind !== "authoritative") return;
-    if (selectedProjectionCursor === null) {
-      installSelectedSession(pending.state);
-      return;
-    }
-    for (const event of pending.events)
-      selectedProjectionCursor.apply(event, pending.state.projection.document.content);
-    commitProjectedRows(pending.state, selectedProjectionCursor?.takeChanges());
+    getState().applyTranscriptEvents(pending.events);
     if (pending.events.some((event) => event.type === "REASONING_MESSAGE_CONTENT"))
       trimSelectedLiveWork(pending.state);
   });
-}
-
-function applyAcceptedEffects(event: FramedChatProjectionEvent): void {
-  runEffects(applyAcceptedServerEvent(event));
 }
 
 function trimSelectedLiveWork(state: RendererSyncState): void {
@@ -288,216 +94,235 @@ function trimSelectedLiveWork(state: RendererSyncState): void {
     getState().trimLiveWork(run.turnId, LIVE_WORK_TAIL_ITEMS);
 }
 
-const storeSink = {
-  selectedSessionId: () => getState().currentSessionId,
-  selectedVisit: () => getState().sessionView.historyVisit,
-  applyEffects: applyAcceptedEffects,
-  install: (state) => {
-    dropStreamedDeltas();
-    const navigationId = currentChatOpenNavigationId(state.sessionId);
-    const startedMs = navigationId === undefined ? undefined : performance.now();
-    measurePhase("sync:install", () => installSelectedSession(state));
-    if (navigationId !== undefined && startedMs !== undefined)
-      markChatOpen({
-        sessionId: state.sessionId,
-        phase: "authoritative_installed",
-        navigationId,
-        durationMs: performance.now() - startedMs
-      });
-  },
-  applyEvent: (event, state) => {
+function observeAcceptedRun(state: RendererSyncState): void {
+  if (state.projection.kind !== "authoritative" || state.projection.document.run.kind !== "running")
+    return;
+  const runId = state.projection.document.run.runId;
+  const current = getState().acceptedRunObservation;
+  if (current?.sessionId === state.sessionId && current.runId === runId) return;
+  setState({
+    acceptedRunObservation: { sessionId: state.sessionId, runId, sequence: state.appliedSequence }
+  });
+}
+
+function installSelectedSession(state: RendererSyncState): void {
+  dropStreamedDeltas();
+  if (state.projection.kind !== "authoritative") return;
+  const document = state.projection.document;
+  const navigationId = currentChatOpenNavigationId(state.sessionId);
+  const startedMs = navigationId === undefined ? undefined : performance.now();
+  measurePhase("sync:install", () => {
     observeAcceptedRun(state);
-    if (!isStreamedDelta(event)) {
-      flushStreamedDeltas();
-      if (event.type === "TOOL_CALL_RESULT" && event.session_id !== undefined)
-        rebaseRetainedHistoryResults({
-          sessionId: event.session_id,
-          visit: getState().sessionView.historyVisit,
-          history: null,
-          liveResults: [event]
-        });
-      measurePhase("sync:apply-event", () => {
-        applyAcceptedEffects(event);
-        if (state.projection.kind === "authoritative" && selectedProjectionCursor !== null) {
-          selectedProjectionCursor.apply(event, state.projection.document.content);
-          commitProjectedRows(state, selectedProjectionCursor?.takeChanges());
-          if (
-            event.type === "TOOL_CALL_START" ||
-            event.type === "TOOL_CALL_RESULT" ||
-            event.type === "REASONING_MESSAGE_START"
-          )
-            trimSelectedLiveWork(state);
-        } else installSelectedSession(state, event);
+    const selection = selectSessionDocument(document);
+    const activeRunId = selection.run.kind === "running" ? selection.run.runId : null;
+    const activeTurnId = selection.run.kind === "running" ? selection.run.turnId : null;
+    const { history, live, compacting, semanticEvents, sessionUpdated } = document.content;
+    const store = getState();
+    store.setHistory([...selection.items], history.page);
+    if (activeRunId !== null && activeTurnId !== null)
+      store.trimLiveWork(activeTurnId, LIVE_WORK_TAIL_ITEMS);
+    const view = runtimeView(activeRunId, history.runtime);
+    setState((held) => {
+      const snapshot = sessionStateFromSnapshot({ history, usage: held.usage, compacting });
+      const current = { ...held, activeActivityId: live.activeActivityId };
+      return {
+        activeActivityId: live.activeActivityId,
+        transcriptProjection: {
+          pendingResultPatches: live.pendingResultPatches,
+          pendingToolCalls: live.pendingToolCalls,
+          reasoningMessageIds: live.reasoningMessageIds,
+          activeAssistantMessageId: live.activeAssistantMessageId
+        },
+        ...(selection.run.kind === "running"
+          ? reduceRunStarted(current, {
+              runId: selection.run.runId,
+              turnId: selection.run.turnId,
+              sessionId: selection.sessionId
+            })
+          : reduceForegroundRunCleared(current, {
+              runId: view.activeRunId ?? current.currentRunId,
+              turnId: view.activeTurnId ?? current.currentTurnId,
+              sessionId: selection.sessionId
+            })),
+        ...snapshot,
+        pendingApprovals: approvalsStillAsked(snapshot.pendingApprovals, held.decisionReceipts),
+        pendingConnections: connectionsStillAsked(
+          snapshot.pendingConnections,
+          held.decisionReceipts
+        ),
+        ...reduceCompacting(current, snapshot.compacting)
+      };
+    });
+    if (sessionUpdated !== undefined) applyAcceptedEffects({ ...sessionUpdated, replay: true });
+    for (const event of semanticEvents) applyAcceptedEffects({ ...event, replay: true });
+  });
+  if (navigationId !== undefined && startedMs !== undefined) {
+    markChatOpen({
+      sessionId: state.sessionId,
+      phase: "authoritative_installed",
+      navigationId,
+      durationMs: performance.now() - startedMs
+    });
+  }
+}
+
+function applyLiveEvent(event: FramedChatProjectionEvent, state: RendererSyncState): void {
+  observeAcceptedRun(state);
+  if (!isStreamedDelta(event)) {
+    flushStreamedDeltas();
+    measurePhase("sync:apply-event", () => {
+      applyAcceptedEffects(event);
+      const doc =
+        state.projection.kind === "authoritative" ? state.projection.document.content : undefined;
+      const replacesAnswer =
+        (event.type === "TEXT_MESSAGE_START" || event.type === "TEXT_MESSAGE_END") &&
+        doc?.answerRetry?.state === "replaced" &&
+        event.seq > doc.answerRetry.sinceSequence &&
+        !doc.preRetryTextIds.has(event.message_id);
+      getState().applyTranscriptEvents([event], replacesAnswer);
+      if (
+        event.type === "TOOL_CALL_START" ||
+        event.type === "TOOL_CALL_RESULT" ||
+        event.type === "REASONING_MESSAGE_START"
+      )
+        trimSelectedLiveWork(state);
+    });
+    return;
+  }
+  const [sessionId, visit, batch] = [
+    getState().currentSessionId,
+    getState().sessionView.historyVisit,
+    deltas()
+  ];
+  if (
+    batch.pending !== null &&
+    (batch.pending.sessionId !== sessionId || batch.pending.visit !== visit)
+  )
+    flushStreamedDeltas();
+  batch.pending ??= { sessionId, visit, state, events: [] };
+  batch.pending.state = state;
+  queueStreamedDelta(batch.pending.events, event);
+  deltaFrame.request();
+}
+
+function failSession(state: Extract<RendererSyncState, { readonly phase: "failed" }>): void {
+  flushStreamedDeltas();
+  const message =
+    state.failure.reason === "overflow"
+      ? state.failure.message
+      : `${state.failure.reason}: ${state.failure.message}`;
+  setState((current) => ({
+    ...current,
+    sessionView: reduceHistoryLoadFailed(current.sessionView, state.sessionId, message)
+  }));
+}
+
+class SessionSyncMaterializer {
+  #cursor: MaterializedCursor | null = null;
+
+  transition(t: RendererSyncTransition): void {
+    if (t.current === t.previous) return;
+    if (t.frame.type === "snapshot") {
+      const { runtime } = t.frame.snapshot.document.content.history;
+      getState().forgetAnsweredDecisions(t.sessionId, {
+        ...asksFromRuntime(runtime),
+        listed: listedDecisions(runtime)
       });
+    }
+    if (t.frame.type === "event") getState().hearAsk(liveAskOf(t.frame.event.payload));
+    if (
+      t.frame.type === "snapshot" ||
+      (t.frame.type === "event" && RUN_PROGRESS_EVENT_TYPES.has(t.frame.event.payload.type))
+    )
+      invalidateRunProgress({ kind: "session", sessionId: t.sessionId });
+    if (getState().currentSessionId !== t.sessionId) {
+      let renamed:
+        | Extract<FramedChatProjectionEvent, { readonly type: "session_updated" }>
+        | undefined;
+      if (t.frame.type === "event" && t.frame.event.payload.type === "session_updated")
+        renamed = t.frame.event.payload;
+      else if (t.frame.type === "snapshot" && t.current.projection.kind === "authoritative")
+        renamed = t.current.projection.document.content.sessionUpdated;
+      if (renamed !== undefined) setState((state) => reduceSessionRenamed(state, renamed));
       return;
     }
-    const sessionId = getState().currentSessionId;
-    const visit = getState().sessionView.historyVisit;
-    const batch = deltas();
-    if (
-      batch.pending !== null &&
-      (batch.pending.sessionId !== sessionId || batch.pending.visit !== visit)
-    ) {
-      flushStreamedDeltas();
+    if (t.current.phase === "failed") return failSession(t.current);
+    if (t.frame.type === "snapshot") return this.#install(t.current);
+    if (t.frame.type === "live") {
+      if (t.current.phase !== "live" || t.current.projection.kind !== "authoritative") return;
+      setState((state) => reduceStreamLive(state));
+      if (!this.#matches(t.current, true)) this.#install(t.current);
+      else this.#cursor = this.#cursorOf(t.current);
+      return;
     }
-    batch.pending ??= { sessionId, visit, state, events: [] };
-    batch.pending.state = state;
-    queueStreamedDelta(batch.pending.events, event);
-    deltaFrame.request();
-  },
-  fail: (state) => {
-    flushStreamedDeltas();
-    const message =
-      state.failure.reason === "overflow"
-        ? state.failure.message
-        : `${state.failure.reason}: ${state.failure.message}`;
-    setState((current) => ({
-      ...current,
-      sessionView: reduceHistoryLoadFailed(current.sessionView, state.sessionId, message)
-    }));
-  },
-  recover: () => {},
-  streamLive: () => setState((state) => reduceStreamLive(state)),
-  renameSession: (event) => setState((state) => reduceSessionRenamed(state, event))
-} satisfies SessionSyncProjectionSink;
+    if (
+      t.frame.type !== "event" ||
+      (t.current.phase !== "catching_up" && t.current.phase !== "live")
+    )
+      return;
+    const retryBefore =
+      t.previous.projection.kind === "authoritative"
+        ? t.previous.projection.document.content.answerRetry
+        : undefined;
+    const retryAfter =
+      t.current.projection.kind === "authoritative"
+        ? t.current.projection.document.content.answerRetry
+        : undefined;
+    if (
+      this.#cursor?.sessionId !== t.sessionId ||
+      this.#cursor.visit !== getState().sessionView.historyVisit ||
+      this.#cursor.generation !== t.previous.generation ||
+      this.#cursor.appliedSequence !== t.previous.appliedSequence ||
+      t.current.appliedSequence !== t.frame.event.sequence ||
+      redrawsForRetry(retryBefore, retryAfter)
+    ) {
+      applyAcceptedEffects(t.frame.event.payload);
+      this.#install(t.current);
+      return;
+    }
+    if (holdsLiveEvent(retryAfter, t.frame.event.payload))
+      applyAcceptedEffects(t.frame.event.payload);
+    else applyLiveEvent(t.frame.event.payload, t.current);
+    this.#cursor = this.#cursorOf(t.current);
+  }
+
+  reconcile(state: RendererSyncState | undefined): void {
+    if (!state || getState().currentSessionId !== state.sessionId) return;
+    if (state.phase === "failed") return failSession(state);
+    if ((state.phase === "catching_up" || state.phase === "live") && !this.#matches(state))
+      this.#install(state);
+  }
+
+  reset(): void {
+    this.#cursor = null;
+  }
+  #install(state: RendererSyncState): void {
+    if (state.projection.kind === "authoritative") {
+      installSelectedSession(state);
+      this.#cursor = this.#cursorOf(state);
+    }
+  }
+  #matches(state: RendererSyncState, ignoreSeq = false): boolean {
+    return (
+      this.#cursor?.sessionId === state.sessionId &&
+      this.#cursor.visit === getState().sessionView.historyVisit &&
+      this.#cursor.generation === state.generation &&
+      (ignoreSeq || this.#cursor.appliedSequence === state.appliedSequence)
+    );
+  }
+  #cursorOf = (state: RendererSyncState): MaterializedCursor => ({
+    sessionId: state.sessionId,
+    visit: getState().sessionView.historyVisit,
+    generation: state.generation,
+    appliedSequence: state.appliedSequence
+  });
+}
 
 const materializer = moduleState(
-  () => new SessionSyncMaterializer(storeSink),
+  () => new SessionSyncMaterializer(),
   (held) => held.reset()
 );
-
 export const materializeSessionSyncTransition = (transition: RendererSyncTransition): void =>
   materializer().transition(transition);
 export const materializeSessionSyncState = (state: RendererSyncState | undefined): void =>
   materializer().reconcile(state);
-
-function observeAcceptedRun(state: RendererSyncState): void {
-  if (state.projection.kind !== "authoritative") return;
-  const run = state.projection.document.run;
-  if (run.kind !== "running") return;
-  const current = getState().acceptedRunObservation;
-  if (current?.sessionId === state.sessionId && current.runId === run.runId) return;
-  setState({
-    acceptedRunObservation: {
-      sessionId: state.sessionId,
-      runId: run.runId,
-      sequence: state.appliedSequence
-    }
-  });
-}
-
-function installSelectedSession(
-  state: RendererSyncState,
-  liveEvent?: FramedChatProjectionEvent
-): void {
-  if (state.projection.kind !== "authoritative") return;
-  observeAcceptedRun(state);
-  const document = state.projection.document;
-  const { projection, cursor } = createSessionUiCursor(document);
-  selectedProjectionCursor = cursor;
-  const { selection, activeRunId, activeTurnId } = projection;
-  const history = document.content.history;
-  const store = getState();
-  const items =
-    liveEvent === undefined
-      ? projection.items
-      : projection.items.map((item) =>
-          store.messages.has(item.id) ? item : { ...item, suppressEntryMotion: false }
-        );
-
-  store.setHistory(items, history.page);
-  if (activeRunId !== null && activeTurnId !== null)
-    store.trimLiveWork(activeTurnId, LIVE_WORK_TAIL_ITEMS);
-  rebaseRetainedHistoryResults({
-    sessionId: selection.sessionId,
-    visit: getState().sessionView.historyVisit,
-    history,
-    liveResults: selection.events.filter((event) => event.type === "TOOL_CALL_RESULT")
-  });
-  reapplyRetainedHistoryContext({
-    sessionId: selection.sessionId,
-    visit: getState().sessionView.historyVisit
-  });
-
-  const view = runtimeView(activeRunId, history.runtime);
-  setState((held) => {
-    const snapshot = sessionStateFromSnapshot({
-      history,
-      usage: held.usage,
-      compacting: snapshotCompacting(selection, activeRunId)
-    });
-    const current = {
-      ...held,
-      activeActivityId: activeRunId === null ? null : newestHistoryActivityId(items, activeTurnId)
-    };
-    return {
-      activeActivityId: current.activeActivityId,
-      ...(selection.run.kind === "running"
-        ? reduceRunStarted(current, {
-            runId: selection.run.runId,
-            turnId: selection.run.turnId,
-            sessionId: selection.sessionId
-          })
-        : reduceForegroundRunCleared(current, {
-            runId: view.activeRunId ?? current.currentRunId,
-            turnId: view.activeTurnId ?? current.currentTurnId,
-            sessionId: selection.sessionId
-          })),
-      ...snapshot,
-      pendingApprovals: approvalsStillAsked(snapshot.pendingApprovals, held.decisionReceipts),
-      pendingConnections: connectionsStillAsked(snapshot.pendingConnections, held.decisionReceipts),
-      ...reduceCompacting(current, snapshot.compacting)
-    };
-  });
-
-  for (const event of selection.events) {
-    applySnapshotSemanticEvent(event);
-  }
-}
-
-function applySnapshotSemanticEvent(event: FramedChatProjectionEvent): void {
-  if (semanticEventKey(event) === undefined) return;
-  if (event.type === "RUN_STARTED") return;
-  if (event.type === "compaction_started" || event.type === "compaction_finished") return;
-  applyAcceptedEffects({ ...event, replay: true });
-}
-
-const COMPACTION_CLEARED_TYPES: ReadonlySet<FramedChatProjectionEvent["type"]> = new Set([
-  "TEXT_MESSAGE_START",
-  "TEXT_MESSAGE_CONTENT",
-  "TEXT_MESSAGE_END",
-  "TEXT_MESSAGE_PHASE",
-  "REASONING_MESSAGE_START",
-  "REASONING_MESSAGE_CONTENT",
-  "REASONING_MESSAGE_END",
-  "TOOL_CALL_START"
-]);
-
-function snapshotCompacting(
-  selection: SessionDocumentSelection,
-  activeRunId: string | null
-): boolean {
-  if (activeRunId === null) return false;
-  const lifecycle = selection.events.findLast(
-    (event) =>
-      (event.type === "compaction_started" || event.type === "compaction_finished") &&
-      event.run_id === activeRunId
-  );
-  if (lifecycle?.type !== "compaction_started") return false;
-  const startedAt = lifecycle.seq ?? 0;
-  return !selection.events.some(
-    (event) =>
-      event.seq > startedAt &&
-      (COMPACTION_CLEARED_TYPES.has(event.type) ||
-        ((isRunTerminalEvent(event) || event.type === "thinking") && event.run_id === activeRunId))
-  );
-}
-
-function cursorOf(state: RendererSyncState, visit: number): MaterializedCursor {
-  return {
-    sessionId: state.sessionId,
-    visit,
-    generation: state.generation,
-    appliedSequence: state.appliedSequence
-  };
-}

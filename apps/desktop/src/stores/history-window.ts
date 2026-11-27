@@ -1,69 +1,44 @@
-import type { StoreSet } from "@/stores/types";
-import { UI_ROLE } from "@/stores/message-types";
-import { isActivityContinuationMessage } from "@/domain/chat/messageVisibility";
+import type { HistoryPage } from "@/api/chat";
 import { replaceEqualDeep, shareMapValues } from "@/lib/data/structuralSharing";
 import type { ActivityItem } from "@/stores/activity-types";
-import type { Actions, State } from "@/stores/types";
-import type { UiMessage } from "@/stores/message-types";
-import { mergeSourceRefs } from "@/stores/sourceRefs";
-import { commitRebuilt } from "@/stores/transcript-commit";
-import { carryTurnWork, carryTurnWorkRequests } from "@/stores/turn-work";
-import type { HistoryPage } from "@/api/chat";
-import { normalizeActivityGroups } from "@/stores/session-cache";
-import { reduceHistoryLoadSucceeded, reduceHistoryPageLoading } from "@/stores/session-view";
-import {
-  pendingSteerMessages,
-  reduceCanonicalPendingSteers,
-  tryPersistPendingSteers
-} from "@/stores/pending-steers";
 import {
   fencedCanonicalOrder,
   overlayLocalRows,
   type LocalTranscript
 } from "@/stores/local-transcript";
+import { UI_ROLE, type UiMessage } from "@/stores/message-types";
+import {
+  pendingSteerMessages,
+  reduceCanonicalPendingSteers,
+  tryPersistPendingSteers
+} from "@/stores/pending-steers";
+import { reduceHistoryLoadSucceeded, reduceHistoryPageLoading } from "@/stores/session-view";
+import { mergeSourceRefs } from "@/stores/sourceRefs";
+import { commitRebuilt } from "@/stores/transcript-commit";
+import { carryTurnWork, carryTurnWorkRequests } from "@/stores/turn-work";
+import type { Actions, State, StoreSet } from "@/stores/types";
 
 export function mergePagedHistoryMessage(
   existing: UiMessage | undefined,
   incoming: UiMessage
 ): UiMessage {
   if (existing?.role !== UI_ROLE.activity || incoming.role !== UI_ROLE.activity) return incoming;
-  return {
-    ...incoming,
-    activity: {
-      ...incoming.activity,
-      items: mergePagedActivityItems(existing.activity.items, incoming.activity.items)
+  const items = existing.activity.items.slice();
+  const byId = new Map(items.map((item, i) => [item.id, i] as const));
+  for (const item of incoming.activity.items) {
+    const idx = byId.get(item.id);
+    if (idx === undefined) {
+      byId.set(item.id, items.length);
+      items.push(item);
+    } else if (items[idx]) {
+      items[idx] = {
+        ...items[idx],
+        ...item,
+        sourceRefs: mergeSourceRefs(item.sourceRefs, items[idx].sourceRefs)
+      } satisfies ActivityItem;
     }
-  };
-}
-
-function mergePagedActivityItems(
-  existingItems: ActivityItem[],
-  incomingItems: ActivityItem[]
-): ActivityItem[] {
-  const items = existingItems.slice();
-  const indexById = new Map(items.map((item, index) => [item.id, index] as const));
-  for (const incoming of incomingItems) {
-    const index = indexById.get(incoming.id);
-    if (index === undefined) {
-      indexById.set(incoming.id, items.length);
-      items.push(incoming);
-      continue;
-    }
-    const existing = items[index];
-    if (existing === undefined) continue;
-    const sourceRefs = mergeSourceRefs(incoming.sourceRefs, existing.sourceRefs);
-    items[index] = { ...existing, ...incoming, sourceRefs };
   }
-  return items;
-}
-
-function activeActivityIdFromMessages(messages: UiMessage[]): string | null {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const message = messages[i];
-    if (message === undefined || isActivityContinuationMessage(message)) continue;
-    return message.role === UI_ROLE.activity && !message.activity.done ? message.id : null;
-  }
-  return null;
+  return { ...incoming, activity: { ...incoming.activity, items } };
 }
 
 export function overlayPendingSteers(
@@ -73,12 +48,9 @@ export function overlayPendingSteers(
 ): { messages: Map<string, UiMessage>; order: string[] } {
   const missing = pendingMessages.filter((message) => !messages.has(message.id));
   if (missing.length === 0) return { messages, order };
-  const overlaidMessages = new Map(messages);
-  for (const message of missing) overlaidMessages.set(message.id, message);
-  return {
-    messages: overlaidMessages,
-    order: [...order, ...missing.map((message) => message.id)]
-  };
+  const next = new Map(messages);
+  for (const message of missing) next.set(message.id, message);
+  return { messages: next, order: [...order, ...missing.map((m) => m.id)] };
 }
 
 type HistoryWindowMode =
@@ -92,128 +64,85 @@ function mergeHistoryWindow(
   page: HistoryPage | undefined,
   mode: HistoryWindowMode
 ): Partial<State> {
-  const replacement =
-    mode.kind === "replace" ? replacementWindow(state, messages, page) : undefined;
-  const window = replacement ?? pagedWindow(state, messages, mode);
   const sessionView = state.currentSessionId
     ? reduceHistoryLoadSucceeded(state.sessionView, state.currentSessionId, page, mode.kind)
     : state.sessionView;
-  const normalized = normalizeActivityGroups(
-    window.messages,
-    window.order,
-    window.activeActivityId
-  );
-  const turnWork = carryTurnWork(state, normalized.messages);
-  const shared = shareMapValues(state.messages, normalized.messages);
-  const sharedOrder = replaceEqualDeep(state.order, normalized.order);
-  const unchanged = shared === state.messages && sharedOrder === state.order;
-  const transcript = unchanged ? {} : commitRebuilt(state, shared, sharedOrder);
-  if (replacement === undefined) {
-    return {
-      sessionView,
-      activeActivityId: normalized.activeActivityId,
-      ...transcript,
-      ...(unchanged ? {} : { turnWork })
-    };
-  }
-  const { pendingSteers, persistedIds } = replacement.replaced;
-  return {
-    sessionView,
-    localTranscript: replacement.localTranscript,
-    turnWorkRequests: carryTurnWorkRequests(state.turnWorkRequests, normalized.messages),
-    activeActivityId: normalized.activeActivityId,
-    ...(pendingSteers === state.pendingSteers ? {} : { pendingSteers }),
-    ...transcript,
-    ...(unchanged
-      ? {}
-      : {
-          turnWork,
-          inputTakenRunId: null
-        }),
-    queuedMessages: state.queuedMessages.filter((message) => !persistedIds.has(message.clientId))
-  };
-}
 
-interface HistoryWindow {
-  messages: Map<string, UiMessage>;
-  order: string[];
-  activeActivityId: string | null;
-}
+  let nextMessages: Map<string, UiMessage>;
+  let nextOrder: string[];
+  let activeActivityId = state.activeActivityId;
+  let localTranscript: LocalTranscript | undefined;
+  let pendingSteers = state.pendingSteers;
+  let persistedIds: Set<string> | undefined;
 
-interface ReplacementWindow extends HistoryWindow {
-  localTranscript: LocalTranscript;
-  replaced: { pendingSteers: State["pendingSteers"]; persistedIds: Set<string> };
-}
-
-function replacementWindow(
-  state: State,
-  messages: UiMessage[],
-  page: HistoryPage | undefined
-): ReplacementWindow {
-  const map = new Map<string, UiMessage>();
-  const order: string[] = [];
-  for (const message of messages) {
-    map.set(message.id, message);
-    order.push(message.id);
-  }
-  const persistedIds = new Set(order);
-  const pendingSteers = state.currentSessionId
-    ? reduceCanonicalPendingSteers(state.pendingSteers, {
+  if (mode.kind === "replace") {
+    const map = new Map(messages.map((m) => [m.id, m] as const));
+    const order = messages.map((m) => m.id);
+    persistedIds = new Set(order);
+    if (state.currentSessionId) {
+      pendingSteers = reduceCanonicalPendingSteers(state.pendingSteers, {
         sessionId: state.currentSessionId,
         canonicalIds: persistedIds
-      })
-    : state.pendingSteers;
-  if (pendingSteers !== state.pendingSteers && !tryPersistPendingSteers(pendingSteers)) {
-    console.warn("[arden] Could not update pending steer recovery storage");
-  }
-  const local = overlayLocalRows(state.localTranscript, map, order, {
-    previousOrder: state.order,
-    activeRunId: state.currentRunId,
-    historyComplete: page?.has_more_before === false && page?.has_more_after === false
-  });
-  const pendingMessages = pendingSteerMessages(pendingSteers, state.currentSessionId);
-  const overlaid = overlayPendingSteers(local.rows, local.order, pendingMessages);
-  return {
-    ...overlaid,
-    localTranscript: local.local,
-    activeActivityId: activeActivityIdFromMessages([...messages, ...pendingMessages]),
-    replaced: { pendingSteers, persistedIds }
-  };
-}
-
-function pagedWindow(state: State, messages: UiMessage[], mode: HistoryWindowMode): HistoryWindow {
-  const map = new Map(state.messages);
-  const ids: string[] = [];
-  const replacedShells = new Set<string>();
-  for (const message of messages) {
-    const existing = map.get(message.id);
-    if (mode.kind === "prepend" && existing?.role === UI_ROLE.user && existing.turnShell) {
-      map.set(message.id, message);
-      replacedShells.add(message.id);
-      ids.push(message.id);
-      continue;
+      });
+      if (pendingSteers !== state.pendingSteers && !tryPersistPendingSteers(pendingSteers))
+        console.warn("[arden] Could not update pending steer recovery storage");
     }
-    map.set(message.id, existing ? mergePagedHistoryMessage(message, existing) : message);
-    if (!existing) ids.push(message.id);
+    const local = overlayLocalRows(state.localTranscript, map, order, {
+      previousOrder: state.order,
+      activeRunId: state.currentRunId,
+      historyComplete: page?.has_more_before === false && page?.has_more_after === false
+    });
+    const pendingMessages = pendingSteerMessages(pendingSteers, state.currentSessionId);
+    const overlaid = overlayPendingSteers(local.rows, local.order, pendingMessages);
+    nextMessages = overlaid.messages;
+    nextOrder = overlaid.order;
+    localTranscript = local.local;
+    const tail = [...messages, ...pendingMessages].findLast(
+      (m) => m.role === UI_ROLE.activity || m.role === UI_ROLE.user || m.role === UI_ROLE.assistant
+    );
+    activeActivityId = tail?.role === UI_ROLE.activity && !tail.activity.done ? tail.id : null;
+  } else {
+    const map = new Map(state.messages);
+    const ids: string[] = [];
+    const replacedShells = new Set<string>();
+    for (const message of messages) {
+      const existing = map.get(message.id);
+      if (mode.kind === "prepend" && existing?.role === UI_ROLE.user && existing.turnShell) {
+        map.set(message.id, message);
+        replacedShells.add(message.id);
+        ids.push(message.id);
+        continue;
+      }
+      map.set(message.id, existing ? mergePagedHistoryMessage(message, existing) : message);
+      if (!existing) ids.push(message.id);
+    }
+    const prior =
+      replacedShells.size === 0 ? state.order : state.order.filter((id) => !replacedShells.has(id));
+    const combined = mode.kind === "append" ? [...state.order, ...ids] : [...ids, ...prior];
+    nextOrder = fencedCanonicalOrder(state.localTranscript, combined);
+    const visible = new Set(nextOrder);
+    for (const id of combined) if (!visible.has(id)) map.delete(id);
+    nextMessages = map;
+    if (mode.kind === "append") activeActivityId = mode.activeActivityId ?? state.activeActivityId;
   }
-  if (mode.kind === "append") {
-    const order = [...state.order, ...ids];
-    const visible = fencedCanonicalOrder(state.localTranscript, order);
-    const visibleIds = new Set(visible);
-    for (const id of order) if (!visibleIds.has(id)) map.delete(id);
-    return {
-      messages: map,
-      order: visible,
-      activeActivityId: mode.activeActivityId ?? state.activeActivityId
-    };
-  }
-  const baseOrder =
-    replacedShells.size === 0 ? state.order : state.order.filter((id) => !replacedShells.has(id));
-  const order = [...ids, ...baseOrder];
-  const visible = fencedCanonicalOrder(state.localTranscript, order);
-  const visibleIds = new Set(visible);
-  for (const id of order) if (!visibleIds.has(id)) map.delete(id);
-  return { messages: map, order: visible, activeActivityId: state.activeActivityId };
+
+  const turnWork = carryTurnWork(state, nextMessages);
+  const shared = shareMapValues(state.messages, nextMessages);
+  const sharedOrder = replaceEqualDeep(state.order, nextOrder);
+  const unchanged = shared === state.messages && sharedOrder === state.order;
+  const transcript = unchanged ? {} : commitRebuilt(state, shared, sharedOrder);
+  if (mode.kind !== "replace")
+    return { sessionView, activeActivityId, ...transcript, ...(unchanged ? {} : { turnWork }) };
+  return {
+    sessionView,
+    ...(localTranscript === undefined ? {} : { localTranscript }),
+    turnWorkRequests: carryTurnWorkRequests(state.turnWorkRequests, nextMessages),
+    activeActivityId,
+    ...(pendingSteers === state.pendingSteers ? {} : { pendingSteers }),
+    ...transcript,
+    ...(unchanged ? {} : { turnWork, inputTakenRunId: null }),
+    queuedMessages: state.queuedMessages.filter((m) => !persistedIds?.has(m.clientId))
+  };
 }
 
 type HistoryActions = Pick<
@@ -229,10 +158,7 @@ export function createHistoryActions(set: StoreSet): HistoryActions {
       set((state) => mergeHistoryWindow(state, messages, page, { kind: "prepend" })),
     appendHistoryPage: (messages, page, activeActivityId) =>
       set((state) =>
-        mergeHistoryWindow(state, messages, page, {
-          kind: "append",
-          activeActivityId
-        })
+        mergeHistoryWindow(state, messages, page, { kind: "append", activeActivityId })
       ),
     setHistoryLoading: (direction, loading) =>
       set((state) => ({

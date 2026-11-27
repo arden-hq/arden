@@ -151,7 +151,9 @@ async function readNewest(childSessionId: string): Promise<{
   const turnId =
     (history.active_work_tail.kind === ACTIVE_WORK.running
       ? history.active_work_tail.work.turn_id
-      : undefined) ?? newestTurnId(history.messages);
+      : undefined) ??
+    history.transcript.rows.findLast((row) => row.turnId !== null)?.turnId ??
+    undefined;
   if (turnId === undefined) return { turnId: null, items: [], cursor: null };
   const page = await loadTurnWorkPage({ sessionId: childSessionId, turnId });
   return {
@@ -159,17 +161,6 @@ async function readNewest(childSessionId: string): Promise<{
     items: page.items.flatMap(activityItemsOf),
     cursor: page.page.has_more_before ? pageBefore(page.page) : null
   };
-}
-
-function newestTurnId(
-  messages: ReadonlyArray<{ readonly turn_id: string; readonly seq?: number }>
-): string | undefined {
-  let newest: { readonly turn_id: string; readonly seq: number } | undefined;
-  messages.forEach((message, index) => {
-    const seq = message.seq ?? index;
-    if (newest === undefined || seq >= newest.seq) newest = { turn_id: message.turn_id, seq };
-  });
-  return newest?.turn_id;
 }
 
 function withNewest(

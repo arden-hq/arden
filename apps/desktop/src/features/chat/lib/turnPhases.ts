@@ -1,13 +1,12 @@
-import { type TranscriptDisplayMeta } from "@/stores/transcript-display";
-import type { TurnMeta } from "@/stores/message-types";
-import type { ActivityItem } from "@/stores";
-import type { Nullable } from "@/stores/activity-types";
 import type { MessageSegment } from "@/domain/chat/messageSegments";
 import { turnAnswerId } from "@/domain/chat/turnAnswer";
+import type { ActivityItem } from "@/stores";
+import type { TurnMeta } from "@/stores/message-types";
 import type {
   ConversationExtensionKey,
   ConversationExtensionMap
 } from "@/stores/tool-result-extensions";
+import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 
 export interface ConversationCardOf<K extends ConversationExtensionKey> {
   readonly key: K;
@@ -17,23 +16,14 @@ export interface ConversationCardOf<K extends ConversationExtensionKey> {
 
 export type ConversationCard = ConversationCardOf<ConversationExtensionKey>;
 
-const CONVERSATION_CARD_KEYS: ReadonlyArray<ConversationExtensionKey> = [
-  "capabilityProposal",
-  "navigationRequest",
-  "chatSent"
-];
-
-function cardOf<K extends ConversationExtensionKey>(
-  item: ActivityItem,
-  key: K
-): ConversationCardOf<K> | undefined {
-  const extensions: Nullable<ConversationExtensionMap> = item;
-  const value = extensions[key];
-  return value === null ? undefined : { key, id: item.id, value };
-}
-
 export function conversationCardsOf(item: ActivityItem): ConversationCard[] {
-  return CONVERSATION_CARD_KEYS.flatMap((key) => cardOf(item, key) ?? []);
+  const cards: ConversationCard[] = [];
+  if (item.capabilityProposal !== null)
+    cards.push({ key: "capabilityProposal", id: item.id, value: item.capabilityProposal });
+  if (item.navigationRequest !== null)
+    cards.push({ key: "navigationRequest", id: item.id, value: item.navigationRequest });
+  if (item.chatSent !== null) cards.push({ key: "chatSent", id: item.id, value: item.chatSent });
+  return cards;
 }
 
 export interface TurnPhase {
@@ -41,18 +31,16 @@ export interface TurnPhase {
   readonly ownerId: string | null;
   readonly itemIds: readonly string[];
   readonly workIds: readonly string[];
-  readonly entries: readonly TurnPhaseEntry[];
+  readonly entries: readonly (
+    | { readonly kind: "message"; readonly id: string }
+    | { readonly kind: "work"; readonly key: string; readonly ids: readonly string[] }
+  )[];
 }
-
-type TurnPhaseEntry =
-  | { readonly kind: "message"; readonly id: string }
-  | { readonly kind: "work"; readonly key: string; readonly ids: readonly string[] };
 
 export type PhaseRow = Pick<TranscriptDisplayMeta, "phaseRole">;
 
-export function turnEnded(physicalTurnDone: boolean, turn: TurnMeta | null | undefined): boolean {
-  return physicalTurnDone && (turn == null || turn.endedAt !== null);
-}
+export const turnEnded = (physicalTurnDone: boolean, turn: TurnMeta | null | undefined): boolean =>
+  physicalTurnDone && (turn == null || turn.endedAt !== null);
 
 export function buildTurnPhases(
   turnId: string,
@@ -62,14 +50,13 @@ export function buildTurnPhases(
   { ended, answered }: { readonly ended: boolean; readonly answered: boolean }
 ): TurnPhase[] {
   type MutableEntry = { kind: "message"; id: string } | { kind: "work"; ids: string[] };
-  type MutablePhase = {
-    key: string;
-    ownerId: string | null;
-    itemIds: string[];
-    entries: MutableEntry[];
+  let phase: { key: string; ownerId: string | null; itemIds: string[]; entries: MutableEntry[] } = {
+    key: turnId,
+    ownerId,
+    itemIds: [],
+    entries: []
   };
-  let phase: MutablePhase = { key: turnId, ownerId, itemIds: [], entries: [] };
-  const mutable: MutablePhase[] = [phase];
+  const mutable = [phase];
   const lastId = itemIds.findLast((id) => rowOf(id)?.phaseRole !== "card");
   const outcomeId =
     ended && !answered && lastId !== undefined && rowOf(lastId)?.phaseRole === "report"
@@ -89,12 +76,12 @@ export function buildTurnPhases(
     }
     phase.itemIds.push(id);
     if (phaseRole === "work") {
-      const previous = phase.entries.at(-1);
-      if (previous?.kind === "work") previous.ids.push(id);
+      const prev = phase.entries.at(-1);
+      if (prev?.kind === "work") prev.ids.push(id);
       else phase.entries.push({ kind: "work", ids: [id] });
-      continue;
+    } else {
+      phase.entries.push({ kind: "message", id });
     }
-    phase.entries.push({ kind: "message", id });
   }
 
   return mutable.map((each) => ({
@@ -110,10 +97,6 @@ export function buildTurnPhases(
   }));
 }
 
-type TurnQuestionsPlace =
-  | { readonly kind: "after" }
-  | { readonly kind: "stretch"; readonly index: number };
-
 export function turnQuestionsPlace({
   done,
   stretchEnds,
@@ -122,7 +105,7 @@ export function turnQuestionsPlace({
   readonly done: boolean;
   readonly stretchEnds: readonly number[];
   readonly phaseCount: number;
-}): TurnQuestionsPlace {
+}): { readonly kind: "after" } | { readonly kind: "stretch"; readonly index: number } {
   const index = stretchEnds.findIndex((to) => to === phaseCount - 1);
   return done || index < 0 ? { kind: "after" } : { kind: "stretch", index };
 }
@@ -140,17 +123,17 @@ export function liveTurnPhase({
 }): { readonly itemIds: readonly string[]; readonly answering: boolean } | null {
   if (!running || currentTurnId === null) return null;
   const segment = segments.find((item) => item.turnId === currentTurnId);
-  if (segment === undefined) return null;
+  if (!segment) return null;
   const rowOf = (id: string) => transcriptDisplay.get(id);
   const answerId = turnAnswerId(segment.childIds, rowOf);
   const phase = buildTurnPhases(currentTurnId, segment.userId, segment.childIds, rowOf, {
     ended: false,
     answered: answerId !== null
   }).at(-1);
-  return phase === undefined
-    ? null
-    : {
+  return phase
+    ? {
         itemIds: phase.itemIds,
         answering: phase.entries.some((entry) => entry.kind === "message" && entry.id === answerId)
-      };
+      }
+    : null;
 }

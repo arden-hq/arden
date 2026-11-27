@@ -1,21 +1,12 @@
-import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
-import { UI_ROLE } from "@/stores/message-types";
-import { transcriptDisplayMeta } from "@/stores/transcript-display";
 import { splitLeadingJson } from "@arden-hq/protocol/chat";
 import { parseCallArgs } from "@arden-hq/protocol/views";
-import { isAnsweringMessage } from "@/features/chat/lib/foregroundRunStatus";
-import type { ActivityItem } from "@/stores/activity-types";
-import type { UiMessage } from "@/stores/message-types";
-import { type HistoryMessage } from "@/api/chat";
+import { INTERACTION_SOURCE } from "@arden-hq/std/message-vocabulary";
 import { isHiddenTranscriptMessage } from "@/domain/chat/messageVisibility";
-import { type SessionDocumentSelection } from "@/session-sync/documentTypes";
-import { projectSessionSelectionUi } from "@/session-sync/uiProjection";
-
-const RUN_RUNNING = "running" as const satisfies SessionDocumentSelection["run"]["kind"];
-
-function runningTurnId(selection: SessionDocumentSelection): string | null | undefined {
-  return selection.run.kind === RUN_RUNNING ? selection.run.turnId : undefined;
-}
+import { isAnsweringMessage } from "@/features/chat/lib/foregroundRunStatus";
+import type { SessionDocumentSelection } from "@/session-sync/documentTypes";
+import type { ActivityItem } from "@/stores/activity-types";
+import { UI_ROLE, type UiMessage } from "@/stores/message-types";
+import { transcriptDisplayMeta } from "@/stores/transcript-display";
 
 export const PEEK_ROLE = {
   user: UI_ROLE.user,
@@ -25,45 +16,38 @@ export const PEEK_ROLE = {
 } as const;
 
 export type AgentChatReply =
-  | AgentChatTextReply
   | {
       id: string;
-      role: typeof PEEK_ROLE.workflow;
-      content: "";
-      workflowRef: string;
-    };
-
-interface AgentChatTextReply {
-  id: string;
-  role: typeof PEEK_ROLE.user | typeof PEEK_ROLE.assistant | typeof PEEK_ROLE.error;
-  content: string;
-  streaming?: boolean;
-  trace?: ActivityItem[] | undefined;
-  savedTurnId?: string | undefined;
-}
+      role: typeof PEEK_ROLE.user | typeof PEEK_ROLE.assistant | typeof PEEK_ROLE.error;
+      content: string;
+      streaming?: boolean;
+      trace?: ActivityItem[] | undefined;
+      savedTurnId?: string | undefined;
+    }
+  | { id: string; role: typeof PEEK_ROLE.workflow; content: ""; workflowRef: string };
 
 export function agentChatTranscript(
   selection: SessionDocumentSelection,
-  messages: ReadonlyArray<HistoryMessage>
+  items: ReadonlyArray<UiMessage> = selection.items
 ): {
   readonly replies: AgentChatReply[];
   readonly answering: boolean;
   readonly reasoning: UiMessage | undefined;
 } {
-  const items = projectSessionSelectionUi(selection, { messages }).items;
-  const liveTurn = runningTurnId(selection);
+  const liveTurn = selection.run.kind === "running" ? selection.run.turnId : undefined;
   const out: AgentChatReply[] = [];
   let pendingTrace: ActivityItem[] = [];
   const savedTurns = new Set(
-    (selection.history.turn_shells ?? [])
-      .filter((turn) => turn.has_work && turn.turn_id !== (liveTurn ?? null))
-      .map((turn) => turn.turn_id)
+    items.flatMap((row) =>
+      row.turn?.hasWork && row.turnId !== null && row.turnId !== (liveTurn ?? null)
+        ? [row.turnId]
+        : []
+    )
   );
-  const flushPendingTrace = () => {
+  const flush = () => {
     if (pendingTrace.length === 0) return;
-    const firstId = pendingTrace[0]?.id ?? "unknown";
     out.push({
-      id: `trace-only:${firstId}`,
+      id: `trace-only:${pendingTrace[0]?.id ?? "unknown"}`,
       role: PEEK_ROLE.assistant,
       content: "",
       trace: pendingTrace
@@ -74,7 +58,7 @@ export function agentChatTranscript(
     const display = transcriptDisplayMeta(item);
     if (display.isCorrespondence) continue;
     if (item.role === UI_ROLE.user && item.sender?.from.source === INTERACTION_SOURCE.workflow) {
-      flushPendingTrace();
+      flush();
       out.push({
         id: item.id,
         role: PEEK_ROLE.workflow,
@@ -84,46 +68,38 @@ export function agentChatTranscript(
       continue;
     }
     if (item.role === UI_ROLE.error) {
-      flushPendingTrace();
+      flush();
       out.push({ id: item.id, role: item.role, content: item.content });
       continue;
     }
-    if (item.role === UI_ROLE.activity) {
-      pendingTrace.push(...item.activity.items);
-    }
+    if (item.role === UI_ROLE.activity) pendingTrace.push(...item.activity.items);
     if (item.role !== UI_ROLE.user && item.role !== UI_ROLE.assistant) continue;
     if (
       isHiddenTranscriptMessage({
         role: item.role,
         content: item.content,
         hiddenPrompt: display.hiddenPrompt
-      })
-    ) {
+      }) ||
+      !item.content.trim()
+    )
       continue;
-    }
-    if (!item.content.trim()) continue;
     if (item.role === UI_ROLE.user) {
-      flushPendingTrace();
-      out.push({
-        id: item.id,
-        role: item.role,
-        content: item.content
-      });
+      flush();
+      out.push({ id: item.id, role: item.role, content: item.content });
       continue;
     }
     const trace = pendingTrace.length ? pendingTrace : undefined;
     pendingTrace = [];
-    const savedTurnId = item.turnId && savedTurns.delete(item.turnId) ? item.turnId : undefined;
     out.push({
       id: item.id,
       role: item.role,
       content: item.content,
       trace,
-      savedTurnId,
+      savedTurnId: item.turnId && savedTurns.delete(item.turnId) ? item.turnId : undefined,
       streaming: liveTurn !== undefined && item.turnId === liveTurn && item.turn?.endedAt === null
     });
   }
-  flushPendingTrace();
+  flush();
   for (const turnId of savedTurns)
     out.push({
       id: `saved-work:${turnId}`,
@@ -157,8 +133,7 @@ export function spawnTask(item: ActivityItem | null): string | null {
   if (!item) return null;
   const args = parseCallArgs(item.args ?? undefined);
   const task = args?.task ?? args?.prompt;
-  if (typeof task === "string" && task.trim()) return task;
-  return item.target || null;
+  return typeof task === "string" && task.trim() ? task : item.target || null;
 }
 
 export const looksLikeJson = (content: string): boolean => {

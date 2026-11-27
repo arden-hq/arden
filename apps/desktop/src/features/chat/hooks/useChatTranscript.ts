@@ -29,22 +29,22 @@ import { useEventListener } from "@/lib/react/useEventListener";
 import { useMirror } from "@/lib/react/useMirror";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useTimeout } from "@/lib/react/useTimeout";
-import { useStore, type Role } from "@/stores";
+import { useStore } from "@/stores";
 import { UI_ROLE } from "@/stores/message-types";
 import { sessionById } from "@/stores/session-sets";
 import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 import type { State } from "@/stores/types";
 
-export function shouldLoadOlderPage(opts: {
+export const shouldLoadOlderPage = (opts: {
   readonly hasMoreBefore: boolean;
   readonly loadingBefore: boolean;
   readonly firstDrawnIndex: number | undefined;
   readonly scrollTopPx: number;
   readonly nearTail: boolean;
-}): boolean {
-  if (!opts.hasMoreBefore || opts.loadingBefore) return false;
-  return opts.scrollTopPx < 120 || (opts.firstDrawnIndex === 0 && !opts.nearTail);
-}
+}): boolean =>
+  opts.hasMoreBefore &&
+  !opts.loadingBefore &&
+  (opts.scrollTopPx < 120 || (opts.firstDrawnIndex === 0 && !opts.nearTail));
 
 export function useUnreadCount({
   runs,
@@ -132,60 +132,22 @@ export function useChatSegments({
   segments: MessageSegment[];
   displaySegments: MessageSegment[];
 } {
-  const flags = useMemo(() => {
-    const roles: Array<Role | null> = [];
-    const turnIds: Array<string | null> = [];
-    const hiddenPromptFlags: boolean[] = [];
-    const startsTurnFlags: boolean[] = [];
-    const automationPromptFlags: boolean[] = [];
-    const arrivalFlags: boolean[] = [];
-    const contents: string[] = [];
-    const correspondenceFlags: boolean[] = [];
-    for (const id of order) {
-      const m = transcriptDisplay.get(id);
-      roles.push(m?.role ?? null);
-      turnIds.push(m?.turnId ?? null);
-      hiddenPromptFlags.push(m?.hiddenPrompt ?? false);
-      startsTurnFlags.push(m?.startsTurn ?? true);
-      automationPromptFlags.push(m?.hasAutomationPrompt ?? false);
-      arrivalFlags.push(m?.isArrival ?? false);
-      contents.push(m?.hasAssistantText ? "x" : "");
-      correspondenceFlags.push(m?.isCorrespondence ?? false);
-    }
-    return {
-      roles,
-      turnIds,
-      hiddenPromptFlags,
-      startsTurnFlags,
-      automationPromptFlags,
-      arrivalFlags,
-      contents,
-      correspondenceFlags
-    };
-  }, [order, transcriptDisplay]);
-  const visibleOrder = useMemo(() => visibleMessageIds({ ids: order, ...flags }), [order, flags]);
+  const visibleOrder = useMemo(
+    () => visibleMessageIds(order, transcriptDisplay),
+    [order, transcriptDisplay]
+  );
   const hostingTurns = useTurnsHostingBlocks();
   const selectSegments = useMemo(() => createMessageSegmentsSelector(), []);
   const segments = useMemo(
     () =>
-      selectSegments(
-        { ids: order, ...flags, visibleIds: visibleOrder },
-        {
-          display: transcriptDisplay,
-          activeTurnId: running ? currentTurnId : null,
-          hosts: hostingTurns
-        }
-      ),
-    [
-      selectSegments,
-      hostingTurns,
-      transcriptDisplay,
-      running,
-      currentTurnId,
-      order,
-      flags,
-      visibleOrder
-    ]
+      selectSegments({
+        ids: order,
+        visibleIds: visibleOrder,
+        display: transcriptDisplay,
+        activeTurnId: running ? currentTurnId : null,
+        hosts: hostingTurns
+      }),
+    [selectSegments, order, visibleOrder, transcriptDisplay, running, currentTurnId, hostingTurns]
   );
   const displaySegments = useMemo(
     () => segments.filter((s) => messageSegmentHasContent(s, transcriptDisplay, hostingTurns)),
@@ -240,16 +202,19 @@ export function useSegmentRhythm({
       const first = displaySegments[runs[at]?.indexes[0] ?? -1];
       if (first === undefined) return "seam";
       const previous = runs[at - 1]?.indexes.flatMap((index) => displaySegments[index] ?? []) ?? [];
-      const relation = messageSegmentRelation({
-        previous,
-        current: first,
-        displayOf: (id) => transcriptDisplay.get(id)
-      });
-      if (relation === "same-turn") return "block";
+      if (
+        messageSegmentRelation({
+          previous,
+          current: first,
+          displayOf: (id) => transcriptDisplay.get(id)
+        }) === "same-turn"
+      )
+        return "block";
       if (first.turnId === null) return "seam";
-      const promptShown =
-        first.userId != null || transcriptDisplay.get(first.turnId)?.role === UI_ROLE.automation;
-      return promptShown ? "turn" : "block";
+      return first.userId != null ||
+        transcriptDisplay.get(first.turnId)?.role === UI_ROLE.automation
+        ? "turn"
+        : "block";
     };
     return { continuesListAt, startsReportAt, gapBeforeAt };
   }, [runs, displaySegments, hostingTurns, running, currentTurnId, transcriptDisplay]);
@@ -327,6 +292,7 @@ export function useChatEntryDestination({
       onInterrupted: () => abandonMessageJump(sourceFocus)
     };
   }, [currentSessionId, sourceFocus, sourceFocusKey]);
+
   const newLineRowKey = newLineLanding.kind === "row" ? runs[newLineLanding.index]?.key : undefined;
   const entryDestination = useMemo<ChatEntryDestination>(() => {
     if (sourceFocus?.sessionId === currentSessionId && sourceFocus.phase !== "settled") {
@@ -359,12 +325,13 @@ export function useChatEntryDestination({
     sourceFocus,
     sourceFocusSegmentIndex
   ]);
+
   return { entryDestination, sourceDestination, indexForMessage };
 }
 
 function markIfVisible(sessionId: string | null): void {
-  if (!sessionId || document.visibilityState !== "visible" || !document.hasFocus()) return;
-  void markConversationRead(sessionId).catch(() => undefined);
+  if (sessionId && document.visibilityState === "visible" && document.hasFocus())
+    void markConversationRead(sessionId).catch(() => undefined);
 }
 
 export function useConversationReadMarker(sessionId: string | null, completionKey?: string): void {
@@ -373,20 +340,15 @@ export function useConversationReadMarker(sessionId: string | null, completionKe
   );
   const previousUnread = useRef({ sessionId, value: hasUnread });
   const previousCompletion = useRef({ sessionId, key: completionKey });
-
   useAsyncWork(() => markIfVisible(sessionId), [sessionId]);
   const mark = () => markIfVisible(sessionId);
   useEventListener(window, "focus", mark);
   useEventListener(document, "visibilitychange", mark);
-
   useAsyncWork(() => {
     const previous = previousUnread.current;
     previousUnread.current = { sessionId, value: hasUnread };
-    if (previous.sessionId === sessionId && !previous.value && hasUnread) {
-      markIfVisible(sessionId);
-    }
+    if (previous.sessionId === sessionId && !previous.value && hasUnread) markIfVisible(sessionId);
   }, [hasUnread, sessionId]);
-
   useAsyncWork(() => {
     const previous = previousCompletion.current;
     previousCompletion.current = { sessionId, key: completionKey };
@@ -394,8 +356,7 @@ export function useConversationReadMarker(sessionId: string | null, completionKe
       previous.sessionId === sessionId &&
       completionKey !== undefined &&
       completionKey !== previous.key
-    ) {
+    )
       markIfVisible(sessionId);
-    }
   }, [completionKey, sessionId]);
 }

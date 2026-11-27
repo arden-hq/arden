@@ -15,7 +15,6 @@ import {
   selectSessionDocument
 } from "@/session-sync/document";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
-import { createSessionUiCursor, projectSessionDocumentUi } from "@/session-sync/uiProjection";
 import { materializeSessionSyncTransition } from "@/session-sync/materializer";
 import { createSessionSyncReducer } from "@/session-sync/stateMachine";
 import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
@@ -144,28 +143,20 @@ test("coalesced event projection matches live streaming, truncation, reset, retr
     )
   ];
 
-  const { cursor } = createSessionUiCursor(initialDocument);
   let content = initialDocument.content;
   let runningDoc = initialDocument;
   for (const event of events) {
     content = applyOrThrow(content, event);
     runningDoc = { content, run: { kind: "running", runId: "run-1", turnId: "turn-1" } };
-    cursor.apply(event, content);
-    const changes = cursor.takeChanges();
     if (event.seq === 10) {
-      const midSnapshot = projectSessionDocumentUi(runningDoc);
+      const midSnapshot = selectSessionDocument(runningDoc);
       const midActivity = midSnapshot.items.find((row) => row.role === UI_ROLE.activity);
       const midTool =
         midActivity?.role === UI_ROLE.activity
           ? midActivity.activity.items.find((item) => item.id === TOOL_ID)
           : undefined;
-      const liveRow = [...changes.changed.values()].find((row) => row.role === UI_ROLE.activity);
-      const liveTool =
-        liveRow?.role === UI_ROLE.activity
-          ? liveRow.activity.items.find((item) => item.id === TOOL_ID)
-          : undefined;
       expect(midTool?.liveOutputTruncated).toBe(true);
-      expect(midTool?.liveOutput).toBe(liveTool?.liveOutput);
+      expect(midTool?.liveOutput).toBeTruthy();
     }
   }
 
@@ -181,11 +172,14 @@ test("coalesced event projection matches live streaming, truncation, reset, retr
     },
     activeEvents: events.map((event) => ({ ...event, replay: true }))
   });
-  const projected = projectSessionDocumentUi(snapDoc);
-  expect(projected.items).toEqual(projectSessionDocumentUi(runningDoc).items);
+  const projected = selectSessionDocument(snapDoc);
+  expect(projected.items.every((row) => row.suppressEntryMotion)).toBe(true);
+  expect(projected.items.map((row) => ({ ...row, suppressEntryMotion: false }))).toEqual([
+    ...selectSessionDocument(runningDoc).items
+  ]);
   expect(findRow(projected.items, DRAFT_ID)?.content).toBe("Draft answer");
 
-  const peek = agentChatTranscript(selectSessionDocument(snapDoc), []);
+  const peek = agentChatTranscript(selectSessionDocument(snapDoc));
   expect(peek.replies.map((reply) => reply.content)).toEqual(["Draft answer"]);
   expect(agentPeekState(selectSessionDocument(snapDoc), undefined).status).toBe("running");
 
@@ -215,7 +209,7 @@ test("coalesced event projection matches live streaming, truncation, reset, retr
       { sessionId, sequence: 19 }
     )
   );
-  const retryingUi = projectSessionDocumentUi({
+  const retryingUi = selectSessionDocument({
     content: next,
     run: { kind: "running", runId: "run-1", turnId: "turn-1" }
   });
@@ -235,7 +229,7 @@ test("coalesced event projection matches live streaming, truncation, reset, retr
       { sessionId, sequence: 20 }
     )
   );
-  const replacedUi = projectSessionDocumentUi({
+  const replacedUi = selectSessionDocument({
     content: next,
     run: { kind: "running", runId: "run-1", turnId: "turn-1" }
   });
@@ -257,7 +251,7 @@ test("coalesced event projection matches live streaming, truncation, reset, retr
       { sessionId, sequence: 21 }
     )
   );
-  const resetUi = projectSessionDocumentUi({
+  const resetUi = selectSessionDocument({
     content: next,
     run: { kind: "running", runId: "run-1", turnId: "turn-1" }
   });
@@ -402,13 +396,13 @@ test("interleaved parallel tool args and text deltas coalesce in O(1) entries pa
       message_count: 1
     });
   }
-  expect(content.events.length).toBeLessThan(15);
+  expect(content.semanticEvents.length).toBeLessThan(15);
 
   const expectedText = "a".repeat(1_100);
   push({ type: "TEXT_MESSAGE_END", message_id: textId, ...messageEnd(expectedText) });
-  expect(content.events.length).toBeLessThan(15);
+  expect(content.semanticEvents.length).toBeLessThan(15);
 
-  const projected = projectSessionDocumentUi({
+  const projected = selectSessionDocument({
     content,
     run: { kind: "running", runId: "run-i", turnId: "turn-i" }
   });

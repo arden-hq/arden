@@ -10,13 +10,13 @@ import {
 } from "@/domain/work/workPeek";
 import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
 import type { UiMessage } from "@/stores/message-types";
-import { turnMeta } from "@/stores/turn-meta";
 import { UNKNOWN_AUTHORITY } from "@/stores/work-authority";
 import { activityItemOf } from "@/stores/activity-item";
 import {
   activityRow,
   assistantRow,
-  userRow,
+  turnMeta,
+  userRow
 } from "@/stores/ui-message";
 
 const ANSWER_REPLY_ID = "answer";

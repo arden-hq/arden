@@ -1,67 +1,45 @@
-import { UI_ROLE } from "@/stores/message-types";
-import type { Role, UiMessage } from "@/stores/message-types";
+import { UI_ROLE, type Role, type UiMessage } from "@/stores/message-types";
+import type { TranscriptDisplayMeta } from "@/stores/transcript-display";
 
-type PromptVisibility = {
-  role: Role | null;
-  hiddenPrompt: boolean;
-};
+type PromptVisibility = { role: Role | null; hiddenPrompt: boolean };
 
-type TurnBoundaryInput = PromptVisibility & { startsTurn: boolean };
+const isEmptyAssistant = (role: Role | null, content: string): boolean =>
+  role === UI_ROLE.assistant && content.trim().length === 0;
 
-type HiddenTranscriptInput = PromptVisibility & { content: string };
+const isHiddenPromptRow = (message: PromptVisibility): boolean =>
+  (message.role === UI_ROLE.user && message.hiddenPrompt) || message.role === UI_ROLE.automation;
 
-function isEmptyAssistant(role: Role | null, content: string): boolean {
-  return role === UI_ROLE.assistant && content.trim().length === 0;
-}
+export const isActivityContinuationMessage = (message: UiMessage): boolean =>
+  isEmptyAssistant(message.role, message.content) ||
+  message.role === UI_ROLE.todo ||
+  (message.role === UI_ROLE.automation && message.startsTurn === false);
 
-function isHiddenPromptRow(message: PromptVisibility): boolean {
-  return (
-    (message.role === UI_ROLE.user && message.hiddenPrompt) || message.role === UI_ROLE.automation
-  );
-}
+export const isHiddenTranscriptMessage = (
+  message: PromptVisibility & { content: string }
+): boolean =>
+  message.role === UI_ROLE.reasoning ||
+  isEmptyAssistant(message.role, message.content) ||
+  message.role === UI_ROLE.todo ||
+  isHiddenPromptRow(message);
 
-export function isActivityContinuationMessage(message: UiMessage): boolean {
-  return (
-    isEmptyAssistant(message.role, message.content) ||
-    message.role === UI_ROLE.todo ||
-    (message.role === UI_ROLE.automation && message.startsTurn === false)
-  );
-}
+export const isHiddenTurnBoundary = (
+  message: PromptVisibility & { startsTurn: boolean }
+): boolean => isHiddenPromptRow(message) && message.startsTurn;
 
-export function isHiddenTranscriptMessage(message: HiddenTranscriptInput): boolean {
-  return (
-    message.role === UI_ROLE.reasoning ||
-    isEmptyAssistant(message.role, message.content) ||
-    message.role === UI_ROLE.todo ||
-    isHiddenPromptRow(message)
-  );
-}
-
-export function isHiddenTurnBoundary(message: TurnBoundaryInput): boolean {
-  return isHiddenPromptRow(message) && message.startsTurn;
-}
-
-export function visibleMessageIds({
-  ids,
-  roles,
-  hiddenPromptFlags,
-  contents,
-  correspondenceFlags
-}: {
-  ids: string[];
-  roles: (Role | null)[];
-  hiddenPromptFlags: boolean[];
-  contents: string[];
-  correspondenceFlags: boolean[];
-}): string[] {
-  return ids.filter((_id, index) => {
-    const role = roles[index];
-    if (role === null || role === undefined) return false;
-    if (correspondenceFlags[index] === true) return false;
-    return !isHiddenTranscriptMessage({
-      role,
-      content: contents[index] ?? "",
-      hiddenPrompt: hiddenPromptFlags[index] ?? false
-    });
+export function visibleMessageIds(
+  ids: readonly string[],
+  display: ReadonlyMap<string, TranscriptDisplayMeta>
+): string[] {
+  return ids.filter((id) => {
+    const m = display.get(id);
+    return (
+      m !== undefined &&
+      !m.isCorrespondence &&
+      !isHiddenTranscriptMessage({
+        role: m.role,
+        content: m.hasAssistantText ? "x" : "",
+        hiddenPrompt: m.hiddenPrompt
+      })
+    );
   });
 }

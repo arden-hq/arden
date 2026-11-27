@@ -10,7 +10,6 @@ import {
 } from "@/stores/run-lifecycle";
 import { backgroundAgentKey } from "@/stores/background-agent-domain";
 import { BACKGROUND_AGENT_STATUS } from "@/stores/activity-types";
-import { endTurn } from "@/stores/transcript-projection-helpers";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { showNotice } from "@/lib/toast/toast";
@@ -30,16 +29,7 @@ export async function stopRun(): Promise<void> {
     if (!runId) return;
     const latest = getState();
     const turnId = latest.currentTurnId;
-    endTurn(
-      {
-        ...latest,
-        mutateMessage: (id, patch) => {
-          const held = getState().messages.get(id);
-          if (held !== undefined) getState().appendLocalMessage({ ...held, ...patch });
-        }
-      },
-      { endedAt: Date.now(), turnId }
-    );
+    latest.endTurn(Date.now(), turnId);
     setState((state) =>
       reduceRunCompleted(state, {
         runId,

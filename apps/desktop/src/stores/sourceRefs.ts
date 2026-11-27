@@ -7,54 +7,44 @@ const KIND_MAX_CHARS = 64;
 const REF_MAX_CHARS = 2048;
 const TITLE_MAX_CHARS = 256;
 const SOURCE_REFS_MAX = 50;
-const MANAGED_OUTPUT_SOURCE: { readonly provider: "arden"; readonly kind: "managed_output" } = {
-  provider: "arden",
-  kind: "managed_output"
-};
 
 export function normalizeSourceRefs(raw: unknown): SourceRef[] {
   if (!Array.isArray(raw)) return [];
-
   const normalized: SourceRef[] = [];
   const seen = new Set<string>();
   for (const value of raw) {
     if (!isRecord(value)) continue;
-    const provider = trimmedString(value.provider);
-    const kind = trimmedString(value.kind);
-    const ref = trimmedString(value.ref);
-    const title = trimmedString(value.title);
+    const provider = typeof value.provider === "string" ? value.provider.trim() : undefined;
+    const kind = typeof value.kind === "string" ? value.kind.trim() : undefined;
+    const ref = typeof value.ref === "string" ? value.ref.trim() : undefined;
+    const title = typeof value.title === "string" ? value.title.trim() : undefined;
     if (
       !provider ||
-      codePointLength(provider) > PROVIDER_MAX_CHARS ||
+      Array.from(provider).length > PROVIDER_MAX_CHARS ||
       !kind ||
-      codePointLength(kind) > KIND_MAX_CHARS ||
+      Array.from(kind).length > KIND_MAX_CHARS ||
       !ref ||
-      codePointLength(ref) > REF_MAX_CHARS ||
-      !title
+      Array.from(ref).length > REF_MAX_CHARS ||
+      !title ||
+      hasHttpCredentials(ref) ||
+      (provider === "arden" && kind === "managed_output")
     ) {
       continue;
     }
-    if (hasHttpCredentials(ref)) continue;
-    if (isManagedOutputSource(provider, kind)) continue;
-    const safeTitle = hasHttpCredentials(title) ? ref : title;
-
-    const identity = sourceIdentity(provider, ref);
-    if (seen.has(identity)) continue;
-
+    const id = `${provider.length}:${provider}${ref}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
     normalized.push({
       provider,
       kind,
       ref,
-      title: truncateCodePoints(safeTitle, TITLE_MAX_CHARS)
+      title: Array.from(hasHttpCredentials(title) ? ref : title)
+        .slice(0, TITLE_MAX_CHARS)
+        .join("")
     });
-    seen.add(identity);
     if (normalized.length === SOURCE_REFS_MAX) break;
   }
   return normalized;
-}
-
-export function sourceRefsFromToolResultData(data: unknown): SourceRef[] {
-  return isRecord(data) ? normalizeSourceRefs(data.source_refs) : [];
 }
 
 export function mergeSourceRefs(
@@ -73,9 +63,9 @@ export function mergeSourceRefs(
   const merged: SourceRef[] = [];
   const seen = new Set<string>();
   for (const source of [...(first ?? []), ...(second ?? [])]) {
-    const identity = sourceIdentity(source.provider, source.ref);
-    if (seen.has(identity)) continue;
-    seen.add(identity);
+    const id = `${source.provider.length}:${source.provider}${source.ref}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
     merged.push(source);
     if (merged.length === SOURCE_REFS_MAX) break;
   }
@@ -83,33 +73,12 @@ export function mergeSourceRefs(
 }
 
 export function browserOpenableSourceUrl(value: unknown): string | undefined {
-  const url = trimmedString(value);
-  if (!url) return undefined;
-  return isPublicWebUrl(url) ? url : undefined;
+  const url = typeof value === "string" ? value.trim() : undefined;
+  return url && isPublicWebUrl(url) ? url : undefined;
 }
 
 function hasHttpCredentials(value: string): boolean {
   if (!value.includes("@")) return false;
   const page = publicWebUrl(value);
   return page.kind === "refused" && page.issue === "credentials";
-}
-
-function codePointLength(value: string): number {
-  return Array.from(value).length;
-}
-
-function truncateCodePoints(value: string, max: number): string {
-  return Array.from(value).slice(0, max).join("");
-}
-
-function sourceIdentity(provider: string, ref: string): string {
-  return `${provider.length}:${provider}${ref}`;
-}
-
-function trimmedString(value: unknown): string | undefined {
-  return typeof value === "string" ? value.trim() : undefined;
-}
-
-function isManagedOutputSource(provider: string, kind: string): boolean {
-  return provider === MANAGED_OUTPUT_SOURCE.provider && kind === MANAGED_OUTPUT_SOURCE.kind;
 }

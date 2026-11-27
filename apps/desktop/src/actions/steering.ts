@@ -14,8 +14,7 @@ import {
   type PendingSteerRetryScheduler
 } from "@/actions/pending-steer-retry";
 import { userErrorText } from "@/lib/format/userErrorText";
-import { turnMeta } from "@/stores/turn-meta";
-import { userRow } from "@/stores/ui-message";
+import { turnMeta, userRow } from "@/stores/ui-message";
 
 interface SteerRecovery {
   drain: Promise<void> | null;

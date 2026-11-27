@@ -6,9 +6,8 @@ import { loadTurnWork, retryTurnWork } from "@/actions/turnWork";
 import { isConversationItem } from "@/domain/activity/trace";
 import { useStore } from "@/stores";
 import { activityOf } from "@/stores/activity-item";
-import type { ActivityMessage } from "@/stores/message-types";
 import { createKeyedSelector } from "@/lib/data/keyedSelector";
-import { compareProjectedItems } from "@/stores/history-response";
+import { compareProjectedItems } from "@/stores/runtime-snapshot";
 import { recordRender } from "@/lib/dom/devRenderCounts";
 import { TurnPhaseView, type WorkPagingProps } from "@/features/chat/components/TurnPhase";
 import {
@@ -29,6 +28,11 @@ import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
 const NO_IDS: readonly string[] = [];
+interface TurnCard {
+  readonly messageId: string;
+  readonly card: ConversationCard;
+}
+type CardsByMessage = ReadonlyMap<string, readonly ConversationCard[]>;
 
 export const TurnGroup = memo(function TurnGroup({
   turnId,
@@ -61,19 +65,28 @@ export const TurnGroup = memo(function TurnGroup({
   const itemKeys = useStore(
     useShallow((state) =>
       candidateIds.flatMap((id) => {
-        const message = state.messages.get(id);
-        return [
-          message?.role === UI_ROLE.reasoning,
-          message?.sourceIndex ?? null,
-          message?.sourcePartIndex ?? null
-        ];
+        const m = state.messages.get(id);
+        return [m?.role === UI_ROLE.reasoning, m?.sourceIndex ?? null, m?.sourcePartIndex ?? null];
       })
     )
   );
-  const turnItemIds = useMemo(
-    () => orderedTurnItemIds(candidateIds, hydratedWorkIds, itemKeys),
-    [candidateIds, hydratedWorkIds, itemKeys]
-  );
+  const turnItemIds = useMemo(() => {
+    const entries = candidateIds.flatMap((id, index) =>
+      itemKeys[index * 3] === true
+        ? []
+        : [
+            {
+              id,
+              sourceIndex: itemKeys[index * 3 + 1] as number | null,
+              sourcePartIndex: itemKeys[index * 3 + 2] as number | null
+            }
+          ]
+    );
+    return hydratedWorkIds.length === 0
+      ? entries.map((e) => e.id)
+      : entries.sort(compareProjectedItems).map((e) => e.id);
+  }, [candidateIds, hydratedWorkIds, itemKeys]);
+
   const selectDisplay = useMemo(() => createTurnDisplaySelector(turnItemIds), [turnItemIds]);
   const displayById = useStore((state) => selectDisplay(state.messages));
   const finalAssistantId = turnAnswerId(turnItemIds, (id) => displayById.get(id));
@@ -94,14 +107,17 @@ export const TurnGroup = memo(function TurnGroup({
       phase.workIds.some((id) => {
         const message = state.messages.get(id);
         if (!message || message.role === UI_ROLE.user) return false;
-        if (message.role !== UI_ROLE.activity) return true;
-        return (message.activity?.items ?? []).some((item) => !isConversationItem(item));
+        return (
+          message.role !== UI_ROLE.activity ||
+          (message.activity?.items ?? []).some((item) => !isConversationItem(item))
+        );
       })
     )
   );
-  const hasVisibleWork = hasVisibleTurnWork({ turn: turn ?? null });
   const fallbackWorkPhaseKey =
-    !hasProjectedWork && hasVisibleWork ? (phases[0]?.key ?? turnId) : null;
+    !hasProjectedWork && hasVisibleTurnWork({ turn: turn ?? null })
+      ? (phases[0]?.key ?? turnId)
+      : null;
   const pagingOwnerKey =
     fallbackWorkPhaseKey ?? phases.find((phase) => phase.workIds.length > 0)?.key;
 
@@ -111,11 +127,30 @@ export const TurnGroup = memo(function TurnGroup({
   const selectCards = useMemo(() => createKeyedSelector<readonly TurnCard[], CardsByMessage>(), []);
   const continuedIn = useContinuedTargets(turnId, userId);
   const cardsByMessageId = useMemo(() => {
-    const turnCards = turnCardsOf(turnItemIds, activities, continuedIn);
+    const items = turnItemIds.flatMap((messageId, index) =>
+      (activities[index]?.items ?? []).map((item) => ({ messageId, item }))
+    );
+    const repeated = repeatedDoors(
+      items.flatMap(({ item }) =>
+        item.chatSent === null ? [] : [{ id: item.id, sessionRef: item.chatSent.sessionRef }]
+      ),
+      continuedIn
+    );
+    const turnCards = items.flatMap(({ messageId, item }) =>
+      repeated.has(item.id) ? [] : conversationCardsOf(item).map((card) => ({ messageId, card }))
+    );
     return selectCards(
       turnCards,
       turnCards.flatMap(({ messageId, card }) => [messageId, card.key, card.id, card.value]),
-      cardsByMessage
+      (cards) => {
+        const byMessage = new Map<string, ConversationCard[]>();
+        for (const { messageId, card } of cards) {
+          const cur = byMessage.get(messageId) ?? [];
+          cur.push(card);
+          byMessage.set(messageId, cur);
+        }
+        return byMessage;
+      }
     );
   }, [activities, continuedIn, selectCards, turnItemIds]);
 
@@ -150,7 +185,6 @@ export const TurnGroup = memo(function TurnGroup({
     stretchEnds: phases.map((_, index) => index),
     phaseCount: phases.length
   });
-
   return (
     <section className="board-turn" data-turn-id={turnId} data-active={isDone ? undefined : "true"}>
       {phases.map((phase, index) => (
@@ -172,59 +206,3 @@ export const TurnGroup = memo(function TurnGroup({
     </section>
   );
 });
-
-function orderedTurnItemIds(
-  candidateIds: readonly string[],
-  hydratedWorkIds: readonly string[],
-  itemKeys: readonly (boolean | number | null)[]
-): string[] {
-  const hydrated = new Set(hydratedWorkIds);
-  const entries = candidateIds.flatMap((id, index) => {
-    const isReasoning = itemKeys[index * 3] === true;
-    if (isReasoning) return [];
-    return [
-      {
-        id,
-        sourceIndex: itemKeys[index * 3 + 1] as number | null,
-        sourcePartIndex: itemKeys[index * 3 + 2] as number | null
-      }
-    ];
-  });
-  if (hydrated.size === 0) return entries.map((entry) => entry.id);
-  return entries.sort((left, right) => compareProjectedItems(left, right)).map((entry) => entry.id);
-}
-
-interface TurnCard {
-  readonly messageId: string;
-  readonly card: ConversationCard;
-}
-type CardsByMessage = ReadonlyMap<string, readonly ConversationCard[]>;
-
-function turnCardsOf(
-  itemIds: readonly string[],
-  activities: ReadonlyArray<ActivityMessage["activity"] | undefined>,
-  continuedIn: ReadonlySet<string>
-): TurnCard[] {
-  const items = itemIds.flatMap((messageId, index) =>
-    (activities[index]?.items ?? []).map((item) => ({ messageId, item }))
-  );
-  const repeated = repeatedDoors(
-    items.flatMap(({ item }) =>
-      item.chatSent === null ? [] : [{ id: item.id, sessionRef: item.chatSent.sessionRef }]
-    ),
-    continuedIn
-  );
-  return items.flatMap(({ messageId, item }) =>
-    repeated.has(item.id) ? [] : conversationCardsOf(item).map((card) => ({ messageId, card }))
-  );
-}
-
-function cardsByMessage(cards: readonly TurnCard[]): CardsByMessage {
-  const byMessage = new Map<string, ConversationCard[]>();
-  for (const { messageId, card } of cards) {
-    const current = byMessage.get(messageId) ?? [];
-    current.push(card);
-    byMessage.set(messageId, current);
-  }
-  return byMessage;
-}

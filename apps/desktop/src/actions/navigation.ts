@@ -13,7 +13,6 @@ import {
 } from "@arden-hq/protocol/spaces/work";
 import { fetchRunDetail } from "@/api/runs";
 import { openTaskPeek } from "@/stores/tasks";
-import type { PreparedRoute } from "@/lib/navigation/preparedRoute";
 import { beginNavigation } from "@/lib/navigation/navigationIntent";
 import { selectRoute } from "@/lib/shell/route";
 import { routeDestination, WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
@@ -31,27 +30,23 @@ import { withNavigationGuard } from "@/lib/navigation/navigationGuard";
 import { getState, setState } from "@/stores";
 import { automationsRemote } from "@/stores/server-lists";
 import { composerDraftKey } from "@/stores/composer-draft";
-import type { State } from "@/stores/types";
 import { openMainSpace, openSpace, type SpaceOpening } from "@/actions/spaces/detail";
 import { landOnChatKey } from "@/lib/navigation/chatLanding";
 import { showToast } from "@/lib/toast/toast";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { type AppNavigationResult } from "@/actions/navigationResult";
 
-async function enterPreparedRoute(route: PreparedRoute, enter: () => void): Promise<void> {
+async function enterPanel(open: PanelOpen<RoutePanel>): Promise<void> {
   const intent = beginNavigation();
+  const route = WORKSPACE_ROUTES[open.panel].route;
   setState({ pendingSessionId: null });
-  enter();
+  getState().openPanel(open);
   if (route.ready) return;
   try {
     await route.prepare();
   } catch (error) {
     if (!intent.aborted) throw error;
   }
-}
-
-function enterPanel(open: PanelOpen<RoutePanel>): Promise<void> {
-  return enterPreparedRoute(WORKSPACE_ROUTES[open.panel].route, () => getState().openPanel(open));
 }
 
 const automationsOpen = (
@@ -61,7 +56,6 @@ const automationsOpen = (
   panel: "automations",
   target: taskId ? { id: taskId, run: options?.run ?? null } : null
 });
-
 const memoryOpen = (path: string | null | undefined, anchor?: string): PanelOpen<"memory"> => ({
   panel: "memory",
   target: path ? { path, anchor: anchor || null } : null
@@ -73,33 +67,22 @@ export function currentDestination(): AppDestination {
   if (route.panel && state.workspace && state.workspace.panel !== "settings")
     return routeDestination(state.workspace);
   if (route.sessionId)
-    return {
-      kind: "session",
-      session_id: route.sessionId,
-      turn: { kind: "latest" }
-    };
+    return { kind: "session", session_id: route.sessionId, turn: { kind: "latest" } };
   if (route.spaceKey) return { kind: "space", space_id: route.spaceKey };
   return route.newChat
     ? { kind: "home", newChatSpaceId: state.pendingNewChatSpaceId }
     : { kind: "home" };
 }
 
-export async function openAutomationTarget(
-  taskId: string,
-  options?: { run: "latest" }
-): Promise<void> {
-  await enterPanel(automationsOpen(taskId, options));
-}
+export const openAutomationTarget = (taskId: string, options?: { run: "latest" }): Promise<void> =>
+  enterPanel(automationsOpen(taskId, options));
 
 async function resolveAppDestinationRef(
   reference: AppDestinationRef
 ): Promise<AppDestination | undefined> {
   const projected = resolveAppDestinationRefIn(getState(), reference);
   if (projected !== undefined) return projected;
-  if (
-    reference.kind === APP_DESTINATION_REF_KIND.automation &&
-    reference.automation_ref !== undefined
-  ) {
+  if (reference.kind === APP_DESTINATION_REF_KIND.automation && reference.automation_ref != null) {
     await automationsRemote.read();
     return resolveAppDestinationRefIn(getState(), reference);
   }
@@ -111,7 +94,7 @@ async function resolveAppDestinationRef(
           kind: "session",
           session_id: session.session_id,
           turn:
-            reference.turn_id === undefined
+            reference.turn_id == null
               ? { kind: "latest" }
               : { kind: "turn", turn_id: reference.turn_id }
         };
@@ -129,10 +112,33 @@ export async function applyAppDestination(
   }
 }
 
-function arrivalOf(opening: SpaceOpening): AppNavigationResult {
-  return opening === "failed"
+const arrivalOf = (opening: SpaceOpening): AppNavigationResult =>
+  opening === "failed"
     ? { ok: false, error: "That space did not open.", reason: "resolve_failed" }
     : { ok: true };
+
+async function ensureSessionAvailable(
+  sessionId: string,
+  missingMessage: string,
+  actionLabel: string,
+  context?: Readonly<Record<string, unknown>>
+): Promise<AppNavigationResult | null> {
+  const state = getState();
+  const known =
+    state.sessions.some((s) => s.session_id === sessionId) ||
+    Object.values(state.backgroundAgents.rows).some((a) => a.childSessionId === sessionId);
+  if (known) return null;
+  try {
+    if ((await resolveSessionId(sessionId)) === null)
+      return { ok: false, error: missingMessage, reason: "unavailable" };
+    return null;
+  } catch (error) {
+    return {
+      ok: false,
+      error: context ? reportActionFailure(actionLabel, error, { context }) : String(error),
+      reason: "resolve_failed"
+    };
+  }
 }
 
 async function applyDestination(destination: AppDestination): Promise<AppNavigationResult> {
@@ -144,16 +150,13 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       goToNewSessionHome(destination.newChatSpaceId);
       setState({ newChatOpen: true });
       return { ok: true };
-    case "session":
-      if (!isKnownSessionId(destination.session_id)) {
-        try {
-          if ((await resolveSessionId(destination.session_id)) === null) {
-            return { ok: false, error: "That chat is no longer available.", reason: "unavailable" };
-          }
-        } catch (error) {
-          return { ok: false, error: String(error), reason: "resolve_failed" };
-        }
-      }
+    case "session": {
+      const err = await ensureSessionAvailable(
+        destination.session_id,
+        "That chat is no longer available.",
+        "open chat"
+      );
+      if (err) return err;
       if (intent.aborted) return { ok: true };
       await switchSession(
         destination.session_id,
@@ -162,6 +165,7 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
           : { around: destination.turn.turn_id, focusMessageId: destination.turn.turn_id }
       );
       return { ok: true };
+    }
     case "settings":
       state.openPanel({
         panel: "settings",
@@ -169,21 +173,16 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       });
       return { ok: true };
     case "automation":
-      if (
-        destination.target.kind === "automation" &&
-        !automationsRemote
-          .get()
-          ?.some((automation) => automation.task_id === taskIdOf(destination.target))
-      ) {
-        return {
-          ok: false,
-          error: "That automation is no longer available.",
-          reason: "unavailable"
-        };
-      }
-      if (destination.target.kind === "automation")
-        await openAutomationTarget(destination.target.task_id);
-      else await enterPanel(WORKSPACE_ROUTES.automations.home);
+      if (destination.target.kind === "automation") {
+        const taskId = destination.target.task_id;
+        if (!automationsRemote.get()?.some((a) => a.task_id === taskId))
+          return {
+            ok: false,
+            error: "That automation is no longer available.",
+            reason: "unavailable"
+          };
+        await openAutomationTarget(taskId);
+      } else await enterPanel(WORKSPACE_ROUTES.automations.home);
       return { ok: true };
     case "task":
       openTaskPeek(destination.item_id, null, destination.file ?? null);
@@ -194,31 +193,10 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       );
       return { ok: true };
     case "space":
-      if (!state.spaces.recordsById[destination.space_id]) {
+      if (!state.spaces.recordsById[destination.space_id])
         return { ok: false, error: "That space is no longer available.", reason: "unavailable" };
-      }
       return arrivalOf(await openSpace(destination.space_id));
   }
-}
-
-const taskIdOf = (
-  target: Extract<AppDestination, { kind: "automation" }>["target"]
-): string | undefined => (target.kind === "automation" ? target.task_id : undefined);
-
-function knownSessionIdIn(state: State, sessionId: string): boolean {
-  return (
-    state.sessions.some((session) => session.session_id === sessionId) ||
-    Object.values(state.backgroundAgents.rows).some((agent) => agent.childSessionId === sessionId)
-  );
-}
-
-function isKnownSessionId(sessionId: string): boolean {
-  return knownSessionIdIn(getState(), sessionId);
-}
-
-function spaceOfSession(sessionId: string): string | null | undefined {
-  const session = sessionById(getState().sessions, sessionId);
-  return session === undefined ? undefined : spaceIdOf(session.space);
 }
 
 export function recordCurrentDestination(): void {
@@ -226,18 +204,16 @@ export function recordCurrentDestination(): void {
   rememberReloadPlace(now.kind === "session" ? now.session_id : undefined);
   const current = appHistory.current;
   if (current && sameDestination(current, now)) return;
-  if (current && replacesHistoryEntry(current, now, spaceOfSession)) {
-    appHistory.replaceCurrent(now);
-    publishHistory();
-    return;
-  }
-  appHistory.push(now);
+  const spaceOf = (id: string) => {
+    const s = sessionById(getState().sessions, id);
+    return s === undefined ? undefined : spaceIdOf(s.space);
+  };
+  if (current && replacesHistoryEntry(current, now, spaceOf)) appHistory.replaceCurrent(now);
+  else appHistory.push(now);
   publishHistory();
 }
 
-type Movement = "back" | "forward";
-
-async function step(movement: Movement): Promise<void> {
+async function step(movement: "back" | "forward"): Promise<void> {
   const target = movement === "back" ? appHistory.back() : appHistory.forward();
   if (!target) return;
   const result = await applyAppDestination(target);
@@ -278,19 +254,19 @@ function guardedResult(move: () => Promise<AppNavigationResult>): Promise<AppNav
     withNavigationGuard(() => {
       void Promise.resolve()
         .then(move)
-        .then(arrived, (error: unknown) => {
+        .then(arrived, (error: unknown) =>
           arrived({
             ok: false,
             error: reportActionFailure("open destination", error),
             reason: "resolve_failed"
-          });
-        });
+          })
+        );
     });
   });
 }
 
-export function askArden(context: AskArdenContext): Promise<void> {
-  return guarded(async () => {
+export const askArden = (context: AskArdenContext): Promise<void> =>
+  guarded(async () => {
     const intent = beginNavigation();
     const session = await provisionSession(null, { name: askArdenTitle(context) });
     getState().patchComposerDraft(composerDraftKey(session.session_id), {
@@ -306,32 +282,24 @@ export function askArden(context: AskArdenContext): Promise<void> {
       });
     }
   });
-}
 
-export function navigateNewChat(spaceId: string | null = null): Promise<void> {
-  return guarded(() => {
+export const navigateNewChat = (spaceId: string | null = null): Promise<void> =>
+  guarded(() => {
     goToNewSessionHome(spaceId);
     setState({ newChatOpen: true });
   });
-}
-
-export function navigateHome(): Promise<void> {
-  return guarded(() => openMainSpace());
-}
-
-export function navigateToSession(
+export const navigateHome = (): Promise<void> => guarded(() => openMainSpace());
+export const navigateToSession = (
   sessionId: string,
   historyOptions?: LoadHistoryOptions
-): Promise<void> {
-  return guarded(() => switchSession(sessionId, historyOptions));
-}
+): Promise<void> => guarded(() => switchSession(sessionId, historyOptions));
 
-export function navigateToMessage(
+export const navigateToMessage = (
   sessionId: string,
   messageId: string,
   rowId?: string
-): Promise<void> {
-  return guarded(() => {
+): Promise<void> =>
+  guarded(() => {
     const state = getState();
     const loaded =
       state.currentSessionId === sessionId &&
@@ -342,45 +310,32 @@ export function navigateToMessage(
     }
     return switchSession(sessionId, { around: messageId, focusMessageId: messageId });
   });
-}
 
-export function navigateToTaskSource(
+export const navigateToTaskSource = (
   source: Extract<SpaceTaskSource, { kind: "chat" }>
-): Promise<AppNavigationResult> {
-  return guardedResult(async () => {
-    if (!isKnownSessionId(source.session_id)) {
-      try {
-        const resolved = await resolveSessionId(source.session_id);
-        if (resolved === null) {
-          return {
-            ok: false,
-            error: "That source Chat is no longer available.",
-            reason: "unavailable"
-          };
-        }
-      } catch (error) {
-        return {
-          ok: false,
-          error: reportActionFailure("open source Chat", error, { context: { source } }),
-          reason: "resolve_failed"
-        };
-      }
-    }
-
+): Promise<AppNavigationResult> =>
+  guardedResult(async () => {
+    const err = await ensureSessionAvailable(
+      source.session_id,
+      "That source Chat is no longer available.",
+      "open source Chat",
+      { source }
+    );
+    if (err) return err;
     try {
-      const historyOptions =
+      await switchSession(
+        source.session_id,
         source.turn.kind === SOURCE_TURN.whole_chat
           ? undefined
-          : { around: source.turn.turn_id, focusMessageId: source.turn.turn_id };
-      await switchSession(source.session_id, historyOptions);
-      if (getState().currentSessionId !== source.session_id) {
-        return {
-          ok: false,
-          error: "Opening the source Chat was interrupted.",
-          reason: "resolve_failed"
-        };
-      }
-      return { ok: true };
+          : { around: source.turn.turn_id, focusMessageId: source.turn.turn_id }
+      );
+      return getState().currentSessionId === source.session_id
+        ? { ok: true }
+        : {
+            ok: false,
+            error: "Opening the source Chat was interrupted.",
+            reason: "resolve_failed"
+          };
     } catch (error) {
       return {
         ok: false,
@@ -389,10 +344,9 @@ export function navigateToTaskSource(
       };
     }
   });
-}
 
-export function navigateToQuestion(question: RunQuestion): Promise<void> {
-  return guarded(async () => {
+export const navigateToQuestion = (question: RunQuestion): Promise<void> =>
+  guarded(async () => {
     const intent = beginNavigation();
     const session = await resolveSessionId(question.destination_session_id);
     if (intent.aborted) return;
@@ -401,10 +355,9 @@ export function navigateToQuestion(question: RunQuestion): Promise<void> {
     if (getState().currentSessionId === question.destination_session_id)
       landOnChatKey([question.question_id]);
   });
-}
 
-export function navigateToRun(runId: string, options?: { position: "latest" }): Promise<void> {
-  return guarded(async () => {
+export const navigateToRun = (runId: string, options?: { position: "latest" }): Promise<void> =>
+  guarded(async () => {
     const intent = beginNavigation();
     const run = await fetchRunDetail(runId);
     if (intent.aborted) return;
@@ -414,48 +367,31 @@ export function navigateToRun(runId: string, options?: { position: "latest" }): 
       run.session_id,
       options ? {} : { around: run.turn_id, focusMessageId: run.turn_id }
     );
-    if (options && getState().currentSessionId === run.session_id) {
-      jumpToLatest("instant");
-    }
+    if (options && getState().currentSessionId === run.session_id) jumpToLatest("instant");
   });
-}
 
-export function navigateToSpace(key: string): Promise<void> {
-  return guarded(() => openSpace(key));
-}
-
+export const navigateToSpace = (key: string): Promise<void> => guarded(() => openSpace(key));
 export function navigateToTaskHome(task: Pick<SpaceTask, "space" | "home_chat">): Promise<void> {
   if (task.space.kind === TASK_SPACE.space) return navigateToSpace(task.space.space_id);
   if (task.home_chat.kind === HOME_CHAT.chat) return navigateToSession(task.home_chat.session_id);
   return Promise.resolve();
 }
-
 export async function navigateToTaskAnswer(question: RunQuestion): Promise<boolean> {
   await navigateToQuestion(question);
   return getState().currentSessionId === question.destination_session_id;
 }
-
-export function navigateToAutomations(
+export const navigateToAutomations = (
   taskId?: string | null,
   options?: { run: "latest" }
-): Promise<void> {
-  return guarded(() => enterPanel(automationsOpen(taskId, options)));
-}
-
-export function navigateToAutomationTarget(
+): Promise<void> => guarded(() => enterPanel(automationsOpen(taskId, options)));
+export const navigateToAutomationTarget = (
   taskId: string,
   options?: { run: "latest" }
-): Promise<void> {
-  return guarded(() => openAutomationTarget(taskId, options));
-}
-
-export function navigateToMemory(path?: string, anchor?: string): Promise<void> {
-  return guarded(() => enterPanel(memoryOpen(path, anchor)));
-}
-
-export function navigateToPanel(panel: RoutePanel): Promise<void> {
-  return guarded(() => enterPanel(WORKSPACE_ROUTES[panel].home));
-}
+): Promise<void> => guarded(() => openAutomationTarget(taskId, options));
+export const navigateToMemory = (path?: string, anchor?: string): Promise<void> =>
+  guarded(() => enterPanel(memoryOpen(path, anchor)));
+export const navigateToPanel = (panel: RoutePanel): Promise<void> =>
+  guarded(() => enterPanel(WORKSPACE_ROUTES[panel].home));
 
 export async function navigateToDestination(
   destination: AppDestination
@@ -472,14 +408,9 @@ export async function navigateToAppDestinationRef(
 ): Promise<AppNavigationResult> {
   try {
     const destination = await resolveAppDestinationRef(reference);
-    if (destination === undefined) {
-      return {
-        ok: false,
-        error: "That destination is no longer available.",
-        reason: "unavailable"
-      };
-    }
-    return navigateToDestination(destination);
+    return destination === undefined
+      ? { ok: false, error: "That destination is no longer available.", reason: "unavailable" }
+      : navigateToDestination(destination);
   } catch (error) {
     return {
       ok: false,
@@ -489,12 +420,7 @@ export async function navigateToAppDestinationRef(
   }
 }
 
-export function goBack(): Promise<void> {
-  if (!appHistory.canBack) return Promise.resolve();
-  return guarded(() => step("back"));
-}
-
-export function goForward(): Promise<void> {
-  if (!appHistory.canForward) return Promise.resolve();
-  return guarded(() => step("forward"));
-}
+export const goBack = (): Promise<void> =>
+  appHistory.canBack ? guarded(() => step("back")) : Promise.resolve();
+export const goForward = (): Promise<void> =>
+  appHistory.canForward ? guarded(() => step("forward")) : Promise.resolve();

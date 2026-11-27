@@ -24,8 +24,8 @@ export interface PeekWorkflowRun {
   workflowRef: string;
   version: number;
   status: WorkflowStatus;
-  phases: string[];
-  agents: CodeModeTraceAgent[];
+  phases: readonly string[];
+  agents: readonly CodeModeTraceAgent[];
   trace: CodeModeTrace;
 }
 

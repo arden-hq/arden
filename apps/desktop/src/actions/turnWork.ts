@@ -1,7 +1,5 @@
-import { HISTORY_WINDOW, TURN_WORK_VIEW } from "@arden-hq/protocol/chat";
-import { UI_ROLE } from "@/stores/message-types";
+import { CANONICAL_TURN_WORK, HISTORY_WINDOW, TURN_WORK_VIEW } from "@arden-hq/protocol/chat";
 import { getTurnWorkApi, type HistoryPage } from "@/api/chat";
-import { historyMessagesToUi, turnBoundaries } from "@/stores/history-response";
 import { getState, type UiMessage } from "@/stores";
 import type { TurnWorkRequestState } from "@/stores/message-types";
 import { appendTurnWorkPage, selectTurnWork } from "@/stores/turn-work";
@@ -39,43 +37,15 @@ export async function loadTurnWorkPage({
       `Turn-work response identity mismatch: requested ${turnId}, received ${response.turn_id}`
     );
   }
-  const mismatched = response.messages.find((message) => message.turn_id !== turnId);
+  const rows =
+    response.transcript.kind === CANONICAL_TURN_WORK.projected ? response.transcript.rows : [];
+  const mismatched = rows.find((row) => row.turnId !== turnId);
   if (mismatched !== undefined) {
     throw new Error(
-      `Turn-work message ${mismatched.message_id} belongs to ${mismatched.turn_id}, expected ${turnId}`
+      `Turn-work row ${mismatched.id} belongs to ${mismatched.turnId ?? "none"}, expected ${turnId}`
     );
   }
-
-  const items = historyMessagesToUi(response.messages, null, {
-    activeTurnId: null,
-    isNewestPage: false,
-    turnShells: [],
-    boundaries: turnBoundaries(getState().messages.values(), turnId),
-    waitingToolCallIds: new Set()
-  }).filter((item) => item.turnId === turnId);
-
-  return { items: withHistoryAddress(items, sessionId, turnId), page: response.page };
-}
-
-function withHistoryAddress(
-  items: readonly UiMessage[],
-  sessionId: string,
-  turnId: string
-): UiMessage[] {
-  return items.map((item): UiMessage =>
-    item.role === UI_ROLE.activity
-      ? {
-          ...item,
-          activity: {
-            ...item.activity,
-            items: item.activity.items.map((call) => ({
-              ...call,
-              historyAddress: { sessionId, turnId, toolCallId: call.toolCallId ?? call.id }
-            }))
-          }
-        }
-      : item
-  );
+  return { items: [...rows], page: response.page };
 }
 
 export async function loadTurnWork(turnId: string): Promise<void> {

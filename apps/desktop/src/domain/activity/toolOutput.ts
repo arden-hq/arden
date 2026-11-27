@@ -1,5 +1,5 @@
-export const LIVE_TOOL_OUTPUT_MAX_CHARS = 65_536;
-export const LIVE_TOOL_OUTPUT_HEAD_CHARS = 16_384;
+const LIVE_TOOL_OUTPUT_MAX_CHARS = 65_536;
+const LIVE_TOOL_OUTPUT_HEAD_CHARS = 16_384;
 const TRUNCATION_MARKER = "\n\n… earlier live output truncated …\n\n";
 
 type Stream = "stdout" | "stderr";

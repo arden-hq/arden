@@ -1,23 +1,21 @@
 import { UI_ROLE } from "@/stores/message-types";
-import { turnMeta } from "@/stores/turn-meta";
-import { assistantRow, userRow } from "@/stores/ui-message";
+import { assistantRow, turnMeta, userRow } from "@/stores/ui-message";
 import { expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ChatProjectionEvent, FramedChatProjectionEvent } from "@arden-hq/protocol";
 import {
   applySessionDocumentEvent,
   createSessionDocument,
-  createSessionStreamEvent
+  createSessionStreamEvent,
+  selectSessionDocument
 } from "@/session-sync/document";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
-import { projectSessionDocumentUi } from "@/session-sync/uiProjection";
 import { materializeSessionSyncTransition } from "@/session-sync/materializer";
 import { createSessionSyncReducer } from "@/session-sync/stateMachine";
 import { createSessionSyncState } from "@/session-sync/sessionSyncStates";
 import { getState, setState } from "@/stores";
 import { applyAcceptedServerEvent } from "@/stores/chat-stream";
-import { historyCallResultEvent, toolResultPatchFrom } from "@/stores/transcript-ui-event";
-import type { HistoryMessage, HistoryToolCall } from "@arden-hq/protocol/chat";
+import { toolResultPatchFrom } from "@/stores/live-transcript";
 import { framed, idleHistory, runStarted, toolResulted, toolStarted } from "./chatEventFixtures";
 
 const TOOL_ITEM_ID = "tool";
@@ -44,50 +42,18 @@ test("a live agent spawn refreshes the session list", () => {
   expect(applyAcceptedServerEvent(event)).toContainEqual({ type: "refresh_sessions" });
 });
 
-test("reopened tool results keep the recorded duration and result row outcome", () => {
-  const call: HistoryToolCall = {
-    ...toolStarted(TOOL_ITEM_ID, "exec_command"),
-    id: TOOL_ITEM_ID,
-    name: "exec_command",
-    arguments: "{}",
-    started: { kind: "unrecorded" },
-    result: { kind: "unshown" },
-    status: {
-      kind: "settled",
-      is_error: false,
-      retry: "unstated",
-      duration: { kind: "timed", ms: 1024 }
-    },
-    gmail_send: { kind: "unconfirmed" },
-    data: { kind: "none" }
-  };
-  const result: Extract<HistoryMessage, { role: "tool" }> = {
-    role: "tool",
-    message_id: "result",
-    turn_id: "turn",
-    tool_call_id: TOOL_ITEM_ID,
-    seq: 2,
-    created_at: "2026-11-24T09:00:00.000Z",
-    content: "Failed",
-    client: { kind: "untracked" },
-    applied: { kind: "unstamped" },
-    context: [],
-    reply_to: [],
-    compact: false,
-    status: {
-      kind: "settled",
+test("live tool results preserve error, retryable, and duration fields", () => {
+  const event = framed(
+    {
+      ...toolResulted(TOOL_ITEM_ID, "exec_command", "Failed"),
       is_error: true,
       retry: "retryable",
-      duration: { kind: "untimed" }
+      duration_ms: 1024
     },
-    data: { kind: "none" }
-  };
-  const event = historyCallResultEvent({
-    call,
-    result,
-    frame: { session_id: "chat", seq: 1, timestamp: 1, replay: true }
-  });
-  expect(event === undefined ? undefined : toolResultPatchFrom(event)).toMatchObject({
+    { sessionId: "chat", sequence: 1 }
+  );
+  if (event.type !== "TOOL_CALL_RESULT") return;
+  expect(toolResultPatchFrom(event)).toMatchObject({
     result: "Failed",
     error: true,
     retryable: true,
@@ -118,7 +84,7 @@ test("a session snapshot retains the latest Code Mode trace across sparse progre
       toolProgress([], 4)
     ].map((event) => ({ ...event, replay: true }))
   });
-  const projected = projectSessionDocumentUi(document);
+  const projected = selectSessionDocument(document);
   const activity = projected.items.find((item) => item.role === UI_ROLE.activity);
   const item =
     activity?.role === UI_ROLE.activity

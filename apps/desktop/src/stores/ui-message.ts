@@ -1,4 +1,5 @@
 import { UI_ROLE } from "@/stores/message-types";
+import type { TranscriptSource } from "@arden-hq/protocol/chat";
 import type {
   ActivityMessage,
   AssistantMessage,
@@ -7,20 +8,33 @@ import type {
   ReasoningMessage,
   StatusMessage,
   TodoMessage,
-  UiMessageSource,
+  TurnMeta,
   UserMessage
 } from "@/stores/message-types";
+import { UNKNOWN_AUTHORITY } from "@/stores/work-authority";
 
 type Fields<M extends { id: string; content: string; role: string }> = Pick<M, "id" | "content"> &
   Partial<Omit<M, "id" | "content" | "role">>;
 
-const UNSOURCED: UiMessageSource = {
+const UNSOURCED: TranscriptSource = {
   turnId: null,
   sourceIndex: null,
   sourcePartIndex: null,
   sourceMessageId: null,
   suppressEntryMotion: false
 };
+
+const EMPTY_TOOL_CALLS: TurnMeta["toolCalls"] = [];
+
+export function turnMeta(times: Pick<TurnMeta, "startedAt" | "endedAt" | "durationMs">): TurnMeta {
+  return {
+    ...times,
+    hasWork: false,
+    hasToolWork: true,
+    toolCalls: EMPTY_TOOL_CALLS,
+    workBefore: UNKNOWN_AUTHORITY
+  };
+}
 
 export function userRow(fields: Fields<UserMessage>): UserMessage {
   return {

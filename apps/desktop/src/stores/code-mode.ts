@@ -1,37 +1,69 @@
-import { RUN_STATUS, type RuntimeRunStatus } from "@arden-hq/protocol/chat";
-import { AGENT_RUN } from "@arden-hq/protocol/workflows";
-import { countOf } from "@arden-hq/std/count";
+import {
+  RUN_STATUS,
+  chatDecoders,
+  type RuntimeRunStatus,
+  type TranscriptCodeModeTrace,
+  type TranscriptCodeModeTraceAgent,
+  type TranscriptCodeModeTraceTool
+} from "@arden-hq/protocol/chat";
 import { callKindWords, runningVerb, toolMeta } from "@/domain/activity/callWords";
 import { namedTool } from "@arden-hq/protocol/views";
 import {
+  AGENT_RUN,
   parseWorkflowStatus,
   type ScriptAgent,
-  type ScriptAgentAttempt,
-  type WorkflowStatus
+  type ScriptAgentAttempt
 } from "@arden-hq/protocol/workflows";
-import { chatDecoders, type ChangeEvidence } from "@arden-hq/protocol/chat";
+import { countOf } from "@arden-hq/std/count";
 import { isRecord } from "@arden-hq/std/json";
 
-export function codeModeCallsFromToolResultData(data: unknown): ReadonlyArray<string> | undefined {
-  if (!isRecord(data)) return undefined;
-  const calls = data["calls"];
-  if (!Array.isArray(calls)) return undefined;
-  const names = calls.filter((call): call is string => typeof call === "string");
-  return names;
-}
+export type CodeModeTraceAgent = TranscriptCodeModeTraceAgent;
+export type CodeModeTrace = TranscriptCodeModeTrace;
+export const CODE_MODE_TRACE_AGENT_STATUS = {
+  running: "running",
+  completed: "completed",
+  failed: "failed"
+} as const;
+type CodeModeTraceAgentStatus =
+  (typeof CODE_MODE_TRACE_AGENT_STATUS)[keyof typeof CODE_MODE_TRACE_AGENT_STATUS];
+export const SCRIPT_DATA_KIND = { script: "code_mode", workflow: "dynamic_workflow" } as const;
+type ScriptDataKind = (typeof SCRIPT_DATA_KIND)[keyof typeof SCRIPT_DATA_KIND];
 
-type State = "running" | "done";
+const SUMMARY_KINDS = 2;
+const TRACE_STATUSES: ReadonlySet<unknown> = new Set<CodeModeTraceAgentStatus>(
+  Object.values(CODE_MODE_TRACE_AGENT_STATUS)
+);
+const RUN_STATUSES: ReadonlySet<unknown> = new Set(Object.values(RUN_STATUS));
+const AGENT_MODES: ReadonlySet<unknown> = new Set<NonNullable<ScriptAgent["mode"]>>([
+  "research",
+  "code",
+  "work",
+  "unrecorded"
+]);
+const isScriptDataKind = (v: unknown): v is ScriptDataKind =>
+  v === SCRIPT_DATA_KIND.script || v === SCRIPT_DATA_KIND.workflow;
+const intGe1 = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1;
+
+export function codeModeCallsFromToolResultData(data: unknown): ReadonlyArray<string> | undefined {
+  return isRecord(data) && Array.isArray(data["calls"])
+    ? data["calls"].filter((call): call is string => typeof call === "string")
+    : undefined;
+}
 
 export function codeModeCallSummary(
   calls: ReadonlyArray<string> | undefined,
-  state: State
+  state: "running" | "done"
 ): string | undefined {
   if (!calls || calls.length === 0) return undefined;
   const kinds = new Map<string, { verb: string; noun: string | null; count: number }>();
   for (const name of calls) {
-    const kind = kindWords(name);
-    const key = `${kind.verb}/${kind.noun ?? ""}`;
-    const seen = kinds.get(key) ?? { ...kind, count: 0 };
+    const tool = { name, displayName: null };
+    const { verb, noun } =
+      toolMeta(name) === undefined
+        ? { verb: `Used ${namedTool(tool)}`, noun: null }
+        : callKindWords({ ...tool, args: null, icon: null, noun: null });
+    const key = `${verb}/${noun ?? ""}`;
+    const seen = kinds.get(key) ?? { verb, noun, count: 0 };
     seen.count += 1;
     kinds.set(key, seen);
   }
@@ -47,101 +79,19 @@ export function codeModeCallSummary(
   return [...shown, ...(more > 0 ? [`+${more} more`] : [])].join(", ");
 }
 
-const SUMMARY_KINDS = 2;
-
-function kindWords(name: string): { verb: string; noun: string | null } {
-  const tool = { name, displayName: null };
-  if (toolMeta(name) === undefined) return { verb: `Used ${namedTool(tool)}`, noun: null };
-  const { verb, noun } = callKindWords({ ...tool, args: null, icon: null, noun: null });
-  return { verb, noun };
-}
-
-interface CodeModeTraceTool {
-  toolCallId: string;
-  name: string;
-  status: "running" | "completed" | "failed";
-  changesState: boolean;
-  args: Record<string, unknown>;
-  preview: string | null;
-  changeEvidence: ChangeEvidence | null;
-}
-
-export interface CodeModeTraceAgent {
-  key: string | null;
-  sessionRef: string | null;
-  runId: string | null;
-  reusedToolCallId: string | null;
-  attempts: ReadonlyArray<ScriptAgentAttempt>;
-  executionStatus: string | null;
-  index: number;
-  label: string;
-  mode: NonNullable<ScriptAgent["mode"]>;
-  status: CodeModeTraceAgentStatus;
-}
-
-export const CODE_MODE_TRACE_AGENT_STATUS = {
-  running: "running",
-  completed: "completed",
-  failed: "failed"
-} as const;
-type CodeModeTraceAgentStatus =
-  (typeof CODE_MODE_TRACE_AGENT_STATUS)[keyof typeof CODE_MODE_TRACE_AGENT_STATUS];
-
-interface DetachedScript {
-  workflowRef: string;
-  version: number;
-  attempt: number;
-  status: WorkflowStatus;
-}
-
-export interface CodeModeTrace {
-  phases: string[];
-  tools: CodeModeTraceTool[];
-  agents: CodeModeTraceAgent[];
-  detached: DetachedScript | null;
-}
-
-export const SCRIPT_DATA_KIND = { script: "code_mode", workflow: "dynamic_workflow" } as const;
-type ScriptDataKind = (typeof SCRIPT_DATA_KIND)[keyof typeof SCRIPT_DATA_KIND];
-const SCRIPT_DATA_KINDS: ReadonlySet<unknown> = new Set(Object.values(SCRIPT_DATA_KIND));
-
-function isScriptDataKind(value: unknown): value is ScriptDataKind {
-  return SCRIPT_DATA_KINDS.has(value);
-}
-
 export function codeModeTraceFromData(data: unknown): CodeModeTrace | undefined {
-  if (!isRecord(data)) return undefined;
-  const kind = data["kind"];
-  if (!isScriptDataKind(kind)) return undefined;
-  const detachedData = kind === SCRIPT_DATA_KIND.workflow ? data : data["detached"];
+  if (!isRecord(data) || !isScriptDataKind(data["kind"])) return undefined;
+  const detachedData = data["kind"] === SCRIPT_DATA_KIND.workflow ? data : data["detached"];
   const detached = detachedData === undefined ? null : detachedScript(detachedData);
   if (detachedData !== undefined && detached === null) return undefined;
   return {
-    phases: stringArray(data["phases"]),
+    phases: Array.isArray(data["phases"])
+      ? data["phases"].filter((v): v is string => typeof v === "string")
+      : [],
     tools: Array.isArray(data["tools"]) ? data["tools"].flatMap(traceTool) : [],
     agents: Array.isArray(data["agents"]) ? data["agents"].flatMap(traceAgent) : [],
     detached
   };
-}
-
-function progressedCodeModeTrace(
-  current: CodeModeTrace | undefined,
-  reported: CodeModeTrace
-): CodeModeTrace {
-  if (
-    current === undefined ||
-    reported.phases.length + reported.tools.length + reported.agents.length > 0
-  )
-    return reported;
-  const sameAttempt = (current.detached?.attempt ?? 1) === (reported.detached?.attempt ?? 1);
-  return sameAttempt
-    ? {
-        ...reported,
-        phases: current.phases,
-        tools: current.tools,
-        agents: current.agents
-      }
-    : reported;
 }
 
 export function nextCodeModeTrace(
@@ -149,95 +99,15 @@ export function nextCodeModeTrace(
   data: unknown
 ): CodeModeTrace | undefined {
   const reported = codeModeTraceFromData(data);
-  return reported === undefined ? current : progressedCodeModeTrace(current, reported);
-}
-
-function detachedScript(value: unknown): DetachedScript | null {
-  if (!isRecord(value)) return null;
-  const { workflow_ref: workflowRef, version, attempt } = value;
-  const status = parseWorkflowStatus(value["status"]);
-  if (typeof workflowRef !== "string" || workflowRef.length === 0) return null;
-  if (!isPositiveInt(version) || !isPositiveInt(attempt) || status === undefined) return null;
-  return { workflowRef, version, attempt, status };
-}
-
-const AGENT_MODES: Record<NonNullable<ScriptAgent["mode"]>, true> = {
-  research: true,
-  code: true,
-  work: true,
-  unrecorded: true
-};
-
-function isAgentMode(value: unknown): value is NonNullable<ScriptAgent["mode"]> {
-  return typeof value === "string" && Object.hasOwn(AGENT_MODES, value);
-}
-
-function traceAgent(value: unknown): CodeModeTraceAgent[] {
-  if (!isRecord(value)) return [];
-  const { index, label, phase, mode, status } = value;
+  if (!reported) return current;
   if (
-    typeof index !== "number" ||
-    typeof label !== "string" ||
-    typeof phase !== "string" ||
-    !isAgentMode(mode) ||
-    !isRunStatus(status)
-  ) {
-    return [];
-  }
-  const attempts = Array.isArray(value.child_attempts)
-    ? value.child_attempts.flatMap((event): ScriptAgentAttempt[] => {
-        if (
-          !isRecord(event) ||
-          !isRecord(event.child) ||
-          typeof event.child.sessionRef !== "string" ||
-          typeof event.child.runId !== "string" ||
-          typeof event.parentToolCallId !== "string" ||
-          typeof event.status !== "string"
-        )
-          return [];
-        return [
-          {
-            session_ref: event.child.sessionRef,
-            tool_call_id: event.parentToolCallId,
-            run: isRuntimeRunStatus(event.status)
-              ? { kind: AGENT_RUN.run, run_id: event.child.runId, status: event.status }
-              : { kind: AGENT_RUN.none }
-          }
-        ];
-      })
-    : [];
-  const child = attempts.at(-1);
-  return [
-    {
-      index,
-      label,
-      mode,
-      status,
-      attempts,
-      key: typeof value.key === "string" ? value.key : null,
-      reusedToolCallId:
-        typeof value.reused_tool_call_id === "string" ? value.reused_tool_call_id : null,
-      sessionRef: child?.session_ref ?? null,
-      runId: child === undefined ? null : (attemptRun(child)?.run_id ?? null),
-      executionStatus: child === undefined ? null : (attemptRun(child)?.status ?? null)
-    }
-  ];
-}
-
-const RUN_STATUSES: ReadonlySet<unknown> = new Set(Object.values(CODE_MODE_TRACE_AGENT_STATUS));
-
-function isRunStatus(value: unknown): value is CodeModeTraceAgentStatus {
-  return RUN_STATUSES.has(value);
-}
-
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
-function isPositiveInt(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+    current === undefined ||
+    reported.phases.length + reported.tools.length + reported.agents.length > 0
+  )
+    return reported;
+  return (current.detached?.attempt ?? 1) === (reported.detached?.attempt ?? 1)
+    ? { ...reported, phases: current.phases, tools: current.tools, agents: current.agents }
+    : reported;
 }
 
 export function withKeptCallFacts(
@@ -246,8 +116,8 @@ export function withKeptCallFacts(
 ): CodeModeTrace {
   const held = new Map(
     (current?.tools ?? [])
-      .filter((tool) => tool.changeEvidence !== null)
-      .map((tool) => [tool.toolCallId, tool.changeEvidence] as const)
+      .filter((t) => t.changeEvidence !== null)
+      .map((t) => [t.toolCallId, t.changeEvidence] as const)
   );
   if (held.size === 0) return next;
   return {
@@ -261,47 +131,100 @@ export function withKeptCallFacts(
   };
 }
 
-function traceTool(value: unknown): CodeModeTraceTool[] {
-  if (!isRecord(value)) return [];
-  const status = value["status"];
+export const attemptRun = (
+  attempt: ScriptAgentAttempt
+): Extract<ScriptAgentAttempt["run"], { readonly kind: "run" }> | undefined =>
+  attempt.run.kind === AGENT_RUN.run ? attempt.run : undefined;
+
+function detachedScript(value: unknown): CodeModeTrace["detached"] {
+  if (!isRecord(value)) return null;
+  const { workflow_ref: workflowRef, version, attempt } = value;
+  const status = parseWorkflowStatus(value["status"]);
+  return typeof workflowRef === "string" &&
+    workflowRef &&
+    intGe1(version) &&
+    intGe1(attempt) &&
+    status !== undefined
+    ? { workflowRef, version, attempt, status }
+    : null;
+}
+
+function decodeChildAttempt(event: unknown): ScriptAgentAttempt[] {
+  if (!isRecord(event) || !isRecord(event.child)) return [];
+  const { sessionRef, runId } = event.child;
+  const { parentToolCallId, status } = event;
   if (
-    typeof value["tool_call_id"] !== "string" ||
-    typeof value["name"] !== "string" ||
-    !isRunStatus(status)
-  ) {
+    typeof sessionRef !== "string" ||
+    typeof runId !== "string" ||
+    typeof parentToolCallId !== "string" ||
+    typeof status !== "string"
+  )
     return [];
-  }
-  const toolCallId = value["tool_call_id"];
-  const changeEvidence = traceChangeEvidence(value["change_evidence"], toolCallId);
   return [
     {
-      toolCallId,
-      name: value["name"],
-      status,
-      changesState: value["changes_state"] === true,
-      args: isRecord(value["args"]) ? value["args"] : {},
-      preview: typeof value["preview"] === "string" ? value["preview"] : null,
-      changeEvidence: changeEvidence ?? null
+      session_ref: sessionRef,
+      tool_call_id: parentToolCallId,
+      run: RUN_STATUSES.has(status)
+        ? { kind: AGENT_RUN.run, run_id: runId, status: status as RuntimeRunStatus }
+        : { kind: AGENT_RUN.none }
     }
   ];
 }
 
-function traceChangeEvidence(value: unknown, toolCallId: string): ChangeEvidence | undefined {
-  if (value === undefined) return undefined;
-  try {
-    const evidence = chatDecoders.changeEvidence(value);
-    return evidence.tool_call_id === toolCallId ? evidence : undefined;
-  } catch {
-    return undefined;
+function traceAgent(value: unknown): CodeModeTraceAgent[] {
+  if (!isRecord(value)) return [];
+  const { index, label, phase, mode, status } = value;
+  if (
+    typeof index !== "number" ||
+    typeof label !== "string" ||
+    typeof phase !== "string" ||
+    !AGENT_MODES.has(mode) ||
+    !TRACE_STATUSES.has(status)
+  )
+    return [];
+  const attempts = Array.isArray(value.child_attempts)
+    ? value.child_attempts.flatMap(decodeChildAttempt)
+    : [];
+  const child = attempts.at(-1);
+  const run = child ? attemptRun(child) : undefined;
+  return [
+    {
+      index,
+      label,
+      mode: mode as NonNullable<ScriptAgent["mode"]>,
+      status: status as "running" | "completed" | "failed",
+      attempts,
+      key: typeof value.key === "string" ? value.key : null,
+      reusedToolCallId:
+        typeof value.reused_tool_call_id === "string" ? value.reused_tool_call_id : null,
+      sessionRef: child?.session_ref ?? null,
+      runId: run?.run_id ?? null,
+      executionStatus: run?.status ?? null
+    }
+  ];
+}
+
+function traceTool(value: unknown): TranscriptCodeModeTraceTool[] {
+  if (!isRecord(value)) return [];
+  const { status, tool_call_id: toolCallId, name } = value;
+  if (typeof toolCallId !== "string" || typeof name !== "string" || !TRACE_STATUSES.has(status))
+    return [];
+  let changeEvidence = null;
+  if (value["change_evidence"] !== undefined) {
+    try {
+      const parsed = chatDecoders.changeEvidence(value["change_evidence"]);
+      if (parsed.tool_call_id === toolCallId) changeEvidence = parsed;
+    } catch {}
   }
-}
-
-export function attemptRun(
-  attempt: ScriptAgentAttempt
-): Extract<ScriptAgentAttempt["run"], { readonly kind: "run" }> | undefined {
-  return attempt.run.kind === AGENT_RUN.run ? attempt.run : undefined;
-}
-
-function isRuntimeRunStatus(value: unknown): value is RuntimeRunStatus {
-  return typeof value === "string" && Object.values(RUN_STATUS).some((status) => status === value);
+  return [
+    {
+      toolCallId,
+      name,
+      status: status as "running" | "completed" | "failed",
+      changesState: value["changes_state"] === true,
+      args: isRecord(value["args"]) ? value["args"] : {},
+      preview: typeof value["preview"] === "string" ? value["preview"] : null,
+      changeEvidence
+    }
+  ];
 }

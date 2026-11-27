@@ -6,8 +6,7 @@ import type { ActivityItem, BackgroundAgent } from "@/stores/activity-types";
 import type { UiMessage } from "@/stores/message-types";
 import type { State } from "@/stores/types";
 import { activityItemOf } from "@/stores/activity-item";
-import { activityRow, assistantRow, userRow } from "@/stores/ui-message";
-import { turnMeta } from "@/stores/turn-meta";
+import { activityRow, assistantRow, turnMeta, userRow } from "@/stores/ui-message";
 
 const STABILITY = { identical: "identical", shallow: "shallow" } as const;
 type Stability = (typeof STABILITY)[keyof typeof STABILITY];

@@ -25,11 +25,11 @@ export function previewTargetOf(ref: AppDestinationRef): PreviewTarget | undefin
     case APP_DESTINATION_REF_KIND.space:
       return { kind: "space", key: ref.space_id };
     case APP_DESTINATION_REF_KIND.automation:
-      return ref.automation_ref === undefined
+      return ref.automation_ref == null
         ? undefined
         : { kind: "automation", ref: ref.automation_ref };
     case APP_DESTINATION_REF_KIND.memory:
-      return ref.path === undefined ? undefined : { kind: "memory", path: ref.path };
+      return ref.path == null ? undefined : { kind: "memory", path: ref.path };
     case APP_DESTINATION_REF_KIND.home:
     case APP_DESTINATION_REF_KIND.settings:
       return undefined;

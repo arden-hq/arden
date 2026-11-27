@@ -1,5 +1,7 @@
 import type { StoreApi } from "zustand";
+import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import type { ChatReplyContext } from "@arden-hq/protocol/chat";
+import type { LiveTranscriptState } from "@/stores/live-transcript";
 import type { Skill } from "@arden-hq/protocol/skills";
 import type { HistoryPage } from "@/api/chat";
 import type { SpaceDetail, SpacesOverview } from "@/api/spaces";
@@ -38,22 +40,18 @@ import {
 } from "@/stores/pref-types";
 import { type PendingSteer, QUEUED_STATUS, type QueuedMessage } from "@/stores/queue-types";
 import {
-  type ActivityItem,
   type ActivityItemPatch,
-  type ActivityLabel,
   type ApprovalState,
   type BackgroundAgent,
   type PendingConnection
 } from "@/stores/activity-types";
 import {
   type SessionTodo,
-  type TodoMessage,
   type TurnUiState,
   type TurnWorkRequestState,
   type TurnWorkState,
   type UiMessage,
-  type UiMessageImage,
-  type UiMessagePatch
+  type UiMessageImage
 } from "@/stores/message-types";
 import {
   type AgentChatPeekState,
@@ -130,6 +128,10 @@ export interface State {
   messages: Map<string, UiMessage>;
   order: string[];
   localTranscript: LocalTranscript;
+  transcriptProjection: Pick<
+    LiveTranscriptState,
+    "pendingResultPatches" | "pendingToolCalls" | "reasoningMessageIds" | "activeAssistantMessageId"
+  >;
   transcriptDisplay: Map<string, TranscriptDisplayMeta>;
   activityItemIndex: Map<string, string>;
   activityChildrenIndex: Map<string, string[]>;
@@ -161,7 +163,6 @@ export interface State {
   skills: Skill[];
   browserPaneHidden: boolean;
   browserPaneExpanded: boolean;
-  dismissedFinishedWork: readonly string[];
   automationStream: AutomationStreamDomainState;
   compacting: boolean;
   compactingSince: number | null;
@@ -216,7 +217,6 @@ export interface Actions {
   removeLocalMessage: (id: string) => void;
   clearLocalTranscript: () => void;
   patchLocalActivityItem: (itemId: string, patch: ActivityItemPatch) => void;
-  insertMessageBefore: (message: UiMessage, beforeId: string | null) => void;
   hydrateTurnWork: (
     turnId: string,
     items: UiMessage[],
@@ -226,9 +226,11 @@ export interface Actions {
   trimLiveWork: (turnId: string, keep: number) => void;
   setTurnWorkRequest: (turnId: string, request: TurnWorkRequestState) => void;
   setTurnUi: (phaseKey: string, patch: Partial<TurnUiState>) => void;
-  mutateMessage: (id: string, patch: UiMessagePatch) => void;
-  discardMessagesAndActivityItems: (messageIds: string[], activityItemIds: string[]) => void;
-  upsertTodoList: (message: TodoMessage, beforeId?: string | null) => void;
+  applyTranscriptEvents: (
+    events: ReadonlyArray<FramedChatProjectionEvent>,
+    replacesAnswer?: boolean
+  ) => void;
+  endTurn: (endedAt: number, turnId: string | null) => void;
   truncateFrom: (id: string) => void;
   setConnected: (connected: boolean) => void;
   setError: (error: string | null) => void;
@@ -253,10 +255,6 @@ export interface Actions {
   closePanel: (panel: WorkspacePanel) => void;
   clearPanelTarget: (panel: RoutePanel) => void;
   setPanelCurrent: (panel: CurrentPanel, current: string | null) => void;
-  setActiveActivityId: (id: string | null) => void;
-  appendActivityItem: (activityId: string, item: ActivityItem) => void;
-  mergeActivityItem: (itemId: string, patch: ActivityItemPatch) => boolean;
-  finalizeActivity: (activityId: string, label: ActivityLabel, interrupted: boolean) => void;
   addPendingApproval: (approval: ApprovalState, replay: boolean) => void;
   resolvePendingApproval: (address: ApprovalAddress) => void;
   addPendingConnection: (connection: PendingConnection, replay: boolean) => void;
@@ -284,7 +282,6 @@ export interface Actions {
   showBrowserPane: () => void;
   hideBrowserPane: () => void;
   setBrowserPaneExpanded: (expanded: boolean) => void;
-  dismissFinishedWork: (keys: readonly string[]) => void;
   automationStreamConnecting: () => void;
   automationStreamConnected: () => void;
   automationStreamStale: () => void;

@@ -1,27 +1,25 @@
 import type { CommunicationEnvelope } from "@arden-hq/protocol/chat";
-import type {
-  SpaceContinuityStateResponse,
-  RenderedContinuityRecord
-} from "@arden-hq/protocol/spaces/continuity";
 import {
   FOCUS_CHOICE_OFFER,
   QUESTION_PART,
   QUESTION_RESOLUTION,
+  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
+  RUN_QUESTION_CONTINUATION as RUN_QUESTION_CONTINUATION_KIND,
   settledQuestionDrawn,
   type RunQuestion
 } from "@arden-hq/protocol/runs";
-import { SEEN_ACKNOWLEDGEMENT } from "@arden-hq/protocol/spaces/continuity";
-import type { DrawnPlace, DrawnQuestion } from "@/lib/navigation/chatLanding";
-import { formatClock, formatDayClock } from "@arden-hq/std/time";
 import type {
   FocusChoice,
   ResolveFocusChoiceInput
 } from "@arden-hq/protocol/sessions/focus-choices";
-import { canonicalJson } from "@arden-hq/std/json";
 import {
-  RUN_QUESTION_ANSWER as RUN_QUESTION_ANSWER_KIND,
-  RUN_QUESTION_CONTINUATION as RUN_QUESTION_CONTINUATION_KIND
-} from "@arden-hq/protocol/runs";
+  SEEN_ACKNOWLEDGEMENT,
+  type RenderedContinuityRecord,
+  type SpaceContinuityStateResponse
+} from "@arden-hq/protocol/spaces/continuity";
+import { canonicalJson } from "@arden-hq/std/json";
+import { formatClock, formatDayClock } from "@arden-hq/std/time";
+import type { DrawnPlace, DrawnQuestion } from "@/lib/navigation/chatLanding";
 
 type FocusOutcomeForNews = Pick<
   RunQuestion,
@@ -45,35 +43,6 @@ type FocusOutcomeForNews = Pick<
     >;
     readonly continuation: Extract<RunQuestion["continuation"], { kind: "withdrawn" }>;
   }>;
-
-export function expectedFocusOutcome({
-  question,
-  choice,
-  decision,
-  clientId
-}: {
-  readonly question: RunQuestion;
-  readonly choice: FocusChoice;
-  readonly decision: ResolveFocusChoiceInput["decision"];
-  readonly clientId: string;
-}): string {
-  const expected = {
-    ...focusOutcomeForNews(question),
-    status: "resolved",
-    focus_choice: {
-      kind: QUESTION_PART.present,
-      space_id: choice.space_id,
-      revision: choice.revision + 1,
-      status: FOCUS_CHOICE_OFFER.settled
-    },
-    resolution: {
-      kind: QUESTION_RESOLUTION.resolved,
-      client_id: clientId,
-      answer: { kind: RUN_QUESTION_ANSWER_KIND.choice, choice_id: decision }
-    }
-  } satisfies FocusOutcomeForNews;
-  return canonicalJson(expected, { lenient: true });
-}
 
 function focusOutcomeForNews(question: RunQuestion): FocusOutcomeForNews {
   return {
@@ -103,60 +72,67 @@ function focusOutcomeForNews(question: RunQuestion): FocusOutcomeForNews {
   };
 }
 
-function renderedRecord(envelope: CommunicationEnvelope): RenderedContinuityRecord {
-  return { kind: "arrival", arrival_id: envelope.arrival.arrival_id };
+export function expectedFocusOutcome({
+  question,
+  choice,
+  decision,
+  clientId
+}: {
+  readonly question: RunQuestion;
+  readonly choice: FocusChoice;
+  readonly decision: ResolveFocusChoiceInput["decision"];
+  readonly clientId: string;
+}): string {
+  return canonicalJson(
+    {
+      ...focusOutcomeForNews(question),
+      status: "resolved",
+      focus_choice: {
+        kind: QUESTION_PART.present,
+        space_id: choice.space_id,
+        revision: choice.revision + 1,
+        status: FOCUS_CHOICE_OFFER.settled
+      },
+      resolution: {
+        kind: QUESTION_RESOLUTION.resolved,
+        client_id: clientId,
+        answer: { kind: RUN_QUESTION_ANSWER_KIND.choice, choice_id: decision }
+      }
+    } satisfies FocusOutcomeForNews,
+    { lenient: true }
+  );
 }
 
-export function recordKey(record: RenderedContinuityRecord): string {
-  switch (record.kind) {
-    case "arrival":
-      return `arrival:${record.arrival_id}`;
-    case "question":
-      return `question:${record.question_id}:${record.revision}`;
-  }
-}
+export const recordKey = (record: RenderedContinuityRecord): string =>
+  record.kind === "arrival"
+    ? `arrival:${record.arrival_id}`
+    : `question:${record.question_id}:${record.revision}`;
 
-function isUnseen(envelope: CommunicationEnvelope, state: SpaceContinuityStateResponse): boolean {
-  return envelope.arrival.source_sequence > state.seen.seen_through.arrivals_through;
-}
-
-export function questionRecord(question: RunQuestion): RenderedContinuityRecord | null {
-  return question.continuity.kind === QUESTION_PART.none
+export const questionRecord = (question: RunQuestion): RenderedContinuityRecord | null =>
+  question.continuity.kind === QUESTION_PART.none
     ? null
     : {
         kind: "question",
         question_id: question.question_id,
         revision: question.continuity.revision
       };
-}
-
-function isUnseenQuestion(question: RunQuestion, state: SpaceContinuityStateResponse): boolean {
-  return (
-    question.continuity.kind === QUESTION_PART.present &&
-    question.continuity.revision > state.seen.seen_through.question_changes_through
-  );
-}
 
 type RecordedDrawnQuestion = DrawnQuestion & { readonly record: RenderedContinuityRecord };
-
-type SourceLane = "communication" | "question";
-function sourceLane(record: RenderedContinuityRecord): SourceLane {
-  switch (record.kind) {
-    case "arrival":
-      return "communication";
-    case "question":
-      return "question";
-  }
-}
-
 export type LanePlace = DrawnPlace;
-
 export interface LaneRecord {
   readonly place: LanePlace;
   readonly messageId: string;
   readonly key: string;
   readonly record: RenderedContinuityRecord;
 }
+
+const EMPTY_STATE: SpaceContinuityStateResponse = {
+  seen: {
+    state_version: 0,
+    seen_through: { arrivals_through: 0, question_changes_through: 0 },
+    acknowledgement: { kind: SEEN_ACKNOWLEDGEMENT.never }
+  }
+};
 
 export function continuityLane(
   order: readonly string[],
@@ -170,8 +146,8 @@ export function continuityLane(
   readonly unseen: readonly LaneRecord[];
   readonly news: readonly LaneRecord[];
 } {
-  const rows: LaneRecord[] = [];
-  const unseen: LaneRecord[] = [];
+  const [rows, unseen] = [[] as LaneRecord[], [] as LaneRecord[]];
+  const seenState = state ?? EMPTY_STATE;
   const push = (row: LaneRecord, isNew: boolean) => {
     rows.push(row);
     if (state !== null && isNew) unseen.push(row);
@@ -182,35 +158,43 @@ export function continuityLane(
     key: recordKey(record),
     record
   });
+  const unseenQ = (q: RunQuestion) =>
+    q.continuity.kind === QUESTION_PART.present &&
+    q.continuity.revision > seenState.seen.seen_through.question_changes_through;
+
   const records = drawn.flatMap((item): RecordedDrawnQuestion[] => {
     if (!settledQuestionDrawn(item.question)) return [];
     const record = questionRecord(item.question);
     return record === null ? [] : [{ ...item, record }];
   });
   for (const item of records)
-    if (item.place.kind === "head")
-      push(questionRow(item), isUnseenQuestion(item.question, state ?? EMPTY_STATE));
-  const byTurn = new Map<string, number>();
-  const byRequest = new Map<string, number>();
+    if (item.place.kind === "head") push(questionRow(item), unseenQ(item.question));
+
+  const [byTurn, byRequest, after] = [
+    new Map<string, number>(),
+    new Map<string, number>(),
+    new Map<number, RecordedDrawnQuestion[]>()
+  ];
   order.forEach((id, index) => {
     const turnId = turnIds[index];
     if (turnId === null) return;
     byRequest.set(id, index);
     if (turnId) byTurn.set(turnId, index);
   });
-  const after = new Map<number, RecordedDrawnQuestion[]>();
   for (const item of records) {
     if (item.place.kind !== "segment") continue;
     const at =
       byTurn.get(item.place.turnKey) ??
       (item.viaRequest ? byRequest.get(item.place.turnKey) : undefined);
-    if (at === undefined) continue;
-    after.set(at, [...(after.get(at) ?? []), item]);
+    if (at !== undefined) after.set(at, [...(after.get(at) ?? []), item]);
   }
   order.forEach((id, index) => {
     const envelope = envelopes[index];
     if (envelope !== undefined) {
-      const record = renderedRecord(envelope);
+      const record: RenderedContinuityRecord = {
+        kind: "arrival",
+        arrival_id: envelope.arrival.arrival_id
+      };
       push(
         {
           place: { kind: "segment", turnKey: turnIds[index] ?? id },
@@ -218,12 +202,12 @@ export function continuityLane(
           key: recordKey(record),
           record
         },
-        isUnseen(envelope, state ?? EMPTY_STATE)
+        envelope.arrival.source_sequence > seenState.seen.seen_through.arrivals_through
       );
     }
-    for (const item of after.get(index) ?? [])
-      push(questionRow(item), isUnseenQuestion(item.question, state ?? EMPTY_STATE));
+    for (const item of after.get(index) ?? []) push(questionRow(item), unseenQ(item.question));
   });
+
   const ownQuestions = new Set(
     records.flatMap(({ question }) => {
       const expected =
@@ -236,29 +220,17 @@ export function continuityLane(
         : [];
     })
   );
-  const news = unseen.filter(
-    (row) => row.record.kind !== "question" || !ownQuestions.has(row.record.question_id)
-  );
-  return { rows, unseen, news };
+  return {
+    rows,
+    unseen,
+    news: unseen.filter(
+      (row) => row.record.kind !== "question" || !ownQuestions.has(row.record.question_id)
+    )
+  };
 }
 
-export function laneIdentity(row: LaneRecord): string {
-  const record = row.record;
-  switch (record.kind) {
-    case "question":
-      return `question:${record.question_id}`;
-    case "arrival":
-      return row.key;
-  }
-}
-
-const EMPTY_STATE: SpaceContinuityStateResponse = {
-  seen: {
-    state_version: 0,
-    seen_through: { arrivals_through: 0, question_changes_through: 0 },
-    acknowledgement: { kind: SEEN_ACKNOWLEDGEMENT.never }
-  }
-};
+export const laneIdentity = (row: LaneRecord): string =>
+  row.record.kind === "question" ? `question:${row.record.question_id}` : row.key;
 
 export type Landing =
   | { readonly kind: "row"; readonly index: number }
@@ -269,46 +241,33 @@ export function landingSegment(
   segmentIndexByTurn: ReadonlyMap<string, number>,
   lastIndex: number
 ): Landing {
-  switch (place.kind) {
-    case "segment": {
-      const index = segmentIndexByTurn.get(place.turnKey);
-      return index === undefined ? { kind: "none" } : { kind: "row", index };
-    }
-    case "head":
-      return lastIndex < 0 ? { kind: "mounted" } : { kind: "row", index: 0 };
-  }
-}
-
-function sourceOrder(rows: readonly LaneRecord[]): Record<SourceLane, LaneRecord[]> {
-  const lanes: Record<SourceLane, LaneRecord[]> = { communication: [], question: [] };
-  for (const row of rows) lanes[sourceLane(row.record)].push(row);
-  lanes.question.sort(
-    (left, right) =>
-      (left.record as { revision: number }).revision -
-      (right.record as { revision: number }).revision
-  );
-  return lanes;
+  if (place.kind === "head") return lastIndex < 0 ? { kind: "mounted" } : { kind: "row", index: 0 };
+  const index = segmentIndexByTurn.get(place.turnKey);
+  return index === undefined ? { kind: "none" } : { kind: "row", index };
 }
 
 export function seenPrefix(
   unseen: readonly LaneRecord[],
   seen: ReadonlySet<string>
 ): readonly LaneRecord[] {
+  const communications = unseen.filter((r) => r.record.kind === "arrival");
+  const questions = unseen
+    .filter(
+      (r): r is LaneRecord & { record: Extract<RenderedContinuityRecord, { kind: "question" }> } =>
+        r.record.kind === "question"
+    )
+    .sort((a, b) => a.record.revision - b.record.revision);
   const prefix: LaneRecord[] = [];
-  for (const rows of Object.values(sourceOrder(unseen))) {
-    for (const row of rows) {
-      if (seen.has(row.key)) {
-        prefix.push(row);
-        continue;
-      }
-      break;
+  for (const lane of [communications, questions]) {
+    for (const row of lane) {
+      if (!seen.has(row.key)) break;
+      prefix.push(row);
     }
   }
   return prefix;
 }
 
 const SEEN_VISIBLE_FRACTION = 0.5;
-
 export function visibleContinuityKeys(
   root: HTMLElement,
   fraction: number = SEEN_VISIBLE_FRACTION
@@ -317,14 +276,11 @@ export function visibleContinuityKeys(
   const keys = new Set<string>();
   for (const node of root.querySelectorAll<HTMLElement>("[data-continuity-record]")) {
     const drawn = node.dataset.continuityRecord?.split(" ").filter(Boolean) ?? [];
-    if (drawn.length === 0) continue;
     const rect = node.getBoundingClientRect();
-    if (rect.height <= 0) continue;
-    const top = Math.max(rect.top, box.top);
-    const bottom = Math.min(rect.bottom, box.bottom);
-    const shown = Math.max(0, bottom - top);
-    const needed = Math.min(rect.height * fraction, box.height);
-    if (shown > 0 && shown >= needed) for (const key of drawn) keys.add(key);
+    if (drawn.length === 0 || rect.height <= 0) continue;
+    const shown = Math.max(0, Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top));
+    if (shown > 0 && shown >= Math.min(rect.height * fraction, box.height))
+      for (const key of drawn) keys.add(key);
   }
   return keys;
 }

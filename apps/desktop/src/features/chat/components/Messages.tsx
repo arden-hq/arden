@@ -283,6 +283,7 @@ export function Messages(): React.JSX.Element {
   }, [engine, entryDestination, waitsForData]);
 
   const placed = sessionReady && opened && !transcriptSlot.holding;
+  const firstDrawn = firstIndex;
   useChatOpenPaint({
     sessionId: currentSessionId,
     sessionReady,
@@ -291,10 +292,9 @@ export function Messages(): React.JSX.Element {
     following,
     scrollRef
   });
-  const firstDrawn = firstIndex;
-  const handleScroll = useCallback(() => {
+  const tryLoadOlder = useCallback(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el || olderPageFailedRef.current) return;
     if (
       shouldLoadOlderPage({
         hasMoreBefore: historyPaging.hasMoreBefore,
@@ -302,35 +302,6 @@ export function Messages(): React.JSX.Element {
         firstDrawnIndex: firstDrawn,
         scrollTopPx: el.scrollTop,
         nearTail: isNearBottomRef.current
-      })
-    ) {
-      olderPageFailedRef.current = false;
-      void loadOlderHistory();
-    }
-
-    const bottomGap = el.scrollHeight - el.clientHeight - el.scrollTop;
-    if (bottomGap < 120 && historyPaging.hasMoreAfter && !historyPaging.loadingAfter) {
-      void loadNewerHistory();
-    }
-  }, [
-    firstDrawn,
-    historyPaging.hasMoreAfter,
-    historyPaging.hasMoreBefore,
-    historyPaging.loadingAfter,
-    historyPaging.loadingBefore,
-    isNearBottomRef,
-    scrollRef
-  ]);
-  useAsyncWork(() => {
-    const el = scrollRef.current;
-    if (!placed || !el || olderPageFailedRef.current || firstDrawn !== 0) return;
-    if (
-      shouldLoadOlderPage({
-        hasMoreBefore: historyPaging.hasMoreBefore,
-        loadingBefore: historyPaging.loadingBefore,
-        firstDrawnIndex: firstDrawn,
-        scrollTopPx: el.scrollTop,
-        nearTail: isNearBottom
       })
     ) {
       loadOlderHistory().catch(() => {
@@ -341,10 +312,27 @@ export function Messages(): React.JSX.Element {
     firstDrawn,
     historyPaging.hasMoreBefore,
     historyPaging.loadingBefore,
-    isNearBottom,
-    placed,
+    isNearBottomRef,
     scrollRef
   ]);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    olderPageFailedRef.current = false;
+    tryLoadOlder();
+    if (
+      el.scrollHeight - el.clientHeight - el.scrollTop < 120 &&
+      historyPaging.hasMoreAfter &&
+      !historyPaging.loadingAfter
+    ) {
+      void loadNewerHistory();
+    }
+  }, [historyPaging.hasMoreAfter, historyPaging.loadingAfter, scrollRef, tryLoadOlder]);
+
+  useAsyncWork(() => {
+    if (placed && firstDrawn === 0) tryLoadOlder();
+  }, [firstDrawn, isNearBottom, placed, tryLoadOlder]);
   useAcknowledgeContinuity(continuity, scrollRef, placed);
 
   useAfterLayout(() => {

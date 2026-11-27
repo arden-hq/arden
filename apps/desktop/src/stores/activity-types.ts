@@ -1,8 +1,13 @@
 import type { ApprovalNeededEvent, ConnectionAction, ConnectionState } from "@arden-hq/protocol";
 import type {
-  AgentMode,
   ApprovalActionsDescriptor,
-  ApprovalPresentation
+  ApprovalPresentation,
+  RunActivity,
+  TranscriptActivityItem,
+  TranscriptAgentCallItem,
+  TranscriptChildAgentRef,
+  TranscriptScriptCallItem,
+  TranscriptSourceRef
 } from "@arden-hq/protocol/chat";
 import type { RuleSavedIn, RunApprovalWork } from "@arden-hq/protocol/runs";
 import type { AgentExtensionMap, CallExtensionMap } from "@/stores/tool-result-extensions";
@@ -20,7 +25,7 @@ export type BackgroundAgentStatus =
   (typeof BACKGROUND_AGENT_STATUS)[keyof typeof BACKGROUND_AGENT_STATUS];
 
 export interface BackgroundAgent {
-  currentActivity: import("@arden-hq/protocol/chat").RunActivity | null;
+  currentActivity: RunActivity | null;
   taskId: string;
   activeRunId: string | null;
   latestRunId: string | null;
@@ -39,58 +44,13 @@ export interface BackgroundAgent {
   updatedAt: number;
 }
 
-export interface ChildAgentRef {
-  sessionRef: string;
-  mode: AgentMode;
-  childRunId: string;
-  childSessionId: string;
-  status: string;
-}
+export type ChildAgentRef = TranscriptChildAgentRef;
+export type SourceRef = TranscriptSourceRef;
 
-export interface SourceRef {
-  provider: string;
-  kind: string;
-  ref: string;
-  title: string;
-}
-
-export type Nullable<T> = { [K in keyof T]: T[K] | null };
-
-interface ActivityItemBase extends Nullable<CallExtensionMap> {
-  id: string;
-  presentation: ActivityItemPresentation | null;
-  toolCallId: string | null;
-  toolExecution: ActivityItemToolExecution | null;
-  kind: string;
-  displayName: string | null;
-  displayTitle: string | null;
-  icon: string | null;
-  noun: string | null;
-  source: string | null;
-  target: string;
-  args: string | null;
-  result: string | null;
-  preview: string | null;
-  compact: boolean | null;
-  historyAddress: { sessionId: string; turnId: string; toolCallId: string } | null;
-  liveOutput: string | null;
-  liveOutputTruncated: boolean | null;
-  status: ActivityItemStatus;
-  waiting: boolean | null;
-  startedAt: number | null;
-  runId: string | null;
-  parentToolId: string | null;
-  error: boolean | null;
-  retryable: boolean | null;
-  durationMs: number | null;
-  sourceRefs: SourceRef[];
-}
+type Nullable<T> = { [K in keyof T]: T[K] | null };
 
 export const ACTIVITY_ITEM_STATUS = { ongoing: "ongoing", executed: "executed" } as const;
 type ActivityItemStatus = (typeof ACTIVITY_ITEM_STATUS)[keyof typeof ACTIVITY_ITEM_STATUS];
-
-type ActivityItemToolExecution = "runtime" | "provider";
-
 export const ACTIVITY_ITEM_PRESENTATION = {
   work: "work",
   conversation: "conversation",
@@ -98,11 +58,6 @@ export const ACTIVITY_ITEM_PRESENTATION = {
 } as const;
 type ActivityItemPresentation =
   (typeof ACTIVITY_ITEM_PRESENTATION)[keyof typeof ACTIVITY_ITEM_PRESENTATION];
-
-interface ToolCallItem extends ActivityItemBase {
-  semanticKind: null;
-}
-
 export const ACTIVITY_ITEM_TASK_STATUS = {
   running: "running",
   failed: "failed",
@@ -112,23 +67,25 @@ export const ACTIVITY_ITEM_TASK_STATUS = {
 } as const;
 type ActivityItemTaskStatus =
   (typeof ACTIVITY_ITEM_TASK_STATUS)[keyof typeof ACTIVITY_ITEM_TASK_STATUS];
+export const ACTIVITY_LABEL = { calling: "Calling", called: "Called", stopped: "Stopped" } as const;
+export type ActivityLabel = (typeof ACTIVITY_LABEL)[keyof typeof ACTIVITY_LABEL];
 
-export interface AgentCallItem extends ActivityItemBase, Nullable<AgentExtensionMap> {
-  semanticKind: "agent";
-  taskStatus: ActivityItemTaskStatus | null;
-}
-
-export interface ScriptCallItem extends ActivityItemBase {
-  semanticKind: "code";
-}
-
-export type ActivityItem = ToolCallItem | AgentCallItem | ScriptCallItem;
-
+export type AgentCallItem = TranscriptAgentCallItem;
+export type ScriptCallItem = TranscriptScriptCallItem;
+export type ActivityItem = TranscriptActivityItem;
 export type SemanticKind = NonNullable<ActivityItem["semanticKind"]>;
 
-type ActivityItemFields = ActivityItemBase &
-  Partial<Omit<AgentCallItem, keyof ActivityItemBase | "semanticKind">> & {
+type ActivityItemFields = {
+  -readonly [K in keyof Omit<Extract<ActivityItem, { semanticKind: null }>, "semanticKind">]: Omit<
+    Extract<ActivityItem, { semanticKind: null }>,
+    "semanticKind"
+  >[K];
+} & Partial<Nullable<CallExtensionMap>> &
+  Partial<Nullable<AgentExtensionMap>> & {
     semanticKind: SemanticKind | null;
+    status: ActivityItemStatus;
+    presentation: ActivityItemPresentation | null;
+    taskStatus: ActivityItemTaskStatus | null;
   };
 
 type ActivityItemIdentity = "id" | "kind" | "target" | "semanticKind";
@@ -137,15 +94,6 @@ export type ActivityItemDraft = Pick<ActivityItemFields, ActivityItemIdentity> &
   Partial<Omit<ActivityItemFields, ActivityItemIdentity>>;
 
 export type ActivityItemPatch = Partial<ActivityItemFields>;
-
-export const ACTIVITY_LABEL = { calling: "Calling", called: "Called", stopped: "Stopped" } as const;
-export type ActivityLabel = (typeof ACTIVITY_LABEL)[keyof typeof ACTIVITY_LABEL];
-
-export interface ActivityState {
-  items: ActivityItem[];
-  label: ActivityLabel;
-  done: boolean;
-}
 
 type ApprovalSource = NonNullable<ApprovalNeededEvent["decision_route"]>["source_kind"];
 

@@ -17,16 +17,20 @@ type Kinds = typeof APP_DESTINATION_REF_KIND;
 export type AppDestinationRef =
   | { readonly kind: Kinds["home"] }
   | { readonly kind: Kinds["space"]; readonly space_id: string }
-  | { readonly kind: Kinds["automation"]; readonly automation_ref: string | undefined }
+  | { readonly kind: Kinds["automation"]; readonly automation_ref: string | null | undefined }
   | { readonly kind: Kinds["task"]; readonly item_id: string }
   | {
       readonly kind: Kinds["taskFile"];
       readonly item_id: string;
       readonly attachment_id: number;
     }
-  | { readonly kind: Kinds["session"]; readonly session_ref: string; readonly turn_id?: string }
-  | { readonly kind: Kinds["memory"]; readonly path: string | undefined }
-  | { readonly kind: Kinds["settings"]; readonly tab: AppSettingsTabId | undefined };
+  | {
+      readonly kind: Kinds["session"];
+      readonly session_ref: string;
+      readonly turn_id?: string | null;
+    }
+  | { readonly kind: Kinds["memory"]; readonly path: string | null | undefined }
+  | { readonly kind: Kinds["settings"]; readonly tab: AppSettingsTabId | null | undefined };
 
 const SCHEME = "arden:";
 
@@ -57,19 +61,19 @@ export function appDestinationHref(destination: AppDestinationRef): string {
     case APP_DESTINATION_REF_KIND.space:
       return `${SCHEME}space/${encodePart(destination.space_id)}`;
     case APP_DESTINATION_REF_KIND.automation:
-      return optionalPart("automation", destination.automation_ref);
+      return optionalPart("automation", destination.automation_ref ?? undefined);
     case APP_DESTINATION_REF_KIND.task:
       return `${SCHEME}task/${encodePart(destination.item_id)}`;
     case APP_DESTINATION_REF_KIND.taskFile:
       return `${SCHEME}task/${encodePart(destination.item_id)}/file/${destination.attachment_id}`;
     case APP_DESTINATION_REF_KIND.session:
-      return destination.turn_id === undefined
+      return destination.turn_id == null
         ? `${SCHEME}session/${encodePart(destination.session_ref)}`
         : `${SCHEME}session/${encodePart(destination.session_ref)}/${encodePart(destination.turn_id)}`;
     case APP_DESTINATION_REF_KIND.memory:
-      return optionalPart("memory", destination.path);
+      return optionalPart("memory", destination.path ?? undefined);
     case APP_DESTINATION_REF_KIND.settings:
-      return optionalPart("settings", destination.tab);
+      return optionalPart("settings", destination.tab ?? undefined);
   }
 }
 
