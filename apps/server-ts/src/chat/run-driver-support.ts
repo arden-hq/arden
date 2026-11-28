@@ -538,7 +538,7 @@ const CONTEXT_OVERFLOW_MESSAGE =
 
 export const persistedRunFailure = (cause: Cause.Cause<unknown>): PersistedRunFailure => {
   const squashed = Cause.squash(cause)
-  const detail = errorChain(squashed)
+  const detail = [...errorChain(squashed)]
     .reverse()
     .find((error) => error.message.trim().length > 0)
   const message = failureText(detail?.message ?? "", "The assistant run failed")
