@@ -110,6 +110,8 @@ const save = Effect.fn("HandlerItem.save")(function* (
   return item
 })
 
+const sameInput = Schema.toEquivalence(HandlerItemInputSchema)
+
 const streakItem = (data: HandlerItemData): string =>
   data.kind === HANDLER_ITEM_KIND.memory
     ? JSON.stringify([data.batch.identity.sessionId, data.batch.identity.start])
@@ -207,19 +209,20 @@ export const makeHandlerItems = ({
             const current = yield* load(sql, lease)
             if (current.handler !== rules.itemOwner(valid.data.kind))
               return yield* failure("The handler does not own this item kind")
-            if (current.context.handler_item?.phase === HANDLER_ITEM_PHASE.pending)
-              return current.context.handler_item
+            const held = current.context.handler_item
+            if (
+              held?.phase === HANDLER_ITEM_PHASE.pending &&
+              (held.runId !== null || sameInput(held.input, valid))
+            )
+              return held
             return yield* save(sql, current, {
               id: yield* nextId,
               attempt: 1,
               phase: "pending",
               runId: null,
-              reviewed: current.context.handler_item?.reviewed ?? 0,
-              skipped: current.context.handler_item?.skipped ?? 0,
-              previousRunId:
-                current.context.handler_item?.runId ??
-                current.context.handler_item?.previousRunId ??
-                null,
+              reviewed: held?.reviewed ?? 0,
+              skipped: held?.skipped ?? 0,
+              previousRunId: held?.runId ?? held?.previousRunId ?? null,
               input: valid
             })
           })

@@ -528,7 +528,7 @@ export const runItemLoop = <K extends HandlerItemKind>(
         return jobResult.blocked(item.blocked, loop.summary(item), run())
       if (item?.phase === HANDLER_ITEM_PHASE.settled && item.failure !== null)
         return yield* failed(item, item.failure)
-      if (item?.phase !== HANDLER_ITEM_PHASE.pending) {
+      if (item?.phase !== HANDLER_ITEM_PHASE.pending || item.runId === null) {
         const next = yield* loop.next()
         if (next === "idle") {
           return lastRunId === null

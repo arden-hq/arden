@@ -25,6 +25,7 @@ import { makeMemoryCaptureBatches } from "../src/memory/capture-batches.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import { AutomationHandlerItems } from "../src/persistence/automations/handler-items.js"
 import { AutomationId } from "../src/persistence/automations/model.js"
+import { AUTOMATION_JOB_OUTCOME } from "../src/persistence/automations/store.js"
 import {
   AUTOMATION_BLOCKED_KIND,
   AutomationQueue,
@@ -362,6 +363,58 @@ it("resuming a reclaimed lease after settling a blocked item returns blocked ide
       expect((yield* harness.batches.nextCaptureBatch(false))?.identity).toEqual(
         initialBatch?.identity
       )
+    })
+  )
+})
+
+it("a reclaimed job whose never-run item was already done elsewhere ends with nothing to do, without a model run", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const harness = yield* makeMemoryCaptureHarness([])
+      const batch = yield* harness.batches.nextCaptureBatch(false)
+      if (batch === null) throw new Error("Expected a Memory Capture batch")
+
+      yield* harness.queue.requestRun(MEMORY_CAPTURE_AUTOMATION_ID)
+      const firstAt = harness.nextClockMs()
+      const [deferred] = yield* Effect.promise(() =>
+        harness.queue.jobs.claim({
+          workerId: "worker-1",
+          now: firstAt,
+          limit: 1,
+          leaseDurationMs: 60_000
+        })
+      )
+      if (deferred === undefined) throw new Error("Expected a claimed Memory Capture job")
+      const job = renderAutomationJob(deferred)
+      const sessionId = job.payload.sessionId
+      if (sessionId === null) throw new Error("Expected the Memory Capture chat")
+      yield* harness.handlerItems.prepareHandlerItem(job, {
+        sessionId,
+        name: job.payload.name,
+        instructions: job.payload.prompt,
+        data: { kind: "memory", batch }
+      })
+      yield* Effect.promise(() =>
+        harness.queue.jobs.release({ ...deferred, releasedAt: firstAt + 500 })
+      )
+
+      yield* harness.batches.completeCaptureBatch(batch)
+
+      const secondAt = harness.nextClockMs()
+      const [resumed] = yield* Effect.promise(() =>
+        harness.queue.jobs.claim({
+          workerId: "worker-2",
+          now: secondAt,
+          limit: 1,
+          leaseDurationMs: 60_000
+        })
+      )
+      if (resumed === undefined) throw new Error("Expected the reclaimed Memory Capture job")
+      const result = yield* harness.runner(renderAutomationJob(resumed))
+
+      expect(harness.startedRuns()).toBe(0)
+      expect(result.outcome).toBe(AUTOMATION_JOB_OUTCOME.no_input)
+      expect(yield* harness.taskState()).toEqual({ enabled: 1, failed_runs: 0, failed_item: null })
     })
   )
 })
