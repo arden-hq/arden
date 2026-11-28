@@ -27,7 +27,7 @@ export async function installMarketplaceSkill(id: string): Promise<void> {
 }
 
 export async function fetchSkillContent(name: string): Promise<SkillContent> {
-  return apiJson(skillRoutes.content(name));
+  return apiJson<SkillContent>(skillRoutes.content(name));
 }
 
 export async function setSkillEnabled(name: string, enabled: boolean): Promise<void> {

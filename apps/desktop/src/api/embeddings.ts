@@ -8,14 +8,15 @@ import {
 import { apiJson } from "@/api/core";
 
 export const getEmbeddingStatusApi = (): Promise<EmbeddingIndexStatus> =>
-  apiJson(embeddingRoutes.status);
+  apiJson<EmbeddingIndexStatus>(embeddingRoutes.status);
 
 export const setEmbeddingModelApi = (choice: EmbeddingModelChoice): Promise<EmbeddingIndexStatus> =>
-  apiJson(embeddingRoutes.model, {
+  apiJson<EmbeddingIndexStatus>(embeddingRoutes.model, {
     method: "PUT",
     body: embeddingRequests.model(choice)
   });
 
 export const controlEmbeddingIndexApi = (
   action: "pause" | "resume" | "cancel"
-): Promise<EmbeddingIndexStatus> => apiJson(embeddingRoutes[action], { method: "POST" });
+): Promise<EmbeddingIndexStatus> =>
+  apiJson<EmbeddingIndexStatus>(embeddingRoutes[action], { method: "POST" });

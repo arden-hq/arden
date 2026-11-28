@@ -7,14 +7,14 @@ import {
 import { apiJson } from "@/api/core";
 
 export function listBrowserProcedures(signal: AbortSignal): Promise<BrowserProcedureList> {
-  return apiJson(browserProcedureRoutes.list, { signal });
+  return apiJson<BrowserProcedureList>(browserProcedureRoutes.list, { signal });
 }
 
 export function fetchBrowserProcedure(
   id: string,
   signal: AbortSignal
 ): Promise<BrowserProcedureDetail> {
-  return apiJson(browserProcedureRoutes.detail(id), { signal });
+  return apiJson<BrowserProcedureDetail>(browserProcedureRoutes.detail(id), { signal });
 }
 
 export async function setBrowserProcedureEnabled(input: {

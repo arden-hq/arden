@@ -10,7 +10,7 @@ import {
 import { apiJson } from "@/api/core";
 
 export const getIntelligenceSettingsApi = (): Promise<IntelligenceSettingsWire> =>
-  apiJson(intelligenceSettingsRoutes.settings);
+  apiJson<IntelligenceSettingsWire>(intelligenceSettingsRoutes.settings);
 
 function intelligenceSettingsPatch(
   edited: Partial<IntelligenceSettingsWire>
@@ -57,7 +57,7 @@ function intelligenceSettingsPatch(
 export const updateIntelligenceSettingsApi = (
   edited: Partial<IntelligenceSettingsWire>
 ): Promise<IntelligenceSettingsWire> =>
-  apiJson(intelligenceSettingsRoutes.settings, {
+  apiJson<IntelligenceSettingsWire>(intelligenceSettingsRoutes.settings, {
     method: "PATCH",
     body: intelligenceSettingsRequests.update(intelligenceSettingsPatch(edited))
   });

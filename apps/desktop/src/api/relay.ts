@@ -17,22 +17,23 @@ export {
   type RelayStatus
 } from "@arden-hq/protocol/relay";
 
-export const getRelayStatusApi = (): Promise<RelayStatus> => apiJson(relayRoutes.status);
+export const getRelayStatusApi = (): Promise<RelayStatus> =>
+  apiJson<RelayStatus>(relayRoutes.status);
 
 export const createRelayPairOfferApi = (): Promise<RelayPairOffer> =>
-  apiJson(relayRoutes.pair, { method: "POST", timeout: 15_000 });
+  apiJson<RelayPairOffer>(relayRoutes.pair, { method: "POST", timeout: 15_000 });
 
 export const decideRelayPairApi = (dev: string, allow: boolean): Promise<RelayStatus> =>
-  apiJson(relayRoutes.decision, {
+  apiJson<RelayStatus>(relayRoutes.decision, {
     method: "POST",
     body: relayRequests.decision({ dev, allow })
   });
 
 export const removeRelayDeviceApi = (dev: string): Promise<RelayStatus> =>
-  apiJson(relayRoutes.device(dev), { method: "DELETE" });
+  apiJson<RelayStatus>(relayRoutes.device(dev), { method: "DELETE" });
 
 export const updateRelaySettingsApi = (patch: RelaySettingsPatch): Promise<RelayStatus> =>
-  apiJson(relayRoutes.settings, {
+  apiJson<RelayStatus>(relayRoutes.settings, {
     method: "PATCH",
     body: relayRequests.settings(patch)
   });

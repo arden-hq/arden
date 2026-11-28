@@ -9,7 +9,7 @@ const basePath = (sessionId: string, ref: string): string =>
 export const visualizationManifestApi = (
   sessionId: string,
   ref: string
-): Promise<VisualizationManifest> => apiJson(basePath(sessionId, ref));
+): Promise<VisualizationManifest> => apiJson<VisualizationManifest>(basePath(sessionId, ref));
 
 export const visualizationContentApi = (sessionId: string, ref: string): Promise<Blob> =>
   fetchBinary(`${basePath(sessionId, ref)}/content`);

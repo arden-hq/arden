@@ -5,7 +5,7 @@ export function fetchBrowserScope(
   input: BrowserScopeInput,
   signal: AbortSignal
 ): Promise<BrowserScopeSnapshot> {
-  return apiJson("/browser/scope", {
+  return apiJson<BrowserScopeSnapshot>("/browser/scope", {
     method: "POST",
     body: JSON.stringify(input),
     signal

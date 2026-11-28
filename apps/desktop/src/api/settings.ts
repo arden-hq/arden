@@ -1,5 +1,6 @@
 import { toConfigSettings, type ConfigSettings } from "@arden-hq/protocol/config";
 import {
+  modelDecoders,
   modelRequests,
   modelRoutes,
   type ModelCatalog,
@@ -15,7 +16,7 @@ export function getServerConfig(): Promise<ConfigSettings> {
 }
 
 export function getServerModels(): Promise<ModelCatalog> {
-  return apiJson(modelRoutes.catalog);
+  return apiDecoded(modelRoutes.catalog, modelDecoders.catalog);
 }
 
 export function resetModelSettings(scope: ModelResetScope): Promise<ConfigSettings> {

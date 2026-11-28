@@ -8,13 +8,14 @@ import {
 
 import { apiJson } from "@/api/core";
 
-export const getPlanLimitsApi = (): Promise<PlanLimitsReport> => apiJson(runRoutes.planLimits);
+export const getPlanLimitsApi = (): Promise<PlanLimitsReport> =>
+  apiJson<PlanLimitsReport>(runRoutes.planLimits);
 
 export const getLimitSettingsApi = (): Promise<LimitSettingsWire> =>
-  apiJson(limitSettingsRoutes.settings);
+  apiJson<LimitSettingsWire>(limitSettingsRoutes.settings);
 
 export const updateLimitSettingsApi = (patch: LimitSettingsPatch): Promise<LimitSettingsWire> =>
-  apiJson(limitSettingsRoutes.settings, {
+  apiJson<LimitSettingsWire>(limitSettingsRoutes.settings, {
     method: "PATCH",
     body: limitSettingsRequests.update(patch)
   });

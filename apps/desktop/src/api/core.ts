@@ -1,5 +1,10 @@
 import { daemonClient } from "@/api/daemon";
 import { healthDecoders, healthRoutes } from "@arden-hq/protocol/health";
+import type { mcpDecoders } from "@arden-hq/protocol/mcp";
+import type { modelEndpointDecoders } from "@arden-hq/protocol/model-endpoints";
+import type { modelDecoders } from "@arden-hq/protocol/models";
+import type { toolDecoders } from "@arden-hq/protocol/tools";
+import type { wikiDecoders } from "@arden-hq/protocol/wiki";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { isRecord } from "@arden-hq/std/json";
 
@@ -71,11 +76,30 @@ export async function apiDecoded<T>(
   return decode(response.data);
 }
 
+type DecoderOutput<Decoders> = {
+  [K in keyof Decoders]: Decoders[K] extends ApiDecoder<infer A> ? A : never;
+}[keyof Decoders];
+
+type ProtocolDecoded =
+  | DecoderOutput<typeof healthDecoders>
+  | DecoderOutput<typeof mcpDecoders>
+  | DecoderOutput<typeof modelDecoders>
+  | DecoderOutput<typeof modelEndpointDecoders>
+  | DecoderOutput<typeof toolDecoders>
+  | DecoderOutput<typeof wikiDecoders>;
+
+type WireInit<T> = [T] extends [ProtocolDecoded]
+  ? [init: ApiRequestInit & { readonly useTheProtocolDecoderWithApiDecoded: never }]
+  : [init?: ApiRequestInit];
+
 function trustedDaemonJson<T>(value: unknown): T {
   return value as T;
 }
 
-export function apiJson<T>(path: string, init: ApiRequestInit = {}): Promise<T> {
+export function apiJson<T = unknown>(
+  path: string,
+  ...[init = {}]: WireInit<T>
+): Promise<NoInfer<T>> {
   return apiDecoded(path, trustedDaemonJson<T>, init);
 }
 

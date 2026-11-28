@@ -4,10 +4,10 @@ import { apiJson } from "@/api/core";
 const DETECTION_TIMEOUT_MS = 30_000;
 
 export const getCliTools = (): Promise<CliToolsReport> =>
-  apiJson(cliToolRoutes.list, { timeout: DETECTION_TIMEOUT_MS });
+  apiJson<CliToolsReport>(cliToolRoutes.list, { timeout: DETECTION_TIMEOUT_MS });
 
 export const refreshCliTools = (): Promise<CliToolsReport> =>
-  apiJson(cliToolRoutes.refresh, {
+  apiJson<CliToolsReport>(cliToolRoutes.refresh, {
     method: "POST",
     timeout: DETECTION_TIMEOUT_MS
   });
