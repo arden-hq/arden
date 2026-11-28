@@ -139,7 +139,7 @@ const resolveEvidence = Effect.fn("TaskContract.resolveEvidence")(
         }>`
           SELECT attachment_id, name, created_at FROM space_task_attachments
           WHERE item_id = ${itemId} AND size > 0
-            AND (attachment_id = ${evidence.attachment_id ?? null} OR name = ${evidence.name ?? null})
+            AND name = ${evidence.name}
           ORDER BY attachment_id DESC LIMIT 1`
         if (saved === undefined)
           return yield* refuse(

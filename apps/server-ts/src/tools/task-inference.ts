@@ -55,8 +55,9 @@ interface Services {
 const evidence = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("chat").annotate({ description: "Evidence from a physical Chat turn." }),
-    session_ref: nonEmptyField("Exact session_ref of the source Chat."),
-    turn_id: nonEmptyField("Turn id of the Chat turn, as space_inference_review lists it.")
+    session_ref: nonEmptyField(
+      "Exact session_ref of the source Chat, as space_inference_review lists it; its reviewed turn is the evidence."
+    )
   }),
   Schema.Struct({
     kind: Schema.Literal("memory").annotate({
@@ -155,18 +156,20 @@ const observedSource = (
   run: ServerRunContext,
   source: ObservedCitation,
   snapshot: Snapshot | undefined,
-  chatIds: ReadonlyMap<string, string>
+  chatTurns: ReadonlyMap<string, { readonly sessionId: string; readonly turnId: string }>
 ): TaskSourceRecord => {
   switch (source.kind) {
     case TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat: {
-      const sessionId = chatIds.get(source.session_ref)
-      if (sessionId === undefined)
-        throw refusal(`No chat has session_ref ${JSON.stringify(source.session_ref)}`)
+      const turn = chatTurns.get(source.session_ref)
+      if (turn === undefined)
+        throw refusal(
+          `No reviewed chat turn for session_ref ${JSON.stringify(source.session_ref)}; cite a chat space_inference_review lists`
+        )
       return {
         kind: source.kind,
-        session_id: sessionId,
-        turn_id: source.turn_id,
-        revision: source.turn_id
+        session_id: turn.sessionId,
+        turn_id: turn.turnId,
+        revision: turn.turnId
       }
     }
     case TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item:
@@ -223,18 +226,16 @@ const shownReview = async (
       paths.set(record.page.pageId, record.resource.path)
   const shown = (source: TaskSourceRecord) => {
     if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat)
-      return {
-        kind: source.kind,
-        session_ref: refs.get(source.session_id) ?? null,
-        turn_id: source.turn_id
-      }
+      return { kind: source.kind, session_ref: refs.get(source.session_id) ?? null }
     if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory)
       return { kind: source.kind, path: paths.get(source.page_ref) ?? null }
     return source
   }
   return {
     ...review,
-    chats: review.chats.map(({ session_id: _id, run_id: _run, ...chat }) => chat),
+    chats: review.chats.map(
+      ({ session_id: _id, run_id: _run, turn_id: _turn, owner_turn_id: _owner, ...chat }) => chat
+    ),
     proposals: review.proposals.map((proposal) => ({
       ...proposal,
       sources: proposal.sources.map(shown)
@@ -327,16 +328,26 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
       )
         ? await loadSnapshot(services.wiki, ctx.signal)
         : undefined
-      const chatIds = new Map<string, string>()
-      for (const source of input.sources)
-        if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat) {
-          const sessionId = await runTool(
-            services.sessions.sessionIdForRef(source.session_ref),
-            ctx.signal,
-            failure
-          )
-          if (sessionId !== null) chatIds.set(source.session_ref, sessionId)
-        }
+      const citesChat = input.sources.some(
+        (source) => source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat
+      )
+      const current =
+        citesChat || input.decision.kind === INFERENCE_DECISION.reuse
+          ? await runTool(
+              services.work.inferenceReview(await reviewedSpace(services, spaceId, ctx.signal)),
+              ctx.signal,
+              failure
+            )
+          : undefined
+      if (current !== undefined && current.snapshot !== reviewed)
+        throw failure({
+          reason: "conflict",
+          message: "Space work changed since review; inspect the new Tasks before deciding again"
+        })
+      const chatTurns = new Map<string, { readonly sessionId: string; readonly turnId: string }>()
+      for (const chat of current?.chats ?? [])
+        if (chat.turn_id !== null)
+          chatTurns.set(chat.session_ref, { sessionId: chat.session_id, turnId: chat.turn_id })
       const cited = await Promise.all(
         input.sources.map(async (source): Promise<ObservedCitation> => {
           if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item)
@@ -357,15 +368,11 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
           return { kind: source.kind, item_id: task.item_id }
         })
       )
-      const sources = cited.map((source) => observedSource(ctx.run, source, snapshot, chatIds))
+      const sources = cited.map((source) => observedSource(ctx.run, source, snapshot, chatTurns))
       if (input.decision.kind === INFERENCE_DECISION.reuse) {
         const { decision } = input
-        const review = await runTool(
-          services.work.inferenceReview(await reviewedSpace(services, spaceId, ctx.signal)),
-          ctx.signal,
-          failure
-        )
-        if (review.snapshot !== reviewed)
+        const review = current
+        if (review === undefined)
           throw failure({
             reason: "conflict",
             message: "Space work changed since review; inspect the new Tasks before deciding again"

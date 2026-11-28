@@ -141,7 +141,19 @@ describe("task_propose after a review", () => {
           updated_at: "2026-11-04T09:00:00Z"
         }
       ],
-      chats: [],
+      chats: [
+        {
+          session_id: "session-2",
+          session_ref: "chat~two",
+          title: "Two",
+          run_id: null,
+          turn_id: "turn-1",
+          status: null,
+          owner_turn_id: null,
+          pending: 0,
+          settled: true
+        }
+      ],
       proposals: [],
       rejections: []
     })
@@ -197,7 +209,7 @@ describe("task_propose after a review", () => {
       reason: "Ana asked for a reply and no Task owns it."
     }
   })
-  const chatTurn = { kind: "chat", session_ref: "chat~two", turn_id: "turn-1" }
+  const chatTurn = { kind: "chat", session_ref: "chat~two" }
 
   it("is admitted against the review this run read, with no snapshot argument", async () => {
     const { state, proposed, tools } = fixture()
@@ -221,7 +233,7 @@ describe("task_propose after a review", () => {
     const reviewed = await named(tools, "space_inference_review").execute({}, ctx)
     expect(reviewed.content).toContain("Ship it")
     await named(tools, "task_propose").execute(create([chatTurn]), ctx)
-    expect(reviewedSpaces).toEqual(["main-space"])
+    expect(reviewedSpaces).toEqual(["main-space", "main-space"])
     expect(proposed.map((input) => [input.spaceId, input.inferenceSnapshot])).toEqual([
       [undefined, state.snapshot]
     ])

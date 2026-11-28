@@ -28,7 +28,11 @@ import {
 } from "../persistence/work/store.js"
 import { TaskDirectionChanged, taskDirectionReview } from "../persistence/work/task-direction.js"
 import { KeyedTaskDraftSchema } from "../persistence/work/task-input.js"
-import { TaskPatchSchema, type TaskPatch } from "../persistence/work/task-patch.js"
+import {
+  ModelCompletionEvidenceSchema,
+  TaskPatchSchema,
+  type TaskPatch
+} from "../persistence/work/task-patch.js"
 import type { TaskRecord } from "../persistence/work/task-record.js"
 import { askUserQuestion, questionData } from "./ask-user-input.js"
 import { appliedReceipt } from "./call-receipt.js"
@@ -742,7 +746,7 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
         "Required with done. One sentence, at most 140 characters: what came out of it first, then the one thing still open that needs the user, if any. Name the thing, not the contents of the packet. Link the report instead of describing it; the Task's peek has the rest. Requires completion_evidence. Save complete reports with task_save_result first. A draft does not fulfill an explicit requirement to publish elsewhere."
       ),
       completion_evidence: ann(
-        patchFields.completion_evidence,
+        Schema.optionalKey(ModelCompletionEvidenceSchema),
         "Required with done: saved Task file names or confirmed current-run write tool_call_ids, each with the requirement it fulfills. Failed/uncertain writes and reads are rejected."
       ),
       completion_note: enc(

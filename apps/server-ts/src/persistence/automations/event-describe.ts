@@ -3,6 +3,7 @@ import { readChangeArgs } from "../../lib/memory-link.js"
 import { iso } from "../../runtime/clock.js"
 import { type BatchedEvent } from "./event-batch.js"
 import { readField, readFlag, readNumber, readText, readTexts } from "./event-context.js"
+import { connectionItemRef } from "../connections/item-ref.js"
 import {
   CHANGE_AUTHORS,
   LISTED_VALUES,
@@ -257,7 +258,14 @@ export const describe = (event: BatchedEvent): EventLines => {
             ...list(text("item.snippet"))
           ],
           followUps:
-            item === undefined ? [] : [call("connection_item_read", `item_id=${jsonText(item)}`)]
+            item === undefined
+              ? []
+              : [
+                  call(
+                    "connection_item_read",
+                    `item=${jsonText(connectionItemRef(text("item.title") ?? "", item))}`
+                  )
+                ]
         }
       )
     }

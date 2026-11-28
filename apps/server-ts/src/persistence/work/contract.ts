@@ -98,19 +98,10 @@ export const EvidenceInputSchema = Schema.Union([
     kind: Schema.Literal(EVIDENCE_KIND.attachment).annotate({
       description: "A result saved in this Task (task_save_result)."
     }),
-    name: Schema.optionalKey(
-      Schema.NonEmptyString.check(Schema.isMaxLength(255)).annotate({
-        description: "Name of the saved file."
-      })
-    ),
-    attachment_id: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)))
-  }).check(
-    Schema.makeFilter((evidence) =>
-      (evidence.name === undefined) === (evidence.attachment_id === undefined)
-        ? "a saved file is cited by its name"
-        : undefined
-    )
-  ),
+    name: Schema.NonEmptyString.check(Schema.isMaxLength(255)).annotate({
+      description: "Name of the saved file."
+    })
+  }),
   Schema.Struct({
     kind: Schema.Literal(EVIDENCE_KIND.url).annotate({
       description: "A link one of this Task's runs fetched with web_fetch."

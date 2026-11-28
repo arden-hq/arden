@@ -9,16 +9,13 @@ describe("saved file evidence", () => {
   const criterion = Schema.decodeUnknownSync(EvidenceInputSchema)
   const patch = Schema.decodeUnknownSync(TaskPatchSchema)
 
-  it("cites a saved file by name, never both name and number", () => {
+  it("cites a saved file by name only", () => {
     expect(criterion({ kind: "attachment", name: "report.md" })).toEqual({
       kind: "attachment",
       name: "report.md"
     })
-    expect(criterion({ kind: "attachment", attachment_id: 4 })).toMatchObject({
-      attachment_id: 4
-    })
+    expect(() => criterion({ kind: "attachment", attachment_id: 4 })).toThrow()
     expect(() => criterion({ kind: "attachment" })).toThrow()
-    expect(() => criterion({ kind: "attachment", name: "report.md", attachment_id: 4 })).toThrow()
   })
 
   it("completion evidence takes the same name", () => {

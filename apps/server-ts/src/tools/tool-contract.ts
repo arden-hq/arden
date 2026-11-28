@@ -189,12 +189,40 @@ export const rawIdInputPaths = (
   parameters: Readonly<Record<string, unknown>>
 ): ReadonlyArray<string> =>
   inputPaths(tool, parameters, takesIdValue, (name) => RAW_ID_NAME.test(name)).filter(
-    (path) => !EXTERNAL_ID_INPUTS.has(path)
+    (path) => ALLOWED_ID_INPUTS[path] === undefined
   )
 
 const RAW_ID_NAME = /^(id|uuid)$|_(id|uuid)$/
 
-const EXTERNAL_ID_INPUTS: ReadonlySet<string> = new Set([])
+const NOT_ARDEN_ID = {
+  google: "google",
+  macos: "macos",
+  provider: "provider",
+  terminal: "terminal",
+  ordinal: "ordinal"
+} as const
+
+const ALLOWED_ID_INPUTS: Readonly<
+  Record<string, (typeof NOT_ARDEN_ID)[keyof typeof NOT_ARDEN_ID]>
+> = {
+  "calendar_create_event.calendar_id": NOT_ARDEN_ID.google,
+  "calendar_delete_event.calendar_id": NOT_ARDEN_ID.google,
+  "calendar_edit_event.calendar_id": NOT_ARDEN_ID.google,
+  "calendar_read_event.calendar_id": NOT_ARDEN_ID.google,
+  "calendar_read_event.event_id": NOT_ARDEN_ID.google,
+  "calendar_respond.calendar_id": NOT_ARDEN_ID.google,
+  "calendar_search.calendar_id": NOT_ARDEN_ID.google,
+  "drive_read_doc.tab_id": NOT_ARDEN_ID.google,
+  "computer_act.target.window_id": NOT_ARDEN_ID.macos,
+  "computer_read.target.window_id": NOT_ARDEN_ID.macos,
+  "computer_launch.bundle_id": NOT_ARDEN_ID.macos,
+  "task_criterion_met.evidence.tool_call_id": NOT_ARDEN_ID.provider,
+  "task_finish.completion_evidence.tool_call_id": NOT_ARDEN_ID.provider,
+  "write_stdin.session_id": NOT_ARDEN_ID.terminal,
+  "task_criterion_met.line_id": NOT_ARDEN_ID.ordinal,
+  "automation_create.triggers.id": NOT_ARDEN_ID.ordinal,
+  "automation_update.changes.triggers.id": NOT_ARDEN_ID.ordinal
+}
 
 const takesIdValue = (schema: Readonly<Record<string, unknown>>): boolean =>
   (isSchemaOfType(schema, JSON_SCHEMA_TYPE.string) ||

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { hashInputPaths } from "../src/tools/tool-contract.js"
+import { hashInputPaths, rawIdInputPaths } from "../src/tools/tool-contract.js"
 
 const text = (description: string) => ({ type: "string", description })
 
@@ -41,5 +41,34 @@ describe("hashInputPaths", () => {
       }
     }
     expect(hashInputPaths("act", parameters)).toEqual([])
+  })
+})
+
+describe("rawIdInputPaths", () => {
+  it("finds a raw id input at every path that reuses a shared definition", () => {
+    const parameters = {
+      type: "object",
+      $defs: { Ref: { type: "object", properties: { page_id: { type: "string" } } } },
+      properties: {
+        first: { $ref: "#/$defs/Ref" },
+        second: { $ref: "#/$defs/Ref" },
+        count: { type: "integer" },
+        attachment_id: { type: "integer" },
+        name: { type: "string" }
+      }
+    }
+    expect(rawIdInputPaths("tool", parameters)).toEqual([
+      "tool.first.page_id",
+      "tool.second.page_id",
+      "tool.attachment_id"
+    ])
+  })
+
+  it("passes ids that Arden does not own", () => {
+    const parameters = {
+      type: "object",
+      properties: { calendar_id: { type: "string" }, event_id: { type: "string" } }
+    }
+    expect(rawIdInputPaths("calendar_read_event", parameters)).toEqual([])
   })
 })

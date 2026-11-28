@@ -48,37 +48,49 @@ const TaskStateRecordPatchSchema = S.Struct({
   )
 )
 
+const savedFileEvidence = {
+  kind: S.Literal("attachment").annotate({
+    description: "Evidence saved as a Task attachment."
+  }),
+  name: bnd(255).pipe(S.annotateEncoded({ description: "Name of the saved Task file." })),
+  description: bnd(500).pipe(
+    S.annotateEncoded({ description: "The requirement this saved result fulfills." })
+  )
+}
+
+const writeEvidence = S.Struct({
+  kind: S.Literal("tool").annotate({
+    description: "Evidence from a confirmed write in the current Run."
+  }),
+  tool_call_id: bnd(512).pipe(
+    S.annotateEncoded({
+      description: "Exact tool_call_id of the successful current-run write."
+    })
+  ),
+  description: bnd(500).pipe(
+    S.annotateEncoded({ description: "The requirement this confirmed write fulfills." })
+  )
+})
+
+const evidenceList = <T extends Schema.Top>(evidence: T) =>
+  S.Array(evidence).check(S.isMinLength(1), S.isMaxLength(20))
+
+export const ModelCompletionEvidenceSchema = evidenceList(
+  S.Union([S.Struct(savedFileEvidence), writeEvidence])
+)
+
 const patchFields = {
   continuation_context: Opt(Null(TaskStateRecordPatchSchema)),
   completion_result: Opt(bnd(500)),
   completion_evidence: Opt(
-    S.Array(
+    evidenceList(
       S.Union([
         S.Struct({
-          kind: S.Literal("attachment").annotate({
-            description: "Evidence saved as a Task attachment."
-          }),
-          name: Opt(
-            bnd(255).pipe(S.annotateEncoded({ description: "Name of the saved Task file." }))
-          ),
-          attachment_id: Opt(PositiveIntSchema),
-          description: bnd(500).pipe(
-            S.annotateEncoded({ description: "The requirement this saved result fulfills." })
-          )
+          ...savedFileEvidence,
+          name: Opt(savedFileEvidence.name),
+          attachment_id: Opt(PositiveIntSchema)
         }),
-        S.Struct({
-          kind: S.Literal("tool").annotate({
-            description: "Evidence from a confirmed write in the current Run."
-          }),
-          tool_call_id: bnd(512).pipe(
-            S.annotateEncoded({
-              description: "Exact tool_call_id of the successful current-run write."
-            })
-          ),
-          description: bnd(500).pipe(
-            S.annotateEncoded({ description: "The requirement this confirmed write fulfills." })
-          )
-        })
+        writeEvidence
       ]).check(
         S.makeFilter((evidence) =>
           evidence.kind === "attachment" &&
@@ -87,7 +99,7 @@ const patchFields = {
             : undefined
         )
       )
-    ).check(S.isMinLength(1), S.isMaxLength(20))
+    )
   ),
   completion_note: Opt(bnd(1_000)),
   text: Opt(TaskTextInputSchema),
