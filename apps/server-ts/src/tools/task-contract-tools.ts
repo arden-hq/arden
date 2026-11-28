@@ -190,7 +190,7 @@ const makeTaskContractTools = (services: TaskToolServices): ReadonlyArray<Server
         ctx.signal
       )
       return {
-        result: `Proposed (question_id ${question.question_id}): ${content.prompt} The owner sees it as a card; only their answer saves it, so do not say it is saved. Carry on with the work; their answer arrives at your next step.`,
+        result: `Proposed: ${content.prompt} The owner sees it as a card; only their answer saves it, so do not say it is saved. Carry on with the work; their answer arrives at your next step.`,
         preview: content.prompt,
         data: questionData(question),
         host: appliedReceipt(

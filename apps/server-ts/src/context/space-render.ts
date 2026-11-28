@@ -534,8 +534,7 @@ const questionLine = (question: SpaceQuestionView): string =>
     `- "${clipLine(question.prompt, 400)}"`,
     ...(question.task === undefined ? [] : [`Task "${question.task}"`]),
     ...(question.detail === undefined ? [] : [`detail: ${clipLine(question.detail, 300)}`]),
-    ...(question.choices.length === 0 ? [] : [`choices: ${question.choices.join(" / ")}`]),
-    `question_id ${question.question_id}`
+    ...(question.choices.length === 0 ? [] : [`choices: ${question.choices.join(" / ")}`])
   ].join(" · ")
 
 const chatLine = (chat: SpaceChatView): string => {

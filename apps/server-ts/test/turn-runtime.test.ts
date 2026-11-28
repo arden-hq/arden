@@ -1,9 +1,10 @@
 import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
 import { newChat } from "./fixtures/new-chat.js"
+import { sha256Hex } from "@arden-hq/std/hash"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { makeOpenAiResponsesProvider } from "@arden-hq/loop/providers/openai-responses"
 import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
-import { runDecoders, runRoutes } from "@arden-hq/protocol/runs"
+import { runDecoders, runEncoders, runRoutes } from "@arden-hq/protocol/runs"
 import { sessionDecoders, sessionRoutes } from "@arden-hq/protocol/sessions"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -208,7 +209,15 @@ const started = async (provider: ReturnType<typeof rig>["provider"]) => {
     return { ok: response.ok, body: await response.json() }
   }
   const stop = () => server.stop({ reason: "quit", budgetMs: 5_500 })
-  return { send, status, settled, history, turnWork, cancel, stop }
+  const answerQuestion = async (questionId: string, text: string) =>
+    (
+      await server.fetch(runRoutes.answerQuestion(questionId), {
+        method: "POST",
+        headers,
+        body: runEncoders.answerQuestion({ client_id: "test", answer: { kind: "text", text } })
+      })
+    ).ok
+  return { send, status, settled, history, turnWork, cancel, stop, answerQuestion }
 }
 
 const assistantTexts = (messages: ReadonlyArray<{ readonly role: string }>): Array<string> =>
@@ -437,6 +446,42 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       expect(input).not.toContain("call-half")
     }
   )
+
+  it("never shows the model a question's id", { timeout: 60_000 }, async () => {
+    const askUser: Script = (wire) => {
+      const item = {
+        type: "function_call",
+        id: "fc-ask",
+        call_id: "call-ask",
+        name: "ask_user",
+        arguments: JSON.stringify({ prompt: "Which colour?", detail: null }),
+        status: "completed"
+      }
+      wire.send({ type: "response.output_item.added", output_index: 0, item })
+      wire.send({ type: "response.output_item.done", output_index: 0, item })
+      wire.send({ type: "response.completed", response: { id: "resp-ask", output: [item], usage } })
+      wire.end()
+    }
+    const model = rig((exchange) => {
+      const text = inputText(exchange)
+      if (text.includes("Blue")) return (wire) => answer(wire, "Blue it is.")
+      if (text.includes("function_call_output")) return (wire) => answer(wire, "Asked.")
+      return askUser
+    })
+    const chat = await started(model.provider)
+    const runId = receiptRunId(await chat.send("Pick a colour"))
+    await chat.settled(runId, "completed")
+    const questionId = `question:${sha256Hex(JSON.stringify([runId, "call-ask"]))}`
+    expect(await chat.answerQuestion(questionId, "Blue")).toBe(true)
+    await expect
+      .poll(() => model.exchanges.some((exchange) => inputText(exchange).includes("Blue")), {
+        timeout: 20_000
+      })
+      .toBe(true)
+    const seen = model.exchanges.map(inputText)
+    expect(seen.some((text) => text.includes("function_call_output"))).toBe(true)
+    expect(seen.filter((text) => text.includes(questionId))).toEqual([])
+  })
 
   it("stops a turn while its shell command runs", { timeout: 60_000 }, async () => {
     const model = rig((exchange) =>

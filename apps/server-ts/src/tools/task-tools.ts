@@ -429,7 +429,7 @@ const applyTaskChange = async (
           : workFailure(error)
     )
     return {
-      result: `The Task is waiting on question_id ${question.question_id}; the user sees it as a card, and answering it resumes the Task.${updated === undefined ? "" : " The other fields were saved."} Continue independent work, or end this Run while waiting for the answer.`,
+      result: `The Task is waiting on the question; the user sees it as a card, and answering it resumes the Task.${updated === undefined ? "" : " The other fields were saved."} Continue independent work, or end this Run while waiting for the answer.`,
       preview: question.content.prompt,
       data: questionData(question)
     }

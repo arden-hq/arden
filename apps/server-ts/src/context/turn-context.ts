@@ -638,10 +638,7 @@ const taskContractSections = (
               ? []
               : [
                   "Proposed, waiting for the owner's answer; do not propose these again:",
-                  ...contract.pending.map(
-                    (pending) =>
-                      `- ${contractChangeWords(pending.change)} (question ${pending.questionId})`
-                  )
+                  ...contract.pending.map((pending) => `- ${contractChangeWords(pending.change)}`)
                 ])
           ].join("\n")
         )

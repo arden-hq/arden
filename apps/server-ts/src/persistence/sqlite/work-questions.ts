@@ -126,7 +126,6 @@ const questionAnswerBody = (
 ) => {
   if (answer.kind === RUN_QUESTION_ANSWER.dismiss)
     return `<question_answer>${JSON.stringify({
-      question_id: question.question_id,
       prompt: question.content.prompt,
       skipped: true,
       instruction:
@@ -136,7 +135,6 @@ const questionAnswerBody = (
   const said = storedAnswerSaid(question.content.choices, answer)
   if (said === undefined) return undefined
   return `<question_answer>${JSON.stringify({
-    question_id: question.question_id,
     prompt: question.content.prompt,
     answer: answerWords(said),
     ...(question.content.multiple === true || answer.kind === RUN_QUESTION_ANSWER.choices
@@ -491,7 +489,6 @@ export const makeWorkQuestionSql = ({
                 now,
                 subject: "Question timer elapsed",
                 body: `<question_timeout>${JSON.stringify({
-                  question_id: question.question_id,
                   prompt: question.content.prompt,
                   fallback: fallback.label,
                   instruction:

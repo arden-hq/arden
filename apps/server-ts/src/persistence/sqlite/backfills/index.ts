@@ -722,6 +722,67 @@ const orphanAgentSessionsBackfill: Backfill<unknown, BackfillContext> = {
   })
 }
 
+const RAW_QUESTION_ID = /question:[0-9a-f]{64}/g
+const RAW_QUESTION_ID_BACKFILL = "task_text_question_ids"
+
+const withQuestionWords = (value: unknown, prompts: ReadonlyMap<string, string>): unknown => {
+  if (typeof value === "string")
+    return value.replace(RAW_QUESTION_ID, (id) => {
+      const prompt = prompts.get(id)
+      return prompt === undefined ? id : `"${prompt}"`
+    })
+  if (Array.isArray(value)) return value.map((entry) => withQuestionWords(entry, prompts))
+  if (isRecord(value))
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, withQuestionWords(entry, prompts)])
+    )
+  return value
+}
+
+const taskTextQuestionIdsBackfill: Backfill = {
+  name: RAW_QUESTION_ID_BACKFILL,
+  landed: "2026-11-28",
+  chunk: Effect.fn("TaskTextQuestionIds.backfillChunk")(function* ({ cursor, limit }) {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<{ readonly item_id: string; readonly state: string }>`
+      SELECT item_id, continuation_context AS state FROM space_tasks
+      WHERE item_id > ${cursor ?? ""} AND continuation_context LIKE '%question:%'
+      ORDER BY item_id LIMIT ${limit}`
+    let converted = 0
+    for (const row of rows) {
+      const ids = [...new Set(row.state.match(RAW_QUESTION_ID) ?? [])]
+      if (ids.length === 0) continue
+      const found = yield* sql<{ readonly question_id: string; readonly content: string }>`
+        SELECT question_id, content FROM run_questions WHERE question_id IN ${sql.in(ids)}`
+      const prompts = new Map(
+        found.flatMap((question) => {
+          const content = parseJsonTextOrUndefined(question.content)
+          return isRecord(content) && typeof content["prompt"] === "string"
+            ? [[question.question_id, content["prompt"]] as const]
+            : []
+        })
+      )
+      if (prompts.size === 0) continue
+      const state = parseJsonTextOrUndefined(row.state)
+      if (state === undefined) continue
+      const next = JSON.stringify(withQuestionWords(state, prompts))
+      if (next === row.state) continue
+      yield* sql`UPDATE space_tasks SET continuation_context = ${next} WHERE item_id = ${row.item_id}`
+      converted += 1
+    }
+    return { converted, next: rows.length < limit ? undefined : rows.at(-1)?.item_id }
+  }),
+  remaining: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const [state] = yield* sql<{ readonly finished_at: string | null }>`
+      SELECT finished_at FROM data_backfills WHERE name = ${RAW_QUESTION_ID_BACKFILL}`
+    if (state?.finished_at != null) return 0
+    const [row] = yield* sql<{ readonly count: number }>`
+      SELECT COUNT(*) AS count FROM space_tasks WHERE continuation_context LIKE '%question:%'`
+    return row?.count ?? 0
+  })
+}
+
 export const backfills: ReadonlyArray<AnyBackfill> = checkBackfills([
   pendingDecisionVisibilityBackfill,
   chatUploadMessagesBackfill,
@@ -739,5 +800,6 @@ export const backfills: ReadonlyArray<AnyBackfill> = checkBackfills([
   spaceWordsBackfill,
   keyMessageCopiesBackfill,
   slimToolResultsBackfill,
-  messageAuthorsBackfill
+  messageAuthorsBackfill,
+  taskTextQuestionIdsBackfill
 ])

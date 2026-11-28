@@ -115,8 +115,8 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
       })()
       return {
         result: chat.onboarding
-          ? `Asked question_id ${question.question_id}. The card is showing. End your turn now with no text; an answer or Skip starts the next turn.`
-          : `Asked question_id ${question.question_id}. The user sees it as a card in Chat; never say where it sits ("above", "below") — call it the question, or name the choice. ${waitingNote}`,
+          ? `Asked. The card is showing. End your turn now with no text; an answer or Skip starts the next turn.`
+          : `Asked. The user sees it as a card in Chat; never say where it sits ("above", "below") — call it the question, or name the choice. ${waitingNote}`,
         preview: question.content.prompt,
         data: questionData(question),
         host: appliedReceipt(
@@ -157,7 +157,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
         }
       effects.applied()
       return {
-        result: `Offered: ${offered.prompt} (question_id ${offered.questionId}). The user sees it as a card in Chat; only their tap saves it, so do not say it is saved. Carry on with the work; their answer arrives at your next step.`,
+        result: `Offered: ${offered.prompt}. The user sees it as a card in Chat; only their tap saves it, so do not say it is saved. Carry on with the work; their answer arrives at your next step.`,
         preview: `Offered: ${offered.prompt}`,
         host: appliedReceipt(
           ctx,

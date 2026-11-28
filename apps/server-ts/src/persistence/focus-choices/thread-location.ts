@@ -333,7 +333,6 @@ export const focusChoiceModel = {
     now: i.now,
     subject: "Answer to your question",
     body: `<question_answer>${JSON.stringify({
-      question_id: i.questionId,
       answer: "Continue here",
       instruction: "The user chose to continue this thread here. Continue it in this chat now."
     })}</question_answer>`,
