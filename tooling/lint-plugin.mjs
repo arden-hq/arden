@@ -1,3 +1,4 @@
+import { globSync, readFileSync } from "node:fs"
 import { relative, resolve } from "node:path"
 import { contractsFor } from "../apps/desktop/lint.contracts.mjs"
 import {
@@ -93,7 +94,47 @@ const noCommentsMessage =
 
 const longFileLines = 1000
 
+const classNames = new Set(
+  globSync("apps/desktop/src/**/*.{css,ts,tsx}", { cwd: repoRoot }).flatMap((file) => {
+    const pattern = file.endsWith(".css")
+      ? /\.([A-Za-z][\w-]*_[\w-]*)/g
+      : /(?<![.\\\w-])([A-Za-z][\w-]*_[\w-]*)/g
+    return [...readFileSync(resolve(repoRoot, file), "utf8").matchAll(pattern)].map((match) => match[1])
+  })
+)
+
+const spellings = (text) => [
+  text,
+  ...[...text.matchAll(/_/g)].map((match) => text.slice(0, match.index)).filter((name) => name.includes("_"))
+]
+
+const classTextOf = (node) => {
+  if (node.type === "TemplateElement") {
+    const tag = node.parent?.parent
+    const raw = tag?.type === "TaggedTemplateExpression" && tag.tag.type === "MemberExpression"
+    return raw ? node.value.raw : node.value.cooked
+  }
+  return typeof node.value === "string" ? node.value : ""
+}
+
 export const baselinedRules = [
+  {
+    rule: "tailwind-class-selector",
+    files: ["apps/desktop/src/**/*.{ts,tsx}"],
+    ignores: [],
+    message:
+      "Tailwind reads an unescaped underscore in an arbitrary selector as a space, so this selector names a descendant element and never matches the class: write each underscore of the class name as a backslash and underscore inside a String.raw template or a JSX attribute",
+    description: "An arbitrary Tailwind selector that names a stylesheet class spells its underscores so they survive.",
+    collect: (_context, found) => {
+      const check = (node) => {
+        for (const token of classTextOf(node).split(/\s+/))
+          if (token.includes("["))
+            for (const match of token.matchAll(/\.([A-Za-z][\w-]*_[\w-]*)/g))
+              if (spellings(match[1]).some((name) => classNames.has(name)) && !found.some((place) => place.node === node)) found.push({ node })
+      }
+      return { Literal: check, TemplateElement: check }
+    }
+  },
   {
     rule: "no-orphan-table",
     files: ["**/*.{ts,tsx,mts,cts}"],

@@ -52,7 +52,7 @@ const TITLE_TAG: Record<SurfaceKind, "h1" | "h2" | "strong"> = {
 
 const HEAD_KIND_CLASS: Record<SurfaceKind, string> = {
   page: "pt-0 pb-4 min-h-0 [--head-pad-start:calc(var(--surface-inset)+var(--text-inset))] [--line-inset-end:var(--surface-inset)] gap-y-3.5 [.surface-page[data-page=reading]>&]:[--head-pad-start:var(--card-inset)] [.surface-page[data-page=reading]>&]:[--line-inset-end:0px] [.surface-page[data-page=reading]>&]:mx-[var(--page-inline)]",
-  bar: "py-0 min-h-13 [--head-pad-start:var(--chrome-chat-title-start)] [--line-inset-end:var(--chrome-chat-title-end-inset)] [&>.surface-head__lead]:gap-1.5",
+  bar: String.raw`py-0 min-h-13 [--head-pad-start:var(--chrome-chat-title-start)] [--line-inset-end:var(--chrome-chat-title-end-inset)] [&>.surface-head\_\_lead]:gap-1.5`,
   peek: "pt-[var(--surface-inset)] pb-0 min-h-0 [--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]",
   dialog:
     "pt-[var(--surface-inset)] pb-0 min-h-0 [--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]"
@@ -84,12 +84,18 @@ const BODY_KIND_CLASS: Record<Exclude<SurfaceBodyKind, "list">, string> = {
 };
 
 const SECTION_VARIANT_CLASS: Record<SectionVariant, string> = {
-  rail: "[--section-label-height:2rem] [--row-hang-edge:0px] [--row-content-inset:var(--rail-label-inset)] [&_.disclosure__head]:[--row-pad-inline:var(--rail-label-inset)] [&_.disclosure__head]:[--line-inset-end:var(--rail-end-inset)] [&_.disclosure__label]:text-muted [&_.disclosure__label]:[font:var(--weight-semibold)_var(--workspace-rail-section-size)/var(--workspace-rail-section-leading)_var(--sans)] [&_.disclosure__tail]:gap-1.5",
+  rail: String.raw`[--section-label-height:2rem] [--row-hang-edge:0px] [--row-content-inset:var(--rail-label-inset)] [&_.disclosure\_\_head]:[--row-pad-inline:var(--rail-label-inset)] [&_.disclosure\_\_head]:[--line-inset-end:var(--rail-end-inset)] [&_.disclosure\_\_label]:text-muted [&_.disclosure\_\_label]:[font:var(--weight-semibold)_var(--workspace-rail-section-size)/var(--workspace-rail-section-leading)_var(--sans)] [&_.disclosure\_\_tail]:gap-1.5`,
   plain: "",
   "compact-picker": "[--section-label-height:0px] [--section-label-gap:var(--space-1-5)]",
-  document:
-    "[--row-content-inset:var(--space-2)] [--row-hang-edge:var(--space-2)] [--section-label-gap:var(--space-0-5)] [&>.disclosure>.disclosure__heading]:justify-self-start [&>.disclosure>.disclosure__heading]:min-w-0 [&_.disclosure__label]:text-[length:var(--text-label)] [&_.disclosure__label]:normal-case [&_.disclosure__label]:tracking-normal"
+  document: String.raw`[--row-content-inset:var(--space-2)] [--row-hang-edge:var(--space-2)] [--section-label-gap:var(--space-0-5)] [&>.disclosure>.disclosure\_\_heading]:justify-self-start [&>.disclosure>.disclosure\_\_heading]:min-w-0 [&_.disclosure\_\_label]:text-[length:var(--text-label)] [&_.disclosure\_\_label]:normal-case [&_.disclosure\_\_label]:tracking-normal`
 };
+
+const STACKED_HEAD_CLASS = String.raw`[&>.line\_\_main]:flex-col [&>.line\_\_main]:items-stretch [&>.line\_\_main]:gap-1`;
+const RAIL_BODY_GAP_CLASS = String.raw`gap-[var(--list-gap)] [.layout-section\_\_top+&]:pt-[var(--list-gap)] [.disclosure\_\_body>&]:pt-[var(--list-gap)]`;
+const DEFAULT_BODY_GAP_CLASS = String.raw`gap-[var(--section-label-gap)] [.layout-section\_\_top+&]:pt-[var(--section-label-gap)] [.disclosure\_\_body>&]:pt-[var(--section-label-gap)]`;
+const PLAIN_BODY_INSET_CLASS = String.raw`px-[var(--card-inset)] [--row-content-inset:var(--space-2)] [--row-hang-edge:var(--space-2)] [.layout-section\_\_body[data-section-layout=plain]_&]:px-0`;
+const PLAIN_BODY_ROW_INSET_CLASS = String.raw`[.layout-section\_\_body[data-section-layout=plain]_&]:[--row-content-inset:var(--space-2)]`;
+const PLAIN_BODY_LINE_INSET_CLASS = String.raw`[.layout-section\_\_body[data-section-layout=plain]_&]:[--line-pad-start:0px] [.layout-section\_\_body[data-section-layout=plain]_&]:[--line-inset-end:0px]`;
 
 export function SurfaceHead({
   back,
@@ -160,7 +166,7 @@ export function SurfaceHead({
         "[--line-pad-start:var(--head-pad-start)] [--line-end-min:0px] [--line-hangs:0] [container:surface-head/inline-size] flex-none",
         HEAD_KIND_CLASS[kind],
         row && "py-0 min-h-[var(--modal-head-height)]",
-        stacked && "[&>.line__main]:flex-col [&>.line__main]:items-stretch [&>.line__main]:gap-1",
+        stacked && STACKED_HEAD_CLASS,
         wrap !== undefined && "items-start!"
       )}
       data={{
@@ -397,11 +403,8 @@ export function Section({
     <div
       className={clsx(
         "layout-section__body grid grid-cols-[minmax(0,1fr)] min-w-0",
-        variant === SECTION_VARIANT.rail
-          ? "gap-[var(--list-gap)] [.layout-section__top+&]:pt-[var(--list-gap)] [.disclosure__body>&]:pt-[var(--list-gap)]"
-          : "gap-[var(--section-label-gap)] [.layout-section__top+&]:pt-[var(--section-label-gap)] [.disclosure__body>&]:pt-[var(--section-label-gap)]",
-        variant === SECTION_VARIANT.plain &&
-          "px-[var(--card-inset)] [--row-content-inset:var(--space-2)] [--row-hang-edge:var(--space-2)] [.layout-section__body[data-section-layout=plain]_&]:px-0"
+        variant === SECTION_VARIANT.rail ? RAIL_BODY_GAP_CLASS : DEFAULT_BODY_GAP_CLASS,
+        variant === SECTION_VARIANT.plain && PLAIN_BODY_INSET_CLASS
       )}
       data-section-layout={variant}
     >
@@ -416,8 +419,7 @@ export function Section({
   const sectionClass = clsx(
     "layout-section [--row-hang-edge:0px] [--row-content-inset:var(--card-inset)] [.layout-card_&]:[--row-hang-edge:var(--card-row-inset)] [.layout-card_&]:[--row-content-inset:var(--card-row-inset)] grid min-w-0",
     variant && SECTION_VARIANT_CLASS[variant],
-    variant === SECTION_VARIANT.plain &&
-      "[.layout-section__body[data-section-layout=plain]_&]:[--row-content-inset:var(--space-2)]",
+    variant === SECTION_VARIANT.plain && PLAIN_BODY_ROW_INSET_CLASS,
     ROW_LIST
   );
   if (fold !== undefined) {
@@ -463,8 +465,7 @@ export function Section({
             "[--line-pad-start:var(--rail-label-inset)] [--line-inset-end:var(--rail-end-inset)] [--hang-start:var(--rail-label-inset)] [--hang-end:var(--rail-end-inset)] min-h-8",
           variant === SECTION_VARIANT.compactPicker &&
             "[--line-pad-start:0px] [--line-inset-end:0px] [--hang-start:0px] [--hang-end:0px]",
-          variant === SECTION_VARIANT.plain &&
-            "[.layout-section__body[data-section-layout=plain]_&]:[--line-pad-start:0px] [.layout-section__body[data-section-layout=plain]_&]:[--line-inset-end:0px]"
+          variant === SECTION_VARIANT.plain && PLAIN_BODY_LINE_INSET_CLASS
         )}
         end={lineEnd}
       >

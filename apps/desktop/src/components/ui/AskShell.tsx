@@ -42,7 +42,7 @@ export function AskShell({
       <BlurSwap
         variant="block"
         swapKey={reading}
-        className="ask-block__layout [&>[data-card-actions]]:pt-3 has-[>.ask-block__body>[data-ask-part=choices]]:[&>[data-card-actions]]:pt-2"
+        className="ask-block__layout [&>[data-card-actions]]:pt-3 has-[>.ask-block\_\_body>[data-ask-part=choices]]:[&>[data-card-actions]]:pt-2"
         column
       >
         <CardHead

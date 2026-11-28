@@ -267,6 +267,8 @@ export function FactAction({
   );
 }
 
+const CHIP_BUTTON_CLASS = String.raw`text-left transition-[background-color,color] duration-fast ease-out hover:bg-fill-selected! hover:text-ink! focus-visible:bg-fill-selected! focus-visible:text-ink! hover:[&_.steps-ring:not([data-all])_.steps-ring\_\_arc]:stroke-[var(--ink)]!`;
+
 export function FactChips({
   className,
   children,
@@ -303,10 +305,7 @@ export function FactChip({
             {...pill}
             ref={ref}
             onClick={onClick}
-            className={clsx(
-              pill.className,
-              "text-left transition-[background-color,color] duration-fast ease-out hover:bg-fill-selected! hover:text-ink! focus-visible:bg-fill-selected! focus-visible:text-ink! hover:[&_.steps-ring:not([data-all])_.steps-ring__arc]:stroke-[var(--ink)]!"
-            )}
+            className={clsx(pill.className, CHIP_BUTTON_CLASS)}
           >
             {children}
           </button>

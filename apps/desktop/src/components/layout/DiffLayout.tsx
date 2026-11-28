@@ -49,7 +49,7 @@ export function DiffLayout({
           horizontal
           role="tabpanel"
           aria-label={contentLabel}
-          className="min-h-0 min-w-0 overflow-auto [&_.diff-layout__pending]:p-4"
+          className="min-h-0 min-w-0 overflow-auto [&_.diff-layout\_\_pending]:p-4"
         >
           {children}
         </EdgeScroll>
@@ -101,7 +101,7 @@ export function DiffPane({
 }): React.JSX.Element {
   return (
     <section
-      className="flex flex-col min-w-0 p-4 [&>*+*]:mt-3 [&>.diff-layout__summary]:grid [&>.diff-layout__summary]:gap-1.5 [&>.diff-layout__summary]:ps-3 [&>.diff-layout__summary+.diff-layout__document]:mt-4"
+      className="flex flex-col min-w-0 p-4 [&>*+*]:mt-3 [&>.diff-layout\_\_summary]:grid [&>.diff-layout\_\_summary]:gap-1.5 [&>.diff-layout\_\_summary]:ps-3 [&>.diff-layout\_\_summary+.diff-layout\_\_document]:mt-4"
       aria-label={label}
     >
       <h2 className="my-0 text-muted text-xs font-semibold">{heading}</h2>

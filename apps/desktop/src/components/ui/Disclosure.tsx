@@ -8,6 +8,8 @@ import { ListRow } from "@/components/ui/ListRow";
 import { ICON } from "@/lib/theme/icons";
 import { type AxisAlign } from "@/lib/dom/placement";
 
+const CENTERED_HEAD_CLASS = String.raw`justify-center [&_.list-row\_\_body]:flex-none`;
+
 export function Disclosure({
   label,
   meta,
@@ -100,7 +102,7 @@ export function Disclosure({
           hang={skin !== "trail"}
           className={clsx(
             "disclosure__head",
-            align === "center" && "justify-center [&_.list-row__body]:flex-none",
+            align === "center" && CENTERED_HEAD_CLASS,
             skin === "trail" && "disabled:cursor-default",
             skin === "section" && "self-center"
           )}

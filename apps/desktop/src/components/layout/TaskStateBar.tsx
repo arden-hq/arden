@@ -6,6 +6,8 @@ import { type WorkState } from "@/domain/work/workState";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { CONTENT_LINE } from "@/components/ui/ListRow";
 
+const TASK_ACTIONS_CLASS = String.raw`flex items-center flex-none gap-1 pt-3 [&>.arden-button]:text-ink-soft [&>.task-peek\_\_stop]:text-ink [&>.arden-icon-button]:text-muted`;
+
 export function TaskStateBar({
   state,
   stop,
@@ -24,11 +26,7 @@ export function TaskStateBar({
   return (
     <>
       <div
-        className={clsx(
-          "flex items-center flex-none gap-1 pt-3 [&>.arden-button]:text-ink-soft [&>.task-peek__stop]:text-ink [&>.arden-icon-button]:text-muted",
-          live ? "pb-0.5" : "pb-3.5",
-          CONTENT_LINE
-        )}
+        className={clsx(TASK_ACTIONS_CLASS, live ? "pb-0.5" : "pb-3.5", CONTENT_LINE)}
         data-line=""
         data-state={state}
         data-stop={stop}

@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import clsx from "clsx";
 
+const USER_CONTENT_CLASS = String.raw`board-user__content flex flex-col w-full max-w-full [&>*+*]:mt-[var(--chat-group-gap)] [&>*]:max-w-full [&>.board-user\_\_files]:flex [&>.board-user\_\_files]:flex-wrap [&>.board-user\_\_files]:justify-end [&>.board-user\_\_files]:gap-1.5`;
+
 export function MessageContent({
   kind = "end",
   children
@@ -10,10 +12,7 @@ export function MessageContent({
 }): ReactNode {
   return (
     <div
-      className={clsx(
-        "board-user__content flex flex-col w-full max-w-full [&>*+*]:mt-[var(--chat-group-gap)] [&>*]:max-w-full [&>.board-user__files]:flex [&>.board-user__files]:flex-wrap [&>.board-user__files]:justify-end [&>.board-user__files]:gap-1.5",
-        kind === "brief" ? "items-start" : "items-end"
-      )}
+      className={clsx(USER_CONTENT_CLASS, kind === "brief" ? "items-start" : "items-end")}
       data-message-content={kind}
     >
       {children}
