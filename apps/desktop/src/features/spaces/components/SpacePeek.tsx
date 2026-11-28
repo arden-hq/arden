@@ -84,11 +84,13 @@ const useSpaceRules = (spaceKey: string) =>
 export function SpacePanelHost(): React.JSX.Element | null {
   const spaceKey = useSpacePanelStore((state) => state.spaceKey);
   const sessionId = useStore((s) => s.currentSessionId);
-  const [openedOver, setOpenedOver] = useState(sessionId);
+  const workspace = useStore((s) => s.workspace);
+  const [openedOver, setOpenedOver] = useState({ sessionId, workspace });
   const [shownKey, setShownKey] = useState(spaceKey);
   if (spaceKey !== null && spaceKey !== shownKey) setShownKey(spaceKey);
-  if (spaceKey === null && openedOver !== sessionId) setOpenedOver(sessionId);
-  useMirror(spaceKey !== null && openedOver !== sessionId, (stale) => {
+  const placeMoved = openedOver.sessionId !== sessionId || openedOver.workspace !== workspace;
+  if (spaceKey === null && placeMoved) setOpenedOver({ sessionId, workspace });
+  useMirror(spaceKey !== null && placeMoved, (stale) => {
     if (stale) closeSpacePanel();
   });
   useAsyncWork(() => (spaceKey === null ? undefined : fetchSpaceDetail(spaceKey)), [spaceKey]);
@@ -104,7 +106,7 @@ export function SpacePanelHost(): React.JSX.Element | null {
     <SpacePeek
       spaceKey={shownKey}
       name={name ?? "Space"}
-      open={spaceKey !== null && openedOver === sessionId}
+      open={spaceKey !== null && !placeMoved}
       onClose={closeSpacePanel}
     />
   );
@@ -237,20 +239,12 @@ function SpaceTabBody({
   return (
     <SurfaceBody>
       <SpaceInstructions key={detail.key} spaceKey={detail.key} />
-      <SpaceLinks detail={detail} onOpenRules={onOpenRules} onClose={onClose} />
+      <SpaceLinks detail={detail} onOpenRules={onOpenRules} />
     </SurfaceBody>
   );
 }
 
-function SpaceLinks({
-  detail,
-  onOpenRules,
-  onClose
-}: {
-  detail: SpaceDetail;
-  onOpenRules: () => void;
-  onClose: () => void;
-}) {
+function SpaceLinks({ detail, onOpenRules }: { detail: SpaceDetail; onOpenRules: () => void }) {
   const mutable = useSpaceMutable();
   const kind = useStore((s) => selectSpaceKind(s, detail.key));
   const target = useMemo(() => spaceActionTarget(detail, kind), [detail, kind]);
@@ -277,10 +271,7 @@ function SpaceLinks({
       label: memory.label,
       disabled: memory.availability.state === "disabled",
       title: memory.availability.state === "disabled" ? memory.availability.reason : undefined,
-      onOpen: () => {
-        onClose();
-        runSpaceAction(memory.label, () => performSpaceAction(memory, target));
-      }
+      onOpen: () => runSpaceAction(memory.label, () => performSpaceAction(memory, target))
     });
   links.push({
     key: "rules",
