@@ -104,7 +104,7 @@ export async function seedChats(engine, ids) {
   const { CapabilityOfferStore } = await engine.load("persistence/capability-offers/store.js");
   const { WorkStore } = await engine.load("persistence/work/store.js");
   const { ConversationArtifacts } = await engine.load("artifacts/conversation.js");
-  const { preserveBrowserScreenshot } = await engine.load("tools/browser-screenshot.js");
+  const { preserveBrowserScreenshot } = await engine.load("tools/browser.js");
   const answerUi = await engine.lib("libs/answer-ui/dist/index.js");
   const answerFence = await engine.lib("libs/answer-ui/dist/fence.js");
   const parsed = answerUi.readAnswerBlock(ANSWER_SOURCE);
