@@ -28,6 +28,7 @@ import { decodeGoogle, googleCall, googleWriteMeta } from "./google-request.js"
 import { safeAttachmentName } from "./shared-file-sources.js"
 import { PREPARED_FILE, type SharedFileAccess } from "./shared-files.js"
 import { toolRefusal } from "./tool-failure.js"
+import { artifactHandle } from "../artifacts/artifact-handle.js"
 
 import { opt, params } from "./tool-kit.js"
 
@@ -200,7 +201,7 @@ export const gmailAttachmentTool = ({
     name: "email_attachment_save",
     summary: "Saves an email attachment as a chat file, and to your Local folder when one is set.",
     discovery: { group: "email" },
-    description: `Save one Gmail attachment as a reusable chat file and return its artifact_ref. When a Local folder is available, also save it under ${SAVE_DIRECTORY}/ and return the path. Name the attachment by its file name or by its number in the order email_read lists them (1 is the first). Gmail is only read. Up to ${formatBytes(MAX_EMAIL_ATTACHMENT_BYTES)}.`,
+    description: `Save one Gmail attachment as a reusable chat file and return its saved file name. When a Local folder is available, also save it under ${SAVE_DIRECTORY}/ and return the path. Name the attachment by its file name or by its number in the order email_read lists them (1 is the first). Gmail is only read. Up to ${formatBytes(MAX_EMAIL_ATTACHMENT_BYTES)}.`,
     parameters: params({
       message_ref: strField(
         requiredAccountRefDescription(
@@ -261,7 +262,7 @@ export const gmailAttachmentTool = ({
       if (directory !== undefined) await mkdir(directory, { recursive: true })
       const target = directory === undefined ? undefined : await writeNew(directory, name, bytes)
       return {
-        result: `Saved ${part.filename} (${bytes.byteLength} bytes) as ${saved.artifact_ref}${target === undefined ? "." : ` to ${target}.`}`,
+        result: `Saved ${part.filename} (${bytes.byteLength} bytes) as ${artifactHandle({ filename: saved.name, ref: saved.artifact_ref })}${target === undefined ? "." : ` to ${target}.`}`,
         preview: `Saved ${name}`,
         data: {
           ...(target === undefined ? {} : { path: target }),

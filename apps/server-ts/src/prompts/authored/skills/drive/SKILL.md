@@ -15,7 +15,7 @@ tool_group: Drive
 - Choose USER_ENTERED for UI-style parsing and RAW for literal Sheet values.
 - incomplete_search means the index was not fully scanned; paging cannot repair it.
 - For document-to-email work, read the source first, then load Gmail guidance for the requested communication.
-- drive_search lists metadata for all file types. Download ordinary files with drive_download; export native Docs, Sheets or Slides with drive_export and an explicit format. Both return reusable artifact_ref values without putting binary contents in the model context.
+- drive_search lists metadata for all file types. Download ordinary files with drive_download; export native Docs, Sheets or Slides with drive_export and an explicit format. Both return reusable file names without putting binary contents in the model context.
 - Use chat_files_list to find chat screenshots and saved files. drive_upload takes one file reference and a stable operation_key. Reuse that key when retrying the same upload, including after an uncertain outcome; changing the key starts a new upload and can create a duplicate.
 - drive_share_file grants one named person read or edit access. Uploading or attaching a file to Calendar never grants access automatically. Ask for the required Google permission when the tool requests it.
 

@@ -621,7 +621,7 @@ const UploadParametersSchema = Schema.Struct({
   files: Schema.Array(FileRefSchema)
     .check(Schema.isMinLength(1), Schema.isMaxLength(MAX_UPLOAD_FILES))
     .annotate({
-      description: `1-${MAX_UPLOAD_FILES} files to put in the field; each is a path, an artifact_ref, or an attachment number.`
+      description: `1-${MAX_UPLOAD_FILES} files to put in the field; each is a path, a saved file name, or an attachment number.`
     }),
   snapshot_ref: SnapshotRefSchema,
   snapshot: opt(PageAfterSchema)
@@ -755,7 +755,7 @@ export const browserUploadTools = Effect.gen(function* () {
       summary: "Uploads a file to a browser page.",
       discovery: { group: "web_browser" },
       description:
-        "Put one or more files into a file field on a page, authorized by the latest interactive snapshot of the same tab (like browser_act). Files can be images the user attached in this chat, files Arden made (artifact_ref or managed-output reference), or files on this Mac by path. An upload sends the file to the site: it follows the user's rules and approval mode like any other send, so use it only when the user wants that file on that site. A file outside the Local folders is fine to ask for: the user's card names its path and lets them upload it once or add its folder. Call the tool rather than asking the user to attach or move the file. Hidden files, keys and credentials, and Arden's own data are refused; tell the user the reason. Uploading fills the field only; submitting the form is a separate browser_act, built from the page this call returns.",
+        "Put one or more files into a file field on a page, authorized by the latest interactive snapshot of the same tab (like browser_act). Files can be images the user attached in this chat, files Arden made (saved file name or managed-output reference), or files on this Mac by path. An upload sends the file to the site: it follows the user's rules and approval mode like any other send, so use it only when the user wants that file on that site. A file outside the Local folders is fine to ask for: the user's card names its path and lets them upload it once or add its folder. Call the tool rather than asking the user to attach or move the file. Hidden files, keys and credentials, and Arden's own data are refused; tell the user the reason. Uploading fills the field only; submitting the form is a separate browser_act, built from the page this call returns.",
       parameters: Schema.toStandardSchemaV1(UploadParametersSchema),
       metadata: browserWriteMeta({
         display_name: "Upload file",

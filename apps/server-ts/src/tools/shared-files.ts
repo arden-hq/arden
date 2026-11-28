@@ -1,3 +1,4 @@
+import { findArtifact } from "../artifacts/artifact-handle.js"
 import type { ToolContext } from "@arden-hq/loop"
 import { PERMISSION_PATH_ACCESS, PERMISSION_RULE_DECISION } from "@arden-hq/protocol/permissions"
 import { formatBytes } from "@arden-hq/std/count"
@@ -166,11 +167,11 @@ const boundedFile = async (filePath: string, maxBytes: number): Promise<Buffer> 
 
 export const FileRefSchema = Schema.Union([
   Schema.Struct({
-    path: strField("A local file path, or a managed-output reference returned by a tool.", 1, 4_096)
+    path: strField("A local file path, or a managed-output reference shown by a tool.", 1, 4_096)
   }),
   Schema.Struct({
     artifact_ref: strField(
-      "Exact artifact_ref returned by chat_files_list or a file-producing tool.",
+      "File name returned by chat_files_list or a file-producing tool.",
       1,
       256
     )
@@ -456,9 +457,11 @@ const ownedArtifact = async (
   services: SharedFileServices,
   ctx: SharedFileContext,
   owners: ReadonlyArray<string>,
-  ref: string
+  given: string
 ) => {
-  for (const owner of owners) {
+  const named = await runEffect(findArtifact(services.artifacts, owners, given), ctx.signal)
+  const ref = named?.manifest.ref ?? given
+  for (const owner of named === undefined ? owners : [named.session]) {
     try {
       return {
         ...(await runEffect(services.artifacts.read(owner, ref), ctx.signal)),
@@ -497,10 +500,14 @@ const sourceFile = async (
     enforceSize(Math.floor((file.data.length * 3) / 4), maxBytes + 2, file.name)
     return { kind: "bytes", name: file.name, bytes: Buffer.from(file.data, "base64") }
   }
-  const managed = managedObjectRefParts(ref.path)
+  const managedPath = await services.outputs.resolve({
+    sessionId: ctx.run.sessionId,
+    ref: ref.path
+  })
+  const managed = managedObjectRefParts(managedPath)
   if (managed !== undefined) {
     const text = await services.outputs
-      .read({ sessionId: ctx.run.sessionId, ref: ref.path })
+      .read({ sessionId: ctx.run.sessionId, ref: managedPath })
       .catch((cause: unknown) => {
         throw filesystemError(cause, "read", ref.path)
       })

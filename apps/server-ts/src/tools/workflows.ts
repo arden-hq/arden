@@ -40,7 +40,7 @@ import { enc, params, readToolMeta, runEffect, writeToolMeta } from "./tool-kit.
 
 const WorkflowRefSchema = enc(
   Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
-  "The script's reference (wf-…) from the code_mode call that moved to the background."
+  "The script's name (like workflow~a1b2c3) from the code_mode call that moved to the background."
 )
 const RefParametersSchema = Schema.Struct({ workflow_ref: WorkflowRefSchema })
 

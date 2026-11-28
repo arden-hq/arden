@@ -1,3 +1,5 @@
+import { namedPublicRef } from "../public-ref.js"
+
 export const MANAGED_OBJECT_HASH = /^[a-f0-9]{64}$/u
 const MANAGED_OBJECT_PREFIX = "arden:managed-output/"
 
@@ -42,4 +44,25 @@ export const readManagedObjectRef = (ref: string): ManagedObjectRef => {
   )
     return { kind: MANAGED_REF_KIND.malformed }
   return { kind: MANAGED_REF_KIND.managed, owner, digest, format }
+}
+
+const SHORT_NAME = "output"
+const SHORT_REF = /^arden:managed-output\/output~([0-9a-z]{6})\.(text|json)$/u
+
+export const managedShortRef = (address: Pick<ManagedObjectAddress, "digest" | "format">): string =>
+  `${MANAGED_OBJECT_PREFIX}${namedPublicRef(SHORT_NAME, address.digest)}.${address.format}`
+
+export const readManagedShortRef = (
+  ref: string
+): { readonly suffix: string; readonly format: ManagedObjectFormat } | undefined => {
+  const match = SHORT_REF.exec(ref)
+  const format = match?.[2]
+  return match?.[1] === undefined || !isManagedObjectFormat(format)
+    ? undefined
+    : { suffix: match[1], format }
+}
+
+export const matchesManagedShortRef = (ref: string, digest: string): boolean => {
+  const parsed = readManagedShortRef(ref)
+  return parsed !== undefined && managedShortRef({ digest, format: parsed.format }) === ref
 }

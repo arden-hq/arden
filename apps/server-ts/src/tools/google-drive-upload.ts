@@ -44,6 +44,7 @@ import {
   type SharedFileAccess
 } from "./shared-files.js"
 import { toolRefusal } from "./tool-failure.js"
+import { artifactHandle } from "../artifacts/artifact-handle.js"
 import { approvalCard, opt, optDesc, runEffect } from "./tool-kit.js"
 
 const MAX_TRANSFER_BYTES = 100 * 1024 * 1024
@@ -55,7 +56,7 @@ const UploadParametersSchema = Schema.Struct({
   }),
   file: FileRefSchema.annotate({
     description:
-      "The file to upload: a local path, an artifact_ref, or an image attachment number from chat_files_list."
+      "The file to upload: a local path, a saved file name, or an image attachment number from chat_files_list."
   }),
   name: optStr(
     "File name in Drive, up to 255 characters. Defaults to the file's own name.",
@@ -543,8 +544,8 @@ export const makeDriveFileTools = (services: DriveFileServices): ReadonlyArray<S
           : "Downloads a Google Drive file for reuse.",
         discovery: { group: "drive_files" },
         description: exportFile
-          ? "Export a native Google Doc, Sheet or Slide to a chosen file format, up to 10 MiB. Other Google file types cannot be exported. Search lists metadata first; export only when content is needed. Returns a reusable artifact_ref and metadata, never base64 file contents. CSV and TSV export only the first sheet."
-          : "Download an ordinary Drive file, up to 100 MiB, only when its content is needed. Search and Calendar reads list metadata first. Returns a reusable artifact_ref, filename, MIME type, size and digest. Use drive_export for native Google Docs, Sheets and Slides.",
+          ? "Export a native Google Doc, Sheet or Slide to a chosen file format, up to 10 MiB. Other Google file types cannot be exported. Search lists metadata first; export only when content is needed. Returns a reusable file name and metadata, never base64 file contents. CSV and TSV export only the first sheet."
+          : "Download an ordinary Drive file, up to 100 MiB, only when its content is needed. Search and Calendar reads list metadata first. Returns a reusable file name, MIME type and size. Use drive_export for native Google Docs, Sheets and Slides.",
         parameters: Schema.toStandardSchemaV1(ParametersSchema),
         metadata: googleWriteMeta(
           "google_drive",
@@ -622,7 +623,7 @@ export const makeDriveFileTools = (services: DriveFileServices): ReadonlyArray<S
           }
           effects.applied()
           return {
-            result: `Saved ${saved.name}. Reuse artifact_ref ${saved.artifact_ref} in email, Drive, or browser uploads.`,
+            result: `Saved ${saved.name}. Reuse ${artifactHandle({ filename: saved.name, ref: saved.artifact_ref })} in email, Drive, or browser uploads.`,
             preview: `Downloaded ${saved.name}`,
             data: {
               artifact_ref: saved.artifact_ref,

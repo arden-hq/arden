@@ -15,6 +15,7 @@ import {
   type ManagedObjectDescriptor,
   type ManagedObjectSource
 } from "../../persistence/managed-output/descriptor.js"
+import { managedShortRef } from "../../persistence/managed-output/ref.js"
 import {
   makeManagedObjectStore,
   type ManagedObjectStore
@@ -44,6 +45,7 @@ type ManagedTextResult =
 export interface ManagedOutputWriter {
   readonly read: ManagedObjectStore["read"]
   readonly ownerDigests: ManagedObjectStore["ownerDigests"]
+  readonly resolve: ManagedObjectStore["resolve"]
   readonly removeOwner: ManagedObjectStore["removeOwner"]
   readonly collectDigest: ManagedObjectStore["collectDigest"]
   readonly size: ManagedObjectStore["size"]
@@ -70,14 +72,16 @@ export interface ManagedOutputWriter {
   }) => Promise<ManagedTextResult>
 }
 
+export const managedOutputHandle = (descriptor: ManagedOutputDescriptor): string =>
+  managedShortRef({ digest: descriptor.sha256, format: descriptor.format })
+
 const descriptorText = (descriptor: ManagedOutputDescriptor): string =>
   [
     "[Full output saved as a private managed object.]",
-    `Reference: ${descriptor.ref}`,
-    `SHA-256: ${descriptor.sha256}`,
+    `Reference: ${managedOutputHandle(descriptor)}`,
     `Bytes: ${descriptor.bytes}`,
     `Format: ${descriptor.format}`,
-    `Use file_read with ${JSON.stringify({ path: descriptor.ref, offset: 1, limit: 400 })} to inspect it.`
+    `Use file_read with ${JSON.stringify({ path: managedOutputHandle(descriptor), offset: 1, limit: 400 })} to inspect it.`
   ].join("\n")
 
 const localizedPreview = (text: string, descriptor: ManagedOutputDescriptor): string => {
@@ -179,7 +183,7 @@ const unfenced: OutputLifecycle = {
   }
 }
 
-const makeManagedOutputWriter = (
+export const makeManagedOutputWriter = (
   root: string,
   lifecycle: OutputLifecycle = unfenced
 ): ManagedOutputWriter => {
@@ -187,12 +191,13 @@ const makeManagedOutputWriter = (
   const fence = lifecycle.withLiveSession
 
   const removeFromSession: ManagedOutputWriter["removeFromSession"] = async (input) => {
-    const parsed = managedObjectRefParts(input.ref)
+    const ref = await objects.resolve(input)
+    const parsed = managedObjectRefParts(ref)
     if (parsed === undefined) throw new Error("Managed-output ref is invalid")
     const removed = await lifecycle.forgetOutput({
       sessionId: input.sessionId,
       digest: parsed.digest,
-      remove: () => objects.removeRef(input)
+      remove: () => objects.removeRef({ sessionId: input.sessionId, ref })
     })
     await lifecycle.completeGc(input.sessionId, parsed.digest, async () => {
       await objects.collectDigest(parsed.digest)
@@ -283,6 +288,7 @@ const makeManagedOutputWriter = (
   return {
     read: objects.read,
     ownerDigests: objects.ownerDigests,
+    resolve: objects.resolve,
     removeOwner: objects.removeOwner,
     collectDigest: objects.collectDigest,
     removeFromSession,

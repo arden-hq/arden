@@ -189,7 +189,7 @@ export const mailFiles = (
 
 export const EmailAttachmentsSchema = optDesc(
   Schema.Array(FileRefSchema).check(Schema.isMaxLength(100)),
-  "Files to attach: a chat attachment number, artifact_ref, or allowed local path. Use chat_files_list to find reusable file references. Up to 25 MiB total."
+  "Files to attach: a chat attachment number, saved file name, or allowed local path. Use chat_files_list to find reusable file references. Up to 25 MiB total."
 )
 
 export const OmitAttachmentsSchema = optDesc(
