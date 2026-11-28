@@ -82,7 +82,6 @@ import {
 } from "./task-next-move.js"
 import { stampTaskState, taskStateWrite } from "../work/task-state.js"
 import { renameOwnedJob, taskWaker } from "./space-row.js"
-import { namedPublicRef } from "../public-ref.js"
 import { type TaskAddress, WorkStore, WorkStoreError } from "../work/store.js"
 import { type TaskRecord, TaskRecordSchema } from "../work/task-record.js"
 
@@ -122,7 +121,7 @@ const makeWorkJobTarget = (sql: SqlClient.SqlClient): JobTarget => {
 
   const spaceChoiceWords = sql<{
     readonly space_id: string
-    readonly space_ref: string | null
+    readonly space_ref: string
     readonly name: string
   }>`SELECT space_id, space_ref, name FROM spaces
     WHERE archived_at IS NULL ORDER BY name, space_id`.pipe(
@@ -130,7 +129,7 @@ const makeWorkJobTarget = (sql: SqlClient.SqlClient): JobTarget => {
       spaceChoices(
         rows.map((row) => ({
           name: row.name,
-          space_ref: row.space_ref ?? namedPublicRef(row.name, row.space_id)
+          space_ref: row.space_ref
         }))
       )
     ),

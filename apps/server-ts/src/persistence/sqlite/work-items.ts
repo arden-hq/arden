@@ -22,7 +22,6 @@ import { decodeJson } from "./json.js"
 import { inArdenWords } from "../restart-notice.js"
 import { preserveOrMap } from "./store-helpers.js"
 import { quietRunOutcome } from "./run-ending.js"
-import { namedPublicRef } from "../public-ref.js"
 import { readTaskState } from "../work/task-state.js"
 import { readTaskWorkerContext } from "./space-jobs.js"
 import { taskHasHold, taskMayWakeSql, workError } from "./work-records.js"
@@ -187,7 +186,7 @@ export const bindInChatTask = Effect.fn("InChatTask.bind")(
 const readSteps = (sql: SqlClient.SqlClient, where: Statement.Fragment, now: string) =>
   sql<{
     readonly item_id: string
-    readonly task_ref: string | null
+    readonly task_ref: string
     readonly home_session_id: string
     readonly text: string
     readonly approval_mode: string | null
@@ -200,7 +199,7 @@ const readSteps = (sql: SqlClient.SqlClient, where: Statement.Fragment, now: str
     Effect.map((rows) =>
       rows.map((r) => ({
         itemId: r.item_id,
-        taskRef: r.task_ref ?? namedPublicRef(r.text, r.item_id),
+        taskRef: r.task_ref,
         sessionId: r.home_session_id,
         text: r.text,
         approvalMode: r.approval_mode
@@ -566,7 +565,7 @@ export const assertCurrentTaskRevision = Effect.fn("WorkHistory.assertCurrentTas
 export interface WorkItemRow {
   readonly history_revision: string | null
   readonly item_id: string
-  readonly task_ref: string | null
+  readonly task_ref: string
   readonly space_id: string | null
   readonly home_session_id: string | null
   readonly stable_key: string
@@ -643,7 +642,6 @@ export const decodeWorkItem = Effect.fn("SqliteWorkStore.decodeWorkItem")(
       (yield* Schema.decodeUnknownEffect(Schema.Literals([0, 1] as const))(row.blocked)) === 1
     return yield* Schema.decodeUnknownEffect(TaskRecordSchema)({
       ...fields,
-      task_ref: fields.task_ref ?? namedPublicRef(fields.text, fields.item_id),
       contract: yield* Schema.decodeUnknownEffect(ContractJsonSchema)(contractJson),
       state: stateRecord,
       sources,

@@ -49,7 +49,6 @@ import { activeRunStatusList } from "./status-sets.js"
 import { addressOfRun, chatRow, type Place, RUN_RECORD, type RunAddress } from "./run-context.js"
 import { announceNotice } from "./notices.js"
 import { applySpaceMoveAtRunEnd } from "./session-archive.js"
-import { namedPublicRef } from "../public-ref.js"
 import { declaredNewsSql, quietRunSql, runChangedSql } from "../schema/run-change.js"
 import { type ArrivalEvent, deliverAttention, taskDoor } from "./owner-update.js"
 import { enqueueRunDelivery } from "./work-records.js"
@@ -220,11 +219,11 @@ const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
   if (closed.length > 0) return
   const [task] = yield* sql<{
     readonly text: string
-    readonly task_ref: string | null
+    readonly task_ref: string
     readonly space_id: string | null
   }>`SELECT text, task_ref, space_id FROM space_tasks WHERE item_id = ${wake.itemId}`
   if (task === undefined) return
-  const taskRef = task.task_ref ?? namedPublicRef(task.text, wake.itemId)
+  const taskRef = task.task_ref
   const met = yield* sql<{
     readonly line_id: number
     readonly text: string
@@ -282,16 +281,10 @@ export const doorOf = Effect.fn("RunEnding.door")(function* (
   context: RunContext
 ) {
   if (origin.kind === RUN_ORIGIN.task) {
-    const [task] = yield* sql<{ readonly text: string; readonly task_ref: string | null }>`
+    const [task] = yield* sql<{ readonly text: string; readonly task_ref: string }>`
       SELECT text, task_ref FROM space_tasks WHERE item_id = ${origin.item_id}`
-    const text = task?.text ?? "Task"
-    return taskDoor(
-      {
-        itemId: origin.item_id,
-        taskRef: task?.task_ref ?? namedPublicRef(text, origin.item_id)
-      },
-      text
-    )
+    if (task !== undefined)
+      return taskDoor({ itemId: origin.item_id, taskRef: task.task_ref }, task.text)
   }
   return yield* runDoor(sql, "Open run", source, context)
 })

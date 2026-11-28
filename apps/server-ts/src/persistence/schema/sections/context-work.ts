@@ -4,7 +4,11 @@ import {
   MAIN_SPACE_INSERT,
   SPACE_KIND_COLUMN
 } from "../../migrations/0183_main_space.js"
-import { SPACE_REF_COLUMN, SPACE_REF_INDEX } from "../../migrations/0211_space_task_refs.js"
+import {
+  MAIN_SPACE_REF_STATEMENT,
+  SPACE_REF_COLUMN,
+  SPACE_REF_INDEX
+} from "../../migrations/0211_space_task_refs.js"
 
 export const contextWorkSchemaSection = {
   name: "context.work",
@@ -53,5 +57,5 @@ export const mainSpaceSeedSection = {
   tables: [],
   indexes: [],
   triggers: [],
-  statements: [MAIN_SPACE_INSERT]
+  statements: [MAIN_SPACE_INSERT, MAIN_SPACE_REF_STATEMENT]
 } as const satisfies OperationalSchemaSection

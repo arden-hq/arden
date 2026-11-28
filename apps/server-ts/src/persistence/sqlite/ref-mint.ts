@@ -10,7 +10,7 @@ const REF_COLUMN = {
 
 export const REF_OWNER = { spaces: "spaces", tasks: "tasks" } as const
 
-type RefOwner = keyof typeof REF_COLUMN
+type RefOwner = (typeof REF_OWNER)[keyof typeof REF_OWNER]
 
 export const mintFreeRef = Effect.fn("RefMint.free")(function* (
   sql: SqlClient.SqlClient,
@@ -32,7 +32,7 @@ export const taskRefOf = Effect.fn("RefMint.taskRefOf")(function* (
   sql: SqlClient.SqlClient,
   itemId: string
 ) {
-  const [row] = yield* sql<{ readonly task_ref: string | null; readonly text: string }>`
-    SELECT task_ref, text FROM space_tasks WHERE item_id = ${itemId}`
-  return row === undefined ? undefined : (row.task_ref ?? namedPublicRef(row.text, itemId))
+  const [row] = yield* sql<{ readonly task_ref: string }>`
+    SELECT task_ref FROM space_tasks WHERE item_id = ${itemId}`
+  return row === undefined ? undefined : row.task_ref
 })

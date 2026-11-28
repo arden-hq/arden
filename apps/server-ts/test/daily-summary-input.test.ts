@@ -7,7 +7,6 @@ import {
   type ChatExcerpt
 } from "../src/automations/handlers/daily-summary.js"
 import { DayActivity } from "../src/persistence/automations/day-activity.js"
-import { namedPublicRef } from "../src/persistence/public-ref.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const chat = (name: string, owner: number, replies: number): ReadonlyArray<ChatExcerpt> => [
@@ -71,11 +70,11 @@ it("a day's Tasks and items are read once each, inside the day", async () => {
             created_at, state_version)
           VALUES ('sp', 'task-1', ${id}, '${type}', '${type} it', '${at}', ${id})`
       for (const statement of [
-        `INSERT INTO spaces (space_id, name, name_key, created_at, updated_at)
-          VALUES ('sp', 'Work', 'work', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`,
-        `INSERT INTO space_tasks (item_id, space_id, stable_key, text, status, owner, created_at,
+        `INSERT INTO spaces (space_id, space_ref, name, name_key, created_at, updated_at)
+          VALUES ('sp', 'work~000001', 'Work', 'work', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`,
+        `INSERT INTO space_tasks (item_id, task_ref, space_id, stable_key, text, status, owner, created_at,
             updated_at)
-          VALUES ('task-1', 'sp', 'task-1', 'Prepare the brief', 'done', 'worker',
+          VALUES ('task-1', 'prepare-the-brief~000001', 'sp', 'task-1', 'Prepare the brief', 'done', 'worker',
             '2026-11-04T08:00:00.000Z', '2026-11-04T09:00:00.000Z')`,
         event(1, "created", "2026-11-04T08:00:00.000Z"),
         event(2, "updated", "2026-11-04T08:30:00.000Z"),
@@ -93,9 +92,7 @@ it("a day's Tasks and items are read once each, inside the day", async () => {
       expect(day.taskEvents.map((change) => change.type)).toEqual(["created", "done"])
       expect(day.items.map((arrived) => arrived.itemId)).toEqual(["m-1"])
       const lines = taskExcerpts(day.taskEvents).lines
-      expect(lines.map((line) => line.ref)).toEqual([
-        `arden:task/${encodeURIComponent(namedPublicRef("Prepare the brief", "task-1"))}`
-      ])
+      expect(lines.map((line) => line.ref)).toEqual(["arden:task/prepare-the-brief~000001"])
       expect(lines[0]?.text).toContain("Prepare the brief")
       expect(lines[0]?.text).toContain("done it")
     })

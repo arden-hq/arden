@@ -201,7 +201,12 @@ export const readTaskAt = async (
 
 const requireUnchangedSinceRead = (run: ServerRunContext, task: TaskRecord): void => {
   const seen = run.observations.observed(observedKey.task(task.item_id))
-  if (seen !== undefined && seen !== taskRevision(task))
+  if (seen === undefined)
+    throw toolFault(
+      "This run has not read the Task. Read it with task_get, check what it says, and retry only if your change still applies.",
+      "Task not read"
+    )
+  if (seen !== taskRevision(task))
     throw toolFault(
       "The Task changed since this run read it. Read it again with task_get, check what changed, and retry only if your change still applies.",
       "Task changed"

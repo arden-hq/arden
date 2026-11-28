@@ -1,3 +1,5 @@
+import { observedKey } from "../src/tools/run-context.js"
+import { taskRevision } from "../src/tools/task-handle.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { TODO_EXPLANATION, TODO_REASON, TODO_STATUS } from "@arden-hq/protocol/sessions/todos"
 import { Effect } from "effect"
@@ -86,12 +88,14 @@ describe("task_finish without todo_update finish gate", () => {
 
         const reminder = renderTodoReminder(yield* todos.get(session.sessionId))
 
+        const observations = makeObservationRegistry()
+        observations.observe(observedKey.task(task.item_id), taskRevision(task))
+
         const output = yield* Effect.promise(() =>
           finishTool.execute(
             {
-              space_id: space.space_id,
+              space_ref: space.space_ref,
               key: "ship-notes",
-              expected_updated_at: task.updated_at,
               status: "done",
               completion_result: "Published the release notes.",
               completion_evidence: [
@@ -111,7 +115,7 @@ describe("task_finish without todo_update finish gate", () => {
                 runId,
                 turnId: "turn-1",
                 approvalMode: "ask",
-                observations: makeObservationRegistry(),
+                observations,
                 automationId: null,
                 authority: {
                   actor: { kind: ACTOR.person, session_id: session.sessionId },

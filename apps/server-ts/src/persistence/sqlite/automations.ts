@@ -713,7 +713,7 @@ export const makeAutomationStores = (
         function* ({ start, end }) {
           const taskEvents = yield* reader<{
             readonly item_id: string
-            readonly task_ref: string | null
+            readonly task_ref: string
             readonly title: string
             readonly space_name: string | null
             readonly event_type: string
@@ -746,7 +746,7 @@ export const makeAutomationStores = (
           return {
             taskEvents: taskEvents.map((r) => ({
               itemId: r.item_id,
-              taskRef: r.task_ref ?? namedPublicRef(r.title, r.item_id),
+              taskRef: r.task_ref,
               title: r.title,
               spaceName: r.space_name ?? undefined,
               type: r.event_type,
