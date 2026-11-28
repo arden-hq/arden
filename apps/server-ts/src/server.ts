@@ -144,7 +144,16 @@ const startConfiguredServer = async (options: HostedServerOptions): Promise<Serv
       deadline ??= performance.now() + (input?.budgetMs ?? 5_500)
       stopping ??= (async () => {
         const started = performance.now()
+        const phase = (name: string) =>
+          Effect.runPromise(
+            Effect.logInfo("Server stop phase", {
+              phase: name,
+              elapsedMs: Math.round(performance.now() - started)
+            })
+          ).catch(() => undefined)
+        await phase("drain")
         await drain({ reason: input?.reason ?? "quit" })
+        await phase("close")
         const exit = await Effect.runPromiseExit(
           Effect.gen(function* () {
             yield* lifecycle.close
@@ -154,6 +163,10 @@ const startConfiguredServer = async (options: HostedServerOptions): Promise<Serv
             })
             yield* closeServer(opened)
             yield* lifecycle.stopped
+            yield* Effect.logInfo("Server stop phase", {
+              phase: "closed",
+              elapsedMs: Math.round(performance.now() - started)
+            })
           })
         )
         if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) return

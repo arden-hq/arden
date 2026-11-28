@@ -207,7 +207,8 @@ const started = async (provider: ReturnType<typeof rig>["provider"]) => {
     })
     return { ok: response.ok, body: await response.json() }
   }
-  return { send, status, settled, history, turnWork, cancel }
+  const stop = () => server.stop({ reason: "quit", budgetMs: 5_500 })
+  return { send, status, settled, history, turnWork, cancel, stop }
 }
 
 const assistantTexts = (messages: ReadonlyArray<{ readonly role: string }>): Array<string> =>
@@ -450,11 +451,21 @@ describe("a chat turn over the OpenAI SDK transport", () => {
               arguments: JSON.stringify({ cmd: "sleep 30", yield_time_ms: 25_000 }),
               status: "completed"
             }
-            wire.send({ type: "response.output_item.added", output_index: 0, item })
-            wire.send({ type: "response.output_item.done", output_index: 0, item })
+            const said = {
+              type: "message",
+              id: "msg-1",
+              role: "assistant",
+              status: "completed",
+              content: [{ type: "output_text", text: "Running it.", annotations: [] }]
+            }
+            wire.send({ type: "response.output_item.added", output_index: 0, item: said })
+            wire.send({ type: "response.output_text.delta", output_index: 0, delta: "Running it." })
+            wire.send({ type: "response.output_item.done", output_index: 0, item: said })
+            wire.send({ type: "response.output_item.added", output_index: 1, item })
+            wire.send({ type: "response.output_item.done", output_index: 1, item })
             wire.send({
               type: "response.completed",
-              response: { id: "resp-sleep", output: [item], usage }
+              response: { id: "resp-sleep", output: [said, item], usage }
             })
             wire.end()
           }
@@ -473,7 +484,39 @@ describe("a chat turn over the OpenAI SDK transport", () => {
     const user = (await chat.history()).find((message) => message.role === ROLE.user)
     const work = await chat.turnWork(user?.turn_id ?? "")
     expect(work.split('"call-sleep"').length - 1).toBeGreaterThan(0)
+    expect(assistantTexts(await chat.history())).toContain("Running it.")
     await chat.settled(receiptRunId(await chat.send("Again")), "completed")
+  })
+
+  it("quits within its budget while a shell command runs", { timeout: 60_000 }, async () => {
+    const model = rig((exchange) =>
+      inputText(exchange).includes("function_call_output")
+        ? (wire) => answer(wire, "Done.")
+        : (wire) => {
+            const item = {
+              type: "function_call",
+              id: "fc-1",
+              call_id: "call-sleep",
+              name: "exec_command",
+              arguments: JSON.stringify({ cmd: "sleep 30", yield_time_ms: 25_000 }),
+              status: "completed"
+            }
+            wire.send({ type: "response.output_item.added", output_index: 0, item })
+            wire.send({ type: "response.output_item.done", output_index: 0, item })
+            wire.send({
+              type: "response.completed",
+              response: { id: "resp-sleep", output: [item], usage }
+            })
+            wire.end()
+          }
+    )
+    const chat = await started(model.provider)
+    receiptRunId(await chat.send("Wait a while", { approvalMode: { kind: "mode", mode: "allow" } }))
+    await expect.poll(() => model.exchanges.length, { timeout: 20_000 }).toBeGreaterThan(0)
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
+    const startedAt = Date.now()
+    await chat.stop()
+    expect(Date.now() - startedAt).toBeLessThan(7_000)
   })
 
   it(

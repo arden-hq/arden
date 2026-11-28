@@ -192,17 +192,26 @@ const terminateRunInTransaction = Effect.fn("SqliteChatWriteStore.terminateRun")
       options.kept.length === 0
         ? []
         : yield* validateInput(MessageListSchema, options.kept, operation).pipe(
-            Effect.map((kept) =>
-              kept.filter(
-                (message) =>
-                  message.role !== ROLE.tool ||
-                  typeof message.tool_call_id !== "string" ||
-                  !executed.has(message.tool_call_id)
+            Effect.map((kept) => {
+              const storedResults = new Map(
+                activeMessages.flatMap((message) =>
+                  message.role === ROLE.tool && typeof message.tool_call_id === "string"
+                    ? [[message.tool_call_id, message] as const]
+                    : []
+                )
               )
-            ),
-            Effect.flatMap((kept) =>
-              historyTail(sql, { sessionId: run.session_id, runId: run.run_id }, kept, operation)
-            ),
+              return kept.flatMap((message) => {
+                if (message.role !== ROLE.tool || typeof message.tool_call_id !== "string")
+                  return [message]
+                const stored = storedResults.get(message.tool_call_id)
+                if (stored !== undefined) return [stored]
+                return executed.has(message.tool_call_id) ? [] : [message]
+              })
+            }),
+            Effect.map((kept) => {
+              const stored = new Set(activeMessages.map((message) => message.message_id))
+              return kept.filter((message) => !stored.has(message.message_id))
+            }),
             Effect.catch((cause) =>
               Effect.logWarning("Could not keep the stopped Run's output", {
                 runId: run.run_id,

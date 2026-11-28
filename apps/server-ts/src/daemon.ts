@@ -197,7 +197,20 @@ const postOperationalEvent = (event: OperationalEvent): void => {
   parentPort.postMessage({ type: "operational_event", event })
 }
 
-const stop = async (reason: StopReason, budgetMs = 5_500): Promise<void> => {
+const STOP_GRACE_MS = 1_000
+
+const stop = (reason: StopReason, budgetMs = 5_500): Promise<void> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const overdue = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Stop exceeded its ${budgetMs} ms budget`)),
+      budgetMs + STOP_GRACE_MS
+    )
+  })
+  return Promise.race([stopWithin(reason, budgetMs), overdue]).finally(() => clearTimeout(timer))
+}
+
+const stopWithin = async (reason: StopReason, budgetMs: number): Promise<void> => {
   credentialRpc.abortAll()
   browserBridge.close()
   credentialVaultBridge.close()
