@@ -237,12 +237,20 @@ function SpaceTabBody({
   return (
     <SurfaceBody>
       <SpaceInstructions key={detail.key} spaceKey={detail.key} />
-      <SpaceLinks detail={detail} onOpenRules={onOpenRules} />
+      <SpaceLinks detail={detail} onOpenRules={onOpenRules} onClose={onClose} />
     </SurfaceBody>
   );
 }
 
-function SpaceLinks({ detail, onOpenRules }: { detail: SpaceDetail; onOpenRules: () => void }) {
+function SpaceLinks({
+  detail,
+  onOpenRules,
+  onClose
+}: {
+  detail: SpaceDetail;
+  onOpenRules: () => void;
+  onClose: () => void;
+}) {
   const mutable = useSpaceMutable();
   const kind = useStore((s) => selectSpaceKind(s, detail.key));
   const target = useMemo(() => spaceActionTarget(detail, kind), [detail, kind]);
@@ -269,7 +277,10 @@ function SpaceLinks({ detail, onOpenRules }: { detail: SpaceDetail; onOpenRules:
       label: memory.label,
       disabled: memory.availability.state === "disabled",
       title: memory.availability.state === "disabled" ? memory.availability.reason : undefined,
-      onOpen: () => runSpaceAction(memory.label, () => performSpaceAction(memory, target))
+      onOpen: () => {
+        onClose();
+        runSpaceAction(memory.label, () => performSpaceAction(memory, target));
+      }
     });
   links.push({
     key: "rules",

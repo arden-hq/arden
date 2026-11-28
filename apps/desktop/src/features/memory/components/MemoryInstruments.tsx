@@ -157,7 +157,7 @@ export function MemoryInstruments({
       <Button
         iconOnly
         size="sm"
-        className="mw-instrument-collapse"
+        className="mw-instrument-collapse absolute! top-[var(--selection-track-padding)] right-[var(--selection-track-padding)]"
         title={collapsed ? "Expand instruments" : "Compact instruments"}
         aria-label={collapsed ? "Expand instruments" : "Compact instruments"}
         aria-expanded={!collapsed}

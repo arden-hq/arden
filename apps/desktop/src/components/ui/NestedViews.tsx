@@ -10,7 +10,7 @@ import { useFocusWhen } from "@/lib/react/useFocusWhen";
 import { useMirror } from "@/lib/react/useMirror";
 
 const LAYER_KIND_CLASS: Record<NestedView["kind"], string> = {
-  menu: "flex flex-col gap-[var(--list-gap)]",
+  menu: "w-max flex flex-col gap-[var(--list-gap)]",
   "menu-form": "flex flex-col gap-[var(--list-gap)] w-59 pt-0.5 px-1 pb-1.5",
   peek: "w-full flex flex-col min-h-0 max-h-[calc(100dvh-3.5rem-var(--floating-edge))]"
 };
@@ -66,7 +66,7 @@ function NestedViewLayers({
           <div
             key={layer.id}
             className={clsx(
-              "nested-views__layer relative w-max [.arden-context-menu_&]:min-w-[calc(10rem-2*var(--row-inset))] transition-[opacity,filter] duration-[var(--motion-sheet)] ease-[var(--motion-text-swap-ease)] motion-reduce:duration-[var(--motion-reduced)] aria-[hidden]:absolute aria-[hidden]:top-0 aria-[hidden]:start-0 aria-[hidden]:opacity-0 aria-[hidden]:blur-[var(--motion-blur-content-swap)] aria-[hidden]:pointer-events-none motion-reduce:aria-[hidden]:blur-none",
+              "nested-views__layer relative [.arden-context-menu_&]:min-w-[calc(10rem-2*var(--row-inset))] transition-[opacity,filter] duration-[var(--motion-sheet)] ease-[var(--motion-text-swap-ease)] motion-reduce:duration-[var(--motion-reduced)] aria-[hidden]:absolute aria-[hidden]:top-0 aria-[hidden]:start-0 aria-[hidden]:opacity-0 aria-[hidden]:blur-[var(--motion-blur-content-swap)] aria-[hidden]:pointer-events-none motion-reduce:aria-[hidden]:blur-none",
               reducedMotion && "duration-[var(--motion-reduced)] aria-[hidden]:blur-none",
               enter &&
                 !reducedMotion &&
