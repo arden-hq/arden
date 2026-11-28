@@ -27,7 +27,8 @@ const outbox = (
   defer: (row, cause) =>
     Effect.sync(() => {
       deferred.push(`${row}:${Cause.hasDies(cause) ? "defect" : "failure"}`)
-    })
+    }),
+  nextAttemptAt: Effect.succeed(undefined)
 })
 
 describe("outbox drainer", () => {
@@ -47,7 +48,8 @@ describe("outbox drainer", () => {
       name: "test",
       pending: Effect.fail("unreadable"),
       deliver: () => Effect.succeed(true),
-      defer: () => Effect.void
+      defer: () => Effect.void,
+      nextAttemptAt: Effect.succeed(undefined)
     }
     const exit = await Effect.runPromiseExit(drainOutbox(failing))
     expect(Exit.isFailure(exit)).toBe(true)
@@ -103,7 +105,8 @@ describe("outbox drainer", () => {
       deadLetter: (row) =>
         Effect.sync(() => {
           deadLettered.push(row.id)
-        })
+        }),
+      nextAttemptAt: Effect.succeed(undefined)
     }
 
     expect(await Effect.runPromise(drainOutbox(bounded))).toBe(0)

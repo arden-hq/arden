@@ -35,6 +35,7 @@ export class PostStore extends Context.Service<
   {
     readonly post: (input: PostInput) => Effect.Effect<PostedMessage, PostStoreError>
     readonly pendingDeliveries: () => Effect.Effect<ReadonlyArray<PostDelivery>, PostStoreError>
+    readonly nextDeliveryAttemptAt: () => Effect.Effect<number | undefined, PostStoreError>
     readonly deliver: (delivery: PostDelivery) => Effect.Effect<boolean, PostStoreError>
     readonly defer: (delivery: PostDelivery, cause: string) => Effect.Effect<void, PostStoreError>
   }

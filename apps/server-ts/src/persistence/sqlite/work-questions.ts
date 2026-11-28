@@ -147,6 +147,8 @@ const questionAnswerBody = (
   })}</question_answer>`
 }
 
+const EXPIRE_BATCH = 32
+
 const focusChoices = [
   { id: "continue_here", label: "Continue here" },
   { id: "open_target", label: "Open target" }
@@ -186,7 +188,7 @@ export interface WorkQuestionSql {
   readonly questions: (
     options: RunQuestionListOptions
   ) => Effect.Effect<StoredRunQuestionList, WorkStoreError>
-  readonly expireQuestions: () => Effect.Effect<void, WorkStoreError>
+  readonly expireQuestions: () => Effect.Effect<number | undefined, WorkStoreError>
 }
 
 export const makeWorkQuestionSql = ({
@@ -332,9 +334,7 @@ export const makeWorkQuestionSql = ({
               )
               yield* sql`INSERT INTO run_question_timers (question_id, expires_at, seconds, fallback_choice_id)
                 VALUES (${questionId}, ${expiresAt}, ${timeout.seconds}, ${timeout.fallbackChoiceId})`
-              yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.revokedRuns, {
-                delayMs: Math.max(0, Date.parse(expiresAt) - Date.parse(now))
-              })
+              yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.revokedRuns)
             }
             if (request.permissionOffer !== undefined)
               yield* recordPermissionOfferInTransaction({
@@ -451,7 +451,7 @@ export const makeWorkQuestionSql = ({
     }),
     expireQuestions: Effect.fn("StoredRunQuestion.expire")(function* () {
       const now = DateTime.formatIso(yield* DateTime.now)
-      yield* writer
+      return yield* writer
         .transact(
           Effect.gen(function* () {
             const due = yield* sql<{ readonly question_id: string; readonly stopped: number }>`
@@ -460,7 +460,7 @@ export const makeWorkQuestionSql = ({
               JOIN run_questions AS question ON question.question_id = timer.question_id
               JOIN chat_runs AS run ON run.run_id = question.run_id
               WHERE timer.status = 'pending' AND (timer.expires_at <= ${now} OR ${stoppedRunSql("run")})
-              ORDER BY timer.expires_at, timer.question_id LIMIT 32`
+              ORDER BY timer.expires_at, timer.question_id LIMIT ${EXPIRE_BATCH}`
             for (const row of due) {
               const question = yield* get(row.question_id)
               const timer = question.timer
@@ -508,6 +508,11 @@ export const makeWorkQuestionSql = ({
               })
               yield* journalQuestionChange(row.question_id)
             }
+            if (due.length === EXPIRE_BATCH) return Date.parse(now)
+            const [next] = yield* sql<{ readonly due: string | null }>`
+              SELECT MIN(expires_at) AS due FROM run_question_timers
+              WHERE status = 'pending' AND expires_at > ${now}`
+            return next?.due == null ? undefined : Date.parse(next.due)
           })
         )
         .pipe(Effect.mapError(preserveWorkError("Could not expire question timers")))

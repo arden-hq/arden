@@ -30,6 +30,7 @@ const communicationOutbox = (
 ): Outbox<CommunicationDelivery, CommunicationStoreError, never> => ({
   name: "communication",
   pending: communication.pendingDeliveries(),
+  nextAttemptAt: communication.nextDeliveryAttemptAt(),
   deliver: communication.deliverEnvelope,
   attemptOf: (delivery) => delivery.attempt,
   classifyFailure: classifyCommunicationFailure,
@@ -60,6 +61,7 @@ const communicationOutbox = (
 const postOutbox = (posts: PostStore["Service"]): Outbox<PostDelivery, PostStoreError, never> => ({
   name: "posts",
   pending: posts.pendingDeliveries(),
+  nextAttemptAt: posts.nextDeliveryAttemptAt(),
   deliver: posts.deliver,
   attemptOf: (delivery) => delivery.attempt,
   defer: (delivery, cause) =>

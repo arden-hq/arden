@@ -39,7 +39,8 @@ describe("DeliveryScheduler", () => {
                 delivered.push(row)
                 return true
               }).pipe(Effect.tap(() => Deferred.succeed(drained, Date.now()))),
-            defer: () => Effect.void
+            defer: () => Effect.void,
+            nextAttemptAt: Effect.succeed(undefined)
           }
 
           yield* scheduler.register(DELIVERY_OUTBOX.workArrivals, outbox, {
@@ -92,7 +93,8 @@ describe("DeliveryScheduler", () => {
                 }
                 return true
               }),
-            defer: () => Effect.void
+            defer: () => Effect.void,
+            nextAttemptAt: Effect.succeed(undefined)
           }
 
           yield* scheduler.register(DELIVERY_OUTBOX.posts, outbox, { safetyIntervalMs: 30_000 })
@@ -134,7 +136,8 @@ describe("DeliveryScheduler", () => {
                 delivered.push(row)
                 return true
               }).pipe(Effect.tap(() => Deferred.succeed(drained, undefined))),
-            defer: () => Effect.void
+            defer: () => Effect.void,
+            nextAttemptAt: Effect.succeed(undefined)
           }
 
           yield* scheduler.register(DELIVERY_OUTBOX.communication, outbox, {
@@ -151,33 +154,68 @@ describe("DeliveryScheduler", () => {
     )
   })
 
-  it("wakes on scheduleAt delay without waiting for the 30s safety sweep", async () => {
+  it("runs the next pass at the due time a pass reports, not on the 30s sweep", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const scheduler = yield* makeDeliveryScheduler
-          const startupDone = yield* Deferred.make<void>()
           const retried = yield* Deferred.make<number>()
           let passes = 0
+          let firstEndedAt = 0
 
           yield* scheduler.registerTask(
             DELIVERY_OUTBOX.revokedRuns,
             DELIVERY_OUTBOX.revokedRuns,
             Effect.gen(function* () {
               passes += 1
-              if (passes === 1) yield* Deferred.succeed(startupDone, undefined)
-              if (passes === 2) yield* Deferred.succeed(retried, Date.now())
+              if (passes === 1) {
+                firstEndedAt = Date.now()
+                return firstEndedAt + 80
+              }
+              yield* Deferred.succeed(retried, Date.now())
+              return undefined
             }),
             { safetyIntervalMs: 30_000 }
           )
 
-          yield* Deferred.await(startupDone)
-          const scheduledAt = Date.now()
-          yield* scheduler.scheduleAt(DELIVERY_OUTBOX.revokedRuns, 80)
-
           const ranAt = yield* Deferred.await(retried)
-          expect(ranAt - scheduledAt).toBeGreaterThanOrEqual(60)
-          expect(ranAt - scheduledAt).toBeLessThan(1_000)
+          expect(ranAt - firstEndedAt).toBeGreaterThanOrEqual(60)
+          expect(ranAt - firstEndedAt).toBeLessThan(1_000)
+        })
+      )
+    )
+  })
+
+  it("wakes a registered outbox at the next attempt time its store reports", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const scheduler = yield* makeDeliveryScheduler
+          const delivered = yield* Deferred.make<number>()
+          const deferredAt = Date.now()
+          let dueAt: number | undefined = deferredAt + 80
+
+          const outbox: Outbox<string, never, never> = {
+            name: DELIVERY_OUTBOX.workArrivals,
+            pending: Effect.sync(() =>
+              dueAt !== undefined && Date.now() >= dueAt ? ["retry"] : []
+            ),
+            deliver: () =>
+              Effect.sync(() => {
+                dueAt = undefined
+                return true
+              }).pipe(Effect.tap(() => Deferred.succeed(delivered, Date.now()))),
+            defer: () => Effect.void,
+            nextAttemptAt: Effect.sync(() => dueAt)
+          }
+
+          yield* scheduler.register(DELIVERY_OUTBOX.workArrivals, outbox, {
+            safetyIntervalMs: 30_000
+          })
+
+          const ranAt = yield* Deferred.await(delivered)
+          expect(ranAt - deferredAt).toBeGreaterThanOrEqual(60)
+          expect(ranAt - deferredAt).toBeLessThan(1_000)
         })
       )
     )

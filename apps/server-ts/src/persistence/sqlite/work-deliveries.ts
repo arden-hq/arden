@@ -31,6 +31,7 @@ import {
 import { parentCompletion } from "../runs/parent-completion.js"
 import { personRunSql } from "./authority-sql.js"
 import { preserveWorkError, workStorage } from "./work-items.js"
+import { nextPendingAttemptAt } from "./delivery-due.js"
 import { quietRunOutcome } from "./run-ending.js"
 import { runAuthorityState } from "./run-context.js"
 import { sessionAncestors } from "./tree-walk.js"
@@ -433,6 +434,7 @@ export const makeWorkDeliverySql = ({
 }: Pick<PersistenceDeps, "writer" | "sessionEvents" | "diagnostics">): Pick<
   WorkStore["Service"],
   | "pendingDeliveries"
+  | "nextDeliveryAttemptAt"
   | "discardStoppedResults"
   | "deferDelivery"
   | "deadLetterDelivery"
@@ -486,6 +488,10 @@ export const makeWorkDeliverySql = ({
 
   return {
     pendingDeliveries: makePendingDeliveries({ writer, sessionEvents, diagnostics }),
+    nextDeliveryAttemptAt: () =>
+      nextPendingAttemptAt(sql, turnDeliveryKindSql(sql, sql`payload`)).pipe(
+        Effect.mapError(workStorage("Could not read the next arrival retry"))
+      ),
     reportNoChange: Effect.fn(function* (runId, reason) {
       const valid = yield* Schema.decodeUnknownEffect(
         Schema.Struct({

@@ -36,12 +36,7 @@ export interface Outbox<Row, E, R> {
   readonly classifyFailure?: (cause: Cause.Cause<unknown>) => OutboxFailureKind
   readonly attemptOf?: (row: Row) => number
   readonly maxAttempts?: number
-}
-
-export interface OutboxDrainResult {
-  readonly delivered: number
-  readonly deferred: number
-  readonly minRetryDelayMs: number | undefined
+  readonly nextAttemptAt: Effect.Effect<number | undefined, E, R>
 }
 
 const RETRY_LADDER_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000] as const
@@ -75,14 +70,12 @@ const shouldDeadLetter = <Row, E, R>(
   return outbox.attemptOf(row) + 1 >= (outbox.maxAttempts ?? OUTBOX_MAX_ATTEMPTS)
 }
 
-export const drainOutboxWithStats = Effect.fn("Outbox.drain")(function* <Row, E, R>(
+export const drainOutbox = Effect.fn("Outbox.drain")(function* <Row, E, R>(
   outbox: Outbox<Row, E, R>
-): Effect.fn.Return<OutboxDrainResult, E, R> {
+): Effect.fn.Return<number, E, R> {
   yield* Effect.annotateCurrentSpan("outbox", outbox.name)
   const rows = yield* outbox.pending
   let delivered = 0
-  let deferred = 0
-  let minRetryDelayMs: number | undefined
   for (const row of rows) {
     const exit = yield* Effect.exit(outbox.deliver(row))
     if (Exit.isFailure(exit)) {
@@ -90,17 +83,10 @@ export const drainOutboxWithStats = Effect.fn("Outbox.drain")(function* <Row, E,
         yield* outbox.deadLetter(row, exit.cause)
       } else {
         yield* outbox.defer(row, exit.cause)
-        deferred += 1
-        const delayMs = outboxRetryDelayMs((outbox.attemptOf?.(row) ?? 0) + 1)
-        minRetryDelayMs =
-          minRetryDelayMs === undefined ? delayMs : Math.min(minRetryDelayMs, delayMs)
       }
     } else if (exit.value) {
       delivered += 1
     }
   }
-  return { delivered, deferred, minRetryDelayMs }
+  return delivered
 })
-
-export const drainOutbox = <Row, E, R>(outbox: Outbox<Row, E, R>): Effect.Effect<number, E, R> =>
-  drainOutboxWithStats(outbox).pipe(Effect.map((result) => result.delivered))

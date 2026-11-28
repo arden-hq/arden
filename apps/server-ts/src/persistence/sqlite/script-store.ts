@@ -21,6 +21,7 @@ import type { PersistenceDeps } from "./deps.js"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import type { UnitOfWork } from "../unit-of-work.js"
 import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
+import { nextPendingAttemptAt } from "./delivery-due.js"
 import {
   MAX_SCRIPT_RESULT_ATTEMPTS,
   SCRIPT_DELIVERY_DEFERRAL,
@@ -282,6 +283,11 @@ export const makeScriptResults = ({
         )
       )
     }),
+    nextAttemptAt: () =>
+      nextPendingAttemptAt(
+        sql,
+        sql`json_extract(payload, '$.kind') = 'script_result' AND attempt_count < ${MAX_SCRIPT_RESULT_ATTEMPTS}`
+      ).pipe(Effect.mapError(resultErr("storage", "Could not read the next script result retry"))),
     admitted: Effect.fn("ScriptResults.admitted")(function* (delivery: ScriptResultDelivery) {
       const id = { workflowRef: delivery.payload.workflowRef, attempt: delivery.payload.attempt }
       const clientId = workflowDeliveryClientId(id)

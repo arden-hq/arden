@@ -1,7 +1,7 @@
 import { Cause, Clock, Context, Effect, Layer, Option, Queue, type Scope } from "effect"
 import { timerSleep } from "../lib/timer-sleep.js"
 import { UnitOfWork } from "../persistence/unit-of-work.js"
-import { drainOutboxWithStats, outboxRetryDelayMs, type Outbox } from "./outbox.js"
+import { drainOutbox, outboxRetryDelayMs, type Outbox } from "./outbox.js"
 
 export const DELIVERY_OUTBOX = {
   workArrivals: "work_arrivals",
@@ -22,7 +22,6 @@ interface DeliveryScheduleOptions {
 
 export interface DeliverySchedulerService {
   readonly notify: (key: OutboxKey) => Effect.Effect<void>
-  readonly scheduleAt: (key: OutboxKey, delayMs: number) => Effect.Effect<void>
   readonly register: <Row, E, R>(
     key: OutboxKey,
     outbox: Outbox<Row, E, R>,
@@ -31,7 +30,7 @@ export interface DeliverySchedulerService {
   readonly registerTask: <E, R>(
     key: OutboxKey,
     name: string,
-    run: Effect.Effect<number | void, E, R>,
+    run: Effect.Effect<number | undefined, E, R>,
     options?: DeliveryScheduleOptions
   ) => Effect.Effect<void, never, R | Scope.Scope>
 }
@@ -39,48 +38,21 @@ export interface DeliverySchedulerService {
 interface WakeChannel {
   readonly signal: Queue.Queue<void>
   runNow: boolean
-  scheduledAt: number | undefined
 }
 
 const waitForNextPass = Effect.fn("DeliveryScheduler.waitForNextPass")(function* (
   channel: WakeChannel,
   safetyIntervalMs: number,
-  retryDelayMs: number | undefined
+  dueAt: number | undefined
 ) {
   const now = yield* Clock.currentTimeMillis
-  if (retryDelayMs !== undefined) {
-    const retryAt = now + Math.max(MIN_RETRY_WAIT_MS, retryDelayMs)
-    if (channel.scheduledAt === undefined || retryAt < channel.scheduledAt) {
-      channel.scheduledAt = retryAt
-    }
-  }
   const safetyAt = now + safetyIntervalMs
-  while (true) {
-    if (channel.runNow) {
-      channel.runNow = false
-      return
-    }
-    const current = yield* Clock.currentTimeMillis
-    const target =
-      channel.scheduledAt === undefined ? safetyAt : Math.min(safetyAt, channel.scheduledAt)
-    const waitMs = target - current
-    if (waitMs <= 0) {
-      if (channel.scheduledAt !== undefined && channel.scheduledAt <= current) {
-        channel.scheduledAt = undefined
-      }
-      return
-    }
-    const woke = yield* Effect.raceFirst(
-      Queue.take(channel.signal).pipe(Effect.as(true)),
-      timerSleep(waitMs).pipe(Effect.as(false))
-    )
-    if (!woke) {
-      const afterSleep = yield* Clock.currentTimeMillis
-      if (channel.scheduledAt !== undefined && channel.scheduledAt <= afterSleep) {
-        channel.scheduledAt = undefined
-      }
-      return
-    }
+  const target =
+    dueAt === undefined ? safetyAt : Math.min(safetyAt, Math.max(dueAt, now + MIN_RETRY_WAIT_MS))
+  while (!channel.runNow) {
+    const waitMs = target - (yield* Clock.currentTimeMillis)
+    if (waitMs <= 0) return
+    yield* Effect.raceFirst(Queue.take(channel.signal), timerSleep(waitMs))
   }
 })
 
@@ -88,11 +60,7 @@ export const makeDeliveryScheduler: Effect.Effect<DeliverySchedulerService> = Ef
   function* () {
     const channels = new Map<OutboxKey, WakeChannel>()
     for (const key of Object.values(DELIVERY_OUTBOX)) {
-      channels.set(key, {
-        signal: yield* Queue.sliding<void>(1),
-        runNow: false,
-        scheduledAt: undefined
-      })
+      channels.set(key, { signal: yield* Queue.sliding<void>(1), runNow: false })
     }
 
     const channelOf = (key: OutboxKey): WakeChannel => {
@@ -108,30 +76,32 @@ export const makeDeliveryScheduler: Effect.Effect<DeliverySchedulerService> = Ef
         return Queue.offer(channel.signal, undefined).pipe(Effect.asVoid)
       })
 
-    const scheduleAt: DeliverySchedulerService["scheduleAt"] = (key, delayMs) =>
-      delayMs <= 0
-        ? notify(key)
-        : Effect.gen(function* () {
-            const channel = channelOf(key)
-            const target = (yield* Clock.currentTimeMillis) + delayMs
-            if (channel.scheduledAt === undefined || target < channel.scheduledAt) {
-              channel.scheduledAt = target
-              yield* Queue.offer(channel.signal, undefined)
-            }
-          })
-
-    const loop = <R>(
+    const loop = <E, R>(
       key: OutboxKey,
-      pass: Effect.Effect<number | undefined, never, R>,
+      name: string,
+      pass: Effect.Effect<number | undefined, E, R>,
       options?: DeliveryScheduleOptions
     ): Effect.Effect<void, never, R | Scope.Scope> => {
       const safetyIntervalMs = options?.safetyIntervalMs ?? DEFAULT_DELIVERY_SAFETY_INTERVAL_MS
       const channel = channelOf(key)
+      const guarded = pass.pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("Delivery pass failed; rows stay pending", {
+                outbox: name,
+                cause
+              }).pipe(
+                Effect.andThen(Clock.currentTimeMillis),
+                Effect.map((now) => now + outboxRetryDelayMs(1))
+              )
+        )
+      )
       const worker = Effect.gen(function* () {
         while (true) {
           channel.runNow = false
-          const retryDelayMs = yield* pass
-          yield* waitForNextPass(channel, safetyIntervalMs, retryDelayMs)
+          const dueAt = yield* guarded
+          yield* waitForNextPass(channel, safetyIntervalMs, dueAt)
         }
       })
       return Effect.forkScoped(worker).pipe(Effect.asVoid)
@@ -140,49 +110,20 @@ export const makeDeliveryScheduler: Effect.Effect<DeliverySchedulerService> = Ef
     const register: DeliverySchedulerService["register"] = (key, outbox, options) =>
       loop(
         key,
-        drainOutboxWithStats(outbox).pipe(
-          Effect.map((result) => result.minRetryDelayMs),
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.interrupt
-              : Effect.logWarning("Outbox drain failed; rows stay pending", {
-                  outbox: outbox.name,
-                  cause
-                }).pipe(Effect.as<number | undefined>(outboxRetryDelayMs(1)))
-          )
-        ),
+        outbox.name,
+        drainOutbox(outbox).pipe(Effect.andThen(outbox.nextAttemptAt)),
         options
       )
 
     const registerTask: DeliverySchedulerService["registerTask"] = (key, name, run, options) =>
-      loop(
-        key,
-        run.pipe(
-          Effect.as<number | undefined>(undefined),
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.interrupt
-              : Effect.logWarning("Scheduled delivery task failed", {
-                  outbox: name,
-                  cause
-                }).pipe(Effect.as<number | undefined>(outboxRetryDelayMs(1)))
-          )
-        ),
-        options
-      )
+      loop(key, name, run, options)
 
-    return {
-      notify,
-      scheduleAt,
-      register,
-      registerTask
-    }
+    return { notify, register, registerTask }
   }
 )
 
 const defaultDeliveryScheduler: DeliverySchedulerService = {
   notify: () => Effect.void,
-  scheduleAt: () => Effect.void,
   register: (key, outbox, options) =>
     Effect.flatMap(makeDeliveryScheduler, (scheduler) => scheduler.register(key, outbox, options)),
   registerTask: (key, name, run, options) =>
@@ -207,12 +148,9 @@ export const deliverySchedulerLayer: Layer.Layer<never> = Layer.effect(
 )
 
 export const notifyDeliveryAfterCommit = Effect.fn("DeliveryScheduler.notifyAfterCommit")(
-  function* (key: OutboxKey, options?: { readonly delayMs?: number }) {
+  function* (key: OutboxKey) {
     const scheduler = yield* DeliveryScheduler
-    const notify =
-      options?.delayMs === undefined
-        ? scheduler.notify(key)
-        : scheduler.scheduleAt(key, options.delayMs)
+    const notify = scheduler.notify(key)
     const unit = yield* Effect.serviceOption(UnitOfWork)
     if (Option.isSome(unit)) {
       yield* unit.value.afterCommit(notify)

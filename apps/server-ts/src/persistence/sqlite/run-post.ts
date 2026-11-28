@@ -7,6 +7,7 @@ import { Clock, Effect, Option, Schema } from "effect"
 import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
 import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
 import { iso } from "../../runtime/clock.js"
+import { nextPendingAttemptAt } from "./delivery-due.js"
 import {
   PostTaskPartsSchema,
   postTaskParts,
@@ -406,5 +407,10 @@ export const makePostStore = ({
       .pipe(Effect.mapError(storage("Could not schedule the post retry")))
   })
 
-  return PostStore.of({ post, pendingDeliveries, deliver, defer })
+  const nextDeliveryAttemptAt = () =>
+    nextPendingAttemptAt(sql, sql`json_extract(payload, '$.kind') = 'post'`).pipe(
+      Effect.mapError(storage("Could not read the next post retry"))
+    )
+
+  return PostStore.of({ post, pendingDeliveries, nextDeliveryAttemptAt, deliver, defer })
 }

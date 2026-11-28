@@ -25,6 +25,7 @@ import { CommunicationStore, CommunicationStoreError } from "../continuity/store
 import { SESSION_LIFECYCLE_STREAM_ID, type SessionLifecycleEvents } from "../sessions/events.js"
 import { chatHref } from "../../sessions/chat-href.js"
 import { iso } from "../../runtime/clock.js"
+import { nextPendingAttemptAt } from "./delivery-due.js"
 import { hideFromActiveContext, liftChat } from "./session-rows.js"
 import { messageAuthor, StoredMessageEnvelopeSchema } from "../transcript/model.js"
 import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
@@ -351,6 +352,10 @@ export const makeCommunicationStore = ({
           ORDER BY created_at, delivery_id LIMIT 32`
       return rows.map((row) => ({ deliveryId: row.delivery_id, attempt: row.attempt_count }))
     }, Effect.mapError(preserveStorage)),
+    nextDeliveryAttemptAt: () =>
+      nextPendingAttemptAt(sql, sql`json_extract(payload, '$.kind') = 'communication'`).pipe(
+        Effect.mapError(preserveStorage)
+      ),
     deliverEnvelope: Effect.fn("CommunicationStore.deliverEnvelope")(function* (delivery) {
       return yield* writer.transact(
         Effect.gen(function* () {

@@ -222,6 +222,7 @@ const scriptResultOutbox = (
 ): Outbox<ScriptResultDelivery, ScriptResultError, never> => ({
   name: "script_results",
   pending: input.results.pending(input.limit),
+  nextAttemptAt: input.results.nextAttemptAt(),
   deliver: Effect.fn("ScriptResultDelivery.deliver")(function* (delivery) {
     const identity = {
       workflowRef: delivery.payload.workflowRef,

@@ -51,6 +51,7 @@ export class ScriptResults extends Context.Service<
     readonly pending: (
       limit: number
     ) => Effect.Effect<ReadonlyArray<ScriptResultDelivery>, ScriptResultError>
+    readonly nextAttemptAt: () => Effect.Effect<number | undefined, ScriptResultError>
     readonly admitted: (delivery: ScriptResultDelivery) => Effect.Effect<boolean, ScriptResultError>
     readonly markDelivered: (deliveryId: string) => Effect.Effect<void, ScriptResultError>
     readonly text: (script: {

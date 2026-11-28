@@ -11,7 +11,7 @@ import type { StoredInteractionSender } from "../persistence/transcript/interact
 import { WorkStore, type WorkStoreError } from "../persistence/work/store.js"
 import { DELIVERY_OUTBOX, DeliveryScheduler } from "../runtime/delivery-scheduler.js"
 import { serializeOperationalCause } from "../runtime/operational-events.js"
-import { outboxRetryDelayMs, type Outbox } from "../runtime/outbox.js"
+import type { Outbox } from "../runtime/outbox.js"
 
 const arrivalBatches = (
   deliveries: ReadonlyArray<RunDelivery>
@@ -99,15 +99,6 @@ const settleDeliveryFailure = (
       })
     ),
     Effect.andThen(
-      Effect.gen(function* () {
-        const scheduler = yield* DeliveryScheduler
-        yield* scheduler.scheduleAt(
-          DELIVERY_OUTBOX.workArrivals,
-          outboxRetryDelayMs(delivery.attempt + 1)
-        )
-      })
-    ),
-    Effect.andThen(
       Effect.logWarning("Run arrival remains pending", {
         deliveryId: delivery.deliveryId,
         error
@@ -141,17 +132,20 @@ export const workArrivals = (
   defer: (group, cause) =>
     Effect.forEach(group, (delivery) => settleDeliveryFailure(work, delivery, cause), {
       discard: true
-    })
+    }),
+  nextAttemptAt: work.nextDeliveryAttemptAt()
 })
 
 const cancelRevokedRuns = Effect.fn("WorkArrivals.cancelRevoked")(function* (
   work: WorkStore["Service"],
   chat: ChatMessage["Service"]
 ) {
-  yield* work
+  const nextTimerAt = yield* work
     .expireQuestions()
     .pipe(
-      Effect.catchCause((cause) => Effect.logWarning("Could not expire question timers", cause))
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not expire question timers", cause).pipe(Effect.as(undefined))
+      )
     )
   const revoked = yield* work.revokedRuns()
   yield* Effect.forEach(revoked, (run) =>
@@ -163,6 +157,7 @@ const cancelRevokedRuns = Effect.fn("WorkArrivals.cancelRevoked")(function* (
         )
       )
   )
+  return nextTimerAt
 })
 
 const ARRIVAL_WAKE_EVENTS: ReadonlySet<string> = new Set([
