@@ -1,5 +1,7 @@
 import {
+  AUTOMATION_EVENT_LINK,
   automationState,
+  type AutomationEventLink,
   type AutomationEventType,
   type AutomationRun,
   type AutomationRunSkip,
@@ -140,4 +142,18 @@ export function checkedBy(
   if (backend === "llm") return "the Helper";
   if (backend === "endpoint") return "your endpoint";
   return localModels.find((m) => m.id === backend)?.name ?? "the decision model";
+}
+
+export function skippedEventTaskId(link: AutomationEventLink): string | undefined {
+  switch (link.kind) {
+    case AUTOMATION_EVENT_LINK.task:
+    case AUTOMATION_EVENT_LINK.task_with_ref:
+      return link.item_id;
+    case AUTOMATION_EVENT_LINK.none:
+    case AUTOMATION_EVENT_LINK.chat:
+    case AUTOMATION_EVENT_LINK.memory_page:
+    case AUTOMATION_EVENT_LINK.connection_item:
+    case AUTOMATION_EVENT_LINK.connection_item_with_page:
+      return undefined;
+  }
 }

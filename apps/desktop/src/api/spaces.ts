@@ -65,7 +65,7 @@ export function savePinnedSpaces(spaceIds: readonly string[]): Promise<SpacesOve
 
 export async function fetchSpaceByRef(spaceRef: string): Promise<Space | undefined> {
   try {
-    return await apiDecoded(`/spaces/by-ref/${encodeURIComponent(spaceRef)}`, spaceDecoders.space);
+    return await apiDecoded(spaceRoutes.byRef(spaceRef), spaceDecoders.space);
   } catch (error) {
     if (isApiStatus(error, 404)) return undefined;
     throw error;
@@ -74,7 +74,7 @@ export async function fetchSpaceByRef(spaceRef: string): Promise<Space | undefin
 
 export async function fetchTaskByRef(taskRef: string): Promise<SpaceTask | undefined> {
   try {
-    return await apiJson<SpaceTask>(`/spaces/work/by-ref/${encodeURIComponent(taskRef)}`);
+    return await apiJson<SpaceTask>(workRoutes.byRef(taskRef));
   } catch (error) {
     if (isApiStatus(error, 404)) return undefined;
     throw error;

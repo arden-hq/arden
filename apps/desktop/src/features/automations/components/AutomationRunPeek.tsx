@@ -18,6 +18,7 @@ import {
   runError,
   runResult,
   runStampParts,
+  skippedEventTaskId,
   skippedEventWords
 } from "@/features/automations/lib/automationRuns";
 import { localWidth } from "@/hooks/useDragWidth";
@@ -58,14 +59,15 @@ function SkippedRunBody({
   const { subject, predicate } = skippedEventWords(skip.event);
   const rwe = skip.run_with_event;
   const link = skip.event.link;
+  const taskId = skippedEventTaskId(link);
 
   let linkAction: { id: string; label: string; onClick: () => void } | null = null;
   if (link.kind === AUTOMATION_EVENT_LINK.chat)
     linkAction = { id: "chat", label: "Open chat", onClick: () => onOpenChat(link.session_id) };
   else if (link.kind === AUTOMATION_EVENT_LINK.memory_page)
     linkAction = { id: "page", label: "Open page", onClick: () => onOpenPage(link.path) };
-  else if (link.kind === AUTOMATION_EVENT_LINK.task)
-    linkAction = { id: "task", label: "Open Task", onClick: () => openTaskPeek(link.item_id) };
+  else if (taskId !== undefined)
+    linkAction = { id: "task", label: "Open Task", onClick: () => openTaskPeek(taskId) };
   else if (link.kind === AUTOMATION_EVENT_LINK.connection_item_with_page)
     linkAction = {
       id: "item",

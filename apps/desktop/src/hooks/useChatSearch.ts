@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   CHAT_SEARCH_MATCH,
   type ChatSearchByMessage,
+  type ChatSearchByName,
   type ChatSearchChat,
   type ChatSearchResponse
 } from "@arden-hq/protocol/sessions";
@@ -21,13 +22,19 @@ export type ChatSearchStatus = "idle" | "searching" | "failed" | "done";
 export interface ChatSearch {
   readonly status: ChatSearchStatus;
   readonly hits: readonly ChatSearchByMessage[];
+  readonly titles: readonly ChatSearchByName[];
   readonly more: boolean;
 }
 
 const NO_HITS: readonly ChatSearchByMessage[] = [];
+const NO_TITLES: readonly ChatSearchByName[] = [];
 
 function isMessageHit(chat: ChatSearchChat): chat is ChatSearchByMessage {
   return chat.match === CHAT_SEARCH_MATCH.message;
+}
+
+function isTitleHit(chat: ChatSearchChat): chat is ChatSearchByName {
+  return chat.match === CHAT_SEARCH_MATCH.name;
 }
 
 function statusOf(ready: boolean, searched: Searched | undefined, query: string): ChatSearchStatus {
@@ -54,10 +61,14 @@ export function useChatSearch(query: string, on: boolean): ChatSearch {
     { restartOn: [trimmed] }
   );
 
-  const response = ready && searched?.kind === "found" ? searched.response : undefined;
+  const response =
+    ready && searched?.kind === "found" && searched.query === trimmed
+      ? searched.response
+      : undefined;
   return {
     status: statusOf(ready, searched, trimmed),
     hits: response?.chats.filter(isMessageHit) ?? NO_HITS,
+    titles: response?.chats.filter(isTitleHit) ?? NO_TITLES,
     more: response?.has_more === true
   };
 }

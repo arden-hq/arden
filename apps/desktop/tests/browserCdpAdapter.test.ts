@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DirectCdpAdapter, handOver } from "../electron/browser-cdp-adapter.ts";
-import { EXTRA_CDP } from "../electron/browser-cdp-dom.ts";
+import { EXTRA_CDP, inProcessRefs, type RefEntry } from "../electron/browser-cdp-dom.ts";
 
 function createFakePage(
   onCall: (method: string, params: Record<string, unknown> | undefined) => void = () => {}
@@ -187,4 +187,69 @@ describe("DirectCdpAdapter", () => {
     expect(sentAfterMove).toEqual([]);
     adapter.dispose();
   });
+
+  test("taking control during an annotated screenshot still removes the badges", async () => {
+    let adapter: DirectCdpAdapter | undefined;
+    const page = createFakePage((method) => {
+      if (method === "Page.captureScreenshot") adapter?.cancel("tab-1");
+    });
+    const tab = { id: "tab-1", ownership: "agent", viewScale: 1, guest: page.guest };
+    adapter = new DirectCdpAdapter({
+      browserManager: { requireTab: () => tab, acquireAgentActivity: () => () => {} }
+    });
+    await adapter.execute("tab-1", "snapshot", ["-i"]);
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "arden-cdp-shot-"));
+    try {
+      await adapter.execute("tab-1", "screenshot", [path.join(dir, "a.png"), "--annotate"]);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+    expect(
+      page.calls.some((call) => String(call.params?.expression).includes("overlay\")?.remove()"))
+    ).toBe(true);
+    adapter.dispose();
+  });
+
+  test("a cancelled command does not finish as a partial snapshot", async () => {
+    let adapter: DirectCdpAdapter | undefined;
+    let described = 0;
+    const page = createFakePage((method) => {
+      if (method === EXTRA_CDP.describeNode && (described += 1) === 1) adapter?.cancel("tab-1");
+    });
+    const base = page.guest.debugger.sendCommand;
+    page.guest.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) =>
+      method === EXTRA_CDP.getFullAXTree
+        ? {
+            nodes: [
+              { nodeId: "1", ignored: false, role: { value: "RootWebArea" }, name: { value: "" }, childIds: ["2", "3"] },
+              { nodeId: "2", ignored: false, role: { value: "Iframe" }, name: { value: "" }, backendDOMNodeId: 201, childIds: [] },
+              { nodeId: "3", ignored: false, role: { value: "Iframe" }, name: { value: "" }, backendDOMNodeId: 202, childIds: [] }
+            ]
+          }
+        : base(method, params);
+    const tab = { id: "tab-1", ownership: "agent", viewScale: 1, guest: page.guest };
+    adapter = new DirectCdpAdapter({
+      browserManager: { requireTab: () => tab, acquireAgentActivity: () => () => {} }
+    });
+    await expect(adapter.execute("tab-1", "snapshot", ["-i"])).rejects.toThrow();
+    adapter.dispose();
+  });
+});
+
+test("refs held through a closed session keep only elements reachable without a frame session", () => {
+  const entry = (ref: string, sessionId: string | undefined, ownerSession: string | undefined): [string, RefEntry] => [
+    ref,
+    {
+      ref,
+      role: "button",
+      name: ref,
+      backendNodeId: 1,
+      sessionId,
+      owners: ownerSession === undefined ? [] : [{ sessionId: ownerSession, backendNodeId: 2 }]
+    }
+  ];
+  const kept = inProcessRefs(
+    new Map([entry("@e1", undefined, undefined), entry("@e2", "frame", undefined), entry("@e3", undefined, "frame")])
+  );
+  expect([...kept.keys()]).toEqual(["@e1"]);
 });

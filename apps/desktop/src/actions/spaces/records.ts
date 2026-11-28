@@ -18,9 +18,9 @@ export async function refreshSpaceRecords(invalidate = false): Promise<void> {
   const before = getState().spaces.recordsById;
   await fetchLatestQuery(["spaces", "records"], () => listSpacesApi(), {
     invalidate,
-    land: (records) => {
+    land: async (records) => {
       if (getState().spaces.recordsById !== before)
-        void refreshSpaceRecords(true).catch(() => undefined);
+        await refreshSpaceRecords(true).catch(() => undefined);
       else getState().setSpaceRecords(records);
     }
   });

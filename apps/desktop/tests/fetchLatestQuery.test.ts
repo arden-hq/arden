@@ -76,6 +76,45 @@ describe("fetchLatestQuery", () => {
     expect(queryClient.getQueryData(["k"])).toBe("fresh");
   });
 
+  test("a joining caller leaves landing to the request it joined", async () => {
+    const landed: string[] = [];
+    const slow = gate<string>();
+    const first = fetchLatestQuery(["k"], () => slow.promise, {
+      invalidate: false,
+      land: (data) => landed.push(`first:${data}`)
+    });
+    const second = fetchLatestQuery(["k"], async () => "unused", {
+      invalidate: false,
+      land: (data) => landed.push(`second:${data}`)
+    });
+    slow.resolve("joined");
+    expect(await Promise.all([first, second])).toEqual(["joined", "joined"]);
+    expect(landed).toEqual(["first:joined"]);
+  });
+
+  test("a superseded caller never reruns its own read", async () => {
+    let staleReads = 0;
+    const first = fetchLatestQuery<string>(["k"], ({ signal }) => {
+      staleReads += 1;
+      return never(signal);
+    });
+    const second = fetchLatestQuery(["k"], async () => "fresh");
+    expect(await Promise.all([first, second])).toEqual(["fresh", "fresh"]);
+    expect(staleReads).toBe(1);
+  });
+
+  test("a load settles only after its landing finishes", async () => {
+    const order: string[] = [];
+    await fetchLatestQuery(["k"], async () => 1, {
+      land: async () => {
+        await Promise.resolve();
+        order.push("landed");
+      }
+    });
+    order.push("settled");
+    expect(order).toEqual(["landed", "settled"]);
+  });
+
   test("a later load after settling runs fresh", async () => {
     expect(await fetchLatestQuery(["k"], async () => 1)).toBe(1);
     expect(await fetchLatestQuery(["k"], async () => 2)).toBe(2);

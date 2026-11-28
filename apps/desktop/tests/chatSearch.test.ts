@@ -79,7 +79,7 @@ const settle = () =>
     await new Promise((resolve) => setTimeout(resolve, 200));
   });
 
-test("message hits arrive after the pause; chat-name matches stay with the local list", async () => {
+test("message hits arrive after the pause; chat-name matches come back as titles", async () => {
   asked.length = 0;
   const probe = mount();
   await probe.show("  ferry ", true);
@@ -88,6 +88,7 @@ test("message hits arrive after the pause; chat-name matches stay with the local
   expect(asked).toEqual(["ferry"]);
   expect(probe.seen()?.status).toBe("done");
   expect(probe.seen()?.hits.map((chat) => chat.session_id)).toEqual(["by-message"]);
+  expect(probe.seen()?.titles.map((chat) => chat.session_id)).toEqual(["by-name"]);
   expect(probe.seen()?.more).toBe(true);
   await act(async () => probe.root.unmount());
 });
@@ -97,10 +98,22 @@ test("a short query or a closed search asks nothing", async () => {
   const probe = mount();
   await probe.show("f", true);
   await settle();
-  expect(probe.seen()).toEqual({ status: "idle", hits: [], more: false });
+  expect(probe.seen()).toEqual({ status: "idle", hits: [], titles: [], more: false });
   await probe.show("ferry", false);
   await settle();
   expect(asked).toEqual([]);
   expect(probe.seen()?.status).toBe("idle");
+  await act(async () => probe.root.unmount());
+});
+
+test("results of an earlier query are not shown for the next one", async () => {
+  const probe = mount();
+  await probe.show("ferry", true);
+  await settle();
+  expect(probe.seen()?.hits.length).toBe(1);
+  await probe.show("ferrys", true);
+  expect(probe.seen()?.status).toBe("searching");
+  expect(probe.seen()?.hits).toEqual([]);
+  expect(probe.seen()?.titles).toEqual([]);
   await act(async () => probe.root.unmount());
 });

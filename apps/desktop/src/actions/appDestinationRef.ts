@@ -1,7 +1,7 @@
 import type { AppDestination } from "@/api/navigation";
 import type { SpaceTask } from "@/api/spaces";
 import type { Space } from "@/api/types";
-import { loadedSpaceOf, loadedTaskOf } from "@/actions/linkRecords";
+import { spaceRecordIn } from "@/actions/linkRecords";
 import {
   type AppDestinationRef,
   APP_DESTINATION_REF_KIND,
@@ -15,7 +15,8 @@ type SessionDestinationTurn = Extract<AppDestination, { kind: "session" }>["turn
 
 export function resolveAppDestinationRefIn(
   state: State,
-  reference: AppDestinationRef
+  reference: AppDestinationRef,
+  task: SpaceTask | undefined
 ): AppDestination | undefined {
   switch (reference.kind) {
     case APP_DESTINATION_REF_KIND.home:
@@ -58,11 +59,11 @@ export function resolveAppDestinationRefIn(
           };
     }
     case APP_DESTINATION_REF_KIND.task:
-      return taskDestinationOf(reference, loadedTaskOf(reference));
+      return taskDestinationOf(reference, task?.item_id);
     case APP_DESTINATION_REF_KIND.taskFile:
-      return taskDestinationOf(reference, loadedTaskOf(reference), reference.attachment_id);
+      return taskDestinationOf(reference, task?.item_id, reference.attachment_id);
     case APP_DESTINATION_REF_KIND.space:
-      return spaceDestinationOf(loadedSpaceOf(reference));
+      return spaceDestinationOf(spaceRecordIn(state, reference));
   }
 }
 
@@ -72,10 +73,10 @@ export function spaceDestinationOf(space: Space | undefined): AppDestination | u
 
 export function taskDestinationOf(
   target: TaskTarget,
-  task: SpaceTask | undefined,
+  foundItemId: string | undefined,
   file?: number
 ): AppDestination | undefined {
-  const item_id = "item_id" in target ? target.item_id : task?.item_id;
+  const item_id = "item_id" in target ? target.item_id : foundItemId;
   if (item_id === undefined) return undefined;
   return file === undefined ? { kind: "task", item_id } : { kind: "task", item_id, file };
 }
@@ -90,6 +91,10 @@ export function refNeedsLookup(reference: AppDestinationRef): boolean {
   return false;
 }
 
-export function appDestinationRefResolvesIn(state: State, reference: AppDestinationRef): boolean {
-  return resolveAppDestinationRefIn(state, reference) !== undefined;
+export function appDestinationRefResolvesIn(
+  state: State,
+  reference: AppDestinationRef,
+  task: SpaceTask | undefined
+): boolean {
+  return resolveAppDestinationRefIn(state, reference, task) !== undefined;
 }

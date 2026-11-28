@@ -1,10 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { mergeRunQuestion } from "@/domain/run/runQuestion";
 import { useMemo } from "react";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { fetchLatestQuery, queryClient } from "@/lib/data/queryClient";
+import { fetchLatestQuery } from "@/lib/data/queryClient";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
 import {
   QUESTION_PART,
@@ -31,6 +30,7 @@ interface QuestionScope {
   readonly ids: readonly string[];
   readonly records: ReadonlyMap<string, RunQuestion>;
   readonly phase: "loading" | "ready" | "error";
+  readonly read: boolean;
 }
 export interface ComposerAnswer {
   readonly sessionId: string;
@@ -59,7 +59,6 @@ const active = new Map<
     readonly id: number;
     options: RunQuestionListOptions;
     watchers: number;
-    generation: number;
     controller: AbortController;
   }
 >();
@@ -149,22 +148,17 @@ export function setQuestionDraft(questionId: string, draft: string): void {
   });
 }
 
-async function loadScope(key: string): Promise<void> {
+async function loadScope(key: string, readSignal: AbortSignal): Promise<void> {
   const scope = active.get(key);
   if (!scope) return;
-  const generation = scope.generation;
-  const current = () => {
-    scope.controller.signal.throwIfAborted();
-    return active.get(key) === scope && scope.generation === generation;
-  };
+  const signal = AbortSignal.any([readSignal, scope.controller.signal]);
+  const current = () => !signal.aborted && active.get(key) === scope;
   while (current()) {
     try {
       const questions: RunQuestion[] = [];
       let cursor: string | undefined;
       do {
-        const page = await fetchQuestions(scope.options, cursor, {
-          signal: scope.controller.signal
-        });
+        const page = await fetchQuestions(scope.options, cursor, { signal });
         questions.push(...page.questions);
         cursor = page.nextCursor;
       } while (cursor && current());
@@ -174,7 +168,8 @@ async function loadScope(key: string): Promise<void> {
         scopes: new Map(state.scopes).set(key, {
           ids: questions.map((question) => question.question_id),
           records: scopeRecords(state.scopes.get(key)?.records, questions),
-          phase: "ready"
+          phase: "ready",
+          read: true
         })
       }));
       return;
@@ -182,7 +177,7 @@ async function loadScope(key: string): Promise<void> {
       if (!current()) return;
       if (serviceNotReady()) {
         try {
-          await waitForServiceReady({ signal: scope.controller.signal });
+          await waitForServiceReady({ signal });
           continue;
         } catch {
           if (!current()) return;
@@ -192,7 +187,8 @@ async function loadScope(key: string): Promise<void> {
         scopes: new Map(state.scopes).set(key, {
           ids: state.scopes.get(key)?.ids ?? [],
           records: state.scopes.get(key)?.records ?? new Map(),
-          phase: "error"
+          phase: "error",
+          read: true
         })
       }));
       return;
@@ -238,19 +234,19 @@ function readScope(key: string, invalidate = false): Promise<void> {
   const scope = active.get(key);
   if (!scope) return Promise.resolve();
   if (invalidate) {
-    scope.generation += 1;
     useQuestionStore.setState((state) => ({
       scopes: new Map(state.scopes).set(key, {
         ids: state.scopes.get(key)?.ids ?? [],
         records: state.scopes.get(key)?.records ?? new Map(),
-        phase: "loading"
+        phase: "loading",
+        read: state.scopes.get(key)?.read ?? false
       })
     }));
   }
   return fetchLatestQuery(
-    ["question-scope", key, scope.id, scope.generation],
-    async () => {
-      await loadScope(key);
+    ["question-scope", key, scope.id],
+    async ({ signal }) => {
+      await loadScope(key, signal);
       return null;
     },
     { invalidate }
@@ -341,30 +337,25 @@ export function useQuestionScope(options: RunQuestionListOptions): QuestionScope
         id: nextScopeId(),
         options: { filter, state, page: { kind: RUN_PAGE.first } },
         watchers: 1,
-        generation: 0,
         controller: new AbortController()
       });
     }
+    void refreshScope(key, true);
     return () => {
       const current = active.get(key);
       if (current && --current.watchers === 0) {
         current.controller.abort();
         active.delete(key);
+        useQuestionStore.setState((state) => {
+          const held = state.scopes.get(key);
+          return held
+            ? { scopes: new Map(state.scopes).set(key, { ...held, read: false }) }
+            : state;
+        });
       }
     };
   }, [key]);
-  const initial = useQuery(
-    {
-      queryKey: ["question-scope-visit", key],
-      queryFn: async () => {
-        await readScope(key, true);
-        return true;
-      },
-      staleTime: 0
-    },
-    queryClient
-  );
-  const initialRead = initial.isFetchedAfterMount || initial.isSuccess;
+  const initialRead = useQuestionStore((state) => state.scopes.get(key)?.read ?? false);
   return useMemo(
     () => ({
       questions,
