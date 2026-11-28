@@ -1,6 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from "node:fs"
 import { dirname, isAbsolute, join } from "node:path"
 
+import { ERRNO, isErrnoCode } from "@arden-hq/std/errors"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { Schema } from "effect"
 
@@ -30,7 +39,8 @@ const MARKER = {
   prepared: "PREPARED",
   decided: join("markers", "DECIDED"),
   committed: join("markers", "COMMITTED"),
-  adopting: join("markers", "ADOPTING")
+  adopting: join("markers", "ADOPTING"),
+  rolledBack: join("markers", "ROLLED_BACK")
 } as const
 
 export interface LegacyReceipt {
@@ -39,12 +49,33 @@ export interface LegacyReceipt {
   readonly commitId: string
 }
 
+export type LegacyFileAction =
+  | { readonly kind: "write"; readonly target: string; readonly from: string | null; readonly bytes: Uint8Array }
+  | { readonly kind: "remove"; readonly target: string; readonly from: string }
+
 export interface LegacyRecovery {
   readonly head: string | null
   readonly receipts: ReadonlyArray<LegacyReceipt>
+  readonly actions: ReadonlyArray<LegacyFileAction>
 }
 
 type LegacyRow = (typeof LegacyTransaction.Type)["rows"][number]
+
+const FOREIGN = Symbol("foreign")
+type FileState = string | null | typeof FOREIGN
+
+const fileState = (target: string): FileState => {
+  try {
+    const info = lstatSync(target)
+    return info.isFile() && info.nlink === 1 ? sha256Hex(readFileSync(target)) : FOREIGN
+  } catch (cause) {
+    if (isErrnoCode(cause, ERRNO.ENOENT)) return null
+    if (isErrnoCode(cause, ERRNO.ENOTDIR)) return FOREIGN
+    throw cause
+  }
+}
+
+const rowIndexName = (index: number): string => index.toString().padStart(4, "0")
 
 export const recoverLegacyTransactions = (options: {
   readonly historyRoot: string
@@ -52,9 +83,10 @@ export const recoverLegacyTransactions = (options: {
   readonly head: string | null
 }): LegacyRecovery => {
   const root = join(options.historyRoot, "transactions")
-  if (!existsSync(root)) return { head: options.head, receipts: [] }
+  if (!existsSync(root)) return { head: options.head, receipts: [], actions: [] }
   let head = options.head
   const receipts: LegacyReceipt[] = []
+  const actions: LegacyFileAction[] = []
   const ids = readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
@@ -64,22 +96,39 @@ export const recoverLegacyTransactions = (options: {
       throw new CorruptRepositoryError({ message: `invalid legacy transaction directory: ${id}` })
     const directory = join(root, id)
     if (!existsSync(join(directory, MARKER.prepared))) continue
+    if (existsSync(join(directory, MARKER.rolledBack))) continue
     const transaction = readTransaction(directory, id)
-    const decided = [MARKER.decided, MARKER.committed, MARKER.adopting].some((marker) =>
-      existsSync(join(directory, marker))
-    )
+    const marked = (marker: string) => existsSync(join(directory, marker))
+    const decided = marked(MARKER.decided) || marked(MARKER.committed)
+    const adopting = marked(MARKER.adopting)
     if (head !== transaction.old_head && head !== transaction.new_head)
       throw new CorruptRepositoryError({
         message: `legacy transaction ${id} does not match the current ref`
       })
-    if (decided || head === transaction.new_head) {
+    if (decided || adopting || head === transaction.new_head) {
       if (!existsSync(join(options.historyRoot, "commits", `${transaction.new_head}.jsonl`)))
         throw new CorruptRepositoryError({
           message: `legacy transaction ${id} names a missing commit`
         })
-      transaction.rows.forEach((row, index) =>
-        settleRow(options, directory, row, row.new_blob, ["publish"], index)
-      )
+      const installed = adopting
+        ? transaction.rows.every(
+            (row) =>
+              fileState(workingPath(options.workingRoot, row)) === row.new_blob
+          )
+        : true
+      if (!installed && !decided) {
+        head = transaction.old_head
+        continue
+      }
+      if (!adopting)
+        actions.push(
+          ...settleRows(options, directory, transaction.rows, {
+            wanted: (row) => row.new_blob,
+            opposite: (row) => row.old_blob,
+            artifacts: ["publish"],
+            restoresAbsent: false
+          })
+        )
       head = transaction.new_head
       receipts.push({
         keyHash: transaction.key_hash,
@@ -88,11 +137,16 @@ export const recoverLegacyTransactions = (options: {
       })
       continue
     }
-    transaction.rows.forEach((row, index) =>
-      settleRow(options, directory, row, row.old_blob, ["displaced", "backups"], index)
+    actions.push(
+      ...settleRows(options, directory, transaction.rows, {
+        wanted: (row) => row.old_blob,
+        opposite: (row) => row.new_blob,
+        artifacts: ["displaced", "backups"],
+        restoresAbsent: true
+      })
     )
   }
-  return { head, receipts }
+  return { head, receipts, actions }
 }
 
 const readTransaction = (directory: string, id: string) => {
@@ -109,33 +163,70 @@ const readTransaction = (directory: string, id: string) => {
   }
 }
 
-const settleRow = (
-  options: { readonly historyRoot: string; readonly workingRoot: string },
-  directory: string,
-  row: LegacyRow,
-  wanted: string | null,
-  artifacts: ReadonlyArray<string>,
-  index: number
-): void => {
+const workingPath = (workingRoot: string, row: LegacyRow): string => {
   if (isAbsolute(row.path) || row.path.split("/").some((part) => part === ".." || part === ""))
     throw new CorruptRepositoryError({
       message: `legacy transaction has an unsafe path: ${row.path}`
     })
-  const target = join(options.workingRoot, row.path)
-  const current = existsSync(target) ? sha256Hex(readFileSync(target)) : null
-  if (current === wanted) return
-  if (wanted === null) {
-    rmSync(target, { force: true })
-    return
+  return join(workingRoot, row.path)
+}
+
+const settleRows = (
+  options: { readonly historyRoot: string; readonly workingRoot: string },
+  directory: string,
+  rows: ReadonlyArray<LegacyRow>,
+  side: {
+    readonly wanted: (row: LegacyRow) => string | null
+    readonly opposite: (row: LegacyRow) => string | null
+    readonly artifacts: ReadonlyArray<string>
+    readonly restoresAbsent: boolean
   }
-  const source = [
-    ...artifacts.map((kind) => join(directory, kind, index.toString().padStart(4, "0"))),
-    join(options.historyRoot, "objects", "blobs", wanted)
-  ].find((candidate) => existsSync(candidate) && sha256Hex(readFileSync(candidate)) === wanted)
-  if (source === undefined)
-    throw new CorruptRepositoryError({
-      message: `legacy transaction has no copy of ${row.path} at ${wanted}`
-    })
-  mkdirSync(dirname(target), { recursive: true })
-  writeFileSync(target, readFileSync(source))
+): ReadonlyArray<LegacyFileAction> =>
+  rows.flatMap((row, index): ReadonlyArray<LegacyFileAction> => {
+    const target = workingPath(options.workingRoot, row)
+    const wanted = side.wanted(row)
+    const opposite = side.opposite(row)
+    const current = fileState(target)
+    if (current === FOREIGN || current === wanted) return []
+    const displaced = existsSync(join(directory, "displaced", rowIndexName(index)))
+    const ours = current === opposite || (current === null && (side.restoresAbsent || displaced))
+    if (!ours) return []
+    if (wanted === null) return current === null ? [] : [{ kind: "remove", target, from: current }]
+    const source = [
+      ...side.artifacts.map((kind) => join(directory, kind, rowIndexName(index))),
+      join(options.historyRoot, "objects", "blobs", wanted)
+    ].find((candidate) => existsSync(candidate) && sha256Hex(readFileSync(candidate)) === wanted)
+    if (source === undefined)
+      throw new CorruptRepositoryError({
+        message: `legacy transaction has no copy of ${row.path} at ${wanted}`
+      })
+    return [{ kind: "write", target, from: current, bytes: new Uint8Array(readFileSync(source)) }]
+  })
+
+export const applyLegacyFileActions = (actions: ReadonlyArray<LegacyFileAction>): void => {
+  const ordered = [
+    ...actions.filter((action) => action.kind === "remove"),
+    ...actions.filter((action) => action.kind === "write")
+  ]
+  for (const action of ordered) {
+    const current = fileState(action.target)
+    if (current === FOREIGN) continue
+    if (action.kind === "remove") {
+      if (current === action.from) rmSync(action.target, { force: true })
+      continue
+    }
+    if (current !== action.from) continue
+    try {
+      mkdirSync(dirname(action.target), { recursive: true })
+      writeFileSync(action.target, action.bytes)
+    } catch (cause) {
+      if (
+        isErrnoCode(cause, ERRNO.ENOTDIR) ||
+        isErrnoCode(cause, ERRNO.EISDIR) ||
+        isErrnoCode(cause, ERRNO.EEXIST)
+      )
+        continue
+      throw cause
+    }
+  }
 }
