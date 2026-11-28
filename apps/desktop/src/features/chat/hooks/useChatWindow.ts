@@ -199,17 +199,9 @@ export function useChatWindow({
     else commit();
   }, []);
 
-  useAfterLayout(() => {
-    entryGeometryRef.current = entryGeometry;
-    entriesRef.current = entries;
-    gapsRef.current = gaps;
-    pinnedIndexRef.current = pinnedIndex;
-    estimatedHeightsRef.current = estimatedHeights;
-  });
-
-  const keepRowHeights = (instance: Virtualizer<HTMLElement, Element>) => {
+  const keepRowHeights = (measured: string, instance: Virtualizer<HTMLElement, Element>) => {
     const geometry = geometryRef.current;
-    if (sessionId === null || geometry === undefined) return;
+    if (geometry === undefined) return;
     const heights = new Map<string, number>();
     const { indexByKey, gapsBefore } = entryGeometryRef.current;
     for (const [key, size] of instance.itemSizeCache) {
@@ -218,12 +210,28 @@ export function useChatWindow({
       if (index === undefined) continue;
       heights.set(key, Math.max(1, size - gapsRef.current[gapsBefore[index] ?? "seam"]));
     }
-    chatRowHeights.keep(sessionId, {
+    chatRowHeights.keep(measured, {
       geometry,
       heights,
       liveKeys: entriesRef.current.map((entry) => entry.key)
     });
   };
+
+  useAfterLayout(() => {
+    if (sessionId === null) return;
+    return () => {
+      const instance = virtualizerRef.current;
+      if (instance) keepRowHeights(sessionId, instance);
+    };
+  }, [sessionId]);
+
+  useAfterLayout(() => {
+    entryGeometryRef.current = entryGeometry;
+    entriesRef.current = entries;
+    gapsRef.current = gaps;
+    pinnedIndexRef.current = pinnedIndex;
+    estimatedHeightsRef.current = estimatedHeights;
+  });
 
   useAfterLayout(() => {
     const options = buildOptions(syncSnapshot);
@@ -235,7 +243,6 @@ export function useChatWindow({
       instance._willUpdate();
       syncSnapshot(instance, false);
       return () => {
-        keepRowHeights(instance);
         cleanup();
         virtualizerRef.current = null;
       };

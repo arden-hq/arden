@@ -72,3 +72,63 @@ test("moving the viewport keeps measured row heights and never keeps estimates a
   expect(kept?.heights.get("row-39")).toBe(40);
   expect([...(kept?.heights.keys() ?? [])]).toEqual(["row-39"]);
 });
+
+test("row heights are kept under the chat they were measured in when the chat changes", async () => {
+  const { useChatWindow } = await import("@/features/chat/hooks/useChatWindow");
+  const { TAIL_OPENING } = await import("@/features/chat/lib/chatVirtualizer");
+  const { chatRowHeights } = await import("@/features/chat/lib/chatRowHeights");
+  const scroller = document.createElement("div");
+  document.body.append(scroller);
+  const scrollRef: RefObject<HTMLElement | null> = { current: scroller };
+  let port: ScrollWindowPort | undefined;
+  const engine: ScrollEngine = {
+    attachScroller: () => {},
+    attachContent: () => {},
+    attachInset: () => {},
+    observe: () => {},
+    bindWindow: (next) => {
+      port = next;
+    },
+    follow: () => {},
+    land: () => () => {},
+    hold: () => {},
+    reconcile: () => {},
+    subscribe: () => () => {},
+    view: () => ({ following: true, nearTail: true })
+  };
+  const layoutContent = { display: new Map(), blocks: [undefined, undefined, undefined] } as const;
+  const chats = {
+    "chat-a": Array.from({ length: 10 }, (_, index) => ({ key: `a-${index}` })),
+    "chat-b": Array.from({ length: 10 }, (_, index) => ({ key: `b-${index}` }))
+  } as const;
+
+  function Harness({ sessionId }: { readonly sessionId: keyof typeof chats }) {
+    useChatWindow({
+      sessionId,
+      entries: chats[sessionId],
+      layoutContent,
+      engine,
+      scrollRef,
+      pinnedKey: undefined,
+      opening: TAIL_OPENING
+    });
+    return null;
+  }
+  const measure = (key: string, heightPx: number) => {
+    if (port === undefined) throw new Error("the chat window did not bind to the scroll engine");
+    port.rowMeasured({ key, element: document.createElement("div"), heightPx, widthPx: 600 });
+  };
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Harness, { sessionId: "chat-a" })));
+  await act(async () => measure("a-9", 70));
+  await act(async () => root.render(createElement(Harness, { sessionId: "chat-b" })));
+
+  expect([...(chatRowHeights.restore("chat-a")?.heights ?? [])]).toEqual([["a-9", 70]]);
+  expect(chatRowHeights.restore("chat-b")).toBeUndefined();
+
+  await act(async () => measure("b-9", 30));
+  await act(async () => root.unmount());
+
+  expect([...(chatRowHeights.restore("chat-b")?.heights ?? [])]).toEqual([["b-9", 30]]);
+  expect([...(chatRowHeights.restore("chat-a")?.heights ?? [])]).toEqual([["a-9", 70]]);
+});
