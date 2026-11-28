@@ -68,7 +68,11 @@ export const useTaskStore = create<TaskState>(() => ({
   live: new Map(),
   stops: new Map()
 }));
-const scopes = new Map<string, { options: WorkQuery; watchers: number; request: number }>();
+const scopes = new Map<
+  string,
+  { readonly id: number; options: WorkQuery; watchers: number; request: number }
+>();
+let scopeIds = 0;
 const resultReads = new Map<string, Promise<void>>();
 const versions = new Map<string, number>();
 let requestSequence = 0;
@@ -207,7 +211,7 @@ function refreshScope(key: string, invalidate = false): Promise<void> {
   const scope = scopes.get(key);
   if (!scope) return Promise.resolve();
   return fetchLatestQuery(
-    ["task-scope", key, scope],
+    ["task-scope", key, scope.id],
     async () => {
       await loadScope(key);
       return null;
@@ -292,6 +296,7 @@ export function useTaskPage(
     if (scope) scope.watchers += 1;
     else
       scopes.set(key, {
+        id: ++scopeIds,
         options: {
           ...(sessionId ? { sessionId } : {}),
           ...(itemId ? { itemId } : {}),

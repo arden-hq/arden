@@ -56,12 +56,14 @@ export const useQuestionStore = create<QuestionsState>(() => ({
 const active = new Map<
   string,
   {
+    readonly id: number;
     options: RunQuestionListOptions;
     watchers: number;
     generation: number;
     controller: AbortController;
   }
 >();
+let scopeIds = 0;
 const empty: readonly RunQuestion[] = [];
 function ingest(questions: readonly RunQuestion[]): void {
   useQuestionStore.setState((state) => {
@@ -245,7 +247,7 @@ function readScope(key: string, invalidate = false): Promise<void> {
     }));
   }
   return fetchLatestQuery(
-    ["question-scope", key, scope],
+    ["question-scope", key, scope.id, scope.generation],
     async () => {
       await loadScope(key);
       return null;
@@ -335,6 +337,7 @@ export function useQuestionScope(options: RunQuestionListOptions): QuestionScope
     if (found) found.watchers += 1;
     else {
       active.set(key, {
+        id: ++scopeIds,
         options: { filter, state, page: { kind: RUN_PAGE.first } },
         watchers: 1,
         generation: 0,
