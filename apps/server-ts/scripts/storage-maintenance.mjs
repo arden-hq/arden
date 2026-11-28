@@ -1,33 +1,17 @@
 import { spawnSync } from "node:child_process"
-import {
-  chmodSync,
-  closeSync,
-  existsSync,
-  fsyncSync,
-  lstatSync,
-  mkdtempSync,
-  openSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync
-} from "node:fs"
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs"
 import { isAbsolute, resolve, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { DatabaseSync } from "node:sqlite"
-import { Effect } from "effect"
-import { SqlClient } from "effect/unstable/sql"
-import { SqliteClient } from "@effect/sql-sqlite-node"
 import { databaseSchema } from "../dist/persistence/schema/database.js"
 import { searchSchemaSection } from "../dist/persistence/schema/search.js"
-import { initializeSearchIndex, refillTranscriptSearch } from "../dist/persistence/sqlite/search.js"
 import { errorMessage } from "@arden-hq/std/errors"
 
 const usage = `Usage:
   storage-maintenance.mjs storage check --data-root <absolute-path> --confirm-stopped
   storage-maintenance.mjs search rebuild --data-root <absolute-path> --confirm-stopped
 
-Both commands require macOS lsof, stopped Arden and other SQLite clients, and checkpointed WAL files.`
+Both commands require lsof, stopped Arden and other SQLite clients, and checkpointed WAL files.`
 const manifestSql =
   "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"
 
@@ -108,64 +92,31 @@ const checkOperational = (database) => {
   if (JSON.stringify(live) !== JSON.stringify(currentSchema())) {
     throw new Error("Operational SQLite schema differs from the current declared schema")
   }
-  const source = database
-    .prepare("SELECT source_id FROM transcript_search_source WHERE singleton_id=1")
-    .get()
-  const clock = database
-    .prepare("SELECT head_sequence FROM transcript_search_clock WHERE singleton_id=1")
-    .get()
-  if (typeof source?.source_id !== "string" || typeof clock?.head_sequence !== "number") {
-    throw new Error("Operational search source or clock is missing")
+  const messages = database.prepare("SELECT count(*) AS n FROM session_messages").get().n
+  const indexed = database.prepare("SELECT count(*) AS n FROM session_messages_fts_docsize").get().n
+  const unmatched = database
+    .prepare(
+      `SELECT count(*) AS n FROM (
+    SELECT message_rowid FROM session_messages EXCEPT SELECT id FROM session_messages_fts_docsize
+    UNION ALL
+    SELECT id FROM session_messages_fts_docsize EXCEPT SELECT message_rowid FROM session_messages
+  )`
+    )
+    .get().n
+  if (indexed !== messages || unmatched !== 0) {
+    throw new Error("Transcript search index differs from session_messages; run search rebuild")
   }
-  return {
-    sourceId: source.source_id,
-    head: clock.head_sequence,
-    messages: database.prepare("SELECT count(*) AS n FROM session_messages").get().n,
-    searchable: database
-      .prepare("SELECT count(*) AS n FROM session_messages WHERE search_text IS NOT NULL")
-      .get().n,
-    pendingChanges: database.prepare("SELECT count(*) AS n FROM transcript_search_changes").get().n,
-    schemaObjects: live.length
-  }
+  return { messages, indexed, schemaObjects: live.length }
 }
 
-const checkDerived = (database, source) => {
+const checkDerived = (database) => {
   const version = database.prepare("PRAGMA search.user_version").get()?.user_version
   if (version !== searchSchemaSection.version)
     throw new Error("Derived search schema version is not current")
   if (database.prepare("PRAGMA search.integrity_check").get()?.integrity_check !== "ok") {
     throw new Error("Derived search SQLite integrity check failed")
   }
-  const cursor = database
-    .prepare("SELECT applied_sequence,source_id FROM search.transcript_cursor WHERE singleton_id=1")
-    .get()
-  if (cursor?.source_id !== source.sourceId || cursor?.applied_sequence !== source.head) {
-    throw new Error("Derived search cursor does not match its operational source")
-  }
-  if (database.prepare("SELECT 1 FROM search.transcript_rebuild").get() !== undefined) {
-    throw new Error("Derived search index is still being rebuilt")
-  }
-  const indexed = database.prepare("SELECT count(*) AS n FROM search.session_messages_fts").get().n
-  const missing = database
-    .prepare(
-      `SELECT count(*) AS n FROM (
-    SELECT message_rowid AS rowid FROM main.session_messages WHERE search_text IS NOT NULL
-    EXCEPT SELECT rowid FROM search.session_messages_fts
-  )`
-    )
-    .get().n
-  const extra = database
-    .prepare(
-      `SELECT count(*) AS n FROM (
-    SELECT rowid FROM search.session_messages_fts
-    EXCEPT SELECT message_rowid AS rowid FROM main.session_messages WHERE search_text IS NOT NULL
-  )`
-    )
-    .get().n
-  if (indexed !== source.searchable || missing !== 0 || extra !== 0) {
-    throw new Error("Derived search rows differ from operational transcript source")
-  }
-  return indexed
+  return { version }
 }
 
 const storageFileState = (paths) =>
@@ -191,19 +142,13 @@ const checkStorage = (dataRoot, confirmStopped) => {
   const operational = openImmutable(paths.operational)
   let result
   try {
-    const source = checkOperational(operational)
-    if (!existsSync(paths.search))
-      throw new Error("Derived search file is absent; run explicit search rebuild")
-    operational.prepare("ATTACH DATABASE ? AS search").run(immutableUri(paths.search))
-    const indexed = checkDerived(operational, source)
+    const transcript = checkOperational(operational)
+    if (existsSync(paths.search))
+      operational.prepare("ATTACH DATABASE ? AS search").run(immutableUri(paths.search))
     result = {
       status: "ok",
-      operational: {
-        messages: source.messages,
-        schemaObjects: source.schemaObjects,
-        pendingChanges: source.pendingChanges
-      },
-      search: { indexed, cursorAtHead: true, sourceMatches: true }
+      operational: transcript,
+      search: existsSync(paths.search) ? checkDerived(operational) : null
     }
   } finally {
     operational.close()
@@ -217,8 +162,8 @@ const checkStorage = (dataRoot, confirmStopped) => {
 }
 
 const assertNoOpenHandles = (paths) => {
-  if (process.platform !== "darwin")
-    throw new Error("Writer quiescence enforcement requires macOS lsof")
+  const lsof = ["/usr/sbin/lsof", "/usr/bin/lsof"].find((candidate) => existsSync(candidate))
+  if (lsof === undefined) throw new Error("Writer quiescence enforcement requires lsof")
   for (const filename of [
     paths.operational,
     `${paths.operational}-wal`,
@@ -228,7 +173,7 @@ const assertNoOpenHandles = (paths) => {
     `${paths.search}-shm`
   ]) {
     if (!existsSync(filename)) continue
-    const result = spawnSync("/usr/sbin/lsof", ["-F", "p", filename], { encoding: "utf8" })
+    const result = spawnSync(lsof, ["-F", "p", filename], { encoding: "utf8" })
     if (
       result.error ||
       result.status === null ||
@@ -245,130 +190,26 @@ const assertNoOpenHandles = (paths) => {
   }
 }
 
-const buildSearch = async (paths, filename) => {
-  const program = Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const before = yield* sql.unsafe(`SELECT
-        (SELECT head_sequence FROM transcript_search_clock WHERE singleton_id=1) AS head,
-        (SELECT count(*) FROM transcript_search_changes) AS changes`)
-        yield* initializeSearchIndex(sql, paths.operational, { searchFilename: filename })
-        yield* refillTranscriptSearch(sql)
-        const after = yield* sql.unsafe(`SELECT
-        (SELECT head_sequence FROM transcript_search_clock WHERE singleton_id=1) AS head,
-        (SELECT count(*) FROM transcript_search_changes) AS changes`)
-        if (JSON.stringify(before) !== JSON.stringify(after)) {
-          return yield* Effect.fail(
-            new Error("Search rebuild changed operational source clock or log")
-          )
-        }
-      }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
-    )
-  }).pipe(
-    Effect.provide(
-      SqliteClient.layer({ filename: paths.operational, disableWAL: true, busyTimeout: 0 })
-    )
-  )
-  await Effect.runPromise(Effect.scoped(program))
-}
-
-const syncFile = (filename) => {
-  const descriptor = openSync(filename, "r")
-  try {
-    fsyncSync(descriptor)
-  } finally {
-    closeSync(descriptor)
-  }
-}
-
-const activateSearch = (paths, built, temporary) => {
-  const old = ["", "-wal", "-shm"].filter((suffix) => existsSync(paths.search + suffix))
-  const moved = []
-  let published = false
-  syncFile(built)
-  try {
-    for (const suffix of old) {
-      renameSync(paths.search + suffix, join(temporary, `prior-search${suffix}`))
-      moved.push(suffix)
-    }
-    syncFile(temporary)
-    syncFile(resolve(temporary, ".."))
-    renameSync(built, paths.search)
-    published = true
-    syncFile(resolve(temporary, ".."))
-  } catch (error) {
-    try {
-      if (published) renameSync(paths.search, built)
-      for (const suffix of moved.reverse()) {
-        renameSync(join(temporary, `prior-search${suffix}`), paths.search + suffix)
-      }
-      syncFile(resolve(temporary, ".."))
-    } catch (restoreError) {
-      const failure = new AggregateError(
-        [error, restoreError],
-        `Search activation and restoration both failed; retained prior search files in ${temporary}`
-      )
-      failure.retainTemporary = true
-      throw failure
-    }
-    throw error
-  }
-}
-
-const rebuildSearch = async (dataRoot, confirmStopped) => {
+const rebuildSearch = (dataRoot, confirmStopped) => {
   if (!confirmStopped) throw new Error("search rebuild requires --confirm-stopped")
   const paths = pathsFor(dataRoot)
   assertNoWalBytes([paths.operational])
   assertNoOpenHandles(paths)
-  const operational = openImmutable(paths.operational)
-  let source
+  const operational = new DatabaseSync(paths.operational)
   try {
-    source = checkOperational(operational)
+    operational.exec("BEGIN IMMEDIATE")
+    try {
+      operational.exec("INSERT INTO session_messages_fts(session_messages_fts) VALUES ('rebuild')")
+      operational.exec("COMMIT")
+    } catch (error) {
+      operational.exec("ROLLBACK")
+      throw error
+    }
+    operational.exec("PRAGMA wal_checkpoint(TRUNCATE)")
   } finally {
     operational.close()
   }
-  const temporary = mkdtempSync(join(dataRoot, ".search-rebuild-"))
-  const built = join(temporary, "search.sqlite")
-  let retainTemporary = false
-  try {
-    await buildSearch(paths, built)
-    requireFile(built)
-    const normalized = new DatabaseSync(built)
-    try {
-      normalized.exec("PRAGMA wal_checkpoint(TRUNCATE)")
-      if (normalized.prepare("PRAGMA journal_mode=DELETE").get()?.journal_mode !== "delete") {
-        throw new Error("Temporary search journal could not be checkpointed")
-      }
-    } finally {
-      normalized.close()
-    }
-    for (const suffix of ["-wal", "-shm"]) {
-      if (existsSync(built + suffix))
-        throw new Error("Temporary search has an uncheckpointed sidecar")
-    }
-    chmodSync(built, 0o600)
-    assertNoWalBytes([paths.operational])
-    const check = openImmutable(paths.operational)
-    try {
-      const after = checkOperational(check)
-      if (JSON.stringify(after) !== JSON.stringify(source)) {
-        throw new Error("Operational source changed during search rebuild")
-      }
-      check.prepare("ATTACH DATABASE ? AS search").run(immutableUri(built))
-      checkDerived(check, source)
-    } finally {
-      check.close()
-    }
-    assertNoOpenHandles(paths)
-    activateSearch(paths, built, temporary)
-    return checkStorage(dataRoot, true)
-  } catch (error) {
-    retainTemporary = error?.retainTemporary === true
-    throw error
-  } finally {
-    if (!retainTemporary) rmSync(temporary, { recursive: true, force: true })
-  }
+  return checkStorage(dataRoot, true)
 }
 
 const parse = (args) => {
@@ -394,7 +235,7 @@ try {
   const result =
     args.command === "storage check"
       ? checkStorage(args.dataRoot, args.confirmStopped)
-      : await rebuildSearch(args.dataRoot, args.confirmStopped)
+      : rebuildSearch(args.dataRoot, args.confirmStopped)
   process.stdout.write(`${JSON.stringify(result)}\n`)
 } catch (error) {
   process.stderr.write(`storage maintenance: ${errorMessage(error)}\n`)
