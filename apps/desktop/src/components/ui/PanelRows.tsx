@@ -76,7 +76,7 @@ function PanelListFrame({
       data-content={content}
     >
       {heading !== undefined && (
-        <p className="my-0 pt-1 pb-0.5 ps-[calc(var(--panel-content-inset)+var(--panel-text-offset))] pe-[var(--panel-content-inset)] text-muted [font:var(--type-meta)] whitespace-nowrap">
+        <p className="my-0 pt-1 pb-0.5 ps-[calc(var(--panel-content-inset)+var(--panel-text-offset))] pe-[var(--panel-content-inset)] text-muted type-meta whitespace-nowrap">
           {heading}
         </p>
       )}

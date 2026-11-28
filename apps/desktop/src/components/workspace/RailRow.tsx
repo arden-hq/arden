@@ -51,7 +51,7 @@ export function RailSearchMeta({
     <span
       className={`max-w-28 truncate text-muted ${
         format === "compact"
-          ? "[font:var(--weight-medium)_var(--text-metadata)/var(--leading-metadata)_var(--sans)]"
+          ? "type-[var(--weight-medium)_var(--text-metadata)/var(--leading-metadata)_var(--sans)]"
           : "text-[length:var(--text-metadata)] font-medium tabular-nums"
       }`}
       data-format={format}
@@ -134,7 +134,7 @@ export function RailRow({
     );
   const nav = kind === "nav";
   let detailToneClass = "text-whisper";
-  if (detailTone === "live") detailToneClass = "text-[var(--accent-ink)]";
+  if (detailTone === "live") detailToneClass = "text-[color:var(--accent-ink)]";
   else if (detailTone === "need") detailToneClass = "text-warn";
   let title: ReactNode;
   if (nav) title = <span className="truncate">{label}</span>;

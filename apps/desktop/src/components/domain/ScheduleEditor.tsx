@@ -70,7 +70,7 @@ export function ScheduleEditor({
     case "idle":
       return (
         <div className="min-w-0 grid gap-2">
-          <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
+          <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-label">
             <span>Run after</span>
             <NumberField
               value={schedule.idleMinutes}
@@ -84,7 +84,7 @@ export function ScheduleEditor({
     case "count":
       return (
         <div className="min-w-0 grid gap-2">
-          <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
+          <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-label">
             <span>Run every</span>
             <NumberField
               value={schedule.everyN}
@@ -125,7 +125,7 @@ function TimeEditor({
 
   return (
     <div className="min-w-0 grid gap-2">
-      <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
+      <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-label">
         <Select
           appearance="sentence-word"
           value={every ? "every" : "at"}
@@ -209,7 +209,7 @@ function TimeEditor({
           }
         />
       )}
-      <p className="my-0 text-muted text-xs leading-[var(--leading-metadata)] [&_b]:text-ink-soft [&_b]:font-medium">
+      <p className="my-0 text-muted text-metadata leading-[var(--leading-metadata)] [&_b]:text-ink-soft [&_b]:font-medium">
         {sentence.before}
         {sentence.strong && <b>{sentence.strong}</b>}
         {sentence.after}
@@ -310,7 +310,7 @@ function DayRow({ days, onChange }: { days: string; onChange: (days: string) => 
     onChange(serializeDays(next));
   };
   return (
-    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
+    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-label">
       <span>on</span>
       <MultiChoiceGroup label="Days">
         {DAY_LABELS.map((label, day) => (
@@ -491,7 +491,7 @@ function DayStrip({
       {RULER_HOURS.map((hour) => (
         <span
           key={hour}
-          className="absolute top-3 text-muted [font:var(--type-meta-strong)] text-xs -translate-x-1/2 pointer-events-none data-[edge=start]:translate-x-0 data-[edge=end]:-translate-x-full"
+          className="absolute top-3 text-muted type-meta-strong text-metadata -translate-x-1/2 pointer-events-none data-[edge=start]:translate-x-0 data-[edge=end]:-translate-x-full"
           data-edge={hourEdge(hour)}
           style={{ left: pct(hour * 60) }}
           aria-hidden
@@ -536,7 +536,7 @@ function MultiChoiceOption({
   return (
     <button
       type="button"
-      className="min-w-[var(--control-size-sm)] h-5 px-1 text-muted text-xs font-medium transition-colors duration-fast ease-out aria-[pressed=true]:text-ink aria-[pressed=true]:bg-[var(--control-selected-bg)] aria-[pressed=true]:shadow-[0_0_0_1px_light-dark(var(--shadow-edge),transparent)]"
+      className="min-w-[var(--control-size-sm)] h-5 px-1 text-muted text-metadata font-medium transition-colors duration-fast ease-out aria-[pressed=true]:text-ink aria-[pressed=true]:bg-[var(--control-selected-bg)] aria-[pressed=true]:shadow-[0_0_0_1px_light-dark(var(--shadow-edge),transparent)]"
       {...CORNER.fill}
       aria-label={label}
       aria-pressed={pressed}

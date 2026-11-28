@@ -153,7 +153,10 @@ export function DiffReview({
       ) : (
         <Suspense
           fallback={
-            <div role="status" className="diff-layout__pending text-xs text-muted">
+            <div
+              role="status"
+              className="diff-layout__pending text-fixed-metadata leading-[calc(1/0.75)] text-muted"
+            >
               Preparing raw diff…
             </div>
           }
@@ -202,7 +205,7 @@ function ChangeSummary({ side, pairs }: { side: RelativeSide; pairs: ChangedPair
     <div
       aria-label={side === "before" ? "Removed wording" : "Added wording"}
       className={clsx(
-        "diff-layout__summary border-l-2 text-xs leading-relaxed text-muted",
+        "diff-layout__summary border-l-2 text-fixed-metadata leading-relaxed text-muted",
         change === "added" ? "border-ok/70" : "border-bad/60"
       )}
     >
@@ -212,7 +215,7 @@ function ChangeSummary({ side, pairs }: { side: RelativeSide; pairs: ChangedPair
             line={side === "before" ? pair.before : pair.after}
             otherLine={side === "before" ? pair.after : pair.before}
             change={change}
-            markClassName="font-mono text-xs"
+            markClassName="font-mono text-fixed-metadata leading-[calc(1/0.75)]"
           />
         </div>
       ))}

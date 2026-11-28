@@ -38,7 +38,7 @@ export function ApprovalMailDetails({
 }): React.JSX.Element {
   const edits = editing;
   const subjectField: ReactNode = edits?.fields.includes(MAIL_EDIT_FIELD.subject) ? (
-    <span className="inline-edit-host block h-[1lh] text-base font-semibold">
+    <span className="inline-edit-host block h-[1lh] text-fixed-body leading-normal font-semibold">
       <InlineEditField
         label="Subject"
         value={edits.words.subject}
@@ -74,11 +74,11 @@ export function ApprovalMailDetails({
           </Fact>
         )}
       </FactList>
-      <h3 className="min-w-0 my-0 pt-2.5 pb-1 text-base font-semibold leading-[var(--leading-body)] [overflow-wrap:anywhere]">
+      <h3 className="min-w-0 my-0 pt-2.5 pb-1 text-body font-semibold leading-[var(--leading-body)] [overflow-wrap:anywhere]">
         {subjectField}
       </h3>
       <div
-        className="scroll-frame mt-1 mb-3 text-base leading-[var(--leading-body)] max-h-42 [.approval-document--editor_&]:max-h-80 text-ink"
+        className="scroll-frame mt-1 mb-3 text-[length:var(--text-base)] leading-[var(--leading-body)] max-h-42 [.approval-document--editor_&]:max-h-80 text-ink"
         data-plate="well"
       >
         <EdgeScroll
@@ -128,7 +128,7 @@ function Recipient({ address }: { address: string }) {
       icon={
         <span
           aria-hidden
-          className="grid size-4 flex-none place-items-center rounded-full bg-accent-soft text-accent-strong text-xs leading-none"
+          className="grid size-4 flex-none place-items-center rounded-full bg-accent-soft text-accent-strong text-metadata leading-none"
         >
           {address.charAt(0).toUpperCase()}
         </span>

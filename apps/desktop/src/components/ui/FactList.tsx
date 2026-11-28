@@ -58,7 +58,7 @@ export function FactList({
     <FactListContext value={{ layout, kind }}>
       <dl
         className={clsx(
-          "fact-list my-0 text-ink-soft text-sm leading-[var(--leading-body)]",
+          "fact-list my-0 text-ink-soft text-label leading-[var(--leading-body)]",
           LIST_LAYOUT_CLASS[layout]
         )}
         data-kind={kind}
@@ -115,12 +115,12 @@ export function Fact({
     "min-w-0 my-0 [overflow-wrap:anywhere]",
     ddPad,
     effectiveKind === "line" && "truncate",
-    effectiveKind === "code" && "[font:var(--type-code)] whitespace-pre-wrap",
+    effectiveKind === "code" && "type-code whitespace-pre-wrap",
     effectiveKind === "chips" && "flex flex-wrap items-center gap-1 py-0",
     layout === "spread" && "text-right",
-    layout === "summary" && "text-ink text-lg font-medium tabular-nums",
+    layout === "summary" && "text-ink text-subsection font-medium tabular-nums",
     layout === "headline" &&
-      "text-ink font-sans text-[var(--text-display-title)] font-medium leading-[var(--leading-display-title)] tabular-nums"
+      "text-ink font-sans text-[length:var(--text-display-title)] font-medium leading-[var(--leading-display-title)] tabular-nums"
   );
   const content = (
     <>
@@ -216,13 +216,13 @@ export function FactValue({
   const document = layout === "document";
   const Value = document ? "div" : "span";
   let valueClass =
-    "flex flex-1 min-w-0 items-center [&>.arden-button]:flex-1 [&>.arden-button]:min-w-0 [&>.arden-button]:justify-start! [&>.arden-button]:ms-[calc(-1*var(--hang-start)*var(--hang-ink))] [&>.arden-button]:text-inherit! [&>.arden-button]:[font:inherit]!";
+    "flex flex-1 min-w-0 items-center [&>.arden-button]:flex-1 [&>.arden-button]:min-w-0 [&>.arden-button]:justify-start! [&>.arden-button]:ms-[calc(-1*var(--hang-start)*var(--hang-ink))] [&>.arden-button]:text-inherit! [&>.arden-button]:type-[inherit]!";
   if (document) {
     let displayClass = "block";
     if (kind === "chips") displayClass = "flex flex-wrap items-center gap-[var(--pill-gap)]";
     else if (kind === "list") displayClass = "grid gap-0.5";
     valueClass = clsx(
-      "w-full min-h-[var(--control-size-xs)] p-0 text-inherit [font:inherit] [line-height:inherit] text-start",
+      "w-full min-h-[var(--control-size-xs)] p-0 text-inherit type-[inherit] [line-height:inherit] text-start",
       displayClass
     );
   }
@@ -267,7 +267,7 @@ export function FactAction({
   );
 }
 
-const CHIP_BUTTON_CLASS = String.raw`text-left transition-[background-color,color] duration-fast ease-out hover:bg-fill-selected! hover:text-ink! focus-visible:bg-fill-selected! focus-visible:text-ink! hover:[&_.steps-ring:not([data-all])_.steps-ring\_\_arc]:stroke-[var(--ink)]!`;
+const CHIP_BUTTON_CLASS = String.raw`text-left transition-[background-color,color] duration-fast ease-out hover:bg-fill-selected! hover:text-ink! focus-visible:bg-fill-selected! focus-visible:text-ink! hover:[&_.steps-ring:not([data-all])_.steps-ring\_\_arc]:stroke-[color:var(--ink)]!`;
 
 export function FactChips({
   className,

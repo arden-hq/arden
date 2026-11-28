@@ -176,7 +176,7 @@ export function MemoryNote({
           }
           notice={
             contentNotice && (
-              <div className="rounded-card bg-surface-soft px-3 py-2 text-sm text-muted">
+              <div className="rounded-card bg-surface-soft px-3 py-2 text-fixed-label leading-[calc(1.25/0.875)] text-muted">
                 {contentNotice}
               </div>
             )

@@ -84,7 +84,7 @@ export function NoteContent({
   return (
     <div className="grid gap-y-0.5 min-w-0 [&>*]:min-w-0">
       <div>{head}</div>
-      <div className="[font:var(--type-body)] text-ink">{body}</div>
+      <div className="type-body text-ink">{body}</div>
       {actions && <div className="flex gap-3.5 pt-1.5">{actions}</div>}
     </div>
   );
@@ -149,7 +149,7 @@ export function FeedbackSheetTitle({ children }: { readonly children: ReactNode 
 
 export function FeedbackSuccess({ children }: { readonly children: ReactNode }): ReactElement {
   return (
-    <Reveal className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 px-0 [&>svg]:text-ok [&>p]:my-0 [&>p]:ps-1 [&>p]:pe-2 [&>p]:[font:var(--type-control)]">
+    <Reveal className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 px-0 [&>svg]:text-ok [&>p]:my-0 [&>p]:ps-1 [&>p]:pe-2 [&>p]:type-control">
       {children}
     </Reveal>
   );
@@ -163,7 +163,7 @@ export function FeedbackReply({
   readonly children: ReactNode;
 }): ReactElement {
   return (
-    <label className="grid gap-1 [&>span]:text-muted [&>span]:[font:var(--type-meta)]">
+    <label className="grid gap-1 [&>span]:text-muted [&>span]:type-meta">
       <span>{label}</span>
       {children}
     </label>

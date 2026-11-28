@@ -90,7 +90,9 @@ export function PeekAgentRow({
       }
     >
       <span
-        className={clsx("min-w-0 flex-1 truncate text-sm font-medium text-ink")}
+        className={clsx(
+          "min-w-0 flex-1 truncate text-fixed-label leading-[calc(1.25/0.875)] font-medium text-ink"
+        )}
         title={agent.command}
       >
         {agent.command}
@@ -125,7 +127,7 @@ function PeekRowLine({ text, tone, title }: { text: string; tone: TextTone; titl
   return (
     <span
       className={clsx(
-        "flex min-w-0 text-xs font-normal",
+        "flex min-w-0 text-fixed-metadata leading-[calc(1/0.75)] font-normal",
         tone === "bad" ? "text-bad" : "text-muted"
       )}
       title={title}

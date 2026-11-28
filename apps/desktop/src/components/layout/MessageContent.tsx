@@ -45,7 +45,7 @@ export function Bubble({
       className={clsx(
         "px-0 text-pretty [&>[data-bubble-label=task]+*]:mt-1",
         compact
-          ? "relative py-1.5 max-w-full text-sm leading-[var(--leading-body)] [overflow-wrap:anywhere]"
+          ? "relative py-1.5 max-w-full text-label leading-[var(--leading-body)] [overflow-wrap:anywhere]"
           : "py-2 surface-panel text-left break-words",
         sideClass,
         !compact && kind !== "assistant" && "text-ink"
@@ -74,7 +74,7 @@ export function BubbleLabel({
   return (
     <div
       data-bubble-label={kind}
-      className="flex items-center gap-1.5 text-muted text-xs font-medium"
+      className="flex items-center gap-1.5 text-muted text-metadata font-medium"
     >
       {children}
     </div>

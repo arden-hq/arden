@@ -19,15 +19,15 @@ const WRAP_CLASS: Record<TextWrap, string> = {
 };
 
 const SIZE_CLASS: Record<TextSize, string> = {
-  display: "[font:var(--type-display-title)]",
+  display: "type-display-title",
   figure:
-    "font-semibold text-[var(--text-section)] leading-[var(--leading-body)] tracking-[var(--tracking-title)] tabular-nums",
-  title: "font-medium text-sm leading-[var(--leading-label)]",
-  body: "[font:var(--type-body)]",
-  label: "[font:var(--type-label)]",
-  note: "max-w-md font-normal text-sm leading-[var(--leading-reading)] [&>b]:font-medium [&>b]:text-ink-soft",
-  detail: "max-w-lg font-normal text-sm leading-[var(--leading-body)]",
-  meta: "[font:var(--type-meta)]"
+    "font-semibold text-[length:var(--text-section)] leading-[var(--leading-body)] tracking-[var(--tracking-title)] tabular-nums",
+  title: "font-medium text-label leading-[var(--leading-label)]",
+  body: "type-body",
+  label: "type-label",
+  note: "max-w-md font-normal text-label leading-[var(--leading-reading)] [&>b]:font-medium [&>b]:text-ink-soft",
+  detail: "max-w-lg font-normal text-label leading-[var(--leading-body)]",
+  meta: "type-meta"
 };
 
 export function Text({

@@ -18,10 +18,13 @@ export function ShortcutsSheet(): React.JSX.Element {
       <div className="mx-auto flex max-w-[var(--measure-sheet)] flex-col gap-6">
         {shortcutGroups().map(({ group, rows }) => (
           <section key={group} aria-label={group}>
-            <h3 className="mb-2 text-xs text-muted">{group}</h3>
+            <h3 className="mb-2 text-fixed-metadata leading-[calc(1/0.75)] text-muted">{group}</h3>
             <ul className="flex flex-col">
               {rows.map((row) => (
-                <li key={row.id} className="flex items-center justify-between gap-4 py-1.5 text-sm">
+                <li
+                  key={row.id}
+                  className="flex items-center justify-between gap-4 py-1.5 text-fixed-label leading-[calc(1.25/0.875)]"
+                >
                   <span className="min-w-0 truncate text-ink">{row.label}</span>
                   <Kbd keys={row.keys} className="shrink-0" />
                 </li>

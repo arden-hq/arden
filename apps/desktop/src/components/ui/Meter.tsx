@@ -138,7 +138,7 @@ export function MeterField({
       data-compact={compact || undefined}
     >
       {(label !== undefined || readout !== undefined) && (
-        <span className="flex gap-2 text-ink-soft text-sm whitespace-nowrap">
+        <span className="flex gap-2 text-ink-soft text-label whitespace-nowrap">
           {label !== undefined && <span>{label}</span>}
           {readout !== undefined && (
             <Stack row nowrap push>

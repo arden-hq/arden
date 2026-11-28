@@ -136,6 +136,48 @@ export const baselinedRules = [
     }
   },
   {
+    rule: "tailwind-named-text-size",
+    files: ["apps/desktop/src/**/*.{ts,tsx}"],
+    ignores: [],
+    message:
+      "Tailwind's named text sizes also set Tailwind's own line-height, which no Arden token defines: use the font-size-only Arden size (text-metadata, text-label, text-body, text-lede, text-subsection, which follow the reading size, or text-fixed-metadata, text-fixed-label, text-fixed-body, text-fixed-subsection, which do not) and say the line-height with a leading utility when the element needs one",
+    description: "Class names use Arden's font-size tokens, never text-2xs, text-xs, text-sm, text-base or text-lg.",
+    collect: (_context, found) => {
+      const check = (node) => {
+        if (classTextOf(node).split(/\s+/).some((token) => /(?:^|:)text-(?:2xs|xs|sm|base|lg)$/.test(token)) && !found.some((place) => place.node === node)) found.push({ node })
+      }
+      return { Literal: check, TemplateElement: check }
+    }
+  },
+  {
+    rule: "tailwind-typed-arbitrary",
+    files: ["apps/desktop/src/**/*.{ts,tsx}"],
+    ignores: [],
+    message:
+      "Tailwind guesses the property of an untyped arbitrary value: text-[var(--x)] is always a color and font-[inherit] is a font family. Name the type, as in text-[length:var(--text-lede)], text-[color:var(--accent-ink)] or font-[weight:inherit], or use the type utility, as in type-[inherit]",
+    description: "Arbitrary text, font, border, outline, stroke and decoration values that hold a variable or a keyword say their type.",
+    collect: (_context, found) => {
+      const check = (node) => {
+        if (classTextOf(node).split(/\s+/).some((token) => /(?:^|:)(?:text|font|border(?:-[xytrblse])?|outline|stroke|decoration)-\[(?:var\(|inherit\]|initial\]|unset\]|currentcolor\])/i.test(token)) && !found.some((place) => place.node === node)) found.push({ node })
+      }
+      return { Literal: check, TemplateElement: check }
+    }
+  },
+  {
+    rule: "tailwind-font-shorthand",
+    files: ["apps/desktop/src/**/*.{ts,tsx}"],
+    ignores: [],
+    message:
+      "Tailwind sorts an arbitrary [font:...] after every font-size, line-height, font-weight and tracking utility, so the shorthand silently resets them: write type-meta (any --type-* token) or type-[...] for a literal shorthand, which sorts first",
+    description: "The font shorthand is written with the type utility, never as an arbitrary [font:...] property.",
+    collect: (_context, found) => {
+      const check = (node) => {
+        if (classTextOf(node).split(/\s+/).some((token) => /(?:^|:)\[font:/.test(token)) && !found.some((place) => place.node === node)) found.push({ node })
+      }
+      return { Literal: check, TemplateElement: check }
+    }
+  },
+  {
     rule: "no-orphan-table",
     files: ["**/*.{ts,tsx,mts,cts}"],
     ignores: [],

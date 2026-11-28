@@ -44,7 +44,7 @@ function EmptyState({
         >
           <Icon size={sm ? ICON.MD : ICON.XL} />
         </div>
-        <div className="text-sm text-muted">{children}</div>
+        <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">{children}</div>
         {action && <div>{action}</div>}
       </div>
     </div>

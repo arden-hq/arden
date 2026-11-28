@@ -146,7 +146,7 @@ export function ComposerDictationBar({
           key="recording"
           role="status"
           aria-label={label}
-          className="composer-dictation absolute z-[1] inset-0 flex items-center gap-2 p-[var(--composer-controls-inset)] bg-[var(--card)] text-muted [font:var(--type-control)] tabular-nums whitespace-nowrap [&>:is(.composer-toolbar-control,.board-composer\_\_send)]:flex-none [&>canvas]:block [&>canvas]:flex-1 [&>canvas]:min-w-0 [&>canvas]:h-[var(--control-size-md)] [&>canvas]:text-ink-soft"
+          className="composer-dictation absolute z-[1] inset-0 flex items-center gap-2 p-[var(--composer-controls-inset)] bg-[var(--card)] text-muted type-control tabular-nums whitespace-nowrap [&>:is(.composer-toolbar-control,.board-composer\_\_send)]:flex-none [&>canvas]:block [&>canvas]:flex-1 [&>canvas]:min-w-0 [&>canvas]:h-[var(--control-size-md)] [&>canvas]:text-ink-soft"
           initial={hidden}
           animate={{ opacity: 1, filter: "blur(0px)" }}
           exit={hidden}

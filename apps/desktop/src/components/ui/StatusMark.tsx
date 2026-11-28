@@ -78,7 +78,7 @@ export function StatusMark(props: StatusMarkProps): React.JSX.Element {
     return (
       <span
         className={clsx(
-          "status-mark inline-flex items-center [font:var(--type-control)] whitespace-nowrap",
+          "status-mark inline-flex items-center type-control whitespace-nowrap",
           TONE_TEXT[tone],
           props.className
         )}

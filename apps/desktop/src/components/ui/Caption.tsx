@@ -15,7 +15,7 @@ export function Caption({
   return (
     <Tag
       className={clsx(
-        "text-xs font-medium",
+        "text-fixed-metadata leading-[calc(1/0.75)] font-medium",
         tone === "muted" ? "text-muted" : "text-muted",
         className
       )}

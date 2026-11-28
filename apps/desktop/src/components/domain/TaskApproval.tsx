@@ -80,7 +80,7 @@ export function TaskApproval({
       </h3>
       <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-y-2 gap-x-2.5 items-start min-w-0 [&>svg]:mt-0.5 [&>svg]:text-muted">
         <StepGlyph iconKey={iconKeyForToolName(approval.tool_name)} errored={false} />
-        <span className="text-ink [font:var(--type-control)] [text-wrap:pretty] [overflow-wrap:anywhere]">
+        <span className="text-ink type-control [text-wrap:pretty] [overflow-wrap:anywhere]">
           {what}
         </span>
         {body && (
@@ -96,10 +96,7 @@ export function TaskApproval({
         </div>
         <AnimatePresence initial={false}>
           {error && (
-            <Reveal
-              key="error"
-              className="col-start-2 min-w-0 mt-1.5 mb-0 text-bad [font:var(--type-meta)]"
-            >
+            <Reveal key="error" className="col-start-2 min-w-0 mt-1.5 mb-0 text-bad type-meta">
               <InlineError>{error}</InlineError>
             </Reveal>
           )}

@@ -476,7 +476,7 @@ function SpaceInstructions({ spaceKey }: { spaceKey: string }) {
             )
           }
         >
-          <small className="min-w-0 text-2xs leading-[var(--leading-metadata)] text-muted">
+          <small className="min-w-0 text-fixed-metadata leading-[var(--leading-metadata)] text-muted">
             {note !== undefined && (
               <BlurSwap swapKey={note} className="max-w-full">
                 {note}

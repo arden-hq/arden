@@ -76,7 +76,7 @@ export function FieldGroup(props: FieldGroupProps): ReactElement {
       {props.label && (
         <label
           htmlFor={fieldId}
-          className="text-sm font-medium tracking-[var(--tracking-title)] text-ink-soft"
+          className="text-fixed-label leading-[calc(1.25/0.875)] font-medium tracking-[var(--tracking-title)] text-ink-soft"
         >
           {props.label}
         </label>
@@ -84,7 +84,7 @@ export function FieldGroup(props: FieldGroupProps): ReactElement {
       {props.help && !props.error && (
         <span
           id={helpId}
-          className="arden-field-help text-xs leading-[var(--leading-body)] text-muted"
+          className="arden-field-help text-fixed-metadata leading-[var(--leading-body)] text-muted"
         >
           {props.help}
         </span>

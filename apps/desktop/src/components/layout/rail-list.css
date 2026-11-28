@@ -179,6 +179,23 @@
 .rail-tree__row[aria-current="page"] .list-row__lead {
   color: var(--ink-soft);
 }
+.workspace-rail .rail-tree__row--folder {
+  font-weight: var(--weight-medium);
+}
+.rail-tree__row--folder .list-row__title {
+  color: var(--ink);
+}
+.rail-tree__row--overview {
+  --row-ink: var(--muted);
+}
+.workspace-rail .rail-tree__row--more {
+  --row-ink: var(--whisper);
+  font-size: var(--text-label);
+}
 .rail-tree__row--page:not(:hover, [aria-current="page"]) .list-row__lead {
   color: var(--whisper);
+}
+
+.sidebar-card {
+  border-radius: calc(min(var(--r-control), 0.9375rem) + var(--space-1));
 }

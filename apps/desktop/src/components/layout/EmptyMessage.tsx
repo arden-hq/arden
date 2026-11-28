@@ -37,7 +37,7 @@ export function EmptyMessage({
         {illustration}
         <div
           className={clsx(
-            "grid min-w-0 [&>:is(h1,h2,p)]:my-0 [&>:is(h1,h2)]:text-ink [&>:is(h1,h2)]:font-semibold [&>:is(h1,h2)]:tracking-[var(--tracking-heading)] [&>h2]:text-lg [&>h1]:text-[var(--text-section)] [&>h1]:text-balance [&>p]:text-muted [&>p]:text-base [&>p]:leading-[var(--leading-body)]",
+            "grid min-w-0 [&>:is(h1,h2,p)]:my-0 [&>:is(h1,h2)]:text-ink [&>:is(h1,h2)]:font-semibold [&>:is(h1,h2)]:tracking-[var(--tracking-heading)] [&>h2]:text-subsection [&>h1]:text-[length:var(--text-section)] [&>h1]:text-balance [&>p]:text-muted [&>p]:text-body [&>p]:leading-[var(--leading-body)]",
             isMemory ? "content-start gap-y-4.5" : "gap-y-1 [&>p]:max-w-[42ch]"
           )}
         >

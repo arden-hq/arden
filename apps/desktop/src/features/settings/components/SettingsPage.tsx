@@ -434,7 +434,10 @@ export function SaveStatus({
   return (
     <div
       aria-live="polite"
-      className={clsx("grid h-5 items-center justify-items-end text-xs text-muted", className)}
+      className={clsx(
+        "grid h-5 items-center justify-items-end text-fixed-metadata leading-[calc(1/0.75)] text-muted",
+        className
+      )}
     >
       {(["saving", "saved"] as const).map((s) => (
         <span key={s} aria-hidden className={clsx(SAVE_CELL, "invisible")}>

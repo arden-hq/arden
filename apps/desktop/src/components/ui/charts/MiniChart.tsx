@@ -9,7 +9,7 @@ export interface MiniChartPoint {
   readonly number: number;
 }
 
-const AXIS_LABEL_CLASS = "text-whisper [font:var(--type-meta)] tabular-nums";
+const AXIS_LABEL_CLASS = "text-whisper type-meta tabular-nums";
 
 function MiniTip({ hover, active }: { hover: ChartHover; active: MiniChartPoint | undefined }) {
   return (
@@ -94,7 +94,7 @@ export function MiniLine({
               d={`${path} L100,100 L0,100 Z`}
             />
             <path
-              className="fill-none stroke-[var(--accent)] [stroke-width:1.6] [vector-effect:non-scaling-stroke] [stroke-linejoin:round] [stroke-linecap:round]"
+              className="fill-none stroke-[color:var(--accent)] [stroke-width:1.6] [vector-effect:non-scaling-stroke] [stroke-linejoin:round] [stroke-linecap:round]"
               d={path}
             />
           </svg>

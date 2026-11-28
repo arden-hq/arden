@@ -71,9 +71,17 @@ export function Callout({
     >
       {Icon && <Icon size={ICON.SM} className={clsx("shrink-0", t.fg)} />}
       <div className="grid min-w-0 flex-1 gap-0.5">
-        {title && <strong className={clsx("text-sm font-semibold", t.fg)}>{title}</strong>}
+        {title && (
+          <strong
+            className={clsx("text-fixed-label leading-[calc(1.25/0.875)] font-semibold", t.fg)}
+          >
+            {title}
+          </strong>
+        )}
         {children && (
-          <span className={clsx("text-sm leading-[var(--leading-body)]", t.fg)}>{children}</span>
+          <span className={clsx("text-fixed-label leading-[var(--leading-body)]", t.fg)}>
+            {children}
+          </span>
         )}
       </div>
       {action}

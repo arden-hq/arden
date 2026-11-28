@@ -16,7 +16,7 @@ interface InputBaseProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "si
 type InputProps = InputBaseProps & (InputField | SentenceInput | ContainedInput);
 
 const FIELD_BASE =
-  "arden-field [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] min-h-[var(--control-size-md)] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[var(--field-ring)] rounded-control text-ink bg-[var(--card)] text-[length:var(--text-label)] transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[var(--field-ring-hover)] hover:bg-[var(--panel-strong)] focus-visible:border-[var(--field-ring-focus)] focus-visible:shadow-[var(--field-halo)] aria-[invalid=true]:border-[var(--field-ring-invalid)] disabled:cursor-not-allowed";
+  "arden-field [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] min-h-[var(--control-size-md)] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[color:var(--field-ring)] rounded-control text-ink bg-[var(--card)] text-[length:var(--text-label)] transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[color:var(--field-ring-hover)] hover:bg-[var(--panel-strong)] focus-visible:border-[color:var(--field-ring-focus)] focus-visible:shadow-[var(--field-halo)] aria-[invalid=true]:border-[color:var(--field-ring-invalid)] disabled:cursor-not-allowed";
 
 const FIELD_APPEARANCE_CLASS: Record<InputAppearance, string> = {
   field: "",
@@ -133,9 +133,9 @@ export function Input({
             className={
               shelled
                 ? clsx(
-                    "arden-field-input w-full min-w-0 h-full p-0 border-0 shadow-none rounded-none text-ink bg-transparent text-[length:var(--text-label)] focus-visible:border-0 focus-visible:shadow-none placeholder:text-[var(--placeholder)]",
+                    "arden-field-input w-full min-w-0 h-full p-0 border-0 shadow-none rounded-none text-ink bg-transparent text-[length:var(--text-label)] focus-visible:border-0 focus-visible:shadow-none placeholder:text-[color:var(--placeholder)]",
                     size === "command" &&
-                      "[font:var(--weight-heading)_var(--text-subsection)/1.2_var(--sans)]"
+                      "type-[var(--weight-heading)_var(--text-subsection)/1.2_var(--sans)]"
                   )
                 : clsx(
                     FIELD_BASE,
@@ -160,10 +160,10 @@ export function Input({
           <div
             ref={shellRef}
             className={clsx(
-              "arden-field-shell [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] w-full min-w-0 min-h-[var(--control-size-md)] grid items-center gap-2 py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[var(--field-ring)] rounded-control text-muted bg-[var(--field-bg)] shadow-[var(--field-shadow)] transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[var(--field-ring-hover)] hover:bg-[var(--panel-strong)] focus-within:border-[var(--field-ring-focus)] focus-within:shadow-[var(--field-shadow),var(--field-halo)] has-[>.arden-field-input[aria-invalid=true]]:border-[var(--field-ring-invalid)] [&>svg]:size-[var(--icon-size)] [&>svg]:flex-none [&>.arden-field-glyph]:size-[var(--icon-size)] [&>.arden-field-glyph]:flex-none",
+              "arden-field-shell [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] w-full min-w-0 min-h-[var(--control-size-md)] grid items-center gap-2 py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[color:var(--field-ring)] rounded-control text-muted bg-[var(--field-bg)] shadow-[var(--field-shadow)] transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[color:var(--field-ring-hover)] hover:bg-[var(--panel-strong)] focus-within:border-[color:var(--field-ring-focus)] focus-within:shadow-[var(--field-shadow),var(--field-halo)] has-[>.arden-field-input[aria-invalid=true]]:border-[color:var(--field-ring-invalid)] [&>svg]:size-[var(--icon-size)] [&>svg]:flex-none [&>.arden-field-glyph]:size-[var(--icon-size)] [&>.arden-field-glyph]:flex-none",
               slotStart != null
-                ? "grid-cols-[var(--icon-size)_minmax(0,1fr)_auto] [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset)+var(--control-glyph-bearing))] [--field-text-inset-start:calc(var(--field-pad-inline)+var(--field-border-inset)+var(--icon-size)+var(--space-2))]"
-                : "grid-cols-[minmax(0,1fr)_auto] [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--field-text-inset-start:calc(var(--field-pad-inline)+var(--field-border-inset))]",
+                ? "grid-cols-[var(--icon-size)_minmax(0,1fr)_auto] [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset)+var(--control-glyph-bearing))]"
+                : "grid-cols-[minmax(0,1fr)_auto] [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))]",
               SHELL_SIZE_CLASS[size],
               className
             )}
@@ -174,7 +174,7 @@ export function Input({
             {slotStart}
             {input}
             {(slotEnd != null || showClear || revealable) && (
-              <span className="justify-self-end inline-flex items-center gap-1 ms-1 text-muted [font:var(--type-meta-strong)] tabular-nums whitespace-nowrap">
+              <span className="justify-self-end inline-flex items-center gap-1 ms-1 text-muted type-meta-strong tabular-nums whitespace-nowrap">
                 {slotEnd != null && <span>{slotEnd}</span>}
                 {showClear && (
                   <button

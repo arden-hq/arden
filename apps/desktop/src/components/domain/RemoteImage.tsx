@@ -41,7 +41,7 @@ export function RemoteImageCard({
   const many = srcs.length > 1;
   return (
     <span
-      className="flex flex-col items-center justify-center gap-2.5 w-full min-h-40 box-border mt-[var(--typeset-flow)] mb-0 [p_&]:mt-0 p-4 [.au-block_&]:my-0 [.au-block_&]:p-0 rounded-panel bg-[var(--image-slot)] text-[var(--typeset-muted)] text-sm"
+      className="flex flex-col items-center justify-center gap-2.5 w-full min-h-40 box-border mt-[var(--typeset-flow)] mb-0 [p_&]:mt-0 p-4 [.au-block_&]:my-0 [.au-block_&]:p-0 rounded-panel bg-[var(--image-slot)] text-[color:var(--typeset-muted)] text-[length:var(--text-sm)]"
       data-remote-image=""
       title={[WHY, ...srcs].join("\n")}
     >

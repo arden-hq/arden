@@ -279,7 +279,7 @@ export function AutomationApprovalCard({
         context={
           <ApprovalSections kind="automation">
             {field("About") && (
-              <p className="mt-1 mb-0 max-w-[60ch] [font:var(--type-chat-detail)] text-ink-soft [text-wrap:pretty]">
+              <p className="mt-1 mb-0 max-w-[60ch] type-chat-detail text-ink-soft [text-wrap:pretty]">
                 {field("About")}
               </p>
             )}
@@ -454,7 +454,7 @@ function FactRow({
           entries={entries}
         />
       )}
-      <span className="inline-flex items-center gap-1.5 pr-1 [font:var(--type-meta)] text-muted whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 pr-1 type-meta text-muted whitespace-nowrap">
         {edited && onReset ? (
           <EditedMark shown onReset={onReset} tab={tab} />
         ) : (
@@ -473,12 +473,12 @@ function currentMode(args: CallArguments): ChatApprovalMode {
 function EditedMark({ shown, onReset, tab }: { shown: boolean; onReset: () => void; tab: number }) {
   if (!shown) return null;
   return (
-    <span className="inline-flex items-center gap-1.5 pr-1 [font:var(--type-meta)] text-muted whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 pr-1 type-meta text-muted whitespace-nowrap">
       edited.{" "}
       <BareButton
         tabIndex={tab}
         onClick={onReset}
-        className="p-0 [font:inherit] font-medium text-muted hover:text-ink hover:underline hover:underline-offset-[3px]"
+        className="p-0 type-[inherit] font-medium text-muted hover:text-ink hover:underline hover:underline-offset-[3px]"
       >
         Reset
       </BareButton>

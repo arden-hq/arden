@@ -26,7 +26,7 @@ export function InlineError({
       role={role ?? (tone === "bad" ? "alert" : "status")}
       data-tone={tone}
       className={clsx(
-        "inline-error text-sm leading-[var(--leading-body)] [overflow-wrap:anywhere]",
+        "inline-error text-label leading-[var(--leading-body)] [overflow-wrap:anywhere]",
         tone === "muted" ? "text-muted" : "text-bad",
         className
       )}

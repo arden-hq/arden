@@ -12,7 +12,7 @@ export function ActionTime({
   return (
     <span
       className={clsx(
-        "board-message-actions__time [font:var(--type-meta)] px-1 text-muted tracking-[var(--tracking-title)] select-none",
+        "board-message-actions__time type-meta px-1 text-muted tracking-[var(--tracking-title)] select-none",
         side === "start" && "order-first"
       )}
     >

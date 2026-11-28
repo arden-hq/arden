@@ -160,16 +160,13 @@ export function AnsweredFold({
               <SettledCardSection id={question.question_id}>
                 {name !== undefined && (
                   <SettledCardPart kind="task">
-                    <p
-                      className="my-0 p-0 max-w-full truncate text-muted [font:var(--type-meta)]"
-                      title={name}
-                    >
+                    <p className="my-0 p-0 max-w-full truncate text-muted type-meta" title={name}>
                       {name}
                     </p>
                   </SettledCardPart>
                 )}
                 <SettledCardPart kind="question">
-                  <p className="my-0 text-muted [font:var(--type-chat-detail)] [text-wrap:pretty]">
+                  <p className="my-0 text-muted type-chat-detail [text-wrap:pretty]">
                     <InlineMarkup text={question.content.prompt} />
                   </p>
                 </SettledCardPart>

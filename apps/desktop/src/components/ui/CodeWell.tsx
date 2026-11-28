@@ -30,7 +30,7 @@ export function CodeWell({
         data-code-presentation={presentation}
         data-code-size={size}
         className={clsx(
-          "min-w-0 max-w-full my-0 rounded-house [font:var(--type-code)] [overflow-wrap:anywhere] whitespace-pre-wrap bg-none text-ink-soft text-[length:var(--text-label)] leading-[var(--leading-reading)] max-h-none overflow-visible",
+          "min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-none text-ink-soft text-[length:var(--text-label)] leading-[var(--leading-reading)] max-h-none overflow-visible",
           className
         )}
       >
@@ -38,7 +38,7 @@ export function CodeWell({
           {...props}
           ref={body}
           className={clsx(
-            "my-0 [font:inherit] whitespace-inherit rounded-[inherit] [overscroll-behavior:inherit] overflow-visible",
+            "my-0 type-[inherit] [white-space:inherit] rounded-[inherit] [overscroll-behavior:inherit] overflow-visible",
             padded ? "p-3" : "p-0"
           )}
         />
@@ -57,7 +57,7 @@ export function CodeWell({
       data-code-size={size}
       style={size === "compact" ? COMPACT_EDGE_STYLE : undefined}
       className={clsx(
-        "scroll-frame min-w-0 max-w-full my-0 rounded-house [font:var(--type-code)] [overflow-wrap:anywhere] whitespace-pre-wrap bg-[var(--well)] text-ink-soft",
+        "scroll-frame min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-[var(--well)] text-ink-soft",
         sizeClass,
         className
       )}
@@ -66,7 +66,7 @@ export function CodeWell({
         {...props}
         ref={body}
         className={clsx(
-          "scroll-frame__body my-0 [font:inherit] whitespace-inherit rounded-[inherit] [overscroll-behavior:inherit]",
+          "scroll-frame__body my-0 type-[inherit] [white-space:inherit] rounded-[inherit] [overscroll-behavior:inherit]",
           padded ? "p-3" : "p-0"
         )}
       />

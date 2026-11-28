@@ -60,7 +60,7 @@ export function Tooltip({
           <BaseTooltip.Popup
             ref={tipRef}
             className={clsx(
-              "arden-tooltip max-w-72 py-1.5 px-2 flex items-center gap-2 rounded-[var(--tooltip-radius)] text-[var(--tooltip-ink)] bg-[var(--tooltip-bg)] shadow-[var(--tooltip-shadow)] text-xs pointer-events-none [&_.kbd:not([data-variant=text])]:text-current [&_.kbd:not([data-variant=text])]:bg-[color-mix(in_oklab,currentColor_18%,transparent)]",
+              "arden-tooltip max-w-72 py-1.5 px-2 flex items-center gap-2 rounded-[var(--tooltip-radius)] text-[color:var(--tooltip-ink)] bg-[var(--tooltip-bg)] shadow-[var(--tooltip-shadow)] text-metadata pointer-events-none [&_.kbd:not([data-variant=text])]:text-current [&_.kbd:not([data-variant=text])]:bg-[color-mix(in_oklab,currentColor_18%,transparent)]",
               className
             )}
           >

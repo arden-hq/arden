@@ -113,7 +113,9 @@ export function MemoryEditReview({
                 aria-label={pane.label}
                 className="flex min-h-[var(--review-pane-height)] min-w-0 flex-col"
               >
-                <h2 className="mb-1 text-xs font-semibold text-muted">{pane.heading}</h2>
+                <h2 className="mb-1 text-fixed-metadata leading-[calc(1/0.75)] font-semibold text-muted">
+                  {pane.heading}
+                </h2>
                 <DiffReview
                   before={{ path, content: baseContent }}
                   after={{ path, content: pane.content }}

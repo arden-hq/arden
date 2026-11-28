@@ -94,6 +94,8 @@ export const familyOfProperty = (property) => {
   if (/^(flex-grow|flex-shrink|flex-basis|flex)$/.test(property)) return ["flex"];
   if (/^transition/.test(property)) return ["transition"];
   if (/^(width|height|min-width|max-width|min-height|max-height)$/.test(property)) return [property];
+  const logical = property.match(/^(min-|max-)?(inline|block)-size$/);
+  if (logical) return [`${logical[1] ?? ""}${logical[2] === "inline" ? "width" : "height"}`];
   return [property];
 }
 

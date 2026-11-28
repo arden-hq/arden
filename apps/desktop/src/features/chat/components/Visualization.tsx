@@ -189,7 +189,7 @@ export function Visualization({
   return (
     <section
       className={clsx(
-        "board-visualization relative min-w-0",
+        "board-visualization relative",
         (loaded?.manifest.mode ?? reference.mode) === "wide" && "board-visualization--wide",
         inModal && "h-full"
       )}
@@ -291,7 +291,7 @@ function VisualizationAction({
   readonly onDismiss: () => void;
 }): React.JSX.Element {
   return (
-    <PresenceRise className="mt-2 flex items-center gap-2 rounded-inner bg-surface-soft py-2 pl-3 pr-2 text-sm text-ink-soft">
+    <PresenceRise className="mt-2 flex items-center gap-2 rounded-inner bg-surface-soft py-2 pl-3 pr-2 text-fixed-label leading-[calc(1.25/0.875)] text-ink-soft">
       <span className="min-w-0 flex-1 truncate">
         {label} <code>{value}</code>
       </span>

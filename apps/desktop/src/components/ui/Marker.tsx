@@ -19,7 +19,7 @@ export function Marker({
     <Tag
       data-variant={variant}
       className={clsx(
-        "group/marker flex min-h-4 w-full items-center gap-2 text-left text-xs text-muted",
+        "group/marker flex min-h-4 w-full items-center gap-2 text-left text-fixed-metadata leading-[calc(1/0.75)] text-muted",
         variant === "separator" &&
           "before:mr-1 before:h-px before:min-w-0 before:flex-1 before:bg-line after:ml-1 after:h-px after:min-w-0 after:flex-1 after:bg-line",
         Tag === "button" && "select-none",

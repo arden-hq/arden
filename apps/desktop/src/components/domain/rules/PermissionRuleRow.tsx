@@ -104,7 +104,7 @@ export function PermissionRuleRow({
         title: words ?? <RuleWords sentence={sentence} />,
         state:
           state === undefined ? undefined : (
-            <span className="text-muted [font:var(--type-meta)] whitespace-nowrap">{state}</span>
+            <span className="text-muted type-meta whitespace-nowrap">{state}</span>
           ),
         onContextMenu: (event) => {
           event.preventDefault();
@@ -205,7 +205,7 @@ function RuleWords({ sentence }: { sentence: ReturnType<typeof ruleSentence> }):
   return (
     <>
       {sentence.before}
-      <code className="py-[0.125em] px-[0.3em] rounded-mark bg-code-bg font-mono text-[var(--code-inline-size)] font-normal leading-none">
+      <code className="py-[0.125em] px-[0.3em] rounded-mark bg-code-bg font-mono text-[length:var(--code-inline-size)] font-normal leading-none">
         {sentence.code}
       </code>
       {sentence.after}

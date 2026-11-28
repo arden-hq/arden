@@ -29,7 +29,7 @@ export function ActivityPreviewShell({
   const presented = useSyncExternalStore(subscribeWindowPresentation, isWindowPresented);
   const shellProps = {
     className: [
-      "browser-preview fixed z-[var(--z-panel-overlay-chrome)] rounded-panel text-[var(--media-foreground)] cursor-grab touch-none select-none data-[dragging=true]:cursor-grabbing focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] data-[owner=user]:after:content-[''] data-[owner=user]:after:absolute data-[owner=user]:after:inset-0 data-[owner=user]:after:z-3 data-[owner=user]:after:rounded-[inherit] data-[owner=user]:after:shadow-[inset_0_0_0_2px_var(--accent)] data-[owner=user]:after:pointer-events-none",
+      "browser-preview fixed z-[var(--z-panel-overlay-chrome)] rounded-panel text-[color:var(--media-foreground)] cursor-grab touch-none select-none data-[dragging=true]:cursor-grabbing focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] data-[owner=user]:after:content-[''] data-[owner=user]:after:absolute data-[owner=user]:after:inset-0 data-[owner=user]:after:z-3 data-[owner=user]:after:rounded-[inherit] data-[owner=user]:after:shadow-[inset_0_0_0_2px_var(--accent)] data-[owner=user]:after:pointer-events-none",
       className
     ]
       .filter(Boolean)
@@ -74,7 +74,7 @@ export function ActivityPreviewTray({
       <CloseButton
         variant="bare"
         push
-        className="browser-preview__glass grid size-6 place-items-center rounded-control text-[color-mix(in_oklab,var(--media-foreground)_78%,transparent)] transition-colors duration-fast ease-out hover:text-[var(--media-foreground)] focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--media-background),0_0_0_4px_var(--focus-color)]"
+        className="browser-preview__glass grid size-6 place-items-center rounded-control text-[color-mix(in_oklab,var(--media-foreground)_78%,transparent)] transition-colors duration-fast ease-out hover:text-[color:var(--media-foreground)] focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--media-background),0_0_0_4px_var(--focus-color)]"
         label={dismissLabel}
         title={dismissLabel}
         onClick={onDismiss}
@@ -85,7 +85,7 @@ export function ActivityPreviewTray({
 
 export function ActivityPreviewWaiting(): React.JSX.Element {
   return (
-    <span className="browser-preview__first absolute inset-0 pointer-events-none grid place-items-center text-[color-mix(in_oklab,var(--media-foreground)_60%,transparent)] [font:var(--weight-regular)_var(--text-metadata)/1_var(--sans)]">
+    <span className="browser-preview__first absolute inset-0 pointer-events-none grid place-items-center text-[color-mix(in_oklab,var(--media-foreground)_60%,transparent)] type-[var(--weight-regular)_var(--text-metadata)/1_var(--sans)]">
       Preparing preview…
     </span>
   );

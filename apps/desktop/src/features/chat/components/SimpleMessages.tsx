@@ -133,7 +133,7 @@ export const ErrorMessage = memo(function ErrorMessage({ id }: { id: string }) {
     >
       <div
         role="alert"
-        className="chat-card rounded-panel shadow-[var(--shadow-1)] bg-bad-soft border border-bad-line text-bad text-base leading-[var(--leading-body)] whitespace-pre-wrap break-words"
+        className="chat-card rounded-panel shadow-[var(--shadow-1)] bg-bad-soft border border-bad-line text-bad text-body leading-[var(--leading-body)] whitespace-pre-wrap break-words"
       >
         {message.content}
         {(detail !== null || retry) && (

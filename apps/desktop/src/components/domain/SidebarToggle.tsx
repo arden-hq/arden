@@ -23,7 +23,7 @@ export function SidebarToggle({
       iconOnly
       size="2xs"
       shape="circle"
-      className="sidebar-toggle shell-control"
+      className="sidebar-toggle shell-control data-[visible]:[transition:opacity_var(--motion-snap)_var(--smooth-out),visibility_0s_var(--smooth-out)] data-[visible=false]:[transition:opacity_var(--motion-snap)_var(--smooth-out),visibility_0s_var(--smooth-out)_var(--motion-snap)] motion-reduce:data-[visible=false]:[transition-delay:0s]"
       onClick={onToggle ?? toggleSidebar}
       title={actionLabel}
       shortcut={shortcutCaps("toggleSidebar")}

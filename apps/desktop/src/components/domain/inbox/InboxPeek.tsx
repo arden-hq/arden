@@ -60,7 +60,7 @@ function InboxLoading() {
 function InboxStale({ generatedAt, onRetry }: { generatedAt: string | null; onRetry: () => void }) {
   return (
     <RailContent>
-      <p className="my-0 text-muted [font:var(--type-label)] leading-[var(--leading-body)]">
+      <p className="my-0 text-muted type-label leading-[var(--leading-body)]">
         {generatedAt
           ? `Showing what was here at ${clockTime(generatedAt)}. Arden isn’t answering right now.`
           : "Arden isn’t answering right now."}

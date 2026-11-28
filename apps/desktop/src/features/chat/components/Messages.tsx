@@ -480,7 +480,7 @@ export function Messages(): React.JSX.Element {
           >
             <BlurSwap swapKey={unreadCount > 0 ? "unread" : "chevron"}>
               {unreadCount > 0 ? (
-                <span className="inline-flex items-center gap-1.5 text-sm font-medium">
+                <span className="inline-flex items-center gap-1.5 text-fixed-label leading-[calc(1.25/0.875)] font-medium">
                   <ChevronDown size={ICON.MD} />
                   <span className="tabular-nums">{unreadCount} new</span>
                 </span>

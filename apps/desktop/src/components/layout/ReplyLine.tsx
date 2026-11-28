@@ -21,7 +21,7 @@ export function ReplyLine({
       ref={menuRef}
       type="button"
       className={clsx(
-        "flex items-center gap-1.5 w-max min-w-0 max-w-[max(100%,24ch)] px-[var(--chat-line)] [font:var(--type-meta)] text-whisper text-start cursor-pointer transition-colors duration-panel ease-out hover:text-ink-soft [&>svg]:flex-none",
+        "flex items-center gap-1.5 w-max min-w-0 max-w-[max(100%,24ch)] px-[var(--chat-line)] type-meta text-whisper text-start cursor-pointer transition-colors duration-panel ease-out hover:text-ink-soft [&>svg]:flex-none",
         side === "end" ? "self-end justify-end" : "self-start"
       )}
       data-side={side}
@@ -48,7 +48,7 @@ export function ReplyCount({
   return (
     <button
       type="button"
-      className="px-[var(--chat-line)] [font:var(--type-meta)] text-muted cursor-pointer transition-colors duration-panel ease-out hover:text-ink aria-expanded:text-ink aria-expanded:underline [aria-expanded='true']:[text-underline-position:from-font]"
+      className="px-[var(--chat-line)] type-meta text-muted cursor-pointer transition-colors duration-panel ease-out hover:text-ink aria-expanded:text-ink aria-expanded:underline [aria-expanded='true']:[text-underline-position:from-font]"
       data-side={side}
       aria-expanded={open}
       onClick={onToggle}

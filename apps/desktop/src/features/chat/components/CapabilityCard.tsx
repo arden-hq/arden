@@ -142,21 +142,19 @@ function CapabilityCard({
         <SettledCardSection>
           {outcome === "expired" && (
             <SettledCardPart kind="note">
-              <p className="ask-fold__note my-0 text-muted [font:var(--type-meta)]">
-                Offer expired
-              </p>
+              <p className="ask-fold__note my-0 text-muted type-meta">Offer expired</p>
             </SettledCardPart>
           )}
           <SettledCardPart kind="question">
-            <p className="ask-fold__question my-0 text-muted [font:var(--type-chat-detail)] [text-wrap:pretty]">
+            <p className="ask-fold__question my-0 text-muted type-chat-detail [text-wrap:pretty]">
               {proposal.need}
               {at !== undefined && (
-                <span className="ask-fold__time ms-2 text-muted [font:var(--type-meta)] text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
+                <span className="ask-fold__time ms-2 text-muted type-meta text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
                   Offered {settledClock(at)}
                 </span>
               )}
               {answer?.at !== undefined && (
-                <span className="ask-fold__time ms-2 text-muted [font:var(--type-meta)] text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
+                <span className="ask-fold__time ms-2 text-muted type-meta text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
                   Answered {settledClock(answer.at)}
                 </span>
               )}
@@ -189,9 +187,7 @@ function CapabilityCard({
         <CardHead
           title={
             <div className="grid gap-1">
-              <strong className="[font:var(--type-chat-title)] font-semibold">
-                Choose a connection
-              </strong>
+              <strong className="type-chat-title font-semibold">Choose a connection</strong>
               <p className="my-0 text-muted leading-[var(--leading-reading)]">{proposal.need}</p>
             </div>
           }

@@ -15,7 +15,7 @@ export function TaskNoteBody({
   const Element = described ? "section" : "div";
   return (
     <Element
-      className="text-ink-soft [&_p]:text-ink-soft [&_.typeset-compact>*+*]:mt-2 [&_.typeset-compact_:is(h1,h2,h3,h4)]:block [&_.typeset-compact_:is(h1,h2,h3,h4)]:mt-3 [&_.typeset-compact_:is(h1,h2,h3,h4)]:mb-1 [&_.typeset-compact_:is(h1,h2,h3,h4)]:text-muted [&_.typeset-compact_:is(h1,h2,h3,h4)]:text-xs [&_.typeset-compact_:is(h1,h2,h3,h4)]:font-medium [&_.typeset-compact_:is(h1,h2,h3,h4)]:leading-[var(--leading-metadata)] [&_.typeset-compact_p>strong:only-child]:block [&_.typeset-compact_p>strong:only-child]:mt-3 [&_.typeset-compact_p>strong:only-child]:mb-1 [&_.typeset-compact_p>strong:only-child]:text-muted [&_.typeset-compact_p>strong:only-child]:text-xs [&_.typeset-compact_p>strong:only-child]:font-medium [&_.typeset-compact_p>strong:only-child]:leading-[var(--leading-metadata)] [&_.typeset-compact_p:has(>strong:only-child)]:my-0 [&_.typeset-compact>:first-child]:mt-0 [&_.typeset-compact_:is(ul,ol)]:my-0 [&_.typeset-compact_:is(ul,ol)]:pl-3.5 [&_.typeset-compact_:is(ul,ol)]:grid [&_.typeset-compact_:is(ul,ol)]:gap-1 [&_.typeset-compact_li]:text-sm [&_.typeset-compact_li]:leading-[var(--leading-reading)] [&_.typeset-compact_li]:text-ink-soft [&_.typeset-compact_li::marker]:text-muted [&_.typeset-compact_li::marker]:text-xs"
+      className="text-ink-soft [&_p]:text-ink-soft [&_.typeset-compact>*+*]:mt-2 [&_.typeset-compact_:is(h1,h2,h3,h4)]:block [&_.typeset-compact_:is(h1,h2,h3,h4)]:mt-3 [&_.typeset-compact_:is(h1,h2,h3,h4)]:mb-1 [&_.typeset-compact_:is(h1,h2,h3,h4)]:text-muted [&_.typeset-compact_:is(h1,h2,h3,h4)]:text-metadata [&_.typeset-compact_:is(h1,h2,h3,h4)]:font-medium [&_.typeset-compact_:is(h1,h2,h3,h4)]:leading-[var(--leading-metadata)] [&_.typeset-compact_p>strong:only-child]:block [&_.typeset-compact_p>strong:only-child]:mt-3 [&_.typeset-compact_p>strong:only-child]:mb-1 [&_.typeset-compact_p>strong:only-child]:text-muted [&_.typeset-compact_p>strong:only-child]:text-metadata [&_.typeset-compact_p>strong:only-child]:font-medium [&_.typeset-compact_p>strong:only-child]:leading-[var(--leading-metadata)] [&_.typeset-compact_p:has(>strong:only-child)]:my-0 [&_.typeset-compact>:first-child]:mt-0 [&_.typeset-compact_:is(ul,ol)]:my-0 [&_.typeset-compact_:is(ul,ol)]:pl-3.5 [&_.typeset-compact_:is(ul,ol)]:grid [&_.typeset-compact_:is(ul,ol)]:gap-1 [&_.typeset-compact_li]:text-label [&_.typeset-compact_li]:leading-[var(--leading-reading)] [&_.typeset-compact_li]:text-ink-soft [&_.typeset-compact_li::marker]:text-muted [&_.typeset-compact_li::marker]:text-metadata"
       data-content-layout={described ? "task-description" : undefined}
     >
       {children}
@@ -36,7 +36,7 @@ export function TaskSteps({
 }): React.JSX.Element {
   return (
     <div ref={ref}>
-      <h4 className="mt-0 mb-1.5 text-muted text-xs font-medium leading-[var(--leading-metadata)]">
+      <h4 className="mt-0 mb-1.5 text-muted text-metadata font-medium leading-[var(--leading-metadata)]">
         {heading} <small className="font-normal">{tally}</small>
       </h4>
       <ul className="list-none p-0 my-0 grid gap-1">{children}</ul>
@@ -57,14 +57,14 @@ export function TaskStep({
       data-done={done ? "true" : undefined}
       className={
         done
-          ? "text-sm leading-[var(--leading-reading)] font-normal text-muted"
-          : "text-sm leading-[var(--leading-reading)] font-medium text-ink"
+          ? "text-label leading-[var(--leading-reading)] font-normal text-muted"
+          : "text-label leading-[var(--leading-reading)] font-medium text-ink"
       }
     >
       <CheckboxRow
         checkbox={checkbox}
         label={
-          <div className="min-w-0 inline my-0 [font:inherit] [color:inherit] [&_.typeset-compact]:inline [&_.typeset-compact]:my-0 [&_.typeset-compact]:[font:inherit] [&_.typeset-compact]:[color:inherit] [&_p]:inline [&_p]:my-0 [&_p]:[font:inherit] [&_p]:[color:inherit]">
+          <div className="min-w-0 inline my-0 type-[inherit] [color:inherit] [&_.typeset-compact]:inline [&_.typeset-compact]:my-0 [&_.typeset-compact]:type-[inherit] [&_.typeset-compact]:[color:inherit] [&_p]:inline [&_p]:my-0 [&_p]:type-[inherit] [&_p]:[color:inherit]">
             {children}
           </div>
         }

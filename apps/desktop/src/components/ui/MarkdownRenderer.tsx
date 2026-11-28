@@ -485,7 +485,7 @@ function SortableTable({ children, inSheet = false }: { children?: ReactNode; in
     <WideTableContext value={wide}>
       <div
         className={clsx(
-          "md-table relative min-w-0 max-w-full has-[.table-sort]:[--hang-start:var(--space-1)] [&_table]:table [&_table]:max-w-full [&_table]:overflow-visible [&_table]:border-separate [&_table]:border-spacing-0 [&_thead_th]:py-[0.65em] [&_thead_th]:px-[1em] [&_thead_th:has(.table-sort)]:px-[calc(1em-var(--space-1))] [&_:is(tbody,tfoot)_:is(td,th)]:py-[0.75em] [&_:is(tbody,tfoot)_:is(td,th)]:px-[1em] [&_:is(tbody,tfoot)_:is(td,th)]:align-top [&_th:first-child]:ps-0 [&_td:first-child]:ps-0 [[data-column]>&:has(.table-sort)_td:first-child]:ps-1 [&_:is(th,td)[data-whole]]:whitespace-nowrap [&_:is(th,td)[data-whole]_:is(code,kbd,samp)]:[text-wrap-mode:inherit]",
+          "md-table relative min-w-0 max-w-full has-[.table-sort]:[--hang-start:var(--space-1)] [&_table]:table [&_table]:max-w-full [&_table]:overflow-visible [&_table]:border-separate [&_table]:border-spacing-0 [&_thead_th]:py-[0.65em] [&_thead_th]:px-[1em] [&_thead_th:has(.table-sort)]:pe-[calc(1em-var(--space-1))] [&_thead_th:not(:first-child):has(.table-sort)]:ps-[calc(1em-var(--space-1))] [&_:is(tbody,tfoot)_:is(td,th)]:py-[0.75em] [&_:is(tbody,tfoot)_:is(td,th)]:px-[1em] [&_:is(tbody,tfoot)_:is(td,th)]:align-top [&_th:first-child]:ps-0 [&_td:first-child]:ps-0 [[data-column]>&:has(.table-sort)_td:first-child]:ps-1 [&_:is(th,td)[data-whole]]:whitespace-nowrap [&_:is(th,td)[data-whole]_:is(code,kbd,samp)]:[text-wrap-mode:inherit]",
           wide &&
             "md-table--wide [&_:is(th,td)]:whitespace-nowrap [&_:is(code,kbd,samp)]:[text-wrap-mode:inherit]",
           tall && "md-table--tall"

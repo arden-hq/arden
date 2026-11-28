@@ -60,7 +60,7 @@ export const BarChartPart: ComponentRenderer<PartProps<"BarChart">> = ({ props }
                 className="grid col-span-full grid-cols-subgrid items-center"
                 {...rowMotion.row}
               >
-                <span className="[font:var(--type-label)] text-ink-soft py-[calc(var(--space-2-5)/2)]">
+                <span className="type-label text-ink-soft py-[calc(var(--space-2-5)/2)]">
                   {label}
                 </span>
                 <span className="block h-2">
@@ -70,7 +70,7 @@ export const BarChartPart: ComponentRenderer<PartProps<"BarChart">> = ({ props }
                     data-top={v === mark ? "" : undefined}
                   />
                 </span>
-                <span className="[font:var(--type-meta-strong)] tabular-nums text-ink-soft text-right min-w-10 py-[calc(var(--space-2-5)/2)]">
+                <span className="type-meta-strong tabular-nums text-ink-soft text-right min-w-10 py-[calc(var(--space-2-5)/2)]">
                   <Figure value={v} format={props.format ?? "number"} />
                 </span>
               </motion.div>
@@ -157,11 +157,7 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
       return current.direction === "ascending" ? { column, direction: "descending" } : undefined;
     });
   return (
-    <div
-      className="surface-panel overflow-hidden [font:var(--type-label)]"
-      data-surface-level="2"
-      role="table"
-    >
+    <div className="surface-panel overflow-hidden type-label" data-surface-level="2" role="table">
       <EdgeScroll horizontal>
         <div ref={grid} className="grid">
           {head ? (
@@ -173,7 +169,7 @@ export const TablePart: ComponentRenderer<PartProps<"Table">> = ({ props }) => {
                     key={i}
                     role="columnheader"
                     aria-sort={sortable && c.label !== "" ? sortState : undefined}
-                    className={`${AU_TABLE_CELL} self-end pt-2.5 pb-2 [font:var(--type-meta)] ${c.highlight ? "bg-accent-soft text-accent-ink font-semibold" : "font-medium text-muted"} ${numeric[i] ? "text-end tabular-nums" : ""} ${isWholeToken(c.label) ? "whitespace-nowrap" : ""}`}
+                    className={`${AU_TABLE_CELL} self-end pt-2.5 pb-2 type-meta ${c.highlight ? "bg-accent-soft text-accent-ink font-semibold" : "font-medium text-muted"} ${numeric[i] ? "text-end tabular-nums" : ""} ${isWholeToken(c.label) ? "whitespace-nowrap" : ""}`}
                     data-hl={c.highlight ? "" : undefined}
                     data-num={numeric[i] ? "" : undefined}
                     data-whole={isWholeToken(c.label) ? "" : undefined}
@@ -247,13 +243,11 @@ export const CalloutPart: ComponentRenderer<PartProps<"Callout">> = ({ props }) 
       data-tone={tone}
     >
       <div
-        className={`[font:var(--type-label)] font-semibold transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] ${CALLOUT_TITLE_TONE[tone] ?? "text-ink"}`}
+        className={`type-label font-semibold transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] ${CALLOUT_TITLE_TONE[tone] ?? "text-ink"}`}
       >
         {props.title}
       </div>
-      {props.text ? (
-        <div className="mt-0.5 [font:var(--type-meta)] text-muted">{props.text}</div>
-      ) : null}
+      {props.text ? <div className="mt-0.5 type-meta text-muted">{props.text}</div> : null}
     </div>
   );
 };
@@ -267,8 +261,8 @@ export const TilePart: ComponentRenderer<PartProps<"Tile">> = ({ props }) => (
       <Glyph name={props.icon} />
     </span>
     <span className="flex flex-col min-w-0">
-      <span className="[font:var(--type-meta)] text-muted">{props.label}</span>
-      <span className="[font:var(--type-label)] text-ink">
+      <span className="type-meta text-muted">{props.label}</span>
+      <span className="type-label text-ink">
         <Figure value={props.value} format={props.format ?? "text"} />
       </span>
     </span>
@@ -286,8 +280,8 @@ export const StepPart: ComponentRenderer<PartProps<"Step">> = ({ props }) => (
     className="au-step relative flex flex-col min-h-[var(--control-size-sm)] justify-center"
     data-inset="step"
   >
-    <span className="[font:var(--type-label)] text-ink">{props.title}</span>
-    {props.body ? <span className="[font:var(--type-meta)] text-muted">{props.body}</span> : null}
+    <span className="type-label text-ink">{props.title}</span>
+    {props.body ? <span className="type-meta text-muted">{props.body}</span> : null}
   </li>
 );
 
@@ -432,9 +426,7 @@ export const PlotPart: ComponentRenderer<PartProps<"Plot">> = ({ props }) => {
       snap={snap}
     >
       {problem !== undefined ? (
-        <div className="[font:var(--type-meta)] text-muted">
-          This plot can’t be drawn: {problem}
-        </div>
+        <div className="type-meta text-muted">This plot can’t be drawn: {problem}</div>
       ) : null}
     </LinePlot>
   );

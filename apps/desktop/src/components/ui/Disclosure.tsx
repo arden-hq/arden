@@ -83,7 +83,7 @@ export function Disclosure({
   if (tailEnd === undefined && metaPosition === "end") {
     endMeta =
       skin !== undefined ? (
-        <span className="text-xs text-muted tabular-nums">{rowMeta}</span>
+        <span className="text-metadata text-muted tabular-nums">{rowMeta}</span>
       ) : (
         rowMeta
       );
@@ -118,7 +118,7 @@ export function Disclosure({
           label={
             <span className="disclosure__label">
               {skin === "section" ? (
-                <span className="text-sm font-medium text-muted">{label}</span>
+                <span className="type-group-label text-muted">{label}</span>
               ) : (
                 label
               )}
@@ -139,7 +139,7 @@ export function Disclosure({
       className={clsx(
         "disclosure",
         skin === "section" && "grid grid-rows-[minmax(var(--section-label-height),auto)_auto]",
-        note && "text-xs text-muted agent-chat-peek__context",
+        note && "text-fixed-metadata leading-[calc(1/0.75)] text-muted",
         className
       )}
       data-align={align === "center" ? "center" : undefined}
@@ -149,7 +149,7 @@ export function Disclosure({
       {Heading === undefined ? (
         head
       ) : (
-        <Heading className="disclosure__heading font-[inherit]">{head}</Heading>
+        <Heading className="disclosure__heading type-[inherit]">{head}</Heading>
       )}
       <Collapse open={open} mode="height" lazy={lazy}>
         <div id={bodyId} className={clsx("disclosure__body", note && "mt-1", bodyClassName)}>

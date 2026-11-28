@@ -58,7 +58,7 @@ export function AgentCursor({
       >
         <path
           d="M2.2 2.2 14.6 7.4A9.5 9.5 0 0 0 7.4 14.6Z"
-          className="fill-accent stroke-[var(--media-foreground)] [stroke-width:0.9] [stroke-linejoin:round]"
+          className="fill-accent stroke-[color:var(--media-foreground)] [stroke-width:0.9] [stroke-linejoin:round]"
         />
       </svg>
       {label && (

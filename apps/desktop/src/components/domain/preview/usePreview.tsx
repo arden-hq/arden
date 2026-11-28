@@ -452,9 +452,7 @@ export function usePreview(target: PreviewTarget | undefined, options: PreviewOp
           />
         )}
         {open && labelHint && (
-          <p className="my-0 text-muted [font:var(--type-meta)] [overflow-wrap:anywhere]">
-            {wholeLabel}
-          </p>
+          <p className="my-0 text-muted type-meta [overflow-wrap:anywhere]">{wholeLabel}</p>
         )}
       </div>
     </AnchoredPopover>

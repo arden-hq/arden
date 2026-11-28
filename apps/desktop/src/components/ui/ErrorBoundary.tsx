@@ -73,17 +73,19 @@ function DefaultFallback({
   return (
     <RecoveryPanel
       title={
-        <div className="text-lg font-semibold tracking-[var(--tracking-heading)] text-ink">
+        <div className="text-fixed-subsection leading-[calc(1.75/1.125)] font-semibold tracking-[var(--tracking-heading)] text-ink">
           Couldn’t display this view.
         </div>
       }
       description={
-        <div className="text-sm text-muted">Retry. If it keeps failing, reload the window.</div>
+        <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">
+          Retry. If it keeps failing, reload the window.
+        </div>
       }
       detail={
         <pre
           ref={detail}
-          className="scroll-thin text-xs text-muted font-mono whitespace-pre-wrap break-words max-h-32 overflow-auto"
+          className="scroll-thin text-fixed-metadata leading-[calc(1/0.75)] text-muted font-mono whitespace-pre-wrap break-words max-h-32 overflow-auto"
         >
           {error.message}
         </pre>

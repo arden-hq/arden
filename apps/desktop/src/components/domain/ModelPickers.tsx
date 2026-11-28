@@ -173,7 +173,7 @@ function ModelCatalog({
             >
               <div
                 {...CORNER.fill}
-                className="flex-none min-w-0 min-h-[var(--control-size-lg)] px-3 grid grid-cols-[var(--icon-size)_minmax(0,1fr)] items-center gap-2 border border-line-strong text-muted bg-[var(--field-bg)] shadow-[var(--field-shadow)] transition-[border-color,box-shadow,background] duration-[var(--motion-base)] ease-[var(--smooth-out)] hover:bg-[var(--panel-strong)] focus-within:border-[var(--field-ring-focus)] focus-within:shadow-[var(--field-shadow),var(--field-halo)] [&>svg]:size-[var(--icon-size)] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-full [&_input]:p-0 [&_input]:border-0 [&_input]:text-ink [&_input]:bg-transparent [&_input]:outline-none [&_input]:text-[length:var(--text-label)] [&_input::placeholder]:text-placeholder"
+                className="flex-none min-w-0 min-h-[var(--control-size-lg)] px-3 grid grid-cols-[var(--icon-size)_minmax(0,1fr)] items-center gap-2 border border-line-strong text-muted bg-[var(--field-bg)] shadow-[var(--field-shadow)] transition-[border-color,box-shadow,background] duration-[var(--motion-base)] ease-[var(--smooth-out)] hover:bg-[var(--panel-strong)] focus-within:border-[color:var(--field-ring-focus)] focus-within:shadow-[var(--field-shadow),var(--field-halo)] [&>svg]:size-[var(--icon-size)] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-full [&_input]:p-0 [&_input]:border-0 [&_input]:text-ink [&_input]:bg-transparent [&_input]:outline-none [&_input]:text-[length:var(--text-label)] [&_input::placeholder]:text-placeholder"
               >
                 <Search aria-hidden />
                 <Combobox.Input placeholder="Search models…" />
@@ -187,7 +187,7 @@ function ModelCatalog({
                     className="flex flex-col gap-y-[var(--list-gap)] not-last:pb-[var(--picker-gap)]"
                   >
                     {groups.length > 1 && (
-                      <Combobox.GroupLabel className="block pt-2 px-[var(--picker-row-inset)] pb-1 text-muted [font:var(--weight-semibold)_var(--text-metadata)/1_var(--sans)] select-none">
+                      <Combobox.GroupLabel className="block pt-2 px-[var(--picker-row-inset)] pb-1 text-muted type-[var(--weight-semibold)_var(--text-metadata)/1_var(--sans)] select-none">
                         {group.value}
                       </Combobox.GroupLabel>
                     )}
@@ -312,13 +312,13 @@ function EffortScale({
       data-unset={unset ? "" : undefined}
     >
       <div className="min-h-[var(--control-size-sm)] py-0 ps-[var(--picker-row-inset)] pe-1 flex items-center gap-1.5">
-        <span className="flex-none text-ink-soft [font:var(--weight-regular)_var(--text-label)/1_var(--sans)]">
+        <span className="flex-none text-ink-soft type-[var(--weight-regular)_var(--text-label)/1_var(--sans)]">
           Effort
         </span>
         <SizedLane
           options={laneOptions}
           value={reasoningEffortLabel(effort)}
-          className={`min-w-0 whitespace-nowrap [font:var(--weight-medium)_var(--text-label)/1_var(--sans)] ${
+          className={`min-w-0 whitespace-nowrap type-[var(--weight-medium)_var(--text-label)/1_var(--sans)] ${
             unset
               ? "text-[color-mix(in_oklab,var(--muted)_62%,transparent)] font-normal"
               : "text-ink"
@@ -330,7 +330,7 @@ function EffortScale({
         </SizedLane>
         <button
           type="button"
-          className="ms-auto flex-none py-1 px-1.5 border-0 text-muted bg-transparent [font:var(--weight-regular)_var(--text-label)/1_var(--sans)] cursor-default transition-[color,background] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink hover:bg-[var(--state-hover-bg)]"
+          className="ms-auto flex-none py-1 px-1.5 border-0 text-muted bg-transparent type-[var(--weight-regular)_var(--text-label)/1_var(--sans)] cursor-default transition-[color,background] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink hover:bg-[var(--state-hover-bg)]"
           {...CORNER.fill}
           hidden={unset}
           onClick={() => onSelect(null)}
@@ -408,7 +408,7 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
           />
         ) : (
           <Combobox.Trigger
-            className="h-[var(--control-size-md)] min-w-0 px-2.5 inline-flex items-center gap-1.5 border-0 rounded-control text-ink [font:var(--weight-regular)_var(--text-label)/1_var(--sans)] outline-none bg-[light-dark(var(--paper),var(--field-bg))] shadow-[var(--field-ringed-shadow)] transition-[background,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-[var(--field-hover-bg)] data-[popup-open]:bg-[var(--state-hover-bg)] active:scale-[var(--press-scale)] focus-visible:shadow-[var(--field-ringed-shadow),var(--focus-ring)]"
+            className="h-[var(--control-size-md)] min-w-0 px-2.5 inline-flex items-center gap-1.5 border-0 rounded-control text-ink type-[var(--weight-regular)_var(--text-label)/1_var(--sans)] outline-none bg-[light-dark(var(--paper),var(--field-bg))] shadow-[var(--field-ringed-shadow)] transition-[background,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-[var(--field-hover-bg)] data-[popup-open]:bg-[var(--state-hover-bg)] active:scale-[var(--press-scale)] focus-visible:shadow-[var(--field-ringed-shadow),var(--focus-ring)]"
             data-appearance={props.appearance}
             title={currentModel ?? undefined}
             aria-label={ariaLabel}

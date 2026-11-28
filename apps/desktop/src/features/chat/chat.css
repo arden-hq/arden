@@ -636,9 +636,6 @@
 .agent-chat-peek__details:empty {
   display: none;
 }
-.agent-chat-peek__context {
-  line-height: var(--leading-reading);
-}
 
 .chat-relation {
   display: flex;
@@ -699,6 +696,12 @@
     .chat-agent-terminal__output
   ) {
   font-size: var(--text-body);
+}
+.chat-handoff .chat-relation {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+  padding-block: 0;
+  margin-block-end: var(--space-2);
 }
 .board-chat .chat-relation {
   gap: var(--space-2);

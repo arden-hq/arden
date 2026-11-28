@@ -37,15 +37,17 @@ export function ConnectionRequest({
   return (
     <div className="grid min-w-0 gap-2" aria-busy={busy}>
       {children}
-      <p className="text-sm leading-5 text-muted">{connection.capability}</p>
+      <p className="text-fixed-label leading-5 text-muted">{connection.capability}</p>
       {connection.accountRef && (
-        <p className="break-words text-xs text-muted">Account: {connection.accountRef}</p>
+        <p className="break-words text-fixed-metadata leading-[calc(1/0.75)] text-muted">
+          Account: {connection.accountRef}
+        </p>
       )}
       {connection.detail && connection.detail !== connection.capability && (
-        <p className="text-xs text-muted">{connection.detail}</p>
+        <p className="text-fixed-metadata leading-[calc(1/0.75)] text-muted">{connection.detail}</p>
       )}
       {connection.requiredScopes.length > 0 && (
-        <p className="break-words text-xs text-muted">
+        <p className="break-words text-fixed-metadata leading-[calc(1/0.75)] text-muted">
           Permissions:{" "}
           {connection.requiredScopes.map((scope) => scope.split("/").at(-1)).join(", ")}
         </p>

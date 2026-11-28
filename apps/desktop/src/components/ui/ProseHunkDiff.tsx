@@ -90,7 +90,7 @@ function diffMark(key: string, text: string, change: WordDiffChange, markClassNa
 function HiddenLinesNote({ hidden }: { hidden: number }) {
   if (hidden <= 0) return null;
   return (
-    <p className="text-xs text-muted">
+    <p className="text-fixed-metadata leading-[calc(1/0.75)] text-muted">
       … {hidden} more {hidden === 1 ? "line" : "lines"}
     </p>
   );
@@ -175,7 +175,7 @@ export function ProseHunkDiff({
   return (
     <div
       data-prose-hunk-diff
-      className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-house border border-line bg-bg-main/30 p-2 text-sm leading-relaxed text-muted"
+      className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-house border border-line bg-bg-main/30 p-2 text-fixed-label leading-relaxed text-muted"
     >
       {rows.map((row) => (
         <p
@@ -303,7 +303,7 @@ export function ProseTextDiff({
   return (
     <div
       data-prose-text-diff
-      className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-house border border-line bg-bg-main/30 p-2 text-sm leading-relaxed text-muted"
+      className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-house border border-line bg-bg-main/30 p-2 text-fixed-label leading-relaxed text-muted"
     >
       {!rewrite && edited ? (
         <>

@@ -118,7 +118,7 @@ export function InboxRow({
     >
       <time
         className={clsx(
-          "col-start-1 row-start-1 inline-flex text-muted [font:var(--type-meta)] leading-[var(--control-size-2xs)] tabular-nums whitespace-nowrap transition-[opacity,filter,transform] duration-fast ease-[ease] [[data-reduce-motion=true]_&]:transition-none!",
+          "col-start-1 row-start-1 inline-flex text-muted type-meta leading-[var(--control-size-2xs)] tabular-nums whitespace-nowrap transition-[opacity,filter,transform] duration-fast ease-[ease] [[data-reduce-motion=true]_&]:transition-none!",
           slot === "a"
             ? "opacity-100 blur-none scale-100"
             : "opacity-0 blur-[var(--icon-swap-blur)] scale-90"
@@ -236,7 +236,7 @@ export function InboxRow({
           <span className="flex min-w-0 min-h-[var(--control-size-2xs)] items-center">
             <span
               className={clsx(
-                "line-clamp-1 min-w-0 text-[var(--workspace-rail-label-size)] leading-[var(--workspace-rail-label-leading)] text-pretty transition-colors duration-fast ease-out",
+                "line-clamp-1 min-w-0 text-[length:var(--workspace-rail-label-size)] leading-[var(--workspace-rail-label-leading)] text-pretty transition-colors duration-fast ease-out",
                 item.unread ? "text-ink font-medium" : "text-ink-soft"
               )}
             >
@@ -244,7 +244,7 @@ export function InboxRow({
               <InlineMarkup text={rowTitle(item)} />
             </span>
           </span>
-          <span className="flex min-w-0 items-center text-muted [font:var(--type-meta)]">
+          <span className="flex min-w-0 items-center text-muted type-meta">
             {meta.map((part, index) => (
               <span
                 key={`${part.text}-${index}`}

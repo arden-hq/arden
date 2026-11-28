@@ -16,7 +16,7 @@ export function BrandMark({
     return (
       <span
         className={clsx(
-          "flex-none grid place-items-center rounded-tag text-ink-soft bg-[var(--card)] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--ink)_8%,transparent)] text-xs font-semibold leading-none",
+          "flex-none grid place-items-center rounded-tag text-ink-soft bg-[var(--card)] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--ink)_8%,transparent)] text-metadata font-semibold leading-none",
           className
         )}
         style={{ width: size, height: size }}

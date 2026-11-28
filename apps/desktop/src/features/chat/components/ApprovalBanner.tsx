@@ -293,7 +293,7 @@ function ApprovalCard({
         {previewLine && (
           <p
             data-plate="well"
-            className="approval-card__preview font-mono text-sm text-ink-soft whitespace-pre-wrap [overflow-wrap:anywhere]"
+            className="approval-card__preview font-mono text-fixed-label leading-[calc(1.25/0.875)] text-ink-soft whitespace-pre-wrap [overflow-wrap:anywhere]"
           >
             {previewLine}
           </p>

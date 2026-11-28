@@ -28,7 +28,7 @@ export function CardHead({
         <div className={clsx("flex items-baseline gap-2", className)} data-line="">
           {title}
           <Stack row nowrap baseline push>
-            <span className="text-muted [font:var(--type-meta)] tabular-nums">{trail}</span>
+            <span className="text-muted type-meta tabular-nums">{trail}</span>
           </Stack>
         </div>
       );
@@ -37,7 +37,7 @@ export function CardHead({
     <>
       <p
         className={clsx(
-          "flex items-center min-h-4.5 mt-0 text-muted [font:var(--type-meta)] last:mb-0",
+          "flex items-center min-h-4.5 mt-0 text-muted type-meta last:mb-0",
           tight ? "gap-1.5 mb-0 [&_.arden-mark]:text-ink" : "gap-3 mb-1.5",
           className
         )}

@@ -113,12 +113,16 @@ export function WordsRuleDialog({
           {error !== null && <InlineError>{error}</InlineError>}
           <div className="row-list" role="list" aria-label="What Arden will hold to">
             {compiled.rules.map((rule, index) => (
-              <p key={index} className="text-sm" role="listitem">
+              <p
+                key={index}
+                className="text-fixed-label leading-[calc(1.25/0.875)]"
+                role="listitem"
+              >
                 {RULE_DECISION_WORD[rule.decision]}: {ruleText(ruleSentence(rule.shown))}
               </p>
             ))}
             {compiled.dropped.map((reason) => (
-              <p key={reason} className="text-xs text-muted">
+              <p key={reason} className="text-fixed-metadata leading-[calc(1/0.75)] text-muted">
                 Not a rule: {reason}
               </p>
             ))}

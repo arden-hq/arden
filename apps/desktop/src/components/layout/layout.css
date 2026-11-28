@@ -8,12 +8,8 @@
   --surface-width-inspector: 22.5rem;
   --peek-width: clamp(21.25rem, 27vw, 24.5rem);
   --modal-head-height: 3.5rem;
-  --line-hangs: 1;
   --head-pad-start: 0px;
   --page-inline: 0px;
-  --diff-inset: 0px;
-  --line-over-main-pad: 0px;
-  --tab-word-inset: calc(var(--text-inset) - var(--row-inset));
 }
 
 .surface-panel.surface-popover[data-popover-inset="menu"] {
@@ -76,9 +72,6 @@
 }
 :where([data-end="text"]):has(> .line__end .arden-button[data-text-role="metadata"]) {
   --end-hang: var(--button-pad-inline-metadata);
-}
-[data-end="icon"] > .line__end .arden-icon-button {
-  --icon-button-size: var(--end-control);
 }
 [data-control-placeholder="icon"] {
   display: inline-flex;

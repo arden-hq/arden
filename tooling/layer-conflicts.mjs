@@ -170,7 +170,8 @@ for (const path of files.filter((f) => /\.tsx$/.test(f))) {
     for (const entry of tokens) {
       const bare = entry.token.replace(/^(?:(?:[a-z0-9-]+|\[[^\]]*\]|[a-z-]+-\[[^\]]*\](?:\/[\w-]+)?):)+/, "");
       const families = utilityFamilies(bare);
-      if (families) for (const family of families) utilities.push({ ...entry, family, plain: bare === entry.token, variants: entry.token.slice(0, entry.token.length - bare.length).split(":").filter(Boolean) });
+      const elsewhere = /\[[^\]]*&[^\]]*\]:/.test(entry.token.slice(0, entry.token.length - bare.length)) && /\[[^\]]*(&[_>+~]|[_>+~]&)[^\]]*\]:/.test(entry.token);
+      if (families && !elsewhere) for (const family of families) utilities.push({ ...entry, family, plain: bare === entry.token, variants: entry.token.slice(0, entry.token.length - bare.length).split(":").filter(Boolean) });
     }
     if (utilities.length === 0) continue;
     for (const entry of tokens) {

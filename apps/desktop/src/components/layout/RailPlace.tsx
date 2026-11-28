@@ -41,7 +41,7 @@ export function RailPlaceHead({
   const clickable = heading?.onClick !== undefined;
   const Tag = clickable ? "button" : "div";
   let detailToneClass = "text-whisper";
-  if (heading?.detailTone === "live") detailToneClass = "text-[var(--accent-ink)]";
+  if (heading?.detailTone === "live") detailToneClass = "text-[color:var(--accent-ink)]";
   else if (heading?.detailTone === "need") detailToneClass = "text-warn";
   return (
     <div
@@ -94,7 +94,7 @@ export function RailPlaceHead({
               </b>
               {heading.detail !== undefined && (
                 <small
-                  className={`truncate [font:var(--type-meta)] ${detailToneClass}`}
+                  className={`truncate type-meta ${detailToneClass}`}
                   data-tone={heading.detailTone}
                 >
                   {heading.detail}

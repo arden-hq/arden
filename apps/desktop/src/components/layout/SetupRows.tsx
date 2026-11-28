@@ -16,16 +16,17 @@ type SetupRowAttributesResult = {
   "data-static": string | undefined;
 };
 
-const BASE_SETUP_ROW = String.raw`group/setup-row [--row-height:calc(var(--control-size-lg)+var(--space-2))] [--row-pad-inline:var(--space-2)] [--row-column-gap:var(--row-column-gap-sm)] text-inherit text-[inherit] leading-[inherit] grid grid-cols-[auto_minmax(0,1fr)] cursor-default disabled:cursor-default data-[static]:cursor-default data-[end="value"]:grid-cols-[minmax(0,1fr)_auto] data-[end="value"]:[&>.list-row\_\_end]:[--row-end-start:0px] not-data-[end="value"]:[--line-end-min:0px] [&>.list-row\_\_end]:[--row-end-start:0px] [&>.list-row\_\_end]:justify-self-end motion-reduce:transition-none`;
+const BASE_SETUP_ROW = String.raw`group/setup-row [--row-height:calc(var(--control-size-lg)+var(--space-2))] [--row-pad-inline:var(--space-2)] [--row-column-gap:var(--row-column-gap-sm)] text-inherit text-[length:inherit] leading-[inherit] grid grid-cols-[auto_minmax(0,1fr)] cursor-default disabled:cursor-default data-[static]:cursor-default data-[end="value"]:grid-cols-[minmax(0,1fr)_auto] data-[end="value"]:[&>.list-row\_\_end]:[--row-end-start:0px] not-data-[end="value"]:[--line-end-min:0px] [&>.list-row\_\_end]:[--row-end-start:0px] [&>.list-row\_\_end]:justify-self-end motion-reduce:transition-none`;
 
 const CHILD_SETUP_ROW =
   "automation-setup-row--child group/setup-child [--row-height:calc(var(--control-size-lg)+var(--space-1))] disabled:[--reveal:0] disabled:[--reveal-events:none] data-[static]:[--reveal:0] data-[static]:[--reveal-events:none]";
 
 const ROLE_SKIN: Record<SetupRole, string> = {
-  group: "group/setup-group-head aria-expanded:[&:not(:hover)]:bg-transparent",
+  group: "setup-group-head group/setup-group-head aria-expanded:[&:not(:hover)]:bg-transparent",
   child: "",
-  trigger: "group/setup-trigger-head group-data-[open]/setup-trigger:bg-transparent",
-  add: "group/setup-add"
+  trigger:
+    "setup-trigger-head group/setup-trigger-head group-data-[open]/setup-trigger:bg-transparent",
+  add: "setup-add group/setup-add"
 };
 
 function setupRowAttributes({
@@ -182,12 +183,12 @@ export function SetupLabel({
     <span className="min-w-0 grid grid-cols-[var(--icon-size)_minmax(0,1fr)] items-center gap-[var(--row-gap-wide)] [&>svg]:text-muted [&>span]:min-w-0">
       <span
         aria-hidden
-        className="inline-flex justify-center text-muted group-[]/setup-child:[&>svg]:opacity-80 group-[]/setup-add:[&>svg]:opacity-100"
+        className="inline-flex justify-center text-muted [.automation-setup-row--child_&]:[&>svg]:opacity-80 [.setup-add_&]:[&>svg]:opacity-100"
       >
         {Icon && <Icon size={depth === "group" ? ICON.MD : ICON.SM} />}
       </span>
       <span>
-        <b className="inline-flex items-center gap-1.5 text-ink text-sm font-medium whitespace-nowrap group-[]/setup-child:text-ink-soft group-[]/setup-child:font-normal group-data-[open]/setup-trigger:group-[]/setup-trigger-head:text-ink group-[]/setup-add:text-muted group-hover/setup-add:text-ink">
+        <b className="inline-flex items-center gap-1.5 text-ink text-label font-medium whitespace-nowrap [.automation-setup-row--child_&]:text-ink-soft [.automation-setup-row--child_&]:font-normal group-data-[open]/setup-trigger:[.setup-trigger-head_&]:text-ink [.setup-add_&]:text-muted group-hover/setup-add:text-ink">
           {label}
           {changed && (
             <Badge tone="accent" shape="rounded">
@@ -217,7 +218,7 @@ export function SetupValue({
       end={{
         kind: "chevron",
         node: (
-          <span className='min-w-0 max-w-full justify-self-end inline-flex items-center gap-1.5 text-muted text-sm transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] [&>span]:min-w-0 [&>span]:truncate [&_[data-set]]:text-ink-soft [&_em]:not-italic [&>svg]:flex-none [&>svg]:transition-[rotate,opacity] [&>svg]:duration-[var(--motion-snap)] [&>svg]:ease-[var(--smooth-out)] motion-reduce:[&>svg]:transition-none group-[:is(:hover,[data-popup-open]):not(:disabled,[data-static])]/setup-row:text-ink group-[&[aria-haspopup][aria-expanded="true"]]/setup-child:text-ink group-[]/setup-group-head:inline-grid group-[]/setup-group-head:grid-cols-[minmax(0,auto)_auto] group-[]/setup-group-head:[&>span]:[grid-area:1/1] group-[]/setup-group-head:[&>span]:justify-self-end group-[]/setup-group-head:[&>span]:max-w-full group-[]/setup-group-head:[&>span]:text-right group-[]/setup-group-head:[&>span]:transition-opacity group-[]/setup-group-head:[&>span]:duration-[var(--motion-snap)] group-[]/setup-group-head:[&>span]:ease-[var(--smooth-out)] motion-reduce:group-[]/setup-group-head:[&>span]:transition-none group-[]/setup-group-head:[&>svg]:[grid-area:1/2] group-aria-expanded/setup-group-head:[&>svg]:rotate-180 group-[]/setup-trigger-head:[&>svg]:invisible group-[]/setup-trigger-head:[&>span]:transition-opacity group-[]/setup-trigger-head:[&>span]:duration-[var(--motion-snap)] group-[]/setup-trigger-head:[&>span]:ease-[var(--smooth-out)] group-data-[open]/setup-trigger:group-[]/setup-trigger-head:[&>span]:opacity-0'>
+          <span className='min-w-0 max-w-full justify-self-end inline-flex items-center gap-1.5 text-muted text-label transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] [&>span]:min-w-0 [&>span]:truncate [&_[data-set]]:text-ink-soft [&_em]:not-italic [&>svg]:flex-none [&>svg]:transition-[rotate,opacity] [&>svg]:duration-[var(--motion-snap)] [&>svg]:ease-[var(--smooth-out)] motion-reduce:[&>svg]:transition-none group-[:is(:hover,[data-popup-open]):not(:disabled,[data-static])]/setup-row:text-ink group-[&[aria-haspopup][aria-expanded="true"]]/setup-child:text-ink [.setup-group-head_&]:inline-grid [.setup-group-head_&]:grid-cols-[minmax(0,auto)_auto] [.setup-group-head_&]:[&>span]:[grid-area:1/1] [.setup-group-head_&]:[&>span]:justify-self-end [.setup-group-head_&]:[&>span]:max-w-full [.setup-group-head_&]:[&>span]:text-right [.setup-group-head_&]:[&>span]:transition-opacity [.setup-group-head_&]:[&>span]:duration-[var(--motion-snap)] [.setup-group-head_&]:[&>span]:ease-[var(--smooth-out)] motion-reduce:[.setup-group-head_&]:[&>span]:transition-none [.setup-group-head_&]:[&>svg]:[grid-area:1/2] group-aria-expanded/setup-group-head:[&>svg]:rotate-180 [.setup-trigger-head_&]:[&>svg]:invisible [.setup-trigger-head_&]:[&>span]:transition-opacity [.setup-trigger-head_&]:[&>span]:duration-[var(--motion-snap)] [.setup-trigger-head_&]:[&>span]:ease-[var(--smooth-out)] group-data-[open]/setup-trigger:[.setup-trigger-head_&]:[&>span]:opacity-0'>
             <span
               className={
                 summary

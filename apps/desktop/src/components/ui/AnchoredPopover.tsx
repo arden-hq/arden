@@ -430,7 +430,7 @@ export function AnchoredPopover({
                 <div
                   id={titleId}
                   className={clsx(
-                    "flex-none text-ink [font:var(--weight-medium)_var(--text-label)/20px_var(--sans)]",
+                    "flex-none text-ink type-[var(--weight-medium)_var(--text-label)/20px_var(--sans)]",
                     capped ? "pt-[var(--surface-inset)] px-[var(--surface-inset)] pb-2" : "pb-2"
                   )}
                 >

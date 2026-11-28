@@ -88,12 +88,12 @@ export function AgentLinkPeek({ session }: { session: SessionListItem }): React.
           <span className="shrink-0 text-muted mt-0.5" role="img" aria-label={statusText}>
             {running ? <MotionMark motion="relay" size={ICON.SM} /> : <StatusIcon size={ICON.SM} />}
           </span>
-          <b className="min-w-0 text-ink [font:var(--weight-semibold)_var(--text-body)/1.3_var(--sans)] tracking-[var(--tracking-title)] whitespace-normal [overflow-wrap:anywhere]">
+          <b className="min-w-0 text-ink type-[var(--weight-semibold)_var(--text-body)/1.3_var(--sans)] tracking-[var(--tracking-title)] whitespace-normal [overflow-wrap:anywhere]">
             {nameText(session.name)?.trim() || "Agent"}
           </b>
         </div>
       </header>
-      <div className="grid gap-1 [font:var(--type-meta)] text-muted">
+      <div className="grid gap-1 type-meta text-muted">
         <div className={`${rowClass} text-ink-soft`}>
           <Activity01 size={ICON.XS} aria-hidden />
           {status === "unknown" && !activity ? (

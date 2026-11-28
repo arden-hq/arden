@@ -53,8 +53,20 @@
   --color-info: var(--accent-ink);
   --color-fill-hover: var(--state-hover-bg);
   --color-fill-selected: var(--state-selected-bg);
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-sunken: var(--sunken);
+  --color-panel-soft: var(--panel-soft);
+  --color-placeholder: var(--placeholder);
+  --color-edge: var(--edge);
+  --color-danger: var(--danger);
+  --color-accent-ink: var(--accent-ink);
+  --color-state-hover-bg: var(--state-hover-bg);
+  --color-state-selected-bg: var(--state-selected-bg);
 
   --radius-pill: var(--r-pill);
+  --radius-circle: var(--r-circle);
+  --radius-square: var(--r-square);
   --radius-control: var(--r-control);
   --radius-row: var(--r-row);
   --radius-icon: var(--r-icon);
@@ -86,6 +98,42 @@
   --ease-out: var(--smooth-out);
   --default-transition-duration: var(--motion-snap);
   --default-transition-timing-function: var(--smooth-out);
+}
+
+@theme inline reference {
+  --text-fixed-metadata: 12px;
+  --text-fixed-label: 13px;
+  --text-fixed-body: 14px;
+  --text-fixed-subsection: 18px;
+  --type-page-title: var(--type-page-title);
+  --type-display-title: var(--type-display-title);
+  --type-group-label: var(--type-group-label);
+  --type-body: var(--type-body);
+  --type-control: var(--type-control);
+  --type-label: var(--type-label);
+  --type-meta: var(--type-meta);
+  --type-meta-strong: var(--type-meta-strong);
+  --type-code-meta: var(--type-code-meta);
+  --type-code: var(--type-code);
+  --type-chat-title: var(--type-chat-title);
+  --type-chat-detail: var(--type-chat-detail);
+  --type-trail: var(--type-trail);
+  --type-trail-active: var(--type-trail-active);
+  --type-rail-group: var(--type-rail-group);
+  --type-rail-item: var(--type-rail-item);
+  --type-pill: var(--type-pill);
+  --text-label: var(--text-label);
+  --text-metadata: var(--text-metadata);
+  --text-body: var(--text-body);
+  --text-lede: var(--text-lede);
+  --text-subsection: var(--text-subsection);
+  --text-section: var(--text-section);
+  --text-title: var(--text-title);
+  --text-display-title: var(--text-display-title);
+  --leading-body: var(--leading-body);
+  --leading-label: var(--leading-label);
+  --leading-metadata: var(--leading-metadata);
+  --leading-reading: var(--leading-reading);
 }
 
 :root {

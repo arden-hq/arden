@@ -54,7 +54,7 @@ export function DotLoader({
       {layers.map((channel, i) => (
         <span
           key={i}
-          className="[grid-area:1/1] overflow-hidden scale-[var(--dot-loader-scale,1)]"
+          className="dot-loader__layer"
           style={
             channel &&
             withCssVars({

@@ -16,9 +16,7 @@ export function ReferenceList({
   return (
     <div className={`${ROW_LIST} [--row-body-gap:var(--space-0-5)] min-w-0 grid gap-2.5`}>
       {heading !== undefined && (
-        <p className="my-0 px-[var(--row-content-inset)] text-muted [font:var(--type-meta)]">
-          {heading}
-        </p>
+        <p className="my-0 px-[var(--row-content-inset)] text-muted type-meta">{heading}</p>
       )}
       <div className="grid gap-[var(--list-gap)] [&>.empty-line]:py-0 [&>.empty-line]:px-[var(--row-content-inset)]">
         {children}
@@ -138,7 +136,7 @@ export function HistoryRow({
   return (
     <ListRow
       as="button"
-      className="[--row-pad-block:var(--space-2)] text-muted [font:var(--type-meta-strong)] tabular-nums"
+      className="[--row-pad-block:var(--space-2)] text-muted type-meta-strong tabular-nums"
       label={actor}
       before={[time]}
       meta={stat}

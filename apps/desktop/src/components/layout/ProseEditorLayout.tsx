@@ -24,7 +24,7 @@ export function ProseEditorLayout({
       </div>
       <div className="relative min-h-0 bg-[var(--panel)]">{children}</div>
       <footer className="py-3 pr-4 pl-5 flex items-center justify-end gap-2">
-        <span className="mr-auto text-muted text-xs font-medium leading-[var(--leading-metadata)]">
+        <span className="mr-auto text-muted text-metadata font-medium leading-[var(--leading-metadata)]">
           {hint}
         </span>
         {actions}

@@ -134,17 +134,14 @@ function HandoffMessage({ id }: { id: string }) {
   return (
     <article
       className={clsx(
-        "grid grid-cols-[minmax(0,1fr)] min-w-0 mb-3 justify-self-start max-w-[var(--bubble-measure)]",
+        "chat-handoff grid grid-cols-[minmax(0,1fr)] min-w-0 mb-3 justify-self-start max-w-[var(--bubble-measure)]",
         entryAnimation(message, "animate-fade-in")
       )}
       data-id={id}
       data-source-index={message.sourceIndex}
     >
       <Card>
-        <div
-          className="flex flex-wrap items-center gap-x-1.5 gap-y-1 py-0 mb-2 [font:var(--type-meta)] text-muted [&_svg]:flex-none"
-          role="note"
-        >
+        <div className="chat-relation" role="note">
           <Reply size={ICON.XS} aria-hidden />
           <span>From</span>
           <DestinationLink

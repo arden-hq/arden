@@ -76,19 +76,17 @@ export function PreviewCard({
   return (
     <>
       <header className="min-w-0 grid gap-0.5">
-        <b className="min-w-0 text-ink [font:var(--weight-semibold)_var(--text-body)/1.3_var(--sans)] tracking-[var(--tracking-title)]">
+        <b className="min-w-0 text-ink type-[var(--weight-semibold)_var(--text-body)/1.3_var(--sans)] tracking-[var(--tracking-title)]">
           <BlurSwap swapKey={data?.title ?? ""} className="max-w-full">
             <span className="line-clamp-2 [overflow-wrap:anywhere]">{data?.title ?? label}</span>
           </BlurSwap>
         </b>
-        {data?.meta && (
-          <small className="truncate text-muted [font:var(--type-meta)]">{data.meta}</small>
-        )}
+        {data?.meta && <small className="truncate text-muted type-meta">{data.meta}</small>}
       </header>
       {cited.map((citation, index) => (
         <p
           key={index}
-          className="object-preview__citation my-0 line-clamp-5 text-ink text-base leading-[var(--leading-body)]"
+          className="object-preview__citation my-0 line-clamp-5 text-ink text-body leading-[var(--leading-body)]"
         >
           {citedText(citation.line, citation.mention)}
         </p>
@@ -102,24 +100,24 @@ export function PreviewCard({
             </SkeletonGroup>
           )}
           {phase.kind === "missing" && (
-            <p className="my-0 text-muted [font:var(--weight-heading)_var(--text-label)/1.5_var(--sans)] text-pretty">
+            <p className="my-0 text-muted type-[var(--weight-heading)_var(--text-label)/1.5_var(--sans)] text-pretty">
               Couldn’t find this {NOUN[kind]}.
             </p>
           )}
           {phase.kind === "error" && (
-            <p className="my-0 text-muted [font:var(--weight-heading)_var(--text-label)/1.5_var(--sans)] text-pretty">
+            <p className="my-0 text-muted type-[var(--weight-heading)_var(--text-label)/1.5_var(--sans)] text-pretty">
               Couldn’t load this {NOUN[kind]}.
             </p>
           )}
           {data?.body && (
-            <p className="my-0 line-clamp-5 text-ink text-base leading-[var(--leading-body)]">
+            <p className="my-0 line-clamp-5 text-ink text-body leading-[var(--leading-body)]">
               {data.body}
             </p>
           )}
         </BlurSwap>
       )}
       {(data?.space || data?.where) && (
-        <footer className="truncate text-muted [font:var(--type-meta)]">
+        <footer className="truncate text-muted type-meta">
           {data.space && <SpaceName spaceKey={data.space.key}>{data.space.title}</SpaceName>}
           {data.space && data.where && ", "}
           {data.where}

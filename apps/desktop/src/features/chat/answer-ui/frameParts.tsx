@@ -138,7 +138,7 @@ function SpecFrame({
         data-placed={placed ? "" : undefined}
       />
       {problem !== undefined ? (
-        <div className="[font:var(--type-meta)] text-muted">
+        <div className="type-meta text-muted">
           This {kind} can’t be drawn: {problem.message}
         </div>
       ) : null}
@@ -214,7 +214,7 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
         data-placed={placed ? "" : undefined}
       />
       {failure !== null ? (
-        <div className="[font:var(--type-meta)] text-muted">This app stopped: {failure}</div>
+        <div className="type-meta text-muted">This app stopped: {failure}</div>
       ) : null}
       <VisualizationActions
         promptText={promptText}

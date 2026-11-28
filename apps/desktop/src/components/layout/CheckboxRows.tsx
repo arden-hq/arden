@@ -4,7 +4,7 @@ import { BareButton } from "@/components/ui/Button";
 
 export function CheckboxRows({ children }: { children: ReactNode }): ReactElement {
   return (
-    <div className="[--row-pad-inline:var(--space-3)] overflow-hidden rounded-control shadow-[inset_0_0_0_1px_var(--line)] [font:var(--type-body)]">
+    <div className="[--row-pad-inline:var(--space-3)] overflow-hidden rounded-control shadow-[inset_0_0_0_1px_var(--line)] type-body">
       {children}
     </div>
   );
@@ -68,7 +68,7 @@ export function CheckboxRow({
         </div>
         {detail != null && (
           <div
-            className="[font:var(--type-meta)] text-muted group-data-[muted]/cbrow:opacity-50 [&_code]:[font:12px/var(--leading-body)_var(--mono)] [&_code]:text-ink-soft"
+            className="type-meta text-muted group-data-[muted]/cbrow:opacity-50 [&_code]:type-[12px/var(--leading-body)_var(--mono)] [&_code]:text-ink-soft"
             id={detailId}
           >
             {detail}
@@ -89,7 +89,7 @@ export function CheckboxRowAction({
 }): ReactElement {
   return (
     <BareButton
-      className="[font:var(--type-meta)] text-ink-soft underline underline-offset-[3px] decoration-1"
+      className="type-meta text-ink-soft underline underline-offset-[3px] decoration-1"
       onClick={(event) => {
         event.preventDefault();
         onClick();

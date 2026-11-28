@@ -33,15 +33,15 @@ function styleFor(variant: ChipVariant, tone: ChipTone, active: boolean): string
   if (variant === "well")
     return "bg-[var(--panel-soft)] text-ink hover:bg-[var(--state-selected-bg)]";
   if (variant === "filled") {
-    if (tone === "accent") return "bg-accent text-[var(--on-accent)]";
-    if (tone === "ink") return "bg-ink text-[var(--paper)]";
+    if (tone === "accent") return "bg-accent text-[color:var(--on-accent)]";
+    if (tone === "ink") return "bg-ink text-[color:var(--paper)]";
     return "bg-surface text-ink border border-line";
   }
   if (!active) {
     return "border border-transparent text-muted hover:bg-fill-hover hover:text-ink";
   }
   if (tone === "accent")
-    return "border border-transparent bg-accent-soft text-[var(--accent-ink)] hover:opacity-90";
+    return "border border-transparent bg-accent-soft text-[color:var(--accent-ink)] hover:opacity-90";
   if (tone === "ink") return "border border-transparent bg-ink text-on-ink";
   return "bg-surface text-ink shadow-[var(--shadow-sm)] border border-line";
 }

@@ -19,8 +19,8 @@ export function ChoiceCardGroup(props: ChoiceCardGroupProps): React.JSX.Element 
       >
         <div className="pt-2 pb-1.5 border-b border-line">
           <Stack row nowrap spread baseline gap="hair">
-            <span className="[font:var(--type-label)] font-semibold text-ink">{props.title}</span>
-            <span className="[font:var(--type-meta-strong)] tabular-nums text-muted">
+            <span className="type-label font-semibold text-ink">{props.title}</span>
+            <span className="type-meta-strong tabular-nums text-muted">
               {props.checkedCount} of {props.totalCount}
             </span>
           </Stack>
@@ -64,7 +64,7 @@ export function ChoiceCard(props: ChoiceCardProps): React.JSX.Element {
     <>
       <span
         className={clsx(
-          "[font:var(--type-label)] text-ink",
+          "type-label text-ink",
           checklist
             ? "transition-colors duration-fast ease-out group-aria-[checked=true]/card:text-muted group-aria-[checked=true]/card:line-through group-aria-[checked=true]/card:decoration-muted"
             : "font-semibold"
@@ -72,9 +72,7 @@ export function ChoiceCard(props: ChoiceCardProps): React.JSX.Element {
       >
         {props.title}
       </span>
-      {props.detail ? (
-        <span className="[font:var(--type-meta)] text-muted">{props.detail}</span>
-      ) : null}
+      {props.detail ? <span className="type-meta text-muted">{props.detail}</span> : null}
     </>
   );
   const mark = (
@@ -91,7 +89,7 @@ export function ChoiceCard(props: ChoiceCardProps): React.JSX.Element {
   return (
     <button
       className={clsx(
-        "choice-card group/card my-0 text-inherit [font:inherit] text-left cursor-default",
+        "choice-card group/card my-0 text-inherit type-[inherit] text-left cursor-default",
         checklist
           ? "py-2.5 grid grid-cols-[18px_3.5rem_minmax(0,1fr)] items-start gap-3"
           : "surface-panel appearance-none border-0 flex flex-col active:scale-[var(--press-scale-subtle)] aria-[checked=true]:shadow-[var(--surface-depth),0_0_0_1.5px_var(--accent)]",
@@ -134,9 +132,7 @@ export function ChoiceCard(props: ChoiceCardProps): React.JSX.Element {
         <>
           {mark}
           {props.time ? (
-            <span className="pt-0.5 [font:var(--type-meta-strong)] tabular-nums text-muted">
-              {props.time}
-            </span>
+            <span className="pt-0.5 type-meta-strong tabular-nums text-muted">{props.time}</span>
           ) : null}
           <span className="flex flex-col col-start-3 min-w-0">{copy}</span>
         </>

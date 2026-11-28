@@ -68,13 +68,13 @@ export function WorkListRow({
 }): ReactElement {
   const content = (
     <>
-      <b className="block min-w-0 py-[calc((var(--control-size-sm)-1lh)/2)] [font:var(--type-control)] text-ink-soft truncate group-data-[live]/row:text-ink group-data-[quiet]/row:text-muted">
+      <b className="block min-w-0 py-[calc((var(--control-size-sm)-1lh)/2)] type-control text-ink-soft truncate group-data-[live]/row:text-ink group-data-[quiet]/row:text-muted">
         {label}
       </b>
-      <i className="block min-w-0 max-w-full py-[calc((var(--control-size-sm)-1lh)/2)] [font:var(--type-meta)] not-italic text-muted truncate group-data-[quiet]/row:text-whisper">
+      <i className="block min-w-0 max-w-full py-[calc((var(--control-size-sm)-1lh)/2)] type-meta not-italic text-muted truncate group-data-[quiet]/row:text-whisper">
         {detail}
       </i>
-      <u className="block justify-self-end py-[calc((var(--control-size-sm)-1lh)/2)] [font:var(--type-meta-strong)] tabular-nums text-muted no-underline whitespace-nowrap group-data-[quiet]/row:text-whisper">
+      <u className="block justify-self-end py-[calc((var(--control-size-sm)-1lh)/2)] type-meta-strong tabular-nums text-muted no-underline whitespace-nowrap group-data-[quiet]/row:text-whisper">
         {time}
       </u>
     </>

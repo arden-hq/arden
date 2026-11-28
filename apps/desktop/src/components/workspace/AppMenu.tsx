@@ -123,19 +123,19 @@ export function AppMenu({
         matchAnchorWidth={!compact}
         variant="menu"
         ariaLabel="Arden"
-        className="w-62! min-w-45!"
+        className="w-62 min-w-45"
         dismissGroup={MENU_GROUP}
       >
         <MenuItemScope appearance="rail">
           <div
             ref={versionLine}
-            className="flex min-h-[var(--control-size-sm)] items-center justify-between gap-2 py-1.5 px-2 text-muted text-xs"
+            className="flex min-h-[var(--control-size-sm)] items-center justify-between gap-2 py-1.5 px-2 text-muted text-metadata"
           >
             <span>Arden {__APP_VERSION__}</span>
             {history.length > 0 && (
               <button
                 type="button"
-                className="p-0 border-0 rounded-mark bg-none text-inherit [font:inherit] underline decoration-transparent underline-offset-[2px] cursor-default transition-[color,text-decoration-color] duration-fast ease-out hover:text-ink aria-[expanded=true]:text-ink hover:decoration-[color-mix(in_oklab,var(--ink)_35%,transparent)]"
+                className="p-0 border-0 rounded-mark bg-none text-inherit type-[inherit] underline decoration-transparent underline-offset-[2px] cursor-default transition-[color,text-decoration-color] duration-fast ease-out hover:text-ink aria-[expanded=true]:text-ink hover:decoration-[color-mix(in_oklab,var(--ink)_35%,transparent)]"
                 aria-haspopup="dialog"
                 aria-expanded={changelog}
                 onClick={() => setChangelog((current) => !current)}
@@ -182,7 +182,7 @@ export function AppMenu({
               {update.label}
             </BlurSwap>
             {update.enabled || update.title === undefined ? null : (
-              <span className="block text-muted text-xs">{update.title}</span>
+              <span className="block text-muted text-metadata">{update.title}</span>
             )}
           </ContextMenuItem>
           <ContextMenuItem
@@ -322,7 +322,7 @@ function AppMenuPlan({ onOpen }: { onOpen: () => void }) {
                 label={`Codex ${windowName(window)} limit used`}
               />
             </MeterField>
-            <span className="text-muted text-xs whitespace-nowrap">
+            <span className="text-muted text-metadata whitespace-nowrap">
               {stopped && used < 100 ? "Arden stopped. " : ""}Resets{" "}
               {resetPhrase(window.resets_at, now)}
             </span>
@@ -421,14 +421,14 @@ function UpdatePill() {
       align={hasNotes ? "end" : "center"}
       className={
         hasNotes
-          ? "grid! w-61! max-w-none! gap-3 p-3! border border-line rounded-menu! text-ink! bg-[var(--floating)]! shadow-pop! text-sm!"
+          ? "grid! w-61! max-w-none! gap-3 p-3! border border-line rounded-menu! text-ink! bg-[var(--floating)]! shadow-pop! text-label!"
           : undefined
       }
       disabled={restarting}
     >
       <button
         type="button"
-        className="inline-flex h-[var(--workspace-rail-nav-row-height)] flex-none items-center px-2.5 text-accent-strong bg-accent-soft [font:var(--weight-medium)_var(--text-label)/1_var(--sans)] whitespace-nowrap hover:not-disabled:bg-[color-mix(in_oklab,var(--accent)_20%,transparent)] [&:disabled]:cursor-default [&:disabled]:opacity-100 [&_:not(.icon-spin)>svg]:mr-1.5"
+        className="inline-flex h-[var(--workspace-rail-nav-row-height)] flex-none items-center px-2.5 text-accent-strong bg-accent-soft type-[var(--weight-medium)_var(--text-label)/1_var(--sans)] whitespace-nowrap hover:not-disabled:bg-[color-mix(in_oklab,var(--accent)_20%,transparent)] [&:disabled]:cursor-default [&:disabled]:opacity-100 [&_:not(.icon-spin)>svg]:mr-1.5"
         {...CORNER.row}
         aria-label={`Restart to update to Arden ${state.version}`}
         disabled={restarting}
@@ -461,14 +461,12 @@ function UpdateNotesCard({
 }) {
   return (
     <>
-      <div className="flex items-baseline justify-between gap-3 whitespace-nowrap [&_strong]:text-ink [&_strong]:[font:var(--weight-medium)_var(--text-label)/20px_var(--sans)] [&_time]:text-muted [&_time]:[font:var(--type-meta-strong)]">
+      <div className="flex items-baseline justify-between gap-3 whitespace-nowrap [&_strong]:text-ink [&_strong]:type-[var(--weight-medium)_var(--text-label)/20px_var(--sans)] [&_time]:text-muted [&_time]:type-meta-strong">
         <strong>Arden {version} is ready</strong>
         {notes.date !== undefined && <time dateTime={notes.date}>{releaseDay(notes.date)}</time>}
       </div>
       <ReleaseNotesLists notes={notes} />
-      <div className="pt-2 border-t border-line text-muted [font:var(--type-meta)]">
-        Click Update to restart
-      </div>
+      <div className="pt-2 border-t border-line text-muted type-meta">Click Update to restart</div>
     </>
   );
 }
@@ -486,12 +484,12 @@ function ReleaseNotesLists({
     <div className="grid gap-2">
       {sections.map((section) => (
         <section key={section.name}>
-          <h3 className="my-0 text-muted [font:var(--type-meta)] font-medium">{section.name}</h3>
+          <h3 className="my-0 text-muted type-meta font-medium">{section.name}</h3>
           <ul className="mt-1 mb-0 mx-0 p-0 list-none grid gap-1.5">
             {section.items.map((item) => (
               <li
                 key={item}
-                className="relative pl-3.5 text-ink-soft font-normal text-sm leading-5 text-pretty before:content-[''] before:absolute before:left-0.5 before:top-2.25 before:size-1 before:rounded-full before:bg-muted"
+                className="relative pl-3.5 text-ink-soft font-normal text-label leading-5 text-pretty before:content-[''] before:absolute before:left-0.5 before:top-2.25 before:size-1 before:rounded-full before:bg-muted"
               >
                 {item}
               </li>

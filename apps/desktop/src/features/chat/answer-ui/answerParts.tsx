@@ -165,9 +165,9 @@ const { Tabs: UnderTabs, Tab: UnderTab } = createTabs<string>();
 const AU_FIELD =
   "grid items-center gap-3 min-h-[var(--control-size-md)] [&>[role=tablist]]:justify-self-start";
 const AU_FIELD_LABELED = `${AU_FIELD} grid-cols-[var(--au-field-label-track)_minmax(0,1fr)]`;
-const AU_FIELD_LABEL = "[font:var(--type-label)] text-ink-soft";
+const AU_FIELD_LABEL = "type-label text-ink-soft";
 const AU_STEPPER_BTN =
-  "appearance-none border-0 w-[var(--control-size-sm)] h-[calc(var(--control-size-sm)-var(--space-1))] rounded-control bg-[light-dark(var(--panel),var(--control-bg))] shadow-[var(--control-shadow)] text-ink [font:var(--type-label)] text-lede cursor-default transition-[transform,opacity] duration-[var(--motion-snap)] ease-[var(--smooth-out)] active:scale-[var(--press-scale)] disabled:cursor-default";
+  "appearance-none border-0 w-[var(--control-size-sm)] h-[calc(var(--control-size-sm)-var(--space-1))] rounded-control bg-[light-dark(var(--panel),var(--control-bg))] shadow-[var(--control-shadow)] text-ink type-label text-lede cursor-default transition-[transform,opacity] duration-[var(--motion-snap)] ease-[var(--smooth-out)] active:scale-[var(--press-scale)] disabled:cursor-default";
 
 export const StackPart: ComponentRenderer<PartProps<"Stack">> = ({ props, renderNode }) => (
   <BlockStack
@@ -252,9 +252,7 @@ export const SwitchPart: ComponentRenderer<PartProps<"Switch">> = ({ props }) =>
     <label className="flex items-center justify-between gap-3 min-h-[var(--control-size-md)] cursor-default">
       <span className="flex flex-col min-w-0">
         <span className={AU_FIELD_LABEL}>{props.label}</span>
-        {props.hint ? (
-          <span className="[font:var(--type-meta)] text-muted">{props.hint}</span>
-        ) : null}
+        {props.hint ? <span className="type-meta text-muted">{props.hint}</span> : null}
       </span>
       <SwitchControl
         checked={field.value === true}
@@ -289,7 +287,7 @@ export const StepperPart: ComponentRenderer<PartProps<"Stepper">> = ({ props }) 
         >
           −
         </Button>
-        <span className="min-w-6 text-center [font:var(--type-label)] font-semibold text-ink tabular-nums">
+        <span className="min-w-6 text-center type-label font-semibold text-ink tabular-nums">
           {n}
         </span>
         <Button
@@ -620,7 +618,7 @@ export const ImagePart: ComponentRenderer<PartProps<"Image">> = ({ props }) => {
   if (failed === props.src) {
     return (
       <figure className="flex flex-col gap-1.5">
-        <div className="grid place-items-center min-h-24 px-[var(--au-inset)] py-[var(--au-inset-block)] rounded-panel bg-[var(--au-slot)] [font:var(--type-meta)] text-muted text-center">
+        <div className="grid place-items-center min-h-24 px-[var(--au-inset)] py-[var(--au-inset-block)] rounded-panel bg-[var(--au-slot)] type-meta text-muted text-center">
           {props.caption || "The image did not load"}
         </div>
       </figure>
@@ -633,7 +631,7 @@ export const ImagePart: ComponentRenderer<PartProps<"Image">> = ({ props }) => {
     >
       <RemoteImage src={props.src} alt={props.caption ?? ""} trustable={!streaming} />
       {props.caption ? (
-        <figcaption className="[font:var(--type-meta)] text-muted">{props.caption}</figcaption>
+        <figcaption className="type-meta text-muted">{props.caption}</figcaption>
       ) : null}
     </figure>
   );
@@ -648,10 +646,10 @@ export function BlockHeader({
 }): React.JSX.Element {
   return (
     <Stack gap="hair">
-      <div className="text-lg font-semibold [line-height:var(--leading-title)] [letter-spacing:var(--tracking-title)] text-ink">
+      <div className="text-[length:var(--text-lg)] font-semibold [line-height:var(--leading-title)] [letter-spacing:var(--tracking-title)] text-ink">
         {title}
       </div>
-      {subtitle ? <div className="[font:var(--type-meta)] text-muted">{subtitle}</div> : null}
+      {subtitle ? <div className="type-meta text-muted">{subtitle}</div> : null}
     </Stack>
   );
 }
