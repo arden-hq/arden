@@ -257,16 +257,14 @@ export const sessionRoutes = defineRoutes(
       action: ChatEnd,
       stop: (typeof SessionEndQuerySchema.Type)["stop"]
     ) {
-      const ended = yield* chatStop
-        .end({ sessionId, action, stop: queryFlag(stop) })
-        .pipe(
-          Effect.tapError((error) =>
-            error instanceof SessionStoreError
-              ? Effect.void
-              : Effect.logWarning("Could not stop a chat's work", { sessionId, action, error })
-          ),
-          Effect.mapError(endRefusal)
-        )
+      const ended = yield* chatStop.end({ sessionId, action, stop: queryFlag(stop) }).pipe(
+        Effect.tapError((error) =>
+          error instanceof SessionStoreError
+            ? Effect.void
+            : Effect.logWarning("Could not stop a chat's work", { sessionId, action, error })
+        ),
+        Effect.mapError(endRefusal)
+      )
       switch (ended.kind) {
         case END_RESULT.ended:
           return

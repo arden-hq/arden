@@ -113,8 +113,7 @@ const findRoute = routeFor(
 const endRoute = (suffix: string, message: string) => {
   const encode = routeFor(
     Schema.Struct({ sessionId: routeSegment(), stop: Schema.Boolean }),
-    ({ sessionId, stop }) =>
-      appendSearch(`${sessionPath(sessionId)}${suffix}`, [["stop", stop]]),
+    ({ sessionId, stop }) => appendSearch(`${sessionPath(sessionId)}${suffix}`, [["stop", stop]]),
     message
   )
   return (sessionId: string, { stop }: { readonly stop: boolean }): string =>
