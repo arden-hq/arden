@@ -14,6 +14,9 @@ import { startServer, type ServerHandle } from "../src/index.js"
 import type { ModelHost } from "../src/models/host.js"
 import { everyTrigger, newAutomation } from "./fixtures/automation-input.js"
 import { newChat } from "./fixtures/new-chat.js"
+import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
+import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
+import { runRoutes } from "@arden-hq/protocol/runs"
 
 const host: ModelHost = {
   models: [
@@ -50,6 +53,14 @@ const completed = (
   }
 ]
 
+let releaseSlowTurn = () => {}
+let slowTurn = Promise.resolve()
+const holdSlowTurn = () => {
+  slowTurn = new Promise<void>((resolve) => {
+    releaseSlowTurn = resolve
+  })
+}
+
 const toolCall = (request: ModelProviderRequest, name: string, args: unknown) =>
   completed(request, {
     content: "",
@@ -69,8 +80,10 @@ const provider = {
         kind: "needs_input",
         line: "I need your city to check the weather."
       })
-    if (seen.includes("TELL-ME") && !seen.includes("call-tell"))
-      return toolCall(request, "tell", { text: "Halfway there." })
+    if (seen.includes("SLOW-TURN") && !seen.includes("AUTOMATION-UPDATE"))
+      return slowTurn.then(() =>
+        completed(request, { content: "Slow turn done.", tool_calls: null })
+      )
     if (seen.includes("FAIL-ME")) throw new Error("provider exploded")
     return completed(request, { content: "The weather is fine today.", tool_calls: null })
   }
@@ -157,7 +170,7 @@ const deliveriesInto = (sessionId: string) => {
   try {
     return db
       .prepare(
-        `SELECT subject, status FROM automation_deliveries
+        `SELECT subject, status, last_error FROM automation_deliveries
          WHERE json_extract(payload, '$.sessionId') = ? ORDER BY created_at`
       )
       .all(sessionId)
@@ -199,19 +212,47 @@ describe("a user Automation run end to end", () => {
   })
 
   it(
-    "delivers its update into a chat of yours once that chat's own turn ends",
+    "delivers its update into a chat of yours as soon as that chat's turn ends",
     { timeout: 90_000 },
     async () => {
       await withServer(async (server) => {
         const chat = await json(server, "POST", "/sessions", newChat({ name: "Mine" }))
         const { session_id } = chat.body as { readonly session_id: string }
-        await runOnce(server, "TELL-ME yours", "completed", { chat: { kind: "yours", session_id } })
+        holdSlowTurn()
+        const receipt = chatDecoders.receipt(
+          (
+            await json(
+              server,
+              "POST",
+              chatRoutes.message,
+              JSON.parse(chatRequests.message(messageInput(session_id, "SLOW-TURN")).body)
+            )
+          ).body
+        )
+        await runOnce(server, "AUTOMATION-UPDATE weather", "completed", {
+          chat: { kind: "yours", session_id }
+        })
         await expect
-          .poll(() => deliveriesInto(session_id), { timeout: 5_000, interval: 100 })
-          .toEqual([
-            { subject: "told", status: "delivered" },
-            { subject: "finished", status: "delivered" }
-          ])
+          .poll(() => deliveriesInto(session_id), { timeout: 5_000, interval: 50 })
+          .toEqual([{ subject: "finished", status: "pending", last_error: expect.any(String) }])
+        const releasedAt = Date.now()
+        releaseSlowTurn()
+        await expect
+          .poll(
+            async () => (await json(server, "GET", runRoutes.detail(receiptRunId(receipt)))).body,
+            {
+              timeout: 5_000,
+              interval: 50
+            }
+          )
+          .toMatchObject({ status: "completed" })
+        await expect
+          .poll(() => deliveriesInto(session_id).map((row) => row.status), {
+            timeout: 5_000,
+            interval: 50
+          })
+          .toEqual(["delivered"])
+        expect(Date.now() - releasedAt).toBeLessThan(900)
       })
     }
   )

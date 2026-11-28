@@ -205,20 +205,16 @@ describe("delivery reliability", () => {
           const sql = yield* SqlClient.SqlClient
           const work = yield* WorkStore
           yield* insertSession(sql, { id: "root", type: "chat" })
-          yield* insertSession(sql, { id: "busy-root", type: "chat" })
           yield* insertSession(sql, { id: "source", parentId: "root", type: "agent" })
           yield* insertTerminalRun(sql, "source-run", "source")
-          yield* sql`INSERT INTO chat_runs (
-          run_id, session_id, status, started_at, updated_at, metadata_json, assistant_message_id
-        ) VALUES ('busy', 'busy-root', 'running', ${at}, ${at}, '{}', 'busy-answer')`
           const deliveryId = "c".repeat(64)
           yield* insertDelivery(sql, {
             deliveryId,
-            destinationId: "busy-root",
+            destinationId: "root",
             sourceRunId: "source-run"
           })
 
-          expect(yield* work.pendingDeliveries()).toEqual([])
+          yield* work.deferDelivery(deliveryId, "Transient delivery failure")
           expect(yield* work.pendingDeliveries()).toEqual([])
           let state = (yield* sql<{
             readonly attempt_count: number
@@ -234,7 +230,7 @@ describe("delivery reliability", () => {
 
           yield* sql`UPDATE automation_deliveries SET next_attempt_at = ${at}, attempt_count = 5
           WHERE delivery_id = ${deliveryId}`
-          expect(yield* work.pendingDeliveries()).toEqual([])
+          yield* work.deferDelivery(deliveryId, "Transient delivery failure")
           state = (yield* sql<{
             readonly attempt_count: number
             readonly last_error: string
@@ -250,6 +246,55 @@ describe("delivery reliability", () => {
           expect(
             Date.parse(state.next_attempt_at) - Date.parse(last.occurredAt)
           ).toBeGreaterThanOrEqual(29_000)
+        }).pipe(Effect.provide(makeStorage(filename, events)))
+      )
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it("waits for a busy destination without spending delivery attempts", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "arden-delivery-busy-"))
+    const filename = join(directory, "arden.db")
+    const events: Array<OperationalEvent> = []
+    try {
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient
+          const work = yield* WorkStore
+          yield* insertSession(sql, { id: "root", type: "chat" })
+          yield* insertSession(sql, { id: "busy-root", type: "chat" })
+          yield* insertSession(sql, { id: "source", parentId: "root", type: "agent" })
+          yield* insertTerminalRun(sql, "source-run", "source")
+          yield* sql`INSERT INTO chat_runs (
+          run_id, session_id, status, started_at, updated_at, metadata_json, assistant_message_id
+        ) VALUES ('busy', 'busy-root', 'running', ${at}, ${at}, '{}', 'busy-answer')`
+          const deliveryId = "d".repeat(64)
+          yield* insertDelivery(sql, {
+            deliveryId,
+            destinationId: "busy-root",
+            sourceRunId: "source-run"
+          })
+
+          for (let pass = 0; pass < 25; pass += 1) {
+            expect(yield* work.pendingDeliveries()).toEqual([])
+            yield* sql`UPDATE automation_deliveries SET next_attempt_at = NULL
+              WHERE delivery_id = ${deliveryId} AND next_attempt_at IS NOT NULL`
+          }
+          yield* sql`UPDATE chat_runs SET status = 'completed', ended_at = ${at} WHERE run_id = 'busy'`
+          expect((yield* work.pendingDeliveries()).map((row) => row.deliveryId)).toEqual([
+            deliveryId
+          ])
+          yield* work.deferDelivery(deliveryId, "Transient delivery failure")
+
+          const [state] = yield* sql<{
+            readonly status: string
+            readonly attempt_count: number
+          }>`SELECT status, attempt_count FROM automation_deliveries WHERE delivery_id = ${deliveryId}`
+          expect(state).toEqual({ status: "pending", attempt_count: 1 })
+          expect(events.filter((event) => event.code === "delivery.retry_scheduled")).toHaveLength(
+            1
+          )
         }).pipe(Effect.provide(makeStorage(filename, events)))
       )
     } finally {

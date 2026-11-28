@@ -23,11 +23,7 @@ import {
 import { appendQuestionChange } from "./run-question-read.js"
 import { decodeJson } from "./json.js"
 import { executionBudgetExpired } from "./execution-budgets.js"
-import {
-  nextOutboxAttemptAt,
-  nextOutboxRetry,
-  OUTBOX_RETRY_DECISION
-} from "../../runtime/outbox.js"
+import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
 import { parentCompletion } from "../runs/parent-completion.js"
 import { personRunSql } from "./authority-sql.js"
 import { preserveWorkError, workStorage } from "./work-items.js"
@@ -194,17 +190,12 @@ const makePendingDeliveries = ({
               return event
             })
           )
-          const blocked = yield* sql<{
-            readonly attempt_count: number
-            readonly delivery_id: string
-            readonly destination_session_id: string
-            readonly source_run_id: string
-          }>`SELECT delivery_id, attempt_count,
-              json_extract(payload, '$.sessionId') AS destination_session_id,
-              ${deliverySourceSql(sql, sql`payload`)} AS source_run_id
-            FROM automation_deliveries AS delivery
+          const waiting = "Arrival waits for the current Chat turn or pending approval"
+          yield* sql`UPDATE automation_deliveries SET last_error = ${waiting}
+            WHERE delivery_id IN (SELECT delivery_id FROM automation_deliveries AS delivery
             WHERE status = 'pending' AND payload IS NOT NULL
               AND (next_attempt_at IS NULL OR next_attempt_at <= ${now})
+              AND last_error IS NOT ${waiting}
               AND ${turnDeliveryKindSql(sql, sql`payload`)}
               AND EXISTS (SELECT 1 FROM sessions AS session
                 WHERE session.session_id = json_extract(delivery.payload, '$.sessionId')
@@ -217,31 +208,7 @@ const makePendingDeliveries = ({
                 OR EXISTS (SELECT 1 FROM pending_approvals AS approval
                   WHERE approval.session_id = json_extract(delivery.payload, '$.sessionId')
                     AND approval.delivery_mode = 'pause' AND approval.status = 'pending')
-              )`
-          const blockedEvents = yield* Effect.forEach(
-            blocked,
-            Effect.fn(function* (row) {
-              const attempt = row.attempt_count + 1
-              const nextAttemptAt = nextOutboxAttemptAt(Date.parse(now), attempt)
-              const cause = "Arrival waits for the current Chat turn or pending approval"
-              const updated = yield* sql`UPDATE automation_deliveries SET
-                attempt_count = ${attempt}, next_attempt_at = ${nextAttemptAt}, last_error = ${cause}
-                WHERE delivery_id = ${row.delivery_id} AND status = 'pending'
-                  AND attempt_count = ${row.attempt_count} RETURNING delivery_id`
-              return updated.length === 0
-                ? null
-                : ({
-                    code: "delivery.retry_scheduled",
-                    severity: "warning",
-                    cause,
-                    deliveryId: row.delivery_id,
-                    sourceRunId: row.source_run_id,
-                    destinationSessionId: row.destination_session_id,
-                    attempt,
-                    nextAttemptAt
-                  } satisfies OperationalEventInput)
-            })
-          )
+              ))`
           yield* Effect.forEach(
             [...deleted, ...revoked],
             (row) =>
@@ -252,8 +219,7 @@ const makePendingDeliveries = ({
           )
           const allEvents: ReadonlyArray<OperationalEventInput | null> = [
             ...missingEvents,
-            ...terminalEvents,
-            ...blockedEvents
+            ...terminalEvents
           ]
           return allEvents.filter((event): event is OperationalEventInput => event !== null)
         })
