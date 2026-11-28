@@ -114,6 +114,19 @@ describe("external cancellation", () => {
     expect(queryClient.getQueryState(["outer"])?.fetchStatus).toBe("idle");
   });
 
+  test("a remote value stays held after its last viewer leaves", async () => {
+    const remote = createRemoteValue<number[]>({ name: "held", read: async () => [7] });
+    const viewer = new QueryObserver(queryClient, {
+      queryKey: ["remote-value", "held"],
+      enabled: false
+    });
+    const leave = viewer.subscribe(() => undefined);
+    await remote.read();
+    leave();
+    expect(queryClient.getQueryDefaults(["remote-value", "held"]).gcTime).toBe(Infinity);
+    expect(remote.get()).toEqual([7]);
+  });
+
   test("a load whose query is removed mid-flight still settles with a fresh read", async () => {
     let reads = 0;
     const first = gate<number>();

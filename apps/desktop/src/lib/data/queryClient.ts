@@ -109,6 +109,7 @@ export interface RemoteValue<V> {
 
 export function createRemoteValue<V>(spec: RemoteValueSpec<V>): RemoteValue<V> {
   const queryKey = ["remote-value", spec.name] as const;
+  queryClient.setQueryDefaults(queryKey, { gcTime: Infinity });
   const queryFn = async ({ signal }: { readonly signal: AbortSignal }): Promise<V> => {
     const landed = await readWhenServiceReady(() => spec.read(), signal);
     const held = queryClient.getQueryData<V>(queryKey);
