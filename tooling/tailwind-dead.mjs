@@ -6,7 +6,7 @@ import ts from "typescript";
 const root = resolve(import.meta.dirname, "..");
 const desktop = join(root, "apps/desktop");
 const src = join(desktop, "src");
-const require = createRequire(join(desktop, "package.json"));
+const require = createRequire(import.meta.url);
 const { compile } = require("tailwindcss");
 
 const walk = (dir) =>
