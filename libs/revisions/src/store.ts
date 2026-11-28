@@ -372,8 +372,8 @@ export class SqliteRevisionStore {
 
   insertCommitData(input: {
     readonly commit: Commit
-    readonly idempotencyKey: string
-    readonly requestHash: string
+    readonly idempotencyKey: string | null
+    readonly requestHash: string | null
     readonly payloads: ReadonlyMap<string, Uint8Array>
   }): void {
     const insertBlob = this.db.prepare(

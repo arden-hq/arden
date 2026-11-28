@@ -1,0 +1,169 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import { sha256Hex } from "@arden-hq/std/hash"
+import { Effect } from "effect"
+import { describe, expect, test } from "vitest"
+
+import { Update, encodeUtf8 } from "../src/model.js"
+import { useRepository } from "./kit.js"
+
+const canonicalHash = (value: unknown): { readonly bytes: Uint8Array; readonly id: string } => {
+  const bytes = new TextEncoder().encode(`${JSON.stringify(value)}\n`)
+  return { bytes, id: sha256Hex(bytes) }
+}
+
+describe("legacy filesystem revision import", () => {
+  const writeLegacyHistory = (root: string) => {
+    const historyRoot = join(root, ".managed-history")
+    mkdirSync(join(historyRoot, "refs"), { recursive: true })
+    mkdirSync(join(historyRoot, "commits"), { recursive: true })
+    mkdirSync(join(historyRoot, "objects", "blobs"), { recursive: true })
+    mkdirSync(join(root, "areas"), { recursive: true })
+
+    const bodyV1 = new TextEncoder().encode("# Areas v1\n")
+    const blobV1 = sha256Hex(bodyV1)
+    writeFileSync(join(historyRoot, "objects", "blobs", blobV1), bodyV1)
+
+    const bodyV2 = new TextEncoder().encode("# Areas v2\nUpdated body.\n")
+    const blobV2 = sha256Hex(bodyV2)
+    writeFileSync(join(historyRoot, "objects", "blobs", blobV2), bodyV2)
+    writeFileSync(join(root, "areas", "README.md"), bodyV2)
+
+    const ver1 = "a".repeat(64)
+    const ver2 = "b".repeat(64)
+    const c1 = canonicalHash({
+      actor: "system",
+      changes: [
+        {
+          action: "create",
+          after: {
+            blob_id: blobV1,
+            path: "areas/README.md",
+            resource_id: "page-areas",
+            state: "active",
+            version_id: ver1
+          },
+          before: null
+        }
+      ],
+      kind: "commit",
+      origin: "system",
+      parent_id: null,
+      reason: "initial",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      tree_id: "0".repeat(64),
+      version: 2
+    })
+    writeFileSync(join(historyRoot, "commits", `${c1.id}.jsonl`), c1.bytes)
+
+    const c2 = canonicalHash({
+      actor: "user",
+      changes: [
+        {
+          action: "update",
+          after: {
+            blob_id: blobV2,
+            path: "areas/README.md",
+            resource_id: "page-areas",
+            state: "active",
+            version_id: ver2
+          },
+          before: {
+            blob_id: blobV1,
+            path: "areas/README.md",
+            resource_id: "page-areas",
+            state: "active",
+            version_id: ver1
+          }
+        }
+      ],
+      kind: "commit",
+      origin: "user",
+      parent_id: c1.id,
+      reason: "update areas",
+      timestamp: "2026-01-02T00:00:00.000Z",
+      tree_id: "1".repeat(64),
+      version: 2
+    })
+    writeFileSync(join(historyRoot, "commits", `${c2.id}.jsonl`), c2.bytes)
+    writeFileSync(
+      join(historyRoot, "refs", "current.jsonl"),
+      `{"commit_id":"${c2.id}","version":2}\n`
+    )
+
+    return { c1, c2, bodyV2 }
+  }
+
+  test("imports v2 flat-file commit chain and blobs into SQLite preserving commit IDs", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const { c1, c2 } = writeLegacyHistory(root)
+      await useRepository(
+        root,
+        Effect.fn("verifyLegacyImport")(function* (repo) {
+          const head = yield* repo.currentRevision
+          expect(head).toBe(c2.id)
+
+          const listed = yield* repo.listResources()
+          expect(listed).toHaveLength(1)
+          expect(listed[0]?.path).toBe("areas/README.md")
+          expect(listed[0]?.resourceId).toBe("page-areas")
+
+          const content = new TextDecoder().decode(yield* repo.read("page-areas"))
+          expect(content).toBe("# Areas v2\nUpdated body.\n")
+
+          const deltaHistory = yield* repo.history({
+            start: c2.id,
+            stopBefore: c1.id
+          })
+          expect(deltaHistory.map((c) => c.commitId)).toEqual([c2.id])
+
+          const status = yield* repo.workingTreeStatus()
+          expect(status.changes).toEqual([])
+        })
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("keeps actors, accepts an edit on top of the imported head, and does not import twice", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const { c2 } = writeLegacyHistory(root)
+      const edited = await useRepository(
+        root,
+        Effect.fn("editAfterImport")(function* (repo) {
+          const committed = yield* repo.commit({
+            operations: [
+              new Update({
+                resourceId: "page-areas",
+                expectedVersion: "b".repeat(64),
+                content: encodeUtf8("# Areas v3\n")
+              })
+            ],
+            actor: "user",
+            origin: "test",
+            reason: "edit",
+            idempotencyKey: "edit-after-import"
+          })
+          expect(committed.commit.parentId).toBe(c2.id)
+          return committed.commit.commitId
+        })
+      )
+      await useRepository(
+        root,
+        Effect.fn("reopenAfterImport")(function* (repo) {
+          expect(yield* repo.currentRevision).toBe(edited)
+          const commits = yield* repo.history({})
+          expect(commits.map((c) => c.actor)).toEqual(["user", "user", "system"])
+          expect((yield* repo.workingTreeStatus()).changes).toEqual([])
+        })
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})

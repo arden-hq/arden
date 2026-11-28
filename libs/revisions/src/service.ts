@@ -29,6 +29,7 @@ import {
   type Commit,
   type ResourceVersion
 } from "./model.js"
+import { importLegacyFilesystemHistory } from "./legacy-import.js"
 import { SqliteRevisionStore, type CollectionReport, type IdempotencyReceipt } from "./store.js"
 import {
   newWorkingScan,
@@ -162,6 +163,9 @@ const makeRepository = Effect.fn("makeManagedFileRepository")(function* (
   )
   reportOpen("revision_lock_acquired")
   reportOpen("revision_initialized")
+  yield* dbTry("import legacy revision history", () =>
+    importLegacyFilesystemHistory(store, historyRoot)
+  )
   reportOpen("revision_recovered")
   yield* dbTry("read initial head", () => store.head())
   reportOpen("revision_ref_checked")
