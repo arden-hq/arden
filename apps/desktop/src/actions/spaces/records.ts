@@ -15,17 +15,14 @@ let latestOverviewRequestId = 0;
 const detailVersions = new Map<string, number>();
 
 export async function refreshSpaceRecords(invalidate = false): Promise<void> {
-  const load = async () => {
-    const before = getState().spaces.recordsById;
-    const records = await listSpacesApi();
-    if (getState().spaces.recordsById !== before) {
-      void refreshSpaceRecords(true);
-      return null;
+  const before = getState().spaces.recordsById;
+  await fetchLatestQuery(["spaces", "records"], () => listSpacesApi(), {
+    invalidate,
+    land: (records) => {
+      if (getState().spaces.recordsById !== before) void refreshSpaceRecords(true);
+      else getState().setSpaceRecords(records);
     }
-    getState().setSpaceRecords(records);
-    return records;
-  };
-  await fetchLatestQuery(["spaces", "records"], load, invalidate);
+  });
 }
 
 export async function pinSpaces(spaceIds: readonly string[]): Promise<void> {
@@ -98,26 +95,22 @@ export async function fetchSpaceDetail(key: string): Promise<boolean> {
   const state = getState();
   if (state.spaces.detailPhaseByKey[key] !== LOAD_PHASE.error)
     state.setSpaceDetailPhase(key, "loading");
-  await fetchLatestQuery(["spaces", "detail", key], async () => {
-    const version = detailVersions.get(key);
-    try {
-      const detail = await fetchSpaceDetailApi(key);
-      if (detailVersions.get(key) === version) getState().spaceDetailLoaded(detail);
-      return detail;
-    } catch {
-      if (detailVersions.get(key) !== version) return null;
-      if (serviceNotReady()) {
-        retryWhenServiceReady({
-          key: `space-detail:${key}`,
-          retry: () => void fetchSpaceDetail(key),
-          failed: () => getState().setSpaceDetailPhase(key, "error")
-        });
-        return null;
-      }
-      getState().setSpaceDetailPhase(key, "error");
-      return null;
-    }
-  });
+  const version = detailVersions.get(key);
+  try {
+    await fetchLatestQuery(["spaces", "detail", key], () => fetchSpaceDetailApi(key), {
+      land: (detail) => getState().spaceDetailLoaded(detail)
+    });
+  } catch {
+    if (detailVersions.get(key) !== version) return false;
+    if (serviceNotReady())
+      retryWhenServiceReady({
+        key: `space-detail:${key}`,
+        retry: () => void fetchSpaceDetail(key),
+        failed: () => getState().setSpaceDetailPhase(key, "error")
+      });
+    else getState().setSpaceDetailPhase(key, "error");
+    return false;
+  }
   return getState().spaces.detailPhaseByKey[key] === LOAD_PHASE.ready;
 }
 

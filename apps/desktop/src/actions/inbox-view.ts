@@ -4,19 +4,15 @@ import { fetchLatestQuery } from "@/lib/data/queryClient";
 import { getState } from "@/stores";
 
 export function fetchInbox(): Promise<boolean> {
-  return fetchLatestQuery(["inbox"], loadInbox).catch(
-    () => getState().inbox.phase === LOAD_PHASE.ready
-  );
-}
-
-async function loadInbox(): Promise<boolean> {
   const s = getState();
   if (s.inbox.phase !== LOAD_PHASE.ready) s.setInboxPhase("loading");
-  try {
-    s.inboxLoaded(await fetchInboxApi());
-    return true;
-  } catch {
-    getState().setInboxPhase("error");
-    return false;
-  }
+  return fetchLatestQuery(["inbox"], () => fetchInboxApi(), {
+    land: (view) => getState().inboxLoaded(view)
+  }).then(
+    () => true,
+    () => {
+      getState().setInboxPhase("error");
+      return false;
+    }
+  );
 }

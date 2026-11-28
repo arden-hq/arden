@@ -26,6 +26,7 @@ import {
 import { userErrorText } from "@/lib/format/userErrorText";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
+import { useMirror } from "@/lib/react/useMirror";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { refreshTasks } from "@/stores/tasks";
 
@@ -138,19 +139,23 @@ async function readProposals(
   key: ProposalListKey,
   signal?: AbortSignal
 ): Promise<readonly TaskProposal[]> {
-  const proposals = await readWhenServiceReady(
+  return readWhenServiceReady(
     async () => (await fetchTaskProposals(scopeOfKey(key))).proposals,
     signal
   );
-  reconcileProposalConflicts(proposals);
-  return proposals;
+}
+
+function fetchProposals(key: ProposalListKey): Promise<readonly TaskProposal[]> {
+  return fetchLatestQuery(proposalQueryKey(key), ({ signal }) => readProposals(key, signal), {
+    land: reconcileProposalConflicts
+  });
 }
 
 const proposalDecisions = createRemoteDecisions<ProposalDecision>();
 
 export function refreshSpaceProposals(spaceId: string): Promise<void> {
   const key = listKey({ place: "space", spaceId });
-  return fetchLatestQuery(proposalQueryKey(key), ({ signal }) => readProposals(key, signal)).then(
+  return fetchProposals(key).then(
     () => undefined,
     () => undefined
   );
@@ -167,13 +172,7 @@ export async function resyncProposals(): Promise<boolean> {
     const raw = query.queryKey[1];
     return isProposalListKey(raw) ? [raw] : [];
   });
-  await Promise.all(
-    keys.map((key) =>
-      fetchLatestQuery(proposalQueryKey(key), ({ signal }) => readProposals(key, signal)).catch(
-        () => undefined
-      )
-    )
-  );
+  await Promise.all(keys.map((key) => fetchProposals(key).catch(() => undefined)));
   return keys.every(
     (key) => queryClient.getQueryState(proposalQueryKey(key))?.status === "success"
   );
@@ -195,6 +194,9 @@ export function useSpaceProposals(spaceId: string | null): RemoteRead<readonly T
     },
     queryClient
   );
+  useMirror(result.data, (proposals) => {
+    if (proposals !== undefined) reconcileProposalConflicts(proposals);
+  });
   return {
     entry:
       key === null
@@ -281,9 +283,7 @@ export async function resolveProposal(
           failed: without(state.failed, id)
         }));
         if (key !== null) {
-          await fetchLatestQuery(proposalQueryKey(key), ({ signal }) =>
-            readProposals(key, signal)
-          ).catch(() => undefined);
+          await fetchProposals(key).catch(() => undefined);
         }
       } else {
         useProposalStore.setState((state) => ({ failed: new Set(state.failed).add(id) }));

@@ -1,4 +1,10 @@
-import { QueryClient, isCancelledError, useQuery, type QueryKey } from "@tanstack/react-query";
+import {
+  QueryClient,
+  hashKey,
+  isCancelledError,
+  useQuery,
+  type QueryKey
+} from "@tanstack/react-query";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { LOAD_PHASE, type RemoteEntry, type RemotePhase } from "@/lib/data/loadView";
 import { moduleState } from "@/lib/data/moduleState";
@@ -37,18 +43,35 @@ export async function readWhenServiceReady<T>(
   }
 }
 
+export interface LatestQueryOptions<T> {
+  readonly invalidate?: boolean;
+  readonly land?: (data: T) => void;
+}
+
+let loadTurn = 0;
+const newestLoad = moduleState(() => new Map<string, number>());
+
 export async function fetchLatestQuery<T>(
   queryKey: QueryKey,
   queryFn: (context: { readonly signal: AbortSignal }) => Promise<T>,
-  invalidate = true
+  { invalidate = true, land }: LatestQueryOptions<T> = {}
 ): Promise<T> {
+  const hash = hashKey(queryKey);
+  const turn = ++loadTurn;
+  newestLoad().set(hash, turn);
   if (invalidate) void queryClient.cancelQueries({ queryKey, exact: true }, { silent: true });
-  for (;;) {
-    try {
-      return await queryClient.fetchQuery({ queryKey, queryFn, staleTime: 0 });
-    } catch (cause) {
-      if (!isCancelledError(cause)) throw cause;
+  try {
+    for (;;) {
+      try {
+        const data = await queryClient.fetchQuery({ queryKey, queryFn, staleTime: 0 });
+        if (newestLoad().get(hash) === turn) land?.(data);
+        return data;
+      } catch (cause) {
+        if (!isCancelledError(cause)) throw cause;
+      }
     }
+  } finally {
+    if (newestLoad().get(hash) === turn) newestLoad().delete(hash);
   }
 }
 

@@ -212,7 +212,7 @@ function refreshScope(key: string, invalidate = false): Promise<void> {
       await loadScope(key);
       return null;
     },
-    invalidate
+    { invalidate }
   ).then(() => undefined);
 }
 

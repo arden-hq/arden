@@ -59,6 +59,23 @@ describe("fetchLatestQuery", () => {
     ]);
   });
 
+  test("only the newest caller lands its result, even when an older read ignores its cancel", async () => {
+    const landed: string[] = [];
+    const slow = gate<string>();
+    const first = fetchLatestQuery(["k"], () => slow.promise, {
+      land: (data) => landed.push(`first:${data}`)
+    });
+    const second = fetchLatestQuery(["k"], async () => "fresh", {
+      land: (data) => landed.push(`second:${data}`)
+    });
+    expect(await second).toBe("fresh");
+    slow.resolve("stale");
+    expect(await first).toBe("fresh");
+    await Promise.resolve();
+    expect(landed).toEqual(["second:fresh"]);
+    expect(queryClient.getQueryData(["k"])).toBe("fresh");
+  });
+
   test("a later load after settling runs fresh", async () => {
     expect(await fetchLatestQuery(["k"], async () => 1)).toBe(1);
     expect(await fetchLatestQuery(["k"], async () => 2)).toBe(2);
