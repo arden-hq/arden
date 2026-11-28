@@ -1,4 +1,5 @@
 const { permissionView } = require("./browser-permissions.ts");
+const { BLANK_PAGE, pageLabel } = require("./browser-url-policy.cjs");
 
 /** @typedef {import("electron").WebContents} WebContents */
 /** @typedef {{ x: number, y: number, type: "move" | "press" | "release" | "scroll", sequence: number }} AgentPointer */
@@ -83,11 +84,12 @@ function publicTab(tab) {
   const contents = tab.guest;
   const live = contents && !contents.isDestroyed();
   const sleeping = tab.sleeping;
+  const page = sleeping ?? (live ? pageLabel(contents) : { url: BLANK_PAGE, title: "New tab" });
   return {
     tab_ref: tab.id,
     profile_ref: tab.profileId,
-    title: sleeping ? sleeping.title : (live && contents.getTitle()) || "New tab",
-    url: sleeping ? sleeping.url : (live && contents.getURL()) || "about:blank",
+    title: page.title,
+    url: page.url,
     loading: !sleeping && (!live || contents.isLoading()),
     sleeping: sleeping !== null,
     favicon_url: tab.faviconUrl,

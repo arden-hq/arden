@@ -1,6 +1,7 @@
 import type { NavigationEntry, WebContents } from "electron";
 import type { BrowserTab } from "./browser-tab.cjs";
 import { hostError } from "./browser-tool-errors.cjs";
+import { pageLabel } from "./browser-url-policy.cjs";
 
 const RESIDENCY_LIMITS = Object.freeze({
   maxIdleLive: 8,
@@ -73,8 +74,7 @@ export function sleepTab(tab: BrowserTab): WebContents | undefined {
     const history = guest.navigationHistory;
     const entries = history.getAllEntries();
     tab.sleeping = {
-      url: guest.getURL() || "about:blank",
-      title: guest.getTitle() || "New tab",
+      ...pageLabel(guest),
       entries,
       index: Math.min(Math.max(0, history.getActiveIndex()), Math.max(0, entries.length - 1))
     };

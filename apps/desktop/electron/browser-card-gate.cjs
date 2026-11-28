@@ -1,4 +1,5 @@
 const { handOver } = require("./browser-cdp-adapter.ts");
+const { BLANK_PAGE } = require("./browser-url-policy.cjs");
 const { BrowserToolHostError } = require("./browser-tool-errors.cjs");
 const { OPERATION_TYPE } = require("./browser-tool-operation.cjs");
 
@@ -81,7 +82,7 @@ function agentTabView(shown, tab) {
   return {
     ...shown,
     title: site ? `Payment tab at ${site.host}` : "Payment tab",
-    url: site ? site.origin : "about:blank",
+    url: site ? site.origin : BLANK_PAGE,
     favicon_url: null,
     permission_request: null
   };

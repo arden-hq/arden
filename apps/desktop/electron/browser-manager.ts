@@ -41,6 +41,7 @@ import {
   type BrowserTab
 } from "./browser-tab.cjs";
 import {
+  BLANK_PAGE,
   htmlPagePath,
   localPage,
   mayLoadFile,
@@ -402,7 +403,7 @@ export class BrowserManager {
 
   async createTab({
     profile_ref = "default",
-    url = "about:blank",
+    url = BLANK_PAGE,
     select = true,
     session_ref,
     openerTabId,

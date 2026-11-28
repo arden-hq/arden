@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { File01 } from "@/components/icons";
+import { File01, Globe02 } from "@/components/icons";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { ICON } from "@/lib/theme/icons";
 import { URL_PROTOCOL } from "@/lib/dom/urlProtocol";
@@ -50,9 +50,16 @@ function SiteGlyph({ url, favicon }: { url: string; favicon: string | null }) {
       </span>
     );
   }
+  if (host === "") {
+    return (
+      <span className="browser-mark browser-mark--file" aria-hidden>
+        <Globe02 size={ICON.XS} />
+      </span>
+    );
+  }
   return (
     <span className="browser-mark browser-mark--letter" aria-hidden>
-      {(host[0] ?? "?").toUpperCase()}
+      {host[0]?.toUpperCase()}
     </span>
   );
 }

@@ -1,4 +1,5 @@
 const { formatBytes } = require("./vendor/std.cjs");
+const { BLANK_PAGE } = require("./browser-url-policy.cjs");
 const { isRecord } = require("./unknown.cjs");
 const { visiblePanes } = require("./browser-placements.ts");
 const fs = require("node:fs/promises");
@@ -33,7 +34,7 @@ async function captureBrowserScreenshot({ tab, adapter, pointer, annotated, orig
         tab_ref: tab.id,
         profile_ref: tab.profileId,
         origin,
-        url: tab.guest?.getURL() ?? "about:blank",
+        url: tab.guest?.getURL() ?? BLANK_PAGE,
         size: bytes.length,
         screenshot_ref: screenshotRef,
         captured_at: new Date().toISOString()

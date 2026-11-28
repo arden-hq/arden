@@ -31,6 +31,7 @@ import {
   openTabForTyping,
   usePendingAddressFocus
 } from "@/lib/browser/addressFocus";
+import { shownAddress } from "@/lib/browser/siteHost";
 import { SiteMark } from "@/components/ui/SiteMark";
 import { ICON } from "@/lib/theme/icons";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
@@ -73,14 +74,14 @@ export function BrowserPane({
   const engaged = useRunEngaged("browser");
   const paneRef = useRef<HTMLElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
-  const [address, setAddress] = useState(tab?.url ?? "");
+  const [address, setAddress] = useState(shownAddress(tab?.url ?? ""));
   const addressRef = useRef<HTMLInputElement>(null);
   const pendingFocus = usePendingAddressFocus();
   const [proceduresOpen, setProceduresOpen] = useState(false);
   const [tabMenu, setTabMenu] = useState<(ContextMenuPosition & { tabRef: string }) | null>(null);
   const [actionsMenu, setActionsMenu] = useState<MenuAt | null>(null);
   const tabChanged = useDepsChanged([tab?.tab_ref, tab?.url]);
-  if (tabChanged) setAddress(tab?.url ?? "");
+  if (tabChanged) setAddress(shownAddress(tab?.url ?? ""));
 
   const tabRef = tab?.tab_ref ?? null;
   const still = usePaneStill({

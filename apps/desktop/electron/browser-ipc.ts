@@ -28,6 +28,7 @@ import type { BrowserBrokerRequest } from "./server-supervisor-config.ts";
 import type { createSiteSecrets } from "./site-secrets.cjs";
 import { errorMessage } from "./unknown.cjs";
 import type { AppChord } from "./vendor/shared.cjs";
+import { BLANK_PAGE } from "./browser-url-policy.cjs";
 
 const HIDDEN_STATE = {
   visible: false,
@@ -223,7 +224,7 @@ export function createDesktopBrowser({
           if (!manager) throw new Error("Browser runtime is unavailable");
           return manager.createTab({
             profile_ref: value?.profile_ref ?? "default",
-            url: value?.url ?? "about:blank",
+            url: value?.url ?? BLANK_PAGE,
             select: true,
             ...(typeof value?.from_tab_ref === "string" ? { openerTabId: value.from_tab_ref } : {})
           });

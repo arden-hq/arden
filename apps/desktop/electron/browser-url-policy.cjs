@@ -85,4 +85,18 @@ function realPath(value) {
   }
 }
 
-module.exports = { htmlPagePath, localPage, mayLoadFile, normalizeBrowserUrl, tabUrl };
+/** @param {{ getURL(): string; getTitle(): string }} contents */
+function pageLabel(contents) {
+  const url = contents.getURL() || BLANK_PAGE;
+  return { url, title: url === BLANK_PAGE ? "New tab" : contents.getTitle() || "New tab" };
+}
+
+module.exports = {
+  BLANK_PAGE,
+  htmlPagePath,
+  localPage,
+  mayLoadFile,
+  normalizeBrowserUrl,
+  pageLabel,
+  tabUrl
+};
