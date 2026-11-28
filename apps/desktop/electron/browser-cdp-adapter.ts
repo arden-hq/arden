@@ -84,6 +84,14 @@ const ELEMENT_ACTIONS: Readonly<Record<string, ElementActionKind>> = {
   upload: "upload"
 };
 
+function pageOrigin(page: CdpPage | null): string {
+  try {
+    return new URL(page?.getURL() ?? "").origin;
+  } catch {
+    return "null";
+  }
+}
+
 const HANDED_OVER = "This browser tab belongs to the user";
 const handedOver = new WeakSet<object>();
 const liveSessions = new WeakMap<object, Set<() => void>>();
@@ -278,7 +286,10 @@ export class DirectCdpAdapter {
       if (result.refEntries.size > 0) this.#refs.set(tabRef, result.refEntries);
       return {
         success: true,
-        _boundary: `untrusted-${crypto.randomBytes(8).toString("hex")}`,
+        _boundary: {
+          nonce: `untrusted-${crypto.randomBytes(8).toString("hex")}`,
+          origin: pageOrigin(tab.guest)
+        },
         data: { snapshot: result.snapshot, refs: result.refs }
       };
     }
