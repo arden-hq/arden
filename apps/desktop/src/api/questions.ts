@@ -3,6 +3,7 @@ import {
   RUN_PAGE_NEXT,
   RUN_QUESTION_FILTER,
   RUN_QUESTION_STATE,
+  runDecoders,
   runEncoders,
   runRoutes,
   type RunQuestion,
@@ -12,7 +13,7 @@ import {
   type RunQuestionState,
   type ResolveRunQuestionInput
 } from "@arden-hq/protocol/runs";
-import { apiJson } from "@/api/core";
+import { apiDecoded, apiJson } from "@/api/core";
 
 export interface QuestionQuery {
   readonly space_id?: string;
@@ -60,7 +61,7 @@ export async function fetchQuestions(
 }
 
 export const answerQuestion = (id: string, input: ResolveRunQuestionInput): Promise<RunQuestion> =>
-  apiJson<RunQuestion>(runRoutes.answerQuestion(id), {
+  apiDecoded(runRoutes.answerQuestion(id), runDecoders.question, {
     method: "POST",
     body: runEncoders.answerQuestion(input)
   });

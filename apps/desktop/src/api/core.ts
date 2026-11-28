@@ -1,8 +1,18 @@
 import { daemonClient } from "@/api/daemon";
 import { healthDecoders, healthRoutes } from "@arden-hq/protocol/health";
+import type { chatDecoders } from "@arden-hq/protocol/chat";
+import type { daemonDecoders } from "@arden-hq/protocol/daemon";
+import type { googleDecoders } from "@arden-hq/protocol/google";
 import type { mcpDecoders } from "@arden-hq/protocol/mcp";
+import type { mobileDecoders } from "@arden-hq/protocol/mobile";
 import type { modelEndpointDecoders } from "@arden-hq/protocol/model-endpoints";
 import type { modelDecoders } from "@arden-hq/protocol/models";
+import type { permissionDecoders } from "@arden-hq/protocol/permissions";
+import type { runDecoders } from "@arden-hq/protocol/runs";
+import type { sessionDecoders } from "@arden-hq/protocol/sessions";
+import type { terminalDecoders } from "@arden-hq/protocol/sessions/terminals";
+import type { spaceDecoders } from "@arden-hq/protocol/spaces";
+import type { taskProposalDecoders } from "@arden-hq/protocol/proposals";
 import type { toolDecoders } from "@arden-hq/protocol/tools";
 import type { wikiDecoders } from "@arden-hq/protocol/wiki";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -81,16 +91,34 @@ type DecoderOutput<Decoders> = {
 }[keyof Decoders];
 
 type ProtocolDecoded =
+  | DecoderOutput<typeof chatDecoders>
+  | DecoderOutput<typeof daemonDecoders>
+  | DecoderOutput<typeof googleDecoders>
   | DecoderOutput<typeof healthDecoders>
   | DecoderOutput<typeof mcpDecoders>
+  | DecoderOutput<typeof mobileDecoders>
   | DecoderOutput<typeof modelDecoders>
   | DecoderOutput<typeof modelEndpointDecoders>
+  | DecoderOutput<typeof permissionDecoders>
+  | DecoderOutput<typeof runDecoders>
+  | DecoderOutput<typeof sessionDecoders>
+  | DecoderOutput<typeof spaceDecoders>
+  | DecoderOutput<typeof taskProposalDecoders>
+  | DecoderOutput<typeof terminalDecoders>
   | DecoderOutput<typeof toolDecoders>
   | DecoderOutput<typeof wikiDecoders>;
 
-type WireInit<T> = [T] extends [ProtocolDecoded]
-  ? [init: ApiRequestInit & { readonly useTheProtocolDecoderWithApiDecoded: never }]
-  : [init?: ApiRequestInit];
+type IsProtocolDecoded<T, D = ProtocolDecoded> = D extends unknown
+  ? [T] extends [D]
+    ? [D] extends [T]
+      ? true
+      : never
+    : never
+  : never;
+
+type WireInit<T> = [IsProtocolDecoded<T>] extends [never]
+  ? [init?: ApiRequestInit]
+  : [init: ApiRequestInit & { readonly useTheProtocolDecoderWithApiDecoded: never }];
 
 function trustedDaemonJson<T>(value: unknown): T {
   return value as T;

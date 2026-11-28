@@ -1,4 +1,8 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, mock, test } from "bun:test";
+import type { ChatReceipt, HistoryResponse } from "@arden-hq/protocol/chat";
+import type { Space } from "@/api/types";
 
 const replies = new Map<string, unknown>();
 
@@ -14,6 +18,7 @@ void mock.module("@/api/daemon", () => ({
   })
 }));
 
+const { apiJson } = await import("@/api/core");
 const { getServerModels } = await import("@/api/settings");
 const { getModelEndpointsApi, saveModelEndpointApi } = await import("@/api/modelEndpoints");
 
@@ -60,4 +65,33 @@ test("a saved search endpoint reaches the app with camel-case fields", async () 
     auth: { kind: "keep" }
   });
   expect(saved.result === "saved" && saved.endpoint.baseUrl).toBe(searchEndpointWire.base_url);
+});
+
+type WireRest<T> = Parameters<typeof apiJson<T>> extends [string, ...infer Rest] ? Rest : never;
+type TakesPathOnly<T> = [] extends WireRest<T> ? true : false;
+
+test("apiJson refuses every shape a protocol decoder produces", () => {
+  const space: TakesPathOnly<Space> = false;
+  const receipt: TakesPathOnly<ChatReceipt> = false;
+  const unchecked: TakesPathOnly<unknown> = true;
+  const extended: TakesPathOnly<HistoryResponse> = true;
+  expect([space, receipt, unchecked, extended]).toEqual([false, false, true, true]);
+});
+
+test("the apiJson guard lists every protocol decoder module", () => {
+  const protocolSource = join(import.meta.dir, "../node_modules/@arden-hq/protocol/src");
+  const decoderExports = (directory: string): string[] =>
+    readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) return decoderExports(path);
+      if (entry.name !== "index.ts") return [];
+      return [...readFileSync(path, "utf8").matchAll(/^export const (\w+Decoders)\b/gm)].map(
+        (match) => match[1] ?? ""
+      );
+    });
+  const guard = readFileSync(join(import.meta.dir, "../src/api/core.ts"), "utf8");
+  const missing = decoderExports(protocolSource).filter(
+    (name) => !guard.includes(`DecoderOutput<typeof ${name}>`)
+  );
+  expect(missing).toEqual([]);
 });
