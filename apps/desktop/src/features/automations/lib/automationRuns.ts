@@ -145,8 +145,15 @@ export function checkedBy(
 }
 
 export function skippedEventTaskId(link: AutomationEventLink): string | undefined {
-  return link.kind === AUTOMATION_EVENT_LINK.task ||
-    link.kind === AUTOMATION_EVENT_LINK.task_with_ref
-    ? link.item_id
-    : undefined;
+  switch (link.kind) {
+    case AUTOMATION_EVENT_LINK.task:
+    case AUTOMATION_EVENT_LINK.task_with_ref:
+      return link.item_id;
+    case AUTOMATION_EVENT_LINK.none:
+    case AUTOMATION_EVENT_LINK.chat:
+    case AUTOMATION_EVENT_LINK.memory_page:
+    case AUTOMATION_EVENT_LINK.connection_item:
+    case AUTOMATION_EVENT_LINK.connection_item_with_page:
+      return undefined;
+  }
 }
