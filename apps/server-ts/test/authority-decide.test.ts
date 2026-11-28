@@ -46,6 +46,7 @@ const delegateOf = (parent: RunAuthority): RunAuthority =>
 
 const outcome = tool("run_no_change", { action: "write", effect: "run_record" })
 const archive = tool("space_archive", { action: "write", always_ask: true })
+const reader = tool("space_list", { action: "read" })
 const shell = tool("exec_command", { action: "write", self_gated: true }, true)
 const typing = tool(
   "write_stdin",
@@ -92,6 +93,9 @@ describe("decide: one row per case", () => {
         decide(person, live({ mode: "allow", rule: "ask" }), call(write))
       ),
       "user ask in Auto": verdict(decide(person, live({ mode: "safe", rule: "ask" }), call(write))),
+      "user ask in read_only, a read": verdict(
+        decide(person, live({ mode: "read_only", rule: "ask" }), call(reader))
+      ),
       "user ask in Auto, host command": verdict(
         decide(person, live({ mode: "safe", rule: "ask" }), call(shell, { requirement: true }))
       ),
@@ -271,6 +275,7 @@ describe("decide: one row per case", () => {
       "user deny beats allow": { deny: "user_deny", instead: ["ask_user"] },
       "user ask beats allow": { ask: "override", helper: false, delivery: "pause" },
       "user ask in Auto": { ask: "override", helper: false, delivery: "pause" },
+      "user ask in read_only, a read": { ask: "override", helper: false, delivery: "pause" },
       "user ask in Auto, host command": { ask: "requirement", helper: false, delivery: "pause" },
       "user ask in Auto, Automation": { ask: "override", helper: false, delivery: "chat" },
       "allow rule, a write in read_only": { deny: "read_only", instead: ["ask_user"] },

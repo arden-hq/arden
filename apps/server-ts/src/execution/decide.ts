@@ -168,8 +168,10 @@ const evaluate = (authority: RunAuthority, live: LiveSettings, call: CallFacts):
   if (isUserAutomation(authority.actor) && standingChange) return ask("standing", false)
   if (bounded?.kind === VERDICT.ask && !skipsCards(live.mode)) return ask("boundary", false)
   if (call.impact.kind === CALL_IMPACT.locked) return ask("locked", false)
-  if (live.mode === APPROVAL_MODE.readOnly)
-    return call.requirement ? ask("requirement", helper) : allow("rule")
+  if (live.mode === APPROVAL_MODE.readOnly) {
+    if (call.requirement) return ask("requirement", helper)
+    return live.rule === PERMISSION_RULE_DECISION.ask ? ask("override", helper) : allow("rule")
+  }
   if (call.requirement && !waivesRequirement(live.mode, call.tool))
     return ask("requirement", helper)
   if (live.rule === PERMISSION_RULE_DECISION.ask) return ask("override", helper)

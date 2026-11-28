@@ -69,6 +69,19 @@ describe("host command approval", () => {
     ).toBe(false)
   })
 
+  it("asks for a command in read_only only when Always ask is on", () => {
+    const skips = (alwaysAsk: boolean) =>
+      commandSkipsCard({
+        access: "network",
+        mode: "read_only",
+        alwaysAsk,
+        readsOnly: false,
+        codeAgent: false,
+        ardenData: false
+      })
+    expect({ on: skips(true), off: skips(false) }).toEqual({ on: false, off: true })
+  })
+
   it("runs a sandboxed command, and sends a network escalation through the mode like host access", () => {
     const modes: ReadonlyArray<ChatApprovalMode> = ["ask", "safe", "allow"]
     const table = (access: "sandbox" | "network", codeAgent: boolean, alwaysAsk: boolean) =>
