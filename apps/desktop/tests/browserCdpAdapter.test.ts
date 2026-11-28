@@ -102,6 +102,7 @@ describe("DirectCdpAdapter", () => {
     const snap = await adapter.execute("tab-1", "snapshot", ["-i", "-c"]);
     expect(snap).toMatchObject({
       success: true,
+      _boundary: { nonce: expect.stringMatching(/^untrusted-/), origin: "https://example.com" },
       data: {
         refs: {
           e1: { role: "button", name: "Sign in" },
