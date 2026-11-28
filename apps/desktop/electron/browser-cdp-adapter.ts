@@ -4,8 +4,10 @@ import { cutText } from "./vendor/std.cjs";
 import {
   buildSnapshot,
   captureScreenshotToFile,
+  elementTarget,
   resolveElementBox,
   type CdpDebugger,
+  type FrameSessions,
   type RefEntry
 } from "./browser-cdp-dom.ts";
 import {
@@ -46,6 +48,7 @@ interface ExecuteOptions {
 interface DirectCdpSession {
   readonly targetId: string;
   readonly debuggerApi: CdpDebugger;
+  readonly frameSessions: FrameSessions;
   readonly close: () => void;
 }
 
@@ -138,7 +141,7 @@ async function openDirectCdpSession(
     close();
     throw new Error(HANDED_OVER);
   }
-  return { targetId, debuggerApi, close };
+  return { targetId, debuggerApi, frameSessions: new Map(), close };
 }
 
 function stoppableDebugger(debuggerApi: CdpDebugger, signal: AbortSignal): CdpDebugger {
@@ -215,7 +218,7 @@ export class DirectCdpAdapter {
     const entry = this.#refs.get(tabRef)?.get(nodeRef);
     if (!entry) return { success: false, error: `Unknown ref: ${nodeRef}` };
     return this.#withTab(tabRef, tab, signal, 10_000, async (session) => {
-      const rect = await resolveElementBox(session.debuggerApi, entry.backendNodeId);
+      const rect = await resolveElementBox(elementTarget(session.debuggerApi, entry));
       if (!rect) return { success: false, error: `No element found for ${nodeRef}` };
       return { success: true, data: rect };
     });
@@ -299,7 +302,7 @@ export class DirectCdpAdapter {
     const onInput = (event: AgentInputEvent): void =>
       this.#browserManager.reportAgentPointer?.(tabRef, event);
     if (command === COMMAND.snapshot || command === COMMAND.read) {
-      const result = await buildSnapshot(session.debuggerApi, args);
+      const result = await buildSnapshot(session.debuggerApi, session.frameSessions, args);
       if (result.refEntries.size > 0) this.#refs.set(tabRef, result.refEntries);
       return {
         success: true,
@@ -328,7 +331,10 @@ export class DirectCdpAdapter {
       };
     }
     if (command === COMMAND.find) {
-      return findAndAct(session.debuggerApi, args, { viewScale: tab.viewScale, onInput });
+      return findAndAct(session.debuggerApi, session.frameSessions, args, {
+        viewScale: tab.viewScale,
+        onInput
+      });
     }
     if (command === COMMAND.wait) {
       const guest = tab.guest;
@@ -348,8 +354,7 @@ export class DirectCdpAdapter {
       const entry = this.#refs.get(tabRef)?.get(nodeRef);
       if (!entry) return { success: false, error: `Unknown ref: ${nodeRef}` };
       const data = await dispatchElementAction(
-        session.debuggerApi,
-        entry.backendNodeId,
+        elementTarget(session.debuggerApi, entry),
         elementAction,
         args.slice(1),
         { viewScale: tab.viewScale, onInput }

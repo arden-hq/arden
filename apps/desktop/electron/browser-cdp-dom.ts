@@ -14,11 +14,30 @@ export interface CdpDebugger {
   off(event: "detach", listener: () => void): void;
 }
 
-export interface RefEntry {
-  readonly ref: string;
+interface FrameOwner {
+  readonly sessionId: string | undefined;
   readonly backendNodeId: number;
+}
+
+export interface FrameNode {
+  readonly backendNodeId: number;
+  readonly sessionId: string | undefined;
+  readonly owners: readonly FrameOwner[];
+}
+
+export interface RefEntry extends FrameNode {
+  readonly ref: string;
   readonly role: string;
   readonly name: string;
+}
+
+export type FrameSessions = Map<string, string>;
+
+export interface ElementTarget {
+  readonly input: CdpDebugger;
+  readonly dom: CdpDebugger;
+  readonly backendNodeId: number;
+  readonly owners: ReadonlyArray<{ readonly dom: CdpDebugger; readonly backendNodeId: number }>;
 }
 
 export interface SnapshotResult {
@@ -34,7 +53,7 @@ export interface ElementBox {
   readonly height: number;
 }
 
-export interface AxNode {
+interface AxNode {
   readonly nodeId: string;
   readonly ignored: boolean;
   readonly role: string;
@@ -46,6 +65,10 @@ export interface AxNode {
 
 export const EXTRA_CDP = {
   getFullAXTree: "Accessibility.getFullAXTree",
+  describeNode: "DOM.describeNode",
+  getTargets: "Target.getTargets",
+  attachToTarget: "Target.attachToTarget",
+  createIsolatedWorld: "Page.createIsolatedWorld",
   getDocument: "DOM.getDocument",
   querySelector: "DOM.querySelector",
   focus: "DOM.focus",
@@ -66,6 +89,227 @@ const SCREENSHOT_FLAG = { annotate: "--annotate" } as const;
 type ScreenshotFlag = (typeof SCREENSHOT_FLAG)[keyof typeof SCREENSHOT_FLAG];
 
 type RoleValueType = "ignored" | "none" | "generic" | "RootWebArea" | "InlineTextBox";
+
+const FRAME_ROLES: ReadonlySet<string> = new Set(["Iframe", "IframePresentational"]);
+const MAX_FRAME_DEPTH = 8;
+const MAX_FRAME_ATTEMPTS = 32;
+const FIND_WORLD = "arden-find";
+
+type FrameWorld = { readonly kind: "main" } | { readonly kind: "child"; readonly frameId: string };
+
+export interface FrameDocument {
+  readonly sessionId: string | undefined;
+  readonly world: FrameWorld;
+  readonly owners: readonly FrameOwner[];
+  readonly nodes: readonly AxNode[];
+  readonly byId: ReadonlyMap<string, AxNode>;
+  readonly children: ReadonlyMap<string, FrameDocument>;
+}
+
+interface FrameCoverage {
+  attempts: number;
+  beyondDepth: number;
+  beyondBudget: number;
+  repeated: number;
+  inaccessible: number;
+  readonly visited: Set<string>;
+}
+
+export function scopedDebugger(root: CdpDebugger, sessionId: string | undefined): CdpDebugger {
+  if (sessionId === undefined) return root;
+  return {
+    attach: (protocolVersion) => root.attach(protocolVersion),
+    detach: () => root.detach(),
+    isAttached: () => root.isAttached(),
+    on: (event, listener) => root.on(event, listener),
+    off: (event, listener) => root.off(event, listener),
+    sendCommand: (method, params) => root.sendCommand(method, params, sessionId)
+  };
+}
+
+export function elementTarget(root: CdpDebugger, node: FrameNode): ElementTarget {
+  return {
+    input: root,
+    dom: scopedDebugger(root, node.sessionId),
+    backendNodeId: node.backendNodeId,
+    owners: node.owners.map((owner) => ({
+      dom: scopedDebugger(root, owner.sessionId),
+      backendNodeId: owner.backendNodeId
+    }))
+  };
+}
+
+async function outOfProcessFrames(root: CdpDebugger): Promise<ReadonlySet<string>> {
+  const reply = await root.sendCommand(EXTRA_CDP.getTargets).catch(() => undefined);
+  const infos = fieldOf(reply, "targetInfos");
+  if (!Array.isArray(infos)) return new Set();
+  const ids = new Set<string>();
+  for (const info of infos) {
+    const type = fieldOf(info, "type");
+    const targetId = fieldOf(info, "targetId");
+    if (type === "iframe" && typeof targetId === "string") ids.add(targetId);
+  }
+  return ids;
+}
+
+async function frameSession(
+  root: CdpDebugger,
+  sessions: FrameSessions,
+  frameId: string
+): Promise<string> {
+  const known = sessions.get(frameId);
+  if (known !== undefined) return known;
+  const reply = await root.sendCommand(EXTRA_CDP.attachToTarget, {
+    targetId: frameId,
+    flatten: true
+  });
+  const sessionId = fieldOf(reply, "sessionId");
+  if (typeof sessionId !== "string") throw new Error("Frame session is unavailable");
+  sessions.set(frameId, sessionId);
+  return sessionId;
+}
+
+async function childFrameId(
+  debuggerApi: CdpDebugger,
+  backendNodeId: number
+): Promise<string | undefined> {
+  const described = await debuggerApi.sendCommand(EXTRA_CDP.describeNode, { backendNodeId });
+  const node = fieldOf(described, "node");
+  const frameId = fieldOf(node, "frameId") ?? fieldOf(fieldOf(node, "contentDocument"), "frameId");
+  return typeof frameId === "string" ? frameId : undefined;
+}
+
+async function loadFrameDocument(
+  root: CdpDebugger,
+  sessions: FrameSessions,
+  remote: ReadonlySet<string>,
+  place: { sessionId: string | undefined; world: FrameWorld; owners: readonly FrameOwner[] },
+  params: Record<string, unknown>,
+  frameDepth: number,
+  coverage: FrameCoverage
+): Promise<FrameDocument> {
+  const session = scopedDebugger(root, place.sessionId);
+  const nodes = parseAxNodes(await session.sendCommand(EXTRA_CDP.getFullAXTree, params));
+  const children = new Map<string, FrameDocument>();
+  for (const node of nodes) {
+    if (!FRAME_ROLES.has(node.role) || node.backendDOMNodeId === undefined) continue;
+    if (frameDepth + 1 > MAX_FRAME_DEPTH) {
+      coverage.beyondDepth += 1;
+      continue;
+    }
+    if (coverage.attempts >= MAX_FRAME_ATTEMPTS) {
+      coverage.beyondBudget += 1;
+      continue;
+    }
+    coverage.attempts += 1;
+    const owners = [
+      ...place.owners,
+      { sessionId: place.sessionId, backendNodeId: node.backendDOMNodeId }
+    ];
+    try {
+      const frameId = await childFrameId(session, node.backendDOMNodeId);
+      if (frameId === undefined) {
+        coverage.inaccessible += 1;
+        continue;
+      }
+      if (coverage.visited.has(frameId)) {
+        coverage.repeated += 1;
+        continue;
+      }
+      coverage.visited.add(frameId);
+      const child = remote.has(frameId)
+        ? await loadFrameDocument(
+            root,
+            sessions,
+            remote,
+            {
+              sessionId: await frameSession(root, sessions, frameId),
+              world: { kind: "main" },
+              owners
+            },
+            {},
+            frameDepth + 1,
+            coverage
+          )
+        : await loadFrameDocument(
+            root,
+            sessions,
+            remote,
+            { sessionId: place.sessionId, world: { kind: "child", frameId }, owners },
+            { frameId },
+            frameDepth + 1,
+            coverage
+          );
+      children.set(node.nodeId, child);
+    } catch {
+      coverage.inaccessible += 1;
+    }
+  }
+  return {
+    sessionId: place.sessionId,
+    world: place.world,
+    owners: place.owners,
+    nodes,
+    byId: new Map(nodes.map((node) => [node.nodeId, node])),
+    children
+  };
+}
+
+export async function loadFrames(
+  root: CdpDebugger,
+  sessions: FrameSessions,
+  rootParams: Record<string, unknown> = {}
+): Promise<{ readonly top: FrameDocument; readonly coverage: string | undefined }> {
+  const coverage: FrameCoverage = {
+    attempts: 0,
+    beyondDepth: 0,
+    beyondBudget: 0,
+    repeated: 0,
+    inaccessible: 0,
+    visited: new Set()
+  };
+  const remote = await outOfProcessFrames(root);
+  const top = await loadFrameDocument(
+    root,
+    sessions,
+    remote,
+    { sessionId: undefined, world: { kind: "main" }, owners: [] },
+    rootParams,
+    0,
+    coverage
+  );
+  const missing =
+    coverage.beyondDepth + coverage.beyondBudget + coverage.repeated + coverage.inaccessible;
+  return {
+    top,
+    coverage:
+      missing === 0
+        ? undefined
+        : `[Frame coverage incomplete: ${coverage.beyondDepth} beyond depth ${MAX_FRAME_DEPTH}, ${coverage.beyondBudget} beyond frame budget ${MAX_FRAME_ATTEMPTS}, ${coverage.repeated} repeated, ${coverage.inaccessible} inaccessible]`
+  };
+}
+
+export function framesOf(top: FrameDocument): FrameDocument[] {
+  return [top, ...[...top.children.values()].flatMap(framesOf)];
+}
+
+export async function evaluateInFrame(
+  root: CdpDebugger,
+  frame: FrameDocument,
+  expression: string
+): Promise<unknown> {
+  const session = scopedDebugger(root, frame.sessionId);
+  if (frame.world.kind === "main") {
+    return session.sendCommand("Runtime.evaluate", { expression, returnByValue: false });
+  }
+  const world = await session.sendCommand(EXTRA_CDP.createIsolatedWorld, {
+    frameId: frame.world.frameId,
+    worldName: FIND_WORLD
+  });
+  const contextId = fieldOf(world, "executionContextId");
+  if (typeof contextId !== "number") return undefined;
+  return session.sendCommand("Runtime.evaluate", { expression, contextId, returnByValue: false });
+}
 
 const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
   "button",
@@ -104,7 +348,7 @@ function axString(value: unknown): string {
   return typeof inner === "string" ? inner : "";
 }
 
-export function parseAxNodes(raw: unknown): AxNode[] {
+function parseAxNodes(raw: unknown): AxNode[] {
   const list = fieldOf(raw, "nodes");
   if (!Array.isArray(list)) return [];
   const parsed: AxNode[] = [];
@@ -177,22 +421,22 @@ async function resolveScopeBackendNodeId(
 
 export async function buildSnapshot(
   debuggerApi: CdpDebugger,
+  sessions: FrameSessions,
   args: readonly string[]
 ): Promise<SnapshotResult> {
   const { interactive, compact, depth, scope } = parseSnapshotArgs(args);
-  const raw = await debuggerApi.sendCommand(
-    EXTRA_CDP.getFullAXTree,
+  const { top, coverage } = await loadFrames(
+    debuggerApi,
+    sessions,
     depth !== undefined ? { depth: depth + 2 } : {}
   );
-  const nodes = parseAxNodes(raw);
-  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
-  let root = nodes[0];
+  let root = top.nodes[0];
   if (scope !== undefined) {
     const scopeBackend = await resolveScopeBackendNodeId(debuggerApi, scope);
     if (scopeBackend === undefined) {
       return { snapshot: "", refs: {}, refEntries: new Map() };
     }
-    const matched = nodes.find((node) => node.backendDOMNodeId === scopeBackend);
+    const matched = top.nodes.find((node) => node.backendDOMNodeId === scopeBackend);
     if (matched) root = matched;
   }
   const lines: string[] = [];
@@ -200,7 +444,7 @@ export async function buildSnapshot(
   const refEntries = new Map<string, RefEntry>();
   let nextRef = 1;
 
-  const visit = (node: AxNode | undefined, level: number): void => {
+  const visit = (frame: FrameDocument, node: AxNode | undefined, level: number): void => {
     if (!node) return;
     if (depth !== undefined && level > depth) return;
     const roleLower = node.role.toLowerCase();
@@ -222,6 +466,8 @@ export async function buildSnapshot(
         refEntries.set(`@${key}`, {
           ref: `@${key}`,
           backendNodeId: node.backendDOMNodeId,
+          sessionId: frame.sessionId,
+          owners: frame.owners,
           role: roleLower,
           name: node.name
         });
@@ -236,10 +482,13 @@ export async function buildSnapshot(
         nextLevel = level + 1;
       }
     }
-    for (const childId of node.childIds) visit(byId.get(childId), nextLevel);
+    for (const childId of node.childIds) visit(frame, frame.byId.get(childId), nextLevel);
+    const child = frame.children.get(node.nodeId);
+    if (child) visit(child, child.nodes[0], nextLevel);
   };
 
-  visit(root, 0);
+  visit(top, root, 0);
+  if (coverage !== undefined) lines.unshift(coverage);
   return { snapshot: lines.join("\n"), refs, refEntries };
 }
 
@@ -253,17 +502,30 @@ export async function resolveObjectId(
   return objectId;
 }
 
-export async function resolveElementBox(
-  debuggerApi: CdpDebugger,
-  backendNodeId: number
+const RECT_FUNCTION = `function (scroll, content) {
+  if (scroll) this.scrollIntoView({ block: "center", inline: "center" });
+  const r = this.getBoundingClientRect();
+  if (!content) return { x: r.left, y: r.top, width: r.width, height: r.height };
+  const style = getComputedStyle(this);
+  return {
+    x: r.left + this.clientLeft + (parseFloat(style.paddingLeft) || 0),
+    y: r.top + this.clientTop + (parseFloat(style.paddingTop) || 0),
+    width: r.width,
+    height: r.height
+  };
+}`;
+
+async function localRect(
+  dom: CdpDebugger,
+  backendNodeId: number,
+  scroll: boolean,
+  content: boolean
 ): Promise<ElementBox | null> {
-  const objectId = await resolveObjectId(debuggerApi, backendNodeId);
-  const called = await debuggerApi.sendCommand("Runtime.callFunctionOn", {
+  const objectId = await resolveObjectId(dom, backendNodeId);
+  const called = await dom.sendCommand("Runtime.callFunctionOn", {
     objectId,
-    functionDeclaration: `function () {
-      const r = this.getBoundingClientRect();
-      return { x: r.left, y: r.top, width: r.width, height: r.height };
-    }`,
+    functionDeclaration: RECT_FUNCTION,
+    arguments: [{ value: scroll }, { value: content }],
     returnByValue: true
   });
   const value = fieldOf(fieldOf(called, "result"), "value");
@@ -275,12 +537,30 @@ export async function resolveElementBox(
     typeof width !== "number" ||
     typeof height !== "number" ||
     !Number.isFinite(x) ||
-    !Number.isFinite(y) ||
-    width <= 0 ||
-    height <= 0
+    !Number.isFinite(y)
   )
     return null;
   return { x, y, width, height };
+}
+
+export async function resolveElementBox(
+  target: ElementTarget,
+  { scroll = false }: { readonly scroll?: boolean } = {}
+): Promise<ElementBox | null> {
+  if (scroll) {
+    for (const owner of target.owners) await localRect(owner.dom, owner.backendNodeId, true, true);
+  }
+  const rect = await localRect(target.dom, target.backendNodeId, scroll, false);
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+  let x = rect.x;
+  let y = rect.y;
+  for (const owner of target.owners) {
+    const origin = await localRect(owner.dom, owner.backendNodeId, false, true);
+    if (!origin) return null;
+    x += origin.x;
+    y += origin.y;
+  }
+  return { x, y, width: rect.width, height: rect.height };
 }
 
 export async function captureScreenshotToFile(
@@ -296,7 +576,7 @@ export async function captureScreenshotToFile(
     const badges: Array<{ label: string; box: ElementBox }> = [];
     for (const [ref, entry] of refEntries) {
       if (badges.length >= 120) break;
-      const box = await resolveElementBox(debuggerApi, entry.backendNodeId).catch(() => null);
+      const box = await resolveElementBox(elementTarget(debuggerApi, entry)).catch(() => null);
       if (box) badges.push({ label: ref, box });
     }
     if (badges.length > 0) {

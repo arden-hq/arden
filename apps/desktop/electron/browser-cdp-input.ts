@@ -1,6 +1,19 @@
-import { fieldOf, isRecord } from "./unknown.cjs";
+import { fieldOf } from "./unknown.cjs";
 import { sleep } from "./vendor/std.cjs";
-import { EXTRA_CDP, parseAxNodes, resolveObjectId, type CdpDebugger } from "./browser-cdp-dom.ts";
+import {
+  elementTarget,
+  evaluateInFrame,
+  EXTRA_CDP,
+  framesOf,
+  loadFrames,
+  resolveElementBox,
+  resolveObjectId,
+  scopedDebugger,
+  type CdpDebugger,
+  type ElementTarget,
+  type FrameNode,
+  type FrameSessions
+} from "./browser-cdp-dom.ts";
 
 export interface AgentInputEvent {
   readonly x: number;
@@ -75,25 +88,10 @@ function isToken(value: unknown, expected: CdpInputToken): boolean {
   return value === expected;
 }
 
-async function centerPoint(
-  debuggerApi: CdpDebugger,
-  backendNodeId: number
-): Promise<{ x: number; y: number }> {
-  const objectId = await resolveObjectId(debuggerApi, backendNodeId);
-  const called = await debuggerApi.sendCommand("Runtime.callFunctionOn", {
-    objectId,
-    functionDeclaration: `function () {
-      this.scrollIntoView({ block: "center", inline: "center" });
-      const r = this.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    }`,
-    returnByValue: true
-  });
-  const value = fieldOf(fieldOf(called, "result"), "value");
-  if (!isRecord(value) || typeof value.x !== "number" || typeof value.y !== "number") {
-    throw new Error("Element has no visible bounding box");
-  }
-  return { x: value.x, y: value.y };
+async function centerPoint(target: ElementTarget): Promise<{ x: number; y: number }> {
+  const box = await resolveElementBox(target, { scroll: true });
+  if (!box) throw new Error("Element has no visible bounding box");
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 async function sendMouse(
@@ -160,34 +158,34 @@ async function clickPoint(
 }
 
 export async function dispatchElementAction(
-  debuggerApi: CdpDebugger,
-  backendNodeId: number,
+  target: ElementTarget,
   action: ElementActionKind,
   values: readonly string[],
   options: { viewScale: number; onInput?: ((event: AgentInputEvent) => void) | undefined }
 ): Promise<Record<string, unknown>> {
+  const { dom, input, backendNodeId } = target;
   if (action === ACTION.upload) {
-    await debuggerApi.sendCommand(EXTRA_CDP.setFileInputFiles, {
+    await dom.sendCommand(EXTRA_CDP.setFileInputFiles, {
       backendNodeId,
       files: [...values]
     });
     return { uploaded: values.length };
   }
   if (action === ACTION.focus) {
-    await debuggerApi.sendCommand(EXTRA_CDP.focus, { backendNodeId });
+    await dom.sendCommand(EXTRA_CDP.focus, { backendNodeId });
     return { focused: true };
   }
   if (action === ACTION.hover) {
-    const point = await centerPoint(debuggerApi, backendNodeId);
-    await sendMouse(debuggerApi, "mouseMoved", point, options.viewScale, {
+    const point = await centerPoint(target);
+    await sendMouse(input, "mouseMoved", point, options.viewScale, {
       onInput: options.onInput
     });
     return { hovered: true };
   }
   if (action === ACTION.click || action === ACTION.dblclick) {
-    const point = await centerPoint(debuggerApi, backendNodeId);
+    const point = await centerPoint(target);
     await clickPoint(
-      debuggerApi,
+      input,
       point,
       options.viewScale,
       action === ACTION.dblclick ? 2 : 1,
@@ -197,10 +195,10 @@ export async function dispatchElementAction(
   }
   if (action === ACTION.fill || action === ACTION.type) {
     const text = values[0] ?? "";
-    const objectId = await resolveObjectId(debuggerApi, backendNodeId);
-    await debuggerApi.sendCommand(EXTRA_CDP.focus, { backendNodeId }).catch(() => undefined);
+    const objectId = await resolveObjectId(dom, backendNodeId);
+    await dom.sendCommand(EXTRA_CDP.focus, { backendNodeId }).catch(() => undefined);
     if (action === ACTION.fill) {
-      await debuggerApi.sendCommand("Runtime.callFunctionOn", {
+      await dom.sendCommand("Runtime.callFunctionOn", {
         objectId,
         functionDeclaration: `function () {
           if (typeof this.focus === "function") this.focus();
@@ -214,27 +212,27 @@ export async function dispatchElementAction(
         returnByValue: true
       });
     }
-    if (text.length > 0) await debuggerApi.sendCommand("Input.insertText", { text });
+    if (text.length > 0) await input.sendCommand("Input.insertText", { text });
     return { filled: true };
   }
   if (action === ACTION.check || action === ACTION.uncheck) {
     const desired = action === ACTION.check;
-    const objectId = await resolveObjectId(debuggerApi, backendNodeId);
-    const state = await debuggerApi.sendCommand("Runtime.callFunctionOn", {
+    const objectId = await resolveObjectId(dom, backendNodeId);
+    const state = await dom.sendCommand("Runtime.callFunctionOn", {
       objectId,
       functionDeclaration:
         'function () { return Boolean(this.checked || this.getAttribute("aria-checked") === "true"); }',
       returnByValue: true
     });
     if ((fieldOf(fieldOf(state, "result"), "value") === true) !== desired) {
-      const point = await centerPoint(debuggerApi, backendNodeId);
-      await clickPoint(debuggerApi, point, options.viewScale, 1, options.onInput);
+      const point = await centerPoint(target);
+      await clickPoint(input, point, options.viewScale, 1, options.onInput);
     }
     return { checked: desired };
   }
   if (action === ACTION.select) {
-    const objectId = await resolveObjectId(debuggerApi, backendNodeId);
-    await debuggerApi.sendCommand("Runtime.callFunctionOn", {
+    const objectId = await resolveObjectId(dom, backendNodeId);
+    await dom.sendCommand("Runtime.callFunctionOn", {
       objectId,
       functionDeclaration: `function (wanted) {
         const set = new Set(wanted);
@@ -324,8 +322,28 @@ export async function dispatchScroll(
   return { scrolled: direction, amount };
 }
 
+function findExpression(kind: string, value: string, exact: boolean): string {
+  return `(() => {
+        const kind = ${JSON.stringify(kind)};
+        const value = ${JSON.stringify(value)};
+        const exact = ${JSON.stringify(exact)};
+        const match = (s) => { const t = String(s || "").trim(); return exact ? t === value : t.toLowerCase().includes(value.toLowerCase()); };
+        const hits = Array.from(document.querySelectorAll("*")).filter((el) => {
+          if (kind === "testid") return match(el.getAttribute("data-testid"));
+          if (kind === "placeholder") return match(el.getAttribute("placeholder"));
+          if (kind === "alt") return match(el.getAttribute("alt"));
+          if (kind === "title") return match(el.getAttribute("title"));
+          if (kind === "label") return match(el.getAttribute("aria-label")) || Boolean(el.labels && Array.from(el.labels).some((l) => match(l.textContent)));
+          if (kind === "text") return match((el.childElementCount === 0 ? el.textContent : "") || el.getAttribute("aria-label"));
+          return false;
+        });
+        return hits.length > 1 ? "many" : hits[0] ?? null;
+      })()`;
+}
+
 export async function findAndAct(
   debuggerApi: CdpDebugger,
+  sessions: FrameSessions,
   args: readonly string[],
   options: { viewScale: number; onInput?: ((event: AgentInputEvent) => void) | undefined }
 ): Promise<{ success: true; data: Record<string, unknown> } | { success: false; error: string }> {
@@ -348,73 +366,75 @@ export async function findAndAct(
     }
   }
 
-  let backendNodeId: number | undefined;
-  if (isToken(kind, TOKENS.role)) {
-    const nodes = parseAxNodes(await debuggerApi.sendCommand(EXTRA_CDP.getFullAXTree));
-    const wantedRole = targetValue.toLowerCase();
-    const matches = nodes.filter((node) => {
-      if (node.ignored || node.backendDOMNodeId === undefined) return false;
-      if (node.role.toLowerCase() !== wantedRole) return false;
-      if (roleName === undefined) return true;
-      return exact
-        ? node.name === roleName
-        : node.name.toLowerCase().includes(roleName.toLowerCase());
-    });
-    if (matches.length === 0)
-      return { success: false, error: `No element found with role ${targetValue}` };
-    if (matches.length > 1) {
-      return {
-        success: false,
-        error: `${matches.length} elements have role ${targetValue}; use a snapshot node ref`
-      };
-    }
-    backendNodeId = matches[0]?.backendDOMNodeId;
-  } else {
-    const found = await debuggerApi.sendCommand("Runtime.evaluate", {
-      expression: `(() => {
-        const kind = ${JSON.stringify(kind)};
-        const value = ${JSON.stringify(targetValue)};
-        const exact = ${JSON.stringify(exact)};
-        const match = (s) => { const t = String(s || "").trim(); return exact ? t === value : t.toLowerCase().includes(value.toLowerCase()); };
-        const hits = Array.from(document.querySelectorAll("*")).filter((el) => {
-          if (kind === "testid") return match(el.getAttribute("data-testid"));
-          if (kind === "placeholder") return match(el.getAttribute("placeholder"));
-          if (kind === "alt") return match(el.getAttribute("alt"));
-          if (kind === "title") return match(el.getAttribute("title"));
-          if (kind === "label") return match(el.getAttribute("aria-label")) || Boolean(el.labels && Array.from(el.labels).some((l) => match(l.textContent)));
-          if (kind === "text") return match((el.childElementCount === 0 ? el.textContent : "") || el.getAttribute("aria-label"));
-          return false;
-        });
-        return hits.length === 1 ? hits[0] : null;
-      })()`,
-      returnByValue: false
-    });
-    const objectId = fieldOf(fieldOf(found, "result"), "objectId");
-    if (typeof objectId !== "string") {
-      return {
-        success: false,
-        error: `No element found matching ${kind} ${JSON.stringify(targetValue)}`
-      };
-    }
-    const described = await debuggerApi.sendCommand("DOM.describeNode", { objectId });
-    const node = fieldOf(fieldOf(described, "node"), "backendNodeId");
-    if (typeof node !== "number") {
-      return {
-        success: false,
-        error: `No element found matching ${kind} ${JSON.stringify(targetValue)}`
-      };
-    }
-    backendNodeId = node;
-  }
-
   const actionMap: Readonly<Record<string, ElementActionKind>> = ACTION;
   const resolvedAction = actionMap[action];
-  if (backendNodeId === undefined) return { success: false, error: "No element found" };
   if (resolvedAction === undefined)
     return { success: false, error: `Unsupported find action: ${action}` };
+
+  const frames = framesOf((await loadFrames(debuggerApi, sessions)).top);
+  const found: FrameNode[] = [];
+  if (isToken(kind, TOKENS.role)) {
+    const wantedRole = targetValue.toLowerCase();
+    for (const frame of frames) {
+      for (const node of frame.nodes) {
+        if (node.ignored || node.backendDOMNodeId === undefined) continue;
+        if (node.role.toLowerCase() !== wantedRole) continue;
+        if (
+          roleName !== undefined &&
+          (exact
+            ? node.name !== roleName
+            : !node.name.toLowerCase().includes(roleName.toLowerCase()))
+        )
+          continue;
+        found.push({
+          backendNodeId: node.backendDOMNodeId,
+          sessionId: frame.sessionId,
+          owners: frame.owners
+        });
+      }
+    }
+    if (found.length === 0)
+      return { success: false, error: `No element found with role ${targetValue}` };
+    if (found.length > 1) {
+      return {
+        success: false,
+        error: `${found.length} elements have role ${targetValue}; use a snapshot node ref`
+      };
+    }
+  } else {
+    const expression = findExpression(kind, targetValue, exact);
+    let ambiguous = false;
+    for (const frame of frames) {
+      const reply = await evaluateInFrame(debuggerApi, frame, expression).catch(() => undefined);
+      const result = fieldOf(reply, "result");
+      if (fieldOf(result, "value") === "many") ambiguous = true;
+      const objectId = fieldOf(result, "objectId");
+      if (typeof objectId !== "string") continue;
+      const described = await scopedDebugger(debuggerApi, frame.sessionId).sendCommand(
+        EXTRA_CDP.describeNode,
+        { objectId }
+      );
+      const backendNodeId = fieldOf(fieldOf(described, "node"), "backendNodeId");
+      if (typeof backendNodeId === "number")
+        found.push({ backendNodeId, sessionId: frame.sessionId, owners: frame.owners });
+    }
+    if (ambiguous || found.length !== 1) {
+      return {
+        success: false,
+        error: `No element found matching ${kind} ${JSON.stringify(targetValue)}`
+      };
+    }
+  }
+  const [node] = found;
+  if (node === undefined) return { success: false, error: "No element found" };
   return {
     success: true,
-    data: await dispatchElementAction(debuggerApi, backendNodeId, resolvedAction, values, options)
+    data: await dispatchElementAction(
+      elementTarget(debuggerApi, node),
+      resolvedAction,
+      values,
+      options
+    )
   };
 }
 

@@ -58,9 +58,6 @@ function createFakePage(
       }
       if (method === "Runtime.callFunctionOn") {
         const fn = String(params?.functionDeclaration ?? "");
-        if (fn.includes("scrollIntoView")) {
-          return { result: { value: { x: 100, y: 200, width: 80, height: 32 } } };
-        }
         if (fn.includes("getBoundingClientRect")) {
           return { result: { value: { x: 60, y: 184, width: 80, height: 32 } } };
         }
