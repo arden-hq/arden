@@ -1,4 +1,5 @@
 import type { SqlClient } from "effect/unstable/sql"
+import { namedPublicRef } from "../public-ref.js"
 import { Clock, Effect, Schema } from "effect"
 import { readHeadSequence } from "@arden-hq/journal/effect"
 import { type EventAutomationTrigger, TRIGGER_TYPE } from "@arden-hq/protocol/automations"
@@ -281,15 +282,17 @@ const readTaskHistory = (sql: SqlClient.SqlClient, eventId: number) =>
     readonly summary: string
     readonly created_at: string
     readonly item_id: string
+    readonly task_ref: string | null
     readonly stable_key: string
     readonly text: string
     readonly status: string
     readonly blocked: number
     readonly space_id: string | null
+    readonly space_ref: string | null
     readonly space_name: string | null
   }>`SELECT event.event_id, event.event_type, event.summary, event.created_at,
-      task.item_id, task.stable_key, task.text, task.status, task.blocked,
-      task.space_id, space.name AS space_name
+      task.item_id, task.task_ref, task.stable_key, task.text, task.status, task.blocked,
+      task.space_id, space.space_ref, space.name AS space_name
     FROM space_task_events AS event
     JOIN space_tasks AS task ON task.item_id = event.item_id
     LEFT JOIN spaces AS space ON space.space_id = task.space_id
@@ -303,11 +306,16 @@ const readTaskHistory = (sql: SqlClient.SqlClient, eventId: number) =>
             summary: row.summary,
             at: row.created_at,
             itemId: row.item_id,
+            taskRef: row.task_ref ?? namedPublicRef(row.text, row.item_id),
             key: row.stable_key,
             text: row.text,
             status: row.status,
             blocked: row.blocked === 1,
             spaceId: row.space_id ?? undefined,
+            spaceRef:
+              row.space_id === null || row.space_name === null
+                ? undefined
+                : (row.space_ref ?? namedPublicRef(row.space_name, row.space_id)),
             spaceName: row.space_name ?? undefined
           }
     )

@@ -3,7 +3,7 @@ You receive the recent exchange and the user's existing Spaces, which are ongoin
 
 ## Decisions
 
-- `move`: The Chat clearly belongs in an existing Space. Return that Space's `space_id` and title.
+- `move`: The Chat clearly belongs in an existing Space. Return that Space's `space_ref` and title.
 - `create`: The Chat concerns a real, nameable, ongoing thing with no existing Space. Propose a 2-4 word title in Title Case.
 - `none`: The Chat is a throwaway, one-off, generic, has no lasting home, or does not clearly fit.
 

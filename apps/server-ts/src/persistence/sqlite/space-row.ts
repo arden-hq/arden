@@ -12,6 +12,7 @@ import type { SpaceJobRecoveryCursor } from "./space-jobs.js"
 import type { UnitOfWork } from "../unit-of-work.js"
 import { INSTRUCTIONS_SOURCE, SpaceStoreError } from "../spaces/store.js"
 import { SpaceId } from "../space-job-id.js"
+import { namedPublicRef } from "../public-ref.js"
 import { StoredMarkLookSchema } from "../spaces/mark.js"
 import { activeRunStatusList } from "./status-sets.js"
 import { decodeJson, type JsonColumnError } from "./json.js"
@@ -41,6 +42,7 @@ export const renameOwnedJob = Effect.fn("JobLabels.rename")(function* (
 
 export interface TaskRow {
   readonly item_id: string
+  readonly task_ref: string | null
   readonly space_id: string | null
   readonly home_session_id: string | null
   readonly speaks_in_space_chat: number
@@ -59,6 +61,7 @@ export interface TaskRow {
   readonly next_attempt_at: string | null
   readonly updated_at: string
   readonly space_name: string | null
+  readonly space_ref: string | null
   readonly space_instructions: string | null
   readonly page_id: string | null
   readonly page_path: string | null
@@ -70,7 +73,7 @@ export const readJobTask = Effect.fn("SpaceJobSql.taskByItemId")(function* (
   itemId: string
 ) {
   const rows = yield* sql<TaskRow>`
-    SELECT item.item_id, item.space_id, item.home_session_id, item.runs_in, item.stable_key,
+    SELECT item.item_id, item.task_ref, item.space_id, item.home_session_id, item.runs_in, item.stable_key,
            ${taskConversationSql(sql, sql`item.item_id`)} IS (SELECT conversation.session_id
              FROM space_conversations AS conversation WHERE conversation.space_id = item.space_id)
              AS speaks_in_space_chat,
@@ -80,7 +83,7 @@ export const readJobTask = Effect.fn("SpaceJobSql.taskByItemId")(function* (
             ORDER BY event.event_id DESC LIMIT 1) AS block_reason,
            item.status, item.owner, item.blocked, item.waiting_on, item.due_at,
            item.next_attempt_at, item.updated_at, ${taskHasHold(sql, sql`item`)} AS held,
-           space.name AS space_name, space.instructions AS space_instructions,
+           space.name AS space_name, space.space_ref, space.instructions AS space_instructions,
            space.page_id, space.page_path,
            space.archived_at AS space_archived_at
     FROM space_tasks AS item
@@ -196,6 +199,7 @@ export const descendantsFollowRoot = (
 const SpaceRecordSchema = Schema.Struct({
   inference: TaskInferencePolicySchema,
   space_id: Schema.NonEmptyString,
+  space_ref: Schema.NonEmptyString,
   kind: SpaceKindSchema,
   name: Schema.String,
   instructions: Schema.NullOr(Schema.String),
@@ -210,6 +214,7 @@ const SpaceRecordSchema = Schema.Struct({
 
 export interface SpaceRow {
   readonly space_id: string
+  readonly space_ref: string | null
   readonly name: string
   readonly instructions: string | null
   readonly instructions_source: string | null
@@ -259,6 +264,7 @@ export const decodeRow = Effect.fn("SqliteSpaceStore.decodeRow")(function* (
       )
     ),
     space_id: row.space_id,
+    space_ref: row.space_ref ?? namedPublicRef(row.name, row.space_id),
     kind: row.kind,
     name: row.name,
     instructions: row.instructions,

@@ -21,6 +21,7 @@ export type SpaceInstructionsSource = (typeof INSTRUCTIONS_SOURCE)[keyof typeof 
 export interface SpaceRecord {
   readonly inference: TaskInferencePolicy
   readonly space_id: string
+  readonly space_ref: string
   readonly kind: SpaceKind
   readonly name: string
   readonly instructions: string | null
@@ -65,11 +66,11 @@ declare const checkedFree: unique symbol
 export type FreeSpacePage = SpacePageBinding & { readonly [checkedFree]: true }
 
 export const spaceChoices = (
-  spaces: ReadonlyArray<{ readonly space_id: string; readonly name: string }>
+  spaces: ReadonlyArray<{ readonly space_ref: string; readonly name: string }>
 ): string =>
   spaces.length === 0
     ? "There is no active Space."
-    : `Pass space_id, one of: ${spaces.map((space) => `${space.name} (${space.space_id})`).join(", ")}.`
+    : `Pass space_ref, one of: ${spaces.map((space) => `${space.name} (${space.space_ref})`).join(", ")}.`
 
 export const archiveRefusal = (space: { readonly kind: SpaceKind }): string | undefined =>
   space.kind === SPACE_KIND.main ? "The Main Space cannot be archived." : undefined
@@ -101,6 +102,10 @@ export class SpaceStore extends Context.Service<
     ) => Effect.Effect<RecordedHistoryPage, RecordedHistoryError>
     readonly list: () => Effect.Effect<ReadonlyArray<PersistedSpace>, SpaceStoreError>
     readonly listArchived: () => Effect.Effect<ReadonlyArray<PersistedSpace>, SpaceStoreError>
+    readonly getByRef: (
+      spaceRef: string,
+      includeArchived?: boolean
+    ) => Effect.Effect<PersistedSpace | null, SpaceStoreError>
     readonly create: (
       input: CreateSpaceInput,
       mutation?: MutationOperationIdentity

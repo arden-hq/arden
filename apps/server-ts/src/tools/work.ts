@@ -18,7 +18,8 @@ import { defineServerTool, type ServerTool } from "./define.js"
 import { OFFER_OUTCOME } from "./permission-offer.js"
 import type { ServerRunContext } from "./run-context.js"
 import { namedLink, taskUrl } from "./task-handle.js"
-import { toolRefusal } from "./tool-failure.js"
+import { STORE_REASON } from "../persistence/errors.js"
+import { toolFailure, toolRefusal } from "./tool-failure.js"
 import {
   applyTool,
   EMPTY_PARAMS,
@@ -269,13 +270,18 @@ export const workTools = Effect.gen(function* () {
 
 const loadTaskItem = async (
   work: WorkStore["Service"],
-  itemId: string,
+  taskRef: string,
   signal: AbortSignal,
   missingMessage: string,
   failurePreview: string
 ) => {
-  const page = await runTool(work.page(itemPage(itemId)), signal, failurePreview)
-  const task = page.items.find((item) => item.item_id === itemId)
+  const record = await runTool(work.get({ kind: "ref", taskRef }), signal, (error) =>
+    error.reason === STORE_REASON.not_found
+      ? toolRefusal(missingMessage, "Task unavailable")
+      : toolFailure(error, failurePreview)
+  )
+  const page = await runTool(work.page(itemPage(record.item_id)), signal, failurePreview)
+  const task = page.items.find((item) => item.item_id === record.item_id)
   if (task === undefined) throw toolRefusal(missingMessage, "Task unavailable")
   return { page, task }
 }
@@ -288,7 +294,9 @@ const taskSaveResultTool = (work: WorkStore["Service"]): ServerTool =>
     description:
       "Save a named Markdown report in the Task's Files so the user can open the complete result. This works without a Local folder or permission to edit Memory. Save the actual deliverable here when no other authorized destination is available. This does not mark the Task done or claim that a requested external write succeeded. Use the returned attachment_id as completion evidence. Repeating the same Task, name and content reuses the saved report.",
     parameters: params({
-      item_id: nonEmptyField("Exact item_id of the Task returned by space_board_read."),
+      task_ref: nonEmptyField(
+        "Exact task_ref of the Task, the name in its link (arden:task/<task_ref>)."
+      ),
       name: trimField(
         "Short descriptive Markdown filename, for example role-fit-brief.md.",
         1,
@@ -314,7 +322,7 @@ const taskSaveResultTool = (work: WorkStore["Service"]): ServerTool =>
         throw toolRefusal("The report must contain the actual result", "Empty report")
       const { page, task } = await loadTaskItem(
         work,
-        input.item_id,
+        input.task_ref,
         ctx.signal,
         "Task not found. Read the current Task before saving its report.",
         "Task report not saved"
@@ -335,7 +343,7 @@ const taskSaveResultTool = (work: WorkStore["Service"]): ServerTool =>
       if (saved) effects.applied()
       else effects.unchanged()
       const url = taskUrl(task)
-      const fileUrl = taskFileHref(task.item_id, attachment.attachment_id)
+      const fileUrl = taskFileHref(task.task_ref, attachment.attachment_id)
       return {
         result: `Saved ${namedLink(attachment.name, fileUrl)} in ${namedLink(task.text, url)} with attachment ID ${attachment.attachment_id}. Link the report as [report](${fileUrl}), never through the Task link. The Task remains ${task.status}; when the requested outcome is achieved, use completion evidence {"kind":"attachment","attachment_id":${attachment.attachment_id},"description":"what this file proves"}.`,
         preview: attachment.name,
@@ -370,7 +378,9 @@ const taskMoveHereTool = (work: WorkStore["Service"]): ServerTool =>
     description:
       "Move an existing Task to the current chat when the user asks for its updates, questions or results here instead of where it is. The Task then belongs to this chat: everything it asks or reports comes here, and it works here when it runs in a chat. It keeps its Space and keeps working as before. Mentioning or linking a Task is not a request to move it.",
     parameters: params({
-      item_id: nonEmptyField("Exact item_id returned by space_board_read for the existing Task.")
+      task_ref: nonEmptyField(
+        "Exact task_ref of the existing Task, the name in its link (arden:task/<task_ref>)."
+      )
     }),
     metadata: writeToolMeta({
       effect: "arden_db",
@@ -383,7 +393,7 @@ const taskMoveHereTool = (work: WorkStore["Service"]): ServerTool =>
     execute: async (input, ctx, effects) => {
       const { task } = await loadTaskItem(
         work,
-        input.item_id,
+        input.task_ref,
         ctx.signal,
         "Read the current Task before moving it.",
         "Task not moved"

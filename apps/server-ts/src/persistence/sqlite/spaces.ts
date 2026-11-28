@@ -37,6 +37,7 @@ import { decodeRow, type SpaceRow, storeError } from "./space-row.js"
 import { makeSpaceJobSql } from "./space-jobs.js"
 import { makeSpaceLists, makeSpaceReads } from "./space-read.js"
 import { nextId, type PersistenceDeps } from "./deps.js"
+import { mintFreeRef, REF_OWNER } from "./ref-mint.js"
 import { pauseForArchivedSpace } from "./automation-auto-pause.js"
 import { recordedHistoryReader } from "./recorded-history.js"
 import { runMayActSql } from "./run-liveness.js"
@@ -44,7 +45,7 @@ import { storedMark, type StoredMarkLook } from "../spaces/mark.js"
 import { preserveOrMap, requireNonEmpty } from "./store-helpers.js"
 
 const SPACE_COLS =
-  "space_id, name, instructions, instructions_source, page_path, page_id, inference_policy, mark, kind, created_at, updated_at, archived_at"
+  "space_id, space_ref, name, instructions, instructions_source, page_path, page_id, inference_policy, mark, kind, created_at, updated_at, archived_at"
 
 const strict: SchemaAST.ParseOptions = { onExcessProperty: "error" }
 
@@ -174,6 +175,20 @@ export const makeSpaceStore = ({
     return rows[0] === undefined ? null : yield* decodeRow(rows[0], "get")
   })
 
+  const getByRef = Effect.fn("SqliteSpaceStore.getByRef")(function* (
+    spaceRef: string,
+    includeArchived = false
+  ) {
+    const validRef = yield* requireNonEmpty(spaceRef, (cause) =>
+      storeError("get", "invalid", "Space ref must not be empty", undefined, cause)
+    )
+    const rows = yield* sql<SpaceRow>`
+      SELECT ${cols} FROM spaces
+      WHERE space_ref = ${validRef} AND (${includeArchived ? 1 : 0} = 1 OR archived_at IS NULL)
+      LIMIT 1`.pipe(Effect.mapError(preserveSpace("get", "Could not load Space")))
+    return rows[0] === undefined ? null : yield* decodeRow(rows[0], "get")
+  })
+
   return SpaceStore.of({
     history: recordedHistoryReader({ writer, reader }, "space"),
     list,
@@ -181,6 +196,7 @@ export const makeSpaceStore = ({
     detail,
     overview,
     get,
+    getByRef,
     activeBindings: Effect.fn("SqliteSpaceStore.activeBindings")(function* () {
       return yield* sql<SpaceBindingRow>`
         SELECT space_id, page_id, page_path FROM spaces
@@ -216,6 +232,7 @@ export const makeSpaceStore = ({
               )
             }
             const spaceId = yield* nextId
+            const spaceRef = yield* mintFreeRef(sql, REF_OWNER.spaces, name, spaceId)
             const recordVersions = yield* captureMutationVersions(sql, {
               domain: "space",
               id: spaceId,
@@ -224,10 +241,10 @@ export const makeSpaceStore = ({
             const timestamp = DateTime.formatIso(yield* DateTime.now)
             const created = yield* sql<SpaceRow>`
               INSERT INTO spaces (
-                space_id, name, name_key, instructions, instructions_source,
+                space_id, space_ref, name, name_key, instructions, instructions_source,
                 page_path, page_id, inference_policy, created_at, updated_at, archived_at
               ) VALUES (
-                ${spaceId}, ${name}, ${nameKey}, ${instructions}, ${instructionsSource},
+                ${spaceId}, ${spaceRef}, ${name}, ${nameKey}, ${instructions}, ${instructionsSource},
                 NULL, NULL, ${JSON.stringify(DEFAULT_TASK_INFERENCE_POLICY)}, ${timestamp}, ${timestamp}, NULL
               ) RETURNING ${cols}`
             yield* recordVersions

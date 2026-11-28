@@ -161,6 +161,7 @@ export const publicTask = (t: TaskRecord): SpaceTask => {
       (revision) => ({ revision })
     ),
     item_id: t.item_id,
+    task_ref: t.task_ref,
     space: taskSpace(t.space_id),
     home_chat: tag(t.home_session_id, HOME_CHAT.none, HOME_CHAT.chat, (session_id) => ({
       session_id

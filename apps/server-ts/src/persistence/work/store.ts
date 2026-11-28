@@ -46,8 +46,8 @@ export interface WorkAttachmentContent {
   readonly data: Uint8Array
 }
 
-export const taskFileHref = (itemId: string, attachmentId: number): string =>
-  `arden:task/${encodeURIComponent(itemId)}/file/${attachmentId}`
+export const taskFileHref = (taskRef: string, attachmentId: number): string =>
+  `arden:task/${encodeURIComponent(taskRef)}/file/${attachmentId}`
 
 export interface ChatTaskContext {
   readonly key: string
@@ -56,6 +56,7 @@ export interface ChatTaskContext {
 
 export interface InChatStep {
   readonly itemId: string
+  readonly taskRef: string
   readonly sessionId: string
   readonly text: string
   readonly approvalMode: string | null
@@ -75,11 +76,12 @@ export type TaskScope =
 
 export type CreateTaskInput = TaskDraft & { readonly key?: string }
 
-export const TASK_ADDRESS = { key: "key", item: "item" } as const
+export const TASK_ADDRESS = { key: "key", item: "item", ref: "ref" } as const
 
 export type TaskAddress =
   | { readonly kind: typeof TASK_ADDRESS.key; readonly scope: TaskScope; readonly key: string }
   | { readonly kind: typeof TASK_ADDRESS.item; readonly itemId: string }
+  | { readonly kind: typeof TASK_ADDRESS.ref; readonly taskRef: string }
 
 export type FocusQuestionTargetInput =
   | { readonly kind: "existing"; readonly session_ref: string }

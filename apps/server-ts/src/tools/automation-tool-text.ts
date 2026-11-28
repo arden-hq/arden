@@ -272,7 +272,8 @@ const skippedEventCall = AutomationEventLinkSchema.match({
   none: () => undefined,
   chat: ({ session_ref }) => `session_read(session_ref=${JSON.stringify(session_ref)})`,
   memory_page: ({ path }) => `wiki_read_page(path=${JSON.stringify(path)})`,
-  task: ({ item_id }) => `task_get(item_id=${JSON.stringify(item_id)})`,
+  task: () => undefined,
+  task_with_ref: ({ task_ref }) => `task_get(task_ref=${JSON.stringify(task_ref)})`,
   connection_item: ({ item_id }) => `connection_item_read(item_id=${JSON.stringify(item_id)})`,
   connection_item_with_page: ({ item_id }) =>
     `connection_item_read(item_id=${JSON.stringify(item_id)})`

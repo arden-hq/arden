@@ -80,6 +80,7 @@ const TaskStateRecordSchema = S.Struct({
 export const TaskRecordSchema = withExtras({
   history_revision: NullNE,
   item_id: NE,
+  task_ref: NE,
   space_id: NullNE,
   home_session_id: NullNE,
   stable_key: NE,

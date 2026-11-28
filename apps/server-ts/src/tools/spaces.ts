@@ -28,7 +28,7 @@ import { Wiki } from "../wiki/service.js"
 import { createSpaceWithPage } from "../wiki/space-page.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import { refusalError } from "./refusal.js"
-import type { ServerRunContext } from "./run-context.js"
+import { observedKey, type ServerRunContext } from "./run-context.js"
 import { namedLink, taskHandle, taskUrl } from "./task-handle.js"
 import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
 import {
@@ -58,18 +58,28 @@ const spaceFailure = (error: SpaceStoreError): ToolExecutionError =>
 
 export const noSpace = async (
   services: { readonly spaces: SpaceStore["Service"] },
-  requestedSpaceId: string | undefined,
+  requestedSpaceRef: string | undefined,
   signal: AbortSignal
 ): Promise<ToolExecutionError> => {
   const spaces = await runTool(services.spaces.list(), signal, spaceFailure)
   return toolRefusal(
     `${
-      requestedSpaceId === undefined
+      requestedSpaceRef === undefined
         ? "This Automation chat is in no Space, so name the Space."
-        : `No active Space exists with id '${requestedSpaceId}'.`
+        : `No active Space has space_ref '${requestedSpaceRef}'.`
     } ${spaceChoices(spaces)}`,
-    requestedSpaceId === undefined ? "Space required" : "Space not found"
+    requestedSpaceRef === undefined ? "Space required" : "Space not found"
   )
+}
+
+export const spaceOfRef = async (
+  services: { readonly spaces: SpaceStore["Service"] },
+  spaceRef: string,
+  signal: AbortSignal
+): Promise<PersistedSpace> => {
+  const space = await runTool(services.spaces.getByRef(spaceRef), signal, spaceFailure)
+  if (space === null) throw await noSpace(services, spaceRef, signal)
+  return space
 }
 
 export const chatSpaceIdOf = async (
@@ -89,16 +99,19 @@ export const chatSpaceIdOf = async (
 const resolveSpace = async (
   services: Pick<SpaceToolServices, "spaces" | "sessions">,
   run: ServerRunContext,
-  requestedSpaceId: string | undefined,
+  requestedSpaceRef: string | undefined,
   signal: AbortSignal
 ): Promise<PersistedSpace> => {
-  const spaceId =
-    requestedSpaceId ?? (await chatSpaceIdOf(services.sessions, run.sessionId, signal))
+  if (requestedSpaceRef !== undefined) return spaceOfRef(services, requestedSpaceRef, signal)
+  const spaceId = await chatSpaceIdOf(services.sessions, run.sessionId, signal)
   if (spaceId === undefined) throw await noSpace(services, undefined, signal)
   const space = await runTool(services.spaces.get(spaceId), signal, spaceFailure)
-  if (space === null) throw await noSpace(services, spaceId, signal)
+  if (space === null) throw await noSpace(services, undefined, signal)
   return space
 }
+
+export const spaceUrl = (space: { readonly space_ref: string }): string =>
+  `arden:space/${encodeURIComponent(space.space_ref)}`
 
 const groupByItem = <T extends { readonly item_id: string }>(
   rows: ReadonlyArray<T>,
@@ -145,12 +158,11 @@ const taskStateWords = (task: SpaceDetailRecord["work"]["work_items"][number]): 
 
 const MAX_LISTED_INSTRUCTIONS_CHARS = 2_000
 const publicSpace = (space: PersistedSpace) => ({
-  space_id: space.space_id,
+  space_ref: space.space_ref,
   name: space.name,
   instructions: space.instructions,
   page_path: space.page_path,
-  inference: space.inference,
-  updated_at: space.updated_at
+  inference: space.inference
 })
 const indented = (text: string) =>
   text
@@ -166,21 +178,21 @@ const spaceInstructionsText = (
   if (instructions.trim() === "") return "  instructions: none"
   if (limit === undefined || instructions.length <= limit)
     return `  instructions:\n${indented(instructions)}`
-  return `  instructions (first ${limit} of ${instructions.length} characters; call space_list with space_id "${space.space_id}" to read them in full before replacing them):\n${indented(instructions.slice(0, limit))}`
+  return `  instructions (first ${limit} of ${instructions.length} characters; call space_list with space_ref "${space.space_ref}" to read them in full before replacing them):\n${indented(instructions.slice(0, limit))}`
 }
 
 const spaceListEntry = (space: ReturnType<typeof publicSpace>, limit: number | undefined): string =>
-  `- ${namedLink(space.name, `arden:space/${encodeURIComponent(space.space_id)}`)}${space.page_path === null ? "" : ` — ${namedLink("Memory", `arden:memory/${space.page_path.split("/").map(encodeURIComponent).join("/")}`)}`} · space_id ${space.space_id} · updated_at ${space.updated_at}\n${spaceInstructionsText(space, limit)}`
+  `- ${namedLink(space.name, spaceUrl(space))}${space.page_path === null ? "" : ` — ${namedLink("Memory", `arden:memory/${space.page_path.split("/").map(encodeURIComponent).join("/")}`)}`} · space_ref ${space.space_ref}\n${spaceInstructionsText(space, limit)}`
 
 const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: "space_list",
     summary: "Looks at your Spaces.",
     discovery: { group: "space" },
-    description: `List active Spaces with their exact ids, names, attached Wiki pages and current instructions. Instructions longer than ${MAX_LISTED_INSTRUCTIONS_CHARS} characters are cut off; pass space_id to read one Space's instructions in full.`,
+    description: `List active Spaces with their space_refs, names, attached Wiki pages and current instructions. Instructions longer than ${MAX_LISTED_INSTRUCTIONS_CHARS} characters are cut off; pass space_ref to read one Space's instructions in full.`,
     parameters: params({
-      space_id: optStr(
-        "Exact space_id to list only that Space with its instructions in full. Omit to list every active Space.",
+      space_ref: optStr(
+        "Exact space_ref to list only that Space with its instructions in full. Omit to list every active Space.",
         1,
         512
       )
@@ -193,14 +205,17 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
     execute: async (input, ctx) => {
       const spaces = await runTool(services.spaces.list(), ctx.signal, spaceFailure)
       const entries = spaces
-        .filter((space) => input.space_id === undefined || space.space_id === input.space_id)
-        .map(publicSpace)
-      if (input.space_id !== undefined && entries.length === 0)
+        .filter((space) => input.space_ref === undefined || space.space_ref === input.space_ref)
+        .map((space) => {
+          ctx.run.observations.observe(observedKey.space(space.space_ref), space.updated_at)
+          return publicSpace(space)
+        })
+      if (input.space_ref !== undefined && entries.length === 0)
         throw toolRefusal(
-          `No active Space has space_id '${input.space_id}'. Call space_list without space_id to see the active Spaces.`,
+          `No active Space has space_ref '${input.space_ref}'. Call space_list without space_ref to see the active Spaces.`,
           "Space not found"
         )
-      const limit = input.space_id === undefined ? MAX_LISTED_INSTRUCTIONS_CHARS : undefined
+      const limit = input.space_ref === undefined ? MAX_LISTED_INSTRUCTIONS_CHARS : undefined
       return {
         result:
           entries.length === 0
@@ -216,11 +231,11 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
     summary: "Reads a Space’s Tasks.",
     discovery: { group: "space" },
     description:
-      "Read a Space's board: every open and deferred Task, up to five recently done or cancelled Tasks, and up to three comments per Task. Use item_id for Task links or app_open, and stable_key plus updated_at with the task_* tools. With task_key, also returns that Task's internal working context.",
+      "Read a Space's board: every open and deferred Task, up to five recently done or cancelled Tasks, and up to three comments per Task. Use the Task links with app_open, and the stable_key with the task_* tools. With task_key, also returns that Task's internal working context.",
     parameters: params({
-      space_id: opt(
+      space_ref: opt(
         nonEmptyField(
-          "Exact space_id from space_list. Omit to use the current session's Space.",
+          "Exact space_ref from space_list. Omit to use the current session's Space.",
           512
         )
       ),
@@ -237,7 +252,7 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
       source: "_spaces"
     }),
     execute: async (input, ctx) => {
-      const space = await resolveSpace(services, ctx.run, input.space_id, ctx.signal)
+      const space = await resolveSpace(services, ctx.run, input.space_ref, ctx.signal)
       const detail = await runTool(services.spaces.detail(space.space_id), ctx.signal, spaceFailure)
       if (detail === null)
         throw toolRefusal(`Space '${space.name}' is no longer active.`, "Space not found")
@@ -272,12 +287,12 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
           ...comments.map((c) => `  - ${c.author}: ${c.body.split(/\s+/).join(" ")}`)
         ].join("\n")
       )
-      const spaceHref = `arden:space/${encodeURIComponent(space.space_id)}`
+      const spaceHref = spaceUrl(space)
       const source_refs = [
         {
           provider: "arden",
           kind: "space_board",
-          ref: `space:${space.space_id}`,
+          ref: `space:${space.space_ref}`,
           title: `${space.name} board`,
           use: "read" as const,
           href: spaceHref
@@ -315,19 +330,21 @@ export const spaceTools = Effect.gen(function* () {
 
 const RESTORE_LINE = "Nothing is deleted: restore it any time from Settings → Archive."
 const archiveRefuse = (message: string) => toolRefusal(message, "Space not archived")
-const isArchiveApproval = Schema.is(Schema.Struct({ space_id: Schema.String }))
+const isArchiveApproval = Schema.is(Schema.Struct({ space_ref: Schema.String }))
 
 const archivableSpace = async (
   services: { readonly spaces: SpaceStore["Service"]; readonly runs: RunQueries["Service"] },
-  spaceId: string,
+  spaceRef: string,
   ctx: ToolContext<ServerRunContext>
 ): Promise<PersistedSpace> => {
   await requireChat(services, ctx)
-  const space = await runTool(services.spaces.get(spaceId, true), ctx.signal, (cause) =>
+  const space = await runTool(services.spaces.getByRef(spaceRef, true), ctx.signal, (cause) =>
     archiveRefuse(cause.message)
   )
   if (space === null)
-    throw archiveRefuse(`No Space has id ${spaceId}. Call space_list for the current Space ids.`)
+    throw archiveRefuse(
+      `No Space has space_ref ${spaceRef}. Call space_list for the current space_refs.`
+    )
   if (space.archived_at !== null)
     throw archiveRefuse(
       `${quoted(space.name)} is already archived. The user can restore it from Settings → Archive.`
@@ -350,9 +367,9 @@ const spaceArchiveTool = (services: {
     summary: "Archives a Space; you can restore it from Settings.",
     discovery: { group: "space" },
     description:
-      "Archive a Space the user asked to put away, by exact space_id from space_list. Archiving hides the Space and its chats and stops its standing work; nothing is deleted, and the user can restore it from Settings → Archive. Every call asks the user on a card. Unknown or already archived Spaces are refused. The Space this chat is on is refused. Ordinary Chat only.",
+      "Archive a Space the user asked to put away, by exact space_ref from space_list. Archiving hides the Space and its chats and stops its standing work; nothing is deleted, and the user can restore it from Settings → Archive. Every call asks the user on a card. Unknown or already archived Spaces are refused. The Space this chat is on is refused. Ordinary Chat only.",
     parameters: params({
-      space_id: nonEmptyField("Exact Space id from space_list; never its display name.")
+      space_ref: nonEmptyField("Exact space_ref from space_list; never its display name.")
     }),
     metadata: writeToolMeta({
       effect: "arden_db",
@@ -367,21 +384,21 @@ const spaceArchiveTool = (services: {
       code_mode: false
     }),
     approvalPrompt: async (input, ctx) => {
-      const space = await archivableSpace(services, input.space_id, ctx)
+      const space = await archivableSpace(services, input.space_ref, ctx)
       return approvalCard({
         preview: `Archive ${space.name}`,
         title: `Archive ${quoted(space.name)}?`,
         fields: [["Space", space.name]],
         note: RESTORE_LINE,
         approve_label: "Archive",
-        data: { space_id: space.space_id }
+        data: { space_ref: space.space_ref }
       })
     },
     execute: async (input, ctx, effects) => {
       const approved = ctx.approval?.data
-      if (!isArchiveApproval(approved) || approved.space_id !== input.space_id)
+      if (!isArchiveApproval(approved) || approved.space_ref !== input.space_ref)
         throw archiveRefuse("A Space is archived only after the user approves its card.")
-      const space = await archivableSpace(services, input.space_id, ctx)
+      const space = await archivableSpace(services, input.space_ref, ctx)
       const archived = await applyTool(
         effects,
         services.spaces.archive(space.space_id, {
@@ -401,7 +418,7 @@ const spaceArchiveTool = (services: {
       return {
         result: `Archived ${quoted(space.name)}. ${RESTORE_LINE}`,
         preview: `${space.name} archived`,
-        data: { space_id: space.space_id, name: space.name }
+        data: { space_ref: space.space_ref, name: space.name }
       }
     }
   })
@@ -512,12 +529,9 @@ const makeSpaceControlTools = (services: {
     summary: "Changes a Space’s settings.",
     discovery: { group: "space" },
     description:
-      "Rename a Space or replace its instructions, when the user asks, from their own chat. Read the current instructions with space_list first (pass space_id when they are cut off) and pass its exact updated_at. Returns the saved Space. Folders Arden may use or change are rules: offer one with ask_user permission. Workers cannot change these settings.",
+      "Rename a Space or replace its instructions, when the user asks, from their own chat. Read the current instructions with space_list first (pass space_ref when they are cut off); a Space that changed since you read it is refused. Returns the saved Space. Folders Arden may use or change are rules: offer one with ask_user permission. Workers cannot change these settings.",
     parameters: params({
-      space_id: nonEmptyField("Exact Space id from space_list."),
-      expected_updated_at: nonEmptyField(
-        "Exact updated_at of the Space settings just read; stale updates are refused."
-      ),
+      space_ref: nonEmptyField("Exact space_ref from space_list."),
       patch: patchSchema
     }),
     metadata: writeToolMeta({
@@ -530,19 +544,29 @@ const makeSpaceControlTools = (services: {
     }),
     execute: async (input, ctx, effects) => {
       await requireChat(services, ctx)
-      const current = await runTool(services.spaces.get(input.space_id), ctx.signal, controlFailure)
-      if (!current || current.updated_at !== input.expected_updated_at)
+      const current = await runTool(
+        services.spaces.getByRef(input.space_ref),
+        ctx.signal,
+        controlFailure
+      )
+      if (current === null) throw await noSpace(services, input.space_ref, ctx.signal)
+      const seen = ctx.run.observations.observed(observedKey.space(current.space_ref))
+      if (seen === undefined)
+        throw controlRefusal(
+          "Read the current settings first: call space_list, then rebuild the update from what it shows"
+        )
+      if (seen !== current.updated_at)
         throw controlFailure({
           reason: "conflict",
           message:
-            "Space settings changed or are unavailable. Call space_list, reread the current instructions and rebuild the update from its current updated_at"
+            "Space settings changed since you read them. Call space_list, reread the current instructions and rebuild the update"
         })
       const space = await applyTool(
         effects,
         services.spaces.update(
-          input.space_id,
+          current.space_id,
           {
-            expected: { kind: SPACE_EXPECTED.at, updated_at: input.expected_updated_at },
+            expected: { kind: SPACE_EXPECTED.at, updated_at: current.updated_at },
             changes: patchChanges(input.patch)
           },
           ctx.run.runId,
@@ -552,6 +576,7 @@ const makeSpaceControlTools = (services: {
         controlFailure
       )
       if (!space) throw controlRefusal("The Space is no longer available")
+      ctx.run.observations.observe(observedKey.space(space.space_ref), space.updated_at)
       return spaceResult(space, `${space.name} settings updated`)
     }
   })

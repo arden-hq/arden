@@ -82,6 +82,7 @@ import {
 } from "./task-next-move.js"
 import { stampTaskState, taskStateWrite } from "../work/task-state.js"
 import { renameOwnedJob, taskWaker } from "./space-row.js"
+import { namedPublicRef } from "../public-ref.js"
 import { type TaskAddress, WorkStore, WorkStoreError } from "../work/store.js"
 import { type TaskRecord, TaskRecordSchema } from "../work/task-record.js"
 
@@ -119,9 +120,20 @@ const makeWorkJobTarget = (sql: SqlClient.SqlClient): JobTarget => {
     Effect.mapError(preserveWorkError("Could not resolve job ownership"))
   )
 
-  const spaceChoiceWords = sql<{ readonly space_id: string; readonly name: string }>`
-    SELECT space_id, name FROM spaces WHERE archived_at IS NULL ORDER BY name, space_id`.pipe(
-    Effect.map(spaceChoices),
+  const spaceChoiceWords = sql<{
+    readonly space_id: string
+    readonly space_ref: string | null
+    readonly name: string
+  }>`SELECT space_id, space_ref, name FROM spaces
+    WHERE archived_at IS NULL ORDER BY name, space_id`.pipe(
+    Effect.map((rows) =>
+      spaceChoices(
+        rows.map((row) => ({
+          name: row.name,
+          space_ref: row.space_ref ?? namedPublicRef(row.name, row.space_id)
+        }))
+      )
+    ),
     Effect.mapError(workStorage("Could not list the Spaces"))
   )
 
@@ -140,10 +152,7 @@ const makeWorkJobTarget = (sql: SqlClient.SqlClient): JobTarget => {
       const active =
         yield* sql`SELECT 1 FROM spaces WHERE space_id = ${requestedSpaceId} AND archived_at IS NULL`
       if (active.length === 0)
-        return yield* workError(
-          "not_found",
-          `No active Space has id '${requestedSpaceId}'. ${yield* spaceChoiceWords}`
-        )
+        return yield* workError("not_found", `That Space is not active. ${yield* spaceChoiceWords}`)
       return spaceId
     },
     Effect.mapError(preserveWorkError("Could not validate the Space"))

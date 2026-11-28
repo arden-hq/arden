@@ -54,6 +54,7 @@ type Page = Pick<MobileConversation, "items" | "live" | "before" | "latest_event
 export interface ConversationLookups {
   readonly sessionIds: ReadonlyMap<string, string>
   readonly taskPlaces: ReadonlyMap<string, PhoneHome>
+  readonly spacePlaces: ReadonlyMap<string, PhoneHome>
   readonly names: ReadonlyMap<string, string>
   readonly savedBlocks?: ReadonlyMap<string, ReadonlyMap<number, JsonObject>>
 }
@@ -63,7 +64,12 @@ const LINK = /\[([^\]]*)\]\(([^)\s]+)\)/g
 export function conversationPage({
   history,
   progress,
-  lookups = { sessionIds: new Map(), taskPlaces: new Map(), names: new Map() }
+  lookups = {
+    sessionIds: new Map(),
+    taskPlaces: new Map(),
+    spacePlaces: new Map(),
+    names: new Map()
+  }
 }: {
   readonly history: HistoryResponse
   readonly progress: RunProgressRecord | undefined
@@ -106,6 +112,7 @@ export function conversationPage({
 export function conversationLookupKeys(history: HistoryResponse): {
   readonly refs: ReadonlyArray<string>
   readonly taskIds: ReadonlyArray<string>
+  readonly spaceKeys: ReadonlyArray<string>
   readonly sessionIds: ReadonlyArray<string>
 } {
   const keys = newLinkKeys()
@@ -122,7 +129,12 @@ export function conversationLookupKeys(history: HistoryResponse): {
       if (send !== undefined) keys.refs.add(send.ref)
     }
   }
-  return { refs: [...keys.refs], taskIds: [...keys.taskIds], sessionIds: [...sessionIds] }
+  return {
+    refs: [...keys.refs],
+    taskIds: [...keys.taskIds],
+    spaceKeys: [...keys.spaceKeys],
+    sessionIds: [...sessionIds]
+  }
 }
 
 function messageItems(

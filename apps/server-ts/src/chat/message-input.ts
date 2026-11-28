@@ -72,6 +72,7 @@ export const taskContinuation = (input: {
   readonly sessionId: string
   readonly sourceId: string
   readonly itemId: string
+  readonly taskRef: string
   readonly afterRunId?: string | undefined
   readonly text: string
   readonly approvalMode?: ChatApprovalMode | undefined
@@ -83,7 +84,7 @@ export const taskContinuation = (input: {
   const content = [
     PROMPTS.taskAudit,
     PROMPTS.taskContinuation({
-      task_link: `[${label}](arden:task/${encodeURIComponent(input.itemId)})`
+      task_link: `[${label}](arden:task/${encodeURIComponent(input.taskRef)})`
     })
   ].join("\n\n")
   return {

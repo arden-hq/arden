@@ -156,7 +156,7 @@ it("triage files a chat from Main into another Space and undo brings it back to 
             offered.push(JSON.parse(request.user).spaces)
             return Schema.decodeUnknownEffect(request.result.schema)({
               decision: "move",
-              target: { space_id: work.space_id, title: "Work" },
+              target: { space_ref: work.space_ref, title: "Work" },
               new_title: null,
               confident: true,
               rationale: "About work"
@@ -169,7 +169,7 @@ it("triage files a chat from Main into another Space and undo brings it back to 
         store: sessions
       }
       yield* makeSessionTriage(dependencies)(chat.sessionId)
-      expect(offered).toEqual([[{ space_id: work.space_id, title: "Work" }]])
+      expect(offered).toEqual([[{ space_ref: work.space_ref, title: "Work" }]])
       expect(yield* spaceOf(chat.sessionId)).toBe(work.space_id)
       yield* makeSessionTriageAction(dependencies)(chat.sessionId, "undo")
       expect(yield* spaceOf(chat.sessionId)).toBe(main.space_id)

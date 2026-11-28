@@ -15,6 +15,7 @@ interface TaskWorkerAttachment {
 
 interface TaskWorkerSpace {
   readonly spaceId: string
+  readonly spaceRef: string
   readonly spaceName: string
   readonly spaceInstructions: string | undefined
   readonly pagePath: string | undefined
@@ -27,6 +28,7 @@ export const SPACE_JOB_PROMPT = {
 
 export interface TaskWorkerSnapshot {
   readonly itemId: string
+  readonly taskRef: string
   readonly text: string
   readonly body: string | undefined
   readonly state: TaskStateView | undefined

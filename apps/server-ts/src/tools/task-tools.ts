@@ -39,8 +39,8 @@ import {
   type ServerToolMetadataInput
 } from "./define.js"
 import { refusalError } from "./refusal.js"
-import type { ServerRunContext } from "./run-context.js"
-import { chatSpaceIdOf, noSpace } from "./spaces.js"
+import { observedKey, type ServerRunContext } from "./run-context.js"
+import { chatSpaceIdOf, noSpace, spaceOfRef } from "./spaces.js"
 import {
   TASK_BODY_DESCRIPTION,
   TASK_OWNER_DESCRIPTION,
@@ -49,6 +49,7 @@ import {
   TASK_USER_FACING,
   namedLink,
   taskHandle,
+  taskRevision,
   taskUrl
 } from "./task-handle.js"
 import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
@@ -91,7 +92,7 @@ export const workFailure = (error: WorkStoreError | TaskDirectionChanged): ToolE
 const updateFailure = (error: WorkStoreError | TaskDirectionChanged): ToolExecutionError =>
   error instanceof WorkStoreError && error.reason === STORE_REASON.conflict
     ? toolFault(
-        `${error.message}. Read it again with task_get, check what changed, and retry with the updated_at shown there only if your change still applies.`,
+        `${error.message}. Read it again with task_get, check what changed, and retry only if your change still applies.`,
         "Task changed"
       )
     : workFailure(error)
@@ -117,9 +118,13 @@ const scopeOf = (target: Exclude<WorkTarget, { readonly kind: "job" }>): TaskSco
 const resolveWorkTarget = async (
   services: TaskToolServices,
   { run, signal }: ToolContext<ServerRunContext>,
-  requestedSpaceId: string | undefined,
+  requestedSpaceRef: string | undefined,
   op: "create" | "change"
 ): Promise<WorkTarget> => {
+  const requestedSpaceId =
+    requestedSpaceRef === undefined
+      ? undefined
+      : (await spaceOfRef(services, requestedSpaceRef, signal)).space_id
   const chatSpaceId = await chatSpaceIdOf(services.sessions, run.sessionId, signal)
   const verdict = boundary(run.authority, {
     kind: "space_work",
@@ -166,26 +171,37 @@ const resolveWorkTarget = async (
       spaceId: requestedSpaceId === chatSpaceId ? undefined : requestedSpaceId
     }
   }
-  if (target.kind === "space" && requestedSpaceId !== undefined) {
-    const space = await runTool(services.spaces.get(target.spaceId), signal, "Space unavailable")
-    if (space === null) throw await noSpace(services, target.spaceId, signal)
-  }
   return target
 }
 
-export const readTaskAt = async (
+const readTarget = (
   services: TaskToolServices,
   ctx: ToolContext<ServerRunContext>,
-  spaceId: string | undefined,
+  target: WorkTarget,
   key: string
-): Promise<TaskRecord> => {
-  const target = await resolveWorkTarget(services, ctx, spaceId, "change")
-  return runWork(
+): Promise<TaskRecord> =>
+  runWork(
     target.kind === "job"
       ? services.work.getFromJob(target.automationId, key, target.spaceId)
       : services.work.get({ kind: "key", scope: scopeOf(target), key }),
     ctx.signal
   )
+
+export const readTaskAt = async (
+  services: TaskToolServices,
+  ctx: ToolContext<ServerRunContext>,
+  spaceRef: string | undefined,
+  key: string
+): Promise<TaskRecord> =>
+  readTarget(services, ctx, await resolveWorkTarget(services, ctx, spaceRef, "change"), key)
+
+const requireUnchangedSinceRead = (run: ServerRunContext, task: TaskRecord): void => {
+  const seen = run.observations.observed(observedKey.task(task.item_id))
+  if (seen !== undefined && seen !== taskRevision(task))
+    throw toolFault(
+      "The Task changed since this run read it. Read it again with task_get, check what changed, and retry only if your change still applies.",
+      "Task changed"
+    )
 }
 
 const fromWorker = (target: WorkTarget, ctx: ToolContext<ServerRunContext>): boolean =>
@@ -252,7 +268,7 @@ const tokenBudgetCard = (
   )
 
 const taskUpdateConfirmation = (
-  task: { readonly item_id: string; readonly text: string },
+  task: { readonly task_ref: string; readonly text: string },
   patch: TaskPatch
 ): { readonly result: string; readonly preview: string } => {
   const link = namedLink(task.text, taskUrl(task))
@@ -318,21 +334,17 @@ const renderTask = (run: ServerRunContext, task: TaskRecord): ToolResultOutput =
   }
 }
 
-export const OptionalSpaceIdSchema = optDesc(
+export const OptionalSpaceRefSchema = optDesc(
   Schema.NonEmptyString.check(Schema.isMaxLength(512)),
-  "Exact space_id from space_list. Omit to use this chat's Space. An Automation's own chat names the Space."
+  "Exact space_ref from space_list. Omit to use this chat's Space. An Automation's own chat names the Space."
 )
 const TaskKeyParameterSchema = enc(
   WorkTaskKeySchema,
   "Exact key from task_get or space_board_read."
 )
 const TaskChangeBase = {
-  space_id: OptionalSpaceIdSchema,
-  key: TaskKeyParameterSchema,
-  expected_updated_at: ann(
-    Schema.NonEmptyString,
-    "Exact updated_at from task_get or space_board_read; a stale value rejects the change."
-  )
+  space_ref: OptionalSpaceRefSchema,
+  key: TaskKeyParameterSchema
 }
 const patchFields = TaskPatchSchema.fields
 const draftFields = KeyedTaskDraftSchema.fields
@@ -344,16 +356,15 @@ const continuationContext = ann(
 const applyTaskChange = async (
   services: TaskToolServices,
   input: {
-    readonly space_id?: string | undefined
+    readonly space_ref?: string | undefined
     readonly key: string
-    readonly expected_updated_at: string
     readonly patch: TaskPatch
   },
   ctx: ToolContext<ServerRunContext>,
   effects: CallEffects
 ): Promise<ToolResultOutput> => {
   const cap = input.patch.token_budget
-  const target = await resolveWorkTarget(services, ctx, input.space_id, "change")
+  const target = await resolveWorkTarget(services, ctx, input.space_ref, "change")
   if (cap !== undefined) refuseCapChange(input.patch, fromWorker(target, ctx))
   const asksUser = target.kind === "job" && input.patch.waiting_on === SPACE_TASK_WAITING_ON.you
   const { blocked: _b, waiting_on: _w, block_reason: blockReason, ...rest } = input.patch
@@ -374,12 +385,14 @@ const applyTaskChange = async (
       'Say what unblocks it: set block_reason to one direct instruction, such as "Reconnect Gmail for tim@example.com" or "Sign in to LinkedIn in the in-app browser".',
       "block_reason required"
     )
+  const current = await readTarget(services, ctx, target, input.key)
+  requireUnchangedSinceRead(ctx.run, current)
   const save = () => {
     if (target.kind === "job")
       return services.work.updateFromJob(
         target.automationId,
         input.key,
-        input.expected_updated_at,
+        current.updated_at,
         patch,
         target.spaceId,
         ctx.run.runId,
@@ -387,27 +400,15 @@ const applyTaskChange = async (
       )
     const address = { kind: "key", scope: scopeOf(target), key: input.key } as const
     if (cap === undefined)
-      return services.work.update(
-        address,
-        input.expected_updated_at,
-        patch,
-        ctx.run.runId,
-        ctx.toolCallId
-      )
-    return services.work
-      .get(address)
-      .pipe(
-        Effect.flatMap((current) =>
-          services.work.update(
-            address,
-            current.updated_at,
-            { token_budget: cap },
-            ctx.run.runId,
-            ctx.toolCallId,
-            "user"
-          )
-        )
-      )
+      return services.work.update(address, current.updated_at, patch, ctx.run.runId, ctx.toolCallId)
+    return services.work.update(
+      address,
+      current.updated_at,
+      { token_budget: cap },
+      ctx.run.runId,
+      ctx.toolCallId,
+      "user"
+    )
   }
   const updated =
     asksUser && Object.keys(patch).length === 0
@@ -467,22 +468,22 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
     summary: "Reads a Task.",
     discovery: { group: "tasks" },
     description:
-      "Read one Task: the Task this chat works on, one by key, or (in the user's own chats and their Automations) one by the item_id a Task event names. It returns what the Task asks, where it stands, and the key and updated_at the change tools take.",
+      "Read one Task: the Task this chat works on, one by key, or (in the user's own chats and their Automations) one by the task_ref a Task link or event names. It returns what the Task asks, where it stands, and the key the change tools take.",
     parameters: Schema.toStandardSchemaV1(
       Schema.Struct({
-        space_id: OptionalSpaceIdSchema,
+        space_ref: OptionalSpaceRefSchema,
         key: optDesc(
           TaskKeyParameterSchema,
           "Exact key of the Task. Omit to read the Task this chat works on."
         ),
-        item_id: optDesc(
+        task_ref: optDesc(
           Schema.NonEmptyString.check(Schema.isMaxLength(200)),
-          "Exact item_id from a Task event: reads that Task wherever it is, a chat's own Task too. Only the user's own chats and their Automations read by item_id; other runs use key. Use it instead of space_id and key."
+          "Exact task_ref, the name in a Task link (arden:task/<task_ref>): reads that Task wherever it is, a chat's own Task too. Only the user's own chats and their Automations read by task_ref; other runs use key. Use it instead of space_ref and key."
         )
       }).check(
         Schema.makeFilter((input) =>
-          input.item_id !== undefined && (input.key !== undefined || input.space_id !== undefined)
-            ? { path: ["item_id"], issue: "pass item_id alone, without space_id or key" }
+          input.task_ref !== undefined && (input.key !== undefined || input.space_ref !== undefined)
+            ? { path: ["task_ref"], issue: "pass task_ref alone, without space_ref or key" }
             : undefined
         )
       )
@@ -494,19 +495,19 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
       source: "_spaces"
     }),
     execute: async (input, ctx) => {
-      if (input.item_id !== undefined) {
+      if (input.task_ref !== undefined) {
         if (!actsAsPerson(ctx.run.authority.actor))
           throw toolRefusal(
-            "Only the user's own runs and their Automations read a Task by item_id. Read a Task on this run's Space with task_get(key=...), or space_board_read.",
+            "Only the user's own runs and their Automations read a Task by task_ref. Read a Task on this run's Space with task_get(key=...), or space_board_read.",
             "Task not read"
           )
         const task = await runWork(
-          services.work.get({ kind: "item", itemId: input.item_id }),
+          services.work.get({ kind: "ref", taskRef: input.task_ref }),
           ctx.signal,
           (error) =>
             error instanceof WorkStoreError && error.reason === STORE_REASON.not_found
               ? toolRefusal(
-                  `No Task has item_id ${JSON.stringify(input.item_id)}; it may have been deleted. Find it with space_board_read.`,
+                  `No Task has task_ref ${JSON.stringify(input.task_ref)}; it may have been deleted. Find it with space_board_read.`,
                   "Task not found"
                 )
               : workFailure(error)
@@ -536,7 +537,7 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
           )
         )
       }
-      return renderTask(ctx.run, await readTaskAt(services, ctx, input.space_id, input.key))
+      return renderTask(ctx.run, await readTaskAt(services, ctx, input.space_ref, input.key))
     }
   }),
   defineServerTool({
@@ -545,7 +546,7 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
     discovery: { group: "tasks" },
     description: `Start one Task: on this chat's Space or on a named Space. A key that names a live Task is refused (change that Task instead); a key that names an archived Task revives it. Only the user's own chats and their Automations start Tasks. ${TASK_SPACE_RULE}`,
     parameters: params({
-      space_id: OptionalSpaceIdSchema,
+      space_ref: OptionalSpaceRefSchema,
       capture: ann(
         SpaceTaskCaptureInputSchema,
         "Why tracking is needed: explicit means the user asked to create or track a Task, or to keep working on something until it is done; long_horizon means ongoing ownership or later follow-up. Ordinary requests, complexity and tool count do not warrant a Task. Inferred capture is reserved for Space inference. Include one concrete reason."
@@ -575,9 +576,9 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
       destructive: false
     }),
     execute: async (input, ctx, effects) => {
-      const target = await resolveWorkTarget(services, ctx, input.space_id, "create")
+      const target = await resolveWorkTarget(services, ctx, input.space_ref, "create")
       if (target.kind === "job") throw new Error("A background run cannot start a Task")
-      const { space_id: _spaceId, capture, ...taskInput } = input
+      const { space_ref: _spaceRef, capture, ...taskInput } = input
       const task = await applyWork(
         effects,
         services.work.createFromChat({
@@ -655,7 +656,7 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
     approvalRequirement: async (input, ctx) => {
       const cap = input.patch.token_budget
       if (cap === undefined) return undefined
-      const target = await resolveWorkTarget(services, ctx, input.space_id, "change")
+      const target = await resolveWorkTarget(services, ctx, input.space_ref, "change")
       refuseCapChange(input.patch, fromWorker(target, ctx))
       if (target.kind === "job") return undefined
       return runWork(
@@ -701,7 +702,7 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
     }),
     metadata: taskWriteMetadata("Task waits", "Make a Task wait."),
     execute: (input, ctx, effects) => {
-      const { space_id, key, expected_updated_at, waiting_on, ...rest } = input
+      const { space_ref, key, waiting_on, ...rest } = input
       if (waiting_on === undefined && rest.block_reason !== undefined)
         throw toolFault(
           "block_reason goes with waiting_on: say who must act.",
@@ -715,9 +716,8 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
       return applyTaskChange(
         services,
         {
-          space_id,
+          space_ref,
           key,
-          expected_updated_at,
           patch: { ...rest, ...(waiting_on === undefined ? {} : { blocked: true, waiting_on }) }
         },
         ctx,
@@ -751,8 +751,8 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
       )
     }),
     metadata: taskWriteMetadata("Finish Task", "Finish a Task."),
-    execute: async ({ space_id, key, expected_updated_at, ...patch }, ctx, effects) =>
-      applyTaskChange(services, { space_id, key, expected_updated_at, patch }, ctx, effects)
+    execute: async ({ space_ref, key, ...patch }, ctx, effects) =>
+      applyTaskChange(services, { space_ref, key, patch }, ctx, effects)
   }),
   defineServerTool({
     name: "task_comment",
@@ -761,7 +761,7 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
     description:
       "Add a note to one Task's history. A note is never the Task's result: a Task run's outcome is its final response, or completion_result when it finishes the Task. Comments never answer questions or wake work; use ask_user for a question.",
     parameters: params({
-      space_id: OptionalSpaceIdSchema,
+      space_ref: OptionalSpaceRefSchema,
       key: TaskKeyParameterSchema,
       body: trimField(
         `One or two short sentences, at most 600 characters: what changed, then what it means or happens next. Link detailed evidence instead of narrating it. ${TASK_USER_FACING}`,
@@ -771,8 +771,8 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
     }),
     metadata: taskWriteMetadata("Comment on Task", "Comment on a Task."),
     execute: async (input, ctx, effects) => {
-      const target = await resolveWorkTarget(services, ctx, input.space_id, "change")
-      const task = await readTaskAt(services, ctx, input.space_id, input.key)
+      const target = await resolveWorkTarget(services, ctx, input.space_ref, "change")
+      const task = await readTaskAt(services, ctx, input.space_ref, input.key)
       const added = await applyWork(
         effects,
         target.kind === "job"
@@ -793,9 +793,9 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
         ctx.signal
       )
       return {
-        result: `Added a ${namedLink("Task comment", taskUrl(added))}.`,
+        result: `Added a ${namedLink("Task comment", taskUrl(task))}.`,
         preview: input.body,
-        data: { comment: added, task_url: taskUrl(added) },
+        data: { comment: added, task_url: taskUrl(task) },
         host: appliedReceipt(ctx, {
           kind: "target",
           resourceRef: `task:${task.item_id}`,

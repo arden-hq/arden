@@ -25,6 +25,7 @@ import { ownerTurnFingerprint, readChatSettled, userChatSql } from "./chat-owner
 import { runMayActSql } from "./run-liveness.js"
 import { type TaskSourceRecord, TaskSourceRecordSchema } from "../work/task-record.js"
 import { workError } from "./work-records.js"
+import { namedPublicRef } from "../public-ref.js"
 
 export const sourceIdentity = (source: typeof TaskSourceRecordSchema.Type): string => {
   switch (source.kind) {
@@ -201,10 +202,16 @@ export const readInferenceReview = Effect.fn("Work.inferenceReview")(function* (
   return yield* read
     .consistent(
       Effect.gen(function* () {
-        const tasks = yield* sql<
-          TaskInferenceReview["tasks"][number]
-        >`SELECT item_id, text, status, updated_at
+        const taskRows = yield* sql<
+          Omit<TaskInferenceReview["tasks"][number], "task_ref"> & {
+            readonly task_ref: string | null
+          }
+        >`SELECT item_id, task_ref, text, status, updated_at
       FROM space_tasks WHERE space_id = ${spaceId} ORDER BY item_id LIMIT 1001`
+        const tasks = taskRows.map((row) => ({
+          ...row,
+          task_ref: row.task_ref ?? namedPublicRef(row.text, row.item_id)
+        }))
         const chats = yield* readChatSettled(sql, spaceId)
         const proposalRows = yield* sql<{
           readonly proposal_id: string
@@ -234,9 +241,11 @@ export const readInferenceReview = Effect.fn("Work.inferenceReview")(function* (
         const stoppedTasks = yield* sql<{
           readonly proposal_id: string | null
           readonly item_id: string
+          readonly task_ref: string | null
+          readonly text: string
           readonly sources: string
           readonly reason: string
-        }>`SELECT task.item_id,
+        }>`SELECT task.item_id, task.task_ref, task.text,
       (SELECT proposal.proposal_id FROM task_proposals AS proposal
         WHERE proposal.item_id = task.item_id AND proposal.status = 'accepted'
         ORDER BY proposal.proposal_id LIMIT 1) AS proposal_id,
@@ -266,6 +275,7 @@ export const readInferenceReview = Effect.fn("Work.inferenceReview")(function* (
                   ? ("proposal" as const)
                   : ("expired" as const),
               item_id: null,
+              task_ref: null,
               proposal_id: row.proposal_id,
               sources: row.sources,
               reason: row.reason
@@ -273,6 +283,7 @@ export const readInferenceReview = Effect.fn("Work.inferenceReview")(function* (
             ...stoppedTasks.map((row) => ({
               kind: "stopped_task" as const,
               item_id: row.item_id,
+              task_ref: row.task_ref ?? namedPublicRef(row.text, row.item_id),
               proposal_id: row.proposal_id,
               sources: row.sources,
               reason: row.reason

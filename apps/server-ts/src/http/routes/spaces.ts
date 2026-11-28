@@ -274,6 +274,12 @@ export const spaceRoutes = defineRoutes(
         .ensureSpaceConversation(params.spaceId)
         .pipe(Effect.map((sessionId) => ({ session_id: sessionId })))
     ),
+    r.get(
+      "/spaces/by-ref/:spaceRef",
+      { params: { spaceRef: Schema.NonEmptyString } },
+      ({ params }, { store }) =>
+        store.getByRef(params.spaceRef).pipe(Effect.flatMap(orNotFound), Effect.map(publicSpace))
+    ),
     r.get("/spaces/:spaceId", { params: spaceIdParam }, ({ params }, { store }) =>
       store.detail(params.spaceId).pipe(Effect.flatMap(orNotFound), Effect.map(publicDetail))
     ),

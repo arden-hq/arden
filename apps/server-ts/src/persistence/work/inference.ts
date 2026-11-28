@@ -6,6 +6,7 @@ export interface TaskInferenceReview {
   readonly snapshot: string
   readonly tasks: ReadonlyArray<{
     readonly item_id: string
+    readonly task_ref: string
     readonly text: string
     readonly status: string
     readonly updated_at: string
@@ -32,6 +33,7 @@ export interface TaskInferenceReview {
   readonly rejections: ReadonlyArray<{
     readonly kind: "proposal" | "expired" | "stopped_task"
     readonly item_id: string | null
+    readonly task_ref: string | null
     readonly proposal_id: string | null
     readonly sources: ReadonlyArray<TaskSourceRecord>
     readonly reason: string

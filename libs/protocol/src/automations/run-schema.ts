@@ -13,6 +13,7 @@ export const AUTOMATION_EVENT_LINK = {
   chat: "chat",
   memory_page: "memory_page",
   task: "task",
+  task_with_ref: "task_with_ref",
   connection_item: "connection_item",
   connection_item_with_page: "connection_item_with_page"
 } as const
@@ -40,6 +41,11 @@ export const AutomationEventLinkSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(AUTOMATION_EVENT_LINK.task),
     item_id: Schema.NonEmptyString
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(AUTOMATION_EVENT_LINK.task_with_ref),
+    item_id: Schema.NonEmptyString,
+    task_ref: Schema.NonEmptyString
   }),
   Schema.Struct({
     kind: Schema.Literal(AUTOMATION_EVENT_LINK.connection_item),

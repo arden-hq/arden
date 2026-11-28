@@ -314,16 +314,17 @@ export const describe = (event: BatchedEvent): EventLines => {
       )
     }
     case E.task_changed: {
-      const [spaceId, key, space, itemId] = [
-        text("task.space_id"),
+      const [spaceRef, key, space, taskRef] = [
+        text("task.space_ref"),
         text("task.key"),
         text("task.space"),
-        text("task.item_id")
+        text("task.task_ref")
       ]
       let followUps: ReadonlyArray<ToolCall> = []
-      if (spaceId !== undefined && key !== undefined)
-        followUps = [call("task_get", `space_id=${jsonText(spaceId)}, key=${jsonText(key)}`)]
-      else if (itemId !== undefined) followUps = [call("task_get", `item_id=${jsonText(itemId)}`)]
+      if (spaceRef !== undefined && key !== undefined)
+        followUps = [call("task_get", `space_ref=${jsonText(spaceRef)}, key=${jsonText(key)}`)]
+      else if (taskRef !== undefined)
+        followUps = [call("task_get", `task_ref=${jsonText(taskRef)}`)]
       return make(
         `A Task was ${TASK_CHANGES[text("task.change") ?? ""] ?? "changed"}`,
         join(

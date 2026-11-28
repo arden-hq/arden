@@ -24,6 +24,7 @@ import { actsAsPersonSql } from "./authority-sql.js"
 import { addressOfRun } from "./run-context.js"
 import { countsAsRun } from "./automation-rows.js"
 import { decodeJson } from "./json.js"
+import { taskRefOf } from "./ref-mint.js"
 import { decodeOpaque, encodeOpaque } from "../../lib/opaque-ref.js"
 import {
   decodeWorkAttachment,
@@ -232,7 +233,9 @@ export const verifyTaskCompletion = Effect.fn("Work.verifyCompletion")(
           const label = `${evidence.description} — ${att.name}`
             .replace(/[\\[\]]/g, "\\$&")
             .replace(/[\r\n]+/g, " ")
-          return `[${label}](${taskFileHref(itemId, evidence.attachment_id)})`
+          const taskRef = yield* taskRefOf(sql, itemId)
+          if (taskRef === undefined) return yield* workError("not_found", "Task not found")
+          return `[${label}](${taskFileHref(taskRef, evidence.attachment_id)})`
         }
         if (runId === undefined)
           return yield* workError("invalid", "Tool evidence requires the current Run.")

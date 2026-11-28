@@ -136,11 +136,13 @@ export interface TaskFeedRow {
   readonly summary: string
   readonly at: string
   readonly itemId: string
+  readonly taskRef: string
   readonly key: string
   readonly text: string
   readonly status: string
   readonly blocked: boolean
   readonly spaceId: string | undefined
+  readonly spaceRef: string | undefined
   readonly spaceName: string | undefined
   readonly producedBy: string | undefined
   readonly chainDepth: number

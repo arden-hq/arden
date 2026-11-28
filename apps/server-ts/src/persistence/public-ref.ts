@@ -57,17 +57,23 @@ const ANIMALS = [
 
 const digest = (value: string): Buffer => sha256Bytes(value)
 
-const suffix = (value: Buffer): string => {
-  const space = 36n ** 6n
-  return (value.readBigUInt64BE(0) % space).toString(36).padStart(6, "0")
+export const REF_SUFFIX_LENGTHS = [6, 8, 10, 12] as const
+
+const suffix = (value: Buffer, length = 6): string => {
+  const space = 36n ** BigInt(length)
+  return (value.readBigUInt64BE(0) % space).toString(36).padStart(length, "0")
 }
 
 const slug = (value: string): string =>
   slugify(value, { normalize: "nfkd-ascii", max: 56, trimCut: true, fallback: "automation" })
 
-export const namedPublicRef = (name: string, identity: string): string => {
+export const namedPublicRef = (
+  name: string,
+  identity: string,
+  length: (typeof REF_SUFFIX_LENGTHS)[number] = 6
+): string => {
   const value = digest(`${name}\0${identity}`)
-  return `${slug(name)}~${suffix(value)}`
+  return `${slug(name)}~${suffix(value, length)}`
 }
 
 export const friendlySessionRef = (identity: string): string => {

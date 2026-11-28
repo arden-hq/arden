@@ -123,14 +123,15 @@ export const taskScopeSql = (sql: SqlClient.SqlClient, scope: TaskScope): Statem
 
 export const resolveTaskItem = Effect.fn("Work.resolveTaskItem")(
   function* (sql: SqlClient.SqlClient, address: TaskAddress) {
-    const match =
-      address.kind === TASK_ADDRESS.item
-        ? sql`item.item_id = ${address.itemId}`
-        : sql`item.stable_key = ${yield* Schema.decodeUnknownEffect(WorkTaskKeySchema)(
-            address.key
-          ).pipe(
-            Effect.mapError((cause) => workError("invalid", "Work task key is invalid", cause))
-          )} AND ${taskScopeSql(sql, address.scope)}`
+    let match: Statement.Fragment
+    if (address.kind === TASK_ADDRESS.item) match = sql`item.item_id = ${address.itemId}`
+    else if (address.kind === TASK_ADDRESS.ref) match = sql`item.task_ref = ${address.taskRef}`
+    else
+      match = sql`item.stable_key = ${yield* Schema.decodeUnknownEffect(WorkTaskKeySchema)(
+        address.key
+      ).pipe(
+        Effect.mapError((cause) => workError("invalid", "Work task key is invalid", cause))
+      )} AND ${taskScopeSql(sql, address.scope)}`
     const [row] = yield* sql<{ readonly item_id: string }>`
       SELECT item.item_id FROM space_tasks AS item
       LEFT JOIN spaces AS space ON space.space_id = item.space_id

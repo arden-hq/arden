@@ -44,6 +44,7 @@ import { taskScopeSql } from "./task-next-move.js"
 import type { Writer } from "./deps.js"
 import type { UnitOfWork } from "../unit-of-work.js"
 import { runMayActSql } from "./run-liveness.js"
+import { mintFreeRef, REF_OWNER } from "./ref-mint.js"
 import { slugify, uniqueName } from "@arden-hq/std/slug"
 import type { SqlError } from "effect/unstable/sql/SqlError"
 
@@ -218,14 +219,15 @@ export const makeWorkCaptureSql = ({
         )
       }
 
+      const taskRef = yield* mintFreeRef(sql, REF_OWNER.tasks, validInput.text, itemId)
       const [row] = yield* sql<WorkItemRow>`
         INSERT INTO space_tasks (
-          item_id, space_id, home_session_id, stable_key, text, body, status, owner,
+          item_id, task_ref, space_id, home_session_id, stable_key, text, body, status, owner,
           runs_in, token_budget, blocked, waiting_on, due_at, next_attempt_at, created_at,
           updated_at, completed_at, created_by, seq, block_count, capture,
           origin_message_id, original_body
         ) VALUES (
-          ${itemId}, ${scope.kind === TASK_SCOPE.space ? scope.spaceId : null},
+          ${itemId}, ${taskRef}, ${scope.kind === TASK_SCOPE.space ? scope.spaceId : null},
           ${home ?? null}, ${validInput.key}, ${validInput.text},
           ${validInput.body ?? null}, 'open', ${validInput.owner ?? "worker"},
           ${runsIn}, ${validInput.token_budget ?? null},

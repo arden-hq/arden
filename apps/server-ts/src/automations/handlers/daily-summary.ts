@@ -165,7 +165,7 @@ export const taskExcerpts = (events: ReadonlyArray<DayTaskEvent>): Excerpts => {
           .join("; ")
         return [
           {
-            ref: `arden:task/${encodeURIComponent(first.itemId)}`,
+            ref: `arden:task/${encodeURIComponent(first.taskRef)}`,
             text: `Task ${JSON.stringify(first.title)}${where}: ${said}`
           }
         ]

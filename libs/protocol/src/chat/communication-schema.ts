@@ -48,14 +48,20 @@ const route = (
       : { path: ["href"], issue: "must be the canonical route for this target" }
   })
 
-const TASK_ROUTES = ["arden:task/", "arden:work/"]
+const TASK_ROUTE = /^arden:(task|work)\/[^/?#\s]+$/
+
+const taskRoute = Schema.makeFilter((door: Readonly<Record<string, unknown>>) =>
+  typeof door.href === "string" && TASK_ROUTE.test(door.href)
+    ? undefined
+    : { path: ["href"], issue: "must be the canonical route for this target" }
+)
 
 export const TaskCommunicationDoorSchema = withExtras({
   kind: Schema.Literal(COMMUNICATION_DOOR.task),
   label: LabelSchema,
   item_id: IdentifierSchema,
   href: Schema.String
-}).check(route(TASK_ROUTES, (door) => door.item_id))
+}).check(taskRoute)
 
 export const SessionCommunicationDoorSchema = withExtras({
   kind: Schema.Literal(COMMUNICATION_DOOR.session),
@@ -94,7 +100,7 @@ export const ArtifactCommunicationDoorSchema = withExtras({
   item_id: IdentifierSchema,
   attachment_id: PositiveIntSchema,
   href: Schema.String
-}).check(route(TASK_ROUTES, (door) => door.item_id))
+}).check(taskRoute)
 
 export const CommunicationDoorSchema = Schema.Union([
   TaskCommunicationDoorSchema,

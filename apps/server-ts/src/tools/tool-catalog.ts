@@ -65,7 +65,6 @@ const browserTabSources = inputs(["tab_ref", "browser_open", "browser_tabs"])
 const sessionRefSources = inputs(["session_ref", "session_list"])
 const autoRefSources = inputs(["automation_ref", "automation_list"])
 const taskKeySources = inputs(["key", "space_board_read", "task_get"])
-const taskUpdateSources = sameTools(["key", "expected_updated_at"], "space_board_read", "task_get")
 const gmailMsgSources = inputs(["message_ref", "email_search", "email_thread_read"])
 const gmailThreadBatchSources = inputs(
   ["account_ref", "google_accounts_list"],
@@ -86,7 +85,7 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
   session_rename: sessionRefSources,
   forward_message: sessionRefSources,
   session_archive: inputs(["session_refs", "session_list"]),
-  session_move: inputs(["space_id", "space_list"]),
+  session_move: inputs(["space_ref", "space_list"]),
   connection_item_read: inputs(["item_id", "connection_items_state"]),
   automation_list_runs: autoRefSources,
   automation_update: autoRefSources,
@@ -136,15 +135,15 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
   wiki_merge_page: sameTools(["path", "into"], "wiki_search"),
   wiki_move_page: wikiPathSources,
   wiki_restore_page: inputs(["path", "wiki_search"], ["at", "wiki_page_history"]),
-  space_settings_update: sameTools(["space_id", "expected_updated_at"], "space_list"),
-  space_archive: inputs(["space_id", "space_list"]),
+  space_settings_update: inputs(["space_ref", "space_list"]),
+  space_archive: inputs(["space_ref", "space_list"]),
   task_start: taskKeySources,
-  task_update: taskUpdateSources,
-  task_wait: taskUpdateSources,
-  task_finish: taskUpdateSources,
+  task_update: taskKeySources,
+  task_wait: taskKeySources,
+  task_finish: taskKeySources,
   task_comment: taskKeySources,
-  task_save_result: inputs(["item_id", "space_board_read"]),
-  task_move_here: inputs(["item_id", "space_board_read"]),
+  task_save_result: inputs(["task_ref", "space_board_read"]),
+  task_move_here: inputs(["task_ref", "space_board_read"]),
   email_read: gmailMsgSources,
   email_reply: inputs(
     ["message_ref", "email_search", "email_thread_read"],

@@ -59,14 +59,35 @@ export const mobileRoutes = defineRoutes(
 
     const busHead = Effect.scoped(bus.open()).pipe(Effect.map((opened) => opened.initialSequence))
 
-    const taskPlaces = Effect.fn("MobileRoutes.taskPlaces")(function* (
-      itemIds: ReadonlyArray<string>
+    const spacePlaces = Effect.fn("MobileRoutes.spacePlaces")(function* (
+      linkKeys: ReadonlyArray<string>
     ) {
-      const tasks = yield* Effect.forEach(itemIds, (itemId) =>
-        work.get({ kind: "item", itemId }).pipe(
-          Effect.map((task): [string, TaskRecord][] => [[itemId, task]]),
+      const found = yield* Effect.forEach(linkKeys, (linkKey) =>
+        spaces.getByRef(linkKey).pipe(
+          Effect.flatMap((space) => (space === null ? spaces.get(linkKey) : Effect.succeed(space))),
+          Effect.map((space): [string, PhoneHome][] =>
+            space === null ? [] : [[linkKey, { kind: "space", id: space.space_id }]]
+          ),
           Effect.catch(() => Effect.succeed([]))
         )
+      )
+      return new Map(found.flat())
+    })
+
+    const taskPlaces = Effect.fn("MobileRoutes.taskPlaces")(function* (
+      linkKeys: ReadonlyArray<string>
+    ) {
+      const tasks = yield* Effect.forEach(linkKeys, (linkKey) =>
+        work
+          .get(
+            linkKey.startsWith("work:")
+              ? { kind: "item", itemId: linkKey }
+              : { kind: "ref", taskRef: linkKey }
+          )
+          .pipe(
+            Effect.map((task): [string, TaskRecord][] => [[linkKey, task]]),
+            Effect.catch(() => Effect.succeed([]))
+          )
       )
       const pairs = tasks.flat()
       const spaceIds = pairs.some(([, task]) => task.space_id !== null)
@@ -191,6 +212,7 @@ export const mobileRoutes = defineRoutes(
       )
       const sessionIds = new Map(resolved.flat())
       const taskHomes = yield* taskPlaces(keys.taskIds)
+      const spaceHomes = yield* spacePlaces(keys.spaceKeys)
       const named = [...new Set([...keys.sessionIds, ...sessionIds.values()])]
       const names = new Map(
         (yield* chatsById(named)).map((row): [string, string] => [
@@ -214,7 +236,13 @@ export const mobileRoutes = defineRoutes(
         ...conversationPage({
           history: page,
           progress,
-          lookups: { sessionIds, taskPlaces: taskHomes, names, savedBlocks }
+          lookups: {
+            sessionIds,
+            taskPlaces: taskHomes,
+            spacePlaces: spaceHomes,
+            names,
+            savedBlocks
+          }
         }),
         chats: spaceChats
           .filter(

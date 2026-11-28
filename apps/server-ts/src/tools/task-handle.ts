@@ -14,24 +14,25 @@ export const TASK_OWNER_DESCRIPTION =
 export const TASK_SPACE_RULE =
   "File a Task on the Space whose purpose owns its outcome. Evidence seen on this Space that belongs to another Space's work is not a Task here."
 
+export const taskRevision = (task: {
+  readonly item_id: string
+  readonly history_revision: string | null
+}): string => task.history_revision ?? unsavedTaskRevision(task.item_id)
+
 export const namedLink = (label: string, url: string): string =>
   `[${label.replace(/[\\[\]]/g, "\\$&").replace(/[\r\n]+/g, " ")}](${url})`
 
-export const taskUrl = (task: { readonly item_id: string }): string =>
-  `arden:task/${encodeURIComponent(task.item_id)}`
+export const taskUrl = (task: { readonly task_ref: string }): string =>
+  `arden:task/${encodeURIComponent(task.task_ref)}`
 
 export const taskHandle = (
   run: Pick<ServerRunContext, "observations">,
   task: {
     readonly item_id: string
     readonly stable_key: string
-    readonly updated_at: string
     readonly history_revision: string | null
   }
 ): string => {
-  run.observations.observe(
-    observedKey.task(task.item_id),
-    task.history_revision ?? unsavedTaskRevision(task.item_id)
-  )
-  return `key ${task.stable_key} · updated_at ${task.updated_at}`
+  run.observations.observe(observedKey.task(task.item_id), taskRevision(task))
+  return `key ${task.stable_key}`
 }

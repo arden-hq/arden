@@ -22,7 +22,7 @@ import { defineServerTool, type ServerTool } from "./define.js"
 import type { ServerRunContext } from "./run-context.js"
 import {
   applyWork,
-  OptionalSpaceIdSchema,
+  OptionalSpaceRefSchema,
   readTaskAt,
   runWork,
   taskWriteMetadata,
@@ -33,7 +33,7 @@ import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
 import { optDesc, optInt, optNonEmpty, params, runEffect, writeToolMeta } from "./tool-kit.js"
 
 const TaskParameters = {
-  space_id: OptionalSpaceIdSchema,
+  space_ref: OptionalSpaceRefSchema,
   key: optNonEmpty(
     "Exact key of the Task, from task_get or space_board_read. Omit for the Task this run works on.",
     200
@@ -51,11 +51,11 @@ const KIND_NAME: Record<ContractLine["kind"], string> = {
 const resolveTask = async (
   services: TaskToolServices,
   ctx: ToolContext<ServerRunContext>,
-  input: { readonly space_id?: string | undefined; readonly key?: string | undefined },
+  input: { readonly space_ref?: string | undefined; readonly key?: string | undefined },
   thisChatOnly: boolean
 ): Promise<{ readonly itemId: string; readonly contract: TaskContract }> => {
   if (input.key !== undefined) {
-    const task = await readTaskAt(services, ctx, input.space_id, input.key)
+    const task = await readTaskAt(services, ctx, input.space_ref, input.key)
     if (thisChatOnly && task.home_session_id !== ctx.run.sessionId)
       throw toolRefusal(
         "Propose lines only for a Task this chat works on or started; the owner's words here are about it, not about another chat's Task.",
