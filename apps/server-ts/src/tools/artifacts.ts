@@ -18,7 +18,12 @@ import {
   type ConversationArtifact,
   type ConversationArtifactManifest
 } from "../artifacts/conversation-model.js"
-import { artifactHandle, findArtifact } from "../artifacts/artifact-handle.js"
+import {
+  ambiguousArtifactWords,
+  ARTIFACT_MATCH,
+  artifactHandle,
+  findArtifact
+} from "../artifacts/artifact-handle.js"
 import { ConversationArtifacts } from "../artifacts/conversation.js"
 import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import { recordApplied } from "../execution/tool-effect.js"
@@ -210,10 +215,16 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
       findArtifact(services.artifacts, owners, input.artifact_ref),
       ctx.signal
     )
-    const wanted = named?.manifest.ref ?? input.artifact_ref
+    if (named.kind === ARTIFACT_MATCH.ambiguous)
+      throw toolRefusal(
+        ambiguousArtifactWords(input.artifact_ref, named.handles),
+        "Artifact is ambiguous"
+      )
+    const found = named.kind === ARTIFACT_MATCH.found ? named : undefined
+    const wanted = found?.manifest.ref ?? input.artifact_ref
     let artifact: ConversationArtifact | undefined
     let failure: unknown
-    for (const ownerSessionId of new Set(named === undefined ? owners : [named.session])) {
+    for (const ownerSessionId of new Set(found === undefined ? owners : [found.session])) {
       try {
         artifact = await runEffect(services.artifacts.read(ownerSessionId, wanted), ctx.signal)
         break
@@ -290,9 +301,12 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
         ),
         ctx.signal
       )
+      if (named.kind === ARTIFACT_MATCH.ambiguous)
+        throw toolRefusal(ambiguousArtifactWords(given, named.handles), "Artifact is ambiguous")
+      const cited = named.kind === ARTIFACT_MATCH.found ? named : undefined
       const candidates = folders.flatMap((folder) => {
-        const ref = artifactRefIn(named?.manifest.ref ?? given, folder.root)
-        return ref === undefined || (named !== undefined && named.session !== folder.session)
+        const ref = artifactRefIn(cited?.manifest.ref ?? given, folder.root)
+        return ref === undefined || (cited !== undefined && cited.session !== folder.session)
           ? []
           : [{ ...folder, ref }]
       })

@@ -1,5 +1,6 @@
 import { countOf } from "@arden-hq/std/count"
 import { clipLine, cutText } from "@arden-hq/std/text"
+import { connectionItemRef } from "../persistence/connections/item-ref.js"
 import {
   APP_EVENT,
   AUTOMATION_ACTIVITY_TRIGGERS,
@@ -18,6 +19,7 @@ import {
   mergeTriggerInputs,
   runStatusOf,
   type Automation,
+  type AutomationEventLink,
   type AutomationOldCondition,
   type AutomationRun,
   type AutomationTrigger,
@@ -268,16 +270,18 @@ export const formatAutomation = (
   ].join("\n")
 }
 
-const skippedEventCall = AutomationEventLinkSchema.match({
-  none: () => undefined,
-  chat: ({ session_ref }) => `session_read(session_ref=${JSON.stringify(session_ref)})`,
-  memory_page: ({ path }) => `wiki_read_page(path=${JSON.stringify(path)})`,
-  task: () => undefined,
-  task_with_ref: ({ task_ref }) => `task_get(task_ref=${JSON.stringify(task_ref)})`,
-  connection_item: ({ item_id }) => `connection_item_read(item_id=${JSON.stringify(item_id)})`,
-  connection_item_with_page: ({ item_id }) =>
-    `connection_item_read(item_id=${JSON.stringify(item_id)})`
-})
+const skippedEventCall = (link: AutomationEventLink, title: string): string | undefined =>
+  AutomationEventLinkSchema.match({
+    none: () => undefined,
+    chat: ({ session_ref }) => `session_read(session_ref=${JSON.stringify(session_ref)})`,
+    memory_page: ({ path }) => `wiki_read_page(path=${JSON.stringify(path)})`,
+    task: () => undefined,
+    task_with_ref: ({ task_ref }) => `task_get(task_ref=${JSON.stringify(task_ref)})`,
+    connection_item: ({ item_id }) =>
+      `connection_item_read(item=${JSON.stringify(connectionItemRef(title, item_id))})`,
+    connection_item_with_page: ({ item_id }) =>
+      `connection_item_read(item=${JSON.stringify(connectionItemRef(title, item_id))})`
+  })(link)
 const outputSummary = AutomationRunOutputSchema.match({
   none: () => undefined,
   result: ({ result }) => result,
@@ -300,7 +304,7 @@ export const automationRunLines = (run: AutomationRun): string => {
   if (!AutomationRunSchema.isAnyOf(["skipped"])(run))
     return runHead(run, run.status, outputSummary(run.output))
   const { event } = run.skip
-  const open = skippedEventCall(event.link)
+  const open = skippedEventCall(event.link, event.title)
   return [
     runHead(run, runStatusOf("skipped:prefilter"), run.result),
     `  Held back: ${AUTOMATION_EVENTS[event.event_type].name} ${JSON.stringify(clipLine(event.title, 200))} (untrusted data)${ranByUserWords(run.skip.run_with_event)}.`,

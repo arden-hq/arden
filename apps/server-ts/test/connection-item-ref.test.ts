@@ -4,6 +4,8 @@ import { expect, it } from "vitest"
 
 import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
 import { ConnectionItemStore } from "../src/persistence/connections/store.js"
+import type { AutomationRun } from "@arden-hq/protocol/automations"
+import { automationRunLines } from "../src/tools/automation-tool-text.js"
 import { renderItemsState } from "../src/tools/connection-items.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
@@ -96,4 +98,25 @@ it("keeps a name for an item whose preview expired and refuses a name two items 
     kind: "expired",
     itemId: "item_cccccccc-3333-4333-8333-0000000fedcb"
   })
+})
+
+it("tells the model to open a held-back item by its name", () => {
+  const text = automationRunLines({
+    run_id: "run-1",
+    status: "skipped",
+    started_at: AT,
+    context_mode: "fresh",
+    result: "Held back by the filter.",
+    skip: {
+      kind: "prefilter",
+      event: {
+        event_type: "event_approaching",
+        title: "Invoice due Friday",
+        link: { kind: "connection_item", item_id: "item_aaaaaaaa-1111-4111-8111-000000abcdef" }
+      },
+      run_with_event: { kind: "not_asked" }
+    }
+  } as unknown as AutomationRun)
+  expect(text).toContain('connection_item_read(item="invoice-due-friday~0000abcdef")')
+  expect(text).not.toContain("item_aaaaaaaa")
 })
