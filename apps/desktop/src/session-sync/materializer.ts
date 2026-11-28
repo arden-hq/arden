@@ -53,6 +53,14 @@ export function configureServerEffectRunner(run: ServerEffectRunner): void {
 const applyAcceptedEffects = (event: FramedChatProjectionEvent) =>
   runEffects(applyAcceptedServerEvent(event));
 
+function applyAcceptedEvents(
+  events: readonly FramedChatProjectionEvent[],
+  transcript: { readonly replacesAnswer: boolean } | null
+): void {
+  if (transcript !== null) getState().applyTranscriptEvents(events, transcript.replacesAnswer);
+  for (const event of events) applyAcceptedEffects(event);
+}
+
 interface DeltaBatch {
   pending: {
     readonly sessionId: string | null;
@@ -79,9 +87,9 @@ function flushStreamedDeltas(): void {
   )
     return;
   measurePhase("sync:apply-deltas", () => {
-    for (const event of pending.events) applyAcceptedEffects(event);
-    if (pending.state.projection.kind !== "authoritative") return;
-    getState().applyTranscriptEvents(pending.events);
+    const authoritative = pending.state.projection.kind === "authoritative";
+    applyAcceptedEvents(pending.events, authoritative ? { replacesAnswer: false } : null);
+    if (!authoritative) return;
     if (pending.events.some((event) => event.type === "REASONING_MESSAGE_CONTENT"))
       trimSelectedLiveWork(pending.state);
   });
@@ -171,7 +179,6 @@ function applyLiveEvent(event: FramedChatProjectionEvent, state: RendererSyncSta
   if (!isStreamedDelta(event)) {
     flushStreamedDeltas();
     measurePhase("sync:apply-event", () => {
-      applyAcceptedEffects(event);
       const doc =
         state.projection.kind === "authoritative" ? state.projection.document.content : undefined;
       const replacesAnswer =
@@ -179,7 +186,7 @@ function applyLiveEvent(event: FramedChatProjectionEvent, state: RendererSyncSta
         doc?.answerRetry?.state === "replaced" &&
         event.seq > doc.answerRetry.sinceSequence &&
         !doc.preRetryTextIds.has(event.message_id);
-      getState().applyTranscriptEvents([event], replacesAnswer);
+      applyAcceptedEvents([event], { replacesAnswer });
       if (
         event.type === "TOOL_CALL_START" ||
         event.type === "TOOL_CALL_RESULT" ||

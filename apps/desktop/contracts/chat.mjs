@@ -222,5 +222,12 @@ export default [
     files: ["src/features/chat/components/TurnPhase.tsx"],
     forbid: "JSXIdentifier[name='ThinkingRow'], Identifier[name='ThinkingRow']",
     message: "One live-phase line, trail or no trail: the live row says it; no second thinking row."
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/session-sync/materializer.ts", "src/stores/transcript-actions.ts"],
+    forbid: "CallExpression[callee.property.name='applyTranscriptEvents']",
+    message:
+      "Accepted chat events apply through applyAcceptedEvents in the materializer: transcript first, then effects, in one order."
   }
 ];
