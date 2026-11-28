@@ -25,15 +25,15 @@ export function TaskMeaning({
               {context}
             </div>
           )}
-          <p className="min-w-0 my-0 flex items-baseline [&_strong]:text-ink [&_strong]:font-medium">
+          <div className="min-w-0 my-0 flex items-baseline [&_strong]:text-ink [&_strong]:font-medium">
             <span className="inline-block mr-2 text-muted text-metadata font-medium leading-[var(--leading-metadata)]">
               Next
             </span>
-            <span>
+            <div className="min-w-0 wrap-anywhere [&_.typeset-compact]:inline [&_.typeset-compact]:my-0 [&_.typeset-compact>p]:inline [&_.typeset-compact>p]:my-0">
               {actor && <strong className="mr-1.5">{actor}</strong>}
               {action}
-            </span>
-          </p>
+            </div>
+          </div>
         </div>
       </Card>
       {children}

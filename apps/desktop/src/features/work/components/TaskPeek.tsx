@@ -373,7 +373,15 @@ function TaskPeekContent({
           )
         }
         actor={meaning.actor}
-        action={meaning.action}
+        action={
+          typeof meaning.action === "string" ? (
+            <WikiLinks>
+              <Markdown content={meaning.action} className="typeset-compact" />
+            </WikiLinks>
+          ) : (
+            meaning.action
+          )
+        }
       >
         <Links
           links={[
