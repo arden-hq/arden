@@ -67,6 +67,37 @@ const isUtilityShaped = (token) => {
   return variants.length > 0 || /^-?[a-z][\w-]*-(?:\[|\()|^\[[\w-]+:/.test(utility) || VALUE_ROOT.test(utility);
 };
 
+const pseudoPainters = new Set();
+for (const path of files.filter((file) => file.endsWith(".css"))) {
+  const text = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const rule of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/\bcontent\s*:/.test(rule[2])) continue;
+    if (/::(?:before|after)\s*$/.test(rule[1].trim()))
+      for (const match of rule[1].matchAll(/\.(-?[A-Za-z][\w-]*)/g)) pseudoPainters.add(match[1]);
+  }
+}
+const hairlineOwners = new Set(
+  [...readFileSync(join(src, "components/layout/row-hairlines.css"), "utf8").matchAll(/\.(-?[A-Za-z][\w-]*)/g)].map((match) => match[1])
+);
+const PSEUDO_GEOMETRY = /^(?:-?inset(?:-[xy])?|-?(?:top|right|bottom|left)|w|h|size)-/;
+const PSEUDO_PAINT = /^(?:content|bg|shadow|border|ring|outline|mask)(?:-|$|\[)/;
+const geometryOnly = (text) => {
+  const groups = new Map();
+  for (const token of text.split(/\s+/).filter(Boolean)) {
+    const { variants, utility } = parts(token);
+    const at = variants.findIndex((variant) => variant === "before" || variant === "after");
+    if (at === -1) continue;
+    const group = `${variants.slice(0, at + 1).join(":")}`;
+    const entry = groups.get(group) ?? { geometry: false, paint: false };
+    const bare = utility.replace(/^!/, "");
+    if (PSEUDO_GEOMETRY.test(bare)) entry.geometry = true;
+    if (PSEUDO_PAINT.test(bare) || /^\[(?:content|background|box-shadow|mask)/.test(bare)) entry.paint = true;
+    groups.set(group, entry);
+  }
+  return [...groups.values()].some((entry) => entry.geometry && !entry.paint);
+};
+const orphanGeometry = [];
+
 const uses = new Map();
 const carried = new Set();
 const carriedPrefixes = [];
@@ -92,6 +123,13 @@ for (const path of files.filter((file) => /\.tsx?$/.test(file))) {
         carried.add(token);
         if (token.includes("[") && holdsClasses(node)) noteVariantClasses(token, `${relative(src, path)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
       }
+    }
+    if (text !== undefined && holdsClasses(node) && geometryOnly(text)) {
+      let owner = node;
+      while (owner.parent !== undefined && !ts.isJsxAttribute(owner) && !(ts.isCallExpression(owner) && CLASS_CALLS.has(owner.expression.getText()))) owner = owner.parent;
+      const names = owner.getText().split(/[\s"'`{}(),?:]+/);
+      if (!names.some((name) => hairlineOwners.has(name) && pseudoPainters.has(name)))
+        orphanGeometry.push(`${relative(src, path)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
     }
     if (text !== undefined && holdsClasses(node))
       for (const token of text.split(/\s+/).filter(Boolean)) {
@@ -132,6 +170,9 @@ for (const path of files.filter((file) => file.endsWith(".css") && !file.endsWit
 for (const [name, where] of variantClasses)
   if (!carried.has(name) && !carriedPrefixes.some((prefix) => name.startsWith(prefix)) && !carriedSuffixes.some((suffix) => suffix.length > 2 && name.endsWith(suffix)))
     dead.push({ token: `.${name} in a selector`, where: [...new Set(where)].concat("no element carries this class") });
+
+for (const where of orphanGeometry)
+  dead.push({ token: "before:/after: geometry with no paint and no hairline hook class", where: [where, "name a class listed in row-hairlines.css on the same element so the shared rule draws the line"] });
 
 if (dead.length === 0) {
   console.log(`tailwind-dead: ${uses.size} utility classes, every one produces CSS`);

@@ -13,7 +13,7 @@ export function ChoiceCardGroup(props: ChoiceCardGroupProps): React.JSX.Element 
   if (props.presentation === "checklist") {
     return (
       <div
-        className="surface-panel [--row-pad-inline:0px] flex flex-col pt-1 px-3.5 pb-1.5"
+        className="choice-card-group surface-panel [--row-pad-inline:0px] flex flex-col pt-1 px-3.5 pb-1.5"
         data-surface-level="2"
         data-choice-presentation={props.presentation}
       >
