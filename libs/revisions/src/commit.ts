@@ -164,7 +164,11 @@ export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
       yield* dbTry("record pending writes", () => {
         store.recordPendingWrites(
           commitId,
-          applied.rows.map((row) => ({ path: row.path, oldBlob: row.oldBlob }))
+          applied.rows.map((row) => ({
+            path: row.path,
+            oldBlob: row.oldBlob,
+            newBlob: row.newBlob
+          }))
         )
         store.commitTx()
         pendingCommitId = commitId
@@ -288,7 +292,7 @@ export const recoverPendingWrites = Effect.fn("RevisionCommit.recoverPendingWrit
       row: (typeof open)[number]
     ): Effect.fn.Return<void, RevisionError> {
       const current = yield* workingHash(workingRoot, historyRoot, row.path)
-      if (current === row.oldBlob) return
+      if (current !== row.newBlob || current === row.oldBlob) return
       if (row.oldBlob === null) yield* removeWorkingFile(workingRoot, historyRoot, row.path)
       else
         yield* writeWorkingFile(

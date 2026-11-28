@@ -392,14 +392,23 @@ describe("sqlite revisions repository", () => {
 
   const leaveCrashedCommit = async (
     root: string,
-    pending: ReadonlyArray<{ readonly path: string; readonly oldText: string | null }>
+    pending: ReadonlyArray<{
+      readonly path: string
+      readonly oldText: string | null
+      readonly newText: string | null
+    }>
   ) => {
     const db = new DatabaseSync(join(root, ".managed-history", "revisions.db"))
     const insert = db.prepare(
-      "INSERT INTO rev_pending_writes(commit_id, path, old_blob) VALUES (?, ?, ?)"
+      "INSERT INTO rev_pending_writes(commit_id, path, old_blob, new_blob) VALUES (?, ?, ?, ?)"
     )
     for (const row of pending)
-      insert.run("c".repeat(64), row.path, row.oldText === null ? null : sha(row.oldText))
+      insert.run(
+        "c".repeat(64),
+        row.path,
+        row.oldText === null ? null : sha(row.oldText),
+        row.newText === null ? null : sha(row.newText)
+      )
     db.close()
   }
 
@@ -414,9 +423,9 @@ describe("sqlite revisions repository", () => {
       })
     )
     await leaveCrashedCommit(root, [
-      { path: "a.md", oldText: "one" },
-      { path: "b.md", oldText: "two" },
-      { path: "c.md", oldText: null }
+      { path: "a.md", oldText: "one", newText: "one-updated" },
+      { path: "b.md", oldText: "two", newText: null },
+      { path: "c.md", oldText: null, newText: "three" }
     ])
     await writeFile(join(root, "a.md"), "one-updated")
     await rm(join(root, "b.md"))
@@ -433,6 +442,27 @@ describe("sqlite revisions repository", () => {
     expect(existsSync(join(root, "c.md"))).toBe(false)
   })
 
+  it("leaves an outside edit alone when a crashed commit left a pending row for the path", async () => {
+    const root = await tempRoot()
+    await useRepository(root, (repository) =>
+      repository.commit({
+        operations: [create("a", "a.md", "one"), create("b", "b.md", "two")],
+        actor: "alice",
+        origin: "test",
+        reason: "seed"
+      })
+    )
+    await leaveCrashedCommit(root, [
+      { path: "a.md", oldText: "one", newText: "one-updated" },
+      { path: "b.md", oldText: "two", newText: "two-updated" }
+    ])
+    await writeFile(join(root, "a.md"), "my own edit")
+    await writeFile(join(root, "b.md"), "two-updated")
+    await useRepository(root, () => Effect.void)
+    expect(await readFile(join(root, "a.md"), "utf8")).toBe("my own edit")
+    expect(await readFile(join(root, "b.md"), "utf8")).toBe("two")
+  })
+
   it("opens after a crash even when a pending path was swapped for a folder meanwhile", async () => {
     const root = await tempRoot()
     await useRepository(root, (repository) =>
@@ -444,8 +474,8 @@ describe("sqlite revisions repository", () => {
       })
     )
     await leaveCrashedCommit(root, [
-      { path: "a.md", oldText: "one" },
-      { path: "b.md", oldText: "two" }
+      { path: "a.md", oldText: "one", newText: "one-updated" },
+      { path: "b.md", oldText: "two", newText: "two-updated" }
     ])
     await writeFile(join(root, "b.md"), "two-updated")
     await rm(join(root, "a.md"))
@@ -486,11 +516,9 @@ describe("sqlite revisions repository", () => {
       })
     )
     const db = new DatabaseSync(join(root, ".managed-history", "revisions.db"))
-    db.prepare("INSERT INTO rev_pending_writes(commit_id, path, old_blob) VALUES (?, ?, ?)").run(
-      "f".repeat(64),
-      "a.md",
-      oldBlob
-    )
+    db.prepare(
+      "INSERT INTO rev_pending_writes(commit_id, path, old_blob, new_blob) VALUES (?, ?, ?, ?)"
+    ).run("f".repeat(64), "a.md", oldBlob, sha("in flight"))
     db.close()
     await useRepository(root, (repository) =>
       Effect.gen(function* () {
