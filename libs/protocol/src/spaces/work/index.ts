@@ -104,6 +104,11 @@ export const workRoutes = {
   ),
   looseCollection: (): string => "/spaces/work",
   item: itemRoute("", "Invalid work-item route"),
+  byRef: routeFor(
+    routeSegment(),
+    (taskRef) => `/spaces/work/by-ref/${encodeSegment(taskRef)}`,
+    "Invalid Task ref route"
+  ),
   stop: itemRoute("/stop", "Invalid Task stop route"),
   comment: itemRoute("/comments", "Invalid work-comment route"),
   attachmentUpload: itemRoute("/attachments", "Invalid work-attachment-upload route")

@@ -8,9 +8,11 @@ import {
   ChatEndpointSaveResponseSchema,
   MODEL_ENDPOINT_AUTH,
   ModelEndpointDraftRequestSchema,
+  ModelEndpointSaveResponseSchema,
   ModelEndpointsResponseSchema,
   mapChatEndpointCheck,
   mapChatEndpointSave,
+  mapModelEndpointSave,
   mapModelEndpoints,
   type ChatEndpointDraft,
   type ModelEndpointDraft,
@@ -27,6 +29,11 @@ export const modelEndpointDecoders = {
     ModelEndpointsResponseSchema,
     mapModelEndpoints,
     "Invalid model endpoints"
+  ),
+  save: projectedDecoderFor(
+    ModelEndpointSaveResponseSchema,
+    mapModelEndpointSave,
+    "Invalid model endpoint save result"
   ),
   chatSave: projectedDecoderFor(
     ChatEndpointSaveResponseSchema,
