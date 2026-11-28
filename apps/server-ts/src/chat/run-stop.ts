@@ -1,22 +1,35 @@
+import type { StoredRunTerminalResult } from "../persistence/runs/stored-result.js"
 import type { StoredMessageEnvelope } from "../persistence/transcript/model.js"
 
+export interface StoppedOutput {
+  readonly messages: ReadonlyArray<StoredMessageEnvelope>
+  readonly result: StoredRunTerminalResult | undefined
+}
+
+export const NOTHING_KEPT: StoppedOutput = { messages: [], result: undefined }
+
 export interface RunStop {
-  readonly claim: () => void
+  readonly claim: () => Promise<StoppedOutput>
   readonly claimed: () => boolean
-  readonly keep: (messages: ReadonlyArray<StoredMessageEnvelope>) => void
-  readonly kept: Promise<ReadonlyArray<StoredMessageEnvelope>>
+  readonly producing: () => void
+  readonly keep: (output: StoppedOutput) => void
 }
 
 export const makeRunStop = (): RunStop => {
-  const handoff = Promise.withResolvers<ReadonlyArray<StoredMessageEnvelope>>()
+  const handoff = Promise.withResolvers<StoppedOutput>()
   let claimed = false
+  let producing = false
   return {
     claim: () => {
       claimed = true
+      if (!producing) handoff.resolve(NOTHING_KEPT)
+      return handoff.promise
     },
     claimed: () => claimed,
-    keep: handoff.resolve,
-    kept: handoff.promise
+    producing: () => {
+      producing = true
+    },
+    keep: handoff.resolve
   }
 }
 

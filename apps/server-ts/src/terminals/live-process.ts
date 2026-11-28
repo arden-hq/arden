@@ -28,7 +28,7 @@ export interface LiveProcess {
   readonly exit: () => ProcessExit | undefined
   readonly write: (data: string) => boolean
   readonly interrupt: () => void
-  readonly kill: () => void
+  readonly kill: (graceMs?: number) => void
 }
 
 export const spawnLiveProcess = (
@@ -135,10 +135,11 @@ const spawnPipeProcess = (invocation: ShellInvocation, input: ProcessInput): Liv
       return true
     },
     interrupt: () => toGroup("SIGINT"),
-    kill: () =>
+    kill: (graceMs) =>
       terminate(
         (signal) => signalProcessGroup(child.pid, signal, (s) => child.kill(s)),
-        () => listeners.ended !== undefined
+        () => listeners.ended !== undefined,
+        graceMs
       )
   }
 }
@@ -176,10 +177,11 @@ const spawnPtyProcess = (pty: PtyModule, invocation: ShellInvocation): LiveProce
     interrupt: () => {
       if (listeners.ended === undefined) terminal.write("\u0003")
     },
-    kill: () =>
+    kill: (graceMs) =>
       terminate(
         (signal) => signalProcessGroup(terminal.pid, signal, (s) => terminal.kill(s)),
-        () => listeners.ended !== undefined
+        () => listeners.ended !== undefined,
+        graceMs
       )
   }
 }

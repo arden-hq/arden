@@ -6,7 +6,7 @@ import { makeOpenAiResponsesProvider } from "@arden-hq/loop/providers/openai-res
 import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
 import { runDecoders, runEncoders, runRoutes } from "@arden-hq/protocol/runs"
 import { sessionDecoders, sessionRoutes } from "@arden-hq/protocol/sessions"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { DatabaseSync } from "node:sqlite"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -675,6 +675,53 @@ describe("a chat turn over the OpenAI SDK transport", () => {
     await chat.settled(receiptRunId(await chat.send("Again")), "completed")
   })
 
+  it(
+    "keeps a stopped command's unknown outcome when the command ends later",
+    { timeout: 60_000 },
+    async () => {
+      const model = rig((exchange) =>
+        inputText(exchange).includes("function_call_output")
+          ? (wire) => answer(wire, "Done.")
+          : (wire) => {
+              const item = {
+                type: "function_call",
+                id: "fc-1",
+                call_id: "call-stubborn",
+                name: "exec_command",
+                arguments: JSON.stringify({ cmd: "trap '' TERM; sleep 4", yield_time_ms: 25_000 }),
+                status: "completed"
+              }
+              wire.send({ type: "response.output_item.added", output_index: 0, item })
+              wire.send({ type: "response.output_item.done", output_index: 0, item })
+              wire.send({
+                type: "response.completed",
+                response: { id: "resp-stubborn", output: [item], usage }
+              })
+              wire.end()
+            }
+      )
+      const chat = await started(model.provider)
+      const runId = receiptRunId(
+        await chat.send("Wait a while", { approvalMode: { kind: "mode", mode: "allow" } })
+      )
+      await expect.poll(() => model.exchanges.length, { timeout: 20_000 }).toBeGreaterThan(0)
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      expect(await chat.cancel(runId)).toMatchObject({ ok: true })
+      await chat.settled(runId, "cancelled")
+      const user = (await chat.history()).find((message) => message.role === ROLE.user)
+      const work = await chat.turnWork(user?.turn_id ?? "")
+      await new Promise((resolve) => setTimeout(resolve, 6_000))
+      const database = new DatabaseSync(chat.databasePath, { readOnly: true })
+      const row = database
+        .prepare("SELECT status FROM tool_calls WHERE tool_call_id = ?")
+        .get("call-stubborn")
+      database.close()
+      const stored = row === undefined ? "" : JSON.stringify(row)
+      expect(work).toContain('"outcome":"uncertain"')
+      expect(stored).toContain('"status":"uncertain"')
+    }
+  )
+
   it("quits within its budget while a shell command runs", { timeout: 60_000 }, async () => {
     const model = rig((exchange) =>
       inputText(exchange).includes("function_call_output")
@@ -704,6 +751,52 @@ describe("a chat turn over the OpenAI SDK transport", () => {
     const startedAt = Date.now()
     await chat.stop()
     expect(Date.now() - startedAt).toBeLessThan(7_000)
+  })
+
+  it("ends a command that ignores SIGTERM before quitting", { timeout: 60_000 }, async () => {
+    const folder = await mkdtemp(join(tmpdir(), "arden-stubborn-"))
+    cleanups.push(() => rm(folder, { recursive: true, force: true }))
+    const pidFile = join(folder, "pid")
+    const model = rig((exchange) =>
+      inputText(exchange).includes("function_call_output")
+        ? (wire) => answer(wire, "Done.")
+        : (wire) => {
+            const item = {
+              type: "function_call",
+              id: "fc-1",
+              call_id: "call-stubborn",
+              name: "exec_command",
+              arguments: JSON.stringify({
+                cmd: `echo $$ > ${pidFile}; trap '' TERM; sleep 30`,
+                yield_time_ms: 25_000
+              }),
+              status: "completed"
+            }
+            wire.send({ type: "response.output_item.added", output_index: 0, item })
+            wire.send({ type: "response.output_item.done", output_index: 0, item })
+            wire.send({
+              type: "response.completed",
+              response: { id: "resp-stubborn", output: [item], usage }
+            })
+            wire.end()
+          }
+    )
+    const chat = await started(model.provider)
+    receiptRunId(await chat.send("Wait a while", { approvalMode: { kind: "mode", mode: "allow" } }))
+    await expect
+      .poll(() => readFile(pidFile, "utf8").catch(() => ""), { timeout: 20_000 })
+      .not.toBe("")
+    const pid = Number((await readFile(pidFile, "utf8")).trim())
+    await chat.stop()
+    const alive = (() => {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch {
+        return false
+      }
+    })()
+    expect(alive).toBe(false)
   })
 
   it(

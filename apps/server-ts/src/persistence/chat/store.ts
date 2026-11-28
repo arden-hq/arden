@@ -123,10 +123,13 @@ export interface ChatWriteFailInput {
   readonly message: string
 }
 
-export interface ChatWriteCancelResult {
+export interface ChatWriteCancelRequest {
   readonly runId: string
   readonly sessionId: string
   readonly descendantRunIds: ReadonlyArray<string>
+}
+
+export interface ChatWriteCancelResult extends ChatWriteCancelRequest {
   readonly committed: ChatWriteCommit
 }
 
@@ -389,6 +392,9 @@ export class ChatWriteStore extends Context.Service<
     readonly fail: (
       input: ChatWriteFailInput
     ) => Effect.Effect<ChatWriteTerminalResult, ChatWriteFailure>
+    readonly requestCancel: (
+      input: RunCancelTarget
+    ) => Effect.Effect<ChatWriteCancelRequest, ChatWriteFailure>
     readonly cancel: (
       input: RunCancelTarget,
       kept?: ReadonlyArray<StoredMessageEnvelope>

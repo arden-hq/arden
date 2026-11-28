@@ -2,6 +2,7 @@ import type { ModelProvider } from "@arden-hq/loop"
 import type { ChatAcknowledgementReceipt } from "./message-shape.js"
 import { RUN_EXECUTION } from "@arden-hq/protocol/daemon"
 import { randomUUID } from "node:crypto"
+import { after } from "@arden-hq/std/timer"
 import {
   Cause,
   Context,
@@ -68,7 +69,7 @@ import {
 import { boundAuthority } from "./run-authority.js"
 import type { RunServices, TaskContinuationInput } from "./run-driver-support.js"
 import type { ChatRunner, ServerToolRun } from "./runner-contract.js"
-import type { ActiveRun } from "./run-stop.js"
+import { NOTHING_KEPT, type ActiveRun, type StoppedOutput } from "./run-stop.js"
 
 export type ChatRunnerOptions =
   | { readonly runner: ChatRunner | undefined }
@@ -248,7 +249,12 @@ type StopResult =
   | { readonly kind: "cancelled"; readonly runId: string }
   | { readonly kind: "no_active"; readonly notFound: ChatMessageError }
 
-const STOPPED_OUTPUT_WAIT = "2 seconds"
+const STOPPED_OUTPUT_WAIT_MS = 2_000
+
+interface Stopping {
+  readonly runId: string
+  readonly kept: Promise<StoppedOutput>
+}
 
 const stopRun = Effect.fn("ChatMessage.stopRun")(function* (
   deps: {
@@ -299,69 +305,116 @@ export const makeCancellation = ({
   activeRuns,
   heldBackground
 }: {
-  readonly store: ChatWriteStore["Service"]
-  readonly terminals: TerminalSessions["Service"]
-  readonly runs: RunQueries["Service"]
+  readonly store: Pick<
+    ChatWriteStore["Service"],
+    "requestCancel" | "cancel" | "recordLateOutcome" | "stopEndedWork"
+  >
+  readonly terminals: Pick<TerminalSessions["Service"], "stopRuns">
+  readonly runs: Pick<RunQueries["Service"], "get">
   readonly serverScope: Scope.Scope
   readonly fibers: FiberMap.FiberMap<string, void, unknown>
   readonly lifecycle: Semaphore.Semaphore
   readonly activeRuns: Map<string, ActiveRun>
   readonly heldBackground: HeldBackground
 }): Cancellation => {
-  const stopLive = (input: RunCancelTarget) => {
-    const live = [...activeRuns].find(
-      ([runId, run]) => runId === input.runId || run.sessionId === input.sessionId
-    )?.[1]
-    if (live === undefined) return Effect.succeed([])
-    live.stop.claim()
-    live.controller.abort()
-    return Effect.promise(() => live.stop.kept).pipe(
-      Effect.timeoutOption(STOPPED_OUTPUT_WAIT),
-      Effect.map(Option.getOrElse(() => []))
+  const fenceAndAbort = (input: RunCancelTarget) =>
+    lifecycle.withPermit(
+      Effect.gen(function* () {
+        const fenced = yield* store.requestCancel(input).pipe(Effect.mapError(mapWriteError))
+        const runIds = [fenced.runId, ...fenced.descendantRunIds]
+        terminals.stopRuns(runIds)
+        const handoff = (runId: string): Promise<StoppedOutput> => {
+          const live = activeRuns.get(runId)
+          if (live === undefined) return Promise.resolve(NOTHING_KEPT)
+          const kept = live.stop.claim()
+          live.controller.abort()
+          return kept
+        }
+        return {
+          root: { runId: fenced.runId, kept: handoff(fenced.runId) },
+          descendants: fenced.descendantRunIds.map((runId) => ({ runId, kept: handoff(runId) }))
+        }
+      })
     )
-  }
 
-  const fenceAndAbort = Effect.fn("ChatMessage.fenceAndAbort")(function* (
-    input: RunCancelTarget
-  ): Effect.fn.Return<ChatWriteCancelResult, ChatMessageFailure> {
-    return yield* Effect.uninterruptible(
-      stopLive(input).pipe(
-        Effect.flatMap((kept) =>
-          lifecycle.withPermit(
-            Effect.gen(function* () {
-              const cancelled = yield* store
-                .cancel(input, kept)
-                .pipe(Effect.mapError(mapWriteError))
-              const allRunIds = [cancelled.runId, ...cancelled.descendantRunIds]
-              terminals.stopRuns(allRunIds)
-              yield* stopHeldOfEndedRuns(heldBackground, runs, allRunIds)
-              for (const runId of allRunIds) {
-                activeRuns.get(runId)?.controller.abort()
-                activeRuns.delete(runId)
-                yield* Effect.forkIn(FiberMap.remove(fibers, runId), serverScope)
-              }
-              for (const runId of cancelled.descendantRunIds) {
-                yield* store.cancel({ runId }).pipe(
-                  Effect.catch((cause) =>
-                    cause instanceof ChatWriteError && cause.reason === CHAT_WRITE_FAILURE.not_found
-                      ? Effect.void
-                      : Effect.logWarning("Descendant cancellation remains pending", {
-                          runId,
-                          cause
-                        })
-                  )
-                )
-              }
-              return cancelled
+  const collect = (stopping: {
+    readonly root: Stopping
+    readonly descendants: ReadonlyArray<Stopping>
+  }) =>
+    Effect.promise(async () => {
+      const deadline = Promise.withResolvers<StoppedOutput>()
+      const timer = after(STOPPED_OUTPUT_WAIT_MS, () => deadline.resolve(NOTHING_KEPT))
+      const settle = async (run: Stopping) => ({
+        runId: run.runId,
+        output: await Promise.race([run.kept, deadline.promise])
+      })
+      try {
+        const [root, descendants] = await Promise.all([
+          settle(stopping.root),
+          Promise.all(stopping.descendants.map(settle))
+        ])
+        return { root, descendants }
+      } finally {
+        timer.cancel()
+      }
+    })
+
+  const keepLateResult = (runId: string, output: StoppedOutput) =>
+    output.result === undefined
+      ? Effect.void
+      : store.recordLateOutcome({ runId, result: output.result }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logError("Could not retain the cancelled Run's observed result", {
+              runId,
+              cause
             })
           )
         )
-      )
+
+  const terminalize = (
+    root: { readonly runId: string; readonly output: StoppedOutput },
+    descendants: ReadonlyArray<{ readonly runId: string; readonly output: StoppedOutput }>
+  ) =>
+    lifecycle.withPermit(
+      Effect.gen(function* () {
+        const ended = yield* store.cancel({ runId: root.runId }, root.output.messages).pipe(
+          Effect.tap(() => keepLateResult(root.runId, root.output)),
+          Effect.mapError(mapWriteError),
+          Effect.result
+        )
+        for (const { runId, output } of descendants) {
+          yield* store.cancel({ runId }, output.messages).pipe(
+            Effect.andThen(keepLateResult(runId, output)),
+            Effect.catch((cause) =>
+              cause instanceof ChatWriteError && cause.reason === CHAT_WRITE_FAILURE.not_found
+                ? Effect.void
+                : Effect.logWarning("Descendant cancellation remains pending", { runId, cause })
+            )
+          )
+        }
+        const runIds = [root.runId, ...descendants.map(({ runId }) => runId)]
+        yield* stopHeldOfEndedRuns(heldBackground, runs, runIds)
+        for (const runId of runIds) {
+          activeRuns.delete(runId)
+          yield* Effect.forkIn(FiberMap.remove(fibers, runId), serverScope)
+        }
+        return yield* Effect.fromResult(ended)
+      })
+    )
+
+  const fenceAndStop = Effect.fn("ChatMessage.fenceAndStop")(function* (
+    input: RunCancelTarget
+  ): Effect.fn.Return<ChatWriteCancelResult, ChatMessageFailure> {
+    return yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        const kept = yield* collect(yield* fenceAndAbort(input))
+        return yield* terminalize(kept.root, kept.descendants)
+      })
     )
   })
 
   const requestCancellation = (input: RunCancelTarget) =>
-    stopRun({ store, cancelAgent }, input, fenceAndAbort(input))
+    stopRun({ store, cancelAgent }, input, fenceAndStop(input))
 
   const cancelAgent: (input: {
     readonly runId: string

@@ -392,10 +392,12 @@ export class StreamingTools {
   async settle(): Promise<StreamedToolResults> {
     const completions: Array<DispatchOutput["completions"][number]> = []
     const paused: Array<DispatchOutput["paused"][number]> = []
-    for (const pending of this.pending) {
-      const settled = await pending
-      this.options.run.history.append(...settled.messages)
-      if (settled.kind === "failed") throw settled.cause
+    const settlements = await Promise.all(this.pending)
+    for (const settled of settlements) this.options.run.history.append(...settled.messages)
+    const failed = settlements.find((settled) => settled.kind === "failed")
+    if (failed !== undefined) throw failed.cause
+    for (const settled of settlements) {
+      if (settled.kind === "failed") continue
       completions.push(...settled.output.completions)
       paused.push(...settled.output.paused)
     }

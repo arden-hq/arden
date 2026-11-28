@@ -34,7 +34,10 @@ import { nextId, type PersistenceDeps } from "./deps.js"
 import { outToolStatusList } from "./status-sets.js"
 import { recordFinalRunUsage } from "./run-authority.js"
 import { runTotals, textEnd } from "./recovery-finish.js"
-import { settleTerminalToolsInTransaction } from "./tool-terminal.js"
+import {
+  reconcileStoppedToolResultsInTransaction,
+  settleTerminalToolsInTransaction
+} from "./tool-terminal.js"
 import { takeChatEventsBeforeQueued } from "./chat-events.js"
 import {
   hideFromActiveContext,
@@ -45,6 +48,7 @@ import {
   writeError
 } from "./session-rows.js"
 import {
+  type ChatWriteCancelRequest,
   type ChatWriteCancelResult,
   ChatWriteConflictError,
   type ChatWriteFailInput,
@@ -158,6 +162,49 @@ const rejectUncertainMutationTerminal = Effect.fn(
   }
 })
 
+const keptTail = Effect.fn("SqliteChatWriteStore.keptTail")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly run: RunRow
+    readonly operation: "fail" | "cancel"
+    readonly timestamp: string
+    readonly kept: ReadonlyArray<StoredMessageEnvelope>
+    readonly activeMessages: ReadonlyArray<StoredMessageEnvelope>
+  }
+) {
+  if (input.kept.length === 0) return []
+  const kept = yield* validateInput(MessageListSchema, input.kept, input.operation).pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not keep the stopped Run's output", {
+        runId: input.run.run_id,
+        cause
+      }).pipe(Effect.as([]))
+    )
+  )
+  if (kept.length === 0) return []
+  const stored = new Set(
+    (yield* sql<{ readonly message_id: string }>`
+      SELECT message_id FROM session_messages
+      WHERE session_id = ${input.run.session_id}
+        AND message_id IN ${sql.in(kept.map((message) => message.message_id))}`).map(
+      (row) => row.message_id
+    )
+  )
+  const fresh = kept.filter((message) => {
+    if (stored.has(message.message_id)) return false
+    stored.add(message.message_id)
+    return true
+  })
+  return yield* reconcileStoppedToolResultsInTransaction(sql, {
+    operation: input.operation,
+    sessionId: input.run.session_id,
+    runId: input.run.run_id,
+    terminalAt: input.timestamp,
+    activeMessages: input.activeMessages,
+    kept: fresh
+  })
+})
+
 const terminateRunInTransaction = Effect.fn("SqliteChatWriteStore.terminateRun")(
   function* (options: {
     readonly sql: SqlClient.SqlClient
@@ -179,46 +226,13 @@ const terminateRunInTransaction = Effect.fn("SqliteChatWriteStore.terminateRun")
     const { sql, chatEvents, sessionEvents, run, operation, timestamp } = options
     const pending = yield* loadPendingInTransaction(sql, run, operation)
     const activeMessages = yield* loadActiveMessages(sql, run.session_id, operation)
-    const executed =
-      options.kept.length === 0
-        ? new Set<string>()
-        : new Set(
-            (yield* sql<{ readonly tool_call_id: string }>`
-              SELECT tool_call_id FROM tool_calls WHERE run_id = ${run.run_id}`).map(
-              (row) => row.tool_call_id
-            )
-          )
-    const appended =
-      options.kept.length === 0
-        ? []
-        : yield* validateInput(MessageListSchema, options.kept, operation).pipe(
-            Effect.map((kept) => {
-              const storedResults = new Map(
-                activeMessages.flatMap((message) =>
-                  message.role === ROLE.tool && typeof message.tool_call_id === "string"
-                    ? [[message.tool_call_id, message] as const]
-                    : []
-                )
-              )
-              return kept.flatMap((message) => {
-                if (message.role !== ROLE.tool || typeof message.tool_call_id !== "string")
-                  return [message]
-                const stored = storedResults.get(message.tool_call_id)
-                if (stored !== undefined) return [stored]
-                return executed.has(message.tool_call_id) ? [] : [message]
-              })
-            }),
-            Effect.map((kept) => {
-              const stored = new Set(activeMessages.map((message) => message.message_id))
-              return kept.filter((message) => !stored.has(message.message_id))
-            }),
-            Effect.catch((cause) =>
-              Effect.logWarning("Could not keep the stopped Run's output", {
-                runId: run.run_id,
-                cause
-              }).pipe(Effect.as([]))
-            )
-          )
+    const appended = yield* keptTail(sql, {
+      run,
+      operation,
+      timestamp,
+      kept: options.kept,
+      activeMessages
+    })
     const recoveredTools = yield* settleTerminalToolsInTransaction(sql, {
       ending: "run_ended",
       operation,
@@ -533,13 +547,18 @@ const makeChatFinish = ({
   })
 }
 
+const cancelIds = (input: RunCancelTarget) => ({
+  ...(input.runId === undefined ? {} : { runId: input.runId }),
+  ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId })
+})
+
 export const makeChatTerminal = ({
   writer,
   chatEvents,
   sessionEvents
 }: Pick<PersistenceDeps, "writer" | "chatEvents" | "sessionEvents">): Pick<
   ChatWriteStore["Service"],
-  "finish" | "fail" | "cancel" | "recordLateOutcome"
+  "finish" | "fail" | "requestCancel" | "cancel" | "recordLateOutcome"
 > => {
   const sql = writer.sql
   const recordLateOutcome: ChatWriteStore["Service"]["recordLateOutcome"] = Effect.fn(
@@ -625,6 +644,32 @@ export const makeChatTerminal = ({
       .pipe(Effect.mapError(mapFailure("fail", { runId: valid.runId })))
   })
 
+  const requestCancel = Effect.fn("SqliteChatWriteStore.requestCancel")(function* (
+    input: RunCancelTarget
+  ) {
+    yield* validateInput(RunCancelTargetSchema, input, "cancel")
+    const timestamp = DateTime.formatIso(yield* DateTime.now)
+    return yield* writer
+      .transactInteractive(
+        Effect.gen(function* () {
+          const run = yield* loadActiveRun(sql, input)
+          yield* requireReceiptForRun(sql, run, "cancel")
+          const fenced = yield* fenceRunCancellation({
+            sql,
+            sessionEvents,
+            runId: run.run_id,
+            now: timestamp
+          })
+          return {
+            runId: run.run_id,
+            sessionId: run.session_id,
+            descendantRunIds: fenced.activeRunIds.filter((runId) => runId !== run.run_id)
+          } satisfies ChatWriteCancelRequest
+        })
+      )
+      .pipe(Effect.mapError(mapFailure("cancel", cancelIds(input))))
+  })
+
   const cancel = Effect.fn("SqliteChatWriteStore.cancel")(function* (
     input: RunCancelTarget,
     kept: ReadonlyArray<StoredMessageEnvelope> = []
@@ -670,19 +715,13 @@ export const makeChatTerminal = ({
           } satisfies ChatWriteCancelResult
         })
       )
-      .pipe(
-        Effect.mapError(
-          mapFailure("cancel", {
-            ...(input.runId === undefined ? {} : { runId: input.runId }),
-            ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId })
-          })
-        )
-      )
+      .pipe(Effect.mapError(mapFailure("cancel", cancelIds(input))))
   })
 
   return {
     finish: makeChatFinish({ writer, chatEvents, sessionEvents }),
     fail,
+    requestCancel,
     cancel,
     recordLateOutcome
   }

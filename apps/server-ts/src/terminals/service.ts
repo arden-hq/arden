@@ -9,7 +9,7 @@ export class TerminalSessions extends Context.Service<TerminalSessions, Terminal
     TerminalSessions,
     Effect.acquireRelease(
       Effect.sync(() => makeTerminalStore()),
-      (store) => Effect.sync(() => store.dispose())
+      (store) => Effect.promise(() => store.dispose())
     )
   )
 }

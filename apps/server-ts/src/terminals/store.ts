@@ -17,6 +17,7 @@ const MAX_REPLAY_CHARS = 512 * 1024
 const MAX_READ_CHARS = 64 * 1024
 const MAX_DETACHED = 16
 const CTRL_C = "\u0003"
+const DISPOSE_GRACE_MS = 500
 
 export const TERMINAL_PHASE = { foreground: "foreground", detached: "detached" } as const
 
@@ -108,7 +109,7 @@ export interface TerminalStore {
   readonly peekExitNotice: (id: number) => ExitNotice | undefined
   readonly takeExitNotice: (id: number) => ExitNotice | undefined
   readonly subscribe: (listener: (event: TerminalEvent) => void) => () => void
-  readonly dispose: () => void
+  readonly dispose: () => Promise<void>
 }
 
 export const makeTerminalStore = (): TerminalStore => {
@@ -198,7 +199,9 @@ export const makeTerminalStore = (): TerminalStore => {
     },
     release: (id) => {
       const entry = entries.get(id)
-      if (entry !== undefined) drop(entry)
+      if (entry === undefined) return
+      if (entry.info.exit !== undefined) drop(entry)
+      else entry.process.onExit(() => drop(entry))
     },
     detach: (id) => {
       const entry = entries.get(id)
@@ -307,11 +310,20 @@ export const makeTerminalStore = (): TerminalStore => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    dispose: () => {
-      for (const entry of [...entries.values()]) {
-        entry.process.kill()
-        drop(entry)
-      }
+    dispose: async () => {
+      const live = [...entries.values()]
+      const exited = live.map(
+        (entry) =>
+          new Promise<void>((resolve) => {
+            entry.process.onExit(() => resolve())
+          })
+      )
+      for (const entry of live) entry.process.kill(DISPOSE_GRACE_MS)
+      const bound = Promise.withResolvers<void>()
+      const timer = after(DISPOSE_GRACE_MS * 2, bound.resolve)
+      await Promise.race([Promise.all(exited), bound.promise])
+      timer.cancel()
+      for (const entry of live) drop(entry)
       listeners.clear()
     }
   }

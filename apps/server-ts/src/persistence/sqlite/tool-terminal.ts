@@ -396,6 +396,61 @@ const recoverTerminalToolMessages = Effect.fn("ToolTranscript.recoverTerminalToo
   }
 )
 
+export const reconcileStoppedToolResultsInTransaction = Effect.fn(
+  "ToolTranscript.reconcileStoppedToolResults"
+)(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly operation: "fail" | "cancel"
+    readonly sessionId: string
+    readonly runId: string
+    readonly terminalAt: string
+    readonly activeMessages: ReadonlyArray<StoredMessageEnvelope>
+    readonly kept: ReadonlyArray<StoredMessageEnvelope>
+  }
+) {
+  yield* markRunToolExecutionsUncertainInTransaction(
+    sql,
+    input.runId,
+    input.terminalAt,
+    "run_ended"
+  )
+  const executions = new Map(
+    (yield* loadSettledRunToolExecutionsInTransaction(sql, input.runId)).map((item) => [
+      item.toolCallId,
+      item
+    ])
+  )
+  const answered = new Set(
+    input.activeMessages.flatMap((message) =>
+      message.role === ROLE.tool && typeof message.tool_call_id === "string"
+        ? [message.tool_call_id]
+        : []
+    )
+  )
+  const recover: RecoverToolTranscriptInput = { ...input, executions: [...executions.values()] }
+  return yield* Effect.forEach(input.kept, (message) => {
+    if (
+      message.role !== ROLE.tool ||
+      typeof message.tool_call_id !== "string" ||
+      message.async_tool_launch !== undefined
+    )
+      return Effect.succeed([message])
+    if (answered.has(message.tool_call_id)) return Effect.succeed([])
+    const exec = executions.get(message.tool_call_id)
+    if (exec === undefined) return Effect.succeed([message])
+    return decodeEnvelope(recover, {
+      ...(exec.result.message_extras ?? {}),
+      message_id: message.message_id,
+      role: ROLE.tool,
+      created_at: exec.endedAt,
+      tool_call_id: exec.toolCallId,
+      content: exec.result.content,
+      ...mediaOf(exec)
+    }).pipe(Effect.map((durable) => [durable]))
+  }).pipe(Effect.map((messages) => messages.flat()))
+})
+
 const TERMINAL_BY_OP: Record<"finish" | "fail" | "cancel", "completed" | "failed" | "cancelled"> = {
   finish: "completed",
   fail: "failed",

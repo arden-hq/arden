@@ -9,7 +9,8 @@ import {
   answered,
   llamaChunk,
   provider,
-  request
+  request,
+  weather
 } from "./chat-completions-kit.js"
 
 describe("Chat Completions failures", () => {
@@ -81,6 +82,37 @@ describe("Chat Completions failures", () => {
       reason: "llama.cpp response stream ended before a terminal event"
     })
     expect(completionOf(items).message.content).toBe("Whole.")
+    expect(transport.requests).toHaveLength(2)
+  })
+
+  it("retries a body that closes during a tool call without a finish reason", async () => {
+    const call = (args: string) =>
+      llamaChunk({
+        tool_calls: [
+          {
+            index: 0,
+            id: "call-cut",
+            type: "function",
+            function: { name: "weather", arguments: args }
+          }
+        ]
+      })
+    for (const cut of [[call('{"city":')], [call('{"city":"Oslo"}')]]) {
+      const { provider: cc, transport } = provider([() => sseResponse(cut), answered("Whole.")])
+      const items = await collect(cc.stream(request({ tools: [weather] })))
+      const completion = completionOf(items)
+      expect(completion.message.tool_calls).toBeNull()
+      expect(completion.message.content).toBe("Whole.")
+      expect(transport.requests).toHaveLength(2)
+    }
+  })
+
+  it("retries a body that closes after only a role chunk", async () => {
+    const { provider: cc, transport } = provider([
+      () => sseResponse([llamaChunk({ role: ROLE.assistant })]),
+      answered("Whole.")
+    ])
+    expect(completionOf(await collect(cc.stream(request()))).message.content).toBe("Whole.")
     expect(transport.requests).toHaveLength(2)
   })
 

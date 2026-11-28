@@ -12,6 +12,9 @@ import {
   type Toolset,
   MODEL_PROVIDER_PROTOCOL
 } from "../src/index.js"
+import { abortError } from "../src/abort.js"
+import { makeHistoryBuffer, renderInteraction } from "../src/agent/history.js"
+import { runModelTurn } from "../src/agent/model-turn.js"
 import { deferred } from "./kit.js"
 
 const response = (
@@ -83,7 +86,7 @@ describe("cancellation mid-stream", () => {
 
     await expect(run).rejects.toMatchObject({ name: "AbortError" })
     expect(providerSignal?.aborted).toBe(true)
-    expect(finishes).toBe(1)
+    await expect.poll(() => finishes).toBe(1)
   })
 
   it("never executes queued calls after cancellation when the active call releases its locks", async () => {
@@ -221,7 +224,7 @@ describe("stopping a streaming reply", () => {
     ready: Promise<void> = Promise.resolve()
   ): Promise<ReadonlyArray<ChatMessage>> => {
     const streamed = deferred()
-    let finished: ReadonlyArray<ChatMessage> = []
+    const finished = deferred<ReadonlyArray<ChatMessage>>()
     let minted = 0
     const agent = makeAgent(
       { model: "test-model", mintMessageId: (kind) => `${kind}-${(minted += 1)}` },
@@ -237,9 +240,7 @@ describe("stopping a streaming reply", () => {
         },
         toolset,
         hooks: {
-          onFinish: (_text, _steps, messages) => {
-            finished = messages
-          }
+          onFinish: (_text, _steps, messages) => finished.resolve(messages)
         }
       }
     )
@@ -250,7 +251,7 @@ describe("stopping a streaming reply", () => {
     await new Promise<void>((resolve) => setImmediate(resolve))
     controller.abort()
     await expect(run).rejects.toMatchObject({ name: "AbortError" })
-    return finished
+    return finished.promise
   }
 
   it("keeps the text and reasoning written so far as a stopped reply", async () => {
@@ -330,5 +331,150 @@ describe("stopping a streaming reply", () => {
         content: "Tool call cancelled."
       }
     ])
+  })
+
+  it("keeps the result of a streamed tool that finished while an earlier one still runs", async () => {
+    const fastDone = deferred()
+    const ready = (id: string, name: string): ModelStreamItem => ({
+      _tag: "OutputItemReady",
+      message: {
+        role: ROLE.assistant,
+        content: null,
+        reasoning_content: null,
+        tool_calls: [{ id, type: "function", function: { name, arguments: "{}" } }]
+      }
+    })
+    const messages = await stopAfter(
+      [ready("call-slow", "wait"), ready("call-fast", "fast")],
+      {
+        entries: () => [tool("wait"), tool("fast")],
+        loadedNames: () => new Set<string>(),
+        load: () => undefined,
+        execute: (request) => {
+          if (request.name === "wait") return new Promise(() => undefined)
+          fastDone.resolve()
+          return { content: "fast done", preview: "fast done" }
+        }
+      },
+      fastDone.promise
+    )
+    const results = messages.flatMap((message) =>
+      message.role === ROLE.tool ? [[message.tool_call_id, message.content]] : []
+    )
+    expect(results).toEqual([
+      ["call-slow", "Tool call cancelled."],
+      ["call-fast", "fast done"]
+    ])
+  })
+})
+
+const settlesWithin = <A>(promise: Promise<A>, ms: number): Promise<A | "still waiting"> =>
+  Promise.race([
+    promise,
+    new Promise<"still waiting">((resolve) => setTimeout(() => resolve("still waiting"), ms))
+  ])
+
+const silentToolset: Toolset = {
+  entries: () => [],
+  loadedNames: () => new Set<string>(),
+  load: () => undefined,
+  execute: () => ({ content: "unused", preview: "unused" })
+}
+
+describe("a stopped stream rejects promptly", () => {
+  it("does not wait for a provider session that never opens", async () => {
+    const agent = makeAgent(
+      { model: "test-model" },
+      {
+        provider: {
+          protocolVersion: MODEL_PROVIDER_PROTOCOL,
+          stream: () => [response({ content: "unused" })],
+          openSession: () => new Promise(() => undefined)
+        },
+        toolset: silentToolset
+      }
+    )
+    const controller = new AbortController()
+    const run = agent.run([{ role: ROLE.user, content: "hello" }], { signal: controller.signal })
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    controller.abort()
+    expect(
+      await settlesWithin(
+        run.catch((cause: Error) => cause.name),
+        1_000
+      )
+    ).toBe("AbortError")
+  })
+
+  it("does not wait for a finish hook that never returns", async () => {
+    const streamed = deferred()
+    const agent = makeAgent(
+      { model: "test-model" },
+      {
+        provider: {
+          protocolVersion: MODEL_PROVIDER_PROTOCOL,
+          stream: () =>
+            (async function* () {
+              yield { _tag: "TextDelta" as const, content: "partial" }
+              streamed.resolve()
+              await new Promise(() => undefined)
+            })()
+        },
+        toolset: silentToolset,
+        hooks: { onFinish: () => new Promise(() => undefined) }
+      }
+    )
+    const controller = new AbortController()
+    const run = agent.run([{ role: ROLE.user, content: "hello" }], { signal: controller.signal })
+    await streamed.promise
+    controller.abort()
+    expect(
+      await settlesWithin(
+        run.catch((cause: Error) => cause.name),
+        1_000
+      )
+    ).toBe("AbortError")
+  })
+})
+
+describe("stopping a reply after its stream ended", () => {
+  it("keeps the reply's text when stopped while the reply is being settled", async () => {
+    const controller = new AbortController()
+    const history = makeHistoryBuffer([{ role: ROLE.user, content: "hello" }])
+    const turn = runModelTurn({
+      provider: {
+        protocolVersion: MODEL_PROVIDER_PROTOCOL,
+        stream: () => [
+          { _tag: "TextDelta", content: "Let me check" },
+          response({
+            content: "Let me check",
+            finishReason: "tool_calls",
+            toolCalls: [{ id: "call-1", name: "wait" }]
+          })
+        ]
+      },
+      request: {
+        messages: history.messages,
+        renderInteraction,
+        model: "test-model",
+        tools: [],
+        deferredTools: [],
+        toolChoice: "auto",
+        signal: controller.signal
+      },
+      history,
+      metas: new Map(),
+      emit: async (event) => {
+        if (event._tag !== "ToolInputStarted") return
+        controller.abort()
+        throw abortError()
+      }
+    })
+    await expect(turn).rejects.toMatchObject({ name: "AbortError" })
+    expect(history.messages.at(-1)).toMatchObject({
+      role: ROLE.assistant,
+      content: "Let me check",
+      stopped: true
+    })
   })
 })
