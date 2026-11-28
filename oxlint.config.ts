@@ -121,11 +121,11 @@ const noDefaultFolders: Restriction = {
 }
 const noEscapedUnderscore: Restriction = {
   selector: [
-    ":not(JSXAttribute) > Literal[raw=/^[\"'].*\\\\_/]",
-    ":not(TaggedTemplateExpression) > TemplateLiteral > TemplateElement[value.raw=/\\\\_/]"
+    String.raw`:not(JSXAttribute) > Literal[raw=/^["'].*\\_/]`,
+    String.raw`:not(TaggedTemplateExpression) > TemplateLiteral > TemplateElement[value.raw=/\\_/]`
   ].join(", "),
   message:
-    "A class string needs `\\_` to keep an underscore in a Tailwind arbitrary value, and a JS string drops that backslash so the element never gets the generated class: write the string as String.raw`...` or a JSX attribute."
+    "Tailwind needs a backslash before an underscore in an arbitrary value, and a plain JS string drops it, so the element never gets the generated class: write the class string as a String.raw template or a JSX attribute."
 }
 const baseRestricted: Restriction[] = [noEnum, noForTestExport, noInlineErrorMessage, noEscapedUnderscore]
 const noGetStateInMemo = {

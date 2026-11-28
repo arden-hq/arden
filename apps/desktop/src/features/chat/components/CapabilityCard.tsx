@@ -142,17 +142,23 @@ function CapabilityCard({
         <SettledCardSection>
           {outcome === "expired" && (
             <SettledCardPart kind="note">
-              <p className="ask-fold__note my-0 text-muted [font:var(--type-meta)]">Offer expired</p>
+              <p className="ask-fold__note my-0 text-muted [font:var(--type-meta)]">
+                Offer expired
+              </p>
             </SettledCardPart>
           )}
           <SettledCardPart kind="question">
             <p className="ask-fold__question my-0 text-muted [font:var(--type-chat-detail)] [text-wrap:pretty]">
               {proposal.need}
               {at !== undefined && (
-                <span className="ask-fold__time ms-2 text-muted [font:var(--type-meta)] text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">Offered {settledClock(at)}</span>
+                <span className="ask-fold__time ms-2 text-muted [font:var(--type-meta)] text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
+                  Offered {settledClock(at)}
+                </span>
               )}
               {answer?.at !== undefined && (
-                <span className="ask-fold__time ms-2 text-muted [font:var(--type-meta)] text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">Answered {settledClock(answer.at)}</span>
+                <span className="ask-fold__time ms-2 text-muted [font:var(--type-meta)] text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
+                  Answered {settledClock(answer.at)}
+                </span>
               )}
             </p>
           </SettledCardPart>

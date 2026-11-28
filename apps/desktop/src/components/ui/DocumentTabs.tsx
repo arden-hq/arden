@@ -256,7 +256,10 @@ function TabButton({
         <span className="arden-tab-content">
           {tab.lead}
           {showLabel && (
-            <span ref={labelRef} className="arden-tab-label min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+            <span
+              ref={labelRef}
+              className="arden-tab-label min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+            >
               {tab.label}
             </span>
           )}

@@ -112,7 +112,9 @@ export function FocusAsk({
         <AskPart kind="answer">
           <p className="ask-block__answer grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-1.5 my-0 [font:var(--type-chat-detail)]">
             <span className="ask-block__answer-label text-muted">Your answer:</span>
-            <span className="ask-block__answer-text text-ink-soft [overflow-wrap:anywhere]">{settledAnswer(settledChoice)}</span>
+            <span className="ask-block__answer-text text-ink-soft [overflow-wrap:anywhere]">
+              {settledAnswer(settledChoice)}
+            </span>
           </p>
         </AskPart>
       </AskShell>

@@ -16,8 +16,7 @@ const TONE_STATUS_CLASS: Record<"success" | "warning" | "danger" | "info", strin
   info: "text-muted"
 };
 
-const TOAST_CLASS =
-  String.raw`arden-toast relative w-[min(21.25rem,calc(100vw-2rem))] py-3 ps-4 pe-3 flex items-start gap-2 text-left border border-edge rounded-[var(--r-shell-square)] text-ink bg-[var(--panel-strong)] shadow-[var(--shadow-5)] pointer-events-auto [&_.arden-toast\_\_close]:flex-none [&_.arden-toast\_\_close]:mt-[calc((var(--control-size-sm)-var(--control-size-2xs))/2)]`;
+const TOAST_CLASS = String.raw`arden-toast relative w-[min(21.25rem,calc(100vw-2rem))] py-3 ps-4 pe-3 flex items-start gap-2 text-left border border-edge rounded-[var(--r-shell-square)] text-ink bg-[var(--panel-strong)] shadow-[var(--shadow-5)] pointer-events-auto [&_.arden-toast\_\_close]:flex-none [&_.arden-toast\_\_close]:mt-[calc((var(--control-size-sm)-var(--control-size-2xs))/2)]`;
 
 export function ToastLayout({
   tone,
