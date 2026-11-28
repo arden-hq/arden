@@ -75,6 +75,9 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/permissions/default-mode": ["/permissions/default-mode"],
     "/permissions/rules": ["/permissions/rules"],
     "/permissions/rules/spaces/:spaceId": [`/permissions/rules/spaces/${ids.space}`],
+    "/permissions/rules/automations/:automationId": [ids.busyAutomation, ids.freshAutomation].map(
+      (id) => `/permissions/rules/automations/${id}`
+    ),
     "/permissions/command-sandbox": ["/permissions/command-sandbox"],
     "/mcp/presets": ["/mcp/presets"],
     "/mcp/servers": ["/mcp/servers"],
