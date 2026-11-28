@@ -32,7 +32,7 @@ const GLANCE_LINK_CLASS =
   "text-inherit type-[inherit] underline decoration-line-strong underline-offset-[3px] cursor-pointer transition-[text-decoration-color] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:decoration-current focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] focus-visible:rounded-mark [.glance-caption_&]:decoration-transparent group-hover/tile:[.glance-caption_&]:decoration-line-strong hover:[.glance-caption_&]:decoration-current [.glance-cell_&]:line-clamp-2 [.glance-cell_&]:max-w-full [.glance-cell_&]:text-ink-soft [.glance-cell_&]:decoration-transparent [.glance-cell_&]:text-balance group-hover/cell:decoration-line-strong [.glance-create_&]:inline [.glance-create_&]:text-ink [.glance-create_&]:line-clamp-none [.glance-create_&]:decoration-line-strong [.glance-create_&]:[i_&]:decoration-transparent [.glance-create_&]:[i_&]:text-muted group-hover/create:[i_&]:decoration-line-strong hover:[.glance-create_&]:[i_&]:text-ink hover:[.glance-create_&]:[i_&]:decoration-current";
 
 const GLANCE_CELL_CLASS =
-  "glance-cell group/cell flex flex-col items-start gap-0.5 min-w-0 text-muted text-label leading-[var(--leading-label)] text-left transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-surface-soft [&_i]:mt-auto [&_i]:max-w-full [&_i]:truncate [&_i]:text-metadata [&_i]:leading-[var(--leading-metadata)] [&_i]:not-italic [&_i]:text-whisper";
+  "glance-cell group/cell flex flex-col items-start gap-0.5 min-w-0 text-muted type-[400_var(--text-label)/1.25_var(--sans)] text-left transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-surface-soft [&_i]:mt-auto [&_i]:max-w-full [&_i]:truncate [&_i]:type-[400_var(--text-metadata)/1.3_var(--sans)] [&_i]:not-italic [&_i]:text-whisper";
 
 export function GlancePage({
   label,
@@ -57,7 +57,7 @@ export function GlancePage({
 
 export function GlanceBar({ children }: { children: ReactNode }): ReactElement {
   return (
-    <div className="mx-1 mt-0 mb-2.5 text-label leading-[var(--leading-body)] text-whisper [&_button]:type-[inherit] [&_button]:text-muted [&_button]:py-0.5 [&_button]:px-0 [&_button]:rounded-mark [&_button]:cursor-default [&_button:hover]:text-ink [&_button:focus-visible]:outline-none [&_button:focus-visible]:shadow-[var(--focus-ring)]">
+    <div className="mx-1 mt-0 mb-2.5 type-[400_var(--text-label)/1.4_var(--sans)] text-whisper [&_button]:type-[inherit] [&_button]:text-muted [&_button]:py-0.5 [&_button]:px-0 [&_button]:rounded-mark [&_button]:cursor-default [&_button:hover]:text-ink [&_button:focus-visible]:outline-none [&_button:focus-visible]:shadow-[var(--focus-ring)]">
       {children}
     </div>
   );
@@ -254,7 +254,7 @@ export function GlanceSub({
 
 export function GlanceExtra({ children }: { children: ReactNode }): ReactElement {
   return (
-    <span className='flex flex-col gap-0.5 mt-auto pt-3 max-w-[64ch] w-full min-w-0 text-label leading-[var(--leading-body)] text-whisper [&>span]:min-w-0 [&>span]:max-w-full [&>span]:truncate group-data-[tone="failing"]/tile:pb-1'>
+    <span className='flex flex-col gap-0.5 mt-auto pt-3 max-w-[64ch] w-full min-w-0 type-[400_var(--text-label)/1.45_var(--sans)] text-whisper [&>span]:min-w-0 [&>span]:max-w-full [&>span]:truncate group-data-[tone="failing"]/tile:pb-1'>
       {children}
     </span>
   );
@@ -342,7 +342,7 @@ export function GlanceNamesToggle({
   return (
     <button
       type="button"
-      className="text-label leading-[var(--leading-subsection)] text-whisper p-0 cursor-pointer hover:text-ink"
+      className="type-[400_var(--text-label)/1.35_var(--sans)] text-whisper p-0 cursor-pointer hover:text-ink"
       onClick={onPress}
     >
       {children}
@@ -352,7 +352,7 @@ export function GlanceNamesToggle({
 
 export function GlanceCellsLabel({ children }: { children: ReactNode }): ReactElement {
   return (
-    <div className="mt-4 mx-1 mb-1.5 font-medium text-metadata leading-[var(--leading-title)] text-whisper">
+    <div className="mt-4 mx-1 mb-1.5 type-[500_var(--text-metadata)/1.2_var(--sans)] text-whisper">
       {children}
     </div>
   );
@@ -382,7 +382,7 @@ export function GlanceHiddenCell({
   return (
     <button
       type="button"
-      className="flex flex-col items-center justify-center gap-0.5 min-w-0 text-whisper text-label leading-[var(--leading-label)] text-left bg-transparent shadow-[inset_0_0_0_1px_var(--line)] cursor-default transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-surface-soft"
+      className="flex flex-col items-center justify-center gap-0.5 min-w-0 text-whisper type-[400_var(--text-label)/1.25_var(--sans)] text-left bg-transparent shadow-[inset_0_0_0_1px_var(--line)] cursor-default transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-surface-soft"
       data-plate="cell"
       onClick={onPress}
     >

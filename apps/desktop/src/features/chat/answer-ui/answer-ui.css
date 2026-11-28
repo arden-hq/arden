@@ -4,7 +4,7 @@
   transition: none !important;
   animation: none !important;
 }
-.au-block :where(ol, li:not([data-inset]), figure, figcaption, img, .remote-image) {
+.au-block :where(ol, li:not([data-inset]), figure, figcaption, img) {
   margin-block: 0;
   padding: 0;
   list-style: none;

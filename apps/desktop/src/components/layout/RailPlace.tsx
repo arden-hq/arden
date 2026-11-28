@@ -65,7 +65,7 @@ export function RailPlaceHead({
       >
         {heading === undefined ? (
           <div
-            className="grid grid-cols-[minmax(0,1fr)] min-w-0 flex-1 [animation:railBarContent_var(--motion-snap)_var(--smooth-out)_var(--motion-fast)_backwards] motion-reduce:animate-none [&>*]:w-auto [&>*]:min-w-0 [&>*]:ms-[max(0px,calc(var(--rail-label-inset)-var(--hang-start)))] [&>*]:me-[max(0px,calc(var(--rail-end-inset)-var(--hang-end)))]"
+            className="grid grid-cols-[minmax(0,1fr)] min-w-0 flex-1 [animation:railBarContent_var(--motion-snap)_var(--smooth-out)_var(--motion-fast)_backwards] motion-reduce:animate-none [&>*]:w-auto [&>*]:min-w-0 [&>*]:ms-[max(0px,calc(var(--rail-label-inset)-var(--hang-start)))] [&>*]:me-[max(0px,calc(var(--rail-end-inset)-var(--hang-end)))] [&>.contents>*]:w-auto [&>.contents>*]:min-w-0 [&>.contents>*]:ms-[max(0px,calc(var(--rail-label-inset)-var(--hang-start)))] [&>.contents>*]:me-[max(0px,calc(var(--rail-end-inset)-var(--hang-end)))]"
             key={content.kind === "heading" ? undefined : content.swapKey}
           >
             {content.kind === "heading" ? undefined : content.children}

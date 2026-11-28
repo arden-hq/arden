@@ -337,7 +337,7 @@ export function SurfaceBody(
 
 export function SurfaceNav({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <div className="flex-none pt-3 px-[var(--surface-inset)] pb-0 [&>.arden-tabs]:w-full [&>.arden-tabs>[role=tab]]:flex-1 [&>.arden-tabs>[role=tab]]:justify-center">
+    <div className="flex-none pt-3 px-[var(--surface-inset)] pb-0 [&>.contents>.arden-tabs]:w-full [&>.contents>.arden-tabs>[role=tab]]:flex-1 [&>.contents>.arden-tabs>[role=tab]]:justify-center">
       {children}
     </div>
   );
@@ -582,7 +582,7 @@ function CardFrame({
         "layout-card [--surface-radius:var(--r-self)] min-w-0 p-[var(--surface-inset)] empty:hidden",
         kind === CARD_KIND.rows &&
           clsx(
-            "[--surface-inset:calc(var(--card-inset)-var(--card-row-inset))] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-row-inset)] [--row-pad-block:var(--space-1)] bg-[var(--group-fill)] [&_.layout-card-block]:px-[var(--card-row-inset)]",
+            "[--surface-inset:calc(var(--card-inset)-var(--card-row-inset))] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-row-inset)] [--row-pad-block:var(--space-1)] bg-[var(--group-fill)] [&_.layout-card-block]:px-[var(--card-row-inset)] [&>:where(:not(.list-row,.list-row-line,.layout-card-block,[data-row-group],:has(.list-row,.layout-card-block,[data-row-group])))]:px-[var(--card-row-inset)]",
             rowDensity === "settings" ? ["grid", SETTINGS_DENSITY] : "flex flex-col",
             ROW_LIST
           ),

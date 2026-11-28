@@ -711,7 +711,3 @@
   height: var(--trail-glyph);
   flex-shrink: 0;
 }
-.board-chat .board-trace-row,
-.board-chat .board-trace-row:hover {
-  background: transparent;
-}

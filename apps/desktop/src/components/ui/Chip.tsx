@@ -72,12 +72,12 @@ export function Chip({
       data-tone={tone}
       {...rest}
       className={clsx(
-        "chip inline-flex items-center tracking-[var(--tracking-title)] transition-[background-color,border-color,box-shadow,color,transform,scale] duration-check ease-out select-none active:scale-[var(--press-scale)]",
+        "chip inline-flex items-center tracking-[var(--tracking-title)] transition-[background-color,border-color,box-shadow,color,transform,scale] duration-check ease-out select-none",
         sizeClass[size],
         leading != null ? ICON_SIDE.left : TEXT_SIDE.left,
         trailing != null ? ICON_SIDE.right : TEXT_SIDE.right,
         styleFor(variant, tone, active),
-        disabled && "cursor-not-allowed pointer-events-none active:scale-100",
+        disabled ? "cursor-not-allowed pointer-events-none" : "active:scale-[var(--press-scale)]",
         className
       )}
     >

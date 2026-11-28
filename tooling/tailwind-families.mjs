@@ -99,7 +99,7 @@ export const familyOfProperty = (property) => {
   return [property];
 }
 
-const TEXT_SIZES = /^(?:xs|sm|base|lg|xl|[2-9]xl|2xs|\[\d.*\]|\[length:.*\]|body|label|metadata|lede|title|section|subsection|display-title)$/;
+const TEXT_SIZES = /^(?:xs|sm|base|lg|xl|[2-9]xl|2xs|\[\d.*\]|\[length:.*\]|body|label|metadata|lede|title|section|subsection|display-title|fixed-metadata|fixed-label|fixed-body|fixed-subsection)$/;
 export function utilityFamilies(raw) {
   let token = raw.replace(/^!/, "").replace(/!$/, "");
   const arbitrary = token.match(/^\[([a-z-]+):[^\]]+\]$/);

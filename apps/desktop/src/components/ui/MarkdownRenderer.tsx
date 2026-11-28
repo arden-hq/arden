@@ -392,8 +392,8 @@ function TableCell({ children, ...rest }: React.TdHTMLAttributes<HTMLTableCellEl
     >
       <div
         className={clsx(
-          "md-table__cell-text max-w-96 break-words data-[long]:min-w-56",
-          wide && "block max-w-68 truncate"
+          "md-table__cell-text break-words data-[long]:min-w-56",
+          wide ? "block max-w-68 truncate" : "max-w-96"
         )}
         data-long={isLongCell(text) ? "" : undefined}
       >

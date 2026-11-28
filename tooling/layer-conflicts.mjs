@@ -119,9 +119,10 @@ function* classNames(code) {
     const tokens = [];
     const stack = [];
     let ternaries = 0;
-    const scan = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'`])((?:(?!\1)[^\\]|\\.)*?)\1|(\?\?|\?\.)|(\?)|(:)|([,()])/g;
+    const scan = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'`])((?:(?!\1)[^\\]|\\.)*?)\1|(\?\?|\?\.)|(\?)|(:)|([,()])|(&&|\|\|)/g;
     let depth = 0;
     let previous = "";
+    const scopes = [{ conditional: false, group: undefined }];
     for (const m of expression.matchAll(scan)) {
       if (m[0].startsWith("//") || m[0].startsWith("/*")) continue;
       if (m[1]) {
@@ -132,8 +133,10 @@ function* classNames(code) {
           continue;
         }
         const branch = previous === "?" || previous === ":" ? stack.at(-1) : undefined;
-        const group = branch ? `${branch.id}:${branch.side}` : undefined;
-        for (const token of m[2].replace(/\$\{[^}]*\}/g, " ").split(/\s+/).filter(Boolean)) tokens.push({ token, group });
+        const scope = scopes.at(-1);
+        const group = branch ? `${branch.id}:${branch.side}` : scope.group;
+        const conditional = branch !== undefined || previous === "&&" || scope.conditional;
+        for (const token of m[2].replace(/\$\{[^}]*\}/g, " ").split(/\s+/).filter(Boolean)) tokens.push({ token, group, conditional });
         previous = "lit";
       } else if (m[4]) {
         stack.push({ id: ++ternaries, side: 0, depth });
@@ -144,9 +147,18 @@ function* classNames(code) {
           top.side = 1;
           previous = ":";
         } else previous = "";
+      } else if (m[7]) {
+        previous = "&&";
       } else if (m[6]) {
-        if (m[6] === "(") depth++;
-        else if (m[6] === ")") depth--;
+        if (m[6] === "(") {
+          const branch = previous === "?" || previous === ":" ? stack.at(-1) : undefined;
+          const scope = scopes.at(-1);
+          scopes.push({ conditional: scope.conditional || branch !== undefined || previous === "&&", group: branch ? `${branch.id}:${branch.side}` : scope.group });
+          depth++;
+        } else if (m[6] === ")") {
+          if (scopes.length > 1) scopes.pop();
+          depth--;
+        }
         while (stack.length > 0 && (stack.at(-1).depth > depth || (m[6] === "," && stack.at(-1).depth === depth && stack.at(-1).side === 1))) stack.pop();
         previous = "";
       } else previous = "";
@@ -156,7 +168,21 @@ function* classNames(code) {
   }
 }
 
+const utilityFacet = (bare) => {
+  if (/^(?:transition|duration|ease|delay)(?:-|$)/.test(bare)) return bare.split("-")[0];
+  if (/^-?translate-[xyz]-/.test(bare)) return bare.replace(/^-/, "").slice(0, 11);
+  if (/^rounded-[trblse]{1,2}-/.test(bare)) return bare.split("-")[1];
+  if (/^outline-offset-/.test(bare)) return "offset";
+  if (/^\[border-(?:start|end)-(?:start|end)-radius:/.test(bare)) return bare.slice(1, bare.indexOf(":"));
+  if (/^\[--[\w-]+:/.test(bare)) return bare.slice(1, bare.indexOf(":"));
+  if (/^gap-[xy]-/.test(bare)) return bare.slice(0, 5);
+  if (/^(?:border|outline)(?:-[xytrblse])?(?:-(?:\d+|\[length:[^\]]*\]|\[[\d.]+px\]))?$/.test(bare)) return "width";
+  if (/^(?:border|outline)(?:-[xytrblse])?-(?:solid|dashed|dotted|double|none|hidden)$/.test(bare)) return "style";
+  if (/^(?:border|outline)-/.test(bare)) return "colour";
+  return "";
+};
 const conflicts = [];
+const collisions = [];
 for (const path of files.filter((f) => /\.tsx$/.test(f))) {
   const rel = relative(src, path);
   for (const { tokens, line } of classNames(readFileSync(path, "utf8"))) {
@@ -173,6 +199,16 @@ for (const path of files.filter((f) => /\.tsx$/.test(f))) {
       const elsewhere = /\[[^\]]*&[^\]]*\]:/.test(entry.token.slice(0, entry.token.length - bare.length)) && /\[[^\]]*(&[_>+~]|[_>+~]&)[^\]]*\]:/.test(entry.token);
       if (families && !elsewhere) for (const family of families) utilities.push({ ...entry, family, plain: bare === entry.token, variants: entry.token.slice(0, entry.token.length - bare.length).split(":").filter(Boolean) });
     }
+    const chained = [];
+    for (const entry of tokens) {
+      const bare = entry.token.replace(/^(?:(?:[a-z0-9-]+|\[[^\]]*\]|[a-z-]+-\[[^\]]*\](?:\/[\w-]+)?):)+/, "");
+      const families = utilityFamilies(bare);
+      if (families) chained.push({ ...entry, family: `${families.join(",")}|${utilityFacet(bare)}`, prefix: entry.token.slice(0, entry.token.length - bare.length) });
+    }
+    for (const [index, a] of chained.entries())
+      for (const b of chained.slice(index + 1))
+        if (a.family === b.family && a.prefix === b.prefix && a.token !== b.token && !exclusive(a, b) && !(a.conditional && b.conditional) && !collisions.some((c) => c.tsx === rel && c.line === line && c.family === a.family && c.prefix === a.prefix))
+          collisions.push({ tsx: rel, line, family: a.family, prefix: a.prefix, first: a.token, second: b.token });
     if (utilities.length === 0) continue;
     for (const entry of tokens) {
       if (utilityFamilies(entry.token) !== null) continue;
@@ -223,3 +259,8 @@ for (const t of utilityTargets) console.log(`  .${t.cls}  ${t.where.slice(0, 3).
 if (verbose) for (const c of conflicts) console.log(`${c.tsx}:${c.line}  .${c.class} (${c.family}) vs ${c.utility}   [${c.css}${c.media ? ` ${c.media}` : ""}]`);
 if (jsonOut) (await import("node:fs")).writeFileSync(jsonOut, JSON.stringify(conflicts, null, 1));
 if (strict && conflicts.length > 0) process.exitCode = 1;
+if (collisions.length > 0) {
+  console.log(`\n${collisions.length} utility collisions (two classes on one element write the same property; Tailwind's sort order, not the source order, picks the winner):`);
+  for (const c of collisions) console.log(`${c.tsx}:${c.line}  ${c.first} vs ${c.second}`);
+}
+if (strict && collisions.length > 0) process.exitCode = 1;

@@ -128,7 +128,7 @@ export function DestinationLinkLabel({
   const words = typeof first === "string" ? /^(\S+)([\s\S]*)$/.exec(first) : null;
   const lead = (
     <span
-      className="flex-none self-center w-[1em] h-[1em] me-[0.3em] inline-flex items-center justify-center text-current opacity-72 align-[-0.14em] [&>svg]:w-[0.9em] [&>svg]:h-[0.9em]"
+      className="flex-none self-center w-[1em] h-[1em] me-[0.3em] inline-flex items-center justify-center text-current opacity-72 align-[-0.14em] [&>svg]:w-[0.9em] [&>svg]:h-[0.9em] [.board-chat_.chat-reference-line_&]:inline-grid [.board-chat_.chat-reference-line_&]:place-items-center [.board-chat_.chat-reference-line_&]:w-[var(--trail-gutter)] [.board-chat_.chat-reference-line_&]:h-[var(--trail-gutter)] [.board-chat_.chat-reference-line_&]:me-[var(--trail-gap)] [.board-chat_.chat-reference-line_&]:align-middle [.board-chat_.chat-reference-line_&]:[&>svg]:w-[var(--trail-glyph)] [.board-chat_.chat-reference-line_&]:[&>svg]:h-[var(--trail-glyph)] [.board-chat_.chat-reference-line_&]:[&>svg]:my-0"
       aria-hidden="true"
     >
       {icon}

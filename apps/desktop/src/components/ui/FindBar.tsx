@@ -56,7 +56,7 @@ export function FindBar({
       ref={boxRef}
       role="search"
       aria-label={label}
-      className="absolute top-[var(--find-bar-top)] right-4 z-[calc(var(--z-popover)+1)] rounded-control text-muted bg-[var(--panel)] shadow-md"
+      className="find-bar absolute top-[var(--find-bar-top)] right-4 z-[calc(var(--z-popover)+1)] rounded-control text-muted bg-[var(--panel)] shadow-md"
       data-escape-scope
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;

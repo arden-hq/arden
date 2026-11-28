@@ -408,7 +408,7 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
           />
         ) : (
           <Combobox.Trigger
-            className="h-[var(--control-size-md)] min-w-0 px-2.5 inline-flex items-center gap-1.5 border-0 rounded-control text-ink type-[var(--weight-regular)_var(--text-label)/1_var(--sans)] outline-none bg-[light-dark(var(--paper),var(--field-bg))] shadow-[var(--field-ringed-shadow)] transition-[background,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-[var(--field-hover-bg)] data-[popup-open]:bg-[var(--state-hover-bg)] active:scale-[var(--press-scale)] focus-visible:shadow-[var(--field-ringed-shadow),var(--focus-ring)]"
+            className="h-[var(--control-size-md)] min-w-0 px-2.5 inline-flex items-center gap-1.5 border-0 rounded-control text-ink type-[var(--weight-regular)_var(--text-label)/1_var(--sans)] outline-none bg-[light-dark(var(--paper),var(--field-bg))] shadow-[var(--field-ringed-shadow)] transition-[background,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] data-[popup-open]:bg-[var(--state-hover-bg)] hover:data-[popup-open]:bg-[var(--field-hover-bg)] hover:bg-[var(--field-hover-bg)] active:scale-[var(--press-scale)] focus-visible:shadow-[var(--field-ringed-shadow),var(--focus-ring)]"
             data-appearance={props.appearance}
             title={currentModel ?? undefined}
             aria-label={ariaLabel}

@@ -44,10 +44,10 @@ export function HeightGlide({
     <div
       ref={outerRef}
       className={clsx(
-        "height-glide relative flex flex-col overflow-clip transition-[height] duration-[var(--motion-base)] ease-[var(--smooth-out)]",
-        motion === "fast" && "duration-[var(--motion-snap)]",
-        pin === "end" && "justify-end",
-        snap && "transition-none"
+        "height-glide relative flex flex-col overflow-clip ease-[var(--smooth-out)]",
+        snap ? "transition-none" : "transition-[height]",
+        motion === "fast" ? "duration-[var(--motion-snap)]" : "duration-[var(--motion-base)]",
+        pin === "end" && "justify-end"
       )}
       data-pin={pin}
       data-motion={motion}

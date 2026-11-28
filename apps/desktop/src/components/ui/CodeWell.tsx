@@ -30,7 +30,7 @@ export function CodeWell({
         data-code-presentation={presentation}
         data-code-size={size}
         className={clsx(
-          "min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-none text-ink-soft text-[length:var(--text-label)] leading-[var(--leading-reading)] max-h-none overflow-visible",
+          "arden-code-well min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-none text-ink-soft text-[length:var(--text-label)] leading-[var(--leading-reading)] max-h-none overflow-visible",
           className
         )}
       >
@@ -57,7 +57,7 @@ export function CodeWell({
       data-code-size={size}
       style={size === "compact" ? COMPACT_EDGE_STYLE : undefined}
       className={clsx(
-        "scroll-frame min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-[var(--well)] text-ink-soft",
+        "arden-code-well scroll-frame min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-[var(--well)] text-ink-soft",
         sizeClass,
         className
       )}

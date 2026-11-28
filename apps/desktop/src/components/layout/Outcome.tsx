@@ -12,7 +12,7 @@ export function Outcome({
   return (
     <div className="grid justify-items-start gap-y-1.5">
       <div
-        className="flex items-center gap-2 font-medium text-body leading-[var(--leading-body)] text-ink [&_svg]:text-ok"
+        className="flex items-center gap-2 type-[var(--weight-medium)_var(--text-body)/1.4_var(--sans)] text-ink [&_svg]:text-ok"
         role="status"
       >
         {icon}

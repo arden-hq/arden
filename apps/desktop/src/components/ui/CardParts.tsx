@@ -25,7 +25,7 @@ export function CardHead({
     if (!said(trail)) return title;
     if (said(title))
       return (
-        <div className={clsx("flex items-baseline gap-2", className)} data-line="">
+        <div className={clsx("card-head-row flex items-baseline gap-2", className)} data-line="">
           {title}
           <Stack row nowrap baseline push>
             <span className="text-muted type-meta tabular-nums">{trail}</span>

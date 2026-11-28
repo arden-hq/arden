@@ -68,11 +68,31 @@ const isUtilityShaped = (token) => {
 };
 
 const uses = new Map();
+const carried = new Set();
+const carriedPrefixes = [];
+const carriedSuffixes = [];
+const variantClasses = new Map();
+const noteVariantClasses = (token, where) => {
+  for (const bracket of token.match(/\[[^\]]*\]/g) ?? [])
+    for (const match of bracket.matchAll(/\.(-?[A-Za-z][\w\\-]*)/g)) {
+      const name = match[1].split(/(?<!\\)_/)[0].replaceAll("\\_", "_");
+      variantClasses.set(name, [...(variantClasses.get(name) ?? []), where]);
+    }
+};
 for (const path of files.filter((file) => /\.tsx?$/.test(file))) {
   const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const visit = (node) => {
     const literal = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node);
-    const text = literal ? node.text : undefined;
+    const text = literal ? (node.rawText ?? node.text) : undefined;
+    if (text !== undefined) {
+      if ((ts.isTemplateHead(node) || ts.isTemplateMiddle(node)) && /[\w-]-$/.test(text)) carriedPrefixes.push(text.split(/\s+/).at(-1));
+      if ((ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) && /^[\w-]/.test(text)) carriedSuffixes.push(text.split(/\s+/)[0]);
+      for (const markup of text.matchAll(/class="([^"]*)"/g)) for (const name of markup[1].split(/\s+/)) carried.add(name);
+      for (const token of text.split(/\s+/).filter(Boolean)) {
+        carried.add(token);
+        if (token.includes("[") && holdsClasses(node)) noteVariantClasses(token, `${relative(src, path)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
+      }
+    }
     if (text !== undefined && holdsClasses(node))
       for (const token of text.split(/\s+/).filter(Boolean)) {
         if (!isUtilityShaped(token)) continue;
@@ -96,10 +116,27 @@ for (const path of files.filter((file) => /\.tsx?$/.test(file))) for (const word
 const orphanOverrides = [...new Set([...overrides.matchAll(/\.(-?[a-z][\w-]*)/g)].map((match) => match[1]))].filter((name) => !usedTokens.has(name));
 for (const name of orphanOverrides) dead.push({ token: `.${name} in design/utility-overrides.css`, where: ["no class name in the source uses it"] });
 
+const MODEL_MARKUP_SHEET = "features/chat/lib/visualization.css";
+const RENDERED_BY_LIBRARIES = [/^hljs-/, /^xterm/, /^(?:class|function)_$/, /^(?:contains-task-list|task-list-item|footnotes)$/];
+for (const path of files.filter((file) => file.endsWith(".css") && !file.endsWith(MODEL_MARKUP_SHEET))) {
+  const text = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const selector of text.matchAll(/([^{}]+)\{/g)) {
+    if (selector[1].trim().startsWith("@")) continue;
+    for (const match of selector[1].matchAll(/\.(-?[A-Za-z][\w-]*)/g))
+      if (!RENDERED_BY_LIBRARIES.some((pattern) => pattern.test(match[1]))) {
+        const where = `${relative(src, path)}:${text.slice(0, selector.index).split("\n").length}`;
+        variantClasses.set(match[1], [...(variantClasses.get(match[1]) ?? []), where]);
+      }
+  }
+}
+for (const [name, where] of variantClasses)
+  if (!carried.has(name) && !carriedPrefixes.some((prefix) => name.startsWith(prefix)) && !carriedSuffixes.some((suffix) => suffix.length > 2 && name.endsWith(suffix)))
+    dead.push({ token: `.${name} in a selector`, where: [...new Set(where)].concat("no element carries this class") });
+
 if (dead.length === 0) {
   console.log(`tailwind-dead: ${uses.size} utility classes, every one produces CSS`);
 } else {
   for (const { token, where } of dead) console.error(`${token}  ${where.slice(0, 4).join(" ")}${where.length > 4 ? ` +${where.length - 4}` : ""}`);
-  console.error(`\ntailwind-dead: ${dead.length} class names look like Tailwind utilities but produce no CSS. Use a theme key that exists, an arbitrary value, or a stylesheet class.`);
+  console.error(`\ntailwind-dead: ${dead.length} class names do nothing: a utility that compiles to no CSS needs a theme key, an arbitrary value or a stylesheet class; a selector naming a class that no element carries needs the class put back on its element or the rule deleted.`);
   process.exit(1);
 }

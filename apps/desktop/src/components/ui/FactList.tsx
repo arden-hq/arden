@@ -192,8 +192,8 @@ export function FactField({ children }: { children: ReactNode }): React.JSX.Elem
   return (
     <span
       className={clsx(
-        "fact-field flex flex-1 min-w-0 [&>.arden-field]:flex-1 [&>.arden-field]:min-w-0 [&>.arden-field]:ms-[calc(-1*var(--hang-start))]",
-        layout === "document" && "min-w-[min(4rem,100%)] min-h-[var(--control-size-xs)]"
+        "fact-field flex flex-1 [&>.arden-field]:flex-1 [&>.arden-field]:min-w-0 [&>.arden-field]:ms-[calc(-1*var(--hang-start))]",
+        layout === "document" ? "min-w-[min(4rem,100%)] min-h-[var(--control-size-xs)]" : "min-w-0"
       )}
     >
       {children}

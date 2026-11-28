@@ -25,7 +25,7 @@ const SIZE_CLASS: Record<TextSize, string> = {
   title: "font-medium text-label leading-[var(--leading-label)]",
   body: "type-body",
   label: "type-label",
-  note: "max-w-md font-normal text-label leading-[var(--leading-reading)] [&>b]:font-medium [&>b]:text-ink-soft",
+  note: "max-w-md type-[var(--weight-regular)_var(--text-label)/1.55_var(--sans)] [&>b]:font-medium [&>b]:text-ink-soft",
   detail: "max-w-lg font-normal text-label leading-[var(--leading-body)]",
   meta: "type-meta"
 };

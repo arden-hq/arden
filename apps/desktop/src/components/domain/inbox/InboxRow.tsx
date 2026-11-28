@@ -113,7 +113,7 @@ export function InboxRow({
 
   const end = (
     <span
-      className="relative inline-grid h-[var(--control-size-2xs)] justify-items-end items-center leading-none"
+      className="relative inline-grid h-[var(--control-size-2xs)] justify-items-end items-center leading-0"
       data-state={slot}
     >
       <time
