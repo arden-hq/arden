@@ -5,7 +5,7 @@ import { ChangeEvidenceSchema } from "./change-evidence.js"
 import { PersistedChildAgentMetadataSchema } from "./child-agent.js"
 import { CommunicationEnvelopeSchema } from "./communication-schema.js"
 import { GmailSendReceiptSchema } from "./gmail-receipt.js"
-import { HistoryResponseSchema } from "./schema.js"
+import { HistoryResponseSchema, TurnWorkResponseSchema } from "./schema.js"
 import {
   CancelInputSchema,
   CancelResponseSchema,
@@ -68,6 +68,7 @@ export const chatDecoders = {
   queue: decoderFor(QueuedChatMessagesSchema, "Invalid queued-message list"),
   queuedMessage: decoderFor(QueuedChatMessageSchema, "Invalid queued message"),
   history: decoderFor(HistoryResponseSchema, "Invalid session history"),
+  turnWork: decoderFor(TurnWorkResponseSchema, "Invalid turn work"),
   event: decoderFor(ServerEventSchema, "Invalid server event"),
   eventStream: decodeServerEventStream,
   eventStreamBuffer: decodeServerEventStreamBuffer,

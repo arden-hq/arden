@@ -20,7 +20,7 @@ export const HistoryPageSchema = withExtras({
   bounds: PageBoundsSchema
 })
 
-const TurnToolCallCountSchema = withExtras({
+export const TurnToolCallCountSchema = withExtras({
   name: Schema.String,
   display_name: Schema.Union([
     Schema.Struct({ kind: Schema.Literal(TOOL_COUNT_NAME.unnamed) }),

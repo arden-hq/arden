@@ -360,9 +360,10 @@ function buildActivityItem(
     hasResult && data.kind === TOOL_DATA.attached
       ? normalizeSourceRefs(data.value["source_refs"])
       : []
+  const { childAgent, semanticKind: _extSemanticKind, ...extFields } = ext ?? {}
   const base = {
     ...EMPTY_EXTENSION_FIELDS,
-    ...(ext ?? {}),
+    ...extFields,
     id: itemId,
     presentation:
       call.presentation === TOOL_PRESENTATION.conversation ||
@@ -397,7 +398,7 @@ function buildActivityItem(
     sourceRefs: ext ? mergeSourceRefs(rawRefs, ext.sourceRefs) : []
   }
   if (semanticKind === "agent")
-    return { ...base, semanticKind: "agent", childAgent: ext?.childAgent ?? null, taskStatus: null }
+    return { ...base, semanticKind: "agent", childAgent: childAgent ?? null, taskStatus: null }
   return semanticKind === "code"
     ? { ...base, semanticKind: "code" }
     : { ...base, semanticKind: null }

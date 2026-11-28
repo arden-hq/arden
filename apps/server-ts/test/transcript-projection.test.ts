@@ -1,7 +1,14 @@
+import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import {
   ACTIVE_WORK,
   AUTOMATION_ROW,
+  CANONICAL_TURN_WORK,
+  CanonicalTranscriptSchema,
+  CanonicalTurnWorkSchema,
+  CONTEXT_LIMIT,
+  CONTEXT_MODEL,
+  chatDecoders,
   FORWARDED_FROM,
   GMAIL_SEND,
   MESSAGE_CLIENT,
@@ -12,6 +19,7 @@ import {
   SENT_FROM,
   STEER_STAMP,
   TOOL_CALL_RESULT,
+  TOOL_COUNT_NAME,
   TOOL_CALL_STARTED,
   TOOL_CALL_STATUS,
   TOOL_DATA,
@@ -175,12 +183,21 @@ describe("Canonical server transcript projection", () => {
           ended_at: "2026-01-01T00:00:06.000Z",
           has_work: true,
           has_tool_work: true,
-          tool_calls: [{ name: "file_read", count: 1, rejected: 0, seqs: [2] }],
+          tool_calls: [
+            {
+              name: "file_read",
+              display_name: { kind: TOOL_COUNT_NAME.unnamed },
+              count: 1,
+              rejected: 0,
+              seqs: [2]
+            }
+          ],
           ending: { kind: TURN_ENDING.failed, code: "model_error", message: "boom" }
         }
       ]
     })
 
+    expect(Schema.decodeUnknownSync(CanonicalTranscriptSchema)(canonical)).toEqual(canonical)
     expect(canonical.active_activity_id).toBeNull()
     expect(canonical.rows.map((row) => row.role)).toEqual([
       TRANSCRIPT_ROLE.user,
@@ -253,6 +270,8 @@ describe("Canonical server transcript projection", () => {
       messages: workMessages,
       boundaries: projectTurnBoundaryPositions(conversation, turnId)
     })
+    const turnWork = { kind: CANONICAL_TURN_WORK.projected, rows } as const
+    expect(Schema.decodeUnknownSync(CanonicalTurnWorkSchema)(turnWork)).toEqual(turnWork)
     expect(rows).toHaveLength(2)
     expect(rows[0]?.role).toBe(TRANSCRIPT_ROLE.activity)
     expect(rows[1]?.role).toBe(TRANSCRIPT_ROLE.activity)
@@ -266,5 +285,37 @@ describe("Canonical server transcript projection", () => {
       })
       expect(rows[1].activity.items[0]?.id).toBe("c2")
     }
+  })
+
+  it("rejects a malformed transcript in a history response and in turn work", () => {
+    const history = {
+      messages: [],
+      active_work_tail: { kind: ACTIVE_WORK.idle },
+      runtime: baseRuntime,
+      page: emptyPage,
+      context_budget: {
+        kind: CONTEXT_LIMIT.unresolved,
+        model: { kind: CONTEXT_MODEL.unselected },
+        input_tokens: 0,
+        message_count: 0
+      },
+      turn_shells: [],
+      transcript: { rows: [], active_activity_id: null }
+    }
+    const turnWork = {
+      turn_id: "turn-1",
+      messages: [],
+      page: emptyPage,
+      transcript: { kind: CANONICAL_TURN_WORK.none }
+    }
+    expect(() => chatDecoders.history(history)).not.toThrow()
+    expect(() => chatDecoders.turnWork(turnWork)).not.toThrow()
+    expect(() =>
+      chatDecoders.history({ ...history, transcript: { rows: [{ role: "activity" }] } })
+    ).toThrow()
+    expect(() => chatDecoders.history({ ...history, transcript: undefined })).toThrow()
+    expect(() =>
+      chatDecoders.turnWork({ ...turnWork, transcript: { kind: "projected" } })
+    ).toThrow()
   })
 })

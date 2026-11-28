@@ -171,7 +171,8 @@ export const TODO_STATUS = {
 
 export const TODO_REASON = { unstated: "unstated", stated: "stated" } as const
 
-export type TodoStatus = (typeof TODO_STATUS)[keyof typeof TODO_STATUS]
+export const TodoStatusSchema = Schema.Literals(Object.values(TODO_STATUS))
+export type TodoStatus = typeof TodoStatusSchema.Type
 export type PlannedTodoStatus = Exclude<TodoStatus, typeof TODO_STATUS.cancelled>
 
 const TodoReasonSchema = Schema.Union([

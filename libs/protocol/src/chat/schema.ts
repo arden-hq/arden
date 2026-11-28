@@ -10,7 +10,7 @@ import {
   type HistoryMessage
 } from "./history-message-schema.js"
 import { SessionRuntimeSnapshotSchema } from "./runtime-schema.js"
-import type { CanonicalTranscript, CanonicalTurnWork } from "./transcript-row.js"
+import { CanonicalTranscriptSchema, CanonicalTurnWorkSchema } from "./transcript-row.js"
 import {
   runLifecycleEventSchemas,
   textStreamEventSchemas,
@@ -189,11 +189,10 @@ export interface ReadResponse {
 export const TurnWorkResponseSchema = withExtras({
   turn_id: Schema.NonEmptyString,
   messages: Schema.Array(HistoryMessageSchema),
-  page: HistoryPageSchema
+  page: HistoryPageSchema,
+  transcript: CanonicalTurnWorkSchema
 })
-export type TurnWorkResponse = typeof TurnWorkResponseSchema.Type & {
-  readonly transcript: CanonicalTurnWork
-}
+export type TurnWorkResponse = typeof TurnWorkResponseSchema.Type
 
 export interface TurnDetailsResponse {
   readonly [x: string]: unknown
@@ -214,11 +213,10 @@ export const HistoryResponseSchema = withExtras({
   runtime: SessionRuntimeSnapshotSchema,
   page: HistoryPageSchema,
   context_budget: ContextBudgetSnapshotSchema,
-  turn_shells: Schema.Array(TurnShellSchema)
+  turn_shells: Schema.Array(TurnShellSchema),
+  transcript: CanonicalTranscriptSchema
 })
-export type HistoryResponse = typeof HistoryResponseSchema.Type & {
-  readonly transcript: CanonicalTranscript
-}
+export type HistoryResponse = typeof HistoryResponseSchema.Type
 
 export const SnapshotProjectionEventSchema = ChatProjectionEventSchema.pipe(
   Schema.refine(

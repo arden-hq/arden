@@ -80,26 +80,37 @@ export type ScriptSummary = {
     | { readonly kind: typeof SCRIPT_END.ended; readonly at: string }
 }
 
-export type ScriptAgentAttempt = {
-  readonly session_ref: string
-  readonly tool_call_id: string
-  readonly run:
-    | { readonly kind: typeof AGENT_RUN.none }
-    | {
-        readonly kind: typeof AGENT_RUN.run
-        readonly run_id: string
-        readonly status: typeof RuntimeRunStatusSchema.Type
-      }
-}
+export const ScriptAgentAttemptSchema = Schema.Struct({
+  session_ref: Schema.String,
+  tool_call_id: Schema.String,
+  run: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal(AGENT_RUN.none) }),
+    Schema.Struct({
+      kind: Schema.Literal(AGENT_RUN.run),
+      run_id: Schema.String,
+      status: RuntimeRunStatusSchema
+    })
+  ])
+})
+export type ScriptAgentAttempt = typeof ScriptAgentAttemptSchema.Type
 
-export type ScriptAgent = {
-  readonly key: string
-  readonly attempts: ReadonlyArray<ScriptAgentAttempt>
-  readonly label: string
-  readonly mode: "research" | "code" | "work" | "unrecorded"
-  readonly status: "running" | "completed" | "failed"
-  readonly session_ref: string
-}
+export const ScriptAgentModeSchema = Schema.Literals([
+  "research",
+  "code",
+  "work",
+  "unrecorded"
+] as const)
+export const ScriptAgentStatusSchema = Schema.Literals(["running", "completed", "failed"] as const)
+
+export const ScriptAgentSchema = Schema.Struct({
+  key: Schema.String,
+  attempts: Schema.Array(ScriptAgentAttemptSchema),
+  label: Schema.String,
+  mode: ScriptAgentModeSchema,
+  status: ScriptAgentStatusSchema,
+  session_ref: Schema.String
+})
+export type ScriptAgent = typeof ScriptAgentSchema.Type
 
 export type ScriptExecution = {
   readonly attempt: number
