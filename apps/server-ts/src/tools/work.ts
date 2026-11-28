@@ -5,7 +5,7 @@ import { readSpecialChat, SPECIAL_CHAT_KIND } from "../context/special-chat.js"
 import { ACTOR, takesAnswersMidRun } from "../execution/authority.js"
 import { FocusChoiceStore } from "../persistence/focus-choices/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
-import { itemPage, taskFileHref, WorkStore } from "../persistence/work/store.js"
+import { itemPage, taskFileHref, taskFileRef, WorkStore } from "../persistence/work/store.js"
 import {
   AskUserParametersSchema,
   PermissionOfferParametersSchema,
@@ -270,12 +270,13 @@ export const workTools = Effect.gen(function* () {
 
 export const savedReportText = (input: {
   readonly name: string
+  readonly ref: string
   readonly fileUrl: string
   readonly taskText: string
   readonly taskUrl: string
   readonly status: string
 }): string =>
-  `Saved ${namedLink(input.name, input.fileUrl)} in ${namedLink(input.taskText, input.taskUrl)}. Link the report as [report](${input.fileUrl}), never through the Task link. The Task remains ${input.status}; when the requested outcome is achieved, use completion evidence {"kind":"attachment","name":${JSON.stringify(input.name)},"description":"what this file proves"}.`
+  `Saved ${namedLink(input.name, input.fileUrl)} in ${namedLink(input.taskText, input.taskUrl)}. Link the report as [report](${input.fileUrl}), never through the Task link. The Task remains ${input.status}; when the requested outcome is achieved, use completion evidence {"kind":"attachment","name":${JSON.stringify(input.ref)},"description":"what this file proves"}.`
 
 const loadTaskItem = async (
   work: WorkStore["Service"],
@@ -301,7 +302,7 @@ const taskSaveResultTool = (work: WorkStore["Service"]): ServerTool =>
     summary: "Saves a Task’s report.",
     discovery: { group: "tasks" },
     description:
-      "Save a named Markdown report in the Task's Files so the user can open the complete result. This works without a Local folder or permission to edit Memory. Save the actual deliverable here when no other authorized destination is available. This does not mark the Task done or claim that a requested external write succeeded. Use the returned attachment_id as completion evidence. Repeating the same Task, name and content reuses the saved report.",
+      "Save a named Markdown report in the Task's Files so the user can open the complete result. This works without a Local folder or permission to edit Memory. Save the actual deliverable here when no other authorized destination is available. This does not mark the Task done or claim that a requested external write succeeded. Cite the returned file ref as completion evidence. Repeating the same Task, name and content reuses the saved report.",
     parameters: params({
       task_ref: nonEmptyField(
         "Exact task_ref of the Task, the name in its link (arden:task/<task_ref>)."
@@ -356,6 +357,7 @@ const taskSaveResultTool = (work: WorkStore["Service"]): ServerTool =>
       return {
         result: savedReportText({
           name: attachment.name,
+          ref: taskFileRef(attachment),
           fileUrl,
           taskText: task.text,
           taskUrl: url,

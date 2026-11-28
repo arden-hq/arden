@@ -28,13 +28,15 @@ export interface ConnectionItem extends Omit<FetchedConnectionItem, "source"> {
 export const CONNECTION_ITEM_AVAILABILITY = {
   available: "available",
   expired: "expired",
-  unknown: "unknown"
+  unknown: "unknown",
+  ambiguous: "ambiguous"
 } as const
 
 export type ConnectionItemAvailability =
   | { readonly kind: typeof CONNECTION_ITEM_AVAILABILITY.available; readonly item: ConnectionItem }
-  | { readonly kind: typeof CONNECTION_ITEM_AVAILABILITY.expired }
+  | { readonly kind: typeof CONNECTION_ITEM_AVAILABILITY.expired; readonly itemId: string }
   | { readonly kind: typeof CONNECTION_ITEM_AVAILABILITY.unknown }
+  | { readonly kind: typeof CONNECTION_ITEM_AVAILABILITY.ambiguous }
 
 export const CONNECTION_ITEM_KEEP_DAYS = 30
 
@@ -90,8 +92,7 @@ export class ConnectionItemStore extends Context.Service<
       readonly items: ReadonlyArray<FetchedConnectionItem>
     }) => Result<{ readonly inserted: number }>
     readonly get: (itemId: string) => Result<ConnectionItem | undefined>
-    readonly availability: (itemId: string) => Result<ConnectionItemAvailability>
-    readonly resolve: (given: string) => Result<string>
+    readonly availability: (given: string) => Result<ConnectionItemAvailability>
     readonly recent: (since: string, limit: number) => Result<ReadonlyArray<ConnectionItem>>
     readonly report: (since: string) => Result<ConnectionItemsReport>
     readonly prune: (before: string) => Result<number>

@@ -16,6 +16,7 @@ import {
 } from "./task-next-move.js"
 import { enqueue, type QueueWriter } from "./automation-enqueue.js"
 import { friendlySessionRef, namedPublicRef } from "../public-ref.js"
+import { taskFileRef } from "../work/store.js"
 import { haltWork } from "./automation-authority.js"
 import { insertSession } from "./session-rows.js"
 import { nextId, type Writer } from "./deps.js"
@@ -233,7 +234,7 @@ export const readTaskWorkerContext = Effect.fn("SpaceJobSql.taskWorkerContext")(
       .map((line) => ({ at: line.created_at, summary: line.summary })),
     comments: recent.map((c) => ({ author: c.author, body: c.body, createdAt: c.created_at })),
     saved: saved.map((f) => ({
-      attachmentId: f.attachment_id,
+      ref: taskFileRef(f),
       name: f.name,
       createdAt: f.created_at
     })),

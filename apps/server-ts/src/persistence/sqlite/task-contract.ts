@@ -24,6 +24,7 @@ import { TOOL_EFFECT } from "../../execution/tool-effect.js"
 import { TOOL_STATUS } from "./status-sets.js"
 import { ownMessageThisTurn } from "./permission-rules.js"
 import { preserveOrMap } from "./store-helpers.js"
+import { findTaskFile, TASK_FILE_MATCH, taskFileProblem } from "./task-files.js"
 import { taskUnfinishedSql } from "./task-status-sql.js"
 import { type WorkStore, WorkStoreError } from "../work/store.js"
 import { workError } from "./work-records.js"
@@ -132,19 +133,10 @@ const resolveEvidence = Effect.fn("TaskContract.resolveEvidence")(
         }
       }
       case EVIDENCE_KIND.attachment: {
-        const [saved] = yield* sql<{
-          readonly attachment_id: number
-          readonly name: string
-          readonly created_at: string
-        }>`
-          SELECT attachment_id, name, created_at FROM space_task_attachments
-          WHERE item_id = ${itemId} AND size > 0
-            AND name = ${evidence.name}
-          ORDER BY attachment_id DESC LIMIT 1`
-        if (saved === undefined)
-          return yield* refuse(
-            `This Task has no saved result named ${JSON.stringify(evidence.name ?? "")}.`
-          )
+        const match = yield* findTaskFile(sql, itemId, { name: evidence.name })
+        if (match.kind !== TASK_FILE_MATCH.found)
+          return yield* refuse(taskFileProblem(match, evidence.name))
+        const saved = match.file
         if (saved.created_at <= after)
           return yield* refuse(
             `${JSON.stringify(saved.name)} was saved ${saved.created_at}. ${tooOld}`

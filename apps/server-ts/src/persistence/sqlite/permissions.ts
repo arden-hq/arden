@@ -72,6 +72,7 @@ import { readRunAuthority, storedAuthority } from "./run-authority.js"
 import { rootOf, type RunAuthority } from "../../execution/authority.js"
 import { toolGrantSubject } from "../permissions/tool-grant.js"
 import {
+  CONNECTION_ITEM_AVAILABILITY,
   type ConnectionItem,
   type ConnectionItemsReport,
   ConnectionItemStore,
@@ -83,8 +84,7 @@ import {
   type RuleSubject,
   wordsRuleText
 } from "../permissions/rules.js"
-import { connectionItemRefSuffix } from "../connections/item-ref.js"
-import { publicRefSuffix } from "../public-ref.js"
+import { connectionItemRefTail } from "../connections/item-ref.js"
 import { workError } from "./work-records.js"
 
 const noApprovalForAuthority = Effect.fn("ApprovalPolicy.noApprovalForAuthority")(function* (
@@ -527,31 +527,25 @@ export const makeConnectionItemStore = ({
       Effect.mapError(connFailure("fetch", "Could not save fetched items"))
     ),
     get,
-    resolve: (given) => {
-      const tail = connectionItemRefSuffix(given)
-      if (tail === undefined) return Effect.succeed(given)
-      return reader<{ readonly item_id: string }>`SELECT item_id FROM connection_item_threads`.pipe(
-        Effect.map((rows) => {
-          const found = rows.filter((row) => publicRefSuffix(row.item_id) === tail)
-          return found.length === 1 && found[0] !== undefined ? found[0].item_id : given
-        }),
-        Effect.mapError(connFailure("read", "Could not resolve the item name"))
-      )
-    },
-    availability: (itemId) =>
-      writer
+    availability: (given) => {
+      const tail = connectionItemRefTail(given)
+      if (tail === undefined) return Effect.succeed({ kind: CONNECTION_ITEM_AVAILABILITY.unknown })
+      return writer
         .snapshot(
           Effect.gen(function* () {
-            const item = yield* get(itemId)
-            if (item !== undefined) return { kind: "available", item } as const
-            const known =
-              yield* reader`SELECT 1 FROM connection_item_threads WHERE item_id = ${itemId}`
-            return known.length > 0
-              ? ({ kind: "expired" } as const)
-              : ({ kind: "unknown" } as const)
+            const known = yield* reader<{ readonly item_id: string }>`
+              SELECT item_id FROM connection_item_threads WHERE item_tail = ${tail} LIMIT 2`
+            const [only, other] = known
+            if (only === undefined) return { kind: CONNECTION_ITEM_AVAILABILITY.unknown } as const
+            if (other !== undefined) return { kind: CONNECTION_ITEM_AVAILABILITY.ambiguous } as const
+            const item = yield* get(only.item_id)
+            return item === undefined
+              ? ({ kind: CONNECTION_ITEM_AVAILABILITY.expired, itemId: only.item_id } as const)
+              : ({ kind: CONNECTION_ITEM_AVAILABILITY.available, item } as const)
           })
         )
-        .pipe(Effect.mapError(connFailure("read", "Could not resolve the item identity"))),
+        .pipe(Effect.mapError(connFailure("read", "Could not resolve the item name")))
+    },
     recent: (since, limit) =>
       reader<ItemRow>`SELECT * FROM connection_items WHERE fetched_at >= ${since}
         ORDER BY received_at DESC, item_id LIMIT ${limit}`.pipe(

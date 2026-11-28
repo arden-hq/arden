@@ -10,7 +10,7 @@ const section = (name: string, lines: ReadonlyArray<string>): ReadonlyArray<stri
     : lines.map((value) => `- ${value.trim().replaceAll(/\n\s*/g, "\n  ")}`))
 ]
 
-const recordText = (state: TaskStateView | undefined): string => {
+export const taskStateWords = (state: TaskStateView | undefined): string => {
   if (state === undefined) return "No record yet: this wake writes the first one."
   const { record, sessionRef, laterWakes } = state
   const where = sessionRef === undefined ? "" : ` in [chat](${chatHref({ publicRef: sessionRef })})`
@@ -41,4 +41,4 @@ const recordText = (state: TaskStateView | undefined): string => {
 }
 
 export const renderTaskStateSection = (state: TaskStateView | undefined): string =>
-  renderPromptSection("Task state record", PROMPTS.taskState({ record: recordText(state) }))
+  renderPromptSection("Task state record", PROMPTS.taskState({ record: taskStateWords(state) }))

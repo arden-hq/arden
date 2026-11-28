@@ -190,21 +190,27 @@ const makeConnectionItemTools = (services: Services): ReadonlyArray<ServerTool> 
       approval_preview: "Read one fetched mail, GitHub or calendar item."
     }),
     execute: async (input, ctx) => {
-      const itemId = await run(services.items.resolve(input.item), ctx.signal)
-      const availability = await run(services.items.availability(itemId), ctx.signal)
+      const availability = await run(services.items.availability(input.item), ctx.signal)
       if (availability.kind === CONNECTION_ITEM_AVAILABILITY.expired)
         return {
           result:
             "Arden fetched this item, but its stored preview expired. Recheck the external source for its content.",
           preview: "Item preview expired",
-          data: { item_id: itemId, availability: "expired" }
+          data: { item_id: availability.itemId, availability: "expired" }
         }
       if (availability.kind === CONNECTION_ITEM_AVAILABILITY.unknown)
         return {
           result:
             "Arden has no retained identity for this item. It may never have been fetched, or its identity may have been removed.",
           preview: "Item availability unknown",
-          data: { item_id: itemId, availability: "unknown" }
+          data: { availability: "unknown" }
+        }
+      if (availability.kind === CONNECTION_ITEM_AVAILABILITY.ambiguous)
+        return {
+          result:
+            "More than one item has this name. Name it as connection_items_state or the Automation event shows it.",
+          preview: "Item name is ambiguous",
+          data: { availability: "ambiguous" }
         }
       const { item } = availability
       const addresses = await gmailAddresses(services.google, ctx.signal)

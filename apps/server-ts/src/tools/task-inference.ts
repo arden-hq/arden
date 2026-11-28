@@ -6,11 +6,16 @@ import {
   TASK_PROPOSAL_TASK
 } from "@arden-hq/protocol/proposals"
 import { SPACE_KIND } from "@arden-hq/protocol/spaces"
-import { TASK_STATUS } from "@arden-hq/protocol/spaces/work"
+import { SOURCE_KIND, TASK_STATUS } from "@arden-hq/protocol/spaces/work"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { Effect, Schema } from "effect"
-import { ConnectionItemStore } from "../persistence/connections/store.js"
+import { connectionItemRef } from "../persistence/connections/item-ref.js"
+import {
+  CONNECTION_ITEM_AVAILABILITY,
+  ConnectionItemStore
+} from "../persistence/connections/store.js"
 import { TaskProposalStore } from "../persistence/proposals/store.js"
+import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
 import { WorkStore } from "../persistence/work/store.js"
@@ -47,6 +52,7 @@ interface Services {
   readonly work: WorkStore["Service"]
   readonly proposals: TaskProposalStore["Service"]
   readonly sessions: SessionQueries["Service"]
+  readonly runs: RunQueries["Service"]
   readonly spaces: SpaceStore["Service"]
   readonly wiki: Wiki["Service"]
   readonly connectionItems: ConnectionItemStore["Service"]
@@ -224,25 +230,60 @@ const shownReview = async (
   if (sources.some((source) => source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory))
     for (const record of (await loadSnapshot(services.wiki, signal)).pages)
       paths.set(record.page.pageId, record.resource.path)
+  const taskRefs = new Map<string, string>()
+  for (const task of review.tasks) taskRefs.set(task.item_id, task.task_ref)
+  for (const rejection of review.rejections)
+    if (rejection.item_id !== null && rejection.task_ref !== null)
+      taskRefs.set(rejection.item_id, rejection.task_ref)
+  const items = new Map<string, string | null>()
+  for (const source of sources)
+    if (
+      source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item &&
+      !items.has(source.item_id)
+    ) {
+      const item = await runTool(services.connectionItems.get(source.item_id), signal, failure)
+      items.set(source.item_id, item === undefined ? null : connectionItemRef(item.title, item.itemId))
+    }
   const shown = (source: TaskSourceRecord) => {
-    if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat)
-      return { kind: source.kind, session_ref: refs.get(source.session_id) ?? null }
-    if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory)
-      return { kind: source.kind, path: paths.get(source.page_ref) ?? null }
-    return source
+    switch (source.kind) {
+      case SOURCE_KIND.chat:
+        return { kind: source.kind, session_ref: refs.get(source.session_id) ?? null }
+      case SOURCE_KIND.memory:
+        return { kind: source.kind, path: paths.get(source.page_ref) ?? null }
+      case SOURCE_KIND.task:
+        return { kind: source.kind, task_ref: taskRefs.get(source.item_id) ?? null }
+      case SOURCE_KIND.connection_item:
+        return { kind: source.kind, item: items.get(source.item_id) ?? null }
+      case SOURCE_KIND.space:
+        return { kind: source.kind }
+    }
   }
   return {
-    ...review,
-    chats: review.chats.map(
-      ({ session_id: _id, run_id: _run, turn_id: _turn, owner_turn_id: _owner, ...chat }) => chat
-    ),
-    proposals: review.proposals.map((proposal) => ({
-      ...proposal,
-      sources: proposal.sources.map(shown)
+    tasks: review.tasks.map(({ task_ref, text, status, updated_at }) => ({
+      task_ref,
+      text,
+      status,
+      updated_at
     })),
-    rejections: review.rejections.map((rejection) => ({
-      ...rejection,
-      sources: rejection.sources.map(shown)
+    chats: review.chats.map(({ session_ref, title, status, pending, settled }) => ({
+      session_ref,
+      title,
+      status,
+      pending,
+      settled
+    })),
+    proposals: review.proposals.map(({ text, body, revision, status, sources: cited }) => ({
+      text,
+      body,
+      revision,
+      status,
+      sources: cited.map(shown)
+    })),
+    rejections: review.rejections.map(({ kind, task_ref, sources: cited, reason }) => ({
+      kind,
+      task_ref,
+      sources: cited.map(shown),
+      reason
     }))
   }
 }
@@ -276,18 +317,14 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
       )
       const review = await shownReview(services, stored, ctx.signal)
       ctx.run.observations.observe(observedKey.inferenceReview(spaceId), snapshot)
-      const shown = {
-        ...review,
-        tasks: review.tasks.map(({ item_id: _itemId, ...task }) => task),
-        rejections: review.rejections.map(({ item_id: _itemId, ...rejection }) => rejection)
-      }
+      const shown = review
       return {
         result:
           spaceId === undefined
             ? `This run works in no Space, so a proposal goes to the Main Space. Its work: ${JSON.stringify(shown)}`
             : JSON.stringify(shown),
         preview: `${review.tasks.length} Tasks, ${review.rejections.length} rejected inferences`,
-        data: review
+        data: stored
       }
     }
   }),
@@ -345,20 +382,44 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
           message: "Space work changed since review; inspect the new Tasks before deciding again"
         })
       const chatTurns = new Map<string, { readonly sessionId: string; readonly turnId: string }>()
-      for (const chat of current?.chats ?? [])
-        if (chat.turn_id !== null)
-          chatTurns.set(chat.session_ref, { sessionId: chat.session_id, turnId: chat.turn_id })
+      for (const chat of current?.chats ?? []) {
+        const turnId = chat.turn_id ?? chat.owner_turn_id
+        if (turnId !== null)
+          chatTurns.set(chat.session_ref, { sessionId: chat.session_id, turnId })
+      }
+      for (const source of input.sources) {
+        if (source.kind !== TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat || chatTurns.has(source.session_ref))
+          continue
+        const sessionId = await runTool(
+          services.sessions.sessionIdForRef(source.session_ref),
+          ctx.signal,
+          failure
+        )
+        if (sessionId !== ctx.run.sessionId) continue
+        const own = await runTool(services.runs.get(ctx.run.runId), ctx.signal, failure)
+        if (own !== null)
+          chatTurns.set(source.session_ref, { sessionId, turnId: own.turnId })
+      }
       const cited = await Promise.all(
         input.sources.map(async (source): Promise<ObservedCitation> => {
-          if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item)
-            return {
-              kind: source.kind,
-              item_id: await runTool(
-                services.connectionItems.resolve(source.item),
-                ctx.signal,
-                failure
-              )
+          if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item) {
+            const found = await runTool(
+              services.connectionItems.availability(source.item),
+              ctx.signal,
+              failure
+            )
+            switch (found.kind) {
+              case CONNECTION_ITEM_AVAILABILITY.available:
+                return { kind: source.kind, item_id: found.item.itemId }
+              case CONNECTION_ITEM_AVAILABILITY.expired:
+                return { kind: source.kind, item_id: found.itemId }
+              case CONNECTION_ITEM_AVAILABILITY.ambiguous:
+              case CONNECTION_ITEM_AVAILABILITY.unknown:
+                throw refusal(
+                  `No saved item is named ${JSON.stringify(source.item)}; cite an item as the Automation event or connection_items_state names it`
+                )
             }
+          }
           if (source.kind !== TASK_PROPOSAL_RETIREMENT_EVIDENCE.task) return source
           const task = await runWork(
             services.work.get({ kind: "ref", taskRef: source.task_ref }),
@@ -454,6 +515,7 @@ export const taskInferenceTools = Effect.gen(function* () {
     work: yield* WorkStore,
     proposals: yield* TaskProposalStore,
     sessions: yield* SessionQueries,
+    runs: yield* RunQueries,
     spaces: yield* SpaceStore,
     wiki: yield* Wiki,
     connectionItems: yield* ConnectionItemStore

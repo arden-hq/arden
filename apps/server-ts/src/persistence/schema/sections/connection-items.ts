@@ -1,4 +1,5 @@
 import type { OperationalSchemaSection } from "../section.js"
+import { CONNECTION_ITEM_TAIL_INDEX } from "../../migrations/0213_connection_item_tails.js"
 import { EVENT_THREADS_TABLE } from "../../migrations/0183_main_space.js"
 import {
   CONNECTION_ITEMS_TABLE,
@@ -9,7 +10,11 @@ export const connectionItemsSchemaSection = {
   name: "connection-items",
   storageDomain: "work",
   tables: ["connection_items", "connection_cursors", "connection_item_threads", "event_threads"],
-  indexes: ["idx_connection_items_thread", "idx_connection_item_threads_thread"],
+  indexes: [
+    "idx_connection_items_thread",
+    "idx_connection_item_threads_thread",
+    "idx_connection_item_threads_tail"
+  ],
   triggers: [],
   statements: [
     CONNECTION_ITEMS_TABLE,
@@ -26,10 +31,12 @@ export const connectionItemsSchemaSection = {
       item_id TEXT PRIMARY KEY CHECK(length(item_id) > 0),
       source TEXT NOT NULL CHECK(length(source) BETWEEN 1 AND 64),
       account TEXT NOT NULL CHECK(length(account) > 0),
-      thread_key TEXT NOT NULL CHECK(length(thread_key) > 0)
+      thread_key TEXT NOT NULL CHECK(length(thread_key) > 0),
+      item_tail TEXT GENERATED ALWAYS AS (substr(item_id, -10)) VIRTUAL
     )`,
     `CREATE INDEX idx_connection_item_threads_thread
       ON connection_item_threads(source, account, thread_key)`,
+    CONNECTION_ITEM_TAIL_INDEX,
     EVENT_THREADS_TABLE
   ]
 } as const satisfies OperationalSchemaSection

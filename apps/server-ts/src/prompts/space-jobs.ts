@@ -110,10 +110,10 @@ export const renderSpaceJobPrompt = ({ task }: SpaceJobPromptContext): string =>
       : renderPromptSection(
           "Saved results",
           [
-            'Files already saved in this Task. Cite one as completion evidence {"kind":"attachment","name":<file name>,"description":"what it proves"} when it holds the requested outcome.',
+            'Files already saved in this Task. Cite one as completion evidence {"kind":"attachment","name":<file ref>,"description":"what it proves"} when it holds the requested outcome.',
             ...task.saved.map(
               (file) =>
-                `- ${jsonLine(file.name, STATE_FIELD_LIMIT)} (saved ${jsonLine(file.createdAt, STATE_FIELD_LIMIT)})`
+                `- ${jsonLine(file.name, STATE_FIELD_LIMIT)}, ref ${file.ref} (saved ${jsonLine(file.createdAt, STATE_FIELD_LIMIT)})`
             )
           ].join("\n")
         ),

@@ -48,9 +48,8 @@ import type { TodoStore } from "../persistence/todos/store.js"
 import { latestHumanText } from "../persistence/transcript/content.js"
 import { isWrittenByPerson } from "../persistence/transcript/model.js"
 import {
-  CONTRACT_CHANGE,
+  contractChangeWords,
   evidenceWords,
-  type ContractChange,
   type ContractLine,
   type TaskContract
 } from "../persistence/work/contract.js"
@@ -578,16 +577,11 @@ const taskDirectionSection = (
       ]
 
 const renderContractLine = (line: ContractLine): string =>
-  `- L${line.lineId}: ${JSON.stringify(line.text)} (saved by the owner from message ${line.sourceMessageId}).${
+  `- L${line.lineId}: ${JSON.stringify(line.text)} (saved by the owner).${
     line.kind === CONTRACT_LINE.decision && line.rejected !== undefined
       ? ` Rejected: ${JSON.stringify(line.rejected)}.`
       : ""
   }`
-
-const contractChangeWords = (change: ContractChange): string =>
-  change.kind === CONTRACT_CHANGE.add
-    ? `add ${change.line.kind} ${JSON.stringify(change.line.text)}${change.replaces === undefined ? "" : `, replacing L${change.replaces}`}`
-    : `remove L${change.line_id}`
 
 const taskContractSections = (
   contract: TaskContract | undefined

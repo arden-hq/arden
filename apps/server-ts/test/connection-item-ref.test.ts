@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
 
 import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
@@ -38,17 +39,17 @@ it("names a stored item by its title and finds it again from that name", async (
       return {
         ref,
         itemId: item.itemId,
-        resolved: yield* items.resolve(ref),
-        legacy: yield* items.resolve(item.itemId),
-        unknown: yield* items.resolve("invoice~zzzzzz")
+        found: yield* items.availability(ref),
+        legacy: yield* items.availability(item.itemId),
+        unknown: yield* items.availability("invoice~zzzzzzzzzz")
       }
     })
   )
-  expect(outcome.ref).toMatch(/^invoice-due-friday~[0-9a-z]{6}$/u)
+  expect(outcome.ref).toMatch(/^invoice-due-friday~[0-9a-f-]{10}$/u)
   expect(outcome.ref).not.toContain(outcome.itemId)
-  expect(outcome.resolved).toBe(outcome.itemId)
-  expect(outcome.legacy).toBe(outcome.itemId)
-  expect(outcome.unknown).toBe("invoice~zzzzzz")
+  expect(outcome.found.kind).toBe("available")
+  expect(outcome.legacy.kind).toBe("unknown")
+  expect(outcome.unknown.kind).toBe("unknown")
 })
 
 it("lists items by name in connection_items_state text", () => {
@@ -71,4 +72,28 @@ it("lists items by name in connection_items_state text", () => {
   expect(text).toContain("Item invoice-due-friday~a1b2c3")
   expect(text).toContain("connection_item_read(item=...)")
   expect(text).not.toMatch(/item_id|item_[0-9a-f]{8}/u)
+})
+
+it("keeps a name for an item whose preview expired and refuses a name two items share", async () => {
+  const outcome = await withTempDatabase(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`INSERT INTO connection_item_threads (item_id, source, account, thread_key)
+        VALUES ('item_aaaaaaaa-1111-4111-8111-000000abcdef', 'gmail', 'me', 't1'),
+          ('item_bbbbbbbb-2222-4222-8222-000000abcdef', 'gmail', 'me', 't2'),
+          ('item_cccccccc-3333-4333-8333-0000000fedcb', 'gmail', 'me', 't3')`
+      const items = yield* ConnectionItemStore
+      return {
+        shared: yield* items.availability("mail~0000abcdef"),
+        expired: yield* items.availability(
+          connectionItemRef("Mail", "item_cccccccc-3333-4333-8333-0000000fedcb")
+        )
+      }
+    })
+  )
+  expect(outcome.shared.kind).toBe("ambiguous")
+  expect(outcome.expired).toEqual({
+    kind: "expired",
+    itemId: "item_cccccccc-3333-4333-8333-0000000fedcb"
+  })
 })

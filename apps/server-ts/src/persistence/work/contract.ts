@@ -99,7 +99,8 @@ export const EvidenceInputSchema = Schema.Union([
       description: "A result saved in this Task (task_save_result)."
     }),
     name: Schema.NonEmptyString.check(Schema.isMaxLength(255)).annotate({
-      description: "Name of the saved file."
+      description:
+        "Name of the saved file, or its ref when several saved files share the name (task_save_result and the Task's saved files show it)."
     })
   }),
   Schema.Struct({
@@ -116,6 +117,11 @@ export interface CriterionMet {
   readonly evidence: RecordedEvidence
   readonly unmet: number
 }
+
+export const contractChangeWords = (change: ContractChange): string =>
+  change.kind === CONTRACT_CHANGE.add
+    ? `add ${change.line.kind} ${JSON.stringify(change.line.text)}${change.replaces === undefined ? "" : `, replacing L${change.replaces}`}`
+    : `remove L${change.line_id}`
 
 export const evidenceWords = (e: RecordedEvidence): string => {
   switch (e.kind) {

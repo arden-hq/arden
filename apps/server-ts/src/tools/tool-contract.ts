@@ -122,7 +122,7 @@ const groupProblems = (tool: ServerTool): ReadonlyArray<string> => {
 }
 
 const HASH_NAME =
-  /^(snapshot|fingerprint|etag|checksum|digest|sha256|hash|revision|revision_ref)$|_(hash|sha256|fingerprint|digest|checksum|etag)$/
+  /^(snapshot|fingerprint|etag|checksum|digest|sha256|hash|revision|revision_ref)(e?s)?$|_(hash|sha256|fingerprint|digest|checksum|etag)(e?s)?$/
 const HASH_TEXT = /\b(hash|sha-?256|fingerprint|digest|checksum|etag)\b/i
 
 const hashInputProblems = (tools: ReadonlyArray<ServerTool>): ReadonlyArray<string> =>
@@ -169,7 +169,7 @@ const inputPaths = (
     for (const key of ["allOf", "anyOf", "oneOf"])
       if (Array.isArray(schema[key]))
         for (const part of schema[key]) visit(part, path, name, inside)
-    visit(schema["items"], path, undefined, inside)
+    visit(schema["items"], path, name, inside)
     const properties = schema["properties"]
     if (Predicate.isObject(properties))
       for (const [child, value] of Object.entries(properties))
@@ -192,7 +192,7 @@ export const rawIdInputPaths = (
     (path) => ALLOWED_ID_INPUTS[path] === undefined
   )
 
-const RAW_ID_NAME = /^(id|uuid)$|_(id|uuid)$/
+const RAW_ID_NAME = /^(ids?|uuids?)$|_(ids?|uuids?)$/
 
 const NOT_ARDEN_ID = {
   google: "google",
@@ -213,6 +213,7 @@ const ALLOWED_ID_INPUTS: Readonly<
   "calendar_respond.calendar_id": NOT_ARDEN_ID.google,
   "calendar_search.calendar_id": NOT_ARDEN_ID.google,
   "drive_read_doc.tab_id": NOT_ARDEN_ID.google,
+  "email_update.restore.message_ids": NOT_ARDEN_ID.google,
   "computer_act.target.window_id": NOT_ARDEN_ID.macos,
   "computer_read.target.window_id": NOT_ARDEN_ID.macos,
   "computer_launch.bundle_id": NOT_ARDEN_ID.macos,
