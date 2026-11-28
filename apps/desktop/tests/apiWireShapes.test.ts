@@ -1,22 +1,40 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ChatReceipt, HistoryResponse } from "@arden-hq/protocol/chat";
 import type { Space } from "@/api/types";
 
+const ORIGINAL_FETCH = globalThis.fetch;
 const replies = new Map<string, unknown>();
 
-void mock.module("@/api/daemon", () => ({
-  daemonClient: () => ({
-    request: async ({ path }: { readonly path: string }) => ({
-      ok: true,
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost" });
+  Reflect.set(window, "ardenDesktop", {
+    service: {
+      access: async () => ({
+        status: "ready",
+        serverUrl: "http://127.0.0.1:41998",
+        capability: "test-capability"
+      }),
+      state: async () => ({ status: "ready", revision: 1, suspended: false, detail: null, migration: null }),
+      onState: () => () => {}
+    }
+  });
+  Reflect.set(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    return new Response(JSON.stringify(replies.get(url.pathname.replace(/^\/api/, "")) ?? null), {
       status: 200,
-      contentType: "application/json",
-      data: replies.get(path),
-      text: ""
-    })
-  })
-}));
+      headers: { "content-type": "application/json" }
+    });
+  });
+});
+
+afterAll(async () => {
+  globalThis.fetch = ORIGINAL_FETCH;
+  Reflect.deleteProperty(window, "ardenDesktop");
+  await GlobalRegistrator.unregister();
+});
 
 const { apiJson } = await import("@/api/core");
 const { getServerModels } = await import("@/api/settings");
