@@ -7,8 +7,7 @@ import {
   runAutomationWithEvent,
   toggleAutomation
 } from "@/actions/automations";
-import { goBack } from "@/actions/navigation";
-import { switchSession } from "@/actions/sessions";
+import { goBack, openChatUnguarded } from "@/actions/navigation";
 import { listAutomationRunsApi } from "@/api/automations";
 import { cancelRun } from "@/api/chat";
 import { isApiStatus } from "@/api/core";
@@ -132,7 +131,7 @@ export function AutomationsModal({
           intent.resume();
           return;
         case "channel":
-          void switchSession(intent.sessionId);
+          void openChatUnguarded(intent.sessionId);
           return;
         case "discard-draft":
           setDetailAxis("y");

@@ -203,22 +203,25 @@ async function step(movement: "back" | "forward"): Promise<void> {
   publishHistory();
 }
 
+function reported(move: () => void | Promise<unknown>): Promise<void> {
+  return Promise.resolve(move()).then(
+    () => undefined,
+    (error: unknown) => {
+      showToast({
+        id: "navigation-failed",
+        title: "Couldn’t open that page",
+        status: "failed",
+        detail: reportActionFailure("open page", error),
+        target: { kind: "destination", destination: currentDestination() }
+      });
+    }
+  );
+}
+
 function guarded(move: () => void | Promise<unknown>): Promise<void> {
   return new Promise((arrived) => {
     withNavigationGuard(() => {
-      void Promise.resolve(move()).then(
-        () => arrived(),
-        (error: unknown) => {
-          showToast({
-            id: "navigation-failed",
-            title: "Couldn’t open that page",
-            status: "failed",
-            detail: reportActionFailure("open page", error),
-            target: { kind: "destination", destination: currentDestination() }
-          });
-          arrived();
-        }
-      );
+      void reported(move).then(arrived);
     });
   });
 }
@@ -267,6 +270,8 @@ export const navigateToSession = (
   sessionId: string,
   historyOptions?: LoadHistoryOptions
 ): Promise<void> => guarded(() => switchSession(sessionId, historyOptions));
+export const openChatUnguarded = (sessionId: string): Promise<void> =>
+  reported(() => switchSession(sessionId));
 
 export const navigateToMessage = (
   sessionId: string,

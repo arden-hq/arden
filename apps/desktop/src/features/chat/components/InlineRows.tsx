@@ -28,7 +28,11 @@ import {
   automationScheduleLabel,
   automationStatusWord
 } from "@/domain/automation/automationLabels";
-import { navigateToTaskSource, openAutomationTarget } from "@/actions/navigation";
+import {
+  navigateToTaskSource,
+  openAutomationTarget,
+  openChatUnguarded
+} from "@/actions/navigation";
 import { updateSpaceTask, type SpaceTask } from "@/api/spaces";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { sessionMenuEntries } from "@/components/domain/session-menu/SessionContextMenu";
@@ -38,7 +42,6 @@ import { copyLinkEntry } from "@/lib/menu/menuEntries";
 import { stateOf } from "@/domain/work/workState";
 import { chatSpaceName } from "@/domain/chat/chatPlace";
 import { showNotice } from "@/lib/toast/toast";
-import { switchSession } from "@/actions/sessions";
 import { formatRelativePast } from "@/lib/format/format";
 import { setDragPayload, type DragPayload } from "@/lib/dom/drag";
 import "@/components/ui/work-rows.css";
@@ -288,7 +291,7 @@ function InlineSessionRow({ sessionRef }: { readonly sessionRef: string }) {
       main={{
         kind: "action",
         trigger: {
-          onClick: () => void switchSession(session.session_id),
+          onClick: () => void openChatUnguarded(session.session_id),
           ...menu.triggers,
           ...preview.triggerProps
         }

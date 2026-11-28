@@ -8,6 +8,8 @@ import { selectSessionSpaceKey } from "@/stores/session-space";
 
 const sessionsApi = { ...(await import("@/api/sessions")) };
 const proposalsApi = { ...(await import("@/api/taskProposals")) };
+const toastModule = { ...(await import("@/lib/toast/toast")) };
+const toasts: Array<{ readonly title: string; readonly detail?: string | undefined }> = [];
 const listed: Array<readonly SessionListItem[]> = [];
 let lists = 0;
 void mock.module("@/api/sessions", () => ({
@@ -21,12 +23,19 @@ void mock.module("@/api/taskProposals", () => ({
   ...proposalsApi,
   fetchTaskProposals: () => new Promise<never>(() => {})
 }));
+void mock.module("@/lib/toast/toast", () => ({
+  ...toastModule,
+  showToast: (toast: { readonly title: string; readonly detail?: string }) =>
+    void toasts.push({ title: toast.title, detail: toast.detail })
+}));
 afterAll(() => {
+  void mock.module("@/lib/toast/toast", () => toastModule);
   void mock.module("@/api/sessions", () => sessionsApi);
   void mock.module("@/api/taskProposals", () => proposalsApi);
 });
 const { holdSessionRow, SessionUnavailableError } = await import("@/actions/session-roster");
 const { switchSession } = await import("@/actions/sessions");
+const { navigateToSession, openChatUnguarded } = await import("@/actions/navigation");
 const { useProposalRows, useSpaceProposals } = await import("@/stores/proposals");
 
 beforeAll(() => {
@@ -81,6 +90,50 @@ test("opening a chat the server no longer has fails instead of waiting on its Sp
   listed.push([]);
   await expect(switchSession("gone")).rejects.toBeInstanceOf(SessionUnavailableError);
   expect(getState().currentSessionId).toBeNull();
+});
+
+test("every way of opening a chat by hand tells the person a gone chat is gone and never rejects", async () => {
+  for (const open of [openChatUnguarded, navigateToSession]) {
+    getState().setSessions([]);
+    setState({ currentSessionId: null });
+    toasts.length = 0;
+    listed.push([]);
+    await open("gone");
+    expect(toasts).toEqual([
+      { title: "Couldn’t open that page", detail: "That chat is no longer available." }
+    ]);
+    expect(getState().currentSessionId).toBeNull();
+  }
+});
+
+test("a background agent's chat without a Space is held, not reported gone", async () => {
+  getState().setSessions([]);
+  listed.push([
+    {
+      ...row("agent-chat", "unused"),
+      space: { kind: "none" },
+      session_type: "agent",
+      parent: {
+        kind: "agent",
+        session_id: "parent-chat",
+        run_id: "run-1",
+        parent_turn_id: null,
+        tool_call_id: "call-1",
+        step: { kind: "none" }
+      }
+    }
+  ]);
+  await holdSessionRow("agent-chat");
+  expect(selectSessionSpaceKey(getState(), "agent-chat")).toBeNull();
+});
+
+test("only actions open a chat directly; UI goes through a navigation entry that reports failures", async () => {
+  const offenders: string[] = [];
+  for await (const file of new Bun.Glob("src/**/*.{ts,tsx}").scan(".")) {
+    if (file.startsWith("src/actions/")) continue;
+    if (/\bswitchSession\b/.test(await Bun.file(file).text())) offenders.push(file);
+  }
+  expect(offenders).toEqual([]);
 });
 
 test("a Space's proposal read starting during render writes no other component's state", async () => {
