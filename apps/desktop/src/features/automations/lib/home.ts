@@ -41,7 +41,19 @@ export const HEADLINE_WIDTH = 72;
 const MIN = 60_000;
 const IDLE_ACTIVITY: Automation["activity"] = { kind: "idle" };
 
-export const isBlocked = (a: Automation): boolean => automationState(a) === "blocked";
+export const isBlocked = (a: AutomationFacts): boolean => automationState(a) === "blocked";
+type AutomationFacts = Pick<Automation, "activity" | "recent_statuses" | "last_run">;
+
+export interface FailingWords {
+  readonly status: string;
+  readonly when: string | null;
+}
+
+export const failingWords = (a: AutomationFacts): FailingWords => ({
+  status: isBlocked(a) ? "Blocked" : "Failed",
+  when: a.last_run.kind === "ran" ? formatRelativeFromNow(a.last_run.at) : null
+});
+
 export const latestFailed = (a: Automation): boolean => automationState(a) === "failed";
 
 const sameLocalDay = (at: number, now: number) =>

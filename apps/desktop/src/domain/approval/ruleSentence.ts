@@ -8,13 +8,18 @@ import {
 } from "@arden-hq/protocol/permissions";
 import { toolDisplayName } from "@/domain/activity/toolTitle";
 
-export interface RuleSentence {
-  readonly before: string;
-  readonly code: string | null;
-  readonly after: string;
-}
+export const RULE_SENTENCE = { plain: "plain", code: "code" } as const;
 
-const plain = (text: string): RuleSentence => ({ before: text, code: null, after: "" });
+export type RuleSentence =
+  | { readonly kind: typeof RULE_SENTENCE.plain; readonly text: string }
+  | {
+      readonly kind: typeof RULE_SENTENCE.code;
+      readonly before: string;
+      readonly code: string;
+      readonly after: string;
+    };
+
+const plain = (text: string): RuleSentence => ({ kind: RULE_SENTENCE.plain, text });
 
 export function ruleSentence(subject: PermissionRuleSubject): RuleSentence {
   switch (subject.kind) {
@@ -32,6 +37,7 @@ export function ruleSentence(subject: PermissionRuleSubject): RuleSentence {
       return plain(`${RULE_ACTION.use} ${subject.title}`);
     case "command":
       return {
+        kind: RULE_SENTENCE.code,
         before: `${RULE_ACTION.run} `,
         code: subject.words,
         after: subject.words.includes(" ") ? "" : " commands"
@@ -52,7 +58,9 @@ function siteHost(origin: string): string {
 }
 
 export function ruleText(sentence: RuleSentence): string {
-  return `${sentence.before}${sentence.code ?? ""}${sentence.after}`;
+  return sentence.kind === RULE_SENTENCE.plain
+    ? sentence.text
+    : `${sentence.before}${sentence.code}${sentence.after}`;
 }
 
 export function ruleDecisions(subject: PermissionRuleSubject): readonly PermissionRuleDecision[] {

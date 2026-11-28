@@ -25,6 +25,7 @@ import { TabPanels } from "@/components/ui/TabPanels";
 import { createTabs } from "@/components/ui/Tabs";
 import { useTabDirection } from "@/components/ui/useTabDirection";
 import { chatPlaceLine } from "@/domain/chat/chatPlace";
+import { useActorWords } from "@/features/memory/hooks/useActorWords";
 import type { MemoryInspectorPane } from "@/features/memory/hooks/useMemoryInspector";
 import {
   pageEditStat,
@@ -115,6 +116,7 @@ export function MemoryInspector({
   pane
 }: MemoryInspectorProps & { pane: MemoryInspectorPane; onClose: () => void }): React.JSX.Element {
   const contentRef = useRef<HTMLDivElement>(null);
+  const actorWords = useActorWords();
   const [linkDirection, setLinkDirection] = useState<LinkDirection>("outgoing");
   const [activityExpanded, setActivityExpanded] = useState(false);
   const paneDirection = useTabDirection(PANE_ORDER, pane);
@@ -322,7 +324,7 @@ export function MemoryInspector({
                     <HistoryRow
                       key={event.id}
                       time={formatMessageTime(Date.parse(event.occurredAt))}
-                      actor={event.actor}
+                      actor={actorWords(event.actor)}
                       stat={pageEditStat(event)}
                       onOpen={(trigger) => onOpenDiff(event, trigger)}
                     />
