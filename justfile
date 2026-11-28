@@ -17,6 +17,11 @@ engine mode *args:
 app mode="dev" *flags:
     @node tooling/app.mjs "$@"
 
+# Drive an app started with `--drive`: status, stop, go, run, click, hover, type, key, tree, text, shot, film, measure, theme, size, console, trace, eval (`just drive help`).
+[positional-arguments]
+drive *args:
+    @node tooling/drive.mjs "$@"
+
 # New worktree ../app-<name> on tim/<name> from origin/main, with the engine and dependencies installed.
 new name:
     @node tooling/worktree.mjs new {{name}}

@@ -80,5 +80,7 @@ function driveCursorCaptureFor(app, env) {
 
 module.exports = {
   driveCursorCaptureFor,
+  driveCursorFiles,
+  driveCursorReadyFile,
   DRIVE_CURSOR_FLAG
 };
