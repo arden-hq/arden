@@ -120,6 +120,12 @@ const BUTTON_TEXT_ROLE_CLASS: Record<ButtonPropsTextRole, string> = {
   name: "px-0 [--hang-start:0px] [--hang-end:0px] min-h-0 min-w-0 overflow-hidden border-0 text-inherit bg-none shadow-none [font:inherit] text-left text-ellipsis whitespace-nowrap cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-inherit hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:underline hover:not-aria-[disabled=true]:not-aria-[busy=true]:underline-offset-[3px]"
 };
 
+const ICON_BUTTON_CLASS = String.raw`arden-icon-button [--hang-start:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] [--hang-end:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] relative grid place-items-center flex-none p-0 rounded-[var(--end-control-radius,var(--r-icon))] transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [&>svg]:size-[var(--icon-size)] [&>.t-icon-swap]:size-[var(--icon-size)] [&_.t-icon]:size-[var(--icon-size)] [&_.t-icon>svg]:size-[var(--icon-size)] [&_.t-icon]:items-center [&_.t-icon]:justify-center [.line\_\_end_&]:shrink-0 [.rail-actions>&]:bg-[var(--state-hover-bg)] [.rail-actions>&]:text-muted [.rail-actions>&:hover]:bg-[var(--state-selected-bg)] [.rail-actions>&:hover]:text-ink-soft`;
+
+const BUTTON_CLASS = String.raw`arden-button [--hang-ink:0] inline-flex items-center justify-center gap-[var(--button-gap,var(--space-2))] py-0 rounded-control text-[length:var(--text-label)] font-medium whitespace-nowrap transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default aria-[busy=true]:relative aria-[busy=true]:not-disabled:text-muted disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [.line\_\_end_&]:shrink [.line\_\_end_&]:overflow-hidden [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:min-w-0 [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:truncate [.rail-actions>&]:bg-[var(--state-hover-bg)] [.rail-actions>&]:text-muted [.rail-actions>&:hover]:bg-[var(--state-selected-bg)] [.rail-actions>&:hover]:text-ink-soft`;
+
+const BUTTON_IN_LINE_END_CLASS = String.raw`[.line\_\_end_&]:justify-start [.line\_\_end_&]:min-w-0`;
+
 function buttonIcon(icon: ButtonIcon | undefined): ReactNode {
   if (icon === undefined) return null;
   return typeof icon === "function" ? (
@@ -231,7 +237,7 @@ export function Button({
       data-danger={danger ? "true" : undefined}
       data-push={push || undefined}
       className={clsx(
-        "arden-icon-button [--hang-start:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] [--hang-end:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] relative grid place-items-center flex-none p-0 rounded-[var(--end-control-radius,var(--r-icon))] transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [&>svg]:size-[var(--icon-size)] [&>.t-icon-swap]:size-[var(--icon-size)] [&_.t-icon]:size-[var(--icon-size)] [&_.t-icon>svg]:size-[var(--icon-size)] [&_.t-icon]:items-center [&_.t-icon]:justify-center [.line\_\_end_&]:shrink-0 [.rail-actions>&]:bg-[var(--state-hover-bg)] [.rail-actions>&]:text-muted [.rail-actions>&:hover]:bg-[var(--state-selected-bg)] [.rail-actions>&:hover]:text-ink-soft",
+        ICON_BUTTON_CLASS,
         iconFootprint
           ? ICON_FOOTPRINT_CLASS[iconFootprint]
           : clsx(ICON_SIZE_CLASS[size], "w-[var(--icon-button-size)] h-[var(--icon-button-size)]"),
@@ -264,8 +270,8 @@ export function Button({
       aria-disabled={unavailable || undefined}
       aria-keyshortcuts={ariaShortcut(shortcut)}
       className={clsx(
-        "arden-button [--hang-ink:0] inline-flex items-center justify-center gap-[var(--button-gap,var(--space-2))] py-0 rounded-control text-[length:var(--text-label)] font-medium whitespace-nowrap transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default aria-[busy=true]:relative aria-[busy=true]:not-disabled:text-muted disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [.line\_\_end_&]:shrink [.line\_\_end_&]:overflow-hidden [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:min-w-0 [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:truncate [.rail-actions>&]:bg-[var(--state-hover-bg)] [.rail-actions>&]:text-muted [.rail-actions>&:hover]:bg-[var(--state-selected-bg)] [.rail-actions>&:hover]:text-ink-soft",
-        steady !== "compact" && "[.line\_\_end_&]:justify-start [.line\_\_end_&]:min-w-0",
+        BUTTON_CLASS,
+        steady !== "compact" && BUTTON_IN_LINE_END_CLASS,
         BUTTON_SIZE_CLASS[size],
         BUTTON_VARIANT_CLASS[variant],
         Leading &&

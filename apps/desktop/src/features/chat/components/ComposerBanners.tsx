@@ -111,7 +111,11 @@ export function ComposerBanners({
       </AnimatePresence>
       <AnimatePresence initial={false}>
         {attachments && (
-          <motion.div key="pending-images" {...motionProps} className="board-composer__images">
+          <motion.div
+            key="pending-images"
+            {...motionProps}
+            className="board-composer__images flex flex-wrap items-center gap-2"
+          >
             {attachments.images.map((image, index) => (
               <AttachedImageThumb
                 key={`${image.data.slice(0, 24)}-${index}`}

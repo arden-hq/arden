@@ -70,7 +70,7 @@ const DIALOG_SIZE_CLASS: Record<DialogSize, string> = {
   lg: "flex flex-col w-[min(45rem,calc(100vw-2rem))] max-h-[82vh] overflow-hidden",
   xl: "flex flex-col w-[min(55rem,calc(100vw-2rem))] max-h-[82vh] overflow-hidden",
   xxl: "flex flex-col w-[min(64rem,calc(100vw-2rem))] max-h-[88vh] overflow-hidden",
-  fit: "grid w-auto max-h-none overflow-visible [&>.dialog\_\_cell]:contents [&>.dialog\_\_cell>img]:rounded-[var(--surface-radius)]"
+  fit: String.raw`grid w-auto max-h-none overflow-visible [&>.dialog\_\_cell]:contents [&>.dialog\_\_cell>img]:rounded-[var(--surface-radius)]`
 };
 
 const DIALOG_CELL_CLASS =
