@@ -80,11 +80,6 @@
   background: var(--control-selected-bg);
   box-shadow: var(--control-selected-shadow);
 }
-[data-selection-track="instruments"] > [data-icon-button] {
-  position: absolute;
-  top: var(--selection-track-padding);
-  right: var(--selection-track-padding);
-}
 [data-selection-track="instruments"] svg {
   width: var(--icon-size);
   height: var(--icon-size);

@@ -174,7 +174,7 @@ export function InboxRow({
       ref={shell}
       interactive
       highlighted={slot === "b"}
-      className="inbox-row-shell rail-track-row [--row-height:0px] text-inherit! [font-size:inherit]! [line-height:inherit]! py-[0.3125rem]! [&>.line__end]:col-start-3 [&>.line__end]:row-start-1 [&>.line__end]:self-start data-[leaving]:overflow-hidden data-[leaving]:h-0! data-[leaving]:my-0! data-[leaving]:opacity-0 data-[leaving]:translate-y-[calc(-1*var(--motion-distance-dissolve))] data-[leaving]:pointer-events-none data-[leaving]:[transition:opacity_var(--motion-snap)_var(--smooth-out),transform_var(--motion-snap)_var(--smooth-out),height_var(--motion-snap)_var(--smooth-out)] [[data-reduce-motion=true]_&[data-leaving]]:transform-none [[data-reduce-motion=true]_&[data-leaving]]:[transition:opacity_var(--motion-snap)_var(--smooth-out),height_0s_linear]"
+      className="inbox-row-shell rail-track-row [--row-height:0px] text-inherit! [font-size:inherit]! [line-height:inherit]! py-[0.3125rem]! [&>.line\_\_end]:col-start-3 [&>.line\_\_end]:row-start-1 [&>.line\_\_end]:self-start data-[leaving]:overflow-hidden data-[leaving]:h-0! data-[leaving]:my-0! data-[leaving]:opacity-0 data-[leaving]:translate-y-[calc(-1*var(--motion-distance-dissolve))] data-[leaving]:pointer-events-none data-[leaving]:[transition:opacity_var(--motion-snap)_var(--smooth-out),transform_var(--motion-snap)_var(--smooth-out),height_var(--motion-snap)_var(--smooth-out)] [[data-reduce-motion=true]_&[data-leaving]]:transform-none [[data-reduce-motion=true]_&[data-leaving]]:[transition:opacity_var(--motion-snap)_var(--smooth-out),height_0s_linear]"
       data-rail-end=""
       data-rail-mark=""
       data-rail-dot={lane === "dot" ? "" : undefined}

@@ -146,7 +146,7 @@ export function StackedColumns({
             <ChartHit
               key={column.key}
               as="g"
-              className="[&:focus-visible_.stacked-columns__band]:stroke-[var(--ink)] [&:focus-visible_.stacked-columns__band]:stroke-2"
+              className="[&:focus-visible_.stacked-columns\_\_band]:stroke-[var(--ink)] [&:focus-visible_.stacked-columns\_\_band]:stroke-2"
               hover={hover}
               hitKey={column.key}
               label={column.focusLabel}

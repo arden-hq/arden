@@ -56,7 +56,7 @@ export function SettledCardSection({
 }): React.JSX.Element {
   return (
     <div
-      className="pt-3 px-[calc(var(--chat-line)-var(--border-width))] pb-3.5 group-[:not(:has(.choice-pills,.settled-card__actions:not(:empty)))]/settled:py-[calc(var(--space-2)-var(--border-width))]"
+      className="pt-3 px-[calc(var(--chat-line)-var(--border-width))] pb-3.5 group-[:not(:has(.choice-pills,.settled-card\_\_actions:not(:empty)))]/settled:py-[calc(var(--space-2)-var(--border-width))]"
       data-id={id}
     >
       {children}

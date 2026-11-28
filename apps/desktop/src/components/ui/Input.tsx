@@ -16,7 +16,7 @@ interface InputBaseProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "si
 type InputProps = InputBaseProps & (InputField | SentenceInput | ContainedInput);
 
 const FIELD_BASE =
-  "arden-field [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] w-full min-h-[var(--control-size-md)] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[var(--field-ring)] rounded-control text-ink bg-[var(--card)] text-[length:var(--text-label)] transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[var(--field-ring-hover)] hover:bg-[var(--panel-strong)] focus-visible:border-[var(--field-ring-focus)] focus-visible:shadow-[var(--field-halo)] aria-[invalid=true]:border-[var(--field-ring-invalid)] disabled:cursor-not-allowed";
+  "arden-field [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] min-h-[var(--control-size-md)] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[var(--field-ring)] rounded-control text-ink bg-[var(--card)] text-[length:var(--text-label)] transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[var(--field-ring-hover)] hover:bg-[var(--panel-strong)] focus-visible:border-[var(--field-ring-focus)] focus-visible:shadow-[var(--field-halo)] aria-[invalid=true]:border-[var(--field-ring-invalid)] disabled:cursor-not-allowed";
 
 const FIELD_APPEARANCE_CLASS: Record<InputAppearance, string> = {
   field: "",
@@ -141,7 +141,9 @@ export function Input({
                     FIELD_BASE,
                     size === "sm" && "min-h-[var(--control-size-sm)]",
                     FIELD_APPEARANCE_CLASS[appearance],
-                    width === "narrow" && "w-21 text-right",
+                    width === "narrow"
+                      ? "w-21 text-right"
+                      : (appearance === "field" || appearance === "contained") && "w-full",
                     className
                   )
             }
