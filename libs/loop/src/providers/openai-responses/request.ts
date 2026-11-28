@@ -491,7 +491,13 @@ type ResponsesTool =
       readonly parameters: Readonly<Record<string, unknown>>
     }
 
-const providerNamespace = (group: string): string => (group === "browser" ? "browser_tools" : group)
+const NAMESPACE_PREFIX = "arden_"
+const LEGACY_NAMESPACE: ReadonlyMap<string, string> = new Map([["browser_tools", "browser"]])
+
+export const providerNamespace = (group: string): string =>
+  group.startsWith(NAMESPACE_PREFIX)
+    ? group
+    : `${NAMESPACE_PREFIX}${LEGACY_NAMESPACE.get(group) ?? group}`
 
 const functionTool = (tool: ToolDeclaration): FunctionTool => {
   if (tool.name.trim().length === 0 || asRecord(tool.parameters) === null)

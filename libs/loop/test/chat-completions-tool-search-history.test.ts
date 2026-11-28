@@ -217,8 +217,8 @@ describe("Chat Completions client tool search against Responses history", () => 
         tools: [
           {
             type: "namespace",
-            name: "system",
-            description: "Tools in the system namespace.",
+            name: "arden_system",
+            description: "Tools in the arden_system namespace.",
             tools: [
               {
                 type: "function",
