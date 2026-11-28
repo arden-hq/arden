@@ -104,7 +104,7 @@ export const makeSpaceReads = (
     const cutoff = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { hours: 72 }))
     return yield* Effect.gen(function* () {
       const spaces = yield* reader<OverviewSpaceRow>`
-        SELECT d.space_id, d.name, d.instructions, d.instructions_source, d.page_path, d.page_id,
+        SELECT d.space_id, d.space_ref, d.name, d.instructions, d.instructions_source, d.page_path, d.page_id,
                d.inference_policy, d.mark, d.kind, d.created_at, d.updated_at, d.archived_at,
                d.pinned_position,
                (SELECT m.search_text FROM session_messages AS m

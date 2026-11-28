@@ -22,8 +22,8 @@ const seed = (sql: SqlClient.SqlClient) =>
     yield* sql`INSERT INTO sessions (session_id, public_ref, started_at, last_activity, session_type)
       VALUES ('session-1', 'chat~1', ${AT}, ${AT}, 'chat')`
     yield* sql`INSERT INTO execution_budgets (budget_id) VALUES ('budget-1')`
-    yield* sql`INSERT INTO space_tasks (item_id, stable_key, text, body, status, owner, created_at, updated_at)
-      VALUES ('task-1', 'task-1', 'Goal A', 'Write A', 'open', 'worker', ${AT}, ${AT})`
+    yield* sql`INSERT INTO space_tasks (item_id, task_ref, stable_key, text, body, status, owner, created_at, updated_at)
+      VALUES ('task-1', 'goal-a~000001', 'task-1', 'Goal A', 'Write A', 'open', 'worker', ${AT}, ${AT})`
     for (const [runId, task] of [
       ["run-task", { task: { item_id: "task-1", generation: 0 } }],
       ["run-plain", {}]

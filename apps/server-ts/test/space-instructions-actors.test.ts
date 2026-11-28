@@ -113,8 +113,8 @@ const seedSpaceAndRun = (input: {
 }) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    yield* sql`INSERT OR REPLACE INTO spaces (space_id, name, name_key, instructions, instructions_source, inference_policy, created_at, updated_at)
-      VALUES ('space-eng', 'Engineering', 'engineering', ${input.instructions}, 'manual', '{"enabled":true}', ${AT}, ${AT})`
+    yield* sql`INSERT OR REPLACE INTO spaces (space_id, space_ref, name, name_key, instructions, instructions_source, inference_policy, created_at, updated_at)
+      VALUES ('space-eng', 'engineering~000001', 'Engineering', 'engineering', ${input.instructions}, 'manual', '{"enabled":true}', ${AT}, ${AT})`
     yield* sql`INSERT OR REPLACE INTO sessions (session_id, public_ref, started_at, last_activity, session_type, space_id)
       VALUES (${input.sessionId}, ${`chat~${input.sessionId}`}, ${AT}, ${AT}, 'chat', ${input.sessionSpaceId})`
     yield* sql`INSERT OR REPLACE INTO chat_runs (run_id, session_id, status, started_at, updated_at, metadata_json, authority_json, assistant_message_id)

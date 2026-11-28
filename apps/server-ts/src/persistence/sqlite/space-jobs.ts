@@ -15,7 +15,7 @@ import {
   stallStreakSql
 } from "./task-next-move.js"
 import { enqueue, type QueueWriter } from "./automation-enqueue.js"
-import { friendlySessionRef, namedPublicRef } from "../public-ref.js"
+import { friendlySessionRef } from "../public-ref.js"
 import { haltWork } from "./automation-authority.js"
 import { insertSession } from "./session-rows.js"
 import { nextId, type Writer } from "./deps.js"
@@ -202,7 +202,7 @@ export const readTaskWorkerContext = Effect.fn("SpaceJobSql.taskWorkerContext")(
     ORDER BY question.created_at DESC LIMIT 1`
   return {
     itemId: task.item_id,
-    taskRef: task.task_ref ?? namedPublicRef(task.text, task.item_id),
+    taskRef: task.task_ref,
     text: task.text,
     body: task.body ?? undefined,
     state: yield* readStateView(sql, itemId, task.continuation_context),
@@ -219,7 +219,7 @@ export const readTaskWorkerContext = Effect.fn("SpaceJobSql.taskWorkerContext")(
         ? undefined
         : {
             spaceId: task.space_id,
-            spaceRef: task.space_ref ?? namedPublicRef(task.space_name, task.space_id),
+            spaceRef: task.space_ref,
             spaceName: task.space_name,
             spaceInstructions: task.space_instructions ?? undefined,
             pagePath: task.page_path ?? undefined

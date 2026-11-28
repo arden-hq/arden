@@ -1,5 +1,4 @@
 import type { SqlClient } from "effect/unstable/sql"
-import { namedPublicRef } from "../public-ref.js"
 import { Clock, Effect, Schema } from "effect"
 import { readHeadSequence } from "@arden-hq/journal/effect"
 import { type EventAutomationTrigger, TRIGGER_TYPE } from "@arden-hq/protocol/automations"
@@ -282,13 +281,13 @@ const readTaskHistory = (sql: SqlClient.SqlClient, eventId: number) =>
     readonly summary: string
     readonly created_at: string
     readonly item_id: string
-    readonly task_ref: string | null
+    readonly task_ref: string
     readonly stable_key: string
     readonly text: string
     readonly status: string
     readonly blocked: number
     readonly space_id: string | null
-    readonly space_ref: string | null
+    readonly space_ref: string
     readonly space_name: string | null
   }>`SELECT event.event_id, event.event_type, event.summary, event.created_at,
       task.item_id, task.task_ref, task.stable_key, task.text, task.status, task.blocked,
@@ -306,16 +305,13 @@ const readTaskHistory = (sql: SqlClient.SqlClient, eventId: number) =>
             summary: row.summary,
             at: row.created_at,
             itemId: row.item_id,
-            taskRef: row.task_ref ?? namedPublicRef(row.text, row.item_id),
+            taskRef: row.task_ref,
             key: row.stable_key,
             text: row.text,
             status: row.status,
             blocked: row.blocked === 1,
             spaceId: row.space_id ?? undefined,
-            spaceRef:
-              row.space_id === null || row.space_name === null
-                ? undefined
-                : (row.space_ref ?? namedPublicRef(row.space_name, row.space_id)),
+            spaceRef: row.space_id === null || row.space_name === null ? undefined : row.space_ref,
             spaceName: row.space_name ?? undefined
           }
     )

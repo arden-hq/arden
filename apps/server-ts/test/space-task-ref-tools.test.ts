@@ -136,6 +136,40 @@ describe("Space and Task refs in tools", () => {
     expect(out.byRef.content).toBe(out.read.content)
   })
 
+  it("refuses a Task change from a run that never read the Task", async () => {
+    const out = await withTempDatabase(
+      Effect.gen(function* () {
+        const { space, session, task, work, call, runId } = yield* setup
+        const ctx = context(session.sessionId, space.space_id, runId)
+        const refused = yield* call(
+          "task_update",
+          { space_ref: space.space_ref, key: "ship-notes", patch: { body: "Blind write" } },
+          ctx
+        ).pipe(Effect.flip)
+        const after = yield* work.get({ kind: "item", itemId: task.item_id })
+        return { refused, after }
+      })
+    )
+    expect(String(out.refused)).toContain("has not read the Task")
+    expect(out.after.body).not.toBe("Blind write")
+  })
+
+  it("lists the stored space_ref in the overview after a rename", async () => {
+    const out = await withTempDatabase(
+      Effect.gen(function* () {
+        const { space, spaces } = yield* setup
+        yield* spaces.update(space.space_id, {
+          expected: { kind: "latest" },
+          changes: [{ kind: "name", name: "Shipping" }]
+        })
+        const overview = yield* spaces.overview()
+        return { space, overview }
+      })
+    )
+    const listed = out.overview.spaces.find((entry) => entry.key === out.space.space_id)
+    expect(listed?.space_ref).toBe(out.space.space_ref)
+  })
+
   it("changes a Task by space_ref and key with no version code, and refuses it after a change the run missed", async () => {
     const out = await withTempDatabase(
       Effect.gen(function* () {

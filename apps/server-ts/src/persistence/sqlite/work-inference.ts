@@ -25,7 +25,6 @@ import { ownerTurnFingerprint, readChatSettled, userChatSql } from "./chat-owner
 import { runMayActSql } from "./run-liveness.js"
 import { type TaskSourceRecord, TaskSourceRecordSchema } from "../work/task-record.js"
 import { workError } from "./work-records.js"
-import { namedPublicRef } from "../public-ref.js"
 
 export const sourceIdentity = (source: typeof TaskSourceRecordSchema.Type): string => {
   switch (source.kind) {
@@ -202,16 +201,10 @@ export const readInferenceReview = Effect.fn("Work.inferenceReview")(function* (
   return yield* read
     .consistent(
       Effect.gen(function* () {
-        const taskRows = yield* sql<
-          Omit<TaskInferenceReview["tasks"][number], "task_ref"> & {
-            readonly task_ref: string | null
-          }
+        const tasks = yield* sql<
+          TaskInferenceReview["tasks"][number]
         >`SELECT item_id, task_ref, text, status, updated_at
       FROM space_tasks WHERE space_id = ${spaceId} ORDER BY item_id LIMIT 1001`
-        const tasks = taskRows.map((row) => ({
-          ...row,
-          task_ref: row.task_ref ?? namedPublicRef(row.text, row.item_id)
-        }))
         const chats = yield* readChatSettled(sql, spaceId)
         const proposalRows = yield* sql<{
           readonly proposal_id: string
@@ -241,7 +234,7 @@ export const readInferenceReview = Effect.fn("Work.inferenceReview")(function* (
         const stoppedTasks = yield* sql<{
           readonly proposal_id: string | null
           readonly item_id: string
-          readonly task_ref: string | null
+          readonly task_ref: string
           readonly text: string
           readonly sources: string
           readonly reason: string
@@ -283,7 +276,7 @@ export const readInferenceReview = Effect.fn("Work.inferenceReview")(function* (
             ...stoppedTasks.map((row) => ({
               kind: "stopped_task" as const,
               item_id: row.item_id,
-              task_ref: row.task_ref ?? namedPublicRef(row.text, row.item_id),
+              task_ref: row.task_ref,
               proposal_id: row.proposal_id,
               sources: row.sources,
               reason: row.reason
