@@ -1,6 +1,5 @@
 export interface QueueRow {
   readonly queue_id: number
-  readonly task_id: string
   readonly automation_ref: string
   readonly name: string
   readonly source: string
@@ -12,15 +11,12 @@ export interface QueueRow {
   readonly attempt_count: number
   readonly last_error: string | null
   readonly held_by_worker_since: string | null
-  readonly chat_run_id: string | null
   readonly chat_status: string | null
   readonly destination_chat_status: string | null
   readonly pending_task_question: number
-  readonly session_id: string | null
 }
 
 export interface ScheduleRow {
-  readonly task_id: string
   readonly automation_ref: string
   readonly name: string
   readonly enabled: number
@@ -28,7 +24,6 @@ export interface ScheduleRow {
   readonly held_by_worker_since: string | null
   readonly last_run_at: string | null
   readonly cooldown_minutes: number | null
-  readonly session_id: string | null
   readonly active_chat_status: string | null
 }
 

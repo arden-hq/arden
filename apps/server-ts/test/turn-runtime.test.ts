@@ -7,6 +7,7 @@ import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
 import { runDecoders, runEncoders, runRoutes } from "@arden-hq/protocol/runs"
 import { sessionDecoders, sessionRoutes } from "@arden-hq/protocol/sessions"
 import { mkdtemp, rm } from "node:fs/promises"
+import { DatabaseSync } from "node:sqlite"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -150,9 +151,10 @@ afterEach(async () => {
 const started = async (provider: ReturnType<typeof rig>["provider"]) => {
   const folder = await mkdtemp(join(tmpdir(), "arden-turn-runtime-"))
   cleanups.push(() => rm(folder, { recursive: true, force: true }))
+  const databasePath = join(folder, "arden.db")
   const server: ServerHandle = await startServer({
     port: 0,
-    databasePath: join(folder, "arden.db"),
+    databasePath,
     sharedSkillRoots: [],
     memory: false,
     idleCompactionAfterMs: 0,
@@ -217,7 +219,18 @@ const started = async (provider: ReturnType<typeof rig>["provider"]) => {
         body: runEncoders.answerQuestion({ client_id: "test", answer: { kind: "text", text } })
       })
     ).ok
-  return { send, status, settled, history, turnWork, cancel, stop, answerQuestion }
+  return {
+    send,
+    status,
+    settled,
+    history,
+    turnWork,
+    cancel,
+    stop,
+    answerQuestion,
+    databasePath,
+    sessionId
+  }
 }
 
 const assistantTexts = (messages: ReadonlyArray<{ readonly role: string }>): Array<string> =>
@@ -482,6 +495,94 @@ describe("a chat turn over the OpenAI SDK transport", () => {
     expect(seen.some((text) => text.includes("function_call_output"))).toBe(true)
     expect(seen.filter((text) => text.includes(questionId))).toEqual([])
   })
+
+  it(
+    "never shows the model a child agent's run id or session id",
+    { timeout: 60_000 },
+    async () => {
+      const spawn: Script = (wire) => {
+        const item = {
+          type: "function_call",
+          id: "fc-spawn",
+          call_id: "call-spawn",
+          name: "spawn_agent",
+          arguments: JSON.stringify({
+            mode: "research",
+            name: "Child lookup",
+            task: `${TURN_MARK}child-brief`
+          }),
+          status: "completed"
+        }
+        wire.send({ type: "response.output_item.added", output_index: 0, item })
+        wire.send({ type: "response.output_item.done", output_index: 0, item })
+        wire.send({
+          type: "response.completed",
+          response: { id: "resp-spawn", output: [item], usage }
+        })
+        wire.end()
+      }
+      const inspect =
+        (childRef: string): Script =>
+        (wire) => {
+          const item = {
+            type: "function_call",
+            id: "fc-inspect",
+            call_id: "call-inspect",
+            name: "run_inspect",
+            arguments: JSON.stringify({ session_ref: childRef }),
+            status: "completed"
+          }
+          wire.send({ type: "response.output_item.added", output_index: 0, item })
+          wire.send({ type: "response.output_item.done", output_index: 0, item })
+          wire.send({
+            type: "response.completed",
+            response: { id: "resp-inspect", output: [item], usage }
+          })
+          wire.end()
+        }
+      const model = rig((exchange) => {
+        const text = inputText(exchange)
+        if (text.includes("child-brief") && !text.includes("function_call"))
+          return (wire) => answer(wire, "Child finished.")
+        const childRef = /Started independent research agent \[([^\]]+)\]/.exec(text)?.[1]
+        if (childRef !== undefined && !text.includes("call-inspect")) return inspect(childRef)
+        if (text.includes("function_call_output")) return (wire) => answer(wire, "Parent noted.")
+        return spawn
+      })
+      const chat = await started(model.provider)
+      const runId = receiptRunId(await chat.send("Delegate a lookup"))
+      await chat.settled(runId, "completed")
+      await expect
+        .poll(
+          () =>
+            model.exchanges.some(
+              (exchange) =>
+                inputText(exchange).includes("Child finished.") &&
+                inputText(exchange).includes("function_call_output")
+            ),
+          { timeout: 20_000 }
+        )
+        .toBe(true)
+      const database = new DatabaseSync(chat.databasePath, { readOnly: true })
+      const childRuns = database
+        .prepare("SELECT run_id, session_id FROM chat_runs WHERE session_id <> ?")
+        .all(chat.sessionId) as Array<{ run_id: string; session_id: string }>
+      database.close()
+      expect(childRuns.length).toBeGreaterThan(0)
+      const seen = model.exchanges.map(inputText)
+      for (const child of childRuns)
+        for (const id of [child.run_id, child.session_id])
+          expect(
+            seen
+              .filter((text) => text.includes(id))
+              .map((text) => text.slice(text.indexOf(id) - 300, text.indexOf(id) + 100))
+          ).toEqual([])
+      expect(seen.some((text) => text.includes("Your recent direct child agents"))).toBe(true)
+      expect(
+        seen.some((text) => text.includes("call-inspect") && text.includes("observed_at"))
+      ).toBe(true)
+    }
+  )
 
   it("stops a turn while its shell command runs", { timeout: 60_000 }, async () => {
     const model = rig((exchange) =>

@@ -133,7 +133,8 @@ describe("task_propose after a review", () => {
         Effect.provideService(
           SessionQueries,
           partialService<SessionQueries["Service"]>("SessionQueries", {
-            loadHistoryHeader: () => Effect.succeed(sessionHeader({ spaceId: runSpaceId }))
+            loadHistoryHeader: () => Effect.succeed(sessionHeader({ spaceId: runSpaceId })),
+            sessionIdForRef: (ref) => Effect.succeed(ref === "chat~two" ? "session-2" : null)
           })
         ),
         Effect.provideService(Wiki, partialService<Wiki["Service"]>("Wiki", {}))
@@ -150,7 +151,7 @@ describe("task_propose after a review", () => {
       reason: "Ana asked for a reply and no Task owns it."
     }
   })
-  const chatTurn = { kind: "chat", session_id: "session-2", turn_id: "turn-1" }
+  const chatTurn = { kind: "chat", session_ref: "chat~two", turn_id: "turn-1" }
 
   it("is admitted against the review this run read, with no snapshot argument", async () => {
     const { state, proposed, tools } = fixture()
@@ -163,7 +164,9 @@ describe("task_propose after a review", () => {
     expect(result.is_error).toBe(false)
     expect(proposed).toHaveLength(1)
     expect(proposed[0]?.inferenceSnapshot).toBe(state.snapshot)
-    expect(proposed[0]?.sources).toEqual([{ ...chatTurn, revision: "turn-1" }])
+    expect(proposed[0]?.sources).toEqual([
+      { kind: "chat", session_id: "session-2", turn_id: "turn-1", revision: "turn-1" }
+    ])
   })
 
   it("reads Main's work for a run with no Space and proposes against that review", async () => {

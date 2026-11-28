@@ -175,7 +175,7 @@ it("space-scoped wiki_* tools read, patch and edit the Space's page_id and refus
           toolCallId: "read-alpha"
         })
       )
-      expect(readAlpha.content).toContain(`page_ref: ${alpha.page_id}`)
+      expect(readAlpha.content).not.toContain(alpha.page_id)
 
       const patchedAlpha = yield* Effect.promise(() =>
         toolset.execute({

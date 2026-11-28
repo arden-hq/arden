@@ -16,7 +16,7 @@ export interface ParentCompletion {
   readonly reportState: ReportState
 }
 
-interface ParentCompletionInput extends Pick<ChatRunRecord, "runId" | "status" | "stopReason"> {
+interface ParentCompletionInput extends Pick<ChatRunRecord, "status" | "stopReason"> {
   readonly sessionRef: string
   readonly ending: ExecutionOutcome | undefined
   readonly noChangeReason: string | undefined
@@ -107,7 +107,7 @@ export const parentCompletion = (input: ParentCompletionInput): ParentCompletion
   return {
     ...report,
     text: cutText(report.text, 24_000, {
-      suffix: `\n[Report shortened. Inspect run_id ${JSON.stringify(input.runId)}; use session_read with session_ref ${JSON.stringify(input.sessionRef)} and view "actions" for execution evidence.]`
+      suffix: `\n[Report shortened. Inspect with run_inspect or session_read using session_ref ${JSON.stringify(input.sessionRef)} and view "actions" for execution evidence.]`
     })
   }
 }

@@ -235,7 +235,6 @@ export const focusChoiceModel = {
       readonly sessionId: string
     }
   ): ThreadRecord => ({
-    threadId: i.question_id,
     name:
       i.choice.target.kind === FOCUS_CHOICE_TARGET.existing
         ? i.choice.target.label

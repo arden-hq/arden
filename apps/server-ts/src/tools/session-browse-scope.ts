@@ -114,7 +114,7 @@ export const seesEveryChat = (
 export const unknownSession = (sessionRef: string): ToolExecutionError =>
   toolRefusal(
     UUID.test(sessionRef)
-      ? `${sessionRef} is not a chat reference. A Memory page_ref is read with wiki_read_page; chat references come from session_list or session_search_transcripts.`
+      ? `${sessionRef} is not a chat reference. A Memory page path is read with wiki_read_page; chat references come from session_list or session_search_transcripts.`
       : `No chat has the reference ${sessionRef}; it may have been deleted. Chat references come from session_list or session_search_transcripts. Do not retry it.`,
     "Chat not found"
   )

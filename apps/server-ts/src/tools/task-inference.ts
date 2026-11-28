@@ -14,6 +14,7 @@ import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
 import { WorkStore } from "../persistence/work/store.js"
 import { KeyedTaskDraftSchema } from "../persistence/work/task-input.js"
+import type { TaskInferenceReview } from "../persistence/work/inference.js"
 import type { TaskSourceRecord } from "../persistence/work/task-record.js"
 import { Wiki } from "../wiki/service.js"
 import type { Snapshot } from "../wiki/snapshot.js"
@@ -51,15 +52,15 @@ interface Services {
 const evidence = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("chat").annotate({ description: "Evidence from a physical Chat turn." }),
-    session_id: nonEmptyField("Exact source Chat session id."),
-    turn_id: nonEmptyField("Recorded physical turn id, not the worker Run id.")
+    session_ref: nonEmptyField("Exact session_ref of the source Chat."),
+    turn_id: nonEmptyField("Turn id of the Chat turn, as space_inference_review lists it.")
   }),
   Schema.Struct({
     kind: Schema.Literal("memory").annotate({
       description:
         "Evidence from a Memory page this Run read; an unread or since-changed page is refused. A page supports an offer but never anchors one."
     }),
-    page_ref: nonEmptyField("Exact page_ref returned by wiki_read_page.")
+    path: nonEmptyField("Exact path of the page, as wiki_read_page was given it.")
   }),
   Schema.Struct({
     kind: Schema.Literal("task").annotate({
@@ -140,26 +141,36 @@ const reviewedSpace = async (
 const observedSource = (
   run: ServerRunContext,
   source: CitedSource,
-  snapshot: Snapshot | undefined
+  snapshot: Snapshot | undefined,
+  chatIds: ReadonlyMap<string, string>
 ): TaskSourceRecord => {
   switch (source.kind) {
-    case TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat:
-      return { ...source, revision: source.turn_id }
+    case TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat: {
+      const sessionId = chatIds.get(source.session_ref)
+      if (sessionId === undefined)
+        throw refusal(`No chat has session_ref ${JSON.stringify(source.session_ref)}`)
+      return {
+        kind: source.kind,
+        session_id: sessionId,
+        turn_id: source.turn_id,
+        revision: source.turn_id
+      }
+    }
     case TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item:
       return { ...source, revision: source.item_id }
     case TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory: {
       const page = snapshot?.pages.find(
         (record) =>
-          record.page.pageId === source.page_ref &&
+          record.resource.path === source.path &&
           record.page.lifecycle === WIKI_PAGE_LIFECYCLE.active
       )
-      const revision = run.observations.observed(source.page_ref)
+      const revision = page === undefined ? undefined : run.observations.observed(page.page.pageId)
       if (page === undefined || revision !== page.resource.versionId)
         throw failure({
           reason: "conflict",
-          message: "Read the current Memory page in this Run first, then cite its exact page_ref"
+          message: "Read the current Memory page in this Run first, then cite its exact path"
         })
-      return { ...source, page_ref: page.page.pageId, revision }
+      return { kind: source.kind, page_ref: page.page.pageId, revision }
     }
     case TASK_PROPOSAL_RETIREMENT_EVIDENCE.task: {
       const revision = run.observations.observed(observedKey.task(source.item_id))
@@ -171,6 +182,54 @@ const observedSource = (
         })
       return { ...source, revision }
     }
+  }
+}
+
+const shownReview = async (
+  services: Services,
+  review: Omit<TaskInferenceReview, "snapshot">,
+  signal: AbortSignal
+) => {
+  const sources = [
+    ...review.proposals.flatMap((proposal) => proposal.sources),
+    ...review.rejections.flatMap((rejection) => rejection.sources)
+  ]
+  const refs = new Map<string, string>()
+  for (const source of sources)
+    if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat && !refs.has(source.session_id)) {
+      const header = await runTool(
+        services.sessions.loadHistoryHeader(source.session_id),
+        signal,
+        failure
+      )
+      if (header !== null) refs.set(source.session_id, header.publicRef)
+    }
+  const paths = new Map<string, string>()
+  if (sources.some((source) => source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory))
+    for (const record of (await loadSnapshot(services.wiki, signal)).pages)
+      paths.set(record.page.pageId, record.resource.path)
+  const shown = (source: TaskSourceRecord) => {
+    if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat)
+      return {
+        kind: source.kind,
+        session_ref: refs.get(source.session_id) ?? null,
+        turn_id: source.turn_id
+      }
+    if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory)
+      return { kind: source.kind, path: paths.get(source.page_ref) ?? null }
+    return source
+  }
+  return {
+    ...review,
+    chats: review.chats.map(({ session_id: _id, run_id: _run, ...chat }) => chat),
+    proposals: review.proposals.map((proposal) => ({
+      ...proposal,
+      sources: proposal.sources.map(shown)
+    })),
+    rejections: review.rejections.map((rejection) => ({
+      ...rejection,
+      sources: rejection.sources.map(shown)
+    }))
   }
 }
 
@@ -191,11 +250,12 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
     execute: async (_input, ctx) => {
       const spaceId = await runSpace(services, ctx.run.sessionId, ctx.signal)
       const target = await reviewedSpace(services, spaceId, ctx.signal)
-      const { snapshot, ...review } = await runTool(
+      const { snapshot, ...stored } = await runTool(
         services.work.inferenceReview(target),
         ctx.signal,
         failure
       )
+      const review = await shownReview(services, stored, ctx.signal)
       ctx.run.observations.observe(observedKey.inferenceReview(spaceId), snapshot)
       return {
         result:
@@ -244,7 +304,19 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
       )
         ? await loadSnapshot(services.wiki, ctx.signal)
         : undefined
-      const sources = input.sources.map((source) => observedSource(ctx.run, source, snapshot))
+      const chatIds = new Map<string, string>()
+      for (const source of input.sources)
+        if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat) {
+          const sessionId = await runTool(
+            services.sessions.sessionIdForRef(source.session_ref),
+            ctx.signal,
+            failure
+          )
+          if (sessionId !== null) chatIds.set(source.session_ref, sessionId)
+        }
+      const sources = input.sources.map((source) =>
+        observedSource(ctx.run, source, snapshot, chatIds)
+      )
       if (input.decision.kind === INFERENCE_DECISION.reuse) {
         const { decision } = input
         const review = await runTool(

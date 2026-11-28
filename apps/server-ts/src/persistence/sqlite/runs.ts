@@ -600,22 +600,22 @@ export const makeRunQueries = ({
     planLimitPauses: Effect.fn("SqliteRunQueries.planLimitPauses")(
       function* () {
         const rows = yield* sql<{
-          readonly run_id: string
-          readonly session_id: string
+          readonly session_ref: string
           readonly reason: string
           readonly until: string
-          readonly automation_id: string | null
-        }>`SELECT run_id, session_id, json_extract(metadata_json, '$.quota_pause.reason') AS reason,
+          readonly automation_ref: string | null
+        }>`SELECT (SELECT public_ref FROM sessions WHERE session_id = chat_runs.session_id) AS session_ref,
+            json_extract(metadata_json, '$.quota_pause.reason') AS reason,
             ${quotaPauseUntil(sql, sql`metadata_json`)} AS until,
-            json_extract(metadata_json, '$.automation.task_id') AS automation_id
+            (SELECT automation_ref FROM scheduled_tasks
+              WHERE task_id = json_extract(metadata_json, '$.automation.task_id')) AS automation_ref
           FROM chat_runs WHERE ${parkedOnQuota(sql, sql`status`, sql`metadata_json`)}
           ORDER BY until, run_id LIMIT 200`
         return rows.map((r) => ({
-          runId: r.run_id,
-          sessionId: r.session_id,
+          sessionRef: r.session_ref,
           reason: r.reason,
           until: r.until,
-          automationId: r.automation_id
+          automationRef: r.automation_ref
         }))
       },
       Effect.mapError(mapQ("plan_limit_pauses", "Could not list runs paused on a plan limit"))

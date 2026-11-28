@@ -247,11 +247,11 @@ describe("0209 collapse_ask_side_tables migration", () => {
             decision: "open_target"
           })
           yield* focusChoices.bringBack({
-            threadId: "q-focus-moved",
+            targetSessionRef: "chat~target",
             sessionId: "chat-source",
             clientId: "bring-back-1"
           })
-          const broughtBack = yield* focusChoices.get("space-1", "q-focus-moved")
+          const broughtBack = yield* focusChoices.get("space-1", "q-focus-open")
 
           return {
             openHistory,
@@ -309,9 +309,9 @@ describe("0209 collapse_ask_side_tables migration", () => {
         status: "offered",
         revision: 0
       })
-      expect(verified.threadsBefore.map((t) => [t.threadId, t.location, t.transition])).toEqual([
-        ["q-focus-back", "source", "brought_back"],
-        ["q-focus-moved", "target", "moved"]
+      expect(verified.threadsBefore.map((t) => [t.target.ref, t.location, t.transition])).toEqual([
+        ["chat~target", "source", "brought_back"],
+        ["chat~target", "target", "moved"]
       ])
       expect(verified.resolvedChoice).toMatchObject({
         session_ref: "chat~target",
@@ -324,7 +324,7 @@ describe("0209 collapse_ask_side_tables migration", () => {
         }
       })
       expect(verified.broughtBack).toMatchObject({
-        question_id: "q-focus-moved",
+        question_id: "q-focus-open",
         status: "settled",
         decision: "continue_here",
         revision: 2
@@ -340,7 +340,7 @@ describe("0209 collapse_ask_side_tables migration", () => {
         {
           type: "focus_choice_changed",
           space_id: "space-1",
-          question_id: "q-focus-moved",
+          question_id: "q-focus-open",
           revision: 2,
           status: "settled"
         }

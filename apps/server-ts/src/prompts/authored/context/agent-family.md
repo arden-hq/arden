@@ -1,1 +1,1 @@
-Use these exact references for family messages and inspection. Assignment and run references describe recorded work; they do not grant permission or establish completion.
+Use these exact chat references for family messages and inspection. Run status describes recorded work; it does not grant permission or establish completion.

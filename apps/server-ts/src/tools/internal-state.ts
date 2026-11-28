@@ -30,6 +30,7 @@ import {
   defaultInt,
   EMPTY_PARAMS,
   optDesc,
+  nonEmptyField,
   optStr,
   params,
   readToolMeta,
@@ -121,8 +122,7 @@ export const internalStateTools = Effect.gen(function* () {
         const report = {
           ...diagnostics,
           waiting_on_plan_limit: paused.map((run) => ({
-            run_id: run.runId,
-            automation_id: run.automationId,
+            automation_ref: run.automationRef,
             reason: run.reason,
             resumes_at: run.until
           })),
@@ -171,9 +171,16 @@ export const internalStateTools = Effect.gen(function* () {
         const now = currentMillis()
         const source = services.models?.current()?.planLimits
         const reading = source === undefined ? undefined : await currentPlanReading(source, now)
-        const [settings, paused] = await runEffect(
-          Effect.all([services.limits.settings(), services.runs.planLimitPauses()]),
+        const [settings, paused, automations] = await runEffect(
+          Effect.all([
+            services.limits.settings(),
+            services.runs.planLimitPauses(),
+            services.automations.list()
+          ]),
           ctx.signal
+        )
+        const refOf = new Map(
+          automations.map((automation) => [automation.task_id, automation.automation_ref])
         )
         const arden = stopPercent(settings.ardenLimit) ?? null
         const until = keepGoingUntil(settings)
@@ -188,7 +195,7 @@ export const internalStateTools = Effect.gen(function* () {
                 : null,
             automation_limits: Object.fromEntries(
               Object.entries(settings.automationLimits).map(([id, limit]) => [
-                id,
+                refOf.get(id) ?? "removed automation",
                 {
                   pauseAtPercent: stopPercent(limit.pause) ?? null,
                   maxTokensPerRun: capTokens(limit.cap) ?? null
@@ -197,11 +204,10 @@ export const internalStateTools = Effect.gen(function* () {
             )
           },
           paused_runs: paused.map((run) => ({
-            run_id: run.runId,
-            session_id: run.sessionId,
+            session_ref: run.sessionRef,
             reason: run.reason,
             until: run.until,
-            automation_id: run.automationId
+            automation_ref: run.automationRef
           })),
           interpretation: [
             "Chats and Tasks stop at the Arden limit unless keep_going_until is set. Available Codex credits allow work past 100% only when its stops allow it; without available credits it waits for the reset. A null limit means Never. Background work can use credits when both the Arden and background limits are null; an Automation's own lower limit still applies. keep_going_until only bypasses the Arden limit for chats.",
@@ -252,6 +258,17 @@ export const internalStateTools = Effect.gen(function* () {
           }),
           ctx.signal
         )
+        const [sessionHeaders, automations] = await Promise.all([
+          Promise.all(
+            report.top_sessions.map((session) =>
+              runEffect(services.sessions.loadHistoryHeader(session.session_id), ctx.signal)
+            )
+          ),
+          runEffect(services.automations.list(), ctx.signal)
+        ])
+        const automationRefs = new Map(
+          automations.map((automation) => [automation.task_id, automation.automation_ref])
+        )
         const totals = zeroUsageBucket()
         const groups = new Map<string, ReturnType<typeof zeroUsageBucket>>()
         const daily = new Map<string, number>()
@@ -299,8 +316,14 @@ export const internalStateTools = Effect.gen(function* () {
             })),
             groups_has_more: ranked.length > 20,
             daily: [...daily].map(([day, tokens]) => ({ day, tokens })),
-            top_sessions: report.top_sessions,
-            automations: report.automations,
+            top_sessions: report.top_sessions.map(({ session_id: _id, ...session }, index) => ({
+              session_ref: sessionHeaders[index]?.publicRef ?? null,
+              ...session
+            })),
+            automations: report.automations.map(({ task_id, ...automation }) => ({
+              automation_ref: task_id === null ? null : (automationRefs.get(task_id) ?? null),
+              ...automation
+            })),
             coverage:
               "Daily totals survive trace retention; session and automation breakdowns cover retained runs only, and top_sessions is limited to the top 12. average_last_input is the mean final model input per Run, not total tokens per Run or mean input across every model step. Missing provider receipts cannot be counted."
           }),
@@ -355,32 +378,21 @@ const runInspectTool = (services: {
     summary: "Reads current progress and recorded run evidence.",
     discovery: { group: "automations" },
     description:
-      "Inspect current work by exact session_ref, or one stable Run by run_id. Choose exactly one. Returns observed progress, active approvals and pending input, the decided ending and a bounded worker report. A completed run or no_change report does not prove the assignment or external actions succeeded. Use the returned session_read actions reference for deeper evidence; missing receipts or removed traces limit diagnosis. Child inspection never acknowledges completion delivery.",
+      "Inspect a chat's current work by exact session_ref: its active run, otherwise its newest started run. Returns observed progress, active approvals and pending input, the decided ending and a bounded worker report. A completed run or no_change report does not prove the assignment or external actions succeeded. Use the returned session_read actions reference for deeper evidence; missing receipts or removed traces limit diagnosis. Child inspection never acknowledges completion delivery.",
     parameters: Schema.toStandardSchemaV1(
       Schema.Struct({
-        run_id: optStr("Exact run_id from recorded run evidence or Agent family.", 1, 200),
-        session_ref: optStr(
+        session_ref: nonEmptyField(
           "Exact session_ref from Agent family, spawn_agent or session_list. Selects the active run first, otherwise the newest started run.",
-          1,
           200
         )
-      }).check(
-        Schema.makeFilter((input) =>
-          (input.run_id === undefined) !== (input.session_ref === undefined)
-            ? undefined
-            : "Choose exactly one of run_id or session_ref"
-        )
-      )
+      })
     ),
     metadata: systemReadMeta("Inspect Run", "Read recorded work and current progress."),
     execute: async (input, ctx) => {
       const exec = <A, E>(effect: Effect.Effect<A, E>) => runEffect(effect, ctx.signal)
-      let sessionId: string | undefined
-      if (input.run_id !== undefined) sessionId = await exec(services.runs.sessionId(input.run_id))
-      else if (input.session_ref !== undefined)
-        sessionId = (await exec(services.sessions.sessionIdForRef(input.session_ref))) ?? undefined
-      else throw toolRefusal("Choose exactly one of run_id or session_ref")
-      if (sessionId === undefined) throw toolRefusal("Run or chat no longer exists")
+      const sessionId =
+        (await exec(services.sessions.sessionIdForRef(input.session_ref))) ?? undefined
+      if (sessionId === undefined) throw toolRefusal("Chat no longer exists")
       const [requester, owner] = await Promise.all([
         exec(services.sessions.loadHistoryHeader(ctx.run.sessionId)),
         exec(services.sessions.loadHistoryHeader(sessionId))
@@ -391,11 +403,8 @@ const runInspectTool = (services: {
         (!seesEveryChat(requester, ctx.run) && requester.spaceId !== owner.spaceId)
       )
         throw toolRefusal("Run is not visible from this chat")
-      const reference =
-        input.session_ref === undefined
-          ? undefined
-          : (await exec(services.runs.currentForSessions([sessionId]))).get(sessionId)
-      const selectedRunId = input.run_id ?? reference?.current.runId
+      const reference = (await exec(services.runs.currentForSessions([sessionId]))).get(sessionId)
+      const selectedRunId = reference?.current.runId
       const run =
         selectedRunId === undefined ? undefined : await exec(services.runs.get(selectedRunId))
       if (run === undefined || run === null) throw toolRefusal("No retained run for this chat")
@@ -410,7 +419,6 @@ const runInspectTool = (services: {
         (ending === undefined && isActiveRunStatus(run.status))
           ? undefined
           : parentCompletion({
-              runId: run.runId,
               sessionRef: owner.publicRef,
               status: run.status,
               stopReason: run.stopReason,
@@ -429,7 +437,6 @@ const runInspectTool = (services: {
             }
           | undefined
       ): {
-        readonly run_id: string
         readonly status: string
         readonly detail: string | undefined
         readonly occurred_at: string
@@ -437,7 +444,6 @@ const runInspectTool = (services: {
         value === undefined
           ? null
           : {
-              run_id: value.runId,
               status: value.outcome.kind,
               detail: value.outcome.detail ?? undefined,
               occurred_at: value.occurredAt
@@ -446,8 +452,6 @@ const runInspectTool = (services: {
         result: JSON.stringify({
           observed_at: currentIso(),
           session_ref: owner.publicRef,
-          run_id: run.runId,
-          session_id: run.sessionId,
           status: run.status,
           stop_reason: run.stopReason,
           error_code: run.errorCode,
@@ -457,7 +461,16 @@ const runInspectTool = (services: {
           model: run.modelId,
           usage: run.metadata.accounted_usage ?? null,
           local_instructions: run.metadata.local_instructions ?? null,
-          progress,
+          progress:
+            progress === null
+              ? null
+              : {
+                  status: progress.status,
+                  started_at: progress.started_at,
+                  through_sequence: progress.through_sequence,
+                  trace_removed: progress.trace_removed,
+                  active_tools: progress.active_tools.map(({ title }) => ({ title }))
+                },
           activity:
             active === undefined
               ? { state: "not_active" }
@@ -476,7 +489,7 @@ const runInspectTool = (services: {
           latest_decided_ending: wireEnding(reference?.latestEnding ?? ending),
           evidence: {
             tool: "session_read",
-            arguments: { session_ref: owner.publicRef, view: "actions", action_turn_id: run.turnId }
+            arguments: { session_ref: owner.publicRef, view: "actions" }
           }
         }),
         preview: run.status

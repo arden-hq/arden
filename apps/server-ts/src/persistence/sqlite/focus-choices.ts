@@ -457,11 +457,17 @@ export const makeFocusChoiceStore = ({
           Effect.gen(function* () {
             const row = (yield* selectChoiceRows(
               sql,
-              sql`q.question_id = ${input.threadId}
-                AND json_extract(q.focus_choice_json, '$.source_session_id') = ${input.sessionId}`
+              sql`json_extract(q.focus_choice_json, '$.source_session_id') = ${input.sessionId}
+                AND json_extract(q.focus_choice_json, '$.status') = 'settled'
+                AND json_extract(q.focus_choice_json, '$.decision') = 'open_target'
+                AND json_extract(q.focus_choice_json, '$.transition') = 'moved'
+                AND json_extract(q.focus_choice_json, '$.target_session_id') = (
+                  SELECT session_id FROM sessions WHERE public_ref = ${input.targetSessionRef}
+                )
+                ORDER BY json_extract(q.focus_choice_json, '$.transitioned_at') DESC LIMIT 1`
             ))[0]
             if (row === undefined)
-              return yield* failure("not_found", "No thread with that id moved from this chat")
+              return yield* failure("not_found", "No thread moved from this chat to that chat")
             yield* applyThreadEventInTransaction({
               sql,
               sessionEvents,

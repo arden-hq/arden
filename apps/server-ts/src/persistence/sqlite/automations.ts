@@ -493,15 +493,13 @@ const shownOwner = (owner: WorkOwner, holdStartedAt: string | null) =>
         automation_ref: owner.authored.ref,
         name: owner.authored.name,
         enabled: owner.state.enabled ? 1 : 0,
-        held_by_worker_since: owner.state.heldSince,
-        session_id: owner.authored.chatId
+        held_by_worker_since: owner.state.heldSince
       }
     : {
         automation_ref: internalRef(owner.key),
         name: owner.text,
         enabled: owner.stands ? 1 : 0,
-        held_by_worker_since: holdStartedAt,
-        session_id: owner.chatId
+        held_by_worker_since: holdStartedAt
       }
 
 const makeAutomationDiagnostics = ({
@@ -527,13 +525,14 @@ const makeAutomationDiagnostics = ({
             coalesce(sum(claimed_at IS NULL AND next_attempt_at > ${now}), 0) AS deferred
             FROM automation_event_queue`
           const queued = yield* sql<
-            Omit<
-              QueueRow,
-              "automation_ref" | "name" | "enabled" | "held_by_worker_since" | "session_id"
-            > & { readonly owner: string | null; readonly hold_started_at: string | null }
+            Omit<QueueRow, "automation_ref" | "name" | "enabled" | "held_by_worker_since"> & {
+              readonly task_id: string
+              readonly owner: string | null
+              readonly hold_started_at: string | null
+            }
           >`SELECT q.id AS queue_id, q.task_id, q.owner, q.hold_started_at, q.source,
               q.created_at, q.claimed_at, q.lease_expires_at, q.next_attempt_at, q.attempt_count,
-              q.last_error, r.chat_run_id, c.status AS chat_status,
+              q.last_error, c.status AS chat_status,
               (SELECT active.status FROM chat_runs active WHERE active.session_id = q.chat_id
                 AND active.status IN ${activeRunStatusList} ORDER BY active.started_at DESC LIMIT 1) AS destination_chat_status,
               (q.item_id IS NOT NULL AND ${hasPendingTaskQuestion(sql, sql`q.item_id`)}) AS pending_task_question
@@ -550,8 +549,8 @@ const makeAutomationDiagnostics = ({
               (q.claimed_at IS NOT NULL) DESC, q.created_at, q.id LIMIT 51`
           const queue = yield* Effect.forEach(
             queued,
-            ({ owner: stored, hold_started_at: holdStartedAt, ...row }) =>
-              decodeOwner({ task_id: row.task_id, owner: stored }, "diagnostics").pipe(
+            ({ owner: stored, hold_started_at: holdStartedAt, task_id: taskId, ...row }) =>
+              decodeOwner({ task_id: taskId, owner: stored }, "diagnostics").pipe(
                 Effect.flatMap((owner) =>
                   owner === undefined
                     ? Effect.fail(
@@ -564,9 +563,8 @@ const makeAutomationDiagnostics = ({
                 )
               )
           )
-          const schedules =
-            yield* sql<ScheduleRow>`SELECT t.task_id, t.automation_ref, t.name, t.enabled,
-              t.next_run_at, ${jobHeldSince(sql, "t")} AS held_by_worker_since, t.last_run_at, t.cooldown_minutes, t.thread_id AS session_id,
+          const schedules = yield* sql<ScheduleRow>`SELECT t.automation_ref, t.name, t.enabled,
+              t.next_run_at, ${jobHeldSince(sql, "t")} AS held_by_worker_since, t.last_run_at, t.cooldown_minutes,
               (SELECT c.status FROM chat_runs c WHERE c.session_id = t.thread_id
                 AND c.status IN ${activeRunStatusList} ORDER BY c.started_at DESC LIMIT 1) AS active_chat_status
               FROM scheduled_tasks t
