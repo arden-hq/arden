@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -6,7 +6,10 @@ import { sha256Hex } from "@arden-hq/std/hash"
 import { Effect } from "effect"
 import { describe, expect, test } from "vitest"
 
+import { CorruptRepositoryError } from "../src/errors.js"
+import { importLegacyFilesystemHistory } from "../src/legacy-import.js"
 import { Update, encodeUtf8 } from "../src/model.js"
+import { SqliteRevisionStore } from "../src/store.js"
 import { useRepository } from "./kit.js"
 
 const canonicalHash = (value: unknown): { readonly bytes: Uint8Array; readonly id: string } => {
@@ -165,5 +168,73 @@ describe("legacy filesystem revision import", () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+
+  const importExpectingCorruption = (root: string): string => {
+    const historyRoot = join(root, ".managed-history")
+    const store = new SqliteRevisionStore(join(historyRoot, "revisions.db"))
+    try {
+      let failure: unknown = null
+      try {
+        importLegacyFilesystemHistory(store, historyRoot)
+      } catch (error) {
+        failure = error
+      }
+      expect(failure).toBeInstanceOf(CorruptRepositoryError)
+      expect(store.head()).toBeNull()
+      return failure instanceof CorruptRepositoryError ? failure.message : ""
+    } finally {
+      store.close()
+    }
+  }
+
+  const withLegacyHistory = (
+    check: (root: string, history: ReturnType<typeof writeLegacyHistory>) => void
+  ) => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      check(root, writeLegacyHistory(root))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  test("a missing legacy commit fails the import and leaves the store empty", () => {
+    withLegacyHistory((root, { c1 }) => {
+      rmSync(join(root, ".managed-history", "commits", `${c1.id}.jsonl`))
+      expect(importExpectingCorruption(root)).toBe(`legacy commit is missing: ${c1.id}`)
+    })
+  })
+
+  test("a missing legacy blob fails the import and rolls back the commits already inserted", () => {
+    withLegacyHistory((root, { bodyV2 }) => {
+      const blobV2 = sha256Hex(bodyV2)
+      rmSync(join(root, ".managed-history", "objects", "blobs", blobV2))
+      expect(importExpectingCorruption(root)).toBe(`legacy blob is missing: ${blobV2}`)
+    })
+  })
+
+  test.each([
+    ["parent_id", (value: Record<string, unknown>) => ({ ...value, parent_id: "../../escape" })],
+    ["tree_id", (value: Record<string, unknown>) => ({ ...value, tree_id: "not-a-hash" })]
+  ])("a legacy commit with an invalid %s fails before any path is joined", (field, corrupt) => {
+    withLegacyHistory((root, { c2 }) => {
+      const commitPath = join(root, ".managed-history", "commits", `${c2.id}.jsonl`)
+      const value: Record<string, unknown> = JSON.parse(readFileSync(commitPath, "utf8"))
+      writeFileSync(commitPath, JSON.stringify(corrupt(value)))
+      expect(importExpectingCorruption(root)).toBe(`legacy commit ${c2.id} has invalid ${field}`)
+    })
+  })
+
+  test("a legacy commit with a blob_id that is not a hash fails the import", () => {
+    withLegacyHistory((root, { c1 }) => {
+      const commitPath = join(root, ".managed-history", "commits", `${c1.id}.jsonl`)
+      const raw = readFileSync(commitPath, "utf8").replace(
+        /"blob_id":"[0-9a-f]{64}"/,
+        '"blob_id":"../../x"'
+      )
+      writeFileSync(commitPath, raw)
+      expect(importExpectingCorruption(root)).toBe(`legacy commit ${c1.id} has invalid blob_id`)
+    })
   })
 })

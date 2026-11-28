@@ -72,6 +72,25 @@ const readLegacyCommit = (historyRoot: string, commitId: string): Commit => {
     throw new CorruptRepositoryError({ message: `legacy commit is missing: ${commitId}` })
   }
   const raw = decodeLegacyCommit(readFileSync(commitPath, "utf8"))
+  if (raw.parent_id !== null && !validHash(raw.parent_id)) {
+    throw new CorruptRepositoryError({
+      message: `legacy commit ${commitId} has invalid parent_id`
+    })
+  }
+  if (!validHash(raw.tree_id)) {
+    throw new CorruptRepositoryError({
+      message: `legacy commit ${commitId} has invalid tree_id`
+    })
+  }
+  for (const change of raw.changes) {
+    for (const version of [change.before, change.after]) {
+      if (version !== null && !validHash(version.blob_id)) {
+        throw new CorruptRepositoryError({
+          message: `legacy commit ${commitId} has invalid blob_id`
+        })
+      }
+    }
+  }
   return new Commit({
     commitId,
     parentId: raw.parent_id,
@@ -139,10 +158,13 @@ export const importLegacyFilesystemHistory = (
             continue
           }
           const blobPath = join(blobsDir, version.blobId)
-          if (existsSync(blobPath)) {
-            payloads.set(version.blobId, new Uint8Array(readFileSync(blobPath)))
-            loadedBlobs.add(version.blobId)
+          if (!existsSync(blobPath)) {
+            throw new CorruptRepositoryError({
+              message: `legacy blob is missing: ${version.blobId}`
+            })
           }
+          payloads.set(version.blobId, new Uint8Array(readFileSync(blobPath)))
+          loadedBlobs.add(version.blobId)
         }
       }
       store.insertCommitData({
