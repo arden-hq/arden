@@ -362,7 +362,9 @@ function readPutOffClock(): void {
 }
 
 queryClient.getQueryCache().subscribe((event) => {
-  if (event.query.queryKey[0] === "proposals") readPutOffClock();
+  if (event.query.queryKey[0] !== "proposals") return;
+  if (event.type === "removed" || (event.type === "updated" && event.action.type === "success"))
+    readPutOffClock();
 });
 
 function watchPutOffClock(): () => void {

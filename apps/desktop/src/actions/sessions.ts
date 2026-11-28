@@ -35,7 +35,12 @@ import { askForText } from "@/lib/desktop/ask";
 import { acquireSessionSync, waitForAuthoritativeSessionSync } from "@/session-sync/client";
 import { materializeSessionSyncState } from "@/session-sync/materializer";
 import { beginChatOpen, failChatOpen, markChatOpen } from "@/lib/dom/chatOpenPerformance";
-import { hydrateAgentRoster, refreshSessions, resolveSessionId } from "@/actions/session-roster";
+import {
+  holdSessionRow,
+  hydrateAgentRoster,
+  refreshSessions,
+  resolveSessionId
+} from "@/actions/session-roster";
 
 let releaseHeldSessionLease: (() => void) | null = null;
 function holdSessionLease(release: (() => void) | null): void {
@@ -48,6 +53,8 @@ export async function switchSession(
   historyOptions: LoadHistoryOptions = {}
 ): Promise<void> {
   const intent = beginNavigation();
+  await holdSessionRow(sessionId);
+  if (intent.aborted) return;
   const s = getState();
   const switched = s.currentSessionId !== sessionId;
   const navigationId = switched
