@@ -3,6 +3,10 @@ import { link, open, rm } from "node:fs/promises"
 import path from "node:path"
 import { ERRNO, isErrnoCode } from "./errors.js"
 
+const TEMPORARY_NAME = /^\..+-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/u
+
+export const isPublishTemporary = (name: string): boolean => TEMPORARY_NAME.test(name)
+
 export const publishNoReplace = async (
   target: string,
   content: string | Uint8Array,

@@ -36,6 +36,29 @@ describe("managed object store", () => {
     }
   })
 
+  it("resolves a short handle while another save is mid-publish in the same owner folder", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "arden-managed-object-"))
+    const managed = path.join(root, "managed-outputs")
+    const store = makeManagedObjectStore(managed)
+    try {
+      const descriptor = await store.publish({
+        sessionId: "first",
+        text: "committed",
+        format: "text",
+        source: { kind: "tool", name: "x", call_id: "y" }
+      })
+      const ownerDir = path.join(managed, "refs", descriptor.owner_session_hash)
+      await writeFile(
+        path.join(ownerDir, `.${hash("next")}.text.json-8b7f2f0e-5c1d-4f8e-9a3b-0c6d2e4f1a7b.tmp`),
+        "half"
+      )
+      const handle = managedShortRef({ digest: descriptor.sha256, format: descriptor.format })
+      expect(await store.read({ sessionId: "first", ref: handle })).toBe("committed")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it("publishes owner refs before returning and restores at a new root", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "arden-managed-object-"))
     const store = makeManagedObjectStore(path.join(root, "managed-outputs"))
