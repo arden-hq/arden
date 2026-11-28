@@ -32,20 +32,36 @@ describe("task text question ids backfill", () => {
             done: ["Drafted the packet."]
           })
           yield* task(sql, "plain", { next: ["Nothing to change."] })
+          yield* sql`UPDATE space_tasks SET body = ${`Waiting on ${ASKED}.`} WHERE item_id = 'plain'`
+          yield* sql`INSERT INTO space_task_comments (item_id, author, body, created_at)
+            VALUES ('plain', 'worker', ${`Asked ${ASKED}, then ${GONE}`}, ${AT})`
+          yield* sql`INSERT INTO space_task_events (item_id, event_type, summary, created_at)
+            VALUES ('plain', 'note', ${`Held for ${GONE}`}, ${AT})`
           const result = yield* chunk({ cursor: undefined, limit: 10 })
           const rows = yield* sql<{ readonly item_id: string; readonly state: string }>`
             SELECT item_id, continuation_context AS state FROM space_tasks ORDER BY item_id`
-          return { result, rows }
+          const [body] = yield* sql<{ readonly body: string }>`
+            SELECT body FROM space_tasks WHERE item_id = 'plain'`
+          const [comment] = yield* sql<{ readonly body: string }>`
+            SELECT body FROM space_task_comments WHERE item_id = 'plain'`
+          const [event] = yield* sql<{ readonly summary: string }>`
+            SELECT summary FROM space_task_events WHERE item_id = 'plain'`
+          const left = yield* backfill.remaining
+          return { result, rows, body: body?.body, comment: comment?.body, event: event?.summary, left }
         }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
       )
     )
-    expect(stored.result).toEqual({ converted: 1, next: undefined })
+    expect(stored.result).toEqual({ converted: 2, next: undefined })
     const moneybox = JSON.parse(stored.rows[0]?.state ?? "{}")
     expect(moneybox.next).toEqual([
       `Await Timur's answer to "Which "visa" route?" covering visas.`,
-      `Then check ${GONE}.`
+      "Then check an earlier question."
     ])
     expect(moneybox.done).toEqual(["Drafted the packet."])
     expect(JSON.parse(stored.rows[1]?.state ?? "{}")).toEqual({ next: ["Nothing to change."] })
+    expect(stored.body).toBe('Waiting on "Which "visa" route?".')
+    expect(stored.comment).toBe('Asked "Which "visa" route?", then an earlier question')
+    expect(stored.event).toBe("Held for an earlier question")
+    expect(stored.left).toBe(0)
   })
 })
