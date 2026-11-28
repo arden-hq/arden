@@ -52,7 +52,7 @@ export function ApprovalMailDetails({
 
   return (
     <div
-      className="min-w-0 px-[var(--approval-document-inset,var(--space-5))] [&>.fact-list]:pt-1 [&>.fact-list]:pb-0.5"
+      className="approval-mail min-w-0 px-[var(--approval-document-inset,var(--space-5))] [&>.fact-list]:pt-1 [&>.fact-list]:pb-0.5"
       data-approval-mail
     >
       <FactList>
@@ -102,7 +102,7 @@ export function ApprovalMailDetails({
         </EdgeScroll>
       </div>
       {attachments.length > 0 && (
-        <div className="[--row-pad-inline:0px] py-3">
+        <div className="approval-mail__attachments [--row-pad-inline:0px] py-3">
           <ApprovalAttachments
             attachments={attachments}
             omitted={edits?.words.omit_attachments}

@@ -4,7 +4,7 @@ import { BareButton } from "@/components/ui/Button";
 
 export function CheckboxRows({ children }: { children: ReactNode }): ReactElement {
   return (
-    <div className="[--row-pad-inline:var(--space-3)] overflow-hidden rounded-control shadow-[inset_0_0_0_1px_var(--line)] type-body">
+    <div className="checkbox-rows [--row-pad-inline:var(--space-3)] overflow-hidden rounded-control shadow-[inset_0_0_0_1px_var(--line)] type-body">
       {children}
     </div>
   );
@@ -12,7 +12,7 @@ export function CheckboxRows({ children }: { children: ReactNode }): ReactElemen
 
 export function CheckboxPreview({ children }: { children: ReactNode }): ReactElement {
   return (
-    <div className="scroll-frame max-h-37.5 mt-0 me-3 mb-2.5 ms-[calc(var(--space-3)+var(--checkbox-size)+var(--space-1)+var(--space-2-5))] rounded-tag bg-[var(--panel)]">
+    <div className="checkbox-rows__preview scroll-frame max-h-37.5 mt-0 me-3 mb-2.5 ms-[calc(var(--space-3)+var(--checkbox-size)+var(--space-1)+var(--space-2-5))] rounded-tag bg-[var(--panel)]">
       {children}
     </div>
   );
@@ -35,7 +35,7 @@ export function CheckboxRow({
   const detailId = useId();
   return (
     <div
-      className="group/cbrow grid grid-cols-[calc(var(--checkbox-size)+var(--space-1))_minmax(0,1fr)_auto] items-start gap-2.5 py-2.5 px-3 cursor-default"
+      className="checkbox-row group/cbrow grid grid-cols-[calc(var(--checkbox-size)+var(--space-1))_minmax(0,1fr)_auto] items-start gap-2.5 py-2.5 px-3 cursor-default"
       data-muted={muted || undefined}
       onClick={(event) => {
         if (event.defaultPrevented || !(event.target instanceof Element)) return;

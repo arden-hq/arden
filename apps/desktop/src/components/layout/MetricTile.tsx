@@ -11,7 +11,7 @@ export function MetricGrid({
   return (
     <div
       className={clsx(
-        "grid gap-2",
+        "metric-grid grid gap-2",
         ruled
           ? "grid-cols-4 gap-x-8 max-[32.5rem]:grid-cols-2 [&>*+*]:before:inset-y-0 [&>*+*]:before:right-auto [&>*+*]:before:-left-4 [&>*+*]:before:w-px [&>*+*]:before:h-auto"
           : "grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]"

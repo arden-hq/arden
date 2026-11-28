@@ -37,7 +37,7 @@ export function WorkspaceRailFooter({
 }): React.JSX.Element {
   return (
     <nav
-      className="[--row-pad-inline:var(--rail-label-inset)] flex relative flex-none flex-col items-stretch mt-auto pt-[calc(var(--row-inset)+1px)]"
+      className="workspace-rail__footer [--row-pad-inline:var(--rail-label-inset)] flex relative flex-none flex-col items-stretch mt-auto pt-[calc(var(--row-inset)+1px)]"
       aria-label={label}
     >
       {children}

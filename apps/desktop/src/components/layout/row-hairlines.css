@@ -1,18 +1,28 @@
 :where(
   .row-list--hairlines > * + *,
+  .metric-grid[data-ruled] > * + *,
+  .checkbox-rows > :is(.checkbox-row, .checkbox-rows__preview) + .checkbox-row,
+  .choice-card-group[data-choice-presentation="checklist"] > .choice-card + .choice-card,
   .settled-card > * + *,
+  .approval-mail > .approval-mail__attachments,
   .approval-sections[data-kind="details"] > * + *,
   .approval-sections[data-kind="calendar"] > * + *,
-  .task-peek__result > .task-peek__approval:not(:first-child)
+  .task-peek__result > .task-peek__approval:not(:first-child),
+  .workspace-rail__footer
 ) {
   position: relative;
 }
 :where(
   .row-list--hairlines > * + *,
+  .metric-grid[data-ruled] > * + *,
+  .checkbox-rows > :is(.checkbox-row, .checkbox-rows__preview) + .checkbox-row,
+  .choice-card-group[data-choice-presentation="checklist"] > .choice-card + .choice-card,
   .settled-card > * + *,
+  .approval-mail > .approval-mail__attachments,
   .approval-sections[data-kind="details"] > * + *,
   .approval-sections[data-kind="calendar"] > * + *,
-  .task-peek__result > .task-peek__approval:not(:first-child)
+  .task-peek__result > .task-peek__approval:not(:first-child),
+  .workspace-rail__footer
 )::before {
   content: "";
   position: absolute;
