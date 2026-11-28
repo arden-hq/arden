@@ -97,7 +97,7 @@ const HistoryImageSchema = Schema.Struct({
   data: ServedImageDataSchema
 })
 
-const OutputTextPhaseSchema = Schema.Literals([
+export const OutputTextPhaseSchema = Schema.Literals([
   TEXT_PHASE.unmarked,
   TEXT_PHASE.commentary,
   TEXT_PHASE.finalAnswer
