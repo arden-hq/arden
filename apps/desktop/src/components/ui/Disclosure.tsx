@@ -83,7 +83,7 @@ export function Disclosure({
   if (tailEnd === undefined && metaPosition === "end") {
     endMeta =
       skin !== undefined ? (
-        <span className="text-metadata text-muted tabular-nums">{rowMeta}</span>
+        <span className="block type-meta text-muted tabular-nums">{rowMeta}</span>
       ) : (
         rowMeta
       );

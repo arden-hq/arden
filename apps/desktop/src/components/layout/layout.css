@@ -305,6 +305,13 @@
     .content-line[data-line],
     .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
   )
+  > :first-child:not(.contents),
+:where(
+    .toolbar[data-align="text"],
+    .content-line[data-line],
+    .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
+  )
+  > .contents:first-child
   > :first-child,
 :where(.toolbar[data-align="text"][data-wrap]) > * {
   margin-inline-start: calc(var(--line-text-inset, var(--card-inset)) - var(--hang-start));
@@ -314,6 +321,13 @@
     .content-line[data-line],
     .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
   )
+  > :last-child:not(.contents),
+:where(
+    .toolbar[data-align="text"],
+    .content-line[data-line],
+    .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
+  )
+  > .contents:last-child
   > :last-child {
   margin-inline-end: calc(var(--line-text-inset, var(--card-inset)) - var(--hang-end));
 }

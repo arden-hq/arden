@@ -243,7 +243,7 @@ export function AnchoredPopover({
       middleware: [
         offset(isPoint ? 0 : gap),
         ...(isPoint ? [] : [flip({ padding: edge, fallbackStrategy: "bestFit" })]),
-        shift({ padding: edge, crossAxis: true }),
+        shift({ padding: edge, mainAxis: !matchAnchorWidth, crossAxis: true }),
         floatingSize({
           padding: edge,
           apply({ rects, availableHeight }) {
