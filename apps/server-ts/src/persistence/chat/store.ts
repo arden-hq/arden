@@ -390,7 +390,8 @@ export class ChatWriteStore extends Context.Service<
       input: ChatWriteFailInput
     ) => Effect.Effect<ChatWriteTerminalResult, ChatWriteFailure>
     readonly cancel: (
-      input: RunCancelTarget
+      input: RunCancelTarget,
+      kept?: ReadonlyArray<StoredMessageEnvelope>
     ) => Effect.Effect<ChatWriteCancelResult, ChatWriteFailure>
     readonly stopEndedWork: (input: RunCancelTarget) => Effect.Effect<
       {

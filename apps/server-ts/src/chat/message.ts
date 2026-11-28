@@ -35,6 +35,7 @@ import {
 import { taskContinuation, receipt, type ChatSendInput } from "./message-input.js"
 import { STOP_REASON, type ChatMessageShape, type StopReason } from "./message-shape.js"
 import { ServerLifecycle } from "../runtime/lifecycle.js"
+import { makeRunStop, type ActiveRun } from "./run-stop.js"
 import {
   chatRunnerSource,
   makeAgentRunScheduler,
@@ -102,10 +103,7 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
         const fibers = yield* FiberMap.make<string, void, unknown>()
         const lifecycle = yield* Semaphore.make(1)
         const serverLifecycle = yield* ServerLifecycle
-        const activeRuns = new Map<
-          string,
-          { readonly controller: AbortController; readonly sessionId: string }
-        >()
+        const activeRuns = new Map<string, ActiveRun>()
         const heldBackground = makeHeldBackground()
         const persistence = yield* Persistence
         let draining = false
@@ -153,7 +151,7 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
             waitForPendingMessages: pendingArrivals.wait
           }
           const controller = new AbortController()
-          const entry = { controller, sessionId: run.sessionId }
+          const entry = { controller, sessionId: run.sessionId, stop: makeRunStop() }
           activeRuns.set(run.runId, entry)
           const background = agentRuns
             .run(
@@ -172,7 +170,8 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
                 signal: controller.signal,
                 assistantMessageId: run.assistantMessageId,
                 mintedMessageIds: run.mintedMessageIds,
-                eventSequence: { value: run.eventSequence }
+                eventSequence: { value: run.eventSequence },
+                stop: entry.stop
               }).pipe(Effect.provideContext(runServices)),
               { runId: run.runId, sessionId: run.sessionId }
             )
@@ -181,6 +180,7 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
                 Effect.sync(() => {
                   if (activeRuns.get(run.runId) === entry) activeRuns.delete(run.runId)
                   controller.abort()
+                  entry.stop.keep([])
                 })
               ),
               Effect.ensuring(stopHeldOfEndedRuns(heldBackground, runs, [run.runId]))

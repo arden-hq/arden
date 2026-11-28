@@ -65,6 +65,7 @@ import { runModelTurn, type ModelTurnOutput } from "./model-turn.js"
 import {
   admitToolCalls,
   appendBudgetDenials,
+  appendCancelledResults,
   appendOutputLimitContinuation,
   applyCanonicalHistorySteps,
   applyModelRequestProjections,
@@ -474,23 +475,29 @@ const callModel = async (run: Run, view: StepView): Promise<ModelTurnOutput> => 
         foreground: true
       })
   })
-  const turn = await runModelTurn({
-    commitOutput: withHistory,
-    onToolCallReady: (call, checkpoint) => streaming.start(call, checkpoint),
-    checkpoint: () => checkpointHistory(run.history, wiring),
-    provider: wiring.provider,
-    request,
-    history: run.history,
-    metas: view.metas,
-    emit: (event) => run.emit(event),
-    ...(wiring.toolset.displayTitle === undefined
-      ? {}
-      : { displayTitle: wiring.toolset.displayTitle }),
-    ...(wiring.persistHost === undefined ? {} : { persistHost: wiring.persistHost }),
-    ...(minter === undefined
-      ? {}
-      : { mintMessageId: (kind, position) => minter(kind, { turn: turnIndex, ...position }) })
-  })
+  let turn: ModelTurnOutput
+  try {
+    turn = await runModelTurn({
+      commitOutput: withHistory,
+      onToolCallReady: (call, checkpoint) => streaming.start(call, checkpoint),
+      checkpoint: () => checkpointHistory(run.history, wiring),
+      provider: wiring.provider,
+      request,
+      history: run.history,
+      metas: view.metas,
+      emit: (event) => run.emit(event),
+      ...(wiring.toolset.displayTitle === undefined
+        ? {}
+        : { displayTitle: wiring.toolset.displayTitle }),
+      ...(wiring.persistHost === undefined ? {} : { persistHost: wiring.persistHost }),
+      ...(minter === undefined
+        ? {}
+        : { mintMessageId: (kind, position) => minter(kind, { turn: turnIndex, ...position }) })
+    })
+  } catch (cause) {
+    if (isAbortError(cause) || run.signal.aborted) await streaming.settle().catch(() => undefined)
+    throw cause
+  }
   state.lastResponse = turn.response
   state.usage = addUsage(state.usage, turn.response.usage)
   await run.history.checkpoint((current, change) =>
@@ -992,8 +999,8 @@ export const runLoop = async (
     while (!(await step(run))) {}
   } catch (cause) {
     failed = true
-    if (!(isAbortError(cause) || signal.aborted))
-      await hookCall("onError", () => wiring.hooks.onError?.(cause))
+    if (isAbortError(cause) || signal.aborted) appendCancelledResults(run.history)
+    else await hookCall("onError", () => wiring.hooks.onError?.(cause))
     throw cause
   } finally {
     run.toolsController.abort()

@@ -6,6 +6,7 @@ import {
   type AgentStreamEvent,
   type ChatMessage,
   type ModelProviderRequest,
+  type ModelStreamItem,
   type ToolCallRequest,
   type ToolEntry,
   type Toolset,
@@ -205,5 +206,129 @@ describe("cancellation mid-stream", () => {
       )
     }
     expect(events.some((event) => "_tag" in event && event._tag === "ToolCompleted")).toBe(false)
+  })
+})
+
+describe("stopping a streaming reply", () => {
+  const stopAfter = async (
+    items: ReadonlyArray<ModelStreamItem>,
+    toolset: Toolset = {
+      entries: () => [],
+      loadedNames: () => new Set<string>(),
+      load: () => undefined,
+      execute: () => ({ content: "unused", preview: "unused" })
+    },
+    ready: Promise<void> = Promise.resolve()
+  ): Promise<ReadonlyArray<ChatMessage>> => {
+    const streamed = deferred()
+    let finished: ReadonlyArray<ChatMessage> = []
+    let minted = 0
+    const agent = makeAgent(
+      { model: "test-model", mintMessageId: (kind) => `${kind}-${(minted += 1)}` },
+      {
+        provider: {
+          protocolVersion: MODEL_PROVIDER_PROTOCOL,
+          stream: () =>
+            (async function* () {
+              yield* items
+              streamed.resolve()
+              await new Promise(() => undefined)
+            })()
+        },
+        toolset,
+        hooks: {
+          onFinish: (_text, _steps, messages) => {
+            finished = messages
+          }
+        }
+      }
+    )
+    const controller = new AbortController()
+    const run = agent.run([{ role: ROLE.user, content: "hello" }], { signal: controller.signal })
+    await streamed.promise
+    await ready
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    controller.abort()
+    await expect(run).rejects.toMatchObject({ name: "AbortError" })
+    return finished
+  }
+
+  it("keeps the text and reasoning written so far as a stopped reply", async () => {
+    const messages = await stopAfter([
+      { _tag: "ReasoningDelta", content: "thinking" },
+      { _tag: "TextDelta", content: "Half an " },
+      { _tag: "TextDelta", content: "answer" }
+    ])
+    expect(messages).toEqual([
+      { role: ROLE.user, content: "hello" },
+      {
+        message_id: "text-1",
+        client_id: "text-1",
+        role: ROLE.assistant,
+        content: "Half an answer",
+        reasoning_content: "thinking",
+        output_parts: [
+          { type: "reasoning", text: "thinking" },
+          { type: "text", text: "Half an answer" }
+        ],
+        stopped: true
+      }
+    ])
+  })
+
+  it("keeps nothing when stopped before any output", async () => {
+    expect(await stopAfter([])).toEqual([{ role: ROLE.user, content: "hello" }])
+  })
+
+  it("closes a running tool call and drops one still being written", async () => {
+    const started = deferred()
+    const messages = await stopAfter(
+      [
+        {
+          _tag: "OutputItemReady",
+          message: {
+            role: ROLE.assistant,
+            content: null,
+            reasoning_content: null,
+            tool_calls: [
+              { id: "call-1", type: "function", function: { name: "wait", arguments: "{}" } }
+            ]
+          }
+        },
+        { _tag: "TextDelta", content: "Still going" },
+        { _tag: "ToolCallDelta", index: 1, tool_id: "call-2", name: "wait", arguments_delta: "{" }
+      ],
+      {
+        entries: () => [tool("wait")],
+        loadedNames: () => new Set<string>(),
+        load: () => undefined,
+        execute: () => {
+          started.resolve()
+          return new Promise(() => undefined)
+        }
+      },
+      started.promise
+    )
+    expect(messages).toEqual([
+      { role: ROLE.user, content: "hello" },
+      expect.objectContaining({
+        role: ROLE.assistant,
+        tool_calls: [expect.objectContaining({ id: "call-1" })]
+      }),
+      {
+        message_id: "text-2",
+        client_id: "text-2",
+        role: ROLE.assistant,
+        content: "Still going",
+        output_parts: [{ type: "text", text: "Still going" }],
+        stopped: true
+      },
+      {
+        message_id: expect.any(String),
+        role: ROLE.tool,
+        tool_call_id: "call-1",
+        content: "Tool call cancelled."
+      }
+    ])
   })
 })

@@ -68,6 +68,7 @@ import {
 import { boundAuthority } from "./run-authority.js"
 import type { RunServices, TaskContinuationInput } from "./run-driver-support.js"
 import type { ChatRunner, ServerToolRun } from "./runner-contract.js"
+import type { ActiveRun } from "./run-stop.js"
 
 export type ChatRunnerOptions =
   | { readonly runner: ChatRunner | undefined }
@@ -247,6 +248,8 @@ type StopResult =
   | { readonly kind: "cancelled"; readonly runId: string }
   | { readonly kind: "no_active"; readonly notFound: ChatMessageError }
 
+const STOPPED_OUTPUT_WAIT = "2 seconds"
+
 const stopRun = Effect.fn("ChatMessage.stopRun")(function* (
   deps: {
     readonly store: Pick<ChatWriteStore["Service"], "stopEndedWork">
@@ -302,41 +305,57 @@ export const makeCancellation = ({
   readonly serverScope: Scope.Scope
   readonly fibers: FiberMap.FiberMap<string, void, unknown>
   readonly lifecycle: Semaphore.Semaphore
-  readonly activeRuns: Map<
-    string,
-    { readonly controller: AbortController; readonly sessionId: string }
-  >
+  readonly activeRuns: Map<string, ActiveRun>
   readonly heldBackground: HeldBackground
 }): Cancellation => {
+  const stopLive = (input: RunCancelTarget) => {
+    const live = [...activeRuns].find(
+      ([runId, run]) => runId === input.runId || run.sessionId === input.sessionId
+    )?.[1]
+    if (live === undefined) return Effect.succeed([])
+    live.stop.claim()
+    live.controller.abort()
+    return Effect.promise(() => live.stop.kept).pipe(
+      Effect.timeoutOption(STOPPED_OUTPUT_WAIT),
+      Effect.map(Option.getOrElse(() => []))
+    )
+  }
+
   const fenceAndAbort = Effect.fn("ChatMessage.fenceAndAbort")(function* (
     input: RunCancelTarget
   ): Effect.fn.Return<ChatWriteCancelResult, ChatMessageFailure> {
     return yield* Effect.uninterruptible(
-      lifecycle.withPermit(
-        Effect.gen(function* () {
-          const cancelled = yield* store.cancel(input).pipe(Effect.mapError(mapWriteError))
-          const allRunIds = [cancelled.runId, ...cancelled.descendantRunIds]
-          terminals.stopRuns(allRunIds)
-          yield* stopHeldOfEndedRuns(heldBackground, runs, allRunIds)
-          for (const runId of allRunIds) {
-            activeRuns.get(runId)?.controller.abort()
-            activeRuns.delete(runId)
-            yield* Effect.forkIn(FiberMap.remove(fibers, runId), serverScope)
-          }
-          for (const runId of cancelled.descendantRunIds) {
-            yield* store.cancel({ runId }).pipe(
-              Effect.catch((cause) =>
-                cause instanceof ChatWriteError && cause.reason === CHAT_WRITE_FAILURE.not_found
-                  ? Effect.void
-                  : Effect.logWarning("Descendant cancellation remains pending", {
-                      runId,
-                      cause
-                    })
-              )
-            )
-          }
-          return cancelled
-        })
+      stopLive(input).pipe(
+        Effect.flatMap((kept) =>
+          lifecycle.withPermit(
+            Effect.gen(function* () {
+              const cancelled = yield* store
+                .cancel(input, kept)
+                .pipe(Effect.mapError(mapWriteError))
+              const allRunIds = [cancelled.runId, ...cancelled.descendantRunIds]
+              terminals.stopRuns(allRunIds)
+              yield* stopHeldOfEndedRuns(heldBackground, runs, allRunIds)
+              for (const runId of allRunIds) {
+                activeRuns.get(runId)?.controller.abort()
+                activeRuns.delete(runId)
+                yield* Effect.forkIn(FiberMap.remove(fibers, runId), serverScope)
+              }
+              for (const runId of cancelled.descendantRunIds) {
+                yield* store.cancel({ runId }).pipe(
+                  Effect.catch((cause) =>
+                    cause instanceof ChatWriteError && cause.reason === CHAT_WRITE_FAILURE.not_found
+                      ? Effect.void
+                      : Effect.logWarning("Descendant cancellation remains pending", {
+                          runId,
+                          cause
+                        })
+                  )
+                )
+              }
+              return cancelled
+            })
+          )
+        )
       )
     )
   })

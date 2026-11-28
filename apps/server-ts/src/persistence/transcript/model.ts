@@ -45,7 +45,8 @@ export const StoredMessageEnvelopeSchema = S.StructWithRest(
     client_id: Opt(NE),
     turn_id: Opt(NE),
     applied_at: Opt(StoredTimestampSchema),
-    superseded: Opt(S.Literal(true))
+    superseded: Opt(S.Literal(true)),
+    stopped: Opt(S.Literal(true))
   }),
   [S.Record(S.String, S.Json)]
 )

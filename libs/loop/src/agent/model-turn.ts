@@ -744,6 +744,42 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
     }
   }
 
+  const keepStopped = (): void => {
+    const written = parts.filter(
+      (part): part is ReadableOutputPart => !isToolCallPart(part) && part.text.length > 0
+    )
+    if (written.length === 0) return
+    const joined = (kind: ReadablePartType) =>
+      written
+        .filter((part) => part.type === kind)
+        .map((part) => part.text)
+        .join("")
+    const reasoning = joined(ASSISTANT_OUTPUT_PART_TYPE.reasoning)
+    const stopped: CompletionResponse = {
+      _tag: "Completed",
+      model: input.request.model,
+      finish_reason: FinishReason.STOP,
+      usage: { completion_tokens: 0 },
+      message: {
+        role: ROLE.assistant,
+        content: joined(ASSISTANT_OUTPUT_PART_TYPE.text),
+        tool_calls: [],
+        reasoning_content: reasoning.length === 0 ? null : reasoning
+      }
+    }
+    input.history.append({
+      ...assistantMessage(
+        stopped,
+        fragmentId,
+        written.some(isTextPart) ? fragmentId : null,
+        written,
+        toolStarts,
+        input.displayTitle
+      ),
+      stopped: true
+    })
+  }
+
   const iterator = await openProviderStream(input.provider, input.request)
   try {
     while (true) {
@@ -768,6 +804,7 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
     void Promise.resolve()
       .then(() => iterator.return?.())
       .catch(() => undefined)
+    if (isAbortError(cause) || input.request.signal?.aborted === true) keepStopped()
     throw cause
   }
 

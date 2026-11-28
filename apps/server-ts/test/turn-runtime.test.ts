@@ -39,6 +39,7 @@ const modelHost: ModelHost = {
 interface Wire {
   readonly send: (event: Readonly<Record<string, unknown>>) => void
   readonly end: () => void
+  readonly read: () => Promise<void>
 }
 
 interface Exchange {
@@ -51,7 +52,11 @@ type Script = (wire: Wire, exchange: Exchange) => void | Response
 const sse = (script: Script, exchange: Exchange): Response => {
   let open = true
   let replaced: Response | undefined
+  const reads: Array<() => void> = []
   const stream = new ReadableStream<Uint8Array>({
+    pull() {
+      for (const read of reads.splice(0)) read()
+    },
     start(controller) {
       const result = script(
         {
@@ -62,7 +67,11 @@ const sse = (script: Script, exchange: Exchange): Response => {
             if (!open) return
             open = false
             controller.close()
-          }
+          },
+          read: () =>
+            new Promise<void>((resolve) => {
+              reads.push(resolve)
+            })
         },
         exchange
       )
@@ -73,6 +82,12 @@ const sse = (script: Script, exchange: Exchange): Response => {
     replaced ??
     new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })
   )
+}
+
+const consumed = async (wire: Wire): Promise<void> => {
+  await wire.read()
+  wire.send({ type: "response.in_progress" })
+  await wire.read()
 }
 
 const usage = { input_tokens: 12, input_tokens_details: { cached_tokens: 0 }, output_tokens: 3 }
@@ -102,7 +117,7 @@ const TURN_MARK = "[turn] "
 
 const isOwnChatTurn = (body: Readonly<Record<string, unknown>>): boolean => {
   const tools = Array.isArray(body["tools"]) ? body["tools"] : []
-  return tools.length > 0 && JSON.stringify(body["input"] ?? []).includes(TURN_MARK)
+  return tools.length > 1 && JSON.stringify(body["input"] ?? []).includes(TURN_MARK)
 }
 
 const rig = (pick: (exchange: Exchange, index: number) => Script) => {
@@ -340,7 +355,7 @@ describe("a chat turn over the OpenAI SDK transport", () => {
               current.signal?.addEventListener("abort", () => {
                 closed = true
               })
-              streaming()
+              void consumed(wire).then(streaming)
             }
       )
       const chat = await started(model.provider)
@@ -352,9 +367,73 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       await chat.settled(runId, "cancelled")
       await expect.poll(() => closed, { timeout: 5_000 }).toBe(true)
 
+      expect(assistantTexts(await chat.history())).toEqual(["Long"])
+
       const next = receiptRunId(await chat.send("Again"))
       await chat.settled(next, "completed")
       expect(assistantTexts(await chat.history())).toContain("Back again.")
+      const again = model.exchanges.at(-1)
+      expect(again === undefined ? "" : inputText(again)).toContain("Long")
+    }
+  )
+
+  it("keeps nothing when a turn is stopped before any output", { timeout: 60_000 }, async () => {
+    let streaming: () => void = () => {}
+    const begun = new Promise<void>((resolve) => {
+      streaming = resolve
+    })
+    const model = rig(() => () => streaming())
+    const chat = await started(model.provider)
+    const runId = receiptRunId(await chat.send("Say nothing"))
+    await begun
+    expect((await chat.cancel(runId)).ok).toBe(true)
+    await chat.settled(runId, "cancelled")
+    expect(assistantTexts(await chat.history())).toEqual([])
+  })
+
+  it(
+    "keeps the text but not a tool call still being written when stopped",
+    { timeout: 60_000 },
+    async () => {
+      let streaming: () => void = () => {}
+      const begun = new Promise<void>((resolve) => {
+        streaming = resolve
+      })
+      const model = rig((exchange) =>
+        inputText(exchange).includes("Again")
+          ? (wire) => answer(wire, "Back again.")
+          : (wire) => {
+              wire.send({
+                type: "response.output_text.delta",
+                output_index: 0,
+                delta: "Let me look"
+              })
+              wire.send({
+                type: "response.output_item.added",
+                output_index: 1,
+                item: {
+                  type: "function_call",
+                  id: "fc-1",
+                  call_id: "call-half",
+                  name: "exec_command",
+                  arguments: '{"cmd":'
+                }
+              })
+              void consumed(wire).then(streaming)
+            }
+      )
+      const chat = await started(model.provider)
+      const runId = receiptRunId(await chat.send("Look it up"))
+      await begun
+      expect((await chat.cancel(runId)).ok).toBe(true)
+      await chat.settled(runId, "cancelled")
+      expect(assistantTexts(await chat.history())).toEqual(["Let me look"])
+
+      await chat.settled(receiptRunId(await chat.send("Again")), "completed")
+      const again = model.exchanges.at(-1)
+      const input = again === undefined ? "" : inputText(again)
+      expect(input).toContain("Let me look")
+      expect(input).not.toContain("call-half")
     }
   )
 

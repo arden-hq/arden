@@ -162,6 +162,7 @@ export interface ChatRunnerInput {
     readonly sampleId: string
     readonly usage: RunUsage
   }) => Promise<void>
+  readonly keepStopped: (messages: ReadonlyArray<ChatRunnerMessage>) => void
   readonly tools: ChatRunnerTools
   readonly signal: AbortSignal
 }

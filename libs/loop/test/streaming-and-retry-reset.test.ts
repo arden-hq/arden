@@ -186,7 +186,7 @@ describe("streaming projection and provider retry reset", () => {
     expect(harness.history[1]).toMatchObject({ content: "kept" })
   })
 
-  it("closes interrupted reasoning under its original id without persisting a partial fragment", async () => {
+  it("closes interrupted reasoning under its original id and keeps it as a stopped fragment", async () => {
     const waiting = deferred()
     const controller = new AbortController()
     const harness = run(
@@ -204,6 +204,16 @@ describe("streaming projection and provider retry reset", () => {
     expect(tagged(harness.events, "ReasoningEnded")).toEqual([
       { _tag: "ReasoningEnded", depth: 0, parent_id: null, message_id: start.message_id }
     ])
-    expect(harness.history).toEqual([userMessage()])
+    expect(harness.history).toEqual([
+      userMessage(),
+      {
+        message_id: expect.any(String),
+        role: ROLE.assistant,
+        content: "",
+        reasoning_content: "Partial.",
+        output_parts: [{ type: "reasoning", text: "Partial." }],
+        stopped: true
+      }
+    ])
   })
 })

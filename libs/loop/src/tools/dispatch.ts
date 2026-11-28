@@ -280,6 +280,8 @@ type Settlement =
   | { readonly kind: "cancelled" }
   | { readonly kind: "backgrounded"; readonly toolId: string }
 
+export const CANCELLED_TOOL_RESULT = "Tool call cancelled."
+
 const MISSING_RESULT =
   "Tool result unexpectedly missing — this is an internal error, not proof the tool did not run. Check the target's current state before retrying."
 const ARG_PREVIEW: Record<ToolArgumentErrorCode, string> = {
@@ -558,7 +560,7 @@ export const dispatchToolCalls = async (input: DispatchInput): Promise<DispatchO
       results,
       extras,
       modelContent,
-      aborted || input.signal.aborted ? "Tool call cancelled." : MISSING_RESULT,
+      aborted || input.signal.aborted ? CANCELLED_TOOL_RESULT : MISSING_RESULT,
       pausedIds,
       backgroundedIds
     )

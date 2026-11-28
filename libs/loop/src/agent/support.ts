@@ -37,7 +37,7 @@ import {
   UnsupportedStructuredOutputError
 } from "../errors.js"
 import { decodeMessages, normalizeToolResult } from "../internal/validate.js"
-import { gateUnavailableCalls, parseToolCalls } from "../tools/dispatch.js"
+import { CANCELLED_TOOL_RESULT, gateUnavailableCalls, parseToolCalls } from "../tools/dispatch.js"
 import type { JsonSchemaConverter } from "../tools/tool.js"
 import { carryLoadedTools, harnessNotice, projectReplies, type HistoryBuffer } from "./history.js"
 import type { StepView } from "./run.js"
@@ -285,6 +285,22 @@ export const appendBudgetDenials = (
   calls: ReadonlyArray<ToolCall>,
   reason: StopReason
 ): void => history.append(...denialMessages(calls, budgetDenialResult(reason).content))
+
+export const appendCancelledResults = (
+  history: Pick<HistoryBuffer, "append" | "messages">
+): void => {
+  const answered = new Set(
+    history.messages.flatMap((message) =>
+      message.role === ROLE.tool ? [message.tool_call_id] : []
+    )
+  )
+  const open = history.messages.flatMap((message) =>
+    message.role === ROLE.assistant
+      ? (message.tool_calls ?? []).filter((call) => !answered.has(call.id))
+      : []
+  )
+  history.append(...denialMessages(open, CANCELLED_TOOL_RESULT))
+}
 
 export const maxOutputLimitContinuations = 2
 

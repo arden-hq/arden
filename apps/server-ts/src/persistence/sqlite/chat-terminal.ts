@@ -166,6 +166,7 @@ const terminateRunInTransaction = Effect.fn("SqliteChatWriteStore.terminateRun")
     readonly run: RunRow
     readonly operation: "fail" | "cancel"
     readonly timestamp: string
+    readonly kept: ReadonlyArray<StoredMessageEnvelope>
     readonly status: "error" | "cancelled"
     readonly stopReason: string
     readonly errorCode: string | null
@@ -178,6 +179,20 @@ const terminateRunInTransaction = Effect.fn("SqliteChatWriteStore.terminateRun")
     const { sql, chatEvents, sessionEvents, run, operation, timestamp } = options
     const pending = yield* loadPendingInTransaction(sql, run, operation)
     const activeMessages = yield* loadActiveMessages(sql, run.session_id, operation)
+    const appended =
+      options.kept.length === 0
+        ? []
+        : yield* validateInput(MessageListSchema, options.kept, operation).pipe(
+            Effect.flatMap((kept) =>
+              historyTail(sql, { sessionId: run.session_id, runId: run.run_id }, kept, operation)
+            ),
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not keep the stopped Run's output", {
+                runId: run.run_id,
+                cause
+              }).pipe(Effect.as([]))
+            )
+          )
     const recoveredTools = yield* settleTerminalToolsInTransaction(sql, {
       ending: "run_ended",
       operation,
@@ -186,10 +201,10 @@ const terminateRunInTransaction = Effect.fn("SqliteChatWriteStore.terminateRun")
       turnId: run.turn_id,
       terminalAt: timestamp,
       activeMessages,
-      appendedMessages: [],
+      appendedMessages: appended,
       sessionEvents
     })
-    const terminalMessages = [...recoveredTools, ...pending.messages]
+    const terminalMessages = [...appended, ...recoveredTools, ...pending.messages]
     if (terminalMessages.length > 0) {
       yield* appendMessagesInTransaction(
         sql,
@@ -563,6 +578,7 @@ export const makeChatTerminal = ({
             run,
             operation: "fail",
             timestamp,
+            kept: [],
             status: "error",
             stopReason: valid.code,
             errorCode: valid.code,
@@ -583,7 +599,10 @@ export const makeChatTerminal = ({
       .pipe(Effect.mapError(mapFailure("fail", { runId: valid.runId })))
   })
 
-  const cancel = Effect.fn("SqliteChatWriteStore.cancel")(function* (input: RunCancelTarget) {
+  const cancel = Effect.fn("SqliteChatWriteStore.cancel")(function* (
+    input: RunCancelTarget,
+    kept: ReadonlyArray<StoredMessageEnvelope> = []
+  ) {
     yield* validateInput(RunCancelTargetSchema, input, "cancel")
     const timestamp = DateTime.formatIso(yield* DateTime.now)
     return yield* writer
@@ -604,6 +623,7 @@ export const makeChatTerminal = ({
             run,
             operation: "cancel",
             timestamp,
+            kept,
             status: "cancelled",
             stopReason: "cancelled",
             errorCode: null,

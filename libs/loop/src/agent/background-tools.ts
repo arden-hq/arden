@@ -328,7 +328,11 @@ type StreamedSettlement =
       readonly output: DispatchOutput
       readonly messages: ReadonlyArray<ChatMessage>
     }
-  | { readonly kind: "failed"; readonly cause: unknown }
+  | {
+      readonly kind: "failed"
+      readonly cause: unknown
+      readonly messages: ReadonlyArray<ChatMessage>
+    }
 
 export class StreamingTools {
   private readonly ids = new Set<string>()
@@ -380,7 +384,7 @@ export class StreamingTools {
         })
         .then(
           (output): StreamedSettlement => ({ kind: "completed", output, messages: produced }),
-          (cause: unknown): StreamedSettlement => ({ kind: "failed", cause })
+          (cause: unknown): StreamedSettlement => ({ kind: "failed", cause, messages: produced })
         )
     )
   }
@@ -390,8 +394,8 @@ export class StreamingTools {
     const paused: Array<DispatchOutput["paused"][number]> = []
     for (const pending of this.pending) {
       const settled = await pending
-      if (settled.kind === "failed") throw settled.cause
       this.options.run.history.append(...settled.messages)
+      if (settled.kind === "failed") throw settled.cause
       completions.push(...settled.output.completions)
       paused.push(...settled.output.paused)
     }

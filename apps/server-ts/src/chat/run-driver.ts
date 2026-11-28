@@ -439,6 +439,10 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
               throw cause
             })
           },
+          keepStopped: (messages) =>
+            input.stop.keep(
+              Effect.runSync(projector.checkpoint(messages).pipe(Effect.orElseSucceed(() => [])))
+            ),
           tools,
           signal: input.signal
         }),

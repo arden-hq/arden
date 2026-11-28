@@ -210,6 +210,7 @@ export interface AssistantMessage extends MessageFields {
   readonly output_parts?: ReadonlyArray<AssistantOutputPart>
   readonly provider_state?: ProviderState
   readonly origin?: MessageOrigin
+  readonly stopped?: true
 }
 export interface ToolResultMessage extends MessageFields {
   readonly role: typeof ROLE.tool

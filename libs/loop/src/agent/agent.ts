@@ -176,6 +176,7 @@ export const makeAgent = (input: AgentConfigInput, options: AgentOptions): Agent
         const emit: Emit = (event) => raceAbort(queue.push(event), signal)
         const tryEmit = (event: AgentStreamEvent): boolean => queue.tryPush(event)
         let started = false
+        let settled: Promise<unknown> = Promise.resolve()
         const start = () => {
           started = true
           const execute = async () => {
@@ -199,6 +200,7 @@ export const makeAgent = (input: AgentConfigInput, options: AgentOptions): Agent
             wiring.provider.openSession === undefined
               ? runLoop(wiring, sourceMessages, emit, signal, invocationOptions?.output, tryEmit)
               : execute()
+          settled = running.catch(() => undefined)
           void running.then(
             () => queue.end(),
             (cause) => {
@@ -218,6 +220,7 @@ export const makeAgent = (input: AgentConfigInput, options: AgentOptions): Agent
             } catch (cause) {
               controller.abort()
               cleanup()
+              await settled
               throw cause
             }
           },

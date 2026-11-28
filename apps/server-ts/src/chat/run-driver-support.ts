@@ -43,6 +43,7 @@ import { whileRunActive, type ToolHost, type ToolRun } from "./durable-tools.js"
 import type { HelperJobs } from "./helper-jobs.js"
 import { coalesceEventBatches, type ChatEventBatch } from "./loop-events.js"
 import { ChatMessageError, StoredMessageDecodeError } from "./message-errors.js"
+import type { RunStop } from "./run-stop.js"
 import type { ChatRunner, ChatRunnerMessage } from "./runner-contract.js"
 
 const TERMINAL_WRITE_RETRIES = 3
@@ -392,6 +393,7 @@ export interface ChatRun extends ToolRun {
   readonly assistantMessageId: string
   readonly mintedMessageIds: ReadonlyArray<string>
   readonly totals?: RunTotals
+  readonly stop: Pick<RunStop, "claimed" | "keep">
 }
 
 export type RunServices = ChatWriteStore | ChatEventStore | ToolExecutionStore | WorkStore
@@ -585,25 +587,22 @@ export const finishWithFailure = Effect.fn("ChatMessage.finishWithFailure")(func
 ): Effect.fn.Return<void, never, ChatWriteStore> {
   const store = yield* ChatWriteStore
   yield* host.lifecycle.withPermit(
-    Effect.suspend(() =>
-      input.signal.aborted
-        ? confirmRunTerminal(input)
-        : Effect.gen(function* () {
-            yield* Effect.logError("Chat runner failed", cause)
-            const failure = persistedRunFailure(cause)
-            const terminal = yield* persistRunTerminal(
-              store.fail({
-                runId: input.runId,
-                code: failure.code,
-                message: failure.message
-              })
-            )
-            if (Result.isFailure(terminal)) {
-              if (isRunAlreadyTerminal(terminal.failure)) return undefined
-              yield* Effect.logError("Could not persist failed chat run", terminal.failure)
-              return undefined
-            }
-          })
-    )
+    Effect.gen(function* () {
+      if (input.signal.aborted) {
+        if (!input.stop.claimed()) yield* confirmRunTerminal(input)
+        return
+      }
+      yield* Effect.logError("Chat runner failed", cause)
+      const failure = persistedRunFailure(cause)
+      const terminal = yield* persistRunTerminal(
+        store.fail({
+          runId: input.runId,
+          code: failure.code,
+          message: failure.message
+        })
+      )
+      if (Result.isFailure(terminal) && !isRunAlreadyTerminal(terminal.failure))
+        yield* Effect.logError("Could not persist failed chat run", terminal.failure)
+    })
   )
 })

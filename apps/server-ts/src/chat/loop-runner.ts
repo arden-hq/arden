@@ -703,6 +703,10 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
               await input.checkpointMessages(messages, context, undefined, change)
             await config.agentOptions?.hooks?.onCheckpoint?.(messages, change)
           },
+          onFinish: async (text, steps, messages) => {
+            if (input.signal.aborted) input.keepStopped(messages)
+            await config.agentOptions?.hooks?.onFinish?.(text, steps, messages)
+          },
           onStepFinish: async (step, response, messages, change) => {
             if (!input.signal.aborted) {
               await input.checkpointMessages(messages, context, undefined, change)
