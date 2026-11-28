@@ -407,8 +407,8 @@ export const makePostStore = ({
       .pipe(Effect.mapError(storage("Could not schedule the post retry")))
   })
 
-  const nextDeliveryAttemptAt = () =>
-    nextPendingAttemptAt(sql, sql`json_extract(payload, '$.kind') = 'post'`).pipe(
+  const nextDeliveryAttemptAt = (asOf: number) =>
+    nextPendingAttemptAt(sql, sql`json_extract(payload, '$.kind') = 'post'`, asOf).pipe(
       Effect.mapError(storage("Could not read the next post retry"))
     )
 

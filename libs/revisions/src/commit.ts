@@ -1,6 +1,6 @@
 import { errorMessage } from "@arden-hq/std/errors"
 import { sha256Hex } from "@arden-hq/std/hash"
-import { Clock, Effect, Result } from "effect"
+import { Clock, Effect, Exit } from "effect"
 
 import {
   applyChangeSet,
@@ -16,10 +16,11 @@ import {
   IdempotencyConflictError,
   RevisionConflictError,
   RevisionStorageError,
+  UnsafePathError,
   WorkingFileChangedError,
   type RevisionError
 } from "./errors.js"
-import { Commit, canonicalBytes, formatTimestamp } from "./model.js"
+import { Commit, canonicalBytes, formatTimestamp, isActive } from "./model.js"
 import type { SqliteRevisionStore } from "./store.js"
 import {
   WORKING_FILE_CHANGE_KIND,
@@ -163,7 +164,11 @@ export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
       yield* dbTry("record pending writes", () => {
         store.recordPendingWrites(
           commitId,
-          applied.rows.map((row) => ({ path: row.path, oldBlob: row.oldBlob }))
+          applied.rows.map((row) => ({
+            path: row.path,
+            oldBlob: row.oldBlob,
+            newBlob: row.newBlob
+          }))
         )
         store.commitTx()
         pendingCommitId = commitId
@@ -223,18 +228,16 @@ export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
     return { commit, replayed: false } satisfies CommitResult
   })
 
-  const outcome = yield* Effect.result(body)
-  if (Result.isFailure(outcome)) {
-    if (!committed) {
-      yield* rollbackDisk(workingRoot, historyRoot, writtenDisk)
-      yield* Effect.sync(() => store.rollbackTx())
-      const pending = pendingCommitId
-      if (pending !== null)
-        yield* Effect.ignore(dbTry("clear pending writes", () => store.clearPendingWrites(pending)))
-    }
-    return yield* outcome.failure
-  }
-  return outcome.success
+  const abandon = Effect.gen(function* () {
+    yield* rollbackDisk(workingRoot, historyRoot, writtenDisk)
+    yield* Effect.sync(() => store.rollbackTx())
+    const pending = pendingCommitId
+    if (pending !== null)
+      yield* Effect.ignore(dbTry("clear pending writes", () => store.clearPendingWrites(pending)))
+  })
+  return yield* body.pipe(
+    Effect.onExit((exit) => (Exit.isFailure(exit) && !committed ? abandon : Effect.void))
+  )
 })
 
 export const executeAdopt = (
@@ -276,9 +279,20 @@ export const recoverPendingWrites = Effect.fn("RevisionCommit.recoverPendingWrit
   yield* dbTry("begin recovery", () => store.beginImmediate())
   const recovery = Effect.gen(function* () {
     const pending = yield* dbTry("read pending writes", () => store.pendingWrites())
-    for (const row of pending) {
+    const committed = yield* dbTry("read current resources", () => {
+      const blobs = new Map<string, string>()
+      for (const version of store.currentMap().values())
+        if (isActive(version)) blobs.set(version.path, version.blobId)
+      return blobs
+    })
+    const stale = (row: (typeof pending)[number]) =>
+      (committed.get(row.path) ?? null) !== row.oldBlob
+    const open = pending.filter((row) => !stale(row))
+    const repair = Effect.fn("RevisionCommit.repairPending")(function* (
+      row: (typeof open)[number]
+    ): Effect.fn.Return<void, RevisionError> {
       const current = yield* workingHash(workingRoot, historyRoot, row.path)
-      if (current === row.oldBlob) continue
+      if (current !== row.newBlob || current === row.oldBlob) return
       if (row.oldBlob === null) yield* removeWorkingFile(workingRoot, historyRoot, row.path)
       else
         yield* writeWorkingFile(
@@ -287,13 +301,22 @@ export const recoverPendingWrites = Effect.fn("RevisionCommit.recoverPendingWrit
           row.path,
           yield* readStoredBlob(store, row.oldBlob)
         )
-    }
+    })
+    const leaveUnsafe = (row: (typeof open)[number]) =>
+      repair(row).pipe(
+        Effect.catchIf(
+          (error): error is UnsafePathError => error instanceof UnsafePathError,
+          () => Effect.void
+        )
+      )
+    for (const row of open.filter((entry) => entry.oldBlob === null)) yield* leaveUnsafe(row)
+    for (const row of open.filter((entry) => entry.oldBlob !== null)) yield* leaveUnsafe(row)
     yield* dbTry("clear recovered writes", () => {
       for (const commitId of new Set(pending.map((row) => row.commitId)))
         store.clearPendingWrites(commitId)
       store.commitTx()
     })
-    return pending.length
+    return open.length
   })
   return yield* recovery.pipe(Effect.onError(() => Effect.sync(() => store.rollbackTx())))
 })

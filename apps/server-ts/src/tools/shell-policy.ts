@@ -1,6 +1,6 @@
 import { ToolExecutionError, type ToolApprovalPrompt } from "@arden-hq/loop"
 import type { ChatApprovalMode } from "@arden-hq/protocol/chat"
-import { PERMISSION_RULE_DECISION } from "@arden-hq/protocol/permissions"
+import { APPROVAL_MODE, PERMISSION_RULE_DECISION } from "@arden-hq/protocol/permissions"
 import { TERMINAL_ACCESS } from "@arden-hq/protocol/sessions/terminals"
 import { isWithin } from "@arden-hq/std/paths"
 import { PLATFORM } from "@arden-hq/std/process"
@@ -238,7 +238,7 @@ export const commandSkipsCard = (input: {
 }): boolean => {
   if (input.access === TERMINAL_ACCESS.sandbox) return true
   if (input.alwaysAsk) return false
-  if (skipsCards(input.mode)) return true
+  if (skipsCards(input.mode) || input.mode === APPROVAL_MODE.readOnly) return true
   if (input.access === TERMINAL_ACCESS.network) return false
   return input.readsOnly && !input.codeAgent && !input.ardenData
 }
@@ -266,8 +266,8 @@ export const hostCommandNeed = (input: {
   if (input.rule === PERMISSION_RULE_DECISION.never) return HOST_COMMAND_NEED.refuse
   if (input.systemJob && input.rule !== PERMISSION_RULE_DECISION.allow)
     return HOST_COMMAND_NEED.unlisted
-  if (input.hostAsk) return HOST_COMMAND_NEED.ownerCard
-  if (input.rule === PERMISSION_RULE_DECISION.ask) return HOST_COMMAND_NEED.card
+  if (input.hostAsk || input.rule === PERMISSION_RULE_DECISION.ask)
+    return HOST_COMMAND_NEED.ownerCard
   return input.modeSkips || input.rule === PERMISSION_RULE_DECISION.allow
     ? HOST_COMMAND_NEED.none
     : HOST_COMMAND_NEED.card

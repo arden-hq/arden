@@ -160,7 +160,7 @@ const commandCard = async (
       "No rule for Arden's own jobs allows this command, so it was not run. Do not try another way; say which command you needed and that the owner can allow it for Arden's own jobs.",
       "No rule allows this command"
     )
-  if (need === HOST_COMMAND_NEED.none || input.mode === APPROVAL_MODE.readOnly) return undefined
+  if (need === HOST_COMMAND_NEED.none) return undefined
   return approvalPrompt({
     command,
     resolved,

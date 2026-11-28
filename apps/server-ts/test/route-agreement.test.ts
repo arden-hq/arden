@@ -40,6 +40,8 @@ type Builders<R> = {
   readonly [K in keyof R as R[K] extends string ? never : K]: () => string
 }
 
+type Endpoint = (typeof ardenEndpoints)[number]
+
 interface RouteTable {
   readonly paths: ReadonlyArray<readonly [name: string, path: string]>
   readonly built: ReadonlyArray<readonly [name: string, path: string]>
@@ -65,6 +67,17 @@ const sessionId = "session-1"
 const spaceId = "space-1"
 const itemId = "item-1"
 const workflowTarget = { workflowRef: "workflow-1", sessionId }
+
+const methods: Readonly<Record<string, Endpoint["method"]>> = {
+  "spaceRoutes.item": "GET",
+  "spaceRoutes.archive": "DELETE",
+  "spaceRoutes.archiveKeepRunning": "DELETE",
+  "sessionRoutes.item": "PATCH",
+  "sessionRoutes.archive": "DELETE",
+  "sessionRoutes.archiveKeepRunning": "DELETE",
+  "sessionRoutes.permanentDelete": "DELETE",
+  "sessionRoutes.permanentDeleteStopping": "DELETE"
+}
 
 const tables: Readonly<Record<string, RouteTable>> = {
   automationRoutes: table(automationRoutes, {
@@ -107,6 +120,7 @@ const tables: Readonly<Record<string, RouteTable>> = {
   spaceRoutes: table(spaceRoutes, {
     item: () => spaceRoutes.item(spaceId),
     archive: () => spaceRoutes.archive(spaceId, { stop: true }),
+    archiveKeepRunning: () => spaceRoutes.archive(spaceId, { stop: false }),
     conversation: () => spaceRoutes.conversation(spaceId),
     page: () => spaceRoutes.page(spaceId),
     restore: () => spaceRoutes.restore(spaceId),
@@ -214,7 +228,9 @@ const tables: Readonly<Record<string, RouteTable>> = {
     onboarding: () => sessionRoutes.onboarding(sessionId),
     triage: () => sessionRoutes.triage(sessionId),
     archive: () => sessionRoutes.archive(sessionId, { stop: true }),
-    permanentDelete: () => sessionRoutes.permanentDelete(sessionId, { stop: false })
+    archiveKeepRunning: () => sessionRoutes.archive(sessionId, { stop: false }),
+    permanentDelete: () => sessionRoutes.permanentDelete(sessionId, { stop: false }),
+    permanentDeleteStopping: () => sessionRoutes.permanentDelete(sessionId, { stop: true })
   }),
   answerBlockRoutes: table(answerBlockRoutes, {
     states: () => answerBlockRoutes.states(sessionId),
@@ -269,7 +285,7 @@ const tables: Readonly<Record<string, RouteTable>> = {
   })
 }
 
-const patternOf = (endpoint: (typeof ardenEndpoints)[number]): RegExp => {
+const patternOf = (endpoint: Endpoint): RegExp => {
   const source = endpoint.path
     .split("/")
     .map((segment) =>
@@ -291,7 +307,7 @@ it("matches every protocol route to an ArdenApi endpoint path", () => {
   expect(unmatched).toEqual([])
 })
 
-const decodes = (endpoint: (typeof ardenEndpoints)[number], path: string): boolean => {
+const decodes = (endpoint: Endpoint, path: string): boolean => {
   const [, search = ""] = path.split("?")
   return (
     endpoint.query === undefined ||
@@ -302,34 +318,30 @@ const decodes = (endpoint: (typeof ardenEndpoints)[number], path: string): boole
 
 const pathOf = (path: string): string => path.split("?")[0] ?? path
 
-it("decodes every built protocol route that carries a query on a same-path endpoint", () => {
+const staticSegments = (endpoint: Endpoint): number =>
+  endpoint.path.split("/").filter((segment) => segment !== "" && !segment.startsWith(":")).length
+
+const servingPath = (path: string): ReadonlyArray<Endpoint> => {
+  const matching = ardenEndpoints.filter((endpoint) => patternOf(endpoint).test(pathOf(path)))
+  const specific = Math.max(0, ...matching.map(staticSegments))
+  return matching.filter((endpoint) => staticSegments(endpoint) === specific)
+}
+
+it("decodes every built protocol route, queryless ones too, on the method that serves it", () => {
   const rejected = Object.entries(tables).flatMap(([routes, { built }]) =>
     built.flatMap(([name, path]) => {
-      if (!path.includes("?")) return []
-      const readers = ardenEndpoints.filter(
-        (endpoint) => endpoint.query !== undefined && patternOf(endpoint).test(pathOf(path))
+      const key = `${routes}.${name}`
+      const method = methods[key]
+      const readers = servingPath(path).filter(
+        (endpoint) => method === undefined || endpoint.method === method
       )
-      return readers.some((endpoint) => decodes(endpoint, path))
-        ? []
-        : [`${routes}.${name} → ${path}`]
+      const outcomes = new Set(readers.map((endpoint) => decodes(endpoint, path)))
+      if (outcomes.size === 0 || (outcomes.size === 1 && outcomes.has(false)))
+        return [`${key} → ${path} is not decoded by any endpoint`]
+      return outcomes.size === 2
+        ? [`${key} → ${path} decodes on some methods only: name its method`]
+        : []
     })
   )
-  expect(rejected).toEqual([])
-})
-
-it("decodes the end routes on the method that serves them", () => {
-  const ends = [
-    ["DELETE", sessionRoutes.archive(sessionId, { stop: false })],
-    ["DELETE", sessionRoutes.archive(sessionId, { stop: true })],
-    ["DELETE", sessionRoutes.permanentDelete(sessionId, { stop: false })],
-    ["DELETE", spaceRoutes.archive(spaceId, { stop: false })],
-    ["DELETE", spaceRoutes.archive(spaceId, { stop: true })]
-  ] as const
-  const rejected = ends.flatMap(([method, path]) => {
-    const endpoint = ardenEndpoints.find(
-      (entry) => entry.method === method && patternOf(entry).test(pathOf(path))
-    )
-    return endpoint !== undefined && decodes(endpoint, path) ? [] : [`${method} ${path}`]
-  })
   expect(rejected).toEqual([])
 })

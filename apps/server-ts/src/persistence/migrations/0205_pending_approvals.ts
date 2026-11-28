@@ -1,12 +1,273 @@
 import type { DatabaseSync } from "node:sqlite"
-import {
-  PENDING_DECISION_VISIBILITY_APPROVAL_TRIGGERS,
-  PENDING_DECISION_VISIBILITY_INDEXES,
-  PENDING_DECISION_VISIBILITY_TABLE,
-  PENDING_DECISION_VISIBILITY_UNRESOLVED_INDEX,
-  PENDING_DECISION_VISIBILITY_UNRESOLVED_TABLE
-} from "../schema/decision-visibility.js"
 import type { Migration } from "./index.js"
+
+const FROZEN_DECISION_VISIBILITY_TABLE = `CREATE TABLE pending_decision_visibility (
+    viewer_session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    source_kind TEXT NOT NULL CHECK(source_kind IN ('run', 'deferred')),
+    run_id TEXT NOT NULL,
+    tool_call_id TEXT NOT NULL,
+    source_session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    route_basis TEXT NOT NULL CHECK(route_basis IN (
+      'source_v1', 'agent_delegation_v1', 'side_outcome_recovery_v1', 'automation_creator_v1')),
+    PRIMARY KEY (viewer_session_id, source_kind, run_id, tool_call_id),
+    FOREIGN KEY (run_id, tool_call_id)
+      REFERENCES pending_approvals(run_id, tool_call_id) ON DELETE CASCADE,
+    CHECK(route_basis != 'side_outcome_recovery_v1' OR source_kind = 'run')
+  )`
+
+const FROZEN_DECISION_VISIBILITY_UNRESOLVED_TABLE = `CREATE TABLE pending_decision_visibility_unresolved (
+    source_kind TEXT NOT NULL CHECK(source_kind IN ('run', 'deferred')),
+    run_id TEXT NOT NULL,
+    tool_call_id TEXT NOT NULL,
+    PRIMARY KEY (source_kind, run_id, tool_call_id),
+    FOREIGN KEY (run_id, tool_call_id)
+      REFERENCES pending_approvals(run_id, tool_call_id) ON DELETE CASCADE
+  )`
+
+const FROZEN_DECISION_VISIBILITY_INDEXES = [
+  `CREATE INDEX idx_pending_decision_visibility_source
+    ON pending_decision_visibility(source_kind, run_id, tool_call_id)`,
+  `CREATE INDEX idx_pending_decision_visibility_approval_fk
+    ON pending_decision_visibility(run_id, tool_call_id)`,
+  `CREATE INDEX idx_pending_decision_visibility_source_session
+    ON pending_decision_visibility(source_session_id)`
+]
+
+const FROZEN_DECISION_VISIBILITY_UNRESOLVED_INDEX = `CREATE INDEX idx_pending_decision_visibility_unresolved_approval_fk
+    ON pending_decision_visibility_unresolved(run_id, tool_call_id)`
+
+const FROZEN_DECISION_VISIBILITY_APPROVAL_TRIGGERS = [
+  `CREATE TRIGGER pending_decision_visibility_insert
+      AFTER INSERT ON pending_approvals WHEN NEW.status = 'pending'
+      BEGIN SELECT RAISE(ABORT, 'Invalid decision agent lineage')
+  FROM (SELECT COUNT(*) AS nodes,
+    SUM(CASE WHEN session_type != 'agent' THEN 1 ELSE 0 END) AS roots,
+    SUM(CASE WHEN edge_valid = 0 THEN 1 ELSE 0 END) AS invalid_edges
+    FROM (
+  WITH RECURSIVE lineage(session_id) AS (
+      SELECT start.session_id FROM (SELECT session_id FROM sessions WHERE session_id = NEW.session_id) AS start
+      UNION
+      SELECT parent.session_id FROM lineage AS walk
+      JOIN sessions AS child ON child.session_id = walk.session_id
+      JOIN sessions AS parent ON parent.session_id = child.parent_session_id
+      WHERE (child.session_type = 'agent')
+    )
+  SELECT node.session_id, node.session_type,
+    CASE WHEN node.session_type != 'agent' OR EXISTS (
+      SELECT 1 FROM sessions AS parent
+      JOIN chat_runs AS parent_run ON parent_run.run_id = node.parent_run_id
+        AND parent_run.session_id = parent.session_id
+      WHERE parent.session_id = node.parent_session_id
+    ) THEN 1 ELSE 0 END AS edge_valid
+  FROM lineage JOIN sessions AS node ON node.session_id = lineage.session_id))
+  WHERE nodes = 0 OR roots = 0 OR invalid_edges > 0; INSERT INTO pending_decision_visibility (
+      viewer_session_id, source_kind, run_id, tool_call_id, source_session_id,
+      route_basis)
+    SELECT routes.viewer_session_id, CASE WHEN NEW.delivery_mode = 'deferred' THEN 'deferred' ELSE 'run' END, NEW.run_id, NEW.tool_call_id,
+      NEW.session_id, routes.route_basis
+    FROM (SELECT lineage.session_id AS viewer_session_id,
+      CASE WHEN lineage.session_id = NEW.session_id THEN 'source_v1'
+        ELSE 'agent_delegation_v1' END AS route_basis
+      FROM (
+  WITH RECURSIVE lineage(session_id) AS (
+      SELECT start.session_id FROM (SELECT session_id FROM sessions WHERE session_id = NEW.session_id) AS start
+      UNION
+      SELECT parent.session_id FROM lineage AS walk
+      JOIN sessions AS child ON child.session_id = walk.session_id
+      JOIN sessions AS parent ON parent.session_id = child.parent_session_id
+      WHERE (child.session_type = 'agent')
+    )
+  SELECT node.session_id, node.session_type,
+    CASE WHEN node.session_type != 'agent' OR EXISTS (
+      SELECT 1 FROM sessions AS parent
+      JOIN chat_runs AS parent_run ON parent_run.run_id = node.parent_run_id
+        AND parent_run.session_id = parent.session_id
+      WHERE parent.session_id = node.parent_session_id
+    ) THEN 1 ELSE 0 END AS edge_valid
+  FROM lineage JOIN sessions AS node ON node.session_id = lineage.session_id) AS lineage
+      UNION ALL
+      SELECT parent.session_id, 'side_outcome_recovery_v1'
+      FROM (
+  WITH RECURSIVE lineage(session_id) AS (
+      SELECT start.session_id FROM (SELECT session_id FROM sessions WHERE session_id = NEW.session_id) AS start
+      UNION
+      SELECT parent.session_id FROM lineage AS walk
+      JOIN sessions AS child ON child.session_id = walk.session_id
+      JOIN sessions AS parent ON parent.session_id = child.parent_session_id
+      WHERE (child.session_type = 'agent')
+    )
+  SELECT node.session_id, node.session_type,
+    CASE WHEN node.session_type != 'agent' OR EXISTS (
+      SELECT 1 FROM sessions AS parent
+      JOIN chat_runs AS parent_run ON parent_run.run_id = node.parent_run_id
+        AND parent_run.session_id = parent.session_id
+      WHERE parent.session_id = node.parent_session_id
+    ) THEN 1 ELSE 0 END AS edge_valid
+  FROM lineage JOIN sessions AS node ON node.session_id = lineage.session_id) AS lineage
+      JOIN session_fork_requests AS fork ON fork.child_session_id = lineage.session_id
+        AND fork.state = 'ready'
+        AND json_valid(fork.request_json)
+        AND json_extract(fork.request_json, '$.disposition') = 'disposable'
+      JOIN sessions AS parent ON parent.session_id = fork.source_session_id
+        AND parent.session_type = 'chat'
+      WHERE lineage.session_type = 'chat' AND NEW.delivery_mode = 'pause' AND NEW.kind = 'tool_outcome'
+      UNION ALL
+      SELECT creator.session_id, 'automation_creator_v1'
+      FROM chat_runs AS asking
+      JOIN scheduled_tasks AS automation ON automation.task_id = COALESCE(
+          json_extract(asking.metadata_json, '$.run_policy.automation_id'),
+          json_extract(asking.metadata_json, '$.automation.task_id'))
+        AND automation.purpose = 'user_automation'
+      JOIN automation_instruction_revisions AS first ON first.revision_id = (
+        SELECT MIN(revision_id) FROM automation_instruction_revisions
+        WHERE task_id = automation.task_id)
+      JOIN chat_runs AS creating ON creating.run_id = first.source_run_id
+      JOIN sessions AS creator ON creator.session_id = COALESCE(
+          json_extract(creating.metadata_json, '$.run_policy.authority_session_id'),
+          creating.session_id)
+        AND creator.session_type = 'chat'
+      WHERE asking.run_id = NEW.run_id AND NEW.kind = 'tool_approval'
+        AND creator.session_id NOT IN (
+          SELECT session_id FROM (
+  WITH RECURSIVE lineage(session_id) AS (
+      SELECT start.session_id FROM (SELECT session_id FROM sessions WHERE session_id = NEW.session_id) AS start
+      UNION
+      SELECT parent.session_id FROM lineage AS walk
+      JOIN sessions AS child ON child.session_id = walk.session_id
+      JOIN sessions AS parent ON parent.session_id = child.parent_session_id
+      WHERE (child.session_type = 'agent')
+    )
+  SELECT node.session_id, node.session_type,
+    CASE WHEN node.session_type != 'agent' OR EXISTS (
+      SELECT 1 FROM sessions AS parent
+      JOIN chat_runs AS parent_run ON parent_run.run_id = node.parent_run_id
+        AND parent_run.session_id = parent.session_id
+      WHERE parent.session_id = node.parent_session_id
+    ) THEN 1 ELSE 0 END AS edge_valid
+  FROM lineage JOIN sessions AS node ON node.session_id = lineage.session_id))) AS routes
+    WHERE NEW.status = 'pending'; END`,
+  `CREATE TRIGGER pending_decision_visibility_update
+      AFTER UPDATE OF status, session_id, kind ON pending_approvals
+      BEGIN
+        DELETE FROM pending_decision_visibility
+          WHERE run_id = OLD.run_id AND tool_call_id = OLD.tool_call_id;
+        DELETE FROM pending_decision_visibility_unresolved
+          WHERE run_id = OLD.run_id AND tool_call_id = OLD.tool_call_id;
+        SELECT RAISE(ABORT, 'Invalid decision agent lineage')
+  FROM (SELECT COUNT(*) AS nodes,
+    SUM(CASE WHEN session_type != 'agent' THEN 1 ELSE 0 END) AS roots,
+    SUM(CASE WHEN edge_valid = 0 THEN 1 ELSE 0 END) AS invalid_edges
+    FROM (
+  WITH RECURSIVE lineage(session_id) AS (
+      SELECT start.session_id FROM (SELECT session_id FROM sessions WHERE session_id = NEW.session_id) AS start
+      UNION
+      SELECT parent.session_id FROM lineage AS walk
+      JOIN sessions AS child ON child.session_id = walk.session_id
+      JOIN sessions AS parent ON parent.session_id = child.parent_session_id
+      WHERE (child.session_type = 'agent')
+    )
+  SELECT node.session_id, node.session_type,
+    CASE WHEN node.session_type != 'agent' OR EXISTS (
+      SELECT 1 FROM sessions AS parent
+      JOIN chat_runs AS parent_run ON parent_run.run_id = node.parent_run_id
+        AND parent_run.session_id = parent.session_id
+      WHERE parent.session_id = node.parent_session_id
+    ) THEN 1 ELSE 0 END AS edge_valid
+  FROM lineage JOIN sessions AS node ON node.session_id = lineage.session_id))
+  WHERE NEW.status = 'pending' AND (nodes = 0 OR roots = 0 OR invalid_edges > 0);
+        INSERT INTO pending_decision_visibility (
+      viewer_session_id, source_kind, run_id, tool_call_id, source_session_id,
+      route_basis)
+    SELECT routes.viewer_session_id, CASE WHEN NEW.delivery_mode = 'deferred' THEN 'deferred' ELSE 'run' END, NEW.run_id, NEW.tool_call_id,
+      NEW.session_id, routes.route_basis
+    FROM (SELECT lineage.session_id AS viewer_session_id,
+      CASE WHEN lineage.session_id = NEW.session_id THEN 'source_v1'
+        ELSE 'agent_delegation_v1' END AS route_basis
+      FROM (
+  WITH RECURSIVE lineage(session_id) AS (
+      SELECT start.session_id FROM (SELECT session_id FROM sessions WHERE session_id = NEW.session_id) AS start
+      UNION
+      SELECT parent.session_id FROM lineage AS walk
+      JOIN sessions AS child ON child.session_id = walk.session_id
+      JOIN sessions AS parent ON parent.session_id = child.parent_session_id
+      WHERE (child.session_type = 'agent')
+    )
+  SELECT node.session_id, node.session_type,
+    CASE WHEN node.session_type != 'agent' OR EXISTS (
+      SELECT 1 FROM sessions AS parent
+      JOIN chat_runs AS parent_run ON parent_run.run_id = node.parent_run_id
+        AND parent_run.session_id = parent.session_id
+      WHERE parent.session_id = node.parent_session_id
+    ) THEN 1 ELSE 0 END AS edge_valid
+  FROM lineage JOIN sessions AS node ON node.session_id = lineage.session_id) AS lineage
+      UNION ALL
+      SELECT parent.session_id, 'side_outcome_recovery_v1'
+      FROM (
+  WITH RECURSIVE lineage(session_id) AS (
+      SELECT start.session_id FROM (SELECT session_id FROM sessions WHERE session_id = NEW.session_id) AS start
+      UNION
+      SELECT parent.session_id FROM lineage AS walk
+      JOIN sessions AS child ON child.session_id = walk.session_id
+      JOIN sessions AS parent ON parent.session_id = child.parent_session_id
+      WHERE (child.session_type = 'agent')
+    )
+  SELECT node.session_id, node.session_type,
+    CASE WHEN node.session_type != 'agent' OR EXISTS (
+      SELECT 1 FROM sessions AS parent
+      JOIN chat_runs AS parent_run ON parent_run.run_id = node.parent_run_id
+        AND parent_run.session_id = parent.session_id
+      WHERE parent.session_id = node.parent_session_id
+    ) THEN 1 ELSE 0 END AS edge_valid
+  FROM lineage JOIN sessions AS node ON node.session_id = lineage.session_id) AS lineage
+      JOIN session_fork_requests AS fork ON fork.child_session_id = lineage.session_id
+        AND fork.state = 'ready'
+        AND json_valid(fork.request_json)
+        AND json_extract(fork.request_json, '$.disposition') = 'disposable'
+      JOIN sessions AS parent ON parent.session_id = fork.source_session_id
+        AND parent.session_type = 'chat'
+      WHERE lineage.session_type = 'chat' AND NEW.delivery_mode = 'pause' AND NEW.kind = 'tool_outcome'
+      UNION ALL
+      SELECT creator.session_id, 'automation_creator_v1'
+      FROM chat_runs AS asking
+      JOIN scheduled_tasks AS automation ON automation.task_id = COALESCE(
+          json_extract(asking.metadata_json, '$.run_policy.automation_id'),
+          json_extract(asking.metadata_json, '$.automation.task_id'))
+        AND automation.purpose = 'user_automation'
+      JOIN automation_instruction_revisions AS first ON first.revision_id = (
+        SELECT MIN(revision_id) FROM automation_instruction_revisions
+        WHERE task_id = automation.task_id)
+      JOIN chat_runs AS creating ON creating.run_id = first.source_run_id
+      JOIN sessions AS creator ON creator.session_id = COALESCE(
+          json_extract(creating.metadata_json, '$.run_policy.authority_session_id'),
+          creating.session_id)
+        AND creator.session_type = 'chat'
+      WHERE asking.run_id = NEW.run_id AND NEW.kind = 'tool_approval'
+        AND creator.session_id NOT IN (
+          SELECT session_id FROM (
+  WITH RECURSIVE lineage(session_id) AS (
+      SELECT start.session_id FROM (SELECT session_id FROM sessions WHERE session_id = NEW.session_id) AS start
+      UNION
+      SELECT parent.session_id FROM lineage AS walk
+      JOIN sessions AS child ON child.session_id = walk.session_id
+      JOIN sessions AS parent ON parent.session_id = child.parent_session_id
+      WHERE (child.session_type = 'agent')
+    )
+  SELECT node.session_id, node.session_type,
+    CASE WHEN node.session_type != 'agent' OR EXISTS (
+      SELECT 1 FROM sessions AS parent
+      JOIN chat_runs AS parent_run ON parent_run.run_id = node.parent_run_id
+        AND parent_run.session_id = parent.session_id
+      WHERE parent.session_id = node.parent_session_id
+    ) THEN 1 ELSE 0 END AS edge_valid
+  FROM lineage JOIN sessions AS node ON node.session_id = lineage.session_id))) AS routes
+    WHERE NEW.status = 'pending';
+      END`,
+  `CREATE TRIGGER pending_decision_visibility_immutable_identity
+      BEFORE UPDATE OF run_id, tool_call_id, delivery_mode ON pending_approvals
+      WHEN OLD.run_id IS NOT NEW.run_id OR OLD.tool_call_id IS NOT NEW.tool_call_id
+        OR OLD.delivery_mode IS NOT NEW.delivery_mode
+      BEGIN SELECT RAISE(ABORT, 'Decision source identity is immutable'); END`
+]
 
 export const PENDING_APPROVALS_TABLE = `CREATE TABLE pending_approvals (
       run_id TEXT NOT NULL CHECK(length(run_id) > 0),
@@ -133,7 +394,7 @@ const up = (database: DatabaseSync): void => {
     database.exec("PRAGMA legacy_alter_table = OFF")
   }
 
-  database.exec(PENDING_DECISION_VISIBILITY_TABLE)
+  database.exec(FROZEN_DECISION_VISIBILITY_TABLE)
   database.exec(`INSERT INTO pending_decision_visibility (
       viewer_session_id, source_kind, run_id, tool_call_id, source_session_id, route_basis
     )
@@ -146,7 +407,7 @@ const up = (database: DatabaseSync): void => {
       OR (prior.source_kind = 'deferred' AND approval.delivery_mode = 'deferred')`)
   database.exec("DROP TABLE pending_decision_visibility_prior")
 
-  database.exec(PENDING_DECISION_VISIBILITY_UNRESOLVED_TABLE)
+  database.exec(FROZEN_DECISION_VISIBILITY_UNRESOLVED_TABLE)
   database.exec(`INSERT INTO pending_decision_visibility_unresolved (
       source_kind, run_id, tool_call_id
     )
@@ -164,9 +425,9 @@ const up = (database: DatabaseSync): void => {
   for (const statement of PENDING_APPROVALS_INDEXES) database.exec(statement)
   database.exec(`CREATE INDEX idx_pending_approvals_pending_backfill
     ON pending_approvals(status) WHERE status = 'pending'`)
-  for (const statement of PENDING_DECISION_VISIBILITY_INDEXES) database.exec(statement)
-  database.exec(PENDING_DECISION_VISIBILITY_UNRESOLVED_INDEX)
-  for (const statement of PENDING_DECISION_VISIBILITY_APPROVAL_TRIGGERS) database.exec(statement)
+  for (const statement of FROZEN_DECISION_VISIBILITY_INDEXES) database.exec(statement)
+  database.exec(FROZEN_DECISION_VISIBILITY_UNRESOLVED_INDEX)
+  for (const statement of FROZEN_DECISION_VISIBILITY_APPROVAL_TRIGGERS) database.exec(statement)
   for (const statement of PENDING_APPROVAL_DECISION_TRIGGERS) database.exec(statement)
 
   database.exec("DROP TRIGGER task_revoke_attempts")

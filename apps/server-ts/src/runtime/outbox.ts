@@ -1,5 +1,5 @@
 import { ladderDelayMs } from "@arden-hq/std/retry"
-import { type Cause, Effect, Exit } from "effect"
+import { type Cause, Clock, Effect, Exit } from "effect"
 import { iso } from "./clock.js"
 
 export const OUTBOX_MAX_ATTEMPTS = 20
@@ -36,7 +36,7 @@ export interface Outbox<Row, E, R> {
   readonly classifyFailure?: (cause: Cause.Cause<unknown>) => OutboxFailureKind
   readonly attemptOf?: (row: Row) => number
   readonly maxAttempts?: number
-  readonly nextAttemptAt: Effect.Effect<number | undefined, E, R>
+  readonly nextAttemptAt: (asOf: number) => Effect.Effect<number | undefined, E, R>
 }
 
 const RETRY_LADDER_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000] as const
@@ -89,4 +89,13 @@ export const drainOutbox = Effect.fn("Outbox.drain")(function* <Row, E, R>(
     }
   }
   return delivered
+})
+
+export const drainOutboxToIdle = Effect.fn("Outbox.drainToIdle")(function* <Row, E, R>(
+  outbox: Outbox<Row, E, R>
+): Effect.fn.Return<number | undefined, E, R> {
+  while (true) {
+    const asOf = yield* Clock.currentTimeMillis
+    if ((yield* drainOutbox(outbox)) === 0) return yield* outbox.nextAttemptAt(asOf)
+  }
 })

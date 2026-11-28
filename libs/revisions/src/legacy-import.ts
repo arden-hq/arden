@@ -13,7 +13,11 @@ import {
   ResourceVersion,
   validHash
 } from "./model.js"
-import { recoverLegacyTransactions, type LegacyReceipt } from "./legacy-transactions.js"
+import {
+  applyLegacyFileActions,
+  recoverLegacyTransactions,
+  type LegacyReceipt
+} from "./legacy-transactions.js"
 import type { SqliteRevisionStore } from "./store.js"
 
 const LegacyVersion = Schema.Struct({
@@ -161,7 +165,10 @@ const importLegacyChain = (store: SqliteRevisionStore, roots: LegacyRoots): numb
   }
   const recovered = recoverLegacyTransactions({ ...roots, head: legacyHead })
   let cursor = recovered.head
-  if (cursor === null) return 0
+  if (cursor === null) {
+    applyLegacyFileActions(recovered.actions)
+    return 0
+  }
 
   const chain: Commit[] = []
   const seen = new Set<string>()
@@ -210,6 +217,7 @@ const importLegacyChain = (store: SqliteRevisionStore, roots: LegacyRoots): numb
     })
   }
   store.importLegacyReceipts([...readLegacyReceipts(historyRoot), ...recovered.receipts])
+  applyLegacyFileActions(recovered.actions)
   store.commitTx()
   return chain.length
 }

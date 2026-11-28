@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   drainOutbox,
+  drainOutboxToIdle,
   nextOutboxAttemptAt,
   nextOutboxRetry,
   OUTBOX_FAILURE,
@@ -28,7 +29,7 @@ const outbox = (
     Effect.sync(() => {
       deferred.push(`${row}:${Cause.hasDies(cause) ? "defect" : "failure"}`)
     }),
-  nextAttemptAt: Effect.succeed(undefined)
+  nextAttemptAt: () => Effect.succeed(undefined)
 })
 
 describe("outbox drainer", () => {
@@ -49,7 +50,7 @@ describe("outbox drainer", () => {
       pending: Effect.fail("unreadable"),
       deliver: () => Effect.succeed(true),
       defer: () => Effect.void,
-      nextAttemptAt: Effect.succeed(undefined)
+      nextAttemptAt: () => Effect.succeed(undefined)
     }
     const exit = await Effect.runPromiseExit(drainOutbox(failing))
     expect(Exit.isFailure(exit)).toBe(true)
@@ -106,11 +107,43 @@ describe("outbox drainer", () => {
         Effect.sync(() => {
           deadLettered.push(row.id)
         }),
-      nextAttemptAt: Effect.succeed(undefined)
+      nextAttemptAt: () => Effect.succeed(undefined)
     }
 
     expect(await Effect.runPromise(drainOutbox(bounded))).toBe(0)
     expect(deferred).toEqual(["transient-below-cap"])
     expect(deadLettered).toEqual(["permanent-first-try", "transient-at-cap"])
+  })
+})
+
+describe("drainOutboxToIdle", () => {
+  it("asks for the next deadline as of the start of the last drain, so no retry falls between", async () => {
+    const queue = ["a", "b"]
+    const seen: Array<{ readonly asOf: number; readonly lastPendingAt: number }> = []
+    let lastPendingAt = 0
+    const result = await Effect.runPromise(
+      drainOutboxToIdle<string, never, never>({
+        name: "test",
+        pending: Effect.sync(() => {
+          lastPendingAt = Date.now()
+          return queue.slice(0, 1)
+        }),
+        deliver: () =>
+          Effect.sync(() => {
+            queue.shift()
+            return true
+          }),
+        defer: () => Effect.void,
+        nextAttemptAt: (asOf) =>
+          Effect.sync(() => {
+            seen.push({ asOf, lastPendingAt })
+            return 42
+          })
+      })
+    )
+    expect(queue).toEqual([])
+    expect(result).toBe(42)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.asOf).toBeLessThanOrEqual(seen[0]?.lastPendingAt ?? 0)
   })
 })

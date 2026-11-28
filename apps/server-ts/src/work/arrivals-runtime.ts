@@ -133,7 +133,7 @@ export const workArrivals = (
     Effect.forEach(group, (delivery) => settleDeliveryFailure(work, delivery, cause), {
       discard: true
     }),
-  nextAttemptAt: work.nextDeliveryAttemptAt()
+  nextAttemptAt: work.nextDeliveryAttemptAt
 })
 
 const cancelRevokedRuns = Effect.fn("WorkArrivals.cancelRevoked")(function* (

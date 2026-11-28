@@ -1,3 +1,4 @@
+import { inArdenWords } from "../restart-notice.js"
 import type { SqlClient } from "effect/unstable/sql"
 import { AUTOMATION_CONTEXT_MODE } from "@arden-hq/protocol/automations"
 import { ChatUpdateSchema, CommunicationEnvelopeSchema } from "@arden-hq/protocol/effect/chat"
@@ -441,7 +442,7 @@ const failedTurns = Effect.fn("SqliteChatEvents.failedTurns")(function* (ctx: Ev
     kind: "failed_turn",
     key: `failed:${row.run_id}`,
     at: row.ended_at,
-    reason: plainReason(row.error_message, row.error_code),
+    reason: plainReason(inArdenWords(row.error_message), row.error_code),
     runId: row.run_id
   }))
 })

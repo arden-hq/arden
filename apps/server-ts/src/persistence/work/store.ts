@@ -172,7 +172,9 @@ export class WorkStore extends Context.Service<
       WorkStoreError
     >
     readonly pendingDeliveries: () => Effect.Effect<ReadonlyArray<RunDelivery>, WorkStoreError>
-    readonly nextDeliveryAttemptAt: () => Effect.Effect<number | undefined, WorkStoreError>
+    readonly nextDeliveryAttemptAt: (
+      asOf: number
+    ) => Effect.Effect<number | undefined, WorkStoreError>
     readonly discardStoppedResults: (
       runIds: ReadonlyArray<string>
     ) => Effect.Effect<void, WorkStoreError>

@@ -319,6 +319,101 @@ describe("legacy filesystem revision import", () => {
     }
   })
 
+  const areas = (root: string) => join(root, "areas", "README.md")
+
+  const openThen = (root: string, check: (head: string | null) => void) =>
+    useRepository(
+      root,
+      Effect.fn("open")(function* (repo) {
+        check(yield* repo.currentRevision)
+      })
+    )
+
+  test("keeps an outside edit when a decided legacy transaction is finished", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const history = writeLegacyHistory(root)
+      legacyTransaction(root, history, ["DECIDED"])
+      writeFileSync(areas(root), "my own edit\n")
+      await openThen(root, (head) => expect(head).toBe(history.c2.id))
+      expect(readFileSync(areas(root), "utf8")).toBe("my own edit\n")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("keeps an outside edit when an undecided legacy transaction is rolled back", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const history = writeLegacyHistory(root)
+      legacyTransaction(root, history, [])
+      writeFileSync(areas(root), "my own edit\n")
+      await openThen(root, (head) => expect(head).toBe(history.c1.id))
+      expect(readFileSync(areas(root), "utf8")).toBe("my own edit\n")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("does nothing for a legacy transaction that was already rolled back", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const history = writeLegacyHistory(root)
+      legacyTransaction(root, history, ["ROLLED_BACK"])
+      writeFileSync(areas(root), "# Areas v1\nedited after the rollback\n")
+      await openThen(root, (head) => expect(head).toBe(history.c1.id))
+      expect(readFileSync(areas(root), "utf8")).toBe("# Areas v1\nedited after the rollback\n")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("an adopting legacy transaction never installs files and needs the working tree to match", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const history = writeLegacyHistory(root)
+      legacyTransaction(root, history, ["ADOPTING"])
+      writeFileSync(areas(root), "# Areas v1\n")
+      await openThen(root, (head) => expect(head).toBe(history.c1.id))
+      expect(readFileSync(areas(root), "utf8")).toBe("# Areas v1\n")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+    const adopted = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const history = writeLegacyHistory(adopted)
+      legacyTransaction(adopted, history, ["ADOPTING"])
+      await openThen(adopted, (head) => expect(head).toBe(history.c2.id))
+    } finally {
+      rmSync(adopted, { recursive: true, force: true })
+    }
+  })
+
+  test("a decided legacy transaction with a broken history changes no working file", () => {
+    withLegacyHistory((root, history) => {
+      legacyTransaction(root, history, ["DECIDED"])
+      writeFileSync(areas(root), "# Areas v1\n")
+      rmSync(join(root, ".managed-history", "objects", "blobs", sha256Hex(history.bodyV2)))
+      importExpectingCorruption(root)
+      expect(readFileSync(areas(root), "utf8")).toBe("# Areas v1\n")
+    })
+  })
+
+  test("leaves a folder where a legacy transaction expected a file", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const history = writeLegacyHistory(root)
+      legacyTransaction(root, history, ["DECIDED"])
+      rmSync(areas(root))
+      mkdirSync(areas(root))
+      writeFileSync(join(areas(root), "kept.txt"), "mine")
+      await openThen(root, (head) => expect(head).toBe(history.c2.id))
+      expect(readFileSync(join(areas(root), "kept.txt"), "utf8")).toBe("mine")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   const writeLegacyReceipt = (root: string, key: string, commitId: string) => {
     const directory = join(root, ".managed-history", "idempotency")
     const keyHash = sha256Hex(new TextEncoder().encode(key))

@@ -1,3 +1,4 @@
+import { inArdenWords } from "../restart-notice.js"
 import type { GoogleServiceId } from "@arden-hq/protocol/google"
 import type { SqlClient, SqlError } from "effect/unstable/sql"
 import { DateTime, Effect, Schema } from "effect"
@@ -210,7 +211,7 @@ export const makeRunQueries = ({
           Effect.mapError(mapC(row.run_id, "Run metadata is corrupt"))
         ),
         errorCode: row.error_code,
-        errorMessage: row.error_message,
+        errorMessage: inArdenWords(row.error_message),
         clientId: row.client_id,
         modelId: row.model_id,
         reasoningEffort: row.reasoning_effort

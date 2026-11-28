@@ -352,8 +352,8 @@ export const makeCommunicationStore = ({
           ORDER BY created_at, delivery_id LIMIT 32`
       return rows.map((row) => ({ deliveryId: row.delivery_id, attempt: row.attempt_count }))
     }, Effect.mapError(preserveStorage)),
-    nextDeliveryAttemptAt: () =>
-      nextPendingAttemptAt(sql, sql`json_extract(payload, '$.kind') = 'communication'`).pipe(
+    nextDeliveryAttemptAt: (asOf) =>
+      nextPendingAttemptAt(sql, sql`json_extract(payload, '$.kind') = 'communication'`, asOf).pipe(
         Effect.mapError(preserveStorage)
       ),
     deliverEnvelope: Effect.fn("CommunicationStore.deliverEnvelope")(function* (delivery) {

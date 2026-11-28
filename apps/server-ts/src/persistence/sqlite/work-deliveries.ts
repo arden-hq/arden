@@ -453,8 +453,8 @@ export const makeWorkDeliverySql = ({
 
   return {
     pendingDeliveries: makePendingDeliveries({ writer, sessionEvents, diagnostics }),
-    nextDeliveryAttemptAt: () =>
-      nextPendingAttemptAt(sql, turnDeliveryKindSql(sql, sql`payload`)).pipe(
+    nextDeliveryAttemptAt: (asOf) =>
+      nextPendingAttemptAt(sql, turnDeliveryKindSql(sql, sql`payload`), asOf).pipe(
         Effect.mapError(workStorage("Could not read the next arrival retry"))
       ),
     reportNoChange: Effect.fn(function* (runId, reason) {

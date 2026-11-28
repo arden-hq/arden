@@ -25,6 +25,7 @@ export interface PendingWrite {
   readonly commitId: string
   readonly path: string
   readonly oldBlob: string | null
+  readonly newBlob: string | null
 }
 
 export interface IdempotencyReceipt {
@@ -96,6 +97,7 @@ CREATE TABLE IF NOT EXISTS rev_pending_writes (
   commit_id TEXT NOT NULL,
   path TEXT NOT NULL,
   old_blob TEXT,
+  new_blob TEXT,
   PRIMARY KEY (commit_id, path)
 );`
 
@@ -170,6 +172,9 @@ export class SqliteRevisionStore {
       enableWal(this.db)
       this.db.exec("PRAGMA synchronous = NORMAL")
       this.db.exec(SCHEMA_SQL)
+      const columns = this.db.prepare("PRAGMA table_info(rev_pending_writes)").all()
+      if (!columns.some((column) => column.name === "new_blob"))
+        this.db.exec("ALTER TABLE rev_pending_writes ADD COLUMN new_blob TEXT")
     } catch (cause) {
       throw new RevisionStorageError({
         message: `open revision database: ${errorMessage(cause)}`,
@@ -392,9 +397,9 @@ export class SqliteRevisionStore {
 
   recordPendingWrites(commitId: string, rows: ReadonlyArray<Omit<PendingWrite, "commitId">>): void {
     const insert = this.db.prepare(
-      "INSERT INTO rev_pending_writes(commit_id, path, old_blob) VALUES (?, ?, ?)"
+      "INSERT INTO rev_pending_writes(commit_id, path, old_blob, new_blob) VALUES (?, ?, ?, ?)"
     )
-    for (const row of rows) insert.run(commitId, row.path, row.oldBlob)
+    for (const row of rows) insert.run(commitId, row.path, row.oldBlob, row.newBlob)
   }
 
   clearPendingWrites(commitId: string): void {
@@ -403,12 +408,15 @@ export class SqliteRevisionStore {
 
   pendingWrites(): PendingWrite[] {
     return this.db
-      .prepare("SELECT commit_id, path, old_blob FROM rev_pending_writes ORDER BY commit_id, path")
+      .prepare(
+        "SELECT commit_id, path, old_blob, new_blob FROM rev_pending_writes ORDER BY commit_id, path"
+      )
       .all()
       .map((row) => ({
         commitId: str(row.commit_id),
         path: str(row.path),
-        oldBlob: optStr(row.old_blob)
+        oldBlob: optStr(row.old_blob),
+        newBlob: optStr(row.new_blob)
       }))
   }
 
