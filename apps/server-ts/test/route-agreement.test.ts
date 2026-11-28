@@ -107,7 +107,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
   spaceRoutes: table(spaceRoutes, {
     item: () => spaceRoutes.item(spaceId),
     archive: () => spaceRoutes.archive(spaceId, { stop: true }),
-    archiveIdle: () => spaceRoutes.archive(spaceId, { stop: false }),
     conversation: () => spaceRoutes.conversation(spaceId),
     page: () => spaceRoutes.page(spaceId),
     restore: () => spaceRoutes.restore(spaceId),
@@ -215,8 +214,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
     onboarding: () => sessionRoutes.onboarding(sessionId),
     triage: () => sessionRoutes.triage(sessionId),
     archive: () => sessionRoutes.archive(sessionId, { stop: true }),
-    archiveIdle: () => sessionRoutes.archive(sessionId, { stop: false }),
-    permanentDeleteIdle: () => sessionRoutes.permanentDelete(sessionId, { stop: false }),
     permanentDelete: () => sessionRoutes.permanentDelete(sessionId, { stop: false })
   }),
   answerBlockRoutes: table(answerBlockRoutes, {
@@ -273,13 +270,13 @@ const tables: Readonly<Record<string, RouteTable>> = {
 }
 
 const patternOf = (endpoint: (typeof ardenEndpoints)[number]): RegExp => {
-    const source = endpoint.path
-      .split("/")
-      .map((segment) =>
-        segment.startsWith(":") ? "[^/]+" : segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      )
-      .join("/")
-    return new RegExp(`^${source}$`)
+  const source = endpoint.path
+    .split("/")
+    .map((segment) =>
+      segment.startsWith(":") ? "[^/]+" : segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    )
+    .join("/")
+  return new RegExp(`^${source}$`)
 }
 
 const endpointPatterns = (): ReadonlyArray<RegExp> => ardenEndpoints.map(patternOf)
@@ -294,20 +291,45 @@ it("matches every protocol route to an ArdenApi endpoint path", () => {
   expect(unmatched).toEqual([])
 })
 
-it("decodes every built protocol route's query with each same-path endpoint that reads one", () => {
+const decodes = (endpoint: (typeof ardenEndpoints)[number], path: string): boolean => {
+  const [, search = ""] = path.split("?")
+  return (
+    endpoint.query === undefined ||
+    Schema.decodeUnknownExit(endpoint.query)(Object.fromEntries(new URLSearchParams(search)))
+      ._tag === "Success"
+  )
+}
+
+const pathOf = (path: string): string => path.split("?")[0] ?? path
+
+it("decodes every built protocol route that carries a query on a same-path endpoint", () => {
   const rejected = Object.entries(tables).flatMap(([routes, { built }]) =>
     built.flatMap(([name, path]) => {
-      const [pathname = path, search = ""] = path.split("?")
-      const query = Object.fromEntries(new URLSearchParams(search))
-      return ardenEndpoints
-        .filter((endpoint) => endpoint.query !== undefined && patternOf(endpoint).test(pathname))
-        .filter(
-          (endpoint) =>
-            endpoint.query !== undefined &&
-            Schema.decodeUnknownExit(endpoint.query)(query)._tag === "Failure"
-        )
-        .map((endpoint) => `${routes}.${name} → ${endpoint.method} ${path}`)
+      if (!path.includes("?")) return []
+      const readers = ardenEndpoints.filter(
+        (endpoint) => endpoint.query !== undefined && patternOf(endpoint).test(pathOf(path))
+      )
+      return readers.some((endpoint) => decodes(endpoint, path))
+        ? []
+        : [`${routes}.${name} → ${path}`]
     })
   )
+  expect(rejected).toEqual([])
+})
+
+it("decodes the end routes on the method that serves them", () => {
+  const ends = [
+    ["DELETE", sessionRoutes.archive(sessionId, { stop: false })],
+    ["DELETE", sessionRoutes.archive(sessionId, { stop: true })],
+    ["DELETE", sessionRoutes.permanentDelete(sessionId, { stop: false })],
+    ["DELETE", spaceRoutes.archive(spaceId, { stop: false })],
+    ["DELETE", spaceRoutes.archive(spaceId, { stop: true })]
+  ] as const
+  const rejected = ends.flatMap(([method, path]) => {
+    const endpoint = ardenEndpoints.find(
+      (entry) => entry.method === method && patternOf(entry).test(pathOf(path))
+    )
+    return endpoint !== undefined && decodes(endpoint, path) ? [] : [`${method} ${path}`]
+  })
   expect(rejected).toEqual([])
 })

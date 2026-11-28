@@ -1,3 +1,4 @@
+import { after } from "@arden-hq/std/timer"
 import { Cause, Context, Effect, Exit, Schema, Scope } from "effect"
 import { ChatMessage as ChatMessageService } from "./chat/message.js"
 import type { StopReason } from "./chat/message-shape.js"
@@ -145,15 +146,15 @@ const startConfiguredServer = async (options: HostedServerOptions): Promise<Serv
       stopping ??= (async () => {
         const started = performance.now()
         let reached = "drain"
-        const slow = setTimeout(
+        const slow = after(
+          Math.max(0, remaining()),
           () =>
             void Effect.runPromise(
               Effect.logWarning("Server stop exceeded its budget", {
                 phase: reached,
                 elapsedMs: Math.round(performance.now() - started)
               })
-            ).catch(() => undefined),
-          Math.max(0, remaining())
+            ).catch(() => undefined)
         )
         try {
           await drain({ reason: input?.reason ?? "quit" })
@@ -176,7 +177,7 @@ const startConfiguredServer = async (options: HostedServerOptions): Promise<Serv
           await Effect.runPromise(Effect.logError(Cause.squash(exit.cause))).catch(() => undefined)
           throw new ServerError("Failed to stop Arden server", SERVER_ERROR_CODE.stop_failed)
         } finally {
-          clearTimeout(slow)
+          slow.cancel()
         }
       })()
       return stopping

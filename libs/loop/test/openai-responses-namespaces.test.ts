@@ -52,11 +52,12 @@ describe("Responses tool namespaces", () => {
         }
       ]
     } as unknown as ChatMessage
-    const items = responseItems(message, new Set(), {
+    const route: Parameters<typeof responseItems>[2] = {
       provider: "openai",
       api: "responses",
       requested_model: "gpt"
-    } as never)
+    }
+    const items = responseItems(message, new Set(), route)
     expect(items?.map((item) => ("namespace" in item ? item.namespace : undefined))).toEqual([
       undefined,
       "arden_terminal"

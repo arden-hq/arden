@@ -28,6 +28,7 @@ import type { ModelProviderOptions, PowerHost } from "./config/options.js"
 import type { MigrationProgress } from "./runtime/diagnostics.js"
 import type { StartupPhase } from "./runtime/startup-phase.js"
 import { errorMessage } from "@arden-hq/std/errors"
+import { after } from "@arden-hq/std/timer"
 
 const CREDENTIAL_REQUEST_TIMEOUT_MS = 35_000
 
@@ -200,14 +201,11 @@ const postOperationalEvent = (event: OperationalEvent): void => {
 const STOP_GRACE_MS = 1_000
 
 const stop = (reason: StopReason, budgetMs = 5_500): Promise<void> => {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const overdue = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`Stop exceeded its ${budgetMs} ms budget`)),
-      budgetMs + STOP_GRACE_MS
-    )
-  })
-  return Promise.race([stopWithin(reason, budgetMs), overdue]).finally(() => clearTimeout(timer))
+  const overdue = Promise.withResolvers<never>()
+  const timer = after(budgetMs + STOP_GRACE_MS, () =>
+    overdue.reject(new Error(`Stop exceeded its ${budgetMs} ms budget`))
+  )
+  return Promise.race([stopWithin(reason, budgetMs), overdue.promise]).finally(timer.cancel)
 }
 
 const stopWithin = async (reason: StopReason, budgetMs: number): Promise<void> => {

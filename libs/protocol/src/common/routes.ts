@@ -18,7 +18,7 @@ export type QueryBoolean = (typeof QUERY_BOOLEAN)[keyof typeof QUERY_BOOLEAN]
 
 export const QueryBooleanTextSchema = Schema.Literals(Object.values(QUERY_BOOLEAN))
 
-export const queryFlag = (value: boolean | QueryBoolean | undefined): boolean =>
+export const queryFlag = (value: boolean | QueryBoolean): boolean =>
   value === true || value === QUERY_BOOLEAN.true
 
 export const routeSegment = (maximum = 512): Schema.Trimmed =>

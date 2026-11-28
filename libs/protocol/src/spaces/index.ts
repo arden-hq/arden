@@ -39,7 +39,7 @@ export const spaceRoutes = {
   conversation: spacePath("/conversation", "Invalid Space-conversation route"),
   page: spacePath("/page", "Invalid Space-page route"),
   archive: (spaceId: string, { stop }: { readonly stop: boolean }): string =>
-    `${itemRoute(spaceId)}${stop ? "?stop=true" : ""}`,
+    `${itemRoute(spaceId)}?stop=${stop}`,
   restore: spacePath("/restore", "Invalid Space-restore route"),
   instructions: spacePath("/instructions/generate", "Invalid Space-instructions route")
 } as const
