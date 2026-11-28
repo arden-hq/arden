@@ -51,6 +51,7 @@ import { headline } from "@/domain/automation/automationOutcome";
 import {
   deriveHome,
   dueLine,
+  failingWords,
   HEADLINE_WIDTH,
   HOME_TAG,
   isBlocked,
@@ -268,13 +269,15 @@ export function AutomationsHome({
         </GlanceSub>
       );
     }
-    if (tile.tag === "failing")
+    if (tile.tag === "failing") {
+      const failing = failingWords(a);
       return (
         <GlanceSub>
-          {link(a, isBlocked(a) ? "the reason" : "the error", () => onOpenLatestRun(a.task_id))}
-          {`, ${lastCompletedLine(a) ?? "no success yet"}`}
+          {link(a, failing.status, () => onOpenLatestRun(a.task_id))}
+          {failing.when === null ? null : ` ${failing.when}`}
         </GlanceSub>
       );
+    }
     if (tile.tag === "next") {
       const due = nextRunAt(a);
       return <GlanceSub title={triggerLine(a)}>{due ? dueLine(due, now) : null}</GlanceSub>;

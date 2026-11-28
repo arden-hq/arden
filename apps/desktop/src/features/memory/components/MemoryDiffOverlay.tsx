@@ -11,6 +11,7 @@ import {
   pageEditStat,
   type PageEditEvent
 } from "@/features/memory/lib/memoryModel";
+import { useActorWords } from "@/features/memory/hooks/useActorWords";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 import { formatMessageTime } from "@/lib/format/format";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -157,6 +158,7 @@ export function MemoryDiffOverlay({
   onRestore?: (() => void) | undefined;
 }): React.JSX.Element {
   const exit = useExitDeadline(open, !open, MOTION.base, onExitComplete);
+  const actorWords = useActorWords();
   const [loaded, setLoaded] = useState<
     | { kind: "ready"; event: PageEditEvent; patch: string }
     | { kind: "error"; event: PageEditEvent; message: string }
@@ -208,7 +210,8 @@ export function MemoryDiffOverlay({
       header={{
         title: (
           <span title={path}>
-            {formatMessageTime(Date.parse(event.occurredAt))}, {event.actor} / <b>{title}</b>
+            {formatMessageTime(Date.parse(event.occurredAt))}, {actorWords(event.actor)} /{" "}
+            <b>{title}</b>
             {event.reason ? <>, {event.reason}</> : null}
           </span>
         ),

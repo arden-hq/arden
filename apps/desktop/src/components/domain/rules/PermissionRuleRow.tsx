@@ -23,7 +23,13 @@ import { ContextMenu } from "@/components/ui/ContextMenu";
 import type { LineEnd } from "@/components/ui/lineEnd";
 import { ValueTrigger } from "@/components/ui/ValueTrigger";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
-import { ruleDecisions, ruleSentence, ruleText } from "@/domain/approval/ruleSentence";
+import {
+  RULE_SENTENCE,
+  ruleDecisions,
+  ruleSentence,
+  ruleText,
+  type RuleSentence
+} from "@/domain/approval/ruleSentence";
 import { SEPARATOR, type MenuEntry } from "@/lib/menu/model";
 import { ICON } from "@/lib/theme/icons";
 import { WordsRuleDialog } from "./WordsRuleDialog";
@@ -200,8 +206,8 @@ export function LockedRuleRow({
   });
 }
 
-function RuleWords({ sentence }: { sentence: ReturnType<typeof ruleSentence> }): ReactNode {
-  if (sentence.code === undefined) return sentence.before;
+function RuleWords({ sentence }: { sentence: RuleSentence }): ReactNode {
+  if (sentence.kind === RULE_SENTENCE.plain) return sentence.text;
   return (
     <>
       {sentence.before}
