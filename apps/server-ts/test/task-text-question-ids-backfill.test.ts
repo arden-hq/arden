@@ -47,7 +47,14 @@ describe("task text question ids backfill", () => {
           const [event] = yield* sql<{ readonly summary: string }>`
             SELECT summary FROM space_task_events WHERE item_id = 'plain'`
           const left = yield* backfill.remaining
-          return { result, rows, body: body?.body, comment: comment?.body, event: event?.summary, left }
+          return {
+            result,
+            rows,
+            body: body?.body,
+            comment: comment?.body,
+            event: event?.summary,
+            left
+          }
         }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
       )
     )

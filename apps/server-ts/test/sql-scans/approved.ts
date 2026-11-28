@@ -22,6 +22,12 @@ export const APPROVED_SCANS: ReadonlyArray<ApprovedScan> = [
     reason: "Asks only whether the table has a row: EXISTS stops at the first one."
   },
   {
+    id: "7f3234c40e94",
+    table: "space_task_events",
+    reason:
+      "Counts the Task text the question-id backfill has left, for the Storage page. Asked only while that backfill is unfinished; a finished one reports zero without a query."
+  },
+  {
     id: "e5a4adf47b55",
     table: "run_sidecars",
     reason:

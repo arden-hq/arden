@@ -23,7 +23,9 @@ export const projectQuestionIds = <Message extends HistoryMessage>(
   messages.map((message) => {
     const content = message.content
     if (typeof content === "string")
-      return content.includes("question:") ? { ...message, content: withQuestionWords(content) } : message
+      return content.includes("question:")
+        ? { ...message, content: withQuestionWords(content) }
+        : message
     if (Array.isArray(content)) return { ...message, content: content.map(projectBlock) }
     return message
   })

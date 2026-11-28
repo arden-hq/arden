@@ -6,7 +6,7 @@ import type {
   ResourceChange,
   ResourceVersion
 } from "@arden-hq/revisions/effect"
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 
 import {
@@ -67,6 +67,29 @@ const mainSpaceRow: PersistedSpace = {
   created_at: "2026-09-01T00:00:00Z",
   updated_at: "2026-09-01T00:00:00Z",
   archived_at: null
+}
+
+const SESSIONS: ReadonlyMap<string, string> = new Map([
+  ["chat~two", "session-2"],
+  ["own~chat", "session-fixture"]
+])
+
+const ownRun: ChatRunRecord = {
+  runId: "run-fixture",
+  sessionId: "session-fixture",
+  turnId: "turn-own",
+  status: "running",
+  stopReason: null,
+  startedAt: DateTime.makeUnsafe("2026-11-04T10:00:00.000Z"),
+  updatedAt: DateTime.makeUnsafe("2026-11-04T10:00:00.000Z"),
+  endedAt: null,
+  lastSequence: null,
+  metadata: {},
+  errorCode: null,
+  errorMessage: null,
+  clientId: null,
+  modelId: null,
+  reasoningEffort: null
 }
 
 describe("task_propose after a review", () => {
@@ -196,17 +219,13 @@ describe("task_propose after a review", () => {
           SessionQueries,
           partialService<SessionQueries["Service"]>("SessionQueries", {
             loadHistoryHeader: () => Effect.succeed(sessionHeader({ spaceId: runSpaceId })),
-            sessionIdForRef: (ref) =>
-              Effect.succeed(
-                ref === "chat~two" ? "session-2" : ref === "own~chat" ? "session-fixture" : null
-              )
+            sessionIdForRef: (ref) => Effect.succeed(SESSIONS.get(ref) ?? null)
           })
         ),
         Effect.provideService(
           RunQueries,
           partialService<RunQueries["Service"]>("RunQueries", {
-            get: () =>
-              Effect.succeed({ runId: "run-fixture", turnId: "turn-own" } as ChatRunRecord)
+            get: () => Effect.succeed(ownRun)
           })
         ),
         Effect.provideService(Wiki, partialService<Wiki["Service"]>("Wiki", {})),
@@ -261,7 +280,10 @@ describe("task_propose after a review", () => {
     const { proposed, tools } = fixture(null)
     const ctx = context()
     await named(tools, "space_inference_review").execute({}, ctx)
-    await named(tools, "task_propose").execute(create([{ kind: "chat", session_ref: "own~chat" }]), ctx)
+    await named(tools, "task_propose").execute(
+      create([{ kind: "chat", session_ref: "own~chat" }]),
+      ctx
+    )
     expect(proposed[0]?.sources).toEqual([
       { kind: "chat", session_id: "session-fixture", turn_id: "turn-own", revision: "turn-own" }
     ])

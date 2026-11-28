@@ -242,7 +242,10 @@ const shownReview = async (
       !items.has(source.item_id)
     ) {
       const item = await runTool(services.connectionItems.get(source.item_id), signal, failure)
-      items.set(source.item_id, item === undefined ? null : connectionItemRef(item.title, item.itemId))
+      items.set(
+        source.item_id,
+        item === undefined ? null : connectionItemRef(item.title, item.itemId)
+      )
     }
   const shown = (source: TaskSourceRecord) => {
     switch (source.kind) {
@@ -384,11 +387,13 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
       const chatTurns = new Map<string, { readonly sessionId: string; readonly turnId: string }>()
       for (const chat of current?.chats ?? []) {
         const turnId = chat.turn_id ?? chat.owner_turn_id
-        if (turnId !== null)
-          chatTurns.set(chat.session_ref, { sessionId: chat.session_id, turnId })
+        if (turnId !== null) chatTurns.set(chat.session_ref, { sessionId: chat.session_id, turnId })
       }
       for (const source of input.sources) {
-        if (source.kind !== TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat || chatTurns.has(source.session_ref))
+        if (
+          source.kind !== TASK_PROPOSAL_RETIREMENT_EVIDENCE.chat ||
+          chatTurns.has(source.session_ref)
+        )
           continue
         const sessionId = await runTool(
           services.sessions.sessionIdForRef(source.session_ref),
@@ -397,8 +402,7 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
         )
         if (sessionId !== ctx.run.sessionId) continue
         const own = await runTool(services.runs.get(ctx.run.runId), ctx.signal, failure)
-        if (own !== null)
-          chatTurns.set(source.session_ref, { sessionId, turnId: own.turnId })
+        if (own !== null) chatTurns.set(source.session_ref, { sessionId, turnId: own.turnId })
       }
       const cited = await Promise.all(
         input.sources.map(async (source): Promise<ObservedCitation> => {

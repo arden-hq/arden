@@ -85,14 +85,7 @@ describe("research refs", () => {
           ]
         }).pipe(Effect.provide(ResearchWorkspace.layer(path.join(root, "research"))))
       )
-      expect(refs).toEqual([
-        "source-1",
-        "source-2",
-        "claim-1",
-        "claim-1",
-        "evidence-1",
-        "check-1"
-      ])
+      expect(refs).toEqual(["source-1", "source-2", "claim-1", "claim-1", "evidence-1", "check-1"])
     } finally {
       await rm(root, { recursive: true, force: true })
     }

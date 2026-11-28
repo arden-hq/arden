@@ -76,6 +76,11 @@ export const namedPublicRef = (
   return `${slug(name)}~${suffix(value, length)}`
 }
 
+export const publicRefSuffix = (
+  identity: string,
+  length: (typeof REF_SUFFIX_LENGTHS)[number] = 6
+): string => suffix(digest(`suffix\0${identity}`), length)
+
 export const friendlySessionRef = (identity: string): string => {
   const value = digest(`session\0${identity}`)
   const adjective = ADJECTIVES[value.readUInt16BE(8) % ADJECTIVES.length]

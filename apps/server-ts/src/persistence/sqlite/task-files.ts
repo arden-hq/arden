@@ -14,7 +14,11 @@ export interface TaskFile {
   readonly created_at: string
 }
 
-export const TASK_FILE_MATCH = { found: "found", missing: "missing", ambiguous: "ambiguous" } as const
+export const TASK_FILE_MATCH = {
+  found: "found",
+  missing: "missing",
+  ambiguous: "ambiguous"
+} as const
 
 export type TaskFileMatch =
   | { readonly kind: typeof TASK_FILE_MATCH.found; readonly file: TaskFile }
@@ -30,22 +34,25 @@ export const findTaskFile = Effect.fn("TaskFiles.find")(function* (
     FROM space_task_attachments
     WHERE item_id = ${itemId} AND size > 0 AND length(data) = size
     ORDER BY attachment_id`
-  const matches =
-    cite.attachment_id !== undefined
-      ? files.filter((file) => file.attachment_id === cite.attachment_id)
-      : cite.name === undefined
-        ? []
-        : refMatches(files, cite.name)
+  const matches = matchingFiles(files, cite)
   const [only, other] = matches
   if (only === undefined) return { kind: TASK_FILE_MATCH.missing } satisfies TaskFileMatch
-  if (other === undefined) return { kind: TASK_FILE_MATCH.found, file: only } satisfies TaskFileMatch
+  if (other === undefined)
+    return { kind: TASK_FILE_MATCH.found, file: only } satisfies TaskFileMatch
   return {
     kind: TASK_FILE_MATCH.ambiguous,
     refs: matches.map(taskFileRef)
   } satisfies TaskFileMatch
 })
 
-const refMatches = (files: ReadonlyArray<TaskFile>, given: string): ReadonlyArray<TaskFile> => {
+const matchingFiles = (
+  files: ReadonlyArray<TaskFile>,
+  cite: TaskFileCite
+): ReadonlyArray<TaskFile> => {
+  if (cite.attachment_id !== undefined)
+    return files.filter((file) => file.attachment_id === cite.attachment_id)
+  if (cite.name === undefined) return []
+  const given = cite.name
   const byRef = files.filter((file) => taskFileRef(file) === given)
   return byRef.length > 0 ? byRef : files.filter((file) => file.name === given)
 }

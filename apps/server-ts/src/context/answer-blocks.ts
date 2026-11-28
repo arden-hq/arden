@@ -32,7 +32,8 @@ const answerIndexesNewestFirst = (messages: ReadonlyArray<HistoryMessage>): Read
 
 export const answerMessagesNewestFirst = <Message extends HistoryMessage>(
   messages: ReadonlyArray<Message>
-): ReadonlyArray<Message> => answerIndexesNewestFirst(messages).flatMap((index) => messages[index] ?? [])
+): ReadonlyArray<Message> =>
+  answerIndexesNewestFirst(messages).flatMap((index) => messages[index] ?? [])
 
 export const answerMessageText = messageText
 

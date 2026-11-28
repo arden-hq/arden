@@ -172,7 +172,11 @@ export const vaultCardTools = Effect.gen(function* () {
         "Ask the user to pay at a shop's checkout with one of their saved cards (vault_list lists them by brand, last 4 digits and expiry). The user approves on a card in the chat with Touch ID; a payment always needs them, so with nobody there the card waits. Call it on the checkout page, once the order and its total are final, with the total and currency the page shows. Arden cannot check the amount against the page, so give exactly what the page says. Before asking, fill every other field of the checkout (name, address, postcode, any field in the payment frame that is not the card). Once approved, take one snapshot and call vault_checkout with the refs of the card fields and of the Pay button: Arden types the card and clicks Pay in one call. You never see the number or the security code. From then on the tab belongs to the user and Arden cannot read or use it: ask the user whether the payment went through and what the shop asks for, if anything (for example a code from the bank). Never type a card number or a security code yourself, never ask for one in the chat, and never pay with a card the user did not save.",
       parameters: Schema.toStandardSchemaV1(
         Schema.Struct({
-          card: strField("The card as vault_list names it, such as Visa ending 4242, or its ref when two cards share that name.", 1, 100),
+          card: strField(
+            "The card as vault_list names it, such as Visa ending 4242, or its ref when two cards share that name.",
+            1,
+            100
+          ),
           amount: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16)).annotate({
             description:
               "The total the shop's page shows for this order, as a plain number such as 84.20. Arden cannot check it against the page; give exactly what the page says."

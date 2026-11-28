@@ -1,8 +1,8 @@
 import type { OperationalSchemaSection } from "../section.js"
 import {
-  CONNECTION_ITEM_TAIL_COLUMN,
-  CONNECTION_ITEM_TAIL_INDEX
-} from "../../migrations/0213_connection_item_tails.js"
+  CONNECTION_ITEM_REF_COLUMN,
+  CONNECTION_ITEM_REF_INDEX
+} from "../../migrations/0213_connection_item_refs.js"
 import { EVENT_THREADS_TABLE } from "../../migrations/0183_main_space.js"
 import {
   CONNECTION_ITEMS_TABLE,
@@ -16,7 +16,7 @@ export const connectionItemsSchemaSection = {
   indexes: [
     "idx_connection_items_thread",
     "idx_connection_item_threads_thread",
-    "idx_connection_item_threads_tail"
+    "idx_connection_item_threads_ref"
   ],
   triggers: [],
   statements: [
@@ -38,8 +38,8 @@ export const connectionItemsSchemaSection = {
     )`,
     `CREATE INDEX idx_connection_item_threads_thread
       ON connection_item_threads(source, account, thread_key)`,
-    CONNECTION_ITEM_TAIL_COLUMN,
-    CONNECTION_ITEM_TAIL_INDEX,
+    CONNECTION_ITEM_REF_COLUMN,
+    CONNECTION_ITEM_REF_INDEX,
     EVENT_THREADS_TABLE
   ]
 } as const satisfies OperationalSchemaSection

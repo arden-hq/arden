@@ -14,7 +14,11 @@ export interface ArtifactLookup<E> {
   ) => Effect.Effect<ReadonlyArray<ConversationArtifactManifest>, E>
 }
 
-export const ARTIFACT_MATCH = { found: "found", ambiguous: "ambiguous", missing: "missing" } as const
+export const ARTIFACT_MATCH = {
+  found: "found",
+  ambiguous: "ambiguous",
+  missing: "missing"
+} as const
 
 export type ArtifactMatch =
   | {
@@ -40,8 +44,7 @@ export const findArtifact = Effect.fn("findArtifact")(function* <E>(
   }
   const [only, other] = named
   if (only === undefined) return { kind: ARTIFACT_MATCH.missing } satisfies ArtifactMatch
-  if (other === undefined)
-    return { kind: ARTIFACT_MATCH.found, ...only } satisfies ArtifactMatch
+  if (other === undefined) return { kind: ARTIFACT_MATCH.found, ...only } satisfies ArtifactMatch
   return {
     kind: ARTIFACT_MATCH.ambiguous,
     handles: named.map(({ manifest }) => artifactHandle(manifest))

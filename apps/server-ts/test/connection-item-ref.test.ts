@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
 
-import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
+import { connectionItemRef, connectionItemToken } from "../src/persistence/connections/item-ref.js"
 import { ConnectionItemStore } from "../src/persistence/connections/store.js"
 import type { AutomationRun } from "@arden-hq/protocol/automations"
 import { automationRunLines } from "../src/tools/automation-tool-text.js"
@@ -47,7 +47,7 @@ it("names a stored item by its title and finds it again from that name", async (
       }
     })
   )
-  expect(outcome.ref).toMatch(/^invoice-due-friday~[0-9a-f-]{10}$/u)
+  expect(outcome.ref).toMatch(/^invoice-due-friday~[0-9a-z]{10}$/u)
   expect(outcome.ref).not.toContain(outcome.itemId)
   expect(outcome.found.kind).toBe("available")
   expect(outcome.legacy.kind).toBe("unknown")
@@ -80,16 +80,15 @@ it("keeps a name for an item whose preview expired and refuses a name two items 
   const outcome = await withTempDatabase(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      yield* sql`INSERT INTO connection_item_threads (item_id, source, account, thread_key)
-        VALUES ('item_aaaaaaaa-1111-4111-8111-000000abcdef', 'gmail', 'me', 't1'),
-          ('item_bbbbbbbb-2222-4222-8222-000000abcdef', 'gmail', 'me', 't2'),
-          ('item_cccccccc-3333-4333-8333-0000000fedcb', 'gmail', 'me', 't3')`
+      const gone = "item_cccccccc-3333-4333-8333-0000000fedcb"
+      yield* sql`INSERT INTO connection_item_threads (item_id, source, account, thread_key, item_ref)
+        VALUES (${gone}, 'gmail', 'me', 't3', ${connectionItemToken(gone)}),
+          ('item_one', 'gmail', 'me', 't1', 'sharedtok1'),
+          ('item_two', 'gmail', 'me', 't2', 'sharedtok1')`
       const items = yield* ConnectionItemStore
       return {
-        shared: yield* items.availability("mail~0000abcdef"),
-        expired: yield* items.availability(
-          connectionItemRef("Mail", "item_cccccccc-3333-4333-8333-0000000fedcb")
-        )
+        shared: yield* items.availability("mail~sharedtok1"),
+        expired: yield* items.availability(connectionItemRef("Mail", gone))
       }
     })
   )
@@ -117,6 +116,15 @@ it("tells the model to open a held-back item by its name", () => {
       run_with_event: { kind: "not_asked" }
     }
   } as unknown as AutomationRun)
-  expect(text).toContain('connection_item_read(item="invoice-due-friday~0000abcdef")')
+  expect(text).toContain(
+    `connection_item_read(item="${connectionItemRef("Invoice due Friday", "item_aaaaaaaa-1111-4111-8111-000000abcdef")}")`
+  )
   expect(text).not.toContain("item_aaaaaaaa")
+})
+
+it("keeps the token an item's name carries", () => {
+  expect(connectionItemToken("item_aaaaaaaa-1111-4111-8111-000000abcdef")).toMatch(
+    /^[0-9a-z]{10}$/u
+  )
+  expect(connectionItemToken("item_one")).toBe(connectionItemToken("item_one"))
 })

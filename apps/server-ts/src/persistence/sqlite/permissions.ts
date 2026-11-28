@@ -84,7 +84,7 @@ import {
   type RuleSubject,
   wordsRuleText
 } from "../permissions/rules.js"
-import { connectionItemRefTail } from "../connections/item-ref.js"
+import { connectionItemRefToken, connectionItemToken } from "../connections/item-ref.js"
 import { workError } from "./work-records.js"
 
 const noApprovalForAuthority = Effect.fn("ApprovalPolicy.noApprovalForAuthority")(function* (
@@ -503,15 +503,18 @@ export const makeConnectionItemStore = ({
             const at = DateTime.formatIso(yield* DateTime.now)
             let inserted = 0
             for (const [index, item] of input.items.entries()) {
-              const rows = yield* sql`INSERT INTO connection_items (item_id, source, account,
+              const rows = yield* sql<{
+                readonly item_id: string
+              }>`INSERT INTO connection_items (item_id, source, account,
                 external_id, thread_key, title, sender, received_at, snippet, detail, fetched_at)
                 VALUES (${`item_${ids[index]}`}, ${input.source}, ${input.account}, ${item.externalId},
                   ${item.threadKey}, ${item.title}, ${item.sender ?? null}, ${item.receivedAt},
                   ${item.snippet}, ${item.detail === undefined ? null : JSON.stringify(item.detail)}, ${at})
                 ON CONFLICT(source, account, external_id) DO NOTHING RETURNING item_id`
               for (const row of rows)
-                yield* sql`INSERT INTO connection_item_threads (item_id, source, account, thread_key)
-                  VALUES (${row.item_id}, ${input.source}, ${input.account}, ${item.threadKey})
+                yield* sql`INSERT INTO connection_item_threads (item_id, source, account, thread_key, item_ref)
+                  VALUES (${row.item_id}, ${input.source}, ${input.account}, ${item.threadKey},
+                    ${connectionItemToken(row.item_id)})
                   ON CONFLICT(item_id) DO NOTHING`
               inserted += rows.length
             }
@@ -528,16 +531,17 @@ export const makeConnectionItemStore = ({
     ),
     get,
     availability: (given) => {
-      const tail = connectionItemRefTail(given)
-      if (tail === undefined) return Effect.succeed({ kind: CONNECTION_ITEM_AVAILABILITY.unknown })
+      const token = connectionItemRefToken(given)
+      if (token === undefined) return Effect.succeed({ kind: CONNECTION_ITEM_AVAILABILITY.unknown })
       return writer
         .snapshot(
           Effect.gen(function* () {
             const known = yield* reader<{ readonly item_id: string }>`
-              SELECT item_id FROM connection_item_threads WHERE item_tail = ${tail} LIMIT 2`
+              SELECT item_id FROM connection_item_threads WHERE item_ref = ${token} LIMIT 2`
             const [only, other] = known
             if (only === undefined) return { kind: CONNECTION_ITEM_AVAILABILITY.unknown } as const
-            if (other !== undefined) return { kind: CONNECTION_ITEM_AVAILABILITY.ambiguous } as const
+            if (other !== undefined)
+              return { kind: CONNECTION_ITEM_AVAILABILITY.ambiguous } as const
             const item = yield* get(only.item_id)
             return item === undefined
               ? ({ kind: CONNECTION_ITEM_AVAILABILITY.expired, itemId: only.item_id } as const)

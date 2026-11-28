@@ -4,7 +4,46 @@ import type { TaskWorkerSnapshot } from "../persistence/automations/job-prompt.j
 import { contractChangeWords, evidenceWords } from "../persistence/work/contract.js"
 import { taskStateWords } from "../prompts/task-state.js"
 
-export const taskWorkingContext = (task: TaskWorkerSnapshot) => ({
+export interface TaskWorkingContext {
+  readonly task_ref: string
+  readonly text: string
+  readonly body: string | null
+  readonly status: string
+  readonly owner: string
+  readonly blocked: boolean
+  readonly waiting_on: string | null
+  readonly block_reason: string | null
+  readonly due_at: string | null
+  readonly next_attempt_at: string | null
+  readonly updated_at: string
+  readonly space: { readonly space_ref: string; readonly name: string } | null
+  readonly state: string | null
+  readonly open_question: { readonly prompt: string; readonly asked_at: string } | null
+  readonly comments: ReadonlyArray<{
+    readonly author: string
+    readonly body: string
+    readonly created_at: string
+  }>
+  readonly history: ReadonlyArray<{ readonly at: string; readonly summary: string }>
+  readonly saved_files: ReadonlyArray<{
+    readonly ref: string
+    readonly name: string
+    readonly saved_at: string
+  }>
+  readonly stalled_runs: number
+  readonly contract: {
+    readonly lines: ReadonlyArray<{
+      readonly line: string
+      readonly kind: string
+      readonly text: string
+      readonly rejected?: string | null
+      readonly met_by?: ReadonlyArray<string>
+    }>
+    readonly proposed: ReadonlyArray<string>
+  }
+}
+
+export const taskWorkingContext = (task: TaskWorkerSnapshot): TaskWorkingContext => ({
   task_ref: task.taskRef,
   text: task.text,
   body: task.body ?? null,
@@ -16,7 +55,10 @@ export const taskWorkingContext = (task: TaskWorkerSnapshot) => ({
   due_at: task.dueAt ?? null,
   next_attempt_at: task.nextAttemptAt ?? null,
   updated_at: task.updatedAt,
-  space: task.space === undefined ? null : { space_ref: task.space.spaceRef, name: task.space.spaceName },
+  space:
+    task.space === undefined
+      ? null
+      : { space_ref: task.space.spaceRef, name: task.space.spaceName },
   state: task.state === undefined ? null : taskStateWords(task.state),
   open_question:
     task.openQuestion === undefined

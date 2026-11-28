@@ -52,10 +52,12 @@ const savedFileEvidence = {
   kind: S.Literal("attachment").annotate({
     description: "Evidence saved as a Task attachment."
   }),
-  name: bnd(255).pipe(S.annotateEncoded({
+  name: bnd(255).pipe(
+    S.annotateEncoded({
       description:
         "Name of the saved Task file, or its ref when several saved files share the name."
-    })),
+    })
+  ),
   description: bnd(500).pipe(
     S.annotateEncoded({ description: "The requirement this saved result fulfills." })
   )
