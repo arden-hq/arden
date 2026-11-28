@@ -28,6 +28,7 @@ const RECTS: Readonly<Record<string, { x: number; y: number; width: number; heig
 
 function framedPage() {
   const calls: Call[] = [];
+  const live = { sessions: new Set<string>(), attached: 0 };
   const debuggerApi = Object.assign(new EventEmitter(), {
     isAttached: () => true,
     attach: () => {},
@@ -37,7 +38,13 @@ function framedPage() {
       if (method === "Target.getTargetInfo") return { targetInfo: { targetId: "T-1" } };
       if (method === EXTRA_CDP.getTargets)
         return { targetInfos: [{ type: "iframe", targetId: "F-oop" }] };
-      if (method === EXTRA_CDP.attachToTarget) return { sessionId: "S-oop" };
+      if (method === EXTRA_CDP.attachToTarget) {
+        live.attached += 1;
+        live.sessions.add("S-oop");
+        return { sessionId: "S-oop" };
+      }
+      if (sessionId !== undefined && !live.sessions.has(sessionId))
+        throw new Error("No session with given id");
       if (method === EXTRA_CDP.describeNode) {
         const frames: Record<number, string> = { 200: "F-same", 300: "F-oop" };
         return { node: { frameId: frames[Number(params?.backendNodeId)] } };
@@ -69,6 +76,7 @@ function framedPage() {
   });
   return {
     calls,
+    live,
     guest: { isDestroyed: () => false, getURL: () => "https://shop.test/", debugger: debuggerApi }
   };
 }
@@ -108,6 +116,11 @@ test("snapshots read every frame, and ref actions reach the frame the ref came f
 
   const box = await adapter.box("tab-1", "@e3");
   expect(box).toEqual({ success: true, data: { x: 55, y: 606, width: 100, height: 30 } });
+
+  page.live.sessions.clear();
+  const again = await adapter.execute("tab-1", "snapshot", ["-i"]);
+  expect(JSON.stringify(again)).toContain("Card number");
+  expect(page.live.attached).toBe(2);
   adapter.dispose();
 });
 

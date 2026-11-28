@@ -158,7 +158,16 @@ async function frameSession(
   frameId: string
 ): Promise<string> {
   const known = sessions.get(frameId);
-  if (known !== undefined) return known;
+  if (known !== undefined) {
+    const alive = await root
+      .sendCommand("Runtime.evaluate", { expression: "1", returnByValue: true }, known)
+      .then(
+        () => true,
+        () => false
+      );
+    if (alive) return known;
+    sessions.delete(frameId);
+  }
   const reply = await root.sendCommand(EXTRA_CDP.attachToTarget, {
     targetId: frameId,
     flatten: true

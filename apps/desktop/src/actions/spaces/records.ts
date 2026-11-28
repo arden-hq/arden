@@ -19,7 +19,8 @@ export async function refreshSpaceRecords(invalidate = false): Promise<void> {
   await fetchLatestQuery(["spaces", "records"], () => listSpacesApi(), {
     invalidate,
     land: (records) => {
-      if (getState().spaces.recordsById !== before) void refreshSpaceRecords(true);
+      if (getState().spaces.recordsById !== before)
+        void refreshSpaceRecords(true).catch(() => undefined);
       else getState().setSpaceRecords(records);
     }
   });
@@ -111,7 +112,7 @@ export async function fetchSpaceDetail(key: string): Promise<boolean> {
     else getState().setSpaceDetailPhase(key, "error");
     return false;
   }
-  return getState().spaces.detailPhaseByKey[key] === LOAD_PHASE.ready;
+  return true;
 }
 
 export async function refreshOpenSpaceDetail(): Promise<void> {
