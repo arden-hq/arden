@@ -8,6 +8,7 @@ import { locateWithin, root, fail, sleep, readJson, writeJson, isAlive, isOurDri
 import { driveCursorFiles, driveCursorReadyFile } from "../apps/desktop/electron/drive-cursor-capture.cjs"
 
 const PREFS_KEY = "arden.desktop.prefs"
+const WAIT_GONE_WORD = "gone"
 
 async function captureLiveCursor(drive, route, tabRef, name) {
   const directory = path.join(path.dirname(drive.dataDir), "electron")
@@ -113,7 +114,7 @@ export const appCommands = {
   live: withPage(async (cdp, [scene, name], drive) => {
     if (drive.mode !== "test" || !drive.args?.includes("--seed")) fail("live needs a seeded throwaway app: just app test --seed --drive")
     needDevRenderer(drive, "live")
-    const { CURSOR_PANE_READY_PATH, CURSOR_SCENE, SCENES, SCENE_MODEL } = await import(path.join(root, "apps/desktop/scripts/seed/scenes.mjs"))
+    const { CURSOR_PANE_READY_PATH, CURSOR_SCENE, SCENES, SCENE_MODEL, TERMINAL_SCENE } = await import(path.join(root, "apps/desktop/scripts/seed/scenes.mjs"))
     if (SCENES[scene] === undefined) fail(`Usage: just drive live ${Object.keys(SCENES).join("|")}`)
     const captureCursor = scene === CURSOR_SCENE
     if (captureCursor && (!drive.args.includes("--show") || !(await evaluate(cdp, () => window.ardenDesktop.window.isPresented()))))
@@ -205,7 +206,7 @@ export const appCommands = {
   wait: withPage(async (cdp, [first, ...rest]) => {
     const gone = first === WAIT_GONE_WORD
     const selector = (gone ? rest : [first, ...rest]).join(" ")
-    if (selector === "" || selector === UNDEFINED_ARGUMENT) fail('Usage: just drive wait [gone] "<css selector>"')
+    if (selector === "") fail('Usage: just drive wait [gone] "<css selector>"')
     await waitFor(
       cdp,
       ({ selector, gone }) => {

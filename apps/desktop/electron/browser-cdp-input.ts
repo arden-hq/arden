@@ -9,6 +9,7 @@ import {
   resolveElementBox,
   resolveObjectId,
   scopedDebugger,
+  tolerate,
   type CdpDebugger,
   type ElementTarget,
   type FrameNode,
@@ -196,7 +197,7 @@ export async function dispatchElementAction(
   if (action === ACTION.fill || action === ACTION.type) {
     const text = values[0] ?? "";
     const objectId = await resolveObjectId(dom, backendNodeId);
-    await dom.sendCommand(EXTRA_CDP.focus, { backendNodeId }).catch(() => undefined);
+    await dom.sendCommand(EXTRA_CDP.focus, { backendNodeId }).catch(tolerate(undefined));
     if (action === ACTION.fill) {
       await dom.sendCommand("Runtime.callFunctionOn", {
         objectId,
@@ -308,7 +309,7 @@ export async function dispatchScroll(
     [TOKENS.down]: [0, amount]
   };
   const [deltaX, deltaY] = deltaByDirection[direction] ?? [0, 0];
-  const metrics = await debuggerApi.sendCommand("Page.getLayoutMetrics").catch(() => undefined);
+  const metrics = await debuggerApi.sendCommand("Page.getLayoutMetrics").catch(tolerate(undefined));
   const view = fieldOf(metrics, "cssVisualViewport");
   const width =
     typeof fieldOf(view, "clientWidth") === "number" ? Number(fieldOf(view, "clientWidth")) : 800;
@@ -405,7 +406,9 @@ export async function findAndAct(
     const expression = findExpression(kind, targetValue, exact);
     let ambiguous = false;
     for (const frame of frames) {
-      const reply = await evaluateInFrame(debuggerApi, frame, expression).catch(() => undefined);
+      const reply = await evaluateInFrame(debuggerApi, frame, expression).catch(
+        tolerate(undefined)
+      );
       const result = fieldOf(reply, "result");
       if (fieldOf(result, "value") === "many") ambiguous = true;
       const objectId = fieldOf(result, "objectId");

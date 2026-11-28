@@ -365,10 +365,9 @@ export const waitForOpened = async (cdp, opened) => {
       }
       const destination = currentDestination()
       if (kind === kinds.automation) {
-        const { AUTOMATION_DESTINATION } = await load("/lib/protocolValues/misc.ts")
         const title = document.getElementById("automation-detail-title")
         return destination.kind === kinds.automation &&
-          destination.target.kind === AUTOMATION_DESTINATION.automation &&
+          destination.target.kind === kinds.automationTarget &&
           destination.target.task_id === id &&
           title instanceof HTMLInputElement && title.value === name && title.checkVisibility()
       }
@@ -380,7 +379,7 @@ export const waitForOpened = async (cdp, opened) => {
       if (messages === 0 && document.querySelector("textarea, [contenteditable]") === null) return false
       return state.queuedMessages.length === 0 || document.querySelector(".board-queue-stack") !== null
     },
-    { ...opened, kinds: { chat: "chat", task: "task", automation: "automation", session: "session" } },
+    { ...opened, kinds: { chat: "chat", task: "task", automation: "automation", automationTarget: "automation", session: "session" } },
     `the ${opened.kind} "${opened.name}" to be open and rendered`,
     30_000
   )

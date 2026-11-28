@@ -121,7 +121,8 @@ function mergeHistoryWindow(
     const local = overlayLocalRows(state.localTranscript, map, order, {
       previousOrder: state.order,
       activeRunId: state.currentRunId,
-      historyComplete: page?.has_more_before === false && page?.has_more_after === false
+      historyComplete:
+        page !== undefined && !sessionView.historyHasMoreBefore && !sessionView.historyHasMoreAfter
     });
     const pendingMessages = pendingSteerMessages(pendingSteers, state.currentSessionId);
     const overlaid = overlayPendingSteers(local.rows, local.order, pendingMessages);

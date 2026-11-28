@@ -1,5 +1,9 @@
 import { useCallback, useMemo, useRef } from "react";
-import { nameText, type ChatSearchByMessage } from "@arden-hq/protocol/sessions";
+import {
+  nameText,
+  type ChatSearchByMessage,
+  type ChatSearchByName
+} from "@arden-hq/protocol/sessions";
 import { chatName as protocolChatName } from "@arden-hq/protocol/views";
 import { navigateToSession } from "@/actions/navigation";
 import { askToRenameSpace, performSpaceAction } from "@/actions/spaces/effects";
@@ -53,6 +57,19 @@ const EMPTY_TEXT: Record<ChatSearchStatus, string> = {
   failed: "Search failed. Try again.",
   done: "Nothing matches."
 };
+
+function titleEntry(chat: ChatSearchByName): CommandEntry {
+  const label = protocolChatName(nameText(chat.session_name));
+  return {
+    id: `session:${chat.session_id}`,
+    section: "session",
+    label,
+    hint: formatRelativePast(chat.last_activity),
+    icon: MessageSquare,
+    run: () => void navigateToSession(chat.session_id),
+    search: label.toLowerCase()
+  };
+}
 
 function hitValue(chat: ChatSearchByMessage): string {
   return `message-hit:${chat.session_id}`;
@@ -210,9 +227,20 @@ export function PaletteBody({
     [rootEntries, crumbs]
   );
   const liveCrumbs = staleCrumbs ? NO_CRUMBS : crumbs;
-  const filtered = useMemo(() => filterEntries(view.entries, query), [view.entries, query]);
-  const grouped = useMemo(() => groupBySection(filtered), [filtered]);
+  const found = useMemo(() => filterEntries(view.entries, query), [view.entries, query]);
   const search = useChatSearch(query, liveCrumbs.length === 0);
+  const filtered = useMemo(
+    () => [
+      ...found,
+      ...search.titles.flatMap((chat) =>
+        view.entries.some((entry) => entry.id === `session:${chat.session_id}`)
+          ? []
+          : [titleEntry(chat)]
+      )
+    ],
+    [found, search.titles, view.entries]
+  );
+  const grouped = useMemo(() => groupBySection(filtered), [filtered]);
   const values = [...filtered.map((entry) => entry.id), ...search.hits.map(hitValue)];
   useFocusWhen(true, () => inputRef.current?.focus());
 

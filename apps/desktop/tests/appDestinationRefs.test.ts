@@ -39,7 +39,7 @@ const { useTaskStore } = await import("@/stores/tasks");
 const { refNeedsLookup, resolveAppDestinationRefIn } = await import(
   "@/actions/appDestinationRef"
 );
-const { spaceOf, taskOf } = await import("@/actions/linkRecords");
+const { loadedTaskOf, spaceOf, taskOf } = await import("@/actions/linkRecords");
 
 test("a ref link reads as a ref", () => {
   expect(parseAppDestinationHref("arden:space/calm-otter~a1b2c3")).toEqual({
@@ -93,9 +93,9 @@ test("a loaded Space resolves by ref without a request", () => {
   fetches.length = 0;
   setState({ spaces: { ...getState().spaces, recordsById: { [space.space_id]: space } } });
   expect(
-    resolveAppDestinationRefIn(getState(), { kind: "space", space_ref: space.space_ref })
+    resolveAppDestinationRefIn(getState(), { kind: "space", space_ref: space.space_ref }, undefined)
   ).toEqual({ kind: "space", space_id: space.space_id });
-  expect(resolveAppDestinationRefIn(getState(), { kind: "space", space_id: space.space_id })).toEqual(
+  expect(resolveAppDestinationRefIn(getState(), { kind: "space", space_id: space.space_id }, undefined)).toEqual(
     { kind: "space", space_id: space.space_id }
   );
   expect(fetches).toEqual([]);
@@ -106,10 +106,10 @@ test("an unloaded Space ref asks the by-ref route and is kept", async () => {
   setState({ spaces: { ...getState().spaces, recordsById: {} } });
   const reference = { kind: "space", space_ref: space.space_ref } as const;
   expect(refNeedsLookup(reference)).toBe(true);
-  expect(resolveAppDestinationRefIn(getState(), reference)).toBeUndefined();
+  expect(resolveAppDestinationRefIn(getState(), reference, loadedTaskOf(reference))).toBeUndefined();
   expect(await spaceOf(reference)).toBe(space);
   expect(fetches).toEqual([`space:${space.space_ref}`]);
-  expect(resolveAppDestinationRefIn(getState(), reference)).toEqual({
+  expect(resolveAppDestinationRefIn(getState(), reference, loadedTaskOf(reference))).toEqual({
     kind: "space",
     space_id: space.space_id
   });
@@ -121,10 +121,10 @@ test("a Task ref resolves from loaded Tasks, else by the by-ref route", async ()
   useTaskStore.setState({ tasks: new Map() });
   const reference = { kind: "task_file", task_ref: task.task_ref, attachment_id: 4 } as const;
   expect(refNeedsLookup(reference)).toBe(true);
-  expect(resolveAppDestinationRefIn(getState(), reference)).toBeUndefined();
+  expect(resolveAppDestinationRefIn(getState(), reference, loadedTaskOf(reference))).toBeUndefined();
   expect(await taskOf(reference)).toBe(task);
   useTaskStore.setState({ tasks: new Map([[task.item_id, task]]) });
-  expect(resolveAppDestinationRefIn(getState(), reference)).toEqual({
+  expect(resolveAppDestinationRefIn(getState(), reference, loadedTaskOf(reference))).toEqual({
     kind: "task",
     item_id: task.item_id,
     file: 4
@@ -136,7 +136,7 @@ test("a Task ref resolves from loaded Tasks, else by the by-ref route", async ()
 test("a legacy Task id needs no lookup", () => {
   const reference = { kind: "task", item_id: TASK_ID } as const;
   expect(refNeedsLookup(reference)).toBe(false);
-  expect(resolveAppDestinationRefIn(getState(), reference)).toEqual({
+  expect(resolveAppDestinationRefIn(getState(), reference, loadedTaskOf(reference))).toEqual({
     kind: "task",
     item_id: TASK_ID
   });
@@ -155,4 +155,27 @@ describe("withRef", () => {
     const destination = { kind: "space", space_id: "uuid" } as const;
     expect(withRef(destination, undefined)).toBe(destination);
   });
+});
+
+test("a Space ref resolves against the state it is given", () => {
+  setState({ spaces: { ...getState().spaces, recordsById: {} } });
+  const held = { ...getState(), spaces: { ...getState().spaces, recordsById: { [space.space_id]: space } } };
+  expect(
+    resolveAppDestinationRefIn(held, { kind: "space", space_ref: space.space_ref }, undefined)
+  ).toEqual({ kind: "space", space_id: space.space_id });
+  expect(
+    resolveAppDestinationRefIn(getState(), { kind: "space", space_ref: space.space_ref }, undefined)
+  ).toBeUndefined();
+});
+
+test("asking for the same Task ref twice reads it once", async () => {
+  fetches.length = 0;
+  useTaskStore.setState({ tasks: new Map() });
+  const { taskItemIdOf } = await import("@/actions/linkRecords");
+  const ref = { task_ref: task.task_ref };
+  const [first, second] = await Promise.all([taskOf(ref), taskOf(ref)]);
+  expect(first).toBe(task);
+  expect(second).toBe(task);
+  expect(await taskItemIdOf(ref)).toBe(task.item_id);
+  expect(fetches).toEqual([`task:${task.task_ref}`]);
 });

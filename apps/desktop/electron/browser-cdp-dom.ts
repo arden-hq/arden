@@ -14,6 +14,17 @@ export interface CdpDebugger {
   off(event: "detach", listener: () => void): void;
 }
 
+export class CdpAbortError extends Error {
+  override readonly name = "CdpAbortError";
+}
+
+export function tolerate<T>(fallback: T): (error: unknown) => T {
+  return (error) => {
+    if (error instanceof CdpAbortError) throw error;
+    return fallback;
+  };
+}
+
 interface FrameOwner {
   readonly sessionId: string | undefined;
   readonly backendNodeId: number;
@@ -32,6 +43,16 @@ export interface RefEntry extends FrameNode {
 }
 
 export type FrameSessions = Map<string, string>;
+
+export function inProcessRefs(refs: ReadonlyMap<string, RefEntry>): Map<string, RefEntry> {
+  return new Map(
+    [...refs].filter(
+      ([, entry]) =>
+        entry.sessionId === undefined &&
+        entry.owners.every((owner) => owner.sessionId === undefined)
+    )
+  );
+}
 
 export interface ElementTarget {
   readonly input: CdpDebugger;
@@ -140,7 +161,7 @@ export function elementTarget(root: CdpDebugger, node: FrameNode): ElementTarget
 }
 
 async function outOfProcessFrames(root: CdpDebugger): Promise<ReadonlySet<string>> {
-  const reply = await root.sendCommand(EXTRA_CDP.getTargets).catch(() => undefined);
+  const reply = await root.sendCommand(EXTRA_CDP.getTargets).catch(tolerate(undefined));
   const infos = fieldOf(reply, "targetInfos");
   if (!Array.isArray(infos)) return new Set();
   const ids = new Set<string>();
@@ -161,10 +182,7 @@ async function frameSession(
   if (known !== undefined) {
     const alive = await root
       .sendCommand("Runtime.evaluate", { expression: "1", returnByValue: true }, known)
-      .then(
-        () => true,
-        () => false
-      );
+      .then(() => true, tolerate(false));
     if (alive) return known;
     sessions.delete(frameId);
   }
@@ -250,7 +268,8 @@ async function loadFrameDocument(
             coverage
           );
       children.set(node.nodeId, child);
-    } catch {
+    } catch (error) {
+      if (error instanceof CdpAbortError) throw error;
       coverage.inaccessible += 1;
     }
   }
@@ -575,7 +594,8 @@ export async function resolveElementBox(
 export async function captureScreenshotToFile(
   debuggerApi: CdpDebugger,
   args: readonly string[],
-  refEntries: ReadonlyMap<string, RefEntry>
+  refEntries: ReadonlyMap<string, RefEntry>,
+  cleanup: CdpDebugger
 ): Promise<Record<string, unknown>> {
   const filePath = args[0];
   if (!filePath) throw new Error("Screenshot path is required");
@@ -585,7 +605,7 @@ export async function captureScreenshotToFile(
     const badges: Array<{ label: string; box: ElementBox }> = [];
     for (const [ref, entry] of refEntries) {
       if (badges.length >= 120) break;
-      const box = await resolveElementBox(elementTarget(debuggerApi, entry)).catch(() => null);
+      const box = await resolveElementBox(elementTarget(debuggerApi, entry)).catch(tolerate(null));
       if (box) badges.push({ label: ref, box });
     }
     if (badges.length > 0) {
@@ -607,7 +627,7 @@ export async function captureScreenshotToFile(
           })()`,
           returnByValue: true
         })
-        .catch(() => undefined);
+        .catch(tolerate(undefined));
       overlayAdded = true;
     }
   }
@@ -621,7 +641,7 @@ export async function captureScreenshotToFile(
     return { path: filePath };
   } finally {
     if (overlayAdded) {
-      await debuggerApi
+      await cleanup
         .sendCommand("Runtime.evaluate", {
           expression: 'document.getElementById("__arden-annotate-overlay")?.remove()',
           returnByValue: true

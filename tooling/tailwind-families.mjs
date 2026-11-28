@@ -60,6 +60,7 @@ const TAILWIND_HEAD = Object.freeze({
   order: "order",
   aspect: "aspect",
   font: "font",
+  type: "type",
   text: "text"
 })
 
@@ -161,6 +162,7 @@ export function utilityFamilies(raw) {
     case TAILWIND_HEAD.order: return ["order"];
     case TAILWIND_HEAD.aspect: return ["aspect-ratio"];
     case TAILWIND_HEAD.font: return /^(?:sans|serif|mono)$/.test(rest) ? ["font-family"] : ["font-weight"];
+    case TAILWIND_HEAD.type: return familyOfProperty("font");
     case TAILWIND_HEAD.text:
       if (/^(?:left|center|right|justify|start|end)$/.test(rest)) return ["text-align"];
       if (/^(?:ellipsis|clip)$/.test(rest)) return ["text-overflow"];

@@ -45,34 +45,46 @@ export async function readWhenServiceReady<T>(
 
 export interface LatestQueryOptions<T> {
   readonly invalidate?: boolean;
-  readonly land?: (data: T) => void;
+  readonly land?: (data: T) => void | Promise<void>;
+}
+
+interface LatestLoad {
+  readonly turn: number;
+  readonly settled: Promise<unknown>;
 }
 
 let loadTurn = 0;
-const newestLoad = moduleState(() => new Map<string, number>());
+const newestLoad = moduleState(() => new Map<string, LatestLoad>());
 
-export async function fetchLatestQuery<T>(
+export function fetchLatestQuery<T>(
   queryKey: QueryKey,
   queryFn: (context: { readonly signal: AbortSignal }) => Promise<T>,
   { invalidate = true, land }: LatestQueryOptions<T> = {}
 ): Promise<T> {
   const hash = hashKey(queryKey);
+  const joined = newestLoad().get(hash);
+  if (joined && !invalidate) return joined.settled as Promise<T>;
   const turn = ++loadTurn;
-  newestLoad().set(hash, turn);
   if (invalidate) void queryClient.cancelQueries({ queryKey, exact: true }, { silent: true });
-  try {
-    for (;;) {
-      try {
-        const data = await queryClient.fetchQuery({ queryKey, queryFn, staleTime: 0 });
-        if (newestLoad().get(hash) === turn) land?.(data);
-        return data;
-      } catch (cause) {
-        if (!isCancelledError(cause)) throw cause;
+  const settled = (async (): Promise<T> => {
+    try {
+      for (;;) {
+        try {
+          const data = await queryClient.fetchQuery({ queryKey, queryFn, staleTime: 0 });
+          if (newestLoad().get(hash)?.turn === turn) await land?.(data);
+          return data;
+        } catch (cause) {
+          if (!isCancelledError(cause)) throw cause;
+          const newer = newestLoad().get(hash);
+          if (newer && newer.turn !== turn) return (await newer.settled) as T;
+        }
       }
+    } finally {
+      if (newestLoad().get(hash)?.turn === turn) newestLoad().delete(hash);
     }
-  } finally {
-    if (newestLoad().get(hash) === turn) newestLoad().delete(hash);
-  }
+  })();
+  newestLoad().set(hash, { turn, settled });
+  return settled;
 }
 
 export function remoteEntryOf<V>(

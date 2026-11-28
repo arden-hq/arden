@@ -4,6 +4,8 @@ import { cutText } from "./vendor/std.cjs";
 import {
   buildSnapshot,
   captureScreenshotToFile,
+  CdpAbortError,
+  inProcessRefs,
   elementTarget,
   resolveElementBox,
   type CdpDebugger,
@@ -50,6 +52,10 @@ interface DirectCdpSession {
   readonly debuggerApi: CdpDebugger;
   readonly frameSessions: FrameSessions;
   readonly close: () => void;
+}
+
+interface StoppableCdpSession extends DirectCdpSession {
+  readonly unstoppable: CdpDebugger;
 }
 
 const COMMAND = {
@@ -152,7 +158,11 @@ function stoppableDebugger(debuggerApi: CdpDebugger, signal: AbortSignal): CdpDe
     on: (event, listener) => debuggerApi.on(event, listener),
     off: (event, listener) => debuggerApi.off(event, listener),
     sendCommand: async (method, params, sessionId) => {
-      signal.throwIfAborted();
+      if (signal.aborted) {
+        throw new CdpAbortError(errorText(signal.reason, "This operation was aborted"), {
+          cause: signal.reason
+        });
+      }
       return debuggerApi.sendCommand(method, params, sessionId);
     }
   };
@@ -263,7 +273,10 @@ export class DirectCdpAdapter {
     tab: AdapterTab,
     signal: AbortSignal | undefined,
     timeoutMs: number,
-    run: (session: DirectCdpSession, activeSignal: AbortSignal) => Promise<Record<string, unknown>>
+    run: (
+      session: StoppableCdpSession,
+      activeSignal: AbortSignal
+    ) => Promise<Record<string, unknown>>
   ): Promise<Record<string, unknown>> {
     const controller = new AbortController();
     const abort = (): void => controller.abort(signal?.reason);
@@ -277,12 +290,17 @@ export class DirectCdpAdapter {
       const session = await this.#sessionFor(tabRef, tab);
       controller.signal.throwIfAborted();
       return await run(
-        { ...session, debuggerApi: stoppableDebugger(session.debuggerApi, controller.signal) },
+        {
+          ...session,
+          debuggerApi: stoppableDebugger(session.debuggerApi, controller.signal),
+          unstoppable: session.debuggerApi
+        },
         controller.signal
       );
     } catch (error) {
       this.#sessions.get(tabRef)?.close();
       this.#sessions.delete(tabRef);
+      this.#forgetOutOfProcessRefs(tabRef);
       throw new Error(cutText(errorText(error, "Browser CDP command failed"), 2_000));
     } finally {
       clearTimeout(timeout);
@@ -294,7 +312,7 @@ export class DirectCdpAdapter {
   async #dispatch(
     tabRef: string,
     tab: AdapterTab,
-    session: DirectCdpSession,
+    session: StoppableCdpSession,
     command: BrowserCommand,
     args: readonly string[],
     signal: AbortSignal
@@ -303,7 +321,7 @@ export class DirectCdpAdapter {
       this.#browserManager.reportAgentPointer?.(tabRef, event);
     if (command === COMMAND.snapshot || command === COMMAND.read) {
       const result = await buildSnapshot(session.debuggerApi, session.frameSessions, args);
-      if (result.refEntries.size > 0) this.#refs.set(tabRef, result.refEntries);
+      this.#refs.set(tabRef, result.refEntries);
       return {
         success: true,
         _boundary: {
@@ -317,7 +335,8 @@ export class DirectCdpAdapter {
       const data = await captureScreenshotToFile(
         session.debuggerApi,
         args,
-        this.#refs.get(tabRef) ?? new Map()
+        this.#refs.get(tabRef) ?? new Map(),
+        session.unstoppable
       );
       return { success: true, data };
     }
@@ -373,10 +392,17 @@ export class DirectCdpAdapter {
     const session = await openDirectCdpSession(tab.guest, {
       onClose: () => {
         if (this.#sessions.get(tabRef) === session) this.#sessions.delete(tabRef);
+        this.#forgetOutOfProcessRefs(tabRef);
       }
     });
     this.#sessions.set(tabRef, session);
     return session;
+  }
+
+  #forgetOutOfProcessRefs(tabRef: string): void {
+    const refs = this.#refs.get(tabRef);
+    if (refs === undefined) return;
+    this.#refs.set(tabRef, inProcessRefs(refs));
   }
 
   cancel(tabRef: string): void {

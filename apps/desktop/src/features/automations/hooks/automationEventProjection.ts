@@ -141,7 +141,9 @@ async function reconcileStreamReset(): Promise<void> {
       async ([proposals]) => proposals && (await resyncFocusChoices())
     ),
     loadMcpServers()
-  ]);
+  ]).catch((cause: unknown) => {
+    throw new StreamResyncError("a refresh failed after stream reset", { cause });
+  });
   if (activeRuns !== null) syncActiveRunsSnapshot(activeRuns);
   if (!overviewOk) throw new StreamResyncError("spaces overview refresh failed after stream reset");
   if (!detailOk) throw new StreamResyncError("open space refresh failed after stream reset");

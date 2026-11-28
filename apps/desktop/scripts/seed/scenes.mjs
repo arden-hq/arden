@@ -12,4 +12,5 @@ export const SCENES = {
 
 export const SCENE_MODEL = "local-chat";
 export const CURSOR_SCENE = "cursor";
+export const TERMINAL_SCENE = "terminal";
 export const CURSOR_PANE_READY_PATH = "/drive/cursor-pane-ready";

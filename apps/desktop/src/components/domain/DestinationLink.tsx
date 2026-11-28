@@ -1,7 +1,7 @@
 import { use, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { appDestinationRefResolvesIn, refNeedsLookup } from "@/actions/appDestinationRef";
-import { loadedRefOf, spaceRecordIn, withRef } from "@/actions/linkRecords";
+import { loadedRefOf, loadedTaskIn, spaceRecordIn, withRef } from "@/actions/linkRecords";
 import { navigateToAppDestinationRef } from "@/actions/navigation";
 import {
   BookOpen01,
@@ -23,6 +23,7 @@ import {
   APP_DESTINATION_REF_KIND
 } from "@/lib/navigation/appDestination";
 import { useStore } from "@/stores";
+import { useTaskStore } from "@/stores/tasks";
 import { previewTargetOf } from "./preview/previewTarget";
 import { usePreview } from "./preview/usePreview";
 import { LinkGlyphContext } from "@/lib/markdown/proseLinkContext";
@@ -49,7 +50,13 @@ export function DestinationLink({
   className?: string | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const loadedRef = useStore((state) => loadedRefOf(state, destinationRef));
+  const loadedTask = useTaskStore((state) =>
+    destinationRef.kind === APP_DESTINATION_REF_KIND.task ||
+    destinationRef.kind === APP_DESTINATION_REF_KIND.taskFile
+      ? loadedTaskIn(state, destinationRef)
+      : undefined
+  );
+  const loadedRef = useStore((state) => loadedRefOf(state, loadedTask, destinationRef));
   const href = writtenHref ?? appDestinationHref(withRef(destinationRef, loadedRef));
   const [unavailableHref, setUnavailableHref] = useState<string | null>(null);
   const sessionRef =
@@ -59,7 +66,7 @@ export function DestinationLink({
     revealTruncatedLabel: true
   });
   const resolvesFromProjection = useStore((state) =>
-    appDestinationRefResolvesIn(state, destinationRef)
+    appDestinationRefResolvesIn(state, destinationRef, loadedTask)
   );
   const canResolveRemotely =
     (destinationRef.kind === APP_DESTINATION_REF_KIND.session || refNeedsLookup(destinationRef)) &&

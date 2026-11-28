@@ -32,3 +32,18 @@ test("a fresh head window keeps the older pages the person loaded in this visit"
     setState(saved, true);
   }
 });
+
+test("a refresh over fully loaded older pages counts the history as complete", () => {
+  const saved = getState();
+  try {
+    getState().setCurrentSession("chat-c");
+    getState().setHistory(rows("m3", "m4"), page("c-m3", true));
+    getState().prependHistory(rows("m1", "m2"), page("c-m1", false));
+    setState({ localTranscript: { ...getState().localTranscript, hiddenAfter: "gone" } });
+    getState().setHistory(rows("m3", "m4", "m5"), page("c-m3", true));
+    expect(getState().sessionView.historyHasMoreBefore).toBe(false);
+    expect(getState().localTranscript.hiddenAfter).toBeNull();
+  } finally {
+    setState(saved, true);
+  }
+});

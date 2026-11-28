@@ -37,9 +37,11 @@ function createChatRowHeights({ limit }: { readonly limit: number }): ChatRowHei
     },
     keep: (sessionId, { geometry, heights, liveKeys }) => {
       if (liveKeys.length === 0) return;
+      const prior = chats.get(sessionId);
+      const earlier = prior?.geometry === geometry ? prior.heights : undefined;
       const live = new Map<string, number>();
       for (const key of liveKeys) {
-        const height = heights.get(key);
+        const height = heights.get(key) ?? earlier?.get(key);
         if (height !== undefined) live.set(key, height);
       }
       touch(sessionId, { geometry, heights: live });

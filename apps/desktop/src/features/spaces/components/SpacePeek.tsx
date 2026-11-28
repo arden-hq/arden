@@ -68,6 +68,7 @@ import { selectSpaceKind, selectSpaceWritable } from "@/stores/session-space";
 import { closeSpacePanel, useSpacePanelStore } from "@/stores/space-panel";
 import { openTaskPeek, useTaskStore } from "@/stores/tasks";
 import { SpaceLoadState } from "./SpaceRoom";
+import { useSpacePanelPlaceMoved } from "@/features/spaces/hooks/useSpacePanelPlaceMoved";
 
 type SpaceTab = "general" | "chats" | "tasks" | "automations";
 const SPACE_TABS: readonly SpaceTab[] = ["general", "chats", "tasks", "automations"];
@@ -83,14 +84,10 @@ const useSpaceRules = (spaceKey: string) =>
 
 export function SpacePanelHost(): React.JSX.Element | null {
   const spaceKey = useSpacePanelStore((state) => state.spaceKey);
-  const sessionId = useStore((s) => s.currentSessionId);
-  const workspace = useStore((s) => s.workspace);
-  const [openedOver, setOpenedOver] = useState({ sessionId, workspace });
+  const placeMoved = useSpacePanelPlaceMoved(spaceKey !== null);
   const [shownKey, setShownKey] = useState(spaceKey);
   if (spaceKey !== null && spaceKey !== shownKey) setShownKey(spaceKey);
-  const placeMoved = openedOver.sessionId !== sessionId || openedOver.workspace !== workspace;
-  if (spaceKey === null && placeMoved) setOpenedOver({ sessionId, workspace });
-  useMirror(spaceKey !== null && placeMoved, (stale) => {
+  useMirror(placeMoved, (stale) => {
     if (stale) closeSpacePanel();
   });
   useAsyncWork(() => (spaceKey === null ? undefined : fetchSpaceDetail(spaceKey)), [spaceKey]);

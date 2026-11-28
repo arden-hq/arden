@@ -4,7 +4,7 @@ import {
   spaceDestinationOf,
   taskDestinationOf
 } from "@/actions/appDestinationRef";
-import { spaceOf, taskOf } from "@/actions/linkRecords";
+import { loadedTaskOf, spaceOf, taskItemIdOf } from "@/actions/linkRecords";
 import { sessionById } from "@/stores/session-sets";
 import { focusMessageInChat, jumpToLatest } from "@/actions/messageJump";
 import { askArdenPrompt, askArdenTitle, type AskArdenContext } from "@/domain/work/askArden";
@@ -82,20 +82,27 @@ export function currentDestination(): AppDestination {
 export const openAutomationTarget = (taskId: string, options?: { run: "latest" }): Promise<void> =>
   enterPanel(automationsOpen(taskId, options));
 
+function taskLoadedFor(reference: AppDestinationRef): SpaceTask | undefined {
+  return reference.kind === APP_DESTINATION_REF_KIND.task ||
+    reference.kind === APP_DESTINATION_REF_KIND.taskFile
+    ? loadedTaskOf(reference)
+    : undefined;
+}
+
 async function resolveAppDestinationRef(
   reference: AppDestinationRef
 ): Promise<AppDestination | undefined> {
-  const projected = resolveAppDestinationRefIn(getState(), reference);
+  const projected = resolveAppDestinationRefIn(getState(), reference, taskLoadedFor(reference));
   if (projected !== undefined) return projected;
   if (reference.kind === APP_DESTINATION_REF_KIND.space && "space_ref" in reference)
     return spaceDestinationOf(await spaceOf(reference));
   if (reference.kind === APP_DESTINATION_REF_KIND.task && "task_ref" in reference)
-    return taskDestinationOf(reference, await taskOf(reference));
+    return taskDestinationOf(reference, await taskItemIdOf(reference));
   if (reference.kind === APP_DESTINATION_REF_KIND.taskFile && "task_ref" in reference)
-    return taskDestinationOf(reference, await taskOf(reference), reference.attachment_id);
+    return taskDestinationOf(reference, await taskItemIdOf(reference), reference.attachment_id);
   if (reference.kind === APP_DESTINATION_REF_KIND.automation && reference.automation_ref != null) {
     await automationsRemote.read();
-    return resolveAppDestinationRefIn(getState(), reference);
+    return resolveAppDestinationRefIn(getState(), reference, undefined);
   }
   if (reference.kind === APP_DESTINATION_REF_KIND.session) {
     const session = await resolveSessionRef(reference.session_ref);
