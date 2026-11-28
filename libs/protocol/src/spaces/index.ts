@@ -36,6 +36,11 @@ export const spaceRoutes = {
   pinned: "/spaces/pinned",
   archived: "/spaces/archived",
   item: itemRoute,
+  byRef: routeFor(
+    routeSegment(),
+    (spaceRef) => `/spaces/by-ref/${encodeSegment(spaceRef)}`,
+    "Invalid Space ref route"
+  ),
   conversation: spacePath("/conversation", "Invalid Space-conversation route"),
   page: spacePath("/page", "Invalid Space-page route"),
   archive: (spaceId: string, { stop }: { readonly stop: boolean }): string =>
