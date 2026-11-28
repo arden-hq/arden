@@ -39,7 +39,9 @@ export function MarkdownViewer(): React.JSX.Element {
           <article className="mx-auto max-w-[var(--measure-document)]">
             <Stack gap="lg">
               {view.kind === "skill" && view.subtitle && (
-                <p className="text-xs font-mono text-muted">{view.subtitle}</p>
+                <p className="text-fixed-metadata leading-[calc(1/0.75)] font-mono text-muted">
+                  {view.subtitle}
+                </p>
               )}
               {view.kind === "file" && <FileWhere path={view.path} />}
               <MarkdownDocument content={view.content} />
@@ -54,7 +56,11 @@ export function MarkdownViewer(): React.JSX.Element {
 function FileWhere({ path }: { path: string }) {
   const where = `in ${filePlace(path).where}`;
   return (
-    <p data-file-where className="min-w-0 truncate text-xs text-muted" title={where}>
+    <p
+      data-file-where
+      className="min-w-0 truncate text-fixed-metadata leading-[calc(1/0.75)] text-muted"
+      title={where}
+    >
       {where}
     </p>
   );

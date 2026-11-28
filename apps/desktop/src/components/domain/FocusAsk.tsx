@@ -96,7 +96,7 @@ export function FocusAsk({
             >
               <button
                 type="button"
-                className="text-ink-soft [font:inherit] font-medium cursor-default hover:text-ink hover:underline hover:decoration-line-strong hover:underline-offset-[3px] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] focus-visible:rounded-hair"
+                className="text-ink-soft type-[inherit] font-medium cursor-default hover:text-ink hover:underline hover:decoration-line-strong hover:underline-offset-[3px] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] focus-visible:rounded-hair"
                 onClick={() =>
                   void navigateToAppDestinationRef({ kind: "session", session_ref: openedRef })
                 }
@@ -110,7 +110,7 @@ export function FocusAsk({
         record={record}
       >
         <AskPart kind="answer">
-          <p className="ask-block__answer grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-1.5 my-0 [font:var(--type-chat-detail)]">
+          <p className="ask-block__answer grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-1.5 my-0 type-chat-detail">
             <span className="ask-block__answer-label text-muted">Your answer:</span>
             <span className="ask-block__answer-text text-ink-soft [overflow-wrap:anywhere]">
               {settledAnswer(settledChoice)}

@@ -56,7 +56,7 @@ export function LinePlot({
           />
           <ChartLayout part="plot-body">
             <div
-              className="self-start flex flex-col justify-between min-w-[6ch] [translate:0_-0.5lh] text-right [font:var(--type-meta-strong)] tabular-nums text-muted"
+              className="self-start flex flex-col justify-between min-w-[6ch] [translate:0_-0.5lh] text-right type-meta-strong tabular-nums text-muted"
               style={{ blockSize: ticksHeight }}
             >
               {yLabels.map((text, index) => (
@@ -74,7 +74,7 @@ export function LinePlot({
                 {gridY.map((y, index) => (
                   <line
                     key={index}
-                    className="stroke-[var(--chart-grid)] stroke-1 [vector-effect:non-scaling-stroke]"
+                    className="stroke-[color:var(--chart-grid)] stroke-1 [vector-effect:non-scaling-stroke]"
                     x1="0"
                     x2={width}
                     y1={y}
@@ -85,7 +85,7 @@ export function LinePlot({
                   <path
                     key={index}
                     className={clsx(
-                      "fill-none stroke-[var(--chart-c)] stroke-2 [vector-effect:non-scaling-stroke] [stroke-linejoin:round] [stroke-linecap:round]",
+                      "fill-none stroke-[color:var(--chart-c)] stroke-2 [vector-effect:non-scaling-stroke] [stroke-linejoin:round] [stroke-linecap:round]",
                       snap
                         ? "transition-none"
                         : "transition-[d] duration-fast ease-out [[data-reduce-motion=true]_&]:transition-none"
@@ -94,7 +94,7 @@ export function LinePlot({
                   />
                 ))}
               </svg>
-              <div className="relative h-[1lh] [font:var(--type-meta-strong)] tabular-nums text-muted">
+              <div className="relative h-[1lh] type-meta-strong tabular-nums text-muted">
                 {xTicks.map((tick, index) => (
                   <span
                     key={index}
@@ -107,9 +107,7 @@ export function LinePlot({
                   </span>
                 ))}
               </div>
-              {title ? (
-                <div className="text-center [font:var(--type-meta)] text-muted">{title}</div>
-              ) : null}
+              {title ? <div className="text-center type-meta text-muted">{title}</div> : null}
             </ChartLayout>
           </ChartLayout>
           {children}

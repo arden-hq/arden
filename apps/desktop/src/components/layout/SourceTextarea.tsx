@@ -26,8 +26,8 @@ export function SourceTextarea({
       className={clsx(
         "w-full p-0 border-0 outline-none resize-none bg-transparent",
         place === "overlay"
-          ? "absolute inset-0 h-full pt-4 px-5 pb-8 text-ink [font:var(--type-code)] [tab-size:2] focus-visible:outline-none focus-visible:shadow-none selection:bg-[color-mix(in_oklab,var(--accent)_22%,transparent)]"
-          : "min-h-88 mt-5 text-ink-soft [font:var(--weight-heading)_var(--text-label)/1.75_var(--mono)]"
+          ? "absolute inset-0 h-full pt-4 px-5 pb-8 text-ink type-code [tab-size:2] focus-visible:outline-none focus-visible:shadow-none selection:bg-[color-mix(in_oklab,var(--accent)_22%,transparent)]"
+          : "min-h-88 mt-5 text-ink-soft type-[var(--weight-heading)_var(--text-label)/1.75_var(--mono)]"
       )}
       data-place={place}
       value={value}

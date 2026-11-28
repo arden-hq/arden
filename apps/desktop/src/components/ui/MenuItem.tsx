@@ -19,7 +19,7 @@ const MenuAppearanceContext = createContext<"rail" | undefined>(undefined);
 
 export function MenuHeading({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <div className="py-1 px-[var(--menu-row-inset)] overflow-hidden text-muted text-xs text-ellipsis whitespace-nowrap">
+    <div className="py-1 px-[var(--menu-row-inset)] overflow-hidden text-muted text-metadata text-ellipsis whitespace-nowrap">
       {children}
     </div>
   );
@@ -60,7 +60,7 @@ function rowDensity(dense: boolean | undefined, tall: boolean | undefined) {
 }
 
 function Gutter({ children }: { children: ReactNode }) {
-  return <span className="grid shrink-0 place-items-center size-3.5">{children}</span>;
+  return <span className="arden-context-menu__lead">{children}</span>;
 }
 
 export function MenuItem({
@@ -141,7 +141,7 @@ export function MenuItemTitle({ children }: { children: ReactNode }): JSX.Elemen
 }
 
 export function MenuItemDetail({ children }: { children: ReactNode }): JSX.Element {
-  return <span className="flex-none text-muted text-xs">{children}</span>;
+  return <span className="flex-none text-muted text-metadata">{children}</span>;
 }
 
 export function MenuRowWithClose({

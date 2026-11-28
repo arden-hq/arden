@@ -134,7 +134,7 @@ function DecisionRow({
         {(context || noteText) && (
           <>
             {context}
-            {noteText && <p className="my-0 text-ink-soft [font:var(--type-meta)]">{noteText}</p>}
+            {noteText && <p className="my-0 text-ink-soft type-meta">{noteText}</p>}
           </>
         )}
       </CardContent>

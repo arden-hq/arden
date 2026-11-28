@@ -215,7 +215,7 @@ function RunCopyBar({ sessionId }: { sessionId: string }) {
   };
   return (
     <div className="reading-column pb-4">
-      <div className="flex items-center justify-between gap-3 rounded-card bg-surface-soft py-2 pr-2 pl-4 text-sm text-ink-soft">
+      <div className="flex items-center justify-between gap-3 rounded-card bg-surface-soft py-2 pr-2 pl-4 text-fixed-label leading-[calc(1.25/0.875)] text-ink-soft">
         {state === "failed" ? (
           <InlineError className="min-w-0 truncate">
             Couldn’t continue it in a chat. The run may still be working.

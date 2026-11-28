@@ -145,7 +145,7 @@ export function LiveTraceRowView({
         aria-live="polite"
         aria-atomic="true"
         className={clsx(
-          "board-live-row__label flex-initial min-w-0 truncate [font:var(--type-trail-active)] has-[[data-leaving]]:overflow-visible has-[[data-leaving]]:[text-overflow:clip]",
+          "board-live-row__label flex-initial min-w-0 truncate type-trail-active has-[[data-leaving]]:overflow-visible has-[[data-leaving]]:[text-overflow:clip]",
           shown.waiting ? "text-warning" : "text-ink"
         )}
       >

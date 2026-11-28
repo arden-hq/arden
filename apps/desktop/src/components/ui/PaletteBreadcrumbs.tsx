@@ -35,7 +35,7 @@ export function PaletteBreadcrumbs({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onJump(i)}
               {...CORNER.row}
-              className="h-[var(--picker-row-size)] px-[var(--picker-row-inset)] whitespace-nowrap [font:var(--type-meta)] text-ink-soft bg-panel-soft transition-colors duration-[var(--motion-snap)] hover:text-ink hover:bg-sunken"
+              className="h-[var(--picker-row-size)] px-[var(--picker-row-inset)] whitespace-nowrap type-meta text-ink-soft bg-panel-soft transition-colors duration-[var(--motion-snap)] hover:text-ink hover:bg-sunken"
             >
               {crumb.label}
             </button>

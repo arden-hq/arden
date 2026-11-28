@@ -197,7 +197,9 @@ function ProcedureDetail({ procedure }: { procedure: BrowserProcedureSummary }):
     <Section label={detail.name} meta={`Revision ${detail.revision}`} fold>
       <Card>
         <Stack gap="md">
-          <p className="text-sm text-muted">{detail.description}</p>
+          <p className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">
+            {detail.description}
+          </p>
           <FactList>
             <Fact label="Site">{detail.origin}</Fact>
             <Fact label="Browser profile">{detail.profile_ref}</Fact>

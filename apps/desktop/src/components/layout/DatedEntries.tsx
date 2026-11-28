@@ -17,7 +17,7 @@ export function DatedEntries({
       {entries.map((entry) => (
         <li
           key={entry.id}
-          className="grid grid-cols-[48px_minmax(0,1fr)] gap-x-2 text-sm leading-[var(--leading-reading)] text-ink-soft"
+          className="grid grid-cols-[48px_minmax(0,1fr)] gap-x-2 text-label leading-[var(--leading-reading)] text-ink-soft"
         >
           <time
             dateTime={entry.at}

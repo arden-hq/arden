@@ -49,7 +49,7 @@ export function HoverActions({
         "absolute z-10 arden-icon-row rounded-control bg-[var(--card)] p-0.5 shadow-[var(--control-shadow)] empty:p-0 empty:shadow-none",
         placement === "inset"
           ? "top-1.5"
-          : "-top-3.5 min-h-[calc(var(--space-6)+var(--space-1))] whitespace-nowrap [--control-size-sm:var(--space-6)] [--icon-size:var(--trail-glyph)] [font:var(--type-trail)]",
+          : "-top-3.5 min-h-[calc(var(--space-6)+var(--space-1))] whitespace-nowrap [--control-size-sm:var(--space-6)] [--icon-size:var(--trail-glyph)] type-trail",
         side === "end" ? "end-2" : "start-2",
         placement === "edge" &&
           (side === "end"

@@ -11,8 +11,8 @@ export function EditableTitle({
       className={clsx(
         "editable-title inline-edit-host [--inline-edit-start:var(--inline-edit-title-inset)] [--inline-edit-end:var(--inline-edit-title-inset)]",
         kind === "card"
-          ? "flex-1 min-w-0 h-[calc(1lh+2px)] rounded-row [font:var(--type-chat-title)]"
-          : "w-full h-[calc(var(--text-display-title)*var(--leading-display-title))] rounded-house [font:var(--type-display-title)] tracking-[var(--tracking-title)] max-[31rem]:text-[var(--text-section)]"
+          ? "flex-1 min-w-0 h-[calc(1lh+2px)] rounded-row type-chat-title"
+          : "w-full h-[calc(var(--text-display-title)*var(--leading-display-title))] rounded-house type-display-title tracking-[var(--tracking-title)] max-[31rem]:text-[length:var(--text-section)]"
       )}
       data-kind={kind}
     >

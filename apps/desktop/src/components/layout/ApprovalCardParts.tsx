@@ -50,7 +50,7 @@ export function ApprovalSections({
 
 export function ApprovalFacts({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <div className="layout-approval-facts [font:var(--type-chat-detail)] [&>.fact-list]:[font:inherit]">
+    <div className="layout-approval-facts type-chat-detail [&>.fact-list]:type-[inherit]">
       {children}
     </div>
   );

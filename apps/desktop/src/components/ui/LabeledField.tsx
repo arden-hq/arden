@@ -9,7 +9,7 @@ export function LabeledField({
 }): React.JSX.Element {
   return (
     <div role="group" aria-label={label} className="grid gap-1.5">
-      <span className="text-sm font-medium tracking-[var(--tracking-title)] text-ink-soft">
+      <span className="text-fixed-label leading-[calc(1.25/0.875)] font-medium tracking-[var(--tracking-title)] text-ink-soft">
         {label}
       </span>
       {children}

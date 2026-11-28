@@ -131,7 +131,10 @@ const ROW_STYLE: Record<DiffKind, [string, string]> = {
   ctx: ["text-muted", ""],
   add: ["bg-[var(--success-bg)]", "bg-[var(--success-line)]"],
   del: ["bg-[var(--danger-bg)]", "bg-[var(--danger-line)]"],
-  hunk: ["text-[var(--accent-ink)] bg-[color-mix(in_oklab,var(--accent)_8%,var(--paper))]", ""]
+  hunk: [
+    "text-[color:var(--accent-ink)] bg-[color-mix(in_oklab,var(--accent)_8%,var(--paper))]",
+    ""
+  ]
 };
 
 export function MemoryDiffOverlay({
@@ -240,7 +243,7 @@ export function MemoryDiffOverlay({
           return (
             <div
               key={index}
-              className={`w-max min-w-full grid grid-cols-[3rem_3rem_1.5rem_max-content] [font:var(--text-label)/1.55_var(--mono)] ${rowClass}`}
+              className={`w-max min-w-full grid grid-cols-[3rem_3rem_1.5rem_max-content] type-[var(--text-label)/1.55_var(--mono)] ${rowClass}`}
             >
               <span className={numCell} aria-hidden>
                 {line.oldLine ?? ""}
@@ -251,7 +254,7 @@ export function MemoryDiffOverlay({
               <span className="py-1 px-0 text-muted text-center select-none" aria-hidden>
                 {line.marker}
               </span>
-              <code className="min-w-0 py-1 pr-3 pl-1 text-inherit [font:inherit] whitespace-pre">
+              <code className="min-w-0 py-1 pr-3 pl-1 text-inherit type-[inherit] whitespace-pre">
                 {line.segments?.map((seg, i) => (
                   <span key={i} className={seg.changed ? wordClass : undefined}>
                     {seg.text}

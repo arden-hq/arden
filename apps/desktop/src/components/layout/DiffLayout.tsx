@@ -104,7 +104,7 @@ export function DiffPane({
       className="flex flex-col min-w-0 p-4 [&>*+*]:mt-3 [&>.diff-layout\_\_summary]:grid [&>.diff-layout\_\_summary]:gap-1.5 [&>.diff-layout\_\_summary]:ps-3 [&>.diff-layout\_\_summary+.diff-layout\_\_document]:mt-4"
       aria-label={label}
     >
-      <h2 className="my-0 text-muted text-xs font-semibold">{heading}</h2>
+      <h2 className="my-0 text-muted text-metadata font-semibold">{heading}</h2>
       {summary}
       <div className="diff-layout__document min-w-0">{children}</div>
     </section>

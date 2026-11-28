@@ -136,7 +136,7 @@ function ExternalLinkIcon({ domain }: { domain: string }) {
   useMirror(domain, requestFavicon);
   return (
     <span
-      className="group/fav relative size-[1em] me-[0.3em] inline-flex items-center justify-center text-[var(--typeset-muted)] align-[-0.14em]"
+      className="group/fav relative size-[1em] me-[0.3em] inline-flex items-center justify-center text-[color:var(--typeset-muted)] align-[-0.14em]"
       aria-hidden="true"
       data-favicon={icon ? "loaded" : undefined}
     >

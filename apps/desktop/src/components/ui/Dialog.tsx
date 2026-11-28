@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { motion, useReducedMotionConfig } from "motion/react";
 import { SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
@@ -114,13 +114,18 @@ export function Dialog({
   onExited
 }: DialogProps): React.JSX.Element | null {
   const layerRef = useRef<HTMLDivElement>(null);
+  const [layerMounted, setLayerMounted] = useState(false);
+  const attachLayer = useCallback((node: HTMLDivElement | null) => {
+    layerRef.current = node;
+    setLayerMounted(node !== null);
+  }, []);
   const reducedMotion = useReducedMotionConfig() ?? false;
   const present = useRetainedPresence(
     open,
     (reducedMotion ? MOTION.reduced : MOTION.base) * 1_000,
     onExited
   );
-  const overlayLayer = useOverlayLayer(layerRef, present, onClose, {
+  const overlayLayer = useOverlayLayer(layerRef, present && layerMounted, onClose, {
     dismissTransientsOnOpen,
     dismissDisabled: disableEscape,
     sharedScrim: true,
@@ -190,7 +195,7 @@ export function Dialog({
         <OverlayLayerScope layer={overlayLayer}>
           <SurfaceKindScope kind="dialog">
             <div
-              ref={layerRef}
+              ref={attachLayer}
               data-overlay-layer="modal"
               data-overlay-state={open ? "open" : "closing"}
               aria-hidden={open ? undefined : "true"}

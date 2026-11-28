@@ -35,16 +35,16 @@ export function MetricTile({
   valueTitle?: string | undefined;
 }): ReactElement {
   return (
-    <div className="py-2.5 px-3 rounded-panel bg-[var(--metric-ground,var(--panel))] shadow-sm [&>*+*]:mt-1 [[data-ruled]>&]:p-0 [[data-ruled]>&]:rounded-none [[data-ruled]>&]:bg-none [[data-ruled]>&]:shadow-none">
-      <div className="text-muted [font:var(--type-meta)] tabular-nums">{label}</div>
+    <div className="py-2.5 px-3 rounded-panel bg-[var(--metric-ground,var(--panel))] shadow-sm [&>*+*]:mt-1 [[data-ruled]>&]:p-0 [[data-ruled]>&]:rounded-none [[data-ruled]>&]:bg-transparent [[data-ruled]>&]:shadow-none">
+      <div className="text-muted type-meta tabular-nums">{label}</div>
       <div
-        className="text-lg font-semibold leading-[var(--leading-title)] tracking-[var(--tracking-title)] tabular-nums [[data-ruled]>&]:mt-1.5 [[data-ruled]>&]:text-[var(--text-section)]"
+        className="text-subsection font-semibold leading-[var(--leading-title)] tracking-[var(--tracking-title)] tabular-nums [[data-ruled]>*>&]:mt-1.5 [[data-ruled]>*>&]:text-[length:var(--text-section)]"
         title={valueTitle}
       >
         {value}
       </div>
       {detail ? (
-        <div className="mt-0.5 text-muted [font:var(--type-meta)] [[data-ruled]>&]:min-h-4 [[data-ruled]>&]:mt-1">
+        <div className="mt-0.5 text-muted type-meta [[data-ruled]>*>&]:min-h-4 [[data-ruled]>*>&]:mt-1">
           {detail}
         </div>
       ) : null}

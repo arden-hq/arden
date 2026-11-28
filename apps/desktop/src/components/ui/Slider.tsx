@@ -295,7 +295,7 @@ export function Slider(props: SliderProps): ReactNode {
 
   const valueNode = (): ReactNode => {
     const valueBase =
-      "p-0 border-0 outline-none bg-transparent [font:inherit] text-[length:var(--text-label)] font-medium tabular-nums leading-none whitespace-nowrap text-right";
+      "p-0 border-0 outline-none bg-transparent type-[inherit] text-[length:var(--text-label)] font-medium tabular-nums leading-none whitespace-nowrap text-right";
     if (editing) {
       return (
         <input

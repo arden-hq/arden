@@ -30,6 +30,15 @@ interface SelectProps<T extends string> {
 
 type SelectPropsAppearance = "field" | "sentence-word";
 
+function selectMinHeight(
+  size: "sm" | "md" | undefined,
+  appearance: SelectPropsAppearance | undefined
+): string {
+  if (size === "sm") return "min-h-[var(--control-size-sm)]";
+  if (appearance === "sentence-word") return "min-h-[var(--control-size-xs)]";
+  return "min-h-[var(--control-size-md)]";
+}
+
 export function Select<T extends string>({
   value,
   onChange,
@@ -65,11 +74,11 @@ export function Select<T extends string>({
       aria-label={ariaLabel}
       disabled={disabled}
       className={clsx(
-        "arden-field [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] w-full min-h-[var(--control-size-md)] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[var(--field-ring)] rounded-control text-ink bg-[var(--card)] text-[length:var(--text-label)] transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[var(--field-ring-hover)] hover:bg-[var(--panel-strong)] focus-visible:border-[var(--field-ring-focus)] focus-visible:shadow-[var(--field-halo)] disabled:cursor-not-allowed inline-flex items-center justify-between",
-        size === "sm" && "min-h-[var(--control-size-sm)]",
-        appearance === "sentence-word" &&
-          "[--field-pad-inline:var(--space-2)] [--field-ring:transparent] [--field-ring-hover:transparent] w-auto min-h-[var(--control-size-xs)] h-[var(--control-size-xs)] gap-1 text-ink bg-[var(--state-hover-bg)] hover:bg-[var(--state-selected-bg)] tabular-nums",
-        appearance === "sentence-word" && size === "sm" && "min-h-[var(--control-size-sm)]",
+        "arden-field [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[color:var(--field-ring)] rounded-control text-ink text-[length:var(--text-label)] transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[color:var(--field-ring-hover)] focus-visible:border-[color:var(--field-ring-focus)] focus-visible:shadow-[var(--field-halo)] disabled:cursor-not-allowed inline-flex items-center justify-between",
+        appearance === "sentence-word"
+          ? "[--field-pad-inline:var(--space-2)] [--field-ring:transparent] [--field-ring-hover:transparent] w-auto h-[var(--control-size-xs)] gap-1 text-ink bg-[var(--state-hover-bg)] hover:bg-[var(--state-selected-bg)] tabular-nums"
+          : "w-full bg-[var(--card)] hover:bg-[var(--panel-strong)]",
+        selectMinHeight(size, appearance),
         className
       )}
     >
@@ -141,7 +150,9 @@ export function Select<T extends string>({
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate">{opt.label}</span>
                           {opt.description && (
-                            <span className="truncate text-xs text-muted">{opt.description}</span>
+                            <span className="truncate text-fixed-metadata leading-[calc(1/0.75)] text-muted">
+                              {opt.description}
+                            </span>
                           )}
                         </span>
                         <BaseSelect.ItemIndicator>

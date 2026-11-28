@@ -69,13 +69,20 @@ export function SiteSecretCard({
         allowDisabled={value.length === 0}
         context={
           <ApprovalSections kind="secret">
-            {secret.purpose && <p className="text-sm text-muted">{secret.purpose}</p>}
+            {secret.purpose && (
+              <p className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">
+                {secret.purpose}
+              </p>
+            )}
             {secret.origin !== `https://${secret.host}` && (
-              <div className="text-xs text-muted font-mono truncate" title={secret.origin}>
+              <div
+                className="text-fixed-metadata leading-[calc(1/0.75)] text-muted font-mono truncate"
+                title={secret.origin}
+              >
                 {secret.origin}
               </div>
             )}
-            <p className="text-xs text-muted">
+            <p className="text-fixed-metadata leading-[calc(1/0.75)] text-muted">
               Arden types it only on this site and never shows it to the agent.
             </p>
             <div className="approval-secret-field">

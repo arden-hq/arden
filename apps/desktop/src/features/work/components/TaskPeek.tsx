@@ -537,7 +537,7 @@ function TaskPeekContent({
                   >
                     <span className="min-w-0 [text-wrap:pretty]">{question.content.prompt}</span>
                     <BareButton
-                      className="text-ink [font:inherit] font-medium underline decoration-line-strong underline-offset-[3px] cursor-default whitespace-nowrap hover:decoration-ink"
+                      className="text-ink type-[inherit] font-medium underline decoration-line-strong underline-offset-[3px] cursor-default whitespace-nowrap hover:decoration-ink"
                       onClick={() => {
                         void navigateToTaskAnswer(question).then((opened) => {
                           if (opened) closeTaskPeek();

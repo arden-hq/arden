@@ -75,7 +75,10 @@ export function EventTriggerEditor({
     <div className="min-w-0 grid gap-2">
       <EventHeading schedule={schedule} onChange={onChange} />
       {entry === undefined ? (
-        <p className="my-0 text-muted text-xs leading-[var(--leading-metadata)]" role="status">
+        <p
+          className="my-0 text-muted text-metadata leading-[var(--leading-metadata)]"
+          role="status"
+        >
           Connect this event source to edit its conditions.
         </p>
       ) : (
@@ -103,7 +106,7 @@ function EventHeading({
   }
   if (schedule.mcpEvent !== null) return <AppEventRow schedule={schedule} />;
   return (
-    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
+    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-label">
       <span>{AUTOMATION_EVENTS[schedule.event].sentence}</span>
     </div>
   );
@@ -115,7 +118,7 @@ function AppEventRow({ schedule }: { schedule: Schedule }): JSX.Element | null {
   const filters =
     Object.keys(app.arguments).length === 0 ? "" : ` (${JSON.stringify(app.arguments)})`;
   return (
-    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
+    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-label">
       <span>
         Runs for each “{appEventLabel(app.event)}” event {app.server} sends{filters}.
       </span>
@@ -131,7 +134,7 @@ function LeadRow({
   onChange: (patch: Partial<Schedule>) => void;
 }): JSX.Element {
   return (
-    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-sm">
+    <div className="automation-trigger-editor__row min-h-6 pt-2.5 flex flex-wrap items-center gap-1.5 text-muted text-label">
       <span>Run</span>
       <Input
         size="sm"
@@ -195,14 +198,16 @@ function RunOnlyIfField({
       )}
       {hasOldCondition(schedule) && (
         <>
-          <span className="w-full -mb-0.5 text-muted [font:var(--type-meta-strong)]">
+          <span className="w-full -mb-0.5 text-muted type-meta-strong">
             And
             <Badge tone="accent" shape="rounded" className="ml-1.5">
               Old condition
             </Badge>
           </span>
           {old !== undefined && (
-            <p className="my-0 text-muted text-xs leading-[var(--leading-metadata)]">{old.words}</p>
+            <p className="my-0 text-muted text-metadata leading-[var(--leading-metadata)]">
+              {old.words}
+            </p>
           )}
           <div className="flex gap-2">
             {kept !== undefined && (
@@ -285,7 +290,7 @@ function ConditionRows({
   if (nested !== null) {
     return (
       <OnlyWhen>
-        <p className="my-0 text-muted text-xs leading-[var(--leading-metadata)]">
+        <p className="my-0 text-muted text-metadata leading-[var(--leading-metadata)]">
           Your conditions are saved. Ask Arden to change them; this editor can’t edit this format.
         </p>
       </OnlyWhen>
@@ -414,7 +419,7 @@ function ConditionRows({
       >
         Add a condition
       </Button>
-      <p className="my-0 text-muted text-xs leading-[var(--leading-metadata)]">
+      <p className="my-0 text-muted text-metadata leading-[var(--leading-metadata)]">
         {rows.length > 0
           ? "Runs only when every condition matches."
           : `No conditions: runs for every ${AUTOMATION_EVENTS[event].each}.`}
@@ -430,7 +435,7 @@ function OnlyWhen({ children }: { children: ReactNode }): JSX.Element {
       role="group"
       aria-label="Only when"
     >
-      <span className="w-full -mb-0.5 text-muted [font:var(--type-meta-strong)]">Only when</span>
+      <span className="w-full -mb-0.5 text-muted type-meta-strong">Only when</span>
       {children}
     </div>
   );
@@ -518,7 +523,7 @@ function OnlyIfField({
         data-reveal-scope
       >
         <Textarea
-          className="flex-1 w-auto min-h-[var(--end-host-size)] py-0.5 pe-0 ps-2 border-0 text-ink bg-transparent hover:bg-transparent focus:bg-transparent text-[length:var(--text-label)] leading-5 resize-none [field-sizing:content] transition-[background] duration-fast ease-out placeholder:text-[var(--placeholder)]"
+          className="flex-1 w-auto min-h-[var(--end-host-size)] py-0.5 pe-0 ps-2 border-0 text-ink bg-transparent hover:bg-transparent focus:bg-transparent text-[length:var(--text-label)] leading-5 resize-none [field-sizing:content] transition-[background] duration-fast ease-out placeholder:text-[color:var(--placeholder)]"
           rows={1}
           maxLength={maxLength}
           value={value}

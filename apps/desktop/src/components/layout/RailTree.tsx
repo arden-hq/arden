@@ -68,7 +68,7 @@ export function RailNoteRow({
 }): ReactNode {
   return (
     <ListRow {...props} as="button" className="rail-note">
-      <span className="truncate text-ink [font:var(--weight-regular)_var(--text-body)/normal_var(--sans)]">
+      <span className="truncate text-ink type-[var(--weight-regular)_var(--text-body)/normal_var(--sans)]">
         {label}
       </span>
       <span className="text-whisper text-[length:var(--text-metadata)] tabular-nums">{date}</span>

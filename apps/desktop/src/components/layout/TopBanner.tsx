@@ -30,7 +30,7 @@ export function TopBanner({
 
 export function BannerText({ children }: { children: ReactNode }): ReactElement {
   return (
-    <span className="flex-1 min-w-0 truncate [font:var(--type-body)] text-ink [&>span]:text-muted">
+    <span className="flex-1 min-w-0 truncate type-body text-ink [&>span]:text-muted">
       {children}
     </span>
   );

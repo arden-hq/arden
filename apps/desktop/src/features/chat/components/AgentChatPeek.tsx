@@ -680,7 +680,7 @@ function PeekUserRow({
   return (
     <div
       data-scroll-key={scrollKey}
-      className="board-user min-w-0 text-label leading-body"
+      className="board-user text-label leading-body"
       data-role="user"
     >
       <MessageContent kind={kind === "brief" ? "brief" : "end"}>

@@ -213,23 +213,10 @@ html:not([data-fullscreen="true"]) {
 .shell-nav {
   left: var(--chrome-back-control-resolved-left);
 }
-.sidebar-toggle[data-visible] {
-  transition:
-    opacity var(--motion-snap) var(--smooth-out),
-    visibility 0s var(--smooth-out);
-}
 .sidebar-toggle[data-visible="false"] {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition:
-    opacity var(--motion-snap) var(--smooth-out),
-    visibility 0s var(--smooth-out) var(--motion-snap);
-}
-:where(:root[data-reduce-motion="true"]) {
-  .sidebar-toggle[data-visible="false"] {
-    transition-delay: 0s;
-  }
 }
 ::selection {
   background: color-mix(in oklab, var(--accent) 18%, transparent);

@@ -18,7 +18,7 @@ export function ExternalLink({
       data-name={name || undefined}
       className={clsx(
         quiet &&
-          "text-muted [font:var(--type-label)] underline decoration-line-strong underline-offset-[3px] transition-colors duration-fast ease-out hover:text-ink",
+          "text-muted type-label underline decoration-line-strong underline-offset-[3px] transition-colors duration-fast ease-out hover:text-ink",
         name && "min-w-0 truncate text-inherit hover:underline hover:underline-offset-[3px]",
         className
       )}

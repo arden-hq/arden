@@ -12,7 +12,7 @@ export function IconListItem({
   children: ReactNode;
 }): ReactElement {
   return (
-    <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-3 items-start text-ink-soft text-base leading-[var(--leading-body)] text-pretty">
+    <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-3 items-start text-ink-soft text-body leading-[var(--leading-body)] text-pretty">
       <span aria-hidden className="flex items-center h-[calc(1em*var(--leading-body))] text-muted">
         {icon}
       </span>

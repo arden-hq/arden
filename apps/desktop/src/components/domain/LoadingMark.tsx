@@ -36,7 +36,7 @@ export function LoadingMark({
           <motion.div
             key="mark"
             className={clsx(
-              "inline-flex items-center gap-3 text-muted [font:var(--type-body)]",
+              "inline-flex items-center gap-3 text-muted type-body",
               fill && "-translate-y-[6%]"
             )}
             initial={{ opacity: 0 }}

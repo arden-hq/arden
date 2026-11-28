@@ -76,16 +76,16 @@ export function ProposalFold({
       >
         <SettledCardSection>
           <SettledCardPart kind="question">
-            <p className="my-0 text-muted [font:var(--type-chat-detail)] [text-wrap:pretty]">
+            <p className="my-0 text-muted type-chat-detail [text-wrap:pretty]">
               <InlineMarkup text={`${taskTitle(proposal.text)}. ${proposal.capture.reason}`} />
-              <span className="ml-2 text-muted [font:var(--type-meta)] text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
+              <span className="ml-2 text-muted type-meta text-[length:var(--text-metadata)] tabular-nums whitespace-nowrap">
                 {clock(at ?? proposal.created_at)}
               </span>
             </p>
           </SettledCardPart>
           {state === "retired" || state === "expired" ? (
             <SettledCardPart kind="proposal-note">
-              <p className="my-0 [font:var(--type-meta)] text-muted">
+              <p className="my-0 type-meta text-muted">
                 {state === "expired" ? (
                   OFFER_EXPIRED_NOTE
                 ) : (

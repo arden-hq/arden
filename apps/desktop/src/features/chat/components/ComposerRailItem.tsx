@@ -32,7 +32,7 @@ export function ComposerRailItem({
       data-tone={tone}
       data-lead={icon || leading === "glyph" ? "glyph" : "text"}
       className={clsx(
-        "board-composer__rail flex min-w-0 items-center gap-2 text-xs",
+        "board-composer__rail flex min-w-0 items-center gap-2 text-fixed-metadata leading-[calc(1/0.75)]",
         tone === "accent" && "text-accent-strong bg-accent-soft/40",
         tone === "plain" && "text-muted"
       )}

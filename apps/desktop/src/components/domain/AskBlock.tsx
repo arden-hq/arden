@@ -54,7 +54,7 @@ const CONTINUATION_IS_NEWS_MS = 10 * 60_000;
 const STATUS_CLASS =
   "flex-none text-[length:var(--text-body)] leading-[var(--leading-reading)] [&_svg]:flex-none";
 const RUN_CLASS =
-  "text-ink-soft [font:inherit] font-medium cursor-default hover:text-ink hover:underline hover:decoration-line-strong hover:underline-offset-[3px] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] focus-visible:rounded-hair";
+  "text-ink-soft type-[inherit] font-medium cursor-default hover:text-ink hover:underline hover:decoration-line-strong hover:underline-offset-[3px] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] focus-visible:rounded-hair";
 
 type OtherRow =
   | { kind: "field"; filled: boolean; field: ReactNode }
@@ -224,7 +224,7 @@ export function AskBlock({
         record={record}
       >
         <AskPart kind="answer">
-          <p className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-1.5 my-0 [font:var(--type-chat-detail)]">
+          <p className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-1.5 my-0 type-chat-detail">
             <span className="text-muted">Your answer:</span>
             <span className="text-ink-soft [overflow-wrap:anywhere]">{answerText(question)}</span>
           </p>
@@ -293,7 +293,7 @@ export function AskBlock({
   const contextActions = context.actions ? (
     <Markdown
       content={context.actions}
-      className="flex flex-wrap gap-1.5 [&>p]:contents [&_.markdown-link-action]:min-h-[var(--control-size-sm)] [&_.markdown-link-action]:px-2.5 [&_.markdown-link-action]:max-w-full [&_.markdown-link-action]:bg-[var(--panel-strong)] [&_.markdown-link-action]:text-ink [&_.markdown-link-action]:[font:var(--type-body)] [&_.markdown-link-action]:font-medium [&_.markdown-link-action]:no-underline [&_.markdown-link-action]:whitespace-normal [&_.markdown-link-action]:[overflow-wrap:anywhere] [&_.markdown-link-action:hover]:bg-[var(--state-hover-bg)] [&_.markdown-link-action:hover]:no-underline [&_.markdown-link-action:focus-visible]:shadow-[var(--focus-ring)] [&_span.markdown-link-action]:shadow-none [&_span.markdown-link-action]:bg-[var(--well)] [&_span.markdown-link-action]:text-muted [&_span.markdown-link-action]:cursor-default"
+      className="flex flex-wrap gap-1.5 [&>p]:contents [&_.markdown-link-action]:min-h-[var(--control-size-sm)] [&_.markdown-link-action]:px-2.5 [&_.markdown-link-action]:max-w-full [&_.markdown-link-action]:bg-[var(--panel-strong)] [&_.markdown-link-action]:text-ink [&_.markdown-link-action]:type-body [&_.markdown-link-action]:font-medium [&_.markdown-link-action]:no-underline [&_.markdown-link-action]:whitespace-normal [&_.markdown-link-action]:[overflow-wrap:anywhere] [&_.markdown-link-action:hover]:bg-[var(--state-hover-bg)] [&_.markdown-link-action:hover]:no-underline [&_.markdown-link-action:focus-visible]:shadow-[var(--focus-ring)] [&_span.markdown-link-action]:shadow-none [&_span.markdown-link-action]:bg-[var(--well)] [&_span.markdown-link-action]:text-muted [&_span.markdown-link-action]:cursor-default"
       standaloneLinkActions
     />
   ) : (
@@ -317,7 +317,7 @@ export function AskBlock({
     >
       <input
         ref={otherInput}
-        className="flex-1 min-w-0 h-[1lh] p-0 border-0 outline-none bg-transparent text-ink [font:inherit] leading-[inherit] placeholder:text-placeholder"
+        className="flex-1 min-w-0 h-[1lh] p-0 border-0 outline-none bg-transparent text-ink type-[inherit] leading-[inherit] placeholder:text-placeholder"
         value={draft}
         placeholder="Something else…"
         aria-label="Something else"
@@ -376,9 +376,7 @@ export function AskBlock({
             <>
               {openHead.trail}
               {timed && (
-                <time className="flex-none text-muted [font:var(--type-meta)] tabular-nums">
-                  {countdown}
-                </time>
+                <time className="flex-none text-muted type-meta tabular-nums">{countdown}</time>
               )}
               {timed && (
                 <Button
@@ -492,7 +490,7 @@ export function AskBlock({
       {context.body && (
         <AskPart kind="detail">
           <div
-            className="[--typeset-size:var(--text-body)] [--typeset-leading:var(--leading-reading)] [--typeset-ink:var(--muted)] my-0 max-w-[64ch] text-muted [font:var(--type-chat-detail)] [text-wrap:pretty] line-clamp-2"
+            className="[--typeset-size:var(--text-body)] [--typeset-leading:var(--leading-reading)] [--typeset-ink:var(--muted)] my-0 max-w-[64ch] text-muted type-chat-detail [text-wrap:pretty] line-clamp-2"
             title={inlineLabel(context.body)}
           >
             <Markdown content={context.body} className="typeset-compact" />

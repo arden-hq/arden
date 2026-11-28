@@ -55,6 +55,7 @@ export async function reportTokenReferences({ css, ts, text, lineOf, src, root }
     const body = text(path)
     const where = (index) => `${relative(root, path)}:${lineOf(body, index)}`
     for (const match of body.matchAll(/var\(\s*(--[\w-]+)/g)) note(read, match[1], where(match.index))
+    for (const match of body.matchAll(/\[(--[\w-]+):/g)) note(declared, match[1], where(match.index))
     for (const match of body.matchAll(/["'`](--[\w-]+)["'`]/g)) {
       note(declared, match[1], where(match.index))
       note(read, match[1], where(match.index))

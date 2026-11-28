@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { motion, useReducedMotionConfig } from "motion/react";
 import { OverlayLayerScope, useOverlayLayer } from "@/lib/dom/overlayStack";
@@ -21,12 +21,17 @@ export function Palette({
   children: ReactNode;
 }): React.JSX.Element | null {
   const layerRef = useRef<HTMLDivElement>(null);
+  const [layerMounted, setLayerMounted] = useState(false);
+  const attachLayer = useCallback((node: HTMLDivElement | null) => {
+    layerRef.current = node;
+    setLayerMounted(node !== null);
+  }, []);
   const reducedMotion = useReducedMotionConfig() ?? false;
   const present = useRetainedPresence(
     open,
     (reducedMotion ? MOTION.reduced : Math.max(MOTION.base, SHEET_EXIT_TRANSITION.duration)) * 1_000
   );
-  const overlayLayer = useOverlayLayer(layerRef, present, onClose, {
+  const overlayLayer = useOverlayLayer(layerRef, present && layerMounted, onClose, {
     sharedScrim: true,
     sharedScrimOpen: open
   });
@@ -39,7 +44,7 @@ export function Palette({
       <BaseDialog.Portal container={root}>
         <OverlayLayerScope layer={overlayLayer}>
           <div
-            ref={layerRef}
+            ref={attachLayer}
             data-overlay-layer="modal"
             data-overlay-state={open ? "open" : "closing"}
             aria-hidden={open ? undefined : "true"}

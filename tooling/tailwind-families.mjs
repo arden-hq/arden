@@ -94,10 +94,12 @@ export const familyOfProperty = (property) => {
   if (/^(flex-grow|flex-shrink|flex-basis|flex)$/.test(property)) return ["flex"];
   if (/^transition/.test(property)) return ["transition"];
   if (/^(width|height|min-width|max-width|min-height|max-height)$/.test(property)) return [property];
+  const logical = property.match(/^(min-|max-)?(inline|block)-size$/);
+  if (logical) return [`${logical[1] ?? ""}${logical[2] === "inline" ? "width" : "height"}`];
   return [property];
 }
 
-const TEXT_SIZES = /^(?:xs|sm|base|lg|xl|[2-9]xl|2xs|\[\d.*\]|\[length:.*\]|body|label|metadata|lede|title|section|subsection|display-title)$/;
+const TEXT_SIZES = /^(?:xs|sm|base|lg|xl|[2-9]xl|2xs|\[\d.*\]|\[length:.*\]|body|label|metadata|lede|title|section|subsection|display-title|fixed-metadata|fixed-label|fixed-body|fixed-subsection)$/;
 export function utilityFamilies(raw) {
   let token = raw.replace(/^!/, "").replace(/!$/, "");
   const arbitrary = token.match(/^\[([a-z-]+):[^\]]+\]$/);

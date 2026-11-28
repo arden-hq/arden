@@ -24,7 +24,7 @@ export function ApprovalFileChangeDetails({
   return (
     <div className="grid gap-2.5" data-approval-file-change>
       {(change.directory || change.meta) && (
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-fixed-metadata leading-[calc(1/0.75)] text-muted">
           {change.directory && <span className="font-mono text-ink-soft">{change.directory}</span>}
           {change.meta && <span>{change.meta}</span>}
         </div>

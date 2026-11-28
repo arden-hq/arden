@@ -16,7 +16,7 @@ export function RepliesPanel({
       className="layout-replies flex-1 flex flex-col gap-1 min-h-0 [[data-paged]_&]:pb-[calc(var(--ask-dock-foot-bottom)+var(--control-size-sm)+var(--space-2))]"
       data-column="card"
     >
-      <p className="flex-none truncate [font:var(--type-meta)] text-whisper" title={origin}>
+      <p className="flex-none truncate type-meta text-whisper" title={origin}>
         {origin}
       </p>
       <EdgeScroll className="[--hang-start:var(--column-room)] [--hang-end:var(--column-room)] flex flex-col gap-2.5 min-h-0 py-1.5 px-[var(--column-room)]">

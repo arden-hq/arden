@@ -10,7 +10,7 @@ export function EndedSlider({
   return (
     <div className="[--bar-width:100%]">
       {children}
-      <span className="flex justify-between text-xs text-muted">
+      <span className="flex justify-between text-metadata text-muted">
         <span>{ends[0]}</span>
         <span>{ends[1]}</span>
       </span>

@@ -16,7 +16,7 @@ export function TableSortButton({
     <button
       type="button"
       className={clsx(
-        'table-sort inline-flex items-center gap-1 border-0 bg-none rounded-row text-inherit font-[inherit] [text-align:inherit] cursor-default transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink focus-visible:text-ink focus-visible:outline-none focus-visible:shadow-[var(--focus-ring-inset)] [&:hover>svg]:opacity-50 [&:focus-visible>svg]:opacity-50 [[aria-sort="ascending"]_&]:text-ink [[aria-sort="descending"]_&]:text-ink [.md-table_&]:px-1 [.md-table_thead_th:first-child_&]:ps-0 [[data-column]>.md-table_thead_th:first-child_&]:ps-1 [.au-block_&]:w-full [.au-block_&]:p-0',
+        'table-sort inline-flex items-center gap-1 border-0 bg-none rounded-row text-inherit type-[inherit] [text-align:inherit] cursor-default transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink focus-visible:text-ink focus-visible:outline-none focus-visible:shadow-[var(--focus-ring-inset)] [&:hover>svg]:opacity-50 [&:focus-visible>svg]:opacity-50 [[aria-sort="ascending"]_&]:text-ink [[aria-sort="descending"]_&]:text-ink [.md-table_&]:px-1 [.md-table_thead_th:first-child_&]:ps-0 [[data-column]>.md-table_thead_th:first-child_&]:ps-1 [.au-block_&]:w-full [.au-block_&]:p-0',
         numeric && "flex-row-reverse"
       )}
       data-sort-end={numeric || undefined}

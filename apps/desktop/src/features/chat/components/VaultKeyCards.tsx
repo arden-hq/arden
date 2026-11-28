@@ -51,11 +51,17 @@ export function KeyUseCard({
       disabled={!live}
       onDecision={(decision) => dismissApprovalDecision(approval, decision, onDismissWith)}
     >
-      <div className="text-sm text-ink">
+      <div className="text-fixed-label leading-[calc(1.25/0.875)] text-ink">
         {`Arden sends it only to ${listWords([...vaultKey.addresses])}.`}
       </div>
-      {localLine && <div className="text-sm text-muted">{localLine}</div>}
-      {vaultKey.reason && <div className="text-sm text-muted">{vaultKey.reason}</div>}
+      {localLine && (
+        <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">{localLine}</div>
+      )}
+      {vaultKey.reason && (
+        <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">
+          {vaultKey.reason}
+        </div>
+      )}
     </SecretApprovalCard>
   );
 }
@@ -114,11 +120,17 @@ export function KeyAskCard({
           dismissApprovalOutcome(approval, false, onDismissWith);
       }}
     >
-      {vaultKey.reason && <div className="text-sm text-muted">{vaultKey.reason}</div>}
-      <div className="text-sm text-muted">
+      {vaultKey.reason && (
+        <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">
+          {vaultKey.reason}
+        </div>
+      )}
+      <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">
         Arden sends it only to the addresses below and never shows it to the agent.
       </div>
-      {local && <div className="text-sm text-muted">{local}</div>}
+      {local && (
+        <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">{local}</div>
+      )}
       <div className="approval-secret-field">
         <Input
           type="password"

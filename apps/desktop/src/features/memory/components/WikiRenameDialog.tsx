@@ -169,7 +169,7 @@ export function WikiRenameDialog({
               aria-describedby={(validationError ?? error) ? "wiki-rename-validation" : undefined}
               onInput={() => setValidationError(null)}
             />
-            <p className="max-w-[65ch] my-0 text-muted text-[length:var(--text-body)] leading-[var(--leading-body)] [&_code]:text-ink [&_code]:[font:var(--type-code-meta)]">
+            <p className="max-w-[65ch] my-0 text-muted text-[length:var(--text-body)] leading-[var(--leading-body)] [&_code]:text-ink [&_code]:type-code-meta">
               Current path: <code>{ask.oldPath}</code>
             </p>
             {(validationError ?? error) && (

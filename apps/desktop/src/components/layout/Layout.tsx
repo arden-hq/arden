@@ -50,16 +50,22 @@ const TITLE_TAG: Record<SurfaceKind, "h1" | "h2" | "strong"> = {
   dialog: "strong"
 };
 
+const HEAD_PAD_CLASS: Record<SurfaceKind, string> = {
+  page: "pt-0 pb-4 min-h-0",
+  bar: "py-0 min-h-13",
+  peek: "pt-[var(--surface-inset)] pb-0 min-h-0",
+  dialog: "pt-[var(--surface-inset)] pb-0 min-h-0"
+};
+
 const HEAD_KIND_CLASS: Record<SurfaceKind, string> = {
-  page: "pt-0 pb-4 min-h-0 [--head-pad-start:calc(var(--surface-inset)+var(--text-inset))] [--line-inset-end:var(--surface-inset)] gap-y-3.5 [.surface-page[data-page=reading]>&]:[--head-pad-start:var(--card-inset)] [.surface-page[data-page=reading]>&]:[--line-inset-end:0px] [.surface-page[data-page=reading]>&]:mx-[var(--page-inline)]",
-  bar: String.raw`py-0 min-h-13 [--head-pad-start:var(--chrome-chat-title-start)] [--line-inset-end:var(--chrome-chat-title-end-inset)] [&>.surface-head\_\_lead]:gap-1.5`,
-  peek: "pt-[var(--surface-inset)] pb-0 min-h-0 [--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]",
-  dialog:
-    "pt-[var(--surface-inset)] pb-0 min-h-0 [--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]"
+  page: "[--head-pad-start:calc(var(--surface-inset)+var(--text-inset))] [--line-inset-end:var(--surface-inset)] gap-y-3.5 [.surface-page[data-page=reading]>&]:[--head-pad-start:var(--card-inset)] [.surface-page[data-page=reading]>&]:[--line-inset-end:0px] [.surface-page[data-page=reading]>&]:mx-[var(--page-inline)]",
+  bar: String.raw`[--head-pad-start:var(--chrome-chat-title-start)] [--line-inset-end:var(--chrome-chat-title-end-inset)] [&>.surface-head\_\_lead]:gap-1.5`,
+  peek: "[--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]",
+  dialog: "[--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]"
 };
 
 const HEAD_TITLE_KIND_CLASS: Record<SurfaceKind, string> = {
-  page: "flex items-center min-h-[var(--control-size-md)] [font:var(--type-page-title)] tracking-[var(--tracking-title)] text-balance whitespace-normal",
+  page: "flex items-center min-h-[var(--control-size-md)] type-page-title tracking-[var(--tracking-title)] text-balance whitespace-normal",
   bar: "text-[length:var(--text-body)] font-medium tracking-[var(--tracking-heading)]",
   peek: "text-[length:var(--text-label)] font-medium",
   dialog: "text-[length:var(--text-base)] font-semibold"
@@ -84,7 +90,7 @@ const BODY_KIND_CLASS: Record<Exclude<SurfaceBodyKind, "list">, string> = {
 };
 
 const SECTION_VARIANT_CLASS: Record<SectionVariant, string> = {
-  rail: String.raw`[--section-label-height:2rem] [--row-hang-edge:0px] [--row-content-inset:var(--rail-label-inset)] [&_.disclosure\_\_head]:[--row-pad-inline:var(--rail-label-inset)] [&_.disclosure\_\_head]:[--line-inset-end:var(--rail-end-inset)] [&_.disclosure\_\_label]:text-muted [&_.disclosure\_\_label]:[font:var(--weight-semibold)_var(--workspace-rail-section-size)/var(--workspace-rail-section-leading)_var(--sans)] [&_.disclosure\_\_tail]:gap-1.5`,
+  rail: String.raw`[--section-label-height:2rem] [--row-hang-edge:0px] [--row-content-inset:var(--rail-label-inset)] [&_.disclosure\_\_head]:[--row-pad-inline:var(--rail-label-inset)] [&_.disclosure\_\_head]:[--line-inset-end:var(--rail-end-inset)] [&_.disclosure\_\_label]:text-muted [&_.disclosure\_\_label]:type-[var(--weight-semibold)_var(--workspace-rail-section-size)/var(--workspace-rail-section-leading)_var(--sans)] [&_.disclosure\_\_tail]:gap-1.5`,
   plain: "",
   "compact-picker": "[--section-label-height:0px] [--section-label-gap:var(--space-1-5)]",
   document: String.raw`[--row-content-inset:var(--space-2)] [--row-hang-edge:var(--space-2)] [--section-label-gap:var(--space-0-5)] [&>.disclosure>.disclosure\_\_heading]:justify-self-start [&>.disclosure>.disclosure\_\_heading]:min-w-0 [&_.disclosure\_\_label]:text-[length:var(--text-label)] [&_.disclosure\_\_label]:normal-case [&_.disclosure\_\_label]:tracking-normal`
@@ -165,7 +171,7 @@ export function SurfaceHead({
       skin={clsx(
         "[--line-pad-start:var(--head-pad-start)] [--line-end-min:0px] [--line-hangs:0] [container:surface-head/inline-size] flex-none",
         HEAD_KIND_CLASS[kind],
-        row && "py-0 min-h-[var(--modal-head-height)]",
+        row ? "py-0 min-h-[var(--modal-head-height)]" : HEAD_PAD_CLASS[kind],
         stacked && STACKED_HEAD_CLASS,
         wrap !== undefined && "items-start!"
       )}
@@ -197,7 +203,7 @@ export function SurfaceHead({
             className={clsx(
               "surface-head__title min-w-0 my-0 text-ink",
               stacked
-                ? "flex-none [font:var(--weight-medium)_var(--text-subsection)/1.25_var(--sans)] truncate"
+                ? "flex-none type-[var(--weight-medium)_var(--text-subsection)/1.25_var(--sans)] truncate"
                 : clsx("flex-auto", wrap === undefined && "truncate", HEAD_TITLE_KIND_CLASS[kind]),
               (back == null || back === false) && headTitleInset && "first:ps-[var(--text-inset)]",
               wrap !== undefined &&
@@ -214,7 +220,7 @@ export function SurfaceHead({
               <>
                 <button
                   type="button"
-                  className="flex-none p-0 border-0 rounded-mark bg-transparent text-muted [font:inherit] [letter-spacing:inherit] cursor-pointer transition-colors duration-fast ease-out hover:text-ink"
+                  className="flex-none p-0 border-0 rounded-mark bg-transparent text-muted type-[inherit] [letter-spacing:inherit] cursor-pointer transition-colors duration-fast ease-out hover:text-ink"
                   onClick={parent.onOpen}
                 >
                   {parent.label}
@@ -233,7 +239,7 @@ export function SurfaceHead({
       {meta != null && (
         <span
           className={clsx(
-            "surface-head__meta min-w-0 text-muted [font:var(--type-meta)] tabular-nums",
+            "surface-head__meta min-w-0 text-muted type-meta tabular-nums",
             stacked ? "flex-none overflow-visible whitespace-normal" : "truncate",
             kind === "bar"
               ? "max-w-[30ch] flex-[0_1_auto] text-[length:var(--text-metadata)]"
@@ -337,7 +343,7 @@ export function SurfaceBody(
 
 export function SurfaceNav({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <div className="flex-none pt-3 px-[var(--surface-inset)] pb-0 [&>.arden-tabs]:w-full [&>.arden-tabs>[role=tab]]:flex-1 [&>.arden-tabs>[role=tab]]:justify-center">
+    <div className="flex-none pt-3 px-[var(--surface-inset)] pb-0 [&>.contents>.arden-tabs]:w-full [&>.contents>.arden-tabs>[role=tab]]:flex-1 [&>.contents>.arden-tabs>[role=tab]]:justify-center">
       {children}
     </div>
   );
@@ -394,9 +400,7 @@ export function Section({
   const level = use(SurfaceKindContext) === "page" ? 2 : 3;
   const [ownOpen, setOwnOpen] = useState(fold === true || fold?.defaultOpen !== false);
   const shownMeta = present(meta) ? (
-    <span className="whitespace-nowrap text-muted [font:var(--type-meta)] tabular-nums">
-      {meta}
-    </span>
+    <span className="whitespace-nowrap text-muted type-meta tabular-nums">{meta}</span>
   ) : null;
   const lineEnd = sectionEnd(end, shownMeta, fold !== undefined);
   const body = (
@@ -410,7 +414,7 @@ export function Section({
     >
       {children}
       {present(foot) && (
-        <div className="text-muted [font:var(--type-meta)] [&_.arden-button[data-text-role=link]]:[font:inherit]">
+        <div className="text-muted type-meta [&_.arden-button[data-text-role=link]]:type-[inherit]">
           {foot}
         </div>
       )}
@@ -460,11 +464,8 @@ export function Section({
       <Line
         part="layout-section__top"
         skin={clsx(
-          "[--line-pad-start:var(--card-inset)] [--line-inset-end:var(--card-inset)] [--hang-start:var(--card-inset)] [--hang-end:var(--card-inset)] min-h-[var(--section-label-height)] [.layout-card_&]:[--line-pad-start:0px] [.layout-card_&]:[--line-inset-end:0px] [.layout-card_&]:[--hang-start:0px] [.layout-card_&]:[--hang-end:0px]",
-          variant === SECTION_VARIANT.rail &&
-            "[--line-pad-start:var(--rail-label-inset)] [--line-inset-end:var(--rail-end-inset)] [--hang-start:var(--rail-label-inset)] [--hang-end:var(--rail-end-inset)] min-h-8",
-          variant === SECTION_VARIANT.compactPicker &&
-            "[--line-pad-start:0px] [--line-inset-end:0px] [--hang-start:0px] [--hang-end:0px]",
+          "[.layout-card_&]:[--line-pad-start:0px] [.layout-card_&]:[--line-inset-end:0px] [.layout-card_&]:[--hang-start:0px] [.layout-card_&]:[--hang-end:0px]",
+          sectionTopInset(variant),
           variant === SECTION_VARIANT.plain && PLAIN_BODY_LINE_INSET_CLASS
         )}
         end={lineEnd}
@@ -474,12 +475,12 @@ export function Section({
           className={clsx(
             "layout-section__label min-w-0 my-0 truncate text-muted",
             variant === SECTION_VARIANT.rail &&
-              "[font:var(--weight-semibold)_var(--workspace-rail-section-size)/var(--workspace-rail-section-leading)_var(--sans)]",
+              "type-[var(--weight-semibold)_var(--workspace-rail-section-size)/var(--workspace-rail-section-leading)_var(--sans)]",
             variant === SECTION_VARIANT.compactPicker &&
               "text-[length:var(--text-label)] font-medium",
             variant !== SECTION_VARIANT.rail &&
               variant !== SECTION_VARIANT.compactPicker &&
-              "[font:var(--type-group-label)]"
+              "type-group-label"
           )}
         >
           {label}
@@ -497,6 +498,14 @@ const SECTION_VARIANT = {
   document: "document"
 } as const;
 type SectionVariant = (typeof SECTION_VARIANT)[keyof typeof SECTION_VARIANT];
+
+function sectionTopInset(variant: SectionVariant | undefined): string {
+  if (variant === SECTION_VARIANT.rail)
+    return "[--line-pad-start:var(--rail-label-inset)] [--line-inset-end:var(--rail-end-inset)] [--hang-start:var(--rail-label-inset)] [--hang-end:var(--rail-end-inset)] min-h-8";
+  if (variant === SECTION_VARIANT.compactPicker)
+    return "[--line-pad-start:0px] [--line-inset-end:0px] [--hang-start:0px] [--hang-end:0px] min-h-[var(--section-label-height)]";
+  return "[--line-pad-start:var(--card-inset)] [--line-inset-end:var(--card-inset)] [--hang-start:var(--card-inset)] [--hang-end:var(--card-inset)] min-h-[var(--section-label-height)]";
+}
 
 const CARD_KIND = { text: "text", rows: "rows", hang: "hang" } as const;
 type CardKind = (typeof CARD_KIND)[keyof typeof CARD_KIND];
@@ -542,12 +551,12 @@ const SETTINGS_DENSITY = [
   "[&:has(>[data-setting-columns=file])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_76px_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
   "[&:has(>[data-setting-columns=rule])]:[grid-template-columns:[start]_var(--card-row-inset)_[lead]_var(--row-lead-mark)_var(--row-gap-logo)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_var(--row-gap-logo)_[end]_var(--control-size-sm)_[edge]_var(--card-row-inset)]",
   "[&:has(>[data-setting-columns=place])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
-  "[&_[data-settings-row]]:[--row-ink:var(--ink)] [&_[data-settings-row]]:[--row-lead-size:var(--row-lead-mark)] [&_[data-settings-row]]:text-[length:inherit] [&_[data-settings-row]]:leading-[inherit]",
+  "[&_[data-settings-row]]:[--row-ink:var(--ink)] [&_[data-settings-row]:not([data-setting-columns=connection],[data-setting-columns=archive])]:[--row-lead-size:var(--row-lead-mark)] [&_[data-settings-row]]:text-[length:inherit] [&_[data-settings-row]]:leading-[inherit]",
   "[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:grid [&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[--row-pad-inline:var(--card-row-inset)] max-[32.5rem]:[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[--row-pad-inline:var(--space-3)]",
   "[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[grid-template-columns:[start]_calc(var(--row-pad-inline)-var(--row-lead-hang,0px))_[lead]_0px_0px_[body]_minmax(0,1fr)_var(--row-column-gap-lg)_[end]_minmax(0,max-content)_[edge]_var(--row-pad-inline)]",
   "[&:has(>[data-settings-row][data-lead])>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[grid-template-columns:[start]_calc(var(--row-pad-inline)-var(--row-lead-hang,0px))_[lead]_calc(var(--row-lead-mark)+var(--row-lead-hang,0px))_var(--row-gap-wide)_[body]_minmax(0,1fr)_var(--row-column-gap-lg)_[end]_minmax(0,max-content)_[edge]_var(--row-pad-inline)]",
   "[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:gap-x-0 [&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:px-0 [&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:w-full",
-  String.raw`[&_[data-settings-row]>.list-row\_\_lead]:[--row-lead-end:0px] [&_[data-settings-row]>.list-row\_\_lead]:[grid-column:lead] [&_[data-settings-row]>.list-row\_\_body]:[grid-column:body]`,
+  String.raw`[&_[data-settings-row]>.list-row\_\_lead]:[--row-lead-end:0px] [&_[data-settings-row]:not([data-settings-row=data])>.list-row\_\_lead]:[grid-column:lead] [&_[data-settings-row]>.list-row\_\_body]:[grid-column:body]`,
   String.raw`[&_[data-settings-row]>.list-row\_\_end]:[--row-end-start:0px] [&_[data-settings-row]>.list-row\_\_end]:[grid-column:end/-1] [&_[data-settings-row]>.list-row\_\_end]:w-auto [&_[data-settings-row]>.list-row\_\_end]:pe-[var(--line-pad-end)]`,
   "[&_[data-settings-row=setting]]:[--row-body-gap:var(--space-1)] [&_[data-settings-row=setting]]:[--row-detail-size:var(--text-label)]",
   String.raw`[&_[data-settings-row=setting]>.list-row\_\_body]:max-w-full [&_[data-settings-row=setting]_.list-row\_\_title]:text-ink [&_[data-settings-row=setting]_.list-row\_\_title]:text-[length:var(--text-body)]`,
@@ -584,7 +593,7 @@ function CardFrame({
         "layout-card [--surface-radius:var(--r-self)] min-w-0 p-[var(--surface-inset)] empty:hidden",
         kind === CARD_KIND.rows &&
           clsx(
-            "[--surface-inset:calc(var(--card-inset)-var(--card-row-inset))] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-row-inset)] [--row-pad-block:var(--space-1)] bg-[var(--group-fill)] [&_.layout-card-block]:px-[var(--card-row-inset)]",
+            "[--surface-inset:calc(var(--card-inset)-var(--card-row-inset))] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-row-inset)] [--row-pad-block:var(--space-1)] bg-[var(--group-fill)] [&_.layout-card-block]:px-[var(--card-row-inset)] [&>:where(:not(.list-row,.list-row-line,.layout-card-block,[data-row-group],:has(.list-row,.layout-card-block,[data-row-group])))]:px-[var(--card-row-inset)]",
             rowDensity === "settings" ? ["grid", SETTINGS_DENSITY] : "flex flex-col",
             ROW_LIST
           ),
@@ -622,7 +631,7 @@ export function CardBlock(
   else if (kind === CARD_BLOCK_KIND.summary) kindClass = "flex items-baseline gap-2.5 pt-3.5 pb-0";
   const attributes = {
     className: clsx(
-      "layout-card-block min-w-0 text-muted text-sm leading-[var(--leading-body)]",
+      "layout-card-block min-w-0 text-muted text-label leading-[var(--leading-body)]",
       kindClass
     ),
     "data-card-block": kind,

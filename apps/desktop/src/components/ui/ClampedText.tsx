@@ -113,21 +113,21 @@ export function ClampedText(props: ClampedTextProps): React.JSX.Element {
       <div className="relative">
         <div
           {...clip}
-          className={`${FOLDED_CLASS} text-ink text-base leading-[var(--leading-reading)]`}
+          className={`${FOLDED_CLASS} text-ink text-body leading-[var(--leading-reading)]`}
         >
           {children}
         </div>
         {over && (
           <button
             type="button"
-            className="text-muted text-sm font-medium hover:text-ink [&_svg]:transition-transform [&_svg]:duration-fast [&_svg]:ease-out aria-[expanded=true]:[&_svg]:rotate-180"
+            className="text-muted text-label font-medium hover:text-ink [&_svg]:transition-transform [&_svg]:duration-fast [&_svg]:ease-out aria-[expanded=true]:[&_svg]:rotate-180"
             aria-expanded={open}
             onClick={toggle}
           >
             <span>{open ? "Show less" : "Show all"}</span>
             <ChevronDown size={ICON.SM} aria-hidden />
             <Stack row nowrap push>
-              <span className="text-muted [font:var(--type-meta-strong)] font-normal">
+              <span className="text-muted type-meta-strong font-normal">
                 {countOf(props.words, "word")}
               </span>
             </Stack>
@@ -149,7 +149,7 @@ export function ClampedText(props: ClampedTextProps): React.JSX.Element {
       {over && (
         <button
           type="button"
-          className="mt-1 text-[length:var(--text-metadata)] font-medium text-[var(--accent-ink)] cursor-default hover:underline"
+          className="mt-1 text-[length:var(--text-metadata)] font-medium text-[color:var(--accent-ink)] cursor-default hover:underline"
           aria-expanded={open}
           onClick={toggle}
         >

@@ -14,7 +14,7 @@ export function IdLine({
       <span>{label}</span>
       <code
         title={id}
-        className="flex-1 min-w-0 truncate text-ink-soft font-mono text-xs font-medium leading-[var(--leading-metadata)]"
+        className="flex-1 min-w-0 truncate text-ink-soft font-mono text-metadata font-medium leading-[var(--leading-metadata)]"
       >
         {id}
       </code>

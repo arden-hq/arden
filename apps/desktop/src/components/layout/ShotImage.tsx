@@ -13,8 +13,8 @@ export function ShotImage({
     <img
       className={
         size === "frame"
-          ? "w-full rounded-menu shadow-pop block"
-          : "w-13 h-9 object-cover object-top rounded-tag shadow-[0_0_0_1px_var(--line)]"
+          ? "shot-image w-full rounded-menu shadow-pop block"
+          : "shot-image w-13 h-9 object-cover object-top rounded-tag shadow-[0_0_0_1px_var(--line)]"
       }
       data-size={size}
       src={src}

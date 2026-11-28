@@ -29,10 +29,10 @@ function tileToneClass(tone: GlanceTone): string {
 }
 
 const GLANCE_LINK_CLASS =
-  "text-inherit font-[inherit] underline decoration-line-strong underline-offset-[3px] cursor-pointer transition-[text-decoration-color] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:decoration-current focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] focus-visible:rounded-mark group-[]/caption:decoration-transparent group-hover/tile:group-[]/caption:decoration-line-strong hover:group-[]/caption:decoration-current group-[]/cell:line-clamp-2 group-[]/cell:max-w-full group-[]/cell:text-ink-soft group-[]/cell:decoration-transparent group-[]/cell:text-balance group-hover/cell:decoration-line-strong group-[]/create:inline group-[]/create:text-ink group-[]/create:line-clamp-none group-[]/create:decoration-line-strong group-[]/create:[i_&]:decoration-transparent group-[]/create:[i_&]:text-muted group-hover/create:[i_&]:decoration-line-strong hover:group-[]/create:[i_&]:text-ink hover:group-[]/create:[i_&]:decoration-current";
+  "text-inherit type-[inherit] underline decoration-line-strong underline-offset-[3px] cursor-pointer transition-[text-decoration-color] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:decoration-current focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] focus-visible:rounded-mark [.glance-caption_&]:decoration-transparent group-hover/tile:[.glance-caption_&]:decoration-line-strong hover:[.glance-caption_&]:decoration-current [.glance-cell_&]:line-clamp-2 [.glance-cell_&]:max-w-full [.glance-cell_&]:text-ink-soft [.glance-cell_&]:decoration-transparent [.glance-cell_&]:text-balance group-hover/cell:decoration-line-strong [.glance-create_&]:inline [.glance-create_&]:text-ink [.glance-create_&]:line-clamp-none [.glance-create_&]:decoration-line-strong [.glance-create_&]:[i_&]:decoration-transparent [.glance-create_&]:[i_&]:text-muted group-hover/create:[i_&]:decoration-line-strong hover:[.glance-create_&]:[i_&]:text-ink hover:[.glance-create_&]:[i_&]:decoration-current";
 
 const GLANCE_CELL_CLASS =
-  "group/cell flex flex-col items-start gap-0.5 min-w-0 text-muted text-sm leading-[var(--leading-label)] text-left transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-surface-soft [&_i]:mt-auto [&_i]:max-w-full [&_i]:truncate [&_i]:text-xs [&_i]:leading-[var(--leading-metadata)] [&_i]:not-italic [&_i]:text-whisper";
+  "glance-cell group/cell flex flex-col items-start gap-0.5 min-w-0 text-muted type-[400_var(--text-label)/1.25_var(--sans)] text-left transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-surface-soft [&_i]:mt-auto [&_i]:max-w-full [&_i]:truncate [&_i]:type-[400_var(--text-metadata)/1.3_var(--sans)] [&_i]:not-italic [&_i]:text-whisper";
 
 export function GlancePage({
   label,
@@ -57,7 +57,7 @@ export function GlancePage({
 
 export function GlanceBar({ children }: { children: ReactNode }): ReactElement {
   return (
-    <div className="mx-1 mt-0 mb-2.5 text-sm leading-[var(--leading-body)] text-whisper [&_button]:font-[inherit] [&_button]:text-muted [&_button]:py-0.5 [&_button]:px-0 [&_button]:rounded-mark [&_button]:cursor-default [&_button:hover]:text-ink [&_button:focus-visible]:outline-none [&_button:focus-visible]:shadow-[var(--focus-ring)]">
+    <div className="mx-1 mt-0 mb-2.5 type-[400_var(--text-label)/1.4_var(--sans)] text-whisper [&_button]:type-[inherit] [&_button]:text-muted [&_button]:py-0.5 [&_button]:px-0 [&_button]:rounded-mark [&_button]:cursor-default [&_button:hover]:text-ink [&_button:focus-visible]:outline-none [&_button:focus-visible]:shadow-[var(--focus-ring)]">
       {children}
     </div>
   );
@@ -193,7 +193,7 @@ export function GlanceMid({ children }: { children: ReactNode }): ReactElement {
 
 export function GlanceNumeral({ children }: { children: ReactNode }): ReactElement {
   return (
-    <span className='flex items-baseline gap-2.5 text-ink tabular-nums tracking-[var(--tracking-heading)] [&_b]:font-[inherit] [&_b]:inline-block [&_i]:font-normal [&_i]:text-[var(--text-lede)] [&_i]:leading-none [&_i]:not-italic [&_i]:text-muted [&_i]:tracking-normal group-data-[weight="3"]/tile:font-medium group-data-[weight="3"]/tile:text-7xl group-data-[weight="3"]/tile:leading-[var(--leading-display-title)] group-data-[weight="2"]/tile:font-medium group-data-[weight="2"]/tile:text-5xl group-data-[weight="2"]/tile:leading-[var(--leading-display-title)] group-data-[calm]/board:group-data-[weight="2"]/tile:text-6xl group-data-[weight="1"]/tile:font-medium group-data-[weight="1"]/tile:text-lg group-data-[weight="1"]/tile:leading-[var(--leading-title)] group-data-[weight="1"]/tile:gap-1.5 group-data-[weight="1"]/tile:[&_i]:text-sm group-data-[tone="failing"]/tile:text-bad'>
+    <span className='flex items-baseline gap-2.5 text-ink tabular-nums tracking-[var(--tracking-heading)] [&_b]:[font-weight:inherit] [&_b]:inline-block [&_i]:type-[400_var(--text-lede)/1_var(--sans)] [&_i]:not-italic [&_i]:text-muted [&_i]:tracking-normal group-data-[weight="3"]/tile:type-[var(--weight-medium)_84px/1.1_var(--sans)] group-data-[weight="2"]/tile:type-[var(--weight-medium)_44px/1.15_var(--sans)] group-data-[calm]/board:group-data-[weight="2"]/tile:text-[length:56px] group-data-[weight="1"]/tile:type-[var(--weight-medium)_var(--text-subsection)/1.2_var(--sans)] group-data-[weight="1"]/tile:gap-1.5 group-data-[weight="1"]/tile:[&_i]:text-label group-data-[tone="failing"]/tile:text-bad'>
       {children}
     </span>
   );
@@ -215,7 +215,7 @@ export function GlanceDigits({ value }: { value: string }): ReactElement {
 
 export function GlanceCaption({ children }: { children: ReactNode }): ReactElement {
   return (
-    <span className='group/caption flex flex-col items-start gap-px max-w-full min-w-0 mt-1.5 font-medium text-[var(--text-lede)] leading-[var(--leading-subsection)] text-ink group-data-[weight="3"]/tile:text-lg group-data-[weight="3"]/tile:mt-2.5 group-data-[weight="1"]/tile:mt-0'>
+    <span className='glance-caption group/caption flex flex-col items-start gap-px max-w-full min-w-0 mt-1.5 type-[var(--weight-medium)_var(--text-lede)/1.35_var(--sans)] text-ink group-data-[weight="3"]/tile:text-subsection group-data-[weight="3"]/tile:mt-2.5 group-data-[weight="1"]/tile:mt-0'>
       {children}
     </span>
   );
@@ -244,7 +244,7 @@ export function GlanceSub({
 }): ReactElement {
   return (
     <span
-      className='max-w-full truncate text-sm leading-[var(--leading-body)] tabular-nums text-muted transition-opacity duration-[var(--motion-snap)] ease-[var(--smooth-out)] group-not-data-[tone="failing"]/tile:opacity-[calc(1-var(--reveal,0))] group-data-[weight="1"]/tile:opacity-100 group-data-[weight="1"]/tile:max-w-[calc(100%-var(--reveal,0)*92px)] group-data-[weight="2"]/tile:opacity-100 group-data-[weight="2"]/tile:max-w-[calc(100%-var(--reveal,0)*92px)]'
+      className='max-w-full truncate type-[400_var(--text-label)/1.4_var(--sans)] tabular-nums text-muted transition-opacity duration-[var(--motion-snap)] ease-[var(--smooth-out)] group-not-data-[tone="failing"]/tile:opacity-[calc(1-var(--reveal,0))] group-data-[weight="1"]/tile:opacity-100 group-data-[weight="1"]/tile:max-w-[calc(100%-var(--reveal,0)*92px)] group-data-[weight="2"]/tile:opacity-100 group-data-[weight="2"]/tile:max-w-[calc(100%-var(--reveal,0)*92px)]'
       title={title}
     >
       {children}
@@ -254,7 +254,7 @@ export function GlanceSub({
 
 export function GlanceExtra({ children }: { children: ReactNode }): ReactElement {
   return (
-    <span className='flex flex-col gap-0.5 mt-auto pt-3 max-w-[64ch] w-full min-w-0 text-sm leading-[var(--leading-body)] text-whisper [&>span]:min-w-0 [&>span]:max-w-full [&>span]:truncate group-data-[tone="failing"]/tile:pb-1'>
+    <span className='flex flex-col gap-0.5 mt-auto pt-3 max-w-[64ch] w-full min-w-0 type-[400_var(--text-label)/1.45_var(--sans)] text-whisper [&>span]:min-w-0 [&>span]:max-w-full [&>span]:truncate group-data-[tone="failing"]/tile:pb-1'>
       {children}
     </span>
   );
@@ -342,7 +342,7 @@ export function GlanceNamesToggle({
   return (
     <button
       type="button"
-      className="text-sm leading-[var(--leading-subsection)] text-whisper p-0 cursor-pointer hover:text-ink"
+      className="type-[400_var(--text-label)/1.35_var(--sans)] text-whisper p-0 cursor-pointer hover:text-ink"
       onClick={onPress}
     >
       {children}
@@ -352,7 +352,7 @@ export function GlanceNamesToggle({
 
 export function GlanceCellsLabel({ children }: { children: ReactNode }): ReactElement {
   return (
-    <div className="mt-4 mx-1 mb-1.5 font-medium text-xs leading-[var(--leading-title)] text-whisper">
+    <div className="mt-4 mx-1 mb-1.5 type-[500_var(--text-metadata)/1.2_var(--sans)] text-whisper">
       {children}
     </div>
   );
@@ -382,7 +382,7 @@ export function GlanceHiddenCell({
   return (
     <button
       type="button"
-      className="flex flex-col items-center justify-center gap-0.5 min-w-0 text-whisper text-sm leading-[var(--leading-label)] text-left bg-transparent shadow-[inset_0_0_0_1px_var(--line)] cursor-default transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-surface-soft"
+      className="flex flex-col items-center justify-center gap-0.5 min-w-0 text-whisper type-[400_var(--text-label)/1.25_var(--sans)] text-left bg-transparent shadow-[inset_0_0_0_1px_var(--line)] cursor-default transition-colors duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:bg-surface-soft"
       data-plate="cell"
       onClick={onPress}
     >
@@ -393,7 +393,7 @@ export function GlanceHiddenCell({
 
 export function GlanceCreateCell({ children }: { children: ReactNode }): ReactElement {
   return (
-    <span className={`${GLANCE_CELL_CLASS} group/create`} data-plate="cell">
+    <span className={`${GLANCE_CELL_CLASS} glance-create group/create`} data-plate="cell">
       {children}
     </span>
   );

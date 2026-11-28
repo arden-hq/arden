@@ -147,20 +147,6 @@
   max-inline-size: 100%;
   padding-inline: var(--space-1);
 }
-.board-chat .chat-reference-line .destination-link__icon {
-  display: inline-grid;
-  place-items: center;
-  inline-size: var(--trail-gutter);
-  block-size: var(--trail-gutter);
-  flex: none;
-  margin-inline-end: var(--trail-gap);
-  vertical-align: middle;
-}
-.board-chat .chat-reference-line .destination-link__icon > svg {
-  inline-size: var(--trail-glyph);
-  block-size: var(--trail-glyph);
-  margin-block: 0;
-}
 
 .board-chat {
   --text-label: var(--text-body);

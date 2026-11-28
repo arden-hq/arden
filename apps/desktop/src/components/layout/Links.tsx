@@ -37,9 +37,7 @@ export function Links({ links }: { links: readonly Link[] }): React.JSX.Element 
           >
             <span className="min-w-0 overflow-hidden text-ellipsis">{link.label}</span>
             {link.meta != null && (
-              <span className="flex-none text-muted [font:var(--type-meta)] tabular-nums">
-                {link.meta}
-              </span>
+              <span className="flex-none text-muted type-meta tabular-nums">{link.meta}</span>
             )}
           </Button>
         </li>

@@ -17,3 +17,12 @@
 @custom-variant dark (&:where(:root[data-theme="dark"], :root[data-theme="dark"] *));
 @custom-variant motion-reduce (&:where(:root[data-reduce-motion="true"], :root[data-reduce-motion="true"] *));
 @custom-variant motion-safe (&:where(:root[data-reduce-motion="false"], :root[data-reduce-motion="false"] *));
+
+@utility duration-* {
+  transition-duration: --value(--duration-*);
+}
+
+@utility type-* {
+  font-family: inherit;
+  font: --value(--type-*, [*]);
+}

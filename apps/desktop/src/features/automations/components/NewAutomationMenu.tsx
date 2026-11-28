@@ -75,7 +75,7 @@ export function NewAutomationMenu({
           trailing={
             item.cadence ? (
               <Stack row nowrap push>
-                <em className="shrink-0 whitespace-nowrap text-2xs font-medium leading-[var(--leading-metadata)] not-italic text-muted tabular-nums">
+                <em className="shrink-0 whitespace-nowrap text-fixed-metadata font-medium leading-[var(--leading-metadata)] not-italic text-muted tabular-nums">
                   {item.cadence}
                 </em>
               </Stack>
@@ -84,9 +84,11 @@ export function NewAutomationMenu({
           onClick={() => pick(item.preset)}
         >
           <span className="grid min-w-0 gap-0.5">
-            <b className="block text-xs font-medium leading-[var(--leading-label)]">{item.title}</b>
+            <b className="block text-fixed-metadata font-medium leading-[var(--leading-label)]">
+              {item.title}
+            </b>
             {item.description && (
-              <small className="block text-2xs leading-[var(--leading-metadata)] text-muted">
+              <small className="block text-fixed-metadata leading-[var(--leading-metadata)] text-muted">
                 {item.description}
               </small>
             )}

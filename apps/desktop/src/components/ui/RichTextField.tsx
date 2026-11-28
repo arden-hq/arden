@@ -45,7 +45,7 @@ export function RichTextField({
       data-placeholder={placeholder}
       data-completion={completion}
       className={clsx(
-        "relative whitespace-pre-wrap [overflow-wrap:break-word] data-[empty=true]:before:content-[attr(data-placeholder)] data-[empty=true]:before:absolute data-[empty=true]:before:max-w-full data-[empty=true]:before:text-[var(--placeholder)] data-[empty=true]:before:pointer-events-none data-[completion]:after:content-[attr(data-completion)] data-[completion]:after:text-[var(--placeholder)] data-[completion]:after:pointer-events-none",
+        "relative whitespace-pre-wrap [overflow-wrap:break-word] data-[empty=true]:before:content-[attr(data-placeholder)] data-[empty=true]:before:absolute data-[empty=true]:before:max-w-full data-[empty=true]:before:text-[color:var(--placeholder)] data-[empty=true]:before:pointer-events-none data-[completion]:after:content-[attr(data-completion)] data-[completion]:after:text-[color:var(--placeholder)] data-[completion]:after:pointer-events-none",
         className
       )}
       onKeyDown={(event) => {

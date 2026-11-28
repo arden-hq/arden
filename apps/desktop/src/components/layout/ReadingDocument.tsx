@@ -17,13 +17,13 @@ export function ReadingPage(props: ReadingPageProps): React.JSX.Element {
   const reading = props.kind === "read";
   const Crumb = reading ? "div" : "p";
   const heading = (
-    <h1 className="my-0 text-ink [font:var(--type-display-title)] tracking-[var(--tracking-title)] [overflow-wrap:anywhere] text-balance">
+    <h1 className="my-0 text-ink type-display-title tracking-[var(--tracking-title)] [overflow-wrap:anywhere] text-balance">
       {props.title}
     </h1>
   );
   return (
     <div className="mx-auto w-auto max-w-[var(--reading-width)] pt-14 pb-30 px-0">
-      <Crumb className="mt-0 mx-0 mb-3 text-muted font-medium text-xs leading-[var(--leading-metadata)] lowercase">
+      <Crumb className="mt-0 mx-0 mb-3 text-muted font-medium text-metadata leading-[var(--leading-metadata)] lowercase">
         {props.crumb}
       </Crumb>
       {reading ? (

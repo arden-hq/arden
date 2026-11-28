@@ -11,9 +11,9 @@ interface KbdProps extends Omit<HTMLAttributes<HTMLElement>, "children"> {
 type KbdPropsVariant = "key" | "text";
 
 const KBD_KEY_CLASS =
-  "kbd min-w-[var(--kbd-size)] h-[var(--kbd-size)] px-[var(--kbd-inline-padding)] inline-flex items-center justify-center rounded-[var(--kbd-radius)] text-muted bg-[var(--well)] [font:var(--type-control)] [font-size:var(--kbd-font-size)] align-middle whitespace-nowrap select-none";
+  "kbd min-w-[var(--kbd-size)] h-[var(--kbd-size)] px-[var(--kbd-inline-padding)] inline-flex items-center justify-center rounded-[var(--kbd-radius)] text-muted bg-[var(--well)] type-control [font-size:var(--kbd-font-size)] align-middle whitespace-nowrap select-none";
 const KBD_TEXT_CLASS =
-  "kbd min-w-0 h-auto p-0 bg-transparent text-inherit [font:inherit] tabular-nums";
+  "kbd min-w-0 h-auto p-0 bg-transparent text-inherit type-[inherit] tabular-nums";
 
 export function Kbd({
   keys,

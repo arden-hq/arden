@@ -8,7 +8,7 @@ type BadgeVariant = "filled" | "outline" | "ghost";
 
 const TONE_INK: Record<BadgeTone, string> = {
   neutral: "text-muted",
-  accent: "text-[var(--accent-ink)]",
+  accent: "text-[color:var(--accent-ink)]",
   ok: "text-ok",
   warn: "text-warn",
   bad: "text-bad"
@@ -59,13 +59,13 @@ function sizeClasses(
   onMedia: boolean
 ): string {
   if (onMedia) {
-    return "h-auto py-0 px-1.5 rounded-control bg-[var(--media-scrim-ground)] text-white [font:var(--type-meta)] tracking-normal";
+    return "h-auto py-0 px-1.5 rounded-control bg-[var(--media-scrim-ground)] text-white type-meta tracking-normal";
   }
   if (size === "lg") {
     let pad = hasIcon ? "pl-[var(--pill-pad-lead)] pr-[var(--pill-pad)]" : "px-[var(--pill-pad)]";
     if (variant === "ghost") pad = "px-0";
     return clsx(
-      "min-h-[var(--pill-height)] gap-[var(--pill-gap)] rounded-[var(--pill-radius)] [font:var(--type-pill)] tracking-normal tabular-nums [&_svg]:size-[var(--pill-icon)] [&_svg]:flex-none [&_small]:text-[length:var(--text-metadata)] [&_small]:opacity-80",
+      "min-h-[var(--pill-height)] gap-[var(--pill-gap)] rounded-[var(--pill-radius)] type-pill tracking-normal tabular-nums [&_svg]:size-[var(--pill-icon)] [&_svg]:flex-none [&_small]:text-[length:var(--text-metadata)] [&_small]:opacity-80",
       pad,
       wrap && "py-[max(0px,calc((var(--pill-height)-1lh)/2))]"
     );
@@ -139,7 +139,7 @@ export function Badge({
         colorClass,
         !onMedia && variant === "filled" && TONE_FILL[tone],
         !onMedia && variant === "outline" && TONE_LINE[tone],
-        inheritText && "[font:inherit]",
+        inheritText && "type-[inherit]",
         className
       )}
     >

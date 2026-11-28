@@ -285,7 +285,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
                 >
                   {message.images.length > 0 && (
                     <span
-                      className="board-queue-stack__thumbnails flex flex-none items-center gap-1 [&>:is(img,span)]:size-7 [&>:is(img,span)]:grid [&>:is(img,span)]:place-items-center [&>:is(img,span)]:object-cover [&>:is(img,span)]:rounded-tag [&>:is(img,span)]:bg-[color-mix(in_oklab,var(--background)_40%,transparent)] [&>:is(img,span)]:shadow-[inset_0_0_0_1px_var(--line)] [&>span]:[font:var(--type-meta-strong)] [&>span]:tabular-nums"
+                      className="board-queue-stack__thumbnails flex flex-none items-center gap-1 [&>:is(img,span)]:size-7 [&>:is(img,span)]:grid [&>:is(img,span)]:place-items-center [&>:is(img,span)]:object-cover [&>:is(img,span)]:rounded-tag [&>:is(img,span)]:bg-[color-mix(in_oklab,var(--background)_40%,transparent)] [&>:is(img,span)]:shadow-[inset_0_0_0_1px_var(--line)] [&>span]:type-meta-strong [&>span]:tabular-nums"
                       aria-hidden
                     >
                       {message.images.slice(0, 3).map((image, imageIndex) => (

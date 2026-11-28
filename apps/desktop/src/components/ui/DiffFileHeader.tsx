@@ -17,7 +17,7 @@ export function DiffFileHeader({
   const [copied, flashCopied] = useTimeoutFlag(MOTION.copyFeedback * 1000);
   return (
     <div
-      className="diff-file-header @container/diff flex items-center gap-2 min-w-0 [font:var(--type-meta)]"
+      className="diff-file-header @container/diff flex items-center gap-2 min-w-0 type-meta"
       data-reveal-scope
     >
       {from !== undefined && (

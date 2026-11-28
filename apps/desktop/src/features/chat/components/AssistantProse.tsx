@@ -81,7 +81,10 @@ export const AssistantProse = memo(function AssistantProse({
             }
             if (sessionId === null) {
               return (
-                <p key={`visualization:${part.reference.ref}`} className="text-sm text-muted">
+                <p
+                  key={`visualization:${part.reference.ref}`}
+                  className="text-fixed-label leading-[calc(1.25/0.875)] text-muted"
+                >
                   {part.reference.summary || "Visualization unavailable"}
                 </p>
               );

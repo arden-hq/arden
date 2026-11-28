@@ -33,15 +33,15 @@ function styleFor(variant: ChipVariant, tone: ChipTone, active: boolean): string
   if (variant === "well")
     return "bg-[var(--panel-soft)] text-ink hover:bg-[var(--state-selected-bg)]";
   if (variant === "filled") {
-    if (tone === "accent") return "bg-accent text-[var(--on-accent)]";
-    if (tone === "ink") return "bg-ink text-[var(--paper)]";
+    if (tone === "accent") return "bg-accent text-[color:var(--on-accent)]";
+    if (tone === "ink") return "bg-ink text-[color:var(--paper)]";
     return "bg-surface text-ink border border-line";
   }
   if (!active) {
     return "border border-transparent text-muted hover:bg-fill-hover hover:text-ink";
   }
   if (tone === "accent")
-    return "border border-transparent bg-accent-soft text-[var(--accent-ink)] hover:opacity-90";
+    return "border border-transparent bg-accent-soft text-[color:var(--accent-ink)] hover:opacity-90";
   if (tone === "ink") return "border border-transparent bg-ink text-on-ink";
   return "bg-surface text-ink shadow-[var(--shadow-sm)] border border-line";
 }
@@ -72,12 +72,12 @@ export function Chip({
       data-tone={tone}
       {...rest}
       className={clsx(
-        "chip inline-flex items-center tracking-[var(--tracking-title)] transition-[background-color,border-color,box-shadow,color,transform,scale] duration-check ease-out select-none active:scale-[var(--press-scale)]",
+        "chip inline-flex items-center tracking-[var(--tracking-title)] transition-[background-color,border-color,box-shadow,color,transform,scale] duration-check ease-out select-none",
         sizeClass[size],
         leading != null ? ICON_SIDE.left : TEXT_SIDE.left,
         trailing != null ? ICON_SIDE.right : TEXT_SIDE.right,
         styleFor(variant, tone, active),
-        disabled && "cursor-not-allowed pointer-events-none active:scale-100",
+        disabled ? "cursor-not-allowed pointer-events-none" : "active:scale-[var(--press-scale)]",
         className
       )}
     >

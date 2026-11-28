@@ -50,7 +50,7 @@ export function SitePermissionPrompt({
     >
       {request !== null && (
         <>
-          <p className="text-sm text-ink">
+          <p className="text-fixed-label leading-[calc(1.25/0.875)] text-ink">
             {siteName(request.origin)} wants your {listWords(request.permissions)}
           </p>
           <ApprovalDecisionRow

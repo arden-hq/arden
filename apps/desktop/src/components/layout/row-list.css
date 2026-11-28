@@ -7,9 +7,6 @@
   inherits: false;
 }
 :root {
-  --list-row-height: initial;
-  --list-row-pad-block: initial;
-  --toolbar-gap: var(--space-2);
   --row-gap-tight: var(--space-1-5);
   --row-gap-regular: var(--space-2);
   --row-gap-wide: var(--space-2-5);
@@ -55,8 +52,7 @@
     calc(var(--row-pad-inline) - var(--row-lead-hang) - var(--row-field-border, 0px));
   border: 0;
   color: var(--row-ink, var(--ink-soft));
-  --row-rest-bg: none;
-  background: var(--row-rest-bg);
+  background: var(--row-rest-bg, none);
   font-size: var(--row-font-size, var(--text-label));
   line-height: var(--leading-body);
   text-align: start;

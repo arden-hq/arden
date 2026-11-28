@@ -43,7 +43,7 @@ export function ComposerPickerSection({
 export function ComposerPickerStatus({ children }: { children: ReactNode }): JSX.Element {
   return (
     <div
-      className="py-2 px-[calc(var(--space-1-5)+var(--space-2)+var(--row-lead-glyph)+var(--row-gap-regular))] text-muted text-xs"
+      className="py-2 px-[calc(var(--space-1-5)+var(--space-2)+var(--row-lead-glyph)+var(--row-gap-regular))] text-muted text-metadata"
       role="status"
     >
       {children}
@@ -53,7 +53,7 @@ export function ComposerPickerStatus({ children }: { children: ReactNode }): JSX
 
 export function ComposerPickerFooter({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <div className="flex items-center gap-3 py-1.5 px-[calc(var(--space-1-5)+var(--space-2)+var(--row-lead-glyph)+var(--row-gap-regular))] bg-[color-mix(in_oklab,var(--panel-soft)_60%,transparent)] text-muted text-2xs select-none [&>:last-child]:ms-auto [&>:is(:first-child,:last-child)]:shrink-0">
+    <div className="flex items-center gap-3 py-1.5 px-[calc(var(--space-1-5)+var(--space-2)+var(--row-lead-glyph)+var(--row-gap-regular))] bg-[color-mix(in_oklab,var(--panel-soft)_60%,transparent)] text-muted text-[length:var(--text-2xs)] select-none [&>:last-child]:ms-auto [&>:is(:first-child,:last-child)]:shrink-0">
       {children}
     </div>
   );
@@ -68,7 +68,7 @@ export function ComposerPickerHint({
 }): JSX.Element {
   return (
     <span className="inline-flex items-center gap-1.5 min-w-0 whitespace-nowrap [&>:last-child]:overflow-hidden [&>:last-child]:text-ellipsis">
-      <span className="shrink-0 inline-flex items-center justify-center min-w-4 h-4 px-1 border border-line rounded-mark bg-surface text-muted text-2xs">
+      <span className="shrink-0 inline-flex items-center justify-center min-w-4 h-4 px-1 border border-line rounded-mark bg-surface text-muted text-[length:var(--text-2xs)]">
         {icon}
       </span>
       <span>{label}</span>

@@ -53,8 +53,10 @@ function NestedViewLayers({
   return (
     <div
       className={clsx(
-        "relative overflow-clip [overflow-clip-margin:4px] transition-[width,height] duration-panel ease-out motion-reduce:duration-[var(--motion-reduced)]",
-        reducedMotion && "duration-[var(--motion-reduced)]"
+        "relative overflow-clip [overflow-clip-margin:4px] transition-[width,height] ease-out",
+        reducedMotion
+          ? "duration-[var(--motion-reduced)]"
+          : "duration-panel motion-reduce:duration-[var(--motion-reduced)]"
       )}
       data-reduced={reducedMotion ? "" : undefined}
       style={size ? { width: size.width, height: size.height } : undefined}
@@ -66,8 +68,10 @@ function NestedViewLayers({
           <div
             key={layer.id}
             className={clsx(
-              "nested-views__layer relative [.arden-context-menu_&]:min-w-[calc(10rem-2*var(--row-inset))] transition-[opacity,filter] duration-[var(--motion-sheet)] ease-[var(--motion-text-swap-ease)] motion-reduce:duration-[var(--motion-reduced)] aria-[hidden]:absolute aria-[hidden]:top-0 aria-[hidden]:start-0 aria-[hidden]:opacity-0 aria-[hidden]:blur-[var(--motion-blur-content-swap)] aria-[hidden]:pointer-events-none motion-reduce:aria-[hidden]:blur-none",
-              reducedMotion && "duration-[var(--motion-reduced)] aria-[hidden]:blur-none",
+              "nested-views__layer relative [.arden-context-menu_&]:min-w-[calc(10rem-2*var(--row-inset))] transition-[opacity,filter] ease-[var(--motion-text-swap-ease)] aria-[hidden]:absolute aria-[hidden]:top-0 aria-[hidden]:start-0 aria-[hidden]:opacity-0 aria-[hidden]:blur-[var(--motion-blur-content-swap)] aria-[hidden]:pointer-events-none motion-reduce:aria-[hidden]:blur-none",
+              reducedMotion
+                ? "duration-[var(--motion-reduced)] aria-[hidden]:blur-none"
+                : "duration-[var(--motion-sheet)] motion-reduce:duration-[var(--motion-reduced)]",
               enter &&
                 !reducedMotion &&
                 "motion-safe:starting:opacity-0 motion-safe:starting:blur-[var(--motion-blur-content-swap)]",

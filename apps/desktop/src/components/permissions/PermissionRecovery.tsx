@@ -56,7 +56,7 @@ export function PermissionRecovery({
 
   return (
     <span
-      className="inline-flex flex-wrap items-center gap-1.5 my-1.5 text-xs text-muted [&>[role=status]]:basis-full [&>[role=alert]]:basis-full"
+      className="inline-flex flex-wrap items-center gap-1.5 my-1.5 text-metadata text-muted [&>[role=status]]:basis-full [&>[role=alert]]:basis-full"
       role="group"
       aria-label="File access recovery"
     >

@@ -13,7 +13,7 @@ export function MessageBox({
   readonly children: ReactNode;
 }): ReactNode {
   return (
-    <div className="board-message layout-message-box w-fit max-w-full">
+    <div className="board-message layout-message-box">
       {tray}
       {above && (
         <div className="layout-message-box__above flex flex-col gap-1 [contain:inline-size] mb-1.5">

@@ -69,7 +69,7 @@ export function StackedColumns({
       data-focus={focusKey !== null || undefined}
     >
       <svg
-        className="block w-full h-auto [&_text]:[font:var(--type-meta)] [&_text]:fill-[var(--muted)] [&_text]:tabular-nums"
+        className="block w-full h-auto [&_text]:type-meta [&_text]:fill-[var(--muted)] [&_text]:tabular-nums"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="group"
         aria-label={label}
@@ -77,7 +77,7 @@ export function StackedColumns({
         {gridValues.map((value) => (
           <line
             key={value}
-            className="stroke-[var(--chart-grid)] stroke-1"
+            className="stroke-[color:var(--chart-grid)] stroke-1"
             x1={PAD_LEFT}
             x2={WIDTH - PAD_RIGHT}
             y1={y(value)}
@@ -88,7 +88,7 @@ export function StackedColumns({
           {format(top)}
         </text>
         <line
-          className="stroke-[var(--line-strong)] stroke-1"
+          className="stroke-[color:var(--line-strong)] stroke-1"
           x1={PAD_LEFT}
           x2={WIDTH - PAD_RIGHT}
           y1={y(0)}
@@ -146,7 +146,7 @@ export function StackedColumns({
             <ChartHit
               key={column.key}
               as="g"
-              className="[&:focus-visible_.stacked-columns\_\_band]:stroke-[var(--ink)] [&:focus-visible_.stacked-columns\_\_band]:stroke-2"
+              className="[&:focus-visible_.stacked-columns\_\_band]:stroke-[color:var(--ink)] [&:focus-visible_.stacked-columns\_\_band]:stroke-2"
               hover={hover}
               hitKey={column.key}
               label={column.focusLabel}

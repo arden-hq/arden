@@ -206,12 +206,16 @@ function Section({
             lead={<Icon size={ICON.XS} />}
           >
             {entry.kind === "chat" || entry.kind === "reference" ? (
-              <span className="text-sm font-medium text-ink truncate min-w-0">{entry.name}</span>
+              <span className="text-fixed-label leading-[calc(1.25/0.875)] font-medium text-ink truncate min-w-0">
+                {entry.name}
+              </span>
             ) : (
-              <span className="font-mono text-sm font-medium text-ink shrink-0">/{entry.name}</span>
+              <span className="font-mono text-fixed-label leading-[calc(1.25/0.875)] font-medium text-ink shrink-0">
+                /{entry.name}
+              </span>
             )}
             <span
-              className="text-sm text-muted truncate flex-1 min-w-0 text-right"
+              className="text-fixed-label leading-[calc(1.25/0.875)] text-muted truncate flex-1 min-w-0 text-right"
               title={entry.description}
             >
               {entry.description}
@@ -281,7 +285,10 @@ export function PromptHistoryPicker({
             quiet
             lead={<History size={ICON.XS} />}
           >
-            <span className="text-sm text-ink truncate min-w-0 flex-1 text-left" title={prompt}>
+            <span
+              className="text-fixed-label leading-[calc(1.25/0.875)] text-ink truncate min-w-0 flex-1 text-left"
+              title={prompt}
+            >
               {prompt}
             </span>
           </PickerRow>

@@ -80,7 +80,7 @@ const ICON_TONE_CLASS: Record<IconTone, string> = {
   faint:
     "text-muted hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--state-hover-bg)]",
   primary:
-    "text-[var(--paper)] bg-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-[var(--paper)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:opacity-90 hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-ink",
+    "text-[color:var(--paper)] bg-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-[color:var(--paper)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:opacity-90 hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-ink",
   secondary:
     "text-ink bg-[var(--control-bg)] shadow-[var(--control-shadow)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--control-hover-bg)]"
 };
@@ -98,7 +98,7 @@ const BUTTON_VARIANT_CLASS: Record<Exclude<ButtonVariant, "bare">, string> = {
   secondary:
     "text-ink bg-[var(--control-bg)] shadow-[var(--control-shadow)] hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--control-hover-bg)]",
   primary:
-    "text-[var(--on-action)] bg-[var(--action)] shadow-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:opacity-90 hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--action)]",
+    "text-[color:var(--on-action)] bg-[var(--action)] shadow-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:opacity-90 hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--action)]",
   ghost:
     "[--hang-ink:1] text-muted bg-transparent shadow-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--state-hover-bg)]",
   quiet:
@@ -111,16 +111,16 @@ const BUTTON_VARIANT_CLASS: Record<Exclude<ButtonVariant, "bare">, string> = {
 
 const BUTTON_TEXT_ROLE_CLASS: Record<ButtonPropsTextRole, string> = {
   metadata:
-    "px-[var(--button-pad-inline-metadata)] [--hang-start:var(--button-pad-inline-metadata)] [--hang-end:var(--button-pad-inline-metadata)] [--hang-ink:1] min-h-0 text-muted bg-transparent shadow-none [font:inherit] text-[length:var(--text-metadata)] font-normal cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-transparent hover:not-aria-[disabled=true]:not-aria-[busy=true]:shadow-none active:transform-none",
+    "px-[var(--button-pad-inline-metadata)] [--hang-start:var(--button-pad-inline-metadata)] [--hang-end:var(--button-pad-inline-metadata)] [--hang-ink:1] min-h-0 text-muted bg-transparent shadow-none type-[inherit] text-[length:var(--text-metadata)] font-normal cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-transparent hover:not-aria-[disabled=true]:not-aria-[busy=true]:shadow-none active:transform-none",
   inline:
-    "px-[var(--button-pad-inline-metadata)] [--hang-start:var(--button-pad-inline-metadata)] [--hang-end:var(--button-pad-inline-metadata)] [--hang-ink:1] min-h-0 text-muted bg-transparent shadow-none [font:var(--weight-medium)_var(--text-label)/1.2_var(--sans)] cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-transparent hover:not-aria-[disabled=true]:not-aria-[busy=true]:shadow-none active:transform-none",
+    "px-[var(--button-pad-inline-metadata)] [--hang-start:var(--button-pad-inline-metadata)] [--hang-end:var(--button-pad-inline-metadata)] [--hang-ink:1] min-h-0 text-muted bg-transparent shadow-none type-[var(--weight-medium)_var(--text-label)/1.2_var(--sans)] cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-transparent hover:not-aria-[disabled=true]:not-aria-[busy=true]:shadow-none active:transform-none",
   add: "",
   toolbar: "",
-  link: "px-0 [--hang-start:0px] [--hang-end:0px] min-h-0 border-0 text-muted bg-none shadow-none [font:var(--type-label)] underline decoration-line-strong underline-offset-[3px] cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:shadow-none",
-  name: "px-0 [--hang-start:0px] [--hang-end:0px] min-h-0 min-w-0 overflow-hidden border-0 text-inherit bg-none shadow-none [font:inherit] text-left text-ellipsis whitespace-nowrap cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-inherit hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:underline hover:not-aria-[disabled=true]:not-aria-[busy=true]:underline-offset-[3px]"
+  link: "px-0 [--hang-start:0px] [--hang-end:0px] min-h-0 border-0 text-muted bg-none shadow-none type-label underline decoration-line-strong underline-offset-[3px] cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-ink hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:shadow-none",
+  name: "px-0 [--hang-start:0px] [--hang-end:0px] min-h-0 min-w-0 overflow-hidden border-0 text-inherit bg-none shadow-none type-[inherit] text-left text-ellipsis whitespace-nowrap cursor-pointer hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-inherit hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-none hover:not-aria-[disabled=true]:not-aria-[busy=true]:underline hover:not-aria-[disabled=true]:not-aria-[busy=true]:underline-offset-[3px]"
 };
 
-const ICON_BUTTON_CLASS = String.raw`arden-icon-button [--hang-start:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] [--hang-end:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] relative grid place-items-center flex-none p-0 rounded-[var(--end-control-radius,var(--r-icon))] transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [&>svg]:size-[var(--icon-size)] [&>.t-icon-swap]:size-[var(--icon-size)] [&_.t-icon]:size-[var(--icon-size)] [&_.t-icon>svg]:size-[var(--icon-size)] [&_.t-icon]:items-center [&_.t-icon]:justify-center [.line\_\_end_&]:shrink-0 [.rail-actions>&]:bg-[var(--state-hover-bg)] [.rail-actions>&]:text-muted [.rail-actions>&:hover]:bg-[var(--state-selected-bg)] [.rail-actions>&:hover]:text-ink-soft`;
+const ICON_BUTTON_CLASS = String.raw`arden-icon-button [--hang-start:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] [--hang-end:calc((var(--icon-button-size)-var(--icon-size))/2+var(--control-glyph-bearing))] relative grid place-items-center flex-none p-0 rounded-[var(--end-control-radius,var(--r-icon))] transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [&>svg]:size-[var(--icon-size)] [&>.t-icon-swap]:size-[var(--icon-size)] [&_.t-icon]:size-[var(--icon-size)] [&_.t-icon>svg]:size-[var(--icon-size)] [&_.t-icon]:items-center [&_.t-icon]:justify-center [.line\_\_end_&]:shrink-0 [[data-end=icon]>.line\_\_end_&]:[--icon-button-size:var(--end-control)] [.rail-actions>&]:bg-[var(--state-hover-bg)] [.rail-actions>&]:text-muted [.rail-actions>&:hover]:bg-[var(--state-selected-bg)] [.rail-actions>&:hover]:text-ink-soft`;
 
 const BUTTON_CLASS = String.raw`arden-button [--hang-ink:0] inline-flex items-center justify-center gap-[var(--button-gap,var(--space-2))] py-0 rounded-control text-[length:var(--text-label)] font-medium whitespace-nowrap transition-[background,color,transform] duration-fast ease-out active:not-aria-[disabled=true]:not-aria-[busy=true]:scale-[var(--press-scale)] aria-[disabled=true]:cursor-default aria-[busy=true]:relative aria-[busy=true]:not-disabled:text-muted disabled:cursor-not-allowed disabled:transform-none aria-[busy=true]:disabled:cursor-wait focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] [.line\_\_end_&]:shrink [.line\_\_end_&]:overflow-hidden [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:min-w-0 [&>:not(svg,.arden-button\_\_icon)]:[.line\_\_end_&]:truncate [.rail-actions>&]:bg-[var(--state-hover-bg)] [.rail-actions>&]:text-muted [.rail-actions>&:hover]:bg-[var(--state-selected-bg)] [.rail-actions>&:hover]:text-ink-soft`;
 
@@ -242,9 +242,7 @@ export function Button({
           ? ICON_FOOTPRINT_CLASS[iconFootprint]
           : clsx(ICON_SIZE_CLASS[size], "w-[var(--icon-button-size)] h-[var(--icon-button-size)]"),
         ICON_TONE_CLASS[iconTone],
-        active && !danger && "text-ink bg-[var(--state-selected-bg)]",
-        danger && "hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-bad",
-        danger && active && "text-bad bg-[var(--danger-bg)]",
+        "data-[active=true]:text-ink data-[active=true]:bg-[var(--state-selected-bg)] data-[danger=true]:hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-bad data-[danger=true]:data-[active=true]:text-bad data-[danger=true]:data-[active=true]:bg-[var(--danger-bg)]",
         className
       )}
       onClick={press}
@@ -273,7 +271,12 @@ export function Button({
         BUTTON_CLASS,
         steady !== "compact" && BUTTON_IN_LINE_END_CLASS,
         BUTTON_SIZE_CLASS[size],
-        BUTTON_VARIANT_CLASS[variant],
+        !(
+          textRole === "metadata" ||
+          textRole === "inline" ||
+          textRole === "link" ||
+          textRole === "name"
+        ) && BUTTON_VARIANT_CLASS[variant],
         Leading &&
           !Trailing &&
           (size === "sm"
@@ -298,10 +301,7 @@ export function Button({
         tone === "accent" && "text-accent-strong",
         tone === "danger" &&
           "text-bad hover:not-aria-[disabled=true]:not-aria-[busy=true]:text-bad hover:not-aria-[disabled=true]:not-aria-[busy=true]:bg-[var(--danger-line)]",
-        active &&
-          (tone === "accent"
-            ? "bg-accent-soft shadow-[var(--shadow-2),inset_0_0_0_1px_color-mix(in_oklab,var(--accent)_50%,transparent)]"
-            : "text-ink bg-[var(--state-selected-bg)]"),
+        "data-[active=true]:text-ink data-[active=true]:bg-[var(--state-selected-bg)] data-[tone=accent]:data-[active=true]:text-accent-strong data-[tone=accent]:data-[active=true]:bg-accent-soft data-[tone=accent]:data-[active=true]:shadow-[var(--shadow-2),inset_0_0_0_1px_color-mix(in_oklab,var(--accent)_50%,transparent)]",
         className
       )}
       onClick={press}

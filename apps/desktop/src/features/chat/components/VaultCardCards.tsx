@@ -109,10 +109,14 @@ export function PayCard({
       allowDisabled={touchId === undefined}
       onDecision={(decision) => (decision === APPROVAL_DECISION.reject ? step.deny() : pay())}
     >
-      <div className="text-sm text-ink">{card.card}</div>
-      {card.reason && <div className="text-sm text-muted">{card.reason}</div>}
-      <div className="text-sm text-muted">{AMOUNT_SOURCE}</div>
-      {touchId === false && <div className="text-sm text-muted">{NO_TOUCH_ID}</div>}
+      <div className="text-fixed-label leading-[calc(1.25/0.875)] text-ink">{card.card}</div>
+      {card.reason && (
+        <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">{card.reason}</div>
+      )}
+      <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">{AMOUNT_SOURCE}</div>
+      {touchId === false && (
+        <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">{NO_TOUCH_ID}</div>
+      )}
       {step.refused && <InlineError>{step.refused}</InlineError>}
     </SecretApprovalCard>
   );
@@ -143,8 +147,12 @@ export function FrameCard({
       disabled={!live || step.busy}
       onDecision={(decision) => (decision === APPROVAL_DECISION.reject ? step.deny() : allow())}
     >
-      <div className="text-sm text-ink">{frameSource(card)}</div>
-      <div className="text-sm text-muted">Arden does not know this payment company.</div>
+      <div className="text-fixed-label leading-[calc(1.25/0.875)] text-ink">
+        {frameSource(card)}
+      </div>
+      <div className="text-fixed-label leading-[calc(1.25/0.875)] text-muted">
+        Arden does not know this payment company.
+      </div>
       {step.refused && <InlineError>{step.refused}</InlineError>}
     </SecretApprovalCard>
   );

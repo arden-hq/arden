@@ -52,9 +52,7 @@ export function AskShell({
           title={
             <h2
               className={`my-0 max-w-[60ch] text-ink [text-wrap:pretty] ${
-                state === "open"
-                  ? "[font:var(--type-body)] font-medium"
-                  : "line-clamp-2 [font:var(--type-chat-title)]"
+                state === "open" ? "type-body font-medium" : "line-clamp-2 type-chat-title"
               }`}
               title={inlineLabel(heading)}
             >

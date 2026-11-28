@@ -66,7 +66,7 @@ export function Toolbar({
       data-wrap={wrap || undefined}
       data-line=""
       className={clsx(
-        "flex items-center gap-[var(--toolbar-gap,var(--space-2))]",
+        "toolbar flex items-center gap-[var(--toolbar-gap,var(--space-2))]",
         chrome === undefined ? GAP_VAR[gap] : CHROME_CLASS[chrome],
         wrap && "flex-wrap",
         className

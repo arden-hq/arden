@@ -138,9 +138,11 @@ export function ConfirmAction({
         ariaLabel={`${label}?`}
         size={choices === undefined ? "sm" : "md"}
       >
-        <p className="text-sm font-medium text-ink text-pretty">{label}?</p>
+        <p className="text-fixed-label leading-[calc(1.25/0.875)] font-medium text-ink text-pretty">
+          {label}?
+        </p>
         {description !== undefined && (
-          <p className="mt-1 text-xs leading-[var(--leading-body)] text-muted text-pretty">
+          <p className="mt-1 text-fixed-metadata leading-[var(--leading-body)] text-muted text-pretty">
             {description}
           </p>
         )}

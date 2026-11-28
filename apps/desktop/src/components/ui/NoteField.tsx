@@ -4,7 +4,7 @@ import { useScrollFade } from "@/components/ui/scrollFade";
 import clsx from "clsx";
 
 const NOTE_FIELD_CLASS =
-  "arden-note-field w-full p-0 border-0 outline-none text-ink bg-transparent [font:var(--type-body)] resize-none placeholder:text-[var(--placeholder)]";
+  "arden-note-field w-full p-0 border-0 outline-none text-ink bg-transparent type-body resize-none placeholder:text-[color:var(--placeholder)]";
 
 export function NoteInput({
   ref,

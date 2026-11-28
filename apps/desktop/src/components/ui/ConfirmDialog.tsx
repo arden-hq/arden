@@ -63,11 +63,11 @@ export function ConfirmDialog({
         </>
       }
     >
-      <h2 className="my-0 text-ink text-lg font-semibold tracking-[var(--tracking-heading)]">
+      <h2 className="my-0 text-ink text-subsection font-semibold tracking-[var(--tracking-heading)]">
         {title}
       </h2>
       {message === undefined ? null : (
-        <p className="mt-2 mb-0 text-muted text-sm leading-[var(--leading-body)]">{message}</p>
+        <p className="mt-2 mb-0 text-muted text-label leading-[var(--leading-body)]">{message}</p>
       )}
       {field === undefined ? null : (
         <ConfirmDialogField field={field} open={open} onEnter={blocked ? undefined : onConfirm} />

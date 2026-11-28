@@ -74,7 +74,7 @@ export function ApprovalPresentationDetails({
   return (
     <ApprovalSections kind="details">
       {presentation.subject.kind === PRESENTATION_TEXT.text ? (
-        <p className="text-sm font-medium text-ink [overflow-wrap:anywhere]">
+        <p className="text-fixed-label leading-[calc(1.25/0.875)] font-medium text-ink [overflow-wrap:anywhere]">
           {presentation.subject.text}
         </p>
       ) : null}
@@ -157,16 +157,18 @@ function ApprovalFields({
       )}
       {body.kind === PRESENTATION_BODY.body && (
         <Stack gap="xs">
-          <div className="text-xs font-medium text-muted">{body.label}</div>
+          <div className="text-fixed-metadata leading-[calc(1/0.75)] font-medium text-muted">
+            {body.label}
+          </div>
           {scrollBody ? (
             <EdgeScroll
-              className="max-h-[var(--approval-nested-payload-cap,8.4em)] overflow-y-auto overscroll-contain [--scroll-edge-start:var(--space-3)] [--scroll-edge-end:var(--space-4)] whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-ink"
+              className="max-h-[var(--approval-nested-payload-cap,8.4em)] overflow-y-auto overscroll-contain [--scroll-edge-start:var(--space-3)] [--scroll-edge-end:var(--space-4)] whitespace-pre-wrap [overflow-wrap:anywhere] text-label leading-relaxed text-ink"
               tabIndex={0}
             >
               {bodyContent}
             </EdgeScroll>
           ) : (
-            <div className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-ink">
+            <div className="whitespace-pre-wrap [overflow-wrap:anywhere] text-fixed-label leading-relaxed text-ink">
               {bodyContent}
             </div>
           )}

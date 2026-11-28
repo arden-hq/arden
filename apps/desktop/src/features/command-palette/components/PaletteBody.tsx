@@ -255,7 +255,7 @@ export function PaletteBody({
             }}
             placeholder={view.placeholder}
             spellCheck={false}
-            className="min-w-0 flex-1 h-full p-0 border-0 outline-none text-ink bg-transparent [font:var(--weight-heading)_var(--text-lede)/1.2_var(--sans)] focus-visible:outline-none placeholder:text-placeholder"
+            className="min-w-0 flex-1 h-full py-0 border-0 outline-none text-ink bg-transparent type-[var(--weight-heading)_var(--text-lede)/1.2_var(--sans)] focus-visible:outline-none placeholder:text-placeholder"
           />
         </div>
       </div>
@@ -301,7 +301,7 @@ export function PaletteBody({
                                 node: (
                                   <>
                                     {entry.hint && (
-                                      <span className="min-w-0 flex-none text-muted [font:var(--type-meta-strong)] truncate">
+                                      <span className="min-w-0 flex-none text-muted type-meta-strong truncate">
                                         {entry.space === undefined ? (
                                           entry.hint
                                         ) : (

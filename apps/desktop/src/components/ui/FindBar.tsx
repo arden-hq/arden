@@ -56,7 +56,7 @@ export function FindBar({
       ref={boxRef}
       role="search"
       aria-label={label}
-      className="absolute top-[var(--find-bar-top)] right-4 z-[calc(var(--z-popover)+1)] rounded-control text-muted bg-[var(--panel)] shadow-md"
+      className="find-bar absolute top-[var(--find-bar-top)] right-4 z-[calc(var(--z-popover)+1)] rounded-control text-muted bg-[var(--panel)] shadow-md"
       data-escape-scope
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -80,10 +80,10 @@ export function FindBar({
             event.preventDefault();
             onStep(event.shiftKey ? -1 : 1);
           }}
-          className="flex-1 w-42 min-h-[var(--control-size-sm)] border-0 outline-none text-ink bg-transparent text-sm placeholder:text-[var(--placeholder)]"
+          className="flex-1 w-42 min-h-[var(--control-size-sm)] border-0 outline-none text-ink bg-transparent text-label placeholder:text-[color:var(--placeholder)]"
         />
         <span
-          className="min-w-14 text-muted [font:var(--type-meta-strong)] text-right tabular-nums"
+          className="min-w-14 text-muted type-meta-strong text-right tabular-nums"
           aria-live="polite"
         >
           <AnimatedValue>{countText}</AnimatedValue>
