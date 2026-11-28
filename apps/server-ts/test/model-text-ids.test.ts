@@ -13,6 +13,7 @@ const MESSAGE_UUID = "bd88f742-571d-4359-bde5-306ca64f5c2f"
 it("names the other chat in a thread line and never a thread id", () => {
   const rendered = renderThreadLocations([
     {
+      ref: "pricing~cccccc",
       name: "Pricing",
       side: THREAD_SIDE.source,
       location: THREAD_LOCATION.target,
@@ -22,7 +23,7 @@ it("names the other chat in a thread line and never a thread id", () => {
       target: { ref: "pricing-chat~bbbbbb", name: "Pricing chat" }
     }
   ])
-  expect(rendered).toContain('thread_bring_back with session_ref "pricing-chat~bbbbbb"')
+  expect(rendered).toContain('thread_bring_back with thread_ref "pricing~cccccc"')
   expect(rendered).not.toContain("thread_id")
   expect(rendered).not.toContain("question:")
 })

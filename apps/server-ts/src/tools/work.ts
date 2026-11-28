@@ -40,9 +40,7 @@ interface WorkToolServices {
 }
 
 const BringBackParametersSchema = Schema.Struct({
-  session_ref: nonEmptyField(
-    "The session_ref of the chat the thread moved to, from the Threads context."
-  )
+  thread_ref: nonEmptyField("The thread_ref of the moved thread, from the Threads context.")
 })
 
 const thisChat = (
@@ -208,7 +206,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
     summary: "Brings a thread that moved to another chat back here.",
     discovery: { group: "sessions" },
     description:
-      "Bring a thread that moved to another chat back into this chat, when the user asks to continue it here. session_ref is the other chat the Threads context says the thread moved to. The other chat stops working on it; continue the thread here afterwards. Never call it on your own initiative.",
+      "Bring a thread that moved to another chat back into this chat, when the user asks to continue it here. thread_ref is the moved thread's name in the Threads context. The other chat stops working on it; continue the thread here afterwards. Never call it on your own initiative.",
     parameters: Schema.toStandardSchemaV1(BringBackParametersSchema),
     metadata: writeToolMeta({
       effect: "arden_db",
@@ -223,7 +221,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
       await applyTool(
         effects,
         services.focusChoices.bringBack({
-          targetSessionRef: input.session_ref,
+          threadRef: input.thread_ref,
           sessionId: ctx.run.sessionId,
           clientId: `bring-back:${ctx.run.runId}:${ctx.toolCallId}`
         }),
@@ -237,7 +235,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
         ),
         thisChat(services, ctx.run)
       ])
-      const thread = threads.find((record) => record.target.ref === input.session_ref)
+      const thread = threads.find((record) => record.ref === input.thread_ref)
       return {
         result:
           "The thread is back in this chat; the other chat stopped working on it. Continue it here now.",
@@ -245,7 +243,7 @@ const makeWorkTools = (services: WorkToolServices): ReadonlyArray<ServerTool> =>
         host: appliedReceipt(
           ctx,
           inChatTarget({
-            resourceRef: `thread:${input.session_ref}`,
+            resourceRef: `thread:${input.thread_ref}`,
             title: thread?.name ?? "Thread",
             chat
           })

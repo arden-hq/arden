@@ -455,23 +455,25 @@ export const makeFocusChoiceStore = ({
         const now = DateTime.formatIso(yield* DateTime.now)
         return yield* writer.transact(
           Effect.gen(function* () {
-            const row = (yield* selectChoiceRows(
+            const moved = yield* selectChoiceRows(
               sql,
               sql`json_extract(q.focus_choice_json, '$.source_session_id') = ${input.sessionId}
                 AND json_extract(q.focus_choice_json, '$.status') = 'settled'
                 AND json_extract(q.focus_choice_json, '$.decision') = 'open_target'
-                AND json_extract(q.focus_choice_json, '$.transition') = 'moved'
-                AND json_extract(q.focus_choice_json, '$.target_session_id') = (
-                  SELECT session_id FROM sessions WHERE public_ref = ${input.targetSessionRef}
-                )
-                ORDER BY json_extract(q.focus_choice_json, '$.transitioned_at') DESC LIMIT 1`
-            ))[0]
-            if (row === undefined)
-              return yield* failure("not_found", "No thread moved from this chat to that chat")
+                AND json_extract(q.focus_choice_json, '$.transition') = 'moved'`
+            )
+            const loaded = yield* Effect.forEach(moved, decodeLoaded)
+            const found = loaded.find(
+              (candidate) =>
+                focusChoiceModel.threadRef(candidate.question_id, candidate.choice) ===
+                input.threadRef
+            )
+            if (found === undefined)
+              return yield* failure("not_found", "No thread moved from this chat has that name")
             yield* applyThreadEventInTransaction({
               sql,
               sessionEvents,
-              loaded: yield* decodeLoaded(row),
+              loaded: found,
               event: { kind: "bring_back" },
               clientId: input.clientId,
               now
