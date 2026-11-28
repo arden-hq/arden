@@ -3,6 +3,7 @@ import { quoted } from "@arden-hq/std/count"
 import { collapseHome } from "@arden-hq/std/paths"
 import { homedir } from "node:os"
 import { canonicalRulePath, tooWide } from "../fs/protected-paths.js"
+import { namedPublicRef } from "../persistence/public-ref.js"
 import type { CompiledWords } from "./rule-compile.js"
 import { ruleDecision } from "../execution/rules.js"
 import { PERSON_CARD, personCard, waivesRequirement } from "../execution/decide.js"
@@ -224,7 +225,7 @@ export const planPermissionOffer = (facts: OfferFacts): OfferPlan => {
       )
     case PERMISSION_CHANGE.rule: {
       const { rule, decision } = facts
-      if (rule === undefined) return refuse("no_rule_id")
+      if (rule === undefined) return refuse("no_rule_ref")
       if (rule.decision === decision) return refuse("already_set")
       if (
         rule.subject.kind === PERMISSION_RULE_SUBJECT.hostCommands &&
@@ -264,7 +265,7 @@ export interface PermissionOffers {
   ) => Promise<{
     mode: string
     modeSetBy: string
-    rules: { id: string; list: string; decision: "ask" | "allow" | "never"; rule: string }[]
+    rules: { ref: string; list: string; decision: "ask" | "allow" | "never"; rule: string }[]
     ownChecks: string[]
   }>
 }
@@ -296,7 +297,7 @@ const OFFER_REFUSAL: Record<OfferRefusal, string> = {
     "Arden couldn't read those words into rules just now. Say what you need, or try the words again.",
   no_path: "Name the folder by its full path, or from ~.",
   no_words: "The rule has no words. Write what Arden may or may not do.",
-  no_rule_id: "No rule this chat reads has that id. Read the rules with permissions_read.",
+  no_rule_ref: "No rule this chat reads has that ref. Read the rules with permissions_read.",
   host_commands:
     "The rule for commands on your Mac can only ask, or be removed. Offer a command's prefix with permission_offer (permission.command) instead.",
   system_list:
@@ -428,6 +429,11 @@ const wordsDetail = (
     .map((rule) => `- ${RULE_DECISION_WORD[rule.decision]}: ${subjectWords(rule.subject, tools)}`)
     .join("\n")
 }
+
+export const permissionRuleRef = (
+  rule: { readonly id: string; readonly subject: RuleSubject },
+  tools: ReadonlyArray<ServerTool>
+): string => namedPublicRef(subjectWords(rule.subject, tools), rule.id)
 
 const subjectWords = (subject: RuleSubject, tools: ReadonlyArray<ServerTool>): string => {
   const toolName = (name: string) =>
@@ -571,7 +577,7 @@ export const makePermissionOffers = (services: {
       case PERMISSION_CHANGE.rule:
         return {
           kind: "rule",
-          rule: live.rules.rules.find((rule) => rule.id === request.ruleId),
+          rule: live.rules.rules.find((rule) => permissionRuleRef(rule, tools) === request.ruleRef),
           decision: request.decision
         }
     }
@@ -684,7 +690,7 @@ export const makePermissionOffers = (services: {
       mode: APPROVAL_MODE_LABEL[live.mode],
       modeSetBy: modeSetter(holder, run.sessionId),
       rules: live.rules.rules.map((rule) => ({
-        id: rule.id,
+        ref: permissionRuleRef(rule, tools),
         list: ruleListLabel(rule.list, space),
         decision: rule.decision,
         rule: subjectWords(rule.subject, tools)

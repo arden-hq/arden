@@ -453,7 +453,7 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
               input.workspaceId
             )
           }
-          const evidenceRef = `evidence-${sha256Hex(input.operationId).slice(0, 32)}`
+          const evidenceRef = `evidence-${state.evidence.length + 1}`
           const evidence: ResearchEvidence = {
             evidenceRef,
             claimRef: input.claimRef,
@@ -537,7 +537,7 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
             throw fail("quota", "Research check limit reached", input.workspaceId)
           const added = input.checks.map((check, index): ResearchCheck => ({
             ...check,
-            checkRef: `check-${sha256Hex(`${input.operationId}:${index}`).slice(0, 32)}`,
+            checkRef: `check-${state.checks.length + index + 1}`,
             checkedAt: timestamp
           }))
           for (const check of added) {

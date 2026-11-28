@@ -46,7 +46,7 @@ export type OfferRequest =
     }
   | {
       readonly kind: typeof PERMISSION_CHANGE.rule
-      readonly ruleId: string
+      readonly ruleRef: string
       readonly decision: RuleChange
     }
 
@@ -127,7 +127,7 @@ export type OfferRefusal =
   | "no_rule"
   | "no_connector"
   | "no_tool"
-  | "no_rule_id"
+  | "no_rule_ref"
   | "no_words"
   | "no_path"
   | "not_compiled"
