@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { fetchLatestQuery, queryClient } from "@/lib/data/queryClient";
+import { QueryObserver } from "@tanstack/react-query";
+import { createRemoteValue, fetchLatestQuery, queryClient } from "@/lib/data/queryClient";
 
 function gate<T>() {
   let resolve!: (value: T) => void;
@@ -51,8 +52,11 @@ describe("fetchLatestQuery", () => {
     const second = fetchLatestQuery<string>(["k"], async () => {
       throw new Error("boom");
     });
-    await expect(first).rejects.toThrow("boom");
-    await expect(second).rejects.toThrow("boom");
+    const settled = await Promise.allSettled([first, second]);
+    expect(settled.map((each) => each.status === "rejected" && String(each.reason))).toEqual([
+      "Error: boom",
+      "Error: boom"
+    ]);
   });
 
   test("a later load after settling runs fresh", async () => {
@@ -61,13 +65,54 @@ describe("fetchLatestQuery", () => {
   });
 });
 
-describe("cancellation owner", () => {
-  test("only queryClient.ts cancels queries", async () => {
+describe("imperative load owner", () => {
+  test("only queryClient.ts starts or cancels imperative query loads", async () => {
+    const imperative = /\b(cancelQueries|fetchQuery|ensureQueryData|prefetchQuery|fetchInfiniteQuery)\b/;
     const offenders: string[] = [];
     for await (const file of new Bun.Glob("src/**/*.{ts,tsx}").scan(".")) {
       if (file === "src/lib/data/queryClient.ts") continue;
-      if ((await Bun.file(file).text()).includes("cancelQueries")) offenders.push(file);
+      if (imperative.test(await Bun.file(file).text())) offenders.push(file);
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("external cancellation", () => {
+  beforeEach(() => queryClient.clear());
+
+  test("a remote value read whose last viewer leaves still settles its caller", async () => {
+    const answer = gate<number[]>();
+    const remote = createRemoteValue<number[]>({ name: "viewed", read: () => answer.promise });
+    const viewer = new QueryObserver(queryClient, {
+      queryKey: ["remote-value", "viewed"],
+      enabled: false
+    });
+    const leave = viewer.subscribe(() => undefined);
+    const outer = queryClient.fetchQuery({ queryKey: ["outer"], queryFn: () => remote.read().then(() => true) });
+    await Promise.resolve();
+    leave();
+    answer.resolve([1]);
+    await outer;
+    expect(remote.get()).toEqual([1]);
+    expect(queryClient.getQueryState(["outer"])?.fetchStatus).toBe("idle");
+  });
+
+  test("a load whose query is removed mid-flight still settles with a fresh read", async () => {
+    let reads = 0;
+    const first = gate<number>();
+    const load = fetchLatestQuery<number>(["k"], () => (++reads === 1 ? first.promise : Promise.resolve(2)));
+    queryClient.removeQueries({ queryKey: ["k"], exact: true });
+    first.resolve(1);
+    expect(await load).toBe(2);
+  });
+
+  test("a superseded load settles with the newest result over held data", async () => {
+    queryClient.setQueryData(["k"], "held");
+    const newest = gate<string>();
+    const first = fetchLatestQuery<string>(["k"], ({ signal }) => never(signal));
+    const second = fetchLatestQuery(["k"], () => newest.promise);
+    newest.resolve("fresh");
+    expect(await first).toBe("fresh");
+    expect(await second).toBe("fresh");
   });
 });
