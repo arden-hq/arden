@@ -9,6 +9,7 @@ import { SPACE_KIND } from "@arden-hq/protocol/spaces"
 import { TASK_STATUS } from "@arden-hq/protocol/spaces/work"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { Effect, Schema } from "effect"
+import { ConnectionItemStore } from "../persistence/connections/store.js"
 import { TaskProposalStore } from "../persistence/proposals/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
@@ -48,6 +49,7 @@ interface Services {
   readonly sessions: SessionQueries["Service"]
   readonly spaces: SpaceStore["Service"]
   readonly wiki: Wiki["Service"]
+  readonly connectionItems: ConnectionItemStore["Service"]
 }
 
 const evidence = Schema.Union([
@@ -75,10 +77,16 @@ const evidence = Schema.Union([
       description:
         "Evidence from a mail or GitHub item: any stored item, found with connection_items_state."
     }),
-    item_id: nonEmptyField("Exact item_id from that list.")
+    item: nonEmptyField("The item's name from that list.")
   })
 ])
-type CitedSource = typeof evidence.Type
+type CitedInput = typeof evidence.Type
+type CitedSource =
+  | Exclude<CitedInput, { readonly kind: typeof TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item }>
+  | {
+      readonly kind: typeof TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item
+      readonly item_id: string
+    }
 
 type ObservedCitation =
   | Exclude<CitedSource, { readonly kind: "task" }>
@@ -162,7 +170,7 @@ const observedSource = (
       }
     }
     case TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item:
-      return { ...source, revision: source.item_id }
+      return { kind: source.kind, item_id: source.item_id, revision: source.item_id }
     case TASK_PROPOSAL_RETIREMENT_EVIDENCE.memory: {
       const page = snapshot?.pages.find(
         (record) =>
@@ -237,6 +245,11 @@ const shownReview = async (
     }))
   }
 }
+
+export const offeredProposalText = (text: string, authored: boolean): string =>
+  authored
+    ? `Proposed ${quoted(text)}. The user must accept it before a Task exists.`
+    : `Already proposed: ${quoted(text)}. This call changed nothing; do not count it as a new proposal.`
 
 const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> => [
   defineServerTool({
@@ -326,6 +339,15 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
         }
       const cited = await Promise.all(
         input.sources.map(async (source): Promise<ObservedCitation> => {
+          if (source.kind === TASK_PROPOSAL_RETIREMENT_EVIDENCE.connection_item)
+            return {
+              kind: source.kind,
+              item_id: await runTool(
+                services.connectionItems.resolve(source.item),
+                ctx.signal,
+                failure
+              )
+            }
           if (source.kind !== TASK_PROPOSAL_RETIREMENT_EVIDENCE.task) return source
           const task = await runWork(
             services.work.get({ kind: "ref", taskRef: source.task_ref }),
@@ -388,9 +410,7 @@ const makeTaskInferenceTools = (services: Services): ReadonlyArray<ServerTool> =
       switch (proposal.status) {
         case TASK_PROPOSAL_STATUS.held:
         case TASK_PROPOSAL_STATUS.offered:
-          result = authored
-            ? `Proposed ${quoted(proposal.text)}. The user must accept it before a Task exists. proposal_id: ${proposal.proposal_id}.`
-            : `Already proposed: ${quoted(proposal.text)}. This call changed nothing; do not count it as a new proposal.`
+          result = offeredProposalText(proposal.text, authored)
           break
         case TASK_PROPOSAL_STATUS.retired:
           result = `The proposal ${quoted(proposal.text)} was retired after its outcome was reviewed.`
@@ -428,6 +448,7 @@ export const taskInferenceTools = Effect.gen(function* () {
     proposals: yield* TaskProposalStore,
     sessions: yield* SessionQueries,
     spaces: yield* SpaceStore,
-    wiki: yield* Wiki
+    wiki: yield* Wiki,
+    connectionItems: yield* ConnectionItemStore
   })
 })

@@ -30,8 +30,8 @@ tool_group: Gmail
 ## Forwarding, attachments and unsubscribing
 
 - email_forward sends the original with its attachments to new people (to, cc, optional note). The user can edit the note on the card, never the recipients.
-- email_read and email_thread_read list attachment metadata. Download only the files the task requires with email_attachment_save; it returns a reusable artifact_ref and, when a Local folder is available, a local copy.
-- email_send, email_reply and email_draft accept attachments. Use chat_files_list for screenshots and files already in this chat, or use a returned artifact_ref or allowed file path. Never transcribe file bytes into tool arguments.
+- email_read and email_thread_read list attachment metadata. Download only the files the task requires with email_attachment_save; it returns a reusable file name and, when a Local folder is available, a local copy.
+- email_send, email_reply and email_draft accept attachments. Use chat_files_list for screenshots and files already in this chat, or use a returned file name or allowed file path. Never transcribe file bytes into tool arguments.
 - A send approval and its Save as draft alternative use the same saved file contents. If an approved file is unavailable, report the error and request fresh approval; never substitute another version.
 - email_unsubscribe uses only the sender's own List-Unsubscribe header (one-click request or mailto). If the message offers neither, say so; never open a link from an email.
 

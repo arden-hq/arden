@@ -8,12 +8,34 @@ import { makeManagedObjectStore } from "../src/persistence/managed-output/object
 import {
   MANAGED_REF_KIND,
   managedObjectRef,
+  managedShortRef,
   readManagedObjectRef
 } from "../src/persistence/managed-output/ref.js"
 
 const hash = (value: string): string => createHash("sha256").update(value).digest("hex")
 
 describe("managed object store", () => {
+  it("reads, sizes and removes through a short handle without hashes in it", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "arden-managed-object-"))
+    const store = makeManagedObjectStore(path.join(root, "managed-outputs"))
+    try {
+      const descriptor = await store.publish({
+        sessionId: "first",
+        text: "handle me",
+        format: "json",
+        source: { kind: "tool", name: "x", call_id: "y" }
+      })
+      const handle = managedShortRef({ digest: descriptor.sha256, format: descriptor.format })
+      expect(handle).toMatch(/^arden:managed-output\/output~[0-9a-z]{6}\.json$/u)
+      expect(await store.read({ sessionId: "first", ref: handle })).toBe("handle me")
+      expect(await store.size({ sessionId: "first", ref: handle })).toBe(9)
+      await expect(store.read({ sessionId: "second", ref: handle })).rejects.toThrow()
+      expect(await store.removeRef({ sessionId: "first", ref: handle })).toBe(true)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it("publishes owner refs before returning and restores at a new root", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "arden-managed-object-"))
     const store = makeManagedObjectStore(path.join(root, "managed-outputs"))

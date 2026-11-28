@@ -44,27 +44,28 @@ import {
   type SharedFileAccess
 } from "./shared-files.js"
 import { toolRefusal } from "./tool-failure.js"
+import { artifactHandle } from "../artifacts/artifact-handle.js"
 import { approvalCard, opt, optDesc, runEffect } from "./tool-kit.js"
 
 const MAX_TRANSFER_BYTES = 100 * 1024 * 1024
 const MAX_EXPORT_BYTES = 10 * 1024 * 1024
 
-const UploadParametersSchema = Schema.Struct({
+export const UploadParametersSchema = Schema.Struct({
   account_ref: Schema.NonEmptyString.annotate({
     description: "Connected Google Drive account email or id."
   }),
   file: FileRefSchema.annotate({
     description:
-      "The file to upload: a local path, an artifact_ref, or an image attachment number from chat_files_list."
+      "The file to upload: a local path, a saved file name, or an image attachment number from chat_files_list."
   }),
   name: optStr(
     "File name in Drive, up to 255 characters. Defaults to the file's own name.",
     1,
     255
   ),
-  folder_id: optDesc(
+  folder: optDesc(
     Schema.NonEmptyString,
-    "Destination folder id: the part after the last colon of a folder file_ref from drive_search. Omit for the root of My Drive."
+    "Destination folder: its file_ref exactly as drive_search printed it, or its Drive URL. Omit for the root of My Drive."
   ),
   operation_key: strField(
     "Stable name for this upload within this chat and account. Reuse it on retry; a changed upload needs a new key.",
@@ -117,7 +118,7 @@ const requestHash = (input: UploadInput, key: DriveUploadKey): string =>
       account: key.account,
       file: input.file,
       name: input.name ?? null,
-      folder: input.folder_id ?? null,
+      folder: input.folder ?? null,
       operation: key.operationKey
     })
   )
@@ -304,7 +305,7 @@ export const makeDriveFileTools = (services: DriveFileServices): ReadonlyArray<S
       JSON.stringify({
         account: key.account,
         name: input.name ?? file.name,
-        folder: input.folder_id ?? null,
+        folder: input.folder ?? null,
         mediaType: uploadMime(file.media_type),
         sha256: file.sha256,
         size: file.size
@@ -378,7 +379,7 @@ export const makeDriveFileTools = (services: DriveFileServices): ReadonlyArray<S
           fields: [
             ["Account", record.account],
             ["File", `${input.name ?? file.name} · ${formatBytes(file.size)}`],
-            ["Folder", input.folder_id ?? "My Drive"]
+            ["Folder", input.folder === undefined ? "My Drive" : parseFileRef(input.folder).id]
           ],
           note: "Only the saved copy shown here will be uploaded. File access is unchanged.",
           data: {
@@ -481,7 +482,7 @@ export const makeDriveFileTools = (services: DriveFileServices): ReadonlyArray<S
           name: input.name ?? file.name,
           mimeType: mime,
           appProperties: { ardenUploadIntent: record.intentHash },
-          ...(input.folder_id === undefined ? {} : { parents: [input.folder_id] })
+          ...(input.folder === undefined ? {} : { parents: [parseFileRef(input.folder).id] })
         }
         const body = Buffer.concat([
           Buffer.from(
@@ -543,8 +544,8 @@ export const makeDriveFileTools = (services: DriveFileServices): ReadonlyArray<S
           : "Downloads a Google Drive file for reuse.",
         discovery: { group: "drive_files" },
         description: exportFile
-          ? "Export a native Google Doc, Sheet or Slide to a chosen file format, up to 10 MiB. Other Google file types cannot be exported. Search lists metadata first; export only when content is needed. Returns a reusable artifact_ref and metadata, never base64 file contents. CSV and TSV export only the first sheet."
-          : "Download an ordinary Drive file, up to 100 MiB, only when its content is needed. Search and Calendar reads list metadata first. Returns a reusable artifact_ref, filename, MIME type, size and digest. Use drive_export for native Google Docs, Sheets and Slides.",
+          ? "Export a native Google Doc, Sheet or Slide to a chosen file format, up to 10 MiB. Other Google file types cannot be exported. Search lists metadata first; export only when content is needed. Returns a reusable file name and metadata, never base64 file contents. CSV and TSV export only the first sheet."
+          : "Download an ordinary Drive file, up to 100 MiB, only when its content is needed. Search and Calendar reads list metadata first. Returns a reusable file name, MIME type and size. Use drive_export for native Google Docs, Sheets and Slides.",
         parameters: Schema.toStandardSchemaV1(ParametersSchema),
         metadata: googleWriteMeta(
           "google_drive",
@@ -622,7 +623,7 @@ export const makeDriveFileTools = (services: DriveFileServices): ReadonlyArray<S
           }
           effects.applied()
           return {
-            result: `Saved ${saved.name}. Reuse artifact_ref ${saved.artifact_ref} in email, Drive, or browser uploads.`,
+            result: `Saved ${saved.name}. Reuse ${artifactHandle({ filename: saved.name, ref: saved.artifact_ref })} in email, Drive, or browser uploads.`,
             preview: `Downloaded ${saved.name}`,
             data: {
               artifact_ref: saved.artifact_ref,

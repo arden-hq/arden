@@ -268,6 +268,15 @@ export const workTools = Effect.gen(function* () {
   ]
 })
 
+export const savedReportText = (input: {
+  readonly name: string
+  readonly fileUrl: string
+  readonly taskText: string
+  readonly taskUrl: string
+  readonly status: string
+}): string =>
+  `Saved ${namedLink(input.name, input.fileUrl)} in ${namedLink(input.taskText, input.taskUrl)}. Link the report as [report](${input.fileUrl}), never through the Task link. The Task remains ${input.status}; when the requested outcome is achieved, use completion evidence {"kind":"attachment","name":${JSON.stringify(input.name)},"description":"what this file proves"}.`
+
 const loadTaskItem = async (
   work: WorkStore["Service"],
   taskRef: string,
@@ -345,7 +354,13 @@ const taskSaveResultTool = (work: WorkStore["Service"]): ServerTool =>
       const url = taskUrl(task)
       const fileUrl = taskFileHref(task.task_ref, attachment.attachment_id)
       return {
-        result: `Saved ${namedLink(attachment.name, fileUrl)} in ${namedLink(task.text, url)} with attachment ID ${attachment.attachment_id}. Link the report as [report](${fileUrl}), never through the Task link. The Task remains ${task.status}; when the requested outcome is achieved, use completion evidence {"kind":"attachment","attachment_id":${attachment.attachment_id},"description":"what this file proves"}.`,
+        result: savedReportText({
+          name: attachment.name,
+          fileUrl,
+          taskText: task.text,
+          taskUrl: url,
+          status: task.status
+        }),
         preview: attachment.name,
         data: {
           attachment_id: attachment.attachment_id,

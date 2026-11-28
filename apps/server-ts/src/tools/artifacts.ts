@@ -19,12 +19,14 @@ import {
   type ConversationArtifact,
   type ConversationArtifactManifest
 } from "../artifacts/conversation-model.js"
+import { artifactHandle, findArtifact } from "../artifacts/artifact-handle.js"
 import { ConversationArtifacts } from "../artifacts/conversation.js"
 import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import { recordApplied } from "../execution/tool-effect.js"
 import { AnswerBlockStore } from "../persistence/answer-blocks/store.js"
 import { STORE_REASON } from "../persistence/errors.js"
 import { managedObjectRefParts } from "../persistence/managed-output/descriptor.js"
+import { managedShortRef } from "../persistence/managed-output/ref.js"
 import { PermissionRules } from "../persistence/permissions/rules.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { sessionLineage } from "../persistence/sessions/lineage.js"
@@ -117,6 +119,7 @@ type DeleteItem =
   | {
       readonly kind: "output"
       readonly ref: string
+      readonly handle: string
       readonly digest: string
       readonly bytes: number | undefined
     }
@@ -205,14 +208,16 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
       ...policyPathOptions(policy)
     })
     const owners = await fileOwnerSessions(services, ctx)
+    const named = await runEffect(
+      findArtifact(services.artifacts, owners, input.artifact_ref),
+      ctx.signal
+    )
+    const wanted = named?.manifest.ref ?? input.artifact_ref
     let artifact: ConversationArtifact | undefined
     let failure: unknown
-    for (const ownerSessionId of new Set(owners)) {
+    for (const ownerSessionId of new Set(named === undefined ? owners : [named.session])) {
       try {
-        artifact = await runEffect(
-          services.artifacts.read(ownerSessionId, input.artifact_ref),
-          ctx.signal
-        )
+        artifact = await runEffect(services.artifacts.read(ownerSessionId, wanted), ctx.signal)
         break
       } catch (cause) {
         failure = cause
@@ -264,22 +269,34 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
       }))
     )
     const items: Array<DeleteItem> = []
-    for (const given of new Set(input.refs)) {
+    for (const asked of new Set(input.refs)) {
+      const given = await services.outputs.resolve({ sessionId: ctx.run.sessionId, ref: asked })
       const parts = managedObjectRefParts(given)
       if (parts !== undefined) {
         if (parts.owner !== sha256Hex(ctx.run.sessionId))
-          throw toolRefusal(`${given} belongs to another chat.`, "Not this chat's output")
+          throw toolRefusal(`${asked} belongs to another chat.`, "Not this chat's output")
         items.push({
           kind: "output",
           ref: given,
+          handle: managedShortRef(parts),
           digest: parts.digest,
           bytes: await services.outputs.size({ sessionId: ctx.run.sessionId, ref: given })
         })
         continue
       }
+      const named = await runEffect(
+        findArtifact(
+          services.artifacts,
+          folders.map((folder) => folder.session),
+          given
+        ),
+        ctx.signal
+      )
       const candidates = folders.flatMap((folder) => {
-        const ref = artifactRefIn(given, folder.root)
-        return ref === undefined ? [] : [{ ...folder, ref }]
+        const ref = artifactRefIn(named?.manifest.ref ?? given, folder.root)
+        return ref === undefined || (named !== undefined && named.session !== folder.session)
+          ? []
+          : [{ ...folder, ref }]
       })
       if (candidates.length === 0)
         throw toolRefusal(
@@ -328,15 +345,16 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
       discovery: { group: "output" },
       description: [
         "Copy a saved task artifact into a local file. This is how you read an artifact: export it, then use file_read.",
-        "Takes an artifact_ref from artifact_save, browser_screenshot, exec_command or chat_files_list; never transcribe artifact bytes into a message.",
+        "Takes a file name from artifact_save, browser_screenshot, exec_command or chat_files_list; never transcribe artifact bytes into a message.",
         "Relative paths use the current Local folder. Create the parent folder first. An existing file with the same content succeeds unchanged; different content is never overwritten, so choose another filename.",
-        "May need the user's approval. Returns the absolute path, media type, byte length, and SHA-256."
+        "May need the user's approval. Returns the absolute path, media type, and byte length."
       ].join(" "),
       parameters: params({
-        artifact_ref: Schema.String.check(Schema.isPattern(ARTIFACT_REF)).annotate({
-          description:
-            "Exact artifact_ref from this task, as returned by artifact_save, browser_screenshot, exec_command or chat_files_list."
-        }),
+        artifact_ref: strField(
+          "The file's name from this task, as returned by artifact_save, browser_screenshot, exec_command or chat_files_list.",
+          1,
+          300
+        ),
         path: strField(
           "Destination file, including its extension. Relative paths use the current Local folder. The parent folder must exist. Existing different content is never overwritten.",
           1,
@@ -379,7 +397,7 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
           sha256: artifact.manifest.sha256
         })
         return {
-          result: `Exported ${input.artifact_ref} to ${target} (${artifact.bytes.byteLength} bytes).`,
+          result: `Exported ${artifactHandle(artifact.manifest)} to ${target} (${artifact.bytes.byteLength} bytes).`,
           preview: outcome === "no_op" ? "Already exported" : `Exported ${displayPath}`,
           data: {
             artifact_ref: input.artifact_ref,
@@ -414,7 +432,7 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
         "Save a generated file as a durable task artifact and return its path.",
         "Use this for substantial JSON, CSV, reports, and other reusable outputs instead of placing their contents in agent messages.",
         "Prefer an existing path; research agents without file-write access may provide UTF-8 content and a filename directly.",
-        "Send other agents only a short summary plus the returned path and artifact_ref.",
+        "Send other agents only a short summary plus the returned path and file name.",
         "The root task owns the artifact; child agents and workflow nodes share it. A stable operation_key makes retries idempotent."
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(
@@ -512,7 +530,7 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
           ctx.signal
         )
         return {
-          result: `Saved ${manifest.ref}. Refer to ${artifactPath}; do not copy its contents into messages.`,
+          result: `Saved ${artifactHandle(manifest)}. Refer to ${artifactPath}; do not copy its contents into messages.`,
           preview: `Saved ${manifest.title}`,
           data: {
             artifact_ref: manifest.ref,
@@ -551,7 +569,7 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
           .check(Schema.isMinLength(1), Schema.isMaxLength(20))
           .annotate({
             description:
-              "What to delete: the artifact_ref or path artifact_save, browser_screenshot or exec_command returned, or an arden:managed-output/ reference from this chat."
+              "What to delete: the file name or path artifact_save, browser_screenshot or exec_command returned, or an arden:managed-output/ reference from this chat."
           })
       }),
       metadata: writeToolMeta({
@@ -597,14 +615,14 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
             if (removed) {
               effects.applied()
               deleted.push(item)
-            } else missing.push(item.ref)
+            } else missing.push(item.handle)
           } catch (cause) {
             if (
               item.kind === "artifact" &&
               Predicate.hasProperty(cause, "reason") &&
               cause.reason === STORE_REASON.not_found
             ) {
-              missing.push(item.manifest.ref)
+              missing.push(artifactHandle(item.manifest))
               continue
             }
             failure = cause
@@ -688,28 +706,20 @@ const answerMessageText = (record: TranscriptMessageRecord): string => {
     .join("\n\n")
 }
 
-const findAnswer = Effect.fn("answerBlockRead.findAnswer")(function* (
+const hasAnswerBlocks = (record: TranscriptMessageRecord): boolean =>
+  record.role === ROLE.assistant && answerBlockBodies(answerMessageText(record)).length > 0
+
+export const findAnswer = Effect.fn("answerBlockRead.findAnswer")(function* (
   transcript: TranscriptQueries["Service"],
   sessionId: string,
-  messageId: string | undefined
+  answer: number
 ) {
-  if (messageId === undefined) {
-    const page = yield* transcript.conversationPage({
-      _tag: "Latest",
-      sessionId,
-      limit: ANSWER_LATEST_WINDOW
-    })
-    return page.records.findLast(
-      (record) =>
-        record.role === ROLE.assistant && answerMessageText(record).includes(ANSWER_UI_FENCE)
-    )
-  }
-  const sequence = yield* transcript.resolveReference(sessionId, messageId)
-  if (sequence === null) return undefined
-  const page = yield* transcript.page({ _tag: "Around", sessionId, sequence, limit: 1 })
-  return page.records.find(
-    (record) => record.sequence === sequence && record.role === ROLE.assistant
-  )
+  const page = yield* transcript.conversationPage({
+    _tag: "Latest",
+    sessionId,
+    limit: ANSWER_LATEST_WINDOW
+  })
+  return page.records.filter(hasAnswerBlocks).toReversed()[answer - 1]
 })
 
 const answerBlockNotFound = (message: string) => toolRefusal(message, "No block")
@@ -723,12 +733,11 @@ export const answerBlockTools = Effect.gen(function* () {
       summary: "Reads an earlier interactive block in this chat and what you set on it.",
       discovery: { group: "output" },
       description:
-        "Read the full source of an earlier interactive block in this chat, and the values the person set on it, to change or reuse it. Older blocks appear in your history as one compact line naming their message_id and block number.",
+        "Read the full source of an earlier interactive block in this chat, and the values the person set on it, to change or reuse it. Older blocks appear in your history as one compact line naming their answer number and block number.",
       parameters: params({
-        message_id: optStr(
-          "The message that holds the block, as its compact line in the history names it. Omit for the latest answer with a block among this chat's last 100 messages.",
-          1,
-          200
+        answer: optInt(
+          "Which answer, counting back from the latest one that has an interactive block: 1 is the latest, 2 the one before it, as the compact line in the history names it. Defaults to 1. Only this chat's last 100 messages are searched.",
+          1
         ),
         block: optInt("Which block of that message, from 1. Omit for all of them.", 1)
       }),
@@ -742,14 +751,14 @@ export const answerBlockTools = Effect.gen(function* () {
       execute: async (input, ctx) => {
         const { sessionId } = ctx.run
         const record = await runEffect(
-          findAnswer(transcript, sessionId, input.message_id),
+          findAnswer(transcript, sessionId, input.answer ?? 1),
           ctx.signal
         )
         if (record === undefined)
           throw answerBlockNotFound(
-            input.message_id === undefined
+            input.answer === undefined || input.answer === 1
               ? "No recent answer in this chat has an interactive block."
-              : `No answer with message_id "${input.message_id}" in this chat.`
+              : `No answer ${input.answer} with an interactive block in this chat.`
           )
         const bodies = answerBlockBodies(answerMessageText(record))
         if (bodies.length === 0) throw answerBlockNotFound("That message has no interactive block.")
@@ -773,7 +782,7 @@ export const answerBlockTools = Effect.gen(function* () {
         const sections = shown.map(({ body, number }) => {
           const values = saved.get(number - 1)
           return [
-            `Block ${number} of message ${record.messageId}:`,
+            `Block ${number} of answer ${input.answer ?? 1}:`,
             `\`\`\`${ANSWER_UI_FENCE}\n${body}\n\`\`\``,
             values === undefined
               ? "The person has not changed its controls."
@@ -810,7 +819,7 @@ const makeChatFilesListTool = (services: SharedFileServices): ServerTool => {
     summary: "Lists this chat's reusable files and screenshots.",
     discovery: { group: "output" },
     description:
-      "List this chat's attached screenshots, attached file paths, and reusable generated or downloaded files. Returns metadata and stable artifact_ref values that email, Drive, and browser upload tools accept. Uses the complete chat history, including attachments older than the current model context. Does not download content from Gmail or Drive; use their attachment metadata and download tools first. HTML visualizations are not listed. An attached screenshot is saved to this chat's files the first time it is listed, so it gets an artifact_ref. When next_offset is not null, pass it as offset for the next page.",
+      "List this chat's attached screenshots, attached file paths, and reusable generated or downloaded files. Returns metadata and stable file names that email, Drive, and browser upload tools accept. Uses the complete chat history, including attachments older than the current model context. Does not download content from Gmail or Drive; use their attachment metadata and download tools first. HTML visualizations are not listed. An attached screenshot is saved to this chat's files the first time it is listed, so it gets a file name. When next_offset is not null, pass it as offset for the next page.",
     parameters: params({
       offset: defaultInt("Files to skip, for the next page. Defaults to 0.", 0, { min: 0 }),
       limit: defaultInt("Most files to return, 1 to 100. Defaults to 50.", 50, {
@@ -891,7 +900,7 @@ const makeChatFilesListTool = (services: SharedFileServices): ServerTool => {
             : page
                 .map(
                   (file) =>
-                    `${file.name}${file.size === undefined ? "" : ` (${formatBytes(file.size)})`}: ${file.artifact_ref ?? file.path}`
+                    `${file.name}${file.size === undefined ? "" : ` (${formatBytes(file.size)})`}: ${file.artifact_ref === undefined ? file.path : artifactHandle({ filename: file.name, ref: file.artifact_ref })}`
                 )
                 .join("\n"),
         preview: `${page.length} chat files`,

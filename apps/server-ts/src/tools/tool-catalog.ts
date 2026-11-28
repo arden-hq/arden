@@ -86,7 +86,7 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
   forward_message: sessionRefSources,
   session_archive: inputs(["session_refs", "session_list"]),
   session_move: inputs(["space_ref", "space_list"]),
-  connection_item_read: inputs(["item_id", "connection_items_state"]),
+  connection_item_read: inputs(["item", "connection_items_state"]),
   automation_list_runs: autoRefSources,
   automation_update: autoRefSources,
   automation_delete: autoRefSources,
@@ -95,7 +95,7 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
   browser_snapshot: browserTabSources,
   browser_screenshot: browserTabSources,
   browser_wait: browserTabSources,
-  browser_procedure: sameTools(["tab_ref", "procedure_id"], "browser_snapshot"),
+  browser_procedure: sameTools(["tab_ref", "procedure"], "browser_snapshot"),
   browser_task: browserTabSources,
   browser_close: browserTabSources,
   browser_pointer: sameTools(
@@ -106,14 +106,10 @@ const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = 
   browser_upload: browserActSources,
   browser_permission: sameTools(["request_ref", "tab_ref"], "browser_tabs"),
   vault_use_key: inputs(["name", "vault_list"]),
-  vault_pay: inputs(
-    ["card_id", "vault_list"],
-    ["tab_ref", "browser_tabs"],
-    ["shop", "browser_tabs"]
-  ),
-  vault_allow_payment_frame: inputs(["card_id", "vault_list"], ["frame", "vault_checkout"]),
+  vault_pay: inputs(["card", "vault_list"], ["tab_ref", "browser_tabs"], ["shop", "browser_tabs"]),
+  vault_allow_payment_frame: inputs(["card", "vault_list"], ["frame", "vault_checkout"]),
   vault_checkout: inputs(
-    ["card_id", "vault_list"],
+    ["card", "vault_list"],
     ["tab_ref", "browser_snapshot"],
     ["snapshot_ref", "browser_snapshot"]
   ),

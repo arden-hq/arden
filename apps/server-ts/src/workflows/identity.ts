@@ -1,5 +1,6 @@
 import { canonicalJson } from "@arden-hq/std/json"
 import { Schema } from "effect"
+import { namedPublicRef } from "../persistence/public-ref.js"
 import { sha256Bytes, sha256Hex } from "@arden-hq/std/hash"
 
 interface WorkflowNodeSpecification {
@@ -25,10 +26,13 @@ export const scriptReference = (input: {
   readonly originRunId: string
   readonly originToolCallId: string
 }): string =>
-  `wf-${workflowHash({
-    origin_run_id: input.originRunId,
-    origin_tool_call_id: input.originToolCallId
-  }).slice(0, 32)}`
+  namedPublicRef(
+    "workflow",
+    workflowHash({
+      origin_run_id: input.originRunId,
+      origin_tool_call_id: input.originToolCallId
+    })
+  )
 
 export const workflowOperationId = (...parts: ReadonlyArray<string>): string => {
   const bytes = sha256Bytes(canonicalJson([...parts])).subarray(0, 16)

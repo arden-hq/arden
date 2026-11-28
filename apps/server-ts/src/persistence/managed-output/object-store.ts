@@ -10,7 +10,9 @@ import {
   MANAGED_OBJECT_HASH,
   MANAGED_REF_KIND,
   managedObjectRef,
+  matchesManagedShortRef,
   readManagedObjectRef,
+  readManagedShortRef,
   type ManagedObjectFormat
 } from "./ref.js"
 import {
@@ -37,6 +39,7 @@ export interface ManagedObjectStore {
     readonly source?: ManagedObjectSource
   }) => Promise<ManagedObjectDescriptor>
   readonly ownerDigests: (sessionId: string) => Promise<ReadonlyArray<string>>
+  readonly resolve: (input: { readonly sessionId: string; readonly ref: string }) => Promise<string>
   readonly size: (input: {
     readonly sessionId: string
     readonly ref: string
@@ -196,10 +199,41 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
     return readVerified(parsed.owner, parsed.digest, parsed.format)
   }
 
+  const ownerDigests: ManagedObjectStore["ownerDigests"] = async (sessionId) => {
+    if (sessionId.length === 0) throw new Error("Invalid managed-output owner")
+    const ownerDir = path.join(refsDir, sha256Hex(sessionId))
+    try {
+      await assertDirs([dir, refsDir, ownerDir])
+    } catch (cause) {
+      if (isErrnoCode(cause, "ENOENT")) return []
+      throw cause
+    }
+    const digests = new Set<string>()
+    for (const entry of await readdir(ownerDir, { withFileTypes: true })) {
+      const digest = REF_FILE.exec(entry.name)?.[1]
+      if (digest === undefined || !entry.isFile() || entry.isSymbolicLink())
+        throw new Error("Unsafe managed-output ref entry")
+      digests.add(digest)
+    }
+    return [...digests]
+  }
+
+  const resolve: ManagedObjectStore["resolve"] = async ({ sessionId, ref }) => {
+    const short = readManagedShortRef(ref)
+    if (short === undefined) return ref
+    const owner = sha256Hex(sessionId)
+    const found = (await ownerDigests(sessionId)).filter((digest) =>
+      matchesManagedShortRef(ref, digest)
+    )
+    const [digest, ...others] = found
+    if (digest === undefined || others.length > 0) return ref
+    return managedObjectRef({ owner, digest, format: short.format })
+  }
+
   return {
     publish,
-    read: async ({ sessionId, ref }) => {
-      const parsed = ownedParts(sessionId, ref)
+    read: async (input) => {
+      const parsed = ownedParts(input.sessionId, await resolve(input))
       return readVerified(parsed.owner, parsed.digest, parsed.format)
     },
     readRef,
@@ -214,8 +248,9 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
         source: source ?? valid.source
       })
     },
-    size: async ({ sessionId, ref }) => {
-      const parsed = managedObjectRefParts(ref)
+    size: async (input) => {
+      const { sessionId } = input
+      const parsed = managedObjectRefParts(await resolve(input))
       if (parsed === undefined || parsed.owner !== sha256Hex(sessionId)) return undefined
       try {
         await assertFile(refFile(parsed.owner, parsed.digest, parsed.format))
@@ -233,8 +268,9 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
         throw cause
       }
     },
-    removeRef: async ({ sessionId, ref }) => {
-      const parsed = ownedParts(sessionId, ref)
+    removeRef: async (input) => {
+      const { sessionId } = input
+      const parsed = ownedParts(sessionId, await resolve(input))
       const ownerDir = path.join(refsDir, parsed.owner)
       try {
         await assertDirs([dir, refsDir, ownerDir])
@@ -258,24 +294,8 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
         if (!isErrnoCode(cause, "ENOENT")) throw cause
       }
     },
-    ownerDigests: async (sessionId) => {
-      if (sessionId.length === 0) throw new Error("Invalid managed-output owner")
-      const ownerDir = path.join(refsDir, sha256Hex(sessionId))
-      try {
-        await assertDirs([dir, refsDir, ownerDir])
-      } catch (cause) {
-        if (isErrnoCode(cause, "ENOENT")) return []
-        throw cause
-      }
-      const digests = new Set<string>()
-      for (const entry of await readdir(ownerDir, { withFileTypes: true })) {
-        const digest = REF_FILE.exec(entry.name)?.[1]
-        if (digest === undefined || !entry.isFile() || entry.isSymbolicLink())
-          throw new Error("Unsafe managed-output ref entry")
-        digests.add(digest)
-      }
-      return [...digests]
-    },
+    ownerDigests,
+    resolve,
     collectDigest: async (digest) => {
       if (!MANAGED_OBJECT_HASH.test(digest)) throw new Error("Invalid managed-output digest")
       await assertDirs([dir, refsDir, objectsDir])

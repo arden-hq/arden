@@ -71,6 +71,7 @@ import {
   type CommandExited
 } from "./shell-run.js"
 import { toolRefusal } from "./tool-failure.js"
+import { artifactHandle } from "../artifacts/artifact-handle.js"
 import { optBool, optDesc, optInt, optStr, params, runEffect, strField } from "./tool-kit.js"
 import {
   EMPTY_LINE,
@@ -84,6 +85,10 @@ import {
   type TypedCommands,
   type TypedLine
 } from "./typed-input.js"
+
+const COMMAND_OUTPUT_FILENAME = "command-output.txt"
+const outputHandle = (ref: string): string =>
+  artifactHandle({ filename: COMMAND_OUTPUT_FILENAME, ref })
 
 const DEFAULT_YIELD_MS = 10_000
 const MAX_EXEC_YIELD_MS = 30_000
@@ -188,7 +193,7 @@ const exitedResult = async (
   const artifactNote =
     artifactRef === undefined
       ? ""
-      : `\n\n${outcome.fullOutputTruncated ? "Output head and tail (middle omitted)" : "Full output"}: artifact_ref ${artifactRef}. To read it, copy it to a file with artifact_export, then use file_read.`
+      : `\n\n${outcome.fullOutputTruncated ? "Output head and tail (middle omitted)" : "Full output"}: ${outputHandle(artifactRef)}. To read it, copy it to a file with artifact_export, then use file_read.`
   if (outcome.exitCode !== 0) {
     throw toolRefusal(`${outcome.output}${artifactNote}`, `Exit ${outcome.exitCode}`)
   }
@@ -378,7 +383,7 @@ const makeExecCommandTool = (
               sessionId: ownerSessionId,
               producerRunId: ctx.run.runId,
               operationKey: `exec_command:${ctx.toolCallId}:output`,
-              source: { kind: "bytes", bytes, filename: "command-output.txt" },
+              source: { kind: "bytes", bytes, filename: COMMAND_OUTPUT_FILENAME },
               title: "Command output",
               summary: `${truncated ? "Output head and tail" : "Full output"} for command call ${ctx.toolCallId}`,
               mediaType: "text/plain",
@@ -435,11 +440,11 @@ const makeExecCommandTool = (
         const reference =
           artifactRef === undefined
             ? ""
-            : ` Output: artifact_ref ${artifactRef}${cause.outputTruncated ? " (head and tail; middle omitted)" : ""}.`
+            : ` Output: ${outputHandle(artifactRef)}${cause.outputTruncated ? " (head and tail; middle omitted)" : ""}.`
         if (artifactRef !== undefined)
           await ctx.run.emitToolProgress({
             toolCallId: ctx.toolCallId,
-            message: `Command output saved as artifact_ref ${artifactRef}`,
+            message: `Command output saved as ${outputHandle(artifactRef)}`,
             data: { artifact_ref: artifactRef, truncated: cause.outputTruncated }
           })
         throw toolRefusal(`${cause.message}${reference}`, "Command interrupted")

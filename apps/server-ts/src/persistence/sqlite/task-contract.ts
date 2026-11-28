@@ -132,12 +132,18 @@ const resolveEvidence = Effect.fn("TaskContract.resolveEvidence")(
         }
       }
       case EVIDENCE_KIND.attachment: {
-        const [saved] = yield* sql<{ readonly name: string; readonly created_at: string }>`
-          SELECT name, created_at FROM space_task_attachments
-          WHERE attachment_id = ${evidence.attachment_id} AND item_id = ${itemId} AND size > 0`
+        const [saved] = yield* sql<{
+          readonly attachment_id: number
+          readonly name: string
+          readonly created_at: string
+        }>`
+          SELECT attachment_id, name, created_at FROM space_task_attachments
+          WHERE item_id = ${itemId} AND size > 0
+            AND (attachment_id = ${evidence.attachment_id ?? null} OR name = ${evidence.name ?? null})
+          ORDER BY attachment_id DESC LIMIT 1`
         if (saved === undefined)
           return yield* refuse(
-            `This Task has no saved result with attachment ID ${evidence.attachment_id}.`
+            `This Task has no saved result named ${JSON.stringify(evidence.name ?? "")}.`
           )
         if (saved.created_at <= after)
           return yield* refuse(
@@ -145,7 +151,7 @@ const resolveEvidence = Effect.fn("TaskContract.resolveEvidence")(
           )
         return {
           kind: "attachment" as const,
-          attachment_id: evidence.attachment_id,
+          attachment_id: saved.attachment_id,
           name: saved.name
         }
       }

@@ -14,6 +14,7 @@ import {
 import type { ChatRunnerSendMessageRequest } from "../chat/runner-contract.js"
 import { isPermanentChatDeliveryFailure } from "../chat/message-errors.js"
 import {
+  managedOutputHandle,
   readManagedOutputDescriptor,
   type ManagedOutputDescriptor,
   type ManagedOutputWriter
@@ -71,13 +72,12 @@ const inlineSourceText = (localized: LocalizedWorkflowSource): string => {
   return [
     JSON.stringify({
       ...sourceIdentity(localized.source),
-      ref: descriptor.ref,
-      sha256: descriptor.sha256,
+      ref: managedOutputHandle(descriptor),
       bytes: descriptor.bytes,
       format: descriptor.format
     }),
     `Use file_read with ${JSON.stringify({
-      path: descriptor.ref,
+      path: managedOutputHandle(descriptor),
       offset: 1,
       limit: 400
     })} to inspect this source.`
@@ -154,12 +154,11 @@ const localizedSourcesText = async (
     "",
     "",
     `Source manifest: ${JSON.stringify({
-      ref: manifest.ref,
-      sha256: manifest.sha256,
+      ref: managedOutputHandle(manifest),
       bytes: manifest.bytes,
       count: localized.length
     })}`,
-    `Use file_read with ${JSON.stringify({ path: manifest.ref, offset: 1, limit: 400 })} to inspect every source.`,
+    `Use file_read with ${JSON.stringify({ path: managedOutputHandle(manifest), offset: 1, limit: 400 })} to inspect every source.`,
     "",
     "Sources:",
     ...rendered

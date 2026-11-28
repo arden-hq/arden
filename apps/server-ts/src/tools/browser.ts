@@ -75,6 +75,7 @@ import {
   strField
 } from "./tool-kit.js"
 import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
+import { artifactHandle } from "../artifacts/artifact-handle.js"
 import { pointTarget, resolveRef, splitUiTarget, UI_TARGET, uiTargetData } from "./ui-target.js"
 
 const ProcedurePageScope = Schema.Struct({
@@ -163,9 +164,9 @@ export const preserveBrowserScreenshot = async (input: {
             `The image you see is the full ${fitted.source.width}x${fitted.source.height} viewport, shown at ${fitted.size.width}x${fitted.size.height}. Fractional pointer coordinates use the whole image.`
           ]
         : []),
-      `Saved screenshot as artifact_ref ${manifest.ref}.`,
+      `Saved screenshot as ${artifactHandle(manifest)}.`,
       `Source: ${capture.value.url}\nCaptured at: ${capture.value.captured_at}`,
-      "Use artifact_export with this artifact_ref and a destination path to reuse the PNG in project files. No manual saving is needed.",
+      "Use artifact_export with this name and a destination path to reuse the PNG in project files. No manual saving is needed.",
       "To display it in chat, include this exact reference on its own line:",
       `visualize${JSON.stringify({
         ref: manifest.ref,
@@ -526,7 +527,7 @@ export const browserTools = Effect.gen(function* () {
       summary: "Takes a picture of a browser page.",
       discovery: { group: "web_browser" },
       description:
-        "Capture the visible part of one exact browser tab as PNG visual evidence and save a durable conversation artifact. For more of a long page, scroll with browser_act and capture again. Returns an image preview, artifact_ref, source URL, and capture time. Use artifact_export to copy it into project files; do not ask the user to save it manually. Use its one-use screenshot_ref with browser_pointer for visual click/drag. It does not authorize browser_act; take browser_snapshot for ref-based interaction.",
+        "Capture the visible part of one exact browser tab as PNG visual evidence and save a durable conversation artifact. For more of a long page, scroll with browser_act and capture again. Returns an image preview, saved file name, source URL, and capture time. Use artifact_export to copy it into project files; do not ask the user to save it manually. Use its one-use screenshot_ref with browser_pointer for visual click/drag. It does not authorize browser_act; take browser_snapshot for ref-based interaction.",
       parameters: Schema.toStandardSchemaV1(ScreenshotParametersSchema),
       metadata: browserReadMeta({
         display_name: "Browser screenshot",
@@ -848,9 +849,9 @@ export const browserProcedureTools = Effect.gen(function* () {
           description:
             "Exact tab ref of the page where browser_open or browser_snapshot listed the procedure."
         }),
-        procedure_id: Schema.String.annotate({
+        procedure: Schema.String.annotate({
           description:
-            "id of a procedure in the browser_procedures list from browser_open or browser_snapshot."
+            "The procedure's name from the browser_procedures list from browser_open or browser_snapshot."
         }),
         input: Schema.Record(Schema.String, Schema.Json).annotate({
           description:
@@ -884,7 +885,7 @@ export const browserProcedureTools = Effect.gen(function* () {
               profile: tab.profile,
               goal: "",
               values: "",
-              procedureId: input.procedure_id,
+              procedureId: input.procedure,
               input: input.input
             },
             ctx

@@ -83,6 +83,8 @@ import {
   type RuleSubject,
   wordsRuleText
 } from "../permissions/rules.js"
+import { connectionItemRefSuffix } from "../connections/item-ref.js"
+import { publicRefSuffix } from "../public-ref.js"
 import { workError } from "./work-records.js"
 
 const noApprovalForAuthority = Effect.fn("ApprovalPolicy.noApprovalForAuthority")(function* (
@@ -525,6 +527,17 @@ export const makeConnectionItemStore = ({
       Effect.mapError(connFailure("fetch", "Could not save fetched items"))
     ),
     get,
+    resolve: (given) => {
+      const tail = connectionItemRefSuffix(given)
+      if (tail === undefined) return Effect.succeed(given)
+      return reader<{ readonly item_id: string }>`SELECT item_id FROM connection_item_threads`.pipe(
+        Effect.map((rows) => {
+          const found = rows.filter((row) => publicRefSuffix(row.item_id) === tail)
+          return found.length === 1 && found[0] !== undefined ? found[0].item_id : given
+        }),
+        Effect.mapError(connFailure("read", "Could not resolve the item name"))
+      )
+    },
     availability: (itemId) =>
       writer
         .snapshot(

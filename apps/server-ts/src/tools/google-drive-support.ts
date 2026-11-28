@@ -72,7 +72,7 @@ export const spreadsheetUrl = (id: string): string =>
 
 const rawGoogleFileId = (value: string): string | undefined => {
   const match = value.match(
-    /^https:\/\/(?:docs\.google\.com\/(?:document|spreadsheets|presentation)\/d\/|drive\.google\.com\/file\/d\/)([A-Za-z0-9_-]+)(?:[/?#]|$)/u
+    /^https:\/\/(?:docs\.google\.com\/(?:document|spreadsheets|presentation)\/d\/|drive\.google\.com\/(?:file\/d\/|drive\/(?:u\/[0-9]+\/)?folders\/))([A-Za-z0-9_-]+)(?:[/?#]|$)/u
   )
   if (match !== null) return match[1]
   return /^[A-Za-z0-9_-]{8,512}$/u.test(value) ? value : undefined
