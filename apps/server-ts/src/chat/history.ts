@@ -828,38 +828,37 @@ const boundActiveWorkTail = (
 export const boundConversationWindow = <H extends HistoryRows>(history: H, capacity: number): H => {
   if (snapshotJsonBytes(history) <= capacity) return history
   const after = history.page.bounds.kind === PAGE_BOUNDS.bounded ? history.page.bounds.after : ""
-  const fixedBytes =
-    snapshotJsonBytes({
+  const windowFrom = (start: number): H => {
+    const base = {
       ...history,
-      messages: [],
-      page: { ...history.page, bounds: pageBounds("", after), has_more_before: true }
-    }) - snapshotJsonBytes("")
+      messages: history.messages.slice(start),
+      page: {
+        ...history.page,
+        bounds: pageBounds(history.messages[start]?.message_id ?? "", after),
+        has_more_before: true
+      }
+    }
+    return { ...base, transcript: projectHistoryTranscript(base) }
+  }
   const messageBytes = history.messages.map((message) => snapshotJsonBytes(message) + 1)
-  let payloadBytes = messageBytes.reduce((sum, size) => sum + size, 0)
+  const messagesTotal = messageBytes.reduce((sum, size) => sum + size, 0)
+  const transcriptShare =
+    messagesTotal === 0 ? 0 : snapshotJsonBytes(history.transcript) / messagesTotal
+  const fixedBytes = snapshotJsonBytes(windowFrom(history.messages.length))
+  const last = Math.max(0, history.messages.length - 1)
   let start = 0
-  for (let index = 0; index < history.messages.length; index += 1) {
-    const size =
-      fixedBytes +
-      snapshotJsonBytes(history.messages[start]?.message_id ?? null) +
-      Math.max(0, payloadBytes - 1)
-    if (size <= capacity || start === history.messages.length - 1) break
-    payloadBytes -= messageBytes[start] ?? 0
+  let payloadBytes = messagesTotal * (1 + transcriptShare)
+  while (start < last && fixedBytes + payloadBytes > capacity) {
+    payloadBytes -= (messageBytes[start] ?? 0) * (1 + transcriptShare)
     start += 1
   }
   if (start === 0) return history
-  const messages = history.messages.slice(start)
-  const boundedBase = {
-    ...history,
-    messages,
-    page: {
-      ...history.page,
-      bounds: pageBounds(messages[0]?.message_id, after),
-      has_more_before: true
-    }
+  let bounded = windowFrom(start)
+  while (start < last && snapshotJsonBytes(bounded) > capacity) {
+    start += 1
+    bounded = windowFrom(start)
   }
-  return history.transcript === undefined
-    ? boundedBase
-    : { ...boundedBase, transcript: projectHistoryTranscript(boundedBase) }
+  return bounded
 }
 
 const unresolvedBudget = (input: {
