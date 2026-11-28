@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { proposalChatId, proposalPutOffUntil, proposalSpaceId } from "@/domain/task/proposalFacts";
 import {
   RESOLVED_PROPOSAL_TASK,
@@ -132,7 +132,7 @@ function keyOfProposal(proposal: TaskProposal): ProposalListKey | null {
   return null;
 }
 
-const proposalQueryKey = (key: ProposalListKey) => ["proposals", key] as const;
+const proposalQueryKey = (key: ProposalListKey | null) => ["proposals", key] as const;
 
 async function readProposals(
   key: ProposalListKey,
@@ -157,7 +157,9 @@ export function refreshSpaceProposals(spaceId: string): Promise<void> {
 }
 
 const isProposalListKey = (raw: unknown): raw is ProposalListKey =>
-  typeof raw === "string" && (raw.startsWith("space:") || raw.startsWith("chat:"));
+  typeof raw === "string" &&
+  ((raw.startsWith("space:") && raw.length > "space:".length) ||
+    (raw.startsWith("chat:") && raw.length > "chat:".length));
 
 export async function resyncProposals(): Promise<boolean> {
   const queries = queryClient.getQueryCache().findAll({ queryKey: ["proposals"] });
@@ -187,9 +189,8 @@ export function useSpaceProposals(spaceId: string | null): RemoteRead<readonly T
   const key = spaceId === null ? null : listKey({ place: "space", spaceId });
   const result = useQuery(
     {
-      queryKey: proposalQueryKey(key ?? "space:"),
-      queryFn: ({ signal }) => readProposals(key ?? "space:", signal),
-      enabled: key !== null,
+      queryKey: proposalQueryKey(key),
+      queryFn: key === null ? skipToken : ({ signal }) => readProposals(key, signal),
       staleTime: 0
     },
     queryClient

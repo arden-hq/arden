@@ -24,6 +24,7 @@ import { sessionPages } from "@/stores/session-pages";
 import {
   handleAutomationEvent,
   readActiveRunsSnapshot,
+  StreamResyncError,
   syncActiveRunsSnapshot
 } from "./automationEventProjection";
 
@@ -302,6 +303,7 @@ export function useAutomationEvents(): () => void {
   const [reconnectNonce, setReconnectNonce] = useState(0);
   const cursorRef = useRef<number | undefined>(undefined);
   const permanentFailureRef = useRef(false);
+  const resyncFailuresRef = useRef(0);
 
   useSubscription(() => {
     const desktopEvents = daemonClient().events;
@@ -311,6 +313,7 @@ export function useAutomationEvents(): () => void {
     let restartingAfterReset = false;
     let chain: Promise<void> = Promise.resolve();
     let failed = false;
+    let cancelResyncRetry: Cancel | undefined;
     const store = () => useStore.getState();
 
     const enqueue = (event: AutomationEvent) => {
@@ -327,6 +330,16 @@ export function useAutomationEvents(): () => void {
         if (failed) return;
         failed = true;
         if (disposed) return;
+        if (error instanceof StreamResyncError) {
+          console.warn("[arden] Global update resync failed; retrying", error);
+          store().automationStreamStale();
+          controller.abort();
+          cancelResyncRetry = after(recoveryRetryDelay(resyncFailuresRef.current), () =>
+            setReconnectNonce((n) => n + 1)
+          );
+          resyncFailuresRef.current += 1;
+          return;
+        }
         permanentFailureRef.current = true;
         console.error("[arden] Global update projection failed", error);
         store().automationStreamFailed("Updates couldn’t be read.");
@@ -355,6 +368,7 @@ export function useAutomationEvents(): () => void {
         void chain.then(
           () => {
             if (disposed) return;
+            resyncFailuresRef.current = 0;
             cursorRef.current = event.seq;
             controller.abort();
             setReconnectNonce((n) => n + 1);
@@ -395,6 +409,7 @@ export function useAutomationEvents(): () => void {
 
     return () => {
       disposed = true;
+      cancelResyncRetry?.();
       controller.abort();
       store().automationStreamIdle();
     };

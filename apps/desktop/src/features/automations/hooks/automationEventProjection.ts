@@ -117,6 +117,10 @@ function refreshAffectedSpace(opts: {
   if (related) reread.spaceDetail(openSpaceKey);
 }
 
+export class StreamResyncError extends Error {
+  override readonly name = "StreamResyncError";
+}
+
 async function reconcileStreamReset(): Promise<void> {
   const state = useStore.getState();
   state.automationStreamReset();
@@ -139,10 +143,11 @@ async function reconcileStreamReset(): Promise<void> {
     loadMcpServers()
   ]);
   if (activeRuns !== null) syncActiveRunsSnapshot(activeRuns);
-  if (!overviewOk) throw new Error("spaces overview refresh failed after stream reset");
-  if (!detailOk) throw new Error("open space refresh failed after stream reset");
-  if (!workOk) throw new Error("work resync failed after stream reset");
-  if (!authorityOk) throw new Error("proposal/question resync failed after stream reset");
+  if (!overviewOk) throw new StreamResyncError("spaces overview refresh failed after stream reset");
+  if (!detailOk) throw new StreamResyncError("open space refresh failed after stream reset");
+  if (!workOk) throw new StreamResyncError("work resync failed after stream reset");
+  if (!authorityOk)
+    throw new StreamResyncError("proposal/question resync failed after stream reset");
 }
 
 async function applyNavigationRequest(
