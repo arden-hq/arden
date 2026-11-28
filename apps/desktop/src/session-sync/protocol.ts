@@ -67,7 +67,7 @@ export function decodeSessionSyncProtocolFrame({
         snapshot: {
           sequence: snapshot.applied_seq,
           document: createSessionDocument({
-            history: snapshot.history as import("@arden-hq/protocol/chat").HistoryResponse,
+            history: snapshot.history,
             activeEvents: snapshot.active_events
           })
         }

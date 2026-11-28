@@ -168,17 +168,18 @@ export interface HistoryQuery {
 }
 
 export function getChatHistoryApi(query: HistoryQuery): Promise<HistoryResponse> {
-  return apiJson<HistoryResponse>(
+  return apiDecoded(
     chatRoutes.history({
       sessionId: query.sessionId,
       limit: query.limit,
       window: query.window ?? { kind: HISTORY_WINDOW.latest }
-    })
+    }),
+    chatDecoders.history
   );
 }
 
 export function getTurnWorkApi(options: TurnWorkRouteOptions): Promise<TurnWorkResponse> {
-  return apiJson<TurnWorkResponse>(chatRoutes.turnWork(options));
+  return apiDecoded(chatRoutes.turnWork(options), chatDecoders.turnWork);
 }
 
 export function getToolCallApi(
