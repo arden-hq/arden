@@ -2,7 +2,12 @@ import { Predicate, Schema } from "effect"
 
 type JsonObject = Record<string, unknown>
 
-export const JSON_SCHEMA_TYPE = { object: "object", string: "string" } as const
+export const JSON_SCHEMA_TYPE = {
+  object: "object",
+  string: "string",
+  integer: "integer",
+  number: "number"
+} as const
 
 type JsonSchemaType = (typeof JSON_SCHEMA_TYPE)[keyof typeof JSON_SCHEMA_TYPE]
 

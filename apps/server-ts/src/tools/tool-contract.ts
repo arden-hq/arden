@@ -27,6 +27,7 @@ const toolContractProblems = (tools: ReadonlyArray<ServerTool>): ReadonlyArray<s
     ),
     ...tools.flatMap(groupProblems),
     ...hashInputProblems(tools),
+    ...rawIdInputProblems(tools),
     ...catalogNameProblems(tools)
   ]
 }
@@ -130,33 +131,76 @@ const hashInputProblems = (tools: ReadonlyArray<ServerTool>): ReadonlyArray<stri
       `${input} asks the model for a hash; take a link or slug and keep the version check on the run (ctx.run.observations)`
   )
 
+const rawIdInputProblems = (tools: ReadonlyArray<ServerTool>): ReadonlyArray<string> =>
+  [
+    ...new Set(
+      tools.flatMap((tool) =>
+        rawIdInputPaths(tool.definition.name, tool.entry(toolParametersJsonSchema).parameters)
+      )
+    )
+  ].map(
+    (input) =>
+      `${input} asks the model for a raw id; take a ref minted with namedPublicRef, a path or a link`
+  )
+
 const hashInputs = (tool: ServerTool): ReadonlyArray<string> =>
   hashInputPaths(tool.definition.name, tool.entry(toolParametersJsonSchema).parameters)
+
+const inputPaths = (
+  tool: string,
+  parameters: Readonly<Record<string, unknown>>,
+  takesValue: (schema: Readonly<Record<string, unknown>>) => boolean,
+  matches: (name: string, schema: Readonly<Record<string, unknown>>) => boolean
+): ReadonlyArray<string> => {
+  const definitions = Predicate.isObject(parameters["$defs"]) ? parameters["$defs"] : {}
+  const found = new Set<string>()
+  const visit = (
+    schema: unknown,
+    path: string,
+    name: string | undefined,
+    within: ReadonlySet<unknown>
+  ): void => {
+    if (!Predicate.isObject(schema) || within.has(schema)) return
+    const inside = new Set(within).add(schema)
+    const pointer = schema["$ref"]
+    if (typeof pointer === "string")
+      visit(definitions[pointer.replace("#/$defs/", "")], path, name, inside)
+    if (name !== undefined && takesValue(schema) && matches(name, schema)) found.add(path)
+    for (const key of ["allOf", "anyOf", "oneOf"])
+      if (Array.isArray(schema[key]))
+        for (const part of schema[key]) visit(part, path, name, inside)
+    visit(schema["items"], path, undefined, inside)
+    const properties = schema["properties"]
+    if (Predicate.isObject(properties))
+      for (const [child, value] of Object.entries(properties))
+        visit(value, `${path}.${child}`, child, inside)
+  }
+  visit(parameters, tool, undefined, new Set())
+  return [...found]
+}
 
 export const hashInputPaths = (
   tool: string,
   parameters: Readonly<Record<string, unknown>>
-): ReadonlyArray<string> => {
-  const definitions = Predicate.isObject(parameters["$defs"]) ? parameters["$defs"] : {}
-  const found = new Set<string>()
-  const seen = new Set<unknown>()
-  const visit = (schema: unknown, path: string, name: string | undefined): void => {
-    if (!Predicate.isObject(schema) || seen.has(schema)) return
-    seen.add(schema)
-    const pointer = schema["$ref"]
-    if (typeof pointer === "string") visit(definitions[pointer.replace("#/$defs/", "")], path, name)
-    if (name !== undefined && takesText(schema) && namesHash(name, schema)) found.add(path)
-    for (const key of ["allOf", "anyOf", "oneOf"])
-      if (Array.isArray(schema[key])) for (const part of schema[key]) visit(part, path, name)
-    visit(schema["items"], path, undefined)
-    const properties = schema["properties"]
-    if (Predicate.isObject(properties))
-      for (const [child, value] of Object.entries(properties))
-        visit(value, `${path}.${child}`, child)
-  }
-  visit(parameters, tool, undefined)
-  return [...found]
-}
+): ReadonlyArray<string> => inputPaths(tool, parameters, takesText, namesHash)
+
+export const rawIdInputPaths = (
+  tool: string,
+  parameters: Readonly<Record<string, unknown>>
+): ReadonlyArray<string> =>
+  inputPaths(tool, parameters, takesIdValue, (name) => RAW_ID_NAME.test(name)).filter(
+    (path) => !EXTERNAL_ID_INPUTS.has(path)
+  )
+
+const RAW_ID_NAME = /^(id|uuid)$|_(id|uuid)$/
+
+const EXTERNAL_ID_INPUTS: ReadonlySet<string> = new Set([])
+
+const takesIdValue = (schema: Readonly<Record<string, unknown>>): boolean =>
+  (isSchemaOfType(schema, JSON_SCHEMA_TYPE.string) ||
+    isSchemaOfType(schema, JSON_SCHEMA_TYPE.integer) ||
+    isSchemaOfType(schema, JSON_SCHEMA_TYPE.number)) &&
+  takesAnyValue(schema)
 
 const takesText = (schema: Readonly<Record<string, unknown>>): boolean =>
   isSchemaOfType(schema, JSON_SCHEMA_TYPE.string) && takesAnyValue(schema)
