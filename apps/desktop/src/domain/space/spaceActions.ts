@@ -83,6 +83,7 @@ export type SpaceEffectAction = Extract<SpaceOfferedAction, { kind: "destination
 
 export interface SpaceActionTarget {
   readonly key: string;
+  readonly space_ref: string;
   readonly kind: SpaceKind;
   readonly title: string;
   readonly page_path: string | null;
@@ -100,10 +101,16 @@ export const pagePathOf = (page: SpacePage): string | null =>
   page.kind === SPACE_PAGE.bound ? page.path : null;
 
 export function spaceActionTarget(
-  space: Pick<SpaceDetail, "key" | "title" | "page">,
+  space: Pick<SpaceDetail, "key" | "space_ref" | "title" | "page">,
   kind: SpaceKind
 ): SpaceActionTarget {
-  return { key: space.key, kind, title: space.title, page_path: pagePathOf(space.page) };
+  return {
+    key: space.key,
+    space_ref: space.space_ref,
+    kind,
+    title: space.title,
+    page_path: pagePathOf(space.page)
+  };
 }
 
 const STALE = "This Space didn’t refresh. Try again first.";

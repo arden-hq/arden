@@ -97,7 +97,7 @@ function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | 
     const ref = automationRefOf(automations, owner.id);
     crumbTarget = ref === undefined ? undefined : { kind: "automation", ref };
   } else if (owner.kind === "task") {
-    crumbTarget = { kind: "task", id: owner.id };
+    crumbTarget = { kind: "task", task: { item_id: owner.id } };
   } else {
     crumbTarget = { kind: "session", ref: owner.id };
   }

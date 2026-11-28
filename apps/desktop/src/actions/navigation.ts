@@ -1,5 +1,10 @@
 import { afterFrames } from "@/lib/dom/schedule";
-import { resolveAppDestinationRefIn } from "@/actions/appDestinationRef";
+import {
+  resolveAppDestinationRefIn,
+  spaceDestinationOf,
+  taskDestinationOf
+} from "@/actions/appDestinationRef";
+import { spaceOf, taskOf } from "@/actions/linkRecords";
 import { sessionById } from "@/stores/session-sets";
 import { focusMessageInChat, jumpToLatest } from "@/actions/messageJump";
 import { askArdenPrompt, askArdenTitle, type AskArdenContext } from "@/domain/work/askArden";
@@ -82,6 +87,12 @@ async function resolveAppDestinationRef(
 ): Promise<AppDestination | undefined> {
   const projected = resolveAppDestinationRefIn(getState(), reference);
   if (projected !== undefined) return projected;
+  if (reference.kind === APP_DESTINATION_REF_KIND.space && "space_ref" in reference)
+    return spaceDestinationOf(await spaceOf(reference));
+  if (reference.kind === APP_DESTINATION_REF_KIND.task && "task_ref" in reference)
+    return taskDestinationOf(reference, await taskOf(reference));
+  if (reference.kind === APP_DESTINATION_REF_KIND.taskFile && "task_ref" in reference)
+    return taskDestinationOf(reference, await taskOf(reference), reference.attachment_id);
   if (reference.kind === APP_DESTINATION_REF_KIND.automation && reference.automation_ref != null) {
     await automationsRemote.read();
     return resolveAppDestinationRefIn(getState(), reference);

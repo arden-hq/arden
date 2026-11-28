@@ -14,16 +14,18 @@ export const APP_DESTINATION_REF_KIND = {
 
 type Kinds = typeof APP_DESTINATION_REF_KIND;
 
+export type SpaceTarget = { readonly space_id: string } | { readonly space_ref: string };
+export type TaskTarget = { readonly item_id: string } | { readonly task_ref: string };
+
 export type AppDestinationRef =
   | { readonly kind: Kinds["home"] }
-  | { readonly kind: Kinds["space"]; readonly space_id: string }
+  | ({ readonly kind: Kinds["space"] } & SpaceTarget)
   | { readonly kind: Kinds["automation"]; readonly automation_ref: string | null | undefined }
-  | { readonly kind: Kinds["task"]; readonly item_id: string }
-  | {
+  | ({ readonly kind: Kinds["task"] } & TaskTarget)
+  | ({
       readonly kind: Kinds["taskFile"];
-      readonly item_id: string;
       readonly attachment_id: number;
-    }
+    } & TaskTarget)
   | {
       readonly kind: Kinds["session"];
       readonly session_ref: string;
@@ -37,6 +39,21 @@ const SCHEME = "arden:";
 export const LEGACY_APP_DESTINATION_WORK = "work";
 
 const TASK_FILE_SEGMENT = "file";
+
+const LEGACY_TASK_ID_PREFIX = "work:";
+const LEGACY_SPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const spaceTargetOf = (address: string): SpaceTarget =>
+  LEGACY_SPACE_ID.test(address) ? { space_id: address } : { space_ref: address };
+
+export const taskTargetOf = (address: string): TaskTarget =>
+  address.startsWith(LEGACY_TASK_ID_PREFIX) ? { item_id: address } : { task_ref: address };
+
+export const spaceTargetAddress = (target: SpaceTarget): string =>
+  "space_ref" in target ? target.space_ref : target.space_id;
+
+export const taskTargetAddress = (target: TaskTarget): string =>
+  "task_ref" in target ? target.task_ref : target.item_id;
 
 const LINKABLE_SETTINGS_TABS: Record<AppSettingsTabId, true> = {
   integrations: true,
@@ -59,13 +76,13 @@ export function appDestinationHref(destination: AppDestinationRef): string {
     case APP_DESTINATION_REF_KIND.home:
       return `${SCHEME}home`;
     case APP_DESTINATION_REF_KIND.space:
-      return `${SCHEME}space/${encodePart(destination.space_id)}`;
+      return `${SCHEME}space/${encodePart(spaceTargetAddress(destination))}`;
     case APP_DESTINATION_REF_KIND.automation:
       return optionalPart("automation", destination.automation_ref ?? undefined);
     case APP_DESTINATION_REF_KIND.task:
-      return `${SCHEME}task/${encodePart(destination.item_id)}`;
+      return `${SCHEME}task/${encodePart(taskTargetAddress(destination))}`;
     case APP_DESTINATION_REF_KIND.taskFile:
-      return `${SCHEME}task/${encodePart(destination.item_id)}/file/${destination.attachment_id}`;
+      return `${SCHEME}task/${encodePart(taskTargetAddress(destination))}/file/${destination.attachment_id}`;
     case APP_DESTINATION_REF_KIND.session:
       return destination.turn_id == null
         ? `${SCHEME}session/${encodePart(destination.session_ref)}`
@@ -122,7 +139,11 @@ export function parseAppDestinationHref(href: string | undefined): AppDestinatio
         extra.length > 0
       )
         return null;
-      return { kind: "task_file", item_id: decodeURIComponent(ref), attachment_id: Number(id) };
+      return {
+        kind: "task_file",
+        ...taskTargetOf(decodeURIComponent(ref)),
+        attachment_id: Number(id)
+      };
     }
     rest = decodeURIComponent(body.slice(separator + 1));
   } catch {
@@ -132,12 +153,12 @@ export function parseAppDestinationHref(href: string | undefined): AppDestinatio
 
   switch (kind) {
     case APP_DESTINATION_REF_KIND.space:
-      return { kind: "space", space_id: rest };
+      return { kind: "space", ...spaceTargetOf(rest) };
     case APP_DESTINATION_REF_KIND.automation:
       return { kind: "automation", automation_ref: rest };
     case LEGACY_APP_DESTINATION_WORK:
     case APP_DESTINATION_REF_KIND.task:
-      return { kind: "task", item_id: rest };
+      return { kind: "task", ...taskTargetOf(rest) };
     case APP_DESTINATION_REF_KIND.memory:
       return { kind: "memory", path: rest };
     case APP_DESTINATION_REF_KIND.settings:

@@ -1,5 +1,12 @@
 import type { AppDestination } from "@/api/navigation";
-import { type AppDestinationRef, APP_DESTINATION_REF_KIND } from "@/lib/navigation/appDestination";
+import type { SpaceTask } from "@/api/spaces";
+import type { Space } from "@/api/types";
+import { loadedSpaceOf, loadedTaskOf } from "@/actions/linkRecords";
+import {
+  type AppDestinationRef,
+  APP_DESTINATION_REF_KIND,
+  type TaskTarget
+} from "@/lib/navigation/appDestination";
 import { sessionByRef } from "@/stores/session-sets";
 import { automationsRemote } from "@/stores/server-lists";
 import type { State } from "@/stores/types";
@@ -51,14 +58,36 @@ export function resolveAppDestinationRefIn(
           };
     }
     case APP_DESTINATION_REF_KIND.task:
-      return { kind: "task", item_id: reference.item_id };
+      return taskDestinationOf(reference, loadedTaskOf(reference));
     case APP_DESTINATION_REF_KIND.taskFile:
-      return { kind: "task", item_id: reference.item_id, file: reference.attachment_id };
+      return taskDestinationOf(reference, loadedTaskOf(reference), reference.attachment_id);
     case APP_DESTINATION_REF_KIND.space:
-      return Object.hasOwn(state.spaces.recordsById, reference.space_id)
-        ? { kind: "space", space_id: reference.space_id }
-        : undefined;
+      return spaceDestinationOf(loadedSpaceOf(reference));
   }
+}
+
+export function spaceDestinationOf(space: Space | undefined): AppDestination | undefined {
+  return space === undefined ? undefined : { kind: "space", space_id: space.space_id };
+}
+
+export function taskDestinationOf(
+  target: TaskTarget,
+  task: SpaceTask | undefined,
+  file?: number
+): AppDestination | undefined {
+  const item_id = "item_id" in target ? target.item_id : task?.item_id;
+  if (item_id === undefined) return undefined;
+  return file === undefined ? { kind: "task", item_id } : { kind: "task", item_id, file };
+}
+
+export function refNeedsLookup(reference: AppDestinationRef): boolean {
+  if (reference.kind === APP_DESTINATION_REF_KIND.space) return "space_ref" in reference;
+  if (
+    reference.kind === APP_DESTINATION_REF_KIND.task ||
+    reference.kind === APP_DESTINATION_REF_KIND.taskFile
+  )
+    return "task_ref" in reference;
+  return false;
 }
 
 export function appDestinationRefResolvesIn(state: State, reference: AppDestinationRef): boolean {

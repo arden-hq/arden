@@ -65,7 +65,11 @@ export function dismissApprovalOutcome(
   );
 }
 
-const NO_TASKS: readonly { readonly item_id: string; readonly text: string }[] = [];
+const NO_TASKS: readonly {
+  readonly item_id: string;
+  readonly task_ref: string;
+  readonly text: string;
+}[] = [];
 const NO_OPEN: readonly DrawnQuestion[] = [];
 type TaskRunApproval = SpaceWorkPage["approvals"][number];
 const NO_TASK_APPROVALS: readonly TaskRunApproval[] = [];
@@ -124,16 +128,21 @@ export function useChatApprovals(): readonly ChatApproval[] {
 function workSource(
   work: RunApprovalWork | undefined,
   automations: readonly Automation[] | null,
-  tasks: readonly { readonly item_id: string; readonly text: string }[]
+  tasks: readonly {
+    readonly item_id: string;
+    readonly task_ref: string;
+    readonly text: string;
+  }[]
 ): ApprovalSource | undefined {
   switch (work?.kind) {
     case undefined:
       return undefined;
     case "task": {
-      const name = taskTitle(tasks.find((item) => item.item_id === work.item_id)?.text ?? "");
-      return name === ""
+      const task = tasks.find((item) => item.item_id === work.item_id);
+      const name = taskTitle(task?.text ?? "");
+      return task === undefined || name === ""
         ? undefined
-        : { name, destination: { kind: "task", item_id: work.item_id } };
+        : { name, destination: { kind: "task", task_ref: task.task_ref } };
     }
     case "automation": {
       const automation = automations?.find((row) => row.task_id === work.automation_id);

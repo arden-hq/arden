@@ -1,16 +1,23 @@
-import { type AppDestinationRef, APP_DESTINATION_REF_KIND } from "@/lib/navigation/appDestination";
+import {
+  type AppDestinationRef,
+  APP_DESTINATION_REF_KIND,
+  type SpaceTarget,
+  type TaskTarget,
+  spaceTargetAddress,
+  taskTargetAddress
+} from "@/lib/navigation/appDestination";
 
 export type PreviewKind = "task" | "space" | "session" | "automation" | "memory" | "task_file";
 
 export type PreviewTarget =
   | { readonly kind: "session"; readonly ref: string }
-  | { readonly kind: "task"; readonly id: string }
+  | { readonly kind: "task"; readonly task: TaskTarget }
   | {
       readonly kind: "task_file";
-      readonly itemId: string;
+      readonly task: TaskTarget;
       readonly attachmentId: number;
     }
-  | { readonly kind: "space"; readonly key: string }
+  | { readonly kind: "space"; readonly space: SpaceTarget }
   | { readonly kind: "automation"; readonly ref: string }
   | { readonly kind: "memory"; readonly path: string };
 
@@ -19,11 +26,11 @@ export function previewTargetOf(ref: AppDestinationRef): PreviewTarget | undefin
     case APP_DESTINATION_REF_KIND.session:
       return { kind: "session", ref: ref.session_ref };
     case APP_DESTINATION_REF_KIND.task:
-      return { kind: "task", id: ref.item_id };
+      return { kind: "task", task: ref };
     case APP_DESTINATION_REF_KIND.taskFile:
-      return { kind: "task_file", itemId: ref.item_id, attachmentId: ref.attachment_id };
+      return { kind: "task_file", task: ref, attachmentId: ref.attachment_id };
     case APP_DESTINATION_REF_KIND.space:
-      return { kind: "space", key: ref.space_id };
+      return { kind: "space", space: ref };
     case APP_DESTINATION_REF_KIND.automation:
       return ref.automation_ref == null
         ? undefined
@@ -46,11 +53,11 @@ export function previewKey(target: PreviewTarget): string {
     case "automation":
       return `${target.kind}:${target.ref}`;
     case "task":
-      return `task:${target.id}`;
+      return `task:${taskTargetAddress(target.task)}`;
     case "task_file":
-      return `task_file:${target.attachmentId}`;
+      return `task_file:${taskTargetAddress(target.task)}:${target.attachmentId}`;
     case "space":
-      return `space:${target.key}`;
+      return `space:${spaceTargetAddress(target.space)}`;
     case "memory":
       return `memory:${target.path}`;
   }

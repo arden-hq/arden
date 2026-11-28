@@ -22,7 +22,7 @@ async function taskReferences(): Promise<EntityReference[]> {
   do {
     const part = await fetchWorkPage({ limit: 100 }, cursor);
     for (const item of part.page.items)
-      entries.push({ kind: "task", label: item.text, href: entityHref("task", item.item_id) });
+      entries.push({ kind: "task", label: item.text, href: entityHref("task", item.task_ref) });
     cursor = part.nextCursor;
     if (cursor && cursors.has(cursor)) throw new Error("Task pagination did not advance");
     if (cursor) cursors.add(cursor);
@@ -73,7 +73,7 @@ export function useEntityReferences(enabled: boolean): ReferenceSearch {
       (spaces ?? []).map((space) => ({
         kind: "space",
         label: space.title,
-        href: entityHref("space", space.key)
+        href: entityHref("space", space.space_ref)
       })),
     [spaces]
   );

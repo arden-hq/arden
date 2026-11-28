@@ -690,7 +690,7 @@ function SpaceTasksList({
 function SpaceTaskRow({ item, onOpen }: { readonly item: SpaceTask; readonly onOpen: () => void }) {
   const state = stateOf(item);
   const preview = usePreview(
-    { kind: "task", id: item.item_id },
+    { kind: "task", task: { item_id: item.item_id } },
     { label: item.text, side: "inline" }
   );
   return (

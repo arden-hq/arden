@@ -72,7 +72,7 @@ export async function performSpaceAction(
       return;
     }
     case "copy-link":
-      await copyText(appDestinationHref({ kind: "space", space_id: space.key }));
+      await copyText(appDestinationHref({ kind: "space", space_ref: space.space_ref }));
       return;
     case "new-chat":
       await navigateNewChat(space.key);

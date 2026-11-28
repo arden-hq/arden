@@ -230,7 +230,7 @@ function RetirementLink({ record }: { record: TaskProposalRetirementEvidence }) 
     case "task":
       return (
         <SourceButton
-          target={{ kind: "task", id: record.item_id }}
+          target={{ kind: "task", task: { item_id: record.item_id } }}
           onClick={() => openTaskPeek(record.item_id)}
         >
           {record.label}
@@ -335,7 +335,7 @@ function SourceName({ source }: { source: SpaceTaskSource }) {
     case "task":
       return (
         <SourceButton
-          target={{ kind: "task", id: source.item_id }}
+          target={{ kind: "task", task: { item_id: source.item_id } }}
           onClick={() => openTaskPeek(source.item_id)}
         >
           a Task
