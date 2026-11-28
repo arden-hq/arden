@@ -1,4 +1,4 @@
-import { QueryClient, useQuery, type QueryKey } from "@tanstack/react-query";
+import { QueryClient, hashKey, isCancelledError, useQuery, type QueryKey } from "@tanstack/react-query";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { LOAD_PHASE, type RemoteEntry, type RemotePhase } from "@/lib/data/loadView";
 import { moduleState } from "@/lib/data/moduleState";
@@ -37,13 +37,28 @@ export async function readWhenServiceReady<T>(
   }
 }
 
-export async function fetchLatestQuery<T>(
+const newestLoads = new Map<string, Promise<unknown>>();
+
+export function fetchLatestQuery<T>(
   queryKey: QueryKey,
   queryFn: (context: { readonly signal: AbortSignal }) => Promise<T>,
   invalidate = true
 ): Promise<T> {
-  if (invalidate) await queryClient.cancelQueries({ queryKey, exact: true });
-  return queryClient.fetchQuery({ queryKey, queryFn, staleTime: 0 });
+  const hash = hashKey(queryKey);
+  if (invalidate) void queryClient.cancelQueries({ queryKey, exact: true });
+  const mine: Promise<T> = queryClient.fetchQuery({ queryKey, queryFn, staleTime: 0 }).catch((cause: unknown) => {
+    const newest = newestLoads.get(hash);
+    if (isCancelledError(cause) && newest !== undefined && newest !== mine) {
+      return newest as Promise<T>;
+    }
+    throw cause;
+  });
+  newestLoads.set(hash, mine);
+  const forget = () => {
+    if (newestLoads.get(hash) === mine) newestLoads.delete(hash);
+  };
+  mine.then(forget, forget);
+  return mine;
 }
 
 export function remoteEntryOf<V>(
@@ -86,8 +101,7 @@ export function createRemoteValue<V>(spec: RemoteValueSpec<V>): RemoteValue<V> {
     return spec.share && held !== undefined ? spec.share(held, landed) : landed;
   };
   const read = async (): Promise<void> => {
-    await queryClient.cancelQueries({ queryKey, exact: true });
-    await queryClient.fetchQuery({ queryKey, queryFn, staleTime: 0 });
+    await fetchLatestQuery(queryKey, queryFn);
   };
   return {
     useValue: () =>
