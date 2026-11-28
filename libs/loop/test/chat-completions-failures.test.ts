@@ -60,13 +60,20 @@ describe("Chat Completions failures", () => {
     expect(transport.requests).toHaveLength(3)
   })
 
-  it("retries a body that ends without a finish or [DONE]", async () => {
+  it("ends a body that closes without a finish reason as a stop", async () => {
     const { provider: cc, transport } = provider([
-      () => sseResponse([llamaChunk({ content: "Partial" })]),
-      answered("Whole.")
+      () => sseResponse([llamaChunk({ content: "Whole without a reason." })])
     ])
+    const completion = completionOf(await collect(cc.stream(request())))
+    expect(completion.finish_reason).toBe("stop")
+    expect(completion.message.content).toBe("Whole without a reason.")
+    expect(transport.requests).toHaveLength(1)
+  })
+
+  it("retries a body that closes before any chunk", async () => {
+    const { provider: cc, transport } = provider([() => sseResponse([]), answered("Whole.")])
     const items = await collect(cc.stream(request()))
-    expect(items[1]).toEqual({
+    expect(items[0]).toEqual({
       _tag: "ProviderStreamRetry",
       attempt: 1,
       maxAttempts: 5,

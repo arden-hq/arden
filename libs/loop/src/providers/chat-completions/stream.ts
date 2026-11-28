@@ -105,6 +105,7 @@ export const makeChunkMapper = (options: {
   let text = ""
   let reasoning = ""
   let finish: string | undefined
+  let received = false
   let usage: Usage | undefined
   let answeredBy: string | undefined
   const parts: Array<ReadablePartType | number> = []
@@ -298,6 +299,7 @@ export const makeChunkMapper = (options: {
 
   return {
     chunk: (value: unknown) => {
+      received = true
       if (!isRecord(value))
         throw new SemanticResponseError(`${options.label} returned an invalid stream chunk`)
       if (value.error !== undefined && value.error !== null)
@@ -342,6 +344,6 @@ export const makeChunkMapper = (options: {
       if (Array.isArray(delta.reasoning_details)) delta.reasoning_details.forEach(mergeDetail)
       return items
     },
-    end: () => (finish === undefined ? [] : terminal())
+    end: () => (received ? terminal() : [])
   }
 }
