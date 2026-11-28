@@ -27,6 +27,7 @@ import {
 } from "../persistence/chat/store.js"
 import { ChatEventStore } from "../persistence/events/store.js"
 import type { StoredRunTerminalResult } from "../persistence/runs/stored-result.js"
+import { NOTHING_KEPT, type StoppedOutput } from "./run-stop.js"
 import { WorkStore } from "../persistence/work/store.js"
 import { Diagnostics } from "../runtime/diagnostics.js"
 import {
@@ -238,7 +239,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
   const services = yield* Effect.context<never>()
   const runPromise = Effect.runPromiseWith(services)
   const tools = yield* makeDurableTools(host, input)
-  let observedResult: StoredRunTerminalResult | undefined
+  let finished: StoppedOutput | undefined
   let quotaPause: ModelAdmission | undefined
   let purpose: RunPurposeObserver | undefined
   const work = Effect.gen(function* () {
@@ -276,6 +277,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       }
     })
     let loopResult: LoopResult | undefined
+    input.stop.producing()
     const iterable = yield* Effect.try({
       try: () =>
         host.runner({
@@ -440,9 +442,12 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
             })
           },
           keepStopped: (messages) =>
-            input.stop.keep(
-              Effect.runSync(projector.checkpoint(messages).pipe(Effect.orElseSucceed(() => [])))
-            ),
+            input.stop.keep({
+              messages: Effect.runSync(
+                projector.checkpoint(messages).pipe(Effect.orElseSucceed(() => []))
+              ),
+              result: undefined
+            }),
           tools,
           signal: input.signal
         }),
@@ -506,6 +511,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       )
     )
 
+    finished = NOTHING_KEPT
     if (loopResult === undefined) {
       return yield* runnerError(input, "Structured Chat runner ended without a terminal result")
     }
@@ -541,7 +547,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
       steps: totals.steps,
       last_input_tokens: result.last_input_tokens
     } satisfies StoredRunTerminalResult
-    observedResult = terminalResult
+    finished = { messages, result: terminalResult }
     yield* appendEventBatches(host, input, mapper.finalText(terminalTextId, result.text))
     const terminal = yield* whileRunActive(
       host,
@@ -570,6 +576,7 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
         })
       }).pipe(Effect.mapError(mapWriteError))
     )
+    finished = undefined
     purpose?.stop()
     if (terminal._tag === CHAT_WRITE_FINISH.continued) {
       input.eventSequence.value = terminal.eventSequence
@@ -600,20 +607,9 @@ export const runChat = Effect.fn("ChatMessage.runChat")(function* (
   return yield* work.pipe(
     Effect.ensuring(Effect.sync(() => purpose?.stop())),
     Effect.ensuring(
-      Effect.suspend(() =>
-        input.signal.aborted && observedResult !== undefined && !host.draining()
-          ? host.lifecycle
-              .withPermit(store.recordLateOutcome({ runId: input.runId, result: observedResult }))
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logError("Could not retain the cancelled Run's observed result", {
-                    runId: input.runId,
-                    cause
-                  })
-                )
-              )
-          : Effect.void
-      )
+      Effect.sync(() => {
+        if (input.stop.claimed() && finished !== undefined) input.stop.keep(finished)
+      })
     ),
     Effect.ensuring(
       tasks.stopSpent({ runId: input.runId }).pipe(

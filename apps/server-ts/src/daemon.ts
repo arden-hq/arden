@@ -172,6 +172,7 @@ let appVersion: string | undefined
 let lifecycle: Promise<void> = Promise.resolve()
 let exiting = false
 let stopRequested = false
+let stopping: Promise<void> | undefined
 let cliAccess: { readonly path: string; readonly capability: string } | undefined
 let providerRoute: "codex" | "local_only" = brokeredProviderRoute.id
 
@@ -201,11 +202,14 @@ const postOperationalEvent = (event: OperationalEvent): void => {
 const STOP_GRACE_MS = 1_000
 
 const stop = (reason: StopReason, budgetMs = 5_500): Promise<void> => {
-  const overdue = Promise.withResolvers<never>()
-  const timer = after(budgetMs + STOP_GRACE_MS, () =>
-    overdue.reject(new Error(`Stop exceeded its ${budgetMs} ms budget`))
-  )
-  return Promise.race([stopWithin(reason, budgetMs), overdue.promise]).finally(timer.cancel)
+  stopping ??= (() => {
+    const overdue = Promise.withResolvers<never>()
+    const timer = after(budgetMs + STOP_GRACE_MS, () =>
+      overdue.reject(new Error(`Stop exceeded its ${budgetMs} ms budget`))
+    )
+    return Promise.race([stopWithin(reason, budgetMs), overdue.promise]).finally(timer.cancel)
+  })()
+  return stopping
 }
 
 const stopWithin = async (reason: StopReason, budgetMs: number): Promise<void> => {

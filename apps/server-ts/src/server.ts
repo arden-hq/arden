@@ -157,7 +157,10 @@ const startConfiguredServer = async (options: HostedServerOptions): Promise<Serv
             ).catch(() => undefined)
         )
         try {
-          await drain({ reason: input?.reason ?? "quit" })
+          const drainEnd = Promise.withResolvers<void>()
+          const drainBound = after(Math.max(0, remaining()), drainEnd.resolve)
+          await Promise.race([drain({ reason: input?.reason ?? "quit" }), drainEnd.promise])
+          drainBound.cancel()
           reached = "close"
           const exit = await Effect.runPromiseExit(
             Effect.gen(function* () {

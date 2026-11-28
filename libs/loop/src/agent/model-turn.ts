@@ -12,6 +12,7 @@ import {
   type AgentEvent,
   type AssistantMessage,
   type AssistantOutputPart,
+  type AssistantTextPhase,
   type CompletionResponse,
   type JsonObject,
   type Metadata,
@@ -781,6 +782,12 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
   }
 
   const iterator = await openProviderStream(input.provider, input.request)
+  let committed = false
+  let validResponse: CompletionResponse
+  let resolvedPhases: ReadonlyArray<{
+    readonly messageId: string
+    readonly phase: AssistantTextPhase
+  }>
   try {
     while (true) {
       let next: IteratorResult<ModelStreamItem>
@@ -799,79 +806,72 @@ export const runModelTurn = async (input: ModelTurnInput): Promise<ModelTurnOutp
         break
       }
     }
+
+    if (response === undefined)
+      throw new InvalidModelResponseError("model stream ended without a CompletionResponse")
+    validResponse = validateCompletion(response)
+
+    const finalCalls = validResponse.message.tool_calls ?? []
+    if (fragments > 0 && persistedTexts.join("") !== (validResponse.message.content ?? ""))
+      throw new InvalidModelResponseError(
+        "terminal response changed or omitted completed text fragments"
+      )
+    for (const ready of readyCalls.values()) {
+      const final = finalCalls.find((c) => c.id === ready.id)
+      if (
+        final === undefined ||
+        final.function.name !== ready.function.name ||
+        final.function.arguments !== ready.function.arguments ||
+        final.async !== ready.async
+      )
+        throw new InvalidModelResponseError(
+          "terminal response changed or omitted a completed tool call"
+        )
+    }
+    if (fragments > 0 && finalCalls.some((c) => !readyCalls.has(c.id)))
+      throw new InvalidModelResponseError(
+        "terminal response contains a tool call without its completed fragment"
+      )
+
+    await retractDroppedCalls(validResponse.message)
+    const canonicalParts =
+      validResponse.message.output_parts ?? fallbackOutputParts(validResponse, parts)
+    if (fragments === 0) {
+      await reconcileOutputParts(canonicalParts, validResponse)
+      if (counts.text === 0) {
+        await closeOpen()
+        await startBlock(ASSISTANT_OUTPUT_PART_TYPE.text, undefined)
+      }
+    }
+
+    resolvedPhases = (fragments > 0 ? [] : canonicalParts).flatMap((part, index) => {
+      if (!isTextPart(part) || part.phase === undefined) return []
+      const id = textIdsByPart.get(index)
+      if (id === undefined)
+        throw new InvalidModelResponseError("text output part is missing its projected message id")
+      return [{ messageId: id, phase: part.phase }]
+    })
+
+    if (fragments === 0) {
+      input.history.append(
+        assistantMessage(
+          validResponse,
+          fragmentId,
+          canonicalParts.some(isTextPart) ? fragmentId : null,
+          canonicalParts,
+          toolStarts,
+          input.displayTitle
+        )
+      )
+    }
+    committed = true
   } catch (cause) {
     await closeOpen().catch(() => undefined)
     void Promise.resolve()
       .then(() => iterator.return?.())
       .catch(() => undefined)
-    if (isAbortError(cause) || input.request.signal?.aborted === true) keepStopped()
+    if (!committed && (isAbortError(cause) || input.request.signal?.aborted === true)) keepStopped()
     throw cause
-  }
-
-  if (response === undefined) {
-    await closeOpen()
-    throw new InvalidModelResponseError("model stream ended without a CompletionResponse")
-  }
-  let validResponse: CompletionResponse
-  try {
-    validResponse = validateCompletion(response)
-  } catch (cause) {
-    await closeOpen().catch(() => undefined)
-    throw cause
-  }
-
-  const finalCalls = validResponse.message.tool_calls ?? []
-  if (fragments > 0 && persistedTexts.join("") !== (validResponse.message.content ?? ""))
-    throw new InvalidModelResponseError(
-      "terminal response changed or omitted completed text fragments"
-    )
-  for (const ready of readyCalls.values()) {
-    const final = finalCalls.find((c) => c.id === ready.id)
-    if (
-      final === undefined ||
-      final.function.name !== ready.function.name ||
-      final.function.arguments !== ready.function.arguments ||
-      final.async !== ready.async
-    )
-      throw new InvalidModelResponseError(
-        "terminal response changed or omitted a completed tool call"
-      )
-  }
-  if (fragments > 0 && finalCalls.some((c) => !readyCalls.has(c.id)))
-    throw new InvalidModelResponseError(
-      "terminal response contains a tool call without its completed fragment"
-    )
-
-  await retractDroppedCalls(validResponse.message)
-  const canonicalParts =
-    validResponse.message.output_parts ?? fallbackOutputParts(validResponse, parts)
-  if (fragments === 0) {
-    await reconcileOutputParts(canonicalParts, validResponse)
-    if (counts.text === 0) {
-      await closeOpen()
-      await startBlock(ASSISTANT_OUTPUT_PART_TYPE.text, undefined)
-    }
-  }
-
-  const resolvedPhases = (fragments > 0 ? [] : canonicalParts).flatMap((part, index) => {
-    if (!isTextPart(part) || part.phase === undefined) return []
-    const id = textIdsByPart.get(index)
-    if (id === undefined)
-      throw new InvalidModelResponseError("text output part is missing its projected message id")
-    return [{ messageId: id, phase: part.phase }]
-  })
-
-  if (fragments === 0) {
-    input.history.append(
-      assistantMessage(
-        validResponse,
-        fragmentId,
-        canonicalParts.some(isTextPart) ? fragmentId : null,
-        canonicalParts,
-        toolStarts,
-        input.displayTitle
-      )
-    )
   }
   await closeOpen()
   for (const resolved of resolvedPhases) {

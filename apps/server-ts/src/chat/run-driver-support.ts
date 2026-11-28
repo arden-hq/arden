@@ -394,7 +394,7 @@ export interface ChatRun extends ToolRun {
   readonly assistantMessageId: string
   readonly mintedMessageIds: ReadonlyArray<string>
   readonly totals?: RunTotals
-  readonly stop: Pick<RunStop, "claimed" | "keep">
+  readonly stop: Pick<RunStop, "claimed" | "producing" | "keep">
 }
 
 export type RunServices = ChatWriteStore | ChatEventStore | ToolExecutionStore | WorkStore

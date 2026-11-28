@@ -5,6 +5,7 @@ import { descendantCalls, detachedWorkflowCalls } from "./run-cause.js"
 import { withChangeEvidence, refreshChangeEvidence } from "./mutation-links.js"
 import type { ToolResult } from "@arden-hq/loop"
 import { Effect } from "effect"
+import { isTerminalRunStatus } from "@arden-hq/protocol/runs"
 import { SqlClient } from "effect/unstable/sql"
 import { JsonObjectSchema, type JsonObject } from "../json.js"
 import { ToolExecutionStoreError, type ToolExecutionIdentity } from "../tools/store.js"
@@ -156,6 +157,14 @@ export const settleToolExecutionInTransaction = Effect.fn(
           "complete",
           "conflict",
           "The owning chat run no longer exists",
+          identity
+        )
+      }
+      if (isTerminalRunStatus(runs[0].status)) {
+        return yield* toolError(
+          "complete",
+          "conflict",
+          "The owning chat run ended with this outcome unknown",
           identity
         )
       }

@@ -180,7 +180,6 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
                 Effect.sync(() => {
                   if (activeRuns.get(run.runId) === entry) activeRuns.delete(run.runId)
                   controller.abort()
-                  entry.stop.keep([])
                 })
               ),
               Effect.ensuring(stopHeldOfEndedRuns(heldBackground, runs, [run.runId]))
