@@ -1,17 +1,17 @@
 import {
   type ApprovalMode,
   type DefaultApprovalMode,
+  permissionDecoders,
   permissionRoutes,
   type NewPermissionRule,
   type PermissionRuleDecision,
   type PermissionRuleItem,
-  type PermissionRuleListResponse,
   type NewWordsRule,
   type PermissionRuleList,
   type PermissionWordsCompiled,
   type SessionPermission
 } from "@arden-hq/protocol/permissions";
-import { apiJson } from "@/api/core";
+import { apiDecoded, apiJson } from "@/api/core";
 
 export function getSessionPermission(sessionId: string): Promise<SessionPermission> {
   return apiJson<SessionPermission>(permissionRoutes.session(sessionId));
@@ -53,12 +53,12 @@ export async function setDefaultApprovalMode(mode: ApprovalMode): Promise<Approv
 }
 
 export async function listRules(): Promise<PermissionRuleItem[]> {
-  const response = await apiJson<PermissionRuleListResponse>(permissionRoutes.rules);
+  const response = await apiDecoded(permissionRoutes.rules, permissionDecoders.rules);
   return [...response.rules];
 }
 
 export async function listSpaceRules(spaceId: string): Promise<PermissionRuleItem[]> {
-  const response = await apiJson<PermissionRuleListResponse>(permissionRoutes.spaceRules(spaceId));
+  const response = await apiDecoded(permissionRoutes.spaceRules(spaceId), permissionDecoders.rules);
   return [...response.rules];
 }
 
@@ -66,7 +66,7 @@ async function writeRules(
   path: string,
   init: { readonly method: "POST" | "PATCH" | "DELETE"; readonly body?: string }
 ): Promise<PermissionRuleItem[]> {
-  const response = await apiJson<PermissionRuleListResponse>(path, init);
+  const response = await apiDecoded(path, permissionDecoders.rules, init);
   announcePermissionsChanged();
   return [...response.rules];
 }

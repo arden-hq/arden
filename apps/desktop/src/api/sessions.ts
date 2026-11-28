@@ -1,11 +1,11 @@
 import { chatRoutes, type ReadResponse } from "@arden-hq/protocol/chat";
 import {
+  spaceDecoders,
   spaceRequests,
   spaceRoutes,
   isSpaceEndConflict,
   type CreateSpaceInput,
-  type SpaceEndConflict,
-  type SpaceListResponse
+  type SpaceEndConflict
 } from "@arden-hq/protocol/spaces";
 import {
   isSessionEndConflict,
@@ -16,6 +16,7 @@ import {
   SESSION_SUMMARY,
   SESSION_LIST_FILTER,
   SESSION_LIST_PAGE,
+  sessionDecoders,
   sessionRequests,
   sessionRoutes,
   type ArchivedSession,
@@ -28,8 +29,8 @@ import {
   type CreateSessionRequest,
   type RevertSessionRequest,
   type SessionChatModel,
-  type SessionListResponse,
   type SessionSpace,
+  type SessionListResponse,
   type SessionTarget,
   type CreateSessionResponse,
   type HandCaptureRequest,
@@ -46,7 +47,7 @@ import {
   type SessionExportResponse,
   type StartOnboardingResponse
 } from "@arden-hq/protocol/sessions";
-import { apiJson, isApiStatus } from "@/api/core";
+import { apiDecoded, apiJson, isApiStatus } from "@/api/core";
 import type { Space, SessionListItem } from "@/api/types";
 
 export const SESSION_PAGE_SIZE = 100;
@@ -108,8 +109,9 @@ export function nextCursorOf(next: SessionPage["next"]): SessionListCursor | nul
 }
 
 export async function listSessionsPageApi(query: SessionQuery): Promise<SessionPage> {
-  const response = await apiJson<SessionListResponse>(
-    sessionRoutes.list(sessionListOptions(query))
+  const response = await apiDecoded(
+    sessionRoutes.list(sessionListOptions(query)),
+    sessionDecoders.listResponse
   );
   return {
     sessions: [...response.sessions],
@@ -130,8 +132,9 @@ export function splitSessionCollections(sessions: readonly SessionListItem[]): S
 }
 
 export async function listRecentPrimarySessionsApi(limit: number): Promise<SessionListItem[]> {
-  const response = await apiJson<SessionListResponse>(
-    sessionRoutes.list(sessionListOptions({ limit, scope: "primary" }))
+  const response = await apiDecoded(
+    sessionRoutes.list(sessionListOptions({ limit, scope: "primary" })),
+    sessionDecoders.listResponse
   );
   return [...response.sessions];
 }
@@ -139,7 +142,7 @@ export async function listRecentPrimarySessionsApi(limit: number): Promise<Sessi
 export async function createSessionApi(
   input: CreateSessionRequest
 ): Promise<CreateSessionResponse> {
-  return apiJson<CreateSessionResponse>(sessionRoutes.collection, {
+  return apiDecoded(sessionRoutes.collection, sessionDecoders.createResponse, {
     method: "POST",
     body: sessionRequests.create(input)
   });
@@ -181,12 +184,12 @@ export function markSessionReadApi(sessionId: string): Promise<ReadResponse> {
 }
 
 export async function listSpacesApi(): Promise<Space[]> {
-  const response = await apiJson<SpaceListResponse>(spaceRoutes.collection);
+  const response = await apiDecoded(spaceRoutes.collection, spaceDecoders.list);
   return [...response.spaces];
 }
 
 export function createSpaceApi(payload: CreateSpaceInput): Promise<Space> {
-  return apiJson<Space>(spaceRoutes.collection, {
+  return apiDecoded(spaceRoutes.collection, spaceDecoders.space, {
     method: "POST",
     body: spaceRequests.create(payload)
   });
@@ -300,7 +303,7 @@ export function branchSessionApi(
   sessionId: string,
   payload: BranchSessionRequest
 ): Promise<BranchSessionResponse> {
-  return apiJson<BranchSessionResponse>(sessionRoutes.branch(sessionId), {
+  return apiDecoded(sessionRoutes.branch(sessionId), sessionDecoders.branchResponse, {
     method: "POST",
     body: sessionRequests.branch(payload)
   });

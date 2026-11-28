@@ -1,10 +1,10 @@
 import {
+  spaceDecoders,
   spaceRequests,
   spaceRoutes,
   SPACE_CONVERSATION,
   type SpaceConversationResponse,
   type SpaceDetail,
-  type SpaceListResponse,
   type SpaceSummary,
   type SpacesOverview,
   type UpdateSpaceInput
@@ -28,11 +28,11 @@ import {
   type StopSpaceTaskResponse,
   type TaskChange
 } from "@arden-hq/protocol/spaces/work";
-import { apiJson } from "@/api/core";
+import { apiDecoded, apiJson } from "@/api/core";
 import type { Space } from "@/api/types";
 
 export async function createSpaceMemoryPage(key: string): Promise<Space> {
-  return apiJson<Space>(spaceRoutes.page(key), { method: "POST" });
+  return apiDecoded(spaceRoutes.page(key), spaceDecoders.space, { method: "POST" });
 }
 
 export type {
@@ -82,23 +82,23 @@ export function updateSpaceTask(
 }
 
 export function updateSpaceSettings(key: string, input: UpdateSpaceInput): Promise<Space> {
-  return apiJson<Space>(spaceRoutes.item(key), {
+  return apiDecoded(spaceRoutes.item(key), spaceDecoders.space, {
     method: "PATCH",
     body: spaceRequests.update(input)
   });
 }
 
 export function restoreSpace(key: string): Promise<Space> {
-  return apiJson<Space>(spaceRoutes.restore(key), { method: "POST" });
+  return apiDecoded(spaceRoutes.restore(key), spaceDecoders.space, { method: "POST" });
 }
 
 export async function listArchivedSpacesApi(): Promise<Space[]> {
-  const response = await apiJson<SpaceListResponse>(spaceRoutes.archived);
+  const response = await apiDecoded(spaceRoutes.archived, spaceDecoders.list);
   return [...response.spaces];
 }
 
 export function generateSpaceInstructions(key: string): Promise<Space> {
-  return apiJson<Space>(spaceRoutes.instructions(key), {
+  return apiDecoded(spaceRoutes.instructions(key), spaceDecoders.space, {
     method: "POST"
   });
 }

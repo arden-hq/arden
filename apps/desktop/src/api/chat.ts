@@ -1,4 +1,5 @@
 import {
+  chatDecoders,
   chatRequests,
   chatRoutes,
   ANSWER_SHAPE,
@@ -11,7 +12,6 @@ import {
   SENT_FROM,
   PAGE_BOUNDS,
   type CancelInput,
-  type CancelResponse,
   type ChatAcknowledgement,
   type ChatApprovalMode,
   type ChatCaptureVia,
@@ -28,8 +28,6 @@ import {
   type HistoryPage,
   type HistoryResponse,
   type HistoryWindow,
-  type QueuedCancelResponse,
-  type QueuedChatMessage,
   type QueuedChatMessages,
   type ToolCallResponse,
   type ToolCallRouteOptions,
@@ -41,7 +39,7 @@ import {
   type ToolResultValueRouteOptions
 } from "@arden-hq/protocol/chat";
 import { todoRoutes, type EffectiveSessionTodoResponse } from "@arden-hq/protocol/sessions/todos";
-import { apiJson } from "@/api/core";
+import { apiDecoded, apiJson } from "@/api/core";
 
 export type { HistoryMessage, HistoryPage, HistoryResponse, TurnWorkResponse };
 
@@ -106,14 +104,14 @@ export function receiptRunId(receipt: ChatReceipt): string | null {
 
 export async function sendChatMessageApi(send: ChatSend): Promise<ChatReceipt> {
   const prepared = chatRequests.message(chatMessageInput(send));
-  return apiJson<ChatReceipt>(chatRoutes.message, {
+  return apiDecoded(chatRoutes.message, chatDecoders.receipt, {
     method: "POST",
     body: prepared.body
   });
 }
 
 export function listQueuedMessagesApi(sessionId: string): Promise<QueuedChatMessages> {
-  return apiJson<QueuedChatMessages>(chatRoutes.queue(sessionId));
+  return apiDecoded(chatRoutes.queue(sessionId), chatDecoders.queue);
 }
 
 export async function enqueueMessageApi(
@@ -126,7 +124,7 @@ export async function enqueueMessageApi(
     images: send.images ?? [],
     sentFrom: surfaceOf(send.sentFrom)
   };
-  await apiJson<QueuedChatMessage>(chatRoutes.queue(input.sessionId), {
+  await apiDecoded(chatRoutes.queue(input.sessionId), chatDecoders.queuedMessage, {
     method: "POST",
     body: chatRequests.enqueue(input)
   });
@@ -136,16 +134,18 @@ export function reorderQueuedMessagesApi(
   sessionId: string,
   clientIds: readonly string[]
 ): Promise<QueuedChatMessages> {
-  return apiJson<QueuedChatMessages>(chatRoutes.queue(sessionId), {
+  return apiDecoded(chatRoutes.queue(sessionId), chatDecoders.queue, {
     method: "PUT",
     body: chatRequests.reorderQueue({ sessionId, clientIds })
   });
 }
 
 export async function cancelQueuedMessageApi(sessionId: string, clientId: string): Promise<void> {
-  await apiJson<QueuedCancelResponse>(chatRoutes.queuedMessage({ sessionId, clientId }), {
-    method: "DELETE"
-  });
+  await apiDecoded(
+    chatRoutes.queuedMessage({ sessionId, clientId }),
+    chatDecoders.queuedCancellation,
+    { method: "DELETE" }
+  );
 }
 
 export async function submitConnectionResultApi(input: ConnectionResultInput): Promise<void> {
@@ -211,7 +211,7 @@ export async function cancelRun(
   options: { readonly holdQueue?: boolean } = {}
 ): Promise<void> {
   const send = async (input: CancelInput): Promise<void> => {
-    await apiJson<CancelResponse>(chatRoutes.cancel, {
+    await apiDecoded(chatRoutes.cancel, chatDecoders.cancel, {
       method: "POST",
       body: chatRequests.cancel(input)
     });
