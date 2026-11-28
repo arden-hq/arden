@@ -51,7 +51,8 @@ import {
   trimText,
   unknownSession
 } from "./session-browse-scope.js"
-import { toolFault, toolRefusal } from "./tool-failure.js"
+import { STORE_REASON } from "../persistence/errors.js"
+import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
 import {
   applyTool,
   approvalCard,
@@ -108,8 +109,8 @@ const ToolDestinationSchema = Schema.Union([
     kind: Schema.Literal("task").annotate({
       description: "Open one exact Task's panel."
     }),
-    item_id: Schema.NonEmptyString.check(Schema.isMaxLength(1_024)).annotate({
-      description: "Exact item_id returned by space_board_read."
+    task_ref: Schema.NonEmptyString.check(Schema.isMaxLength(1_024)).annotate({
+      description: "Exact task_ref, the name in the Task's link (arden:task/<task_ref>)."
     })
   }),
   Schema.Struct({
@@ -123,8 +124,8 @@ const ToolDestinationSchema = Schema.Union([
   }),
   Schema.Struct({
     kind: Schema.Literal("space").annotate({ description: "Open one exact Space." }),
-    space_id: Schema.NonEmptyString.check(Schema.isMaxLength(512)).annotate({
-      description: "Exact space_id from space_list."
+    space_ref: Schema.NonEmptyString.check(Schema.isMaxLength(512)).annotate({
+      description: "Exact space_ref from space_list."
     })
   })
 ]).pipe(
@@ -149,11 +150,11 @@ const placeHref = (destination: ToolDestination): string => {
     case APP_DESTINATION.automation:
       return part("automation", destination.automation_ref)
     case APP_DESTINATION.task:
-      return part("task", destination.item_id)
+      return part("task", destination.task_ref)
     case APP_DESTINATION.memory:
       return destination.path === undefined ? "arden:memory" : memoryHref(destination.path)
     case APP_DESTINATION.space:
-      return part("space", destination.space_id)
+      return part("space", destination.space_ref)
   }
 }
 
@@ -217,14 +218,22 @@ const resolveDestination = async (
       }
     }
     case "task": {
+      const task = await runTool(
+        services.work.get({ kind: "ref", taskRef: destination.task_ref }),
+        signal,
+        (error) =>
+          error.reason === STORE_REASON.not_found
+            ? toolRefusal(`No active Task ${destination.task_ref}`, "Task not found")
+            : toolFailure(error, "Work unavailable")
+      )
       const page = await runTool(
-        services.work.page(pageWithItem(destination.item_id)),
+        services.work.page(pageWithItem(task.item_id)),
         signal,
         "Work unavailable"
       )
-      if (!page.items.some((item) => item.item_id === destination.item_id))
-        throw toolRefusal(`No active Task ${destination.item_id}`, "Task not found")
-      return { kind: "task", item_id: destination.item_id }
+      if (!page.items.some((item) => item.item_id === task.item_id))
+        throw toolRefusal(`No active Task ${destination.task_ref}`, "Task not found")
+      return { kind: "task", item_id: task.item_id }
     }
     case "memory": {
       if (destination.path === undefined)
@@ -241,12 +250,12 @@ const resolveDestination = async (
     }
     case "space": {
       const space = await runTool(
-        services.spaces.get(destination.space_id),
+        services.spaces.getByRef(destination.space_ref),
         signal,
         "Space unavailable"
       )
       if (space === null)
-        throw toolRefusal(`No active Space ${destination.space_id}`, "Space not found")
+        throw toolRefusal(`No active Space ${destination.space_ref}`, "Space not found")
       return { kind: "space", space_id: space.space_id }
     }
   }

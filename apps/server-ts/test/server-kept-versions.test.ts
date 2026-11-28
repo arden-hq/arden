@@ -16,6 +16,7 @@ import {
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SpaceStore, type PersistedSpace } from "../src/persistence/spaces/store.js"
 import type { TaskInferenceReview } from "../src/persistence/work/inference.js"
+import type { TaskRecord } from "../src/persistence/work/task-record.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import type { ServerTool } from "../src/tools/define.js"
 import type { ServerRunContext } from "../src/tools/run-context.js"
@@ -91,6 +92,39 @@ describe("task_propose after a review", () => {
     updated_at: "2026-11-04T10:00:00.000Z"
   }
 
+  const shipIt: TaskRecord = {
+    history_revision: "task-1:3",
+    item_id: "task-1",
+    task_ref: "ship-it~k3x9ab",
+    space_id: SPACE,
+    home_session_id: null,
+    stable_key: "ship-it",
+    text: "Ship it",
+    body: null,
+    status: "open",
+    activity: "idle",
+    hold: null,
+    stop_reason: null,
+    stop_kind: null,
+    owner: "worker",
+    runs_in: "background",
+    token_budget: null,
+    blocked: false,
+    waiting_on: null,
+    due_at: null,
+    next_attempt_at: null,
+    created_at: "2026-11-04T09:00:00.000Z",
+    updated_at: "2026-11-04T09:00:00.000Z",
+    completed_at: null,
+    created_by: null,
+    seq: null,
+    block_count: 0,
+    sources: [],
+    capture: { basis: "unrecorded", reason: null },
+    contract: [],
+    state: null
+  }
+
   const fixture = (runSpaceId: string | null = SPACE) => {
     const state = { snapshot: hash("a") }
     const proposed: Array<ProposeSpaceTaskInput> = []
@@ -98,7 +132,13 @@ describe("task_propose after a review", () => {
     const review = (): TaskInferenceReview => ({
       snapshot: state.snapshot,
       tasks: [
-        { item_id: "task-1", text: "Ship it", status: "open", updated_at: "2026-11-04T09:00:00Z" }
+        {
+          item_id: "task-1",
+          task_ref: "ship-it~k3x9ab",
+          text: "Ship it",
+          status: "open",
+          updated_at: "2026-11-04T09:00:00Z"
+        }
       ],
       chats: [],
       proposals: [],
@@ -118,7 +158,8 @@ describe("task_propose after a review", () => {
             inferenceReview: (spaceId) => {
               reviewedSpaces.push(spaceId)
               return Effect.succeed(review())
-            }
+            },
+            get: () => Effect.succeed(shipIt)
           })
         ),
         Effect.provideService(
@@ -195,7 +236,11 @@ describe("task_propose after a review", () => {
       named(tools, "task_propose").execute(
         {
           sources: [chatTurn],
-          decision: { kind: "reuse", item_id: "task-1", reason: "Ship it already owns this." }
+          decision: {
+            kind: "reuse",
+            task_ref: "ship-it~k3x9ab",
+            reason: "Ship it already owns this."
+          }
         },
         ctx
       )
@@ -206,7 +251,8 @@ describe("task_propose after a review", () => {
     const { proposed, tools } = fixture()
     const ctx = context()
     await named(tools, "space_inference_review").execute({}, ctx)
-    const own = { kind: "task", item_id: "task-1" }
+    const own = { kind: "task", task_ref: "ship-it~k3x9ab" }
+    const cited = { kind: "task", item_id: "task-1" }
     await expect(named(tools, "task_propose").execute(create([own]), ctx)).rejects.toThrow(
       /Read the Task/
     )
@@ -214,12 +260,11 @@ describe("task_propose after a review", () => {
     const shown = taskHandle(ctx.run, {
       item_id: "task-1",
       stable_key: "ship-it",
-      updated_at: "2026-11-04T09:00:00Z",
       history_revision: "task-1:3"
     })
     expect(shown).not.toContain("task-1:3")
     await named(tools, "task_propose").execute(create([own]), ctx)
-    expect(proposed[0]?.sources).toEqual([{ ...own, revision: "task-1:3" }])
+    expect(proposed[0]?.sources).toEqual([{ ...cited, revision: "task-1:3" }])
   })
 })
 

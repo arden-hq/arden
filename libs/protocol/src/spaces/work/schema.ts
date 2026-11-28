@@ -377,6 +377,7 @@ interface SpaceTaskBase {
     | { readonly kind: typeof TASK_HISTORY.unrecorded }
     | { readonly kind: typeof TASK_HISTORY.recorded; readonly revision: string }
   readonly item_id: string
+  readonly task_ref: string
   readonly space: TaskSpace
   readonly home_chat:
     | { readonly kind: typeof HOME_CHAT.none }

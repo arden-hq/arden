@@ -329,6 +329,7 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
                 sessionId: step.sessionId,
                 ...handedOn,
                 itemId: step.itemId,
+                taskRef: step.taskRef,
                 text: step.text,
                 approvalMode:
                   input.approvalMode ?? (isApprovalMode(chatMode) ? chatMode : undefined)

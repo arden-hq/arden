@@ -86,8 +86,14 @@ export const skippedEventOf = (
       return res(text("item.title"), link)
     }
     case E.task_changed: {
-      const item_id = text("task.item_id")
-      return res(text("task.text"), item_id === undefined ? NO_LINK : { kind: "task", item_id })
+      const [item_id, task_ref] = [text("task.item_id"), text("task.task_ref")]
+      let link: AutomationEventLink = NO_LINK
+      if (item_id !== undefined)
+        link =
+          task_ref === undefined
+            ? { kind: "task", item_id }
+            : { kind: "task_with_ref", item_id, task_ref }
+      return res(text("task.text"), link)
     }
     case E.mcp_event: {
       const [server, ev] = [text("app.server"), text("app.event")]

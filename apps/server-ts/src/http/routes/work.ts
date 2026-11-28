@@ -124,6 +124,12 @@ export const workRoutes = defineRoutes(
       { params: itemIdParam, query: RecordedHistoryHttpQuerySchema },
       ({ params, query }, { store }) => store.history({ id: params.itemId, ...query })
     ),
+    r.get(
+      "/spaces/work/by-ref/:taskRef",
+      { params: { taskRef: Schema.NonEmptyString } },
+      ({ params }, { store }) =>
+        store.get({ kind: "ref", taskRef: params.taskRef }).pipe(Effect.map(publicTask))
+    ),
     r.post("/owner/presence", { payload: OwnerPresenceInputSchema }, ({ payload }, { presence }) =>
       presence.record(payload).pipe(Effect.as({ ok: true as const }))
     ),

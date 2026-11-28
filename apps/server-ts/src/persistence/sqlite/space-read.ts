@@ -181,6 +181,7 @@ export const makeSpaceReads = (
         decodeRow(row, "overview").pipe(
           Effect.map((space) => ({
             key: space.space_id,
+            space_ref: space.space_ref,
             kind: space.kind,
             title: space.name,
             page: publicPage(space.page_path),
@@ -232,7 +233,7 @@ export const makeSpaceReads = (
     )
     return yield* Effect.gen(function* () {
       const spaces = yield* reader<SpaceRow>`
-        SELECT space_id, name, instructions, instructions_source, page_path, page_id,
+        SELECT space_id, space_ref, name, instructions, instructions_source, page_path, page_id,
                inference_policy, mark, kind, created_at, updated_at, archived_at
         FROM spaces WHERE space_id = ${validSpaceId} AND archived_at IS NULL LIMIT 1`
       if (spaces[0] === undefined) return null
@@ -328,7 +329,7 @@ export const makeSpaceLists = (
 ): Pick<SpaceStore["Service"], "list" | "listArchived"> => ({
   list: Effect.fn("SqliteSpaceStore.list")(function* () {
     const rows = yield* sql<SpaceRow>`
-      SELECT space_id, name, instructions, instructions_source, page_path, page_id,
+      SELECT space_id, space_ref, name, instructions, instructions_source, page_path, page_id,
              inference_policy, mark, kind, created_at, updated_at, archived_at
       FROM spaces WHERE archived_at IS NULL
       ORDER BY kind <> 'main', updated_at DESC, created_at DESC, space_id DESC`.pipe(
@@ -338,7 +339,7 @@ export const makeSpaceLists = (
   }),
   listArchived: Effect.fn("SqliteSpaceStore.listArchived")(function* () {
     const rows = yield* sql<SpaceRow>`
-      SELECT space_id, name, instructions, instructions_source, page_path, page_id,
+      SELECT space_id, space_ref, name, instructions, instructions_source, page_path, page_id,
              inference_policy, mark, kind, created_at, updated_at, archived_at
       FROM spaces WHERE archived_at IS NOT NULL
       ORDER BY archived_at DESC, created_at DESC, space_id DESC`.pipe(

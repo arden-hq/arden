@@ -11,7 +11,7 @@ export const CALL_CHANGE_SQL = `CASE
       OR (call.tool_name = 'task_wait'
         AND json_type(call.arguments_json, '$.next_attempt_at') IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM json_each(call.arguments_json)
-          WHERE key NOT IN ('space_id', 'key', 'expected_updated_at', 'next_attempt_at', 'continuation_context'))))
+          WHERE key NOT IN ('space_id', 'space_ref', 'key', 'expected_updated_at', 'next_attempt_at', 'continuation_context'))))
     AND EXISTS (SELECT 1 FROM automation_runs AS attempt
       JOIN space_tasks AS task ON task.item_id = attempt.item_id
       WHERE attempt.chat_run_id = call.run_id AND attempt.task_id IS NOT NULL

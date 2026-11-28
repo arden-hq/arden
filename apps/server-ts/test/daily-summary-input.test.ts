@@ -7,6 +7,7 @@ import {
   type ChatExcerpt
 } from "../src/automations/handlers/daily-summary.js"
 import { DayActivity } from "../src/persistence/automations/day-activity.js"
+import { namedPublicRef } from "../src/persistence/public-ref.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 
 const chat = (name: string, owner: number, replies: number): ReadonlyArray<ChatExcerpt> => [
@@ -92,7 +93,9 @@ it("a day's Tasks and items are read once each, inside the day", async () => {
       expect(day.taskEvents.map((change) => change.type)).toEqual(["created", "done"])
       expect(day.items.map((arrived) => arrived.itemId)).toEqual(["m-1"])
       const lines = taskExcerpts(day.taskEvents).lines
-      expect(lines.map((line) => line.ref)).toEqual(["arden:task/task-1"])
+      expect(lines.map((line) => line.ref)).toEqual([
+        `arden:task/${encodeURIComponent(namedPublicRef("Prepare the brief", "task-1"))}`
+      ])
       expect(lines[0]?.text).toContain("Prepare the brief")
       expect(lines[0]?.text).toContain("done it")
     })

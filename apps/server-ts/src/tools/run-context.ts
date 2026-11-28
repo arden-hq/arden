@@ -31,6 +31,7 @@ type ObservationSnapshot = typeof ObservationSnapshotSchema.Type
 
 export const observedKey = {
   task: (itemId: string): string => `task:${itemId}`,
+  space: (spaceRef: string): string => `space:${spaceRef}`,
   skill: (name: string, resource: string | undefined): string =>
     resource === undefined ? `skill:${name}` : `skill:${name}/${resource}`,
   inferenceReview: (spaceId: string | undefined): string =>

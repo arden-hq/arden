@@ -29,7 +29,7 @@ export interface SpaceView {
 
 export interface SpaceChatView {
   readonly session_id: string
-  readonly session_ref: string | undefined
+  readonly session_ref: string
   readonly name: string
   readonly summary: string | undefined
 }
@@ -45,6 +45,7 @@ interface SpaceQuestionView {
 type SpaceTaskView = Pick<
   TaskRecord,
   | "item_id"
+  | "task_ref"
   | "stable_key"
   | "text"
   | "status"
@@ -111,7 +112,6 @@ const fitInstructions = (instructions: string, room: number): string =>
 
 const renderSpaceInstructionsSection = (
   space: {
-    readonly space_id: string
     readonly name: string
     readonly instructions: string | null | undefined
   },
@@ -121,7 +121,7 @@ const renderSpaceInstructionsSection = (
   if (!trimmed) return undefined
   return renderPromptSection(
     "Space instructions",
-    `Operating instructions for Space "${space.name}" (space_id ${space.space_id}). Follow them within higher-priority instructions.\n\n${fitInstructions(trimmed, maxBytes)}`
+    `Operating instructions for Space "${space.name}". Follow them within higher-priority instructions.\n\n${fitInstructions(trimmed, maxBytes)}`
   )
 }
 
@@ -140,7 +140,7 @@ export const renderSpaceContext = (
   const intro = [
     "## Current Space",
     "",
-    `Space "${view.name}" (space_id ${view.space_id}). ${
+    `Space "${view.name}". ${
       view.isConversation
         ? "This chat is the Space's own conversation."
         : "This chat is one of the Space's chats, not its own conversation."
@@ -269,9 +269,12 @@ export const renderSpaceChanges = (
   return [list ?? "## Current Space — what changed", ...blocks].join("\n\n")
 }
 
+const taskText = (task: { readonly text: string } | undefined): string | undefined =>
+  task === undefined ? undefined : cutText(task.text, 160)
+
 const chatView = (session: {
   readonly session_id: string
-  readonly session_ref: string | undefined
+  readonly session_ref: string
   readonly name: string | null
   readonly summary: string | null
 }): SpaceChatView => ({
@@ -334,10 +337,7 @@ export const spaceConversationContextSnapshot = Effect.fn("Context.spaceConversa
           task:
             question.context.task === null
               ? undefined
-              : cutText(
-                  items.get(question.context.task.item_id)?.text ?? question.context.task.item_id,
-                  160
-                )
+              : taskText(items.get(question.context.task.item_id))
         })),
         tasks: detail?.work.work_items ?? []
       } satisfies SpaceView,
@@ -517,7 +517,7 @@ const stateWords = (task: SpaceTaskView): ReadonlyArray<string> =>
 const taskTitle = (task: SpaceTaskView): string => clipLine(task.text, 160)
 const linkLabel = (label: string): string => label.replace(/[\\[\]]/g, "\\$&")
 const taskLink = (task: SpaceTaskView): string =>
-  `[${linkLabel(taskTitle(task))}](arden:task/${encodeURIComponent(task.item_id)})`
+  `[${linkLabel(taskTitle(task))}](arden:task/${encodeURIComponent(task.task_ref)})`
 
 const taskLine = (task: SpaceTaskView): string =>
   [
@@ -539,10 +539,7 @@ const questionLine = (question: SpaceQuestionView): string =>
 
 const chatLine = (chat: SpaceChatView): string => {
   const name = linkLabel(cutText(chat.name, 120))
-  const link =
-    chat.session_ref === undefined
-      ? `"${name}" (session_id ${chat.session_id})`
-      : `[${name}](${chatHref({ publicRef: chat.session_ref })})`
+  const link = `[${name}](${chatHref({ publicRef: chat.session_ref })})`
   return chat.summary === undefined ? `- ${link}` : `- ${link} — ${clipLine(chat.summary, 300)}`
 }
 

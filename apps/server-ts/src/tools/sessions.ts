@@ -33,6 +33,8 @@ import {
 import { appliedReceipt, chatTarget } from "./call-receipt.js"
 import { chatSummaryText } from "./chat-summary.js"
 import { defineServerTool, type ServerTool } from "./define.js"
+import { SpaceStore } from "../persistence/spaces/store.js"
+import { spaceOfRef } from "./spaces.js"
 import { observedKey, type ServerRunContext } from "./run-context.js"
 import {
   BrowseScopeSchema,
@@ -62,6 +64,7 @@ interface SessionToolServices {
   readonly queries: SessionQueries["Service"]
   readonly transcript: TranscriptQueries["Service"]
   readonly summaries: SummaryStore["Service"]
+  readonly spaces: SpaceStore["Service"]
 }
 
 interface SourceRef extends Partial<SourcePassage> {
@@ -623,11 +626,11 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
     summary: "Moves this chat into or out of a Space.",
     discovery: { group: "sessions" },
     description:
-      "Move the current chat into an existing Space at the user's explicit request. Use space_list to resolve the exact space_id; pass null only when the user asks to take the chat out of its Space, which moves it to the Main Space. This changes the current chat's location; it does not create, copy, merge, or navigate to another chat. The move lands now, or when your current reply ends if this chat is still running; the result says which. Call it once.",
+      "Move the current chat into an existing Space at the user's explicit request. Use space_list to resolve the exact space_ref; pass null only when the user asks to take the chat out of its Space, which moves it to the Main Space. This changes the current chat's location; it does not create, copy, merge, or navigate to another chat. The move lands now, or when your current reply ends if this chat is still running; the result says which. Call it once.",
     parameters: params({
-      space_id: Schema.NullOr(Schema.NonEmptyString).annotate({
+      space_ref: Schema.NullOr(Schema.NonEmptyString).annotate({
         description:
-          "Exact space_id from space_list. Pass null to move the current chat to the Main Space."
+          "Exact space_ref from space_list. Pass null to move the current chat to the Main Space."
       })
     }),
     metadata: writeToolMeta({
@@ -641,10 +644,14 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
       idempotent: true
     }),
     execute: async (input, ctx, effects) => {
+      const target =
+        input.space_ref === null
+          ? undefined
+          : await spaceOfRef(services, input.space_ref, ctx.signal)
       const moved = await recordApplied(
         effects,
         runSessionStore(
-          services.store.moveFromRun(ctx.run.runId, input.space_id ?? undefined, ctx.toolCallId),
+          services.store.moveFromRun(ctx.run.runId, target?.space_id, ctx.toolCallId),
           ctx.signal
         )
       )
@@ -654,12 +661,12 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
         ? {
             result: `Moved this chat to ${moved.spaceName}.`,
             preview: `Moved to ${moved.spaceName}`,
-            data: { space_id: moved.spaceId, when: moved.when }
+            data: { when: moved.when }
           }
         : {
             result: `This chat moves to ${moved.spaceName} as soon as this reply ends; nothing more to do. Tell the user it is moving to ${moved.spaceName} when you finish.`,
             preview: `Moving to ${moved.spaceName} after this reply`,
-            data: { space_id: moved.spaceId, when: moved.when }
+            data: { when: moved.when }
           }
     }
   })
@@ -670,6 +677,7 @@ export const sessionTools = Effect.gen(function* () {
     store: yield* SessionStore,
     queries: yield* SessionQueries,
     transcript: yield* TranscriptQueries,
-    summaries: yield* SummaryStore
+    summaries: yield* SummaryStore,
+    spaces: yield* SpaceStore
   })
 })

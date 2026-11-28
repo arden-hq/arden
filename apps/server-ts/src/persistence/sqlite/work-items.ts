@@ -22,6 +22,7 @@ import { decodeJson } from "./json.js"
 import { inArdenWords } from "../restart-notice.js"
 import { preserveOrMap } from "./store-helpers.js"
 import { quietRunOutcome } from "./run-ending.js"
+import { namedPublicRef } from "../public-ref.js"
 import { readTaskState } from "../work/task-state.js"
 import { readTaskWorkerContext } from "./space-jobs.js"
 import { taskHasHold, taskMayWakeSql, workError } from "./work-records.js"
@@ -186,10 +187,11 @@ export const bindInChatTask = Effect.fn("InChatTask.bind")(
 const readSteps = (sql: SqlClient.SqlClient, where: Statement.Fragment, now: string) =>
   sql<{
     readonly item_id: string
+    readonly task_ref: string | null
     readonly home_session_id: string
     readonly text: string
     readonly approval_mode: string | null
-  }>`SELECT item.item_id, item.home_session_id, item.text,
+  }>`SELECT item.item_id, item.task_ref, item.home_session_id, item.text,
       (SELECT json_extract(chat.metadata, '$.approval_mode') FROM sessions AS chat
         WHERE chat.session_id = item.home_session_id) AS approval_mode
     FROM space_tasks AS item
@@ -198,6 +200,7 @@ const readSteps = (sql: SqlClient.SqlClient, where: Statement.Fragment, now: str
     Effect.map((rows) =>
       rows.map((r) => ({
         itemId: r.item_id,
+        taskRef: r.task_ref ?? namedPublicRef(r.text, r.item_id),
         sessionId: r.home_session_id,
         text: r.text,
         approvalMode: r.approval_mode
@@ -563,6 +566,7 @@ export const assertCurrentTaskRevision = Effect.fn("WorkHistory.assertCurrentTas
 export interface WorkItemRow {
   readonly history_revision: string | null
   readonly item_id: string
+  readonly task_ref: string | null
   readonly space_id: string | null
   readonly home_session_id: string | null
   readonly stable_key: string
@@ -588,7 +592,7 @@ export interface WorkItemRow {
 }
 
 const WORK_ITEM_COLUMNS =
-  "item_id,space_id,home_session_id,stable_key,text,body,status,owner,runs_in,token_budget,blocked,waiting_on,due_at,next_attempt_at,created_at,updated_at,completed_at,created_by,seq,block_count,capture".split(
+  "item_id,task_ref,space_id,home_session_id,stable_key,text,body,status,owner,runs_in,token_budget,blocked,waiting_on,due_at,next_attempt_at,created_at,updated_at,completed_at,created_by,seq,block_count,capture".split(
     ","
   )
 
@@ -639,6 +643,7 @@ export const decodeWorkItem = Effect.fn("SqliteWorkStore.decodeWorkItem")(
       (yield* Schema.decodeUnknownEffect(Schema.Literals([0, 1] as const))(row.blocked)) === 1
     return yield* Schema.decodeUnknownEffect(TaskRecordSchema)({
       ...fields,
+      task_ref: fields.task_ref ?? namedPublicRef(fields.text, fields.item_id),
       contract: yield* Schema.decodeUnknownEffect(ContractJsonSchema)(contractJson),
       state: stateRecord,
       sources,

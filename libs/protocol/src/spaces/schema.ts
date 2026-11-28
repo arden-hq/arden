@@ -94,6 +94,7 @@ const SpaceStateSchema = Schema.Union([
 export const SpaceSchema = withExtras({
   inference: TaskInferencePolicySchema,
   space_id: Schema.NonEmptyString,
+  space_ref: Schema.NonEmptyString,
   kind: SpaceKindSchema,
   name: Schema.String,
   instructions: SpaceInstructionsSchema,
@@ -182,6 +183,7 @@ const LastLineSchema = Schema.Union([
 const SpaceSummarySchema = withExtras({
   updated_at: IsoDateTimeStringSchema,
   key: Schema.NonEmptyString,
+  space_ref: Schema.NonEmptyString,
   kind: SpaceKindSchema,
   title: Schema.String,
   page: SpacePageSchema,
@@ -253,6 +255,7 @@ export interface SpaceDetail {
   readonly conversation: SpaceConversation
   readonly inference: TaskInferencePolicy
   readonly key: string
+  readonly space_ref: string
   readonly title: string
   readonly page: SpacePage
   readonly instructions: SpaceInstructions

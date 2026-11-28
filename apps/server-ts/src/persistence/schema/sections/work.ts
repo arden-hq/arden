@@ -1,5 +1,6 @@
 import type { OperationalSchemaSection } from "../section.js"
 import { SPACE_JOB_KEYS_TABLE, TASK_JOB_KEY_TRIGGER } from "../../migrations/0190_space_job_keys.js"
+import { TASK_REF_COLUMN, TASK_REF_INDEX } from "../../migrations/0211_space_task_refs.js"
 import { TASK_REVOKE_ATTEMPTS_TRIGGER } from "../../migrations/0205_pending_approvals.js"
 import {
   RUN_QUESTIONS_SIDE_COLUMNS,
@@ -47,7 +48,8 @@ export const workSchemaSection = {
     "idx_run_questions_focus_source",
     "idx_run_questions_permission_offer_session",
     "idx_space_task_comments_created",
-    "idx_space_tasks_stuck"
+    "idx_space_tasks_stuck",
+    "idx_space_tasks_task_ref"
   ],
   triggers: [
     "task_revoke_attempts",
@@ -216,6 +218,8 @@ export const workSchemaSection = {
     `CREATE INDEX idx_space_task_comments_created ON space_task_comments(created_at)`,
     `CREATE INDEX idx_space_tasks_stuck ON space_tasks(item_id)
       WHERE status = 'open' AND owner = 'worker' AND next_attempt_at IS NULL`,
+    TASK_REF_COLUMN,
+    TASK_REF_INDEX,
     SPACE_JOB_KEYS_TABLE,
     TASK_JOB_KEY_TRIGGER,
     ...RUN_QUESTIONS_SIDE_INDEXES

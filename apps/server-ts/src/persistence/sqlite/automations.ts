@@ -715,12 +715,13 @@ export const makeAutomationStores = (
         function* ({ start, end }) {
           const taskEvents = yield* reader<{
             readonly item_id: string
+            readonly task_ref: string | null
             readonly title: string
             readonly space_name: string | null
             readonly event_type: string
             readonly created_at: string
             readonly summary: string | null
-          }>`SELECT event.item_id, task.text AS title, space.name AS space_name, event.event_type,
+          }>`SELECT event.item_id, task.task_ref, task.text AS title, space.name AS space_name, event.event_type,
               event.created_at, COALESCE(event.result_summary, event.summary) AS summary
             FROM space_task_events AS event
             JOIN space_tasks AS task ON task.item_id = event.item_id
@@ -747,6 +748,7 @@ export const makeAutomationStores = (
           return {
             taskEvents: taskEvents.map((r) => ({
               itemId: r.item_id,
+              taskRef: r.task_ref ?? namedPublicRef(r.title, r.item_id),
               title: r.title,
               spaceName: r.space_name ?? undefined,
               type: r.event_type,

@@ -11,11 +11,13 @@ export interface PhoneHome {
 export interface PhonePlaces {
   readonly sessionIds: ReadonlyMap<string, string>
   readonly taskPlaces: ReadonlyMap<string, PhoneHome>
+  readonly spacePlaces: ReadonlyMap<string, PhoneHome>
 }
 
 export interface LinkKeys {
   readonly refs: Set<string>
   readonly taskIds: Set<string>
+  readonly spaceKeys: Set<string>
 }
 
 export function ardenPlace(href: string): ArdenPlace | undefined {
@@ -36,16 +38,21 @@ export function ardenPlace(href: string): ArdenPlace | undefined {
 }
 
 export function placeHome(place: ArdenPlace, resolved: PhonePlaces): PhoneHome | undefined {
-  if (place.kind === "space") return place
+  if (place.kind === "space") return resolved.spacePlaces.get(place.id)
   if (place.kind === "task") return resolved.taskPlaces.get(place.id)
   const id = resolved.sessionIds.get(place.ref)
   return id === undefined ? undefined : { kind: "session", id }
 }
 
-export const newLinkKeys = (): LinkKeys => ({ refs: new Set(), taskIds: new Set() })
+export const newLinkKeys = (): LinkKeys => ({
+  refs: new Set(),
+  taskIds: new Set(),
+  spaceKeys: new Set()
+})
 
 export function addLinkKeys(keys: LinkKeys, href: string | null | undefined): void {
   const place = href === null || href === undefined ? undefined : ardenPlace(href)
   if (place?.kind === "session_ref") keys.refs.add(place.ref)
   if (place?.kind === "task") keys.taskIds.add(place.id)
+  if (place?.kind === "space") keys.spaceKeys.add(place.id)
 }

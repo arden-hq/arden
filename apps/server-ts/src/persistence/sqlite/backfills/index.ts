@@ -45,6 +45,7 @@ import {
   type PreparedBackfill
 } from "./backfill.js"
 import { userAutomationSql } from "../authority-sql.js"
+import { mintFreeRef, REF_OWNER } from "../ref-mint.js"
 
 const baselineHistoryBackfill = (config: {
   readonly name: string
@@ -783,6 +784,65 @@ const taskTextQuestionIdsBackfill: Backfill = {
   })
 }
 
+const SPACE_REFS_BACKFILL = "space_refs"
+const TASK_REFS_BACKFILL = "task_refs"
+
+const refsBackfill = (config: {
+  readonly name: string
+  readonly span: string
+  readonly owner: typeof REF_OWNER.spaces | typeof REF_OWNER.tasks
+  readonly table: "spaces" | "space_tasks"
+  readonly idColumn: "space_id" | "item_id"
+  readonly refColumn: "space_ref" | "task_ref"
+  readonly nameColumn: "name" | "text"
+}): Backfill => ({
+  name: config.name,
+  landed: "2026-11-28",
+  chunk: Effect.fn(config.span)(function* ({ cursor, limit }) {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<{
+      readonly id: string
+      readonly name: string
+    }>`SELECT ${sql.literal(config.idColumn)} AS id, ${sql.literal(config.nameColumn)} AS name
+      FROM ${sql.literal(config.table)}
+      WHERE ${sql.literal(config.refColumn)} IS NULL AND ${sql.literal(config.idColumn)} > ${cursor ?? ""}
+      ORDER BY ${sql.literal(config.idColumn)} LIMIT ${limit}`
+    for (const row of rows) {
+      const ref = yield* mintFreeRef(sql, config.owner, row.name, row.id)
+      yield* sql`UPDATE ${sql.literal(config.table)} SET ${sql.literal(config.refColumn)} = ${ref}
+        WHERE ${sql.literal(config.idColumn)} = ${row.id} AND ${sql.literal(config.refColumn)} IS NULL`
+    }
+    return { converted: rows.length, next: rows.length < limit ? undefined : rows.at(-1)?.id }
+  }),
+  remaining: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const [row] = yield* sql<{ readonly count: number }>`
+      SELECT COUNT(*) AS count FROM ${sql.literal(config.table)}
+      WHERE ${sql.literal(config.refColumn)} IS NULL`
+    return row?.count ?? 0
+  })
+})
+
+const spaceRefsBackfill = refsBackfill({
+  name: SPACE_REFS_BACKFILL,
+  span: "SpaceRefs.backfillChunk",
+  owner: REF_OWNER.spaces,
+  table: "spaces",
+  idColumn: "space_id",
+  refColumn: "space_ref",
+  nameColumn: "name"
+})
+
+const taskRefsBackfill = refsBackfill({
+  name: TASK_REFS_BACKFILL,
+  span: "TaskRefs.backfillChunk",
+  owner: REF_OWNER.tasks,
+  table: "space_tasks",
+  idColumn: "item_id",
+  refColumn: "task_ref",
+  nameColumn: "text"
+})
+
 export const backfills: ReadonlyArray<AnyBackfill> = checkBackfills([
   pendingDecisionVisibilityBackfill,
   chatUploadMessagesBackfill,
@@ -801,5 +861,7 @@ export const backfills: ReadonlyArray<AnyBackfill> = checkBackfills([
   keyMessageCopiesBackfill,
   slimToolResultsBackfill,
   messageAuthorsBackfill,
-  taskTextQuestionIdsBackfill
+  taskTextQuestionIdsBackfill,
+  spaceRefsBackfill,
+  taskRefsBackfill
 ])

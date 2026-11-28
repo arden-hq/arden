@@ -115,11 +115,14 @@ const postQuietLine = Effect.fn("EndingArrival.postQuietLine")(function* (option
   yield* notifyDeliveryAfterCommit(DELIVERY_OUTBOX.communication)
 })
 
-export const taskDoor = (itemId: string, title: string): CommunicationDoor => ({
+export const taskDoor = (
+  task: { readonly itemId: string; readonly taskRef: string },
+  title: string
+): CommunicationDoor => ({
   kind: "task",
   label: cutText(title, 160),
-  item_id: itemId,
-  href: `arden:task/${encodeURIComponent(itemId)}`
+  item_id: task.itemId,
+  href: `arden:task/${encodeURIComponent(task.taskRef)}`
 })
 
 const PRESENCE_LEASE_MS = 30_000

@@ -4,6 +4,7 @@ import {
   MAIN_SPACE_INSERT,
   SPACE_KIND_COLUMN
 } from "../../migrations/0183_main_space.js"
+import { SPACE_REF_COLUMN, SPACE_REF_INDEX } from "../../migrations/0211_space_task_refs.js"
 
 export const contextWorkSchemaSection = {
   name: "context.work",
@@ -14,7 +15,8 @@ export const contextWorkSchemaSection = {
     "idx_spaces_active_name_key",
     "idx_spaces_page_path",
     "idx_spaces_page_id",
-    "idx_spaces_main"
+    "idx_spaces_main",
+    "idx_spaces_space_ref"
   ],
   triggers: [],
   statements: [
@@ -39,7 +41,9 @@ export const contextWorkSchemaSection = {
     "CREATE UNIQUE INDEX idx_spaces_page_path ON spaces(page_path) WHERE page_path IS NOT NULL",
     "CREATE UNIQUE INDEX idx_spaces_page_id ON spaces(page_id) WHERE page_id IS NOT NULL",
     SPACE_KIND_COLUMN,
-    MAIN_SPACE_INDEX
+    MAIN_SPACE_INDEX,
+    SPACE_REF_COLUMN,
+    SPACE_REF_INDEX
   ]
 } as const satisfies OperationalSchemaSection
 

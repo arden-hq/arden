@@ -81,12 +81,19 @@ export const makeSessionTriage = (
     const spaces = yield* dependencies.spaces.list()
     const candidates = spaces
       .filter((space) => space.kind !== SPACE_KIND.main)
-      .map((space): SessionTriageTarget => ({ space_id: space.space_id, title: space.name }))
+      .map((space): TriageCandidate => ({
+        space_id: space.space_id,
+        space_ref: space.space_ref,
+        title: space.name
+      }))
     const output = yield* dependencies.completion.runTool({
       role: "helper",
       usage: { kind: "chat_triage", owner: { type: "session", sessionId } },
       system: PROMPTS.sessionTriage,
-      user: JSON.stringify({ conversation: transcript, spaces: candidates }),
+      user: JSON.stringify({
+        conversation: transcript,
+        spaces: candidates.map(({ space_ref, title }) => ({ space_ref, title }))
+      }),
       result: {
         schema: TriageOutputSchema,
         name: "triage_session",
@@ -319,9 +326,11 @@ const triageTranscript = (messages: ReadonlyArray<StoredMessageEnvelope>): strin
   return selected.join("\n\n")
 }
 
+type TriageCandidate = SessionTriageTarget & { readonly space_ref: string }
+
 const TriageOutputSchema = Schema.Struct({
   decision: Schema.Literals(["move", "create", "none"] as const),
-  target: Schema.NullOr(Schema.Struct({ space_id: Schema.String, title: Schema.String })),
+  target: Schema.NullOr(Schema.Struct({ space_ref: Schema.String, title: Schema.String })),
   new_title: Schema.NullOr(Schema.String),
   confident: Schema.Boolean,
   rationale: Schema.String
@@ -329,19 +338,19 @@ const TriageOutputSchema = Schema.Struct({
 
 const validatedTriageDecision = (
   decision: typeof TriageOutputSchema.Type,
-  candidates: ReadonlyArray<SessionTriageTarget>
+  candidates: ReadonlyArray<TriageCandidate>
 ): Effect.Effect<SessionTriageDecision, StructuredCompletionError> => {
   switch (decision.decision) {
     case SESSION_TRIAGE_DECISION.move: {
       const target =
         decision.target === null
           ? undefined
-          : candidates.find((candidate) => candidate.space_id === decision.target?.space_id)
+          : candidates.find((candidate) => candidate.space_ref === decision.target?.space_ref)
       return target === undefined
         ? Effect.fail(invalidOutput("The triage decision names a Space that does not exist"))
         : Effect.succeed({
             decision: SESSION_TRIAGE_DECISION.move,
-            target,
+            target: { space_id: target.space_id, title: target.title },
             new_title: null,
             rationale: decision.rationale
           })

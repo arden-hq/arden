@@ -358,14 +358,16 @@ const taskChangedEvent = (row: TaskFeedRow): AutomationTriggerEvent | undefined 
       task: {
         change,
         item_id: row.itemId,
+        task_ref: row.taskRef,
         key: row.key,
         text: row.text,
         status: row.status,
         blocked: row.blocked,
         space: row.spaceName ?? "",
         ...(row.spaceId === undefined ? {} : { space_id: row.spaceId }),
+        ...(row.spaceRef === undefined ? {} : { space_ref: row.spaceRef }),
         summary: row.summary,
-        link: `arden:task/${encodeURIComponent(row.itemId)}`
+        link: `arden:task/${encodeURIComponent(row.taskRef)}`
       }
     }
   }

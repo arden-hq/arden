@@ -2,6 +2,7 @@ import { Context, type Effect } from "effect"
 
 export interface DayTaskEvent {
   readonly itemId: string
+  readonly taskRef: string
   readonly title: string
   readonly spaceName: string | undefined
   readonly type: string

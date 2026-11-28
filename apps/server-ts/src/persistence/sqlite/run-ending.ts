@@ -49,6 +49,7 @@ import { activeRunStatusList } from "./status-sets.js"
 import { addressOfRun, chatRow, type Place, RUN_RECORD, type RunAddress } from "./run-context.js"
 import { announceNotice } from "./notices.js"
 import { applySpaceMoveAtRunEnd } from "./session-archive.js"
+import { namedPublicRef } from "../public-ref.js"
 import { declaredNewsSql, quietRunSql, runChangedSql } from "../schema/run-change.js"
 import { type ArrivalEvent, deliverAttention, taskDoor } from "./owner-update.js"
 import { enqueueRunDelivery } from "./work-records.js"
@@ -218,9 +219,13 @@ const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
     WHERE item_id = ${wake.itemId} AND run_ref = ${wake.runId}
       AND event_type IN ('done', 'cancelled') LIMIT 1`
   if (closed.length > 0) return
-  const [task] = yield* sql<{ readonly text: string; readonly space_id: string | null }>`
-    SELECT text, space_id FROM space_tasks WHERE item_id = ${wake.itemId}`
+  const [task] = yield* sql<{
+    readonly text: string
+    readonly task_ref: string | null
+    readonly space_id: string | null
+  }>`SELECT text, task_ref, space_id FROM space_tasks WHERE item_id = ${wake.itemId}`
   if (task === undefined) return
+  const taskRef = task.task_ref ?? namedPublicRef(task.text, wake.itemId)
   const met = yield* sql<{
     readonly line_id: number
     readonly text: string
@@ -263,9 +268,9 @@ const tellCriteriaMet = Effect.fn("RunEnding.criteriaMet")(function* (
               label: line.attachment_name,
               item_id: wake.itemId,
               attachment_id: line.attachment_id,
-              href: `arden:task/${encodeURIComponent(wake.itemId)}`
+              href: `arden:task/${encodeURIComponent(taskRef)}`
             }
-          : taskDoor(wake.itemId, task.text),
+          : taskDoor({ itemId: wake.itemId, taskRef }, task.text),
       event: "met",
       occurredAt: wake.occurredAt
     })
@@ -278,9 +283,16 @@ export const doorOf = Effect.fn("RunEnding.door")(function* (
   context: RunContext
 ) {
   if (origin.kind === RUN_ORIGIN.task) {
-    const [task] = yield* sql<{ readonly text: string }>`
-      SELECT text FROM space_tasks WHERE item_id = ${origin.item_id}`
-    return taskDoor(origin.item_id, task?.text ?? "Task")
+    const [task] = yield* sql<{ readonly text: string; readonly task_ref: string | null }>`
+      SELECT text, task_ref FROM space_tasks WHERE item_id = ${origin.item_id}`
+    const text = task?.text ?? "Task"
+    return taskDoor(
+      {
+        itemId: origin.item_id,
+        taskRef: task?.task_ref ?? namedPublicRef(text, origin.item_id)
+      },
+      text
+    )
   }
   return yield* runDoor(sql, "Open run", source, context)
 })

@@ -20,6 +20,8 @@ import { sessionLineage } from "../persistence/sessions/lineage.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SessionStore } from "../persistence/sessions/store.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
+import { STORE_REASON } from "../persistence/errors.js"
+import { WorkStore } from "../persistence/work/store.js"
 import { SPAWN_AGENT_TOOL } from "../persistence/tools/tool-roles.js"
 import { DataRoot } from "../runtime/data-root.js"
 import type { CodeAgentWorkspace } from "../sessions/agent-mode.js"
@@ -38,7 +40,7 @@ import {
 } from "./define.js"
 import { folderGrantFor, grantData, type FolderGrant } from "./folder-grant.js"
 import type { ServerRunContext } from "./run-context.js"
-import { toolFault, toolRefusal } from "./tool-failure.js"
+import { toolFailure, toolFault, toolRefusal } from "./tool-failure.js"
 import {
   approvalCard,
   nonEmptyField,
@@ -48,6 +50,7 @@ import {
   optTrim,
   params,
   runEffect,
+  runTool,
   trimField,
   writeToolMeta
 } from "./tool-kit.js"
@@ -57,9 +60,9 @@ const ParametersSchema = Schema.Struct({
     JsonObjectSchema,
     "JSON Schema for the child's final answer. Set when code or another agent must consume JSON fields; uses native structured output. Omit for a prose answer; never rely on reply text merely prompted to look like JSON."
   ),
-  task_item_id: optDesc(
+  task_ref: optDesc(
     Schema.NonEmptyString,
-    "Optional existing Task item_id to attach this attempt. Omit for one-off work; a worker does not require a Task."
+    "Optional existing Task's task_ref (the name in its link, arden:task/<task_ref>) to attach this attempt. Omit for one-off work; a worker does not require a Task."
   ),
   name: optTrim("A concise 3-7 word display name for this child agent's work.", 1, 80),
   task: trimField(
@@ -264,6 +267,7 @@ export const spawnAgentTools = Effect.gen(function* () {
   const services = {
     sessions: yield* SessionQueries,
     spaces: yield* SpaceStore,
+    work: yield* WorkStore,
     runs: yield* RunQueries,
     artifacts: yield* ConversationArtifacts,
     models: yield* ModelCatalog,
@@ -318,12 +322,23 @@ export const spawnAgentTools = Effect.gen(function* () {
           background === undefined || background.modelId === null
             ? undefined
             : { model: background.modelId, reasoningEffort: background.reasoningEffort }
+        const task =
+          input.task_ref === undefined
+            ? undefined
+            : await runTool(
+                services.work.get({ kind: "ref", taskRef: input.task_ref }),
+                ctx.signal,
+                (error) =>
+                  error.reason === STORE_REASON.not_found
+                    ? toolRefusal(`No Task has task_ref ${input.task_ref}`, "Task not found")
+                    : toolFailure(error, "Task unavailable")
+              )
         const shared = {
           toolCallId: ctx.toolCallId,
           arguments: input,
           task: input.task,
           ...(input.output_schema === undefined ? {} : { outputSchema: input.output_schema }),
-          ...(input.task_item_id === undefined ? {} : { taskItemId: input.task_item_id }),
+          ...(task === undefined ? {} : { taskItemId: task.item_id }),
           ...(input.fork_context === true ? { forkHistory: ctx.messages } : {}),
           ...(input.model === undefined ? {} : { model: input.model }),
           ...(input.reasoning_effort === undefined

@@ -51,14 +51,14 @@ export const renderSpaceJobPrompt = ({ task }: SpaceJobPromptContext): string =>
         )
   const taskLink = appLink(
     boundedLine(task.text, TASK_TEXT_LIMIT),
-    `arden:task/${encodeURIComponent(task.itemId)}`
+    `arden:task/${encodeURIComponent(task.taskRef)}`
   )
   const spaceLink =
     task.space === undefined
       ? undefined
       : appLink(
           boundedLine(task.space.spaceName, SPACE_NAME_LIMIT),
-          `arden:space/${encodeURIComponent(task.space.spaceId)}`
+          `arden:space/${encodeURIComponent(task.space.spaceRef)}`
         )
   const memoryLink =
     task.space?.pagePath === undefined

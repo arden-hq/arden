@@ -40,7 +40,7 @@ export const renderCaptureSpaces = ({
   chatInMain
 }: {
   readonly spaces: ReadonlyArray<{
-    readonly space_id: string
+    readonly space_ref: string
     readonly kind: SpaceKind
     readonly name: string
     readonly instructions: string | null
@@ -55,7 +55,7 @@ export const renderCaptureSpaces = ({
         .filter((space) => space.kind !== SPACE_KIND.main)
         .map((space) => {
           const purpose = (space.instructions ?? "").replace(/\s+/gu, " ").trim()
-          return `- ${space.name} (space_id ${space.space_id}): ${
+          return `- ${space.name} (space_ref ${space.space_ref}): ${
             purpose.length === 0
               ? "no description; judge by its name"
               : cutText(purpose, CAPTURE_SPACE_TEXT_MAX)
