@@ -12,6 +12,7 @@ export interface SessionViewState {
   cachePreviewRestoredFor: string | null;
   canonicalHistoryRequired: boolean;
   historyLoadedFor: string | null;
+  historyLoadedVisit: number | null;
   historyHasMoreBefore: boolean;
   historyHasMoreAfter: boolean;
   historyBeforeCursor: string | null;
@@ -20,7 +21,7 @@ export interface SessionViewState {
   historyLoadingAfter: boolean;
 }
 
-export type HistoryPageMergeMode = "replace" | "prepend" | "append";
+export type HistoryPageMergeMode = "replace" | "refresh" | "prepend" | "append";
 
 export function createInitialSessionViewState(): SessionViewState {
   return {
@@ -31,6 +32,7 @@ export function createInitialSessionViewState(): SessionViewState {
     cachePreviewRestoredFor: null,
     canonicalHistoryRequired: false,
     historyLoadedFor: null,
+    historyLoadedVisit: null,
     historyHasMoreBefore: false,
     historyHasMoreAfter: false,
     historyBeforeCursor: null,
@@ -84,6 +86,7 @@ export function reduceHistoryLoadSucceeded(
     cachePreviewRestoredFor: null,
     canonicalHistoryRequired: false,
     historyLoadedFor: sessionId,
+    historyLoadedVisit: state.historyVisit,
     historyHasMoreBefore: historyHasMoreBeforeAfterSuccess(state, page, mode),
     historyHasMoreAfter: historyHasMoreAfterAfterSuccess(state, page, mode),
     historyBeforeCursor: historyBeforeCursorAfterSuccess(state, page, mode),
@@ -126,6 +129,7 @@ function historyHasMoreBeforeAfterSuccess(
   mode: HistoryPageMergeMode
 ): boolean {
   if (mode === "append") return state.historyHasMoreBefore || Boolean(page?.has_more_before);
+  if (mode === "refresh") return state.historyHasMoreBefore;
   return page?.has_more_before ?? false;
 }
 
@@ -144,6 +148,7 @@ function historyBeforeCursorAfterSuccess(
   mode: HistoryPageMergeMode
 ): string | null {
   if (mode === "append") return state.historyBeforeCursor ?? pageBefore(page);
+  if (mode === "refresh") return state.historyBeforeCursor;
   return pageBefore(page) ?? state.historyBeforeCursor ?? null;
 }
 

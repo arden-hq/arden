@@ -55,8 +55,33 @@ export function overlayPendingSteers(
 
 type HistoryWindowMode =
   | { readonly kind: "replace" }
+  | { readonly kind: "refresh"; readonly olderIds: readonly string[] }
   | { readonly kind: "prepend" }
   | { readonly kind: "append"; readonly activeActivityId: string | null };
+
+function olderLoadedRows(state: State, messages: UiMessage[], page: HistoryPage | undefined) {
+  const view = state.sessionView;
+  const first = messages[0];
+  if (
+    page?.has_more_before !== true ||
+    first === undefined ||
+    state.currentSessionId === null ||
+    view.historyLoadedFor !== state.currentSessionId ||
+    view.historyLoadedVisit !== view.historyVisit
+  )
+    return [];
+  const at = state.order.indexOf(first.id);
+  return at > 0 ? state.order.slice(0, at).filter((id) => state.messages.has(id)) : [];
+}
+
+function replaceMode(
+  state: State,
+  messages: UiMessage[],
+  page: HistoryPage | undefined
+): HistoryWindowMode {
+  const olderIds = olderLoadedRows(state, messages, page);
+  return olderIds.length === 0 ? { kind: "replace" } : { kind: "refresh", olderIds };
+}
 
 function mergeHistoryWindow(
   state: State,
@@ -75,9 +100,15 @@ function mergeHistoryWindow(
   let pendingSteers = state.pendingSteers;
   let persistedIds: Set<string> | undefined;
 
-  if (mode.kind === "replace") {
-    const map = new Map(messages.map((m) => [m.id, m] as const));
-    const order = messages.map((m) => m.id);
+  if (mode.kind === "replace" || mode.kind === "refresh") {
+    const older = mode.kind === "refresh" ? mode.olderIds : [];
+    const map = new Map<string, UiMessage>();
+    for (const id of older) {
+      const kept = state.messages.get(id);
+      if (kept) map.set(id, kept);
+    }
+    for (const message of messages) map.set(message.id, message);
+    const order = [...older, ...messages.map((m) => m.id)];
     persistedIds = new Set(order);
     if (state.currentSessionId) {
       pendingSteers = reduceCanonicalPendingSteers(state.pendingSteers, {
@@ -131,7 +162,7 @@ function mergeHistoryWindow(
   const sharedOrder = replaceEqualDeep(state.order, nextOrder);
   const unchanged = shared === state.messages && sharedOrder === state.order;
   const transcript = unchanged ? {} : commitRebuilt(state, shared, sharedOrder);
-  if (mode.kind !== "replace")
+  if (mode.kind === "prepend" || mode.kind === "append")
     return { sessionView, activeActivityId, ...transcript, ...(unchanged ? {} : { turnWork }) };
   return {
     sessionView,
@@ -153,7 +184,7 @@ type HistoryActions = Pick<
 export function createHistoryActions(set: StoreSet): HistoryActions {
   return {
     setHistory: (messages, page) =>
-      set((state) => mergeHistoryWindow(state, messages, page, { kind: "replace" })),
+      set((state) => mergeHistoryWindow(state, messages, page, replaceMode(state, messages, page))),
     prependHistory: (messages, page) =>
       set((state) => mergeHistoryWindow(state, messages, page, { kind: "prepend" })),
     appendHistoryPage: (messages, page, activeActivityId) =>
