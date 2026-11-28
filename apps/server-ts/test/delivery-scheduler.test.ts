@@ -40,7 +40,7 @@ describe("DeliveryScheduler", () => {
                 return true
               }).pipe(Effect.tap(() => Deferred.succeed(drained, Date.now()))),
             defer: () => Effect.void,
-            nextAttemptAt: Effect.succeed(undefined)
+            nextAttemptAt: () => Effect.succeed(undefined)
           }
 
           yield* scheduler.register(DELIVERY_OUTBOX.workArrivals, outbox, {
@@ -63,7 +63,7 @@ describe("DeliveryScheduler", () => {
     )
   })
 
-  it("coalesces burst notify calls during an active drain into a single follow-up pass", async () => {
+  it("coalesces burst notify calls during an active drain into one follow-up pass, not one per notify", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
@@ -94,7 +94,7 @@ describe("DeliveryScheduler", () => {
                 return true
               }),
             defer: () => Effect.void,
-            nextAttemptAt: Effect.succeed(undefined)
+            nextAttemptAt: () => Effect.succeed(undefined)
           }
 
           yield* scheduler.register(DELIVERY_OUTBOX.posts, outbox, { safetyIntervalMs: 30_000 })
@@ -110,7 +110,7 @@ describe("DeliveryScheduler", () => {
           yield* Effect.sleep("30 millis")
 
           expect(delivered).toEqual(["initial", "burst-1", "burst-2"])
-          expect(pendingCalls).toBe(2)
+          expect(pendingCalls).toBe(4)
         })
       )
     )
@@ -137,7 +137,7 @@ describe("DeliveryScheduler", () => {
                 return true
               }).pipe(Effect.tap(() => Deferred.succeed(drained, undefined))),
             defer: () => Effect.void,
-            nextAttemptAt: Effect.succeed(undefined)
+            nextAttemptAt: () => Effect.succeed(undefined)
           }
 
           yield* scheduler.register(DELIVERY_OUTBOX.communication, outbox, {
@@ -149,6 +149,40 @@ describe("DeliveryScheduler", () => {
 
           yield* Deferred.await(drained)
           expect(delivered).toEqual(["missed-notify"])
+        })
+      )
+    )
+  })
+
+  it("keeps draining while a pass delivers, without waiting for a notify or the sweep", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const scheduler = yield* makeDeliveryScheduler
+          const allDone = yield* Deferred.make<void>()
+          const queue = ["post-1", "post-2", "post-3"]
+          const delivered: Array<string> = []
+
+          const outbox: Outbox<string, never, never> = {
+            name: DELIVERY_OUTBOX.posts,
+            pending: Effect.sync(() => queue.slice(0, 1)),
+            deliver: (row) =>
+              Effect.sync(() => {
+                queue.shift()
+                delivered.push(row)
+                return true
+              }).pipe(
+                Effect.tap(() =>
+                  delivered.length === 3 ? Deferred.succeed(allDone, undefined) : Effect.void
+                )
+              ),
+            defer: () => Effect.void,
+            nextAttemptAt: () => Effect.succeed(undefined)
+          }
+
+          yield* scheduler.register(DELIVERY_OUTBOX.posts, outbox, { safetyIntervalMs: 30_000 })
+          yield* Deferred.await(allDone).pipe(Effect.timeout("1 second"))
+          expect(delivered).toEqual(["post-1", "post-2", "post-3"])
         })
       )
     )
@@ -206,7 +240,7 @@ describe("DeliveryScheduler", () => {
                 return true
               }).pipe(Effect.tap(() => Deferred.succeed(delivered, Date.now()))),
             defer: () => Effect.void,
-            nextAttemptAt: Effect.sync(() => dueAt)
+            nextAttemptAt: () => Effect.sync(() => dueAt)
           }
 
           yield* scheduler.register(DELIVERY_OUTBOX.workArrivals, outbox, {

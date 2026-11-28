@@ -1,7 +1,7 @@
 import { Cause, Clock, Context, Effect, Layer, Option, Queue, type Scope } from "effect"
 import { timerSleep } from "../lib/timer-sleep.js"
 import { UnitOfWork } from "../persistence/unit-of-work.js"
-import { drainOutbox, outboxRetryDelayMs, type Outbox } from "./outbox.js"
+import { drainOutboxToIdle, outboxRetryDelayMs, type Outbox } from "./outbox.js"
 
 export const DELIVERY_OUTBOX = {
   workArrivals: "work_arrivals",
@@ -108,12 +108,7 @@ export const makeDeliveryScheduler: Effect.Effect<DeliverySchedulerService> = Ef
     }
 
     const register: DeliverySchedulerService["register"] = (key, outbox, options) =>
-      loop(
-        key,
-        outbox.name,
-        drainOutbox(outbox).pipe(Effect.andThen(outbox.nextAttemptAt)),
-        options
-      )
+      loop(key, outbox.name, drainOutboxToIdle(outbox), options)
 
     const registerTask: DeliverySchedulerService["registerTask"] = (key, name, run, options) =>
       loop(key, name, run, options)

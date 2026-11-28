@@ -34,7 +34,9 @@ export class CommunicationStore extends Context.Service<
       ReadonlyArray<CommunicationDelivery>,
       CommunicationStoreError
     >
-    readonly nextDeliveryAttemptAt: () => Effect.Effect<number | undefined, CommunicationStoreError>
+    readonly nextDeliveryAttemptAt: (
+      asOf: number
+    ) => Effect.Effect<number | undefined, CommunicationStoreError>
     readonly deliverEnvelope: (
       delivery: CommunicationDelivery
     ) => Effect.Effect<boolean, CommunicationStoreError>
