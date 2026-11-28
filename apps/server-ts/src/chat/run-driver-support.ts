@@ -13,6 +13,7 @@ import {
   type ChatApprovalMode,
   type ChatRunErrorCode
 } from "@arden-hq/protocol/chat"
+import { errorMessage } from "@arden-hq/std/errors"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Cause, Effect, Result, Schedule, Schema } from "effect"
 import type { PlanReading } from "../models/plan-limits.js"
@@ -438,7 +439,7 @@ export const toChatRunnerMessages = (
   )
 
 const decodeFailureDetail = (error: unknown): string =>
-  error instanceof Error && error.cause instanceof Error ? error.cause.message : String(error)
+  errorMessage(error instanceof Error && error.cause instanceof Error ? error.cause : error)
 
 export const toRunModelMessages = (
   input: Pick<ChatWriteResume, "sessionId" | "activeMessages" | "automationContextMode" | "turnId">

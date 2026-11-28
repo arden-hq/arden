@@ -5,6 +5,7 @@ import { backoffDelayMs } from "@arden-hq/std/retry"
 import { type Cause, Context, Effect, Fiber, Option, Queue, Result, Scope } from "effect"
 
 import { currentMillis } from "../../runtime/clock.js"
+import { operationalCauseText } from "../../runtime/operational-events.js"
 import {
   MCP_EVENT_STREAM_END,
   McpEventRequestError,
@@ -274,7 +275,7 @@ export const makeMcpEventSubscriptions = Effect.fnUntraced(function* (
           Effect.succeed<SessionEnd>({
             healthy: false,
             forbidden: false,
-            why: `its events could not be saved: ${String(cause)}`
+            why: `its events could not be saved: ${operationalCauseText(cause)}`
           })
         )
       )

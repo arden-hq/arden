@@ -1,4 +1,4 @@
-import { errorMessage, redactedFailureText } from "@arden-hq/std/errors"
+import { failureText } from "@arden-hq/std/errors"
 import { backoffDelayMs } from "@arden-hq/std/retry"
 import { sleep as stdSleep } from "@arden-hq/std/sleep"
 
@@ -114,11 +114,6 @@ const positiveInt = (value: number, label: string): number => {
   return value
 }
 
-const failureText = (cause: unknown): string =>
-  redactedFailureText(
-    cause instanceof Error ? `${cause.name}: ${cause.message}` : errorMessage(cause)
-  ) || "Job execution failed"
-
 const defaultRetryDelay = (attempt: number): number =>
   backoffDelayMs({ initialMs: 1_000, maxMs: 60_000 }, attempt)
 
@@ -215,7 +210,7 @@ export const makeJobWorker = <Payload, Result>(
           id: state.lease.id,
           token: state.lease.token,
           failedAt: now(),
-          error: failureText(cause),
+          error: failureText(cause, "Job execution failed"),
           retryAt: await nextRetryAt(initial.attempt)
         })
       )

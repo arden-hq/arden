@@ -7,6 +7,7 @@ import {
   type HeldToolCall,
   type ToolResult
 } from "@arden-hq/loop"
+import { errorMessage } from "@arden-hq/std/errors"
 import { Cause, Effect, Option, Result, Semaphore } from "effect"
 import { RecordedToolPause } from "../execution/recorded-tool-pause.js"
 import type { ChatSendReceipt } from "../persistence/chat/send-contracts.js"
@@ -273,7 +274,7 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
         tool: request.name,
         reason: stop.reason,
         detail: stop.detail,
-        cause: String(cause)
+        cause: errorMessage(cause)
       })
     }
     const stopped = {
@@ -358,7 +359,7 @@ export const makeDurableTools = Effect.fn("ChatMessage.durableTools")(function* 
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not mark a queued tool call as waiting", {
             tool: request.name,
-            cause: String(Cause.squash(cause))
+            cause: errorMessage(Cause.squash(cause))
           })
         )
       )

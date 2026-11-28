@@ -24,6 +24,13 @@ export const redactedFailureText = (text: string): string =>
     FAILURE_TEXT_LIMIT
   )
 
+export const failureText = (cause: unknown, fallback: string): string =>
+  redactedFailureText(errorMessage(cause)) || fallback
+
+const ERROR_CLASS_PREFIX = /^[A-Z][A-Za-z0-9]*(?:Error|Exception): /u
+
+export const withoutErrorClass = (text: string): string => text.replace(ERROR_CLASS_PREFIX, "")
+
 export const ERRNO = {
   EEXIST: "EEXIST",
   ENOENT: "ENOENT",

@@ -1,5 +1,5 @@
 import type { OperationalEvent } from "@arden-hq/protocol/daemon"
-import { redactedFailureText } from "@arden-hq/std/errors"
+import { errorMessage, failureText } from "@arden-hq/std/errors"
 import { Cause } from "effect"
 
 type Occurrence = "version" | "occurredAt"
@@ -12,12 +12,12 @@ export type OperationalEventInput = OperationalEvent extends infer Event
 
 export const serializeOperationalCause = (cause: unknown): string | null => {
   if (cause === undefined || cause === null) return null
-  let rendered: string
-  if (Cause.isCause(cause)) rendered = Cause.pretty(cause)
-  else if (cause instanceof Error) rendered = `${cause.name}: ${cause.message}`
-  else rendered = String(cause)
-  const normalized = redactedFailureText(rendered)
-  return normalized.length === 0 ? "Unknown failure" : normalized
+  const rendered = Cause.isCause(cause)
+    ? Cause.prettyErrors(cause)
+        .map((error) => errorMessage(error))
+        .join("; ")
+    : errorMessage(cause)
+  return failureText(rendered, "Unknown failure")
 }
 
 export const operationalCauseText = (cause: unknown): string =>
