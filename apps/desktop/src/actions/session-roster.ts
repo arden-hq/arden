@@ -17,6 +17,7 @@ import { visitedSessionIds } from "@/lib/navigation/appHistory";
 import { isAgentSession } from "@/domain/chat/sessionPresentation";
 import { backgroundAgentFromSession } from "@/stores/background-agent-domain";
 import { isPrimarySessionSuppressed } from "@/stores/suppressed-sessions";
+import { selectSessionSpaceKey } from "@/stores/session-space";
 
 let sessionCollectionsRequestEpoch = 0;
 
@@ -155,6 +156,20 @@ export async function resolveSessionId(sessionId: string): Promise<SessionListIt
     else publishSessionRows(mergeSessionRows(getState().sessions, [session]));
   }
   return session;
+}
+
+export class SessionUnavailableError extends Error {
+  constructor() {
+    super("That chat is no longer available.");
+    this.name = "SessionUnavailableError";
+  }
+}
+
+export async function holdSessionRow(sessionId: string): Promise<void> {
+  if (selectSessionSpaceKey(getState(), sessionId) !== undefined) return;
+  await resolveSessionId(sessionId);
+  if (selectSessionSpaceKey(getState(), sessionId) === undefined)
+    throw new SessionUnavailableError();
 }
 
 type RosterScope = "full" | "parent";

@@ -22,7 +22,7 @@ import { spaceIdOf } from "@arden-hq/protocol/sessions";
 import { type AppDestinationRef, APP_DESTINATION_REF_KIND } from "@/lib/navigation/appDestination";
 import type { LoadHistoryOptions } from "@/actions/history";
 import { goToNewSessionHome, provisionSession, switchSession } from "@/actions/sessions";
-import { resolveSessionId, resolveSessionRef } from "@/actions/session-roster";
+import { resolveSessionRef, SessionUnavailableError } from "@/actions/session-roster";
 import { appHistory, replacesHistoryEntry, sameDestination } from "@/lib/navigation/appHistory";
 import { publishHistory } from "@/lib/navigation/historyAvailability";
 import { rememberReloadPlace } from "@/lib/navigation/reloadPlace";
@@ -117,32 +117,8 @@ const arrivalOf = (opening: SpaceOpening): AppNavigationResult =>
     ? { ok: false, error: "That space did not open.", reason: "resolve_failed" }
     : { ok: true };
 
-async function ensureSessionAvailable(
-  sessionId: string,
-  missingMessage: string,
-  actionLabel: string,
-  context?: Readonly<Record<string, unknown>>
-): Promise<AppNavigationResult | null> {
-  const state = getState();
-  const known =
-    state.sessions.some((s) => s.session_id === sessionId) ||
-    Object.values(state.backgroundAgents.rows).some((a) => a.childSessionId === sessionId);
-  if (known) return null;
-  try {
-    if ((await resolveSessionId(sessionId)) === null)
-      return { ok: false, error: missingMessage, reason: "unavailable" };
-    return null;
-  } catch (error) {
-    return {
-      ok: false,
-      error: context ? reportActionFailure(actionLabel, error, { context }) : String(error),
-      reason: "resolve_failed"
-    };
-  }
-}
-
 async function applyDestination(destination: AppDestination): Promise<AppNavigationResult> {
-  const intent = beginNavigation();
+  beginNavigation();
   const state = getState();
   switch (destination.kind) {
     case "home":
@@ -150,22 +126,20 @@ async function applyDestination(destination: AppDestination): Promise<AppNavigat
       goToNewSessionHome(destination.newChatSpaceId);
       setState({ newChatOpen: true });
       return { ok: true };
-    case "session": {
-      const err = await ensureSessionAvailable(
-        destination.session_id,
-        "That chat is no longer available.",
-        "open chat"
-      );
-      if (err) return err;
-      if (intent.aborted) return { ok: true };
-      await switchSession(
-        destination.session_id,
-        destination.turn.kind === "latest"
-          ? undefined
-          : { around: destination.turn.turn_id, focusMessageId: destination.turn.turn_id }
-      );
+    case "session":
+      try {
+        await switchSession(
+          destination.session_id,
+          destination.turn.kind === "latest"
+            ? undefined
+            : { around: destination.turn.turn_id, focusMessageId: destination.turn.turn_id }
+        );
+      } catch (error) {
+        if (error instanceof SessionUnavailableError)
+          return { ok: false, error: error.message, reason: "unavailable" };
+        throw error;
+      }
       return { ok: true };
-    }
     case "settings":
       state.openPanel({
         panel: "settings",
@@ -315,13 +289,6 @@ export const navigateToTaskSource = (
   source: Extract<SpaceTaskSource, { kind: "chat" }>
 ): Promise<AppNavigationResult> =>
   guardedResult(async () => {
-    const err = await ensureSessionAvailable(
-      source.session_id,
-      "That source Chat is no longer available.",
-      "open source Chat",
-      { source }
-    );
-    if (err) return err;
     try {
       await switchSession(
         source.session_id,
@@ -337,6 +304,12 @@ export const navigateToTaskSource = (
             reason: "resolve_failed"
           };
     } catch (error) {
+      if (error instanceof SessionUnavailableError)
+        return {
+          ok: false,
+          error: "That source Chat is no longer available.",
+          reason: "unavailable"
+        };
       return {
         ok: false,
         error: reportActionFailure("open source Chat", error, { context: { source } }),
@@ -347,10 +320,6 @@ export const navigateToTaskSource = (
 
 export const navigateToQuestion = (question: RunQuestion): Promise<void> =>
   guarded(async () => {
-    const intent = beginNavigation();
-    const session = await resolveSessionId(question.destination_session_id);
-    if (intent.aborted) return;
-    if (session === null) throw new Error("The question's chat is no longer available.");
     await switchSession(question.destination_session_id);
     if (getState().currentSessionId === question.destination_session_id)
       landOnChatKey([question.question_id]);
@@ -360,8 +329,6 @@ export const navigateToRun = (runId: string, options?: { position: "latest" }): 
   guarded(async () => {
     const intent = beginNavigation();
     const run = await fetchRunDetail(runId);
-    if (intent.aborted) return;
-    await resolveSessionId(run.session_id);
     if (intent.aborted) return;
     await switchSession(
       run.session_id,
