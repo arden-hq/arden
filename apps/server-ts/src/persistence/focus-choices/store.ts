@@ -18,7 +18,6 @@ export class FocusChoiceStoreError extends Schema.TaggedError<FocusChoiceStoreEr
 ) {}
 
 export interface ThreadRecord {
-  readonly threadId: string
   readonly name: string
   readonly side: (typeof THREAD_SIDE)[keyof typeof THREAD_SIDE]
   readonly location: "source" | "target"
@@ -41,7 +40,7 @@ export class FocusChoiceStore extends Context.Service<
       input: ResolveFocusChoiceInput
     ) => Effect.Effect<ResolveFocusChoiceResponse, FocusChoiceStoreError>
     readonly bringBack: (input: {
-      readonly threadId: string
+      readonly targetSessionRef: string
       readonly sessionId: string
       readonly clientId: string
     }) => Effect.Effect<void, FocusChoiceStoreError>

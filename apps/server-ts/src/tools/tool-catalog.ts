@@ -78,10 +78,7 @@ const driveSheetSources = inputs(["spreadsheet_ref", "drive_search"])
 const googleAccountSources = inputs(["account_ref", "google_accounts_list"])
 
 const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = {
-  run_inspect: inputs(
-    ["run_id", "automation_list_runs", "spawn_agent"],
-    ["session_ref", "session_list", "spawn_agent"]
-  ),
+  run_inspect: inputs(["session_ref", "session_list", "spawn_agent"]),
   workflow_get: inputs(["workflow_ref", "code_mode"]),
   workflow_retry: sameTools(["workflow_ref", "expected_version"], "workflow_get"),
   workflow_cancel: inputs(["workflow_ref", "workflow_get"]),

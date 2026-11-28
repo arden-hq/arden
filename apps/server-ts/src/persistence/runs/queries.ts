@@ -106,11 +106,10 @@ export class RunDataCorruptionError extends Schema.TaggedError<RunDataCorruption
 export type RunQueryFailure = RunQueryError | RunDataCorruptionError
 
 export interface PlanLimitPausedRun {
-  readonly runId: string
-  readonly sessionId: string
+  readonly sessionRef: string
   readonly reason: string
   readonly until: string
-  readonly automationId: string | null
+  readonly automationRef: string | null
 }
 
 export interface RunCause {

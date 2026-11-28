@@ -361,7 +361,6 @@ const decodeResultDelivery = Effect.fn(function* (
     caused_by: { type: "run" as const, id: payload.runIds[0] }
   }
   const report = parentCompletion({
-    runId: payload.runIds[0],
     sessionRef: identity.source_ref,
     status: identity.source_status,
     stopReason: identity.source_stop_reason,

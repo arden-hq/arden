@@ -61,16 +61,12 @@ export const renderAgentFamilyContext = (
               const current =
                 runs === undefined
                   ? "current run not retained"
-                  : `current run ${runs.current.runId} (${runs.current.status})`
+                  : `current run ${runs.current.status}`
               const ending =
                 runs?.latestEnding === undefined
                   ? "no decided ending recorded"
-                  : `decided ending ${runs.latestEnding.runId} (${runs.latestEnding.outcome.kind}${runs.latestEnding.outcome.detail === null ? "" : `/${runs.latestEnding.outcome.detail}`})`
-              const assignment =
-                child.parentRunId === null || child.parentToolCallId === null
-                  ? "assignment reference not recorded"
-                  : `spawn ${child.parentRunId}/${child.parentToolCallId}`
-              return `- [${child.name ?? child.publicRef}](${chatHref({ publicRef: child.publicRef })}): purpose ${child.purpose === null ? "not recorded" : JSON.stringify(child.purpose)}; ${assignment}; ${current}; ${ending}.`
+                  : `decided ending ${runs.latestEnding.outcome.kind}${runs.latestEnding.outcome.detail === null ? "" : `/${runs.latestEnding.outcome.detail}`}`
+              return `- [${child.name ?? child.publicRef}](${chatHref({ publicRef: child.publicRef })}): purpose ${child.purpose === null ? "not recorded" : JSON.stringify(child.purpose)}; ${current}; ${ending}.`
             })
           ].join("\n"),
       PROMPTS.agentFamily
@@ -85,7 +81,7 @@ export const renderForkOriginContext = (
     ? undefined
     : renderPromptSection(
         "Fork origin",
-        `${origin.sourceSessionRef === null ? `This conversation was forked from chat ${origin.sourceSessionId}; its public reference was not recorded.` : `This conversation was forked from [${origin.sourceSessionRef}](${chatHref({ publicRef: origin.sourceSessionRef })}).`} The captured transcript ends at sequence ${origin.throughSequence}${origin.sourceMessageId === null ? " (the boundary message is unavailable)" : ` (message ${origin.sourceMessageId})`}. This records history only; it does not grant access to the source.`
+        `${origin.sourceSessionRef === null ? `This conversation was forked from another chat; its public reference was not recorded.` : `This conversation was forked from [${origin.sourceSessionRef}](${chatHref({ publicRef: origin.sourceSessionRef })}).`} The captured transcript ends at sequence ${origin.throughSequence}${origin.sourceMessageId === null ? " (the boundary message is unavailable)" : ""}. This records history only; it does not grant access to the source.`
       )
 
 const jsonText = (value: string, limit: number): string => JSON.stringify(cutText(value, limit))

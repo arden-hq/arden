@@ -30,7 +30,6 @@ import {
 import {
   AutomationActivitySchema,
   AutomationEventLinkSchema,
-  AutomationRunChatSchema,
   AutomationRunOutputSchema,
   AutomationRunSchema,
   AutomationSchema,
@@ -278,11 +277,6 @@ const skippedEventCall = AutomationEventLinkSchema.match({
   connection_item_with_page: ({ item_id }) =>
     `connection_item_read(item_id=${JSON.stringify(item_id)})`
 })
-const chatRunWords = AutomationRunChatSchema.match({
-  none: () => "",
-  chat: () => "",
-  chat_run: ({ run_id }) => `, run_id ${run_id}`
-})
 const outputSummary = AutomationRunOutputSchema.match({
   none: () => undefined,
   result: ({ result }) => result,
@@ -296,23 +290,18 @@ const ranByUserWords = AutomationSkipRunWithEventSchema.match({
   cancelled: () => ""
 })
 
-const runHead = (
-  run: AutomationRun,
-  status: string,
-  chatRun: string,
-  said: string | undefined
-): string => {
+const runHead = (run: AutomationRun, status: string, said: string | undefined): string => {
   const summary = said?.replace(/\s+/gu, " ").trim()
-  return `- ${run.started_at}: ${status}, ${run.context_mode} context${chatRun}${summary ? `. ${cutText(summary, 300)}` : ""}`
+  return `- ${run.started_at}: ${status}, ${run.context_mode} context${summary ? `. ${cutText(summary, 300)}` : ""}`
 }
 
 export const automationRunLines = (run: AutomationRun): string => {
   if (!AutomationRunSchema.isAnyOf(["skipped"])(run))
-    return runHead(run, run.status, chatRunWords(run.chat), outputSummary(run.output))
+    return runHead(run, run.status, outputSummary(run.output))
   const { event } = run.skip
   const open = skippedEventCall(event.link)
   return [
-    runHead(run, runStatusOf("skipped:prefilter"), "", run.result),
+    runHead(run, runStatusOf("skipped:prefilter"), run.result),
     `  Held back: ${AUTOMATION_EVENTS[event.event_type].name} ${JSON.stringify(clipLine(event.title, 200))} (untrusted data)${ranByUserWords(run.skip.run_with_event)}.`,
     ...(open === undefined ? [] : [`  Open it with ${open}.`])
   ].join("\n")

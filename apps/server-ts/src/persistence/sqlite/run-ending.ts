@@ -122,7 +122,6 @@ const deliver = Effect.fn("RunEnding.deliver")(function* (
       FROM chat_runs WHERE run_id = ${record.runId}`
     if (state === undefined) return yield* Effect.fail(new Error("The worker run is missing"))
     const report = parentCompletion({
-      runId: record.runId,
       sessionRef: source.source_ref,
       status: state.status,
       stopReason: state.stop_reason,
