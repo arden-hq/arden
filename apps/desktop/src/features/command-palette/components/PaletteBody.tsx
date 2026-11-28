@@ -1,10 +1,13 @@
 import { useCallback, useMemo, useRef } from "react";
+import { nameText, type ChatSearchByMessage } from "@arden-hq/protocol/sessions";
+import { chatName as protocolChatName } from "@arden-hq/protocol/views";
 import { navigateToSession } from "@/actions/navigation";
 import { askToRenameSpace, performSpaceAction } from "@/actions/spaces/effects";
 import { conversationSessionIdOf } from "@/api/spaces";
 import type { SessionListItem } from "@/api/types";
 import { SpaceName, SpaceStateMark } from "@/components/domain/space-mark/SpaceName";
 import { ChevronRight, Folder, MessageSquare } from "@/components/icons";
+import { EmptyLine } from "@/components/ui/EmptyLine";
 import { emptyLineClass } from "@/components/ui/emptyLineClass";
 import { ListRow } from "@/components/ui/ListRow";
 import { PaletteBreadcrumbs } from "@/components/ui/PaletteBreadcrumbs";
@@ -18,6 +21,8 @@ import {
   type SpaceActionTarget,
   type SpaceOfferedAction
 } from "@/domain/space/spaceActions";
+import { SearchMarked } from "@/components/ui/SearchMarked";
+import { openChatHit, useChatSearch, type ChatSearchStatus } from "@/hooks/useChatSearch";
 import { useEntries } from "@/hooks/useEntries";
 import { dismissTopBlockingOverlay } from "@/lib/dom/overlayStack";
 import { formatRelativePast } from "@/lib/format/format";
@@ -40,6 +45,18 @@ import {
 
 const LIST_ID = "command-palette-listbox";
 const NO_CRUMBS: Crumb[] = [];
+const GROUP_CLASS = "[&_[cmdk-group-items]]:grid [&_[cmdk-group-items]]:gap-[var(--list-gap)]";
+const HINT_CLASS = "min-w-0 flex-none text-muted type-meta-strong truncate";
+const EMPTY_TEXT: Record<ChatSearchStatus, string> = {
+  idle: "Nothing matches.",
+  searching: "Searching…",
+  failed: "Search failed. Try again.",
+  done: "Nothing matches."
+};
+
+function hitValue(chat: ChatSearchByMessage): string {
+  return `message-hit:${chat.session_id}`;
+}
 
 function spaceChatsView(space: SpaceActionTarget, chats: readonly SessionListItem[]): CommandView {
   return {
@@ -195,6 +212,8 @@ export function PaletteBody({
   const liveCrumbs = staleCrumbs ? NO_CRUMBS : crumbs;
   const filtered = useMemo(() => filterEntries(view.entries, query), [view.entries, query]);
   const grouped = useMemo(() => groupBySection(filtered), [filtered]);
+  const search = useChatSearch(query, liveCrumbs.length === 0);
+  const values = [...filtered.map((entry) => entry.id), ...search.hits.map(hitValue)];
   useFocusWhen(true, () => inputRef.current?.focus());
 
   const changeQuery = useCallback(
@@ -218,14 +237,20 @@ export function PaletteBody({
     }
   };
 
-  const safe = filtered.length === 0 ? 0 : Math.min(Math.max(index, 0), filtered.length - 1);
-  const selectedValue = filtered[safe]?.id ?? "";
+  const openHit = (chat: ChatSearchByMessage) => {
+    onClose();
+    dismissTopBlockingOverlay();
+    openChatHit(chat, query);
+  };
+
+  const safe = values.length === 0 ? 0 : Math.min(Math.max(index, 0), values.length - 1);
+  const selectedValue = values[safe] ?? "";
 
   return (
     <Command
       value={selectedValue}
       onValueChange={(value) => {
-        const nextIndex = filtered.findIndex((entry) => entry.id === value);
+        const nextIndex = values.indexOf(value);
         if (nextIndex >= 0) setIndex(nextIndex);
       }}
       shouldFilter={false}
@@ -262,14 +287,16 @@ export function PaletteBody({
 
       <Command.List ref={listRef} id={LIST_ID} className="picker-layout__results scroll-thin">
         <div>
-          {filtered.length === 0 ? (
-            <Command.Empty className={emptyLineClass(true)}>Nothing matches.</Command.Empty>
+          {values.length === 0 ? (
+            <Command.Empty className={emptyLineClass(true)}>
+              {EMPTY_TEXT[search.status]}
+            </Command.Empty>
           ) : (
             grouped.map(({ section, items }) => (
               <Command.Group
                 key={section}
                 heading={<span className="picker-layout__heading">{SECTION_LABEL[section]}</span>}
-                className="[&_[cmdk-group-items]]:grid [&_[cmdk-group-items]]:gap-[var(--list-gap)]"
+                className={GROUP_CLASS}
               >
                 {items.map((entry) => {
                   const Icon = entry.icon;
@@ -301,7 +328,7 @@ export function PaletteBody({
                                 node: (
                                   <>
                                     {entry.hint && (
-                                      <span className="min-w-0 flex-none text-muted type-meta-strong truncate">
+                                      <span className={HINT_CLASS}>
                                         {entry.space === undefined ? (
                                           entry.hint
                                         ) : (
@@ -327,6 +354,47 @@ export function PaletteBody({
                 })}
               </Command.Group>
             ))
+          )}
+          {search.hits.length > 0 && (
+            <Command.Group
+              heading={<span className="picker-layout__heading">Messages</span>}
+              className={GROUP_CLASS}
+            >
+              {search.hits.map((chat) => (
+                <Command.Item
+                  key={hitValue(chat)}
+                  asChild
+                  value={hitValue(chat)}
+                  id={`${LIST_ID}-opt-${hitValue(chat)}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onSelect={() => openHit(chat)}
+                >
+                  <ListRow
+                    look="palette"
+                    density="tall"
+                    lead={<MessageSquare size={ICON.MD} />}
+                    label={
+                      <SearchMarked
+                        text={protocolChatName(nameText(chat.session_name))}
+                        ranges={chat.name_ranges}
+                      />
+                    }
+                    detail={<SearchMarked text={chat.hit.snippet} ranges={chat.hit.ranges} />}
+                    end={{
+                      kind: "value",
+                      node: (
+                        <span className={HINT_CLASS}>
+                          {formatRelativePast(chat.hit.created_at)}
+                        </span>
+                      )
+                    }}
+                  />
+                </Command.Item>
+              ))}
+            </Command.Group>
+          )}
+          {search.more && search.hits.length > 0 && (
+            <EmptyLine centered>More chats match. Add a word to narrow it.</EmptyLine>
           )}
         </div>
       </Command.List>

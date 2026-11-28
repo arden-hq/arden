@@ -23,7 +23,7 @@ import {
   stepFindIndex,
   type FindMatch,
   type FindOpening
-} from "@/features/chat/lib/chatFind";
+} from "@/lib/chatFind";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useLatest } from "@/lib/react/useLatest";
@@ -54,7 +54,7 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }): React.
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelLandingRef = useRef<(() => void) | undefined>(undefined);
   const [landings] = useState(landingTurns);
-  const openChatSearch = useViewStore((state) => state.openChatSearch);
+  const openPalette = useViewStore((state) => state.openPalette);
   const shown = open && sessionId !== null;
   const trimmed = query.trim();
   const current =
@@ -153,7 +153,7 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }): React.
   useShortcut("findInChat", (event) => {
     if (hasBlockingOverlay() || useStore.getState().workspace !== null) return false;
     event.preventDefault();
-    if (sessionId === null) openChatSearch();
+    if (sessionId === null) openPalette();
     else openFind({});
     return true;
   });
@@ -256,7 +256,7 @@ export function ChatFindBar({ sessionId }: { sessionId: string | null }): React.
           title={`Find in all chats (${shortcutLabel("findInAllChats")})`}
           onClick={() => {
             close();
-            openChatSearch(trimmed);
+            openPalette(trimmed);
           }}
         >
           All chats

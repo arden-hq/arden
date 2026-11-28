@@ -70,3 +70,6 @@
   );
   --row-title-weight: var(--weight-medium);
 }
+[data-picker-layout="palette"] .list-row[data-density="tall"] {
+  --row-pad-block: var(--space-2);
+}

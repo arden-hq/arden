@@ -5,8 +5,7 @@ interface ViewState {
   commandPickerOpen: boolean;
   commandPickerIndex: number;
   viewingMarkdown: MarkdownViewState | null;
-  paletteOpen: boolean;
-  chatSearch: { readonly query: string } | null;
+  palette: { readonly query: string } | null;
   newAutomationRequested: boolean;
   modalOrigin: { x: number; y: number } | null;
   shortcutsOpen: boolean;
@@ -20,19 +19,16 @@ interface ViewActions {
   setModalOrigin: (origin: { x: number; y: number } | null) => void;
   toggleShortcuts: () => void;
   closeShortcuts: () => void;
-  openPalette: () => void;
+  openPalette: (query?: string) => void;
   closePalette: () => void;
   togglePalette: () => void;
-  openChatSearch: (query?: string) => void;
-  closeChatSearch: () => void;
 }
 
 export const useViewStore = create<ViewState & ViewActions>((set) => ({
   commandPickerOpen: false,
   commandPickerIndex: 0,
   viewingMarkdown: null,
-  paletteOpen: false,
-  chatSearch: null,
+  palette: null,
   newAutomationRequested: false,
   modalOrigin: null,
   shortcutsOpen: false,
@@ -43,11 +39,9 @@ export const useViewStore = create<ViewState & ViewActions>((set) => ({
   setModalOrigin: (modalOrigin) => set({ modalOrigin }),
   toggleShortcuts: () => set((s) => ({ shortcutsOpen: !s.shortcutsOpen })),
   closeShortcuts: () => set({ shortcutsOpen: false }),
-  openPalette: () => set({ paletteOpen: true }),
-  closePalette: () => set({ paletteOpen: false }),
-  togglePalette: () => set((s) => ({ paletteOpen: !s.paletteOpen })),
-  openChatSearch: (query = "") => set({ chatSearch: { query } }),
-  closeChatSearch: () => set({ chatSearch: null })
+  openPalette: (query = "") => set({ palette: { query } }),
+  closePalette: () => set({ palette: null }),
+  togglePalette: () => set((s) => ({ palette: s.palette === null ? { query: "" } : null }))
 }));
 
 export const viewState = (): ViewState & ViewActions => useViewStore.getState();

@@ -8,7 +8,8 @@ import { useViewStore } from "@/stores/view";
 import { PaletteBody } from "./PaletteBody";
 
 export function CommandPalette(): React.JSX.Element {
-  const open = useViewStore((s) => s.paletteOpen);
+  const opened = useViewStore((s) => s.palette);
+  const open = opened !== null;
   const close = useViewStore((s) => s.closePalette);
   const togglePalette = useViewStore((s) => s.togglePalette);
   const [query, setQuery] = useState("");
@@ -23,8 +24,15 @@ export function CommandPalette(): React.JSX.Element {
     return true;
   });
 
-  if (useDepsChanged([open]) && open) {
-    setQuery("");
+  useShortcut("findInAllChats", (e) => {
+    if (!open && hasBlockingOverlay()) return false;
+    e.preventDefault();
+    togglePalette();
+    return true;
+  });
+
+  if (useDepsChanged([opened]) && opened !== null) {
+    setQuery(opened.query);
     setIndex(0);
     setCrumbs([]);
   }

@@ -9,7 +9,7 @@ import { WorkPeek } from "@/components/domain/work-peek/WorkPeek";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { ModalScrim } from "@/components/ui/ModalScrim";
 import { Toaster } from "@/components/ui/Toaster";
-import { AgentChatPeek, ChatSearchPalette } from "@/features/chat";
+import { AgentChatPeek } from "@/features/chat";
 import { CommandPalette } from "@/features/command-palette";
 import { FeedbackPanel, ProblemReport } from "@/features/feedback";
 import { DeveloperPanel } from "@/features/inspect";
@@ -39,7 +39,6 @@ export function ShellOverlays({
         </Suspense>
       </ErrorBoundary>
       <CommandPalette />
-      <ChatSearchPalette />
       <ModalScrim />
       <MarkdownViewer />
       <ShortcutsSheet />
