@@ -354,7 +354,6 @@ function installDeveloperMenu({ getWindow, assertTrustedSender }) {
   function clearDefaultDevToolsShortcut(parent) {
     for (const item of parent.items) {
       if (/** @type {string | undefined} */ (item.role) === "toggledevtools") {
-        item.accelerator = null;
         item.registerAccelerator = false;
       }
       if (item.submenu) clearDefaultDevToolsShortcut(item.submenu);
