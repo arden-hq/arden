@@ -144,34 +144,40 @@ const startConfiguredServer = async (options: HostedServerOptions): Promise<Serv
       deadline ??= performance.now() + (input?.budgetMs ?? 5_500)
       stopping ??= (async () => {
         const started = performance.now()
-        const phase = (name: string) =>
-          Effect.runPromise(
-            Effect.logInfo("Server stop phase", {
-              phase: name,
-              elapsedMs: Math.round(performance.now() - started)
-            })
-          ).catch(() => undefined)
-        await phase("drain")
-        await drain({ reason: input?.reason ?? "quit" })
-        await phase("close")
-        const exit = await Effect.runPromiseExit(
-          Effect.gen(function* () {
-            yield* lifecycle.close
-            yield* Effect.logInfo("Server shutdown drain ended", {
-              elapsedMs: Math.round(performance.now() - started),
-              remainingMs: Math.round(remaining())
-            })
-            yield* closeServer(opened)
-            yield* lifecycle.stopped
-            yield* Effect.logInfo("Server stop phase", {
-              phase: "closed",
-              elapsedMs: Math.round(performance.now() - started)
-            })
-          })
+        let reached = "drain"
+        const slow = setTimeout(
+          () =>
+            void Effect.runPromise(
+              Effect.logWarning("Server stop exceeded its budget", {
+                phase: reached,
+                elapsedMs: Math.round(performance.now() - started)
+              })
+            ).catch(() => undefined),
+          Math.max(0, remaining())
         )
-        if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) return
-        await Effect.runPromise(Effect.logError(Cause.squash(exit.cause))).catch(() => undefined)
-        throw new ServerError("Failed to stop Arden server", SERVER_ERROR_CODE.stop_failed)
+        try {
+          await drain({ reason: input?.reason ?? "quit" })
+          reached = "close"
+          const exit = await Effect.runPromiseExit(
+            Effect.gen(function* () {
+              yield* lifecycle.close
+              yield* Effect.logInfo("Server shutdown drain ended", {
+                elapsedMs: Math.round(performance.now() - started),
+                remainingMs: Math.round(remaining())
+              })
+              yield* Effect.sync(() => {
+                reached = "close_server"
+              })
+              yield* closeServer(opened)
+              yield* lifecycle.stopped
+            })
+          )
+          if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) return
+          await Effect.runPromise(Effect.logError(Cause.squash(exit.cause))).catch(() => undefined)
+          throw new ServerError("Failed to stop Arden server", SERVER_ERROR_CODE.stop_failed)
+        } finally {
+          clearTimeout(slow)
+        }
       })()
       return stopping
     }
