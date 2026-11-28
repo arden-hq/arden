@@ -36,8 +36,9 @@ Past mistake: `apps/desktop/electron/daemon-messages.cjs` kept the old shape (`5
 
 Run the typecheck below; its errors list the rest. `setReplyTo` in
 `apps/desktop/src/stores/types.ts` takes `ReadonlyArray<ChatReplyContext> | null`.
-`apps/desktop/src/stores/transcript-history.ts` maps the history list with
-`msg.reply_to.map((quoted) => ({ messageId: quoted.message_id, … }))`.
+The engine's history projection (`transcript-projection.ts` in its chat server)
+maps the history list with `msg.reply_to.map((q) => ({ messageId: q.message_id, … }))`,
+and the app reads those transcript rows as they come.
 Saved state keeps the old shape, and no check sees it: `decodeReplyTo` in
 `apps/desktop/src/stores/composer-draft.ts` and `decodeReplyQuotes` in
 `apps/desktop/src/stores/pending-steers.ts` accept one quote or a list.
