@@ -13,12 +13,15 @@ import { CORNER } from "@/components/layout/corners";
 type Variant = "plain" | "segmented" | "pill" | "sidebar";
 type Orientation = "horizontal" | "vertical";
 
+export const PILL_TABS_CLASS =
+  "arden-pill-tabs [--pill-tab-pad:var(--tab-word-inset,calc(var(--text-inset)-var(--row-inset)))] flex min-w-0 items-center gap-1";
+
 const LIST_CLASS: Record<Variant, string> = {
   plain: "flex",
   sidebar: "flex",
   segmented:
     "arden-segmented [--surface-radius:var(--r-control)] justify-self-start self-start inline-flex items-center rounded-[var(--surface-radius)] bg-[var(--well)] data-[fill=true]:flex data-[fill=true]:w-full",
-  pill: "arden-pill-tabs [--pill-tab-pad:var(--tab-word-inset,calc(var(--text-inset)-var(--row-inset)))] flex min-w-0 items-center gap-1"
+  pill: PILL_TABS_CLASS
 };
 type Size = "sm" | "md" | "lg";
 

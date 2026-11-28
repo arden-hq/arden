@@ -80,14 +80,14 @@ export function AppMenu({
   return (
     <div
       ref={anchor}
-      className={compact ? "sidebar-card__app" : "flex min-w-0 flex-1 items-center gap-1"}
+      className={compact ? "sidebar-card__app contents" : "flex min-w-0 flex-1 items-center gap-1"}
       data-tour={compact ? undefined : MENU_TOUR}
     >
       {compact ? (
         <Button
           iconOnly
           ref={mark}
-          className="sidebar-card__button"
+          className="sidebar-card__button relative grid size-[var(--control-size-lg)] flex-none place-items-center rounded-icon text-muted cursor-[inherit] hover:text-ink hover:bg-[var(--state-hover-bg)]"
           data-tour={MENU_TOUR}
           title={readyLine ?? "Arden"}
           tooltipSide={dockSide === SIDEBAR_DOCK_SIDE.left ? "right" : "left"}

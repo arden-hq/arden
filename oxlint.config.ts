@@ -119,7 +119,15 @@ const noDefaultFolders: Restriction = {
   message:
     "No folder of its own for a Space, chat or run: a folder Arden may use or change is a path rule (permission_rules, kind \"path\")."
 }
-const baseRestricted: Restriction[] = [noEnum, noForTestExport, noInlineErrorMessage]
+const noEscapedUnderscore: Restriction = {
+  selector: [
+    ":not(JSXAttribute) > Literal[raw=/^[\"'].*\\\\_/]",
+    ":not(TaggedTemplateExpression) > TemplateLiteral > TemplateElement[value.raw=/\\\\_/]"
+  ].join(", "),
+  message:
+    "A class string needs `\\_` to keep an underscore in a Tailwind arbitrary value, and a JS string drops that backslash so the element never gets the generated class: write the string as String.raw`...` or a JSX attribute."
+}
+const baseRestricted: Restriction[] = [noEnum, noForTestExport, noInlineErrorMessage, noEscapedUnderscore]
 const noGetStateInMemo = {
   selector:
     "CallExpression[callee.name='useMemo'] > :function CallExpression[callee.property.name='getState']",

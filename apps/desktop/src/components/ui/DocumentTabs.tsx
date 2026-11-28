@@ -9,6 +9,7 @@ import { documentTabShells, selectedDocumentTabShell } from "@/components/ui/doc
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { stackAttributes } from "@/components/layout/stackAttributes";
 import { Line } from "@/components/layout/Line";
+import { PILL_TABS_CLASS } from "@/components/ui/Tabs";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useTruncated } from "@/hooks/useTruncated";
 import { useMergedRef } from "@/hooks/useMergedRef";
@@ -171,7 +172,7 @@ export function DocumentTabs({
           const list = scroller.current;
           return list ? selectedDocumentTabShell({ list }) : undefined;
         }}
-        className="arden-pill-tabs flex-[0_1_auto] overflow-x-auto overflow-y-hidden [overscroll-behavior-x:contain] [scrollbar-width:none] scroll-px-4"
+        className={`${PILL_TABS_CLASS} flex-[0_1_auto] overflow-x-auto overflow-y-hidden [overscroll-behavior-x:contain] [scrollbar-width:none] scroll-px-4`}
         role="tablist"
         aria-label={label}
       >
@@ -255,7 +256,7 @@ function TabButton({
         <span className="arden-tab-content">
           {tab.lead}
           {showLabel && (
-            <span ref={labelRef} className="arden-tab-label">
+            <span ref={labelRef} className="arden-tab-label min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
               {tab.label}
             </span>
           )}

@@ -501,7 +501,7 @@ export function AskBlock({
       )}
       {timed && timer !== undefined && (
         <AskPart kind="timer">
-          <div className="ask-block__timer">
+          <div className="ask-block__timer relative">
             <MeterField readout={openHead === null ? countdown : undefined}>
               <Meter
                 value={Math.min(remaining, timer.seconds)}
