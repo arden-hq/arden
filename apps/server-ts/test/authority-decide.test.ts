@@ -91,6 +91,13 @@ describe("decide: one row per case", () => {
       "user ask beats allow": verdict(
         decide(person, live({ mode: "allow", rule: "ask" }), call(write))
       ),
+      "user ask in Auto": verdict(decide(person, live({ mode: "safe", rule: "ask" }), call(write))),
+      "user ask in Auto, host command": verdict(
+        decide(person, live({ mode: "safe", rule: "ask" }), call(shell, { requirement: true }))
+      ),
+      "user ask in Auto, Automation": verdict(
+        decide(automation, live({ mode: "safe", rule: "ask" }), call(write))
+      ),
       "allow rule, a write in read_only": verdict(
         decide(person, live({ mode: "read_only", rule: "allow" }), call(write))
       ),
@@ -263,6 +270,9 @@ describe("decide: one row per case", () => {
       "destructive command in allow": { deny: "floor", instead: ["ask_user"] },
       "user deny beats allow": { deny: "user_deny", instead: ["ask_user"] },
       "user ask beats allow": { ask: "override", helper: false, delivery: "pause" },
+      "user ask in Auto": { ask: "override", helper: false, delivery: "pause" },
+      "user ask in Auto, host command": { ask: "requirement", helper: false, delivery: "pause" },
+      "user ask in Auto, Automation": { ask: "override", helper: false, delivery: "chat" },
       "allow rule, a write in read_only": { deny: "read_only", instead: ["ask_user"] },
       "allow rule, host command not allowed": {
         ask: "requirement",

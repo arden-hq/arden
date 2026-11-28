@@ -146,7 +146,10 @@ const deny = (
 
 const evaluate = (authority: RunAuthority, live: LiveSettings, call: CallFacts): Answer => {
   const runRecord = call.tool.effect === TOOL_EFFECT.runRecord
-  const helper = live.mode === APPROVAL_MODE.safe && !(call.requirement && call.user_only)
+  const helper =
+    live.mode === APPROVAL_MODE.safe &&
+    live.rule !== PERMISSION_RULE_DECISION.ask &&
+    !(call.requirement && call.user_only)
   if (live.state === "revoked") return deny("revoked", [])
   if (live.state === "settling" && !runRecord) return deny("settling", [])
   if (live.rule === PERMISSION_RULE_DECISION.never) return deny("user_deny", [ASK_USER])
