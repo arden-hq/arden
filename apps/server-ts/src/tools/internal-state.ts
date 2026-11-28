@@ -20,6 +20,7 @@ import { AutomationCatalog } from "../persistence/automations/catalog.js"
 import { parentCompletion } from "../persistence/runs/parent-completion.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
+import { SpaceStore } from "../persistence/spaces/store.js"
 import { IntelligenceSettingsStore, LimitSettingsStore } from "../persistence/settings/store.js"
 import { UsageStore } from "../persistence/usage/store.js"
 import type { StoredUsageDailyCell as UsageDailyCell } from "../persistence/usage/report.js"
@@ -90,6 +91,7 @@ export const internalStateTools = Effect.gen(function* () {
     workerStatus: yield* WorkerStatus,
     runs: yield* RunQueries,
     sessions: yield* SessionQueries,
+    spaces: yield* SpaceStore,
     limits: yield* LimitSettingsStore,
     modelCatalog: yield* ModelCatalog,
     models: Option.getOrUndefined(yield* Effect.serviceOption(ModelProviderService))
@@ -258,14 +260,16 @@ export const internalStateTools = Effect.gen(function* () {
           }),
           ctx.signal
         )
-        const [sessionHeaders, automations] = await Promise.all([
+        const [sessionHeaders, automations, spaces] = await Promise.all([
           Promise.all(
             report.top_sessions.map((session) =>
               runEffect(services.sessions.loadHistoryHeader(session.session_id), ctx.signal)
             )
           ),
-          runEffect(services.automations.list(), ctx.signal)
+          runEffect(services.automations.list(), ctx.signal),
+          runEffect(services.spaces.list(), ctx.signal)
         ])
+        const spaceRefs = new Map(spaces.map((space) => [space.space_id, space.space_ref]))
         const automationRefs = new Map(
           automations.map((automation) => [automation.task_id, automation.automation_ref])
         )
@@ -275,7 +279,8 @@ export const internalStateTools = Effect.gen(function* () {
         for (const row of report.daily) {
           let key: string
           if (input.group_by === USAGE_GROUP_BY.model) key = row.model_id ?? "Unknown model"
-          else if (input.group_by === USAGE_GROUP_BY.space) key = row.space_id ?? "Personal"
+          else if (input.group_by === USAGE_GROUP_BY.space)
+            key = (row.space_id === null ? undefined : spaceRefs.get(row.space_id)) ?? "Personal"
           else if (input.group_by === USAGE_GROUP_BY.kind) key = usageGroup(row.kind, row.origin)
           else key = row.origin
           const group = groups.get(key) ?? zeroUsageBucket()
