@@ -30,7 +30,7 @@ import { useTimerSlot } from "@/lib/react/useTimeout";
 import { getState } from "@/stores";
 import { automationsRemote } from "@/stores/server-lists";
 import { sessionById, sessionByRef } from "@/stores/session-sets";
-import { useTaskStore } from "@/stores/tasks";
+import { spaceIdForTarget, taskItemIdOf, taskOf } from "@/actions/linkRecords";
 
 export type PreviewData =
   | { readonly kind: "agent"; readonly session: SessionListItem }
@@ -140,11 +140,7 @@ async function readPreview(target: PreviewTarget): Promise<PreviewResult> {
       };
     }
     case "task": {
-      const task =
-        useTaskStore.getState().tasks.get(target.id) ??
-        (await fetchWorkPage({ limit: 1, targetItemId: target.id })).page.items.find(
-          (item) => item.item_id === target.id
-        );
+      const task = await taskOf(target.task);
       if (task === undefined) throw new PreviewMissing();
       return {
         kind: "object",
@@ -156,7 +152,9 @@ async function readPreview(target: PreviewTarget): Promise<PreviewResult> {
       };
     }
     case "task_file": {
-      const { page } = await fetchWorkPage({ limit: 1, targetItemId: target.itemId });
+      const itemId = await taskItemIdOf(target.task);
+      if (itemId === undefined) throw new PreviewMissing();
+      const { page } = await fetchWorkPage({ limit: 1, targetItemId: itemId });
       const file = page.attachments.find((entry) => entry.attachment_id === target.attachmentId);
       if (file === undefined) throw new PreviewMissing();
       if (attachmentTextFormat(file) === undefined) return undefined;
@@ -168,7 +166,7 @@ async function readPreview(target: PreviewTarget): Promise<PreviewResult> {
             )
               .slice(0, FILE_HEAD_BYTES)
               .text();
-      const task = page.items.find((item) => item.item_id === target.itemId);
+      const task = page.items.find((item) => item.item_id === itemId);
       return {
         kind: "object",
         title: file.name,
@@ -178,8 +176,10 @@ async function readPreview(target: PreviewTarget): Promise<PreviewResult> {
       };
     }
     case "space": {
-      const held = () => getState().spaces.detailByKey[target.key];
-      if (held() === undefined) await fetchSpaceDetail(target.key);
+      const key = await spaceIdForTarget(target.space);
+      if (key === undefined) throw new PreviewMissing();
+      const held = () => getState().spaces.detailByKey[key];
+      if (held() === undefined) await fetchSpaceDetail(key);
       const detail = held();
       if (detail === undefined) throw new Error("The Space did not load.");
       const open = detail.work.work_items.filter((task) => task.status === "open").length;

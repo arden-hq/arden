@@ -56,7 +56,7 @@ export const WorkRow = memo(function WorkRow({
         onDragStart: (event) => {
           setDragPayload(
             event.dataTransfer,
-            [{ kind: "ref", label: item.text, href: entityHref("task", item.item_id) }],
+            [{ kind: "ref", label: item.text, href: entityHref("task", item.task_ref) }],
             item.text
           );
           setDragging(true);

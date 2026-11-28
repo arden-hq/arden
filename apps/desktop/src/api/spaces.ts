@@ -28,7 +28,7 @@ import {
   type StopSpaceTaskResponse,
   type TaskChange
 } from "@arden-hq/protocol/spaces/work";
-import { apiDecoded, apiJson } from "@/api/core";
+import { apiDecoded, apiJson, isApiStatus } from "@/api/core";
 import type { Space } from "@/api/types";
 
 export async function createSpaceMemoryPage(key: string): Promise<Space> {
@@ -61,6 +61,24 @@ export function savePinnedSpaces(spaceIds: readonly string[]): Promise<SpacesOve
     method: "PUT",
     body: spaceRequests.pinned({ space_ids: spaceIds })
   });
+}
+
+export async function fetchSpaceByRef(spaceRef: string): Promise<Space | undefined> {
+  try {
+    return await apiDecoded(`/spaces/by-ref/${encodeURIComponent(spaceRef)}`, spaceDecoders.space);
+  } catch (error) {
+    if (isApiStatus(error, 404)) return undefined;
+    throw error;
+  }
+}
+
+export async function fetchTaskByRef(taskRef: string): Promise<SpaceTask | undefined> {
+  try {
+    return await apiJson<SpaceTask>(`/spaces/work/by-ref/${encodeURIComponent(taskRef)}`);
+  } catch (error) {
+    if (isApiStatus(error, 404)) return undefined;
+    throw error;
+  }
 }
 
 export function fetchSpaceDetail(key: string): Promise<SpaceDetail> {

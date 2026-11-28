@@ -732,7 +732,7 @@ function TaskPeekContent({
               >
                 {criteria.map((line) => {
                   const done = line.met.kind === CRITERION_MET.met;
-                  const link = done ? evidenceLink(item.item_id, line.met.evidence) : null;
+                  const link = done ? evidenceLink(item.task_ref, line.met.evidence) : null;
                   return (
                     <TaskStep key={line.line_id} checkbox={<Checkbox checked={done} readOnly />}>
                       <WikiLinks>

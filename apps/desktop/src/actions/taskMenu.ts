@@ -101,7 +101,7 @@ export function taskMenuEntries({
   return [
     ...opens,
     { id: "divider:copy", type: "separator" },
-    copyLinkEntry({ kind: "task", item_id: item.item_id }),
+    copyLinkEntry({ kind: "task", task_ref: item.task_ref }),
     { id: "divider:change", type: "separator" },
     ...run,
     {

@@ -49,9 +49,9 @@ export function entityHref(
     case "memory":
       return appDestinationHref({ kind, path: target });
     case "task":
-      return appDestinationHref({ kind, item_id: target });
+      return appDestinationHref({ kind, task_ref: target });
     case "space":
-      return appDestinationHref({ kind, space_id: target });
+      return appDestinationHref({ kind, space_ref: target });
   }
 }
 

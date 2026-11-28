@@ -24,6 +24,8 @@ import {
   APP_DESTINATION_REF_KIND
 } from "@/lib/navigation/appDestination";
 import { entityHref } from "@/lib/navigation/entityReferences";
+import type { TaskTarget } from "@/lib/navigation/appDestination";
+import { useTaskItemId } from "@/features/chat/hooks/useTaskItemId";
 import {
   automationScheduleLabel,
   automationStatusWord
@@ -159,7 +161,7 @@ function InlineRow({ row }: { readonly row: InlineRowRef }) {
     row.destination.kind === APP_DESTINATION_REF_KIND.task ||
     row.destination.kind === APP_DESTINATION_REF_KIND.taskFile
   ) {
-    return <InlineWorkRow itemId={row.destination.item_id} />;
+    return <InlineWorkRow target={row.destination} href={row.href} />;
   }
   if (
     row.destination.kind === APP_DESTINATION_REF_KIND.automation &&
@@ -211,7 +213,20 @@ function inlineTaskHandlers(item: SpaceTask): TaskMenuHandlers {
   };
 }
 
-function InlineWorkRow({ itemId }: { readonly itemId: string }) {
+function InlineWorkRow({ target, href }: { readonly target: TaskTarget; readonly href: string }) {
+  const itemId = useTaskItemId(target);
+  if (itemId === null) return <UnresolvedRow label="A Task" state="Archived" />;
+  if (itemId === undefined) return <WorkListSkeletonRow />;
+  return <InlineResolvedWorkRow itemId={itemId} href={href} />;
+}
+
+function InlineResolvedWorkRow({
+  itemId,
+  href
+}: {
+  readonly itemId: string;
+  readonly href: string;
+}) {
   const { page, phase } = useTaskPage({ itemId });
   const item = page?.items.find((candidate) => candidate.item_id === itemId);
   const itemSpaceId = item === undefined ? null : linkedSpaceId(item.space);
@@ -219,10 +234,13 @@ function InlineWorkRow({ itemId }: { readonly itemId: string }) {
     (state) => state.spaces.overview?.spaces.find((space) => space.key === itemSpaceId)?.title
   );
   const menu = useRowMenu();
-  const preview = usePreview(item === undefined ? undefined : { kind: "task", id: itemId }, {
-    label: item?.text
-  });
-  useRowName(entityHref("task", itemId), item?.text);
+  const preview = usePreview(
+    item === undefined ? undefined : { kind: "task", task: { item_id: itemId } },
+    {
+      label: item?.text
+    }
+  );
+  useRowName(href, item?.text);
   if (item === undefined) {
     return phase === LOAD_PHASE.loading ? (
       <WorkListSkeletonRow />

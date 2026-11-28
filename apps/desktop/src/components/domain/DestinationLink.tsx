@@ -1,6 +1,7 @@
 import { use, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { appDestinationRefResolvesIn } from "@/actions/appDestinationRef";
+import { appDestinationRefResolvesIn, refNeedsLookup } from "@/actions/appDestinationRef";
+import { loadedRefOf, spaceRecordIn, withRef } from "@/actions/linkRecords";
 import { navigateToAppDestinationRef } from "@/actions/navigation";
 import {
   BookOpen01,
@@ -48,7 +49,8 @@ export function DestinationLink({
   className?: string | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const href = writtenHref ?? appDestinationHref(destinationRef);
+  const loadedRef = useStore((state) => loadedRefOf(state, destinationRef));
+  const href = writtenHref ?? appDestinationHref(withRef(destinationRef, loadedRef));
   const [unavailableHref, setUnavailableHref] = useState<string | null>(null);
   const sessionRef =
     destinationRef.kind === APP_DESTINATION_REF_KIND.session ? destinationRef.session_ref : null;
@@ -60,7 +62,8 @@ export function DestinationLink({
     appDestinationRefResolvesIn(state, destinationRef)
   );
   const canResolveRemotely =
-    destinationRef.kind === APP_DESTINATION_REF_KIND.session && unavailableHref !== href;
+    (destinationRef.kind === APP_DESTINATION_REF_KIND.session || refNeedsLookup(destinationRef)) &&
+    unavailableHref !== href;
   const resolved = resolvesFromProjection || canResolveRemotely;
   const knownAgent = useStore(
     (state) =>
@@ -70,9 +73,14 @@ export function DestinationLink({
       )
   );
   const DestinationIcon = knownAgent ? Bot : DESTINATION_ICONS[destinationRef.kind];
+  const spaceKey = useStore((state) =>
+    destinationRef.kind === APP_DESTINATION_REF_KIND.space
+      ? spaceRecordIn(state, destinationRef)?.space_id
+      : undefined
+  );
   const glyph =
-    destinationRef.kind === APP_DESTINATION_REF_KIND.space ? (
-      <SpaceStateMark spaceKey={destinationRef.space_id} size={ICON.SM} />
+    spaceKey !== undefined ? (
+      <SpaceStateMark spaceKey={spaceKey} size={ICON.SM} />
     ) : (
       <DestinationIcon />
     );

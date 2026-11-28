@@ -1,3 +1,4 @@
+import { appDestinationHref } from "@/lib/navigation/appDestination";
 import { RESTART_INTERRUPTION } from "@arden-hq/protocol/chat";
 import {
   QUESTION_RESOLUTION,
@@ -268,10 +269,10 @@ function hostOf(url: string): string {
   }
 }
 
-export function evidenceLink(itemId: string, evidence: SpaceTaskEvidence): string | null {
+export function evidenceLink(taskRef: string, evidence: SpaceTaskEvidence): string | null {
   switch (evidence.kind) {
     case "attachment":
-      return `[${linkLabel(evidence.name)}](arden:task/${encodeURIComponent(itemId)}/file/${evidence.attachment_id})`;
+      return `[${linkLabel(evidence.name)}](${appDestinationHref({ kind: "task_file", task_ref: taskRef, attachment_id: evidence.attachment_id })})`;
     case "url":
       return `[${linkLabel(hostOf(evidence.url))}](<${evidence.url}>)`;
     case "file":
