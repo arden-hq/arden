@@ -102,27 +102,22 @@ export function ThreadFromRow(): React.JSX.Element | null {
 
 export function ChatRow({
   rowKey,
-  dataIndex,
   gap,
   joinAbove,
   joinBelow,
   observe,
-  measure,
   children
 }: {
   readonly rowKey: string;
-  readonly dataIndex: number;
   readonly gap: ChatGapKind;
   readonly joinAbove: boolean;
   readonly joinBelow: boolean;
   readonly observe: ScrollEngine["observe"];
-  readonly measure: (node: HTMLDivElement | null) => void;
   readonly children: ReactNode;
 }): React.JSX.Element {
   const attach = useCallback(
     (node: HTMLDivElement | null) => {
       observe(rowKey, node);
-      measure(node);
       if (node === null) return;
       const stop = observeChatSurfaceBoundaries(node);
       return () => {
@@ -130,12 +125,11 @@ export function ChatRow({
         observe(rowKey, null);
       };
     },
-    [measure, observe, rowKey]
+    [observe, rowKey]
   );
   return (
     <div
       ref={attach}
-      data-index={dataIndex}
       data-scroll-key={rowKey}
       data-gap={gap}
       data-join-above={joinAbove || undefined}
