@@ -6,7 +6,7 @@ import {
   type TerminalInputResponse,
   type TerminalOutputResponse
 } from "@arden-hq/protocol/sessions/terminals";
-import { apiDecoded, apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 
 export type { SessionTerminal } from "@arden-hq/protocol/sessions/terminals";
 
@@ -35,13 +35,13 @@ export function terminalInputApi(
 }
 
 export async function stopTerminalApi(sessionId: string, terminalId: number): Promise<void> {
-  await apiJson(terminalRoutes.item(sessionId, terminalId, "/stop"), {
+  await apiDecoded(terminalRoutes.item(sessionId, terminalId, "/stop"), terminalDecoders.action, {
     method: "POST"
   });
 }
 
 export async function closeTerminalApi(sessionId: string, terminalId: number): Promise<void> {
-  await apiJson(terminalRoutes.item(sessionId, terminalId), {
+  await apiDecoded(terminalRoutes.item(sessionId, terminalId), terminalDecoders.action, {
     method: "DELETE"
   });
 }

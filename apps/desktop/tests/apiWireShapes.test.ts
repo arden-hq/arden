@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { ChatReceipt, HistoryResponse } from "@arden-hq/protocol/chat";
+import type { ChatReceipt, HistoryResponse, TurnWorkResponse } from "@arden-hq/protocol/chat";
 import type { Space } from "@/api/types";
 
 const ORIGINAL_FETCH = globalThis.fetch;
@@ -92,8 +92,9 @@ test("apiJson refuses every shape a protocol decoder produces", () => {
   const space: TakesPathOnly<Space> = false;
   const receipt: TakesPathOnly<ChatReceipt> = false;
   const unchecked: TakesPathOnly<unknown> = true;
-  const extended: TakesPathOnly<HistoryResponse> = true;
-  expect([space, receipt, unchecked, extended]).toEqual([false, false, true, true]);
+  const history: TakesPathOnly<HistoryResponse> = false;
+  const turnWork: TakesPathOnly<TurnWorkResponse> = false;
+  expect([space, receipt, unchecked, history, turnWork]).toEqual([false, false, true, false, false]);
 });
 
 test("the apiJson guard lists every protocol decoder module", () => {
@@ -112,4 +113,51 @@ test("the apiJson guard lists every protocol decoder module", () => {
     (name) => !guard.includes(`DecoderOutput<typeof ${name}>`)
   );
   expect(missing).toEqual([]);
+});
+
+test("a history or turn-work reply with a malformed transcript is refused", async () => {
+  const { getChatHistoryApi, getTurnWorkApi } = await import("@/api/chat");
+  const { HISTORY_WINDOW, TURN_WORK_VIEW } = await import("@arden-hq/protocol/chat");
+  const page = { has_more_before: false, has_more_after: false, bounds: { kind: "empty" } };
+  const history = {
+    messages: [],
+    active_work_tail: { kind: "idle" },
+    runtime: {
+      session_id: "s-1",
+      latest_event_seq: 1,
+      checkpoint_seq: 1,
+      active_run: { kind: "idle" },
+      blocking_work: false,
+      pending_approvals: [],
+      pending_connections: []
+    },
+    page,
+    context_budget: {
+      kind: "unresolved",
+      model: { kind: "unselected" },
+      input_tokens: 0,
+      message_count: 0
+    },
+    turn_shells: [],
+    transcript: { rows: [{ role: "activity", id: "a" }], active_activity_id: null }
+  };
+  replies.set("/session/history", history);
+  replies.set("/session/turn-work", {
+    turn_id: "t-1",
+    messages: [],
+    page,
+    transcript: { kind: "projected" }
+  });
+  await expect(getChatHistoryApi({ sessionId: "s-1", limit: 10 })).rejects.toThrow();
+  await expect(getTurnWorkApi({
+      sessionId: "s-1",
+      turnId: "t-1",
+      limit: 10,
+      window: { kind: HISTORY_WINDOW.latest },
+      view: TURN_WORK_VIEW.full
+    })).rejects.toThrow();
+  replies.set("/session/history", { ...history, transcript: { rows: [], active_activity_id: null } });
+  await expect(getChatHistoryApi({ sessionId: "s-1", limit: 10 })).resolves.toMatchObject({
+    transcript: { rows: [] }
+  });
 });
