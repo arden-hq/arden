@@ -1,9 +1,11 @@
 import { existsSync } from "node:fs"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { DatabaseSync } from "node:sqlite"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { Effect, Exit } from "effect"
+import { sha256Hex } from "@arden-hq/std/hash"
+import { Deferred, Effect, Exit, Fiber } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 
 import {
@@ -386,6 +388,21 @@ describe("sqlite revisions repository", () => {
     )
   })
 
+  const sha = (text: string) => sha256Hex(encodeUtf8(text))
+
+  const leaveCrashedCommit = async (
+    root: string,
+    pending: ReadonlyArray<{ readonly path: string; readonly oldText: string | null }>
+  ) => {
+    const db = new DatabaseSync(join(root, ".managed-history", "revisions.db"))
+    const insert = db.prepare(
+      "INSERT INTO rev_pending_writes(commit_id, path, old_blob) VALUES (?, ?, ?)"
+    )
+    for (const row of pending)
+      insert.run("c".repeat(64), row.path, row.oldText === null ? null : sha(row.oldText))
+    db.close()
+  }
+
   it("restores the working files on open after a crash between the file writes and the commit", async () => {
     const root = await tempRoot()
     const first = await useRepository(root, (repository) =>
@@ -396,52 +413,144 @@ describe("sqlite revisions repository", () => {
         reason: "seed"
       })
     )
-
-    const crashed = await Effect.runPromiseExit(
-      Effect.gen(function* () {
-        const repository = yield* ManagedFileRepository
-        const a = yield* requireVersion(repository, "a")
-        const b = yield* requireVersion(repository, "b")
-        yield* repository.commit(
-          new ChangeSet({
-            operations: [
-              new Update({
-                resourceId: "a",
-                expectedVersion: a.versionId,
-                content: encodeUtf8("one-updated")
-              }),
-              new Archive({ resourceId: "b", expectedVersion: b.versionId }),
-              create("c", "c.md", "three")
-            ],
-            actor: "alice",
-            origin: "test",
-            reason: "crashed multi-file",
-            idempotencyKey: "crashed-1"
-          })
-        )
-      }).pipe(
-        Effect.provide(
-          managedFileRepositoryNodeLayer({
-            workingRoot: root,
-            checkpoint: (stage) =>
-              stage === "before_ref" ? Effect.die(new Error("simulated crash")) : Effect.void
-          })
-        )
-      )
-    )
-    expect(Exit.isFailure(crashed)).toBe(true)
-    expect(await readFile(join(root, "a.md"), "utf8")).toBe("one-updated")
-    expect(existsSync(join(root, "b.md"))).toBe(false)
+    await leaveCrashedCommit(root, [
+      { path: "a.md", oldText: "one" },
+      { path: "b.md", oldText: "two" },
+      { path: "c.md", oldText: null }
+    ])
+    await writeFile(join(root, "a.md"), "one-updated")
+    await rm(join(root, "b.md"))
+    await writeFile(join(root, "c.md"), "three")
 
     await useRepository(root, (repository) =>
       Effect.gen(function* () {
         expect(yield* repository.head).toBe(first.commit.commitId)
         expect((yield* repository.workingTreeStatus()).changes).toEqual([])
-        expect(yield* repository.idempotencyReceipt("crashed-1")).toBeNull()
       })
     )
     expect(await readFile(join(root, "a.md"), "utf8")).toBe("one")
     expect(await readFile(join(root, "b.md"), "utf8")).toBe("two")
     expect(existsSync(join(root, "c.md"))).toBe(false)
+  })
+
+  it("opens after a crash even when a pending path was swapped for a folder meanwhile", async () => {
+    const root = await tempRoot()
+    await useRepository(root, (repository) =>
+      repository.commit({
+        operations: [create("a", "a.md", "one"), create("b", "b.md", "two")],
+        actor: "alice",
+        origin: "test",
+        reason: "seed"
+      })
+    )
+    await leaveCrashedCommit(root, [
+      { path: "a.md", oldText: "one" },
+      { path: "b.md", oldText: "two" }
+    ])
+    await writeFile(join(root, "b.md"), "two-updated")
+    await rm(join(root, "a.md"))
+    await mkdir(join(root, "a.md"))
+    await writeFile(join(root, "a.md", "kept.txt"), "mine")
+
+    await useRepository(root, () => Effect.void)
+    expect(await readFile(join(root, "a.md", "kept.txt"), "utf8")).toBe("mine")
+    expect(await readFile(join(root, "b.md"), "utf8")).toBe("two")
+  })
+
+  it("never restores over a path a newer commit changed", async () => {
+    const root = await tempRoot()
+    const seed = await useRepository(root, (repository) =>
+      repository.commit({
+        operations: [create("a", "a.md", "one")],
+        actor: "alice",
+        origin: "test",
+        reason: "seed"
+      })
+    )
+    const oldBlob = seed.commit.changes[0]?.after?.blobId ?? null
+    await useRepository(root, (repository) =>
+      Effect.gen(function* () {
+        const a = yield* requireVersion(repository, "a")
+        yield* repository.commit({
+          operations: [
+            new Update({ resourceId: "a", expectedVersion: a.versionId, content: encodeUtf8("two") })
+          ],
+          actor: "alice",
+          origin: "test",
+          reason: "newer"
+        })
+      })
+    )
+    const db = new DatabaseSync(join(root, ".managed-history", "revisions.db"))
+    db.prepare("INSERT INTO rev_pending_writes(commit_id, path, old_blob) VALUES (?, ?, ?)").run(
+      "f".repeat(64),
+      "a.md",
+      oldBlob
+    )
+    db.close()
+    await useRepository(root, (repository) =>
+      Effect.gen(function* () {
+        expect((yield* repository.workingTreeStatus()).changes).toEqual([])
+      })
+    )
+    expect(await readFile(join(root, "a.md"), "utf8")).toBe("two")
+    const after = new DatabaseSync(join(root, ".managed-history", "revisions.db"))
+    expect(after.prepare("SELECT COUNT(*) AS n FROM rev_pending_writes").get()).toEqual({ n: 0 })
+    after.close()
+  })
+
+  it("undoes its file writes and frees the database when the commit is interrupted", async () => {
+    const root = await tempRoot()
+    await useRepository(root, (repository) =>
+      repository.commit({
+        operations: [create("a", "a.md", "one")],
+        actor: "alice",
+        origin: "test",
+        reason: "seed"
+      })
+    )
+    const reached = Effect.runSync(Deferred.make<void>())
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const repository = yield* ManagedFileRepository
+        const a = yield* requireVersion(repository, "a")
+        const fiber = yield* Effect.forkChild(
+          repository.commit({
+            operations: [
+              new Update({
+                resourceId: "a",
+                expectedVersion: a.versionId,
+                content: encodeUtf8("interrupted")
+              })
+            ],
+            actor: "alice",
+            origin: "test",
+            reason: "interrupted"
+          })
+        )
+        yield* Deferred.await(reached)
+        expect(yield* Effect.promise(() => readFile(join(root, "a.md"), "utf8"))).toBe(
+          "interrupted"
+        )
+        yield* Fiber.interrupt(fiber)
+        expect(yield* Effect.promise(() => readFile(join(root, "a.md"), "utf8"))).toBe("one")
+        yield* repository.commit({
+          operations: [create("b", "b.md", "after")],
+          actor: "alice",
+          origin: "test",
+          reason: "next"
+        })
+      }).pipe(
+        Effect.provide(
+          managedFileRepositoryNodeLayer({
+            workingRoot: root,
+            checkpoint: (stage) =>
+              stage === "before_ref" && !Deferred.isDoneUnsafe(reached)
+                ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never))
+                : Effect.void
+          })
+        )
+      )
+    )
   })
 })
