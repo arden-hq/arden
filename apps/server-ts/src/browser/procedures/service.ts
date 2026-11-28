@@ -1,5 +1,6 @@
 /** Copyright (c) 2026 Pomerado AI, Inc. MIT License (POMERADO-LICENSE.md). Adapted from its
  * authoring/core, testing, publication and writes instructions at eefcb7cf2be14fc5d92f2185d95511547e3450c6. */
+import { namedPublicRef } from "../../persistence/public-ref.js"
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect"
 import {
   PauseRequested,
@@ -112,6 +113,11 @@ const BuildSchema = Schema.Struct({
   profile_ref: Schema.String,
   procedure: Schema.NullOr(ProcedureSpecSchema)
 })
+export const procedureHandle = (procedure: {
+  readonly id: string
+  readonly name: string
+}): string => namedPublicRef(procedure.name, procedure.id)
+
 const MatchSchema = Schema.Struct({
   id: Schema.NullOr(Schema.String),
   input: Schema.Record(Schema.String, Schema.Json),
@@ -156,7 +162,7 @@ export class BrowserProcedures extends Context.Service<
       url: string
     ) => Effect.Effect<
       ReadonlyArray<{
-        readonly id: string
+        readonly procedure: string
         readonly name: string
         readonly description: string
         readonly inputs: ProcedureSpec["inputs"]
@@ -333,7 +339,7 @@ export class BrowserProcedures extends Context.Service<
             items
               .filter((item) => appliesAt(item, url))
               .map(({ id, spec: { name, description, inputs } }) => ({
-                id,
+                procedure: procedureHandle({ id, name }),
                 name,
                 description,
                 inputs
@@ -390,7 +396,7 @@ export class BrowserProcedures extends Context.Service<
                     goal: input.goal,
                     values: input.values,
                     procedures: candidates.map(({ id, spec }) => ({
-                      id,
+                      id: procedureHandle({ id, name: spec.name }),
                       intent: spec.intent,
                       inputs: spec.inputs,
                       applicability: spec.applicability,
@@ -413,7 +419,10 @@ export class BrowserProcedures extends Context.Service<
                 input: input.input ?? {},
                 reason: "Requested saved procedure"
               }
-        const procedure = candidates.find((p) => p.id === matched.id)
+        const procedure = candidates.find(
+          (p) =>
+            p.id === matched.id || procedureHandle({ id: p.id, name: p.spec.name }) === matched.id
+        )
         if (procedure === undefined || !procedureFieldsMatch(procedure.spec.inputs, matched.input))
           return undefined
         const toolCallId = `${ctx.toolCallId}:task:procedure-${procedure.id}-${procedure.revision}`

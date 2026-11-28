@@ -97,7 +97,7 @@ describe("task_finish without todo_update finish gate", () => {
               completion_evidence: [
                 {
                   kind: "attachment",
-                  attachment_id: attachment.attachment_id,
+                  name: "release-notes.md",
                   description: "Saved release notes"
                 }
               ]

@@ -849,9 +849,9 @@ export const browserProcedureTools = Effect.gen(function* () {
           description:
             "Exact tab ref of the page where browser_open or browser_snapshot listed the procedure."
         }),
-        procedure_id: Schema.String.annotate({
+        procedure: Schema.String.annotate({
           description:
-            "id of a procedure in the browser_procedures list from browser_open or browser_snapshot."
+            "The procedure's name from the browser_procedures list from browser_open or browser_snapshot."
         }),
         input: Schema.Record(Schema.String, Schema.Json).annotate({
           description:
@@ -885,7 +885,7 @@ export const browserProcedureTools = Effect.gen(function* () {
               profile: tab.profile,
               goal: "",
               values: "",
-              procedureId: input.procedure_id,
+              procedureId: input.procedure,
               input: input.input
             },
             ctx

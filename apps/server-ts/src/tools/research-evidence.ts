@@ -33,7 +33,7 @@ import {
 } from "./tool-kit.js"
 
 const ExpectedRevisionSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
-const ClaimRefSchema = Schema.String.check(Schema.isPattern(/^claim-[a-f0-9]{32}$/))
+const ClaimRefSchema = Schema.String.check(Schema.isPattern(/^claim-(?:[0-9]+|[a-f0-9]{32})$/))
 const REVISION_DESC =
   "Exact workspace revision: 0 for a fresh workspace, otherwise the revision reported by the latest claim tool result, claim_review, or the workspace revision line on a read result."
 
@@ -244,7 +244,9 @@ export const researchEvidenceTools = Effect.gen(function* () {
         claim_ref: ClaimRefSchema.annotate({
           description: "Recorded claim to which this source span applies."
         }),
-        snapshot_ref: Schema.String.check(Schema.isPattern(/^source-[a-f0-9]{32}$/)).annotate({
+        snapshot_ref: Schema.String.check(
+          Schema.isPattern(/^source-(?:[0-9]+|[a-f0-9]{32})$/)
+        ).annotate({
           description: "Snapshot reference appended to a successful research read tool result."
         }),
         relation: Schema.Literals(["supports", "contradicts", "qualifies"] as const).annotate({

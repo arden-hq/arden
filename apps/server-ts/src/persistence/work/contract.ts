@@ -98,8 +98,19 @@ export const EvidenceInputSchema = Schema.Union([
     kind: Schema.Literal(EVIDENCE_KIND.attachment).annotate({
       description: "A result saved in this Task (task_save_result)."
     }),
-    attachment_id: Schema.Int.check(Schema.isGreaterThan(0))
-  }),
+    name: Schema.optionalKey(
+      Schema.NonEmptyString.check(Schema.isMaxLength(255)).annotate({
+        description: "Name of the saved file."
+      })
+    ),
+    attachment_id: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)))
+  }).check(
+    Schema.makeFilter((evidence) =>
+      (evidence.name === undefined) === (evidence.attachment_id === undefined)
+        ? "a saved file is cited by its name"
+        : undefined
+    )
+  ),
   Schema.Struct({
     kind: Schema.Literal(EVIDENCE_KIND.url).annotate({
       description: "A link one of this Task's runs fetched with web_fetch."
@@ -122,7 +133,7 @@ export const evidenceWords = (e: RecordedEvidence): string => {
     case EVIDENCE_KIND.file:
       return `file ${e.path} (${e.size} bytes, modified ${e.modified_at})`
     case EVIDENCE_KIND.attachment:
-      return `saved result ${JSON.stringify(e.name)} (attachment ID ${e.attachment_id})`
+      return `saved result ${JSON.stringify(e.name)}`
     case EVIDENCE_KIND.url:
       return `${e.url}, fetched by call ${e.tool_call_id}`
   }

@@ -23,7 +23,7 @@ import {
   type SpaceDetailRecord
 } from "../persistence/spaces/store.js"
 import { activityWords } from "../persistence/work/public.js"
-import { WorkStore } from "../persistence/work/store.js"
+import { taskFileHref, WorkStore } from "../persistence/work/store.js"
 import { Wiki } from "../wiki/service.js"
 import { createSpaceWithPage } from "../wiki/space-page.js"
 import { defineServerTool, type ServerTool } from "./define.js"
@@ -268,7 +268,10 @@ const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> 
             ...taskStateWords(task),
             taskHandle(ctx.run, task)
           ].join(" · "),
-          ...attachments.map((a) => `  - saved file: ${a.name} (attachment ID ${a.attachment_id})`),
+          ...attachments.map(
+            (a) =>
+              `  - saved file: ${namedLink(a.name, taskFileHref(task.item_id, a.attachment_id))}`
+          ),
           ...comments.map((c) => `  - ${c.author}: ${c.body.split(/\s+/).join(" ")}`)
         ].join("\n")
       )

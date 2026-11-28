@@ -58,9 +58,10 @@ const patchFields = {
           kind: S.Literal("attachment").annotate({
             description: "Evidence saved as a Task attachment."
           }),
-          attachment_id: PositiveIntSchema.annotate({
-            description: "Exact ID of the saved Task attachment."
-          }),
+          name: Opt(
+            bnd(255).pipe(S.annotateEncoded({ description: "Name of the saved Task file." }))
+          ),
+          attachment_id: Opt(PositiveIntSchema),
           description: bnd(500).pipe(
             S.annotateEncoded({ description: "The requirement this saved result fulfills." })
           )
@@ -78,7 +79,14 @@ const patchFields = {
             S.annotateEncoded({ description: "The requirement this confirmed write fulfills." })
           )
         })
-      ])
+      ]).check(
+        S.makeFilter((evidence) =>
+          evidence.kind === "attachment" &&
+          (evidence.name === undefined) === (evidence.attachment_id === undefined)
+            ? "a saved file is cited by its name"
+            : undefined
+        )
+      )
     ).check(S.isMinLength(1), S.isMaxLength(20))
   ),
   completion_note: Opt(bnd(1_000)),

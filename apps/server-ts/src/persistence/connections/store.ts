@@ -91,6 +91,7 @@ export class ConnectionItemStore extends Context.Service<
     }) => Result<{ readonly inserted: number }>
     readonly get: (itemId: string) => Result<ConnectionItem | undefined>
     readonly availability: (itemId: string) => Result<ConnectionItemAvailability>
+    readonly resolve: (given: string) => Result<string>
     readonly recent: (since: string, limit: number) => Result<ReadonlyArray<ConnectionItem>>
     readonly report: (since: string) => Result<ConnectionItemsReport>
     readonly prune: (before: string) => Result<number>

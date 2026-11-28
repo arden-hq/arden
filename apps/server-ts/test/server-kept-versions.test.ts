@@ -26,6 +26,7 @@ import { toolParametersJsonSchema } from "../src/tools/tool-json-schema.js"
 import { wikiChangeTools } from "../src/tools/wiki-change.js"
 import { makeWikiChangeMethods } from "../src/wiki/change.js"
 import { Wiki } from "../src/wiki/service.js"
+import { ConnectionItemStore } from "../src/persistence/connections/store.js"
 import { snapshotOf, type PageRecord } from "../src/wiki/snapshot.js"
 import { partialService, serverRunContext, sessionHeader } from "./kit.js"
 
@@ -136,7 +137,11 @@ describe("task_propose after a review", () => {
             loadHistoryHeader: () => Effect.succeed(sessionHeader({ spaceId: runSpaceId }))
           })
         ),
-        Effect.provideService(Wiki, partialService<Wiki["Service"]>("Wiki", {}))
+        Effect.provideService(Wiki, partialService<Wiki["Service"]>("Wiki", {})),
+        Effect.provideService(
+          ConnectionItemStore,
+          partialService<ConnectionItemStore["Service"]>("ConnectionItemStore", {})
+        )
       )
     )
     return { state, proposed, reviewedSpaces, tools }

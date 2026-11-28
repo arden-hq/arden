@@ -743,7 +743,7 @@ const makeTaskTools = (services: TaskToolServices): ReadonlyArray<ServerTool> =>
       ),
       completion_evidence: ann(
         patchFields.completion_evidence,
-        "Required with done: saved Task attachment IDs or confirmed current-run write tool_call_ids, each with the requirement it fulfills. Failed/uncertain writes and reads are rejected."
+        "Required with done: saved Task file names or confirmed current-run write tool_call_ids, each with the requirement it fulfills. Failed/uncertain writes and reads are rejected."
       ),
       completion_note: enc(
         patchFields.completion_note,

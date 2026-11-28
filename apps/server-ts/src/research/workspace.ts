@@ -372,7 +372,7 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
                VALUES (?, ?, ?)`
             )
             .run(input.workspaceId, rawHash, normalized)
-          const snapshotRef = `source-${sha256Hex(input.operationId).slice(0, 32)}`
+          const snapshotRef = `source-${state.sources.length + 1}`
           const snapshot: ResearchSourceSnapshot = {
             snapshotRef,
             locator: input.locator,
@@ -403,7 +403,7 @@ const makeResearchWorkspace = Effect.fn("ResearchWorkspace.make")(function* (roo
             throw fail("invalid", "Claim statement must not be empty", input.workspaceId)
           if (state.claims.length >= MAX_CLAIMS)
             throw fail("quota", "Research claim limit reached", input.workspaceId)
-          const claimRef = `claim-${sha256Hex(input.operationId).slice(0, 32)}`
+          const claimRef = `claim-${state.claims.length + 1}`
           const claim: ResearchClaim = {
             claimRef,
             statement,

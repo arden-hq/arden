@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest"
 
 import { makeVaultKeys, type VaultKeyBroker } from "../src/credentials/vault-keys.js"
 import { ActParametersSchema } from "../src/tools/browser-parameters.js"
-import { CheckoutParametersSchema, frameThere, payDecision } from "../src/tools/vault-cards.js"
+import {
+  cardLines,
+  CheckoutParametersSchema,
+  findCard,
+  frameThere,
+  payDecision
+} from "../src/tools/vault-cards.js"
 
 const CARD = {
   id: "0123456789abcdef01234567",
@@ -74,7 +80,7 @@ describe("cards seen from the engine", () => {
       profile_ref: "default",
       origin: "https://booking.com",
       snapshot_ref: "snap-0123456789ab",
-      card_id: CARD.id,
+      card: "Visa ending 4242",
       fields: [
         { node_ref: "e4", field: "number" },
         { node_ref: "@e6", field: "security_code" }
@@ -97,5 +103,16 @@ describe("cards seen from the engine", () => {
       decode({ ...checkout, fields: [{ node_ref: "@e4", field: "number", value: "4242" }] })
         .fields[0]
     ).not.toHaveProperty("value")
+  })
+
+  it("names a card by its brand and last digits, with no id in what the model reads", () => {
+    const list = { keys: [], passwords: [], contacts: [], cards: [CARD] }
+    const lines = cardLines(list).join("\n")
+    expect(lines).toContain("Visa ending 4242")
+    expect(lines).not.toContain(CARD.id)
+    expect(findCard(list, "Visa ending 4242").id).toBe(CARD.id)
+    expect(() => findCard(list, "Visa ending 0000")).toThrow()
+    const twin = { ...CARD, id: "fedcba9876543210fedcba98" }
+    expect(() => findCard({ ...list, cards: [CARD, twin] }, "Visa ending 4242")).toThrow()
   })
 })

@@ -220,10 +220,12 @@ export const verifyTaskCompletion = Effect.fn("Work.verifyCompletion")(
       Effect.fn(function* (evidence) {
         if (evidence.kind === EVIDENCE_KIND.attachment) {
           const [att] = yield* sql<{
+            readonly attachment_id: number
             readonly name: string
-          }>`SELECT name FROM space_task_attachments
-            WHERE attachment_id = ${evidence.attachment_id} AND item_id = ${itemId}
-              AND size > 0 AND length(data) = size`
+          }>`SELECT attachment_id, name FROM space_task_attachments
+            WHERE item_id = ${itemId} AND size > 0 AND length(data) = size
+              AND (attachment_id = ${evidence.attachment_id ?? null} OR name = ${evidence.name ?? null})
+            ORDER BY attachment_id DESC LIMIT 1`
           if (!att)
             return yield* workError(
               "invalid",
@@ -232,7 +234,7 @@ export const verifyTaskCompletion = Effect.fn("Work.verifyCompletion")(
           const label = `${evidence.description} — ${att.name}`
             .replace(/[\\[\]]/g, "\\$&")
             .replace(/[\r\n]+/g, " ")
-          return `[${label}](${taskFileHref(itemId, evidence.attachment_id)})`
+          return `[${label}](${taskFileHref(itemId, att.attachment_id)})`
         }
         if (runId === undefined)
           return yield* workError("invalid", "Tool evidence requires the current Run.")
