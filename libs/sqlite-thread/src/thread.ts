@@ -165,7 +165,7 @@ const errorOf = (cause: unknown): SqliteThreadError => {
   const fields =
     typeof cause === "object" && cause !== null ? (cause as Record<string, unknown>) : {}
   return {
-    // oxlint-disable-next-line arden/restricted-syntax -- this thread imports only node: modules, so it cannot use the shared helper
+    // oxlint-disable-next-line arden/restricted-syntax, arden/restricted-owner -- this thread imports only node: modules, so it cannot use the shared helper
     message: cause instanceof Error ? cause.message : String(cause),
     code: fields.code,
     errcode: fields.errcode,

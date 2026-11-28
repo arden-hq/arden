@@ -1,3 +1,4 @@
+import { inArdenWords } from "../restart-notice.js"
 import type { SqlClient, SqlError } from "effect/unstable/sql"
 import { ACTIVE_RUN_STATUSES } from "@arden-hq/protocol/runs"
 import { BrowserProcedureJobSchema } from "@arden-hq/protocol/browser-procedures"
@@ -385,7 +386,9 @@ export const makeBrowserProcedureStore = (deps: WriterDeps): BrowserProcedureSto
           failure_count: row.failure_count,
           updated_at: row.updated_at
         })),
-        jobs: yield* Schema.decodeUnknownEffect(Schema.Array(BrowserProcedureJobSchema))(jobs)
+        jobs: yield* Schema.decodeUnknownEffect(Schema.Array(BrowserProcedureJobSchema))(
+          jobs.map((job) => ({ ...job, error: inArdenWords(job.error) }))
+        )
       }
     }, Effect.mapError(failure)),
     eligible: Effect.fn("BrowserProcedures.eligible")(function* (origin, profile) {

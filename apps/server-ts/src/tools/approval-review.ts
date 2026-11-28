@@ -148,7 +148,7 @@ class GuardUnanswered extends Error {
 const causeChain = (cause: unknown): string => {
   const parts: string[] = []
   for (let at: unknown = cause, depth = 0; at !== undefined && depth < 6; depth += 1) {
-    parts.push(at instanceof Error ? `${at.name}: ${errorMessage(at)}` : errorMessage(at))
+    parts.push(errorMessage(at))
     at = at instanceof Error ? at.cause : undefined
   }
   return redactedFailureText(parts.join(" <- "))
@@ -470,7 +470,7 @@ export const makeApprovalReview = ({
         unrecorded.add(runId)
         logReview("warn", "Approval review record failed; review stops for this run", {
           run_id: runId,
-          cause: String(cause)
+          cause: errorMessage(cause)
         })
       })
     if (unrecorded.has(runId) || reviewBreakerTripped(await endings(runId))) {

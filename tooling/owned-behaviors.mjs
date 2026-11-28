@@ -69,6 +69,15 @@ const ownedBehaviors = [
   },
   {
     selector: [
+      "CallExpression[callee.name='String'][arguments.0.name=/^(cause|defect|error|err)$/]",
+      "TemplateLiteral > MemberExpression[property.name='name'][object.name=/^(cause|defect|error|err|at|failure)$/]"
+    ].join(", "),
+    message:
+      "Text a person or the model reads from a caught value is errorMessage(cause) (one message) or failureText(cause, fallback) (redacted, for a stored failure) from @arden-hq/std/errors; never the class name or String(cause). Stored old text is read through inArdenWords.",
+    owners: ["libs/std/src/errors.ts"]
+  },
+  {
+    selector: [
       "FunctionDeclaration[id.name=/^(canonical|canonicalJson|sameJson|compareCodePoints|compareCanonicalText)$/]",
       "VariableDeclarator[id.name=/^(canonicalJson|sameJson|compareCodePoints|compareCanonicalText)$/]",
       "CallExpression[callee.object.name='JSON'][callee.property.name='stringify'] > :matches(ArrowFunctionExpression, FunctionExpression):nth-child(2):has(CallExpression[callee.property.name=/^(sort|toSorted)$/])",

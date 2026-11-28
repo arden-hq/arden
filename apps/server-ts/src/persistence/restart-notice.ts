@@ -1,4 +1,5 @@
 import { RESTART_INTERRUPTION } from "@arden-hq/protocol/chat"
+import { withoutErrorClass } from "@arden-hq/std/errors"
 
 export { RESTART_INTERRUPTION }
 
@@ -16,5 +17,6 @@ export const isLegacyRestartInterruption = (text: string): boolean =>
 export function inArdenWords(text: string): string
 export function inArdenWords(text: string | null): string | null
 export function inArdenWords(text: string | null): string | null {
-  return text !== null && isLegacyRestartInterruption(text) ? RESTART_INTERRUPTION : text
+  if (text === null) return null
+  return isLegacyRestartInterruption(text) ? RESTART_INTERRUPTION : withoutErrorClass(text)
 }
