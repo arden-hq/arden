@@ -51,10 +51,8 @@ export const selectIsSessionRunning = (
 ): boolean =>
   sessionId != null &&
   (sessionId === state.currentSessionId ? state.running : state.activeRunSessionIds.has(sessionId));
-export const selectCurrentSessionRunning = (state: SessionRunningState): boolean =>
-  state.currentSessionId === null
-    ? state.running
-    : selectIsSessionRunning(state, state.currentSessionId);
+export const selectCurrentSessionRunning = (state: Pick<State, "running">): boolean =>
+  state.running;
 export const focusedApprovalPending = (
   state: Pick<State, "focusedApproval">,
   approvals: readonly ApprovalState[]

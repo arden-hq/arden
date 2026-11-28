@@ -1,5 +1,5 @@
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
-import { chatDecoders } from "@arden-hq/protocol/chat";
+import { CHAT_PROJECTION_EVENT_TYPES, chatDecoders } from "@arden-hq/protocol/chat";
 import { createSessionDocument, createSessionStreamEvent } from "@/session-sync/document";
 import type { SessionDocumentContent } from "@/session-sync/documentTypes";
 import type { SessionSyncTransportFrame } from "@/session-sync/runtimeTypes";
@@ -12,45 +12,6 @@ type SessionSyncProtocolFrame = SessionSyncTransportFrame<
 export type SessionSyncProtocolResult =
   | { readonly kind: "frame"; readonly frame: SessionSyncProtocolFrame }
   | { readonly kind: "ignored"; readonly reason: "keepalive"; readonly latestSequence: number };
-
-const STREAM_PROJECTION_TYPES: ReadonlySet<string> = new Set([
-  "RUN_STARTED",
-  "session_updated",
-  "RUN_FINISHED",
-  "run_cancelled",
-  "RUN_ERROR",
-  "token_usage",
-  "thinking",
-  "input_taken",
-  "run_activity",
-  "stream_retry",
-  "TEXT_MESSAGE_START",
-  "TEXT_MESSAGE_CONTENT",
-  "TEXT_MESSAGE_END",
-  "TEXT_MESSAGE_PHASE",
-  "TOOL_CALL_START",
-  "TOOL_CALL_ARGS",
-  "TOOL_CALL_OUTPUT_DELTA",
-  "TOOL_CALL_PROGRESS",
-  "TOOL_CALL_WAITING",
-  "TOOL_CALL_END",
-  "TOOL_CALL_RESULT",
-  "REASONING_MESSAGE_START",
-  "REASONING_MESSAGE_CONTENT",
-  "REASONING_MESSAGE_END",
-  "model_response_reset",
-  "final_text_superseded",
-  "approval_needed",
-  "approval_resolved",
-  "connection_needed",
-  "connection_resolved",
-  "message_ingested",
-  "compaction_started",
-  "compaction_finished",
-  "focus_updated",
-  "focus_cleared",
-  "todo_updated"
-]);
 
 const validCursor = (value: number | undefined): value is number =>
   value !== undefined && Number.isSafeInteger(value) && value >= 0;
@@ -75,7 +36,7 @@ function controlSeq(
 function isProjectionEvent(
   event: ReturnType<typeof chatDecoders.event>
 ): event is FramedChatProjectionEvent {
-  return STREAM_PROJECTION_TYPES.has(event.type);
+  return CHAT_PROJECTION_EVENT_TYPES.has(event.type);
 }
 
 export function decodeSessionSyncProtocolFrame({
