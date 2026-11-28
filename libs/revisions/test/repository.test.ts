@@ -473,7 +473,11 @@ describe("sqlite revisions repository", () => {
         const a = yield* requireVersion(repository, "a")
         yield* repository.commit({
           operations: [
-            new Update({ resourceId: "a", expectedVersion: a.versionId, content: encodeUtf8("two") })
+            new Update({
+              resourceId: "a",
+              expectedVersion: a.versionId,
+              content: encodeUtf8("two")
+            })
           ],
           actor: "alice",
           origin: "test",

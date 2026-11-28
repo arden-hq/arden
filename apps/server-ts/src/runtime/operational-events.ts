@@ -14,7 +14,8 @@ const chainedMessage = (error: unknown): string => {
   const messages: Array<string> = []
   for (const link of errorChain(error)) {
     const message = link.message.trim()
-    if (message.length > 0 && !messages.some((kept) => kept.includes(message))) messages.push(message)
+    if (message.length > 0 && !messages.some((kept) => kept.includes(message)))
+      messages.push(message)
   }
   return messages.length > 0 ? messages.join(": ") : errorMessage(error)
 }

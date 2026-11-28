@@ -177,7 +177,9 @@ export const makeHandlerItems = ({
                 runId: item.runId,
                 reviewed: item.reviewed + (completed ? 1 : 0),
                 skipped: item.skipped + (completed ? 0 : 1),
-                failure: completed ? null : (inArdenWords(run.detail) ?? `Handler Run ${run.status}`)
+                failure: completed
+                  ? null
+                  : (inArdenWords(run.detail) ?? `Handler Run ${run.status}`)
               })
             }
             if (

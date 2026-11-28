@@ -182,11 +182,7 @@ describe("a host command", () => {
       { hostAsk: true, rule: "never", modeSkips: true },
       "refuse"
     ],
-    [
-      "a command ask in Never ask",
-      { hostAsk: false, rule: "ask", modeSkips: true },
-      "owner_card"
-    ],
+    ["a command ask in Never ask", { hostAsk: false, rule: "ask", modeSkips: true }, "owner_card"],
     [
       "a command ask when the mode asks",
       { hostAsk: false, rule: "ask", modeSkips: false },

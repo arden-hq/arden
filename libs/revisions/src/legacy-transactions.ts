@@ -50,7 +50,12 @@ export interface LegacyReceipt {
 }
 
 export type LegacyFileAction =
-  | { readonly kind: "write"; readonly target: string; readonly from: string | null; readonly bytes: Uint8Array }
+  | {
+      readonly kind: "write"
+      readonly target: string
+      readonly from: string | null
+      readonly bytes: Uint8Array
+    }
   | { readonly kind: "remove"; readonly target: string; readonly from: string }
 
 export interface LegacyRecovery {
@@ -112,8 +117,7 @@ export const recoverLegacyTransactions = (options: {
         })
       const installed = adopting
         ? transaction.rows.every(
-            (row) =>
-              fileState(workingPath(options.workingRoot, row)) === row.new_blob
+            (row) => fileState(workingPath(options.workingRoot, row)) === row.new_blob
           )
         : true
       if (!installed && !decided) {
