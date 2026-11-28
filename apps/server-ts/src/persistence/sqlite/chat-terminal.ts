@@ -179,10 +179,27 @@ const terminateRunInTransaction = Effect.fn("SqliteChatWriteStore.terminateRun")
     const { sql, chatEvents, sessionEvents, run, operation, timestamp } = options
     const pending = yield* loadPendingInTransaction(sql, run, operation)
     const activeMessages = yield* loadActiveMessages(sql, run.session_id, operation)
+    const executed =
+      options.kept.length === 0
+        ? new Set<string>()
+        : new Set(
+            (yield* sql<{ readonly tool_call_id: string }>`
+              SELECT tool_call_id FROM tool_calls WHERE run_id = ${run.run_id}`).map(
+              (row) => row.tool_call_id
+            )
+          )
     const appended =
       options.kept.length === 0
         ? []
         : yield* validateInput(MessageListSchema, options.kept, operation).pipe(
+            Effect.map((kept) =>
+              kept.filter(
+                (message) =>
+                  message.role !== ROLE.tool ||
+                  typeof message.tool_call_id !== "string" ||
+                  !executed.has(message.tool_call_id)
+              )
+            ),
             Effect.flatMap((kept) =>
               historyTail(sql, { sessionId: run.session_id, runId: run.run_id }, kept, operation)
             ),

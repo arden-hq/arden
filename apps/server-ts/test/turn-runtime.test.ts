@@ -171,12 +171,12 @@ const started = async (provider: ReturnType<typeof rig>["provider"]) => {
       body: JSON.stringify(newChat())
     })
   ).session_id
-  const send = async (text: string) =>
+  const send = async (text: string, fields: Parameters<typeof messageInput>[2] = {}) =>
     chatDecoders.receipt(
       await json(chatRoutes.message, {
         method: "POST",
         headers,
-        body: chatRequests.message(messageInput(sessionId, `${TURN_MARK}${text}`)).body
+        body: chatRequests.message(messageInput(sessionId, `${TURN_MARK}${text}`, fields)).body
       })
     )
   const status = async (runId: string) =>
@@ -436,6 +436,45 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       expect(input).not.toContain("call-half")
     }
   )
+
+  it("stops a turn while its shell command runs", { timeout: 60_000 }, async () => {
+    const model = rig((exchange) =>
+      inputText(exchange).includes("function_call_output")
+        ? (wire) => answer(wire, "Done.")
+        : (wire) => {
+            const item = {
+              type: "function_call",
+              id: "fc-1",
+              call_id: "call-sleep",
+              name: "exec_command",
+              arguments: JSON.stringify({ cmd: "sleep 30", yield_time_ms: 25_000 }),
+              status: "completed"
+            }
+            wire.send({ type: "response.output_item.added", output_index: 0, item })
+            wire.send({ type: "response.output_item.done", output_index: 0, item })
+            wire.send({
+              type: "response.completed",
+              response: { id: "resp-sleep", output: [item], usage }
+            })
+            wire.end()
+          }
+    )
+    const chat = await started(model.provider)
+    const runId = receiptRunId(
+      await chat.send("Wait a while", { approvalMode: { kind: "mode", mode: "allow" } })
+    )
+    await expect.poll(() => model.exchanges.length, { timeout: 20_000 }).toBeGreaterThan(0)
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
+    const startedAt = Date.now()
+    const stopped = await chat.cancel(runId)
+    expect(stopped).toMatchObject({ ok: true })
+    await chat.settled(runId, "cancelled")
+    expect(Date.now() - startedAt).toBeLessThan(10_000)
+    const user = (await chat.history()).find((message) => message.role === ROLE.user)
+    const work = await chat.turnWork(user?.turn_id ?? "")
+    expect(work.split('"call-sleep"').length - 1).toBeGreaterThan(0)
+    await chat.settled(receiptRunId(await chat.send("Again")), "completed")
+  })
 
   it(
     "answers a message sent while the previous turn is still streaming",
