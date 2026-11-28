@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { DatabaseSync } from "node:sqlite"
 import { join } from "node:path"
 
 import { sha256Hex } from "@arden-hq/std/hash"
@@ -176,7 +177,7 @@ describe("legacy filesystem revision import", () => {
     try {
       let failure: unknown = null
       try {
-        importLegacyFilesystemHistory(store, historyRoot)
+        importLegacyFilesystemHistory(store, { historyRoot, workingRoot: root })
       } catch (error) {
         failure = error
       }
@@ -236,5 +237,130 @@ describe("legacy filesystem revision import", () => {
       writeFileSync(commitPath, raw)
       expect(importExpectingCorruption(root)).toBe(`legacy commit ${c1.id} has invalid blob_id`)
     })
+  })
+
+  const legacyTransaction = (
+    root: string,
+    history: ReturnType<typeof writeLegacyHistory>,
+    markers: ReadonlyArray<string>
+  ) => {
+    const historyRoot = join(root, ".managed-history")
+    const bodyV1 = new TextEncoder().encode("# Areas v1\n")
+    writeFileSync(
+      join(historyRoot, "refs", "current.jsonl"),
+      `{"commit_id":"${history.c1.id}","version":2}\n`
+    )
+    const manifest = canonicalHash({
+      key_hash: sha256Hex(new TextEncoder().encode("edit-areas")),
+      kind: "transaction",
+      new_head: history.c2.id,
+      old_head: history.c1.id,
+      request_hash: "e".repeat(64),
+      rows: [
+        {
+          new_blob: sha256Hex(history.bodyV2),
+          old_blob: sha256Hex(bodyV1),
+          path: "areas/README.md"
+        }
+      ],
+      tree_id: "1".repeat(64),
+      version: 2
+    })
+    const directory = join(historyRoot, "transactions", manifest.id)
+    mkdirSync(join(directory, "markers"), { recursive: true })
+    mkdirSync(join(directory, "publish"), { recursive: true })
+    mkdirSync(join(directory, "backups"), { recursive: true })
+    writeFileSync(join(directory, "manifest.jsonl"), manifest.bytes)
+    writeFileSync(join(directory, "PREPARED"), "")
+    writeFileSync(join(directory, "publish", "0000"), history.bodyV2)
+    writeFileSync(join(directory, "backups", "0000"), bodyV1)
+    for (const marker of markers) writeFileSync(join(directory, "markers", marker), "")
+    return { bodyV1 }
+  }
+
+  test("finishes a decided legacy transaction before importing and keeps its receipt", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const history = writeLegacyHistory(root)
+      const { bodyV1 } = legacyTransaction(root, history, ["DECIDED"])
+      writeFileSync(join(root, "areas", "README.md"), bodyV1)
+      await useRepository(
+        root,
+        Effect.fn("verifyRolledForward")(function* (repo) {
+          expect(yield* repo.currentRevision).toBe(history.c2.id)
+          expect((yield* repo.workingTreeStatus()).changes).toEqual([])
+          expect((yield* repo.idempotencyReceipt("edit-areas"))?.commitId).toBe(history.c2.id)
+        })
+      )
+      expect(readFileSync(join(root, "areas", "README.md"), "utf8")).toBe(
+        "# Areas v2\nUpdated body.\n"
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("rolls back an undecided legacy transaction before importing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const history = writeLegacyHistory(root)
+      legacyTransaction(root, history, [])
+      await useRepository(
+        root,
+        Effect.fn("verifyRolledBack")(function* (repo) {
+          expect(yield* repo.currentRevision).toBe(history.c1.id)
+          expect((yield* repo.workingTreeStatus()).changes).toEqual([])
+          expect(yield* repo.idempotencyReceipt("edit-areas")).toBeNull()
+        })
+      )
+      expect(readFileSync(join(root, "areas", "README.md"), "utf8")).toBe("# Areas v1\n")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  const writeLegacyReceipt = (root: string, key: string, commitId: string) => {
+    const directory = join(root, ".managed-history", "idempotency")
+    const keyHash = sha256Hex(new TextEncoder().encode(key))
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(
+      join(directory, `${keyHash}.jsonl`),
+      `${JSON.stringify({ commit_id: commitId, key_hash: keyHash, request_hash: "f".repeat(64), version: 2 })}\n`
+    )
+  }
+
+  test("keeps legacy idempotency receipts, also for a store imported before they were read", async () => {
+    const root = mkdtempSync(join(tmpdir(), "arden-legacy-rev-"))
+    try {
+      const { c2 } = writeLegacyHistory(root)
+      writeLegacyReceipt(root, "memory-content-step:first", c2.id)
+      await useRepository(
+        root,
+        Effect.fn("verifyImportedReceipt")(function* (repo) {
+          expect(yield* repo.idempotencyReceipt("memory-content-step:first")).toEqual({
+            requestHash: "f".repeat(64),
+            commitId: c2.id
+          })
+        })
+      )
+
+      const db = new DatabaseSync(join(root, ".managed-history", "revisions.db"))
+      db.exec("DELETE FROM rev_meta; DELETE FROM rev_legacy_receipts")
+      db.close()
+      writeLegacyReceipt(root, "memory-content-step:second", c2.id)
+      await useRepository(
+        root,
+        Effect.fn("verifyRepairedReceipts")(function* (repo) {
+          expect((yield* repo.idempotencyReceipt("memory-content-step:first"))?.commitId).toBe(
+            c2.id
+          )
+          expect((yield* repo.idempotencyReceipt("memory-content-step:second"))?.commitId).toBe(
+            c2.id
+          )
+        })
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

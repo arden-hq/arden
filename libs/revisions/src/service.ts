@@ -5,7 +5,13 @@ import { compareCodePoints } from "@arden-hq/std/json"
 import { Clock, Context, Effect, Layer, Result, Semaphore, type Scope } from "effect"
 
 import type { AdoptWorkingChangeOptions, CommitInput, CommitResult } from "./change-set.js"
-import { dbTry, executeAdopt, executeCommit, type CommitContext } from "./commit.js"
+import {
+  dbTry,
+  executeAdopt,
+  executeCommit,
+  recoverPendingWrites,
+  type CommitContext
+} from "./commit.js"
 import {
   diffResourcePage,
   diffSnapshots,
@@ -164,8 +170,9 @@ const makeRepository = Effect.fn("makeManagedFileRepository")(function* (
   reportOpen("revision_lock_acquired")
   reportOpen("revision_initialized")
   yield* dbTry("import legacy revision history", () =>
-    importLegacyFilesystemHistory(store, historyRoot)
+    importLegacyFilesystemHistory(store, { historyRoot, workingRoot })
   )
+  yield* recoverPendingWrites({ store, workingRoot, historyRoot })
   reportOpen("revision_recovered")
   yield* dbTry("read initial head", () => store.head())
   reportOpen("revision_ref_checked")

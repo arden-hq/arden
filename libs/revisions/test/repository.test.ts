@@ -385,4 +385,63 @@ describe("sqlite revisions repository", () => {
       })
     )
   })
+
+  it("restores the working files on open after a crash between the file writes and the commit", async () => {
+    const root = await tempRoot()
+    const first = await useRepository(root, (repository) =>
+      repository.commit({
+        operations: [create("a", "a.md", "one"), create("b", "b.md", "two")],
+        actor: "alice",
+        origin: "test",
+        reason: "seed"
+      })
+    )
+
+    const crashed = await Effect.runPromiseExit(
+      Effect.gen(function* () {
+        const repository = yield* ManagedFileRepository
+        const a = yield* requireVersion(repository, "a")
+        const b = yield* requireVersion(repository, "b")
+        yield* repository.commit(
+          new ChangeSet({
+            operations: [
+              new Update({
+                resourceId: "a",
+                expectedVersion: a.versionId,
+                content: encodeUtf8("one-updated")
+              }),
+              new Archive({ resourceId: "b", expectedVersion: b.versionId }),
+              create("c", "c.md", "three")
+            ],
+            actor: "alice",
+            origin: "test",
+            reason: "crashed multi-file",
+            idempotencyKey: "crashed-1"
+          })
+        )
+      }).pipe(
+        Effect.provide(
+          managedFileRepositoryNodeLayer({
+            workingRoot: root,
+            checkpoint: (stage) =>
+              stage === "before_ref" ? Effect.die(new Error("simulated crash")) : Effect.void
+          })
+        )
+      )
+    )
+    expect(Exit.isFailure(crashed)).toBe(true)
+    expect(await readFile(join(root, "a.md"), "utf8")).toBe("one-updated")
+    expect(existsSync(join(root, "b.md"))).toBe(false)
+
+    await useRepository(root, (repository) =>
+      Effect.gen(function* () {
+        expect(yield* repository.head).toBe(first.commit.commitId)
+        expect((yield* repository.workingTreeStatus()).changes).toEqual([])
+        expect(yield* repository.idempotencyReceipt("crashed-1")).toBeNull()
+      })
+    )
+    expect(await readFile(join(root, "a.md"), "utf8")).toBe("one")
+    expect(await readFile(join(root, "b.md"), "utf8")).toBe("two")
+    expect(existsSync(join(root, "c.md"))).toBe(false)
+  })
 })

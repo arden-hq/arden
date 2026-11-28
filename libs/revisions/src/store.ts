@@ -1,6 +1,7 @@
 import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite"
 
 import { errorMessage } from "@arden-hq/std/errors"
+import { sha256Hex } from "@arden-hq/std/hash"
 import { compareCodePoints } from "@arden-hq/std/json"
 
 import { CorruptRepositoryError, RevisionStorageError } from "./errors.js"
@@ -8,6 +9,7 @@ import {
   Commit,
   ResourceChange,
   ResourceVersion,
+  encodeUtf8,
   type ChangeAction,
   type ResourceState
 } from "./model.js"
@@ -19,12 +21,20 @@ export interface CollectionReport {
   readonly bytesRemoved: number
 }
 
+export interface PendingWrite {
+  readonly commitId: string
+  readonly path: string
+  readonly oldBlob: string | null
+}
+
 export interface IdempotencyReceipt {
   readonly requestHash: string
   readonly commitId: string
 }
 
 type SqlRow = Record<string, SQLOutputValue>
+
+const LEGACY_RECEIPTS_META = "legacy_receipts_imported"
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS rev_blobs (
@@ -72,6 +82,21 @@ CREATE TABLE IF NOT EXISTS rev_receipts (
   idempotency_key TEXT PRIMARY KEY,
   request_hash TEXT NOT NULL,
   commit_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rev_legacy_receipts (
+  key_hash TEXT PRIMARY KEY,
+  request_hash TEXT NOT NULL,
+  commit_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rev_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rev_pending_writes (
+  commit_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  old_blob TEXT,
+  PRIMARY KEY (commit_id, path)
 );`
 
 const str = (value: SQLOutputValue | undefined): string => String(value ?? "")
@@ -356,10 +381,60 @@ export class SqliteRevisionStore {
         .get(key) ??
       this.db
         .prepare("SELECT commit_id, request_hash FROM rev_receipts WHERE idempotency_key = ?")
-        .get(key)
+        .get(key) ??
+      this.db
+        .prepare("SELECT commit_id, request_hash FROM rev_legacy_receipts WHERE key_hash = ?")
+        .get(sha256Hex(encodeUtf8(key)))
     return row === undefined
       ? null
       : { requestHash: str(row.request_hash), commitId: str(row.commit_id) }
+  }
+
+  recordPendingWrites(commitId: string, rows: ReadonlyArray<Omit<PendingWrite, "commitId">>): void {
+    const insert = this.db.prepare(
+      "INSERT INTO rev_pending_writes(commit_id, path, old_blob) VALUES (?, ?, ?)"
+    )
+    for (const row of rows) insert.run(commitId, row.path, row.oldBlob)
+  }
+
+  clearPendingWrites(commitId: string): void {
+    this.db.prepare("DELETE FROM rev_pending_writes WHERE commit_id = ?").run(commitId)
+  }
+
+  pendingWrites(): PendingWrite[] {
+    return this.db
+      .prepare("SELECT commit_id, path, old_blob FROM rev_pending_writes ORDER BY commit_id, path")
+      .all()
+      .map((row) => ({
+        commitId: str(row.commit_id),
+        path: str(row.path),
+        oldBlob: optStr(row.old_blob)
+      }))
+  }
+
+  legacyReceiptsImported(): boolean {
+    return (
+      this.db.prepare("SELECT 1 FROM rev_meta WHERE key = ?").get(LEGACY_RECEIPTS_META) !==
+      undefined
+    )
+  }
+
+  importLegacyReceipts(
+    receipts: ReadonlyArray<{
+      readonly keyHash: string
+      readonly requestHash: string
+      readonly commitId: string
+    }>
+  ): void {
+    const insert = this.db.prepare(
+      `INSERT OR IGNORE INTO rev_legacy_receipts(key_hash, request_hash, commit_id)
+       SELECT ?, ?, commit_id FROM rev_commits WHERE commit_id = ?`
+    )
+    for (const receipt of receipts)
+      insert.run(receipt.keyHash, receipt.requestHash, receipt.commitId)
+    this.db
+      .prepare("INSERT OR IGNORE INTO rev_meta(key, value) VALUES (?, ?)")
+      .run(LEGACY_RECEIPTS_META, String(receipts.length))
   }
 
   saveReceipt(key: string, requestHash: string, commitId: string): void {

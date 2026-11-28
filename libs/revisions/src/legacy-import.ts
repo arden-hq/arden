@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
 import { errorMessage } from "@arden-hq/std/errors"
@@ -13,6 +13,7 @@ import {
   ResourceVersion,
   validHash
 } from "./model.js"
+import { recoverLegacyTransactions, type LegacyReceipt } from "./legacy-transactions.js"
 import type { SqliteRevisionStore } from "./store.js"
 
 const LegacyVersion = Schema.Struct({
@@ -42,8 +43,15 @@ const LegacyCommit = Schema.Struct({
 
 const LegacyRef = Schema.Struct({ commit_id: Schema.String })
 
+const LegacyReceiptRecord = Schema.Struct({
+  key_hash: Schema.String,
+  request_hash: Schema.String,
+  commit_id: Schema.String
+})
+
 const decodeLegacyCommit = Schema.decodeUnknownSync(Schema.fromJsonString(LegacyCommit))
 const decodeLegacyRef = Schema.decodeUnknownSync(Schema.fromJsonString(LegacyRef))
+const decodeLegacyReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(LegacyReceiptRecord))
 
 const toResourceVersion = (record: typeof LegacyVersion.Type | null): ResourceVersion | null =>
   record === null
@@ -110,14 +118,40 @@ const readLegacyCommit = (historyRoot: string, commitId: string): Commit => {
   })
 }
 
+export interface LegacyRoots {
+  readonly historyRoot: string
+  readonly workingRoot: string
+}
+
 export const importLegacyFilesystemHistory = (
   store: SqliteRevisionStore,
-  historyRoot: string
+  roots: LegacyRoots
 ): number => {
-  if (store.head() !== null) return 0
-  let cursor: string | null
   try {
-    cursor = readLegacyHead(historyRoot)
+    const imported = store.head() === null ? importLegacyChain(store, roots) : 0
+    if (!store.legacyReceiptsImported()) {
+      store.beginImmediate()
+      store.importLegacyReceipts(readLegacyReceipts(roots.historyRoot))
+      store.commitTx()
+    }
+    return imported
+  } catch (cause) {
+    store.rollbackTx()
+    if (cause instanceof CorruptRepositoryError || cause instanceof RevisionStorageError) {
+      throw cause
+    }
+    throw new RevisionStorageError({
+      message: `import legacy revision history: ${errorMessage(cause)}`,
+      cause
+    })
+  }
+}
+
+const importLegacyChain = (store: SqliteRevisionStore, roots: LegacyRoots): number => {
+  const { historyRoot } = roots
+  let legacyHead: string | null
+  try {
+    legacyHead = readLegacyHead(historyRoot)
   } catch (cause) {
     if (cause instanceof CorruptRepositoryError) throw cause
     throw new RevisionStorageError({
@@ -125,6 +159,8 @@ export const importLegacyFilesystemHistory = (
       cause
     })
   }
+  const recovered = recoverLegacyTransactions({ ...roots, head: legacyHead })
+  let cursor = recovered.head
   if (cursor === null) return 0
 
   const chain: Commit[] = []
@@ -145,45 +181,59 @@ export const importLegacyFilesystemHistory = (
   const blobsDir = join(historyRoot, "objects", "blobs")
   const loadedBlobs = new Set<string>()
   store.beginImmediate()
-  try {
-    if (store.head() !== null) {
-      store.rollbackTx()
-      return 0
-    }
-    for (const commit of chain) {
-      const payloads = new Map<string, Uint8Array>()
-      for (const change of commit.changes) {
-        for (const version of [change.before, change.after]) {
-          if (version === null || loadedBlobs.has(version.blobId) || payloads.has(version.blobId)) {
-            continue
-          }
-          const blobPath = join(blobsDir, version.blobId)
-          if (!existsSync(blobPath)) {
-            throw new CorruptRepositoryError({
-              message: `legacy blob is missing: ${version.blobId}`
-            })
-          }
-          payloads.set(version.blobId, new Uint8Array(readFileSync(blobPath)))
-          loadedBlobs.add(version.blobId)
-        }
-      }
-      store.insertCommitData({
-        commit,
-        idempotencyKey: null,
-        requestHash: null,
-        payloads
-      })
-    }
-    store.commitTx()
-    return chain.length
-  } catch (cause) {
+  if (store.head() !== null) {
     store.rollbackTx()
-    if (cause instanceof CorruptRepositoryError || cause instanceof RevisionStorageError) {
-      throw cause
+    return 0
+  }
+  for (const commit of chain) {
+    const payloads = new Map<string, Uint8Array>()
+    for (const change of commit.changes) {
+      for (const version of [change.before, change.after]) {
+        if (version === null || loadedBlobs.has(version.blobId) || payloads.has(version.blobId)) {
+          continue
+        }
+        const blobPath = join(blobsDir, version.blobId)
+        if (!existsSync(blobPath)) {
+          throw new CorruptRepositoryError({
+            message: `legacy blob is missing: ${version.blobId}`
+          })
+        }
+        payloads.set(version.blobId, new Uint8Array(readFileSync(blobPath)))
+        loadedBlobs.add(version.blobId)
+      }
     }
-    throw new RevisionStorageError({
-      message: `import legacy revision history: ${errorMessage(cause)}`,
-      cause
+    store.insertCommitData({
+      commit,
+      idempotencyKey: null,
+      requestHash: null,
+      payloads
     })
   }
+  store.importLegacyReceipts([...readLegacyReceipts(historyRoot), ...recovered.receipts])
+  store.commitTx()
+  return chain.length
+}
+
+const readLegacyReceipts = (historyRoot: string): ReadonlyArray<LegacyReceipt> => {
+  const directory = join(historyRoot, "idempotency")
+  if (!existsSync(directory)) return []
+  return readdirSync(directory)
+    .filter((name) => name.endsWith(".jsonl"))
+    .flatMap((name) => {
+      const decoded = decodeLegacyReceipt(readFileSync(join(directory, name), "utf8"))
+      if (decoded._tag === "None") return []
+      const record = decoded.value
+      return record.key_hash === name.slice(0, -".jsonl".length) &&
+        validHash(record.key_hash) &&
+        validHash(record.request_hash) &&
+        validHash(record.commit_id)
+        ? [
+            {
+              keyHash: record.key_hash,
+              requestHash: record.request_hash,
+              commitId: record.commit_id
+            }
+          ]
+        : []
+    })
 }

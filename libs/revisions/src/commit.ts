@@ -81,6 +81,7 @@ export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
   yield* dbTry("begin transaction", () => store.beginImmediate())
   const writtenDisk: Array<{ readonly path: string; readonly oldBytes: Uint8Array | null }> = []
   let committed = false
+  let pendingCommitId: string | null = null
 
   const body = Effect.gen(function* () {
     const existing = yield* dbTry("check idempotency", () =>
@@ -158,14 +159,31 @@ export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
       changes: applied.changes
     })
 
-    yield* dbTry("stage commit in sqlite", () =>
+    if (adoptedPath === null) {
+      yield* dbTry("record pending writes", () => {
+        store.recordPendingWrites(
+          commitId,
+          applied.rows.map((row) => ({ path: row.path, oldBlob: row.oldBlob }))
+        )
+        store.commitTx()
+        pendingCommitId = commitId
+        store.beginImmediate()
+      })
+      if ((yield* dbTry("reread head", () => store.head()?.commitId ?? null)) !== oldHead) {
+        return yield* new RevisionConflictError({
+          message: "the head moved while the commit was being prepared"
+        })
+      }
+    }
+    yield* dbTry("stage commit in sqlite", () => {
       store.insertCommitData({
         commit,
         idempotencyKey: changeSet.idempotencyKey,
         requestHash,
         payloads: applied.payloads
       })
-    )
+      store.clearPendingWrites(commitId)
+    })
     if (checkpoint !== undefined) yield* checkpoint("after_prepared")
 
     if (adoptedPath === null) {
@@ -210,6 +228,9 @@ export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
     if (!committed) {
       yield* rollbackDisk(workingRoot, historyRoot, writtenDisk)
       yield* Effect.sync(() => store.rollbackTx())
+      const pending = pendingCommitId
+      if (pending !== null)
+        yield* Effect.ignore(dbTry("clear pending writes", () => store.clearPendingWrites(pending)))
     }
     return yield* outcome.failure
   }
@@ -247,3 +268,32 @@ export const executeAdopt = (
     },
     change.resource.path
   )
+
+export const recoverPendingWrites = Effect.fn("RevisionCommit.recoverPendingWrites")(function* (
+  ctx: Pick<CommitContext, "store" | "workingRoot" | "historyRoot">
+): Effect.fn.Return<number, RevisionError> {
+  const { store, workingRoot, historyRoot } = ctx
+  yield* dbTry("begin recovery", () => store.beginImmediate())
+  const recovery = Effect.gen(function* () {
+    const pending = yield* dbTry("read pending writes", () => store.pendingWrites())
+    for (const row of pending) {
+      const current = yield* workingHash(workingRoot, historyRoot, row.path)
+      if (current === row.oldBlob) continue
+      if (row.oldBlob === null) yield* removeWorkingFile(workingRoot, historyRoot, row.path)
+      else
+        yield* writeWorkingFile(
+          workingRoot,
+          historyRoot,
+          row.path,
+          yield* readStoredBlob(store, row.oldBlob)
+        )
+    }
+    yield* dbTry("clear recovered writes", () => {
+      for (const commitId of new Set(pending.map((row) => row.commitId)))
+        store.clearPendingWrites(commitId)
+      store.commitTx()
+    })
+    return pending.length
+  })
+  return yield* recovery.pipe(Effect.onError(() => Effect.sync(() => store.rollbackTx())))
+})
