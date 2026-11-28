@@ -21,18 +21,23 @@ const messageText = (message: HistoryMessage): string => {
     .join("\n\n")
 }
 
-const answerNumbers = (messages: ReadonlyArray<HistoryMessage>): ReadonlyMap<number, number> => {
-  const numbers = new Map<number, number>()
-  let count = 0
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index]
-    if (message?.role === ROLE.assistant && answerBlockBodies(messageText(message)).length > 0) {
-      count += 1
-      numbers.set(index, count)
-    }
-  }
-  return numbers
-}
+const answerIndexesNewestFirst = (messages: ReadonlyArray<HistoryMessage>): ReadonlyArray<number> =>
+  messages
+    .flatMap((message, index) =>
+      message.role === ROLE.assistant && answerBlockBodies(messageText(message)).length > 0
+        ? [index]
+        : []
+    )
+    .toReversed()
+
+export const answerMessagesNewestFirst = <Message extends HistoryMessage>(
+  messages: ReadonlyArray<Message>
+): ReadonlyArray<Message> => answerIndexesNewestFirst(messages).flatMap((index) => messages[index] ?? [])
+
+export const answerMessageText = messageText
+
+const answerNumbers = (messages: ReadonlyArray<HistoryMessage>): ReadonlyMap<number, number> =>
+  new Map(answerIndexesNewestFirst(messages).map((index, position) => [index, position + 1]))
 
 export const projectAnswerBlocks = <Message extends HistoryMessage>(
   messages: ReadonlyArray<Message>

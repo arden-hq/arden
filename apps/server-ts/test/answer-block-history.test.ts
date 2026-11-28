@@ -1,5 +1,5 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { Effect } from "effect"
+import type { ChatMessage } from "@arden-hq/loop"
 import { describe, expect, it } from "vitest"
 
 import { projectAnswerBlocks } from "../src/context/answer-blocks.js"
@@ -43,20 +43,29 @@ describe("answer block history lines", () => {
 })
 
 describe("answer block lookup", () => {
-  it("counts answers with blocks back from the latest", async () => {
-    const records = history.map((message, index) => ({
-      sequence: index + 1,
-      role: message.role,
-      messageId: message.message_id,
-      envelope: { content: message.content }
-    }))
-    const transcript = {
-      conversationPage: () => Effect.succeed({ records })
-    } as unknown as Parameters<typeof findAnswer>[0]
-    const pick = (answer: number) =>
-      Effect.runPromise(findAnswer(transcript, "chat", answer)).then((record) => record?.sequence)
-    expect(await pick(1)).toBe(4)
-    expect(await pick(2)).toBe(2)
-    expect(await pick(3)).toBeUndefined()
+  const messages = history as unknown as ReadonlyArray<ChatMessage>
+
+  it("counts answers with blocks back from the latest", () => {
+    expect(findAnswer(messages, 1)?.message_id).toBe(history[3]?.message_id)
+    expect(findAnswer(messages, 2)?.message_id).toBe(history[1]?.message_id)
+    expect(findAnswer(messages, 3)).toBeUndefined()
+  })
+
+  it("resolves the number the history line shows, however long the history", () => {
+    const longer = [
+      ...Array.from({ length: 150 }, (_, index) => [
+        { role: ROLE.user, message_id: `user-${index}`, content: `ask ${index}` },
+        {
+          role: ROLE.assistant,
+          message_id: `answer-${index}`,
+          content: `Answer ${index}\n${block(String(index))}`
+        }
+      ]).flat(),
+      { role: ROLE.user, message_id: "last", content: "now" }
+    ] as unknown as ReadonlyArray<ChatMessage>
+    const projected = projectAnswerBlocks(longer)
+    const oldest = String(projected[1]?.content)
+    expect(oldest).toContain("answer 150, block 1")
+    expect(findAnswer(longer, 150)?.message_id).toBe("answer-0")
   })
 })
