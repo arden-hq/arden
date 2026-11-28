@@ -50,12 +50,18 @@ const TITLE_TAG: Record<SurfaceKind, "h1" | "h2" | "strong"> = {
   dialog: "strong"
 };
 
+const HEAD_PAD_CLASS: Record<SurfaceKind, string> = {
+  page: "pt-0 pb-4 min-h-0",
+  bar: "py-0 min-h-13",
+  peek: "pt-[var(--surface-inset)] pb-0 min-h-0",
+  dialog: "pt-[var(--surface-inset)] pb-0 min-h-0"
+};
+
 const HEAD_KIND_CLASS: Record<SurfaceKind, string> = {
-  page: "pt-0 pb-4 min-h-0 [--head-pad-start:calc(var(--surface-inset)+var(--text-inset))] [--line-inset-end:var(--surface-inset)] gap-y-3.5 [.surface-page[data-page=reading]>&]:[--head-pad-start:var(--card-inset)] [.surface-page[data-page=reading]>&]:[--line-inset-end:0px] [.surface-page[data-page=reading]>&]:mx-[var(--page-inline)]",
-  bar: String.raw`py-0 min-h-13 [--head-pad-start:var(--chrome-chat-title-start)] [--line-inset-end:var(--chrome-chat-title-end-inset)] [&>.surface-head\_\_lead]:gap-1.5`,
-  peek: "pt-[var(--surface-inset)] pb-0 min-h-0 [--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]",
-  dialog:
-    "pt-[var(--surface-inset)] pb-0 min-h-0 [--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]"
+  page: "[--head-pad-start:calc(var(--surface-inset)+var(--text-inset))] [--line-inset-end:var(--surface-inset)] gap-y-3.5 [.surface-page[data-page=reading]>&]:[--head-pad-start:var(--card-inset)] [.surface-page[data-page=reading]>&]:[--line-inset-end:0px] [.surface-page[data-page=reading]>&]:mx-[var(--page-inline)]",
+  bar: String.raw`[--head-pad-start:var(--chrome-chat-title-start)] [--line-inset-end:var(--chrome-chat-title-end-inset)] [&>.surface-head\_\_lead]:gap-1.5`,
+  peek: "[--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]",
+  dialog: "[--head-pad-start:var(--surface-inset)] [--line-inset-end:var(--surface-inset)]"
 };
 
 const HEAD_TITLE_KIND_CLASS: Record<SurfaceKind, string> = {
@@ -165,7 +171,7 @@ export function SurfaceHead({
       skin={clsx(
         "[--line-pad-start:var(--head-pad-start)] [--line-end-min:0px] [--line-hangs:0] [container:surface-head/inline-size] flex-none",
         HEAD_KIND_CLASS[kind],
-        row && "py-0 min-h-[var(--modal-head-height)]",
+        row ? "py-0 min-h-[var(--modal-head-height)]" : HEAD_PAD_CLASS[kind],
         stacked && STACKED_HEAD_CLASS,
         wrap !== undefined && "items-start!"
       )}
@@ -458,11 +464,8 @@ export function Section({
       <Line
         part="layout-section__top"
         skin={clsx(
-          "[--line-pad-start:var(--card-inset)] [--line-inset-end:var(--card-inset)] [--hang-start:var(--card-inset)] [--hang-end:var(--card-inset)] min-h-[var(--section-label-height)] [.layout-card_&]:[--line-pad-start:0px] [.layout-card_&]:[--line-inset-end:0px] [.layout-card_&]:[--hang-start:0px] [.layout-card_&]:[--hang-end:0px]",
-          variant === SECTION_VARIANT.rail &&
-            "[--line-pad-start:var(--rail-label-inset)] [--line-inset-end:var(--rail-end-inset)] [--hang-start:var(--rail-label-inset)] [--hang-end:var(--rail-end-inset)] min-h-8",
-          variant === SECTION_VARIANT.compactPicker &&
-            "[--line-pad-start:0px] [--line-inset-end:0px] [--hang-start:0px] [--hang-end:0px]",
+          "[.layout-card_&]:[--line-pad-start:0px] [.layout-card_&]:[--line-inset-end:0px] [.layout-card_&]:[--hang-start:0px] [.layout-card_&]:[--hang-end:0px]",
+          sectionTopInset(variant),
           variant === SECTION_VARIANT.plain && PLAIN_BODY_LINE_INSET_CLASS
         )}
         end={lineEnd}
@@ -495,6 +498,14 @@ const SECTION_VARIANT = {
   document: "document"
 } as const;
 type SectionVariant = (typeof SECTION_VARIANT)[keyof typeof SECTION_VARIANT];
+
+function sectionTopInset(variant: SectionVariant | undefined): string {
+  if (variant === SECTION_VARIANT.rail)
+    return "[--line-pad-start:var(--rail-label-inset)] [--line-inset-end:var(--rail-end-inset)] [--hang-start:var(--rail-label-inset)] [--hang-end:var(--rail-end-inset)] min-h-8";
+  if (variant === SECTION_VARIANT.compactPicker)
+    return "[--line-pad-start:0px] [--line-inset-end:0px] [--hang-start:0px] [--hang-end:0px] min-h-[var(--section-label-height)]";
+  return "[--line-pad-start:var(--card-inset)] [--line-inset-end:var(--card-inset)] [--hang-start:var(--card-inset)] [--hang-end:var(--card-inset)] min-h-[var(--section-label-height)]";
+}
 
 const CARD_KIND = { text: "text", rows: "rows", hang: "hang" } as const;
 type CardKind = (typeof CARD_KIND)[keyof typeof CARD_KIND];
@@ -540,7 +551,7 @@ const SETTINGS_DENSITY = [
   "[&:has(>[data-setting-columns=file])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_76px_var(--row-gap-logo)_[end]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
   "[&:has(>[data-setting-columns=rule])]:[grid-template-columns:[start]_var(--card-row-inset)_[lead]_var(--row-lead-mark)_var(--row-gap-logo)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_var(--row-gap-logo)_[end]_var(--control-size-sm)_[edge]_var(--card-row-inset)]",
   "[&:has(>[data-setting-columns=place])]:[grid-template-columns:[start]_var(--card-row-inset)_[body]_minmax(0,1fr)_var(--row-gap-logo)_[cell]_minmax(0,max-content)_[edge]_var(--card-row-inset)]",
-  "[&_[data-settings-row]]:[--row-ink:var(--ink)] [&_[data-settings-row]]:[--row-lead-size:var(--row-lead-mark)] [&_[data-settings-row]]:text-[length:inherit] [&_[data-settings-row]]:leading-[inherit]",
+  "[&_[data-settings-row]]:[--row-ink:var(--ink)] [&_[data-settings-row]:not([data-setting-columns=connection],[data-setting-columns=archive])]:[--row-lead-size:var(--row-lead-mark)] [&_[data-settings-row]]:text-[length:inherit] [&_[data-settings-row]]:leading-[inherit]",
   "[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:grid [&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[--row-pad-inline:var(--card-row-inset)] max-[32.5rem]:[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[--row-pad-inline:var(--space-3)]",
   "[&>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[grid-template-columns:[start]_calc(var(--row-pad-inline)-var(--row-lead-hang,0px))_[lead]_0px_0px_[body]_minmax(0,1fr)_var(--row-column-gap-lg)_[end]_minmax(0,max-content)_[edge]_var(--row-pad-inline)]",
   "[&:has(>[data-settings-row][data-lead])>:is([data-settings-row=setting],[data-settings-row=dependent],.setting-row-hint)]:[grid-template-columns:[start]_calc(var(--row-pad-inline)-var(--row-lead-hang,0px))_[lead]_calc(var(--row-lead-mark)+var(--row-lead-hang,0px))_var(--row-gap-wide)_[body]_minmax(0,1fr)_var(--row-column-gap-lg)_[end]_minmax(0,max-content)_[edge]_var(--row-pad-inline)]",

@@ -101,7 +101,7 @@ function* classNames(code) {
     ts.forEachChild(node, visit);
   };
   visit(source);
-  for (const match of code.matchAll(/\bclassName\s*=\s*/g)) {
+  for (const match of code.matchAll(/\b(?:className|skin|\w*Class)\s*[=:]\s*/g)) {
     let i = match.index + match[0].length;
     let expression = "";
     if (code[i] === "\"" || code[i] === "'") {
@@ -115,6 +115,15 @@ function* classNames(code) {
         else if (code[j] === "}" && --depth === 0) break;
       }
       expression = code.slice(i + 1, j);
+    } else if (/^(?:clsx|cn)\(/.test(code.slice(i, i + 5))) {
+      let depth = 0;
+      let j = code.indexOf("(", i);
+      const start = j;
+      for (; j < code.length && j - i < 4000; j++) {
+        if (code[j] === "(") depth++;
+        else if (code[j] === ")" && --depth === 0) break;
+      }
+      expression = code.slice(start, j + 1);
     }
     const tokens = [];
     const stack = [];
@@ -181,6 +190,18 @@ const utilityFacet = (bare) => {
   if (/^(?:border|outline)-/.test(bare)) return "colour";
   return "";
 };
+const overlaps = (a, b) => {
+  const [familiesA, facetA] = a.split("|");
+  const [familiesB, facetB] = b.split("|");
+  return facetA === facetB && familiesA.split(",").some((family) => familiesB.split(",").includes(family));
+};
+const clashes = (a, b) => {
+  if (a.family === b.family) return true;
+  if (!overlaps(a.family, b.family) || a.conditional === b.conditional) return false;
+  const [base, override] = a.conditional ? [b, a] : [a, b];
+  const wide = (entry) => entry.family.split("|")[0].split(",").length;
+  return wide(override) > wide(base);
+};
 const conflicts = [];
 const collisions = [];
 for (const path of files.filter((f) => /\.tsx$/.test(f))) {
@@ -207,7 +228,7 @@ for (const path of files.filter((f) => /\.tsx$/.test(f))) {
     }
     for (const [index, a] of chained.entries())
       for (const b of chained.slice(index + 1))
-        if (a.family === b.family && a.prefix === b.prefix && a.token !== b.token && !exclusive(a, b) && !(a.conditional && b.conditional) && !collisions.some((c) => c.tsx === rel && c.line === line && c.family === a.family && c.prefix === a.prefix))
+        if (clashes(a, b) && a.prefix === b.prefix && a.token !== b.token && !exclusive(a, b) && !(a.conditional && b.conditional) && !collisions.some((c) => c.tsx === rel && c.line === line && c.family === a.family && c.prefix === a.prefix))
           collisions.push({ tsx: rel, line, family: a.family, prefix: a.prefix, first: a.token, second: b.token });
     if (utilities.length === 0) continue;
     for (const entry of tokens) {
