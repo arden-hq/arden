@@ -64,6 +64,7 @@ const active = new Map<
   }
 >();
 let scopeIds = 0;
+const nextScopeId = (): number => ++scopeIds;
 const empty: readonly RunQuestion[] = [];
 function ingest(questions: readonly RunQuestion[]): void {
   useQuestionStore.setState((state) => {
@@ -337,7 +338,7 @@ export function useQuestionScope(options: RunQuestionListOptions): QuestionScope
     if (found) found.watchers += 1;
     else {
       active.set(key, {
-        id: ++scopeIds,
+        id: nextScopeId(),
         options: { filter, state, page: { kind: RUN_PAGE.first } },
         watchers: 1,
         generation: 0,

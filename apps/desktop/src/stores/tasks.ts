@@ -73,6 +73,7 @@ const scopes = new Map<
   { readonly id: number; options: WorkQuery; watchers: number; request: number }
 >();
 let scopeIds = 0;
+const nextScopeId = (): number => ++scopeIds;
 const resultReads = new Map<string, Promise<void>>();
 const versions = new Map<string, number>();
 let requestSequence = 0;
@@ -296,7 +297,7 @@ export function useTaskPage(
     if (scope) scope.watchers += 1;
     else
       scopes.set(key, {
-        id: ++scopeIds,
+        id: nextScopeId(),
         options: {
           ...(sessionId ? { sessionId } : {}),
           ...(itemId ? { itemId } : {}),

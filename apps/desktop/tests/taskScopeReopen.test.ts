@@ -24,7 +24,7 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-const empty = {
+const empty: Awaited<ReturnType<typeof spacesApi.fetchWorkPage>> = {
   page: {
     items: [],
     events: [],
@@ -36,7 +36,7 @@ const empty = {
     next: { kind: PAGE_NEXT.end }
   },
   nextCursor: undefined
-} as unknown as Awaited<ReturnType<typeof spacesApi.fetchWorkPage>>;
+};
 
 test("a task reopened while its first load is in flight still loads", async () => {
   const { useTaskPage } = await import("@/stores/tasks");
