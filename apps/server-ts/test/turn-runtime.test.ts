@@ -460,6 +460,19 @@ describe("a chat turn over the OpenAI SDK transport", () => {
     }
   )
 
+  it(
+    "shows the model no UUID and no long hex id in a plain turn",
+    { timeout: 60_000 },
+    async () => {
+      const model = rig(() => (wire) => answer(wire, "Hi."))
+      const chat = await started(model.provider)
+      await chat.settled(receiptRunId(await chat.send("Hello")), "completed")
+      await chat.settled(receiptRunId(await chat.send("Again")), "completed")
+      const raw = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\b[0-9a-f]{24,}\b/
+      expect(model.exchanges.map(inputText).flatMap((text) => text.match(raw) ?? [])).toEqual([])
+    }
+  )
+
   it("never shows the model a question's id", { timeout: 60_000 }, async () => {
     const askUser: Script = (wire) => {
       const item = {
