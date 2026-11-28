@@ -11,6 +11,7 @@ import {
   type VaultKeysService,
   type VaultList
 } from "../credentials/vault-keys.js"
+import { namedPublicRef } from "../persistence/public-ref.js"
 import { PERSON_CARD, personCard } from "../execution/decide.js"
 import { nodeRefSchema, SnapshotRefSchema } from "./browser-parameters.js"
 import {
@@ -74,10 +75,12 @@ const amountText = (input: { readonly amount: string; readonly currency: string 
   return read.text
 }
 
+export const cardRef = (card: Card): string => namedPublicRef(cardTitle(card), card.id)
+
 export const findCard = (list: VaultList, given: string): Card => {
-  const named = (list.cards ?? []).filter(
-    (saved) => cardTitle(saved) === given || saved.id === given
-  )
+  const cards = list.cards ?? []
+  const byRef = cards.filter((saved) => cardRef(saved) === given)
+  const named = byRef.length > 0 ? byRef : cards.filter((saved) => cardTitle(saved) === given)
   const [card, ...others] = named
   if (card === undefined)
     throw toolRefusal(
@@ -86,7 +89,7 @@ export const findCard = (list: VaultList, given: string): Card => {
     )
   if (others.length > 0)
     throw toolRefusal(
-      "More than one saved card has that name. Ask the user which one to use.",
+      "More than one saved card has that name. Name the one to use by its ref from vault_list.",
       "Card is ambiguous"
     )
   return card
@@ -169,7 +172,11 @@ export const vaultCardTools = Effect.gen(function* () {
         "Ask the user to pay at a shop's checkout with one of their saved cards (vault_list lists them by brand, last 4 digits and expiry). The user approves on a card in the chat with Touch ID; a payment always needs them, so with nobody there the card waits. Call it on the checkout page, once the order and its total are final, with the total and currency the page shows. Arden cannot check the amount against the page, so give exactly what the page says. Before asking, fill every other field of the checkout (name, address, postcode, any field in the payment frame that is not the card). Once approved, take one snapshot and call vault_checkout with the refs of the card fields and of the Pay button: Arden types the card and clicks Pay in one call. You never see the number or the security code. From then on the tab belongs to the user and Arden cannot read or use it: ask the user whether the payment went through and what the shop asks for, if anything (for example a code from the bank). Never type a card number or a security code yourself, never ask for one in the chat, and never pay with a card the user did not save.",
       parameters: Schema.toStandardSchemaV1(
         Schema.Struct({
-          card: strField("The card as vault_list names it, such as Visa ending 4242.", 1, 100),
+          card: strField(
+            "The card as vault_list names it, such as Visa ending 4242, or its ref when two cards share that name.",
+            1,
+            100
+          ),
           amount: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16)).annotate({
             description:
               "The total the shop's page shows for this order, as a plain number such as 84.20. Arden cannot check it against the page; give exactly what the page says."
@@ -233,7 +240,7 @@ export const vaultCardTools = Effect.gen(function* () {
         if (decision.kind === USE_DECISION.ask)
           throw toolRefusal("A payment is allowed only on the user's card.", "Needs approval")
         return {
-          result: `The user approved the payment with Touch ID. For the next ${APPROVAL_MINUTES} minutes, while ${input.tab_ref} stays on ${input.shop}, Arden types the ${cardTitle(card)} card for you with vault_checkout. Fill every other field of the checkout first (name, address, postcode, email, and any field inside the payment frame that is not the card, such as a postcode there), and choose expiry lists with select. Then take one browser_snapshot. From that snapshot, call vault_checkout once with card "${cardTitle(card)}", the refs of the card fields (number, expiry, security_code, name: an expiry split in two takes the month field and then the year field) and the ref of the shop's Pay button. Arden types the card and clicks Pay in that one call. From the first character typed, the tab belongs to the user: Arden cannot read or use it any more, and you cannot confirm the payment. Ask the user whether it went through, and what the shop says if it asks for anything more (for example a code from the bank). Never claim it succeeded, and never ask for a card number or a code in the chat. You never see the number or the security code. If a card field sits in a payment frame Arden does not know, vault_checkout says so before typing anything; ask with vault_allow_payment_frame, then call it again.`,
+          result: `The user approved the payment with Touch ID. For the next ${APPROVAL_MINUTES} minutes, while ${input.tab_ref} stays on ${input.shop}, Arden types the ${cardTitle(card)} card for you with vault_checkout. Fill every other field of the checkout first (name, address, postcode, email, and any field inside the payment frame that is not the card, such as a postcode there), and choose expiry lists with select. Then take one browser_snapshot. From that snapshot, call vault_checkout once with card "${cardRef(card)}", the refs of the card fields (number, expiry, security_code, name: an expiry split in two takes the month field and then the year field) and the ref of the shop's Pay button. Arden types the card and clicks Pay in that one call. From the first character typed, the tab belongs to the user: Arden cannot read or use it any more, and you cannot confirm the payment. Ask the user whether it went through, and what the shop says if it asks for anything more (for example a code from the bank). Never claim it succeeded, and never ask for a card number or a code in the chat. You never see the number or the security code. If a card field sits in a payment frame Arden does not know, vault_checkout says so before typing anything; ask with vault_allow_payment_frame, then call it again.`,
           preview: `${cardTitle(card)} allowed`,
           data: { card_title: cardTitle(card), amount: amountText(input), shop: host(input.shop) }
         }
@@ -349,5 +356,5 @@ export const vaultCardTools = Effect.gen(function* () {
 export const cardLines = (list: VaultList): ReadonlyArray<string> =>
   (list.cards ?? []).map(
     (card) =>
-      `- ${cardTitle(card)}: expires ${card.expiry}, name on card ${card.nameOnCard}${card.billingName === undefined ? "" : `, billing address: ${card.billingName}'s contact details`}`
+      `- ${cardTitle(card)} (ref ${cardRef(card)}): expires ${card.expiry}, name on card ${card.nameOnCard}${card.billingName === undefined ? "" : `, billing address: ${card.billingName}'s contact details`}`
   )

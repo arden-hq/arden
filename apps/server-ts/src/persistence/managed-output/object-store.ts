@@ -1,6 +1,6 @@
 import { parseJsonText } from "@arden-hq/protocol/common"
 import { sha256Hex } from "@arden-hq/std/hash"
-import { publishNoReplace } from "@arden-hq/std/publish"
+import { isPublishTemporary, publishNoReplace } from "@arden-hq/std/publish"
 import { realpathSync } from "node:fs"
 import { chmod, lstat, readFile, readdir, rm, unlink } from "node:fs/promises"
 import path from "node:path"
@@ -210,6 +210,7 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
     }
     const digests = new Set<string>()
     for (const entry of await readdir(ownerDir, { withFileTypes: true })) {
+      if (entry.isFile() && isPublishTemporary(entry.name)) continue
       const digest = REF_FILE.exec(entry.name)?.[1]
       if (digest === undefined || !entry.isFile() || entry.isSymbolicLink())
         throw new Error("Unsafe managed-output ref entry")

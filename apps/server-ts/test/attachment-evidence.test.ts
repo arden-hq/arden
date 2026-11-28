@@ -45,12 +45,13 @@ describe("saved report text", () => {
   it("names the file and the evidence form without a number", () => {
     const text = savedReportText({
       name: "report.md",
+      ref: "report-md~k3x9ab",
       fileUrl: "arden:task/work-x/file/12",
       taskText: "Ship notes",
       taskUrl: "arden:task/work-x",
       status: "open"
     })
-    expect(text).toContain('"name":"report.md"')
+    expect(text).toContain('"name":"report-md~k3x9ab"')
     expect(text).not.toContain("attachment_id")
     expect(text).not.toContain("attachment ID")
   })

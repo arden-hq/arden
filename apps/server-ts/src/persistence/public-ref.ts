@@ -65,7 +65,7 @@ const suffix = (value: Buffer, length = 6): string => {
 }
 
 const slug = (value: string): string =>
-  slugify(value, { normalize: "nfkd-ascii", max: 56, trimCut: true, fallback: "automation" })
+  slugify(value, { normalize: "nfkd-ascii", max: 56, trimCut: true, fallback: "item" })
 
 export const namedPublicRef = (
   name: string,
@@ -76,7 +76,10 @@ export const namedPublicRef = (
   return `${slug(name)}~${suffix(value, length)}`
 }
 
-export const publicRefSuffix = (identity: string): string => suffix(digest(`suffix\0${identity}`))
+export const publicRefSuffix = (
+  identity: string,
+  length: (typeof REF_SUFFIX_LENGTHS)[number] = 6
+): string => suffix(digest(`suffix\0${identity}`), length)
 
 export const friendlySessionRef = (identity: string): string => {
   const value = digest(`session\0${identity}`)

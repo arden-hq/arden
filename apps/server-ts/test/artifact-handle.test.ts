@@ -29,11 +29,13 @@ describe("artifact handles", () => {
   it("finds an artifact by handle, by unique file name, and by legacy ref", async () => {
     const report = artifactHandle({ filename: "report.pdf", ref: `file-${"a".repeat(32)}` })
     const run = (given: string) =>
-      Effect.runPromise(findArtifact(lookup, ["one", "two"], given)).then((found) => found?.session)
+      Effect.runPromise(findArtifact(lookup, ["one", "two"], given)).then((found) =>
+        found.kind === "found" ? found.session : found.kind
+      )
     expect(await run(report)).toBe("one")
     expect(await run("report.pdf")).toBe("one")
     expect(await run(`file-${"c".repeat(32)}`)).toBe("two")
-    expect(await run("image.png")).toBeUndefined()
-    expect(await run("missing.txt")).toBeUndefined()
+    expect(await run("image.png")).toBe("ambiguous")
+    expect(await run("missing.txt")).toBe("missing")
   })
 })

@@ -1,4 +1,8 @@
-import { findArtifact } from "../artifacts/artifact-handle.js"
+import {
+  ambiguousArtifactWords,
+  ARTIFACT_MATCH,
+  findArtifact
+} from "../artifacts/artifact-handle.js"
 import type { ToolContext } from "@arden-hq/loop"
 import { PERMISSION_PATH_ACCESS, PERMISSION_RULE_DECISION } from "@arden-hq/protocol/permissions"
 import { formatBytes } from "@arden-hq/std/count"
@@ -460,8 +464,11 @@ const ownedArtifact = async (
   given: string
 ) => {
   const named = await runEffect(findArtifact(services.artifacts, owners, given), ctx.signal)
-  const ref = named?.manifest.ref ?? given
-  for (const owner of named === undefined ? owners : [named.session]) {
+  if (named.kind === ARTIFACT_MATCH.ambiguous)
+    throw toolRefusal(ambiguousArtifactWords(given, named.handles), "File is ambiguous")
+  const found = named.kind === ARTIFACT_MATCH.found ? named : undefined
+  const ref = found?.manifest.ref ?? given
+  for (const owner of found === undefined ? owners : [found.session]) {
     try {
       return {
         ...(await runEffect(services.artifacts.read(owner, ref), ctx.signal)),

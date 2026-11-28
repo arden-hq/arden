@@ -89,7 +89,7 @@ const renderReview = (page: ResearchReviewPage): string => {
     lines.push(`Checks: ${claim.checks.length}`)
     for (const check of claim.checks) {
       lines.push(
-        `- ${check.checkRef} | ${check.verdict} | ${check.snapshotRef} | evidence ${check.evidenceRefs.join(", ")} | input ${check.verifierInputHash.slice(0, 12)}`,
+        `- ${check.checkRef} | ${check.verdict} | ${check.snapshotRef} | evidence ${check.evidenceRefs.join(", ")}`,
         `  Rationale: ${JSON.stringify(check.rationale)}`
       )
     }

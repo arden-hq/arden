@@ -2,12 +2,14 @@ import { slugify } from "@arden-hq/std/slug"
 
 import { publicRefSuffix } from "../public-ref.js"
 
-const REF_SUFFIX = /~([0-9a-z]{6})$/u
+const REF_TOKEN = /~([0-9a-z]{10})$/u
+
+export const connectionItemToken = (itemId: string): string => publicRefSuffix(itemId, 10)
 
 export const connectionItemRef = (title: string, itemId: string): string => {
   const name = slugify(title, { normalize: "nfkd-ascii", max: 40, trimCut: true, fallback: "item" })
-  return `${name}~${publicRefSuffix(itemId)}`
+  return `${name}~${connectionItemToken(itemId)}`
 }
 
-export const connectionItemRefSuffix = (given: string): string | undefined =>
-  REF_SUFFIX.exec(given)?.[1]
+export const connectionItemRefToken = (given: string): string | undefined =>
+  REF_TOKEN.exec(given)?.[1]

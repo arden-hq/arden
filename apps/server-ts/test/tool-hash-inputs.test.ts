@@ -44,6 +44,21 @@ describe("hashInputPaths", () => {
   })
 })
 
+describe("list inputs", () => {
+  it("finds a raw id list and a hash list by the list's name", () => {
+    const parameters = {
+      type: "object",
+      properties: {
+        task_ids: { type: "array", items: { type: "string" } },
+        hashes: { type: "array", items: { type: "string", description: "Exact versions." } },
+        names: { type: "array", items: { type: "string" } }
+      }
+    }
+    expect(rawIdInputPaths("tool", parameters)).toEqual(["tool.task_ids"])
+    expect(hashInputPaths("tool", parameters)).toEqual(["tool.hashes"])
+  })
+})
+
 describe("rawIdInputPaths", () => {
   it("finds a raw id input at every path that reuses a shared definition", () => {
     const parameters = {

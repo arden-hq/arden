@@ -7,6 +7,7 @@ import {
 } from "@arden-hq/protocol/sessions/focus-choices"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { type Effect, Schema } from "effect"
+import { namedPublicRef } from "../public-ref.js"
 import type { ThreadRecord } from "./store.js"
 
 const S = Schema
@@ -113,6 +114,9 @@ const StoredFocusChoiceSchema = S.Struct({
   settled_at: NullStr
 })
 export type StoredFocusChoice = typeof StoredFocusChoiceSchema.Type
+
+const threadName = (choice: StoredFocusChoice): string =>
+  choice.target.kind === FOCUS_CHOICE_TARGET.existing ? choice.target.label : choice.target.name
 
 export interface ThreadQueryRow {
   readonly question_id: string
@@ -229,16 +233,16 @@ export const focusChoiceModel = {
         ? { decision: c.decision, result_session_ref, settled_at: c.settled_at }
         : {})
     }),
+  threadRef: (questionId: string, choice: StoredFocusChoice): string =>
+    namedPublicRef(threadName(choice), questionId),
   toThreadRecord: (
     i: Omit<ThreadQueryRow, "focus_choice_json"> & {
       readonly choice: StoredFocusChoice
       readonly sessionId: string
     }
   ): ThreadRecord => ({
-    name:
-      i.choice.target.kind === FOCUS_CHOICE_TARGET.existing
-        ? i.choice.target.label
-        : i.choice.target.name,
+    ref: namedPublicRef(threadName(i.choice), i.question_id),
+    name: threadName(i.choice),
     side: i.choice.source_session_id === i.sessionId ? "source" : "target",
     location:
       i.choice.decision === FOCUS_CHOICE_DECISION.openTarget

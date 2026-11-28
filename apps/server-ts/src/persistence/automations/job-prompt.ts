@@ -8,7 +8,7 @@ interface TaskWorkerComment {
 }
 
 interface TaskWorkerAttachment {
-  readonly attachmentId: number
+  readonly ref: string
   readonly name: string
   readonly createdAt: string
 }

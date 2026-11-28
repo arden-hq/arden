@@ -15,6 +15,7 @@ import { BASELINE_VERSION, migrations } from "../src/persistence/migrations/inde
 import { pendingMigrationSteps } from "../src/persistence/migrations/runner.js"
 import { AuthorityHistoryStore } from "../src/persistence/permissions/history.js"
 import { PermissionStore } from "../src/persistence/permissions/store.js"
+import { namedPublicRef } from "../src/persistence/public-ref.js"
 import { SESSION_LIFECYCLE_STREAM_ID } from "../src/persistence/sessions/events.js"
 import { SessionStore } from "../src/persistence/sessions/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
@@ -247,7 +248,14 @@ describe("0209 collapse_ask_side_tables migration", () => {
             decision: "open_target"
           })
           yield* focusChoices.bringBack({
-            targetSessionRef: "chat~target",
+            threadRef: namedPublicRef("Target chat", "q-focus-moved"),
+            sessionId: "chat-source",
+            clientId: "bring-back-older"
+          })
+          const stillMoved = yield* focusChoices.get("space-1", "q-focus-open")
+          const olderBack = yield* focusChoices.get("space-1", "q-focus-moved")
+          yield* focusChoices.bringBack({
+            threadRef: namedPublicRef("Target chat", "q-focus-open"),
             sessionId: "chat-source",
             clientId: "bring-back-1"
           })
@@ -261,6 +269,8 @@ describe("0209 collapse_ask_side_tables migration", () => {
             permissionChanges,
             openChoice,
             threadsBefore,
+            stillMoved,
+            olderBack,
             resolvedChoice,
             broughtBack
           }
@@ -323,6 +333,8 @@ describe("0209 collapse_ask_side_tables migration", () => {
           revision: 1
         }
       })
+      expect(verified.stillMoved).toMatchObject({ status: "settled", decision: "open_target" })
+      expect(verified.olderBack).toMatchObject({ status: "settled", decision: "continue_here" })
       expect(verified.broughtBack).toMatchObject({
         question_id: "q-focus-open",
         status: "settled",
@@ -335,6 +347,13 @@ describe("0209 collapse_ask_side_tables migration", () => {
           space_id: "space-1",
           question_id: "q-focus-open",
           revision: 1,
+          status: "settled"
+        },
+        {
+          type: "focus_choice_changed",
+          space_id: "space-1",
+          question_id: "q-focus-moved",
+          revision: 2,
           status: "settled"
         },
         {

@@ -38,6 +38,7 @@ import { collapseAskSideTables } from "./0209_collapse_ask_side_tables.js"
 import { nativeTranscriptFts5 } from "./0210_native_transcript_fts5.js"
 import { spaceTaskRefs } from "./0211_space_task_refs.js"
 import { taskCallArgumentRefs } from "./0212_task_call_argument_refs.js"
+import { connectionItemRefs } from "./0213_connection_item_refs.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -98,7 +99,8 @@ export const migrations: ReadonlyArray<Migration> = [
   collapseAskSideTables,
   nativeTranscriptFts5,
   spaceTaskRefs,
-  taskCallArgumentRefs
+  taskCallArgumentRefs,
+  connectionItemRefs
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

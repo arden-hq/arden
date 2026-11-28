@@ -151,7 +151,7 @@ export const PermissionOfferParametersSchema = Schema.Struct({
       decision: Schema.Literals(["allow", "never"])
     }),
     Schema.Struct({
-      rule: nonEmptyField("The id of a rule from permissions_read, to change or remove."),
+      rule: nonEmptyField("The ref of a rule from permissions_read, to change or remove."),
       decision: Schema.Literals(["allow", "ask", "never", "remove"])
     }),
     Schema.Struct({
@@ -218,7 +218,7 @@ export const permissionRequest = (
       decision: permission.decision
     }
   if ("rule" in permission)
-    return { kind: "rule", ruleId: permission.rule, decision: permission.decision }
+    return { kind: "rule", ruleRef: permission.rule, decision: permission.decision }
   if ("words" in permission)
     return { kind: "words", text: wordsRuleText(permission.words), decision: permission.decision }
   return {

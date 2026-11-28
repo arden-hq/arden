@@ -25,7 +25,7 @@ const threadLine = (thread: ThreadRecord): string => {
   const name = `"${thread.name}"`
   if (thread.side === THREAD_SIDE.source)
     return thread.location === THREAD_LOCATION.target
-      ? `- ${name} moved to ${link(thread.target)} on ${when(thread.at)}: the user chose to continue it there. Its work happens there; answer questions about it by pointing there. If the user asks to continue it here, call thread_bring_back with session_ref "${thread.target.ref}".`
+      ? `- ${name} moved to ${link(thread.target)} on ${when(thread.at)}: the user chose to continue it there. Its work happens there; answer questions about it by pointing there. If the user asks to continue it here, call thread_bring_back with thread_ref "${thread.ref}".`
       : `- ${name} was brought back here from ${link(thread.target)} on ${when(thread.at)}; it continues here.`
   return thread.location === THREAD_LOCATION.target
     ? `- ${name} moved here from ${link(thread.source)} on ${when(thread.at)}: the user chose this chat for it. A message from that chat is the user's own message, forwarded.`

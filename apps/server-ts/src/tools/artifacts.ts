@@ -1,11 +1,10 @@
 import { ANSWER_UI_FENCE } from "@arden-hq/answer-ui/fence"
-import { ToolExecutionError, type ToolContext } from "@arden-hq/loop"
+import { ToolExecutionError, type ChatMessage, type ToolContext } from "@arden-hq/loop"
 import { answerBlockBodies } from "@arden-hq/protocol/chat"
 import { VISUALIZATION_KIND } from "@arden-hq/protocol/visualizations"
 import { countOf, formatBytes } from "@arden-hq/std/count"
 import { errorMessage } from "@arden-hq/std/errors"
 import { sha256Hex } from "@arden-hq/std/hash"
-import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { isWithin } from "@arden-hq/std/paths"
 import { publishNoReplace } from "@arden-hq/std/publish"
 import { Effect, Predicate, Schema } from "effect"
@@ -19,7 +18,12 @@ import {
   type ConversationArtifact,
   type ConversationArtifactManifest
 } from "../artifacts/conversation-model.js"
-import { artifactHandle, findArtifact } from "../artifacts/artifact-handle.js"
+import {
+  ambiguousArtifactWords,
+  ARTIFACT_MATCH,
+  artifactHandle,
+  findArtifact
+} from "../artifacts/artifact-handle.js"
 import { ConversationArtifacts } from "../artifacts/conversation.js"
 import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import { recordApplied } from "../execution/tool-effect.js"
@@ -27,14 +31,13 @@ import { AnswerBlockStore } from "../persistence/answer-blocks/store.js"
 import { STORE_REASON } from "../persistence/errors.js"
 import { managedObjectRefParts } from "../persistence/managed-output/descriptor.js"
 import { managedShortRef } from "../persistence/managed-output/ref.js"
+import { answerMessageText, answerMessagesNewestFirst } from "../context/answer-blocks.js"
 import { PermissionRules } from "../persistence/permissions/rules.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { sessionLineage } from "../persistence/sessions/lineage.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
 import { mutationReceiptHost } from "../persistence/tools/mutation-receipt.js"
-import type { TranscriptMessageRecord } from "../persistence/transcript/model.js"
-import { TranscriptQueries } from "../persistence/transcript/queries.js"
 import { DataRoot } from "../runtime/data-root.js"
 import { displayLocalPath } from "../storage/local-directory.js"
 import {
@@ -212,10 +215,16 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
       findArtifact(services.artifacts, owners, input.artifact_ref),
       ctx.signal
     )
-    const wanted = named?.manifest.ref ?? input.artifact_ref
+    if (named.kind === ARTIFACT_MATCH.ambiguous)
+      throw toolRefusal(
+        ambiguousArtifactWords(input.artifact_ref, named.handles),
+        "Artifact is ambiguous"
+      )
+    const found = named.kind === ARTIFACT_MATCH.found ? named : undefined
+    const wanted = found?.manifest.ref ?? input.artifact_ref
     let artifact: ConversationArtifact | undefined
     let failure: unknown
-    for (const ownerSessionId of new Set(named === undefined ? owners : [named.session])) {
+    for (const ownerSessionId of new Set(found === undefined ? owners : [found.session])) {
       try {
         artifact = await runEffect(services.artifacts.read(ownerSessionId, wanted), ctx.signal)
         break
@@ -292,9 +301,12 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
         ),
         ctx.signal
       )
+      if (named.kind === ARTIFACT_MATCH.ambiguous)
+        throw toolRefusal(ambiguousArtifactWords(given, named.handles), "Artifact is ambiguous")
+      const cited = named.kind === ARTIFACT_MATCH.found ? named : undefined
       const candidates = folders.flatMap((folder) => {
-        const ref = artifactRefIn(named?.manifest.ref ?? given, folder.root)
-        return ref === undefined || (named !== undefined && named.session !== folder.session)
+        const ref = artifactRefIn(cited?.manifest.ref ?? given, folder.root)
+        return ref === undefined || (cited !== undefined && cited.session !== folder.session)
           ? []
           : [{ ...folder, ref }]
       })
@@ -693,39 +705,16 @@ export const artifactTools = Effect.gen(function* () {
   })
 })
 
-const ANSWER_LATEST_WINDOW = 100
 const ANSWER_MAX_READ_CHARS = 64 * 1024
 
-const answerMessageText = (record: TranscriptMessageRecord): string => {
-  const { content } = record.envelope
-  if (Predicate.isString(content)) return content
-  if (!Array.isArray(content)) return ""
-  return content
-    .filter(Predicate.isObject)
-    .flatMap((part) => (Predicate.isString(part.text) ? [part.text] : []))
-    .join("\n\n")
-}
-
-const hasAnswerBlocks = (record: TranscriptMessageRecord): boolean =>
-  record.role === ROLE.assistant && answerBlockBodies(answerMessageText(record)).length > 0
-
-export const findAnswer = Effect.fn("answerBlockRead.findAnswer")(function* (
-  transcript: TranscriptQueries["Service"],
-  sessionId: string,
+export const findAnswer = (
+  messages: ReadonlyArray<ChatMessage>,
   answer: number
-) {
-  const page = yield* transcript.conversationPage({
-    _tag: "Latest",
-    sessionId,
-    limit: ANSWER_LATEST_WINDOW
-  })
-  return page.records.filter(hasAnswerBlocks).toReversed()[answer - 1]
-})
+): ChatMessage | undefined => answerMessagesNewestFirst(messages)[answer - 1]
 
 const answerBlockNotFound = (message: string) => toolRefusal(message, "No block")
 
 export const answerBlockTools = Effect.gen(function* () {
-  const transcript = yield* TranscriptQueries
   const savedStore = yield* AnswerBlockStore
   return [
     defineServerTool({
@@ -736,7 +725,7 @@ export const answerBlockTools = Effect.gen(function* () {
         "Read the full source of an earlier interactive block in this chat, and the values the person set on it, to change or reuse it. Older blocks appear in your history as one compact line naming their answer number and block number.",
       parameters: params({
         answer: optInt(
-          "Which answer, counting back from the latest one that has an interactive block: 1 is the latest, 2 the one before it, as the compact line in the history names it. Defaults to 1. Only this chat's last 100 messages are searched.",
+          "Which answer, counting back from the latest one that has an interactive block: 1 is the latest, 2 the one before it, as the compact line in the history names it. Defaults to 1.",
           1
         ),
         block: optInt("Which block of that message, from 1. Omit for all of them.", 1)
@@ -750,10 +739,7 @@ export const answerBlockTools = Effect.gen(function* () {
       }),
       execute: async (input, ctx) => {
         const { sessionId } = ctx.run
-        const record = await runEffect(
-          findAnswer(transcript, sessionId, input.answer ?? 1),
-          ctx.signal
-        )
+        const record = findAnswer(ctx.messages, input.answer ?? 1)
         if (record === undefined)
           throw answerBlockNotFound(
             input.answer === undefined || input.answer === 1
@@ -770,10 +756,10 @@ export const answerBlockTools = Effect.gen(function* () {
               )
         if (wanted.length === 0)
           throw answerBlockNotFound(`That message has ${countOf(bodies.length, "block")}.`)
-        const saved = await runEffect(
-          savedStore.forMessage(sessionId, record.messageId),
-          ctx.signal
-        )
+        const saved =
+          record.message_id === undefined
+            ? new Map<number, never>()
+            : await runEffect(savedStore.forMessage(sessionId, record.message_id), ctx.signal)
         let total = 0
         const shown = wanted.filter(({ body }, index) => {
           total += body.length

@@ -35,6 +35,7 @@ import { Context, Effect, Schema } from "effect"
 import type { TaskInferenceReview } from "./inference.js"
 import type { TaskDirectionChanged } from "./task-direction.js"
 import type { AutomationId } from "../automations/model.js"
+import { namedPublicRef } from "../public-ref.js"
 
 export interface TaskIntent {
   readonly asked: string
@@ -45,6 +46,11 @@ export interface WorkAttachmentContent {
   readonly metadata: TaskAttachmentRecord
   readonly data: Uint8Array
 }
+
+export const taskFileRef = (file: {
+  readonly name: string
+  readonly attachment_id: number
+}): string => namedPublicRef(file.name, `task-file:${file.attachment_id}`)
 
 export const taskFileHref = (taskRef: string, attachmentId: number): string =>
   `arden:task/${encodeURIComponent(taskRef)}/file/${attachmentId}`

@@ -5,6 +5,7 @@ import { makeVaultKeys, type VaultKeyBroker } from "../src/credentials/vault-key
 import { ActParametersSchema } from "../src/tools/browser-parameters.js"
 import {
   cardLines,
+  cardRef,
   CheckoutParametersSchema,
   findCard,
   frameThere,
@@ -113,6 +114,11 @@ describe("cards seen from the engine", () => {
     expect(findCard(list, "Visa ending 4242").id).toBe(CARD.id)
     expect(() => findCard(list, "Visa ending 0000")).toThrow()
     const twin = { ...CARD, id: "fedcba9876543210fedcba98" }
-    expect(() => findCard({ ...list, cards: [CARD, twin] }, "Visa ending 4242")).toThrow()
+    const twins = { ...list, cards: [CARD, twin] }
+    expect(() => findCard(twins, "Visa ending 4242")).toThrow()
+    expect(() => findCard(twins, CARD.id)).toThrow()
+    expect(findCard(twins, cardRef(twin)).id).toBe(twin.id)
+    expect(findCard(twins, cardRef(CARD)).id).toBe(CARD.id)
+    expect(cardLines(twins).join("\n")).toContain(cardRef(twin))
   })
 })

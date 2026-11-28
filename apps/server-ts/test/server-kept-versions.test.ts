@@ -6,13 +6,15 @@ import type {
   ResourceChange,
   ResourceVersion
 } from "@arden-hq/revisions/effect"
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 
 import {
   TaskProposalStore,
   type ProposeSpaceTaskInput
 } from "../src/persistence/proposals/store.js"
+import { RunQueries } from "../src/persistence/runs/queries.js"
+import type { ChatRunRecord } from "../src/persistence/runs/model.js"
 import { SessionQueries } from "../src/persistence/sessions/queries.js"
 import { SpaceStore, type PersistedSpace } from "../src/persistence/spaces/store.js"
 import type { TaskInferenceReview } from "../src/persistence/work/inference.js"
@@ -65,6 +67,29 @@ const mainSpaceRow: PersistedSpace = {
   created_at: "2026-09-01T00:00:00Z",
   updated_at: "2026-09-01T00:00:00Z",
   archived_at: null
+}
+
+const SESSIONS: ReadonlyMap<string, string> = new Map([
+  ["chat~two", "session-2"],
+  ["own~chat", "session-fixture"]
+])
+
+const ownRun: ChatRunRecord = {
+  runId: "run-fixture",
+  sessionId: "session-fixture",
+  turnId: "turn-own",
+  status: "running",
+  stopReason: null,
+  startedAt: DateTime.makeUnsafe("2026-11-04T10:00:00.000Z"),
+  updatedAt: DateTime.makeUnsafe("2026-11-04T10:00:00.000Z"),
+  endedAt: null,
+  lastSequence: null,
+  metadata: {},
+  errorCode: null,
+  errorMessage: null,
+  clientId: null,
+  modelId: null,
+  reasoningEffort: null
 }
 
 describe("task_propose after a review", () => {
@@ -126,7 +151,13 @@ describe("task_propose after a review", () => {
     state: null
   }
 
-  const fixture = (runSpaceId: string | null = SPACE) => {
+  const fixture = (
+    runSpaceId: string | null = SPACE,
+    chatTurnIds: { readonly turn: string | null; readonly owner: string | null } = {
+      turn: "turn-1",
+      owner: null
+    }
+  ) => {
     const state = { snapshot: hash("a") }
     const proposed: Array<ProposeSpaceTaskInput> = []
     const reviewedSpaces: Array<string> = []
@@ -147,9 +178,9 @@ describe("task_propose after a review", () => {
           session_ref: "chat~two",
           title: "Two",
           run_id: null,
-          turn_id: "turn-1",
+          turn_id: chatTurnIds.turn,
           status: null,
-          owner_turn_id: null,
+          owner_turn_id: chatTurnIds.owner,
           pending: 0,
           settled: true
         }
@@ -188,7 +219,13 @@ describe("task_propose after a review", () => {
           SessionQueries,
           partialService<SessionQueries["Service"]>("SessionQueries", {
             loadHistoryHeader: () => Effect.succeed(sessionHeader({ spaceId: runSpaceId })),
-            sessionIdForRef: (ref) => Effect.succeed(ref === "chat~two" ? "session-2" : null)
+            sessionIdForRef: (ref) => Effect.succeed(SESSIONS.get(ref) ?? null)
+          })
+        ),
+        Effect.provideService(
+          RunQueries,
+          partialService<RunQueries["Service"]>("RunQueries", {
+            get: () => Effect.succeed(ownRun)
           })
         ),
         Effect.provideService(Wiki, partialService<Wiki["Service"]>("Wiki", {})),
@@ -237,6 +274,36 @@ describe("task_propose after a review", () => {
     expect(proposed.map((input) => [input.spaceId, input.inferenceSnapshot])).toEqual([
       [undefined, state.snapshot]
     ])
+  })
+
+  it("cites the run's own chat when it works in no Space", async () => {
+    const { proposed, tools } = fixture(null)
+    const ctx = context()
+    await named(tools, "space_inference_review").execute({}, ctx)
+    await named(tools, "task_propose").execute(
+      create([{ kind: "chat", session_ref: "own~chat" }]),
+      ctx
+    )
+    expect(proposed[0]?.sources).toEqual([
+      { kind: "chat", session_id: "session-fixture", turn_id: "turn-own", revision: "turn-own" }
+    ])
+  })
+
+  it("cites a chat's person-written turn when its latest turn is unnamed", async () => {
+    const { proposed, tools } = fixture(SPACE, { turn: null, owner: "turn-9" })
+    const ctx = context()
+    await named(tools, "space_inference_review").execute({}, ctx)
+    await named(tools, "task_propose").execute(create([chatTurn]), ctx)
+    expect(proposed[0]?.sources).toEqual([
+      { kind: "chat", session_id: "session-2", turn_id: "turn-9", revision: "turn-9" }
+    ])
+  })
+
+  it("shows the review without internal ids", async () => {
+    const { tools } = fixture()
+    const reviewed = await named(tools, "space_inference_review").execute({}, context())
+    expect(reviewed.content).toContain("ship-it~k3x9ab")
+    expect(reviewed.content).not.toMatch(/task-1|session-2|turn-1|proposal_id|item_id/)
   })
 
   it("is refused before any review in this run", async () => {

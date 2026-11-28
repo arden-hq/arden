@@ -7,7 +7,11 @@ import type { OfferHolders } from "../src/persistence/permissions/offer.js"
 import type { PermissionRule } from "../src/persistence/permissions/rules.js"
 import type { PermissionStore } from "../src/persistence/permissions/store.js"
 import type { WorkStore } from "../src/persistence/work/store.js"
-import { makePermissionOffers, planPermissionOffer } from "../src/tools/permission-offer.js"
+import {
+  makePermissionOffers,
+  permissionRuleRef,
+  planPermissionOffer
+} from "../src/tools/permission-offer.js"
 import type { OfferFacts } from "../src/tools/permission-offer-facts.js"
 import { partialService, runAuthority, serverRunContext } from "./kit.js"
 
@@ -418,7 +422,7 @@ describe("changing or removing a rule from the person's words", () => {
     })
 
   it.each([
-    ["an id no rule of the run has", { rule: undefined }, "no_rule_id"],
+    ["a ref no rule of the run has", { rule: undefined }, "no_rule_ref"],
     ["the decision the rule already has", { decision: "allow" }, "already_set"],
     ["a rule on Arden's own jobs' list", { rule: rule({ kind: "system" }) }, "system_list"],
     [
@@ -439,4 +443,15 @@ describe("changing or removing a rule from the person's words", () => {
       ids(change({ rule: rule({ kind: "space", spaceId: "jobs" }), decision: "ask" }))
     ).toEqual([["space", "space:jobs"]])
   })
+})
+
+it("names a rule by its words and a short suffix, never its id", () => {
+  const rule = {
+    id: "0f8fad5b-d9cb-469f-a165-70867728950e",
+    subject: { kind: "tool", tool: "browser_act" } as const
+  }
+  const ref = permissionRuleRef(rule, [])
+  expect(ref).toMatch(/^browser-act~[0-9a-z]{6}$/u)
+  expect(ref).not.toContain(rule.id)
+  expect(permissionRuleRef({ ...rule, id: "other" }, [])).not.toBe(ref)
 })

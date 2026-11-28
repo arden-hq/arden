@@ -148,9 +148,12 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup().catch(() => undefined)
 })
 
-const started = async (provider: ReturnType<typeof rig>["provider"]) => {
-  const folder = await mkdtemp(join(tmpdir(), "arden-turn-runtime-"))
-  cleanups.push(() => rm(folder, { recursive: true, force: true }))
+const started = async (
+  provider: ReturnType<typeof rig>["provider"],
+  reopened?: { readonly folder: string; readonly sessionId: string }
+) => {
+  const folder = reopened?.folder ?? (await mkdtemp(join(tmpdir(), "arden-turn-runtime-")))
+  if (reopened === undefined) cleanups.push(() => rm(folder, { recursive: true, force: true }))
   const databasePath = join(folder, "arden.db")
   const server: ServerHandle = await startServer({
     port: 0,
@@ -167,13 +170,15 @@ const started = async (provider: ReturnType<typeof rig>["provider"]) => {
     const text = await response.text()
     return text === "" ? undefined : JSON.parse(text)
   }
-  const sessionId = sessionDecoders.createResponse(
-    await json(sessionRoutes.collection, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(newChat())
-    })
-  ).session_id
+  const sessionId =
+    reopened?.sessionId ??
+    sessionDecoders.createResponse(
+      await json(sessionRoutes.collection, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(newChat())
+      })
+    ).session_id
   const send = async (text: string, fields: Parameters<typeof messageInput>[2] = {}) =>
     chatDecoders.receipt(
       await json(chatRoutes.message, {
@@ -229,6 +234,7 @@ const started = async (provider: ReturnType<typeof rig>["provider"]) => {
     stop,
     answerQuestion,
     databasePath,
+    folder,
     sessionId
   }
 }
@@ -472,6 +478,28 @@ describe("a chat turn over the OpenAI SDK transport", () => {
       expect(model.exchanges.map(inputText).flatMap((text) => text.match(raw) ?? [])).toEqual([])
     }
   )
+
+  it("never replays a question id stored by an older version", { timeout: 60_000 }, async () => {
+    const model = rig(() => (wire) => answer(wire, "Hi."))
+    const first = await started(model.provider)
+    await first.settled(receiptRunId(await first.send("Hello")), "completed")
+    await first.stop()
+    const stale = `question:${"c".repeat(64)}`
+    const database = new DatabaseSync(first.databasePath)
+    database
+      .prepare(
+        "UPDATE session_messages SET message_json = replace(message_json, '[turn] Hello', ?) WHERE message_json LIKE '%[turn] Hello%'"
+      )
+      .run(
+        `[turn] <question_answer>{\\"question_id\\":\\"${stale}\\",\\"prompt\\":\\"Which colour?\\",\\"answer\\":\\"Blue\\"}</question_answer> see ${stale}`
+      )
+    database.close()
+    const chat = await started(model.provider, first)
+    await chat.settled(receiptRunId(await chat.send("Again")), "completed")
+    const seen = model.exchanges.map(inputText)
+    expect(seen.some((text) => text.includes("Which colour?"))).toBe(true)
+    expect(seen.filter((text) => text.includes("question:"))).toEqual([])
+  })
 
   it("never shows the model a question's id", { timeout: 60_000 }, async () => {
     const askUser: Script = (wire) => {

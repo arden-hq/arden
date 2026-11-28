@@ -57,6 +57,7 @@ import { pendingDecisionCards } from "./run-question-read.js"
 import { planGaps } from "../todos/items.js"
 import { readRunPlan, readTaskIntent, resolveTaskItem } from "./task-next-move.js"
 import { readRunTaskContext, readTaskWorkerContext } from "./space-jobs.js"
+import { findTaskFile, TASK_FILE_MATCH, taskFileProblem } from "./task-files.js"
 import { taskOpenSql, taskUnfinishedSql } from "./task-status-sql.js"
 import { type ApprovalRow, assertRunTaskAuthority, decodeRunApproval } from "./run-authority.js"
 import {
@@ -220,18 +221,18 @@ export const verifyTaskCompletion = Effect.fn("Work.verifyCompletion")(
       patch.completion_evidence,
       Effect.fn(function* (evidence) {
         if (evidence.kind === EVIDENCE_KIND.attachment) {
-          const [att] = yield* sql<{
-            readonly attachment_id: number
-            readonly name: string
-          }>`SELECT attachment_id, name FROM space_task_attachments
-            WHERE item_id = ${itemId} AND size > 0 AND length(data) = size
-              AND (attachment_id = ${evidence.attachment_id ?? null} OR name = ${evidence.name ?? null})
-            ORDER BY attachment_id DESC LIMIT 1`
-          if (!att)
+          const match = yield* findTaskFile(sql, itemId, {
+            attachment_id: evidence.attachment_id,
+            name: evidence.name
+          })
+          if (match.kind !== TASK_FILE_MATCH.found)
             return yield* workError(
               "invalid",
-              "The result file is missing or belongs to another Task. Save this Task's complete report before marking it done."
+              match.kind === TASK_FILE_MATCH.missing
+                ? "The result file is missing or belongs to another Task. Save this Task's complete report before marking it done."
+                : taskFileProblem(match, evidence.name ?? "")
             )
+          const att = match.file
           const label = `${evidence.description} — ${att.name}`
             .replace(/[\\[\]]/g, "\\$&")
             .replace(/[\r\n]+/g, " ")
