@@ -10,6 +10,18 @@ export const errorMessage = (cause: unknown, fallback?: string): string => {
   return fallback ?? String(cause)
 }
 
+export const errorChain = (cause: unknown): ReadonlyArray<Error> => {
+  const chain: Array<Error> = []
+  const seen = new Set<unknown>()
+  let current = cause
+  while (current instanceof Error && !seen.has(current)) {
+    seen.add(current)
+    chain.push(current)
+    current = current.cause
+  }
+  return chain
+}
+
 export const FAILURE_TEXT_LIMIT = 2_000
 
 export const redactedFailureText = (text: string): string =>

@@ -1,3 +1,4 @@
+import { inArdenWords } from "../restart-notice.js"
 import type { SqlClient } from "effect/unstable/sql"
 import { AutomationTriggerContextSchema } from "@arden-hq/protocol/effect/automations"
 import { ChatRunErrorCodeSchema } from "@arden-hq/protocol/effect/chat"
@@ -101,7 +102,7 @@ const makeAutomationRunObservation = (sql: SqlClient.SqlClient) => {
         } satisfies ObservedAutomationChatRun
       return {
         status: row.status === RUN_STATUS.cancelled ? OBSERVED_RUN.cancelled : OBSERVED_RUN.failed,
-        error: row.error_message ?? row.stop_reason ?? row.error_code ?? `Chat run ${row.status}`,
+        error: inArdenWords(row.error_message ?? row.stop_reason) ?? row.error_code ?? `Chat run ${row.status}`,
         errorCode: Schema.is(ChatRunErrorCodeSchema)(row.error_code) ? row.error_code : null,
         ...common
       } satisfies ObservedAutomationChatRun

@@ -27,7 +27,7 @@ import {
 import type { ModelProviderOptions, PowerHost } from "./config/options.js"
 import type { MigrationProgress } from "./runtime/diagnostics.js"
 import type { StartupPhase } from "./runtime/startup-phase.js"
-import { errorMessage } from "@arden-hq/std/errors"
+import { failureText } from "@arden-hq/std/errors"
 import { after } from "@arden-hq/std/timer"
 
 const CREDENTIAL_REQUEST_TIMEOUT_MS = 35_000
@@ -384,7 +384,7 @@ const replaceProvider = async (): Promise<void> => {
 }
 
 const diagnosticDetail = (cause: unknown): string =>
-  clipLine(errorMessage(cause).replace(/[\u0000-\u001f\u007f]+/g, " "), 500)
+  clipLine(failureText(cause, "Unknown failure"), 500)
 
 const handleMessage = async (input: unknown): Promise<void> => {
   if (isStopMessage(input)) {

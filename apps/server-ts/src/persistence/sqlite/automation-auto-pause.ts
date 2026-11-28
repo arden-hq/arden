@@ -1,3 +1,4 @@
+import { inArdenWords } from "../restart-notice.js"
 import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { SqlClient } from "effect/unstable/sql"
 import type { Statement } from "effect/unstable/sql/Statement"
@@ -219,7 +220,7 @@ export const givesUp = Effect.fn("AutomationGiveUp.givesUp")(function* (
     WHERE chat.run_id = ${input.chatRunId}`
   const refused = lasting[0]
   if (refused !== undefined && isLastingRunError(refused.error_code)) {
-    const error = (refused.error ?? "").trim()
+    const error = inArdenWords(refused.error ?? "").trim()
     return {
       kind: "lasting" as const,
       said: providerSentence(error) ?? (cutText(firstLine(error), 200) || "Its run failed."),

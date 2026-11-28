@@ -13,7 +13,7 @@ import {
   type ChatApprovalMode,
   type ChatRunErrorCode
 } from "@arden-hq/protocol/chat"
-import { errorMessage } from "@arden-hq/std/errors"
+import { errorChain, errorMessage, failureText } from "@arden-hq/std/errors"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { Cause, Effect, Result, Schedule, Schema } from "effect"
 import type { PlanReading } from "../models/plan-limits.js"
@@ -536,19 +536,12 @@ interface PersistedRunFailure {
 const CONTEXT_OVERFLOW_MESSAGE =
   "Your input exceeds this model's context window. Shorten the conversation or use a larger-context model."
 
-const persistedRunFailure = (cause: Cause.Cause<unknown>): PersistedRunFailure => {
+export const persistedRunFailure = (cause: Cause.Cause<unknown>): PersistedRunFailure => {
   const squashed = Cause.squash(cause)
-  const chain: Array<Error> = []
-  const seen = new Set<unknown>()
-  let current: unknown = squashed
-  while (current instanceof Error && !seen.has(current)) {
-    seen.add(current)
-    chain.push(current)
-    current = current.cause
-  }
-
-  const detail = [...chain].reverse().find((error) => error.message.trim().length > 0)
-  const message = detail?.message.trim().slice(0, 2_000) || "The assistant run failed"
+  const detail = errorChain(squashed)
+    .reverse()
+    .find((error) => error.message.trim().length > 0)
+  const message = failureText(detail?.message ?? "", "The assistant run failed")
   const code = providerErrorCode(squashed) ?? "runner_error"
   return code === CHAT_RUN_ERROR_CODE.contextLengthExceeded
     ? { code, message: CONTEXT_OVERFLOW_MESSAGE }
