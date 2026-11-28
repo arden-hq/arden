@@ -6,7 +6,9 @@ import path from "node:path";
 import { DirectCdpAdapter, handOver } from "../electron/browser-cdp-adapter.ts";
 import { EXTRA_CDP } from "../electron/browser-cdp-dom.ts";
 
-function createFakePage() {
+function createFakePage(
+  onCall: (method: string, params: Record<string, unknown> | undefined) => void = () => {}
+) {
   let attached = false;
   const calls: Array<{ method: string; params: Record<string, unknown> | undefined }> = [];
   const debuggerApi = Object.assign(new EventEmitter(), {
@@ -19,6 +21,7 @@ function createFakePage() {
     },
     sendCommand: async (method: string, params?: Record<string, unknown>) => {
       calls.push({ method, params });
+      onCall(method, params);
       if (method === "Emulation.setFocusEmulationEnabled") return {};
       if (method === "Target.getTargetInfo") return { targetInfo: { targetId: "T-1" } };
       if (method === EXTRA_CDP.getFullAXTree) {
@@ -166,6 +169,25 @@ describe("DirectCdpAdapter", () => {
     await expect(adapter.execute("tab-1", "snapshot", ["-i"])).rejects.toThrow(
       "belongs to the user"
     );
+    adapter.dispose();
+  });
+
+  test("taking control stops the command before its next CDP input", async () => {
+    let adapter: DirectCdpAdapter | undefined;
+    const page = createFakePage((method, params) => {
+      if (method === "Input.dispatchMouseEvent" && params?.type === "mouseMoved")
+        adapter?.cancel("tab-1");
+    });
+    const tab = { id: "tab-1", ownership: "agent", viewScale: 1, guest: page.guest };
+    adapter = new DirectCdpAdapter({
+      browserManager: { requireTab: () => tab, acquireAgentActivity: () => () => {} }
+    });
+    await adapter.execute("tab-1", "snapshot", ["-i"]);
+    await expect(adapter.execute("tab-1", "click", ["@e1"])).rejects.toThrow();
+    const sentAfterMove = page.calls
+      .slice(page.calls.findIndex((call) => call.params?.type === "mouseMoved") + 1)
+      .map((call) => call.method);
+    expect(sentAfterMove).toEqual([]);
     adapter.dispose();
   });
 });

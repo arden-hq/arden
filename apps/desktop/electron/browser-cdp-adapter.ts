@@ -141,6 +141,20 @@ async function openDirectCdpSession(
   return { targetId, debuggerApi, close };
 }
 
+function stoppableDebugger(debuggerApi: CdpDebugger, signal: AbortSignal): CdpDebugger {
+  return {
+    attach: (protocolVersion) => debuggerApi.attach(protocolVersion),
+    detach: () => debuggerApi.detach(),
+    isAttached: () => debuggerApi.isAttached(),
+    on: (event, listener) => debuggerApi.on(event, listener),
+    off: (event, listener) => debuggerApi.off(event, listener),
+    sendCommand: async (method, params, sessionId) => {
+      signal.throwIfAborted();
+      return debuggerApi.sendCommand(method, params, sessionId);
+    }
+  };
+}
+
 function titleCaseAction(value: unknown): string {
   const label = String(value ?? "")
     .replaceAll(/[-_]+/g, " ")
@@ -259,7 +273,10 @@ export class DirectCdpAdapter {
       controller.signal.throwIfAborted();
       const session = await this.#sessionFor(tabRef, tab);
       controller.signal.throwIfAborted();
-      return await run(session, controller.signal);
+      return await run(
+        { ...session, debuggerApi: stoppableDebugger(session.debuggerApi, controller.signal) },
+        controller.signal
+      );
     } catch (error) {
       this.#sessions.get(tabRef)?.close();
       this.#sessions.delete(tabRef);
