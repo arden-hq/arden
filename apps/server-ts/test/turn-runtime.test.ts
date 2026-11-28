@@ -1,0 +1,438 @@
+import { messageInput, receiptRunId } from "./fixtures/chat-requests.js"
+import { newChat } from "./fixtures/new-chat.js"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
+import { makeOpenAiResponsesProvider } from "@arden-hq/loop/providers/openai-responses"
+import { chatDecoders, chatRequests, chatRoutes } from "@arden-hq/protocol/chat"
+import { runDecoders, runRoutes } from "@arden-hq/protocol/runs"
+import { sessionDecoders, sessionRoutes } from "@arden-hq/protocol/sessions"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { startServer, type ServerHandle } from "../src/index.js"
+import type { ModelHost } from "../src/models/host.js"
+
+const headers = { "content-type": "application/json" }
+const MODEL = "fixture/gpt-test"
+const encoder = new TextEncoder()
+
+const modelHost: ModelHost = {
+  models: [
+    {
+      id: MODEL,
+      name: "GPT test",
+      provider: { id: "openai", name: "OpenAI" },
+      reasoningEfforts: [],
+      context: { hardLimit: 128_000, compactionTrigger: 100_000 }
+    }
+  ],
+  defaults: {
+    chatModelId: MODEL,
+    reasoningEfforts: {},
+    roles: {
+      background: { modelId: null, reasoningEffort: null },
+      helper: { modelId: null, reasoningEffort: null }
+    }
+  }
+}
+
+interface Wire {
+  readonly send: (event: Readonly<Record<string, unknown>>) => void
+  readonly end: () => void
+}
+
+interface Exchange {
+  readonly body: Readonly<Record<string, unknown>>
+  readonly signal: AbortSignal | undefined
+}
+
+type Script = (wire: Wire, exchange: Exchange) => void | Response
+
+const sse = (script: Script, exchange: Exchange): Response => {
+  let open = true
+  let replaced: Response | undefined
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const result = script(
+        {
+          send: (event) => {
+            if (open) controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`))
+          },
+          end: () => {
+            if (!open) return
+            open = false
+            controller.close()
+          }
+        },
+        exchange
+      )
+      if (result instanceof Response) replaced = result
+    }
+  })
+  return (
+    replaced ??
+    new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })
+  )
+}
+
+const usage = { input_tokens: 12, input_tokens_details: { cached_tokens: 0 }, output_tokens: 3 }
+
+const answer = (wire: Wire, text: string): void => {
+  wire.send({ type: "response.output_text.delta", output_index: 0, delta: text })
+  wire.send({
+    type: "response.completed",
+    response: {
+      id: `resp-${text.length}`,
+      output: [
+        {
+          id: `msg-${text.length}`,
+          type: "message",
+          role: ROLE.assistant,
+          content: [{ type: "output_text", text }],
+          status: "completed"
+        }
+      ],
+      usage
+    }
+  })
+  wire.end()
+}
+
+const TURN_MARK = "[turn] "
+
+const isOwnChatTurn = (body: Readonly<Record<string, unknown>>): boolean => {
+  const tools = Array.isArray(body["tools"]) ? body["tools"] : []
+  return tools.length > 0 && JSON.stringify(body["input"] ?? []).includes(TURN_MARK)
+}
+
+const rig = (pick: (exchange: Exchange, index: number) => Script) => {
+  const exchanges: Array<Exchange> = []
+  const fetchImpl: typeof globalThis.fetch = async (_input, init) => {
+    const text = typeof init?.body === "string" ? init.body : "{}"
+    const exchange: Exchange = {
+      body: JSON.parse(text) as Readonly<Record<string, unknown>>,
+      signal: init?.signal ?? undefined
+    }
+    if (!isOwnChatTurn(exchange.body)) return sse((wire) => answer(wire, "ok"), exchange)
+    exchanges.push(exchange)
+    return sse(pick(exchange, exchanges.length - 1), exchange)
+  }
+  const provider = makeOpenAiResponsesProvider({
+    fetch: fetchImpl,
+    auth: { headers: async () => ({ authorization: "Bearer test" }) }
+  })
+  return { provider, exchanges }
+}
+
+const inputText = (exchange: Exchange): string => JSON.stringify(exchange.body["input"] ?? [])
+
+const cleanups: Array<() => Promise<void>> = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup().catch(() => undefined)
+})
+
+const started = async (provider: ReturnType<typeof rig>["provider"]) => {
+  const folder = await mkdtemp(join(tmpdir(), "arden-turn-runtime-"))
+  cleanups.push(() => rm(folder, { recursive: true, force: true }))
+  const server: ServerHandle = await startServer({
+    port: 0,
+    databasePath: join(folder, "arden.db"),
+    sharedSkillRoots: [],
+    memory: false,
+    idleCompactionAfterMs: 0,
+    provider,
+    modelHost
+  })
+  cleanups.push(() => server.stop())
+  const json = async (path: string, init?: RequestInit): Promise<unknown> => {
+    const response = await server.fetch(path, init)
+    const text = await response.text()
+    return text === "" ? undefined : JSON.parse(text)
+  }
+  const sessionId = sessionDecoders.createResponse(
+    await json(sessionRoutes.collection, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(newChat())
+    })
+  ).session_id
+  const send = async (text: string) =>
+    chatDecoders.receipt(
+      await json(chatRoutes.message, {
+        method: "POST",
+        headers,
+        body: chatRequests.message(messageInput(sessionId, `${TURN_MARK}${text}`)).body
+      })
+    )
+  const status = async (runId: string) =>
+    runDecoders.detail(await json(runRoutes.detail(runId))).status
+  const settled = (runId: string, expected: string) =>
+    expect.poll(() => status(runId), { timeout: 20_000, interval: 100 }).toBe(expected)
+  const history = async () =>
+    chatDecoders.history(
+      await json(chatRoutes.history({ sessionId, limit: 100, window: { kind: "latest" } }))
+    ).messages
+  const turnWork = async (turnId: string) =>
+    (
+      await server.fetch(
+        chatRoutes.turnWork({
+          sessionId,
+          turnId,
+          limit: 100,
+          view: "full",
+          window: { kind: "latest" }
+        })
+      )
+    ).text()
+  const cancel = async (runId: string) => {
+    const response = await server.fetch(chatRoutes.cancel, {
+      method: "POST",
+      headers,
+      body: chatRequests.cancel({ kind: "run", runId })
+    })
+    return { ok: response.ok, body: await response.json() }
+  }
+  return { send, status, settled, history, turnWork, cancel }
+}
+
+const assistantTexts = (messages: ReadonlyArray<{ readonly role: string }>): Array<string> =>
+  messages.flatMap((message) =>
+    message.role === ROLE.assistant && "content" in message && typeof message.content === "string"
+      ? [message.content]
+      : []
+  )
+
+describe("a chat turn over the OpenAI SDK transport", () => {
+  it(
+    "streams reasoning, runs a tool call, and answers in the next step",
+    { timeout: 60_000 },
+    async () => {
+      const model = rig((exchange) =>
+        inputText(exchange).includes("function_call_output")
+          ? (wire) => answer(wire, "It is noon.")
+          : (wire) => {
+              wire.send({
+                type: "response.reasoning_summary_text.delta",
+                output_index: 0,
+                delta: "Checking the clock."
+              })
+              wire.send({
+                type: "response.output_item.added",
+                output_index: 1,
+                item: {
+                  type: "function_call",
+                  id: "fc-1",
+                  call_id: "call-time",
+                  name: "current_time",
+                  arguments: "",
+                  status: "in_progress"
+                }
+              })
+              wire.send({
+                type: "response.function_call_arguments.delta",
+                output_index: 1,
+                delta: "{}"
+              })
+              wire.send({
+                type: "response.function_call_arguments.done",
+                output_index: 1,
+                name: "current_time"
+              })
+              wire.send({
+                type: "response.completed",
+                response: {
+                  id: "resp-tool",
+                  output: [
+                    {
+                      type: "reasoning",
+                      id: "rs-1",
+                      summary: [{ type: "summary_text", text: "Checking the clock." }],
+                      status: "completed"
+                    },
+                    {
+                      type: "function_call",
+                      id: "fc-1",
+                      call_id: "call-time",
+                      name: "current_time",
+                      arguments: "{}",
+                      status: "completed"
+                    }
+                  ],
+                  usage
+                }
+              })
+              wire.end()
+            }
+      )
+      const chat = await started(model.provider)
+      const runId = receiptRunId(await chat.send("What time is it?"))
+      await chat.settled(runId, "completed")
+
+      expect(model.exchanges.length).toBeGreaterThanOrEqual(2)
+      const followUp = model.exchanges.at(-1)
+      expect(followUp === undefined ? "" : inputText(followUp)).toContain("call-time")
+      const messages = await chat.history()
+      expect(assistantTexts(messages)).toContain("It is noon.")
+      const user = messages.find((message) => message.role === ROLE.user)
+      const work = await chat.turnWork(user?.turn_id ?? "")
+      expect(work).toContain("call-time")
+      expect(work).toContain("current_time")
+    }
+  )
+
+  it(
+    "replays the previous turn's encrypted reasoning on the next turn",
+    { timeout: 60_000 },
+    async () => {
+      const model = rig((exchange) =>
+        inputText(exchange).includes("Next")
+          ? (wire) => answer(wire, "Second answer.")
+          : (wire) => {
+              wire.send({ type: "response.output_text.delta", output_index: 1, delta: "First." })
+              wire.send({
+                type: "response.completed",
+                response: {
+                  id: "resp-reasoned",
+                  output: [
+                    {
+                      type: "reasoning",
+                      id: "rs-kept",
+                      encrypted_content: "sealed-thought",
+                      summary: [],
+                      status: "completed"
+                    },
+                    {
+                      id: "msg-first",
+                      type: "message",
+                      role: ROLE.assistant,
+                      content: [{ type: "output_text", text: "First." }],
+                      status: "completed"
+                    }
+                  ],
+                  usage
+                }
+              })
+              wire.end()
+            }
+      )
+      const chat = await started(model.provider)
+      await chat.settled(receiptRunId(await chat.send("Think first")), "completed")
+      await chat.settled(receiptRunId(await chat.send("Next")), "completed")
+      const next = model.exchanges.at(-1)
+      expect(next === undefined ? "" : inputText(next)).toContain("sealed-thought")
+    }
+  )
+
+  it(
+    "stops a streaming turn on cancel and answers the next message",
+    { timeout: 60_000 },
+    async () => {
+      let streaming: () => void = () => {}
+      const begun = new Promise<void>((resolve) => {
+        streaming = resolve
+      })
+      let closed = false
+      const model = rig((exchange) =>
+        inputText(exchange).includes("Again")
+          ? (wire) => answer(wire, "Back again.")
+          : (wire, current) => {
+              wire.send({ type: "response.output_text.delta", output_index: 0, delta: "Long" })
+              current.signal?.addEventListener("abort", () => {
+                closed = true
+              })
+              streaming()
+            }
+      )
+      const chat = await started(model.provider)
+      const runId = receiptRunId(await chat.send("Write a long story"))
+      await begun
+      const stopped = await chat.cancel(runId)
+      expect(stopped.ok).toBe(true)
+      expect(() => chatDecoders.cancel(stopped.body)).not.toThrow()
+      await chat.settled(runId, "cancelled")
+      await expect.poll(() => closed, { timeout: 5_000 }).toBe(true)
+
+      const next = receiptRunId(await chat.send("Again"))
+      await chat.settled(next, "completed")
+      expect(assistantTexts(await chat.history())).toContain("Back again.")
+    }
+  )
+
+  it(
+    "answers a message sent while the previous turn is still streaming",
+    { timeout: 60_000 },
+    async () => {
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let streaming: () => void = () => {}
+      const begun = new Promise<void>((resolve) => {
+        streaming = resolve
+      })
+      const model = rig((exchange) =>
+        inputText(exchange).includes("Second")
+          ? (wire) => answer(wire, "Both seen.")
+          : (wire) => {
+              wire.send({ type: "response.output_text.delta", output_index: 0, delta: "Fir" })
+              streaming()
+              void held.then(() => answer(wire, "First."))
+            }
+      )
+      const chat = await started(model.provider)
+      const first = receiptRunId(await chat.send("First"))
+      await begun
+      const second = await chat.send("Second")
+      release()
+      await chat.settled(first, "completed")
+      if (second.run.kind === "run" && second.run.run_id !== first)
+        await chat.settled(second.run.run_id, "completed")
+      await expect
+        .poll(async () => assistantTexts(await chat.history()), { timeout: 20_000 })
+        .toContain("Both seen.")
+    }
+  )
+
+  it("retries a provider 500 and completes the turn", { timeout: 60_000 }, async () => {
+    const model = rig((_exchange, index) =>
+      index === 0
+        ? () =>
+            new Response(JSON.stringify({ error: { message: "upstream hiccup" } }), {
+              status: 500,
+              headers
+            })
+        : (wire) => answer(wire, "Recovered.")
+    )
+    const chat = await started(model.provider)
+    const runId = receiptRunId(await chat.send("Hello"))
+    await chat.settled(runId, "completed")
+    expect(model.exchanges.length).toBeGreaterThanOrEqual(2)
+    expect(assistantTexts(await chat.history())).toContain("Recovered.")
+  })
+
+  it(
+    "ends a turn the provider refuses with an error and answers the next message",
+    { timeout: 60_000 },
+    async () => {
+      const model = rig((exchange) =>
+        inputText(exchange).includes("Again")
+          ? (wire) => answer(wire, "Fine now.")
+          : () =>
+              new Response(
+                JSON.stringify({
+                  error: {
+                    message: "Unsupported parameter",
+                    type: "invalid_request_error",
+                    code: "unsupported_parameter"
+                  }
+                }),
+                { status: 400, headers }
+              )
+      )
+      const chat = await started(model.provider)
+      await chat.settled(receiptRunId(await chat.send("Hello")), "error")
+      await chat.settled(receiptRunId(await chat.send("Again")), "completed")
+      expect(assistantTexts(await chat.history())).toContain("Fine now.")
+    }
+  )
+})
