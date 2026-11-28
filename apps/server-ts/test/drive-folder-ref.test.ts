@@ -1,7 +1,10 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 
-import { UploadParametersSchema } from "../src/tools/google-drive-upload.js"
+import type { DriveUploadStore } from "../src/persistence/drive-uploads/store.js"
+import type { GoogleToolConnections } from "../src/tools/google-accounts.js"
+import type { SharedFileAccess } from "../src/tools/shared-files.js"
+import { makeDriveFileTools, UploadParametersSchema } from "../src/tools/google-drive-upload.js"
 import { parseFileRef } from "../src/tools/google-drive-support.js"
 
 describe("drive folder reference", () => {
@@ -30,5 +33,43 @@ describe("drive folder reference", () => {
     })
     expect(decoded.folder).toBe("ann@example.com:1AbCdEfGhIjKlMnOp")
     expect(Object.keys(decoded)).not.toContain("folder_id")
+  })
+})
+
+describe("drive_upload", () => {
+  it("refuses a malformed folder before it reserves anything at Google", async () => {
+    const calls: Array<string> = []
+    const tools = makeDriveFileTools({
+      google: { accounts: () => [] } as unknown as GoogleToolConnections,
+      files: {
+        prepare: async () => {
+          calls.push("prepare")
+          return []
+        }
+      } as unknown as SharedFileAccess,
+      uploads: {
+        get: () => Effect.sync(() => undefined),
+        reserve: () => Effect.sync(() => calls.push("reserve"))
+      } as unknown as DriveUploadStore["Service"]
+    })
+    const upload = tools.find((tool) => tool.definition.name === "drive_upload")
+    const ctx = {
+      run: { sessionId: "chat" },
+      signal: new AbortController().signal,
+      toolCallId: "call-1",
+      messages: []
+    }
+    await expect(
+      upload?.definition.approvalPrompt?.(
+        {
+          account_ref: "ann@example.com",
+          file: { path: "/tmp/a.txt" },
+          folder: "not a folder",
+          operation_key: "upload-a"
+        },
+        ctx as never
+      )
+    ).rejects.toThrow(/file_ref/u)
+    expect(calls).toEqual([])
   })
 })

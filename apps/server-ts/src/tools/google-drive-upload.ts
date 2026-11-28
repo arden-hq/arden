@@ -286,6 +286,7 @@ export const makeDriveFileTools = (services: DriveFileServices): ReadonlyArray<S
   const { google, files, uploads } = services
   const call = makeGoogleClient(google, "google_drive")
   const reserveUpload = async (input: UploadInput, ctx: Ctx): Promise<DriveUploadReservation> => {
+    if (input.folder !== undefined) parseFileRef(input.folder)
     const key = keyFor(google, input, ctx)
     const hash = requestHash(input, key)
     const existing = await runEffect(uploads.get(key), ctx.signal)

@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
 
+import { namedPublicRef } from "../src/persistence/public-ref.js"
 import { findTaskFile, TASK_FILE_MATCH } from "../src/persistence/sqlite/task-files.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { taskFileRef, WorkStore } from "../src/persistence/work/store.js"
@@ -67,4 +68,9 @@ it("tells two same-named Task files apart by ref and refuses the bare name", asy
     file: { attachment_id: outcome.lone.attachment_id }
   })
   expect(outcome.unknown).toEqual({ kind: TASK_FILE_MATCH.missing })
+})
+
+it("names a thing with no ASCII letters without calling it an automation", () => {
+  expect(namedPublicRef("Привет", "id-1")).toMatch(/^item~[0-9a-z]{6}$/u)
+  expect(namedPublicRef("Привет", "id-2")).not.toBe(namedPublicRef("Привет", "id-1"))
 })

@@ -65,7 +65,7 @@ const suffix = (value: Buffer, length = 6): string => {
 }
 
 const slug = (value: string): string =>
-  slugify(value, { normalize: "nfkd-ascii", max: 56, trimCut: true, fallback: "automation" })
+  slugify(value, { normalize: "nfkd-ascii", max: 56, trimCut: true, fallback: "item" })
 
 export const namedPublicRef = (
   name: string,
