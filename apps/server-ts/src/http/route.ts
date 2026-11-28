@@ -23,6 +23,7 @@ type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 export interface RouteEntry {
   readonly method: RouteMethod
   readonly path: HttpRouter.PathInput
+  readonly query?: Schema.Top
 }
 
 type ParamsInput = Schema.Struct.Fields
@@ -185,13 +186,15 @@ const makeRoute = <
 ): DefinedRoute<Ctx> => {
   const decodeParams =
     spec.params === undefined ? undefined : Schema.decodeUnknownEffect(Schema.Struct(spec.params))
+  const querySchema = spec.query === undefined ? undefined : toQuerySchema(spec.query)
   const decodeQuery =
-    spec.query === undefined ? undefined : Schema.decodeUnknownEffect(toQuerySchema(spec.query))
+    querySchema === undefined ? undefined : Schema.decodeUnknownEffect(querySchema)
   const decodeBody = spec.payload === undefined ? undefined : decodePayload(spec.payload)
   const status = spec.status ?? 200
   return {
     method,
     path,
+    ...(querySchema === undefined ? {} : { query: querySchema }),
     build: (ctx, services) =>
       HttpRouter.route(
         method,
@@ -271,7 +274,9 @@ export const defineRoutes = <Ctx, RInit>(
     patch: makeMethod<Ctx>("PATCH"),
     delete: makeMethod<Ctx>("DELETE")
   })
-  const endpoints: ReadonlyArray<RouteEntry> = routes.map(({ method, path }) => ({ method, path }))
+  const endpoints: ReadonlyArray<RouteEntry> = routes.map(({ method, path, query }) =>
+    query === undefined ? { method, path } : { method, path, query }
+  )
   const layer = HttpRouter.use(
     Effect.fn("http.registerRoutes")(function* (router) {
       const ctx = yield* init

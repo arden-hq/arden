@@ -258,7 +258,7 @@ export const SessionEndConflictSchema = withExtras({
   running: SessionEndRunningSchema
 })
 
-export const SessionEndQuerySchema = Schema.Struct({ stop: QueryBooleanSchema })
+export const SessionEndQuerySchema = Schema.Struct({ stop: Schema.optionalKey(QueryBooleanSchema) })
 
 const SessionTargetSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(SESSION_TARGET.latest) }),

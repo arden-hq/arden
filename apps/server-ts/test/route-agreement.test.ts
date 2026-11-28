@@ -1,4 +1,5 @@
 import { HISTORY_WINDOW, TURN_WORK_VIEW } from "@arden-hq/protocol/chat"
+import { Schema } from "effect"
 import { expect, it } from "vitest"
 import { automationRoutes } from "@arden-hq/protocol/automations"
 import { browserProcedureRoutes } from "@arden-hq/protocol/browser-procedures"
@@ -41,19 +42,24 @@ type Builders<R> = {
 
 interface RouteTable {
   readonly paths: ReadonlyArray<readonly [name: string, path: string]>
+  readonly built: ReadonlyArray<readonly [name: string, path: string]>
 }
 
 const table = <R extends object>(
   routes: R,
   builders: Builders<R> & Readonly<Record<string, () => string>>
-): RouteTable => ({
-  paths: [
-    ...Object.entries(routes).flatMap(([name, value]) =>
-      typeof value === "string" ? [[name, value] as const] : []
-    ),
-    ...Object.entries(builders).map(([name, build]) => [name, build()] as const)
-  ]
-})
+): RouteTable => {
+  const built = Object.entries(builders).map(([name, build]) => [name, build()] as const)
+  return {
+    paths: [
+      ...Object.entries(routes).flatMap(([name, value]) =>
+        typeof value === "string" ? [[name, value] as const] : []
+      ),
+      ...built
+    ],
+    built
+  }
+}
 
 const sessionId = "session-1"
 const spaceId = "space-1"
@@ -101,6 +107,7 @@ const tables: Readonly<Record<string, RouteTable>> = {
   spaceRoutes: table(spaceRoutes, {
     item: () => spaceRoutes.item(spaceId),
     archive: () => spaceRoutes.archive(spaceId, { stop: true }),
+    archiveIdle: () => spaceRoutes.archive(spaceId, { stop: false }),
     conversation: () => spaceRoutes.conversation(spaceId),
     page: () => spaceRoutes.page(spaceId),
     restore: () => spaceRoutes.restore(spaceId),
@@ -208,6 +215,8 @@ const tables: Readonly<Record<string, RouteTable>> = {
     onboarding: () => sessionRoutes.onboarding(sessionId),
     triage: () => sessionRoutes.triage(sessionId),
     archive: () => sessionRoutes.archive(sessionId, { stop: true }),
+    archiveIdle: () => sessionRoutes.archive(sessionId, { stop: false }),
+    permanentDeleteIdle: () => sessionRoutes.permanentDelete(sessionId, { stop: false }),
     permanentDelete: () => sessionRoutes.permanentDelete(sessionId, { stop: false })
   }),
   answerBlockRoutes: table(answerBlockRoutes, {
@@ -263,8 +272,7 @@ const tables: Readonly<Record<string, RouteTable>> = {
   })
 }
 
-const endpointPatterns = (): ReadonlyArray<RegExp> =>
-  ardenEndpoints.map((endpoint) => {
+const patternOf = (endpoint: (typeof ardenEndpoints)[number]): RegExp => {
     const source = endpoint.path
       .split("/")
       .map((segment) =>
@@ -272,7 +280,9 @@ const endpointPatterns = (): ReadonlyArray<RegExp> =>
       )
       .join("/")
     return new RegExp(`^${source}$`)
-  })
+}
+
+const endpointPatterns = (): ReadonlyArray<RegExp> => ardenEndpoints.map(patternOf)
 
 it("matches every protocol route to an ArdenApi endpoint path", () => {
   const patterns = endpointPatterns()
@@ -282,4 +292,22 @@ it("matches every protocol route to an ArdenApi endpoint path", () => {
       .map(([name, path]) => `${routes}.${name} → ${path}`)
   )
   expect(unmatched).toEqual([])
+})
+
+it("decodes every built protocol route's query with each same-path endpoint that reads one", () => {
+  const rejected = Object.entries(tables).flatMap(([routes, { built }]) =>
+    built.flatMap(([name, path]) => {
+      const [pathname = path, search = ""] = path.split("?")
+      const query = Object.fromEntries(new URLSearchParams(search))
+      return ardenEndpoints
+        .filter((endpoint) => endpoint.query !== undefined && patternOf(endpoint).test(pathname))
+        .filter(
+          (endpoint) =>
+            endpoint.query !== undefined &&
+            Schema.decodeUnknownExit(endpoint.query)(query)._tag === "Failure"
+        )
+        .map((endpoint) => `${routes}.${name} → ${endpoint.method} ${path}`)
+    })
+  )
+  expect(rejected).toEqual([])
 })

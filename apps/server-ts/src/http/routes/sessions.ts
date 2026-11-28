@@ -1,4 +1,4 @@
-import { QUERY_BOOLEAN } from "@arden-hq/protocol/common"
+import { queryFlag } from "@arden-hq/protocol/common"
 import { BrowserScopeInputSchema } from "@arden-hq/protocol/effect/browser-scope"
 import {
   BranchSessionRequestSchema,
@@ -141,7 +141,7 @@ const listOptions = (query: typeof SessionListQuerySchema.Type): SessionListQuer
     ...filter,
     ...page,
     scope: query.scope,
-    live: query.live === true || query.live === QUERY_BOOLEAN.true,
+    live: queryFlag(query.live),
     limit: query.limit,
     sort: query.sort
   }
@@ -255,10 +255,10 @@ export const sessionRoutes = defineRoutes(
     const endChat = Effect.fn("SessionRoutes.endChat")(function* (
       sessionId: string,
       action: ChatEnd,
-      stop: boolean | "true" | "false"
+      stop: (typeof SessionEndQuerySchema.Type)["stop"]
     ) {
       const ended = yield* chatStop
-        .end({ sessionId, action, stop: stop === true || stop === QUERY_BOOLEAN.true })
+        .end({ sessionId, action, stop: queryFlag(stop) })
         .pipe(
           Effect.tapError((error) =>
             error instanceof SessionStoreError
@@ -378,7 +378,7 @@ export const sessionRoutes = defineRoutes(
 
     const permanentDelete = Effect.fn("SessionRoutes.permanentDelete")(function* (
       sessionId: string,
-      stop: boolean | "true" | "false"
+      stop: (typeof SessionEndQuerySchema.Type)["stop"]
     ) {
       yield* endChat(sessionId, "delete", stop)
       yield* fileCleanup.drainAfterDelete()
