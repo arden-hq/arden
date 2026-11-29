@@ -104,8 +104,10 @@ export const modelSettingsResponse = (
 
 const endpointFailed = (error: ModelEndpointsError) => {
   switch (error.reason) {
-    case STORE_REASON.invalid:
-      return Effect.fail(unprocessable())
+    case STORE_REASON.invalid: {
+      const detail = error.message.trim()
+      return Effect.fail(unprocessable(detail.length > 0 ? { detail } : undefined))
+    }
     case STORE_REASON.not_found:
       return Effect.fail(notFound())
     case STORE_REASON.storage:
@@ -168,7 +170,7 @@ export const modelRoutes = defineRoutes(
       ) => Effect.Effect<A, ModelEndpointsError>
     ) =>
       decodeChatEndpointDraftEffect(payload).pipe(
-        Effect.mapError(unprocessable),
+        Effect.mapError(() => unprocessable()),
         Effect.flatMap((draft) => run(draft).pipe(Effect.catch(endpointFailed)))
       )
 
@@ -179,7 +181,7 @@ export const modelRoutes = defineRoutes(
       ) => Effect.Effect<A, ModelEndpointsError>
     ) =>
       decodeModelEndpointDraftEffect(payload).pipe(
-        Effect.mapError(unprocessable),
+        Effect.mapError(() => unprocessable()),
         Effect.flatMap((draft) => run(draft).pipe(Effect.catch(endpointFailed)))
       )
 

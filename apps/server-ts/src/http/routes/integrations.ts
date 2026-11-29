@@ -158,17 +158,18 @@ const serverResponse = (server: McpServer) => ({
 })
 
 const googleError = (error: GoogleConnectionError) => {
+  const detail = error.message.trim()
   if (
     error.reason === GOOGLE_CONNECTION_REASON.accessDenied ||
     error.reason === GOOGLE_CONNECTION_REASON.authRequired ||
     error.reason === GOOGLE_CONNECTION_REASON.invalidResponse
   )
-    return new StoreInvalid({})
+    return new StoreInvalid(detail.length > 0 ? { detail } : {})
   if (
     error.reason === GOOGLE_CONNECTION_REASON.notConfigured ||
     error.reason === GOOGLE_CONNECTION_REASON.provider
   )
-    return serviceUnavailable()
+    return serviceUnavailable(detail.length > 0 ? { detail } : undefined)
   return storeErrorToHttp({ reason: error.reason, message: error.message })
 }
 

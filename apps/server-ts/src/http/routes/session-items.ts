@@ -178,7 +178,7 @@ const wireTerminal = (terminal: TerminalInfo, cursor: number): SessionTerminal =
 
 const scriptStoreError = (error: ScriptStoreError) =>
   error.reason === SCRIPT_STORE_REASON.unsafe_retry
-    ? new StoreInvalid({})
+    ? new StoreInvalid({ detail: error.message })
     : storeErrorToHttp({ reason: error.reason, message: error.message })
 
 const scriptAccessError = (error: unknown) => {
@@ -250,10 +250,10 @@ export const sessionItemRoutes = defineRoutes(
       const record = yield* ownedScript(ref, sessionId)
       const run = yield* message
         .detachedRun({ sessionId: record.originSessionId, runId: record.originRunId })
-        .pipe(Effect.mapError(serviceUnavailable))
+        .pipe(Effect.mapError(() => serviceUnavailable()))
       const host = yield* Effect.try({
         try: () => workflowHost.forRun(run),
-        catch: serviceUnavailable
+        catch: () => serviceUnavailable()
       })
       const retried = yield* runner
         .retry({

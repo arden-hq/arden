@@ -157,11 +157,23 @@ const handleRouteError = (
   }
   if (error instanceof StructuredCompletionError) {
     const mapped = failureToResponse(completionErrorToHttp(error))
-    if (mapped !== null) return Effect.succeed(mapped)
+    if (mapped !== null) {
+      return mapped.status >= 500
+        ? Effect.logError(`${method} ${path} answered ${mapped.status}`, error).pipe(
+            Effect.as(mapped)
+          )
+        : Effect.succeed(mapped)
+    }
   }
   if (error instanceof WikiError) {
     const mapped = failureToResponse(wikiErrorToHttp(error))
-    if (mapped !== null) return Effect.succeed(mapped)
+    if (mapped !== null) {
+      return mapped.status >= 500
+        ? Effect.logError(`${method} ${path} answered ${mapped.status}`, error).pipe(
+            Effect.as(mapped)
+          )
+        : Effect.succeed(mapped)
+    }
   }
   if (isStoreErrorShape(error)) {
     return logStoreFailure(error).pipe(

@@ -133,20 +133,20 @@ const historyError = (error: ChatHistoryFailure) => {
 }
 
 const messageError = (error: ChatMessageFailure) => {
-  if (error instanceof ChatMessageConflictError) return new StoreConflict({})
+  if (error instanceof ChatMessageConflictError) return new StoreConflict({ detail: error.message })
   if (error.reason === CHAT_MESSAGE_FAILURE.runner) return internalError(error)
   return storeErrorToHttp({ reason: error.reason, message: error.message })
 }
 
 const queueError = (error: ChatWriteFailure) => {
-  if (error instanceof ChatWriteConflictError) return new StoreConflict({})
+  if (error instanceof ChatWriteConflictError) return new StoreConflict({ detail: error.message })
   if (error.reason === CHAT_WRITE_FAILURE.terminal) return internalError(error)
   return storeErrorToHttp({ reason: error.reason, message: error.message })
 }
 
 const connectionStoreError = (error: ToolExecutionStoreError) =>
   error.reason === TOOL_STORE_FAILURE.blocked
-    ? new StoreConflict({})
+    ? new StoreConflict({ detail: error.message })
     : storeErrorToHttp({ reason: error.reason, message: error.message })
 
 const connectionCheckError = (error: ConnectionCheckError) => {

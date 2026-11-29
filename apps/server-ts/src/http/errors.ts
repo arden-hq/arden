@@ -4,10 +4,7 @@ import {
   STRUCTURED_COMPLETION_FAILURE,
   type StructuredCompletionError
 } from "../models/structured-completion.js"
-import { SpaceStoreError } from "../persistence/spaces/store.js"
 import { STORE_REASON, type StoreReason } from "../persistence/errors.js"
-import { SessionStoreError } from "../persistence/sessions/store.js"
-import { ModelStoreError } from "../persistence/models/store.js"
 import { WIKI_ERROR_REASON, type WikiError } from "../wiki/errors.js"
 
 const STORE_REASONS: ReadonlySet<string> = new Set(Object.values(STORE_REASON))
@@ -77,13 +74,10 @@ const statuses: {
 export const storeErrorToHttp = <R extends StoreReason>(error: {
   readonly reason: R
   readonly message: string
-}): StoreReasonHttp[R] =>
-  statuses[error.reason](ownerWorded(error) ? error.message : undefined, error)
-
-const ownerWorded = (error: object): boolean =>
-  error instanceof SessionStoreError ||
-  error instanceof SpaceStoreError ||
-  error instanceof ModelStoreError
+}): StoreReasonHttp[R] => {
+  const detail = error.message.trim()
+  return statuses[error.reason](detail.length > 0 ? detail : undefined, error)
+}
 
 interface StoreFailure<R extends StoreReason = StoreReason> {
   readonly reason: R
@@ -160,10 +154,12 @@ export const failureToResponse = (error: unknown): HttpServerResponse.HttpServer
       : jsonStatus(error.status, error.body)
   }
   if (error instanceof StoreConflict) {
-    return jsonStatus(409, error.detail === undefined ? {} : { detail: error.detail })
+    const detail = error.detail?.trim()
+    return detail ? jsonStatus(409, { detail }) : HttpServerResponse.empty({ status: 409 })
   }
   if (error instanceof StoreInvalid) {
-    return jsonStatus(422, error.detail === undefined ? {} : { detail: error.detail })
+    const detail = error.detail?.trim()
+    return detail ? jsonStatus(422, { detail }) : HttpServerResponse.empty({ status: 422 })
   }
   if (error instanceof OutputSchemaRejected) return jsonStatus(422, { detail: error.detail })
   if (error instanceof CompletionUnavailable) return jsonStatus(503, { detail: error.detail })

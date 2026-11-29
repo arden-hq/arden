@@ -59,6 +59,45 @@ describe("a chat model the server does not list", () => {
         { status: 422, body: { detail: "Model nope is not available" } },
         { status: 422, body: { detail: "Model nope is not available" } }
       ])
+      await server.stop()
+      const offline = await startServer({
+        port: 0,
+        databasePath: join(directory, "arden.db"),
+        provider: {
+          complete: async () => {
+            throw new Error("should not be called for unavailable model")
+          }
+        },
+        modelHost: {
+          models: [{ ...modelHost.models[0], id: "other", name: "Other" }],
+          defaults: { ...modelHost.defaults, chatModelId: "other" }
+        },
+        sharedSkillRoots: []
+      })
+      try {
+        const sent = await offline.fetch("/chat/message", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            session_id,
+            client_id: "c1",
+            message: "hello",
+            images: [],
+            reply_to: [],
+            approval_reply: { kind: "none" },
+            approval_mode: { kind: "current" },
+            sent_from: { kind: "typed" },
+            capture: { kind: "none" },
+            output_schema: { kind: "free" }
+          })
+        })
+        expect({ status: sent.status, body: await sent.json() }).toEqual({
+          status: 422,
+          body: { detail: "Model served is not available" }
+        })
+      } finally {
+        await offline.stop()
+      }
     } finally {
       await server.stop()
       await rm(directory, { recursive: true, force: true })
