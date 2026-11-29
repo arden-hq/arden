@@ -115,6 +115,7 @@ const composeServer = (
     filename: root.databaseFile,
     dataDir: root.dir,
     managedOutputs: root.managedOutputs,
+    conversations: root.conversations,
     record,
     models: options.modelHost,
     refreshModelHost: options.refreshModelHost

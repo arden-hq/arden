@@ -168,13 +168,9 @@ export const compactExpiredAgentSessions = Effect.fn(
           const metadata = yield* decodeJson(JsonObjectSchema, row.metadata ?? "{}")
           const agent = metadata["agent"]
           const forkOrigin = metadata["fork_origin"]
-          const legacyFork = metadata["fork_of"]
           const metadataJson = yield* encodeJson(JsonObjectSchema, {
             ...(agent === undefined ? {} : { agent }),
             ...(forkOrigin === undefined ? {} : { fork_origin: forkOrigin }),
-            ...(forkOrigin === undefined && legacyFork !== undefined
-              ? { fork_of: legacyFork }
-              : {}),
             agent_trace_retained_at: retainedAt,
             agent_trace_retained_run_id: row.run_id
           })

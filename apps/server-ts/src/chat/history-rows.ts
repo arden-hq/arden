@@ -66,17 +66,11 @@ import {
 } from "@arden-hq/protocol/effect/chat"
 import { isActiveRunStatus } from "@arden-hq/protocol/runs"
 import { isAgentInstruction } from "@arden-hq/protocol/views"
-import {
-  INTERACTION_KIND,
-  INTERACTION_OUTCOME,
-  INTERACTION_SOURCE,
-  ROLE
-} from "@arden-hq/std/message-vocabulary"
+import { INTERACTION_KIND, INTERACTION_SOURCE, ROLE } from "@arden-hq/std/message-vocabulary"
 import { cutText } from "@arden-hq/std/text"
 import { DateTime, Effect, Option, Predicate, Schema } from "effect"
 import { contentText } from "../lib/text.js"
 import { isJsonObject } from "../persistence/json.js"
-import { isLegacyRestartInterruption, RESTART_INTERRUPTION } from "../persistence/restart-notice.js"
 import type { ChatRunRecord } from "../persistence/runs/model.js"
 import { upgradeQuestionData } from "../persistence/runs/stored-question-data.js"
 import type {
@@ -697,8 +691,6 @@ const projectInteraction = (
   assignment: AgentAssignment | undefined
 ): ProjectedMessage | null => {
   const conversation = surface === "conversation"
-  const storedContent = contentText(envelope.content)
-  const legacyRestart = isLegacyRestartInterruption(storedContent)
   const decodedSender = decoded(StoredInteractionSenderSchema, envelope)
   const assignmentTask =
     decodedSender?.kind === INTERACTION_KIND.assignment &&
@@ -719,16 +711,8 @@ const projectInteraction = (
   )
     return null
   if (decodedSender === undefined) return null
-  const sender = wireSender(
-    decodedSender.kind === INTERACTION_KIND.completion && legacyRestart
-      ? { ...decodedSender, outcome: INTERACTION_OUTCOME.interrupted }
-      : decodedSender
-  )
-  const storedResult = decoded(StoredAgentResultSchema, envelope.agent_result)
-  const result =
-    storedResult !== undefined && legacyRestart
-      ? { ...storedResult, content: RESTART_INTERRUPTION }
-      : storedResult
+  const sender = wireSender(decodedSender)
+  const result = decoded(StoredAgentResultSchema, envelope.agent_result)
   const communication = conversation
     ? decoded(CommunicationEnvelopeSchema, envelope.communication)
     : undefined
@@ -742,7 +726,7 @@ const projectInteraction = (
       ...base,
       ...sender,
       role: ROLE.interaction,
-      content: legacyRestart ? RESTART_INTERRUPTION : (assignmentTask ?? base.content),
+      content: assignmentTask ?? base.content,
       forwarded_from: forwardedRow(envelope.forwarded_from),
       from_chat:
         fromChat === undefined

@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 import { sessionForkOriginFromMetadata } from "../persistence/sessions/fork-origin.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
@@ -70,12 +70,7 @@ export const chatSummaryTools = Effect.gen(function* () {
       execute: async (input, ctx, effects) => {
         const snapshot = await runEffect(sessions.loadHeaderSnapshot(ctx.run.sessionId), ctx.signal)
         const fork =
-          snapshot === null
-            ? undefined
-            : sessionForkOriginFromMetadata(
-                snapshot.metadata,
-                DateTime.formatIso(snapshot.header.startedAt)
-              )
+          snapshot === null ? undefined : sessionForkOriginFromMetadata(snapshot.metadata)
         if (fork === undefined)
           throw toolRefusal(
             "This run is not a fork of a chat, so there is no chat to summarize.",

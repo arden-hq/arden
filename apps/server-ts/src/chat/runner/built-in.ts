@@ -167,7 +167,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
       automationId,
       policy,
       header,
-      fork: metadata["fork_origin"] !== undefined || metadata["fork_of"] !== undefined,
+      fork: metadata["fork_origin"] !== undefined,
       ownRun: runAutomationId !== null
     }
   })

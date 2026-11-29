@@ -128,6 +128,7 @@ import {
   makeDriveUploadStore,
   makeManagedOutputLifecycleStore
 } from "./managed-output-lifecycle.js"
+import { makeArtifactNames } from "../artifact-names.js"
 import {
   makeToolResultObjects,
   type ToolResultObjectStore
@@ -148,6 +149,7 @@ export interface SqlitePersistenceOptions {
   readonly record?: { readonly storage: ReleaseStorage; readonly version: string } | undefined
   readonly dataDir: string | null
   readonly managedOutputs?: string | undefined
+  readonly conversations?: string | undefined
 }
 
 interface BuiltStores {
@@ -309,7 +311,9 @@ export const sqliteStoresOnWriter = (
         reader,
         queue: writes,
         beforeCommit: () => tellAtCommit,
-        toolResults: () => toolResults
+        toolResults: () => toolResults,
+        artifactNames:
+          options.conversations === undefined ? undefined : makeArtifactNames(options.conversations)
       })
       const fileLifecycle = makeManagedOutputLifecycleStore({ writer, reader })
       const managedOutputs = options.managedOutputs

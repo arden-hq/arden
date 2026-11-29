@@ -1,4 +1,3 @@
-import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 import {
   MODEL_RESET_SCOPE,
   MODEL_SETTINGS_CHANGE,
@@ -245,22 +244,3 @@ export const selectRole = (
   runtime: ModelSettingsRuntime
 ): Result.Result<ModelAssignment, SettingsFault> =>
   resolveAssign(snapshot(stored, runtime.defaults).effective.roles[role], runtime)
-
-export const migrateLegacyRoles = (json: string): string => {
-  const parsed = parseJsonTextOrUndefined(json)
-  if (typeof parsed !== "object" || parsed === null) return json
-  const overrides = (parsed as { roleOverrides?: unknown }).roleOverrides
-  if (typeof overrides !== "object" || overrides === null || !("workflow" in overrides)) return json
-  const legacy = overrides as Record<
-    "workflow" | "auxiliary" | "memory",
-    ModelAssignment | undefined
-  >
-  const wf = legacy.workflow ?? assign()
-  return JSON.stringify({
-    ...parsed,
-    roleOverrides: {
-      background: wf.modelId === null ? (legacy.memory ?? assign()) : wf,
-      helper: legacy.auxiliary ?? assign()
-    }
-  })
-}

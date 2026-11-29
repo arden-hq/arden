@@ -11,8 +11,8 @@ import {
   toolKindOf,
   toolRetry
 } from "@arden-hq/protocol/chat"
-import { isJsonObject, type JsonObject } from "../json.js"
-import { upgradeQuestionData } from "../runs/stored-question-data.js"
+import { isJsonObject, type JsonObject } from "../../json.js"
+import { upgradeQuestionData } from "../../runs/stored-question-data.js"
 
 type ToolUpgrade = (event: JsonObject) => JsonObject
 

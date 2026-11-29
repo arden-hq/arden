@@ -492,12 +492,9 @@ type ResponsesTool =
     }
 
 const NAMESPACE_PREFIX = "arden_"
-const LEGACY_NAMESPACE: ReadonlyMap<string, string> = new Map([["browser_tools", "browser"]])
 
 export const providerNamespace = (group: string): string =>
-  group.startsWith(NAMESPACE_PREFIX)
-    ? group
-    : `${NAMESPACE_PREFIX}${LEGACY_NAMESPACE.get(group) ?? group}`
+  group.startsWith(NAMESPACE_PREFIX) ? group : `${NAMESPACE_PREFIX}${group}`
 
 const functionTool = (tool: ToolDeclaration): FunctionTool => {
   if (tool.name.trim().length === 0 || asRecord(tool.parameters) === null)

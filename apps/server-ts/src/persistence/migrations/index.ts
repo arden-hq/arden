@@ -40,6 +40,7 @@ import { spaceTaskRefs } from "./0211_space_task_refs.js"
 import { taskCallArgumentRefs } from "./0212_task_call_argument_refs.js"
 import { connectionItemRefs } from "./0213_connection_item_refs.js"
 import { storedRefForms } from "./0214_stored_ref_forms.js"
+import { retireReadTimeUpgraders } from "./0215_retire_read_time_upgraders.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -102,7 +103,8 @@ export const migrations: ReadonlyArray<Migration> = [
   spaceTaskRefs,
   taskCallArgumentRefs,
   connectionItemRefs,
-  storedRefForms
+  storedRefForms,
+  retireReadTimeUpgraders
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

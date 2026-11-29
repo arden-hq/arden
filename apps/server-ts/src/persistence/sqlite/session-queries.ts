@@ -284,7 +284,7 @@ export const makeSessionQueries = ({
             SELECT purpose FROM scheduled_tasks WHERE task_id = ${row.origin_automation_id}`.pipe(
             Effect.mapError(corrupt("Session job classification is unavailable"))
           )
-    const forkOrigin = sessionForkOriginFromMetadata(metadata, row.started_at)
+    const forkOrigin = sessionForkOriginFromMetadata(metadata)
     const header = yield* Schema.decodeUnknownEffect(SessionHistoryHeaderSchema)({
       originJobPurpose: jobs[0]?.purpose ?? null,
       sessionId: row.session_id,

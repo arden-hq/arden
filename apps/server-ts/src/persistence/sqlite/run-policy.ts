@@ -306,11 +306,7 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(
         FROM (SELECT 1) AS one
         LEFT JOIN sessions AS run_chat ON run_chat.session_id = ${options.sessionId}
         LEFT JOIN sessions AS chat ON chat.session_id =
-          COALESCE(
-            json_extract(run_chat.metadata, '$.fork_origin.sourceSessionId'),
-            json_extract(run_chat.metadata, '$.fork_of.source_session_id'),
-            run_chat.session_id
-          )`
+          COALESCE(json_extract(run_chat.metadata, '$.fork_origin.sourceSessionId'), run_chat.session_id)`
       if (
         owner === undefined ||
         facts === undefined ||
@@ -340,9 +336,8 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(
         SELECT source.session_id, json_extract(source.metadata, '$.approval_mode') AS approval_mode
         FROM sessions AS copy
         JOIN scheduled_tasks AS automation ON automation.task_id = copy.origin_automation_id
-        JOIN sessions AS source ON source.session_id = COALESCE(
-          json_extract(copy.metadata, '$.fork_origin.sourceSessionId'),
-          json_extract(copy.metadata, '$.fork_of.source_session_id'))
+        JOIN sessions AS source
+          ON source.session_id = json_extract(copy.metadata, '$.fork_origin.sourceSessionId')
         WHERE copy.session_id = ${options.sessionId} AND copy.session_type = 'chat'
           AND copy.parent_session_id IS NOT NULL AND ${userAutomationSql("automation")}`
       if (copy !== undefined) {

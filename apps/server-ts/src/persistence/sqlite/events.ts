@@ -171,7 +171,7 @@ const decodeRecord = Effect.fn("SqliteChatEventStore.decodeRecord")(function* (
   record: JournalRecord,
   operation: "read" | "follow"
 ) {
-  const event = yield* decodeStoredChatEvent(record.data, record.streamId).pipe(
+  const event = yield* decodeStoredChatEvent(record.data).pipe(
     Effect.mapError((cause) => eventError(operation, "Stored Chat event is corrupt", cause))
   )
   if (event.type !== record.type)
