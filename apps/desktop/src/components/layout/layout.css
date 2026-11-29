@@ -250,6 +250,7 @@
       :is(
         .layout-card,
         .arden-callout,
+        .line,
         .list-row,
         .list-row-line,
         [data-line],
@@ -260,6 +261,7 @@
       :is(
         .layout-card,
         .arden-callout,
+        .line,
         .list-row,
         .list-row-line,
         [data-line],
@@ -269,6 +271,7 @@
       :is(
           .layout-card,
           .arden-callout,
+          .line,
           .list-row,
           .list-row-line,
           [data-line],
@@ -288,6 +291,7 @@
         :is(
           .layout-card,
           .arden-callout,
+          .line,
           .list-row,
           .list-row-line,
           [data-line],
@@ -298,6 +302,7 @@
         :is(
           .layout-card,
           .arden-callout,
+          .line,
           .list-row,
           .list-row-line,
           [data-line],
@@ -307,6 +312,7 @@
         :is(
             .layout-card,
             .arden-callout,
+            .line,
             .list-row,
             .list-row-line,
             [data-line],
@@ -367,8 +373,7 @@
   > :last-child:is(
     .arden-button[data-size="sm"]:is([data-variant="ghost"], [data-variant="danger"])
   )
-),
-.content-line .arden-callout:has(> .arden-button[data-size="sm"]:last-child) {
+) {
   --callout-end-hang: var(--button-pad-inline-sm);
 }
 .arden-callout:has(> .arden-icon-button:last-child) {

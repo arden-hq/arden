@@ -13,7 +13,7 @@ import {
   type StorageSpaceLimit
 } from "@arden-hq/protocol/storage";
 import { countOf, formatBytes, listWords } from "@arden-hq/std/count";
-import { useCallback, useMemo, useRef, useState, type Ref } from "react";
+import { Fragment, useCallback, useMemo, useRef, useState, type Ref } from "react";
 import { revealLocalPath } from "@/actions/localFiles";
 import { fetchArchivedSessions } from "@/actions/session-archive";
 import { refreshSessions } from "@/actions/session-roster";
@@ -665,7 +665,7 @@ function StorageRetentionSettings() {
           {RETENTION_RULES.map((rule) => {
             const days = view === null ? null : daysOf(view[rule.key]);
             return (
-              <div key={rule.key} className="contents">
+              <Fragment key={rule.key}>
                 <SettingsSwitchRow
                   title={rule.title}
                   detail={rule.detail}
@@ -683,7 +683,7 @@ function StorageRetentionSettings() {
                     onChange={(d) => edit({ [rule.key]: keptFor(d) })}
                   />
                 )}
-              </div>
+              </Fragment>
             );
           })}
           {pending !== null && (
