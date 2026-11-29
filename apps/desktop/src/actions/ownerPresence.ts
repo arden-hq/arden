@@ -1,5 +1,5 @@
-import { runEncoders, runRoutes } from "@arden-hq/protocol/runs";
-import { apiJson } from "@/api/core";
+import { runDecoders, runEncoders, runRoutes } from "@arden-hq/protocol/runs";
+import { apiDecoded } from "@/api/core";
 import { startVisiblePoll } from "@/lib/dom/visiblePoll";
 
 export function startOwnerPresence(): () => void {
@@ -7,7 +7,7 @@ export function startOwnerPresence(): () => void {
   let sequence = 0;
   const send = (active: boolean) => {
     sequence += 1;
-    void apiJson<void>(runRoutes.ownerPresence, {
+    void apiDecoded(runRoutes.ownerPresence, runDecoders.ownerPresence, {
       method: "POST",
       body: runEncoders.ownerPresence({ client_id: clientId, sequence, active }),
       timeout: 5_000

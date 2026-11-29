@@ -14,6 +14,7 @@ import {
   PAGE_NEXT,
   WORK_PAGE_SCOPE,
   WORK_PAGE_START,
+  workDecoders,
   workRequests,
   workRoutes,
   type CreateSpaceTaskAttachmentInput,
@@ -28,7 +29,7 @@ import {
   type StopSpaceTaskResponse,
   type TaskChange
 } from "@arden-hq/protocol/spaces/work";
-import { apiDecoded, apiJson, isApiStatus } from "@/api/core";
+import { apiDecoded, isApiStatus } from "@/api/core";
 import type { Space } from "@/api/types";
 
 export async function createSpaceMemoryPage(key: string): Promise<Space> {
@@ -53,11 +54,11 @@ export function conversationSessionIdOf(detail: SpaceDetail | undefined): string
 }
 
 export function fetchSpacesOverview(): Promise<SpacesOverview> {
-  return apiJson<SpacesOverview>(spaceRoutes.overview);
+  return apiDecoded(spaceRoutes.overview, spaceDecoders.overview);
 }
 
 export function savePinnedSpaces(spaceIds: readonly string[]): Promise<SpacesOverview> {
-  return apiJson<SpacesOverview>(spaceRoutes.pinned, {
+  return apiDecoded(spaceRoutes.pinned, spaceDecoders.overview, {
     method: "PUT",
     body: spaceRequests.pinned({ space_ids: spaceIds })
   });
@@ -74,7 +75,7 @@ export async function fetchSpaceByRef(spaceRef: string): Promise<Space | undefin
 
 export async function fetchTaskByRef(taskRef: string): Promise<SpaceTask | undefined> {
   try {
-    return await apiJson<SpaceTask>(workRoutes.byRef(taskRef));
+    return await apiDecoded(workRoutes.byRef(taskRef), workDecoders.task);
   } catch (error) {
     if (isApiStatus(error, 404)) return undefined;
     throw error;
@@ -82,18 +83,18 @@ export async function fetchTaskByRef(taskRef: string): Promise<SpaceTask | undef
 }
 
 export function fetchSpaceDetail(key: string): Promise<SpaceDetail> {
-  return apiJson<SpaceDetail>(spaceRoutes.item(key));
+  return apiDecoded(spaceRoutes.item(key), spaceDecoders.detail);
 }
 
 export function createSpaceConversation(key: string): Promise<SpaceConversationResponse> {
-  return apiJson<SpaceConversationResponse>(spaceRoutes.conversation(key), { method: "POST" });
+  return apiDecoded(spaceRoutes.conversation(key), spaceDecoders.conversation, { method: "POST" });
 }
 
 export function updateSpaceTask(
   currentTask: SpaceTask,
   changes: ReadonlyArray<TaskChange>
 ): Promise<SpaceTask> {
-  return apiJson<SpaceTask>(workRoutes.item(currentTask.item_id), {
+  return apiDecoded(workRoutes.item(currentTask.item_id), workDecoders.task, {
     method: "PATCH",
     body: workRequests.update(currentTask, changes)
   });
@@ -122,7 +123,7 @@ export function generateSpaceInstructions(key: string): Promise<Space> {
 }
 
 export function stopSpaceTask(task: SpaceTask): Promise<StopSpaceTaskResponse> {
-  return apiJson<StopSpaceTaskResponse>(workRoutes.stop(task.item_id), {
+  return apiDecoded(workRoutes.stop(task.item_id), workDecoders.stop, {
     method: "POST",
     body: workRequests.stop(task)
   });
@@ -159,7 +160,7 @@ function workPageOptions(query: WorkQuery, cursor: string | undefined): SpaceWor
 }
 
 export async function fetchWorkPage(query: WorkQuery, cursor?: string): Promise<WorkPart> {
-  const page = await apiJson<SpaceWorkPage>(workRoutes.page(workPageOptions(query, cursor)));
+  const page = await apiDecoded(workRoutes.page(workPageOptions(query, cursor)), workDecoders.page);
   return { page, nextCursor: page.next.kind === PAGE_NEXT.more ? page.next.cursor : undefined };
 }
 
@@ -170,7 +171,7 @@ export async function moveTaskToChatApi({
   itemId: string;
   sessionId: string;
 }): Promise<void> {
-  await apiJson(workRoutes.taskChat(itemId), {
+  await apiDecoded(workRoutes.taskChat(itemId), workDecoders.ok, {
     method: "POST",
     body: workRequests.moveToChat({ session_id: sessionId })
   });
@@ -183,7 +184,7 @@ export async function markTaskResultRead({
   itemId: string;
   resultKey: string;
 }): Promise<void> {
-  await apiJson(workRoutes.resultRead(itemId), {
+  await apiDecoded(workRoutes.resultRead(itemId), workDecoders.ok, {
     method: "POST",
     body: workRequests.resultRead({ result_key: resultKey })
   });
@@ -193,7 +194,7 @@ export function createSpaceTaskAttachment(
   itemId: string,
   input: CreateSpaceTaskAttachmentInput
 ): Promise<SpaceTaskAttachment> {
-  return apiJson<SpaceTaskAttachment>(workRoutes.attachmentUpload(itemId), {
+  return apiDecoded(workRoutes.attachmentUpload(itemId), workDecoders.attachment, {
     method: "POST",
     body: workRequests.attachment(input)
   });

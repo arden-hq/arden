@@ -1,4 +1,5 @@
 import {
+  automationDecoders,
   automationRequests,
   automationRoutes,
   type AutomationEventCatalogEntry,
@@ -9,32 +10,26 @@ import {
   type ToggleAutomationResponse,
   type UpdateAutomationInput
 } from "@arden-hq/protocol/automations";
-import { apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 import type { Automation, AutomationRun } from "@/api/types";
 
 export async function listAutomationsApi(): Promise<Automation[]> {
-  const r = await apiJson<{ readonly automations: ReadonlyArray<Automation> }>(
-    automationRoutes.collection
-  );
+  const r = await apiDecoded(automationRoutes.collection, automationDecoders.list);
   return [...r.automations];
 }
 
 export async function listAutomationRunsApi(taskId: string, limit = 30): Promise<AutomationRun[]> {
-  const r = await apiJson<{ readonly runs: ReadonlyArray<AutomationRun> }>(
-    automationRoutes.runs(taskId, { limit })
-  );
+  const r = await apiDecoded(automationRoutes.runs(taskId, { limit }), automationDecoders.runs);
   return [...r.runs];
 }
 
 export async function fetchEventCatalogApi(): Promise<AutomationEventCatalogEntry[]> {
-  const response = await apiJson<{ readonly events: ReadonlyArray<AutomationEventCatalogEntry> }>(
-    automationRoutes.eventCatalog
-  );
+  const response = await apiDecoded(automationRoutes.eventCatalog, automationDecoders.eventCatalog);
   return [...response.events];
 }
 
 export async function createAutomationApi(payload: CreateAutomationInput): Promise<Automation> {
-  return apiJson<Automation>(automationRoutes.collection, {
+  return apiDecoded(automationRoutes.collection, automationDecoders.automation, {
     method: "POST",
     body: automationRequests.create(payload)
   });
@@ -44,7 +39,7 @@ export async function updateAutomationApi(
   taskId: string,
   patch: UpdateAutomationInput
 ): Promise<Automation> {
-  return apiJson<Automation>(automationRoutes.item(taskId), {
+  return apiDecoded(automationRoutes.item(taskId), automationDecoders.automation, {
     method: "PATCH",
     body: automationRequests.update(patch)
   });
@@ -54,26 +49,26 @@ export async function resetAutomationSettingApi(
   taskId: string,
   setting: SystemAutomationSetting
 ): Promise<Automation> {
-  return apiJson<Automation>(automationRoutes.reset(taskId), {
+  return apiDecoded(automationRoutes.reset(taskId), automationDecoders.automation, {
     method: "POST",
     body: automationRequests.reset({ setting })
   });
 }
 
 export async function generateAutomationDescriptionApi(taskId: string): Promise<Automation> {
-  return apiJson<Automation>(automationRoutes.description(taskId), {
+  return apiDecoded(automationRoutes.description(taskId), automationDecoders.automation, {
     method: "POST"
   });
 }
 
 export async function toggleAutomationApi(taskId: string): Promise<ToggleAutomationResponse> {
-  return apiJson<ToggleAutomationResponse>(automationRoutes.toggle(taskId), {
+  return apiDecoded(automationRoutes.toggle(taskId), automationDecoders.toggled, {
     method: "POST"
   });
 }
 
 export async function runAutomationApi(taskId: string): Promise<RunAutomationResponse> {
-  return apiJson<RunAutomationResponse>(automationRoutes.run(taskId), {
+  return apiDecoded(automationRoutes.run(taskId), automationDecoders.started, {
     method: "POST"
   });
 }
@@ -82,13 +77,13 @@ export async function runAutomationWithEventApi(
   taskId: string,
   runId: number
 ): Promise<RunAutomationResponse> {
-  return apiJson<RunAutomationResponse>(automationRoutes.runWithEvent(taskId, runId), {
+  return apiDecoded(automationRoutes.runWithEvent(taskId, runId), automationDecoders.started, {
     method: "POST"
   });
 }
 
 export async function deleteAutomationApi(taskId: string): Promise<DeleteAutomationResponse> {
-  return apiJson<DeleteAutomationResponse>(automationRoutes.item(taskId), {
+  return apiDecoded(automationRoutes.item(taskId), automationDecoders.deleted, {
     method: "DELETE"
   });
 }

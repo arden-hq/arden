@@ -1,13 +1,18 @@
-import { runRoutes, type SessionUsageReport, type UsageReport } from "@arden-hq/protocol/runs";
+import {
+  runDecoders,
+  runRoutes,
+  type SessionUsageReport,
+  type UsageReport
+} from "@arden-hq/protocol/runs";
 
-import { apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 
 export const getUsageReportApi = (days: number): Promise<UsageReport> =>
-  apiJson<UsageReport>(runRoutes.usage({ days }));
+  apiDecoded(runRoutes.usage({ days }), runDecoders.usage);
 
 export const getSessionUsageApi = (
   sessionId: string,
   limit: number,
   signal: AbortSignal
 ): Promise<SessionUsageReport> =>
-  apiJson<SessionUsageReport>(runRoutes.sessionUsage(sessionId, { limit }), { signal });
+  apiDecoded(runRoutes.sessionUsage(sessionId, { limit }), runDecoders.sessionUsage, { signal });

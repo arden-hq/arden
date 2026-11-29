@@ -12,7 +12,6 @@ import {
   SENT_FROM,
   PAGE_BOUNDS,
   type CancelInput,
-  type ChatAcknowledgement,
   type ChatApprovalMode,
   type ChatCaptureVia,
   type ChatImageInput,
@@ -38,8 +37,12 @@ import {
   type ToolResultValueResponse,
   type ToolResultValueRouteOptions
 } from "@arden-hq/protocol/chat";
-import { todoRoutes, type EffectiveSessionTodoResponse } from "@arden-hq/protocol/sessions/todos";
-import { apiDecoded, apiJson } from "@/api/core";
+import {
+  todoDecoders,
+  todoRoutes,
+  type EffectiveSessionTodoResponse
+} from "@arden-hq/protocol/sessions/todos";
+import { apiDecoded } from "@/api/core";
 
 export type { HistoryMessage, HistoryPage, HistoryResponse, TurnWorkResponse };
 
@@ -149,14 +152,14 @@ export async function cancelQueuedMessageApi(sessionId: string, clientId: string
 }
 
 export async function submitConnectionResultApi(input: ConnectionResultInput): Promise<void> {
-  await apiJson<ChatAcknowledgement>(chatRoutes.connectionResult, {
+  await apiDecoded(chatRoutes.connectionResult, chatDecoders.acknowledgement, {
     method: "POST",
     body: chatRequests.connectionResult(input)
   });
 }
 
 export function resumeConnectionsApi(): Promise<ConnectionResumeResponse> {
-  return apiJson<ConnectionResumeResponse>(chatRoutes.connectionResume, {
+  return apiDecoded(chatRoutes.connectionResume, chatDecoders.connectionResume, {
     method: "POST"
   });
 }
@@ -186,21 +189,21 @@ export function getToolCallApi(
   options: ToolCallRouteOptions,
   init: { readonly signal?: AbortSignal } = {}
 ): Promise<ToolCallResponse> {
-  return apiJson<ToolCallResponse>(chatRoutes.toolCall(options), init);
+  return apiDecoded(chatRoutes.toolCall(options), chatDecoders.toolCall, init);
 }
 
 export function getToolResultValueApi(
   options: ToolResultValueRouteOptions
 ): Promise<ToolResultValueResponse> {
-  return apiJson<ToolResultValueResponse>(chatRoutes.toolResultValue(options));
+  return apiDecoded(chatRoutes.toolResultValue(options), chatDecoders.toolResultValue);
 }
 
 export function getActiveRunsApi(): Promise<RunsStatus> {
-  return apiJson<RunsStatus>(chatRoutes.runsStatus);
+  return apiDecoded(chatRoutes.runsStatus, chatDecoders.runsStatus);
 }
 
 export async function submitToolResult(input: ToolResultInput): Promise<void> {
-  await apiJson<ChatAcknowledgement>(chatRoutes.toolResult, {
+  await apiDecoded(chatRoutes.toolResult, chatDecoders.acknowledgement, {
     method: "POST",
     body: chatRequests.toolResult(input)
   });
@@ -229,5 +232,5 @@ export async function cancelRun(
 }
 
 export function getSessionTodoApi(sessionId: string): Promise<EffectiveSessionTodoResponse> {
-  return apiJson<EffectiveSessionTodoResponse>(todoRoutes.item(sessionId));
+  return apiDecoded(todoRoutes.item(sessionId), todoDecoders.item);
 }

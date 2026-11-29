@@ -1,6 +1,5 @@
 import {
   type ApprovalMode,
-  type DefaultApprovalMode,
   permissionDecoders,
   permissionRoutes,
   type NewPermissionRule,
@@ -11,10 +10,10 @@ import {
   type PermissionWordsCompiled,
   type SessionPermission
 } from "@arden-hq/protocol/permissions";
-import { apiDecoded, apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 
 export function getSessionPermission(sessionId: string): Promise<SessionPermission> {
-  return apiJson<SessionPermission>(permissionRoutes.session(sessionId));
+  return apiDecoded(permissionRoutes.session(sessionId), permissionDecoders.session);
 }
 
 const PERMISSIONS_EVENT = "arden-permissions-changed";
@@ -32,19 +31,19 @@ export async function setSessionPermission(
   sessionId: string,
   mode: "read_only" | "ask" | "safe" | "allow"
 ): Promise<SessionPermission> {
-  return apiJson<SessionPermission>(permissionRoutes.session(sessionId), {
+  return apiDecoded(permissionRoutes.session(sessionId), permissionDecoders.session, {
     method: "PATCH",
     body: JSON.stringify({ approval_mode: mode })
   });
 }
 
 export async function getDefaultApprovalMode(): Promise<ApprovalMode> {
-  const answer = await apiJson<DefaultApprovalMode>(permissionRoutes.defaultMode);
+  const answer = await apiDecoded(permissionRoutes.defaultMode, permissionDecoders.defaultMode);
   return answer.approval_mode;
 }
 
 export async function setDefaultApprovalMode(mode: ApprovalMode): Promise<ApprovalMode> {
-  const answer = await apiJson<DefaultApprovalMode>(permissionRoutes.defaultMode, {
+  const answer = await apiDecoded(permissionRoutes.defaultMode, permissionDecoders.defaultMode, {
     method: "PUT",
     body: JSON.stringify({ approval_mode: mode })
   });
@@ -79,7 +78,7 @@ export async function compileRuleWords(
   text: string,
   list: PermissionRuleList
 ): Promise<PermissionWordsCompiled> {
-  return apiJson<PermissionWordsCompiled>(permissionRoutes.compileWords, {
+  return apiDecoded(permissionRoutes.compileWords, permissionDecoders.compiledWords, {
     method: "POST",
     body: JSON.stringify({ text, list })
   });

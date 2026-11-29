@@ -9,10 +9,11 @@ import {
   type SpaceTask,
   type TaskChange,
   isTaskUnfinished,
+  workDecoders,
   workRequests,
   workRoutes
 } from "@arden-hq/protocol/spaces/work";
-import { apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 import { getState } from "@/stores";
 import { changeTask, refreshTasks, useTaskStore } from "@/stores/tasks";
 import { appendError, appendStatus } from "@/actions/_shared";
@@ -59,7 +60,7 @@ export async function startChatTask(request: string): Promise<void> {
       await changeTask(current, namedRequest(request));
       return;
     }
-    const task = await apiJson<SpaceTask>(workRoutes.chatTask(sessionId), {
+    const task = await apiDecoded(workRoutes.chatTask(sessionId), workDecoders.task, {
       method: "POST",
       body: workRequests.createChatTask({
         request: request.trim(),

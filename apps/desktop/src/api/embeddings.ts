@@ -1,17 +1,18 @@
 import {
+  embeddingDecoders,
   embeddingRequests,
   embeddingRoutes,
   type EmbeddingIndexStatus,
   type EmbeddingModelChoice
 } from "@arden-hq/protocol/embeddings";
 
-import { apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 
 export const getEmbeddingStatusApi = (): Promise<EmbeddingIndexStatus> =>
-  apiJson<EmbeddingIndexStatus>(embeddingRoutes.status);
+  apiDecoded(embeddingRoutes.status, embeddingDecoders.status);
 
 export const setEmbeddingModelApi = (choice: EmbeddingModelChoice): Promise<EmbeddingIndexStatus> =>
-  apiJson<EmbeddingIndexStatus>(embeddingRoutes.model, {
+  apiDecoded(embeddingRoutes.model, embeddingDecoders.status, {
     method: "PUT",
     body: embeddingRequests.model(choice)
   });
@@ -19,4 +20,4 @@ export const setEmbeddingModelApi = (choice: EmbeddingModelChoice): Promise<Embe
 export const controlEmbeddingIndexApi = (
   action: "pause" | "resume" | "cancel"
 ): Promise<EmbeddingIndexStatus> =>
-  apiJson<EmbeddingIndexStatus>(embeddingRoutes[action], { method: "POST" });
+  apiDecoded(embeddingRoutes[action], embeddingDecoders.status, { method: "POST" });

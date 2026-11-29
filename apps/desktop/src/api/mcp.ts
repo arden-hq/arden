@@ -1,7 +1,6 @@
 import {
   type GitHubConnectionState,
   type McpOAuthStartResponse,
-  type McpOfferList,
   type McpOfferRecord,
   type McpPreset,
   type McpPresetId,
@@ -13,7 +12,7 @@ import {
   mcpRequests,
   mcpRoutes
 } from "@arden-hq/protocol/mcp";
-import { apiDecoded, apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 
 export async function listMcpServers(): Promise<ReadonlyArray<McpServer>> {
   const response = await apiDecoded(mcpRoutes.collection, mcpDecoders.list);
@@ -61,19 +60,19 @@ export async function startMcpOAuth(name: string): Promise<McpOAuthStartResponse
 export type { McpOfferRecord };
 
 export async function listMcpOffers(sessionId: string): Promise<ReadonlyArray<McpOfferRecord>> {
-  const response = await apiJson<McpOfferList>(mcpRoutes.offers(sessionId));
+  const response = await apiDecoded(mcpRoutes.offers(sessionId), mcpDecoders.offers);
   return response.offers;
 }
 
 export async function declineMcpOffer(sessionId: string, toolCallId: string): Promise<void> {
-  await apiJson<void>(mcpRoutes.declineOffer, {
+  await apiDecoded(mcpRoutes.declineOffer, mcpDecoders.offerDeclined, {
     method: "POST",
     body: mcpRequests.declineOffer(sessionId, toolCallId)
   });
 }
 
 export async function removeMcpServer(name: string): Promise<void> {
-  await apiJson<void>(mcpRoutes.server(name), { method: "DELETE" });
+  await apiDecoded(mcpRoutes.server(name), mcpDecoders.removed, { method: "DELETE" });
 }
 
 export async function getGitHubConnection(): Promise<GitHubConnectionState> {

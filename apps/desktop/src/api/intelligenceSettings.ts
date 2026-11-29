@@ -1,4 +1,5 @@
 import {
+  intelligenceSettingsDecoders,
   intelligenceSettingsRequests,
   intelligenceSettingsRoutes,
   INTELLIGENCE_SETTINGS_CHANGE,
@@ -7,10 +8,10 @@ import {
   type IntelligenceSettingsWire
 } from "@arden-hq/protocol/settings";
 
-import { apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 
 export const getIntelligenceSettingsApi = (): Promise<IntelligenceSettingsWire> =>
-  apiJson<IntelligenceSettingsWire>(intelligenceSettingsRoutes.settings);
+  apiDecoded(intelligenceSettingsRoutes.settings, intelligenceSettingsDecoders.settings);
 
 function intelligenceSettingsPatch(
   edited: Partial<IntelligenceSettingsWire>
@@ -57,7 +58,7 @@ function intelligenceSettingsPatch(
 export const updateIntelligenceSettingsApi = (
   edited: Partial<IntelligenceSettingsWire>
 ): Promise<IntelligenceSettingsWire> =>
-  apiJson<IntelligenceSettingsWire>(intelligenceSettingsRoutes.settings, {
+  apiDecoded(intelligenceSettingsRoutes.settings, intelligenceSettingsDecoders.settings, {
     method: "PATCH",
     body: intelligenceSettingsRequests.update(intelligenceSettingsPatch(edited))
   });

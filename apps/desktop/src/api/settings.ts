@@ -5,14 +5,13 @@ import {
   modelRoutes,
   type ModelCatalog,
   type ModelResetScope,
-  type ModelSettingsPatch,
-  type ModelSettingsWire
+  type ModelSettingsPatch
 } from "@arden-hq/protocol/models";
 import { toolDecoders, toolRoutes, type ToolCatalogResponse } from "@arden-hq/protocol/tools";
-import { apiDecoded, apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 
 export function getServerConfig(): Promise<ConfigSettings> {
-  return apiJson<ModelSettingsWire>(modelRoutes.settings).then(toConfigSettings);
+  return apiDecoded(modelRoutes.settings, modelDecoders.settings).then(toConfigSettings);
 }
 
 export function getServerModels(): Promise<ModelCatalog> {
@@ -20,14 +19,14 @@ export function getServerModels(): Promise<ModelCatalog> {
 }
 
 export function resetModelSettings(scope: ModelResetScope): Promise<ConfigSettings> {
-  return apiJson<ModelSettingsWire>(modelRoutes.resetSettings, {
+  return apiDecoded(modelRoutes.resetSettings, modelDecoders.settings, {
     method: "POST",
     body: modelRequests.reset({ scope })
   }).then(toConfigSettings);
 }
 
 export function patchModelSettings(patch: ModelSettingsPatch): Promise<ConfigSettings> {
-  return apiJson<ModelSettingsWire>(modelRoutes.settings, {
+  return apiDecoded(modelRoutes.settings, modelDecoders.settings, {
     method: "PATCH",
     body: modelRequests.update(patch)
   }).then(toConfigSettings);
@@ -42,7 +41,7 @@ export async function transcribeAudio(clip: {
   base64: string;
   signal: AbortSignal;
 }): Promise<string> {
-  const result = await apiJson<{ readonly text: string }>(modelRoutes.transcribe, {
+  const result = await apiDecoded(modelRoutes.transcribe, modelDecoders.transcription, {
     method: "POST",
     body: JSON.stringify({ media_type: clip.mediaType, data: clip.base64 }),
     timeout: 120_000,

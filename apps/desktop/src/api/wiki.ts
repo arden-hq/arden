@@ -26,7 +26,7 @@ import {
   type WikiRestoreSide,
   type WikiRevisionConflict
 } from "@arden-hq/protocol/wiki";
-import { ApiError, apiDecoded, apiJson, isApiStatus } from "@/api/core";
+import { ApiError, apiDecoded, isApiStatus } from "@/api/core";
 import { isRecord } from "@arden-hq/std/json";
 
 export type {
@@ -271,7 +271,7 @@ export function updateWikiPage(input: UpdateWikiPageInput): Promise<WikiPage> {
 }
 
 export async function archiveWikiPage(input: ArchiveWikiPageInput): Promise<void> {
-  await apiJson<void>(wikiRoutes.archive(input.pageId), {
+  await apiDecoded(wikiRoutes.archive(input.pageId), wikiDecoders.archived, {
     method: "POST",
     body: wikiRequests.archive(pageGuard(input))
   });

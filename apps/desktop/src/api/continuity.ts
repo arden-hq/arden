@@ -1,4 +1,5 @@
 import {
+  spaceContinuityDecoders,
   spaceContinuityRequests,
   spaceContinuityRoutes,
   type AcknowledgeSpaceContinuityRequest,
@@ -6,7 +7,7 @@ import {
   type SpaceContinuityStateResponse,
   type RenderedContinuityRecord
 } from "@arden-hq/protocol/spaces/continuity";
-import { apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 
 export type {
   AcknowledgeSpaceContinuityRequest,
@@ -16,14 +17,14 @@ export type {
 };
 
 export function fetchSpaceContinuity(spaceId: string): Promise<SpaceContinuityStateResponse> {
-  return apiJson<SpaceContinuityStateResponse>(spaceContinuityRoutes.state(spaceId));
+  return apiDecoded(spaceContinuityRoutes.state(spaceId), spaceContinuityDecoders.state);
 }
 
 export function acknowledgeSpaceContinuity(
   spaceId: string,
   request: AcknowledgeSpaceContinuityRequest
 ): Promise<SpaceContinuitySeenState> {
-  return apiJson<SpaceContinuitySeenState>(spaceContinuityRoutes.acknowledge(spaceId), {
+  return apiDecoded(spaceContinuityRoutes.acknowledge(spaceId), spaceContinuityDecoders.seen, {
     method: "POST",
     body: spaceContinuityRequests.acknowledge(request)
   });

@@ -1,4 +1,4 @@
-import { chatRoutes, type ReadResponse } from "@arden-hq/protocol/chat";
+import { chatDecoders, chatRoutes, type ReadResponse } from "@arden-hq/protocol/chat";
 import {
   spaceDecoders,
   spaceRequests,
@@ -20,7 +20,6 @@ import {
   sessionRequests,
   sessionRoutes,
   type ArchivedSession,
-  type ArchivedSessionsResponse,
   type ChatRunningWork,
   type BranchSessionRequest,
   type BranchSessionResponse,
@@ -47,7 +46,7 @@ import {
   type SessionExportResponse,
   type StartOnboardingResponse
 } from "@arden-hq/protocol/sessions";
-import { apiDecoded, apiJson, isApiStatus } from "@/api/core";
+import { apiDecoded, isApiStatus } from "@/api/core";
 import type { Space, SessionListItem } from "@/api/types";
 
 export const SESSION_PAGE_SIZE = 100;
@@ -149,7 +148,7 @@ export async function createSessionApi(
 }
 
 export async function renameSessionApi(sessionId: string, name: string): Promise<void> {
-  await apiJson(sessionRoutes.item(sessionId), {
+  await apiDecoded(sessionRoutes.item(sessionId), sessionDecoders.renameResponse, {
     method: "PATCH",
     body: sessionRequests.rename(name)
   });
@@ -159,28 +158,28 @@ export async function setSessionModelApi(
   sessionId: string,
   model: SessionChatModel
 ): Promise<void> {
-  await apiJson(sessionRoutes.model(sessionId), {
+  await apiDecoded(sessionRoutes.model(sessionId), sessionDecoders.modelResponse, {
     method: "PUT",
     body: sessionRequests.setModel(model)
   });
 }
 
 export async function clearSessionApi(target: SessionTarget): Promise<void> {
-  await apiJson(sessionRoutes.clear, {
+  await apiDecoded(sessionRoutes.clear, sessionDecoders.clearResponse, {
     method: "POST",
     body: sessionRequests.clear(target)
   });
 }
 
 export async function revertSessionApi(input: RevertSessionRequest): Promise<void> {
-  await apiJson(sessionRoutes.revert, {
+  await apiDecoded(sessionRoutes.revert, sessionDecoders.revertResponse, {
     method: "POST",
     body: sessionRequests.revert(input)
   });
 }
 
 export function markSessionReadApi(sessionId: string): Promise<ReadResponse> {
-  return apiJson<ReadResponse>(chatRoutes.markRead({ sessionId }), { method: "POST" });
+  return apiDecoded(chatRoutes.markRead({ sessionId }), chatDecoders.read, { method: "POST" });
 }
 
 export async function listSpacesApi(): Promise<Space[]> {
@@ -199,7 +198,7 @@ export async function archiveSpaceApi(
   spaceId: string,
   { stop }: { readonly stop: boolean }
 ): Promise<void> {
-  await apiJson(spaceRoutes.archive(spaceId, { stop }), {
+  await apiDecoded(spaceRoutes.archive(spaceId, { stop }), spaceDecoders.archived, {
     method: "DELETE"
   });
 }
@@ -211,20 +210,20 @@ export function busySpaceChatsOf(error: unknown): SpaceEndConflict["chats"] | un
 }
 
 export async function moveSessionToSpaceApi(sessionId: string, space: SessionSpace): Promise<void> {
-  await apiJson(sessionRoutes.moveToSpace(sessionId), {
+  await apiDecoded(sessionRoutes.moveToSpace(sessionId), sessionDecoders.moveResponse, {
     method: "POST",
     body: sessionRequests.moveToSpace(space)
   });
 }
 
 export function startOnboardingApi(sessionId: string): Promise<StartOnboardingResponse> {
-  return apiJson<StartOnboardingResponse>(sessionRoutes.onboarding(sessionId), {
+  return apiDecoded(sessionRoutes.onboarding(sessionId), sessionDecoders.onboardingResponse, {
     method: "POST"
   });
 }
 
 export function triageSessionApi(sessionId: string): Promise<SessionTriageDecision> {
-  return apiJson<SessionTriageDecision>(sessionRoutes.triage(sessionId), {
+  return apiDecoded(sessionRoutes.triage(sessionId), sessionDecoders.triageDecision, {
     method: "POST"
   });
 }
@@ -233,7 +232,7 @@ export function settleTriageApi(
   sessionId: string,
   action: SessionTriageAction
 ): Promise<SessionTriageDecision> {
-  return apiJson<SessionTriageDecision>(sessionRoutes.triage(sessionId), {
+  return apiDecoded(sessionRoutes.triage(sessionId), sessionDecoders.triageDecision, {
     method: "PUT",
     body: sessionRequests.triageAction(action)
   });
@@ -243,7 +242,7 @@ export function exportSessionApi(
   sessionId: string,
   format: SessionExportFormat
 ): Promise<SessionExportResponse> {
-  return apiJson<SessionExportResponse>(sessionRoutes.export(sessionId, format));
+  return apiDecoded(sessionRoutes.export(sessionId, format), sessionDecoders.exportResponse);
 }
 
 export function findInChatApi(
@@ -251,18 +250,18 @@ export function findInChatApi(
   query: string,
   signal: AbortSignal
 ): Promise<ChatFindResponse> {
-  return apiJson<ChatFindResponse>(sessionRoutes.find(sessionId, query), { signal });
+  return apiDecoded(sessionRoutes.find(sessionId, query), sessionDecoders.findResponse, { signal });
 }
 
 export function searchChatsApi(query: string, signal: AbortSignal): Promise<ChatSearchResponse> {
-  return apiJson<ChatSearchResponse>(sessionRoutes.search(query), { signal });
+  return apiDecoded(sessionRoutes.search(query), sessionDecoders.searchResponse, { signal });
 }
 
 export async function archiveSessionApi(
   sessionId: string,
   { stop }: { readonly stop: boolean }
 ): Promise<void> {
-  await apiJson(sessionRoutes.archive(sessionId, { stop }), {
+  await apiDecoded(sessionRoutes.archive(sessionId, { stop }), sessionDecoders.lifecycleResponse, {
     method: "DELETE"
   });
 }
@@ -276,18 +275,18 @@ export function runningWorkOf(error: unknown): ChatRunningWork | undefined {
 export type { ArchivedSession };
 
 export async function listArchivedSessionsApi(): Promise<ArchivedSession[]> {
-  const response = await apiJson<ArchivedSessionsResponse>(sessionRoutes.archived);
+  const response = await apiDecoded(sessionRoutes.archived, sessionDecoders.archivedResponse);
   return [...response.sessions];
 }
 
 export async function restoreSessionApi(sessionId: string): Promise<void> {
-  await apiJson(sessionRoutes.restore(sessionId), {
+  await apiDecoded(sessionRoutes.restore(sessionId), sessionDecoders.lifecycleResponse, {
     method: "POST"
   });
 }
 
 export async function continueRunApi(sessionId: string): Promise<void> {
-  await apiJson(sessionRoutes.continueRun(sessionId), {
+  await apiDecoded(sessionRoutes.continueRun(sessionId), sessionDecoders.lifecycleResponse, {
     method: "POST"
   });
 }
@@ -296,7 +295,11 @@ export async function permanentlyDeleteSessionApi(
   sessionId: string,
   { stop }: { readonly stop: boolean }
 ): Promise<void> {
-  await apiJson(sessionRoutes.permanentDelete(sessionId, { stop }), { method: "DELETE" });
+  await apiDecoded(
+    sessionRoutes.permanentDelete(sessionId, { stop }),
+    sessionDecoders.lifecycleResponse,
+    { method: "DELETE" }
+  );
 }
 
 export function branchSessionApi(
@@ -310,7 +313,7 @@ export function branchSessionApi(
 }
 
 export function handCaptureApi(input: HandCaptureRequest): Promise<HandCaptureResponse> {
-  return apiJson<HandCaptureResponse>(sessionRoutes.capture, {
+  return apiDecoded(sessionRoutes.capture, sessionDecoders.captureResponse, {
     method: "POST",
     body: sessionRequests.capture(input)
   });

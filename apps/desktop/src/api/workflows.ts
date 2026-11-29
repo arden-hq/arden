@@ -1,5 +1,5 @@
-import { scriptRoutes, type ScriptDetail } from "@arden-hq/protocol/workflows";
-import { apiJson } from "@/api/core";
+import { scriptRoutes, workflowDecoders, type ScriptDetail } from "@arden-hq/protocol/workflows";
+import { apiDecoded } from "@/api/core";
 
 export type { ScriptDetail } from "@arden-hq/protocol/workflows";
 
@@ -9,5 +9,5 @@ interface ScriptApiTarget {
 }
 
 export function getScriptApi({ workflowRef, sessionId }: ScriptApiTarget): Promise<ScriptDetail> {
-  return apiJson<ScriptDetail>(scriptRoutes.item({ workflowRef, sessionId }));
+  return apiDecoded(scriptRoutes.item({ workflowRef, sessionId }), workflowDecoders.script);
 }

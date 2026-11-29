@@ -1,5 +1,6 @@
-import { apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 import {
+  sourceTitleDecoders,
   sourceTitleRoute,
   type SourceMetadata,
   type SourceMetadataInput
@@ -19,7 +20,7 @@ export async function readSourceReferences(
   const key = JSON.stringify(sources);
   const held = pending.get(key);
   if (held) return held;
-  const value = apiJson<{ readonly sources: readonly SourceMetadata[] }>(sourceTitleRoute, {
+  const value = apiDecoded(sourceTitleRoute, sourceTitleDecoders.response, {
     method: "POST",
     body: JSON.stringify({ sources })
   }).then((result) => result.sources);

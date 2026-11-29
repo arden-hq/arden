@@ -2,8 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { ChatReceipt, HistoryResponse, TurnWorkResponse } from "@arden-hq/protocol/chat";
-import type { Space } from "@/api/types";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const replies = new Map<string, unknown>();
@@ -36,7 +34,6 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-const { apiJson } = await import("@/api/core");
 const { getServerModels } = await import("@/api/settings");
 const { getModelEndpointsApi, saveModelEndpointApi } = await import("@/api/modelEndpoints");
 
@@ -85,34 +82,19 @@ test("a saved search endpoint reaches the app with camel-case fields", async () 
   expect(saved.result === "saved" && saved.endpoint.baseUrl).toBe(searchEndpointWire.base_url);
 });
 
-type WireRest<T> = Parameters<typeof apiJson<T>> extends [string, ...infer Rest] ? Rest : never;
-type TakesPathOnly<T> = [] extends WireRest<T> ? true : false;
+const sourceFiles = (directory: string): string[] =>
+  readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return entry.name === "node_modules" ? [] : sourceFiles(path);
+    return /\.(ts|tsx)$/.test(entry.name) ? [path] : [];
+  });
 
-test("apiJson refuses every shape a protocol decoder produces", () => {
-  const space: TakesPathOnly<Space> = false;
-  const receipt: TakesPathOnly<ChatReceipt> = false;
-  const unchecked: TakesPathOnly<unknown> = true;
-  const history: TakesPathOnly<HistoryResponse> = false;
-  const turnWork: TakesPathOnly<TurnWorkResponse> = false;
-  expect([space, receipt, unchecked, history, turnWork]).toEqual([false, false, true, false, false]);
-});
-
-test("the apiJson guard lists every protocol decoder module", () => {
-  const protocolSource = join(import.meta.dir, "../node_modules/@arden-hq/protocol/src");
-  const decoderExports = (directory: string): string[] =>
-    readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) return decoderExports(path);
-      if (entry.name !== "index.ts") return [];
-      return [...readFileSync(path, "utf8").matchAll(/^export const (\w+Decoders)\b/gm)].map(
-        (match) => match[1] ?? ""
-      );
-    });
-  const guard = readFileSync(join(import.meta.dir, "../src/api/core.ts"), "utf8");
-  const missing = decoderExports(protocolSource).filter(
-    (name) => !guard.includes(`DecoderOutput<typeof ${name}>`)
+test("no cast stands in for a protocol decoder on a server response", () => {
+  const banned = /\bapiJson\b|\btrustedDaemonJson\b|\bapiDecoded\([^;]*?\bas\s+\w/s;
+  const offenders = sourceFiles(join(import.meta.dir, "../src")).filter((file) =>
+    banned.test(readFileSync(file, "utf8"))
   );
-  expect(missing).toEqual([]);
+  expect(offenders).toEqual([]);
 });
 
 test("a history or turn-work reply with a malformed transcript is refused", async () => {

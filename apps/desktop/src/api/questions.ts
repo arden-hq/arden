@@ -13,7 +13,7 @@ import {
   type RunQuestionState,
   type ResolveRunQuestionInput
 } from "@arden-hq/protocol/runs";
-import { apiDecoded, apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 
 export interface QuestionQuery {
   readonly space_id?: string;
@@ -47,11 +47,12 @@ export async function fetchQuestions(
   cursor: string | undefined,
   { signal }: { readonly signal?: AbortSignal } = {}
 ): Promise<QuestionPage> {
-  const list = await apiJson<RunQuestionList>(
+  const list = await apiDecoded(
     runRoutes.questions({
       ...options,
       page: cursor === undefined ? { kind: RUN_PAGE.first } : { kind: RUN_PAGE.after, cursor }
     }),
+    runDecoders.questionList,
     { signal }
   );
   return {

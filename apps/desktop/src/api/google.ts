@@ -1,28 +1,29 @@
 import {
+  googleDecoders,
   googleRoutes,
   type GoogleAccountListWire,
-  type GoogleClientBlock,
+  type GoogleClientReplacement,
   type GoogleDisconnectReceiptWire,
   type GoogleGrant,
   type GoogleOAuthStartWire,
   type GoogleServiceId
 } from "@arden-hq/protocol/google";
 
-import { apiJson } from "@/api/core";
+import { apiDecoded } from "@/api/core";
 
 export function listGoogleAccounts(): Promise<GoogleAccountListWire> {
-  return apiJson<GoogleAccountListWire>(googleRoutes.accounts);
+  return apiDecoded(googleRoutes.accounts, googleDecoders.accounts);
 }
 
 export function startGoogleOAuth(service: GoogleServiceId): Promise<GoogleOAuthStartWire> {
-  return apiJson<GoogleOAuthStartWire>(googleRoutes.oauth(service), { method: "POST" });
+  return apiDecoded(googleRoutes.oauth(service), googleDecoders.oauthStart, { method: "POST" });
 }
 
 export function disconnectGoogleAccount(
   service: GoogleServiceId,
   accountId: string
 ): Promise<GoogleDisconnectReceiptWire> {
-  return apiJson<GoogleDisconnectReceiptWire>(googleRoutes.disconnect(service, accountId), {
+  return apiDecoded(googleRoutes.disconnect(service, accountId), googleDecoders.disconnected, {
     method: "DELETE"
   });
 }
@@ -31,23 +32,19 @@ export function startGoogleGrant(
   accountId: string,
   grant: GoogleGrant
 ): Promise<GoogleOAuthStartWire> {
-  return apiJson<GoogleOAuthStartWire>(googleRoutes.grant(accountId, grant), {
+  return apiDecoded(googleRoutes.grant(accountId, grant), googleDecoders.oauthStart, {
     method: "POST"
   });
 }
 
 export function cancelGoogleOAuth(): Promise<{ readonly status: "cancelled" }> {
-  return apiJson<{ readonly status: "cancelled" }>(googleRoutes.cancelOAuth, { method: "DELETE" });
+  return apiDecoded(googleRoutes.cancelOAuth, googleDecoders.cancelled, { method: "DELETE" });
 }
-
-type GoogleClientReplacement =
-  | { readonly status: "ready" }
-  | { readonly status: "blocked"; readonly reason: GoogleClientBlock };
 
 export function prepareGoogleClientReplacement(
   disconnectAccounts: boolean
 ): Promise<GoogleClientReplacement> {
-  return apiJson<GoogleClientReplacement>(googleRoutes.replacement, {
+  return apiDecoded(googleRoutes.replacement, googleDecoders.replacement, {
     method: "POST",
     body: JSON.stringify({ disconnectAccounts })
   });

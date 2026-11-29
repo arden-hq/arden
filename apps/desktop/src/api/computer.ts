@@ -1,29 +1,30 @@
 import {
+  computerDecoders,
   computerRoutes,
   type ComputerPreview,
   type ComputerSetup,
   type ComputerStatus
 } from "@arden-hq/protocol/computer";
-import { apiJson } from "./core";
+import { apiDecoded } from "./core";
 
 export function readComputerSetup(signal?: AbortSignal): Promise<ComputerSetup> {
-  return apiJson<ComputerSetup>(computerRoutes.setup, { signal });
+  return apiDecoded(computerRoutes.setup, computerDecoders.setup, { signal });
 }
 
 export function changeComputerSetup(
   action: "install" | "stopInstall" | "permissions"
 ): Promise<ComputerSetup> {
-  return apiJson<ComputerSetup>(computerRoutes[action], { method: "POST" });
+  return apiDecoded(computerRoutes[action], computerDecoders.setup, { method: "POST" });
 }
 
 export function readComputerStatus(signal?: AbortSignal): Promise<ComputerStatus> {
-  return apiJson<ComputerStatus>(computerRoutes.status, { signal });
+  return apiDecoded(computerRoutes.status, computerDecoders.status, { signal });
 }
 
 export function changeComputerControl(action: "pause" | "resume"): Promise<ComputerStatus> {
-  return apiJson<ComputerStatus>(computerRoutes[action], { method: "POST" });
+  return apiDecoded(computerRoutes[action], computerDecoders.status, { method: "POST" });
 }
 
-export function readComputerPreview(signal?: AbortSignal): Promise<ComputerPreview | null> {
-  return apiJson<ComputerPreview | null>(computerRoutes.preview, { signal });
+export function readComputerPreview(signal?: AbortSignal): Promise<ComputerPreview> {
+  return apiDecoded(computerRoutes.preview, computerDecoders.preview, { signal });
 }

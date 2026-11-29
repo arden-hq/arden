@@ -9,7 +9,7 @@ import {
   type TaskProposalList,
   type TaskProposalScope
 } from "@arden-hq/protocol/proposals";
-import { apiJson, isApiStatus } from "@/api/core";
+import { apiDecoded, isApiStatus } from "@/api/core";
 
 export type { ResolveTaskProposalInput, TaskProposal, TaskProposalConflict, TaskProposalScope };
 
@@ -23,14 +23,14 @@ export function taskProposalConflictOf(error: unknown): TaskProposalConflict | u
 }
 
 export function fetchTaskProposals(scope: TaskProposalScope): Promise<TaskProposalList> {
-  return apiJson<TaskProposalList>(taskProposalRoutes.list(scope));
+  return apiDecoded(taskProposalRoutes.list(scope), taskProposalDecoders.list);
 }
 
 export function resolveTaskProposal(
   proposalId: string,
   input: ResolveTaskProposalInput
 ): Promise<ResolveTaskProposalResponse> {
-  return apiJson<ResolveTaskProposalResponse>(taskProposalRoutes.resolve(proposalId), {
+  return apiDecoded(taskProposalRoutes.resolve(proposalId), taskProposalDecoders.resolved, {
     method: "POST",
     body: taskProposalRequests.resolve(input)
   });
