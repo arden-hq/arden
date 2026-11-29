@@ -70,15 +70,21 @@ export const pageCommands = {
   }),
   shot: withPage(async (cdp, [name]) => {
     const { data } = await cdp.send("Page.captureScreenshot", { format: "png" })
-    const file = path.join(outDir, `${shotName(name, "shot")}.png`)
-    mkdirSync(outDir, { recursive: true })
+    const safeName = shotName(name, "shot")
+    const root = path.resolve(outDir)
+    const file = path.resolve(root, `${safeName}.png`)
+    if (!file.startsWith(`${root}${path.sep}`)) fail(`Invalid capture name: ${name}`)
+    mkdirSync(root, { recursive: true })
     writeFileSync(file, Buffer.from(data, "base64"))
     console.log(file)
   }),
   film: withPage(async (cdp, [seconds, name]) => {
     const duration = Number(seconds)
     if (!(duration > 0)) fail("Usage: just drive film <seconds> [name]")
-    const folder = path.join(outDir, shotName(name, "film"))
+    const safeName = shotName(name, "film")
+    const root = path.resolve(outDir)
+    const folder = path.resolve(root, safeName)
+    if (!folder.startsWith(`${root}${path.sep}`)) fail(`Invalid film name: ${name}`)
     rmSync(folder, { recursive: true, force: true })
     mkdirSync(folder, { recursive: true })
     const frames = []

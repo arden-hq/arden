@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { DirectCdpAdapter } from "../electron/browser-cdp-adapter.ts";
-import { EXTRA_CDP } from "../electron/browser-cdp-dom.ts";
+import { EXTRA_CDP, resolveElementBox } from "../electron/browser-cdp-dom.ts";
 
 type Call = {
   readonly method: string;
@@ -162,4 +162,152 @@ test("frame expansion stops at eight frames deep and says what it left out", asy
   expect(JSON.stringify(snap)).toContain("1 beyond depth 8");
   expect(calls.filter((method) => method === EXTRA_CDP.getFullAXTree).length).toBe(9);
   adapter.dispose();
+});
+
+test("resolveElementBox avoids double-scaling nested same-process iframes and maps OOPIF quads", async () => {
+  const makeDom = (
+    sendCommand: (method: string, params?: Record<string, unknown>) => Promise<unknown>
+  ) =>
+    Object.assign(new EventEmitter(), {
+      isAttached: () => true,
+      attach: () => {},
+      detach: () => {},
+      sendCommand
+    });
+
+  const sameProcessDom = makeDom(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "DOM.resolveNode")
+      return { object: { objectId: `sp-${String(params?.backendNodeId)}` } };
+    if (method === "Runtime.callFunctionOn" && params?.objectId === "sp-202") {
+      return { result: { value: { x: 40, y: 20, width: 80, height: 40 } } };
+    }
+    if (method === "Runtime.evaluate") {
+      return { result: { value: { x: 0, y: 100 } } };
+    }
+    if (method === "DOM.getBoxModel" && params?.backendNodeId === 202) {
+      return {
+        model: {
+          border: [113, 220, 193, 220, 193, 260, 113, 260]
+        }
+      };
+    }
+    throw new Error(`Unexpected CDP call ${method} ${JSON.stringify(params)}`);
+  });
+  const nestedSameProcess = await resolveElementBox({
+    input: sameProcessDom,
+    dom: sameProcessDom,
+    sessionId: undefined,
+    backendNodeId: 202,
+    owners: [
+      { dom: sameProcessDom, sessionId: undefined, backendNodeId: 200 },
+      { dom: sameProcessDom, sessionId: undefined, backendNodeId: 201 }
+    ]
+  });
+  expect(nestedSameProcess).toEqual({ x: 113, y: 120, width: 80, height: 40 });
+
+  const oopifChildDom = makeDom(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "DOM.resolveNode")
+      return { object: { objectId: `oop-${String(params?.backendNodeId)}` } };
+    if (method === "Runtime.callFunctionOn" && params?.objectId === "oop-201") {
+      return { result: { value: { x: 40, y: 20, width: 80, height: 40 } } };
+    }
+    if (method === "Runtime.evaluate") {
+      return { result: { value: { x: 0, y: 0 } } };
+    }
+    if (method === "DOM.getBoxModel" && params?.backendNodeId === 201) {
+      return {
+        model: {
+          border: [40, 20, 120, 20, 120, 60, 40, 60]
+        }
+      };
+    }
+    return {};
+  });
+  const oopifParentDom = makeDom(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "DOM.resolveNode")
+      return { object: { objectId: `parent-${String(params?.backendNodeId)}` } };
+    if (method === "Runtime.callFunctionOn" && params?.objectId === "parent-200") {
+      return {
+        result: {
+          value: { x: 114, y: 214, innerWidth: 400, innerHeight: 200 }
+        }
+      };
+    }
+    if (method === "Runtime.evaluate") {
+      return { result: { value: { x: 0, y: 500 } } };
+    }
+    if (method === "DOM.getBoxModel" && params?.backendNodeId === 200) {
+      return {
+        model: {
+          content: [107, 707, 307, 707, 307, 807, 107, 807]
+        }
+      };
+    }
+    return {};
+  });
+  const scaled = await resolveElementBox({
+    input: oopifParentDom,
+    dom: oopifChildDom,
+    sessionId: "S-oop",
+    backendNodeId: 201,
+    owners: [{ dom: oopifParentDom, sessionId: undefined, backendNodeId: 200 }]
+  });
+  expect(scaled).not.toBeNull();
+  expect(scaled?.x).toBeCloseTo(127, 6);
+  expect(scaled?.y).toBeCloseTo(217, 6);
+  expect(scaled?.width).toBeCloseTo(40, 6);
+  expect(scaled?.height).toBeCloseTo(20, 6);
+
+  const rotatedChildDom = makeDom(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "DOM.resolveNode")
+      return { object: { objectId: `rc-${String(params?.backendNodeId)}` } };
+    if (method === "Runtime.callFunctionOn" && params?.objectId === "rc-301") {
+      return { result: { value: { x: 20, y: 10, width: 40, height: 20 } } };
+    }
+    if (method === "Runtime.evaluate") {
+      return { result: { value: { x: 0, y: 0 } } };
+    }
+    if (method === "DOM.getBoxModel" && params?.backendNodeId === 301) {
+      return {
+        model: {
+          border: [20, 10, 60, 10, 60, 30, 20, 30]
+        }
+      };
+    }
+    return {};
+  });
+  const rotatedParentDom = makeDom(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "DOM.resolveNode")
+      return { object: { objectId: `rp-${String(params?.backendNodeId)}` } };
+    if (method === "Runtime.callFunctionOn" && params?.objectId === "rp-300") {
+      return {
+        result: {
+          value: { x: 100, y: 200, innerWidth: 200, innerHeight: 100 }
+        }
+      };
+    }
+    if (method === "Runtime.evaluate") {
+      return { result: { value: { x: 0, y: 0 } } };
+    }
+    if (method === "DOM.getBoxModel" && params?.backendNodeId === 300) {
+      return {
+        model: {
+          content: [200, 200, 200, 400, 100, 400, 100, 200]
+        }
+      };
+    }
+    return {};
+  });
+  const rotated = await resolveElementBox({
+    input: rotatedParentDom,
+    dom: rotatedChildDom,
+    sessionId: "S-rot",
+    backendNodeId: 301,
+    owners: [{ dom: rotatedParentDom, sessionId: undefined, backendNodeId: 300 }]
+  });
+  expect(rotated).not.toBeNull();
+  expect(rotated?.x).toBeCloseTo(170, 6);
+  expect(rotated?.y).toBeCloseTo(220, 6);
+  expect(rotated?.width).toBeCloseTo(20, 6);
+  expect(rotated?.height).toBeCloseTo(40, 6);
 });

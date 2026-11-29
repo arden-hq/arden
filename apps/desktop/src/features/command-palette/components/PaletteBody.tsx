@@ -233,12 +233,10 @@ export function PaletteBody({
     () => [
       ...found,
       ...search.titles.flatMap((chat) =>
-        view.entries.some((entry) => entry.id === `session:${chat.session_id}`)
-          ? []
-          : [titleEntry(chat)]
+        found.some((entry) => entry.id === `session:${chat.session_id}`) ? [] : [titleEntry(chat)]
       )
     ],
-    [found, search.titles, view.entries]
+    [found, search.titles]
   );
   const grouped = useMemo(() => groupBySection(filtered), [filtered]);
   const values = [...filtered.map((entry) => entry.id), ...search.hits.map(hitValue)];

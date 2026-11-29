@@ -26,7 +26,7 @@ test("the Space panel stays open for updates inside the place it opened over", a
   await act(async () => root.render(createElement(Host, { open: true })));
   await act(async () => {
     const workspace = getState().workspace;
-    if (workspace !== null) setState({ workspace: { ...workspace, current: "page" } });
+    if (workspace?.panel === "memory") setState({ workspace: { ...workspace, current: "page" } });
   });
   expect(seen.at(-1)).toBe(false);
   await act(async () => setState({ workspace: null }));

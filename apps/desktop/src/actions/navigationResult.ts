@@ -1,4 +1,4 @@
-type AppNavigationFailureReason = "unavailable" | "resolve_failed";
+type AppNavigationFailureReason = "unavailable" | "resolve_failed" | "cancelled";
 
 export type AppNavigationResult =
   | { ok: true }

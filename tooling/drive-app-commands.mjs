@@ -229,7 +229,11 @@ export const appCommands = {
     const holding = held !== undefined && isTouchHolder(held.holder, drive.pid)
     if (state === "on" && !holding) {
       rmSync(touchFile(drive.pid), { force: true })
-      spawn(process.execPath, [import.meta.filename, "--app", String(drive.pid), "hold-touch"], { detached: true, stdio: "ignore" }).unref()
+      spawn(
+        process.execPath,
+        [path.join(path.dirname(import.meta.filename), "drive.mjs"), "--app", String(drive.pid), "hold-touch"],
+        { detached: true, stdio: "ignore" }
+      ).unref()
       for (let waited = 0; readJson(touchFile(drive.pid), undefined)?.ready !== true; waited += 100) {
         if (waited > 20_000) fail("touch emulation did not start in 20s")
         await sleep(100)

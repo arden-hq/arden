@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { RUN_QUESTION_STATE } from "@arden-hq/protocol/runs";
+import { RUN_PAGE, RUN_QUESTION_STATE } from "@arden-hq/protocol/runs";
 
 const questionsApi = { ...(await import("@/api/questions")) };
 type Page = Awaited<ReturnType<typeof questionsApi.fetchQuestions>>;
@@ -30,7 +30,11 @@ afterAll(async () => {
 });
 
 const page: Page = { questions: [], nextCursor: undefined };
-const options = { filter: { kind: "task", item_id: "item-1" }, state: RUN_QUESTION_STATE.all } as const;
+const options = {
+  filter: { kind: "task", item_id: "item-1" },
+  state: RUN_QUESTION_STATE.all,
+  page: { kind: RUN_PAGE.first }
+} as const;
 
 test("questions reopened while the first load is in flight still load", async () => {
   const { useQuestionScope } = await import("@/stores/questions");

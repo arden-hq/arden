@@ -1,6 +1,7 @@
 import { linkedSpaceId } from "@/domain/task/taskSpace";
 import { nameText, spaceIdOf } from "@arden-hq/protocol/sessions";
 import { useRowMenu } from "@/components/ui/rowMenu";
+import { BareButton } from "@/components/ui/Button";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import {
   WorkList,
@@ -214,10 +215,31 @@ function inlineTaskHandlers(item: SpaceTask): TaskMenuHandlers {
 }
 
 function InlineWorkRow({ target, href }: { readonly target: TaskTarget; readonly href: string }) {
-  const itemId = useTaskItemId(target);
-  if (itemId === null) return <UnresolvedRow label="A Task" state="Archived" />;
-  if (itemId === undefined) return <WorkListSkeletonRow />;
-  return <InlineResolvedWorkRow itemId={itemId} href={href} />;
+  const lookup = useTaskItemId(target);
+  if (lookup.status === "missing") return <UnresolvedRow label="A Task" state="Archived" />;
+  if (lookup.status === "failed") {
+    return (
+      <WorkListRow
+        main={{ kind: "static" }}
+        quiet
+        label="A Task"
+        detail="Couldn’t load"
+        time={undefined}
+        state={
+          <BareButton
+            className="work-table__state"
+            data-s="deferred"
+            aria-label="Retry loading Task"
+            onClick={lookup.retry}
+          >
+            Retry
+          </BareButton>
+        }
+      />
+    );
+  }
+  if (lookup.status === "loading") return <WorkListSkeletonRow />;
+  return <InlineResolvedWorkRow itemId={lookup.itemId} href={href} />;
 }
 
 function InlineResolvedWorkRow({

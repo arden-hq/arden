@@ -71,7 +71,15 @@ function olderLoadedRows(state: State, messages: UiMessage[], page: HistoryPage 
   )
     return [];
   const at = state.order.indexOf(first.id);
-  return at > 0 ? state.order.slice(0, at).filter((id) => state.messages.has(id)) : [];
+  if (at <= 0) return [];
+  const pendingIds = new Set(
+    pendingSteerMessages(state.pendingSteers, state.currentSessionId).map((m) => m.id)
+  );
+  return state.order
+    .slice(0, at)
+    .filter(
+      (id) => state.messages.has(id) && !state.localTranscript.rows.has(id) && !pendingIds.has(id)
+    );
 }
 
 function replaceMode(
@@ -118,7 +126,19 @@ function mergeHistoryWindow(
       if (pendingSteers !== state.pendingSteers && !tryPersistPendingSteers(pendingSteers))
         console.warn("[arden] Could not update pending steer recovery storage");
     }
-    const local = overlayLocalRows(state.localTranscript, map, order, {
+    let syncedLocalRows: Map<string, UiMessage> | undefined;
+    for (const [id, row] of state.localTranscript.rows) {
+      const current = state.messages.get(id);
+      if (current && current !== row && !map.has(id)) {
+        syncedLocalRows ??= new Map(state.localTranscript.rows);
+        syncedLocalRows.set(id, current);
+      }
+    }
+    const localSource =
+      syncedLocalRows === undefined
+        ? state.localTranscript
+        : { ...state.localTranscript, rows: syncedLocalRows };
+    const local = overlayLocalRows(localSource, map, order, {
       previousOrder: state.order,
       activeRunId: state.currentRunId,
       historyComplete:

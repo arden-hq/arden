@@ -63,10 +63,14 @@ describe("fetchLatestQuery", () => {
     const landed: string[] = [];
     const slow = gate<string>();
     const first = fetchLatestQuery(["k"], () => slow.promise, {
-      land: (data) => landed.push(`first:${data}`)
+      land: (data) => {
+        landed.push(`first:${data}`);
+      }
     });
     const second = fetchLatestQuery(["k"], async () => "fresh", {
-      land: (data) => landed.push(`second:${data}`)
+      land: (data) => {
+        landed.push(`second:${data}`);
+      }
     });
     expect(await second).toBe("fresh");
     slow.resolve("stale");
@@ -81,11 +85,15 @@ describe("fetchLatestQuery", () => {
     const slow = gate<string>();
     const first = fetchLatestQuery(["k"], () => slow.promise, {
       invalidate: false,
-      land: (data) => landed.push(`first:${data}`)
+      land: (data) => {
+        landed.push(`first:${data}`);
+      }
     });
     const second = fetchLatestQuery(["k"], async () => "unused", {
       invalidate: false,
-      land: (data) => landed.push(`second:${data}`)
+      land: (data) => {
+        landed.push(`second:${data}`);
+      }
     });
     slow.resolve("joined");
     expect(await Promise.all([first, second])).toEqual(["joined", "joined"]);

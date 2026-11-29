@@ -14,7 +14,14 @@ const { handleAutomationEvent, StreamResyncError } = await import(
 );
 
 test("any read failing during a stream reset is a retryable resync failure", async () => {
-  const failure = await Promise.resolve(handleAutomationEvent({ type: "stream_reset", seq: 1 })).then(
+  const failure = await Promise.resolve(
+    handleAutomationEvent({
+      type: "stream_reset",
+      session_id: "session-1",
+      seq: 1,
+      reason: "replay_gap"
+    })
+  ).then(
     () => undefined,
     (error: unknown) => error
   );

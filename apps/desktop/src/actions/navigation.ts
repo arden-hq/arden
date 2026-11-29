@@ -247,15 +247,21 @@ function guarded(move: () => void | Promise<unknown>): Promise<void> {
 function guardedResult(move: () => Promise<AppNavigationResult>): Promise<AppNavigationResult> {
   return new Promise((arrived) => {
     withNavigationGuard(() => {
-      void Promise.resolve()
-        .then(move)
-        .then(arrived, (error: unknown) =>
+      try {
+        void Promise.resolve(move()).then(arrived, (error: unknown) =>
           arrived({
             ok: false,
             error: reportActionFailure("open destination", error),
             reason: "resolve_failed"
           })
         );
+      } catch (error) {
+        arrived({
+          ok: false,
+          error: reportActionFailure("open destination", error),
+          reason: "resolve_failed"
+        });
+      }
     });
   });
 }
@@ -396,12 +402,23 @@ export async function navigateToDestination(
 export async function navigateToAppDestinationRef(
   reference: AppDestinationRef
 ): Promise<AppNavigationResult> {
+  const intent = beginNavigation();
   try {
     const destination = await resolveAppDestinationRef(reference);
-    return destination === undefined
-      ? { ok: false, error: "That destination is no longer available.", reason: "unavailable" }
-      : navigateToDestination(destination);
+    if (intent.aborted) return { ok: false, error: "", reason: "cancelled" };
+    if (destination === undefined) {
+      return {
+        ok: false,
+        error: "That destination is no longer available.",
+        reason: "unavailable"
+      };
+    }
+    return await guardedResult(async () => {
+      if (intent.aborted) return { ok: false, error: "", reason: "cancelled" };
+      return applyAppDestination(destination);
+    });
   } catch (error) {
+    if (intent.aborted) return { ok: false, error: "", reason: "cancelled" };
     return {
       ok: false,
       error: reportActionFailure("resolve destination", error),

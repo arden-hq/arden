@@ -57,8 +57,13 @@ export function inProcessRefs(refs: ReadonlyMap<string, RefEntry>): Map<string, 
 export interface ElementTarget {
   readonly input: CdpDebugger;
   readonly dom: CdpDebugger;
+  readonly sessionId?: string | undefined;
   readonly backendNodeId: number;
-  readonly owners: ReadonlyArray<{ readonly dom: CdpDebugger; readonly backendNodeId: number }>;
+  readonly owners: ReadonlyArray<{
+    readonly dom: CdpDebugger;
+    readonly sessionId?: string | undefined;
+    readonly backendNodeId: number;
+  }>;
 }
 
 export interface SnapshotResult {
@@ -152,9 +157,11 @@ export function elementTarget(root: CdpDebugger, node: FrameNode): ElementTarget
   return {
     input: root,
     dom: scopedDebugger(root, node.sessionId),
+    sessionId: node.sessionId,
     backendNodeId: node.backendNodeId,
     owners: node.owners.map((owner) => ({
       dom: scopedDebugger(root, owner.sessionId),
+      sessionId: owner.sessionId,
       backendNodeId: owner.backendNodeId
     }))
   };
@@ -530,30 +537,89 @@ export async function resolveObjectId(
   return objectId;
 }
 
-const RECT_FUNCTION = `function (scroll, content) {
+const SCROLL_FUNCTION = `function () {
+  this.scrollIntoView({ block: "center", inline: "center" });
+  return true;
+}`;
+
+const RECT_FUNCTION = `function (scroll) {
   if (scroll) this.scrollIntoView({ block: "center", inline: "center" });
   const r = this.getBoundingClientRect();
-  if (!content) return { x: r.left, y: r.top, width: r.width, height: r.height };
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+}`;
+
+const OWNER_METRICS_FUNCTION = `function () {
+  const r = this.getBoundingClientRect();
   const style = getComputedStyle(this);
+  const padLeft = parseFloat(style.paddingLeft) || 0;
+  const padRight = parseFloat(style.paddingRight) || 0;
+  const padTop = parseFloat(style.paddingTop) || 0;
+  const padBottom = parseFloat(style.paddingBottom) || 0;
   return {
-    x: r.left + this.clientLeft + (parseFloat(style.paddingLeft) || 0),
-    y: r.top + this.clientTop + (parseFloat(style.paddingTop) || 0),
-    width: r.width,
-    height: r.height
+    x: r.left + this.clientLeft + padLeft,
+    y: r.top + this.clientTop + padTop,
+    innerWidth: Math.max(0, this.clientWidth - padLeft - padRight),
+    innerHeight: Math.max(0, this.clientHeight - padTop - padBottom)
   };
 }`;
+
+type Quad = readonly [number, number, number, number, number, number, number, number];
+type Point = { readonly x: number; readonly y: number };
+
+function parseQuad(value: unknown): Quad | null {
+  if (!Array.isArray(value) || value.length !== 8) return null;
+  for (const coord of value) {
+    if (typeof coord !== "number" || !Number.isFinite(coord)) return null;
+  }
+  return value as unknown as Quad;
+}
+
+function quadPoints(quad: Quad): readonly Point[] {
+  return [
+    { x: quad[0], y: quad[1] },
+    { x: quad[2], y: quad[3] },
+    { x: quad[4], y: quad[5] },
+    { x: quad[6], y: quad[7] }
+  ];
+}
+
+function mapPointThroughQuad(
+  point: Point,
+  innerWidth: number,
+  innerHeight: number,
+  quad: Quad
+): Point {
+  const u = point.x / innerWidth;
+  const v = point.y / innerHeight;
+  const w0 = (1 - u) * (1 - v);
+  const w1 = u * (1 - v);
+  const w2 = u * v;
+  const w3 = (1 - u) * v;
+  return {
+    x: w0 * quad[0] + w1 * quad[2] + w2 * quad[4] + w3 * quad[6],
+    y: w0 * quad[1] + w1 * quad[3] + w2 * quad[5] + w3 * quad[7]
+  };
+}
+
+async function scrollNodeIntoView(dom: CdpDebugger, backendNodeId: number): Promise<void> {
+  const objectId = await resolveObjectId(dom, backendNodeId);
+  await dom.sendCommand("Runtime.callFunctionOn", {
+    objectId,
+    functionDeclaration: SCROLL_FUNCTION,
+    returnByValue: true
+  });
+}
 
 async function localRect(
   dom: CdpDebugger,
   backendNodeId: number,
-  scroll: boolean,
-  content: boolean
+  scroll: boolean
 ): Promise<ElementBox | null> {
   const objectId = await resolveObjectId(dom, backendNodeId);
   const called = await dom.sendCommand("Runtime.callFunctionOn", {
     objectId,
     functionDeclaration: RECT_FUNCTION,
-    arguments: [{ value: scroll }, { value: content }],
+    arguments: [{ value: scroll }],
     returnByValue: true
   });
   const value = fieldOf(fieldOf(called, "result"), "value");
@@ -571,22 +637,135 @@ async function localRect(
   return { x, y, width, height };
 }
 
+async function sessionScrollOffset(dom: CdpDebugger): Promise<Point> {
+  const evaluated = await dom
+    .sendCommand("Runtime.evaluate", {
+      expression: "({ x: window.scrollX || 0, y: window.scrollY || 0 })",
+      returnByValue: true
+    })
+    .catch(() => null);
+  const value = fieldOf(fieldOf(evaluated, "result"), "value");
+  if (!isRecord(value)) return { x: 0, y: 0 };
+  const { x, y } = value;
+  return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
+    ? { x, y }
+    : { x: 0, y: 0 };
+}
+
+async function boxModelQuadInSessionViewport(
+  dom: CdpDebugger,
+  backendNodeId: number,
+  box: "border" | "content"
+): Promise<Quad | null> {
+  const boxModel = await dom.sendCommand("DOM.getBoxModel", { backendNodeId }).catch(() => null);
+  const quad = parseQuad(fieldOf(fieldOf(boxModel, "model"), box));
+  if (!quad) return null;
+  const scroll = await sessionScrollOffset(dom);
+  return [
+    quad[0] - scroll.x,
+    quad[1] - scroll.y,
+    quad[2] - scroll.x,
+    quad[3] - scroll.y,
+    quad[4] - scroll.x,
+    quad[5] - scroll.y,
+    quad[6] - scroll.x,
+    quad[7] - scroll.y
+  ];
+}
+
+interface OwnerFrameMetrics {
+  readonly contentX: number;
+  readonly contentY: number;
+  readonly innerWidth: number;
+  readonly innerHeight: number;
+}
+
+async function ownerFrameMetrics(
+  dom: CdpDebugger,
+  backendNodeId: number
+): Promise<OwnerFrameMetrics | null> {
+  const objectId = await resolveObjectId(dom, backendNodeId);
+  const called = await dom.sendCommand("Runtime.callFunctionOn", {
+    objectId,
+    functionDeclaration: OWNER_METRICS_FUNCTION,
+    returnByValue: true
+  });
+  const value = fieldOf(fieldOf(called, "result"), "value");
+  if (!isRecord(value)) return null;
+  const { x, y, innerWidth, innerHeight } = value;
+  if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y))
+    return null;
+  return {
+    contentX: x,
+    contentY: y,
+    innerWidth:
+      typeof innerWidth === "number" && Number.isFinite(innerWidth) && innerWidth > 0
+        ? innerWidth
+        : 0,
+    innerHeight:
+      typeof innerHeight === "number" && Number.isFinite(innerHeight) && innerHeight > 0
+        ? innerHeight
+        : 0
+  };
+}
+
 export async function resolveElementBox(
   target: ElementTarget,
   { scroll = false }: { readonly scroll?: boolean } = {}
 ): Promise<ElementBox | null> {
   if (scroll) {
-    for (const owner of target.owners) await localRect(owner.dom, owner.backendNodeId, true, true);
+    for (const owner of target.owners) await scrollNodeIntoView(owner.dom, owner.backendNodeId);
   }
-  const rect = await localRect(target.dom, target.backendNodeId, scroll, false);
+  const rect = await localRect(target.dom, target.backendNodeId, scroll);
   if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+  if (target.owners.length === 0) return rect;
+
+  const targetQuad = await boxModelQuadInSessionViewport(
+    target.dom,
+    target.backendNodeId,
+    "border"
+  );
+  if (targetQuad !== null) {
+    let corners = quadPoints(targetQuad);
+    let childSessionId = target.sessionId;
+    for (let index = target.owners.length - 1; index >= 0; index -= 1) {
+      const owner = target.owners[index];
+      if (!owner || owner.sessionId === childSessionId) continue;
+      childSessionId = owner.sessionId;
+      const metrics = await ownerFrameMetrics(owner.dom, owner.backendNodeId);
+      if (!metrics) return null;
+      const ownerQuad =
+        metrics.innerWidth > 0 && metrics.innerHeight > 0
+          ? await boxModelQuadInSessionViewport(owner.dom, owner.backendNodeId, "content")
+          : null;
+      corners =
+        ownerQuad !== null
+          ? corners.map((point) =>
+              mapPointThroughQuad(point, metrics.innerWidth, metrics.innerHeight, ownerQuad)
+            )
+          : corners.map((point) => ({
+              x: point.x + metrics.contentX,
+              y: point.y + metrics.contentY
+            }));
+    }
+    const xs = corners.map((point) => point.x);
+    const ys = corners.map((point) => point.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const width = maxX - minX;
+    const height = maxY - minY;
+    return width > 0 && height > 0 ? { x: minX, y: minY, width, height } : null;
+  }
+
   let x = rect.x;
   let y = rect.y;
   for (const owner of target.owners) {
-    const origin = await localRect(owner.dom, owner.backendNodeId, false, true);
-    if (!origin) return null;
-    x += origin.x;
-    y += origin.y;
+    const metrics = await ownerFrameMetrics(owner.dom, owner.backendNodeId);
+    if (!metrics) return null;
+    x += metrics.contentX;
+    y += metrics.contentY;
   }
   return { x, y, width: rect.width, height: rect.height };
 }

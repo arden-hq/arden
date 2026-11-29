@@ -399,6 +399,7 @@ function RedirectCard({
     openedLive && picked.phase === "offered" ? { phase: "opened" } : picked;
   const take = async () => {
     const result = await navigateToAppDestinationRef(request.destination);
+    if (!result.ok && result.reason === "cancelled") return;
     setState(result.ok ? { phase: "opened" } : { phase: "unavailable", error: result.error });
   };
   return (

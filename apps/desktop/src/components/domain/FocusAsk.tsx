@@ -30,7 +30,7 @@ function settledAnswer(choice: FocusChoice | null): string {
 }
 
 function openFailure(result: Awaited<ReturnType<typeof navigateToAppDestinationRef>>) {
-  if (result.ok) return null;
+  if (result.ok || result.reason === "cancelled") return null;
   return result.reason === "unavailable"
     ? result.error
     : "Couldn’t open that chat. Press Open again.";

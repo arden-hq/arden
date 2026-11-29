@@ -106,10 +106,10 @@ test("an unloaded Space ref asks the by-ref route and is kept", async () => {
   setState({ spaces: { ...getState().spaces, recordsById: {} } });
   const reference = { kind: "space", space_ref: space.space_ref } as const;
   expect(refNeedsLookup(reference)).toBe(true);
-  expect(resolveAppDestinationRefIn(getState(), reference, loadedTaskOf(reference))).toBeUndefined();
+  expect(resolveAppDestinationRefIn(getState(), reference, undefined)).toBeUndefined();
   expect(await spaceOf(reference)).toBe(space);
   expect(fetches).toEqual([`space:${space.space_ref}`]);
-  expect(resolveAppDestinationRefIn(getState(), reference, loadedTaskOf(reference))).toEqual({
+  expect(resolveAppDestinationRefIn(getState(), reference, undefined)).toEqual({
     kind: "space",
     space_id: space.space_id
   });
@@ -178,4 +178,25 @@ test("asking for the same Task ref twice reads it once", async () => {
   expect(second).toBe(task);
   expect(await taskItemIdOf(ref)).toBe(task.item_id);
   expect(fetches).toEqual([`task:${task.task_ref}`]);
+});
+
+test("a slow ref navigation aborts instead of overwriting a newer navigation", async () => {
+  const { navigateToAppDestinationRef } = await import("@/actions/navigation");
+  const { beginNavigation } = await import("@/lib/navigation/navigationIntent");
+  const saved = getState();
+  const savedTasks = useTaskStore.getState();
+  try {
+    useTaskStore.setState({ tasks: new Map(), peekId: null });
+    const pending = navigateToAppDestinationRef({
+      kind: "task",
+      task_ref: task.task_ref
+    });
+    beginNavigation();
+    const result = await pending;
+    expect(result).toEqual({ ok: false, error: "", reason: "cancelled" });
+    expect(useTaskStore.getState().peekId).toBeNull();
+  } finally {
+    useTaskStore.setState(savedTasks, true);
+    setState(saved, true);
+  }
 });
