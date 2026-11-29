@@ -24,6 +24,7 @@ import { PRIVATE_FILE_VIOLATION, PrivateFileError, readRegularFile } from "../fs
 import { STORE_REASON } from "../persistence/errors.js"
 import { JsonObjectSchema, type JsonObject } from "../persistence/json.js"
 import { managedObjectRefParts } from "../persistence/managed-output/descriptor.js"
+import { isManagedObjectRef } from "../persistence/managed-output/object-store.js"
 import { MANAGED_OBJECT_FORMAT } from "../persistence/managed-output/ref.js"
 import { PermissionRules } from "../persistence/permissions/rules.js"
 import { RunQueries } from "../persistence/runs/queries.js"
@@ -466,23 +467,25 @@ const ownedArtifact = async (
   const named = await runEffect(findArtifact(services.artifacts, owners, given), ctx.signal)
   if (named.kind === ARTIFACT_MATCH.ambiguous)
     throw toolRefusal(ambiguousArtifactWords(given, named.handles), "File is ambiguous")
-  const found = named.kind === ARTIFACT_MATCH.found ? named : undefined
-  const ref = found?.manifest.ref ?? given
-  for (const owner of found === undefined ? owners : [found.session]) {
-    try {
-      return {
-        ...(await runEffect(services.artifacts.read(owner, ref), ctx.signal)),
-        owner
-      }
-    } catch (cause) {
-      if (!(cause instanceof ConversationArtifactError)) throw filesystemError(cause, "read", ref)
-      if (cause.reason !== STORE_REASON.not_found) throw toolFailure(cause, "File unavailable")
+  if (named.kind === ARTIFACT_MATCH.missing)
+    throw toolRefusal(
+      "That file is not available in this chat or a granted shared chat.",
+      "File unavailable"
+    )
+  const ref = named.manifest.ref
+  try {
+    return {
+      ...(await runEffect(services.artifacts.read(named.session, ref), ctx.signal)),
+      owner: named.session
     }
+  } catch (cause) {
+    if (!(cause instanceof ConversationArtifactError)) throw filesystemError(cause, "read", ref)
+    if (cause.reason !== STORE_REASON.not_found) throw toolFailure(cause, "File unavailable")
+    throw toolRefusal(
+      "That file is not available in this chat or a granted shared chat.",
+      "File unavailable"
+    )
   }
-  throw toolRefusal(
-    "That file is not available in this chat or a granted shared chat.",
-    "File unavailable"
-  )
 }
 
 const sourceFile = async (
@@ -507,12 +510,16 @@ const sourceFile = async (
     enforceSize(Math.floor((file.data.length * 3) / 4), maxBytes + 2, file.name)
     return { kind: "bytes", name: file.name, bytes: Buffer.from(file.data, "base64") }
   }
-  const managedPath = await services.outputs.resolve({
-    sessionId: ctx.run.sessionId,
-    ref: ref.path
-  })
-  const managed = managedObjectRefParts(managedPath)
-  if (managed !== undefined) {
+  const managedPath = isManagedObjectRef(ref.path)
+    ? await services.outputs.resolve({ sessionId: ctx.run.sessionId, ref: ref.path })
+    : undefined
+  if (isManagedObjectRef(ref.path) && managedPath === undefined)
+    throw toolRefusal(
+      "That saved output is unavailable in this chat. Use the handle a tool result showed.",
+      "Output unavailable"
+    )
+  const managed = managedPath === undefined ? undefined : managedObjectRefParts(managedPath)
+  if (managedPath !== undefined && managed !== undefined) {
     const text = await services.outputs
       .read({ sessionId: ctx.run.sessionId, ref: managedPath })
       .catch((cause: unknown) => {

@@ -39,7 +39,10 @@ export interface ManagedObjectStore {
     readonly source?: ManagedObjectSource
   }) => Promise<ManagedObjectDescriptor>
   readonly ownerDigests: (sessionId: string) => Promise<ReadonlyArray<string>>
-  readonly resolve: (input: { readonly sessionId: string; readonly ref: string }) => Promise<string>
+  readonly resolve: (input: {
+    readonly sessionId: string
+    readonly ref: string
+  }) => Promise<string | undefined>
   readonly size: (input: {
     readonly sessionId: string
     readonly ref: string
@@ -221,20 +224,20 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
 
   const resolve: ManagedObjectStore["resolve"] = async ({ sessionId, ref }) => {
     const short = readManagedShortRef(ref)
-    if (short === undefined) return ref
+    if (short === undefined) return undefined
     const owner = sha256Hex(sessionId)
     const found = (await ownerDigests(sessionId)).filter((digest) =>
       matchesManagedShortRef(ref, digest)
     )
     const [digest, ...others] = found
-    if (digest === undefined || others.length > 0) return ref
+    if (digest === undefined || others.length > 0) return undefined
     return managedObjectRef({ owner, digest, format: short.format })
   }
 
   return {
     publish,
     read: async (input) => {
-      const parsed = ownedParts(input.sessionId, await resolve(input))
+      const parsed = ownedParts(input.sessionId, input.ref)
       return readVerified(parsed.owner, parsed.digest, parsed.format)
     },
     readRef,
@@ -251,7 +254,7 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
     },
     size: async (input) => {
       const { sessionId } = input
-      const parsed = managedObjectRefParts(await resolve(input))
+      const parsed = managedObjectRefParts(input.ref)
       if (parsed === undefined || parsed.owner !== sha256Hex(sessionId)) return undefined
       try {
         await assertFile(refFile(parsed.owner, parsed.digest, parsed.format))
@@ -271,7 +274,7 @@ export const makeManagedObjectStore = (root: string): ManagedObjectStore => {
     },
     removeRef: async (input) => {
       const { sessionId } = input
-      const parsed = ownedParts(sessionId, await resolve(input))
+      const parsed = ownedParts(sessionId, input.ref)
       const ownerDir = path.join(refsDir, parsed.owner)
       try {
         await assertDirs([dir, refsDir, ownerDir])

@@ -39,6 +39,7 @@ import { nativeTranscriptFts5 } from "./0210_native_transcript_fts5.js"
 import { spaceTaskRefs } from "./0211_space_task_refs.js"
 import { taskCallArgumentRefs } from "./0212_task_call_argument_refs.js"
 import { connectionItemRefs } from "./0213_connection_item_refs.js"
+import { storedRefForms } from "./0214_stored_ref_forms.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -100,7 +101,8 @@ export const migrations: ReadonlyArray<Migration> = [
   nativeTranscriptFts5,
   spaceTaskRefs,
   taskCallArgumentRefs,
-  connectionItemRefs
+  connectionItemRefs,
+  storedRefForms
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

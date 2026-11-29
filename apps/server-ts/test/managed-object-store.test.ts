@@ -15,7 +15,7 @@ import {
 const hash = (value: string): string => createHash("sha256").update(value).digest("hex")
 
 describe("managed object store", () => {
-  it("reads, sizes and removes through a short handle without hashes in it", async () => {
+  it("resolves a short handle, refuses the stored ref, and reads, sizes and removes the object without hashes in it", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "arden-managed-object-"))
     const store = makeManagedObjectStore(path.join(root, "managed-outputs"))
     try {
@@ -27,10 +27,13 @@ describe("managed object store", () => {
       })
       const handle = managedShortRef({ digest: descriptor.sha256, format: descriptor.format })
       expect(handle).toMatch(/^arden:managed-output\/output~[0-9a-z]{6}\.json$/u)
-      expect(await store.read({ sessionId: "first", ref: handle })).toBe("handle me")
-      expect(await store.size({ sessionId: "first", ref: handle })).toBe(9)
-      await expect(store.read({ sessionId: "second", ref: handle })).rejects.toThrow()
-      expect(await store.removeRef({ sessionId: "first", ref: handle })).toBe(true)
+      expect(await store.resolve({ sessionId: "first", ref: handle })).toBe(descriptor.ref)
+      expect(await store.resolve({ sessionId: "first", ref: descriptor.ref })).toBeUndefined()
+      expect(await store.resolve({ sessionId: "second", ref: handle })).toBeUndefined()
+      expect(await store.read({ sessionId: "first", ref: descriptor.ref })).toBe("handle me")
+      expect(await store.size({ sessionId: "first", ref: descriptor.ref })).toBe(9)
+      await expect(store.read({ sessionId: "second", ref: descriptor.ref })).rejects.toThrow()
+      expect(await store.removeRef({ sessionId: "first", ref: descriptor.ref })).toBe(true)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -53,7 +56,9 @@ describe("managed object store", () => {
         "half"
       )
       const handle = managedShortRef({ digest: descriptor.sha256, format: descriptor.format })
-      expect(await store.read({ sessionId: "first", ref: handle })).toBe("committed")
+      const resolved = await store.resolve({ sessionId: "first", ref: handle })
+      expect(resolved).toBe(descriptor.ref)
+      expect(await store.read({ sessionId: "first", ref: descriptor.ref })).toBe("committed")
     } finally {
       await rm(root, { recursive: true, force: true })
     }

@@ -22,8 +22,10 @@ describe("managed output text", () => {
       expect(localized.content).not.toMatch(/SHA-256|[a-f0-9]{32}/u)
       const handle = /path":"([^"]+)"/u.exec(localized.content)?.[1]
       if (handle === undefined) throw new Error("no handle in the file_read hint")
-      expect(await outputs.read({ sessionId: "chat", ref: handle })).toContain("line")
-      expect(await outputs.removeFromSession({ sessionId: "chat", ref: handle })).toBe(true)
+      const ref = await outputs.resolve({ sessionId: "chat", ref: handle })
+      if (ref === undefined) throw new Error("handle did not resolve")
+      expect(await outputs.read({ sessionId: "chat", ref })).toContain("line")
+      expect(await outputs.removeFromSession({ sessionId: "chat", ref })).toBe(true)
     } finally {
       await rm(root, { recursive: true, force: true })
     }

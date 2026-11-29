@@ -277,17 +277,10 @@ it.each([
     { kind: "global" }
   ],
   [
-    "an old command card, as asked",
+    "a card asked by the old command principal",
     "command:global",
     { kind: "space", spaceId: "lab" },
     undefined,
-    { kind: "global" }
-  ],
-  [
-    "an old command card, picked This Space",
-    "command:global",
-    { kind: "space", spaceId: "lab" },
-    "space",
     undefined
   ],
   ["a card whose run is gone", "global", undefined, undefined, undefined]

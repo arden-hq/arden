@@ -191,7 +191,7 @@ export const makeManagedOutputWriter = (
   const fence = lifecycle.withLiveSession
 
   const removeFromSession: ManagedOutputWriter["removeFromSession"] = async (input) => {
-    const ref = await objects.resolve(input)
+    const { ref } = input
     const parsed = managedObjectRefParts(ref)
     if (parsed === undefined) throw new Error("Managed-output ref is invalid")
     const removed = await lifecycle.forgetOutput({

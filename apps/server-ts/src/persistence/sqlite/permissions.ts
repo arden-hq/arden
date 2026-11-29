@@ -615,8 +615,6 @@ export interface ApprovalPermissionContext {
   } | null
 }
 
-const LEGACY_COMMAND_PRINCIPAL = "command:global"
-
 export const cardRuleList = (input: {
   readonly asked: unknown
   readonly now: RuleList | undefined
@@ -624,8 +622,6 @@ export const cardRuleList = (input: {
 }): RuleList | undefined => {
   const { now, picked } = input
   if (now === undefined) return undefined
-  if (input.asked === LEGACY_COMMAND_PRINCIPAL)
-    return picked === PERMISSION_RULE_LIST.space ? undefined : { kind: "global" }
   if (input.asked !== principalOf(now)) return undefined
   if (now.kind === PERMISSION_RULE_LIST.space)
     return picked === PERMISSION_RULE_LIST.global ? { kind: "global" } : now
