@@ -1,7 +1,3 @@
-@property --row-end-start {
-  syntax: "*";
-  inherits: false;
-}
 @property --row-lead-end {
   syntax: "*";
   inherits: false;

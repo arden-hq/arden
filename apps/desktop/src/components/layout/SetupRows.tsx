@@ -16,7 +16,7 @@ type SetupRowAttributesResult = {
   "data-static": string | undefined;
 };
 
-const BASE_SETUP_ROW = String.raw`group/setup-row [--row-pad-inline:var(--space-2)] [--row-column-gap:var(--row-column-gap-sm)] text-inherit text-[length:inherit] leading-[inherit] grid grid-cols-[auto_minmax(0,1fr)] cursor-default disabled:cursor-default data-[static]:cursor-default data-[end="value"]:grid-cols-[minmax(0,1fr)_auto] data-[end="value"]:[&>.list-row\_\_end]:[--row-end-start:0px] not-data-[end="value"]:[--line-end-min:0px] [&>.list-row\_\_end]:[--row-end-start:0px] [&>.list-row\_\_end]:justify-self-end motion-reduce:transition-none`;
+const BASE_SETUP_ROW = String.raw`group/setup-row [--row-pad-inline:var(--space-2)] [--row-column-gap:var(--row-column-gap-sm)] text-inherit text-[length:inherit] leading-[inherit] grid grid-cols-[auto_minmax(0,1fr)] cursor-default disabled:cursor-default data-[static]:cursor-default data-[end="value"]:grid-cols-[minmax(0,1fr)_auto] not-data-[end="value"]:[--line-end-min:0px] [&>.list-row\_\_end]:justify-self-end motion-reduce:transition-none`;
 
 const GROUP_SETUP_ROW = "[--row-height:calc(var(--control-size-lg)+var(--space-2))]";
 

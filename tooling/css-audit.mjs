@@ -210,4 +210,29 @@ export function reportDesignTokenSafety({ root, src, css, ts, text, lineOf, forb
       }
     }
   }
+
+  const nonInheritingProps = new Map()
+  for (const path of css) {
+    const body = text(path)
+    const name = relative(root, path)
+    for (const match of body.matchAll(/@property\s+(--[\w-]+)\s*\{([^}]*)\}/g)) {
+      if (/\binherits\s*:\s*false\b/.test(match[2]) && !/\binitial-value\s*:/.test(match[2])) {
+        nonInheritingProps.set(match[1], `${name}:${lineOf(body, match.index)}`)
+      }
+    }
+  }
+  if (nonInheritingProps.size > 0) {
+    for (const path of css) {
+      const body = text(path)
+      const name = relative(root, path)
+      for (const match of body.matchAll(/(?<=[{;]\s*)(--[\w-]+)\s*:\s*inherit\b/g)) {
+        const declaredAt = nonInheritingProps.get(match[1])
+        if (declaredAt !== undefined) {
+          forbidden.push(
+            `${name}:${lineOf(body, match.index)}  ${match[1]}: inherit reads guaranteed-invalid from intermediate wrappers because ${declaredAt} declares @property ${match[1]} with inherits: false and no initial-value.`
+          )
+        }
+      }
+    }
+  }
 }
