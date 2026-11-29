@@ -6,7 +6,7 @@ import {
   type DaemonFetch
 } from "@/api/daemonAccess";
 import { retryableStatus } from "@arden-hq/std/retry";
-import { createServerEventParser } from "@/api/serverEventParser";
+import { createServerEventParser, ServerStreamFailureError } from "@/api/serverEventParser";
 import type { DesktopStreamFailure } from "@/lib/desktop/serviceLifecycle";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { after, type Cancel } from "@/lib/dom/schedule";
@@ -157,6 +157,9 @@ export function createDaemonEvents({
           for (const event of chunk.done ? parser.end() : parser.push(chunk.value))
             batch.push(event);
         } catch (cause) {
+          if (cause instanceof ServerStreamFailureError) {
+            return { connectionId, failure: transportFailure(cause) };
+          }
           return { connectionId, failure: { kind: "protocol", message: messageOf(cause) } };
         }
         if (chunk.done) return { connectionId, closed: true, reason: "eof" };

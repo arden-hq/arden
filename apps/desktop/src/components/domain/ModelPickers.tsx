@@ -391,6 +391,7 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
             render={(triggerProps) => (
               <SetupRow
                 {...triggerProps}
+                as="button"
                 role="child"
                 data-appearance="row"
                 title={currentModel ?? undefined}

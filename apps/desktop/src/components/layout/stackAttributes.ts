@@ -61,7 +61,7 @@ export function stackAttributes({
       row && rowAlign,
       !row && centered && "items-center text-center",
       !row && end && "items-end text-right",
-      row && end && "items-center justify-end",
+      row && end && !spread && "justify-end",
       row && spread && "justify-between",
       push && "shrink-0",
       fill && "self-stretch"

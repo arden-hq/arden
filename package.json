@@ -27,7 +27,7 @@
     "css:spin": "node tooling/css-spin.mjs",
     "css:loops": "node tooling/css-loops.mjs",
     "css:overflow": "node tooling/css-overflow.mjs",
-    "css:layers": "node tooling/css-layers-report.mjs --strict && node tooling/layer-conflicts.mjs --strict && node tooling/tailwind-dead.mjs && node tooling/css-hook-shadow.mjs"
+    "css:layers": "node tooling/css-layers-report.mjs --strict && node tooling/layer-conflicts.mjs --strict && node tooling/tailwind-dead.mjs && node tooling/css-hook-shadow.mjs && node tooling/baseui-triggers.mjs"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -86,8 +86,9 @@ export function AppMenu({
       {compact ? (
         <Button
           iconOnly
+          size="lg"
           ref={mark}
-          className="sidebar-card__button relative grid size-[var(--control-size-lg)] flex-none place-items-center rounded-icon text-muted cursor-[inherit] hover:text-ink hover:bg-[var(--state-hover-bg)]"
+          className="sidebar-card__button cursor-[inherit]"
           data-tour={MENU_TOUR}
           title={readyLine ?? "Arden"}
           tooltipSide={dockSide === SIDEBAR_DOCK_SIDE.left ? "right" : "left"}

@@ -319,17 +319,18 @@ export function BrowserPane({
                 onClick={onClose}
               />
             </div>
-            <Button
-              iconOnly
-              size="2xs"
-              iconTone="faint"
-              className="browser-pane__more"
-              title="Browser actions"
-              aria-expanded={actionsMenu !== null}
-              onClick={(event) => setActionsMenu(menuUnder(event, "end"))}
-            >
-              <MoreHorizontal aria-hidden size={ICON.XS} />
-            </Button>
+            <span className="browser-pane__more">
+              <Button
+                iconOnly
+                size="2xs"
+                iconTone="faint"
+                title="Browser actions"
+                aria-expanded={actionsMenu !== null}
+                onClick={(event) => setActionsMenu(menuUnder(event, "end"))}
+              >
+                <MoreHorizontal aria-hidden size={ICON.XS} />
+              </Button>
+            </span>
           </div>
         </Toolbar>
         <SitePermissionPrompt tab={tab} anchor={addressRef} hidden={hidden} />

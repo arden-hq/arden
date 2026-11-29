@@ -158,9 +158,9 @@ export function ComputerControl({
     <AnimatePresence initial={false}>
       {visible && !shown && status !== undefined && (
         <Button
-          iconOnly
+          variant="bare"
           key="computer-badge"
-          className="computer-activity-badge"
+          className="computer-activity-badge grid place-items-center flex-none p-0 text-muted transition-[background,color,transform] duration-fast ease-out hover:text-ink active:scale-[var(--press-scale)] focus-visible:outline-none"
           title={`Show ${appName} activity`}
           style={{ left: drag.currentPosition.x, top: drag.currentPosition.y }}
           data-active={status.activity !== COMPUTER_ACTIVITY.idle ? "true" : undefined}

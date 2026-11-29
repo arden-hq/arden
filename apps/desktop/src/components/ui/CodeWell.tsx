@@ -6,7 +6,8 @@ import { withCssVars } from "@/lib/dom/cssVars";
 export interface CodeWellProps extends ComponentPropsWithoutRef<"pre"> {
   padded?: boolean;
   presentation?: "well" | "reading";
-  size?: "compact";
+  size?: "compact" | "tall";
+  tone?: "soft" | "ink";
 }
 
 const COMPACT_EDGE_STYLE = withCssVars({
@@ -18,19 +19,22 @@ export function CodeWell({
   padded = true,
   presentation = "well",
   size,
+  tone = "soft",
   className,
   ...props
 }: CodeWellProps): React.JSX.Element {
   const body = useRef<HTMLPreElement>(null);
   useScrollFade(body, true);
   const reading = presentation === "reading";
+  const toneClass = tone === "ink" ? "text-ink" : "text-ink-soft";
   if (reading) {
     return (
       <div
         data-code-presentation={presentation}
         data-code-size={size}
         className={clsx(
-          "arden-code-well min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-none text-ink-soft text-[length:var(--text-label)] leading-[var(--leading-reading)] max-h-none overflow-visible",
+          "arden-code-well min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-transparent text-[length:var(--text-label)] leading-[var(--leading-reading)] max-h-none overflow-visible",
+          toneClass,
           className
         )}
       >
@@ -46,7 +50,9 @@ export function CodeWell({
     );
   }
   let sizeClass = "max-h-[min(40vh,24rem)]";
-  if (size === "compact") {
+  if (size === "tall") {
+    sizeClass = "max-h-80";
+  } else if (size === "compact") {
     sizeClass = padded
       ? "overscroll-contain min-h-[calc(1lh+2*var(--space-3))] max-h-[calc(4lh+2*var(--space-3))]"
       : "overscroll-contain min-h-[1lh] max-h-[4lh]";
@@ -57,7 +63,8 @@ export function CodeWell({
       data-code-size={size}
       style={size === "compact" ? COMPACT_EDGE_STYLE : undefined}
       className={clsx(
-        "arden-code-well scroll-frame min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-[var(--well)] text-ink-soft",
+        "arden-code-well scroll-frame min-w-0 max-w-full my-0 rounded-house type-code [overflow-wrap:anywhere] whitespace-pre-wrap bg-[var(--well)]",
+        toneClass,
         sizeClass,
         className
       )}

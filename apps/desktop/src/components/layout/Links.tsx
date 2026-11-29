@@ -18,7 +18,7 @@ export function Links({ links }: { links: readonly Link[] }): React.JSX.Element 
   if (links.length === 0) return null;
   return (
     <ul
-      className="layout-links [--hang-start:var(--card-inset)] [--hang-end:var(--card-inset)] flex flex-wrap gap-2 p-0 list-none [&>li]:min-w-0 [&>li]:max-w-full [&>li>.arden-button]:max-w-full"
+      className="layout-links [--hang:var(--card-inset)] flex flex-wrap gap-2 p-0 list-none [&>li]:min-w-0 [&>li]:max-w-full [&>li>.arden-button]:max-w-full"
       data-hangs=""
     >
       {links.map((link) => (

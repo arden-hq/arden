@@ -219,7 +219,7 @@ function ProcedureDetail({ procedure }: { procedure: BrowserProcedureSummary }):
             </FactList>
           </Section>
           <Section label="Procedure code" fold={{ defaultOpen: false }}>
-            <CodeWell className="max-h-80">{detail.code}</CodeWell>
+            <CodeWell size="tall">{detail.code}</CodeWell>
           </Section>
         </Stack>
       </Card>

@@ -130,8 +130,7 @@ export function MeterField({
     <span
       className={clsx(
         "grid gap-1.5 min-w-0",
-        bar && "w-[var(--bar-width)] max-w-full",
-        compact && "w-32",
+        compact ? "w-32 max-w-full" : bar && "w-[var(--bar-width)] max-w-full",
         className
       )}
       data-bar={bar || undefined}

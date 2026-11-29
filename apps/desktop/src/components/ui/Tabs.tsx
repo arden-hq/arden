@@ -212,7 +212,10 @@ export function createTabs<T extends string>(): {
       if (variant === "pill") {
         return "arden-pill-tab group relative z-[var(--z-raised)] inline-flex min-w-0 shrink-[1000000] aria-selected:shrink aria-selected:max-w-full items-center min-h-[var(--control-size-sm)] px-[var(--pill-tab-pad)] rounded-control text-muted type-body whitespace-nowrap transition-[color,background] duration-[var(--motion-snap)] ease-[var(--smooth-out)] hover:text-ink aria-selected:text-ink aria-selected:bg-[var(--state-selected-bg)]";
       }
-      return "group relative z-[var(--z-raised)] inline-flex items-center justify-center flex-1 min-h-[calc(var(--control-size-sm)-var(--selection-track-padding)*2)] [[data-size=md]_&]:min-h-[calc(var(--control-size-md)-var(--selection-track-padding)*2)] [[data-size=lg]_&]:min-h-[calc(var(--control-size-lg)-var(--selection-track-padding)*2)] px-[var(--tab-inline-padding)] text-muted text-[length:var(--text-label)] font-medium whitespace-nowrap transition-[color,transform] duration-[var(--tabs-dur)] ease-[var(--smooth-out)] aria-selected:text-ink [[data-size=lg]_&]:px-3.5 [[data-size=lg]_&]:text-[length:var(--text-body)]";
+      if (variant === "plain") {
+        return "arden-tab relative z-[var(--z-raised)]";
+      }
+      return "group relative z-[var(--z-raised)] inline-flex items-center justify-center flex-1 min-h-[calc(var(--control-size-sm)-var(--selection-track-padding)*2)] [[data-size=md]_&]:min-h-[calc(var(--control-size-md)-var(--selection-track-padding)*2)] [[data-size=lg]_&]:min-h-[calc(var(--control-size-lg)-var(--selection-track-padding)*2)] px-[var(--tab-inline-padding)] text-muted text-[length:var(--text-label)] font-medium whitespace-nowrap [transition:color_var(--tabs-dur)_var(--smooth-out),transform_var(--motion-snap)_var(--smooth-out)] aria-selected:text-ink [[data-size=lg]_&]:px-3.5 [[data-size=lg]_&]:text-[length:var(--text-body)]";
     }
 
     function tabContentClass(variant: typeof ctx.variant): string {

@@ -5,6 +5,15 @@ const MAX_EVENT_CHARS = 10 * 1024 * 1024;
 const LINE_BREAK = /\r\n|\r|\n/g;
 const CARRIAGE_RETURN = "\r";
 
+const STREAM_FAILURE_EVENT = "effect/httpapi/stream/failure";
+
+export class ServerStreamFailureError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ServerStreamFailureError";
+  }
+}
+
 export interface ServerEventParser {
   readonly push: (chunk: Uint8Array) => ReadonlyArray<unknown>;
   readonly end: () => ReadonlyArray<unknown>;
@@ -30,6 +39,9 @@ export function createServerEventParser({
     eventName = undefined;
     data = undefined;
     if (text === undefined) return;
+    if (event === STREAM_FAILURE_EVENT) {
+      throw new ServerStreamFailureError("The event stream failed");
+    }
     const payload: unknown = decodeJsonText(text);
     if (
       typeof payload !== "object" ||

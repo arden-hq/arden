@@ -214,7 +214,8 @@ function CommandDetails({ command }: { command: CommandDetail }) {
   return (
     <>
       <CodeWell
-        className="text-ink leading-[var(--leading-body)]"
+        tone="ink"
+        className="leading-[var(--leading-body)]"
         size="compact"
         tabIndex={0}
         role="region"

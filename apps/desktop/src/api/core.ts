@@ -1,4 +1,5 @@
 import { daemonClient } from "@/api/daemon";
+import { decodeJsonText } from "@/lib/data/jsonText";
 import { contextDecoders } from "@arden-hq/protocol/context";
 import { healthDecoders, healthRoutes } from "@arden-hq/protocol/health";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -33,16 +34,51 @@ export interface HealthCheck {
 
 const DEFAULT_API_TIMEOUT_MS = 60_000;
 
+const JSON_CONTENT_TYPE = /\bapplication\/(?:[\w.+-]+\+)?json\b/i;
+
+function isJsonText(text: string): boolean {
+  if (!text.startsWith("{") && !text.startsWith("[")) return false;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null;
+  } catch {
+    return false;
+  }
+}
+
+function isHtmlText(text: string): boolean {
+  return /^<!doctype\s+html\b|^<html\b|^<[a-z]+[\s>]/i.test(text);
+}
+
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 function errorMessageFromResponse(response: {
   status: number;
   data?: unknown;
   text?: string;
 }): string {
   if (isRecord(response.data)) {
-    if (typeof response.data.detail === "string") return response.data.detail;
-    if (typeof response.data.message === "string") return response.data.message;
+    const detail = nonEmptyString(response.data.detail);
+    if (detail !== null) return detail;
+    if (isRecord(response.data.detail)) {
+      const nested = nonEmptyString(response.data.detail.message);
+      if (nested !== null) return nested;
+    }
+    const message = nonEmptyString(response.data.message);
+    if (message !== null) return message;
+    const error = nonEmptyString(response.data.error);
+    if (error !== null) return error;
+    return `HTTP ${response.status}`;
   }
-  return response.text || `HTTP ${response.status}`;
+  const text = nonEmptyString(response.text);
+  if (text !== null && !isJsonText(text) && !isHtmlText(text)) {
+    return text;
+  }
+  return `HTTP ${response.status}`;
 }
 
 type ApiDecoder<T> = (value: unknown) => T;
@@ -66,7 +102,7 @@ export async function apiDecoded<T>(
     init.signal ?? undefined
   );
   if (!response.ok) throw new ApiError(response);
-  if (!response.contentType.includes("application/json")) {
+  if (!JSON_CONTENT_TYPE.test(response.contentType)) {
     throw new Error(`Expected JSON from ${init.method ?? "GET"} ${path}`);
   }
   return decode(response.data);
@@ -102,7 +138,15 @@ export function compactSessionApi(sessionId: string): Promise<CompactResponse> {
 export async function fetchBinary(path: string): Promise<Blob> {
   const response = await daemonClient().fetchBinary(path);
   if (!response.ok) {
-    throw new ApiError({ status: response.status, data: null, text: response.text });
+    let data: unknown = null;
+    if (JSON_CONTENT_TYPE.test(response.contentType) && response.text !== "") {
+      try {
+        data = decodeJsonText(response.text);
+      } catch {
+        data = null;
+      }
+    }
+    throw new ApiError({ status: response.status, data, text: response.text });
   }
   return new Blob(response.data ? [response.data] : [], {
     type: response.contentType || "application/octet-stream"

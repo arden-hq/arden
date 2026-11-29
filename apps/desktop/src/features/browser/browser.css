@@ -250,7 +250,7 @@
     display: none;
   }
   .browser-pane__more {
-    display: grid;
+    display: contents;
   }
 }
 
@@ -303,6 +303,9 @@
 }
 .computer-activity-badge[data-paused="true"] {
   border-color: var(--accent);
+}
+.computer-activity-badge:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 
 .browser-preview__tasks {

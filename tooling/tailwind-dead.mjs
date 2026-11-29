@@ -25,8 +25,9 @@ const compiler = await compile(readFileSync(join(src, "styles.css"), "utf8"), {
   loadModule: async () => ({ module: {}, base: src })
 });
 
+const MODEL_MARKUP_SHEET = "features/chat/lib/visualization.css";
 const stylesheetClasses = new Set();
-for (const path of files.filter((file) => file.endsWith(".css"))) {
+for (const path of files.filter((file) => file.endsWith(".css") && !file.endsWith(MODEL_MARKUP_SHEET))) {
   const text = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   for (const match of text.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) stylesheetClasses.add(match[1]);
 }
@@ -154,7 +155,6 @@ for (const path of files.filter((file) => /\.tsx?$/.test(file))) for (const word
 const orphanOverrides = [...new Set([...overrides.matchAll(/\.(-?[a-z][\w-]*)/g)].map((match) => match[1]))].filter((name) => !usedTokens.has(name));
 for (const name of orphanOverrides) dead.push({ token: `.${name} in design/utility-overrides.css`, where: ["no class name in the source uses it"] });
 
-const MODEL_MARKUP_SHEET = "features/chat/lib/visualization.css";
 const RENDERED_BY_LIBRARIES = [/^hljs-/, /^xterm/, /^(?:class|function)_$/, /^(?:contains-task-list|task-list-item|footnotes)$/];
 for (const path of files.filter((file) => file.endsWith(".css") && !file.endsWith(MODEL_MARKUP_SHEET))) {
   const text = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");

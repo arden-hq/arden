@@ -523,6 +523,7 @@ function OnlyIfField({
         data-reveal-scope
       >
         <Textarea
+          appearance="plain"
           className="flex-1 w-auto min-h-[var(--end-host-size)] py-0.5 pe-0 ps-2 border-0 text-ink bg-transparent hover:bg-transparent focus:bg-transparent text-[length:var(--text-label)] leading-5 resize-none [field-sizing:content] transition-[background] duration-fast ease-out placeholder:text-[color:var(--placeholder)]"
           rows={1}
           maxLength={maxLength}

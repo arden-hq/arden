@@ -65,7 +65,7 @@ const HEAD_KIND_CLASS: Record<SurfaceKind, string> = {
 };
 
 const HEAD_TITLE_KIND_CLASS: Record<SurfaceKind, string> = {
-  page: "flex items-center min-h-[var(--control-size-md)] type-page-title tracking-[var(--tracking-title)] text-balance whitespace-normal",
+  page: "min-h-[var(--control-size-md)] type-page-title tracking-[var(--tracking-title)] text-balance whitespace-normal",
   bar: "text-[length:var(--text-body)] font-medium tracking-[var(--tracking-heading)]",
   peek: "text-[length:var(--text-label)] font-medium",
   dialog: "text-[length:var(--text-base)] font-semibold"
@@ -80,13 +80,13 @@ const PAGE_KIND_CLASS: Record<SurfacePageKind, string> = {
 
 const BODY_KIND_CLASS: Record<Exclude<SurfaceBodyKind, "list">, string> = {
   content:
-    "grid flex-auto content-start gap-[var(--section-gap)] grid-cols-[minmax(0,1fr)] pt-[var(--section-gap)] px-[var(--surface-inset)] pb-[var(--surface-inset)] first:pt-[var(--surface-inset)]",
-  peek: "block py-3.5 pb-[var(--surface-inset)] px-[var(--surface-inset)] [&>:last-child]:mb-0",
-  plain: "block py-3.5 pb-[var(--surface-inset)] px-[var(--surface-inset)] [&>:last-child]:mb-0",
+    "grid flex-auto content-start gap-[var(--section-gap)] grid-cols-[minmax(0,1fr)] pt-[var(--section-gap)] px-[var(--surface-inset)] first:pt-[var(--surface-inset)]",
+  peek: "block pt-3.5 px-[var(--surface-inset)] [&>:last-child]:mb-0",
+  plain: "block pt-3.5 px-[var(--surface-inset)] [&>:last-child]:mb-0",
   reading:
-    "block py-3.5 pb-[var(--surface-inset)] px-[var(--surface-inset)] [&>:last-child]:mb-0 text-ink [overflow-wrap:anywhere] focus:outline-none",
+    "block pt-3.5 px-[var(--surface-inset)] [&>:last-child]:mb-0 text-ink [overflow-wrap:anywhere] focus:outline-none",
   review:
-    "[--diff-inset:var(--surface-inset)] grid flex-auto content-start gap-[var(--section-gap)] grid-cols-[minmax(0,1fr)] pt-1 px-[var(--surface-inset)] pb-[var(--surface-inset)]"
+    "[--diff-inset:var(--surface-inset)] grid flex-auto content-start gap-[var(--section-gap)] grid-cols-[minmax(0,1fr)] pt-1 px-[var(--surface-inset)]"
 };
 
 const SECTION_VARIANT_CLASS: Record<SectionVariant, string> = {
@@ -169,7 +169,7 @@ export function SurfaceHead({
       as="header"
       part="surface-head"
       skin={clsx(
-        "[--line-pad-start:var(--head-pad-start)] [--line-end-min:0px] [--line-hangs:0] [container:surface-head/inline-size] flex-none",
+        "[--line-end-min:0px] [--line-hangs:0] [container:surface-head/inline-size] flex-none",
         HEAD_KIND_CLASS[kind],
         row ? "py-0 min-h-[var(--modal-head-height)]" : HEAD_PAD_CLASS[kind],
         stacked && STACKED_HEAD_CLASS,
@@ -204,7 +204,12 @@ export function SurfaceHead({
               "surface-head__title min-w-0 my-0 text-ink",
               stacked
                 ? "flex-none type-[var(--weight-medium)_var(--text-subsection)/1.25_var(--sans)] truncate"
-                : clsx("flex-auto", wrap === undefined && "truncate", HEAD_TITLE_KIND_CLASS[kind]),
+                : clsx(
+                    "flex-auto",
+                    wrap === undefined && "truncate",
+                    wrap === undefined && kind === "page" && "flex items-center",
+                    HEAD_TITLE_KIND_CLASS[kind]
+                  ),
               (back == null || back === false) && headTitleInset && "first:ps-[var(--text-inset)]",
               wrap !== undefined &&
                 "mt-[calc((var(--control-size-sm)-1lh)/2)] whitespace-normal leading-normal [overflow-wrap:anywhere] [text-wrap:pretty]",
@@ -326,9 +331,9 @@ export function SurfaceBody(
     className: clsx(
       sharedBody,
       BODY_KIND_CLASS[kind],
-      surfaceKind === "page" &&
-        kind !== SURFACE_BODY_KIND.peek &&
-        "pb-[max(var(--surface-inset),var(--section-gap))]",
+      surfaceKind === "page" && kind !== SURFACE_BODY_KIND.peek
+        ? "pb-[max(var(--surface-inset),var(--section-gap))]"
+        : "pb-[var(--surface-inset)]",
       (kind === SURFACE_BODY_KIND.peek ||
         kind === SURFACE_BODY_KIND.reading ||
         surfaceKind === "page") &&
@@ -593,7 +598,7 @@ function CardFrame({
         "layout-card [--surface-radius:var(--r-self)] min-w-0 p-[var(--surface-inset)] empty:hidden",
         kind === CARD_KIND.rows &&
           clsx(
-            "[--surface-inset:calc(var(--card-inset)-var(--card-row-inset))] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-row-inset)] [--row-pad-block:var(--space-1)] bg-[var(--group-fill)] [&_.layout-card-block]:px-[var(--card-row-inset)] [&>:where(:not(.list-row,.list-row-line,.layout-card-block,[data-row-group],:has(.list-row,.layout-card-block,[data-row-group])))]:px-[var(--card-row-inset)]",
+            "[--surface-inset:calc(var(--card-inset)-var(--card-row-inset))] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-row-inset)] [--row-pad-block:var(--space-1)] bg-[var(--group-fill)] [&_.layout-card-block]:px-[var(--card-row-inset)]",
             rowDensity === "settings" ? ["grid", SETTINGS_DENSITY] : "flex flex-col",
             ROW_LIST
           ),

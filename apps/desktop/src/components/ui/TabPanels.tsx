@@ -33,10 +33,10 @@ export function TabPanels({
 
 const TAB_PANEL_CLASS: Record<TabPanelKind, string> = {
   ["terminal"]:
-    "chat-terminal__surface absolute inset-0 flex flex-col px-4 pb-2.5 max-[600px]:px-2 hidden:hidden",
-  ["agentTerminal"]: "chat-agent-terminal absolute inset-0 flex flex-col min-h-0 hidden:hidden",
+    "chat-terminal__surface absolute inset-0 flex flex-col px-4 pb-2.5 max-[600px]:px-2",
+  ["agentTerminal"]: "chat-agent-terminal absolute inset-0 flex flex-col min-h-0",
   ["task"]:
-    "task-peek__panel hidden:hidden [&>*+*]:mt-3.5 [&>*+*]:border-t [&>*+*]:border-line [&>*+*]:pt-3.5 [&>[role=alert]]:border-t-0 [&>[role=alert]]:pt-0"
+    "task-peek__panel [&>*+*]:mt-3.5 [&>*+*]:border-t [&>*+*]:border-line [&>*+*]:pt-3.5 [&>[role=alert]]:border-t-0 [&>[role=alert]]:pt-0"
 };
 
 export function TabPanel({

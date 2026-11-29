@@ -51,6 +51,12 @@
     transform: scaleX(0);
   }
 }
+@keyframes composer-dictated-in {
+  from {
+    opacity: 0;
+    filter: blur(var(--motion-blur-text-swap));
+  }
+}
 @keyframes streaming-word-in {
   from {
     opacity: 0;

@@ -38,9 +38,11 @@ function conflict(page: WikiPage): ApiError {
       detail: {
         error: "page_revision_conflict",
         message: "The page changed.",
-        current_revision: page.version,
-        current_content: page.content,
-        current_head: page.repositoryHead
+        current: {
+          kind: "page",
+          version: page.version,
+          content: page.content
+        }
       }
     }
   });

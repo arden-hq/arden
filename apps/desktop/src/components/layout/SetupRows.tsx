@@ -16,7 +16,9 @@ type SetupRowAttributesResult = {
   "data-static": string | undefined;
 };
 
-const BASE_SETUP_ROW = String.raw`group/setup-row [--row-height:calc(var(--control-size-lg)+var(--space-2))] [--row-pad-inline:var(--space-2)] [--row-column-gap:var(--row-column-gap-sm)] text-inherit text-[length:inherit] leading-[inherit] grid grid-cols-[auto_minmax(0,1fr)] cursor-default disabled:cursor-default data-[static]:cursor-default data-[end="value"]:grid-cols-[minmax(0,1fr)_auto] data-[end="value"]:[&>.list-row\_\_end]:[--row-end-start:0px] not-data-[end="value"]:[--line-end-min:0px] [&>.list-row\_\_end]:[--row-end-start:0px] [&>.list-row\_\_end]:justify-self-end motion-reduce:transition-none`;
+const BASE_SETUP_ROW = String.raw`group/setup-row [--row-pad-inline:var(--space-2)] [--row-column-gap:var(--row-column-gap-sm)] text-inherit text-[length:inherit] leading-[inherit] grid grid-cols-[auto_minmax(0,1fr)] cursor-default disabled:cursor-default data-[static]:cursor-default data-[end="value"]:grid-cols-[minmax(0,1fr)_auto] data-[end="value"]:[&>.list-row\_\_end]:[--row-end-start:0px] not-data-[end="value"]:[--line-end-min:0px] [&>.list-row\_\_end]:[--row-end-start:0px] [&>.list-row\_\_end]:justify-self-end motion-reduce:transition-none`;
+
+const GROUP_SETUP_ROW = "[--row-height:calc(var(--control-size-lg)+var(--space-2))]";
 
 const CHILD_SETUP_ROW =
   "automation-setup-row--child group/setup-child [--row-height:calc(var(--control-size-lg)+var(--space-1))] disabled:[--reveal:0] disabled:[--reveal-events:none] data-[static]:[--reveal:0] data-[static]:[--reveal-events:none]";
@@ -38,8 +40,7 @@ function setupRowAttributes({
   fixed?: boolean;
   chevron?: boolean;
 }): SetupRowAttributesResult {
-  const parts = [LIST_ROW, BASE_SETUP_ROW];
-  if (role !== "group") parts.push(CHILD_SETUP_ROW);
+  const parts = [LIST_ROW, BASE_SETUP_ROW, role === "group" ? GROUP_SETUP_ROW : CHILD_SETUP_ROW];
   if (ROLE_SKIN[role] !== "") parts.push(ROLE_SKIN[role]);
   return {
     className: parts.join(" "),
@@ -59,7 +60,8 @@ export function SetupRows({ children }: { children: ReactNode }): ReactElement {
 function SetupBody({ open, children }: { open: boolean; children: ReactNode }): ReactElement {
   return (
     <div
-      className="grid grid-rows-[0fr] opacity-0 invisible [transition:grid-template-rows_var(--motion-snap)_var(--smooth-out),opacity_var(--motion-snap)_var(--smooth-out),visibility_0s_linear_var(--motion-snap)] group-data-[open]/setup-panel:grid-rows-[1fr] group-data-[open]/setup-panel:opacity-100 group-data-[open]/setup-panel:visible group-data-[open]/setup-panel:[transition:grid-template-rows_var(--motion-snap)_var(--smooth-out),opacity_var(--motion-snap)_var(--smooth-out),visibility_0s] motion-reduce:transition-none"
+      data-open={open || undefined}
+      className="grid grid-rows-[0fr] opacity-0 invisible [transition:grid-template-rows_var(--motion-snap)_var(--smooth-out),opacity_var(--motion-snap)_var(--smooth-out),visibility_0s_linear_var(--motion-snap)] data-[open]:grid-rows-[1fr] data-[open]:opacity-100 data-[open]:visible data-[open]:[transition:grid-template-rows_var(--motion-snap)_var(--smooth-out),opacity_var(--motion-snap)_var(--smooth-out),visibility_0s] motion-reduce:transition-none"
       inert={!open}
     >
       <div className="min-h-0 overflow-clip [overflow-clip-margin:var(--space-1-5)] grid gap-0">
@@ -79,7 +81,7 @@ export function SetupGroupFrame({
   children: ReactNode;
 }): ReactElement {
   return (
-    <div className="group/setup-panel" data-open={open || undefined}>
+    <div data-open={open || undefined}>
       {head}
       <SetupBody open={open}>{children}</SetupBody>
     </div>
@@ -97,7 +99,7 @@ export function SetupTriggerFrame({
 }): ReactElement {
   return (
     <div
-      className="automation-setup-trigger group/setup-panel group/setup-trigger relative transition-[background-color,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] data-[open]:bg-[var(--card)] data-[open]:shadow-sm data-[open]:[--reveal:1] data-[open]:[--reveal-events:auto] data-[open]:[--surface-inset:var(--space-2)] motion-reduce:transition-none"
+      className="automation-setup-trigger group/setup-trigger relative transition-[background-color,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] data-[open]:bg-[var(--card)] data-[open]:shadow-sm data-[open]:[--reveal:1] data-[open]:[--reveal-events:auto] data-[open]:[--surface-inset:var(--space-2)] motion-reduce:transition-none"
       data-reveal-scope=""
       data-open={open || undefined}
       {...(open ? CORNER.fill : {})}

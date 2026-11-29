@@ -231,8 +231,10 @@ function unavailable(message: string): DaemonBinaryResponse {
   };
 }
 
+const JSON_CONTENT_TYPE = /\bapplication\/(?:[\w.+-]+\+)?json\b/i;
+
 function parseJsonBody(contentType: string, text: string): unknown {
-  if (!contentType.includes("application/json") || text === "") return null;
+  if (!JSON_CONTENT_TYPE.test(contentType) || text === "") return null;
   try {
     return decodeJsonText(text);
   } catch {

@@ -142,6 +142,9 @@
     display: none;
   }
 }
+.surface-head {
+  --line-pad-start: var(--head-pad-start);
+}
 .surface-head[data-kind="page"][data-lead] {
   grid-template-columns: minmax(0, 1fr);
 }

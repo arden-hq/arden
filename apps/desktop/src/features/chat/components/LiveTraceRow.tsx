@@ -103,7 +103,7 @@ const RECONNECTING_READOUT: LiveReadout = {
 };
 
 const LIVE_ROW =
-  "board-live-row relative flex items-center gap-[var(--trail-gap)] w-full min-h-[var(--activity-row-height)] rounded-row text-start transition-[background] duration-[var(--motion-snap)] ease-[var(--smooth-out)]";
+  "board-live-row relative flex items-center w-full min-h-[var(--activity-row-height)] rounded-row text-start transition-[background] duration-[var(--motion-snap)] ease-[var(--smooth-out)]";
 const LIVE_GLYPH =
   "board-live-row__glyph grid place-items-center size-[var(--trail-gutter)] flex-none text-muted";
 
@@ -133,7 +133,7 @@ export function LiveTraceRowView({
       aria-label={label}
       title={onOpen === undefined ? (shown.title ?? undefined) : "Show steps"}
       data-active={visible ? "true" : undefined}
-      className={`${LIVE_ROW} enabled:cursor-pointer`}
+      className={`${LIVE_ROW} gap-[var(--trail-gap)] enabled:cursor-pointer`}
       data-inset="live-row"
     >
       {visible && (
@@ -146,7 +146,7 @@ export function LiveTraceRowView({
         aria-atomic="true"
         className={clsx(
           "board-live-row__label flex-initial min-w-0 truncate type-trail-active has-[[data-leaving]]:overflow-visible has-[[data-leaving]]:[text-overflow:clip]",
-          shown.waiting ? "text-warning" : "text-ink"
+          shown.waiting ? "text-warn" : "text-ink"
         )}
       >
         {visible && (

@@ -113,14 +113,14 @@ export function ClampedText(props: ClampedTextProps): React.JSX.Element {
       <div className="relative">
         <div
           {...clip}
-          className={`${FOLDED_CLASS} text-ink text-body leading-[var(--leading-reading)]`}
+          className={`${FOLDED_CLASS} overflow-hidden text-ink text-body leading-[var(--leading-reading)]`}
         >
           {children}
         </div>
         {over && (
           <button
             type="button"
-            className="text-muted text-label font-medium hover:text-ink [&_svg]:transition-transform [&_svg]:duration-fast [&_svg]:ease-out aria-[expanded=true]:[&_svg]:rotate-180"
+            className="w-full flex items-center gap-1.5 pt-2 px-4 pb-2.5 text-muted text-label font-medium hover:text-ink [&_svg]:transition-transform [&_svg]:duration-fast [&_svg]:ease-out aria-[expanded=true]:[&_svg]:rotate-180"
             aria-expanded={open}
             onClick={toggle}
           >
