@@ -99,7 +99,7 @@ runner (`candidate.mjs`) writes them into one settings file (`settings.json`,
 saved with the result), starts the server as its own process with
 `--config settings.json`, and drives it over HTTP, as any outside program
 would. The server applies the settings before the first prompt
-(`apps/server-ts/src/serve/settings.ts` lists every field). It also counts the
+(`apps/server/src/serve/settings.ts` lists every field). It also counts the
 trial's model requests and tokens into `usage.json` and stops the trial at the
 profile's `maxModelRequests`. The evidence is saved next to the result:
 

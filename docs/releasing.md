@@ -13,7 +13,7 @@ On `main`, clean and up to date:
    for the owner to review; they remove it and commit the file.
 2. **Time the new migrations on a copy of the owner's database** (the release agent does
    this; never on `~/.arden` itself):
-   `(cd apps/server-ts && bun run build && node scripts/perf-migrate.mjs <copy of arden.db>)`.
+   `(cd apps/server && bun run build && node scripts/perf-migrate.mjs <copy of arden.db>)`.
    Pass a copy, or the path with Arden quit: the script clones the file (and its `-wal`)
    into a scratch directory and migrates only the clone. It sets the clone's
    `user_version` back to the last release tag's migration (`--tag vX.Y.Z` or `--from N`
@@ -96,13 +96,13 @@ and the Release workflow's publish job switches the feed back (details below).
   record nor check.
 - **Database changes are numbered migrations, run at startup.** The database records
   its schema version in `PRAGMA user_version`. Before storage opens, the server runs
-  every migration in `apps/server-ts/src/persistence/migrations/` above that version,
+  every migration in `apps/server/src/persistence/migrations/` above that version,
   each in one IMMEDIATE transaction that also sets the version, so a migration lands
   whole or not at all. There are no backups. The migrations take the database to
   themselves: startup refuses while another process has the file open. A database at
   a higher version than the build knows is refused like data a newer Arden opened.
   Version 0 predates numbered migrations: it reaches version 1 (the baseline) through
-  the old schema transitions (`apps/server-ts/src/persistence/schema/transitions.ts`),
+  the old schema transitions (`apps/server/src/persistence/schema/transitions.ts`),
   which nothing consults once a database is at 1 or above. Storage then checks the
   live schema against the schema sections exactly and names any difference. The
   desktop gives a launch that reports migrating (`schema_conversion_started`) 30

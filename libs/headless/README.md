@@ -26,7 +26,7 @@ const detail = await client.wait(run)
 
 ## Drive a configured server
 
-The settings file is the server's (`apps/server-ts/src/serve/settings.ts` lists every field); this library does not restate it. A local llama.cpp server needs no key:
+The settings file is the server's (`apps/server/src/serve/settings.ts` lists every field); this library does not restate it. A local llama.cpp server needs no key:
 
 ```ts
 import { createHeadlessClient, startConfiguredServer } from "@arden-hq/headless"
@@ -34,7 +34,7 @@ import { createHeadlessClient, startConfiguredServer } from "@arden-hq/headless"
 // settings.json: { "dataDirectory": "/abs/data",
 //   "provider": { "kind": "chat-completions", "baseUrl": "http://127.0.0.1:8080/v1" } }
 const server = await startConfiguredServer({
-  entry: "/path/to/apps/server-ts/dist/main.js",
+  entry: "/path/to/apps/server/dist/main.js",
   config: "settings.json",
   env: process.env
 })

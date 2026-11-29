@@ -23,7 +23,7 @@ export async function openEngine(databasePath) {
   const root = engineRoot();
   const load = (file) => import(pathToFileURL(join(root, file)).href);
   const effect = await load("node_modules/effect/dist/index.js");
-  const server = await load("apps/server-ts/dist/runtime/layers.js");
+  const server = await load("apps/server/dist/runtime/layers.js");
   const access = freshAccess();
   const scope = effect.Scope.makeUnsafe("sequential");
   const opened = await effect.Effect.runPromise(
@@ -46,13 +46,13 @@ export async function openEngine(databasePath) {
     effect.Effect.runPromise(
       program.pipe(effect.Effect.provide(effect.Layer.succeedContext(opened.context)))
     );
-  const service = async (file, name) => (await load(`apps/server-ts/dist/${file}`))[name];
+  const service = async (file, name) => (await load(`apps/server/dist/${file}`))[name];
   const close = async () => {
     await new Promise((resolve) => setTimeout(resolve, 2000));
     await effect.Effect.runPromise(server.closeServer(opened));
     await new Promise((resolve) => setTimeout(resolve, 2000));
   };
-  return { api, run, service, effect, close, load: (file) => load(`apps/server-ts/dist/${file}`) };
+  return { api, run, service, effect, close, load: (file) => load(`apps/server/dist/${file}`) };
 }
 
 export async function openStores(databasePath, endpoint) {
@@ -60,7 +60,7 @@ export async function openStores(databasePath, endpoint) {
   const root = engineRoot();
   const load = (file) => import(pathToFileURL(join(root, file)).href);
   const effect = await load("node_modules/effect/dist/index.js");
-  const engine = (file) => load(`apps/server-ts/dist/${file}`);
+  const engine = (file) => load(`apps/server/dist/${file}`);
   const { sqliteStoresLayer } = await engine("persistence/sqlite/layer.js");
   const { PersistenceWriteQueue } = await engine("persistence/write-queue.js");
   const { automationRulesLayer } = await engine("automations/rules.js");

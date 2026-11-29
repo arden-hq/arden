@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 
 const root = resolve(import.meta.dirname, "..")
-const prompts = join(root, "apps/server-ts/src/prompts")
+const prompts = join(root, "apps/server/src/prompts")
 const RETIRED =
   /Never do|Do (this )?without asking|Ask first|Never touch|Use files in|without asking\?|Arden never does|Arden asks you first|Arden does these|Guidance for Auto review/u
 

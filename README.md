@@ -32,7 +32,7 @@ Run `just` to list every recipe. `just check` runs all typechecks, tests, CSS/co
 | --- | --- |
 | `apps/desktop` | Electron macOS desktop app |
 | `apps/ios` | SwiftUI iPhone app |
-| `apps/server-ts` | Local agent server (`@arden-hq/server`) |
+| `apps/server` | Local agent server (`@arden-hq/server`) |
 | `apps/cli` | Terminal client (`@arden-hq/cli`) |
 | `apps/relay` | Self-hosted relay for iPhone sync |
 | `libs/*` | Shared packages (`@arden-hq/loop`, `@arden-hq/protocol`, `@arden-hq/std`, and more) |
@@ -44,7 +44,7 @@ Run `just` to list every recipe. `just check` runs all typechecks, tests, CSS/co
 
 - [Desktop](apps/desktop/README.md)
 - [CLI](apps/cli/README.md)
-- [Server](apps/server-ts/README.md)
+- [Server](apps/server/README.md)
 - [Agent loop](libs/loop/README.md)
 - [API protocol](libs/protocol/README.md)
 - [Contributing](CONTRIBUTING.md)

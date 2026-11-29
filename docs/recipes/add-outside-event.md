@@ -35,7 +35,7 @@ In `libs/protocol/src/automations/triggers.ts`, add the type to
 
 ## 2. Write the producer
 
-`apps/server-ts/src/automations/producers/connection-item.ts` builds the event
+`apps/server/src/automations/producers/connection-item.ts` builds the event
 and polls every minute (`always`):
 
 ```ts
@@ -67,7 +67,7 @@ An outside event has `producedBy: null` and `chainDepth: 0`. `source.kind` is
 
 Something that arrived (a mail, a notification, a changed calendar event) is
 stored as an item first, so a Space, Home and every Automation see the same
-event. Its adapter in `apps/server-ts/src/connections/items/` returns
+event. Its adapter in `apps/server/src/connections/items/` returns
 `FetchedConnectionItem`s, and `runtime.ts` there saves them with the source's
 cursor (`store.saveFetch`). The source is one entry in `SIGNAL_SOURCES`
 (`libs/protocol/src/signals/index.ts`), its event in `ITEM_EVENT_TYPES` and in
@@ -88,15 +88,15 @@ while an Automation listens (`mcp-event.ts`, which calls
 
 ## 3. Register it
 
-Import it in `apps/server-ts/src/automations/event-producers.ts` and add
+Import it in `apps/server/src/automations/event-producers.ts` and add
 `"email.received": emailItemEventProducer` to `producers`. Then
-`apps/server-ts/src/automations/trigger-producers-runtime.ts` polls it, and
-`apps/server-ts/src/persistence/sqlite/automation-event-dispatch.ts` queues runs.
+`apps/server/src/automations/trigger-producers-runtime.ts` polls it, and
+`apps/server/src/persistence/sqlite/automation-event-dispatch.ts` queues runs.
 
 ## 4. Tell the run
 
-Add a case to `describe` in `apps/server-ts/src/persistence/automations/event-text.ts`
-and to `skippedEventOf` in `apps/server-ts/src/persistence/automations/event-words.ts`.
+Add a case to `describe` in `apps/server/src/persistence/automations/event-text.ts`
+and to `skippedEventOf` in `apps/server/src/persistence/automations/event-words.ts`.
 Email's case tells the run `connection_item_read(item_id=...)`. If a tool lists the
 source's items, add the type to `sourceListing` in `event-text.ts` too.
 
@@ -105,7 +105,7 @@ source's items, add the type to `sourceListing` in `event-text.ts` too.
 ## Check
 
 ```bash
-cd apps/server-ts && bun run typecheck && bunx vitest run test/automation-chain-depth.test.ts
+cd apps/server && bun run typecheck && bunx vitest run test/automation-chain-depth.test.ts
 ```
 
 It takes about 20 seconds and must end with:

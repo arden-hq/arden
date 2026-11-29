@@ -6,8 +6,8 @@ import { join } from "node:path"
 import { Effect, ManagedRuntime } from "effect"
 import { importHistory, storesLayer } from "../history.mjs"
 import { modelHost } from "../profile.mjs"
-import { SessionQueries } from "../../apps/server-ts/dist/persistence/sessions/queries.js"
-import { MemoryCaptureStore } from "../../apps/server-ts/dist/persistence/memory/store.js"
+import { SessionQueries } from "../../apps/server/dist/persistence/sessions/queries.js"
+import { MemoryCaptureStore } from "../../apps/server/dist/persistence/memory/store.js"
 
 test("fixture import preserves supplied roles, text, dates and queues real memory capture", async () => {
   const directory = await mkdtemp(join(tmpdir(), "arden-history-"))

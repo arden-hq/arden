@@ -9,7 +9,7 @@ paths = ['''libs/relay-protocol/test-vectors\.json''']
 description = "Test fixtures: idempotency keys are random UUIDs, and the redaction test checks that fake tokens never reach output"
 condition = "AND"
 regexTarget = "line"
-paths = ['''apps/server-ts/test/.*\.test\.ts''']
+paths = ['''apps/server(-ts)?/test/.*\.test\.ts''']
 regexes = [
   '''idempotency_key: "[0-9a-f-]{36}"''',
   '''"SECRETPATHTOKEN", "0123456789abcdef0123"''',

@@ -6,7 +6,7 @@
     "landing/**",
     "libs/**",
     "apps/cli/**",
-    "apps/server-ts/**",
+    "apps/server/**",
     "apps/relay/**",
     "apps/ios/**",
     "benchmarks/**",
@@ -20,7 +20,7 @@
     "tooling/release-npm.mjs",
     "tooling/told-tables.mjs"
   ],
-  "ignoreWorkspaces": ["libs/*", "apps/cli", "apps/server-ts", "apps/relay"],
+  "ignoreWorkspaces": ["libs/*", "apps/cli", "apps/server", "apps/relay"],
   "workspaces": {
     ".": {
       "entry": ["tooling/*.mjs", "oxlint.desktop.config.ts"],

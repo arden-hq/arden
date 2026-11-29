@@ -53,7 +53,7 @@ const checkDirectives = (paths, blockedNames, message) => {
 const runEngine = (extraArgs) => {
   const enforcedNames = new Set(customRules.map(({ rule }) => `arden/${rule}`))
   checkDirectives(
-    ["libs", "apps/cli", "apps/server-ts", "apps/relay", "benchmarks"],
+    ["libs", "apps/cli", "apps/server", "apps/relay", "benchmarks"],
     enforcedNames,
     "These lines switch off every rule, or an enforced arden/* rule. Name the rule you switch off, and fix enforced arden/* violations instead:"
   )

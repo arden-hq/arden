@@ -25,7 +25,7 @@ def package(destination):
         if not (workspace / "package.json").exists():
             continue
         files.append(workspace / "package.json")
-        if workspace.parent.name == "libs" or workspace.name == "server-ts":
+        if workspace.parent.name == "libs" or workspace.name == "server":
             if not (workspace / "dist").is_dir():
                 raise ValueError(f"Build missing: {workspace}/dist")
             files.extend(

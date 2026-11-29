@@ -25,7 +25,7 @@ describe("read-only shell commands (safe mode)", () => {
     "ls -la",
     "cat package.json | head -20",
     "git status --short && git diff --stat",
-    "rg approvalDecision apps/server-ts/src",
+    "rg approvalDecision apps/server/src",
     "find . -name '*.ts' | wc -l",
     "gh pr view 12 --json title",
     "git log --oneline -5; git branch -a",

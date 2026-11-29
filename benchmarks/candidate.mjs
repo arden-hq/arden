@@ -41,7 +41,7 @@ const resultText = (run) =>
 const failureMessage = (run) =>
   run.failure?.kind === RUN_FAILURE.failed ? run.failure.message : undefined
 
-const SERVER_ENTRY = fileURLToPath(new URL("../apps/server-ts/dist/main.js", import.meta.url))
+const SERVER_ENTRY = fileURLToPath(new URL("../apps/server/dist/main.js", import.meta.url))
 
 const Job = Schema.Struct({
   id: Schema.NonEmptyString,

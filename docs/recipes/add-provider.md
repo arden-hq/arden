@@ -6,15 +6,15 @@ one, is a new server on the Chat Completions wire, shown file by file with OpenR
 
 ## 1. Name the server
 
-In `apps/server-ts/src/providers/chat-completions/discovery.ts`, add the name to
+In `apps/server/src/providers/chat-completions/discovery.ts`, add the name to
 `CHAT_COMPLETIONS_SERVERS = ["llama.cpp", "openrouter", "generic"]`. The settings
 file takes it as `provider.server`.
 
 Run the typecheck from the check. It names the three places that need the name:
-`CHAT_COMPLETIONS_HOSTS` in `apps/server-ts/src/providers/chat-completions/route.ts`
-(the model list's group), `SERVER_NEEDS` in `apps/server-ts/src/serve/settings.ts`
+`CHAT_COMPLETIONS_HOSTS` in `apps/server/src/providers/chat-completions/route.ts`
+(the model list's group), `SERVER_NEEDS` in `apps/server/src/serve/settings.ts`
 (fields the settings must carry), and the switch in `discoverModels` in
-`apps/server-ts/src/serve/models.ts`. `chatCompletionsRoute` needs nothing.
+`apps/server/src/serve/models.ts`. `chatCompletionsRoute` needs nothing.
 
 ```ts
   openrouter: { id: "openrouter", name: "OpenRouter" },      // route.ts
@@ -24,7 +24,7 @@ Run the typecheck from the check. It names the three places that need the name:
 
 A server the settings name and nothing detects (a plain Chat Completions server):
 share the `generic` case in `discoverModels`, give it `["model", "contextLimit"]` in
-`SERVER_NEEDS`, and skip steps 2 and 3. `apps/server-ts/test/serve-settings.test.ts`
+`SERVER_NEEDS`, and skip steps 2 and 3. `apps/server/test/serve-settings.test.ts`
 refuses a server name that does not exist; if yours takes that name, change the test's.
 
 ## 2. Detect and discover it
@@ -54,8 +54,8 @@ read the model list, decode each entry alone, return a `DiscoveredModel` per wan
 
 ## 3. Record the server's answers
 
-Save a real answer, cut to a few entries, as `apps/server-ts/test/fixtures/chat-completions/openrouter-models.json`
-was. In `apps/server-ts/test/chat-completions-discovery.test.ts`, add a `detectServer`
+Save a real answer, cut to a few entries, as `apps/server/test/fixtures/chat-completions/openrouter-models.json`
+was. In `apps/server/test/chat-completions-discovery.test.ts`, add a `detectServer`
 case and a `describe` that pins each `DiscoveredModel` with `toEqual`. Take model ids
 from the server's list today, not from memory (`f53b9ea`).
 
@@ -63,8 +63,8 @@ from the server's list today, not from memory (`f53b9ea`).
 
 The desktop's saved model server has its own service list, out of the typecheck's
 reach: `libs/protocol/src/model-endpoints/schema.ts`,
-`apps/server-ts/src/persistence/model-endpoints/store.ts`, and `SERVER_OF` plus the switch
-in `apps/server-ts/src/models/endpoints/chat.ts`. Test: `apps/server-ts/test/model-server-check.test.ts`.
+`apps/server/src/persistence/model-endpoints/store.ts`, and `SERVER_OF` plus the switch
+in `apps/server/src/models/endpoints/chat.ts`. Test: `apps/server/test/model-server-check.test.ts`.
 
 ## Case 2: a new wire
 
@@ -83,9 +83,9 @@ and `libs/loop/test/chat-completions-stream.test.ts` with recorded chunks. The h
 ## Check
 
 ```bash
-(cd apps/server-ts && bun run typecheck) \
+(cd apps/server && bun run typecheck) \
   && (cd libs/loop && bunx vitest run test/chat-completions-stream.test.ts test/chat-completions-request.test.ts test/provider-kit.test.ts) \
-  && (cd apps/server-ts && bunx vitest run test/chat-completions-discovery.test.ts test/serve-models.test.ts test/serve-settings.test.ts test/model-server-check.test.ts)
+  && (cd apps/server && bunx vitest run test/chat-completions-discovery.test.ts test/serve-models.test.ts test/serve-settings.test.ts test/model-server-check.test.ts)
 ```
 
 It takes about 20 seconds and must end with:
@@ -111,4 +111,4 @@ bun --conditions=arden-source libs/loop/test/live/chat-completions.live.ts
 
 It prints `PASS` or `FAIL` per case and exits 0 only when all pass. For a key, set
 `CHAT_COMPLETIONS_API_KEY_ENV` to its variable's name. Then run "To check a local model
-end to end" in `apps/server-ts/README.md` and record the date and models there.
+end to end" in `apps/server/README.md` and record the date and models there.

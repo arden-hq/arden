@@ -1,4 +1,4 @@
-const server = "^apps/server-ts/src/"
+const server = "^apps/server/src/"
 const effectModule = "(^|/)node_modules/(effect|@effect/[^/]+)/"
 
 /** @type {import("dependency-cruiser").IConfiguration} */
@@ -22,7 +22,7 @@ module.exports = {
       name: "engine-not-to-desktop",
       severity: "error",
       comment: "Engine packages never depend on the desktop client.",
-      from: { path: "^(libs|apps/(cli|server-ts|relay))/" },
+      from: { path: "^(libs|apps/(cli|server|relay))/" },
       to: { path: "^apps/desktop/" }
     },
     {

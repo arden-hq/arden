@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { readFile } from "node:fs/promises"
-import { CHAT_COMPLETIONS_SERVERS } from "../apps/server-ts/dist/providers/chat-completions/discovery.js"
-import { parseSettings, SERVE_PROVIDER } from "../apps/server-ts/dist/serve/settings.js"
+import { CHAT_COMPLETIONS_SERVERS } from "../apps/server/dist/providers/chat-completions/discovery.js"
+import { parseSettings, SERVE_PROVIDER } from "../apps/server/dist/serve/settings.js"
 import { parseJsonText } from "../libs/std/dist/json-text.js"
 
 const PLACEHOLDER_MODEL = "REPLACE_WITH_MODEL_ID"

@@ -32,7 +32,7 @@ const serverEntry = (env: Readonly<Record<string, string | undefined>>): string 
   try {
     return fileURLToPath(import.meta.resolve("@arden-hq/server/main"))
   } catch {
-    const sibling = fileURLToPath(new URL("../../server-ts/dist/main.js", import.meta.url))
+    const sibling = fileURLToPath(new URL("../../server/dist/main.js", import.meta.url))
     if (existsSync(sibling)) return sibling
     throw new ServerUnavailableError(NOT_INSTALLED)
   }

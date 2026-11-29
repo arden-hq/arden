@@ -1,8 +1,8 @@
 [
   {
     "type": "dependency",
-    "from": "apps/server-ts/src/persistence/chat/store.ts",
-    "to": "apps/server-ts/src/context/local-instructions.ts",
+    "from": "apps/server/src/persistence/chat/store.ts",
+    "to": "apps/server/src/context/local-instructions.ts",
     "unresolvedTo": "../../context/local-instructions.js",
     "dependencyTypes": [
       "local",
@@ -16,8 +16,8 @@
   },
   {
     "type": "dependency",
-    "from": "apps/server-ts/src/persistence/sqlite/tool-approval-resolve.ts",
-    "to": "apps/server-ts/src/storage/local-paths.ts",
+    "from": "apps/server/src/persistence/sqlite/tool-approval-resolve.ts",
+    "to": "apps/server/src/storage/local-paths.ts",
     "unresolvedTo": "../../storage/local-paths.js",
     "dependencyTypes": [
       "local",

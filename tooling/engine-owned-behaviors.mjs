@@ -8,8 +8,8 @@
  * }} OwnedBehavior
  */
 
-const migrationsDir = "apps/server-ts/src/persistence/migrations/"
-const serverFiles = "apps/server-ts/src/"
+const migrationsDir = "apps/server/src/persistence/migrations/"
+const serverFiles = "apps/server/src/"
 const startsWithCall = "CallExpression[callee.property.name='startsWith']"
 const sepNode = ":matches(Identifier[name='sep'], MemberExpression[property.name='sep'])"
 const DECISION_WORDS =
@@ -57,7 +57,7 @@ const ownedBehaviors = [
     selector: "VariableDeclarator[id.name=/RETRY_DELAYS_MS$/]",
     message:
       "The waits between runs of one outage are the ladders in persistence/automations/retry-ladders.ts (one layer retries, three steps at most), read through ladderStepMs.",
-    owners: ["apps/server-ts/src/persistence/automations/retry-ladders.ts"]
+    owners: ["apps/server/src/persistence/automations/retry-ladders.ts"]
   },
   {
     selector: [
@@ -92,10 +92,10 @@ const ownedBehaviors = [
     message:
       "A SQL status list is a named one from persistence/sqlite/status-sets.ts (or taskOpenSql / taskUnfinishedSql in task-status-sql.ts); add the list there instead of spelling the words in the query.",
     owners: [
-      "apps/server-ts/src/persistence/sqlite/status-sets.ts",
-      "apps/server-ts/src/persistence/sqlite/task-status-sql.ts"
+      "apps/server/src/persistence/sqlite/status-sets.ts",
+      "apps/server/src/persistence/sqlite/task-status-sql.ts"
     ],
-    exemptDirs: ["apps/server-ts/src/persistence/schema/", migrationsDir]
+    exemptDirs: ["apps/server/src/persistence/schema/", migrationsDir]
   },
   {
     selector:
@@ -113,12 +113,12 @@ const ownedBehaviors = [
       "Replacing a file is writeAtomic / writeAtomicSync (@arden-hq/std/atomic-file); a rename of a folder or an installed app takes an inline disable with its reason.",
     owners: ["libs/std/src/atomic-file.ts"],
     exempt: [
-      "apps/server-ts/src/lib/download.ts",
-      "apps/server-ts/src/computer/install.ts",
-      "apps/server-ts/src/skills/marketplace.ts",
-      "apps/server-ts/src/artifacts/conversation.ts",
-      "apps/server-ts/src/artifacts/conversation-files.ts",
-      "apps/server-ts/src/storage/local-revision.ts",
+      "apps/server/src/lib/download.ts",
+      "apps/server/src/computer/install.ts",
+      "apps/server/src/skills/marketplace.ts",
+      "apps/server/src/artifacts/conversation.ts",
+      "apps/server/src/artifacts/conversation-files.ts",
+      "apps/server/src/storage/local-revision.ts",
       "libs/revisions/src/storage/service.ts",
       "libs/revisions/src/storage/files.ts"
     ]
@@ -130,11 +130,11 @@ const ownedBehaviors = [
     ].join(", "),
     message:
       "An opaque reference the model hands back is encodeOpaque / decodeOpaque (server lib/opaque-ref.ts): strict, schema-checked, one failure shape.",
-    owners: ["apps/server-ts/src/lib/opaque-ref.ts"],
+    owners: ["apps/server/src/lib/opaque-ref.ts"],
     exempt: [
-      "apps/server-ts/src/tools/google-gmail-mime.ts",
-      "apps/server-ts/src/tools/google-gmail-attachment.ts",
-      "apps/server-ts/src/mcp/vault.ts",
+      "apps/server/src/tools/google-gmail-mime.ts",
+      "apps/server/src/tools/google-gmail-attachment.ts",
+      "apps/server/src/mcp/vault.ts",
       "libs/headless/src/chatgpt-login.ts"
     ]
   },
@@ -158,14 +158,14 @@ const ownedBehaviors = [
     ].join(", "),
     message:
       "A new Task's key is the Work store's (freeKey in persistence/sqlite/work-capture.ts): create it without `key` and the store files it under the first key free where it lands, never over a live or archived Task.",
-    owners: ["apps/server-ts/src/persistence/sqlite/work-capture.ts"],
+    owners: ["apps/server/src/persistence/sqlite/work-capture.ts"],
     exemptDirs: [migrationsDir]
   },
   {
     selector: "CallExpression[callee.name='createHash'][arguments.0.value='sha256']",
     message:
       "A SHA-256 digest is sha256Hex / sha256Base64Url / sha256Bytes / hashFile from @arden-hq/std/hash; only a download that hashes as it streams keeps createHash.",
-    owners: ["libs/std/src/hash.ts", "apps/server-ts/src/lib/download.ts"],
+    owners: ["libs/std/src/hash.ts", "apps/server/src/lib/download.ts"],
     exemptDirs: [migrationsDir]
   },
   {
@@ -191,7 +191,7 @@ const ownedBehaviors = [
     ].join(", "),
     message:
       "What Never ask or read only makes of a card is decide()'s: ask skipsCards / waivesRequirement / personCard / boundaryReach (execution/decide.ts), not the mode.",
-    owners: ["apps/server-ts/src/execution/decide.ts"],
+    owners: ["apps/server/src/execution/decide.ts"],
     serverOnly: true
   },
   {
@@ -200,12 +200,12 @@ const ownedBehaviors = [
     message:
       "Whether a Run, or work it started, may still act is runMayActSql / runMayAct (persistence/sqlite/run-liveness.ts, persistence/runs/liveness.ts): a Run's authority outlives its model turn. The model-turn status set is only for what the turn alone does; add a file here only with that reason.",
     owners: [
-      "apps/server-ts/src/persistence/sqlite/status-sets.ts",
-      "apps/server-ts/src/persistence/sqlite/execution-budgets.ts",
-      "apps/server-ts/src/persistence/sqlite/work-deliveries.ts",
-      "apps/server-ts/src/persistence/sqlite/automation-followup.ts",
-      "apps/server-ts/src/persistence/sqlite/recovery.ts",
-      "apps/server-ts/src/persistence/sqlite/relay.ts"
+      "apps/server/src/persistence/sqlite/status-sets.ts",
+      "apps/server/src/persistence/sqlite/execution-budgets.ts",
+      "apps/server/src/persistence/sqlite/work-deliveries.ts",
+      "apps/server/src/persistence/sqlite/automation-followup.ts",
+      "apps/server/src/persistence/sqlite/recovery.ts",
+      "apps/server/src/persistence/sqlite/relay.ts"
     ],
     serverOnly: true
   },
@@ -213,8 +213,8 @@ const ownedBehaviors = [
     selector: "TemplateElement[value.raw=/'\\$\\.disposition'\\)\\s*=\\s*'disposable'/]",
     message:
       "A disposable Side chat's fork row is disposableForkSql(alias) (persistence/schema/fork-disposition.ts).",
-    owners: ["apps/server-ts/src/persistence/schema/fork-disposition.ts"],
-    exempt: ["apps/server-ts/src/persistence/schema/decision-visibility-released.ts"],
+    owners: ["apps/server/src/persistence/schema/fork-disposition.ts"],
+    exempt: ["apps/server/src/persistence/schema/decision-visibility-released.ts"],
     serverOnly: true
   },
   {
@@ -224,10 +224,10 @@ const ownedBehaviors = [
     ].join("|"),
     message:
       "Walk the session or run tree with sessionDescendants / sessionAncestors / runDescendants / runAncestors (persistence/sqlite/tree-walk.ts): pass the start rows as `from` and the links to follow as `where`.",
-    owners: ["apps/server-ts/src/persistence/sqlite/tree-walk.ts"],
+    owners: ["apps/server/src/persistence/sqlite/tree-walk.ts"],
     exempt: [
-      "apps/server-ts/src/persistence/schema/decision-visibility-released.ts",
-      "apps/server-ts/src/persistence/schema/transitions.ts"
+      "apps/server/src/persistence/schema/decision-visibility-released.ts",
+      "apps/server/src/persistence/schema/transitions.ts"
     ],
     exemptDirs: [migrationsDir],
     serverOnly: true
@@ -243,21 +243,21 @@ const ownedBehaviors = [
     ]),
     message:
       "A row's change is told at commit by the tell registry (persistence/sqlite/tells): change the data, and register a new table in tells/tables.ts; do not build this event at the write site.",
-    owners: ["apps/server-ts/src/persistence/sqlite/tells/tell.ts"],
+    owners: ["apps/server/src/persistence/sqlite/tells/tell.ts"],
     serverOnly: true
   },
   {
     selector: toldEventSelector(["focus_choice_changed"]),
     message:
       "Focus choice changes live on run_questions.focus_choice_json and are announced directly by persistence/sqlite/focus-choices.ts.",
-    owners: ["apps/server-ts/src/persistence/sqlite/focus-choices.ts"],
+    owners: ["apps/server/src/persistence/sqlite/focus-choices.ts"],
     serverOnly: true
   },
   {
     selector: toldEventSelector(["approval_resolved", "connection_resolved"]),
     message:
       "A card's close is told by the commit-time ask check (persistence/sqlite/shown-asks.ts); do not build it at the write site.",
-    owners: ["apps/server-ts/src/persistence/sqlite/shown-asks.ts"],
+    owners: ["apps/server/src/persistence/sqlite/shown-asks.ts"],
     serverOnly: true
   },
   {
@@ -265,8 +265,8 @@ const ownedBehaviors = [
     message:
       "A card's routes are journaled at commit by the ask check (persistence/sqlite/shown-asks.ts), from pending_decision_visibility; do not journal them at the write site.",
     owners: [
-      "apps/server-ts/src/persistence/sqlite/shown-asks.ts",
-      "apps/server-ts/src/persistence/sqlite/decision-route-journal.ts"
+      "apps/server/src/persistence/sqlite/shown-asks.ts",
+      "apps/server/src/persistence/sqlite/decision-route-journal.ts"
     ],
     serverOnly: true
   },
@@ -274,7 +274,7 @@ const ownedBehaviors = [
     pattern: String.raw`\bDELETE\s+FROM\s+["\x60]?sessions["\x60]?(?![a-z0-9_])`,
     message:
       "Delete a session with deleteSessionTree (persistence/sqlite/session-tree-deletion.ts): it takes the agents and Side chats that go with it and refuses while any of them has active work.",
-    owners: ["apps/server-ts/src/persistence/sqlite/session-tree-deletion.ts"]
+    owners: ["apps/server/src/persistence/sqlite/session-tree-deletion.ts"]
   },
   {
     selector: [

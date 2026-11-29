@@ -3,7 +3,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 
-for (const base of ["", "apps/server-ts", "apps/desktop"]) {
+for (const base of ["", "apps/server", "apps/desktop"]) {
   for (const arch of ["arm64", "x64"]) {
     const helper = path.join(
       root,

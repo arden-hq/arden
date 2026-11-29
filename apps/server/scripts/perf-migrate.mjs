@@ -49,7 +49,7 @@ const maxMs = Number(values["max-ms"])
 if (!Number.isFinite(maxMs) || maxMs <= 0) fail("--max-ms must be a positive number")
 
 const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim()
-const MIGRATIONS_DIR = "apps/server-ts/src/persistence/migrations"
+const MIGRATIONS_DIR = "apps/server/src/persistence/migrations"
 
 const versionAtTag = (tag) => {
   const files = execFileSync("git", ["ls-tree", "--name-only", `${tag}:${MIGRATIONS_DIR}`], {

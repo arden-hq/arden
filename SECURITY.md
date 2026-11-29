@@ -20,7 +20,7 @@ We reply within 7 days and tell you when a fix ships.
 
 ## In scope
 
-- The agent server (`apps/server-ts`): permission rules, approvals, the local
+- The agent server (`apps/server`): permission rules, approvals, the local
   HTTP API, storage.
 - Prompt injection that gets the agent past a permission rule or an approval.
 - The relay and its end-to-end encryption (`apps/relay`,

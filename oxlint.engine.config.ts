@@ -249,7 +249,7 @@ const serverImportPatterns = [destructiveCommandsImport]
 
 const ownedScope = [
   `libs/*/src/**/*.${sources}`,
-  `apps/{cli,server-ts,relay}/src/**/*.${sources}`
+  `apps/{cli,server,relay}/src/**/*.${sources}`
 ]
 const ardenDirImport = {
   name: "@arden-hq/std/paths",
@@ -276,18 +276,18 @@ const serverImports = ({ ardenDir = true, destructive = true } = {}) =>
 const ownedBehaviorOverrides = [
   { files: ownedScope, rules: restrictedImports({ paths: timersPromisesImports }) },
   { files: ["libs/std/src/sleep.ts"], rules: { "no-restricted-imports": "off" } },
-  { files: ["apps/server-ts/src/**/*.ts"], rules: serverImports() },
+  { files: ["apps/server/src/**/*.ts"], rules: serverImports() },
   {
-    files: ["apps/server-ts/src/config/service.ts"],
+    files: ["apps/server/src/config/service.ts"],
     rules: serverImports({ ardenDir: false })
   },
   {
-    files: ["apps/server-ts/src/tools/approval-decision.ts"],
+    files: ["apps/server/src/tools/approval-decision.ts"],
     rules: serverImports({ destructive: false })
   },
   { files: ownedScope, rules: ownedBans("workspace") },
-  { files: ["apps/server-ts/src/**/*"], rules: ownedBans("server") },
-  { files: ["apps/server-ts/src/persistence/migrations/**/*.ts"], rules: ownedBans("frozen") },
+  { files: ["apps/server/src/**/*"], rules: ownedBans("server") },
+  { files: ["apps/server/src/persistence/migrations/**/*.ts"], rules: ownedBans("frozen") },
   ...exemptDirs.map((dir) => ({ files: [`${dir}**/*`], rules: ownedBans(dir) })),
   ...ownerFiles.map((file) => ({ files: [file], rules: ownedBans(file) }))
 ]
@@ -342,7 +342,7 @@ export default defineConfig({
       rules: typedChecks
     },
     {
-      files: ["apps/server-ts/src/**/*.ts", "libs/{revisions,journal,protocol}/src/**/*.ts"],
+      files: ["apps/server/src/**/*.ts", "libs/{revisions,journal,protocol}/src/**/*.ts"],
       rules: restrictedSyntax(noEffectGenFunction)
     },
     {
@@ -365,7 +365,7 @@ export default defineConfig({
       })
     },
     {
-      files: ["apps/server-ts/src/**/*.ts"],
+      files: ["apps/server/src/**/*.ts"],
       rules: restrictedSyntax(
         noEffectGenFunction,
         noSystemAutomationIdComparison,
@@ -375,7 +375,7 @@ export default defineConfig({
       )
     },
     {
-      files: ["apps/server-ts/src/mcp/tool.ts", "apps/server-ts/src/chat/durable-tools.ts"],
+      files: ["apps/server/src/mcp/tool.ts", "apps/server/src/chat/durable-tools.ts"],
       rules: restrictedSyntax(
         noEffectGenFunction,
         noSystemAutomationIdComparison,
@@ -386,11 +386,11 @@ export default defineConfig({
       )
     },
     {
-      files: ["apps/server-ts/src/runtime/clock.ts"],
+      files: ["apps/server/src/runtime/clock.ts"],
       rules: restrictedSyntax(noEffectGenFunction, noSystemAutomationIdComparison, noSqliteNow)
     },
     {
-      files: ["apps/server-ts/src/http/**/*.ts"],
+      files: ["apps/server/src/http/**/*.ts"],
       rules: restrictedSyntax(
         noEffectGenFunction,
         noSystemAutomationIdComparison,
@@ -401,7 +401,7 @@ export default defineConfig({
       )
     },
     {
-      files: ["apps/server-ts/src/providers/**/*.ts"],
+      files: ["apps/server/src/providers/**/*.ts"],
       rules: restrictedSyntax(
         noEffectGenFunction,
         noSystemAutomationIdComparison,
@@ -412,11 +412,11 @@ export default defineConfig({
       )
     },
     {
-      files: ["apps/server-ts/src/persistence/**/*.ts"],
+      files: ["apps/server/src/persistence/**/*.ts"],
       rules: restrictedSyntax(...persistenceRestrictions())
     },
     {
-      files: ["apps/server-ts/src/persistence/browser-procedures/snapshot-line.ts"],
+      files: ["apps/server/src/persistence/browser-procedures/snapshot-line.ts"],
       rules: restrictedSyntax(...persistenceRestrictions(), {
         selector: [
           "ImportDeclaration",
@@ -431,7 +431,7 @@ export default defineConfig({
       })
     },
     {
-      files: ["apps/server-ts/src/persistence/sqlite/run-wait.ts"],
+      files: ["apps/server/src/persistence/sqlite/run-wait.ts"],
       rules: restrictedSyntax(
         noEffectGenFunction,
         noSystemAutomationIdComparison,
@@ -443,7 +443,7 @@ export default defineConfig({
       )
     },
     {
-      files: ["apps/server-ts/src/persistence/sqlite/question-settle.ts"],
+      files: ["apps/server/src/persistence/sqlite/question-settle.ts"],
       rules: restrictedSyntax(
         noEffectGenFunction,
         noSystemAutomationIdComparison,
@@ -454,26 +454,26 @@ export default defineConfig({
       )
     },
     {
-      files: ["apps/server-ts/src/persistence/{migrations,schema}/**/*.ts"],
+      files: ["apps/server/src/persistence/{migrations,schema}/**/*.ts"],
       rules: restrictedSyntaxOwner(noEffectGenFunction, noSystemAutomationIdComparison)
     },
     {
-      files: ["apps/server-ts/src/automations/handlers/**/*"],
+      files: ["apps/server/src/automations/handlers/**/*"],
       rules: restrictedSyntax(noEffectGenFunction, noSqliteNow, noBareDate, oneApprovalCard)
     },
     {
-      files: ["apps/server-ts/src/tools/**/*.ts"],
+      files: ["apps/server/src/tools/**/*.ts"],
       rules: restrictedSyntax(...serverToolRules)
     },
     {
       files: [
-        "apps/server-ts/src/tools/{space-controls,task-inference,connection-items,skill,automation-limits}.ts",
-        "apps/server-ts/src/mcp/tool.ts"
+        "apps/server/src/tools/{space-controls,task-inference,connection-items,skill,automation-limits}.ts",
+        "apps/server/src/mcp/tool.ts"
       ],
       rules: restrictedSyntax(...serverToolRules, noRetryableLiteral)
     },
     {
-      files: ["apps/server-ts/src/tools/approval-gate.ts"],
+      files: ["apps/server/src/tools/approval-gate.ts"],
       rules: restrictedSyntax(...serverToolRules.filter((rule) => rule !== oneApprovalCard))
     },
     {
@@ -481,7 +481,7 @@ export default defineConfig({
       rules: { "max-lines": "off" }
     },
     {
-      files: ["apps/server-ts/src/persistence/migrations/0173_baseline.ts"],
+      files: ["apps/server/src/persistence/migrations/0173_baseline.ts"],
       rules: { "max-lines": "off" }
     },
     {
@@ -494,10 +494,10 @@ export default defineConfig({
     },
     {
       files: [
-        "apps/server-ts/src/execution/authority.ts",
-        "apps/server-ts/src/persistence/job-classification.ts",
-        "apps/server-ts/src/workflows/script-runner.ts",
-        "apps/server-ts/src/persistence/sqlite/{task-status-sql,authority-sql,chat-ownership}.ts"
+        "apps/server/src/execution/authority.ts",
+        "apps/server/src/persistence/job-classification.ts",
+        "apps/server/src/workflows/script-runner.ts",
+        "apps/server/src/persistence/sqlite/{task-status-sql,authority-sql,chat-ownership}.ts"
       ],
       rules: restrictedSyntaxOwner(noEffectGenFunction, noSystemAutomationIdComparison, noSqliteNow, noBareDate)
     },

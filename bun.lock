@@ -132,7 +132,7 @@
         "typescript": "catalog:",
       },
     },
-    "apps/server-ts": {
+    "apps/server": {
       "name": "@arden-hq/server",
       "version": "0.3.0",
       "dependencies": {
@@ -384,7 +384,7 @@
 
     "@arden-hq/revisions": ["@arden-hq/revisions@workspace:libs/revisions"],
 
-    "@arden-hq/server": ["@arden-hq/server@workspace:apps/server-ts"],
+    "@arden-hq/server": ["@arden-hq/server@workspace:apps/server"],
 
     "@arden-hq/sqlite-thread": ["@arden-hq/sqlite-thread@workspace:libs/sqlite-thread"],
 

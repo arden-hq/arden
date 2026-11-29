@@ -8,11 +8,11 @@ const places = [
   "SECURITY.md",
   "TRADEMARK.md",
   "docs/**",
-  "apps/server-ts/docs/**",
+  "apps/server/docs/**",
   "apps/ios/ALIGNMENT.md",
   ".claude/skills/**",
-  "apps/server-ts/src/prompts/authored/**",
-  "apps/server-ts/src/browser/procedures/POMERADO-LICENSE.md"
+  "apps/server/src/prompts/authored/**",
+  "apps/server/src/browser/procedures/POMERADO-LICENSE.md"
 ]
 
 const root = resolve(import.meta.dirname, "..")

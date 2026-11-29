@@ -6,7 +6,7 @@ import { parseJson, readJsonFileSync } from "./json-edge.mjs"
 
 const root = path.resolve(import.meta.dirname, "..")
 const license = readFileSync(path.join(root, "LICENSE"), "utf8")
-const ENGINE_WORKSPACE_PATTERNS = ["libs/*", "apps/cli", "apps/server-ts", "apps/relay"]
+const ENGINE_WORKSPACE_PATTERNS = ["libs/*", "apps/cli", "apps/server", "apps/relay"]
 
 const workspaces = () =>
   ENGINE_WORKSPACE_PATTERNS.flatMap((pattern) =>

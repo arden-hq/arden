@@ -174,7 +174,7 @@ export default defineConfig({
     "landing/**",
     "libs/**",
     "apps/cli/**",
-    "apps/server-ts/**",
+    "apps/server/**",
     "apps/relay/**",
     "apps/ios/**",
     "benchmarks/**",

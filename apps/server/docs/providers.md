@@ -26,7 +26,7 @@ cat > /tmp/arden-cc/settings.json <<EOF
   "provider": { "kind": "chat-completions", "baseUrl": "http://127.0.0.1:8080/v1" },
   "tools": ["exec_command"], "approvalMode": "allow", "memory": false, "automations": false, "skillRoots": [] }
 EOF
-node apps/server-ts/dist/main.js --config /tmp/arden-cc/settings.json &   # prints the ready line
+node apps/server/dist/main.js --config /tmp/arden-cc/settings.json &   # prints the ready line
 ARDEN_DIR=/tmp/arden-cc/data node apps/cli/dist/main.js run --output json "Run \`echo ok\` with exec_command and say what it printed."
 sqlite3 /tmp/arden-cc/data/arden.db "select json_extract(message_json, '$.origin') from session_messages where role = 'assistant'"
 ```

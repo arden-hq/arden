@@ -1,11 +1,11 @@
 ---
 name: ts-style
-description: TypeScript code style rules for this repo (server-ts, libs). Use when writing or refactoring any TypeScript. Distilled from opencode, zod, tRPC, Vercel AI SDK, XState, mastra, codex, Total TypeScript, and Effective TypeScript.
+description: TypeScript code style rules for this repo (server, libs). Use when writing or refactoring any TypeScript. Distilled from opencode, zod, tRPC, Vercel AI SDK, XState, mastra, codex, Total TypeScript, and Effective TypeScript.
 ---
 
 # TypeScript style
 
-Rules for all TypeScript in this repo (`apps/server-ts`, `libs/*`). Distilled from the style guides and source of opencode, mastra, and codex, the source of zod v4, tRPC, Vercel AI SDK, and XState v5, and Total TypeScript / Effective TypeScript (2nd ed.). Rules marked **(new code)** set the bar for new designs; do not churn working code to retrofit them without a reason.
+Rules for all TypeScript in this repo (`apps/server`, `libs/*`). Distilled from the style guides and source of opencode, mastra, and codex, the source of zod v4, tRPC, Vercel AI SDK, and XState v5, and Total TypeScript / Effective TypeScript (2nd ed.). Rules marked **(new code)** set the bar for new designs; do not churn working code to retrofit them without a reason.
 
 ## Modeling state and data
 
@@ -248,7 +248,7 @@ Never alias or star-import; import a module's own exported namespace by name if 
 
 - Co-locate a type with the code that uses it; promote to a shared file only at the smallest scope that actually imports it. A global `types.ts` dumping ground is forbidden.
 - Cap modules around ~500 lines (hard stop ~800, tests excluded): past that, new functionality goes in a new module, and extractions take their tests along. Keep high-traffic orchestration files orchestration-only.
-- Resist adding concepts to the biggest package (`apps/server-ts`) by default — check whether an existing lib fits or a new one is due; that pressure is why `@arden-hq/loop`, `@arden-hq/jobs`, `@arden-hq/journal` exist.
+- Resist adding concepts to the biggest package (`apps/server`) by default — check whether an existing lib fits or a new one is due; that pressure is why `@arden-hq/loop`, `@arden-hq/jobs`, `@arden-hq/journal` exist.
 - No comments in code: the reason goes in the commit message or the PR. Lint enforces it (`arden/no-comments`).
 
 ## Testing
@@ -264,7 +264,7 @@ expect(r.id).toBe("a"); expect(r.status).toBe("done")
 expect(r).toEqual({ id: "a", status: "done" })
 ```
 
-Few, critical tests over broad shallow suites (the Loop suite is the precedent: cancellation, parallel tools, streaming, retries, state). Run from the package dir: `bun run test` in `apps/server-ts` / `libs/loop`.
+Few, critical tests over broad shallow suites (the Loop suite is the precedent: cancellation, parallel tools, streaming, retries, state). Run from the package dir: `bun run test` in `apps/server` / `libs/loop`.
 
 ## Repo specifics
 

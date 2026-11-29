@@ -11,7 +11,7 @@ export function engineRoot(desktop = desktopRoot) {
 
 export function enginePackage(name, desktop = desktopRoot) {
   const root = engineRoot(desktop);
-  if (name === "server") return path.join(root, "apps", "server-ts");
+  if (name === "server") return path.join(root, "apps", "server");
   return path.join(root, "libs", name);
 }
 

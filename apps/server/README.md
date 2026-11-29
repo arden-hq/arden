@@ -13,7 +13,7 @@ just arden serve
 `arden serve` uses `~/.arden-cli/settings.json`, writing it on first use, and prints the address it runs at. To run the server directly from a settings file of your own:
 
 ```bash
-node apps/server-ts/dist/main.js --config settings.json
+node apps/server/dist/main.js --config settings.json
 ```
 
 When it is ready it prints one JSON line with its `url`. It needs Node.js 22.16 or later.
@@ -80,9 +80,9 @@ await server.stop()
 ## Develop
 
 ```bash
-bun run --cwd apps/server-ts build
-bun run --cwd apps/server-ts test
-bun run --cwd apps/server-ts smoke   # start on a free port and check /health
+bun run --cwd apps/server build
+bun run --cwd apps/server test
+bun run --cwd apps/server smoke   # start on a free port and check /health
 ```
 
 `src/` has one folder for each area, such as `chat`, `tools` and `wiki`. `src/index.ts` is the public entry and `src/main.ts` is the process entry.

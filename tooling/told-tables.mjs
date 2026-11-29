@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite"
-import { databaseSchema } from "../apps/server-ts/src/persistence/schema/database.ts"
-import { captureStatements } from "../apps/server-ts/src/persistence/sqlite/tells/capture.ts"
-import { tableTells } from "../apps/server-ts/src/persistence/sqlite/tells/tables.ts"
+import { databaseSchema } from "../apps/server/src/persistence/schema/database.ts"
+import { captureStatements } from "../apps/server/src/persistence/sqlite/tells/capture.ts"
+import { tableTells } from "../apps/server/src/persistence/sqlite/tells/tables.ts"
 
 /** @type {string[]} */
 const problems = []

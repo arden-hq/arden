@@ -5,7 +5,7 @@ const workspaces = [
     .filter((entry) => entry.isDirectory())
     .map((entry) => `libs/${entry.name}`),
   "apps/cli",
-  "apps/server-ts"
+  "apps/server"
 ]
 
 export default {

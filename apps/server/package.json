@@ -41,7 +41,7 @@
     "smoke": "bun run build && node ./scripts/smoke.mjs",
     "start": "node ./dist/main.js",
     "storage": "node ./scripts/storage-maintenance.mjs",
-    "typecheck": "node node_modules/@typescript/native/bin/tsc -p tsconfig.check.json --noEmit --pretty false --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-server-ts.tsbuildinfo",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc -p tsconfig.check.json --noEmit --pretty false --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-server.tsbuildinfo",
     "test": "bun run build && vitest run",
     "check:migrations": "vitest run test/schema-migrations.test.ts"
   },
@@ -91,6 +91,6 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/arden-hq/arden-engine.git",
-    "directory": "apps/server-ts"
+    "directory": "apps/server"
   }
 }

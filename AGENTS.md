@@ -118,7 +118,7 @@ A PR that changes `apps/` needs exactly one release label, or the Release label 
 
 ## Workspace and releases
 
-Engine libraries (`libs/*`), server (`apps/server-ts`), CLI (`apps/cli`), relay (`apps/relay`) and desktop (`apps/desktop`) share one Bun workspace. `apps/desktop` imports `@arden-hq/*` via `"workspace:*"`.
+Engine libraries (`libs/*`), server (`apps/server`), CLI (`apps/cli`), relay (`apps/relay`) and desktop (`apps/desktop`) share one Bun workspace. `apps/desktop` imports `@arden-hq/*` via `"workspace:*"`.
 
 - Desktop releases use `vX.Y.Z` tags (`just release`, `.github/workflows/release-desktop.yml`).
 - Engine npm releases use `engine-vX.Y.Z` tags (`just release-npm X.Y.Z`, `.github/workflows/release-npm.yml`).

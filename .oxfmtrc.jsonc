@@ -10,14 +10,14 @@
   "sortPackageJson": false,
   // The desktop keeps semicolons.
   "overrides": [{ "files": ["apps/desktop/**"], "options": { "semi": true } }],
-  // Formatted: apps/server-ts, apps/cli, apps/relay, every lib, benchmarks, and
+  // Formatted: apps/server, apps/cli, apps/relay, every lib, benchmarks, and
   // apps/desktop's src, electron, scripts and contracts. Everything else is
   // left as written.
   "ignorePatterns": [
     "/*",
     "!/apps/",
     "/apps/*",
-    "!/apps/server-ts/",
+    "!/apps/server/",
     "!/apps/cli/",
     "!/apps/relay/",
     "!/apps/desktop/",

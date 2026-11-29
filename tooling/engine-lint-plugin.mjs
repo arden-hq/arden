@@ -114,14 +114,14 @@ const sqlIdReads = [
   new RegExp(sqlId + String.raw`\s*[<>]=?\s*\$\{[^}]*(?:prefix|Prefix)[^}]*\}`, "i")
 ]
 const idEdges = [
-  "apps/server-ts/src/computer/bundle-id.ts",
-  "apps/server-ts/src/persistence/managed-output/ref.ts",
-  "apps/server-ts/src/tools/google-gmail-refs.ts",
+  "apps/server/src/computer/bundle-id.ts",
+  "apps/server/src/persistence/managed-output/ref.ts",
+  "apps/server/src/tools/google-gmail-refs.ts",
   "libs/protocol/src/skills/marketplace-id.ts",
   "libs/loop/src/providers/openai-responses/output-id.ts",
-  "apps/server-ts/src/mcp/own-request-id.ts",
-  "apps/server-ts/src/persistence/chat/workflow-delivery.ts",
-  "apps/server-ts/src/persistence/migrations/**"
+  "apps/server/src/mcp/own-request-id.ts",
+  "apps/server/src/persistence/chat/workflow-delivery.ts",
+  "apps/server/src/persistence/migrations/**"
 ]
 const idLikeName = /(^id$|Id$|_id$|^ref$|Ref$|^key$|Key$|^index$|Index$)/
 const objectName = (node) => {
@@ -219,7 +219,7 @@ const isPlatformGate = (node) => {
 let tableSources
 const typeSourceTables = () => {
   if (tableSources !== undefined) return tableSources
-  const files = globSync("{libs/*,apps/{cli,server-ts,relay}}/**/*.{ts,tsx,mts}", {
+  const files = globSync("{libs/*,apps/{cli,server,relay}}/**/*.{ts,tsx,mts}", {
     cwd: repoRoot,
     exclude: ["**/{node_modules,dist,build,.local,.wrangler,.arden-tmp}"]
   })
@@ -322,7 +322,7 @@ export const customRules = [
     files: [`**/*.${sources}`],
     ignores: [
       "tooling/json-edge.mjs",
-      "apps/server-ts/src/persistence/sqlite/json.ts",
+      "apps/server/src/persistence/sqlite/json.ts",
       "libs/std/src/json-text.ts",
       ...testFiles
     ],
@@ -486,7 +486,7 @@ export const customRules = [
   {
     rule: "no-long-file",
     files: [`**/*.${sources}`],
-    ignores: ["apps/server-ts/src/persistence/migrations/**"],
+    ignores: ["apps/server/src/persistence/migrations/**"],
     message: `A file stays under ${longFileLines} non-blank lines, one report per extra line: split it by responsibility (the hard limit is 1200)`,
     description: `Files stay under ${longFileLines} lines.`,
     collect: (context, found) => ({

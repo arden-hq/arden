@@ -8,7 +8,7 @@
     "packages": [
       "libs/*",
       "apps/cli",
-      "apps/server-ts",
+      "apps/server",
       "apps/relay",
       "apps/desktop"
     ],
@@ -37,7 +37,7 @@
     "check:tells": "bun --conditions=arden-source tooling/told-tables.mjs",
     "check:decision-words": "node tooling/decision-words.mjs",
     "check:recipes": "node tooling/check-recipes.mjs",
-    "check:migrations": "bun run --cwd apps/server-ts check:migrations",
+    "check:migrations": "bun run --cwd apps/server check:migrations",
     "css:tokens": "node tooling/css-tokens.mjs",
     "check:ios": "node tooling/ios-layout.mjs",
     "css:spin": "node tooling/css-spin.mjs",
@@ -52,7 +52,7 @@
     "knip:engine": "knip -c knip.engine.json --no-progress --no-config-hints",
     "knip:desktop": "knip -c knip.desktop.json --no-progress --no-config-hints",
     "depcruise": "bun run depcruise:engine && bun run depcruise:desktop",
-    "depcruise:engine": "NODE_OPTIONS=--import=./tooling/depcruise-typescript.mjs depcruise --config .dependency-cruiser.engine.cjs --ignore-known .dependency-cruiser-known-violations.engine.json --output-type err libs apps/cli/src apps/cli/test apps/server-ts/src apps/server-ts/test apps/relay/src apps/relay/test",
+    "depcruise:engine": "NODE_OPTIONS=--import=./tooling/depcruise-typescript.mjs depcruise --config .dependency-cruiser.engine.cjs --ignore-known .dependency-cruiser-known-violations.engine.json --output-type err libs apps/cli/src apps/cli/test apps/server/src apps/server/test apps/relay/src apps/relay/test",
     "depcruise:desktop": "NODE_OPTIONS=--import=./tooling/depcruise-typescript.mjs depcruise --config .dependency-cruiser.desktop.cjs --ignore-known .dependency-cruiser-known-violations.desktop.json --output-type err apps/desktop/src apps/desktop/electron"
   },
   "devDependencies": {

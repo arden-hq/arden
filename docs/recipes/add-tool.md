@@ -6,7 +6,7 @@ one real change shown file by file: `artifact_delete` (old repo commit
 
 ## 1. Write the tool
 
-`apps/server-ts/src/tools/artifacts.ts`, cut to the parts every tool has (`artifact_delete`):
+`apps/server/src/tools/artifacts.ts`, cut to the parts every tool has (`artifact_delete`):
 
 ```ts
 const ParametersSchema = Schema.Struct({
@@ -48,17 +48,17 @@ export const artifactTools = Effect.gen(function* () { … })
   `internal_catalog: true` does not.
 - `discovery` says how a chat finds the tool. `{ group: "output" }`: it waits for
   tool search, which loads it with the rest of its group. Pick an existing group
-  (`grep -rn 'group: "' apps/server-ts/src/tools`); OpenAI advises fewer than 10
+  (`grep -rn 'group: "' apps/server/src/tools`); OpenAI advises fewer than 10
   tools per group. A new group is lowercase with `_`, and never `browser` (OpenAI
   reserves it) or `mcp_…` (MCP servers' groups). `"always_loaded"`: the model has
   it from the first turn; keep it for tools nearly every chat needs. A Space chat
   starts with the `space`, `tasks` and `task_inference` groups loaded, and the
   onboarding chat with `onboarding` (`SPACE_CHAT_PRELOAD`, `SPECIAL_CHAT_PRELOAD`
-  in `apps/server-ts/src/tools/tool-catalog.ts`).
+  in `apps/server/src/tools/tool-catalog.ts`).
 - On a field that changes its input (`Schema.Trim`, a decoding default), write
   `.pipe(Schema.annotateEncoded({ description }))`. `.annotate` is lost there.
 - No input: use `EmptyParametersSchema` from
-  `apps/server-ts/src/tools/automation-tool-schema.ts`. OpenAI refuses `Schema.Struct({})`.
+  `apps/server/src/tools/automation-tool-schema.ts`. OpenAI refuses `Schema.Struct({})`.
 - Take a link, path or slug, never a hash (`AGENTS.md`, "Tool inputs").
 - A write tool that Automation or Memory runs call needs `unattended_scope`, or
   it waits for an approval no one can give.
@@ -66,13 +66,13 @@ export const artifactTools = Effect.gen(function* () { … })
 
 ## 2. Register it
 
-In `apps/server-ts/src/tools/registry-profile.ts`, import it and add it to `builtinTools`
+In `apps/server/src/tools/registry-profile.ts`, import it and add it to `builtinTools`
 (`import { answerBlockTools, artifactTools, chatFilesTools } from "./artifacts.js"`, then
 `artifactTools,`).
 
 ## 3. Catalog and words
 
-- `apps/server-ts/src/tools/tool-catalog.ts`: for each parameter that takes an id
+- `apps/server/src/tools/tool-catalog.ts`: for each parameter that takes an id
   or link, add an `INPUT_SOURCES` row: the parameter, then the tools that hand it out.
 - `libs/protocol/src/views/tool-words.ts`: the verb the app shows, starting with a word from `VERB_FORMS` in that file (typecheck refuses any other).
 
@@ -82,15 +82,15 @@ In `apps/server-ts/src/tools/registry-profile.ts`, import it and add it to `buil
 ```
 
 If the model must prefer the tool over another way (here, over `rm`), say so in
-`apps/server-ts/src/prompts/authored/chat/base.md`.
+`apps/server/src/prompts/authored/chat/base.md`.
 
 ## Change a tool's parameters
 
-Find the tool with `grep -rn '"<tool_name>"' apps/server-ts/src/tools` and read its
+Find the tool with `grep -rn '"<tool_name>"' apps/server/src/tools` and read its
 schema first: the parameter may exist with another range.
 
 Commit `9529af5` gave `wiki_page_history` an optional `line`, now in
-`apps/server-ts/src/tools/wiki-operations.ts`. Its first version used
+`apps/server/src/tools/wiki-operations.ts`. Its first version used
 `.annotate` and the server refused to start (`fc00b66`). The fixed field:
 
 ```ts
@@ -105,7 +105,7 @@ or removed parameter must leave that row and the prompts too.
 ## Check
 
 ```bash
-cd apps/server-ts && bun run typecheck && bunx vitest run test/startup-without-credential.test.ts
+cd apps/server && bun run typecheck && bunx vitest run test/startup-without-credential.test.ts
 ```
 
 It boots the server, which checks every tool. It takes about 12 seconds and must

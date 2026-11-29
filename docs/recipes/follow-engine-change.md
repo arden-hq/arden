@@ -7,7 +7,7 @@ shown file by file: a reply can quote up to 10 messages (engine `fd7d809`, app
 
 ## 1. Change engine and desktop together
 
-Engine libraries (`libs/protocol`, `libs/std`, etc.), server (`apps/server-ts`) and desktop (`apps/desktop`)
+Engine libraries (`libs/protocol`, `libs/std`, etc.), server (`apps/server`) and desktop (`apps/desktop`)
 live in the same Bun workspace. `apps/desktop` imports `@arden-hq/*` via `"workspace:*"`.
 Typecheck and desktop tests read the workspace libraries' TypeScript source directly.
 `just build` (and `just app`) rebuilds the server bundle and library outputs automatically.

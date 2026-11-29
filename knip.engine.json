@@ -44,7 +44,7 @@
     "apps/cli": {
       "project": ["src/**/*.{ts,tsx}!", "test/**/*.{ts,tsx}"]
     },
-    "apps/server-ts": {
+    "apps/server": {
       "entry": [
         "src/main.ts!",
         "src/daemon.ts!",

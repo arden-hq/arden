@@ -1,6 +1,6 @@
 import { modelSettings, readProfile } from "./profile.mjs"
-import { modelsFor } from "../apps/server-ts/dist/serve/models.js"
-import { parseSettings } from "../apps/server-ts/dist/serve/settings.js"
+import { modelsFor } from "../apps/server/dist/serve/models.js"
+import { parseSettings } from "../apps/server/dist/serve/settings.js"
 import { parseJsonText } from "../libs/std/dist/json-text.js"
 import { MODEL_STREAM_ITEM_TAG } from "../libs/loop/dist/index.js"
 
