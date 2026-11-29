@@ -8,6 +8,10 @@ import {
   TOOL_CALL_SCRIPT_COLUMN
 } from "../../migrations/0188_tool_call_parents.js"
 import {
+  TRACE_TRIM_DUE_INSERT_TRIGGER,
+  TRACE_TRIM_DUE_UPDATE_TRIGGER
+} from "../../migrations/0215_retire_read_time_upgraders.js"
+import {
   PENDING_APPROVALS_INDEXES,
   PENDING_APPROVALS_TABLE
 } from "../../migrations/0205_pending_approvals.js"
@@ -310,50 +314,8 @@ export const contextExecutionSchemaSection = {
       ended_at TEXT NOT NULL
     ) WITHOUT ROWID`,
     `CREATE INDEX idx_trace_trim_due_kind_ended ON trace_trim_due(kind, ended_at)`,
-    `CREATE TRIGGER trace_trim_due_run_ai
-      AFTER INSERT ON chat_runs BEGIN
-        DELETE FROM trace_trim_due WHERE session_id = new.session_id;
-        INSERT INTO trace_trim_due(session_id, kind, run_id, ended_at)
-          SELECT s.session_id, CASE
-          WHEN s.session_type = 'agent' THEN 'agent'
-          WHEN s.session_type = 'chat' AND s.parent_session_id IS NOT NULL
-            AND s.origin_automation_id IS NOT NULL
-            AND COALESCE(json_type(s.metadata, '$.fork_origin'), json_type(s.metadata, '$.fork_of')) IS NOT NULL
-            THEN 'fork'
-        END, new.run_id, new.ended_at
-          FROM sessions AS s
-          WHERE s.session_id = new.session_id AND new.ended_at IS NOT NULL
-            AND CASE
-          WHEN s.session_type = 'agent' THEN 'agent'
-          WHEN s.session_type = 'chat' AND s.parent_session_id IS NOT NULL
-            AND s.origin_automation_id IS NOT NULL
-            AND COALESCE(json_type(s.metadata, '$.fork_origin'), json_type(s.metadata, '$.fork_of')) IS NOT NULL
-            THEN 'fork'
-        END IS NOT NULL
-            AND COALESCE(json_extract(s.metadata, '$.agent_trace_retained_run_id'), '') <> new.run_id;
-      END`,
-    `CREATE TRIGGER trace_trim_due_run_au
-      AFTER UPDATE OF ended_at ON chat_runs WHEN old.ended_at IS NOT new.ended_at BEGIN
-        DELETE FROM trace_trim_due WHERE session_id = new.session_id;
-        INSERT INTO trace_trim_due(session_id, kind, run_id, ended_at)
-          SELECT s.session_id, CASE
-          WHEN s.session_type = 'agent' THEN 'agent'
-          WHEN s.session_type = 'chat' AND s.parent_session_id IS NOT NULL
-            AND s.origin_automation_id IS NOT NULL
-            AND COALESCE(json_type(s.metadata, '$.fork_origin'), json_type(s.metadata, '$.fork_of')) IS NOT NULL
-            THEN 'fork'
-        END, new.run_id, new.ended_at
-          FROM sessions AS s
-          WHERE s.session_id = new.session_id AND new.ended_at IS NOT NULL
-            AND CASE
-          WHEN s.session_type = 'agent' THEN 'agent'
-          WHEN s.session_type = 'chat' AND s.parent_session_id IS NOT NULL
-            AND s.origin_automation_id IS NOT NULL
-            AND COALESCE(json_type(s.metadata, '$.fork_origin'), json_type(s.metadata, '$.fork_of')) IS NOT NULL
-            THEN 'fork'
-        END IS NOT NULL
-            AND COALESCE(json_extract(s.metadata, '$.agent_trace_retained_run_id'), '') <> new.run_id;
-      END`,
+    TRACE_TRIM_DUE_INSERT_TRIGGER,
+    TRACE_TRIM_DUE_UPDATE_TRIGGER,
     `CREATE TRIGGER browser_procedure_candidates_call_ai
       AFTER INSERT ON tool_calls WHEN new.tool_name IN ('browser_open', 'browser_snapshot', 'browser_act') BEGIN
         INSERT OR IGNORE INTO browser_procedure_candidates(run_id)

@@ -224,7 +224,7 @@ const listItem = Effect.fn("SqliteSessionStore.listItem")(function* (
     pendingConnectionsCount: row.pending_connections_count,
     triage,
     fork,
-    forkOrigin: sessionForkOriginFromMetadata(forkMetadata, row.started_at),
+    forkOrigin: sessionForkOriginFromMetadata(forkMetadata),
     threadSource:
       row.thread_source_id === null
         ? undefined
@@ -306,8 +306,7 @@ const makeSessionListing = ({
              ) AS pending_connections_count,
              json_extract(s.metadata, '$.triage') AS triage_json,
              json_extract(s.metadata, '$.fork') AS fork_json,
-             json_object('fork_origin', json_extract(s.metadata, '$.fork_origin'),
-               'fork_of', json_extract(s.metadata, '$.fork_of')) AS fork_metadata_json,
+             json_object('fork_origin', json_extract(s.metadata, '$.fork_origin')) AS fork_metadata_json,
              json_extract(s.metadata, '$.thread.source_session_id') AS thread_source_id,
              (SELECT source.public_ref FROM sessions AS source
                WHERE source.session_id = json_extract(s.metadata, '$.thread.source_session_id')
@@ -400,8 +399,7 @@ const makeSessionContinue = ({
           }>`
             SELECT
               (s.session_type = 'chat' AND s.parent_session_id IS NOT NULL
-                AND COALESCE(json_type(s.metadata, '$.fork_origin'),
-                  json_type(s.metadata, '$.fork_of')) IS NOT NULL
+                AND json_type(s.metadata, '$.fork_origin') IS NOT NULL
                 AND ${userAutomationSql("automation")}) AS copy,
               automation.name AS automation_name, s.space_id
             FROM sessions AS s

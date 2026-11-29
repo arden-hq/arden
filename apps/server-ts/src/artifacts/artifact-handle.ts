@@ -37,7 +37,7 @@ export const findArtifact = Effect.fn("findArtifact")(function* <E>(
   const named: Array<{ session: string; manifest: ConversationArtifactManifest }> = []
   for (const session of new Set(sessionIds)) {
     for (const manifest of yield* artifacts.list(session)) {
-      if (artifactHandle(manifest) === given || manifest.ref === given)
+      if (artifactHandle(manifest) === given)
         return { kind: ARTIFACT_MATCH.found, session, manifest } satisfies ArtifactMatch
       if (manifest.filename === given) named.push({ session, manifest })
     }

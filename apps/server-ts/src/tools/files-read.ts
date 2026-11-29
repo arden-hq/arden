@@ -229,14 +229,16 @@ export const fileReadTools = ({
       }),
       execute: async (input, ctx) => {
         if (isManagedObjectRef(input.path)) {
-          const text = await outputs
-            .read({ sessionId: ctx.run.sessionId, ref: input.path })
-            .catch(() => {
-              throw toolRefusal(
-                "Managed output bytes are unavailable or not owned by this Session.",
-                "Managed output unavailable"
-              )
-            })
+          const unavailable = () =>
+            toolRefusal(
+              "Managed output bytes are unavailable or not owned by this Session.",
+              "Managed output unavailable"
+            )
+          const ref = await outputs.resolve({ sessionId: ctx.run.sessionId, ref: input.path })
+          if (ref === undefined) throw unavailable()
+          const text = await outputs.read({ sessionId: ctx.run.sessionId, ref }).catch(() => {
+            throw unavailable()
+          })
           const rendered = renderRead(text, input)
           offerPage(ctx, text, input)
           return {

@@ -2,8 +2,10 @@ import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { runDecoders } from "@arden-hq/protocol/runs"
 import { decodeStoredChatEvent } from "../src/persistence/events/stored-chat-event.js"
+import { upgradeStoredChatEvent } from "../src/persistence/sqlite/backfills/stored-chat-events.js"
 
-const decode = (data: unknown) => Effect.runPromise(decodeStoredChatEvent(data, "session-1"))
+const decode = (data: unknown) =>
+  Effect.runPromise(decodeStoredChatEvent(upgradeStoredChatEvent(data, "session-1")))
 
 const connectionNeeded = {
   type: "connection_needed",
@@ -22,6 +24,14 @@ const connectionNeeded = {
 }
 
 describe("stored chat events", () => {
+  it("refuses an old connection request that was never rewritten", async () => {
+    await expect(
+      Effect.runPromise(
+        decodeStoredChatEvent({ ...connectionNeeded, account_ref: "me@example.com" })
+      )
+    ).rejects.toThrow()
+  })
+
   it("reads an old connection request's account and fills its chat", async () => {
     await expect(decode({ ...connectionNeeded, account_ref: "me@example.com" })).resolves.toEqual(
       expect.objectContaining({

@@ -30,6 +30,7 @@ import { recordApplied } from "../execution/tool-effect.js"
 import { AnswerBlockStore } from "../persistence/answer-blocks/store.js"
 import { STORE_REASON } from "../persistence/errors.js"
 import { managedObjectRefParts } from "../persistence/managed-output/descriptor.js"
+import { isManagedObjectRef } from "../persistence/managed-output/object-store.js"
 import { managedShortRef } from "../persistence/managed-output/ref.js"
 import { answerMessageText, answerMessagesNewestFirst } from "../context/answer-blocks.js"
 import { PermissionRules } from "../persistence/permissions/rules.js"
@@ -128,7 +129,6 @@ type DeleteItem =
     }
 
 const artifactRefIn = (given: string, root: string): string | undefined => {
-  if (ARTIFACT_REF.test(given)) return given
   if (!isAbsolute(given) || !isWithin(root, given)) return undefined
   const ref = relative(root, given).split(sep)[0]
   return ref === undefined || !ARTIFACT_REF.test(ref) ? undefined : ref
@@ -220,29 +220,22 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
         ambiguousArtifactWords(input.artifact_ref, named.handles),
         "Artifact is ambiguous"
       )
-    const found = named.kind === ARTIFACT_MATCH.found ? named : undefined
-    const wanted = found?.manifest.ref ?? input.artifact_ref
-    let artifact: ConversationArtifact | undefined
-    let failure: unknown
-    for (const ownerSessionId of new Set(found === undefined ? owners : [found.session])) {
-      try {
-        artifact = await runEffect(services.artifacts.read(ownerSessionId, wanted), ctx.signal)
-        break
-      } catch (cause) {
-        failure = cause
-        if (!(cause instanceof ConversationArtifactError))
-          throw toolRefusal("The artifact could not be read", "Artifact unavailable")
-        if (cause.reason !== STORE_REASON.not_found)
-          throw toolFailure(cause, "Artifact unavailable")
-      }
-    }
-    if (artifact === undefined) {
+    if (named.kind === ARTIFACT_MATCH.missing)
       throw toolRefusal(
-        failure instanceof ConversationArtifactError
-          ? failure.message
-          : "The artifact is not available in this Chat or a granted shared Session",
+        "The artifact is not available in this Chat or a granted shared Session",
         "Artifact unavailable"
       )
+    let artifact: ConversationArtifact
+    try {
+      artifact = await runEffect(
+        services.artifacts.read(named.session, named.manifest.ref),
+        ctx.signal
+      )
+    } catch (cause) {
+      if (!(cause instanceof ConversationArtifactError))
+        throw toolRefusal("The artifact could not be read", "Artifact unavailable")
+      if (cause.reason !== STORE_REASON.not_found) throw toolFailure(cause, "Artifact unavailable")
+      throw toolRefusal(cause.message, "Artifact unavailable")
     }
     return { target, artifact, displayPath: displayLocalPath(target, policy.cwd) }
   }
@@ -279,9 +272,11 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
     )
     const items: Array<DeleteItem> = []
     for (const asked of new Set(input.refs)) {
-      const given = await services.outputs.resolve({ sessionId: ctx.run.sessionId, ref: asked })
-      const parts = managedObjectRefParts(given)
-      if (parts !== undefined) {
+      if (isManagedObjectRef(asked)) {
+        const given = await services.outputs.resolve({ sessionId: ctx.run.sessionId, ref: asked })
+        const parts = given === undefined ? undefined : managedObjectRefParts(given)
+        if (given === undefined || parts === undefined)
+          throw toolRefusal(`${asked} is not one of this chat's saved outputs.`, "Unknown output")
         if (parts.owner !== sha256Hex(ctx.run.sessionId))
           throw toolRefusal(`${asked} belongs to another chat.`, "Not this chat's output")
         items.push({
@@ -293,6 +288,7 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
         })
         continue
       }
+      const given = asked
       const named = await runEffect(
         findArtifact(
           services.artifacts,
@@ -305,10 +301,10 @@ const makeArtifactTools = (services: ArtifactServices): ReadonlyArray<ServerTool
         throw toolRefusal(ambiguousArtifactWords(given, named.handles), "Artifact is ambiguous")
       const cited = named.kind === ARTIFACT_MATCH.found ? named : undefined
       const candidates = folders.flatMap((folder) => {
-        const ref = artifactRefIn(cited?.manifest.ref ?? given, folder.root)
-        return ref === undefined || (cited !== undefined && cited.session !== folder.session)
-          ? []
-          : [{ ...folder, ref }]
+        if (cited !== undefined)
+          return cited.session === folder.session ? [{ ...folder, ref: cited.manifest.ref }] : []
+        const ref = artifactRefIn(given, folder.root)
+        return ref === undefined ? [] : [{ ...folder, ref }]
       })
       if (candidates.length === 0)
         throw toolRefusal(

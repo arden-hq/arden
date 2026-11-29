@@ -7,6 +7,7 @@ import type { PersistenceWriteQueue } from "../write-queue.js"
 import type { DiagnosticsService } from "../../runtime/diagnostics.js"
 import { DeliveryScheduler, isDefaultDeliveryScheduler } from "../../runtime/delivery-scheduler.js"
 import { makeUnitOfWork, UnitOfWork } from "../unit-of-work.js"
+import { ArtifactNameIndex, type ArtifactNames } from "../artifact-names.js"
 import {
   ToolResultObjects,
   type ToolResultObjectStore
@@ -41,6 +42,7 @@ export interface Writer {
   readonly waiting: Effect.Effect<number>
   readonly snapshot: <A, E>(read: Effect.Effect<A, E>) => Effect.Effect<A, E | SqlError.SqlError>
   readonly withToolResults: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  readonly withArtifactNames: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }
 
 export interface PersistenceDeps {
@@ -59,11 +61,14 @@ export const makeWriter = (options: {
   readonly queue: PersistenceWriteQueue["Service"]
   readonly beforeCommit?: () => Effect.Effect<void, never, UnitOfWork> | undefined
   readonly toolResults?: () => ToolResultObjectStore | undefined
+  readonly artifactNames?: ArtifactNames | undefined
 }): Writer => {
   const { sql, reader, queue } = options
   const snapshots = Semaphore.makeUnsafe(SNAPSHOT_CONCURRENCY)
   const withToolResults: Writer["withToolResults"] = (effect) =>
     Effect.suspend(() => Effect.provideService(effect, ToolResultObjects, options.toolResults?.()))
+  const withArtifactNames: Writer["withArtifactNames"] = (effect) =>
+    Effect.provideService(effect, ArtifactNameIndex, options.artifactNames)
   const unitOfWork: Transact = (effect) =>
     Effect.suspend(() => {
       const committed: Array<Effect.Effect<void>> = []
@@ -116,6 +121,7 @@ export const makeWriter = (options: {
             : snapshots.withPermit(reader.withTransaction(withToolResults(read)))
         )
       ),
-    withToolResults
+    withToolResults,
+    withArtifactNames
   }
 }

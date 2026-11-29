@@ -26,7 +26,7 @@ describe("artifact handles", () => {
     expect(handle).not.toMatch(/[a-f0-9]{16}/u)
   })
 
-  it("finds an artifact by handle, by unique file name, and by legacy ref", async () => {
+  it("finds an artifact by handle, and by unique file name, and refuses the stored ref", async () => {
     const report = artifactHandle({ filename: "report.pdf", ref: `file-${"a".repeat(32)}` })
     const run = (given: string) =>
       Effect.runPromise(findArtifact(lookup, ["one", "two"], given)).then((found) =>
@@ -34,7 +34,8 @@ describe("artifact handles", () => {
       )
     expect(await run(report)).toBe("one")
     expect(await run("report.pdf")).toBe("one")
-    expect(await run(`file-${"c".repeat(32)}`)).toBe("two")
+    expect(await run(`file-${"c".repeat(32)}`)).toBe("missing")
+    expect(await run(`file-${"a".repeat(32)}`)).toBe("missing")
     expect(await run("image.png")).toBe("ambiguous")
     expect(await run("missing.txt")).toBe("missing")
   })

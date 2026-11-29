@@ -381,7 +381,7 @@ const searchIn = Effect.fn("SqliteTranscriptQueries.search")(
       if (scope.space_id !== null && query.allSpaces !== true)
         clauses.push(searchSql`s.space_id = ${scope.space_id}`)
       clauses.push(searchSql`NOT (s.session_type = 'chat' AND s.parent_session_id IS NOT NULL
-        AND COALESCE(json_type(s.metadata, '$.fork_origin'), json_type(s.metadata, '$.fork_of')) IS NOT NULL)`)
+        AND json_type(s.metadata, '$.fork_origin') IS NOT NULL)`)
     }
     if (query.since !== undefined)
       clauses.push(searchSql`julianday(m.created_at) >= julianday(${query.since})`)

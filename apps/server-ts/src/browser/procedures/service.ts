@@ -118,6 +118,14 @@ export const procedureHandle = (procedure: {
   readonly name: string
 }): string => namedPublicRef(procedure.name, procedure.id)
 
+export const findProcedure = <
+  P extends { readonly id: string; readonly spec: { readonly name: string } }
+>(
+  candidates: ReadonlyArray<P>,
+  given: string | null
+): P | undefined =>
+  candidates.find((p) => procedureHandle({ id: p.id, name: p.spec.name }) === given)
+
 const MatchSchema = Schema.Struct({
   id: Schema.NullOr(Schema.String),
   input: Schema.Record(Schema.String, Schema.Json),
@@ -419,10 +427,7 @@ export class BrowserProcedures extends Context.Service<
                 input: input.input ?? {},
                 reason: "Requested saved procedure"
               }
-        const procedure = candidates.find(
-          (p) =>
-            p.id === matched.id || procedureHandle({ id: p.id, name: p.spec.name }) === matched.id
-        )
+        const procedure = findProcedure(candidates, matched.id)
         if (procedure === undefined || !procedureFieldsMatch(procedure.spec.inputs, matched.input))
           return undefined
         const toolCallId = `${ctx.toolCallId}:task:procedure-${procedure.id}-${procedure.revision}`

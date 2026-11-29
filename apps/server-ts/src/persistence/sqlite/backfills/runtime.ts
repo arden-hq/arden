@@ -64,11 +64,13 @@ export const makeBackfillChunks = ({
           ? undefined
           : yield* writer
               .withToolResults(
-                backfill.prepare({
-                  cursor: before?.cursor ?? undefined,
-                  limit,
-                  reader
-                })
+                writer.withArtifactNames(
+                  backfill.prepare({
+                    cursor: before?.cursor ?? undefined,
+                    limit,
+                    reader
+                  })
+                )
               )
               .pipe(Effect.mapError(failed(`Could not prepare backfill ${backfill.name}`)))
       const attempted: ChunkAttempt<{

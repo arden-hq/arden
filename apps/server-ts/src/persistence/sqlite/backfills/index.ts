@@ -46,6 +46,8 @@ import {
 } from "./backfill.js"
 import { userAutomationSql } from "../authority-sql.js"
 import { questionIds, withQuestionWords } from "../../work/question-words.js"
+import { storedReadFormsBackfill } from "./stored-read-forms.js"
+import { storedRefFormsBackfill } from "./stored-ref-forms.js"
 
 const baselineHistoryBackfill = (config: {
   readonly name: string
@@ -850,5 +852,7 @@ export const backfills: ReadonlyArray<AnyBackfill> = checkBackfills([
   keyMessageCopiesBackfill,
   slimToolResultsBackfill,
   messageAuthorsBackfill,
-  taskTextQuestionIdsBackfill
+  taskTextQuestionIdsBackfill,
+  storedRefFormsBackfill,
+  storedReadFormsBackfill
 ])

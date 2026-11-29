@@ -28,7 +28,6 @@ import { randomUUID } from "node:crypto"
 import { Option, Schema } from "effect"
 import { projectAnswerBlocks } from "../context/answer-blocks.js"
 import { projectCurrentIdleGap } from "../context/idle-gap.js"
-import { projectQuestionIds } from "../context/question-ids.js"
 import {
   isRuntimeContextSource,
   presentedRuntimeState,
@@ -641,7 +640,6 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           (request) => ({ ...request, messages: labelToolResults(request.messages) }),
           (request) => ({ ...request, messages: projectAnswerBlocks(request.messages) }),
           (request) => ({ ...request, messages: projectCurrentIdleGap(request.messages) }),
-          (request) => ({ ...request, messages: projectQuestionIds(request.messages) }),
           makeToolHistoryRepairProjection(config.onOrphanToolOutputs, input),
           ...(config.config?.projectModelRequest ?? []),
           (request) => {

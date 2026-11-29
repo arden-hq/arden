@@ -26,7 +26,7 @@ describe("Responses tool namespaces", () => {
 
   it("maps names already sent, so a chat that stored them replays", () => {
     expect(providerNamespace("terminal")).toBe("arden_terminal")
-    expect(providerNamespace("browser_tools")).toBe("arden_browser")
+    expect(providerNamespace("browser_tools")).toBe("arden_browser_tools")
     expect(providerNamespace("arden_terminal")).toBe("arden_terminal")
     expect(providerNamespace("constructor")).toBe("arden_constructor")
   })

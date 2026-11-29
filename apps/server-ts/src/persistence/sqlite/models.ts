@@ -11,7 +11,6 @@ import {
   emptySnapshot,
   selectModel,
   selectRole,
-  migrateLegacyRoles,
   resetScope,
   SettingsJson,
   snapshot as toSnapshot,
@@ -83,7 +82,7 @@ const loadSettings = Effect.fn("SqliteModelStore.loadSettings")(function* (
     return yield* error(operation, "storage", "Model settings singleton is missing")
   if (value === null)
     return yield* error(operation, "storage", "Model settings are not initialized")
-  return yield* Schema.decodeUnknownEffect(SettingsJson)(migrateLegacyRoles(value), {
+  return yield* Schema.decodeUnknownEffect(SettingsJson)(value, {
     onExcessProperty: "error"
   }).pipe(Effect.mapError(preserve(operation, "Stored model settings are corrupt")))
 })
