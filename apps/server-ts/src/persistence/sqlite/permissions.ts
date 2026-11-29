@@ -249,8 +249,7 @@ export const makeApprovalPolicyStore = ({
         : { kind: "chat" as const, approval_mode: mode }
     }
     if (row.origin_automation_id !== null) {
-      if (owner === undefined)
-        return yield* invalid("Automation permission settings are unavailable")
+      if (owner === undefined) return MODE_UNSET
       const job = ownerPolicy(owner)
       return {
         kind: "automation" as const,

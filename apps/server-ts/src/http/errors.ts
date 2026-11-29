@@ -17,11 +17,15 @@ export const isStoreReason = (value: unknown): value is StoreReason =>
 
 export class HttpReplyError extends Schema.Error<HttpReplyError>("HttpReplyError")({
   status: Schema.Number,
-  body: Schema.optionalKey(Schema.Unknown)
+  body: Schema.optionalKey(Schema.Unknown),
+  cause: Schema.optionalKey(Schema.Unknown)
 }) {}
 
 export const httpError = (status: number, body?: unknown): HttpReplyError =>
   body === undefined ? new HttpReplyError({ status }) : new HttpReplyError({ status, body })
+
+export const internalError = (cause: unknown): HttpReplyError =>
+  new HttpReplyError({ status: 500, cause })
 
 export const badRequest = (): HttpReplyError => httpError(400)
 export const forbidden = (): HttpReplyError => httpError(403)
@@ -29,7 +33,6 @@ export const notFound = (): HttpReplyError => httpError(404)
 export const conflict = (body?: unknown): HttpReplyError => httpError(409, body)
 export const unprocessable = (body?: unknown): HttpReplyError => httpError(422, body)
 export const serviceUnavailable = (body?: unknown): HttpReplyError => httpError(503, body)
-export const internalError = (): HttpReplyError => httpError(500)
 
 export class StoreConflict extends Schema.Error<StoreConflict>("StoreConflict")({
   detail: Schema.optionalKey(Schema.String)
@@ -61,20 +64,21 @@ export interface StoreReasonHttp {
 }
 
 const statuses: {
-  readonly [R in StoreReason]: (detail: string | undefined) => StoreReasonHttp[R]
+  readonly [R in StoreReason]: (detail: string | undefined, source: unknown) => StoreReasonHttp[R]
 } = {
   invalid: (detail) => new StoreInvalid(detail === undefined ? {} : { detail }),
   not_found: () => notFound(),
   conflict: (detail) => new StoreConflict(detail === undefined ? {} : { detail }),
-  corrupt: () => internalError(),
+  corrupt: (_detail, source) => internalError(source),
   unavailable: () => serviceUnavailable(),
-  storage: () => internalError()
+  storage: (_detail, source) => internalError(source)
 }
 
 export const storeErrorToHttp = <R extends StoreReason>(error: {
   readonly reason: R
   readonly message: string
-}): StoreReasonHttp[R] => statuses[error.reason](ownerWorded(error) ? error.message : undefined)
+}): StoreReasonHttp[R] =>
+  statuses[error.reason](ownerWorded(error) ? error.message : undefined, error)
 
 const ownerWorded = (error: object): boolean =>
   error instanceof SessionStoreError ||
@@ -106,12 +110,8 @@ export const logStoreFailure = (error: StoreFailure): Effect.Effect<void> =>
       )
     : Effect.void
 
-export const failInternal =
-  (what: string): ((error: unknown) => Effect.Effect<never, HttpReplyError>) =>
-  (error: unknown): Effect.Effect<never, HttpReplyError> =>
-    Effect.logError(`${what} answered 500`, error).pipe(
-      Effect.andThen(Effect.fail(internalError()))
-    )
+export const failInternal = (error: unknown): Effect.Effect<never, HttpReplyError> =>
+  Effect.fail(internalError(error))
 
 const causeKind = (cause: unknown): string => {
   if (!Predicate.isObject(cause)) return cause === undefined ? "none" : typeof cause
@@ -131,7 +131,7 @@ export const wikiErrorToHttp = (
   if (error.reason === WIKI_ERROR_REASON.closed) return serviceUnavailable()
   return statuses[
     error.reason === WIKI_ERROR_REASON.blocked ? STORE_REASON.conflict : error.reason
-  ](error.message)
+  ](error.message, error)
 }
 
 export const orNotFound = <A>(value: A | null | undefined): Effect.Effect<A, HttpReplyError> =>

@@ -184,7 +184,7 @@ const scriptStoreError = (error: ScriptStoreError) =>
 const scriptAccessError = (error: unknown) => {
   if (error instanceof ScriptStoreError) return scriptStoreError(error)
   if (error instanceof ScriptAccessError) return notFound()
-  return internalError()
+  return internalError(error)
 }
 
 const sessionIdParam = { sessionId: Schema.NonEmptyString }

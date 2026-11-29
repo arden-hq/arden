@@ -78,7 +78,7 @@ const decodeStored = <S extends Schema.Top & { readonly DecodingServices: never 
   schema: S,
   value: unknown
 ): Effect.Effect<S["Type"], HttpReplyError> =>
-  Schema.decodeUnknownEffect(schema)(value).pipe(Effect.catch(failInternal("Runs")))
+  Schema.decodeUnknownEffect(schema)(value).pipe(Effect.catch(failInternal))
 
 const resultState = (
   result: RunTerminalResult | undefined,
@@ -137,7 +137,7 @@ const runDetail = Effect.fn("RunHandlers.runDetail")(function* (
     memory_context: memoryContext
   } as const
   if (isActiveRunStatus(run.status)) return { ...fields, status: run.status }
-  if (run.endedAt === null) return yield* failInternal("Runs")(new Error("Ended Run without end"))
+  if (run.endedAt === null) return yield* failInternal(new Error("Ended Run without end"))
   return {
     ...fields,
     status: run.status,

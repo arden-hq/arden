@@ -34,7 +34,7 @@ import { WorkStore } from "../../persistence/work/store.js"
 import { type TaskRecord } from "../../persistence/work/task-record.js"
 import { nameText, runIsActive, spaceIdOf } from "../../sessions/session-states.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
-import { badRequest, internalError, notFound } from "../errors.js"
+import { badRequest, HttpReplyError, internalError, notFound } from "../errors.js"
 import { defineRoutes } from "../route.js"
 import { listedSessionToWire } from "../wire/sessions.js"
 
@@ -202,7 +202,12 @@ export const mobileRoutes = defineRoutes(
             ? { kind: HISTORY_WINDOW.latest }
             : { kind: HISTORY_WINDOW.before, cursor: before }
       })
-      const [session] = yield* list({ sessionIds: [sessionId], scope: "all", limit: 1 })
+      const [session] = yield* list({
+        sessionIds: [sessionId],
+        scope: "all",
+        includeArchived: true,
+        limit: 1
+      })
       if (session === undefined) return yield* notFound()
       const active = page.runtime.active_run
       const progress =
@@ -284,7 +289,8 @@ export const mobileRoutes = defineRoutes(
           Effect.mapError((error) => {
             if (error instanceof ChatSessionNotFound) return notFound()
             if (error instanceof ChatHistoryInvalidCursor) return badRequest()
-            return error instanceof Error ? internalError() : error
+            if (error instanceof HttpReplyError) return error
+            return error instanceof Error ? internalError(error) : error
           })
         )
     )

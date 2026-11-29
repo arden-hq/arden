@@ -17,7 +17,7 @@ import {
 import { DECISION_WORD } from "@arden-hq/protocol/permissions"
 import { RULE_SAVED_IN, type RuleSavedIn } from "@arden-hq/protocol/runs"
 import {
-  LEGACY_TOOL_DISPLAY,
+  TOOL_DISPLAY_BY_NAME,
   TOOL_DISPLAY_CARD,
   TOOL_DISPLAY_MAIL,
   toolDisplayFact,
@@ -49,7 +49,7 @@ const CAL_TOOLS =
   "calendar_create_event calendar_edit_event calendar_delete_event calendar_respond mac_calendar_create_event mac_calendar_edit_event mac_calendar_delete_event mac_reminders_create mac_reminders_edit mac_reminders_complete mac_reminders_delete"
 
 export const SERVER_TOOL_DISPLAY: Readonly<Record<string, ToolDisplay>> = {
-  ...LEGACY_TOOL_DISPLAY,
+  ...TOOL_DISPLAY_BY_NAME,
   ...Object.fromEntries(CAL_TOOLS.split(" ").map((t) => [t, CAL_CARD])),
   email_draft: [{ fact: "mail", value: TOOL_DISPLAY_MAIL.draft }],
   vault_use_key: [{ fact: "card", value: TOOL_DISPLAY_CARD.vaultKeyUse }],

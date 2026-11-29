@@ -129,18 +129,18 @@ const sessionIdParam = { sessionId: Schema.NonEmptyString }
 const historyError = (error: ChatHistoryFailure) => {
   if (error instanceof ChatHistoryInvalidCursor) return badRequest()
   if (error instanceof ChatSessionNotFound || error instanceof ChatTurnNotFound) return notFound()
-  return internalError()
+  return internalError(error)
 }
 
 const messageError = (error: ChatMessageFailure) => {
   if (error instanceof ChatMessageConflictError) return new StoreConflict({})
-  if (error.reason === CHAT_MESSAGE_FAILURE.runner) return internalError()
+  if (error.reason === CHAT_MESSAGE_FAILURE.runner) return internalError(error)
   return storeErrorToHttp({ reason: error.reason, message: error.message })
 }
 
 const queueError = (error: ChatWriteFailure) => {
   if (error instanceof ChatWriteConflictError) return new StoreConflict({})
-  if (error.reason === CHAT_WRITE_FAILURE.terminal) return internalError()
+  if (error.reason === CHAT_WRITE_FAILURE.terminal) return internalError(error)
   return storeErrorToHttp({ reason: error.reason, message: error.message })
 }
 
@@ -152,7 +152,7 @@ const connectionStoreError = (error: ToolExecutionStoreError) =>
 const connectionCheckError = (error: ConnectionCheckError) => {
   if (error.reason === CONNECTION_CHECK_FAILURE.rejected) return unprocessable()
   if (error.reason === CONNECTION_CHECK_FAILURE.unavailable) return serviceUnavailable()
-  return internalError()
+  return internalError(error)
 }
 
 const queuedMessageResponse = (message: ChatQueuedMessage): QueuedChatMessage => ({
@@ -399,13 +399,7 @@ export const chatRoutes = defineRoutes(
         requestId !== undefined
       const opened = yield* events
         .open({ sessionId, requestId, collectTiming })
-        .pipe(
-          Effect.catchTag("ChatStreamError", (error) =>
-            Effect.logError("Chat event stream failed to open", { sessionId, error }).pipe(
-              Effect.andThen(Effect.fail(internalError()))
-            )
-          )
-        )
+        .pipe(Effect.catchTag("ChatStreamError", (error) => Effect.fail(internalError(error))))
       return sseResponse(
         opened.stream,
         opened.timings === undefined

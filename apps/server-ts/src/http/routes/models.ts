@@ -109,9 +109,7 @@ const endpointFailed = (error: ModelEndpointsError) => {
     case STORE_REASON.not_found:
       return Effect.fail(notFound())
     case STORE_REASON.storage:
-      return Effect.logWarning("Model endpoint request failed", error).pipe(
-        Effect.andThen(Effect.fail(internalError()))
-      )
+      return Effect.fail(internalError(error))
   }
 }
 
@@ -242,10 +240,7 @@ export const modelRoutes = defineRoutes(
           Effect.catchTags({
             LocalModelNotFound: () => Effect.fail(notFound()),
             LocalModelInUse: () => Effect.fail(conflict()),
-            LocalModelsError: (error) =>
-              Effect.logWarning("Could not remove a local model", error).pipe(
-                Effect.andThen(Effect.fail(internalError()))
-              )
+            LocalModelsError: (error) => Effect.fail(internalError(error))
           })
         )
     ),

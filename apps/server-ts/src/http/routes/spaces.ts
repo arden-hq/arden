@@ -235,7 +235,7 @@ export const spaceRoutes = defineRoutes(
     ) {
       const ended = yield* chatStop.endSpace({ spaceId, stop: queryFlag(stop) }).pipe(
         Effect.mapError((error) => {
-          if (!(error instanceof SpaceStoreError)) return internalError()
+          if (!(error instanceof SpaceStoreError)) return internalError(error)
           if (error.reason === STORE_REASON.conflict)
             return conflict({ detail: error.message, chats: [] })
           return storeErrorToHttp(error)

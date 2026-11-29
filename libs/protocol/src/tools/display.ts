@@ -127,7 +127,7 @@ export const toToolDisplay = (
   wire: Schema.Schema.Type<typeof ToolDisplayWireSchema>
 ): ToolDisplay => wire.filter(isKnownFact)
 
-export const LEGACY_TOOL_DISPLAY: Readonly<Record<string, ToolDisplay>> = {
+export const TOOL_DISPLAY_BY_NAME: Readonly<Record<string, ToolDisplay>> = {
   email_send: [{ fact: "mail", value: "send" }],
   email_reply: [{ fact: "mail", value: "reply" }],
   email_forward: [{ fact: "mail", value: "forward" }],

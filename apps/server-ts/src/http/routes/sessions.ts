@@ -177,7 +177,7 @@ const sessionCursor = (session: SessionListEntry, sort: SessionListSort): Sessio
 
 const artifactHttpError = (error: ConversationArtifactError) =>
   error.reason === CONVERSATION_ERROR_REASON.quota
-    ? internalError()
+    ? internalError(error)
     : storeErrorToHttp({ reason: error.reason, message: error.message })
 
 const triageActionError = (
@@ -185,7 +185,9 @@ const triageActionError = (
 ) =>
   Match.value(error).pipe(
     Match.tag("SessionTriageConflict", (item) => new StoreConflict({ detail: item.message })),
-    Match.tag("SessionQueryError", "SessionDataCorruptionError", () => internalError()),
+    Match.tag("SessionQueryError", "SessionDataCorruptionError", (failure) =>
+      internalError(failure)
+    ),
     Match.orElse((other) => storeErrorToHttp(other))
   )
 
@@ -197,11 +199,11 @@ const endRefusal = (
       failure.reason === STORE_REASON.conflict
         ? conflict({ detail: failure.message, running: { kind: RUNNING_WORK.none } })
         : storeErrorToHttp(failure),
-    RunQueryError: () => internalError(),
-    ScriptStoreError: () => internalError(),
-    WorkStoreError: () => internalError(),
-    ChatMessageError: () => internalError(),
-    ChatMessageConflictError: () => internalError()
+    RunQueryError: (failure) => internalError(failure),
+    ScriptStoreError: (failure) => internalError(failure),
+    WorkStoreError: (failure) => internalError(failure),
+    ChatMessageError: (failure) => internalError(failure),
+    ChatMessageConflictError: (failure) => internalError(failure)
   })
 
 export const sessionRoutes = defineRoutes(
@@ -554,7 +556,7 @@ export const sessionRoutes = defineRoutes(
           Effect.mapError((error) =>
             error instanceof TranscriptSearchError && error.reason === STORE_REASON.invalid
               ? badRequest()
-              : internalError()
+              : internalError(error)
           )
         )
     ),
@@ -707,7 +709,7 @@ export const sessionRoutes = defineRoutes(
             ChatMessageError: (error) =>
               error.reason === CHAT_MESSAGE_FAILURE.not_found
                 ? Effect.fail(notFound())
-                : failInternal("Sessions")(error)
+                : failInternal(error)
           })
         )
     ),

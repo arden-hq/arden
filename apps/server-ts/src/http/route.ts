@@ -149,7 +149,13 @@ const handleRouteError = (
   error: unknown
 ): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
   const direct = failureToResponse(error)
-  if (direct !== null) return Effect.succeed(direct)
+  if (direct !== null) {
+    return direct.status >= 500
+      ? Effect.logError(`${method} ${path} answered ${direct.status}`, error).pipe(
+          Effect.as(direct)
+        )
+      : Effect.succeed(direct)
+  }
   if (error instanceof StructuredCompletionError) {
     const mapped = failureToResponse(completionErrorToHttp(error))
     if (mapped !== null) return Effect.succeed(mapped)
