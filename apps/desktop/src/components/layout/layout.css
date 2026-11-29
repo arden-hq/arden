@@ -73,6 +73,25 @@
 :where([data-end="text"]):has(> .line__end .arden-button[data-text-role="metadata"]) {
   --end-hang: var(--button-pad-inline-metadata);
 }
+.content-line
+  .layout-section:not([data-variant="rail"])
+  :is(.layout-section__top, .list-row-line):not(.layout-card *):has(
+    > .line__end
+      > .arden-button:last-child:is(
+        [data-variant="secondary"],
+        [data-variant="primary"],
+        [data-variant="quiet"],
+        [data-variant="outline"]
+      ):not(
+        [data-text-role="metadata"],
+        [data-text-role="inline"],
+        [data-text-role="link"],
+        [data-text-role="name"]
+      )
+  ) {
+  --line-end-min: 0px;
+  --end-hang: var(--line-inset-end, 0px);
+}
 [data-control-placeholder="icon"] {
   display: inline-flex;
   align-items: center;

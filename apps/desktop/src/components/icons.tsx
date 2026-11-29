@@ -128,6 +128,7 @@ import {
 import { TICK_GLYPH } from "./tick";
 import { IconContext } from "@/components/iconContext";
 import { withCssVars } from "@/lib/dom/cssVars";
+import { ICON } from "@/lib/theme/icons";
 
 const GLYPH_BEARING: Readonly<Record<string, 4 | 6>> = {
   X: 4,
@@ -136,6 +137,17 @@ const GLYPH_BEARING: Readonly<Record<string, 4 | 6>> = {
   ChevronRight: 4,
   ChevronLeft: 6
 };
+
+function scaledBearing(
+  bearing: number | undefined,
+  size: HugeiconsProps["size"]
+): 4 | 6 | undefined {
+  if (bearing === undefined) return undefined;
+  const scaled = typeof size === "number" ? (bearing * size) / ICON.MD : bearing;
+  if (scaled >= 5) return 6;
+  if (scaled >= 3.5) return 4;
+  return undefined;
+}
 
 export type ArdenIconProps = HugeiconsProps & {
   mirrored?: boolean;
@@ -166,6 +178,7 @@ export function Icon({
   let glyphSize: string | undefined;
   if (resolvedSize !== undefined)
     glyphSize = typeof resolvedSize === "number" ? `${resolvedSize}px` : resolvedSize;
+  const effectiveBearing = scaledBearing(bearing, resolvedSize);
   const glyph = (
     <HugeiconsIcon
       icon={icon}
@@ -175,11 +188,11 @@ export function Icon({
       {...(spin === undefined && className !== undefined ? { className } : {})}
       {...props}
       data-arden-icon=""
-      data-bearing={bearing}
+      data-bearing={effectiveBearing}
       style={withCssVars({
         ...resolvedStyle,
         ...(glyphSize === undefined ? {} : { "--glyph-size": glyphSize }),
-        ...(bearing === undefined ? {} : { "--bearing": `${bearing}px` })
+        ...(effectiveBearing === undefined ? {} : { "--bearing": `${effectiveBearing}px` })
       })}
     />
   );
