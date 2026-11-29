@@ -13,7 +13,7 @@ import { JsonObjectSchema } from "../json.js"
 import { RunPolicySchema } from "../../execution/policy.js"
 import { activeRunStatusList } from "./status-sets.js"
 import { decodeJson } from "./json.js"
-import { decodeStoredChatEvent } from "../events/stored-chat-event.js"
+import { decodeStoredChatEventOrUpgradeWhilePending } from "./backfills/stored-read-forms.js"
 import { journalRunIdSql } from "./journal-retention.js"
 import { parkedOnQuota, quotaPauseUntil } from "./run-wait.js"
 import { readCause } from "./run-cause.js"
@@ -392,7 +392,9 @@ export const makeRunQueries = ({
         rows.slice(0, input.limit),
         Effect.fn("SqliteRunQueries.decoded.row")(function* (row) {
           const event = yield* decodeJson(Schema.Json, row.data_json).pipe(
-            Effect.flatMap((data) => decodeStoredChatEvent(data)),
+            Effect.flatMap((data) =>
+              decodeStoredChatEventOrUpgradeWhilePending(sql, data, run.sessionId)
+            ),
             Effect.mapError(mapC(run.runId, "Run event payload is corrupt"))
           )
           if (event.type !== row.event_type)

@@ -1,24 +1,44 @@
 import { RESTART_INTERRUPTION } from "@arden-hq/protocol/chat"
 import { INTERACTION_KIND, INTERACTION_OUTCOME, ROLE } from "@arden-hq/std/message-vocabulary"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { isDeepStrictEqual } from "node:util"
 
 import { contentText } from "../../../lib/text.js"
 import { isRecord } from "@arden-hq/std/json"
 import { isJsonObject, type JsonObject } from "../../json.js"
+import { decodeStoredChatEvent } from "../../events/stored-chat-event.js"
 import { upgradeQuestionData } from "./stored-question-data.js"
 import type { PreparedBackfill } from "./backfill.js"
 import { UPGRADED_EVENT_TYPES, upgradeStoredChatEvent } from "./stored-chat-events.js"
 
 export const STORED_READ_FORMS_BACKFILL = "stored_read_forms"
 
+export const decodeStoredChatEventOrUpgradeWhilePending = Effect.fn(
+  "StoredReadForms.decodeChatEvent"
+)(function* (sql: SqlClient.SqlClient, data: unknown, streamId: string) {
+  return yield* decodeStoredChatEvent(data).pipe(
+    Effect.catch((schemaError) =>
+      Effect.gen(function* () {
+        const [done] = yield* sql<{ readonly finished_at: string | null }>`
+          SELECT finished_at FROM data_backfills WHERE name = ${STORED_READ_FORMS_BACKFILL}`.pipe(
+          Effect.orElseSucceed(() => [] as ReadonlyArray<{ readonly finished_at: string | null }>)
+        )
+        if (done?.finished_at != null) return yield* Effect.fail(schemaError)
+        const upgraded = upgradeStoredChatEvent(data, streamId)
+        if (upgraded === data) return yield* Effect.fail(schemaError)
+        return yield* decodeStoredChatEvent(upgraded)
+      })
+    )
+  )
+})
+
 const LEGACY_RESTART_INTERRUPTIONS: ReadonlySet<string> = new Set([
   "The assistant run was interrupted by a server restart.",
   "interrupted by server restart"
 ])
 
-const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
 const parseCursor = (cursor: string | undefined) => {
   const [target, rowid] = (cursor ?? "0:0").split(":")
@@ -133,8 +153,9 @@ export const storedReadFormsBackfill: PreparedBackfill = {
         AND ${reader.literal(target.where)}
       ORDER BY ${reader.literal(target.key)} LIMIT ${limit}`
     const swaps = rows.flatMap((row) => {
-      const stored = parseJson(row.text)
-      if (!isJsonObject(stored)) return []
+      const parsed = parseJson(row.text)
+      if (Option.isNone(parsed) || !isJsonObject(parsed.value)) return []
+      const stored = parsed.value
       const next = target.rewrite(stored, row.stream)
       return next === undefined || isDeepStrictEqual(next, stored)
         ? []

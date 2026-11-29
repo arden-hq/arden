@@ -835,12 +835,12 @@ const taskTextQuestionIdsBackfill: Backfill = {
 }
 
 export const backfills: ReadonlyArray<AnyBackfill> = checkBackfills([
+  sessionForkOriginBackfill,
   pendingDecisionVisibilityBackfill,
   chatUploadMessagesBackfill,
   scriptProgressBackfill,
   messageTurnIdsBackfill,
   runOutcomeBackfill,
-  sessionForkOriginBackfill,
   automationInstructionBackfill,
   taskHistoryBackfill,
   proposalHistoryBackfill,

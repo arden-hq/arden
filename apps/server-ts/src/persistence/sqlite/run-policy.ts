@@ -284,6 +284,14 @@ export const captureRunPolicy = Effect.fn("RunPolicy.capture")(
         inference: yield* decodeJson(TaskInferencePolicySchema, row.inference_policy)
       }
     }
+    const [legacyFork] = yield* sql<{ readonly has_legacy_fork: number }>`
+      SELECT CASE WHEN json_valid(metadata)
+        AND json_type(metadata, '$.fork_of') = 'object'
+        AND json_type(metadata, '$.fork_origin') IS NULL
+        THEN 1 ELSE 0 END AS has_legacy_fork
+      FROM sessions WHERE session_id = ${options.sessionId}`
+    if (legacyFork?.has_legacy_fork === 1)
+      return yield* failure("This chat is still finishing an upgrade; try again in a moment")
     let capability: RunCapability = options.workerScope ?? "all"
     let approvalMode = options.approvalMode
     let authoritySessionId = options.sessionId

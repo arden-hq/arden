@@ -585,4 +585,76 @@ describe("sqlite revisions repository", () => {
       )
     )
   })
+
+  it("materializes a case-only Move without losing the working file", async () => {
+    const root = await tempRoot()
+    await useRepository(root, (repository) =>
+      Effect.gen(function* () {
+        const input = { actor: "alice", origin: "test", reason: "case move" }
+        yield* repository.commit({ ...input, operations: [create("a", "Page.md", "one")] })
+        const version = yield* requireVersion(repository, "a")
+        yield* repository.commit({
+          ...input,
+          operations: [new Move({ resourceId: "a", path: "page.md", expectedVersion: version.versionId })]
+        })
+        expect((yield* requireVersion(repository, "a")).path).toBe("page.md")
+      })
+    )
+    expect(await readFile(join(root, "page.md"), "utf8")).toBe("one")
+  })
+
+  it("preserves a pre-existing file matching newBlob when crash recovery runs after after_prepared", async () => {
+    const root = await tempRoot()
+    await writeFile(join(root, "already.md"), "existing content\n", "utf8")
+    const recordedPaths: string[] = []
+    const crash = new RevisionStorageError({ message: "simulated crash after_prepared" })
+    const exit = await Effect.runPromiseExit(
+      ManagedFileRepository.pipe(
+        Effect.flatMap((repository) =>
+          repository.commit({
+            operations: [
+              create("already", "already.md", "existing content\n"),
+              create("fresh", "fresh.md", "new content\n")
+            ],
+            actor: "alice",
+            origin: "test",
+            reason: "mixed create"
+          })
+        ),
+        Effect.provide(
+          managedFileRepositoryNodeLayer({
+            workingRoot: root,
+            checkpoint: (stage) =>
+              stage === "after_prepared"
+                ? Effect.sync(() => {
+                    // Inspect rev_pending_writes via a separate connection before abandon runs:
+                    // the outer committed pending-write rows are what an abrupt SIGKILL leaves behind.
+                    const db = new DatabaseSync(join(root, ".managed-history", "revisions.db"))
+                    try {
+                      const rows = db.prepare("SELECT path FROM rev_pending_writes").all()
+                      recordedPaths.push(...rows.map((row) => String(row.path)))
+                    } finally {
+                      db.close()
+                    }
+                  }).pipe(Effect.andThen(Effect.fail(crash)))
+                : Effect.void
+          })
+        )
+      )
+    )
+    expect(Exit.isFailure(exit)).toBe(true)
+    expect(recordedPaths).toEqual(["fresh.md"])
+
+    // Re-insert the exact pending rows that a hard kill at after_prepared would leave behind and reopen.
+    await writeFile(join(root, "fresh.md"), "new content\n", "utf8")
+    const db = new DatabaseSync(join(root, ".managed-history", "revisions.db"))
+    db.prepare(
+      "INSERT INTO rev_pending_writes(commit_id, path, old_blob, new_blob) VALUES (?, ?, ?, ?)"
+    ).run("e".repeat(64), "fresh.md", null, sha("new content\n"))
+    db.close()
+
+    await useRepository(root, () => Effect.void)
+    expect(await readFile(join(root, "already.md"), "utf8")).toBe("existing content\n")
+    expect(existsSync(join(root, "fresh.md"))).toBe(false)
+  })
 })

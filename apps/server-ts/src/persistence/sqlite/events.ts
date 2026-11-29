@@ -37,7 +37,7 @@ import {
   terminalRunId
 } from "../events/active-projection.js"
 import { UnitOfWork } from "../unit-of-work.js"
-import { decodeStoredChatEvent } from "../events/stored-chat-event.js"
+import { decodeStoredChatEventOrUpgradeWhilePending } from "./backfills/stored-read-forms.js"
 import { deltaEventBytes, type DeltaWindow, makeDeltaWindow } from "../events/delta-telemetry.js"
 import { readLatestRunBoundary } from "./journal-retention.js"
 import {
@@ -168,10 +168,15 @@ const mapError = (operation: ChatEventOperation, message: string) => (cause: unk
   cause instanceof ChatEventStoreError ? cause : eventError(operation, message, cause)
 
 const decodeRecord = Effect.fn("SqliteChatEventStore.decodeRecord")(function* (
+  sql: SqlClient.SqlClient,
   record: JournalRecord,
   operation: "read" | "follow"
 ) {
-  const event = yield* decodeStoredChatEvent(record.data).pipe(
+  const event = yield* decodeStoredChatEventOrUpgradeWhilePending(
+    sql,
+    record.data,
+    record.streamId
+  ).pipe(
     Effect.mapError((cause) => eventError(operation, "Stored Chat event is corrupt", cause))
   )
   if (event.type !== record.type)
@@ -430,7 +435,7 @@ export const makeChatEventStore = (
     )
     staged.set(valid.sessionId, Math.max(staged.get(valid.sessionId) ?? 0, committed.headSequence))
     const records = yield* Effect.forEach(committed.records, (record) =>
-      decodeRecord(record, "read")
+      decodeRecord(sql, record, "read")
     )
     const batchCommitted = {
       sessionId: valid.sessionId,
@@ -523,7 +528,7 @@ export const makeChatEventStore = (
           ? generic.length > input.limit
           : payloadSizes.length > input.limit
       const records = yield* Effect.forEach(generic.slice(0, input.limit), (record) =>
-        decodeRecord(record, "read")
+        decodeRecord(reader, record, "read")
       )
       return { records, hasMore }
     }),
@@ -539,7 +544,7 @@ export const makeChatEventStore = (
       const stream = opened.stream.pipe(
         Stream.mapEffect((delivery): Effect.Effect<ChatEventDelivery, ChatEventStoreError> =>
           delivery.kind === JOURNAL_DELIVERY.record
-            ? decodeRecord(delivery.record, "follow").pipe(
+            ? decodeRecord(reader, delivery.record, "follow").pipe(
                 Effect.map((record) => ({
                   kind: "record" as const,
                   record,

@@ -122,6 +122,10 @@ export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
     const before = yield* dbTry("read current resources", () => store.currentMap())
     const applied = yield* applyChangeSet(changeSet, before)
 
+    const removedLower = new Set(
+      applied.rows.filter((row) => row.newBlob === null).map((row) => row.path.toLowerCase())
+    )
+    const rowsToMaterialize: MaterializationRow[] = []
     for (const row of applied.rows) {
       const current = yield* workingHash(workingRoot, historyRoot, row.path)
       if (adoptedPath !== null && row.path === adoptedPath) {
@@ -135,6 +139,9 @@ export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
           path: row.path,
           message: `${row.path} differs from its history: it was changed outside the repository`
         })
+      }
+      if (current !== row.newBlob || removedLower.has(row.path.toLowerCase())) {
+        rowsToMaterialize.push(row)
       }
     }
 
@@ -160,11 +167,11 @@ export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
       changes: applied.changes
     })
 
-    if (adoptedPath === null) {
+    if (adoptedPath === null && rowsToMaterialize.length > 0) {
       yield* dbTry("record pending writes", () => {
         store.recordPendingWrites(
           commitId,
-          applied.rows.map((row) => ({
+          rowsToMaterialize.map((row) => ({
             path: row.path,
             oldBlob: row.oldBlob,
             newBlob: row.newBlob
@@ -187,14 +194,14 @@ export const executeCommit = Effect.fn("RevisionCommit.execute")(function* (
         requestHash,
         payloads: applied.payloads
       })
-      store.clearPendingWrites(commitId)
+      if (pendingCommitId !== null) store.clearPendingWrites(commitId)
     })
     if (checkpoint !== undefined) yield* checkpoint("after_prepared")
 
     if (adoptedPath === null) {
       const orderedRows: readonly MaterializationRow[] = [
-        ...applied.rows.filter((row) => row.newBlob === null),
-        ...applied.rows.filter((row) => row.newBlob !== null)
+        ...rowsToMaterialize.filter((row) => row.newBlob === null),
+        ...rowsToMaterialize.filter((row) => row.newBlob !== null)
       ]
       for (const row of orderedRows) {
         const oldBytes =
