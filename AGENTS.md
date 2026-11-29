@@ -121,6 +121,6 @@ A PR that changes `apps/` needs exactly one release label, or the Release label 
 Engine libraries (`libs/*`), server (`apps/server`), CLI (`apps/cli`), relay (`apps/relay`) and desktop (`apps/desktop`) share one Bun workspace. `apps/desktop` imports `@arden-hq/*` via `"workspace:*"`.
 
 - Desktop releases use `vX.Y.Z` tags (`just release`, `.github/workflows/release-desktop.yml`).
-- Engine npm releases use `engine-vX.Y.Z` tags (`just release-npm X.Y.Z`, `.github/workflows/release-npm.yml`).
+- All workspace packages (`libs/*`, `apps/*`) are private inside the monorepo; nothing is published to npm.
 - PR CI (`.github/workflows/ci.yml`) runs `engine`, `desktop-checks`, `desktop-build` and `secrets` in parallel without secrets.
 - `.github/workflows/packaged-launch.yml` packages the macOS app from `main` each night that has a new commit, installs it on a clean Mac and waits for its server to report ready (`apps/desktop/scripts/release/launch-smoke.mjs`); never run that script on your own Mac.

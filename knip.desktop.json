@@ -3,6 +3,7 @@
   "tags": ["-internal"],
   "rules": { "catalog": "off" },
   "ignore": [
+    ".local/**",
     "landing/**",
     "libs/**",
     "apps/cli/**",
@@ -17,7 +18,6 @@
     "tooling/decision-words.mjs",
     "tooling/lint-comments.mjs",
     "tooling/prepare-node-pty.cjs",
-    "tooling/release-npm.mjs",
     "tooling/told-tables.mjs"
   ],
   "ignoreWorkspaces": ["libs/*", "apps/cli", "apps/server", "apps/relay"],

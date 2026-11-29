@@ -171,6 +171,7 @@ export default defineConfig({
   plugins: [],
   options: { typeAware: true },
   ignorePatterns: [
+    ".local/**",
     "landing/**",
     "libs/**",
     "apps/cli/**",
@@ -185,7 +186,6 @@ export default defineConfig({
     "tooling/decision-words.mjs",
     "tooling/lint-comments.mjs",
     "tooling/prepare-node-pty.cjs",
-    "tooling/release-npm.mjs",
     "tooling/told-tables.mjs"
   ],
   overrides: [

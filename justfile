@@ -129,14 +129,6 @@ package:
 release version="":
     node apps/desktop/scripts/release/release.mjs {{version}}
 
-# Set every engine npm package to a new version, commit and tag engine-vX.Y.Z; pushing the tag publishes to npm (.github/workflows/release-npm.yml).
-release-npm version:
-    node tooling/release-npm.mjs version {{version}}
-    bun install
-    git commit -am "Release engine {{version}}"
-    git tag -a "engine-v{{version}}" -m "Arden engine {{version}}"
-    @echo "Push main and engine-v{{version}} to publish."
-
 # Point the live desktop feed back at an earlier published version (pushes publish-v<version>; the Release Desktop workflow's publish job switches the feed).
 release-rollback version:
     node -e 'if (require("./apps/desktop/electron/release-channel.cjs").releaseChannel(process.argv[1]) === undefined) { console.error("Usage: just release-rollback X.Y.Z | X.Y.Z-beta.N"); process.exit(1); }' "{{version}}"

@@ -2,6 +2,7 @@
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@arden-hq/std",
   "version": "0.3.0",
+  "private": true,
   "description": "Domain-free mechanics every Arden workspace shares, one behavior per subpath; no dependencies, no Effect",
   "license": "Apache-2.0",
   "type": "module",
@@ -115,19 +116,10 @@
       "import": "./dist/vault-card.js"
     }
   },
-  "files": [
-    "dist/**/*.js",
-    "dist/**/*.d.ts",
-    "dist/**/*.js.map",
-    "dist/**/*.d.ts.map",
-    "LICENSE",
-    "src"
-  ],
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b",
     "clean": "node ../../tooling/clean-dist.mjs",
-    "prepack": "bun run clean && bun run build",
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/libs-std.tsbuildinfo",
     "test": "vitest run"
   },
@@ -135,13 +127,5 @@
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "publishConfig": {
-    "access": "public"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/arden-hq/arden-engine.git",
-    "directory": "libs/std"
   }
 }

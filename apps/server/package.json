@@ -2,6 +2,7 @@
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@arden-hq/server",
   "version": "0.3.0",
+  "private": true,
   "description": "The Node.js TypeScript server foundation for Arden",
   "license": "Apache-2.0",
   "type": "module",
@@ -23,21 +24,9 @@
       "import": "./dist/providers/openai-responses/index.js"
     }
   },
-  "files": [
-    "dist/**/*.js",
-    "dist/**/*.d.ts",
-    "dist/**/*.js.map",
-    "dist/**/*.d.ts.map",
-    "dist/**/*.json",
-    "dist/**/*.md",
-    "scripts/smoke.mjs",
-    "README.md",
-    "LICENSE"
-  ],
   "sideEffects": false,
   "scripts": {
     "build": "node ../../tooling/clean-dist.mjs && node node_modules/@typescript/native/bin/tsc -b && node ./scripts/copy-assets.mjs",
-    "prepack": "bun run build",
     "smoke": "bun run build && node ./scripts/smoke.mjs",
     "start": "node ./dist/main.js",
     "storage": "node ./scripts/storage-maintenance.mjs",
@@ -84,13 +73,5 @@
     "fast-check": "4.10.2",
     "typescript": "6.0.3",
     "vitest": "catalog:"
-  },
-  "publishConfig": {
-    "access": "public"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/arden-hq/arden-engine.git",
-    "directory": "apps/server"
   }
 }

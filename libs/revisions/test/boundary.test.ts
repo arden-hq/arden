@@ -10,8 +10,7 @@ const Manifest = Schema.Struct({
   exports: Schema.Record(
     Schema.String,
     Schema.Struct({ types: Schema.String, import: Schema.String })
-  ),
-  files: Schema.Array(Schema.String)
+  )
 })
 const manifest = Schema.decodeUnknownSync(Manifest)(
   JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"))
@@ -30,8 +29,5 @@ describe("package boundary", () => {
         .flatMap((entry) => [entry.types, entry.import])
         .every((target) => existsSync(resolve(packageRoot, target)))
     ).toBe(true)
-    expect(manifest.files).not.toContain("src")
-    expect(manifest.files).toContain("README.md")
-    expect(manifest.files).toContain("LICENSE")
   })
 })

@@ -2,6 +2,7 @@
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@arden-hq/loop",
   "version": "0.3.0",
+  "private": true,
   "description": "Provider-independent Promise and AsyncIterable runtime for tool-calling agents",
   "license": "Apache-2.0",
   "type": "module",
@@ -32,14 +33,6 @@
       "import": "./dist/providers/kit/index.js"
     }
   },
-  "files": [
-    "dist/**/*.js",
-    "dist/**/*.d.ts",
-    "dist/**/*.js.map",
-    "dist/**/*.d.ts.map",
-    "LICENSE",
-    "README.md"
-  ],
   "sideEffects": false,
   "keywords": [
     "agent",
@@ -49,7 +42,6 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "node ../../tooling/clean-dist.mjs",
-    "prepack": "bun run clean && bun run build",
     "typecheck": "tsc -p tsconfig.check.json --noEmit --pretty false --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/libs-loop.tsbuildinfo",
     "test": "vitest run --exclude test/public-boundary.test.ts",
     "test:dist": "bun run build && vitest run test/public-boundary.test.ts"
@@ -60,16 +52,8 @@
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
-  "publishConfig": {
-    "access": "public"
-  },
   "dependencies": {
     "@arden-hq/std": "workspace:*",
     "openai": "7.65.0"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/arden-hq/arden-engine.git",
-    "directory": "libs/loop"
   }
 }

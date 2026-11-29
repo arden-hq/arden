@@ -297,6 +297,7 @@ export default defineConfig({
   plugins: [],
   options: { typeAware: true },
   ignorePatterns: [
+    ".local/**",
     "apps/desktop/**",
     "apps/ios/**",
     "landing/**",

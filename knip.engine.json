@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "tags": ["-internal"],
   "ignore": [
+    ".local/**",
     "apps/desktop/**",
     "apps/ios/**",
     "landing/**",

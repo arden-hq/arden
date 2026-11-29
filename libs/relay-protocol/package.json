@@ -2,6 +2,7 @@
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@arden-hq/relay-protocol",
   "version": "0.3.0",
+  "private": true,
   "description": "Arden relay wire format, E2E crypto and app messages shared by the Mac, the relay and the phone",
   "license": "Apache-2.0",
   "type": "module",
@@ -14,14 +15,6 @@
       "import": "./dist/index.js"
     }
   },
-  "files": [
-    "dist/**/*.js",
-    "dist/**/*.d.ts",
-    "dist/**/*.js.map",
-    "dist/**/*.d.ts.map",
-    "test-vectors.json",
-    "LICENSE"
-  ],
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b",
@@ -40,13 +33,5 @@
     "fast-check": "4.10.2",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "publishConfig": {
-    "access": "public"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/arden-hq/arden-engine.git",
-    "directory": "libs/relay-protocol"
   }
 }
