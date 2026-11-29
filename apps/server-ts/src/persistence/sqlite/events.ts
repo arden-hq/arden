@@ -176,9 +176,7 @@ const decodeRecord = Effect.fn("SqliteChatEventStore.decodeRecord")(function* (
     sql,
     record.data,
     record.streamId
-  ).pipe(
-    Effect.mapError((cause) => eventError(operation, "Stored Chat event is corrupt", cause))
-  )
+  ).pipe(Effect.mapError((cause) => eventError(operation, "Stored Chat event is corrupt", cause)))
   if (event.type !== record.type)
     return yield* eventError(operation, "Stored Chat event type does not match its payload")
   const createdAt = yield* Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString)(

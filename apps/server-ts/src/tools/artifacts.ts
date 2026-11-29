@@ -6,6 +6,7 @@ import { countOf, formatBytes } from "@arden-hq/std/count"
 import { errorMessage } from "@arden-hq/std/errors"
 import { sha256Hex } from "@arden-hq/std/hash"
 import { isWithin } from "@arden-hq/std/paths"
+import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { publishNoReplace } from "@arden-hq/std/publish"
 import { Effect, Predicate, Schema } from "effect"
 import { constants } from "node:fs"
@@ -705,8 +706,24 @@ const ANSWER_MAX_READ_CHARS = 64 * 1024
 
 export const findAnswer = (
   messages: ReadonlyArray<ChatMessage>,
-  answer: number
-): ChatMessage | undefined => answerMessagesNewestFirst(messages)[answer - 1]
+  answer: number,
+  toolCallId?: string
+): ChatMessage | undefined => {
+  const beforeCall =
+    toolCallId === undefined
+      ? messages
+      : (() => {
+          let boundary = messages.findLastIndex(
+            (message) =>
+              message.role === ROLE.assistant &&
+              message.tool_calls?.some((call) => call.id === toolCallId) === true
+          )
+          if (boundary === -1) return messages
+          while (boundary > 0 && messages[boundary - 1]?.role === ROLE.assistant) boundary -= 1
+          return messages.slice(0, boundary)
+        })()
+  return answerMessagesNewestFirst(beforeCall)[answer - 1]
+}
 
 const answerBlockNotFound = (message: string) => toolRefusal(message, "No block")
 
@@ -735,7 +752,7 @@ export const answerBlockTools = Effect.gen(function* () {
       }),
       execute: async (input, ctx) => {
         const { sessionId } = ctx.run
-        const record = findAnswer(ctx.messages, input.answer ?? 1)
+        const record = findAnswer(ctx.messages, input.answer ?? 1, ctx.toolCallId)
         if (record === undefined)
           throw answerBlockNotFound(
             input.answer === undefined || input.answer === 1

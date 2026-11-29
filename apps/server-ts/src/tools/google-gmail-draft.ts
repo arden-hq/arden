@@ -4,6 +4,7 @@ import { gmailViewUrl } from "@arden-hq/protocol/google"
 import { countOf, formatBytes } from "@arden-hq/std/count"
 import { Option, Schema } from "effect"
 
+import { artifactHandle } from "../artifacts/artifact-handle.js"
 import type { CallEffects } from "../execution/tool-effect.js"
 import type { ApprovalEditLine, ServerApprovalEdits } from "./approval-edits.js"
 import { defineServerTool, type ServerTool } from "./define.js"
@@ -471,7 +472,9 @@ export const gmailForwardTool = ({
           "The forwarded attachment could not be saved safely.",
           "Attachment unavailable"
         )
-      refs.push({ artifact_ref: saved.artifact_ref })
+      refs.push({
+        artifact_ref: artifactHandle({ filename: saved.name, ref: saved.artifact_ref })
+      })
     }
     const hdr = (name: string) => header(payload, name) ?? ""
     return {

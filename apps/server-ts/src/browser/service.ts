@@ -28,7 +28,7 @@ export const SitePermissionRequestRefSchema = Schema.String.check(
   Schema.isPattern(/^permission-[a-f0-9]{1,64}$/u)
 )
 export const SiteSecretNameSchema = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,47}$/u))
-export const CardIdSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{24}$/u))
+const CardIdSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{24}$/u))
 export const CardFillFieldSchema = Schema.Literals([
   "number",
   "expiry",

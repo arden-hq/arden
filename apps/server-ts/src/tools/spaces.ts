@@ -111,7 +111,7 @@ const resolveSpace = async (
   return space
 }
 
-export const spaceUrl = (space: { readonly space_ref: string }): string =>
+const spaceUrl = (space: { readonly space_ref: string }): string =>
   `arden:space/${encodeURIComponent(space.space_ref)}`
 
 const groupByItem = <T extends { readonly item_id: string }>(

@@ -128,4 +128,56 @@ describe("stored ref forms backfill", () => {
     expect(byPayload.get(payload(first))).toBe("Answered an earlier question")
     expect(byPayload.get(payload(second))).toBe("Answered an earlier question")
   })
+
+  it("preserves internal artifact_ref inside prepared snapshot payloads", async () => {
+    const backfill = backfills.find((entry) => entry.name === "stored_ref_forms")
+    if (backfill?.prepare === undefined) throw new Error("backfill missing")
+    const prepare = backfill.prepare
+    const payload = JSON.stringify({
+      description: `Send ${KNOWN}`,
+      approval_data: {
+        files: [
+          {
+            kind: "snapshot",
+            artifact_ref: KNOWN,
+            session_id: "chat-1",
+            name: "report.md",
+            size: 12,
+            media_type: "text/markdown",
+            sha256: hex("body"),
+            source: { artifact_ref: KNOWN }
+          }
+        ]
+      }
+    })
+    const updated = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient
+          yield* initializeSchema(sql)
+          yield* sql.unsafe("PRAGMA foreign_keys = OFF")
+          yield* sql`INSERT INTO sessions (session_id, public_ref, started_at, last_activity, session_type)
+            VALUES ('chat-1', 'chat~one', ${AT}, ${AT}, 'chat')`
+          yield* sql`INSERT INTO pending_approvals (run_id, session_id, tool_call_id, delivery_mode, tool_name, action, scope, preview, kind, payload_json, changes_state, status, requested_at)
+            VALUES ('run-1', 'chat-1', 'c-snap', 'pause', 'email_send', 'send', 'chat-1', 'Send', 'tool_approval', ${payload}, 1, 'pending', ${AT})`
+          let cursor: string | undefined
+          for (let round = 0; round < 40; round += 1) {
+            const chunk = yield* yield* prepare({ cursor, limit: 10, reader: sql })
+            cursor = chunk.next
+            if (cursor === undefined) break
+          }
+          const [row] = yield* sql<{ readonly payload_json: string }>`
+            SELECT payload_json FROM pending_approvals WHERE tool_call_id = 'c-snap'`
+          return JSON.parse(row?.payload_json ?? "{}")
+        }).pipe(
+          Effect.provideService(ArtifactNameIndex, index),
+          Effect.provide(SqliteClient.layer({ filename: ":memory:" }))
+        )
+      )
+    )
+    const handle = artifactHandle({ filename: "report.md", ref: KNOWN })
+    expect(updated.description).toBe(`Send ${handle}`)
+    expect(updated.approval_data.files[0].artifact_ref).toBe(KNOWN)
+    expect(updated.approval_data.files[0].source.artifact_ref).toBe(handle)
+  })
 })

@@ -286,3 +286,28 @@ it("puts what a nested call read and changed on its trace entry", async () => {
     { name: "other", status: "completed" }
   ])
 })
+
+it("disposes cleanly when a host tool call settles after abort", async () => {
+  const controller = new AbortController()
+  let finishCall: ((value: unknown) => void) | undefined
+  let markStarted: (() => void) | undefined
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve
+  })
+  const outcomePromise = executeCodeMode({
+    code: `return await tools.call("slow", {});`,
+    signal: controller.signal,
+    call: () => {
+      markStarted?.()
+      return new Promise((resolve) => {
+        finishCall = resolve
+      })
+    }
+  })
+  await started
+  controller.abort()
+  const outcome = await outcomePromise
+  expect(outcome).toMatchObject({ status: "failed", reason: "cancelled" })
+  finishCall?.({ ok: true })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+})

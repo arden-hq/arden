@@ -12,25 +12,21 @@ import { upgradeQuestionData } from "./stored-question-data.js"
 import type { PreparedBackfill } from "./backfill.js"
 import { UPGRADED_EVENT_TYPES, upgradeStoredChatEvent } from "./stored-chat-events.js"
 
-export const STORED_READ_FORMS_BACKFILL = "stored_read_forms"
+const STORED_READ_FORMS_BACKFILL = "stored_read_forms"
 
 export const decodeStoredChatEventOrUpgradeWhilePending = Effect.fn(
   "StoredReadForms.decodeChatEvent"
 )(function* (sql: SqlClient.SqlClient, data: unknown, streamId: string) {
-  return yield* decodeStoredChatEvent(data).pipe(
-    Effect.catch((schemaError) =>
-      Effect.gen(function* () {
-        const [done] = yield* sql<{ readonly finished_at: string | null }>`
-          SELECT finished_at FROM data_backfills WHERE name = ${STORED_READ_FORMS_BACKFILL}`.pipe(
-          Effect.orElseSucceed(() => [] as ReadonlyArray<{ readonly finished_at: string | null }>)
-        )
-        if (done?.finished_at != null) return yield* Effect.fail(schemaError)
-        const upgraded = upgradeStoredChatEvent(data, streamId)
-        if (upgraded === data) return yield* Effect.fail(schemaError)
-        return yield* decodeStoredChatEvent(upgraded)
-      })
-    )
+  const direct = yield* decodeStoredChatEvent(data).pipe(Effect.result)
+  if (direct._tag === "Success") return direct.success
+  const [done] = yield* sql<{ readonly finished_at: string | null }>`
+    SELECT finished_at FROM data_backfills WHERE name = ${STORED_READ_FORMS_BACKFILL}`.pipe(
+    Effect.orElseSucceed(() => [] as ReadonlyArray<{ readonly finished_at: string | null }>)
   )
+  if (done?.finished_at != null) return yield* Effect.fail(direct.failure)
+  const upgraded = upgradeStoredChatEvent(data, streamId)
+  if (upgraded === data) return yield* Effect.fail(direct.failure)
+  return yield* decodeStoredChatEvent(upgraded)
 })
 
 const LEGACY_RESTART_INTERRUPTIONS: ReadonlySet<string> = new Set([

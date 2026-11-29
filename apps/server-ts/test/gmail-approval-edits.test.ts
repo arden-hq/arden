@@ -1,10 +1,13 @@
-import { createToolset } from "@arden-hq/loop"
+import { createToolset, PauseRequested } from "@arden-hq/loop"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeApprovalGate } from "../src/tools/approval-gate.js"
 import type { ServerTool } from "../src/tools/define.js"
 import type { GoogleToolConnections } from "../src/tools/google-accounts.js"
+import { gmailForwardTool } from "../src/tools/google-gmail-draft.js"
 import { gmailSendTools, mailEditLines } from "../src/tools/google-gmail-send.js"
+import { PREPARED_FILE, type FileRef } from "../src/tools/shared-files.js"
+import { artifactHandle } from "../src/artifacts/artifact-handle.js"
 import { gatePolicy, serverRunContext } from "./kit.js"
 
 import { emptyFileAccess } from "./kit-file-access.js"
@@ -193,5 +196,124 @@ describe("email approval edits", () => {
         to: expect.stringContaining("Thursday works")
       })
     ])
+  })
+
+  it("passes an artifact handle rather than a bare file ref when forwarding attachments", async () => {
+    const rawRef = "file-0123456789abcdef0123456789abcdef"
+    const expectedHandle = artifactHandle({ filename: "invoice.pdf", ref: rawRef })
+    const preparedRefs: Array<ReadonlyArray<FileRef>> = []
+    const forwardGoogle: GoogleToolConnections = {
+      accounts: () => [{ id: "account-1", email: ACCOUNT, authorizations: [] }],
+      request: (request) => {
+        if (request.url.includes("/attachments/")) {
+          return Effect.succeed({
+            account: { id: "account-1", email: ACCOUNT, authorizations: [] },
+            value: { data: Buffer.from("pdf-bytes").toString("base64url") }
+          })
+        }
+        return Effect.succeed({
+          account: { id: "account-1", email: ACCOUNT, authorizations: [] },
+          value: {
+            id: "m1",
+            threadId: "t1",
+            payload: {
+              mimeType: "multipart/mixed",
+              headers: [
+                { name: "Subject", value: "Invoice" },
+                { name: "From", value: "sender@example.com" },
+                { name: "To", value: ACCOUNT },
+                { name: "Date", value: "Mon, 1 Jan 2026 10:00:00 +0000" }
+              ],
+              parts: [
+                {
+                  mimeType: "text/plain",
+                  body: { data: Buffer.from("See attached").toString("base64url") }
+                },
+                {
+                  filename: "invoice.pdf",
+                  mimeType: "application/pdf",
+                  body: { attachmentId: "att-1", size: 9 }
+                }
+              ]
+            }
+          }
+        })
+      }
+    }
+    const forwardTool = gmailForwardTool({
+      google: forwardGoogle,
+      emails: [ACCOUNT],
+      files: {
+        ...emptyFileAccess,
+        publish: async ({ name, mediaType, bytes }) => ({
+          kind: PREPARED_FILE.snapshot,
+          artifact_ref: rawRef,
+          session_id: "session-1",
+          name,
+          size: bytes.byteLength,
+          media_type: mediaType ?? "application/octet-stream",
+          sha256: "a".repeat(64),
+          source: { artifact_ref: expectedHandle }
+        }),
+        prepare: async ({ refs }) => {
+          preparedRefs.push(refs)
+          return []
+        }
+      }
+    })
+    const run = serverRunContext({
+      sessionId: "session-1",
+      runId: "run-1",
+      policy: {
+        budget_id: "run-1",
+        budget_generation: 0,
+        execution: { mode: "worker", observe: false },
+        capabilities: ["all"],
+        auto_approve: false,
+        google_accounts: null,
+        space: null
+      },
+      approvalMode: "ask",
+      codeMode: {
+        call: unused,
+        changesState: () => false,
+        describe: () => undefined,
+        scriptFields: () => undefined
+      },
+      scriptHost: {
+        executionProfile: {
+          hash: "unused",
+          modes: {
+            research: { changesState: false },
+            code: { changesState: true }
+          }
+        },
+        agent: unused,
+        tool: unused,
+        changesState: () => false
+      }
+    })
+    const toolset = createToolset([forwardTool], {
+      toJsonSchema: () => ({ type: "object" }),
+      approvals: () => ({ email_forward: "ask" }),
+      approvalGate: makeApprovalGate({
+        review: async () => ({ verdict: "ask", why: { kind: "failed" } }),
+        policy: gatePolicy("ask")
+      })
+    })(run)
+    let caught: unknown
+    try {
+      await toolset.execute({
+        name: "email_forward",
+        args: { message_ref: `gmail:${ACCOUNT}:m1`, to: ["tom@example.com"] },
+        toolCallId: "call-fwd-1"
+      })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(PauseRequested)
+    const data = caught instanceof PauseRequested ? caught.data : undefined
+    expect(preparedRefs).toEqual([[{ artifact_ref: expectedHandle }]])
+    expect(data?.["forward_refs"]).toEqual([{ artifact_ref: expectedHandle }])
   })
 })

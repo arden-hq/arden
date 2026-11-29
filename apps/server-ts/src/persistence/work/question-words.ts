@@ -3,7 +3,7 @@ const QUESTION_ID_FIELD_FIRST = /\\?"question_id\\?"\s*:\s*\\?"question:[0-9a-f]
 const QUESTION_ID_FIELD_LAST = /\s*,\s*\\?"question_id\\?"\s*:\s*\\?"question:[0-9a-f]{6,}…?\\?"/g
 const QUESTION_ID_FIELD_ONLY = /\\?"question_id\\?"\s*:\s*\\?"question:[0-9a-f]{6,}…?\\?"/g
 
-export const UNKNOWN_QUESTION_WORDS = "an earlier question"
+const UNKNOWN_QUESTION_WORDS = "an earlier question"
 
 export const questionIds = (text: string): ReadonlyArray<string> => [
   ...new Set(text.match(QUESTION_ID) ?? [])

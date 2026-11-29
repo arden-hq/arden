@@ -20,7 +20,7 @@ export const ARTIFACT_MATCH = {
   missing: "missing"
 } as const
 
-export type ArtifactMatch =
+type ArtifactMatch =
   | {
       readonly kind: typeof ARTIFACT_MATCH.found
       readonly session: string

@@ -1,6 +1,6 @@
 import type { OperationalSchemaSection } from "../section.js"
 
-export const NATIVE_TRANSCRIPT_FTS_STATEMENTS = [
+const NATIVE_TRANSCRIPT_FTS_STATEMENTS = [
   `CREATE VIRTUAL TABLE session_messages_fts USING fts5(
       search_text,
       content='session_messages',

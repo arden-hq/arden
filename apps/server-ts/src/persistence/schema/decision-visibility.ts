@@ -68,7 +68,7 @@ const validateLineage = `SELECT RAISE(ABORT, 'Invalid decision agent lineage')
     FROM (${decisionLineageSql("NEW.session_id")}))
   WHERE nodes = 0 OR roots = 0 OR invalid_edges > 0`
 
-export const PENDING_DECISION_VISIBILITY_TABLE = `CREATE TABLE pending_decision_visibility (
+const PENDING_DECISION_VISIBILITY_TABLE = `CREATE TABLE pending_decision_visibility (
     viewer_session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
     source_kind TEXT NOT NULL CHECK(source_kind IN ('run', 'deferred')),
     run_id TEXT NOT NULL,
@@ -82,7 +82,7 @@ export const PENDING_DECISION_VISIBILITY_TABLE = `CREATE TABLE pending_decision_
     CHECK(route_basis != 'side_outcome_recovery_v1' OR source_kind = 'run')
   )`
 
-export const PENDING_DECISION_VISIBILITY_INDEXES = [
+const PENDING_DECISION_VISIBILITY_INDEXES = [
   `CREATE INDEX idx_pending_decision_visibility_source
     ON pending_decision_visibility(source_kind, run_id, tool_call_id)`,
   `CREATE INDEX idx_pending_decision_visibility_approval_fk
@@ -91,7 +91,7 @@ export const PENDING_DECISION_VISIBILITY_INDEXES = [
     ON pending_decision_visibility(source_session_id)`
 ] as const
 
-export const PENDING_DECISION_VISIBILITY_UNRESOLVED_TABLE = `CREATE TABLE pending_decision_visibility_unresolved (
+const PENDING_DECISION_VISIBILITY_UNRESOLVED_TABLE = `CREATE TABLE pending_decision_visibility_unresolved (
     source_kind TEXT NOT NULL CHECK(source_kind IN ('run', 'deferred')),
     run_id TEXT NOT NULL,
     tool_call_id TEXT NOT NULL,
@@ -100,10 +100,10 @@ export const PENDING_DECISION_VISIBILITY_UNRESOLVED_TABLE = `CREATE TABLE pendin
       REFERENCES pending_approvals(run_id, tool_call_id) ON DELETE CASCADE
   )`
 
-export const PENDING_DECISION_VISIBILITY_UNRESOLVED_INDEX = `CREATE INDEX idx_pending_decision_visibility_unresolved_approval_fk
+const PENDING_DECISION_VISIBILITY_UNRESOLVED_INDEX = `CREATE INDEX idx_pending_decision_visibility_unresolved_approval_fk
     ON pending_decision_visibility_unresolved(run_id, tool_call_id)`
 
-export const PENDING_DECISION_VISIBILITY_APPROVAL_TRIGGERS = [
+const PENDING_DECISION_VISIBILITY_APPROVAL_TRIGGERS = [
   `CREATE TRIGGER pending_decision_visibility_insert
       AFTER INSERT ON pending_approvals WHEN NEW.status = 'pending'
       BEGIN ${validateLineage}; ${insertRecipients}; END`,

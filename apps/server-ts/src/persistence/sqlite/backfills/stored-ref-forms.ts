@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 
 import { ArtifactNameIndex } from "../../artifact-names.js"
@@ -7,8 +7,8 @@ import { namedPublicRef } from "../../public-ref.js"
 import { questionIds, withQuestionWords } from "../../work/question-words.js"
 import type { PreparedBackfill } from "./backfill.js"
 
-export const STORED_REF_FORMS_BACKFILL = "stored_ref_forms"
-export const UNKNOWN_FILE_WORDS = "an earlier file"
+const STORED_REF_FORMS_BACKFILL = "stored_ref_forms"
+const UNKNOWN_FILE_WORDS = "an earlier file"
 
 const ARTIFACT_REF = /(?<![A-Za-z0-9/_-])file-[0-9a-f]{32}(?![0-9a-f])/gu
 const MANAGED_FILE_REF = /arden:managed-output\/(file-[0-9a-f]{32})(?![0-9a-f])/gu
@@ -55,26 +55,16 @@ const TARGETS: ReadonlyArray<Target> = [
   place("tool_call_targets", "title", FORM.text, false, false)
 ]
 
-const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 const PromptContent = Schema.fromJsonString(Schema.Struct({ prompt: Schema.String }))
 const decodePrompt = Schema.decodeUnknownOption(PromptContent)
-
-const withQuestionWordsDeep = (value: unknown, prompts: ReadonlyMap<string, string>): unknown => {
-  if (typeof value === "string") return withQuestionWords(value, prompts)
-  if (Array.isArray(value)) return value.map((entry) => withQuestionWordsDeep(entry, prompts))
-  if (typeof value === "object" && value !== null)
-    return Object.fromEntries(
-      Object.entries(value).map(([key, entry]) => [key, withQuestionWordsDeep(entry, prompts)])
-    )
-  return value
-}
 
 const artifactWords = (ref: string, names: ReadonlyMap<string, string>): string => {
   const name = names.get(ref)
   return name === undefined ? UNKNOWN_FILE_WORDS : namedPublicRef(name, ref)
 }
 
-export const withStoredRefNames = (
+const withStoredRefNames = (
   text: string,
   names: ReadonlyMap<string, string>,
   managed: boolean
@@ -86,6 +76,34 @@ export const withStoredRefNames = (
       managed ? managedShortRef({ digest, format }) : whole
     )
     .replace(ARTIFACT_REF, (ref) => artifactWords(ref, names))
+
+const rewriteJsonValue = (
+  value: unknown,
+  target: Target,
+  names: ReadonlyMap<string, string>,
+  prompts: ReadonlyMap<string, string>
+): unknown => {
+  if (typeof value === "string") {
+    const named = withStoredRefNames(value, names, target.managed)
+    return target.questions ? withQuestionWords(named, prompts) : named
+  }
+  if (Array.isArray(value))
+    return value.map((entry) => rewriteJsonValue(entry, target, names, prompts))
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>
+    const isPreparedSnapshot =
+      record["kind"] === "snapshot" && typeof record["artifact_ref"] === "string"
+    return Object.fromEntries(
+      Object.entries(record).map(([key, entry]) => [
+        key,
+        isPreparedSnapshot && key === "artifact_ref"
+          ? entry
+          : rewriteJsonValue(entry, target, names, prompts)
+      ])
+    )
+  }
+  return value
+}
 
 const rewrite = (
   target: Target,
@@ -99,8 +117,11 @@ const rewrite = (
       names,
       target.managed
     )
-  const named = withStoredRefNames(text, names, target.managed)
-  return target.questions ? JSON.stringify(withQuestionWordsDeep(parseJson(named), prompts)) : named
+  const parsed = parseJson(text)
+  if (Option.isNone(parsed)) return text
+  const next = rewriteJsonValue(parsed.value, target, names, prompts)
+  const serialized = JSON.stringify(next)
+  return serialized === JSON.stringify(parsed.value) ? text : serialized
 }
 
 const filter = (target: Target): string => {

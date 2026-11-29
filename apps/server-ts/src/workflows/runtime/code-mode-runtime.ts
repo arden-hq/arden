@@ -373,8 +373,14 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
 
     const guestPromise = context.resolvePromise(evaluated.value)
     evaluated.value.dispose()
+    const disposeResult = (result: ResultHandles | undefined): void => {
+      if (result === undefined) return
+      if (result.value !== undefined) result.value.dispose()
+      if (result.error !== undefined) result.error.dispose()
+    }
     void guestPromise.then((result) => {
-      if (!finished) abandoned = result
+      if (finished) disposeResult(result)
+      else abandoned = result
     })
     pumpJobs()
 
@@ -431,8 +437,7 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     if (!finished) {
       finished = true
       for (const deferred of deferreds) deferred.dispose()
-      abandoned?.value?.dispose()
-      abandoned?.error?.dispose()
+      deferreds.clear()
       const drainDeadline = currentMillis() + DRAIN_BUDGET_MS
       runtime.setInterruptHandler(() => currentMillis() >= drainDeadline)
       while (currentMillis() < drainDeadline) {
@@ -441,6 +446,10 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
         if (jobs.error === undefined && jobs.value === 0) break
       }
       runtime.removeInterruptHandler()
+      await Promise.resolve()
+      abandoned?.value?.dispose()
+      abandoned?.error?.dispose()
+      abandoned = undefined
       context.dispose()
       runtime.dispose()
       liveRuntimes -= 1

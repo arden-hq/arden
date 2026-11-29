@@ -58,7 +58,6 @@ interface RouteSpec<
 }
 
 export const RawResponse = Schema.declare(HttpServerResponse.isHttpServerResponse)
-export const NoBody = Schema.Void
 
 interface RouteInput<
   P extends ParamsInput | undefined,

@@ -14,7 +14,7 @@ export const TASK_REF_COLUMN = "ALTER TABLE space_tasks ADD COLUMN task_ref TEXT
 export const TASK_REF_INDEX =
   "CREATE UNIQUE INDEX idx_space_tasks_task_ref ON space_tasks(task_ref) WHERE task_ref IS NOT NULL"
 
-export const MAIN_SPACE_REF = "main~000000"
+const MAIN_SPACE_REF = "main~000000"
 
 export const MAIN_SPACE_REF_STATEMENT = `UPDATE spaces SET space_ref = '${MAIN_SPACE_REF}'
   WHERE kind = 'main' AND space_ref IS NULL`

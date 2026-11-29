@@ -68,4 +68,49 @@ describe("answer block lookup", () => {
     expect(oldest).toContain("answer 150, block 1")
     expect(findAnswer(longer, 150)?.message_id).toBe("answer-0")
   })
+
+  it("ignores an interactive block emitted in the same assistant turn as the tool call", () => {
+    const withSameTurn = [
+      ...messages,
+      {
+        role: ROLE.assistant,
+        message_id: "88888888-8888-4888-8888-888888888888",
+        content: `Same turn\n${block("new")}`,
+        tool_calls: [
+          {
+            id: "call-read-1",
+            type: "function",
+            function: { name: "answer_block_read", arguments: '{"answer":1}' }
+          }
+        ]
+      }
+    ] as unknown as ReadonlyArray<ChatMessage>
+    expect(findAnswer(withSameTurn, 1, "call-read-1")?.message_id).toBe(history[3]?.message_id)
+    expect(findAnswer(withSameTurn, 2, "call-read-1")?.message_id).toBe(history[1]?.message_id)
+  })
+
+  it("ignores an earlier assistant text fragment emitted in the same split response", () => {
+    const withSplitResponse = [
+      ...messages,
+      {
+        role: ROLE.assistant,
+        message_id: "99999999-9999-4999-8999-999999999999",
+        content: `Split text\n${block("split")}`
+      },
+      {
+        role: ROLE.assistant,
+        message_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        content: "",
+        tool_calls: [
+          {
+            id: "call-read-2",
+            type: "function",
+            function: { name: "answer_block_read", arguments: '{"answer":1}' }
+          }
+        ]
+      }
+    ] as unknown as ReadonlyArray<ChatMessage>
+    expect(findAnswer(withSplitResponse, 1, "call-read-2")?.message_id).toBe(history[3]?.message_id)
+    expect(findAnswer(withSplitResponse, 2, "call-read-2")?.message_id).toBe(history[1]?.message_id)
+  })
 })

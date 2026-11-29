@@ -595,7 +595,9 @@ describe("sqlite revisions repository", () => {
         const version = yield* requireVersion(repository, "a")
         yield* repository.commit({
           ...input,
-          operations: [new Move({ resourceId: "a", path: "page.md", expectedVersion: version.versionId })]
+          operations: [
+            new Move({ resourceId: "a", path: "page.md", expectedVersion: version.versionId })
+          ]
         })
         expect((yield* requireVersion(repository, "a")).path).toBe("page.md")
       })
@@ -627,8 +629,6 @@ describe("sqlite revisions repository", () => {
             checkpoint: (stage) =>
               stage === "after_prepared"
                 ? Effect.sync(() => {
-                    // Inspect rev_pending_writes via a separate connection before abandon runs:
-                    // the outer committed pending-write rows are what an abrupt SIGKILL leaves behind.
                     const db = new DatabaseSync(join(root, ".managed-history", "revisions.db"))
                     try {
                       const rows = db.prepare("SELECT path FROM rev_pending_writes").all()
@@ -645,7 +645,6 @@ describe("sqlite revisions repository", () => {
     expect(Exit.isFailure(exit)).toBe(true)
     expect(recordedPaths).toEqual(["fresh.md"])
 
-    // Re-insert the exact pending rows that a hard kill at after_prepared would leave behind and reopen.
     await writeFile(join(root, "fresh.md"), "new content\n", "utf8")
     const db = new DatabaseSync(join(root, ".managed-history", "revisions.db"))
     db.prepare(

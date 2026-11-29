@@ -86,4 +86,47 @@ describe("0211 space_task_refs migration", () => {
       database.close()
     }
   })
+
+  it("0216 rewrites pending space_archive approval payloads from space_id to space_ref", () => {
+    const database = new DatabaseSync(":memory:")
+    try {
+      for (const statement of baselineStatements) database.exec(statement)
+      database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
+      runUpTo(database, BASELINE_VERSION, 215)
+      const spaceRef = namedPublicRef("Delivery", "space-a")
+      database.exec(`INSERT INTO spaces (space_id, space_ref, name, name_key, created_at, updated_at)
+        VALUES ('space-a', '${spaceRef}', 'Delivery', 'delivery', '${AT}', '${AT}')`)
+      database.exec(`INSERT INTO sessions (session_id, public_ref, started_at, last_activity, session_type)
+        VALUES ('chat-1', 'chat~one', '${AT}', '${AT}', 'chat')`)
+      database.exec(`INSERT INTO chat_runs (run_id, session_id, status, started_at, updated_at, metadata_json, assistant_message_id)
+        VALUES ('run-1', 'chat-1', 'pending', '${AT}', '${AT}', '{}', 'a-1')`)
+      database.exec(`INSERT INTO tool_calls
+        (run_id, session_id, tool_call_id, tool_name, arguments_json, changes_state, status, started_at, ended_at)
+        VALUES ('run-1', 'chat-1', 'arch-1', 'space_archive', '{}', 1, 'paused', '${AT}', '${AT}')`)
+      const payload = JSON.stringify({
+        title: "Archive Space?",
+        approval_data: { space_id: "space-a", space_name: "Delivery" }
+      })
+      database
+        .prepare(
+          `INSERT INTO pending_approvals
+            (run_id, session_id, tool_call_id, delivery_mode, tool_name, action, scope, preview, kind, payload_json, changes_state, status, requested_at)
+           VALUES ('run-1', 'chat-1', 'arch-1', 'pause', 'space_archive', 'archive', 'chat-1', 'Archive Delivery', 'tool_approval', ?, 1, 'pending', '${AT}')`
+        )
+        .run(payload)
+
+      runUpTo(database, 215, 216)
+
+      const [row] = rows(
+        database,
+        "SELECT payload_json FROM pending_approvals WHERE tool_call_id = 'arch-1'"
+      )
+      expect(JSON.parse(String(row?.payload_json))).toEqual({
+        title: "Archive Space?",
+        approval_data: { space_ref: spaceRef, space_name: "Delivery" }
+      })
+    } finally {
+      database.close()
+    }
+  })
 })

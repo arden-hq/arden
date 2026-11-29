@@ -4,7 +4,6 @@ export {
   RECORDED_HISTORY_NEXT,
   RECORDED_HISTORY_THROUGH,
   RecordedHistoryEntrySchema,
-  RecordedHistoryPageSchema,
   RecordedHistoryQuerySchema,
   RecordedHistoryHttpQuerySchema
 } from "@arden-hq/protocol/effect/history"
