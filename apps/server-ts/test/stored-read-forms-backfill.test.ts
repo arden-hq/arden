@@ -51,6 +51,27 @@ describe("stored read forms backfill", () => {
           })
           yield* sql`INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at)
             VALUES ('chat-1', 'm1', 1, 'interaction', ${restart}, ${AT})`
+          const question = {
+            question_id: "q1",
+            run_id: "run-1",
+            turn_id: "t1",
+            session_id: "chat-1",
+            destination_session_id: "chat-1",
+            context: { origin: { kind: "unrecorded" }, task: null },
+            content: { prompt: "Which?", detail: null, choices: [] },
+            status: "open",
+            resolution: null,
+            continuation: null,
+            focus_choice: null,
+            permission_offer: null,
+            continuity_revision: null,
+            created_at: AT
+          }
+          yield* sql`INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at)
+            VALUES ('chat-1', 'm2', 2, 'tool', ${JSON.stringify({ role: "tool", tool_call_id: "c1", content: "", data: { question } })}, ${AT})`
+          yield* sql`INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name, arguments_json, changes_state, status, started_at, ended_at, result_json)
+            VALUES ('run-1', 'chat-1', 'c1', 'ask_user', '{}', 0, 'completed', ${AT}, ${AT},
+              ${JSON.stringify({ content: "", preview: "", is_error: false, data: { question } })})`
           let cursor: string | undefined
           for (let round = 0; round < 20; round += 1) {
             const chunk = yield* yield* prepare({ cursor, limit: 10, reader: sql })
@@ -61,7 +82,11 @@ describe("stored read forms backfill", () => {
             SELECT data_json FROM journal_records`
           const [message] = yield* sql<{ readonly message_json: string }>`
             SELECT message_json FROM session_messages`
-          return { event, message, cursor }
+          const [asked] = yield* sql<{ readonly message_json: string }>`
+            SELECT message_json FROM session_messages WHERE role = 'tool'`
+          const [called] = yield* sql<{ readonly result_json: string }>`
+            SELECT result_json FROM tool_calls`
+          return { event, message, cursor, asked, called }
         }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" })))
       )
     )
@@ -73,5 +98,12 @@ describe("stored read forms backfill", () => {
     expect(message.content).toBe(RESTART_INTERRUPTION)
     expect(message.outcome).toBe("interrupted")
     expect(message.agent_result.content).toBe(RESTART_INTERRUPTION)
+    const wireDetail = { kind: "none" }
+    expect(JSON.parse(stored.asked?.message_json ?? "{}").data.question.content.detail).toEqual(
+      wireDetail
+    )
+    expect(JSON.parse(stored.called?.result_json ?? "{}").data.question.content.detail).toEqual(
+      wireDetail
+    )
   })
 })

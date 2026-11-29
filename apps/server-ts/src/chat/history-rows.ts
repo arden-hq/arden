@@ -72,7 +72,6 @@ import { DateTime, Effect, Option, Predicate, Schema } from "effect"
 import { contentText } from "../lib/text.js"
 import { isJsonObject } from "../persistence/json.js"
 import type { ChatRunRecord } from "../persistence/runs/model.js"
-import { upgradeQuestionData } from "../persistence/runs/stored-question-data.js"
 import type {
   AgentAssignment,
   ToolExecutionResultMetadata
@@ -566,9 +565,7 @@ const toolStatus = (
 }
 
 const storedRowData = (value: unknown): ToolData =>
-  isJsonObject(value)
-    ? { kind: TOOL_DATA.attached, value: upgradeQuestionData(value) }
-    : { kind: TOOL_DATA.none }
+  isJsonObject(value) ? { kind: TOOL_DATA.attached, value } : { kind: TOOL_DATA.none }
 
 export const projectMessage = (
   record: StampedTranscriptMessageRecord,

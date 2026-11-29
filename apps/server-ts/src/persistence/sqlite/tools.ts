@@ -30,7 +30,6 @@ import { makeToolDescends } from "./script-journal.js"
 import { makeToolExecutions } from "./tool-executions.js"
 import { pendingDecisionCards, visiblePendingDecisionCards } from "./run-question-read.js"
 import { refreshChangeEvidence, withNestedCallFacts, withScriptState } from "./mutation-links.js"
-import { resultDataEntry } from "../runs/stored-question-data.js"
 import { resultToolStatusList } from "./status-sets.js"
 import { sessionAncestors, sessionDescendants } from "./tree-walk.js"
 import { storedApprovalPresentation } from "../tools/approval-draft.js"
@@ -419,7 +418,9 @@ const makeToolHistory = ({
                 {
                   isError: result.is_error === true,
                   retryable: result.retryable ?? null,
-                  ...resultDataEntry(projectedData),
+                  ...(projectedData === undefined || projectedData === null
+                    ? {}
+                    : { data: projectedData }),
                   ...(ms === undefined || !Number.isFinite(ms) || ms < 0 ? {} : { durationMs: ms })
                 } satisfies ToolExecutionResultMetadata
               ] as const
