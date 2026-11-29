@@ -1,5 +1,5 @@
 import {
-  LEGACY_TOOL_DISPLAY,
+  TOOL_DISPLAY_BY_NAME,
   TOOL_DISPLAY_FACTS,
   toolDisplayFact,
   type ToolCatalogResponse,
@@ -33,7 +33,7 @@ function toolFacts(display: ToolDisplay): ToolFacts {
 }
 
 const LEGACY_FACTS: ReadonlyMap<string, ToolFacts> = new Map(
-  Object.entries(LEGACY_TOOL_DISPLAY).map(([name, display]) => [name, toolFacts(display)])
+  Object.entries(TOOL_DISPLAY_BY_NAME).map(([name, display]) => [name, toolFacts(display)])
 );
 
 const catalog = moduleState<{

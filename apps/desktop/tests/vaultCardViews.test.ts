@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { LEGACY_TOOL_DISPLAY } from "@arden-hq/protocol/tools";
+import { TOOL_DISPLAY_BY_NAME } from "@arden-hq/protocol/tools";
 import type { ActivityItem } from "@/stores/activity-types";
 
 void mock.module("@/api/settings", () => ({
@@ -12,7 +12,7 @@ void mock.module("@/api/settings", () => ({
         display: [{ fact: "card", value: "vault_card_frame" }]
       }
     ],
-    unlisted: LEGACY_TOOL_DISPLAY
+    unlisted: TOOL_DISPLAY_BY_NAME
   })
 }));
 const { readToolCatalog } = await import("@/domain/tool-display");
