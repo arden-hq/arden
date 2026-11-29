@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import type { ContinuitySourceCursor } from "../../chat/communication-schema.js"
+import { ContinuitySourceCursorSchema } from "../../chat/communication-schema.js"
 import { NonNegativeIntSchema, PositiveIntSchema } from "../../common/schema.js"
 
 export const SEEN_ACKNOWLEDGEMENT = { never: "never", acknowledged: "acknowledged" } as const
@@ -7,19 +7,20 @@ export const RENDERED_CONTINUITY_RECORD = { arrival: "arrival", question: "quest
 
 const IdentifierSchema = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))
 
-type SeenAcknowledgement =
-  | { readonly kind: typeof SEEN_ACKNOWLEDGEMENT.never }
-  | { readonly kind: typeof SEEN_ACKNOWLEDGEMENT.acknowledged; readonly at: string }
+const SeenAcknowledgementSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(SEEN_ACKNOWLEDGEMENT.never) }),
+  Schema.Struct({ kind: Schema.Literal(SEEN_ACKNOWLEDGEMENT.acknowledged), at: Schema.String })
+])
 
-export interface SpaceContinuitySeenState {
-  readonly state_version: number
-  readonly seen_through: ContinuitySourceCursor
-  readonly acknowledgement: SeenAcknowledgement
-}
+export const SpaceContinuitySeenStateSchema = Schema.Struct({
+  state_version: Schema.Number,
+  seen_through: ContinuitySourceCursorSchema,
+  acknowledgement: SeenAcknowledgementSchema
+})
 
-export interface SpaceContinuityStateResponse {
-  readonly seen: SpaceContinuitySeenState
-}
+export const SpaceContinuityStateResponseSchema = Schema.Struct({
+  seen: SpaceContinuitySeenStateSchema
+})
 
 const RenderedContinuityRecordSchema = Schema.Union([
   Schema.Struct({
@@ -53,3 +54,5 @@ export const AcknowledgeSpaceContinuityRequestSchema = Schema.Struct({
 })
 export type RenderedContinuityRecord = typeof RenderedContinuityRecordSchema.Type
 export type AcknowledgeSpaceContinuityRequest = typeof AcknowledgeSpaceContinuityRequestSchema.Type
+export type SpaceContinuitySeenState = typeof SpaceContinuitySeenStateSchema.Type
+export type SpaceContinuityStateResponse = typeof SpaceContinuityStateResponseSchema.Type

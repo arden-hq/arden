@@ -1,13 +1,31 @@
 import {
   DismissInboxRequestSchema,
+  InboxViewSchema,
   MarkInboxReadRequestSchema
 } from "@arden-hq/protocol/effect/inbox"
-import { SaveAnswerBlockInputSchema } from "@arden-hq/protocol/effect/sessions/answer-blocks"
-import { TerminalInputRequestSchema } from "@arden-hq/protocol/effect/sessions/terminals"
-import { SetTodoOverrideRequestSchema } from "@arden-hq/protocol/effect/sessions/todos"
 import {
+  AnswerBlockStatesSchema,
+  SaveAnswerBlockInputSchema,
+  SavedAnswerBlockSchema
+} from "@arden-hq/protocol/effect/sessions/answer-blocks"
+import {
+  SessionTerminalsResponseSchema,
+  TerminalActionResponseSchema,
+  TerminalInputRequestSchema,
+  TerminalInputResponseSchema,
+  TerminalOutputResponseSchema
+} from "@arden-hq/protocol/effect/sessions/terminals"
+import {
+  EffectiveSessionTodoResponseSchema,
+  SetTodoOverrideRequestSchema,
+  TodoLifecycleResponseSchema,
+  TodoSnapshotSchema
+} from "@arden-hq/protocol/effect/sessions/todos"
+import {
+  ScriptDetailSchema,
   ScriptOwnerQuerySchema,
   ScriptRetryRequestSchema,
+  ScriptSummarySchema,
   WorkflowRefSchema
 } from "@arden-hq/protocol/effect/workflows"
 import {
@@ -275,38 +293,53 @@ export const sessionItemRoutes = defineRoutes(
     }
   }),
   (r) => [
-    r.get("/inbox", (_req, { inbox }) => inbox.view().pipe(Effect.map(inboxToWire))),
-    r.post("/inbox/read", { payload: MarkInboxReadRequestSchema }, ({ payload }, { inbox }) =>
-      inbox.markRead(payload).pipe(Effect.map(inboxToWire))
+    r.get("/inbox", { success: InboxViewSchema }, (_req, { inbox }) =>
+      inbox.view().pipe(Effect.map(inboxToWire))
     ),
-    r.post("/inbox/dismiss", { payload: DismissInboxRequestSchema }, ({ payload }, { inbox }) =>
-      inbox
-        .dismiss(
-          payload.scope === INBOX_SCOPE.group
-            ? { scope: INBOX_SCOPE.group, groupKey: payload.group_key }
-            : payload
-        )
-        .pipe(Effect.map(inboxToWire))
+    r.post(
+      "/inbox/read",
+      { success: InboxViewSchema, payload: MarkInboxReadRequestSchema },
+      ({ payload }, { inbox }) => inbox.markRead(payload).pipe(Effect.map(inboxToWire))
     ),
-    r.get("/sessions/:sessionId/todo", { params: sessionIdParam }, ({ params }, { todos }) =>
-      todos.get(params.sessionId)
+    r.post(
+      "/inbox/dismiss",
+      { success: InboxViewSchema, payload: DismissInboxRequestSchema },
+      ({ payload }, { inbox }) =>
+        inbox
+          .dismiss(
+            payload.scope === INBOX_SCOPE.group
+              ? { scope: INBOX_SCOPE.group, groupKey: payload.group_key }
+              : payload
+          )
+          .pipe(Effect.map(inboxToWire))
+    ),
+    r.get(
+      "/sessions/:sessionId/todo",
+      { success: EffectiveSessionTodoResponseSchema, params: sessionIdParam },
+      ({ params }, { todos }) => todos.get(params.sessionId)
     ),
     r.post(
       "/sessions/:sessionId/todo",
-      { params: sessionIdParam, payload: SetTodoOverrideRequestSchema },
+      {
+        success: TodoSnapshotSchema,
+        params: sessionIdParam,
+        payload: SetTodoOverrideRequestSchema
+      },
       ({ params, payload }, { todos }) => todos.setOverride(params.sessionId, payload)
     ),
-    r.delete("/sessions/:sessionId/todo", { params: sessionIdParam }, ({ params }, { todos }) =>
-      todos.clear(params.sessionId)
+    r.delete(
+      "/sessions/:sessionId/todo",
+      { success: TodoLifecycleResponseSchema, params: sessionIdParam },
+      ({ params }, { todos }) => todos.clear(params.sessionId)
     ),
     r.delete(
       "/sessions/:sessionId/todo/override",
-      { params: sessionIdParam },
+      { success: TodoLifecycleResponseSchema, params: sessionIdParam },
       ({ params }, { todos }) => todos.clearOverride(params.sessionId)
     ),
     r.get(
       "/sessions/:sessionId/answer-blocks",
-      { params: sessionIdParam },
+      { success: AnswerBlockStatesSchema, params: sessionIdParam },
       ({ params }, { blocks }) =>
         blocks
           .list(params.sessionId)
@@ -315,6 +348,7 @@ export const sessionItemRoutes = defineRoutes(
     r.put(
       "/sessions/:sessionId/answer-blocks/:messageId/:blockIndex",
       {
+        success: SavedAnswerBlockSchema,
         params: {
           sessionId: Schema.NonEmptyString,
           messageId: Schema.NonEmptyString,
@@ -337,7 +371,7 @@ export const sessionItemRoutes = defineRoutes(
     ),
     r.get(
       "/sessions/:sessionId/terminals",
-      { params: sessionIdParam },
+      { success: SessionTerminalsResponseSchema, params: sessionIdParam },
       ({ params }, { terminals }) =>
         Effect.sync(() => ({
           terminals: terminals
@@ -349,6 +383,7 @@ export const sessionItemRoutes = defineRoutes(
     r.get(
       "/sessions/:sessionId/terminals/:terminalId/output",
       {
+        success: TerminalOutputResponseSchema,
         params: terminalParams,
         query: {
           after: Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
@@ -371,7 +406,11 @@ export const sessionItemRoutes = defineRoutes(
     ),
     r.post(
       "/sessions/:sessionId/terminals/:terminalId/input",
-      { params: terminalParams, payload: TerminalInputRequestSchema },
+      {
+        success: TerminalInputResponseSchema,
+        params: terminalParams,
+        payload: TerminalInputRequestSchema
+      },
       ({ params, payload }, { terminals, ownedTerminal }) =>
         ownedTerminal(params.sessionId, params.terminalId).pipe(
           Effect.map((terminal) => ({ status: terminals.write(terminal.id, payload.chars) }))
@@ -379,7 +418,7 @@ export const sessionItemRoutes = defineRoutes(
     ),
     r.post(
       "/sessions/:sessionId/terminals/:terminalId/stop",
-      { params: terminalParams },
+      { success: TerminalActionResponseSchema, params: terminalParams },
       ({ params }, { terminals, ownedTerminal }) =>
         ownedTerminal(params.sessionId, params.terminalId).pipe(
           Effect.map((terminal) => {
@@ -390,7 +429,7 @@ export const sessionItemRoutes = defineRoutes(
     ),
     r.delete(
       "/sessions/:sessionId/terminals/:terminalId",
-      { params: terminalParams },
+      { success: TerminalActionResponseSchema, params: terminalParams },
       ({ params }, { terminals }) =>
         Effect.sync(() => {
           const terminal = terminals.get(params.terminalId)
@@ -406,12 +445,13 @@ export const sessionItemRoutes = defineRoutes(
     ),
     r.get(
       "/scripts/:workflowRef",
-      { params: scriptParams, query: ScriptOwnerQuerySchema },
+      { success: ScriptDetailSchema, params: scriptParams, query: ScriptOwnerQuerySchema },
       ({ params, query }, { getScript }) => getScript(params.workflowRef, query.session_id)
     ),
     r.post(
       "/scripts/:workflowRef/retry",
       {
+        success: ScriptSummarySchema,
         params: scriptParams,
         query: ScriptOwnerQuerySchema,
         payload: ScriptRetryRequestSchema,
@@ -422,7 +462,7 @@ export const sessionItemRoutes = defineRoutes(
     ),
     r.post(
       "/scripts/:workflowRef/cancel",
-      { params: scriptParams, query: ScriptOwnerQuerySchema },
+      { success: ScriptSummarySchema, params: scriptParams, query: ScriptOwnerQuerySchema },
       ({ params, query }, { cancelScript }) => cancelScript(params.workflowRef, query.session_id)
     )
   ]

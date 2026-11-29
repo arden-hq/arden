@@ -1,8 +1,10 @@
-import { projectedDecoderFor, strictEncoderFor } from "../common/boundary.js"
+import { decoderFor, projectedDecoderFor, strictEncoderFor } from "../common/boundary.js"
 import {
   ModelCatalogResponseSchema,
   ModelResetRequestSchema,
+  ModelSettingsResponseSchema,
   ModelSettingsPatchRequestSchema,
+  TranscribeResponseSchema,
   changeToWire,
   mapCatalog,
   type ModelSettingsPatch
@@ -11,7 +13,9 @@ import {
 export * from "./schema.js"
 
 export const modelDecoders = {
-  catalog: projectedDecoderFor(ModelCatalogResponseSchema, mapCatalog, "Invalid model catalog")
+  catalog: projectedDecoderFor(ModelCatalogResponseSchema, mapCatalog, "Invalid model catalog"),
+  settings: decoderFor(ModelSettingsResponseSchema, "Invalid model settings"),
+  transcription: decoderFor(TranscribeResponseSchema, "Invalid transcription")
 } as const
 
 export const modelRequests = {

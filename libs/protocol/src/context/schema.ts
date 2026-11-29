@@ -11,3 +11,24 @@ export const CONTEXT_COMPACTION_STATUS = {
 export const ContextCompactionRequestSchema = Schema.Struct({
   session_id: NonEmptyTextSchema
 })
+
+export const ContextCompactionResponseSchema = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal(CONTEXT_COMPACTION_STATUS.noSession),
+    message: Schema.String
+  }),
+  Schema.Struct({
+    status: Schema.Literal(CONTEXT_COMPACTION_STATUS.nothingToCompact),
+    message: Schema.String,
+    message_count: Schema.Number
+  }),
+  Schema.Struct({
+    status: Schema.Literal(CONTEXT_COMPACTION_STATUS.compacted),
+    message: Schema.String,
+    before_messages: Schema.Number,
+    after_messages: Schema.Number,
+    messages_compressed: Schema.Number
+  })
+])
+
+export type ContextCompactionResponse = typeof ContextCompactionResponseSchema.Type

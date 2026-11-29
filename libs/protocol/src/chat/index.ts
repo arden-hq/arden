@@ -5,9 +5,18 @@ import { ChangeEvidenceSchema } from "./change-evidence.js"
 import { PersistedChildAgentMetadataSchema } from "./child-agent.js"
 import { CommunicationEnvelopeSchema } from "./communication-schema.js"
 import { GmailSendReceiptSchema } from "./gmail-receipt.js"
-import { HistoryResponseSchema, TurnWorkResponseSchema } from "./schema.js"
+import {
+  HistoryResponseSchema,
+  ReadResponseSchema,
+  ToolCallResponseSchema,
+  ToolResultValueResponseSchema,
+  TurnWorkResponseSchema
+} from "./schema.js"
 import {
   CancelInputSchema,
+  ChatAcknowledgementSchema,
+  ConnectionResumeResponseSchema,
+  RunsStatusSchema,
   CancelResponseSchema,
   ChatMessageInputSchema,
   ChatReceiptResponseSchema,
@@ -69,6 +78,12 @@ export const chatDecoders = {
   queuedMessage: decoderFor(QueuedChatMessageSchema, "Invalid queued message"),
   history: decoderFor(HistoryResponseSchema, "Invalid session history"),
   turnWork: decoderFor(TurnWorkResponseSchema, "Invalid turn work"),
+  acknowledgement: decoderFor(ChatAcknowledgementSchema, "Invalid chat acknowledgement"),
+  connectionResume: decoderFor(ConnectionResumeResponseSchema, "Invalid connection resume"),
+  runsStatus: decoderFor(RunsStatusSchema, "Invalid runs status"),
+  toolCall: decoderFor(ToolCallResponseSchema, "Invalid tool call"),
+  toolResultValue: decoderFor(ToolResultValueResponseSchema, "Invalid tool result value"),
+  read: decoderFor(ReadResponseSchema, "Invalid read receipt"),
   event: decoderFor(ServerEventSchema, "Invalid server event"),
   eventStream: decodeServerEventStream,
   eventStreamBuffer: decodeServerEventStreamBuffer,

@@ -31,18 +31,33 @@ import {
 } from "@arden-hq/protocol/chat-open-timing"
 import {
   CancelRequestSchema,
+  CancelResponseSchema,
+  ChatAcknowledgementSchema,
+  ChatReceiptResponseSchema,
   ChatRequestSchema,
   ConnectionResultRequestSchema,
+  ConnectionResumeResponseSchema,
   EnqueueChatMessageRequestSchema,
   HistoryQuerySchema,
+  HistoryResponseSchema,
+  QueuedCancelResponseSchema,
+  QueuedChatMessageSchema,
+  QueuedChatMessagesSchema,
   ReorderChatQueueRequestSchema,
   ToolCallQuerySchema,
+  ToolCallResponseSchema,
   ToolResultRequestSchema,
   ToolResultValueQuerySchema,
+  ToolResultValueResponseSchema,
   TurnDetailsQuerySchema,
-  TurnWorkQuerySchema
+  TurnDetailsResponseSchema,
+  TurnWorkQuerySchema,
+  TurnWorkResponseSchema
 } from "@arden-hq/protocol/effect/chat"
-import { HandCaptureRequestSchema } from "@arden-hq/protocol/effect/sessions"
+import {
+  HandCaptureRequestSchema,
+  HandCaptureResponseSchema
+} from "@arden-hq/protocol/effect/sessions"
 import { commandLineApprovalMode } from "@arden-hq/protocol/permissions"
 import { DECISION_DELIVERY } from "@arden-hq/protocol/runs"
 import { grantedOnlyInTheApp } from "@arden-hq/protocol/tools"
@@ -106,7 +121,7 @@ import {
 } from "../errors.js"
 import { isRequestId } from "../middleware/core.js"
 import { CallerIsTheApp, LOCAL_CALLER, LocalCaller } from "../middleware/local-only.js"
-import { defineRoutes, sseResponse } from "../route.js"
+import { defineRoutes, RawResponse, sseResponse } from "../route.js"
 
 const PHONE_NEEDS_UPDATE = "Update Arden on your iPhone to approve or deny from it."
 const sessionIdParam = { sessionId: Schema.NonEmptyString }
@@ -560,36 +575,51 @@ export const chatRoutes = defineRoutes(
     }
   }),
   (r) => [
-    r.post("/captures", { payload: HandCaptureRequestSchema }, ({ payload }, { capture }) =>
-      capture(payload)
+    r.post(
+      "/captures",
+      { success: HandCaptureResponseSchema, payload: HandCaptureRequestSchema },
+      ({ payload }, { capture }) => capture(payload)
     ),
-    r.post("/chat/message", { payload: ChatRequestSchema }, ({ payload }, { sendChat }) =>
-      sendChat(payload)
+    r.post(
+      "/chat/message",
+      { success: ChatReceiptResponseSchema, payload: ChatRequestSchema },
+      ({ payload }, { sendChat }) => sendChat(payload)
     ),
-    r.post("/cancel", { payload: CancelRequestSchema, status: 202 }, ({ payload }, { cancel }) =>
-      cancel(payload)
+    r.post(
+      "/cancel",
+      { success: CancelResponseSchema, payload: CancelRequestSchema, status: 202 },
+      ({ payload }, { cancel }) => cancel(payload)
     ),
-    r.post("/tools/result", { payload: ToolResultRequestSchema }, ({ payload }, { resolveTool }) =>
-      resolveTool(payload)
+    r.post(
+      "/tools/result",
+      { success: ChatAcknowledgementSchema, payload: ToolResultRequestSchema },
+      ({ payload }, { resolveTool }) => resolveTool(payload)
     ),
     r.post(
       "/connections/result",
-      { payload: ConnectionResultRequestSchema },
+      { success: ChatAcknowledgementSchema, payload: ConnectionResultRequestSchema },
       ({ payload }, { connectionResult }) => connectionResult(payload)
     ),
-    r.post("/connections/resume", (_req, { connectionResume }) => connectionResume()),
-    r.get("/session/history", { query: HistoryQuerySchema }, ({ query }, { history, mapHistory }) =>
-      mapHistory("Chat history failed", { sessionId: query.session_id })(
-        history.get({
-          sessionId: query.session_id,
-          limit: query.limit,
-          window: historyWindow(query)
-        })
-      )
+    r.post(
+      "/connections/resume",
+      { success: ConnectionResumeResponseSchema },
+      (_req, { connectionResume }) => connectionResume()
+    ),
+    r.get(
+      "/session/history",
+      { success: HistoryResponseSchema, query: HistoryQuerySchema },
+      ({ query }, { history, mapHistory }) =>
+        mapHistory("Chat history failed", { sessionId: query.session_id })(
+          history.get({
+            sessionId: query.session_id,
+            limit: query.limit,
+            window: historyWindow(query)
+          })
+        )
     ),
     r.get(
       "/session/turn-work",
-      { query: TurnWorkQuerySchema },
+      { success: TurnWorkResponseSchema, query: TurnWorkQuerySchema },
       ({ query }, { history, mapHistory }) =>
         mapHistory("Chat turn work failed", { sessionId: query.session_id, turnId: query.turn_id })(
           history.getTurnWork({
@@ -603,7 +633,7 @@ export const chatRoutes = defineRoutes(
     ),
     r.get(
       "/session/turn-details",
-      { query: TurnDetailsQuerySchema },
+      { success: TurnDetailsResponseSchema, query: TurnDetailsQuerySchema },
       ({ query }, { history, mapHistory }) =>
         mapHistory("Chat turn details failed", {
           sessionId: query.session_id,
@@ -612,7 +642,7 @@ export const chatRoutes = defineRoutes(
     ),
     r.get(
       "/session/tool-call",
-      { query: ToolCallQuerySchema },
+      { success: ToolCallResponseSchema, query: ToolCallQuerySchema },
       ({ query }, { history, mapHistory }) =>
         mapHistory("Chat tool call lookup failed", {
           sessionId: query.session_id,
@@ -628,6 +658,7 @@ export const chatRoutes = defineRoutes(
     r.get(
       "/sessions/:sessionId/tool-results/:toolCallId",
       {
+        success: ToolResultValueResponseSchema,
         params: { sessionId: Schema.NonEmptyString, toolCallId: Schema.NonEmptyString },
         query: ToolResultValueQuerySchema
       },
@@ -645,21 +676,28 @@ export const chatRoutes = defineRoutes(
     ),
     r.get(
       "/chat/events/:sessionId",
-      { params: sessionIdParam },
+      { success: RawResponse, params: sessionIdParam },
       ({ params, request }, { openEvents }) => openEvents(params.sessionId, request.headers)
     ),
-    r.get("/sessions/:sessionId/queue", { params: sessionIdParam }, ({ params }, { writes }) =>
-      writes.listQueued(params.sessionId).pipe(
-        Effect.map((messages) => ({
-          session_id: params.sessionId,
-          messages: messages.map(queuedMessageResponse)
-        })),
-        Effect.mapError(queueError)
-      )
+    r.get(
+      "/sessions/:sessionId/queue",
+      { success: QueuedChatMessagesSchema, params: sessionIdParam },
+      ({ params }, { writes }) =>
+        writes.listQueued(params.sessionId).pipe(
+          Effect.map((messages) => ({
+            session_id: params.sessionId,
+            messages: messages.map(queuedMessageResponse)
+          })),
+          Effect.mapError(queueError)
+        )
     ),
     r.post(
       "/sessions/:sessionId/queue",
-      { params: sessionIdParam, payload: EnqueueChatMessageRequestSchema },
+      {
+        success: QueuedChatMessageSchema,
+        params: sessionIdParam,
+        payload: EnqueueChatMessageRequestSchema
+      },
       ({ params, payload }, { writes }) =>
         writes
           .enqueue({
@@ -678,7 +716,11 @@ export const chatRoutes = defineRoutes(
     ),
     r.put(
       "/sessions/:sessionId/queue",
-      { params: sessionIdParam, payload: ReorderChatQueueRequestSchema },
+      {
+        success: QueuedChatMessagesSchema,
+        params: sessionIdParam,
+        payload: ReorderChatQueueRequestSchema
+      },
       ({ params, payload }, { writes }) =>
         writes.reorderQueued({ sessionId: params.sessionId, clientIds: payload.client_ids }).pipe(
           Effect.map((messages) => ({
@@ -690,7 +732,10 @@ export const chatRoutes = defineRoutes(
     ),
     r.delete(
       "/sessions/:sessionId/queue/:clientId",
-      { params: { sessionId: Schema.NonEmptyString, clientId: Schema.NonEmptyString } },
+      {
+        success: QueuedCancelResponseSchema,
+        params: { sessionId: Schema.NonEmptyString, clientId: Schema.NonEmptyString }
+      },
       ({ params }, { writes }) =>
         writes.cancelQueued({ sessionId: params.sessionId, clientId: params.clientId }).pipe(
           Effect.mapError(queueError),

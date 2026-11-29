@@ -57,12 +57,13 @@ export const ResolveFocusChoiceInputSchema = Schema.Struct({
   decision: FocusChoiceDecisionSchema
 })
 
-export interface ResolveFocusChoiceResponse {
-  readonly choice: typeof SettledFocusChoiceSchema.Type
-  readonly session_ref: string
-  readonly created: boolean
-}
+export const ResolveFocusChoiceResponseSchema = Schema.Struct({
+  choice: SettledFocusChoiceSchema,
+  session_ref: Schema.String,
+  created: Schema.Boolean
+})
 
+export type ResolveFocusChoiceResponse = typeof ResolveFocusChoiceResponseSchema.Type
 export type FocusChoiceTarget = typeof FocusChoiceTargetSchema.Type
 export type FocusChoice = typeof FocusChoiceSchema.Type
 export type ResolveFocusChoiceInput = typeof ResolveFocusChoiceInputSchema.Type

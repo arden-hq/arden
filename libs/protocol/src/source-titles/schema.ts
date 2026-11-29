@@ -52,24 +52,31 @@ export const SourceTitleRequestSchema = Schema.Struct({
 })
 export type SourceLink = typeof SourceLinkSchema.Type
 export type SourceMetadataInput = typeof SourceInput.Type
-export type SourceDate =
-  | { readonly kind: typeof SOURCE_DATE.dated; readonly at: string }
-  | { readonly kind: typeof SOURCE_DATE.undated }
+const SourceDateSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(SOURCE_DATE.dated), at: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal(SOURCE_DATE.undated) })
+])
+const SourceMetadataSchema = Schema.Union([
+  Schema.Struct({
+    ref: Schema.String,
+    provider: Schema.String,
+    kind: Schema.String,
+    status: Schema.Literal(SOURCE_METADATA_STATUS.resolved),
+    title: Schema.String,
+    date: SourceDateSchema,
+    link: SourceLinkSchema
+  }),
+  Schema.Struct({
+    ref: Schema.String,
+    provider: Schema.String,
+    kind: Schema.String,
+    status: Schema.Literal(SOURCE_METADATA_STATUS.unavailable),
+    reason: Schema.Literals(Object.values(SOURCE_UNAVAILABLE))
+  })
+])
+export const SourceTitleResponseSchema = Schema.Struct({
+  sources: Schema.Array(SourceMetadataSchema)
+})
+export type SourceDate = typeof SourceDateSchema.Type
 export type SourceUnavailableReason = (typeof SOURCE_UNAVAILABLE)[keyof typeof SOURCE_UNAVAILABLE]
-export type SourceMetadata =
-  | {
-      readonly ref: string
-      readonly provider: string
-      readonly kind: string
-      readonly status: typeof SOURCE_METADATA_STATUS.resolved
-      readonly title: string
-      readonly date: SourceDate
-      readonly link: SourceLink
-    }
-  | {
-      readonly ref: string
-      readonly provider: string
-      readonly kind: string
-      readonly status: typeof SOURCE_METADATA_STATUS.unavailable
-      readonly reason: SourceUnavailableReason
-    }
+export type SourceMetadata = typeof SourceMetadataSchema.Type

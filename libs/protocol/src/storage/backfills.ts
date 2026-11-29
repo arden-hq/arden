@@ -1,10 +1,15 @@
-export interface StorageBackfill {
-  readonly name: string
-  readonly converted: number
-  readonly remaining: number
-  readonly finished: boolean
-}
+import { Schema } from "effect"
 
-export interface StorageBackfills {
-  readonly backfills: readonly StorageBackfill[]
-}
+export const StorageBackfillsSchema = Schema.Struct({
+  backfills: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      converted: Schema.Number,
+      remaining: Schema.Number,
+      finished: Schema.Boolean
+    })
+  )
+})
+
+export type StorageBackfills = typeof StorageBackfillsSchema.Type
+export type StorageBackfill = StorageBackfills["backfills"][number]

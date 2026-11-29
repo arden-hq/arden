@@ -1,14 +1,9 @@
 import { Schema, SchemaTransformation } from "effect"
 import { eventTypeLiterals, SERVER_EVENT_TYPE } from "../common/event-types.js"
-import type { JsonValue } from "../common/json.js"
 import type { ChatEventFrame, Framed } from "../common/event-fields.js"
 import { event, isChatEventFrame, withExtras, NonNegativeIntSchema } from "../common/schema.js"
 import { HistoryPageSchema, TurnShellSchema } from "./history-page-schema.js"
-import {
-  ContextBudgetSnapshotSchema,
-  HistoryMessageSchema,
-  type HistoryMessage
-} from "./history-message-schema.js"
+import { ContextBudgetSnapshotSchema, HistoryMessageSchema } from "./history-message-schema.js"
 import { SessionRuntimeSnapshotSchema } from "./runtime-schema.js"
 import { CanonicalTranscriptSchema, CanonicalTurnWorkSchema } from "./transcript-row.js"
 import {
@@ -152,18 +147,21 @@ export const ToolCallQuerySchema = withExtras({
   tool_call_id: Schema.NonEmptyString
 })
 
-export type ToolCallReturn =
-  | { readonly kind: typeof TOOL_CALL_RETURN.pending }
-  | { readonly kind: typeof TOOL_CALL_RETURN.returned; readonly text: string }
+export type ToolCallReturn = typeof ToolCallReturnSchema.Type
 
-export interface ToolCallResponse {
-  readonly [x: string]: unknown
-  readonly tool_call_id: string
-  readonly name: string
-  readonly arguments: string
-  readonly result: ToolCallReturn
-  readonly is_error: boolean
-}
+const ToolCallReturnSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(TOOL_CALL_RETURN.pending) }),
+  Schema.Struct({ kind: Schema.Literal(TOOL_CALL_RETURN.returned), text: Schema.String })
+])
+
+export const ToolCallResponseSchema = withExtras({
+  tool_call_id: Schema.String,
+  name: Schema.String,
+  arguments: Schema.String,
+  result: ToolCallReturnSchema,
+  is_error: Schema.Boolean
+})
+export type ToolCallResponse = typeof ToolCallResponseSchema.Type
 
 export const callResult = (text: string | undefined): ToolCallReturn =>
   text === undefined
@@ -174,17 +172,23 @@ export const ToolResultValueQuerySchema = Schema.Struct({
   path: Schema.String
 })
 
-export type ToolResultValueGap = (typeof TOOL_RESULT_VALUE_GAP)[keyof typeof TOOL_RESULT_VALUE_GAP]
+export const ToolResultValueGapSchema = Schema.Literals(Object.values(TOOL_RESULT_VALUE_GAP))
+export type ToolResultValueGap = typeof ToolResultValueGapSchema.Type
 
-export type ToolResultValueResponse =
-  | { readonly status: typeof TOOL_RESULT_VALUE.value; readonly value: JsonValue }
-  | { readonly status: typeof TOOL_RESULT_VALUE.unavailable; readonly reason: ToolResultValueGap }
+export const ToolResultValueResponseSchema = Schema.Union([
+  Schema.Struct({ status: Schema.Literal(TOOL_RESULT_VALUE.value), value: Schema.Json }),
+  Schema.Struct({
+    status: Schema.Literal(TOOL_RESULT_VALUE.unavailable),
+    reason: ToolResultValueGapSchema
+  })
+])
+export type ToolResultValueResponse = typeof ToolResultValueResponseSchema.Type
 
-export interface ReadResponse {
-  readonly [x: string]: unknown
-  readonly session_id: string
-  readonly has_unread: boolean
-}
+export const ReadResponseSchema = withExtras({
+  session_id: Schema.String,
+  has_unread: Schema.Boolean
+})
+export type ReadResponse = typeof ReadResponseSchema.Type
 
 export const TurnWorkResponseSchema = withExtras({
   turn_id: Schema.NonEmptyString,
@@ -194,12 +198,12 @@ export const TurnWorkResponseSchema = withExtras({
 })
 export type TurnWorkResponse = typeof TurnWorkResponseSchema.Type
 
-export interface TurnDetailsResponse {
-  readonly [x: string]: unknown
-  readonly turn_id: string
-  readonly messages: ReadonlyArray<HistoryMessage>
-  readonly complete: boolean
-}
+export const TurnDetailsResponseSchema = withExtras({
+  turn_id: Schema.String,
+  messages: Schema.Array(HistoryMessageSchema),
+  complete: Schema.Boolean
+})
+export type TurnDetailsResponse = typeof TurnDetailsResponseSchema.Type
 
 const ActiveWorkSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(ACTIVE_WORK.idle) }),

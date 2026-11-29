@@ -32,6 +32,11 @@ export const GoogleClientConfiguredSchema = Schema.Union([
   })
 ])
 
+export const GoogleClientReplacementSchema = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("ready") }),
+  Schema.Struct({ status: Schema.Literal("blocked"), reason: GoogleClientBlockSchema })
+])
+
 export const GoogleDesktopClientFileSchema = Schema.Struct({
   installed: Schema.Struct({
     client_id: Schema.Trimmed.check(
@@ -51,6 +56,7 @@ export const GoogleDesktopClientFileSchema = Schema.Struct({
   })
 })
 export type GoogleOAuthClient = typeof GoogleOAuthClientSchema.Type
+export type GoogleClientReplacement = typeof GoogleClientReplacementSchema.Type
 export type GoogleClientConfigured = typeof GoogleClientConfiguredSchema.Type
 export type GoogleDesktopClientFile = typeof GoogleDesktopClientFileSchema.Type
 

@@ -151,6 +151,8 @@ export const AutomationRunSchema = Schema.Union([
   SkippedAutomationRunSchema
 ]).pipe(Schema.toTaggedUnion("status"))
 
+export const AutomationRunListSchema = Schema.Struct({ runs: Schema.Array(AutomationRunSchema) })
+
 export type AutomationContextMode = typeof AutomationContextModeSchema.Type
 export type AutomationEventLink = typeof AutomationEventLinkSchema.Type
 export type AutomationSkippedEvent = typeof AutomationSkippedEventSchema.Type

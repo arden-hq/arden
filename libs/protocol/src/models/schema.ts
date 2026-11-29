@@ -332,4 +332,6 @@ export const TranscribeInputSchema = Schema.Struct({
     )
 })
 
+export const TranscribeResponseSchema = Schema.Struct({ text: Schema.String })
+
 export type ModelSettingsWire = typeof ModelSettingsResponseSchema.Type

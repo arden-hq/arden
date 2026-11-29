@@ -65,61 +65,77 @@ export const SetSkillEnabledInputSchema = Schema.Struct({
   enabled: Schema.Boolean
 })
 
-export type SkillVersion =
-  | { readonly kind: typeof SKILL_VERSION.versioned; readonly version: string }
-  | { readonly kind: typeof SKILL_VERSION.unversioned }
+const SkillVersionStateSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(SKILL_VERSION.versioned), version: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal(SKILL_VERSION.unversioned) })
+])
 
+const SkillPlaceSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(SKILL_PLACE.builtin), invocable: Schema.Boolean }),
+  Schema.Struct({
+    kind: Schema.Literal(SKILL_PLACE.local),
+    origin: Schema.Literals(Object.values(SKILL_ORIGIN)),
+    path: Schema.String
+  })
+])
+
+const SkillSchema = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
+  version: SkillVersionStateSchema,
+  enabled: Schema.Boolean,
+  place: SkillPlaceSchema
+})
+
+const MarketplaceSkillSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  author: Schema.String,
+  source: Schema.String,
+  installs: Schema.Number,
+  url: Schema.String,
+  installed: Schema.Boolean
+})
+
+export const SkillListResponseSchema = Schema.Struct({ skills: Schema.Array(SkillSchema) })
+
+export const MarketplaceSkillListResponseSchema = Schema.Struct({
+  skills: Schema.Array(MarketplaceSkillSchema)
+})
+
+export const SkillInstallReceiptSchema = Schema.Struct({
+  status: Schema.Literal("installed"),
+  name: Schema.String,
+  description: Schema.String,
+  version: SkillVersionStateSchema
+})
+
+export const SkillContentSchema = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
+  version: SkillVersionStateSchema,
+  content: Schema.String
+})
+
+export const SkillToggleReceiptSchema = Schema.Struct({
+  name: Schema.String,
+  enabled: Schema.Boolean
+})
+
+export const SkillRemoveReceiptSchema = Schema.Struct({
+  status: Schema.Literal("removed"),
+  name: Schema.String
+})
+
+export type SkillVersion = typeof SkillVersionStateSchema.Type
 export type SkillOrigin = (typeof SKILL_ORIGIN)[keyof typeof SKILL_ORIGIN]
-
-export type SkillPlace =
-  | { readonly kind: typeof SKILL_PLACE.builtin; readonly invocable: boolean }
-  | {
-      readonly kind: typeof SKILL_PLACE.local
-      readonly origin: SkillOrigin
-      readonly path: string
-    }
-
-export interface Skill {
-  readonly name: string
-  readonly description: string
-  readonly version: SkillVersion
-  readonly enabled: boolean
-  readonly place: SkillPlace
-}
-
-export interface MarketplaceSkill {
-  readonly id: string
-  readonly name: string
-  readonly author: string
-  readonly source: string
-  readonly installs: number
-  readonly url: string
-  readonly installed: boolean
-}
-
-export interface SkillInstallReceipt {
-  readonly status: "installed"
-  readonly name: string
-  readonly description: string
-  readonly version: SkillVersion
-}
-
-export interface SkillContent {
-  readonly name: string
-  readonly description: string
-  readonly version: SkillVersion
-  readonly content: string
-}
-
-export interface SkillToggleReceipt {
-  readonly name: string
-  readonly enabled: boolean
-}
-
-export interface SkillRemoveReceipt {
-  readonly status: "removed"
-  readonly name: string
-}
+export type SkillPlace = typeof SkillPlaceSchema.Type
+export type Skill = typeof SkillSchema.Type
+export type MarketplaceSkill = typeof MarketplaceSkillSchema.Type
+export type SkillInstallReceipt = typeof SkillInstallReceiptSchema.Type
+export type SkillContent = typeof SkillContentSchema.Type
+export type SkillToggleReceipt = typeof SkillToggleReceiptSchema.Type
+export type SkillRemoveReceipt = typeof SkillRemoveReceiptSchema.Type
 
 export const skillVersionText = (version: SkillVersion): string | null =>
   version.kind === SKILL_VERSION.versioned ? version.version : null

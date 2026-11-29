@@ -1,16 +1,33 @@
 import { queryFlag } from "@arden-hq/protocol/common"
+import { RecordedHistoryPageSchema } from "@arden-hq/protocol/effect/history"
 import {
   ResolveTaskProposalInputSchema,
-  TaskProposalListQuerySchema
+  ResolveTaskProposalResponseSchema,
+  TaskProposalListQuerySchema,
+  TaskProposalListSchema
 } from "@arden-hq/protocol/effect/proposals"
 import { SessionEndQuerySchema } from "@arden-hq/protocol/effect/sessions"
-import { ResolveFocusChoiceInputSchema } from "@arden-hq/protocol/effect/sessions/focus-choices"
+import {
+  FocusChoiceSchema,
+  ResolveFocusChoiceInputSchema,
+  ResolveFocusChoiceResponseSchema
+} from "@arden-hq/protocol/effect/sessions/focus-choices"
 import {
   CreateSpaceInputSchema,
   PinnedSpacesInputSchema,
+  SpaceArchiveResponseSchema,
+  SpaceConversationResponseSchema,
+  SpaceDetailSchema,
+  SpaceListResponseSchema,
+  SpaceSchema,
+  SpacesOverviewSchema,
   UpdateSpaceInputSchema
 } from "@arden-hq/protocol/effect/spaces"
-import { AcknowledgeSpaceContinuityRequestSchema } from "@arden-hq/protocol/effect/spaces/continuity"
+import {
+  AcknowledgeSpaceContinuityRequestSchema,
+  SpaceContinuitySeenStateSchema,
+  SpaceContinuityStateResponseSchema
+} from "@arden-hq/protocol/effect/spaces/continuity"
 import {
   TASK_PROPOSAL_DECISION,
   TASK_PROPOSAL_PLACEMENT,
@@ -58,12 +75,16 @@ export const focusChoiceRoutes = defineRoutes(
   (r) => [
     r.get(
       "/spaces/:spaceId/focus-choices/:questionId",
-      { params: focusChoiceParams },
+      { success: FocusChoiceSchema, params: focusChoiceParams },
       ({ params }, { choices }) => choices.get(params.spaceId, params.questionId)
     ),
     r.post(
       "/spaces/:spaceId/focus-choices/:questionId/resolve",
-      { params: focusChoiceParams, payload: ResolveFocusChoiceInputSchema },
+      {
+        success: ResolveFocusChoiceResponseSchema,
+        params: focusChoiceParams,
+        payload: ResolveFocusChoiceInputSchema
+      },
       ({ params, payload }, { choices }) =>
         choices.resolve(params.spaceId, params.questionId, payload)
     )
@@ -175,15 +196,25 @@ export const taskProposalRoutes = defineRoutes(
   (r) => [
     r.get(
       "/proposals/:proposalId/history",
-      { params: proposalIdParam, query: RecordedHistoryHttpQuerySchema },
+      {
+        success: RecordedHistoryPageSchema,
+        params: proposalIdParam,
+        query: RecordedHistoryHttpQuerySchema
+      },
       ({ params, query }, { proposals }) => proposals.history({ id: params.proposalId, ...query })
     ),
-    r.get("/proposals", { query: TaskProposalListQuerySchema }, ({ query }, { proposals }) =>
-      proposals.list(proposalScopeOf(query))
+    r.get(
+      "/proposals",
+      { success: TaskProposalListSchema, query: TaskProposalListQuerySchema },
+      ({ query }, { proposals }) => proposals.list(proposalScopeOf(query))
     ),
     r.post(
       "/proposals/:proposalId/resolve",
-      { params: proposalIdParam, payload: ResolveTaskProposalInputSchema },
+      {
+        success: ResolveTaskProposalResponseSchema,
+        params: proposalIdParam,
+        payload: ResolveTaskProposalInputSchema
+      },
       ({ params, payload }, { resolve }) => resolve(params.proposalId, payload)
     )
   ]
@@ -227,75 +258,103 @@ export const spaceRoutes = defineRoutes(
   (r) => [
     r.get(
       "/spaces/:spaceId/history",
-      { params: spaceIdParam, query: RecordedHistoryHttpQuerySchema },
+      {
+        success: RecordedHistoryPageSchema,
+        params: spaceIdParam,
+        query: RecordedHistoryHttpQuerySchema
+      },
       ({ params, query }, { store }) => store.history({ id: params.spaceId, ...query })
     ),
-    r.get("/spaces", (_req, { store }) =>
+    r.get("/spaces", { success: SpaceListResponseSchema }, (_req, { store }) =>
       store.list().pipe(Effect.map((spaces) => ({ spaces: spaces.map(publicSpace) })))
     ),
-    r.post("/spaces", { payload: CreateSpaceInputSchema }, ({ payload }, { store, wiki }) =>
-      createSpaceWithPage({ spaces: store, wiki }, payload).pipe(Effect.map(publicSpace))
+    r.post(
+      "/spaces",
+      { success: SpaceSchema, payload: CreateSpaceInputSchema },
+      ({ payload }, { store, wiki }) =>
+        createSpaceWithPage({ spaces: store, wiki }, payload).pipe(Effect.map(publicSpace))
     ),
     r.patch(
       "/spaces/:spaceId",
-      { params: spaceIdParam, payload: UpdateSpaceInputSchema },
+      { success: SpaceSchema, params: spaceIdParam, payload: UpdateSpaceInputSchema },
       ({ params, payload }, { store }) =>
         store
           .update(params.spaceId, payload)
           .pipe(Effect.flatMap(orNotFound), Effect.map(publicSpace))
     ),
-    r.post("/spaces/:spaceId/page", { params: spaceIdParam }, ({ params }, { wiki }) =>
-      wiki.ensureSpacePage({ spaceId: params.spaceId }).pipe(
-        Effect.flatMap(orNotFound),
-        Effect.map(({ space }) => publicSpace(space))
-      )
+    r.post(
+      "/spaces/:spaceId/page",
+      { success: SpaceSchema, params: spaceIdParam },
+      ({ params }, { wiki }) =>
+        wiki.ensureSpacePage({ spaceId: params.spaceId }).pipe(
+          Effect.flatMap(orNotFound),
+          Effect.map(({ space }) => publicSpace(space))
+        )
     ),
-    r.post("/spaces/:spaceId/restore", { params: spaceIdParam }, ({ params }, { wiki }) =>
-      wiki.restoreSpace(params.spaceId).pipe(
-        Effect.flatMap(orNotFound),
-        Effect.map(({ space }) => publicSpace(space))
-      )
+    r.post(
+      "/spaces/:spaceId/restore",
+      { success: SpaceSchema, params: spaceIdParam },
+      ({ params }, { wiki }) =>
+        wiki.restoreSpace(params.spaceId).pipe(
+          Effect.flatMap(orNotFound),
+          Effect.map(({ space }) => publicSpace(space))
+        )
     ),
     r.post(
       "/spaces/:spaceId/instructions/generate",
-      { params: spaceIdParam },
+      { success: SpaceSchema, params: spaceIdParam },
       ({ params }, { draftInstructions }) =>
         draftInstructions(params.spaceId).pipe(Effect.flatMap(orNotFound), Effect.map(publicSpace))
     ),
-    r.get("/spaces/overview", (_req, { store }) => store.overview()),
-    r.put("/spaces/pinned", { payload: PinnedSpacesInputSchema }, ({ payload }, { store }) =>
-      store.setPinned(payload.space_ids).pipe(Effect.andThen(store.overview()))
+    r.get("/spaces/overview", { success: SpacesOverviewSchema }, (_req, { store }) =>
+      store.overview()
     ),
-    r.get("/spaces/archived", (_req, { store }) =>
+    r.put(
+      "/spaces/pinned",
+      { success: SpacesOverviewSchema, payload: PinnedSpacesInputSchema },
+      ({ payload }, { store }) =>
+        store.setPinned(payload.space_ids).pipe(Effect.andThen(store.overview()))
+    ),
+    r.get("/spaces/archived", { success: SpaceListResponseSchema }, (_req, { store }) =>
       store.listArchived().pipe(Effect.map((spaces) => ({ spaces: spaces.map(publicSpace) })))
     ),
-    r.post("/spaces/:spaceId/conversation", { params: spaceIdParam }, ({ params }, { sessions }) =>
-      sessions
-        .ensureSpaceConversation(params.spaceId)
-        .pipe(Effect.map((sessionId) => ({ session_id: sessionId })))
+    r.post(
+      "/spaces/:spaceId/conversation",
+      { success: SpaceConversationResponseSchema, params: spaceIdParam },
+      ({ params }, { sessions }) =>
+        sessions
+          .ensureSpaceConversation(params.spaceId)
+          .pipe(Effect.map((sessionId) => ({ session_id: sessionId })))
     ),
     r.get(
       "/spaces/by-ref/:spaceRef",
-      { params: { spaceRef: Schema.NonEmptyString } },
+      { success: SpaceSchema, params: { spaceRef: Schema.NonEmptyString } },
       ({ params }, { store }) =>
         store.getByRef(params.spaceRef).pipe(Effect.flatMap(orNotFound), Effect.map(publicSpace))
     ),
-    r.get("/spaces/:spaceId", { params: spaceIdParam }, ({ params }, { store }) =>
-      store.detail(params.spaceId).pipe(Effect.flatMap(orNotFound), Effect.map(publicDetail))
+    r.get(
+      "/spaces/:spaceId",
+      { success: SpaceDetailSchema, params: spaceIdParam },
+      ({ params }, { store }) =>
+        store.detail(params.spaceId).pipe(Effect.flatMap(orNotFound), Effect.map(publicDetail))
     ),
     r.delete(
       "/spaces/:spaceId",
-      { params: spaceIdParam, query: SessionEndQuerySchema },
+      { success: SpaceArchiveResponseSchema, params: spaceIdParam, query: SessionEndQuerySchema },
       ({ params, query }, { archiveSpace }) => archiveSpace(params.spaceId, query.stop)
     ),
     r.get(
       "/spaces/:spaceId/continuity/state",
-      { params: spaceIdParam },
+      { success: SpaceContinuityStateResponseSchema, params: spaceIdParam },
       ({ params }, { communication }) => communication.state(params.spaceId)
     ),
     r.post(
       "/spaces/:spaceId/continuity/acknowledge",
-      { params: spaceIdParam, payload: AcknowledgeSpaceContinuityRequestSchema },
+      {
+        success: SpaceContinuitySeenStateSchema,
+        params: spaceIdParam,
+        payload: AcknowledgeSpaceContinuityRequestSchema
+      },
       ({ params, payload }, { communication }) => communication.acknowledge(params.spaceId, payload)
     )
   ]

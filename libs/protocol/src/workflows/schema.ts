@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { PositiveIntSchema, RuntimeRunStatusSchema, withExtras } from "../common/schema.js"
 import { routeSegment } from "../common/routes.js"
-import { WORKFLOW_STATUS, type WorkflowStatus } from "./status.js"
+import { WORKFLOW_STATUS } from "./status.js"
 
 export const WORKFLOW_EFFECT = {
   none: "none",
@@ -62,23 +62,26 @@ export const WorkflowErrorSchema = withExtras({
   preview: WorkflowPreviewSchema
 })
 
-export type ScriptSummary = {
-  readonly workflow_ref: string
-  readonly version: number
-  readonly status: WorkflowStatus
-  readonly attempt: number
-  readonly origin_session_ref: string
-  readonly origin_run_id: string
-  readonly origin_tool_call_id: string
-  readonly failure:
-    | { readonly kind: typeof SCRIPT_FAILURE.none }
-    | { readonly kind: typeof SCRIPT_FAILURE.failed; readonly error: WorkflowError }
-  readonly created_at: string
-  readonly updated_at: string
-  readonly end:
-    | { readonly kind: typeof SCRIPT_END.open }
-    | { readonly kind: typeof SCRIPT_END.ended; readonly at: string }
-}
+export const ScriptSummarySchema = Schema.Struct({
+  workflow_ref: Schema.String,
+  version: Schema.Number,
+  status: WorkflowStatusSchema,
+  attempt: Schema.Number,
+  origin_session_ref: Schema.String,
+  origin_run_id: Schema.String,
+  origin_tool_call_id: Schema.String,
+  failure: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal(SCRIPT_FAILURE.none) }),
+    Schema.Struct({ kind: Schema.Literal(SCRIPT_FAILURE.failed), error: WorkflowErrorSchema })
+  ]),
+  created_at: Schema.String,
+  updated_at: Schema.String,
+  end: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal(SCRIPT_END.open) }),
+    Schema.Struct({ kind: Schema.Literal(SCRIPT_END.ended), at: Schema.String })
+  ])
+})
+export type ScriptSummary = typeof ScriptSummarySchema.Type
 
 export const ScriptAgentAttemptSchema = Schema.Struct({
   session_ref: Schema.String,
@@ -112,16 +115,18 @@ export const ScriptAgentSchema = Schema.Struct({
 })
 export type ScriptAgent = typeof ScriptAgentSchema.Type
 
-export type ScriptExecution = {
-  readonly attempt: number
-  readonly data: Readonly<Record<string, unknown>>
-}
+const ScriptExecutionSchema = Schema.Struct({
+  attempt: Schema.Number,
+  data: Schema.Record(Schema.String, Schema.Json)
+})
+export type ScriptExecution = typeof ScriptExecutionSchema.Type
 
-export type ScriptDetail = {
-  readonly script: ScriptSummary
-  readonly agents: ReadonlyArray<ScriptAgent>
-  readonly executions: ReadonlyArray<ScriptExecution>
-}
+export const ScriptDetailSchema = Schema.Struct({
+  script: ScriptSummarySchema,
+  agents: Schema.Array(ScriptAgentSchema),
+  executions: Schema.Array(ScriptExecutionSchema)
+})
+export type ScriptDetail = typeof ScriptDetailSchema.Type
 
 export const WorkflowRefSchema = routeSegment()
 

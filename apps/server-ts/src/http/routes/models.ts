@@ -1,20 +1,31 @@
-import { EmbeddingModelChoiceRequestSchema } from "@arden-hq/protocol/effect/embeddings"
+import {
+  EmbeddingIndexStatusSchema,
+  EmbeddingModelChoiceRequestSchema
+} from "@arden-hq/protocol/effect/embeddings"
+import { LocalModelsStatusSchema } from "@arden-hq/protocol/effect/local-models"
 import {
   chatEndpointCheckResponse,
+  ChatEndpointCheckResponseSchema,
   ChatEndpointDraftRequestSchema,
   ChatEndpointIdSchema,
+  ChatEndpointSaveResponseSchema,
   chatEndpointSaveResponse,
   decodeChatEndpointDraftEffect,
   decodeModelEndpointDraftEffect,
+  ModelEndpointCheckResponseSchema,
   ModelEndpointDraftRequestSchema,
   ModelEndpointKindSchema,
+  ModelEndpointSaveResponseSchema,
+  ModelEndpointsResponseSchema,
   modelEndpointSaveResponse,
   modelEndpointsResponse
 } from "@arden-hq/protocol/effect/model-endpoints"
 import {
+  ModelCatalogResponseSchema,
   modelSlotOf,
   reasoningOf,
   TranscribeInputSchema,
+  TranscribeResponseSchema,
   type ModelSettingsResponseSchema
 } from "@arden-hq/protocol/effect/models"
 import { isEmbeddingSearchStopped } from "@arden-hq/protocol/embeddings"
@@ -187,49 +198,63 @@ export const modelRoutes = defineRoutes(
     }
   }),
   (r) => [
-    r.get("/models", (_req, { catalog }) =>
+    r.get("/models", { success: ModelCatalogResponseSchema }, (_req, { catalog }) =>
       catalog.catalog({ refresh: "revalidate" }).pipe(Effect.map(catalogResponse))
     ),
-    r.post("/transcribe", { payload: TranscribeInputSchema }, ({ payload }, { provider }) => {
-      const transcription = provider.current()?.transcription
-      if (transcription === undefined) return Effect.fail(serviceUnavailable())
-      return Effect.tryPromise((signal) =>
-        transcription.transcribe({ bytes: payload.data, mediaType: payload.media_type }, signal)
-      ).pipe(
-        Effect.map((text) => ({ text })),
-        Effect.tapError((cause) => Effect.logWarning("Transcription failed", { cause }))
-      )
-    }),
-    r.get("/local-models", (_req, { localModels }) => localModels.status()),
+    r.post(
+      "/transcribe",
+      { success: TranscribeResponseSchema, payload: TranscribeInputSchema },
+      ({ payload }, { provider }) => {
+        const transcription = provider.current()?.transcription
+        if (transcription === undefined) return Effect.fail(serviceUnavailable())
+        return Effect.tryPromise((signal) =>
+          transcription.transcribe({ bytes: payload.data, mediaType: payload.media_type }, signal)
+        ).pipe(
+          Effect.map((text) => ({ text })),
+          Effect.tapError((cause) => Effect.logWarning("Transcription failed", { cause }))
+        )
+      }
+    ),
+    r.get("/local-models", { success: LocalModelsStatusSchema }, (_req, { localModels }) =>
+      localModels.status()
+    ),
     r.post(
       "/local-models/:id/install",
-      { params: localModelParams },
+      { success: LocalModelsStatusSchema, params: localModelParams },
       ({ params }, { localModels }) =>
         localModels
           .install(params.id)
           .pipe(Effect.catchTag("LocalModelNotFound", () => Effect.fail(notFound())))
     ),
-    r.post("/local-models/:id/stop", { params: localModelParams }, ({ params }, { localModels }) =>
-      localModels
-        .stop(params.id)
-        .pipe(Effect.catchTag("LocalModelNotFound", () => Effect.fail(notFound())))
+    r.post(
+      "/local-models/:id/stop",
+      { success: LocalModelsStatusSchema, params: localModelParams },
+      ({ params }, { localModels }) =>
+        localModels
+          .stop(params.id)
+          .pipe(Effect.catchTag("LocalModelNotFound", () => Effect.fail(notFound())))
     ),
-    r.delete("/local-models/:id", { params: localModelParams }, ({ params }, { localModels }) =>
-      localModels.remove(params.id).pipe(
-        Effect.catchTags({
-          LocalModelNotFound: () => Effect.fail(notFound()),
-          LocalModelInUse: () => Effect.fail(conflict()),
-          LocalModelsError: (error) =>
-            Effect.logWarning("Could not remove a local model", error).pipe(
-              Effect.andThen(Effect.fail(internalError()))
-            )
-        })
-      )
+    r.delete(
+      "/local-models/:id",
+      { success: LocalModelsStatusSchema, params: localModelParams },
+      ({ params }, { localModels }) =>
+        localModels.remove(params.id).pipe(
+          Effect.catchTags({
+            LocalModelNotFound: () => Effect.fail(notFound()),
+            LocalModelInUse: () => Effect.fail(conflict()),
+            LocalModelsError: (error) =>
+              Effect.logWarning("Could not remove a local model", error).pipe(
+                Effect.andThen(Effect.fail(internalError()))
+              )
+          })
+        )
     ),
-    r.get("/embeddings/status", (_req, { embeddings }) => embeddings.status()),
+    r.get("/embeddings/status", { success: EmbeddingIndexStatusSchema }, (_req, { embeddings }) =>
+      embeddings.status()
+    ),
     r.put(
       "/embeddings/model",
-      { payload: EmbeddingModelChoiceRequestSchema },
+      { success: EmbeddingIndexStatusSchema, payload: EmbeddingModelChoiceRequestSchema },
       ({ payload }, { controlEmbeddings }) =>
         controlEmbeddings(
           "keep_index" in payload
@@ -237,21 +262,27 @@ export const modelRoutes = defineRoutes(
             : { kind: EMBEDDING_CONTROL.choose, modelId: payload.model_id }
         )
     ),
-    r.post("/embeddings/pause", (_req, { controlEmbeddings }) =>
-      controlEmbeddings({ kind: EMBEDDING_CONTROL.pause })
+    r.post(
+      "/embeddings/pause",
+      { success: EmbeddingIndexStatusSchema },
+      (_req, { controlEmbeddings }) => controlEmbeddings({ kind: EMBEDDING_CONTROL.pause })
     ),
-    r.post("/embeddings/resume", (_req, { controlEmbeddings }) =>
-      controlEmbeddings({ kind: EMBEDDING_CONTROL.resume })
+    r.post(
+      "/embeddings/resume",
+      { success: EmbeddingIndexStatusSchema },
+      (_req, { controlEmbeddings }) => controlEmbeddings({ kind: EMBEDDING_CONTROL.resume })
     ),
-    r.post("/embeddings/cancel", (_req, { controlEmbeddings }) =>
-      controlEmbeddings({ kind: EMBEDDING_CONTROL.cancel })
+    r.post(
+      "/embeddings/cancel",
+      { success: EmbeddingIndexStatusSchema },
+      (_req, { controlEmbeddings }) => controlEmbeddings({ kind: EMBEDDING_CONTROL.cancel })
     ),
-    r.get("/model-endpoints", (_req, { endpoints }) =>
+    r.get("/model-endpoints", { success: ModelEndpointsResponseSchema }, (_req, { endpoints }) =>
       endpoints.list().pipe(Effect.map(modelEndpointsResponse), Effect.catch(endpointFailed))
     ),
     r.post(
       "/model-endpoints/chat",
-      { payload: ChatEndpointDraftRequestSchema },
+      { success: ChatEndpointSaveResponseSchema, payload: ChatEndpointDraftRequestSchema },
       ({ payload }, { endpoints, withChatDraft }) =>
         withChatDraft(payload, (draft) => endpoints.saveChat({ draft, editing: undefined })).pipe(
           Effect.map(chatEndpointSaveResponse)
@@ -259,7 +290,7 @@ export const modelRoutes = defineRoutes(
     ),
     r.post(
       "/model-endpoints/chat/check",
-      { payload: ChatEndpointDraftRequestSchema },
+      { success: ChatEndpointCheckResponseSchema, payload: ChatEndpointDraftRequestSchema },
       ({ payload }, { endpoints, withChatDraft }) =>
         withChatDraft(payload, (draft) => endpoints.checkChat({ draft, editing: undefined })).pipe(
           Effect.map(chatEndpointCheckResponse)
@@ -267,7 +298,11 @@ export const modelRoutes = defineRoutes(
     ),
     r.put(
       "/model-endpoints/chat/:id",
-      { params: chatEndpointParams, payload: ChatEndpointDraftRequestSchema },
+      {
+        success: ChatEndpointSaveResponseSchema,
+        params: chatEndpointParams,
+        payload: ChatEndpointDraftRequestSchema
+      },
       ({ params, payload }, { endpoints, withChatDraft }) =>
         withChatDraft(payload, (draft) => endpoints.saveChat({ draft, editing: params.id })).pipe(
           Effect.map(chatEndpointSaveResponse)
@@ -275,7 +310,7 @@ export const modelRoutes = defineRoutes(
     ),
     r.delete(
       "/model-endpoints/chat/:id",
-      { params: chatEndpointParams },
+      { success: ModelEndpointsResponseSchema, params: chatEndpointParams },
       ({ params }, { endpoints }) =>
         endpoints
           .removeChat(params.id)
@@ -283,7 +318,11 @@ export const modelRoutes = defineRoutes(
     ),
     r.post(
       "/model-endpoints/chat/:id/check",
-      { params: chatEndpointParams, payload: ChatEndpointDraftRequestSchema },
+      {
+        success: ChatEndpointCheckResponseSchema,
+        params: chatEndpointParams,
+        payload: ChatEndpointDraftRequestSchema
+      },
       ({ params, payload }, { endpoints, withChatDraft }) =>
         withChatDraft(payload, (draft) => endpoints.checkChat({ draft, editing: params.id })).pipe(
           Effect.map(chatEndpointCheckResponse)
@@ -291,7 +330,11 @@ export const modelRoutes = defineRoutes(
     ),
     r.put(
       "/model-endpoints/:kind",
-      { params: endpointKindParams, payload: ModelEndpointDraftRequestSchema },
+      {
+        success: ModelEndpointSaveResponseSchema,
+        params: endpointKindParams,
+        payload: ModelEndpointDraftRequestSchema
+      },
       ({ params, payload }, { endpoints, followSearchChange, withEndpointDraft }) =>
         withEndpointDraft(payload, (draft) => endpoints.save(params.kind, draft)).pipe(
           Effect.tap((result) =>
@@ -305,7 +348,7 @@ export const modelRoutes = defineRoutes(
     ),
     r.delete(
       "/model-endpoints/:kind",
-      { params: endpointKindParams },
+      { success: ModelEndpointsResponseSchema, params: endpointKindParams },
       ({ params }, { endpoints, followSearchChange }) =>
         (params.kind === MODEL_ENDPOINT_KIND.search
           ? followSearchChange(EMBEDDING_CONTROL.off)
@@ -318,7 +361,11 @@ export const modelRoutes = defineRoutes(
     ),
     r.post(
       "/model-endpoints/:kind/check",
-      { params: endpointKindParams, payload: ModelEndpointDraftRequestSchema },
+      {
+        success: ModelEndpointCheckResponseSchema,
+        params: endpointKindParams,
+        payload: ModelEndpointDraftRequestSchema
+      },
       ({ params, payload }, { endpoints, withEndpointDraft }) =>
         withEndpointDraft(payload, (draft) => endpoints.check(params.kind, draft))
     )

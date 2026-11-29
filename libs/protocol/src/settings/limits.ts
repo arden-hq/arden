@@ -51,12 +51,14 @@ export type TokenCap = typeof TokenCapSchema.Type
 export type KeepGoing = typeof KeepGoingSchema.Type
 export type AutomationLimit = typeof AutomationLimitSchema.Type
 
-export interface LimitSettingsWire {
-  readonly arden_limit: PlanStop
-  readonly background_limit: PlanStop
-  readonly keep_going: KeepGoing
-  readonly automation_limits: Readonly<Record<string, AutomationLimit>>
-}
+export const LimitSettingsWireSchema = Schema.Struct({
+  arden_limit: PlanStopSchema,
+  background_limit: PlanStopSchema,
+  keep_going: KeepGoingSchema,
+  automation_limits: Schema.Record(Schema.String, AutomationLimitSchema)
+})
+
+export type LimitSettingsWire = typeof LimitSettingsWireSchema.Type
 
 const LimitSettingsChangeSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(LIMIT_SETTINGS_CHANGE.ardenLimit), value: PlanStopSchema }),

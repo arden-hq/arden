@@ -19,9 +19,20 @@ import {
   type UsageReportOptions,
   type WorkerAttemptPageOptions
 } from "./list-options.js"
-import { OwnerPresenceInputSchema } from "./presence.js"
-import { ResolveRunQuestionInputSchema, RunQuestionSchema } from "./questions.js"
-import { RunDetailSchema, RunEventPageSchema, RunListSchema } from "./schema.js"
+import { OwnerPresenceInputSchema, OwnerPresenceReceiptSchema } from "./presence.js"
+import {
+  ResolveRunQuestionInputSchema,
+  RunQuestionListSchema,
+  RunQuestionSchema
+} from "./questions.js"
+import { RunProgressSchema } from "./progress.js"
+import {
+  PlanLimitsReportSchema,
+  RunDetailSchema,
+  RunEventPageSchema,
+  RunListSchema
+} from "./schema.js"
+import { SessionUsageReportSchema, UsageReportSchema } from "./usage-report.js"
 
 export * from "./approval-schema.js"
 export type { OwnerPresenceInput } from "./presence.js"
@@ -80,9 +91,15 @@ const runListFilterParams = (filter: RunListFilter): SearchEntries =>
 
 export const runDecoders = {
   question: decoderFor(RunQuestionSchema, "Invalid Run question"),
+  questionList: decoderFor(RunQuestionListSchema, "Invalid Run question list"),
   detail: decoderFor(RunDetailSchema, "Invalid Run detail"),
   eventPage: decoderFor(RunEventPageSchema, "Invalid Run event page"),
-  list: decoderFor(RunListSchema, "Invalid Run list")
+  list: decoderFor(RunListSchema, "Invalid Run list"),
+  progress: decoderFor(RunProgressSchema, "Invalid Run progress"),
+  ownerPresence: decoderFor(OwnerPresenceReceiptSchema, "Invalid owner presence receipt"),
+  planLimits: decoderFor(PlanLimitsReportSchema, "Invalid plan limits"),
+  usage: decoderFor(UsageReportSchema, "Invalid usage report"),
+  sessionUsage: decoderFor(SessionUsageReportSchema, "Invalid session usage report")
 } as const
 
 const taskAttemptsRoute = routeFor(

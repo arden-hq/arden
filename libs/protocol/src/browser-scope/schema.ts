@@ -10,3 +10,9 @@ export const BrowserScopeInputSchema = Schema.Union([
   BrowserScopeSchema,
   Schema.Struct({ kind: Schema.Literal(BROWSER_SCOPE.session), sessionId: Schema.NonEmptyString })
 ])
+
+export const BrowserScopeSnapshotSchema = Schema.Struct({
+  revision: Schema.Number,
+  scope: BrowserScopeSchema,
+  sessionIds: Schema.Array(Schema.String)
+})

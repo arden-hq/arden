@@ -1,11 +1,19 @@
 import { QUERY_BOOLEAN } from "@arden-hq/protocol/common"
 import {
+  WikiArchiveResponseSchema,
   WikiDiffQuerySchema,
   WikiHistoryQuerySchema,
   WikiHistoryRestoreRequestSchema,
   WikiPageIdSchema,
+  WikiPageDiffResponseSchema,
+  WikiPageHistoryResponseSchema,
+  WikiPageLinksSchema,
   WikiPageListQuerySchema,
+  WikiPagePageSchema,
+  WikiPageSchema,
+  WikiRenamePlanSchema,
   WikiRenameRequestSchema,
+  WikiResourceDiffPageSchema,
   WikiRevisionIdSchema,
   WikiUpdateRequestSchema,
   WikiVersionDiffRouteOptionsSchema,
@@ -127,35 +135,40 @@ const pageIdParam = { pageId: WikiPageIdSchema }
 export const wikiRoutes = defineRoutes(
   Effect.all({ wiki: Wiki, sessions: SessionQueries, spaces: SpaceStore, summaries: SummaryStore }),
   (r) => [
-    r.get("/admin/wiki/pages", { query: WikiPageListQuerySchema }, ({ query }, { wiki }) =>
-      wiki
-        .list({
-          includeRedirects: query.include_redirects === QUERY_BOOLEAN.true,
-          limit: query.limit,
-          start:
-            query.start === WIKI_LIST_START.after
-              ? { kind: query.start, cursor: query.cursor }
-              : { kind: query.start }
-        })
-        .pipe(
-          Effect.map((listed) =>
-            listed.kind === WIKI_PAGE_LIST.empty
-              ? { kind: listed.kind }
-              : {
-                  kind: listed.kind,
-                  repository_head: listed.repositoryHead,
-                  pages: listed.pages.map(pageSummary),
-                  next: listed.next
-                }
+    r.get(
+      "/admin/wiki/pages",
+      { success: WikiPagePageSchema, query: WikiPageListQuerySchema },
+      ({ query }, { wiki }) =>
+        wiki
+          .list({
+            includeRedirects: query.include_redirects === QUERY_BOOLEAN.true,
+            limit: query.limit,
+            start:
+              query.start === WIKI_LIST_START.after
+                ? { kind: query.start, cursor: query.cursor }
+                : { kind: query.start }
+          })
+          .pipe(
+            Effect.map((listed) =>
+              listed.kind === WIKI_PAGE_LIST.empty
+                ? { kind: listed.kind }
+                : {
+                    kind: listed.kind,
+                    repository_head: listed.repositoryHead,
+                    pages: listed.pages.map(pageSummary),
+                    next: listed.next
+                  }
+            )
           )
-        )
     ),
-    r.get("/admin/wiki/pages/:pageId", { params: pageIdParam }, ({ params }, { wiki }) =>
-      wiki.read(params.pageId).pipe(Effect.map(pageDetail))
+    r.get(
+      "/admin/wiki/pages/:pageId",
+      { success: WikiPageSchema, params: pageIdParam },
+      ({ params }, { wiki }) => wiki.read(params.pageId).pipe(Effect.map(pageDetail))
     ),
     r.put(
       "/admin/wiki/pages/:pageId",
-      { params: pageIdParam, payload: WikiUpdateRequestSchema },
+      { success: WikiPageSchema, params: pageIdParam, payload: WikiUpdateRequestSchema },
       ({ params, payload }, { wiki }) =>
         wiki
           .update({
@@ -177,7 +190,11 @@ export const wikiRoutes = defineRoutes(
     ),
     r.post(
       "/admin/wiki/pages/:pageId/archive",
-      { params: pageIdParam, payload: WikiVersionRequestSchema },
+      {
+        success: WikiArchiveResponseSchema,
+        params: pageIdParam,
+        payload: WikiVersionRequestSchema
+      },
       ({ params, payload }, { wiki }) =>
         wiki
           .archive({
@@ -200,7 +217,7 @@ export const wikiRoutes = defineRoutes(
     ),
     r.post(
       "/admin/wiki/pages/:pageId/restore",
-      { params: pageIdParam, payload: WikiVersionRequestSchema },
+      { success: WikiPageSchema, params: pageIdParam, payload: WikiVersionRequestSchema },
       ({ params, payload }, { wiki }) =>
         wiki
           .restoreArchived({
@@ -214,7 +231,11 @@ export const wikiRoutes = defineRoutes(
     ),
     r.get(
       "/admin/wiki/pages/:pageId/history",
-      { params: pageIdParam, query: WikiHistoryQuerySchema },
+      {
+        success: WikiPageHistoryResponseSchema,
+        params: pageIdParam,
+        query: WikiHistoryQuerySchema
+      },
       ({ params, query }, { wiki }) =>
         wiki.history(params.pageId, { limit: query.limit }).pipe(
           Effect.map((result) => ({
@@ -238,6 +259,7 @@ export const wikiRoutes = defineRoutes(
     r.post(
       "/admin/wiki/pages/:pageId/history/:commitId/restore",
       {
+        success: WikiPageSchema,
         params: { pageId: WikiPageIdSchema, commitId: WikiRevisionIdSchema },
         payload: WikiHistoryRestoreRequestSchema
       },
@@ -260,7 +282,7 @@ export const wikiRoutes = defineRoutes(
     ),
     r.get(
       "/admin/wiki/pages/:pageId/diff",
-      { params: pageIdParam, query: WikiDiffQuerySchema },
+      { success: WikiPageDiffResponseSchema, params: pageIdParam, query: WikiDiffQuerySchema },
       ({ params, query }, { wiki }) =>
         wiki
           .diff(params.pageId, {
@@ -288,7 +310,11 @@ export const wikiRoutes = defineRoutes(
     ),
     r.get(
       "/admin/wiki/pages/:pageId/versions/diff",
-      { params: pageIdParam, query: WikiVersionDiffRouteOptionsSchema },
+      {
+        success: WikiResourceDiffPageSchema,
+        params: pageIdParam,
+        query: WikiVersionDiffRouteOptionsSchema
+      },
       ({ params, query }, { wiki }) =>
         wiki.versionDiff(params.pageId, query).pipe(
           Effect.map((result) => ({
@@ -301,7 +327,7 @@ export const wikiRoutes = defineRoutes(
     ),
     r.get(
       "/admin/wiki/pages/:pageId/links",
-      { params: pageIdParam },
+      { success: WikiPageLinksSchema, params: pageIdParam },
       ({ params }, { wiki, sessions, spaces, summaries }) =>
         Effect.all({
           links: wiki.links(params.pageId),
@@ -360,14 +386,17 @@ export const wikiRoutes = defineRoutes(
     ),
     r.post(
       "/admin/wiki/rename/preview",
-      { payload: WikiRenameRequestSchema },
+      { success: WikiRenamePlanSchema, payload: WikiRenameRequestSchema },
       ({ payload }, { wiki }) =>
         wiki
           .planRename(renameInput(payload))
           .pipe(Effect.map(renamePlan), Effect.mapError(writeError))
     ),
-    r.post("/admin/wiki/rename", { payload: WikiRenameRequestSchema }, ({ payload }, { wiki }) =>
-      wiki.rename(renameInput(payload)).pipe(Effect.map(renamePlan), Effect.mapError(writeError))
+    r.post(
+      "/admin/wiki/rename",
+      { success: WikiRenamePlanSchema, payload: WikiRenameRequestSchema },
+      ({ payload }, { wiki }) =>
+        wiki.rename(renameInput(payload)).pipe(Effect.map(renamePlan), Effect.mapError(writeError))
     )
   ]
 )

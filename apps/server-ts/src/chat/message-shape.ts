@@ -16,9 +16,7 @@ export interface ChatCancelReceipt {
   readonly cancelRequested: boolean
 }
 
-export interface ChatAcknowledgementReceipt {
-  readonly status: "ok"
-}
+export type ChatAcknowledgementReceipt = { readonly status: "ok" }
 
 export interface ChatMessageShape {
   readonly runnerAvailability: Stream.Stream<boolean>

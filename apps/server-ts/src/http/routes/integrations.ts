@@ -1,25 +1,52 @@
 import {
   GoogleAccountIdSchema,
+  GoogleAccountListWireSchema,
+  GoogleClientConfiguredSchema,
+  GoogleClientReplacementSchema,
+  GoogleDisconnectReceiptWireSchema,
   GoogleGrantSchema,
+  GoogleOAuthCancelWireSchema,
   GoogleOAuthClientSchema,
+  GoogleOAuthStartWireSchema,
   GoogleServiceIdSchema
 } from "@arden-hq/protocol/effect/google"
+import type { GoogleOAuthStartResponse } from "@arden-hq/protocol/google"
 import {
+  GitHubConnectionStateSchema,
   GitHubConnectRequestSchema,
   GitHubReadOnlyRequestSchema,
   McpCreateServerRequestSchema,
+  McpOAuthStartResponseSchema,
   McpOfferDeclineRequestSchema,
+  McpOfferDeclineResponseSchema,
+  McpOfferListSchema,
   McpPresetIdSchema,
+  McpPresetInstallResponseSchema,
+  McpPresetListResponseSchema,
+  McpServerListResponseSchema,
   McpServerNameSchema,
+  McpServerRemovalSchema,
+  McpServerSchema,
   McpSetEnabledRequestSchema,
   McpUpdateServerRequestSchema
 } from "@arden-hq/protocol/effect/mcp"
-import { RelayPairDecisionSchema, RelaySettingsPatchSchema } from "@arden-hq/protocol/effect/relay"
+import {
+  RelayPairDecisionSchema,
+  RelayPairOfferSchema,
+  RelaySettingsPatchSchema,
+  RelayStatusSchema
+} from "@arden-hq/protocol/effect/relay"
 import {
   MarketplaceSkillInstallInputSchema,
+  MarketplaceSkillListResponseSchema,
   MarketplaceSkillSearchQuerySchema,
   SetSkillEnabledInputSchema,
-  SkillNameSchema
+  SkillContentSchema,
+  SkillInstallReceiptSchema,
+  SkillListResponseSchema,
+  SkillNameSchema,
+  SkillRemoveReceiptSchema,
+  SkillToggleReceiptSchema
 } from "@arden-hq/protocol/effect/skills"
 import {
   GITHUB_CONNECTION,
@@ -145,12 +172,7 @@ const googleError = (error: GoogleConnectionError) => {
   return storeErrorToHttp({ reason: error.reason, message: error.message })
 }
 
-const googleOAuthResponse = (response: {
-  readonly service: string
-  readonly authorizationUrl: string
-  readonly expiresAt: string
-  readonly status: string
-}) => ({
+const googleOAuthResponse = (response: GoogleOAuthStartResponse) => ({
   service: response.service,
   authorization_url: response.authorizationUrl,
   expires_at: response.expiresAt,
@@ -192,7 +214,7 @@ export const integrationRoutes = defineRoutes(
     return { mcp, listOffers, declineOffer, google, relay, skills }
   }),
   (r) => [
-    r.get("/mcp/presets", () =>
+    r.get("/mcp/presets", { success: McpPresetListResponseSchema }, () =>
       Effect.succeed({
         presets: mcpPresetCatalog().map((preset) => ({
           id: preset.id,
@@ -213,7 +235,7 @@ export const integrationRoutes = defineRoutes(
     ),
     r.post(
       "/mcp/presets/:presetId/install",
-      { params: { presetId: McpPresetIdSchema } },
+      { success: McpPresetInstallResponseSchema, params: { presetId: McpPresetIdSchema } },
       ({ params }, { mcp }) =>
         mcpToHttp(mcp.installPreset(params.presetId)).pipe(
           Effect.map((servers) => ({
@@ -222,75 +244,94 @@ export const integrationRoutes = defineRoutes(
           }))
         )
     ),
-    r.get("/mcp/servers", (_req, { mcp }) =>
+    r.get("/mcp/servers", { success: McpServerListResponseSchema }, (_req, { mcp }) =>
       mcp.snapshot().pipe(Effect.map((servers) => ({ servers: servers.map(serverResponse) })))
     ),
-    r.post("/mcp/servers", { payload: McpCreateServerRequestSchema }, ({ payload }, { mcp }) =>
-      mcpToHttp(mcp.create(payload)).pipe(Effect.map(serverResponse))
+    r.post(
+      "/mcp/servers",
+      { success: McpServerSchema, payload: McpCreateServerRequestSchema },
+      ({ payload }, { mcp }) => mcpToHttp(mcp.create(payload)).pipe(Effect.map(serverResponse))
     ),
     r.put(
       "/mcp/servers/:name",
-      { params: mcpName, payload: McpUpdateServerRequestSchema },
+      { success: McpServerSchema, params: mcpName, payload: McpUpdateServerRequestSchema },
       ({ params, payload }, { mcp }) =>
         mcpToHttp(mcp.update(params.name, payload)).pipe(Effect.map(serverResponse))
     ),
     r.put(
       "/mcp/servers/:name/enabled",
-      { params: mcpName, payload: McpSetEnabledRequestSchema },
+      { success: McpServerSchema, params: mcpName, payload: McpSetEnabledRequestSchema },
       ({ params, payload }, { mcp }) =>
         mcpToHttp(mcp.setEnabled(params.name, payload.enabled)).pipe(Effect.map(serverResponse))
     ),
-    r.post("/mcp/servers/:name/reconnect", { params: mcpName }, ({ params }, { mcp }) =>
-      mcpToHttp(mcp.reconnect(params.name)).pipe(Effect.map(serverResponse))
+    r.post(
+      "/mcp/servers/:name/reconnect",
+      { success: McpServerSchema, params: mcpName },
+      ({ params }, { mcp }) =>
+        mcpToHttp(mcp.reconnect(params.name)).pipe(Effect.map(serverResponse))
     ),
-    r.post("/mcp/servers/:name/oauth", { params: mcpName }, ({ params }, { mcp }) =>
-      mcpToHttp(mcp.startOAuth(params.name))
+    r.post(
+      "/mcp/servers/:name/oauth",
+      { success: McpOAuthStartResponseSchema, params: mcpName },
+      ({ params }, { mcp }) => mcpToHttp(mcp.startOAuth(params.name))
     ),
-    r.delete("/mcp/servers/:name", { params: mcpName }, ({ params }, { mcp }) =>
-      mcpToHttp(mcp.remove(params.name)).pipe(
-        Effect.as({ status: "removed" as const, name: params.name })
-      )
+    r.delete(
+      "/mcp/servers/:name",
+      { success: McpServerRemovalSchema, params: mcpName },
+      ({ params }, { mcp }) =>
+        mcpToHttp(mcp.remove(params.name)).pipe(
+          Effect.as({ status: "removed" as const, name: params.name })
+        )
     ),
     r.post(
       "/mcp/offers/decline",
-      { payload: McpOfferDeclineRequestSchema },
+      { success: McpOfferDeclineResponseSchema, payload: McpOfferDeclineRequestSchema },
       ({ payload }, { declineOffer }) => declineOffer(payload)
     ),
     r.get(
       "/mcp/offers/:sessionId",
-      { params: { sessionId: Schema.NonEmptyString } },
+      { success: McpOfferListSchema, params: { sessionId: Schema.NonEmptyString } },
       ({ params }, { listOffers }) => listOffers(params.sessionId)
     ),
-    r.get("/mcp/github", (_req, { mcp }) =>
+    r.get("/mcp/github", { success: GitHubConnectionStateSchema }, (_req, { mcp }) =>
       mcpToHttp(mcp.github.state()).pipe(Effect.map(githubResponse))
     ),
-    r.post("/mcp/github/connect", { payload: GitHubConnectRequestSchema }, ({ payload }, { mcp }) =>
-      mcpToHttp(mcp.github.connect(payload)).pipe(Effect.map(githubResponse))
+    r.post(
+      "/mcp/github/connect",
+      { success: GitHubConnectionStateSchema, payload: GitHubConnectRequestSchema },
+      ({ payload }, { mcp }) =>
+        mcpToHttp(mcp.github.connect(payload)).pipe(Effect.map(githubResponse))
     ),
     r.put(
       "/mcp/github/read-only",
-      { payload: GitHubReadOnlyRequestSchema },
+      { success: GitHubConnectionStateSchema, payload: GitHubReadOnlyRequestSchema },
       ({ payload }, { mcp }) =>
         mcpToHttp(mcp.github.setReadOnly(payload.read_only)).pipe(Effect.map(githubResponse))
     ),
-    r.delete("/mcp/github", (_req, { mcp }) =>
+    r.delete("/mcp/github", { success: GitHubConnectionStateSchema }, (_req, { mcp }) =>
       mcpToHttp(mcp.github.disconnect()).pipe(Effect.map(githubResponse))
     ),
-    r.delete("/google/oauth", (_req, { google }) =>
+    r.delete("/google/oauth", { success: GoogleOAuthCancelWireSchema }, (_req, { google }) =>
       google.cancelOAuth().pipe(Effect.mapError(googleError))
     ),
     r.post(
       "/google/client/replacement",
-      { payload: Schema.Struct({ disconnectAccounts: Schema.Boolean }) },
+      {
+        success: GoogleClientReplacementSchema,
+        payload: Schema.Struct({ disconnectAccounts: Schema.Boolean })
+      },
       ({ payload }, { google }) =>
         google
           .prepareClientReplacement(payload.disconnectAccounts)
           .pipe(Effect.mapError(googleError))
     ),
-    r.post("/google/client", { payload: GoogleOAuthClientSchema }, ({ payload }, { google }) =>
-      google.configureClient(payload).pipe(Effect.mapError(googleError))
+    r.post(
+      "/google/client",
+      { success: GoogleClientConfiguredSchema, payload: GoogleOAuthClientSchema },
+      ({ payload }, { google }) =>
+        google.configureClient(payload).pipe(Effect.mapError(googleError))
     ),
-    r.get("/google/accounts", (_req, { google }) =>
+    r.get("/google/accounts", { success: GoogleAccountListWireSchema }, (_req, { google }) =>
       google.list().pipe(
         Effect.map((response) => ({
           oauth_configured: response.oauthConfigured,
@@ -309,7 +350,7 @@ export const integrationRoutes = defineRoutes(
     ),
     r.post(
       "/google/:service/oauth",
-      { params: { service: GoogleServiceIdSchema } },
+      { success: GoogleOAuthStartWireSchema, params: { service: GoogleServiceIdSchema } },
       ({ params }, { google }) =>
         google
           .startOAuth(params.service)
@@ -317,7 +358,10 @@ export const integrationRoutes = defineRoutes(
     ),
     r.post(
       "/google/accounts/:accountId/grants/:grant",
-      { params: { accountId: GoogleAccountIdSchema, grant: GoogleGrantSchema } },
+      {
+        success: GoogleOAuthStartWireSchema,
+        params: { accountId: GoogleAccountIdSchema, grant: GoogleGrantSchema }
+      },
       ({ params }, { google }) =>
         google
           .startGrantOAuth(params.grant, params.accountId)
@@ -325,7 +369,10 @@ export const integrationRoutes = defineRoutes(
     ),
     r.delete(
       "/google/:service/accounts/:accountId",
-      { params: { service: GoogleServiceIdSchema, accountId: GoogleAccountIdSchema } },
+      {
+        success: GoogleDisconnectReceiptWireSchema,
+        params: { service: GoogleServiceIdSchema, accountId: GoogleAccountIdSchema }
+      },
       ({ params }, { google }) =>
         google.disconnect(params.service, params.accountId).pipe(
           Effect.map((response) => ({
@@ -336,46 +383,57 @@ export const integrationRoutes = defineRoutes(
           Effect.mapError(googleError)
         )
     ),
-    r.get("/relay", (_req, { relay }) => relay.status()),
-    r.post("/relay/pair", (_req, { relay }) => relay.pair()),
-    r.post("/relay/pair/decision", { payload: RelayPairDecisionSchema }, ({ payload }, { relay }) =>
-      relay.decide(payload)
+    r.get("/relay", { success: RelayStatusSchema }, (_req, { relay }) => relay.status()),
+    r.post("/relay/pair", { success: RelayPairOfferSchema }, (_req, { relay }) => relay.pair()),
+    r.post(
+      "/relay/pair/decision",
+      { success: RelayStatusSchema, payload: RelayPairDecisionSchema },
+      ({ payload }, { relay }) => relay.decide(payload)
     ),
     r.delete(
       "/relay/devices/:dev",
-      { params: { dev: Schema.NonEmptyString } },
+      { success: RelayStatusSchema, params: { dev: Schema.NonEmptyString } },
       ({ params }, { relay }) => relay.remove(params.dev)
     ),
-    r.patch("/relay/settings", { payload: RelaySettingsPatchSchema }, ({ payload }, { relay }) =>
-      relay.updateSettings(payload)
+    r.patch(
+      "/relay/settings",
+      { success: RelayStatusSchema, payload: RelaySettingsPatchSchema },
+      ({ payload }, { relay }) => relay.updateSettings(payload)
     ),
-    r.get("/skills", (_req, { skills }) =>
+    r.get("/skills", { success: SkillListResponseSchema }, (_req, { skills }) =>
       skills.list().pipe(Effect.map((items) => ({ skills: items })))
     ),
-    r.get("/skills/marketplace/popular", (_req, { skills }) =>
-      skills.marketplacePopular().pipe(Effect.map((items) => ({ skills: items })))
+    r.get(
+      "/skills/marketplace/popular",
+      { success: MarketplaceSkillListResponseSchema },
+      (_req, { skills }) =>
+        skills.marketplacePopular().pipe(Effect.map((items) => ({ skills: items })))
     ),
     r.get(
       "/skills/marketplace/search",
-      { query: MarketplaceSkillSearchQuerySchema },
+      { success: MarketplaceSkillListResponseSchema, query: MarketplaceSkillSearchQuerySchema },
       ({ query }, { skills }) =>
         skills.marketplaceSearch(query.q).pipe(Effect.map((items) => ({ skills: items })))
     ),
     r.post(
       "/skills/marketplace/install",
-      { payload: MarketplaceSkillInstallInputSchema },
+      { success: SkillInstallReceiptSchema, payload: MarketplaceSkillInstallInputSchema },
       ({ payload }, { skills }) => skills.installMarketplace(payload.id)
     ),
-    r.get("/skills/:name/content", { params: skillName }, ({ params }, { skills }) =>
-      skills.content(params.name)
+    r.get(
+      "/skills/:name/content",
+      { success: SkillContentSchema, params: skillName },
+      ({ params }, { skills }) => skills.content(params.name)
     ),
     r.patch(
       "/skills/:name",
-      { params: skillName, payload: SetSkillEnabledInputSchema },
+      { success: SkillToggleReceiptSchema, params: skillName, payload: SetSkillEnabledInputSchema },
       ({ params, payload }, { skills }) => skills.setEnabled(params.name, payload.enabled)
     ),
-    r.delete("/skills/:name", { params: skillName }, ({ params }, { skills }) =>
-      skills.remove(params.name)
+    r.delete(
+      "/skills/:name",
+      { success: SkillRemoveReceiptSchema, params: skillName },
+      ({ params }, { skills }) => skills.remove(params.name)
     )
   ]
 )

@@ -55,7 +55,7 @@ export const runApprovalFields = {
   actions: ApprovalActionsDescriptorSchema
 } as const
 
-const RunApprovalSchema = withExtras(runApprovalFields)
+export const RunApprovalSchema = withExtras(runApprovalFields)
 
 export type RunApprovalText = typeof ApprovalTextSchema.Type
 export type RunApproval = typeof RunApprovalSchema.Type

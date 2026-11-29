@@ -346,6 +346,14 @@ const mapPagePage = (page: typeof WikiPagePageSchema.Type) =>
         next: page.next
       }
 
+export const WikiArchiveResponseSchema = Schema.Struct({
+  page_id: WikiPageIdSchema,
+  path: Schema.String,
+  resource_state: Schema.Literal("archived"),
+  version: Schema.String,
+  repository_head: Schema.String
+})
+
 export interface WikiArchiveResponse {
   readonly pageId: string
   readonly path: string
@@ -353,6 +361,20 @@ export interface WikiArchiveResponse {
   readonly version: string
   readonly repositoryHead: string
 }
+
+export const toWikiArchiveResponse = ({
+  page_id,
+  path,
+  resource_state,
+  version,
+  repository_head
+}: typeof WikiArchiveResponseSchema.Type): WikiArchiveResponse => ({
+  pageId: page_id,
+  path,
+  resourceState: resource_state,
+  version,
+  repositoryHead: repository_head
+})
 
 const mapPageHistoryResponse = ({
   page_id,

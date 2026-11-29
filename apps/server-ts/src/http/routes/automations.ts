@@ -1,7 +1,15 @@
+import { RecordedHistoryPageSchema } from "@arden-hq/protocol/effect/history"
 import {
+  AutomationEventCatalogSchema,
+  AutomationListSchema,
+  AutomationRunListSchema,
   AutomationRunsQuerySchema,
+  AutomationSchema,
+  DeleteAutomationResponseSchema,
   InternalCreateAutomationRequestSchema,
   ResetAutomationSettingInputSchema,
+  RunAutomationResponseSchema,
+  ToggleAutomationResponseSchema,
   UpdateAutomationInputSchema
 } from "@arden-hq/protocol/effect/automations"
 import { Effect, Schema, Stream } from "effect"
@@ -22,7 +30,7 @@ import {
 import { forApp, lifecycleSse } from "../automations/lifecycle-sse.js"
 import { badRequest, notFound, orNotFound } from "../errors.js"
 import { LOCAL_CALLER, LocalCaller } from "../middleware/local-only.js"
-import { defineRoutes, sseResponse } from "../route.js"
+import { defineRoutes, RawResponse, sseResponse } from "../route.js"
 
 const promptWriter = Effect.gen(function* () {
   const writer: PromptWriter = (yield* LocalCaller) === LOCAL_CALLER.desktop ? "owner" : "agent"
@@ -78,63 +86,80 @@ export const automationRoutes = defineRoutes(
   (r) => [
     r.get(
       "/automations/:taskId/configuration-history",
-      { params: taskIdParam, query: RecordedHistoryHttpQuerySchema },
+      {
+        success: RecordedHistoryPageSchema,
+        params: taskIdParam,
+        query: RecordedHistoryHttpQuerySchema
+      },
       ({ params, query }, { store }) => store.history({ id: params.taskId, ...query })
     ),
-    r.get("/automations", (_req, { store }) =>
+    r.get("/automations", { success: AutomationListSchema }, (_req, { store }) =>
       store.list().pipe(Effect.map((automations) => ({ automations })))
     ),
     r.post(
       "/automations",
-      { payload: InternalCreateAutomationRequestSchema },
+      { success: AutomationSchema, payload: InternalCreateAutomationRequestSchema },
       ({ payload }, { store }) =>
         promptWriter.pipe(Effect.flatMap((writer) => store.create(payload, writer)))
     ),
-    r.get("/automations/event-catalog", (_req, { google, mcp }) =>
-      availableAutomationEvents(google, mcp).pipe(Effect.map((events) => ({ events })))
+    r.get(
+      "/automations/event-catalog",
+      { success: AutomationEventCatalogSchema },
+      (_req, { google, mcp }) =>
+        availableAutomationEvents(google, mcp).pipe(Effect.map((events) => ({ events })))
     ),
     r.get(
       "/automations/events",
-      { query: automationEventQuery },
+      { success: RawResponse, query: automationEventQuery },
       ({ query, request }, { openEvents }) =>
         openEvents(query.after_seq, request.headers["last-event-id"])
     ),
-    r.get("/automations/:taskId", { params: taskIdParam }, ({ params }, { store }) =>
-      store.get(AutomationId.make(params.taskId)).pipe(Effect.flatMap(orNotFound))
+    r.get(
+      "/automations/:taskId",
+      { success: AutomationSchema, params: taskIdParam },
+      ({ params }, { store }) =>
+        store.get(AutomationId.make(params.taskId)).pipe(Effect.flatMap(orNotFound))
     ),
     r.post(
       "/automations/:taskId/description/generate",
-      { params: taskIdParam },
+      { success: AutomationSchema, params: taskIdParam },
       ({ params }, { describe }) =>
         describe(AutomationId.make(params.taskId)).pipe(Effect.flatMap(orNotFound))
     ),
     r.get(
       "/automations/:taskId/runs",
-      { params: taskIdParam, query: AutomationRunsQuerySchema },
+      { success: AutomationRunListSchema, params: taskIdParam, query: AutomationRunsQuerySchema },
       ({ params, query }, { store }) =>
         store.runs(AutomationId.make(params.taskId), query.limit).pipe(
           Effect.flatMap(orNotFound),
           Effect.map((runs) => ({ runs }))
         )
     ),
-    r.post("/automations/:taskId/toggle", { params: taskIdParam }, ({ params }, { store }) =>
-      store.toggle(AutomationId.make(params.taskId)).pipe(
-        Effect.flatMap(orNotFound),
-        Effect.map((enabled) => ({ enabled }))
-      )
-    ),
-    r.post("/automations/:taskId/run", { params: taskIdParam }, ({ params }, { runtime }) =>
-      runtime
-        .runNow(AutomationId.make(params.taskId))
-        .pipe(
-          Effect.flatMap((started) =>
-            started ? Effect.succeed({ status: "started" as const }) : Effect.fail(notFound())
-          )
+    r.post(
+      "/automations/:taskId/toggle",
+      { success: ToggleAutomationResponseSchema, params: taskIdParam },
+      ({ params }, { store }) =>
+        store.toggle(AutomationId.make(params.taskId)).pipe(
+          Effect.flatMap(orNotFound),
+          Effect.map((enabled) => ({ enabled }))
         )
+    ),
+    r.post(
+      "/automations/:taskId/run",
+      { success: RunAutomationResponseSchema, params: taskIdParam },
+      ({ params }, { runtime }) =>
+        runtime
+          .runNow(AutomationId.make(params.taskId))
+          .pipe(
+            Effect.flatMap((started) =>
+              started ? Effect.succeed({ status: "started" as const }) : Effect.fail(notFound())
+            )
+          )
     ),
     r.post(
       "/automations/:taskId/runs/:runId/run-with-event",
       {
+        success: RunAutomationResponseSchema,
         params: {
           taskId: Schema.NonEmptyString,
           runId: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))
@@ -151,7 +176,11 @@ export const automationRoutes = defineRoutes(
     ),
     r.post(
       "/automations/:taskId/reset",
-      { params: taskIdParam, payload: ResetAutomationSettingInputSchema },
+      {
+        success: AutomationSchema,
+        params: taskIdParam,
+        payload: ResetAutomationSettingInputSchema
+      },
       ({ params, payload }, { store }) =>
         store
           .resetSystemSetting(AutomationId.make(params.taskId), payload.setting)
@@ -159,7 +188,7 @@ export const automationRoutes = defineRoutes(
     ),
     r.patch(
       "/automations/:taskId",
-      { params: taskIdParam, payload: UpdateAutomationInputSchema },
+      { success: AutomationSchema, params: taskIdParam, payload: UpdateAutomationInputSchema },
       ({ params, payload }, { store }) =>
         promptWriter.pipe(
           Effect.flatMap((writer) =>
@@ -168,10 +197,13 @@ export const automationRoutes = defineRoutes(
           Effect.flatMap(orNotFound)
         )
     ),
-    r.delete("/automations/:taskId", { params: taskIdParam }, ({ params }, { store }) =>
-      store
-        .delete(AutomationId.make(params.taskId))
-        .pipe(Effect.flatMap(orNotFound), Effect.as({ status: "deleted" as const }))
+    r.delete(
+      "/automations/:taskId",
+      { success: DeleteAutomationResponseSchema, params: taskIdParam },
+      ({ params }, { store }) =>
+        store
+          .delete(AutomationId.make(params.taskId))
+          .pipe(Effect.flatMap(orNotFound), Effect.as({ status: "deleted" as const }))
     )
   ]
 )

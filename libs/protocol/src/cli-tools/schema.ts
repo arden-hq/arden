@@ -1,3 +1,5 @@
+import { Schema } from "effect"
+
 export const CLI_TOOL_SIGN_IN = {
   signedIn: "signed_in",
   signedOut: "signed_out",
@@ -9,42 +11,51 @@ export const CLI_TOOL_VERSION = { reported: "reported", unreported: "unreported"
 export const CLI_TOOL_LOGIN = { command: "command", none: "none" } as const
 export const CLI_TOOLS_PATH_SOURCE = { loginShell: "login_shell", process: "process" } as const
 
-export type CliToolSignIn = (typeof CLI_TOOL_SIGN_IN)[keyof typeof CLI_TOOL_SIGN_IN]
-export type CliToolsPathSource = (typeof CLI_TOOLS_PATH_SOURCE)[keyof typeof CLI_TOOLS_PATH_SOURCE]
+const CliToolSignInSchema = Schema.Literals(Object.values(CLI_TOOL_SIGN_IN))
+const CliToolsPathSourceSchema = Schema.Literals(Object.values(CLI_TOOLS_PATH_SOURCE))
 
-export type CliToolSkill =
-  | { readonly kind: typeof CLI_TOOL_SKILL.builtIn; readonly name: string }
-  | {
-      readonly kind: typeof CLI_TOOL_SKILL.installed
-      readonly name: string
-      readonly enabled: boolean
-    }
-  | { readonly kind: typeof CLI_TOOL_SKILL.none }
+const CliToolSkillSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(CLI_TOOL_SKILL.builtIn), name: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal(CLI_TOOL_SKILL.installed),
+    name: Schema.String,
+    enabled: Schema.Boolean
+  }),
+  Schema.Struct({ kind: Schema.Literal(CLI_TOOL_SKILL.none) })
+])
 
-export type CliToolVersion =
-  | { readonly kind: typeof CLI_TOOL_VERSION.reported; readonly text: string }
-  | { readonly kind: typeof CLI_TOOL_VERSION.unreported }
+const CliToolVersionSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(CLI_TOOL_VERSION.reported), text: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal(CLI_TOOL_VERSION.unreported) })
+])
 
-export type CliToolLogin =
-  | { readonly kind: typeof CLI_TOOL_LOGIN.command; readonly command: string }
-  | { readonly kind: typeof CLI_TOOL_LOGIN.none }
+const CliToolLoginSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(CLI_TOOL_LOGIN.command), command: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal(CLI_TOOL_LOGIN.none) })
+])
 
-export interface CliTool {
-  readonly id: string
-  readonly name: string
-  readonly description: string
-  readonly command: string
-  readonly path: string
-  readonly version: CliToolVersion
-  readonly sign_in: CliToolSignIn
-  readonly login: CliToolLogin
-  readonly skill: CliToolSkill
-  readonly [key: string]: unknown
-}
+const CliToolSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  command: Schema.String,
+  path: Schema.String,
+  version: CliToolVersionSchema,
+  sign_in: CliToolSignInSchema,
+  login: CliToolLoginSchema,
+  skill: CliToolSkillSchema
+})
 
-export interface CliToolsReport {
-  readonly tools: readonly CliTool[]
-  readonly path_source: CliToolsPathSource
-  readonly checked_at: string
-  readonly [key: string]: unknown
-}
+export const CliToolsReportSchema = Schema.Struct({
+  tools: Schema.Array(CliToolSchema),
+  path_source: CliToolsPathSourceSchema,
+  checked_at: Schema.String
+})
+
+export type CliToolSignIn = typeof CliToolSignInSchema.Type
+export type CliToolsPathSource = typeof CliToolsPathSourceSchema.Type
+export type CliToolSkill = typeof CliToolSkillSchema.Type
+export type CliToolVersion = typeof CliToolVersionSchema.Type
+export type CliToolLogin = typeof CliToolLoginSchema.Type
+export type CliTool = typeof CliToolSchema.Type
+export type CliToolsReport = typeof CliToolsReportSchema.Type

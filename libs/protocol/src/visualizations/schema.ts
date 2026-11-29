@@ -60,4 +60,6 @@ export const VisualizationManifestResponseSchema = Schema.Union([
   })
 ])
 
+export const VisualizationManifestListSchema = Schema.Array(VisualizationManifestResponseSchema)
+
 export type VisualizationManifest = typeof VisualizationManifestResponseSchema.Type

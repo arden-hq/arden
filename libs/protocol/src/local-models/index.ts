@@ -1,3 +1,6 @@
+import { decoderFor } from "../common/boundary.js"
+import { LocalModelsStatusSchema } from "./schema.js"
+
 export {
   LOCAL_MODEL_INSTALL_REASON,
   LOCAL_MODEL_INSTALL_STATE,
@@ -9,6 +12,10 @@ export {
   type LocalModelRuntime,
   type LocalModelsStatus
 } from "./schema.js"
+
+export const localModelsDecoders = {
+  status: decoderFor(LocalModelsStatusSchema, "Invalid local models status")
+} as const
 
 export const localModelsRoutes = {
   status: "/local-models",

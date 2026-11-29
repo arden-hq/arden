@@ -17,43 +17,52 @@ export const RELAY_SETTING = {
 
 const Dev = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{22}$/))
 
-export type RelayConnection = (typeof RELAY_CONNECTION)[keyof typeof RELAY_CONNECTION]
+const RelayConnectionSchema = Schema.Literals(Object.values(RELAY_CONNECTION))
 
-export type RelayDevicePresence =
-  | { readonly state: typeof RELAY_PRESENCE.online }
-  | { readonly state: typeof RELAY_PRESENCE.offline; readonly last_seen_at: string }
-  | { readonly state: typeof RELAY_PRESENCE.unseen }
+const RelayDevicePresenceSchema = Schema.Union([
+  Schema.Struct({ state: Schema.Literal(RELAY_PRESENCE.online) }),
+  Schema.Struct({ state: Schema.Literal(RELAY_PRESENCE.offline), last_seen_at: Schema.String }),
+  Schema.Struct({ state: Schema.Literal(RELAY_PRESENCE.unseen) })
+])
 
-export interface RelayDevice {
-  readonly dev: string
-  readonly name: string
-  readonly added_at: string
-  readonly presence: RelayDevicePresence
-}
+const RelayDeviceSchema = Schema.Struct({
+  dev: Schema.String,
+  name: Schema.String,
+  added_at: Schema.String,
+  presence: RelayDevicePresenceSchema
+})
 
-export type RelayPairRequestState =
-  | { readonly kind: typeof RELAY_PAIR_REQUEST.none }
-  | {
-      readonly kind: typeof RELAY_PAIR_REQUEST.waiting
-      readonly dev: string
-      readonly name: string
-      readonly code: string
-    }
+const RelayPairRequestStateSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(RELAY_PAIR_REQUEST.none) }),
+  Schema.Struct({
+    kind: Schema.Literal(RELAY_PAIR_REQUEST.waiting),
+    dev: Schema.String,
+    name: Schema.String,
+    code: Schema.String
+  })
+])
 
-export interface RelayStatus {
-  readonly connection: RelayConnection
-  readonly enabled: boolean
-  readonly relay_url: string
-  readonly keep_awake: boolean
-  readonly keeping_awake: number
-  readonly pair_request: RelayPairRequestState
-  readonly devices: readonly RelayDevice[]
-}
+export const RelayStatusSchema = Schema.Struct({
+  connection: RelayConnectionSchema,
+  enabled: Schema.Boolean,
+  relay_url: Schema.String,
+  keep_awake: Schema.Boolean,
+  keeping_awake: Schema.Number,
+  pair_request: RelayPairRequestStateSchema,
+  devices: Schema.Array(RelayDeviceSchema)
+})
 
-export interface RelayPairOffer {
-  readonly link: string
-  readonly expires_at: string
-}
+export const RelayPairOfferSchema = Schema.Struct({
+  link: Schema.String,
+  expires_at: Schema.String
+})
+
+export type RelayConnection = typeof RelayConnectionSchema.Type
+export type RelayDevicePresence = typeof RelayDevicePresenceSchema.Type
+export type RelayDevice = typeof RelayDeviceSchema.Type
+export type RelayPairRequestState = typeof RelayPairRequestStateSchema.Type
+export type RelayStatus = typeof RelayStatusSchema.Type
+export type RelayPairOffer = typeof RelayPairOfferSchema.Type
 
 export const RelayPairDecisionSchema = Schema.Struct({
   dev: Dev,

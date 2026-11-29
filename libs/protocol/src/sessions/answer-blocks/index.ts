@@ -1,8 +1,12 @@
 import { Schema } from "effect"
-import { routeFor, strictEncoderFor } from "../../common/boundary.js"
+import { decoderFor, routeFor, strictEncoderFor } from "../../common/boundary.js"
 import { encodeSegment, routeSegment } from "../../common/routes.js"
 import { NonNegativeIntSchema } from "../../common/schema.js"
-import { SaveAnswerBlockInputSchema } from "./schema.js"
+import {
+  AnswerBlockStatesSchema,
+  SaveAnswerBlockInputSchema,
+  SavedAnswerBlockSchema
+} from "./schema.js"
 
 export type * from "./schema.js"
 
@@ -22,6 +26,11 @@ const blockRoute = routeFor(
 
 export const answerBlockRequests = {
   save: strictEncoderFor(SaveAnswerBlockInputSchema, "Invalid answer block values request")
+} as const
+
+export const answerBlockDecoders = {
+  states: decoderFor(AnswerBlockStatesSchema, "Invalid answer block states"),
+  block: decoderFor(SavedAnswerBlockSchema, "Invalid saved answer block")
 } as const
 
 export const answerBlockRoutes = {

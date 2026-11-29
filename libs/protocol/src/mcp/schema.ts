@@ -209,15 +209,41 @@ export const McpOfferDeclineRequestSchema = Schema.Struct({
   tool_call_id: Schema.NonEmptyString
 })
 
-export interface McpOfferRecord {
-  readonly tool_call_id: string
-  readonly outcome: "open" | "connected" | "declined" | "expired"
-  readonly offered_at: string
-}
+export const MCP_OFFER_OUTCOME = {
+  open: "open",
+  connected: "connected",
+  declined: "declined",
+  expired: "expired"
+} as const
 
-export interface McpOfferList {
-  readonly offers: ReadonlyArray<McpOfferRecord>
-}
+export const MCP_OFFER_DECLINE_OUTCOME = {
+  declined: "declined",
+  alreadyAnswered: "already_answered"
+} as const
+
+export const McpOfferRecordSchema = Schema.Struct({
+  tool_call_id: Schema.String,
+  outcome: Schema.Literals(Object.values(MCP_OFFER_OUTCOME)),
+  offered_at: Schema.String
+})
+
+export const McpOfferListSchema = Schema.Struct({
+  offers: Schema.Array(McpOfferRecordSchema)
+})
+
+export const McpOfferDeclineResponseSchema = Schema.Struct({
+  outcome: Schema.Literals(Object.values(MCP_OFFER_DECLINE_OUTCOME))
+})
+
+export const McpServerRemovalSchema = Schema.Struct({
+  status: Schema.Literal("removed"),
+  name: Schema.String
+})
+
+export type McpOfferRecord = typeof McpOfferRecordSchema.Type
+export type McpOfferList = typeof McpOfferListSchema.Type
+export type McpOfferDeclineResponse = typeof McpOfferDeclineResponseSchema.Type
+export type McpServerRemoval = typeof McpServerRemovalSchema.Type
 
 const McpConnectionStatusSchema = Schema.Literals(Object.values(MCP_CONNECTION_STATUS))
 

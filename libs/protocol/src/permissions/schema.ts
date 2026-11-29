@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import type { AutomationToolScope } from "../automations/schema.js"
+import { AutomationToolScopeSchema } from "../automations/schema.js"
 import { nonRelativePathSegment } from "../common/routes.js"
 import { withExtras } from "../common/schema.js"
 import { SpaceApprovalModeSchema } from "../spaces/schema.js"
@@ -174,29 +174,44 @@ export const SessionPermissionPatchRequestSchema = Schema.Struct({
   approval_mode: ApprovalModeSchema
 })
 
-export type SessionPermission =
-  | {
-      readonly kind: typeof SESSION_PERMISSION.chat
-      readonly approval_mode: ApprovalMode
-    }
-  | {
-      readonly kind: typeof SESSION_PERMISSION.automation
-      readonly automation_id: string
-      readonly tool_scope: AutomationToolScope
-      readonly approval:
-        | { readonly kind: typeof AUTOMATION_APPROVAL.space; readonly approval_mode: ApprovalMode }
-        | { readonly kind: typeof AUTOMATION_APPROVAL.own; readonly auto_approve: boolean }
-    }
-  | {
-      readonly kind: typeof SESSION_PERMISSION.inherited
-      readonly mode:
-        | { readonly kind: typeof INHERITED_MODE.set; readonly approval_mode: ApprovalMode }
-        | { readonly kind: typeof INHERITED_MODE.unset }
-    }
+export const SessionPermissionSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal(SESSION_PERMISSION.chat),
+    approval_mode: ApprovalModeSchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(SESSION_PERMISSION.automation),
+    automation_id: Schema.String,
+    tool_scope: AutomationToolScopeSchema,
+    approval: Schema.Union([
+      Schema.Struct({
+        kind: Schema.Literal(AUTOMATION_APPROVAL.space),
+        approval_mode: ApprovalModeSchema
+      }),
+      Schema.Struct({ kind: Schema.Literal(AUTOMATION_APPROVAL.own), auto_approve: Schema.Boolean })
+    ])
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(SESSION_PERMISSION.inherited),
+    mode: Schema.Union([
+      Schema.Struct({
+        kind: Schema.Literal(INHERITED_MODE.set),
+        approval_mode: ApprovalModeSchema
+      }),
+      Schema.Struct({ kind: Schema.Literal(INHERITED_MODE.unset) })
+    ])
+  })
+])
+
+export type SessionPermission = typeof SessionPermissionSchema.Type
 
 const CompiledRuleSchema = withExtras({
   decision: RuleDecisionSchema,
   subject: CompiledSubjectSchema
+})
+
+export const CommandSandboxResponseSchema = Schema.Struct({
+  status: Schema.Literals(Object.values(COMMAND_SANDBOX_STATUS))
 })
 
 export const PermissionWordsSchema = Schema.Struct({
@@ -204,15 +219,19 @@ export const PermissionWordsSchema = Schema.Struct({
   list: RuleListSchema
 })
 
-export interface PermissionWordsCompiled {
-  readonly decision: PermissionRuleDecision
-  readonly rules: ReadonlyArray<{
-    readonly decision: PermissionRuleDecision
-    readonly subject: typeof CompiledSubjectSchema.Type
-    readonly shown: PermissionRuleSubject
-  }>
-  readonly dropped: ReadonlyArray<string>
-}
+export const PermissionWordsCompiledSchema = Schema.Struct({
+  decision: RuleDecisionSchema,
+  rules: Schema.Array(
+    Schema.Struct({
+      decision: RuleDecisionSchema,
+      subject: CompiledSubjectSchema,
+      shown: PermissionRuleSubjectSchema
+    })
+  ),
+  dropped: Schema.Array(Schema.String)
+})
+
+export type PermissionWordsCompiled = typeof PermissionWordsCompiledSchema.Type
 
 const WordsRuleReplacesSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(WORDS_RULE_REPLACES.nothing) }),

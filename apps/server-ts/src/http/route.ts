@@ -45,15 +45,20 @@ type DecodedPayload<B extends PayloadInput | undefined> = B extends Schema.Top
   : undefined
 
 interface RouteSpec<
+  S extends Schema.Top,
   P extends ParamsInput | undefined = undefined,
   Q extends QueryInput | undefined = undefined,
   B extends PayloadInput | undefined = undefined
 > {
+  readonly success: S
   readonly params?: P
   readonly query?: Q
   readonly payload?: B
   readonly status?: number
 }
+
+export const RawResponse = Schema.declare(HttpServerResponse.isHttpServerResponse)
+export const NoBody = Schema.Void
 
 interface RouteInput<
   P extends ParamsInput | undefined,
@@ -68,10 +73,11 @@ interface RouteInput<
 
 type RouteHandler<
   Ctx,
+  S extends Schema.Top,
   P extends ParamsInput | undefined,
   Q extends QueryInput | undefined,
   B extends PayloadInput | undefined
-> = (input: RouteInput<P, Q, B>, ctx: Ctx) => Effect.Effect<unknown, unknown, Scope.Scope>
+> = (input: RouteInput<P, Q, B>, ctx: Ctx) => Effect.Effect<S["Type"], unknown, Scope.Scope>
 
 interface DefinedRoute<Ctx> extends RouteEntry {
   readonly build: (ctx: Ctx, services: Context.Context<never>) => HttpRouter.Route<never, never>
@@ -83,18 +89,15 @@ export interface RouteGroup<R = never> {
 }
 
 interface RouteAdder<Ctx> {
-  (
-    path: HttpRouter.PathInput,
-    handler: RouteHandler<Ctx, undefined, undefined, undefined>
-  ): DefinedRoute<Ctx>
   <
+    S extends Schema.Top,
     P extends ParamsInput | undefined = undefined,
     Q extends QueryInput | undefined = undefined,
     B extends PayloadInput | undefined = undefined
   >(
     path: HttpRouter.PathInput,
-    spec: RouteSpec<P, Q, B>,
-    handler: RouteHandler<Ctx, P, Q, B>
+    spec: RouteSpec<S, P, Q, B>,
+    handler: RouteHandler<Ctx, S, P, Q, B>
   ): DefinedRoute<Ctx>
 }
 
@@ -175,15 +178,17 @@ const handleRouteError = (
 
 const makeRoute = <
   Ctx,
+  S extends Schema.Top,
   P extends ParamsInput | undefined = undefined,
   Q extends QueryInput | undefined = undefined,
   B extends PayloadInput | undefined = undefined
 >(
   method: RouteMethod,
   path: HttpRouter.PathInput,
-  spec: RouteSpec<P, Q, B>,
-  handler: RouteHandler<Ctx, P, Q, B>
+  spec: RouteSpec<S, P, Q, B>,
+  handler: RouteHandler<Ctx, S, P, Q, B>
 ): DefinedRoute<Ctx> => {
+  const encodeSuccess = Schema.encodeUnknownEffect(spec.success)
   const decodeParams =
     spec.params === undefined ? undefined : Schema.decodeUnknownEffect(Schema.Struct(spec.params))
   const querySchema = spec.query === undefined ? undefined : toQuerySchema(spec.query)
@@ -226,8 +231,9 @@ const makeRoute = <
             ctx
           )
           if (HttpServerResponse.isHttpServerResponse(result)) return result
-          if (result === undefined) return HttpServerResponse.empty({ status })
-          return HttpServerResponse.jsonUnsafe(result, { status })
+          const encoded = yield* encodeSuccess(result)
+          if (encoded === undefined) return HttpServerResponse.empty({ status })
+          return HttpServerResponse.jsonUnsafe(encoded, { status })
         }).pipe(
           Effect.catch((error) => handleRouteError(method, path, error)),
           Effect.provideContext(services)
@@ -243,25 +249,10 @@ const makeRoute = <
   }
 }
 
-const makeMethod = <Ctx>(method: RouteMethod): RouteAdder<Ctx> => {
-  function add(
-    path: HttpRouter.PathInput,
-    specOrHandler:
-      | RouteSpec<ParamsInput | undefined, QueryInput | undefined, PayloadInput | undefined>
-      | RouteHandler<Ctx, undefined, undefined, undefined>,
-    maybeHandler?: RouteHandler<
-      Ctx,
-      ParamsInput | undefined,
-      QueryInput | undefined,
-      PayloadInput | undefined
-    >
-  ): DefinedRoute<Ctx> {
-    if (typeof specOrHandler === "function") return makeRoute(method, path, {}, specOrHandler)
-    if (maybeHandler === undefined) throw new Error(`Route ${method} ${path} is missing a handler`)
-    return makeRoute(method, path, specOrHandler, maybeHandler)
-  }
-  return add
-}
+const makeMethod =
+  <Ctx>(method: RouteMethod): RouteAdder<Ctx> =>
+  (path, spec, handler) =>
+    makeRoute(method, path, spec, handler)
 
 export const defineRoutes = <Ctx, RInit>(
   init: Effect.Effect<Ctx, never, RInit>,

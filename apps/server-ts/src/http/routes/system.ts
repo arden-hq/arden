@@ -1,15 +1,40 @@
-import { BrowserProcedureEnabledSchema } from "@arden-hq/protocol/effect/browser-procedures"
+import {
+  BrowserProcedureDetailSchema,
+  BrowserProcedureEnabledSchema,
+  BrowserProcedureListSchema,
+  BrowserProcedureReceiptSchema
+} from "@arden-hq/protocol/effect/browser-procedures"
+import { CliToolsReportSchema } from "@arden-hq/protocol/effect/cli-tools"
+import {
+  ComputerPreviewSchema,
+  ComputerSetupSchema,
+  ComputerStatusSchema
+} from "@arden-hq/protocol/effect/computer"
 import { ConfigPatchRequestSchema } from "@arden-hq/protocol/effect/config"
-import { ContextCompactionRequestSchema } from "@arden-hq/protocol/effect/context"
-import { ModelResetRequestSchema, toModelSettingsPatch } from "@arden-hq/protocol/effect/models"
+import {
+  ContextCompactionRequestSchema,
+  ContextCompactionResponseSchema
+} from "@arden-hq/protocol/effect/context"
+import { HealthResponseSchema } from "@arden-hq/protocol/effect/health"
+import {
+  ModelResetRequestSchema,
+  ModelSettingsResponseSchema,
+  toModelSettingsPatch
+} from "@arden-hq/protocol/effect/models"
 import {
   decodeIntelligenceSettingsPatchRequestEffect,
   decodeLimitSettingsPatchRequestEffect,
   IntelligenceSettingsPatchRequestSchema,
+  IntelligenceSettingsWireSchema,
   LimitSettingsPatchRequestSchema,
+  LimitSettingsWireSchema,
   limitSettingsResponse
 } from "@arden-hq/protocol/effect/settings"
-import { SourceTitleRequestSchema } from "@arden-hq/protocol/effect/source-titles"
+import {
+  SourceTitleRequestSchema,
+  SourceTitleResponseSchema
+} from "@arden-hq/protocol/effect/source-titles"
+import { ToolCatalogResponseSchema } from "@arden-hq/protocol/effect/tools"
 import { CONTEXT_COMPACTION_STATUS } from "@arden-hq/protocol/context"
 import type { IntelligenceSettings } from "@arden-hq/protocol/settings"
 import type { ToolPolicy } from "@arden-hq/protocol/tools"
@@ -91,7 +116,7 @@ export const healthRoutes = defineRoutes(
     return { config, models }
   }),
   (r) => [
-    r.get("/health", (_req, { config, models }) =>
+    r.get("/health", { success: HealthResponseSchema }, (_req, { config, models }) =>
       Effect.succeed({
         status: "ok" as const,
         version: config.version,
@@ -140,20 +165,22 @@ export const systemRoutes = defineRoutes(
     }
   }),
   (r) => [
-    r.get("/config", (_req, { readConfig }) => readConfig()),
+    r.get("/config", { success: ModelSettingsResponseSchema }, (_req, { readConfig }) =>
+      readConfig()
+    ),
     r.patch(
       "/config",
-      { payload: ConfigPatchRequestSchema },
+      { success: ModelSettingsResponseSchema, payload: ConfigPatchRequestSchema },
       ({ payload }, { models, readConfig }) =>
         models.patch(toModelSettingsPatch(payload)).pipe(Effect.andThen(readConfig()))
     ),
     r.post(
       "/config/models/reset",
-      { payload: ModelResetRequestSchema },
+      { success: ModelSettingsResponseSchema, payload: ModelResetRequestSchema },
       ({ payload }, { models, readConfig }) =>
         models.reset(payload.scope).pipe(Effect.andThen(readConfig()))
     ),
-    r.get("/tools", (_req, { registry }) =>
+    r.get("/tools", { success: ToolCatalogResponseSchema }, (_req, { registry }) =>
       registry.catalog().pipe(
         Effect.map(({ tools, unlisted }) => ({
           unlisted,
@@ -170,22 +197,34 @@ export const systemRoutes = defineRoutes(
         }))
       )
     ),
-    r.get("/cli-tools", (_req, { cliTools }) => cliTools.current()),
-    r.post("/cli-tools/refresh", (_req, { cliTools }) => cliTools.refresh()),
-    r.post("/source-titles", { payload: SourceTitleRequestSchema }, ({ payload }, { sources }) =>
-      Effect.promise(async () => ({ sources: await sources.read(payload.sources) }))
+    r.get("/cli-tools", { success: CliToolsReportSchema }, (_req, { cliTools }) =>
+      cliTools.current()
     ),
-    r.post("/compact", { payload: ContextCompactionRequestSchema }, ({ payload }, { compaction }) =>
-      compaction
-        .manual(payload.session_id)
-        .pipe(Effect.map(compactionResponse), Effect.mapError(compactionError))
+    r.post("/cli-tools/refresh", { success: CliToolsReportSchema }, (_req, { cliTools }) =>
+      cliTools.refresh()
     ),
-    r.get("/settings/intelligence", (_req, { intelligence }) =>
-      intelligence.settings().pipe(Effect.map(intelligenceResponse))
+    r.post(
+      "/source-titles",
+      { success: SourceTitleResponseSchema, payload: SourceTitleRequestSchema },
+      ({ payload }, { sources }) =>
+        Effect.promise(async () => ({ sources: await sources.read(payload.sources) }))
+    ),
+    r.post(
+      "/compact",
+      { success: ContextCompactionResponseSchema, payload: ContextCompactionRequestSchema },
+      ({ payload }, { compaction }) =>
+        compaction
+          .manual(payload.session_id)
+          .pipe(Effect.map(compactionResponse), Effect.mapError(compactionError))
+    ),
+    r.get(
+      "/settings/intelligence",
+      { success: IntelligenceSettingsWireSchema },
+      (_req, { intelligence }) => intelligence.settings().pipe(Effect.map(intelligenceResponse))
     ),
     r.patch(
       "/settings/intelligence",
-      { payload: IntelligenceSettingsPatchRequestSchema },
+      { success: IntelligenceSettingsWireSchema, payload: IntelligenceSettingsPatchRequestSchema },
       ({ payload }, { intelligence }) =>
         decodeIntelligenceSettingsPatchRequestEffect(payload).pipe(
           Effect.mapError(badRequest),
@@ -193,12 +232,12 @@ export const systemRoutes = defineRoutes(
           Effect.map(intelligenceResponse)
         )
     ),
-    r.get("/settings/limits", (_req, { limits }) =>
+    r.get("/settings/limits", { success: LimitSettingsWireSchema }, (_req, { limits }) =>
       limits.settings().pipe(Effect.map(limitSettingsResponse))
     ),
     r.patch(
       "/settings/limits",
-      { payload: LimitSettingsPatchRequestSchema },
+      { success: LimitSettingsWireSchema, payload: LimitSettingsPatchRequestSchema },
       ({ payload }, { limits }) =>
         decodeLimitSettingsPatchRequestEffect(payload).pipe(
           Effect.mapError(badRequest),
@@ -206,42 +245,56 @@ export const systemRoutes = defineRoutes(
           Effect.map(limitSettingsResponse)
         )
     ),
-    r.get("/computer/setup", (_req, { computer }) => Effect.sync(computer.setupStatus)),
-    r.post("/computer/setup/install", (_req, { computer }) =>
+    r.get("/computer/setup", { success: ComputerSetupSchema }, (_req, { computer }) =>
+      Effect.sync(computer.setupStatus)
+    ),
+    r.post("/computer/setup/install", { success: ComputerSetupSchema }, (_req, { computer }) =>
       Effect.tryPromise(() => computer.setup.start().then(computer.setupStatus))
     ),
-    r.post("/computer/setup/stop", (_req, { computer }) =>
+    r.post("/computer/setup/stop", { success: ComputerSetupSchema }, (_req, { computer }) =>
       Effect.tryPromise(() => computer.setup.stop().then(computer.setupStatus))
     ),
-    r.post("/computer/setup/permissions", (_req, { computer }) =>
+    r.post("/computer/setup/permissions", { success: ComputerSetupSchema }, (_req, { computer }) =>
       Effect.sync(() => {
         computer.permissions()
         return computer.setupStatus()
       })
     ),
-    r.get("/computer/preview", (_req, { computer }) =>
+    r.get("/computer/preview", { success: ComputerPreviewSchema }, (_req, { computer }) =>
       Effect.sync(() => computer.control.preview())
     ),
-    r.get("/computer", (_req, { computer }) => Effect.sync(() => computer.control.status())),
-    r.post("/computer/pause", (_req, { computer }) =>
+    r.get("/computer", { success: ComputerStatusSchema }, (_req, { computer }) =>
+      Effect.sync(() => computer.control.status())
+    ),
+    r.post("/computer/pause", { success: ComputerStatusSchema }, (_req, { computer }) =>
       Effect.tryPromise(computer.pause).pipe(Effect.map(() => computer.control.status()))
     ),
-    r.post("/computer/resume", (_req, { computer }) =>
+    r.post("/computer/resume", { success: ComputerStatusSchema }, (_req, { computer }) =>
       Effect.tryPromise(computer.resume).pipe(Effect.map(() => computer.control.status()))
     ),
-    r.get("/browser-procedures", (_req, { procedureStore }) => procedureStore.list()),
+    r.get(
+      "/browser-procedures",
+      { success: BrowserProcedureListSchema },
+      (_req, { procedureStore }) => procedureStore.list()
+    ),
     r.patch(
       "/browser-procedures/settings",
-      { payload: BrowserProcedureEnabledSchema },
+      { success: BrowserProcedureReceiptSchema, payload: BrowserProcedureEnabledSchema },
       ({ payload }, { procedureStore }) =>
         procedureStore.enable(payload.enabled).pipe(Effect.as({ ok: true as const }))
     ),
-    r.get("/browser-procedures/:id", { params: procedureId }, ({ params }, { procedures }) =>
-      procedures.detail(params.id).pipe(Effect.flatMap(orNotFound))
+    r.get(
+      "/browser-procedures/:id",
+      { success: BrowserProcedureDetailSchema, params: procedureId },
+      ({ params }, { procedures }) => procedures.detail(params.id).pipe(Effect.flatMap(orNotFound))
     ),
     r.patch(
       "/browser-procedures/:id",
-      { params: procedureId, payload: BrowserProcedureEnabledSchema },
+      {
+        success: BrowserProcedureReceiptSchema,
+        params: procedureId,
+        payload: BrowserProcedureEnabledSchema
+      },
       ({ params, payload }, { procedureStore }) =>
         procedureStore.enable(payload.enabled, params.id).pipe(Effect.as({ ok: true as const }))
     )

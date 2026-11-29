@@ -1,8 +1,12 @@
-import { strictEncoderFor } from "../common/boundary.js"
-import { DismissInboxRequestSchema, MarkInboxReadRequestSchema } from "./schema.js"
+import { decoderFor, strictEncoderFor } from "../common/boundary.js"
+import { DismissInboxRequestSchema, InboxViewSchema, MarkInboxReadRequestSchema } from "./schema.js"
 
 export { INBOX_ITEM_LIMIT, INBOX_ITEM_SOURCE, INBOX_SCOPE, INBOX_SPACE } from "./schema.js"
 export type * from "./schema.js"
+
+export const inboxDecoders = {
+  view: decoderFor(InboxViewSchema, "Invalid Inbox view")
+} as const
 
 export const inboxRequests = {
   markRead: strictEncoderFor(MarkInboxReadRequestSchema, "Invalid Inbox read request"),

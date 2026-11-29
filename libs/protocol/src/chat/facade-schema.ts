@@ -32,27 +32,27 @@ const chatResult = Schema.String.check(Schema.isMaxLength(100_000))
 export const ActiveRunStatusSchema = Schema.Literals(ACTIVE_RUN_STATUSES)
 export type ActiveRunStatus = typeof ActiveRunStatusSchema.Type
 
-export interface ActiveRunSummary {
-  readonly [x: string]: unknown
-  readonly run_id: string
-  readonly turn_id: string
-  readonly session_id: string
-  readonly status: ActiveRunStatus
-  readonly created_at: string
-  readonly updated_at: string
-  readonly age_seconds: number
-  readonly idle_seconds: number
-  readonly message_count: number
-  readonly pending_injections: number
-  readonly approvals_pending: number
-}
+const ActiveRunSummarySchema = withExtras({
+  run_id: Schema.String,
+  turn_id: Schema.String,
+  session_id: Schema.String,
+  status: ActiveRunStatusSchema,
+  created_at: Schema.String,
+  updated_at: Schema.String,
+  age_seconds: Schema.Number,
+  idle_seconds: Schema.Number,
+  message_count: Schema.Number,
+  pending_injections: Schema.Number,
+  approvals_pending: Schema.Number
+})
+export type ActiveRunSummary = typeof ActiveRunSummarySchema.Type
 
-export interface RunsStatus {
-  readonly [x: string]: unknown
-  readonly observed_at: string
-  readonly total_retained: number
-  readonly active_runs: ReadonlyArray<ActiveRunSummary>
-}
+export const RunsStatusSchema = withExtras({
+  observed_at: Schema.String,
+  total_retained: Schema.Number,
+  active_runs: Schema.Array(ActiveRunSummarySchema)
+})
+export type RunsStatus = typeof RunsStatusSchema.Type
 
 export const ChatReplyContextSchema = Schema.Struct({
   messageId: chatIdentifier,
@@ -242,20 +242,19 @@ export const ChatReceiptResponseSchema = withExtras({
 
 export type ChatReceipt = typeof ChatReceiptResponseSchema.Type
 
-export interface ChatAcknowledgement {
-  readonly [x: string]: unknown
-  readonly status: "ok"
-}
+export const ChatAcknowledgementSchema = withExtras({ status: Schema.Literal("ok") })
+export type ChatAcknowledgement = typeof ChatAcknowledgementSchema.Type
 
-export interface ConnectionResumeResponse {
-  readonly [x: string]: unknown
-  readonly resumed: ReadonlyArray<{
-    readonly [x: string]: unknown
-    readonly run_id: string
-    readonly tool_id: string
-    readonly connection_id: string
-  }>
-}
+export const ConnectionResumeResponseSchema = withExtras({
+  resumed: Schema.Array(
+    withExtras({
+      run_id: Schema.String,
+      tool_id: Schema.String,
+      connection_id: Schema.String
+    })
+  )
+})
+export type ConnectionResumeResponse = typeof ConnectionResumeResponseSchema.Type
 
 export const CancelResponseSchema = withExtras({
   status: Schema.Literal("cancelling"),

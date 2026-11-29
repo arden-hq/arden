@@ -1,10 +1,16 @@
-import { routeFor, strictEncoderFor } from "../common/boundary.js"
+import { decoderFor, routeFor, strictEncoderFor } from "../common/boundary.js"
 import {
   MarketplaceSkillInstallInputSchema,
+  MarketplaceSkillListResponseSchema,
   MarketplaceSkillSearchTextSchema,
   SetSkillEnabledInputSchema,
   SKILL_NAME_PATTERN,
-  SkillNameSchema
+  SkillContentSchema,
+  SkillInstallReceiptSchema,
+  SkillListResponseSchema,
+  SkillNameSchema,
+  SkillRemoveReceiptSchema,
+  SkillToggleReceiptSchema
 } from "./schema.js"
 
 export * from "./schema.js"
@@ -14,6 +20,15 @@ const encodeInstall = strictEncoderFor(
   "Invalid marketplace skill install request"
 )
 const encodeEnabled = strictEncoderFor(SetSkillEnabledInputSchema, "Invalid skill toggle request")
+
+export const skillDecoders = {
+  list: decoderFor(SkillListResponseSchema, "Invalid skill list"),
+  marketplace: decoderFor(MarketplaceSkillListResponseSchema, "Invalid marketplace skill list"),
+  installed: decoderFor(SkillInstallReceiptSchema, "Invalid skill install receipt"),
+  content: decoderFor(SkillContentSchema, "Invalid skill content"),
+  toggled: decoderFor(SkillToggleReceiptSchema, "Invalid skill toggle receipt"),
+  removed: decoderFor(SkillRemoveReceiptSchema, "Invalid skill removal receipt")
+} as const
 
 export const skillRequests = {
   installMarketplace: (id: string): string => encodeInstall({ id }),

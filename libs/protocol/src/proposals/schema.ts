@@ -8,7 +8,7 @@ import {
   WORK_TASK_BODY_MAX_CHARS,
   WORK_TASK_TEXT_MAX_CHARS,
   WorkTaskKeySchema,
-  type SpaceTask
+  SpaceTaskSchema
 } from "../spaces/work/schema.js"
 
 export const TASK_PROPOSAL_PLACEMENT = { space: "space", chat: "chat" } as const
@@ -173,9 +173,9 @@ export const TaskProposalSchema = Schema.Union(
   )
 )
 
-export interface TaskProposalList {
-  readonly proposals: ReadonlyArray<TaskProposal>
-}
+export const TaskProposalListSchema = Schema.Struct({
+  proposals: Schema.Array(TaskProposalSchema)
+})
 
 export const TaskProposalListQuerySchema = Schema.Union([
   Schema.Struct({ place: Schema.Literal(TASK_PROPOSAL_PLACEMENT.space), space_id: identity }),
@@ -208,14 +208,13 @@ export const ResolveTaskProposalInputSchema = Schema.Union([
   Schema.Struct({ ...resolveBase, decision: Schema.Literal(TASK_PROPOSAL_DECISION.later) })
 ])
 
-export type ResolveTaskProposalTask =
-  | { readonly kind: typeof RESOLVED_PROPOSAL_TASK.started; readonly task: SpaceTask }
-  | { readonly kind: typeof RESOLVED_PROPOSAL_TASK.unstarted }
-
-export interface ResolveTaskProposalResponse {
-  readonly proposal: TaskProposal
-  readonly task: ResolveTaskProposalTask
-}
+export const ResolveTaskProposalResponseSchema = Schema.Struct({
+  proposal: TaskProposalSchema,
+  task: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal(RESOLVED_PROPOSAL_TASK.started), task: SpaceTaskSchema }),
+    Schema.Struct({ kind: Schema.Literal(RESOLVED_PROPOSAL_TASK.unstarted) })
+  ])
+})
 
 export const ChatActionRetirementSourceSchema = Schema.Struct({
   kind: Schema.Literal(TASK_PROPOSAL_RETIREMENT_SOURCE.chat_action),
@@ -248,5 +247,8 @@ export type TaskProposalScope =
   | { readonly place: typeof TASK_PROPOSAL_PLACEMENT.space; readonly spaceId: string }
   | { readonly place: typeof TASK_PROPOSAL_PLACEMENT.chat; readonly sessionId: string }
 export type ResolveTaskProposalInput = typeof ResolveTaskProposalInputSchema.Type
+export type TaskProposalList = typeof TaskProposalListSchema.Type
+export type ResolveTaskProposalResponse = typeof ResolveTaskProposalResponseSchema.Type
+export type ResolveTaskProposalTask = ResolveTaskProposalResponse["task"]
 export type ChatActionRetirementSource = typeof ChatActionRetirementSourceSchema.Type
 export type TaskProposalConflict = typeof TaskProposalConflictSchema.Type

@@ -4,11 +4,23 @@ import { appendSearch, encodeSegment, routeSegment } from "../common/routes.js"
 import {
   BranchSessionRequestSchema,
   BranchSessionResponseSchema,
+  ArchivedSessionsResponseSchema,
+  ChatFindResponseSchema,
+  ChatSearchResponseSchema,
   ClearSessionRequestSchema,
+  ClearSessionResponseSchema,
   CreateSessionRequestSchema,
   CreateSessionResponseSchema,
   FindQueryTextSchema,
   HandCaptureRequestSchema,
+  HandCaptureResponseSchema,
+  MoveSessionToSpaceResponseSchema,
+  RenameSessionResponseSchema,
+  RevertSessionResponseSchema,
+  SessionExportResponseSchema,
+  SessionLifecycleResponseSchema,
+  StartOnboardingResponseSchema,
+  UpdateSessionModelResponseSchema,
   MoveSessionToSpaceRequestSchema,
   RenameSessionRequestSchema,
   RevertSessionRequestSchema,
@@ -19,6 +31,7 @@ import {
   SessionListOptionsSchema,
   SessionListResponseSchema,
   SessionTriageActionRequestSchema,
+  SessionTriageDecisionSchema,
   UpdateSessionModelRequestSchema,
   type SessionChatModel,
   type SessionExportFormat,
@@ -37,7 +50,26 @@ export const isSessionEndConflict = Schema.is(SessionEndConflictSchema)
 export const sessionDecoders = {
   listResponse: decoderFor(SessionListResponseSchema, "Invalid session-list response"),
   createResponse: decoderFor(CreateSessionResponseSchema, "Invalid create-session response"),
-  branchResponse: decoderFor(BranchSessionResponseSchema, "Invalid branch-session response")
+  branchResponse: decoderFor(BranchSessionResponseSchema, "Invalid branch-session response"),
+  renameResponse: decoderFor(RenameSessionResponseSchema, "Invalid rename-session response"),
+  modelResponse: decoderFor(UpdateSessionModelResponseSchema, "Invalid session-model response"),
+  clearResponse: decoderFor(ClearSessionResponseSchema, "Invalid clear-session response"),
+  revertResponse: decoderFor(RevertSessionResponseSchema, "Invalid revert-session response"),
+  moveResponse: decoderFor(MoveSessionToSpaceResponseSchema, "Invalid move-session response"),
+  lifecycleResponse: decoderFor(
+    SessionLifecycleResponseSchema,
+    "Invalid session-lifecycle response"
+  ),
+  archivedResponse: decoderFor(
+    ArchivedSessionsResponseSchema,
+    "Invalid archived-sessions response"
+  ),
+  onboardingResponse: decoderFor(StartOnboardingResponseSchema, "Invalid onboarding response"),
+  triageDecision: decoderFor(SessionTriageDecisionSchema, "Invalid session-triage decision"),
+  exportResponse: decoderFor(SessionExportResponseSchema, "Invalid session-export response"),
+  findResponse: decoderFor(ChatFindResponseSchema, "Invalid chat-find response"),
+  searchResponse: decoderFor(ChatSearchResponseSchema, "Invalid chat-search response"),
+  captureResponse: decoderFor(HandCaptureResponseSchema, "Invalid hand-capture response")
 } as const
 
 const renameRequest = strictEncoderFor(RenameSessionRequestSchema, "Invalid rename-session request")

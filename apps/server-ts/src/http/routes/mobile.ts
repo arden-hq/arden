@@ -1,4 +1,9 @@
 import { HISTORY_PAGE_LIMIT, HISTORY_WINDOW, RUNTIME_RUN } from "@arden-hq/protocol/chat"
+import {
+  MobileConversationSchema,
+  MobileHomeSchema,
+  MobileSpacesSchema
+} from "@arden-hq/protocol/effect/mobile"
 import { MOBILE_FILING, type MobileAsk } from "@arden-hq/protocol/mobile"
 import {
   SESSION_ORIGIN,
@@ -263,11 +268,14 @@ export const mobileRoutes = defineRoutes(
     return { homeView, spacesView, conversationView }
   }),
   (r) => [
-    r.get("/mobile/home", (_req, { homeView }) => homeView()),
-    r.get("/mobile/spaces", (_req, { spacesView }) => spacesView()),
+    r.get("/mobile/home", { success: MobileHomeSchema }, (_req, { homeView }) => homeView()),
+    r.get("/mobile/spaces", { success: MobileSpacesSchema }, (_req, { spacesView }) =>
+      spacesView()
+    ),
     r.get(
       "/mobile/sessions/:sessionId/conversation",
       {
+        success: MobileConversationSchema,
         params: { sessionId: Schema.NonEmptyString },
         query: Schema.Struct({ before: Schema.optionalKey(Schema.NonEmptyString) })
       },

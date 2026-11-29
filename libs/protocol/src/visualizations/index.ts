@@ -1,3 +1,6 @@
+import { decoderFor } from "../common/boundary.js"
+import { VisualizationManifestResponseSchema } from "./schema.js"
+
 export {
   ARTIFACT_OPERATION,
   ARTIFACT_PRODUCER,
@@ -9,3 +12,7 @@ export {
   type VisualizationLibrary,
   type VisualizationManifest
 } from "./schema.js"
+
+export const visualizationDecoders = {
+  manifest: decoderFor(VisualizationManifestResponseSchema, "Invalid visualization manifest")
+} as const

@@ -1,9 +1,15 @@
-import { strictEncoderFor } from "../common/boundary.js"
+import { decoderFor, strictEncoderFor } from "../common/boundary.js"
+import { StorageBackfillsSchema } from "./backfills.js"
+import { StorageFilesSchema } from "./files.js"
 import { StorageRetentionSchema } from "./retention.js"
 import {
   StorageCleanupContextRequestSchema,
+  StorageCleanupPlanSchema,
   StorageCleanupRequestSchema,
-  StorageSettingsPatchRequestSchema
+  StorageCleanupRunSchema,
+  StorageOverviewSchema,
+  StorageSettingsPatchRequestSchema,
+  StorageSettingsSchema
 } from "./schema.js"
 
 export * from "./schema.js"
@@ -19,6 +25,16 @@ export const storageRequests = {
     StorageSettingsPatchRequestSchema,
     "Invalid Storage settings patch"
   )
+} as const
+
+export const storageDecoders = {
+  overview: decoderFor(StorageOverviewSchema, "Invalid Storage overview"),
+  settings: decoderFor(StorageSettingsSchema, "Invalid Storage settings"),
+  cleanupPlan: decoderFor(StorageCleanupPlanSchema, "Invalid Storage cleanup plan"),
+  cleanupRun: decoderFor(StorageCleanupRunSchema, "Invalid Storage cleanup result"),
+  files: decoderFor(StorageFilesSchema, "Invalid Storage files"),
+  retention: decoderFor(StorageRetentionSchema, "Invalid Storage retention"),
+  backfills: decoderFor(StorageBackfillsSchema, "Invalid Storage backfills")
 } as const
 
 export const storageRoutes = Object.freeze({

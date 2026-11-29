@@ -51,15 +51,17 @@ export const IntelligenceSettingsSchema = Schema.Struct({
   summaryMaxTokens: SummaryMaxTokensSchema
 })
 
-export interface IntelligenceSettingsWire {
-  readonly assistant_name: string
-  readonly max_agent_depth: number
-  readonly max_concurrent_agents: number
-  readonly max_concurrent_workers: number
-  readonly compaction_threshold: number
-  readonly compaction_keep_ratio: number
-  readonly summary_max_tokens: number
-}
+export const IntelligenceSettingsWireSchema = Schema.Struct({
+  assistant_name: AssistantNameSchema,
+  max_agent_depth: MaxAgentDepthSchema,
+  max_concurrent_agents: MaxConcurrentAgentsSchema,
+  max_concurrent_workers: MaxConcurrentWorkersSchema,
+  compaction_threshold: CompactionThresholdSchema,
+  compaction_keep_ratio: CompactionKeepRatioSchema,
+  summary_max_tokens: SummaryMaxTokensSchema
+})
+
+export type IntelligenceSettingsWire = typeof IntelligenceSettingsWireSchema.Type
 
 const IntelligenceSettingsChangeSchema = Schema.Union([
   Schema.Struct({

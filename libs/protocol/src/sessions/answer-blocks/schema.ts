@@ -7,12 +7,15 @@ export const SaveAnswerBlockInputSchema = Schema.Struct({ state: AnswerBlockValu
 
 export type AnswerBlockValues = Readonly<Record<string, JsonValue>>
 
-export interface SavedAnswerBlock {
-  readonly message_id: string
-  readonly block_index: number
-  readonly state: AnswerBlockValues
-}
+export const SavedAnswerBlockSchema = Schema.Struct({
+  message_id: Schema.String,
+  block_index: Schema.Number,
+  state: AnswerBlockValuesSchema
+})
 
-export interface AnswerBlockStates {
-  readonly blocks: ReadonlyArray<SavedAnswerBlock>
-}
+export const AnswerBlockStatesSchema = Schema.Struct({
+  blocks: Schema.Array(SavedAnswerBlockSchema)
+})
+
+export type SavedAnswerBlock = typeof SavedAnswerBlockSchema.Type
+export type AnswerBlockStates = typeof AnswerBlockStatesSchema.Type

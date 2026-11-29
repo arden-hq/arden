@@ -1,11 +1,15 @@
 import {
+  CommandSandboxResponseSchema,
   DefaultApprovalModeSchema,
   NewPermissionRuleSchema,
   NewWordsRuleSchema,
   PermissionIdSchema,
   PermissionRuleDecisionPatchSchema,
+  PermissionRuleListResponseSchema,
+  PermissionWordsCompiledSchema,
   PermissionWordsSchema,
-  SessionPermissionPatchRequestSchema
+  SessionPermissionPatchRequestSchema,
+  SessionPermissionSchema
 } from "@arden-hq/protocol/effect/permissions"
 import {
   PERMISSION_RULE_LIST,
@@ -240,30 +244,36 @@ export const permissionRoutes = defineRoutes(
   (r) => [
     r.get(
       "/permissions/sessions/:sessionId",
-      { params: sessionIdParam },
+      { success: SessionPermissionSchema, params: sessionIdParam },
       ({ params }, { policy }) => policy.session(params.sessionId)
     ),
     r.patch(
       "/permissions/sessions/:sessionId",
-      { params: sessionIdParam, payload: SessionPermissionPatchRequestSchema },
+      {
+        success: SessionPermissionSchema,
+        params: sessionIdParam,
+        payload: SessionPermissionPatchRequestSchema
+      },
       ({ params, payload }, { policy }) =>
         policy.setSession({ sessionId: params.sessionId, mode: payload.approval_mode })
     ),
-    r.get("/permissions/default-mode", (_req, { policy }) =>
+    r.get("/permissions/default-mode", { success: DefaultApprovalModeSchema }, (_req, { policy }) =>
       policy.defaultMode().pipe(Effect.map((mode) => ({ approval_mode: mode })))
     ),
     r.put(
       "/permissions/default-mode",
-      { payload: DefaultApprovalModeSchema },
+      { success: DefaultApprovalModeSchema, payload: DefaultApprovalModeSchema },
       ({ payload }, { policy }) =>
         policy
           .setDefaultMode(payload.approval_mode)
           .pipe(Effect.map((mode) => ({ approval_mode: mode })))
     ),
-    r.get("/permissions/rules", (_req, { listed }) => listed({ kind: "settings" })),
+    r.get("/permissions/rules", { success: PermissionRuleListResponseSchema }, (_req, { listed }) =>
+      listed({ kind: "settings" })
+    ),
     r.get(
       "/permissions/rules/spaces/:spaceId",
-      { params: { spaceId: PermissionIdSchema } },
+      { success: PermissionRuleListResponseSchema, params: { spaceId: PermissionIdSchema } },
       ({ params }, { listOf, listed }) =>
         listOf({ kind: "space", space_id: params.spaceId }).pipe(
           Effect.flatMap((list) => listed(pageOf(list)))
@@ -271,7 +281,7 @@ export const permissionRoutes = defineRoutes(
     ),
     r.get(
       "/permissions/rules/automations/:automationId",
-      { params: { automationId: PermissionIdSchema } },
+      { success: PermissionRuleListResponseSchema, params: { automationId: PermissionIdSchema } },
       ({ params }, { listOf, listed }) =>
         listOf({ kind: "automation", automation_id: params.automationId }).pipe(
           Effect.flatMap((list) => listed(pageOf(list)))
@@ -279,22 +289,26 @@ export const permissionRoutes = defineRoutes(
     ),
     r.post(
       "/permissions/rules",
-      { payload: NewPermissionRuleSchema },
+      { success: PermissionRuleListResponseSchema, payload: NewPermissionRuleSchema },
       ({ payload }, { saveRule }) => saveRule(payload)
     ),
     r.post(
       "/permissions/rules/compile",
-      { payload: PermissionWordsSchema },
+      { success: PermissionWordsCompiledSchema, payload: PermissionWordsSchema },
       ({ payload }, { compileWords }) => compileWords(payload)
     ),
     r.post(
       "/permissions/rules/words",
-      { payload: NewWordsRuleSchema },
+      { success: PermissionRuleListResponseSchema, payload: NewWordsRuleSchema },
       ({ payload }, { saveWords }) => saveWords(payload)
     ),
     r.patch(
       "/permissions/rules/:ruleId",
-      { params: ruleIdParam, payload: PermissionRuleDecisionPatchSchema },
+      {
+        success: PermissionRuleListResponseSchema,
+        params: ruleIdParam,
+        payload: PermissionRuleDecisionPatchSchema
+      },
       ({ params, payload }, { rules, listed }) =>
         rules
           .change({
@@ -306,13 +320,13 @@ export const permissionRoutes = defineRoutes(
     ),
     r.delete(
       "/permissions/rules/:ruleId",
-      { params: ruleIdParam },
+      { success: PermissionRuleListResponseSchema, params: ruleIdParam },
       ({ params }, { rules, listed }) =>
         rules
           .change({ ruleId: params.ruleId, decision: "remove", source: { kind: "settings" } })
           .pipe(Effect.flatMap((rule) => listed(pageOf(rule.list))))
     ),
-    r.get("/permissions/command-sandbox", () =>
+    r.get("/permissions/command-sandbox", { success: CommandSandboxResponseSchema }, () =>
       Effect.promise(resolveCommandSandbox).pipe(Effect.map((status) => ({ status })))
     )
   ]

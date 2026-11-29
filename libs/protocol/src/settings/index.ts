@@ -1,9 +1,25 @@
-import { strictEncoderFor } from "../common/boundary.js"
-import { IntelligenceSettingsPatchRequestSchema, type IntelligenceSettingsPatch } from "./schema.js"
-import { LimitSettingsPatchRequestSchema, type LimitSettingsPatch } from "./limits.js"
+import { decoderFor, strictEncoderFor } from "../common/boundary.js"
+import {
+  IntelligenceSettingsPatchRequestSchema,
+  IntelligenceSettingsWireSchema,
+  type IntelligenceSettingsPatch
+} from "./schema.js"
+import {
+  LimitSettingsPatchRequestSchema,
+  LimitSettingsWireSchema,
+  type LimitSettingsPatch
+} from "./limits.js"
 
 export * from "./schema.js"
 export * from "./limits.js"
+
+export const intelligenceSettingsDecoders = {
+  settings: decoderFor(IntelligenceSettingsWireSchema, "Invalid intelligence settings")
+} as const
+
+export const limitSettingsDecoders = {
+  settings: decoderFor(LimitSettingsWireSchema, "Invalid limit settings")
+} as const
 
 export const intelligenceSettingsRequests = {
   update: strictEncoderFor(

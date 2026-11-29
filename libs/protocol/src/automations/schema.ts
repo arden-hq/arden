@@ -6,9 +6,9 @@ import {
   AutomationTriggerInputSchema,
   AutomationTriggerSpecInputSchema,
   AutomationTriggerSpecSchema,
-  type AutomationConditionOperator
+  CONDITION_OPERATOR
 } from "./trigger-schema.js"
-import type { AutomationEventType } from "./triggers.js"
+import { AUTOMATION_EVENT_TYPE } from "./triggers.js"
 
 export const AUTOMATION_HISTORY = { fresh: "fresh", chat: "chat" } as const
 export const AUTOMATION_CHAT_CHOICE = { own: "own", yours: "yours" } as const
@@ -123,32 +123,33 @@ export const ResetAutomationSettingInputSchema = Schema.Struct({
   setting: SystemAutomationSettingSchema
 })
 
-export interface AutomationEventCatalogField {
-  readonly field: string
-  readonly label: string
-  readonly hint: string
-  readonly type: "int" | "float" | "str" | "bool" | "list"
-  readonly operators: ReadonlyArray<AutomationConditionOperator>
-}
+export const AutomationEventCatalogFieldSchema = Schema.Struct({
+  field: Schema.String,
+  label: Schema.String,
+  hint: Schema.String,
+  type: Schema.Literals(["int", "float", "str", "bool", "list"] as const),
+  operators: Schema.Array(Schema.Literals(Object.values(CONDITION_OPERATOR)))
+})
 
-export interface AutomationEventCatalogEntry {
-  readonly event_type: AutomationEventType
-  readonly label: string
-  readonly fields: ReadonlyArray<AutomationEventCatalogField>
-}
+export const AutomationEventCatalogEntrySchema = Schema.Struct({
+  event_type: Schema.Literals(Object.values(AUTOMATION_EVENT_TYPE)),
+  label: Schema.String,
+  fields: Schema.Array(AutomationEventCatalogFieldSchema)
+})
 
-export interface ToggleAutomationResponse {
-  readonly enabled: boolean
-}
+export const AutomationEventCatalogSchema = Schema.Struct({
+  events: Schema.Array(AutomationEventCatalogEntrySchema)
+})
 
-export interface RunAutomationResponse {
-  readonly status: "started"
-}
+export const ToggleAutomationResponseSchema = Schema.Struct({ enabled: Schema.Boolean })
+export const RunAutomationResponseSchema = Schema.Struct({ status: Schema.Literal("started") })
+export const DeleteAutomationResponseSchema = Schema.Struct({ status: Schema.Literal("deleted") })
 
-export interface DeleteAutomationResponse {
-  readonly status: "deleted"
-}
-
+export type AutomationEventCatalogField = typeof AutomationEventCatalogFieldSchema.Type
+export type AutomationEventCatalogEntry = typeof AutomationEventCatalogEntrySchema.Type
+export type ToggleAutomationResponse = typeof ToggleAutomationResponseSchema.Type
+export type RunAutomationResponse = typeof RunAutomationResponseSchema.Type
+export type DeleteAutomationResponse = typeof DeleteAutomationResponseSchema.Type
 export type AutomationToolScope = typeof AutomationToolScopeSchema.Type
 export type AutomationHistory = typeof AutomationHistorySchema.Type
 export type AutomationChatChoice = typeof AutomationChatChoiceSchema.Type

@@ -154,6 +154,8 @@ export const AutomationSchema = Schema.Union([UserAutomationSchema, SystemAutoma
   Schema.toTaggedUnion("kind")
 )
 
+export const AutomationListSchema = Schema.Struct({ automations: Schema.Array(AutomationSchema) })
+
 export type AutomationWaitingOn = typeof AutomationWaitingOnSchema.Type
 export type AutomationDescription = typeof AutomationDescriptionSchema.Type
 export type AutomationModel = typeof AutomationModelSchema.Type

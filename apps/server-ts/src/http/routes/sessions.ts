@@ -1,21 +1,45 @@
 import { queryFlag } from "@arden-hq/protocol/common"
-import { BrowserScopeInputSchema } from "@arden-hq/protocol/effect/browser-scope"
 import {
+  BrowserScopeInputSchema,
+  BrowserScopeSnapshotSchema
+} from "@arden-hq/protocol/effect/browser-scope"
+import { ReadResponseSchema } from "@arden-hq/protocol/effect/chat"
+import { RecordedHistoryPageSchema } from "@arden-hq/protocol/effect/history"
+import {
+  ArchivedSessionsResponseSchema,
   BranchSessionRequestSchema,
+  BranchSessionResponseSchema,
   ChatFindQuerySchema,
+  ChatFindResponseSchema,
   ChatSearchQuerySchema,
+  ChatSearchResponseSchema,
   ClearSessionRequestSchema,
+  ClearSessionResponseSchema,
   CreateSessionRequestSchema,
+  CreateSessionResponseSchema,
   MoveSessionToSpaceRequestSchema,
+  MoveSessionToSpaceResponseSchema,
   RenameSessionRequestSchema,
+  RenameSessionResponseSchema,
   RevertSessionRequestSchema,
+  RevertSessionResponseSchema,
   SessionEndQuerySchema,
   SessionExportQuerySchema,
+  SessionExportResponseSchema,
+  SessionLifecycleResponseSchema,
   SessionListQuerySchema,
+  SessionListResponseSchema,
   SessionTriageActionRequestSchema,
-  UpdateSessionModelRequestSchema
+  SessionTriageDecisionSchema,
+  StartOnboardingResponseSchema,
+  UpdateSessionModelRequestSchema,
+  UpdateSessionModelResponseSchema
 } from "@arden-hq/protocol/effect/sessions"
-import { VisualizationRefSchema } from "@arden-hq/protocol/effect/visualizations"
+import {
+  VisualizationManifestListSchema,
+  VisualizationManifestResponseSchema,
+  VisualizationRefSchema
+} from "@arden-hq/protocol/effect/visualizations"
 import {
   BRANCH_REQUEST,
   CHAT_SEARCH_MATCH,
@@ -55,10 +79,7 @@ import { makeForkPreparation } from "../../chat/session-fork.js"
 import { Memory } from "../../memory/service.js"
 import { StructuredCompletion } from "../../models/structured-completion.js"
 import { STORE_REASON } from "../../persistence/errors.js"
-import {
-  RecordedHistoryHttpQuerySchema,
-  RecordedHistoryPageSchema
-} from "../../persistence/history.js"
+import { RecordedHistoryHttpQuerySchema } from "../../persistence/history.js"
 import { ModelStore } from "../../persistence/models/store.js"
 import { RunQueries, type RunQueryError } from "../../persistence/runs/queries.js"
 import { type ScriptStoreError } from "../../persistence/scripts/store.js"
@@ -105,7 +126,7 @@ import {
   storeErrorToHttp
 } from "../errors.js"
 import { LOCAL_CALLER, LocalCaller } from "../middleware/local-only.js"
-import { defineRoutes } from "../route.js"
+import { defineRoutes, RawResponse } from "../route.js"
 import { NO_TURNS, visualizationToWire } from "../sessions/visualization-wire.js"
 import {
   archivedSessionToWire,
@@ -118,8 +139,6 @@ import {
 const CHAT_SEARCH_LIMIT = 20
 const sessionIdParam = { sessionId: Schema.NonEmptyString }
 const vizParams = { sessionId: Schema.NonEmptyString, artifactRef: VisualizationRefSchema }
-const encodeHistoryPage = Schema.encodeUnknownEffect(RecordedHistoryPageSchema)
-
 const targetSessionId = (target: SessionTarget): string | undefined =>
   target.kind === SESSION_TARGET.session ? target.session_id : undefined
 
@@ -405,64 +424,79 @@ export const sessionRoutes = defineRoutes(
     }
   }),
   (r) => [
-    r.post("/browser/scope", { payload: BrowserScopeInputSchema }, ({ payload }, { sessions }) =>
-      sessions.browserScope(payload).pipe(Effect.flatMap(orNotFound))
+    r.post(
+      "/browser/scope",
+      { success: BrowserScopeSnapshotSchema, payload: BrowserScopeInputSchema },
+      ({ payload }, { sessions }) => sessions.browserScope(payload).pipe(Effect.flatMap(orNotFound))
     ),
     r.get(
       "/sessions/:sessionId/configuration-history",
-      { params: sessionIdParam, query: RecordedHistoryHttpQuerySchema },
-      ({ params, query }, { store }) =>
-        store.history({ id: params.sessionId, ...query }).pipe(Effect.flatMap(encodeHistoryPage))
+      {
+        success: RecordedHistoryPageSchema,
+        params: sessionIdParam,
+        query: RecordedHistoryHttpQuerySchema
+      },
+      ({ params, query }, { store }) => store.history({ id: params.sessionId, ...query })
     ),
-    r.post("/session/clear", { payload: ClearSessionRequestSchema }, ({ payload }, { store }) =>
-      store.clear(targetSessionId(payload.target)).pipe(
-        Effect.map((sessionId) => ({
-          status: "cleared" as const,
-          cleared:
-            sessionId === undefined
-              ? { kind: CLEARED.none }
-              : { kind: CLEARED.session, session_id: sessionId }
-        }))
-      )
-    ),
-    r.post("/session/revert", { payload: RevertSessionRequestSchema }, ({ payload }, { store }) =>
-      store
-        .revert({
-          sessionId: targetSessionId(payload.target),
-          ...(payload.to.kind === REVERT_TO.turns
-            ? { turns: payload.to.turns }
-            : { messageId: payload.to.message_id })
-        })
-        .pipe(
-          Effect.flatMap((reverted) =>
-            reverted === undefined
-              ? Effect.fail(badRequest())
-              : Effect.succeed({
-                  user_message: reverted.userMessage,
-                  reverted_count: reverted.revertedCount
-                })
-          )
+    r.post(
+      "/session/clear",
+      { success: ClearSessionResponseSchema, payload: ClearSessionRequestSchema },
+      ({ payload }, { store }) =>
+        store.clear(targetSessionId(payload.target)).pipe(
+          Effect.map((sessionId) => ({
+            status: "cleared" as const,
+            cleared:
+              sessionId === undefined
+                ? { kind: CLEARED.none }
+                : { kind: CLEARED.session, session_id: sessionId }
+          }))
         )
     ),
-    r.get("/sessions", { query: SessionListQuerySchema }, ({ query }, { store }) => {
-      const { sort, limit } = query
-      return store.list({ ...listOptions(query), limit: limit + 1 }).pipe(
-        Effect.map((rows) => {
-          const listed = rows.slice(0, limit)
-          const last = listed.at(-1)
-          return {
-            sessions: listed.map(listedSessionToWire),
-            next:
-              rows.length > limit && last !== undefined
-                ? { kind: SESSION_LIST_NEXT.more, cursor: sessionCursor(last, sort) }
-                : { kind: SESSION_LIST_NEXT.end }
-          }
-        })
-      )
-    }),
+    r.post(
+      "/session/revert",
+      { success: RevertSessionResponseSchema, payload: RevertSessionRequestSchema },
+      ({ payload }, { store }) =>
+        store
+          .revert({
+            sessionId: targetSessionId(payload.target),
+            ...(payload.to.kind === REVERT_TO.turns
+              ? { turns: payload.to.turns }
+              : { messageId: payload.to.message_id })
+          })
+          .pipe(
+            Effect.flatMap((reverted) =>
+              reverted === undefined
+                ? Effect.fail(badRequest())
+                : Effect.succeed({
+                    user_message: reverted.userMessage,
+                    reverted_count: reverted.revertedCount
+                  })
+            )
+          )
+    ),
+    r.get(
+      "/sessions",
+      { success: SessionListResponseSchema, query: SessionListQuerySchema },
+      ({ query }, { store }) => {
+        const { sort, limit } = query
+        return store.list({ ...listOptions(query), limit: limit + 1 }).pipe(
+          Effect.map((rows) => {
+            const listed = rows.slice(0, limit)
+            const last = listed.at(-1)
+            return {
+              sessions: listed.map(listedSessionToWire),
+              next:
+                rows.length > limit && last !== undefined
+                  ? { kind: SESSION_LIST_NEXT.more, cursor: sessionCursor(last, sort) }
+                  : { kind: SESSION_LIST_NEXT.end }
+            }
+          })
+        )
+      }
+    ),
     r.post(
       "/sessions",
-      { payload: CreateSessionRequestSchema },
+      { success: CreateSessionResponseSchema, payload: CreateSessionRequestSchema },
       ({ payload }, { creation, kickoff }) =>
         LocalCaller.pipe(
           Effect.flatMap((caller) =>
@@ -480,55 +514,66 @@ export const sessionRoutes = defineRoutes(
           Effect.map(createdSessionToWire)
         )
     ),
-    r.get("/sessions/archived", (_req, { store }) =>
+    r.get("/sessions/archived", { success: ArchivedSessionsResponseSchema }, (_req, { store }) =>
       store
         .listArchived()
         .pipe(Effect.map((sessions) => ({ sessions: sessions.map(archivedSessionToWire) })))
     ),
-    r.get("/sessions/search", { query: ChatSearchQuerySchema }, ({ query }, { transcript }) =>
-      transcript.searchChats({ query: query.q, limit: CHAT_SEARCH_LIMIT }).pipe(
-        Effect.map((page) => ({
-          chats: page.chats.map((chat) => {
-            const base = {
-              session_id: chat.sessionId,
-              session_name: sessionName(chat.sessionName),
-              name_ranges: chat.nameRanges,
-              last_activity: chat.lastActivity
-            }
-            const line = (hit: ChatSearchHit) => ({
-              message_id: hit.messageId,
-              snippet: hit.snippet,
-              ranges: hit.ranges,
-              created_at: hit.createdAt
-            })
-            return chat.match === CHAT_SEARCH_MATCH.message
-              ? { ...base, match: "message" as const, hit: line(chat.hit) }
-              : {
-                  ...base,
-                  match: "name" as const,
-                  preview:
-                    chat.preview === undefined
-                      ? { kind: SEARCH_PREVIEW.none }
-                      : { kind: SEARCH_PREVIEW.message, hit: line(chat.preview) }
-                }
-          }),
-          has_more: page.hasMore
-        })),
-        Effect.mapError((error) =>
-          error instanceof TranscriptSearchError && error.reason === STORE_REASON.invalid
-            ? badRequest()
-            : internalError()
+    r.get(
+      "/sessions/search",
+      { success: ChatSearchResponseSchema, query: ChatSearchQuerySchema },
+      ({ query }, { transcript }) =>
+        transcript.searchChats({ query: query.q, limit: CHAT_SEARCH_LIMIT }).pipe(
+          Effect.map((page) => ({
+            chats: page.chats.map((chat) => {
+              const base = {
+                session_id: chat.sessionId,
+                session_name: sessionName(chat.sessionName),
+                name_ranges: chat.nameRanges,
+                last_activity: chat.lastActivity
+              }
+              const line = (hit: ChatSearchHit) => ({
+                message_id: hit.messageId,
+                snippet: hit.snippet,
+                ranges: hit.ranges,
+                created_at: hit.createdAt
+              })
+              return chat.match === CHAT_SEARCH_MATCH.message
+                ? { ...base, match: "message" as const, hit: line(chat.hit) }
+                : {
+                    ...base,
+                    match: "name" as const,
+                    preview:
+                      chat.preview === undefined
+                        ? { kind: SEARCH_PREVIEW.none }
+                        : { kind: SEARCH_PREVIEW.message, hit: line(chat.preview) }
+                  }
+            }),
+            has_more: page.hasMore
+          })),
+          Effect.mapError((error) =>
+            error instanceof TranscriptSearchError && error.reason === STORE_REASON.invalid
+              ? badRequest()
+              : internalError()
+          )
         )
-      )
     ),
     r.post(
       "/sessions/:sessionId/branch",
-      { params: sessionIdParam, payload: BranchSessionRequestSchema },
+      {
+        success: BranchSessionResponseSchema,
+        params: sessionIdParam,
+        payload: BranchSessionRequestSchema
+      },
       ({ params, payload }, { branchSession }) => branchSession(params.sessionId, payload)
     ),
     r.patch(
       "/sessions/:sessionId",
-      { params: sessionIdParam, payload: RenameSessionRequestSchema },
+      {
+        success: RenameSessionResponseSchema,
+        params: sessionIdParam,
+        payload: RenameSessionRequestSchema
+      },
       ({ params, payload }, { store }) =>
         store.rename(params.sessionId, payload.name).pipe(
           Effect.flatMap(orNotFound),
@@ -537,12 +582,20 @@ export const sessionRoutes = defineRoutes(
     ),
     r.put(
       "/sessions/:sessionId/model",
-      { params: sessionIdParam, payload: UpdateSessionModelRequestSchema },
+      {
+        success: UpdateSessionModelResponseSchema,
+        params: sessionIdParam,
+        payload: UpdateSessionModelRequestSchema
+      },
       ({ params, payload }, { setSessionModel }) => setSessionModel(params.sessionId, payload)
     ),
     r.post(
       "/sessions/:sessionId/space",
-      { params: sessionIdParam, payload: MoveSessionToSpaceRequestSchema },
+      {
+        success: MoveSessionToSpaceResponseSchema,
+        params: sessionIdParam,
+        payload: MoveSessionToSpaceRequestSchema
+      },
       ({ params, payload }, { store }) =>
         store
           .moveToSpace(params.sessionId, spaceIdOf(payload.space) ?? undefined)
@@ -556,12 +609,16 @@ export const sessionRoutes = defineRoutes(
     ),
     r.get(
       "/sessions/:sessionId/export",
-      { params: sessionIdParam, query: SessionExportQuerySchema },
+      {
+        success: SessionExportResponseSchema,
+        params: sessionIdParam,
+        query: SessionExportQuerySchema
+      },
       ({ params, query }, { exportSession }) => exportSession(params.sessionId, query.format)
     ),
     r.get(
       "/sessions/:sessionId/find",
-      { params: sessionIdParam, query: ChatFindQuerySchema },
+      { success: ChatFindResponseSchema, params: sessionIdParam, query: ChatFindQuerySchema },
       ({ params, query }, { transcript }) =>
         transcript.findInConversation(params.sessionId, query.q).pipe(
           Effect.map((found) => ({
@@ -574,12 +631,18 @@ export const sessionRoutes = defineRoutes(
           }))
         )
     ),
-    r.post("/sessions/:sessionId/triage", { params: sessionIdParam }, ({ params }, { triage }) =>
-      triage(params.sessionId).pipe(Effect.flatMap(orNotFound))
+    r.post(
+      "/sessions/:sessionId/triage",
+      { success: SessionTriageDecisionSchema, params: sessionIdParam },
+      ({ params }, { triage }) => triage(params.sessionId).pipe(Effect.flatMap(orNotFound))
     ),
     r.put(
       "/sessions/:sessionId/triage",
-      { params: sessionIdParam, payload: SessionTriageActionRequestSchema },
+      {
+        success: SessionTriageDecisionSchema,
+        params: sessionIdParam,
+        payload: SessionTriageActionRequestSchema
+      },
       ({ params, payload }, { settleTriage }) =>
         settleTriage(params.sessionId, payload.action).pipe(
           Effect.tapError((error) =>
@@ -597,37 +660,44 @@ export const sessionRoutes = defineRoutes(
     ),
     r.get(
       "/sessions/:sessionId/visualizations",
-      { params: sessionIdParam },
+      { success: VisualizationManifestListSchema, params: sessionIdParam },
       ({ params }, { listVisualizations }) => listVisualizations(params.sessionId)
     ),
     r.get(
       "/sessions/:sessionId/visualizations/:artifactRef",
-      { params: vizParams },
+      { success: VisualizationManifestResponseSchema, params: vizParams },
       ({ params }, { getVisualization }) => getVisualization(params.sessionId, params.artifactRef)
     ),
     r.get(
       "/sessions/:sessionId/visualizations/:artifactRef/content",
-      { params: vizParams },
+      { success: RawResponse, params: vizParams },
       ({ params }, { getVisualizationContent }) =>
         getVisualizationContent(params.sessionId, params.artifactRef)
     ),
     r.delete(
       "/sessions/:sessionId",
-      { params: sessionIdParam, query: SessionEndQuerySchema },
+      {
+        success: SessionLifecycleResponseSchema,
+        params: sessionIdParam,
+        query: SessionEndQuerySchema
+      },
       ({ params, query }, { endChat }) =>
         endChat(params.sessionId, "archive", query.stop).pipe(
           Effect.as({ status: "archived" as const, session_id: params.sessionId })
         )
     ),
-    r.post("/sessions/:sessionId/restore", { params: sessionIdParam }, ({ params }, { store }) =>
-      store.restore(params.sessionId).pipe(
-        Effect.filterOrFail((found) => found, notFound),
-        Effect.as({ status: "restored" as const, session_id: params.sessionId })
-      )
+    r.post(
+      "/sessions/:sessionId/restore",
+      { success: SessionLifecycleResponseSchema, params: sessionIdParam },
+      ({ params }, { store }) =>
+        store.restore(params.sessionId).pipe(
+          Effect.filterOrFail((found) => found, notFound),
+          Effect.as({ status: "restored" as const, session_id: params.sessionId })
+        )
     ),
     r.post(
       "/sessions/:sessionId/onboarding",
-      { params: sessionIdParam },
+      { success: StartOnboardingResponseSchema, params: sessionIdParam },
       ({ params }, { startOnboarding }) =>
         startOnboarding(params.sessionId).pipe(
           Effect.map((started) => ({ session_id: params.sessionId, started })),
@@ -641,20 +711,27 @@ export const sessionRoutes = defineRoutes(
           })
         )
     ),
-    r.post("/sessions/:sessionId/continue", { params: sessionIdParam }, ({ params }, { store }) =>
-      store.continueRun(params.sessionId).pipe(
-        Effect.filterOrFail((found) => found, notFound),
-        Effect.as({ status: "continued" as const, session_id: params.sessionId })
-      )
+    r.post(
+      "/sessions/:sessionId/continue",
+      { success: SessionLifecycleResponseSchema, params: sessionIdParam },
+      ({ params }, { store }) =>
+        store.continueRun(params.sessionId).pipe(
+          Effect.filterOrFail((found) => found, notFound),
+          Effect.as({ status: "continued" as const, session_id: params.sessionId })
+        )
     ),
     r.delete(
       "/sessions/:sessionId/permanent",
-      { params: sessionIdParam, query: SessionEndQuerySchema },
+      {
+        success: SessionLifecycleResponseSchema,
+        params: sessionIdParam,
+        query: SessionEndQuerySchema
+      },
       ({ params, query }, { permanentDelete }) => permanentDelete(params.sessionId, query.stop)
     ),
     r.post(
       "/sessions/:sessionId/read",
-      { params: sessionIdParam },
+      { success: ReadResponseSchema, params: sessionIdParam },
       ({ params }, { readState, memory }) =>
         readState.mark(params.sessionId).pipe(
           Effect.flatMap(orNotFound),

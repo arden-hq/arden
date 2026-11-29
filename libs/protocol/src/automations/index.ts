@@ -1,6 +1,12 @@
-import { routeFor, strictEncoderFor } from "../common/boundary.js"
+import { decoderFor, routeFor, strictEncoderFor } from "../common/boundary.js"
 import { appendSearch, encodeSegment, routeSegment } from "../common/routes.js"
+import { AutomationListSchema, AutomationSchema } from "./projection-schema.js"
+import { AutomationRunListSchema } from "./run-schema.js"
 import {
+  AutomationEventCatalogSchema,
+  DeleteAutomationResponseSchema,
+  RunAutomationResponseSchema,
+  ToggleAutomationResponseSchema,
   type CreateAutomationInput,
   InternalCreateAutomationRequestSchema,
   ResetAutomationSettingInputSchema,
@@ -26,6 +32,16 @@ type AutomationEventRouteOptions =
 export interface AutomationRunsRouteOptions {
   readonly limit: number
 }
+
+export const automationDecoders = {
+  automation: decoderFor(AutomationSchema, "Invalid automation"),
+  list: decoderFor(AutomationListSchema, "Invalid automation list"),
+  runs: decoderFor(AutomationRunListSchema, "Invalid automation runs"),
+  eventCatalog: decoderFor(AutomationEventCatalogSchema, "Invalid automation event catalog"),
+  toggled: decoderFor(ToggleAutomationResponseSchema, "Invalid automation toggle"),
+  started: decoderFor(RunAutomationResponseSchema, "Invalid automation run"),
+  deleted: decoderFor(DeleteAutomationResponseSchema, "Invalid automation deletion")
+} as const
 
 const encodeCreateWire = strictEncoderFor(
   InternalCreateAutomationRequestSchema,

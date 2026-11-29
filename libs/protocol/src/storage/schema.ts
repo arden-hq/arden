@@ -26,14 +26,17 @@ const CurrentSessionSchema = Schema.Union([
 ])
 const StoragePlanIdSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))
 
-export type StorageCategoryId =
-  | "chats"
-  | "channels"
-  | "agents"
-  | "knowledge"
-  | "skills"
-  | "housekeeping"
-  | "other"
+const StorageCategoryIdSchema = Schema.Literals([
+  "chats",
+  "channels",
+  "agents",
+  "knowledge",
+  "skills",
+  "housekeeping",
+  "other"
+])
+
+export type StorageCategoryId = typeof StorageCategoryIdSchema.Type
 
 export type StorageCleanupActionKind =
   (typeof STORAGE_CLEANUP_ACTION)[keyof typeof STORAGE_CLEANUP_ACTION]
@@ -64,74 +67,88 @@ export const StorageCleanupRequestSchema = Schema.Struct({
 })
 
 export type StorageSpaceLimit = typeof MaxSpaceSchema.Type
-export type StorageSettingsWire = typeof StorageSettingsPatchRequestSchema.Type
 export type StorageCleanupContextWire = typeof StorageCleanupContextRequestSchema.Type
 
-export interface StorageCategoryWire {
-  readonly id: StorageCategoryId
-  readonly label: string
-  readonly total_bytes: number
-  readonly item_count: number
-  readonly description: string
-  readonly detail: string
-}
+export const StorageCategorySchema = Schema.Struct({
+  id: StorageCategoryIdSchema,
+  label: Schema.String,
+  total_bytes: Schema.Number,
+  item_count: Schema.Number,
+  description: Schema.String,
+  detail: Schema.String
+})
 
-export type StorageBudgetWire =
-  | { readonly kind: typeof STORAGE_LIMIT.unlimited }
-  | {
-      readonly kind: typeof STORAGE_LIMIT.limited
-      readonly max_bytes: number
-      readonly over_budget_bytes: number
-    }
+const StorageBudgetSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(STORAGE_LIMIT.unlimited) }),
+  Schema.Struct({
+    kind: Schema.Literal(STORAGE_LIMIT.limited),
+    max_bytes: Schema.Number,
+    over_budget_bytes: Schema.Number
+  })
+])
 
-export interface StorageStatusWire {
-  readonly total_bytes: number
-  readonly budget: StorageBudgetWire
-  readonly checked_at: string
-  readonly categories: readonly StorageCategoryWire[]
-}
+export const StorageSettingsSchema = Schema.Struct({
+  max_space: MaxSpaceSchema,
+  allow_archived_session_deletion: Schema.Boolean,
+  allow_inactive_session_deletion: Schema.Boolean,
+  inactive_session_days: Schema.Number,
+  minimum_current_sessions: Schema.Number
+})
 
-export interface StorageOverviewWire {
-  readonly status: StorageStatusWire
-  readonly settings: StorageSettingsWire
-}
+export const StorageOverviewSchema = Schema.Struct({
+  status: Schema.Struct({
+    total_bytes: Schema.Number,
+    budget: StorageBudgetSchema,
+    checked_at: Schema.String,
+    categories: Schema.Array(StorageCategorySchema)
+  }),
+  settings: StorageSettingsSchema
+})
 
-export interface StorageCleanupActionWire {
-  readonly kind: StorageCleanupActionKind
-  readonly resource_id: string
-  readonly name: string
-  readonly size_bytes: number
-  readonly agents: number
-  readonly side_chats: number
-  readonly description: string
-}
+const StorageCleanupActionSchema = Schema.Struct({
+  kind: Schema.Literals(Object.values(STORAGE_CLEANUP_ACTION)),
+  resource_id: Schema.String,
+  name: Schema.String,
+  size_bytes: Schema.Number,
+  agents: Schema.Number,
+  side_chats: Schema.Number,
+  description: Schema.String
+})
 
-export type StorageCleanupTargetWire =
-  | { readonly kind: typeof STORAGE_LIMIT.unlimited }
-  | {
-      readonly kind: typeof STORAGE_LIMIT.limited
-      readonly budget_bytes: number
-      readonly target_bytes: number
-    }
+const StorageCleanupTargetSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(STORAGE_LIMIT.unlimited) }),
+  Schema.Struct({
+    kind: Schema.Literal(STORAGE_LIMIT.limited),
+    budget_bytes: Schema.Number,
+    target_bytes: Schema.Number
+  })
+])
 
-export interface StorageCleanupPlanWire {
-  readonly plan_id: string
-  readonly before_bytes: number
-  readonly target: StorageCleanupTargetWire
-  readonly estimated_after_bytes: number
-  readonly estimated_reclaimable_bytes: number
-  readonly attainable: boolean
-  readonly actions: readonly StorageCleanupActionWire[]
-  readonly blockers: readonly string[]
-  readonly created_at: string
-}
+export const StorageCleanupPlanSchema = Schema.Struct({
+  plan_id: Schema.String,
+  before_bytes: Schema.Number,
+  target: StorageCleanupTargetSchema,
+  estimated_after_bytes: Schema.Number,
+  estimated_reclaimable_bytes: Schema.Number,
+  attainable: Schema.Boolean,
+  actions: Schema.Array(StorageCleanupActionSchema),
+  blockers: Schema.Array(Schema.String),
+  created_at: Schema.String
+})
 
-export interface StorageCleanupRunWire {
-  readonly plan_id: string
-  readonly reclaimed_bytes: number
-  readonly actions_completed: number
-  readonly overview: StorageOverviewWire
-}
+export const StorageCleanupRunSchema = Schema.Struct({
+  plan_id: Schema.String,
+  reclaimed_bytes: Schema.Number,
+  actions_completed: Schema.Number,
+  overview: StorageOverviewSchema
+})
+
+export type StorageCategoryWire = typeof StorageCategorySchema.Type
+export type StorageCleanupActionWire = typeof StorageCleanupActionSchema.Type
+export type StorageSettingsWire = typeof StorageSettingsSchema.Type
+export type StorageOverviewWire = typeof StorageOverviewSchema.Type
+export type StorageCleanupPlanWire = typeof StorageCleanupPlanSchema.Type
+export type StorageCleanupRunWire = typeof StorageCleanupRunSchema.Type
 
 export interface StorageSettings {
   readonly maxSpace: StorageSpaceLimit

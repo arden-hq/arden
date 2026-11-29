@@ -50,27 +50,49 @@ export type GoogleServiceId = typeof GoogleServiceIdSchema.Type
 export type GoogleAccountGrant = typeof GoogleAccountGrantSchema.Type
 export type GoogleGrant = typeof GoogleGrantSchema.Type
 
-export interface GoogleAuthorization {
-  readonly service: GoogleServiceId
-  readonly scopes: readonly string[]
-  readonly status: GoogleAuthorizationStatus
-}
+const GoogleAuthorizationSchema = Schema.Struct({
+  service: GoogleServiceIdSchema,
+  scopes: Schema.Array(Schema.String),
+  status: Schema.Literals(Object.values(GOOGLE_AUTHORIZATION_STATUS))
+})
 
-export interface GoogleAccount {
-  readonly id: string
-  readonly email: string
-  readonly authorizations: readonly GoogleAuthorization[]
-}
+const GoogleAccountSchema = Schema.Struct({
+  id: Schema.String,
+  email: Schema.String,
+  authorizations: Schema.Array(GoogleAuthorizationSchema)
+})
+
+export const GoogleAccountListWireSchema = Schema.Struct({
+  oauth_configured: Schema.Boolean,
+  pending_oauth: Schema.Array(GoogleServiceIdSchema),
+  accounts: Schema.Array(GoogleAccountSchema)
+})
+
+export const GoogleOAuthStartWireSchema = Schema.Struct({
+  service: GoogleServiceIdSchema,
+  authorization_url: Schema.String,
+  expires_at: Schema.String,
+  status: Schema.Literal("pending")
+})
+
+export const GoogleDisconnectReceiptWireSchema = Schema.Struct({
+  status: Schema.Literal("removed"),
+  service: GoogleServiceIdSchema,
+  account_id: Schema.String
+})
+
+export const GoogleOAuthCancelWireSchema = Schema.Struct({ status: Schema.Literal("cancelled") })
+
+export type GoogleAuthorization = typeof GoogleAuthorizationSchema.Type
+export type GoogleAccount = typeof GoogleAccountSchema.Type
+export type GoogleAccountListWire = typeof GoogleAccountListWireSchema.Type
+export type GoogleOAuthStartWire = typeof GoogleOAuthStartWireSchema.Type
+export type GoogleDisconnectReceiptWire = typeof GoogleDisconnectReceiptWireSchema.Type
+export type GoogleOAuthCancelWire = typeof GoogleOAuthCancelWireSchema.Type
 
 export interface GoogleAccountListResponse {
   readonly oauthConfigured: boolean
   readonly pendingOAuth: readonly GoogleServiceId[]
-  readonly accounts: readonly GoogleAccount[]
-}
-
-export interface GoogleAccountListWire {
-  readonly oauth_configured: boolean
-  readonly pending_oauth: readonly GoogleServiceId[]
   readonly accounts: readonly GoogleAccount[]
 }
 
@@ -81,23 +103,10 @@ export interface GoogleOAuthStartResponse {
   readonly status: "pending"
 }
 
-export interface GoogleOAuthStartWire {
-  readonly service: GoogleServiceId
-  readonly authorization_url: string
-  readonly expires_at: string
-  readonly status: "pending"
-}
-
 export interface GoogleDisconnectReceipt {
   readonly status: "removed"
   readonly service: GoogleServiceId
   readonly accountId: string
-}
-
-export interface GoogleDisconnectReceiptWire {
-  readonly status: "removed"
-  readonly service: GoogleServiceId
-  readonly account_id: string
 }
 
 export const accountReadyFor = (account: GoogleAccount, service: GoogleServiceId): boolean =>

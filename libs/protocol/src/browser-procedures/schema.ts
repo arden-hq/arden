@@ -16,27 +16,31 @@ export const BROWSER_PROCEDURE_JOB_STATUS = {
 export type BrowserProcedureStatus =
   (typeof BROWSER_PROCEDURE_STATUS)[keyof typeof BROWSER_PROCEDURE_STATUS]
 
-export interface BrowserProcedureSummary {
-  readonly id: string
-  readonly name: string
-  readonly description: string
-  readonly origin: string
-  readonly profile_ref: string
-  readonly status: BrowserProcedureStatus
-  readonly revision: number
-  readonly success_count: number
-  readonly failure_count: number
-  readonly updated_at: string
-}
+export const BrowserProcedureSummarySchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  origin: Schema.String,
+  profile_ref: Schema.String,
+  status: Schema.Literals(Object.values(BROWSER_PROCEDURE_STATUS)),
+  revision: Schema.Number,
+  success_count: Schema.Number,
+  failure_count: Schema.Number,
+  updated_at: Schema.String
+})
 
-export interface BrowserProcedureDetail extends BrowserProcedureSummary {
-  readonly code: string
-  readonly input_contract: string
-  readonly output_contract: string
-  readonly applicability: string
-  readonly verification: string
-  readonly evidence_count: number
-}
+export const BrowserProcedureDetailSchema = Schema.Struct({
+  ...BrowserProcedureSummarySchema.fields,
+  code: Schema.String,
+  input_contract: Schema.String,
+  output_contract: Schema.String,
+  applicability: Schema.String,
+  verification: Schema.String,
+  evidence_count: Schema.Number
+})
+
+export type BrowserProcedureSummary = typeof BrowserProcedureSummarySchema.Type
+export type BrowserProcedureDetail = typeof BrowserProcedureDetailSchema.Type
 
 export const BrowserProcedureJobSchema = Schema.Union([
   Schema.Struct({
@@ -55,10 +59,14 @@ export const BrowserProcedureJobSchema = Schema.Union([
 
 export type BrowserProcedureJob = typeof BrowserProcedureJobSchema.Type
 
-export interface BrowserProcedureList {
-  readonly enabled: boolean
-  readonly procedures: readonly BrowserProcedureSummary[]
-  readonly jobs: readonly BrowserProcedureJob[]
-}
+export const BrowserProcedureListSchema = Schema.Struct({
+  enabled: Schema.Boolean,
+  procedures: Schema.Array(BrowserProcedureSummarySchema),
+  jobs: Schema.Array(BrowserProcedureJobSchema)
+})
+
+export type BrowserProcedureList = typeof BrowserProcedureListSchema.Type
+
+export const BrowserProcedureReceiptSchema = Schema.Struct({ ok: Schema.Literal(true) })
 
 export const BrowserProcedureEnabledSchema = Schema.Struct({ enabled: Schema.Boolean })

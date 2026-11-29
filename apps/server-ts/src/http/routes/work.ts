@@ -1,7 +1,12 @@
+import { RecordedHistoryPageSchema } from "@arden-hq/protocol/effect/history"
 import {
   OwnerPresenceInputSchema,
+  OwnerPresenceReceiptSchema,
   ResolveRunQuestionInputSchema,
   RunQuestionListQuerySchema,
+  RunQuestionListSchema,
+  RunQuestionSchema,
+  WorkerAttemptPageSchema,
   runQuestionListOptions,
   WorkerAttemptPageQuerySchema,
   workerAttemptPageOptions
@@ -14,9 +19,15 @@ import {
   CreateSpaceTaskCommentInputSchema,
   MoveTaskToChatInputSchema,
   NewTaskInputSchema,
+  SpaceTaskAttachmentSchema,
+  SpaceTaskCommentSchema,
+  SpaceTaskSchema,
   SpaceWorkPageQuerySchema,
+  SpaceWorkPageSchema,
   StopSpaceTaskInputSchema,
-  UpdateSpaceTaskRequestSchema
+  StopSpaceTaskResponseSchema,
+  UpdateSpaceTaskRequestSchema,
+  WorkOkResponseSchema
 } from "@arden-hq/protocol/effect/spaces/work"
 import {
   LOOSE_TASK_HOME,
@@ -51,7 +62,7 @@ import { taskPatchOf } from "../../persistence/work/task-patch.js"
 import { StopTaskRecordSchema, WorkPageRecordSchema } from "../../persistence/work/task-record.js"
 import { STOPPED_RUN_OUTCOME, stopTaskRuns } from "../../work/stop-task-runs.js"
 import { orNotFound } from "../errors.js"
-import { defineRoutes } from "../route.js"
+import { defineRoutes, RawResponse } from "../route.js"
 
 const textEncoder = new TextEncoder()
 
@@ -121,21 +132,27 @@ export const workRoutes = defineRoutes(
   (r) => [
     r.get(
       "/spaces/work/:itemId/history",
-      { params: itemIdParam, query: RecordedHistoryHttpQuerySchema },
+      {
+        success: RecordedHistoryPageSchema,
+        params: itemIdParam,
+        query: RecordedHistoryHttpQuerySchema
+      },
       ({ params, query }, { store }) => store.history({ id: params.itemId, ...query })
     ),
     r.get(
       "/spaces/work/by-ref/:taskRef",
-      { params: { taskRef: Schema.NonEmptyString } },
+      { success: SpaceTaskSchema, params: { taskRef: Schema.NonEmptyString } },
       ({ params }, { store }) =>
         store.get({ kind: "ref", taskRef: params.taskRef }).pipe(Effect.map(publicTask))
     ),
-    r.post("/owner/presence", { payload: OwnerPresenceInputSchema }, ({ payload }, { presence }) =>
-      presence.record(payload).pipe(Effect.as({ ok: true as const }))
+    r.post(
+      "/owner/presence",
+      { success: OwnerPresenceReceiptSchema, payload: OwnerPresenceInputSchema },
+      ({ payload }, { presence }) => presence.record(payload).pipe(Effect.as({ ok: true as const }))
     ),
     r.post(
       "/spaces/work/:itemId/chat",
-      { params: itemIdParam, payload: MoveTaskToChatInputSchema },
+      { success: WorkOkResponseSchema, params: itemIdParam, payload: MoveTaskToChatInputSchema },
       ({ params, payload }, { store }) =>
         store
           .moveToChat({ itemId: params.itemId, sessionId: payload.session_id })
@@ -143,7 +160,11 @@ export const workRoutes = defineRoutes(
     ),
     r.post(
       "/spaces/work/:itemId/result-read",
-      { params: itemIdParam, payload: AcknowledgeTaskResultInputSchema },
+      {
+        success: WorkOkResponseSchema,
+        params: itemIdParam,
+        payload: AcknowledgeTaskResultInputSchema
+      },
       ({ params, payload }, { store }) =>
         store
           .acknowledgeResult({ itemId: params.itemId, resultKey: payload.result_key })
@@ -151,16 +172,27 @@ export const workRoutes = defineRoutes(
     ),
     r.get(
       "/spaces/work/:itemId/attempts",
-      { params: itemIdParam, query: WorkerAttemptPageQuerySchema },
+      {
+        success: WorkerAttemptPageSchema,
+        params: itemIdParam,
+        query: WorkerAttemptPageQuerySchema
+      },
       ({ params, query }, { store }) =>
         store.attempts(params.itemId, workerAttemptPageOptions(query))
     ),
-    r.get("/chat/questions", { query: RunQuestionListQuerySchema }, ({ query }, { store }) =>
-      store.questions(runQuestionListOptions(query)).pipe(Effect.map(wireRunQuestionList))
+    r.get(
+      "/chat/questions",
+      { success: RunQuestionListSchema, query: RunQuestionListQuerySchema },
+      ({ query }, { store }) =>
+        store.questions(runQuestionListOptions(query)).pipe(Effect.map(wireRunQuestionList))
     ),
     r.post(
       "/chat/questions/:questionId/answer",
-      { params: { questionId: Schema.NonEmptyString }, payload: ResolveRunQuestionInputSchema },
+      {
+        success: RunQuestionSchema,
+        params: { questionId: Schema.NonEmptyString },
+        payload: ResolveRunQuestionInputSchema
+      },
       ({ params, payload }, { store }) =>
         store
           .resolveQuestion({ questionId: params.questionId, input: storedResolveInput(payload) })
@@ -168,25 +200,36 @@ export const workRoutes = defineRoutes(
     ),
     r.post(
       "/spaces/:spaceId/work",
-      { params: { spaceId: Schema.NonEmptyString }, payload: NewTaskInputSchema },
+      {
+        success: SpaceTaskSchema,
+        params: { spaceId: Schema.NonEmptyString },
+        payload: NewTaskInputSchema
+      },
       ({ params, payload }, { store }) =>
         store
           .create({ kind: "space", spaceId: params.spaceId }, taskDraft(payload))
           .pipe(Effect.map(publicTask))
     ),
-    r.post("/spaces/work", { payload: CreateLooseTaskInputSchema }, ({ payload }, { store }) =>
-      store
-        .create(
-          payload.home.kind === LOOSE_TASK_HOME.chat
-            ? { kind: "chat", sessionId: payload.home.session_id }
-            : { kind: "none" },
-          taskDraft(payload)
-        )
-        .pipe(Effect.map(publicTask))
+    r.post(
+      "/spaces/work",
+      { success: SpaceTaskSchema, payload: CreateLooseTaskInputSchema },
+      ({ payload }, { store }) =>
+        store
+          .create(
+            payload.home.kind === LOOSE_TASK_HOME.chat
+              ? { kind: "chat", sessionId: payload.home.session_id }
+              : { kind: "none" },
+            taskDraft(payload)
+          )
+          .pipe(Effect.map(publicTask))
     ),
     r.post(
       "/sessions/:sessionId/chat-task",
-      { params: { sessionId: Schema.NonEmptyString }, payload: CreateChatTaskInputSchema },
+      {
+        success: SpaceTaskSchema,
+        params: { sessionId: Schema.NonEmptyString },
+        payload: CreateChatTaskInputSchema
+      },
       ({ params, payload }, { store, chat }) =>
         store.createInChat(params.sessionId, chatTaskDraft(payload)).pipe(
           Effect.tap((task) =>
@@ -197,7 +240,11 @@ export const workRoutes = defineRoutes(
     ),
     r.post(
       "/spaces/work/:itemId/comments",
-      { params: itemIdParam, payload: CreateSpaceTaskCommentInputSchema },
+      {
+        success: SpaceTaskCommentSchema,
+        params: itemIdParam,
+        payload: CreateSpaceTaskCommentInputSchema
+      },
       ({ params, payload }, { store }) =>
         store
           .comment({ kind: "item", itemId: params.itemId }, payload)
@@ -205,7 +252,7 @@ export const workRoutes = defineRoutes(
     ),
     r.patch(
       "/spaces/work/:itemId",
-      { params: itemIdParam, payload: UpdateSpaceTaskRequestSchema },
+      { success: SpaceTaskSchema, params: itemIdParam, payload: UpdateSpaceTaskRequestSchema },
       ({ params, payload }, { store, chat }) => {
         const patch = taskPatchOf(payload.changes)
         return store
@@ -227,7 +274,11 @@ export const workRoutes = defineRoutes(
     ),
     r.post(
       "/spaces/work/:itemId/stop",
-      { params: itemIdParam, payload: StopSpaceTaskInputSchema },
+      {
+        success: StopSpaceTaskResponseSchema,
+        params: itemIdParam,
+        payload: StopSpaceTaskInputSchema
+      },
       ({ params, payload }, { store, chat }) =>
         stopTask({
           store,
@@ -242,7 +293,11 @@ export const workRoutes = defineRoutes(
     ),
     r.post(
       "/spaces/work/:itemId/attachments",
-      { params: itemIdParam, payload: CreateSpaceTaskAttachmentInputSchema },
+      {
+        success: SpaceTaskAttachmentSchema,
+        params: itemIdParam,
+        payload: CreateSpaceTaskAttachmentInputSchema
+      },
       ({ params, payload }, { store }) =>
         store
           .createAttachment({ kind: "item", itemId: params.itemId }, payload)
@@ -251,6 +306,7 @@ export const workRoutes = defineRoutes(
     r.get(
       "/spaces/work/attachments/:attachmentId",
       {
+        success: RawResponse,
         params: {
           attachmentId: Schema.FiniteFromString.check(
             Schema.isInt(),
@@ -271,14 +327,17 @@ export const workRoutes = defineRoutes(
           )
         )
     ),
-    r.get("/spaces/work/all", { query: SpaceWorkPageQuerySchema }, ({ query }, { store }) =>
-      store
-        .page(pageOptions(query))
-        .pipe(
-          Effect.flatMap((page) =>
-            Schema.decodeUnknownEffect(WorkPageRecordSchema)(page).pipe(Effect.map(publicPage))
+    r.get(
+      "/spaces/work/all",
+      { success: SpaceWorkPageSchema, query: SpaceWorkPageQuerySchema },
+      ({ query }, { store }) =>
+        store
+          .page(pageOptions(query))
+          .pipe(
+            Effect.flatMap((page) =>
+              Schema.decodeUnknownEffect(WorkPageRecordSchema)(page).pipe(Effect.map(publicPage))
+            )
           )
-        )
     )
   ]
 )

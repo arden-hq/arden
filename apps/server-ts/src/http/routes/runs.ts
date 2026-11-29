@@ -3,7 +3,14 @@ import {
   RunListQuerySchema,
   runListOptions,
   SessionUsageQuerySchema,
-  UsageQuerySchema
+  UsageQuerySchema,
+  PlanLimitsReportSchema,
+  RunDetailSchema,
+  RunEventPageSchema,
+  RunListSchema,
+  RunProgressSchema,
+  SessionUsageReportSchema,
+  UsageReportSchema
 } from "@arden-hq/protocol/effect/runs"
 import {
   LOCAL_INSTRUCTION_STATUS,
@@ -28,6 +35,7 @@ import {
   type RunTerminalResult,
   type SessionUsageReport
 } from "@arden-hq/protocol/runs"
+import { RunsStatusSchema } from "@arden-hq/protocol/effect/chat"
 import { DateTime, Effect, Schema } from "effect"
 import { currentPlanReading, planLimitsReport, stopPercent } from "../../models/plan-limits.js"
 import { ModelProviderService } from "../../models/provider.js"
@@ -320,28 +328,38 @@ export const runRoutes = defineRoutes(
     return { usage, listRuns, status, detail, progress, runEvents, planLimits, sessionUsage }
   }),
   (r) => [
-    r.get("/chat/runs/status", (_req, { status }) => status()),
-    r.get("/chat/runs", { query: RunListQuerySchema }, ({ query }, { listRuns }) =>
-      listRuns(query)
+    r.get("/chat/runs/status", { success: RunsStatusSchema }, (_req, { status }) => status()),
+    r.get(
+      "/chat/runs",
+      { success: RunListSchema, query: RunListQuerySchema },
+      ({ query }, { listRuns }) => listRuns(query)
     ),
-    r.get("/chat/runs/:runId", { params: runIdParam }, ({ params }, { detail }) =>
-      detail(params.runId)
+    r.get(
+      "/chat/runs/:runId",
+      { success: RunDetailSchema, params: runIdParam },
+      ({ params }, { detail }) => detail(params.runId)
     ),
-    r.get("/chat/runs/:runId/progress", { params: runIdParam }, ({ params }, { progress }) =>
-      progress(params.runId)
+    r.get(
+      "/chat/runs/:runId/progress",
+      { success: RunProgressSchema, params: runIdParam },
+      ({ params }, { progress }) => progress(params.runId)
     ),
     r.get(
       "/chat/runs/:runId/events",
-      { params: runIdParam, query: RunEventPageQuerySchema },
+      { success: RunEventPageSchema, params: runIdParam, query: RunEventPageQuerySchema },
       ({ params, query }, { runEvents }) => runEvents(params.runId, query)
     ),
-    r.get("/usage/limits", (_req, { planLimits }) => planLimits()),
-    r.get("/usage", { query: UsageQuerySchema }, ({ query }, { usage }) =>
-      usage.report({ days: query.days }).pipe(Effect.map(wireUsageReport))
+    r.get("/usage/limits", { success: PlanLimitsReportSchema }, (_req, { planLimits }) =>
+      planLimits()
+    ),
+    r.get(
+      "/usage",
+      { success: UsageReportSchema, query: UsageQuerySchema },
+      ({ query }, { usage }) => usage.report({ days: query.days }).pipe(Effect.map(wireUsageReport))
     ),
     r.get(
       "/usage/sessions/:sessionId",
-      { params: sessionIdParam, query: SessionUsageQuerySchema },
+      { success: SessionUsageReportSchema, params: sessionIdParam, query: SessionUsageQuerySchema },
       ({ params, query }, { sessionUsage }) => sessionUsage(params.sessionId, query.limit)
     )
   ]

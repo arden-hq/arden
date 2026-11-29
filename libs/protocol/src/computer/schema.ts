@@ -34,60 +34,62 @@ export const COMPUTER_ACTIVITY = { idle: "idle", observing: "observing", acting:
 export const COMPUTER_WINDOW = { untitled: "untitled", titled: "titled" } as const
 export const COMPUTER_STEP = { look: "look", act: "act" } as const
 
-export type ComputerPermissions =
-  | {
-      readonly kind:
-        | typeof COMPUTER_PERMISSIONS.idle
-        | typeof COMPUTER_PERMISSIONS.running
-        | typeof COMPUTER_PERMISSIONS.granted
-    }
-  | { readonly kind: typeof COMPUTER_PERMISSIONS.failed; readonly message: string }
+const ComputerPermissionsSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literals([
+      COMPUTER_PERMISSIONS.idle,
+      COMPUTER_PERMISSIONS.running,
+      COMPUTER_PERMISSIONS.granted
+    ])
+  }),
+  Schema.Struct({ kind: Schema.Literal(COMPUTER_PERMISSIONS.failed), message: Schema.String })
+])
 
-export type ComputerInstallation =
-  | {
-      readonly kind:
-        | typeof COMPUTER_INSTALLATION.unsupported
-        | typeof COMPUTER_INSTALLATION.disabled
-        | typeof COMPUTER_INSTALLATION.verifying
-        | typeof COMPUTER_INSTALLATION.waiting
-        | typeof COMPUTER_INSTALLATION.installed
-    }
-  | {
-      readonly kind: typeof COMPUTER_INSTALLATION.downloading
-      readonly receivedBytes: number
-      readonly totalBytes: number
-    }
-  | { readonly kind: typeof COMPUTER_INSTALLATION.failed; readonly message: string }
+const ComputerInstallationSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literals([
+      COMPUTER_INSTALLATION.unsupported,
+      COMPUTER_INSTALLATION.disabled,
+      COMPUTER_INSTALLATION.verifying,
+      COMPUTER_INSTALLATION.waiting,
+      COMPUTER_INSTALLATION.installed
+    ])
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(COMPUTER_INSTALLATION.downloading),
+    receivedBytes: Schema.Number,
+    totalBytes: Schema.Number
+  }),
+  Schema.Struct({ kind: Schema.Literal(COMPUTER_INSTALLATION.failed), message: Schema.String })
+])
 
-export interface ComputerSetup {
-  readonly version: string
-  readonly permissions: ComputerPermissions
-  readonly installation: ComputerInstallation
-}
+export const ComputerSetupSchema = Schema.Struct({
+  version: Schema.String,
+  permissions: ComputerPermissionsSchema,
+  installation: ComputerInstallationSchema
+})
 
-interface FeedbackFrame {
-  readonly width: number
-  readonly height: number
-}
+const FeedbackFrameSchema = Schema.Struct({ width: Schema.Number, height: Schema.Number })
 
-export type ComputerFeedback =
-  | { readonly kind: typeof COMPUTER_FEEDBACK.unlocated }
-  | {
-      readonly kind: typeof COMPUTER_FEEDBACK.pointer
-      readonly id: string
-      readonly frame: FeedbackFrame
-      readonly x: number
-      readonly y: number
-    }
-  | {
-      readonly kind: typeof COMPUTER_FEEDBACK.target
-      readonly id: string
-      readonly frame: FeedbackFrame
-      readonly x: number
-      readonly y: number
-      readonly width: number
-      readonly height: number
-    }
+const ComputerFeedbackSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(COMPUTER_FEEDBACK.unlocated) }),
+  Schema.Struct({
+    kind: Schema.Literal(COMPUTER_FEEDBACK.pointer),
+    id: Schema.String,
+    frame: FeedbackFrameSchema,
+    x: Schema.Number,
+    y: Schema.Number
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(COMPUTER_FEEDBACK.target),
+    id: Schema.String,
+    frame: FeedbackFrameSchema,
+    x: Schema.Number,
+    y: Schema.Number,
+    width: Schema.Number,
+    height: Schema.Number
+  })
+])
 
 const ComputerAppSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(COMPUTER_APP.unidentified) }),
@@ -98,54 +100,71 @@ const ComputerAppSchema = Schema.Union([
   })
 ])
 
-export type ComputerOperation =
-  | { readonly kind: typeof COMPUTER_OPERATION.unlabelled }
-  | {
-      readonly kind: typeof COMPUTER_OPERATION.labelled
-      readonly label: string
-      readonly delivery: (typeof COMPUTER_DELIVERY)[keyof typeof COMPUTER_DELIVERY]
-      readonly feedback: ComputerFeedback
-    }
+const ComputerOperationSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(COMPUTER_OPERATION.unlabelled) }),
+  Schema.Struct({
+    kind: Schema.Literal(COMPUTER_OPERATION.labelled),
+    label: Schema.String,
+    delivery: Schema.Literals(Object.values(COMPUTER_DELIVERY)),
+    feedback: ComputerFeedbackSchema
+  })
+])
 
-type ComputerPreviewRef =
-  | { readonly kind: typeof COMPUTER_PREVIEW.empty }
-  | {
-      readonly kind: typeof COMPUTER_PREVIEW.captured
-      readonly id: string
-      readonly captured_at: number
-      readonly surface: string
-    }
+const ComputerPreviewRefSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(COMPUTER_PREVIEW.empty) }),
+  Schema.Struct({
+    kind: Schema.Literal(COMPUTER_PREVIEW.captured),
+    id: Schema.String,
+    captured_at: Schema.Number,
+    surface: Schema.String
+  })
+])
 
-export type ComputerSession =
-  | { readonly kind: typeof COMPUTER_SESSION.unclaimed }
-  | {
-      readonly kind: typeof COMPUTER_SESSION.claimed
-      readonly session_id: string
-      readonly target: string
-      readonly application: ComputerApp
-      readonly operation: ComputerOperation
-      readonly preview: ComputerPreviewRef
-    }
+const ComputerSessionSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(COMPUTER_SESSION.unclaimed) }),
+  Schema.Struct({
+    kind: Schema.Literal(COMPUTER_SESSION.claimed),
+    session_id: Schema.String,
+    target: Schema.String,
+    application: ComputerAppSchema,
+    operation: ComputerOperationSchema,
+    preview: ComputerPreviewRefSchema
+  })
+])
 
-export interface ComputerStatus {
-  readonly mode: ComputerMode
-  readonly foreground_allowed: boolean
-  readonly session: ComputerSession
-  readonly activity: (typeof COMPUTER_ACTIVITY)[keyof typeof COMPUTER_ACTIVITY]
-}
+export const ComputerStatusSchema = Schema.Struct({
+  mode: Schema.Literals(Object.values(COMPUTER_MODE)),
+  foreground_allowed: Schema.Boolean,
+  session: ComputerSessionSchema,
+  activity: Schema.Literals(Object.values(COMPUTER_ACTIVITY))
+})
 
-export interface ComputerFrameCapture {
-  readonly id: string
-  readonly session_id: string
-  readonly captured_at: number
-  readonly data_url: string
-  readonly width: number
-  readonly height: number
-}
+const ComputerFrameCaptureSchema = Schema.Struct({
+  id: Schema.String,
+  session_id: Schema.String,
+  captured_at: Schema.Number,
+  data_url: Schema.String,
+  width: Schema.Number,
+  height: Schema.Number
+})
 
-export type ComputerPreview =
-  | { readonly kind: typeof COMPUTER_PREVIEW.empty }
-  | ({ readonly kind: typeof COMPUTER_PREVIEW.captured } & ComputerFrameCapture)
+export const ComputerPreviewSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(COMPUTER_PREVIEW.empty) }),
+  Schema.Struct({
+    kind: Schema.Literal(COMPUTER_PREVIEW.captured),
+    ...ComputerFrameCaptureSchema.fields
+  })
+])
+
+export type ComputerPermissions = typeof ComputerPermissionsSchema.Type
+export type ComputerInstallation = typeof ComputerInstallationSchema.Type
+export type ComputerSetup = typeof ComputerSetupSchema.Type
+export type ComputerFeedback = typeof ComputerFeedbackSchema.Type
+export type ComputerOperation = typeof ComputerOperationSchema.Type
+export type ComputerSession = typeof ComputerSessionSchema.Type
+export type ComputerStatus = typeof ComputerStatusSchema.Type
+export type ComputerFrameCapture = typeof ComputerFrameCaptureSchema.Type
+export type ComputerPreview = typeof ComputerPreviewSchema.Type
 
 const ComputerWindowSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(COMPUTER_WINDOW.untitled) }),

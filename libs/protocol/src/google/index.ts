@@ -1,9 +1,17 @@
 import { Schema } from "effect"
-import { routeFor, strictDecoderFor } from "../common/boundary.js"
+import { decoderFor, routeFor, strictDecoderFor } from "../common/boundary.js"
 import { encodeSegment } from "../common/routes.js"
-import { GoogleClientConfiguredSchema, GoogleDesktopClientFileSchema } from "./client.js"
+import {
+  GoogleClientConfiguredSchema,
+  GoogleClientReplacementSchema,
+  GoogleDesktopClientFileSchema
+} from "./client.js"
 import {
   GoogleAccountIdSchema,
+  GoogleAccountListWireSchema,
+  GoogleDisconnectReceiptWireSchema,
+  GoogleOAuthCancelWireSchema,
+  GoogleOAuthStartWireSchema,
   GoogleGrantSchema,
   GoogleServiceIdSchema,
   type GoogleGrant,
@@ -20,7 +28,12 @@ export const googleDecoders = {
     GoogleDesktopClientFileSchema,
     "Choose a Google Desktop app client file"
   ),
-  configured: strictDecoderFor(GoogleClientConfiguredSchema, "Invalid Google setup response")
+  configured: strictDecoderFor(GoogleClientConfiguredSchema, "Invalid Google setup response"),
+  replacement: decoderFor(GoogleClientReplacementSchema, "Invalid Google client replacement"),
+  accounts: decoderFor(GoogleAccountListWireSchema, "Invalid Google accounts"),
+  oauthStart: decoderFor(GoogleOAuthStartWireSchema, "Invalid Google sign-in start"),
+  disconnected: decoderFor(GoogleDisconnectReceiptWireSchema, "Invalid Google disconnect"),
+  cancelled: decoderFor(GoogleOAuthCancelWireSchema, "Invalid Google sign-in cancel")
 } as const
 
 const accountRoute = routeFor(

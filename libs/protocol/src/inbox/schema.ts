@@ -1,7 +1,7 @@
 import { Schema } from "effect"
-import type { RunApproval } from "../runs/approval-schema.js"
-import type { RunQuestion } from "../runs/questions.js"
-import type { SpaceTaskWaitingOn } from "../spaces/work/schema.js"
+import { runApprovalFields } from "../runs/approval-schema.js"
+import { RunQuestionSchema } from "../runs/questions.js"
+import { TaskWaitingOnSchema } from "../spaces/work/schema.js"
 
 export const INBOX_SCOPE = { all: "all", items: "items", group: "group" } as const
 export const INBOX_ITEM_LIMIT = 100
@@ -15,125 +15,173 @@ export const INBOX_ITEM_SOURCE = {
   plan_limit: "plan_limit"
 } as const
 
-export type InboxSpace =
-  | { readonly kind: typeof INBOX_SPACE.loose }
-  | { readonly kind: typeof INBOX_SPACE.space; readonly space_id: string; readonly title: string }
+const InboxSpaceSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(INBOX_SPACE.loose) }),
+  Schema.Struct({
+    kind: Schema.Literal(INBOX_SPACE.space),
+    space_id: Schema.String,
+    title: Schema.String
+  })
+])
 
-type InboxReadMark =
-  | { readonly kind: "unmarked" }
-  | { readonly kind: "marked"; readonly read_at: string }
+const InboxReadMarkSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("unmarked") }),
+  Schema.Struct({ kind: Schema.Literal("marked"), read_at: Schema.String })
+])
 
-export type InboxTaskNumbering =
-  | { readonly kind: "unnumbered" }
-  | { readonly kind: "numbered"; readonly seq: number }
+const InboxTaskNumberingSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("unnumbered") }),
+  Schema.Struct({ kind: Schema.Literal("numbered"), seq: Schema.Number })
+])
 
-export type InboxTaskAsk =
-  | { readonly kind: "unasked" }
-  | { readonly kind: "asked"; readonly text: string; readonly at: string }
+const InboxTaskAskSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("unasked") }),
+  Schema.Struct({ kind: Schema.Literal("asked"), text: Schema.String, at: Schema.String })
+])
 
-export type InboxFailureRun =
-  | { readonly kind: "unstarted" }
-  | { readonly kind: "started"; readonly run_id: string }
+const InboxFailureRunSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("unstarted") }),
+  Schema.Struct({ kind: Schema.Literal("started"), run_id: Schema.String })
+])
 
-export type InboxFailureOrigin =
-  | { readonly kind: "workflow"; readonly workflow_ref: string; readonly run_id: string }
-  | {
-      readonly kind: "automation"
-      readonly automation_task_id: string
-      readonly run: InboxFailureRun
-    }
-  | { readonly kind: "task"; readonly run: InboxFailureRun }
+const InboxFailureOriginSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("workflow"),
+    workflow_ref: Schema.String,
+    run_id: Schema.String
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("automation"),
+    automation_task_id: Schema.String,
+    run: InboxFailureRunSchema
+  }),
+  Schema.Struct({ kind: Schema.Literal("task"), run: InboxFailureRunSchema })
+])
 
-export type InboxPlanLimitReached =
-  | { readonly level: "used_up" }
-  | { readonly level: "background" | "arden"; readonly limit_percent: number }
+const InboxPlanLimitReachedSchema = Schema.Union([
+  Schema.Struct({ level: Schema.Literal("used_up") }),
+  Schema.Struct({
+    level: Schema.Literals(["background", "arden"] as const),
+    limit_percent: Schema.Number
+  })
+])
 
-interface InboxItemBase {
-  readonly key: string
-  readonly group_key: string
-  readonly at: string
-  readonly counted: boolean
-  readonly unread: boolean
-  readonly read_mark: InboxReadMark
-}
+const inboxItemFields = {
+  key: Schema.String,
+  group_key: Schema.String,
+  at: Schema.String,
+  counted: Schema.Boolean,
+  unread: Schema.Boolean,
+  read_mark: InboxReadMarkSchema
+} as const
 
-export interface InboxBlockedTaskItem extends InboxItemBase {
-  readonly source: typeof INBOX_ITEM_SOURCE.blocked_task
-  readonly space: InboxSpace
-  readonly item_id: string
-  readonly stable_key: string
-  readonly numbering: InboxTaskNumbering
-  readonly text: string
-  readonly waiting_on: SpaceTaskWaitingOn
-  readonly ask: InboxTaskAsk
-}
+const InboxBlockedTaskItemSchema = Schema.Struct({
+  ...inboxItemFields,
+  source: Schema.Literal(INBOX_ITEM_SOURCE.blocked_task),
+  space: InboxSpaceSchema,
+  item_id: Schema.String,
+  stable_key: Schema.String,
+  numbering: InboxTaskNumberingSchema,
+  text: Schema.String,
+  waiting_on: TaskWaitingOnSchema,
+  ask: InboxTaskAskSchema
+})
 
-export type InboxApprovalItem = InboxItemBase & {
-  readonly source: typeof INBOX_ITEM_SOURCE.approval
-} & RunApproval
+const InboxApprovalItemSchema = Schema.Struct({
+  ...inboxItemFields,
+  ...runApprovalFields,
+  source: Schema.Literal(INBOX_ITEM_SOURCE.approval)
+})
 
-export interface InboxFailureGroupItem extends InboxItemBase {
-  readonly source: typeof INBOX_ITEM_SOURCE.failure
-  readonly space: InboxSpace
-  readonly origin: InboxFailureOrigin
-  readonly cause: string
-  readonly run_count: number
-  readonly first_at: string
-  readonly last_at: string
-  readonly automation_paused: boolean
-}
+const InboxFailureGroupItemSchema = Schema.Struct({
+  ...inboxItemFields,
+  source: Schema.Literal(INBOX_ITEM_SOURCE.failure),
+  space: InboxSpaceSchema,
+  origin: InboxFailureOriginSchema,
+  cause: Schema.String,
+  run_count: Schema.Number,
+  first_at: Schema.String,
+  last_at: Schema.String,
+  automation_paused: Schema.Boolean
+})
 
-export interface InboxQuestionItem extends InboxItemBase {
-  readonly source: typeof INBOX_ITEM_SOURCE.question
-  readonly question: RunQuestion
-}
+const InboxQuestionItemSchema = Schema.Struct({
+  ...inboxItemFields,
+  source: Schema.Literal(INBOX_ITEM_SOURCE.question),
+  question: RunQuestionSchema
+})
 
-export interface InboxIncidentItem extends InboxItemBase {
-  readonly source: typeof INBOX_ITEM_SOURCE.incident
-  readonly incident_id: string
-  readonly code: "delivery.unroutable"
-  readonly summary: string
-  readonly delivery_id: string
-  readonly source_run_id: string
-}
+const InboxIncidentItemSchema = Schema.Struct({
+  ...inboxItemFields,
+  source: Schema.Literal(INBOX_ITEM_SOURCE.incident),
+  incident_id: Schema.String,
+  code: Schema.Literal("delivery.unroutable"),
+  summary: Schema.String,
+  delivery_id: Schema.String,
+  source_run_id: Schema.String
+})
 
-export interface InboxPlanLimitItem extends InboxItemBase {
-  readonly source: typeof INBOX_ITEM_SOURCE.plan_limit
-  readonly reached: InboxPlanLimitReached
-  readonly used_percent: number
-  readonly window_seconds: number
-  readonly resets_at: string
-}
+const InboxPlanLimitItemSchema = Schema.Struct({
+  ...inboxItemFields,
+  source: Schema.Literal(INBOX_ITEM_SOURCE.plan_limit),
+  reached: InboxPlanLimitReachedSchema,
+  used_percent: Schema.Number,
+  window_seconds: Schema.Number,
+  resets_at: Schema.String
+})
 
-export type InboxItem =
-  | InboxQuestionItem
-  | InboxBlockedTaskItem
-  | InboxApprovalItem
-  | InboxIncidentItem
-  | InboxFailureGroupItem
-  | InboxPlanLimitItem
+const InboxItemSchema = Schema.Union([
+  InboxQuestionItemSchema,
+  InboxBlockedTaskItemSchema,
+  InboxApprovalItemSchema,
+  InboxIncidentItemSchema,
+  InboxFailureGroupItemSchema,
+  InboxPlanLimitItemSchema
+])
 
-interface InboxGroupBase {
-  readonly key: string
-  readonly title: string
-  readonly count: number
-  readonly items: ReadonlyArray<InboxItem>
-}
+const inboxGroupFields = {
+  key: Schema.String,
+  title: Schema.String,
+  count: Schema.Number,
+  items: Schema.Array(InboxItemSchema)
+} as const
 
-export type InboxGroup =
-  | (InboxGroupBase & { readonly kind: "space"; readonly space: InboxSpace })
-  | (InboxGroupBase & {
-      readonly kind: "questions" | "approvals" | "incidents" | "failures" | "limits"
-    })
+const InboxGroupSchema = Schema.Union([
+  Schema.Struct({
+    ...inboxGroupFields,
+    kind: Schema.Literal("space"),
+    space: InboxSpaceSchema
+  }),
+  Schema.Struct({
+    ...inboxGroupFields,
+    kind: Schema.Literals(["questions", "approvals", "incidents", "failures", "limits"] as const)
+  })
+])
 
-export interface InboxView {
-  readonly generated_at: string
-  readonly count: number
-  readonly unread_count: number
-  readonly total_items: number
-  readonly truncated: boolean
-  readonly groups: ReadonlyArray<InboxGroup>
-}
+export const InboxViewSchema = Schema.Struct({
+  generated_at: Schema.String,
+  count: Schema.Number,
+  unread_count: Schema.Number,
+  total_items: Schema.Number,
+  truncated: Schema.Boolean,
+  groups: Schema.Array(InboxGroupSchema)
+})
+
+export type InboxSpace = typeof InboxSpaceSchema.Type
+export type InboxTaskNumbering = typeof InboxTaskNumberingSchema.Type
+export type InboxTaskAsk = typeof InboxTaskAskSchema.Type
+export type InboxFailureRun = typeof InboxFailureRunSchema.Type
+export type InboxFailureOrigin = typeof InboxFailureOriginSchema.Type
+export type InboxPlanLimitReached = typeof InboxPlanLimitReachedSchema.Type
+export type InboxBlockedTaskItem = typeof InboxBlockedTaskItemSchema.Type
+export type InboxApprovalItem = typeof InboxApprovalItemSchema.Type
+export type InboxFailureGroupItem = typeof InboxFailureGroupItemSchema.Type
+export type InboxQuestionItem = typeof InboxQuestionItemSchema.Type
+export type InboxIncidentItem = typeof InboxIncidentItemSchema.Type
+export type InboxPlanLimitItem = typeof InboxPlanLimitItemSchema.Type
+export type InboxItem = typeof InboxItemSchema.Type
+export type InboxGroup = typeof InboxGroupSchema.Type
+export type InboxView = typeof InboxViewSchema.Type
 
 const MarkAllInboxReadRequestSchema = Schema.Struct({ scope: Schema.Literal(INBOX_SCOPE.all) })
 const MarkInboxItemsReadRequestSchema = Schema.Struct({

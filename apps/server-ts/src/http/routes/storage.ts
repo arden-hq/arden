@@ -1,9 +1,15 @@
 import {
   currentSessionFromWire,
+  StorageBackfillsSchema,
   StorageCleanupContextRequestSchema,
+  StorageCleanupPlanSchema,
   StorageCleanupRequestSchema,
+  StorageCleanupRunSchema,
+  StorageFilesSchema,
+  StorageOverviewSchema,
   StorageRetentionSchema,
-  StorageSettingsPatchRequestSchema
+  StorageSettingsPatchRequestSchema,
+  StorageSettingsSchema
 } from "@arden-hq/protocol/effect/storage"
 import {
   STORAGE_LIMIT,
@@ -84,11 +90,13 @@ export const storageRoutes = defineRoutes(
     return { storage, policy, backfills }
   }),
   (r) => [
-    r.get("/storage/backfills", (_req, { backfills }) =>
+    r.get("/storage/backfills", { success: StorageBackfillsSchema }, (_req, { backfills }) =>
       backfills.progress().pipe(Effect.map((list) => ({ backfills: list })))
     ),
-    r.get("/storage/files", (_req, { storage }) => storage.files()),
-    r.get("/storage/retention", (_req, { policy }) =>
+    r.get("/storage/files", { success: StorageFilesSchema }, (_req, { storage }) =>
+      storage.files()
+    ),
+    r.get("/storage/retention", { success: StorageRetentionSchema }, (_req, { policy }) =>
       policy.retention().pipe(
         Effect.map((value) => ({
           agent_trace: value.agentTrace,
@@ -96,29 +104,34 @@ export const storageRoutes = defineRoutes(
         }))
       )
     ),
-    r.put("/storage/retention", { payload: StorageRetentionSchema }, ({ payload }, { policy }) =>
-      policy
-        .updateRetention({
-          agentTrace: payload.agent_trace,
-          wikiHistory: payload.wiki_history
-        })
-        .pipe(
-          Effect.map((value) => ({
-            agent_trace: value.agentTrace,
-            wiki_history: value.wikiHistory
-          }))
-        )
+    r.put(
+      "/storage/retention",
+      { success: StorageRetentionSchema, payload: StorageRetentionSchema },
+      ({ payload }, { policy }) =>
+        policy
+          .updateRetention({
+            agentTrace: payload.agent_trace,
+            wikiHistory: payload.wiki_history
+          })
+          .pipe(
+            Effect.map((value) => ({
+              agent_trace: value.agentTrace,
+              wiki_history: value.wikiHistory
+            }))
+          )
     ),
-    r.get("/storage", (_req, { storage }) => storage.overview().pipe(Effect.map(overviewResponse))),
-    r.post("/storage/tidy", (_req, { storage }) =>
+    r.get("/storage", { success: StorageOverviewSchema }, (_req, { storage }) =>
+      storage.overview().pipe(Effect.map(overviewResponse))
+    ),
+    r.post("/storage/tidy", { success: StorageOverviewSchema }, (_req, { storage }) =>
       storage.tidy().pipe(Effect.map(overviewResponse))
     ),
-    r.get("/storage/settings", (_req, { policy }) =>
+    r.get("/storage/settings", { success: StorageSettingsSchema }, (_req, { policy }) =>
       policy.settings().pipe(Effect.map(settingsResponse))
     ),
     r.patch(
       "/storage/settings",
-      { payload: StorageSettingsPatchRequestSchema },
+      { success: StorageOverviewSchema, payload: StorageSettingsPatchRequestSchema },
       ({ payload }, { storage }) =>
         storage
           .updateSettings({
@@ -132,7 +145,7 @@ export const storageRoutes = defineRoutes(
     ),
     r.post(
       "/storage/cleanup/preview",
-      { payload: StorageCleanupContextRequestSchema },
+      { success: StorageCleanupPlanSchema, payload: StorageCleanupContextRequestSchema },
       ({ payload }, { storage }) =>
         storage
           .preview({
@@ -143,7 +156,7 @@ export const storageRoutes = defineRoutes(
     ),
     r.post(
       "/storage/cleanup",
-      { payload: StorageCleanupRequestSchema },
+      { success: StorageCleanupRunSchema, payload: StorageCleanupRequestSchema },
       ({ payload }, { storage }) =>
         storage
           .execute(payload.plan_id, {

@@ -3,6 +3,7 @@ import { projectedDecoderFor, routeFor, strictEncoderFor } from "../common/bound
 import {
   WIKI_DIFF_BASE,
   WIKI_LIST_START,
+  WikiArchiveResponseSchema,
   WikiDiffRouteOptionsSchema,
   WikiHistoryRestoreRequestSchema,
   WikiHistoryRouteOptionsSchema,
@@ -20,6 +21,7 @@ import {
   WikiUpdateRequestSchema,
   WikiVersionDiffRouteOptionsSchema,
   WikiVersionRequestSchema,
+  toWikiArchiveResponse,
   toWikiPage,
   toWikiPageDiff,
   toWikiPageHistoryResponse,
@@ -62,6 +64,11 @@ const validateGuard = (page: WikiPageGuard, message: string): WikiPageGuard => {
 }
 
 export const wikiDecoders = {
+  archived: projectedDecoderFor(
+    WikiArchiveResponseSchema,
+    toWikiArchiveResponse,
+    "Invalid Wiki archive"
+  ),
   pages: projectedDecoderFor(WikiPagePageSchema, toWikiPagePage, "Invalid Wiki page list"),
   page: projectedDecoderFor(WikiPageSchema, toWikiPage, "Invalid Wiki page"),
   history: projectedDecoderFor(
