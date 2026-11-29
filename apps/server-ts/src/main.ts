@@ -4,6 +4,7 @@ import { layerFromEnv, ServerConfig } from "./config/service.js"
 import { serverLayer } from "./http/server.js"
 import { decodeModelHostSource } from "./models/host.js"
 import { loadCodexCliRuntime } from "./providers/openai-codex/cli-runtime.js"
+import { ServerLifecycle } from "./runtime/lifecycle.js"
 import { resolveLoginShellPath } from "./runtime/login-shell-path.js"
 import { resolveCommandSandbox } from "./runtime/command-sandbox.js"
 import { runConfigured } from "./serve/main.js"
@@ -30,5 +31,12 @@ const MainLayer = Layer.unwrap(
   }).pipe(Effect.provide(layerFromEnv))
 )
 
-if (configFlag === -1) Layer.launch(MainLayer).pipe(NodeRuntime.runMain)
+const ReadyLayer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const lifecycle = yield* ServerLifecycle
+    yield* lifecycle.ready
+  })
+).pipe(Layer.provide(MainLayer))
+
+if (configFlag === -1) Layer.launch(ReadyLayer).pipe(NodeRuntime.runMain)
 else void runConfigured(process.argv[configFlag + 1], startServerWithLocalAccess)
