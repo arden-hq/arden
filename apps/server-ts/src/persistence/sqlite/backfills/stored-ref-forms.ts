@@ -11,6 +11,9 @@ export const STORED_REF_FORMS_BACKFILL = "stored_ref_forms"
 export const UNKNOWN_FILE_WORDS = "an earlier file"
 
 const ARTIFACT_REF = /(?<![A-Za-z0-9/_-])file-[0-9a-f]{32}(?![0-9a-f])/gu
+const MANAGED_FILE_REF = /arden:managed-output\/(file-[0-9a-f]{32})(?![0-9a-f])/gu
+const SOURCE_LABEL =
+  /(Automation|Task worker) source: [^;\]\\"]+; occurrence [^;\]\\"]+; (not a human assertion)/gu
 const MANAGED_REF = /arden:managed-output\/[0-9a-f]{64}\/([0-9a-f]{64})\/(text|json)/gu
 
 const FORM = { json: "json", text: "text" } as const
@@ -21,20 +24,35 @@ interface Target {
   readonly column: string
   readonly form: Form
   readonly questions: boolean
+  readonly managed: boolean
 }
 
+const place = (
+  table: string,
+  column: string,
+  form: Form,
+  questions: boolean,
+  managed: boolean
+): Target => ({ table, column, form, questions, managed })
+
 const TARGETS: ReadonlyArray<Target> = [
-  { table: "session_messages", column: "message_json", form: FORM.json, questions: true },
-  { table: "session_messages", column: "search_text", form: FORM.text, questions: true },
-  { table: "tool_calls", column: "arguments_json", form: FORM.json, questions: true },
-  { table: "pending_approvals", column: "arguments_json", form: FORM.json, questions: false },
-  { table: "pending_approvals", column: "payload_json", form: FORM.json, questions: false },
-  { table: "space_tasks", column: "body", form: FORM.text, questions: false },
-  { table: "space_tasks", column: "original_body", form: FORM.text, questions: false },
-  { table: "space_tasks", column: "continuation_context", form: FORM.text, questions: false },
-  { table: "space_task_comments", column: "body", form: FORM.text, questions: false },
-  { table: "space_task_events", column: "summary", form: FORM.text, questions: false },
-  { table: "space_task_events", column: "result_summary", form: FORM.text, questions: false }
+  place("session_messages", "message_json", FORM.json, true, true),
+  place("session_messages", "search_text", FORM.text, true, true),
+  place("tool_calls", "arguments_json", FORM.json, true, true),
+  place("tool_calls", "result_json", FORM.json, true, false),
+  place("pending_approvals", "arguments_json", FORM.json, false, true),
+  place("pending_approvals", "payload_json", FORM.json, false, true),
+  place("pending_approvals", "result_json", FORM.json, false, false),
+  place("space_tasks", "body", FORM.text, false, false),
+  place("space_tasks", "original_body", FORM.text, false, false),
+  place("space_tasks", "continuation_context", FORM.text, false, false),
+  place("space_task_comments", "body", FORM.text, false, false),
+  place("space_task_events", "summary", FORM.text, false, false),
+  place("space_task_events", "result_summary", FORM.text, false, false),
+  place("automation_deliveries", "body", FORM.text, true, true),
+  place("automation_runs", "result", FORM.text, false, true),
+  place("run_endings", "text", FORM.text, false, true),
+  place("tool_call_targets", "title", FORM.text, false, false)
 ]
 
 const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
@@ -51,15 +69,23 @@ const withQuestionWordsDeep = (value: unknown, prompts: ReadonlyMap<string, stri
   return value
 }
 
-export const withStoredRefNames = (text: string, names: ReadonlyMap<string, string>): string =>
+const artifactWords = (ref: string, names: ReadonlyMap<string, string>): string => {
+  const name = names.get(ref)
+  return name === undefined ? UNKNOWN_FILE_WORDS : namedPublicRef(name, ref)
+}
+
+export const withStoredRefNames = (
+  text: string,
+  names: ReadonlyMap<string, string>,
+  managed: boolean
+): string =>
   text
-    .replace(MANAGED_REF, (_, digest: string, format: "text" | "json") =>
-      managedShortRef({ digest, format })
+    .replace(SOURCE_LABEL, "$1 source; $2")
+    .replace(MANAGED_FILE_REF, (_, ref: string) => artifactWords(ref, names))
+    .replace(MANAGED_REF, (whole, digest: string, format: "text" | "json") =>
+      managed ? managedShortRef({ digest, format }) : whole
     )
-    .replace(ARTIFACT_REF, (ref) => {
-      const name = names.get(ref)
-      return name === undefined ? UNKNOWN_FILE_WORDS : namedPublicRef(name, ref)
-    })
+    .replace(ARTIFACT_REF, (ref) => artifactWords(ref, names))
 
 const rewrite = (
   target: Target,
@@ -68,14 +94,22 @@ const rewrite = (
   prompts: ReadonlyMap<string, string>
 ): string => {
   if (target.form === FORM.text)
-    return withStoredRefNames(target.questions ? withQuestionWords(text, prompts) : text, names)
-  const named = withStoredRefNames(text, names)
+    return withStoredRefNames(
+      target.questions ? withQuestionWords(text, prompts) : text,
+      names,
+      target.managed
+    )
+  const named = withStoredRefNames(text, names, target.managed)
   return target.questions ? JSON.stringify(withQuestionWordsDeep(parseJson(named), prompts)) : named
 }
 
 const filter = (target: Target): string => {
   const column = target.column
-  const forms = [`instr(${column}, 'file-') > 0`, `instr(${column}, 'arden:managed-output/') > 0`]
+  const forms = [
+    `instr(${column}, 'file-') > 0`,
+    `instr(${column}, 'arden:managed-output/') > 0`,
+    `instr(${column}, ' source: ') > 0`
+  ]
   return (target.questions ? [...forms, `instr(${column}, 'question:') > 0`] : forms).join(" OR ")
 }
 

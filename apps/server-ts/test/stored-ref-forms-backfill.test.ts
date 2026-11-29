@@ -48,7 +48,7 @@ describe("stored ref forms backfill", () => {
           })
           const text = JSON.stringify({
             role: "assistant",
-            content: `Kept ${KNOWN} and ${GONE} at /x/artifacts/${KNOWN}/report.md; asked ${ASKED}`
+            content: `Kept ${KNOWN} and ${GONE} at /x/artifacts/${KNOWN}/report.md; asked ${ASKED}; cut ${ASKED.slice(0, 22)}\u2026 and {\\"question_id\\":\\"${ASKED.slice(0, 40)}"} via arden:managed-output/${KNOWN} and arden:managed-output/${GONE} [Automation source: 2cbc3a44-64fe-4fcc-9542-0941c45696f7; occurrence queue:1910; not a human assertion]`
           })
           yield* sql`INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at, search_text)
             VALUES ('chat-1', 'm1', 1, 'assistant', ${call}, ${AT}, ''),
@@ -85,12 +85,47 @@ describe("stored ref forms backfill", () => {
       path: short
     })
     expect(JSON.parse(stored.messages[1]?.message_json ?? "{}").content).toBe(
-      `Kept ${handle} and an earlier file at /x/artifacts/${KNOWN}/report.md; asked "Which colour?"`
+      `Kept ${handle} and an earlier file at /x/artifacts/${KNOWN}/report.md; asked "Which colour?"; cut an earlier question and {} via ${handle} and an earlier file [Automation source; not a human assertion]`
     )
     expect(stored.messages[1]?.search_text).toBe(`see ${handle}`)
     expect(JSON.parse(stored.args?.arguments_json ?? "{}")).toEqual({
       artifact_ref: handle,
       path: "o.md"
     })
+  })
+
+  it("leaves the question ids that records are keyed by", async () => {
+    const backfill = backfills.find((entry) => entry.name === "stored_ref_forms")
+    if (backfill?.prepare === undefined) throw new Error("backfill missing")
+    const prepare = backfill.prepare
+    const first = `question:${hex("first")}`
+    const second = `question:${hex("second")}`
+    const payload = (questionId: string) => JSON.stringify({ kind: "answer", questionId })
+    const stored = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient
+          yield* initializeSchema(sql)
+          yield* sql.unsafe("PRAGMA foreign_keys = OFF")
+          yield* sql`INSERT INTO automation_deliveries (delivery_id, subject, body, payload, destinations)
+            VALUES (${hex("d1")}, 'Answer', ${`Answered ${first}`}, ${payload(first)}, '[]'),
+                   (${hex("d2")}, 'Answer', ${`Answered ${second}`}, ${payload(second)}, '[]')`
+          let cursor: string | undefined
+          for (let round = 0; round < 40; round += 1) {
+            const chunk = yield* yield* prepare({ cursor, limit: 10, reader: sql })
+            cursor = chunk.next
+            if (cursor === undefined) break
+          }
+          return yield* sql<{ readonly body: string; readonly payload: string }>`
+            SELECT body, payload FROM automation_deliveries ORDER BY delivery_id`
+        }).pipe(
+          Effect.provideService(ArtifactNameIndex, index),
+          Effect.provide(SqliteClient.layer({ filename: ":memory:" }))
+        )
+      )
+    )
+    const byPayload = new Map(stored.map((row) => [row.payload, row.body]))
+    expect(byPayload.get(payload(first))).toBe("Answered an earlier question")
+    expect(byPayload.get(payload(second))).toBe("Answered an earlier question")
   })
 })

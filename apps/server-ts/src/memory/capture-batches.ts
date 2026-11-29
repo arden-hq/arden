@@ -229,6 +229,9 @@ export interface MemoryCaptureBatches {
   readonly skipCaptureBatch: (batch: MemoryCaptureBatch) => Effect.Effect<void, MemoryError>
 }
 
+export const AUTOMATION_SOURCE_WORDS = "Automation source; not a human assertion"
+export const TASK_SOURCE_WORDS = "Task worker source; not a human assertion"
+
 export const makeMemoryCaptureBatches = (input: {
   readonly wiki: Pick<Wiki["Service"], "hasCaptureReceipt" | "finalizeCaptureBatch" | "snapshot">
   readonly captures: MemoryCaptureStore["Service"]
@@ -256,9 +259,9 @@ export const makeMemoryCaptureBatches = (input: {
           evidenceDateLabel([DateTime.toDate(excerpt.record.createdAt)], captureNow)
         )}`
       case "automation":
-        return `Automation source: ${excerpt.evidence.automationId}; occurrence ${excerpt.evidence.occurrenceId}; not a human assertion`
+        return AUTOMATION_SOURCE_WORDS
       case "task":
-        return `Task worker source: ${excerpt.evidence.itemId}; occurrence ${excerpt.evidence.occurrenceId}; not a human assertion`
+        return TASK_SOURCE_WORDS
       case "unknown":
         return "Unverified source context only; not a human assertion"
     }

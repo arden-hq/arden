@@ -1,7 +1,7 @@
-const QUESTION_ID = /question:[0-9a-f]{64}/g
-const QUESTION_ID_FIELD_FIRST = /"question_id"\s*:\s*"question:[0-9a-f]{64}"\s*,\s*/g
-const QUESTION_ID_FIELD_LAST = /\s*,\s*"question_id"\s*:\s*"question:[0-9a-f]{64}"/g
-const QUESTION_ID_FIELD_ONLY = /"question_id"\s*:\s*"question:[0-9a-f]{64}"/g
+const QUESTION_ID = /question:[0-9a-f]{6,}…?/g
+const QUESTION_ID_FIELD_FIRST = /\\?"question_id\\?"\s*:\s*\\?"question:[0-9a-f]{6,}…?\\?"\s*,\s*/g
+const QUESTION_ID_FIELD_LAST = /\s*,\s*\\?"question_id\\?"\s*:\s*\\?"question:[0-9a-f]{6,}…?\\?"/g
+const QUESTION_ID_FIELD_ONLY = /\\?"question_id\\?"\s*:\s*\\?"question:[0-9a-f]{6,}…?\\?"/g
 
 export const UNKNOWN_QUESTION_WORDS = "an earlier question"
 
