@@ -1,0 +1,21 @@
+.pending-text {
+  color: var(--muted);
+}
+.pending-text::after {
+  content: "";
+  animation: pending-text-dots var(--motion-skeleton-pulse) steps(4) infinite;
+}
+@keyframes pending-text-dots {
+  0% {
+    content: "";
+  }
+  25% {
+    content: ".";
+  }
+  50% {
+    content: "..";
+  }
+  75% {
+    content: "...";
+  }
+}

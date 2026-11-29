@@ -1,0 +1,4 @@
+.board-chat .text-fixed-label {
+  font-size: var(--text-body);
+  line-height: var(--leading-reading);
+}

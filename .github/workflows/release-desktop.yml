@@ -1,0 +1,154 @@
+name: Release Desktop
+
+# A pushed v* tag (from `just release`), in order: build, sign, notarize and
+# upload the verified files to staging/<version>/ in the R2 bucket
+# arden-releases (macos); install the live version on a clean Mac and update
+# it to the staged build (smoke, update-smoke.yml); move the staged version
+# into the live feed only if that passed (publish). A pushed publish-v* tag
+# (from `just release-rollback`) runs publish alone: an earlier version rolls
+# back. A stable version is also published to the beta feed unless that offers
+# a newer beta, which is how beta installs move to it. The R2 key never leaves
+# CI. workflow_dispatch reruns an existing tag.
+on:
+  push:
+    tags: ["v*", "publish-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build (vX.Y.Z or vX.Y.Z-beta.N)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-desktop-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    if: ${{ !startsWith(github.ref_name, 'publish-') }}
+    environment: release
+    # The app icon is an Icon Composer .icon; electron-builder compiles it with
+    # actool 26+, which ships with Xcode 26. macos-14 only has Xcode 15.
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          # Use this workflow revision for setup; the build archives TAG exactly.
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup
+
+      - name: Select Xcode 26 or newer
+        run: |
+          xcode="$(ls -d /Applications/Xcode_2[6-9]*.app /Applications/Xcode_[3-9][0-9]*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$xcode" ]; then
+            echo "No Xcode 26+ on this runner; installed:"; ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          xcrun actool --version | grep -A1 short-bundle-version | tail -1
+
+      # Developer ID Application certificate (base64 .p12) into a temporary
+      # keychain on the search list, where electron-builder finds it by name.
+      - name: Import the signing certificate
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/arden-release.keychain-db"
+          keychain_password="$(openssl rand -base64 32)"
+          echo "::add-mask::$keychain_password"
+          certificate="$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$CSC_LINK" | base64 --decode > "$certificate"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificate" -k "$keychain" -P "$CSC_KEY_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$keychain_password" "$keychain" > /dev/null
+          existing="$(security list-keychains -d user | tr -d '"' | xargs)"
+          security list-keychains -d user -s "$keychain" $existing
+          rm -f "$certificate"
+          echo "RELEASE_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      # App Store Connect API key for notarytool: the secret is the .p8 text;
+      # electron-builder and macos.mjs read its path from APPLE_API_KEY.
+      - name: Write the notarization key
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey.p8"
+          (umask 077 && printf '%s\n' "$APPLE_API_KEY_P8" > "$key")
+          echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Provision Arden connection apps
+        env:
+          SLACK_CLIENT_JSON: ${{ secrets.ARDEN_SLACK_OAUTH_CLIENT_JSON }}
+          GITHUB_CLIENT_JSON: ${{ secrets.ARDEN_GITHUB_OAUTH_CLIENT_JSON }}
+        run: |
+          test -n "$SLACK_CLIENT_JSON" || { echo "Missing Arden Slack app configuration"; exit 1; }
+          test -n "$GITHUB_CLIENT_JSON" || { echo "Missing Arden GitHub app configuration"; exit 1; }
+          (umask 077 && printf '%s\n' "$SLACK_CLIENT_JSON" > "$RUNNER_TEMP/slack-oauth-client.json")
+          (umask 077 && printf '%s\n' "$GITHUB_CLIENT_JSON" > "$RUNNER_TEMP/github-oauth-client.json")
+          echo "ARDEN_SLACK_OAUTH_CLIENT_FILE=$RUNNER_TEMP/slack-oauth-client.json" >> "$GITHUB_ENV"
+          echo "ARDEN_GITHUB_OAUTH_CLIENT_FILE=$RUNNER_TEMP/github-oauth-client.json" >> "$GITHUB_ENV"
+
+      # Refuses a tag that is not v<apps/desktop version>.
+      - name: Build, sign and notarize
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: >-
+          node apps/desktop/scripts/release/macos.mjs build
+          --ref "$TAG" --tag "$TAG" --output "$RUNNER_TEMP/release"
+
+      # staging/<version>/ only: CI has no step that touches the live feed.
+      - name: Stage the release in R2
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: >-
+          node apps/desktop/scripts/release/macos.mjs stage "${TAG#v}"
+          --directory "$RUNNER_TEMP/release"
+
+      - name: Remove the signing keychain and key
+        if: always()
+        run: |
+          if [ -n "${RELEASE_KEYCHAIN:-}" ]; then security delete-keychain "$RELEASE_KEYCHAIN" || true; fi
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/developer-id.p12"
+
+  smoke:
+    needs: macos
+    uses: ./.github/workflows/update-smoke.yml
+    with:
+      staged: ${{ needs.macos.outputs.version }}
+
+  publish:
+    needs: [macos, smoke]
+    if: ${{ !cancelled() && (startsWith(github.ref_name, 'publish-v') || needs.smoke.result == 'success') }}
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: ./.github/actions/setup
+      - name: Publish the staged version to the live feed
+        env:
+          BUILT: ${{ needs.macos.outputs.version }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: node apps/desktop/scripts/release/macos.mjs publish "${BUILT:-${GITHUB_REF_NAME#publish-v}}"

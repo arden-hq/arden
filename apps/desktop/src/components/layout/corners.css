@@ -1,0 +1,245 @@
+:root {
+  --r-0: 9999px;
+  --d-0: 0px;
+}
+:where(:is([data-r], .list-row, .surface-popover)) {
+  --r-cap: var(--r-shell);
+  --r-shift: 0px;
+}
+:where([data-r], .surface-popover) {
+  --r-region: 0px;
+}
+:where(.list-row, [data-r-cap="row"]) {
+  --r-cap: var(--r-row);
+}
+[data-r],
+.list-row,
+.surface-popover {
+  border-radius: var(--r-self);
+}
+[data-surface="dialog"] .surface-page {
+  --r-1: var(--r-0);
+  --d-1: var(--d-0);
+}
+[data-r-edge] {
+  border-radius: 0;
+}
+[data-r-kind="shell"] {
+  --r-kind: var(--r-shell);
+}
+[data-r-kind="menu"] {
+  --r-kind: var(--r-menu);
+}
+[data-r-kind="control"] {
+  --r-kind: var(--r-control);
+}
+.surface-popover {
+  --r-kind: var(--r-menu);
+}
+:where(:is([data-r], .list-row, .surface-popover)):not(
+  :where(:is([data-r], .list-row, .surface-popover) :is([data-r], .list-row, .surface-popover))
+) {
+  --r-1: min(
+    var(--r-cap),
+    max(calc(var(--r-0) - var(--d-0) - var(--r-shift)), min(var(--r-floor), var(--r-0)))
+  );
+  --d-1: var(--surface-inset, 0px);
+  --r-self: var(--r-1);
+}
+:where(:is([data-r], .list-row, .surface-popover)):not(
+    :where(:is([data-r], .list-row, .surface-popover) :is([data-r], .list-row, .surface-popover))
+  ):is([data-r-kind], .surface-popover) {
+  --r-1: var(--r-kind);
+}
+:where(:is([data-r], .list-row, .surface-popover) :is([data-r], .list-row, .surface-popover)):not(
+  :where(
+    :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+  )
+) {
+  --r-2: min(
+    var(--r-cap),
+    max(calc(var(--r-1) - var(--d-1) - var(--r-shift)), min(var(--r-floor), var(--r-1)))
+  );
+  --d-2: var(--surface-inset, 0px);
+  --r-self: var(--r-2);
+}
+:where(:is([data-r], .list-row, .surface-popover) :is([data-r], .list-row, .surface-popover)):not(
+    :where(
+      :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+    )
+  ):is([data-r-kind], .surface-popover) {
+  --r-2: var(--r-kind);
+}
+:where(
+  :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+):not(
+  :where(
+    :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+  )
+) {
+  --r-3: min(
+    var(--r-cap),
+    max(calc(var(--r-2) - var(--d-2) - var(--r-shift)), min(var(--r-floor), var(--r-2)))
+  );
+  --d-3: var(--surface-inset, 0px);
+  --r-self: var(--r-3);
+}
+:where(
+    :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+  ):not(
+    :where(
+      :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+    )
+  ):is([data-r-kind], .surface-popover) {
+  --r-3: var(--r-kind);
+}
+:where(
+  :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+):not(
+  :where(
+    :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+  )
+) {
+  --r-4: min(
+    var(--r-cap),
+    max(calc(var(--r-3) - var(--d-3) - var(--r-shift)), min(var(--r-floor), var(--r-3)))
+  );
+  --d-4: var(--surface-inset, 0px);
+  --r-self: var(--r-4);
+}
+:where(
+    :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+  ):not(
+    :where(
+      :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+    )
+  ):is([data-r-kind], .surface-popover) {
+  --r-4: var(--r-kind);
+}
+:where(
+  :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+):not(
+  :where(
+    :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+  )
+) {
+  --r-5: min(
+    var(--r-cap),
+    max(calc(var(--r-4) - var(--d-4) - var(--r-shift)), min(var(--r-floor), var(--r-4)))
+  );
+  --d-5: var(--surface-inset, 0px);
+  --r-self: var(--r-5);
+}
+:where(
+    :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+  ):not(
+    :where(
+      :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+    )
+  ):is([data-r-kind], .surface-popover) {
+  --r-5: var(--r-kind);
+}
+:where(
+  :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+    :is([data-r], .list-row, .surface-popover)
+):not(
+  :where(
+    :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+  )
+) {
+  --r-6: min(
+    var(--r-cap),
+    max(calc(var(--r-5) - var(--d-5) - var(--r-shift)), min(var(--r-floor), var(--r-5)))
+  );
+  --r-self: var(--r-6);
+}
+:where(
+    :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+      :is([data-r], .list-row, .surface-popover)
+  ):not(
+    :where(
+      :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+        :is([data-r], .list-row, .surface-popover)
+    )
+  ):is([data-r-kind], .surface-popover) {
+  --r-6: var(--r-kind);
+}
+
+.surface-peek {
+  --r-kind: min(
+    var(--r-panel),
+    calc(var(--surface-inset) + min(var(--r-control), var(--control-size-sm) / 2))
+  );
+}
+
+[data-r-kind="control"] {
+  --r-control-fill: min(
+    var(--r-shell),
+    max(calc(var(--r-self) - var(--surface-inset, 0px)), min(var(--r-floor), var(--r-self)))
+  );
+}

@@ -1,0 +1,101 @@
+:root {
+  --chrome-light-size: 0.875rem;
+  --chrome-light-top: 1.125rem;
+  --chrome-light-left: calc(18px / var(--window-zoom, 1));
+  --chrome-light-width: calc(14px / var(--window-zoom, 1));
+  --chrome-light-gap: calc(6px / var(--window-zoom, 1));
+  --chrome-control-gap: var(--space-3);
+  --chrome-control-inset: calc(
+    var(--chrome-light-top) + (var(--chrome-light-size) - var(--shell-control-size)) / 2
+  );
+  --chrome-sidebar-toggle-left: calc(
+    var(--chrome-light-left) + var(--chrome-light-width) * 3 + var(--chrome-light-gap) * 2 +
+      var(--chrome-control-gap)
+  );
+  --chrome-sidebar-toggle-resolved-left: 1.4375rem;
+  --chrome-back-control-resolved-left: calc(
+    var(--chrome-sidebar-toggle-resolved-left) + var(--shell-control-size) +
+      var(--chrome-control-gap)
+  );
+  --chrome-shell-nav-width: calc(var(--shell-control-size) * 3 + var(--icon-row-gap) * 2);
+  --chrome-chat-title-inset: calc(
+    var(--chrome-back-control-resolved-left) + var(--chrome-shell-nav-width) + var(--space-2)
+  );
+  --chrome-chat-title-end-inset: 1.125rem;
+  --chrome-chat-title-start: 1.125rem;
+}
+.board-shell-content:is(
+    [data-workspace="chat"],
+    [data-workspace="space"]
+  )[data-sidebar-hidden="true"] {
+  --chrome-chat-title-start: var(--chrome-chat-title-inset);
+}
+@media (max-width: 55rem) {
+  :root {
+    --chrome-chat-title-start: var(--chrome-chat-title-inset);
+  }
+}
+@media (max-width: 38.75rem) {
+  :root {
+    --chrome-chat-title-start: calc(var(--chrome-chat-title-inset) - 0.125rem);
+  }
+}
+
+@property --browser-pane-room {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --browser-pane-shown-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+:root {
+  --browser-pane-room: calc(100vw - var(--sidebar-width) - 24rem);
+  --browser-pane-shown-width: min(var(--browser-pane-width, 32.5rem), var(--browser-pane-room));
+}
+:root[data-sidebar-hidden] {
+  --browser-pane-room: calc(100vw - 24rem);
+}
+
+.board-shell-content {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  background: var(--color-bg);
+  --shell-lead-gap: var(--sidebar-gap);
+  --shell-trail-gap: 0px;
+  left: calc(var(--sidebar-width) + var(--sidebar-gap));
+  right: 0;
+}
+
+.board-shell-content[data-sidebar-hidden="true"] {
+  --shell-lead-gap: 0px;
+  left: 0;
+}
+
+.board-shell-content[data-sidebar-hidden="true"][data-sidebar-dock="left"] {
+  left: var(--sidebar-card-lane);
+}
+
+.board-shell-content:is(
+    [data-workspace="chat"],
+    [data-workspace="space"]
+  )[data-browser-open="true"] {
+  --shell-trail-gap: var(--sidebar-gap);
+  right: calc(var(--browser-pane-shown-width) + var(--sidebar-gap));
+}
+
+@media (max-width: 55rem) {
+  .board-shell-content,
+  .board-shell-content[data-sidebar-hidden="true"] {
+    --shell-lead-gap: 0px;
+    left: 0;
+    right: 0;
+  }
+  .board-shell-content[data-sidebar-hidden="true"][data-sidebar-dock="left"] {
+    left: var(--sidebar-card-lane);
+  }
+}

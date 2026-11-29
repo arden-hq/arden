@@ -1,0 +1,31 @@
+:where(.md .code-block) {
+  position: relative;
+  min-width: 0;
+  margin: calc(var(--typeset-block-flow, 1.25em) / 0.875) 0 0;
+  border-radius: var(--typeset-radius);
+  background: var(--well);
+}
+.md.typeset :where(pre) {
+  max-width: none;
+  padding: 0.75em 1em;
+  overflow-x: auto;
+}
+.md.typeset .code-block > pre {
+  margin-block: 0;
+  background: none;
+}
+.md .code-block:has(.code-block-copy.copied) > [data-reveal] {
+  --reveal: 1;
+  --reveal-events: auto;
+}
+[data-content-layout="task-description"] > * + * {
+  margin-block-start: var(--space-3);
+}
+
+.au-host.au-block {
+  padding: var(--space-1-5) 0;
+  --au-slot: var(--image-slot);
+  --au-inset: var(--space-3-5);
+  --au-inset-block: var(--space-3);
+  --au-field-label-track: 9rem;
+}

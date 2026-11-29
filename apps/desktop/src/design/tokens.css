@@ -1,0 +1,144 @@
+@import "./base.css";
+@import "./chart-palette.css";
+@import "./shell-chrome.css";
+
+:root {
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  --mono: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+  --serif: "Newsreader Variable", ui-serif, Georgia, "Times New Roman", serif;
+  --tick-mask: url("./tick.svg");
+}
+
+@theme inline {
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+  --font-weight-normal: var(--weight-regular);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-semibold);
+  --font-weight-bold: var(--weight-bold);
+
+  --text-2xs: 12px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 18px;
+
+  --color-bg: var(--paper);
+  --color-bg-main: var(--paper);
+  --color-surface: var(--paper);
+  --color-surface-soft: var(--panel-soft);
+  --color-surface-sunken: var(--sunken);
+  --color-code-bg: var(--well);
+  --color-line: var(--line);
+  --color-line-soft: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-on-ink: var(--paper);
+  --color-muted: var(--muted);
+  --color-faint: var(--muted);
+  --color-whisper: var(--whisper);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-strong: var(--accent-ink);
+  --color-ok: var(--success);
+  --color-ok-soft: var(--success-bg);
+  --color-ok-line: var(--success-line);
+  --color-warn: var(--warning);
+  --color-warn-soft: var(--warning-bg);
+  --color-warn-line: var(--warning-line);
+  --color-bad: var(--danger);
+  --color-bad-soft: var(--danger-bg);
+  --color-bad-line: var(--danger-line);
+  --color-info: var(--accent-ink);
+  --color-fill-hover: var(--state-hover-bg);
+  --color-fill-selected: var(--state-selected-bg);
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-sunken: var(--sunken);
+  --color-panel-soft: var(--panel-soft);
+  --color-placeholder: var(--placeholder);
+  --color-edge: var(--edge);
+  --color-danger: var(--danger);
+  --color-accent-ink: var(--accent-ink);
+  --color-state-hover-bg: var(--state-hover-bg);
+  --color-state-selected-bg: var(--state-selected-bg);
+
+  --radius-pill: var(--r-pill);
+  --radius-circle: var(--r-circle);
+  --radius-square: var(--r-square);
+  --radius-control: var(--r-control);
+  --radius-row: var(--r-row);
+  --radius-icon: var(--r-icon);
+  --radius-house: var(--r-house);
+  --radius-card: var(--r-card);
+  --radius-tag: var(--r-tag);
+  --radius-mark: var(--r-mark);
+  --radius-hair: var(--r-hair);
+  --radius-inner: var(--r-inner);
+  --radius-menu: var(--r-menu);
+  --radius-panel: var(--r-panel);
+  --radius-shell: var(--r-shell);
+
+  --shadow-sm: var(--shadow-2);
+  --shadow-md: var(--shadow-3);
+  --shadow-pop: var(--shadow-5);
+
+  --animate-roll-in: rollIn var(--motion-base) var(--smooth-out);
+  --animate-fade-in: fadeIn var(--motion-base) var(--smooth-out);
+  --animate-answer-replace: fadeIn var(--motion-snap) var(--smooth-out);
+  --duration-indicator: var(--motion-snap);
+  --duration-fast: var(--motion-snap);
+  --duration-check: var(--motion-snap);
+  --duration-row: var(--motion-snap);
+  --duration-palette: var(--motion-base);
+  --duration-trace: var(--motion-base);
+  --duration-panel: var(--motion-base);
+  --duration-travel: var(--motion-base);
+  --ease-out: var(--smooth-out);
+  --default-transition-duration: var(--motion-snap);
+  --default-transition-timing-function: var(--smooth-out);
+}
+
+@theme inline reference {
+  --text-fixed-metadata: 12px;
+  --text-fixed-label: 13px;
+  --text-fixed-body: 14px;
+  --text-fixed-subsection: 18px;
+  --type-page-title: var(--type-page-title);
+  --type-display-title: var(--type-display-title);
+  --type-group-label: var(--type-group-label);
+  --type-body: var(--type-body);
+  --type-control: var(--type-control);
+  --type-label: var(--type-label);
+  --type-meta: var(--type-meta);
+  --type-meta-strong: var(--type-meta-strong);
+  --type-code-meta: var(--type-code-meta);
+  --type-code: var(--type-code);
+  --type-chat-title: var(--type-chat-title);
+  --type-chat-detail: var(--type-chat-detail);
+  --type-trail: var(--type-trail);
+  --type-trail-active: var(--type-trail-active);
+  --type-rail-group: var(--type-rail-group);
+  --type-rail-item: var(--type-rail-item);
+  --type-pill: var(--type-pill);
+  --text-label: var(--text-label);
+  --text-metadata: var(--text-metadata);
+  --text-body: var(--text-body);
+  --text-lede: var(--text-lede);
+  --text-subsection: var(--text-subsection);
+  --text-section: var(--text-section);
+  --text-title: var(--text-title);
+  --text-display-title: var(--text-display-title);
+  --leading-body: var(--leading-body);
+  --leading-label: var(--leading-label);
+  --leading-metadata: var(--leading-metadata);
+  --leading-reading: var(--leading-reading);
+}
+
+:root {
+  --color-surface-1: var(--paper);
+  --color-surface-2: var(--panel);
+  --color-surface-3: var(--card);
+  --color-surface-4: var(--panel-strong);
+}

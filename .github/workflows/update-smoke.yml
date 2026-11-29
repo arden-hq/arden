@@ -1,0 +1,110 @@
+name: Update smoke
+
+# Installs a published FROM build on a clean Mac, lets its own updater
+# download TO, quits the way a person does and checks that Squirrel installed
+# TO and that TO starts over FROM's data. Called by the Release workflow with
+# `staged` (FROM = the live version, TO = the staged build, read through
+# ARDEN_UPDATE_FEED); a pushed smoke-v<FROM> tag (`just release-smoke <FROM>`)
+# instead updates FROM to what the live feed offers now. Needs no secrets: it
+# reads only public files. docs/releasing.md.
+on:
+  push:
+    tags: ["smoke-v*"]
+  workflow_call:
+    inputs:
+      staged:
+        description: Staged version (staging/<version>/) to update the live version to
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-smoke-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      # Stages share $RUNNER_TEMP/update-smoke (plan, results, logs, screenshots).
+      SMOKE: node apps/desktop/scripts/release/update-smoke.mjs
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: ./.github/actions/setup
+
+      # Chromium keeps its "Arden Safe Storage" key in the default keychain. A
+      # locked or missing login keychain would stop the first launch on a
+      # password prompt, so the app gets an unlocked keychain that never locks.
+      - name: Give the app an unlocked default keychain
+        run: |
+          password="$(openssl rand -base64 24)"
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" arden-smoke.keychain
+          security set-keychain-settings arden-smoke.keychain
+          security unlock-keychain -p "$password" arden-smoke.keychain
+          existing="$(security list-keychains -d user | tr -d '"' | xargs)"
+          security list-keychains -d user -s arden-smoke.keychain $existing
+          security default-keychain -d user -s arden-smoke.keychain
+          security default-keychain -d user
+
+      # FROM is the live version of the staged version's channel; before the
+      # first stable release, a stable TO starts from the live beta. With
+      # nothing live to update from, the plan writes no `from` and the stages
+      # below are skipped.
+      - name: Plan FROM and TO
+        id: plan
+        env:
+          STAGED: ${{ inputs.staged }}
+        run: |
+          if [ -n "$STAGED" ]; then $SMOKE plan-staged "$STAGED"
+          else $SMOKE plan "${GITHUB_REF_NAME#smoke-v}"; fi
+
+      - name: Install FROM from its published DMG
+        if: steps.plan.outputs.from != ''
+        run: $SMOKE install
+
+      - name: Launch FROM and wait for the updater to download TO
+        if: steps.plan.outputs.from != ''
+        run: $SMOKE await-download
+
+      - name: Quit and wait for Squirrel to install TO
+        if: steps.plan.outputs.from != ''
+        run: $SMOKE quit-install
+
+      - name: Relaunch TO over FROM's data
+        if: steps.plan.outputs.from != ''
+        run: $SMOKE relaunch
+
+      - name: Stop Arden
+        if: always()
+        run: |
+          osascript -e 'quit app "Arden"' || true
+          sleep 10
+          pkill -x Arden || true
+
+      - name: Collect logs
+        if: always()
+        run: $SMOKE collect
+
+      # Evidence only: an upload failure (a GitHub outage) must not fail the smoke.
+      - name: Keep logs and screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: update-smoke-${{ github.ref_name }}
+          retention-days: 1
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/update-smoke/logs
+            ${{ runner.temp }}/update-smoke/screens
+            ${{ runner.temp }}/update-smoke/plan.json
+            ${{ runner.temp }}/update-smoke/stages.json
+
+      - name: Summary
+        if: always()
+        run: $SMOKE summary

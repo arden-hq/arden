@@ -1,0 +1,39 @@
+.chart-key__label {
+  white-space: normal;
+}
+
+.chart-legend {
+  color: var(--ink-soft);
+  font: var(--type-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-legend__series b {
+  color: var(--ink);
+  font-weight: var(--weight-medium);
+}
+.chart-legend__share {
+  color: var(--muted);
+}
+
+.chart-tip {
+  pointer-events: none;
+  color: var(--muted);
+  font: var(--type-meta);
+  line-height: var(--leading-reading);
+  white-space: nowrap;
+}
+.chart-tip__title {
+  color: var(--ink);
+  font-weight: var(--weight-medium);
+}
+.chart-tip__total,
+.chart-tip__total b {
+  color: var(--ink);
+}
+
+.chart-tip__row b {
+  color: var(--ink-soft);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}

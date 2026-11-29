@@ -1,0 +1,26 @@
+# Arden
+
+> Arden is a personal assistant that runs on your own Mac. It takes on real work in your files, apps and accounts, picks up where you left off, and keeps going while you're away. It is free and runs on the ChatGPT plan you already have.
+
+Key facts:
+
+- Platform: macOS 14 or later on Apple Silicon. Windows and Linux are not available yet.
+- Status: available. Download the Mac app from https://fromarden.com/download.
+- Price: free. It uses the user's own ChatGPT plan (any plan) for its AI models; there is no Arden account.
+- Data: this version runs entirely on the user's Mac; chats, memory and files stay there, and nothing is sent to Arden’s maker unless the user sends a bug report. Model requests go to OpenAI through the user's own ChatGPT account; connected services (such as Google, through the user's own Google Cloud project) receive only what a task needs.
+- Models: the models in the user's ChatGPT plan. Other models and subscriptions, including local models, are planned.
+- Next: an optional Arden cloud with more models and plans; the local version stays.
+- Control: before acting, each chat can ask every time, ask only when unsure, or never ask.
+- Arden is not affiliated with OpenAI or Google.
+
+## Pages
+
+- [Home](https://fromarden.com/): what Arden is, in one screen
+- [FAQ](https://fromarden.com/faq): what Arden can do, how it picks up where you left off, cost, requirements, data, models, plans, approvals, platforms
+- [Privacy Policy](https://fromarden.com/privacy): everything that leaves the Mac, and why
+- [Terms of Service](https://fromarden.com/terms): license, acceptable use, AI output, liability
+
+## Contact
+
+- [hello@fromarden.com](mailto:hello@fromarden.com)
+- [Timur on X, @postimortem](https://x.com/postimortem)

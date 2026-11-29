@@ -1,0 +1,30 @@
+:root {
+  --work-ticket-width: var(--work-ticket-w, var(--surface-width-ticket));
+}
+
+.work-ticket {
+  width: var(--work-ticket-width);
+  min-height: 0;
+  max-height: calc(100dvh - 3.5rem - var(--floating-edge));
+  top: 3.5rem;
+  right: var(--floating-edge);
+}
+
+@media (max-width: 60rem) {
+  .work-ticket {
+    left: var(--floating-edge);
+    width: auto;
+  }
+}
+.task-peek-host {
+  display: contents;
+}
+.peek-ticket {
+  max-width: calc(100vw - 32px);
+  color: var(--ink);
+}
+
+.peek-ticket :where(.layout-body[data-body="peek"]) p {
+  font-size: var(--text-label);
+  line-height: var(--leading-reading);
+}

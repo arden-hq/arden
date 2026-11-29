@@ -1,0 +1,112 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const { writeAtomicSync } = require("./vendor/std.cjs");
+const { parseJsonText } = require("./api-response.cjs");
+
+const SAVE_DELAY_MS = 1000;
+const WINDOW_SIZE = { width: 1320, height: 880, minWidth: 980, minHeight: 660 };
+const MIN_VISIBLE = { width: 120, height: 40 };
+
+/** @typedef {{ x: number, y: number, width: number, height: number }} Rect */
+/** @typedef {Rect & { maximized: boolean }} SavedBounds */
+
+/** @param {unknown} value @returns {value is number} */
+const isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
+
+/** @param {unknown} stored @returns {SavedBounds | null} */
+function decodeBounds(stored) {
+  if (typeof stored !== "object" || stored === null) return null;
+  const x = Reflect.get(stored, "x");
+  const y = Reflect.get(stored, "y");
+  const width = Reflect.get(stored, "width");
+  const height = Reflect.get(stored, "height");
+  const maximized = Reflect.get(stored, "maximized");
+  if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(width) || !isFiniteNumber(height))
+    return null;
+  if (width <= 0 || height <= 0) return null;
+  return { x, y, width, height, maximized: maximized === true };
+}
+
+/**
+ * @param {SavedBounds} saved
+ * @param {{ workAreas: Rect[], primary: Rect, min: { width: number, height: number } }} options
+ * @returns {{ width: number, height: number, x?: number, y?: number }}
+ */
+function openingBounds(saved, { workAreas, primary, min }) {
+  const strip = { x: saved.x, y: saved.y, width: saved.width, height: MIN_VISIBLE.height };
+  const home = workAreas.find((area) => {
+    const width = Math.min(strip.x + strip.width, area.x + area.width) - Math.max(strip.x, area.x);
+    const height =
+      Math.min(strip.y + strip.height, area.y + area.height) - Math.max(strip.y, area.y);
+    return width >= MIN_VISIBLE.width && height >= MIN_VISIBLE.height;
+  });
+  const fit = home ?? primary;
+  const size = {
+    width: Math.round(Math.max(min.width, Math.min(saved.width, fit.width))),
+    height: Math.round(Math.max(min.height, Math.min(saved.height, fit.height)))
+  };
+  if (!home) return size;
+  const x = Math.min(Math.max(saved.x, home.x), home.x + home.width - size.width);
+  const y = Math.min(Math.max(saved.y, home.y), home.y + home.height - size.height);
+  return { ...size, x: Math.round(Math.max(home.x, x)), y: Math.round(Math.max(home.y, y)) };
+}
+
+/**
+ * @param {{ app: Pick<import("electron").App, "getPath">, screen: Pick<import("electron").Screen, "getAllDisplays" | "getPrimaryDisplay"> }} options
+ */
+function createWindowBounds({ app, screen }) {
+  const file = path.join(app.getPath("userData"), "window-bounds.json");
+  /** @type {SavedBounds | null} */
+  let saved = null;
+  try {
+    saved = decodeBounds(parseJsonText(fs.readFileSync(file, "utf8")));
+  } catch {}
+
+  return {
+    /**
+     * @returns {{ width: number, height: number, minWidth: number, minHeight: number, x?: number, y?: number }}
+     */
+    initial() {
+      const limits = { minWidth: WINDOW_SIZE.minWidth, minHeight: WINDOW_SIZE.minHeight };
+      if (saved === null)
+        return { width: WINDOW_SIZE.width, height: WINDOW_SIZE.height, ...limits };
+      return {
+        ...openingBounds(saved, {
+          workAreas: screen.getAllDisplays().map((display) => display.workArea),
+          primary: screen.getPrimaryDisplay().workArea,
+          min: { width: WINDOW_SIZE.minWidth, height: WINDOW_SIZE.minHeight }
+        }),
+        ...limits
+      };
+    },
+
+    /**
+     * @param {import("electron").BrowserWindow} window
+     */
+    attach(window) {
+      if (saved?.maximized) window.once("ready-to-show", () => window.maximize());
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let timer;
+      const save = () => {
+        clearTimeout(timer);
+        timer = undefined;
+        if (window.isDestroyed() || window.isMinimized() || window.isFullScreen()) return;
+        saved = { ...window.getNormalBounds(), maximized: window.isMaximized() };
+        try {
+          writeAtomicSync(file, JSON.stringify(saved));
+        } catch {}
+      };
+      const later = () => {
+        clearTimeout(timer);
+        timer = setTimeout(save, SAVE_DELAY_MS);
+      };
+      window.on("resize", later);
+      window.on("move", later);
+      window.on("maximize", later);
+      window.on("unmaximize", later);
+      window.on("close", save);
+    }
+  };
+}
+
+module.exports = { createWindowBounds };

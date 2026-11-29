@@ -1,0 +1,568 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A1000000000000000000C101 /* ArdenKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000C201 /* ArdenKit */; };
+		A2000000000000000000C101 /* ArdenKit in Frameworks */ = {isa = PBXBuildFile; productRef = A2000000000000000000C201 /* ArdenKit */; };
+		A2000000000000000000C102 /* ArdenWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A2000000000000000000A001 /* ArdenWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A3000000000000000000C101 /* ArdenKit in Frameworks */ = {isa = PBXBuildFile; productRef = A3000000000000000000C201 /* ArdenKit */; };
+		A3000000000000000000C102 /* ArdenNotifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A3000000000000000000A001 /* ArdenNotifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A2000000000000000000D101 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000F000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A2000000000000000000E001;
+			remoteInfo = ArdenWidgets;
+		};
+		A3000000000000000000D101 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000F000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A3000000000000000000E001;
+			remoteInfo = ArdenNotifications;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1000000000000000000E103 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A2000000000000000000C102 /* ArdenWidgets.appex in Embed Foundation Extensions */,
+				A3000000000000000000C102 /* ArdenNotifications.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		A1000000000000000000A001 /* Arden.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Arden.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2000000000000000000A001 /* ArdenWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ArdenWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A3000000000000000000A001 /* ArdenNotifications.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ArdenNotifications.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A1000000000000000000B001 /* Arden */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Arden; sourceTree = "<group>"; };
+		A2000000000000000000B001 /* ArdenWidgets */ = {isa = PBXFileSystemSynchronizedRootGroup; path = ArdenWidgets; sourceTree = "<group>"; };
+		A3000000000000000000B001 /* ArdenNotifications */ = {isa = PBXFileSystemSynchronizedRootGroup; path = ArdenNotifications; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A1000000000000000000C001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1000000000000000000C101 /* ArdenKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A2000000000000000000C001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A2000000000000000000C101 /* ArdenKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A3000000000000000000C001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A3000000000000000000C101 /* ArdenKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A1000000000000000000D001 = {
+			isa = PBXGroup;
+			children = (
+				A1000000000000000000B001 /* Arden */,
+				A2000000000000000000B001 /* ArdenWidgets */,
+				A3000000000000000000B001 /* ArdenNotifications */,
+				A1000000000000000000D002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A1000000000000000000D002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A1000000000000000000A001 /* Arden.app */,
+				A2000000000000000000A001 /* ArdenWidgets.appex */,
+				A3000000000000000000A001 /* ArdenNotifications.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A1000000000000000000E001 /* Arden */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1000000000000000000F002 /* Build configuration list for PBXNativeTarget "Arden" */;
+			buildPhases = (
+				A1000000000000000000E101 /* Sources */,
+				A1000000000000000000C001 /* Frameworks */,
+				A1000000000000000000E102 /* Resources */,
+				A1000000000000000000E103 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A2000000000000000000D201 /* PBXTargetDependency */,
+				A3000000000000000000D201 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A1000000000000000000B001 /* Arden */,
+			);
+			name = Arden;
+			packageProductDependencies = (
+				A1000000000000000000C201 /* ArdenKit */,
+			);
+			productName = Arden;
+			productReference = A1000000000000000000A001 /* Arden.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A2000000000000000000E001 /* ArdenWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A2000000000000000000F002 /* Build configuration list for PBXNativeTarget "ArdenWidgets" */;
+			buildPhases = (
+				A2000000000000000000E101 /* Sources */,
+				A2000000000000000000C001 /* Frameworks */,
+				A2000000000000000000E102 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A2000000000000000000B001 /* ArdenWidgets */,
+			);
+			name = ArdenWidgets;
+			packageProductDependencies = (
+				A2000000000000000000C201 /* ArdenKit */,
+			);
+			productName = ArdenWidgets;
+			productReference = A2000000000000000000A001 /* ArdenWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A3000000000000000000E001 /* ArdenNotifications */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A3000000000000000000F002 /* Build configuration list for PBXNativeTarget "ArdenNotifications" */;
+			buildPhases = (
+				A3000000000000000000E101 /* Sources */,
+				A3000000000000000000C001 /* Frameworks */,
+				A3000000000000000000E102 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A3000000000000000000B001 /* ArdenNotifications */,
+			);
+			name = ArdenNotifications;
+			packageProductDependencies = (
+				A3000000000000000000C201 /* ArdenKit */,
+			);
+			productName = ArdenNotifications;
+			productReference = A3000000000000000000A001 /* ArdenNotifications.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A1000000000000000000F000 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					A1000000000000000000E001 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					A2000000000000000000E001 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					A3000000000000000000E001 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+				};
+			};
+			buildConfigurationList = A1000000000000000000F001 /* Build configuration list for PBXProject "Arden" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A1000000000000000000D001;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A1000000000000000000C301 /* XCLocalSwiftPackageReference "ArdenKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A1000000000000000000D002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A1000000000000000000E001 /* Arden */,
+				A2000000000000000000E001 /* ArdenWidgets */,
+				A3000000000000000000E001 /* ArdenNotifications */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A1000000000000000000E102 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A2000000000000000000E102 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A3000000000000000000E102 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A1000000000000000000E101 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A2000000000000000000E101 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A3000000000000000000E101 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A2000000000000000000D201 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A2000000000000000000E001 /* ArdenWidgets */;
+			targetProxy = A2000000000000000000D101 /* PBXContainerItemProxy */;
+		};
+		A3000000000000000000D201 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A3000000000000000000E001 /* ArdenNotifications */;
+			targetProxy = A3000000000000000000D101 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A1000000000000000000F101 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		A1000000000000000000F102 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A1000000000000000000F201 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Arden;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 95656N7448;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Arden;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Arden uses the camera to scan the pairing code on your Mac and to attach photos.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Arden asks for Face ID before approving an action on your Mac.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Arden uses the microphone for voice notes.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				CODE_SIGN_ENTITLEMENTS = "Arden.entitlements";
+				INFOPLIST_FILE = "Arden-Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = com.arden.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A1000000000000000000F202 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Arden;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 95656N7448;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Arden;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Arden uses the camera to scan the pairing code on your Mac and to attach photos.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Arden asks for Face ID before approving an action on your Mac.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Arden uses the microphone for voice notes.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				CODE_SIGN_ENTITLEMENTS = "Arden.entitlements";
+				INFOPLIST_FILE = "Arden-Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = com.arden.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A2000000000000000000F201 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 95656N7448;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ArdenWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Arden;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.arden.ios.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A2000000000000000000F202 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 95656N7448;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ArdenWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Arden;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.arden.ios.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A3000000000000000000F201 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "ArdenNotifications.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 95656N7448;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ArdenNotifications-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Arden;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.arden.ios.notifications;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A3000000000000000000F202 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "ArdenNotifications.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 95656N7448;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ArdenNotifications-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Arden;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.arden.ios.notifications;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A1000000000000000000F001 /* Build configuration list for PBXProject "Arden" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1000000000000000000F101 /* Debug */,
+				A1000000000000000000F102 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1000000000000000000F002 /* Build configuration list for PBXNativeTarget "Arden" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1000000000000000000F201 /* Debug */,
+				A1000000000000000000F202 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A2000000000000000000F002 /* Build configuration list for PBXNativeTarget "ArdenWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A2000000000000000000F201 /* Debug */,
+				A2000000000000000000F202 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A3000000000000000000F002 /* Build configuration list for PBXNativeTarget "ArdenNotifications" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A3000000000000000000F201 /* Debug */,
+				A3000000000000000000F202 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A1000000000000000000C301 /* XCLocalSwiftPackageReference "ArdenKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ArdenKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A1000000000000000000C201 /* ArdenKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ArdenKit;
+		};
+		A2000000000000000000C201 /* ArdenKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ArdenKit;
+		};
+		A3000000000000000000C201 /* ArdenKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ArdenKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A1000000000000000000F000 /* Project object */;
+}

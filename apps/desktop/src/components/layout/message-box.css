@@ -1,0 +1,49 @@
+.layout-message-box {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+.board-user > .board-message {
+  max-inline-size: var(--bubble-measure);
+}
+.board-assistant > .board-message {
+  --assistant-bubble-measure: var(--bubble-measure);
+  justify-self: start;
+  max-inline-size: var(--assistant-bubble-measure);
+}
+.board-assistant > .board-message:has(.md-table--wide, .board-visualization--wide) {
+  max-inline-size: min(100%, calc(var(--chat-text-width) + 2 * var(--chat-line)));
+}
+
+.layout-message-box:has(> .layout-message-box__above:hover):not(:has(> * > [data-reveal]:hover))
+  > *
+  > [data-reveal] {
+  --reveal: 0;
+  --reveal-events: none;
+}
+
+:is(.board-user, .board-assistant) > .layout-message-box {
+  position: relative;
+  transition: transform var(--motion-sheet) var(--ease-snap);
+}
+:is(.board-user, .board-assistant)[data-swipe-active] > .layout-message-box {
+  transition: none;
+  will-change: transform;
+}
+.layout-message-box__swipe-cue {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: calc(100% + var(--space-3));
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+  translate: 0 -50%;
+  transition:
+    opacity var(--motion-snap) var(--smooth-out),
+    color var(--motion-snap) var(--smooth-out);
+}
+.board-assistant > .layout-message-box > .layout-message-box__swipe-cue {
+  inset-inline: auto calc(100% + var(--space-3));
+}
+[data-swipe-armed] > .layout-message-box > .layout-message-box__swipe-cue {
+  color: var(--ink);
+}

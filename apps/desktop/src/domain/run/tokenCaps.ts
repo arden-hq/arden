@@ -1,0 +1,5 @@
+export const TOKEN_CAP_CHOICES = [500_000, 1_000_000, 2_000_000, 5_000_000] as const;
+
+export const TASK_TOKEN_CAP_CHOICES = [
+  50_000_000, 200_000_000, 1_000_000_000, 5_000_000_000
+] as const;

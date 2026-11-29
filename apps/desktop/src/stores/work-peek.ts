@@ -1,0 +1,227 @@
+import { isAgent, isCodeMode } from "@/domain/activity/agent";
+import { isActiveAgentStatus } from "@/domain/run/agentStatus";
+import { toolDisplay } from "@/domain/tool-display";
+import { isPeekStep, isPeekTool, startedByStep } from "@/domain/work/workPeek";
+import { LOAD_PHASE } from "@/lib/data/loadView";
+import { activityItemsOf } from "@/stores/activity-item";
+import type { ActivityItem } from "@/stores/activity-types";
+import { selectAgentActivityRows } from "@/stores/background-agent-domain";
+import {
+  UI_ROLE,
+  type TurnMeta,
+  type TurnWorkRequestState,
+  type UiMessage
+} from "@/stores/message-types";
+import type { WorkPeekState } from "@/stores/peek-types";
+import { selectCurrentSessionRunning } from "@/stores/run-lifecycle";
+import { compareProjectedItems } from "@/stores/runtime-snapshot";
+import { isHiddenUserRow } from "@/stores/transcript-display";
+import { selectTurnWork } from "@/stores/turn-work";
+import type { State } from "@/stores/types";
+import { turnMeta } from "@/stores/ui-message";
+
+export type PeekTarget = Pick<WorkPeekState, "turnId" | "replyId">;
+const isReply = (row: UiMessage) => row.role === UI_ROLE.assistant && row.content.trim() !== "";
+
+function requestTurnIds(state: State, turnId: string): readonly string[] {
+  const runs: { readonly id: string; opens: boolean }[] = [];
+  const seen = new Map<string, (typeof runs)[number]>();
+  let asked = false;
+  for (const id of state.order) {
+    const row = state.messages.get(id);
+    if (!row) continue;
+    const asks =
+      row.role === UI_ROLE.automation ||
+      (row.role === UI_ROLE.user && !isHiddenUserRow(row) && row.startsTurn !== false);
+    if (row.turnId === null) {
+      asked ||= asks;
+      continue;
+    }
+    let run = seen.get(row.turnId);
+    if (!run) {
+      run = { id: row.turnId, opens: asked };
+      seen.set(row.turnId, run);
+      runs.push(run);
+      asked = false;
+    }
+    if (asks) run.opens = true;
+  }
+  const index = runs.findIndex((run) => run.id === turnId);
+  if (index < 0) return [turnId];
+  let [first, last] = [index, index];
+  while (first > 0 && !runs[first]?.opens) first -= 1;
+  while (last + 1 < runs.length && !runs[last + 1]?.opens) last += 1;
+  return runs.slice(first, last + 1).map((run) => run.id);
+}
+
+interface Span {
+  readonly rows: readonly UiMessage[];
+  readonly turnIds: readonly string[];
+  readonly from: UiMessage | null;
+  readonly reply: UiMessage | null;
+}
+let lastSpan:
+  | {
+      readonly messages: State["messages"];
+      readonly order: State["order"];
+      readonly turnWork: State["turnWork"];
+      readonly turnId: string;
+      readonly replyId: string | null;
+      readonly span: Span;
+    }
+  | undefined;
+
+function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
+  const { messages, order, turnWork } = state;
+  if (
+    lastSpan?.messages === messages &&
+    lastSpan.order === order &&
+    lastSpan.turnWork === turnWork &&
+    lastSpan.turnId === turnId &&
+    lastSpan.replyId === replyId
+  )
+    return lastSpan.span;
+  const request = requestTurnIds(state, turnId);
+  const wanted = new Set(request);
+  const all = order.flatMap((id) => {
+    const row = messages.get(id);
+    return row?.turnId != null && wanted.has(row.turnId) ? [row] : [];
+  });
+  const held = new Set(all.map((row) => row.id));
+  for (const id of request) {
+    for (const rowId of selectTurnWork(state, id).page?.ids ?? []) {
+      const paged = messages.get(rowId);
+      if (!paged || paged.turnId !== id || held.has(rowId)) continue;
+      held.add(rowId);
+      const before = all.findLastIndex(
+        (row) => row.sourceIndex !== null && compareProjectedItems(row, paged) <= 0
+      );
+      all.splice(before + 1, 0, paged);
+    }
+  }
+  let span: Span = { rows: all, turnIds: request, from: null, reply: null };
+  if (replyId !== null) {
+    const end = all.findIndex((row) => row.id === replyId);
+    if (end < 0) span = { rows: [], turnIds: [turnId], from: null, reply: null };
+    else {
+      const start = all.findLastIndex((row, index) => index < end && isReply(row));
+      const [from, reply] = [all[start] ?? null, all[end] ?? null];
+      span = {
+        rows: all.slice(start + 1, end),
+        turnIds: request.slice(
+          Math.max(0, request.indexOf(from?.turnId ?? "")),
+          request.indexOf(reply?.turnId ?? turnId) + 1
+        ),
+        from,
+        reply
+      };
+    }
+  }
+  lastSpan = { messages, order, turnWork, turnId, replyId, span };
+  return span;
+}
+
+export const selectPeekTurnIds = (state: State, peek: PeekTarget): readonly string[] =>
+  spanOf(state, peek).turnIds;
+export const selectRunSteps = (state: State, turnId: string): readonly ActivityItem[] =>
+  state.order
+    .flatMap((id) => {
+      const row = state.messages.get(id);
+      return row?.turnId === turnId ? activityItemsOf(row) : [];
+    })
+    .filter((item) => isPeekStep(item, toolDisplay));
+export const selectTurnSteps = (state: State, peek: PeekTarget): readonly ActivityItem[] =>
+  spanOf(state, peek)
+    .rows.flatMap(activityItemsOf)
+    .filter((item) => isPeekStep(item, toolDisplay));
+
+export function selectPeekTurn(state: State, peek: PeekTarget): TurnMeta | undefined {
+  const { turnIds, from, reply } = spanOf(state, peek);
+  const first = state.messages.get(turnIds[0] ?? peek.turnId)?.turn;
+  const last = state.messages.get(turnIds.at(-1) ?? peek.turnId)?.turn;
+  if (reply === null && turnIds.length === 1) return last ?? undefined;
+  const startedAt = from?.turn?.startedAt ?? first?.startedAt;
+  const endedAt = reply === null ? last?.endedAt : (reply.turn?.startedAt ?? last?.endedAt);
+  if (startedAt === undefined || endedAt === undefined) return last ?? undefined;
+  return turnMeta({
+    startedAt,
+    endedAt,
+    durationMs: endedAt === null ? null : endedAt - startedAt
+  });
+}
+
+export const selectPeekRunning = (state: State, peek: PeekTarget): boolean =>
+  peek.replyId === null &&
+  selectCurrentSessionRunning(state) &&
+  state.currentTurnId !== null &&
+  spanOf(state, peek).turnIds.includes(state.currentTurnId);
+
+export function selectTurnSpawnedChildIds(state: State, peek: PeekTarget): readonly string[] {
+  const span = spanOf(state, peek);
+  const items = span.rows.flatMap(activityItemsOf);
+  const workflows = items.filter(isCodeMode);
+  const spanTurnIds = new Set(span.turnIds);
+  const agents = Object.values(selectAgentActivityRows(state));
+  const ids = [
+    ...new Set([
+      ...items.flatMap((item) =>
+        isAgent(item) && item.childAgent !== null ? [item.childAgent.childSessionId] : []
+      ),
+      ...agents.flatMap((agent) =>
+        workflows.some((item) => startedByStep(agent, item)) ||
+        (agent.sessionId === state.currentSessionId &&
+          agent.parentTurnId !== null &&
+          spanTurnIds.has(agent.parentTurnId))
+          ? [agent.childSessionId]
+          : []
+      )
+    ])
+  ];
+  if (peek.replyId === null) return ids;
+  const atWork = new Set(
+    agents.flatMap((a) => (isActiveAgentStatus(a.status) ? [a.childSessionId] : []))
+  );
+  return ids.filter((id) => !atWork.has(id));
+}
+
+export function selectReplyHasWork(state: State, replyId: string): boolean {
+  const turnId = state.messages.get(replyId)?.turnId;
+  if (turnId == null) return false;
+  const peek = { turnId, replyId };
+  if (selectTurnSteps(state, peek).length + selectTurnSpawnedChildIds(state, peek).length > 0)
+    return true;
+  const { turnIds, from, reply } = spanOf(state, peek);
+  const to = reply?.sourceIndex;
+  if (to == null) return false;
+  const after = from?.sourceIndex ?? -Infinity;
+  return turnIds.some(
+    (run) =>
+      selectTurnWork(state, run).page === null &&
+      (state.messages.get(run)?.turn?.toolCalls ?? []).some(
+        (call) =>
+          isPeekTool(call.name, toolDisplay) &&
+          (call.seqs ?? []).some((seq) => seq >= after && seq < to)
+      )
+  );
+}
+
+export function selectPeekLoad(
+  state: State,
+  peek: PeekTarget
+): TurnWorkRequestState["phase"] | null {
+  const phases = spanOf(state, peek).turnIds.map((id) => selectTurnWork(state, id).request?.phase);
+  if (phases.includes(LOAD_PHASE.loading)) return LOAD_PHASE.loading;
+  return phases.includes(LOAD_PHASE.failed) ? LOAD_PHASE.failed : null;
+}
+
+export const selectStepTurnId = (state: State, itemId: string): string | undefined =>
+  state.messages.get(state.activityItemIndex.get(itemId) ?? "")?.turnId ?? undefined;
+export function selectLatestTurnId(state: State): string | null {
+  for (let i = state.order.length - 1; i >= 0; i -= 1) {
+    const turnId = state.messages.get(state.order[i] ?? "")?.turnId;
+    if (turnId != null) return turnId;
+  }
+  return null;
+}
+export const selectIsLatestRequest = (state: State, peek: PeekTarget): boolean =>
+  peek.replyId === null && spanOf(state, peek).turnIds.at(-1) === selectLatestTurnId(state);

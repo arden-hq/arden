@@ -1,0 +1,17 @@
+[data-overhang] {
+  position: absolute;
+}
+[data-overhang="strip"] {
+  top: -5px;
+  inset-inline: 0;
+  height: 10px;
+}
+[data-overhang="corner"] {
+  right: -2px;
+  bottom: -2px;
+}
+[data-overhang="bleed"] {
+  inset: -20%;
+  width: 140%;
+  height: 140%;
+}

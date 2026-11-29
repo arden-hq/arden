@@ -1,0 +1,238 @@
+  :root {
+    --paper: #f6f4ef;
+    --card: #ffffff;
+    --sunken: #f1f1f0;
+    --line: #ececec;
+    --line-strong: #dededb;
+    --ink: #171717;
+    --ink-soft: #3f3f3f;
+    --muted: #676767;
+    --whisper: #929292;
+    --accent: #5b55ee;
+    --accent-ink: #4a45d0;
+    --serif: "Newsreader Variable", ui-serif, Georgia, "Times New Roman", serif;
+    --sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    --smooth-out: cubic-bezier(.22, 1, .36, 1);
+    --btn: var(--ink);
+    --btn-hover: #000;
+    --on-btn: #fff;
+    --leaf-ink: rgba(38, 34, 28, .42);
+    color-scheme: light;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #161513;
+      --card: #1e1d1b;
+      --sunken: #232220;
+      --line: #2a2926;
+      --line-strong: #3b3a36;
+      --ink: #edebe6;
+      --mark: #fff;
+      --ink-soft: #c9c6bf;
+      --muted: #9b988f;
+      --whisper: #6e6c65;
+      --accent: #8f8bff;
+      --accent-ink: #a9a6ff;
+      --btn-hover: #fff;
+      --on-btn: #161513;
+      --leaf-ink: rgba(236, 228, 210, .2);
+      color-scheme: dark;
+    }
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection { background: color-mix(in oklab, var(--accent) 18%, transparent); }
+
+  a { color: inherit; text-decoration: none; }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  .top {
+    display: flex;
+    /* The name and the link share one text baseline. */
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 1.25rem clamp(1.25rem, 3vw, 2rem);
+  }
+  /* The engine's source, opposite the name. Same size and colour as the footer links. */
+  .source {
+    padding-block: .5rem;
+    font-size: 14px;
+    color: var(--muted);
+    transition: color 150ms var(--smooth-out);
+  }
+  .source svg { width: 16px; height: 16px; margin-right: .5rem; vertical-align: -3px; }
+  /* One row on the page's centre line, the same axis as the content above it. */
+  .bottom {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 1.5rem;
+    padding: 1rem clamp(1.25rem, 3vw, 2rem) 1.25rem;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .bottom > * { padding-block: .5rem; }
+  .bottom a { transition: color 150ms var(--smooth-out); }
+  .wordmark {
+    font-family: var(--serif);
+    font-size: 22px;
+    font-weight: 450;
+    letter-spacing: -.005em;
+    color: var(--ink);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .bottom a:hover, .source:hover { color: var(--ink); }
+  }
+
+  .leaf-light {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .leaf-light__layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    -webkit-mask-repeat: repeat;
+    mask-repeat: repeat;
+  }
+  .screen > :not(.leaf-light) { position: relative; z-index: 1; }
+  .light-clear { position: relative; }
+
+  .screen {
+    position: relative;
+    overflow-x: clip;
+    height: 100svh;
+    min-height: 32rem;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  @media (orientation: landscape) and (max-height: 560px) {
+    .screen { height: auto; min-height: 100svh; padding-bottom: 2rem; }
+  }
+  .center {
+    align-self: center;
+    justify-self: center;
+    text-align: center;
+    padding: 0 1.25rem 4vh;
+  }
+  .center h1 {
+    font-family: var(--serif);
+    font-optical-sizing: auto;
+    max-width: 14em;
+    margin-inline: auto;
+    font-size: clamp(2.5rem, 3vw + 1.6vh, 4.5rem);
+    font-weight: 400;
+    line-height: 1.06;
+    letter-spacing: -.015em;
+    text-wrap: balance;
+  }
+  .center { visibility: hidden; }
+  .type-ready .center { visibility: visible; }
+  .line { margin: 1.25rem auto 0; max-width: 34em; font-size: 18px; line-height: 1.55; color: var(--muted); text-wrap: balance; }
+  /* Each sentence is one unit, so a line never ends on the first word of the next sentence. */
+  .line span { display: inline-block; text-wrap: balance; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    margin-top: 2.25rem;
+    height: 2.875rem;
+    padding: 0 1.375rem 0 1.25rem;
+    border-radius: 999px;
+    background: var(--btn);
+    color: var(--on-btn);
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: -.005em;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 1px 2px rgb(0 0 0 / .12), 0 6px 16px -8px rgb(0 0 0 / .35);
+    transition: background 150ms var(--smooth-out), transform 160ms var(--smooth-out), box-shadow 150ms var(--smooth-out);
+  }
+  .btn svg { width: 16px; height: 16px; margin-top: -2px; }
+  .btn:active { transform: scale(.98); }
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover { background: var(--btn-hover); }
+  }
+
+  /* Each fact stays whole, so a line never breaks inside one. The measure is narrower than the sentence above it. */
+  .facts { margin: .875rem auto 0; max-width: 26em; font-size: 14px; line-height: 1.5; color: var(--muted); }
+  .facts span { white-space: nowrap; }
+
+  .legal {
+    max-width: calc(44rem + 2 * clamp(1.25rem, 4vw, 2.5rem));
+    margin-inline: auto;
+    padding: clamp(2.5rem, 7vh, 4.5rem) clamp(1.25rem, 4vw, 2.5rem) clamp(4rem, 10vh, 6rem);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  .legal h1 {
+    text-align: center;
+    font-family: var(--serif);
+    font-optical-sizing: auto;
+    font-size: clamp(2.25rem, 4.6vw, 3rem);
+    font-weight: 400;
+    letter-spacing: -.01em;
+    line-height: 1.08;
+  }
+  .legal-updated { margin-top: .75rem; text-align: center; font-size: 14px; color: var(--muted); }
+  .legal-updated + p, .legal h1 + .lead { margin-top: 2.75rem; }
+  .legal h2 {
+    margin-top: 2.75rem;
+    font-family: var(--serif);
+    font-optical-sizing: auto;
+    font-size: 24px;
+    font-weight: 400;
+    line-height: 1.25;
+    letter-spacing: -.005em;
+    color: var(--ink);
+  }
+  .legal h3 { margin-top: 1.5rem; font-size: 15px; font-weight: 600; color: var(--ink); }
+  .legal p, .legal li { color: var(--muted); text-wrap: pretty; }
+  .legal p { margin-top: .75rem; }
+  .legal h2 + p, .legal h3 + p, .legal h2 + ul { margin-top: .625rem; }
+  .legal ul { margin-top: .75rem; padding-left: 1.25rem; }
+  .legal li + li { margin-top: .5rem; }
+  .legal b, .legal strong { font-weight: 600; color: var(--ink); }
+  .legal a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+  .legal code { font-family: var(--mono); font-size: 14px; background: var(--sunken); padding: .0625rem .3125rem; border-radius: .25rem; }
+  .legal-table { margin-top: 1rem; overflow-x: auto; }
+  .legal table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  .legal th, .legal td { padding: .75rem .875rem .75rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  .legal th { font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .legal td { color: var(--ink-soft); }
+  .legal ~ .bottom { position: relative; }
+  .legal ~ .bottom::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: clamp(1.25rem, 3vw, 2rem);
+    right: clamp(1.25rem, 3vw, 2rem);
+    height: 1px;
+    background: var(--line);
+  }
+  .legal .lead { font-size: 18px; line-height: 1.55; color: var(--ink-soft); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+    .leaf-light { animation: fade 1600ms var(--smooth-out) both; }
+  }

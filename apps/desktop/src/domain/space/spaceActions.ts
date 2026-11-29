@@ -1,0 +1,242 @@
+import { SPACE_PAGE, type SpacePage } from "@arden-hq/protocol/spaces";
+import {
+  BookOpen01,
+  Folder,
+  Link01,
+  MessageSquare,
+  PaintBoard,
+  Pencil,
+  Trash2,
+  type ArdenIcon
+} from "@/components/icons";
+import type { SpaceDetail } from "@/api/spaces";
+import type { SpaceKind } from "@arden-hq/protocol/spaces";
+
+const SPACE_BANDS = ["destinations", "change", "panels", "danger"] as const;
+type SpaceActionBand = (typeof SPACE_BANDS)[number];
+const DANGER_BAND: SpaceActionBand = SPACE_BANDS[3];
+
+export function isDangerAction(action: { readonly band: SpaceActionBand }): boolean {
+  return action.band === DANGER_BAND;
+}
+
+type SpaceActionAvailability =
+  | { readonly state: "available" }
+  | { readonly state: "disabled"; readonly reason: string }
+  | { readonly state: "absent" };
+
+interface SpaceActionShortcut {
+  readonly keys: readonly string[];
+}
+
+type SpacePanel = "chats" | "mark";
+
+type SpaceReach = "aimed" | "typed";
+
+type SpaceActionId =
+  | "archive"
+  | "mark"
+  | "chats"
+  | "open-space"
+  | "open-memory"
+  | "copy-link"
+  | "new-chat"
+  | "rename";
+type SpaceDestinationId = "open-space" | "open-memory";
+type SpaceAsyncId = "copy-link" | "new-chat" | "archive";
+
+interface SpaceActionShape {
+  readonly id: SpaceActionId;
+  readonly label: string;
+  readonly icon: ArdenIcon;
+  readonly band: SpaceActionBand;
+  readonly rank: number;
+  readonly availability: SpaceActionAvailability;
+  readonly keywords: readonly string[];
+}
+
+type SpaceAction =
+  | (SpaceActionShape & {
+      readonly kind: "destination";
+      readonly id: SpaceDestinationId;
+    })
+  | (SpaceActionShape & {
+      readonly kind: "panel";
+      readonly panel: SpacePanel;
+    })
+  | (SpaceActionShape & {
+      readonly kind: "inline-edit";
+      readonly edits: "name";
+    })
+  | (SpaceActionShape & {
+      readonly kind: "async";
+      readonly id: SpaceAsyncId;
+      readonly trailing: SpaceActionShortcut | null;
+    });
+
+export type SpaceOfferedAction = Exclude<
+  SpaceAction,
+  { readonly availability: { readonly state: "absent" } }
+>;
+
+export type SpaceEffectAction = Extract<SpaceOfferedAction, { kind: "destination" | "async" }>;
+
+export interface SpaceActionTarget {
+  readonly key: string;
+  readonly space_ref: string;
+  readonly kind: SpaceKind;
+  readonly title: string;
+  readonly page_path: string | null;
+}
+
+export interface SpaceActionContext {
+  readonly space: SpaceActionTarget;
+  readonly reach: SpaceReach;
+  readonly mutable: boolean;
+  readonly panels: readonly SpacePanel[];
+  readonly atSpaceHome: boolean;
+}
+
+export const pagePathOf = (page: SpacePage): string | null =>
+  page.kind === SPACE_PAGE.bound ? page.path : null;
+
+export function spaceActionTarget(
+  space: Pick<SpaceDetail, "key" | "space_ref" | "title" | "page">,
+  kind: SpaceKind
+): SpaceActionTarget {
+  return {
+    key: space.key,
+    space_ref: space.space_ref,
+    kind,
+    title: space.title,
+    page_path: pagePathOf(space.page)
+  };
+}
+
+const STALE = "This Space didn’t refresh. Try again first.";
+const AVAILABLE: SpaceActionAvailability = { state: "available" };
+
+function spaceActions(context: SpaceActionContext): readonly SpaceAction[] {
+  const { space, reach, mutable, panels, atSpaceHome } = context;
+  const writable: SpaceActionAvailability = mutable
+    ? AVAILABLE
+    : { state: "disabled", reason: STALE };
+
+  const actions: SpaceAction[] = [];
+  actions.push({
+    kind: "destination",
+    id: "open-space",
+    label: "Open space",
+    icon: Folder,
+    band: "destinations",
+    rank: 10,
+    availability: atSpaceHome ? { state: "absent" } : AVAILABLE,
+    keywords: ["open", "space", "room"]
+  });
+  actions.push({
+    kind: "destination",
+    id: "open-memory",
+    label: "Open Memory",
+    icon: BookOpen01,
+    band: "destinations",
+    rank: 30,
+    availability: space.page_path ? AVAILABLE : writable,
+    keywords: ["open", "memory", "page", "notes"]
+  });
+  actions.push({
+    kind: "async",
+    id: "copy-link",
+    label: "Copy link",
+    icon: Link01,
+    band: "destinations",
+    rank: 60,
+    availability: AVAILABLE,
+    trailing: null,
+    keywords: ["copy", "link", "address", "reference"]
+  });
+
+  actions.push({
+    kind: "inline-edit",
+    id: "rename",
+    label: "Rename",
+    icon: Pencil,
+    band: "change",
+    rank: 10,
+    availability: writable,
+    edits: "name",
+    keywords: ["rename", "title", "name"]
+  });
+  actions.push({
+    kind: "panel",
+    id: "mark",
+    label: "Change orb",
+    icon: PaintBoard,
+    band: "change",
+    rank: 20,
+    availability: panels.includes("mark") ? writable : { state: "absent" },
+    panel: "mark",
+    keywords: ["orb", "mark", "colour", "color", "look", "icon"]
+  });
+  actions.push({
+    kind: "async",
+    id: "new-chat",
+    label: "New chat",
+    icon: MessageSquare,
+    band: "change",
+    rank: 30,
+    availability: atSpaceHome ? { state: "absent" } : writable,
+    trailing: { keys: ["⌘", "N"] },
+    keywords: ["new", "chat", "start"]
+  });
+
+  actions.push({
+    kind: "panel",
+    id: "chats",
+    label: "Chats",
+    icon: MessageSquare,
+    band: "panels",
+    rank: 30,
+    availability: panels.includes("chats") ? AVAILABLE : { state: "absent" },
+    panel: "chats",
+    keywords: ["chats", "conversations"]
+  });
+
+  const archiveAvailability: SpaceActionAvailability =
+    reach === "typed" || space.kind === "main" ? { state: "absent" } : writable;
+  actions.push({
+    kind: "async",
+    id: "archive",
+    label: "Archive",
+    icon: Trash2,
+    band: DANGER_BAND,
+    rank: 10,
+    availability: archiveAvailability,
+    trailing: null,
+    keywords: ["archive", "set", "aside", "remove", "space"]
+  });
+
+  return actions.sort(
+    (left, right) =>
+      SPACE_BANDS.indexOf(left.band) - SPACE_BANDS.indexOf(right.band) || left.rank - right.rank
+  );
+}
+
+export function spaceActionsOffered(context: SpaceActionContext): readonly SpaceOfferedAction[] {
+  return spaceActions(context).filter(
+    (action): action is SpaceOfferedAction => action.availability.state !== "absent"
+  );
+}
+
+export interface SpaceActionBandRows {
+  readonly band: SpaceActionBand;
+  readonly actions: readonly SpaceOfferedAction[];
+}
+
+export function spaceActionBands(
+  actions: readonly SpaceOfferedAction[]
+): readonly SpaceActionBandRows[] {
+  return SPACE_BANDS.flatMap((band): SpaceActionBandRows[] => {
+    const rows = actions.filter((action) => action.band === band);
+    return rows.length > 0 ? [{ band, actions: rows }] : [];
+  });
+}

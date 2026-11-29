@@ -1,0 +1,37 @@
+.chart-swatch {
+  flex: none;
+  display: block;
+}
+
+.chart-key__label {
+  min-width: min-content;
+}
+
+.chart-legend[data-steady] {
+  min-block-size: 1lh;
+}
+
+.chart-legend__series.layout-stack[data-row] {
+  align-items: baseline;
+}
+
+.chart-legend__series > .chart-key {
+  align-self: center;
+}
+
+.chart-tip__rows {
+  --row-pad-inline: 0px;
+}
+
+.chart-tip__row {
+  justify-content: space-between;
+}
+
+.chart-plot__column {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.usage-compo {
+  padding: var(--space-3-5) var(--space-4) var(--space-4);
+}

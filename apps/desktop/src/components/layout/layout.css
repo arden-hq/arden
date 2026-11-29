@@ -1,0 +1,489 @@
+:root {
+  --line-gap: var(--space-2);
+  --edge-min: var(--space-2);
+  --section-label-height: var(--control-size-sm);
+  --section-label-gap: var(--space-2);
+  --section-gap: var(--space-5);
+  --surface-width-ticket: 26rem;
+  --surface-width-inspector: 22.5rem;
+  --peek-width: clamp(21.25rem, 27vw, 24.5rem);
+  --modal-head-height: 3.5rem;
+  --head-pad-start: 0px;
+  --page-inline: 0px;
+}
+
+.surface-panel.surface-popover[data-popover-inset="menu"] {
+  --surface-inset: var(--space-1);
+}
+.surface-panel.surface-popover[data-popover-inset="default"] {
+  --surface-inset: var(--space-3);
+  --row-hang-edge: max(0px, calc(var(--surface-inset) - var(--row-inset)));
+  --row-content-inset: var(--row-hang-edge);
+  --row-pad-inline: 0px;
+}
+.surface-panel.surface-popover[data-popover-inset="tight"] {
+  --surface-inset: var(--row-inset);
+}
+
+.line.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--line-gap);
+  min-width: 0;
+  padding-inline: var(--line-pad-start, 0px) var(--line-pad-end);
+}
+.line[data-lead] {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.line[data-end] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+}
+.line[data-lead][data-end] {
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, max-content);
+}
+.line__lead,
+.line__main,
+.line__end {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.line__main {
+  gap: var(--line-gap);
+}
+
+:where(.line, [data-end]) {
+  --end-hang: 0px;
+  --end-control: var(--control-size-sm);
+  --line-pad-end: max(
+    var(--line-end-min, var(--edge-min)),
+    calc(var(--line-inset-end, 0px) - var(--line-hangs, 1) * var(--end-hang))
+  );
+}
+:where([data-end="icon"]) {
+  --end-hang: calc((var(--end-control) - var(--icon-size)) / 2 + var(--control-glyph-bearing));
+}
+:where([data-end="text"]) {
+  --end-hang: var(--button-pad-inline-sm);
+}
+:where([data-end="chevron"]) {
+  --end-hang: var(--control-glyph-bearing);
+}
+:where([data-end="text"]):has(> .line__end .arden-button[data-text-role="metadata"]) {
+  --end-hang: var(--button-pad-inline-metadata);
+}
+.content-line
+  .layout-section:not([data-variant="rail"])
+  :is(.layout-section__top, .list-row-line):not(.layout-card *):has(
+    > .line__end
+      > .arden-button:last-child:is(
+        [data-variant="secondary"],
+        [data-variant="primary"],
+        [data-variant="quiet"],
+        [data-variant="outline"]
+      ):not(
+        [data-text-role="metadata"],
+        [data-text-role="inline"],
+        [data-text-role="link"],
+        [data-text-role="name"]
+      )
+  ) {
+  --line-end-min: 0px;
+  --end-hang: var(--line-inset-end, 0px);
+}
+[data-control-placeholder="icon"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--end-control);
+  height: var(--end-control);
+  flex: none;
+}
+:is(.doc-tab, .line-field)[data-end="icon"] > .line__end {
+  --end-control-radius: max(0px, calc(var(--end-host-radius) - var(--line-end-min)));
+}
+.line__end {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--end-gap, var(--icon-row-gap));
+  overflow: clip;
+  overflow-clip-margin: var(--space-1);
+}
+.line__end > * {
+  min-width: 0;
+}
+.line-field {
+  --end-host-size: var(--control-size-xs);
+  --end-control: var(--control-size-2xs);
+  --end-host-radius: var(--r-control);
+  --line-end-min: max(0px, calc((var(--end-host-size) - var(--end-control)) / 2));
+  display: flex;
+  align-items: flex-start;
+  gap: var(--line-gap);
+  min-width: 0;
+}
+.line-field[data-end] {
+  padding-inline-end: var(--line-pad-end);
+}
+.line-field > .line__end {
+  height: var(--end-host-size);
+}
+.line[data-end-over] {
+  grid-template-columns: minmax(0, 1fr) auto var(--line-pad-end);
+  column-gap: 0;
+  padding-inline-end: 0;
+}
+.line[data-end-over] > .line__main {
+  grid-area: 1 / 1 / 2 / -1;
+  padding-inline-end: var(--line-over-main-pad, 0px);
+}
+.line[data-end-over] > .line__end {
+  grid-area: 1 / 2;
+}
+
+@container surface-head (max-width: 260px) {
+  .surface-head__nav .arden-pill-tab[aria-selected="false"] {
+    --pill-tab-pad: var(--space-1);
+  }
+}
+@container surface-head (max-width: 22.5rem) {
+  .surface-head__meta {
+    display: none;
+  }
+}
+@container surface-head (max-width: 44em) {
+  .surface-head[data-kind="bar"] .surface-head__meta {
+    display: none;
+  }
+}
+.surface-head {
+  --line-pad-start: var(--head-pad-start);
+}
+.surface-head[data-kind="page"][data-lead] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.surface-head[data-kind="page"][data-lead][data-end] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.surface-head[data-kind="page"] > .surface-head__lead {
+  grid-column: 1 / -1;
+}
+.surface-head[data-kind="page"]:has(
+    > .line__main > .surface-head__title > .editable-title:first-child
+  ) {
+  --line-pad-start: calc(var(--head-pad-start) - var(--inline-edit-title-inset));
+}
+.surface-head[data-kind="page"]:has(
+    > .line__main > .surface-head__title > .editable-title:first-child
+  )
+  > .surface-head__lead {
+  margin-inline-start: var(--inline-edit-title-inset);
+}
+
+[data-surface="dialog"] {
+  --surface-inset: var(--space-4);
+  --text-inset: calc(var(--space-3) + var(--border-width));
+  --row-inset: 0px;
+  --row-edge: 0px;
+  --row-hang-edge: 0px;
+  --row-content-inset: var(--text-inset);
+}
+
+.layout-card[data-kind="rows"]
+  > :where(
+    :not(
+      .list-row,
+      .list-row-line,
+      .layout-card-block,
+      [data-row-group],
+      :has(.list-row, .layout-card-block, [data-row-group])
+    )
+  ) {
+  padding-inline: var(--card-row-inset);
+}
+.content-line > * + .layout-links {
+  margin-block-start: var(--space-2);
+}
+
+@property --hang-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --hang-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+:where(.layout-card, .arden-callout, .content-line [data-line]) {
+  --hang-start: var(--card-inset);
+  --hang-end: var(--card-inset);
+}
+:where(.arden-pill-tabs) {
+  --hang-start: var(--pill-tab-pad);
+}
+:where(.badge[data-size="lg"]) {
+  --hang-start: var(--pill-pad);
+}
+:where(.badge[data-size="lg"][data-icon]) {
+  --hang-start: var(--pill-pad-lead);
+}
+
+:where(.content-line) {
+  --row-edge: 0px;
+  --row-hang-edge: 0px;
+  --row-content-inset: var(--card-inset);
+  padding-inline: var(--surface-inset);
+}
+:where([data-surface-line="surface"]) {
+  --column-room: var(--card-inset);
+  padding-inline: var(--surface-inset);
+}
+:where(
+  .content-line
+    :has(
+      :is(
+        .layout-card,
+        .arden-callout,
+        .line,
+        .list-row,
+        .list-row-line,
+        [data-line],
+        [data-hangs],
+        .arden-pill-tabs
+      )
+    ):not(
+      :is(
+        .layout-card,
+        .arden-callout,
+        .line,
+        .list-row,
+        .list-row-line,
+        [data-line],
+        [data-hangs],
+        .arden-pill-tabs
+      ),
+      :is(
+          .layout-card,
+          .arden-callout,
+          .line,
+          .list-row,
+          .list-row-line,
+          [data-line],
+          [data-hangs],
+          .arden-pill-tabs
+        )
+        *
+    )
+) {
+  --hang-start: var(--card-inset);
+  --hang-end: var(--card-inset);
+}
+:where(
+    .content-line:not([data-line]),
+    .content-line
+      :has(
+        :is(
+          .layout-card,
+          .arden-callout,
+          .line,
+          .list-row,
+          .list-row-line,
+          [data-line],
+          [data-hangs],
+          .arden-pill-tabs
+        )
+      ):not(
+        :is(
+          .layout-card,
+          .arden-callout,
+          .line,
+          .list-row,
+          .list-row-line,
+          [data-line],
+          [data-hangs],
+          .arden-pill-tabs
+        ),
+        :is(
+            .layout-card,
+            .arden-callout,
+            .line,
+            .list-row,
+            .list-row-line,
+            [data-line],
+            [data-hangs],
+            .arden-pill-tabs
+          )
+          *
+      )
+  )
+  > * {
+  min-width: 0;
+  margin-inline: calc(var(--card-inset) - var(--hang-start))
+    calc(var(--card-inset) - var(--hang-end));
+}
+
+:where(
+    .toolbar[data-align="text"],
+    .content-line[data-line],
+    .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
+  )
+  > :first-child:not(.contents),
+:where(
+    .toolbar[data-align="text"],
+    .content-line[data-line],
+    .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
+  )
+  > .contents:first-child
+  > :first-child,
+:where(.toolbar[data-align="text"][data-wrap]) > * {
+  margin-inline-start: calc(var(--line-text-inset, var(--card-inset)) - var(--hang-start));
+}
+:where(
+    .toolbar[data-align="text"],
+    .content-line[data-line],
+    .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
+  )
+  > :last-child:not(.contents),
+:where(
+    .toolbar[data-align="text"],
+    .content-line[data-line],
+    .content-line [data-line]:not(:is(.arden-callout, .list-row, .list-row-line, .layout-card) *)
+  )
+  > .contents:last-child
+  > :last-child {
+  margin-inline-end: calc(var(--line-text-inset, var(--card-inset)) - var(--hang-end));
+}
+:where(.content-line [data-line], .layout-card > [data-line])
+  > :where(.arden-field, .arden-field-shell):only-child {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.arden-callout {
+  --callout-inset: calc(var(--card-inset) - var(--border-width));
+  padding-inline: var(--callout-inset) calc(var(--callout-inset) - var(--callout-end-hang, 0px));
+}
+.arden-callout:has(
+  > :last-child:is(
+    .arden-button[data-size="sm"]:is([data-variant="ghost"], [data-variant="danger"])
+  )
+) {
+  --callout-end-hang: var(--button-pad-inline-sm);
+}
+.arden-callout:has(> .arden-icon-button:last-child) {
+  --callout-end-hang: calc(
+    (var(--control-size-sm) - var(--icon-size)) / 2 + var(--control-glyph-bearing)
+  );
+}
+
+@property --hang-ink {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+[data-column="card"] {
+  --column-room: var(--space-4);
+}
+[data-column="pop"] {
+  --column-room: var(--space-3);
+}
+[data-column="note"] {
+  --column-room: var(--space-2-5);
+}
+[data-column="sheet"] {
+  --column-room: var(--text-inset);
+}
+:where([data-column]) {
+  --hang-ink: 1;
+  --hang-start: var(--column-room, 0px);
+  --hang-end: var(--column-room, 0px);
+}
+:where(
+  [data-column]
+    :has(:is(.layout-card, .arden-callout, [data-line], [data-hangs])):not(
+      :is(.layout-card, .arden-callout, [data-line], [data-hangs]),
+      :is(.layout-card, .arden-callout, [data-line], [data-hangs]) *,
+      [data-column]
+    )
+) {
+  --hang-start: var(--column-room, 0px);
+  --hang-end: var(--column-room, 0px);
+}
+[data-column][data-column][data-column] > *,
+[data-column]
+  :has(:is(.layout-card, .arden-callout, [data-line], [data-hangs])):not(
+    :is(.layout-card, .arden-callout, [data-line], [data-hangs]),
+    :is(.layout-card, .arden-callout, [data-line], [data-hangs]) *,
+    [data-column]
+  )
+  > * {
+  margin-inline: calc(var(--column-room, 0px) - var(--hang-start))
+    calc(var(--column-room, 0px) - var(--hang-end));
+}
+:where(
+  [data-column] > [data-line],
+  [data-column]
+    :has(:is(.layout-card, .arden-callout, [data-line], [data-hangs])):not(
+      :is(.layout-card, .arden-callout, [data-line], [data-hangs]),
+      :is(.layout-card, .arden-callout, [data-line], [data-hangs]) *,
+      [data-column]
+    )
+    > [data-line]
+) {
+  --hang-start: var(--column-room, 0px);
+  --hang-end: var(--column-room, 0px);
+  --line-room: var(--column-room, 0px);
+}
+:where(
+  [data-column]
+    [data-line]:not(.content-line [data-line], .content-line[data-line])
+    > :first-child:not(:has(> :first-child:is(button)))
+) {
+  margin-inline-start: max(0px, calc(var(--line-room, 0px) - var(--hang-start) * var(--hang-ink)));
+}
+:where(
+  [data-column]
+    [data-line]:not(.content-line [data-line], .content-line[data-line])
+    > :last-child:not(:has(> :last-child:is(button)))
+) {
+  margin-inline-end: max(0px, calc(var(--line-room, 0px) - var(--hang-end) * var(--hang-ink)));
+}
+:where(
+  [data-column]
+    [data-line]:not(.content-line [data-line], .content-line[data-line])
+    > :first-child
+    > :first-child:is(button)
+) {
+  margin-inline-start: max(0px, calc(var(--line-room, 0px) - var(--hang-start) * var(--hang-ink)));
+}
+:where(
+  [data-column]
+    [data-line]:not(.content-line [data-line], .content-line[data-line])
+    > :last-child
+    > :last-child:is(button)
+) {
+  margin-inline-end: max(0px, calc(var(--line-room, 0px) - var(--hang-end) * var(--hang-ink)));
+}
+
+:where([data-hangs]) {
+  --hang-start: var(--hang, 0px);
+  --hang-end: var(--hang, 0px);
+}
+
+.toolbar[data-align="text"] {
+  --line-text-inset: 0px;
+}
+
+:where(.toolbar[data-align="text"][data-wrap]) > * {
+  margin-inline-end: var(--hang-start);
+}
+
+.inspect-box {
+  border-radius: var(--inspect-radius);
+}

@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "vite",
+      "runtimeExecutable": "vite",
+      "runtimeArgs": ["--host", "127.0.0.1", "--port", "5177", "--strictPort"],
+      "port": 5177,
+      "autoPort": true
+    }
+  ]
+}

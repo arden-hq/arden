@@ -1,0 +1,62 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "tags": ["-internal"],
+  "rules": { "catalog": "off" },
+  "ignore": [
+    "landing/**",
+    "libs/**",
+    "apps/cli/**",
+    "apps/server-ts/**",
+    "apps/relay/**",
+    "apps/ios/**",
+    "benchmarks/**",
+    "third-party/**",
+    "oxlint.engine.config.ts",
+    ".dependency-cruiser.engine.cjs",
+    "tooling/engine-*.mjs",
+    "tooling/decision-words.mjs",
+    "tooling/lint-comments.mjs",
+    "tooling/prepare-node-pty.cjs",
+    "tooling/release-npm.mjs",
+    "tooling/told-tables.mjs"
+  ],
+  "ignoreWorkspaces": ["libs/*", "apps/cli", "apps/server-ts", "apps/relay"],
+  "workspaces": {
+    ".": {
+      "entry": ["tooling/*.mjs", "oxlint.desktop.config.ts"],
+      "project": ["tooling/**/*.mjs", "*.mjs", "oxlint.desktop.config.ts"],
+      "ignoreDependencies": ["@typescript/native", "effect", "vitest"]
+    },
+    "apps/desktop": {
+      "entry": [
+        "src/app/quick-capture-main.tsx!",
+        "src/app/hand-note-main.tsx!",
+        "src/app/notch-main.tsx!",
+        "src/dev/*.tsx",
+        "src/global.d.ts!",
+        "src/lib/shell/browserChords.ts!",
+        "electron/main.ts!",
+        "electron/preload.ts!",
+        "electron/permission-helper/*.{cjs,js}!",
+        "scripts/**/*.{mjs,cjs}",
+        "contracts/*.mjs",
+        "tests/*.test.ts"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,css}!",
+        "electron/**/*.{cjs,ts}!",
+        "scripts/**/*.{mjs,cjs}"
+      ],
+      "ignoreDependencies": [
+        "@arden-hq/server",
+        "@arden-hq/sqlite-thread",
+        "electron-builder",
+        "@happy-dom/global-registrator",
+        "bun-types",
+        "happy-dom"
+      ],
+      "paths": { "@/*": ["./src/*"] },
+      "typescript": { "config": ["tsconfig.json"] }
+    }
+  }
+}

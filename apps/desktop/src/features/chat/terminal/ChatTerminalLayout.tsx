@@ -1,0 +1,109 @@
+import { Suspense, useRef, useState, type ReactNode } from "react";
+import { EmptyLine } from "@/components/ui/EmptyLine";
+import { ResizeSeparator } from "@/components/ui/ResizeSeparator";
+import { Spinner } from "@/components/ui/Spinner";
+import { useShortcut } from "@/lib/shell/shortcutLayer";
+import { lazyComponent } from "@/lib/react/lazyComponent";
+import { terminalBridge } from "@/lib/desktop/bridge";
+import {
+  hasRunningArdenTerminal,
+  refreshArdenTerminals,
+  useArdenTerminalsStore
+} from "@/stores/arden-terminals";
+import { useTerminalInputStore, useTerminalToggleStore } from "@/stores/terminal-input";
+import "@/features/chat/terminal/terminal.css";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
+
+const TERMINAL_POLL_MS = 2_000;
+
+const TerminalDrawer = lazyComponent(() =>
+  import("./TerminalDrawer").then((module) => module.default)
+);
+
+export function ChatTerminalLayout({
+  sessionId,
+  children
+}: {
+  sessionId: string | null;
+  children: ReactNode;
+}): React.JSX.Element {
+  const [mountedSession, setMountedSession] = useState<string | undefined>(undefined);
+  const [expandedSession, setExpandedSession] = useState<string | undefined>(undefined);
+  const [height, setHeight] = useState(280);
+  const section = useRef<HTMLElement>(null);
+  const visible = sessionId !== null && expandedSession === sessionId;
+  const available = sessionId !== null && !!terminalBridge();
+  const inputWaiting = useTerminalInputStore(
+    (state) => sessionId !== null && state.request?.sessionId === sessionId
+  );
+  if (inputWaiting && available && sessionId !== null && !visible) {
+    setMountedSession(sessionId);
+    setExpandedSession(sessionId);
+  }
+  const hide = () => {
+    setExpandedSession(undefined);
+  };
+  const toggle = () => {
+    if (!available || !sessionId) return;
+    if (visible) {
+      hide();
+      return;
+    }
+    setMountedSession(sessionId);
+    setExpandedSession(sessionId);
+  };
+  const palettePresses = useTerminalToggleStore((state) => state.presses);
+  const [seenPresses, setSeenPresses] = useState(palettePresses);
+  if (palettePresses !== seenPresses) {
+    setSeenPresses(palettePresses);
+    toggle();
+  }
+  const polling = useArdenTerminalsStore(
+    (state) => sessionId !== null && hasRunningArdenTerminal(state, sessionId)
+  );
+  useAsyncWork(() => {
+    if (sessionId !== null) void refreshArdenTerminals(sessionId);
+  }, [sessionId]);
+  useVisibilityPoll(
+    () => (sessionId === null ? undefined : refreshArdenTerminals(sessionId)),
+    sessionId !== null && polling ? TERMINAL_POLL_MS : null,
+    { runNow: false, restartOn: [sessionId] }
+  );
+  useShortcut("toggleTerminal", (event) => {
+    if (!available) return false;
+    event.preventDefault();
+    toggle();
+    return true;
+  });
+  const maximum = () => Math.max(160, (section.current?.clientHeight ?? 600) * 0.65);
+  const resize = (next: number) => {
+    setHeight(Math.round(Math.max(160, Math.min(maximum(), next))));
+  };
+  return (
+    <section ref={section} className="board-chat board-chat--terminal-layout" aria-label="Chat">
+      {children}
+      {sessionId !== null && mountedSession === sessionId && (
+        <div className="chat-terminal-dock" hidden={!visible} style={{ height }}>
+          <ResizeSeparator
+            label="Resize terminal"
+            value={height}
+            min={160}
+            max={maximum}
+            reset={280}
+            onResize={resize}
+          />
+          <Suspense
+            fallback={
+              <EmptyLine centered fill>
+                <Spinner label="Loading terminal" />
+              </EmptyLine>
+            }
+          >
+            <TerminalDrawer sessionId={sessionId} visible={visible} onHide={hide} />
+          </Suspense>
+        </div>
+      )}
+    </section>
+  );
+}

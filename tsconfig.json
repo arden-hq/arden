@@ -5,6 +5,7 @@
   // a file's project through these. `tsc -b` builds each workspace on its own.
   "references": [
     { "path": "./apps/cli" },
+    { "path": "./apps/desktop" },
     { "path": "./libs/answer-ui" },
     { "path": "./libs/headless" },
     { "path": "./libs/jobs" },

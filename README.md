@@ -1,48 +1,53 @@
-# Arden engine
+# Arden
 
-The open-source agent server behind [Arden](https://fromarden.com).
+The open-source personal agent: macOS desktop app, iPhone app, CLI, agent server, self-hosted relay and shared libraries.
 
 ## Get started
 
-You need [Bun](https://bun.sh), [just](https://just.systems) and Node.js 22.16 or later.
+You need [Bun](https://bun.sh) 1.4.4+, [just](https://just.systems) and Node.js 26+ (Node 24.22.3+ for engine-only work).
 
 ```bash
-bun install
+just install
 just build
 ```
 
-Sign in with your ChatGPT account:
+Run the macOS desktop app:
+
+```bash
+just app            # or: just app built | just app test
+```
+
+Run the CLI:
 
 ```bash
 just arden login
-```
-
-Send a prompt:
-
-```bash
 just arden "Say hello"
 ```
 
-To keep a server running, start it in one terminal:
+Run `just` to list every recipe. `just check` runs all typechecks, tests, CSS/compiler checks, lint, formatting, dead code and import checks across the repo (`just check-desktop` and `just check-engine` run each side independently).
 
-```bash
-just arden serve
-```
+## Layout
 
-Prompts from other terminals then go to it:
-
-```bash
-just arden "What can you do?"
-```
-
-Settings and data live in `~/.arden-cli`.
+| Path | What it is |
+| --- | --- |
+| `apps/desktop` | Electron macOS desktop app |
+| `apps/ios` | SwiftUI iPhone app |
+| `apps/server-ts` | Local agent server (`@arden-hq/server`) |
+| `apps/cli` | Terminal client (`@arden-hq/cli`) |
+| `apps/relay` | Self-hosted relay for iPhone sync |
+| `libs/*` | Shared packages (`@arden-hq/loop`, `@arden-hq/protocol`, `@arden-hq/std`, and more) |
+| `landing` | Site at fromarden.com |
+| `docs` | Recipes, copy rules, release process and notes |
+| `tooling` | Lint, CSS, drive and release scripts |
 
 ## Docs
 
-- [CLI](apps/cli/README.md): every command
-- [Server](apps/server-ts/README.md): settings, local models, OpenRouter, embedding
+- [Desktop](apps/desktop/README.md)
+- [CLI](apps/cli/README.md)
+- [Server](apps/server-ts/README.md)
 - [Agent loop](libs/loop/README.md)
-- [API](libs/protocol/README.md)
+- [API protocol](libs/protocol/README.md)
 - [Contributing](CONTRIBUTING.md)
+- [Agent rules](AGENTS.md)
 
-Licensed under [Apache-2.0](LICENSE).
+Licensed under [Apache-2.0](LICENSE). See [TRADEMARK.md](TRADEMARK.md) for brand and name usage.

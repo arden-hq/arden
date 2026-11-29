@@ -1,0 +1,41 @@
+import { navigateToAutomations } from "@/actions/navigation";
+import type { Automation } from "@/api/types";
+import { Zap } from "@/components/icons";
+import { RailList } from "@/components/layout/RailList";
+import { InlineMarkup } from "@/components/ui/InlineMarkup";
+import { RailRow } from "@/components/workspace/RailRow";
+import { outcomeLabel } from "@/domain/automation/automationOutcome";
+import { inlineLabel } from "@/lib/markdown/inlineMarkup";
+import { ICON } from "@/lib/theme/icons";
+
+export function AutomationUpdates({
+  rows
+}: {
+  readonly rows: readonly Automation[];
+}): React.JSX.Element {
+  return (
+    <RailList>
+      {rows.map((automation) => {
+        const name = automation.name?.trim() || "Untitled";
+        const line = outcomeLabel(automation);
+        return (
+          <RailRow
+            density="detail"
+            as="div"
+            key={automation.task_id}
+            pressable
+            look="update"
+            title={`${name}: ${inlineLabel(line)}`}
+            onClick={() => void navigateToAutomations(automation.task_id)}
+            mark={<Zap size={ICON.SM} />}
+            markData={{ "data-state": "ask" }}
+            label={name}
+            detail={<InlineMarkup text={line} />}
+            detailTone="need"
+            trailing={<span />}
+          />
+        );
+      })}
+    </RailList>
+  );
+}

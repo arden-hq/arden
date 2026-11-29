@@ -1,7 +1,19 @@
 import { execFileSync } from "node:child_process"
 import { matchesGlob, resolve } from "node:path"
 
-const places = ["**/README.md", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md", "docs/**", "apps/server-ts/docs/**", ".claude/skills/**", "apps/server-ts/src/prompts/authored/**", "apps/server-ts/src/browser/procedures/POMERADO-LICENSE.md"]
+const places = [
+  "**/README.md",
+  "AGENTS.md",
+  "CONTRIBUTING.md",
+  "SECURITY.md",
+  "TRADEMARK.md",
+  "docs/**",
+  "apps/server-ts/docs/**",
+  "apps/ios/ALIGNMENT.md",
+  ".claude/skills/**",
+  "apps/server-ts/src/prompts/authored/**",
+  "apps/server-ts/src/browser/procedures/POMERADO-LICENSE.md"
+]
 
 const root = resolve(import.meta.dirname, "..")
 const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {

@@ -17,3 +17,17 @@ regexes = [
   '''TODOIST_API_KEY: "gfq_[0-9A-Za-z]+"''',
   '''"AKIAABCDEFGHIJKLMNOP"'''
 ]
+
+[[allowlists]]
+description = "Landing admin fixtures: fake signer keys, not secrets"
+paths = ['''landing/src/admin/fixtures\.ts''']
+
+[[allowlists]]
+description = "Vault manual check fixtures: synthetic test key and Stripe public docs publishable key"
+condition = "AND"
+regexTarget = "line"
+paths = ['''docs/vault/(show-saved-live-check|stripe-shop)\.mjs''']
+regexes = [
+  '''rpa_TESTKEY0123456789ABCDEFGHIJKLMNOP''',
+  '''pk_test_TYooMQauvdEDq54NiTphI7jx'''
+]

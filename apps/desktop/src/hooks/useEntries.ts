@@ -1,0 +1,441 @@
+import { MODEL_SETTINGS_CHANGE, MODEL_TARGET } from "@arden-hq/protocol/models";
+import { modelIdOf } from "@arden-hq/protocol/sessions";
+import { attempt } from "@arden-hq/std/attempt";
+import { requestTerminalToggle } from "@/stores/terminal-input";
+import { viewState } from "@/stores/view";
+import { shortcutLabel } from "@/lib/shell/shortcuts";
+import { automationsRemote, serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
+import { useMemo } from "react";
+import { useChatPermission } from "@/hooks/useChatPermission";
+import { APPROVAL_MODES } from "@/domain/approval/approvalModes";
+import { appBridge } from "@/lib/desktop/bridge";
+import {
+  AppWindow,
+  Archive,
+  Bot,
+  Brain,
+  Copy,
+  Eraser,
+  Folder,
+  FolderPlus,
+  GitBranch,
+  Hash,
+  MessageSquare,
+  Monitor,
+  Moon,
+  PanelLeft,
+  Pencil,
+  Power,
+  RotateCw,
+  Settings as SettingsIcon,
+  Shield,
+  Sparkles,
+  Stop,
+  Sun,
+  Terminal,
+  Zap
+} from "@/components/icons";
+import { getState, useStore } from "@/stores";
+import { refreshSessionSync } from "@/session-sync/client";
+import { archiveSession, confirmArchiveChat } from "@/actions/session-archive";
+import { askToRenameChat, branchAtMessage, setChatModel } from "@/actions/sessions";
+import { confirmWithOwner } from "@/lib/desktop/ask";
+import { createSpace } from "@/actions/spaces/effects";
+import {
+  navigateNewChat,
+  navigateToAutomations,
+  navigateToSpace,
+  navigateToMemory,
+  navigateToSession
+} from "@/actions/navigation";
+import { openBrowserOnNewTab } from "@/actions/browserPane";
+import { stopRun } from "@/actions/stop-run";
+import { openChildChatDraft } from "@/actions/child-chat";
+import { runBuiltinCommand } from "@/actions/builtins";
+import { compactSessionApi } from "@/api/core";
+import { formatRelativePast } from "@/lib/format/format";
+import { copyText } from "@/lib/desktop/clipboard";
+import { lastAssistantId } from "@/lib/menu/commandEntries/filter";
+import { buildProviderView, buildThemeView, modelLabel } from "@/lib/menu/commandEntries/views";
+import { updateModelSettingsOptimistic } from "@/actions/server";
+import type { CommandEntry } from "@/lib/menu/commandEntries/types";
+import type { ThemeChoice } from "@/stores/pref-types";
+import { chatName, isListedChat } from "@/domain/chat/sessionPresentation";
+import { showToast } from "@/lib/toast/toast";
+import { reportActionFailure } from "@/lib/format/actionFailure";
+import { sessionById } from "@/stores/session-sets";
+
+const THEME_ICON: Record<ThemeChoice, typeof Monitor> = { dark: Moon, light: Sun, system: Monitor };
+
+export function useEntries(): CommandEntry[] {
+  const sessions = useStore((s) => s.sessions);
+  const currentSessionId = useStore((s) => s.currentSessionId);
+  const spacesOverview = useStore((s) => s.spaces.overview);
+  const automationsList = automationsRemote.useValue();
+  const openPanel = useStore((s) => s.openPanel);
+  const toggleSidebar = useStore((s) => s.toggleSidebar);
+  const sidebarHidden = useStore((s) => s.prefs.sidebarHidden);
+  const setPref = useStore((s) => s.setPref);
+  const currentTheme = useStore((s) => s.prefs.theme);
+  const running = useStore((s) => s.running);
+  const lastAssistant = useStore((s) => lastAssistantId(s.order, s.messages));
+  const serverModels = serverModelsRemote.useValue();
+  const serverConfig = serverConfigRemote.useValue();
+  const chatPermission = useChatPermission(currentSessionId);
+  const { mode: approvalMode, lock: permissionLock } = chatPermission;
+  const { setMode: setApprovalMode } = chatPermission;
+  const defaultChatModel = serverConfig?.models.chat.modelId ?? undefined;
+  const sessionChatModel = useStore((s) => {
+    const session = s.currentSessionId ? sessionById(s.sessions, s.currentSessionId) : undefined;
+    return session === undefined ? undefined : (modelIdOf(session.chat_model) ?? undefined);
+  });
+  const currentChatModel = sessionChatModel ?? defaultChatModel;
+
+  return useMemo(() => {
+    const entries: CommandEntry[] = [];
+
+    if (serverModels && serverModels.providers.length > 0) {
+      const providers = serverModels.providers;
+      entries.push({
+        id: "suggested:model",
+        section: "suggested",
+        label: "Model",
+        hint: currentChatModel ? modelLabel(providers, currentChatModel) : undefined,
+        icon: Bot,
+        children: () =>
+          buildProviderView(providers, currentChatModel, (model) =>
+            currentSessionId
+              ? setChatModel(currentSessionId, model)
+              : updateModelSettingsOptimistic([
+                  {
+                    kind: MODEL_SETTINGS_CHANGE.chatModel,
+                    model: { kind: MODEL_TARGET.model, modelId: model }
+                  }
+                ])
+          ),
+        search: "model switch chat provider anthropic openai gpt claude gemini"
+      });
+    }
+
+    entries.push({
+      id: "suggested:new-session",
+      section: "suggested",
+      label: "New chat",
+      icon: Pencil,
+      shortcut: shortcutLabel("newChat"),
+      run: () => void navigateNewChat(),
+      search: "new session create chat"
+    });
+    entries.push({
+      id: "suggested:new-space",
+      section: "suggested",
+      label: "New Space",
+      icon: FolderPlus,
+      run: () => void createSpace(),
+      search: "new Space create folder group"
+    });
+    entries.push({
+      id: "suggested:toggle-sidebar",
+      section: "suggested",
+      label: sidebarHidden ? "Show sidebar" : "Hide sidebar",
+      icon: PanelLeft,
+      shortcut: shortcutLabel("toggleSidebar"),
+      run: toggleSidebar,
+      search: "sidebar panel toggle hide show"
+    });
+    if (currentSessionId) {
+      entries.push({
+        id: "suggested:side-chat",
+        section: "suggested",
+        label: "Open side chat",
+        icon: GitBranch,
+        run: openChildChatDraft,
+        search: "side chat aside fork branch parallel conversation"
+      });
+      entries.push({
+        id: "suggested:compact",
+        section: "suggested",
+        label: "Compact context",
+        icon: Sparkles,
+        run: () =>
+          attempt(() => compactSessionApi(currentSessionId))
+            .then((result) => {
+              if (
+                result.status === "compacted" &&
+                getState().currentSessionId === currentSessionId
+              ) {
+                refreshSessionSync({ sessionId: currentSessionId });
+              }
+            })
+            .catch((error: unknown) => {
+              showToast({
+                id: `compact-failed:${currentSessionId}`,
+                title: "Couldn’t compact context",
+                detail: reportActionFailure("compact context", error, {
+                  context: { sessionId: currentSessionId },
+                  refused: "Wait for the reply to finish, then compact again."
+                }),
+                status: "failed",
+                target: { kind: "session", sessionId: currentSessionId }
+              });
+            }),
+        search: "compact context summarize"
+      });
+      entries.push({
+        id: "suggested:archive-current",
+        section: "suggested",
+        label: "Archive current Chat",
+        icon: Archive,
+        run: async () => {
+          if (!(await confirmArchiveChat(currentSessionId))) return;
+          try {
+            await archiveSession(currentSessionId);
+          } catch (error) {
+            showToast({
+              id: `archive-fail:${currentSessionId}`,
+              title: "Couldn’t archive chat",
+              detail: reportActionFailure("archive current chat", error, {
+                context: { sessionId: currentSessionId }
+              }),
+              status: "failed",
+              target: { kind: "session", sessionId: currentSessionId }
+            });
+          }
+        },
+        search: "archive current Chat"
+      });
+      if (permissionLock === undefined) {
+        entries.push({
+          id: "suggested:approval-mode",
+          section: "suggested",
+          label: "Approval mode for this chat…",
+          hint: APPROVAL_MODES.find((item) => item.key === approvalMode)?.label,
+          icon: Shield,
+          children: () => ({
+            placeholder: "Filter approval modes…",
+            entries: APPROVAL_MODES.map((item) => ({
+              id: `approval-mode:${item.key}`,
+              section: "suggested" as const,
+              label: item.label,
+              hint: item.key === approvalMode ? "current" : item.detail,
+              icon: item.Icon,
+              run: () => setApprovalMode(item.key),
+              search: `${item.label.toLowerCase()} ${item.detail.toLowerCase()} approval mode`
+            }))
+          }),
+          search: "approval mode permission read only ask auto never ask this chat"
+        });
+      }
+      if (lastAssistant) {
+        entries.push({
+          id: "suggested:branch-last",
+          section: "suggested",
+          label: "Branch from last assistant message",
+          icon: GitBranch,
+          run: () => branchAtMessage(lastAssistant),
+          search: "branch fork split"
+        });
+      }
+    }
+
+    entries.push({
+      id: "open:memory",
+      section: "open",
+      label: "Memory",
+      icon: Brain,
+      run: () => void navigateToMemory(),
+      search: "memory knowledge activation review procedures actions artifacts"
+    });
+    entries.push({
+      id: "open:automations",
+      section: "open",
+      label: "Automations",
+      icon: Zap,
+      run: () => void navigateToAutomations(),
+      search: "automations cron scheduled"
+    });
+    entries.push({
+      id: "open:archive",
+      section: "open",
+      label: "Archive",
+      icon: Archive,
+      run: () => openPanel({ panel: "settings", tab: "archive" }),
+      search: "archive archived chats spaces"
+    });
+    entries.push({
+      id: "open:settings",
+      section: "open",
+      label: "Settings",
+      icon: SettingsIcon,
+      shortcut: shortcutLabel("openSettings"),
+      run: () => openPanel({ panel: "settings", tab: null }),
+      search: "settings preferences config mcp models"
+    });
+
+    entries.push({
+      id: "open:browser",
+      section: "open",
+      label: "Browser",
+      icon: AppWindow,
+      run: () => void openBrowserOnNewTab(),
+      search: "browser web page tab open"
+    });
+    entries.push({
+      id: "open:terminal",
+      section: "open",
+      label: "Terminal",
+      icon: Terminal,
+      shortcut: shortcutLabel("toggleTerminal"),
+      run: requestTerminalToggle,
+      search: "terminal shell command line console"
+    });
+
+    for (const space of spacesOverview?.spaces ?? []) {
+      entries.push({
+        id: `space:${space.key}`,
+        section: "space",
+        label: space.title,
+        icon: Folder,
+        space: space.key,
+        run: () => void navigateToSpace(space.key),
+        search: `${space.title.toLowerCase()} space`
+      });
+    }
+
+    for (const automation of automationsList ?? []) {
+      entries.push({
+        id: `automation:${automation.task_id}`,
+        section: "automation",
+        label: automation.name,
+        icon: Zap,
+        run: () => void navigateToAutomations(automation.task_id),
+        search: `${automation.name.toLowerCase()} automation`
+      });
+    }
+
+    if (currentSessionId) {
+      const currentSession = sessionById(sessions, currentSessionId);
+      const currentName = currentSession ? chatName(currentSession) : "untitled";
+      entries.push({
+        id: "suggested:rename-current",
+        section: "suggested",
+        label: "Rename current Chat",
+        hint: currentName,
+        icon: Pencil,
+        run: async () => {
+          await askToRenameChat(currentSessionId, currentName);
+        },
+        search: "rename chat title"
+      });
+      entries.push({
+        id: "suggested:clear-current",
+        section: "suggested",
+        label: "Clear chat messages",
+        icon: Eraser,
+        run: async () => {
+          const cleared = await confirmWithOwner({
+            title: "Clear all messages in this chat?",
+            message: "This cannot be undone.",
+            confirmLabel: "Clear messages"
+          });
+          if (!cleared) return;
+          await runBuiltinCommand("clear", "");
+        },
+        search: "clear reset wipe messages"
+      });
+      entries.push({
+        id: "suggested:copy-session-id",
+        section: "suggested",
+        label: "Copy chat ID",
+        hint: currentSessionId.slice(0, 8),
+        icon: Copy,
+        run: async () => {
+          await copyText(currentSessionId);
+        },
+        search: "copy chat id identifier"
+      });
+    }
+    if (running) {
+      entries.push({
+        id: "suggested:stop-run",
+        section: "suggested",
+        label: "Stop current run",
+        icon: Stop,
+        shortcut: "Esc",
+        run: () => stopRun(),
+        search: "stop cancel halt run"
+      });
+    }
+
+    entries.push({
+      id: "appearance:theme",
+      section: "appearance",
+      label: "Theme",
+      hint: currentTheme,
+      icon: THEME_ICON[currentTheme],
+      children: () => buildThemeView(currentTheme, setPref),
+      search: "theme dark light system mode"
+    });
+    entries.push({
+      id: "system:shortcuts",
+      section: "system",
+      label: "Keyboard shortcuts",
+      icon: Hash,
+      shortcut: shortcutLabel("shortcutsSheet"),
+      run: () => viewState().toggleShortcuts(),
+      search: "keyboard shortcuts keys chords hotkeys help"
+    });
+    entries.push({
+      id: "system:reload",
+      section: "system",
+      label: "Reload window",
+      icon: RotateCw,
+      shortcut: shortcutLabel("reload"),
+      run: () => appBridge().reload(),
+      search: "reload refresh restart window"
+    });
+    entries.push({
+      id: "system:quit",
+      section: "system",
+      label: "Quit Arden",
+      icon: Power,
+      shortcut: shortcutLabel("quit"),
+      run: () => appBridge().quit(),
+      search: "quit exit close app"
+    });
+
+    for (const s of sessions) {
+      if (s.session_id === currentSessionId) continue;
+      if (!isListedChat(s)) continue;
+      const label = chatName(s);
+      entries.push({
+        id: `session:${s.session_id}`,
+        section: "session",
+        label,
+        hint: formatRelativePast(s.last_activity),
+        icon: MessageSquare,
+        run: () => void navigateToSession(s.session_id),
+        search: `${label.toLowerCase()} chat`
+      });
+    }
+
+    return entries;
+  }, [
+    sessions,
+    currentSessionId,
+    spacesOverview,
+    automationsList,
+    openPanel,
+    toggleSidebar,
+    sidebarHidden,
+    setPref,
+    currentTheme,
+    running,
+    lastAssistant,
+    serverModels,
+    currentChatModel,
+    approvalMode,
+    permissionLock,
+    setApprovalMode
+  ]);
+}

@@ -1,0 +1,24 @@
+.automation-result-peek {
+  position: absolute;
+  top: 4.5rem;
+  right: var(--floating-edge);
+  bottom: auto;
+  width: var(--automation-result-peek-w, var(--peek-width));
+  max-height: calc(100vh - 5.5rem);
+  max-width: calc(100vw - var(--sidebar-width) - var(--space-8));
+  min-width: min(20rem, calc(100vw - var(--space-8)));
+}
+.automation-result-peek .layout-body[data-body="peek"] h2:first-child {
+  margin-top: 0;
+}
+@media (max-width: 46.25rem) {
+  .automation-result-peek {
+    top: var(--floating-edge);
+    right: var(--floating-edge);
+    left: var(--floating-edge);
+    bottom: auto;
+    width: auto;
+    min-width: 0;
+    max-height: calc(100vh - 2 * var(--floating-edge));
+  }
+}

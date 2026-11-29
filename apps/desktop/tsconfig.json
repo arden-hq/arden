@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    // Workspace libs typecheck against their TypeScript source, as Vite
+    // resolves them through `arden-source`. Paths, not customConditions:
+    // bun honours only paths.
+    "paths": {
+      "@/*": ["./src/*"],
+      "@arden-hq/answer-ui": ["../../libs/answer-ui/src/index.ts"],
+      "@arden-hq/answer-ui/fence": ["../../libs/answer-ui/src/fence.ts"],
+      "@arden-hq/answer-ui/tool-result": ["../../libs/answer-ui/src/tool-result.ts"],
+      "@arden-hq/protocol": ["../../libs/protocol/src/index.ts"],
+      "@arden-hq/protocol/*": ["../../libs/protocol/src/*/index.ts"],
+      "@arden-hq/std/*": ["../../libs/std/src/*.ts"]
+    },
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "noImplicitReturns": true
+  },
+  "include": ["src"]
+}

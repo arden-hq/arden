@@ -1,0 +1,75 @@
+import { oncePerFrame } from "@/lib/dom/schedule";
+import type { ITheme } from "@xterm/xterm";
+
+function terminalTheme(element: HTMLElement): ITheme {
+  const probe = document.createElement("span");
+  probe.style.display = "none";
+  element.append(probe);
+  const color = (token: string): string => {
+    probe.style.color = `var(${token})`;
+    return getComputedStyle(probe).color;
+  };
+  const theme = {
+    background: color("--paper"),
+    foreground: color("--ink"),
+    cursor: color("--ink"),
+    selectionBackground: color("--line-strong")
+  };
+  probe.remove();
+  return theme;
+}
+
+export type TerminalThemeFollower = {
+  setActive: (active: boolean) => void;
+  dispose: () => void;
+};
+
+export function followTerminalTheme({
+  element,
+  apply,
+  active = true
+}: {
+  element: HTMLElement;
+  apply: (theme: ITheme) => void;
+  active?: boolean;
+}): TerminalThemeFollower {
+  let applied = "";
+  let tracking = active;
+  const update = () => {
+    const next = terminalTheme(element);
+    const key = JSON.stringify(next);
+    if (key === applied) return;
+    applied = key;
+    apply(next);
+  };
+  const frame = oncePerFrame(update);
+  const observer = new MutationObserver(frame.request);
+  const media = matchMedia("(prefers-color-scheme: dark)");
+  const observe = () => {
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "style"]
+    });
+    media.addEventListener("change", update);
+  };
+  const stop = () => {
+    observer.disconnect();
+    media.removeEventListener("change", update);
+    frame.cancel();
+  };
+  update();
+  if (tracking) observe();
+  return {
+    setActive(next) {
+      if (next === tracking) return;
+      tracking = next;
+      if (!next) {
+        stop();
+        return;
+      }
+      update();
+      observe();
+    },
+    dispose: stop
+  };
+}

@@ -1,0 +1,13 @@
+/* Chromium retains measured block sizes while skipping offscreen layout and
+   paint. Keeping native nodes preserves selection, focus, find and drag targets. */
+
+.work-table__row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--control-size-sm);
+}
+
+.panel-rows > li {
+  content-visibility: auto;
+  flex: none;
+  contain-intrinsic-block-size: auto var(--panel-row-pitch);
+}

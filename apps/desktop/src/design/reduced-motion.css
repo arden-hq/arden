@@ -1,0 +1,8 @@
+:where(:root[data-reduce-motion="true"]) *,
+:where(:root[data-reduce-motion="true"]) *::before,
+:where(:root[data-reduce-motion="true"]) *::after {
+  scroll-behavior: auto !important;
+  animation-duration: var(--motion-reduced, 1ms) !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: var(--motion-reduced, 1ms) !important;
+}

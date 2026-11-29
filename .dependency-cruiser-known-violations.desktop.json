@@ -1,0 +1,19 @@
+[
+  {
+    "type": "dependency",
+    "from": "apps/desktop/src/features/sessions/lib/useSpaces.ts",
+    "to": "apps/desktop/src/features/inbox/index.ts",
+    "unresolvedTo": "@/features/inbox",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "desktop-no-cross-feature"
+    }
+  }
+]

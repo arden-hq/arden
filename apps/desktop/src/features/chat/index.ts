@@ -1,0 +1,10 @@
+export { LazyAnswerBlock } from "./answer-ui/LazyAnswerBlock";
+export { messageCopyText } from "./answer-ui/blockHost";
+export { AgentChatPeek } from "./components/AgentChatPeek";
+export { Chat } from "./components/Chat";
+export { InlineChart, InlineSummary } from "./components/InlineFigures";
+export { InlineRows, InlineRowsPlaceholder } from "./components/InlineRows";
+export { addToMessage, composer } from "./lib/composerInsert";
+export { requestDictation } from "./lib/dictationRequest";
+export { editMessage, replyToMessage } from "./lib/messageActions";
+export { replyToSelection, selectionReplyTarget } from "./lib/selectionReply";

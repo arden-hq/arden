@@ -1,0 +1,50 @@
+.au-block[data-snap] *,
+.au-block[data-snap] *::before,
+.au-block[data-snap] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+.au-block :where(ol, li:not([data-inset]), figure, figcaption, img) {
+  margin-block: 0;
+  padding: 0;
+  list-style: none;
+  text-align: start;
+}
+.au-block .au-field .arden-slider {
+  width: 100%;
+  max-width: none;
+}
+@keyframes au-swap {
+  from {
+    opacity: 0;
+    filter: blur(var(--motion-blur-text-swap));
+  }
+}
+.au-block[data-streaming] .au-stack > * {
+  animation: au-swap var(--motion-sheet) var(--smooth-out) both;
+}
+.au-block .au-steps {
+  counter-reset: au-step;
+}
+.au-block .au-step {
+  counter-increment: au-step;
+}
+.au-block .au-step::before {
+  content: counter(au-step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: var(--control-size-sm);
+  height: var(--control-size-sm);
+  border-radius: var(--r-circle);
+  background: var(--state-hover-bg);
+  color: var(--ink-soft);
+  font: var(--type-meta-strong);
+  font-variant-numeric: tabular-nums;
+}
+.au-block .au-copy {
+  display: inline-block;
+  animation: au-swap var(--motion-sheet) var(--smooth-out) backwards;
+}

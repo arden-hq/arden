@@ -1,0 +1,393 @@
+const { randomUUID } = require("node:crypto");
+const { BrowserToolHostError, safeDetail } = require("./browser-tool-errors.cjs");
+const { originMatches, redactSecrets } = require("./site-secrets.cjs");
+const {
+  afterHandover,
+  clickPay,
+  watchLeaving,
+  findCardFields,
+  findPayButton,
+  focusedCardFrameIs,
+  typeCardField
+} = require("./browser-card-fill.cjs");
+const { handOverTab, steeredByAnotherSite } = require("./browser-card-gate.cjs");
+const { cardTitle } = require("./vendor/std.cjs");
+const { plantMark, readMark, typeSiteSecret } = require("./browser-secret-typing.cjs");
+const { redactRecord, redactValue } = require("./browser-secret-redact.cjs");
+const { OPERATION_TYPE } = require("./browser-tool-operation.cjs");
+const { ACTION } = require("./browser-tool-act-request.cjs");
+
+/**
+ * @typedef {import("./browser-secret-typing.cjs").SecretTypingPage & import("./leaving-page.cjs").LeavingPage & import("./vault-card-pay.cjs").PaymentPage} SecretPage
+ * @typedef {import("./browser-card-fill.cjs").CardTab & Pick<import("./browser-tab.cjs").BrowserTab, "profileId" | "revision" | "openerTabId" | "cardShop"> & { guest: (SecretPage & Pick<import("electron").WebContents, "getURL">) | null }} SecretTab
+ * @typedef {import("./browser-card-gate.cjs").SteeringManager & { selectTab(tabRef: string): void }} SecretManager
+ * @typedef {Pick<import("./browser-tool-host.cjs").BrowserToolAdapter, "execute" | "endSession">} SecretAdapter
+ */
+
+const TYPING_REFUSED =
+  "Arden did not type this text, so nothing was changed. Take a fresh interactive snapshot, or ask the user to type it with Take control.";
+
+const SCREENSHOT_REFUSED =
+  "Arden typed a saved secret on this page, so it takes no screenshot of it until the page loads again. Use browser_snapshot instead.";
+
+/**
+ * @param {{
+ *   manager: SecretManager,
+ *   adapter: SecretAdapter,
+ *   siteSecrets: () => import("./browser-tool-host.cjs").BrowserSiteSecrets | null,
+ *   requireTab: (sessionId: string, tabRef: string) => SecretTab,
+ *   tabOrigin: typeof import("./browser-tool-session.cjs").tabOrigin,
+ *   onTypedSecret: (notice: { sessionId: string, origin: string }) => void,
+ *   cardPayments?: () => import("./browser-tool-host.cjs").BrowserCardPayments | null,
+ * }} options
+ */
+function createSiteSecretTools({
+  manager,
+  adapter,
+  siteSecrets,
+  requireTab,
+  tabOrigin,
+  onTypedSecret,
+  cardPayments = () => null
+}) {
+  /** @typedef {{ values: Set<string>, token: string, held: boolean, epoch: number }} Mark */
+  /** @type {WeakMap<SecretPage, Mark>} */
+  const marks = new WeakMap();
+  /** @type {Set<string>} */
+  const stopped = new Set();
+
+  /** @param {SecretPage} guest @param {Mark} current */
+  const settle = async (guest, current) => {
+    current.epoch += 1;
+    const epoch = current.epoch;
+    current.held = true;
+    let found;
+    try {
+      found = await readMark(guest);
+    } catch {
+      if (current.epoch === epoch) current.held = !guest.isDestroyed();
+      return;
+    }
+    if (current.epoch !== epoch) return;
+    current.held = found === current.token;
+  };
+
+  /** @param {SecretTab} tab @returns {string} */
+  const tokenFor = (tab) => {
+    const existing = tab.guest ? marks.get(tab.guest) : undefined;
+    return existing?.token ?? randomUUID();
+  };
+
+  /** @param {SecretTab} tab @param {string} value @param {string} token */
+  const mark = (tab, value, token) => {
+    const guest = tab.guest;
+    if (!guest) return;
+    let current = marks.get(guest);
+    if (!current) {
+      /** @type {Mark} */
+      const created = { values: new Set(), token, held: true, epoch: 0 };
+      current = created;
+      marks.set(guest, created);
+      guest.on("did-navigate", () => void settle(guest, created));
+    }
+    current.values.add(value);
+    current.epoch += 1;
+    current.held = true;
+  };
+
+  /** @param {SecretTab} tab @returns {string[]} */
+  const typedInto = (tab) => {
+    const current = tab.guest ? marks.get(tab.guest) : undefined;
+    return current?.held ? [...current.values] : [];
+  };
+
+  /** @param {unknown} sessionId @param {unknown} tabRef @returns {string[]} */
+  const typedIntoRef = (sessionId, tabRef) => {
+    if (typeof sessionId !== "string" || typeof tabRef !== "string") return [];
+    try {
+      return typedInto(requireTab(sessionId, tabRef));
+    } catch {
+      return [];
+    }
+  };
+
+  /**
+   * @param {string} sessionId
+   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number }} operation
+   */
+  const checkedTab = (sessionId, operation) => {
+    const tab = requireTab(sessionId, operation.tabRef);
+    const origin = tabOrigin(tab);
+    if (tab.profileId !== operation.profileRef || origin !== operation.origin) {
+      throw new BrowserToolHostError(
+        "browser_grant_mismatch",
+        "The approved browser profile or site no longer matches this tab, so nothing was typed. Take a fresh snapshot."
+      );
+    }
+    if (tab.revision !== operation.expectedRevision) {
+      throw new BrowserToolHostError(
+        "stale_browser_snapshot",
+        "The page changed since its interactive snapshot, so nothing was typed. Take a fresh snapshot.",
+        { retryable: true }
+      );
+    }
+    return { tab, origin };
+  };
+
+  /**
+   * @param {string} sessionId
+   * @param {import("./browser-card-fill.cjs").CardCheckout} operation
+   * @param {AbortSignal | undefined} signal
+   */
+  const checkout = async (sessionId, operation, signal) => {
+    const { tab, origin } = checkedTab(sessionId, operation);
+    const payments = cardPayments();
+    const guest = tab.guest;
+    const approval = () =>
+      payments && guest ? payments.grantFor(guest, tabOrigin(tab), operation.card) : undefined;
+    const grant = approval();
+    if (!payments || !guest || grant === undefined) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "No payment with this card is open on this tab, so nothing was typed. Ask with vault_pay first; an approval lasts 10 minutes and ends when the tab leaves the shop."
+      );
+    }
+    const saved = await payments.resolveCard(operation.card).catch(() => undefined);
+    if (saved === undefined) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "That card is no longer saved or has expired, so nothing was typed. Tell the user."
+      );
+    }
+    if (steeredByAnotherSite(manager, tab, origin)) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        "A tab on another site opened this tab or was opened from it, and could send it elsewhere while Arden types, so nothing was typed. Open the checkout address in a new tab with browser_open, ask with vault_pay there, and pay in that tab."
+      );
+    }
+    tab.revision += 1;
+    const fields = await findCardFields({
+      adapter,
+      tab,
+      shop: origin,
+      grant,
+      fields: operation.fields,
+      signal
+    });
+    const pay = await findPayButton({ adapter, tab, payRef: operation.payRef, signal });
+    handOverTab(tab, origin);
+    const token = tokenFor(tab);
+    let started = false;
+    const typeAndPay = async (/** @type {() => boolean} */ left) => {
+      for (const kept of fields) {
+        if (approval() !== grant) throw new Error("The payment's approval ended");
+        await typeCardField({
+          tab,
+          shop: origin,
+          pageOrigin: () => tabOrigin(tab),
+          grant,
+          card: saved.card,
+          kept,
+          beforeTyping: () => plantMark(guest, token),
+          confirm: () =>
+            readMark(guest).then(
+              (found) => found === token,
+              () => false
+            ),
+          left,
+          onKeystroke: () => {
+            started = true;
+          }
+        });
+      }
+      await clickPay(tab, pay, left);
+    };
+    const leaving = watchLeaving(guest);
+    try {
+      await adapter.endSession(tab.id);
+      await typeAndPay(leaving.left);
+    } catch {
+      throw afterHandover(started);
+    } finally {
+      leaving.stop();
+    }
+    try {
+      manager.selectTab(tab.id);
+    } catch {}
+    const site = new URL(origin).host;
+    return {
+      result: `Arden typed the card and clicked Pay on ${site}. Arden cannot read or use that tab any more. The user sees it in the browser. Ask the user whether the payment went through, and what the shop says if it asks for anything more (for example a code from the bank).`,
+      preview: `Card typed on ${site}`,
+      data: { card: cardTitle(saved.entry), shop: site }
+    };
+  };
+
+  /**
+   * @param {string} sessionId
+   * @param {{ tabRef: string, profileRef: string, origin: string, expectedRevision: number, secret: string, target: { nodeRef: string } }} operation
+   * @param {AbortSignal | undefined} signal
+   */
+  const fill = async (sessionId, operation, signal) => {
+    const { tab, origin } = checkedTab(sessionId, operation);
+    const store = siteSecrets();
+    const value = store
+      ? await store.resolve({ pageOrigin: origin, name: operation.secret }).catch(() => undefined)
+      : undefined;
+    if (value === undefined) {
+      throw new BrowserToolHostError(
+        "browser_action_failed",
+        `No secret named ${operation.secret} is saved for ${origin}, so nothing was typed. Ask the user for it with browser_ask_secret.`
+      );
+    }
+    tab.revision += 1;
+    const token = tokenFor(tab);
+    await typeSiteSecret({
+      adapter,
+      tab,
+      origin,
+      pageOrigin: () => tabOrigin(tab),
+      value,
+      nodeRef: operation.target.nodeRef,
+      signal,
+      token,
+      onTyped: () => mark(tab, value, token)
+    });
+    const current = manager.listTabs(sessionId).find((item) => item.tab_ref === tab.id);
+    return {
+      result: `Typed the saved secret ${operation.secret} into the password field. Nothing was submitted.\n\nTab: ${tab.id}`,
+      preview: "Browser fill",
+      data: { tab: current, secret: operation.secret }
+    };
+  };
+
+  /** @param {string} sessionId @param {{ tabRef: string, shop: string, frame: string }} operation */
+  const cardFrame = async (sessionId, operation) => {
+    const tab = requireTab(sessionId, operation.tabRef);
+    const matches =
+      tabOrigin(tab) === operation.shop &&
+      (await focusedCardFrameIs(tab, operation.shop, operation.frame));
+    return {
+      result: matches
+        ? `The focused card field is in a frame from ${operation.frame}, directly in ${operation.shop}.`
+        : `The focused card field is not in a frame from ${operation.frame} directly in ${operation.shop}.`,
+      preview: matches ? "Payment frame checked" : "Payment frame not found",
+      data: { matches }
+    };
+  };
+
+  /** @param {string} origin */
+  const names = async (origin) => {
+    const store = siteSecrets();
+    const saved = store ? await store.names(origin).catch(() => []) : [];
+    const listed = store ? await store.list().catch(() => []) : [];
+    const users = Object.fromEntries(
+      listed.flatMap((entry) =>
+        entry.origin === origin && entry.userName !== undefined && saved.includes(entry.name)
+          ? [[entry.name, entry.userName]]
+          : []
+      )
+    );
+    return {
+      result:
+        saved.length === 0
+          ? `No secrets are saved for ${origin}.`
+          : `Saved secrets for ${origin}: ${saved.join(", ")}.`,
+      preview: saved.length === 0 ? "No saved secrets" : `${saved.length} saved secrets`,
+      data: { origin, names: saved, users }
+    };
+  };
+
+  return Object.freeze({
+    /**
+     * @param {string} sessionId
+     * @param {import("./browser-tool-operation.cjs").BrowserOperation} operation
+     * @param {AbortSignal | undefined} signal
+     */
+    execute: (sessionId, operation, signal) => {
+      if (operation.type === OPERATION_TYPE.siteSecrets) return names(operation.origin);
+      if (operation.type === OPERATION_TYPE.act && operation.secret !== undefined) {
+        return fill(sessionId, operation, signal);
+      }
+      if (operation.type === OPERATION_TYPE.cardCheckout)
+        return checkout(sessionId, operation, signal);
+      if (operation.type === OPERATION_TYPE.cardFrame) return cardFrame(sessionId, operation);
+      return undefined;
+    },
+    /** @param {SecretTab} tab */
+    refuseScreenshot: (tab) => {
+      if (typedInto(tab).length > 0) {
+        throw new BrowserToolHostError("browser_action_failed", SCREENSHOT_REFUSED);
+      }
+    },
+    /**
+     * @param {string} sessionId
+     * @param {SecretTab} tab
+     * @param {{ action: string, value?: string, values?: string[] }} operation
+     */
+    refuseTypedSecret: async (sessionId, tab, operation) => {
+      const typed = [...(operation.values ?? [])];
+      if (operation.value !== undefined && operation.action !== ACTION.scroll)
+        typed.push(operation.value);
+      if (typed.length === 0) return;
+      if (
+        stopped.has(sessionId) ||
+        (operation.action !== ACTION.press && typedInto(tab).length > 0)
+      ) {
+        throw new BrowserToolHostError("browser_action_failed", TYPING_REFUSED);
+      }
+      const origin = tabOrigin(tab);
+      const store = siteSecrets();
+      const saved = store ? await store.values(origin).catch(() => []) : [];
+      if (typed.some((text) => saved.includes(text))) {
+        stopped.add(sessionId);
+        onTypedSecret({ sessionId, origin });
+        throw new BrowserToolHostError("browser_action_failed", TYPING_REFUSED);
+      }
+    },
+    /**
+     * @template {{ result: string, preview: string, data?: Record<string, unknown> }} T
+     * @param {unknown} sessionId
+     * @param {unknown} tabRef
+     * @param {() => Promise<T>} run
+     * @returns {Promise<T>}
+     */
+    redact: async (sessionId, tabRef, run) => {
+      const before = typedIntoRef(sessionId, tabRef);
+      const secrets = () => [...before, ...typedIntoRef(sessionId, tabRef)];
+      let output;
+      try {
+        output = await run();
+      } catch (cause) {
+        const values = secrets();
+        if (values.length === 0) throw cause;
+        if (!(cause instanceof BrowserToolHostError)) {
+          throw new BrowserToolHostError(
+            "browser_internal_error",
+            "Arden Desktop browser request failed",
+            { retryable: true }
+          );
+        }
+        cause.message = redactSecrets(cause.message, values);
+        throw cause;
+      }
+      const values = secrets();
+      if (values.length === 0) return output;
+      return {
+        ...output,
+        result: redactSecrets(output.result, values),
+        preview: redactSecrets(output.preview, values),
+        ...(output.data === undefined ? {} : { data: redactRecord(output.data, values) })
+      };
+    },
+    /**
+     * @param {SecretTab} tab
+     * @param {unknown} page
+     */
+    scrubPage: (tab, page) => {
+      const values = typedInto(tab);
+      return values.length === 0 ? page : redactValue(page, values);
+    }
+  });
+}
+
+module.exports = { createSiteSecretTools };

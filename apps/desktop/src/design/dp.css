@@ -1,0 +1,124 @@
+.reading-column {
+  box-sizing: border-box;
+  width: min(100%, var(--reading-width));
+  margin-inline: auto;
+  padding-inline: var(--content-gutter);
+}
+
+.dp-running-text {
+  --dp-shimmer-spread: calc(3ch + 40px);
+  --dp-shimmer-base: currentColor;
+  --dp-shimmer-highlight: oklch(from currentColor l c h / calc(alpha * 0.2));
+  background-image: linear-gradient(
+    calc(90deg + 20deg),
+    var(--dp-shimmer-base) calc(50% - var(--dp-shimmer-spread)),
+    color-mix(in oklch, var(--dp-shimmer-highlight), var(--dp-shimmer-base) 50%)
+      calc(50% - var(--dp-shimmer-spread) * 0.5),
+    var(--dp-shimmer-highlight) 50%,
+    color-mix(in oklch, var(--dp-shimmer-highlight), var(--dp-shimmer-base) 50%)
+      calc(50% + var(--dp-shimmer-spread) * 0.5),
+    var(--dp-shimmer-base) calc(50% + var(--dp-shimmer-spread))
+  );
+  background-repeat: no-repeat;
+  background-size: calc(200% + var(--dp-shimmer-spread) * 2) 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: dp-shimmer var(--motion-shimmer) linear infinite;
+}
+
+:root[data-theme="dark"] .dp-running-text {
+  --dp-shimmer-highlight: oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4));
+}
+
+@keyframes dp-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+:where(:root[data-reduce-motion="true"]) {
+  .dp-running-text {
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+[data-sonner-toaster] {
+  z-index: var(--z-toast) !important;
+  font-family: var(--sans);
+}
+[data-sonner-toaster] [data-sonner-toast] {
+  transition:
+    transform var(--motion-sheet) var(--smooth-out),
+    height var(--motion-sheet) var(--smooth-out),
+    opacity var(--motion-base) var(--smooth-out),
+    translate var(--motion-base) var(--smooth-out),
+    scale var(--motion-base) var(--smooth-out),
+    filter var(--motion-base) var(--smooth-out);
+}
+[data-sonner-toaster] [data-sonner-toast][data-mounted="false"] {
+  --y: translateY(0);
+  translate: 0 var(--popover-offset);
+  scale: var(--popover-scale);
+  filter: blur(var(--popover-blur));
+}
+[data-sonner-toaster] [data-sonner-toast][data-removed="true"][data-swipe-out="false"] {
+  translate: 0 var(--popover-offset);
+  scale: var(--popover-scale);
+  filter: blur(var(--popover-blur));
+  transition:
+    transform var(--motion-sheet) var(--smooth-out),
+    height var(--motion-sheet) var(--smooth-out),
+    opacity var(--motion-snap) var(--smooth-out),
+    translate var(--motion-snap) var(--smooth-out),
+    scale var(--motion-snap) var(--smooth-out),
+    filter var(--motion-snap) var(--smooth-out);
+}
+[data-sonner-toaster]
+  [data-sonner-toast][data-removed="true"][data-front="true"][data-swipe-out="false"] {
+  --y: translateY(0);
+}
+[data-sonner-toaster]
+  [data-sonner-toast][data-removed="true"][data-front="false"][data-swipe-out="false"][data-expanded="true"] {
+  --y: translateY(calc(var(--lift) * var(--offset)));
+}
+[data-sonner-toaster]
+  [data-sonner-toast][data-removed="true"][data-front="false"][data-swipe-out="false"][data-expanded="false"] {
+  --y: translateY(calc(var(--lift-amount) * var(--toasts-before))) scale(calc(-1 * var(--scale)));
+  transition:
+    transform var(--motion-sheet) var(--smooth-out),
+    height var(--motion-sheet) var(--smooth-out),
+    opacity var(--motion-snap) var(--smooth-out),
+    translate var(--motion-snap) var(--smooth-out),
+    scale var(--motion-snap) var(--smooth-out),
+    filter var(--motion-snap) var(--smooth-out);
+}
+[data-sonner-toaster] [data-sonner-toast][data-swiping="true"] {
+  transition: none;
+}
+
+[torph-sr] {
+  user-select: none;
+}
+
+:where([data-arden-icon]) {
+  flex: none;
+  vertical-align: top;
+  margin-block: max(0px, calc((1lh - var(--glyph-size, var(--icon-size))) / 2));
+}
+:where([data-arden-icon]:only-child) {
+  margin-block: 0;
+}

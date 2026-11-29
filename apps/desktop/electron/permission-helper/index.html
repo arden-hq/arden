@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Arden — Permission</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="helper.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <button id="bundle" draggable="true" aria-describedby="instructions" disabled>
+        <img src="../icons/arden-icon-composer-1024.png" width="32" height="32" alt="" />
+        <strong id="name">Application</strong>
+      </button>
+      <div class="text">
+        <p id="instructions">Drag Arden into the list above, then turn on its switch.</p>
+        <p id="secondary">
+          Can’t drag? <button id="reveal" class="text-button">Show in Finder</button>
+        </p>
+        <p id="finder-help" hidden>In Settings, click + and choose this app.</p>
+        <p id="error" role="alert" hidden></p>
+      </div>
+      <button id="dismiss">Done</button>
+    </main>
+  </body>
+</html>

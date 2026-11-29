@@ -1,0 +1,75 @@
+name: Packaged launch
+
+# Packages the macOS app from main the way `just package` does (no
+# release signature), launches it on a clean Mac and waits for its server to
+# report ready. CI on a push builds the app but never runs the package; a
+# release finds a package that does not start only at its update smoke. This
+# finds it within a day. Nightly when main changed in the last day, and on
+# demand. Needs no secrets.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packaged-launch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  launch:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      # A macOS runner costs ten times a Linux one, so a night with no new commit runs nothing.
+      - name: Skip a night with no new commit
+        id: fresh
+        run: |
+          age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$age" -gt 90000 ]; then
+            echo "main has no commit in the last day; nothing to test"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: ./.github/actions/setup
+        if: steps.fresh.outputs.run == 'true'
+
+      # Chromium keeps its "Arden Safe Storage" key in the default keychain. A
+      # locked or missing login keychain would stop the first launch on a
+      # password prompt, so the app gets an unlocked keychain that never locks.
+      - name: Give the app an unlocked default keychain
+        if: steps.fresh.outputs.run == 'true'
+        run: |
+          password="$(openssl rand -base64 24)"
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" arden-smoke.keychain
+          security set-keychain-settings arden-smoke.keychain
+          security unlock-keychain -p "$password" arden-smoke.keychain
+          existing="$(security list-keychains -d user | tr -d '"' | xargs)"
+          security list-keychains -d user -s arden-smoke.keychain $existing
+          security default-keychain -d user -s arden-smoke.keychain
+
+      - name: Package the app
+        if: steps.fresh.outputs.run == 'true'
+        run: just package
+
+      - name: Launch it and wait for its server
+        if: steps.fresh.outputs.run == 'true'
+        run: node apps/desktop/scripts/release/launch-smoke.mjs
+
+      - name: Keep logs
+        if: always() && steps.fresh.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: packaged-launch
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/launch-smoke/logs
+            ~/.arden/logs

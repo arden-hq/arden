@@ -1,0 +1,75 @@
+[data-picker-layout] {
+  --picker-inset: var(--space-2);
+  --picker-row-inset: var(--space-2);
+  --picker-row-size: var(--control-size-sm);
+  --picker-row-pad-block: 0px;
+  --picker-gap: var(--space-1);
+  --surface-inset: var(--picker-inset);
+  display: flex;
+  flex-direction: column;
+}
+[data-picker-layout="palette"] {
+  --picker-row-size: var(--control-size-lg);
+  padding: var(--picker-inset);
+  gap: var(--picker-gap);
+  transform-origin: top;
+  --row-font-size: var(--text-body);
+}
+[data-picker-layout="catalog"] {
+  --picker-inset: var(--space-1-5);
+  --picker-row-inset: var(--space-2-5);
+  padding: var(--picker-inset);
+  gap: var(--picker-gap);
+}
+.picker-layout__search {
+  flex: none;
+  min-width: 0;
+}
+.picker-layout__search-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: var(--picker-row-size);
+}
+[data-picker-layout="palette"] .picker-layout__search-line {
+  --picker-search-text-inset: var(--picker-row-inset);
+}
+[data-picker-layout="palette"] .picker-layout__search-line > input {
+  padding-inline: var(--picker-search-text-inset);
+}
+
+[data-picker-layout="palette"] .picker-layout__search > .arden-field-shell {
+  --field-pad-inline: var(--picker-row-inset);
+}
+.picker-layout__results {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  outline: 0;
+  scroll-padding-block: var(--picker-gap);
+}
+.picker-layout__heading {
+  display: block;
+  padding: var(--space-2) var(--picker-row-inset) var(--space-1);
+  color: var(--muted);
+  font: var(--weight-medium) var(--text-label)/var(--leading-body) var(--sans);
+  user-select: none;
+}
+[data-picker-layout="catalog"] .picker-layout__heading {
+  font: var(--weight-semibold) var(--text-metadata)/1 var(--sans);
+}
+[data-palette-kind="detailed"] {
+  --row-font-size: var(--text-label);
+  --picker-row-inset: var(--space-2-5);
+  /* Room for both lines (title, detail) on every row, so a row without a detail
+     line is the same height as one with it. */
+  --picker-row-pad-block: var(--space-2);
+  --picker-row-size: calc(
+    2 * var(--picker-row-pad-block) + (var(--text-label) + var(--text-metadata)) *
+      var(--leading-body) + var(--space-0-5)
+  );
+  --row-title-weight: var(--weight-medium);
+}
+[data-picker-layout="palette"] .list-row[data-density="tall"] {
+  --row-pad-block: var(--space-2);
+}

@@ -1,0 +1,481 @@
+import {
+  useCallback,
+  useId,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+  type RefObject
+} from "react";
+import { createPortal } from "react-dom";
+import {
+  computePosition,
+  flip,
+  offset,
+  shift,
+  size as floatingSize,
+  type Placement,
+  type VirtualElement
+} from "@floating-ui/dom";
+import { AnimatePresence, useReducedMotionConfig } from "motion/react";
+import clsx from "clsx";
+import {
+  SurfaceLevelProvider,
+  useSurfaceLevel,
+  liftedLevel
+} from "@/components/workspace/useSurfaceLevel";
+import { PopoverPanel } from "@/components/ui/PopoverPanel";
+import {
+  EXIT_FAST,
+  MOTION,
+  POPOVER_ENTER_TRANSITION,
+  POSE_PORTALED_POPOVER_IN,
+  POSE_PORTALED_POPOVER_OUT,
+  POSE_PORTALED_POPOVER_VISIBLE
+} from "@/lib/motion/tokens";
+import {
+  OverlayLayerScope,
+  useDismissOnOutsidePress,
+  useHasBlockingOverlay,
+  useOverlayLayer
+} from "@/lib/dom/overlayStack";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { useScrollFade } from "@/components/ui/scrollFade";
+import { useReanchor } from "@/hooks/useReanchor";
+import { useEventListener } from "@/lib/react/useEventListener";
+import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useFocusWhen } from "@/lib/react/useFocusWhen";
+import "@/components/layout/layout.css";
+
+const ANCHORED_POPOVER_EDGE = 16;
+const ANCHORED_POPOVER_GAP = 6;
+const CONTEXT_MENU_EDGE = 8;
+
+const MENU_ITEM_SELECTOR =
+  ':is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]):not([disabled]):not([aria-disabled="true"])';
+
+type Anchor = { x: number; y: number } | DOMRect | RefObject<HTMLElement | null>;
+
+interface AnchoredPopoverBaseProps extends Pick<
+  HTMLAttributes<HTMLDivElement>,
+  "onMouseEnter" | "onMouseLeave"
+> {
+  open: boolean;
+  onClose: () => void;
+  anchor: Anchor;
+  className?: string;
+  size?: "sm" | "md" | "lg" | "content";
+  menuSize?: keyof typeof MENU_SIZE_CLASS;
+  align?: "start" | "end";
+  side?: AnchoredPopoverPropsSide;
+  gap?: number;
+  cap?: string;
+  matchAnchorWidth?: boolean;
+  ariaLabel?: string;
+  id?: string;
+  role?: AnchoredPopoverPropsRole | undefined;
+  dialog?: boolean;
+  holdsForm?: boolean | undefined;
+  closeOnScroll?: boolean;
+  focusOnOpen?: boolean;
+  instant?: boolean;
+  leaveInstantly?: boolean;
+  passive?: boolean;
+  restoreFocusTarget?: HTMLElement | null;
+  dismissGroup?: string;
+  children: ReactNode;
+}
+
+type AnchoredPopoverPropsSide = "block" | "inline";
+type AnchoredPopoverPropsRole = "dialog" | "tooltip";
+
+const MENU_SIZE_CLASS = {
+  min: "min-w-48",
+  narrow: "mw-tab-menu",
+  wide: "w-85 max-w-[calc(100vw-2rem)]",
+  broad: "w-80 max-w-[calc(100vw-2rem)] !bg-[var(--floating)] !shadow-[var(--shadow-3)]"
+} as const;
+
+const POPOVER_SIZE_CLASS: Record<"sm" | "md" | "lg" | "content", string> = {
+  sm: "w-68 max-w-[calc(100vw-2rem)]",
+  md: "w-90 max-w-[calc(100vw-2rem)]",
+  lg: "w-112 max-w-[calc(100vw-2rem)]",
+  content: "w-max max-w-[calc(100vw-2rem)]"
+};
+
+type PopoverVariant = "popover" | "menu" | "context-menu";
+
+type AnchoredPopoverProps = AnchoredPopoverBaseProps &
+  (
+    | { variant?: "popover"; padding?: "default" | "tight"; title?: string }
+    | { variant: Exclude<PopoverVariant, "popover">; padding?: never; title?: never }
+  );
+
+function isRefAnchor(anchor: Anchor): anchor is RefObject<HTMLElement | null> {
+  return "current" in anchor;
+}
+
+function toReference(anchor: Anchor): Element | VirtualElement | null {
+  if (isRefAnchor(anchor)) return anchor.current;
+  if (anchor instanceof DOMRect) return { getBoundingClientRect: () => anchor };
+  const { x, y } = anchor;
+  const rect = new DOMRect(x, y, 0, 0);
+  return { getBoundingClientRect: () => rect };
+}
+
+function originFromPlacement(placement: Placement): string {
+  const [axis, align] = placement.split("-");
+  if (axis === "top") return align === "end" ? "bottom right" : "bottom left";
+  if (axis === "bottom") return align === "end" ? "top right" : "top left";
+  if (axis === "left") return "right top";
+  return "left top";
+}
+
+export function AnchoredPopover({
+  open,
+  onClose,
+  anchor,
+  className,
+  size,
+  menuSize,
+  padding = "default",
+  title,
+  align = "start",
+  side = "block",
+  gap = ANCHORED_POPOVER_GAP,
+  cap,
+  matchAnchorWidth = false,
+  variant = "popover",
+  ariaLabel,
+  id,
+  role: roleProp,
+  dialog = false,
+  holdsForm = false,
+  closeOnScroll = false,
+  focusOnOpen,
+  instant = false,
+  leaveInstantly = false,
+  passive = false,
+  restoreFocusTarget,
+  dismissGroup,
+  onMouseEnter,
+  onMouseLeave,
+  children
+}: AnchoredPopoverProps): React.ReactPortal | null {
+  const role = dialog ? "dialog" : roleProp;
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const body = useRef<HTMLDivElement>(null);
+  const restoreRef = useRef<HTMLElement | null>(null);
+  const restoreFocusOnClose = useRef(true);
+  const placeSerial = useRef(0);
+  const [pos, setPos] = useState<{
+    left: number;
+    top: number;
+    transformOrigin: string;
+    ready: boolean;
+    width?: number | undefined;
+    maxHeight?: number | undefined;
+  }>({ left: 0, top: 0, transformOrigin: "top left", ready: false });
+  const isContextMenu = variant === "context-menu";
+  const openInstantly = instant || isContextMenu;
+  const isMenu = variant === "menu" || isContextMenu;
+  const dismiss = useCallback(
+    (restoreFocus = true) => {
+      if (isContextMenu) restoreFocusOnClose.current = restoreFocus;
+      onClose();
+    },
+    [isContextMenu, onClose]
+  );
+
+  const overlayLayer = useOverlayLayer(ref, open, () => dismiss(true), {
+    blocksInput: false,
+    passive
+  });
+  useFocusTrap(ref, !isContextMenu && !passive && open && role !== "tooltip");
+  const nested =
+    useHasBlockingOverlay() ||
+    (isRefAnchor(anchor) && Boolean(anchor.current?.closest("[data-overlay-layer]")));
+  const surfaceLevel = liftedLevel(useSurfaceLevel());
+  const reducedMotion = useReducedMotionConfig() ?? false;
+
+  const isPoint = !(anchor instanceof DOMRect) && !isRefAnchor(anchor);
+  const pointKey = isPoint ? `${anchor.x},${anchor.y}` : null;
+  const ownCap = cap ?? (isContextMenu ? "calc(100vh - 1rem)" : undefined);
+  const roomCap = pos.maxHeight === undefined ? undefined : `${pos.maxHeight}px`;
+  const maxHeight =
+    ownCap !== undefined && roomCap !== undefined
+      ? `min(${ownCap}, ${roomCap})`
+      : (ownCap ?? roomCap);
+  const capped = maxHeight !== undefined;
+  useScrollFade(body, open && capped, [pointKey, capped].join(":"));
+
+  useAfterLayout(() => {
+    if (!isContextMenu || !open) return;
+    restoreRef.current = restoreFocusTarget ?? (document.activeElement as HTMLElement | null);
+    restoreFocusOnClose.current = true;
+  }, [isContextMenu, open, pointKey, restoreFocusTarget]);
+
+  useFocusWhen(isContextMenu && open, () => () => {
+    if (!restoreFocusOnClose.current) return;
+    const el = restoreRef.current;
+    if (el && document.contains(el)) el.focus();
+  });
+
+  if (!open && pos.ready) setPos({ ...pos, ready: false });
+  const place = useCallback(() => {
+    if (!open) return;
+    const el = ref.current;
+    const reference = toReference(anchor);
+    if (!el || !reference) return;
+    const edge = isContextMenu ? CONTEXT_MENU_EDGE : ANCHORED_POPOVER_EDGE;
+    let preferred: Placement = "bottom-start";
+    if (!isPoint) {
+      if (side === "inline") preferred = "right-start";
+      else if (align === "end") preferred = "bottom-end";
+    }
+    let measuredWidth: number | undefined;
+    let measuredMaxHeight: number | undefined;
+    const run = ++placeSerial.current;
+    void computePosition(reference, el, {
+      strategy: "fixed",
+      placement: preferred,
+      middleware: [
+        offset(isPoint ? 0 : gap),
+        ...(isPoint ? [] : [flip({ padding: edge, fallbackStrategy: "bestFit" })]),
+        shift({ padding: edge, mainAxis: !matchAnchorWidth, crossAxis: true }),
+        floatingSize({
+          padding: edge,
+          apply({ rects, availableHeight }) {
+            if (matchAnchorWidth) measuredWidth = rects.reference.width;
+            if (
+              !isPoint &&
+              side === "block" &&
+              availableHeight > 0 &&
+              rects.floating.height > availableHeight
+            )
+              measuredMaxHeight = Math.floor(availableHeight);
+          }
+        })
+      ]
+    }).then((result) => {
+      if (run !== placeSerial.current) return;
+      const next = {
+        left: Math.round(result.x),
+        top: Math.round(result.y),
+        transformOrigin: isContextMenu ? "top left" : originFromPlacement(result.placement),
+        width: measuredWidth,
+        maxHeight: measuredMaxHeight
+      };
+      setPos((current) =>
+        current.ready &&
+        current.left === next.left &&
+        current.top === next.top &&
+        current.transformOrigin === next.transformOrigin &&
+        current.width === next.width &&
+        current.maxHeight === next.maxHeight
+          ? current
+          : { ...next, ready: true }
+      );
+    });
+  }, [align, anchor, gap, isContextMenu, isPoint, matchAnchorWidth, open, side]);
+  useAfterLayout(place, [place]);
+  useReanchor({
+    active: open,
+    onReposition: place,
+    observe: () => [ref.current],
+    anchor: () => (isRefAnchor(anchor) ? anchor.current : null),
+    onViewportChange: (change) => {
+      const liveAnchor = isRefAnchor(anchor) ? anchor.current : null;
+      if (change.kind === "resize") {
+        if (liveAnchor && !isContextMenu) return "reposition";
+        dismiss(false);
+        return "ignore";
+      }
+      const target = change.target;
+      if (target instanceof Node && ref.current?.contains(target)) return "ignore";
+      if (
+        dismissGroup &&
+        target instanceof Element &&
+        target.closest("[data-popover-group]")?.getAttribute("data-popover-group") === dismissGroup
+      )
+        return "ignore";
+      if (liveAnchor && target instanceof Node && !target.contains(liveAnchor)) return "ignore";
+      if (liveAnchor && !closeOnScroll && !isContextMenu) return "reposition";
+      dismiss(false);
+      return "ignore";
+    }
+  });
+
+  useFocusWhen(
+    isMenu && !passive && (focusOnOpen ?? !isContextMenu) && open && pos.ready,
+    () => ref.current?.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus(),
+    { restartOn: [focusOnOpen, isContextMenu, passive, pointKey] }
+  );
+
+  useDismissOnOutsidePress(
+    ref,
+    open,
+    () => dismiss(!isContextMenu),
+    (target) => {
+      if (isRefAnchor(anchor) && anchor.current?.contains(target)) return true;
+      return (
+        dismissGroup !== undefined &&
+        target instanceof Element &&
+        target.closest("[data-popover-group]")?.getAttribute("data-popover-group") === dismissGroup
+      );
+    }
+  );
+
+  useEventListener(window, "blur", () => dismiss(false), { enabled: isContextMenu && open });
+
+  const moveMenuFocus = useCallback((key: string) => {
+    const items = Array.from(ref.current?.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR) ?? []);
+    if (items.length === 0) return false;
+    const idx = items.indexOf(document.activeElement as HTMLElement);
+    const next = menuFocusIndex(key, idx, items.length);
+    items[next]?.focus();
+    return true;
+  }, []);
+
+  useEventListener(
+    window,
+    "keydown",
+    (event) => {
+      if (event.defaultPrevented || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
+        return;
+      if (
+        (event.key === "Home" || event.key === "End") &&
+        event.target instanceof Element &&
+        event.target.closest("input, textarea, [contenteditable]")
+      )
+        return;
+      if (moveMenuFocus(event.key)) event.preventDefault();
+    },
+    { enabled: isContextMenu && open }
+  );
+
+  const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!isMenu) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      dismiss(true);
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    if (!(e.target instanceof Element) || !e.target.closest(MENU_ITEM_SELECTOR)) return;
+    if (moveMenuFocus(e.key)) e.preventDefault();
+  };
+
+  const root = document.querySelector("#app");
+  if (!root) return null;
+
+  const hiddenPose = reducedMotion ? { opacity: 0 } : POSE_PORTALED_POPOVER_IN;
+  const visiblePose = reducedMotion ? { opacity: 1 } : POSE_PORTALED_POPOVER_VISIBLE;
+  const fadedExit = reducedMotion
+    ? { opacity: 0, transition: { duration: MOTION.reduced } }
+    : { ...POSE_PORTALED_POPOVER_OUT, transition: EXIT_FAST };
+  const exitVariants = {
+    exit: (instant: boolean) => (instant ? { opacity: 0, transition: { duration: 0 } } : fadedExit)
+  };
+
+  return createPortal(
+    <OverlayLayerScope layer={overlayLayer}>
+      <AnimatePresence custom={leaveInstantly}>
+        {open && (
+          <PopoverPanel
+            key={pointKey ?? undefined}
+            ref={ref}
+            id={id}
+            initial={hiddenPose}
+            animate={pos.ready ? visiblePose : hiddenPose}
+            variants={exitVariants}
+            custom={leaveInstantly}
+            exit="exit"
+            transition={popoverTransition({ reducedMotion: Boolean(reducedMotion), openInstantly })}
+            className={clsx(
+              "surface-panel surface-popover fixed",
+              isContextMenu && "arden-context-menu",
+              size !== undefined && POPOVER_SIZE_CLASS[size],
+              capped
+                ? "scroll-frame p-0"
+                : (isMenu || padding !== undefined) && "p-[var(--surface-inset)]",
+              menuSize !== undefined && MENU_SIZE_CLASS[menuSize],
+              className
+            )}
+            data-popover-size={size}
+            data-popover-inset={isMenu ? "menu" : padding}
+            data-overlay-depth={nested ? "nested" : "page"}
+            data-surface-level={surfaceLevel}
+            style={{
+              left: pos.left,
+              top: pos.top,
+              width: pos.width,
+              maxHeight,
+              zIndex: "var(--z-nested)",
+              transformOrigin: pos.transformOrigin
+            }}
+            onContextMenu={isMenu ? (e) => e.preventDefault() : undefined}
+            role={isMenu ? (role ?? (holdsForm ? "dialog" : "menu")) : role}
+            tabIndex={role === "tooltip" ? undefined : -1}
+            data-popover-group={dismissGroup}
+            aria-label={ariaLabel}
+            aria-labelledby={title !== undefined && ariaLabel === undefined ? titleId : undefined}
+            onKeyDown={isMenu ? onMenuKeyDown : undefined}
+            onMouseEnter={onMouseEnter}
+            onMouseLeave={onMouseLeave}
+          >
+            <SurfaceLevelProvider level={surfaceLevel}>
+              {title !== undefined && (
+                <div
+                  id={titleId}
+                  className={clsx(
+                    "flex-none text-ink type-[var(--weight-medium)_var(--text-label)/20px_var(--sans)]",
+                    capped ? "pt-[var(--surface-inset)] px-[var(--surface-inset)] pb-2" : "pb-2"
+                  )}
+                >
+                  {title}
+                </div>
+              )}
+              <div
+                ref={body}
+                className={clsx(
+                  "min-w-0 [overflow-wrap:break-word] [&>*]:min-w-0 [&>*]:max-w-full",
+                  capped
+                    ? "flex-1 min-h-0 overflow-y-auto flex flex-col gap-[inherit]"
+                    : "contents",
+                  capped &&
+                    (isMenu || padding !== undefined) &&
+                    (title !== undefined
+                      ? "pt-0 px-[var(--surface-inset)] pb-[var(--surface-inset)]"
+                      : "p-[var(--surface-inset)]")
+                )}
+              >
+                {children}
+              </div>
+            </SurfaceLevelProvider>
+          </PopoverPanel>
+        )}
+      </AnimatePresence>
+    </OverlayLayerScope>,
+    root
+  );
+}
+
+function menuFocusIndex(key: string, current: number, count: number): number {
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "ArrowDown") return (current + 1) % count;
+  return current <= 0 ? count - 1 : current - 1;
+}
+
+function popoverTransition({
+  reducedMotion,
+  openInstantly
+}: {
+  reducedMotion: boolean;
+  openInstantly: boolean;
+}) {
+  if (reducedMotion) return { duration: MOTION.reduced };
+  return openInstantly ? { duration: 0 } : POPOVER_ENTER_TRANSITION;
+}

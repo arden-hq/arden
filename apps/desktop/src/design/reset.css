@@ -1,0 +1,86 @@
+* {
+  box-sizing: border-box;
+  grid-auto-columns: minmax(0, auto);
+}
+html,
+body {
+  width: 100%;
+  height: 100%;
+}
+body {
+  color: var(--ink);
+  background: var(--paper);
+  font: var(--text-body)/var(--leading-body) var(--sans);
+}
+button {
+  appearance: none;
+  border: 0;
+  color: inherit;
+  background: none;
+  cursor: default;
+}
+/* Interface text is not selectable, as in a native app: controls, navigation
+   and labels. Content (messages, documents, code) and fields stay selectable.
+   Zero specificity, so a piece that must be copyable sets user-select: text. */
+:where(
+  button,
+  summary,
+  label,
+  nav,
+  aside,
+  header,
+  [role="button"],
+  [role="tab"],
+  [role="tablist"],
+  [role="menu"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="option"],
+  [role="listbox"],
+  [role="switch"],
+  [role="checkbox"],
+  [role="radio"],
+  [role="toolbar"],
+  [role="tooltip"],
+  [role="navigation"]
+) {
+  user-select: none;
+}
+button:not(:disabled):active {
+  transform: scale(var(--press-scale));
+}
+
+svg {
+  display: block;
+  fill: none;
+}
+svg.arden-mark {
+  fill: currentColor;
+}
+[hidden] {
+  display: none !important;
+}
+[inert] {
+  pointer-events: none;
+}
+:is(
+  button,
+  input,
+  textarea,
+  select,
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"]
+):is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+  opacity: var(--opacity-disabled);
+}
+:is(button, input, textarea, select)[aria-busy="true"] {
+  cursor: wait;
+}
+
+:where(:focus-visible) {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}

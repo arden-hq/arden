@@ -1,0 +1,27 @@
+.model-picker__popup-motion {
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity var(--motion-base) var(--smooth-out),
+    transform var(--motion-base) var(--smooth-out),
+    filter var(--motion-base) var(--smooth-out);
+}
+
+.model-picker__popup-motion:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  filter: blur(var(--popover-blur));
+  transform: translateY(var(--popover-offset)) scale(var(--popover-scale));
+}
+
+.model-picker__popup-motion[data-ending-style] {
+  transition-duration: var(--motion-snap);
+}
+
+.model-picker__popup-motion[data-side="top"] {
+  --popover-offset: var(--popover-offset-above);
+}
+
+.model-picker__popup {
+  width: 18.75rem;
+  max-width: var(--available-width);
+  background: var(--floating);
+}

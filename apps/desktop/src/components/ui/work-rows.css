@@ -1,0 +1,24 @@
+.work-table__state {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-size-sm);
+  white-space: nowrap;
+  font: var(--type-control);
+  color: var(--muted);
+}
+
+.work-table__state[data-s="needs_you"],
+.work-table__state[data-s="waiting"] {
+  color: var(--warning);
+}
+.work-table__state[data-s="working"],
+.work-table__state[data-s="on_hold"],
+.work-table__state[data-s="open"] {
+  color: var(--ink-soft);
+}
+.work-table__state[data-s="done"],
+.work-table__state[data-s="deferred"],
+.work-table__state[data-s="stopped"],
+.work-table__state[data-s="cancelled"] {
+  color: var(--whisper);
+}

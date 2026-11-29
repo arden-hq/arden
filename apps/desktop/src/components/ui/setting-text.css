@@ -1,0 +1,17 @@
+.settings-setting-title {
+  color: var(--ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+}
+
+.settings-setting-detail {
+  max-width: 26rem;
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-label);
+  line-height: var(--leading-body);
+}
+
+:is(.settings-setting-detail, [data-settings-row="setting"] .list-row__detail) .kbd {
+  vertical-align: middle;
+}

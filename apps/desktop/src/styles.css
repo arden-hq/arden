@@ -1,0 +1,28 @@
+@layer theme, base, vendor, components, primitives, shell, features, utilities;
+@import "tailwindcss";
+@import "./design/tokens.css" layer(theme);
+@import "./design/reset.css" layer(base);
+@import "./design/dp.css" layer(primitives);
+@import "./design/foundation.css" layer(primitives);
+@import "./components/layout/corners.css" layer(primitives);
+@import "./design/scroll.css" layer(primitives);
+@import "./design/app.css" layer(primitives);
+@import "./features/browser/browser.css" layer(features);
+@import "./design/typeset.css" layer(primitives);
+@import "./components/domain/model-pickers.css" layer(primitives);
+@import "./features/chat/chat.css" layer(features);
+@import "./design/list-performance.css" layer(primitives);
+@import "./design/utility-overrides.css" layer(utilities);
+
+@custom-variant dark (&:where(:root[data-theme="dark"], :root[data-theme="dark"] *));
+@custom-variant motion-reduce (&:where(:root[data-reduce-motion="true"], :root[data-reduce-motion="true"] *));
+@custom-variant motion-safe (&:where(:root[data-reduce-motion="false"], :root[data-reduce-motion="false"] *));
+
+@utility duration-* {
+  transition-duration: --value(--duration-*);
+}
+
+@utility type-* {
+  font-family: inherit;
+  font: --value(--type-*, [*]);
+}

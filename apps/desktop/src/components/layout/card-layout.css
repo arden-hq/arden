@@ -1,0 +1,235 @@
+.proposal-offer > [data-card-actions] {
+  padding-top: var(--space-2-5);
+}
+
+:is(
+  .ask-block__layout,
+  .proposal-offer,
+  .approval-card,
+  .approval-frame,
+  .site-secret-card,
+  .approval-decision,
+  .board-capability
+) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+:is(
+    .ask-block__layout,
+    .proposal-offer,
+    .approval-card,
+    .approval-frame,
+    .site-secret-card,
+    .approval-decision,
+    .board-capability
+  )
+  > :not(.card-content__body, .approval-decision) {
+  flex: none;
+}
+.card-content__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  --scroll-edge-start: var(--card-edge-start, var(--space-2));
+  --scroll-edge-end: var(--card-edge-end, var(--space-2));
+}
+.proposal-offer {
+  --card-edge-start: var(--space-6);
+}
+.ask-block,
+.ask-dock__offer,
+.board-approval-stack,
+.board-approval-stack__lane,
+.board-approval-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.board-approval-card {
+  --approval-called-width: 2px;
+  --approval-called-color: color-mix(in oklab, var(--accent) 60%, transparent);
+}
+.board-approval-stack[data-standalone] {
+  padding-block: var(--space-2) var(--space-3);
+}
+.board-approval-stack[data-standalone] .board-approval-card {
+  max-block-size: calc(100vh * 0.64);
+}
+:is(.approval-card, .approval-frame, .site-secret-card) {
+  --approval-content-inset: var(--chat-line);
+  /* Text in an approval card starts and ends on the content inset. A boxed field hangs out by its
+     own text inset on both sides, so its typed text sits on that line. Every field in an approval
+     card takes the small padding (foundation.css), so a card has one box inset. A card with a
+     hung field publishes it (`--approval-box-inset`), and the action row ends its buttons there;
+     without one they stay on the text edge. */
+  --card-edge-start: 0px;
+  --card-edge-end: var(--space-2);
+}
+.approval-document {
+  --approval-content-inset: var(--space-5);
+  --approval-document-inset: var(--approval-content-inset);
+}
+.approval-document--editor {
+  --approval-document-inset: 0px;
+}
+/* The ask dock's card: its insets are the docked card's, so its pager sits on the line the card's
+   buttons sit on, as far from the bottom as the last button is from the end. */
+.ask-dock__card {
+  --approval-content-inset: var(--ask-dock-inset);
+  --ask-dock-foot-bottom: var(--approval-box-inset, var(--approval-content-inset));
+}
+/* The one box inset, read by the cards and by the ask dock. */
+:is(.approval-card, .approval-frame, .site-secret-card, .ask-dock__card) {
+  --approval-field-hang-sm: calc(
+    var(--approval-content-inset) - var(--field-small-pad-inline) - var(--border-width)
+  );
+}
+:where(.approval-card, .approval-frame, .site-secret-card)
+  > .approval-decision
+  > [data-card-actions] {
+  /* The last button sits as far from the card's bottom edge as from its end edge. */
+  padding: var(--space-1) var(--approval-box-inset, var(--approval-content-inset))
+    var(--ask-dock-foot-bottom, var(--approval-box-inset, var(--approval-content-inset)))
+    var(--approval-content-inset);
+}
+.approval-frame,
+:where(.approval-card, .site-secret-card):has(.approval-secret-field),
+.ask-dock__card:has(.approval-frame, .approval-secret-field) {
+  --approval-box-inset: var(--approval-field-hang-sm);
+}
+.approval-document > .approval-decision > [data-card-actions] {
+  padding-block-start: var(--space-3);
+}
+.approval-card__heading {
+  padding: var(--space-3) var(--approval-content-inset) var(--space-2);
+}
+.approval-document > .approval-card__heading {
+  padding-block: var(--space-3-5) var(--space-1);
+}
+.approval-card__heading > .approval-card__from {
+  margin-block-start: var(--space-0-5);
+}
+.approval-card__from {
+  margin-block: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font: var(--type-meta);
+}
+.approval-heading > .approval-edit__name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding-inline: calc(var(--approval-content-inset) - var(--inline-edit-title-inset));
+}
+.approval-decision__details {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2-5);
+  padding-block-end: var(--space-3);
+}
+.approval-decision__details:has(> [data-code-size="compact"]) {
+  display: flex;
+  flex-direction: column;
+}
+.approval-decision__details:has(> [data-code-size="compact"]) > :not([data-code-size="compact"]) {
+  flex: none;
+}
+:is(.approval-card, .approval-frame, .site-secret-card)
+  > .approval-decision
+  > .approval-decision__details {
+  padding-inline: var(--approval-content-inset);
+}
+.approval-frame > .approval-decision > .approval-decision__details {
+  padding-inline: var(--approval-field-hang-sm);
+}
+.approval-document > .approval-decision > .approval-decision__details {
+  padding-inline: 0;
+  padding-block-end: 0;
+}
+.approval-document > .approval-decision > .approval-decision__details > :not(.approval-sections) {
+  margin-inline: var(--approval-document-inset);
+}
+.approval-sections {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2-5);
+}
+.approval-sections[data-kind="automation"] {
+  gap: var(--space-3);
+}
+.approval-sections[data-kind="automation"] > .layout-approval-facts {
+  margin-block: 0;
+}
+.approval-sections[data-kind="automation"] {
+  --automation-field-interior: calc(var(--field-small-pad-inline) + var(--border-width));
+  grid-template-columns: var(--automation-field-interior) minmax(0, 1fr) var(
+      --automation-field-interior
+    );
+  column-gap: 0;
+}
+.approval-sections[data-kind="automation"] > * {
+  grid-column: 2;
+}
+.approval-sections[data-kind="automation"] > .disclosure {
+  grid-column: 1 / -1;
+  --row-hang-edge: 0px;
+  --row-content-inset: var(--automation-field-interior);
+}
+.approval-instructions-field {
+  padding-block: var(--space-1) var(--space-3);
+}
+.approval-instructions-field > textarea {
+  field-sizing: content;
+  min-height: calc(3lh + 2 * var(--space-2-5));
+  max-height: 20rem;
+}
+.site-secret-card > .approval-decision > .approval-decision__details {
+  padding-inline: 0;
+}
+.approval-sections[data-kind="secret"] > :not(.approval-secret-field) {
+  padding-inline: var(--approval-content-inset);
+}
+.approval-sections[data-kind="secret"] > .approval-secret-field {
+  padding-inline: var(--approval-field-hang-sm);
+}
+/* A text box on a secret card grows with what it holds, so nothing in it is out of sight. */
+.approval-sections[data-kind="secret"] > .approval-secret-field textarea {
+  field-sizing: content;
+  min-height: 0;
+  resize: none;
+}
+.approval-sections[data-kind="calendar"] {
+  padding: var(--space-4) var(--approval-document-inset, var(--space-5));
+  gap: var(--space-3);
+}
+.approval-sections[data-kind="details"] > * + *,
+.approval-sections[data-kind="calendar"] > * + * {
+  --row-pad-inline: 0px;
+  padding-block-start: var(--space-3);
+}
+.approval-sections[data-kind="details"] > * + * {
+  padding-block-start: var(--space-2-5);
+}
+.approval-sections[data-kind="details"] > .approval-attachments {
+  --approval-attachments-cap: var(--approval-nested-payload-cap);
+}
+.task-peek__result > .task-peek__approval:not(:first-child) {
+  margin-block-start: var(--space-2-5);
+  padding-block-start: var(--space-2-5);
+  --row-divider-color: var(--line-strong);
+}
+.board-capability {
+  --card-content-inset: calc(var(--chat-line) - var(--border-width));
+  --surface-inset: var(--space-4);
+  margin-block: 0;
+  padding: var(--card-content-inset);
+}
+.board-capability > :first-child {
+  padding-block-end: var(--space-3);
+}

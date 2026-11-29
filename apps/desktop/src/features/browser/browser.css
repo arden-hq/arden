@@ -1,0 +1,330 @@
+.browser-pane {
+  position: fixed;
+  z-index: var(--z-shell);
+  top: var(--space-2);
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: grid;
+  width: var(--browser-pane-shown-width);
+  min-width: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  container-type: inline-size;
+  border-radius: var(--r-shell);
+  background: var(--panel);
+  box-shadow: var(--shadow-2);
+  transition:
+    opacity var(--motion-base) var(--smooth-out),
+    visibility 0s,
+    left var(--motion-sheet) var(--smooth-out),
+    width var(--motion-sheet) var(--smooth-out);
+}
+
+.browser-pane--hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-base) var(--smooth-out),
+    visibility 0s var(--motion-base),
+    left var(--motion-sheet) var(--smooth-out),
+    width var(--motion-sheet) var(--smooth-out);
+}
+
+.browser-pane--expanded {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: var(--sidebar-width);
+  width: auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.browser-pane--expanded.browser-pane--sidebar-hidden {
+  left: 0;
+}
+.browser-pane--expanded.browser-pane--sidebar-hidden[data-sidebar-dock="left"] {
+  left: var(--sidebar-card-lane);
+}
+
+.browser-pane--expanded.browser-pane--sidebar-hidden .browser-pane__chrome {
+  padding-left: var(--chrome-chat-title-inset);
+  -webkit-app-region: drag;
+}
+.browser-pane--expanded.browser-pane--sidebar-hidden[data-sidebar-dock="left"]
+  .browser-pane__chrome {
+  padding-left: calc(var(--chrome-chat-title-inset) - var(--sidebar-card-lane));
+}
+
+.browser-pane__chrome {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  background: var(--panel-soft);
+}
+
+.browser-pane--expanded .browser-pane__chrome {
+  padding-block: calc(var(--shell-light-center-y) - var(--control-size-sm) / 2)
+    calc(var(--shell-titlebar-height) - var(--shell-light-center-y) - var(--control-size-sm) / 2);
+}
+
+.browser-pane__tab-group {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.browser-pane__more {
+  display: none;
+}
+
+.browser-pane__viewport {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.browser-pane__page {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--r-shell);
+  background: var(--paper);
+}
+
+.browser-pane--expanded .browser-pane__page {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.browser-pane__still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: top left;
+  border-radius: inherit;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Chromium's native WebContentsView sits above renderer DOM, so the resize
+   strip cannot ride the pane's own edge: it is a sibling of the pane, fixed in
+   the gap just left of it, and the page keeps the pane's full width. */
+.arden-resize-handle.browser-pane__resize-handle[data-edge] {
+  position: fixed;
+  z-index: var(--z-shell);
+  top: var(--space-2);
+  bottom: var(--space-2);
+  left: auto;
+  right: calc(var(--browser-pane-shown-width) + var(--space-2));
+  transition:
+    visibility 0s,
+    right var(--motion-sheet) var(--smooth-out);
+}
+.browser-pane--hidden + .arden-resize-handle.browser-pane__resize-handle[data-edge] {
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    visibility 0s var(--motion-base),
+    right var(--motion-sheet) var(--smooth-out);
+}
+
+.browser-preview .browser-preview__page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--paper);
+  box-shadow: var(--shadow-3);
+  pointer-events: none;
+}
+.browser-preview__page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.browser-preview__tray {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  --hit-inset-inline: calc(var(--space-1) / -2);
+}
+
+.browser-preview__tab {
+  display: grid;
+  width: 1.125rem;
+  height: 1.125rem;
+  place-items: center;
+  border-radius: var(--r-circle);
+  opacity: 0.5;
+  transition: opacity var(--motion-snap) var(--smooth-out);
+}
+.browser-preview__tab:hover {
+  opacity: 0.85;
+}
+.browser-preview__tab:has(.browser-mark-slot__agent) {
+  opacity: 0.85;
+}
+.browser-preview__tab[aria-current="true"] {
+  opacity: 1;
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--media-foreground) 85%, transparent);
+}
+.browser-preview__tab:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--media-background),
+    0 0 0 4px var(--focus-color);
+}
+
+.browser-mark {
+  display: grid;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  flex: none;
+  place-items: center;
+  border-radius: var(--r-circle);
+}
+.browser-mark-slot {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+}
+.browser-preview .browser-mark-slot__agent {
+  --status-ground: var(--media-background);
+}
+.browser-mark--letter {
+  color: var(--ink-soft);
+  background: color-mix(in oklab, currentColor 16%, transparent);
+  box-shadow: inset 0 0 0 1px var(--control-edge);
+  font: var(--weight-semibold) 8px/1 var(--sans);
+}
+.browser-mark--file {
+  border-radius: 0;
+  color: var(--muted);
+}
+.browser-preview :is(.browser-mark--letter, .browser-mark--file) {
+  color: var(--media-foreground);
+}
+.browser-mark--file svg {
+  width: 100%;
+  height: 100%;
+}
+.browser-preview__tab .browser-mark {
+  width: 1.125rem;
+  height: 1.125rem;
+  font-size: 9px;
+}
+
+@media (max-width: 55rem) {
+  .browser-pane:not(.browser-pane--expanded) {
+    left: var(--space-2);
+    width: auto;
+  }
+  .browser-pane__resize-handle {
+    display: none;
+  }
+  .browser-pane--sidebar-hidden[data-sidebar-dock="left"] {
+    left: var(--sidebar-card-lane);
+  }
+  .browser-pane:not(.browser-pane--expanded) .browser-pane__chrome {
+    padding-left: calc(var(--chrome-chat-title-inset) - var(--space-2));
+    -webkit-app-region: drag;
+  }
+  .browser-pane:not(.browser-pane--expanded).browser-pane--sidebar-hidden[data-sidebar-dock="left"]
+    .browser-pane__chrome {
+    padding-left: calc(var(--chrome-chat-title-inset) - var(--sidebar-card-lane));
+  }
+}
+
+@container (max-width: 34rem) {
+  .browser-pane__secondary {
+    display: none;
+  }
+  .browser-pane__more {
+    display: contents;
+  }
+}
+
+:where(:root[data-reduce-motion="true"]) {
+  .browser-preview__tab {
+    transition: none;
+  }
+  .browser-pane--hidden {
+    transition-delay: 0s;
+  }
+}
+
+.computer-preview__click {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  translate: -50% -50%;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: computer-input-mark var(--motion-hold-arm) ease-out both;
+}
+@keyframes computer-input-mark {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+:where(:root[data-reduce-motion="true"]) {
+  .computer-preview__click {
+    animation: none;
+  }
+}
+
+.computer-activity-badge {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: 44px;
+  height: 44px;
+  background: var(--paper);
+  border: var(--border-width) solid var(--edge);
+  border-radius: var(--r-shell-square);
+  box-shadow: var(--shadow-5);
+}
+.computer-activity-badge img {
+  width: 28px;
+  height: 28px;
+}
+.computer-activity-badge[data-paused="true"] {
+  border-color: var(--accent);
+}
+.computer-activity-badge:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.browser-preview__tasks {
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  inset-inline: 0;
+  color: var(--ink);
+}
+
+.browser-preview__tabs {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.browser-preview__tray {
+  min-width: 0;
+  max-width: calc(100% - 2rem);
+}
+
+.browser-preview__tab {
+  flex-shrink: 0;
+}
