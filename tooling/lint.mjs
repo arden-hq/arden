@@ -59,8 +59,8 @@ const runEngine = (extraArgs) => {
   )
   const result = spawnSync(
     process.execPath,
-    [oxlint, "-c", "oxlint.engine.config.ts", "--report-unused-disable-directives-severity=error", ...extraArgs],
-    { cwd: root, stdio: "inherit" }
+    [oxlint, "--report-unused-disable-directives-severity=error", ...extraArgs],
+    { cwd: root, env: { ...process.env, ARDEN_LINT_SCOPE: "engine" }, stdio: "inherit" }
   )
   process.exitCode = Math.max(process.exitCode ?? 0, result.status ?? 1)
 }
@@ -103,8 +103,8 @@ const runDesktop = async (extraArgs) => {
     new Promise((done) => {
       const child = spawn(
         process.execPath,
-        [oxlint, "-c", "oxlint.desktop.config.ts", "--report-unused-disable-directives-severity=error", ...shardArgs],
-        { cwd: root, stdio: ["ignore", "pipe", "pipe"] }
+        [oxlint, "--report-unused-disable-directives-severity=error", ...shardArgs],
+        { cwd: root, env: { ...process.env, ARDEN_LINT_SCOPE: "desktop" }, stdio: ["ignore", "pipe", "pipe"] }
       )
       let output = ""
       child.stdout.on("data", (chunk) => (output += chunk))

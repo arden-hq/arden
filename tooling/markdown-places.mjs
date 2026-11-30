@@ -6,7 +6,6 @@ const places = [
   "AGENTS.md",
   "CONTRIBUTING.md",
   "SECURITY.md",
-  "TRADEMARK.md",
   "docs/**",
   "apps/server/docs/**",
   "apps/ios/ALIGNMENT.md",

@@ -6,13 +6,9 @@ import { readJsonFileSync } from "./json-edge.mjs"
 
 const root = path.resolve(import.meta.dirname, "..")
 const stampPath = path.join(root, "node_modules/.cache/arden-install.json")
-const LOCKFILES = ["bun.lock", "landing/bun.lock"]
 
-const lockHash = () => {
-  const hash = createHash("sha256")
-  for (const file of LOCKFILES) hash.update(readFileSync(path.join(root, file)))
-  return hash.digest("hex")
-}
+const lockHash = () =>
+  createHash("sha256").update(readFileSync(path.join(root, "bun.lock"))).digest("hex")
 
 const savedLockHash = () => {
   try {
@@ -28,9 +24,7 @@ export const staleReason = () => {
 }
 
 export const install = () => {
-  const run = (cwd, command, ...args) => execFileSync(command, args, { cwd, stdio: "inherit" })
-  run(root, "bun", "install", "--frozen-lockfile")
-  run(path.join(root, "landing"), "bun", "install", "--frozen-lockfile")
+  execFileSync("bun", ["install", "--frozen-lockfile"], { cwd: root, stdio: "inherit" })
   mkdirSync(path.dirname(stampPath), { recursive: true })
   writeFileSync(stampPath, JSON.stringify({ lock: lockHash() }))
 }

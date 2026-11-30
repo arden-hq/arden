@@ -66,7 +66,7 @@
         "@happy-dom/global-registrator": "21.0.4",
         "@hugeicons/core-free-icons": "4.3.3",
         "@hugeicons/react": "1.1.10",
-        "@kitlangton/rolling-number": "0.3.0",
+        "@kitlangton/rolling-number": "0.4.1",
         "@openuidev/lang-core": "1.1.0",
         "@openuidev/react-lang": "1.1.0",
         "@rolldown/plugin-babel": "0.2.4",
@@ -327,7 +327,6 @@
     },
   },
   "patchedDependencies": {
-    "@kitlangton/rolling-number@0.3.0": "patches/@kitlangton%2Frolling-number@0.3.0.patch",
     "oxlint@1.87.0": "patches/oxlint@1.87.0.patch",
     "effect@4.0.0-beta.107": "patches/effect@4.0.0-beta.107.patch",
   },
@@ -598,7 +597,7 @@
 
     "@keyv/serialize": ["@keyv/serialize@1.1.1", "", {}, "sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA=="],
 
-    "@kitlangton/rolling-number": ["@kitlangton/rolling-number@0.3.0", "", { "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "solid-js": "^1.9.0" }, "optionalPeers": ["react", "solid-js"] }, "sha512-+uM1KgKpMIfL+5OVW6u6IMRSZyuEsXMXw1ZQoWcOW0Vmz+b3j6Sh51etLPtT5KIz9zxYF26PMwEKXErlKt7a3g=="],
+    "@kitlangton/rolling-number": ["@kitlangton/rolling-number@0.4.1", "", { "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "solid-js": "^1.9.0" }, "optionalPeers": ["react", "solid-js"] }, "sha512-wvtmA/iz2rZ8QKrHt32dsxWFq4AJk0RfeXUsk/eXHvto7m3bRQxJ5Nv3KzWZmE7FNB1Ysz567Oj/hILlvpCqLQ=="],
 
     "@malept/cross-spawn-promise": ["@malept/cross-spawn-promise@2.0.0", "", { "dependencies": { "cross-spawn": "^7.0.1" } }, "sha512-1DpKU0Z5ThltBwjNySMC14g0CkbyhCaz9FkhxqNsZI6uAPJXFS8cMXlBKo26FJ8ZuW6S9GCMcR9IO5k2X5/9Fg=="],
 

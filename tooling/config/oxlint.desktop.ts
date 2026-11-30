@@ -1,8 +1,8 @@
 import reactHooks from "eslint-plugin-react-hooks"
 import { defineConfig } from "oxlint"
-import { markdownRendererImports, noRawInputField, pureUiImports } from "./apps/desktop/lint.boundaries.mjs"
-import { baselinedOverrides } from "./tooling/desktop-lint-plugin.mjs"
-import { exemptDirs, ownedBans, ownerFiles } from "./tooling/desktop-owned-behaviors.mjs"
+import { markdownRendererImports, noRawInputField, pureUiImports } from "../../apps/desktop/lint.boundaries.mjs"
+import { baselinedOverrides } from "../desktop-lint-plugin.mjs"
+import { exemptDirs, ownedBans, ownerFiles } from "../desktop-owned-behaviors.mjs"
 
 const sources = "{js,mjs,cjs,ts,tsx,mts,cts}"
 const allFiles = `**/*.${sources}`
@@ -172,16 +172,15 @@ export default defineConfig({
   options: { typeAware: true },
   ignorePatterns: [
     ".local/**",
-    "landing/**",
     "libs/**",
     "apps/cli/**",
     "apps/server/**",
     "apps/relay/**",
     "apps/ios/**",
     "benchmarks/**",
-    "third-party/**",
-    "oxlint.engine.config.ts",
-    ".dependency-cruiser.engine.cjs",
+    "oxlint.config.ts",
+    "tooling/config/oxlint.engine.ts",
+    "tooling/config/depcruise.engine.cjs",
     "tooling/engine-*.mjs",
     "tooling/decision-words.mjs",
     "tooling/lint-comments.mjs",

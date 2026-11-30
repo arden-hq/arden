@@ -4,7 +4,7 @@ set shell := ["bash", "-uc"]
 default:
     @just --list
 
-# Install workspace and landing dependencies.
+# Install workspace dependencies.
 install:
     node tooling/install.mjs
 
@@ -66,20 +66,18 @@ check-engine:
     node tooling/markdown-places.mjs
     bun run lint:engine
     bun run format:check
-    bun run knip:engine
+    bun run knip
     bun run depcruise:engine
     just test-engine
     just speed
 
-# Run desktop and landing typechecks, unit tests, CSS/iPhone/compiler checks, lint, dead code and import rules.
+# Run desktop typechecks, unit tests, CSS/iPhone/compiler checks, lint, dead code and import rules.
 check-desktop:
     node tooling/main-process-deps.mjs
     node tooling/markdown-places.mjs
     bun run check:recipes
     bun run --cwd apps/desktop typecheck
     bun run --cwd apps/desktop test
-    bun run --cwd landing typecheck
-    bun run --cwd landing test
     bun run css:tokens
     bun run check:ios
     bun run css:spin
@@ -89,10 +87,10 @@ check-desktop:
     bun run --cwd apps/desktop check:compiler
     bun run lint:desktop
     bun run format:check
-    bun run knip:desktop
+    bun run knip
     bun run depcruise:desktop
 
-# Run every check across the monorepo (engine + desktop + landing).
+# Run every check across the monorepo (engine + desktop).
 check:
     just check-desktop
     just check-engine
@@ -109,10 +107,9 @@ test-engine:
     bun run test:dist
     bun run --cwd apps/relay test
 
-# Run desktop and landing unit tests.
+# Run desktop unit tests.
 test-desktop:
     bun run --cwd apps/desktop test
-    bun run --cwd landing test
 
 # Run every test suite across the monorepo.
 test:

@@ -1,8 +1,10 @@
 import { existsSync, readdirSync } from "node:fs"
+import path from "node:path"
 import { defineConfig, type DummyRuleMap } from "oxlint"
-import { customRuleOverrides } from "./tooling/engine-lint-plugin.mjs"
-import { exemptDirs, ownedBans, ownerFiles } from "./tooling/engine-owned-behaviors.mjs"
+import { customRuleOverrides } from "../engine-lint-plugin.mjs"
+import { exemptDirs, ownedBans, ownerFiles } from "../engine-owned-behaviors.mjs"
 
+const repoRoot = path.resolve(import.meta.dirname, "../..")
 const sources = "{js,mjs,cjs,ts,tsx,mts,cts}"
 const allFiles = `**/*.${sources}`
 const tsFiles = "**/*.{ts,tsx,mts,cts}"
@@ -32,9 +34,9 @@ const typedChecks = {
 } as const
 
 const typedWorkspaces = ["apps", "libs"].flatMap((root) =>
-  readdirSync(`${import.meta.dirname}/${root}`)
+  readdirSync(`${repoRoot}/${root}`)
     .map((name) => `${root}/${name}`)
-    .filter((workspace) => existsSync(`${import.meta.dirname}/${workspace}/tsconfig.test.json`))
+    .filter((workspace) => existsSync(`${repoRoot}/${workspace}/tsconfig.test.json`))
 )
 
 type Restriction = { selector: string; message: string }
@@ -300,11 +302,9 @@ export default defineConfig({
     ".local/**",
     "apps/desktop/**",
     "apps/ios/**",
-    "landing/**",
-    "third-party/**",
     "docs/vault/**",
-    "oxlint.desktop.config.ts",
-    ".dependency-cruiser.desktop.cjs",
+    "tooling/config/oxlint.desktop.ts",
+    "tooling/config/depcruise.desktop.cjs",
     "tooling/app.mjs",
     "tooling/baseui-triggers.mjs",
     "tooling/copy-words.mjs",

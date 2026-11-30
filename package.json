@@ -48,12 +48,10 @@
     "test:server": "bun run --filter '@arden-hq/server' test",
     "test:cli": "bun run --filter '@arden-hq/cli' test",
     "test:dist": "bun run --filter './libs/*' test:dist",
-    "knip": "bun run knip:engine && bun run knip:desktop",
-    "knip:engine": "knip -c knip.engine.json --no-progress --no-config-hints",
-    "knip:desktop": "knip -c knip.desktop.json --no-progress --no-config-hints",
+    "knip": "knip -c tooling/config/knip.json --no-progress --no-config-hints",
     "depcruise": "bun run depcruise:engine && bun run depcruise:desktop",
-    "depcruise:engine": "NODE_OPTIONS=--import=./tooling/depcruise-typescript.mjs depcruise --config .dependency-cruiser.engine.cjs --ignore-known .dependency-cruiser-known-violations.engine.json --output-type err libs apps/cli/src apps/cli/test apps/server/src apps/server/test apps/relay/src apps/relay/test",
-    "depcruise:desktop": "NODE_OPTIONS=--import=./tooling/depcruise-typescript.mjs depcruise --config .dependency-cruiser.desktop.cjs --ignore-known .dependency-cruiser-known-violations.desktop.json --output-type err apps/desktop/src apps/desktop/electron"
+    "depcruise:engine": "NODE_OPTIONS=--import=./tooling/depcruise-typescript.mjs depcruise --config tooling/config/depcruise.engine.cjs --ignore-known tooling/config/depcruise-known.engine.json --output-type err libs apps/cli/src apps/cli/test apps/server/src apps/server/test apps/relay/src apps/relay/test",
+    "depcruise:desktop": "NODE_OPTIONS=--import=./tooling/depcruise-typescript.mjs depcruise --config tooling/config/depcruise.desktop.cjs --ignore-known tooling/config/depcruise-known.desktop.json --output-type err apps/desktop/src apps/desktop/electron"
   },
   "devDependencies": {
     "@types/node": "catalog:",
@@ -93,7 +91,6 @@
   },
   "patchedDependencies": {
     "effect@4.0.0-beta.107": "patches/effect@4.0.0-beta.107.patch",
-    "@kitlangton/rolling-number@0.3.0": "patches/@kitlangton%2Frolling-number@0.3.0.patch",
     "oxlint@1.87.0": "patches/oxlint@1.87.0.patch"
   }
 }

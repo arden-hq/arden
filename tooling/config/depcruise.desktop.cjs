@@ -113,7 +113,7 @@ module.exports = {
     doNotFollow: { path: "(^|/)node_modules/" },
     exclude: { path: ["^apps/desktop/(dist|release|third_party)/"] },
     tsPreCompilationDeps: true,
-    tsConfig: { fileName: `${__dirname}/tooling/depcruise.tsconfig.json` },
+    tsConfig: { fileName: `${__dirname}/depcruise.tsconfig.json` },
     enhancedResolveOptions: {
       exportsFields: ["exports"],
       conditionNames: ["arden-source", "import", "require", "types", "default"],

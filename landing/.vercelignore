@@ -1,4 +1,0 @@
-# local secrets and scratch never leave this machine
-.env*
-dist
-*.tsbuildinfo

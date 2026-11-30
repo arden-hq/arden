@@ -5,15 +5,9 @@ description: >-
   A new job takes this one step instead of copying the setup.
 
 inputs:
-  landing:
-    description: Also install landing/, which has its own lockfile.
-    default: "false"
   node-version:
     description: Node.js version to install (Desktop needs 26; engine tests pin 24.22.3 for SQLite 3.54).
     default: "26"
-  registry-url:
-    description: Optional npm registry URL (used by npm publish).
-    default: ""
 
 runs:
   using: composite
@@ -27,14 +21,13 @@ runs:
       uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
         node-version: ${{ inputs.node-version }}
-        registry-url: ${{ inputs.registry-url }}
 
     - name: Install just
       uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       with:
         just-version: 1.50.0
 
-    # The installed packages themselves, so a run with the same lockfiles installs nothing. The key
+    # The installed packages themselves, so a run with the same lockfile installs nothing. The key
     # holds every package.json too: a manifest that no longer matches its lockfile must reach the
     # frozen install and fail there. Tags restore main's cache and save none.
     - name: Restore the installed packages
@@ -45,8 +38,7 @@ runs:
           node_modules
           apps/*/node_modules
           libs/*/node_modules
-          landing/node_modules
-        key: modules-v3-${{ runner.os }}-${{ runner.arch }}-landing-${{ inputs.landing }}-${{ hashFiles('bun.lock', 'landing/bun.lock', '**/package.json', 'patches/**', 'tooling/prepare-node-pty.cjs') }}
+        key: modules-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', '**/package.json', 'patches/**', 'tooling/prepare-node-pty.cjs') }}
 
     # Bun's package archives, for a run that must install. Separate by OS and architecture.
     - name: Restore the Bun package cache
@@ -55,18 +47,12 @@ runs:
       uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
       with:
         path: ~/.bun/install/cache
-        key: bun-v3-${{ runner.os }}-${{ runner.arch }}-landing-${{ inputs.landing }}-${{ hashFiles('bun.lock', 'landing/bun.lock') }}
-        restore-keys: bun-v3-${{ runner.os }}-${{ runner.arch }}-landing-${{ inputs.landing }}-
+        key: bun-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+        restore-keys: bun-v4-${{ runner.os }}-${{ runner.arch }}-
 
     - name: Install dependencies
       if: steps.modules-cache.outputs.cache-hit != 'true'
       shell: bash
-      run: bun install --frozen-lockfile
-
-    - name: Install landing dependencies
-      if: inputs.landing == 'true' && steps.modules-cache.outputs.cache-hit != 'true'
-      shell: bash
-      working-directory: landing
       run: bun install --frozen-lockfile
 
     - name: Save the installed packages
@@ -77,7 +63,6 @@ runs:
           node_modules
           apps/*/node_modules
           libs/*/node_modules
-          landing/node_modules
         key: ${{ steps.modules-cache.outputs.cache-primary-key }}
 
     - name: Save the Bun package cache

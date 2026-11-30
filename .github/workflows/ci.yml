@@ -37,8 +37,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          landing: "true"
 
       - name: Restore the compiler check's clean files
         uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
@@ -50,7 +48,7 @@ jobs:
       - name: Build workspace libraries
         run: bun run build:libs
 
-      - name: Typecheck, test, lint and format desktop + landing
+      - name: Typecheck, test, lint and format desktop
         run: just check-desktop
 
       - name: Save the compiler check's clean files

@@ -1,6 +1,6 @@
 # Agent guide
 
-Rules for contributors and coding agents across the Arden monorepo (engine libraries, server, CLI, relay, macOS desktop app, iPhone app and landing site).
+Rules for contributors and coding agents across the Arden monorepo (engine libraries, server, CLI, relay, macOS desktop app and iPhone app).
 
 ## Core rules
 

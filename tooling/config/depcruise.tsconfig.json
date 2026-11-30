@@ -1,10 +1,10 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  // Only for .dependency-cruiser.cjs: it resolves `paths` against the working
+  // Only for depcruise.desktop.cjs: it resolves `paths` against the working
   // directory (the repo root), so the desktop `@/` alias is spelled from there.
   "compilerOptions": {
     "jsx": "react-jsx",
     "paths": { "@/*": ["apps/desktop/src/*"] }
   },
-  "include": ["../apps/desktop/src"]
+  "include": ["../../apps/desktop/src"]
 }

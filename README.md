@@ -36,9 +36,8 @@ Run `just` to list every recipe. `just check` runs all typechecks, tests, CSS/co
 | `apps/cli` | Terminal client (`@arden-hq/cli`) |
 | `apps/relay` | Self-hosted relay for iPhone sync |
 | `libs/*` | Shared packages (`@arden-hq/loop`, `@arden-hq/protocol`, `@arden-hq/std`, and more) |
-| `landing` | Site at fromarden.com |
 | `docs` | Recipes, copy rules, release process and notes |
-| `tooling` | Lint, CSS, drive and release scripts |
+| `tooling` | Lint, CSS, drive, config and release scripts |
 
 ## Docs
 
@@ -50,4 +49,4 @@ Run `just` to list every recipe. `just check` runs all typechecks, tests, CSS/co
 - [Contributing](CONTRIBUTING.md)
 - [Agent rules](AGENTS.md)
 
-Licensed under [Apache-2.0](LICENSE). See [TRADEMARK.md](TRADEMARK.md) for brand and name usage.
+Licensed under [Apache-2.0](LICENSE).

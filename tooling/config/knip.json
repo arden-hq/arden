@@ -1,31 +1,35 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "tags": ["-internal"],
-  "rules": { "catalog": "off" },
-  "ignore": [
-    ".local/**",
-    "landing/**",
-    "libs/**",
-    "apps/cli/**",
-    "apps/server/**",
-    "apps/relay/**",
-    "apps/ios/**",
-    "benchmarks/**",
-    "third-party/**",
-    "oxlint.engine.config.ts",
-    ".dependency-cruiser.engine.cjs",
-    "tooling/engine-*.mjs",
-    "tooling/decision-words.mjs",
-    "tooling/lint-comments.mjs",
-    "tooling/prepare-node-pty.cjs",
-    "tooling/told-tables.mjs"
-  ],
-  "ignoreWorkspaces": ["libs/*", "apps/cli", "apps/server", "apps/relay"],
+  "ignore": [".local/**", "apps/ios/**"],
   "workspaces": {
     ".": {
-      "entry": ["tooling/*.mjs", "oxlint.desktop.config.ts"],
-      "project": ["tooling/**/*.mjs", "*.mjs", "oxlint.desktop.config.ts"],
+      "entry": ["tooling/*.mjs", "oxlint.config.ts"],
+      "project": ["tooling/**/*.{mjs,ts}", "*.mjs", "oxlint.config.ts"],
       "ignoreDependencies": ["@typescript/native", "effect", "vitest"]
+    },
+    "libs/*": {
+      "entry": ["scripts/*.ts", "test/live/*.live.ts"],
+      "project": ["src/**/*.ts!", "test/**/*.ts"],
+      "ignoreDependencies": ["@effect/platform-node-shared"]
+    },
+    "apps/cli": {
+      "project": ["src/**/*.{ts,tsx}!", "test/**/*.{ts,tsx}"]
+    },
+    "apps/server": {
+      "entry": [
+        "src/main.ts!",
+        "src/daemon.ts!",
+        "src/index.ts!",
+        "src/providers/openai-responses/index.ts!",
+        "scripts/**/*.{mjs,ts,cjs}"
+      ],
+      "project": ["src/**/*.ts!", "test/**/*.ts", "scripts/**/*.{mjs,ts,cjs}"],
+      "ignoreDependencies": ["@effect/platform-node-shared"]
+    },
+    "apps/relay": {
+      "entry": ["src/bun/main.ts!", "src/cloudflare/worker.ts!", "scripts/**/*.{mjs,ts}"],
+      "project": ["src/**/*.ts!", "test/**/*.ts", "scripts/**/*.{mjs,ts}"]
     },
     "apps/desktop": {
       "entry": [
