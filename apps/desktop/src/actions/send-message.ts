@@ -17,7 +17,7 @@ import { jumpToLatest } from "@/actions/messageJump";
 import { reduceRunCompleted, reduceRunFailed, reduceRunStarted } from "@/stores/run-lifecycle";
 import { withoutEditFence } from "@/stores/local-transcript";
 import { provisionSession } from "@/actions/sessions";
-import { refreshSessionSync } from "@/session-sync/client";
+import { getSessionSync, refreshSessionSync } from "@/session-sync/client";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { showNotice } from "@/lib/toast/toast";
 import { sessionById } from "@/stores/session-sets";
@@ -171,7 +171,9 @@ export async function sendMessage(
       ...(options.sentFrom === undefined ? {} : { sentFrom: options.sentFrom })
     });
     updateRunState(sendSessionId, true, receiptRunId(response), userMessageId);
-    refreshSessionSync({ sessionId: sendSessionId });
+    const syncPhase = getSessionSync({ sessionId: sendSessionId })?.getSnapshot().phase;
+    if (editingId !== null || syncPhase === "failed" || syncPhase === "closed")
+      refreshSessionSync({ sessionId: sendSessionId });
     return true;
   } catch (error) {
     if (
