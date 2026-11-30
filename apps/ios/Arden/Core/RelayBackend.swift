@@ -161,8 +161,12 @@ final class RelayBackend: Backend {
         }
         let task = Task {
             for await item in await client.subscribe("/chat/events/\(id)") {
-                if case .event(_, let data) = item { drafts.read(data) }
-                page.poke()
+                if case .event(_, let data) = item {
+                    drafts.read(data)
+                    if Self.shouldRefetchConversation(data) { page.poke() }
+                } else {
+                    page.poke()
+                }
             }
         }
         openConversations[id] = Following(task: task, page: page)
@@ -245,6 +249,21 @@ final class RelayBackend: Backend {
             throw BackendError.rejected(message ?? "The Mac couldn't do that. Try again.")
         }
         return ack.result
+    }
+
+    private static let nonRefetchEventTypes: Set<String> = [
+        "stream_keepalive",
+        "stream_live",
+        "TEXT_MESSAGE_CONTENT",
+        "REASONING_MESSAGE_CONTENT",
+        "TOOL_CALL_ARGS",
+        "TOOL_CALL_OUTPUT_DELTA"
+    ]
+
+    private static func shouldRefetchConversation(_ data: Data) -> Bool {
+        guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = event["type"] as? String else { return true }
+        return !nonRefetchEventTypes.contains(type)
     }
 
     private static func backendError(_ failure: RelayClient.Failure) -> BackendError {

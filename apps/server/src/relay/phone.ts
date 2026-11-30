@@ -370,6 +370,7 @@ class RelayStream {
   #nextSeq = 1
   #sent = 0
   #acked = 0
+  #inFlightBytes = 0
   #lastEventId: SseFrameId = ANONYMOUS_FRAME
   #upstream = new AbortController()
   #sink: StreamSink | undefined
@@ -397,6 +398,7 @@ class RelayStream {
     }
     this.#sent = fromSeq
     this.#acked = fromSeq
+    this.#inFlightBytes = 0
     this.#pump()
   }
 
@@ -405,7 +407,10 @@ class RelayStream {
   }
 
   ack(seq: number): void {
-    this.#acked = Math.max(this.#acked, Math.min(seq, this.#sent))
+    const nextAcked = Math.max(this.#acked, Math.min(seq, this.#sent))
+    for (let s = this.#acked + 1; s <= nextAcked; s++)
+      this.#inFlightBytes = Math.max(0, this.#inFlightBytes - (this.#entry(s)?.bytes ?? 0))
+    this.#acked = nextAcked
     this.#pump()
   }
 
@@ -424,10 +429,7 @@ class RelayStream {
     if (sink === undefined) return
     while (this.#sent < this.#nextSeq - 1) {
       if (this.#sent - this.#acked >= 256) return
-      let bytes = 0
-      for (let seq = this.#acked + 1; seq <= this.#sent; seq++)
-        bytes += this.#entry(seq)?.bytes ?? 0
-      if (bytes >= 1024 * 1024) return
+      if (this.#inFlightBytes >= 1024 * 1024) return
       const entry = this.#entry(this.#sent + 1)
       if (entry === undefined) {
         sink({ t: "reset", sid: this.sid, reason: "overflow" })
@@ -436,6 +438,7 @@ class RelayStream {
       }
       sink({ t: "ev", sid: this.sid, seq: entry.seq, data: entry.data })
       this.#sent = entry.seq
+      this.#inFlightBytes += entry.bytes
     }
   }
 
@@ -446,6 +449,7 @@ class RelayStream {
     this.#nextSeq = 1
     this.#sent = 0
     this.#acked = 0
+    this.#inFlightBytes = 0
     this.#lastEventId = ANONYMOUS_FRAME
     void this.#run(this.#upstream.signal)
   }
@@ -453,17 +457,39 @@ class RelayStream {
   async #run(signal: AbortSignal): Promise<void> {
     let attempt = 0
     while (!signal.aborted) {
+      let reconnected = attempt > 0
       try {
         for await (const frame of this.#loopback.events({
           path: this.route.path,
-          lastEventId: this.route.kind === "bus" ? this.#lastEventId : ANONYMOUS_FRAME,
+          lastEventId: this.#lastEventId,
           signal
         })) {
           if (signal.aborted) return
           attempt = 0
           if (frame.id.kind === SSE_FRAME_ID.identified) this.#lastEventId = frame.id
           const data = Option.getOrElse(decodeStreamData(frame.data), () => frame.data)
-          this.#ring.push({ seq: this.#nextSeq++, data, bytes: JSON.stringify(data).length })
+          if (
+            reconnected &&
+            this.#nextSeq > 1 &&
+            typeof data === "object" &&
+            data !== null &&
+            !Array.isArray(data) &&
+            "type" in data &&
+            data.type === "stream_snapshot"
+          ) {
+            this.#sink?.({ t: "reset", sid: this.sid, reason: "gap" })
+            this.#ring = []
+            this.#nextSeq = 1
+            this.#sent = 0
+            this.#acked = 0
+            this.#inFlightBytes = 0
+          }
+          reconnected = false
+          this.#ring.push({
+            seq: this.#nextSeq++,
+            data,
+            bytes: Buffer.byteLength(frame.data, "utf8")
+          })
           if (this.#ring.length > 2_000) this.#ring.shift()
           this.#pump()
         }
