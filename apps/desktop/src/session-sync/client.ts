@@ -249,8 +249,8 @@ function createDefaultSessionSyncClient(): SessionSyncClient {
 }
 
 const lateBoundDesktopEventsBridge = {
-  connectSession: (sessionId, requestId) =>
-    daemonClient().events.connectSession(sessionId, requestId),
+  connectSession: (sessionId, requestId, afterSeq) =>
+    daemonClient().events.connectSession(sessionId, requestId, afterSeq),
   disconnect: (connectionId) => daemonClient().events.disconnect(connectionId),
   onData: (callback) => daemonClient().events.onData(callback)
 } satisfies DesktopSessionSyncEventsBridge;

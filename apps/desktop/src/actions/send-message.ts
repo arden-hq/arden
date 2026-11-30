@@ -9,7 +9,11 @@ import {
   sendChatMessageApi
 } from "@/api/chat";
 import { isApiRejection } from "@/api/core";
-import type { ChatReplyContext, ChatSentFrom } from "@arden-hq/protocol/chat";
+import {
+  CHAT_RECEIPT_STATUS,
+  type ChatReplyContext,
+  type ChatSentFrom
+} from "@arden-hq/protocol/chat";
 import { isForegroundRunStatus } from "@arden-hq/protocol/runs";
 import { revertSessionApi } from "@/api/sessions";
 import { getState, setState, type UiMessageImage } from "@/stores";
@@ -170,9 +174,11 @@ export async function sendMessage(
       ...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
       ...(options.sentFrom === undefined ? {} : { sentFrom: options.sentFrom })
     });
-    updateRunState(sendSessionId, true, receiptRunId(response), userMessageId);
+    const queued = response.status === CHAT_RECEIPT_STATUS.queued;
+    const runTurnId = queued ? getState().currentTurnId : userMessageId;
+    updateRunState(sendSessionId, true, receiptRunId(response), runTurnId);
     const syncPhase = getSessionSync({ sessionId: sendSessionId })?.getSnapshot().phase;
-    if (editingId !== null || syncPhase === "failed" || syncPhase === "closed")
+    if (editingId !== null || queued || syncPhase === "failed" || syncPhase === "closed")
       refreshSessionSync({ sessionId: sendSessionId });
     return true;
   } catch (error) {

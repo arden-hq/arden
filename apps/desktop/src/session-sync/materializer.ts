@@ -258,7 +258,8 @@ class SessionSyncMaterializer {
     if (t.frame.type === "live") {
       if (t.current.phase !== "live" || t.current.projection.kind !== "authoritative") return;
       setState((state) => reduceStreamLive(state));
-      if (!this.#matches(t.current, true)) this.#install(t.current);
+      if (t.previous.phase === "catching_up" || !this.#matches(t.current, true))
+        this.#install(t.current);
       else this.#cursor = this.#cursorOf(t.current);
       return;
     }

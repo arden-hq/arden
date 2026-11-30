@@ -305,6 +305,10 @@ const tryIncrementalResume = Effect.fn("ChatEventStream.tryIncrementalResume")(f
   if (input.afterSequence === input.headSequence) {
     return { appliedSequence: input.headSequence, records: [] }
   }
+  const watermarks = yield* input.events.watermarks(input.sessionId)
+  if (input.afterSequence < watermarks.checkpointSequence) {
+    return undefined
+  }
   const projectedActive = active.records.map(eventRecordToProjectionEvent)
   const initialBytes = snapshotJsonBytes(projectedActive)
   if (

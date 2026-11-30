@@ -189,16 +189,6 @@ function installSnapshot<Content, Event>(
   applyEvent: SessionSyncReducerOptions<Content, Event>["applyEvent"]
 ): SessionSyncTransition<Content, Event> {
   if (state.phase !== "resuming") return unchanged(state);
-  if (state.mode === "incremental" && snapshot.sequence < state.appliedSequence) {
-    return fail(
-      state,
-      {
-        reason: "protocol",
-        message: `snapshot sequence ${snapshot.sequence} is behind applied cursor ${state.appliedSequence}`
-      },
-      true
-    );
-  }
   let nextState: SessionSyncState<Content, Event> = {
     phase: "catching_up",
     sessionId: state.sessionId,

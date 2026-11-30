@@ -104,7 +104,19 @@ function createDaemonClient({
 
   const readsInFlight = new Map<string, Promise<DaemonResponse>>();
   events.onData((payload) => {
-    if (shouldInvalidateReads(payload.events)) readsInFlight.clear();
+    if (
+      payload.closed === true ||
+      payload.failure !== undefined ||
+      shouldInvalidateReads(payload.events)
+    ) {
+      readsInFlight.clear();
+      return;
+    }
+    if (payload.events !== undefined && payload.events.length > 0) {
+      for (const key of readsInFlight.keys()) {
+        if (key.includes("/history")) readsInFlight.delete(key);
+      }
+    }
   });
 
   const request = (daemonRequest: DaemonRequest, signal?: AbortSignal): Promise<DaemonResponse> => {
