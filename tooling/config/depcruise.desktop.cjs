@@ -111,7 +111,7 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: "(^|/)node_modules/" },
-    exclude: { path: ["^apps/desktop/(dist|release|third_party)/"] },
+    exclude: { path: ["^apps/desktop/(dist|release)/"] },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: `${__dirname}/depcruise.tsconfig.json` },
     enhancedResolveOptions: {

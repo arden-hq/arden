@@ -57,20 +57,6 @@ The server writes its URL and a secret to `cli-access.json` in the data folder. 
 
 [docs/drive-from-a-program.md](docs/drive-from-a-program.md) has the details: the ready line, the routes, usage and stop.
 
-## Embed it
-
-`startServer` starts the server inside your process.
-
-```ts
-import { startServer } from "@arden-hq/server"
-
-const server = await startServer({ port: 0, databasePath: "/absolute/path/arden.db", provider, modelHost })
-const health = await server.fetch("/health")
-await server.stop()
-```
-
-`ServerOptions` in `src/config/options.ts` lists every option. [docs/embed.md](docs/embed.md) shows how to get `provider` and `modelHost` from a ChatGPT account.
-
 ## Where the data is
 
 - `arden.db` holds all product state.
