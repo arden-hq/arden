@@ -18,32 +18,6 @@ const speedProject =
     ? [{ extends: true, test: { name: "speed", include: speed, testTimeout: 1_200_000 } }]
     : []
 
-const memoryTestHalf = process.env.ARDEN_MEMORY_TEST
-const memoryTestProject =
-  memoryTestHalf === "sent" || memoryTestHalf === "answered"
-    ? [
-        {
-          extends: true,
-          test: { name: "memory-test", include: [`scripts/memory-test-${memoryTestHalf}.ts`] }
-        }
-      ]
-    : []
-
-const outsideEditsProject =
-  process.env.ARDEN_OUTSIDE_EDITS === "1"
-    ? [
-        {
-          extends: true,
-          test: { name: "outside-edits", include: ["scripts/memory-outside-edits.ts"] }
-        }
-      ]
-    : []
-
-const memoryShapeProject =
-  process.env.ARDEN_MEMORY_SHAPE === "1"
-    ? [{ extends: true, test: { name: "memory-shape", include: ["scripts/memory-shape.ts"] } }]
-    : []
-
 const scanLog = fileURLToPath(new URL("../../node_modules/.cache/sql-scans/", import.meta.url))
 rmSync(scanLog, { recursive: true, force: true })
 mkdirSync(scanLog, { recursive: true })
@@ -68,10 +42,7 @@ export default mergeConfig(
           extends: true,
           test: { name: "boot", include: boot, globalSetup: ["./test/sql-scans/global.ts"] }
         },
-        ...speedProject,
-        ...memoryTestProject,
-        ...outsideEditsProject,
-        ...memoryShapeProject
+        ...speedProject
       ]
     }
   })

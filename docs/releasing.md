@@ -210,10 +210,9 @@ installs that have not yet updated get the previous version; installs that alrea
 updated stay on the bad one (the updater never downgrades, and the server refuses older
 app versions over newer data), so ship the fix as a higher version.
 
-## CI secrets (repository settings → Secrets → Actions)
+## CI secrets (repository settings → Environments → release)
 
-`tooling/release/set-release-secrets.sh` sets the seven signing and publishing secrets.
-Set the two app configurations separately from their approved OAuth client JSON files;
+Set the signing, R2, and OAuth client secrets in the protected `release` environment;
 never upload the GitHub App private key. Release builds refuse missing app configurations.
 
 | Secret                 | Holds                                                                   |

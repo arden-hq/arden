@@ -24,10 +24,8 @@ apps/ios/run-sim.sh -demo           # launch with fake data, no Mac needed
 
 Launch arguments: `-demo`, `-demo-spaces` (open on Spaces), `-demo-asleep` (the Mac is asleep) and `-demo-empty` (no data). Set `SIM` to choose a simulator.
 
-`send-sim-push.sh` sends one real APNs sandbox push to the simulator. It runs `send-test-push.ts` from the engine's relay app, and it needs the APNs key (`ARDEN_APNS_KEY_PATH`, `ARDEN_APNS_KEY_ID`, `ARDEN_APNS_TEAM_ID`). The script still looks for `apps/relay` in this repository, so it does not work until its path points into the engine checkout. It is for a development machine only. The key never leaves its file.
-
 ## Rules
 
-- A change to the wire format starts in the engine's `relay-protocol`. Change `ArdenKit` in the same step.
+- A change to the wire format starts in `libs/relay-protocol`. Change `ArdenKit` in the same step.
 - Demo data must match the real shapes in `MobileWire.swift`.
-- `bun run check:ios` holds the layout rules (tokens for every gap and size, one scroll fade, no row separators, animation curves only in `Motion.swift`). `ALIGNMENT.md` and `tooling/ios-align-check.py` cover the pixel check on simulator screenshots.
+- `bun run check:ios` holds the layout rules (tokens for every gap and size, one scroll fade, no row separators, animation curves only in `Motion.swift`).

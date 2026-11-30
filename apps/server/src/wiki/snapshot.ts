@@ -147,10 +147,7 @@ export const nameTakenBy = (
   )
 }
 
-export const followRedirect = (
-  pages: ReadonlyMap<string, PageRecord>,
-  start: string
-): string | null => {
+const followRedirect = (pages: ReadonlyMap<string, PageRecord>, start: string): string | null => {
   const seen = new Set<string>()
   let pageId = start
   while (!seen.has(pageId)) {

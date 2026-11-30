@@ -1,8 +1,5 @@
 import { UNTRACKED_FILE_KIND } from "@arden-hq/revisions/effect"
 import type { UntrackedFile, WorkingTreeStatusOptions } from "@arden-hq/revisions/effect"
-import { Effect, Option } from "effect"
-
-import { decodeUtf8, parseWikiPage } from "./page.js"
 
 const isPagePath = (path: string): boolean => path.endsWith(".md")
 
@@ -26,17 +23,3 @@ export const untrackedFiles = (files: ReadonlyArray<UntrackedFile>): UntrackedFi
     )
   }
 }
-
-export const untrackedPageIds = Effect.fn("Wiki.untrackedPageIds")(function* (
-  files: ReadonlyArray<UntrackedFile>
-) {
-  const ids: Array<{ readonly path: string; readonly pageId: string }> = []
-  for (const file of files) {
-    if (file.kind !== UNTRACKED_FILE_KIND.read) continue
-    const text = decodeUtf8(file.content)
-    if (text === undefined) continue
-    const parsed = yield* Effect.option(parseWikiPage(text))
-    if (Option.isSome(parsed)) ids.push({ path: file.path, pageId: parsed.value.pageId })
-  }
-  return ids
-})

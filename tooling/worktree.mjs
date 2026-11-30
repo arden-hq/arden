@@ -10,7 +10,7 @@ const WORKTREE_COMMAND = Object.freeze({
 })
 
 
-const BRANCH_PREFIX = "tim/"
+const BRANCH_PREFIX = process.env.ARDEN_BRANCH_PREFIX ?? ""
 
 const fail = (message) => {
   console.error(message)

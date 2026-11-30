@@ -4,7 +4,7 @@ Rules for contributors and coding agents across the Arden monorepo (`apps/deskto
 
 ## Core rules
 
-- **TypeScript:** read `.claude/skills/ts-style/SKILL.md` before writing or refactoring TS.
+- **TypeScript:** read `.agents/skills/ts-style/SKILL.md` before writing or refactoring TS.
 - **Effect:** read `node_modules/effect/AGENTS.md` before writing Effect code; check `node_modules/effect/src` for uncovered APIs.
 - **Tools and steering:** read `libs/loop/README.md` before changing tool execution or provider capabilities.
 - **Database:** every schema or data-shape change is a new numbered migration (`docs/recipes/add-migration.md`). Never edit a released migration; heavy row rewrites go in `apps/server/src/persistence/sqlite/backfills/`.

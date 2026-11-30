@@ -169,9 +169,7 @@ const sources = Effect.fn("Memory.sources")(function* (
   return prepared.render(chats)
 })
 
-export const openMemoryTurn = Effect.fn("Memory.openTurn")(function* (
-  services: MemoryTurnServices
-) {
+const openMemoryTurn = Effect.fn("Memory.openTurn")(function* (services: MemoryTurnServices) {
   const current = yield* services.wiki
     .snapshot()
     .pipe(

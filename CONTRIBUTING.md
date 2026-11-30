@@ -15,7 +15,7 @@ just check    # typecheck, lint, format, dead code, import rules, tests
 ## Rules
 
 - `AGENTS.md` lists the rules for code in this repo. They apply to people and coding agents alike.
-- TypeScript follows `.claude/skills/ts-style/SKILL.md`.
+- TypeScript follows `.agents/skills/ts-style/SKILL.md`.
 - A database change is a new numbered migration. Never edit a released one.
 - Add a test only for logic that matters: security, permissions, storage and data loss, wire contracts, or a real bug you fixed.
 - `just check` (or `just check-desktop` / `just check-engine` for your scope) must pass before you open a pull request. CI runs it too, plus a secrets scan.

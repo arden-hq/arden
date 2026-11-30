@@ -233,8 +233,6 @@ function isPortFree(port) {
 }
 
 const RELAY_PORT = 8787;
-const APNS_KEY_ID = "W9ZS69LT3M";
-const APNS_TEAM_ID = "95656N7448";
 
 function lanAddress() {
   for (const addresses of Object.values(networkInterfaces())) {
@@ -258,7 +256,11 @@ async function startRelay() {
     return localEnv;
   }
   const relayRoot = join(engineRoot(), "apps/relay");
-  const keyPath = join(homedir(), ".arden", "apns", `AuthKey_${APNS_KEY_ID}.p8`);
+  const apnsKeyId = process.env.ARDEN_APNS_KEY_ID;
+  const apnsTeamId = process.env.ARDEN_APNS_TEAM_ID;
+  const keyPath =
+    process.env.ARDEN_APNS_KEY_PATH ??
+    (apnsKeyId ? join(homedir(), ".arden", "apns", `AuthKey_${apnsKeyId}.p8`) : undefined);
   const db = join(ephemeral?.root ?? join(homedir(), ".arden"), "relay-dev.db");
   const relay = spawn(
     "bun",
@@ -277,11 +279,11 @@ async function startRelay() {
       stdio: "inherit",
       env: {
         ...process.env,
-        ...(existsSync(keyPath)
+        ...(keyPath && apnsKeyId && apnsTeamId && existsSync(keyPath)
           ? {
               ARDEN_APNS_KEY_PATH: keyPath,
-              ARDEN_APNS_KEY_ID: APNS_KEY_ID,
-              ARDEN_APNS_TEAM_ID: APNS_TEAM_ID
+              ARDEN_APNS_KEY_ID: apnsKeyId,
+              ARDEN_APNS_TEAM_ID: apnsTeamId
             }
           : {})
       }

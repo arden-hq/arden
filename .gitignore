@@ -10,8 +10,7 @@ build/
 *.db
 *.db-shm
 *.db-wal
-.claude/*
-!.claude/skills/
+.claude/
 .*.node-gyp/
 .arden-tmp/
 apps/desktop/release/
