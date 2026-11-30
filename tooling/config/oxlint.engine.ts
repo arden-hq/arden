@@ -302,7 +302,6 @@ export default defineConfig({
     ".local/**",
     "apps/desktop/**",
     "apps/ios/**",
-    "docs/vault/**",
     "tooling/config/oxlint.desktop.ts",
     "tooling/config/depcruise.desktop.cjs",
     "tooling/app.mjs",

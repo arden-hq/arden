@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Sets the nine GitHub Actions secrets the release workflow needs
-# (.github/workflows/release.yml, docs/releasing.md). Run it yourself: it reads
+# (.github/workflows/release-desktop.yml, docs/releasing.md). Run it yourself: it reads
 # what is on this Mac, opens the two web pages it needs, asks only for what they
 # show, and never prints a secret.
 set -euo pipefail
 
-REPO="${REPO:-arden-hq/arden-app}"
+REPO="${REPO:-arden-hq/arden}"
+ENV_NAME="${ENV_NAME:-release}"
 # The App Store Connect API key used for notarization (W9ZS69LT3M is the APNs key).
 API_KEY_ID="${API_KEY_ID:-A78752J4QB}"
 API_KEY_FILE="$HOME/.appstoreconnect/private_keys/AuthKey_${API_KEY_ID}.p8"
@@ -13,8 +14,8 @@ CERT_NAME="Developer ID Application: Timur Ganiev (95656N7448)"
 
 command -v gh >/dev/null || { echo "Install the GitHub CLI (gh) first."; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "Run: gh auth login"; exit 1; }
-set_file() { gh secret set "$1" -R "$REPO" < "$2"; }
-set_value() { printf '%s' "$2" | gh secret set "$1" -R "$REPO"; }
+set_file() { gh secret set "$1" -R "$REPO" --env "$ENV_NAME" < "$2"; }
+set_value() { printf '%s' "$2" | gh secret set "$1" -R "$REPO" --env "$ENV_NAME"; }
 
 echo "Setting release secrets on $REPO"
 echo
@@ -33,7 +34,7 @@ if ! security export -k login.keychain-db -t identities -f pkcs12 -P "$P12_PASSW
   P12="${P12/#\~/$HOME}"
   [ -f "$P12" ] || { echo "     Not found: $P12"; exit 1; }
   read -r -s -p "     The password you set when exporting it: " P12_PASSWORD; echo
-  base64 -i "$P12" | gh secret set CSC_LINK -R "$REPO"
+  base64 -i "$P12" | gh secret set CSC_LINK -R "$REPO" --env "$ENV_NAME"
   set_value CSC_KEY_PASSWORD "$P12_PASSWORD"
   unset P12_PASSWORD
   rm -f "$P12"
@@ -53,7 +54,7 @@ done
 [ -n "$KEY" ] || { echo "     No private key for \"$CERT_NAME\" in the login keychain."; exit 1; }
 openssl pkcs12 -export -legacy -inkey "$KEY" -in "$WORK/cert.pem" -passout "pass:$P12_PASSWORD" -out "$WORK/devid.p12" 2>/dev/null \
   || openssl pkcs12 -export -inkey "$KEY" -in "$WORK/cert.pem" -passout "pass:$P12_PASSWORD" -out "$WORK/devid.p12"
-base64 -i "$WORK/devid.p12" | gh secret set CSC_LINK -R "$REPO"
+base64 -i "$WORK/devid.p12" | gh secret set CSC_LINK -R "$REPO" --env "$ENV_NAME"
 set_value CSC_KEY_PASSWORD "$P12_PASSWORD"
 unset P12_PASSWORD
 fi
@@ -86,5 +87,5 @@ set_value R2_SECRET_ACCESS_KEY "$R2_SECRET"
 unset R2_SECRET
 
 echo
-echo "Done. Secrets on $REPO:"
-gh secret list -R "$REPO"
+echo "Done. Secrets on $REPO ($ENV_NAME):"
+gh secret list -R "$REPO" --env "$ENV_NAME"

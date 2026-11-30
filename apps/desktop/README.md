@@ -1,19 +1,19 @@
 # Arden desktop
 
-The Arden app for macOS. It is an Electron client. It starts the Arden server (`@arden-hq/server`, from the engine repository) as a child process and talks to it.
+The Arden app for macOS. It is an Electron client. It starts the Arden server (`@arden-hq/server`, in `apps/server`) as a child process and talks to it.
 
 ## Run
 
-You need Node.js 26 or later and Bun 1.4.4 or later. `just install` builds the engine at the commit in `.engine-pin`. To run against your own engine checkout, see `just engine local` in the root `AGENTS.md`.
+You need Node.js 26 or later and Bun 1.4.4 or later.
 
 ```bash
-just install          # from the app root
+just install          # from the repo root
 just app              # your data in ~/.arden, live refresh
 just app built        # the production renderer, no dev server
 just app test         # an empty profile, deleted on exit
 ```
 
-`just app` installs again first when `.engine-pin` or `bun.lock` changed, and stops at once, naming the folder, when a process already holds port 5175. It builds the server bundle from the engine package, then starts Electron and Vite. Flags after the mode go to `scripts/dev.mjs`: `--background`, `--drive`, `--profile=<dir>`, `--local-relay`, `--remote-debugging-port=<n>`.
+`just app` installs again first when `bun.lock` changed, and stops at once, naming the folder, when a process already holds port 5175. It builds the workspace server bundle, then starts Electron and Vite. Flags after the mode go to `scripts/dev.mjs`: `--background`, `--drive`, `--profile=<dir>`, `--local-relay`, `--remote-debugging-port=<n>`.
 
 `--background` starts Arden with its server and no window, the way it is after you close the window: the Dock icon and menu bar item stay, and opening Arden shows the window. The installed app takes it as `open -g -a Arden --args --background`, when Arden is not running: `open` on a running Arden reopens it, which shows the window. A second instance started with `--background` quits and leaves the running one as it is.
 

@@ -8,7 +8,6 @@ const places = [
   "SECURITY.md",
   "docs/**",
   "apps/server/docs/**",
-  "apps/ios/ALIGNMENT.md",
   ".claude/skills/**",
   "apps/server/src/prompts/authored/**",
   "apps/server/src/browser/procedures/POMERADO-LICENSE.md"

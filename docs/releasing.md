@@ -1,16 +1,12 @@
 # Releasing Arden
 
-What the next release carries and what waits: [release-plan.md](release-plan.md). Update it
-when a change lands on `main` or is deferred; move the shipped section out when you release.
-
 ## How to release
 
 On `main`, clean and up to date:
 
 1. **Write the release notes** `docs/releases/<version>.md` (the version `just release`
-   will pick; it names it if you are unsure) from `git log v<last version>..main` and
-   [release-plan.md](release-plan.md)'s "Next release" section. Leave `draft: true` in
-   for the owner to review; they remove it and commit the file.
+   will pick; it names it if you are unsure) from `git log v<last version>..main`.
+   Leave `draft: true` in for review; remove it and commit the file before releasing.
 2. **Time the new migrations on a copy of the owner's database** (the release agent does
    this; never on `~/.arden` itself):
    `(cd apps/server && bun run build && node scripts/perf-migrate.mjs <copy of arden.db>)`.
@@ -69,7 +65,7 @@ and the Arden menu's What's new lists the history.
 
 **Labels.** A PR into `main` that changes `apps/` or `libs/` needs exactly one of
 `release: major`, `release: minor`, `release: patch`, `release: none` (checked by
-`.github/workflows/release-label.yml`). Docs- or landing-only PRs need none.
+`.github/workflows/release-label.yml`). Docs-only PRs need none.
 
 **Roll back.** `just release-rollback <previous version>` pushes `publish-v<version>`
 and the Release workflow's publish job switches the feed back (details below).

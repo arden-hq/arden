@@ -116,7 +116,7 @@ const runDesktop = async (extraArgs) => {
   process.exitCode = Math.max(process.exitCode ?? 0, ...results.map(({ code }) => code ?? 1))
 }
 
-const isDesktopTarget = (target) => target.startsWith("apps/desktop") || target.startsWith("docs/vault")
+const isDesktopTarget = (target) => target.startsWith("apps/desktop")
 const flags = args.filter((arg) => arg.startsWith("-"))
 const targets = args.filter((arg) => !arg.startsWith("-"))
 
