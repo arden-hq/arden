@@ -6,7 +6,7 @@ import type {
   StreamOverflowEvent,
   StreamSnapshotEvent
 } from "@arden-hq/protocol"
-import { HISTORY_WINDOW, type HistoryResponse } from "@arden-hq/protocol/chat"
+import { ACTIVE_WORK, HISTORY_WINDOW, type HistoryResponse } from "@arden-hq/protocol/chat"
 import { errorMessage } from "@arden-hq/std/errors"
 import { randomUUID } from "node:crypto"
 import {
@@ -396,6 +396,18 @@ const captureResumeProjection = Effect.fn("ChatEventStream.captureResumeProjecti
   }
 })
 
+const stripSnapshotRawMessages = (history: HistoryRead["history"]): HistoryRead["history"] => ({
+  ...history,
+  messages: [],
+  active_work_tail:
+    history.active_work_tail.kind === ACTIVE_WORK.running
+      ? {
+          ...history.active_work_tail,
+          work: { ...history.active_work_tail.work, messages: [] }
+        }
+      : history.active_work_tail
+})
+
 const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
   readonly events: ChatEventStore["Service"]
   readonly history: ChatHistory["Service"]
@@ -410,7 +422,9 @@ const readResume = Effect.fn("ChatEventStream.readResume")(function* (input: {
   timer?.mark("resume_capture_queue")
   const loaded = yield* input.history.read({ sessionId, ...RESUME_HISTORY })
   timer?.mark("resume_history")
-  const history = boundConversationWindow(loaded.history, RESUME_HISTORY_CAPACITY_BYTES)
+  const history = stripSnapshotRawMessages(
+    boundConversationWindow(loaded.history, RESUME_HISTORY_CAPACITY_BYTES)
+  )
   const checkpointSequence = history.runtime.checkpoint_seq
   const appliedSequence = history.runtime.latest_event_seq
   const active = yield* events.activeProjection({

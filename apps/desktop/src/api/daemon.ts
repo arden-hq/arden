@@ -53,6 +53,23 @@ const WRITE_ADMISSIONS = 3;
 
 type DaemonAdmission = (signal?: AbortSignal) => Promise<void>;
 
+const NON_INVALIDATING_STREAM_EVENTS = new Set([
+  "stream_keepalive",
+  "stream_live",
+  "TEXT_MESSAGE_CONTENT",
+  "REASONING_MESSAGE_CONTENT",
+  "TOOL_CALL_ARGS",
+  "TOOL_CALL_OUTPUT_DELTA"
+]);
+
+function shouldInvalidateReads(events: ReadonlyArray<unknown> | undefined): boolean {
+  if (events === undefined || events.length === 0) return false;
+  return events.some((event) => {
+    if (typeof event !== "object" || event === null || !("type" in event)) return true;
+    return typeof event.type !== "string" || !NON_INVALIDATING_STREAM_EVENTS.has(event.type);
+  });
+}
+
 function createDaemonClient({
   bridge,
   fetch = (url, init) => globalThis.fetch(url, init),
@@ -86,7 +103,9 @@ function createDaemonClient({
   const events = createDaemonEvents({ access, fetch: answered });
 
   const readsInFlight = new Map<string, Promise<DaemonResponse>>();
-  events.onData(() => readsInFlight.clear());
+  events.onData((payload) => {
+    if (shouldInvalidateReads(payload.events)) readsInFlight.clear();
+  });
 
   const request = (daemonRequest: DaemonRequest, signal?: AbortSignal): Promise<DaemonResponse> => {
     const method = daemonRequest.method ?? "GET";
