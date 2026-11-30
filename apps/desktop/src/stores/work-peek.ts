@@ -93,16 +93,17 @@ function getSpanCache(state: State) {
 
 function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
   const cache = getSpanCache(state);
-  const key = `${turnId}\u0000${replyId ?? ""}`;
+  const key = replyId === null ? `${turnId}\u0000\u0000` : `${turnId}\u0000:${replyId}`;
   const cached = cache.spans.get(key);
   if (cached !== undefined) return cached;
   const { messages } = state;
   const request = requestTurnIds(state, turnId);
-  const all: UiMessage[] = [];
+  let all: UiMessage[];
   if (request.length === 1) {
     const rows = cache.byTurnId.get(request[0] ?? "");
-    if (rows !== undefined) all.push(...rows);
+    all = rows === undefined ? [] : rows.slice();
   } else {
+    all = [];
     const wanted = new Set(request);
     for (const id of state.order) {
       const row = messages.get(id);

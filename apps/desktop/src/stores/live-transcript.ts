@@ -470,9 +470,9 @@ export function applyLiveTranscriptEvent(
     text: string
   ) => {
     const id = role === UI_ROLE.reasoning ? (reasoningMessageIds.get(rawId) ?? rawId) : rawId;
-    if (role === UI_ROLE.reasoning && reasoningMessageIds.get(rawId) !== id)
-      editReasoningMessageIds().set(rawId, id);
-    else activeAssistantMessageId = id;
+    if (role === UI_ROLE.reasoning) {
+      if (reasoningMessageIds.get(rawId) !== id) editReasoningMessageIds().set(rawId, id);
+    } else activeAssistantMessageId = id;
     const existing = messages.get(id);
     const isAsst = role === UI_ROLE.assistant;
     if (
