@@ -50,7 +50,7 @@ public actor RelayClient {
         case connecting(URLSessionWebSocketTask)
         case linked(URLSessionWebSocketTask)
         case handshaking(URLSessionWebSocketTask, Curve25519.KeyAgreement.PrivateKey)
-        case ready(URLSessionWebSocketTask, E2EChannel)
+        case ready(URLSessionWebSocketTask, E2EChannel, UUID)
         case stopped
     }
 
@@ -72,10 +72,11 @@ public actor RelayClient {
     private var readyWaiters: [UUID: CheckedContinuation<Void, Error>] = [:]
 
     private static let readyTimeout: Duration = .seconds(20)
+    private static let requestTimeout: Duration = .seconds(30)
 
     private var socket: URLSessionWebSocketTask? {
         switch phase {
-        case .connecting(let socket), .linked(let socket), .handshaking(let socket, _), .ready(let socket, _): socket
+        case .connecting(let socket), .linked(let socket), .handshaking(let socket, _), .ready(let socket, _, _): socket
         case .idle, .disconnected, .stopped: nil
         }
     }
@@ -122,7 +123,7 @@ public actor RelayClient {
         }
         leaveRequested = true
         switch phase {
-        case .linked(let socket), .handshaking(let socket, _), .ready(let socket, _):
+        case .linked(let socket), .handshaking(let socket, _), .ready(let socket, _, _):
             try? await sendLeave(on: socket)
         default: break
         }
@@ -227,7 +228,17 @@ public actor RelayClient {
         if let body { message["body"] = try JSONSerialization.jsonObject(with: body, options: .fragmentsAllowed) }
         return try await withCheckedThrowingContinuation { continuation in
             requests[rid] = continuation
-            Task { try? await self.sendApp(message) }
+            Task {
+                do {
+                    try await self.sendApp(message)
+                } catch {
+                    self.failRequest(rid, with: (error as? Failure) ?? .connectionLost)
+                }
+            }
+            Task {
+                try? await Task.sleep(for: Self.requestTimeout)
+                self.failRequest(rid, with: Failure.connectionLost)
+            }
         }
     }
 
@@ -249,7 +260,15 @@ public actor RelayClient {
         ]
         return try await withCheckedThrowingContinuation { continuation in
             commands[cid, default: PendingCommand(message: message, continuations: [])].continuations.append(continuation)
-            Task { try? await self.sendApp(message) }
+            Task {
+                do {
+                    try await self.sendApp(message)
+                } catch {
+                    if case .stopped = self.phase {
+                        self.failCommand(cid, with: (error as? Failure) ?? .connectionLost)
+                    }
+                }
+            }
         }
     }
 
@@ -358,7 +377,16 @@ public actor RelayClient {
         guard let first = body.first else { return }
         if first == UInt8(ascii: "{") {
             guard let json = try JSONSerialization.jsonObject(with: body) as? [String: Any],
-                  json["t"] as? String == "hs2",
+                  let kind = json["t"] as? String
+            else { return }
+            if kind == "rehandshake" {
+                if case .handshaking = phase { return }
+                parts = [:]
+                failRequests(.connectionLost)
+                if socket != nil { try await beginHandshake() }
+                return
+            }
+            guard kind == "hs2",
                   let e = (json["e"] as? String).flatMap(Base64URL.decode),
                   let macEphemeral = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: e),
                   case .handshaking(let socket, let phoneEphemeral) = phase
@@ -369,13 +397,13 @@ public actor RelayClient {
                 macStatic: try Curve25519.KeyAgreement.PublicKey(rawRepresentation: paired.macAgreementKey),
                 macEphemeral: macEphemeral
             )
-            phase = .ready(socket, E2EChannel(keys: keys, isPhone: true))
+            phase = .ready(socket, E2EChannel(keys: keys, isPhone: true), UUID())
             try await resume()
             return
         }
-        guard case .ready(let socket, var channel) = phase else { return }
+        guard case .ready(let socket, var channel, let channelId) = phase else { return }
         let plaintext = try channel.open(body, aad: E2E.aad(from: paired.macId, to: paired.device.deviceId))
-        phase = .ready(socket, channel)
+        phase = .ready(socket, channel, channelId)
         guard let message = try JSONSerialization.jsonObject(with: plaintext) as? [String: Any] else { return }
         try await handleApp(message)
     }
@@ -403,12 +431,13 @@ public actor RelayClient {
             let data = try JSONSerialization.data(withJSONObject: message["data"] ?? NSNull(), options: .fragmentsAllowed)
             sub.lastSeq = seq
             sub.unacked += 1
+            let shouldAck = sub.unacked >= 32
+            if shouldAck { sub.unacked = 0 }
+            subscriptions[sid] = sub
             sub.continuation.yield(.event(seq: seq, data: data))
-            if sub.unacked >= 32 {
-                sub.unacked = 0
+            if shouldAck {
                 try? await sendApp(["t": "ack", "sid": sid, "seq": seq])
             }
-            subscriptions[sid] = sub
         case "reset":
             guard let sid = message["sid"] as? String, var sub = subscriptions[sid] else { return }
             sub.lastSeq = 0
@@ -445,6 +474,7 @@ public actor RelayClient {
             let streams = subscriptions.mapValues { $0.lastSeq }
             try await sendApp(["t": "resume", "streams": streams, "pending": Array(commands.keys)])
             for (sid, sub) in subscriptions {
+                guard subscriptions[sid] != nil else { continue }
                 var message: [String: Any] = ["t": "sub", "sid": sid, "path": sub.path]
                 if sub.lastSeq > 0 { message["from_seq"] = sub.lastSeq }
                 try await sendApp(message)
@@ -497,9 +527,19 @@ public actor RelayClient {
 
     private func lostMac() {
         if let socket { phase = .linked(socket) }
+        parts = [:]
         failRequests(.macUnreachable)
         failCommands(.macUnreachable)
         failWaiters(.macUnreachable)
+    }
+
+    private func failRequest(_ rid: String, with error: Error) {
+        requests.removeValue(forKey: rid)?.resume(throwing: error)
+    }
+
+    private func failCommand(_ cid: String, with error: Error) {
+        guard let pending = commands.removeValue(forKey: cid) else { return }
+        for continuation in pending.continuations { continuation.resume(throwing: error) }
     }
 
     private func failRequests(_ failure: Failure) {
@@ -552,10 +592,27 @@ public actor RelayClient {
     }
 
     private func sendSealed(_ plaintext: Data) async throws {
-        guard case .ready(let socket, var channel) = phase else { throw Failure.macUnreachable }
+        guard case .ready(let socket, var channel, let channelId) = phase else { throw Failure.macUnreachable }
         let body = try channel.seal(plaintext, aad: E2E.aad(from: paired.device.deviceId, to: paired.macId))
-        phase = .ready(socket, channel)
-        try await sendMsg(body: body)
+        phase = .ready(socket, channel, channelId)
+        do {
+            try await sendMsg(body: body)
+        } catch {
+            if case .ready(let currentSocket, _, let currentChannelId) = phase,
+               currentSocket === socket, currentChannelId == channelId {
+                parts = [:]
+                phase = .linked(socket)
+                failRequests(.connectionLost)
+                Task {
+                    do {
+                        try await self.beginHandshake()
+                    } catch {
+                        socket.cancel(with: .goingAway, reason: nil)
+                    }
+                }
+            }
+            throw error
+        }
     }
 
     private func sendMsg(body: Data) async throws {

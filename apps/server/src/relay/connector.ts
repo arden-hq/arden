@@ -450,8 +450,12 @@ export class RelayConnector {
     const device = this.#devices.get(from)
     if (device === undefined) return
     if (body[0] === BodyKind.Handshake) return this.#handshake(device, body)
+    if (body[0] !== BodyKind.Frame) return
     const link = this.#links.get(from)
-    if (link === undefined || body[0] !== BodyKind.Frame) return
+    if (link === undefined) {
+      this.#sendRehandshake(from)
+      return
+    }
     try {
       const plaintext = link.cipher.open(
         body,
@@ -465,7 +469,16 @@ export class RelayConnector {
     } catch (cause) {
       this.#options.log("warning", "Phone session dropped", { cause: errorMessage(cause) })
       this.#dropLink(from)
+      this.#sendRehandshake(from)
     }
+  }
+
+  readonly #rehandshakeSent = new Set<string>()
+
+  #sendRehandshake(dev: string): void {
+    if (this.#rehandshakeSent.has(dev)) return
+    this.#rehandshakeSent.add(dev)
+    this.#send({ t: "msg", to: dev, id: uuidv7() }, utf8(JSON.stringify({ t: "rehandshake" })))
   }
 
   #handshake(device: PairedDevice, body: Uint8Array): void {
@@ -486,6 +499,7 @@ export class RelayConnector {
       return
     }
     this.#dropLink(device.dev)
+    this.#rehandshakeSent.delete(device.dev)
     this.#send(
       { t: "msg", to: device.dev, id: uuidv7() },
       utf8(JSON.stringify({ t: "hs2", e: toB64url(ephemeral.publicKey) }))
