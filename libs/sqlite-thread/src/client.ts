@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Scope, Semaphore, Stream } from "effect"
+import { Context, Duration, Effect, Option, Scope, Semaphore, Stream } from "effect"
 import { Reactivity } from "effect/unstable/reactivity"
 import { SqlClient, SqlError, Statement } from "effect/unstable/sql"
 import type { SqlConnection } from "effect/unstable/sql"
@@ -44,6 +44,7 @@ const causeOf = (error: Extract<SqliteThreadReply, { ok: false }>["error"]): unk
 
 interface Lane {
   readonly connection: SqlConnection.Connection
+  readonly exec: (script: string) => Effect.Effect<void, SqlError.SqlError>
   readonly waiting: () => number
   readonly permit: Semaphore.Semaphore
   held: boolean
@@ -102,7 +103,7 @@ const openLane = Effect.fn("SqliteThread.openLane")(function* (
   const send = (
     sql: string,
     params: ReadonlyArray<unknown>,
-    request: Pick<SqliteThreadRequest, "shape" | "prepared" | "raw">
+    request: Pick<SqliteThreadRequest, "shape" | "prepared" | "raw" | "exec">
   ): Effect.Effect<unknown, SqlError.SqlError> =>
     Effect.withFiber((fiber) => {
       const safeIntegers = Context.get(fiber.context, SqlClient.SafeIntegers)
@@ -144,8 +145,34 @@ const openLane = Effect.fn("SqliteThread.openLane")(function* (
     executeStream: () => Stream.die("executeStream not implemented")
   }
 
-  return { connection, waiting: () => pending.size, permit: yield* Semaphore.make(1), held: false }
+  return {
+    connection,
+    exec: (script) =>
+      send(script, [], { shape: "objects", prepared: false, raw: false, exec: true }).pipe(
+        Effect.asVoid
+      ),
+    waiting: () => pending.size,
+    permit: yield* Semaphore.make(1),
+    held: false
+  }
 })
+
+const batchExecutors = new WeakMap<
+  SqlClient.SqlClient,
+  (script: string) => Effect.Effect<void, SqlError.SqlError>
+>()
+
+export const execBatch = (
+  sql: SqlClient.SqlClient,
+  statements: ReadonlyArray<string>
+): Effect.Effect<void, SqlError.SqlError> => {
+  if (statements.length === 0) return Effect.void
+  const run = batchExecutors.get(sql)
+  if (run === undefined) {
+    return Effect.forEach(statements, (statement) => sql.unsafe(statement), { discard: true })
+  }
+  return run(statements.join(";\n"))
+}
 
 export const makeSqliteThreadClient = Effect.fn("makeSqliteThreadClient")(function* (
   config: SqliteThreadClientConfig
@@ -161,8 +188,9 @@ export const makeSqliteThreadClient = Effect.fn("makeSqliteThreadClient")(functi
     prepareCacheSize: 200
   }
   const count = config.readonly === true ? Math.max(1, Math.floor(config.connections ?? 1)) : 1
-  const lanes: Array<Lane> = []
-  for (let i = 0; i < count; i++) lanes.push(yield* openLane(options))
+  const lanes = yield* Effect.forEach(Array.from({ length: count }), () => openLane(options), {
+    concurrency: "unbounded"
+  })
   const load = (lane: Lane) => (lane.held ? Number.MAX_SAFE_INTEGER : lane.waiting())
   const pick = (): Lane => lanes.reduce((best, lane) => (load(lane) < load(best) ? lane : best))
 
@@ -190,11 +218,24 @@ export const makeSqliteThreadClient = Effect.fn("makeSqliteThreadClient")(functi
       )
     })
   )
-  return yield* SqlClient.make({
+  const client = yield* SqlClient.make({
     acquirer,
     compiler: Statement.makeCompilerSqlite(),
     transactionAcquirer,
     beginTransaction: "BEGIN IMMEDIATE",
     spanAttributes: [["db.system.name", "sqlite"]]
   })
+  if (lanes.length === 1) {
+    const singleLane = lanes[0]!
+    batchExecutors.set(client, (script) =>
+      Effect.serviceOption(client.transactionService).pipe(
+        Effect.flatMap((open) =>
+          Option.isSome(open)
+            ? singleLane.exec(script)
+            : singleLane.permit.withPermits(1)(singleLane.exec(script))
+        )
+      )
+    )
+  }
+  return client
 })

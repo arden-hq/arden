@@ -1,3 +1,4 @@
+import { execBatch } from "@arden-hq/sqlite-thread"
 import { DatabaseSync } from "node:sqlite"
 import { Effect, Option, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
@@ -311,9 +312,10 @@ export const initializeSchema = Effect.fn("SqlitePersistence.initializeSchema")(
           `SQLite auto_vacuum mode is ${autoVacuum}; the current storage baseline requires INCREMENTAL (2)`
         )
       yield* sql.withTransaction(
-        Effect.forEach(databaseSchema.statements, (statement) => sql.unsafe(statement), {
-          discard: true
-        }).pipe(Effect.andThen(sql.unsafe(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION}`)))
+        execBatch(sql, [
+          ...databaseSchema.statements,
+          `PRAGMA user_version = ${LATEST_SCHEMA_VERSION}`
+        ])
       )
     }
     yield* probeSchemaManifest(sql)

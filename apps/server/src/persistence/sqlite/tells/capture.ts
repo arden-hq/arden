@@ -1,3 +1,4 @@
+import { execBatch } from "@arden-hq/sqlite-thread"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/unstable/sql"
 import { tableTells, type TableTell, type TellKind } from "./tables.js"
@@ -66,7 +67,7 @@ export const captureStatements: ReadonlyArray<string> = [
 ]
 
 export const installCapture = (sql: SqlClient.SqlClient): Effect.Effect<void, SqlError, never> =>
-  Effect.forEach(captureStatements, (statement) => sql.unsafe(statement), { discard: true })
+  execBatch(sql, captureStatements)
 
 export const touch = (
   sql: SqlClient.SqlClient,

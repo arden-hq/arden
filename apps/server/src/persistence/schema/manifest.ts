@@ -71,7 +71,10 @@ const manifestOf = (statements: ReadonlyArray<string>): ReadonlyArray<SchemaMani
   }
 }
 
+let cachedReferenceManifest: ReadonlyArray<SchemaManifestRow> | undefined
+
 export const buildReferenceSchemaManifest = (): ReadonlyArray<SchemaManifestRow> => {
+  if (cachedReferenceManifest !== undefined) return cachedReferenceManifest
   const rows = manifestOf(databaseSchema.statements)
   const declared = [
     ...databaseSchema.tables.map((name) => `table:${name}`),
@@ -96,6 +99,7 @@ export const buildReferenceSchemaManifest = (): ReadonlyArray<SchemaManifestRow>
       ].join("; ")
     )
   }
+  cachedReferenceManifest = rows
   return rows
 }
 

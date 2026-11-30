@@ -23,6 +23,7 @@ export interface SqliteThreadRequest {
   readonly prepared: boolean
   readonly raw: boolean
   readonly safeIntegers: boolean
+  readonly exec?: boolean | undefined
 }
 
 interface SqliteThreadError {
@@ -83,7 +84,8 @@ const database = new DatabaseSync(options.filename, {
 })
 database.exec(`PRAGMA busy_timeout = ${options.busyTimeoutMs}`)
 if (options.wal && !options.readonly) enableWal(database)
-execWithBusyRetry(database, "PRAGMA cache_size = -64000; PRAGMA temp_store = MEMORY")
+const cacheSizeKb = options.readonly ? -16000 : -32000
+execWithBusyRetry(database, `PRAGMA cache_size = ${cacheSizeKb}; PRAGMA temp_store = MEMORY`)
 
 interface PreparedStatement {
   readonly statement: StatementSync
@@ -164,6 +166,10 @@ const run = (request: SqliteThreadRequest): unknown => {
 }
 
 const runStatement = (request: SqliteThreadRequest): unknown => {
+  if (request.exec === true) {
+    database.exec(request.sql)
+    return []
+  }
   const prepared = request.prepared ? prepare(request.sql) : undefined
   const statement = prepared === undefined ? database.prepare(request.sql) : prepared.statement
   const hasColumns = prepared === undefined ? statement.columns().length > 0 : prepared.hasColumns
