@@ -483,7 +483,10 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
       })
       const page = await runEffect(
         services.transcript
-          .page(pageQuery(session.sessionId, input))
+          .page({
+            ...pageQuery(session.sessionId, input),
+            excludeRoles: [ROLE.developer, ROLE.handoff]
+          })
           .pipe(
             Effect.mapError((error: TranscriptQueryFailure) =>
               toolFailure(
@@ -498,7 +501,10 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
       )
       const roles = input.role_filter === undefined ? undefined : new Set(input.role_filter)
       const records = page.records.filter(
-        (r) => r.role !== ROLE.developer && (roles === undefined || roles.has(r.role))
+        (r) =>
+          r.role !== ROLE.developer &&
+          r.role !== ROLE.handoff &&
+          (roles === undefined || roles.has(r.role))
       )
       const source_refs: Array<SourceRef> = [
         readSource(input.session_ref, session, records, input.around_seq, ctx.run.sessionId),

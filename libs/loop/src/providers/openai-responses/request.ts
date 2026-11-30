@@ -867,6 +867,9 @@ const buildPayload = (
         ],
         false
       )
+    } else if (message.role === ROLE.handoff) {
+      const content = textContent(message)
+      if (content.length > 0) push([{ role: ROLE.assistant, content }], false)
     } else {
       const replay = responseItems(
         message,

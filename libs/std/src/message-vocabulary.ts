@@ -4,6 +4,7 @@ export const ROLE = {
   user: "user",
   interaction: "interaction",
   assistant: "assistant",
+  handoff: "handoff",
   tool: "tool"
 } as const
 export type Role = (typeof ROLE)[keyof typeof ROLE]

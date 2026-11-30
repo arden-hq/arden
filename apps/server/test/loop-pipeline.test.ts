@@ -163,7 +163,7 @@ describe("2-phase loop pipeline", () => {
             kind: LOOP_COMPACTION_RESULT.replacement,
             messages: [
               {
-                role: ROLE.user,
+                role: ROLE.handoff,
                 message_id: "handoff-2",
                 created_at: "2026-11-26T10:00:00.000Z",
                 compaction: { kind: COMPACTION_KIND.sessionHandoff },
@@ -214,7 +214,7 @@ describe("2-phase loop pipeline", () => {
 
     const initialHistory: ReadonlyArray<ChatRunnerMessage> = [
       {
-        role: ROLE.user,
+        role: ROLE.handoff,
         message_id: "handoff-0",
         created_at: "2026-11-26T09:00:00.000Z",
         compaction: { kind: COMPACTION_KIND.sessionHandoff },

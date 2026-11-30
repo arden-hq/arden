@@ -280,7 +280,7 @@ export const makeSessionContext = ({
             const backgroundResultRefs = copyStrings(previousReceipt.background_result_refs)
             const message: StoredMessageEnvelope = {
               message_id: compactionId,
-              role: ROLE.assistant,
+              role: ROLE.handoff,
               created_at: DateTime.formatIso(yield* DateTime.now),
               content: previous.content ?? "",
               compaction: {
@@ -345,8 +345,8 @@ export const makeSessionContext = ({
                 session_id, message_id, seq, role, message_json, client_id, created_at, search_text
               ) VALUES (
                 ${row.session_id}, ${renewedHandoff.message.message_id}, ${sequence},
-                'assistant', ${renewedHandoff.messageJson}, NULL, ${renewedHandoff.message.created_at},
-                ${typeof renewedHandoff.message.content === "string" ? renewedHandoff.message.content : null})`
+                ${ROLE.handoff}, ${renewedHandoff.messageJson}, NULL, ${renewedHandoff.message.created_at},
+                NULL)`
             yield* sql`
               INSERT INTO chat_compactions (
                 compaction_id, session_id, boundary_seq, messages_before, messages_after, created_at

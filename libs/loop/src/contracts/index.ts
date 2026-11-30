@@ -212,6 +212,10 @@ export interface AssistantMessage extends MessageFields {
   readonly origin?: MessageOrigin
   readonly stopped?: true
 }
+export interface HandoffMessage extends MessageFields {
+  readonly role: typeof ROLE.handoff
+  readonly content: string | ReadonlyArray<Metadata>
+}
 export interface ToolResultMessage extends MessageFields {
   readonly role: typeof ROLE.tool
   readonly tool_call_id: string
@@ -225,6 +229,7 @@ export type ChatMessage =
   | UserMessage
   | InteractionMessage
   | AssistantMessage
+  | HandoffMessage
   | ToolResultMessage
 export type ModelMessage = ChatMessage
 export type Role = ChatMessage["role"]

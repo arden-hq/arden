@@ -237,7 +237,12 @@ const makeDailySummaryRunner = (
           )
           for (const record of [...page.records].reverse()) {
             const time = DateTime.toEpochMillis(record.createdAt)
-            if (time >= endMs || record.role === ROLE.system || record.role === ROLE.developer)
+            if (
+              time >= endMs ||
+              record.role === ROLE.system ||
+              record.role === ROLE.developer ||
+              record.role === ROLE.handoff
+            )
               continue
             if (record.role === ROLE.tool) continue
             if (time < startMs) continue

@@ -14,14 +14,13 @@ import { cutText } from "@arden-hq/std/text"
 import { utcStamp } from "@arden-hq/std/time"
 import { randomUUID } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
-import { Option, Predicate, Schema } from "effect"
+import { Option, Schema } from "effect"
 import {
   localInstructionManifest,
   renderLocalInstructions,
   type LocalInstructionManifestEntry
 } from "../context/local-instructions.js"
 import { localTargetOf, type LocalTargetKind } from "../execution/local-target.js"
-import { isSessionHandoff } from "../persistence/transcript/model.js"
 import { ownerText } from "../persistence/transcript/owner-words.js"
 import { currentIso } from "../runtime/clock.js"
 import type {
@@ -314,9 +313,6 @@ const MAX_OWNER_MESSAGES = 5
 const MAX_OWNER_MESSAGE_CHARS = 500
 const MAX_OWNER_TOTAL_CHARS = 2_000
 
-const isHandoffMessage = (message: ChatMessage): boolean =>
-  Predicate.isObject(message.compaction) && isSessionHandoff(message.compaction.kind)
-
 export const ownerInstructionsDue = (messages: ReadonlyArray<ChatMessage>): boolean => {
   let turns = 0
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -327,7 +323,7 @@ export const ownerInstructionsDue = (messages: ReadonlyArray<ChatMessage>): bool
       message.arden_context_source === OWNER_INSTRUCTIONS_SOURCE
     )
       return false
-    if (isHandoffMessage(message)) return true
+    if (message.role === ROLE.handoff) return true
     if (message.role !== ROLE.assistant) continue
     turns += 1
     if (turns >= OWNER_RECITAL_TURNS) return true

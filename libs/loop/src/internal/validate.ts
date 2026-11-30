@@ -58,6 +58,7 @@ export const decodeMessage = (value: unknown): ChatMessage => {
   switch (value.role) {
     case ROLE.system:
     case ROLE.developer:
+    case ROLE.handoff:
       if (!isTextOrBlocks(value.content))
         fail(`${value.role} content must be a string or content-block array`)
       return value as ChatMessage

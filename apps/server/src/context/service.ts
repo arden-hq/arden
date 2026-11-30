@@ -565,7 +565,7 @@ const makeHandoff = Effect.fn("ContextCompaction.makeHandoff")(function* (
   }
   const envelope: StoredMessageEnvelope = {
     message_id: compactionId,
-    role: ROLE.assistant,
+    role: ROLE.handoff,
     created_at: DateTime.formatIso(createdAt),
     content: handoffContent({ ...snapshot, summary }),
     compaction: {
@@ -584,11 +584,11 @@ const makeHandoff = Effect.fn("ContextCompaction.makeHandoff")(function* (
   }
   return {
     messageId: compactionId,
-    role: ROLE.assistant,
+    role: ROLE.handoff,
     envelope,
     clientId: null,
     createdAt,
-    searchText: summary,
+    searchText: null,
     compaction: receipt
   }
 })

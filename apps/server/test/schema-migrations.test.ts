@@ -398,4 +398,87 @@ describe("schema migrations", () => {
       from: BASELINE_VERSION
     })
   })
+
+  it("migration 217 moves compaction handoffs to role handoff, clears search_text, and recounts visible messages", () => {
+    createBaseline()
+    const beforeHandoff = migrations.filter((m) => m.version < 217)
+    const handoffOnly = migrations.filter((m) => m.version === 217)
+    const result = withDatabase((database) => {
+      runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, beforeHandoff)
+      const at = "2026-11-20T00:00:00.000Z"
+      database.exec(`INSERT INTO sessions (
+          session_id, public_ref, started_at, last_activity,
+          context_from_seq, context_head_seq, active_message_count, visible_message_count
+        ) VALUES ('s-1', 'chat-1', '${at}', '${at}', 1, 2, 2, 2)`)
+      const reply = JSON.stringify({
+        message_id: "m-reply",
+        role: "assistant",
+        created_at: at,
+        content: "Shipped the release."
+      })
+      const handoff = JSON.stringify({
+        message_id: "m-handoff",
+        role: "assistant",
+        created_at: at,
+        content: "[Session State Handoff]\n\n### Active objective\nZebra summary",
+        compaction: {
+          compaction_id: "m-handoff",
+          kind: "session_handoff",
+          messages_before: 2,
+          messages_after: 1,
+          preserved_tail_ids: ["m-reply"]
+        }
+      })
+      database
+        .prepare(
+          `INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at, search_text)
+           VALUES ('s-1', 'm-reply', 1, 'assistant', ?, '${at}', 'Shipped the release.')`
+        )
+        .run(reply)
+      database
+        .prepare(
+          `INSERT INTO session_messages (session_id, message_id, seq, role, message_json, created_at, search_text)
+           VALUES ('s-1', 'm-handoff', 2, 'assistant', ?, '${at}', 'Zebra summary')`
+        )
+        .run(handoff)
+      database.exec(`INSERT INTO chat_compactions (
+          compaction_id, session_id, boundary_seq, messages_before, messages_after, created_at
+        ) VALUES ('m-handoff', 's-1', 2, 2, 1, '${at}')`)
+      runMigrations(database, { kind: "pending", from: 216 }, handoffOnly)
+      return {
+        rows: database
+          .prepare(
+            `SELECT message_id, role, json_extract(message_json, '$.role') AS json_role, search_text
+             FROM session_messages WHERE session_id = 's-1' ORDER BY seq`
+          )
+          .all(),
+        ftsHits: database
+          .prepare(
+            `SELECT count(*) AS count FROM session_messages_fts WHERE session_messages_fts MATCH 'Zebra'`
+          )
+          .get(),
+        session: database
+          .prepare(`SELECT visible_message_count FROM sessions WHERE session_id = 's-1'`)
+          .get()
+      }
+    })
+    expect(result).toEqual({
+      rows: [
+        {
+          message_id: "m-reply",
+          role: "assistant",
+          json_role: "assistant",
+          search_text: "Shipped the release."
+        },
+        {
+          message_id: "m-handoff",
+          role: "handoff",
+          json_role: "handoff",
+          search_text: null
+        }
+      ],
+      ftsHits: { count: 0 },
+      session: { visible_message_count: 1 }
+    })
+  })
 })

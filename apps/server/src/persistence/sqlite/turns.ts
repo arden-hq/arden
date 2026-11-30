@@ -127,8 +127,8 @@ export const conversationMessagePredicate = (sql: SqlClient.SqlClient): Statemen
       OR ${agentResultMessagePredicate(sql)}
       OR (${communicationToldSql(sql)} AND COALESCE(json_extract(m.message_json, '$.communication.shown'), 1) <> 0)
     ))
-    OR (m.role = ${ROLE.assistant} AND m.search_text IS NOT NULL AND json_extract(m.message_json, '$.compaction') IS NULL)
-    OR (m.role = ${ROLE.assistant} AND json_extract(m.message_json, '$.compaction') IS NULL
+    OR (m.role = ${ROLE.assistant} AND m.search_text IS NOT NULL)
+    OR (m.role = ${ROLE.assistant}
       AND EXISTS (SELECT 1 FROM json_each(m.message_json, '$.tool_calls') AS call WHERE ${conversationCallPredicate(sql)}))
   )`
 

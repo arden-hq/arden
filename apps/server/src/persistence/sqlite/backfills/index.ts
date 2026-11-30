@@ -834,6 +834,64 @@ const taskTextQuestionIdsBackfill: Backfill = {
   })
 }
 
+const HANDOFF_ROLE_BACKFILL = "handoff_role"
+
+const handoffRoleBackfill: Backfill = {
+  name: HANDOFF_ROLE_BACKFILL,
+  landed: "2026-11-30",
+  chunk: Effect.fn("HandoffRole.backfillChunk")(function* ({ cursor, limit }) {
+    const sql = yield* SqlClient.SqlClient
+    const after = Number(cursor ?? 0)
+    const [window] = yield* sql<{ readonly last: number | null; readonly rows: number }>`
+      SELECT max(message_rowid) AS last, count(*) AS rows FROM (
+        SELECT message_rowid FROM session_messages WHERE message_rowid > ${after}
+        ORDER BY message_rowid LIMIT ${limit})`
+    const last = window?.last ?? undefined
+    if (last === undefined) return { converted: 0, next: undefined }
+    const changed = yield* sql<{ readonly session_id: string }>`
+      UPDATE session_messages
+      SET role = ${ROLE.handoff},
+          message_json = json_set(message_json, '$.role', ${ROLE.handoff}),
+          search_text = NULL
+      WHERE message_rowid > ${after} AND message_rowid <= ${last}
+        AND role = ${ROLE.assistant}
+        AND instr(message_json, '"session_handoff"') > 0
+        AND json_valid(message_json)
+        AND json_extract(message_json, '$.compaction.kind') = 'session_handoff'
+      RETURNING session_id`
+    const sessionIds = [...new Set(changed.map((row) => row.session_id))]
+    if (sessionIds.length > 0) {
+      yield* sql`
+        UPDATE sessions
+        SET visible_message_count = (
+          SELECT COUNT(*) FROM session_messages AS m
+          WHERE m.session_id = sessions.session_id
+            AND (m.seq >= sessions.context_from_seq OR m.seq = sessions.context_head_seq)
+            AND NOT EXISTS (
+              SELECT 1 FROM session_context_hidden AS h
+              WHERE h.session_id = m.session_id AND h.seq = m.seq
+            )
+            AND m.role NOT IN (${ROLE.system}, ${ROLE.developer}, ${ROLE.handoff})
+            AND json_type(m.message_json, '$.forked_from') IS NOT 'text'
+        )
+        WHERE session_id IN ${sql.in(sessionIds)}`
+    }
+    return {
+      converted: changed.length,
+      next: (window?.rows ?? 0) < limit ? undefined : String(last)
+    }
+  }),
+  remaining: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const [row] = yield* sql<{ readonly n: number }>`
+      SELECT CASE WHEN state.finished_at IS NOT NULL THEN 0
+        ELSE max(0, COALESCE((SELECT max(message_rowid) FROM session_messages), 0)
+          - COALESCE(CAST(state.cursor AS INTEGER), 0)) END AS n
+      FROM (SELECT 1) LEFT JOIN data_backfills AS state ON state.name = ${HANDOFF_ROLE_BACKFILL}`
+    return row?.n ?? 0
+  })
+}
+
 export const backfills: ReadonlyArray<AnyBackfill> = checkBackfills([
   sessionForkOriginBackfill,
   pendingDecisionVisibilityBackfill,
@@ -854,5 +912,6 @@ export const backfills: ReadonlyArray<AnyBackfill> = checkBackfills([
   messageAuthorsBackfill,
   taskTextQuestionIdsBackfill,
   storedRefFormsBackfill,
-  storedReadFormsBackfill
+  storedReadFormsBackfill,
+  handoffRoleBackfill
 ])

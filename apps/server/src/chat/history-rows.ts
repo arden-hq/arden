@@ -85,7 +85,6 @@ import {
   wireSender
 } from "../persistence/transcript/interaction.js"
 import {
-  isSessionHandoff as isHandoffKind,
   TRANSCRIPT_RESULT_PREVIEW_CHARS,
   type TranscriptMessageRecord,
   type TranscriptPage
@@ -369,15 +368,10 @@ export const toolResultTexts = (
   return texts
 }
 
-const isSessionHandoff = (envelope: Readonly<Record<string, unknown>>): boolean => {
-  const receipt = envelope.compaction
-  return Predicate.isObject(receipt) && isHandoffKind(receipt.kind)
-}
-
 export const isConversationRecord = (record: TranscriptMessageRecord): boolean =>
   record.role !== ROLE.system &&
   record.role !== ROLE.developer &&
-  !isSessionHandoff(record.envelope) &&
+  record.role !== ROLE.handoff &&
   typeof record.envelope.forked_from !== "string"
 
 export const mergeTurnWorkRecords = (
@@ -575,7 +569,8 @@ export const projectMessage = (
   parentSource: ChatHandoffSource | undefined,
   assignment: AgentAssignment | undefined
 ): ProjectedMessage | null => {
-  if (record.role === ROLE.system || record.role === ROLE.developer) return null
+  if (record.role === ROLE.system || record.role === ROLE.developer || record.role === ROLE.handoff)
+    return null
   if (typeof record.envelope.forked_from === "string") return null
   if (isChatEventsMessage(record.envelope)) return null
   const envelope: Readonly<Record<string, unknown>> = record.envelope

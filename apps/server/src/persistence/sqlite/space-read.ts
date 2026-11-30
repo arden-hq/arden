@@ -97,6 +97,9 @@ const preserve = (op: SpaceStoreError["operation"], message: string, spaceId?: s
     (cause) => storeError(op, "storage", message, spaceId, cause)
   )
 
+const assistantTextSql = (reader: PersistenceDeps["reader"]) =>
+  reader`m.role = ${ROLE.assistant} AND TRIM(COALESCE(m.search_text, '')) <> ''`
+
 export const makeSpaceReads = (
   reader: PersistenceDeps["reader"]
 ): Pick<SpaceStore["Service"], "overview" | "detail"> => ({
@@ -108,8 +111,7 @@ export const makeSpaceReads = (
                d.inference_policy, d.mark, d.kind, d.created_at, d.updated_at, d.archived_at,
                d.pinned_position,
                (SELECT m.search_text FROM session_messages AS m
-                WHERE m.session_id = latest.session_id AND m.role = ${ROLE.assistant}
-                  AND TRIM(COALESCE(m.search_text, '')) <> ''
+                WHERE m.session_id = latest.session_id AND ${assistantTextSql(reader)}
                 ORDER BY m.seq DESC LIMIT 1) AS last_text
         FROM spaces AS d
         LEFT JOIN sessions AS latest ON latest.session_id = (
@@ -118,8 +120,7 @@ export const makeSpaceReads = (
             AND s.session_type = 'chat' AND s.parent_session_id IS NULL AND s.parent_message_id IS NULL
             AND EXISTS (
               SELECT 1 FROM session_messages AS m
-              WHERE m.session_id = s.session_id AND m.role = ${ROLE.assistant}
-                AND TRIM(COALESCE(m.search_text, '')) <> ''
+              WHERE m.session_id = s.session_id AND ${assistantTextSql(reader)}
             )
           ORDER BY s.last_activity DESC, s.session_id DESC LIMIT 1
         )
@@ -242,7 +243,7 @@ export const makeSpaceReads = (
         SELECT session_id FROM space_conversations WHERE space_id = ${validSpaceId}`
       const sessionColumns = reader`s.session_id, s.public_ref, s.name, s.last_activity,
         (SELECT m.search_text FROM session_messages AS m
-         WHERE m.session_id = s.session_id AND m.role = ${ROLE.assistant}
+         WHERE m.session_id = s.session_id AND ${assistantTextSql(reader)}
          ORDER BY m.seq DESC LIMIT 1) AS last_text,
         (SELECT summary FROM chat_summaries WHERE session_id = s.session_id) AS summary`
       const recentRows = yield* reader<SessionDetailRow>`

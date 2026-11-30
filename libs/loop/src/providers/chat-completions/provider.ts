@@ -362,6 +362,12 @@ const buildPayload = (
               deferWhileCallsPending: false
             }
           ]
+        case ROLE.handoff: {
+          const content = textContent(message, label)
+          return content.length === 0
+            ? []
+            : [{ items: [{ role: ROLE.assistant, content }], deferWhileCallsPending: false }]
+        }
         case ROLE.assistant: {
           const item = assistantItem(message, route, label)
           if (item === undefined) return []

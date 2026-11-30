@@ -35,7 +35,6 @@ import {
 } from "../persistence/tools/store.js"
 import {
   StoredMessageEnvelopeSchema,
-  isSessionHandoff as isHandoffKind,
   type StoredMessageEnvelope
 } from "../persistence/transcript/model.js"
 import { WorkStore } from "../persistence/work/store.js"
@@ -117,16 +116,6 @@ const hasToolCalls = (message: ChatMessage): boolean =>
 
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0
-
-const isSessionHandoff = (message: ChatMessage): boolean => {
-  const compaction = message.compaction
-  return (
-    typeof compaction === "object" &&
-    compaction !== null &&
-    "kind" in compaction &&
-    isHandoffKind(compaction.kind)
-  )
-}
 
 export const makeResultHistoryProjector = (
   input: ResultHistoryProjectorInput
@@ -221,12 +210,7 @@ export const makeResultHistoryProjector = (
         )
       }
 
-      if (
-        !rootAssigned &&
-        raw.role === ROLE.assistant &&
-        !isSessionHandoff(raw) &&
-        !initialMessageIds.has(sourceId)
-      ) {
+      if (!rootAssigned && raw.role === ROLE.assistant && !initialMessageIds.has(sourceId)) {
         rootSourceId = sourceId
         rootAssigned = true
       }
@@ -315,12 +299,7 @@ export const makeResultHistoryProjector = (
           })
         )
       }
-      if (
-        !rootAssigned &&
-        raw.role === ROLE.assistant &&
-        !isSessionHandoff(raw) &&
-        !initialMessageIds.has(sourceId)
-      ) {
+      if (!rootAssigned && raw.role === ROLE.assistant && !initialMessageIds.has(sourceId)) {
         rootSourceId = sourceId
         rootAssigned = true
       }

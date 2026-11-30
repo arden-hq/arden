@@ -265,26 +265,31 @@ export const makeTranscriptQueries = ({
           queryError("page", input.sessionId, "Invalid transcript page query", cause)
         )
       )
+      const excluded = query.excludeRoles
+      const roleFilter =
+        excluded === undefined || excluded.length === 0
+          ? sql``
+          : sql`AND m.role NOT IN ${sql.in(excluded)}`
       const rows: ReadonlyArray<TranscriptRow> = yield* TranscriptPageQuerySchema.match(query, {
         Latest: (q) =>
           sql<TranscriptRow>`SELECT ${selectCols} FROM session_messages AS m
-            WHERE m.session_id = ${q.sessionId} ORDER BY m.seq DESC LIMIT ${q.limit}`.pipe(
+            WHERE m.session_id = ${q.sessionId} ${roleFilter} ORDER BY m.seq DESC LIMIT ${q.limit}`.pipe(
             Effect.map((items) => Array.from(items).reverse())
           ),
         Before: (q) =>
           sql<TranscriptRow>`SELECT ${selectCols} FROM session_messages AS m
-            WHERE m.session_id = ${q.sessionId} AND m.seq < ${q.sequence}
+            WHERE m.session_id = ${q.sessionId} AND m.seq < ${q.sequence} ${roleFilter}
             ORDER BY m.seq DESC LIMIT ${q.limit}`.pipe(
             Effect.map((items) => Array.from(items).reverse())
           ),
         After: (q) =>
           sql<TranscriptRow>`SELECT ${selectCols} FROM session_messages AS m
-            WHERE m.session_id = ${q.sessionId} AND m.seq > ${q.sequence}
+            WHERE m.session_id = ${q.sessionId} AND m.seq > ${q.sequence} ${roleFilter}
             ORDER BY m.seq ASC LIMIT ${q.limit}`,
         Around: (q) =>
           sql<TranscriptRow>`SELECT ${selectCols} FROM session_messages AS m
             WHERE m.session_id = ${q.sessionId}
-              AND m.seq >= ${Math.max(0, q.sequence - Math.floor(q.limit / 2))}
+              AND m.seq >= ${Math.max(0, q.sequence - Math.floor(q.limit / 2))} ${roleFilter}
             ORDER BY m.seq ASC LIMIT ${q.limit}`
       })
       return yield* buildPage(
@@ -294,11 +299,11 @@ export const makeTranscriptQueries = ({
         ({ first, last }) =>
           Effect.all({
             before:
-              sql`SELECT 1 FROM session_messages WHERE session_id = ${query.sessionId} AND seq < ${first} LIMIT 1`.pipe(
+              sql`SELECT 1 FROM session_messages AS m WHERE m.session_id = ${query.sessionId} AND m.seq < ${first} ${roleFilter} LIMIT 1`.pipe(
                 Effect.map((r) => r.length > 0)
               ),
             after:
-              sql`SELECT 1 FROM session_messages WHERE session_id = ${query.sessionId} AND seq > ${last} LIMIT 1`.pipe(
+              sql`SELECT 1 FROM session_messages AS m WHERE m.session_id = ${query.sessionId} AND m.seq > ${last} ${roleFilter} LIMIT 1`.pipe(
                 Effect.map((r) => r.length > 0)
               )
           }),

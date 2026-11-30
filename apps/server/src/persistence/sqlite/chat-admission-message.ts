@@ -231,7 +231,6 @@ const latestVisibleActivityMs = Effect.fn("SqliteChatWriteStore.latestVisibleAct
         SELECT message.created_at FROM session_messages AS message
         WHERE message.session_id = ${sessionId}
           AND ${chatActivitySql(sql, sql`message.message_json`)}
-          AND COALESCE(json_extract(message.message_json, '$.compaction.kind'), '') <> 'session_handoff'
         ORDER BY message.seq DESC LIMIT 1
       )
       UNION ALL

@@ -21,6 +21,7 @@ export const MessageRoleSchema = S.Literals([
   "user",
   "interaction",
   "assistant",
+  "handoff",
   "tool"
 ] as const)
 
@@ -90,7 +91,11 @@ export const isWrittenByPerson = (m: {
 
 export const visibleMessageCount = (messages: ReadonlyArray<StoredMessageEnvelope>): number =>
   messages.filter(
-    (m) => m.role !== ROLE.system && m.role !== ROLE.developer && typeof m.forked_from !== "string"
+    (m) =>
+      m.role !== ROLE.system &&
+      m.role !== ROLE.developer &&
+      m.role !== ROLE.handoff &&
+      typeof m.forked_from !== "string"
   ).length
 
 export const withoutTurnStamp = (message: StoredMessageEnvelope): StoredMessageEnvelope => {
@@ -174,10 +179,13 @@ export const TranscriptMessageDraftSchema = S.Struct({
     const issues = envelopeIssues(m)
     const rec = m.compaction
     const enc = isRecord(m.envelope.compaction) ? m.envelope.compaction : null
+    if (m.role === ROLE.handoff && m.searchText !== null) {
+      issues.push({ path: ["searchText"], issue: "a handoff message must not carry search text" })
+    }
     if (rec !== null) {
       issues.push(
         ...collect([
-          [m.role !== ROLE.assistant, ["role"], "a session handoff must be an assistant message"],
+          [m.role !== ROLE.handoff, ["role"], "a session handoff must be a handoff message"],
           [
             rec.compactionId !== m.messageId,
             ["compaction", "compactionId"],
@@ -266,7 +274,8 @@ export type TranscriptPage = (typeof TranscriptPageSchema)["Type"]
 
 const pageBase = {
   sessionId: NE,
-  limit: S.Int.check(S.isBetween({ minimum: 1, maximum: 250 }))
+  limit: S.Int.check(S.isBetween({ minimum: 1, maximum: 250 })),
+  excludeRoles: Opt(S.Array(MessageRoleSchema).check(S.isUnique()))
 } as const
 export const TranscriptPageQuerySchema = S.Union([
   S.Struct({ _tag: S.Literal("Latest"), ...pageBase }),

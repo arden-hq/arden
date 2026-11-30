@@ -22,7 +22,9 @@ import type { RunPolicy } from "../src/execution/policy.js"
 import { toolFacts } from "../src/tools/approval-decision.js"
 import { makeOnboardingFinishTool } from "../src/tools/onboarding.js"
 import { sessionSearchTools } from "../src/tools/session-search.js"
+import { sessionTools } from "../src/tools/sessions.js"
 import { StorageSessionStore } from "../src/persistence/storage/session-store.js"
+import { backfills } from "../src/persistence/sqlite/backfills/index.js"
 
 import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { serverRunContext } from "./kit.js"
@@ -369,6 +371,174 @@ it("ending Getting started tells clients the chat changed", async () => {
       const before = (yield* told)[0]?.count ?? 0
       expect(yield* sessions.finishOnboarding(chat.sessionId)).toBe(true)
       expect((yield* told)[0]?.count).toBe(before + 1)
+    })
+  )
+})
+
+it("Space overview, unseen, and detail previews skip compaction handoffs", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore
+      const spaces = yield* SpaceStore
+      const sql = yield* SqlClient.SqlClient
+      const main = yield* mainSpace
+      const chat = yield* sessions.create({ name: "Release" })
+      const handoffOnly = yield* sessions.create({ name: "Rewound" })
+      const later = "2026-11-20T00:05:00.000Z"
+      const newest = "2026-11-20T00:10:00.000Z"
+      yield* appendMessagesInTransaction(
+        sql,
+        chat.sessionId,
+        [
+          { message_id: "ask", role: ROLE.user, content: "How did it go?", created_at: AT },
+          {
+            message_id: "reply",
+            role: ROLE.assistant,
+            content: "Shipped the release.",
+            created_at: AT
+          }
+        ],
+        AT,
+        "post",
+        "ask"
+      )
+      const handoff = {
+        message_id: "handoff-1",
+        role: ROLE.handoff,
+        created_at: later,
+        content: "[Session State Handoff]\n\n### Active objective\nFinish release",
+        compaction: {
+          compaction_id: "handoff-1",
+          kind: "session_handoff",
+          messages_before: 2,
+          messages_after: 1,
+          preserved_tail_ids: []
+        }
+      }
+      yield* sql`INSERT INTO session_messages (
+          session_id, message_id, seq, role, message_json, created_at, search_text
+        ) VALUES (
+          ${chat.sessionId}, ${handoff.message_id}, 2, ${ROLE.handoff},
+          ${JSON.stringify(handoff)}, ${later}, NULL
+        )`
+      yield* sql`INSERT INTO session_messages (
+          session_id, message_id, seq, role, message_json, created_at, search_text
+        ) VALUES (
+          ${handoffOnly.sessionId}, 'handoff-2', 0, ${ROLE.handoff},
+          ${JSON.stringify({ ...handoff, message_id: "handoff-2", created_at: newest })},
+          ${newest}, NULL
+        )`
+      yield* sql`UPDATE sessions SET has_unread = 1, last_activity = ${later} WHERE session_id = ${chat.sessionId}`
+      yield* sql`UPDATE sessions SET last_activity = ${newest} WHERE session_id = ${handoffOnly.sessionId}`
+
+      const overview = yield* spaces.overview()
+      const mainSummary = overview.spaces.find((space) => space.key === main.space_id)
+      expect(mainSummary?.last_line).toEqual({ kind: "line", text: "Shipped the release." })
+      expect(mainSummary?.unseen).toEqual({
+        kind: "unseen",
+        at: AT,
+        session_id: chat.sessionId,
+        line: "Shipped the release."
+      })
+      expect(overview.unseen).toEqual([
+        {
+          space_id: main.space_id,
+          space_title: "Main",
+          at: AT,
+          session_id: chat.sessionId,
+          line: "Shipped the release."
+        }
+      ])
+
+      const detail = yield* spaces.detail(main.space_id)
+      expect(detail?.sessions.map((session) => [session.session_id, session.last_line])).toEqual([
+        [handoffOnly.sessionId, null],
+        [chat.sessionId, "Shipped the release."]
+      ])
+
+      const chatRef = detail?.sessions.find((s) => s.session_id === chat.sessionId)?.session_ref
+      if (chatRef === undefined) return yield* Effect.die("missing session_ref")
+      const readTool = (yield* sessionTools).find((tool) => tool.definition.name === "session_read")
+      if (readTool === undefined) return yield* Effect.die("no session_read tool")
+      const readResult = yield* Effect.promise(() =>
+        Promise.resolve(
+          readTool.execute(
+            { session_ref: chatRef, limit: 1 },
+            {
+              toolCallId: "read-1",
+              signal: new AbortController().signal,
+              run: serverRunContext({
+                sessionId: chat.sessionId,
+                runId: "run",
+                authority: person(chat.sessionId)
+              }),
+              messages: []
+            }
+          )
+        )
+      )
+      expect(readResult.content).toContain("Shipped the release.")
+      expect(readResult.content).not.toContain("Session State Handoff")
+      expect(readResult.content).not.toContain("More after:")
+    })
+  )
+})
+
+it("handoff_role backfill rewrites unindexed legacy handoff rows and recounts visible messages", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore
+      const sql = yield* SqlClient.SqlClient
+      const chat = yield* sessions.create({ name: "Forked" })
+      yield* appendMessagesInTransaction(
+        sql,
+        chat.sessionId,
+        [
+          { message_id: "ask", role: ROLE.user, content: "Hi", created_at: AT },
+          { message_id: "reply", role: ROLE.assistant, content: "Hello", created_at: AT }
+        ],
+        AT,
+        "post",
+        "ask"
+      )
+      const legacy = {
+        message_id: "copied-handoff",
+        role: ROLE.assistant,
+        created_at: AT,
+        content: "[Session State Handoff]\n\n### Active objective\nCopied zebra",
+        compaction: {
+          compaction_id: "copied-handoff",
+          kind: "session_handoff",
+          messages_before: 2,
+          messages_after: 1,
+          preserved_tail_ids: ["reply"]
+        }
+      }
+      yield* sql`INSERT INTO session_messages (
+          session_id, message_id, seq, role, message_json, created_at, search_text
+        ) VALUES (
+          ${chat.sessionId}, 'copied-handoff', 2, ${ROLE.assistant},
+          ${JSON.stringify(legacy)}, ${AT}, 'Copied zebra'
+        )`
+      yield* sql`UPDATE sessions SET visible_message_count = 3 WHERE session_id = ${chat.sessionId}`
+      const backfill = backfills.find((entry) => entry.name === "handoff_role")
+      if (backfill === undefined || "prepare" in backfill)
+        return yield* Effect.die("no handoff_role backfill")
+      const step = yield* backfill.chunk({ cursor: undefined, limit: 100 })
+      expect(step).toEqual({ converted: 1, next: undefined })
+      const [row] = yield* sql<{
+        readonly role: string
+        readonly json_role: string
+        readonly search_text: string | null
+      }>`SELECT role, json_extract(message_json, '$.role') AS json_role, search_text
+        FROM session_messages WHERE session_id = ${chat.sessionId} AND message_id = 'copied-handoff'`
+      expect(row).toEqual({ role: ROLE.handoff, json_role: ROLE.handoff, search_text: null })
+      const [fts] = yield* sql<{ readonly count: number }>`
+        SELECT count(*) AS count FROM session_messages_fts WHERE session_messages_fts MATCH 'zebra'`
+      expect(fts?.count).toBe(0)
+      const [session] = yield* sql<{ readonly visible_message_count: number }>`
+        SELECT visible_message_count FROM sessions WHERE session_id = ${chat.sessionId}`
+      expect(session?.visible_message_count).toBe(2)
     })
   )
 })
