@@ -14,9 +14,11 @@ export interface FullSizeIds {
   readonly agentRun: string
   readonly channel: string
   readonly space: string
+  readonly spaceRef: string
   readonly busyAutomation: string
   readonly freshAutomation: string
   readonly taskItem: string
+  readonly taskRef: string
 }
 
 const DAY = 86_400
@@ -134,8 +136,8 @@ export const seedFullSizeDatabase = (filename: string, options: SeedOptions = {}
          WHEN kind = 'agent' AND idx % 100 = 5 THEN 'error'
          ELSE 'completed' END`,
 
-      `INSERT INTO spaces (space_id, name, name_key, created_at, updated_at, archived_at)
-       SELECT 'space-' || ${pad(2, "n")}, 'Space ' || n, 'space ' || n, ${at("n * 3600")},
+      `INSERT INTO spaces (space_id, space_ref, name, name_key, created_at, updated_at, archived_at)
+       SELECT 'space-' || ${pad(2, "n")}, 'ref-space-' || ${pad(2, "n")}, 'Space ' || n, 'space ' || n, ${at("n * 3600")},
          ${at(`${span} - n * 3600`)}, CASE WHEN n >= ${SPACES - 2} THEN ${at(`${span} - 86400`)} END
        FROM nums WHERE n < ${SPACES}`,
 
@@ -381,15 +383,22 @@ export const seedFullSizeDatabase = (filename: string, options: SeedOptions = {}
            ELSE 'RUN_FINISHED' END AS event_type,
          CASE e.n
            WHEN 0 THEN json_object('type', 'RUN_STARTED', 'run_id', r.run_id, 'session_id', r.session_id,
-             'turn_id', r.run_id || '-u')
+             'turn_id', r.run_id || '-u', 'causes', json('[]'))
            WHEN 1 THEN json_object('type', 'TEXT_MESSAGE_START', 'message_id', r.run_id || '-a2', 'record', json_object('kind', 'part', 'record_id', r.run_id || '-a2'))
            WHEN 2 THEN json_object('type', 'TEXT_MESSAGE_CONTENT', 'message_id', r.run_id || '-a2',
              'delta', 'Done with item ' || r.run_id || '. ' || ${fillerText(300)})
-           WHEN 3 THEN json_object('type', 'TEXT_MESSAGE_END', 'message_id', r.run_id || '-a2')
+           WHEN 3 THEN json_object('type', 'TEXT_MESSAGE_END', 'message_id', r.run_id || '-a2',
+             'closure', json_object('kind', 'abandoned'), 'content_start', json_object('kind', 'unanchored'))
            WHEN 4 THEN json_object('type', 'TOOL_CALL_START', 'tool_call_id', 'call-' || r.idx || '-0',
-             'tool_call_name', 'web_search')
-           WHEN 5 THEN json_object('type', 'TOOL_CALL_END', 'tool_call_id', 'call-' || r.idx || '-0')
-           ELSE json_object('type', 'RUN_FINISHED', 'run_id', r.run_id, 'turn_id', r.run_id || '-u') END AS data_json,
+             'tool_call_name', 'web_search', 'execution', 'runtime', 'parent', json_object('kind', 'root'),
+             'display_name', 'web_search', 'title', json_object('kind', 'untitled'), 'kind', 'tool',
+             'icon', json_object('kind', 'plain'), 'noun', json_object('kind', 'unnamed'),
+             'source', json_object('kind', 'unsourced'), 'presentation', 'work')
+           WHEN 5 THEN json_object('type', 'TOOL_CALL_END', 'tool_call_id', 'call-' || r.idx || '-0',
+             'execution', 'runtime')
+           ELSE json_object('type', 'RUN_FINISHED', 'run_id', r.run_id, 'turn_id', r.run_id || '-u',
+             'usage', json_object('kind', 'unmetered'), 'context', json_object('kind', 'unmeasured'),
+             'message_count', 0) END AS data_json,
          json_object('runId', r.run_id) AS attributes_json,
          r.start_s + e.n * 5 AS at_s
        FROM runs AS r JOIN nums AS e ON e.n < 7`,
@@ -471,8 +480,10 @@ export const seedFullSizeDatabase = (filename: string, options: SeedOptions = {}
     agentRun: `run-${String(AGENT_FROM).padStart(5, "0")}`,
     channel: "channel-001",
     space: "space-00",
+    spaceRef: "ref-space-00",
     busyAutomation: "auto-00",
     freshAutomation: "auto-03",
-    taskItem: `item-${String(SPACE_TASKS - 1).padStart(5, "0")}`
+    taskItem: `item-${String(SPACE_TASKS - 1).padStart(5, "0")}`,
+    taskRef: `ref-item-${String(SPACE_TASKS - 1).padStart(5, "0")}`
   }
 }

@@ -159,6 +159,7 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/spaces": ["/spaces"],
     "/spaces/overview": ["/spaces/overview"],
     "/spaces/archived": ["/spaces/archived"],
+    "/spaces/by-ref/:spaceRef": [`/spaces/by-ref/${ids.spaceRef}`],
     "/spaces/:spaceId": [`/spaces/${ids.space}`],
     "/spaces/:spaceId/continuity/state": [`/spaces/${ids.space}/continuity/state`],
     "/proposals/:proposalId/history": [
@@ -170,6 +171,7 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     ],
     "/spaces/:spaceId/focus-choices/:questionId": [`/spaces/${ids.space}/focus-choices/${MISSING}`],
     "/sessions/:sessionId/answer-blocks": [`/sessions/${ids.chat}/answer-blocks`],
+    "/spaces/work/by-ref/:taskRef": [`/spaces/work/by-ref/${ids.taskRef}`],
     "/spaces/work/:itemId/history": [
       `/spaces/work/${ids.taskItem}/history${q({ after_version: "0", through: "head", limit: "50" })}`
     ],

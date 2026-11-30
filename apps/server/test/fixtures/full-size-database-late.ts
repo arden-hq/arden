@@ -25,9 +25,9 @@ export const lateSteps = ({
   OPEN_TASKS,
   growsWithHistory
 }: SeedScope): ReadonlyArray<string> => [
-  `INSERT INTO space_tasks (item_id, space_id, stable_key, text, status, owner, runs_in, created_at,
+  `INSERT INTO space_tasks (item_id, task_ref, space_id, stable_key, text, status, owner, runs_in, created_at,
      updated_at, completed_at, created_by)
-   SELECT 'item-' || ${pad(5, "n")}, 'space-' || ${pad(2, `n % ${SPACES - 2}`)}, 'task-' || n,
+   SELECT 'item-' || ${pad(5, "n")}, 'ref-item-' || ${pad(5, "n")}, 'space-' || ${pad(2, `n % ${SPACES - 2}`)}, 'task-' || n,
      'Follow up on item ' || n,
      CASE WHEN n >= ${SPACE_TASKS - OPEN_TASKS} THEN 'open' WHEN n % 10 < 9 THEN 'done' ELSE 'cancelled' END,
      CASE WHEN n % 3 = 0 THEN 'user' ELSE 'worker' END, 'background',
