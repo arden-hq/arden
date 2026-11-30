@@ -23,7 +23,7 @@ import {
   TranscriptQueryError,
   type TranscriptResultView
 } from "../transcript/queries.js"
-import { agentResultPresentation } from "./agent-result-presentation.js"
+import { agentResultPresentation, agentResultPresentations } from "./agent-result-presentation.js"
 import { decodeJson } from "./json.js"
 import { makeTranscriptSearches } from "./transcript-search.js"
 import {
@@ -68,21 +68,16 @@ const preserveTranscriptError =
       ? cause
       : queryError(operation, sessionId, message, cause)
 
-const makeDecodeRow = (sql: PersistenceDeps["reader"]) =>
-  Effect.fn("SqliteTranscriptQueries.decodeRow")(function* (row: TranscriptRow) {
+const decodeRowWithAgentResult = Effect.fn("SqliteTranscriptQueries.decodeRowWithAgentResult")(
+  function* (
+    row: TranscriptRow,
+    agentResult: Effect.Success<ReturnType<typeof agentResultPresentation>>
+  ) {
     const envelope = yield* decodeJson(StoredMessageEnvelopeSchema, row.message_json).pipe(
       Effect.mapError((cause) =>
         corruption(row.session_id, "Transcript message JSON is corrupt", cause)
       )
     )
-    const agentResult =
-      row.role === ROLE.interaction
-        ? yield* agentResultPresentation(sql, row.session_id, row.message_id).pipe(
-            Effect.mapError((cause) =>
-              corruption(row.session_id, "Could not read agent result", cause)
-            )
-          )
-        : undefined
     const createdAt = yield* Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString)(
       row.created_at
     ).pipe(
@@ -101,6 +96,42 @@ const makeDecodeRow = (sql: PersistenceDeps["reader"]) =>
     }).pipe(
       Effect.mapError((cause) =>
         corruption(row.session_id, "Transcript message row is corrupt", cause)
+      )
+    )
+  }
+)
+
+const makeDecodeRow = (sql: PersistenceDeps["reader"]) =>
+  Effect.fn("SqliteTranscriptQueries.decodeRow")(function* (row: TranscriptRow) {
+    const agentResult =
+      row.role === ROLE.interaction
+        ? yield* agentResultPresentation(sql, row.session_id, row.message_id).pipe(
+            Effect.mapError((cause) =>
+              corruption(row.session_id, "Could not read agent result", cause)
+            )
+          )
+        : undefined
+    return yield* decodeRowWithAgentResult(row, agentResult)
+  })
+
+const makeDecodeRows = (sql: PersistenceDeps["reader"]) =>
+  Effect.fn("SqliteTranscriptQueries.decodeRows")(function* (
+    sessionId: string,
+    rows: ReadonlyArray<TranscriptRow>
+  ) {
+    const interactionIds = rows
+      .filter((row) => row.role === ROLE.interaction)
+      .map((row) => row.message_id)
+    const agentResults =
+      interactionIds.length === 0
+        ? undefined
+        : yield* agentResultPresentations(sql, sessionId, interactionIds).pipe(
+            Effect.mapError((cause) => corruption(sessionId, "Could not read agent result", cause))
+          )
+    return yield* Effect.forEach(rows, (row) =>
+      decodeRowWithAgentResult(
+        row,
+        row.role === ROLE.interaction ? agentResults?.get(row.message_id) : undefined
       )
     )
   })
@@ -179,7 +210,7 @@ const makeToolCallCounts = (sql: SqlClient.SqlClient, conversationCall: Statemen
   })
 
 const buildPage = Effect.fn("SqliteTranscriptQueries.buildPage")(function* (
-  decodeRow: ReturnType<typeof makeDecodeRow>,
+  decodeRows: ReturnType<typeof makeDecodeRows>,
   sessionId: string,
   rows: ReadonlyArray<TranscriptRow>,
   hasMore: (bound: { readonly first: number; readonly last: number }) => Effect.Effect<
@@ -191,7 +222,7 @@ const buildPage = Effect.fn("SqliteTranscriptQueries.buildPage")(function* (
   >,
   corruptMessage: string
 ) {
-  const records: ReadonlyArray<TranscriptMessageRecord> = yield* Effect.forEach(rows, decodeRow)
+  const records: ReadonlyArray<TranscriptMessageRecord> = yield* decodeRows(sessionId, rows)
   const firstSequence = records[0]?.sequence ?? null
   const lastSequence = records[records.length - 1]?.sequence ?? null
   const edges =
@@ -216,6 +247,7 @@ export const makeTranscriptQueries = ({
   const workCarrierPredicate = workCarrierMessagePredicate(sql)
   const toolWorkCarrierPredicate = toolWorkCarrierMessagePredicate(sql)
   const decodeRow = makeDecodeRow(sql)
+  const decodeRows = makeDecodeRows(sql)
 
   const turnWorkFromWhere = (sessionId: string, turnId: string) => sql`
     FROM session_turns AS t
@@ -256,7 +288,7 @@ export const makeTranscriptQueries = ({
             ORDER BY m.seq ASC LIMIT ${q.limit}`
       })
       return yield* buildPage(
-        decodeRow,
+        decodeRows,
         query.sessionId,
         rows,
         ({ first, last }) =>
@@ -321,7 +353,7 @@ export const makeTranscriptQueries = ({
         Around: conversationAround
       })
       return yield* buildPage(
-        decodeRow,
+        decodeRows,
         query.sessionId,
         rows,
         ({ first, last }) =>
@@ -367,7 +399,7 @@ export const makeTranscriptQueries = ({
         ).reverse()
       }
       return yield* buildPage(
-        decodeRow,
+        decodeRows,
         query.sessionId,
         rows,
         ({ first, last }) =>
@@ -419,7 +451,7 @@ export const makeTranscriptQueries = ({
           queryError("page", sessionId, "Could not read accepted turn inputs", cause)
         )
       )
-      return (yield* Effect.forEach(rows, decodeRow)).map((record) => record.envelope)
+      return (yield* decodeRows(sessionId, rows)).map((record) => record.envelope)
     }),
     ownerMessagesAfter: makeOwnerMessagesAfter(sql, decodeRow),
     ownerWordsIn: makeOwnerWordsIn(sql),

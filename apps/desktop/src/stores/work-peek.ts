@@ -23,35 +23,9 @@ import { turnMeta } from "@/stores/ui-message";
 export type PeekTarget = Pick<WorkPeekState, "turnId" | "replyId">;
 const isReply = (row: UiMessage) => row.role === UI_ROLE.assistant && row.content.trim() !== "";
 
-function requestTurnIds(state: State, turnId: string): readonly string[] {
-  const runs: { readonly id: string; opens: boolean }[] = [];
-  const seen = new Map<string, (typeof runs)[number]>();
-  let asked = false;
-  for (const id of state.order) {
-    const row = state.messages.get(id);
-    if (!row) continue;
-    const asks =
-      row.role === UI_ROLE.automation ||
-      (row.role === UI_ROLE.user && !isHiddenUserRow(row) && row.startsTurn !== false);
-    if (row.turnId === null) {
-      asked ||= asks;
-      continue;
-    }
-    let run = seen.get(row.turnId);
-    if (!run) {
-      run = { id: row.turnId, opens: asked };
-      seen.set(row.turnId, run);
-      runs.push(run);
-      asked = false;
-    }
-    if (asks) run.opens = true;
-  }
-  const index = runs.findIndex((run) => run.id === turnId);
-  if (index < 0) return [turnId];
-  let [first, last] = [index, index];
-  while (first > 0 && !runs[first]?.opens) first -= 1;
-  while (last + 1 < runs.length && !runs[last + 1]?.opens) last += 1;
-  return runs.slice(first, last + 1).map((run) => run.id);
+interface RunEntry {
+  readonly id: string;
+  opens: boolean;
 }
 
 interface Span {
@@ -60,17 +34,21 @@ interface Span {
   readonly from: UiMessage | null;
   readonly reply: UiMessage | null;
 }
-let spanCache:
-  | {
-      readonly messages: State["messages"];
-      readonly order: State["order"];
-      readonly turnWork: State["turnWork"];
-      readonly byTurnId: Map<string, UiMessage[]>;
-      readonly spans: Map<string, Span>;
-    }
-  | undefined;
 
-function getSpanCache(state: State) {
+interface SpanCache {
+  readonly messages: State["messages"];
+  readonly order: State["order"];
+  readonly turnWork: State["turnWork"];
+  readonly byTurnId: Map<string, UiMessage[]>;
+  readonly runs: readonly RunEntry[];
+  readonly runIndexByTurnId: Map<string, number>;
+  readonly requestRows: Map<string, readonly UiMessage[]>;
+  readonly spans: Map<string, Span>;
+}
+
+let spanCache: SpanCache | undefined;
+
+function getSpanCache(state: State): SpanCache {
   const { messages, order, turnWork } = state;
   if (
     spanCache !== undefined &&
@@ -80,27 +58,70 @@ function getSpanCache(state: State) {
   )
     return spanCache;
   const byTurnId = new Map<string, UiMessage[]>();
+  const runs: RunEntry[] = [];
+  const runIndexByTurnId = new Map<string, number>();
+  let asked = false;
   for (const id of order) {
     const row = messages.get(id);
-    if (row?.turnId == null) continue;
+    if (!row) continue;
+    const asks =
+      row.role === UI_ROLE.automation ||
+      (row.role === UI_ROLE.user && !isHiddenUserRow(row) && row.startsTurn !== false);
+    if (row.turnId === null) {
+      asked ||= asks;
+      continue;
+    }
     const list = byTurnId.get(row.turnId);
     if (list === undefined) byTurnId.set(row.turnId, [row]);
     else list.push(row);
+    const existingIndex = runIndexByTurnId.get(row.turnId);
+    let run: RunEntry | undefined;
+    if (existingIndex === undefined) {
+      run = { id: row.turnId, opens: asked };
+      runIndexByTurnId.set(row.turnId, runs.length);
+      runs.push(run);
+      asked = false;
+    } else {
+      run = runs[existingIndex];
+    }
+    if (asks && run !== undefined) run.opens = true;
   }
-  spanCache = { messages, order, turnWork, byTurnId, spans: new Map() };
+  spanCache = {
+    messages,
+    order,
+    turnWork,
+    byTurnId,
+    runs,
+    runIndexByTurnId,
+    requestRows: new Map(),
+    spans: new Map()
+  };
   return spanCache;
 }
 
-function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
-  const cache = getSpanCache(state);
-  const key = replyId === null ? `${turnId}\u0000\u0000` : `${turnId}\u0000:${replyId}`;
-  const cached = cache.spans.get(key);
+function requestTurnIds(cache: SpanCache, turnId: string): readonly string[] {
+  const { runs, runIndexByTurnId } = cache;
+  const index = runIndexByTurnId.get(turnId);
+  if (index === undefined) return [turnId];
+  let [first, last] = [index, index];
+  while (first > 0 && !runs[first]?.opens) first -= 1;
+  while (last + 1 < runs.length && !runs[last + 1]?.opens) last += 1;
+  if (first === last) return [runs[first]?.id ?? turnId];
+  return runs.slice(first, last + 1).map((run) => run.id);
+}
+
+function requestRowsOf(
+  state: State,
+  cache: SpanCache,
+  request: readonly string[]
+): readonly UiMessage[] {
+  const groupKey = request[0] ?? "";
+  const cached = cache.requestRows.get(groupKey);
   if (cached !== undefined) return cached;
   const { messages } = state;
-  const request = requestTurnIds(state, turnId);
   let all: UiMessage[];
   if (request.length === 1) {
-    const rows = cache.byTurnId.get(request[0] ?? "");
+    const rows = cache.byTurnId.get(groupKey);
     all = rows === undefined ? [] : rows.slice();
   } else {
     all = [];
@@ -110,9 +131,12 @@ function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
       if (row?.turnId != null && wanted.has(row.turnId)) all.push(row);
     }
   }
-  const held = new Set(all.map((row) => row.id));
+  let held: Set<string> | undefined;
   for (const id of request) {
-    for (const rowId of selectTurnWork(state, id).page?.ids ?? []) {
+    const pageIds = selectTurnWork(state, id).page?.ids;
+    if (pageIds === undefined || pageIds.length === 0) continue;
+    held ??= new Set(all.map((row) => row.id));
+    for (const rowId of pageIds) {
       const paged = messages.get(rowId);
       if (!paged || paged.turnId !== id || held.has(rowId)) continue;
       held.add(rowId);
@@ -122,6 +146,17 @@ function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
       all.splice(before + 1, 0, paged);
     }
   }
+  cache.requestRows.set(groupKey, all);
+  return all;
+}
+
+function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
+  const cache = getSpanCache(state);
+  const key = replyId === null ? `${turnId}\u0000\u0000` : `${turnId}\u0000:${replyId}`;
+  const cached = cache.spans.get(key);
+  if (cached !== undefined) return cached;
+  const request = requestTurnIds(cache, turnId);
+  const all = requestRowsOf(state, cache, request);
   let span: Span = { rows: all, turnIds: request, from: null, reply: null };
   if (replyId !== null) {
     const end = all.findIndex((row) => row.id === replyId);
@@ -147,11 +182,8 @@ function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
 export const selectPeekTurnIds = (state: State, peek: PeekTarget): readonly string[] =>
   spanOf(state, peek).turnIds;
 export const selectRunSteps = (state: State, turnId: string): readonly ActivityItem[] =>
-  state.order
-    .flatMap((id) => {
-      const row = state.messages.get(id);
-      return row?.turnId === turnId ? activityItemsOf(row) : [];
-    })
+  (getSpanCache(state).byTurnId.get(turnId) ?? [])
+    .flatMap(activityItemsOf)
     .filter((item) => isPeekStep(item, toolDisplay));
 export const selectTurnSteps = (state: State, peek: PeekTarget): readonly ActivityItem[] =>
   spanOf(state, peek)
@@ -211,9 +243,13 @@ export function selectReplyHasWork(state: State, replyId: string): boolean {
   const turnId = state.messages.get(replyId)?.turnId;
   if (turnId == null) return false;
   const peek = { turnId, replyId };
-  if (selectTurnSteps(state, peek).length + selectTurnSpawnedChildIds(state, peek).length > 0)
+  const span = spanOf(state, peek);
+  if (
+    span.rows.some((row) => activityItemsOf(row).some((item) => isPeekStep(item, toolDisplay))) ||
+    selectTurnSpawnedChildIds(state, peek).length > 0
+  )
     return true;
-  const { turnIds, from, reply } = spanOf(state, peek);
+  const { turnIds, from, reply } = span;
   const to = reply?.sourceIndex;
   if (to == null) return false;
   const after = from?.sourceIndex ?? -Infinity;

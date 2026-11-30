@@ -31,6 +31,40 @@ export const agentResultPresentation = Effect.fn(function* (
   return preview === null ? result : { ...result, preview }
 })
 
+export const agentResultPresentations = Effect.fn(function* (
+  sql: SqlClient.SqlClient,
+  sessionId: string,
+  messageIds: ReadonlyArray<string>
+) {
+  const results = new Map<string, typeof StoredAgentResultSchema.Type>()
+  if (messageIds.length === 0) return results
+  const rows = yield* sql<{
+    readonly message_id: string
+    readonly session_id: string
+    readonly name: string
+    readonly content: string
+  }>`
+    SELECT d.message_id, child.session_id, COALESCE(NULLIF(child.name, ''), 'Agent') AS name, d.body AS content
+    FROM automation_deliveries d
+    JOIN chat_runs r ON r.run_id = json_extract(d.payload, '$.runIds[0]')
+    JOIN sessions child ON child.session_id = r.session_id
+    WHERE d.message_id IN ${sql.in(messageIds)}
+      AND json_extract(d.payload, '$.kind') = 'result'
+      AND json_extract(d.payload, '$.sessionId') = ${sessionId}
+      AND child.session_type = 'agent' AND child.parent_session_id = ${sessionId}`
+  for (const row of rows) {
+    if (results.has(row.message_id)) continue
+    const result = yield* Schema.decodeUnknownEffect(StoredAgentResultSchema)({
+      session_id: row.session_id,
+      name: row.name,
+      content: row.content
+    })
+    const preview = previewLine(result.content)
+    results.set(row.message_id, preview === null ? result : { ...result, preview })
+  }
+  return results
+})
+
 export const agentResultMessagePredicate = (
   sql: SqlClient.SqlClient
 ): Statement<Row> => sql`EXISTS (
