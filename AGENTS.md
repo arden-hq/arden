@@ -21,7 +21,7 @@ Task-specific guides live in `.agents/skills/` (`ts-style`, `verify`, `add-migra
 - **Component catalog:** read `apps/desktop/src/components/README.md` first. Feature code (`src/features`, `src/app`) composes shared primitives only; add missing roles to `src/components/` rather than creating per-screen copies.
 - **One owner per behavior:** fix bugs across the whole class of sites, not just the reported spot. Containers own child spacing and tokens (`--surface-inset`, `--r-self`); screens do not pass spacing overrides to structural primitives.
 - **Scrolling:** use `EdgeScroll` or `useScrollFade` / `fadeEdges` (`.scroll-fade` in `design/scroll.css`) instead of bare `overflow: auto`. Never use CSS scroll-driven animations (crashes Electron 43; guarded by `css:tokens`).
-- **Driving the app:** use `just app test --drive` (ephemeral profile, hidden window, never `~/.arden`) + `just drive <cmd>` (`apps/desktop/README.md`). Quit with `just drive stop`. Temporary demos go in gitignored `.local/demos/`.
+- **Driving the app:** use `just app test --drive` (ephemeral profile, hidden window, never `~/.arden`) + `just drive <cmd>` (`apps/desktop/README.md`). Quit with `just drive stop`. Temporary demos go in gitignored `.local/demos/`. Worktrees live in `../worktrees/<name>` (`just new <name>`, `just done`).
 
 ## Workspace and releases
 

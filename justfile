@@ -45,11 +45,12 @@ server:
 relay port="8787" db="relay.db":
     bun --conditions=arden-source apps/relay/src/bun/main.ts --port {{port}} --db {{db}}
 
-# New worktree ../arden-<name> on a branch from origin/main, with dependencies installed.
+# New worktree ../worktrees/<name> on a branch from origin/main (or local main), with APFS-cloned Electron and compiler cache.
+[positional-arguments]
 new name:
-    @node tooling/worktree.mjs new {{name}}
+    @node tooling/worktree.mjs new "$1"
 
-# Remove worktrees whose PR merged (or only arden-<name>), with their local branches. Keeps any with changes, a lock, a running process or commits not in the PR. `--dry-run` only reports.
+# Remove managed worktrees whose PR merged (or only <name>), with their local branches. Keeps any with changes, a lock, a running process or unmerged commits. `--dry-run` only reports.
 [positional-arguments]
 done *args:
     @node tooling/worktree.mjs done "$@"
