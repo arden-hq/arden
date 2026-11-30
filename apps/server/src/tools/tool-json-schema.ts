@@ -81,10 +81,15 @@ const objectRoot = (schema: JsonObject): JsonObject => {
   }
 }
 
+const jsonSchemaCache = new WeakMap<Schema.Constraint, JsonObject>()
+
 export const toolParametersJsonSchema = (schema: Schema.Constraint): JsonObject => {
+  const cached = jsonSchemaCache.get(schema)
+  if (cached !== undefined) return cached
   const document = Schema.toJsonSchemaDocument(schema)
   const root = objectRoot(document.schema)
-  return Object.keys(document.definitions).length > 0
-    ? { ...root, $defs: document.definitions }
-    : root
+  const result =
+    Object.keys(document.definitions).length > 0 ? { ...root, $defs: document.definitions } : root
+  jsonSchemaCache.set(schema, result)
+  return result
 }

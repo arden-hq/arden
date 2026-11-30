@@ -15,19 +15,23 @@ export const MAX_ACTIVE_PROJECTION_RESUME_DELAY_MS = 30_000;
 
 export function createSessionSyncState<Content, Event>({
   sessionId,
-  generation = 0
+  generation = 0,
+  appliedSequence = 0,
+  projection = { kind: "empty" }
 }: {
   sessionId: string;
   generation?: number;
+  appliedSequence?: number;
+  projection?: SessionSyncState<Content, Event>["projection"];
 }): SessionSyncState<Content, Event> {
   return {
     phase: "closed",
     sessionId,
     generation,
     observerCount: 0,
-    appliedSequence: 0,
+    appliedSequence,
     overflowRestarts: 0,
-    projection: { kind: "empty" }
+    projection
   };
 }
 

@@ -204,70 +204,73 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
         Effect.as(undefined)
       )
     )
-  const context = yield* Effect.all({
-    task: services.work.continuationContext(input.runId),
-    lineage: sessionLineage(services.sessions, input.sessionId),
-    directChildren: services.sessions.listDirectAgentChildren(input.sessionId),
-    chatTask: services.work.chatTask(input.sessionId),
-    threads:
-      memoryEnabled && origin.source === SESSION_ORIGIN_SOURCE.personal
-        ? services.focusChoices
-            .threads(input.sessionId)
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Thread locations unavailable", cause).pipe(Effect.as([]))
+  const context = yield* Effect.all(
+    {
+      task: services.work.continuationContext(input.runId),
+      lineage: sessionLineage(services.sessions, input.sessionId),
+      directChildren: services.sessions.listDirectAgentChildren(input.sessionId),
+      chatTask: services.work.chatTask(input.sessionId),
+      threads:
+        memoryEnabled && origin.source === SESSION_ORIGIN_SOURCE.personal
+          ? services.focusChoices
+              .threads(input.sessionId)
+              .pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Thread locations unavailable", cause).pipe(Effect.as([]))
+                )
               )
-            )
-        : Effect.succeed([]),
-    todo: services.todos.getOverride(input.sessionId),
-    spaceInstructions:
-      space === undefined
-        ? spaceInstructionsContext({
-            spaceId: origin.header?.spaceId ?? authority.owns.space_id ?? undefined,
-            actor: authority.actor,
-            spaces: services.spaces,
-            sessionId: input.sessionId,
-            runId: input.runId
-          })
-        : Effect.succeed(undefined),
-    spaceAsks: spaceAsksContext(
-      origin.header?.spaceId ?? undefined,
-      services.work,
-      space === undefined
-    ),
-    answerBlocks:
-      origin.source === SESSION_ORIGIN_SOURCE.personal
-        ? answerBlockNote(services.answerBlocks, input)
-        : Effect.succeed(undefined),
-    captureSpaces:
-      origin.source === SESSION_ORIGIN_SOURCE.personal &&
-      origin.special?.kind === SPECIAL_CHAT_KIND.capture
-        ? services.spaces.list().pipe(
-            Effect.map((spaces) =>
-              renderCaptureSpaces({
-                spaces,
-                chatInMain: origin.header?.spaceKind === SPACE_KIND.main
-              })
-            ),
-            warnUndefined("Capture Space list failed")
-          )
-        : Effect.succeed(undefined),
-    access:
-      authority.actor.kind !== ACTOR.automation && authority.actor.kind !== ACTOR.unrecorded
-        ? Effect.promise(() =>
-            effectiveAccessContext(services, {
+          : Effect.succeed([]),
+      todo: services.todos.getOverride(input.sessionId),
+      spaceInstructions:
+        space === undefined
+          ? spaceInstructionsContext({
+              spaceId: origin.header?.spaceId ?? authority.owns.space_id ?? undefined,
+              actor: authority.actor,
+              spaces: services.spaces,
               sessionId: input.sessionId,
-              runId: input.runId,
-              signal: input.signal,
-              authority
+              runId: input.runId
             })
-          )
-        : Effect.succeed(undefined),
-    skills: services.skills
-      .promptCatalog({ omit: new Set(omittedSkills(origin)) })
-      .pipe(warnUndefined("Skill catalog context failed")),
-    cliTools: services.cliTools.known().pipe(warnUndefined("Command-line tools context failed"))
-  })
+          : Effect.succeed(undefined),
+      spaceAsks: spaceAsksContext(
+        origin.header?.spaceId ?? undefined,
+        services.work,
+        space === undefined
+      ),
+      answerBlocks:
+        origin.source === SESSION_ORIGIN_SOURCE.personal
+          ? answerBlockNote(services.answerBlocks, input)
+          : Effect.succeed(undefined),
+      captureSpaces:
+        origin.source === SESSION_ORIGIN_SOURCE.personal &&
+        origin.special?.kind === SPECIAL_CHAT_KIND.capture
+          ? services.spaces.list().pipe(
+              Effect.map((spaces) =>
+                renderCaptureSpaces({
+                  spaces,
+                  chatInMain: origin.header?.spaceKind === SPACE_KIND.main
+                })
+              ),
+              warnUndefined("Capture Space list failed")
+            )
+          : Effect.succeed(undefined),
+      access:
+        authority.actor.kind !== ACTOR.automation && authority.actor.kind !== ACTOR.unrecorded
+          ? Effect.promise(() =>
+              effectiveAccessContext(services, {
+                sessionId: input.sessionId,
+                runId: input.runId,
+                signal: input.signal,
+                authority
+              })
+            )
+          : Effect.succeed(undefined),
+      skills: services.skills
+        .promptCatalog({ omit: new Set(omittedSkills(origin)) })
+        .pipe(warnUndefined("Skill catalog context failed")),
+      cliTools: services.cliTools.known().pipe(warnUndefined("Command-line tools context failed"))
+    },
+    { concurrency: 4 }
+  )
   const preparedSkills =
     origin.source === SESSION_ORIGIN_SOURCE.personal
       ? yield* requestedSkillsContext(services.skills, input.messages)

@@ -103,10 +103,10 @@ const modelsInUse = (
 }
 
 const similarity = (left: Float32Array, right: Float32Array): number => {
+  const length = Math.min(left.length, right.length)
   let score = 0
-  for (const [index, value] of left.entries()) {
-    const other = right[index]
-    if (other !== undefined) score += value * other
+  for (let i = 0; i < length; i++) {
+    score += (left[i] ?? 0) * (right[i] ?? 0)
   }
   return score
 }
@@ -469,8 +469,13 @@ const make = Effect.fn("WikiEmbeddingIndex.make")(function* () {
     const best = new Map<string, SemanticMemoryMatch>()
     for (const chunk of chunks) {
       if (versions.get(chunk.pageId) !== chunk.pageVersion) continue
-      const copied = Uint8Array.from(chunk.embedding)
-      const vec = new Float32Array(copied.buffer, copied.byteOffset, copied.byteLength / 4)
+      const raw = chunk.embedding
+      const aligned = raw.byteOffset % 4 === 0 ? raw : Uint8Array.from(raw)
+      const vec = new Float32Array(
+        aligned.buffer,
+        aligned.byteOffset,
+        Math.floor(aligned.byteLength / 4)
+      )
       const score = similarity(queryVector, vec)
       const previous = best.get(chunk.pageId)
       if (Number.isFinite(score) && (previous === undefined || score > previous.score))

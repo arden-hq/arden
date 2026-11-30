@@ -32,9 +32,17 @@ interface RegistryEntry<Content, Event> {
   readonly sync: SessionSync<Content, Event>;
 }
 
+const MAX_RETAINED_SESSIONS = 8;
+
+interface RetainedSession<Content> {
+  readonly document: SessionDocument<Content>;
+  readonly appliedSequence: number;
+}
+
 export class SessionSyncRegistry<Content, Event> {
   readonly #entries = new Map<string, RegistryEntry<Content, Event>>();
   readonly #lastGenerationBySession = new Map<string, number>();
+  readonly #retained = new Map<string, RetainedSession<Content>>();
   readonly #reducer: SessionSyncReducer<Content, Event>;
   readonly #execute: SessionSyncRegistryOptions<Content, Event>["execute"];
   readonly #onError: (error: Error) => void;
@@ -58,7 +66,12 @@ export class SessionSyncRegistry<Content, Event> {
     initialMode: SessionSyncResumeMode;
     preview?: SessionDocument<Content>;
   }): SessionSyncLease<Content, Event> {
-    const entry = this.#entries.get(sessionId) ?? this.#createEntry(sessionId);
+    const existing = this.#entries.get(sessionId);
+    const retained =
+      existing === undefined && initialMode === "incremental" && preview === undefined
+        ? this.#takeRetained(sessionId)
+        : undefined;
+    const entry = existing ?? this.#createEntry(sessionId, retained);
     if (preview !== undefined) {
       entry.sync.dispatch({
         type: "cache_preview_received",
@@ -79,6 +92,12 @@ export class SessionSyncRegistry<Content, Event> {
         if (state.phase !== "closed" || state.observerCount !== 0) return;
         if (this.#entries.get(sessionId) !== entry) return;
         this.#lastGenerationBySession.set(sessionId, state.generation);
+        if (state.projection.kind === "authoritative" && state.appliedSequence > 0) {
+          this.#rememberRetained(sessionId, {
+            document: state.projection.document,
+            appliedSequence: state.appliedSequence
+          });
+        }
         this.#entries.delete(sessionId);
       }
     };
@@ -92,11 +111,35 @@ export class SessionSyncRegistry<Content, Event> {
     return this.#entries.size;
   }
 
-  #createEntry(sessionId: string): RegistryEntry<Content, Event> {
+  #takeRetained(sessionId: string): RetainedSession<Content> | undefined {
+    const retained = this.#retained.get(sessionId);
+    if (retained !== undefined) this.#retained.delete(sessionId);
+    return retained;
+  }
+
+  #rememberRetained(sessionId: string, retained: RetainedSession<Content>): void {
+    this.#retained.delete(sessionId);
+    this.#retained.set(sessionId, retained);
+    if (this.#retained.size > MAX_RETAINED_SESSIONS) {
+      const oldest = this.#retained.keys().next();
+      if (oldest.done !== true) this.#retained.delete(oldest.value);
+    }
+  }
+
+  #createEntry(
+    sessionId: string,
+    retained?: RetainedSession<Content>
+  ): RegistryEntry<Content, Event> {
     const listeners = new Set<() => void>();
     let state = createSessionSyncState<Content, Event>({
       sessionId,
-      generation: this.#lastGenerationBySession.get(sessionId) ?? 0
+      generation: this.#lastGenerationBySession.get(sessionId) ?? 0,
+      ...(retained === undefined
+        ? {}
+        : {
+            appliedSequence: retained.appliedSequence,
+            projection: { kind: "authoritative", document: retained.document }
+          })
     });
 
     const sync: SessionSync<Content, Event> = {
