@@ -4,14 +4,12 @@
   "version": "0.0.0",
   "private": true,
   "description": "Command-line client for an Arden server",
-  "license": "Apache-2.0",
   "type": "module",
   "bin": {
     "arden": "./dist/main.js"
   },
   "scripts": {
     "build": "tsc -b",
-    "clean": "node ../../tooling/clean-dist.mjs",
     "typecheck": "tsc -p tsconfig.check.json --noEmit --pretty false --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-cli.tsbuildinfo",
     "test": "vitest run"
   },

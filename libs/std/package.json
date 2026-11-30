@@ -4,7 +4,6 @@
   "version": "0.0.0",
   "private": true,
   "description": "Domain-free mechanics every Arden workspace shares, one behavior per subpath; no dependencies, no Effect",
-  "license": "Apache-2.0",
   "type": "module",
   "exports": {
     "./atomic-file": {
@@ -116,7 +115,6 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b",
-    "clean": "node ../../tooling/clean-dist.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/libs-std.tsbuildinfo",
     "test": "vitest run"
   },

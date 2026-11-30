@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonFileSync } from "../../../tooling/json-edge.mjs";
@@ -17,32 +16,17 @@ export function enginePackage(name, desktop = desktopRoot) {
 
 const RENDERER_ENGINE_PACKAGES = ["libs/answer-ui", "libs/protocol", "libs/std"];
 
-const readJson = (file) => readJsonFileSync(file);
-
-function installedVersion(from, name) {
-  for (let folder = from; ; folder = path.dirname(folder)) {
-    const manifest = path.join(folder, "node_modules", name, "package.json");
-    if (existsSync(manifest)) return readJson(manifest).version;
-    if (folder === path.dirname(folder)) return undefined;
-  }
-}
-
 export function sharedRendererDependencies(desktop = desktopRoot) {
-  const engine = engineRoot(desktop);
+  const root = engineRoot(desktop);
+  const desktopManifest = readJsonFileSync(path.join(desktop, "package.json"));
+  const desktopDeps = new Set(
+    Object.keys({ ...desktopManifest.dependencies, ...desktopManifest.devDependencies })
+  );
   const names = new Set(
     RENDERER_ENGINE_PACKAGES.flatMap((folder) => {
-      const manifest = readJson(path.join(engine, folder, "package.json"));
+      const manifest = readJsonFileSync(path.join(root, folder, "package.json"));
       return Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies });
-    }).filter((name) => !name.startsWith("@arden-hq/"))
+    }).filter((name) => !name.startsWith("@arden-hq/") && desktopDeps.has(name))
   );
-  return [...names]
-    .sort()
-    .map((name) => ({
-      name,
-      engine: RENDERER_ENGINE_PACKAGES.map((folder) =>
-        installedVersion(path.join(engine, folder), name)
-      ).find((version) => version !== undefined),
-      app: installedVersion(desktop, name)
-    }))
-    .filter(({ app }) => app !== undefined);
+  return [...names].sort();
 }

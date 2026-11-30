@@ -4,7 +4,6 @@
   "version": "0.0.0",
   "private": true,
   "description": "An Effect SQL client whose SQLite connection runs on a worker thread",
-  "license": "Apache-2.0",
   "type": "module",
   "exports": {
     ".": {
@@ -16,7 +15,6 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b",
-    "clean": "node ../../tooling/clean-dist.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/libs-sqlite-thread.tsbuildinfo"
   },
   "peerDependencies": {

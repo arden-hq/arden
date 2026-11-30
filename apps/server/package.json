@@ -4,10 +4,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Node.js TypeScript server foundation for Arden",
-  "license": "Apache-2.0",
   "type": "module",
-  "types": "./dist/index.d.ts",
-  "module": "./dist/index.js",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -15,13 +12,8 @@
     },
     "./main": {
       "import": "./dist/main.js"
-    },
-    "./openai-responses": {
-      "types": "./dist/providers/openai-responses/index.d.ts",
-      "import": "./dist/providers/openai-responses/index.js"
     }
   },
-  "sideEffects": false,
   "scripts": {
     "build": "node ../../tooling/clean-dist.mjs && node node_modules/@typescript/native/bin/tsc -b && node ./scripts/copy-assets.mjs",
     "smoke": "bun run build && node ./scripts/smoke.mjs",

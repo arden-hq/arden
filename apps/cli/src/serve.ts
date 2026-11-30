@@ -24,7 +24,7 @@ import {
 import { failureOf, runCommand, type RunOptions } from "./run.js"
 
 const NOT_INSTALLED =
-  "The Arden server is not installed beside this command. Install @arden-hq/server, or set ARDEN_SERVER_ENTRY to its dist/main.js."
+  "The Arden server is not built beside this command. Run just build, or set ARDEN_SERVER_ENTRY to its dist/main.js."
 
 const serverEntry = (env: Readonly<Record<string, string | undefined>>): string => {
   const explicit = env["ARDEN_SERVER_ENTRY"]?.trim()

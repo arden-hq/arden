@@ -8,13 +8,12 @@
   "scripts": {
     "build:server": "node scripts/build-server.mjs",
     "build:electron": "node scripts/build-electron-vendor.mjs && node scripts/build-electron.mjs",
-    "dev": "node scripts/check-node.mjs && node scripts/prepare-terminal-native.cjs && node scripts/build-native-helpers.cjs && node scripts/sign-dev-electron.cjs && bun run build:server && node scripts/dev.mjs",
+    "dev": "node scripts/check-node.mjs && node ../../tooling/prepare-node-pty.cjs && node scripts/build-native-helpers.cjs && node scripts/sign-dev-electron.cjs && bun run build:server && node scripts/dev.mjs",
     "build": "node scripts/check-node.mjs && node scripts/build-server.mjs --release && node scripts/build-electron-vendor.mjs && node scripts/build-electron.mjs --release && vite build",
     "check:compiler": "node scripts/check-compiler.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop.tsbuildinfo && tsc -p electron/tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop-electron.tsbuildinfo && tsc -p tests/tsconfig.json --noEmit --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/apps-desktop-tests.tsbuildinfo",
     "test": "node scripts/build-electron-vendor.mjs && bun test tests"
   },
-  "packageManager": "bun@1.4.4",
   "engines": {
     "bun": ">=1.4.4",
     "node": ">=26.0.0"

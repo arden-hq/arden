@@ -13,8 +13,6 @@ import { after } from "@arden-hq/std/timer"
 import { Option, Schema } from "effect"
 import { WebSocket } from "ws"
 
-export { OpenAiResponsesProviderError }
-
 export interface OpenAiCredentialSnapshot {
   readonly accessToken: string
   readonly headers?: Readonly<Record<string, string>>

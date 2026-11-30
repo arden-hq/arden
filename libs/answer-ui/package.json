@@ -4,10 +4,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The parts an arden:ui answer block may use: names, descriptions and prop schemas, shared by the desktop renderer and the server check",
-  "license": "Apache-2.0",
   "type": "module",
-  "types": "./dist/index.d.ts",
-  "module": "./dist/index.js",
   "exports": {
     ".": {
       "arden-source": "./src/index.ts",
@@ -38,7 +35,6 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b",
-    "clean": "node ../../tooling/clean-dist.mjs",
     "typecheck": "tsc -p tsconfig.check.json --noEmit --pretty false",
     "test": "vitest run"
   },

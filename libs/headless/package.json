@@ -4,10 +4,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Node client for Arden's production HTTP and SSE runtime",
-  "license": "Apache-2.0",
   "type": "module",
-  "types": "./dist/index.d.ts",
-  "module": "./dist/index.js",
   "exports": {
     ".": {
       "arden-source": "./src/index.ts",
@@ -23,7 +20,6 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b",
-    "clean": "node ../../tooling/clean-dist.mjs",
     "typecheck": "tsc -p tsconfig.check.json --noEmit --pretty false --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/libs-headless.tsbuildinfo",
     "test": "vitest run"
   },

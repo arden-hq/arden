@@ -73,8 +73,7 @@ and the Release workflow's publish job switches the feed back (details below).
 
 - **One product version:** `apps/desktop/package.json`. electron-builder stamps it into
   the app, and the desktop hands it to its server (`just server` runs in dev mode as
-  `0.0.0-dev` unless `ARDEN_VERSION` is set). Every other workspace version is a package
-  detail, never shown.
+  `0.0.0-dev` unless `ARDEN_VERSION` is set). Every other workspace stays at `0.0.0`.
 - **Format:** `X.Y.Z` for a stable release, `X.Y.Z-beta.N` for a prerelease. Nothing
   else (no `-rc`, `-alpha`, build metadata): the release script refuses it.
 - **Channel follows the version:** `-beta.N` builds write and read `beta-mac.yml`;

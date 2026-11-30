@@ -4,7 +4,6 @@
   "version": "0.0.0",
   "private": true,
   "description": "Content-addressed managed-file revisions as an Effect service for Node.js, Bun, and Electron",
-  "license": "Apache-2.0",
   "type": "module",
   "exports": {
     "./effect": {
@@ -16,10 +15,8 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b",
-    "clean": "node ../../tooling/clean-dist.mjs",
     "typecheck": "tsc -p tsconfig.check.json --noEmit --pretty false --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/libs-revisions.tsbuildinfo",
-    "test": "vitest run --exclude test/boundary.test.ts",
-    "test:dist": "bun run build && vitest run test/boundary.test.ts"
+    "test": "vitest run"
   },
   "dependencies": {
     "@arden-hq/std": "workspace:*",

@@ -1,6 +1,6 @@
 # `@arden-hq/relay-protocol`
 
-The wire format between a Mac, the relay and a phone. It has the frame format, the header messages, the end-to-end crypto and the app messages. `@arden-hq/server` (the Mac side) and `apps/relay` import it. The iOS app has its own Swift version of the same format. `test-vectors.json` holds fixed examples (published in the package) that other implementations can check against.
+The wire format between a Mac, the relay and a phone. It has the frame format, the header messages, the end-to-end crypto and the app messages. `@arden-hq/server` (the Mac side) and `apps/relay` import it. The iOS app has its own Swift version of the same format. `test-vectors.json` holds fixed examples that other implementations can check against.
 
 The relay sees only sealed frames. It cannot read app messages.
 

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defaultClientConditions, defineConfig, type Plugin } from "vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
@@ -49,7 +48,7 @@ export default defineConfig({
       },
     ],
     conditions: ["arden-source", ...defaultClientConditions],
-    dedupe: sharedRendererDependencies().map(({ name }) => name),
+    dedupe: sharedRendererDependencies(),
   },
   base: fileProtocolRelativeBase,
   plugins: [

@@ -55,28 +55,29 @@ new name:
 done *args:
     @node tooling/worktree.mjs done "$@"
 
-# Run engine typechecks, lint, dead code, import rules, tests and SQL speed checks.
-check-engine:
+[private]
+_check-shared:
+    node tooling/markdown-places.mjs
+    bun run check:skills
+    bun run format:check
+    bun run knip
+
+[private]
+_check-engine-only:
     bun run typecheck:libs
     bun run typecheck:server
     bun run typecheck:cli
     bun run --cwd apps/relay typecheck
     bun run check:tells
     bun run check:decision-words
-    bun run check:skills
-    node tooling/markdown-places.mjs
     bun run lint:engine
-    bun run format:check
-    bun run knip
     bun run depcruise:engine
     just test-engine
     just speed
 
-# Run desktop typechecks, unit tests, CSS/iPhone/compiler checks, lint, dead code and import rules.
-check-desktop:
+[private]
+_check-desktop-only:
     node tooling/main-process-deps.mjs
-    node tooling/markdown-places.mjs
-    bun run check:skills
     bun run --cwd apps/desktop typecheck
     bun run --cwd apps/desktop test
     bun run css:tokens
@@ -87,14 +88,23 @@ check-desktop:
     bun run css:layers
     bun run --cwd apps/desktop check:compiler
     bun run lint:desktop
-    bun run format:check
-    bun run knip
     bun run depcruise:desktop
+
+# Run engine typechecks, lint, dead code, import rules, tests and SQL speed checks.
+check-engine:
+    just _check-shared
+    just _check-engine-only
+
+# Run desktop typechecks, unit tests, CSS/iPhone/compiler checks, lint, dead code and import rules.
+check-desktop:
+    just _check-shared
+    just _check-desktop-only
 
 # Run every check across the monorepo (engine + desktop).
 check:
-    just check-desktop
-    just check-engine
+    just _check-shared
+    just _check-desktop-only
+    just _check-engine-only
 
 # Run the CI checks before every git push from this clone.
 hooks:
@@ -105,7 +115,6 @@ test-engine:
     bun run test:libs
     bun run test:server
     bun run test:cli
-    bun run test:dist
     bun run --cwd apps/relay test
 
 # Run desktop unit tests.
