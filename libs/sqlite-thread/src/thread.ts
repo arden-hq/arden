@@ -69,10 +69,17 @@ const database = new DatabaseSync(options.filename, {
   allowExtension: false
 })
 database.exec(`PRAGMA busy_timeout = ${options.busyTimeoutMs}`)
+database.exec("PRAGMA cache_size = -64000")
+database.exec("PRAGMA temp_store = MEMORY")
 if (options.wal && !options.readonly) enableWal(database)
 
-const statements = new Map<string, StatementSync>()
-const prepare = (sql: string): StatementSync => {
+interface PreparedStatement {
+  readonly statement: StatementSync
+  readonly hasColumns: boolean
+}
+
+const statements = new Map<string, PreparedStatement>()
+const prepare = (sql: string): PreparedStatement => {
   const cached = statements.get(sql)
   if (cached !== undefined) {
     statements.delete(sql)
@@ -80,12 +87,13 @@ const prepare = (sql: string): StatementSync => {
     return cached
   }
   const statement = database.prepare(sql)
-  statements.set(sql, statement)
+  const entry: PreparedStatement = { statement, hasColumns: statement.columns().length > 0 }
+  statements.set(sql, entry)
   if (statements.size > options.prepareCacheSize) {
     const oldest = statements.keys().next()
     if (oldest.done !== true) statements.delete(oldest.value)
   }
-  return statement
+  return entry
 }
 
 const scanLog = process.env.ARDEN_SQL_SCAN_LOG
@@ -144,12 +152,14 @@ const run = (request: SqliteThreadRequest): unknown => {
 }
 
 const runStatement = (request: SqliteThreadRequest): unknown => {
-  const statement = request.prepared ? prepare(request.sql) : database.prepare(request.sql)
+  const prepared = request.prepared ? prepare(request.sql) : undefined
+  const statement = prepared === undefined ? database.prepare(request.sql) : prepared.statement
+  const hasColumns = prepared === undefined ? statement.columns().length > 0 : prepared.hasColumns
   const params = request.params as Array<never>
   statement.setReadBigInts(request.safeIntegers)
   statement.setReturnArrays(request.shape === SQLITE_THREAD_SHAPE.values)
   try {
-    if (statement.columns().length > 0) return statement.all(...params)
+    if (hasColumns) return statement.all(...params)
     if (!request.raw) {
       statement.all(...params)
       return []

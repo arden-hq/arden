@@ -4,8 +4,6 @@ import type { JournalAppendResult, JournalDelivery, JournalEvent, JournalRecord 
 import { JournalError, journalError, type JournalReadPage } from "./contracts.js"
 import {
   PAGE_SIZE,
-  decodeJsonData,
-  decodeJsonAttributes,
   EventBatchSchema,
   type StreamRow,
   type RecordRow,
@@ -27,12 +25,18 @@ export const appendInTransaction = Effect.fn("Journal.appendInTransaction")(func
       journalError("append", "invalid_input", "Invalid journal event batch", cause)
     )
   )
-  const snapshots = validEvents.map((event) => ({
-    type: event.type,
-    dataJson: JSON.stringify(event.data),
-    attributesJson: JSON.stringify(event.attributes ?? {}),
-    durable: event.durable !== false
-  }))
+  const snapshots = validEvents.map((event) => {
+    const durable = event.durable !== false
+    const attributes = event.attributes ?? {}
+    return {
+      type: event.type,
+      data: event.data,
+      attributes,
+      dataJson: durable ? JSON.stringify(event.data) : undefined,
+      attributesJson: durable ? JSON.stringify(attributes) : undefined,
+      durable
+    }
+  })
   const current = yield* readState(sql, validStreamId, "append")
   const createdAt = DateTime.formatIso(yield* DateTime.now)
   const records = snapshots.map((event, index) =>
@@ -40,8 +44,8 @@ export const appendInTransaction = Effect.fn("Journal.appendInTransaction")(func
       streamId: validStreamId,
       sequence: current.headSequence + index + 1,
       type: event.type,
-      data: decodeJsonData(event.dataJson),
-      attributes: decodeJsonAttributes(event.attributesJson),
+      data: structuredClone(event.data),
+      attributes: structuredClone(event.attributes),
       durable: event.durable,
       createdAt
     })

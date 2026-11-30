@@ -230,6 +230,13 @@ const recoverOverflow = (cur: Overflowed, rec: SessionEventRecord): ActiveProjec
       }
 }
 
+const canPruneSettled = (type: SessionEventRecord["event"]["type"]): boolean =>
+  type === T.runActivity ||
+  type === T.textMessageEnd ||
+  type === T.reasoningMessageEnd ||
+  type === T.toolCallResult ||
+  type === T.modelResponseReset
+
 const reduceProjection = (
   cur: ActiveProjectionState | undefined,
   rec: SessionEventRecord,
@@ -253,6 +260,7 @@ const reduceProjection = (
   if (cur?.kind === ACTIVE_PROJECTION.overflow) return recoverOverflow(cur, rec)
   if (!isEphemeralChatEvent(rec.event)) {
     if (cur === undefined) return undefined
+    if (!canPruneSettled(rec.event.type)) return cur
     const records = pruneSettled(cur.records, rec)
     return { ...cur, records, bytes: totalBytes(records) }
   }
@@ -263,8 +271,9 @@ const reduceProjection = (
     bytes: 0
   }
   if (ready.runId !== undefined && rec.runId != null && ready.runId !== rec.runId) return ready
-  const pruned = pruneSettled(ready.records, rec)
-  const prunedBytes = totalBytes(pruned)
+  const prunable = canPruneSettled(rec.event.type)
+  const pruned = prunable ? pruneSettled(ready.records, rec) : ready.records
+  const prunedBytes = prunable ? totalBytes(pruned) : ready.bytes
   const prev = pruned.at(-1)
   const ret = retain({ ...rec, event: rec.event })
   const coal = allowCoalescing ? coalescedTransient(prev, ret) : undefined
