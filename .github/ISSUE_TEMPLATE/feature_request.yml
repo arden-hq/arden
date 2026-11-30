@@ -1,0 +1,18 @@
+name: Feature proposal
+description: Discuss a new feature or architectural change before opening a pull request.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and why does it not work well today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed shape
+      description: Keep it concise. Large feature PRs should align here first.
+    validations:
+      required: true

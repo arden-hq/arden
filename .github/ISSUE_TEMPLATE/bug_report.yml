@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible bug in Arden (desktop, iOS, CLI, server, or relay).
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Component
+      options:
+        - Desktop (macOS)
+        - iPhone (iOS)
+        - CLI
+        - Server / Engine
+        - Relay
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: e.g. 2.2.2 or commit SHA
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: 1. ...
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Expected vs actual behavior
+    validations:
+      required: true

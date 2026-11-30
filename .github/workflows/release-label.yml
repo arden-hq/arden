@@ -1,6 +1,6 @@
 name: Release label
 
-# A PR into main that changes apps/ carries exactly one release label;
+# A PR into main that changes apps/ or libs/ carries exactly one release label;
 # `just release` reads them to pick the next version (docs/releasing.md).
 # Its own workflow so adding a label reruns this check alone, not all of CI.
 on:
@@ -18,20 +18,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: One release label when apps/ change
+      - name: One release label when apps/ or libs/ change
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')"
-          if ! grep -qE '^apps/' <<<"$files"; then
-            echo "No change under apps/: no release label needed."
+          if ! grep -qE '^(apps|libs)/' <<<"$files"; then
+            echo "No change under apps/ or libs/: no release label needed."
             exit 0
           fi
           labels="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')"
           count="$(grep -cxE 'release: (major|minor|patch|none)' <<<"$labels" || true)"
           if [ "$count" != 1 ]; then
-            echo "::error::Changes apps/: add exactly one label: release: major, release: minor, release: patch or release: none (has $count)."
+            echo "::error::Changes apps/ or libs/: add exactly one label: release: major, release: minor, release: patch or release: none (has $count)."
             exit 1
           fi
           echo "Release label: $(grep -xE 'release: .*' <<<"$labels")"
