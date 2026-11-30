@@ -162,8 +162,13 @@ final class RelayBackend: Backend {
         let task = Task {
             for await item in await client.subscribe("/chat/events/\(id)") {
                 if case .event(_, let data) = item {
-                    drafts.read(data)
-                    if Self.shouldRefetchConversation(data) { page.poke() }
+                    let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                    if let parsed {
+                        drafts.read(event: parsed)
+                        if Self.shouldRefetchConversation(parsed) { page.poke() }
+                    } else {
+                        page.poke()
+                    }
                 } else {
                     page.poke()
                 }
@@ -253,16 +258,14 @@ final class RelayBackend: Backend {
 
     private static let nonRefetchEventTypes: Set<String> = [
         "stream_keepalive",
-        "stream_live",
         "TEXT_MESSAGE_CONTENT",
         "REASONING_MESSAGE_CONTENT",
         "TOOL_CALL_ARGS",
         "TOOL_CALL_OUTPUT_DELTA"
     ]
 
-    private static func shouldRefetchConversation(_ data: Data) -> Bool {
-        guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = event["type"] as? String else { return true }
+    private static func shouldRefetchConversation(_ event: [String: Any]) -> Bool {
+        guard let type = event["type"] as? String else { return true }
         return !nonRefetchEventTypes.contains(type)
     }
 
@@ -289,8 +292,12 @@ final class DraftReplies {
     }
 
     func read(_ data: Data) {
-        guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = event["type"] as? String,
+        guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        read(event: event)
+    }
+
+    func read(event: [String: Any]) {
+        guard let type = event["type"] as? String,
               let id = event["message_id"] as? String else { return }
         switch type {
         case "TEXT_MESSAGE_START":

@@ -479,9 +479,8 @@ class RelayStream {
           ) {
             this.#sink?.({ t: "reset", sid: this.sid, reason: "gap" })
             this.#ring = []
-            this.#nextSeq = 1
-            this.#sent = 0
-            this.#acked = 0
+            this.#sent = this.#nextSeq - 1
+            this.#acked = this.#sent
             this.#inFlightBytes = 0
           }
           reconnected = false
@@ -490,7 +489,12 @@ class RelayStream {
             data,
             bytes: Buffer.byteLength(frame.data, "utf8")
           })
-          if (this.#ring.length > 2_000) this.#ring.shift()
+          if (this.#ring.length > 2_000) {
+            const evicted = this.#ring.shift()
+            if (evicted !== undefined && evicted.seq > this.#acked && evicted.seq <= this.#sent) {
+              this.#inFlightBytes = Math.max(0, this.#inFlightBytes - evicted.bytes)
+            }
+          }
           this.#pump()
         }
       } catch (cause) {
