@@ -1,3 +1,8 @@
+---
+name: add-component
+description: Use when the desktop app needs a new UI control, row, menu, overlay, or shared component in apps/desktop.
+---
+
 # Add a UI component
 
 Use this when the desktop app needs a control, row, menu, overlay or other UI piece.

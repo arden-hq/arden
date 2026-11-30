@@ -36,7 +36,7 @@
     "lint:desktop": "node tooling/lint.mjs --desktop",
     "check:tells": "bun --conditions=arden-source tooling/told-tables.mjs",
     "check:decision-words": "node tooling/decision-words.mjs",
-    "check:recipes": "node tooling/check-recipes.mjs",
+    "check:skills": "node tooling/check-skills.mjs",
     "check:migrations": "bun run --cwd apps/server check:migrations",
     "css:tokens": "node tooling/css-tokens.mjs",
     "check:ios": "node tooling/ios-layout.mjs",

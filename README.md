@@ -36,7 +36,8 @@ Run `just` to list every recipe. `just check` runs all typechecks, tests, CSS/co
 | `apps/cli` | Terminal client (`@arden-hq/cli`) |
 | `apps/relay` | Self-hosted relay for iPhone sync |
 | `libs/*` | Shared packages (`@arden-hq/loop`, `@arden-hq/protocol`, `@arden-hq/std`, and more) |
-| `docs` | Recipes, copy rules, release process and notes |
+| `docs` | Copy rules, release process and release notes |
+| `.agents/skills` | Agent skills (TS style, app verification, migrations, tools, providers, UI) |
 | `tooling` | Lint, CSS, drive, config and release scripts |
 
 ## Docs

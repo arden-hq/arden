@@ -1,3 +1,8 @@
+---
+name: add-migration
+description: Use when a change adds, alters, or removes a SQLite table, column, index, or trigger in apps/server.
+---
+
 # Add a database migration
 
 Use this when a change adds, changes or removes a table, column, index or trigger.

@@ -1,3 +1,8 @@
+---
+name: follow-engine-change
+description: Use when changing a protocol field, route, or server behavior in libs/ or apps/server and adopting it in apps/desktop.
+---
+
 # Follow an engine change in the app
 
 Use this when the engine gained or changed a protocol field, route or behaviour and

@@ -1,3 +1,8 @@
+---
+name: add-outside-event
+description: Use when an external source (email, GitHub notification, app event) should trigger an Automation.
+---
+
 # Add an outside event
 
 Use this when something outside Arden (an email, a GitHub notification, an app

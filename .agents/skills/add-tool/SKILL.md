@@ -1,3 +1,8 @@
+---
+name: add-tool
+description: Use when adding a new built-in tool the model can call or adding parameters to an existing tool in apps/server.
+---
+
 # Add or change a built-in tool
 
 Use this when the model needs a new tool, or a tool needs a new parameter. It is

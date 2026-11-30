@@ -1,3 +1,8 @@
+---
+name: add-provider
+description: Use when adding a new model provider, upstream wire protocol, or Chat Completions model server to apps/server.
+---
+
 # Add a model provider or model server
 
 Use this when the engine must send chat requests to a new upstream. Case 1, the common

@@ -62,7 +62,7 @@ check-engine:
     bun run --cwd apps/relay typecheck
     bun run check:tells
     bun run check:decision-words
-    bun run check:recipes
+    bun run check:skills
     node tooling/markdown-places.mjs
     bun run lint:engine
     bun run format:check
@@ -75,7 +75,7 @@ check-engine:
 check-desktop:
     node tooling/main-process-deps.mjs
     node tooling/markdown-places.mjs
-    bun run check:recipes
+    bun run check:skills
     bun run --cwd apps/desktop typecheck
     bun run --cwd apps/desktop test
     bun run css:tokens

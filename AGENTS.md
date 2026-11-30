@@ -7,23 +7,14 @@ Rules for contributors and coding agents across the Arden monorepo (`apps/deskto
 - **TypeScript:** read `.agents/skills/ts-style/SKILL.md` before writing or refactoring TS.
 - **Effect:** read `node_modules/effect/AGENTS.md` before writing Effect code; check `node_modules/effect/src` for uncovered APIs.
 - **Tools and steering:** read `libs/loop/README.md` before changing tool execution or provider capabilities.
-- **Database:** every schema or data-shape change is a new numbered migration (`docs/recipes/add-migration.md`). Never edit a released migration; heavy row rewrites go in `apps/server/src/persistence/sqlite/backfills/`.
+- **Database:** every schema or data-shape change is a new numbered migration (`.agents/skills/add-migration/SKILL.md`). Never edit a released migration; heavy row rewrites go in `apps/server/src/persistence/sqlite/backfills/`.
 - **Tool inputs:** models reference pages, tasks, offers, chats and mail by link or slug, never by hash or version code (`tool-contract.ts` rejects hashes at start).
 - **Copy:** user-facing words and model prompts follow `docs/copy.md`.
 - **Checks:** run `just check` (or `just check-desktop` / `just check-engine`) before committing. Stop after 3 failed attempts on the same check instead of skipping or loosening it.
 
-## Task recipes
+## Skills
 
-Read the matching recipe before starting; `just check` fails if a recipe cites a missing file.
-
-| Task | Recipe |
-|---|---|
-| Add, change or remove a table, column, index or trigger | `docs/recipes/add-migration.md` |
-| Add or change a tool the model can call | `docs/recipes/add-tool.md` |
-| Add a model provider or model server | `docs/recipes/add-provider.md` |
-| Add an outside event that starts an Automation | `docs/recipes/add-outside-event.md` |
-| Adopt an engine change in the desktop | `docs/recipes/follow-engine-change.md` |
-| Add a UI component | `docs/recipes/add-component.md` |
+Task-specific guides live in `.agents/skills/` (`ts-style`, `verify`, `add-migration`, `add-tool`, `add-provider`, `add-outside-event`, `follow-engine-change`, `add-component`). `just check` fails if any skill cites a missing repo file.
 
 ## Desktop UI rules
 
