@@ -402,7 +402,7 @@ export function acceptBrowserDownload({
   item: DownloadItem;
   agentUseAt: ReadonlyMap<string, number>;
 }): void {
-  if (!tab || !downloads) return;
+  if (!tab || !downloads || tab.cardShop !== null) return;
   const sessionId = tab.sessionId ?? tab.lastAgentSessionId;
   if (sessionId === null) return;
   const agentDownload = savesForAgent({

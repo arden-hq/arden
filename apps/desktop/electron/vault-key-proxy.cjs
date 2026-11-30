@@ -147,7 +147,7 @@ function createKeyProxy({
     const listening = await start();
     const found = await keys.resolve(ids);
     const at = now();
-    prune(at);
+    prune(at, sessions.has(runId) ? 0 : 1);
     /** @type {RunKeys} */
     const current = sessions.get(runId) ?? {
       runId,
@@ -191,13 +191,13 @@ function createKeyProxy({
   const expired = (held, at) =>
     at - held.usedAt >= SESSION_IDLE_MS || at - held.createdAt >= SESSION_LIFETIME_MS;
 
-  /** @param {string} runId */
-  function end(runId) {
+  /** @param {string} runId @param {import("node:stream").Duplex} [exceptSocket] */
+  function end(runId, exceptSocket) {
     const held = sessions.get(runId);
     if (held === undefined) return false;
     sessions.delete(runId);
     for (const token of Object.values(held.tokens)) if (token !== undefined) byToken.delete(token);
-    for (const socket of held.sockets) socket.destroy();
+    for (const socket of held.sockets) if (socket !== exceptSocket) socket.destroy();
     held.sockets.clear();
     return true;
   }
@@ -216,14 +216,19 @@ function createKeyProxy({
 
   /** @param {Session} held @param {import("node:stream").Duplex} socket */
   function hold(held, socket) {
+    if (held.run.sockets.has(socket)) return;
     held.run.sockets.add(socket);
     socket.once("close", () => held.run.sockets.delete(socket));
   }
 
-  /** @param {number} at */
-  function prune(at) {
-    for (const [runId, held] of sessions)
-      if (expired(held, at) || sessions.size > MAX_SESSIONS) end(runId);
+  /** @param {number} at @param {number} [reserve] @param {import("node:stream").Duplex} [exceptSocket] */
+  function prune(at, reserve = 0, exceptSocket) {
+    const cap = Math.max(0, MAX_SESSIONS - reserve);
+    for (const [runId, held] of sessions) if (expired(held, at)) end(runId, exceptSocket);
+    for (const [runId] of sessions) {
+      if (sessions.size <= cap) break;
+      end(runId, exceptSocket);
+    }
   }
 
   /** @param {http.IncomingMessage} request @returns {Session | undefined} */
@@ -238,7 +243,7 @@ function createKeyProxy({
     if (held === undefined) return undefined;
     const at = now();
     if (expired(held.run, at)) {
-      prune(at);
+      prune(at, 0, request.socket);
       return undefined;
     }
     held.run.usedAt = at;
@@ -285,6 +290,7 @@ function createKeyProxy({
       return socket.end(
         statusLine(403, "A sandboxed command cannot reach this machine's services.")
       );
+    if (!live(held)) return socket.end(statusLine(407, "This run's keys have ended."));
     hold(held, socket);
     if (covered.length === 0) return tunnel(socket, head, { ...at, address: checked.address });
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
@@ -332,6 +338,7 @@ function createKeyProxy({
       return refuse(response, 400, "The key proxy needs a full http address.");
     const at = targetOf(url.host, 80);
     if (at === undefined) return refuse(response, 400, "The key proxy needs a full http address.");
+    hold(held, request.socket);
     return forward(request, response, { ...at, secure: false, session: held, address: undefined });
   }
 
@@ -450,9 +457,14 @@ function createKeyProxy({
           continue;
         if (header === HTTP_HEADER.transferEncoding) continue;
         if (answered.length > 0 && header === HTTP_HEADER.contentLength) continue;
-        back[header] = swapped(value, answered, SWAP_SIDE.real);
+        const safeHeader =
+          answered.length > 0 ? String(swapped(header, answered, SWAP_SIDE.real)) : header;
+        back[safeHeader] = swapped(value, answered, SWAP_SIDE.real);
       }
-      response.writeHead(incoming.statusCode ?? 502, incoming.statusMessage, back);
+      const statusCode = incoming.statusCode ?? 502;
+      const statusMessage =
+        answered.length > 0 ? (http.STATUS_CODES[statusCode] ?? "OK") : incoming.statusMessage;
+      response.writeHead(statusCode, statusMessage, back);
       if (answered.length === 0) incoming.pipe(response);
       else incoming.pipe(realToFake(answered)).pipe(response);
     });

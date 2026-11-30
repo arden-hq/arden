@@ -6,6 +6,7 @@ const { Transform } = require("node:stream");
  * @param {(size: number) => Buffer} [random]
  */
 function fakeShapedLike(real, random = crypto.randomBytes) {
+  const preserveSeparators = !/^[-_.]+$/.test(real);
   for (;;) {
     const bytes = random(real.length);
     const fake = [...real]
@@ -14,7 +15,9 @@ function fakeShapedLike(real, random = crypto.randomBytes) {
         if (/[a-z]/.test(char)) return String.fromCharCode(97 + (byte % 26));
         if (/[A-Z]/.test(char)) return String.fromCharCode(65 + (byte % 26));
         if (/[0-9]/.test(char)) return String.fromCharCode(48 + (byte % 10));
-        return /[-_.]/.test(char) ? char : String.fromCharCode(97 + (byte % 26));
+        return preserveSeparators && /[-_.]/.test(char)
+          ? char
+          : String.fromCharCode(97 + (byte % 26));
       })
       .join("");
     if (fake !== real) return fake;

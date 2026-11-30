@@ -19,9 +19,19 @@ function redactValue(value, secrets) {
  * @returns {Record<string, unknown>}
  */
 function redactRecord(input, secrets) {
-  return Object.fromEntries(
-    Object.entries(input).map(([key, item]) => [key, redactValue(item, secrets)])
-  );
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  for (const [key, item] of Object.entries(input)) {
+    const base = redactSecrets(key, secrets);
+    let target = base;
+    let suffix = 2;
+    while (Object.prototype.hasOwnProperty.call(out, target)) {
+      target = `${base} (${suffix})`;
+      suffix += 1;
+    }
+    out[target] = redactValue(item, secrets);
+  }
+  return out;
 }
 
 module.exports = { redactRecord, redactValue };

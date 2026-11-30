@@ -28,13 +28,15 @@ export function rendererUrl(file: string): string {
 
 export function rendererPathOf(url: string): string | undefined {
   let parsed: URL;
+  let decodedPath: string;
   try {
     parsed = new URL(url);
+    decodedPath = decodeURIComponent(parsed.pathname);
   } catch {
     return undefined;
   }
   if (parsed.protocol !== `${RENDERER_SCHEME}:` || parsed.host !== RENDERER_HOST) return undefined;
-  const target = path.resolve(RENDERER_ROOT, `.${decodeURIComponent(parsed.pathname)}`);
+  const target = path.resolve(RENDERER_ROOT, `.${decodedPath}`);
   if (target === RENDERER_ROOT || !isWithin(RENDERER_ROOT, target)) return undefined;
   return path.relative(RENDERER_ROOT, target);
 }

@@ -174,7 +174,14 @@ function createSiteSecretTools({
       fields: operation.fields,
       signal
     });
-    const pay = await findPayButton({ adapter, tab, payRef: operation.payRef, signal });
+    const pay = await findPayButton({
+      adapter,
+      tab,
+      shop: origin,
+      grant,
+      payRef: operation.payRef,
+      signal
+    });
     handOverTab(tab, origin);
     const token = tokenFor(tab);
     let started = false;

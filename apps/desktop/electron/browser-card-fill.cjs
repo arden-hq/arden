@@ -155,14 +155,27 @@ function ownDebugger(tab) {
  * @param {"click" | "focus"} command @param {string} nodeRef @param {AbortSignal | undefined} signal
  */
 async function pointAt(adapter, tab, command, nodeRef, signal) {
-  const reply = await adapter
-    .execute(tab.id, command, [nodeRef], { signal, timeoutMs: 10_000 })
-    .catch(() => undefined);
+  let reply;
+  try {
+    reply = await adapter.execute(tab.id, command, [nodeRef], { signal, timeoutMs: 10_000 });
+  } catch (cause) {
+    throw new BrowserToolHostError(
+      "browser_action_failed",
+      `Nothing was typed: ${safeDetail(cause, "no element matched the target").slice(0, 600)} Take a fresh interactive snapshot.`
+    );
+  }
   const miss = targetMiss(reply);
   if (miss !== undefined) {
     throw new BrowserToolHostError(
       "browser_action_failed",
       `Nothing was typed: ${safeDetail(miss, "no element matched the target").slice(0, 600)} Take a fresh interactive snapshot.`
+    );
+  }
+  if (!isRecord(reply) || reply.success !== true) {
+    const detail = isRecord(reply) ? reply.error : undefined;
+    throw new BrowserToolHostError(
+      "browser_action_failed",
+      `Nothing was typed: ${safeDetail(detail, "no element matched the target").slice(0, 600)} Take a fresh interactive snapshot.`
     );
   }
 }
@@ -220,24 +233,30 @@ async function findCardFields({ adapter, tab, shop, grant, fields, signal }) {
 }
 
 /**
- * @param {{ adapter: CardAdapter, tab: CardTab, payRef: string, signal: AbortSignal | undefined }} input
+ * @param {{
+ *   adapter: CardAdapter,
+ *   tab: CardTab,
+ *   shop: string,
+ *   grant: import("./vault-card-pay.cjs").CardGrant,
+ *   payRef: string,
+ *   signal: AbortSignal | undefined,
+ * }} input
  * @returns {Promise<PayButton>}
  */
-async function findPayButton({ adapter, tab, payRef, signal }) {
+async function findPayButton({ adapter, tab, shop, grant, payRef, signal }) {
   await pointAt(adapter, tab, "focus", payRef, signal);
   const own = ownDebugger(tab);
   if (!own) throw refuse("unavailable");
-  const focused = await focusedIn(own.contents, own.debuggerApi);
-  const shown = focused?.focus.facts?.field;
+  if (tab.ownership !== "agent") throw refuse("user");
+  const located = await locateCardField(own.contents, own.debuggerApi, shop, grant.allowedFrames);
+  if (located.kind === LOCATED_KIND.refused) throw located.error;
+  const shown = located.focus.facts?.field;
   const node =
-    focused === undefined ||
-    shown === undefined ||
-    shown === FIELD_KIND.none ||
-    shown === FIELD_KIND.frame
+    located.place !== shop || shown !== "other"
       ? undefined
-      : await nodeOf(own.debuggerApi, focused.session, focused.focus.element);
-  if (focused === undefined || node === undefined) throw refuse("pay");
-  return { frameId: focused.frameId, node };
+      : await nodeOf(own.debuggerApi, located.session, located.focus.element);
+  if (node === undefined) throw refuse("pay");
+  return { frameId: located.frameId, node };
 }
 
 /** @param {CardTab} tab @param {{ frameId: string, node: number }} kept */

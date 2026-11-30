@@ -1,5 +1,6 @@
 const dns = require("node:dns/promises");
 const net = require("node:net");
+const os = require("node:os");
 
 const ROOT_PATH = "/";
 
@@ -27,19 +28,22 @@ function hostHeader(target) {
  * @returns {{ host: string, port: number } | undefined}
  */
 function targetOf(authority, fallback) {
-  if (!URL.canParse(`http://${authority}`)) return undefined;
+  if (/[/@?#]/.test(authority) || !URL.canParse(`http://${authority}`)) return undefined;
   const url = new URL(`http://${authority}`);
-  if (url.username || url.pathname !== ROOT_PATH || !url.hostname) return undefined;
+  if (url.pathname !== ROOT_PATH || !url.hostname) return undefined;
   const portText = /:(\d+)$/.exec(authority)?.[1];
+  const port = portText === undefined ? fallback : Number(portText);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return undefined;
   return {
     host: url.hostname.toLowerCase(),
-    port: portText === undefined ? fallback : Number(portText)
+    port
   };
 }
 
 /** @param {string} input */
 function isLocalAddress(input) {
-  const address = ipv4Inside(input) ?? input;
+  const bare = input.split("%")[0] ?? input;
+  const address = ipv4Inside(bare) ?? bare;
   const list = new net.BlockList();
   list.addSubnet("127.0.0.0", 8, "ipv4");
   list.addSubnet("0.0.0.0", 8, "ipv4");
@@ -47,6 +51,15 @@ function isLocalAddress(input) {
   list.addAddress("::1", "ipv6");
   list.addAddress("::", "ipv6");
   list.addSubnet("fe80::", 10, "ipv6");
+  for (const entries of Object.values(os.networkInterfaces())) {
+    if (!entries) continue;
+    for (const entry of entries) {
+      const ifaceBare = entry.address.split("%")[0] ?? entry.address;
+      const ifaceAddr = ipv4Inside(ifaceBare) ?? ifaceBare;
+      if (net.isIPv6(ifaceAddr)) list.addAddress(ifaceAddr, "ipv6");
+      else if (net.isIPv4(ifaceAddr)) list.addAddress(ifaceAddr, "ipv4");
+    }
+  }
   return list.check(address, net.isIPv6(address) ? "ipv6" : "ipv4");
 }
 
