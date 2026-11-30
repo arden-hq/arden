@@ -336,6 +336,7 @@ function createBrowserToolHost({
     const tab = requireSessionTab(manager, sessionId, tabRef);
     const guest = tab.guest;
     const url = guest && !guest.isDestroyed() && tab.cardShop === null ? guest.getURL() : "";
+    adapter.release(tab.id);
     manager.closeTab(tab.id);
     return {
       result: `Closed browser tab ${tab.id}.`,
