@@ -225,8 +225,8 @@ export const makeSqliteThreadClient = Effect.fn("makeSqliteThreadClient")(functi
     beginTransaction: "BEGIN IMMEDIATE",
     spanAttributes: [["db.system.name", "sqlite"]]
   })
-  if (lanes.length === 1) {
-    const singleLane = lanes[0]!
+  const singleLane = lanes[0]
+  if (lanes.length === 1 && singleLane !== undefined) {
     batchExecutors.set(client, (script) =>
       Effect.serviceOption(client.transactionService).pipe(
         Effect.flatMap((open) =>

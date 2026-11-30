@@ -40,6 +40,7 @@ export interface Writer {
   readonly transact: Transact
   readonly transactInteractive: Transact
   readonly run: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>
+  readonly runInteractive: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>
   readonly waiting: Effect.Effect<number>
   readonly snapshot: <A, E>(read: Effect.Effect<A, E>) => Effect.Effect<A, E | SqlError.SqlError>
   readonly withToolResults: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
@@ -115,6 +116,7 @@ export const makeWriter = (options: {
     transactInteractive: (effect, transactOptions) =>
       withDeliveryScheduler(queue.runInteractive, unitOfWork(effect, transactOptions)),
     run: queue.run,
+    runInteractive: queue.runInteractive,
     waiting: queue.waiting,
     snapshot: (read) =>
       Effect.serviceOption(reader.transactionService).pipe(

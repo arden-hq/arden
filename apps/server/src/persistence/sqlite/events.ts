@@ -58,7 +58,8 @@ import {
   type EventDraft,
   EventWatermarksSchema,
   isDurableDraft,
-  isEphemeralChatEvent
+  isEphemeralChatEvent,
+  type SessionEventRecord
 } from "../events/model.js"
 import { withContentAnchor } from "../events/content-anchor.js"
 
@@ -444,6 +445,81 @@ export const makeChatEventStore = (
     return batchCommitted
   })
 
+  const appendTransientFast = Effect.fn("SqliteChatEventStore.appendTransientFast")(function* (
+    batch: CommitEventBatch
+  ) {
+    const valid = yield* Schema.decodeUnknownEffect(CommitEventBatchSchema)(batch).pipe(
+      Effect.mapError((cause) => eventError("append", "Invalid Chat event batch", cause))
+    )
+    const active = activeProjections.get(valid.sessionId)
+    if (active?.kind !== ACTIVE_PROJECTION.ready) return undefined
+    const admission = eventAdmissionState(active)
+    const rejectedIndex = rejectedDraftIndex(admission, valid.events)
+    if (rejectedIndex !== undefined) {
+      return yield* eventError(
+        "append",
+        `Chat event at index ${rejectedIndex} targets a stale or terminal run`
+      )
+    }
+    const now = yield* DateTime.now
+    const createdAtIso = DateTime.formatIso(now)
+    const retained = active.records
+    const encodedEntries = yield* Effect.forEach(valid.events, (draft) => {
+      const event = withContentAnchor(draft.event, retained)
+      return encodeChatEvent(event).pipe(
+        Effect.map((data) => ({ event, runId: draft.runId, data })),
+        Effect.mapError((cause) => eventError("append", "Chat event cannot be encoded", cause))
+      )
+    })
+    const count = encodedEntries.length
+    const rows = yield* sql<{ readonly head_sequence: number }>`
+      INSERT INTO ${journalStreamsSql(sql)} (stream_id, head_sequence, retained_from_sequence)
+      SELECT session_id, ${count}, NULL
+      FROM sessions
+      WHERE session_id = ${valid.sessionId}
+      ON CONFLICT(stream_id) DO UPDATE SET
+        head_sequence = head_sequence + ${count}
+      RETURNING head_sequence`.pipe(
+      Effect.mapError(mapError("append", "Could not append Chat events"))
+    )
+    const headSequence = rows[0]?.head_sequence
+    if (headSequence === undefined) {
+      return yield* eventError("append", "Chat session does not exist")
+    }
+    const baseSequence = headSequence - count
+    staged.set(valid.sessionId, Math.max(staged.get(valid.sessionId) ?? 0, headSequence))
+    const records: Array<SessionEventRecord> = []
+    const journalRecords: Array<JournalRecord> = []
+    for (const [index, entry] of encodedEntries.entries()) {
+      const sequence = baseSequence + index + 1
+      const runId = entry.runId === null || entry.runId === undefined ? undefined : entry.runId
+      records.push({
+        sessionId: valid.sessionId,
+        sequence,
+        event: entry.event,
+        createdAt: now,
+        durable: false,
+        ...(runId === undefined ? {} : { runId })
+      })
+      journalRecords.push({
+        streamId: valid.sessionId,
+        sequence,
+        type: entry.event.type,
+        data: entry.data,
+        attributes: runId === undefined ? {} : { runId },
+        durable: false,
+        createdAt: createdAtIso
+      })
+    }
+    const batchCommitted: CommittedEventBatch = {
+      sessionId: valid.sessionId,
+      records,
+      headSequence
+    }
+    yield* publish(batchCommitted, { records: journalRecords, headSequence })
+    return batchCommitted
+  })
+
   return ChatEventStore.of({
     currentActivity: (sessionId, runId) => {
       const state = activeProjections.get(sessionId)
@@ -451,10 +527,26 @@ export const makeChatEventStore = (
         ? runActivityView(state.activity)
         : undefined
     },
-    append: (batch: CommitEventBatch) =>
-      writer
-        .transactInteractive(appendInTransaction(batch), { skipTells: true })
-        .pipe(Effect.mapError(mapError("append", "Could not commit Chat events"))),
+    append: (batch: CommitEventBatch) => {
+      const transientOnly =
+        batch.events.length > 0 && batch.events.every((draft) => !isDurableDraft(draft))
+      if (!transientOnly) {
+        return writer
+          .transactInteractive(appendInTransaction(batch), { skipTells: true })
+          .pipe(Effect.mapError(mapError("append", "Could not commit Chat events")))
+      }
+      return writer
+        .runInteractive(appendTransientFast(batch))
+        .pipe(
+          Effect.flatMap((result) =>
+            result !== undefined
+              ? Effect.succeed(result)
+              : writer
+                  .transactInteractive(appendInTransaction(batch), { skipTells: true })
+                  .pipe(Effect.mapError(mapError("append", "Could not commit Chat events")))
+          )
+        )
+    },
     appendInTransaction,
     setCheckpointInTransaction: Effect.fn("SqliteChatEventStore.setCheckpoint")(function* (
       sessionId: string,

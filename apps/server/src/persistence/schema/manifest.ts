@@ -99,8 +99,8 @@ export const buildReferenceSchemaManifest = (): ReadonlyArray<SchemaManifestRow>
       ].join("; ")
     )
   }
-  cachedReferenceManifest = rows
-  return rows
+  cachedReferenceManifest = Object.freeze(rows)
+  return cachedReferenceManifest
 }
 
 export const classifySchemaManifest = (
