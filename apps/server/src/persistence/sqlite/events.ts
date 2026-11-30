@@ -453,7 +453,7 @@ export const makeChatEventStore = (
     },
     append: (batch: CommitEventBatch) =>
       writer
-        .transactInteractive(appendInTransaction(batch))
+        .transactInteractive(appendInTransaction(batch), { skipTells: true })
         .pipe(Effect.mapError(mapError("append", "Could not commit Chat events"))),
     appendInTransaction,
     setCheckpointInTransaction: Effect.fn("SqliteChatEventStore.setCheckpoint")(function* (

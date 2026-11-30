@@ -26,7 +26,8 @@ export const nextId: Effect.Effect<string> = Effect.service(IdGenerator).pipe(
 )
 
 type Transact = <A, E>(
-  effect: Effect.Effect<A, E, UnitOfWork>
+  effect: Effect.Effect<A, E, UnitOfWork>,
+  options?: { readonly skipTells?: boolean }
 ) => Effect.Effect<A, E | SqlError.SqlError>
 
 export const READER_CONNECTIONS = 4
@@ -69,7 +70,7 @@ export const makeWriter = (options: {
     Effect.suspend(() => Effect.provideService(effect, ToolResultObjects, options.toolResults?.()))
   const withArtifactNames: Writer["withArtifactNames"] = (effect) =>
     Effect.provideService(effect, ArtifactNameIndex, options.artifactNames)
-  const unitOfWork: Transact = (effect) =>
+  const unitOfWork: Transact = (effect, transactOptions) =>
     Effect.suspend(() => {
       const committed: Array<Effect.Effect<void>> = []
       const unit = makeUnitOfWork((notify) =>
@@ -77,7 +78,8 @@ export const makeWriter = (options: {
           committed.push(notify)
         })
       )
-      const beforeCommit = options.beforeCommit?.()
+      const beforeCommit =
+        transactOptions?.skipTells === true ? undefined : options.beforeCommit?.()
       const changes = sql<{ readonly n: number }>`SELECT total_changes() AS n`.pipe(
         Effect.map((rows) => rows[0]?.n ?? 0)
       )
@@ -108,9 +110,10 @@ export const makeWriter = (options: {
   return {
     sql,
     reader,
-    transact: (effect) => withDeliveryScheduler(queue.run, unitOfWork(effect)),
-    transactInteractive: (effect) =>
-      withDeliveryScheduler(queue.runInteractive, unitOfWork(effect)),
+    transact: (effect, transactOptions) =>
+      withDeliveryScheduler(queue.run, unitOfWork(effect, transactOptions)),
+    transactInteractive: (effect, transactOptions) =>
+      withDeliveryScheduler(queue.runInteractive, unitOfWork(effect, transactOptions)),
     run: queue.run,
     waiting: queue.waiting,
     snapshot: (read) =>
