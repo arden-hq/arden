@@ -28,7 +28,7 @@ const LOG_LEVEL_RETAINED = new Set(["WARN", "ERROR"]);
 
 /**
  * @typedef {{
- *   run: { desired: boolean, generation: number, current: import("./server-supervisor-config.ts").RunningDaemon | null, connection: Readonly<import("./server-supervisor-config.ts").ServerConnection> | null, state: Readonly<import("./server-supervisor-config.ts").ServerState> },
+ *   run: { desired: boolean, generation: number, readyAt: number | null, current: import("./server-supervisor-config.ts").RunningDaemon | null, connection: Readonly<import("./server-supervisor-config.ts").ServerConnection> | null, state: Readonly<import("./server-supervisor-config.ts").ServerState> },
  *   daemon: Readonly<{ processes: Pick<typeof import("electron").utilityProcess, "fork">, modulePath: string, databasePath: string, rendererOrigin: string, version: string }>,
  *   daemonLog: ReturnType<typeof import("./daemon-log.cjs").createDaemonLog>,
  *   hooks: Pick<ReturnType<typeof import("./server-supervisor-config.ts").resolveSupervisorOptions>, "onKeepAwake" | "onLoginPath" | "onOperationalEvent" | "onProviderChange" | "onStartupPhase">,
@@ -81,6 +81,10 @@ function launchDaemon(host, attempt) {
       run.connection = null;
       brokerAbort.abort();
       settleProviderWaiters(running, null);
+      if (run.current?.generation === launchGeneration) {
+        endKeySessions();
+        hooks.onKeepAwake(false);
+      }
       if (kill) child?.kill();
       const failureDetail = detail ?? lastDiagnostic;
       daemonLog.append({
@@ -333,6 +337,7 @@ function launchDaemon(host, attempt) {
 
       ready = true;
       settled = true;
+      run.readyAt = performance.now();
       clearTimeout(startupTimer);
       run.connection = Object.freeze({ serverUrl: daemonReadyMessage.serverUrl, capability });
       daemonLog.append({
@@ -367,10 +372,10 @@ function launchDaemon(host, attempt) {
           detail: lastDiagnostic
         });
         resolveExit(daemonLog.flush());
-        endKeySessions();
         settleProviderWaiters(running, null);
-        hooks.onKeepAwake(false);
         if (run.current?.generation !== launchGeneration) return;
+        endKeySessions();
+        hooks.onKeepAwake(false);
         brokerAbort.abort();
         run.current = null;
         run.connection = null;

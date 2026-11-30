@@ -11,7 +11,7 @@ const {
 /**
  * @typedef {{ executeJavaScriptInIsolatedWorld(worldId: number, scripts: import("electron").WebSource[]): Promise<unknown> }} MarkedPage
  * @typedef {import("./browser-card-fill.cjs").CardPage & MarkedPage} SecretTypingPage
- * @typedef {Pick<import("./browser-card-fill.cjs").CardTab, "id" | "ownership"> & { guest: SecretTypingPage | null }} SecretTypingTab
+ * @typedef {Pick<import("./browser-card-fill.cjs").CardTab, "id" | "ownership"> & { revision: number, guest: SecretTypingPage | null }} SecretTypingTab
  */
 
 const SECRET_REFUSALS = {
@@ -92,6 +92,7 @@ async function typeSiteSecret({
   if (tab.ownership !== "agent") {
     throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.user);
   }
+  const startRevision = tab.revision;
   const topFrame = await topFrameId(debuggerApi);
   const focus =
     topFrame === undefined
@@ -114,6 +115,15 @@ async function typeSiteSecret({
     await plantMark(contents, token);
   } catch {
     throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.unavailable);
+  }
+  if (contents.isDestroyed()) {
+    throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.unavailable);
+  }
+  if (!originMatches(origin, pageOrigin())) {
+    throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.origin);
+  }
+  if (tab.ownership !== "agent" || tab.revision !== startRevision) {
+    throw new BrowserToolHostError("browser_action_failed", SECRET_REFUSALS.user);
   }
   let typed = false;
   try {

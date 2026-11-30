@@ -47,18 +47,22 @@ export function tabsToUnload(
   return [...expired, ...excess].map((tab) => tab.id);
 }
 
-export function residentTabs(tabs: readonly BrowserTab[], shown: BrowserTab | null): ResidentTab[] {
+export function residentTabs(
+  tabs: readonly BrowserTab[],
+  shown: BrowserTab | ReadonlySet<string> | null
+): ResidentTab[] {
   const liveGuest = (tab: BrowserTab): WebContents | null =>
     tab.sleeping === null && tab.guest !== null && !tab.guest.isDestroyed() ? tab.guest : null;
   const linked = tabs.filter((tab) => tab.openerTabId !== null && liveGuest(tab)?.opener);
   const openers = new Set(linked.map((tab) => tab.openerTabId));
   return tabs.map((tab) => {
     const guest = liveGuest(tab);
+    const isShown = shown !== null && "has" in shown ? shown.has(tab.id) : tab === shown;
     return {
       id: tab.id,
       live: guest !== null,
       lastUsedAt: tab.lastUsedAt,
-      shown: tab === shown,
+      shown: isShown,
       toolCall: tab.agentActive || tab.loads > 0 || tab.waking !== null,
       userControl: tab.ownership === "user",
       media: guest !== null && guest.isCurrentlyAudible(),
@@ -89,7 +93,8 @@ export function sleepTab(tab: BrowserTab): WebContents | undefined {
 async function restorePage(
   guest: WebContents,
   page: SleepingPage,
-  load: (url: string) => Promise<void>
+  load: (url: string) => Promise<void>,
+  isAlive: () => boolean
 ): Promise<void> {
   if (page.entries.length > 0) {
     try {
@@ -97,6 +102,7 @@ async function restorePage(
       return;
     } catch {}
   }
+  if (!isAlive() || guest.isDestroyed()) return;
   await load(page.url);
 }
 
@@ -105,11 +111,13 @@ export async function wakeTab(
   {
     emit,
     mount,
-    load
+    load,
+    isAlive = () => true
   }: {
     emit: () => void;
     mount: () => WebContents;
     load: (guest: WebContents, url: string) => Promise<void>;
+    isAlive?: () => boolean;
   }
 ): Promise<void> {
   const page = tab.sleeping;
@@ -117,9 +125,13 @@ export async function wakeTab(
   tab.sleeping = null;
   emit();
   await Promise.resolve();
+  if (!isAlive()) {
+    tab.waking = null;
+    return;
+  }
   try {
     const guest = mount();
-    await restorePage(guest, page, (url) => load(guest, url)).catch(() => undefined);
+    await restorePage(guest, page, (url) => load(guest, url), isAlive).catch(() => undefined);
   } catch (error) {
     tab.sleeping = page;
     throw error;

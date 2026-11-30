@@ -334,6 +334,7 @@ export interface BrowserManagerOptions {
   downloadsDirectory?: () => string;
   residencyIntervalMs?: number;
   onTabSlept?: (tabRef: string) => void;
+  onTabClosed?: (tabRef: string) => void;
   siteGrants?: SiteGrants;
   choosePasskey?: PasskeyChooser;
 }
@@ -589,6 +590,7 @@ export class BrowserManager {
   ): Promise<ReturnType<typeof publicTab>> {
     const tab = this.requireTab(tabRef);
     await tab.waking?.catch(() => undefined);
+    if (!this._tabs.has(tab.id)) throw new Error(`Unknown browser tab reference: ${tabRef}`);
     tab.lastUsedAt = Date.now();
     if (tab.localPdf) throw new Error("This tab shows a local file and cannot navigate");
     navigationUrl(tab, url);
@@ -618,13 +620,14 @@ export class BrowserManager {
   }
 
   sweepResidency(): string[] {
-    const ids = tabsToUnload(
-      residentTabs(
-        [...this._tabs.values()],
-        this._activeTabs().find((tab) => tab.selected) ?? null
-      ),
-      Date.now()
-    );
+    const shownIds = new Set<string>();
+    const selected = this._activeTabs().find((tab) => tab.selected);
+    if (selected) shownIds.add(selected.id);
+    for (const [tabRef, placement] of this.view._placements) {
+      if (placement.visible) shownIds.add(tabRef);
+    }
+    if (this.view._previewTab !== null) shownIds.add(this.view._previewTab);
+    const ids = tabsToUnload(residentTabs([...this._tabs.values()], shownIds), Date.now());
     for (const id of ids) {
       const tab = this._tabs.get(id);
       const guest = tab && sleepTab(tab);
@@ -646,7 +649,8 @@ export class BrowserManager {
     tab.waking = wakeTab(tab, {
       emit: () => this._emit(),
       mount: () => this._mount(tab),
-      load: (guest, url) => loadUntilReady(guest, url, { localRoot: tab.localRoot })
+      load: (guest, url) => loadUntilReady(guest, url, { localRoot: tab.localRoot }),
+      isAlive: () => this._tabs.has(tab.id)
     });
     return tab.waking;
   }
@@ -670,7 +674,11 @@ export class BrowserManager {
     if (tab.ownership === ownership) return publicTab(tab);
     tab.ownership = ownership;
     syncMenuShortcuts(tab);
-    if (ownership === "user") tab.agentPointer = null;
+    if (ownership === "user") {
+      tab.agentPointer = null;
+      if (tab.agentActive && tab.loads > 0 && tab.guest && !tab.guest.isDestroyed())
+        tab.guest.stop?.();
+    }
     this.view.syncCursor();
     tab.revision += 1;
     this._emit();
@@ -687,6 +695,7 @@ export class BrowserManager {
     this.permissions.end(tab);
     this._tabs.delete(tab.id);
     this._activity.forget(tab.id);
+    this._options.onTabClosed?.(tab.id);
     this.view.forget(tab.id);
     this.view.syncCursor();
     if (tab.surface) this._unmount(tab);

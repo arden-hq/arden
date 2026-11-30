@@ -136,6 +136,7 @@ export function createDesktopBrowser({
       downloadsDirectory: () => app.getPath("downloads"),
       residencyIntervalMs: 60_000,
       onTabSlept: (tabRef) => adapter?.release(tabRef),
+      onTabClosed: (tabRef) => adapter?.release(tabRef),
       choosePasskey: createPasskeyChooser({
         dialog,
         openExternal: (url) => shell.openExternal(url),
@@ -231,7 +232,6 @@ export function createDesktopBrowser({
         },
         select: (_event, tabRef) => manager?.selectTab(tabRef),
         close: (_event, tabRef) => {
-          adapter?.release(tabRef);
           manager?.closeTab(tabRef);
           return true;
         },

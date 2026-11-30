@@ -47,6 +47,7 @@ export { resolveDesktopDataRoot };
 
 const DEFAULT_RESTART_DELAYS_MS = Object.freeze([250, 1_000, 3_000]);
 const STOP_TIMEOUT_MS = 6_000;
+const STABLE_UPTIME_MS = 30_000;
 const FINAL_LAUNCH_FAILURES: ReadonlySet<string> = new Set(["data_newer", "schema_convert_failed"]);
 const STOPPED = Symbol("stopped");
 
@@ -84,12 +85,14 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
   const run: {
     desired: boolean;
     generation: number;
+    readyAt: number | null;
     current: RunningDaemon | null;
     connection: Readonly<ServerConnection> | null;
     state: Readonly<ServerState>;
   } = {
     desired: false,
     generation: 0,
+    readyAt: null,
     current: null,
     connection: null,
     state: Object.freeze({
@@ -99,6 +102,8 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
       detail: null
     })
   };
+
+  let consecutiveRapidCrashes = 0;
 
   let startPromise: Promise<Readonly<ServerState>> | null = null;
   let recoveryPromise: Promise<unknown> | null = null;
@@ -227,9 +232,15 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
   function beginRecovery(attempt: number, reason: string): void {
     if (!run.desired || recoveryPromise !== null) return;
     run.connection = null;
-    recoveryPromise = runUntilReady(attempt, reason)
+    const rapid = run.readyAt !== null && performance.now() - run.readyAt < STABLE_UPTIME_MS;
+    run.readyAt = null;
+    consecutiveRapidCrashes = rapid
+      ? Math.max(consecutiveRapidCrashes, run.state.restartAttempt) + 1
+      : 0;
+    const effectiveAttempt = rapid ? Math.max(attempt, consecutiveRapidCrashes) : attempt;
+    recoveryPromise = runUntilReady(effectiveAttempt, reason)
       .catch((error) => {
-        if (error !== STOPPED && run.state.status !== "failed") failState(attempt, reason);
+        if (error !== STOPPED && run.state.status !== "failed") failState(effectiveAttempt, reason);
       })
       .finally(() => {
         recoveryPromise = null;
@@ -319,7 +330,11 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
         activeStart?.catch(() => undefined),
         activeRecovery?.catch(() => undefined)
       ]);
-      if (!between) publish({ status: "stopped", restartAttempt: 0, reason: null, detail: null });
+      if (!between) {
+        consecutiveRapidCrashes = 0;
+        run.readyAt = null;
+        publish({ status: "stopped", restartAttempt: 0, reason: null, detail: null });
+      }
       await daemonLog.flush();
     })().finally(() => {
       stopPromise = null;
@@ -330,6 +345,8 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
   function restart(): Promise<void> {
     if (restartPromise !== null) return restartPromise;
     if (stopPromise !== null && stopIsFinal) return stopPromise;
+    consecutiveRapidCrashes = 0;
+    run.readyAt = null;
     publish({
       status: run.current !== null ? "draining" : "restarting",
       restartAttempt: 0,
