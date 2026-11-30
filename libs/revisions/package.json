@@ -20,14 +20,11 @@
   },
   "dependencies": {
     "@arden-hq/std": "workspace:*",
-    "diff": "9.0.0"
-  },
-  "peerDependencies": {
-    "effect": "4.0.0-beta.107"
+    "diff": "9.0.0",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

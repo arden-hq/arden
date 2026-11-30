@@ -40,14 +40,11 @@
   },
   "dependencies": {
     "@arden-hq/std": "workspace:*",
-    "@openuidev/lang-core": "1.1.0"
-  },
-  "peerDependencies": {
-    "zod": "4.6.7"
+    "@openuidev/lang-core": "1.1.0",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "typescript": "catalog:",
-    "zod": "4.6.7",
     "vitest": "catalog:"
   }
 }

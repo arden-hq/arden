@@ -18,13 +18,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/libs-journal.tsbuildinfo",
     "test": "vitest run"
   },
-  "peerDependencies": {
-    "effect": "4.0.0-beta.107"
+  "dependencies": {
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",
     "@types/node": "catalog:",
-    "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

@@ -25,7 +25,7 @@ export function sharedRendererDependencies(desktop = desktopRoot) {
   const names = new Set(
     RENDERER_ENGINE_PACKAGES.flatMap((folder) => {
       const manifest = readJsonFileSync(path.join(root, folder, "package.json"));
-      return Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies });
+      return Object.keys(manifest.dependencies ?? {});
     }).filter((name) => !name.startsWith("@arden-hq/") && desktopDeps.has(name))
   );
   return [...names].sort();
