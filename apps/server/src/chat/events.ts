@@ -302,12 +302,25 @@ const tryIncrementalResume = Effect.fn("ChatEventStream.tryIncrementalResume")(f
   ) {
     return undefined
   }
-  if (input.afterSequence === input.headSequence) {
-    return { appliedSequence: input.headSequence, records: [] }
-  }
   const watermarks = yield* input.events.watermarks(input.sessionId)
-  if (input.afterSequence < watermarks.checkpointSequence) {
+  if (
+    input.afterSequence < watermarks.checkpointSequence ||
+    watermarks.headSequence < input.headSequence
+  ) {
     return undefined
+  }
+  if (input.afterSequence === input.headSequence) {
+    if (input.afterSequence > watermarks.checkpointSequence) {
+      const retained = yield* input.events.activeProjection({
+        sessionId: input.sessionId,
+        afterSequence: watermarks.checkpointSequence,
+        throughSequence: input.headSequence
+      })
+      if (retained.kind === ACTIVE_PROJECTION.overflow || retained.records.length === 0) {
+        return undefined
+      }
+    }
+    return { appliedSequence: input.headSequence, records: [] }
   }
   const projectedActive = active.records.map(eventRecordToProjectionEvent)
   const initialBytes = snapshotJsonBytes(projectedActive)

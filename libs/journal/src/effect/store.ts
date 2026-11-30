@@ -4,6 +4,8 @@ import type { JournalAppendResult, JournalDelivery, JournalEvent, JournalRecord 
 import { JournalError, journalError, type JournalReadPage } from "./contracts.js"
 import {
   PAGE_SIZE,
+  decodeJsonData,
+  decodeJsonAttributes,
   EventBatchSchema,
   type StreamRow,
   type RecordRow,
@@ -31,8 +33,8 @@ export const appendInTransaction = Effect.fn("Journal.appendInTransaction")(func
     const attributesJson = JSON.stringify(event.attributes ?? {})
     return {
       type: event.type,
-      data: JSON.parse(dataJson),
-      attributes: JSON.parse(attributesJson),
+      data: decodeJsonData(dataJson),
+      attributes: decodeJsonAttributes(attributesJson),
       dataJson,
       attributesJson,
       durable

@@ -81,12 +81,12 @@ export async function switchSession(
   void fetchQueuedMessages(sessionId);
   void loadAnswerBlockStates(sessionId);
   try {
-    const authoritative = await waitForAuthoritativeSessionSync({
+    await waitForAuthoritativeSessionSync({
       sync: lease.sync,
       signal: intent
     });
     if (intent.aborted || getState().currentSessionId !== sessionId) return abandonFocus();
-    materializeSessionSyncState(authoritative);
+    materializeSessionSyncState(lease.sync.getSnapshot());
     markChatOpen({ sessionId, phase: "authoritative_wait_done", navigationId });
     void hydrateAgentRoster({ scope: "parent" }).catch(() => undefined);
     if (historyOptions.around !== undefined || historyOptions.aroundSeq !== undefined)
