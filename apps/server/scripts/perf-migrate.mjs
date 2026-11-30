@@ -49,26 +49,48 @@ const maxMs = Number(values["max-ms"])
 if (!Number.isFinite(maxMs) || maxMs <= 0) fail("--max-ms must be a positive number")
 
 const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim()
-const MIGRATIONS_DIR = "apps/server/src/persistence/migrations"
+const MIGRATIONS_DIRS = [
+  "apps/server/src/persistence/migrations",
+  "apps/server-ts/src/persistence/migrations"
+]
+
+const migrationFilesAtTag = (tag) => {
+  for (const dir of MIGRATIONS_DIRS) {
+    try {
+      const files = execFileSync("git", ["ls-tree", "--name-only", `${tag}:${dir}`], {
+        cwd: repoRoot,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"]
+      })
+      if (files.trim() !== "") return { dir, files }
+    } catch {}
+  }
+  return undefined
+}
 
 const versionAtTag = (tag) => {
-  const files = execFileSync("git", ["ls-tree", "--name-only", `${tag}:${MIGRATIONS_DIR}`], {
-    cwd: repoRoot,
-    encoding: "utf8"
-  })
-  const versions = files
+  const found = migrationFilesAtTag(tag)
+  if (found === undefined) fail(`${tag} has no migrations under ${MIGRATIONS_DIRS.join(" or ")}`)
+  const versions = found.files
     .split("\n")
     .flatMap((name) => /^(\d{4})_\w+\.ts$/.exec(name)?.[1] ?? [])
     .map(Number)
-  if (versions.length === 0) fail(`${tag} has no migrations under ${MIGRATIONS_DIR}`)
+  if (versions.length === 0) fail(`${tag} has no migrations under ${found.dir}`)
   return Math.max(...versions)
 }
 
-const lastReleaseTag = () =>
-  execFileSync("git", ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD"], {
-    cwd: repoRoot,
-    encoding: "utf8"
-  }).trim()
+const lastReleaseTag = () => {
+  const tags = execFileSync(
+    "git",
+    ["tag", "--merged", "HEAD", "--sort=-creatordate", "--list", "v[0-9]*"],
+    { cwd: repoRoot, encoding: "utf8" }
+  )
+    .split("\n")
+    .filter(Boolean)
+  const found = tags.find((candidate) => migrationFilesAtTag(candidate) !== undefined)
+  if (found === undefined) fail("no release tag with migrations found; pass --from <version>")
+  return found
+}
 
 const tag = values.from === undefined ? (values.tag ?? lastReleaseTag()) : undefined
 const from = values.from === undefined ? versionAtTag(tag) : Number(values.from)

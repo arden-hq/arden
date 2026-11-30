@@ -49,7 +49,6 @@ jobs:
           existing="$(security list-keychains -d user | tr -d '"' | xargs)"
           security list-keychains -d user -s arden-smoke.keychain $existing
           security default-keychain -d user -s arden-smoke.keychain
-          security default-keychain -d user
 
       # FROM is the live version of the staged version's channel; before the
       # first stable release, a stable TO starts from the live beta. With

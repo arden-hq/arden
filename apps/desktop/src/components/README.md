@@ -188,12 +188,12 @@ Props live in each file. `ui/README.md` has the details per primitive,
 
 ## Styles
 
-Feature code adds no stylesheet (`css:tokens`, `tooling/baselines/feature-css.json`).
+Feature code adds no stylesheet (`css:tokens`).
 A component's own CSS sits beside it in `components/`. App-wide styles live in `design/`:
 
 | What | Where | Use |
 | --- | --- | --- |
-| Spacing | `--space-*` (design/base.css) | Only inside `components/layout`; everywhere else spacing comes from the layout primitives (`tooling/baselines/layout.json`). |
+| Spacing | `--space-*` (design/base.css) | Only inside `components/layout`; everywhere else spacing comes from the layout primitives. |
 | Radius | `--r-*` (base.css; Round and Soft square); `CORNER` (layout/corners.ts) and layout/corners.css | Structural fills (`CORNER`, list rows, Cards, popovers) derive corners from their parent and actual placement via `--r-self`. Compact Button, icon Button, Field, SearchField and pill Tabs use the Round/Soft square profile directly. Only the shared EndSlot of a document tab or field sets `--end-control-radius` for its coupled close; segmented and mixed instrument tracks consume the canonical `--r-control-fill` parent corner for hover, clipping and moving selection. Surface heads/feet do not create virtual fills or override descendant control shapes. |
 | Type | `--type-*` roles (base.css), `design/typeset.css` for prose | Read a role token, never a raw size. |
 | Colour | role tokens (`--text-*`, `--surface-*`, `--status-*`, `--hl-*`) | Never the raw ramp (`--ramp-*`). |
@@ -223,12 +223,9 @@ compact rows retain their own anatomy and terminal badges.
   - no ARIA widget role;
   - no headless, floating or portal primitive (Base UI, floating-ui, cmdk, `createPortal`, placement helpers).
 
-  Today's files are counted per file in `tooling/baselines/contracts.json`.
-  A count may only go down, and a file not listed holds none.
+  Legacy exceptions are guarded by shrink-only contract baselines; new files must hold none.
 - `contracts/components.mjs`: bare `<input>` / `<textarea>` (a named list), `role="alert"`, `<kbd>` and more.
-- `css:tokens`: no new stylesheet under `features/` or `app/`, and today's may only shrink (`feature-css.json`).
-  No spacing outside the layout primitives (`layout.json`).
-- `just ratchet` lowers every baseline after a migration; it never raises one.
+- `css:tokens`: no new stylesheet under `features/` or `app/`, and no spacing outside the layout primitives.
 
 ## Roles still missing a shared component
 

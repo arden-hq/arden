@@ -42,9 +42,8 @@ draft: true            # optional; remove after review
 ```
 
 `## New` before `## Fixed`, either may be left out, 3–6 bullets in all, one line of at
-most 160 characters each. The rules live in `apps/desktop/electron/release-notes.cjs`
-(tests: `scripts/release/release.node-check.mjs`). The release build puts the sections
-into `<channel>-mac.yml` as `releaseNotes` (electron-updater hands them to the app that
+most 160 characters each. The rules live in `apps/desktop/electron/release-notes.cjs`.
+The release build puts the sections into `<channel>-mac.yml` as `releaseNotes` (electron-updater hands them to the app that
 is updating, as `UpdateInfo.releaseNotes`; the Update pill previews them) and ships every
 finished (non-draft) file up to the version inside the app as
 `Contents/Resources/release-notes/<version>.md`, so the running version shows its own notes
@@ -73,8 +72,9 @@ and the Release workflow's publish job switches the feed back (details below).
 ## Rules
 
 - **One product version:** `apps/desktop/package.json`. electron-builder stamps it into
-  the app, the desktop hands it to its server, and `just server` passes the same one.
-  Every other workspace version (`0.1.0`) is a package detail, never shown.
+  the app, and the desktop hands it to its server (`just server` runs in dev mode as
+  `0.0.0-dev` unless `ARDEN_VERSION` is set). Every other workspace version is a package
+  detail, never shown.
 - **Format:** `X.Y.Z` for a stable release, `X.Y.Z-beta.N` for a prerelease. Nothing
   else (no `-rc`, `-alpha`, build metadata): the release script refuses it.
 - **Channel follows the version:** `-beta.N` builds write and read `beta-mac.yml`;
@@ -96,10 +96,8 @@ and the Release workflow's publish job switches the feed back (details below).
   each in one IMMEDIATE transaction that also sets the version, so a migration lands
   whole or not at all. There are no backups. The migrations take the database to
   themselves: startup refuses while another process has the file open. A database at
-  a higher version than the build knows is refused like data a newer Arden opened.
-  Version 0 predates numbered migrations: it reaches version 1 (the baseline) through
-  the old schema transitions (`apps/server/src/persistence/schema/transitions.ts`),
-  which nothing consults once a database is at 1 or above. Storage then checks the
+  a higher version than the build knows is refused like data a newer Arden opened, and
+  nonempty pre-migration (version 0) databases are refused. Storage then checks the
   live schema against the schema sections exactly and names any difference. The
   desktop gives a launch that reports migrating (`schema_conversion_started`) 30
   minutes instead of the usual 60 s startup budget.
@@ -198,8 +196,7 @@ safe-storage key needs no password. It cannot answer other prompts: a "Quit Arde
 dialog (the quit could not confirm work is idle) or a keychain access prompt shows up in
 the screenshots and fails the stage on its timeout. The DMG is downloaded with curl, so
 it carries no quarantine flag: the first-launch Gatekeeper dialog a user sees is not
-exercised (`spctl` checks the same verdict). Unit tests of its pure parts:
-`node --test apps/desktop/scripts/release/update-smoke.node-check.mjs`.
+exercised (`spctl` checks the same verdict).
 
 ## Roll back
 

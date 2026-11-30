@@ -214,7 +214,6 @@ const ownedBehaviors = [
     message:
       "A disposable Side chat's fork row is disposableForkSql(alias) (persistence/schema/fork-disposition.ts).",
     owners: ["apps/server/src/persistence/schema/fork-disposition.ts"],
-    exempt: ["apps/server/src/persistence/schema/decision-visibility-released.ts"],
     serverOnly: true
   },
   {
@@ -225,10 +224,6 @@ const ownedBehaviors = [
     message:
       "Walk the session or run tree with sessionDescendants / sessionAncestors / runDescendants / runAncestors (persistence/sqlite/tree-walk.ts): pass the start rows as `from` and the links to follow as `where`.",
     owners: ["apps/server/src/persistence/sqlite/tree-walk.ts"],
-    exempt: [
-      "apps/server/src/persistence/schema/decision-visibility-released.ts",
-      "apps/server/src/persistence/schema/transitions.ts"
-    ],
     exemptDirs: [migrationsDir],
     serverOnly: true
   },

@@ -16,7 +16,7 @@ The relay sees only sealed frames. It cannot read app messages.
 ## Rules
 
 - Do not change a format without a new version. A phone in the field must still work.
-- Every format change must update `test-vectors.json`. Run `scripts/generate-test-vectors.ts` to write it. Change the Swift version in the app repo in the same step.
+- Every format change must update `test-vectors.json`. Run `scripts/generate-test-vectors.ts` to write it. Change the Swift version in `apps/ios/ArdenKit` in the same step.
 - Only the Mac and the phone hold session keys. Never add a key or plain text to a header.
 
 ## Build

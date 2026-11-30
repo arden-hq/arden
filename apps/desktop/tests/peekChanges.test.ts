@@ -4,7 +4,7 @@ import { peekChanges } from "@/domain/work/peekChanges";
 import type { ActivityItem } from "@/stores/activity-types";
 import { activityItemOf } from "@/stores/activity-item";
 
-const DOCS = "/Users/tim/src/interaction/docs";
+const DOCS = "/Users/me/src/interaction/docs";
 
 const entry = (fields: Partial<ChangeEntry> & Pick<ChangeEntry, "resource_ref">): ChangeEntry => ({
   entry_id: fields.resource_ref,
@@ -48,7 +48,7 @@ const created = entry({
   resource_ref: `file:${DOCS}/data.md`,
   before: { kind: "absent" }
 });
-const edited = entry({ resource_ref: "file:/Users/tim/src/interaction/README.md" });
+const edited = entry({ resource_ref: "file:/Users/me/src/interaction/README.md" });
 
 describe("peekChanges", () => {
   test("a file made in the turn is created; one that existed is edited", () => {
@@ -62,12 +62,12 @@ describe("peekChanges", () => {
         open: { kind: "file", path: `${DOCS}/data.md` }
       },
       {
-        ref: "file:/Users/tim/src/interaction/README.md",
+        ref: "file:/Users/me/src/interaction/README.md",
         domain: "file",
         made: "edited",
         name: "README.md",
         detail: "interaction",
-        open: { kind: "file", path: "/Users/tim/src/interaction/README.md" }
+        open: { kind: "file", path: "/Users/me/src/interaction/README.md" }
       }
     ]);
   });

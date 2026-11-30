@@ -2,7 +2,7 @@
 
 The iPhone app for Arden. It pairs with the Arden desktop app on a Mac. It then shows Home and Spaces and lets you read and answer chats, send messages and capture photos. The Mac does the agent work. The phone only talks to the Mac.
 
-The phone and the Mac talk through the relay (`apps/relay` in the engine repository). Messages are encrypted from end to end. The relay sees only sealed frames. The wire format is in `libs/relay-protocol` in the engine repository. `ArdenKit` holds the Swift version of it.
+The phone and the Mac talk through the relay (`apps/relay`). Messages are encrypted from end to end. The relay sees only sealed frames. The wire format is in `libs/relay-protocol`. `ArdenKit` holds the Swift version of it.
 
 ## Targets
 

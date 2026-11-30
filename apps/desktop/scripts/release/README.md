@@ -6,7 +6,7 @@ These scripts build, sign, stage and publish the Apple Silicon release. They upl
 
 1. Write `docs/releases/<version>.md` and commit it.
 2. Run `just release` on a clean, current `main`. It picks the next version from the pull request labels, or you can pass one. It asks before it commits, tags and pushes.
-3. The tag starts `.github/workflows/release.yml`. CI builds, signs and notarizes the app. It uploads the files to `staging/<version>/`. It runs the update smoke test on a clean Mac. Only if that passes, it moves the version into the live feed.
+3. The tag starts `.github/workflows/release-desktop.yml`. CI builds, signs and notarizes the app. It uploads the files to `staging/<version>/`. It runs the update smoke test on a clean Mac. Only if that passes, it moves the version into the live feed.
 4. To go back, run `just release-rollback <version>`. It points the feed at an older staged version.
 
 ## Files

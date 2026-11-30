@@ -15,7 +15,7 @@ just arden login
 just arden "Say hello"
 ```
 
-Once it is on npm, the same is `npm install -g @arden-hq/cli`, then `arden login` and `arden "Say hello"`. It is not published yet. Tests: `bun run --cwd apps/cli test`.
+Tests: `bun run --cwd apps/cli test`.
 
 ## Commands
 
@@ -96,6 +96,6 @@ What each failure says, checked on 2026-11-16 (llama.cpp b12359):
 ## Layout
 
 - `src/cli.ts` parses arguments.
-- `src/run.ts` holds `run`, `wait` and `sessions`; `src/models.ts` holds `models`.
+- `src/run.ts` holds `run`, `wait`, `sessions`, and `models`.
 - `src/serve.ts` holds `serve` and `exec`. The command line does not contain the server: it starts the one named by `ARDEN_SERVER_ENTRY`, else the installed `@arden-hq/server`, else the one beside it in this repository. `exec` starts it with `@arden-hq/headless`'s `startConfiguredServer`, as the benchmark runner does.
 - `src/main.ts` is the entry.

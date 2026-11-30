@@ -73,10 +73,9 @@ A write installs content, working files and the new revision as one recoverable 
 
 ## Layout
 
-- `src/domain/` holds the model, format, validation and queries.
-- `src/repository/` holds the service and its transactions.
-- `src/storage/` holds the filesystem adapter, recovery and maintenance.
-- `src/effect/` holds the package entry.
+- `src/model.ts`, `src/change-set.ts`, `src/diff.ts`, `src/errors.ts` hold the domain types and helpers.
+- `src/service.ts`, `src/commit.ts`, `src/working.ts`, `src/store.ts` hold the SQLite store, transactions and filesystem sync.
+- `src/effect/` holds the Effect service entry.
 
 ## Build
 

@@ -10,7 +10,7 @@ child work and queued result delivery before collecting the final answer.
 
 ## Build once
 
-Requires Bun 1.3.10, Node 24+, Python 3.10+, and Docker. Run from the repository root:
+Requires Bun 1.4.4, Node 24+, Python 3.10+, and Docker. Run from the repository root:
 
 ```bash
 bun run build:libs

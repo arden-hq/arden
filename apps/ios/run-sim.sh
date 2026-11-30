@@ -1,7 +1,7 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Builds Arden for the simulator, installs it on SIM (or the booted device)
 # and launches it with the given arguments, e.g. `./run-sim.sh -demo -demo-spaces`.
-set -e
+set -euo pipefail
 cd "$(dirname "$0")"
 SIM="${SIM:-booted}"
 xcodebuild -project Arden.xcodeproj -target Arden -sdk iphonesimulator -configuration Debug \

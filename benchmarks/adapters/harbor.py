@@ -88,7 +88,7 @@ class Arden(BaseInstalledAgent):
             command=(
                 "set -euo pipefail; "
                 + nvm_node_install_snippet(node_major=24)
-                + "; npm install -g bun@1.3.10; "
+                + "; npm install -g bun@1.4.4; "
                 "tar -xzf /opt/arden-runtime.tar.gz -C /opt/arden; "
                 "sh /opt/arden/benchmarks/install.sh; "
                 'cp "$(command -v node)" /usr/local/bin/arden-bench-node'

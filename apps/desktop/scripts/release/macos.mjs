@@ -81,9 +81,8 @@ function macCheck(auth) {
   run("xcrun", ["--find", "notarytool"]);
   run("xcrun", ["--find", "swiftc"]);
   if (capture("bun", ["--version"]) !== BUN_VERSION) throw new Error("Install Bun 1.4.4");
-  const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
-  if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 16))
-    throw new Error("Use Node 22.16+ or newer");
+  const [nodeMajor] = process.versions.node.split(".").map(Number);
+  if (nodeMajor < 26) throw new Error("Use Node 26+ or newer");
   if (auth) {
     capture("xcrun", ["notarytool", "history", ...notaryArgs(auth), "--output-format", "json"]);
   }

@@ -339,7 +339,7 @@ export {}
   WHY: Pure per-file converters are unit-testable without HTTP, and lazy views let callers consume only what they need without buffering or double-consuming the stream.
   EX: packages/anthropic/src: convert-to-anthropic-prompt.ts, map-anthropic-stop-reason.ts, convert-anthropic-usage.ts each with a .test.ts; stream-text.ts — `get textStream() { return this.teeStream().pipeThrough(...) }`, `private readonly _totalUsage = new DelayedPromise<...>()`
 
-## ~/src/refs/mastra (AGENTS.md, packages/core/AGENTS.md, .claude/skills/react-best-practices/references/rules/types-*.md, packages/_internal-core/src/error/) + ~/src/refs/codex/AGENTS.md (language-agnostic craft rules only)
+## mastra & codex (language-agnostic craft rules)
 - [types] Never use `as` type assertions anywhere, tests included; narrow with predicate type guards that actually prove the fields used, generic type arguments, typed fixture factories, `implements` on mocks, or `satisfies` — only `as const` is allowed.
   WHY: A cast is an unchecked claim: refactors that change the real shape never flag the cast site, so drift breaks at runtime — and test-fixture casts hide exactly the drift tests exist to catch.
   EX: Bad: `const meta = msg.content.metadata as MessageMetadata; const el = document.querySelector('[data-x]') as HTMLElement;` Good: `const el = document.querySelector<HTMLElement>('[data-x]'); if (!el) throw new Error('missing'); const meta = isMessageMetadata(v) ? v : undefined;` — and a guard that only checks `typeof v === 'object' && v !== null` must be named `isRecord`, not `is MessageMetadata`. (mastra types-no-type-assertions.md)

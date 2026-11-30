@@ -89,7 +89,7 @@ Replace each copy from step 1 and delete it. The row end in `PermissionRuleRow.t
 ```
 
 The commit also added a guard row, today in `apps/desktop/contracts/surface-controls.mjs`.
-Run `just ratchet` after you delete copies. Then add the catalog line the README requires:
+Add the catalog line the README requires:
 
 ```
 | Value trigger | `ui/ValueTrigger` | A value chosen from a menu at a row's end ("Allow ⌄"): the raised value with its chevron, in the row's end track as kind `value`. |

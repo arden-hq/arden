@@ -76,6 +76,10 @@ if (release) {
 }
 await copyFile(quickJsWasmSource, quickJsWasmOutput);
 await cp(authoredPromptsSource, authoredPromptsOutput, { recursive: true });
+await copyFile(
+  path.join(serverRoot, "dist", "browser", "procedures", "POMERADO-LICENSE.md"),
+  path.join(outputDirectory, "POMERADO-LICENSE.md")
+);
 const { rgPath } = serverRequire("@vscode/ripgrep");
 const ripgrepOutput = path.join(outputDirectory, "bin", "rg");
 await mkdir(path.dirname(ripgrepOutput), { recursive: true });

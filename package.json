@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.4",
+  "engines": {
+    "bun": ">=1.4.4",
+    "node": ">=22.16"
+  },
   "workspaces": {
     "packages": [
       "libs/*",

@@ -46,7 +46,6 @@ Google is optional. Without a build client, the build writes an empty client and
 | `src/api/`, `src/stores/`, `src/session-sync/`, `src/lib/` | Server calls, state, session sync, helpers |
 | `contracts/` | Lint rules that hold the layout and UI rules |
 | `native/` | Swift helpers (speech, hand capture, notifications) |
-| `third_party/agent-browser/` | Pinned browser engine and its patch |
 
 ## Developer menu
 
@@ -62,7 +61,7 @@ A trace shows the Chromium processes and the named `arden:` timings. It does not
 
 ### Agent recording
 
-An agent can control the same recorder without a save dialog. The app opens a local HTTP endpoint on `127.0.0.1` (`electron/performance-access.cjs`). The endpoint writes its port and a private capability to `desktop-diagnostics.json` in the data folder. Send the capability as a bearer token. Never print or share its contents.
+An agent can control the same recorder without a save dialog. The app opens a local HTTP endpoint on `127.0.0.1` (`electron/developer-menu.cjs`). The endpoint writes its port and a private capability to `desktop-diagnostics.json` in the data folder. Send the capability as a bearer token. Never print or share its contents.
 
 | Request | What it does |
 | --- | --- |
