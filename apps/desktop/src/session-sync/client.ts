@@ -133,6 +133,16 @@ export function refreshSessionSync({ sessionId }: { readonly sessionId: string }
   return singleton().client?.refresh({ sessionId }) ?? false;
 }
 
+export function refreshSessionSyncIfDisconnected({
+  sessionId
+}: {
+  readonly sessionId: string;
+}): boolean {
+  const phase = singleton().client?.get({ sessionId })?.getSnapshot().phase;
+  if (phase === "failed" || phase === "closed") return refreshSessionSync({ sessionId });
+  return false;
+}
+
 export function retrySessionSync({ sessionId }: { readonly sessionId: string }): void {
   getSessionSyncClient().retry({ sessionId });
 }

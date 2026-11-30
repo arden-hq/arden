@@ -4,6 +4,7 @@ import { ChatProjectionEventSchema } from "@arden-hq/protocol/effect/chat"
 import { DateTime, Effect, Schema, Stream } from "effect"
 import {
   appendInTransaction as appendJournalInTransaction,
+  appendTransientAtomic as appendJournalTransientAtomic,
   type JournalRuntime as GenericJournalRuntime,
   JOURNAL_DELIVERY,
   type JournalAppendResult,
@@ -58,8 +59,7 @@ import {
   type EventDraft,
   EventWatermarksSchema,
   isDurableDraft,
-  isEphemeralChatEvent,
-  type SessionEventRecord
+  isEphemeralChatEvent
 } from "../events/model.js"
 import { withContentAnchor } from "../events/content-anchor.js"
 
@@ -471,62 +471,26 @@ export const makeChatEventStore = (
         `Chat event at index ${rejectedIndex} targets a stale or terminal run`
       )
     }
-    const now = yield* DateTime.now
-    const createdAtIso = DateTime.formatIso(now)
     const retained = active.records
-    const encodedEntries = yield* Effect.forEach(valid.events, (draft) => {
-      const event = withContentAnchor(draft.event, retained)
-      return encodeChatEvent(event).pipe(
-        Effect.map((data) => ({ event, runId: draft.runId, data })),
-        Effect.mapError((cause) => eventError("append", "Chat event cannot be encoded", cause))
-      )
-    })
-    const count = encodedEntries.length
-    const rows = yield* sql<{ readonly head_sequence: number }>`
-      INSERT INTO ${journalStreamsSql(sql)} (stream_id, head_sequence, retained_from_sequence)
-      SELECT session_id, ${count}, NULL
-      FROM sessions
-      WHERE session_id = ${valid.sessionId}
-      ON CONFLICT(stream_id) DO UPDATE SET
-        head_sequence = head_sequence + ${count}
-      RETURNING head_sequence`.pipe(
-      Effect.mapError(mapError("append", "Could not append Chat events"))
+    const drafts = yield* Effect.forEach(valid.events, (draft) =>
+      journalDraft(withContentAnchor(draft.event, retained), draft.runId, false)
     )
-    const headSequence = rows[0]?.head_sequence
-    if (headSequence === undefined) {
+    const committed = yield* appendJournalTransientAtomic(sql, valid.sessionId, drafts, {
+      whereExists: sql`EXISTS (SELECT 1 FROM sessions WHERE session_id = ${valid.sessionId})`
+    }).pipe(Effect.mapError(mapError("append", "Could not append Chat events")))
+    if (committed === undefined) {
       return yield* eventError("append", "Chat session does not exist")
     }
-    const baseSequence = headSequence - count
-    staged.set(valid.sessionId, Math.max(staged.get(valid.sessionId) ?? 0, headSequence))
-    const records: Array<SessionEventRecord> = []
-    const journalRecords: Array<JournalRecord> = []
-    for (const [index, entry] of encodedEntries.entries()) {
-      const sequence = baseSequence + index + 1
-      const runId = entry.runId === null || entry.runId === undefined ? undefined : entry.runId
-      records.push({
-        sessionId: valid.sessionId,
-        sequence,
-        event: entry.event,
-        createdAt: now,
-        durable: false,
-        ...(runId === undefined ? {} : { runId })
-      })
-      journalRecords.push({
-        streamId: valid.sessionId,
-        sequence,
-        type: entry.event.type,
-        data: entry.data,
-        attributes: runId === undefined ? {} : { runId },
-        durable: false,
-        createdAt: createdAtIso
-      })
-    }
+    staged.set(valid.sessionId, Math.max(staged.get(valid.sessionId) ?? 0, committed.headSequence))
+    const records = yield* Effect.forEach(committed.records, (record) =>
+      decodeRecord(sql, record, "read")
+    )
     const batchCommitted: CommittedEventBatch = {
       sessionId: valid.sessionId,
       records,
-      headSequence
+      headSequence: committed.headSequence
     }
-    yield* publish(batchCommitted, { records: journalRecords, headSequence })
+    yield* publish(batchCommitted, committed)
     return batchCommitted
   })
 
@@ -545,7 +509,7 @@ export const makeChatEventStore = (
         valid.events.length > 0 && valid.events.every((draft) => !isDurableDraft(draft))
       if (!transientOnly) {
         return yield* writer
-          .transactInteractive(appendInTransaction(valid), { skipTells: true })
+          .transactInteractive(appendInTransaction(valid))
           .pipe(Effect.mapError(mapError("append", "Could not commit Chat events")))
       }
       return yield* writer.runInteractive(appendTransientOrTransaction(valid))

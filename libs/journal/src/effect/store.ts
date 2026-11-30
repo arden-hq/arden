@@ -88,6 +88,66 @@ export const appendInTransaction = Effect.fn("Journal.appendInTransaction")(func
   return Object.freeze({ records: Object.freeze(records), headSequence })
 })
 
+export const appendTransientAtomic = Effect.fn("Journal.appendTransientAtomic")(function* (
+  sql: SqlClient.SqlClient,
+  streamId: string,
+  events: ReadonlyArray<JournalEvent>,
+  options?: { readonly whereExists?: Statement.Fragment }
+): Effect.fn.Return<JournalAppendResult | undefined, JournalError> {
+  const validStreamId = yield* validateStreamId(streamId, "append")
+  const validEvents = yield* Schema.decodeUnknownEffect(EventBatchSchema)(events).pipe(
+    Effect.mapError((cause) =>
+      journalError("append", "invalid_input", "Invalid journal event batch", cause)
+    )
+  )
+  if (validEvents.some((event) => event.durable !== false)) {
+    return yield* journalError(
+      "append",
+      "invalid_input",
+      "Transient atomic append only accepts non-durable events"
+    )
+  }
+  const snapshots = validEvents.map((event) => {
+    const dataJson = JSON.stringify(event.data)
+    const attributesJson = JSON.stringify(event.attributes ?? {})
+    return {
+      type: event.type,
+      data: decodeJsonData(dataJson),
+      attributes: decodeJsonAttributes(attributesJson)
+    }
+  })
+  const count = snapshots.length
+  const condition = options?.whereExists ?? sql`1 = 1`
+  const rows = yield* sql<Pick<StreamRow, "head_sequence">>`
+    INSERT INTO journal_streams (stream_id, head_sequence, retained_from_sequence)
+    SELECT ${validStreamId}, ${count}, NULL
+    WHERE ${condition}
+    ON CONFLICT(stream_id) DO UPDATE SET
+      head_sequence = head_sequence + ${count}
+    RETURNING head_sequence
+  `.pipe(
+    Effect.mapError((cause) =>
+      journalError("append", "storage", "Could not advance journal stream", cause)
+    )
+  )
+  const headSequence = rows[0]?.head_sequence
+  if (headSequence === undefined) return undefined
+  const baseSequence = headSequence - count
+  const createdAt = DateTime.formatIso(yield* DateTime.now)
+  const records = snapshots.map((event, index) =>
+    freezeRecord({
+      streamId: validStreamId,
+      sequence: baseSequence + index + 1,
+      type: event.type,
+      data: event.data,
+      attributes: event.attributes,
+      durable: false,
+      createdAt
+    })
+  )
+  return Object.freeze({ records: Object.freeze(records), headSequence })
+})
+
 export const journalRecordsSql = (sql: SqlClient.SqlClient): Statement.Fragment =>
   sql.literal("journal_records")
 

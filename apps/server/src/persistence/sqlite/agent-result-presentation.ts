@@ -10,25 +10,7 @@ export const agentResultPresentation = Effect.fn(function* (
   sessionId: string,
   messageId: string
 ) {
-  const rows = yield* sql<{
-    readonly session_id: string
-    readonly name: string
-    readonly content: string
-  }>`
-    SELECT child.session_id, COALESCE(NULLIF(child.name, ''), 'Agent') AS name, d.body AS content
-    FROM automation_deliveries d
-    JOIN chat_runs r ON r.run_id = json_extract(d.payload, '$.runIds[0]')
-    JOIN sessions child ON child.session_id = r.session_id
-    WHERE d.message_id = ${messageId}
-      AND json_extract(d.payload, '$.kind') = 'result'
-      AND json_extract(d.payload, '$.sessionId') = ${sessionId}
-      AND child.session_type = 'agent' AND child.parent_session_id = ${sessionId}
-    LIMIT 1`
-  const row = rows[0]
-  if (row === undefined) return undefined
-  const result = yield* Schema.decodeUnknownEffect(StoredAgentResultSchema)(row)
-  const preview = previewLine(result.content)
-  return preview === null ? result : { ...result, preview }
+  return (yield* agentResultPresentations(sql, sessionId, [messageId])).get(messageId)
 })
 
 export const agentResultPresentations = Effect.fn(function* (

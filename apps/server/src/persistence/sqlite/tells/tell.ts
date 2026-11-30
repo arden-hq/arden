@@ -8,7 +8,7 @@ import type { ChatEventStore } from "../../events/store.js"
 import type { SessionLifecycleEvents } from "../../sessions/events.js"
 import { toldKey, UnitOfWork } from "../../unit-of-work.js"
 import { makeShownAsks } from "../shown-asks.js"
-import { drainTouches, scopedSource, scopeKind, type Touch } from "./capture.js"
+import { drainAskTouches, drainTouches, scopedSource, scopeKind, type Touch } from "./capture.js"
 import { tellInOwnSavepoint } from "./savepoint.js"
 import { TASK_ATTACHMENT_TABLE, TASK_COMMENT_TABLE, type TellKind } from "./tables.js"
 
@@ -203,7 +203,8 @@ const tellTouches = Effect.fn("Tells.tellTouches")(function* (context: TellConte
 })
 
 export const makeTellAtCommit = (context: TellContext): Effect.Effect<void, never, UnitOfWork> =>
-  makeShownAsks(context).pipe(
+  drainAskTouches(context.sql).pipe(
+    Effect.flatMap((asksDirty) => (asksDirty ? makeShownAsks(context) : Effect.void)),
     Effect.andThen(tellTouches(context)),
     Effect.catchCause((cause) => Effect.logWarning("Could not tell what changed", { cause }))
   )

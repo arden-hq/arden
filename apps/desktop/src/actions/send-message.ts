@@ -21,7 +21,7 @@ import { jumpToLatest } from "@/actions/messageJump";
 import { reduceRunCompleted, reduceRunFailed, reduceRunStarted } from "@/stores/run-lifecycle";
 import { withoutEditFence } from "@/stores/local-transcript";
 import { provisionSession } from "@/actions/sessions";
-import { getSessionSync, refreshSessionSync } from "@/session-sync/client";
+import { refreshSessionSync, refreshSessionSyncIfDisconnected } from "@/session-sync/client";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { showNotice } from "@/lib/toast/toast";
 import { sessionById } from "@/stores/session-sets";
@@ -177,9 +177,8 @@ export async function sendMessage(
     const queued = response.status === CHAT_RECEIPT_STATUS.queued;
     const runTurnId = queued ? getState().currentTurnId : userMessageId;
     updateRunState(sendSessionId, true, receiptRunId(response), runTurnId);
-    const syncPhase = getSessionSync({ sessionId: sendSessionId })?.getSnapshot().phase;
-    if (editingId !== null || queued || syncPhase === "failed" || syncPhase === "closed")
-      refreshSessionSync({ sessionId: sendSessionId });
+    if (editingId !== null || queued) refreshSessionSync({ sessionId: sendSessionId });
+    else refreshSessionSyncIfDisconnected({ sessionId: sendSessionId });
     return true;
   } catch (error) {
     if (

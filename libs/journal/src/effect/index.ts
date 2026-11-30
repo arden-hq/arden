@@ -2,6 +2,7 @@ export { JOURNAL_START_AT, JournalError } from "./contracts.js"
 export { initializeJournalSchema, journalSqliteSchema } from "./schema.js"
 export {
   appendInTransaction,
+  appendTransientAtomic,
   deleteStreamInTransaction,
   JOURNAL_HEAD_SEQUENCE_SQL,
   journalHeadSequenceSql,

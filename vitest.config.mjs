@@ -12,7 +12,7 @@ const workspaces = [
 const defaultWorkers =
   process.env.CI === "true" || process.env.CI === "1"
     ? 2
-    : Math.max(2, Math.min(4, Math.floor(availableParallelism() / 2)))
+    : Math.max(2, Math.min(3, Math.floor(availableParallelism() / 2)))
 
 export default {
   resolve: { conditions: ["arden-source"] },

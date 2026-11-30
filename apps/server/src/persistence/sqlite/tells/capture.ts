@@ -58,16 +58,47 @@ export const scopedSource = (source: string): boolean => toldSpec(source)?.scope
 
 export const scopeKind = (source: string): TellKind | undefined => toldSpec(source)?.scopeTells
 
+const askTables = [
+  "run_questions",
+  "chat_runs",
+  "pending_approvals",
+  "pending_decision_visibility",
+  "sessions",
+  "spaces",
+  "space_tasks"
+] as const
+
+const askTriggers = (table: (typeof askTables)[number]): ReadonlyArray<string> => [
+  `CREATE TEMP TRIGGER IF NOT EXISTS ask_${table}_insert AFTER INSERT ON main.${table}
+    BEGIN INSERT INTO ask_touches VALUES (1); END`,
+  `CREATE TEMP TRIGGER IF NOT EXISTS ask_${table}_update AFTER UPDATE ON main.${table}
+    BEGIN INSERT INTO ask_touches VALUES (1); END`,
+  `CREATE TEMP TRIGGER IF NOT EXISTS ask_${table}_delete AFTER DELETE ON main.${table}
+    BEGIN INSERT INTO ask_touches VALUES (1); END`
+]
+
 export const captureStatements: ReadonlyArray<string> = [
   `CREATE TEMP TABLE IF NOT EXISTS told_touches (
     kind TEXT NOT NULL, id TEXT, scope TEXT, source TEXT NOT NULL, renamed INTEGER NOT NULL,
     unlisted INTEGER NOT NULL
   )`,
-  ...toldTables.flatMap(({ table, spec }) => triggers(table, spec))
+  `CREATE TEMP TABLE IF NOT EXISTS ask_touches (touched INTEGER NOT NULL)`,
+  ...toldTables.flatMap(({ table, spec }) => triggers(table, spec)),
+  ...askTables.flatMap(askTriggers)
 ]
 
 export const installCapture = (sql: SqlClient.SqlClient): Effect.Effect<void, SqlError, never> =>
   execBatch(sql, captureStatements)
+
+export const drainAskTouches = Effect.fn("Tells.drainAskTouches")(function* (
+  sql: SqlClient.SqlClient
+) {
+  const rows = yield* sql<{
+    readonly touched: number
+  }>`SELECT touched FROM temp.ask_touches LIMIT 1`
+  if (rows.length > 0) yield* sql`DELETE FROM temp.ask_touches`
+  return rows.length > 0
+})
 
 export const touch = (
   sql: SqlClient.SqlClient,
