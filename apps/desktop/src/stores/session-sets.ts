@@ -80,7 +80,8 @@ const workingIds = memoizedIdSet(
     if (currentSessionId !== null && currentRunning) ids.add(currentSessionId);
     for (const agent of Object.values(agents)) {
       if (isActiveAgentStatus(agent.status)) ids.add(agent.childSessionId);
-      else ids.delete(agent.childSessionId);
+      else if (!(agent.childSessionId === currentSessionId && currentRunning))
+        ids.delete(agent.childSessionId);
     }
     return ids;
   }

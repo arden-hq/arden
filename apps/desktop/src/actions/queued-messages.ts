@@ -56,6 +56,7 @@ export function cancelQueuedMessage(clientId: string): void {
   const sessionId = getState().currentSessionId;
   getState().removeQueuedMessage(clientId);
   if (sessionId === null) return;
+  getState().removePendingSteer({ sessionId, clientId });
   void runQueueWrite(sessionId, () => cancelQueuedMessageApi(sessionId, clientId)).catch(
     () => undefined
   );

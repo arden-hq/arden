@@ -256,7 +256,7 @@ export function applySessionDocumentEvent(
     };
   if (event.seq <= content.throughSequence) return { kind: "applied", content };
 
-  const activeTurnId = event.type === "RUN_STARTED" ? event.turn_id : content.activeTurnId;
+  const activeTurnId = nextActiveTurnId(content.activeTurnId, event);
   if (content.activeTurnId === null) {
     if (TEXT_PART_TYPES.has(event.type) && "message_id" in event)
       return {
@@ -356,4 +356,10 @@ export function applySessionDocumentEvent(
       throughSequence: event.seq
     }
   };
+}
+
+function nextActiveTurnId(current: string | null, event: FramedChatProjectionEvent): string | null {
+  if (event.type === "RUN_STARTED") return event.turn_id;
+  if (isRunTerminalEvent(event) && event.turn_id === current) return null;
+  return current;
 }

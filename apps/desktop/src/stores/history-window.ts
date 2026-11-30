@@ -165,8 +165,17 @@ function mergeHistoryWindow(
         ids.push(message.id);
         continue;
       }
-      map.set(message.id, existing ? mergePagedHistoryMessage(message, existing) : message);
-      if (!existing) ids.push(message.id);
+      if (!existing) {
+        map.set(message.id, message);
+        ids.push(message.id);
+      } else {
+        map.set(
+          message.id,
+          mode.kind === "append"
+            ? mergePagedHistoryMessage(existing, message)
+            : mergePagedHistoryMessage(message, existing)
+        );
+      }
     }
     const prior =
       replacedShells.size === 0 ? state.order : state.order.filter((id) => !replacedShells.has(id));

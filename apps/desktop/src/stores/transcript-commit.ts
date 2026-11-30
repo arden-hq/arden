@@ -78,9 +78,19 @@ function commitChangedRows(
     const nextItems = activityItemsOf(row);
     if (heldItems === nextItems) continue;
     const heldById = new Map(heldItems.map((item) => [item.id, item] as const));
+    let seenNewWithParent = false;
     for (const item of nextItems) {
       const before = heldById.get(item.id);
       heldById.delete(item.id);
+      if (before !== undefined && before.parentToolId !== item.parentToolId) return undefined;
+      if (before === undefined && item.parentToolId) {
+        seenNewWithParent = true;
+        const existing = childIndex.get(item.parentToolId);
+        const lastSibling = existing?.[existing.length - 1];
+        if (lastSibling !== undefined && itemIndex.get(lastSibling) !== row.id) return undefined;
+      } else if (seenNewWithParent && item.parentToolId) {
+        return undefined;
+      }
       if (itemIndex.get(item.id) !== row.id) writeItems().set(item.id, row.id);
       indexChildParent(childIndex, writeChildren, item, before);
     }

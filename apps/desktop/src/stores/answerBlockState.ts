@@ -91,12 +91,16 @@ export function useAnswerBlockLoads(sessionId: string | undefined): number {
   );
 }
 
+const writeSeq = new Map<string, number>();
+const inFlight = new Map<string, Promise<void>>();
+
 export function writeAnswerBlock(address: AnswerBlockAddress, values: AnswerBlockValues): void {
   const chat = chatValues(address.sessionId);
   const key = blockKey(address.messageId, address.blockIndex);
   if (JSON.stringify(chat.blocks.get(key)) === JSON.stringify(values)) return;
   chat.blocks.set(key, values);
   const id = pendingKey(address);
+  writeSeq.set(id, (writeSeq.get(id) ?? 0) + 1);
   const waiting = pending.get(id);
   waiting?.cancel();
   pending.set(id, {
@@ -110,15 +114,22 @@ export function flushAnswerBlock(address: AnswerBlockAddress): void {
   const id = pendingKey(address);
   const waiting = pending.get(id);
   if (waiting === undefined) return;
+  const seq = writeSeq.get(id) ?? 0;
   waiting.cancel();
   pending.delete(id);
   const { sessionId, messageId, blockIndex } = address;
-  void saveAnswerBlockState(sessionId, messageId, blockIndex, waiting.values)
+  const previous = inFlight.get(id) ?? Promise.resolve();
+  const next = previous
+    .then(() => saveAnswerBlockState(sessionId, messageId, blockIndex, waiting.values))
     .then((saved) => {
-      if (!pending.has(id))
+      if (!pending.has(id) && (writeSeq.get(id) ?? 0) === seq)
         chatValues(sessionId).blocks.set(blockKey(messageId, blockIndex), saved.state);
     })
-    .catch(() => undefined);
+    .catch(() => undefined)
+    .finally(() => {
+      if (inFlight.get(id) === next) inFlight.delete(id);
+    });
+  inFlight.set(id, next);
 }
 
 function subscribe(listener: () => void): () => void {

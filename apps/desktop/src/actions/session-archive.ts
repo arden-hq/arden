@@ -77,15 +77,18 @@ export async function archiveSession(sessionId: string): Promise<void> {
               : `Automations ${listWords(names)} deleted`
         }
   );
-  if (s.prefs.pinnedSessionIds.includes(sessionId)) {
-    s.setPref(
+  const latest = getState();
+  if (latest.prefs.pinnedSessionIds.includes(sessionId)) {
+    latest.setPref(
       "pinnedSessionIds",
-      s.prefs.pinnedSessionIds.filter((id) => id !== sessionId)
+      latest.prefs.pinnedSessionIds.filter((id) => id !== sessionId)
     );
   }
   archivedSessionsRemote.clear();
-  if (s.currentSessionId === sessionId) {
-    const nextSession = remaining.find((session) => isConversationSession(session));
+  if (latest.currentSessionId === sessionId && latest.pendingSessionId === null) {
+    const nextSession = latest.sessions.find(
+      (session) => session.session_id !== sessionId && isConversationSession(session)
+    );
     if (nextSession) {
       await switchSession(nextSession.session_id);
     } else {

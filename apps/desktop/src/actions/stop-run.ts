@@ -21,15 +21,21 @@ const listedRunId = (session: SessionListItem | undefined): string | null =>
 export async function stopRun(): Promise<void> {
   const s = getState();
   const sessionId = s.currentSessionId;
+  const capturedRunId = s.currentRunId;
+  const capturedTurnId = s.currentTurnId;
   const runId =
-    s.currentRunId ?? (sessionId ? listedRunId(sessionById(s.sessions, sessionId)) : null);
+    capturedRunId ?? (sessionId ? listedRunId(sessionById(s.sessions, sessionId)) : null);
   if (!runId && !sessionId) return;
   if (runId) setState((state) => reduceRunStopRequested(state, runId));
   const clearStoppedRun = () => {
     if (!runId) return;
     const latest = getState();
-    const turnId = latest.currentTurnId;
-    latest.endTurn(Date.now(), turnId);
+    const sameRun =
+      latest.currentSessionId === sessionId &&
+      latest.currentRunId === capturedRunId &&
+      latest.currentTurnId === capturedTurnId;
+    const turnId = sameRun ? capturedTurnId : null;
+    if (sameRun) latest.endTurn(Date.now(), turnId);
     setState((state) =>
       reduceRunCompleted(state, {
         runId,

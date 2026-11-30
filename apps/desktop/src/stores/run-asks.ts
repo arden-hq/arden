@@ -188,11 +188,9 @@ function readCall(state: State, call: DecisionAddress, fresh: FreshRead): RunLif
     const current = { ...state, ...patch };
     const address = approvalAddress(card);
     if (address === undefined) continue;
-    const decisionReceipts = withoutUnnamedAttempts(current.decisionReceipts, address);
     patch = {
       ...patch,
-      decisionReceipts,
-      ...(answeredHere(decisionReceipts, address)
+      ...(answeredHere(current.decisionReceipts, address)
         ? {}
         : {
             pendingApprovals: placed(
@@ -206,11 +204,9 @@ function readCall(state: State, call: DecisionAddress, fresh: FreshRead): RunLif
   for (const card of connections) {
     const current = { ...state, ...patch };
     const address = connectionAddress(card);
-    const decisionReceipts = withoutUnnamedAttempts(current.decisionReceipts, address);
     patch = {
       ...patch,
-      decisionReceipts,
-      ...(answeredHere(decisionReceipts, address)
+      ...(answeredHere(current.decisionReceipts, address)
         ? {}
         : {
             pendingConnections: placed(
@@ -223,20 +219,6 @@ function readCall(state: State, call: DecisionAddress, fresh: FreshRead): RunLif
     };
   }
   return patch;
-}
-
-function withoutUnnamedAttempts(
-  receipts: readonly DecisionReceipt[],
-  listed: DecisionAddress
-): readonly DecisionReceipt[] {
-  const named = (address: DecisionAddress) =>
-    address.kind === "approval" && address.askedAt !== null;
-  return receipts.filter(
-    (receipt) =>
-      receipt.state !== "answering" ||
-      !sameDecision(receipt.address, listed) ||
-      (named(receipt.address) && named(listed))
-  );
 }
 
 function placed<T>(
