@@ -286,7 +286,8 @@ const tryIncrementalResume = Effect.fn("ChatEventStream.tryIncrementalResume")(f
   readonly afterSequence: number
   readonly headSequence: number
 }): Effect.fn.Return<
-  { readonly appliedSequence: number; readonly records: ReadonlyArray<SessionEventRecord> } | undefined,
+  | { readonly appliedSequence: number; readonly records: ReadonlyArray<SessionEventRecord> }
+  | undefined,
   ChatEventStoreError | ChatStreamError
 > {
   const active = yield* input.events.activeProjection({

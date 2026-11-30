@@ -411,12 +411,10 @@ export const chatRoutes = defineRoutes(
       headers: Readonly<Record<string, string | undefined>>
     ) {
       const headerSequence = yield* decodeChatLastEventId(headers["last-event-id"])
-      const cursor =
-        afterSeq === undefined
-          ? headerSequence
-          : headerSequence === undefined
-            ? afterSeq
-            : Math.max(afterSeq, headerSequence)
+      let cursor = headerSequence
+      if (afterSeq !== undefined) {
+        cursor = headerSequence === undefined ? afterSeq : Math.max(afterSeq, headerSequence)
+      }
       const requestId = isRequestId(headers["x-request-id"]) ? headers["x-request-id"] : undefined
       const collectTiming =
         headers[CHAT_OPEN_TIMING_REQUEST_HEADER] === CHAT_OPEN_TIMING_REQUESTED &&
