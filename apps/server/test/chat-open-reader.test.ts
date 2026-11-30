@@ -273,4 +273,56 @@ describe("Chat open on a reader", () => {
         }
       })
     ))
+
+  it("resumes incrementally when afterSeq is covered and falls back to snapshot when ahead", () =>
+    withChat(
+      Effect.gen(function* () {
+        const events = yield* ChatEventStore
+        const sessions = yield* SessionStore
+        const chat = yield* ChatEventStream
+        const { sessionId } = yield* sessions.create({ name: "Incremental Resume" })
+        yield* events.append({
+          sessionId,
+          events: [started(sessionId), messageStart("m1"), delta("m1", "a"), delta("m1", "b")]
+        })
+
+        const incrementalEvents = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { stream } = yield* chat.open({ sessionId, afterSeq: 2 })
+            const collected: Array<SseEvent> = []
+            yield* stream.pipe(
+              Stream.takeUntil((ev) => ev.event === "stream_live"),
+              Stream.runForEach((ev) =>
+                Effect.sync(() => {
+                  collected.push(ev)
+                })
+              )
+            )
+            return collected
+          })
+        )
+        expect(incrementalEvents.some((ev) => ev.event === "stream_snapshot")).toBe(false)
+        expect(incrementalEvents.map((ev) => ev.event)).toEqual([
+          "TEXT_MESSAGE_CONTENT",
+          "stream_live"
+        ])
+
+        const aheadEvents = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { stream } = yield* chat.open({ sessionId, afterSeq: 999 })
+            const collected: Array<SseEvent> = []
+            yield* stream.pipe(
+              Stream.takeUntil((ev) => ev.event === "stream_live"),
+              Stream.runForEach((ev) =>
+                Effect.sync(() => {
+                  collected.push(ev)
+                })
+              )
+            )
+            return collected
+          })
+        )
+        expect(aheadEvents.map((ev) => ev.event)).toEqual(["stream_snapshot", "stream_live"])
+      })
+    ))
 })

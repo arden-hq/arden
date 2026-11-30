@@ -174,6 +174,22 @@ const queuedMessageResponse = (message: ChatQueuedMessage): QueuedChatMessage =>
       : { kind: QUEUED_FAILURE.failed, reason: message.failedReason }
 })
 
+const chatEventLastEventIdSchema = Schema.NumberFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0)
+)
+
+const chatEventQuery = Schema.Struct({
+  after_seq: Schema.optionalKey(chatEventLastEventIdSchema)
+})
+
+const decodeChatLastEventId = (value: string | undefined) =>
+  value === undefined
+    ? Effect.succeed(undefined)
+    : Schema.decodeUnknownEffect(chatEventLastEventIdSchema)(value).pipe(
+        Effect.mapError(badRequest)
+      )
+
 export const chatRoutes = defineRoutes(
   Effect.gen(function* () {
     const message = yield* ChatMessage
@@ -391,14 +407,22 @@ export const chatRoutes = defineRoutes(
 
     const openEvents = Effect.fn("ChatRoutes.events")(function* (
       sessionId: string,
+      afterSeq: number | undefined,
       headers: Readonly<Record<string, string | undefined>>
     ) {
+      const headerSequence = yield* decodeChatLastEventId(headers["last-event-id"])
+      const cursor =
+        afterSeq === undefined
+          ? headerSequence
+          : headerSequence === undefined
+            ? afterSeq
+            : Math.max(afterSeq, headerSequence)
       const requestId = isRequestId(headers["x-request-id"]) ? headers["x-request-id"] : undefined
       const collectTiming =
         headers[CHAT_OPEN_TIMING_REQUEST_HEADER] === CHAT_OPEN_TIMING_REQUESTED &&
         requestId !== undefined
       const opened = yield* events
-        .open({ sessionId, requestId, collectTiming })
+        .open({ sessionId, afterSeq: cursor, requestId, collectTiming })
         .pipe(Effect.catchTag("ChatStreamError", (error) => Effect.fail(internalError(error))))
       return sseResponse(
         opened.stream,
@@ -670,8 +694,9 @@ export const chatRoutes = defineRoutes(
     ),
     r.get(
       "/chat/events/:sessionId",
-      { success: RawResponse, params: sessionIdParam },
-      ({ params, request }, { openEvents }) => openEvents(params.sessionId, request.headers)
+      { success: RawResponse, params: sessionIdParam, query: chatEventQuery },
+      ({ params, query, request }, { openEvents }) =>
+        openEvents(params.sessionId, query.after_seq, request.headers)
     ),
     r.get(
       "/sessions/:sessionId/queue",

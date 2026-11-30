@@ -33,6 +33,7 @@ export type SessionSyncRuntimeTransitionFrame<Content, EventPayload> =
 export interface SessionSyncTransportOpenOptions<Content, EventPayload> {
   readonly sessionId: string;
   readonly generation: number;
+  readonly afterSequence?: number | undefined;
   readonly onFrame: (frame: SessionSyncTransportFrame<Content, EventPayload>) => void;
 }
 

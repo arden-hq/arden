@@ -29,7 +29,11 @@ interface DaemonStreamPayload {
 }
 
 export interface DaemonEvents {
-  readonly connectSession: (sessionId: string, requestId?: string) => Promise<string>;
+  readonly connectSession: (
+    sessionId: string,
+    requestId?: string,
+    afterSeq?: number
+  ) => Promise<string>;
   readonly connectAutomation: (afterSeq?: number) => Promise<string>;
   readonly disconnect: (connectionId: string) => Promise<void>;
   readonly onData: (callback: (payload: DaemonStreamPayload) => void) => () => void;
@@ -193,8 +197,14 @@ export function createDaemonEvents({
   };
 
   return {
-    connectSession: (sessionId, requestId) =>
-      connect("session", `/chat/events/${encodeURIComponent(sessionId)}`, requestId),
+    connectSession: (sessionId, requestId, afterSeq) =>
+      connect(
+        "session",
+        afterSeq !== undefined && Number.isFinite(afterSeq) && afterSeq > 0
+          ? `/chat/events/${encodeURIComponent(sessionId)}?after_seq=${afterSeq}`
+          : `/chat/events/${encodeURIComponent(sessionId)}`,
+        requestId
+      ),
     connectAutomation: (afterSeq) =>
       connect(
         "automation",

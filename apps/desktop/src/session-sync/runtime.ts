@@ -163,11 +163,18 @@ export class SessionSyncRuntime<Content, EventPayload, Connection, TimerHandle> 
       sync
     );
 
+    const afterSequence =
+      state.mode === "incremental" &&
+      state.projection.kind === "authoritative" &&
+      state.appliedSequence > 0
+        ? state.appliedSequence
+        : undefined;
     let opening: Promise<Connection>;
     try {
       opening = this.#transport.open({
         sessionId: command.sessionId,
         generation: command.generation,
+        ...(afterSequence === undefined ? {} : { afterSequence }),
         onFrame: (frame) => this.#receiveFrame(slot, frame)
       });
     } catch (cause) {

@@ -234,6 +234,21 @@ function receiveStreamItem<Content, Event>(
   maxOverflowRestarts: number
 ): SessionSyncTransition<Content, Event> {
   if (state.phase === "resuming") {
+    if (state.mode === "incremental" && state.projection.kind === "authoritative") {
+      const catchingUp: SessionSyncState<Content, Event> = {
+        phase: "catching_up",
+        sessionId: state.sessionId,
+        generation: state.generation,
+        observerCount: state.observerCount,
+        appliedSequence: state.appliedSequence,
+        overflowRestarts: state.overflowRestarts,
+        projection: state.projection,
+        mode: state.mode,
+        refreshQueued: state.refreshQueued,
+        retryFailure: state.retryFailure
+      };
+      return applyStreamItem(catchingUp, item, applyEvent);
+    }
     return state.pending.length >= maxPendingItems
       ? handleOverflow(state, overflowStrategy, maxOverflowRestarts, undefined)
       : changed({ ...state, pending: [...state.pending, item] });

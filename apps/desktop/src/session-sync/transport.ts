@@ -28,7 +28,11 @@ interface DesktopSessionSyncPayload {
 }
 
 export interface DesktopSessionSyncEventsBridge {
-  readonly connectSession: (sessionId: string, requestId?: string) => Promise<string>;
+  readonly connectSession: (
+    sessionId: string,
+    requestId?: string,
+    afterSeq?: number
+  ) => Promise<string>;
   readonly disconnect: (connectionId: string) => Promise<void>;
   readonly onData: (callback: (payload: DesktopSessionSyncPayload) => void) => () => void;
 }
@@ -247,7 +251,7 @@ function openDesktopSessionSyncConnection({
         }
         applyPayload(payload);
       });
-      connecting = events.connectSession(options.sessionId, requestId);
+      connecting = events.connectSession(options.sessionId, requestId, options.afterSequence);
     } catch (cause) {
       const error = toError(cause);
       onError(error);

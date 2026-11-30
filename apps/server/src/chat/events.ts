@@ -63,6 +63,7 @@ export class ChatStreamError extends Schema.TaggedError<ChatStreamError>()("Chat
 
 interface ChatEventStreamOptions {
   readonly sessionId: string
+  readonly afterSeq?: number | undefined
   readonly requestId?: string | undefined
   readonly collectTiming?: boolean | undefined
 }
@@ -202,6 +203,38 @@ const openResumeStream = Effect.fn("ChatEventStream.openResume")(function* (
     .openFollow({ sessionId: options.input.sessionId, startAt: "latest" })
     .pipe(Effect.mapError(toStreamError))
   const followerMs = options.timer?.mark("resume_follower")
+
+  const incremental =
+    options.input.afterSeq !== undefined &&
+    Number.isSafeInteger(options.input.afterSeq) &&
+    options.input.afterSeq > 0 &&
+    options.input.afterSeq <= opened.initialSequence
+      ? yield* tryIncrementalResume({
+          events: options.events,
+          sessionId: options.input.sessionId,
+          afterSequence: options.input.afterSeq,
+          headSequence: opened.initialSequence
+        }).pipe(Effect.mapError(toStreamError))
+      : undefined
+
+  if (incremental !== undefined) {
+    const tail = opened.stream.pipe(
+      Stream.filterMap((delivery) =>
+        resumeDeliveryToSse(delivery, options.input.sessionId, incremental.appliedSequence)
+      ),
+      Stream.mapError(toStreamError)
+    )
+    const prefix = Stream.fromIterable([
+      ...incremental.records.map((record) => eventRecordToSse(record, true)),
+      liveEvent(options.input.sessionId, incremental.appliedSequence)
+    ])
+    return withKeepalives(
+      prefix.pipe(Stream.concat(tail)),
+      options.input.sessionId,
+      incremental.appliedSequence
+    )
+  }
+
   const capture = captureResumeProjection({
     events: options.events,
     history: options.history,
@@ -245,6 +278,58 @@ const openResumeStream = Effect.fn("ChatEventStream.openResume")(function* (
     options.input.sessionId,
     projection.appliedSequence
   )
+})
+
+const tryIncrementalResume = Effect.fn("ChatEventStream.tryIncrementalResume")(function* (input: {
+  readonly events: ChatEventStore["Service"]
+  readonly sessionId: string
+  readonly afterSequence: number
+  readonly headSequence: number
+}): Effect.fn.Return<
+  { readonly appliedSequence: number; readonly records: ReadonlyArray<SessionEventRecord> } | undefined,
+  ChatEventStoreError | ChatStreamError
+> {
+  const active = yield* input.events.activeProjection({
+    sessionId: input.sessionId,
+    afterSequence: input.afterSequence,
+    throughSequence: input.headSequence
+  })
+  if (
+    active.kind === ACTIVE_PROJECTION.overflow ||
+    active.publishedThrough < input.headSequence ||
+    active.trimFloor > input.afterSequence
+  ) {
+    return undefined
+  }
+  if (input.afterSequence === input.headSequence) {
+    return { appliedSequence: input.headSequence, records: [] }
+  }
+  const projectedActive = active.records.map(eventRecordToProjectionEvent)
+  const initialBytes = snapshotJsonBytes(projectedActive)
+  if (
+    projectedActive.length > RESUME_SNAPSHOT_CAPACITY_EVENTS ||
+    initialBytes > RESUME_SNAPSHOT_CAPACITY_BYTES
+  ) {
+    return undefined
+  }
+  const durable = yield* readDurableRange({
+    events: input.events,
+    sessionId: input.sessionId,
+    afterSequence: input.afterSequence,
+    throughSequence: input.headSequence,
+    budget: {
+      bytes: initialBytes,
+      eventCount: projectedActive.length,
+      occupiedSequences: new Set(active.records.map((record) => record.sequence))
+    }
+  })
+  if (durable.kind !== "complete") return undefined
+  const bySequence = new Map<number, SessionEventRecord>()
+  for (const record of durable.records) bySequence.set(record.sequence, record)
+  for (const record of active.records) bySequence.set(record.sequence, record)
+  const records = [...bySequence.values()].sort((left, right) => left.sequence - right.sequence)
+  if (records.some((record) => record.event.type === "transcript_changed")) return undefined
+  return { appliedSequence: input.headSequence, records }
 })
 
 const captureResumeProjection = Effect.fn("ChatEventStream.captureResumeProjection")(function* (
