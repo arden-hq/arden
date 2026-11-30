@@ -29,7 +29,12 @@ function redactRecord(input, secrets) {
       target = `${base} (${suffix})`;
       suffix += 1;
     }
-    out[target] = redactValue(item, secrets);
+    Object.defineProperty(out, target, {
+      value: redactValue(item, secrets),
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
   }
   return out;
 }

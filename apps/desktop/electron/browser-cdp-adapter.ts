@@ -321,7 +321,8 @@ export class DirectCdpAdapter {
       this.#browserManager.reportAgentPointer?.(tabRef, event);
     if (command === COMMAND.snapshot || command === COMMAND.read) {
       const result = await buildSnapshot(session.debuggerApi, session.frameSessions, args);
-      if (!signal.aborted) this.#refs.set(tabRef, result.refEntries);
+      if (signal.aborted) throw new Error("Browser action was cancelled");
+      this.#refs.set(tabRef, result.refEntries);
       return {
         success: true,
         _boundary: {

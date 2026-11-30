@@ -558,6 +558,7 @@ export class RelayConnector {
   }
 
   #dropLink(dev: string): void {
+    this.#rehandshakeSent.delete(dev)
     if (this.#links.delete(dev)) this.#phones.get(dev)?.detach()
   }
 }

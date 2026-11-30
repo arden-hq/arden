@@ -252,7 +252,7 @@ async function findPayButton({ adapter, tab, shop, grant, payRef, signal }) {
   if (located.kind === LOCATED_KIND.refused) throw located.error;
   const shown = located.focus.facts?.field;
   const node =
-    located.place !== shop || shown !== "other"
+    located.place !== shop || shown !== FIELD_KIND.other
       ? undefined
       : await nodeOf(own.debuggerApi, located.session, located.focus.element);
   if (node === undefined) throw refuse("pay");

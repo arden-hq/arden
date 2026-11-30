@@ -92,6 +92,7 @@ public actor RelayClient {
         let path: String
         var lastSeq: Int
         var unacked: Int
+        var unackedBytes: Int
         let continuation: AsyncStream<StreamItem>.Continuation
     }
 
@@ -246,7 +247,7 @@ public actor RelayClient {
         let sid = Self.newId()
         var continuation: AsyncStream<StreamItem>.Continuation!
         let stream = AsyncStream<StreamItem> { continuation = $0 }
-        subscriptions[sid] = Subscription(path: path, lastSeq: 0, unacked: 0, continuation: continuation)
+        subscriptions[sid] = Subscription(path: path, lastSeq: 0, unacked: 0, unackedBytes: 0, continuation: continuation)
         continuation.onTermination = { _ in Task { await self.unsubscribe(sid) } }
         if isReady { Task { try? await self.sendApp(["t": "sub", "sid": sid, "path": path]) } }
         return stream
@@ -431,8 +432,12 @@ public actor RelayClient {
             let data = try JSONSerialization.data(withJSONObject: message["data"] ?? NSNull(), options: .fragmentsAllowed)
             sub.lastSeq = seq
             sub.unacked += 1
-            let shouldAck = sub.unacked >= 32
-            if shouldAck { sub.unacked = 0 }
+            sub.unackedBytes += data.count
+            let shouldAck = sub.unacked >= 32 || sub.unackedBytes >= 128 * 1024
+            if shouldAck {
+                sub.unacked = 0
+                sub.unackedBytes = 0
+            }
             subscriptions[sid] = sub
             sub.continuation.yield(.event(seq: seq, data: data))
             if shouldAck {

@@ -49,7 +49,7 @@ export function tabsToUnload(
 
 export function residentTabs(
   tabs: readonly BrowserTab[],
-  shown: BrowserTab | ReadonlySet<string> | null
+  shown: ReadonlySet<string>
 ): ResidentTab[] {
   const liveGuest = (tab: BrowserTab): WebContents | null =>
     tab.sleeping === null && tab.guest !== null && !tab.guest.isDestroyed() ? tab.guest : null;
@@ -57,12 +57,11 @@ export function residentTabs(
   const openers = new Set(linked.map((tab) => tab.openerTabId));
   return tabs.map((tab) => {
     const guest = liveGuest(tab);
-    const isShown = shown !== null && "has" in shown ? shown.has(tab.id) : tab === shown;
     return {
       id: tab.id,
       live: guest !== null,
       lastUsedAt: tab.lastUsedAt,
-      shown: isShown,
+      shown: shown.has(tab.id),
       toolCall: tab.agentActive || tab.loads > 0 || tab.waking !== null,
       userControl: tab.ownership === "user",
       media: guest !== null && guest.isCurrentlyAudible(),
@@ -112,12 +111,12 @@ export async function wakeTab(
     emit,
     mount,
     load,
-    isAlive = () => true
+    isAlive
   }: {
     emit: () => void;
     mount: () => WebContents;
     load: (guest: WebContents, url: string) => Promise<void>;
-    isAlive?: () => boolean;
+    isAlive: () => boolean;
   }
 ): Promise<void> {
   const page = tab.sleeping;
