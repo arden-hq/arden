@@ -1,14 +1,11 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@arden-hq/revisions",
-  "version": "0.3.0",
+  "version": "0.0.0",
   "private": true,
   "description": "Content-addressed managed-file revisions as an Effect service for Node.js, Bun, and Electron",
   "license": "Apache-2.0",
   "type": "module",
-  "engines": {
-    "node": ">=22.16"
-  },
   "exports": {
     "./effect": {
       "arden-source": "./src/effect/index.ts",
@@ -17,12 +14,6 @@
     }
   },
   "sideEffects": false,
-  "keywords": [
-    "revisions",
-    "content-addressed",
-    "typescript",
-    "effect"
-  ],
   "scripts": {
     "build": "tsc -b",
     "clean": "node ../../tooling/clean-dist.mjs",

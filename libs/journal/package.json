@@ -1,14 +1,11 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@arden-hq/journal",
-  "version": "0.3.0",
+  "version": "0.0.0",
   "private": true,
   "description": "A small SQLite-backed journal for Effect applications",
   "license": "Apache-2.0",
   "type": "module",
-  "engines": {
-    "node": ">=22.16"
-  },
   "exports": {
     "./effect": {
       "arden-source": "./src/effect/index.ts",
@@ -17,13 +14,6 @@
     }
   },
   "sideEffects": false,
-  "keywords": [
-    "arden",
-    "sqlite",
-    "journal",
-    "events",
-    "effect"
-  ],
   "scripts": {
     "build": "tsc -b",
     "clean": "node ../../tooling/clean-dist.mjs",
