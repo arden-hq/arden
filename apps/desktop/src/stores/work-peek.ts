@@ -60,33 +60,55 @@ interface Span {
   readonly from: UiMessage | null;
   readonly reply: UiMessage | null;
 }
-let lastSpan:
+let spanCache:
   | {
       readonly messages: State["messages"];
       readonly order: State["order"];
       readonly turnWork: State["turnWork"];
-      readonly turnId: string;
-      readonly replyId: string | null;
-      readonly span: Span;
+      readonly byTurnId: Map<string, UiMessage[]>;
+      readonly spans: Map<string, Span>;
     }
   | undefined;
 
-function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
+function getSpanCache(state: State) {
   const { messages, order, turnWork } = state;
   if (
-    lastSpan?.messages === messages &&
-    lastSpan.order === order &&
-    lastSpan.turnWork === turnWork &&
-    lastSpan.turnId === turnId &&
-    lastSpan.replyId === replyId
+    spanCache !== undefined &&
+    spanCache.messages === messages &&
+    spanCache.order === order &&
+    spanCache.turnWork === turnWork
   )
-    return lastSpan.span;
-  const request = requestTurnIds(state, turnId);
-  const wanted = new Set(request);
-  const all = order.flatMap((id) => {
+    return spanCache;
+  const byTurnId = new Map<string, UiMessage[]>();
+  for (const id of order) {
     const row = messages.get(id);
-    return row?.turnId != null && wanted.has(row.turnId) ? [row] : [];
-  });
+    if (row?.turnId == null) continue;
+    const list = byTurnId.get(row.turnId);
+    if (list === undefined) byTurnId.set(row.turnId, [row]);
+    else list.push(row);
+  }
+  spanCache = { messages, order, turnWork, byTurnId, spans: new Map() };
+  return spanCache;
+}
+
+function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
+  const cache = getSpanCache(state);
+  const key = `${turnId}\u0000${replyId ?? ""}`;
+  const cached = cache.spans.get(key);
+  if (cached !== undefined) return cached;
+  const { messages } = state;
+  const request = requestTurnIds(state, turnId);
+  const all: UiMessage[] = [];
+  if (request.length === 1) {
+    const rows = cache.byTurnId.get(request[0] ?? "");
+    if (rows !== undefined) all.push(...rows);
+  } else {
+    const wanted = new Set(request);
+    for (const id of state.order) {
+      const row = messages.get(id);
+      if (row?.turnId != null && wanted.has(row.turnId)) all.push(row);
+    }
+  }
   const held = new Set(all.map((row) => row.id));
   for (const id of request) {
     for (const rowId of selectTurnWork(state, id).page?.ids ?? []) {
@@ -117,7 +139,7 @@ function spanOf(state: State, { turnId, replyId }: PeekTarget): Span {
       };
     }
   }
-  lastSpan = { messages, order, turnWork, turnId, replyId, span };
+  cache.spans.set(key, span);
   return span;
 }
 

@@ -13,6 +13,8 @@ import { visit } from "unist-util-visit";
 import { VFile } from "vfile";
 import { markdownUrlTransform } from "@/lib/navigation/appDestination";
 
+const URL_ATTRIBUTE_ENTRIES = Object.entries(urlAttributes);
+
 interface SourceBudgetCache<V> {
   get(key: string): V | undefined;
   set(key: string, value: V, size: number): void;
@@ -149,7 +151,7 @@ function createMarkdownProcessor(options: MarkdownProcessorOptions): MarkdownPro
           parent.children[index] = { type: "text", value: node.value };
         }
         if (node.type !== "element") return;
-        for (const [key, tags] of Object.entries(urlAttributes)) {
+        for (const [key, tags] of URL_ATTRIBUTE_ENTRIES) {
           if (
             Object.hasOwn(node.properties, key) &&
             (tags === null || tags.includes(node.tagName))

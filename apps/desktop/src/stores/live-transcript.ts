@@ -334,19 +334,65 @@ export function applyLiveTranscriptEvent(
 ): LiveTranscriptStep {
   let { messages, order, activeActivityId, currentTurnId, currentRunId, activeAssistantMessageId } =
     initial;
-  messages = new Map(messages);
-  order = order.slice();
-  const activityItemIndex = new Map(initial.activityItemIndex);
-  const pendingResultPatches = new Map(initial.pendingResultPatches);
-  const pendingToolCalls = new Map(initial.pendingToolCalls);
-  const reasoningMessageIds = new Map(initial.reasoningMessageIds);
+  let messagesOwned = false;
+  let orderOwned = false;
+  let activityItemIndex = initial.activityItemIndex;
+  let activityItemIndexOwned = false;
+  let pendingResultPatches = initial.pendingResultPatches;
+  let pendingResultPatchesOwned = false;
+  let pendingToolCalls = initial.pendingToolCalls;
+  let pendingToolCallsOwned = false;
+  let reasoningMessageIds = initial.reasoningMessageIds;
+  let reasoningMessageIdsOwned = false;
+  const editMessages = (): Map<string, UiMessage> => {
+    if (!messagesOwned) {
+      messages = new Map(messages);
+      messagesOwned = true;
+    }
+    return messages;
+  };
+  const editOrder = (): string[] => {
+    if (!orderOwned) {
+      order = order.slice();
+      orderOwned = true;
+    }
+    return order;
+  };
+  const editActivityItemIndex = (): Map<string, string> => {
+    if (!activityItemIndexOwned) {
+      activityItemIndex = new Map(activityItemIndex);
+      activityItemIndexOwned = true;
+    }
+    return activityItemIndex;
+  };
+  const editPendingResultPatches = (): Map<string, ActivityItemPatch> => {
+    if (!pendingResultPatchesOwned) {
+      pendingResultPatches = new Map(pendingResultPatches);
+      pendingResultPatchesOwned = true;
+    }
+    return pendingResultPatches;
+  };
+  const editPendingToolCalls = (): Map<string, string> => {
+    if (!pendingToolCallsOwned) {
+      pendingToolCalls = new Map(pendingToolCalls);
+      pendingToolCallsOwned = true;
+    }
+    return pendingToolCalls;
+  };
+  const editReasoningMessageIds = (): Map<string, string> => {
+    if (!reasoningMessageIdsOwned) {
+      reasoningMessageIds = new Map(reasoningMessageIds);
+      reasoningMessageIdsOwned = true;
+    }
+    return reasoningMessageIds;
+  };
   const changed = new Set<string>();
   let orderChanged = false;
   const ts = event.timestamp;
   const replay = event.replay;
 
   const setMsg = (message: UiMessage) => {
-    messages.set(message.id, message);
+    editMessages().set(message.id, message);
     changed.add(message.id);
   };
   const endActivity = (label: ActivityLabel = "Called", interrupted = label === "Stopped") => {
@@ -382,8 +428,9 @@ export function applyLiveTranscriptEvent(
     setMsg(message);
     if (existing) return;
     const idx = beforeId == null ? -1 : order.indexOf(beforeId);
-    if (idx === -1) order.push(message.id);
-    else order.splice(idx, 0, message.id);
+    const nextOrder = editOrder();
+    if (idx === -1) nextOrder.push(message.id);
+    else nextOrder.splice(idx, 0, message.id);
     orderChanged = true;
   };
   const activityAnchor = (): string | null => {
@@ -423,7 +470,8 @@ export function applyLiveTranscriptEvent(
     text: string
   ) => {
     const id = role === UI_ROLE.reasoning ? (reasoningMessageIds.get(rawId) ?? rawId) : rawId;
-    if (role === UI_ROLE.reasoning) reasoningMessageIds.set(rawId, id);
+    if (role === UI_ROLE.reasoning && reasoningMessageIds.get(rawId) !== id)
+      editReasoningMessageIds().set(rawId, id);
     else activeAssistantMessageId = id;
     const existing = messages.get(id);
     const isAsst = role === UI_ROLE.assistant;
@@ -579,25 +627,30 @@ export function applyLiveTranscriptEvent(
     const updated = withoutDiscarded(messages, order, droppedMsgs, droppedTools);
     if (updated) {
       ({ messages, order } = updated);
-      activityItemIndex.clear();
+      messagesOwned = true;
+      orderOwned = true;
+      const nextActivityIndex = editActivityItemIndex();
+      nextActivityIndex.clear();
       for (const [id, msg] of messages)
         if (msg.role === UI_ROLE.activity)
-          for (const item of msg.activity.items) activityItemIndex.set(item.id, id);
+          for (const item of msg.activity.items) nextActivityIndex.set(item.id, id);
       orderChanged = true;
     }
     activeActivityId = null;
     for (const id of droppedTools) {
-      pendingToolCalls.delete(id);
-      pendingResultPatches.delete(id);
+      if (pendingToolCalls.has(id)) editPendingToolCalls().delete(id);
+      if (pendingResultPatches.has(id)) editPendingResultPatches().delete(id);
     }
-    for (const id of event.message_ids) reasoningMessageIds.delete(id);
+    for (const id of event.message_ids) {
+      if (reasoningMessageIds.has(id)) editReasoningMessageIds().delete(id);
+    }
     activeAssistantMessageId = null;
   } else if (event.type === "TOOL_CALL_START") {
     if (toolDisplay(event.tool_call_name).trail === undefined) {
       const itemId = activityToolId(event.tool_call_id, event.execution);
-      pendingToolCalls.set(itemId, "");
+      editPendingToolCalls().set(itemId, "");
       const pendingPatch = pendingResultPatches.get(itemId);
-      pendingResultPatches.delete(itemId);
+      if (pendingPatch !== undefined) editPendingResultPatches().delete(itemId);
       const item = buildStartedToolItem(event, itemId, pendingPatch);
       if (!mergeItem(item.id, { ...item, ...pendingPatch })) {
         const targetId = openActivityRowId(messages, order, activeActivityId);
@@ -612,7 +665,7 @@ export function applyLiveTranscriptEvent(
               items: [...target.activity.items, item]
             }
           });
-          activityItemIndex.set(item.id, targetId);
+          editActivityItemIndex().set(item.id, targetId);
           activeActivityId = targetId;
         } else {
           const groupId = `activity:${item.id}`;
@@ -627,7 +680,7 @@ export function applyLiveTranscriptEvent(
             }),
             activityAnchor()
           );
-          activityItemIndex.set(item.id, groupId);
+          editActivityItemIndex().set(item.id, groupId);
           activeActivityId = groupId;
         }
       }
@@ -641,8 +694,8 @@ export function applyLiveTranscriptEvent(
     const [prevArgs, item] = [pendingToolCalls.get(itemId), itemById(itemId)];
     if (prevArgs !== undefined && item) {
       const argsBuffer = event.type === "TOOL_CALL_ARGS" ? prevArgs + event.delta : prevArgs;
-      if (event.type === "TOOL_CALL_ARGS") pendingToolCalls.set(itemId, argsBuffer);
-      else pendingToolCalls.delete(itemId);
+      if (event.type === "TOOL_CALL_ARGS") editPendingToolCalls().set(itemId, argsBuffer);
+      else editPendingToolCalls().delete(itemId);
       const projected = projectToolCallArguments(argsBuffer, item.displayTitle);
       mergeItem(itemId, {
         args: projected.args,
@@ -673,14 +726,15 @@ export function applyLiveTranscriptEvent(
       if (!mergeItem(itemId, patch)) {
         const prev = pendingResultPatches.get(itemId);
         const sourceRefs = mergeSourceRefs(prev?.sourceRefs, patch.sourceRefs);
-        pendingResultPatches.set(itemId, {
+        const nextPatches = editPendingResultPatches();
+        nextPatches.set(itemId, {
           ...prev,
           ...patch,
           ...(sourceRefs === undefined ? {} : { sourceRefs })
         });
-        if (pendingResultPatches.size > LIVE_WORK_TAIL_ITEMS) {
-          const oldest = pendingResultPatches.keys().next().value;
-          if (oldest !== undefined) pendingResultPatches.delete(oldest);
+        if (nextPatches.size > LIVE_WORK_TAIL_ITEMS) {
+          const oldest = nextPatches.keys().next().value;
+          if (oldest !== undefined) nextPatches.delete(oldest);
         }
       }
     }
