@@ -117,31 +117,34 @@ const reconcile = Effect.fn("ShownAsks.reconcile")(function* (options: {
 }) {
   const { sql } = options
   const routed = new Set<string>()
+  let reconciled = true
   for (const change of yield* decisionRouteChanges(sql)) {
     if (change.source_kind === DECISION_ROUTE_SOURCE.run && change.closed.length > 0)
       routed.add(toldKey.card(change.run_id, change.tool_call_id))
-    yield* tellInOwnSavepoint(
-      sql,
-      { card: `${change.source_kind}:${change.run_id}:${change.tool_call_id}` },
-      tellRouteChange(options, change)
-    )
+    reconciled =
+      (yield* tellInOwnSavepoint(
+        sql,
+        { card: `${change.source_kind}:${change.run_id}:${change.tool_call_id}` },
+        tellRouteChange(options, change)
+      )) && reconciled
   }
   for (const card of yield* runCardsClosedNow(sql))
     if (!routed.has(toldKey.card(card.run_id, card.tool_call_id)))
-      yield* tellInOwnSavepoint(
-        sql,
-        { card: `run:${card.run_id}:${card.tool_call_id}` },
-        tellRunCardClosed(options, card, [
-          {
-            viewer_session_id: card.session_id,
-            source_session_id: card.session_id,
-            source_kind: "run",
-            run_id: card.run_id,
-            tool_call_id: card.tool_call_id,
-            basis: "source_v1"
-          }
-        ])
-      )
+      reconciled =
+        (yield* tellInOwnSavepoint(
+          sql,
+          { card: `run:${card.run_id}:${card.tool_call_id}` },
+          tellRunCardClosed(options, card, [
+            {
+              viewer_session_id: card.session_id,
+              source_session_id: card.session_id,
+              source_kind: "run",
+              run_id: card.run_id,
+              tool_call_id: card.tool_call_id,
+              basis: "source_v1"
+            }
+          ])
+        )) && reconciled
   const now = yield* shownNow(sql)
   const told = yield* sql<ShownAsk>`SELECT ask_kind, run_id, ask_id, viewer_session_id,
     route_basis FROM shown_asks`
@@ -152,15 +155,18 @@ const reconcile = Effect.fn("ShownAsks.reconcile")(function* (options: {
   const unit = yield* UnitOfWork
   for (const key of new Set([...appeared.keys(), ...vanished.keys()])) {
     const change = { appeared: appeared.get(key) ?? [], vanished: vanished.get(key) ?? [] }
-    yield* tellInOwnSavepoint(
-      sql,
-      { ask: key },
-      Effect.gen(function* () {
-        yield* record(sql, change)
-        if ((yield* unit.toldThrough(key)) === undefined) yield* tellAsk({ ...options, ...change })
-      })
-    )
+    reconciled =
+      (yield* tellInOwnSavepoint(
+        sql,
+        { ask: key },
+        Effect.gen(function* () {
+          yield* record(sql, change)
+          if ((yield* unit.toldThrough(key)) === undefined)
+            yield* tellAsk({ ...options, ...change })
+        })
+      )) && reconciled
   }
+  return reconciled
 })
 
 const record = Effect.fn("ShownAsks.record")(function* (
@@ -323,9 +329,11 @@ export const makeShownAsks = (options: {
   readonly sql: SqlClient.SqlClient
   readonly sessionEvents: SessionLifecycleEvents["Service"]
   readonly chatEvents: ChatEventStore["Service"]
-}): Effect.Effect<void, never, UnitOfWork> =>
+}): Effect.Effect<boolean, never, UnitOfWork> =>
   reconcile(options).pipe(
     Effect.catchCause((cause) =>
-      Effect.logWarning("Could not tell chats which asks they show", { cause })
+      Effect.logWarning("Could not tell chats which asks they show", { cause }).pipe(
+        Effect.as(false)
+      )
     )
   )

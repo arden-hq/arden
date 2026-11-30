@@ -9,6 +9,9 @@ export const tellInOwnSavepoint = Effect.fn("Tells.inOwnSavepoint")(function* <A
   effect: Effect.Effect<A, E, R | UnitOfWork>
 ) {
   const exit = yield* inOwnSavepoint(sql, effect)
-  if (Exit.isFailure(exit))
+  if (Exit.isFailure(exit)) {
     yield* Effect.logWarning("Could not tell a change", { ...what, cause: exit.cause })
+    return false
+  }
+  return true
 })

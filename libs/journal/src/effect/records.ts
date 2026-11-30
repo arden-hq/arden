@@ -73,7 +73,9 @@ export const validateStreamId = (
     ? Effect.succeed(streamId)
     : Effect.fail(journalError(operation, "invalid_input", "streamId must be a non-empty string"))
 
-const freezeJson = <A extends JsonValue | Readonly<Record<string, JsonValue>>>(value: A): A => {
+export const freezeJson = <A extends JsonValue | Readonly<Record<string, JsonValue>>>(
+  value: A
+): A => {
   if (typeof value !== "object" || value === null || Object.isFrozen(value)) return value
   for (const nested of Object.values(value)) freezeJson(nested)
   return Object.freeze(value)

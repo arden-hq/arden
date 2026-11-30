@@ -11,6 +11,7 @@ import {
   type RecordRow,
   validateCursor,
   validateStreamId,
+  freezeJson,
   freezeRecord,
   readState,
   decodeRow
@@ -112,11 +113,15 @@ export const appendTransientAtomic = Effect.fn("Journal.appendTransientAtomic")(
     const attributesJson = JSON.stringify(event.attributes ?? {})
     return {
       type: event.type,
-      data: decodeJsonData(dataJson),
-      attributes: decodeJsonAttributes(attributesJson)
+      data: freezeJson(decodeJsonData(dataJson)),
+      attributes: freezeJson(decodeJsonAttributes(attributesJson))
     }
   })
   const count = snapshots.length
+  if (count === 0) {
+    const headSequence = (yield* readHeadSequence(sql, validStreamId)) ?? 0
+    return Object.freeze({ records: Object.freeze([]), headSequence })
+  }
   const condition = options?.whereExists ?? sql`1 = 1`
   const rows = yield* sql<Pick<StreamRow, "head_sequence">>`
     INSERT INTO journal_streams (stream_id, head_sequence, retained_from_sequence)

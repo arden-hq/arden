@@ -65,7 +65,11 @@ const askTables = [
   "pending_decision_visibility",
   "sessions",
   "spaces",
-  "space_tasks"
+  "space_tasks",
+  "space_conversations",
+  "scheduled_tasks",
+  "shown_asks",
+  "journaled_decision_routes"
 ] as const
 
 const askTriggers = (table: (typeof askTables)[number]): ReadonlyArray<string> => [
@@ -90,15 +94,14 @@ export const captureStatements: ReadonlyArray<string> = [
 export const installCapture = (sql: SqlClient.SqlClient): Effect.Effect<void, SqlError, never> =>
   execBatch(sql, captureStatements)
 
-export const drainAskTouches = Effect.fn("Tells.drainAskTouches")(function* (
-  sql: SqlClient.SqlClient
-) {
-  const rows = yield* sql<{
-    readonly touched: number
-  }>`SELECT touched FROM temp.ask_touches LIMIT 1`
-  if (rows.length > 0) yield* sql`DELETE FROM temp.ask_touches`
-  return rows.length > 0
-})
+export const hasAskTouches = (sql: SqlClient.SqlClient): Effect.Effect<boolean, never, never> =>
+  sql<{ readonly touched: number }>`SELECT touched FROM temp.ask_touches LIMIT 1`.pipe(
+    Effect.map((rows) => rows.length > 0),
+    Effect.orElseSucceed(() => true)
+  )
+
+export const clearAskTouches = (sql: SqlClient.SqlClient): Effect.Effect<void, SqlError, never> =>
+  sql`DELETE FROM temp.ask_touches`.pipe(Effect.asVoid)
 
 export const touch = (
   sql: SqlClient.SqlClient,
