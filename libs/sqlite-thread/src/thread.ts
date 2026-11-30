@@ -64,14 +64,26 @@ const enableWal = (connection: DatabaseSync): void => {
   }
 }
 
+const execWithBusyRetry = (connection: DatabaseSync, sql: string): void => {
+  const deadline = Date.now() + WAL_RETRY_MS
+  for (;;) {
+    try {
+      connection.exec(sql)
+      return
+    } catch (cause) {
+      if (!isBusy(cause) || Date.now() >= deadline) throw cause
+      sleep(10)
+    }
+  }
+}
+
 const database = new DatabaseSync(options.filename, {
   readOnly: options.readonly,
   allowExtension: false
 })
 database.exec(`PRAGMA busy_timeout = ${options.busyTimeoutMs}`)
-database.exec("PRAGMA cache_size = -64000")
-database.exec("PRAGMA temp_store = MEMORY")
 if (options.wal && !options.readonly) enableWal(database)
+execWithBusyRetry(database, "PRAGMA cache_size = -64000; PRAGMA temp_store = MEMORY")
 
 interface PreparedStatement {
   readonly statement: StatementSync

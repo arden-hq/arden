@@ -27,13 +27,14 @@ export const appendInTransaction = Effect.fn("Journal.appendInTransaction")(func
   )
   const snapshots = validEvents.map((event) => {
     const durable = event.durable !== false
-    const attributes = event.attributes ?? {}
+    const dataJson = JSON.stringify(event.data)
+    const attributesJson = JSON.stringify(event.attributes ?? {})
     return {
       type: event.type,
-      data: event.data,
-      attributes,
-      dataJson: durable ? JSON.stringify(event.data) : undefined,
-      attributesJson: durable ? JSON.stringify(attributes) : undefined,
+      data: JSON.parse(dataJson),
+      attributes: JSON.parse(attributesJson),
+      dataJson,
+      attributesJson,
       durable
     }
   })
@@ -44,8 +45,8 @@ export const appendInTransaction = Effect.fn("Journal.appendInTransaction")(func
       streamId: validStreamId,
       sequence: current.headSequence + index + 1,
       type: event.type,
-      data: structuredClone(event.data),
-      attributes: structuredClone(event.attributes),
+      data: event.data,
+      attributes: event.attributes,
       durable: event.durable,
       createdAt
     })
