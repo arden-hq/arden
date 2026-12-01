@@ -142,11 +142,10 @@ const ownedBehaviors = [
     selector:
       "CallExpression[callee.name=/^(submitToolResult|submitConnectionResultApi|resumeConnectionsApi)$/]",
     message:
-      "Answer an approval or connection request through withDecision (stores/decision-receipts.ts): chat, Inbox and tasks through actions/approvals.ts, connections and sign-in resume through actions/connections.ts, the notch through its AskCard. The chat then knows the card was answered.",
+      "Answer an approval or connection request through withDecision (stores/decision-receipts.ts): chat, Inbox and tasks through actions/approvals.ts, connections and sign-in resume through actions/connections.ts. The chat then knows the card was answered.",
     owners: [
       "apps/desktop/src/actions/approvals.ts",
-      "apps/desktop/src/actions/connections.ts",
-      "apps/desktop/src/features/notch/components/AskCard.tsx"
+      "apps/desktop/src/actions/connections.ts"
     ],
     rendererOnly: true
   },

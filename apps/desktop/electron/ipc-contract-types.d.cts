@@ -207,18 +207,6 @@ export interface DesktopContract {
   readonly haptic: {
     readonly tick: Send<0>;
   };
-  readonly notch: {
-    readonly setHit: Send<1>;
-    readonly setTyping: Invoke<1>;
-    readonly inFront: Invoke<0>;
-    readonly setShown: Invoke<1, "main-window">;
-    readonly openChat: Invoke<1>;
-    readonly decide: Invoke<1>;
-    readonly listening: Send<0, "main-window">;
-    readonly onDecision: Push;
-    readonly onGeometry: Push;
-    readonly onCancel: Push;
-  };
   readonly aside: {
     readonly status: Invoke<0>;
     readonly start: Invoke<1>;

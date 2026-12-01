@@ -503,7 +503,6 @@ img:is(.site-favicon, .external-link__favicon, .browser-mark) {
 :root[data-presented="false"] .icon-spin,
 :root[data-presented="false"] .status-mark[data-kind="dot"][data-live],
 :root[data-presented="false"] .browser-preview-glow__light[data-active],
-:root[data-presented="false"] .pending-text::after,
-:root[data-presented="false"] .notch-bar > i {
+:root[data-presented="false"] .pending-text::after {
   animation-play-state: paused !important;
 }

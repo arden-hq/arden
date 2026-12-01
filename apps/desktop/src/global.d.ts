@@ -254,25 +254,6 @@ interface ArdenDesktopSignatures {
   haptic: {
     tick: () => void;
   };
-  notch: {
-    setHit: (overShape: boolean) => void;
-    setTyping: (typing: boolean) => Promise<void>;
-    inFront: () => Promise<boolean>;
-    setShown: (shown: boolean) => Promise<void>;
-    openChat: (sessionId: string) => Promise<void>;
-    decide: (decision: {
-      readonly phase: "start" | "answered" | "failed";
-      readonly attempt: string;
-      readonly runId: string;
-      readonly toolId: string;
-      readonly sessionId: string;
-      readonly askedAt: string;
-    }) => Promise<void>;
-    listening: () => void;
-    onDecision: (callback: (value: unknown) => void) => () => void;
-    onGeometry: (callback: (value: unknown) => void) => () => void;
-    onCancel: (callback: () => void) => () => void;
-  };
   aside: {
     status: () => Promise<unknown>;
     start: (input: { readonly mode?: "mic" | "both"; readonly note?: string }) => Promise<unknown>;

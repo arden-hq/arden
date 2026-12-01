@@ -34,7 +34,6 @@ import { registerUpdateIpc, type UpdateHost } from "./main-updates.ts";
 import { createMainWindow } from "./main-window.cjs";
 import { importMcpOAuthClient, type loadMcpOAuthApps } from "./mcp-oauth-client.cjs";
 import { nativeHelper } from "./native-helpers.ts";
-import { createNotchWindow } from "./notch-window.cjs";
 import { systemName } from "./problem-report.cjs";
 import { createQuickWindow } from "./quick-window.cjs";
 import { downloadUrl } from "./release-channel.cjs";
@@ -70,7 +69,6 @@ export interface MainIpcDeps {
   contextMenus: ContextMenuHost;
   quickCapture: ReturnType<typeof createQuickWindow>;
   handNote: ReturnType<typeof createHandNoteWindow>;
-  notch: ReturnType<typeof createNotchWindow>;
   haptic: ReturnType<typeof createHaptic>;
   handCapture: ReturnType<typeof createHandCaptureHost>;
   asideHost: ReturnType<typeof createAsideHost>;
@@ -136,7 +134,6 @@ export function registerMainIpc(deps: MainIpcDeps): void {
     contextMenus,
     quickCapture,
     handNote,
-    notch,
     haptic,
     handCapture,
     asideHost,
@@ -306,7 +303,6 @@ export function registerMainIpc(deps: MainIpcDeps): void {
   contextMenus.registerIpc(ipcMain, trust);
   quickCapture.registerIpc(ipcMain, trust);
   handNote.registerIpc(ipcMain, trust);
-  notch.registerIpc(ipcMain, trust);
   haptic.registerIpc(ipcMain, trust);
   handCapture.registerIpc(ipcMain, trust);
   asideHost.registerIpc(ipcMain, trust);

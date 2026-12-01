@@ -71,7 +71,6 @@ import { createRendererTrust, originOf } from "./main-trust.cjs";
 import { createUpdateHost } from "./main-updates.ts";
 import { createMainWindow } from "./main-window.cjs";
 import { loadMcpOAuthApps, withMcpOAuthApps } from "./mcp-oauth-client.cjs";
-import { createNotchWindow } from "./notch-window.cjs";
 import {
   createNotificationAccess,
   createNotificationSettingsQuery
@@ -313,13 +312,6 @@ const handNote = createHandNoteWindow({
   guideScreenRecording: async () => systemPermissions?.guide("screenRecording")
 });
 const haptic = createHaptic();
-const notch = createNotchWindow({
-  BrowserWindow,
-  screen,
-  url: pageUrl("notch.html"),
-  openChat,
-  getMainWindow
-});
 const asideWindow = createAsideWindow({
   BrowserWindow,
   screen,
@@ -588,7 +580,6 @@ async function startApp(): Promise<void> {
     contextMenus,
     quickCapture,
     handNote,
-    notch,
     haptic,
     handCapture,
     asideHost,

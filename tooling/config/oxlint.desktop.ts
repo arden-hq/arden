@@ -152,8 +152,6 @@ const reactHooksRules = Object.fromEntries(
 
 const restrictedImports = (options: object) => ({ "no-restricted-imports": ["error", options] as const })
 
-const notchCreates =
-  "The notch only shows existing Spaces and chats: reply into an open chat, answer an ask, or open it in Arden. It never creates a chat or a Space."
 
 const ownedScope = [
   `apps/desktop/src/**/*.${sources}`,
@@ -378,18 +376,6 @@ export default defineConfig({
             importNames: ["createSessionApi"],
             message: "New Chat opens the new-chat draft (navigateNewChat); the first send creates the session."
           }
-        ]
-      })
-    },
-    {
-      files: ["apps/desktop/src/features/notch/**/*.{ts,tsx}"],
-      rules: restrictedImports({
-        patterns: [
-          { regex: "(^@/|/)api/sessions(\\.[cm]?[jt]sx?)?$", importNames: ["createSessionApi", "createSpaceApi"], message: notchCreates },
-          { regex: "(^@/|/)api/spaces(\\.[cm]?[jt]sx?)?$", importNames: ["createSpaceConversation"], message: notchCreates },
-          { regex: "(^@/|/)actions/spaces/effects(\\.[cm]?[jt]sx?)?$", importNames: ["createSpace"], message: notchCreates },
-          { regex: "(^@/|/)actions/spaces/detail(\\.[cm]?[jt]sx?)?$", importNames: ["openSpace"], message: notchCreates },
-          { regex: "(^@/|/)actions/chatTask(\\.[cm]?[jt]sx?)?$", importNames: ["startChatTask"], message: notchCreates }
         ]
       })
     },

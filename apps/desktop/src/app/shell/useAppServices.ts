@@ -4,13 +4,11 @@ import { prefetchSettingsWhenIdle } from "@/app/shell/settingsModal";
 import { useDockMenu } from "@/app/dockMenu";
 import { useGoMenu } from "@/app/goMenu";
 import { useNativeNotifications } from "@/app/nativeNotifications";
-import { useNotchDecisions } from "@/app/notchDecisions";
 import { useAutomationEvents } from "@/features/automations";
 import { useTaskResultToasts } from "@/hooks/useTaskResultToasts";
 import {
   asideBridge,
   handCaptureBridge,
-  notchShownBridge,
   quickCaptureBridge,
   updateBridge
 } from "@/lib/desktop/bridge";
@@ -51,7 +49,6 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
   useUpdateNotices();
   useDockMenu();
   useGoMenu();
-  useNotchDecisions();
 
   const quickCaptureShortcut = useStore((s) => s.prefs.quickCaptureShortcut);
   useMirror(quickCaptureShortcut, (shortcut) => void quickCaptureBridge().setShortcut(shortcut));
@@ -61,7 +58,5 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
   useMirror(asideChord, (chord) => void asideBridge()?.setChord(chord));
   const automaticUpdates = useStore((s) => s.prefs.automaticUpdates);
   useMirror(automaticUpdates, (automatic) => void updateBridge()?.setAutomatic(automatic));
-  const showInNotch = useStore((s) => s.prefs.showInNotch);
-  useMirror(showInNotch, (shown) => void notchShownBridge()?.(shown));
   return { retryLiveUpdates };
 }

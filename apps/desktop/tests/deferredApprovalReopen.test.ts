@@ -52,7 +52,6 @@ afterAll(() => {
   void mock.module("@/stores/tasks", () => tasks);
 });
 const { respondToApprovalAt } = await import("@/actions/approvals");
-const { applyNotchDecision } = await import("@/app/notchDecisions");
 
 const sessionId = "owner-chat";
 const route = {
@@ -449,26 +448,6 @@ test("a failed answer leaves the card, and a second answer that succeeds removes
     expect(cardKeys()).toEqual([["automation-run", "write", "deferred"]]);
     second();
     await secondAnswer;
-    expect(getState().pendingApprovals).toEqual([]);
-    chat.send(answerRetry);
-    expect(getState().pendingApprovals).toEqual([]);
-  });
-});
-
-const notch = (phase: string, attempt: string) => ({
-  phase,
-  attempt,
-  runId: "automation-run",
-  toolId: "write",
-  sessionId
-});
-
-test("a card answered in the notch leaves the chat and stays gone on a redraw", async () => {
-  await inChat((chat) => {
-    chat.send(deferredAsk);
-    applyNotchDecision(notch("start", "notch-1"));
-    expect(cardKeys()).toEqual([["automation-run", "write", "deferred"]]);
-    applyNotchDecision(notch("answered", "notch-1"));
     expect(getState().pendingApprovals).toEqual([]);
     chat.send(answerRetry);
     expect(getState().pendingApprovals).toEqual([]);

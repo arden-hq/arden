@@ -216,18 +216,6 @@ const ipcContract = {
   haptic: {
     tick: send("haptic:tick", 0)
   },
-  notch: {
-    setHit: send("notch:set-hit", 1),
-    setTyping: invoke("notch:set-typing", 1),
-    inFront: invoke("notch:in-front", 0),
-    setShown: invoke("notch:set-shown", 1, "main-window"),
-    openChat: invoke("notch:open-chat", 1),
-    decide: invoke("notch:decide", 1),
-    listening: send("notch:listening", 0, "main-window"),
-    onDecision: event("notch:decision"),
-    onGeometry: event("notch:geometry"),
-    onCancel: event("notch:cancel")
-  },
   aside: {
     status: invoke("aside:status", 0),
     start: invoke("aside:start", 1),

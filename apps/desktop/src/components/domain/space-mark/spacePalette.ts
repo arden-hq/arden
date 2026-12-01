@@ -62,8 +62,3 @@ export function spaceHue(key: string): PastelPair {
   assigned.set(key, hue);
   return hue;
 }
-
-export function spaceTint(key: string, colour: SpaceMarkColour | null): string {
-  const [r, g, b] = (colour === null ? spaceHue(key) : colourPair(colour)).dark;
-  return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)})`;
-}

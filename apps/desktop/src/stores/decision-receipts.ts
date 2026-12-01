@@ -19,11 +19,6 @@ export type DecisionAddress =
 
 export const DECISION_PHASE = { start: "start", answered: "answered", failed: "failed" } as const;
 export type DecisionPhase = (typeof DECISION_PHASE)[keyof typeof DECISION_PHASE];
-const DECISION_PHASES: ReadonlySet<unknown> = new Set(Object.values(DECISION_PHASE));
-
-export function isDecisionPhase(value: unknown): value is DecisionPhase {
-  return DECISION_PHASES.has(value);
-}
 
 export async function withDecision<T>(
   tell: (phase: DecisionPhase) => void,

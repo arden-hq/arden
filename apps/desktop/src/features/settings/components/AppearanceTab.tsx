@@ -209,11 +209,6 @@ export function AppearanceTab(): React.JSX.Element {
             options={DICTATIONS}
             onChange={(v) => setPref("dictationEngine", v)}
           />
-          <SettingsSwitchRow
-            title="Show Arden in the notch"
-            checked={prefs.showInNotch}
-            onChange={(next) => setPref("showInNotch", next)}
-          />
         </SettingsRows>
       </Section>
 

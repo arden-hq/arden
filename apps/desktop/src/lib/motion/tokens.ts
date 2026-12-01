@@ -2,18 +2,6 @@ const PEEK_ENTRY_EASING = [0.3, 0.31, 0.13, 1] as const;
 const SHEET_ENTRY_EASING = [0.31, 0.6, 0.01, 1] as const;
 export const SPRING_LAYOUT = { type: "spring", stiffness: 380, damping: 34, mass: 1 } as const;
 export const SPRING_DISCLOSURE = { type: "spring", duration: 0.16, bounce: 0 } as const;
-export const SPRING_NOTCH_OPEN = {
-  type: "spring",
-  stiffness: 223.8,
-  damping: 23.94,
-  mass: 1
-} as const;
-export const SPRING_NOTCH_CLOSE = {
-  type: "spring",
-  stiffness: 194.96,
-  damping: 27.93,
-  mass: 1
-} as const;
 export const SPRING_BUMP = { type: "spring", duration: 0.42, bounce: 0.5 } as const;
 export const SPRING_SCROLL_RIVER = { damping: 0.65, stiffness: 0.06, mass: 1.1 } as const;
 
@@ -105,21 +93,6 @@ export const SCALE = {
   sidebarCard: 0.96
 } as const;
 
-export const NOTCH = {
-  flight: 0.44,
-  land: 0.42,
-  leave: 0.12,
-  arrive: 0.28,
-  step: 0.045,
-  rowStep: 0.04,
-  swapOut: 0.09,
-  swapIn: 0.2,
-  message: 0.22,
-  bar: 1.9,
-  glow: 1.6,
-  shake: 0.42
-} as const;
-
 export const STAGGER = {
   row: 0.03,
   counterCharacter: 0.032
@@ -147,7 +120,6 @@ export const MOTION_CSS_VARIABLES: Readonly<Record<string, string>> = Object.fro
   ...entries("--motion-distance-", DISTANCE, (px) => `${px}px`),
   ...entries("--motion-blur-", BLUR, (px) => `${px}px`),
   ...entries("--motion-stagger-", STAGGER, milliseconds),
-  ...entries("--motion-notch-", NOTCH, milliseconds),
   ...entries("--motion-scale-", SCALE, String),
   ["--smooth-out", cubicBezierCss(EASE.out)],
   ["--ease-snap", cubicBezierCss(EASE.snap)],
