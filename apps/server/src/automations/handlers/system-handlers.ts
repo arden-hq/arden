@@ -109,13 +109,13 @@ const postMessageTool = createTool({
     ends_turn: true
   },
   execute: async (input) => {
-    const leaked = findLeakedArdenIds(input.text)
-    if (leaked.length > 0)
-      throw new ToolExecutionError(proseLinkViolationMessage(leaked), {
+    const text = linkBareArdenRefs(input.text, () => undefined)
+    const textLeaked = findLeakedArdenIds(text)
+    if (textLeaked.length > 0)
+      throw new ToolExecutionError(proseLinkViolationMessage(textLeaked), {
         preview: "Raw internal ID in message",
         retryable: false
       })
-    const text = linkBareArdenRefs(input.text, () => undefined)
     if (text.length > POST_TEXT_MAX)
       throw new ToolExecutionError(
         `Message is ${text.length} characters after formatting links, which exceeds the ${POST_TEXT_MAX}-character limit. Shorten the message and retry.`,
@@ -124,7 +124,35 @@ const postMessageTool = createTool({
           retryable: false
         }
       )
-    const normalized = text === input.text ? input : { ...input, text }
+    let task = input.task
+    if (task !== undefined) {
+      const titleLeaked = findLeakedArdenIds(task.title)
+      if (titleLeaked.length > 0)
+        throw new ToolExecutionError(proseLinkViolationMessage(titleLeaked), {
+          preview: "Raw internal ID in task title",
+          retryable: false
+        })
+      const brief = linkBareArdenRefs(task.brief, () => undefined)
+      const briefLeaked = findLeakedArdenIds(brief)
+      if (briefLeaked.length > 0)
+        throw new ToolExecutionError(proseLinkViolationMessage(briefLeaked), {
+          preview: "Raw internal ID in task brief",
+          retryable: false
+        })
+      if (brief.length > POST_TASK_BRIEF_MAX)
+        throw new ToolExecutionError(
+          `Task brief is ${brief.length} characters after formatting links, which exceeds the ${POST_TASK_BRIEF_MAX}-character limit. Shorten the brief and retry.`,
+          {
+            preview: "Task brief too long after linking",
+            retryable: false
+          }
+        )
+      if (brief !== task.brief) task = { ...task, brief }
+    }
+    const normalized =
+      text === input.text && task === input.task
+        ? input
+        : { ...input, text, ...(task === undefined ? {} : { task }) }
     return {
       result: JSON.stringify(normalized),
       preview: "Message ready",

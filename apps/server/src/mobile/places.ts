@@ -1,11 +1,12 @@
 export type ArdenPlace =
+  | { readonly kind: "home" }
   | { readonly kind: "session_ref"; readonly ref: string }
   | { readonly kind: "space"; readonly id: string }
   | { readonly kind: "task"; readonly id: string }
 
 export interface PhoneHome {
-  readonly kind: "session" | "space"
-  readonly id: string
+  readonly kind: "home" | "session" | "space"
+  readonly id?: string
 }
 
 export interface PhonePlaces {
@@ -21,6 +22,7 @@ export interface LinkKeys {
 }
 
 export function ardenPlace(href: string): ArdenPlace | undefined {
+  if (href === "arden:home" || href === "arden:work") return { kind: "home" }
   const match = /^arden:(session|space|task|work)\/([^/?#]+)(\/[^?#]+)?/.exec(href)
   if (match === null) return undefined
   const [, kind, raw, tail] = match
@@ -38,6 +40,7 @@ export function ardenPlace(href: string): ArdenPlace | undefined {
 }
 
 export function placeHome(place: ArdenPlace, resolved: PhonePlaces): PhoneHome | undefined {
+  if (place.kind === "home") return { kind: "home" }
   if (place.kind === "space") return resolved.spacePlaces.get(place.id)
   if (place.kind === "task") return resolved.taskPlaces.get(place.id)
   const id = resolved.sessionIds.get(place.ref)

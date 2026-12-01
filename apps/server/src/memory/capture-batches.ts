@@ -297,7 +297,7 @@ export const startMemoryContentSteps = Effect.fn("Memory.startContentSteps")(fun
         }
       })
     }
-    for (const step of [chatCitationLinks, pathAliasRedirects, ardenLinksAndSourceRefs]) {
+    for (const step of [pathAliasRedirects, chatCitationLinks, ardenLinksAndSourceRefs]) {
       const result = yield* input.wiki.applyContentStep(step)
       if (result.kind === CONTENT_STEP_RESULT.applied && result.changedPaths.length > 0) {
         yield* Effect.logInfo(

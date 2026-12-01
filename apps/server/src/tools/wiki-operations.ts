@@ -21,7 +21,7 @@ import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SpaceStore } from "../persistence/spaces/store.js"
 import { WorkStore } from "../persistence/work/store.js"
 import { WIKI_LINE_ORIGIN } from "../wiki/change.js"
-import { wikiOriginChat, wikiOriginSource } from "../wiki/origin.js"
+import { decodeWikiOrigin, wikiOriginChat, wikiOriginSource } from "../wiki/origin.js"
 import { loadPageAges } from "../wiki/page-age.js"
 import { formatWikiPage } from "../wiki/page.js"
 import { Wiki } from "../wiki/service.js"
@@ -76,6 +76,9 @@ import {
 } from "./wiki-records.js"
 
 const MAX_SNIPPET_CHARS = 280
+
+const cleanActorLabel = (actor: string): string =>
+  /^Automation\s+\S+$/u.test(actor) ? "Automation" : actor
 
 const snippetWindow = (text: string, at: number): string => {
   if (text.length <= MAX_SNIPPET_CHARS) return text
@@ -367,8 +370,8 @@ const makeWikiOperationTools = ({
       const page = await runWiki(wiki.listChanges(input), ctx.signal)
       const entries = page.entries.map((entry) => ({
         timestamp: entry.timestamp,
-        actor: entry.actor,
-        origin: entry.origin,
+        actor: cleanActorLabel(entry.actor),
+        source: wikiOriginSource(decodeWikiOrigin(entry.origin)),
         reason: entry.reason,
         changes: entry.changes.map((change) => ({
           action: change.action,
@@ -446,8 +449,8 @@ const makeWikiOperationTools = ({
           : [
               {
                 timestamp: commit.timestamp,
-                actor: commit.actor,
-                origin: commit.origin,
+                actor: cleanActorLabel(commit.actor),
+                source: wikiOriginSource(decodeWikiOrigin(commit.origin)),
                 reason: commit.reason,
                 action: change.action,
                 path: change.after.path,

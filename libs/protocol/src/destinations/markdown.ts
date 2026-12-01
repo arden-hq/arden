@@ -6,6 +6,7 @@ import {
   formatMarkdownLink,
   formatMemoryWikilink,
   parseAppDestinationHref,
+  safeEncodeURIComponent,
   type AppDestinationRef
 } from "./href.js"
 
@@ -26,7 +27,7 @@ export interface BareArdenMatch {
 }
 
 const BARE_ARDEN_CANDIDATE_RE =
-  /(?<![A-Za-z0-9_/:.-])arden:(?:(?:session|task|space|automation|memory|settings|work)\/[^\s<>[\]]+|(?:home|work|memory|automation|settings)\b)/gu
+  /(?<![A-Za-z0-9_/:.-])arden:(?:(?:session|task|space|automation|memory|settings|work)\/[^\s<>[\],;]+|(?:home|work|memory|automation|settings)(?![A-Za-z0-9_/-]))/gu
 const TRAILING_PUNCT_RE = /[.,;:!?]+$/u
 
 const UUID_BODY = String.raw`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
@@ -49,13 +50,14 @@ const MESSAGE_SUFFIX_RE = new RegExp(
 const SOURCE_MESSAGE_SUFFIX_RE = /\(\s*messages?\s+[^)]+\)/iu
 
 const LEGACY_CHAT_WITH_MESSAGES_RE = new RegExp(
-  String.raw`(?:\bChat:\s*)?arden:session\/([^\s,);<>[\]]+)(?:\s*,\s*messages?\s+${INTERNAL_ID_LIST}|\s*\(\s*messages?\s+${INTERNAL_ID_LIST}\s*\))`,
+  String.raw`(?:\bChat:\s*)?arden:session\/([^\s,);<>[\]]+)(?:(?:\s*,\s*|\s+)messages?\s+${INTERNAL_ID_LIST}|\s*\(\s*messages?\s+${INTERNAL_ID_LIST}\s*\))`,
   "giu"
 )
 const LEADING_MESSAGE_SUFFIX_RE = new RegExp(
-  String.raw`^(?:\s*,\s*messages?\s+${INTERNAL_ID_LIST}|\s*\(\s*messages?\s+${INTERNAL_ID_LIST}\s*\))`,
+  String.raw`^(?:(?:\s*,\s*|\s+)messages?\s+${INTERNAL_ID_LIST}|\s*\(\s*messages?\s+${INTERNAL_ID_LIST}\s*\))`,
   "iu"
 )
+const LONE_DELIVERY_ID_RE = /(?:[;,]\s*)?\b(?:arrival|post):[0-9a-f]{16,}\b/giu
 const STANDALONE_ITEM_UUID_RE = new RegExp(
   String.raw`(?:(?:\bItem:\s*)|\bitem\s+)(${UUID_BODY})\b`,
   "giu"
@@ -474,6 +476,9 @@ export const rewriteLegacyArdenProse = (
         return options.stripUnresolvedItemIds ? "external item" : whole
       })
     }
+    if (options.stripUnresolvedItemIds) {
+      next = next.replace(LONE_DELIVERY_ID_RE, "")
+    }
     if (next !== original) {
       edits.push({ start: span.start, end: span.end, text: stripTrailingLinkPeriod(next) })
     }
@@ -500,7 +505,7 @@ export const normalizeLegacySourceRef = (
     const dest = parseAppDestinationHref(ardenMatch[1])
     if (dest !== null) {
       if (dest.kind === APP_DESTINATION_REF_KIND.memory && dest.path) {
-        return `arden:memory/${dest.path.split("/").map(encodeURIComponent).join("/")}`
+        return `arden:memory/${dest.path.split("/").map(safeEncodeURIComponent).join("/")}`
       }
       return appDestinationHref(dest)
     }

@@ -326,8 +326,9 @@ const phoneLinks = (markdown: string, lookups: ConversationLookups): string => {
     if (/^(?:https?|mailto):/i.test(target)) return whole
     const place = ardenPlace(target)
     const home = place === undefined ? undefined : placeHome(place, lookups)
-    return home === undefined
-      ? words
+    if (home === undefined) return words
+    return home.kind === "home" || home.id === undefined
+      ? `[${words}](arden://home)`
       : `[${words}](arden://${home.kind}/${encodeURIComponent(home.id)})`
   })
 }

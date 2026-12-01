@@ -72,7 +72,9 @@ export function DestinationLink({
     appDestinationRefResolvesIn(state, destinationRef, loadedTask)
   );
   const canResolveRemotely =
-    (destinationRef.kind === APP_DESTINATION_REF_KIND.session || refNeedsLookup(destinationRef)) &&
+    (destinationRef.kind === APP_DESTINATION_REF_KIND.session ||
+      destinationRef.kind === APP_DESTINATION_REF_KIND.automation ||
+      refNeedsLookup(destinationRef)) &&
     unavailableHref !== href;
   const resolved = resolvesFromProjection || canResolveRemotely;
   const knownAgent = useStore(

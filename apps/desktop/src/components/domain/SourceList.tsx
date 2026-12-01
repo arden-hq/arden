@@ -131,8 +131,10 @@ function SourceRow({
       name += `, ${formatMessageTime(Date.parse(source.date.at))}`;
   }
   const detail = source.status === "unavailable" ? UNAVAILABLE_REASON[source.reason] : undefined;
+  const resolvedHref = source.status === "resolved" ? sourceHref(source.link) : undefined;
+  const tooltipTarget = source.status === "resolved" ? (resolvedHref ?? source.title) : source.ref;
   const evidence = (
-    <Tooltip label={`${detail === undefined ? "Original reference" : detail}\n${source.ref}`}>
+    <Tooltip label={`${detail === undefined ? "Source" : detail}\n${tooltipTarget}`}>
       <Button iconOnly size="2xs" aria-label="Source details">
         <Link2 size={ICON.XS} aria-hidden />
       </Button>

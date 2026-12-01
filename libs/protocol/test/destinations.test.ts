@@ -38,12 +38,31 @@ describe("protocol destinations", () => {
     expect(linkBareArdenRefs(md, () => "Title")).toBe(md)
   })
 
-  it("handles balanced parentheses and arden:work cleanly", () => {
-    const text = "See (arden:memory/notes/foo_(bar).md.) and arden:work now."
+  it("handles balanced parentheses, comma-separated refs, arden:work, and ignores arden:home-made", () => {
+    const text =
+      "See (arden:memory/notes/foo_(bar).md.), arden:work, arden:home-made, and arden:session/a~11111,arden:session/b~22222."
     expect(scanBareArdenRefs(text).map((m) => m.href)).toEqual([
       "arden:memory/notes/foo_(bar).md",
-      "arden:work"
+      "arden:work",
+      "arden:session/a~11111",
+      "arden:session/b~22222"
     ])
+  })
+
+  it("handles lone surrogates and space-separated message UUIDs safely", () => {
+    expect(() => normalizeLegacySourceRefs(["arden:memory/bad-\uD800.md"])).not.toThrow()
+    const out = rewriteLegacyArdenProse(
+      "Note arden:session/crisp-tiger~48ojbw message 6fdca932-1155-4763-a6c2-a5adb2d4e621 and arrival:9c06ca2d863a87709b377a9f80da94faddccadcfc4b54f1c7dddeec1f0a4943a.",
+      () => "Stanford",
+      {
+        preferMemoryWikilinks: false,
+        resolveItemLabel: null,
+        stripUnresolvedItemIds: true,
+        unwrapInlineCodeRefs: false
+      }
+    )
+    expect(findLeakedArdenIds(out)).toEqual([])
+    expect(out).toContain("[Stanford](arden:session/crisp-tiger~48ojbw)")
   })
 
   it("converts bare memory refs to wikilinks when preferMemoryWikilinks is enabled", () => {

@@ -40,11 +40,13 @@ export const sanitizeWikiProse = async ({
   readonly snapshot?: Snapshot | undefined
   readonly signal?: AbortSignal | undefined
 }): Promise<string> => {
-  const leaked = findNewLeakedArdenIds(previousBody, body)
-  if (leaked.length > 0)
-    throw toolRefusal(proseLinkViolationMessage(leaked), "Raw internal ID in prose")
   const bare = collectBareArdenRefs(body)
-  if (bare.length === 0) return body
+  if (bare.length === 0) {
+    const leaked = findNewLeakedArdenIds(previousBody, body)
+    if (leaked.length > 0)
+      throw toolRefusal(proseLinkViolationMessage(leaked), "Raw internal ID in prose")
+    return body
+  }
 
   const sessionTitles = new Map<string, string>()
   const spaceTitles = new Map<string, string>()
@@ -138,7 +140,11 @@ export const sanitizeWikiProse = async ({
     }
   }
 
-  return linkBareArdenRefs(body, resolveTitle, { preferMemoryWikilinks: true })
+  const linked = linkBareArdenRefs(body, resolveTitle, { preferMemoryWikilinks: true })
+  const leaked = findNewLeakedArdenIds(previousBody, linked)
+  if (leaked.length > 0)
+    throw toolRefusal(proseLinkViolationMessage(leaked), "Raw internal ID in prose")
+  return linked
 }
 
 export const assertCleanWikiSources = (sources: ReadonlyArray<string>): void => {

@@ -60,8 +60,23 @@ export const spaceTargetAddress = (target: SpaceTarget): string =>
 export const taskTargetAddress = (target: TaskTarget): string =>
   "task_ref" in target ? target.task_ref : target.item_id
 
+export const safeEncodeURIComponent = (part: string): string => {
+  try {
+    return encodeURIComponent(part)
+  } catch {
+    return encodeURIComponent(
+      [...part]
+        .map((ch) => {
+          const code = ch.charCodeAt(0)
+          return ch.length === 1 && code >= 0xd800 && code <= 0xdfff ? "\uFFFD" : ch
+        })
+        .join("")
+    )
+  }
+}
+
 const encodePart = (part: string): string =>
-  encodeURIComponent(part).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)
+  safeEncodeURIComponent(part).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)
 
 const optionalPart = (kind: string, part: string | undefined): string =>
   part === undefined ? `${SCHEME}${kind}` : `${SCHEME}${kind}/${encodePart(part)}`
@@ -213,7 +228,7 @@ export const formatMemoryWikilink = (path: string, title?: string): string => {
       cleanTitle !== undefined && cleanTitle.length > 0
         ? cleanTitle
         : defaultDestinationLabel({ kind: "memory", path })
-    const href = `arden:memory/${path.split("/").map(encodeURIComponent).join("/")}`
+    const href = `arden:memory/${path.split("/").map(safeEncodeURIComponent).join("/")}`
     return formatMarkdownLink(label, href)
   }
   const leaf = stem.split("/").at(-1) ?? stem

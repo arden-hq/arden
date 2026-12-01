@@ -25,6 +25,14 @@ const CHANGE_SOURCES: Record<WikiCommitSource, string> = {
   system: "Arden"
 }
 
+const INTERNAL_DIFF_META_LINE = /^[ +-](?:page_id|run_id|automation_id|redirect_to):/u
+
+const sanitizeDiffText = (text: string): string =>
+  text
+    .split("\n")
+    .filter((line) => !INTERNAL_DIFF_META_LINE.test(line))
+    .join("\n")
+
 const fenced = (language: string, text: string): ReadonlyArray<string> => {
   const longest = Math.max(2, ...(text.match(/`+/gu) ?? []).map((run) => run.length))
   const fence = "`".repeat(longest + 1)
@@ -67,7 +75,7 @@ const renderWikiChange = (change: WikiChangeRead): string => {
     }
     lines.push(
       `Characters ${diff.offset} to ${diff.endOffset} of this page's diff${diff.complete ? ", to its end" : ""}.`,
-      ...fenced("diff", diff.text)
+      ...fenced("diff", sanitizeDiffText(diff.text))
     )
   }
   const shown = new Set(change.diffs.map((diff) => diff.path))
