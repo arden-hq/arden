@@ -257,6 +257,14 @@ const latestVisibleActivityMs = Effect.fn("SqliteChatWriteStore.latestVisibleAct
   return DateTime.toEpochMillis(decoded)
 })
 
+const AsideSessionMetadataSchema = Schema.fromJsonString(
+  Schema.Struct({ aside: Schema.Struct({ at: Schema.String }) })
+)
+
+const isAsideSessionMetadata = (metadata: string | null): boolean =>
+  metadata !== null &&
+  Option.isSome(Schema.decodeUnknownOption(AsideSessionMetadataSchema)(metadata))
+
 const holdsUnattendedInput = (
   last:
     | {
@@ -385,7 +393,11 @@ export const admissionMessage = Effect.fn("SqliteChatWriteStore.admissionMessage
           WHERE session_id = ${valid.sessionId} AND status NOT IN ${activeRunStatusList}
           ORDER BY updated_at DESC, started_at DESC, run_id DESC LIMIT 1`)[0]
       : undefined
-  const held = model !== undefined && holdsUnattendedInput(lastEnded, model.modelId)
+  const quietAsideResult =
+    (delivery?.kind === RUN_DELIVERY_KIND.result || acceptedMessage.agent_result !== undefined) &&
+    isAsideSessionMetadata(session.metadata)
+  const held =
+    model !== undefined && (holdsUnattendedInput(lastEnded, model.modelId) || quietAsideResult)
   if (model === undefined || held) {
     if (!held) {
       if (interactionSender?.from.source !== INTERACTION_SOURCE.agent) {

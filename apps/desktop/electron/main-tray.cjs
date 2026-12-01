@@ -90,6 +90,20 @@ function createServiceTray({
 }) {
   /** @type {import("electron").Tray | null} */
   let tray = null;
+  /**
+   * @type {{
+   *   state: "off" | "listening" | "stopped",
+   *   muted: boolean,
+   *   hasLastAnswer: boolean,
+   *   onAsk: () => void,
+   *   onStartListen: () => void,
+   *   onToggleMute: () => void,
+   *   onStop: () => void,
+   *   onFinish: (action: "save" | "resume" | "discard") => void,
+   *   onShowLast: () => void,
+   * } | null}
+   */
+  let asideInfo = null;
 
   /** @param {TrayAction} action */
   function runAction(action) {
@@ -99,14 +113,54 @@ function createServiceTray({
     if (action === "report") mainWindow.reportProblem();
   }
 
+  /** @returns {import("electron").MenuItemConstructorOptions[]} */
+  function asideMenuItems() {
+    if (!asideInfo) return [];
+    /** @type {import("electron").MenuItemConstructorOptions[]} */
+    const items = [];
+    if (asideInfo.state === "listening") {
+      items.push({ label: asideInfo.muted ? "Listening (Muted)" : "Listening", enabled: false });
+      items.push({ label: "Ask Aside (⌥⌘)", click: asideInfo.onAsk });
+      items.push({
+        label: asideInfo.muted ? "Unmute" : "Mute",
+        click: asideInfo.onToggleMute
+      });
+      items.push({ label: "Stop Listening", click: asideInfo.onStop });
+    } else if (asideInfo.state === "stopped") {
+      items.push({ label: "Listening Paused", enabled: false });
+      items.push({ label: "Save to Main", click: () => asideInfo?.onFinish("save") });
+      items.push({ label: "Resume Listening", click: () => asideInfo?.onFinish("resume") });
+      items.push({ label: "Discard", click: () => asideInfo?.onFinish("discard") });
+    } else {
+      items.push({ label: "Ask Aside (⌥⌘)", click: asideInfo.onAsk });
+      items.push({ label: "Start Listening", click: asideInfo.onStartListen });
+    }
+    if (asideInfo.hasLastAnswer) {
+      items.push({ label: "Show Last Answer", click: asideInfo.onShowLast });
+    }
+    items.push({ type: "separator" });
+    return items;
+  }
+
   function refresh() {
     if (!tray) return;
+    if (asideInfo?.state === "listening") {
+      tray.setTitle(asideInfo.muted ? "" : " •");
+      tray.setToolTip(asideInfo.muted ? "Arden — Listening (Muted)" : "Arden — Listening");
+    } else if (asideInfo?.state === "stopped") {
+      tray.setTitle("");
+      tray.setToolTip("Arden — Listening paused");
+    } else {
+      tray.setTitle("");
+      tray.setToolTip("Arden");
+    }
     const update = updates.menuItem();
     const state = localService.state();
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: "Open Arden", click: mainWindow.show },
         { type: "separator" },
+        ...asideMenuItems(),
         ...STATUS_ITEMS[state?.status ?? "stopped"](state).map((item) =>
           item.enabled
             ? { label: item.label, click: () => runAction(item.action) }
@@ -124,6 +178,24 @@ function createServiceTray({
     );
   }
 
+  /**
+   * @param {{
+   *   state: "off" | "listening" | "stopped",
+   *   muted: boolean,
+   *   hasLastAnswer: boolean,
+   *   onAsk: () => void,
+   *   onStartListen: () => void,
+   *   onToggleMute: () => void,
+   *   onStop: () => void,
+   *   onFinish: (action: "save" | "resume" | "discard") => void,
+   *   onShowLast: () => void,
+   * }} next
+   */
+  function setAside(next) {
+    asideInfo = next;
+    refresh();
+  }
+
   function create() {
     const image = nativeImage.createFromPath(TRAY_ICON_PATH);
     image.setTemplateImage(true);
@@ -132,7 +204,7 @@ function createServiceTray({
     refresh();
   }
 
-  return { create, refresh };
+  return { create, refresh, setAside };
 }
 
 module.exports = { createServiceTray };

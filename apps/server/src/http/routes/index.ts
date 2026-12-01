@@ -1,5 +1,6 @@
 import { Layer } from "effect"
 import type { RouteEntry } from "../route.js"
+import { asideRoutes } from "./aside.js"
 import { automationRoutes } from "./automations.js"
 import { chatRoutes } from "./chat.js"
 import { integrationRoutes } from "./integrations.js"
@@ -31,6 +32,7 @@ const serviceRouteGroups = [
   wikiRoutes,
   mobileRoutes,
   chatRoutes,
+  asideRoutes,
   sessionRoutes
 ] as const
 
@@ -57,5 +59,6 @@ export const serviceRoutesLayer = Layer.mergeAll(
   wikiRoutes.layer,
   mobileRoutes.layer,
   chatRoutes.layer,
+  asideRoutes.layer,
   sessionRoutes.layer
 )

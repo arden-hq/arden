@@ -4,7 +4,11 @@ import { cutText } from "@arden-hq/std/text"
 import { renderPromptSection } from "../prompts/format.js"
 import { SPACE_KIND, type SpaceKind } from "@arden-hq/protocol/spaces"
 
-export const SPECIAL_CHAT_KIND = { capture: "capture", onboarding: "onboarding" } as const
+export const SPECIAL_CHAT_KIND = {
+  capture: "capture",
+  onboarding: "onboarding",
+  aside: "aside"
+} as const
 
 type SpecialChatKind = (typeof SPECIAL_CHAT_KIND)[keyof typeof SPECIAL_CHAT_KIND]
 
@@ -24,6 +28,11 @@ export const readSpecialChat = (
     return {
       kind: SPECIAL_CHAT_KIND.capture,
       context: renderPromptSection("Handed capture", PROMPTS.capture)
+    }
+  if (marked(metadata["aside"]))
+    return {
+      kind: SPECIAL_CHAT_KIND.aside,
+      context: renderPromptSection("Aside", PROMPTS.aside)
     }
   if (marked(metadata["onboarding"]))
     return {

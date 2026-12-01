@@ -6,6 +6,7 @@ import {
   type ModelRole,
   type ReasoningTarget
 } from "@arden-hq/protocol/models";
+import { isRecord } from "@arden-hq/std/json";
 import { useId, useRef, useState, type ReactNode } from "react";
 import {
   fetchServerConfig,
@@ -20,6 +21,7 @@ import {
 } from "@/api/modelEndpoints";
 import { catalogReasoningEfforts } from "@/components/domain/modelPickerOptions";
 import { ModelPicker } from "@/components/domain/ModelPickers";
+import { FieldRow } from "@/components/layout/FieldRow";
 import { Section, Stack } from "@/components/layout/Layout";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { Text } from "@/components/layout/Text";
@@ -61,7 +63,9 @@ import { codexHint, useCodexAccount } from "@/hooks/useCodexAccount";
 import { useModelEndpoints } from "@/hooks/useModelReads";
 import { useMutationState } from "@/hooks/useMutationState";
 import { LOAD_PHASE } from "@/lib/data/loadView";
+import { asideBridge } from "@/lib/desktop/bridge";
 import { userErrorText } from "@/lib/format/userErrorText";
+import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
 
 const ROLE_TITLES: Record<ModelRole, string> = {
@@ -81,9 +85,111 @@ export function ModelsTab(): React.JSX.Element {
   return (
     <>
       <CodexAccountSection />
+      <AsideApiKeySection />
       <ModelServersSection />
       <ModelDefaults />
     </>
+  );
+}
+
+function AsideApiKeySection() {
+  const [draft, setDraft] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useAsyncWork(async () => {
+    const raw = await asideBridge()?.status();
+    if (isRecord(raw)) {
+      setSaved(raw["has_api_key"] === true);
+    }
+  }, []);
+
+  const save = async () => {
+    const key = draft.trim();
+    if (key === "" || busy) return;
+    setBusy(true);
+    const bridge = asideBridge();
+    const ok = bridge !== undefined && (await bridge.setKey(key).catch(() => false));
+    if (ok) {
+      setSaved(true);
+      setDraft("");
+    }
+    setBusy(false);
+  };
+
+  const remove = async () => {
+    if (busy) return;
+    setBusy(true);
+    const bridge = asideBridge();
+    const ok = bridge !== undefined && (await bridge.clearKey().catch(() => false));
+    if (ok) setSaved(false);
+    setBusy(false);
+  };
+
+  return (
+    <Section label="Aside">
+      <SettingsRows>
+        <SettingsSettingRow
+          title="OpenAI API key"
+          detail={
+            saved
+              ? "Saved in vault for live transcription and fast Aside answers."
+              : "Used for live transcription and fast Aside answers."
+          }
+          control={
+            <FieldRow
+              fields={[
+                <Input
+                  key="aside-key"
+                  type="password"
+                  aria-label="OpenAI API key for Aside"
+                  placeholder={saved ? "Saved in vault" : "sk-…"}
+                  value={draft}
+                  disabled={busy}
+                  autoComplete="off"
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void save();
+                  }}
+                />
+              ]}
+              ends={
+                saved
+                  ? [
+                      <Button
+                        key="save"
+                        size="sm"
+                        disabled={busy || draft.trim() === ""}
+                        onClick={() => void save()}
+                      >
+                        Replace
+                      </Button>,
+                      <Button
+                        key="remove"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => void remove()}
+                      >
+                        Remove
+                      </Button>
+                    ]
+                  : [
+                      <Button
+                        key="save"
+                        size="sm"
+                        disabled={busy || draft.trim() === ""}
+                        onClick={() => void save()}
+                      >
+                        Save key
+                      </Button>
+                    ]
+              }
+            />
+          }
+        />
+      </SettingsRows>
+    </Section>
   );
 }
 

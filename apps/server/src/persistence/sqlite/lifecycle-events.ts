@@ -125,7 +125,7 @@ interface SessionListRow extends ParentStepRow {
   readonly fork_json: string | null
   readonly thread_source_id: string | null
   readonly thread_source_ref: string | null
-  readonly origin: "capture" | "onboarding" | null
+  readonly origin: "capture" | "onboarding" | "aside" | null
 }
 
 const loadSessionSnapshot = Effect.fn("SessionLifecycleEvents.loadSessionSnapshot")(

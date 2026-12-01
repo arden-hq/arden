@@ -177,7 +177,7 @@
       "extendInfo": {
         "NSLocationUsageDescription": "A website in Arden’s browser asked for your location, and you allowed it.",
         "NSLocationWhenInUseUsageDescription": "A website in Arden’s browser asked for your location, and you allowed it.",
-        "NSMicrophoneUsageDescription": "Arden listens only while you dictate a message in the composer.",
+        "NSMicrophoneUsageDescription": "Arden listens while you dictate or use Aside.",
         "NSSpeechRecognitionUsageDescription": "Arden turns your dictated message into text on this Mac.",
         "NSCalendarsFullAccessUsageDescription": "Arden reads and changes your calendar events when you ask it to.",
         "NSRemindersFullAccessUsageDescription": "Arden reads and changes your reminders when you ask it to.",

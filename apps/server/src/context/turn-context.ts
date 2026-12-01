@@ -201,6 +201,9 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
         Effect.as(undefined)
       )
     )
+  const isAside =
+    origin.source === SESSION_ORIGIN_SOURCE.personal &&
+    origin.special?.kind === SPECIAL_CHAT_KIND.aside
   const context = yield* Effect.all(
     {
       task: services.work.continuationContext(input.runId),
@@ -208,7 +211,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       directChildren: services.sessions.listDirectAgentChildren(input.sessionId),
       chatTask: services.work.chatTask(input.sessionId),
       threads:
-        memoryEnabled && origin.source === SESSION_ORIGIN_SOURCE.personal
+        memoryEnabled && origin.source === SESSION_ORIGIN_SOURCE.personal && !isAside
           ? services.focusChoices
               .threads(input.sessionId)
               .pipe(
@@ -219,7 +222,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
           : Effect.succeed([]),
       todo: services.todos.getOverride(input.sessionId),
       spaceInstructions:
-        space === undefined
+        space === undefined && !isAside
           ? spaceInstructionsContext({
               spaceId: origin.header?.spaceId ?? authority.owns.space_id ?? undefined,
               actor: authority.actor,
@@ -231,10 +234,10 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       spaceAsks: spaceAsksContext(
         origin.header?.spaceId ?? undefined,
         services.work,
-        space === undefined
+        space === undefined && !isAside
       ),
       answerBlocks:
-        origin.source === SESSION_ORIGIN_SOURCE.personal
+        origin.source === SESSION_ORIGIN_SOURCE.personal && !isAside
           ? answerBlockNote(services.answerBlocks, input)
           : Effect.succeed(undefined),
       captureSpaces:
@@ -251,7 +254,9 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
             )
           : Effect.succeed(undefined),
       access:
-        authority.actor.kind !== ACTOR.automation && authority.actor.kind !== ACTOR.unrecorded
+        authority.actor.kind !== ACTOR.automation &&
+        authority.actor.kind !== ACTOR.unrecorded &&
+        !isAside
           ? Effect.promise(() =>
               effectiveAccessContext(services, {
                 sessionId: input.sessionId,
@@ -261,14 +266,16 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
               })
             )
           : Effect.succeed(undefined),
-      skills: services.skills
-        .promptCatalog({ omit: new Set(omittedSkills(origin)) })
-        .pipe(warnUndefined("Skill catalog context failed"))
+      skills: isAside
+        ? Effect.succeed(undefined)
+        : services.skills
+            .promptCatalog({ omit: new Set(omittedSkills(origin)) })
+            .pipe(warnUndefined("Skill catalog context failed"))
     },
     { concurrency: 4 }
   )
   const preparedSkills =
-    origin.source === SESSION_ORIGIN_SOURCE.personal
+    origin.source === SESSION_ORIGIN_SOURCE.personal && !isAside
       ? yield* requestedSkillsContext(services.skills, input.messages)
       : []
   const childRuns = yield* services.runs.currentForSessions(

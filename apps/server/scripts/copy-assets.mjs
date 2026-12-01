@@ -1,6 +1,10 @@
 import { copyFileSync, mkdirSync, readdirSync } from "node:fs"
 
-const ASSETS = ["browser/procedures/POMERADO-LICENSE.md"]
+const ASSETS = [
+  "browser/procedures/POMERADO-LICENSE.md",
+  "aside/firered-stream-vad.bin",
+  "aside/FIREREDVAD-LICENSE.md"
+]
 
 for (const asset of ASSETS) {
   const to = new URL(`../dist/${asset}`, import.meta.url)

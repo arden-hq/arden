@@ -57,6 +57,8 @@ import { applyEphemeralProfile, onThrowawayProfile } from "./ephemeral-profile.c
 import { registerFavicons } from "./favicons.cjs";
 import { registerFeedback } from "./feedback.cjs";
 import { createGoMenu } from "./go-menu.cjs";
+import { createAsideHost } from "./aside-host.cjs";
+import { createAsideWindow } from "./aside-window.cjs";
 import { loadGoogleOAuthClient } from "./google-oauth-client.cjs";
 import { createHandCaptureHost, screenAccessOf } from "./hand-capture.cjs";
 import { createHandNoteWindow } from "./hand-note-window.cjs";
@@ -234,6 +236,7 @@ const serviceLifecycle = createServiceLifecycle({
 let codexAuth: CodexAuth | null = null;
 let systemPermissions: ReturnType<typeof createSystemPermissions> | null = null;
 let handCapture: ReturnType<typeof createHandCaptureHost> | null = null;
+let asideHost: ReturnType<typeof createAsideHost> | null = null;
 let vaultHost: ReturnType<typeof createVaultHost> | null = null;
 
 keepHiddenRenderersLive(app);
@@ -316,6 +319,12 @@ const notch = createNotchWindow({
   url: pageUrl("notch.html"),
   openChat,
   getMainWindow
+});
+const asideWindow = createAsideWindow({
+  BrowserWindow,
+  screen,
+  url: pageUrl("aside.html"),
+  openChat
 });
 const mainWindow = createMainWindow({
   BrowserWindow,
@@ -478,6 +487,13 @@ async function startApp(): Promise<void> {
     }
   );
   handCapture = createHandCaptureHost({ app, systemPreferences, globalShortcut, handNote });
+  asideHost = createAsideHost({
+    app,
+    systemPreferences,
+    localService,
+    asideWindow,
+    tray: serviceTray
+  });
   systemPermissions = createSystemPermissions({
     app,
     screenAccess: handCapture.screenAccess,
@@ -575,6 +591,7 @@ async function startApp(): Promise<void> {
     notch,
     haptic,
     handCapture,
+    asideHost,
     dockMenu,
     goMenu,
     desktopRecords
@@ -584,8 +601,12 @@ async function startApp(): Promise<void> {
     void appLifecycle.requestQuit();
   });
   powerMonitor.on("suspend", () => {
+    asideHost?.stopListenOnSleep();
     serviceLifecycle.suspend(true);
     localService.systemSleep(true);
+  });
+  powerMonitor.on("lock-screen", () => {
+    asideHost?.stopListenOnSleep();
   });
   powerMonitor.on("resume", () => {
     serviceLifecycle.suspend(false);
@@ -615,6 +636,7 @@ async function startApp(): Promise<void> {
   updates.installMenu();
   quickCapture.warm();
   handCapture.start();
+  asideHost.start();
   if (!quickCapture.setShortcut(DEFAULT_QUICK_SHORTCUT)) {
     console.warn(
       `[arden] failed to register default global shortcut ${DEFAULT_QUICK_SHORTCUT} — already in use?`
@@ -683,6 +705,7 @@ app.on("will-quit", () => {
   codexAuth?.dispose();
   globalShortcut.unregisterAll();
   handCapture?.dispose();
+  asideHost?.dispose();
   browser.dispose();
   vaultHost?.close();
   haptic.stop();

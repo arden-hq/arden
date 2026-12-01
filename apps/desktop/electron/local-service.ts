@@ -122,6 +122,10 @@ export interface LocalService {
   readonly credentialChanged: () => Promise<unknown>;
   readonly systemSleep: (asleep: boolean) => void;
   readonly request: (requestInput: unknown) => Promise<LocalApiResponse>;
+  readonly openStream: (
+    requestPath: string,
+    options?: { readonly signal?: AbortSignal }
+  ) => Promise<Response | null>;
   readonly activeRuns: () => Promise<number | undefined>;
   readonly registerIpc: (
     ipcMain: IpcMain,
@@ -194,6 +198,28 @@ export function createLocalService({
       return apiNetworkErrorResponse(error, normalized);
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
+    }
+  }
+
+  async function openStream(
+    requestPath: string,
+    options: { readonly signal?: AbortSignal } = {}
+  ): Promise<Response | null> {
+    const current = connection();
+    if (!current) return null;
+    try {
+      const response = await fetchImpl(serviceUrl(current, requestPath), {
+        method: "GET",
+        headers: {
+          ...apiHeaders(current, undefined),
+          Accept: "text/event-stream"
+        },
+        redirect: "error",
+        ...(options.signal ? { signal: options.signal } : {})
+      });
+      return response.ok ? response : null;
+    } catch {
+      return null;
     }
   }
 
@@ -323,6 +349,7 @@ export function createLocalService({
       } catch {}
     },
     request,
+    openStream,
     activeRuns,
     registerIpc,
     state: () => supervisor?.getState(),

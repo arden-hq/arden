@@ -8,6 +8,7 @@ import { useNotchDecisions } from "@/app/notchDecisions";
 import { useAutomationEvents } from "@/features/automations";
 import { useTaskResultToasts } from "@/hooks/useTaskResultToasts";
 import {
+  asideBridge,
   handCaptureBridge,
   notchShownBridge,
   quickCaptureBridge,
@@ -56,6 +57,8 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
   useMirror(quickCaptureShortcut, (shortcut) => void quickCaptureBridge().setShortcut(shortcut));
   const handCaptureShortcut = useStore((s) => s.prefs.handCaptureShortcut);
   useMirror(handCaptureShortcut, (shortcut) => void handCaptureBridge()?.setShortcut(shortcut));
+  const asideChord = useStore((s) => s.prefs.asideChord);
+  useMirror(asideChord, (chord) => void asideBridge()?.setChord(chord));
   const automaticUpdates = useStore((s) => s.prefs.automaticUpdates);
   useMirror(automaticUpdates, (automatic) => void updateBridge()?.setAutomatic(automatic));
   const showInNotch = useStore((s) => s.prefs.showInNotch);

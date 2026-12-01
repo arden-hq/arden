@@ -92,7 +92,7 @@ const SessionCreateRowSchema = Schema.Struct({
   message_count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   space_id: Schema.NullOr(Schema.String),
   chat_model: Schema.NullOr(Schema.String),
-  origin: Schema.NullOr(Schema.Literals(["capture", "onboarding"]))
+  origin: Schema.NullOr(Schema.Literals(["capture", "onboarding", "aside"]))
 })
 
 type SessionCreateRow = (typeof SessionCreateRowSchema)["Encoded"]
@@ -159,23 +159,26 @@ export const createSessionInTransaction = Effect.fn("SqliteSessionStore.createIn
   }) {
     const { sql, sessionEvents, sessionId, timestamp, session } = options
     const spaceId = yield* chatSpace(sql, session.spaceId)
+    const sessionBase = {
+      type: "chat" as const,
+      sessionId,
+      publicRef: friendlySessionRef(sessionId),
+      startedAt: timestamp,
+      name: session.name?.trim() || null,
+      metadata: JSON.stringify({
+        ...(session.origin === undefined ? {} : { [session.origin]: { at: timestamp } }),
+        ...(session.commandLine === true ? { cli: { at: timestamp } } : {})
+      }),
+      spaceId,
+      chatModel: null,
+      originAutomationId: null
+    }
     const row = yield* insertSession({
       sql,
-      session: {
-        type: "chat",
-        sessionId,
-        publicRef: friendlySessionRef(sessionId),
-        startedAt: timestamp,
-        name: session.name?.trim() || null,
-        metadata: JSON.stringify({
-          ...(session.origin === undefined ? {} : { [session.origin]: { at: timestamp } }),
-          ...(session.commandLine === true ? { cli: { at: timestamp } } : {})
-        }),
-        spaceId,
-        chatModel: null,
-        originAutomationId: null,
-        parent: null
-      },
+      session:
+        session.parentSessionId === undefined
+          ? { ...sessionBase, parent: null }
+          : { ...sessionBase, parent: { sessionId: session.parentSessionId, messageId: null } },
       lifecycle: {
         kind: "announce",
         events: sessionEvents,

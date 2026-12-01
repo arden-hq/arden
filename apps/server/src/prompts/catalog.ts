@@ -101,6 +101,7 @@ export const PROMPTS = Object.freeze({
   spaceThreads: fixedPrompt("context/space-threads.md"),
   spaceNavigation: fixedPrompt("context/space-navigation.md"),
   capture: fixedPrompt("context/capture.md"),
+  aside: fixedPrompt("context/aside.md"),
   onboarding: fixedPrompt("context/onboarding.md"),
   onboardingKickoff: fixedPrompt("chat/onboarding-kickoff.md"),
   automationFork: fixedPrompt("context/automation-fork.md"),

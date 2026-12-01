@@ -19,6 +19,19 @@ export interface ChatPreload {
 
 export const SPECIAL_CHAT_PRELOAD: Readonly<Record<SpecialChat["kind"], ChatPreload>> = {
   capture: { tools: ["forward_message", "session_list", "session_move"], groups: [] },
+  aside: {
+    tools: [
+      "wiki_search",
+      "wiki_read_page",
+      "wiki_list_pages",
+      "session_search_transcripts",
+      "session_read",
+      "session_list",
+      "spawn_agent",
+      "session_send_message"
+    ],
+    groups: []
+  },
   onboarding: {
     tools: ["wiki_create_page", "wiki_edit_page", "directives_get", "directives_set"],
     groups: ["onboarding"]

@@ -90,6 +90,7 @@ import type { AutomationStoreError } from "../persistence/automations/store.js"
 import type { WikiError } from "../wiki/errors.js"
 import type { SkillError } from "../skills/errors.js"
 import type { McpStoreError } from "../persistence/mcp/store.js"
+import { AsideService } from "../aside/service.js"
 import { healthRoutesLayer, serviceRoutesLayer } from "./routes/index.js"
 
 export type ServerLayerOptions = Omit<HostedServerOptions, "modelHost"> & {
@@ -329,7 +330,11 @@ const composeServer = (
     })
   ).pipe(Layer.provideMerge(automations))
   const deferredCalls = DeferredCalls.layer.pipe(Layer.provide(chat), Layer.provide(services))
-  const runtime = Layer.mergeAll(chat, backgroundLoops, deferredCalls)
+  const aside = AsideService.layer({
+    vault: options.credentialVault,
+    envApiKey: process.env["OPENAI_API_KEY"]
+  }).pipe(Layer.provide(chat), Layer.provide(services))
+  const runtime = Layer.mergeAll(chat, backgroundLoops, deferredCalls, aside)
   const transport = NodeHttpServer.layer(createServer, {
     host: config.hostname,
     port: config.port,

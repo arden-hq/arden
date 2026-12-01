@@ -301,6 +301,7 @@ const listCaptureWork = Effect.fn("MemoryCapturePositions.listWork")(function* (
       FROM memory_capture_unread AS unread
       JOIN sessions AS session ON session.session_id = unread.session_id
       WHERE ${userChatSql("session")}
+        AND json_extract(session.metadata, '$.aside.at') IS NULL
         AND (unread.through_seq IS NULL OR (${older ? 1 : 0} = 1
           AND (unread.tried_at IS NULL OR unread.tried_at <= ${restedSince})))
     )

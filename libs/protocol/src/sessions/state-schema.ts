@@ -23,7 +23,8 @@ export const SESSION_MODEL = { inherited: "inherited", pinned: "pinned" } as con
 export const SESSION_ORIGIN = {
   ordinary: "ordinary",
   capture: "capture",
-  onboarding: "onboarding"
+  onboarding: "onboarding",
+  aside: "aside"
 } as const
 export const SESSION_PARENT = { none: "none", agent: "agent", chat: "chat" } as const
 export const PARENT_MESSAGE = { whole: "whole", message: "message" } as const

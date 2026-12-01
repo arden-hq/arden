@@ -23,6 +23,7 @@ import { handCaptureBridge, quickCaptureBridge } from "@/lib/desktop/bridge";
 import { eventToAccelerator, formatAccelerator } from "@/lib/format/accelerator";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { ACCENT_PALETTES } from "@/lib/theme/palettes";
+import { ASIDE_CHORD, ASIDE_CHORD_LABEL } from "@/stores/pref-types";
 import {
   DEFAULT_PREFS,
   HAND_CAPTURE_BOTH_COMMAND,
@@ -35,6 +36,11 @@ import {
   type ReduceMotion,
   type ThemeChoice
 } from "@/stores";
+
+const ASIDE_CHORD_OPTIONS = Object.values(ASIDE_CHORD).map((value) => ({
+  value,
+  label: ASIDE_CHORD_LABEL[value]
+}));
 
 const APPEARANCE_KEYS = [
   "theme",
@@ -230,6 +236,12 @@ export function AppearanceTab(): React.JSX.Element {
             }
           />
           <SettingsSettingRow title="Hand it to Arden" control={<HandCaptureShortcut />} />
+          <SettingsSegmentRow
+            title="Aside shortcut"
+            value={prefs.asideChord}
+            options={ASIDE_CHORD_OPTIONS}
+            onChange={(next) => setPref("asideChord", next)}
+          />
         </SettingsRows>
       </Section>
 

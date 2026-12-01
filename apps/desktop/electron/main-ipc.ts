@@ -20,6 +20,7 @@ import { resolveDesktopRoot } from "./desktop-root.ts";
 import { createDockMenu } from "./dock-menu.cjs";
 import { createGoMenu } from "./go-menu.cjs";
 import { importGoogleOAuthClient } from "./google-oauth-client.cjs";
+import type { createAsideHost } from "./aside-host.cjs";
 import { createHandCaptureHost } from "./hand-capture.cjs";
 import { createHandNoteWindow } from "./hand-note-window.cjs";
 import { createHaptic } from "./haptic.cjs";
@@ -72,6 +73,7 @@ export interface MainIpcDeps {
   notch: ReturnType<typeof createNotchWindow>;
   haptic: ReturnType<typeof createHaptic>;
   handCapture: ReturnType<typeof createHandCaptureHost>;
+  asideHost: ReturnType<typeof createAsideHost>;
   dockMenu: ReturnType<typeof createDockMenu>;
   goMenu: ReturnType<typeof createGoMenu>;
   desktopRecords: DesktopRecords;
@@ -137,6 +139,7 @@ export function registerMainIpc(deps: MainIpcDeps): void {
     notch,
     haptic,
     handCapture,
+    asideHost,
     dockMenu,
     goMenu,
     desktopRecords
@@ -306,6 +309,7 @@ export function registerMainIpc(deps: MainIpcDeps): void {
   notch.registerIpc(ipcMain, trust);
   haptic.registerIpc(ipcMain, trust);
   handCapture.registerIpc(ipcMain, trust);
+  asideHost.registerIpc(ipcMain, trust);
   createSpeechToText({
     binary: nativeHelper("speech-to-text", { packaged: app.isPackaged })
   }).registerIpc(ipcMain, trust);

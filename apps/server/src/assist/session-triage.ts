@@ -277,7 +277,8 @@ const mainChat = (session: SessionHeaderSnapshot): boolean =>
   session.header.sessionType === SESSION_TYPE.chat &&
   session.header.parentSessionId === null &&
   !Object.hasOwn(session.metadata, "capture") &&
-  !Object.hasOwn(session.metadata, "onboarding")
+  !Object.hasOwn(session.metadata, "onboarding") &&
+  !Object.hasOwn(session.metadata, "aside")
 
 const chatState = (session: ActiveSessionSnapshot) => ({
   messageCount: visibleMessageCount(session.messages),

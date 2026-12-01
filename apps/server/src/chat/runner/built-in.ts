@@ -20,7 +20,7 @@ import {
   SESSION_ORIGIN_SOURCE,
   type SessionOrigin
 } from "../../context/session-origin.js"
-import { readSpecialChat } from "../../context/special-chat.js"
+import { readSpecialChat, SPECIAL_CHAT_KIND } from "../../context/special-chat.js"
 import { renderLocalTimeContext } from "../../context/system-context.js"
 import { renderThreadContext } from "../../context/thread.js"
 import { renderTodoReminder } from "../../context/todo-reminder.js"
@@ -29,6 +29,7 @@ import { VaultKeys } from "../../credentials/vault-keys.js"
 import { authorityScopes } from "../../execution/authority.js"
 import { LOCAL_TARGET_KIND } from "../../execution/local-target.js"
 import { RUN_EXECUTION_MODE, runPolicyOf } from "../../execution/policy.js"
+import { onlyTools } from "../../execution/toolset-middleware.js"
 import { Memory } from "../../memory/service.js"
 import { ModelCatalog } from "../../models/catalog.js"
 import type { ModelRoute } from "../../models/provider.js"
@@ -69,6 +70,17 @@ import type { StoredMessageDecodeError } from "../message-errors.js"
 import { boundAuthority } from "../run-authority.js"
 import { toChatRunnerMessages } from "../run-driver-support.js"
 import type { ChatRunner } from "../runner-contract.js"
+
+const ASIDE_TOOLS: ReadonlySet<string> = new Set([
+  "wiki_search",
+  "wiki_read_page",
+  "wiki_list_pages",
+  "session_search_transcripts",
+  "session_read",
+  "session_list",
+  "spawn_agent",
+  "session_send_message"
+])
 
 const stoppedEarly = (reason: StopReason, maxRunSteps: number): string => {
   switch (reason) {
@@ -236,6 +248,11 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                     (origin.source === SESSION_ORIGIN_SOURCE.scheduledTask && origin.fork)
                 }
               )
+              if (
+                origin.source === SESSION_ORIGIN_SOURCE.personal &&
+                origin.special?.kind === SPECIAL_CHAT_KIND.aside
+              )
+                return onlyTools(scoped, ASIDE_TOOLS)
               if (origin.source === SESSION_ORIGIN_SOURCE.scheduledTask && origin.fork)
                 return scoped
               return systemHandlerForAutomation(run.automationId)?.tools?.(scoped) ?? scoped

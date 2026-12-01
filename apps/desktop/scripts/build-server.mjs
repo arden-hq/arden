@@ -80,6 +80,12 @@ await copyFile(
   path.join(serverRoot, "dist", "browser", "procedures", "POMERADO-LICENSE.md"),
   path.join(outputDirectory, "POMERADO-LICENSE.md")
 );
+const vadWeightsOutput = path.join(outputDirectory, "firered-stream-vad.bin");
+await copyFile(path.join(serverRoot, "dist", "aside", "firered-stream-vad.bin"), vadWeightsOutput);
+await copyFile(
+  path.join(serverRoot, "dist", "aside", "FIREREDVAD-LICENSE.md"),
+  path.join(outputDirectory, "FIREREDVAD-LICENSE.md")
+);
 const { rgPath } = serverRequire("@vscode/ripgrep");
 const ripgrepOutput = path.join(outputDirectory, "bin", "rg");
 await mkdir(path.dirname(ripgrepOutput), { recursive: true });
@@ -92,6 +98,8 @@ await run("node", [path.join(desktopRoot, "scripts", "stage-github-oauth.mjs")])
 
 if ((await stat(outputFile)).size === 0) throw new Error("The Arden server bundle is empty");
 if ((await stat(quickJsWasmOutput)).size === 0) throw new Error("The QuickJS runtime is empty");
+if ((await stat(vadWeightsOutput)).size === 0)
+  throw new Error("The FireRedVAD weights asset is empty");
 if ((await stat(path.join(authoredPromptsOutput, "chat", "base.md"))).size === 0) {
   throw new Error("The authored prompt assets are empty");
 }

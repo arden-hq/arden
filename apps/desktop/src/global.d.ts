@@ -273,6 +273,30 @@ interface ArdenDesktopSignatures {
     onGeometry: (callback: (value: unknown) => void) => () => void;
     onCancel: (callback: () => void) => () => void;
   };
+  aside: {
+    status: () => Promise<unknown>;
+    start: (input: { readonly mode?: "mic" | "both"; readonly note?: string }) => Promise<unknown>;
+    stop: () => Promise<unknown>;
+    finish: (action: "save" | "resume" | "discard") => Promise<unknown>;
+    ask: (input: {
+      readonly prompt?: string;
+      readonly image?: { readonly media_type: "image/jpeg" | "image/png"; readonly data: string };
+      readonly app_name?: string;
+      readonly window_title?: string;
+      readonly handoff?: boolean;
+    }) => Promise<unknown>;
+    handoff: (prompt: string) => Promise<unknown>;
+    reset: () => Promise<boolean>;
+    setKey: (apiKey: string) => Promise<boolean>;
+    clearKey: () => Promise<boolean>;
+    setChord: (chord: "opt-cmd" | "both-command" | "ctrl-opt") => Promise<boolean>;
+    setMuted: (muted: boolean) => Promise<boolean>;
+    resize: (contentHeight: number) => Promise<void>;
+    captureScreen: () => Promise<unknown>;
+    close: () => Promise<void>;
+    openChat: (sessionId: string) => Promise<void>;
+    onEvent: (callback: (value: unknown) => void) => () => void;
+  };
   notifications: {
     show: (notification: {
       id: string;

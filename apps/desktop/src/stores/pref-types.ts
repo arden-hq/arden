@@ -87,12 +87,26 @@ export interface Prefs {
   browserPreviewPosition: { x: number; y: number } | null;
   quickCaptureShortcut: string;
   handCaptureShortcut: string;
+  asideChord: AsideChord;
   automaticUpdates: boolean;
   showInNotch: boolean;
   onboarding: OnboardingStep;
   approveChordHint: ApproveChordHint;
   imageSites: ReadonlyArray<ImageSite>;
 }
+
+export const ASIDE_CHORD = {
+  optCmd: "opt-cmd",
+  bothCommand: "both-command",
+  ctrlOpt: "ctrl-opt"
+} as const;
+export type AsideChord = (typeof ASIDE_CHORD)[keyof typeof ASIDE_CHORD];
+
+export const ASIDE_CHORD_LABEL: Readonly<Record<AsideChord, string>> = {
+  "opt-cmd": "⌥⌘",
+  "both-command": "Both ⌘",
+  "ctrl-opt": "⌃⌥"
+};
 
 export interface ImageSite {
   readonly host: string;

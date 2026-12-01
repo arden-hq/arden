@@ -14,6 +14,7 @@ export const handCaptureBridge = (): Bridge["handCapture"] | undefined =>
   window.ardenDesktop?.handCapture;
 export const handNoteBridge = (): Bridge["handNote"] => window.ardenDesktop.handNote;
 export const notchBridge = (): Bridge["notch"] => window.ardenDesktop.notch;
+export const asideBridge = (): Bridge["aside"] | undefined => window.ardenDesktop?.aside;
 export const notchDecideBridge = (): Bridge["notch"]["decide"] | undefined =>
   window.ardenDesktop?.notch?.decide;
 export const notchDecisionsBridge = (): Bridge["notch"]["onDecision"] | undefined =>

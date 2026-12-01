@@ -237,7 +237,8 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/mobile/sessions/:sessionId/conversation": [ids.chat, ids.fork].map(
       (id) => `/mobile/sessions/${id}/conversation`
     ),
-    "/relay": ["/relay"]
+    "/relay": ["/relay"],
+    "/aside/status": ["/aside/status"]
   }
 }
 

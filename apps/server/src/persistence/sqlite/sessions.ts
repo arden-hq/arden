@@ -130,7 +130,7 @@ const SessionListRowSchema = Schema.Struct({
   thread_source_id: nullableText,
   thread_source_ref: nullableText,
   summary: nullableText,
-  origin: Schema.NullOr(Schema.Literals(["capture", "onboarding"])),
+  origin: Schema.NullOr(Schema.Literals(["capture", "onboarding", "aside"])),
   parent_step_tool_call_id: nullableText
 })
 

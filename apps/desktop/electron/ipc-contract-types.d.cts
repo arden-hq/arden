@@ -219,6 +219,24 @@ export interface DesktopContract {
     readonly onGeometry: Push;
     readonly onCancel: Push;
   };
+  readonly aside: {
+    readonly status: Invoke<0>;
+    readonly start: Invoke<1>;
+    readonly stop: Invoke<0>;
+    readonly finish: Invoke<1>;
+    readonly ask: Invoke<1>;
+    readonly handoff: Invoke<1>;
+    readonly reset: Invoke<0>;
+    readonly setKey: Invoke<1, "main-window">;
+    readonly clearKey: Invoke<0, "main-window">;
+    readonly setChord: Invoke<1, "main-window">;
+    readonly setMuted: Invoke<1>;
+    readonly resize: Invoke<1>;
+    readonly captureScreen: Invoke<0>;
+    readonly close: Invoke<0>;
+    readonly openChat: Invoke<1>;
+    readonly onEvent: Push;
+  };
   readonly notifications: {
     readonly show: Invoke<1, "main-window">;
     readonly onOpen: Push;

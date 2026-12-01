@@ -54,7 +54,11 @@ export const sessionChatModel = (modelId: string | Absent): SessionChatModel =>
     : { kind: SESSION_MODEL.pinned, model_id: modelId }
 
 export const sessionOrigin = (
-  origin: typeof SESSION_ORIGIN.capture | typeof SESSION_ORIGIN.onboarding | Absent
+  origin:
+    | typeof SESSION_ORIGIN.capture
+    | typeof SESSION_ORIGIN.onboarding
+    | typeof SESSION_ORIGIN.aside
+    | Absent
 ): SessionOrigin => origin ?? SESSION_ORIGIN.ordinary
 
 export const originAutomation = (automationId: string | Absent): LinkedAutomation =>

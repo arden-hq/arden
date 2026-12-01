@@ -101,7 +101,7 @@ export interface SessionListEntry extends StoredSession {
     | { readonly sessionId: string; readonly sessionRef: string | null }
     | undefined
   readonly summary: string | undefined
-  readonly origin: "capture" | "onboarding" | undefined
+  readonly origin: "capture" | "onboarding" | "aside" | undefined
 }
 
 export const ARCHIVE_WHEN_IDLE = { kept: "kept", gone: "gone", automations: "automations" } as const
@@ -124,7 +124,8 @@ export interface ArchivedSessionEntry extends StoredSession {
 export interface NewSession {
   readonly name?: string | undefined
   readonly spaceId?: string | undefined
-  readonly origin?: "capture" | "onboarding" | undefined
+  readonly origin?: "capture" | "onboarding" | "aside" | undefined
+  readonly parentSessionId?: string | undefined
   readonly commandLine?: true | undefined
 }
 
@@ -136,7 +137,7 @@ export interface CreatedSession {
   readonly messageCount: number
   readonly spaceId: string | undefined
   readonly chatModel: string | undefined
-  readonly origin: "capture" | "onboarding" | undefined
+  readonly origin: "capture" | "onboarding" | "aside" | undefined
 }
 
 export const OWN_CHAT_MOVE_WHEN = { now: "now", run_end: "run_end" } as const

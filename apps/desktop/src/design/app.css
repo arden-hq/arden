@@ -140,7 +140,8 @@ samp {
 }
 
 body.quick-capture-mode,
-body.hand-note-mode {
+body.hand-note-mode,
+body.aside-mode {
   min-width: 0;
   min-height: 0;
   background: transparent;
@@ -154,7 +155,9 @@ body.notch-mode {
 body.quick-capture-mode input,
 body.quick-capture-mode textarea,
 body.quick-capture-mode button,
-body.quick-capture-mode .quick-capture-card {
+body.quick-capture-mode .quick-capture-card,
+body.aside-mode input,
+body.aside-mode button {
   -webkit-app-region: no-drag;
 }
 

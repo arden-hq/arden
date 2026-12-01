@@ -6,6 +6,7 @@ const os = require("node:os");
 const NATIVE_HELPERS = Object.freeze([
   { name: "settings-window-tracker", source: "SettingsWindowTracker.swift" },
   { name: "hand-capture", source: "HandCapture.swift" },
+  { name: "aside-capture", source: "AsideCapture.swift" },
   { name: "speech-to-text", source: "SpeechToText.swift" },
   { name: "haptic", source: "Haptic.swift" },
   { name: "arden-apple", source: "AppleApps.swift" }

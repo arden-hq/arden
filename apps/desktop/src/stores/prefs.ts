@@ -6,10 +6,12 @@ import {
   isReduceMotion,
   isReadingWidth,
   isSidebarDock,
+  ASIDE_CHORD,
   DICTATION_ENGINE,
   LINK_OPEN_BEHAVIOR,
   ONBOARDING_STEP,
   THEME_CHOICE,
+  type AsideChord,
   type ImageSite,
   type DictationEngine,
   type LinkOpenBehavior,
@@ -61,6 +63,7 @@ export const DEFAULT_PREFS: Prefs = {
   browserPreviewPosition: null,
   quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
   handCaptureShortcut: HAND_CAPTURE_BOTH_COMMAND,
+  asideChord: ASIDE_CHORD.optCmd,
   automaticUpdates: true,
   showInNotch: false,
   notificationLevel: "needs_you",
@@ -84,6 +87,7 @@ const ONBOARDING_STEPS: ReadonlySet<unknown> = new Set(Object.values(ONBOARDING_
 const LINK_OPEN_BEHAVIORS: ReadonlySet<unknown> = new Set(Object.values(LINK_OPEN_BEHAVIOR));
 const NOTIFICATION_LEVELS: ReadonlySet<unknown> = new Set(["off", "needs_you", "everything"]);
 const DICTATION_ENGINES: ReadonlySet<unknown> = new Set(Object.values(DICTATION_ENGINE));
+const ASIDE_CHORDS: ReadonlySet<unknown> = new Set(Object.values(ASIDE_CHORD));
 
 const isOnboardingStep = (value: unknown): value is OnboardingStep => ONBOARDING_STEPS.has(value);
 
@@ -142,6 +146,7 @@ function decodePrefs(value: unknown): Prefs | undefined {
       typeof value.handCaptureShortcut === "string"
         ? value.handCaptureShortcut
         : HAND_CAPTURE_BOTH_COMMAND,
+    asideChord: isAsideChord(value.asideChord) ? value.asideChord : ASIDE_CHORD.optCmd,
     automaticUpdates: value.automaticUpdates !== false,
     showInNotch: value.showInNotch === true,
     notificationLevel: isNotificationLevel(value.notificationLevel)
@@ -168,6 +173,10 @@ function isDictationEngine(value: unknown): value is DictationEngine {
   return DICTATION_ENGINES.has(value);
 }
 
+function isAsideChord(value: unknown): value is AsideChord {
+  return ASIDE_CHORDS.has(value);
+}
+
 function isBrowserPreviewPosition(value: unknown): value is { x: number; y: number } | null {
   return (
     value === null ||
@@ -188,6 +197,7 @@ export function isValidPrefValue(key: keyof Prefs, value: unknown): boolean {
   if (key === "onboarding") return isOnboardingStep(value);
   if (key === "notificationLevel") return isNotificationLevel(value);
   if (key === "dictationEngine") return isDictationEngine(value);
+  if (key === "asideChord") return isAsideChord(value);
   if (key === "approveChordHint") return isApproveChordHint(value);
   if (key === "imageSites") return Array.isArray(value) && value.every(isImageSite);
   if (key === "sidebarDock") return isSidebarDock(value);
