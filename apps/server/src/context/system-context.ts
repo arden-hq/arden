@@ -1,11 +1,4 @@
 import { cutText } from "@arden-hq/std/text"
-import {
-  CLI_TOOL_SIGN_IN,
-  CLI_TOOL_SKILL,
-  CLI_TOOL_VERSION,
-  type CliTool,
-  type CliToolsReport
-} from "@arden-hq/protocol/cli-tools"
 import { TASK_STATUS } from "@arden-hq/protocol/spaces/work"
 import { TODO_EXPLANATION, type TodoSnapshot } from "@arden-hq/protocol/sessions/todos"
 
@@ -183,52 +176,4 @@ export const renderTodoOverrideContext = (todo: TodoSnapshot | null): string | u
     "Todo list (edited by the user)",
     PROMPTS.todoOverride({ todo_state: todoState })
   )
-}
-
-export const renderCliToolsContext = (report: CliToolsReport | undefined): string | undefined => {
-  if (report === undefined || report.tools.length === 0) return undefined
-  const tools = [...report.tools]
-    .sort((left, right) => (left.command < right.command ? -1 : 1))
-    .map(describeCliTool)
-    .join("; ")
-  return PROMPTS.cliTools({ tools })
-}
-
-const describeCliTool = (tool: CliTool): string => {
-  const head = [tool.command, versionWords(tool.version), signInWords(tool.sign_in)]
-    .filter((part): part is string => part !== null && part !== undefined)
-    .join(" ")
-  const skill = usableSkill(tool.skill)
-  return skill === undefined ? head : `${head}, Skill ${skill}`
-}
-
-const versionWords = (version: CliTool["version"]): string | undefined => {
-  switch (version.kind) {
-    case CLI_TOOL_VERSION.reported:
-      return version.text
-    case CLI_TOOL_VERSION.unreported:
-      return undefined
-  }
-}
-
-const signInWords = (signIn: CliTool["sign_in"]): string | undefined => {
-  switch (signIn) {
-    case CLI_TOOL_SIGN_IN.signedIn:
-      return "signed in"
-    case CLI_TOOL_SIGN_IN.signedOut:
-      return "not signed in"
-    case CLI_TOOL_SIGN_IN.unknown:
-      return undefined
-  }
-}
-
-const usableSkill = (skill: CliTool["skill"]): string | undefined => {
-  switch (skill.kind) {
-    case CLI_TOOL_SKILL.builtIn:
-      return skill.name
-    case CLI_TOOL_SKILL.installed:
-      return skill.enabled ? skill.name : undefined
-    case CLI_TOOL_SKILL.none:
-      return undefined
-  }
 }

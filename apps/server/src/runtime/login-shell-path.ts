@@ -28,9 +28,7 @@ export const mergePath = (loginPath: string | undefined, inherited: string | und
   return folders.length === 0 ? DEFAULT_PATH : [...new Set(folders)].join(delimiter)
 }
 
-export const readLoginShellPath = async (
-  environment: NodeJS.ProcessEnv
-): Promise<string | undefined> => {
+const readLoginShellPath = async (environment: NodeJS.ProcessEnv): Promise<string | undefined> => {
   const shell = environment["SHELL"]
   if (shell === undefined || !isAbsolute(shell) || !KNOWN_SHELLS.has(basename(shell))) {
     return undefined

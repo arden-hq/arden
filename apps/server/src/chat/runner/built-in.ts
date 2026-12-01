@@ -4,7 +4,6 @@ import { Effect } from "effect"
 import { join } from "node:path"
 
 import { systemHandlerForAutomation } from "../../automations/system.js"
-import { CliTools } from "../../cli-tools/service.js"
 import {
   chatSystemPrompt,
   globalInstructionManifest,
@@ -111,7 +110,6 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
     spaces: yield* SpaceStore,
     work: yield* WorkStore,
     wiki: yield* Wiki,
-    cliTools: yield* CliTools,
     memoryEnabled,
     userFacing,
     focusChoices: yield* FocusChoiceStore,

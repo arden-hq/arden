@@ -1,4 +1,3 @@
-import { CLI_TOOLS_PATH_SOURCE } from "@arden-hq/protocol/cli-tools"
 import { MCP_AUTH, MCP_OAUTH_CLIENT, MCP_PRESET_AUTH, MCP_TRANSPORT } from "@arden-hq/protocol/mcp"
 import { HTTP_METHOD } from "@arden-hq/relay-protocol"
 import { formatBytes } from "@arden-hq/std/count"
@@ -20,7 +19,7 @@ import type { McpStoredServer, McpStoredTransport } from "../persistence/mcp/sto
 import { withSafeGit } from "../runtime/git-environment.js"
 import { mergePath, resolveLoginShellPath } from "../runtime/login-shell-path.js"
 import { locateExecutable } from "../runtime/which.js"
-import { MCP_FAILURE_REASON, McpStartFailure } from "./errors.js"
+import { MCP_FAILURE_REASON, MCP_PATH_SOURCE, McpStartFailure } from "./errors.js"
 import { McpOAuthProvider } from "./oauth.js"
 import {
   MCP_PRESETS,
@@ -95,9 +94,7 @@ export const prepareMcpStdioLaunch = async ({
             reason: MCP_FAILURE_REASON.commandNotFound,
             command: transport.command,
             pathSource:
-              loginPath === undefined
-                ? CLI_TOOLS_PATH_SOURCE.process
-                : CLI_TOOLS_PATH_SOURCE.loginShell
+              loginPath === undefined ? MCP_PATH_SOURCE.process : MCP_PATH_SOURCE.loginShell
           }
     )
   }

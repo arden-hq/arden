@@ -99,7 +99,6 @@ export const PROMPTS = Object.freeze({
   ]),
   spaceAuthority: fixedPrompt("context/space-authority.md"),
   spaceThreads: fixedPrompt("context/space-threads.md"),
-  cliTools: templatePrompt("context/cli-tools.md", ["tools"]),
   spaceNavigation: fixedPrompt("context/space-navigation.md"),
   capture: fixedPrompt("context/capture.md"),
   onboarding: fixedPrompt("context/onboarding.md"),

@@ -1,4 +1,3 @@
-import { CLI_TOOLS_PATH_SOURCE, type CliToolsPathSource } from "@arden-hq/protocol/cli-tools"
 import { ERRNO, isErrnoCode } from "@arden-hq/std/errors"
 import { cutText } from "@arden-hq/std/text"
 import { formatDuration } from "@arden-hq/std/time"
@@ -83,6 +82,13 @@ const lastLine = (tail: string | undefined): string | undefined =>
     .filter(Boolean)
     .at(-1)
 
+export const MCP_PATH_SOURCE = {
+  loginShell: "login_shell",
+  process: "process"
+} as const
+
+type McpPathSource = (typeof MCP_PATH_SOURCE)[keyof typeof MCP_PATH_SOURCE]
+
 export const MCP_FAILURE_REASON = {
   commandNotFound: "command_not_found",
   notExecutable: "not_executable",
@@ -96,7 +102,7 @@ export type McpFailureDetail =
   | {
       readonly reason: typeof MCP_FAILURE_REASON.commandNotFound
       readonly command: string
-      readonly pathSource: CliToolsPathSource
+      readonly pathSource: McpPathSource
     }
   | { readonly reason: typeof MCP_FAILURE_REASON.notExecutable; readonly path: string }
   | { readonly reason: typeof MCP_FAILURE_REASON.badFolder; readonly folder: string }
@@ -121,7 +127,7 @@ const withLastLine = (sentence: string, stderr: string | undefined): string => {
 export const mcpFailureSentence = (detail: McpFailureDetail): string => {
   switch (detail.reason) {
     case MCP_FAILURE_REASON.commandNotFound:
-      return detail.pathSource === CLI_TOOLS_PATH_SOURCE.loginShell
+      return detail.pathSource === MCP_PATH_SOURCE.loginShell
         ? `Arden can’t find \`${cutText(detail.command, COMMAND_CHARS)}\` on your PATH. Install it, or use its full path.`
         : `Arden can’t find \`${cutText(detail.command, COMMAND_CHARS)}\` on your PATH, and couldn’t read your shell’s PATH. Install it, or use its full path.`
     case MCP_FAILURE_REASON.notExecutable:

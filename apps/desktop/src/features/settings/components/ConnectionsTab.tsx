@@ -1,12 +1,3 @@
-import {
-  CLI_TOOLS_PATH_SOURCE,
-  CLI_TOOL_LOGIN,
-  CLI_TOOL_SIGN_IN,
-  CLI_TOOL_SKILL,
-  CLI_TOOL_VERSION,
-  type CliTool,
-  type CliToolsReport
-} from "@arden-hq/protocol/cli-tools";
 import type { GoogleAccountListWire, GoogleServiceId } from "@arden-hq/protocol/google";
 import type {
   GitHubConnectionState,
@@ -17,9 +8,6 @@ import type {
 import { countOf, quoted } from "@arden-hq/std/count";
 import { useState, type ReactNode } from "react";
 import { resumePausedConnections } from "@/actions/connections";
-import { viewSkill } from "@/actions/skills";
-import { typeInNewTerminal } from "@/actions/terminalInput";
-import { getCliTools, refreshCliTools } from "@/api/cliTools";
 import { invalidateEventCatalog } from "@/api/eventCatalog";
 import { listGoogleAccounts } from "@/api/google";
 import { getGitHubConnection, listMcpPresets, listMcpServers } from "@/api/mcp";
@@ -32,7 +20,6 @@ import { TabPanels } from "@/components/ui/TabPanels";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { GoogleConnectionManage } from "@/features/settings/components/GoogleConnectionManage";
 import { GoogleServiceRow } from "@/features/settings/components/GoogleServiceCard";
-import { ConnectionAction } from "@/features/settings/components/mcp/connectionStatus";
 import { GitHubManage, McpPresetManage } from "@/features/settings/components/mcp/McpPresetManage";
 import { GitHubRow, McpPresetRow } from "@/features/settings/components/mcp/McpPresetRow";
 import { McpServerRow } from "@/features/settings/components/mcp/McpServerRow";
@@ -41,11 +28,9 @@ import {
   SettingsDataRow,
   SettingsEmpty,
   SettingsError,
-  SettingsLink,
   SettingsPageAction,
   SettingsSkeleton,
-  SettingsSkeletonRows,
-  SettingsStatus
+  SettingsSkeletonRows
 } from "@/features/settings/components/SettingsPage";
 import { GOOGLE_SERVICE_META, GOOGLE_SERVICES } from "@/features/settings/lib/googleSetup";
 import {
@@ -54,18 +39,13 @@ import {
   serverDetailText
 } from "@/features/settings/lib/mcpSetup";
 import { useQuery } from "@tanstack/react-query";
-import { useMutationState } from "@/hooks/useMutationState";
-import { moduleState } from "@/lib/data/moduleState";
 import { queryClient } from "@/lib/data/queryClient";
-import { createRateLimit } from "@/lib/data/rateLimit";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
-import { formatRelativePastAgo } from "@/lib/format/format";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useLatest } from "@/lib/react/useLatest";
 import { useSubscription } from "@/lib/react/useSubscription";
 import { ICON } from "@/lib/theme/icons";
-import { useStore } from "@/stores";
 import { mcpServersRemote } from "@/stores/server-lists";
 
 type View =
@@ -81,31 +61,24 @@ interface Connections {
   presets: ReadonlyArray<McpPreset>;
   servers: ReadonlyArray<McpServer>;
   github: GitHubConnectionState;
-  cliTools: CliToolsReport | undefined;
 }
 
-const CLI_BRANDS: Readonly<Record<string, string>> = { gh: "github" };
-const cliToolsRecheck = moduleState(() => createRateLimit({ intervalMs: 60_000 }));
 const matches = (needle: string, parts: ReadonlyArray<string | undefined>) =>
   parts.join(" ").toLowerCase().includes(needle);
 
 async function readConnections(): Promise<Connections> {
-  const [google, presets, servers, github, cliTools] = await Promise.all([
+  const [google, presets, servers, github] = await Promise.all([
     listGoogleAccounts(),
     listMcpPresets(),
     listMcpServers(),
-    getGitHubConnection(),
-    getCliTools().catch((error: unknown) => {
-      console.warn("[arden] command-line tools not read", error);
-      return undefined;
-    })
+    getGitHubConnection()
   ]);
   void invalidateEventCatalog();
   mcpServersRemote.set([...servers]);
   await resumePausedConnections().catch((error: unknown) =>
     console.warn("[arden] paused connections not resumed", error)
   );
-  return { google, presets, servers, github, cliTools };
+  return { google, presets, servers, github };
 }
 
 function viewKey(view: View): string {
@@ -123,7 +96,7 @@ export function ConnectionsTab(): React.JSX.Element {
     },
     queryClient
   );
-  const { google, github, cliTools } = read.data ?? {};
+  const { google, github } = read.data ?? {};
   const presets = read.data?.presets ?? [];
   const sharedServers = mcpServersRemote.useValue();
   const servers = sharedServers ?? read.data?.servers ?? [];
@@ -131,22 +104,10 @@ export function ConnectionsTab(): React.JSX.Element {
   const refresh = () => read.refetch();
   const [view, setView] = useState<View>({ kind: "list" });
   const [query, setQuery] = useState("");
-  const { busy: checkingCliTools, run: runCliCheck } = useMutationState();
-
-  const checkCliToolsAgain = async () => {
-    await runCliCheck(
-      async () => {
-        await refreshCliTools();
-      },
-      { onError: (_m, cause) => console.warn("[arden] command-line tools not checked", cause) }
-    );
-    await refresh();
-  };
 
   const refreshWhenVisible = useLatest(() => {
     if (!isWindowPresented()) return;
     void refresh();
-    if (cliToolsRecheck().take()) void checkCliToolsAgain();
   });
   useEventListener(window, "focus", () => refreshWhenVisible.current());
   useSubscription(
@@ -172,16 +133,7 @@ export function ConnectionsTab(): React.JSX.Element {
         serverDetailText(s)
       ])
     );
-  const visibleCli = (cliTools?.tools ?? []).filter((t) =>
-    matches(needle, [
-      t.name,
-      t.command,
-      t.description,
-      t.skill.kind === CLI_TOOL_SKILL.none ? "" : t.skill.name
-    ])
-  );
-  const visibleCount =
-    visibleGoogle.length + visiblePresets.length + visibleCustom.length + visibleCli.length;
+  const visibleCount = visibleGoogle.length + visiblePresets.length + visibleCustom.length;
   const back = () => setView({ kind: "list" });
   const changed = async () => {
     await refresh();
@@ -315,14 +267,6 @@ export function ConnectionsTab(): React.JSX.Element {
             </SettingsRows>
           </Section>
         )}
-        {cliTools !== undefined && visibleCli.length > 0 && (
-          <CliToolsSection
-            report={cliTools}
-            tools={visibleCli}
-            checking={checkingCliTools}
-            onCheckAgain={() => void checkCliToolsAgain()}
-          />
-        )}
       </>
     );
   };
@@ -398,118 +342,5 @@ export function ConnectionsTab(): React.JSX.Element {
     <TabPanels value={viewKey(view)} direction={view.kind === "list" ? -1 : 1}>
       {body}
     </TabPanels>
-  );
-}
-
-function cliSkillLine(skill: CliTool["skill"]): ReactNode {
-  if (skill.kind === CLI_TOOL_SKILL.builtIn)
-    return (
-      <>
-        Uses the built-in <b>{skill.name}</b> Skill
-      </>
-    );
-  if (skill.kind === CLI_TOOL_SKILL.installed)
-    return skill.enabled ? (
-      <>
-        Uses your <b>{skill.name}</b> Skill
-      </>
-    ) : (
-      <>
-        Your <b>{skill.name}</b> Skill is off
-      </>
-    );
-  return "No Skill yet";
-}
-
-function CliToolsSection({
-  report,
-  tools,
-  checking,
-  onCheckAgain
-}: {
-  report: CliToolsReport;
-  tools: ReadonlyArray<CliTool>;
-  checking: boolean;
-  onCheckAgain: () => void;
-}) {
-  const openPanel = useStore((s) => s.openPanel);
-  return (
-    <Section
-      label="Command-line tools"
-      meta={`${tools.length}`}
-      foot={
-        <>
-          {report.path_source === CLI_TOOLS_PATH_SOURCE.loginShell
-            ? "Found on the PATH your terminal uses."
-            : "Found on Arden’s own PATH."}{" "}
-          {checking ? (
-            <span role="status">Checking…</span>
-          ) : (
-            <>
-              Checked {formatRelativePastAgo(report.checked_at)}.{" "}
-              <SettingsLink onClick={onCheckAgain}>Check again</SettingsLink>
-            </>
-          )}
-        </>
-      }
-    >
-      <SettingsRows>
-        {tools.map((tool) => {
-          let cell: ReactNode = null;
-          if (tool.sign_in === CLI_TOOL_SIGN_IN.signedIn)
-            cell = <SettingsStatus word="Signed in" />;
-          else if (tool.sign_in === CLI_TOOL_SIGN_IN.signedOut)
-            cell = <SettingsStatus word="Not signed in" tone="warn" />;
-
-          let end: ReactNode = null;
-          if (
-            tool.sign_in === CLI_TOOL_SIGN_IN.signedOut &&
-            tool.login.kind === CLI_TOOL_LOGIN.command
-          ) {
-            const { command } = tool.login;
-            end = (
-              <ConnectionAction
-                label="Sign in"
-                title={tool.name}
-                disabled={false}
-                onClick={() => void typeInNewTerminal(command)}
-              />
-            );
-          } else if (tool.skill.kind !== CLI_TOOL_SKILL.none) {
-            const { name } = tool.skill;
-            end = (
-              <ConnectionAction
-                label="Open Skill"
-                title={tool.name}
-                disabled={false}
-                onClick={() => {
-                  openPanel({ panel: "settings", tab: "skills" });
-                  void viewSkill(name);
-                }}
-              />
-            );
-          }
-
-          return (
-            <SettingsDataRow
-              key={tool.id}
-              columns="connection"
-              lead={
-                <BrandMark slug={CLI_BRANDS[tool.id] ?? tool.id} label={tool.name} size={ICON.XL} />
-              }
-              title={tool.name}
-              tag={
-                tool.version.kind === CLI_TOOL_VERSION.reported
-                  ? `${tool.command} ${tool.version.text}`
-                  : tool.command
-              }
-              sub={cliSkillLine(tool.skill)}
-              cell={cell}
-              end={end}
-            />
-          );
-        })}
-      </SettingsRows>
-    </Section>
   );
 }

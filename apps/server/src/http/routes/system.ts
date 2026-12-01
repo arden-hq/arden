@@ -4,7 +4,6 @@ import {
   BrowserProcedureListSchema,
   BrowserProcedureReceiptSchema
 } from "@arden-hq/protocol/effect/browser-procedures"
-import { CliToolsReportSchema } from "@arden-hq/protocol/effect/cli-tools"
 import {
   ComputerPreviewSchema,
   ComputerSetupSchema,
@@ -40,7 +39,6 @@ import type { IntelligenceSettings } from "@arden-hq/protocol/settings"
 import type { ToolPolicy } from "@arden-hq/protocol/tools"
 import { Effect, Schema } from "effect"
 import { BrowserProcedures } from "../../browser/procedures/service.js"
-import { CliTools } from "../../cli-tools/service.js"
 import { ComputerService } from "../../computer/service.js"
 import { ServerConfig } from "../../config/service.js"
 import {
@@ -131,7 +129,6 @@ export const systemRoutes = defineRoutes(
     const modelCatalog = yield* ModelCatalog
     const models = yield* ModelStore
     const registry = yield* ServerToolRegistry
-    const cliTools = yield* CliTools
     const compaction = yield* ContextCompaction
     const intelligence = yield* IntelligenceSettingsStore
     const limits = yield* LimitSettingsStore
@@ -153,7 +150,6 @@ export const systemRoutes = defineRoutes(
     return {
       models,
       registry,
-      cliTools,
       compaction,
       intelligence,
       limits,
@@ -196,12 +192,6 @@ export const systemRoutes = defineRoutes(
           }))
         }))
       )
-    ),
-    r.get("/cli-tools", { success: CliToolsReportSchema }, (_req, { cliTools }) =>
-      cliTools.current()
-    ),
-    r.post("/cli-tools/refresh", { success: CliToolsReportSchema }, (_req, { cliTools }) =>
-      cliTools.refresh()
     ),
     r.post(
       "/source-titles",

@@ -4,7 +4,6 @@ import { expect, it } from "vitest"
 import { automationRoutes } from "@arden-hq/protocol/automations"
 import { browserProcedureRoutes } from "@arden-hq/protocol/browser-procedures"
 import { chatRoutes } from "@arden-hq/protocol/chat"
-import { cliToolRoutes } from "@arden-hq/protocol/cli-tools"
 import { computerRoutes } from "@arden-hq/protocol/computer"
 import { contextRoutes } from "@arden-hq/protocol/context"
 import { spaceRoutes } from "@arden-hq/protocol/spaces"
@@ -114,7 +113,6 @@ const tables: Readonly<Record<string, RouteTable>> = {
     queue: () => chatRoutes.queue(sessionId),
     queuedMessage: () => chatRoutes.queuedMessage({ sessionId, clientId: "client-1" })
   }),
-  cliToolRoutes: table(cliToolRoutes, {}),
   computerRoutes: table(computerRoutes, {}),
   contextRoutes: table(contextRoutes, {}),
   spaceRoutes: table(spaceRoutes, {

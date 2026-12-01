@@ -10,7 +10,7 @@ import {
   refreshArdenTerminals,
   useArdenTerminalsStore
 } from "@/stores/arden-terminals";
-import { useTerminalInputStore, useTerminalToggleStore } from "@/stores/terminal-input";
+import { useTerminalToggleStore } from "@/stores/terminal-input";
 import "@/features/chat/terminal/terminal.css";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
@@ -34,13 +34,6 @@ export function ChatTerminalLayout({
   const section = useRef<HTMLElement>(null);
   const visible = sessionId !== null && expandedSession === sessionId;
   const available = sessionId !== null && !!terminalBridge();
-  const inputWaiting = useTerminalInputStore(
-    (state) => sessionId !== null && state.request?.sessionId === sessionId
-  );
-  if (inputWaiting && available && sessionId !== null && !visible) {
-    setMountedSession(sessionId);
-    setExpandedSession(sessionId);
-  }
   const hide = () => {
     setExpandedSession(undefined);
   };

@@ -28,7 +28,6 @@ import { DateTime, Effect } from "effect"
 import { pathToFileURL } from "node:url"
 import { boundAuthority } from "../chat/run-authority.js"
 import type { ChatRunnerMessage } from "../chat/runner-contract.js"
-import type { CliTools } from "../cli-tools/service.js"
 import { ACTOR, type Actor, type RunAuthority } from "../execution/authority.js"
 import { PATH, refusalPath, type Path } from "../execution/decide.js"
 import { corePageBudget, STANDING_FACTS_PAGES } from "../memory/core-memory.js"
@@ -91,7 +90,6 @@ import { renderCaptureSpaces, SPECIAL_CHAT_KIND } from "./special-chat.js"
 import {
   renderAgentFamilyContext,
   renderChatTaskContext,
-  renderCliToolsContext,
   renderExecutionContext,
   renderForkOriginContext,
   renderResearchAgentContext,
@@ -109,7 +107,6 @@ export interface TurnContextServices {
   readonly spaces: SpaceStore["Service"]
   readonly work: WorkStore["Service"]
   readonly wiki: Wiki["Service"]
-  readonly cliTools: CliTools["Service"]
   readonly focusChoices: FocusChoiceStore["Service"]
   readonly answerBlocks: AnswerBlockStore["Service"]
   readonly chat: Pick<ChatWriteStore["Service"], "recordMemoryContext">
@@ -266,8 +263,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
           : Effect.succeed(undefined),
       skills: services.skills
         .promptCatalog({ omit: new Set(omittedSkills(origin)) })
-        .pipe(warnUndefined("Skill catalog context failed")),
-      cliTools: services.cliTools.known().pipe(warnUndefined("Command-line tools context failed"))
+        .pipe(warnUndefined("Skill catalog context failed"))
     },
     { concurrency: 4 }
   )
@@ -374,8 +370,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
         "Special chat",
         origin.source === SESSION_ORIGIN_SOURCE.personal ? origin.special?.context : undefined
       ),
-      ...textSection("Capture Spaces", context.captureSpaces),
-      ...textSection("Command-line tools", renderCliToolsContext(context.cliTools))
+      ...textSection("Capture Spaces", context.captureSpaces)
     ],
     endNote: space?.threads
   } satisfies RuntimeContext

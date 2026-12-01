@@ -139,9 +139,9 @@ profile's `maxModelRequests`. The evidence is saved next to the result:
   whatever the model asks for. Use it only where the trial already sits in a
   throwaway container, as WildClawBench's does. Harbor's Codex agent and
   WildClawBench's own Codex runner turn Codex's sandbox off the same way.
-- **Still from the host.** The prompt lists the command-line tools installed on
-  the machine that runs the trial, and its time zone. In a container this is
-  the image; on a bare host it is your machine.
+- **Still from the host.** The prompt uses the time zone of the machine that
+  runs the trial. In a container this is the image; on a bare host it is your
+  machine.
 - **Time limit.** `timeoutMs` counts from the start of the runner and covers
   the whole trial: server start, setup (about three seconds for the rules),
   history import, and every prompt. At the limit the runner cancels the run and

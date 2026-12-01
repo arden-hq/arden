@@ -17,7 +17,7 @@ import { localEmbeddingSource } from "../local-models/local-embedding-model.js"
 import { installedPresetModels, isInstalled, localModelsLayer } from "../local-models/service.js"
 import { wikiEmbeddingIndexLayer } from "../embedding/wiki-index.js"
 import type { ServerConfigShape } from "../config/service.js"
-import { DATA_LOCATION, ServerConfig } from "../config/service.js"
+import { ServerConfig } from "../config/service.js"
 import { ChatEventStream } from "../chat/events.js"
 import { ChatStop } from "../chat/chat-stop.js"
 import { ChatMessage } from "../chat/message.js"
@@ -48,7 +48,6 @@ import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import { wikiLayer } from "../wiki/service.js"
 import { automationWikiChangeSinkLayer } from "../automations/wiki-change-sink.js"
 import { relayLayer } from "../relay/service.js"
-import { cliToolsLayer } from "../cli-tools/service.js"
 import { AutomationRuntime } from "../automations/runtime.js"
 import { AutomationTriggerProducersRuntime } from "../automations/trigger-producers-runtime.js"
 import { CommunicationDeliveryRuntime } from "../continuity/delivery-runtime.js"
@@ -131,9 +130,6 @@ const composeServer = (
   )
   const skills = skillCatalogLayer(root.skills, { extraRoots: config.sharedSkillRoots })
   const rulesMove = rulesMoveLayer(root.globalInstructions).pipe(Layer.provide(wiki))
-  const cliTools = cliToolsLayer({ warm: config.data.kind === DATA_LOCATION.disk }).pipe(
-    Layer.provide(skills)
-  )
   const modelsRoot = join(root.dir, "models")
   const llama = llamaServerLayer({
     binary: config.llamaServer,
@@ -246,7 +242,6 @@ const composeServer = (
     modelEndpoints,
     wiki,
     skills,
-    cliTools,
     rulesMove,
     embeddings,
     localModels,

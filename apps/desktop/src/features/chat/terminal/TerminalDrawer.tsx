@@ -1,4 +1,3 @@
-import { after, type Cancel } from "@/lib/dom/schedule";
 import { UI_ROLE } from "@/stores/message-types";
 import { NoticeSlot } from "@/components/layout/NoticeSlot";
 import { useRefReader } from "@/hooks/useRefReader";
@@ -27,7 +26,6 @@ import { TerminalSurface } from "./TerminalSurface";
 import { ArdenTerminalSurface } from "./ArdenTerminalSurface";
 import { closeTerminalApi, stopTerminalApi, type SessionTerminal } from "@/api/terminals";
 import { refreshArdenTerminals, useArdenTerminalsStore } from "@/stores/arden-terminals";
-import { takeTerminalInput, useTerminalInputStore } from "@/stores/terminal-input";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { useMutationState } from "@/hooks/useMutationState";
 import { userErrorText } from "@/lib/format/userErrorText";
@@ -36,7 +34,6 @@ import { selectionFor, type Selected } from "./terminalSelection";
 import "@/features/chat/terminal/terminal.css";
 import { ICON } from "@/lib/theme/icons";
 import { useSubscription } from "@/lib/react/useSubscription";
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { terminalMenuEntries } from "@/features/chat/terminal/terminalMenu";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 
@@ -175,7 +172,7 @@ function ConnectedTerminalDrawer({
     };
   }, [bridge, sessionId, revision]);
 
-  const openTerminal = async (chooseFolder: boolean, input?: string) => {
+  const openTerminal = async (chooseFolder: boolean) => {
     if (creating.current) return;
     creating.current = true;
     const open = async () => {
@@ -201,7 +198,6 @@ function ConnectedTerminalDrawer({
         terminals: [...(previous.kind === LOAD_PHASE.ready ? previous.terminals : []), item]
       }));
       setSelected({ kind: "manual", id: terminal.id });
-      if (input !== undefined) typeWhenSettled(bridge, terminal, input);
     };
     await run(async () => {
       try {
@@ -213,12 +209,6 @@ function ConnectedTerminalDrawer({
       creating.current = false;
     });
   };
-  const inputWaiting = useTerminalInputStore((store) => store.request?.sessionId === sessionId);
-  useAsyncWork(() => {
-    if (!inputWaiting || state.kind !== LOAD_PHASE.ready) return;
-    const text = takeTerminalInput(sessionId);
-    return text === undefined ? undefined : openTerminal(false, text);
-  }, [inputWaiting, state.kind]);
   const isAlive = useRefReader(alive);
   const closeTerminal = (id: string) =>
     closeShell({ bridge, alive: isAlive, setSelected, setState, setError }, id);
@@ -467,33 +457,4 @@ async function closeShell(scope: CloseScope, id: string): Promise<void> {
   } catch (cause) {
     if (alive()) setError(userErrorText(cause));
   }
-}
-
-const SHELL_SETTLE_MS = 150;
-const SHELL_SETTLE_LIMIT_MS = 2_000;
-
-function typeWhenSettled(
-  bridge: UserTerminalBridge,
-  terminal: UserTerminalSnapshot,
-  text: string
-): void {
-  let quiet: Cancel | undefined;
-  const write = () => {
-    quiet?.();
-    limit();
-    unsubscribe();
-    void bridge.write(terminal.id, text).catch(() => undefined);
-  };
-  const unsubscribe = bridge.onEvent((event) => {
-    if (event.id !== terminal.id) return;
-    quiet?.();
-    if (event.type === USER_TERMINAL_EVENT_TYPE.exit) {
-      limit();
-      unsubscribe();
-      return;
-    }
-    quiet = after(SHELL_SETTLE_MS, write);
-  });
-  const limit = after(SHELL_SETTLE_LIMIT_MS, write);
-  if (terminal.output.length > 0) quiet = after(SHELL_SETTLE_MS, write);
 }

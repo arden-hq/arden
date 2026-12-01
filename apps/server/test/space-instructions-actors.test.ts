@@ -2,7 +2,6 @@ import { byteLength } from "@arden-hq/std/text"
 import { Effect } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
-import { CliTools } from "../src/cli-tools/service.js"
 import { runtimeUpdate } from "../src/context/runtime-update.js"
 import { SESSION_ORIGIN_SOURCE, type SessionOrigin } from "../src/context/session-origin.js"
 import { SPACE_INSTRUCTIONS_MAX_BYTES } from "../src/context/space-render.js"
@@ -72,9 +71,6 @@ const makeServices = (memoryCalls: Array<string>) =>
       spaces: yield* SpaceStore,
       work: yield* WorkStore,
       wiki: partialService("Wiki", {}),
-      cliTools: partialService<CliTools["Service"]>("CliTools", {
-        known: () => Effect.succeed(undefined)
-      }),
       focusChoices: yield* FocusChoiceStore,
       answerBlocks: yield* AnswerBlockStore,
       chat: yield* ChatWriteStore,
