@@ -14,7 +14,8 @@ export interface PostInput {
   readonly attemptId: number
   readonly lease: JobLeaseRef
   readonly runId: string
-  readonly spaceId: string | undefined
+  readonly spaceId?: string | undefined
+  readonly spaceRef?: string | undefined
   readonly text: string
   readonly task: PostTask | undefined
   readonly itemIds: ReadonlyArray<string>

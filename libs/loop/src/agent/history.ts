@@ -220,7 +220,7 @@ export const projectReplies = (messages: ReadonlyArray<ChatMessage>): ReadonlyAr
           type: "context" as const,
           content_type: "reply_to_message",
           content: quoted.content,
-          metadata: { message_id: quoted.messageId, role: quoted.role }
+          metadata: { role: quoted.role }
         })),
         ...content
       ]

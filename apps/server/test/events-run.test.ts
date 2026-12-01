@@ -210,7 +210,7 @@ it.each([
           const { sql, spaces, arrive, runEvents, drain, postedIn } = yield* setup
           const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
           const lease = yield* arrive("mail-1")
-          const call = yield* posting({ space_id: taxes.space_id, text, task })
+          const call = yield* posting({ space_ref: taxes.space_ref, text, task })
           const { result } = yield* runEvents(lease, [call])
           expect(result).toMatchObject({ status: "ended", outcome: "finished" })
           if (alreadyDelivered) yield* drain
@@ -341,7 +341,7 @@ it("a post with a task starts it in the post's Space, under the message; a secon
       const task = { title: "Send the form", brief: "Fill in the bank form and send it." }
       const lease = yield* arrive("mail-1")
       const first = yield* runEvents(lease, [
-        yield* posting({ space_id: home.space_id, text: "The bank needs a form.", task })
+        yield* posting({ space_ref: home.space_ref, text: "The bank needs a form.", task })
       ])
       yield* settle(lease, first.result)
       yield* drain

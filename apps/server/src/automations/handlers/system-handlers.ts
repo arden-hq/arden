@@ -1,4 +1,4 @@
-import { createTool, createToolset, type Toolset } from "@arden-hq/loop"
+import { createTool, createToolset, ToolExecutionError, type Toolset } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 import type { ChatMessage } from "../../chat/message.js"
 import { TOOL_DISPLAY_TITLE } from "../../execution/tool-call-presentation.js"
@@ -30,6 +30,11 @@ import {
 import type { PostStore } from "../../persistence/posts/store.js"
 import type { ReaderPosition } from "../../persistence/reader-position.js"
 import { PROMPTS } from "../../prompts/catalog.js"
+import {
+  findLeakedArdenIds,
+  linkBareArdenRefs,
+  proseLinkViolationMessage
+} from "../../wiki/prose-links.js"
 import { WIKI_MAINTENANCE_PREPARATION } from "../../wiki/maintenance.js"
 import type { Wiki } from "../../wiki/service.js"
 import {
@@ -59,11 +64,14 @@ const TIDY_ONLY_TOOLS: ReadonlySet<string> = new Set([
 const POST_MESSAGE_TOOL = "post_message" satisfies HandlerToolName
 
 const PostMessageInputSchema = Schema.Struct({
-  space_id: Schema.NonEmptyString.annotate({
-    description: "The exact Space id from space_list."
+  space_ref: Schema.NonEmptyString.annotate({
+    description: "The exact Space ref from space_list."
   }).pipe(Schema.optionalKey),
   text: Schema.String.check(Schema.isMaxLength(POST_TEXT_MAX))
-    .annotate({ description: "The message, in Markdown." })
+    .annotate({
+      description:
+        "The message, in Markdown. Cite chats, Tasks, and external sources as clickable Markdown links ([Title](arden:...) or [Title](https://...)), never bare arden: text or raw IDs."
+    })
     .pipe(Schema.decodeTo(PostTextSchema)),
   task: Schema.Struct({
     title: Schema.String.check(Schema.isMaxLength(POST_TASK_TITLE_MAX))
@@ -81,7 +89,7 @@ export type PostMessageInput = typeof PostMessageInputSchema.Type
 const postMessageTool = createTool({
   name: POST_MESSAGE_TOOL,
   description:
-    "Post one message to the user in a Space's chat. Say what arrived, from whom, what they need to do and by when, in two or three sentences, with a link to the source. Leave space_id out if no Space fits. Add task only for work Arden can do.",
+    "Post one message to the user in a Space's chat. Say what arrived, from whom, what they need to do and by when, in two or three sentences, with a clickable link to the source. Leave space_ref out if no Space fits. Add task only for work Arden can do.",
   parameters: Schema.toStandardSchemaV1(PostMessageInputSchema),
   metadata: {
     display_name: "Post a message",
@@ -95,11 +103,21 @@ const postMessageTool = createTool({
     internal_catalog: true,
     ends_turn: true
   },
-  execute: async (input) => ({
-    result: JSON.stringify(input),
-    preview: "Message ready",
-    data: { post: input }
-  })
+  execute: async (input) => {
+    const leaked = findLeakedArdenIds(input.text)
+    if (leaked.length > 0)
+      throw new ToolExecutionError(proseLinkViolationMessage(leaked), {
+        preview: "Raw internal ID in message",
+        retryable: false
+      })
+    const text = linkBareArdenRefs(input.text, () => undefined)
+    const normalized = text === input.text ? input : { ...input, text }
+    return {
+      result: JSON.stringify(normalized),
+      preview: "Message ready",
+      data: { post: normalized }
+    }
+  }
 })
 
 const bindPostToolset = createToolset([postMessageTool], {
@@ -158,7 +176,7 @@ export const makeEventsRunner = (services: {
       attemptId: job.payload.automationRunId,
       lease: { id: job.id, token: job.token },
       runId: observed.runId,
-      spaceId: post.space_id,
+      spaceRef: post.space_ref,
       text: post.text,
       task: post.task,
       itemIds

@@ -9,7 +9,7 @@ const block = (quoted: ReplyContext) => ({
   type: "context",
   content_type: "reply_to_message",
   content: quoted.content,
-  metadata: { message_id: quoted.messageId, role: quoted.role }
+  metadata: { role: quoted.role }
 })
 
 it("shows the model every message a reply quotes, in order, before the reply's own words", () => {

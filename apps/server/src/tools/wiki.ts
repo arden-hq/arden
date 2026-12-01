@@ -3,7 +3,7 @@ import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { countOf } from "@arden-hq/std/count"
 import { clipLine, cutText } from "@arden-hq/std/text"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 
 import {
   CORE_CONDENSE_ADVICE,
@@ -78,6 +78,7 @@ import {
   requireObserved,
   writtenPageData
 } from "./wiki-records.js"
+import { assertCleanWikiSources, sanitizeWikiProse } from "./wiki-prose.js"
 
 const README = "README.md"
 type ListingEntry = {
@@ -161,10 +162,14 @@ const PageEditSchema = Schema.Struct({
 
 const makeWikiTools = ({
   wiki,
-  runs
+  runs,
+  sessions
 }: {
   readonly wiki: Wiki["Service"]
   readonly runs: Pick<RunQueries["Service"], "get" | "cause">
+  readonly sessions?:
+    | Pick<SessionQueries["Service"], "sessionIdForRef" | "loadHistoryHeader">
+    | undefined
 }): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: "wiki_list_pages",
@@ -387,12 +392,18 @@ const makeWikiTools = ({
     }),
     execute: async (input, ctx, effects) => {
       const snapshot = await loadSnapshot(wiki, ctx.signal)
+      const body = await sanitizeWikiProse({
+        body: input.body,
+        snapshot,
+        sessions,
+        signal: ctx.signal
+      })
       const existing = snapshot.pages.find((record) => record.resource.path === input.path)
       if (existing !== undefined) {
         if (
           existing.page.lifecycle === WIKI_PAGE_LIFECYCLE.active &&
           existing.page.title === input.title &&
-          existing.page.body === input.body
+          existing.page.body === body
         ) {
           ctx.run.observations.observe(existing.page.pageId, existing.resource.versionId)
           effects.unchanged()
@@ -413,7 +424,7 @@ const makeWikiTools = ({
         wiki.create({
           path: input.path,
           title: input.title,
-          body: input.body,
+          body,
           authority: identity.authority,
           commit: {
             actor: identity.actor,
@@ -477,12 +488,29 @@ const makeWikiTools = ({
       const { records, saved, changed, receipt } = await changePages({ wiki, runs }, ctx, effects, {
         input,
         paths: Arr.map(edits, (edit) => edit.path),
-        save: async ({ head, records, writer, run }) => {
+        save: async ({ head, records, snapshot, writer, run }) => {
           const revised = await Promise.all(
-            Arr.map(Arr.zip(edits, records), async ([edit, record]) => ({
-              record,
-              content: await runEffect(reviseWikiPage(record.page, edit), ctx.signal)
-            }))
+            Arr.map(Arr.zip(edits, records), async ([edit, record]) => {
+              const body =
+                edit.body === undefined
+                  ? undefined
+                  : await sanitizeWikiProse({
+                      body: edit.body,
+                      snapshot,
+                      sessions,
+                      signal: ctx.signal
+                    })
+              return {
+                record,
+                content: await runEffect(
+                  reviseWikiPage(record.page, {
+                    ...edit,
+                    ...(body === undefined ? {} : { body })
+                  }),
+                  ctx.signal
+                )
+              }
+            })
           )
           const sent = revised.filter(({ record, content }) => content !== record.page.content)
           if (!Arr.isArrayNonEmpty(sent)) return Arr.map(revised, ({ record }) => keptPage(record))
@@ -528,7 +556,8 @@ const makeWikiTools = ({
 ]
 
 export const wikiTools = Effect.gen(function* () {
-  return makeWikiTools({ wiki: yield* Wiki, runs: yield* RunQueries })
+  const sessions = Option.getOrUndefined(yield* Effect.serviceOption(SessionQueries))
+  return makeWikiTools({ wiki: yield* Wiki, runs: yield* RunQueries, sessions })
 })
 
 const ForgetParametersSchema = Schema.Struct({
@@ -701,6 +730,7 @@ export const wikiReportTools = Effect.gen(function* () {
   const wiki = yield* Wiki
   const runs = yield* RunQueries
   const automations = yield* AutomationCatalog
+  const sessions = Option.getOrUndefined(yield* Effect.serviceOption(SessionQueries))
   return [
     defineServerTool({
       name: "wiki_create_directory",
@@ -831,7 +861,7 @@ export const wikiReportTools = Effect.gen(function* () {
           }),
           body: fields.body.annotate({
             description:
-              "Useful Markdown summary with meaningful subject wikilinks, exact source pointers, uncertainty and coverage gaps. Never invent activity or copy raw logs."
+              "Useful Markdown summary with meaningful subject wikilinks, clickable Markdown links ([Title](arden:...) or [Title](https://...)), uncertainty and coverage gaps. Never write bare arden: text, raw UUIDs, message numbers, or internal IDs in prose. Never invent activity or copy raw logs."
           }),
           period: fields.period.pipe(
             Schema.annotateEncoded({
@@ -841,7 +871,7 @@ export const wikiReportTools = Effect.gen(function* () {
           ),
           sources: fields.sources.annotate({
             description:
-              "One to thirty exact original source references (URLs, Chat references or source record identifiers). Never fabricate references."
+              "One to thirty exact original source references (URLs, arden: links, or friendly item refs from the supplied evidence). Never fabricate references or pass raw UUIDs."
           })
         }))
       ),
@@ -864,11 +894,19 @@ export const wikiReportTools = Effect.gen(function* () {
             "No report producer"
           )
         const snapshot = await loadSnapshot(wiki, ctx.signal)
+        assertCleanWikiSources(input.sources)
+        const body = await sanitizeWikiProse({
+          body: input.body,
+          snapshot,
+          sessions,
+          signal: ctx.signal
+        })
         const existing = snapshot.pages.find((page) => page.resource.path === input.path)
         const result = await applyTool(
           effects,
           wiki.publishReport({
             ...input,
+            body,
             producerAutomationId: cause.automationId,
             producerChainDepth: cause.wakeDepth,
             runId: ctx.run.runId,

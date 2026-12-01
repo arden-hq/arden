@@ -63,6 +63,7 @@ import {
 } from "./wiki-access.js"
 import { ChangeTimeSchema, changeFailure } from "./wiki-change.js"
 import { writeIdentity } from "./wiki-identity.js"
+import { sanitizeWikiProse } from "./wiki-prose.js"
 import {
   MAX_PAGE_SOURCES,
   pageData,
@@ -210,7 +211,7 @@ const restoreSource = async (
   )
 })
 
-type Sessions = Pick<SessionQueries["Service"], "loadHistoryHeader">
+type Sessions = Pick<SessionQueries["Service"], "loadHistoryHeader" | "sessionIdForRef">
 
 const lineOriginOutput = async (
   { wiki, sessions }: { readonly wiki: Wiki["Service"]; readonly sessions: Sessions },
@@ -593,7 +594,7 @@ const makeWikiOperationTools = ({
               `- ${link.target_path ?? link.target}${link.heading === null ? "" : `#${link.heading}`}${link.status === WIKI_LINK_STATUS.unresolved ? " (unresolved)" : ""}`
           ),
           `Backlinks (${backlinks.length} of ${report.backlinks.length}):`,
-          ...backlinks.map((link) => `- ${link.source_path ?? link.source_page_id}`)
+          ...backlinks.map((link) => `- ${link.source_path ?? "(archived page)"}`)
         ].join("\n"),
         preview: `${outgoing.length} outgoing, ${countOf(backlinks.length, "backlink")}`,
         data: {
@@ -657,8 +658,13 @@ const makeWikiOperationTools = ({
       const { record, page, changed, receipt } = await changePage({ wiki, runs }, ctx, effects, {
         input,
         path: input.path,
-        save: async ({ head, record, writer, run }) => {
-          const body = patchedBody(record, input)
+        save: async ({ head, snapshot, record, writer, run }) => {
+          const body = await sanitizeWikiProse({
+            body: patchedBody(record, input),
+            snapshot,
+            sessions,
+            signal: ctx.signal
+          })
           if (body === record.page.body) return keptPage(record)
           const [updated] = await run(
             wiki.update({

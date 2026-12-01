@@ -25,6 +25,7 @@ import { chatHref } from "../sessions/chat-href.js"
 import { pathAliasRedirects } from "../wiki/alias-redirects.js"
 import { captureBatchKey } from "../wiki/capture.js"
 import { CONTENT_STEP_RESULT, type WikiContentStep } from "../wiki/content-steps.js"
+import { collectDailySessionRefs, rewriteDailyCitations } from "../wiki/prose-links.js"
 import type { Wiki } from "../wiki/service.js"
 import { coreCondenseNotice, crowdedCorePages } from "./core-memory.js"
 
@@ -170,7 +171,32 @@ export const startMemoryContentSteps = Effect.fn("Memory.startContentSteps")(fun
         }
       })
     }
-    for (const step of [chatCitationLinks, pathAliasRedirects]) {
+    const dailyCitationLinks: WikiContentStep<SessionQueryFailure> = {
+      name: "0002_daily_citation_links",
+      reason: "Replace bare chat links and raw message IDs in daily notes",
+      rewrite: Effect.fn("Memory.rewriteDailyCitations")(function* (pages) {
+        const wanted = new Set<string>()
+        for (const page of pages) {
+          for (const ref of collectDailySessionRefs(page.body)) wanted.add(ref)
+        }
+        const titles = new Map<string, string>()
+        for (const publicRef of wanted) {
+          const sessionId = yield* input.sessions.sessionIdForRef(publicRef)
+          const header =
+            sessionId === null ? null : yield* input.sessions.loadHistoryHeader(sessionId)
+          if (header?.name !== null && header?.name !== undefined && header.name.trim().length > 0)
+            titles.set(publicRef, header.name)
+        }
+        return {
+          pages: pages.map((page) => ({
+            ...page,
+            body: rewriteDailyCitations(page.body, (ref) => titles.get(ref))
+          })),
+          redirects: []
+        }
+      })
+    }
+    for (const step of [chatCitationLinks, dailyCitationLinks, pathAliasRedirects]) {
       const result = yield* input.wiki.applyContentStep(step)
       if (result.kind === CONTENT_STEP_RESULT.applied && result.changedPaths.length > 0) {
         yield* Effect.logInfo(

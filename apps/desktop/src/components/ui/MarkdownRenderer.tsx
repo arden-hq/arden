@@ -49,6 +49,7 @@ import { ICON } from "@/lib/theme/icons";
 import "@/components/ui/work-rows.css";
 import {
   escapeWikiLinkPipes,
+  remarkArdenLink,
   remarkProvenance,
   remarkWikiLink,
   WikiLinkContext
@@ -121,11 +122,12 @@ const sanitizeSchema = {
   }
 };
 
-const REMARK_PLUGINS: PluggableList = [remarkGfm, REMARK_MATH, remarkWikiLink];
+const REMARK_PLUGINS: PluggableList = [remarkGfm, REMARK_MATH, remarkWikiLink, remarkArdenLink];
 const REMARK_PLUGINS_PROVENANCE: PluggableList = [
   remarkGfm,
   REMARK_MATH,
   remarkWikiLink,
+  remarkArdenLink,
   remarkProvenance
 ];
 

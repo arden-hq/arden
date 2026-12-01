@@ -30,6 +30,15 @@ import {
   type SystemAutomationHandler
 } from "../runner.js"
 import { chatHref } from "../../sessions/chat-href.js"
+import { connectionItemRef } from "../../persistence/connections/item-ref.js"
+
+const markdownLink = (title: string, href: string): string => {
+  const trimmed = title.replace(/\s+/gu, " ").trim()
+  const label = (trimmed.length > 0 ? trimmed : "Untitled")
+    .replace(/\[/gu, "(")
+    .replace(/\]/gu, ")")
+  return `[${label}](${href})`
+}
 
 const DAILY_DIRECTORY = "daily"
 const DAILY_CONTRACT_PATH = `${DAILY_DIRECTORY}/README.md`
@@ -67,15 +76,22 @@ const dailyStartPosition = (nowMs: number, timezone: string): string =>
 
 export interface ChatExcerpt {
   readonly ref: string
+  readonly label?: string
   readonly text: string
   readonly owner: boolean
+}
+
+export interface EvidenceLine {
+  readonly ref: string
+  readonly label?: string
+  readonly text: string
 }
 
 export const pickChatExcerpts = (
   chats: ReadonlyArray<ReadonlyArray<ChatExcerpt>>,
   limit: { readonly excerpts: number; readonly chars: number }
 ): {
-  readonly picked: ReadonlyArray<{ readonly ref: string; readonly text: string }>
+  readonly picked: ReadonlyArray<EvidenceLine>
   readonly shortened: number
 } => {
   const kept = new Map<string, string>()
@@ -104,7 +120,14 @@ export const pickChatExcerpts = (
     picked: chats.flatMap((chat, chatIndex) =>
       chat.flatMap((excerpt, index) => {
         const text = kept.get(`${chatIndex}:${index}`)
-        return text === undefined ? [] : [{ ref: excerpt.ref, text }]
+        if (text === undefined) return []
+        return [
+          {
+            ref: excerpt.ref,
+            ...(excerpt.label === undefined ? {} : { label: excerpt.label }),
+            text
+          }
+        ]
       })
     ),
     shortened
@@ -123,22 +146,26 @@ const TASK_EVENT_RANK: Readonly<Record<string, number>> = {
 }
 
 interface Excerpts {
-  readonly lines: ReadonlyArray<{ readonly ref: string; readonly text: string }>
+  readonly lines: ReadonlyArray<EvidenceLine>
   readonly shortened: number
 }
 
 const cut = (
-  lines: ReadonlyArray<{ readonly ref: string; readonly text: string }>,
+  lines: ReadonlyArray<EvidenceLine>,
   share: { readonly count: number; readonly chars: number; readonly each: number }
 ): Excerpts => {
-  const kept: Array<{ readonly ref: string; readonly text: string }> = []
+  const kept: Array<EvidenceLine> = []
   let remaining = share.chars
   let shortened = 0
   for (const line of lines) {
     if (kept.length >= share.count || remaining <= 0) break
     const text = line.text.slice(0, Math.min(share.each, remaining))
     if (text.length < line.text.length) shortened += 1
-    kept.push({ ref: line.ref, text })
+    kept.push({
+      ref: line.ref,
+      ...(line.label === undefined ? {} : { label: line.label }),
+      text
+    })
     remaining -= text.length
   }
   return { lines: kept, shortened }
@@ -163,9 +190,11 @@ export const taskExcerpts = (events: ReadonlyArray<DayTaskEvent>): Excerpts => {
               : `${change.type} at ${change.at}: ${change.summary}`
           )
           .join("; ")
+        const href = `arden:task/${encodeURIComponent(first.taskRef)}`
         return [
           {
-            ref: `arden:task/${encodeURIComponent(first.taskRef)}`,
+            ref: href,
+            label: markdownLink(first.title, href),
             text: `Task ${JSON.stringify(first.title)}${where}: ${said}`
           }
         ]
@@ -183,7 +212,7 @@ const itemExcerpts = (items: ReadonlyArray<DayItem>): Excerpts =>
   cut(
     items.map((item) => {
       return {
-        ref: `item ${item.itemId}`,
+        ref: connectionItemRef(item.title, item.itemId),
         text: `${item.source} at ${item.receivedAt}${itemSender(item)}: ${item.title}. ${item.snippet}`
       }
     }),
@@ -254,10 +283,12 @@ const makeDailySummaryRunner = (
                     textBlocksOnly: true
                   })
             if (text.trim().length === 0) continue
+            const href = chatHref({ publicRef: session.publicRef })
             found.push({
               messageId: record.messageId,
               owner: record.role === ROLE.user,
-              ref: `${chatHref({ publicRef: session.publicRef })} (message ${record.messageId})`,
+              ref: href,
+              label: markdownLink(session.name ?? "Untitled chat", href),
               text: `${record.role} at ${DateTime.formatIso(record.createdAt)}: ${text}`
             })
           }
@@ -328,10 +359,14 @@ const makeDailySummaryRunner = (
     const itemPart = itemExcerpts(activity.items)
     const tasks = taskPart.lines
     const items = itemPart.lines
-    const reportCandidates = dayReports.map((page) => ({
-      ref: `arden:memory/${page.resource.path}`,
-      text: `Report ${page.page.title}; version ${page.resource.versionId}; observation period: ${String(page.page.metadata["observation_period"] ?? "unspecified")}\n${page.page.body}`
-    }))
+    const reportCandidates = dayReports.map((page) => {
+      const href = `arden:memory/${page.resource.path}`
+      return {
+        ref: href,
+        label: markdownLink(page.page.title, href),
+        text: `Report ${page.page.title}; observation period: ${String(page.page.metadata["observation_period"] ?? "unspecified")}\n${page.page.body}`
+      }
+    })
     const messages = chats.reduce((count, chat) => count + chat.length, 0)
     if (messages + reportCandidates.length + tasks.length + items.length === 0)
       return { kind: "settled" }
@@ -341,30 +376,31 @@ const makeDailySummaryRunner = (
       excerpts: EVIDENCE_EXCERPTS,
       chars: EVIDENCE_CHARS - used(tasks) - used(items)
     })
-    const keptReports: Array<{ readonly ref: string; readonly text: string }> = []
+    const keptReports: Array<EvidenceLine> = []
     let remaining = EVIDENCE_CHARS - used(tasks) - used(items) - used(chosen.picked)
     let shortened = chosen.shortened + taskPart.shortened + itemPart.shortened
     for (const candidate of reportCandidates) {
       if (remaining <= 0 || chosen.picked.length + keptReports.length >= EVIDENCE_EXCERPTS) break
       const text = candidate.text.slice(0, Math.min(EXCERPT_CHARS, remaining))
       if (text.length < candidate.text.length) shortened += 1
-      keptReports.push({ ref: candidate.ref, text })
+      keptReports.push({ ref: candidate.ref, label: candidate.label, text })
       remaining -= text.length
     }
-    const section = (
-      title: string,
-      lines: ReadonlyArray<{ readonly ref: string; readonly text: string }>
-    ) =>
+    const section = (title: string, lines: ReadonlyArray<EvidenceLine>) =>
       lines.length === 0
         ? []
-        : [`## ${title}\n\n${lines.map((line) => `${line.ref}\n${line.text}`).join("\n\n")}`]
+        : [
+            `## ${title}\n\n${lines.map((line) => `${line.label ?? line.ref}\n${line.text}`).join("\n\n")}`
+          ]
     const evidence = [
       ...section("Chats", chosen.picked),
       ...section("Reports", keptReports),
       ...section("Tasks (Arden's record of its work)", tasks),
       ...section("Items (mail and other services)", items)
     ]
-    const sources = [...chosen.picked, ...keptReports, ...tasks, ...items].map((line) => line.ref)
+    const sources = [
+      ...new Set([...chosen.picked, ...keptReports, ...tasks, ...items].map((line) => line.ref))
+    ]
     const contract = snapshot.pages.find(
       (page) =>
         page.resource.path === DAILY_CONTRACT_PATH &&

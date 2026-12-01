@@ -188,6 +188,7 @@ type Found<Paths> = { readonly [K in keyof Paths]: PageRecord }
 
 export interface PagesTarget<Paths> {
   readonly head: string
+  readonly snapshot: Snapshot
   readonly records: Found<Paths>
   readonly identity: WikiWriteIdentity
   readonly writer: (reason: string) => {
@@ -259,6 +260,7 @@ export const changePages = async <
     )
   const saved = await request.save({
     head,
+    snapshot,
     records,
     identity,
     writer: (reason) => ({

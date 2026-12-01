@@ -1,5 +1,8 @@
+import { createToolset } from "@arden-hq/loop"
+import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 
+import { eventsHandler } from "../src/automations/handlers/system-handlers.js"
 import { hashInputPaths, rawIdInputPaths } from "../src/tools/tool-contract.js"
 
 const text = (description: string) => ({ type: "string", description })
@@ -85,5 +88,19 @@ describe("rawIdInputPaths", () => {
       properties: { calendar_id: { type: "string" }, event_id: { type: "string" } }
     }
     expect(rawIdInputPaths("calendar_read_event", parameters)).toEqual([])
+  })
+
+  it("checks handler-bound tools such as post_message for raw Arden ids", async () => {
+    const toolset = (eventsHandler.tools ?? ((base) => base))(
+      createToolset([], {
+        toJsonSchema: (schema: Schema.Constraint) => Schema.toJsonSchemaDocument(schema).schema
+      })(undefined)
+    )
+    const entries = await toolset.entries()
+    expect(entries.map((entry) => entry.meta.name)).toContain("post_message")
+    const violations = entries.flatMap((entry) =>
+      rawIdInputPaths(entry.meta.name, entry.parameters)
+    )
+    expect(violations).toEqual([])
   })
 })

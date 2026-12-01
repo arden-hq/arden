@@ -154,11 +154,26 @@ export const makePostStore = ({
       ORDER BY mapped.updated_at DESC
       LIMIT 1`.pipe(Effect.map((rows) => rows[0]?.message_id))
 
-  const spaceChat = Effect.fn("PostStore.spaceChat")(function* (spaceId: string | undefined) {
+  const spaceIdForRef = Effect.fn("PostStore.spaceIdForRef")(function* (spaceRef: string) {
+    const [row] = yield* sql<{ readonly space_id: string }>`
+      SELECT space_id FROM spaces WHERE space_ref = ${spaceRef} AND archived_at IS NULL`
+    return row?.space_id
+  })
+
+  const spaceChat = Effect.fn("PostStore.spaceChat")(function* (
+    spaceId: string | undefined,
+    spaceRef: string | undefined
+  ) {
+    const resolvedSpaceId =
+      spaceId ?? (spaceRef === undefined ? undefined : yield* spaceIdForRef(spaceRef))
     const named =
-      spaceId === undefined
+      resolvedSpaceId === undefined
         ? undefined
-        : yield* ensureSpaceConversationInTransaction({ sql, sessionEvents, spaceId }).pipe(
+        : yield* ensureSpaceConversationInTransaction({
+            sql,
+            sessionEvents,
+            spaceId: resolvedSpaceId
+          }).pipe(
             Effect.map((sessionId) => ({ sessionId })),
             Effect.catchIf(
               (error) =>
@@ -197,7 +212,9 @@ export const makePostStore = ({
           const threads = yield* threadsOf(input.itemIds)
           const hit = (yield* threadHit(threads))[0]
           const place =
-            hit === undefined ? yield* spaceChat(input.spaceId) : { sessionId: hit.session_id }
+            hit === undefined
+              ? yield* spaceChat(input.spaceId, input.spaceRef)
+              : { sessionId: hit.session_id }
           yield* queueOnThreads(threads, {
             sessionId: place.sessionId,
             messageId,
