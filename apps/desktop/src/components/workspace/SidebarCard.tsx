@@ -7,6 +7,7 @@ import { cubicBezierCss, EASE_SNAP, MOTION } from "@/lib/motion/tokens";
 import { clampSidebarDockY, snapSidebarDock } from "@/lib/shell/shellOwnership";
 import type { SidebarDock } from "@/stores/pref-types";
 import { useEventListener } from "@/lib/react/useEventListener";
+import { haptic } from "@/lib/desktop/haptics";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 
 const DRAG_THRESHOLD_PX = 4;
@@ -46,6 +47,7 @@ export function SidebarCard({
     card.style.transform = "";
     suppressClick.current = true;
     flip.current = dropped;
+    haptic("alignment");
     const next = snapSidebarDock(dropped, { width: window.innerWidth, height: window.innerHeight });
     if (next.side === dock.side && next.y === dock.y) settleFrom();
     else onDock(next);

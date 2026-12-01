@@ -6,6 +6,7 @@ import {
   type MouseEvent as ReactMouseEvent
 } from "react";
 import { readStored, removeStored, writeStored } from "@/lib/data/storage";
+import { haptic } from "@/lib/desktop/haptics";
 import { endPaneResize, startPaneResize } from "@/lib/dom/paneResizing";
 import { DEFAULT_PREFS, useStore } from "@/stores";
 import { useAfterLayout } from "@/lib/react/observeLayout";
@@ -158,6 +159,10 @@ export function useDragWidth({
       document.body.style.userSelect = "none";
       startPaneResize();
       let live = startWidth;
+      let detent: "min" | "max" | "default" | null = null;
+      if (startWidth <= min) detent = "min";
+      else if (startWidth >= maxWidth) detent = "max";
+      else if (Math.abs(startWidth - store.defaultWidth) <= 2) detent = "default";
       const paint = () => {
         element.style.setProperty(cssVar, px(live));
         onWidth?.(live);
@@ -165,7 +170,29 @@ export function useDragWidth({
       const frame = oncePerFrame(paint);
       const onMove = (moveEvent: MouseEvent) => {
         const dx = moveEvent.clientX - startX;
+        const previous = live;
         live = clamp(edge === "end" ? startWidth + dx : startWidth - dx, min, maxWidth);
+        const crossedDefault =
+          (previous < store.defaultWidth && live >= store.defaultWidth) ||
+          (previous > store.defaultWidth && live <= store.defaultWidth);
+        if (live <= min) {
+          if (detent !== "min") {
+            detent = "min";
+            haptic("alignment");
+          }
+        } else if (live >= maxWidth) {
+          if (detent !== "max") {
+            detent = "max";
+            haptic("alignment");
+          }
+        } else if (crossedDefault || Math.abs(live - store.defaultWidth) <= 2) {
+          if (detent !== "default") {
+            detent = "default";
+            haptic("alignment");
+          }
+        } else {
+          detent = null;
+        }
         frame.request();
       };
       const end = () => {
@@ -231,6 +258,7 @@ export function useDragWidth({
   );
 
   const onDoubleClick = useCallback(() => {
+    haptic("alignment");
     target()?.style.setProperty(cssVar, px(store.defaultWidth));
     onWidth?.(store.defaultWidth);
     unsaved.current = undefined;

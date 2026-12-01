@@ -32,6 +32,7 @@ import {
 } from "@/domain/automation/cadence";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { CORNER } from "@/components/layout/corners";
+import { haptic } from "@/lib/desktop/haptics";
 import { DAY_LABELS } from "@/lib/format/calendarWords";
 
 type StripPart = "at" | "start" | "end" | "move" | "draw";
@@ -349,6 +350,7 @@ function DayStrip({
     origin: number;
     from: number;
     to: number;
+    lastSnap: string | null;
   } | null>(null);
   const fires = fireMinutes(cadence, anchor);
   const windowed = cadence.mode === "every" && Boolean(cadence.start || cadence.end);
@@ -362,20 +364,37 @@ function DayStrip({
     if (!box) return 0;
     return ((clientX - box.left) / box.width) * DAY_MINUTES;
   };
+  const tickOnSnap = (d: NonNullable<typeof drag.current>, key: string) => {
+    if (d.lastSnap !== null && d.lastSnap !== key) haptic("alignment");
+    d.lastSnap = key;
+  };
   const apply = (part: StripPart, minute: number) => {
     const d = drag.current;
     if (!d) return;
-    if (part === "at") onAt?.(snap(minute) % DAY_MINUTES);
-    else if (part === "start") onWindow?.(Math.max(0, Math.min(snap(minute), d.to - SNAP)), d.to);
-    else if (part === "end") onWindow?.(d.from, Math.max(snap(minute), d.from + SNAP));
-    else if (part === "move") {
+    if (part === "at") {
+      const next = snap(minute) % DAY_MINUTES;
+      tickOnSnap(d, `at:${next}`);
+      onAt?.(next);
+    } else if (part === "start") {
+      const nextFrom = Math.max(0, Math.min(snap(minute), d.to - SNAP));
+      tickOnSnap(d, `${nextFrom}:${d.to}`);
+      onWindow?.(nextFrom, d.to);
+    } else if (part === "end") {
+      const nextTo = Math.max(snap(minute), d.from + SNAP);
+      tickOnSnap(d, `${d.from}:${nextTo}`);
+      onWindow?.(d.from, nextTo);
+    } else if (part === "move") {
       const span = d.to - d.from;
       const next = Math.min(DAY_MINUTES - span, Math.max(0, snap(d.from + minute - d.origin)));
+      tickOnSnap(d, `${next}:${next + span}`);
       onWindow?.(next, next + span);
     } else {
       const a = snap(Math.min(d.origin, minute));
       const b = snap(Math.max(d.origin, minute));
-      if (b - a >= SNAP) onWindow?.(a, b);
+      if (b - a >= SNAP) {
+        tickOnSnap(d, `${a}:${b}`);
+        onWindow?.(a, b);
+      }
     }
   };
   const onDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -387,10 +406,12 @@ function DayStrip({
     const kind = onAt ? "at" : (end ?? (windowed ? "move" : "draw"));
     if (kind === "move" && !part && (minute < from || minute > to)) {
       const nearer = Math.abs(minute - from) < Math.abs(minute - to) ? "start" : "end";
-      drag.current = { part: nearer, origin: minute, from, to };
+      drag.current = { part: nearer, origin: minute, from, to, lastSnap: `${from}:${to}` };
       apply(nearer, minute);
     } else {
-      drag.current = { part: kind, origin: minute, from, to };
+      let initialSnap: string | null = `${from}:${to}`;
+      if (kind === "at") initialSnap = at === undefined ? null : `at:${at}`;
+      drag.current = { part: kind, origin: minute, from, to, lastSnap: initialSnap };
       if (kind === "at") apply("at", minute);
     }
     if ((event.target as HTMLElement).getAttribute("role") === "slider")

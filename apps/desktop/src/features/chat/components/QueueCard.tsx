@@ -30,6 +30,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 import { useMirror } from "@/lib/react/useMirror";
+import { haptic } from "@/lib/desktop/haptics";
 import { withCssVars } from "@/lib/dom/cssVars";
 import "@/components/layout/lead.css";
 
@@ -108,6 +109,7 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragY, setDragY] = useState(0);
   const dragStartYRef = useRef(0);
+  const lastDragSlotRef = useRef<number | null>(null);
   const queueLengthRef = useLatest(stackCount);
 
   const isTouch = useMediaQuery("(hover: none)");
@@ -136,6 +138,8 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
 
   const dragActive = pointerDownId !== null && isPresent;
   const releasePointer = () => {
+    if (lastDragSlotRef.current !== null) haptic("levelChange");
+    lastDragSlotRef.current = null;
     setPointerDownId(null);
     setDraggingId(null);
   };
@@ -145,10 +149,6 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
     (event) => {
       const element = stackRef.current;
       if (!element || !pointerDownId) return;
-      if (draggingId === null) {
-        if (Math.abs(event.clientY - dragStartYRef.current) < 4) return;
-        setDraggingId(pointerDownId);
-      }
       const rect = element.getBoundingClientRect();
       const fromBottom = rect.bottom - event.clientY;
       const slot = Math.max(
@@ -158,6 +158,15 @@ function QueueStack({ queued, onEdit }: QueueCardProps & { queued: QueuedMessage
           Math.floor(fromBottom / (QUEUE_ITEM_HEIGHT_PX + QUEUE_STACK_GAP_PX))
         )
       );
+      if (draggingId === null) {
+        if (Math.abs(event.clientY - dragStartYRef.current) < 4) return;
+        setDraggingId(pointerDownId);
+        lastDragSlotRef.current = slot;
+        haptic("alignment");
+      } else if (lastDragSlotRef.current !== slot) {
+        lastDragSlotRef.current = slot;
+        haptic("alignment");
+      }
       moveQueuedMessage(pointerDownId, slot);
       const minY = -(queueLengthRef.current - 1) * (QUEUE_ITEM_HEIGHT_PX + QUEUE_STACK_GAP_PX);
       setDragY(Math.max(minY, Math.min(0, event.clientY - rect.bottom + QUEUE_ITEM_HEIGHT_PX / 2)));

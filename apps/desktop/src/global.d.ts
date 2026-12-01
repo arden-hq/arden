@@ -252,7 +252,7 @@ interface ArdenDesktopSignatures {
     onCancel: (callback: () => void) => () => void;
   };
   haptic: {
-    tick: () => void;
+    tick: (pattern: "alignment" | "levelChange" | "generic") => void;
   };
   aside: {
     status: () => Promise<unknown>;

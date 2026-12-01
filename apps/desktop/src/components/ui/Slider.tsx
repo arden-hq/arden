@@ -22,6 +22,7 @@ import {
   snapSliderInput
 } from "@/components/ui/sliderGeometry";
 import { CORNER } from "@/components/layout/corners";
+import { haptic } from "@/lib/desktop/haptics";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 
 type SliderScale =
@@ -221,6 +222,7 @@ export function Slider(props: SliderProps): ReactNode {
     };
     gestureRef.current = gesture;
     const next = snapSliderInput(valueAt(gesture, event.clientX), min, max, safeStep);
+    if (dots.length > 0 && next !== latestValue.current) haptic("alignment");
     paint(next, next);
   };
 
@@ -236,7 +238,10 @@ export function Slider(props: SliderProps): ReactNode {
     const stop = snapSliderInput(raw, min, max, safeStep);
     const previous = shownRef.current?.value;
     paint(raw, stop);
-    if (stop !== previous) latestOnPreview.current?.(stop);
+    if (stop !== previous) {
+      if (dots.length > 0) haptic("alignment");
+      latestOnPreview.current?.(stop);
+    }
   };
 
   const finishPointer = (event: PointerEvent<HTMLDivElement>) => {

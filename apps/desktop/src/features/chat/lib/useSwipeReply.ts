@@ -4,7 +4,8 @@ import { UI_ROLE } from "@/stores/message-types";
 import { replyToMessage } from "@/features/chat/lib/messageActions";
 import { slotIn, type HostedRow } from "@/features/chat/lib/messageShared";
 import { isMomentumTail, MOMENTUM_SAMPLE_SIZE } from "@/features/chat/lib/trackpadMomentum";
-import { hapticTickBridge, optionalWindowBridge } from "@/lib/desktop/bridge";
+import { optionalWindowBridge } from "@/lib/desktop/bridge";
+import { haptic } from "@/lib/desktop/haptics";
 import { useSubscription } from "@/lib/react/useSubscription";
 
 const ARM_PX = 64;
@@ -153,7 +154,7 @@ export function useSwipeReply(scrollRef: RefObject<HTMLElement | null>): void {
       if (nextArmed !== armed) {
         armed = nextArmed;
         row.message.toggleAttribute("data-swipe-armed", armed);
-        if (armed) hapticTickBridge()?.();
+        if (armed) haptic("alignment");
       }
       frame.request();
     };

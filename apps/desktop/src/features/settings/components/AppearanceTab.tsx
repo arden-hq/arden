@@ -183,6 +183,11 @@ export function AppearanceTab(): React.JSX.Element {
             options={MOTIONS}
             onChange={(v) => setPref("reduceMotion", v)}
           />
+          <SettingsSwitchRow
+            title="Trackpad haptics"
+            checked={prefs.haptics}
+            onChange={(next) => setPref("haptics", next)}
+          />
           <SettingsSliderRow
             title="Interface size"
             value={interfaceZoom.percent}

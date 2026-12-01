@@ -23,7 +23,22 @@ public func initialize(_ env: napi_env?, _ exports: napi_value?) -> napi_value? 
 }
 
 private func hapticTick(_ env: napi_env?, _ info: napi_callback_info?) -> napi_value? {
-    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    var argc: Int = 1
+    var arg: napi_value?
+    var code: Int32 = 0
+    if napi_get_cb_info(env, info, &argc, &arg, nil, nil) == napi_ok, argc >= 1, let arg {
+        _ = napi_get_value_int32(env, arg, &code)
+    }
+    let pattern: NSHapticFeedbackManager.FeedbackPattern
+    switch code {
+    case 1:
+        pattern = .levelChange
+    case 2:
+        pattern = .generic
+    default:
+        pattern = .alignment
+    }
+    NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
     return nil
 }
 

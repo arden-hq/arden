@@ -10,6 +10,7 @@ import { useCallback, useRef, useState } from "react";
 import { sessionById } from "@/stores/session-sets";
 import { InlineError } from "@/components/ui/InlineError";
 import { quickCaptureBridge } from "@/lib/desktop/bridge";
+import { haptic } from "@/lib/desktop/haptics";
 import { ArrowUp, ChevronDown, Plus } from "@/components/icons";
 import { ChoiceCheck } from "@/components/ui/ChoiceCheck";
 import { motion } from "motion/react";
@@ -290,7 +291,10 @@ export function QuickCapture(): React.JSX.Element {
                   </Button>
                   <Button
                     variant="bare"
-                    onClick={() => void onSubmit()}
+                    onClick={() => {
+                      haptic("generic");
+                      void onSubmit();
+                    }}
                     disabled={exiting || submitting || !text.trim()}
                     aria-label="Send"
                     title="Send"

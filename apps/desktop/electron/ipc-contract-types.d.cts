@@ -205,7 +205,7 @@ export interface DesktopContract {
     readonly onCancel: Push;
   };
   readonly haptic: {
-    readonly tick: Send<0>;
+    readonly tick: Send<1>;
   };
   readonly aside: {
     readonly status: Invoke<0>;

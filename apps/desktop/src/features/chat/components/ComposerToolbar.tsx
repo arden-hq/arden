@@ -6,6 +6,7 @@ import { ArrowUp, ArrowUpDouble, Paperclip, Stop } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
 import { DynamicIconSwap, IconSwap } from "@/components/ui/IconSwap";
 import { COMPOSER_HOLD, useCommandHold } from "@/hooks/useCommandHold";
+import { haptic } from "@/lib/desktop/haptics";
 import { ICON } from "@/lib/theme/icons";
 
 export type ComposerAction = "send" | "queue" | "steer" | "stop";
@@ -81,10 +82,15 @@ export function ComposerToolbar({
           variant="bare"
           type={stopping ? "button" : "submit"}
           onClick={(event) => {
-            if (stopping) onStop();
-            else if (action === "queue" && event.metaKey) {
+            if (stopping) {
+              haptic("levelChange");
+              onStop();
+            } else if (action === "queue" && event.metaKey) {
               event.preventDefault();
+              haptic("generic");
               onSteer();
+            } else {
+              haptic("generic");
             }
           }}
           disabled={!stopping && (sendDisabled || (shown === "queue" && queueFull))}

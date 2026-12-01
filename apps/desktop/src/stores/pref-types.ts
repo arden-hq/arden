@@ -89,6 +89,7 @@ export interface Prefs {
   handCaptureShortcut: string;
   asideChord: AsideChord;
   automaticUpdates: boolean;
+  haptics: boolean;
   onboarding: OnboardingStep;
   approveChordHint: ApproveChordHint;
   imageSites: ReadonlyArray<ImageSite>;

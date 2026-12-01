@@ -61,6 +61,7 @@ import { useCornerProfileEffect } from "@/hooks/useCornerProfileEffect";
 import { useReduceMotionPref } from "@/hooks/useReduceMotion";
 import { useThemeEffect } from "@/hooks/useThemeEffect";
 import { asideBridge } from "@/lib/desktop/bridge";
+import { haptic } from "@/lib/desktop/haptics";
 import { focusHolds } from "@/lib/dom/panelFocus";
 import {
   BLUR,
@@ -565,7 +566,10 @@ export function AsideCapsule(): ReactElement {
                   aria-label="Stop listening"
                   tooltip="Stop listening"
                   disabled={busy}
-                  onClick={() => void handleStopListen()}
+                  onClick={() => {
+                    haptic("levelChange");
+                    void handleStopListen();
+                  }}
                 >
                   <Stop size={ICON.SM} />
                 </Button>
@@ -714,7 +718,10 @@ export function AsideCapsule(): ReactElement {
                 tooltip={sendLabel}
                 shortcut="↩"
                 disabled={busy || shown.streaming || !canSubmit}
-                onClick={() => submit(false)}
+                onClick={() => {
+                  haptic("generic");
+                  submit(false);
+                }}
               >
                 <ArrowUp size={ICON.SM} />
               </Button>
@@ -816,7 +823,10 @@ export function AsideCapsule(): ReactElement {
                     tooltip="Save to Main"
                     shortcut="↩"
                     disabled={busy}
-                    onClick={() => void handleFinishListen("save")}
+                    onClick={() => {
+                      haptic("generic");
+                      void handleFinishListen("save");
+                    }}
                   >
                     <Check size={ICON.SM} />
                   </Button>

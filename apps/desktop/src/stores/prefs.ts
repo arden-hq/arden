@@ -65,6 +65,7 @@ export const DEFAULT_PREFS: Prefs = {
   handCaptureShortcut: HAND_CAPTURE_BOTH_COMMAND,
   asideChord: ASIDE_CHORD.optCmd,
   automaticUpdates: true,
+  haptics: true,
   notificationLevel: "needs_you",
   dictationEngine: "chatgpt",
   onboarding: "done",
@@ -147,6 +148,7 @@ function decodePrefs(value: unknown): Prefs | undefined {
         : HAND_CAPTURE_BOTH_COMMAND,
     asideChord: isAsideChord(value.asideChord) ? value.asideChord : ASIDE_CHORD.optCmd,
     automaticUpdates: value.automaticUpdates !== false,
+    haptics: value.haptics !== false,
     notificationLevel: isNotificationLevel(value.notificationLevel)
       ? value.notificationLevel
       : "needs_you",

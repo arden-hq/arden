@@ -214,7 +214,7 @@ const ipcContract = {
     onCancel: event("hand:cancel")
   },
   haptic: {
-    tick: send("haptic:tick", 0)
+    tick: send("haptic:tick", 1)
   },
   aside: {
     status: invoke("aside:status", 0),
