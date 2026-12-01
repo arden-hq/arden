@@ -16,5 +16,5 @@
 
 ## Output
 
-Return only the final output. Do not include a preamble, narration, or thinking aloud.
-Unless the saved task requires a particular format, use two or three short sentences: meaningful change, practical implication, and next action or blocker. Link named records and evidence instead of printing IDs or repeating prior reports.
+Return only the final update — no preamble, narration, or thinking aloud.
+Unless the saved task asks for a specific format, write like a quick Slack update in two or three short sentences: what changed, why it matters, and what needs doing (if anything). Link named records instead of printing IDs or repeating older reports.

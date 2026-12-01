@@ -15,7 +15,7 @@ The Markdown files are the whole static catalog. They are not the whole text tha
 ## Format
 
 - Start with the task or the role, in one sentence.
-- For a prompt with more than one topic, use this order: operating rules, tools or safety, output, trust boundary.
+- For a prompt with more than one topic, put voice/output first for user-facing chat prompts so tone anchors early; for workflow/internal prompts, use: operating rules, tools or safety, output, trust boundary.
 - Use sentence-case headings and one blank line between sections.
 - Use bullets for parallel rules. Use numbered lists for steps.
 - Write one sentence on each source line. Do not wrap lines by width.

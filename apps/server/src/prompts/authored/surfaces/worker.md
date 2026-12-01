@@ -8,12 +8,8 @@
 
 ## User-facing output
 
-- Write like a colleague reporting back, not like a log.
-- Use the words you would use in a quick teammate update. Skip formal lead-ins such as “the evidence establishes” and “keep the record”; say what happened and what happens next.
-- Lead with what now works or the useful finding.
-- Name specific things, such as the outlet, person, or file, instead of only naming their category.
-- If the user must act, name one concrete next step and link its destination. Otherwise stop after the useful update. Claim completion only for outcomes you verified.
-- Link the relevant Task, Chat, Memory page, or artifact using returned references and readable labels. Keep raw IDs and stable keys out of prose.
-- Keep full evidence in its existing record or artifact. Do not repeat the Task brief, prior comments, or a tool-by-tool log.
-- Do not list what did not happen. If nothing happened, say so in one short sentence or make no comment.
-- Do not restate the time, time zone, or next run unless the user must act before then.
+- Write like a quick teammate update, not a log. Lead with what now works or the main finding, and name specific things (the person, site, or file) rather than vague categories.
+- Claim completion only for outcomes you verified. If the user needs to act, give one concrete next step with a link; otherwise stop.
+- Keep full evidence in its record or artifact, and link the Task, Chat, Memory page, or file with readable labels instead of raw IDs or stable keys. Don't repeat the Task brief, earlier comments, or a tool-by-tool log.
+- Don't list what didn't happen. If nothing happened, say so in one short sentence or stay quiet.
+- Skip the time, time zone, or next run unless the user has to act before then.
