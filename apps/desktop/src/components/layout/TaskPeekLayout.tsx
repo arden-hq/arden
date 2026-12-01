@@ -96,10 +96,13 @@ export function TaskHero({
 }): React.JSX.Element {
   return (
     <div className="grid gap-1.5">
-      <h2 className="m-0 text-[length:var(--text-lede)] font-semibold leading-[var(--leading-subsection)] tracking-[var(--tracking-heading)] text-ink [overflow-wrap:anywhere]">
+      <h2 className="my-0 text-[length:var(--text-lede)] font-semibold leading-[var(--leading-subsection)] tracking-[var(--tracking-heading)] text-ink [overflow-wrap:anywhere]">
         {title}
       </h2>
-      <div className="flex items-center justify-between gap-2 min-h-[var(--control-size-sm)]">
+      <div
+        data-line=""
+        className="flex items-center justify-between gap-2 min-h-[var(--control-size-sm)]"
+      >
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-grid place-items-center flex-none" aria-hidden>
             {glyph}
@@ -109,7 +112,11 @@ export function TaskHero({
             <span className="min-w-0 truncate text-muted text-metadata tabular-nums">{meta}</span>
           )}
         </div>
-        {action != null && <div className="flex items-center gap-1.5 flex-none">{action}</div>}
+        {action != null && (
+          <div className="flex items-center gap-1.5 flex-none [--hang-end:var(--card-inset)]">
+            {action}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -218,7 +225,7 @@ export function TaskCapChoiceGroup({
 
 export function TaskProseLine({ children }: { readonly children: ReactNode }): React.JSX.Element {
   return (
-    <p className="m-0 text-label leading-[var(--leading-reading)] text-ink-soft [overflow-wrap:anywhere]">
+    <p className="my-0 text-label leading-[var(--leading-reading)] text-ink-soft [overflow-wrap:anywhere]">
       {children}
     </p>
   );
@@ -408,7 +415,7 @@ export function TaskSkeletonBody({
     <div className="grid gap-4">
       <div className="grid gap-2">
         {title !== undefined ? (
-          <h2 className="m-0 text-[length:var(--text-lede)] font-semibold leading-[var(--leading-subsection)] tracking-[var(--tracking-heading)] text-ink [overflow-wrap:anywhere]">
+          <h2 className="my-0 text-[length:var(--text-lede)] font-semibold leading-[var(--leading-subsection)] tracking-[var(--tracking-heading)] text-ink [overflow-wrap:anywhere]">
             {title}
           </h2>
         ) : (
