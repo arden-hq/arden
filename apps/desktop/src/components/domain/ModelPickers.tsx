@@ -173,7 +173,7 @@ function ModelCatalog({
             >
               <div
                 {...CORNER.fill}
-                className="flex-none min-w-0 min-h-[var(--control-size-lg)] px-3 grid grid-cols-[var(--icon-size)_minmax(0,1fr)] items-center gap-2 border border-line-strong text-muted bg-[var(--field-bg)] shadow-[var(--field-shadow)] transition-[border-color,box-shadow,background] duration-[var(--motion-base)] ease-[var(--smooth-out)] hover:bg-[var(--panel-strong)] focus-within:border-[color:var(--field-ring-focus)] focus-within:shadow-[var(--field-shadow),var(--field-halo)] [&>svg]:size-[var(--icon-size)] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-full [&_input]:p-0 [&_input]:border-0 [&_input]:text-ink [&_input]:bg-transparent [&_input]:outline-none [&_input]:text-[length:var(--text-label)] [&_input::placeholder]:text-placeholder"
+                className="flex-none min-w-0 min-h-[var(--control-size-lg)] px-3 grid grid-cols-[var(--icon-size)_minmax(0,1fr)] items-center gap-2 border border-[color:var(--field-ring)] text-muted bg-[var(--field-bg)] shadow-[var(--field-shadow)] transition-[border-color,box-shadow,background] duration-[var(--motion-base)] ease-[var(--smooth-out)] hover:not-focus-within:border-[color:var(--field-ring-hover)] focus-within:border-[color:var(--field-ring-focus)] focus-within:shadow-[var(--field-shadow),var(--field-halo)] [&>svg]:size-[var(--icon-size)] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-full [&_input]:p-0 [&_input]:border-0 [&_input]:text-ink [&_input]:bg-transparent [&_input]:outline-none [&_input]:text-[length:var(--text-label)] [&_input::placeholder]:text-placeholder"
               >
                 <Search aria-hidden />
                 <Combobox.Input placeholder="Search models…" />
@@ -409,7 +409,7 @@ export function ModelPicker(props: ModelPickerProps): React.JSX.Element {
           />
         ) : (
           <Combobox.Trigger
-            className="h-[var(--control-size-md)] min-w-0 px-2.5 inline-flex items-center gap-1.5 border-0 rounded-control text-ink type-[var(--weight-regular)_var(--text-label)/1_var(--sans)] outline-none bg-[light-dark(var(--paper),var(--field-bg))] shadow-[var(--field-ringed-shadow)] transition-[background,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] data-[popup-open]:bg-[var(--state-hover-bg)] hover:data-[popup-open]:bg-[var(--field-hover-bg)] hover:bg-[var(--field-hover-bg)] active:scale-[var(--press-scale)] focus-visible:shadow-[var(--field-ringed-shadow),var(--focus-ring)]"
+            className="h-[var(--control-size-md)] min-w-0 px-2.5 inline-flex items-center gap-1.5 border-0 rounded-control text-ink type-[var(--weight-regular)_var(--text-label)/1_var(--sans)] outline-none bg-[var(--field-bg)] shadow-[var(--field-ringed-shadow)] transition-[background,transform,box-shadow] duration-[var(--motion-snap)] ease-[var(--smooth-out)] data-[popup-open]:bg-[var(--state-hover-bg)] hover:not-focus-visible:shadow-[inset_0_0_0_var(--border-width)_var(--field-ring-hover),var(--field-shadow)] active:scale-[var(--press-scale)] focus-visible:shadow-[var(--field-ringed-shadow),var(--focus-ring)]"
             data-appearance={props.appearance}
             title={currentModel ?? undefined}
             aria-label={ariaLabel}

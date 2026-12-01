@@ -77,7 +77,7 @@ export function Select<T extends string>({
         "arden-field [--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-ink:0] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[color:var(--field-ring)] rounded-control text-ink text-[length:var(--text-label)] transition-[border-color,box-shadow,background] duration-panel ease-out hover:border-[color:var(--field-ring-hover)] focus-visible:border-[color:var(--field-ring-focus)] focus-visible:shadow-[var(--field-halo)] disabled:cursor-not-allowed inline-flex items-center justify-between",
         appearance === "sentence-word"
           ? "[--field-pad-inline:var(--space-2)] [--field-ring:transparent] [--field-ring-hover:transparent] w-auto h-[var(--control-size-xs)] gap-1 text-ink bg-[var(--state-hover-bg)] hover:bg-[var(--state-selected-bg)] tabular-nums"
-          : "w-full bg-[var(--card)] hover:bg-[var(--panel-strong)]",
+          : "w-full bg-[var(--field-bg)] shadow-[var(--field-shadow)] hover:bg-[var(--field-hover-bg)]",
         selectMinHeight(size, appearance),
         className
       )}

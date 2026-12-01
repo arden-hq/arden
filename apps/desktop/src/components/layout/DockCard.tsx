@@ -144,7 +144,7 @@ export function DockCard({
       </svg>
       <div
         ref={shadowRef}
-        className="absolute inset-0 z-[var(--z-base)] pointer-events-none [&>div]:absolute [&>div]:top-0 [&>div]:rounded-panel [&>div]:shadow-[var(--shadow-3)]"
+        className="absolute inset-0 z-[var(--z-base)] pointer-events-none [&>div]:absolute [&>div]:top-0 [&>div]:rounded-panel [&>div]:shadow-[var(--shadow-3-outer)]"
         aria-hidden
       >
         <div />
@@ -152,8 +152,9 @@ export function DockCard({
       </div>
       <div
         ref={gooRef}
-        className="absolute inset-0 z-[var(--z-base)] pointer-events-none [&>div]:absolute [&>div]:top-0 [&>div]:rounded-panel [&>div]:bg-[var(--card)]"
-        style={{ filter: `url(#${filter})` }}
+        className="ask-dock__fill absolute inset-0 z-[var(--z-base)] pointer-events-none [&>div]:absolute [&>div]:top-0 [&>div]:rounded-panel [&>div]:bg-[var(--card)]"
+        data-settled={(settled && open) || undefined}
+        style={settled && open ? undefined : { filter: `url(#${filter})` }}
         aria-hidden
       >
         <div />

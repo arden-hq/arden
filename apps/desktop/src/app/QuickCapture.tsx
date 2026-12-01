@@ -298,7 +298,7 @@ export function QuickCapture(): React.JSX.Element {
                     disabled={exiting || submitting || !text.trim()}
                     aria-label="Send"
                     title="Send"
-                    className="board-composer__send hover:opacity-90 active:scale-[0.97]"
+                    className="board-composer__send active:scale-[0.97]"
                   >
                     <ArrowUp size={ICON.LG} />
                   </Button>

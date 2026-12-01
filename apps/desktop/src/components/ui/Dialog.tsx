@@ -211,7 +211,7 @@ export function Dialog({
                   role={role}
                   aria-modal="true"
                   aria-label={label}
-                  data-surface-level={5}
+                  data-surface-level={6}
                   data-surface="dialog"
                   {...CORNER.shell}
                   data-size={size}

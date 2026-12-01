@@ -37,6 +37,13 @@
 .workspace-rail .spaces__row[data-dragging] {
   opacity: 0.35;
 }
+.workspace-rail .spaces__row {
+  --row-selected-bg: var(--control-bg);
+  --row-selected-shadow: var(--control-shadow);
+}
+.workspace-rail .sidebar-place__scroll:has(> .row-list > .spaces__row) {
+  --row-reach: var(--border-width);
+}
 .workspace-rail {
   --surface-radius: var(--r-shell);
   --surface-inset: var(--space-2);
@@ -58,12 +65,12 @@
   --row-edge: var(--row-inset);
   --row-content-inset: calc(var(--row-inset) + var(--rail-label-inset));
   --rail-head-lead: var(--rail-lead-size);
-  --rail-head-bearing: var(--row-glyph-bearing);
+  --rail-head-bearing: var(--row-glyph-bearing, 0px);
 }
 .workspace-rail .rail-track-row {
   --row-pad-inline: var(--rail-label-inset);
   --rail-row-lead-size: var(--rail-lead-size);
-  --rail-row-bearing: var(--row-glyph-bearing);
+  --rail-row-bearing: var(--row-glyph-bearing, 0px);
   --rail-row-end: ;
   --rail-row-lead-track: calc(var(--rail-row-lead-size) + var(--rail-row-bearing));
   --rail-row-start: calc(var(--rail-lead-inset) - var(--rail-row-bearing));

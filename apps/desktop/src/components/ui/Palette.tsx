@@ -59,7 +59,7 @@ export function Palette({
                 {...CORNER.menu}
                 data-picker-layout="palette"
                 data-palette-kind={kind}
-                className="surface-panel surface-sheet palette pointer-events-auto [--surface-radius:var(--r-menu)] absolute top-[11vh] left-[max(1rem,calc(50%-19.25rem))] right-[max(1rem,calc(50%-19.25rem))] max-h-[min(31.25rem,86vh)] overflow-hidden bg-[var(--floating)] shadow-[var(--shadow-5)] max-[46.25rem]:top-18 max-[46.25rem]:inset-x-2 [@media(max-height:38rem)]:top-10 [@media(max-height:38rem)]:max-h-[calc(100vh-5rem)]"
+                className="surface-panel surface-sheet palette pointer-events-auto [--surface-radius:var(--r-menu)] absolute top-[11vh] left-[max(1rem,calc(50%-19.25rem))] right-[max(1rem,calc(50%-19.25rem))] max-h-[min(31.25rem,86vh)] overflow-hidden max-[46.25rem]:top-18 max-[46.25rem]:inset-x-2 [@media(max-height:38rem)]:top-10 [@media(max-height:38rem)]:max-h-[calc(100vh-5rem)]"
                 onClick={(event) => event.stopPropagation()}
                 render={
                   <motion.div

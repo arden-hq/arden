@@ -42,7 +42,7 @@ export function Textarea({
             appearance === "inline" &&
               "[--field-pad-inline:var(--field-inline-pad-inline)] [--field-border-inset:0px] [--field-halo:var(--focus-ring-inset)] min-h-0 rounded-house bg-transparent py-1 [font-size:inherit] [line-height:inherit] hover:bg-[var(--state-hover-bg)] focus-visible:bg-[var(--inline-edit-fill)]",
             appearance === "boxed" &&
-              "min-h-[var(--control-size-md)] py-2.5 rounded-control bg-[var(--card)] text-[length:var(--text-label)] leading-[var(--leading-body)] hover:bg-[var(--panel-strong)]",
+              "min-h-[var(--control-size-md)] py-2.5 rounded-control bg-[var(--field-bg)] shadow-[var(--field-shadow)] text-[length:var(--text-label)] leading-[var(--leading-body)] hover:bg-[var(--field-hover-bg)]",
             className
           )}
           {...rest}

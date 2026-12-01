@@ -20,6 +20,10 @@
   }
 }
 
+.ask-dock__fill[data-settled] > div {
+  box-shadow: var(--shadow-3-inset);
+}
+
 .ask-dock__card {
   --ask-dock-pager-room: 6.5rem;
   --approval-nested-payload-cap: none;

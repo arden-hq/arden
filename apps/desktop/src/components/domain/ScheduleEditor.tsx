@@ -557,7 +557,7 @@ function MultiChoiceOption({
   return (
     <button
       type="button"
-      className="min-w-[var(--control-size-sm)] h-5 px-1 text-muted text-metadata font-medium transition-colors duration-fast ease-out aria-[pressed=true]:text-ink aria-[pressed=true]:bg-[var(--control-selected-bg)] aria-[pressed=true]:shadow-[0_0_0_1px_light-dark(var(--shadow-edge),transparent)]"
+      className="min-w-[var(--control-size-sm)] h-5 px-1 text-muted text-metadata font-medium transition-colors duration-fast ease-out aria-[pressed=true]:text-ink aria-[pressed=true]:bg-[var(--control-selected-bg)] aria-[pressed=true]:shadow-[0_0_0_1px_light-dark(var(--keyline),transparent)]"
       {...CORNER.fill}
       aria-label={label}
       aria-pressed={pressed}

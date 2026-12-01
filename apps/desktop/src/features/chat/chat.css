@@ -184,7 +184,7 @@
     color-mix(in oklab, var(--accent) 8%, var(--bubble-surface, var(--card))),
     color-mix(in oklab, var(--accent) 20%, var(--bubble-surface, var(--card)))
   );
-  box-shadow: var(--bubble-shadow, var(--shadow-3));
+  box-shadow: var(--bubble-shadow, var(--shadow-1));
 }
 .board-assistant__bubble {
   --assistant-bubble: light-dark(var(--sunken), var(--panel-soft));
@@ -569,12 +569,17 @@
   place-items: center;
   flex: none;
   overflow: hidden;
-  color: var(--paper);
-  background: var(--ink);
+  color: var(--on-action);
+  background: var(--action);
   box-shadow: none;
   transition:
+    background-color var(--motion-snap) var(--smooth-out),
     transform var(--motion-snap) var(--smooth-out),
     opacity var(--motion-snap) var(--smooth-out);
+}
+
+.board-composer__send:enabled:hover {
+  background-color: var(--action-hover);
 }
 
 .board-composer__send[data-mode="queue"] {

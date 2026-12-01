@@ -171,7 +171,7 @@ export function ComposerDictationBar({
               onClick={onStop}
               disabled={busy}
               aria-label="Stop and add the text"
-              className="board-composer__send hover:opacity-90 active:scale-[0.97]"
+              className="board-composer__send active:scale-[0.97]"
             >
               <Check size={ICON.LG} />
             </Button>

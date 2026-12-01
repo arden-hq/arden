@@ -22,7 +22,7 @@ const FIELD_BOXED_CHROME =
   "[--hang-start:calc(var(--field-pad-inline)+var(--field-border-inset))] [--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[color:var(--field-ring)] rounded-control text-ink text-[length:var(--text-label)] hover:border-[color:var(--field-ring-hover)] focus-visible:border-[color:var(--field-ring-focus)] focus-visible:shadow-[var(--field-halo)] aria-[invalid=true]:border-[color:var(--field-ring-invalid)]";
 
 const FIELD_APPEARANCE_CLASS: Record<InputAppearance, string> = {
-  field: `${FIELD_BOXED_CHROME} bg-[var(--card)] hover:bg-[var(--panel-strong)]`,
+  field: `${FIELD_BOXED_CHROME} bg-[var(--field-bg)] shadow-[var(--field-shadow)] hover:bg-[var(--field-hover-bg)]`,
   contained:
     "[--hang-start:0px] [--hang-end:0px] min-w-0 min-h-[var(--control-size-xs)] p-0 border-0 rounded-none bg-transparent shadow-none text-inherit [font-size:inherit] [line-height:inherit] caret-[var(--accent)] hover:bg-transparent",
   "sentence-number": `${FIELD_BOXED_CHROME} [--field-pad-inline:0px] [--field-ring:transparent] [--field-ring-hover:transparent] w-10 min-h-[var(--control-size-xs)] h-[var(--control-size-xs)] bg-[var(--state-hover-bg)] hover:bg-[var(--state-selected-bg)] tabular-nums text-center`,
@@ -33,7 +33,7 @@ const SHELL_BASE =
   "arden-field-shell [--hang-ink:0] w-full min-w-0 grid items-center gap-2 text-muted transition-[border-color,box-shadow,background] duration-panel ease-out [&>svg]:size-[var(--icon-size)] [&>svg]:flex-none [&>.arden-field-glyph]:size-[var(--icon-size)] [&>.arden-field-glyph]:flex-none";
 
 const SHELL_BOXED =
-  "[--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[color:var(--field-ring)] rounded-control bg-[var(--field-bg)] shadow-[var(--field-shadow)] hover:border-[color:var(--field-ring-hover)] hover:bg-[var(--panel-strong)] focus-within:border-[color:var(--field-ring-focus)] focus-within:shadow-[var(--field-shadow),var(--field-halo)] has-[>.arden-field-input[aria-invalid=true]]:border-[color:var(--field-ring-invalid)]";
+  "[--hang-end:calc(var(--field-pad-inline)+var(--field-border-inset))] py-0 px-[var(--field-pad-inline)] border-[length:var(--field-border-inset)] border-solid border-[color:var(--field-ring)] rounded-control bg-[var(--field-bg)] shadow-[var(--field-shadow)] hover:border-[color:var(--field-ring-hover)] hover:bg-[var(--field-hover-bg)] focus-within:border-[color:var(--field-ring-focus)] focus-within:shadow-[var(--field-shadow),var(--field-halo)] has-[>.arden-field-input[aria-invalid=true]]:border-[color:var(--field-ring-invalid)]";
 
 const SHELL_HEIGHT_CLASS: Record<Exclude<InputSize, "command">, string> = {
   md: "min-h-[var(--control-size-md)]",

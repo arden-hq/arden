@@ -135,7 +135,7 @@ export function ComposerField({
               disabled={!sendable}
               aria-label={submitLabel}
               title={submitLabel}
-              className="board-composer__send hover:opacity-90 active:scale-[0.97]"
+              className="board-composer__send active:scale-[0.97]"
             >
               <ArrowUp size={ICON.LG} />
             </button>

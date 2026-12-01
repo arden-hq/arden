@@ -156,11 +156,6 @@ body.aside-mode button {
   -webkit-app-region: no-drag;
 }
 
-.quick-capture-card {
-  background: var(--floating);
-  box-shadow: var(--shadow-5);
-}
-
 #app {
   position: relative;
   width: 100vw;
@@ -464,9 +459,9 @@ button,
     box-shadow: var(--shadow-2);
   }
   .surface-sheet {
-    --typeset-ground: var(--floating);
-    background: var(--floating);
-    box-shadow: var(--shadow-5);
+    --typeset-ground: var(--sheet);
+    background: var(--sheet);
+    box-shadow: var(--shadow-sheet);
   }
   .surface-popover:not(.surface-panel) {
     --typeset-ground: var(--card);
@@ -506,10 +501,10 @@ button,
   .surface-peek {
     --surface-inset: var(--space-2);
     --surface-radius: var(--r-self);
-    --typeset-ground: var(--card);
+    --typeset-ground: var(--floating);
     border-radius: var(--surface-radius);
-    background: var(--card);
-    box-shadow: var(--shadow-3);
+    background: var(--floating);
+    box-shadow: var(--shadow-5);
     backdrop-filter: none;
   }
 }

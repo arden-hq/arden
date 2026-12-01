@@ -598,11 +598,12 @@ function CardFrame({
         "layout-card [--surface-radius:var(--r-self)] min-w-0 p-[var(--surface-inset)] empty:hidden",
         kind === CARD_KIND.rows &&
           clsx(
-            "[--surface-inset:calc(var(--card-inset)-var(--card-row-inset))] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-row-inset)] [--row-pad-block:var(--space-1)] bg-[var(--group-fill)] [&_.layout-card-block]:px-[var(--card-row-inset)]",
+            "[--surface-inset:calc(var(--card-inset)-var(--card-row-inset))] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-row-inset)] [--row-pad-block:var(--space-1)] bg-[var(--group-fill)] shadow-[inset_0_0_0_var(--border-width)_var(--line)] [&_.layout-card-block]:px-[var(--card-row-inset)]",
             rowDensity === "settings" ? ["grid", SETTINGS_DENSITY] : "flex flex-col",
             ROW_LIST
           ),
-        kind === CARD_KIND.text && "[--surface-inset:var(--card-inset)] bg-[var(--group-fill)]",
+        kind === CARD_KIND.text &&
+          "[--surface-inset:var(--card-inset)] bg-[var(--group-fill)] shadow-[inset_0_0_0_var(--border-width)_var(--line)]",
         kind === CARD_KIND.hang &&
           "[--surface-inset:var(--card-inset)] flex flex-col gap-2 bg-transparent transition-colors duration-fast ease-out hover:has-[:read-write]:bg-[var(--state-hover-bg)] focus-within:bg-[var(--state-hover-bg)] [.surface-peek:not([data-pointer=moved])_&:not(:focus-within)]:bg-transparent [&>.arden-note-field]:block [&>.arden-note-field]:min-h-0 [&>.arden-note-field]:text-ink-soft [&>.arden-note-field]:[field-sizing:content]"
       )}

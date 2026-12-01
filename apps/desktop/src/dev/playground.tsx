@@ -15,12 +15,13 @@ import { afterFrames, type Cancel } from "@/lib/dom/schedule";
 import { installBoardMotion } from "@/lib/motion/boardMotion";
 import { ICON } from "@/lib/theme/icons";
 import { loadPrefs } from "@/stores/prefs";
+import { MATERIALS_SCENE } from "./playground/materialsScene";
 import type { PlaygroundFrame, PlaygroundScene } from "./playground/scenes";
 import { TASKS_SCENE } from "./playground/tasksScene";
 
 installBoardMotion(loadPrefs().reduceMotion);
 
-const SCENES: readonly [PlaygroundScene, ...PlaygroundScene[]] = [TASKS_SCENE];
+const SCENES: readonly [PlaygroundScene, ...PlaygroundScene[]] = [TASKS_SCENE, MATERIALS_SCENE];
 const WIDTHS = [340, 384, 440] as const;
 
 type ThemeMode = "light" | "dark" | "split";
@@ -48,7 +49,7 @@ function FrameCard({
 }: {
   readonly frame: PlaygroundFrame;
   readonly width: number;
-  readonly scheme?: "light" | "dark";
+  readonly scheme?: "light" | "dark" | undefined;
 }): React.JSX.Element {
   return (
     <figure className="m-0 grid gap-2.5 justify-items-start content-start">
@@ -95,24 +96,23 @@ function Playground(): React.JSX.Element {
                 <span className="text-label font-semibold tracking-[var(--tracking-heading)] text-ink mr-1">
                   Arden Playground
                 </span>
-                {SCENES.length > 1 && (
-                  <div className="flex items-center gap-1">
-                    {SCENES.map((entry) => (
-                      <Button
-                        key={entry.id}
-                        size="sm"
-                        variant="ghost"
-                        active={entry.id === scene.id}
-                        onClick={() => {
-                          setSceneId(entry.id);
-                          setFocusId("all");
-                        }}
-                      >
-                        {entry.label}
-                      </Button>
-                    ))}
-                  </div>
-                )}
+                <div className="flex items-center gap-1">
+                  {SCENES.map((entry) => (
+                    <Button
+                      key={entry.id}
+                      size="sm"
+                      variant="ghost"
+                      active={entry.id === scene.id}
+                      onClick={() => {
+                        setSceneId(entry.id);
+                        setFocusId("all");
+                      }}
+                    >
+                      {entry.label}
+                    </Button>
+                  ))}
+                </div>
+                <span className="text-muted text-metadata">|</span>
                 <div className="flex flex-wrap items-center gap-1">
                   <Button
                     size="sm"
@@ -138,19 +138,21 @@ function Playground(): React.JSX.Element {
             }
             actions={
               <div className="flex items-center gap-3 py-2">
-                <div className="flex items-center gap-1">
-                  {WIDTHS.map((option) => (
-                    <Button
-                      key={option}
-                      size="sm"
-                      variant="ghost"
-                      active={width === option}
-                      onClick={() => setWidth(option)}
-                    >
-                      {option}px
-                    </Button>
-                  ))}
-                </div>
+                {scene.id === "tasks" && (
+                  <div className="flex items-center gap-1">
+                    {WIDTHS.map((option) => (
+                      <Button
+                        key={option}
+                        size="sm"
+                        variant="ghost"
+                        active={width === option}
+                        onClick={() => setWidth(option)}
+                      >
+                        {option}px
+                      </Button>
+                    ))}
+                  </div>
+                )}
                 <div className="flex items-center gap-1">
                   <Button
                     size="sm"

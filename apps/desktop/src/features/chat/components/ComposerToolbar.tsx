@@ -97,7 +97,7 @@ export function ComposerToolbar({
           aria-label={actionLabel}
           data-mode={shown}
           data-working={working ? "true" : "false"}
-          className="board-composer__send hover:opacity-90 active:scale-[0.97]"
+          className="board-composer__send active:scale-[0.97]"
         >
           <IconSwap
             state={stopping ? "b" : "a"}
