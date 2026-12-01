@@ -65,15 +65,11 @@ function SpaceTasksPill({ spaceKey }: { spaceKey: string }) {
   if (active.length === 0) return null;
   const needs = active.filter((item) => stateOf(item) === "needs_you");
   const sole = active.length === 1 ? active[0] : undefined;
-  const stoppedOnly = needs.length === 0 && active.every((item) => stateOf(item) === "stopped");
   let label = `${active.length} ${active.length === 1 ? "Task" : "Tasks"}`;
-  let tone: "accent" | "warn" | "bad" = "accent";
+  let tone: "accent" | "warn" = "accent";
   if (needs.length > 0) {
     label = `${needs.length} asking`;
     tone = "warn";
-  } else if (stoppedOnly) {
-    label = `${active.length} stopped`;
-    tone = "bad";
   }
   const open = sole !== undefined && peekId === sole.item_id;
   return (

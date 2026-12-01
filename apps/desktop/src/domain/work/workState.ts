@@ -85,7 +85,7 @@ export function taskListGroup(state: WorkState): TaskListGroup {
 }
 
 export function isHeaderActiveTaskState(state: WorkState): boolean {
-  return state === "needs_you" || state === "working" || state === "stopped";
+  return state === "needs_you" || state === "working";
 }
 
 export const WAIT_TITLE: Record<SpaceTaskWaitingOn, string> = {

@@ -111,7 +111,9 @@ export function unrepeatedRunWords(
   cardText: string | undefined
 ): string | null {
   if (!runWords || (stopReason && runWords === RESTART_INTERRUPTION)) return null;
-  return runWords.trim() === cardText?.trim() ? null : runWords;
+  const trimmed = runWords.trim();
+  if (trimmed === "" || trimmed === stopReason?.trim() || trimmed === cardText?.trim()) return null;
+  return runWords;
 }
 
 export function taskHomeName(

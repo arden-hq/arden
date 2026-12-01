@@ -27,7 +27,8 @@ import { isHeaderActiveTaskState, taskListGroup, type WorkState } from "@/domain
 import {
   isTokenBudgetStop,
   taskHistoryRows,
-  tokenCapUpgradeOptions
+  tokenCapUpgradeOptions,
+  unrepeatedRunWords
 } from "@/features/work/lib/taskPeek";
 
 type OpenSpaceTask = Extract<SpaceTask, { readonly status: "open" | "deferred" }>;
@@ -78,7 +79,7 @@ describe("workState grouping and header visibility", () => {
   test.each<[WorkState, "active" | "waiting" | "finished", boolean]>([
     ["needs_you", "active", true],
     ["working", "active", true],
-    ["stopped", "active", true],
+    ["stopped", "active", false],
     ["open", "active", false],
     ["waiting", "waiting", false],
     ["on_hold", "waiting", false],
@@ -193,5 +194,23 @@ describe("taskHistoryRows", () => {
     expect(rows.some((row) => row.text.includes("explicitly asked"))).toBe(false);
     expect(rows.find((row) => row.id === "comment:1")?.verb).toBe("Note");
     expect(rows.find((row) => row.id === "comment:2")?.verb).toBe("Question");
+  });
+});
+
+describe("unrepeatedRunWords", () => {
+  test("suppresses run words that duplicate the stop reason or update card", () => {
+    expect(
+      unrepeatedRunWords(
+        "OpenAI WebSocket handshake failed with status 403",
+        "OpenAI WebSocket handshake failed with status 403",
+        undefined
+      )
+    ).toBeNull();
+    expect(
+      unrepeatedRunWords("Done.", "Stopped", "Done.")
+    ).toBeNull();
+    expect(
+      unrepeatedRunWords("Extra detail from the run.", "Stopped", "Different update.")
+    ).toBe("Extra detail from the run.");
   });
 });

@@ -58,7 +58,6 @@ import {
 } from "@/components/layout/TaskPeekLayout";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { HeadTrigger } from "@/components/ui/HeadTrigger";
 import { InlineError } from "@/components/ui/InlineError";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { ListRow } from "@/components/ui/ListRow";
@@ -422,19 +421,18 @@ function TaskPeekContent({
   if (activeView.kind === "main") {
     head = (
       <SurfaceHead
-        title={
+        back={
           home !== null ? (
-            <HeadTrigger aria-label={`Open ${home}`} onClick={openSpaceHome}>
+            <Button variant="ghost" size="sm" aria-label={`Open ${home}`} onClick={openSpaceHome}>
               {item.space.kind === TASK_SPACE.space ? (
                 <SpaceName spaceKey={item.space.space_id}>{home}</SpaceName>
               ) : (
                 home
               )}
-            </HeadTrigger>
-          ) : (
-            "Task"
-          )
+            </Button>
+          ) : undefined
         }
+        title={home === null ? "Task" : undefined}
         actions={
           <>
             {truth.kind === "refreshing" && <Spinner label="Refreshing Task" />}

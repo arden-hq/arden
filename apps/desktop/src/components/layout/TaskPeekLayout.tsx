@@ -26,7 +26,7 @@ export function TaskHero({
   readonly action?: ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="px-[var(--card-inset)] grid gap-2">
+    <div className="grid gap-2">
       <h2 className="m-0 text-[length:var(--text-lede)] font-semibold leading-[var(--leading-subsection)] tracking-[var(--tracking-heading)] text-ink [overflow-wrap:anywhere]">
         {title}
       </h2>
@@ -64,7 +64,7 @@ export function TaskNoticeCard({
   return (
     <div
       className={clsx(
-        "p-[var(--card-inset)] grid gap-2.5 text-label leading-[var(--leading-reading)] text-ink",
+        "layout-card p-[var(--card-inset)] grid gap-2.5 text-label leading-[var(--leading-reading)] text-ink",
         NOTICE_TONE_CLASS[tone]
       )}
       {...CORNER.fill}
@@ -80,7 +80,7 @@ export function TaskNoticeCard({
 export function TaskAskCard({ children }: { readonly children: ReactNode }): React.JSX.Element {
   return (
     <div
-      className="p-[var(--card-inset)] bg-[var(--group-fill)] shadow-[inset_0_0_0_1px_var(--warning-line)] grid gap-2.5 min-w-0"
+      className="layout-card p-[var(--card-inset)] bg-[var(--group-fill)] shadow-[inset_0_0_0_1px_var(--warning-line)] grid gap-2.5 min-w-0"
       {...CORNER.fill}
     >
       {children}
@@ -120,7 +120,7 @@ export function TaskCapChoiceGroup({
 
 export function TaskProseLine({ children }: { readonly children: ReactNode }): React.JSX.Element {
   return (
-    <p className="m-0 px-[var(--card-inset)] text-label leading-[var(--leading-reading)] text-ink-soft [overflow-wrap:anywhere]">
+    <p className="m-0 text-label leading-[var(--leading-reading)] text-ink-soft [overflow-wrap:anywhere]">
       {children}
     </p>
   );
@@ -252,7 +252,7 @@ export function TaskSkeletonBody({
 }): React.JSX.Element {
   return (
     <div className="grid gap-4">
-      <div className="px-[var(--card-inset)] grid gap-2">
+      <div className="grid gap-2">
         {title !== undefined ? (
           <h2 className="m-0 text-[length:var(--text-lede)] font-semibold leading-[var(--leading-subsection)] tracking-[var(--tracking-heading)] text-ink [overflow-wrap:anywhere]">
             {title}
