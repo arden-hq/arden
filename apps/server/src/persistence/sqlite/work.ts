@@ -81,7 +81,7 @@ import {
   taskSpaceActiveSql
 } from "./task-next-move.js"
 import { stampTaskState, taskStateWrite } from "../work/task-state.js"
-import { renameOwnedJob, taskWaker } from "./space-row.js"
+import { renameOwnedJob, type SpaceJobSql, taskWaker } from "./space-row.js"
 import { type TaskAddress, WorkStore, WorkStoreError } from "../work/store.js"
 import { type TaskRecord, TaskRecordSchema } from "../work/task-record.js"
 
@@ -251,8 +251,12 @@ const makeWorkAttempts = (sql: SqlClient.SqlClient) =>
 
 const makeTaskComments = ({
   writer,
-  jobTarget
-}: Pick<PersistenceDeps, "writer"> & { readonly jobTarget: JobTarget }) => {
+  jobTarget,
+  spaceJobs
+}: Pick<PersistenceDeps, "writer"> & {
+  readonly jobTarget: JobTarget
+  readonly spaceJobs: Pick<SpaceJobSql, "queueTaskWake">
+}) => {
   const sql = writer.sql
   const commentFor = Effect.fn("SqliteWorkStore.commentFor")(function* (
     address: TaskAddress,
@@ -280,6 +284,8 @@ const makeTaskComments = ({
             RETURNING comment_id, space_id, item_id, author, body, created_at, kind`
           if (row === undefined)
             return yield* workError("storage", "Space task comment insert returned no row")
+          if (actor === SPACE_TASK_CREATED_BY.user)
+            yield* spaceJobs.queueTaskWake(task.item_id, now, taskWaker(undefined), true)
           return yield* decodeWorkComment(row)
         })
       )
@@ -706,7 +712,7 @@ export const makeWorkStore = ({
   )
 
   const jobTarget = makeWorkJobTarget(sql)
-  const comments = makeTaskComments({ writer, jobTarget })
+  const comments = makeTaskComments({ writer, jobTarget, spaceJobs })
   const get: WorkStore["Service"]["get"] = (address) => readTask(sql, page, address)
 
   return WorkStore.of({

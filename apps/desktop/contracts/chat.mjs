@@ -95,7 +95,7 @@ export default [
       "src/features/chat/components/AgentChatPeek.tsx",
       "src/features/chat/components/DelegatedWorkRow.tsx",
       "src/components/domain/preview/AgentLinkPeek.tsx",
-      "src/components/domain/PeekAgentRow.tsx",
+      "src/features/work/components/TaskActivityView.tsx",
       "src/features/work/components/TaskPeek.tsx"
     ],
     require: "CallExpression[callee.name='useSessionLiveStatus']",

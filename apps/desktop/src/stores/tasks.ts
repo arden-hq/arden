@@ -18,6 +18,7 @@ import {
 import type { TaskWorkChangedEvent } from "@arden-hq/protocol";
 import { isApiStatus } from "@/api/core";
 import {
+  createSpaceTaskComment,
   fetchWorkPage,
   type WorkQuery,
   stopSpaceTask,
@@ -52,6 +53,7 @@ export interface TaskState {
   readonly peekId: string | null;
   readonly peekSeed: SpaceTask | null;
   readonly peekFile: number | null;
+  readonly peekShowingRequestsFor: string | null;
   readonly pages: ReadonlyMap<string, TaskPage>;
   readonly tasks: ReadonlyMap<string, SpaceTask>;
   readonly busy: ReadonlySet<string>;
@@ -62,6 +64,7 @@ export const useTaskStore = create<TaskState>(() => ({
   peekId: null,
   peekSeed: null,
   peekFile: null,
+  peekShowingRequestsFor: null,
   pages: new Map(),
   tasks: new Map(),
   busy: new Set(),
@@ -116,7 +119,17 @@ export function openTaskPeek(
   useTaskStore.setState({ peekId: itemId, peekSeed: from, peekFile: file });
 }
 export function closeTaskPeek(): void {
-  useTaskStore.setState({ peekId: null, peekSeed: null, peekFile: null });
+  useTaskStore.setState({
+    peekId: null,
+    peekSeed: null,
+    peekFile: null,
+    peekShowingRequestsFor: null
+  });
+}
+export function setPeekShowingRequestsFor(itemId: string | null): void {
+  useTaskStore.setState((state) =>
+    state.peekShowingRequestsFor === itemId ? state : { peekShowingRequestsFor: itemId }
+  );
 }
 export function clearTaskPeekFile(): void {
   useTaskStore.setState({ peekFile: null });
@@ -407,6 +420,21 @@ export async function moveTaskToChat(input: { itemId: string; sessionId: string 
     refreshTasks({ itemId: input.itemId }),
     refreshQuestions({ session_id: input.sessionId, item_id: input.itemId, space_ids: null })
   ]);
+}
+
+export async function commentTask(itemId: string, body: string): Promise<void> {
+  if (useTaskStore.getState().busy.has(itemId)) return;
+  useTaskStore.setState((state) => ({ busy: new Set(state.busy).add(itemId) }));
+  try {
+    await createSpaceTaskComment(itemId, body);
+  } finally {
+    useTaskStore.setState((state) => {
+      const busy = new Set(state.busy);
+      busy.delete(itemId);
+      return { busy, tasks: retainedTasks({ ...state, busy }, state.pages) };
+    });
+  }
+  void refreshTasks({ itemId }).catch(() => undefined);
 }
 
 export function readTaskResult(result: SpaceWorkPage["results"][number]): Promise<void> {

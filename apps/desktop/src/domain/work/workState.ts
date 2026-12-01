@@ -1,9 +1,4 @@
-import {
-  TASK_BLOCK,
-  TASK_CHANGE,
-  type SpaceTaskStopKind,
-  type TaskChange
-} from "@arden-hq/protocol/spaces/work";
+import { TASK_BLOCK, TASK_CHANGE, type TaskChange } from "@arden-hq/protocol/spaces/work";
 import type { SpaceTask, SpaceTaskStatus, SpaceTaskWaitingOn } from "@/api/spaces";
 
 export type WorkState =
@@ -28,6 +23,8 @@ const STATE_ORDER: WorkState[] = [
   "done",
   "cancelled"
 ];
+export type TaskListGroup = "active" | "waiting" | "finished";
+
 export const STATE_LABEL: Record<WorkState, string> = {
   on_hold: "On hold",
   needs_you: "Asking",
@@ -70,14 +67,25 @@ export function waitOf(item: SpaceTask): SpaceTaskWaitingOn | null {
     : null;
 }
 
-export function stateTone(
-  state: WorkState,
-  stopKind: SpaceTaskStopKind | null
-): "neutral" | "accent" | "ok" | "bad" {
-  if (state === "working") return "accent";
-  if (state === "done") return "ok";
-  if (state === "stopped" && stopKind !== "restart" && stopKind !== "cancelled") return "bad";
-  return "neutral";
+export function taskListGroup(state: WorkState): TaskListGroup {
+  switch (state) {
+    case "needs_you":
+    case "working":
+    case "stopped":
+    case "open":
+      return "active";
+    case "waiting":
+    case "on_hold":
+    case "deferred":
+      return "waiting";
+    case "done":
+    case "cancelled":
+      return "finished";
+  }
+}
+
+export function isHeaderActiveTaskState(state: WorkState): boolean {
+  return state === "needs_you" || state === "working" || state === "stopped";
 }
 
 export const WAIT_TITLE: Record<SpaceTaskWaitingOn, string> = {

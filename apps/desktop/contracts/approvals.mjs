@@ -32,13 +32,8 @@ export default [
     message:
       "Inbox menus open the source chat. Tool permission decisions belong to its inline card."
   },
-  {
-    files: ["src/components/domain/TaskApproval.tsx"],
-    forbid: "JSXOpeningElement[name.name='ApprovalDecisionRow']",
-    message:
-      "Tool approvals are answered inline in their source chat. This summary opens that chat."
-  },
   ...[
+    "src/components/domain/TaskApproval.tsx",
     "src/features/chat/components/ApprovalBanner.tsx",
     "src/features/chat/components/SiteSecretCard.tsx",
     "src/features/chat/automation/AutomationApprovalCard.tsx",

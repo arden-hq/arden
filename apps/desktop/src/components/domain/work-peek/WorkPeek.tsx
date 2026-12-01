@@ -1,34 +1,14 @@
-import { TOOL_CALL_RETURN } from "@arden-hq/protocol/chat";
 import { RUN_QUESTION_STATUS } from "@arden-hq/protocol/runs";
 import { formatDuration } from "@arden-hq/std/time";
 import { useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { openAgentChat } from "@/actions/agentChat";
-import { navigateToAppDestinationRef } from "@/actions/navigation";
 import { closeWorkPeek, retryWorkPeek } from "@/actions/workPeek";
-import { getToolCallApi } from "@/api/chat";
 import { StepGlyph } from "@/components/domain/ActivityRows";
-import { DESTINATION_ICONS } from "@/components/domain/DestinationLink";
-import { useLocalFileOpener } from "@/components/domain/localFileOpener";
-import {
-  AlertCircle,
-  CalendarDays,
-  CheckCircle2,
-  ChevronDown,
-  ChevronLeft,
-  ChevronUp,
-  File01,
-  FilePlus2,
-  FileText,
-  Mail,
-  Sparkles,
-  type ArdenIcon
-} from "@/components/icons";
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronLeft, ChevronUp } from "@/components/icons";
 import { Card, Section, SectionGroup, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { ListState } from "@/components/layout/ListState";
-import { PermissionRecovery } from "@/components/permissions/PermissionRecovery";
 import { Button } from "@/components/ui/Button";
-import { CodeWell } from "@/components/ui/CodeWell";
 import { InlineError } from "@/components/ui/InlineError";
 import { ListRow } from "@/components/ui/ListRow";
 import { MotionMark } from "@/components/ui/MotionMark";
@@ -38,13 +18,7 @@ import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
 import { activityItemStatus } from "@/domain/activity/agent";
 import { operationLabel } from "@/domain/activity/operationLabel";
 import { isActiveAgentStatus } from "@/domain/run/agentStatus";
-import {
-  peekChanges,
-  type ChangeOpen,
-  type ChangedDomain,
-  type PeekChange,
-  CHANGED_DOMAIN
-} from "@/domain/work/peekChanges";
+import { peekChanges } from "@/domain/work/peekChanges";
 import {
   WORK_PEEK_SHOWN,
   foldTail,
@@ -57,8 +31,6 @@ import { useHelperSteps, useHelpersSteps } from "@/hooks/useHelperSteps";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { elapsedSince, useTimeTicker } from "@/hooks/useTimeTicker";
 import { LOAD_PHASE } from "@/lib/data/loadView";
-import { linksBridge } from "@/lib/desktop/bridge";
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
 import {
@@ -81,36 +53,16 @@ import {
   selectTurnSteps
 } from "@/stores/work-peek";
 import { useWorkingStripText } from "@/stores/working-strip-text";
+import { ChangeRows, FullResult, type ResultAddress } from "./WorkPeekParts";
 
 type View =
   | { readonly kind: "first" }
   | { readonly kind: "helper"; readonly child: string }
   | { readonly kind: "step"; readonly id: string; readonly child: string | null };
 
-interface ResultAddress {
-  readonly sessionId: string;
-  readonly turnId: string;
-}
-
-type ToolResultView =
-  | { readonly kind: typeof LOAD_PHASE.ready; readonly retry: number; readonly text: string }
-  | { readonly kind: typeof LOAD_PHASE.failed; readonly retry: number };
-
 const FIRST: View = { kind: "first" };
 const HELPER_STEPS_SHOWN = 8;
 const ROW_END_RESULT_MAX_CHARS = 28;
-
-const CHANGE_ICONS: Readonly<Record<Exclude<ChangedDomain, "file">, ArdenIcon>> = {
-  memory: DESTINATION_ICONS.memory,
-  automation: DESTINATION_ICONS.automation,
-  task: DESTINATION_ICONS.task,
-  space: DESTINATION_ICONS.space,
-  email: Mail,
-  calendar: CalendarDays,
-  document: File01,
-  proposal: Sparkles,
-  other: File01
-};
 
 function stepLabel(item: ActivityItem): string {
   const state = stepState(item);
@@ -437,67 +389,6 @@ function StepBody({
   );
 }
 
-function FullResult({
-  text,
-  address,
-  toolCallId
-}: {
-  readonly text: string | undefined;
-  readonly address: ResultAddress | null;
-  readonly toolCallId: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [asked, setAsked] = useState(false);
-  const change = (next: boolean) => {
-    setOpen(next);
-    if (next) setAsked(true);
-  };
-  return (
-    <Section label="Full result" fold={{ open, onOpenChange: change }}>
-      {asked &&
-        (text !== undefined ? (
-          <CodeWell>{text}</CodeWell>
-        ) : (
-          address !== null && <FetchedResult address={address} toolCallId={toolCallId} />
-        ))}
-    </Section>
-  );
-}
-
-function FetchedResult({
-  address,
-  toolCallId
-}: {
-  readonly address: ResultAddress;
-  readonly toolCallId: string;
-}) {
-  const [retry, setRetry] = useState(0);
-  const [view, setView] = useState<ToolResultView>();
-  const { sessionId, turnId } = address;
-  useAsyncWork(
-    (signal) =>
-      getToolCallApi({ sessionId, turnId, toolCallId }, { signal })
-        .then((response) => {
-          if (!signal.aborted)
-            setView({
-              kind: LOAD_PHASE.ready,
-              retry,
-              text: response.result.kind === TOOL_CALL_RETURN.returned ? response.result.text : ""
-            });
-        })
-        .catch(() => {
-          if (!signal.aborted) setView({ kind: LOAD_PHASE.failed, retry });
-        }),
-    [retry, sessionId, turnId, toolCallId]
-  );
-  if (view?.retry !== retry) return <LoadingSkeleton height="4rem" />;
-  if (view.kind === LOAD_PHASE.failed)
-    return (
-      <LoadFailedError onRetry={() => setRetry(retry + 1)} message="Couldn’t load the result." />
-    );
-  return <CodeWell>{view.text}</CodeWell>;
-}
-
 function FoldRow({
   open,
   count,
@@ -676,60 +567,6 @@ function HelperRows({
           onToggle={() => setOpen(!open)}
         />
       )}
-    </Card>
-  );
-}
-
-function openChange(open: Exclude<ChangeOpen, { readonly kind: "file" }>): void {
-  if (open.kind === "app") void navigateToAppDestinationRef(open.destination);
-  else void linksBridge().openExternal(open.url);
-}
-
-function FileChangeRow({ change, path }: { readonly change: PeekChange; readonly path: string }) {
-  const { recovering, retry, open, dismiss } = useLocalFileOpener(path, change.name);
-  return (
-    <>
-      <ChangeRow change={change} onOpen={open} />
-      {recovering && <PermissionRecovery onRetry={retry} onDismiss={dismiss} />}
-    </>
-  );
-}
-
-function ChangeRow({
-  change,
-  onOpen
-}: {
-  readonly change: PeekChange;
-  readonly onOpen: (() => void) | undefined;
-}) {
-  let Icon = change.made === "created" ? FilePlus2 : FileText;
-  if (change.domain !== CHANGED_DOMAIN.file) Icon = CHANGE_ICONS[change.domain];
-  return (
-    <ListRow
-      as={onOpen === undefined ? "div" : "button"}
-      lead={<Icon size={ICON.XS} />}
-      label={change.name}
-      tag={change.detail === null ? undefined : <span className="text-muted">{change.detail}</span>}
-      onClick={onOpen}
-    />
-  );
-}
-
-function ChangeRows({ changes }: { readonly changes: readonly PeekChange[] }) {
-  return (
-    <Card kind="rows">
-      {changes.map((change) => {
-        const { open } = change;
-        if (open?.kind === "file")
-          return <FileChangeRow key={change.ref} change={change} path={open.path} />;
-        return (
-          <ChangeRow
-            key={change.ref}
-            change={change}
-            onOpen={open === null ? undefined : () => openChange(open)}
-          />
-        );
-      })}
     </Card>
   );
 }

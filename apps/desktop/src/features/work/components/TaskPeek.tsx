@@ -1,5 +1,5 @@
-import { useId, useMemo, useRef, useState } from "react";
-import { AnimatePresence } from "motion/react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { APPROVAL_CARD, previewMarkup } from "@arden-hq/protocol/chat";
 import {
   RUN_PAGE,
@@ -7,19 +7,23 @@ import {
   RUN_QUESTION_STATE,
   RUN_QUESTION_STATUS
 } from "@arden-hq/protocol/runs";
+import type { TokenCap } from "@arden-hq/protocol/settings";
 import {
   CRITERION_MET,
   EVENT_ITEM,
+  isTaskUnfinished,
   TASK_BLOCK,
   TASK_BODY,
   TASK_CHANGE,
+  TASK_HOLD,
   TASK_NEXT_ATTEMPT,
   TASK_SPACE,
+  TASK_STATUS,
   type SpaceTask,
   type SpaceWorkPage,
   type TaskChange
 } from "@arden-hq/protocol/spaces/work";
-import { iconKeyForText } from "@/domain/activity/callWords";
+import { openAgentChat } from "@/actions/agentChat";
 import {
   navigateToRun,
   navigateToSession,
@@ -27,67 +31,71 @@ import {
   navigateToTaskHome,
   navigateToTaskSource
 } from "@/actions/navigation";
-import { StepGlyph } from "@/components/domain/ActivityRows";
+import { AskBlock } from "@/components/domain/AskBlock";
 import { GooglePermissionIssues } from "@/components/domain/GooglePermissionIssues";
 import { LoadFailure } from "@/components/domain/LoadFailure";
+import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { TaskApproval } from "@/components/domain/TaskApproval";
 import { TaskResultContent } from "@/components/domain/TaskResultContent";
+import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { WikiLinks } from "@/components/domain/WikiLinks";
-import {
-  Briefcase,
-  Calendar,
-  ChevronRight,
-  Clock,
-  History,
-  MessageSquare,
-  Sparkles
-} from "@/components/icons";
+import { ChevronLeft, ChevronRight, UserAdd01 } from "@/components/icons";
 import { DatedEntries } from "@/components/layout/DatedEntries";
-import { Card, Section, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
-import { Links } from "@/components/layout/Links";
-import { TaskMeaning } from "@/components/layout/TaskMeaning";
+import { Card, Section, SectionGroup, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { TaskNoteBody, TaskStep, TaskSteps } from "@/components/layout/TaskNote";
-import { TaskState } from "@/components/layout/TaskState";
-import { BlurSwap } from "@/components/ui/BlurSwap";
-import { BareButton, Button } from "@/components/ui/Button";
+import {
+  TaskAskCard,
+  TaskBriefPreview,
+  TaskBriefToggle,
+  TaskCapChoiceGroup,
+  TaskEvidencePill,
+  TaskHero,
+  TaskLiveCard,
+  TaskNoticeCard,
+  TaskProseLine,
+  TaskSkeletonBody,
+  TaskSteerBar
+} from "@/components/layout/TaskPeekLayout";
+import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { FactChip, FactChips } from "@/components/ui/FactList";
+import { HeadTrigger } from "@/components/ui/HeadTrigger";
 import { InlineError } from "@/components/ui/InlineError";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
-import { CONTENT_LINE, ListRow } from "@/components/ui/ListRow";
+import { ListRow } from "@/components/ui/ListRow";
 import { Markdown } from "@/components/ui/Markdown";
-import { MoreRow } from "@/components/ui/PanelRows";
-import { PresenceRise } from "@/components/ui/PresenceRise";
+import { MotionMark } from "@/components/ui/MotionMark";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Spinner } from "@/components/ui/Spinner";
-import { StepsRing } from "@/components/ui/StepsRing";
-import { TabPanel } from "@/components/ui/TabPanels";
-import { createTabs } from "@/components/ui/Tabs";
 import { useFold } from "@/components/ui/useFold";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
 import { useRetainedPeek } from "@/components/workspace/useRetainedPeek";
 import { WorkspaceResizeHandle } from "@/components/workspace/WorkspaceResizeHandle";
+import { isActiveAgentStatus } from "@/domain/run/agentStatus";
 import { criteriaOf } from "@/domain/task/criteria";
-import { taskMeaning, taskViewTruth } from "@/domain/task/taskTruth";
+import { taskEffectiveState, taskViewTruth } from "@/domain/task/taskTruth";
 import { useCopy } from "@/hooks/useCopy";
 import { localWidth } from "@/hooks/useDragWidth";
+import { useHelperSteps } from "@/hooks/useHelperSteps";
 import { useMutationState } from "@/hooks/useMutationState";
 import { useRefReader } from "@/hooks/useRefReader";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 import { useHeldForOutage } from "@/lib/desktop/serviceScreen";
-import { withCssVars } from "@/lib/dom/cssVars";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { formatRelativePastAgo } from "@/lib/format/format";
 import { toggleTaskItem } from "@/lib/markdown/markdownTasks";
-import { BLUR, ROUTE_FADE_TRANSITION } from "@/lib/motion/tokens";
 import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useSubscription } from "@/lib/react/useSubscription";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
+import { agentsWorkingFor, selectAgentActivityRows } from "@/stores/background-agent-domain";
 import { useQuestionScope } from "@/stores/questions";
+import { openSpacePanel } from "@/stores/space-panel";
 import {
   changeTask,
   closeTaskPeek,
+  commentTask,
+  setPeekShowingRequestsFor,
   stopFailure,
   stopTask,
   useTaskPage,
@@ -95,34 +103,37 @@ import {
 } from "@/stores/tasks";
 import {
   evidenceLink,
-  isSpaceChat,
+  isTokenBudgetStop,
   parseTaskNote,
-  recordNextMeaning,
+  sameTokenCap,
+  stopKindOf,
+  stopLabel,
   stopReasonOf,
   taskBodyText,
-  taskFactWords,
   taskHistoryRows,
   taskHomeName,
   taskRecord,
   taskRunChatId,
-  taskRunEndedAt,
   taskRunning,
   taskRunResultText,
+  taskSourceName,
+  taskStatusSummary,
+  taskStepLabel,
+  taskWaitDescription,
   TICKET_MAX,
   TICKET_REST,
-  unrepeatedRunWords,
-  type TaskPeekContentTo,
-  type TaskPeekTab
+  tokenCapLabel,
+  tokenCapUpgradeOptions,
+  unrepeatedRunWords
 } from "../lib/taskPeek";
-import {
-  TaskAgentsChip,
-  TaskEvidence,
-  TaskMoveChat,
-  type TaskEvidenceHandle
-} from "./TaskEvidence";
-import { TaskPeekStateRow } from "./TaskPeekStateRow";
+import { ActivityStepRow, TaskActivityBody, type TaskActivitySubView } from "./TaskActivityView";
+import { TaskEvidence, TaskFilesSection, type TaskEvidenceHandle } from "./TaskEvidence";
+import { TaskPeekMenu } from "./TaskPeekMenus";
 
-const { Tabs, Tab } = createTabs<TaskPeekTab>();
+type PeekView = { readonly kind: "main" } | TaskActivitySubView;
+
+const MAIN_VIEW: PeekView = { kind: "main" };
+const LIVE_PREVIEW_STEPS = 2;
 const TICKET_WIDTH = localWidth("arden.desktop.work.ticketWidth", TICKET_REST);
 const documentRoot = () => document.documentElement;
 
@@ -153,7 +164,7 @@ function TaskPeekQuery({
   );
   const known = item ?? seed;
   const truth = taskViewTruth({ phase, hasItem: Boolean(item && page) });
-  const [titleOpen, setTitleOpen] = useState(false);
+
   return (
     <div className="task-peek-host">
       <PeekSurface
@@ -174,33 +185,36 @@ function TaskPeekQuery({
           label="Resize task panel"
           className="max-[900px]:hidden"
         />
-        <SurfaceHead
-          title={known?.text ?? "Task"}
-          wrap={titleOpen ? "open" : "clamped"}
-          onTitleClick={() => setTitleOpen((current) => !current)}
-          onClose={closeTaskPeek}
-          closeLabel="Close task panel"
-        />
-        {truth.kind === "refreshing" && <Spinner label="Refreshing Task" />}
-        {(truth.kind === "failed" || truth.kind === "stale") && (
-          <TaskState>
-            <InlineError onRetry={retry}>{truth.message}</InlineError>
-          </TaskState>
-        )}
-        {item && page && (
+        {item && page ? (
           <TaskPeekContent
             key={itemId}
             item={item}
             page={page}
             home={home}
-            mutable={truth.mutable}
+            truth={truth}
+            onRetry={retry}
           />
-        )}
-        {!(item && page) && truth.kind === "loading" && <Skeleton height="6rem" />}
-        {!(item && page) && truth.kind === "unavailable" && (
-          <TaskState>
-            <InlineError tone="muted">{truth.message}</InlineError>
-          </TaskState>
+        ) : (
+          <>
+            <SurfaceHead
+              title={known?.text ?? "Task"}
+              onClose={closeTaskPeek}
+              closeLabel="Close task panel"
+            />
+            <SurfaceBody kind="peek">
+              {truth.kind === "loading" && <TaskSkeletonBody title={known?.text} />}
+              {truth.kind === "failed" && (
+                <TaskNoticeCard tone="danger">
+                  <InlineError onRetry={retry}>{truth.message}</InlineError>
+                </TaskNoticeCard>
+              )}
+              {truth.kind === "unavailable" && (
+                <TaskNoticeCard>
+                  <InlineError tone="muted">{truth.message}</InlineError>
+                </TaskNoticeCard>
+              )}
+            </SurfaceBody>
+          </>
         )}
       </PeekSurface>
     </div>
@@ -211,13 +225,16 @@ function TaskPeekContent({
   item,
   page,
   home,
-  mutable
+  truth,
+  onRetry
 }: {
   item: SpaceTask;
   page: SpaceWorkPage;
   home: string | null;
-  mutable: boolean;
+  truth: ReturnType<typeof taskViewTruth>;
+  onRetry: () => void;
 }) {
+  const mutable = truth.mutable;
   const sessions = useStore((state) => state.sessions);
   const {
     questions,
@@ -237,34 +254,28 @@ function TaskPeekContent({
   const busy = useTaskStore((state) => state.busy.has(item.item_id));
   const { error, fail: setError } = useMutationState();
   const [copied, copy] = useCopy();
-  const [choosingChat, setChoosingChat] = useState(false);
-  const [tab, setTab] = useState<TaskPeekTab>("updates");
-  const [jump, setJump] = useState<{ readonly to: TaskPeekContentTo; readonly n: number }>({
-    to: "steps",
-    n: 0
-  });
-  const panelId = useId();
+  const [view, setView] = useState<PeekView>(MAIN_VIEW);
+  const [briefExpanded, setBriefExpanded] = useState(false);
+  const [steerDraft, setSteerDraft] = useState("");
+  const [pickedCap, setPickedCap] = useState<TokenCap | null>(null);
   const evidence = useRef<TaskEvidenceHandle>(null);
   const evidenceHandle = useRefReader(evidence);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const stepsRef = useRef<HTMLDivElement>(null);
-  const criteriaRef = useRef<HTMLDivElement>(null);
+
   const origin = item.sources.find((source) => source.kind === "chat");
+  const sourceName = taskSourceName(item, sessions);
   const run = page.runs.find((attempt) => attempt.item_id === item.item_id);
-  const meaning = recordNextMeaning(
+  const { state, asking } = taskEffectiveState({
     item,
-    taskMeaning({
-      item,
-      openQuestions: pendingQuestions.length,
-      pendingApprovals: taskApprovals.length,
-      attempts: run?.attempt_count ?? 0,
-      activeRun: taskRunning(run)
-    })
-  );
-  const state = meaning.state;
-  const asking = meaning.kind === "actionable";
-  const pending = asking ? pendingQuestions : [];
-  const approvals = asking ? taskApprovals : [];
+    openQuestions: pendingQuestions.length,
+    pendingApprovals: taskApprovals.length
+  });
+  const activeView: PeekView = run ? view : MAIN_VIEW;
+  const hasRequests = pendingQuestions.length > 0 || taskApprovals.length > 0;
+  useSubscription(() => {
+    setPeekShowingRequestsFor(activeView.kind === "main" ? item.item_id : null);
+    return () => setPeekShowingRequestsFor(null);
+  }, [activeView.kind, item.item_id]);
   const result = page.results.find((entry) => entry.item_id === item.item_id);
   const events = page.events.filter(
     (event) => event.item.kind === EVENT_ITEM.item && event.item.item_id === item.item_id
@@ -278,11 +289,18 @@ function TaskPeekContent({
     sessionId: run?.session_id ?? null,
     runId: state === "working" && run ? taskRunChatId(run) : null
   });
-  const progressIcon = progress.line ? iconKeyForText(progress.line) : null;
-  const context = note.description?.split(/\n\s*\n/)[0]?.trim() || null;
-  const meaningContext = context && context !== item.text.trim() ? context : null;
+  const helpers = useStore(
+    useShallow((s) => (run ? agentsWorkingFor(selectAgentActivityRows(s), run.session_id) : []))
+  );
+  const workingHelpers = helpers.filter((agent) => isActiveAgentStatus(agent.status));
+  const runSteps = useHelperSteps({
+    childSessionId: run?.session_id ?? null,
+    refreshKey: `${item.updated_at}:${progress.line ?? ""}:${run?.attempt_count ?? 0}`
+  });
+
   const fail = (title: string, action: string, cause: unknown, refused = "Try again.") =>
     setError(`${title} ${reportActionFailure(`${action} ${item.item_id}`, cause, { refused })}`);
+
   const openSource = () => {
     if (!origin) return;
     void navigateToTaskSource(origin)
@@ -292,60 +310,17 @@ function TaskPeekContent({
       })
       .catch((cause: unknown) => fail("Couldn’t open the source Chat.", "open Task source", cause));
   };
-  const history = taskHistoryRows(item, events, page.comments, questions);
-  const earlier = useFold(history);
-  const recent = earlier.shown.map((row) => ({
-    id: row.id,
-    at: row.at,
-    verb: row.verb,
-    content: (
-      <WikiLinks>
-        <Markdown content={row.text} className="typeset-compact" />
-      </WikiLinks>
-    )
-  }));
-  const stopReason = stopReasonOf(item);
-  const stoppedRunWords = unrepeatedRunWords(taskRunResultText(run), stopReason, result?.text);
-  const saidSomething =
-    history.length > 0 ||
-    state === "on_hold" ||
-    (state === "stopped" && (Boolean(stopReason) || stoppedRunWords !== null));
-  const record = taskRecord(item);
-  const latest = record ?? (result ? { text: result.text, at: result.created_at } : null);
-  const runs = run?.attempt_count ?? 0;
-  const endedAt = taskRunEndedAt(run);
-  const next =
-    item.owner === "worker" &&
-    item.status === "open" &&
-    item.block.kind === TASK_BLOCK.unblocked &&
-    item.next_attempt.kind === TASK_NEXT_ATTEMPT.at
-      ? item.next_attempt.at
-      : null;
-  const stepsDone = note.steps.filter((step) => step.done).length;
-  const stopState = useTaskStore((s) => s.stops.get(item.item_id));
-  const stopInFlight = stopState?.phase === "requested";
-  const stopLocked = stopInFlight || stopState?.phase === "acknowledged";
-  useAfterLayout(() => bodyRef.current?.scrollTo({ top: 0 }), [item.item_id]);
-  useAfterLayout(() => {
-    if (jump.n > 0)
-      (jump.to === "steps" ? stepsRef : criteriaRef).current?.scrollIntoView({ block: "start" });
-  }, [jump]);
-  const update = async (changes: ReadonlyArray<TaskChange>) => {
-    if (!mutable || busy) return;
-    setError(null);
-    try {
-      await changeTask(item, changes);
-    } catch (cause) {
-      fail("Couldn’t save this change.", "change Task", cause, "Review the Task and try again.");
+
+  const openSpaceHome = () => {
+    if (item.space.kind === TASK_SPACE.space) {
+      openSpacePanel(item.space.space_id, "tasks");
+      return;
     }
+    void navigateToTaskHome(item)
+      .then(closeTaskPeek)
+      .catch((cause: unknown) => fail("Couldn’t open the Task home.", "open Task home", cause));
   };
-  const stop = async () => {
-    if (!taskRunning(run) || stopLocked) return;
-    setError(null);
-    await stopTask(item);
-    const failure = stopFailure(useTaskStore.getState().stops.get(item.item_id));
-    if (failure !== null) setError(failure);
-  };
+
   const openRun = () => {
     if (!run) return;
     const chatRunId = taskRunChatId(run);
@@ -355,283 +330,371 @@ function TaskPeekContent({
       .then(closeTaskPeek)
       .catch((cause: unknown) => fail("Couldn’t open the run.", "open Task run", cause));
   };
-  const locked = !mutable || busy;
-  const chrome = pending.length > 0 || questionPhase === LOAD_PHASE.error;
-  const jumpTo = (to: TaskPeekContentTo) => {
-    setTab("note");
-    setJump((current) => ({ to, n: current.n + 1 }));
+
+  const update = async (changes: ReadonlyArray<TaskChange>) => {
+    if (!mutable || busy) return;
+    setError(null);
+    try {
+      await changeTask(item, changes);
+    } catch (cause) {
+      fail("Couldn’t save this change.", "change Task", cause, "Review the Task and try again.");
+    }
   };
+
+  const stopState = useTaskStore((s) => s.stops.get(item.item_id));
+  const stopInFlight = stopState?.phase === "requested";
+  const stopLocked = stopInFlight || stopState?.phase === "acknowledged";
+
+  const stop = async () => {
+    if (!taskRunning(run) || stopLocked) return;
+    setError(null);
+    await stopTask(item);
+    const failure = stopFailure(useTaskStore.getState().stops.get(item.item_id));
+    if (failure !== null) setError(failure);
+  };
+
+  const sendSteer = async () => {
+    const trimmed = steerDraft.trim();
+    if (!mutable || busy || trimmed === "") return;
+    setError(null);
+    try {
+      await commentTask(item.item_id, trimmed);
+      setSteerDraft("");
+    } catch (cause) {
+      fail("Couldn’t send your note.", "steer Task", cause);
+    }
+  };
+
+  useAfterLayout(() => bodyRef.current?.scrollTo({ top: 0 }), [item.item_id, view.kind]);
+
+  const history = taskHistoryRows(item, events, page.comments, questions, sourceName);
+  const earlier = useFold(history);
+  const recentHistory = earlier.shown.map((row) => ({
+    id: row.id,
+    at: row.at,
+    verb: row.verb,
+    content:
+      row.sourceChat !== undefined && origin ? (
+        <span>
+          {row.text}{" "}
+          <Button textRole="inline" onClick={openSource}>
+            {row.sourceChat}
+          </Button>
+        </span>
+      ) : (
+        <WikiLinks>
+          <Markdown content={row.text} className="typeset-compact" />
+        </WikiLinks>
+      )
+  }));
+
+  const stopReason = stopReasonOf(item);
+  const stopKind = stopKindOf(item);
+  const tokenCapStopped = state === "stopped" && isTokenBudgetStop(item, stopReason);
+  const capOptions = tokenCapStopped ? tokenCapUpgradeOptions(item.token_budget) : [];
+  const chosenCap = pickedCap ?? capOptions[0] ?? null;
+  const stoppedRunWords = unrepeatedRunWords(taskRunResultText(run), stopReason, result?.text);
+  const record = taskRecord(item);
+  const latest = record ?? (result ? { text: result.text, at: result.created_at } : null);
+  const wakeAt = item.next_attempt.kind === TASK_NEXT_ATTEMPT.at ? item.next_attempt.at : null;
+  const stepsDone = note.steps.filter((step) => step.done).length;
+  const locked = !mutable || busy;
+  const statusSummary = taskStatusSummary({ item, state, run, stopState });
+  const waitText = state === "waiting" ? taskWaitDescription(item) : null;
+  const unfinished = isTaskUnfinished(item.status);
+  const liveLine = state === "working" && !progress.terminal && !asking ? progress.line : null;
+  const recentSteps = runSteps.steps.slice(-LIVE_PREVIEW_STEPS);
+  const lastRecentStep = recentSteps.at(-1);
+  const hasBrief = Boolean(note.description || note.more || rules.length > 0);
+  const briefLength = (note.description?.length ?? 0) + (note.more?.length ?? 0);
+  const briefLong =
+    briefLength > 180 || (note.more !== null && note.more !== "") || rules.length > 0;
+  const briefDefaultOpen = !briefLong || (latest === null && state !== "working" && !asking);
+  const showFullBrief = briefDefaultOpen || briefExpanded;
+
+  const selectedHelper =
+    activeView.kind === "helper" ||
+    (activeView.kind === "step" && activeView.childSessionId !== null)
+      ? helpers.find((agent) => agent.childSessionId === activeView.childSessionId)
+      : undefined;
+
+  let head: ReactNode;
+  if (activeView.kind === "main") {
+    head = (
+      <SurfaceHead
+        title={
+          home !== null ? (
+            <HeadTrigger aria-label={`Open ${home}`} onClick={openSpaceHome}>
+              {item.space.kind === TASK_SPACE.space ? (
+                <SpaceName spaceKey={item.space.space_id}>{home}</SpaceName>
+              ) : (
+                home
+              )}
+            </HeadTrigger>
+          ) : (
+            "Task"
+          )
+        }
+        actions={
+          <>
+            {truth.kind === "refreshing" && <Spinner label="Refreshing Task" />}
+            <TaskPeekMenu
+              item={item}
+              state={state}
+              run={run}
+              locked={locked}
+              stopLocked={stopLocked}
+              update={update}
+              stop={stop}
+              openSource={openSource}
+              openActivity={() => setView({ kind: "activity" })}
+              openRun={openRun}
+              addFile={() => evidenceHandle()?.pick()}
+            />
+          </>
+        }
+        onClose={closeTaskPeek}
+        closeLabel="Close task panel"
+      />
+    );
+  } else if (activeView.kind === "activity") {
+    head = (
+      <SurfaceHead
+        back={
+          <Button
+            iconOnly
+            variant="ghost"
+            aria-label="Back"
+            title="Back"
+            onClick={() => setView(MAIN_VIEW)}
+          >
+            <ChevronLeft size={ICON.SM} />
+          </Button>
+        }
+        title="Activity"
+        actions={
+          run && (
+            <Button size="xs" variant="ghost" onClick={openRun}>
+              Transcript
+            </Button>
+          )
+        }
+        onClose={closeTaskPeek}
+        closeLabel="Close task panel"
+      />
+    );
+  } else if (activeView.kind === "helper") {
+    head = (
+      <SurfaceHead
+        back={
+          <Button
+            iconOnly
+            variant="ghost"
+            aria-label="Back"
+            title="Back"
+            onClick={() => setView({ kind: "activity" })}
+          >
+            <ChevronLeft size={ICON.SM} />
+          </Button>
+        }
+        title={selectedHelper?.command ?? "Helper"}
+        actions={
+          selectedHelper && (
+            <Button size="xs" variant="ghost" onClick={() => openAgentChat(selectedHelper)}>
+              Open chat
+            </Button>
+          )
+        }
+        onClose={closeTaskPeek}
+        closeLabel="Close task panel"
+      />
+    );
+  } else {
+    const parentChild = activeView.childSessionId;
+    head = (
+      <SurfaceHead
+        back={
+          <Button
+            iconOnly
+            variant="ghost"
+            aria-label="Back"
+            title="Back"
+            onClick={() =>
+              setView(
+                parentChild === null
+                  ? { kind: "activity" }
+                  : { kind: "helper", childSessionId: parentChild }
+              )
+            }
+          >
+            <ChevronLeft size={ICON.SM} />
+          </Button>
+        }
+        title={activeView.title}
+        onClose={closeTaskPeek}
+        closeLabel="Close task panel"
+      />
+    );
+  }
+
+  let primaryAction: ReactNode = null;
+  if (taskRunning(run)) {
+    primaryAction = (
+      <Button
+        size="sm"
+        variant="quiet"
+        disabled={stopLocked}
+        aria-live="polite"
+        aria-busy={stopInFlight ? true : undefined}
+        onClick={() => void stop()}
+      >
+        {stopLabel(stopInFlight, stopState)}
+      </Button>
+    );
+  } else if (state === "on_hold" && item.hold.kind === TASK_HOLD.held && !asking) {
+    primaryAction = (
+      <Button
+        size="sm"
+        variant="quiet"
+        disabled={locked || questionPhase !== LOAD_PHASE.ready}
+        onClick={() =>
+          void update([{ kind: TASK_CHANGE.block, block: { kind: TASK_BLOCK.unblocked } }])
+        }
+      >
+        Resume
+      </Button>
+    );
+  } else if ((state === "waiting" || state === "deferred") && item.owner === "worker" && !asking) {
+    primaryAction = (
+      <Button
+        size="sm"
+        variant="quiet"
+        disabled={locked}
+        onClick={() =>
+          void update([
+            ...(item.status === TASK_STATUS.deferred
+              ? [{ kind: TASK_CHANGE.status, status: TASK_STATUS.open } as const]
+              : []),
+            { kind: TASK_CHANGE.block, block: { kind: TASK_BLOCK.unblocked } },
+            {
+              kind: TASK_CHANGE.next_attempt,
+              next_attempt: { kind: TASK_NEXT_ATTEMPT.at, at: new Date().toISOString() }
+            }
+          ])
+        }
+      >
+        Check now
+      </Button>
+    );
+  } else if (state === "stopped" && !tokenCapStopped && item.owner === "worker" && !asking) {
+    primaryAction = (
+      <Button
+        size="sm"
+        variant="quiet"
+        disabled={locked || wakeAt !== null}
+        onClick={() =>
+          void update([
+            {
+              kind: TASK_CHANGE.next_attempt,
+              next_attempt: { kind: TASK_NEXT_ATTEMPT.at, at: new Date().toISOString() }
+            }
+          ])
+        }
+      >
+        {wakeAt !== null ? "Retry scheduled" : "Retry"}
+      </Button>
+    );
+  } else if (state === "done" || state === "cancelled") {
+    primaryAction = (
+      <Button
+        size="sm"
+        variant="quiet"
+        disabled={locked}
+        onClick={() => void update([{ kind: TASK_CHANGE.status, status: TASK_STATUS.open }])}
+      >
+        Reopen
+      </Button>
+    );
+  }
+
+  const updateMeta =
+    latest !== null && formatRelativePastAgo(latest.at) !== statusSummary.meta
+      ? formatRelativePastAgo(latest.at)
+      : undefined;
 
   return (
     <>
-      <TaskMeaning
-        context={
-          meaningContext && (
-            <WikiLinks>
-              <Markdown content={meaningContext} className="typeset-compact" />
-            </WikiLinks>
-          )
-        }
-        actor={meaning.actor}
-        action={
-          typeof meaning.action === "string" ? (
-            <WikiLinks>
-              <Markdown content={meaning.action} className="typeset-compact" />
-            </WikiLinks>
-          ) : (
-            meaning.action
-          )
-        }
-      >
-        <Links
-          links={[
-            ...(origin
-              ? [
-                  {
-                    key: "source",
-                    icon: <MessageSquare size={ICON.SM} aria-hidden />,
-                    label: "Source chat",
-                    onOpen: openSource
-                  }
-                ]
-              : []),
-            ...(run
-              ? [
-                  {
-                    key: "worker",
-                    icon: <History size={ICON.SM} aria-hidden />,
-                    label: "Worker chat",
-                    onOpen: openRun
-                  }
-                ]
-              : [])
-          ]}
-        />
-      </TaskMeaning>
-
-      <FactChips className={`flex-none mt-2.5 ${CONTENT_LINE}`} aria-label="Task facts">
-        {home !== null && (
-          <FactChip onClick={() => void navigateToTaskHome(item)}>
-            {item.space.kind === TASK_SPACE.loose ? (
-              <MessageSquare size={ICON.SM} aria-hidden />
-            ) : (
-              <Briefcase size={ICON.SM} aria-hidden />
-            )}
-            {home}
-          </FactChip>
-        )}
-        <FactChip>
-          <Calendar size={ICON.SM} aria-hidden />
-          {taskFactWords.created(item.created_at)}
-        </FactChip>
-        {runs > 0 && run && (
-          <FactChip
-            detail={endedAt === null ? undefined : `Last run ${formatRelativePastAgo(endedAt)}`}
-            onClick={openRun}
-          >
-            <History size={ICON.SM} aria-hidden />
-            {taskFactWords.runs(runs)}
-          </FactChip>
-        )}
-        {run && <TaskAgentsChip sessionId={run.session_id} />}
-        {next && (
-          <FactChip>
-            <Clock size={ICON.SM} aria-hidden />
-            {taskFactWords.next(next)}
-          </FactChip>
-        )}
-        {item.status === "deferred" && (
-          <FactChip>
-            <Clock size={ICON.SM} aria-hidden />
-            {taskFactWords.wakes(item.next_attempt)}
-          </FactChip>
-        )}
-        {item.capture.basis === "inferred" && (
-          <FactChip detail={item.capture.reason ?? undefined}>
-            <Sparkles size={ICON.SM} aria-hidden />
-            {taskFactWords.suggested}
-          </FactChip>
-        )}
-        {note.steps.length > 0 && (
-          <FactChip onClick={() => jumpTo("steps")}>
-            <StepsRing done={stepsDone} total={note.steps.length} />
-            {taskFactWords.steps(stepsDone, note.steps.length)}
-          </FactChip>
-        )}
-        {criteria.length > 0 && (
-          <FactChip onClick={() => jumpTo("criteria")}>
-            <StepsRing done={criteriaMet} total={criteria.length} />
-            {taskFactWords.criteria(criteriaMet, criteria.length)}
-          </FactChip>
-        )}
-      </FactChips>
-
-      <TaskPeekStateRow
-        item={item}
-        state={state}
-        asking={asking}
-        run={run}
-        locked={locked}
-        questionsReady={questionPhase === LOAD_PHASE.ready}
-        stopState={stopState}
-        stopInFlight={stopInFlight}
-        stopLocked={stopLocked}
-        update={update}
-        stop={stop}
-        openSource={openSource}
-        moveToChat={() => {
-          setTab("updates");
-          setChoosingChat(true);
-        }}
-        addFile={() => {
-          setTab("note");
-          evidenceHandle()?.pick();
-        }}
-        invalidWake={() => setError("Choose a future wake date.")}
-        live={
-          state === "working" &&
-          !progress.terminal &&
-          run &&
-          !asking &&
-          (progress.line !== null || progressIcon) && (
-            <ListRow
-              as="button"
-              hang
-              aria-label={progress.line === null ? "Open the run in Chat" : undefined}
-              aria-description="Open the run in Chat"
-              tooltip="Open the run in Chat"
-              onClick={openRun}
-              lead={
-                <BlurSwap swapKey={progressIcon ?? "none"} variant="roll" blur={BLUR.iconSwap}>
-                  {progressIcon ? <StepGlyph iconKey={progressIcon} errored={false} /> : null}
-                </BlurSwap>
-              }
-              label={
-                progress.line !== null && (
-                  <BlurSwap swapKey={progress.line} className="max-w-full">
-                    <span className="truncate dp-running-text">
-                      {progress.line}
-                      {progress.stale && (
-                        <>
-                          {" "}
-                          <small>Updating…</small>
-                        </>
-                      )}
-                    </span>
-                  </BlurSwap>
-                )
-              }
-              end={{ kind: "chevron", node: <ChevronRight aria-hidden size={ICON.SM} /> }}
-            />
-          )
-        }
-        rule={chrome}
-      />
-
-      <AnimatePresence initial={false}>
-        {chrome && (
-          <PresenceRise
-            key="asks"
-            className={`flex-none pt-3.5 pb-4 [&>*+*]:mt-3 ${CONTENT_LINE}`}
-            enter={ROUTE_FADE_TRANSITION}
-          >
-            {pending.length > 0 && (
-              <section className="[&>*+*]:mt-3">
-                {pending.map((question) => (
-                  <p
-                    key={question.question_id}
-                    className="flex flex-wrap items-baseline gap-y-1 gap-x-2.5 my-0 text-[length:var(--text-label)] leading-[var(--leading-reading)] text-ink"
-                    data-question-id={question.question_id}
-                  >
-                    <span className="min-w-0 [text-wrap:pretty]">{question.content.prompt}</span>
-                    <BareButton
-                      className="text-ink type-[inherit] font-medium underline decoration-line-strong underline-offset-[3px] cursor-default whitespace-nowrap hover:decoration-ink"
-                      onClick={() => {
-                        void navigateToTaskAnswer(question).then((opened) => {
-                          if (opened) closeTaskPeek();
-                        });
-                      }}
-                    >
-                      {isSpaceChat(sessions, question.destination_session_id)
-                        ? "Answer in the Space chat ›"
-                        : "Answer in the chat ›"}
-                    </BareButton>
-                  </p>
-                ))}
-              </section>
-            )}
-            {questionPhase === LOAD_PHASE.error && !questionsHeld && (
-              <LoadFailure kind="questions" onRetry={retryQuestions} />
-            )}
-          </PresenceRise>
-        )}
-      </AnimatePresence>
-
-      <div
-        className={`flex items-center flex-none ${chrome ? "mt-0.5" : ""} ${CONTENT_LINE}`}
-        data-line=""
-      >
-        <Tabs value={tab} onChange={setTab} variant="pill" label="Show">
-          <Tab value="updates" controls={`${panelId}-updates`}>
-            Updates
-          </Tab>
-          <Tab value="note" controls={`${panelId}-note`}>
-            Description
-          </Tab>
-        </Tabs>
-      </div>
-
+      {head}
       <SurfaceBody kind="peek" ref={bodyRef}>
-        <TabPanel id={`${panelId}-updates`} label="Updates" kind="task" active={tab === "updates"}>
-          {state === "on_hold" && (
-            <p className="text-muted">On hold. Arden won’t check again until you resume it.</p>
-          )}
-          {state === "stopped" && stopReason && (
-            <p className="text-muted">
-              <InlineMarkup text={previewMarkup(stopReason) ?? stopReason} />
-            </p>
-          )}
-          {state === "stopped" && stoppedRunWords && (
-            <div className="text-muted">
-              <WikiLinks>
-                <Markdown content={stoppedRunWords} className="typeset-compact" />
-              </WikiLinks>
-            </div>
-          )}
-          {latest !== null || approvals.length > 0 ? (
-            <section
-              className="task-peek__result"
-              style={withCssVars({ "--hang": "var(--space-2-5)" })}
-              data-hangs=""
-            >
-              <Card>
-                {latest !== null && (
-                  <Section
-                    label={item.status === "done" ? "Result" : "Latest update"}
-                    meta={formatRelativePastAgo(latest.at)}
-                    fold
-                    end={{
-                      kind: "text",
-                      node: (
-                        <Button textRole="metadata" onClick={() => void copy(latest.text)}>
-                          {copied ? "Copied" : "Copy"}
+        {activeView.kind !== "main" && run ? (
+          <TaskActivityBody
+            sessionId={run.session_id}
+            view={activeView}
+            liveLine={liveLine}
+            helpers={helpers}
+            steps={runSteps}
+            onOpenHelper={(childSessionId) => setView({ kind: "helper", childSessionId })}
+            onOpenStep={(step, childSessionId) =>
+              setView({
+                kind: "step",
+                stepId: step.id,
+                childSessionId,
+                title: taskStepLabel(step)
+              })
+            }
+          />
+        ) : (
+          <SectionGroup>
+            <TaskHero
+              title={item.text}
+              glyph={
+                <TaskStateGlyph
+                  state={stopState?.phase === "acknowledged" ? "working" : state}
+                  danger={stopKind !== "restart" && stopKind !== "cancelled"}
+                />
+              }
+              label={statusSummary.label}
+              meta={statusSummary.meta}
+              action={primaryAction}
+            />
+
+            {truth.kind === "stale" && (
+              <TaskNoticeCard tone="warn">
+                <InlineError onRetry={onRetry}>{truth.message}</InlineError>
+              </TaskNoticeCard>
+            )}
+
+            {hasRequests && (
+              <>
+                {pendingQuestions.map((question) => (
+                  <TaskAskCard key={question.question_id}>
+                    <AskBlock
+                      question={question}
+                      task={item}
+                      head={false}
+                      mutable={!locked}
+                      trail={
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => {
+                            void navigateToTaskAnswer(question)
+                              .then((opened) => {
+                                if (opened) closeTaskPeek();
+                              })
+                              .catch((cause: unknown) =>
+                                fail("Couldn’t open the chat.", "open Task question", cause)
+                              );
+                          }}
+                        >
+                          View in chat
                         </Button>
-                      )
-                    }}
-                  >
-                    {record !== null ? (
-                      <TaskNoteBody kind="update">
-                        <WikiLinks>
-                          <Markdown content={record.text} className="typeset-compact" />
-                        </WikiLinks>
-                      </TaskNoteBody>
-                    ) : (
-                      result && <TaskResultContent result={result} surface="peek" />
-                    )}
-                  </Section>
-                )}
+                      }
+                    />
+                  </TaskAskCard>
+                ))}
                 <GooglePermissionIssues
-                  approvals={approvals.map((approval) => ({
+                  approvals={taskApprovals.map((approval) => ({
                     toolName: approval.tool_name,
                     presentation:
                       approval.card.kind === APPROVAL_CARD.presented
@@ -640,133 +703,328 @@ function TaskPeekContent({
                   }))}
                   mutable={!locked}
                 />
-                {approvals.map((approval) => (
-                  <TaskApproval
-                    key={JSON.stringify([approval.run_id, approval.tool_call_id])}
-                    approval={approval}
-                    mutable={!locked}
-                  />
+                {taskApprovals.map((approval) => (
+                  <TaskAskCard key={JSON.stringify([approval.run_id, approval.tool_call_id])}>
+                    <TaskApproval approval={approval} mutable={!locked} />
+                  </TaskAskCard>
                 ))}
-              </Card>
-            </section>
-          ) : (
-            !saidSomething && <p className="text-muted">No updates yet.</p>
-          )}
-          <TaskEvidence ref={evidence} task={item} attachments={attachments} mutable={!locked} />
-          <Section label="Earlier" fold>
-            <DatedEntries label="Task history" entries={recent} />
-            {earlier.hidden > 0 && <MoreRow hidden={earlier.hidden} onShow={earlier.unfold} />}
-          </Section>
-          <TaskMoveChat
-            task={item}
-            mutable={!locked}
-            choosing={choosingChat}
-            onClose={() => setChoosingChat(false)}
-          />
-        </TabPanel>
+              </>
+            )}
 
-        <TabPanel id={`${panelId}-note`} label="Description" kind="task" active={tab === "note"}>
-          <TaskNoteBody kind="description">
-            {note.description && (
-              <WikiLinks>
-                <Markdown content={note.description} className="typeset-compact" />
-              </WikiLinks>
+            {!hasRequests && state === "needs_you" && questionPhase === LOAD_PHASE.loading && (
+              <Skeleton height="4rem" />
             )}
-            {note.steps.length > 0 && (
-              <TaskSteps
-                ref={stepsRef}
-                heading={note.stepsHeading ?? "Steps"}
-                tally={
-                  <>
-                    {stepsDone} of {note.steps.length} done
-                  </>
-                }
-              >
-                {note.steps.map((step) => (
-                  <TaskStep
-                    key={step.index}
-                    checkbox={
-                      <Checkbox
-                        data-task-index={step.index}
-                        checked={step.done}
-                        disabled={locked}
-                        onChange={(checked) =>
-                          void update([
-                            {
-                              kind: TASK_CHANGE.body,
-                              body: {
-                                kind: TASK_BODY.detailed,
-                                text: toggleTaskItem(
-                                  taskBodyText(item.body) ?? "",
-                                  step.index,
-                                  checked
-                                )
-                              }
-                            }
-                          ])
+
+            {questionPhase === LOAD_PHASE.error && !questionsHeld && (
+              <LoadFailure kind="questions" onRetry={retryQuestions} />
+            )}
+
+            {state === "working" &&
+              run &&
+              !asking &&
+              (liveLine !== null || recentSteps.length > 0 || helpers.length > 0) && (
+                <TaskLiveCard
+                  footer={
+                    <ListRow
+                      as="button"
+                      quiet
+                      lead={<UserAdd01 size={ICON.XS} aria-hidden className="text-muted" />}
+                      label={
+                        workingHelpers.length > 0
+                          ? `${workingHelpers.length} ${workingHelpers.length === 1 ? "helper" : "helpers"} working`
+                          : "Activity"
+                      }
+                      meta={
+                        runSteps.steps.length > 0
+                          ? `${runSteps.steps.length} ${runSteps.steps.length === 1 ? "step" : "steps"}`
+                          : undefined
+                      }
+                      end={{ kind: "chevron", node: <ChevronRight size={ICON.SM} aria-hidden /> }}
+                      onClick={() => setView({ kind: "activity" })}
+                    />
+                  }
+                >
+                  {recentSteps.map((step) => (
+                    <ActivityStepRow
+                      key={step.id}
+                      item={step}
+                      onOpen={() =>
+                        setView({
+                          kind: "step",
+                          stepId: step.id,
+                          childSessionId: null,
+                          title: taskStepLabel(step)
+                        })
+                      }
+                    />
+                  ))}
+                  {liveLine !== null &&
+                    (lastRecentStep === undefined ||
+                      taskStepLabel(lastRecentStep) !== liveLine) && (
+                      <ListRow
+                        as="button"
+                        lead={<MotionMark motion="relay" size={ICON.XS} className="text-accent" />}
+                        label={
+                          <span className="truncate font-medium text-ink dp-running-text">
+                            {liveLine}
+                            {progress.stale && (
+                              <>
+                                {" "}
+                                <small>Updating…</small>
+                              </>
+                            )}
+                          </span>
                         }
+                        onClick={() => setView({ kind: "activity" })}
                       />
+                    )}
+                </TaskLiveCard>
+              )}
+
+            {tokenCapStopped && chosenCap !== null && (
+              <TaskNoticeCard
+                tone="danger"
+                actions={
+                  <TaskCapChoiceGroup
+                    choices={capOptions.map((option) => {
+                      const selected = sameTokenCap(option, chosenCap);
+                      return (
+                        <Button
+                          key={tokenCapLabel(option)}
+                          size="xs"
+                          variant={selected ? "secondary" : "quiet"}
+                          disabled={locked}
+                          onClick={() => setPickedCap(option)}
+                        >
+                          {tokenCapLabel(option)}
+                        </Button>
+                      );
+                    })}
+                    action={
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={locked}
+                        onClick={() =>
+                          void update([{ kind: TASK_CHANGE.token_budget, token_budget: chosenCap }])
+                        }
+                      >
+                        Raise and resume
+                      </Button>
                     }
-                  >
-                    <WikiLinks>
-                      <Markdown content={step.text} className="typeset-compact" />
-                    </WikiLinks>
-                  </TaskStep>
-                ))}
-              </TaskSteps>
-            )}
-            {note.more && (
-              <WikiLinks>
-                <Markdown content={note.more} className="typeset-compact" />
-              </WikiLinks>
-            )}
-            {criteria.length > 0 && (
-              <TaskSteps
-                ref={criteriaRef}
-                heading="Done when"
-                tally={
-                  <>
-                    {criteriaMet} of {criteria.length} met
-                  </>
+                  />
                 }
               >
-                {criteria.map((line) => {
-                  const done = line.met.kind === CRITERION_MET.met;
-                  const link = done ? evidenceLink(item.task_ref, line.met.evidence) : null;
-                  return (
-                    <TaskStep key={line.line_id} checkbox={<Checkbox checked={done} readOnly />}>
+                <p>Arden used the {tokenCapLabel(item.token_budget)} token cap.</p>
+              </TaskNoticeCard>
+            )}
+
+            {state === "stopped" && !tokenCapStopped && (stopReason || stoppedRunWords) && (
+              <TaskNoticeCard tone="danger">
+                {stopReason && (
+                  <p className="font-medium text-ink">
+                    <InlineMarkup text={previewMarkup(stopReason) ?? stopReason} />
+                  </p>
+                )}
+                {stoppedRunWords && (
+                  <div className="text-ink-soft">
+                    <WikiLinks>
+                      <Markdown content={stoppedRunWords} className="typeset-compact" />
+                    </WikiLinks>
+                  </div>
+                )}
+              </TaskNoticeCard>
+            )}
+
+            {state === "on_hold" && (
+              <TaskProseLine>Paused. Arden won’t check again until you resume it.</TaskProseLine>
+            )}
+
+            {waitText !== null && <TaskProseLine>{waitText}.</TaskProseLine>}
+
+            {latest !== null && (
+              <Section
+                label={item.status === "done" ? "Result" : "Latest update"}
+                foot={updateMeta ? `Updated ${updateMeta}` : undefined}
+                end={{
+                  kind: "text",
+                  node: (
+                    <Button textRole="metadata" onClick={() => void copy(latest.text)}>
+                      {copied ? "Copied" : "Copy"}
+                    </Button>
+                  )
+                }}
+              >
+                <Card>
+                  {record !== null ? (
+                    <TaskNoteBody kind="update">
                       <WikiLinks>
-                        <Markdown
-                          content={link === null ? line.text : `${line.text} ${link}`}
-                          className="typeset-compact"
-                        />
+                        <Markdown content={record.text} className="typeset-compact" />
                       </WikiLinks>
-                    </TaskStep>
-                  );
-                })}
-              </TaskSteps>
+                    </TaskNoteBody>
+                  ) : (
+                    result && <TaskResultContent result={result} surface="peek" />
+                  )}
+                </Card>
+              </Section>
             )}
-            {rules.length > 0 && (
-              <WikiLinks>
-                <Markdown
-                  content={`#### Rules\n\n${rules.map((rule) => `- ${rule}`).join("\n")}`}
-                  className="typeset-compact"
+
+            <TaskFilesSection
+              attachments={attachments}
+              onOpen={(attachment) => evidenceHandle()?.open(attachment)}
+              onDownload={(attachment) => evidenceHandle()?.download(attachment)}
+            />
+
+            {note.steps.length > 0 && (
+              <Section
+                label={note.stepsHeading ?? "Steps"}
+                meta={`${stepsDone} of ${note.steps.length}`}
+              >
+                <Card>
+                  <TaskSteps>
+                    {note.steps.map((step) => (
+                      <TaskStep
+                        key={step.index}
+                        checkbox={
+                          <Checkbox
+                            data-task-index={step.index}
+                            checked={step.done}
+                            disabled={locked}
+                            onChange={(checked) =>
+                              void update([
+                                {
+                                  kind: TASK_CHANGE.body,
+                                  body: {
+                                    kind: TASK_BODY.detailed,
+                                    text: toggleTaskItem(
+                                      taskBodyText(item.body) ?? "",
+                                      step.index,
+                                      checked
+                                    )
+                                  }
+                                }
+                              ])
+                            }
+                          />
+                        }
+                      >
+                        <WikiLinks>
+                          <Markdown content={step.text} className="typeset-compact" />
+                        </WikiLinks>
+                      </TaskStep>
+                    ))}
+                  </TaskSteps>
+                </Card>
+              </Section>
+            )}
+
+            {criteria.length > 0 && (
+              <Section label="Done when" meta={`${criteriaMet} of ${criteria.length} met`}>
+                <Card>
+                  <TaskSteps>
+                    {criteria.map((line) => {
+                      const done = line.met.kind === CRITERION_MET.met;
+                      const link = done ? evidenceLink(item.task_ref, line.met.evidence) : null;
+                      return (
+                        <TaskStep
+                          key={line.line_id}
+                          checkbox={<Checkbox checked={done} readOnly />}
+                          end={
+                            link !== null ? (
+                              <TaskEvidencePill>
+                                <WikiLinks>
+                                  <Markdown content={link} className="typeset-compact" />
+                                </WikiLinks>
+                              </TaskEvidencePill>
+                            ) : undefined
+                          }
+                        >
+                          <WikiLinks>
+                            <Markdown content={line.text} className="typeset-compact" />
+                          </WikiLinks>
+                        </TaskStep>
+                      );
+                    })}
+                  </TaskSteps>
+                </Card>
+              </Section>
+            )}
+
+            {hasBrief && (
+              <Section label="Brief">
+                <Card kind="text">
+                  <TaskNoteBody kind="description">
+                    <TaskBriefPreview expanded={showFullBrief}>
+                      {note.description && (
+                        <WikiLinks>
+                          <Markdown content={note.description} className="typeset-compact" />
+                        </WikiLinks>
+                      )}
+                      {note.more && (
+                        <WikiLinks>
+                          <Markdown content={note.more} className="typeset-compact" />
+                        </WikiLinks>
+                      )}
+                      {rules.length > 0 && (
+                        <WikiLinks>
+                          <Markdown
+                            content={`#### Rules\n\n${rules.map((rule) => `- ${rule}`).join("\n")}`}
+                            className="typeset-compact"
+                          />
+                        </WikiLinks>
+                      )}
+                    </TaskBriefPreview>
+                  </TaskNoteBody>
+                  {!briefDefaultOpen && (
+                    <TaskBriefToggle
+                      expanded={briefExpanded}
+                      onToggle={() => setBriefExpanded((current) => !current)}
+                    />
+                  )}
+                </Card>
+              </Section>
+            )}
+
+            {history.length > 0 && (
+              <Section
+                label="History"
+                meta={String(history.length)}
+                variant="plain"
+                fold={{ defaultOpen: false }}
+              >
+                <DatedEntries
+                  label="Task history"
+                  entries={recentHistory}
+                  more={
+                    earlier.hidden > 0
+                      ? { hidden: earlier.hidden, onShow: earlier.unfold }
+                      : undefined
+                  }
                 />
-              </WikiLinks>
+              </Section>
             )}
-            {!note.description &&
-              note.steps.length === 0 &&
-              !note.more &&
-              criteria.length === 0 &&
-              rules.length === 0 && <p className="text-muted">This Task has no description yet.</p>}
-          </TaskNoteBody>
-        </TabPanel>
+
+            {!unfinished && error && (
+              <TaskNoticeCard tone="danger">
+                <InlineError>{error}</InlineError>
+              </TaskNoticeCard>
+            )}
+          </SectionGroup>
+        )}
       </SurfaceBody>
 
-      {error && (
-        <TaskState>
-          <InlineError>{error}</InlineError>
-        </TaskState>
+      <TaskEvidence ref={evidence} task={item} attachments={attachments} mutable={!locked} />
+
+      {unfinished && (activeView.kind === "main" || activeView.kind === "activity") && (
+        <TaskSteerBar
+          value={steerDraft}
+          onValueChange={setSteerDraft}
+          onSend={() => void sendSteer()}
+          onAttach={() => evidenceHandle()?.pick()}
+          disabled={!mutable}
+          busy={busy}
+          error={error}
+        />
       )}
     </>
   );

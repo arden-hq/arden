@@ -24,26 +24,34 @@ import {
   type SpaceTaskState,
   type SpaceTaskStopKind,
   type SpaceWorkPage,
-  type TaskBody,
-  type TaskNextAttempt
+  type TaskBody
 } from "@arden-hq/protocol/spaces/work";
 import { compactCount } from "@arden-hq/std/count";
 import { dayWordsInSentence, formatDayClock } from "@arden-hq/std/time";
-import type { SessionListItem } from "@/api/types";
-import { isSpaceConversation } from "@/domain/chat/sessionPresentation";
 import { TASK_TOKEN_CAP_CHOICES } from "@/domain/run/tokenCaps";
+import { operationLabel } from "@/domain/activity/operationLabel";
 import { taskHistoryText } from "@/domain/task/taskHistory";
-import type { TaskMeaning } from "@/domain/task/taskTruth";
+import { stepState } from "@/domain/work/workPeek";
+import { STATE_LABEL, WAIT_TITLE, waitOf, type WorkState } from "@/domain/work/workState";
+import { formatRelativePast, formatRelativePastAgo } from "@/lib/format/format";
 import { markdownTaskItems } from "@/lib/markdown/markdownTasks";
 import type { MenuEntry } from "@/lib/menu/model";
+import type { ActivityItem } from "@/stores/activity-types";
 import { sessionById } from "@/stores/session-sets";
 import type { TaskStopState } from "@/stores/tasks";
+
+export function taskStepLabel(item: ActivityItem): string {
+  const state = stepState(item);
+  const title = item.displayTitle?.trim();
+  if ((state === "running" || state === "waiting") && title !== undefined && title !== "")
+    return title;
+  const { verb, subject } = operationLabel(item);
+  return subject === null ? verb : `${verb} ${subject.value}`;
+}
 
 export const TICKET_REST = 416;
 export const TICKET_MAX = 640;
 
-export type TaskPeekTab = "updates" | "note";
-export type TaskPeekContentTo = "steps" | "criteria";
 export type TaskRun = SpaceWorkPage["runs"][number];
 
 export interface TaskNote {
@@ -106,14 +114,6 @@ export function unrepeatedRunWords(
   return runWords.trim() === cardText?.trim() ? null : runWords;
 }
 
-export function isSpaceChat(sessions: readonly SessionListItem[], sessionId: string): boolean {
-  const chat = sessionById(sessions, sessionId);
-  return chat !== undefined && isSpaceConversation(chat);
-}
-
-const dayOf = (at: string): string =>
-  new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-
 export function taskHomeName(
   item: Pick<SpaceTask, "space" | "home_chat">,
   spaces: readonly { readonly key: string; readonly title: string }[] | undefined,
@@ -128,17 +128,15 @@ export function taskHomeName(
   return (home && nameText(home.name)) || "Chat";
 }
 
-export const taskFactWords = {
-  created: (at: string) => `Created ${dayOf(at)}`,
-  next: (at: string) =>
-    `Next check ${dayWordsInSentence(formatDayClock(new Date(at), new Date()))}`,
-  wakes: (next: TaskNextAttempt) =>
-    `Wakes ${next.kind === TASK_NEXT_ATTEMPT.at ? dayOf(next.at) : "when you reopen it"}`,
-  steps: (done: number, total: number) => `${done} of ${total} steps`,
-  criteria: (met: number, total: number) => `${met} of ${total} done when met`,
-  runs: (count: number) => `${count} ${count === 1 ? "run" : "runs"}`,
-  suggested: "Suggested by Arden"
-};
+export function taskSourceName(
+  item: Pick<SpaceTask, "sources">,
+  sessions: readonly { readonly session_id: string; readonly name: SessionName }[]
+): string | null {
+  const origin = item.sources.find((source) => source.kind === "chat");
+  if (!origin) return null;
+  const session = sessionById(sessions, origin.session_id);
+  return (session && nameText(session.name)) || null;
+}
 
 const RUN_EVENTS = new Set([
   "blocked",
@@ -163,9 +161,6 @@ export const taskRunResultText = (run: TaskRun | undefined): string | null =>
     ? run.run.result.text
     : null;
 
-export const taskRunEndedAt = (run: TaskRun | undefined): string | null =>
-  run?.run.kind === TASK_RUN.ended ? run.run.ended_at : null;
-
 export const stopReasonOf = (item: SpaceTask): string | null =>
   item.activity.kind === TASK_ACTIVITY.stopped && item.activity.stop.kind === TASK_STOP.recorded
     ? item.activity.stop.reason
@@ -182,12 +177,81 @@ export function stopLabel(inFlight: boolean, stop: TaskStopState | undefined): s
   return stop !== undefined ? "Retry Stop" : "Stop";
 }
 
+export function isTokenBudgetStop(item: SpaceTask, stopReason: string | null): boolean {
+  if (item.token_budget.kind !== TOKEN_CAP.capped) return false;
+  return stopReason !== null && /token budget|token cap/i.test(stopReason);
+}
+
+export function tokenCapUpgradeOptions(cap: TokenCap): readonly TokenCap[] {
+  const current = cap.kind === TOKEN_CAP.capped ? cap.tokens : 0;
+  const higher = TASK_TOKEN_CAP_CHOICES.filter((count) => count > current)
+    .slice(0, 2)
+    .map((tokens): TokenCap => ({ kind: TOKEN_CAP.capped, tokens }));
+  return [...higher, { kind: TOKEN_CAP.uncapped }];
+}
+
+export function tokenCapLabel(cap: TokenCap): string {
+  return cap.kind === TOKEN_CAP.uncapped ? "No cap" : compactCount(cap.tokens);
+}
+
+export function taskStatusSummary({
+  item,
+  state,
+  run,
+  stopState
+}: {
+  readonly item: SpaceTask;
+  readonly state: WorkState;
+  readonly run: TaskRun | undefined;
+  readonly stopState: TaskStopState | undefined;
+}): { readonly label: string; readonly meta: string | undefined } {
+  if (stopState?.phase === "acknowledged") {
+    return { label: "Stopping", meta: "Finishing the current step" };
+  }
+  const wakeAt = item.next_attempt.kind === TASK_NEXT_ATTEMPT.at ? item.next_attempt.at : null;
+  if (state === "working") {
+    const started = run?.run.kind === TASK_RUN.running ? run.run.started_at : item.updated_at;
+    return { label: STATE_LABEL.working, meta: formatRelativePast(started) };
+  }
+  if (state === "needs_you") {
+    return { label: STATE_LABEL.needs_you, meta: formatRelativePast(item.updated_at) };
+  }
+  if (state === "waiting" || state === "deferred") {
+    const meta =
+      wakeAt !== null
+        ? `Checks ${dayWordsInSentence(formatDayClock(new Date(wakeAt), new Date()))}`
+        : formatRelativePastAgo(item.updated_at);
+    return { label: STATE_LABEL[state], meta };
+  }
+  if (state === "on_hold") {
+    return { label: STATE_LABEL.on_hold, meta: formatRelativePastAgo(item.updated_at) };
+  }
+  if (state === "stopped") {
+    return { label: STATE_LABEL.stopped, meta: formatRelativePastAgo(item.updated_at) };
+  }
+  if (state === "done" || state === "cancelled") {
+    const at =
+      item.status === "done" || item.status === "cancelled" ? item.completed_at : item.updated_at;
+    return { label: STATE_LABEL[state], meta: formatRelativePastAgo(at) };
+  }
+  return {
+    label: STATE_LABEL.open,
+    meta: formatRelativePastAgo(item.updated_at)
+  };
+}
+
+export function taskWaitDescription(item: SpaceTask): string | null {
+  const wait = waitOf(item);
+  if (wait === "external") return WAIT_TITLE.external;
+  return null;
+}
+
 export interface TaskHistoryRow {
   readonly id: string;
   readonly at: string;
-  // oxlint-disable-next-line arden/restricted-owner -- a question's verb on a Task, not a permission decision
-  readonly verb: "Run" | "Edited" | "Ask" | "Note" | null;
+  readonly verb: "Run" | "Edited" | "Question" | "Note" | null;
   readonly text: string;
+  readonly sourceChat?: string | undefined;
 }
 
 function resolutionVerb(
@@ -212,14 +276,20 @@ export function taskHistoryRows(
   item: SpaceTask,
   events: SpaceWorkPage["events"],
   comments: SpaceWorkPage["comments"],
-  questions: readonly RunQuestion[]
+  questions: readonly RunQuestion[],
+  sourceName: string | null = null
 ): TaskHistoryRow[] {
+  const originText =
+    item.created_by.kind === TASK_CREATOR.recorded && item.created_by.by === "user"
+      ? "You started this"
+      : "Started by Arden";
   return [
     {
       id: "capture",
       at: item.created_at,
       verb: null,
-      text: `${item.created_by.kind === TASK_CREATOR.recorded && item.created_by.by === "user" ? "You" : "Arden"} created this Task.${item.capture.reason ? ` ${item.capture.reason}` : ""}`
+      text: sourceName === null ? originText : "Started from",
+      sourceChat: sourceName ?? undefined
     },
     ...events
       .filter((event) => event.event_type !== "created" && event.event_type !== "scheduled")
@@ -232,7 +302,7 @@ export function taskHistoryRows(
           id: `event:${event.event_id}`,
           at: event.created_at,
           verb,
-          text: echo ? "Edited the Task." : taskHistoryText(event, item)
+          text: echo ? "Updated the brief" : taskHistoryText(event, item)
         };
       }),
     ...comments
@@ -240,8 +310,7 @@ export function taskHistoryRows(
       .map((comment): TaskHistoryRow => ({
         id: `comment:${comment.comment_id}`,
         at: comment.created_at,
-        // oxlint-disable-next-line arden/restricted-owner -- a question's verb on a Task, not a permission decision
-        verb: comment.kind === "ask" ? "Ask" : "Note",
+        verb: comment.kind === "ask" ? "Question" : "Note",
         text: comment.body
       })),
     ...questions.flatMap((question) =>
@@ -327,14 +396,4 @@ export function taskTokenCapChoices(
       run: () => setCap({ kind: TOKEN_CAP.capped, tokens: count })
     }))
   ];
-}
-
-export function recordNextMeaning(item: SpaceTask, lifecycle: TaskMeaning): TaskMeaning {
-  const next =
-    item.status === "open" && item.state.kind === TASK_STATE.written
-      ? item.state.next[0]
-      : undefined;
-  if (next === undefined || lifecycle.kind === "actionable" || item.owner !== "worker")
-    return lifecycle;
-  return { ...lifecycle, actor: "Arden", action: /[.!?]$/.test(next) ? next : `${next}.` };
 }

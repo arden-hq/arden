@@ -2,7 +2,8 @@ import type { CSSProperties, ReactNode, Ref } from "react";
 import clsx from "clsx";
 import { X } from "@/components/icons";
 import { ICON } from "@/lib/theme/icons";
-import type { BadgeTone } from "@/components/ui/pill";
+
+type BadgeTone = "neutral" | "accent" | "ok" | "warn" | "bad";
 
 type BadgeVariant = "filled" | "outline" | "ghost";
 

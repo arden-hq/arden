@@ -13,6 +13,7 @@ import {
   CreateSpaceTaskCommentInputSchema,
   MoveTaskToChatInputSchema,
   SpaceTaskAttachmentSchema,
+  SpaceTaskCommentSchema,
   SpaceTaskSchema,
   SpaceWorkPageSchema,
   StopSpaceTaskInputSchema,
@@ -34,6 +35,7 @@ export const workDecoders = {
   page: decoderFor(SpaceWorkPageSchema, "Invalid Work page"),
   stop: decoderFor(StopSpaceTaskResponseSchema, "Invalid Task stop response"),
   attachment: decoderFor(SpaceTaskAttachmentSchema, "Invalid Task attachment"),
+  comment: decoderFor(SpaceTaskCommentSchema, "Invalid Task comment"),
   ok: decoderFor(WorkOkResponseSchema, "Invalid Work acknowledgement")
 } as const
 

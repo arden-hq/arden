@@ -61,13 +61,6 @@ function humanize(s: string | null): string | null {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-export function iconKeyForText(text: string): StepIconKey | null {
-  const norm = text.toLowerCase();
-  if (/\b(mail|inbox|email|thread)\b/.test(norm)) return "mail";
-  if (/\b(transcript|session|history)\b/.test(norm)) return "history";
-  return VERB_RULES.find(([re]) => re.test(norm))?.[2] ?? null;
-}
-
 function toolMetaFor(toolName: string | undefined): {
   meta: ToolMeta | undefined;
   prefixIcon: StepIconKey | undefined;

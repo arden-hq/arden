@@ -219,11 +219,6 @@
 .approval-sections[data-kind="details"] > .approval-attachments {
   --approval-attachments-cap: var(--approval-nested-payload-cap);
 }
-.task-peek__result > .task-peek__approval:not(:first-child) {
-  margin-block-start: var(--space-2-5);
-  padding-block-start: var(--space-2-5);
-  --row-divider-color: var(--line-strong);
-}
 .board-capability {
   --card-content-inset: calc(var(--chat-line) - var(--border-width));
   --surface-inset: var(--space-4);

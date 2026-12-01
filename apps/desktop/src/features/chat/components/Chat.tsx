@@ -9,11 +9,13 @@ import { SurfaceKindScope } from "@/components/layout/SurfaceKind";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
 import { Callout } from "@/components/ui/Callout";
-import { HeadTrigger } from "@/components/ui/HeadTrigger";
+import { HeadTrigger, TriggerText } from "@/components/ui/HeadTrigger";
 import { InlineError } from "@/components/ui/InlineError";
+import { StatusMark } from "@/components/ui/StatusMark";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { automationRefOf } from "@/domain/automation/automationRef";
 import { isRunCopy } from "@/domain/chat/sessionPresentation";
+import { byState, isHeaderActiveTaskState, stateOf } from "@/domain/work/workState";
 import { BrowserPagesControl } from "@/features/chat/browser/BrowserPagesControl";
 import { ApprovalBanner } from "@/features/chat/components/ApprovalBanner";
 import { ChatFindBar } from "@/features/chat/components/ChatFindBar";
@@ -42,13 +44,52 @@ import { useSessionSync } from "@/session-sync/useSessionSync";
 import { useStore } from "@/stores";
 import { automationsRemote } from "@/stores/server-lists";
 import { selectSettledSession, sessionById } from "@/stores/session-sets";
-import { toggleSpacePanel, useSpacePanelStore } from "@/stores/space-panel";
-import { openTaskPeek } from "@/stores/tasks";
+import { openSpacePanel, toggleSpacePanel, useSpacePanelStore } from "@/stores/space-panel";
+import { openTaskPeek, useTaskPage, useTaskStore } from "@/stores/tasks";
 import {
   isLiveWorkflowRun,
   workflowRunsFromMessages,
   type PeekWorkflowRun
 } from "@/stores/workflow-trace";
+
+function SpaceTasksPill({ spaceKey }: { spaceKey: string }) {
+  const { page } = useTaskPage({ spaceId: spaceKey });
+  const peekId = useTaskStore((state) => state.peekId);
+  const active = useMemo(
+    () =>
+      (page?.items ?? [])
+        .filter((item) => isHeaderActiveTaskState(stateOf(item)))
+        .toSorted(byState),
+    [page]
+  );
+  if (active.length === 0) return null;
+  const needs = active.filter((item) => stateOf(item) === "needs_you");
+  const sole = active.length === 1 ? active[0] : undefined;
+  const stoppedOnly = needs.length === 0 && active.every((item) => stateOf(item) === "stopped");
+  let label = `${active.length} ${active.length === 1 ? "Task" : "Tasks"}`;
+  let tone: "accent" | "warn" | "bad" = "accent";
+  if (needs.length > 0) {
+    label = `${needs.length} asking`;
+    tone = "warn";
+  } else if (stoppedOnly) {
+    label = `${active.length} stopped`;
+    tone = "bad";
+  }
+  const open = sole !== undefined && peekId === sole.item_id;
+  return (
+    <HeadTrigger
+      aria-label={sole ? `Open Task: ${sole.text}` : `${label} in this Space`}
+      active={open}
+      lead={<StatusMark kind="dot" tone={tone} />}
+      onClick={() => {
+        if (sole) openTaskPeek(sole.item_id, sole);
+        else openSpacePanel(spaceKey, "tasks");
+      }}
+    >
+      <TriggerText swapKey={label}>{label}</TriggerText>
+    </HeadTrigger>
+  );
+}
 
 function SpacePill({ spaceKey, name }: { spaceKey: string; name: string }) {
   const shownName = useStore((s) => s.spaces.detailByKey[spaceKey]?.title) ?? name;
@@ -149,6 +190,7 @@ function ChatHeader({ actions, title }: { actions?: ReactNode; title?: string | 
       actions={
         <>
           {actions}
+          {space && <SpaceTasksPill spaceKey={space.key} />}
           {space && <SpacePill spaceKey={space.key} name={space.name} />}
         </>
       }

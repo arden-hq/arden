@@ -112,7 +112,7 @@ than a local copy or a wider base.
 
 ## Facts and reading documents
 
-FactList has closed kind/layout/children props. Fact, FactChip and FactChips retain their own DOM attributes. All four list modes and the independent chip-strip geometry live in `../layout/fact-list.css`; chip paint stays in `fact-list.css`. FactField places a shared Input by its published ink metric, and FactValue places a shared Button beside a reset or lock hint. FactSpan owns block/subgrid spans and presence refs. Properties retains its nested/edit/fold behavior; ReadingDocument places its metadata, optional notice and prose in both MemoryNote and MarkdownDocument. Rendering and interaction acceptance remain deferred to the final owner review.
+FactList has closed kind/layout/children props. Fact retains its own DOM attributes. All four list modes live in `../layout/fact-list.css`. FactField places a shared Input by its published ink metric, and FactValue places a shared Button beside a reset or lock hint. FactSpan owns block/subgrid spans and presence refs. Properties retains its nested/edit/fold behavior; ReadingDocument places its metadata, optional notice and prose in both MemoryNote and MarkdownDocument. Rendering and interaction acceptance remain deferred to the final owner review.
 
 
 Ordinary Ask/proposal, trigger-add, Browser takeover, HandNote and Inbox word actions use Button. Their host retains grouping, grid placement, reveal and window mechanics. Links and intrinsic Kbd remain semantic inline content. Composer owners, note/feedback parents and Ask/CardParts are documented below;

@@ -45,9 +45,9 @@ export function taskMenuEntries({
   const cancellable = isTaskUnfinished(item.status);
   const opens: MenuAction[] = [
     ...(surface !== "peek"
-      ? [{ id: "open", label: "Open task", run: () => openTaskPeek(item.item_id, item) }]
+      ? [{ id: "open", label: "Open Task", run: () => openTaskPeek(item.item_id, item) }]
       : []),
-    ...(origin ? [{ id: "source", label: "Show source chat", run: handlers.openSource }] : [])
+    ...(origin ? [{ id: "source", label: "Open source message", run: handlers.openSource }] : [])
   ];
   const run: MenuAction[] = [
     ...(running ? [{ id: "stop", label: "Stop", run: handlers.stop }] : []),
@@ -120,7 +120,7 @@ export function taskMenuEntries({
           { id: "divider:danger", type: "separator" as const },
           {
             id: "cancel",
-            label: "Cancel task",
+            label: "Cancel Task",
             tone: "danger" as const,
             disabled: !mutable,
             run: () => handlers.change([{ kind: TASK_CHANGE.status, status: "cancelled" }])

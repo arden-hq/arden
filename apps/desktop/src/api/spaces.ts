@@ -24,6 +24,7 @@ import {
   type WorkPageStart,
   type SpaceTask,
   type SpaceTaskAttachment,
+  type SpaceTaskComment,
   type SpaceTaskStatus,
   type SpaceTaskWaitingOn,
   type StopSpaceTaskResponse,
@@ -197,5 +198,12 @@ export function createSpaceTaskAttachment(
   return apiDecoded(workRoutes.attachmentUpload(itemId), workDecoders.attachment, {
     method: "POST",
     body: workRequests.attachment(input)
+  });
+}
+
+export function createSpaceTaskComment(itemId: string, body: string): Promise<SpaceTaskComment> {
+  return apiDecoded(workRoutes.comment(itemId), workDecoders.comment, {
+    method: "POST",
+    body: workRequests.comment({ body })
   });
 }

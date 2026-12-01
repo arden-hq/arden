@@ -23,19 +23,25 @@ export function CheckboxRow({
   label,
   detail,
   end,
-  muted = false
+  muted = false,
+  density = "card"
 }: {
   checkbox: ReactElement<ComponentProps<typeof Checkbox>>;
   label: ReactNode;
   detail?: ReactNode;
   end?: ReactNode;
   muted?: boolean;
+  density?: "card" | "compact";
 }): ReactElement {
   const labelId = useId();
   const detailId = useId();
   return (
     <div
-      className="checkbox-row group/cbrow grid grid-cols-[calc(var(--checkbox-size)+var(--space-1))_minmax(0,1fr)_auto] items-start gap-2.5 py-2.5 px-3 cursor-default"
+      className={
+        density === "compact"
+          ? "checkbox-row group/cbrow grid grid-cols-[calc(var(--checkbox-size)+var(--space-1))_minmax(0,1fr)_auto] items-start gap-2.5 py-1 px-0 cursor-default"
+          : "checkbox-row group/cbrow grid grid-cols-[calc(var(--checkbox-size)+var(--space-1))_minmax(0,1fr)_auto] items-start gap-2.5 py-2.5 px-3 cursor-default"
+      }
       data-muted={muted || undefined}
       onClick={(event) => {
         if (event.defaultPrevented || !(event.target instanceof Element)) return;

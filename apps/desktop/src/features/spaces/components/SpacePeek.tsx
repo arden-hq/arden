@@ -10,8 +10,20 @@ import {
   type SpaceDetail,
   type SpaceInstructions as SpaceInstructionsState
 } from "@arden-hq/protocol/spaces";
+import {
+  RUN_REF,
+  TASK_NEXT_ATTEMPT,
+  TASK_RUN,
+  type SpaceWorkPage
+} from "@arden-hq/protocol/spaces/work";
 import { putInComposer } from "@/actions/composer";
-import { navigateNewChat, navigateToAutomations, navigateToSession } from "@/actions/navigation";
+import {
+  navigateNewChat,
+  navigateToAutomations,
+  navigateToSession,
+  navigateToTaskSource
+} from "@/actions/navigation";
+import { taskMenuEntries, type TaskMenuHandlers } from "@/actions/taskMenu";
 import { generateSpaceInstructions, updateSpaceSettings } from "@/actions/spaces/detail";
 import { performSpaceAction, runSpaceAction } from "@/actions/spaces/effects";
 import { fetchSpaceDetail } from "@/actions/spaces/records";
@@ -29,12 +41,12 @@ import { SessionRenameField } from "@/components/domain/session-menu/SessionRena
 import { useSessionMenu } from "@/components/domain/session-menu/useSessionMenu";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { ArrowLeft, MessageSquare, Plus, ShieldCheck, Zap } from "@/components/icons";
-import { Card, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
+import { Card, Section, SectionGroup, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { Links, type Link } from "@/components/layout/Links";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button } from "@/components/ui/Button";
 import { CardFoot } from "@/components/ui/CardParts";
-import type { ContextMenuPosition } from "@/components/ui/ContextMenu";
+import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { EmptyLine } from "@/components/ui/EmptyLine";
 import { InlineError } from "@/components/ui/InlineError";
@@ -43,7 +55,7 @@ import { ROW_LIST } from "@/components/ui/ListRow";
 import { NestedViews } from "@/components/ui/NestedViews";
 import { NoteTextarea } from "@/components/ui/NoteField";
 import { PanelRow } from "@/components/ui/PanelRows";
-import { rowMenuTriggers } from "@/components/ui/rowMenu";
+import { rowMenuTriggers, useRowMenu } from "@/components/ui/rowMenu";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { createTabs } from "@/components/ui/Tabs";
 import { PeekSurface } from "@/components/workspace/PeekSurface";
@@ -51,30 +63,44 @@ import { railDot } from "@/components/workspace/RailDot";
 import { outcomeLabel } from "@/domain/automation/automationOutcome";
 import { chatName, spaceListedChats } from "@/domain/chat/sessionPresentation";
 import { spaceActionTarget, spaceActionsOffered } from "@/domain/space/spaceActions";
-import { byState, STATE_LABEL, stateOf } from "@/domain/work/workState";
+import { byState, STATE_LABEL, stateOf, taskListGroup } from "@/domain/work/workState";
 import { useDefaultApprovalMode } from "@/hooks/useDefaultApprovalMode";
 import { useMutationState } from "@/hooks/useMutationState";
+import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { reportActionFailure } from "@/lib/format/actionFailure";
+import { formatRelativeFromNow, formatRelativePastAgo } from "@/lib/format/format";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useMirror } from "@/lib/react/useMirror";
 import { ICON } from "@/lib/theme/icons";
+import { showNotice } from "@/lib/toast/toast";
 import { getState, useStore } from "@/stores";
 import { useAutomations } from "@/stores/server-lists";
 import { sessionPages, useSessionPage, useSessionPageOnOpen } from "@/stores/session-pages";
 import { selectUnreadSessionIds, selectWorkingChatIds } from "@/stores/session-sets";
 import { selectSpaceKind, selectSpaceWritable } from "@/stores/session-space";
-import { closeSpacePanel, useSpacePanelStore } from "@/stores/space-panel";
-import { openTaskPeek, useTaskStore } from "@/stores/tasks";
+import {
+  closeSpacePanel,
+  consumeSpacePanelTab,
+  useSpacePanelStore,
+  type SpacePanelTab
+} from "@/stores/space-panel";
+import {
+  changeTask,
+  openTaskPeek,
+  stopFailure,
+  stopTask,
+  useTaskPage,
+  useTaskStore
+} from "@/stores/tasks";
 import { SpaceLoadState } from "./SpaceRoom";
 import { useSpacePanelPlaceMoved } from "@/features/spaces/hooks/useSpacePanelPlaceMoved";
 
-type SpaceTab = "general" | "chats" | "tasks" | "automations";
-const SPACE_TABS: readonly SpaceTab[] = ["general", "chats", "tasks", "automations"];
-const { Tabs: SpaceTabs, Tab: SpaceTabItem } = createTabs<SpaceTab>();
+const SPACE_TABS: readonly SpacePanelTab[] = ["general", "chats", "tasks", "automations"];
+const { Tabs: SpaceTabs, Tab: SpaceTabItem } = createTabs<SpacePanelTab>();
 const tabKey = (spaceKey: string) => `arden.desktop.space.${spaceKey}.tab`;
-const storedTab = (spaceKey: string): SpaceTab =>
+const storedTab = (spaceKey: string): SpacePanelTab =>
   SPACE_TABS.find((tab) => tab === readStoredText(tabKey(spaceKey))) ?? "general";
 
 const SpaceMutationContext = createContext(true);
@@ -126,12 +152,21 @@ function SpacePeek({
     (s) => (s.spaces.detailPhaseByKey[spaceKey] ?? "idle") === LOAD_PHASE.error
   );
   const mutable = useStore((s) => selectSpaceWritable(s, spaceKey));
-  const [picked, setPicked] = useState<{ key: string; tab: SpaceTab } | null>(null);
-  const tab = picked?.key === spaceKey ? picked.tab : storedTab(spaceKey);
-  const pick = (next: SpaceTab) => {
+  const requestedTab = useSpacePanelStore((s) => s.requestedTab);
+  const [picked, setPicked] = useState<{ key: string; tab: SpacePanelTab } | null>(null);
+  const pick = (next: SpacePanelTab) => {
     setPicked({ key: spaceKey, tab: next });
     writeStoredText(tabKey(spaceKey), next);
   };
+  useMirror(open ? requestedTab : null, (next) => {
+    if (next === null) return;
+    setPicked({ key: spaceKey, tab: next });
+    writeStoredText(tabKey(spaceKey), next);
+    consumeSpacePanelTab();
+  });
+  const tab =
+    (open && requestedTab !== null ? requestedTab : null) ??
+    (picked?.key === spaceKey ? picked.tab : storedTab(spaceKey));
   const RulesHead = useMemo(
     () =>
       function RulesHead({ back }: { readonly back: () => void }) {
@@ -214,24 +249,15 @@ function SpaceTabBody({
   onOpenRules
 }: {
   detail: SpaceDetail;
-  tab: SpaceTab;
+  tab: SpacePanelTab;
   mutable: boolean;
   onClose: () => void;
   onOpenRules: () => void;
 }) {
-  const { current, finished } = useMemo(() => {
-    const tasks = detail.work.work_items.toSorted(byState);
-    return {
-      current: tasks.filter((item) => item.status === "open"),
-      finished: tasks.filter((item) => item.status !== "open")
-    };
-  }, [detail]);
   if (tab === "chats")
     return <SpaceChatsList detail={detail} mutable={mutable} onClose={onClose} />;
   if (tab === "tasks")
-    return (
-      <SpaceTasksList tasks={current} finished={finished} mutable={mutable} onClose={onClose} />
-    );
+    return <SpaceTasksList detail={detail} mutable={mutable} onClose={onClose} />;
   if (tab === "automations") return <SpaceAutomationsList detail={detail} onClose={onClose} />;
   return (
     <SurfaceBody>
@@ -626,21 +652,101 @@ function SpaceChatItem({
   );
 }
 
+type SpaceTaskRun = SpaceWorkPage["runs"][number];
+
+function spaceTaskHandlers(item: SpaceTask, onClose: () => void): TaskMenuHandlers {
+  return {
+    change: (patch) =>
+      void changeTask(item, patch).catch((cause: unknown) =>
+        showNotice(
+          {
+            title: "Couldn’t update the Task",
+            detail: reportActionFailure("update Task from Space", cause, {
+              context: { id: item.item_id }
+            }),
+            status: { word: "failed", tone: "danger" }
+          },
+          `space-task:${item.item_id}`
+        )
+      ),
+    stop: () =>
+      void stopTask(item).then(() => {
+        const detail = stopFailure(useTaskStore.getState().stops.get(item.item_id));
+        if (detail !== null) {
+          showNotice(
+            {
+              title: "Couldn’t stop the Task",
+              detail,
+              status: { word: "failed", tone: "danger" }
+            },
+            `space-task-stop:${item.item_id}`
+          );
+        }
+      }),
+    openSource: () => {
+      const origin = item.sources.find((source) => source.kind === "chat");
+      if (!origin) return;
+      void navigateToTaskSource(origin)
+        .then((navigation) => {
+          if (navigation.ok) onClose();
+          else
+            showNotice(
+              {
+                title: "Couldn’t open the source chat",
+                detail: navigation.error,
+                status: { word: "failed", tone: "danger" }
+              },
+              `space-task-source:${item.item_id}`
+            );
+        })
+        .catch((cause: unknown) =>
+          showNotice(
+            {
+              title: "Couldn’t open the source chat",
+              detail: reportActionFailure("open Task source from Space", cause, {
+                context: { id: item.item_id }
+              }),
+              status: { word: "failed", tone: "danger" }
+            },
+            `space-task-source:${item.item_id}`
+          )
+        );
+    }
+  };
+}
+
 function SpaceTasksList({
-  tasks,
-  finished,
+  detail,
   mutable,
   onClose
 }: {
-  tasks: readonly SpaceTask[];
-  finished: readonly SpaceTask[];
+  detail: SpaceDetail;
   mutable: boolean;
   onClose: () => void;
 }) {
+  const { page } = useTaskPage({ spaceId: detail.key });
+  const runs = page?.runs ?? [];
+  const { active, waiting, finished } = useMemo(() => {
+    const items = (page?.items ?? detail.work.work_items).toSorted(byState);
+    const activeItems: SpaceTask[] = [];
+    const waitingItems: SpaceTask[] = [];
+    const finishedItems: SpaceTask[] = [];
+    for (const item of items) {
+      const group = taskListGroup(stateOf(item));
+      if (group === "active") activeItems.push(item);
+      else if (group === "waiting") waitingItems.push(item);
+      else finishedItems.push(item);
+    }
+    return { active: activeItems, waiting: waitingItems, finished: finishedItems };
+  }, [page, detail.work.work_items]);
+  const hasAny = active.length > 0 || waiting.length > 0 || finished.length > 0;
   const rowOf = (item: SpaceTask) => (
     <li key={item.item_id}>
       <SpaceTaskRow
         item={item}
+        run={runs.find((candidate) => candidate.item_id === item.item_id)}
+        mutable={mutable}
+        onClose={onClose}
         onOpen={() => {
           onClose();
           openTaskPeek(item.item_id, item);
@@ -649,47 +755,101 @@ function SpaceTasksList({
     </li>
   );
   return (
-    <SurfaceBody
-      kind="list"
-      label="Tasks"
-      rows={tasks.map(rowOf)}
-      end={
-        <>
-          {finished.length > 0 && (
-            <li key="finished">
-              <Disclosure label={`${finished.length} finished`} lazy>
-                <ul className={ROW_LIST}>{finished.map(rowOf)}</ul>
-              </Disclosure>
-            </li>
-          )}
-          {mutable && (
-            <li>
-              <PanelRow
-                as="button"
-                quiet
-                lead={<Plus size={ICON.SM} aria-hidden />}
-                label="Add a Task"
-                onClick={() => {
-                  onClose();
-                  putInComposer(useStore.getState().currentSessionId, "Start a Task to ", {
-                    answer: false
-                  });
-                }}
-              />
-            </li>
-          )}
-        </>
-      }
-    />
+    <SurfaceBody kind="peek">
+      <SectionGroup>
+        {!hasAny && <EmptyLine>No Tasks in this Space</EmptyLine>}
+        {active.length > 0 && (
+          <Section label="Active" meta={String(active.length)} variant="plain">
+            <ul className={ROW_LIST}>{active.map(rowOf)}</ul>
+          </Section>
+        )}
+        {waiting.length > 0 && (
+          <Section label="Waiting" meta={String(waiting.length)} variant="plain">
+            <ul className={ROW_LIST}>{waiting.map(rowOf)}</ul>
+          </Section>
+        )}
+        {finished.length > 0 && (
+          <Disclosure label={`${finished.length} finished`} lazy>
+            <ul className={ROW_LIST}>{finished.map(rowOf)}</ul>
+          </Disclosure>
+        )}
+        {mutable && (
+          <PanelRow
+            as="button"
+            quiet
+            lead={<Plus size={ICON.SM} aria-hidden />}
+            label="Add a Task"
+            onClick={() => {
+              onClose();
+              putInComposer(useStore.getState().currentSessionId, "Start a Task to ", {
+                answer: false
+              });
+            }}
+          />
+        )}
+      </SectionGroup>
+    </SurfaceBody>
   );
 }
 
-function SpaceTaskRow({ item, onOpen }: { readonly item: SpaceTask; readonly onOpen: () => void }) {
+function SpaceTaskRow({
+  item,
+  run,
+  mutable,
+  onClose,
+  onOpen
+}: {
+  readonly item: SpaceTask;
+  readonly run: SpaceTaskRun | undefined;
+  readonly mutable: boolean;
+  readonly onClose: () => void;
+  readonly onOpen: () => void;
+}) {
   const state = stateOf(item);
+  const running = state === "working" || run?.run.kind === TASK_RUN.running;
+  const activeChatRunId =
+    state === "working" &&
+    run?.run.kind === TASK_RUN.running &&
+    run.run.chat_run.kind === RUN_REF.run
+      ? run.run.chat_run.run_id
+      : null;
+  const live = useSessionLiveStatus({
+    sessionId: state === "working" ? (run?.session_id ?? null) : null,
+    runId: activeChatRunId,
+    observeProgress: false
+  });
+  const menu = useRowMenu();
   const preview = usePreview(
     { kind: "task", task: { item_id: item.item_id } },
     { label: item.text, side: "inline" }
   );
+  const wakeAt = item.next_attempt.kind === TASK_NEXT_ATTEMPT.at ? item.next_attempt.at : null;
+  let detail: string | undefined;
+  if (state === "working") detail = live.line ?? undefined;
+  else if (state === "waiting" && wakeAt !== null) {
+    const formatted = formatRelativeFromNow(wakeAt);
+    if (formatted !== "") detail = `Next check ${formatted}`;
+  } else if (state === "done" || state === "cancelled") {
+    const at =
+      item.status === "done" || item.status === "cancelled" ? item.completed_at : item.updated_at;
+    detail = formatRelativePastAgo(at);
+  }
+  let meta: ReactNode = false;
+  if (state === "needs_you") {
+    meta = (
+      <StatusMark kind="word" tone="warn">
+        {STATE_LABEL[state]}
+      </StatusMark>
+    );
+  } else if (state === "stopped") {
+    meta = (
+      <StatusMark kind="word" tone="bad">
+        {STATE_LABEL[state]}
+      </StatusMark>
+    );
+  } else if (state !== "open" && state !== "done" && state !== "cancelled") {
+    meta = STATE_LABEL[state];
+  }
   return (
     <>
       <PanelRow
@@ -697,19 +857,31 @@ function SpaceTaskRow({ item, onOpen }: { readonly item: SpaceTask; readonly onO
         wrap
         lead={<TaskStateGlyph state={state} />}
         label={item.text}
-        meta={
-          state === "needs_you" || state === "waiting" ? (
-            <StatusMark kind="word" tone="warn">
-              {STATE_LABEL[state]}
-            </StatusMark>
-          ) : (
-            state !== "open" && STATE_LABEL[state]
-          )
-        }
+        detail={detail}
+        meta={meta}
         bind={preview.triggerProps}
         onClick={onOpen}
+        onContextMenu={menu.triggers.onContextMenu}
+        onKeyDown={menu.triggers.onKeyDown}
       />
       {preview.card}
+      <ContextMenu
+        state={menu.position}
+        onClose={menu.close}
+        ariaLabel={`${item.text} actions`}
+        entries={
+          menu.position
+            ? taskMenuEntries({
+                item,
+                state,
+                running,
+                surface: "elsewhere",
+                mutable,
+                handlers: spaceTaskHandlers(item, onClose)
+              })
+            : []
+        }
+      />
     </>
   );
 }

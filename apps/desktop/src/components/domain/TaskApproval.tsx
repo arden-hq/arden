@@ -1,9 +1,9 @@
 import {
   presentationBody,
-  presentationText,
   runApprovalConnection,
   runApprovalPresentation
 } from "@/domain/approval/approvalFields";
+import { approvalFromRun } from "@/domain/approval/approvalSnapshot";
 import { Button } from "@/components/ui/Button";
 import { useMutationState } from "@/hooks/useMutationState";
 import { AnimatePresence } from "motion/react";
@@ -13,7 +13,7 @@ import {
   resolveRunApproval,
   type RunApprovalDecision
 } from "@/actions/run-approvals";
-import { ApprovalWhy } from "@/components/domain/ApprovalWhy";
+import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
 import { StepGlyph } from "@/components/domain/ActivityRows";
 import { CardHead } from "@/components/ui/CardParts";
 import { ConnectionRequest } from "@/components/domain/ConnectionRequest";
@@ -23,10 +23,10 @@ import {
   connectionTitle,
   pendingConnectionFromSnapshot
 } from "@/domain/approval/connectionSnapshot";
-import { formatRelativePast } from "@/lib/format/format";
-import { closeTaskPeek } from "@/stores/tasks";
+import { closeTaskPeek, refreshTasks } from "@/stores/tasks";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { InlineError } from "@/components/ui/InlineError";
+import type { ApprovalDecision } from "@/actions/approvals";
 
 export function TaskApproval({
   approval,
@@ -35,7 +35,7 @@ export function TaskApproval({
   approval: RunApproval;
   mutable: boolean;
 }): React.JSX.Element {
-  const { error, fail: setError } = useMutationState();
+  const { busy, error, fail: setError, run } = useMutationState();
   const resolve = (item: RunApproval, decision: RunApprovalDecision) =>
     resolveRunApproval(item, decision);
   const snapshot = runApprovalConnection(approval);
@@ -61,47 +61,69 @@ export function TaskApproval({
     setError(null);
     void openRunApproval(approval)
       .then(closeTaskPeek)
-      .catch((error: unknown) =>
+      .catch((cause: unknown) =>
         setError(
-          `Couldn’t open this run. ${reportActionFailure("open approval run", error, {
+          `Couldn’t open this run. ${reportActionFailure("open approval run", cause, {
             refused: "Refresh to see where it stands."
           })}`
         )
       );
   };
+  const decide = (decision: ApprovalDecision) => {
+    void run(
+      async () => {
+        await resolve(approval, decision);
+        await refreshTasks({ runSessionId: approval.session_id });
+      },
+      (cause) =>
+        `Couldn’t save your decision. ${reportActionFailure("resolve Task approval", cause, {
+          refused: "Refresh to see where it stands."
+        })}`
+    );
+  };
+
   const what = approval.actions.headline;
   const body = presentation ? (presentationBody(presentation.body) ?? null) : null;
-  const actionable = mutable;
+  const approvalState = approvalFromRun(approval);
+  const editable = approval.actions.editable;
 
   return (
-    <div className="task-peek__approval min-w-0">
-      <h3 className="flex items-baseline gap-1 mt-0 mb-1.5 text-muted text-[length:var(--text-metadata)] font-medium leading-[var(--leading-metadata)] [&_small]:text-[length:var(--text-metadata)] [&_small]:font-normal">
-        Approval <small>since {formatRelativePast(approval.at)}</small>
-      </h3>
-      <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-y-2 gap-x-2.5 items-start min-w-0 [&>svg]:mt-0.5 [&>svg]:text-muted">
+    <div className="task-peek__approval min-w-0 grid gap-2.5">
+      <div className="flex items-start gap-2 min-w-0 [&>svg]:mt-0.5 [&>svg]:flex-none [&>svg]:text-muted">
         <StepGlyph iconKey={iconKeyForToolName(approval.tool_name)} errored={false} />
-        <span className="text-ink type-control [text-wrap:pretty] [overflow-wrap:anywhere]">
+        <span className="min-w-0 text-ink type-control [text-wrap:pretty] [overflow-wrap:anywhere]">
           {what}
         </span>
-        {body && (
-          <p className="col-start-2 min-w-0 mt-0.5 mb-0 text-ink-soft line-clamp-2 [overflow-wrap:anywhere]">
-            {body}
-          </p>
-        )}
-        <div className="col-start-2 flex items-center gap-2 min-w-0 mt-2">
-          <Button variant="quiet" size="sm" disabled={!actionable} onClick={openRun}>
-            Open in chat
-          </Button>
-          <ApprovalWhy why={presentation && presentationText(presentation.why)} />
-        </div>
-        <AnimatePresence initial={false}>
-          {error && (
-            <Reveal key="error" className="col-start-2 min-w-0 mt-1.5 mb-0 text-bad type-meta">
-              <InlineError>{error}</InlineError>
-            </Reveal>
-          )}
-        </AnimatePresence>
       </div>
+      {body && (
+        <p className="min-w-0 m-0 px-3 py-2 rounded-tag bg-[var(--card)] shadow-[inset_0_0_0_1px_var(--line)] text-ink-soft text-label leading-[var(--leading-reading)] line-clamp-3 [overflow-wrap:anywhere]">
+          {body}
+        </p>
+      )}
+      {editable ? (
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="primary" disabled={!mutable || busy} onClick={openRun}>
+            Review in chat
+          </Button>
+        </div>
+      ) : (
+        <ApprovalDecisionRow
+          approval={approvalState}
+          disabled={!mutable || busy}
+          onDecision={decide}
+        >
+          <Button size="sm" variant="ghost" disabled={!mutable || busy} onClick={openRun}>
+            View in chat
+          </Button>
+        </ApprovalDecisionRow>
+      )}
+      <AnimatePresence initial={false}>
+        {error && (
+          <Reveal key="error" className="min-w-0 m-0 text-bad type-meta">
+            <InlineError>{error}</InlineError>
+          </Reveal>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -29,26 +29,30 @@ export function TaskSteps({
   tally,
   children
 }: {
-  readonly ref: Ref<HTMLDivElement>;
-  readonly heading: string;
-  readonly tally: ReactNode;
+  readonly ref?: Ref<HTMLDivElement>;
+  readonly heading?: string;
+  readonly tally?: ReactNode;
   readonly children: ReactNode;
 }): React.JSX.Element {
   return (
     <div ref={ref}>
-      <h4 className="mt-0 mb-1.5 text-muted text-metadata font-medium leading-[var(--leading-metadata)]">
-        {heading} <small className="font-normal">{tally}</small>
-      </h4>
-      <ul className="list-none p-0 my-0 grid gap-1">{children}</ul>
+      {heading !== undefined && (
+        <h4 className="mt-0 mb-1.5 text-muted text-metadata font-medium leading-[var(--leading-metadata)]">
+          {heading} {tally && <small className="font-normal">{tally}</small>}
+        </h4>
+      )}
+      <ul className="list-none p-0 my-0 grid gap-0.5">{children}</ul>
     </div>
   );
 }
 
 export function TaskStep({
   checkbox,
+  end,
   children
 }: {
   readonly checkbox: ComponentProps<typeof CheckboxRow>["checkbox"];
+  readonly end?: ReactNode;
   readonly children: ReactNode;
 }): React.JSX.Element {
   const done = Boolean(checkbox.props.checked);
@@ -63,6 +67,9 @@ export function TaskStep({
     >
       <CheckboxRow
         checkbox={checkbox}
+        density="compact"
+        muted={done}
+        end={end}
         label={
           <div className="min-w-0 inline my-0 type-[inherit] [color:inherit] [&_.typeset-compact]:inline [&_.typeset-compact]:my-0 [&_.typeset-compact]:type-[inherit] [&_.typeset-compact]:[color:inherit] [&_p]:inline [&_p]:my-0 [&_p]:type-[inherit] [&_p]:[color:inherit]">
             {children}

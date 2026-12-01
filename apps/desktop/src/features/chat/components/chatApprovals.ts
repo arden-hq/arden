@@ -2,7 +2,11 @@ import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { Automation } from "@arden-hq/protocol/automations";
 import type { TaskProposal } from "@arden-hq/protocol/proposals";
-import { RUN_QUESTION_STATUS, type RunApprovalWork } from "@arden-hq/protocol/runs";
+import {
+  RUN_QUESTION_STATUS,
+  RUN_TASK_BINDING,
+  type RunApprovalWork
+} from "@arden-hq/protocol/runs";
 import type { SpaceWorkPage } from "@arden-hq/protocol/spaces/work";
 import {
   APPROVAL_DECISION,
@@ -21,6 +25,7 @@ import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useStore, type ApprovalState } from "@/stores";
 import { automationsRemote } from "@/stores/server-lists";
+import { useTaskStore } from "@/stores/tasks";
 import { approvalsDestinedHere, useChatWork } from "./chatQuestionHooks";
 
 interface ApprovalSource {
@@ -169,6 +174,7 @@ export function useTaskConnections(): readonly TaskRunApproval[] {
 }
 
 export function useWaitingPages(): DockPage[] {
+  const shownInPeek = useTaskStore((state) => state.peekShowingRequestsFor);
   const open = useChatWork(
     useShallow((work) =>
       work === null
@@ -178,18 +184,47 @@ export function useWaitingPages(): DockPage[] {
   );
   const taskConnections = useTaskConnections();
   const approvals = useChatApprovals();
+  const visibleApprovals =
+    shownInPeek === null
+      ? approvals
+      : approvals.filter(
+          (approval) =>
+            !(
+              !approval.actions.editable &&
+              approval.work?.kind === "task" &&
+              approval.work.item_id === shownInPeek
+            )
+        );
+  const visibleConnections =
+    shownInPeek === null
+      ? taskConnections
+      : taskConnections.filter((approval) => approval.item_id !== shownInPeek);
+  const visibleQuestions =
+    shownInPeek === null
+      ? open
+      : open.filter(
+          (item) =>
+            !(
+              item.question.context.task.kind === RUN_TASK_BINDING.task &&
+              item.question.context.task.item_id === shownInPeek
+            )
+        );
   return [
-    ...approvals.map((approval): DockPage => ({
+    ...visibleApprovals.map((approval): DockPage => ({
       kind: "approval",
       key: `approval:${approval.runId}:${approval.toolId}`,
       approval
     })),
-    ...taskConnections.map((approval): DockPage => ({
+    ...visibleConnections.map((approval): DockPage => ({
       kind: "task-connection",
       key: `task-connection:${approval.run_id}:${approval.tool_call_id}`,
       approval
     })),
-    ...open.map((item): DockPage => ({ kind: "question", key: item.question.question_id, item }))
+    ...visibleQuestions.map((item): DockPage => ({
+      kind: "question",
+      key: item.question.question_id,
+      item
+    }))
   ];
 }
 

@@ -1,17 +1,8 @@
-import {
-  createContext,
-  use,
-  type ButtonHTMLAttributes,
-  type HTMLAttributes,
-  type ReactNode,
-  type Ref
-} from "react";
+import { createContext, use, type HTMLAttributes, type ReactNode } from "react";
 import { ListRow } from "@/components/ui/ListRow";
 import type { PresenceInertProps } from "@/lib/motion/presence";
 import clsx from "clsx";
 import { FactValueContext } from "@/lib/markdown/proseLinkContext";
-import { pillAttributes } from "@/components/ui/pill";
-import { Tooltip } from "@/components/ui/Tooltip";
 import { withCssVars } from "@/lib/dom/cssVars";
 
 function fieldHostAttributes({ editing }: { editing: boolean }): {
@@ -264,63 +255,5 @@ export function FactAction({
     <ListRow as="button" hang quiet sizing="content" {...presence} onClick={onClick}>
       {children}
     </ListRow>
-  );
-}
-
-const CHIP_BUTTON_CLASS = String.raw`text-left transition-[background-color,color] duration-fast ease-out hover:bg-fill-selected! hover:text-ink! focus-visible:bg-fill-selected! focus-visible:text-ink! hover:[&_.steps-ring:not([data-all])_.steps-ring\_\_arc]:stroke-[color:var(--ink)]!`;
-
-export function FactChips({
-  className,
-  children,
-  ...rest
-}: Omit<HTMLAttributes<HTMLUListElement>, "children"> & {
-  children: ReactNode;
-}): React.JSX.Element {
-  return (
-    <ul {...rest} className={clsx("flex flex-wrap gap-y-1.5 gap-x-2 list-none", className)}>
-      {children}
-    </ul>
-  );
-}
-
-export function FactChip({
-  detail,
-  onClick,
-  ref,
-  children,
-  ...rest
-}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "type"> & {
-  detail?: string | undefined;
-  ref?: Ref<HTMLButtonElement>;
-  children: ReactNode;
-}): React.JSX.Element {
-  const pill = pillAttributes({ icon: true });
-  return (
-    <li>
-      <Tooltip label={detail ?? ""} disabled={detail === undefined}>
-        {onClick || rest["aria-haspopup"] ? (
-          <button
-            type="button"
-            {...rest}
-            {...pill}
-            ref={ref}
-            onClick={onClick}
-            className={clsx(pill.className, CHIP_BUTTON_CLASS)}
-          >
-            {children}
-          </button>
-        ) : (
-          <span
-            {...pill}
-            className={clsx(
-              pill.className,
-              "text-left transition-[background-color,color] duration-fast ease-out"
-            )}
-          >
-            {children}
-          </span>
-        )}
-      </Tooltip>
-    </li>
   );
 }
