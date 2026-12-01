@@ -16,7 +16,9 @@ import { CodeWell } from "@/components/ui/CodeWell";
 import { InlineError } from "@/components/ui/InlineError";
 import { ListRow } from "@/components/ui/ListRow";
 import { MarkdownDocument } from "@/components/ui/MarkdownDocument";
+import { MoreRow } from "@/components/ui/PanelRows";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { useFold } from "@/components/ui/useFold";
 import { ReadingPeek } from "@/components/workspace/ReadingPeek";
 import { attachmentTextFormat, type AttachmentTextFormat } from "@/domain/work/attachmentFormat";
 import { useMutationState } from "@/hooks/useMutationState";
@@ -46,22 +48,24 @@ export function TaskFilesSection({
   readonly onOpen: (attachment: Attachment) => void;
   readonly onDownload: (attachment: Attachment) => void;
 }): React.JSX.Element | null {
+  const files = useFold(attachments);
   if (attachments.length === 0) return null;
   return (
-    <Section label="Files">
+    <Section label="Files" meta={String(attachments.length)}>
       <Card kind="rows">
-        {attachments.map((attachment) => {
+        {files.shown.map((attachment) => {
           const format = attachmentTextFormat(attachment);
           return (
             <ListRow
               key={attachment.attachment_id}
               as="button"
+              density="compact"
               onClick={format ? () => onOpen(attachment) : () => onDownload(attachment)}
               tooltip={`${format ? "Read" : "Download"} ${attachment.name}`}
               aria-label={`${format ? "Read" : "Download"} ${attachment.name}`}
               lead={<File01 size={ICON.SM} aria-hidden className="text-muted" />}
               label={attachment.name}
-              tag={<span className="text-muted tabular-nums">{formatBytes(attachment.size)}</span>}
+              meta={formatBytes(attachment.size)}
               end={
                 format
                   ? { kind: "chevron", node: <ChevronRight size={ICON.SM} aria-hidden /> }
@@ -70,6 +74,7 @@ export function TaskFilesSection({
             />
           );
         })}
+        {files.hidden > 0 && <MoreRow hidden={files.hidden} onShow={files.unfold} />}
       </Card>
     </Section>
   );

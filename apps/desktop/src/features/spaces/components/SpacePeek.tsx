@@ -41,6 +41,7 @@ import { SessionRenameField } from "@/components/domain/session-menu/SessionRena
 import { useSessionMenu } from "@/components/domain/session-menu/useSessionMenu";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { ArrowLeft, MessageSquare, Plus, ShieldCheck, Zap } from "@/components/icons";
+import { useFold } from "@/components/ui/useFold";
 import { Card, Section, SectionGroup, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { Links, type Link } from "@/components/layout/Links";
 import { BlurSwap } from "@/components/ui/BlurSwap";
@@ -54,7 +55,7 @@ import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { ROW_LIST } from "@/components/ui/ListRow";
 import { NestedViews } from "@/components/ui/NestedViews";
 import { NoteTextarea } from "@/components/ui/NoteField";
-import { PanelRow } from "@/components/ui/PanelRows";
+import { MoreRow, PanelRow } from "@/components/ui/PanelRows";
 import { rowMenuTriggers, useRowMenu } from "@/components/ui/rowMenu";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { createTabs } from "@/components/ui/Tabs";
@@ -70,7 +71,7 @@ import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { reportActionFailure } from "@/lib/format/actionFailure";
-import { formatRelativeFromNow, formatRelativePastAgo } from "@/lib/format/format";
+import { formatRelativeFromNow } from "@/lib/format/format";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useMirror } from "@/lib/react/useMirror";
 import { ICON } from "@/lib/theme/icons";
@@ -715,6 +716,45 @@ function spaceTaskHandlers(item: SpaceTask, onClose: () => void): TaskMenuHandle
   };
 }
 
+const SPACE_TASK_LIST_CLASS = `layout-card ${ROW_LIST} list-none p-0 my-0 flex flex-col [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-inset)]`;
+
+function SpaceTaskListRows({
+  items,
+  runs,
+  mutable,
+  onClose
+}: {
+  readonly items: readonly SpaceTask[];
+  readonly runs: readonly SpaceTaskRun[];
+  readonly mutable: boolean;
+  readonly onClose: () => void;
+}) {
+  const folded = useFold(items);
+  return (
+    <ul className={SPACE_TASK_LIST_CLASS}>
+      {folded.shown.map((item) => (
+        <li key={item.item_id}>
+          <SpaceTaskRow
+            item={item}
+            run={runs.find((candidate) => candidate.item_id === item.item_id)}
+            mutable={mutable}
+            onClose={onClose}
+            onOpen={() => {
+              onClose();
+              openTaskPeek(item.item_id, item);
+            }}
+          />
+        </li>
+      ))}
+      {folded.hidden > 0 && (
+        <li>
+          <MoreRow hidden={folded.hidden} onShow={folded.unfold} />
+        </li>
+      )}
+    </ul>
+  );
+}
+
 function SpaceTasksList({
   detail,
   mutable,
@@ -740,52 +780,40 @@ function SpaceTasksList({
     return { active: activeItems, waiting: waitingItems, finished: finishedItems };
   }, [page, detail.work.work_items]);
   const hasAny = active.length > 0 || waiting.length > 0 || finished.length > 0;
-  const rowOf = (item: SpaceTask) => (
-    <li key={item.item_id}>
-      <SpaceTaskRow
-        item={item}
-        run={runs.find((candidate) => candidate.item_id === item.item_id)}
-        mutable={mutable}
-        onClose={onClose}
-        onOpen={() => {
-          onClose();
-          openTaskPeek(item.item_id, item);
-        }}
-      />
-    </li>
-  );
   return (
     <SurfaceBody kind="peek">
       <SectionGroup>
         {!hasAny && <EmptyLine>No Tasks in this Space</EmptyLine>}
         {active.length > 0 && (
-          <Section label="Active" meta={String(active.length)} variant="plain">
-            <ul className={ROW_LIST}>{active.map(rowOf)}</ul>
+          <Section label="Active" meta={String(active.length)}>
+            <SpaceTaskListRows items={active} runs={runs} mutable={mutable} onClose={onClose} />
           </Section>
         )}
         {waiting.length > 0 && (
-          <Section label="Waiting" meta={String(waiting.length)} variant="plain">
-            <ul className={ROW_LIST}>{waiting.map(rowOf)}</ul>
+          <Section label="Waiting" meta={String(waiting.length)}>
+            <SpaceTaskListRows items={waiting} runs={runs} mutable={mutable} onClose={onClose} />
           </Section>
         )}
         {finished.length > 0 && (
           <Disclosure label={`${finished.length} finished`} lazy>
-            <ul className={ROW_LIST}>{finished.map(rowOf)}</ul>
+            <SpaceTaskListRows items={finished} runs={runs} mutable={mutable} onClose={onClose} />
           </Disclosure>
         )}
         {mutable && (
-          <PanelRow
-            as="button"
-            quiet
-            lead={<Plus size={ICON.SM} aria-hidden />}
-            label="Add a Task"
-            onClick={() => {
-              onClose();
-              putInComposer(useStore.getState().currentSessionId, "Start a Task to ", {
-                answer: false
-              });
-            }}
-          />
+          <div className="[--row-pad-inline:var(--card-inset)]">
+            <PanelRow
+              as="button"
+              quiet
+              lead={<Plus size={ICON.SM} aria-hidden />}
+              label="Add a Task"
+              onClick={() => {
+                onClose();
+                putInComposer(useStore.getState().currentSessionId, "Start a Task to ", {
+                  answer: false
+                });
+              }}
+            />
+          </div>
         )}
       </SectionGroup>
     </SurfaceBody>
@@ -829,10 +857,6 @@ function SpaceTaskRow({
   else if (state === "waiting" && wakeAt !== null) {
     const formatted = formatRelativeFromNow(wakeAt);
     if (formatted !== "") detail = `Next check ${formatted}`;
-  } else if (state === "done" || state === "cancelled") {
-    const at =
-      item.status === "done" || item.status === "cancelled" ? item.completed_at : item.updated_at;
-    detail = formatRelativePastAgo(at);
   }
   let meta: ReactNode = false;
   if (state === "needs_you") {
@@ -854,7 +878,6 @@ function SpaceTaskRow({
     <>
       <PanelRow
         as="button"
-        wrap
         lead={<TaskStateGlyph state={state} />}
         label={item.text}
         detail={detail}

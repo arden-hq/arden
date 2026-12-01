@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode, Ref } from "react";
+import { Button } from "@/components/ui/Button";
 import { CheckboxRow } from "./CheckboxRows";
 import "./content-layout.css";
 
@@ -27,11 +28,18 @@ export function TaskSteps({
   ref,
   heading,
   tally,
+  more,
   children
 }: {
   readonly ref?: Ref<HTMLDivElement>;
   readonly heading?: string;
   readonly tally?: ReactNode;
+  readonly more?:
+    | {
+        readonly hidden: number;
+        readonly onShow: () => void;
+      }
+    | undefined;
   readonly children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -41,7 +49,16 @@ export function TaskSteps({
           {heading} {tally && <small className="font-normal">{tally}</small>}
         </h4>
       )}
-      <ul className="list-none p-0 my-0 grid gap-0.5">{children}</ul>
+      <ul className="list-none p-0 my-0 grid gap-0.5">
+        {children}
+        {more !== undefined && more.hidden > 0 && (
+          <li className="pt-0.5 ps-[calc(var(--space-2)+var(--row-lead-mark)+var(--row-gap-regular))]">
+            <Button textRole="inline" onClick={more.onShow}>
+              Show {more.hidden} more
+            </Button>
+          </li>
+        )}
+      </ul>
     </div>
   );
 }

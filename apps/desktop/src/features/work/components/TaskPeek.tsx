@@ -373,6 +373,8 @@ function TaskPeekContent({
 
   const history = taskHistoryRows(item, events, page.comments, questions, sourceName);
   const earlier = useFold(history);
+  const foldedSteps = useFold(note.steps);
+  const foldedCriteria = useFold(criteria);
   const recentHistory = earlier.shown.map((row) => ({
     id: row.id,
     at: row.at,
@@ -871,8 +873,14 @@ function TaskPeekContent({
                   label={note.stepsHeading ?? "Steps"}
                   meta={`${stepsDone} of ${note.steps.length}`}
                 >
-                  <TaskSteps>
-                    {note.steps.map((step) => (
+                  <TaskSteps
+                    more={
+                      foldedSteps.hidden > 0
+                        ? { hidden: foldedSteps.hidden, onShow: foldedSteps.unfold }
+                        : undefined
+                    }
+                  >
+                    {foldedSteps.shown.map((step) => (
                       <TaskStep
                         key={step.index}
                         checkbox={
@@ -912,8 +920,14 @@ function TaskPeekContent({
               <>
                 <TaskRule />
                 <Section label="Done when" meta={`${criteriaMet} of ${criteria.length} met`}>
-                  <TaskSteps>
-                    {criteria.map((line) => {
+                  <TaskSteps
+                    more={
+                      foldedCriteria.hidden > 0
+                        ? { hidden: foldedCriteria.hidden, onShow: foldedCriteria.unfold }
+                        : undefined
+                    }
+                  >
+                    {foldedCriteria.shown.map((line) => {
                       const done = line.met.kind === CRITERION_MET.met;
                       const link = done ? evidenceLink(item.task_ref, line.met.evidence) : null;
                       return (
