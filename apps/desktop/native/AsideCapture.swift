@@ -349,32 +349,50 @@ func detectMediaActive() -> Never {
     exit(0)
 }
 
-/// Respect the user's selected macOS default input device (USB mic, Studio Display, headset, etc.),
-/// falling back to the built-in mic only if the default device has no valid input stream.
+func transportType(of device: AudioObjectID) -> UInt32 {
+    var transport: UInt32 = 0
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    var addr = audioAddress(kAudioDevicePropertyTransportType)
+    guard AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &transport) == noErr else { return 0 }
+    return transport
+}
+
+func isBluetoothDevice(_ device: AudioObjectID) -> Bool {
+    let transport = transportType(of: device)
+    return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+}
+
+/// Prefer the user's non-Bluetooth default input (built-in, USB, Studio Display) and fall back to
+/// the built-in Mac mic when the default input is Bluetooth, so AirPods/Bluetooth headphones stay
+/// in high-quality stereo A2DP instead of dropping into muffled HFP call mode.
 func pickMicDevice() -> AudioObjectID? {
     let system = AudioObjectID(kAudioObjectSystemObject)
     var defaultDev = AudioObjectID(kAudioObjectUnknown)
     var fSize = UInt32(MemoryLayout<AudioObjectID>.size)
     var fAddr = audioAddress(kAudioHardwarePropertyDefaultInputDevice)
-    if AudioObjectGetPropertyData(system, &fAddr, 0, nil, &fSize, &defaultDev) == noErr,
-       defaultDev != kAudioObjectUnknown,
-       DeviceInput.inputFormat(of: defaultDev) != nil {
+    let hasValidDefault =
+        AudioObjectGetPropertyData(system, &fAddr, 0, nil, &fSize, &defaultDev) == noErr &&
+        defaultDev != kAudioObjectUnknown &&
+        DeviceInput.inputFormat(of: defaultDev) != nil
+
+    if hasValidDefault && !isBluetoothDevice(defaultDev) {
         return defaultDev
     }
 
     var addr = audioAddress(kAudioHardwarePropertyDevices)
     var size: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr else { return nil }
-    var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-    guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &devices) == noErr else { return nil }
-
-    return devices.first { device in
-        var transport: UInt32 = 0
-        var tSize = UInt32(MemoryLayout<UInt32>.size)
-        var tAddr = audioAddress(kAudioDevicePropertyTransportType)
-        guard AudioObjectGetPropertyData(device, &tAddr, 0, nil, &tSize, &transport) == noErr else { return false }
-        return transport == kAudioDeviceTransportTypeBuiltIn && DeviceInput.inputFormat(of: device) != nil
+    if AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr {
+        var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        if AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &devices) == noErr,
+           let builtIn = devices.first(where: {
+               transportType(of: $0) == kAudioDeviceTransportTypeBuiltIn &&
+               DeviceInput.inputFormat(of: $0) != nil
+           }) {
+            return builtIn
+        }
     }
+
+    return hasValidDefault ? defaultDev : nil
 }
 
 func streamMic() -> Never {
