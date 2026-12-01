@@ -135,7 +135,6 @@ const makeSessionSearchTool = ({
         session_ref: hit.sessionRef,
         session_name: hit.sessionName,
         space: spansSpaces ? spaceLabel(hit.spaceName) : undefined,
-        message_id: hit.messageId,
         sequence: hit.sequence,
         role: hit.role,
         created_at: hit.createdAt,
@@ -168,7 +167,7 @@ const makeSessionSearchTool = ({
       const source_refs = hits.slice(0, 50).map((hit) => ({
         provider: "arden" as const,
         kind: "message" as const,
-        ref: `${hit.session_ref}:${hit.message_id}`,
+        ref: `${hit.session_ref}:${hit.sequence}`,
         title: `${hit.session_ref} message ${hit.sequence}`,
         within: hit.session_ref,
         use: "found" as const

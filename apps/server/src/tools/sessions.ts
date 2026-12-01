@@ -30,6 +30,7 @@ import {
   TranscriptQueries,
   type TranscriptQueryFailure
 } from "../persistence/transcript/queries.js"
+import { chatHref } from "../sessions/chat-href.js"
 import { appliedReceipt, chatTarget } from "./call-receipt.js"
 import { chatSummaryText } from "./chat-summary.js"
 import { defineServerTool, type ServerTool } from "./define.js"
@@ -478,7 +479,11 @@ const makeSessionTools = (services: SessionToolServices): ReadonlyArray<ServerTo
       const withSources = (result: string, preview: string) => ({
         result,
         preview,
-        data: { source_refs },
+        data: {
+          source_refs: source_refs.map((ref, index) =>
+            index === 0 ? { ...ref, href: chatHref({ publicRef: input.session_ref }) } : ref
+          )
+        },
         host: { source_refs }
       })
       const page = await runEffect(

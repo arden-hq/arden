@@ -13,10 +13,18 @@ import {
   corePageBudget
 } from "../memory/core-memory.js"
 import { AutomationCatalog } from "../persistence/automations/catalog.js"
+import { AutomationId } from "../persistence/automations/model.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
+import { SpaceStore } from "../persistence/spaces/store.js"
+import { WorkStore } from "../persistence/work/store.js"
 import { GLOBAL_WIKI_LOCATION_AUTHORITY } from "../wiki/authority.js"
-import { directorySections, renderCollection, wikiCollections } from "../wiki/collections.js"
+import {
+  directorySections,
+  markedProducer,
+  renderCollection,
+  wikiCollections
+} from "../wiki/collections.js"
 import { WIKI_ERROR_REASON, WIKI_OPERATION, type WikiError } from "../wiki/errors.js"
 import { MAX_CLAIM_CHARS, claimKey, type RetractionChange } from "../wiki/forgotten.js"
 import { outsideEditNotice } from "../wiki/outside-edits.js"
@@ -78,7 +86,7 @@ import {
   requireObserved,
   writtenPageData
 } from "./wiki-records.js"
-import { assertCleanWikiSources, sanitizeWikiProse } from "./wiki-prose.js"
+import { assertCleanWikiSources, sanitizeWikiProse, type WikiProseLookups } from "./wiki-prose.js"
 
 const README = "README.md"
 type ListingEntry = {
@@ -163,13 +171,14 @@ const PageEditSchema = Schema.Struct({
 const makeWikiTools = ({
   wiki,
   runs,
-  sessions
-}: {
+  sessions,
+  spaces,
+  work,
+  automations
+}: WikiProseLookups & {
   readonly wiki: Wiki["Service"]
   readonly runs: Pick<RunQueries["Service"], "get" | "cause">
-  readonly sessions?:
-    | Pick<SessionQueries["Service"], "sessionIdForRef" | "loadHistoryHeader">
-    | undefined
+  readonly automations?: Pick<AutomationCatalog["Service"], "get" | "list"> | undefined
 }): ReadonlyArray<ServerTool> => [
   defineServerTool({
     name: "wiki_list_pages",
@@ -301,6 +310,15 @@ const makeWikiTools = ({
             (entry) => entry.path !== input.path
           )
         : []
+      const producerId = markedProducer(record.page)
+      const producerName =
+        producerId !== undefined && automations !== undefined
+          ? (
+              await runEffect(automations.get(AutomationId.make(producerId)), ctx.signal).catch(
+                () => null
+              )
+            )?.name
+          : undefined
       const status = [
         ...(record.resource.path === input.path ||
         nameKeys(record.resource.path).includes(normal(input.path))
@@ -308,7 +326,7 @@ const makeWikiTools = ({
           : [`${input.path} now redirects here, to ${record.resource.path}.`]),
         ...(lastChanged === undefined ? [] : [lastChanged]),
         ...(outside === undefined ? [] : [outsideEditNotice(outside)]),
-        ...reportProvenanceLines(record),
+        ...reportProvenanceLines(record, { producerName }),
         ...(coreBudget === undefined
           ? []
           : [
@@ -396,6 +414,9 @@ const makeWikiTools = ({
         body: input.body,
         snapshot,
         sessions,
+        spaces,
+        work,
+        automations,
         signal: ctx.signal
       })
       const existing = snapshot.pages.find((record) => record.resource.path === input.path)
@@ -496,8 +517,12 @@ const makeWikiTools = ({
                   ? undefined
                   : await sanitizeWikiProse({
                       body: edit.body,
+                      previousBody: record.page.body,
                       snapshot,
                       sessions,
+                      spaces,
+                      work,
+                      automations,
                       signal: ctx.signal
                     })
               return {
@@ -557,7 +582,17 @@ const makeWikiTools = ({
 
 export const wikiTools = Effect.gen(function* () {
   const sessions = Option.getOrUndefined(yield* Effect.serviceOption(SessionQueries))
-  return makeWikiTools({ wiki: yield* Wiki, runs: yield* RunQueries, sessions })
+  const spaces = Option.getOrUndefined(yield* Effect.serviceOption(SpaceStore))
+  const work = Option.getOrUndefined(yield* Effect.serviceOption(WorkStore))
+  const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationCatalog))
+  return makeWikiTools({
+    wiki: yield* Wiki,
+    runs: yield* RunQueries,
+    sessions,
+    spaces,
+    work,
+    automations
+  })
 })
 
 const ForgetParametersSchema = Schema.Struct({
@@ -731,6 +766,8 @@ export const wikiReportTools = Effect.gen(function* () {
   const runs = yield* RunQueries
   const automations = yield* AutomationCatalog
   const sessions = Option.getOrUndefined(yield* Effect.serviceOption(SessionQueries))
+  const spaces = Option.getOrUndefined(yield* Effect.serviceOption(SpaceStore))
+  const work = Option.getOrUndefined(yield* Effect.serviceOption(WorkStore))
   return [
     defineServerTool({
       name: "wiki_create_directory",
@@ -899,6 +936,9 @@ export const wikiReportTools = Effect.gen(function* () {
           body: input.body,
           snapshot,
           sessions,
+          spaces,
+          work,
+          automations,
           signal: ctx.signal
         })
         const existing = snapshot.pages.find((page) => page.resource.path === input.path)

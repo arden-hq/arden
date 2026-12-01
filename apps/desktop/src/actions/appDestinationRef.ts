@@ -33,7 +33,7 @@ export function resolveAppDestinationRefIn(
       };
     case APP_DESTINATION_REF_KIND.session: {
       const turn: SessionDestinationTurn =
-        reference.turn_id == null
+        !("turn_id" in reference) || reference.turn_id === null
           ? { kind: "latest" }
           : { kind: "turn", turn_id: reference.turn_id };
       const session = sessionByRef(state.sessions, reference.session_ref);

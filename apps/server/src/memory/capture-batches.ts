@@ -1,7 +1,17 @@
+import {
+  APP_DESTINATION_REF_KIND,
+  collectLegacyTargets,
+  normalizeLegacySourceRefs,
+  rewriteLegacyArdenProse,
+  type AppDestinationRef
+} from "@arden-hq/protocol/destinations"
 import { RUN_ORIGIN } from "@arden-hq/protocol/runs"
 import { WIKI_PAGE_LIFECYCLE } from "@arden-hq/protocol/wiki"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { DateTime, Effect, Schema } from "effect"
+import type { AutomationCatalog } from "../persistence/automations/catalog.js"
+import { connectionItemRef } from "../persistence/connections/item-ref.js"
+import type { ConnectionItemStore } from "../persistence/connections/store.js"
 import {
   MEMORY_CAPTURE_MOVE,
   MEMORY_CAPTURE_POSITION,
@@ -14,18 +24,19 @@ import {
 import type { RunOrigin } from "../persistence/runs/stored-context.js"
 import type { SessionHistoryHeader } from "../persistence/sessions/model.js"
 import type { SessionQueries, SessionQueryFailure } from "../persistence/sessions/queries.js"
+import type { SpaceStore } from "../persistence/spaces/store.js"
 import { capturedText } from "../persistence/transcript/content.js"
 import type { TranscriptMessageRecord } from "../persistence/transcript/model.js"
 import type {
   TranscriptQueries,
   TranscriptQueryFailure
 } from "../persistence/transcript/queries.js"
+import { TASK_ADDRESS, type WorkStore } from "../persistence/work/store.js"
 import { ServerLifecycle } from "../runtime/lifecycle.js"
 import { chatHref } from "../sessions/chat-href.js"
 import { pathAliasRedirects } from "../wiki/alias-redirects.js"
 import { captureBatchKey } from "../wiki/capture.js"
 import { CONTENT_STEP_RESULT, type WikiContentStep } from "../wiki/content-steps.js"
-import { collectDailySessionRefs, rewriteDailyCitations } from "../wiki/prose-links.js"
 import type { Wiki } from "../wiki/service.js"
 import { coreCondenseNotice, crowdedCorePages } from "./core-memory.js"
 
@@ -125,6 +136,10 @@ export const startMemoryContentSteps = Effect.fn("Memory.startContentSteps")(fun
   readonly wiki: Pick<Wiki["Service"], "applyContentStep" | "ensureSpacePages">
   readonly sessions: Pick<SessionQueries["Service"], "sessionIdForRef" | "loadHistoryHeader">
   readonly transcript: Pick<TranscriptQueries["Service"], "page">
+  readonly spaces?: Pick<SpaceStore["Service"], "getByRef" | "get"> | undefined
+  readonly work?: Pick<WorkStore["Service"], "get"> | undefined
+  readonly automations?: Pick<AutomationCatalog["Service"], "list"> | undefined
+  readonly connectionItems?: Pick<ConnectionItemStore["Service"], "get"> | undefined
 }) {
   const lifecycle = yield* ServerLifecycle
   const runSteps = Effect.gen(function* () {
@@ -171,32 +186,118 @@ export const startMemoryContentSteps = Effect.fn("Memory.startContentSteps")(fun
         }
       })
     }
-    const dailyCitationLinks: WikiContentStep<SessionQueryFailure> = {
-      name: "0002_daily_citation_links",
-      reason: "Replace bare chat links and raw message IDs in daily notes",
-      rewrite: Effect.fn("Memory.rewriteDailyCitations")(function* (pages) {
-        const wanted = new Set<string>()
+    const ardenLinksAndSourceRefs: WikiContentStep<SessionQueryFailure> = {
+      name: "0003_arden_links_and_source_refs",
+      reason: "Replace legacy internal IDs and bare arden links in pages and source references",
+      rewrite: Effect.fn("Memory.rewriteArdenLinksAndSourceRefs")(function* (pages) {
+        const sessionRefs = new Set<string>()
+        const taskRefs = new Set<string>()
+        const spaceRefs = new Set<string>()
+        const automationRefs = new Set<string>()
+        const itemIds = new Set<string>()
         for (const page of pages) {
-          for (const ref of collectDailySessionRefs(page.body)) wanted.add(ref)
+          const found = collectLegacyTargets(page.body, page.sourceRefs)
+          for (const ref of found.sessionRefs) sessionRefs.add(ref)
+          for (const ref of found.taskRefs) taskRefs.add(ref)
+          for (const ref of found.spaceRefs) spaceRefs.add(ref)
+          for (const ref of found.automationRefs) automationRefs.add(ref)
+          for (const id of found.itemIds) itemIds.add(id)
         }
-        const titles = new Map<string, string>()
-        for (const publicRef of wanted) {
+        const sessionTitles = new Map<string, string>()
+        for (const publicRef of sessionRefs) {
           const sessionId = yield* input.sessions.sessionIdForRef(publicRef)
           const header =
             sessionId === null ? null : yield* input.sessions.loadHistoryHeader(sessionId)
           if (header?.name !== null && header?.name !== undefined && header.name.trim().length > 0)
-            titles.set(publicRef, header.name)
+            sessionTitles.set(publicRef, header.name)
+        }
+        const spaceTitles = new Map<string, string>()
+        if (input.spaces !== undefined) {
+          for (const spaceRef of spaceRefs) {
+            const space = yield* input.spaces
+              .getByRef(spaceRef, true)
+              .pipe(Effect.orElseSucceed(() => null))
+            if (space?.name !== undefined && space.name.trim().length > 0)
+              spaceTitles.set(spaceRef, space.name)
+          }
+        }
+        const taskTitles = new Map<string, string>()
+        if (input.work !== undefined) {
+          for (const taskRef of taskRefs) {
+            const task = yield* input.work
+              .get({ kind: TASK_ADDRESS.ref, taskRef })
+              .pipe(Effect.orElseSucceed(() => null))
+            if (task?.text !== undefined && task.text.trim().length > 0)
+              taskTitles.set(taskRef, task.text)
+          }
+        }
+        const automationTitles = new Map<string, string>()
+        if (input.automations !== undefined && automationRefs.size > 0) {
+          const list = yield* input.automations.list().pipe(Effect.orElseSucceed(() => []))
+          for (const item of list) {
+            if (item.name.trim().length > 0) {
+              automationTitles.set(item.automation_ref, item.name)
+              automationTitles.set(item.task_id, item.name)
+            }
+          }
+        }
+        const itemRefs = new Map<string, string>()
+        const itemTitles = new Map<string, string>()
+        if (input.connectionItems !== undefined) {
+          for (const itemId of itemIds) {
+            const item = yield* input.connectionItems
+              .get(itemId)
+              .pipe(Effect.orElseSucceed(() => undefined))
+            if (item !== undefined) {
+              itemRefs.set(itemId, connectionItemRef(item.title, item.itemId))
+              if (item.title.trim().length > 0) itemTitles.set(itemId, item.title.trim())
+            }
+          }
+        }
+        const pageTitles = new Map(pages.map((page) => [page.path.toLowerCase(), page.title]))
+        const resolveTitle = (destination: AppDestinationRef): string | undefined => {
+          switch (destination.kind) {
+            case APP_DESTINATION_REF_KIND.session:
+              return sessionTitles.get(destination.session_ref)
+            case APP_DESTINATION_REF_KIND.space:
+              return "space_ref" in destination ? spaceTitles.get(destination.space_ref) : undefined
+            case APP_DESTINATION_REF_KIND.task:
+            case APP_DESTINATION_REF_KIND.taskFile:
+              return "task_ref" in destination ? taskTitles.get(destination.task_ref) : undefined
+            case APP_DESTINATION_REF_KIND.automation:
+              return destination.automation_ref
+                ? automationTitles.get(destination.automation_ref)
+                : undefined
+            case APP_DESTINATION_REF_KIND.memory:
+              return destination.path ? pageTitles.get(destination.path.toLowerCase()) : undefined
+            case APP_DESTINATION_REF_KIND.home:
+            case APP_DESTINATION_REF_KIND.settings:
+              return undefined
+          }
         }
         return {
-          pages: pages.map((page) => ({
-            ...page,
-            body: rewriteDailyCitations(page.body, (ref) => titles.get(ref))
-          })),
+          pages: pages.map((page) => {
+            const body = rewriteLegacyArdenProse(page.body, resolveTitle, {
+              preferMemoryWikilinks: true,
+              resolveItemLabel: (id) => itemTitles.get(id) ?? itemRefs.get(id),
+              stripUnresolvedItemIds: true,
+              unwrapInlineCodeRefs: page.path.startsWith("daily/")
+            })
+            const sourceRefs =
+              page.sourceRefs === undefined
+                ? undefined
+                : normalizeLegacySourceRefs(page.sourceRefs, (id) => itemRefs.get(id))
+            return {
+              ...page,
+              body,
+              ...(sourceRefs === undefined ? {} : { sourceRefs })
+            }
+          }),
           redirects: []
         }
       })
     }
-    for (const step of [chatCitationLinks, dailyCitationLinks, pathAliasRedirects]) {
+    for (const step of [chatCitationLinks, pathAliasRedirects, ardenLinksAndSourceRefs]) {
       const result = yield* input.wiki.applyContentStep(step)
       if (result.kind === CONTENT_STEP_RESULT.applied && result.changedPaths.length > 0) {
         yield* Effect.logInfo(

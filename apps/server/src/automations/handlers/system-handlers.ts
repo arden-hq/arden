@@ -34,7 +34,7 @@ import {
   findLeakedArdenIds,
   linkBareArdenRefs,
   proseLinkViolationMessage
-} from "../../wiki/prose-links.js"
+} from "@arden-hq/protocol/destinations"
 import { WIKI_MAINTENANCE_PREPARATION } from "../../wiki/maintenance.js"
 import type { Wiki } from "../../wiki/service.js"
 import {
@@ -86,6 +86,11 @@ const PostMessageInputSchema = Schema.Struct({
 })
 export type PostMessageInput = typeof PostMessageInputSchema.Type
 
+const StoredPostMessageResultSchema = Schema.Struct({
+  space_id: Schema.NonEmptyString.pipe(Schema.optionalKey),
+  ...PostMessageInputSchema.fields
+})
+
 const postMessageTool = createTool({
   name: POST_MESSAGE_TOOL,
   description:
@@ -111,6 +116,14 @@ const postMessageTool = createTool({
         retryable: false
       })
     const text = linkBareArdenRefs(input.text, () => undefined)
+    if (text.length > POST_TEXT_MAX)
+      throw new ToolExecutionError(
+        `Message is ${text.length} characters after formatting links, which exceeds the ${POST_TEXT_MAX}-character limit. Shorten the message and retry.`,
+        {
+          preview: "Message too long after linking",
+          retryable: false
+        }
+      )
     const normalized = text === input.text ? input : { ...input, text }
     return {
       result: JSON.stringify(normalized),
@@ -168,14 +181,15 @@ export const makeEventsRunner = (services: {
             run
           )
     }
-    const post = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(PostMessageInputSchema))(
-      content
-    )
+    const post = yield* Schema.decodeUnknownEffect(
+      Schema.fromJsonString(StoredPostMessageResultSchema)
+    )(content)
     yield* services.posts.post({
       automationId: job.payload.automationId,
       attemptId: job.payload.automationRunId,
       lease: { id: job.id, token: job.token },
       runId: observed.runId,
+      spaceId: post.space_id,
       spaceRef: post.space_ref,
       text: post.text,
       task: post.task,

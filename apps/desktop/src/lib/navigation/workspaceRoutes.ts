@@ -29,7 +29,7 @@ export const WORKSPACE_ROUTES: { readonly [K in RoutePanel]: WorkspaceRoute<K> }
     route: preparedRoute("automations", "Automations"),
     ownsRail: false,
     home: { panel: "automations", target: null },
-    link: { kind: "automation", automation_ref: undefined },
+    link: { kind: "automation", automation_ref: null },
     destination: (workspace) => ({
       kind: "automation",
       target:
@@ -43,7 +43,7 @@ export const WORKSPACE_ROUTES: { readonly [K in RoutePanel]: WorkspaceRoute<K> }
     route: preparedRoute("memory", "Memory"),
     ownsRail: false,
     home: { panel: "memory", target: null },
-    link: { kind: "memory", path: undefined },
+    link: { kind: "memory", path: null },
     destination: (workspace) => ({
       kind: "memory",
       target:

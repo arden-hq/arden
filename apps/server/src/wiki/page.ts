@@ -100,6 +100,7 @@ export interface WikiPageChanges {
   readonly aliases?: ReadonlyArray<string>
   readonly body?: string
   readonly observation_period?: ObservationPeriod
+  readonly source_refs?: ReadonlyArray<string>
 }
 
 const fail = (message: string, cause?: unknown) =>
@@ -299,7 +300,18 @@ export const reviseWikiPage = Effect.fn("WikiPage.revise")(function* (
   const body = changes.body ?? page.body
   const aliases = pageAliases(changes.title ?? page.title, changes.aliases ?? page.aliases).names
   const aliasesChange = !sameNames(aliases, page.aliases)
-  if (changes.title === undefined && !aliasesChange && changes.observation_period === undefined)
+  const existingSources = Array.isArray(page.metadata["source_refs"])
+    ? page.metadata["source_refs"].filter((ref): ref is string => typeof ref === "string")
+    : undefined
+  const sourceRefsChange =
+    changes.source_refs !== undefined &&
+    (existingSources === undefined || !sameNames(changes.source_refs, existingSources))
+  if (
+    changes.title === undefined &&
+    !aliasesChange &&
+    changes.observation_period === undefined &&
+    !sourceRefsChange
+  )
     return `${page.content.slice(0, page.content.length - page.body.length)}${body}`
   const doc = yield* tryFormat(
     () => parseYamlDoc(splitPage(page.content)[0]),
@@ -309,6 +321,8 @@ export const reviseWikiPage = Effect.fn("WikiPage.revise")(function* (
     doc.set("observation_period", formatObservationPeriod(changes.observation_period))
   if (changes.title !== undefined) doc.set("title", changes.title)
   if (aliasesChange) doc.set("aliases", [...aliases])
+  if (sourceRefsChange && changes.source_refs !== undefined)
+    doc.set("source_refs", [...changes.source_refs])
   return `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}`
 })
 

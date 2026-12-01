@@ -112,7 +112,7 @@ async function resolveAppDestinationRef(
           kind: "session",
           session_id: session.session_id,
           turn:
-            reference.turn_id == null
+            !("turn_id" in reference) || reference.turn_id === null
               ? { kind: "latest" }
               : { kind: "turn", turn_id: reference.turn_id }
         };

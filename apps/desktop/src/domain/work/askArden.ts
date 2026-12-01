@@ -30,7 +30,7 @@ export function askArdenPrompt(context: AskArdenContext): string {
     case "automations":
       return ALL_AUTOMATION_QUESTIONS[context.question].replace(
         "my automations",
-        `my [automations](${appDestinationHref({ kind: "automation", automation_ref: undefined })})`
+        `my [automations](${appDestinationHref({ kind: "automation", automation_ref: null })})`
       );
     case "automation":
       return AUTOMATION_QUESTIONS[context.question].replace(

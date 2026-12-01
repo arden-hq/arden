@@ -1,6 +1,7 @@
 import {
   BookOpen01,
   CalendarDays,
+  CheckList,
   FileText,
   Globe,
   Link2,
@@ -26,7 +27,12 @@ export const SOURCE_PROVIDER = {
 
 type SourceProvider = (typeof SOURCE_PROVIDER)[keyof typeof SOURCE_PROVIDER];
 
-export const ARDEN_SOURCE_KIND = { run: "run", automation: "automation" } as const;
+export const ARDEN_SOURCE_KIND = {
+  run: "run",
+  automation: "automation",
+  task: "task",
+  space: "space"
+} as const;
 
 type ArdenSourceKind = (typeof ARDEN_SOURCE_KIND)[keyof typeof ARDEN_SOURCE_KIND];
 
@@ -53,6 +59,10 @@ export function readKind(place: { readonly provider: string; readonly kind: stri
         return { label: "Automation", Icon: CalendarDays };
       if (ardenSourceKindOf(place.kind) === ARDEN_SOURCE_KIND.run)
         return { label: "Run", Icon: MessageSquare };
+      if (ardenSourceKindOf(place.kind) === ARDEN_SOURCE_KIND.task)
+        return { label: "Task", Icon: CheckList };
+      if (ardenSourceKindOf(place.kind) === ARDEN_SOURCE_KIND.space)
+        return { label: "Space", Icon: MessageSquare };
       return { label: "Chats", Icon: MessageSquare };
     case SOURCE_PROVIDER.drive:
     case SOURCE_PROVIDER.googleDrive:

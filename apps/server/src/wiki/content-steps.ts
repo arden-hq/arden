@@ -15,6 +15,7 @@ interface ContentStepPage {
   readonly title: string
   readonly aliases: ReadonlyArray<string>
   readonly body: string
+  readonly sourceRefs?: ReadonlyArray<string>
 }
 export interface ContentStepRedirect {
   readonly path: string
@@ -75,23 +76,51 @@ export const makeWikiContentStepMethods = (
         const pages = activeRunPages(snapshot.pages).filter(
           ({ resource }) => !isImportedPath(resource.path)
         )
-        const rewritten = yield* step.rewrite(
-          pages.map(({ page, resource }) => ({
+        const pageSourceRefs = (
+          metadata: Record<string, unknown>
+        ): ReadonlyArray<string> | undefined =>
+          Array.isArray(metadata["source_refs"])
+            ? metadata["source_refs"].filter((ref): ref is string => typeof ref === "string")
+            : undefined
+        const sameList = (
+          left: ReadonlyArray<string> | undefined,
+          right: ReadonlyArray<string> | undefined
+        ): boolean =>
+          left === right ||
+          (left !== undefined &&
+            right !== undefined &&
+            left.length === right.length &&
+            left.every((value, index) => value === right[index]))
+        const currentPages = pages.map(({ page, resource }) => {
+          const sourceRefs = pageSourceRefs(page.metadata)
+          return {
             path: resource.path,
             title: page.title,
             aliases: page.aliases,
-            body: page.body
-          })),
+            body: page.body,
+            ...(sourceRefs === undefined ? {} : { sourceRefs })
+          }
+        })
+        const rewritten = yield* step.rewrite(
+          currentPages,
           namesTakenAt(snapshot.wholeSet.map((r) => r.resource.path))
         )
         const changed: Array<string> = []
         const writes: Array<WikiWrite> = []
         for (const [index, record] of pages.entries()) {
+          const current = currentPages[index]
           const next = rewritten.pages[index]
-          if (next === undefined) continue
+          if (current === undefined || next === undefined) continue
+          const bodyChanged = next.body !== current.body
+          const aliasesChanged = !sameList(next.aliases, current.aliases)
+          const sourceRefsChanged = !sameList(next.sourceRefs, current.sourceRefs)
+          if (!bodyChanged && !aliasesChanged && !sourceRefsChanged) continue
           const content = yield* reviseWikiPage(record.page, {
             body: next.body,
-            aliases: next.aliases
+            aliases: next.aliases,
+            ...(sourceRefsChanged && next.sourceRefs !== undefined
+              ? { source_refs: next.sourceRefs }
+              : {})
           }).pipe(
             Effect.mapError((cause) =>
               wikiError("update", "invalid", cause.message, { pageId: record.page.pageId, cause })

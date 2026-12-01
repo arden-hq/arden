@@ -52,12 +52,16 @@ import { ModelCatalog } from "../../models/catalog.js"
 import { ModelProviderService } from "../../models/provider.js"
 import { AutomationCatalog } from "../../persistence/automations/catalog.js"
 import { BrowserProcedureStore } from "../../persistence/browser-procedures/store.js"
+import { ConnectionItemStore } from "../../persistence/connections/store.js"
 import { ModelStore } from "../../persistence/models/store.js"
 import { RunQueries } from "../../persistence/runs/queries.js"
 import { SessionQueries } from "../../persistence/sessions/queries.js"
 import { IntelligenceSettingsStore, LimitSettingsStore } from "../../persistence/settings/store.js"
+import { SpaceStore } from "../../persistence/spaces/store.js"
+import { WorkStore } from "../../persistence/work/store.js"
 import { ServerToolRegistry } from "../../tools/registry.js"
 import { makeSourceReferences } from "../../tools/source-references.js"
+import { Wiki } from "../../wiki/service.js"
 import { badRequest, orNotFound, serviceUnavailable, storeErrorToHttp } from "../errors.js"
 import { defineRoutes } from "../route.js"
 import { modelSettingsResponse } from "./models.js"
@@ -139,7 +143,11 @@ export const systemRoutes = defineRoutes(
       google: yield* GoogleConnections,
       automations: yield* AutomationCatalog,
       runs: yield* RunQueries,
-      sessions: yield* SessionQueries
+      sessions: yield* SessionQueries,
+      spaces: yield* SpaceStore,
+      work: yield* WorkStore,
+      wiki: yield* Wiki,
+      connectionItems: yield* ConnectionItemStore
     })
 
     const readConfig = Effect.fn("ConfigRoutes.read")(function* () {

@@ -1,3 +1,9 @@
+import {
+  APP_DESTINATION_REF_KIND,
+  appDestinationHref,
+  normalizeLegacySourceRef,
+  parseAppDestinationHref
+} from "@arden-hq/protocol/destinations"
 import { accountReadyFor } from "@arden-hq/protocol/google"
 import {
   SOURCE_DATE,
@@ -14,11 +20,20 @@ import { clipLine } from "@arden-hq/std/text"
 import { PUBLIC_WEB_URL, publicWebUrl, webSourceTitle } from "@arden-hq/std/url"
 import { DateTime, Effect, Schema } from "effect"
 
+import { memoryHref } from "../lib/memory-link.js"
 import type { AutomationCatalog } from "../persistence/automations/catalog.js"
 import { AutomationId } from "../persistence/automations/model.js"
+import { connectionItemRefToken } from "../persistence/connections/item-ref.js"
+import {
+  CONNECTION_ITEM_AVAILABILITY,
+  type ConnectionItemStore
+} from "../persistence/connections/store.js"
 import type { RunQueries } from "../persistence/runs/queries.js"
 import type { SessionQueries } from "../persistence/sessions/queries.js"
+import type { SpaceStore } from "../persistence/spaces/store.js"
+import { TASK_ADDRESS, type WorkStore } from "../persistence/work/store.js"
 import { currentMillis } from "../runtime/clock.js"
+import type { Wiki } from "../wiki/service.js"
 import { automationResource } from "./automation-records.js"
 import { chatTarget } from "./call-receipt.js"
 import type { GoogleToolConnections } from "./google-accounts.js"
@@ -96,11 +111,19 @@ export function makeSourceReferences({
   google,
   automations,
   runs,
-  sessions
+  sessions,
+  spaces,
+  work,
+  wiki,
+  connectionItems
 }: {
-  readonly automations?: Pick<AutomationCatalog["Service"], "get">
+  readonly automations?: Pick<AutomationCatalog["Service"], "get" | "list">
   readonly runs?: Pick<RunQueries["Service"], "get">
-  readonly sessions?: Pick<SessionQueries["Service"], "loadHistoryHeader">
+  readonly sessions?: Pick<SessionQueries["Service"], "loadHistoryHeader" | "sessionIdForRef">
+  readonly spaces?: Pick<SpaceStore["Service"], "getByRef" | "get">
+  readonly work?: Pick<WorkStore["Service"], "get">
+  readonly wiki?: Pick<Wiki["Service"], "snapshot">
+  readonly connectionItems?: Pick<ConnectionItemStore["Service"], "availability">
   readonly google: GoogleToolConnections
 }): {
   readonly read: (
@@ -114,18 +137,29 @@ export function makeSourceReferences({
   const readOne = async (input: SourceMetadataInput): Promise<SourceMetadata> => {
     const place = input.type === SOURCE_INPUT.place ? input : undefined
     const href = place?.link.kind === SOURCE_LINK.linked ? place.link.href : undefined
+    const normalizedArdenRef =
+      place === undefined ? (normalizeLegacySourceRef(input.ref) ?? input.ref) : input.ref
+    const ardenDestination = parseAppDestinationHref(href ?? normalizedArdenRef)
     const web = publicWebUrl(href ?? input.ref)
     const gmailKind = gmailRefKind(input.ref)
     const mailKind = gmailKind ?? GMAIL_REF_KIND.message
     let provider = place?.provider
     if (provider === undefined) {
-      if (gmailKind !== undefined) provider = SOURCE_PROVIDER.gmail
+      if (ardenDestination !== null) {
+        provider =
+          ardenDestination.kind === APP_DESTINATION_REF_KIND.memory
+            ? "memory"
+            : SOURCE_PROVIDER.arden
+      } else if (gmailKind !== undefined) provider = SOURCE_PROVIDER.gmail
       else if (web.kind === PUBLIC_WEB_URL.ok) provider = SOURCE_PROVIDER.web
       else provider = SOURCE_PROVIDER.unknown
     }
     let kind = place?.kind
     if (kind === undefined) {
-      if (provider === SOURCE_PROVIDER.gmail) kind = mailKind
+      if (ardenDestination !== null) {
+        kind =
+          ardenDestination.kind === APP_DESTINATION_REF_KIND.memory ? "page" : ardenDestination.kind
+      } else if (provider === SOURCE_PROVIDER.gmail) kind = mailKind
       else
         kind =
           web.kind === PUBLIC_WEB_URL.ok ? SOURCE_PLACE_KIND.web_page : SOURCE_PLACE_KIND.reference
@@ -192,6 +226,117 @@ export function makeSourceReferences({
     if (pending.size >= 64) return unavailable("unavailable")
     const perform = async (): Promise<SourceMetadata> => {
       try {
+        if (ardenDestination !== null) {
+          if (ardenDestination.kind === APP_DESTINATION_REF_KIND.session) {
+            if (!sessions) return unavailable("unsupported")
+            const sessionId = await runEffect(
+              sessions.sessionIdForRef(ardenDestination.session_ref)
+            )
+            if (sessionId === null) return unavailable("not_found")
+            const header = await runEffect(sessions.loadHistoryHeader(sessionId))
+            if (header === null) return unavailable("not_found")
+            const title = header.name?.trim() || "Untitled chat"
+            return {
+              ...identity,
+              status: "resolved",
+              title,
+              date: undated,
+              link: linkTo(
+                appDestinationHref({ kind: "session", session_ref: ardenDestination.session_ref })
+              )
+            }
+          }
+          if (
+            ardenDestination.kind === APP_DESTINATION_REF_KIND.task ||
+            ardenDestination.kind === APP_DESTINATION_REF_KIND.taskFile
+          ) {
+            if (!work) return unavailable("unsupported")
+            const task = await runEffect(
+              work.get(
+                "task_ref" in ardenDestination
+                  ? { kind: TASK_ADDRESS.ref, taskRef: ardenDestination.task_ref }
+                  : { kind: TASK_ADDRESS.item, itemId: ardenDestination.item_id }
+              )
+            ).catch(() => null)
+            if (task === null) return unavailable("not_found")
+            return {
+              ...identity,
+              status: "resolved",
+              title: task.text,
+              date: undated,
+              link: linkTo(appDestinationHref(ardenDestination))
+            }
+          }
+          if (ardenDestination.kind === APP_DESTINATION_REF_KIND.space) {
+            if (!spaces) return unavailable("unsupported")
+            const space = await runEffect(
+              "space_ref" in ardenDestination
+                ? spaces.getByRef(ardenDestination.space_ref, true)
+                : spaces.get(ardenDestination.space_id, true)
+            )
+            if (space === null) return unavailable("not_found")
+            return {
+              ...identity,
+              status: "resolved",
+              title: space.name,
+              date: undated,
+              link: linkTo(appDestinationHref({ kind: "space", space_ref: space.space_ref }))
+            }
+          }
+          if (ardenDestination.kind === APP_DESTINATION_REF_KIND.memory && ardenDestination.path) {
+            if (!wiki) return unavailable("unsupported")
+            const snapshot = await runEffect(wiki.snapshot())
+            const wanted = ardenDestination.path.toLowerCase()
+            const record = snapshot.pages.find(
+              (page) => page.resource.path.toLowerCase() === wanted
+            )
+            if (record === undefined) return unavailable("not_found")
+            return {
+              ...identity,
+              status: "resolved",
+              title: record.page.title,
+              date: undated,
+              link: linkTo(memoryHref(record.resource.path))
+            }
+          }
+          if (
+            ardenDestination.kind === APP_DESTINATION_REF_KIND.automation &&
+            ardenDestination.automation_ref
+          ) {
+            if (!automations) return unavailable("unsupported")
+            const list = await runEffect(automations.list())
+            const found = list.find(
+              (item) =>
+                item.automation_ref === ardenDestination.automation_ref ||
+                item.task_id === ardenDestination.automation_ref
+            )
+            if (found === undefined) return unavailable("not_found")
+            return {
+              ...identity,
+              status: "resolved",
+              title: found.name,
+              date: undated,
+              link: linkTo(automationResource(found).href)
+            }
+          }
+        }
+        if (connectionItems && connectionItemRefToken(input.ref) !== undefined) {
+          const found = await runEffect(connectionItems.availability(input.ref))
+          if (found.kind === CONNECTION_ITEM_AVAILABILITY.available) {
+            const detailUrl =
+              typeof found.item.detail?.["url"] === "string" ? found.item.detail["url"] : undefined
+            return {
+              ref: input.ref,
+              provider: found.item.source,
+              kind: "reference",
+              status: "resolved",
+              title: found.item.title,
+              date: { kind: SOURCE_DATE.dated, at: found.item.receivedAt },
+              link: linkTo(detailUrl)
+            }
+          }
+          if (found.kind === CONNECTION_ITEM_AVAILABILITY.expired) return unavailable("not_found")
+        }
         if (provider === SOURCE_PROVIDER.arden && kind === SOURCE_PLACE_KIND.automation) {
           if (!automations) return unavailable("unsupported")
           const automation = await runEffect(automations.get(AutomationId.make(input.ref)))

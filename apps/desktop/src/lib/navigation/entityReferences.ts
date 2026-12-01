@@ -17,9 +17,9 @@ export const PLACE_REFERENCES: readonly EntityReference[] = [
   {
     kind: "place",
     label: "Automations",
-    href: appDestinationHref({ kind: "automation", automation_ref: undefined })
+    href: appDestinationHref({ kind: "automation", automation_ref: null })
   },
-  { kind: "place", label: "Memory", href: appDestinationHref({ kind: "memory", path: undefined }) },
+  { kind: "place", label: "Memory", href: appDestinationHref({ kind: "memory", path: null }) },
   { kind: "place", label: "Usage", href: appDestinationHref({ kind: "settings", tab: "usage" }) },
   { kind: "place", label: "Skills", href: appDestinationHref({ kind: "settings", tab: "skills" }) },
   {

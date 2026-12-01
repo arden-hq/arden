@@ -22,7 +22,10 @@ import {
   type AppDestinationRef,
   APP_DESTINATION_REF_KIND
 } from "@/lib/navigation/appDestination";
+import { GENERIC_DESTINATION_LABELS } from "@arden-hq/protocol/destinations";
 import { useStore } from "@/stores";
+import { sessionByRef } from "@/stores/session-sets";
+import { automationsRemote } from "@/stores/server-lists";
 import { useTaskStore } from "@/stores/tasks";
 import { previewTargetOf } from "./preview/previewTarget";
 import { usePreview } from "./preview/usePreview";
@@ -80,18 +83,45 @@ export function DestinationLink({
       )
   );
   const DestinationIcon = knownAgent ? Bot : DESTINATION_ICONS[destinationRef.kind];
-  const spaceKey = useStore((state) =>
+  const spaceRecord = useStore((state) =>
     destinationRef.kind === APP_DESTINATION_REF_KIND.space
-      ? spaceRecordIn(state, destinationRef)?.space_id
+      ? spaceRecordIn(state, destinationRef)
       : undefined
   );
+  const spaceKey = spaceRecord?.space_id;
+  const sessionTitle = useStore((state) => {
+    if (sessionRef === null) return undefined;
+    const found = sessionByRef(state.sessions, sessionRef);
+    return found?.name.kind === "named" ? found.name.name : undefined;
+  });
+  const automationTitle =
+    destinationRef.kind === APP_DESTINATION_REF_KIND.automation && destinationRef.automation_ref
+      ? automationsRemote
+          .get()
+          ?.find(
+            (candidate) =>
+              candidate.automation_ref === destinationRef.automation_ref ||
+              candidate.task_id === destinationRef.automation_ref
+          )?.name
+      : undefined;
+  const genericLabel =
+    typeof children === "string" && GENERIC_DESTINATION_LABELS.has(children.trim().toLowerCase());
+  let resolvedLabel: ReactNode = children;
+  if (genericLabel) {
+    const liveTitle =
+      sessionTitle?.trim() ||
+      loadedTask?.text.trim() ||
+      spaceRecord?.name.trim() ||
+      automationTitle?.trim();
+    if (liveTitle) resolvedLabel = liveTitle;
+  }
   const glyph =
     spaceKey !== undefined ? (
       <SpaceStateMark spaceKey={spaceKey} size={ICON.SM} />
     ) : (
       <DestinationIcon />
     );
-  const content = <DestinationLinkLabel icon={glyph}>{children}</DestinationLinkLabel>;
+  const content = <DestinationLinkLabel icon={glyph}>{resolvedLabel}</DestinationLinkLabel>;
 
   if (!resolved) {
     return (

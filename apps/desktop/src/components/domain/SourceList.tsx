@@ -32,7 +32,7 @@ import {
 } from "@/lib/desktop/favicons";
 import { ICON } from "@/lib/theme/icons";
 import { browserOpenableSourceUrl } from "@/stores/sourceRefs";
-import { markdownUrlTransform } from "@/lib/navigation/appDestination";
+import { isAppDestinationHref, markdownUrlTransform } from "@/lib/navigation/appDestination";
 import { formatMessageTime } from "@/lib/format/format";
 import { navigateToRun, navigateToAutomations } from "@/actions/navigation";
 import { ARDEN_SOURCE_KIND, readKind, SOURCE_PROVIDER } from "@/domain/activity/sourceKinds";
@@ -146,6 +146,7 @@ function SourceRow({
   let content: JSX.Element | string = name;
   if (href) {
     if (
+      !isAppDestinationHref(source.ref) &&
       source.provider === SOURCE_PROVIDER.arden &&
       (source.kind === ARDEN_SOURCE_KIND.run || source.kind === ARDEN_SOURCE_KIND.automation)
     ) {

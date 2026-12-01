@@ -1,11 +1,7 @@
 import { createContext } from "react";
 import { visit } from "unist-util-visit";
-import type { Link, Root, Text } from "mdast";
-import {
-  APP_DESTINATION_REF_KIND,
-  parseAppDestinationHref,
-  type AppDestinationRef
-} from "@/lib/navigation/appDestination";
+import type { Link, Parent, Root, RootContent, Text } from "mdast";
+import { defaultDestinationLabel, scanBareArdenRefs } from "@arden-hq/protocol/destinations";
 
 const WIKILINK_RE = /\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g;
 
@@ -114,63 +110,39 @@ type WikiLinkNode = {
   children: Text[];
 };
 
-const BARE_ARDEN_LINK_RE =
-  /(?<![A-Za-z0-9_/:.-])arden:(?:(?:session|task|space|automation|memory|settings)\/[^\s<>)\]]+|(?:home|memory|automation|settings)\b)/g;
-const LINK_TRAILING_PUNCT_RE = /[.,;:!?]+$/;
-
-function ardenLinkLabel(destination: AppDestinationRef): string {
-  switch (destination.kind) {
-    case APP_DESTINATION_REF_KIND.session:
-      return "Chat";
-    case APP_DESTINATION_REF_KIND.task:
-      return "Task";
-    case APP_DESTINATION_REF_KIND.taskFile:
-      return "Task file";
-    case APP_DESTINATION_REF_KIND.space:
-      return "Space";
-    case APP_DESTINATION_REF_KIND.automation:
-      return "Automation";
-    case APP_DESTINATION_REF_KIND.home:
-      return "Home";
-    case APP_DESTINATION_REF_KIND.settings:
-      return destination.tab ? `Settings (${destination.tab})` : "Settings";
-    case APP_DESTINATION_REF_KIND.memory: {
-      if (!destination.path) return "Memory";
-      const leaf = destination.path.split("/").at(-1) ?? destination.path;
-      const stem = leaf.replace(/\.md$/i, "").replace(/[-_]+/g, " ").trim();
-      return stem.length > 0 ? stem : "Memory";
-    }
-  }
-}
-
 export function remarkArdenLink(): (tree: Root) => void {
-  return (tree: Root) => {
-    visit(tree, "text", (node: Text, index, parent) => {
-      if (!parent || index == null || parent.type === "link" || !node.value.includes("arden:"))
-        return;
-      const parts: Array<Text | Link> = [];
-      let last = 0;
-      BARE_ARDEN_LINK_RE.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = BARE_ARDEN_LINK_RE.exec(node.value))) {
-        const raw = m[0];
-        const trailing = LINK_TRAILING_PUNCT_RE.exec(raw)?.[0] ?? "";
-        const href = trailing.length > 0 ? raw.slice(0, -trailing.length) : raw;
-        const destination = parseAppDestinationHref(href);
-        if (destination === null) continue;
-        if (m.index > last) parts.push({ type: "text", value: node.value.slice(last, m.index) });
-        parts.push({
-          type: "link",
-          url: href,
-          children: [{ type: "text", value: ardenLinkLabel(destination) }]
-        });
-        last = m.index + href.length;
+  const walk = (parent: Parent, insideLink: boolean): void => {
+    for (let index = 0; index < parent.children.length; index += 1) {
+      const child = parent.children[index];
+      if (!child) continue;
+      if (child.type === "link" || child.type === "linkReference") continue;
+      if (child.type === "text" && !insideLink && child.value.includes("arden:")) {
+        const found = scanBareArdenRefs(child.value);
+        if (found.length === 0) continue;
+        const parts: Array<Text | Link> = [];
+        let last = 0;
+        for (const match of found) {
+          if (match.start > last)
+            parts.push({ type: "text", value: child.value.slice(last, match.start) });
+          parts.push({
+            type: "link",
+            url: match.href,
+            children: [{ type: "text", value: defaultDestinationLabel(match.destination) }]
+          });
+          last = match.end;
+        }
+        if (last < child.value.length) parts.push({ type: "text", value: child.value.slice(last) });
+        parent.children.splice(index, 1, ...(parts as RootContent[]));
+        index += parts.length - 1;
+        continue;
       }
-      if (parts.length === 0) return;
-      if (last < node.value.length) parts.push({ type: "text", value: node.value.slice(last) });
-      parent.children.splice(index, 1, ...parts);
-      return index + parts.length;
-    });
+      if ("children" in child && Array.isArray(child.children)) {
+        walk(child, insideLink);
+      }
+    }
+  };
+  return (tree: Root) => {
+    walk(tree, false);
   };
 }
 

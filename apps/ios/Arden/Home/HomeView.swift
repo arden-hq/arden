@@ -86,11 +86,27 @@ struct DestinationView: View {
 
 extension Destination {
     init?(url: URL) {
-        guard url.scheme == "arden", let host = url.host() else { return nil }
-        let id = url.lastPathComponent
-        switch host {
+        guard url.scheme == "arden" else { return nil }
+        if let host = url.host() {
+            let id = url.lastPathComponent
+            switch host {
+            case "session": self = .session(id: id)
+            case "home": self = .home
+            case "space": self = .space(id: id)
+            default: return nil
+            }
+            return
+        }
+        let body = url.path()
+        if body == "home" || body == "work" {
+            self = .home
+            return
+        }
+        let parts = body.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard let kind = parts.first, parts.count >= 2, !parts[1].isEmpty else { return nil }
+        let id = parts[1].removingPercentEncoding ?? parts[1]
+        switch kind {
         case "session": self = .session(id: id)
-        case "home": self = .home
         case "space": self = .space(id: id)
         default: return nil
         }

@@ -1,11 +1,14 @@
 import type { RunMemorySource } from "@arden-hq/protocol/runs"
 import { byteLength } from "@arden-hq/std/text"
-import { Cause, Context, DateTime, Effect, Fiber, Layer, Schema, Semaphore } from "effect"
+import { Cause, Context, DateTime, Effect, Fiber, Layer, Option, Schema, Semaphore } from "effect"
 import { WikiEmbeddingIndex } from "../embedding/wiki-index.js"
+import { AutomationCatalog } from "../persistence/automations/catalog.js"
+import { ConnectionItemStore } from "../persistence/connections/store.js"
 import { MemoryCaptureStore } from "../persistence/memory/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { SpaceStore, type SpacePageBinding } from "../persistence/spaces/store.js"
 import { TranscriptQueries } from "../persistence/transcript/queries.js"
+import { WorkStore } from "../persistence/work/store.js"
 import { renderPromptSection } from "../prompts/format.js"
 import { memoryIndex } from "../wiki/collections.js"
 import { loadPageAges } from "../wiki/page-age.js"
@@ -282,7 +285,20 @@ export class Memory extends Context.Service<
               })
           )
 
-        yield* startMemoryContentSteps({ wiki, sessions, transcript })
+        const work = Option.getOrUndefined(yield* Effect.serviceOption(WorkStore))
+        const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationCatalog))
+        const connectionItems = Option.getOrUndefined(
+          yield* Effect.serviceOption(ConnectionItemStore)
+        )
+        yield* startMemoryContentSteps({
+          wiki,
+          sessions,
+          transcript,
+          spaces,
+          work,
+          automations,
+          connectionItems
+        })
         const turnServices = { wiki, embeddings, sessions, spaces }
         const withTurn = Effect.fn("Memory.withTurn")(function* <A, E, R>(
           consume: (turn: MemoryTurn | undefined) => Effect.Effect<A, E, R>

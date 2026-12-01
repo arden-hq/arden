@@ -8,15 +8,18 @@ import {
   type WikiLink
 } from "@arden-hq/protocol/wiki"
 import { countOf } from "@arden-hq/std/count"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 
 import { WikiEmbeddingIndex, type SemanticMemoryMatch } from "../embedding/wiki-index.js"
 import { readChangeCall } from "../lib/memory-link.js"
 import { STANDING_LIMIT_NOTE } from "../memory/core-memory.js"
 import { searchTerms } from "../memory/lexical-score.js"
 import { rankMemoryPages } from "../memory/retrieval.js"
+import { AutomationCatalog } from "../persistence/automations/catalog.js"
 import { RunQueries } from "../persistence/runs/queries.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
+import { SpaceStore } from "../persistence/spaces/store.js"
+import { WorkStore } from "../persistence/work/store.js"
 import { WIKI_LINE_ORIGIN } from "../wiki/change.js"
 import { wikiOriginChat, wikiOriginSource } from "../wiki/origin.js"
 import { loadPageAges } from "../wiki/page-age.js"
@@ -63,7 +66,7 @@ import {
 } from "./wiki-access.js"
 import { ChangeTimeSchema, changeFailure } from "./wiki-change.js"
 import { writeIdentity } from "./wiki-identity.js"
-import { sanitizeWikiProse } from "./wiki-prose.js"
+import { sanitizeWikiProse, type WikiProseLookups } from "./wiki-prose.js"
 import {
   MAX_PAGE_SOURCES,
   pageData,
@@ -154,13 +157,11 @@ const patchedBody = (
 const linkData = (link: WikiLink, paths: ReadonlyMap<string, string>) => {
   const targetPageId = link.status === WIKI_LINK_STATUS.resolved ? link.targetPageId : null
   return {
-    source_page_id: link.sourcePageId,
     source_path: paths.get(link.sourcePageId) ?? null,
     target: link.target,
     alias: link.label.kind === WIKI_LINK_LABEL.alias ? link.label.alias : null,
     heading: link.anchor.kind === WIKI_LINK_ANCHOR.heading ? link.anchor.heading : null,
     status: link.status,
-    target_page_id: targetPageId,
     target_path: targetPageId === null ? null : (paths.get(targetPageId) ?? null)
   }
 }
@@ -275,8 +276,11 @@ const makeWikiOperationTools = ({
   wiki,
   runs,
   embeddings,
-  sessions
-}: {
+  sessions,
+  spaces,
+  work,
+  automations
+}: Omit<WikiProseLookups, "sessions"> & {
   readonly wiki: Wiki["Service"]
   readonly runs: Pick<RunQueries["Service"], "get" | "cause">
   readonly embeddings: Pick<WikiEmbeddingIndex["Service"], "search">
@@ -323,8 +327,6 @@ const makeWikiOperationTools = ({
         .map(({ record }) => pageSource(record, "found"))
       const entries = matches.map(({ record, snippet: excerpt }) => ({
         ...pageData(record),
-        page_id: record.page.pageId,
-        version: record.resource.versionId,
         snippet: excerpt
       }))
       return {
@@ -661,8 +663,12 @@ const makeWikiOperationTools = ({
         save: async ({ head, snapshot, record, writer, run }) => {
           const body = await sanitizeWikiProse({
             body: patchedBody(record, input),
+            previousBody: record.page.body,
             snapshot,
             sessions,
+            spaces,
+            work,
+            automations,
             signal: ctx.signal
           })
           if (body === record.page.body) return keptPage(record)
@@ -733,7 +739,7 @@ const makeWikiOperationTools = ({
         {
           result: `Archived ${archived.path}.`,
           preview: "Wiki page archived",
-          data: { page: archived, changed: true }
+          data: { page: { path: archived.path }, changed: true }
         },
         receipt
       )
@@ -874,6 +880,9 @@ export const wikiOperationTools = Effect.gen(function* () {
     wiki: yield* Wiki,
     runs: yield* RunQueries,
     embeddings: yield* WikiEmbeddingIndex,
-    sessions: yield* SessionQueries
+    sessions: yield* SessionQueries,
+    spaces: Option.getOrUndefined(yield* Effect.serviceOption(SpaceStore)),
+    work: Option.getOrUndefined(yield* Effect.serviceOption(WorkStore)),
+    automations: Option.getOrUndefined(yield* Effect.serviceOption(AutomationCatalog))
   })
 })

@@ -1,3 +1,8 @@
+import {
+  APP_DESTINATION_REF_KIND,
+  collectBareArdenRefs,
+  linkBareArdenRefs
+} from "@arden-hq/protocol/destinations"
 import { answerBlockText } from "@arden-hq/answer-ui"
 import {
   ACTOR_NAME,
@@ -120,6 +125,7 @@ export function conversationLookupKeys(history: HistoryResponse): {
   for (const message of history.messages) {
     if (internalWorkMessage(message)) continue
     for (const match of message.content.matchAll(LINK)) addLinkKeys(keys, match[2])
+    for (const bare of collectBareArdenRefs(message.content)) addLinkKeys(keys, bare.href)
     const handoff = handoffOf(message)
     if (handoff !== undefined) sessionIds.add(handoff.session_id)
     if (message.role === ROLE.interaction && message.from.source === INTERACTION_SOURCE.agent)
@@ -308,8 +314,15 @@ function sentItem(
   return { kind: "sent", id: call.id, chat: chatLink(sessionId), title }
 }
 
-const phoneLinks = (markdown: string, lookups: ConversationLookups): string =>
-  markdown.replace(LINK, (whole, words: string, target: string) => {
+const phoneLinks = (markdown: string, lookups: ConversationLookups): string => {
+  const withBareLinked = linkBareArdenRefs(markdown, (destination) => {
+    if (destination.kind === APP_DESTINATION_REF_KIND.session) {
+      const sessionId = lookups.sessionIds.get(destination.session_ref)
+      return sessionId === undefined ? undefined : lookups.names.get(sessionId)
+    }
+    return undefined
+  })
+  return withBareLinked.replace(LINK, (whole, words: string, target: string) => {
     if (/^(?:https?|mailto):/i.test(target)) return whole
     const place = ardenPlace(target)
     const home = place === undefined ? undefined : placeHome(place, lookups)
@@ -317,6 +330,7 @@ const phoneLinks = (markdown: string, lookups: ConversationLookups): string =>
       ? words
       : `[${words}](arden://${home.kind}/${encodeURIComponent(home.id)})`
   })
+}
 
 function liveText(progress: RunProgressRecord | undefined): string {
   const tools = progress?.active_tools ?? []

@@ -1,3 +1,4 @@
+import { normalizeLegacySourceRefs } from "@arden-hq/protocol/destinations"
 import type { WikiPage } from "@arden-hq/protocol/wiki"
 
 import { memoryHref } from "../lib/memory-link.js"
@@ -115,35 +116,35 @@ export const requireObserved = (ctx: ServerRunContext, record: PageRecord): stri
   throw toolRefusal(`Read ${record.resource.path} before changing it, then retry.`, "Read required")
 }
 
-export const reportProvenanceLines = (record: PageRecord): ReadonlyArray<string> => [
-  ...(typeof record.page.metadata["observation_period"] === "string"
-    ? [`Observation period: ${record.page.metadata["observation_period"]}`]
-    : []),
-  ...(markedProducer(record.page) === undefined
-    ? []
-    : [`Producer Automation: ${markedProducer(record.page)}`]),
-  ...(Array.isArray(record.page.metadata["source_refs"])
-    ? [
-        "Original source references:",
-        ...record.page.metadata["source_refs"]
-          .filter((ref): ref is string => typeof ref === "string")
-          .slice(0, 30)
-      ]
-    : [])
-]
+export const reportProvenanceLines = (
+  record: PageRecord,
+  options?: { readonly producerName?: string | undefined }
+): ReadonlyArray<string> => {
+  const producer = markedProducer(record.page)
+  const producerLabel = options?.producerName?.trim()
+  const rawSources = Array.isArray(record.page.metadata["source_refs"])
+    ? record.page.metadata["source_refs"].filter((ref): ref is string => typeof ref === "string")
+    : []
+  const cleanedSources = normalizeLegacySourceRefs(rawSources).slice(0, 30)
+  return [
+    ...(typeof record.page.metadata["observation_period"] === "string"
+      ? [`Observation period: ${record.page.metadata["observation_period"]}`]
+      : []),
+    ...(producer === undefined || producerLabel === undefined || producerLabel.length === 0
+      ? []
+      : [`Producer Automation: ${producerLabel}`]),
+    ...(cleanedSources.length > 0 ? ["Original source references:", ...cleanedSources] : [])
+  ]
+}
 
 export const pageData = (
   record: PageRecord
 ): {
-  page_ref: string
-  revision: string
   path: string
   title: string
   aliases: string[]
   lifecycle: "active" | "redirect"
 } => ({
-  page_ref: record.page.pageId,
-  revision: record.resource.versionId,
   path: record.resource.path,
   title: record.page.title,
   aliases: [...record.page.aliases],

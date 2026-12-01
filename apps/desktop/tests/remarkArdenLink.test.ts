@@ -10,20 +10,20 @@ const linksIn = (markdown: string): Array<{ url: string; text: string }> => {
   remarkArdenLink()(tree);
   const found: Array<{ url: string; text: string }> = [];
   visit(tree, "link", (node: Link) => {
-    const text = node.children
-      .filter((child): child is Text => child.type === "text")
-      .map((child) => child.value)
-      .join("");
-    found.push({ url: node.url, text });
+    const text: string[] = [];
+    visit(node, "text", (child: Text) => {
+      text.push(child.value);
+    });
+    found.push({ url: node.url, text: text.join("") });
   });
   return found;
 };
 
-test("autolinks bare arden destinations outside code and preserves explicit labels", () => {
+test("autolinks bare arden destinations outside code, handles work and parens, and avoids nested anchors", () => {
   const markdown = [
-    "See arden:session/crisp-tiger~48ojbw, arden:task/job-inbox~a71j6g, and arden:memory/projects/arden-monorepo.md.",
-    "Keep [Custom title](arden:session/crisp-tiger~48ojbw) and inline `arden:session/crisp-tiger~48ojbw`.",
-    "Ignore arden:unknown/foo.",
+    "See arden:session/crisp-tiger~48ojbw, arden:task/job-inbox~a71j6g, (arden:memory/notes/foo_(bar).md.), and arden:work.",
+    "Keep [Custom title](arden:session/crisp-tiger~48ojbw), [**arden:session/crisp-tiger~48ojbw**](arden:session/crisp-tiger~48ojbw), and inline `arden:session/crisp-tiger~48ojbw`.",
+    "Ignore arden:unknown/foo and arden:session/%ZZ.",
     "```",
     "arden:session/crisp-tiger~48ojbw",
     "```"
@@ -32,7 +32,9 @@ test("autolinks bare arden destinations outside code and preserves explicit labe
   expect(linksIn(markdown)).toEqual([
     { url: "arden:session/crisp-tiger~48ojbw", text: "Chat" },
     { url: "arden:task/job-inbox~a71j6g", text: "Task" },
-    { url: "arden:memory/projects/arden-monorepo.md", text: "arden monorepo" },
-    { url: "arden:session/crisp-tiger~48ojbw", text: "Custom title" }
+    { url: "arden:memory/notes/foo_(bar).md", text: "foo (bar)" },
+    { url: "arden:work", text: "Home" },
+    { url: "arden:session/crisp-tiger~48ojbw", text: "Custom title" },
+    { url: "arden:session/crisp-tiger~48ojbw", text: "arden:session/crisp-tiger~48ojbw" }
   ]);
 });
