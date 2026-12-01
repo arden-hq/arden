@@ -23,6 +23,10 @@ build-desktop:
 app mode="dev" *flags:
     @node tooling/app.mjs "$@"
 
+# Open the lightweight UI playground in a browser (Vite only, no Electron or daemon).
+playground:
+    bun run --cwd apps/desktop playground
+
 # Drive an app started with `--drive`: status, stop, go, run, click, hover, type, key, tree, text, shot, film, measure, theme, size, console, trace, eval (`just drive help`).
 [positional-arguments]
 drive *args:
