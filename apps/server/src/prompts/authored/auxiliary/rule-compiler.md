@@ -12,7 +12,7 @@ Return a rule only where the words say it plainly:
 - Do not guess a tool, a service or a folder. Words about people, content, timing or judgement ("never email anyone outside my company", "be careful with money") map to no hard rule: return none for them.
 - Several rules are fine when the words say several things.
 
-Also return decision: what the words ask of the reviewer as a whole, allow, ask or never.
+Also return decision: what the words ask of the reviewer as a whole, allow, ask or never. If the input already starts with `Decision: allow`, `Decision: ask`, or `Decision: never`, keep that exact decision for `decision` and for every hard rule you return (and return no path rule for `ask`).
 
 Arden's tools (name: what it does):
 {{ tools }}

@@ -67,8 +67,6 @@ const wireOf = (rule: Output["rules"][number]): CompiledSubject | string => {
         : { kind: "command", command: rule.command }
     case PERMISSION_RULE_SUBJECT.path:
       if (rule.path === null || rule.access === null) return "a folder rule named no folder"
-      if (rule.decision === PERMISSION_RULE_DECISION.ask)
-        return `a folder rule allows or never: ${rule.path}`
       return { kind: "path", path: rule.path, access: rule.access }
   }
 }
@@ -118,6 +116,7 @@ export const checkCompiled = Effect.fn("RuleCompile.check")(function* (
 
 export const compileWords = Effect.fn("RuleCompile.compile")(function* (input: {
   readonly text: string
+  readonly decision?: RuleDecision
   readonly role: StructuredCompletionRole
   readonly sessionId: string | null
   readonly structured: StructuredCompletion["Service"]
@@ -134,6 +133,8 @@ export const compileWords = Effect.fn("RuleCompile.compile")(function* (input: {
       input.connectors.map((server) => `- ${server.name}: ${server.title}`).join("\n") || "(none)",
     home: homedir()
   })
+  const user =
+    input.decision === undefined ? input.text : `Decision: ${input.decision}\nAction: ${input.text}`
   const output = yield* input.structured
     .run({
       role: input.role,
@@ -145,7 +146,7 @@ export const compileWords = Effect.fn("RuleCompile.compile")(function* (input: {
             : { type: "session", sessionId: input.sessionId }
       },
       system,
-      user: input.text,
+      user,
       output: OutputSchema,
       outputName: "compiled_rule",
       maxOutputTokens: 800,
@@ -163,8 +164,15 @@ export const compileWords = Effect.fn("RuleCompile.compile")(function* (input: {
       )
     )
   const { kept, dropped } = yield* checkCompiled(
-    output.rules.map((rule) => ({ decision: rule.decision, wire: wireOf(rule) })),
+    output.rules.map((rule) => ({
+      decision: input.decision ?? rule.decision,
+      wire: wireOf(rule)
+    })),
     input.subjects
   )
-  return { decision: output.decision, rules: kept, dropped } satisfies CompiledWords
+  return {
+    decision: input.decision ?? output.decision,
+    rules: kept,
+    dropped
+  } satisfies CompiledWords
 })

@@ -332,6 +332,11 @@ describe("an offer from the person's words in any mode", () => {
   })
 
   const asked: Array<Parameters<WorkStore["Service"]["askQuestion"]>[0]> = []
+  const compiledInputs: Array<{
+    readonly text: string
+    readonly decision: string
+    readonly sessionId: string
+  }> = []
   const DOCUMENTS = join(homedir(), "Documents")
   const offersIn = () =>
     makePermissionOffers({
@@ -358,13 +363,14 @@ describe("an offer from the person's words in any mode", () => {
       modeHolder: () => Promise.resolve(undefined),
       commandGrant: () => Promise.reject(new Error("commandGrant is outside this test")),
       connectorTitles: () => Promise.resolve(new Map()),
-      compileWords: (text) =>
-        Promise.resolve({
-          decision: "never" as const,
-          rules: text.includes("Documents")
+      compileWords: (input) => {
+        compiledInputs.push(input)
+        return Promise.resolve({
+          decision: "ask" as const,
+          rules: input.text.includes("Documents")
             ? [
                 {
-                  decision: "never" as const,
+                  decision: input.decision,
                   wire: { kind: "path" as const, path: DOCUMENTS, access: "read" as const },
                   subject: { kind: "path" as const, path: DOCUMENTS, access: "read" as const }
                 }
@@ -372,20 +378,53 @@ describe("an offer from the person's words in any mode", () => {
             : [],
           dropped: []
         })
+      }
     })
+
+  it("keeps the offer's decision even if the compiler returns another, and passes it to compileWords", async () => {
+    asked.length = 0
+    compiledInputs.length = 0
+    for (const [text, decision, prompt] of [
+      ["sending replies", "allow", "Always allow “sending replies”?"],
+      ["sending an email", "ask", "Always ask before “sending an email”?"],
+      ["drafting messages in X", "never", "Always deny “drafting messages in X”?"]
+    ] as const) {
+      await offersIn().offer({
+        run: serverRunContext(),
+        toolCallId: `ask-${decision}`,
+        request: { kind: "words", text, decision },
+        tools: [],
+        source: { kind: "message" }
+      })
+      const latest = asked.at(-1)
+      expect(latest?.content.prompt).toBe(prompt)
+      expect(latest?.permissionOffer?.change).toEqual({
+        kind: "words",
+        text,
+        decision,
+        rules: []
+      })
+    }
+    expect(compiledInputs).toEqual([
+      { text: "sending replies", decision: "allow", sessionId: "session-fixture" },
+      { text: "sending an email", decision: "ask", sessionId: "session-fixture" },
+      { text: "drafting messages in X", decision: "never", sessionId: "session-fixture" }
+    ])
+  })
 
   it("compiles words into the hard rules the card shows and the tap saves", async () => {
     asked.length = 0
     await offersIn().offer({
       run: serverRunContext(),
       toolCallId: "ask",
-      request: { kind: "words", text: "never touch Documents", decision: "allow" },
+      request: { kind: "words", text: "touching Documents", decision: "never" },
       tools: [],
       source: { kind: "message" }
     })
+    expect(asked[0]?.content.prompt).toBe("Always deny “touching Documents”?")
     expect(asked[0]?.permissionOffer?.change).toEqual({
       kind: "words",
-      text: "never touch Documents",
+      text: "touching Documents",
       decision: "never",
       rules: [{ subject: { kind: "path", path: DOCUMENTS, access: "read" }, decision: "never" }]
     })
@@ -394,7 +433,7 @@ describe("an offer from the person's words in any mode", () => {
     await offersIn().offer({
       run: serverRunContext(),
       toolCallId: "ask-2",
-      request: { kind: "words", text: "never email anyone outside my company", decision: "never" },
+      request: { kind: "words", text: "emailing anyone outside my company", decision: "never" },
       tools: [],
       source: { kind: "message" }
     })

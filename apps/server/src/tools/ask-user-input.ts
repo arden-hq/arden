@@ -156,7 +156,7 @@ export const PermissionOfferParametersSchema = Schema.Struct({
     }),
     Schema.Struct({
       words: strField(
-        'The action the rule is about, as a short phrase: "uploading my CV to job sites", "sending an email", "pushing to GitHub". Name the action only, as general as their words allow: no when, why, project or task ("after each slice", "for this branch", "on one GPU"). The decision goes in `decision`, never in the words: no "always", "never", "you can", "without asking". No caveats, no "this does not cover…". For what no tool, connector or command names; the Auto reviewer reads it, in Auto only.',
+        'The general action the rule is about, as a short reusable phrase matching the breadth the person stated: "sending replies", "sending emails", "pushing to GitHub", "uploading my CV". Name the action category only — never narrow it to the current task, case, thread, project, vendor, recipient, branch, or amount unless the person explicitly named that limit. The decision goes in `decision`, never in the words: no "always", "never", "you can", "without asking". No caveats, no "this does not cover…". For what no tool, connector or command names; the Auto reviewer reads it, in Auto only.',
         1,
         WORDS_OFFER_MAX
       ),

@@ -44,6 +44,7 @@ import {
   PermissionRules,
   PermissionRulesError,
   wordsRuleText,
+  type RuleDecision,
   type RuleSubject
 } from "../persistence/permissions/rules.js"
 import { PermissionStore } from "../persistence/permissions/store.js"
@@ -115,6 +116,7 @@ export class ServerToolRegistry extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<RuleSubject>, PermissionRulesError>
     readonly compileWords: (input: {
       readonly text: string
+      readonly decision?: RuleDecision
       readonly sessionId: string | null
     }) => Effect.Effect<CompiledWords, PermissionRulesError>
     readonly runToolset: (
@@ -236,14 +238,17 @@ export class ServerToolRegistry extends Context.Service<
 
       const compileFor = Effect.fn("ServerToolRegistry.compileWords")(function* ({
         text,
+        decision,
         sessionId
       }: {
         readonly text: string
+        readonly decision?: RuleDecision
         readonly sessionId: string | null
       }): Effect.fn.Return<CompiledWords, PermissionRulesError> {
         const servers = yield* listMcpServers()
         return yield* compileWords({
           text,
+          ...(decision === undefined ? {} : { decision }),
           sessionId,
           role: sessionId === null ? "helper" : { chat: sessionId },
           structured,
@@ -290,7 +295,7 @@ export class ServerToolRegistry extends Context.Service<
             alwaysAsk: views.alwaysAsk
           }
         },
-        compileWords: (text, sessionId) => runEffect(compileFor({ text, sessionId })),
+        compileWords: (input) => runEffect(compileFor(input)),
         connectorTitles: () =>
           runEffect(
             mcpServers

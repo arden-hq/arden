@@ -476,7 +476,11 @@ export const makePermissionOffers = (services: {
     readonly alwaysAsk: boolean
   }>
   readonly connectorTitles: () => Promise<ReadonlyMap<string, string>>
-  readonly compileWords: (text: string, sessionId: string) => Promise<CompiledWords>
+  readonly compileWords: (input: {
+    readonly text: string
+    readonly decision: RuleDecision
+    readonly sessionId: string
+  }) => Promise<CompiledWords>
 }): PermissionOffers => {
   const factsOf = async (
     run: ServerToolRun,
@@ -601,7 +605,13 @@ export const makePermissionOffers = (services: {
       return { kind: "skipped" }
     const compiled =
       input.request.kind === PERMISSION_CHANGE.words
-        ? await services.compileWords(input.request.text, run.sessionId).catch(() => undefined)
+        ? await services
+            .compileWords({
+              text: input.request.text,
+              decision: input.request.decision,
+              sessionId: run.sessionId
+            })
+            .catch(() => undefined)
         : undefined
     if (input.request.kind === PERMISSION_CHANGE.words && compiled === undefined)
       return refused("not_compiled")
@@ -610,7 +620,7 @@ export const makePermissionOffers = (services: {
         ? {
             kind: "words",
             text: input.request.text,
-            decision: compiled.decision,
+            decision: input.request.decision,
             rules: compiled.rules.map((rule) => ({
               subject: rule.subject,
               decision: rule.decision
