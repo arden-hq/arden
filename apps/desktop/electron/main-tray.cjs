@@ -1,12 +1,22 @@
 const path = require("node:path");
 const { downloadUrl } = require("./release-channel.cjs");
 const { UPDATE_ASKED_FROM } = require("./main-updates.ts");
+const {
+  buildTrayWorkItems,
+  createTrayIcons,
+  resolveTrayIconState,
+  trayTooltip
+} = require("./tray-icons.cjs");
 
-const TRAY_ICON_PATH = path.join(__dirname, "icons", "trayTemplate.png");
+const ICON_DIR = path.join(__dirname, "icons");
 
 /** @typedef {"retry" | "download" | "report"} TrayAction */
 /** @typedef {{ label: string, enabled: false } | { label: string, enabled: true, action: TrayAction }} TrayItem */
 /** @typedef {Readonly<import("./server-supervisor-config.ts").ServerState> | undefined} TrayState */
+/** @typedef {import("./tray-icons.cjs").TrayWork} TrayWork */
+
+/** @type {TrayWork} */
+const NO_WORK = { needsYou: [], working: [] };
 
 /** @type {TrayItem} */
 const REPORT = { label: "Report a Problem…", enabled: true, action: "report" };
@@ -72,10 +82,12 @@ const STATUS_ITEMS = {
  *   Menu: typeof import("electron").Menu,
  *   Tray: typeof import("electron").Tray,
  *   nativeImage: typeof import("electron").nativeImage,
+ *   nativeTheme: import("electron").NativeTheme,
  *   shell: import("electron").Shell,
  *   localService: import("./local-service.ts").LocalService,
  *   updates: import("./main-updates.ts").UpdateHost,
  *   mainWindow: ReturnType<typeof import("./main-window.cjs").createMainWindow>,
+ *   openChat: (sessionId: string) => void,
  * }} deps
  */
 function createServiceTray({
@@ -83,13 +95,21 @@ function createServiceTray({
   Menu,
   Tray,
   nativeImage,
+  nativeTheme,
   shell,
   localService,
   updates,
-  mainWindow
+  mainWindow,
+  openChat
 }) {
   /** @type {import("electron").Tray | null} */
   let tray = null;
+  /** @type {ReturnType<typeof createTrayIcons> | null} */
+  let trayIcons = null;
+  /** @type {string} */
+  let lastIconKey = "";
+  /** @type {TrayWork} */
+  let workInfo = NO_WORK;
   /**
    * @type {{
    *   state: "off" | "listening" | "stopped",
@@ -120,7 +140,7 @@ function createServiceTray({
     const items = [];
     if (asideInfo.state === "listening") {
       items.push({ label: asideInfo.muted ? "Listening (Muted)" : "Listening", enabled: false });
-      items.push({ label: "Ask Aside (⌥⌘)", click: asideInfo.onAsk });
+      items.push({ label: "Ask Aside", accelerator: "Alt+Command", click: asideInfo.onAsk });
       items.push({
         label: asideInfo.muted ? "Unmute" : "Mute",
         click: asideInfo.onToggleMute
@@ -132,7 +152,7 @@ function createServiceTray({
       items.push({ label: "Resume Listening", click: () => asideInfo?.onFinish("resume") });
       items.push({ label: "Discard", click: () => asideInfo?.onFinish("discard") });
     } else {
-      items.push({ label: "Ask Aside (⌥⌘)", click: asideInfo.onAsk });
+      items.push({ label: "Ask Aside", accelerator: "Alt+Command", click: asideInfo.onAsk });
       items.push({ label: "Start Listening", click: asideInfo.onStartListen });
     }
     if (asideInfo.hasLastAnswer) {
@@ -142,24 +162,40 @@ function createServiceTray({
     return items;
   }
 
+  function updateIcon() {
+    if (!tray || !trayIcons) return;
+    const iconState = resolveTrayIconState({
+      workingCount: workInfo.working.length,
+      needsYouCount: workInfo.needsYou.length,
+      listening: asideInfo?.state === "listening",
+      muted: asideInfo?.muted === true
+    });
+    const dark = nativeTheme.shouldUseDarkColors;
+    const iconKey = `${iconState}:${dark ? "d" : "l"}`;
+    if (iconKey !== lastIconKey) {
+      lastIconKey = iconKey;
+      tray.setImage(trayIcons.iconFor(iconState, dark));
+    }
+    tray.setTitle("");
+    tray.setToolTip(
+      trayTooltip({
+        work: workInfo,
+        asideState: asideInfo?.state ?? "off",
+        muted: asideInfo?.muted === true
+      })
+    );
+  }
+
   function refresh() {
     if (!tray) return;
-    if (asideInfo?.state === "listening") {
-      tray.setTitle(asideInfo.muted ? "" : " •");
-      tray.setToolTip(asideInfo.muted ? "Arden — Listening (Muted)" : "Arden — Listening");
-    } else if (asideInfo?.state === "stopped") {
-      tray.setTitle("");
-      tray.setToolTip("Arden — Listening paused");
-    } else {
-      tray.setTitle("");
-      tray.setToolTip("Arden");
-    }
+    updateIcon();
     const update = updates.menuItem();
     const state = localService.state();
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: "Open Arden", click: mainWindow.show },
         { type: "separator" },
+        ...buildTrayWorkItems(workInfo, openChat),
         ...asideMenuItems(),
         ...STATUS_ITEMS[state?.status ?? "stopped"](state).map((item) =>
           item.enabled
@@ -196,15 +232,30 @@ function createServiceTray({
     refresh();
   }
 
-  function create() {
-    const image = nativeImage.createFromPath(TRAY_ICON_PATH);
-    image.setTemplateImage(true);
-    tray = new Tray(image);
-    tray.setToolTip("Arden");
+  /** @param {TrayWork} next */
+  function setWork(next) {
+    workInfo = next;
     refresh();
   }
 
-  return { create, refresh, setAside };
+  function onThemeUpdated() {
+    updateIcon();
+  }
+
+  function create() {
+    trayIcons = createTrayIcons({ nativeImage, iconDir: ICON_DIR });
+    tray = new Tray(trayIcons.iconFor("idle", nativeTheme.shouldUseDarkColors));
+    lastIconKey = `idle:${nativeTheme.shouldUseDarkColors ? "d" : "l"}`;
+    tray.setToolTip("Arden");
+    nativeTheme.on("updated", onThemeUpdated);
+    refresh();
+  }
+
+  function stop() {
+    nativeTheme.off("updated", onThemeUpdated);
+  }
+
+  return { create, stop, refresh, setAside, setWork };
 }
 
 module.exports = { createServiceTray };

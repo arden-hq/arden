@@ -289,8 +289,16 @@ interface ArdenDesktopSignatures {
   };
   dock: {
     setChats: (chats: {
-      readonly needsYou: readonly { readonly id: string; readonly name: string }[];
-      readonly working: readonly { readonly id: string; readonly name: string }[];
+      readonly needsYou: readonly {
+        readonly id: string;
+        readonly name: string;
+        readonly detail?: string;
+      }[];
+      readonly working: readonly {
+        readonly id: string;
+        readonly name: string;
+        readonly detail?: string;
+      }[];
     }) => void;
     onNewChat: (callback: () => void) => () => void;
     onOpenChat: (callback: (sessionId: unknown) => void) => () => void;

@@ -338,7 +338,13 @@ const mainWindow = createMainWindow({
   }
 });
 const dockIcon = createDockIcon({ app, nativeTheme });
-const dockMenu = createDockMenu({ dock: app.dock, Menu, showMainWindow: mainWindow.show });
+const dockMenu = createDockMenu({
+  dock: app.dock,
+  Menu,
+  showMainWindow: mainWindow.show,
+  preserveBadge: Boolean(ephemeralUserData),
+  onChatsChange: (chats) => serviceTray.setWork(chats)
+});
 const goMenu = createGoMenu({ Menu, MenuItem, showMainWindow: mainWindow.show });
 const updates = createUpdateHost({
   app,
@@ -356,10 +362,12 @@ const serviceTray = createServiceTray({
   Menu,
   Tray,
   nativeImage,
+  nativeTheme,
   shell,
   localService,
   updates,
-  mainWindow
+  mainWindow,
+  openChat
 });
 
 app.on("second-instance", (_event, argv) => {
@@ -693,6 +701,7 @@ app.on("will-quit", () => {
   desktopRecords.dispose();
   userTerminals.dispose();
   dockIcon.stop();
+  serviceTray.stop();
   codexAuth?.dispose();
   globalShortcut.unregisterAll();
   handCapture?.dispose();

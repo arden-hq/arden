@@ -13,7 +13,7 @@ const MAX_WIRE_CHATS = 50;
 const DOCK_ACTION_KIND = Object.freeze({ newChat: "new-chat" });
 
 /**
- * @typedef {Readonly<{ id: string, name: string }>} DockChat
+ * @typedef {Readonly<{ id: string, name: string, detail?: string }>} DockChat
  * @typedef {Readonly<{ needsYou: readonly DockChat[], working: readonly DockChat[] }>} DockChats
  * @typedef {Readonly<{ kind: "new-chat" } | { kind: "open-chat", sessionId: string }>} DockAction
  * @typedef {Readonly<{ type: "separator" } | { type: "item", label: string, action: DockAction }>} DockMenuItem
@@ -61,8 +61,17 @@ function parseChatList(value) {
   return value.slice(0, MAX_WIRE_CHATS).flatMap((entry) => {
     const id = fieldOf(entry, "id");
     const name = fieldOf(entry, "name");
+    const detail = fieldOf(entry, "detail");
     if (typeof id !== "string" || id.length === 0 || id.length > 300) return [];
-    return [{ id, name: typeof name === "string" ? cutText(name, 500, { suffix: "" }) : "" }];
+    const cleanDetail =
+      typeof detail === "string" ? cutText(detail, 500, { suffix: "" }).trim() : "";
+    return [
+      {
+        id,
+        name: typeof name === "string" ? cutText(name, 500, { suffix: "" }) : "",
+        ...(cleanDetail ? { detail: cleanDetail } : {})
+      }
+    ];
   });
 }
 
@@ -79,10 +88,13 @@ function parseDockChats(value) {
  *   dock: import("electron").Dock | undefined,
  *   Menu: typeof import("electron").Menu,
  *   showMainWindow: () => import("electron").BrowserWindow | null,
+ *   preserveBadge?: boolean,
+ *   onChatsChange?: (chats: DockChats) => void,
  * }} options
  */
-function createDockMenu({ dock, Menu, showMainWindow }) {
+function createDockMenu({ dock, Menu, showMainWindow, preserveBadge = false, onChatsChange }) {
   let current = "";
+  let currentBadge = "";
   /** @type {import("electron").WebContents | undefined} */
   let listening;
   /** @type {DockAction | undefined} */
@@ -104,7 +116,15 @@ function createDockMenu({ dock, Menu, showMainWindow }) {
 
   /** @param {DockChats} chats */
   function show(chats) {
+    onChatsChange?.(chats);
     if (!dock) return;
+    if (!preserveBadge) {
+      const nextBadge = chats.needsYou.length > 0 ? String(chats.needsYou.length) : "";
+      if (nextBadge !== currentBadge) {
+        currentBadge = nextBadge;
+        dock.setBadge(nextBadge);
+      }
+    }
     const items = dockMenuItems(chats);
     const key = JSON.stringify(items);
     if (key === current) return;
