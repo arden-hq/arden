@@ -39,7 +39,7 @@
     },
     "apps/desktop": {
       "name": "arden-desktop",
-      "version": "2.4.1",
+      "version": "2.4.2",
       "dependencies": {
         "@arden-hq/protocol": "workspace:*",
         "@pierre/diffs": "1.7.2",

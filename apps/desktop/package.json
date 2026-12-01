@@ -1,6 +1,6 @@
 {
   "name": "arden-desktop",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "private": true,
   "description": "Arden desktop client",
   "main": "dist/electron/main.cjs",
