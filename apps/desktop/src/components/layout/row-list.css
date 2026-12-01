@@ -345,10 +345,6 @@
   height: var(--row-line);
 }
 
-.list-row:has(> .list-row__lead > svg:only-child) {
-  --row-lead-hang: var(--row-glyph-bearing);
-}
-
 .list-row__lead {
   margin-inline-end: var(
     --row-lead-end,

@@ -105,19 +105,13 @@
   --control-glyph-bearing: var(--control-bearing-six);
 }
 
-:where(.list-row, .rail-place-head__heading) {
+:where(.rail-place-head__heading) {
   --row-glyph-bearing: var(--glyph-bearing);
 }
-:where(
-  .list-row:has(> .list-row__lead > svg[data-bearing="4"]:only-child),
-  .inbox-row-shell:has(> .inbox-row > .inbox-row__visual > svg[data-bearing="4"]:only-child)
-) {
+:where(.inbox-row-shell:has(> .inbox-row > .inbox-row__visual > svg[data-bearing="4"]:only-child)) {
   --row-glyph-bearing: var(--control-bearing-four);
 }
-:where(
-  .list-row:has(> .list-row__lead > svg[data-bearing="6"]:only-child),
-  .inbox-row-shell:has(> .inbox-row > .inbox-row__visual > svg[data-bearing="6"]:only-child)
-) {
+:where(.inbox-row-shell:has(> .inbox-row > .inbox-row__visual > svg[data-bearing="6"]:only-child)) {
   --row-glyph-bearing: var(--control-bearing-six);
 }
 
