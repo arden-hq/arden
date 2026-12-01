@@ -41,7 +41,6 @@ import { SessionRenameField } from "@/components/domain/session-menu/SessionRena
 import { useSessionMenu } from "@/components/domain/session-menu/useSessionMenu";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { ArrowLeft, MessageSquare, Plus, ShieldCheck, Zap } from "@/components/icons";
-import { useFold } from "@/components/ui/useFold";
 import { Card, Section, SectionGroup, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { Links, type Link } from "@/components/layout/Links";
 import { BlurSwap } from "@/components/ui/BlurSwap";
@@ -52,10 +51,9 @@ import { Disclosure } from "@/components/ui/Disclosure";
 import { EmptyLine } from "@/components/ui/EmptyLine";
 import { InlineError } from "@/components/ui/InlineError";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
-import { ROW_LIST } from "@/components/ui/ListRow";
 import { NestedViews } from "@/components/ui/NestedViews";
 import { NoteTextarea } from "@/components/ui/NoteField";
-import { MoreRow, PanelRow } from "@/components/ui/PanelRows";
+import { PanelRow, PanelRows } from "@/components/ui/PanelRows";
 import { rowMenuTriggers, useRowMenu } from "@/components/ui/rowMenu";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { createTabs } from "@/components/ui/Tabs";
@@ -716,42 +714,43 @@ function spaceTaskHandlers(item: SpaceTask, onClose: () => void): TaskMenuHandle
   };
 }
 
-const SPACE_TASK_LIST_CLASS = `layout-card ${ROW_LIST} list-none p-0 my-0 flex flex-col [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-inset)]`;
+const SPACE_TASK_PANEL_CLASS =
+  "layout-card [--panel-fill-inset:0px] [--list-row-height:var(--control-size-lg)] [--list-row-pad-block:var(--space-1)] [--row-inset:0px] [--row-edge:0px] [--row-hang-edge:0px] [--row-content-inset:var(--card-inset)]";
 
 function SpaceTaskListRows({
+  label,
   items,
   runs,
   mutable,
   onClose
 }: {
+  readonly label: string;
   readonly items: readonly SpaceTask[];
   readonly runs: readonly SpaceTaskRun[];
   readonly mutable: boolean;
   readonly onClose: () => void;
 }) {
-  const folded = useFold(items);
   return (
-    <ul className={SPACE_TASK_LIST_CLASS}>
-      {folded.shown.map((item) => (
-        <li key={item.item_id}>
-          <SpaceTaskRow
-            item={item}
-            run={runs.find((candidate) => candidate.item_id === item.item_id)}
-            mutable={mutable}
-            onClose={onClose}
-            onOpen={() => {
-              onClose();
-              openTaskPeek(item.item_id, item);
-            }}
-          />
-        </li>
-      ))}
-      {folded.hidden > 0 && (
-        <li>
-          <MoreRow hidden={folded.hidden} onShow={folded.unfold} />
-        </li>
-      )}
-    </ul>
+    <div className={SPACE_TASK_PANEL_CLASS}>
+      <PanelRows
+        full
+        label={label}
+        rows={items.map((item) => (
+          <li key={item.item_id}>
+            <SpaceTaskRow
+              item={item}
+              run={runs.find((candidate) => candidate.item_id === item.item_id)}
+              mutable={mutable}
+              onClose={onClose}
+              onOpen={() => {
+                onClose();
+                openTaskPeek(item.item_id, item);
+              }}
+            />
+          </li>
+        ))}
+      />
+    </div>
   );
 }
 
@@ -786,32 +785,57 @@ function SpaceTasksList({
         {!hasAny && <EmptyLine>No Tasks in this Space</EmptyLine>}
         {active.length > 0 && (
           <Section label="Active" meta={String(active.length)}>
-            <SpaceTaskListRows items={active} runs={runs} mutable={mutable} onClose={onClose} />
+            <SpaceTaskListRows
+              label="Active tasks"
+              items={active}
+              runs={runs}
+              mutable={mutable}
+              onClose={onClose}
+            />
           </Section>
         )}
         {waiting.length > 0 && (
           <Section label="Waiting" meta={String(waiting.length)}>
-            <SpaceTaskListRows items={waiting} runs={runs} mutable={mutable} onClose={onClose} />
+            <SpaceTaskListRows
+              label="Waiting tasks"
+              items={waiting}
+              runs={runs}
+              mutable={mutable}
+              onClose={onClose}
+            />
           </Section>
         )}
         {finished.length > 0 && (
           <Disclosure label={`${finished.length} finished`} lazy>
-            <SpaceTaskListRows items={finished} runs={runs} mutable={mutable} onClose={onClose} />
+            <SpaceTaskListRows
+              label="Finished tasks"
+              items={finished}
+              runs={runs}
+              mutable={mutable}
+              onClose={onClose}
+            />
           </Disclosure>
         )}
         {mutable && (
-          <div className="[--row-pad-inline:var(--card-inset)]">
-            <PanelRow
-              as="button"
-              quiet
-              lead={<Plus size={ICON.SM} aria-hidden />}
-              label="Add a Task"
-              onClick={() => {
-                onClose();
-                putInComposer(useStore.getState().currentSessionId, "Start a Task to ", {
-                  answer: false
-                });
-              }}
+          <div className={SPACE_TASK_PANEL_CLASS}>
+            <PanelRows
+              full
+              rows={
+                <li>
+                  <PanelRow
+                    as="button"
+                    quiet
+                    lead={<Plus size={ICON.SM} aria-hidden />}
+                    label="Add a Task"
+                    onClick={() => {
+                      onClose();
+                      putInComposer(useStore.getState().currentSessionId, "Start a Task to ", {
+                        answer: false
+                      });
+                    }}
+                  />
+                </li>
+              }
             />
           </div>
         )}
