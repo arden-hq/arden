@@ -21,6 +21,9 @@ import { WikiLinkContext } from "@/lib/markdown/wikilink";
 import { isAppDestinationHref, parseAppDestinationHref } from "@/lib/navigation/appDestination";
 import { resolveProseLinkTarget } from "@/lib/navigation/proseLinkTarget";
 
+const ACTION_LINK_CLASS =
+  "arden-button markdown-link-action [--hang-ink:0] [--hang-start:var(--button-pad-inline-sm)] [--hang-end:var(--button-pad-inline-sm)] inline-flex items-center justify-center gap-1.5 min-h-[var(--control-size-sm)] max-w-full px-[var(--button-pad-inline-sm)] py-1 rounded-control bg-[var(--panel-strong)] shadow-[var(--control-shadow)] text-ink text-[length:var(--text-label)] font-medium leading-snug no-underline whitespace-normal [overflow-wrap:anywhere] transition-[background,color,transform] duration-fast ease-out hover:bg-fill-hover hover:no-underline active:scale-[var(--press-scale)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]";
+
 export function ProseLink({
   href,
   children,
@@ -30,7 +33,7 @@ export function ProseLink({
   const action = use(LinkActionContext);
   const rest = {
     ...attributes,
-    className: clsx(className, action && "arden-button markdown-link-action")
+    className: clsx(className, action && ACTION_LINK_CLASS)
   };
   const wiki = use(WikiLinkContext);
   const showExternalFavicon = use(ExternalLinkFaviconContext);
@@ -121,13 +124,13 @@ export function ProseLink({
       {...rest}
       className={clsx(rest.className, faviconDomain && "external-link--favicon")}
     >
-      {faviconDomain && <ExternalLinkIcon domain={faviconDomain} />}
-      {children}
+      {faviconDomain && <ExternalLinkIcon domain={faviconDomain} action={action} />}
+      {action ? <span className="min-w-0 text-left">{children}</span> : children}
     </ExternalLink>
   );
 }
 
-function ExternalLinkIcon({ domain }: { domain: string }) {
+function ExternalLinkIcon({ domain, action }: { domain: string; action: boolean }) {
   const icon = useSyncExternalStore(
     subscribeToFavicons,
     () => faviconFromCache(domain),
@@ -136,7 +139,10 @@ function ExternalLinkIcon({ domain }: { domain: string }) {
   useMirror(domain, requestFavicon);
   return (
     <span
-      className="group/fav relative size-[1em] me-[0.3em] inline-flex items-center justify-center text-[color:var(--typeset-muted)] align-[-0.14em]"
+      className={clsx(
+        "group/fav relative size-[1em] inline-flex items-center justify-center text-[color:var(--typeset-muted)]",
+        action ? "flex-none" : "me-[0.3em] align-[-0.14em]"
+      )}
       aria-hidden="true"
       data-favicon={icon ? "loaded" : undefined}
     >

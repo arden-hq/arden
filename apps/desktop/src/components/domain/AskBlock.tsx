@@ -290,21 +290,23 @@ export function AskBlock({
   );
   const cancelEditing = choices.length > 0 ? () => setEditing(false) : null;
   const openHead = headFor(`Asked ${formatPastInWords(question.created_at)}`);
-  const contextActions = context.actions ? (
+  const detailActions = context.actions ? (
     <Markdown
       content={context.actions}
-      className="flex flex-wrap gap-1.5 [&>p]:contents [&_.markdown-link-action]:min-h-[var(--control-size-sm)] [&_.markdown-link-action]:px-2.5 [&_.markdown-link-action]:max-w-full [&_.markdown-link-action]:bg-[var(--panel-strong)] [&_.markdown-link-action]:text-ink [&_.markdown-link-action]:type-body [&_.markdown-link-action]:font-medium [&_.markdown-link-action]:no-underline [&_.markdown-link-action]:whitespace-normal [&_.markdown-link-action]:[overflow-wrap:anywhere] [&_.markdown-link-action:hover]:bg-[var(--state-hover-bg)] [&_.markdown-link-action:hover]:no-underline [&_.markdown-link-action:focus-visible]:shadow-[var(--focus-ring)] [&_span.markdown-link-action]:shadow-none [&_span.markdown-link-action]:bg-[var(--well)] [&_span.markdown-link-action]:text-muted [&_span.markdown-link-action]:cursor-default"
+      className="flex flex-wrap gap-1.5 [&>p]:contents [&_span.markdown-link-action]:shadow-none [&_span.markdown-link-action]:bg-[var(--well)] [&_span.markdown-link-action]:text-muted [&_span.markdown-link-action]:cursor-default [&_span.markdown-link-action:hover]:bg-[var(--well)] [&_span.markdown-link-action:active]:transform-none"
       standaloneLinkActions
     />
-  ) : (
+  ) : null;
+  const openTaskAction =
+    !context.actions &&
+    task === null &&
     taskId !== undefined &&
     questionDetailText(question.content.detail) === null &&
-    !offering && (
+    !offering ? (
       <Button size="sm" onClick={() => openTaskPeek(taskId)}>
         Open task
       </Button>
-    )
-  );
+    ) : null;
 
   const otherField = (
     <form
@@ -400,7 +402,7 @@ export function AskBlock({
         <>
           {listed && (
             <CardFoot end={closeButton}>
-              {contextActions}
+              {openTaskAction}
               {multiple && !answering && (
                 <Button
                   size="sm"
@@ -415,7 +417,7 @@ export function AskBlock({
           )}
           {!listed && !editing && (
             <CardFoot end={closeButton}>
-              {contextActions}
+              {openTaskAction}
               {choices.map((choice, index) => (
                 <Button
                   key={choice.id}
@@ -452,7 +454,7 @@ export function AskBlock({
                 submitFree();
               }}
             >
-              {contextActions}
+              {openTaskAction}
               {freeField(cancelEditing)}
               <Button
                 type="submit"
@@ -487,14 +489,19 @@ export function AskBlock({
           fire={pickByDigit}
         />
       )}
-      {context.body && (
+      {(context.body || detailActions) && (
         <AskPart kind="detail">
-          <div
-            className="[--typeset-size:var(--text-body)] [--typeset-leading:var(--leading-reading)] [--typeset-ink:var(--muted)] my-0 max-w-[64ch] text-muted type-chat-detail [text-wrap:pretty] line-clamp-2"
-            title={inlineLabel(context.body)}
-          >
-            <Markdown content={context.body} className="typeset-compact" />
-          </div>
+          {context.body && (
+            <div
+              className="[--typeset-size:var(--text-body)] [--typeset-leading:var(--leading-reading)] [--typeset-ink:var(--muted)] my-0 max-w-[64ch] text-muted type-chat-detail [text-wrap:pretty] line-clamp-2"
+              title={inlineLabel(context.body)}
+            >
+              <Markdown content={context.body} className="typeset-compact" />
+            </div>
+          )}
+          {detailActions && (
+            <div className={context.body ? "mt-2 pb-0.5" : "pb-0.5"}>{detailActions}</div>
+          )}
         </AskPart>
       )}
       {timed && timer !== undefined && (

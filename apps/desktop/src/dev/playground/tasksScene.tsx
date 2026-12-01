@@ -6,8 +6,20 @@ import {
   APPROVAL_CARD_DETAIL
 } from "@arden-hq/protocol/chat";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
+import {
+  QUESTION_PART,
+  QUESTION_RESOLUTION,
+  QUESTION_TEXT,
+  RUN_BELONGS_TO,
+  RUN_ORIGIN,
+  RUN_QUESTION_CONTINUATION,
+  RUN_QUESTION_STATUS,
+  RUN_TASK_BINDING,
+  type RunQuestion
+} from "@arden-hq/protocol/runs";
 import { StepGlyph } from "@/components/domain/ActivityRows";
 import { ApprovalDecisionRow } from "@/components/domain/ApprovalDecisionRow";
+import { AskBlock } from "@/components/domain/AskBlock";
 import { SpaceName } from "@/components/domain/space-mark/SpaceName";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import {
@@ -310,8 +322,16 @@ function WorkingTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
             />
             <ListRow
               density="compact"
-              lead={<MotionMark motion="relay" size={ICON.SM} className="text-accent" />}
-              label="Collecting baseline posting identities"
+              lead={
+                <span className="inline-grid place-items-center size-3.5 flex-none" aria-hidden>
+                  <span className="size-1.5 rounded-full bg-accent" />
+                </span>
+              }
+              label={
+                <span className="truncate font-medium text-ink dp-running-text">
+                  Collecting baseline posting identities
+                </span>
+              }
               onClick={() => setView("activity")}
             />
           </TaskLiveCard>
@@ -400,11 +420,54 @@ const DEMO_EMAIL_APPROVAL: ApprovalState = {
   }
 };
 
+const DEMO_TASK_QUESTION: RunQuestion = {
+  question_id: "demo-question-aws",
+  run_id: "demo-run-aws",
+  turn_id: "demo-turn-aws",
+  session_id: "demo-session-aws",
+  destination_session_id: "demo-session-aws",
+  context: {
+    origin: {
+      kind: RUN_ORIGIN.task,
+      item_id: "demo-task-aws",
+      occurrence_id: "demo-occ-aws",
+      chain_depth: 0
+    },
+    task: {
+      kind: RUN_TASK_BINDING.task,
+      item_id: "demo-task-aws",
+      generation: 1
+    },
+    belongs_to: { kind: RUN_BELONGS_TO.own }
+  },
+  content: {
+    prompt: "Approve sending this exact billing request to AWS Support?",
+    detail: {
+      kind: QUESTION_TEXT.given,
+      text: "The draft also has the console steps to delete the still-billable disk and stopped server.\n\n[Review the request and deletion steps](file:///tmp/aws-billing-request.md)"
+    },
+    choices: [
+      { id: "approve", label: "Approve request", detail: { kind: QUESTION_TEXT.none } },
+      { id: "edit", label: "Edit request", detail: { kind: QUESTION_TEXT.none } }
+    ],
+    multiple: false
+  },
+  status: RUN_QUESTION_STATUS.open,
+  resolution: { kind: QUESTION_RESOLUTION.unresolved },
+  continuation: { kind: RUN_QUESTION_CONTINUATION.none },
+  focus_choice: { kind: QUESTION_PART.none },
+  permission_offer: { kind: QUESTION_PART.none },
+  contract_proposal: { kind: QUESTION_PART.none },
+  source_title: { kind: QUESTION_PART.none },
+  continuity: { kind: QUESTION_PART.none },
+  created_at: "2026-12-01T22:00:00Z",
+  timer: { kind: QUESTION_PART.none }
+};
+
 function NeedsYouTaskDemo({ width }: { readonly width: number }): React.JSX.Element {
   const [emailDecision, setEmailDecision] = useState<string | null>(null);
-  const [termAnswer, setTermAnswer] = useState<string | null>(null);
   const [steer, setSteer] = useState("");
-  const allHandled = emailDecision !== null && termAnswer !== null;
+  const allHandled = emailDecision !== null;
 
   return (
     <PeekFrame
@@ -414,7 +477,7 @@ function NeedsYouTaskDemo({ width }: { readonly width: number }): React.JSX.Elem
           back={<SpaceHeadButton spaceKey="main" name="Main" />}
           actions={
             <>
-              {(emailDecision !== null || termAnswer !== null) && (
+              {emailDecision !== null && (
                 <Button
                   iconOnly
                   variant="ghost"
@@ -422,7 +485,6 @@ function NeedsYouTaskDemo({ width }: { readonly width: number }): React.JSX.Elem
                   title="Reset demo"
                   onClick={() => {
                     setEmailDecision(null);
-                    setTermAnswer(null);
                   }}
                 >
                   <RotateCcw size={ICON.SM} />
@@ -456,6 +518,10 @@ function NeedsYouTaskDemo({ width }: { readonly width: number }): React.JSX.Elem
           action={<Button size="sm">Put on hold</Button>}
         />
 
+        <TaskAskCard>
+          <AskBlock question={DEMO_TASK_QUESTION} task={null} head={false} mutable />
+        </TaskAskCard>
+
         {emailDecision === null ? (
           <TaskAskCard>
             <div className="min-w-0 grid gap-2.5">
@@ -483,33 +549,6 @@ function NeedsYouTaskDemo({ width }: { readonly width: number }): React.JSX.Elem
         ) : (
           <TaskNoticeCard>
             <p>Email to Marcus Chen: {emailDecision}.</p>
-          </TaskNoticeCard>
-        )}
-
-        {termAnswer === null ? (
-          <TaskAskCard>
-            <div className="grid gap-2.5">
-              <p className="m-0 text-label font-medium leading-[var(--leading-reading)] text-ink">
-                Keep the 12-month term with Fabrikam, or ask for quarterly?
-              </p>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button size="sm" onClick={() => setTermAnswer("12-month")}>
-                    12-month
-                  </Button>
-                  <Button size="sm" onClick={() => setTermAnswer("Quarterly")}>
-                    Quarterly
-                  </Button>
-                </div>
-                <Button size="sm" variant="ghost">
-                  View in chat
-                </Button>
-              </div>
-            </div>
-          </TaskAskCard>
-        ) : (
-          <TaskNoticeCard>
-            <p>Answered Fabrikam term: {termAnswer}.</p>
           </TaskNoticeCard>
         )}
 

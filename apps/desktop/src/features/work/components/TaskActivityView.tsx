@@ -376,10 +376,12 @@ function StepListCard({
 
 export function ActivityStepRow({
   item,
-  onOpen
+  onOpen,
+  quietMotion = false
 }: {
   readonly item: ActivityItem;
   readonly onOpen: () => void;
+  readonly quietMotion?: boolean;
 }): React.JSX.Element {
   const state = stepState(item);
   const { iconKey } = operationLabel(item);
@@ -393,25 +395,20 @@ export function ActivityStepRow({
       ? preview
       : undefined;
   let lead = <StepGlyph iconKey={iconKey} errored={state === "failed"} />;
-  if (state === "running")
+  if (state === "running" && !quietMotion)
     lead = <MotionMark motion="relay" size={ICON.XS} className="text-accent" />;
-  if (state === "waiting")
+  if (state === "waiting" && !quietMotion)
     lead = <MotionMark motion="breathe" size={ICON.XS} className="text-accent" />;
   const active = state === "running" || state === "waiting";
+  let activeClass = "font-medium text-ink";
+  if (state === "waiting") activeClass = "font-medium text-warn";
+  else if (quietMotion) activeClass = "font-medium text-ink dp-running-text";
   return (
     <ListRow
       as="button"
       tone={state === "failed" ? "danger" : undefined}
       lead={lead}
-      label={
-        active ? (
-          <span className={state === "waiting" ? "font-medium text-warn" : "font-medium text-ink"}>
-            {words}
-          </span>
-        ) : (
-          words
-        )
-      }
+      label={active ? <span className={activeClass}>{words}</span> : words}
       meta={meta}
       onClick={onOpen}
     />

@@ -34,7 +34,7 @@ export function AskShell({
 }): React.JSX.Element {
   return (
     <section
-      className="ask-block [--column-room:var(--space-4)] min-w-0 text-[length:var(--text-body)] data-[state=open]:bg-[var(--card)] [.ask-stack>&]:[--column-room:calc(var(--chat-line)-var(--border-width))]"
+      className="ask-block [--column-room:var(--space-4)] min-w-0 text-[length:var(--text-body)] data-[state=open]:bg-[var(--card)] [.ask-stack>&]:[--column-room:calc(var(--chat-line)-var(--border-width))] [.layout-card>&]:[--column-room:0px] [.layout-card>&]:data-[state=open]:bg-transparent [.layout-card>&_[data-card-actions]_[data-push]]:ms-0"
       data-state={state}
       data-question-id={questionId}
       data-continuity-record={record}

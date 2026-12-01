@@ -67,7 +67,6 @@ import { InlineError } from "@/components/ui/InlineError";
 import { InlineMarkup } from "@/components/ui/InlineMarkup";
 import { ListRow } from "@/components/ui/ListRow";
 import { Markdown } from "@/components/ui/Markdown";
-import { MotionMark } from "@/components/ui/MotionMark";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Spinner } from "@/components/ui/Spinner";
 import { useFold } from "@/components/ui/useFold";
@@ -733,6 +732,7 @@ function TaskPeekContent({
                   <ActivityStepRow
                     key={step.id}
                     item={step}
+                    quietMotion
                     onOpen={() =>
                       setView({
                         kind: "step",
@@ -747,7 +747,14 @@ function TaskPeekContent({
                   (lastRecentStep === undefined || taskStepLabel(lastRecentStep) !== liveLine) && (
                     <ListRow
                       as="button"
-                      lead={<MotionMark motion="relay" size={ICON.XS} className="text-accent" />}
+                      lead={
+                        <span
+                          className="inline-grid place-items-center size-3.5 flex-none"
+                          aria-hidden
+                        >
+                          <span className="size-1.5 rounded-full bg-accent" />
+                        </span>
+                      }
                       label={
                         <span className="truncate font-medium text-ink dp-running-text">
                           {liveLine}

@@ -60,7 +60,7 @@ function said(part: ReactNode): boolean {
 }
 
 const CARD_FOOT_CLASS =
-  "flex flex-wrap items-center gap-2 [&_.arden-button[data-variant=secondary]]:bg-[var(--panel-strong)] [&_.arden-button[data-variant=secondary]:hover]:bg-fill-hover [&>.arden-field]:flex-[1_1_14rem] [&>.arden-field]:min-w-0";
+  "flex flex-wrap items-center gap-2 [[data-column]>&]:px-[var(--column-room,0px)] [[data-column]>&]:[--line-room:0px] [&_.arden-button[data-variant=secondary]]:bg-[var(--panel-strong)] [&_.arden-button[data-variant=secondary]:hover]:bg-fill-hover [&>.arden-field]:flex-[1_1_14rem] [&>.arden-field]:min-w-0";
 
 export function CardFoot({
   children,

@@ -29,7 +29,7 @@ import { automationsRemote } from "@/stores/server-lists";
 import { useTaskStore } from "@/stores/tasks";
 import { previewTargetOf } from "./preview/previewTarget";
 import { usePreview } from "./preview/usePreview";
-import { LinkGlyphContext } from "@/lib/markdown/proseLinkContext";
+import { LinkActionContext, LinkGlyphContext } from "@/lib/markdown/proseLinkContext";
 
 export const DESTINATION_ICONS: Record<AppDestinationRef["kind"], ArdenIcon> = {
   automation: TimeSchedule,
@@ -169,7 +169,21 @@ export function DestinationLinkLabel({
   children: ReactNode;
 }): React.JSX.Element {
   const showGlyph = use(LinkGlyphContext);
+  const action = use(LinkActionContext);
   if (!showGlyph) return <>{children}</>;
+  if (action) {
+    return (
+      <>
+        <span
+          className="flex-none inline-flex items-center justify-center size-3.5 text-current opacity-72 [&>svg]:size-3.5"
+          aria-hidden="true"
+        >
+          {icon}
+        </span>
+        <span className="min-w-0 text-left">{children}</span>
+      </>
+    );
+  }
   const parts: readonly ReactNode[] = Array.isArray(children) ? children : [children];
   const first = parts[0];
   const words = typeof first === "string" ? /^(\S+)([\s\S]*)$/.exec(first) : null;
