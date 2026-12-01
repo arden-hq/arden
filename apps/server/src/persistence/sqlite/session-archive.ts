@@ -371,6 +371,19 @@ export const makeSessionArchive = ({
     return yield* writer
       .transact(
         Effect.gen(function* () {
+          const bound = (yield* sql<{ readonly name: string }>`
+            SELECT space.name
+            FROM space_conversations AS conv
+            JOIN spaces AS space ON space.space_id = conv.space_id
+            WHERE conv.session_id = ${validSessionId} LIMIT 1`)[0]
+          if (bound !== undefined) {
+            return yield* storeError(
+              "delete",
+              "conflict",
+              `Delete or restore the Space ${bound.name} before deleting its main conversation`,
+              validSessionId
+            )
+          }
           const deleted = yield* deleteSessionTree(
             sql,
             sessionEvents,

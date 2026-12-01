@@ -524,41 +524,49 @@ export const sessionRoutes = defineRoutes(
     r.get(
       "/sessions/search",
       { success: ChatSearchResponseSchema, query: ChatSearchQuerySchema },
-      ({ query }, { transcript }) =>
-        transcript.searchChats({ query: query.q, limit: CHAT_SEARCH_LIMIT }).pipe(
-          Effect.map((page) => ({
-            chats: page.chats.map((chat) => {
-              const base = {
-                session_id: chat.sessionId,
-                session_name: sessionName(chat.sessionName),
-                name_ranges: chat.nameRanges,
-                last_activity: chat.lastActivity
-              }
-              const line = (hit: ChatSearchHit) => ({
-                message_id: hit.messageId,
-                snippet: hit.snippet,
-                ranges: hit.ranges,
-                created_at: hit.createdAt
-              })
-              return chat.match === CHAT_SEARCH_MATCH.message
-                ? { ...base, match: "message" as const, hit: line(chat.hit) }
-                : {
-                    ...base,
-                    match: "name" as const,
-                    preview:
-                      chat.preview === undefined
-                        ? { kind: SEARCH_PREVIEW.none }
-                        : { kind: SEARCH_PREVIEW.message, hit: line(chat.preview) }
-                  }
-            }),
-            has_more: page.hasMore
-          })),
-          Effect.mapError((error) =>
-            error instanceof TranscriptSearchError && error.reason === STORE_REASON.invalid
-              ? badRequest()
-              : internalError(error)
+      ({ query }, { transcript }) => {
+        const scope = query.scope === "archived" ? "archived" : "active"
+        return transcript
+          .searchChats({
+            query: query.q,
+            limit: scope === "archived" ? 100 : CHAT_SEARCH_LIMIT,
+            scope
+          })
+          .pipe(
+            Effect.map((page) => ({
+              chats: page.chats.map((chat) => {
+                const base = {
+                  session_id: chat.sessionId,
+                  session_name: sessionName(chat.sessionName),
+                  name_ranges: chat.nameRanges,
+                  last_activity: chat.lastActivity
+                }
+                const line = (hit: ChatSearchHit) => ({
+                  message_id: hit.messageId,
+                  snippet: hit.snippet,
+                  ranges: hit.ranges,
+                  created_at: hit.createdAt
+                })
+                return chat.match === CHAT_SEARCH_MATCH.message
+                  ? { ...base, match: "message" as const, hit: line(chat.hit) }
+                  : {
+                      ...base,
+                      match: "name" as const,
+                      preview:
+                        chat.preview === undefined
+                          ? { kind: SEARCH_PREVIEW.none }
+                          : { kind: SEARCH_PREVIEW.message, hit: line(chat.preview) }
+                    }
+              }),
+              has_more: page.hasMore
+            })),
+            Effect.mapError((error) =>
+              error instanceof TranscriptSearchError && error.reason === STORE_REASON.invalid
+                ? badRequest()
+                : internalError(error)
+            )
           )
-        )
+      }
     ),
     r.post(
       "/sessions/:sessionId/branch",

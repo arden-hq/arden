@@ -84,6 +84,7 @@ export class SpaceStoreError extends Schema.TaggedError<SpaceStoreError>()("Spac
       "update",
       "archive",
       "restore",
+      "delete",
       "page",
       "detail",
       "overview",
@@ -136,6 +137,7 @@ export class SpaceStore extends Context.Service<
       spaceId: string,
       page: FreeSpacePage | null
     ) => Effect.Effect<PersistedSpace | null, SpaceStoreError>
+    readonly permanentDelete: (spaceId: string) => Effect.Effect<boolean, SpaceStoreError>
     readonly detail: (
       spaceId: string,
       options?: { readonly recentChats?: number }

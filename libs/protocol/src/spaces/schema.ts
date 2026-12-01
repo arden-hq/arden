@@ -153,6 +153,11 @@ export const SpaceArchiveResponseSchema = withExtras({
   space_id: Schema.NonEmptyString
 })
 
+export const SpacePermanentDeleteResponseSchema = withExtras({
+  status: Schema.Literal("deleted"),
+  space_id: Schema.NonEmptyString
+})
+
 export const SpaceEndConflictSchema = withExtras({
   detail: Schema.String,
   chats: Schema.Array(Schema.Struct({ name: Schema.String, running: ChatRunningWorkSchema }))
@@ -294,6 +299,7 @@ export type CreateSpaceInput = typeof CreateSpaceInputSchema.Type
 export type SpaceChange = typeof SpaceChangeSchema.Type
 export type UpdateSpaceInput = typeof UpdateSpaceInputSchema.Type
 export type SpaceArchiveResponse = typeof SpaceArchiveResponseSchema.Type
+export type SpacePermanentDeleteResponse = typeof SpacePermanentDeleteResponseSchema.Type
 export type SpaceEndConflict = typeof SpaceEndConflictSchema.Type
 export type LastLine = typeof LastLineSchema.Type
 export type SpaceSummary = typeof SpaceSummarySchema.Type

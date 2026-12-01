@@ -7,6 +7,7 @@ import { listMcpServers } from "@/api/mcp";
 import type { ArchivedSession } from "@/api/sessions";
 import { listArchivedSessionsApi } from "@/api/sessions";
 import { getServerConfig, getServerModels } from "@/api/settings";
+import { listArchivedWikiPages, type WikiPageSummary } from "@/api/wiki";
 import type { Automation, Space } from "@/api/types";
 import { createRemoteValue, type RemoteValue } from "@/lib/data/queryClient";
 import { replaceEqualDeep } from "@/lib/data/structuralSharing";
@@ -50,4 +51,11 @@ export const archivedSessionsRemote: RemoteValue<ArchivedSession[]> = createRemo
 export const archivedSpacesRemote: RemoteValue<Space[]> = createRemoteValue<Space[]>({
   name: "archived-spaces",
   read: listArchivedSpacesApi
+});
+
+export const archivedWikiPagesRemote: RemoteValue<WikiPageSummary[]> = createRemoteValue<
+  WikiPageSummary[]
+>({
+  name: "archived-wiki-pages",
+  read: async () => [...(await listArchivedWikiPages()).pages]
 });

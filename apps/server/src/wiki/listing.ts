@@ -1,6 +1,7 @@
 import {
   CHANGE_ACTION,
   CorruptRepositoryError,
+  RESOURCE_STATE,
   type Commit,
   type ManagedFileRepositoryShape,
   type RevisionError
@@ -12,6 +13,7 @@ import {
   WIKI_PAGE_LIFECYCLE,
   WIKI_PAGE_LIST,
   WIKI_PAGE_MAX_LIMIT,
+  type WikiArchivedPages,
   type WikiPage,
   type WikiPageListOptions,
   type WikiPagePage
@@ -20,11 +22,13 @@ import { DateTime, Deferred, Effect, Exit, Option, Schema } from "effect"
 
 import { decodeOpaque, encodeOpaque } from "../lib/opaque-ref.js"
 import { shownToRuns } from "./change.js"
+import { isCodeOwnedPage } from "./code-owned-pages.js"
 import { mapRev, wikiError, type WikiError } from "./errors.js"
 import {
   detail,
   loadSnapshot,
-  readSnapshotPage,
+  notFound,
+  readRecord,
   summary,
   type PageRecord,
   type PageTimes,
@@ -52,6 +56,7 @@ export interface WikiListingMethods {
   readonly head: () => Effect.Effect<string | null, WikiError>
   readonly snapshot: () => Effect.Effect<Snapshot, WikiError>
   readonly list: (options: WikiPageListOptions) => Effect.Effect<WikiPagePage, WikiError>
+  readonly listArchived: () => Effect.Effect<WikiArchivedPages, WikiError>
   readonly listChanges: (input: {
     readonly since: string
     readonly offset: number
@@ -257,6 +262,39 @@ export const makeWikiListingMethods = (
             : { kind: WIKI_NEXT_PAGE.end }
       }
     }),
+    listArchived: Effect.fn("Wiki.listArchived")(function* (): Effect.fn.Return<
+      WikiArchivedPages,
+      WikiError
+    > {
+      const currentHead = yield* head()
+      if (currentHead === null) return { kind: WIKI_PAGE_LIST.empty }
+      const archivedResources = (yield* mapRev(
+        repository.listResources({ at: currentHead, includeArchived: true }),
+        "list"
+      )).filter(
+        (r) =>
+          r.state === RESOURCE_STATE.archived && r.path.endsWith(".md") && !isCodeOwnedPage(r.path)
+      )
+      const records: PageRecord[] = []
+      for (const resource of archivedResources) {
+        const record = yield* readRecord(repository, "list", resource)
+        if (record.page.lifecycle === WIKI_PAGE_LIFECYCLE.active) records.push(record)
+      }
+      const times = yield* mapRev(
+        pageTimestamps.forPages(currentHead, new Set(records.map((r) => r.page.pageId))),
+        "list"
+      )
+      const sorted = [...records].sort((a, b) => {
+        const aTime = times.get(a.page.pageId)?.updatedAt ?? ""
+        const bTime = times.get(b.page.pageId)?.updatedAt ?? ""
+        return compareText(bTime, aTime) || compareWikiPage(a, b)
+      })
+      return {
+        kind: WIKI_PAGE_LIST.snapshot,
+        repositoryHead: currentHead,
+        pages: sorted.map((r) => summary(r, currentHead, times.get(r.page.pageId)))
+      }
+    }),
     listChanges: Effect.fn("Wiki.listChanges")(function* (input) {
       if (
         !Number.isSafeInteger(input.offset) ||
@@ -316,7 +354,27 @@ export const makeWikiListingMethods = (
       return { entries, hasMore: recent.length > input.offset + visible.length }
     }),
     read: Effect.fn("Wiki.read")(function* (pageId: string) {
-      const { record, head: currentHead } = yield* readSnapshotPage(yield* snapshot(), pageId)
+      const current = yield* snapshot()
+      const currentHead = current.head
+      if (currentHead === null) return yield* notFound("read", pageId)
+      const active = current.wholeSet.find((c) => c.page.pageId === pageId)
+      const record =
+        active !== undefined
+          ? active
+          : yield* Effect.gen(function* () {
+              const resource = yield* mapRev(
+                repository.get(pageId, { at: currentHead }),
+                "read",
+                pageId
+              )
+              if (
+                resource === null ||
+                !resource.path.endsWith(".md") ||
+                isCodeOwnedPage(resource.path)
+              )
+                return yield* notFound("read", pageId)
+              return yield* readRecord(repository, "read", resource)
+            })
       const times = yield* mapRev(
         pageTimestamps.forPages(currentHead, new Set([pageId])),
         "read",

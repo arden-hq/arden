@@ -4,6 +4,7 @@ import {
   WIKI_DIFF_BASE,
   WIKI_LIST_START,
   WikiArchiveResponseSchema,
+  WikiArchivedPagesResponseSchema,
   WikiDiffRouteOptionsSchema,
   WikiHistoryRestoreRequestSchema,
   WikiHistoryRouteOptionsSchema,
@@ -22,6 +23,7 @@ import {
   WikiVersionDiffRouteOptionsSchema,
   WikiVersionRequestSchema,
   toWikiArchiveResponse,
+  toWikiArchivedPages,
   toWikiPage,
   toWikiPageDiff,
   toWikiPageHistoryResponse,
@@ -68,6 +70,11 @@ export const wikiDecoders = {
     WikiArchiveResponseSchema,
     toWikiArchiveResponse,
     "Invalid Wiki archive"
+  ),
+  archivedPages: projectedDecoderFor(
+    WikiArchivedPagesResponseSchema,
+    toWikiArchivedPages,
+    "Invalid archived Wiki page list"
   ),
   pages: projectedDecoderFor(WikiPagePageSchema, toWikiPagePage, "Invalid Wiki page list"),
   page: projectedDecoderFor(WikiPageSchema, toWikiPage, "Invalid Wiki page"),
@@ -171,6 +178,7 @@ export const wikiRoutes = {
     },
     "Invalid Wiki pages route"
   ),
+  archivedPages: "/admin/wiki/archived-pages",
   page: pageRoute("", "Invalid Wiki page route"),
   archive: pageRoute("/archive", "Invalid Wiki archive route"),
   restoreArchived: pageRoute("/restore", "Invalid Wiki restore route"),

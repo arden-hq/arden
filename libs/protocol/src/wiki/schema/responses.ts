@@ -42,6 +42,21 @@ const WikiNextPageSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(WIKI_NEXT_PAGE.more), cursor: boundedText(1_024) })
 ])
 
+export const WikiArchivedPagesResponseSchema = Schema.Union([
+  withExtras({ kind: Schema.Literal(WIKI_PAGE_LIST.empty) }),
+  withExtras({
+    kind: Schema.Literal(WIKI_PAGE_LIST.snapshot),
+    repository_head: WikiRevisionIdSchema,
+    pages: Schema.Array(WikiPageSummarySchema)
+  }).check(
+    Schema.makeFilter((page) =>
+      page.pages.every((summary) => summary.repository_head === page.repository_head)
+        ? undefined
+        : { path: ["pages"], issue: "must belong to the declared repository snapshot" }
+    )
+  )
+])
+
 export const WikiPagePageSchema = Schema.Union([
   withExtras({ kind: Schema.Literal(WIKI_PAGE_LIST.empty) }),
   withExtras({
@@ -336,6 +351,15 @@ const mapRenamePlan = ({
   pageCount: page_count
 })
 
+const mapArchivedPages = (page: typeof WikiArchivedPagesResponseSchema.Type) =>
+  page.kind === WIKI_PAGE_LIST.empty
+    ? { kind: page.kind }
+    : {
+        kind: page.kind,
+        repositoryHead: page.repository_head,
+        pages: page.pages.map(mapPageSummary)
+      }
+
 const mapPagePage = (page: typeof WikiPagePageSchema.Type) =>
   page.kind === WIKI_PAGE_LIST.empty
     ? { kind: page.kind }
@@ -440,6 +464,7 @@ const mapPageLinks = ({
 export type WikiPageSummary = Mapped<typeof mapPageSummary>
 export type WikiPage = Mapped<typeof mapWikiPage>
 export type WikiPagePage = Mapped<typeof mapPagePage>
+export type WikiArchivedPages = Mapped<typeof mapArchivedPages>
 export type WikiResourceVersion = Mapped<typeof mapResourceVersion>
 export type WikiHistoryChange = Mapped<typeof mapHistoryChange>
 export type WikiHistoryCommit = Mapped<typeof mapHistoryCommit>
@@ -455,6 +480,9 @@ export const toWikiRenamePlan = (plan: typeof WikiRenamePlanSchema.Type): WikiRe
   mapRenamePlan(plan)
 export const toWikiPagePage = (page: typeof WikiPagePageSchema.Type): WikiPagePage =>
   mapPagePage(page)
+export const toWikiArchivedPages = (
+  page: typeof WikiArchivedPagesResponseSchema.Type
+): WikiArchivedPages => mapArchivedPages(page)
 export const toWikiPageHistoryResponse = (
   response: typeof WikiPageHistoryResponseSchema.Type
 ): WikiPageHistoryResponse => mapPageHistoryResponse(response)

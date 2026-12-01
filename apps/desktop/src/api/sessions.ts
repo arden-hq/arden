@@ -25,6 +25,7 @@ import {
   type BranchSessionResponse,
   type ChatFindResponse,
   type ChatSearchResponse,
+  type ChatSearchScope,
   type CreateSessionRequest,
   type RevertSessionRequest,
   type SessionChatModel,
@@ -253,8 +254,12 @@ export function findInChatApi(
   return apiDecoded(sessionRoutes.find(sessionId, query), sessionDecoders.findResponse, { signal });
 }
 
-export function searchChatsApi(query: string, signal: AbortSignal): Promise<ChatSearchResponse> {
-  return apiDecoded(sessionRoutes.search(query), sessionDecoders.searchResponse, { signal });
+export function searchChatsApi(
+  query: string,
+  signal: AbortSignal,
+  scope?: ChatSearchScope
+): Promise<ChatSearchResponse> {
+  return apiDecoded(sessionRoutes.search(query, scope), sessionDecoders.searchResponse, { signal });
 }
 
 export async function archiveSessionApi(

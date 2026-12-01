@@ -9,6 +9,7 @@ import {
   SpaceDetailSchema,
   SpaceEndConflictSchema,
   SpaceListResponseSchema,
+  SpacePermanentDeleteResponseSchema,
   SpaceSchema,
   SpacesOverviewSchema,
   UpdateSpaceInputSchema
@@ -20,6 +21,7 @@ export const isSpaceEndConflict = Schema.is(SpaceEndConflictSchema)
 
 export const spaceDecoders = {
   archived: decoderFor(SpaceArchiveResponseSchema, "Invalid Space archive response"),
+  deleted: decoderFor(SpacePermanentDeleteResponseSchema, "Invalid Space delete response"),
   space: decoderFor(SpaceSchema, "Invalid Space response"),
   list: decoderFor(SpaceListResponseSchema, "Invalid Space-list response"),
   overview: decoderFor(SpacesOverviewSchema, "Invalid Spaces overview"),
@@ -53,6 +55,7 @@ export const spaceRoutes = {
   page: spacePath("/page", "Invalid Space-page route"),
   archive: (spaceId: string, { stop }: { readonly stop: boolean }): string =>
     `${itemRoute(spaceId)}?stop=${stop}`,
+  permanentDelete: spacePath("/permanent", "Invalid Space permanent-delete route"),
   restore: spacePath("/restore", "Invalid Space-restore route"),
   instructions: spacePath("/instructions/generate", "Invalid Space-instructions route")
 } as const

@@ -178,6 +178,17 @@ export async function listWikiPages(
   return collect(0);
 }
 
+export async function listArchivedWikiPages(
+  options: { signal?: AbortSignal | undefined } = {}
+): Promise<WikiPageCollection> {
+  const response = await apiDecoded(wikiRoutes.archivedPages, wikiDecoders.archivedPages, {
+    signal: options.signal
+  });
+  return response.kind === WIKI_PAGE_LIST.empty
+    ? { repositoryHead: null, pages: [] }
+    : { repositoryHead: response.repositoryHead, pages: [...response.pages] };
+}
+
 export function readWikiPage(
   pageId: string,
   options: { signal?: AbortSignal | undefined } = {}
@@ -274,6 +285,13 @@ export async function archiveWikiPage(input: ArchiveWikiPageInput): Promise<void
   await apiDecoded(wikiRoutes.archive(input.pageId), wikiDecoders.archived, {
     method: "POST",
     body: wikiRequests.archive(pageGuard(input))
+  });
+}
+
+export function restoreArchivedWikiPage(input: ArchiveWikiPageInput): Promise<WikiPage> {
+  return apiDecoded(wikiRoutes.restoreArchived(input.pageId), wikiDecoders.page, {
+    method: "POST",
+    body: wikiRequests.restoreArchived(pageGuard(input))
   });
 }
 

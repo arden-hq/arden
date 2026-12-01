@@ -13,6 +13,7 @@ import {
   SPACE_CHANGE,
   SPACE_EXPECTED,
   SPACE_INSTRUCTIONS_INPUT,
+  SPACE_KIND,
   type SpaceChange,
   type SpaceKind,
   type UpdateSpaceInput
@@ -36,6 +37,7 @@ import { chatHasActiveWork } from "./session-archive.js"
 import { decodeRow, type SpaceRow, storeError } from "./space-row.js"
 import { makeSpaceJobSql } from "./space-jobs.js"
 import { makeSpaceLists, makeSpaceReads } from "./space-read.js"
+import { taskJobId } from "../space-job-id.js"
 import { nextId, type PersistenceDeps } from "./deps.js"
 import { mintFreeRef, REF_OWNER } from "./ref-mint.js"
 import { pauseForArchivedSpace } from "./automation-auto-pause.js"
@@ -497,6 +499,75 @@ export const makeSpaceStore = ({
           })
         )
         .pipe(Effect.mapError(preserveSpace("restore", "Could not restore Space", validSpaceId)))
+    }),
+    permanentDelete: Effect.fn("SqliteSpaceStore.permanentDelete")(function* (spaceId: string) {
+      const validSpaceId = yield* validId(spaceId, "delete")
+      return yield* writer
+        .transact(
+          Effect.gen(function* () {
+            const existing = yield* sql<{
+              readonly kind: SpaceKind
+              readonly archived_at: string | null
+            }>`
+              SELECT kind, archived_at FROM spaces WHERE space_id = ${validSpaceId} LIMIT 1`
+            const row = existing[0]
+            if (row === undefined || row.archived_at === null) return false
+            if (row.kind === SPACE_KIND.main) {
+              return yield* storeError(
+                "delete",
+                "conflict",
+                "The Main Space cannot be deleted.",
+                validSpaceId
+              )
+            }
+            const now = DateTime.formatIso(yield* DateTime.now)
+            yield* spaceJobs.stopSpaceTasks(validSpaceId)
+            const taskRows = yield* sql<{ readonly item_id: string }>`
+              SELECT item_id FROM space_tasks WHERE space_id = ${validSpaceId}`
+            const scheduledRows = yield* sql<{ readonly task_id: string }>`
+              SELECT task_id FROM scheduled_tasks WHERE owner_space_id = ${validSpaceId}`
+            const ownedJobIds = [
+              ...new Set([
+                ...taskRows.map((t) => taskJobId(t.item_id)),
+                ...scheduledRows.map((t) => t.task_id)
+              ])
+            ]
+            if (ownedJobIds.length > 0) {
+              yield* sql`UPDATE automation_runs
+                SET status = 'superseded',
+                    ended_at = COALESCE(ended_at, ${now}),
+                    error = COALESCE(error, 'Space was permanently deleted')
+                WHERE task_id IN ${sql.in(ownedJobIds)} AND status = 'running'`
+              yield* sql`DELETE FROM automation_event_queue
+                WHERE task_id IN ${sql.in(ownedJobIds)}`
+            }
+            yield* sql`DELETE FROM space_conversations WHERE space_id = ${validSpaceId}`
+            yield* sql`UPDATE sessions
+              SET space_id = NULL,
+                  metadata = CASE
+                    WHEN metadata IS NOT NULL AND json_valid(metadata)
+                      THEN json_remove(metadata, '$.archived_with_space')
+                    ELSE metadata
+                  END
+              WHERE space_id = ${validSpaceId}`
+            yield* sql`DELETE FROM permission_rules
+              WHERE list_kind = 'space' AND space_id = ${validSpaceId}`
+            yield* sql`DELETE FROM task_proposals WHERE space_id = ${validSpaceId}`
+            if (ownedJobIds.length > 0) {
+              yield* sql`DELETE FROM scheduled_tasks WHERE task_id IN ${sql.in(ownedJobIds)}`
+            }
+            const removed = yield* sql<{ readonly space_id: string }>`
+              DELETE FROM spaces
+              WHERE space_id = ${validSpaceId} AND archived_at IS NOT NULL
+              RETURNING space_id`
+            return removed.length > 0
+          })
+        )
+        .pipe(
+          Effect.mapError(
+            preserveSpace("delete", "Could not permanently delete Space", validSpaceId)
+          )
+        )
     })
   })
 }

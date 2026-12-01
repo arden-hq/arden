@@ -76,15 +76,6 @@ export const activeRunPages = (pages: ReadonlyArray<RunPage>): ReadonlyArray<Run
 export const notFound = (operation: WikiOperation, pageId: string): WikiError =>
   wikiError(operation, "not_found", `Unknown Memory page: ${pageId}`, { pageId })
 
-export const readSnapshotPage = Effect.fn("Wiki.readSnapshotPage")(function* (
-  snapshot: Snapshot,
-  pageId: string
-): Effect.fn.Return<{ readonly record: PageRecord; readonly head: string }, WikiError> {
-  const record = snapshot.wholeSet.find((c) => c.page.pageId === pageId)
-  if (record === undefined || snapshot.head === null) return yield* notFound("read", pageId)
-  return { record, head: snapshot.head }
-})
-
 export const readSnapshotContent = Effect.fn("Wiki.readSnapshotContent")(function* (
   snapshot: Snapshot,
   pageId: string

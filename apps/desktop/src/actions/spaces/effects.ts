@@ -9,7 +9,7 @@ import {
   refreshSpaces,
   refreshOpenSpaceDetail
 } from "@/actions/spaces/records";
-import { eachArchived } from "@/actions/session-archive";
+import { eachArchived, fetchArchivedSessions } from "@/actions/session-archive";
 import { provisionSession, switchSession } from "@/actions/sessions";
 import { refreshSessions } from "@/actions/session-roster";
 import {
@@ -19,7 +19,7 @@ import {
   moveSessionToSpaceApi
 } from "@/api/sessions";
 import { stopRunningQuestion } from "@/domain/chat/runningWork";
-import { restoreSpace } from "@/api/spaces";
+import { permanentlyDeleteSpaceApi, restoreSpace } from "@/api/spaces";
 import { isApiStatus } from "@/api/core";
 import type { Space } from "@/api/types";
 import { refreshQuestions } from "@/stores/questions";
@@ -270,6 +270,28 @@ export async function restoreArchivedSpaces(spaceIds: ReadonlyArray<string>): Pr
     await eachArchived(spaceIds, takeSpaceBack);
   } finally {
     await reloadSpaceLists();
+  }
+}
+
+async function removeArchivedSpace(spaceId: string): Promise<void> {
+  await permanentlyDeleteSpaceApi(spaceId);
+  archivedSpacesRemote.set(
+    (archivedSpacesRemote.get() ?? []).filter((space) => space.space_id !== spaceId)
+  );
+}
+
+export async function permanentlyDeleteArchivedSpace(spaceId: string): Promise<void> {
+  await removeArchivedSpace(spaceId);
+  await fetchArchivedSessions();
+}
+
+export async function permanentlyDeleteArchivedSpaces(
+  spaceIds: ReadonlyArray<string>
+): Promise<void> {
+  try {
+    await eachArchived(spaceIds, removeArchivedSpace);
+  } finally {
+    await fetchArchivedSessions();
   }
 }
 

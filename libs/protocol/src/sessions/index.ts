@@ -5,8 +5,10 @@ import {
   BranchSessionRequestSchema,
   BranchSessionResponseSchema,
   ArchivedSessionsResponseSchema,
+  CHAT_SEARCH_SCOPE,
   ChatFindResponseSchema,
   ChatSearchResponseSchema,
+  ChatSearchScopeSchema,
   ClearSessionRequestSchema,
   ClearSessionResponseSchema,
   CreateSessionRequestSchema,
@@ -33,6 +35,7 @@ import {
   SessionTriageActionRequestSchema,
   SessionTriageDecisionSchema,
   UpdateSessionModelRequestSchema,
+  type ChatSearchScope,
   type SessionChatModel,
   type SessionExportFormat,
   type SessionListFilter,
@@ -142,6 +145,18 @@ const findRoute = routeFor(
   ({ sessionId, query }) => appendSearch(`${sessionPath(sessionId)}/find`, [["q", query]]),
   "Invalid chat-find route"
 )
+const searchRoute = routeFor(
+  Schema.Struct({
+    query: FindQueryTextSchema,
+    scope: ChatSearchScopeSchema
+  }),
+  ({ query, scope }) =>
+    appendSearch("/sessions/search", [
+      ["q", query],
+      ["scope", scope]
+    ]),
+  "Invalid chat-search route"
+)
 const endRoute = (suffix: string, message: string) => {
   const encode = routeFor(
     Schema.Struct({ sessionId: routeSegment(), stop: Schema.Boolean }),
@@ -184,11 +199,8 @@ export const sessionRoutes = {
   continueRun: sessionRoute("/continue", "Invalid session-continue route"),
   triage: sessionRoute("/triage", "Invalid session-triage route"),
   find: (sessionId: string, query: string): string => findRoute({ sessionId, query }),
-  search: routeFor(
-    FindQueryTextSchema,
-    (query) => appendSearch("/sessions/search", [["q", query]]),
-    "Invalid chat-search route"
-  ),
+  search: (query: string, scope: ChatSearchScope = CHAT_SEARCH_SCOPE.active): string =>
+    searchRoute({ query, scope }),
   archive: endRoute("", "Invalid session-archive route"),
   permanentDelete: endRoute("/permanent", "Invalid permanent-delete route")
 } as const

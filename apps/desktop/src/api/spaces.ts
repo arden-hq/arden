@@ -112,6 +112,10 @@ export function restoreSpace(key: string): Promise<Space> {
   return apiDecoded(spaceRoutes.restore(key), spaceDecoders.space, { method: "POST" });
 }
 
+export async function permanentlyDeleteSpaceApi(key: string): Promise<void> {
+  await apiDecoded(spaceRoutes.permanentDelete(key), spaceDecoders.deleted, { method: "DELETE" });
+}
+
 export async function listArchivedSpacesApi(): Promise<Space[]> {
   const response = await apiDecoded(spaceRoutes.archived, spaceDecoders.list);
   return [...response.spaces];

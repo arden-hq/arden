@@ -175,6 +175,7 @@ export class TranscriptQueries extends Context.Service<
     readonly searchChats: (input: {
       readonly query: string
       readonly limit: number
+      readonly scope?: "active" | "archived" | undefined
     }) => Effect.Effect<ChatSearchPage, TranscriptSearchFailure>
   }
 >()("@arden-hq/server/persistence/transcript/TranscriptQueries") {}

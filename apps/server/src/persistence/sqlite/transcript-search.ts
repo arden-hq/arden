@@ -461,30 +461,48 @@ const CHAT_SEARCH_MIN_CHARS = 2
 const CHAT_SEARCH_NAME_MATCHES_FIRST = 5
 const CHAT_SEARCH_MATCHES_PER_QUERY = 100
 
-const ownerChatSql = (searchSql: SqlClient.SqlClient, alias: string) => searchSql`
-  ${searchSql(alias)}.archived_at IS NULL AND ${searchSql(alias)}.session_type = 'chat'
+const ownerChatSql = (
+  searchSql: SqlClient.SqlClient,
+  alias: string,
+  scope: "active" | "archived" = "active"
+) => searchSql`
+  ${scope === "archived" ? searchSql`${searchSql(alias)}.archived_at IS NOT NULL` : searchSql`${searchSql(alias)}.archived_at IS NULL`}
+  AND ${searchSql(alias)}.session_type = 'chat'
   AND ${searchSql(alias)}.parent_session_id IS NULL AND ${searchSql(alias)}.parent_message_id IS NULL`
 
 export const ownerNamedChats = (
-  searchSql: SqlClient.SqlClient
-): Statement.Statement<NamedChatRow> => searchSql<NamedChatRow>`
-  SELECT s.session_id, s.name, s.last_activity
-  FROM sessions AS s INDEXED BY idx_sessions_owner_chats
-  WHERE ${ownerChatSql(searchSql, "s")} AND s.name IS NOT NULL
-  ORDER BY s.last_activity DESC, s.session_id DESC`
+  searchSql: SqlClient.SqlClient,
+  scope: "active" | "archived" = "active"
+): Statement.Statement<NamedChatRow> =>
+  scope === "archived"
+    ? searchSql<NamedChatRow>`
+        SELECT s.session_id, s.name, s.last_activity
+        FROM sessions AS s
+        WHERE ${ownerChatSql(searchSql, "s", "archived")} AND s.name IS NOT NULL
+        ORDER BY s.archived_at DESC, s.session_id DESC`
+    : searchSql<NamedChatRow>`
+        SELECT s.session_id, s.name, s.last_activity
+        FROM sessions AS s INDEXED BY idx_sessions_owner_chats
+        WHERE ${ownerChatSql(searchSql, "s", "active")} AND s.name IS NOT NULL
+        ORDER BY s.last_activity DESC, s.session_id DESC`
 
 const searchChatsIn = Effect.fn("SqliteTranscriptQueries.searchChats")(function* (
   searchSql: SqlClient.SqlClient,
   conversation: Statement.Fragment,
-  input: { readonly query: string; readonly limit: number }
+  input: {
+    readonly query: string
+    readonly limit: number
+    readonly scope?: "active" | "archived" | undefined
+  }
 ) {
-  const ownerChat = (alias: string) => ownerChatSql(searchSql, alias)
+  const scope = input.scope ?? "active"
+  const ownerChat = (alias: string) => ownerChatSql(searchSql, alias, scope)
   const match =
     input.query.trim().length < CHAT_SEARCH_MIN_CHARS
       ? undefined
       : ftsQueryForWords(input.query, true)
   if (match === undefined) return { chats: [], hasMore: false }
-  const namedRows = yield* ownerNamedChats(searchSql).pipe(
+  const namedRows = yield* ownerNamedChats(searchSql, scope).pipe(
     Effect.mapError((cause) => searchError("storage", "Could not search chat names", cause))
   )
   const namedAll = namedRows.flatMap((row) => {

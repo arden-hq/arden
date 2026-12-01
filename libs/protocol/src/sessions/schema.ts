@@ -52,6 +52,7 @@ export const SESSION_EXPORT_FORMAT = {
   jsonl: "jsonl"
 } as const
 export const CHAT_SEARCH_MATCH = { message: "message", name: "name" } as const
+export const CHAT_SEARCH_SCOPE = { active: "active", archived: "archived" } as const
 export const SEARCH_PREVIEW = { none: "none", message: "message" } as const
 export const SESSION_TRIAGE_ACTION = { dismiss: "dismiss", accept: "accept", undo: "undo" } as const
 
@@ -371,7 +372,17 @@ export const ChatFindResponseSchema = withExtras({
 
 export type ChatFindResponse = typeof ChatFindResponseSchema.Type
 
-export const ChatSearchQuerySchema = withExtras({ q: FindQueryTextSchema })
+export const ChatSearchScopeSchema = Schema.Literals(Object.values(CHAT_SEARCH_SCOPE))
+export type ChatSearchScope = typeof ChatSearchScopeSchema.Type
+
+export const ChatSearchQuerySchema = Schema.Union([
+  withExtras({ q: FindQueryTextSchema, scope: ChatSearchScopeSchema }),
+  withExtras({ q: FindQueryTextSchema }).check(
+    Schema.makeFilter((query) =>
+      "scope" in query ? { path: ["scope"], issue: "invalid search scope" } : undefined
+    )
+  )
+])
 
 const RangesSchema = Schema.Array(Schema.Tuple([NonNegativeIntSchema, NonNegativeIntSchema]))
 

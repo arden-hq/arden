@@ -19,6 +19,7 @@ import {
   SpaceConversationResponseSchema,
   SpaceDetailSchema,
   SpaceListResponseSchema,
+  SpacePermanentDeleteResponseSchema,
   SpaceSchema,
   SpacesOverviewSchema,
   UpdateSpaceInputSchema
@@ -342,6 +343,20 @@ export const spaceRoutes = defineRoutes(
       "/spaces/:spaceId",
       { success: SpaceArchiveResponseSchema, params: spaceIdParam, query: SessionEndQuerySchema },
       ({ params, query }, { archiveSpace }) => archiveSpace(params.spaceId, query.stop)
+    ),
+    r.delete(
+      "/spaces/:spaceId/permanent",
+      { success: SpacePermanentDeleteResponseSchema, params: spaceIdParam },
+      ({ params }, { store }) =>
+        store
+          .permanentDelete(params.spaceId)
+          .pipe(
+            Effect.flatMap((deleted) =>
+              deleted
+                ? Effect.succeed({ status: "deleted" as const, space_id: params.spaceId })
+                : Effect.fail(notFound())
+            )
+          )
     ),
     r.get(
       "/spaces/:spaceId/continuity/state",

@@ -1,6 +1,7 @@
 import { QUERY_BOOLEAN } from "@arden-hq/protocol/common"
 import {
   WikiArchiveResponseSchema,
+  WikiArchivedPagesResponseSchema,
   WikiDiffQuerySchema,
   WikiHistoryQuerySchema,
   WikiHistoryRestoreRequestSchema,
@@ -160,6 +161,22 @@ export const wikiRoutes = defineRoutes(
                   }
             )
           )
+    ),
+    r.get(
+      "/admin/wiki/archived-pages",
+      { success: WikiArchivedPagesResponseSchema },
+      (_req, { wiki }) =>
+        wiki.listArchived().pipe(
+          Effect.map((listed) =>
+            listed.kind === WIKI_PAGE_LIST.empty
+              ? { kind: listed.kind }
+              : {
+                  kind: listed.kind,
+                  repository_head: listed.repositoryHead,
+                  pages: listed.pages.map(pageSummary)
+                }
+          )
+        )
     ),
     r.get(
       "/admin/wiki/pages/:pageId",
