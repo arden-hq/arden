@@ -222,6 +222,7 @@ export const UserMessage = memo(function UserMessage({ id }: { id: string }) {
   const images = message.images ?? [];
   const files = sent.files;
   const hasContent = images.length > 0 || files.length > 0 || Boolean(taskRequest) || showBubble;
+  if (!hasContent && !message.forwardedFrom) return null;
 
   return (
     <article

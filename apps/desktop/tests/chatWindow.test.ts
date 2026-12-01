@@ -17,6 +17,9 @@ test("moving the viewport keeps measured row heights and never keeps estimates a
   const { TAIL_OPENING } = await import("@/features/chat/lib/chatVirtualizer");
   const { chatRowHeights } = await import("@/features/chat/lib/chatRowHeights");
   const scroller = document.createElement("div");
+  Object.defineProperty(scroller, "offsetHeight", { value: 600, configurable: true });
+  Object.defineProperty(scroller, "clientHeight", { value: 600, configurable: true });
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 600, 600);
   document.body.append(scroller);
   const scrollRef: RefObject<HTMLElement | null> = { current: scroller };
   let port: ScrollWindowPort | undefined;
@@ -78,6 +81,9 @@ test("row heights are kept under the chat they were measured in when the chat ch
   const { TAIL_OPENING } = await import("@/features/chat/lib/chatVirtualizer");
   const { chatRowHeights } = await import("@/features/chat/lib/chatRowHeights");
   const scroller = document.createElement("div");
+  Object.defineProperty(scroller, "offsetHeight", { value: 600, configurable: true });
+  Object.defineProperty(scroller, "clientHeight", { value: 600, configurable: true });
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 600, 600);
   document.body.append(scroller);
   const scrollRef: RefObject<HTMLElement | null> = { current: scroller };
   let port: ScrollWindowPort | undefined;
@@ -131,4 +137,96 @@ test("row heights are kept under the chat they were measured in when the chat ch
 
   expect([...(chatRowHeights.restore("chat-b")?.heights ?? [])]).toEqual([["b-9", 30]]);
   expect([...(chatRowHeights.restore("chat-a")?.heights ?? [])]).toEqual([["a-9", 70]]);
+});
+
+test("hidden rows do not wipe sibling row heights, update adjacent virtual gaps, and are skipped by scroll anchors", async () => {
+  const { useChatWindow } = await import("@/features/chat/hooks/useChatWindow");
+  const { TAIL_OPENING } = await import("@/features/chat/lib/chatVirtualizer");
+  const { chatRowHeights } = await import("@/features/chat/lib/chatRowHeights");
+  const { anchorTopOf, captureAnchor } = await import("@/lib/dom/scrollPlan");
+  const scroller = document.createElement("div");
+  Object.defineProperty(scroller, "offsetHeight", { value: 600, configurable: true });
+  Object.defineProperty(scroller, "clientHeight", { value: 600, configurable: true });
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 600, 600);
+  document.body.append(scroller);
+  const scrollRef: RefObject<HTMLElement | null> = { current: scroller };
+  let port: ScrollWindowPort | undefined;
+  let lastSegments: ReadonlyArray<{ readonly kind: string; readonly key: string; readonly gap?: string }> = [];
+  const engine: ScrollEngine = {
+    attachScroller: () => {},
+    attachContent: () => {},
+    attachInset: () => {},
+    observe: () => {},
+    bindWindow: (next) => {
+      port = next;
+    },
+    follow: () => {},
+    land: () => () => {},
+    hold: () => {},
+    reconcile: () => {},
+    subscribe: () => () => {},
+    view: () => ({ following: true, nearTail: true })
+  };
+  const entries = [
+    { key: "row-0", gapBefore: "turn" as const },
+    { key: "row-1", gapBefore: "turn" as const }
+  ];
+  const layoutContent = { display: new Map(), blocks: [undefined, undefined, undefined] } as const;
+
+  function Harness() {
+    const window = useChatWindow({
+      sessionId: "chat-window-hidden-test",
+      entries,
+      layoutContent,
+      engine,
+      scrollRef,
+      pinnedKey: undefined,
+      opening: TAIL_OPENING
+    });
+    lastSegments = window.segments;
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Harness)));
+  if (port === undefined) throw new Error("the chat window did not bind to the scroll engine");
+  const bound = port;
+
+  const row0 = document.createElement("div");
+  const row1 = document.createElement("div");
+  scroller.append(row0, row1);
+  await act(async () => {
+    bound.reveal("row-0");
+    bound.reveal("row-1");
+    bound.rowMeasured({ key: "row-0", element: row0, heightPx: 50, widthPx: 600 });
+    bound.rowMeasured({ key: "row-1", element: row1, heightPx: 40, widthPx: 600 });
+  });
+
+  expect(lastSegments.find((segment) => segment.key === "row-1")?.gap).toBe("turn");
+
+  row0.style.display = "none";
+  await act(async () => {
+    bound.rowMeasured({ key: "row-0", element: row0, heightPx: 0, widthPx: 0 });
+  });
+
+  expect(lastSegments.find((segment) => segment.key === "row-1")?.gap).toBe("none");
+  await act(async () => root.unmount());
+  const kept = chatRowHeights.restore("chat-window-hidden-test");
+  expect(kept?.heights.get("row-0")).toBe(0);
+  expect(kept?.heights.get("row-1")).toBe(40);
+
+  const host = document.createElement("div");
+  const visibleRow = document.createElement("div");
+  visibleRow.dataset.scrollKey = "visible-row";
+  const hiddenRow = document.createElement("div");
+  hiddenRow.dataset.scrollKey = "hidden-row";
+  hiddenRow.style.display = "none";
+  host.append(visibleRow, hiddenRow);
+  scroller.append(host);
+
+  const captured = captureAnchor(scroller, host, "bottom");
+  expect(captured.key).toBe("visible-row");
+  expect(anchorTopOf(scroller, { key: "hidden-row", innerId: undefined, edgePx: 0, find: undefined }, host, () => hiddenRow)).toBeUndefined();
+  host.remove();
+  scroller.remove();
 });

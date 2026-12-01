@@ -1,5 +1,7 @@
 import { TOOL_DISPLAY_CARD } from "@arden-hq/protocol/tools";
 import { isAskCall } from "@arden-hq/protocol/views";
+import { isCodeMode } from "@/domain/activity/agent";
+import { doneActionOf } from "@/domain/approval/doneAction";
 import { equalChatGroupMarks, type ChatGroupMark } from "@/domain/chat/chatGroups";
 import { handoffSource } from "@/domain/chat/handoff";
 import {
@@ -10,7 +12,7 @@ import {
 } from "@/domain/chat/senders";
 import { hasVisibleTurnWork } from "@/domain/chat/turnWorkVisibility";
 import { toolDisplay } from "@/domain/tool-display";
-import { ACTIVITY_ITEM_PRESENTATION } from "@/stores/activity-types";
+import { ACTIVITY_ITEM_PRESENTATION, type ActivityItem } from "@/stores/activity-types";
 import {
   UI_ROLE,
   type AssistantMessage,
@@ -30,6 +32,7 @@ export interface TranscriptDisplayMeta {
   hasAssistantText: boolean;
   hasConversationContent: boolean;
   hasTraceContent: boolean;
+  hasPagedWork: boolean;
   phaseRole: TranscriptPhaseRole;
   assistantPhase: AssistantMessage["assistantPhase"] | null;
   userContent: string | null;
@@ -43,6 +46,17 @@ export interface TranscriptDisplayMeta {
   continuityEnvelope: Extract<UiMessage, { role: typeof UI_ROLE.user }>["communication"];
   questionAnswerId: string | null;
   agentTerminalCount: number;
+}
+
+function rendersInlineActivity(item: ActivityItem): boolean {
+  if (item.presentation === ACTIVITY_ITEM_PRESENTATION.status) return false;
+  return (
+    doneActionOf(item) !== null ||
+    (item.error === true && item.result == null) ||
+    isCodeMode(item) ||
+    item.capabilityProposal !== null ||
+    item.navigationRequest !== null
+  );
 }
 
 function bringsNothingToDraw(message: UiMessageOf<typeof UI_ROLE.user>): boolean {
@@ -96,7 +110,9 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
   const correspondence = isInternalWork(message);
   const askOnly =
     items !== undefined && items.length > 0 && items.every((item) => isAskCall(item.kind));
-  const hasPagedWork = message.id === message.turnId && hasVisibleTurnWork({ turn: message.turn });
+  const hasPagedWork =
+    !correspondence && message.id === message.turnId && hasVisibleTurnWork({ turn: message.turn });
+  const hasInlineActivity = items?.some(rendersInlineActivity) ?? false;
   let phaseRole: TranscriptPhaseRole = "message";
   if (correspondence || askOnly) phaseRole = "card";
   else if (prompt?.startsTurn === false && isRoutineCompletion(message)) phaseRole = "report";
@@ -129,10 +145,9 @@ export function transcriptDisplayMeta(message: UiMessage): TranscriptDisplayMeta
       (message.role === UI_ROLE.assistant && message.content.trim().length > 0) ||
       message.role === UI_ROLE.error ||
       message.role === UI_ROLE.status ||
-      (items?.some((item) => item.presentation === ACTIVITY_ITEM_PRESENTATION.conversation) ??
-        false),
-    hasTraceContent:
-      !correspondence && (hasWorkItems || (hiddenPrompt && hasSender) || hasPagedWork),
+      hasInlineActivity,
+    hasTraceContent: !correspondence && (hasWorkItems || hasPagedWork),
+    hasPagedWork,
     phaseRole,
     assistantPhase: message.role === UI_ROLE.assistant ? message.assistantPhase : null,
     userContent,

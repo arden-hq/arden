@@ -71,7 +71,7 @@ export function createScrollEngine({
         port?.rowMeasured({
           key,
           element: target,
-          heightPx: Math.max(1, box?.blockSize ?? target.getBoundingClientRect().height),
+          heightPx: Math.max(0, box?.blockSize ?? target.getBoundingClientRect().height),
           widthPx: box?.inlineSize ?? target.clientWidth
         });
       } else if (target === inset?.element || target === scroller) geometry = true;

@@ -27,13 +27,7 @@ import { steeredAnswerId, transcriptDisplayMeta } from "@/stores/transcript-disp
 
 const NO_NAMES: readonly string[] = [];
 
-export function Message({
-  id,
-  isFinal = true
-}: {
-  id: string;
-  isFinal?: boolean;
-}): React.JSX.Element | null {
+export function Message({ id }: { id: string }): React.JSX.Element | null {
   const role = useStore((s) => s.messages.get(id)?.role);
   const sender = useStore((s) => hasSenderRow(s.messages.get(id)));
   const internal = useStore((s) => isInternalWork(s.messages.get(id)));
@@ -58,7 +52,7 @@ export function Message({
     case UI_ROLE.automation:
       return <SenderRow id={id} />;
     case UI_ROLE.assistant:
-      return <AssistantMessage id={id} isFinal={isFinal} />;
+      return <AssistantMessage id={id} />;
     case UI_ROLE.reasoning:
     case UI_ROLE.todo:
       return null;

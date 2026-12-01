@@ -6,7 +6,7 @@ import {
   navigateToAutomations,
   navigateToSession
 } from "@/actions/navigation";
-import { CalendarClock, Layers, Terminal } from "@/components/icons";
+import { CalendarClock, Layers } from "@/components/icons";
 import { EventLine } from "@/components/layout/EventLine";
 import { Button } from "@/components/ui/Button";
 import { CodeWell } from "@/components/ui/CodeWell";
@@ -24,8 +24,7 @@ import { workflowTitle } from "@/stores/workflow-trace";
 
 const GLYPH = {
   automation: CalendarClock,
-  workflow: Layers,
-  command: Terminal
+  workflow: Layers
 } as const;
 
 export function SenderRow({ id }: { id: string }): React.JSX.Element | null {

@@ -32,6 +32,7 @@ export function isInternalWorkMessage(message: WorkMessageFacts): boolean {
   if (message.carriesWork) return true
   if (message.sender.kind === WORK_MESSAGE_SENDER.unattributed) return false
   const { sender, origin } = message.sender
+  if (sender.from.source === INTERACTION_SOURCE.tool) return true
   if (sender.from.source !== INTERACTION_SOURCE.agent) return false
   if (sender.kind === INTERACTION_KIND.completion) return true
   if (origin.kind === CHAT_ORIGIN.fromChat && origin.sessionRef === sender.from.id) return false
@@ -43,8 +44,8 @@ export function isSenderArrival(sender: InteractionSender | undefined): boolean 
   switch (sender.from.source) {
     case INTERACTION_SOURCE.agent:
     case INTERACTION_SOURCE.workflow:
-    case INTERACTION_SOURCE.tool:
       return true
+    case INTERACTION_SOURCE.tool:
     case INTERACTION_SOURCE.automation:
     case INTERACTION_SOURCE.harness:
       return false

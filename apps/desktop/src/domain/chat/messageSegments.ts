@@ -164,7 +164,7 @@ export const messageSegmentHasContent = (
   [segment.turnId, segment.userId].some((k) => k !== null && hosts?.has(k) === true) ||
   [segment.userId, segment.turnId, ...segment.childIds].some(
     (id) =>
-      id !== null && (display.get(id)?.hasConversationContent || display.get(id)?.hasTraceContent)
+      id !== null && (display.get(id)?.hasConversationContent || display.get(id)?.hasPagedWork)
   );
 
 export type MessageSegmentsSelector = (input: {

@@ -228,8 +228,7 @@ function bringsNothingToDraw(row: TranscriptUserRow): boolean {
   const src = row.sender.from.source
   const draws =
     src === INTERACTION_SOURCE.agent ||
-    ((src === INTERACTION_SOURCE.workflow || src === INTERACTION_SOURCE.tool) &&
-      row.sender.kind !== INTERACTION_KIND.assignment)
+    (src === INTERACTION_SOURCE.workflow && row.sender.kind !== INTERACTION_KIND.assignment)
   return !(row.agentResult || row.fromChat || row.forwardedFrom || row.connection || draws)
 }
 
@@ -613,7 +612,8 @@ function projectUserOrInteractionRow(
             startsTurn &&
             (questionAnswerId !== null ||
               reported !== null ||
-              sender?.from.source === INTERACTION_SOURCE.agent),
+              sender?.from.source === INTERACTION_SOURCE.agent ||
+              sender?.from.source === INTERACTION_SOURCE.tool),
           connection,
           forwardedFrom: forwarded
             ? {

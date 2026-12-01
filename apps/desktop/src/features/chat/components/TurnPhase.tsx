@@ -17,7 +17,6 @@ export interface WorkPagingProps {
 export const TurnPhaseView = memo(function TurnPhaseView({
   turnId,
   phase,
-  finalAssistantId,
   physicalTurnDone,
   cardsByMessageId,
   workPaging,
@@ -30,7 +29,6 @@ export const TurnPhaseView = memo(function TurnPhaseView({
   readonly phase: TurnPhase;
   readonly fallbackHasWork: boolean;
   readonly cardsByMessageId: ReadonlyMap<string, readonly ConversationCard[]>;
-  readonly finalAssistantId: string | null;
   readonly physicalTurnDone: boolean;
   readonly workPaging: WorkPagingProps;
   readonly hideOwner?: boolean | undefined;
@@ -60,14 +58,7 @@ export const TurnPhaseView = memo(function TurnPhaseView({
     >
       {phase.ownerId && !hideOwner && <Message id={phase.ownerId} />}
       {phase.entries.flatMap((entry) => {
-        if (entry.kind === "message")
-          return [
-            <Message
-              key={entry.id}
-              id={entry.id}
-              isFinal={physicalTurnDone && entry.id === finalAssistantId}
-            />
-          ];
+        if (entry.kind === "message") return [<Message key={entry.id} id={entry.id} />];
         return entry.ids.flatMap((id) => [
           <Message key={id} id={id} />,
           ...(cardsByMessageId.get(id) ?? []).map((card) => (

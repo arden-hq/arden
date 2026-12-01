@@ -500,6 +500,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
                     <div
                       key={reply.id}
                       data-scroll-key={reply.id}
+                      data-peek-reply=""
                       className="board-assistant min-w-0 text-label leading-body [overflow-wrap:anywhere] [&_pre]:overflow-x-auto"
                       data-role="assistant"
                     >

@@ -2,20 +2,26 @@ import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import {
   ACTIVE_WORK,
+  ACTOR_NAME,
+  AGENT_RESULT_ROW,
   AUTOMATION_ROW,
   CANONICAL_TURN_WORK,
   CanonicalTranscriptSchema,
   CanonicalTurnWorkSchema,
+  COMMUNICATION_ROW,
+  CONNECTION_ROW,
   CONTEXT_LIMIT,
   CONTEXT_MODEL,
   chatDecoders,
   FORWARDED_FROM,
+  FROM_CHAT,
   GMAIL_SEND,
+  INTERACTION_PREVIEW,
   MESSAGE_CLIENT,
   PAGE_BOUNDS,
-  QUESTION_ANSWER_ROW,
   REASONING_ROW,
   RUNTIME_RUN,
+  SENDER_CAUSE,
   SENT_FROM,
   STEER_STAMP,
   TOOL_CALL_RESULT,
@@ -35,17 +41,25 @@ import {
   TOOL_TITLE,
   TRANSCRIPT_ROLE,
   TURN_ENDING,
+  UPDATE_ROW,
+  QUESTION_ANSWER_ROW,
   type HistoryAssistantMessage,
   type HistoryMessage,
   type HistoryResponse,
   type HistoryToolCall
 } from "@arden-hq/protocol/chat"
-import { ROLE } from "@arden-hq/std/message-vocabulary"
+import {
+  INTERACTION_KIND,
+  INTERACTION_OUTCOME,
+  INTERACTION_SOURCE,
+  ROLE
+} from "@arden-hq/std/message-vocabulary"
 import { projectHistoryTranscript } from "../src/chat/transcript-history.js"
 import {
   projectTurnBoundaryPositions,
   projectTurnWorkTranscript
 } from "../src/chat/transcript-projection.js"
+import { conversationPage } from "../src/mobile/conversation.js"
 
 const baseRuntime: HistoryResponse["runtime"] = {
   session_id: "s-1",
@@ -285,6 +299,80 @@ describe("Canonical server transcript projection", () => {
       })
       expect(rows[1].activity.items[0]?.id).toBe("c2")
     }
+  })
+
+  it("treats detached tool completions as internal work in desktop and mobile transcripts", () => {
+    const turnId = "turn-tool"
+    const notice: HistoryMessage = {
+      message_id: turnId,
+      turn_id: turnId,
+      role: ROLE.interaction,
+      kind: INTERACTION_KIND.completion,
+      outcome: INTERACTION_OUTCOME.completed,
+      from: {
+        source: INTERACTION_SOURCE.tool,
+        id: "exec_command:7",
+        name: { kind: ACTOR_NAME.named, text: "python3 shadow.py --limit 5000" }
+      },
+      to: { kind: "unaddressed" },
+      preview: { kind: INTERACTION_PREVIEW.unpreviewed },
+      caused_by: { kind: SENDER_CAUSE.traced, reference: { type: "tool_call", id: "tc-1" } },
+      content: "The command you left running exited with code 0.",
+      seq: 1,
+      created_at: "2026-01-01T00:00:01.000Z",
+      client: { kind: MESSAGE_CLIENT.untracked },
+      applied: { kind: STEER_STAMP.unstamped },
+      context: [],
+      reply_to: [],
+      compact: false,
+      forwarded_from: { kind: FORWARDED_FROM.original },
+      from_chat: { kind: FROM_CHAT.none },
+      agent_result: { kind: AGENT_RESULT_ROW.none },
+      connection: { kind: CONNECTION_ROW.none },
+      automation: { kind: AUTOMATION_ROW.none },
+      communication: { kind: COMMUNICATION_ROW.none },
+      update: { kind: UPDATE_ROW.none }
+    }
+    const reply = asstMsg({
+      message_id: "asst-tool",
+      turn_id: turnId,
+      seq: 2,
+      content: "YC update: checked all 33 postings."
+    })
+
+    const canonical = projectHistoryTranscript({
+      messages: [notice, reply],
+      active_work_tail: { kind: ACTIVE_WORK.idle },
+      runtime: baseRuntime,
+      page: emptyPage,
+      turn_shells: []
+    })
+    expect(canonical.rows[0]?.role).toBe(TRANSCRIPT_ROLE.user)
+    if (canonical.rows[0]?.role === TRANSCRIPT_ROLE.user) {
+      expect(canonical.rows[0].continuesWork).toBe(true)
+    }
+    expect(projectTurnBoundaryPositions([notice, reply], turnId)).toEqual([
+      { sourceIndex: 2, sourcePartIndex: null }
+    ])
+
+    const mobile = conversationPage({
+      history: {
+        messages: [notice, reply],
+        active_work_tail: { kind: ACTIVE_WORK.idle },
+        runtime: baseRuntime,
+        page: emptyPage,
+        context_budget: {
+          kind: CONTEXT_LIMIT.unresolved,
+          model: { kind: CONTEXT_MODEL.unselected },
+          input_tokens: 0,
+          message_count: 2
+        },
+        turn_shells: [],
+        transcript: canonical
+      },
+      progress: undefined
+    })
+    expect(mobile.items.map((item) => item.kind)).toEqual(["reply"])
   })
 
   it("rejects a malformed transcript in a history response and in turn work", () => {

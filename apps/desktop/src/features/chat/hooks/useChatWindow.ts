@@ -113,6 +113,7 @@ export function useChatWindow({
   const [scrollMargin, setScrollMargin] = useState(0);
   const keepKeysRef = useRef<readonly string[]>([]);
   const revealedKeysRef = useRef<Set<string>>(new Set());
+  const measuredHeightsRef = useRef<Map<string, number>>(new Map());
   const measuringRef = useRef(false);
 
   const entryGeometry = useMemo(() => computeChatEntryGeometry(entries, edges), [entries, edges]);
@@ -126,14 +127,15 @@ export function useChatWindow({
   const estimatedHeights = useMemo(
     () =>
       entries.map((entry, index) => {
+        if (edges.get(entry.key)?.empty === true) return 0;
         const cached = restored?.heights.get(entry.key);
         const gap = entryGeometry.gapsBefore[index] ?? "seam";
         return (
-          Math.max(1, cached ?? entry.estimatedHeightPx ?? CHAT_VIRTUAL_ESTIMATED_HEIGHT_PX) +
+          Math.max(0, cached ?? entry.estimatedHeightPx ?? CHAT_VIRTUAL_ESTIMATED_HEIGHT_PX) +
           gaps[gap]
         );
       }),
-    [entries, entryGeometry.gapsBefore, gaps, restored]
+    [edges, entries, entryGeometry.gapsBefore, gaps, restored]
   );
   const estimatedHeightsRef = useRef(estimatedHeights);
 
@@ -208,7 +210,7 @@ export function useChatWindow({
       if (typeof key !== "string") continue;
       const index = indexByKey.get(key);
       if (index === undefined) continue;
-      heights.set(key, Math.max(1, size - gapsRef.current[gapsBefore[index] ?? "seam"]));
+      heights.set(key, Math.max(0, size - gapsRef.current[gapsBefore[index] ?? "seam"]));
     }
     chatRowHeights.keep(measured, {
       geometry,
@@ -254,9 +256,36 @@ export function useChatWindow({
     const instance = virtualizerRef.current;
     if (!instance) return;
     instance.setOptions(buildOptions(syncSnapshot));
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = entries[index];
+      if (entry === undefined) continue;
+      const key = entry.key;
+      if (edges.get(key)?.empty === true) {
+        if (instance.itemSizeCache.get(key) !== 0) {
+          withMeasuring(measuringRef, () => instance.resizeItem(index, 0));
+        }
+        continue;
+      }
+      const body = measuredHeightsRef.current.get(key);
+      if (body === undefined) continue;
+      const gap = entryGeometry.gapsBefore[index] ?? "seam";
+      const targetSize = body + gaps[gap];
+      if (instance.itemSizeCache.get(key) !== targetSize) {
+        withMeasuring(measuringRef, () => instance.resizeItem(index, targetSize));
+      }
+    }
     instance._willUpdate();
     syncSnapshot(instance, false);
-  }, [buildOptions, entries, entryGeometry, estimatedHeights, gaps, pinnedIndex, syncSnapshot]);
+  }, [
+    buildOptions,
+    edges,
+    entries,
+    entryGeometry,
+    estimatedHeights,
+    gaps,
+    pinnedIndex,
+    syncSnapshot
+  ]);
 
   const segments = useMemo<readonly ChatWindowSegment[]>(() => {
     if (snapshot.items.length === 0) return [];
@@ -275,7 +304,7 @@ export function useChatWindow({
         index: item.index,
         gap,
         joinAbove: entryGeometry.joinsBefore[item.index] === true,
-        joinBelow: entryGeometry.joinsBefore[item.index + 1] === true
+        joinBelow: entryGeometry.joinsAfter[item.index] === true
       });
       end = item.end - scrollMargin;
     }
@@ -333,20 +362,26 @@ export function useChatWindow({
       rowMeasured: ({ key, element, heightPx, widthPx }) => {
         traceChatRowMeasurement(element);
         const nextEdges = recordEdges(edgesRef.current, key, element);
-        const geometry = rowGeometry(widthPx);
+        const empty = nextEdges.get(key)?.empty === true;
+        const geometry = !empty && widthPx > 0 ? rowGeometry(widthPx) : undefined;
         const previous = geometryRef.current ?? keptGeometryRef.current;
-        keptGeometryRef.current = undefined;
-        geometryRef.current = geometry;
-        const geometryChanged = previous !== undefined && previous !== geometry;
+        if (geometry !== undefined) {
+          keptGeometryRef.current = undefined;
+          geometryRef.current = geometry;
+        }
+        const geometryChanged =
+          geometry !== undefined && previous !== undefined && previous !== geometry;
+        if (geometryChanged) measuredHeightsRef.current.clear();
+        if (empty || heightPx <= 0) measuredHeightsRef.current.delete(key);
+        else measuredHeightsRef.current.set(key, heightPx);
         const instance = virtualizerRef.current;
         if (instance) {
           if (geometryChanged) withMeasuring(measuringRef, () => instance.measure());
           const index = entryGeometryRef.current.indexByKey.get(key);
           if (index !== undefined) {
-            const gap = entryGeometryRef.current.gapsBefore[index] ?? "seam";
-            withMeasuring(measuringRef, () =>
-              instance.resizeItem(index, Math.max(1, heightPx) + gapsRef.current[gap])
-            );
+            const gap = empty ? "none" : (entryGeometryRef.current.gapsBefore[index] ?? "seam");
+            const size = empty || heightPx <= 0 ? 0 : heightPx + gapsRef.current[gap];
+            withMeasuring(measuringRef, () => instance.resizeItem(index, size));
           }
         }
         if (nextEdges !== edgesRef.current) {
@@ -378,9 +413,17 @@ export function useChatWindow({
     }
     if (node) {
       let next = edgesRef.current;
+      const instance = virtualizerRef.current;
       for (const row of node.children) {
         if (row instanceof HTMLElement && row.dataset.scrollKey !== undefined) {
-          next = recordEdges(next, row.dataset.scrollKey, row);
+          const key = row.dataset.scrollKey;
+          next = recordEdges(next, key, row);
+          if (instance && next.get(key)?.empty === true) {
+            const index = entryGeometryRef.current.indexByKey.get(key);
+            if (index !== undefined) {
+              withMeasuring(measuringRef, () => instance.resizeItem(index, 0));
+            }
+          }
         }
       }
       if (next !== edgesRef.current) {

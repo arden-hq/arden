@@ -194,7 +194,6 @@ export const TurnGroup = memo(function TurnGroup({
           phase={phase}
           fallbackHasWork={fallbackWorkPhaseKey === phase.key}
           cardsByMessageId={cardsByMessageId}
-          finalAssistantId={finalAssistantId}
           physicalTurnDone={isDone}
           workPaging={pagingOwnerKey === phase.key ? ownerPaging : otherPaging}
           hideOwner={false}

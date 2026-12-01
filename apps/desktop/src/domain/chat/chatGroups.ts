@@ -98,6 +98,7 @@ export function continuesArdenWork(opener: {
   return (
     opener.question_answer !== undefined ||
     opener.agent_result !== undefined ||
-    opener.sender?.from.source === INTERACTION_SOURCE.agent
+    opener.sender?.from.source === INTERACTION_SOURCE.agent ||
+    opener.sender?.from.source === INTERACTION_SOURCE.tool
   );
 }

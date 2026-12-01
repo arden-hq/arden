@@ -8,7 +8,6 @@ import {
 } from "@arden-hq/protocol/chat";
 import {
   CHAT_ORIGIN,
-  isCommandArrival,
   isInternalWorkMessage,
   isSenderArrival,
   WORK_MESSAGE_SENDER
@@ -26,7 +25,7 @@ const AUTOMATION_CONTEXT_LABEL: Record<AutomationContextMode, string> = {
   fork: "A copy of the chat"
 };
 
-type SenderKind = "agent" | "automation" | "workflow" | "command";
+type SenderKind = "agent" | "automation" | "workflow";
 
 export interface SenderRowModel {
   readonly kind: SenderKind;
@@ -47,12 +46,10 @@ export interface SenderRowModel {
 const LABEL: Record<SenderKind, string> = {
   agent: "Agent",
   automation: "Automation",
-  workflow: "Workflow",
-  command: "Command"
+  workflow: "Workflow"
 };
 
 function arrivalKind(sender: InteractionSender): SenderKind {
-  if (isCommandArrival(sender)) return "command";
   return sender.from.source === INTERACTION_SOURCE.workflow ? "workflow" : "agent";
 }
 
@@ -61,8 +58,8 @@ export function senderDrawsRow(sender: InteractionSender): boolean {
     case INTERACTION_SOURCE.agent:
       return true;
     case INTERACTION_SOURCE.workflow:
-    case INTERACTION_SOURCE.tool:
       return sender.kind !== "assignment";
+    case INTERACTION_SOURCE.tool:
     case INTERACTION_SOURCE.automation:
     case INTERACTION_SOURCE.harness:
       return false;

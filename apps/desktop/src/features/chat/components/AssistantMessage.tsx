@@ -17,13 +17,7 @@ import {
 } from "@/features/chat/lib/messageShared";
 import { AssistantProse } from "@/features/chat/components/AssistantProse";
 
-export const AssistantMessage = memo(function AssistantMessage({
-  id,
-  isFinal = true
-}: {
-  id: string;
-  isFinal?: boolean;
-}) {
+export const AssistantMessage = memo(function AssistantMessage({ id }: { id: string }) {
   const message = useRoleMessage(id, UI_ROLE.assistant);
   const sourceFocused = useSourceFocused(id);
   const streamingTurn = useStore((s) => (s.running ? s.currentTurnId : null));
@@ -38,7 +32,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     message.turn?.endedAt === null
   );
   if (!message) return null;
-  if (!isFinal && !isStreaming && !message.content.trim()) return null;
+  if (!message.content.trim()) return null;
   return (
     <article
       className={clsx(

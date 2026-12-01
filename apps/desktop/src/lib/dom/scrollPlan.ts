@@ -111,6 +111,15 @@ function anchorSurface(root: HTMLElement, target: Element): Element {
   return surface;
 }
 
+function isHiddenAnchor(root: HTMLElement, target: Element): boolean {
+  for (let node: Element | null = target; node !== null; node = node.parentElement) {
+    if (getComputedStyle(node).display === "none") return true;
+    if (node === root) break;
+  }
+  const rect = target.getBoundingClientRect();
+  return rect.width > 0 && rect.height === 0;
+}
+
 export function captureAnchor(
   element: HTMLElement,
   root: HTMLElement,
@@ -122,6 +131,7 @@ export function captureAnchor(
     if (at === "bottom") nodes.reverse();
     let last: HTMLElement | undefined;
     for (const candidate of nodes) {
+      if (isHiddenAnchor(root, candidate)) continue;
       last = candidate;
       const box = anchorSurface(element, candidate).getBoundingClientRect();
       if (at === "bottom" ? box.top < viewport.bottom : box.bottom > edge) return candidate;
@@ -140,6 +150,7 @@ export function captureAnchor(
   const messages = [...anchor.querySelectorAll<HTMLElement>("[data-id]")];
   if (at === "bottom") messages.reverse();
   for (const candidate of messages) {
+    if (isHiddenAnchor(root, candidate)) continue;
     const box = anchorSurface(element, candidate).getBoundingClientRect();
     if (at === "bottom" ? box.top < viewport.bottom : box.bottom > edge) {
       inner = candidate;
@@ -173,6 +184,7 @@ export function anchorTopOf(
     box = target ? anchorSurface(element, target) : undefined;
   }
   if (!box) return undefined;
+  if (box instanceof Element && isHiddenAnchor(root, box)) return undefined;
   return (
     box.getBoundingClientRect()[anchor.edge ?? "top"] -
     element.getBoundingClientRect().top +

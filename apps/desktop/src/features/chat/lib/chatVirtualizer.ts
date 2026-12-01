@@ -103,15 +103,21 @@ type ChatRowEdge = "bubble" | "card" | "user" | null;
 export interface ChatRowEdges {
   readonly top: ChatRowEdge;
   readonly bottom: ChatRowEdge;
+  readonly empty?: boolean;
   readonly topMark?: ChatGroupMark | null;
   readonly bottomMark?: ChatGroupMark | null;
 }
 
 const NO_EDGES: ReadonlyMap<string, ChatRowEdges> = new Map();
 const NEITHER: ChatRowEdges = { top: null, bottom: null };
+const EMPTY: ChatRowEdges = { top: null, bottom: null, empty: true };
 const EDGE_SELECTOR = '[data-chat-role]:not([data-chat-role="work"])';
 
 export function chatRowEdges(row: HTMLElement): ChatRowEdges {
+  const rect = row.getBoundingClientRect();
+  if (getComputedStyle(row).display === "none" || (rect.width > 0 && rect.height === 0)) {
+    return EMPTY;
+  }
   const shown = [...row.querySelectorAll<HTMLElement>(EDGE_SELECTOR)].filter(
     (element) => element.offsetParent !== null
   );
@@ -151,6 +157,7 @@ export function sameChatRowEdges(a: ChatRowEdges | undefined, b: ChatRowEdges): 
   return (
     (a?.top ?? null) === b.top &&
     (a?.bottom ?? null) === b.bottom &&
+    (a?.empty ?? false) === (b.empty ?? false) &&
     equalChatGroupMarks(a?.topMark, b.topMark) &&
     equalChatGroupMarks(a?.bottomMark, b.bottomMark)
   );
@@ -160,6 +167,21 @@ export interface ChatEntryGeometry {
   readonly indexByKey: ReadonlyMap<string, number>;
   readonly gapsBefore: readonly ChatGapKind[];
   readonly joinsBefore: readonly boolean[];
+  readonly joinsAfter: readonly boolean[];
+}
+
+const GAP_PRIORITY: Readonly<Record<ChatGapKind, number>> = {
+  none: 0,
+  group: 1,
+  stack: 1,
+  seam: 2,
+  block: 3,
+  turn: 4
+};
+
+function widerGap(left: ChatGapKind | undefined, right: ChatGapKind): ChatGapKind {
+  if (left === undefined) return right;
+  return GAP_PRIORITY[left] >= GAP_PRIORITY[right] ? left : right;
 }
 
 export function computeChatEntryGeometry(
@@ -169,36 +191,52 @@ export function computeChatEntryGeometry(
   const indexByKey = new Map<string, number>();
   const gapsBefore: ChatGapKind[] = [];
   const joinsBefore: boolean[] = [];
+  const joinsAfter: boolean[] = entries.map(() => false);
+  let previousVisibleIndex: number | null = null;
+  let previousVisibleEdges: ChatRowEdges | undefined;
+  let skippedGap: ChatGapKind | undefined;
 
   entries.forEach((entry, index) => {
     if (indexByKey.has(entry.key)) {
       throw new Error(`Duplicate chat virtual row key: ${entry.key}`);
     }
-    const above = entries[index - 1];
-    const aboveEdges = above === undefined ? undefined : edges.get(above.key);
     const ownEdges = edges.get(entry.key);
-    const meetsBelow = aboveEdges?.bottom ?? null;
+    indexByKey.set(entry.key, index);
+    for (const block of entry.blockKeys ?? []) indexByKey.set(block, index);
+    if (ownEdges?.empty === true) {
+      if (previousVisibleIndex !== null) {
+        skippedGap = widerGap(skippedGap, entry.gapBefore ?? "seam");
+      }
+      joinsBefore.push(false);
+      gapsBefore.push("none");
+      return;
+    }
+    const baseGap = widerGap(skippedGap, entry.gapBefore ?? "seam");
+    skippedGap = undefined;
+    const meetsBelow = previousVisibleEdges?.bottom ?? null;
     const meetsAbove = ownEdges?.top ?? null;
     const stacks =
+      previousVisibleIndex !== null &&
       meetsBelow !== null &&
       meetsAbove !== null &&
       joinsChatSurfaces(
         roleOfEdge(meetsBelow),
         roleOfEdge(meetsAbove),
-        aboveEdges?.bottomMark,
+        previousVisibleEdges?.bottomMark,
         ownEdges?.topMark
       );
     joinsBefore.push(stacks);
-    let gap: ChatGapKind = entry.gapBefore ?? "seam";
-    if (index === 0) gap = "none";
+    if (stacks && previousVisibleIndex !== null) joinsAfter[previousVisibleIndex] = true;
+    let gap: ChatGapKind = baseGap;
+    if (previousVisibleIndex === null) gap = "none";
     else if (stacks) gap = "stack";
     else if (meetsBelow !== null && meetsAbove !== null) gap = "block";
     gapsBefore.push(gap);
-    indexByKey.set(entry.key, index);
-    for (const block of entry.blockKeys ?? []) indexByKey.set(block, index);
+    previousVisibleIndex = index;
+    previousVisibleEdges = ownEdges;
   });
 
-  return { indexByKey, gapsBefore, joinsBefore };
+  return { indexByKey, gapsBefore, joinsBefore, joinsAfter };
 }
 
 function roleOfEdge(edge: Exclude<ChatRowEdge, null>): "user" | "agent" | "system" {

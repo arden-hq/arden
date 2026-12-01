@@ -162,7 +162,7 @@ export function TranscriptRun({
       );
     }
     return (
-      <div key={messageSegmentKey(segment)} className="contents">
+      <div key={messageSegmentKey(segment)} className="contents" data-chat-standalone="">
         {segment.childIds.map((id) => (
           <Message key={id} id={id} />
         ))}
