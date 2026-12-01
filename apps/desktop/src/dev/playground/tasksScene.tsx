@@ -30,11 +30,17 @@ import {
   TaskBriefPreview,
   TaskBriefToggle,
   TaskCapChoiceGroup,
+  TaskCollapseSlot,
   TaskEvidencePill,
   TaskHero,
+  TaskHistorySection,
   TaskLiveCard,
   TaskNoticeCard,
+  TaskPeekStack,
+  TaskPlainRows,
+  TaskProseCard,
   TaskProseLine,
+  TaskRule,
   TaskSkeletonBody,
   TaskSteerBar
 } from "@/components/layout/TaskPeekLayout";
@@ -43,6 +49,7 @@ import { HeadTrigger, TriggerText } from "@/components/ui/HeadTrigger";
 import { ListRow } from "@/components/ui/ListRow";
 import { Markdown } from "@/components/ui/Markdown";
 import { MotionMark } from "@/components/ui/MotionMark";
+import { Reveal } from "@/components/ui/Reveal";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { useCopy } from "@/hooks/useCopy";
 import { ICON } from "@/lib/theme/icons";
@@ -159,65 +166,69 @@ function WorkingTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
           />
         }
       >
-        <SectionGroup>
-          <Section label="Now">
-            <Card kind="rows">
-              <ListRow
-                density="compact"
-                lead={<MotionMark motion="relay" size={ICON.SM} className="text-accent" />}
-                label="Collecting baseline posting identities"
-                end={{ kind: "value", node: "1m" }}
-              />
-            </Card>
-          </Section>
-          <Section label="Steps" meta="9">
-            <Card kind="rows">
-              <ListRow
-                density="compact"
-                lead={<StepGlyph iconKey="search" errored={false} />}
-                label="Searched job board"
-                end={{ kind: "value", node: "14 postings" }}
-              />
-              <ListRow
-                density="compact"
-                lead={<StepGlyph iconKey="list" errored={false} />}
-                label="Compared 14 saved roles"
-              />
-              <ListRow
-                density="compact"
-                lead={<StepGlyph iconKey="edit" errored={false} />}
-                label="Updated dedupe key in search index"
-                end={{ kind: "value", node: "search.ts" }}
-              />
-              <ListRow
-                density="compact"
-                lead={<StepGlyph iconKey="terminal" errored={false} />}
-                label="Ran search dedupe tests"
-                end={{ kind: "value", node: "12 passed" }}
-              />
-            </Card>
-          </Section>
-          <Section label="Helpers" meta="2 working">
-            <Card kind="rows">
-              <ListRow
-                density="compact"
-                lead={<MotionMark motion="relay" size={ICON.SM} className="text-accent" />}
-                label="Snapshot last week’s saved queries"
-                detail="Reading 6 fixtures"
-                end={{ kind: "chevron", node: <ChevronRight size={ICON.SM} aria-hidden /> }}
-                onClick={NOOP}
-              />
-              <ListRow
-                density="compact"
-                lead={<CheckCircle2 size={ICON.SM} className="text-ok" />}
-                label="Audit duplicate posting IDs"
-                detail="Wrote dedupe-check.md"
-                end={{ kind: "chevron", node: <ChevronRight size={ICON.SM} aria-hidden /> }}
-                onClick={NOOP}
-              />
-            </Card>
-          </Section>
-        </SectionGroup>
+        <Reveal>
+          <TaskPeekStack>
+            <Section label="Now">
+              <TaskPlainRows>
+                <ListRow
+                  density="compact"
+                  lead={<MotionMark motion="relay" size={ICON.SM} className="text-accent" />}
+                  label="Collecting baseline posting identities"
+                  end={{ kind: "value", node: "1m" }}
+                />
+              </TaskPlainRows>
+            </Section>
+            <TaskRule />
+            <Section label="Steps" meta="9">
+              <TaskPlainRows>
+                <ListRow
+                  density="compact"
+                  lead={<StepGlyph iconKey="search" errored={false} />}
+                  label="Searched job board"
+                  end={{ kind: "value", node: "14 postings" }}
+                />
+                <ListRow
+                  density="compact"
+                  lead={<StepGlyph iconKey="list" errored={false} />}
+                  label="Compared 14 saved roles"
+                />
+                <ListRow
+                  density="compact"
+                  lead={<StepGlyph iconKey="edit" errored={false} />}
+                  label="Updated dedupe key in search index"
+                  end={{ kind: "value", node: "search.ts" }}
+                />
+                <ListRow
+                  density="compact"
+                  lead={<StepGlyph iconKey="terminal" errored={false} />}
+                  label="Ran search dedupe tests"
+                  end={{ kind: "value", node: "12 passed" }}
+                />
+              </TaskPlainRows>
+            </Section>
+            <TaskRule />
+            <Section label="Helpers" meta="2 working">
+              <TaskPlainRows>
+                <ListRow
+                  density="compact"
+                  lead={<MotionMark motion="relay" size={ICON.SM} className="text-accent" />}
+                  label="Snapshot last week’s saved queries"
+                  detail="Reading 6 fixtures"
+                  end={{ kind: "chevron", node: <ChevronRight size={ICON.SM} aria-hidden /> }}
+                  onClick={NOOP}
+                />
+                <ListRow
+                  density="compact"
+                  lead={<CheckCircle2 size={ICON.SM} className="text-ok" />}
+                  label="Audit duplicate posting IDs"
+                  detail="Wrote dedupe-check.md"
+                  end={{ kind: "chevron", node: <ChevronRight size={ICON.SM} aria-hidden /> }}
+                  onClick={NOOP}
+                />
+              </TaskPlainRows>
+            </Section>
+          </TaskPeekStack>
+        </Reveal>
       </PeekFrame>
     );
   }
@@ -245,7 +256,7 @@ function WorkingTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
         />
       }
     >
-      <SectionGroup>
+      <TaskPeekStack>
         <TaskHero
           title="Test and finish the Job Inbox search redesign"
           glyph={<TaskStateGlyph state={stopped ? "stopped" : "working"} danger={stopped} />}
@@ -264,7 +275,7 @@ function WorkingTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
           }
         />
 
-        {!stopped && (
+        <TaskCollapseSlot open={!stopped}>
           <TaskLiveCard
             footer={
               <ListRow
@@ -304,10 +315,10 @@ function WorkingTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
               onClick={() => setView("activity")}
             />
           </TaskLiveCard>
-        )}
+        </TaskCollapseSlot>
 
         <Section label="Brief">
-          <Card>
+          <TaskProseCard>
             <TaskBriefPreview expanded={briefExpanded}>
               <TaskNoteBody kind="description">
                 <Markdown
@@ -322,11 +333,13 @@ function WorkingTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
               expanded={briefExpanded}
               onToggle={() => setBriefExpanded((prev) => !prev)}
             />
-          </Card>
+          </TaskProseCard>
         </Section>
 
+        <TaskRule />
+
         <Section label="Done when" meta="1 of 3 met">
-          <Card kind="rows">
+          <TaskPlainRows>
             <ListRow
               density="compact"
               lead={<Check size={ICON.SM} className="text-ok" aria-hidden />}
@@ -343,13 +356,15 @@ function WorkingTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
               lead={<DashedCircle size={ICON.SM} className="text-muted" aria-hidden />}
               label="Change is merged"
             />
-          </Card>
+          </TaskPlainRows>
         </Section>
 
-        <Section label="History" meta={String(history.length)} fold>
+        <TaskRule />
+
+        <TaskHistorySection label="History" meta={String(history.length)}>
           <DatedEntries label="History" entries={history} />
-        </Section>
-      </SectionGroup>
+        </TaskHistorySection>
+      </TaskPeekStack>
     </PeekFrame>
   );
 }
@@ -432,7 +447,7 @@ function NeedsYouTaskDemo({ width }: { readonly width: number }): React.JSX.Elem
         />
       }
     >
-      <SectionGroup>
+      <TaskPeekStack>
         <TaskHero
           title="Draft Q1 vendor renewal replies"
           glyph={<TaskStateGlyph state={allHandled ? "working" : "needs_you"} />}
@@ -499,21 +514,28 @@ function NeedsYouTaskDemo({ width }: { readonly width: number }): React.JSX.Elem
         )}
 
         <Section label="Brief">
-          <Card>
+          <TaskProseCard>
             <TaskNoteBody kind="description">
               <p className="m-0">
                 Draft renewal replies for Northwind, Fabrikam and Contoso. Keep current pricing
                 where we can. Ask me before anything goes out.
               </p>
             </TaskNoteBody>
-          </Card>
+          </TaskProseCard>
         </Section>
 
-        <Section label="History" meta="3" fold>
+        <TaskRule />
+
+        <TaskHistorySection label="History" meta="3">
           <DatedEntries
             label="History"
             entries={[
-              { id: "n1", at: "2026-12-01T07:10:00Z", verb: "Started", content: "Vendor renewals" },
+              {
+                id: "n1",
+                at: "2026-12-01T07:10:00Z",
+                verb: "Started",
+                content: "Vendor renewals"
+              },
               {
                 id: "n2",
                 at: "2026-12-01T07:14:00Z",
@@ -522,8 +544,8 @@ function NeedsYouTaskDemo({ width }: { readonly width: number }): React.JSX.Elem
               }
             ]}
           />
-        </Section>
-      </SectionGroup>
+        </TaskHistorySection>
+      </TaskPeekStack>
     </PeekFrame>
   );
 }
@@ -559,7 +581,7 @@ function StoppedTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
         />
       }
     >
-      <SectionGroup>
+      <TaskPeekStack>
         <TaskHero
           title="Monitor submitted applications and hiring outreach"
           glyph={<TaskStateGlyph state="stopped" danger />}
@@ -577,31 +599,33 @@ function StoppedTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
           end={{
             kind: "text",
             node: (
-              <Button size="sm" variant="ghost" onClick={() => void copy(STOPPED_UPDATE)}>
+              <Button textRole="metadata" onClick={() => void copy(STOPPED_UPDATE)}>
                 {copied ? "Copied" : "Copy"}
               </Button>
             )
           }}
         >
-          <Card>
+          <TaskProseCard>
             <TaskNoteBody kind="update">
               <Markdown content={STOPPED_UPDATE} className="typeset-compact" />
             </TaskNoteBody>
-          </Card>
+          </TaskProseCard>
         </Section>
 
         <Section label="Brief">
-          <Card>
+          <TaskProseCard>
             <TaskNoteBody kind="description">
               <p className="m-0">
                 Check both inboxes every morning for interview invites or follow-ups and summarize
                 anything that needs a reply.
               </p>
             </TaskNoteBody>
-          </Card>
+          </TaskProseCard>
         </Section>
 
-        <Section label="History" meta="2" fold>
+        <TaskRule />
+
+        <TaskHistorySection label="History" meta="2">
           <DatedEntries
             label="History"
             entries={[
@@ -614,8 +638,8 @@ function StoppedTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
               }
             ]}
           />
-        </Section>
-      </SectionGroup>
+        </TaskHistorySection>
+      </TaskPeekStack>
     </PeekFrame>
   );
 }
@@ -649,7 +673,7 @@ function TokenLimitTaskDemo({ width }: { readonly width: number }): React.JSX.El
         />
       }
     >
-      <SectionGroup>
+      <TaskPeekStack>
         <TaskHero
           title="Audit every broken link across docs and changelog"
           glyph={<TaskStateGlyph state={resumed ? "working" : "stopped"} danger={!resumed} />}
@@ -664,7 +688,7 @@ function TokenLimitTaskDemo({ width }: { readonly width: number }): React.JSX.El
           }
         />
 
-        {!resumed && (
+        <TaskCollapseSlot open={!resumed}>
           <TaskNoticeCard
             tone="warn"
             actions={
@@ -690,19 +714,19 @@ function TokenLimitTaskDemo({ width }: { readonly width: number }): React.JSX.El
           >
             <p>Paused at the 250k token limit. Raise the limit to keep going.</p>
           </TaskNoticeCard>
-        )}
+        </TaskCollapseSlot>
 
         <Section label="Latest update">
-          <Card>
+          <TaskProseCard>
             <TaskNoteBody kind="update">
               <p className="m-0">
                 Checked 142 of 190 pages so far. Fixed 11 stale anchors in API guides; 48 pages left
                 in release notes.
               </p>
             </TaskNoteBody>
-          </Card>
+          </TaskProseCard>
         </Section>
-      </SectionGroup>
+      </TaskPeekStack>
     </PeekFrame>
   );
 }
@@ -732,7 +756,7 @@ function WaitingTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
         />
       }
     >
-      <SectionGroup>
+      <TaskPeekStack>
         <TaskHero
           title="Watch App Store review status and post launch note"
           glyph={<TaskStateGlyph state="waiting" />}
@@ -744,27 +768,27 @@ function WaitingTaskDemo({ width }: { readonly width: number }): React.JSX.Eleme
         <TaskProseLine>Checks again tomorrow at 9:00 AM.</TaskProseLine>
 
         <Section label="Latest update">
-          <Card>
+          <TaskProseCard>
             <TaskNoteBody kind="update">
               <p className="m-0">
                 Build 2.3.0 is still in review. Drafted the changelog post and queued it for
                 approval once Apple flips the status to Ready for Sale.
               </p>
             </TaskNoteBody>
-          </Card>
+          </TaskProseCard>
         </Section>
 
         <Section label="Brief">
-          <Card>
+          <TaskProseCard>
             <TaskNoteBody kind="description">
               <p className="m-0">
                 Poll App Store Connect every morning. Once approved, ask me before publishing the
                 site post and mailing list update.
               </p>
             </TaskNoteBody>
-          </Card>
+          </TaskProseCard>
         </Section>
-      </SectionGroup>
+      </TaskPeekStack>
     </PeekFrame>
   );
 }

@@ -268,7 +268,8 @@ export function Button({
   ...rest
 }: ButtonProps): React.JSX.Element {
   const bare = variant === "bare";
-  const widthRef = useLabelWidth<HTMLButtonElement>(animateLabelWidth && !bare);
+  const unboxedText = textRole !== undefined && UNBOXED_TEXT_ROLES.has(textRole);
+  const widthRef = useLabelWidth<HTMLButtonElement>(animateLabelWidth && !bare && !unboxedText);
   const [cutRef, whole] = useTruncatedWithin<HTMLButtonElement>(
     typeof children === "string" ? children : ""
   );

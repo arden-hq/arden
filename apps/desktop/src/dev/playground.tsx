@@ -10,6 +10,8 @@ import { Moon, Sun } from "@/components/icons";
 import { SurfaceHead } from "@/components/layout/Layout";
 import { SurfaceKindContext } from "@/components/layout/surfaceKindContext";
 import { Button } from "@/components/ui/Button";
+import { setRootSwitch } from "@/lib/dom/rootRules";
+import { afterFrames, type Cancel } from "@/lib/dom/schedule";
 import { installBoardMotion } from "@/lib/motion/boardMotion";
 import { ICON } from "@/lib/theme/icons";
 import { loadPrefs } from "@/stores/prefs";
@@ -23,8 +25,15 @@ const WIDTHS = [340, 384, 440] as const;
 
 type ThemeMode = "light" | "dark" | "split";
 
+let settleTheme: Cancel | undefined;
+
 function applyRootTheme(theme: "light" | "dark"): void {
-  document.documentElement.dataset.theme = theme;
+  const root = document.documentElement;
+  setRootSwitch("themeSwitching", "");
+  root.dataset.theme = theme;
+  void root.offsetHeight;
+  settleTheme?.();
+  settleTheme = afterFrames(2, () => setRootSwitch("themeSwitching", undefined));
 }
 
 const INITIAL_THEME: "light" | "dark" = matchMedia("(prefers-color-scheme: dark)").matches

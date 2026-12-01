@@ -41,18 +41,23 @@ import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { WikiLinks } from "@/components/domain/WikiLinks";
 import { ChevronLeft, ChevronRight, UserAdd01 } from "@/components/icons";
 import { DatedEntries } from "@/components/layout/DatedEntries";
-import { Card, Section, SectionGroup, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
+import { Section, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { TaskNoteBody, TaskStep, TaskSteps } from "@/components/layout/TaskNote";
 import {
   TaskAskCard,
   TaskBriefPreview,
   TaskBriefToggle,
   TaskCapChoiceGroup,
+  TaskCollapseSlot,
   TaskEvidencePill,
   TaskHero,
+  TaskHistorySection,
   TaskLiveCard,
   TaskNoticeCard,
+  TaskPeekStack,
+  TaskProseCard,
   TaskProseLine,
+  TaskRule,
   TaskSkeletonBody,
   TaskSteerBar
 } from "@/components/layout/TaskPeekLayout";
@@ -417,6 +422,12 @@ function TaskPeekContent({
       ? helpers.find((agent) => agent.childSessionId === activeView.childSessionId)
       : undefined;
 
+  const backButton = (onClick: () => void) => (
+    <Button iconOnly variant="ghost" aria-label="Back" title="Back" onClick={onClick}>
+      <ChevronLeft size={ICON.SM} />
+    </Button>
+  );
+
   let head: ReactNode;
   if (activeView.kind === "main") {
     head = (
@@ -458,17 +469,7 @@ function TaskPeekContent({
   } else if (activeView.kind === "activity") {
     head = (
       <SurfaceHead
-        back={
-          <Button
-            iconOnly
-            variant="ghost"
-            aria-label="Back"
-            title="Back"
-            onClick={() => setView(MAIN_VIEW)}
-          >
-            <ChevronLeft size={ICON.SM} />
-          </Button>
-        }
+        back={backButton(() => setView(MAIN_VIEW))}
         title="Activity"
         actions={
           run && (
@@ -484,17 +485,7 @@ function TaskPeekContent({
   } else if (activeView.kind === "helper") {
     head = (
       <SurfaceHead
-        back={
-          <Button
-            iconOnly
-            variant="ghost"
-            aria-label="Back"
-            title="Back"
-            onClick={() => setView({ kind: "activity" })}
-          >
-            <ChevronLeft size={ICON.SM} />
-          </Button>
-        }
+        back={backButton(() => setView({ kind: "activity" }))}
         title={selectedHelper?.command ?? "Helper"}
         actions={
           selectedHelper && (
@@ -511,23 +502,13 @@ function TaskPeekContent({
     const parentChild = activeView.childSessionId;
     head = (
       <SurfaceHead
-        back={
-          <Button
-            iconOnly
-            variant="ghost"
-            aria-label="Back"
-            title="Back"
-            onClick={() =>
-              setView(
-                parentChild === null
-                  ? { kind: "activity" }
-                  : { kind: "helper", childSessionId: parentChild }
-              )
-            }
-          >
-            <ChevronLeft size={ICON.SM} />
-          </Button>
-        }
+        back={backButton(() =>
+          setView(
+            parentChild === null
+              ? { kind: "activity" }
+              : { kind: "helper", childSessionId: parentChild }
+          )
+        )}
         title={activeView.title}
         onClose={closeTaskPeek}
         closeLabel="Close task panel"
@@ -642,7 +623,7 @@ function TaskPeekContent({
             }
           />
         ) : (
-          <SectionGroup>
+          <TaskPeekStack>
             <TaskHero
               title={item.text}
               glyph={
@@ -717,75 +698,78 @@ function TaskPeekContent({
               <LoadFailure kind="questions" onRetry={retryQuestions} />
             )}
 
-            {state === "working" &&
-              run &&
-              !asking &&
-              (liveLine !== null || recentSteps.length > 0 || helpers.length > 0) && (
-                <TaskLiveCard
-                  footer={
+            <TaskCollapseSlot
+              open={
+                state === "working" &&
+                Boolean(run) &&
+                !asking &&
+                (liveLine !== null || recentSteps.length > 0 || helpers.length > 0)
+              }
+            >
+              <TaskLiveCard
+                footer={
+                  <ListRow
+                    as="button"
+                    quiet
+                    lead={<UserAdd01 size={ICON.XS} aria-hidden className="text-muted" />}
+                    label={
+                      workingHelpers.length > 0
+                        ? `${workingHelpers.length} ${workingHelpers.length === 1 ? "helper" : "helpers"} working`
+                        : "Activity"
+                    }
+                    meta={
+                      runSteps.steps.length > 0
+                        ? `${runSteps.steps.length} ${runSteps.steps.length === 1 ? "step" : "steps"}`
+                        : undefined
+                    }
+                    end={{ kind: "chevron", node: <ChevronRight size={ICON.SM} aria-hidden /> }}
+                    onClick={() => setView({ kind: "activity" })}
+                  />
+                }
+              >
+                {recentSteps.map((step) => (
+                  <ActivityStepRow
+                    key={step.id}
+                    item={step}
+                    onOpen={() =>
+                      setView({
+                        kind: "step",
+                        stepId: step.id,
+                        childSessionId: null,
+                        title: taskStepLabel(step)
+                      })
+                    }
+                  />
+                ))}
+                {liveLine !== null &&
+                  (lastRecentStep === undefined || taskStepLabel(lastRecentStep) !== liveLine) && (
                     <ListRow
                       as="button"
-                      quiet
-                      lead={<UserAdd01 size={ICON.XS} aria-hidden className="text-muted" />}
+                      lead={<MotionMark motion="relay" size={ICON.XS} className="text-accent" />}
                       label={
-                        workingHelpers.length > 0
-                          ? `${workingHelpers.length} ${workingHelpers.length === 1 ? "helper" : "helpers"} working`
-                          : "Activity"
+                        <span className="truncate font-medium text-ink dp-running-text">
+                          {liveLine}
+                          {progress.stale && (
+                            <>
+                              {" "}
+                              <small>Updating…</small>
+                            </>
+                          )}
+                        </span>
                       }
-                      meta={
-                        runSteps.steps.length > 0
-                          ? `${runSteps.steps.length} ${runSteps.steps.length === 1 ? "step" : "steps"}`
-                          : undefined
-                      }
-                      end={{ kind: "chevron", node: <ChevronRight size={ICON.SM} aria-hidden /> }}
                       onClick={() => setView({ kind: "activity" })}
                     />
-                  }
-                >
-                  {recentSteps.map((step) => (
-                    <ActivityStepRow
-                      key={step.id}
-                      item={step}
-                      onOpen={() =>
-                        setView({
-                          kind: "step",
-                          stepId: step.id,
-                          childSessionId: null,
-                          title: taskStepLabel(step)
-                        })
-                      }
-                    />
-                  ))}
-                  {liveLine !== null &&
-                    (lastRecentStep === undefined ||
-                      taskStepLabel(lastRecentStep) !== liveLine) && (
-                      <ListRow
-                        as="button"
-                        lead={<MotionMark motion="relay" size={ICON.XS} className="text-accent" />}
-                        label={
-                          <span className="truncate font-medium text-ink dp-running-text">
-                            {liveLine}
-                            {progress.stale && (
-                              <>
-                                {" "}
-                                <small>Updating…</small>
-                              </>
-                            )}
-                          </span>
-                        }
-                        onClick={() => setView({ kind: "activity" })}
-                      />
-                    )}
-                </TaskLiveCard>
-              )}
+                  )}
+              </TaskLiveCard>
+            </TaskCollapseSlot>
 
-            {tokenCapStopped && chosenCap !== null && (
+            <TaskCollapseSlot open={tokenCapStopped && chosenCap !== null}>
               <TaskNoticeCard
                 tone="danger"
                 actions={
                   <TaskCapChoiceGroup
                     choices={capOptions.map((option) => {
-                      const selected = sameTokenCap(option, chosenCap);
+                      const selected = chosenCap !== null && sameTokenCap(option, chosenCap);
                       return (
                         <Button
                           key={tokenCapLabel(option)}
@@ -802,10 +786,13 @@ function TaskPeekContent({
                       <Button
                         size="sm"
                         variant="primary"
-                        disabled={locked}
-                        onClick={() =>
-                          void update([{ kind: TASK_CHANGE.token_budget, token_budget: chosenCap }])
-                        }
+                        disabled={locked || chosenCap === null}
+                        onClick={() => {
+                          if (chosenCap === null) return;
+                          void update([
+                            { kind: TASK_CHANGE.token_budget, token_budget: chosenCap }
+                          ]);
+                        }}
                       >
                         Raise and resume
                       </Button>
@@ -815,9 +802,13 @@ function TaskPeekContent({
               >
                 <p>Arden used the {tokenCapLabel(item.token_budget)} token cap.</p>
               </TaskNoticeCard>
-            )}
+            </TaskCollapseSlot>
 
-            {state === "stopped" && !tokenCapStopped && (stopReason || stoppedRunWords) && (
+            <TaskCollapseSlot
+              open={
+                state === "stopped" && !tokenCapStopped && Boolean(stopReason || stoppedRunWords)
+              }
+            >
               <TaskNoticeCard tone="danger">
                 {stopReason && (
                   <p className="font-medium text-ink">
@@ -832,7 +823,7 @@ function TaskPeekContent({
                   </div>
                 )}
               </TaskNoticeCard>
-            )}
+            </TaskCollapseSlot>
 
             {state === "on_hold" && (
               <TaskProseLine>Paused. Arden won’t check again until you resume it.</TaskProseLine>
@@ -853,7 +844,7 @@ function TaskPeekContent({
                   )
                 }}
               >
-                <Card>
+                <TaskProseCard>
                   {record !== null ? (
                     <TaskNoteBody kind="update">
                       <WikiLinks>
@@ -863,7 +854,7 @@ function TaskPeekContent({
                   ) : (
                     result && <TaskResultContent result={result} surface="peek" />
                   )}
-                </Card>
+                </TaskProseCard>
               </Section>
             )}
 
@@ -874,11 +865,12 @@ function TaskPeekContent({
             />
 
             {note.steps.length > 0 && (
-              <Section
-                label={note.stepsHeading ?? "Steps"}
-                meta={`${stepsDone} of ${note.steps.length}`}
-              >
-                <Card>
+              <>
+                <TaskRule />
+                <Section
+                  label={note.stepsHeading ?? "Steps"}
+                  meta={`${stepsDone} of ${note.steps.length}`}
+                >
                   <TaskSteps>
                     {note.steps.map((step) => (
                       <TaskStep
@@ -912,13 +904,14 @@ function TaskPeekContent({
                       </TaskStep>
                     ))}
                   </TaskSteps>
-                </Card>
-              </Section>
+                </Section>
+              </>
             )}
 
             {criteria.length > 0 && (
-              <Section label="Done when" meta={`${criteriaMet} of ${criteria.length} met`}>
-                <Card>
+              <>
+                <TaskRule />
+                <Section label="Done when" meta={`${criteriaMet} of ${criteria.length} met`}>
                   <TaskSteps>
                     {criteria.map((line) => {
                       const done = line.met.kind === CRITERION_MET.met;
@@ -944,13 +937,13 @@ function TaskPeekContent({
                       );
                     })}
                   </TaskSteps>
-                </Card>
-              </Section>
+                </Section>
+              </>
             )}
 
             {hasBrief && (
               <Section label="Brief">
-                <Card kind="text">
+                <TaskProseCard>
                   <TaskNoteBody kind="description">
                     <TaskBriefPreview expanded={showFullBrief}>
                       {note.description && (
@@ -979,27 +972,25 @@ function TaskPeekContent({
                       onToggle={() => setBriefExpanded((current) => !current)}
                     />
                   )}
-                </Card>
+                </TaskProseCard>
               </Section>
             )}
 
             {history.length > 0 && (
-              <Section
-                label="History"
-                meta={String(history.length)}
-                variant="plain"
-                fold={{ defaultOpen: false }}
-              >
-                <DatedEntries
-                  label="Task history"
-                  entries={recentHistory}
-                  more={
-                    earlier.hidden > 0
-                      ? { hidden: earlier.hidden, onShow: earlier.unfold }
-                      : undefined
-                  }
-                />
-              </Section>
+              <>
+                <TaskRule />
+                <TaskHistorySection label="History" meta={String(history.length)}>
+                  <DatedEntries
+                    label="Task history"
+                    entries={recentHistory}
+                    more={
+                      earlier.hidden > 0
+                        ? { hidden: earlier.hidden, onShow: earlier.unfold }
+                        : undefined
+                    }
+                  />
+                </TaskHistorySection>
+              </>
             )}
 
             {!unfinished && error && (
@@ -1007,7 +998,7 @@ function TaskPeekContent({
                 <InlineError>{error}</InlineError>
               </TaskNoticeCard>
             )}
-          </SectionGroup>
+          </TaskPeekStack>
         )}
       </SurfaceBody>
 
