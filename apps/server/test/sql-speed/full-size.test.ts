@@ -223,6 +223,7 @@ const routeCalls = (ids: FullSizeIds): Readonly<Record<string, ReadonlyArray<str
     "/sessions/:sessionId/todo": [`/sessions/${ids.chat}/todo`],
     "/inbox": ["/inbox"],
     "/admin/wiki/pages": ["/admin/wiki/pages"],
+    "/admin/wiki/archived-pages": ["/admin/wiki/archived-pages"],
     "/admin/wiki/pages/:pageId": [`/admin/wiki/pages/${MISSING}`],
     "/admin/wiki/pages/:pageId/history": [`/admin/wiki/pages/${MISSING}/history`],
     "/admin/wiki/pages/:pageId/diff": [`/admin/wiki/pages/${MISSING}/diff`],
