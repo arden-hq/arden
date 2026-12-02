@@ -1,7 +1,6 @@
 import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { createTool, createToolset, type ToolResult } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
-import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
 import type { ServerToolRun } from "../src/chat/runner-contract.js"
 import {
@@ -15,7 +14,6 @@ import {
   StructuredCompletionError,
   type StructuredCompletion
 } from "../src/models/structured-completion.js"
-import { ModelEndpointStore } from "../src/persistence/model-endpoints/store.js"
 import { ModelStore } from "../src/persistence/models/store.js"
 import { RunQueries } from "../src/persistence/runs/queries.js"
 import { SessionLifecycleEvents } from "../src/persistence/sessions/events.js"
@@ -36,41 +34,6 @@ import { withTempDatabase } from "./fixtures/temp-database.js"
 import { CHAT_WRITE_START, ChatWriteStore } from "../src/persistence/chat/store.js"
 
 describe("I-13c safety facts", () => {
-  it("decodes legacy SQLite model_endpoint_settings with decision and decisionSource keys and strips them on update", async () => {
-    await withTempDatabase(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient
-        const store = yield* ModelEndpointStore
-        const legacy = JSON.stringify({
-          search: null,
-          decision: {
-            baseUrl: "https://api.typesafe.ai",
-            format: "systemone",
-            model: "jev-1.14.0",
-            input: "text+image",
-            auth: { kind: "bearer" },
-            dimensions: null,
-            health: { state: "works" }
-          },
-          chat: [],
-          decisionSource: "endpoint"
-        })
-        yield* sql`UPDATE monitor_state SET state = ${legacy} WHERE namespace = 'model_endpoint_settings'`
-
-        const read = yield* store.settings()
-        expect(read).toEqual({ search: null, chat: [] })
-
-        const updated = yield* store.updateSettings({ search: null })
-        expect(updated).toEqual({ search: null, chat: [] })
-
-        const rows = yield* sql<{
-          readonly state: string
-        }>`SELECT state FROM monitor_state WHERE namespace = 'model_endpoint_settings'`
-        expect(JSON.parse(rows[0]?.state ?? "{}")).toEqual({ search: null, chat: [] })
-      })
-    )
-  })
-
   it("keeps Granite 97M local embedding catalog and LlamaServer preset intact", () => {
     expect(LOCAL_MODEL_CATALOG.map((model) => model.id)).toEqual([GRANITE_GGUF_ID])
     expect(LOCAL_EMBEDDING_MODELS.map((model) => model.id)).toEqual([GRANITE_GGUF_ID])

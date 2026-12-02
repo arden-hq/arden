@@ -330,10 +330,15 @@ const composeServer = (
     })
   ).pipe(Layer.provideMerge(automations))
   const deferredCalls = DeferredCalls.layer.pipe(Layer.provide(chat), Layer.provide(services))
-  const aside = AsideService.layer({
-    vault: options.credentialVault,
-    envApiKey: process.env["OPENAI_API_KEY"]
-  }).pipe(Layer.provide(chat), Layer.provide(services))
+  const aside = Layer.unwrap(
+    Effect.gen(function* () {
+      const endpoints = yield* ModelEndpoints
+      return AsideService.layer({
+        resolveApiKey: () => endpoints.openAiRuntime()?.apiKey,
+        envApiKey: process.env["OPENAI_API_KEY"]
+      })
+    })
+  ).pipe(Layer.provide(chat), Layer.provide(services))
   const runtime = Layer.mergeAll(chat, backgroundLoops, deferredCalls, aside)
   const transport = NodeHttpServer.layer(createServer, {
     host: config.hostname,

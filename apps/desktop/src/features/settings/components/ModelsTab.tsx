@@ -1,4 +1,9 @@
-import type { ChatModelEndpoint, ModelEndpoints } from "@arden-hq/protocol/model-endpoints";
+import {
+  PROVIDER_CAPABILITY,
+  type ChatEndpointService,
+  type ChatModelEndpoint,
+  type ModelEndpoints
+} from "@arden-hq/protocol/model-endpoints";
 import {
   MODEL_SETTINGS_CHANGE,
   MODEL_TARGET,
@@ -6,7 +11,6 @@ import {
   type ModelRole,
   type ReasoningTarget
 } from "@arden-hq/protocol/models";
-import { isRecord } from "@arden-hq/std/json";
 import { useId, useRef, useState, type ReactNode } from "react";
 import {
   fetchServerConfig,
@@ -21,7 +25,6 @@ import {
 } from "@/api/modelEndpoints";
 import { catalogReasoningEfforts } from "@/components/domain/modelPickerOptions";
 import { ModelPicker } from "@/components/domain/ModelPickers";
-import { FieldRow } from "@/components/layout/FieldRow";
 import { Section, Stack } from "@/components/layout/Layout";
 import { SettingsRows } from "@/components/layout/SettingsRows";
 import { Text } from "@/components/layout/Text";
@@ -29,12 +32,13 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
 import {
   CheckLine,
   KeyField,
   ModelRow,
-  ModelStatus,
-  ServiceSwitch
+  ModelSourceSections,
+  ModelStatus
 } from "@/features/settings/components/models/SearchModelSection";
 import {
   RestoreDefaultsButton,
@@ -48,6 +52,8 @@ import {
 import { DIALOG_MODE } from "@/features/settings/lib/dialogMode";
 import { hostOf } from "@/features/settings/lib/endpointCheck";
 import {
+  isAutoDiscoverApi,
+  isHostedService,
   openServerForm,
   readServerForm,
   SERVER_SERVICE_LABEL,
@@ -64,19 +70,17 @@ import { codexHint, useCodexAccount } from "@/hooks/useCodexAccount";
 import { useModelEndpoints } from "@/hooks/useModelReads";
 import { useMutationState } from "@/hooks/useMutationState";
 import { LOAD_PHASE } from "@/lib/data/loadView";
-import { asideBridge } from "@/lib/desktop/bridge";
 import { userErrorText } from "@/lib/format/userErrorText";
-import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { useStore } from "@/stores";
+import { useStore, type DictationEngine } from "@/stores";
 import { ASIDE_LANGUAGE, type AsideLanguage } from "@/stores/pref-types";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
 
 const ROLE_TITLES: Record<ModelRole, string> = {
+  aside: "Aside model",
   background: "Background work model",
-  helper: "Helper model",
-  aside: "Aside model"
+  helper: "Helper model"
 };
-const SETTINGS_MODEL_KINDS: ModelRole[] = ["background", "helper"];
+const SETTINGS_MODEL_ROLES: ReadonlyArray<ModelRole> = ["aside", "background", "helper"];
 const ASIDE_LANGUAGE_OPTIONS: ReadonlyArray<{
   readonly value: AsideLanguage;
   readonly label: string;
@@ -86,177 +90,100 @@ const ASIDE_LANGUAGE_OPTIONS: ReadonlyArray<{
   { value: ASIDE_LANGUAGE.ru, label: "Russian" },
   { value: ASIDE_LANGUAGE.enRu, label: "EN + RU" }
 ];
+const DICTATION_OPTIONS: ReadonlyArray<{
+  readonly value: DictationEngine;
+  readonly label: string;
+}> = [
+  { value: "chatgpt", label: "ChatGPT" },
+  { value: "openai", label: "OpenAI" },
+  { value: "mac", label: "On this Mac" }
+];
 const SERVER_STATUS: Record<ServerHealth, { readonly word: string; readonly tone?: "bad" }> = {
   works: { word: "In use" },
   unreachable: { word: "Unreachable", tone: "bad" },
   key_refused: { word: "Key refused", tone: "bad" }
 };
+const SERVICE_OPTIONS = SERVER_SERVICES.map((service) => ({
+  value: service,
+  label: SERVER_SERVICE_LABEL[service]
+}));
 const reasoningTarget = (effort: string | null): ReasoningTarget =>
   effort === null ? { kind: REASONING_TARGET.default } : { kind: REASONING_TARGET.effort, effort };
 
+type DialogTarget =
+  | { kind: "add"; initialService?: ChatEndpointService | undefined }
+  | { kind: "edit"; server: ChatModelEndpoint };
+
 export function ModelsTab(): React.JSX.Element {
+  const endpoints = useModelEndpoints();
+  const [dialog, setDialog] = useState<{ target: DialogTarget; open: boolean; key: number }>();
+  const servers = endpoints.state.kind === LOAD_PHASE.ready ? endpoints.state.value.chat : [];
+  const liveAudioProvider = servers.find((server) =>
+    server.capabilities.includes(PROVIDER_CAPABILITY.liveTranscription)
+  );
+  const openDialog = (target: DialogTarget) =>
+    setDialog({ target, open: true, key: (dialog?.key ?? 0) + 1 });
+  const closeIfStillShown = (key: number) =>
+    setDialog((shown) => (shown?.key === key ? { ...shown, open: false } : shown));
+
   return (
     <>
-      <CodexAccountSection />
-      <AsideSection />
-      <ModelServersSection />
+      <ProvidersSection
+        endpoints={endpoints}
+        servers={servers}
+        onAdd={(initialService) => openDialog({ kind: "add", initialService })}
+        onEdit={(server) => openDialog({ kind: "edit", server })}
+      />
       <ModelDefaults />
+      <ModelSourceSections endpoints={endpoints} />
+      <VoiceSection
+        liveAudioProvider={liveAudioProvider}
+        onConnectOpenAi={() => openDialog({ kind: "add", initialService: "openai" })}
+      />
+      {dialog !== undefined && (
+        <ProviderDialog
+          key={dialog.key}
+          open={dialog.open}
+          saved={dialog.target.kind === DIALOG_MODE.edit ? dialog.target.server : undefined}
+          initialService={dialog.target.kind === "add" ? dialog.target.initialService : undefined}
+          onClose={() => closeIfStillShown(dialog.key)}
+          onSaved={() => closeIfStillShown(dialog.key)}
+          onChanged={() => {
+            void endpoints.apply(getModelEndpointsApi).catch(endpoints.retry);
+            void fetchServerConfig();
+          }}
+          onRemoved={(next) => {
+            void endpoints.apply(() => Promise.resolve(next));
+            void fetchServerConfig();
+          }}
+        />
+      )}
     </>
   );
 }
 
-function AsideSection() {
-  const { value: config } = serverConfigRemote.useEntry();
-  const { value: models } = serverModelsRemote.useEntry();
-  const { error: modelError, runAs, isBusy } = useMutationState();
-  const asideLanguage = useStore((s) => s.prefs.asideLanguage);
-  const setPref = useStore((s) => s.setPref);
-  const [draft, setDraft] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  useAsyncWork(async () => {
-    const raw = await asideBridge()?.status();
-    if (isRecord(raw)) {
-      setSaved(raw["has_api_key"] === true);
-    }
-  }, []);
-
-  const save = async () => {
-    const key = draft.trim();
-    if (key === "" || busy) return;
-    setBusy(true);
-    const bridge = asideBridge();
-    const ok = bridge !== undefined && (await bridge.setKey(key).catch(() => false));
-    if (ok) {
-      setSaved(true);
-      setDraft("");
-    }
-    setBusy(false);
-  };
-
-  const remove = async () => {
-    if (busy) return;
-    setBusy(true);
-    const bridge = asideBridge();
-    const ok = bridge !== undefined && (await bridge.clearKey().catch(() => false));
-    if (ok) setSaved(false);
-    setBusy(false);
-  };
-
-  const asideRole = config?.models.roles.aside;
-  const asideModel = asideRole?.modelId ?? null;
-  const asideEffort =
-    asideRole?.reasoningEffort ??
-    (asideModel && config ? (config.models.reasoningByModel[asideModel] ?? null) : null);
-  const showModelPicker = Boolean(config && models && (asideModel || models.providers.length > 0));
-
+function serverRowDetail(server: ChatModelEndpoint, health: ServerHealth): ReactNode {
+  if (health === "works") return serverDetail(server);
+  if (health === "unreachable")
+    return "The server could not be reached. Its models fail until it answers.";
   return (
-    <Section label="Aside">
-      <SettingsRows>
-        {showModelPicker && models && (
-          <SettingsSettingRow
-            title={ROLE_TITLES.aside}
-            detail="Defaults to your chat model."
-            control={
-              <ModelPicker
-                currentModel={asideModel}
-                currentEffort={asideEffort}
-                efforts={asideModel ? catalogReasoningEfforts(models, asideModel) : []}
-                groups={models.providers}
-                side="bottom"
-                appearance="field"
-                disabled={isBusy("aside:model") || isBusy("aside:reasoning")}
-                onSelectModel={(modelId) => {
-                  if (modelId === asideModel) return;
-                  const model = { kind: MODEL_TARGET.model, modelId } as const;
-                  void runAs("aside:model", () =>
-                    updateModelSettingsOptimistic([
-                      { kind: MODEL_SETTINGS_CHANGE.roleModel, role: "aside", model }
-                    ])
-                  );
-                }}
-                onSelectEffort={(effort) => {
-                  const reasoning = reasoningTarget(effort);
-                  void runAs("aside:reasoning", () =>
-                    updateModelSettingsOptimistic([
-                      { kind: MODEL_SETTINGS_CHANGE.roleReasoning, role: "aside", reasoning }
-                    ])
-                  );
-                }}
-              />
-            }
-          />
-        )}
-        <SettingsSegmentRow
-          title="Transcription language"
-          detail="Hint for live speech recognition. Auto detects any language."
-          value={asideLanguage}
-          options={ASIDE_LANGUAGE_OPTIONS}
-          onChange={(next) => setPref("asideLanguage", next)}
-        />
-        <SettingsSettingRow
-          title="OpenAI API key"
-          detail={saved ? "Saved in vault for live transcription." : "Used for live transcription."}
-          control={
-            <FieldRow
-              fields={[
-                <Input
-                  key="aside-key"
-                  type="password"
-                  aria-label="OpenAI API key for Aside"
-                  placeholder={saved ? "Saved in vault" : "sk-…"}
-                  value={draft}
-                  disabled={busy}
-                  autoComplete="off"
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void save();
-                  }}
-                />
-              ]}
-              ends={
-                saved
-                  ? [
-                      <Button
-                        key="save"
-                        size="sm"
-                        disabled={busy || draft.trim() === ""}
-                        onClick={() => void save()}
-                      >
-                        Replace
-                      </Button>,
-                      <Button
-                        key="remove"
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => void remove()}
-                      >
-                        Remove
-                      </Button>
-                    ]
-                  : [
-                      <Button
-                        key="save"
-                        size="sm"
-                        disabled={busy || draft.trim() === ""}
-                        onClick={() => void save()}
-                      >
-                        Save key
-                      </Button>
-                    ]
-              }
-            />
-          }
-        />
-      </SettingsRows>
-      {modelError && <SettingsError title="Couldn’t update Aside model" message={modelError} />}
-    </Section>
+    <Text as="span" size="label" tone="bad">
+      The service refused the key. Its models fail until you fix it.
+    </Text>
   );
 }
 
-function CodexAccountSection() {
+function ProvidersSection({
+  endpoints,
+  servers,
+  onAdd,
+  onEdit
+}: {
+  endpoints: ReturnType<typeof useModelEndpoints>;
+  servers: ReadonlyArray<ChatModelEndpoint>;
+  onAdd: (service?: ChatEndpointService) => void;
+  onEdit: (server: ChatModelEndpoint) => void;
+}) {
   const { status, busy, changeConnection } = useCodexAccount();
   const state = status?.state;
   let actionLabel = busy ? "Waiting…" : "Sign in";
@@ -264,7 +191,7 @@ function CodexAccountSection() {
   else if (status?.canReset) actionLabel = "Clear saved login";
 
   return (
-    <Section label="ChatGPT account">
+    <Section label="Providers">
       <SettingsRows>
         <SettingsSettingRow
           title="ChatGPT"
@@ -283,48 +210,6 @@ function CodexAccountSection() {
             )
           }
         />
-      </SettingsRows>
-    </Section>
-  );
-}
-
-type DialogTarget = { kind: "add" } | { kind: "edit"; server: ChatModelEndpoint };
-
-function serverRowDetail(server: ChatModelEndpoint, health: ServerHealth): ReactNode {
-  if (health === "works") return serverDetail(server);
-  if (health === "unreachable")
-    return "The server could not be reached. Its models fail until it answers.";
-  return (
-    <Text as="span" size="label" tone="bad">
-      The service refused the key. Its models fail until you fix it.
-    </Text>
-  );
-}
-
-function ModelServersSection() {
-  const endpoints = useModelEndpoints();
-  const [dialog, setDialog] = useState<{ target: DialogTarget; open: boolean; key: number }>();
-  const servers = endpoints.state.kind === LOAD_PHASE.ready ? endpoints.state.value.chat : [];
-  const open = (target: DialogTarget) =>
-    setDialog({ target, open: true, key: (dialog?.key ?? 0) + 1 });
-  const closeIfStillShown = (key: number) =>
-    setDialog((shown) => (shown?.key === key ? { ...shown, open: false } : shown));
-
-  if (endpoints.state.kind === LOAD_PHASE.failed) {
-    return (
-      <Section label="Model servers">
-        <SettingsError
-          title="Couldn’t load your model servers"
-          message={endpoints.state.message}
-          onRetry={endpoints.retry}
-        />
-      </Section>
-    );
-  }
-
-  return (
-    <Section label="Model servers">
-      <SettingsRows>
         {servers.map((server) => {
           const health = serverHealth(server);
           return (
@@ -337,7 +222,7 @@ function ModelServersSection() {
                 <Button
                   size="sm"
                   variant={health === "key_refused" ? undefined : "ghost"}
-                  onClick={() => open({ kind: "edit", server })}
+                  onClick={() => onEdit(server)}
                 >
                   {health === "key_refused" ? "Fix" : "Edit"}
                 </Button>
@@ -346,37 +231,80 @@ function ModelServersSection() {
           );
         })}
         <ModelRow
-          title="Add a server"
-          sub="llama.cpp, OpenRouter, or another chat model server."
+          title="Add a provider"
+          sub="OpenAI, Anthropic, Gemini, OpenRouter, llama.cpp, or custom."
           end={
             endpoints.state.kind === LOAD_PHASE.loading ? (
               <SettingsSkeleton width={48} />
             ) : (
-              <Button size="sm" onClick={() => open({ kind: "add" })}>
+              <Button size="sm" onClick={() => onAdd()}>
                 Add
               </Button>
             )
           }
         />
       </SettingsRows>
-      {dialog !== undefined && (
-        <ModelServerDialog
-          key={dialog.key}
-          open={dialog.open}
-          saved={dialog.target.kind === DIALOG_MODE.edit ? dialog.target.server : undefined}
-          onClose={() => closeIfStillShown(dialog.key)}
-          onSaved={() => closeIfStillShown(dialog.key)}
-          onChanged={() => void endpoints.apply(getModelEndpointsApi).catch(endpoints.retry)}
-          onRemoved={(next) => void endpoints.apply(() => Promise.resolve(next))}
+      {endpoints.state.kind === LOAD_PHASE.failed && (
+        <SettingsError
+          title="Couldn’t load your providers"
+          message={endpoints.state.message}
+          onRetry={endpoints.retry}
         />
       )}
     </Section>
   );
 }
 
-function ModelServerDialog({
+function VoiceSection({
+  liveAudioProvider,
+  onConnectOpenAi
+}: {
+  liveAudioProvider: ChatModelEndpoint | undefined;
+  onConnectOpenAi: () => void;
+}) {
+  const dictationEngine = useStore((s) => s.prefs.dictationEngine);
+  const asideLanguage = useStore((s) => s.prefs.asideLanguage);
+  const setPref = useStore((s) => s.setPref);
+
+  return (
+    <Section label="Voice & Aside">
+      <SettingsRows>
+        <SettingsSegmentRow
+          title="Dictation"
+          value={dictationEngine}
+          options={DICTATION_OPTIONS}
+          onChange={(next) => setPref("dictationEngine", next)}
+        />
+        <SettingsSegmentRow
+          title="Aside language"
+          value={asideLanguage}
+          options={ASIDE_LANGUAGE_OPTIONS}
+          onChange={(next) => setPref("asideLanguage", next)}
+        />
+        <ModelRow
+          title="Aside live audio"
+          sub={
+            liveAudioProvider !== undefined
+              ? `Using ${liveAudioProvider.group}.`
+              : "Connect OpenAI above to enable live transcription."
+          }
+          end={
+            liveAudioProvider === undefined ? (
+              <Button size="sm" onClick={onConnectOpenAi}>
+                Connect OpenAI
+              </Button>
+            ) : undefined
+          }
+        />
+      </SettingsRows>
+    </Section>
+  );
+}
+
+function ProviderDialog({
   open,
   saved,
+  initialService,
   onClose,
   onSaved,
   onChanged,
@@ -384,13 +312,16 @@ function ModelServerDialog({
 }: {
   open: boolean;
   saved: ChatModelEndpoint | undefined;
+  initialService: ChatEndpointService | undefined;
   onClose: () => void;
   onSaved: () => void;
   onChanged: () => void;
   onRemoved: (endpoints: ModelEndpoints) => void;
 }) {
   const formId = useId();
-  const [form, setForm] = useState<ServerForm>(() => openServerForm(saved));
+  const [form, setForm] = useState<ServerForm>(() =>
+    openServerForm(saved, initialService ?? "openai")
+  );
   const [serviceSwitched, setServiceSwitched] = useState(false);
   const latestAsk = useRef(0);
   const read = readServerForm(form, saved);
@@ -443,23 +374,26 @@ function ModelServerDialog({
     );
   };
 
+  const hosted = isHostedService(form.service);
+  const autoModels = isAutoDiscoverApi(form.service);
+
   return (
     <Dialog
       open={open}
       onClose={cancel}
       size="md"
-      header={{ title: saved?.group ?? "Add a server" }}
+      header={{ title: saved?.group ?? "Add a provider" }}
       footerStart={
         saved !== undefined && (
           <ConfirmAction
             label={`Remove ${saved.group}`}
             description="Its models leave Arden’s model list. You can add it again later."
-            confirmLabel="Remove server"
+            confirmLabel="Remove provider"
             busy={checking}
             triggerSize="md"
             onConfirm={() => remove(saved)}
           >
-            Remove server
+            Remove provider
           </ConfirmAction>
         )
       }
@@ -488,10 +422,12 @@ function ModelServerDialog({
           save();
         }}
       >
-        <ServiceSwitch
-          services={SERVER_SERVICES}
-          labels={SERVER_SERVICE_LABEL}
+        <Select
+          label="Provider"
+          size="sm"
           value={form.service}
+          options={SERVICE_OPTIONS}
+          disabled={checking}
           onChange={(service) => {
             if (checking) return;
             latestAsk.current += 1;
@@ -499,7 +435,7 @@ function ModelServerDialog({
             setForm(withServerService(service, saved));
           }}
         />
-        {form.service !== "openrouter" && (
+        {!hosted && (
           <Input
             label="Address"
             size="sm"
@@ -513,7 +449,7 @@ function ModelServerDialog({
         {form.service !== "llama.cpp" && (
           <>
             <KeyField
-              autoFocus={!serviceSwitched && form.service === "openrouter"}
+              autoFocus={!serviceSwitched && hosted}
               value={form.key}
               keeps={serverKeepsKey(form, saved)}
               optional={form.service === "custom"}
@@ -522,7 +458,9 @@ function ModelServerDialog({
             <Input
               label="Models"
               size="sm"
-              placeholder="Model names, separated by commas"
+              placeholder={
+                autoModels ? "Optional, separated by commas" : "Model names, separated by commas"
+              }
               spellCheck={false}
               value={form.models}
               onChange={(e) => edit({ models: e.currentTarget.value })}
@@ -535,11 +473,7 @@ function ModelServerDialog({
   );
 }
 
-export function ModelDefaults({
-  only = "chat"
-}: {
-  only?: "chat" | "background-helper";
-}): React.JSX.Element | null {
+function ModelDefaults(): React.JSX.Element {
   const { value: config, error: configError } = serverConfigRemote.useEntry();
   const { value: models, error: modelsError } = serverModelsRemote.useEntry();
   const loadError = configError ?? modelsError;
@@ -549,7 +483,12 @@ export function ModelDefaults({
     return (
       <Section label="Default models">
         <SettingsRows>
-          {["Model for new chats", ROLE_TITLES.background, ROLE_TITLES.helper].map((title) => (
+          {[
+            "Model for new chats",
+            ROLE_TITLES.aside,
+            ROLE_TITLES.background,
+            ROLE_TITLES.helper
+          ].map((title) => (
             <SettingsSettingRow
               key={title}
               title={title}
@@ -577,11 +516,10 @@ export function ModelDefaults({
   if (!chatModel && models.providers.length === 0) {
     return (
       <Section label="Default models">
-        <SettingsEmpty title="No models yet" detail="Sign in to ChatGPT or add a server above." />
+        <SettingsEmpty title="No models yet" detail="Sign in to ChatGPT or add a provider above." />
       </Section>
     );
   }
-  if (only !== "chat" && !SETTINGS_MODEL_KINDS.some((k) => cfg.roles[k].modelId)) return null;
 
   type Slot = {
     key: string;
@@ -590,44 +528,57 @@ export function ModelDefaults({
     effort: string | null;
     role?: ModelRole;
   };
-  const slots: Slot[] =
-    only === "chat"
-      ? [
-          {
-            key: "chat_model",
-            title: "Model for new chats",
-            current: chatModel,
-            effort: chatModel ? (cfg.reasoningByModel[chatModel] ?? null) : null
-          }
-        ]
-      : SETTINGS_MODEL_KINDS.flatMap((role) => {
-          const setup = cfg.roles[role];
-          return setup.modelId
-            ? [
-                {
-                  key: role,
-                  title: ROLE_TITLES[role],
-                  current: setup.modelId,
-                  effort: setup.reasoningEffort ?? cfg.reasoningByModel[setup.modelId] ?? null,
-                  role
-                }
-              ]
-            : [];
-        });
+  const slots: Slot[] = [
+    {
+      key: "chat_model",
+      title: "Model for new chats",
+      current: chatModel,
+      effort: chatModel ? (cfg.reasoningByModel[chatModel] ?? null) : null
+    },
+    ...SETTINGS_MODEL_ROLES.flatMap((role) => {
+      const setup = cfg.roles[role];
+      if (role !== "aside" && !setup.modelId) return [];
+      return [
+        {
+          key: role,
+          title: ROLE_TITLES[role],
+          current: setup.modelId,
+          effort:
+            setup.reasoningEffort ??
+            (setup.modelId ? (cfg.reasoningByModel[setup.modelId] ?? null) : null),
+          role
+        }
+      ];
+    })
+  ];
+
+  const atDefaults = cfg.atDefaults.chat && cfg.atDefaults.roles;
 
   return (
     <>
-      {only === "chat" && (
-        <SettingsPageAction>
-          <RestoreDefaultsButton
-            disabled={cfg.atDefaults.chat}
-            status={{ busy: saving, saved }}
-            noticeTitle="Model defaults restored"
-            restore={() => restoreModelScope("chat", cfg)}
-          />
-        </SettingsPageAction>
-      )}
-      <Section label={only === "chat" ? "Default models" : "Models"}>
+      <SettingsPageAction>
+        <RestoreDefaultsButton
+          disabled={atDefaults}
+          status={{ busy: saving, saved }}
+          noticeTitle="Model defaults restored"
+          restore={async () => {
+            const undos: Array<() => void | Promise<void>> = [];
+            if (!cfg.atDefaults.chat) {
+              const undo = await restoreModelScope("chat", cfg);
+              if (undo !== null) undos.push(undo);
+            }
+            if (!cfg.atDefaults.roles) {
+              const undo = await restoreModelScope("roles", cfg);
+              if (undo !== null) undos.push(undo);
+            }
+            if (undos.length === 0) return null;
+            return async () => {
+              for (const undo of undos) await undo();
+            };
+          }}
+        />
+      </SettingsPageAction>
+      <Section label="Default models">
         <SettingsRows>
           {slots.map((slot) => (
             <SettingsSettingRow

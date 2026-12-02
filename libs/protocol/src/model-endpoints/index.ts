@@ -7,6 +7,7 @@ import {
   ChatEndpointIdSchema,
   ChatEndpointSaveResponseSchema,
   MODEL_ENDPOINT_AUTH,
+  MODEL_ENDPOINT_SOURCE,
   ModelEndpointDraftRequestSchema,
   ModelEndpointSaveResponseSchema,
   ModelEndpointsResponseSchema,
@@ -49,16 +50,25 @@ export const modelEndpointDecoders = {
 
 export const modelEndpointRequests = {
   draft: (draft: ModelEndpointDraft): string =>
-    encodeDraftWire({
-      base_url: draft.baseUrl,
-      format: draft.format,
-      model: draft.model,
-      input: draft.input,
-      auth:
-        draft.auth.kind === MODEL_ENDPOINT_AUTH.bearer
-          ? { kind: MODEL_ENDPOINT_AUTH.bearer, api_key: draft.auth.apiKey }
-          : draft.auth
-    }),
+    encodeDraftWire(
+      draft.source === MODEL_ENDPOINT_SOURCE.provider
+        ? {
+            source: draft.source,
+            provider_id: draft.providerId,
+            model: draft.model
+          }
+        : {
+            source: draft.source,
+            base_url: draft.baseUrl,
+            format: draft.format,
+            model: draft.model,
+            input: draft.input,
+            auth:
+              draft.auth.kind === MODEL_ENDPOINT_AUTH.bearer
+                ? { kind: MODEL_ENDPOINT_AUTH.bearer, api_key: draft.auth.apiKey }
+                : draft.auth
+          }
+    ),
   chatDraft: (draft: ChatEndpointDraft): string =>
     encodeChatDraftWire(
       draft.service === CHAT_ENDPOINT_SERVICE.llamaCpp

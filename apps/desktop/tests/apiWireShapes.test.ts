@@ -73,6 +73,7 @@ test("model endpoints reach the app with camel-case fields", async () => {
 test("a saved search endpoint reaches the app with camel-case fields", async () => {
   replies.set("/model-endpoints/search", { result: "saved", endpoint: searchEndpointWire });
   const saved = await saveModelEndpointApi("search", {
+    source: "custom",
     baseUrl: searchEndpointWire.base_url,
     format: "openai-embeddings",
     model: "embed",

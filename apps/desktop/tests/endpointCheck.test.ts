@@ -26,6 +26,7 @@ describe("the search endpoint form keeps its key through the shared rule", () =>
       health: { state: "works" as const }
     };
     expect(draftOf(openForm(saved), saved)).toEqual({
+      source: "custom",
       baseUrl: "https://openrouter.ai/api/v1",
       format: "openai-embeddings",
       model: "openai/text-embedding-3-small",

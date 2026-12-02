@@ -6,17 +6,7 @@ import {
   type AsideSessionLink
 } from "@arden-hq/protocol/aside"
 import { Schema } from "effect"
-import type { CredentialVault, SecureDocumentTarget } from "../credentials/vault.js"
 import type { FireRedVadWeights } from "./firered-vad.js"
-
-export const ASIDE_KEY_TARGET: SecureDocumentTarget = {
-  documentKey: "aside-openai-key",
-  binding: "aside-openai-key.v1"
-}
-
-export const KeyDocumentSchema = Schema.Struct({
-  apiKey: Schema.NonEmptyString
-})
 
 export const ASIDE_ERROR_REASON = {
   missing_key: "missing_key",
@@ -86,7 +76,7 @@ export interface AsideHoldCommitInput {
 }
 
 export interface AsideServiceOptions {
-  readonly vault?: CredentialVault | undefined
+  readonly resolveApiKey?: (() => string | undefined) | undefined
   readonly envApiKey?: string | undefined
   readonly vadWeights?: FireRedVadWeights | undefined
   readonly turnTimeoutMs?: number | undefined

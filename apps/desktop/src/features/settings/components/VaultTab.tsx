@@ -172,7 +172,10 @@ interface ModelServerKey {
 const readModelServerKeys = async (): Promise<ModelServerKey[]> => {
   const endpoints = await getModelEndpointsApi();
   const search = savedEndpointOf(endpoints.search);
-  const own = search === null ? [] : [{ id: search.kind, title: siteLabel(search.baseUrl) }];
+  const own =
+    search === null || search.auth.kind === "provider"
+      ? []
+      : [{ id: search.kind, title: siteLabel(search.baseUrl) }];
   const chat = endpoints.chat
     .filter((server) => server.auth.kind === "bearer")
     .map((server) => ({ id: `chat:${server.id}`, title: server.group }));

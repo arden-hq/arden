@@ -1,5 +1,5 @@
 import type { ChatCompletionsCompat } from "@arden-hq/loop/providers/chat-completions"
-import { Context, type Effect, Schema, SchemaTransformation } from "effect"
+import { Context, type Effect, Schema } from "effect"
 
 import { storeErrorFields } from "../errors.js"
 
@@ -21,12 +21,13 @@ export type EndpointHealth = typeof EndpointHealthSchema.Type
 
 const StoredEndpointSchema = Schema.Struct({
   baseUrl: Text(2_048),
-  format: Schema.Literal("openai-embeddings"),
+  format: Schema.Literals(["openai-embeddings", "gemini-embeddings"] as const),
   model: Text(512),
   input: Schema.Literals(["text", "text+image"] as const),
   auth: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("bearer") }),
-    Schema.Struct({ kind: Schema.Literal("header"), name: Text(128) })
+    Schema.Struct({ kind: Schema.Literal("header"), name: Text(128) }),
+    Schema.Struct({ kind: Schema.Literal("provider"), providerId: Text(64) })
   ]),
   dimensions: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
   health: EndpointHealthSchema
@@ -85,7 +86,14 @@ const ChatSkipSchema = Schema.Union([
 
 const StoredChatEndpointSchema = Schema.Struct({
   id: Text(64),
-  service: Schema.Literals(["llama.cpp", "openrouter", "custom"] as const),
+  service: Schema.Literals([
+    "openai",
+    "anthropic",
+    "gemini",
+    "openrouter",
+    "llama.cpp",
+    "custom"
+  ] as const),
   baseUrl: Text(2_048),
   auth: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("none") }),
@@ -109,27 +117,10 @@ const StoredChatEndpointsSchema = Schema.Array(StoredChatEndpointSchema).check(
   })
 )
 
-const CurrentModelEndpointSettingsSchema = Schema.Struct({
+export const ModelEndpointSettingsSchema = Schema.Struct({
   search: Schema.NullOr(StoredEndpointSchema),
   chat: StoredChatEndpointsSchema
 })
-
-const StoredModelEndpointSettingsSchema = Schema.Struct({
-  search: Schema.NullOr(StoredEndpointSchema),
-  chat: StoredChatEndpointsSchema,
-  decision: Schema.optionalKey(Schema.Unknown),
-  decisionSource: Schema.optionalKey(Schema.Unknown)
-})
-
-export const ModelEndpointSettingsSchema = StoredModelEndpointSettingsSchema.pipe(
-  Schema.decodeTo(
-    CurrentModelEndpointSettingsSchema,
-    SchemaTransformation.transform({
-      decode: ({ search, chat }) => ({ search, chat }),
-      encode: ({ search, chat }) => ({ search, chat })
-    })
-  )
-)
 
 export type ModelEndpointSettings = typeof ModelEndpointSettingsSchema.Type
 

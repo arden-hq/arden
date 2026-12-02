@@ -1,6 +1,11 @@
 import type { ModelProviderOptions } from "../config/options.js"
 import type { ModelDefinition, ModelHost } from "../models/host.js"
 import {
+  ANTHROPIC_BASE_URL,
+  anthropicProvider,
+  discoverAnthropic
+} from "../providers/anthropic/route.js"
+import {
   CHAT_COMPLETIONS_SERVER,
   DiscoveryError,
   UnreachableError,
@@ -20,6 +25,7 @@ import {
   declaredModel,
   discoveryInput
 } from "../providers/chat-completions/route.js"
+import { GEMINI_BASE_URL, discoverGemini, geminiProvider } from "../providers/gemini/route.js"
 import { CodexLoginError, signedInCredentials } from "../providers/openai-codex/cli-login.js"
 import { makeOpenAiCodexRuntime } from "../providers/openai-codex/runtime.js"
 import {
@@ -192,6 +198,82 @@ export const modelsFor = async (
   if (provider.kind === SERVE_PROVIDER.chatCompletions)
     return chatCompletionsRoute(settings, provider, options)
   const { env } = options
+  if (provider.kind === SERVE_PROVIDER.anthropic) {
+    const key = fromEnv(env, "apiKeyEnv", provider.apiKeyEnv)
+    const baseUrl = (provider.baseUrl ?? ANTHROPIC_BASE_URL).replace(/\/+$/u, "")
+    const wanted =
+      settings.model === undefined ? [] : [settings.model, ...(settings.extraModels ?? [])]
+    const discovered = await discoverAnthropic(
+      { baseUrl, fetch: options.fetch, headers: {}, signal: AbortSignal.timeout(15_000) },
+      wanted,
+      key
+    ).catch((cause) => {
+      throw discoveryFailure(baseUrl, cause)
+    })
+    const [chat, ...extra] = discovered
+    if (chat === undefined) throw new Error("Discovery answered no model")
+    const group = { id: "anthropic", name: "Anthropic" }
+    const def = (model: DiscoveredModel, isChat: boolean): ModelDefinition =>
+      chatCompletionsDefinition({
+        group,
+        model,
+        window: isChat
+          ? loweredLimit(settings, model.contextLimit ?? 200_000)
+          : (model.contextLimit ?? 200_000)
+      })
+    return {
+      provider: anthropicProvider({
+        baseUrl,
+        key,
+        fetch: options.fetch,
+        providerId: group.id,
+        models: discovered
+      }),
+      modelHost: hostOf(
+        settings,
+        def(chat, true),
+        extra.map((model) => def(model, false))
+      )
+    }
+  }
+  if (provider.kind === SERVE_PROVIDER.gemini) {
+    const key = fromEnv(env, "apiKeyEnv", provider.apiKeyEnv)
+    const baseUrl = (provider.baseUrl ?? GEMINI_BASE_URL).replace(/\/+$/u, "")
+    const wanted =
+      settings.model === undefined ? [] : [settings.model, ...(settings.extraModels ?? [])]
+    const discovered = await discoverGemini(
+      { baseUrl, fetch: options.fetch, headers: {}, signal: AbortSignal.timeout(15_000) },
+      wanted,
+      key
+    ).catch((cause) => {
+      throw discoveryFailure(baseUrl, cause)
+    })
+    const [chat, ...extra] = discovered
+    if (chat === undefined) throw new Error("Discovery answered no model")
+    const group = { id: "gemini", name: "Gemini" }
+    const def = (model: DiscoveredModel, isChat: boolean): ModelDefinition =>
+      chatCompletionsDefinition({
+        group,
+        model,
+        window: isChat
+          ? loweredLimit(settings, model.contextLimit ?? 1_048_576)
+          : (model.contextLimit ?? 1_048_576)
+      })
+    return {
+      provider: geminiProvider({
+        baseUrl,
+        key,
+        fetch: options.fetch,
+        providerId: group.id,
+        models: discovered
+      }),
+      modelHost: hostOf(
+        settings,
+        def(chat, true),
+        extra.map((model) => def(model, false))
+      )
+    }
+  }
   if (provider.kind === SERVE_PROVIDER.responses) {
     const credential = { accessToken: fromEnv(env, "apiKeyEnv", provider.apiKeyEnv) }
     const limit = settings.contextLimit as number

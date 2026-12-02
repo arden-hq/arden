@@ -11,7 +11,7 @@ export type ThemeChoice = (typeof THEME_CHOICE)[keyof typeof THEME_CHOICE];
 export const LINK_OPEN_BEHAVIOR = { system: "system", arden: "arden" } as const;
 export type LinkOpenBehavior = (typeof LINK_OPEN_BEHAVIOR)[keyof typeof LINK_OPEN_BEHAVIOR];
 
-export const DICTATION_ENGINE = { chatgpt: "chatgpt", mac: "mac" } as const;
+export const DICTATION_ENGINE = { chatgpt: "chatgpt", openai: "openai", mac: "mac" } as const;
 export type DictationEngine = (typeof DICTATION_ENGINE)[keyof typeof DICTATION_ENGINE];
 export type { NotificationLevel };
 

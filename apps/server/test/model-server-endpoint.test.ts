@@ -261,6 +261,7 @@ describe("the model server beside the signed-in account", () => {
           baseUrl: llama.baseUrl,
           host: llama.host,
           group: "llama.cpp",
+          capabilities: ["chat"],
           auth: { kind: "none" },
           models: [{ id: GEMMA, contextWindow: 32_768, imageInput: false }],
           skipped: [],

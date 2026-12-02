@@ -3,6 +3,7 @@ import type { LocalModelInfo, LocalModelsStatus } from "@arden-hq/protocol/local
 import {
   MODEL_ENDPOINT_SLOT,
   SEARCH_ENDPOINT_MODEL_ID,
+  type ChatModelEndpoint,
   type ModelEndpoint,
   type ModelEndpointKind
 } from "@arden-hq/protocol/model-endpoints";
@@ -21,6 +22,7 @@ import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { Input } from "@/components/ui/Input";
 import { LabeledField } from "@/components/ui/LabeledField";
 import { Meter, MeterField } from "@/components/ui/Meter";
+import { Select } from "@/components/ui/Select";
 import { StatusMark } from "@/components/ui/StatusMark";
 import {
   SettingsDataRow,
@@ -45,15 +47,16 @@ import {
 import {
   checkOf,
   draftOf,
-  ENDPOINT_PRESETS,
-  ENDPOINT_SERVICES,
+  embeddingProvidersOf,
+  ENDPOINT_MODES,
   keyRefused,
   openForm,
   savedEndpointOf,
   savedKeyAt,
-  withEndpointService,
+  withEndpointMode,
+  withEndpointProvider,
   type EndpointForm,
-  type EndpointService
+  type EndpointMode
 } from "@/features/settings/lib/endpointForm";
 import {
   downloadOf,
@@ -66,7 +69,7 @@ import {
   type SearchSource,
   type SearchView
 } from "@/features/settings/lib/searchModel";
-import { useEmbeddingStatus, useLocalModels, useModelEndpoints } from "@/hooks/useModelReads";
+import { useEmbeddingStatus, useLocalModels, type useModelEndpoints } from "@/hooks/useModelReads";
 import { useMutationState } from "@/hooks/useMutationState";
 import { LOAD_PHASE } from "@/lib/data/loadView";
 import { useMirror } from "@/lib/react/useMirror";
@@ -77,13 +80,13 @@ const SEARCH_MODELS: Record<string, { readonly name: string; readonly sub: strin
     sub: "Small and fast. Many languages."
   }
 };
-const SERVICE_LABEL: Record<EndpointService, string> = {
-  openrouter: ENDPOINT_PRESETS.openrouter.label,
+const MODE_LABEL: Record<EndpointMode, string> = {
+  provider: "Saved provider",
   custom: "Custom"
 };
 const SOURCE_OPTIONS: ReadonlyArray<{ value: SearchSource; label: string }> = [
   { value: "local", label: "On this Mac" },
-  { value: "endpoint", label: "Your endpoint" },
+  { value: "endpoint", label: "Provider" },
   { value: "off", label: "Off" }
 ];
 const REINDEX_ACTION: Record<SearchReindex["kind"], string> = {
@@ -130,7 +133,7 @@ export function ModelRow({
   return <SettingsDataRow columns="model" title={title} sub={sub} cell={status} end={end} />;
 }
 
-export function ServiceSwitch<S extends string>({
+function ServiceSwitch<S extends string>({
   services,
   labels,
   value,
@@ -202,7 +205,11 @@ export function CheckLine({ words }: { words: CheckWords | undefined }): React.J
   );
 }
 
-function endpointCheckLine(form: EndpointForm, filled: boolean): CheckWords | undefined {
+function endpointCheckLine(
+  form: EndpointForm,
+  filled: boolean,
+  host: string
+): CheckWords | undefined {
   switch (form.check.kind) {
     case "checking":
       return CHECKING;
@@ -211,11 +218,15 @@ function endpointCheckLine(form: EndpointForm, filled: boolean): CheckWords | un
     case "refused":
       return KEY_REFUSED;
     case "format":
-      return badWords("The answer was not in the OpenAI embeddings format.");
+      return badWords("The answer was not in the expected embeddings format.");
     case "unreachable":
-      return unreachableWords(hostOf(form.url));
+      return unreachableWords(host);
     case "empty":
       if (filled) return undefined;
+      if (form.mode === "provider") {
+        if (form.providerId === "") return missingWords(["a provider"]);
+        return missingWords(["the model"]);
+      }
       if (form.url === "" || form.model === "") return missingWords(["the address", "the model"]);
       return missingWords([form.header ? "the header" : "the key"]);
   }
@@ -225,12 +236,14 @@ function EndpointFormBlock({
   kind,
   form,
   saved,
+  providers,
   onChange,
   onSaved
 }: {
   kind: ModelEndpointKind;
   form: EndpointForm;
   saved: ModelEndpoint | null;
+  providers: ReadonlyArray<ChatModelEndpoint>;
   onChange: (next: EndpointForm) => void;
   onSaved: (endpoint: ModelEndpoint) => void;
 }) {
@@ -238,6 +251,8 @@ function EndpointFormBlock({
     onChange({ ...form, ...patch, check: { kind: "empty" } });
   const draft = draftOf(form, saved);
   const filled = draft !== undefined;
+  const activeProvider = providers.find((p) => p.id === form.providerId);
+  const checkHost = form.mode === "provider" ? (activeProvider?.host ?? "") : hostOf(form.url);
   const check = () => {
     if (draft === undefined) return;
     onChange({ ...form, check: { kind: "checking" } });
@@ -251,13 +266,26 @@ function EndpointFormBlock({
   };
   return (
     <CardBlock kind="joined-form">
-      <ServiceSwitch
-        services={ENDPOINT_SERVICES}
-        labels={SERVICE_LABEL}
-        value={form.service}
-        onChange={(service) => onChange(withEndpointService(form, service, saved))}
-      />
-      {form.service === "custom" && (
+      {providers.length > 0 && (
+        <ServiceSwitch
+          services={ENDPOINT_MODES}
+          labels={MODE_LABEL}
+          value={form.mode}
+          onChange={(mode) => onChange(withEndpointMode(form, mode, saved, providers))}
+        />
+      )}
+      {form.mode === "provider" && providers.length > 0 ? (
+        <Select
+          label="Provider"
+          size="sm"
+          value={form.providerId}
+          options={providers.map((p) => ({ value: p.id, label: p.group }))}
+          onChange={(id) => {
+            const chosen = providers.find((p) => p.id === id);
+            if (chosen !== undefined) onChange(withEndpointProvider(form, chosen, saved));
+          }}
+        />
+      ) : (
         <>
           <Input
             label="Address"
@@ -268,35 +296,35 @@ function EndpointFormBlock({
             onChange={(e) => edit({ url: e.currentTarget.value })}
           />
           <Input label="Format" size="sm" readOnly value="OpenAI embeddings" />
+          {form.header ? (
+            <LabeledField label="Header">
+              <FieldPair split="wide-end">
+                <Input
+                  size="sm"
+                  placeholder="Name"
+                  spellCheck={false}
+                  aria-label="Header name"
+                  value={form.headerName}
+                  onChange={(e) => edit({ headerName: e.currentTarget.value })}
+                />
+                <Input
+                  size="sm"
+                  type="password"
+                  placeholder="Value"
+                  aria-label="Header value"
+                  value={form.headerValue}
+                  onChange={(e) => edit({ headerValue: e.currentTarget.value })}
+                />
+              </FieldPair>
+            </LabeledField>
+          ) : (
+            <KeyField
+              value={form.key}
+              keeps={keepsKey({ url: form.url, savedKeyAt: savedKeyAt(saved) })}
+              onChange={(key) => edit({ key })}
+            />
+          )}
         </>
-      )}
-      {form.header ? (
-        <LabeledField label="Header">
-          <FieldPair split="wide-end">
-            <Input
-              size="sm"
-              placeholder="Name"
-              spellCheck={false}
-              aria-label="Header name"
-              value={form.headerName}
-              onChange={(e) => edit({ headerName: e.currentTarget.value })}
-            />
-            <Input
-              size="sm"
-              type="password"
-              placeholder="Value"
-              aria-label="Header value"
-              value={form.headerValue}
-              onChange={(e) => edit({ headerValue: e.currentTarget.value })}
-            />
-          </FieldPair>
-        </LabeledField>
-      ) : (
-        <KeyField
-          value={form.key}
-          keeps={keepsKey({ url: form.url, savedKeyAt: savedKeyAt(saved) })}
-          onChange={(key) => edit({ key })}
-        />
       )}
       <Input
         label="Model"
@@ -307,10 +335,12 @@ function EndpointFormBlock({
         onChange={(e) => edit({ model: e.currentTarget.value })}
       />
       <Stack row nowrap gap="md">
-        <CheckLine words={endpointCheckLine(form, filled)} />
-        <SettingsLink onClick={() => edit({ header: !form.header })}>
-          {form.header ? "Use a key" : "Use a header"}
-        </SettingsLink>
+        <CheckLine words={endpointCheckLine(form, filled, checkHost)} />
+        {form.mode === "custom" && (
+          <SettingsLink onClick={() => edit({ header: !form.header })}>
+            {form.header ? "Use a key" : "Use a header"}
+          </SettingsLink>
+        )}
         <Button size="sm" disabled={!filled || form.check.kind === "checking"} onClick={check}>
           Check
         </Button>
@@ -319,10 +349,13 @@ function EndpointFormBlock({
   );
 }
 
-export function ModelSourceSections(): React.JSX.Element {
+export function ModelSourceSections({
+  endpoints
+}: {
+  endpoints: ReturnType<typeof useModelEndpoints>;
+}): React.JSX.Element {
   const embedding = useEmbeddingStatus();
   const local = useLocalModels();
-  const endpoints = useModelEndpoints();
   const [failureTitle, setFailureTitle] = useState("");
   const { error: failure, run: runChange } = useMutationState();
 
@@ -364,6 +397,11 @@ export function ModelSourceSections(): React.JSX.Element {
             endpoints.state.kind === LOAD_PHASE.ready
               ? savedEndpointOf(endpoints.state.value.search)
               : undefined
+          }
+          providers={
+            endpoints.state.kind === LOAD_PHASE.ready
+              ? embeddingProvidersOf(endpoints.state.value.chat)
+              : []
           }
           runIndex={run("Couldn’t change the search model", embedding.apply)}
           runLocal={run("Couldn’t change the download", local.apply)}
@@ -470,6 +508,7 @@ function SearchModelSection({
   status,
   local,
   endpoint,
+  providers,
   runIndex,
   runLocal,
   onEndpointSaved
@@ -477,6 +516,7 @@ function SearchModelSection({
   status: EmbeddingIndexStatus;
   local: LocalModelsStatus | undefined;
   endpoint: ModelEndpoint | null | undefined;
+  providers: ReadonlyArray<ChatModelEndpoint>;
   runIndex: (change: () => Promise<EmbeddingIndexStatus>) => void;
   runLocal: (change: () => Promise<LocalModelsStatus>) => void;
   onEndpointSaved: (endpoint: ModelEndpoint) => void;
@@ -585,7 +625,10 @@ function SearchModelSection({
   };
 
   const epWorks = form?.check.kind === "works";
-  let epSub: ReactNode = "OpenRouter, or a service with OpenAI embeddings.";
+  let epSub: ReactNode =
+    providers.length > 0
+      ? "Uses a saved provider, or a custom embeddings endpoint."
+      : "OpenAI, Gemini, OpenRouter, or a custom embeddings endpoint.";
   if (broken) {
     epSub = (
       <Text as="span" size="label" tone="bad">
@@ -593,9 +636,14 @@ function SearchModelSection({
       </Text>
     );
   } else if (endpoint) {
+    const auth = endpoint.auth;
+    const providerGroup =
+      auth.kind === "provider" ? providers.find((p) => p.id === auth.providerId)?.group : undefined;
     epSub =
       tightSub(SEARCH_ENDPOINT_MODEL_ID) ??
-      (form === undefined || epWorks ? `${endpoint.model} on ${hostOf(endpoint.baseUrl)}.` : epSub);
+      (form === undefined || epWorks
+        ? `${endpoint.model} on ${providerGroup ?? hostOf(endpoint.baseUrl)}.`
+        : epSub);
   }
 
   let epStatus: ReactNode;
@@ -610,7 +658,7 @@ function SearchModelSection({
   let epEnd: ReactNode;
   if (!endpoint && form === undefined) {
     epEnd = (
-      <Button size="sm" onClick={() => setForm(openForm(null))}>
+      <Button size="sm" onClick={() => setForm(openForm(null, providers))}>
         Set up
       </Button>
     );
@@ -618,7 +666,7 @@ function SearchModelSection({
     const inUse = active === SEARCH_ENDPOINT_MODEL_ID || reindex?.to === SEARCH_ENDPOINT_MODEL_ID;
     if (broken && form === undefined) {
       epEnd = (
-        <Button size="sm" onClick={() => setForm(openForm(endpoint))}>
+        <Button size="sm" onClick={() => setForm(openForm(endpoint, providers))}>
           Fix
         </Button>
       );
@@ -626,7 +674,7 @@ function SearchModelSection({
       epEnd = epWorks && !inUse ? choiceOrSpace(SEARCH_ENDPOINT_MODEL_ID) : undefined;
     } else if (inUse) {
       epEnd = (
-        <Button size="sm" variant="ghost" onClick={() => setForm(openForm(endpoint))}>
+        <Button size="sm" variant="ghost" onClick={() => setForm(openForm(endpoint, providers))}>
           Edit
         </Button>
       );
@@ -720,13 +768,14 @@ function SearchModelSection({
         {source === "local" &&
           (local?.models ?? []).filter((m) => m.kind === "embedding").map(downloadRow)}
         {source === "endpoint" && endpoint !== undefined && (
-          <ModelRow title="Your endpoint" sub={epSub} status={epStatus} end={epEnd} />
+          <ModelRow title="Search provider" sub={epSub} status={epStatus} end={epEnd} />
         )}
         {source === "endpoint" && endpoint !== undefined && form !== undefined && (
           <EndpointFormBlock
             kind="search"
             form={form}
             saved={endpoint}
+            providers={providers}
             onChange={setForm}
             onSaved={onEndpointSaved}
           />

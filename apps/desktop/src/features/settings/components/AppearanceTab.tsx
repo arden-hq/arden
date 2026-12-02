@@ -29,7 +29,6 @@ import {
   HAND_CAPTURE_BOTH_COMMAND,
   useStore,
   type CornerProfile,
-  type DictationEngine,
   type LinkOpenBehavior,
   type NotificationLevel,
   type Prefs,
@@ -53,7 +52,6 @@ const APPEARANCE_KEYS = [
   "quickCaptureShortcut",
   "handCaptureShortcut",
   "notificationLevel",
-  "dictationEngine",
   "automaticUpdates"
 ] as const;
 type AppearanceKey = (typeof APPEARANCE_KEYS)[number];
@@ -77,10 +75,6 @@ const NOTIFICATIONS: ReadonlyArray<{ value: NotificationLevel; label: string }> 
   { value: "off", label: "Off" },
   { value: "needs_you", label: "Questions & approvals" },
   { value: "everything", label: "Everything" }
-];
-const DICTATIONS: ReadonlyArray<{ value: DictationEngine; label: string }> = [
-  { value: "chatgpt", label: "ChatGPT" },
-  { value: "mac", label: "On this Mac" }
 ];
 const LINK_OPENS: ReadonlyArray<{ value: LinkOpenBehavior; label: string }> = [
   { value: "system", label: "Your browser" },
@@ -207,12 +201,6 @@ export function AppearanceTab(): React.JSX.Element {
             value={prefs.notificationLevel}
             options={NOTIFICATIONS}
             onChange={(v) => setPref("notificationLevel", v)}
-          />
-          <SettingsSegmentRow
-            title="Dictation"
-            value={prefs.dictationEngine}
-            options={DICTATIONS}
-            onChange={(v) => setPref("dictationEngine", v)}
           />
         </SettingsRows>
       </Section>

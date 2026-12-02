@@ -11,12 +11,15 @@ import {
   CHAT_ENDPOINT_MIN_WINDOW,
   CHAT_ENDPOINT_SERVICE,
   MODEL_ENDPOINT_RESULT,
+  PROVIDER_CAPABILITY,
   type ChatEndpointCheckFailure,
   type ChatEndpointService,
-  type ChatEndpointSkip
+  type ChatEndpointSkip,
+  type ProviderCapability
 } from "@arden-hq/protocol/model-endpoints"
 import { errorMessage } from "@arden-hq/std/errors"
 import { BASE_URL_ISSUE, baseUrlIssue } from "@arden-hq/std/url"
+import { anthropicProvider, discoverAnthropic } from "../../providers/anthropic/route.js"
 import {
   discoverOpenRouter,
   DISCOVERY_FAILURE,
@@ -24,7 +27,6 @@ import {
   LLAMA_LISTING,
   listLlamaCpp,
   UnreachableError,
-  type ChatCompletionsServer,
   type DiscoveredModel,
   type DiscoveryFailure
 } from "../../providers/chat-completions/discovery.js"
@@ -37,6 +39,8 @@ import {
   discoveryInput,
   type ChatCompletionsConnection
 } from "../../providers/chat-completions/route.js"
+import { discoverGemini, geminiProvider } from "../../providers/gemini/route.js"
+import { discoverOpenAiApi, openAiApiProvider } from "../../providers/openai-api/route.js"
 import { CODEX_MODEL_PREFIX } from "../../providers/openai-codex/runtime.js"
 import type {
   StoredChatEndpoint,
@@ -45,11 +49,32 @@ import type {
 import type { ModelDefinition } from "../host.js"
 import { type EndpointFailureReason, failureForStatus } from "./failure.js"
 
-const SERVER_OF: Record<ChatEndpointService, ChatCompletionsServer> = {
-  "llama.cpp": "llama.cpp",
-  openrouter: "openrouter",
-  custom: "generic"
+const SERVICE_GROUP_NAME: Record<ChatEndpointService, string | undefined> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  gemini: "Gemini",
+  openrouter: CHAT_COMPLETIONS_HOSTS.openrouter.name,
+  "llama.cpp": CHAT_COMPLETIONS_HOSTS["llama.cpp"].name,
+  custom: undefined
 }
+
+const SERVICE_CAPABILITIES: Record<ChatEndpointService, ReadonlyArray<ProviderCapability>> = {
+  openai: [
+    PROVIDER_CAPABILITY.chat,
+    PROVIDER_CAPABILITY.embeddings,
+    PROVIDER_CAPABILITY.dictation,
+    PROVIDER_CAPABILITY.liveTranscription
+  ],
+  anthropic: [PROVIDER_CAPABILITY.chat],
+  gemini: [PROVIDER_CAPABILITY.chat, PROVIDER_CAPABILITY.embeddings],
+  openrouter: [PROVIDER_CAPABILITY.chat, PROVIDER_CAPABILITY.embeddings],
+  "llama.cpp": [PROVIDER_CAPABILITY.chat],
+  custom: [PROVIDER_CAPABILITY.chat]
+}
+
+export const providerCapabilities = (
+  service: ChatEndpointService
+): ReadonlyArray<ProviderCapability> => SERVICE_CAPABILITIES[service]
 
 export interface ChatServerIdentity {
   readonly id: string
@@ -62,10 +87,7 @@ export const chatGroups = (
 ): ReadonlyMap<string, ModelDefinition["provider"]> => {
   const named = servers.map((server) => {
     const host = new URL(server.baseUrl).host
-    const name =
-      server.service === CHAT_ENDPOINT_SERVICE.custom
-        ? host
-        : CHAT_COMPLETIONS_HOSTS[SERVER_OF[server.service]].name
+    const name = SERVICE_GROUP_NAME[server.service] ?? host
     return { id: server.id, host, name }
   })
   const shared = (name: string) => named.filter((server) => server.name === name).length > 1
@@ -87,7 +109,10 @@ export type TakenModels = ReadonlyMap<string, string>
 
 export type ChatEndpointTarget = (
   | { readonly service: "llama.cpp" }
-  | { readonly service: "openrouter" | "custom"; readonly models: ReadonlyArray<string> }
+  | {
+      readonly service: "openai" | "anthropic" | "gemini" | "openrouter" | "custom"
+      readonly models: ReadonlyArray<string>
+    }
 ) & {
   readonly baseUrl: string
   readonly key: string | undefined
@@ -105,6 +130,47 @@ export type ChatDiscovery =
 const DISCOVERY_TIMEOUT_MS = 15_000
 const CHECK_CHAT_TIMEOUT_WITH_MODEL_LOAD_MS = 60_000
 const CHECK_OUTPUT_TOKENS = 32
+
+const buildProviderFor = (input: {
+  readonly service: ChatEndpointService
+  readonly connection: ChatCompletionsConnection
+  readonly providerId: string
+  readonly models: ReadonlyArray<DiscoveredModel>
+}): ModelProvider => {
+  switch (input.service) {
+    case CHAT_ENDPOINT_SERVICE.openai:
+      return openAiApiProvider({
+        baseUrl: input.connection.baseUrl,
+        key: input.connection.key,
+        fetch: input.connection.fetch,
+        providerId: input.providerId
+      })
+    case CHAT_ENDPOINT_SERVICE.anthropic:
+      return anthropicProvider({
+        baseUrl: input.connection.baseUrl,
+        key: input.connection.key,
+        fetch: input.connection.fetch,
+        providerId: input.providerId,
+        models: input.models
+      })
+    case CHAT_ENDPOINT_SERVICE.gemini:
+      return geminiProvider({
+        baseUrl: input.connection.baseUrl,
+        key: input.connection.key,
+        fetch: input.connection.fetch,
+        providerId: input.providerId,
+        models: input.models
+      })
+    case CHAT_ENDPOINT_SERVICE.openrouter:
+    case CHAT_ENDPOINT_SERVICE.llamaCpp:
+    case CHAT_ENDPOINT_SERVICE.custom:
+      return chatCompletionsProvider({
+        connection: input.connection,
+        providerId: input.providerId,
+        models: input.models
+      })
+  }
+}
 
 export const discoverChatEndpoint = async (
   target: ChatEndpointTarget,
@@ -128,6 +194,33 @@ export const discoverChatEndpoint = async (
               : { kind: JUDGED.skipped, skip: skipOf(entry.id, entry.failure) }
           ),
           { named: false, taken }
+        )
+      }
+      case CHAT_ENDPOINT_SERVICE.openai: {
+        if (target.key === undefined)
+          return { result: "key_refused", message: "OpenAI needs an API key" }
+        const models = await discoverOpenAiApi(input, target.models)
+        return offered(
+          models.map((model) => judged(model, taken)),
+          { named: target.models.length > 0, taken }
+        )
+      }
+      case CHAT_ENDPOINT_SERVICE.anthropic: {
+        if (target.key === undefined)
+          return { result: "key_refused", message: "Anthropic needs an API key" }
+        const models = await discoverAnthropic(input, target.models, target.key)
+        return offered(
+          models.map((model) => judged(model, taken)),
+          { named: target.models.length > 0, taken }
+        )
+      }
+      case CHAT_ENDPOINT_SERVICE.gemini: {
+        if (target.key === undefined)
+          return { result: "key_refused", message: "Gemini needs an API key" }
+        const models = await discoverGemini(input, target.models, target.key)
+        return offered(
+          models.map((model) => judged(model, taken)),
+          { named: target.models.length > 0, taken }
         )
       }
       case CHAT_ENDPOINT_SERVICE.openrouter:
@@ -175,9 +268,10 @@ export const checkChatEndpoint = async (
   const [first] = discovered.models
   if (first === undefined) throw new Error("A working discovery offers a model")
   const answered = await askOnce({
-    provider: chatCompletionsProvider({
+    provider: buildProviderFor({
+      service: target.service,
       connection: connectionOf(target),
-      providerId: CHAT_COMPLETIONS_HOSTS[SERVER_OF[target.service]].id,
+      providerId: target.service,
       models: [discoveredOf(first)]
     }),
     model: first,
@@ -205,12 +299,14 @@ export const serverModels = (input: {
     key: input.key,
     fetch: input.fetch
   })
+  const discovered = stored.models.map(discoveredOf)
   return {
     provider: observed(
-      chatCompletionsProvider({
+      buildProviderFor({
+        service: stored.service,
         connection,
         providerId: group.id,
-        models: stored.models.map(discoveredOf)
+        models: discovered
       }),
       input.report
     ),

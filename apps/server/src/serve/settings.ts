@@ -22,6 +22,8 @@ export const SERVE_PROVIDER = {
   responses: "responses",
   codex: "codex",
   chatCompletions: "chat-completions",
+  anthropic: "anthropic",
+  gemini: "gemini",
   codexLogin: "codex-login"
 } as const
 
@@ -47,6 +49,16 @@ const SettingsSchema = Schema.Struct({
         baseUrl: text,
         apiKeyEnv: Schema.optionalKey(text),
         server: Schema.optionalKey(Schema.Literals(CHAT_COMPLETIONS_SERVERS))
+      }),
+      Schema.Struct({
+        kind: Schema.Literal(SERVE_PROVIDER.anthropic),
+        baseUrl: Schema.optionalKey(text),
+        apiKeyEnv: text
+      }),
+      Schema.Struct({
+        kind: Schema.Literal(SERVE_PROVIDER.gemini),
+        baseUrl: Schema.optionalKey(text),
+        apiKeyEnv: text
       }),
       Schema.Struct({ kind: Schema.Literal(SERVE_PROVIDER.codexLogin) })
     ])
@@ -93,13 +105,20 @@ const SettingsSchema = Schema.Struct({
   keepAutomations: Schema.optionalKey(names),
   mcpServers: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({
-        name: text,
-        command: text,
-        args: Schema.Array(Schema.String),
-        cwd: Schema.optionalKey(text),
-        environment: Schema.optionalKey(Schema.Record(text, text))
-      })
+      Schema.Union([
+        Schema.Struct({
+          name: text,
+          command: text,
+          args: Schema.Array(Schema.String),
+          cwd: Schema.optionalKey(text),
+          environment: Schema.optionalKey(Schema.Record(text, text))
+        }),
+        Schema.Struct({
+          name: text,
+          url: text,
+          headers: Schema.optionalKey(Schema.Record(text, text))
+        })
+      ])
     )
   ),
   skillRoots: Schema.optionalKey(Schema.Array(absolute)),
@@ -153,7 +172,8 @@ export const parseSettings = (value: unknown): Settings => {
         `Invalid settings: \`${field}\` must be \`model\` or one of \`extraModels\``
       )
   const provider = settings.provider
-  if (provider !== undefined && "baseUrl" in provider) checkBaseUrl(provider)
+  if (provider !== undefined && "baseUrl" in provider && provider.baseUrl !== undefined)
+    checkBaseUrl({ ...provider, baseUrl: provider.baseUrl })
   if (provider?.kind === SERVE_PROVIDER.responses)
     requireFields(settings, "a `responses` provider", ["model", "contextLimit"])
   if (provider?.kind === SERVE_PROVIDER.chatCompletions && provider.server !== undefined)
@@ -161,7 +181,11 @@ export const parseSettings = (value: unknown): Settings => {
   return settings
 }
 
-type BaseUrlProvider = Extract<NonNullable<Settings["provider"]>, { readonly baseUrl: string }>
+type BaseUrlProvider = {
+  readonly kind: (typeof SERVE_PROVIDER)[keyof typeof SERVE_PROVIDER]
+  readonly baseUrl: string
+  readonly apiKeyEnv?: string | undefined
+}
 
 const checkBaseUrl = (provider: BaseUrlProvider): void => {
   const issue = baseUrlIssue(provider.baseUrl, {

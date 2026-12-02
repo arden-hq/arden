@@ -22,22 +22,39 @@ import {
 import { ENDPOINT_PRESETS } from "@/features/settings/lib/endpointForm";
 
 export const SERVER_SERVICES: ReadonlyArray<ChatEndpointService> = [
-  "llama.cpp",
+  "openai",
+  "anthropic",
+  "gemini",
   "openrouter",
+  "llama.cpp",
   "custom"
 ];
 export const SERVER_SERVICE_LABEL: Record<ChatEndpointService, string> = {
-  "llama.cpp": "llama.cpp",
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  gemini: "Gemini",
   openrouter: ENDPOINT_PRESETS.openrouter.label,
+  "llama.cpp": "llama.cpp",
   custom: "Custom"
 };
 export const LLAMA_CPP_ADDRESS = "http://127.0.0.1:8080/v1";
 
 const SERVICE_ADDRESS: Record<ChatEndpointService, string> = {
-  "llama.cpp": LLAMA_CPP_ADDRESS,
+  openai: "https://api.openai.com/v1",
+  anthropic: "https://api.anthropic.com/v1",
+  gemini: "https://generativelanguage.googleapis.com/v1beta",
   openrouter: ENDPOINT_PRESETS.openrouter.url,
+  "llama.cpp": LLAMA_CPP_ADDRESS,
   custom: ""
 };
+export const isHostedService = (service: ChatEndpointService): boolean =>
+  service === "openai" ||
+  service === "anthropic" ||
+  service === "gemini" ||
+  service === "openrouter";
+export const isAutoDiscoverApi = (service: ChatEndpointService): boolean =>
+  service === "openai" || service === "anthropic" || service === "gemini";
+
 const ADDRESS_REFUSED: Record<
   Extract<ChatEndpointCheck, { readonly result: "address_refused" }>["issue"],
   string
@@ -73,7 +90,7 @@ export type ServerHealth = "works" | "unreachable" | "key_refused";
 
 const IDLE: ServerCheck = { kind: "idle" };
 const baseUrlOf = (form: ServerForm): string =>
-  form.service === "openrouter" ? SERVICE_ADDRESS.openrouter : form.address.trim();
+  isHostedService(form.service) ? SERVICE_ADDRESS[form.service] : form.address.trim();
 const savedKeyAt = (saved: ChatModelEndpoint | undefined): string | undefined =>
   saved?.auth.kind === "bearer" ? saved.baseUrl : undefined;
 const windowWords = (tokens: number): string => `${Math.round(tokens / 1024)}k`;
@@ -82,9 +99,19 @@ const aWindow = (tokens: number): string => {
   return `${SAID_WITH_A_VOWEL.test(words) ? "an" : "a"} ${words} window`;
 };
 
-export function openServerForm(saved: ChatModelEndpoint | undefined): ServerForm {
-  if (saved === undefined)
-    return { service: "llama.cpp", address: LLAMA_CPP_ADDRESS, key: "", models: "", check: IDLE };
+export function openServerForm(
+  saved: ChatModelEndpoint | undefined,
+  initialService: ChatEndpointService = "openai"
+): ServerForm {
+  if (saved === undefined) {
+    return {
+      service: initialService,
+      address: SERVICE_ADDRESS[initialService],
+      key: "",
+      models: "",
+      check: IDLE
+    };
+  }
   return {
     service: saved.service,
     address: saved.baseUrl,
@@ -99,7 +126,7 @@ export function withServerService(
   saved: ChatModelEndpoint | undefined
 ): ServerForm {
   if (saved?.service === service) return openServerForm(saved);
-  return { ...openServerForm(undefined), service, address: SERVICE_ADDRESS[service] };
+  return openServerForm(undefined, service);
 }
 
 export const parseModelNames = (text: string): ReadonlyArray<string> => [
@@ -125,10 +152,12 @@ export function readServerForm(form: ServerForm, saved: ChatModelEndpoint | unde
       ? { kind: "missing", missing: ["the address"] }
       : { kind: "draft", draft: { service: "llama.cpp", baseUrl, auth } };
   const models = parseModelNames(form.models);
+  const needsKey = isHostedService(form.service);
+  const needsModels = form.service === "openrouter" || form.service === "custom";
   const missing = [
     ...(baseUrl === "" ? ["the address"] : []),
-    ...(form.service === "openrouter" && key === undefined ? ["the key"] : []),
-    ...(models.length === 0 ? ["a model"] : [])
+    ...(needsKey && key === undefined ? ["the key"] : []),
+    ...(needsModels && models.length === 0 ? ["a model"] : [])
   ];
   return missing.length > 0
     ? { kind: "missing", missing }
@@ -162,7 +191,7 @@ function checkWords(check: ChatEndpointCheck, host: string): CheckWords {
     case MODEL_ENDPOINT_RESULT.unreachable:
       return unreachableWords(host);
     case MODEL_ENDPOINT_RESULT.wrongFormat:
-      return badWords("The answer was not in the OpenAI chat format.");
+      return badWords("The answer was not in the expected model format.");
     case MODEL_ENDPOINT_RESULT.addressRefused:
       return badWords(ADDRESS_REFUSED[check.issue]);
     case MODEL_ENDPOINT_RESULT.noToolCalls:
@@ -176,12 +205,12 @@ function checkWords(check: ChatEndpointCheck, host: string): CheckWords {
         `The server does not report the window of ${check.model}. Load the model, then check again.`
       );
     case MODEL_ENDPOINT_RESULT.noModel:
-      return badWords("The server lists no models. Load one, then check again.");
+      return badWords("No usable models were found.");
     case MODEL_ENDPOINT_RESULT.modelMissing:
-      return badWords(`The server does not have ${check.model}. Check the name.`);
+      return badWords(`The provider does not have ${check.model}. Check the name.`);
     case MODEL_ENDPOINT_RESULT.modelTaken:
       return badWords(
-        `${check.model} is already in Arden’s model list. A model can be on one server only.`
+        `${check.model} is already in Arden’s model list. A model can be on one provider only.`
       );
   }
 }
@@ -204,16 +233,18 @@ export function serverFormWords(
       if (read.kind === "missing") return missingWords(read.missing);
       if (saved !== undefined && saved.skipped.length > 0)
         return hintWords(saved.skipped.map(skipWords).join(" "));
-      return form.service === "llama.cpp"
-        ? hintWords("Arden reads the model list from the server.")
-        : undefined;
+      if (form.service === "llama.cpp")
+        return hintWords("Arden reads the model list from the server.");
+      if (isAutoDiscoverApi(form.service) && form.models.trim() === "")
+        return hintWords("Leave models empty to use the account’s available models.");
+      return undefined;
     }
   }
 }
 
 export function serverDetail(server: ChatModelEndpoint): string {
   const offered =
-    server.service === "llama.cpp"
+    server.service === "llama.cpp" || isAutoDiscoverApi(server.service)
       ? `${countOf(server.models.length, "model")} on ${server.host}.`
       : `${listWords(server.models.map((model) => model.id))} on ${server.host}.`;
   return server.skipped.length === 0

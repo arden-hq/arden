@@ -11,7 +11,6 @@ import {
   AsideHoldAudioRequestSchema,
   AsideHoldCommitRequestSchema,
   AsideHoldStartRequestSchema,
-  AsideKeyRequestSchema,
   AsideStartRequestSchema,
   AsideStatusSchema,
   AsideStopResponseSchema,
@@ -98,17 +97,6 @@ export const asideRoutes = defineRoutes(
         )
         return sseResponse(Stream.merge(live, keepalive))
       })
-    ),
-    r.put(
-      "/aside/key",
-      { success: AsideAckSchema, payload: AsideKeyRequestSchema },
-      ({ payload }, { aside }) =>
-        aside
-          .setApiKey(payload.api_key)
-          .pipe(Effect.as({ ok: true as const }), Effect.mapError(mapAsideError))
-    ),
-    r.delete("/aside/key", { success: AsideAckSchema }, (_req, { aside }) =>
-      aside.clearApiKey().pipe(Effect.as({ ok: true as const }), Effect.mapError(mapAsideError))
     ),
     r.post(
       "/aside/listen/start",

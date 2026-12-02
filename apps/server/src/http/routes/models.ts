@@ -24,6 +24,7 @@ import {
   ModelCatalogResponseSchema,
   modelSlotOf,
   reasoningOf,
+  TRANSCRIBE_ENGINE,
   TranscribeInputSchema,
   TranscribeResponseSchema,
   type ModelSettingsResponseSchema
@@ -46,6 +47,7 @@ import { LocalModels } from "../../local-models/service.js"
 import { ModelCatalog } from "../../models/catalog.js"
 import { ModelEndpoints, type ModelEndpointsError } from "../../models/endpoints/service.js"
 import { ModelProviderService } from "../../models/provider.js"
+import { makeOpenAiApiTranscription } from "../../providers/openai-api/route.js"
 import { STORE_REASON } from "../../persistence/errors.js"
 import type { ModelSettingsSnapshot } from "../../persistence/models/store.js"
 import { conflict, internalError, notFound, serviceUnavailable, unprocessable } from "../errors.js"
@@ -208,8 +210,20 @@ export const modelRoutes = defineRoutes(
     r.post(
       "/transcribe",
       { success: TranscribeResponseSchema, payload: TranscribeInputSchema },
-      ({ payload }, { provider }) => {
-        const transcription = provider.current()?.transcription
+      ({ payload }, { provider, endpoints }) => {
+        const transcription = (() => {
+          if (payload.engine === TRANSCRIBE_ENGINE.openai) {
+            const openAi = endpoints.openAiRuntime()
+            return openAi === undefined
+              ? undefined
+              : makeOpenAiApiTranscription({
+                  baseUrl: openAi.baseUrl,
+                  key: openAi.apiKey,
+                  fetch: globalThis.fetch
+                })
+          }
+          return provider.current()?.transcription
+        })()
         if (transcription === undefined) return Effect.fail(serviceUnavailable())
         return Effect.tryPromise((signal) =>
           transcription.transcribe({ bytes: payload.data, mediaType: payload.media_type }, signal)

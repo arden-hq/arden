@@ -321,8 +321,12 @@ const AudioMediaTypeSchema = Schema.Literals([
   "audio/wav"
 ])
 
+export const TRANSCRIBE_ENGINE = { chatgpt: "chatgpt", openai: "openai" } as const
+export type TranscribeEngine = (typeof TRANSCRIBE_ENGINE)[keyof typeof TRANSCRIBE_ENGINE]
+
 export const TranscribeInputSchema = Schema.Struct({
   media_type: AudioMediaTypeSchema,
+  engine: Schema.Literals(Object.values(TRANSCRIBE_ENGINE)),
   data: Schema.toEncoded(Schema.Uint8ArrayFromBase64)
     .check(Schema.isMinLength(1), Schema.isMaxLength(Math.ceil(TRANSCRIBE_MAX_BYTES / 3) * 4))
     .pipe(

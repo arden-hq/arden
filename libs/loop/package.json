@@ -21,6 +21,16 @@
       "types": "./dist/providers/chat-completions/provider.d.ts",
       "import": "./dist/providers/chat-completions/provider.js"
     },
+    "./providers/anthropic-messages": {
+      "arden-source": "./src/providers/anthropic-messages/provider.ts",
+      "types": "./dist/providers/anthropic-messages/provider.d.ts",
+      "import": "./dist/providers/anthropic-messages/provider.js"
+    },
+    "./providers/google-gemini": {
+      "arden-source": "./src/providers/google-gemini/provider.ts",
+      "types": "./dist/providers/google-gemini/provider.d.ts",
+      "import": "./dist/providers/google-gemini/provider.js"
+    },
     "./provider-kit": {
       "arden-source": "./src/providers/kit/index.ts",
       "types": "./dist/providers/kit/index.d.ts",

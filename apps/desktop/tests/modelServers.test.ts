@@ -16,6 +16,7 @@ const server = (patch: Partial<ChatModelEndpoint>): ChatModelEndpoint => ({
   baseUrl: "http://127.0.0.1:8080/v1",
   host: "127.0.0.1:8080",
   group: "llama.cpp",
+  capabilities: ["chat"],
   auth: { kind: "none" },
   models: [{ id: "gemma", contextWindow: 32_768, imageInput: false }],
   skipped: [],
@@ -44,9 +45,43 @@ describe("parseModelNames", () => {
 
 describe("readServerForm", () => {
   test("a new llama.cpp server sends its address and no key", () => {
-    expect(readServerForm(openServerForm(undefined), undefined)).toEqual({
+    expect(readServerForm(openServerForm(undefined, "llama.cpp"), undefined)).toEqual({
       kind: "draft",
       draft: { service: "llama.cpp", baseUrl: LLAMA_CPP_ADDRESS, auth: { kind: "none" } }
+    });
+  });
+
+  test("OpenAI, Anthropic, and Gemini have fixed addresses, need a key, and allow empty models for discovery", () => {
+    const openAi = withServerService("openai", undefined);
+    expect(readServerForm(openAi, undefined)).toEqual({ kind: "missing", missing: ["the key"] });
+    expect(readServerForm({ ...openAi, key: "sk-1" }, undefined)).toEqual({
+      kind: "draft",
+      draft: {
+        service: "openai",
+        baseUrl: "https://api.openai.com/v1",
+        models: [],
+        auth: { kind: "bearer", apiKey: "sk-1" }
+      }
+    });
+    const anthropic = withServerService("anthropic", undefined);
+    expect(readServerForm({ ...anthropic, key: "sk-ant-1" }, undefined)).toEqual({
+      kind: "draft",
+      draft: {
+        service: "anthropic",
+        baseUrl: "https://api.anthropic.com/v1",
+        models: [],
+        auth: { kind: "bearer", apiKey: "sk-ant-1" }
+      }
+    });
+    const gemini = withServerService("gemini", undefined);
+    expect(readServerForm({ ...gemini, key: "AIza-1" }, undefined)).toEqual({
+      kind: "draft",
+      draft: {
+        service: "gemini",
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+        models: [],
+        auth: { kind: "bearer", apiKey: "AIza-1" }
+      }
     });
   });
 
@@ -118,7 +153,9 @@ describe("readServerForm", () => {
     expect(readServerForm(withServerService("llama.cpp", keyed), keyed)).toMatchObject({
       draft: { service: "llama.cpp", auth: { kind: "none" } }
     });
-    expect(readServerForm({ ...openServerForm(undefined), key: "sk-typed" }, undefined)).toMatchObject({
+    expect(
+      readServerForm({ ...openServerForm(undefined, "llama.cpp"), key: "sk-typed" }, undefined)
+    ).toMatchObject({
       draft: { service: "llama.cpp", auth: { kind: "none" } }
     });
   });

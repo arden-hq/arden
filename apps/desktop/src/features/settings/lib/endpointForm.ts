@@ -1,5 +1,9 @@
 import {
   MODEL_ENDPOINT_SLOT,
+  MODEL_ENDPOINT_SOURCE,
+  PROVIDER_CAPABILITY,
+  type ChatEndpointService,
+  type ChatModelEndpoint,
   type ModelEndpoint,
   type ModelEndpointDraft,
   type ModelEndpointSaveResult,
@@ -15,9 +19,8 @@ export const ENDPOINT_PRESETS = {
   }
 } as const;
 
-type EndpointPreset = keyof typeof ENDPOINT_PRESETS;
-export type EndpointService = EndpointPreset | "custom";
-export const ENDPOINT_SERVICES: ReadonlyArray<EndpointService> = ["openrouter", "custom"];
+export type EndpointMode = "provider" | "custom";
+export const ENDPOINT_MODES: ReadonlyArray<EndpointMode> = ["provider", "custom"];
 
 export type EndpointCheck =
   | { readonly kind: "empty" }
@@ -28,74 +31,110 @@ export type EndpointCheck =
   | { readonly kind: "unreachable" };
 
 export interface EndpointForm {
+  readonly mode: EndpointMode;
+  readonly providerId: string;
   readonly url: string;
   readonly model: string;
   readonly key: string;
   readonly header: boolean;
   readonly headerName: string;
   readonly headerValue: string;
-  readonly service: EndpointService;
   readonly check: EndpointCheck;
 }
 
 const BLANK_FORM: EndpointForm = {
+  mode: "custom",
+  providerId: "",
   url: "",
   model: "",
   key: "",
   header: false,
   headerName: "X-Api-Key",
   headerValue: "",
-  service: "custom",
   check: { kind: "empty" }
 };
 
-const serviceOf = (saved: ModelEndpoint): EndpointService =>
-  ENDPOINT_SERVICES.find(
-    (service): service is EndpointPreset =>
-      service !== "custom" && sameOrigin(saved.baseUrl, ENDPOINT_PRESETS[service].url)
-  ) ?? "custom";
+export const embeddingProvidersOf = (
+  providers: ReadonlyArray<ChatModelEndpoint>
+): ReadonlyArray<ChatModelEndpoint> =>
+  providers.filter((provider) => provider.capabilities.includes(PROVIDER_CAPABILITY.embeddings));
 
-function withEndpointPreset(form: EndpointForm, preset: EndpointPreset): EndpointForm {
-  const selected = ENDPOINT_PRESETS[preset];
-  return {
-    ...form,
-    url: selected.url,
-    model: selected.model,
-    service: preset,
-    header: false,
-    key: sameOrigin(form.url, selected.url) ? form.key : "",
-    headerValue: "",
-    check: { kind: "empty" }
-  };
-}
+const defaultEmbeddingModel = (service: ChatEndpointService): string => {
+  switch (service) {
+    case "openai":
+      return "text-embedding-3-small";
+    case "gemini":
+      return "gemini-embedding-2";
+    case "openrouter":
+      return ENDPOINT_PRESETS.openrouter.model;
+    case "anthropic":
+    case "llama.cpp":
+    case "custom":
+      return "";
+  }
+};
 
-export function withEndpointService(
+export function withEndpointProvider(
   form: EndpointForm,
-  service: EndpointService,
+  provider: ChatModelEndpoint,
   saved: ModelEndpoint | null
 ): EndpointForm {
-  if (service !== "custom") return withEndpointPreset(form, service);
-  if (saved !== null && serviceOf(saved) === "custom") return openForm(saved);
+  const keepsSavedModel = saved?.auth.kind === "provider" && saved.auth.providerId === provider.id;
   return {
     ...form,
-    url: "",
-    model: "",
-    key: "",
-    headerValue: "",
-    service: "custom",
+    mode: "provider",
+    providerId: provider.id,
+    model: keepsSavedModel ? saved.model : defaultEmbeddingModel(provider.service),
     check: { kind: "empty" }
   };
 }
 
-export function openForm(saved: ModelEndpoint | null): EndpointForm {
-  if (saved === null) return withEndpointPreset(BLANK_FORM, "openrouter");
+export function withEndpointMode(
+  form: EndpointForm,
+  mode: EndpointMode,
+  saved: ModelEndpoint | null,
+  providers: ReadonlyArray<ChatModelEndpoint>
+): EndpointForm {
+  if (mode === "provider") {
+    const savedAuth = saved?.auth;
+    const chosen =
+      (savedAuth?.kind === "provider"
+        ? providers.find((p) => p.id === savedAuth.providerId)
+        : undefined) ?? providers[0];
+    return chosen === undefined
+      ? { ...form, mode: "provider", providerId: "", model: "", check: { kind: "empty" } }
+      : withEndpointProvider(form, chosen, saved);
+  }
+  if (saved !== null && saved.auth.kind !== "provider") return openForm(saved, providers);
   return {
     ...BLANK_FORM,
+    mode: "custom"
+  };
+}
+
+export function openForm(
+  saved: ModelEndpoint | null,
+  providers: ReadonlyArray<ChatModelEndpoint> = []
+): EndpointForm {
+  if (saved === null) {
+    const first = providers[0];
+    return first !== undefined ? withEndpointProvider(BLANK_FORM, first, null) : BLANK_FORM;
+  }
+  if (saved.auth.kind === "provider") {
+    return {
+      ...BLANK_FORM,
+      mode: "provider",
+      providerId: saved.auth.providerId,
+      model: saved.model
+    };
+  }
+  return {
+    ...BLANK_FORM,
+    mode: "custom",
     url: saved.baseUrl,
     model: saved.model,
     header: saved.auth.kind === "header",
-    headerName: saved.auth.kind === "header" ? saved.auth.name : BLANK_FORM.headerName,
-    service: serviceOf(saved)
+    headerName: saved.auth.kind === "header" ? saved.auth.name : BLANK_FORM.headerName
   };
 }
 
@@ -109,10 +148,18 @@ export function draftOf(
   form: EndpointForm,
   saved: ModelEndpoint | null
 ): ModelEndpointDraft | undefined {
-  const url = form.url.trim();
   const model = form.model.trim();
+  if (form.mode === "provider") {
+    if (form.providerId === "" || model === "") return undefined;
+    return {
+      source: MODEL_ENDPOINT_SOURCE.provider,
+      providerId: form.providerId,
+      model
+    };
+  }
+  const url = form.url.trim();
   if (url === "" || model === "") return undefined;
-  let auth: ModelEndpointDraft["auth"] | undefined;
+  let auth: Extract<ModelEndpointDraft, { readonly source: "custom" }>["auth"] | undefined;
   if (form.header) {
     const name = form.headerName.trim();
     if (form.headerValue !== "" && name !== "") {
@@ -129,7 +176,14 @@ export function draftOf(
   }
   return auth === undefined
     ? undefined
-    : { baseUrl: url, format: "openai-embeddings", model, input: "text", auth };
+    : {
+        source: MODEL_ENDPOINT_SOURCE.custom,
+        baseUrl: url,
+        format: "openai-embeddings",
+        model,
+        input: "text",
+        auth
+      };
 }
 
 export function checkOf(result: ModelEndpointSaveResult): EndpointCheck {

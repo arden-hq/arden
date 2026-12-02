@@ -82,7 +82,9 @@ const CONTEXT_OVERFLOW_PROSE = [
   /context (?:length|window)/i,
   /context[_ ]length[_ ]exceeded/i,
   /exceeds the available context size/i,
-  /prompt is too long/i
+  /prompt is too long/i,
+  /exceeds the maximum number of tokens/i,
+  /input token count.{0,40}exceeds/i
 ]
 const THROTTLE_OR_QUOTA_PROSE = [
   /rate limit/i,
@@ -138,7 +140,7 @@ export const rejectionFields = (body: unknown): Omit<Rejection, "status"> => {
     if (Object.values(cand).some((v) => v !== undefined)) upstream = cand
   }
   return {
-    code: str(err?.code),
+    code: str(err?.code) ?? str(err?.status),
     type: str(err?.type),
     errorType: str(meta?.error_type),
     message: str(err?.message) ?? str(rec?.error) ?? str(rec?.detail),
@@ -558,6 +560,120 @@ export const streamOpenAi = async function* <Chunk>(
     }
   }
 }
+
+export interface ProviderSseEvent {
+  readonly event: string | undefined
+  readonly data: string
+}
+
+export interface SseStreamRequest {
+  readonly url: string
+  readonly body: unknown
+  readonly fetch: typeof globalThis.fetch
+  readonly auth: ProviderAuth | undefined
+  readonly headers: Readonly<Record<string, string>>
+  readonly idleTimeoutMs: number
+  readonly maxAttempts: number
+  readonly signal: AbortSignal | undefined
+  readonly label: string
+  readonly errorClass: ProviderErrorClass
+  readonly classifyStatus: (status: number, detail: string | undefined) => ProviderErrorCode
+  readonly mapper: () => OpenAiStreamMapper<ProviderSseEvent>
+}
+
+const parseSseBlock = (block: string): ProviderSseEvent | undefined => {
+  let event: string | undefined
+  const dataLines: string[] = []
+  for (const rawLine of block.split(/\r?\n/u)) {
+    if (rawLine.startsWith(":") || rawLine.length === 0) continue
+    const colon = rawLine.indexOf(":")
+    const field = colon < 0 ? rawLine : rawLine.slice(0, colon)
+    const rawValue = colon < 0 ? "" : rawLine.slice(colon + 1)
+    const value = rawValue.startsWith(" ") ? rawValue.slice(1) : rawValue
+    if (field === "event") event = value
+    else if (field === "data") dataLines.push(value)
+  }
+  if (dataLines.length === 0) return undefined
+  const data = dataLines.join("\n")
+  if (data === "[DONE]") return undefined
+  return { event, data }
+}
+
+const readSseFrames = async function* (
+  body: ReadableStream<Uint8Array>
+): AsyncGenerator<ProviderSseEvent> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const parts = buffer.split(/\r?\n\r?\n/u)
+      buffer = parts.pop() ?? ""
+      for (const part of parts) {
+        const frame = parseSseBlock(part)
+        if (frame !== undefined) yield frame
+      }
+    }
+    buffer += decoder.decode()
+    if (buffer.trim().length > 0) {
+      const frame = parseSseBlock(buffer)
+      if (frame !== undefined) yield frame
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined)
+    reader.releaseLock()
+  }
+}
+
+export const streamSse = (request: SseStreamRequest): AsyncGenerator<ModelStreamItem> =>
+  streamOpenAi<ProviderSseEvent>({
+    url: request.url,
+    auth: request.auth,
+    headers: request.headers,
+    idleTimeoutMs: request.idleTimeoutMs,
+    maxAttempts: request.maxAttempts,
+    signal: request.signal,
+    label: request.label,
+    errorClass: request.errorClass,
+    classifyStatus: request.classifyStatus,
+    open: async ({ headers, signal }) => {
+      let response: Response
+      try {
+        response = await request.fetch(request.url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "text/event-stream",
+            ...headers
+          },
+          body: JSON.stringify(request.body),
+          signal
+        })
+      } catch (error) {
+        if (signal.aborted || isAbortError(error)) throw error
+        throw new RetryableProviderError(
+          `${request.label}: ${unreachableMessage(request.url, error)}`
+        )
+      }
+      if (!response.ok) {
+        const detail = await response.text().catch(() => undefined)
+        throw new ProviderStatusError({
+          label: request.label,
+          status: response.status,
+          ...retryAfterHints(response.headers),
+          detail: detail !== undefined && detail.length > 0 ? detail : undefined,
+          classify: request.classifyStatus
+        })
+      }
+      if (response.body === null)
+        throw new RetryableProviderError(`${request.label} returned an empty response body`)
+      return readSseFrames(response.body)
+    },
+    mapper: request.mapper
+  })
 
 export const checkTransportOptions = (options: {
   readonly label: string

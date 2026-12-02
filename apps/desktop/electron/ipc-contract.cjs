@@ -224,8 +224,6 @@ const ipcContract = {
     ask: invoke("aside:ask", 1),
     handoff: invoke("aside:handoff", 1),
     reset: invoke("aside:reset", 0),
-    setKey: invoke("aside:set-key", 1, "main-window"),
-    clearKey: invoke("aside:clear-key", 0, "main-window"),
     setChord: invoke("aside:set-chord", 1, "main-window"),
     setLanguage: invoke("aside:set-language", 1, "main-window"),
     setMuted: invoke("aside:set-muted", 1),

@@ -934,15 +934,6 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
             }
             return res.ok;
           },
-          setKey: async (_event, apiKey) => {
-            if (typeof apiKey !== "string" || apiKey.trim() === "") return false;
-            const res = await requestJson("/aside/key", "PUT", { api_key: apiKey.trim() });
-            return res.ok;
-          },
-          clearKey: async () => {
-            const res = await requestJson("/aside/key", "DELETE");
-            return res.ok;
-          },
           setChord: (_event, next) => typeof next === "string" && setChord(next),
           setLanguage: (_event, next) => typeof next === "string" && setLanguage(next),
           setMuted: (_event, next) => setMuted(next === true),

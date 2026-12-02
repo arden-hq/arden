@@ -16,10 +16,9 @@ import { SPACE_KIND } from "@arden-hq/protocol/spaces"
 import { errorMessage } from "@arden-hq/std/errors"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { randomUUID } from "node:crypto"
-import { Context, Effect, Fiber, Layer, Queue, Schema, Scope, Stream } from "effect"
+import { Context, Effect, Fiber, Layer, Queue, Scope, Stream } from "effect"
 import { ChatStop } from "../chat/chat-stop.js"
 import { ChatMessage } from "../chat/message.js"
-import { readSecureDocument, writeSecureDocument } from "../credentials/vault.js"
 import { contentText } from "../lib/text.js"
 import { ChatEventStore } from "../persistence/events/store.js"
 import { RunQueries } from "../persistence/runs/queries.js"
@@ -42,10 +41,8 @@ import { transcribeOnce } from "./openai-transcribe.js"
 import { TranscriptBuffer } from "./transcript.js"
 import {
   ASIDE_ERROR_REASON,
-  ASIDE_KEY_TARGET,
   AsideError,
   formatAsideTurnMessage,
-  KeyDocumentSchema,
   sessionLinkOf,
   toChatImage,
   type ActiveAsideChat,
@@ -68,8 +65,6 @@ const DEFAULT_TURN_TIMEOUT_MS = 60_000
 export interface AsideServiceShape {
   readonly status: () => Effect.Effect<AsideStatus>
   readonly events: () => Stream.Stream<AsideLiveEvent>
-  readonly setApiKey: (apiKey: string) => Effect.Effect<void, AsideError>
-  readonly clearApiKey: () => Effect.Effect<void, AsideError>
   readonly startListen: (input: AsideStartInput) => Effect.Effect<AsideStatus, AsideError>
   readonly pushAudio: (
     input: AsideAudioInput
@@ -120,10 +115,7 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
         const scope = yield* Scope.Scope
         const now = options.now ?? currentMillis
         const turnTimeoutMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS
-        const vault = options.vault
 
-        let inMemoryKey: string | undefined
-        let cachedKeyLoaded = false
         let vadWeights: FireRedVadWeights | undefined = options.vadWeights
         let listen: ActiveListen | undefined
         let hold: ActiveHold | undefined
@@ -165,20 +157,8 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
         const readApiKey = Effect.fn("Aside.readApiKey")(function* (): Effect.fn.Return<
           string | undefined
         > {
-          if (inMemoryKey !== undefined) return inMemoryKey
-          if (!cachedKeyLoaded && vault !== undefined) {
-            cachedKeyLoaded = true
-            const raw = yield* Effect.tryPromise(() =>
-              readSecureDocument(vault, ASIDE_KEY_TARGET)
-            ).pipe(Effect.catch(() => Effect.succeed(null)))
-            if (raw !== null) {
-              const decoded = Schema.decodeUnknownOption(KeyDocumentSchema)(raw)
-              if (decoded._tag === "Some") {
-                inMemoryKey = decoded.value.apiKey
-                return inMemoryKey
-              }
-            }
-          }
+          const fromProvider = options.resolveApiKey?.()?.trim()
+          if (fromProvider !== undefined && fromProvider !== "") return fromProvider
           const envKey = options.envApiKey?.trim()
           return envKey !== undefined && envKey !== "" ? envKey : undefined
         })
@@ -191,7 +171,7 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
           if (key === undefined) {
             return yield* new AsideError({
               reason: ASIDE_ERROR_REASON.missing_key,
-              message: "Add an OpenAI API key in Settings → Models → Aside for live audio."
+              message: "Add OpenAI in Settings → Models → Providers for live audio."
             })
           }
           return key
@@ -497,48 +477,6 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
             }
           })
         )
-
-        const setApiKey = Effect.fn("Aside.setApiKey")(function* (
-          apiKey: string
-        ): Effect.fn.Return<void, AsideError> {
-          const trimmed = apiKey.trim()
-          if (trimmed === "") {
-            return yield* new AsideError({
-              reason: ASIDE_ERROR_REASON.missing_key,
-              message: "API key cannot be empty."
-            })
-          }
-          if (vault !== undefined) {
-            yield* Effect.tryPromise({
-              try: () => writeSecureDocument(vault, ASIDE_KEY_TARGET, { apiKey: trimmed }),
-              catch: (cause) =>
-                new AsideError({
-                  reason: ASIDE_ERROR_REASON.storage,
-                  message: errorMessage(cause, "Could not save API key.")
-                })
-            })
-          }
-          inMemoryKey = trimmed
-          cachedKeyLoaded = true
-        })
-
-        const clearApiKey = Effect.fn("Aside.clearApiKey")(function* (): Effect.fn.Return<
-          void,
-          AsideError
-        > {
-          if (vault !== undefined) {
-            yield* Effect.tryPromise({
-              try: () => vault.clearDocument(ASIDE_KEY_TARGET),
-              catch: (cause) =>
-                new AsideError({
-                  reason: ASIDE_ERROR_REASON.storage,
-                  message: errorMessage(cause, "Could not clear API key.")
-                })
-            })
-          }
-          inMemoryKey = undefined
-          cachedKeyLoaded = true
-        })
 
         const startListen = Effect.fn("Aside.startListen")(function* (
           input: AsideStartInput
@@ -979,8 +917,6 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
         return AsideService.of({
           status: buildStatus,
           events: eventStream,
-          setApiKey,
-          clearApiKey,
           startListen,
           pushAudio,
           stopListen,

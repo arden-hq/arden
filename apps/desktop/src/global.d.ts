@@ -269,8 +269,6 @@ interface ArdenDesktopSignatures {
     }) => Promise<unknown>;
     handoff: (prompt: string) => Promise<unknown>;
     reset: () => Promise<boolean>;
-    setKey: (apiKey: string) => Promise<boolean>;
-    clearKey: () => Promise<boolean>;
     setChord: (chord: "opt-cmd" | "both-command" | "ctrl-opt") => Promise<boolean>;
     setLanguage: (language: "auto" | "en" | "ru" | "en-ru") => Promise<boolean>;
     setMuted: (muted: boolean) => Promise<boolean>;

@@ -5,9 +5,18 @@ import type { Mapped } from "../common/json.js"
 import { IsoDateTimeStringSchema, NonNegativeIntSchema, withExtras } from "../common/schema.js"
 
 export const MODEL_ENDPOINT_KIND = { search: "search" } as const
-export const MODEL_ENDPOINT_FORMAT = { openaiEmbeddings: "openai-embeddings" } as const
+export const MODEL_ENDPOINT_FORMAT = {
+  openaiEmbeddings: "openai-embeddings",
+  geminiEmbeddings: "gemini-embeddings"
+} as const
 export const MODEL_ENDPOINT_INPUT = { text: "text", textImage: "text+image" } as const
-export const MODEL_ENDPOINT_AUTH = { bearer: "bearer", header: "header", keep: "keep" } as const
+export const MODEL_ENDPOINT_AUTH = {
+  bearer: "bearer",
+  header: "header",
+  keep: "keep",
+  provider: "provider"
+} as const
+export const MODEL_ENDPOINT_SOURCE = { provider: "provider", custom: "custom" } as const
 export const MODEL_ENDPOINT_RESULT = {
   works: "works",
   saved: "saved",
@@ -25,9 +34,18 @@ export const MODEL_ENDPOINT_RESULT = {
 export const MODEL_ENDPOINT_HEALTH = { works: "works", failing: "failing" } as const
 export const MODEL_ENDPOINT_SLOT = { unset: "unset", saved: "saved" } as const
 export const CHAT_ENDPOINT_SERVICE = {
-  llamaCpp: "llama.cpp",
+  openai: "openai",
+  anthropic: "anthropic",
+  gemini: "gemini",
   openrouter: "openrouter",
+  llamaCpp: "llama.cpp",
   custom: "custom"
+} as const
+export const PROVIDER_CAPABILITY = {
+  chat: "chat",
+  embeddings: "embeddings",
+  dictation: "dictation",
+  liveTranscription: "live_transcription"
 } as const
 export const CHAT_ENDPOINT_AUTH = { none: "none", bearer: "bearer", keep: "keep" } as const
 export const CHAT_ENDPOINT_MIN_WINDOW = 32_768
@@ -90,13 +108,21 @@ const AuthInputWireSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(MODEL_ENDPOINT_AUTH.keep) })
 ])
 
-export const ModelEndpointDraftRequestSchema = Schema.Struct({
-  base_url: BaseUrlSchema,
-  format: FormatSchema,
-  model: ModelNameSchema,
-  input: InputSchema,
-  auth: AuthInputWireSchema
-})
+export const ModelEndpointDraftRequestSchema = Schema.Union([
+  Schema.Struct({
+    source: Schema.Literal(MODEL_ENDPOINT_SOURCE.provider),
+    provider_id: ChatEndpointIdSchema,
+    model: ModelNameSchema
+  }),
+  Schema.Struct({
+    source: Schema.Literal(MODEL_ENDPOINT_SOURCE.custom),
+    base_url: BaseUrlSchema,
+    format: FormatSchema,
+    model: ModelNameSchema,
+    input: InputSchema,
+    auth: AuthInputWireSchema
+  })
+])
 
 const HealthWireSchema = Schema.Union([
   Schema.Struct({ state: Schema.Literal(MODEL_ENDPOINT_HEALTH.works) }),
@@ -110,7 +136,11 @@ const HealthWireSchema = Schema.Union([
 
 const AuthInfoSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(MODEL_ENDPOINT_AUTH.bearer) }),
-  Schema.Struct({ kind: Schema.Literal(MODEL_ENDPOINT_AUTH.header), name: HeaderNameSchema })
+  Schema.Struct({ kind: Schema.Literal(MODEL_ENDPOINT_AUTH.header), name: HeaderNameSchema }),
+  Schema.Struct({
+    kind: Schema.Literal(MODEL_ENDPOINT_AUTH.provider),
+    provider_id: ChatEndpointIdSchema
+  })
 ])
 
 const EndpointWireSchema = withExtras({
@@ -124,11 +154,18 @@ const EndpointWireSchema = withExtras({
 })
 
 const ChatServiceSchema = Schema.Literals(Object.values(CHAT_ENDPOINT_SERVICE))
+const ProviderCapabilitySchema = Schema.Literals(Object.values(PROVIDER_CAPABILITY))
 const ChatAuthInputWireSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(CHAT_ENDPOINT_AUTH.none) }),
   Schema.Struct({ kind: Schema.Literal(CHAT_ENDPOINT_AUTH.bearer), api_key: SecretSchema }),
   Schema.Struct({ kind: Schema.Literal(CHAT_ENDPOINT_AUTH.keep) })
 ])
+
+const UniqueModelsSchema = Schema.Array(ModelNameSchema).check(
+  Schema.makeFilter((models) =>
+    new Set(models).size === models.length ? undefined : "must not name a model twice"
+  )
+)
 
 const NamedModelsSchema = Schema.Array(ModelNameSchema).check(
   Schema.isMinLength(1),
@@ -141,6 +178,16 @@ export const ChatEndpointDraftRequestSchema = Schema.Union([
   Schema.Struct({
     service: Schema.Literal(CHAT_ENDPOINT_SERVICE.llamaCpp),
     base_url: BaseUrlSchema,
+    auth: ChatAuthInputWireSchema
+  }),
+  Schema.Struct({
+    service: Schema.Literals([
+      CHAT_ENDPOINT_SERVICE.openai,
+      CHAT_ENDPOINT_SERVICE.anthropic,
+      CHAT_ENDPOINT_SERVICE.gemini
+    ]),
+    base_url: BaseUrlSchema,
+    models: UniqueModelsSchema,
     auth: ChatAuthInputWireSchema
   }),
   Schema.Struct({
@@ -183,6 +230,7 @@ const ChatEndpointWireSchema = withExtras({
   base_url: BaseUrlSchema,
   host: ModelNameSchema,
   group: ModelNameSchema,
+  capabilities: Schema.Array(ProviderCapabilitySchema),
   auth: Schema.Union([
     Schema.Struct({ kind: Schema.Literal(CHAT_ENDPOINT_AUTH.none) }),
     Schema.Struct({ kind: Schema.Literal(CHAT_ENDPOINT_AUTH.bearer) })
@@ -275,17 +323,19 @@ export const ChatEndpointSaveResponseSchema = Schema.Union([
 export type ModelEndpointKind = typeof ModelEndpointKindSchema.Type
 export type ModelEndpointCheck = typeof ModelEndpointCheckResponseSchema.Type
 export type ChatEndpointService = typeof ChatServiceSchema.Type
+export type ProviderCapability = typeof ProviderCapabilitySchema.Type
 export type ChatEndpointSkip = typeof ChatSkipWireSchema.Type
 export type ChatEndpointCheckFailure = typeof ChatFailureWireSchema.Type
 
 type DraftWire = typeof ModelEndpointDraftRequestSchema.Type
+type CustomDraftWire = Extract<DraftWire, { readonly source: typeof MODEL_ENDPOINT_SOURCE.custom }>
 type EndpointWire = typeof EndpointWireSchema.Type
 type ChatDraftWire = typeof ChatEndpointDraftRequestSchema.Type
 type ChatEndpointWire = typeof ChatEndpointWireSchema.Type
 type EndpointSlotWire = typeof EndpointSlotWireSchema.Type
 type ChatModelWire = typeof ChatModelWireSchema.Type
 
-const authFromWire = (auth: DraftWire["auth"]) => {
+const authFromWire = (auth: CustomDraftWire["auth"]) => {
   switch (auth.kind) {
     case MODEL_ENDPOINT_AUTH.bearer:
       return { kind: MODEL_ENDPOINT_AUTH.bearer, apiKey: auth.api_key }
@@ -296,13 +346,21 @@ const authFromWire = (auth: DraftWire["auth"]) => {
   }
 }
 
-const draftFromWire = (wire: DraftWire) => ({
-  baseUrl: wire.base_url,
-  format: wire.format,
-  model: wire.model,
-  input: wire.input,
-  auth: authFromWire(wire.auth)
-})
+const draftFromWire = (wire: DraftWire) =>
+  wire.source === MODEL_ENDPOINT_SOURCE.provider
+    ? {
+        source: wire.source,
+        providerId: wire.provider_id,
+        model: wire.model
+      }
+    : {
+        source: wire.source,
+        baseUrl: wire.base_url,
+        format: wire.format,
+        model: wire.model,
+        input: wire.input,
+        auth: authFromWire(wire.auth)
+      }
 
 const chatAuthInputFromWire = (auth: ChatDraftWire["auth"]) =>
   auth.kind === CHAT_ENDPOINT_AUTH.bearer
@@ -319,13 +377,23 @@ const chatDraftFromWire = (wire: ChatDraftWire) =>
         auth: chatAuthInputFromWire(wire.auth)
       }
 
+const endpointAuthFromWire = (auth: EndpointWire["auth"]) =>
+  auth.kind === MODEL_ENDPOINT_AUTH.provider
+    ? { kind: MODEL_ENDPOINT_AUTH.provider, providerId: auth.provider_id }
+    : auth
+
+const endpointAuthToWire = (auth: ReturnType<typeof endpointAuthFromWire>): EndpointWire["auth"] =>
+  auth.kind === MODEL_ENDPOINT_AUTH.provider
+    ? { kind: MODEL_ENDPOINT_AUTH.provider, provider_id: auth.providerId }
+    : auth
+
 const endpointFromWire = (wire: EndpointWire) => ({
   kind: wire.kind,
   baseUrl: wire.base_url,
   format: wire.format,
   model: wire.model,
   input: wire.input,
-  auth: wire.auth,
+  auth: endpointAuthFromWire(wire.auth),
   health: wire.health
 })
 
@@ -342,6 +410,7 @@ const chatEndpointFromWire = (wire: ChatEndpointWire) => ({
   baseUrl: wire.base_url,
   host: wire.host,
   group: wire.group,
+  capabilities: wire.capabilities,
   auth: wire.auth,
   models: wire.models.map(chatModelFromWire),
   skipped: wire.skipped,
@@ -403,7 +472,7 @@ const endpointResponse = (endpoint: ModelEndpoint): EndpointWire => ({
   format: endpoint.format,
   model: endpoint.model,
   input: endpoint.input,
-  auth: endpoint.auth,
+  auth: endpointAuthToWire(endpoint.auth),
   health: endpoint.health
 })
 
@@ -420,6 +489,7 @@ const chatEndpointResponse = (endpoint: ChatModelEndpoint): ChatEndpointWire => 
   base_url: endpoint.baseUrl,
   host: endpoint.host,
   group: endpoint.group,
+  capabilities: endpoint.capabilities,
   auth: endpoint.auth,
   models: endpoint.models.map(chatModelResponse),
   skipped: endpoint.skipped,

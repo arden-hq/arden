@@ -215,8 +215,6 @@ export interface DesktopContract {
     readonly ask: Invoke<1>;
     readonly handoff: Invoke<1>;
     readonly reset: Invoke<0>;
-    readonly setKey: Invoke<1, "main-window">;
-    readonly clearKey: Invoke<0, "main-window">;
     readonly setChord: Invoke<1, "main-window">;
     readonly setLanguage: Invoke<1, "main-window">;
     readonly setMuted: Invoke<1>;

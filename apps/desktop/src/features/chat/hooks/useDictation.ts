@@ -180,8 +180,9 @@ export function useDictation(
       if (!clip) return;
       signal.addEventListener("abort", () => setPreparing(false));
       const answer = async (): Promise<SpeechResult> => {
-        if (useStore.getState().prefs.dictationEngine === DICTATION_ENGINE.chatgpt)
-          return transcribeWithChatGpt(clip, signal);
+        const engine = useStore.getState().prefs.dictationEngine;
+        if (engine === DICTATION_ENGINE.chatgpt || engine === DICTATION_ENGINE.openai)
+          return transcribeWithService(clip, engine, signal);
         const ready = prepared.current ?? prepareSpeech();
         prepared.current = ready;
         const slow = after(PREPARING_AFTER_MS, () => {
@@ -318,18 +319,25 @@ async function transcribeClip(clip: DictationClip): Promise<SpeechResult> {
   }
 }
 
-async function transcribeWithChatGpt(
+async function transcribeWithService(
   clip: DictationClip,
+  engine: "chatgpt" | "openai",
   signal: AbortSignal
 ): Promise<SpeechResult> {
   try {
     const base64 = await blobBase64(clip.blob);
     return {
       kind: "text",
-      text: await transcribeAudio({ mediaType: "audio/webm", base64, signal })
+      text: await transcribeAudio({ mediaType: "audio/webm", engine, base64, signal })
     };
   } catch {
-    return { kind: "failed", message: "ChatGPT could not transcribe the recording." };
+    return {
+      kind: "failed",
+      message:
+        engine === DICTATION_ENGINE.openai
+          ? "OpenAI could not transcribe the recording."
+          : "ChatGPT could not transcribe the recording."
+    };
   }
 }
 

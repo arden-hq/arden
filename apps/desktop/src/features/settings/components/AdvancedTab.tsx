@@ -2,15 +2,12 @@ import {
   DEFAULT_INTELLIGENCE_SETTINGS,
   type IntelligenceSettingsWire
 } from "@arden-hq/protocol/settings";
-import { restoreModelScope } from "@/actions/server";
 import {
   getIntelligenceSettingsApi,
   updateIntelligenceSettingsApi
 } from "@/api/intelligenceSettings";
 import { Section } from "@/components/layout/Layout";
 import { SettingsRows } from "@/components/layout/SettingsRows";
-import { ModelDefaults } from "@/features/settings/components/ModelsTab";
-import { ModelSourceSections } from "@/features/settings/components/models/SearchModelSection";
 import {
   RestoreDefaults,
   SettingsError,
@@ -18,7 +15,6 @@ import {
   SettingsSliderRow
 } from "@/features/settings/components/SettingsPage";
 import { useAutosave } from "@/features/settings/lib/useAutosave";
-import { serverConfigRemote } from "@/stores/server-lists";
 
 const ADVANCED_KEYS = [
   "max_agent_depth",
@@ -41,7 +37,6 @@ const SUB_AGENT_STOPS = ["Off", "One level", "Two levels"] as const;
 const toPercent = (fraction: number): number => Math.round(fraction * 100);
 
 export function AdvancedTab(): React.JSX.Element {
-  const { value: config } = serverConfigRemote.useEntry();
   const settings = useAutosave<IntelligenceSettingsWire>({
     load: getIntelligenceSettingsApi,
     save: updateIntelligenceSettingsApi
@@ -70,14 +65,6 @@ export function AdvancedTab(): React.JSX.Element {
             apply={settings.edit}
             status={{ busy: settings.busy, saved: settings.confirmed }}
             noun="Advanced"
-            also={
-              config
-                ? {
-                    atDefaults: config.models.atDefaults.roles,
-                    restore: () => restoreModelScope("roles", config.models)
-                  }
-                : undefined
-            }
           />
         </SettingsPageAction>
       )}
@@ -144,8 +131,6 @@ export function AdvancedTab(): React.JSX.Element {
           />
         </SettingsRows>
       </Section>
-      <ModelDefaults only="background-helper" />
-      <ModelSourceSections />
       {settings.saveError && (
         <SettingsError
           title="Couldn’t save advanced settings"

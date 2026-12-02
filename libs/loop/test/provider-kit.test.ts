@@ -19,6 +19,8 @@ import {
   errorFrameFailure,
   statusFailureCode as chatCompletionsStatusCode
 } from "../src/providers/chat-completions/provider.js"
+import { statusFailureCode as anthropicStatusCode } from "../src/providers/anthropic-messages/provider.js"
+import { statusFailureCode as geminiStatusCode } from "../src/providers/google-gemini/provider.js"
 import { statusFailureCode as responsesStatusCode } from "../src/providers/openai-responses/provider.js"
 
 const REJECTIONS: ReadonlyArray<
@@ -144,6 +146,18 @@ const REJECTIONS: ReadonlyArray<
     "context_length_exceeded"
   ],
   [
+    "Gemini overflow",
+    400,
+    '{"error":{"code":400,"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).","status":"INVALID_ARGUMENT"}}',
+    "context_length_exceeded"
+  ],
+  [
+    "Gemini quota throttle",
+    429,
+    '{"error":{"code":429,"message":"Resource has been exhausted.","status":"RESOURCE_EXHAUSTED"}}',
+    "rate_limited"
+  ],
+  [
     "server error that mentions the context window",
     500,
     '{"error":{"message":"failed to allocate the context window","type":"server_error"}}',
@@ -167,6 +181,8 @@ describe("rejection classification", () => {
       expected
     )
     expect(on(chatCompletionsStatusCode)).toEqual(expected)
+    expect(on(anthropicStatusCode)).toEqual(expected)
+    expect(on(geminiStatusCode)).toEqual(expected)
     expect(on((status, body) => responsesStatusCode(status, body ?? null))).toEqual(expected)
   })
 

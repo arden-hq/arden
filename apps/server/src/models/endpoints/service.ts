@@ -8,6 +8,8 @@ import {
   MODEL_ENDPOINT_KIND,
   MODEL_ENDPOINT_RESULT,
   MODEL_ENDPOINT_SLOT,
+  MODEL_ENDPOINT_SOURCE,
+  PROVIDER_CAPABILITY,
   SEARCH_ENDPOINT_MODEL_ID,
   type ChatEndpointCheck,
   type ChatEndpointDraft,
@@ -31,6 +33,7 @@ import {
   type CredentialVault,
   type SecureDocumentTarget
 } from "../../credentials/vault.js"
+import { checkGeminiEmbeddingEndpoint, geminiEmbeddingSource } from "../../embedding/gemini.js"
 import { EmbeddingModels } from "../../embedding/models.js"
 import {
   checkEmbeddingEndpoint,
@@ -48,6 +51,7 @@ import {
   chatGroups,
   checkChatEndpoint,
   discoverChatEndpoint,
+  providerCapabilities,
   serverModels,
   takenFailure,
   untaken,
@@ -66,10 +70,31 @@ interface ChatEndpointRequest {
   readonly editing: string | undefined
 }
 
+export interface OpenAiRuntimeCredentials {
+  readonly baseUrl: string
+  readonly apiKey: string
+}
+
 const headersOf = (auth: StoredEndpoint["auth"], secret: string): Record<string, string> =>
-  auth.kind === MODEL_ENDPOINT_AUTH.bearer
-    ? { authorization: `Bearer ${secret}` }
-    : { [auth.name]: secret }
+  auth.kind === MODEL_ENDPOINT_AUTH.header
+    ? { [auth.name]: secret }
+    : { authorization: `Bearer ${secret}` }
+
+const embeddingFormatForService = (
+  service: StoredChatEndpoint["service"]
+): StoredEndpoint["format"] | undefined => {
+  switch (service) {
+    case CHAT_ENDPOINT_SERVICE.openai:
+    case CHAT_ENDPOINT_SERVICE.openrouter:
+      return MODEL_ENDPOINT_FORMAT.openaiEmbeddings
+    case CHAT_ENDPOINT_SERVICE.gemini:
+      return MODEL_ENDPOINT_FORMAT.geminiEmbeddings
+    case CHAT_ENDPOINT_SERVICE.anthropic:
+    case CHAT_ENDPOINT_SERVICE.llamaCpp:
+    case CHAT_ENDPOINT_SERVICE.custom:
+      return undefined
+  }
+}
 
 const nextHealth = (
   health: EndpointHealth,
@@ -120,6 +145,7 @@ const chatView = (
   baseUrl: stored.baseUrl,
   host: new URL(stored.baseUrl).host,
   group: groupOf(chatGroups(servers), stored.id).name,
+  capabilities: providerCapabilities(stored.service),
   auth: stored.auth,
   models: stored.models.map(modelView),
   skipped: stored.skipped,
@@ -226,6 +252,7 @@ export class ModelEndpoints extends Context.Service<
   ModelEndpoints,
   {
     readonly list: () => Effect.Effect<ModelEndpointsView, ModelEndpointsError>
+    readonly openAiRuntime: () => OpenAiRuntimeCredentials | undefined
     readonly check: (
       kind: ModelEndpointKind,
       draft: ModelEndpointDraft
@@ -274,8 +301,16 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
   const revisions: Record<ModelEndpointKind, number> = { search: 0 }
   const chatRevisions = new Map<string, number>()
   const chatKeys = new Map<string, string>()
+  let openAiState: OpenAiRuntimeCredentials | undefined
   const credentialLock = yield* Semaphore.make(1)
   const chatRevisionOf = (id: string) => chatRevisions.get(id) ?? 0
+
+  const syncOpenAiRuntime = (servers: ReadonlyArray<StoredChatEndpoint>): void => {
+    const found = servers.find((server) => server.service === CHAT_ENDPOINT_SERVICE.openai)
+    const apiKey = found === undefined ? undefined : chatKeys.get(found.id)
+    openAiState =
+      found !== undefined && apiKey !== undefined ? { baseUrl: found.baseUrl, apiKey } : undefined
+  }
 
   const storage = (message: string) => (cause: unknown) =>
     new ModelEndpointsError({ reason: "storage", message, cause })
@@ -342,36 +377,71 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
 
   const registerSearch = (stored: StoredEndpoint, secret: string) => {
     const revision = revisions.search
-    return stored.dimensions === null
-      ? Effect.void
-      : models.register(
-          openAiCompatibleSource(
-            {
-              modelId: SEARCH_ENDPOINT_MODEL_ID,
-              baseUrl: stored.baseUrl,
-              model: stored.model,
-              headers: headersOf(stored.auth, secret),
-              fetch: options.fetch
-            },
-            stored.dimensions,
-            (failure) =>
-              report("search", failure?.reason, revision).pipe(
-                Effect.catch((cause) =>
-                  Effect.logWarning("Could not record endpoint health", { kind: "search", cause })
-                )
-              )
-          )
+    if (stored.dimensions === null) return Effect.void
+    const onHealth = (failure: { readonly reason: EndpointFailureReason } | undefined) =>
+      report("search", failure?.reason, revision).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not record endpoint health", { kind: "search", cause })
         )
+      )
+    if (stored.format === MODEL_ENDPOINT_FORMAT.geminiEmbeddings) {
+      return models.register(
+        geminiEmbeddingSource(
+          {
+            modelId: SEARCH_ENDPOINT_MODEL_ID,
+            baseUrl: stored.baseUrl,
+            model: stored.model,
+            apiKey: secret,
+            fetch: options.fetch
+          },
+          stored.dimensions,
+          onHealth
+        )
+      )
+    }
+    return models.register(
+      openAiCompatibleSource(
+        {
+          modelId: SEARCH_ENDPOINT_MODEL_ID,
+          baseUrl: stored.baseUrl,
+          model: stored.model,
+          headers: headersOf(stored.auth, secret),
+          fetch: options.fetch
+        },
+        stored.dimensions,
+        onHealth
+      )
+    )
   }
 
   const resolveUnlocked = Effect.fn("ModelEndpoints.resolve")(function* (
     kind: ModelEndpointKind,
     draft: ModelEndpointDraft
   ) {
-    if (
-      (kind === MODEL_ENDPOINT_KIND.search) !==
-      (draft.format === MODEL_ENDPOINT_FORMAT.openaiEmbeddings)
-    )
+    if (draft.source === MODEL_ENDPOINT_SOURCE.provider) {
+      const provider = (yield* savedChats()).find((server) => server.id === draft.providerId)
+      if (provider === undefined) return yield* notFound("No provider is saved with this id")
+      const format = embeddingFormatForService(provider.service)
+      if (
+        format === undefined ||
+        !providerCapabilities(provider.service).includes(PROVIDER_CAPABILITY.embeddings)
+      )
+        return yield* invalid(`${provider.service} does not provide search embeddings`)
+      const secret = chatKeys.get(provider.id) ?? (yield* readSecret({ chat: provider.id }))
+      if (secret === undefined) return yield* invalid("No key is saved for this provider")
+      return {
+        baseUrl: provider.baseUrl,
+        format,
+        model: draft.model,
+        input: MODEL_ENDPOINT_INPUT.text,
+        auth: { kind: "provider", providerId: provider.id },
+        secret
+      } satisfies ResolvedEndpoint
+    }
+    const isEmbeddingFormat =
+      draft.format === MODEL_ENDPOINT_FORMAT.openaiEmbeddings ||
+      draft.format === MODEL_ENDPOINT_FORMAT.geminiEmbeddings
+    if ((kind === MODEL_ENDPOINT_KIND.search) !== isEmbeddingFormat)
       return yield* invalid(`The ${draft.format} format is not a ${kind} format`)
     if (kind === MODEL_ENDPOINT_KIND.search && draft.input !== MODEL_ENDPOINT_INPUT.text)
       return yield* invalid("A search endpoint reads text")
@@ -397,6 +467,7 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     const secret = yield* readSecret(kind)
     if (
       stored === null ||
+      stored.auth.kind === MODEL_ENDPOINT_AUTH.provider ||
       secret === undefined ||
       new URL(stored.baseUrl).origin !== new URL(draft.baseUrl).origin
     )
@@ -404,13 +475,22 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     return { ...base, auth: stored.auth, secret } satisfies ResolvedEndpoint
   })
 
-  const runCheck = (endpoint: ResolvedEndpoint) =>
-    checkEmbeddingEndpoint({
-      baseUrl: endpoint.baseUrl,
-      model: endpoint.model,
-      headers: headersOf(endpoint.auth, endpoint.secret),
-      fetch: options.fetch
-    }).pipe(
+  const runCheck = (endpoint: ResolvedEndpoint) => {
+    const probe =
+      endpoint.format === MODEL_ENDPOINT_FORMAT.geminiEmbeddings
+        ? checkGeminiEmbeddingEndpoint({
+            baseUrl: endpoint.baseUrl,
+            model: endpoint.model,
+            apiKey: endpoint.secret,
+            fetch: options.fetch
+          })
+        : checkEmbeddingEndpoint({
+            baseUrl: endpoint.baseUrl,
+            model: endpoint.model,
+            headers: headersOf(endpoint.auth, endpoint.secret),
+            fetch: options.fetch
+          })
+    return probe.pipe(
       Effect.timed,
       Effect.map(([elapsed, dimensions]): CheckedEndpoint => ({
         check: { result: "works", input: "text", ms: Math.round(Duration.toMillis(elapsed)) },
@@ -423,6 +503,7 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
         })
       )
     )
+  }
 
   const check = Effect.fn("ModelEndpoints.check")(function* (
     kind: ModelEndpointKind,
@@ -432,13 +513,18 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     const endpoint = yield* credentialLock.withPermit(resolveUnlocked(kind, draft))
     const result = (yield* runCheck(endpoint)).check
     const stored = (yield* settings())[kind]
-    if (
-      draft.auth.kind === MODEL_ENDPOINT_AUTH.keep &&
+    const matchesSaved =
       stored !== null &&
-      stored.baseUrl === draft.baseUrl &&
-      stored.format === draft.format &&
-      stored.model === draft.model
-    )
+      ((draft.source === MODEL_ENDPOINT_SOURCE.provider &&
+        stored.auth.kind === MODEL_ENDPOINT_AUTH.provider &&
+        stored.auth.providerId === draft.providerId &&
+        stored.model === draft.model) ||
+        (draft.source === MODEL_ENDPOINT_SOURCE.custom &&
+          draft.auth.kind === MODEL_ENDPOINT_AUTH.keep &&
+          stored.baseUrl === draft.baseUrl &&
+          stored.format === draft.format &&
+          stored.model === draft.model))
+    if (matchesSaved)
       yield* report(
         kind,
         result.result === MODEL_ENDPOINT_RESULT.works ? undefined : result.result,
@@ -466,7 +552,14 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     yield* credentialLock.withPermit(
       Effect.uninterruptible(
         Effect.gen(function* () {
-          if (draft.auth.kind === MODEL_ENDPOINT_AUTH.keep) {
+          if (draft.source === MODEL_ENDPOINT_SOURCE.provider) {
+            const latest = yield* resolveUnlocked(kind, draft)
+            if (latest.secret !== endpoint.secret)
+              return yield* invalid("The saved provider key changed during Check")
+            yield* update({ [kind]: stored })
+            revisions[kind] += 1
+            yield* clearSecret(kind).pipe(Effect.ignore)
+          } else if (draft.auth.kind === MODEL_ENDPOINT_AUTH.keep) {
             const latest = yield* resolveUnlocked(kind, draft)
             if (
               latest.secret !== endpoint.secret ||
@@ -582,6 +675,7 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
     )
 
   const installChats = (servers: ReadonlyArray<StoredChatEndpoint>) => {
+    syncOpenAiRuntime(servers)
     const groups = chatGroups(servers)
     return providerSwitch
       .replaceServers(
@@ -710,6 +804,16 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
           chatRevisions.set(id, chatRevisionOf(id) + 1)
           const next = yield* savedChats()
           yield* installChats(next)
+          const search = (yield* settings()).search
+          if (
+            search !== null &&
+            search.auth.kind === MODEL_ENDPOINT_AUTH.provider &&
+            search.auth.providerId === id &&
+            target.key !== undefined
+          ) {
+            revisions.search += 1
+            yield* registerSearch(search, target.key)
+          }
           return { kind: "saved", servers: next } as const
         })
       )
@@ -727,9 +831,18 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
       Effect.uninterruptible(
         Effect.gen(function* () {
           yield* findChat(id)
-          const next = yield* replaceSavedChat(id, undefined, undefined)
+          let next = yield* replaceSavedChat(id, undefined, undefined)
           chatKeys.delete(id)
           chatRevisions.set(id, chatRevisionOf(id) + 1)
+          if (
+            next.search !== null &&
+            next.search.auth.kind === MODEL_ENDPOINT_AUTH.provider &&
+            next.search.auth.providerId === id
+          ) {
+            next = yield* update({ search: null })
+            revisions.search += 1
+            yield* models.unregister(SEARCH_ENDPOINT_MODEL_ID)
+          }
           yield* installChats(next.chat)
           return next
         })
@@ -808,7 +921,10 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
   yield* Effect.gen(function* () {
     const stored = (yield* settings()).search
     if (stored === null) return
-    const secret = yield* readSecret("search")
+    const secret =
+      stored.auth.kind === MODEL_ENDPOINT_AUTH.provider
+        ? chatKeys.get(stored.auth.providerId)
+        : yield* readSecret("search")
     if (secret !== undefined) yield* registerSearch(stored, secret)
   }).pipe(
     Effect.catch((cause) =>
@@ -818,6 +934,7 @@ const make = Effect.fn("ModelEndpoints.make")(function* (options: ModelEndpoints
 
   return ModelEndpoints.of({
     list: () => settings().pipe(Effect.map(viewAll)),
+    openAiRuntime: () => openAiState,
     check,
     save,
     remove,

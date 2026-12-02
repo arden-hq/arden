@@ -38,12 +38,13 @@ export function listToolsApi(): Promise<ToolCatalogResponse> {
 
 export async function transcribeAudio(clip: {
   mediaType: "audio/webm";
+  engine: "chatgpt" | "openai";
   base64: string;
   signal: AbortSignal;
 }): Promise<string> {
   const result = await apiDecoded(modelRoutes.transcribe, modelDecoders.transcription, {
     method: "POST",
-    body: JSON.stringify({ media_type: clip.mediaType, data: clip.base64 }),
+    body: JSON.stringify({ media_type: clip.mediaType, engine: clip.engine, data: clip.base64 }),
     timeout: 120_000,
     signal: clip.signal
   });

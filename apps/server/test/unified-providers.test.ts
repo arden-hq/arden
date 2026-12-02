@@ -1,0 +1,280 @@
+import { describe, expect, it } from "vitest"
+import { Effect } from "effect"
+import { checkChatEndpoint, providerCapabilities } from "../src/models/endpoints/chat.js"
+import { checkGeminiEmbeddingEndpoint } from "../src/embedding/gemini.js"
+import {
+  makeOpenAiApiTranscription,
+  OPENAI_API_BASE_URL
+} from "../src/providers/openai-api/route.js"
+import { ANTHROPIC_BASE_URL } from "../src/providers/anthropic/route.js"
+import { GEMINI_BASE_URL } from "../src/providers/gemini/route.js"
+import { parseSettings } from "../src/serve/settings.js"
+import { modelsFor } from "../src/serve/models.js"
+
+const sse = (frames: ReadonlyArray<unknown>): Response => {
+  const encoder = new TextEncoder()
+  const body = frames
+    .map((frame) => `data: ${typeof frame === "string" ? frame : JSON.stringify(frame)}\n\n`)
+    .join("")
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(body))
+        controller.close()
+      }
+    }),
+    { status: 200, headers: { "content-type": "text/event-stream" } }
+  )
+}
+
+const jsonResponse = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" }
+  })
+
+describe("unified providers", () => {
+  it("declares exact capabilities per service", () => {
+    expect(providerCapabilities("openai")).toEqual([
+      "chat",
+      "embeddings",
+      "dictation",
+      "live_transcription"
+    ])
+    expect(providerCapabilities("anthropic")).toEqual(["chat"])
+    expect(providerCapabilities("gemini")).toEqual(["chat", "embeddings"])
+    expect(providerCapabilities("openrouter")).toEqual(["chat", "embeddings"])
+    expect(providerCapabilities("llama.cpp")).toEqual(["chat"])
+    expect(providerCapabilities("custom")).toEqual(["chat"])
+  })
+
+  it("auto-discovers and verifies OpenAI API via Responses wire", async () => {
+    const fetch: typeof globalThis.fetch = async (input) => {
+      const url = String(input)
+      if (url === `${OPENAI_API_BASE_URL}/models`) {
+        return jsonResponse({ data: [{ id: "gpt-5.4" }, { id: "gpt-5.4-mini" }] })
+      }
+      if (url === `${OPENAI_API_BASE_URL}/responses`) {
+        return sse([
+          {
+            type: "response.completed",
+            response: {
+              id: "resp_1",
+              model: "gpt-5.4",
+              status: "completed",
+              output: [
+                {
+                  type: "message",
+                  id: "msg_1",
+                  role: "assistant",
+                  status: "completed",
+                  content: [{ type: "output_text", text: "OK" }]
+                }
+              ],
+              usage: { input_tokens: 4, output_tokens: 1, total_tokens: 5 }
+            }
+          }
+        ])
+      }
+      return new Response(null, { status: 404 })
+    }
+
+    const result = await checkChatEndpoint({
+      service: "openai",
+      baseUrl: OPENAI_API_BASE_URL,
+      models: [],
+      key: "sk-test",
+      fetch
+    })
+
+    expect(result.result).toBe("works")
+    if (result.result === "works") {
+      expect(result.models.map((m) => m.id)).toEqual(["gpt-5.4", "gpt-5.4-mini"])
+    }
+  })
+
+  it("auto-discovers and verifies Anthropic via Messages wire", async () => {
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = String(input)
+      const headers = new Headers(init?.headers)
+      if (headers.get("x-api-key") !== "sk-ant-test")
+        return jsonResponse({ error: { type: "authentication_error" } }, 401)
+      if (url === `${ANTHROPIC_BASE_URL}/models?limit=100`) {
+        return jsonResponse({
+          data: [
+            {
+              id: "claude-sonnet-4-6",
+              created_at: "2026-02-17T00:00:00Z",
+              max_input_tokens: 1_000_000,
+              max_tokens: 128_000
+            },
+            {
+              id: "claude-opus-5-5",
+              created_at: "2026-09-21T16:24:00Z",
+              max_input_tokens: 1_000_000,
+              max_tokens: 128_000
+            }
+          ]
+        })
+      }
+      if (url === `${ANTHROPIC_BASE_URL}/messages`) {
+        return sse([
+          {
+            type: "message_start",
+            message: { model: "claude-opus-5-5", usage: { input_tokens: 5 } }
+          },
+          { type: "content_block_start", index: 0, content_block: { type: "text", text: "OK" } },
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "end_turn" },
+            usage: { output_tokens: 1 }
+          },
+          { type: "message_stop" }
+        ])
+      }
+      return new Response(null, { status: 404 })
+    }
+
+    const result = await checkChatEndpoint({
+      service: "anthropic",
+      baseUrl: ANTHROPIC_BASE_URL,
+      models: [],
+      key: "sk-ant-test",
+      fetch
+    })
+
+    expect(result.result).toBe("works")
+    if (result.result === "works") {
+      expect(result.models.map((m) => m.id)).toEqual(["claude-opus-5-5", "claude-sonnet-4-6"])
+    }
+  })
+
+  it("auto-discovers and verifies Gemini chat and native embeddings", async () => {
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = String(input)
+      const headers = new Headers(init?.headers)
+      if (headers.get("x-goog-api-key") !== "AIza-test")
+        return jsonResponse({ error: { status: "UNAUTHENTICATED" } }, 401)
+      if (url === `${GEMINI_BASE_URL}/models?pageSize=100`) {
+        return jsonResponse({
+          models: [
+            {
+              name: "models/gemini-2.5-pro",
+              inputTokenLimit: 1_048_576,
+              outputTokenLimit: 65_536,
+              supportedGenerationMethods: ["generateContent"],
+              thinking: true
+            }
+          ],
+          nextPageToken: "page-2"
+        })
+      }
+      if (url === `${GEMINI_BASE_URL}/models?pageSize=100&pageToken=page-2`) {
+        return jsonResponse({
+          models: [
+            {
+              name: "models/gemini-4-neon",
+              inputTokenLimit: 1_048_576,
+              outputTokenLimit: 65_536,
+              supportedGenerationMethods: ["generateContent"],
+              thinking: true
+            }
+          ]
+        })
+      }
+      if (url === `${GEMINI_BASE_URL}/models/gemini-4-neon:streamGenerateContent?alt=sse`) {
+        return sse([
+          {
+            modelVersion: "gemini-4-neon",
+            candidates: [
+              { content: { role: "model", parts: [{ text: "OK" }] }, finishReason: "STOP" }
+            ],
+            usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1 }
+          }
+        ])
+      }
+      if (url === `${GEMINI_BASE_URL}/models/gemini-embedding-2:batchEmbedContents`) {
+        return jsonResponse({ embeddings: [{ values: [0.6, 0.8] }] })
+      }
+      return new Response(null, { status: 404 })
+    }
+
+    const chat = await checkChatEndpoint({
+      service: "gemini",
+      baseUrl: GEMINI_BASE_URL,
+      models: [],
+      key: "AIza-test",
+      fetch
+    })
+    expect(chat.result).toBe("works")
+    if (chat.result === "works") {
+      expect(chat.models.map((m) => m.id)).toEqual(["gemini-4-neon", "gemini-2.5-pro"])
+      expect(chat.models[0]?.window).toBe(1_048_576)
+    }
+
+    const dims = await Effect.runPromise(
+      checkGeminiEmbeddingEndpoint({
+        baseUrl: GEMINI_BASE_URL,
+        model: "gemini-embedding-2",
+        apiKey: "AIza-test",
+        fetch
+      })
+    )
+    expect(dims).toBe(2)
+  })
+
+  it("transcribes dictation through OpenAI API", async () => {
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      expect(String(input)).toBe(`${OPENAI_API_BASE_URL}/audio/transcriptions`)
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer sk-test")
+      return jsonResponse({ text: "Hello world" })
+    }
+    const source = makeOpenAiApiTranscription({
+      baseUrl: OPENAI_API_BASE_URL,
+      key: "sk-test",
+      fetch
+    })
+    const text = await source.transcribe(
+      { bytes: new Uint8Array([1, 2, 3]), mediaType: "audio/webm" },
+      new AbortController().signal
+    )
+    expect(text).toBe("Hello world")
+  })
+
+  it("supports anthropic and gemini provider kinds in headless serve settings", async () => {
+    const anthSettings = parseSettings({
+      dataDirectory: "/tmp/arden-test",
+      provider: { kind: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" },
+      model: "claude-sonnet-4-6"
+    })
+    const anthFetch: typeof globalThis.fetch = async () =>
+      jsonResponse({ data: [{ id: "claude-sonnet-4-6", max_input_tokens: 200_000 }] })
+    const anthRoute = await modelsFor(anthSettings, {
+      env: { ANTHROPIC_API_KEY: "sk-ant-test" },
+      fetch: anthFetch
+    })
+    expect(anthRoute.provider).toBeDefined()
+
+    const gemSettings = parseSettings({
+      dataDirectory: "/tmp/arden-test",
+      provider: { kind: "gemini", apiKeyEnv: "GEMINI_API_KEY" },
+      model: "gemini-2.5-pro"
+    })
+    const gemFetch: typeof globalThis.fetch = async () =>
+      jsonResponse({
+        models: [
+          {
+            name: "models/gemini-2.5-pro",
+            inputTokenLimit: 1_048_576,
+            supportedGenerationMethods: ["generateContent"]
+          }
+        ]
+      })
+    const gemRoute = await modelsFor(gemSettings, {
+      env: { GEMINI_API_KEY: "AIza-test" },
+      fetch: gemFetch
+    })
+    expect(gemRoute.provider).toBeDefined()
+  })
+})

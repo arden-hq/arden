@@ -44,10 +44,6 @@ export const AsideStatusSchema = Schema.Union([
   })
 ])
 
-export const AsideKeyRequestSchema = Schema.Struct({
-  api_key: Schema.NonEmptyString
-})
-
 export const AsideAckSchema = Schema.Struct({
   ok: Schema.Literal(true)
 })

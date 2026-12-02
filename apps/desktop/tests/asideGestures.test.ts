@@ -81,7 +81,7 @@ describe("Aside Electron host HTTP serialization", () => {
       localService: {
         request: async (req) => {
           calls.push(req);
-          if (req.path === "/aside/key" || req.path === "/aside/reset") {
+          if (req.path === "/aside/reset") {
             return { ok: true, status: 200, data: { ok: true } };
           }
           if (req.path === "/aside/handoff") {
@@ -134,11 +134,6 @@ describe("Aside Electron host HTTP serialization", () => {
       { app: () => {}, "main-window": () => {} }
     );
 
-    const saved = await invoke("aside:set-key", "sk-test-123");
-    expect(saved).toBe(true);
-    expect(typeof calls[0]?.body).toBe("string");
-    expect(calls[0]?.body).toBe(JSON.stringify({ api_key: "sk-test-123" }));
-
     const asked = await invoke("aside:ask", {
       prompt: "What is on screen?",
       image: { media_type: "image/jpeg", data: "AAAA" },
@@ -150,8 +145,8 @@ describe("Aside Electron host HTTP serialization", () => {
       data: { detail: "Add an OpenAI API key in Settings to use Aside." },
       error: "Add an OpenAI API key in Settings to use Aside."
     });
-    expect(typeof calls[1]?.body).toBe("string");
-    expect(calls[1]?.body).toBe(
+    expect(typeof calls[0]?.body).toBe("string");
+    expect(calls[0]?.body).toBe(
       JSON.stringify({
         prompt: "What is on screen?",
         image: { kind: "image", media_type: "image/jpeg", data: "AAAA" },
@@ -163,7 +158,7 @@ describe("Aside Electron host HTTP serialization", () => {
 
     const handed = await invoke("aside:handoff", "Send summary");
     expect(handed).toMatchObject({ ok: true });
-    expect(calls[2]?.body).toBe(JSON.stringify({ prompt: "Send summary" }));
+    expect(calls[1]?.body).toBe(JSON.stringify({ prompt: "Send summary" }));
     expect(windowCalls).toEqual(["hide", "open:main-1"]);
 
     const resetOk = await invoke("aside:reset");
