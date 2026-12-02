@@ -1,7 +1,7 @@
 import { parseJsonText, parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 
-const OLD_WORD = /(desk|Desk|DESK)(?!top|Top|TOP)/
-const OLD_WORDS = /(desk|Desk|DESK)(?!top|Top|TOP)/g
+const OLD_WORD = /(?:(?<![a-z])desk|Desk|(?<![A-Z])DESK)(?!top|Top|TOP)/
+const OLD_WORDS = /(?:(?<![a-z])desk|Desk|(?<![A-Z])DESK)(?!top|Top|TOP)/g
 const APP_WRITTEN_NAME = /^[A-Za-z][A-Za-z0-9_:.~-]*$/
 
 const NEW_WORD: Readonly<Record<string, string>> = { desk: "space", Desk: "Space", DESK: "SPACE" }

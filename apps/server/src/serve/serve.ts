@@ -13,10 +13,12 @@ import {
   type ConfiguredServerReady
 } from "@arden-hq/protocol/daemon"
 import {
+  MCP_AUTH,
   MCP_CONNECTION_STATUS,
   MCP_DIAGNOSTICS,
   MCP_FOLDER,
   MCP_SERVER_DETAIL,
+  MCP_TRANSPORT,
   mcpDecoders,
   mcpRequests,
   mcpRoutes,
@@ -41,12 +43,14 @@ import { toolDecoders, toolRoutes } from "@arden-hq/protocol/tools"
 import { writeAtomicSync } from "@arden-hq/std/atomic-file"
 import { sleep } from "@arden-hq/std/sleep"
 import { randomBytes } from "node:crypto"
+import { skipsCards } from "../execution/decide.js"
 import { readFileSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import type { HostedServerOptions } from "../config/options.js"
 import { ownerDataDirectory } from "../config/service.js"
 import { LOCAL_ACCESS_HOST, type LocalAccess } from "../http/middleware/local-only.js"
+import { mcpSource } from "../mcp/naming.js"
 import type { ModelHost } from "../models/host.js"
 import { cliAccessPath, publishCliAccess, withdrawCliAccess } from "../runtime/cli-access.js"
 import { modelsFor } from "./models.js"
@@ -172,7 +176,7 @@ export const meteredProvider = (provider: ModelProvider, options: MeterOptions):
   }
 }
 
-export type ToolSettings = Pick<Settings, "tools" | "blockedTools">
+export type ToolSettings = Pick<Settings, "tools" | "blockedTools" | "mcpServers">
 
 export const offeredTools = (
   settings: ToolSettings,
@@ -185,7 +189,11 @@ export const offeredTools = (
   const tools = new Set(catalog.map((t) => t.name))
   if (settings.tools !== undefined) {
     known("tool", settings.tools, tools)
-    return new Set(settings.tools)
+    const mcpSources = new Set((settings.mcpServers ?? []).map((server) => mcpSource(server.name)))
+    const allowed = new Set(settings.tools)
+    for (const tool of catalog)
+      if (tool.source !== null && mcpSources.has(tool.source)) allowed.add(tool.name)
+    return allowed
   }
   const blocked = settings.blockedTools
   if (blocked === undefined) return undefined
@@ -307,6 +315,29 @@ const applySettings = async ({
     )
     for (const server of mcpServers) {
       if (present.has(server.name)) await call(mcpRoutes.server(server.name), "DELETE")
+      if ("url" in server) {
+        const set: Record<string, string> = {}
+        for (const [name, source] of Object.entries(server.headers ?? {})) {
+          const value = env[source]
+          if (value === undefined)
+            throw new SettingsError(`Missing ${source} for MCP server ${server.name}`)
+          set[name] = value
+        }
+        await call(
+          mcpRoutes.collection,
+          "POST",
+          mcpRequests.create({
+            name: server.name,
+            transport: {
+              type: MCP_TRANSPORT.http,
+              url: server.url,
+              auth: Object.keys(set).length > 0 ? MCP_AUTH.headers : MCP_AUTH.none,
+              headers: { set, retain: [] }
+            }
+          })
+        )
+        continue
+      }
       const set: Record<string, string> = {}
       for (const [name, source] of Object.entries(server.environment ?? {})) {
         const value = env[source]
@@ -320,7 +351,7 @@ const applySettings = async ({
         mcpRequests.create({
           name: server.name,
           transport: {
-            type: "stdio",
+            type: MCP_TRANSPORT.stdio,
             command: server.command,
             args: server.args,
             environment: { set, retain: [] },
@@ -421,7 +452,7 @@ const applySettings = async ({
       path: settings.workspace,
       access: PERMISSION_PATH_ACCESS.change
     })
-    if (!allowed)
+    if (!allowed && (settings.approvalMode === undefined || !skipsCards(settings.approvalMode)))
       throw new SettingsError(`The server refused the work folder: ${settings.workspace}`)
   }
 

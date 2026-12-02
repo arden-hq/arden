@@ -19,7 +19,7 @@ import { JsonObjectSchema } from "../../json.js"
 import { MESSAGE_AUTHOR, messageAuthor } from "../../transcript/model.js"
 import { SessionForkOriginSchema } from "../../sessions/fork-origin.js"
 import { SessionLifecycleEvents } from "../../sessions/events.js"
-import { TOOL_STATUS } from "../status-sets.js"
+import { activeRunStatusList, TOOL_STATUS } from "../status-sets.js"
 import { ToolResultObjects } from "../../managed-output/tool-result-objects.js"
 import { chatUploadMessagesBackfill } from "../chat-transcript.js"
 import { decisionLineageSql } from "../../schema/decision-visibility.js"
@@ -439,9 +439,39 @@ const proposalHistoryBackfill = baselineHistoryBackfill({
 })
 
 const SPACE_WORDS_BACKFILL = "space_words"
-const TABLES: ReadonlyArray<{ readonly table: string; readonly columns: ReadonlyArray<string> }> = [
-  { table: "tool_calls", columns: ["tool_name", "arguments_json", "result_json"] },
-  { table: "session_messages", columns: ["message_json"] },
+const TABLES: ReadonlyArray<{
+  readonly table: string
+  readonly columns: ReadonlyArray<string>
+  readonly extraWhere?: (sql: SqlClient.SqlClient) => Statement.Fragment
+}> = [
+  {
+    table: "tool_calls",
+    columns: ["tool_name", "arguments_json", "result_json"],
+    extraWhere: (sql) => sql`
+      AND json_type(result_json, '$.stored_result') IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM chat_runs AS run
+        WHERE run.run_id = tool_calls.run_id AND run.status IN ${activeRunStatusList}
+      )`
+  },
+  {
+    table: "session_messages",
+    columns: ["message_json"],
+    extraWhere: (sql) => sql`
+      AND NOT EXISTS (
+        SELECT 1 FROM chat_runs AS run
+        WHERE run.session_id = session_messages.session_id AND run.status IN ${activeRunStatusList}
+      )
+      AND NOT (
+        role = ${ROLE.tool}
+        AND EXISTS (
+          SELECT 1 FROM tool_calls AS call
+          WHERE call.session_id = session_messages.session_id
+            AND call.tool_call_id = json_extract(session_messages.message_json, '$.tool_call_id')
+            AND json_type(call.result_json, '$.stored_result') IS NOT NULL
+        )
+      )`
+  },
   { table: "chat_idempotency_keys", columns: ["message_json"] },
   { table: "run_model_usage", columns: ["usage_json"] },
   { table: "journal_records", columns: ["event_type", "data_json", "attributes_json"] }
@@ -469,6 +499,7 @@ const spaceWordsBackfill: Backfill = {
       SELECT rowid AS row_key, ${sql.literal(entry.columns.join(", "))}
       FROM ${sql.literal(entry.table)}
       WHERE rowid > ${at.rowid} AND (${sql.literal(oldWordFilter(entry.columns))})
+        ${entry.extraWhere === undefined ? sql`` : entry.extraWhere(sql)}
       ORDER BY rowid LIMIT ${limit}`
     let converted = 0
     for (const row of rows) {
