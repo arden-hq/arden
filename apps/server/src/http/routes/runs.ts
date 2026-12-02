@@ -50,6 +50,10 @@ import {
 import { LimitSettingsStore } from "../../persistence/settings/store.js"
 import { UsageStore } from "../../persistence/usage/store.js"
 import { currentMillis } from "../../runtime/clock.js"
+import { DataRoot } from "../../runtime/data-root.js"
+import { pendingTerminalNotices, terminalsFile } from "../../terminals/restart-notices.js"
+import { TerminalSessions } from "../../terminals/service.js"
+import { TERMINAL_PHASE } from "../../terminals/store.js"
 import { failInternal, forbidden, type HttpReplyError, notFound } from "../errors.js"
 import { LOCAL_CALLER, LocalCaller } from "../middleware/local-only.js"
 import { defineRoutes } from "../route.js"
@@ -176,6 +180,17 @@ export const runRoutes = defineRoutes(
     const models = yield* ModelProviderService
     const modelSettings = yield* ModelStore
     const limitSettings = yield* LimitSettingsStore
+    const terminals = yield* TerminalSessions
+    const root = yield* DataRoot
+
+    const hasPendingTerminalWork = (): boolean =>
+      terminals
+        .all()
+        .some(
+          (terminal) =>
+            terminal.phase === TERMINAL_PHASE.detached &&
+            (terminal.exit === undefined || terminals.peekExitNotice(terminal.id) !== undefined)
+        ) || pendingTerminalNotices(terminalsFile(root.dir)).length > 0
 
     const contextWindows = (modelIds: ReadonlyArray<string | null>) =>
       Effect.forEach([...new Set(modelIds.filter((id) => id !== null))], (modelId) =>
@@ -224,7 +239,10 @@ export const runRoutes = defineRoutes(
               }
             : { kind: RUN_PAGE_NEXT.end },
         idle:
-          snapshot.pendingDeliveries === 0 && snapshot.runningScripts === 0 && !snapshot.anyActive
+          snapshot.pendingDeliveries === 0 &&
+          snapshot.runningScripts === 0 &&
+          !snapshot.anyActive &&
+          !hasPendingTerminalWork()
       }
     })
 
