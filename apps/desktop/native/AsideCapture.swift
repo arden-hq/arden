@@ -308,10 +308,19 @@ func pictureable(_ window: [String: Any]) -> (id: Int, pid: pid_t, title: String
 func frontWindow() -> Never {
     let front = NSWorkspace.shared.frontmostApplication
     let selfPid = ProcessInfo.processInfo.processIdentifier
+    let parentPid = getppid()
+    let parentBundle = NSRunningApplication(processIdentifier: parentPid)?.bundleIdentifier
     let windows = CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
     ) as? [[String: Any]] ?? []
-    let candidates = windows.compactMap(pictureable).filter { $0.pid != selfPid }
+    let candidates = windows.compactMap(pictureable).filter { win in
+        if win.pid == selfPid || win.pid == parentPid { return false }
+        if let parentBundle,
+           NSRunningApplication(processIdentifier: win.pid)?.bundleIdentifier == parentBundle {
+            return false
+        }
+        return true
+    }
     let pick = candidates.first { $0.pid == front?.processIdentifier } ?? candidates.first
     guard let pick else {
         emitJSON(["kind": "none"])

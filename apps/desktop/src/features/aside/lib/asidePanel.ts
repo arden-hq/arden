@@ -58,6 +58,7 @@ export interface AsidePanelState {
   readonly mode: AsideAudioMode;
   readonly muted: boolean;
   readonly edge: AsideAnchorEdge;
+  readonly manualSize: boolean;
   readonly surface: AsideSurface;
   readonly transcript: readonly AsideTranscriptLine[];
   readonly turns: readonly AsideTurn[];
@@ -97,6 +98,7 @@ export type AsidePanelEvent =
   | { readonly type: "answer-elapsed"; readonly hovered: boolean }
   | { readonly type: "reopen-last" }
   | { readonly type: "anchor"; readonly edge: AsideAnchorEdge }
+  | { readonly type: "sized"; readonly manual: boolean }
   | { readonly type: "toggle-close" }
   | { readonly type: "dismiss" };
 
@@ -119,6 +121,7 @@ export const ASIDE_PANEL_START: AsidePanelState = {
   mode: "both",
   muted: false,
   edge: "bottom",
+  manualSize: false,
   surface: NONE,
   transcript: [],
   turns: [],
@@ -232,7 +235,12 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         }
       };
     case "toggle-screen":
-      if (state.surface.kind !== "main" || state.surface.screen?.image === undefined) return state;
+      if (
+        state.surface.kind !== "main" ||
+        (state.surface.screen?.image === undefined && state.listen !== "listening")
+      ) {
+        return state;
+      }
       return {
         ...state,
         surface: {
@@ -399,7 +407,8 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
           streaming: false
         }
       };
-    case "listen-started":
+    case "listen-started": {
+      const base = currentMain(state.surface);
       return {
         ...state,
         listen: "listening",
@@ -408,9 +417,14 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         activeTab: "transcript",
         wellOpen: true,
         errorId: undefined,
-        surface: currentMain(state.surface)
+        surface: {
+          ...base,
+          includeScreen: base.screenTouched ? base.includeScreen : true
+        }
       };
-    case "listen-resumed":
+    }
+    case "listen-resumed": {
+      const base = currentMain(state.surface);
       return {
         ...state,
         listen: "listening",
@@ -418,8 +432,12 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         muted: false,
         wellOpen: true,
         errorId: undefined,
-        surface: currentMain(state.surface)
+        surface: {
+          ...base,
+          includeScreen: base.screenTouched ? base.includeScreen : true
+        }
       };
+    }
     case "listen-stopped":
       return {
         ...state,
@@ -472,6 +490,8 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
       };
     case "anchor":
       return state.edge === event.edge ? state : { ...state, edge: event.edge };
+    case "sized":
+      return state.manualSize === event.manual ? state : { ...state, manualSize: event.manual };
     case "toggle-close":
     case "dismiss":
       if (state.listen === "listening") {
@@ -630,6 +650,8 @@ export function parseAsideHostEvent(
       const edge = value["edge"] === "top" ? "top" : "bottom";
       return { type: "anchor", edge };
     }
+    case "sized":
+      return { type: "sized", manual: value["manual"] === true };
     case "toggle-close":
       return { type: "toggle-close" };
     case "cancel":

@@ -8,15 +8,26 @@ import {
 } from "@arden-hq/protocol/aside"
 import { errorMessage } from "@arden-hq/std/errors"
 import { after } from "@arden-hq/std/timer"
+
+type ScheduledTimer = ReturnType<typeof after>
 import { SpeechGate, type FireRedVadWeights } from "./firered-vad.js"
 import { OpenAiTranscribeStream, upsample16kTo24k } from "./openai-transcribe.js"
 import { TranscriptBuffer } from "./transcript.js"
 
 const HOLD_COMMIT_TIMEOUT_MS = 3_000
+const SESSION_ROTATE_MS = 50 * 60 * 1_000
+const SESSION_FORCE_ROTATE_MS = 55 * 60 * 1_000
+const DRAIN_OLD_STREAM_MS = 4_000
+const RECONNECT_BACKOFF_MS = [500, 1_000, 2_000, 4_000] as const
 
 interface ChannelRuntime {
   readonly gate: SpeechGate
-  readonly stream: OpenAiTranscribeStream
+  readonly stream: {
+    appendPcm24k(pcm: Int16Array): void
+    commit(): void
+    close(): void
+  }
+  readonly maybeRotate: (force?: boolean) => void
 }
 
 export interface ActiveListen {
@@ -62,43 +73,205 @@ export function closeListenStreams(active: ActiveListen): void {
   }
 }
 
+function createManagedChannel(options: {
+  readonly apiKey: string
+  readonly channel: AsideChannel
+  readonly active: ActiveListen
+  readonly weights: FireRedVadWeights
+  readonly now: () => number
+  readonly emitLive: (event: AsideLiveEvent) => void
+  readonly url?: string | undefined
+}): { readonly runtime: ChannelRuntime; readonly connect: () => Promise<void> } {
+  const { apiKey, channel, active, weights, now, emitLive, url } = options
+  const gate = new SpeechGate(
+    { sampleRate: 24_000, threshold: 0.42, minSpeechMs: 160, preSpeechMs: 320, hangoverMs: 750 },
+    weights
+  )
+  const label = channel === "me" ? "Mic" : "Mac audio"
+  const noiseReduction = channel === "me" ? "near_field" : undefined
+  let closed = false
+  let current: OpenAiTranscribeStream | undefined
+  let connectedAtMs = now()
+  let reconnecting = false
+  let rotating = false
+  let attempt = 0
+  let reconnectTimer: ScheduledTimer | undefined
+  const draining = new Set<{ stream: OpenAiTranscribeStream; timer: ScheduledTimer }>()
+
+  const flushStuckPartial = () => {
+    if (active.transcript.commitFinal(channel, undefined, now())) {
+      emitLive({ kind: "transcript", lines: active.transcript.snapshotLines() })
+    }
+  }
+
+  const spawnStream = (): OpenAiTranscribeStream => {
+    const created = new OpenAiTranscribeStream({
+      apiKey,
+      noiseReduction,
+      ...(url === undefined ? {} : { url }),
+      handlers: {
+        onDelta: (delta) => {
+          active.transcript.appendDelta(channel, delta, now())
+          emitLive({ kind: "transcript", lines: active.transcript.snapshotLines() })
+        },
+        onCompleted: (transcript) => {
+          active.transcript.commitFinal(channel, transcript, now())
+          emitLive({ kind: "transcript", lines: active.transcript.snapshotLines() })
+        },
+        onError: (message) => {
+          if (current !== created || closed) return
+          active.error = `${label} stream error: ${message}`
+        },
+        onClose: (code) => {
+          if (current !== created || closed) return
+          flushStuckPartial()
+          if (active.state === ASIDE_LISTEN_STATE.listening) {
+            scheduleReconnect(code)
+          }
+        }
+      }
+    })
+    return created
+  }
+
+  const scheduleReconnect = (code: number) => {
+    if (closed || reconnecting || active.state !== ASIDE_LISTEN_STATE.listening) return
+    reconnecting = true
+    const delay = RECONNECT_BACKOFF_MS[Math.min(attempt, RECONNECT_BACKOFF_MS.length - 1)] ?? 4_000
+    attempt += 1
+    if (attempt >= 3) {
+      active.error = `${label} stream disconnected (${code}), reconnecting…`
+    }
+    reconnectTimer = after(delay, () => {
+      reconnectTimer = undefined
+      if (closed || active.state !== ASIDE_LISTEN_STATE.listening) {
+        reconnecting = false
+        return
+      }
+      const next = spawnStream()
+      const prev = current
+      current = next
+      prev?.close()
+      void next
+        .connect()
+        .then(() => {
+          if (closed || current !== next) {
+            next.close()
+            return
+          }
+          connectedAtMs = now()
+          attempt = 0
+          reconnecting = false
+          if (active.error?.startsWith(`${label} stream`)) {
+            active.error = undefined
+          }
+        })
+        .catch(() => {
+          reconnecting = false
+          if (!closed && current === next && active.state === ASIDE_LISTEN_STATE.listening) {
+            scheduleReconnect(code)
+          }
+        })
+    })
+  }
+
+  const rotate = () => {
+    if (closed || rotating || reconnecting || active.state !== ASIDE_LISTEN_STATE.listening) return
+    rotating = true
+    const old = current
+    const next = spawnStream()
+    void next
+      .connect()
+      .then(() => {
+        rotating = false
+        if (closed || active.state !== ASIDE_LISTEN_STATE.listening) {
+          next.close()
+          return
+        }
+        current = next
+        connectedAtMs = now()
+        if (old !== undefined) {
+          old.commit()
+          const entry = {
+            stream: old,
+            timer: after(DRAIN_OLD_STREAM_MS, () => {
+              draining.delete(entry)
+              old.close()
+            })
+          }
+          draining.add(entry)
+        }
+      })
+      .catch(() => {
+        rotating = false
+        next.close()
+      })
+  }
+
+  const maybeRotate = (force = false) => {
+    if (closed || rotating || reconnecting) return
+    const age = now() - connectedAtMs
+    if (age >= (force ? SESSION_FORCE_ROTATE_MS : SESSION_ROTATE_MS)) {
+      rotate()
+    }
+  }
+
+  const runtime: ChannelRuntime = {
+    gate,
+    stream: {
+      appendPcm24k(pcm) {
+        if (closed) return
+        maybeRotate(true)
+        current?.appendPcm24k(pcm)
+      },
+      commit() {
+        if (closed) return
+        current?.commit()
+        maybeRotate(false)
+      },
+      close() {
+        closed = true
+        reconnectTimer?.cancel()
+        reconnectTimer = undefined
+        for (const entry of draining) {
+          entry.timer.cancel()
+          entry.stream.close()
+        }
+        draining.clear()
+        current?.close()
+        current = undefined
+      }
+    },
+    maybeRotate
+  }
+
+  const connect = async () => {
+    const initial = spawnStream()
+    current = initial
+    await initial.connect()
+    connectedAtMs = now()
+  }
+
+  return { runtime, connect }
+}
+
 export async function openListenStreams(options: {
   readonly apiKey: string
   readonly active: ActiveListen
   readonly weights: FireRedVadWeights
   readonly now: () => number
   readonly emitLive: (event: AsideLiveEvent) => void
+  readonly url?: string | undefined
 }): Promise<void> {
-  const { apiKey, active, weights, now, emitLive } = options
+  const { apiKey, active, weights, now, emitLive, url } = options
   const channelsToOpen: readonly AsideChannel[] =
     active.mode === ASIDE_AUDIO_MODE.both ? ["me", "them"] : ["me"]
 
   await Promise.all(
     channelsToOpen.map(async (channel) => {
-      const gate = new SpeechGate({ sampleRate: 24_000, threshold: 0.35, minSpeechMs: 80 }, weights)
-      const stream = new OpenAiTranscribeStream({
-        apiKey,
-        handlers: {
-          onDelta: (delta) => {
-            active.transcript.appendDelta(channel, delta, now())
-            emitLive({ kind: "transcript", lines: active.transcript.snapshotLines() })
-          },
-          onCompleted: (transcript) => {
-            active.transcript.commitFinal(channel, transcript, now())
-            emitLive({ kind: "transcript", lines: active.transcript.snapshotLines() })
-          },
-          onError: (message) => {
-            active.error = `${channel === "me" ? "Mic" : "Mac audio"} stream error: ${message}`
-          },
-          onClose: (code) => {
-            if (active.state === ASIDE_LISTEN_STATE.listening && code !== 1000) {
-              active.error = `${channel === "me" ? "Mic" : "Mac audio"} stream disconnected (${code})`
-            }
-          }
-        }
-      })
-      await stream.connect()
-      active.channels[channel] = { gate, stream }
+      const managed = createManagedChannel({ apiKey, channel, active, weights, now, emitLive, url })
+      await managed.connect()
+      active.channels[channel] = managed.runtime
     })
   )
 }
@@ -109,10 +282,11 @@ export function createActiveHold(options: {
   readonly emitLive: (event: AsideLiveEvent) => void
 }): ActiveHold {
   const { apiKey, weights, emitLive } = options
-  const gate = new SpeechGate({ sampleRate: 24_000, threshold: 0.35, minSpeechMs: 80 }, weights)
+  const gate = new SpeechGate({ sampleRate: 24_000, threshold: 0.4, minSpeechMs: 120 }, weights)
   let activeHold: ActiveHold | undefined
   const stream = new OpenAiTranscribeStream({
     apiKey,
+    noiseReduction: "near_field",
     handlers: {
       onDelta: (delta) => {
         if (activeHold === undefined) return

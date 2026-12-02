@@ -10,7 +10,6 @@ import {
   type AsideStatus,
   type AsideStopResponse
 } from "@arden-hq/protocol/aside"
-import { MODEL_ROLE } from "@arden-hq/protocol/models"
 import { isActiveRunStatus, RUN_STATUS } from "@arden-hq/protocol/runs"
 import { SPACE_KIND } from "@arden-hq/protocol/spaces"
 import { errorMessage } from "@arden-hq/std/errors"
@@ -317,7 +316,6 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
                   sessionId: input.chat.sessionId,
                   clientId: `aside:${randomUUID()}`,
                   message: input.message,
-                  modelRole: MODEL_ROLE.helper,
                   ...(input.image === undefined ? {} : { images: [toChatImage(input.image)] })
                 })
                 .pipe(

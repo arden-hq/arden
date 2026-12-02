@@ -4,20 +4,29 @@ const { ardenWindowArguments } = require("./renderer-frames.cjs");
 const { FLOAT_OVER_FULLSCREEN_KEEPING_DOCK_ICON } = require("./quick-window.cjs");
 const { watchWindowPresentation } = require("./window-presentation.cjs");
 
-const ASIDE_WIDTH = 440;
+const ASIDE_DEFAULT_WIDTH = 520;
+const ASIDE_MIN_WIDTH = 400;
+const ASIDE_MAX_WIDTH = 920;
 const ASIDE_STAGE_PAD = 16;
 const ASIDE_MIN_HEIGHT = 76;
-const ASIDE_MAX_HEIGHT = 460;
+const ASIDE_AUTO_MAX_HEIGHT = 560;
+const ASIDE_MAX_HEIGHT = 820;
+const ASIDE_COMPACT_CONTENT_MAX = 72;
 const ASIDE_MARGIN_BOTTOM = 16;
 const ASIDE_MARGIN_TOP = 8;
 const ASIDE_EDGE_PAD = 12;
 
-/** @param {{ x: number, y: number, width: number, height: number }} area @param {number} height */
-function defaultAsideBounds(area, height = ASIDE_MIN_HEIGHT) {
+/**
+ * @param {{ x: number, y: number, width: number, height: number }} area
+ * @param {number} width
+ * @param {number} height
+ */
+function defaultAsideBounds(area, width = ASIDE_DEFAULT_WIDTH, height = ASIDE_MIN_HEIGHT) {
+  const clampedW = Math.min(width, Math.max(ASIDE_MIN_WIDTH, area.width - ASIDE_EDGE_PAD * 2));
   return {
-    x: Math.round(area.x + (area.width - ASIDE_WIDTH) / 2),
+    x: Math.round(area.x + (area.width - clampedW) / 2),
     y: Math.round(area.y + area.height - height - ASIDE_MARGIN_BOTTOM),
-    width: ASIDE_WIDTH,
+    width: clampedW,
     height
   };
 }
@@ -25,18 +34,24 @@ function defaultAsideBounds(area, height = ASIDE_MIN_HEIGHT) {
 /**
  * @param {{ x: number, y: number }} point
  * @param {{ x: number, y: number, width: number, height: number }} area
+ * @param {number} width
  * @param {number} height
  */
-function clampAsideBounds(point, area, height) {
+function clampAsideBounds(point, area, width, height) {
+  const clampedW = Math.min(width, Math.max(ASIDE_MIN_WIDTH, area.width - ASIDE_EDGE_PAD * 2));
+  const clampedH = Math.min(
+    height,
+    Math.max(ASIDE_MIN_HEIGHT, area.height - ASIDE_MARGIN_TOP - ASIDE_MARGIN_BOTTOM)
+  );
   const minX = area.x + ASIDE_EDGE_PAD;
-  const maxX = Math.max(minX, area.x + area.width - ASIDE_WIDTH - ASIDE_EDGE_PAD);
+  const maxX = Math.max(minX, area.x + area.width - clampedW - ASIDE_EDGE_PAD);
   const minY = area.y + ASIDE_MARGIN_TOP;
-  const maxY = Math.max(minY, area.y + area.height - height - ASIDE_MARGIN_BOTTOM);
+  const maxY = Math.max(minY, area.y + area.height - clampedH - ASIDE_MARGIN_BOTTOM);
   return {
     x: Math.round(Math.max(minX, Math.min(maxX, point.x))),
     y: Math.round(Math.max(minY, Math.min(maxY, point.y))),
-    width: ASIDE_WIDTH,
-    height
+    width: clampedW,
+    height: clampedH
   };
 }
 
@@ -52,7 +67,10 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat }) {
   /** @type {import("electron").BrowserWindow | null} */
   let asideWindow = null;
   let positioning = false;
+  let currentWidth = ASIDE_DEFAULT_WIDTH;
   let currentHeight = ASIDE_MIN_HEIGHT;
+  /** @type {number | null} */
+  let manualHeight = null;
   /** @type {Map<number, { x: number, y: number }>} */
   const savedByDisplay = new Map();
 
@@ -66,15 +84,26 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat }) {
     win.webContents.send(ipc.aside.onEvent.channel, { kind: "anchor", edge });
   };
 
+  /** @param {import("electron").BrowserWindow} win @param {boolean} manual */
+  const emitSized = (win, manual) => {
+    if (!win.isDestroyed()) {
+      win.webContents.send(ipc.aside.onEvent.channel, { kind: "sized", manual });
+    }
+  };
+
   function create() {
     if (asideWindow && !asideWindow.isDestroyed()) return asideWindow;
     const win = new BrowserWindow({
       type: "panel",
-      width: ASIDE_WIDTH,
+      width: currentWidth,
       height: currentHeight,
+      minWidth: ASIDE_MIN_WIDTH,
+      maxWidth: ASIDE_MAX_WIDTH,
+      minHeight: ASIDE_MIN_HEIGHT,
+      maxHeight: ASIDE_MAX_HEIGHT,
       frame: false,
       transparent: true,
-      resizable: false,
+      resizable: true,
       movable: true,
       skipTaskbar: true,
       show: false,
@@ -108,6 +137,20 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat }) {
       savedByDisplay.set(display.id, { x: bounds.x, y: bounds.y });
       emitEdge(win);
     });
+    win.on("resize", () => {
+      if (positioning || win.isDestroyed()) return;
+      const bounds = win.getBounds();
+      currentWidth = Math.max(ASIDE_MIN_WIDTH, Math.min(ASIDE_MAX_WIDTH, bounds.width));
+      const heightChanged = Math.abs(bounds.height - currentHeight) >= 2;
+      currentHeight = bounds.height;
+      if (heightChanged && bounds.height > ASIDE_MIN_HEIGHT + 24) {
+        const wasManual = manualHeight !== null;
+        manualHeight = bounds.height;
+        if (!wasManual) emitSized(win, true);
+      }
+      const display = screen.getDisplayMatching(bounds);
+      savedByDisplay.set(display.id, { x: bounds.x, y: bounds.y });
+    });
     win.on("closed", () => {
       asideWindow = null;
     });
@@ -118,8 +161,16 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat }) {
   /** @param {number} contentHeight */
   function resize(contentHeight) {
     if (!asideWindow || asideWindow.isDestroyed() || !Number.isFinite(contentHeight)) return;
+    if (contentHeight <= ASIDE_COMPACT_CONTENT_MAX && manualHeight !== null) {
+      manualHeight = null;
+      emitSized(asideWindow, false);
+    }
+    if (manualHeight !== null) return;
     const targetH = Math.round(
-      Math.max(ASIDE_MIN_HEIGHT, Math.min(ASIDE_MAX_HEIGHT, contentHeight + ASIDE_STAGE_PAD * 2))
+      Math.max(
+        ASIDE_MIN_HEIGHT,
+        Math.min(ASIDE_AUTO_MAX_HEIGHT, contentHeight + ASIDE_STAGE_PAD * 2)
+      )
     );
     const bounds = asideWindow.getBounds();
     if (Math.abs(bounds.height - targetH) < 2) return;
@@ -142,13 +193,14 @@ function createAsideWindow({ BrowserWindow, screen, url, openChat }) {
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       const saved = savedByDisplay.get(display.id);
       const bounds = saved
-        ? clampAsideBounds(saved, display.workArea, currentHeight)
-        : defaultAsideBounds(display.workArea, currentHeight);
+        ? clampAsideBounds(saved, display.workArea, currentWidth, currentHeight)
+        : defaultAsideBounds(display.workArea, currentWidth, currentHeight);
       positioning = true;
       win.setBounds(bounds);
       positioning = false;
     }
     emitEdge(win);
+    emitSized(win, manualHeight !== null);
     if (focus) {
       win.show();
       win.focus();

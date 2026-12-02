@@ -5,9 +5,13 @@ import WebSocket from "ws"
 
 const REALTIME_TRANSCRIBE_URL = "wss://api.openai.com/v1/realtime?intent=transcription"
 const TRANSCRIBE_MODEL = "gpt-live-transcribe"
+const DEFAULT_LANGUAGE = "en"
 const SAMPLE_RATE_24K = 24_000
 const MIN_COMMIT_SAMPLES = 2_400
 const CONNECT_TIMEOUT_MS = 10_000
+const MAX_QUEUED_FRAMES = 80
+
+export type TranscribeNoiseReduction = "near_field" | "far_field"
 
 const RealtimeEventSchema = Schema.Struct({
   type: Schema.String,
@@ -52,15 +56,37 @@ export class OpenAiTranscribeStream {
   private readonly apiKey: string
   private readonly handlers: TranscribeStreamHandlers
   private readonly url: string
+  private readonly language: string | undefined
+  private readonly prompt: string | undefined
+  private readonly noiseReduction: TranscribeNoiseReduction | undefined
 
   constructor(options: {
     readonly apiKey: string
     readonly handlers: TranscribeStreamHandlers
     readonly url?: string
+    readonly language?: string | undefined
+    readonly prompt?: string | undefined
+    readonly noiseReduction?: TranscribeNoiseReduction | undefined
   }) {
     this.apiKey = options.apiKey
     this.handlers = options.handlers
     this.url = options.url ?? REALTIME_TRANSCRIBE_URL
+    this.language = options.language === undefined ? DEFAULT_LANGUAGE : options.language
+    this.prompt = options.prompt
+    this.noiseReduction = options.noiseReduction
+  }
+
+  get isOpen(): boolean {
+    return (
+      !this.closed && this.ready && this.ws !== undefined && this.ws.readyState === WebSocket.OPEN
+    )
+  }
+
+  private enqueue(frame: string): void {
+    this.queued.push(frame)
+    if (this.queued.length > MAX_QUEUED_FRAMES) {
+      this.queued.splice(0, this.queued.length - MAX_QUEUED_FRAMES)
+    }
   }
 
   connect(): Promise<void> {
@@ -84,17 +110,29 @@ export class OpenAiTranscribeStream {
       this.ws = ws
 
       ws.on("open", () => {
+        const transcription: Record<string, unknown> = {
+          model: TRANSCRIBE_MODEL,
+          delay: "low",
+          ...(this.language !== undefined && this.language !== ""
+            ? { languages: [this.language] }
+            : {}),
+          ...(this.prompt !== undefined && this.prompt !== "" ? { prompt: this.prompt } : {})
+        }
+        const inputConfig: Record<string, unknown> = {
+          format: { type: "audio/pcm", rate: SAMPLE_RATE_24K },
+          transcription,
+          turn_detection: null,
+          ...(this.noiseReduction !== undefined
+            ? { noise_reduction: { type: this.noiseReduction } }
+            : {})
+        }
         ws.send(
           JSON.stringify({
             type: "session.update",
             session: {
               type: "transcription",
               audio: {
-                input: {
-                  format: { type: "audio/pcm", rate: SAMPLE_RATE_24K },
-                  transcription: { model: TRANSCRIBE_MODEL, delay: "low" },
-                  turn_detection: null
-                }
+                input: inputConfig
               }
             }
           })
@@ -170,7 +208,7 @@ export class OpenAiTranscribeStream {
     if (this.ready && this.ws !== undefined && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(frame)
     } else {
-      this.queued.push(frame)
+      this.enqueue(frame)
     }
   }
 
@@ -181,7 +219,7 @@ export class OpenAiTranscribeStream {
     if (this.ready && this.ws !== undefined && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(frame)
     } else {
-      this.queued.push(frame)
+      this.enqueue(frame)
     }
   }
 
@@ -203,6 +241,7 @@ export class OpenAiTranscribeStream {
 export async function transcribeOnce(options: {
   readonly apiKey: string
   readonly pcm24k: Int16Array
+  readonly language?: string | undefined
   readonly timeoutMs?: number
 }): Promise<string> {
   if (options.pcm24k.length < MIN_COMMIT_SAMPLES) return ""
@@ -218,6 +257,8 @@ export async function transcribeOnce(options: {
 
   const stream = new OpenAiTranscribeStream({
     apiKey: options.apiKey,
+    language: options.language,
+    noiseReduction: "near_field",
     handlers: {
       onDelta: (delta) => {
         collected += delta

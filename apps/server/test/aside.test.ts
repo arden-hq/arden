@@ -1,8 +1,14 @@
-import { ASIDE_SESSION_LINK } from "@arden-hq/protocol/aside"
+import { ASIDE_AUDIO_MODE, ASIDE_LISTEN_STATE, ASIDE_SESSION_LINK } from "@arden-hq/protocol/aside"
 import type { Toolset } from "@arden-hq/loop"
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { describe, expect, it } from "vitest"
+import { WebSocketServer, type WebSocket } from "ws"
+import {
+  closeListenStreams,
+  openListenStreams,
+  type ActiveListen
+} from "../src/aside/audio-runtime.js"
 import {
   FireRedStreamVad,
   SpeechGate,
@@ -12,6 +18,7 @@ import {
 import { upsample16kTo24k } from "../src/aside/openai-transcribe.js"
 import { AsideService } from "../src/aside/service.js"
 import { TranscriptBuffer, isEchoOfThem } from "../src/aside/transcript.js"
+import { formatAsideTurnMessage } from "../src/aside/types.js"
 import { ChatStop, END_RESULT } from "../src/chat/chat-stop.js"
 import { ChatMessage } from "../src/chat/message.js"
 import type { ChatRunner } from "../src/chat/runner-contract.js"
@@ -257,5 +264,107 @@ describe("Aside session lifecycle and async-only toolset", () => {
         }).pipe(Effect.provide(layer))
       )
     })
+  })
+
+  it("asks for direct actionable answers instead of recapping when pressing Enter with no prompt", () => {
+    const audioOnly = formatAsideTurnMessage({
+      note: undefined,
+      deltaText: "[01:00] Them: How would you design the runs table?",
+      appLabel: "Dia — CoderPad",
+      prompt: "",
+      hasImage: false,
+      hasTranscriptEver: true
+    })
+    expect(audioOnly).not.toContain("What just happened")
+    expect(audioOnly).toContain("do not recap")
+
+    const withScreen = formatAsideTurnMessage({
+      note: undefined,
+      deltaText: "[01:00] Them: Walk through the schema.",
+      appLabel: "Dia — CoderPad",
+      prompt: "",
+      hasImage: true,
+      hasTranscriptEver: true
+    })
+    expect(withScreen).toContain("my screen")
+    expect(withScreen).toContain("do not recap")
+  })
+
+  it("flushes stuck partials, reconnects on drop, and rotates sessions before the 60-minute limit", async () => {
+    const sockets: WebSocket[] = []
+    const sessionUpdates: unknown[] = []
+    const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+    await new Promise<void>((resolve) => wss.once("listening", resolve))
+    const addr = wss.address()
+    if (typeof addr === "string" || addr === null) throw new Error("Expected TCP address")
+    const url = `ws://127.0.0.1:${addr.port}`
+
+    wss.on("connection", (ws) => {
+      sockets.push(ws)
+      ws.on("message", (raw) => {
+        const msg = JSON.parse(String(raw)) as { type?: string; session?: unknown }
+        if (msg.type === "session.update") {
+          sessionUpdates.push(msg.session)
+          ws.send(JSON.stringify({ type: "session.updated" }))
+        } else if (msg.type === "input_audio_buffer.commit") {
+          ws.send(
+            JSON.stringify({
+              type: "conversation.item.input_audio_transcription.completed",
+              transcript: `utterance-${sockets.length}`
+            })
+          )
+        }
+      })
+    })
+
+    let clockMs = 1_000_000
+    const active: ActiveListen = {
+      mode: ASIDE_AUDIO_MODE.mic,
+      note: undefined,
+      transcript: new TranscriptBuffer(clockMs),
+      channels: {},
+      state: ASIDE_LISTEN_STATE.listening,
+      stoppedAtMs: undefined,
+      error: undefined
+    }
+
+    try {
+      await openListenStreams({
+        apiKey: "test-key",
+        active,
+        weights: loadFireRedVadWeights(),
+        now: () => clockMs,
+        emitLive: () => {},
+        url
+      })
+      expect(sockets.length).toBe(1)
+      expect(JSON.stringify(sessionUpdates[0])).toContain('"languages":["en"]')
+      expect(JSON.stringify(sessionUpdates[0])).toContain('"near_field"')
+
+      sockets[0]?.send(
+        JSON.stringify({
+          type: "conversation.item.input_audio_transcription.delta",
+          delta: "It would be"
+        })
+      )
+      await new Promise((r) => setTimeout(r, 30))
+      sockets[0]?.terminate()
+
+      await new Promise((r) => setTimeout(r, 700))
+      expect(sockets.length).toBe(2)
+
+      const linesAfterDrop = active.transcript.snapshotLines()
+      expect(linesAfterDrop.some((l) => l.text === "It would be" && !l.partial)).toBe(true)
+
+      clockMs += 51 * 60 * 1_000
+      const rt = active.channels.me
+      rt?.stream.appendPcm24k(new Int16Array(2_400))
+      rt?.stream.commit()
+      await new Promise((r) => setTimeout(r, 150))
+      expect(sockets.length).toBe(3)
+    } finally {
+      closeListenStreams(active)
+      await new Promise<void>((resolve) => wss.close(() => resolve()))
+    }
   })
 })

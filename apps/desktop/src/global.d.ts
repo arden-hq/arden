@@ -262,6 +262,7 @@ interface ArdenDesktopSignatures {
     ask: (input: {
       readonly prompt?: string;
       readonly image?: { readonly media_type: "image/jpeg" | "image/png"; readonly data: string };
+      readonly capture_screen?: boolean;
       readonly app_name?: string;
       readonly window_title?: string;
       readonly handoff?: boolean;

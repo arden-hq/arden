@@ -10,6 +10,7 @@ import {
 } from "react";
 import { EdgeScroll } from "@/components/ui/EdgeScroll";
 import { Input } from "@/components/ui/Input";
+import { Markdown } from "@/components/ui/Markdown";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { PendingText } from "@/components/ui/PendingText";
 import { StatusMark } from "@/components/ui/StatusMark";
@@ -52,13 +53,15 @@ export interface AsideTranscriptItem {
 
 export function AsideStage({
   edge,
+  manualSize = false,
   children
 }: {
   readonly edge: "top" | "bottom";
+  readonly manualSize?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
   return (
-    <div className="aside-stage" data-edge={edge}>
+    <div className="aside-stage" data-edge={edge} data-sized={manualSize ? "manual" : "auto"}>
       {children}
     </div>
   );
@@ -262,7 +265,11 @@ export function AsideThread({
                 <PendingText>Thinking</PendingText>
               </p>
             ) : (
-              <p className="aside-capsule__reply">{turn.text}</p>
+              <Markdown
+                content={turn.text}
+                streaming={turn.streaming}
+                className="aside-capsule__reply"
+              />
             )}
             {latest && !turn.streaming && (
               <Toolbar label="Answer actions" gap="xs" className="aside-capsule__tools">

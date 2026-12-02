@@ -121,9 +121,13 @@ export const formatAsideTurnMessage = (input: {
   if (trimmedPrompt !== "") {
     parts.push(trimmedPrompt)
   } else if (input.deltaText !== "" || input.hasTranscriptEver) {
-    parts.push("What just happened and what should I know or say next? Answer in 1 to 2 sentences.")
+    parts.push(
+      input.hasImage
+        ? "Answer the latest question or sticking point directly using both the conversation and my screen. Give me the concrete answer, structure, or code to use right now — do not recap what they asked."
+        : "Answer the latest question or sticking point directly. Give me the concrete answer, structure, or exact points to say right now — do not recap what they asked."
+    )
   } else if (input.hasImage) {
-    parts.push("Briefly help with what is on my screen right now.")
+    parts.push("Help directly with what is on my screen right now.")
   } else {
     parts.push("Quick status check.")
   }

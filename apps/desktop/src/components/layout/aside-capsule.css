@@ -16,6 +16,9 @@
   height: auto;
   padding: var(--space-4);
 }
+.aside-stage[data-sized="manual"] {
+  height: 100%;
+}
 .aside-capsule {
   --aside-me: var(--accent);
   --aside-them: light-dark(
@@ -27,6 +30,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  min-height: 0;
   overflow: hidden;
   border-radius: calc(var(--aside-inner-radius) + var(--aside-inset));
   background: var(--floating);
@@ -34,16 +38,30 @@
   color: var(--ink);
   -webkit-app-region: drag;
 }
+.aside-stage[data-sized="manual"] .aside-capsule:not([data-compact]) {
+  flex: 1 1 auto;
+}
 .aside-capsule:focus {
   outline: none;
 }
 .aside-capsule__frame {
   position: relative;
-  flex: none;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.aside-capsule__swap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .aside-capsule__body {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   gap: var(--aside-inset);
   padding: var(--aside-inset);
 }
@@ -135,8 +153,13 @@
   background: var(--aside-me);
 }
 .aside-capsule__well {
-  max-height: 12.5rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 24rem;
   -webkit-app-region: no-drag;
+}
+.aside-stage[data-sized="manual"] .aside-capsule__well {
+  max-height: none;
 }
 .aside-capsule__well[data-recessed] {
   border-radius: var(--aside-inner-radius);
@@ -232,14 +255,35 @@
   user-select: text;
 }
 .aside-capsule__reply {
+  min-width: 0;
   margin-block: 0;
   color: var(--ink);
   font-size: var(--text-body);
   font-weight: var(--weight-regular);
   line-height: var(--leading-reading);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
+}
+.aside-capsule__reply.md {
+  font-size: var(--text-body);
+  line-height: var(--leading-reading);
+}
+.aside-capsule__reply.md > :first-child {
+  margin-top: 0;
+}
+.aside-capsule__reply.md > :last-child {
+  margin-bottom: 0;
+}
+.aside-capsule__reply.md p,
+.aside-capsule__reply.md ul,
+.aside-capsule__reply.md ol {
+  margin-block: var(--space-1-5);
+}
+.aside-capsule__reply.md li + li {
+  margin-top: var(--space-1);
+}
+.aside-capsule__reply.md pre {
+  margin-block: var(--space-2);
 }
 .aside-capsule__tools {
   justify-self: start;

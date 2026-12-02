@@ -328,13 +328,24 @@ export function AsideCapsule(): ReactElement {
     if (ab === undefined || busy) return;
     const screen = surface.kind === "main" ? surface.screen : undefined;
     const includeScreen = surface.kind === "main" && surface.includeScreen;
+    const captureLiveScreen =
+      includeScreen && (state.listen === "listening" || screen?.image === undefined);
+    let screenPayload: {
+      readonly capture_screen?: boolean;
+      readonly image?: { readonly media_type: "image/jpeg" | "image/png"; readonly data: string };
+    } = {};
+    if (captureLiveScreen) {
+      screenPayload = { capture_screen: true };
+    } else if (includeScreen && screen?.image !== undefined) {
+      screenPayload = { image: screen.image };
+    }
     setBusy(true);
     setCopied(false);
     dispatch({ type: "thinking", prompt });
     const raw = await ab
       .ask({
         ...(prompt === "" ? {} : { prompt }),
-        ...(includeScreen && screen?.image !== undefined ? { image: screen.image } : {}),
+        ...screenPayload,
         ...(screen?.app_name === undefined ? {} : { app_name: screen.app_name }),
         ...(screen?.window_title === undefined ? {} : { window_title: screen.window_title }),
         ...(handoff ? { handoff: true } : {})
@@ -464,12 +475,12 @@ export function AsideCapsule(): ReactElement {
         void handleAsk(draft.trim(), handoff);
       }
     };
-    const sendLabel = typed || !listening ? "Send" : "Recap";
+    const sendLabel = typed || !listening ? "Send" : "Help";
     const screenTip = shown.includeScreen ? `Screen: ${screenLabel}` : "Include screen";
     let placeholder = "Ask Arden…";
     if (shown.streaming || shown.thinking) placeholder = "Thinking…";
     else if (state.turns.length > 0) placeholder = "Follow up…";
-    else if (listening) placeholder = "Ask or recap…";
+    else if (listening) placeholder = "Ask or press ↩ for help…";
 
     let statusLabel = "Listening";
     if (state.muted) statusLabel = "Muted";
@@ -668,7 +679,7 @@ export function AsideCapsule(): ReactElement {
             } else if (event.key === "Enter") {
               event.preventDefault();
               submit(false);
-            } else if (event.key === "Tab" && hasImage) {
+            } else if (event.key === "Tab" && (hasImage || listening)) {
               event.preventDefault();
               dispatch({ type: "toggle-screen" });
             } else if ((event.key === "r" || event.key === "R") && event.metaKey) {
@@ -681,7 +692,7 @@ export function AsideCapsule(): ReactElement {
           }}
           end={
             <Toolbar label="Ask actions" gap="xs">
-              {hasImage && (
+              {(hasImage || listening) && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -839,14 +850,21 @@ export function AsideCapsule(): ReactElement {
     }
   };
 
+  const isCompact =
+    view?.kind === "main" &&
+    state.listen !== "listening" &&
+    state.turns.length === 0 &&
+    !view.thinking;
+
   return (
     <MotionPolicy>
-      <AsideStage edge={state.edge}>
+      <AsideStage edge={state.edge} manualSize={state.manualSize}>
         {view !== undefined && (
           <motion.section
             ref={capsuleRef}
             tabIndex={view.kind === "stopped" || view.kind === "error" ? -1 : undefined}
             className="aside-capsule"
+            data-compact={isCompact ? "" : undefined}
             initial={enterPose}
             animate={open ? visiblePose : exitPose}
             transition={open ? SHEET_ENTER_TRANSITION : EXIT_FAST}
@@ -877,6 +895,7 @@ export function AsideCapsule(): ReactElement {
               <PopPresence>
                 <motion.div
                   key={swapKey(view)}
+                  className="aside-capsule__swap"
                   initial={swapEnter}
                   animate={SWAP_SETTLED}
                   exit={SWAP_EXIT}

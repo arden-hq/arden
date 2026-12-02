@@ -769,7 +769,9 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
           ask: async (_event, input) => {
             ensureEventsStream();
             const raw = isRecord(input) ? input : {};
-            const rawImage = fieldOf(raw, "image");
+            const wantLiveCapture = fieldOf(raw, "capture_screen") === true;
+            const liveScreen = wantLiveCapture ? await captureScreen() : undefined;
+            const rawImage = liveScreen?.image ?? fieldOf(raw, "image");
             const mediaType = isRecord(rawImage) ? fieldOf(rawImage, "media_type") : undefined;
             const imageData = isRecord(rawImage) ? fieldOf(rawImage, "data") : undefined;
             const image =
@@ -782,11 +784,13 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
               prompt: typeof fieldOf(raw, "prompt") === "string" ? fieldOf(raw, "prompt") : "",
               image,
               app_name:
-                typeof fieldOf(raw, "app_name") === "string" ? fieldOf(raw, "app_name") : "",
+                liveScreen?.app_name ??
+                (typeof fieldOf(raw, "app_name") === "string" ? fieldOf(raw, "app_name") : ""),
               window_title:
-                typeof fieldOf(raw, "window_title") === "string"
+                liveScreen?.window_title ??
+                (typeof fieldOf(raw, "window_title") === "string"
                   ? fieldOf(raw, "window_title")
-                  : "",
+                  : ""),
               handoff: fieldOf(raw, "handoff") === true
             };
             const res = await requestJson("/aside/ask", "POST", body, 60_000);

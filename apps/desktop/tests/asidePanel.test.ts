@@ -60,6 +60,12 @@ describe("Aside panel reducer", () => {
     expect(s1.activeTab).toBe("transcript");
     expect(s1.muted).toBe(false);
     expect(s1.surface.kind).toBe("main");
+    if (s1.surface.kind === "main") expect(s1.surface.includeScreen).toBe(true);
+
+    const sNoScreen = asidePanelReducer(s1, { type: "toggle-screen" });
+    if (sNoScreen.surface.kind === "main") expect(sNoScreen.surface.includeScreen).toBe(false);
+    const sResumed = asidePanelReducer(sNoScreen, { type: "listen-resumed", mode: "both" });
+    if (sResumed.surface.kind === "main") expect(sResumed.surface.includeScreen).toBe(false);
 
     const sMuted = asidePanelReducer(s1, { type: "muted", muted: true });
     expect(sMuted.muted).toBe(true);
@@ -186,6 +192,12 @@ describe("Aside panel reducer", () => {
       type: "muted",
       muted: true
     });
+    expect(parseAsideHostEvent({ kind: "sized", manual: true }, () => "s1")).toEqual({
+      type: "sized",
+      manual: true
+    });
+    const manualState = asidePanelReducer(ASIDE_PANEL_START, { type: "sized", manual: true });
+    expect(manualState.manualSize).toBe(true);
     const ev = parseAsideHostEvent({ kind: "error", message: "Mic dropped" }, () => "e1");
     expect(ev).toEqual({ type: "error", id: "e1", message: "Mic dropped" });
     expect(parseAsideHostEvent({ kind: "unknown" }, () => "e2")).toBeUndefined();
