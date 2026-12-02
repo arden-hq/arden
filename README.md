@@ -1,53 +1,49 @@
 # Arden
 
-The open-source personal agent: macOS desktop app, iPhone app, CLI, agent server, self-hosted relay and shared libraries.
+Personal agent for Mac and iPhone. Desktop app, SwiftUI iPhone app, local server, CLI, and self-hosted relay in one repo.
 
-## Get started
+**[Download for Apple Silicon](https://fromarden.com/download)** · [Build from source](#build-from-source)
 
-You need [Bun](https://bun.sh) 1.4.4+, [just](https://just.systems) and Node.js 26+ (Node 24.22.3+ for engine-only work).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/arden-product-dark.png">
+  <img src="docs/media/arden-product-light.png" alt="Arden desktop app showing a CI regression investigation with timing table and diff, and a tracked Task with saved files and completion criteria">
+</picture>
+
+- Keep each project or area in its own Space with its own chats, instructions, and Memory. Tasks keep running across restarts until their completion criteria are met. Automations run on a schedule or when mail, calendar, or notifications change.
+- Press <kbd>⌥</kbd><kbd>⌘</kbd> over any app or call to open Aside. It transcribes your mic and Mac audio on macOS 14.2+, sees your screen when attached, answers in place, and hands work off to Main with <kbd>⌘</kbd><kbd>↩</kbd>.
+- Work across a built-in browser, live terminal, interactive UI blocks, native Mac apps, Google Workspace, and MCP. API keys go only to allowed hosts and stay out of tool output. On supported payment pages, Touch ID disconnects the agent from the tab before Arden enters your saved card and pays.
+- Reply to chats, review work, and track running Tasks on your iPhone Lock Screen. Sync uses X25519 and ChaCha20-Poly1305 end-to-end encryption over a relay you can host on Bun or Cloudflare.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/arden-aside-dark.gif">
+  <img src="docs/media/arden-aside-light.gif" alt="Aside listening to a call with dual-speaker transcript, answering in place on Option-Command, and handing off to Main">
+</picture>
+
+## Where it runs
+
+The agent server listens on `127.0.0.1`. State lives in SQLite and memory lives in a local Markdown wiki.
+
+Connect ChatGPT sign-in, OpenAI, Anthropic, Google Gemini, OpenRouter, local `llama.cpp`, or any OpenAI-compatible endpoint. Pick separate default models for chat, Aside, background Tasks, and helpers.
+
+## Build from source
+
+Requires [Bun](https://bun.sh) 1.4.4+, [just](https://just.systems), and Node.js 26+.
 
 ```bash
 just install
 just build
-```
-
-Run the macOS desktop app:
-
-```bash
-just app            # or: just app built | just app test
+just app
 ```
 
 Run the CLI:
 
 ```bash
 just arden login
-just arden "Say hello"
+just arden "Check why CI slowed down this week and open a Task to track the fix"
 ```
-
-Run `just` to list every recipe. `just check` runs all typechecks, tests, CSS/compiler checks, lint, formatting, dead code and import checks across the repo (`just check-desktop` and `just check-engine` run each side independently).
-
-## Layout
-
-| Path | What it is |
-| --- | --- |
-| `apps/desktop` | Electron macOS desktop app |
-| `apps/ios` | SwiftUI iPhone app |
-| `apps/server` | Local agent server (`@arden-hq/server`) |
-| `apps/cli` | Terminal client (`@arden-hq/cli`) |
-| `apps/relay` | Self-hosted relay for iPhone sync |
-| `libs/*` | Shared packages (`@arden-hq/loop`, `@arden-hq/protocol`, `@arden-hq/std`, and more) |
-| `docs` | Copy rules, release process and release notes |
-| `.agents/skills` | Agent skills (TS style, app verification, migrations, tools, providers, UI) |
-| `tooling` | Lint, CSS, drive, config and release scripts |
 
 ## Docs
 
-- [Desktop](apps/desktop/README.md)
-- [CLI](apps/cli/README.md)
-- [Server](apps/server/README.md)
-- [Agent loop](libs/loop/README.md)
-- [API protocol](libs/protocol/README.md)
-- [Contributing](CONTRIBUTING.md)
-- [Agent rules](AGENTS.md)
+[Desktop](apps/desktop/README.md) · [iPhone](apps/ios/README.md) · [CLI](apps/cli/README.md) · [Server](apps/server/README.md) · [Relay](apps/relay/README.md) · [Agent loop](libs/loop/README.md) · [Protocol](libs/protocol/README.md) · [Benchmarks](benchmarks/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 Licensed under [Apache-2.0](LICENSE).

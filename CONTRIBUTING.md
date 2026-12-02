@@ -12,6 +12,20 @@ just build
 just check    # typecheck, lint, format, dead code, import rules, tests
 ```
 
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `apps/desktop` | Electron macOS desktop app |
+| `apps/ios` | SwiftUI iPhone app |
+| `apps/server` | Local agent server (`@arden-hq/server`) |
+| `apps/cli` | Terminal client (`@arden-hq/cli`) |
+| `apps/relay` | Self-hosted relay for iPhone sync |
+| `libs/*` | Shared packages (`@arden-hq/loop`, `@arden-hq/protocol`, `@arden-hq/std`, and more) |
+| `docs` | Copy rules, release process and release notes |
+| `.agents/skills` | Agent skills (TS style, app verification, migrations, tools, providers, UI) |
+| `tooling` | Lint, CSS, drive, config and release scripts |
+
 ## Rules
 
 - `AGENTS.md` lists the rules for code in this repo. They apply to people and coding agents alike.
