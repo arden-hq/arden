@@ -180,6 +180,8 @@
 }
 
 .board-user__bubble {
+  min-inline-size: 0;
+  border-radius: var(--r-shell);
   background: light-dark(
     color-mix(in oklab, var(--accent) 8%, var(--bubble-surface, var(--card))),
     color-mix(in oklab, var(--accent) 20%, var(--bubble-surface, var(--card)))
@@ -190,6 +192,7 @@
   --assistant-bubble: light-dark(var(--sunken), var(--panel-soft));
   --typeset-ground: var(--assistant-bubble);
   min-inline-size: 0;
+  border-radius: var(--r-shell);
   background: var(--assistant-bubble);
   box-shadow: none;
 }

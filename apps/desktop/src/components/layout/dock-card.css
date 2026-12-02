@@ -73,8 +73,17 @@
   overflow-y: hidden;
 }
 .ask-dock__page > :is(.ask-block, .task-peek__approval, .ask-dock__offer, .layout-replies) {
-  padding: var(--space-3) var(--dock-page-inline, var(--space-4)) var(--space-3-5);
+  padding: var(--space-3) var(--dock-page-inline, var(--space-4))
+    var(--dock-page-block-end, var(--space-3-5));
 }
-.ask-dock__page > :is(.ask-block, .ask-dock__offer) {
+.ask-dock__page > :is(.ask-block, .ask-dock__offer, .layout-replies) {
   --dock-page-inline: 0px;
+}
+.ask-dock__page > .layout-replies {
+  --dock-page-block-end: calc(var(--space-3-5) - var(--space-1-5));
+}
+.ask-dock__card[data-paged] .ask-dock__page > .layout-replies {
+  --dock-page-block-end: calc(
+    var(--ask-dock-foot-bottom) + var(--control-size-sm) + var(--space-2)
+  );
 }
