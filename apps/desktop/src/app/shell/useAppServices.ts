@@ -56,6 +56,8 @@ export function useAppServices(hash: string): { readonly retryLiveUpdates: () =>
   useMirror(handCaptureShortcut, (shortcut) => void handCaptureBridge()?.setShortcut(shortcut));
   const asideChord = useStore((s) => s.prefs.asideChord);
   useMirror(asideChord, (chord) => void asideBridge()?.setChord(chord));
+  const asideLanguage = useStore((s) => s.prefs.asideLanguage);
+  useMirror(asideLanguage, (language) => void asideBridge()?.setLanguage(language));
   const automaticUpdates = useStore((s) => s.prefs.automaticUpdates);
   useMirror(automaticUpdates, (automatic) => void updateBridge()?.setAutomatic(automatic));
   return { retryLiveUpdates };

@@ -316,7 +316,8 @@ const asideWindow = createAsideWindow({
   BrowserWindow,
   screen,
   url: pageUrl("aside.html"),
-  openChat
+  openChat,
+  openLink: links.open
 });
 const mainWindow = createMainWindow({
   BrowserWindow,

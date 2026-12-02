@@ -10,6 +10,7 @@ import {
   type AsideStatus,
   type AsideStopResponse
 } from "@arden-hq/protocol/aside"
+import { MODEL_ROLE } from "@arden-hq/protocol/models"
 import { isActiveRunStatus, RUN_STATUS } from "@arden-hq/protocol/runs"
 import { SPACE_KIND } from "@arden-hq/protocol/spaces"
 import { errorMessage } from "@arden-hq/std/errors"
@@ -30,6 +31,7 @@ import {
   closeListenStreams,
   createActiveHold,
   decodePcm24k,
+  drainAndCloseListenStreams,
   finalizeActiveHold,
   openListenStreams,
   type ActiveHold,
@@ -51,6 +53,7 @@ import {
   type AsideAudioInput,
   type AsideHoldAudioInput,
   type AsideHoldCommitInput,
+  type AsideHoldStartInput,
   type AsideServiceOptions,
   type AsideStartInput,
   type AsideVoiceAskInput
@@ -73,9 +76,10 @@ export interface AsideServiceShape {
   ) => Effect.Effect<{ readonly active: boolean; readonly prob: number }, AsideError>
   readonly stopListen: () => Effect.Effect<AsideStopResponse, AsideError>
   readonly finishListen: (
-    action: AsideFinishAction
+    action: AsideFinishAction,
+    languages?: readonly string[]
   ) => Effect.Effect<AsideFinishResponse, AsideError>
-  readonly startHold: () => Effect.Effect<void, AsideError>
+  readonly startHold: (input?: AsideHoldStartInput) => Effect.Effect<void, AsideError>
   readonly pushHoldAudio: (
     input: AsideHoldAudioInput
   ) => Effect.Effect<{ readonly active: boolean; readonly prob: number }, AsideError>
@@ -316,6 +320,7 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
                   sessionId: input.chat.sessionId,
                   clientId: `aside:${randomUUID()}`,
                   message: input.message,
+                  modelRole: MODEL_ROLE.aside,
                   ...(input.image === undefined ? {} : { images: [toChatImage(input.image)] })
                 })
                 .pipe(
@@ -547,6 +552,7 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
           const next: ActiveListen = {
             mode: input.mode,
             note: input.note?.trim() || undefined,
+            languages: input.languages,
             transcript: new TranscriptBuffer(now()),
             channels: {},
             state: ASIDE_LISTEN_STATE.listening,
@@ -596,15 +602,15 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
           return { active, prob }
         })
 
-        const startHold = Effect.fn("Aside.startHold")(function* (): Effect.fn.Return<
-          void,
-          AsideError
-        > {
+        const startHold = Effect.fn("Aside.startHold")(function* (
+          input?: AsideHoldStartInput
+        ): Effect.fn.Return<void, AsideError> {
           const apiKey = yield* requireApiKey()
           closeHold()
           hold = createActiveHold({
             apiKey,
             weights: getVadWeights(),
+            languages: input?.languages,
             emitLive
           })
         })
@@ -666,22 +672,24 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
               message: "No active listening session."
             })
           }
-          closeStreams(listen)
-          listen.state = ASIDE_LISTEN_STATE.stopped
-          listen.stoppedAtMs = now()
+          const target = listen
+          target.state = ASIDE_LISTEN_STATE.stopped
+          target.stoppedAtMs = now()
+          yield* Effect.promise(() => drainAndCloseListenStreams(target))
           const durationSec = Math.max(
             0,
-            Math.round((listen.stoppedAtMs - listen.transcript.startedAt) / 1000)
+            Math.round((target.stoppedAtMs - target.transcript.startedAt) / 1000)
           )
           return {
             state: ASIDE_LISTEN_STATE.stopped,
-            lines: listen.transcript.totalLines,
+            lines: target.transcript.totalLines,
             duration_sec: durationSec
           }
         })
 
         const finishListen = Effect.fn("Aside.finishListen")(function* (
-          action: AsideFinishAction
+          action: AsideFinishAction,
+          languages?: readonly string[]
         ): Effect.fn.Return<AsideFinishResponse, AsideError> {
           if (listen === undefined) {
             return {
@@ -702,18 +710,25 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
           }
           if (action === ASIDE_FINISH_ACTION.resume) {
             const apiKey = yield* requireApiKey()
-            listen.state = ASIDE_LISTEN_STATE.listening
-            listen.stoppedAtMs = undefined
-            listen.error = undefined
             const target = listen
+            const prevLanguages = target.languages
+            if (languages !== undefined) {
+              target.languages = languages
+            }
             yield* Effect.tryPromise({
               try: () => openStreams(apiKey, target),
-              catch: (cause) =>
-                new AsideError({
+              catch: (cause) => {
+                target.languages = prevLanguages
+                closeStreams(target)
+                return new AsideError({
                   reason: ASIDE_ERROR_REASON.upstream,
                   message: errorMessage(cause, "Could not resume listening.")
                 })
+              }
             })
+            target.state = ASIDE_LISTEN_STATE.listening
+            target.stoppedAtMs = undefined
+            target.error = undefined
             return {
               state: ASIDE_LISTEN_STATE.listening,
               session: sessionLinkOf(undefined),
@@ -929,7 +944,7 @@ export class AsideService extends Context.Service<AsideService, AsideServiceShap
           const apiKey = yield* requireApiKey()
           const pcm24k = decodePcm24k(input.pcmBase64, input.sampleRate)
           const spoken = yield* Effect.tryPromise({
-            try: () => transcribeOnce({ apiKey, pcm24k }),
+            try: () => transcribeOnce({ apiKey, pcm24k, languages: input.languages }),
             catch: (cause) =>
               new AsideError({
                 reason: ASIDE_ERROR_REASON.upstream,

@@ -15,7 +15,7 @@ import { Toolbar } from "@/components/ui/Toolbar";
 import { PendingText } from "@/components/ui/PendingText";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { MOTION } from "@/lib/motion/tokens";
-import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 import { usePresentedPaint } from "@/lib/react/useFrames";
 import { useLatest } from "@/lib/react/useLatest";
 import "./aside-capsule.css";
@@ -124,11 +124,14 @@ function useStickToBottom(contentKey: string | number) {
       el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_BOTTOM_THRESHOLD_PX;
   };
 
-  useAfterLayout(() => {
+  const snapIfPinned = () => {
     const el = scrollRef.current;
     if (el === null || !pinnedRef.current) return;
     el.scrollTop = el.scrollHeight;
-  }, [contentKey]);
+  };
+
+  useAfterLayout(snapIfPinned, [contentKey]);
+  useResizeObserver(scrollRef, snapIfPinned, [], { beforePaint: true });
 
   return { scrollRef, onScroll };
 }
@@ -224,7 +227,7 @@ export function AsideTranscript({
     <div className="aside-capsule__lines">
       {lines.map((line) => (
         <p
-          key={line.partial ? `partial-${line.channel}` : `line-${line.seq}`}
+          key={line.partial ? `partial-${line.channel}-${line.seq}` : `line-${line.seq}`}
           className="aside-capsule__utterance"
           data-speaker={line.channel}
           data-partial={line.partial ? "" : undefined}

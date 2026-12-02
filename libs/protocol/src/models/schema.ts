@@ -3,7 +3,7 @@ import { Schema, SchemaTransformation } from "effect"
 import type { Mapped } from "../common/json.js"
 import { withExtras } from "../common/schema.js"
 
-export const MODEL_ROLE = { background: "background", helper: "helper" } as const
+export const MODEL_ROLE = { background: "background", helper: "helper", aside: "aside" } as const
 export type ModelRole = (typeof MODEL_ROLE)[keyof typeof MODEL_ROLE]
 export const MODEL_RESET_SCOPE = { chat: "chat", roles: "roles" } as const
 export type ModelResetScope = (typeof MODEL_RESET_SCOPE)[keyof typeof MODEL_RESET_SCOPE]
@@ -96,7 +96,8 @@ const ModelRoleSelectionResponseSchema = withExtras({
 
 const ModelRolesResponseSchema = Schema.Struct({
   background: ModelRoleSelectionResponseSchema,
-  helper: ModelRoleSelectionResponseSchema
+  helper: ModelRoleSelectionResponseSchema,
+  aside: ModelRoleSelectionResponseSchema
 })
 
 export const modelSettingsResponseFields = {

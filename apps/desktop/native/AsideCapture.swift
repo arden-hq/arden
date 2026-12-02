@@ -305,23 +305,23 @@ func pictureable(_ window: [String: Any]) -> (id: Int, pid: pid_t, title: String
     return (id, pid, title, frame)
 }
 
-func frontWindow() -> Never {
+func frontWindow(excludeWindowId: Int? = nil) -> Never {
     let front = NSWorkspace.shared.frontmostApplication
     let selfPid = ProcessInfo.processInfo.processIdentifier
     let parentPid = getppid()
-    let parentBundle = NSRunningApplication(processIdentifier: parentPid)?.bundleIdentifier
     let windows = CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
     ) as? [[String: Any]] ?? []
     let candidates = windows.compactMap(pictureable).filter { win in
-        if win.pid == selfPid || win.pid == parentPid { return false }
-        if let parentBundle,
-           NSRunningApplication(processIdentifier: win.pid)?.bundleIdentifier == parentBundle {
-            return false
-        }
+        if win.pid == selfPid { return false }
+        if let excludeWindowId, win.id == excludeWindowId { return false }
+        if win.pid == parentPid && win.title == "Arden Aside" { return false }
         return true
     }
-    let pick = candidates.first { $0.pid == front?.processIdentifier } ?? candidates.first
+    let frontPid = front?.processIdentifier
+    let pick = (frontPid != nil && frontPid != parentPid
+        ? candidates.first { $0.pid == frontPid }
+        : nil) ?? candidates.first
     guard let pick else {
         emitJSON(["kind": "none"])
         exit(0)
@@ -545,7 +545,8 @@ case "--watch":
     let chord = chordArg.flatMap(Chord.init(rawValue:)) ?? .optCmd
     watch(chord: chord)
 case "--front-window":
-    frontWindow()
+    let excludeArg = args.dropFirst().first == "--exclude-window-id" ? args.dropFirst(2).first : nil
+    frontWindow(excludeWindowId: excludeArg.flatMap(Int.init))
 case "--detect-media":
     detectMediaActive()
 case "--mic":

@@ -1,4 +1,4 @@
-import type { ModelAssignment, ModelRole } from "@arden-hq/protocol/models"
+import type { ModelAssignment } from "@arden-hq/protocol/models"
 import { Effect, Schema } from "effect"
 
 const TextSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512))
@@ -35,8 +35,9 @@ const ModelHostDefaultsSchema = Schema.Struct({
   reasoningEfforts: Schema.Record(TextSchema, EffortSchema),
   roles: Schema.Struct({
     background: ModelAssignmentSchema,
-    helper: ModelAssignmentSchema
-  } satisfies Record<ModelRole, typeof ModelAssignmentSchema>)
+    helper: ModelAssignmentSchema,
+    aside: Schema.optionalKey(ModelAssignmentSchema)
+  })
 })
 
 const ModelHostSchema = Schema.Struct({
@@ -75,6 +76,7 @@ const ModelHostSchema = Schema.Struct({
       }
     }
     for (const [role, assignment] of Object.entries(host.defaults.roles)) {
+      if (assignment === undefined) continue
       if (assignment.modelId === null) {
         if (assignment.reasoningEffort !== null) {
           return {
@@ -123,7 +125,11 @@ const EMPTY_MODEL_HOST: ModelHost = {
   defaults: {
     chatModelId: null,
     reasoningEfforts: {},
-    roles: { background: NO_MODEL_ASSIGNMENT, helper: NO_MODEL_ASSIGNMENT }
+    roles: {
+      background: NO_MODEL_ASSIGNMENT,
+      helper: NO_MODEL_ASSIGNMENT,
+      aside: NO_MODEL_ASSIGNMENT
+    }
   }
 }
 

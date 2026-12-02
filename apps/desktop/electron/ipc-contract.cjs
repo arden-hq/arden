@@ -227,6 +227,7 @@ const ipcContract = {
     setKey: invoke("aside:set-key", 1, "main-window"),
     clearKey: invoke("aside:clear-key", 0, "main-window"),
     setChord: invoke("aside:set-chord", 1, "main-window"),
+    setLanguage: invoke("aside:set-language", 1, "main-window"),
     setMuted: invoke("aside:set-muted", 1),
     resize: invoke("aside:resize", 1),
     captureScreen: invoke("aside:capture-screen", 0),

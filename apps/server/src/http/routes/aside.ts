@@ -10,6 +10,7 @@ import {
   AsideHandoffRequestSchema,
   AsideHoldAudioRequestSchema,
   AsideHoldCommitRequestSchema,
+  AsideHoldStartRequestSchema,
   AsideKeyRequestSchema,
   AsideStartRequestSchema,
   AsideStatusSchema,
@@ -113,13 +114,19 @@ export const asideRoutes = defineRoutes(
       "/aside/listen/start",
       { success: AsideStatusSchema, payload: AsideStartRequestSchema },
       ({ payload }, { aside }) =>
-        aside.startListen({ mode: payload.mode, note: nonEmpty(payload.note) }).pipe(
-          Effect.map((status) => ({
-            ...status,
-            jobs: [...status.jobs]
-          })),
-          Effect.mapError(mapAsideError)
-        )
+        aside
+          .startListen({
+            mode: payload.mode,
+            note: nonEmpty(payload.note),
+            languages: payload.languages
+          })
+          .pipe(
+            Effect.map((status) => ({
+              ...status,
+              jobs: [...status.jobs]
+            })),
+            Effect.mapError(mapAsideError)
+          )
     ),
     r.post(
       "/aside/listen/audio",
@@ -145,10 +152,15 @@ export const asideRoutes = defineRoutes(
       "/aside/listen/finish",
       { success: AsideFinishResponseSchema, payload: AsideFinishRequestSchema },
       ({ payload }, { aside }) =>
-        aside.finishListen(payload.action).pipe(Effect.mapError(mapAsideError))
+        aside.finishListen(payload.action, payload.languages).pipe(Effect.mapError(mapAsideError))
     ),
-    r.post("/aside/hold/start", { success: AsideAckSchema }, (_req, { aside }) =>
-      aside.startHold().pipe(Effect.as({ ok: true as const }), Effect.mapError(mapAsideError))
+    r.post(
+      "/aside/hold/start",
+      { success: AsideAckSchema, payload: AsideHoldStartRequestSchema },
+      ({ payload }, { aside }) =>
+        aside
+          .startHold({ languages: payload.languages })
+          .pipe(Effect.as({ ok: true as const }), Effect.mapError(mapAsideError))
     ),
     r.post(
       "/aside/hold/audio",
@@ -209,7 +221,8 @@ export const asideRoutes = defineRoutes(
             image: imageFromField(payload.image),
             appName: nonEmpty(payload.app_name),
             windowTitle: nonEmpty(payload.window_title),
-            handoff: payload.handoff
+            handoff: payload.handoff,
+            languages: payload.languages
           })
           .pipe(Effect.map(mapAskResponse), Effect.mapError(mapAsideError))
     ),

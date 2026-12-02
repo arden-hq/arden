@@ -5,32 +5,54 @@ import WebSocket from "ws"
 
 const REALTIME_TRANSCRIBE_URL = "wss://api.openai.com/v1/realtime?intent=transcription"
 const TRANSCRIBE_MODEL = "gpt-live-transcribe"
-const DEFAULT_LANGUAGE = "en"
 const SAMPLE_RATE_24K = 24_000
 const MIN_COMMIT_SAMPLES = 2_400
+const MAX_PENDING_SAMPLES = SAMPLE_RATE_24K * 6
 const CONNECT_TIMEOUT_MS = 10_000
-const MAX_QUEUED_FRAMES = 80
 
 export type TranscribeNoiseReduction = "near_field" | "far_field"
 
+export class TranscribeStreamError extends Error {
+  readonly code: string | undefined
+
+  constructor(message: string, code?: string) {
+    super(message)
+    this.name = "TranscribeStreamError"
+    this.code = code
+  }
+}
+
 const RealtimeEventSchema = Schema.Struct({
   type: Schema.String,
-  delta: Schema.optionalKey(Schema.String),
-  transcript: Schema.optionalKey(Schema.String),
+  item_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  delta: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  transcript: Schema.optionalKey(Schema.NullOr(Schema.String)),
   error: Schema.optionalKey(
-    Schema.Struct({
-      message: Schema.optionalKey(Schema.String)
-    })
+    Schema.NullOr(
+      Schema.Struct({
+        code: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        message: Schema.optionalKey(Schema.NullOr(Schema.String))
+      })
+    )
   )
 })
 
 const decodeRealtimeEvent = Schema.decodeUnknownOption(Schema.fromJsonString(RealtimeEventSchema))
 
 export interface TranscribeStreamHandlers {
-  readonly onDelta: (delta: string) => void
-  readonly onCompleted: (transcript: string) => void
-  readonly onError: (message: string) => void
+  readonly onDelta: (delta: string, itemId: string | undefined) => void
+  readonly onCompleted: (transcript: string, itemId: string | undefined) => void
+  readonly onFailed?: (itemId: string | undefined, message: string, code?: string) => void
+  readonly onError: (message: string, code?: string) => void
   readonly onClose?: (code: number) => void
+}
+
+function normalizeLanguages(
+  languages: readonly string[] | undefined
+): readonly string[] | undefined {
+  if (languages === undefined || languages.length === 0) return undefined
+  const cleaned = languages.map((code) => code.trim()).filter((code) => code.length > 0)
+  return cleaned.length > 0 ? cleaned : undefined
 }
 
 export function upsample16kTo24k(pcm16k: Int16Array): Int16Array {
@@ -52,11 +74,13 @@ export class OpenAiTranscribeStream {
   private ready = false
   private closed = false
   private samplesSinceCommit = 0
-  private readonly queued: string[] = []
+  private pendingPcm: Int16Array[] = []
+  private pendingSamples = 0
+  private pendingCommit = false
   private readonly apiKey: string
   private readonly handlers: TranscribeStreamHandlers
   private readonly url: string
-  private readonly language: string | undefined
+  private readonly languages: readonly string[] | undefined
   private readonly prompt: string | undefined
   private readonly noiseReduction: TranscribeNoiseReduction | undefined
 
@@ -64,14 +88,14 @@ export class OpenAiTranscribeStream {
     readonly apiKey: string
     readonly handlers: TranscribeStreamHandlers
     readonly url?: string
-    readonly language?: string | undefined
+    readonly languages?: readonly string[] | undefined
     readonly prompt?: string | undefined
     readonly noiseReduction?: TranscribeNoiseReduction | undefined
   }) {
     this.apiKey = options.apiKey
     this.handlers = options.handlers
     this.url = options.url ?? REALTIME_TRANSCRIBE_URL
-    this.language = options.language === undefined ? DEFAULT_LANGUAGE : options.language
+    this.languages = normalizeLanguages(options.languages)
     this.prompt = options.prompt
     this.noiseReduction = options.noiseReduction
   }
@@ -82,17 +106,38 @@ export class OpenAiTranscribeStream {
     )
   }
 
-  private enqueue(frame: string): void {
-    this.queued.push(frame)
-    if (this.queued.length > MAX_QUEUED_FRAMES) {
-      this.queued.splice(0, this.queued.length - MAX_QUEUED_FRAMES)
+  private sendAppend(ws: WebSocket, pcm: Int16Array): void {
+    const audio = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64")
+    ws.send(JSON.stringify({ type: "input_audio_buffer.append", audio }))
+    this.samplesSinceCommit += pcm.length
+  }
+
+  private flushPending(ws: WebSocket): void {
+    if (this.pendingPcm.length === 0) {
+      this.pendingCommit = false
+      return
     }
+    for (const chunk of this.pendingPcm) {
+      if (ws.readyState !== WebSocket.OPEN) break
+      this.sendAppend(ws, chunk)
+    }
+    this.pendingPcm = []
+    this.pendingSamples = 0
+    if (
+      this.pendingCommit &&
+      ws.readyState === WebSocket.OPEN &&
+      this.samplesSinceCommit >= MIN_COMMIT_SAMPLES
+    ) {
+      this.samplesSinceCommit = 0
+      ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }))
+    }
+    this.pendingCommit = false
   }
 
   connect(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       if (this.closed) {
-        reject(new Error("Transcribe stream is closed"))
+        reject(new TranscribeStreamError("Transcribe stream is closed"))
         return
       }
       let settled = false
@@ -100,7 +145,7 @@ export class OpenAiTranscribeStream {
         if (!settled) {
           settled = true
           this.close()
-          reject(new Error("Timed out connecting to OpenAI transcription stream"))
+          reject(new TranscribeStreamError("Timed out connecting to OpenAI transcription stream"))
         }
       })
 
@@ -113,9 +158,7 @@ export class OpenAiTranscribeStream {
         const transcription: Record<string, unknown> = {
           model: TRANSCRIBE_MODEL,
           delay: "low",
-          ...(this.language !== undefined && this.language !== ""
-            ? { languages: [this.language] }
-            : {}),
+          ...(this.languages !== undefined ? { languages: [...this.languages] } : {}),
           ...(this.prompt !== undefined && this.prompt !== "" ? { prompt: this.prompt } : {})
         }
         const inputConfig: Record<string, unknown> = {
@@ -143,12 +186,11 @@ export class OpenAiTranscribeStream {
         const parsed = decodeRealtimeEvent(String(data))
         if (Option.isNone(parsed)) return
         const event = parsed.value
+        const itemId = event.item_id ?? undefined
         if (event.type === "session.updated") {
+          if (this.closed) return
           this.ready = true
-          for (const frame of this.queued) {
-            if (ws.readyState === WebSocket.OPEN) ws.send(frame)
-          }
-          this.queued.length = 0
+          this.flushPending(ws)
           if (!settled) {
             settled = true
             timer.cancel()
@@ -158,23 +200,32 @@ export class OpenAiTranscribeStream {
         }
         if (
           event.type === "conversation.item.input_audio_transcription.delta" &&
-          event.delta !== undefined
+          typeof event.delta === "string"
         ) {
-          this.handlers.onDelta(event.delta)
+          this.handlers.onDelta(event.delta, itemId)
           return
         }
         if (event.type === "conversation.item.input_audio_transcription.completed") {
-          this.handlers.onCompleted(event.transcript ?? "")
+          this.handlers.onCompleted(event.transcript ?? "", itemId)
+          return
+        }
+        if (event.type === "conversation.item.input_audio_transcription.failed") {
+          const message = event.error?.message ?? "Transcription item failed"
+          const code = event.error?.code ?? undefined
+          this.handlers.onFailed?.(itemId, message, code)
           return
         }
         if (event.type === "error") {
           const message = event.error?.message ?? "OpenAI transcription error"
+          const code = event.error?.code ?? undefined
           if (!settled) {
             settled = true
             timer.cancel()
-            reject(new Error(message))
+            this.close()
+            reject(new TranscribeStreamError(message, code))
+            return
           }
-          this.handlers.onError(message)
+          this.handlers.onError(message, code)
         }
       })
 
@@ -183,7 +234,9 @@ export class OpenAiTranscribeStream {
         if (!settled) {
           settled = true
           timer.cancel()
-          reject(new Error(message))
+          this.close()
+          reject(new TranscribeStreamError(message))
+          return
         }
         if (!this.closed) this.handlers.onError(message)
       })
@@ -193,7 +246,7 @@ export class OpenAiTranscribeStream {
         if (!settled) {
           settled = true
           timer.cancel()
-          reject(new Error(`Transcription stream closed before ready (${code})`))
+          reject(new TranscribeStreamError(`Transcription stream closed before ready (${code})`))
         }
         if (!this.closed) this.handlers.onClose?.(code)
       })
@@ -202,31 +255,42 @@ export class OpenAiTranscribeStream {
 
   appendPcm24k(pcm: Int16Array): void {
     if (this.closed || pcm.length === 0) return
-    const audio = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64")
-    const frame = JSON.stringify({ type: "input_audio_buffer.append", audio })
-    this.samplesSinceCommit += pcm.length
     if (this.ready && this.ws !== undefined && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(frame)
-    } else {
-      this.enqueue(frame)
+      this.sendAppend(this.ws, pcm)
+      return
+    }
+    this.pendingPcm.push(pcm.slice())
+    this.pendingSamples += pcm.length
+    while (this.pendingSamples > MAX_PENDING_SAMPLES && this.pendingPcm.length > 1) {
+      const dropped = this.pendingPcm.shift()
+      if (dropped !== undefined) this.pendingSamples -= dropped.length
+    }
+    if (this.pendingSamples < MIN_COMMIT_SAMPLES) {
+      this.pendingCommit = false
     }
   }
 
-  commit(): void {
-    if (this.closed || this.samplesSinceCommit < MIN_COMMIT_SAMPLES) return
-    this.samplesSinceCommit = 0
-    const frame = JSON.stringify({ type: "input_audio_buffer.commit" })
+  commit(): boolean {
+    if (this.closed) return false
     if (this.ready && this.ws !== undefined && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(frame)
-    } else {
-      this.enqueue(frame)
+      if (this.samplesSinceCommit < MIN_COMMIT_SAMPLES) return false
+      this.samplesSinceCommit = 0
+      this.ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }))
+      return true
     }
+    if (this.pendingSamples >= MIN_COMMIT_SAMPLES) {
+      this.pendingCommit = true
+      return true
+    }
+    return false
   }
 
   close(): void {
     this.closed = true
     this.ready = false
-    this.queued.length = 0
+    this.pendingPcm = []
+    this.pendingSamples = 0
+    this.pendingCommit = false
     const ws = this.ws
     this.ws = undefined
     if (
@@ -241,7 +305,7 @@ export class OpenAiTranscribeStream {
 export async function transcribeOnce(options: {
   readonly apiKey: string
   readonly pcm24k: Int16Array
-  readonly language?: string | undefined
+  readonly languages?: readonly string[] | undefined
   readonly timeoutMs?: number
 }): Promise<string> {
   if (options.pcm24k.length < MIN_COMMIT_SAMPLES) return ""
@@ -257,7 +321,7 @@ export async function transcribeOnce(options: {
 
   const stream = new OpenAiTranscribeStream({
     apiKey: options.apiKey,
-    language: options.language,
+    languages: options.languages,
     noiseReduction: "near_field",
     handlers: {
       onDelta: (delta) => {
@@ -265,6 +329,9 @@ export async function transcribeOnce(options: {
       },
       onCompleted: (transcript) => {
         resolveDone?.(transcript.trim() || collected.trim())
+      },
+      onFailed: (_itemId, message) => {
+        rejectDone?.(new Error(message))
       },
       onError: (message) => {
         rejectDone?.(new Error(message))

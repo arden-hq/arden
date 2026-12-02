@@ -536,7 +536,8 @@ const makeHost = (catalog: ReadonlyArray<CatalogModel>): ModelHost => {
       ),
       roles: {
         background: { modelId: chat, reasoningEffort: null },
-        helper: { modelId: small, reasoningEffort: null }
+        helper: { modelId: small, reasoningEffort: null },
+        aside: { modelId: null, reasoningEffort: null }
       }
     }
   }

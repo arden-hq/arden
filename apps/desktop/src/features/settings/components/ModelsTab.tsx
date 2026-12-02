@@ -41,6 +41,7 @@ import {
   SettingsEmpty,
   SettingsError,
   SettingsPageAction,
+  SettingsSegmentRow,
   SettingsSettingRow,
   SettingsSkeleton
 } from "@/features/settings/components/SettingsPage";
@@ -66,13 +67,25 @@ import { LOAD_PHASE } from "@/lib/data/loadView";
 import { asideBridge } from "@/lib/desktop/bridge";
 import { userErrorText } from "@/lib/format/userErrorText";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
+import { useStore } from "@/stores";
+import { ASIDE_LANGUAGE, type AsideLanguage } from "@/stores/pref-types";
 import { serverConfigRemote, serverModelsRemote } from "@/stores/server-lists";
 
 const ROLE_TITLES: Record<ModelRole, string> = {
   background: "Background work model",
-  helper: "Helper model"
+  helper: "Helper model",
+  aside: "Aside model"
 };
 const SETTINGS_MODEL_KINDS: ModelRole[] = ["background", "helper"];
+const ASIDE_LANGUAGE_OPTIONS: ReadonlyArray<{
+  readonly value: AsideLanguage;
+  readonly label: string;
+}> = [
+  { value: ASIDE_LANGUAGE.auto, label: "Auto" },
+  { value: ASIDE_LANGUAGE.en, label: "English" },
+  { value: ASIDE_LANGUAGE.ru, label: "Russian" },
+  { value: ASIDE_LANGUAGE.enRu, label: "EN + RU" }
+];
 const SERVER_STATUS: Record<ServerHealth, { readonly word: string; readonly tone?: "bad" }> = {
   works: { word: "In use" },
   unreachable: { word: "Unreachable", tone: "bad" },
@@ -85,14 +98,19 @@ export function ModelsTab(): React.JSX.Element {
   return (
     <>
       <CodexAccountSection />
-      <AsideApiKeySection />
+      <AsideSection />
       <ModelServersSection />
       <ModelDefaults />
     </>
   );
 }
 
-function AsideApiKeySection() {
+function AsideSection() {
+  const { value: config } = serverConfigRemote.useEntry();
+  const { value: models } = serverModelsRemote.useEntry();
+  const { error: modelError, runAs, isBusy } = useMutationState();
+  const asideLanguage = useStore((s) => s.prefs.asideLanguage);
+  const setPref = useStore((s) => s.setPref);
   const [draft, setDraft] = useState("");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -126,16 +144,60 @@ function AsideApiKeySection() {
     setBusy(false);
   };
 
+  const asideRole = config?.models.roles.aside;
+  const asideModel = asideRole?.modelId ?? null;
+  const asideEffort =
+    asideRole?.reasoningEffort ??
+    (asideModel && config ? (config.models.reasoningByModel[asideModel] ?? null) : null);
+  const showModelPicker = Boolean(config && models && (asideModel || models.providers.length > 0));
+
   return (
     <Section label="Aside">
       <SettingsRows>
+        {showModelPicker && models && (
+          <SettingsSettingRow
+            title={ROLE_TITLES.aside}
+            detail="Defaults to your chat model."
+            control={
+              <ModelPicker
+                currentModel={asideModel}
+                currentEffort={asideEffort}
+                efforts={asideModel ? catalogReasoningEfforts(models, asideModel) : []}
+                groups={models.providers}
+                side="bottom"
+                appearance="field"
+                disabled={isBusy("aside:model") || isBusy("aside:reasoning")}
+                onSelectModel={(modelId) => {
+                  if (modelId === asideModel) return;
+                  const model = { kind: MODEL_TARGET.model, modelId } as const;
+                  void runAs("aside:model", () =>
+                    updateModelSettingsOptimistic([
+                      { kind: MODEL_SETTINGS_CHANGE.roleModel, role: "aside", model }
+                    ])
+                  );
+                }}
+                onSelectEffort={(effort) => {
+                  const reasoning = reasoningTarget(effort);
+                  void runAs("aside:reasoning", () =>
+                    updateModelSettingsOptimistic([
+                      { kind: MODEL_SETTINGS_CHANGE.roleReasoning, role: "aside", reasoning }
+                    ])
+                  );
+                }}
+              />
+            }
+          />
+        )}
+        <SettingsSegmentRow
+          title="Transcription language"
+          detail="Hint for live speech recognition. Auto detects any language."
+          value={asideLanguage}
+          options={ASIDE_LANGUAGE_OPTIONS}
+          onChange={(next) => setPref("asideLanguage", next)}
+        />
         <SettingsSettingRow
           title="OpenAI API key"
-          detail={
-            saved
-              ? "Saved in vault for live transcription and fast Aside answers."
-              : "Used for live transcription and fast Aside answers."
-          }
+          detail={saved ? "Saved in vault for live transcription." : "Used for live transcription."}
           control={
             <FieldRow
               fields={[
@@ -189,6 +251,7 @@ function AsideApiKeySection() {
           }
         />
       </SettingsRows>
+      {modelError && <SettingsError title="Couldn’t update Aside model" message={modelError} />}
     </Section>
   );
 }

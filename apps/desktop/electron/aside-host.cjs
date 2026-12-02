@@ -14,6 +14,16 @@ const WATCH_RESTART_MS = 5_000;
 const CHUNK_BYTES = 2_400;
 const DEFAULT_CHORD = "opt-cmd";
 const VALID_CHORDS = new Set(["opt-cmd", "both-command", "ctrl-opt"]);
+const DEFAULT_LANGUAGE = "auto";
+const VALID_LANGUAGES = new Set(["auto", "en", "ru", "en-ru"]);
+
+/** @param {string} pref @returns {string[]} */
+function languagesForSetting(pref) {
+  if (pref === "en") return ["en"];
+  if (pref === "ru") return ["ru"];
+  if (pref === "en-ru") return ["en", "ru"];
+  return [];
+}
 
 /** @param {string} file @param {string[]} args */
 const run = (file, args) => promisify(execFile)(file, args, { timeout: 8_000, maxBuffer: 1 << 20 });
@@ -149,6 +159,7 @@ function createOrderedAudioSender(sendBatch) {
  *     resize?: (contentHeight: number) => void,
  *     isVisible?: () => boolean,
  *     isFocused?: () => boolean,
+ *     getWindowId?: () => number | undefined,
  *     hide: () => void,
  *     openChat: (sessionId: string) => void
  *   },
@@ -208,6 +219,7 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
   let holdStartPromise;
   let holdSeq = 0;
   let screenSeq = 0;
+  let listenSeq = 0;
 
   /** @type {AbortController | undefined} */
   let eventsAbort;
@@ -215,6 +227,7 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
 
   let disposed = false;
   let chord = DEFAULT_CHORD;
+  let language = DEFAULT_LANGUAGE;
   /** @type {"off" | "listening" | "stopped"} */
   let listenState = "off";
   /** @type {"mic" | "both"} */
@@ -327,7 +340,12 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
   /** @returns {Promise<AsideFrontWindow | undefined>} */
   const readFrontWindow = async () => {
     try {
-      const { stdout } = await run(binary, ["--front-window"]);
+      const asideId = asideWindow.getWindowId?.();
+      const args =
+        typeof asideId === "number" && Number.isInteger(asideId) && asideId > 0
+          ? ["--front-window", "--exclude-window-id", String(asideId)]
+          : ["--front-window"];
+      const { stdout } = await run(binary, args);
       const parsed = parseFrontWindow(parseJsonText(stdout));
       if (parsed) {
         lastApp = parsed.appName;
@@ -348,15 +366,14 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
    */
   const captureScreen = async () => {
     const win = await readFrontWindow();
+    if (!win) return {};
     const meta = {
-      ...(win?.appName ? { app_name: win.appName } : {}),
-      ...(win?.windowTitle ? { window_title: win.windowTitle } : {})
+      ...(win.appName ? { app_name: win.appName } : {}),
+      ...(win.windowTitle ? { window_title: win.windowTitle } : {})
     };
     const file = path.join(os.tmpdir(), `arden-aside-${randomUUID()}.jpg`);
     try {
-      const args = win
-        ? ["-x", "-l", String(win.windowId), "-t", "jpg", file]
-        : ["-x", "-m", "-t", "jpg", file];
+      const args = ["-x", "-l", String(win.windowId), "-t", "jpg", file];
       await run("/usr/sbin/screencapture", args);
       await run("/usr/bin/sips", ["-Z", String(MAX_SIDE), file]).catch(() => undefined);
       const data = (await fs.readFile(file)).toString("base64");
@@ -491,22 +508,38 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
 
   /** @param {{ mode?: "mic" | "both", note?: string }} input */
   const startListen = async (input = {}) => {
+    const seq = ++listenSeq;
     ensureEventsStream();
     muted = false;
     const mode = input.mode ?? "both";
     lastMode = mode;
     presentCapsule({ kind: "listen-started", mode }, { focus: false });
     if (!(await ensureMicAccess())) {
+      if (seq !== listenSeq) return { ok: false, cancelled: true };
       const message = "Allow Microphone access in System Settings to listen.";
       presentCapsule({ kind: "error", message }, { focus: false });
       return { ok: false, error: message };
     }
+    if (seq !== listenSeq) return { ok: false, cancelled: true };
     const res = await requestJson(
       "/aside/listen/start",
       "POST",
-      { mode, note: input.note ?? "" },
+      {
+        mode,
+        note: input.note ?? "",
+        languages: languagesForSetting(language)
+      },
       15_000
     );
+    if (seq !== listenSeq) {
+      if (res.ok) {
+        void requestJson("/aside/listen/finish", "POST", {
+          action: "discard",
+          languages: []
+        }).catch(() => undefined);
+      }
+      return { ok: false, cancelled: true };
+    }
     if (!res.ok) {
       const detail = errorDetail(res, "Could not start listening.");
       presentCapsule({ kind: "error", message: detail }, { focus: false });
@@ -526,9 +559,33 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
   };
 
   const stopListen = async () => {
+    listenSeq += 1;
     muted = false;
-    stopAudioProcs();
-    if (listenState !== "listening") return { ok: true };
+    if (windowPollTimer !== undefined) {
+      clearInterval(windowPollTimer);
+      windowPollTimer = undefined;
+    }
+    for (const proc of [micProc, systemProc]) {
+      if (proc) {
+        proc.stdin?.end();
+        proc.kill();
+      }
+    }
+    micProc = undefined;
+    systemProc = undefined;
+    const pendingMic = micSender;
+    const pendingSys = systemSender;
+    micSender = undefined;
+    systemSender = undefined;
+    if (listenState !== "listening") {
+      pendingMic?.close();
+      pendingSys?.close();
+      asideWindow.hide();
+      return { ok: true };
+    }
+    await Promise.all([pendingMic?.flush(), pendingSys?.flush()]).catch(() => undefined);
+    pendingMic?.close();
+    pendingSys?.close();
     listenState = "stopped";
     const res = await requestJson("/aside/listen/stop", "POST", undefined, 10_000);
     syncTray();
@@ -538,22 +595,32 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
 
   /** @param {"save" | "resume" | "discard"} action */
   const finishListen = async (action) => {
-    const res = await requestJson("/aside/listen/finish", "POST", { action }, 30_000);
-    if (action === "resume" && res.ok) {
-      ensureEventsStream();
-      listenState = "listening";
-      micProc = spawnAudioStream("me");
-      if (lastMode === "both") systemProc = spawnAudioStream("them");
-      windowPollTimer = setInterval(() => void readFrontWindow(), 4_000);
-      syncTray();
-      presentCapsule({ kind: "listen-started", mode: lastMode }, { focus: false });
-    } else {
-      stopAudioProcs();
-      listenState = "off";
-      lastAnswerResult = undefined;
-      syncTray();
-      asideWindow.hide();
+    const res = await requestJson(
+      "/aside/listen/finish",
+      "POST",
+      { action, languages: languagesForSetting(language) },
+      30_000
+    );
+    if (action === "resume") {
+      if (res.ok) {
+        ensureEventsStream();
+        listenState = "listening";
+        micProc = spawnAudioStream("me");
+        if (lastMode === "both") systemProc = spawnAudioStream("them");
+        windowPollTimer = setInterval(() => void readFrontWindow(), 4_000);
+        syncTray();
+        presentCapsule({ kind: "listen-resumed", mode: lastMode }, { focus: false });
+        return { ok: true, data: res.data };
+      }
+      const detail = errorDetail(res, "Could not resume listening.");
+      presentCapsule({ kind: "error", message: detail }, { focus: false });
+      return { ok: false, error: detail, data: res.data };
     }
+    stopAudioProcs();
+    listenState = "off";
+    lastAnswerResult = undefined;
+    syncTray();
+    asideWindow.hide();
     return { ok: res.ok, data: res.data };
   };
 
@@ -585,7 +652,12 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
         }
         stopHoldProc();
         holdSender?.close();
-        holdStartPromise = requestJson("/aside/hold/start", "POST", undefined, 10_000);
+        holdStartPromise = requestJson(
+          "/aside/hold/start",
+          "POST",
+          { languages: languagesForSetting(language) },
+          10_000
+        );
         const sender = createOrderedAudioSender(async (batch) => {
           await holdStartPromise;
           if (seq !== holdSeq) return;
@@ -731,6 +803,13 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
     return true;
   };
 
+  /** @param {string} next */
+  const setLanguage = (next) => {
+    if (!VALID_LANGUAGES.has(next)) return false;
+    language = next;
+    return true;
+  };
+
   return {
     start: watch,
     stopListenOnSleep: () => {
@@ -771,7 +850,7 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
             const raw = isRecord(input) ? input : {};
             const wantLiveCapture = fieldOf(raw, "capture_screen") === true;
             const liveScreen = wantLiveCapture ? await captureScreen() : undefined;
-            const rawImage = liveScreen?.image ?? fieldOf(raw, "image");
+            const rawImage = wantLiveCapture ? liveScreen?.image : fieldOf(raw, "image");
             const mediaType = isRecord(rawImage) ? fieldOf(rawImage, "media_type") : undefined;
             const imageData = isRecord(rawImage) ? fieldOf(rawImage, "data") : undefined;
             const image =
@@ -780,17 +859,19 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
               imageData.length > 0
                 ? { kind: "image", media_type: mediaType, data: imageData }
                 : { kind: "none" };
+            let appName = "";
+            if (wantLiveCapture) appName = liveScreen?.app_name ?? "";
+            else if (typeof fieldOf(raw, "app_name") === "string")
+              appName = /** @type {string} */ (fieldOf(raw, "app_name"));
+            let windowTitle = "";
+            if (wantLiveCapture) windowTitle = liveScreen?.window_title ?? "";
+            else if (typeof fieldOf(raw, "window_title") === "string")
+              windowTitle = /** @type {string} */ (fieldOf(raw, "window_title"));
             const body = {
               prompt: typeof fieldOf(raw, "prompt") === "string" ? fieldOf(raw, "prompt") : "",
               image,
-              app_name:
-                liveScreen?.app_name ??
-                (typeof fieldOf(raw, "app_name") === "string" ? fieldOf(raw, "app_name") : ""),
-              window_title:
-                liveScreen?.window_title ??
-                (typeof fieldOf(raw, "window_title") === "string"
-                  ? fieldOf(raw, "window_title")
-                  : ""),
+              app_name: appName,
+              window_title: windowTitle,
               handoff: fieldOf(raw, "handoff") === true
             };
             const res = await requestJson("/aside/ask", "POST", body, 60_000);
@@ -863,6 +944,7 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
             return res.ok;
           },
           setChord: (_event, next) => typeof next === "string" && setChord(next),
+          setLanguage: (_event, next) => typeof next === "string" && setLanguage(next),
           setMuted: (_event, next) => setMuted(next === true),
           resize: (_event, height) => {
             if (typeof height === "number") asideWindow.resize?.(height);

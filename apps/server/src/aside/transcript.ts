@@ -25,6 +25,7 @@ const ECHO_MIN_WORDS = 3
 const ECHO_OVERLAP_RATIO = 0.65
 const MAX_STORED_ENTRIES = 600
 const MAX_STORED_WINDOWS = 60
+const DEFAULT_UTTERANCE_KEY = "default"
 
 function normalizeWords(text: string): readonly string[] {
   return text
@@ -87,9 +88,9 @@ export class TranscriptBuffer {
   private readonly entries: TranscriptEntry[] = []
   private readonly themEntries: TranscriptEntry[] = []
   private readonly windows: WindowMark[] = []
-  private readonly partials: Record<AsideChannel, { atMs: number; text: string } | undefined> = {
-    me: undefined,
-    them: undefined
+  private readonly partials: Record<AsideChannel, Map<string, { atMs: number; text: string }>> = {
+    me: new Map(),
+    them: new Map()
   }
   private meCount = 0
   private themCount = 0
@@ -117,11 +118,16 @@ export class TranscriptBuffer {
   }
 
   get totalLines(): number {
-    return this.entries.length + (this.partials.me ? 1 : 0) + (this.partials.them ? 1 : 0)
+    return this.entries.length + this.partials.me.size + this.partials.them.size
   }
 
   get echoDrops(): number {
     return this.droppedEchoes
+  }
+
+  hasPartials(channel?: AsideChannel): boolean {
+    if (channel !== undefined) return this.partials[channel].size > 0
+    return this.partials.me.size > 0 || this.partials.them.size > 0
   }
 
   recordWindow(
@@ -142,11 +148,17 @@ export class TranscriptBuffer {
     }
   }
 
-  appendDelta(channel: AsideChannel, delta: string, atMs: number = currentMillis()): void {
+  appendDelta(
+    channel: AsideChannel,
+    delta: string,
+    atMs: number = currentMillis(),
+    utteranceKey: string = DEFAULT_UTTERANCE_KEY
+  ): void {
     if (delta.length === 0) return
-    const current = this.partials[channel]
+    const map = this.partials[channel]
+    const current = map.get(utteranceKey)
     if (current === undefined) {
-      this.partials[channel] = { atMs, text: delta }
+      map.set(utteranceKey, { atMs, text: delta })
     } else {
       current.text += delta
     }
@@ -155,10 +167,12 @@ export class TranscriptBuffer {
   commitFinal(
     channel: AsideChannel,
     transcript: string | undefined,
-    atMs: number = currentMillis()
+    atMs: number = currentMillis(),
+    utteranceKey: string = DEFAULT_UTTERANCE_KEY
   ): boolean {
-    const partial = this.partials[channel]
-    this.partials[channel] = undefined
+    const map = this.partials[channel]
+    const partial = map.get(utteranceKey)
+    map.delete(utteranceKey)
     const raw = (transcript ?? partial?.text ?? "").trim()
     if (raw === "") return false
 
@@ -184,6 +198,24 @@ export class TranscriptBuffer {
     return true
   }
 
+  flushPartials(
+    channel: AsideChannel,
+    keyPrefix?: string,
+    atMs: number = currentMillis()
+  ): boolean {
+    const map = this.partials[channel]
+    const keys = [...map.keys()].filter(
+      (key) => keyPrefix === undefined || key.startsWith(keyPrefix)
+    )
+    let committed = false
+    for (const key of keys) {
+      if (this.commitFinal(channel, undefined, atMs, key)) {
+        committed = true
+      }
+    }
+    return committed
+  }
+
   peekDelta(options: { readonly maxChars?: number } = {}): TranscriptDelta {
     const maxChars = options.maxChars ?? 24_000
     const combined: Array<{ readonly atMs: number; readonly line: string }> = []
@@ -200,15 +232,16 @@ export class TranscriptBuffer {
       })
     }
     for (const channel of ["me", "them"] as const) {
-      const partial = this.partials[channel]
-      const text = partial?.text.trim() ?? ""
-      if (partial === undefined || text === "") continue
-      if (channel === "me" && isEchoOfThem(text, partial.atMs, this.themEntries)) continue
-      const who = channel === "me" ? "Me" : "Them"
-      combined.push({
-        atMs: partial.atMs,
-        line: `[${formatOffset(partial.atMs - this.startedAtMs)}] ${who}: ${text}`
-      })
+      for (const partial of this.partials[channel].values()) {
+        const text = partial.text.trim()
+        if (text === "") continue
+        if (channel === "me" && isEchoOfThem(text, partial.atMs, this.themEntries)) continue
+        const who = channel === "me" ? "Me" : "Them"
+        combined.push({
+          atMs: partial.atMs,
+          line: `[${formatOffset(partial.atMs - this.startedAtMs)}] ${who}: ${text}`
+        })
+      }
     }
     for (const win of this.windows) {
       if (win.seq <= this.cursorWindowSeq) continue
@@ -246,18 +279,19 @@ export class TranscriptBuffer {
     }
     let partialSeq = this.nextEntrySeq + 1
     for (const channel of ["me", "them"] as const) {
-      const partial = this.partials[channel]
-      const text = partial?.text.trim() ?? ""
-      if (partial === undefined || text === "") continue
-      if (channel === "me" && isEchoOfThem(text, partial.atMs, this.themEntries)) continue
-      rows.push({
-        seq: partialSeq,
-        at_ms: partial.atMs,
-        channel,
-        text,
-        partial: true
-      })
-      partialSeq += 1
+      for (const partial of this.partials[channel].values()) {
+        const text = partial.text.trim()
+        if (text === "") continue
+        if (channel === "me" && isEchoOfThem(text, partial.atMs, this.themEntries)) continue
+        rows.push({
+          seq: partialSeq,
+          at_ms: partial.atMs,
+          channel,
+          text,
+          partial: true
+        })
+        partialSeq += 1
+      }
     }
     rows.sort((a, b) => a.at_ms - b.at_ms || a.seq - b.seq)
     return rows.length <= limit ? rows : rows.slice(rows.length - limit)
@@ -275,15 +309,16 @@ export class TranscriptBuffer {
       })
     }
     for (const channel of ["me", "them"] as const) {
-      const partial = this.partials[channel]
-      const text = partial?.text.trim() ?? ""
-      if (partial === undefined || text === "") continue
-      if (channel === "me" && isEchoOfThem(text, partial.atMs, this.themEntries)) continue
-      const who = channel === "me" ? "Me" : "Them"
-      combined.push({
-        atMs: partial.atMs,
-        line: `[${formatOffset(partial.atMs - this.startedAtMs)}] ${who}: ${text}`
-      })
+      for (const partial of this.partials[channel].values()) {
+        const text = partial.text.trim()
+        if (text === "") continue
+        if (channel === "me" && isEchoOfThem(text, partial.atMs, this.themEntries)) continue
+        const who = channel === "me" ? "Me" : "Them"
+        combined.push({
+          atMs: partial.atMs,
+          line: `[${formatOffset(partial.atMs - this.startedAtMs)}] ${who}: ${text}`
+        })
+      }
     }
     for (const win of this.windows) {
       combined.push({

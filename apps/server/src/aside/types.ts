@@ -40,6 +40,11 @@ export interface ActiveAsideChat {
 export interface AsideStartInput {
   readonly mode: AsideAudioMode
   readonly note: string | undefined
+  readonly languages?: readonly string[] | undefined
+}
+
+export interface AsideHoldStartInput {
+  readonly languages?: readonly string[] | undefined
 }
 
 export interface AsideAudioInput {
@@ -65,6 +70,7 @@ export interface AsideVoiceAskInput {
   readonly appName: string | undefined
   readonly windowTitle: string | undefined
   readonly handoff: boolean
+  readonly languages?: readonly string[] | undefined
 }
 
 export interface AsideHoldAudioInput {
@@ -123,13 +129,13 @@ export const formatAsideTurnMessage = (input: {
   } else if (input.deltaText !== "" || input.hasTranscriptEver) {
     parts.push(
       input.hasImage
-        ? "Answer the latest question or sticking point directly using both the conversation and my screen. Give me the concrete answer, structure, or code to use right now — do not recap what they asked."
-        : "Answer the latest question or sticking point directly. Give me the concrete answer, structure, or exact points to say right now — do not recap what they asked."
+        ? "Help with what matters most right now using the recent conversation and my screen. If there is a direct question or sticking point, answer it straight without repeating it; otherwise give the sharpest takeaway, decision, or next move."
+        : "Help with what matters most right now from the recent conversation. If there is a direct question or sticking point, answer it straight without repeating it; otherwise give the sharpest takeaway, decision, or next move."
     )
   } else if (input.hasImage) {
-    parts.push("Help directly with what is on my screen right now.")
+    parts.push("Help with what is on my screen right now.")
   } else {
-    parts.push("Quick status check.")
+    parts.push("Quick check-in.")
   }
   return parts.join("\n\n")
 }

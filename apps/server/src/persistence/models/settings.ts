@@ -14,7 +14,7 @@ import type { ModelDefinition, ModelHost } from "../../models/host.js"
 import type { ModelSettingsSnapshot } from "./store.js"
 
 const S = Schema
-const ROLES = ["background", "helper"] as const
+const ROLES = ["background", "helper", "aside"] as const
 const Text = S.Trim.check(S.isMinLength(1), S.isMaxLength(512))
 const Effort = S.Trim.check(S.isMinLength(1), S.isMaxLength(128))
 const Assignment = S.Struct({ modelId: S.NullOr(Text), reasoningEffort: S.NullOr(Effort) })
@@ -23,7 +23,7 @@ export const SettingsJson = S.fromJsonString(
   S.Struct({
     chatModelId: S.NullOr(Text),
     modelReasoningEfforts: S.Record(Text, Effort),
-    roleOverrides: S.Struct({ background: Assignment, helper: Assignment })
+    roleOverrides: S.Struct({ background: Assignment, helper: Assignment, aside: Assignment })
   })
 )
 export type PersistedModelSettings = (typeof SettingsJson)["Type"]
@@ -49,7 +49,8 @@ const assign = (
 })
 const roles = (make: (role: ModelRole) => ModelAssignment = () => assign()) => ({
   background: make("background"),
-  helper: make("helper")
+  helper: make("helper"),
+  aside: make("aside")
 })
 const emptySettings = (): PersistedModelSettings => ({
   chatModelId: null,
@@ -112,7 +113,7 @@ export const makeSettingsRuntime = (host?: ModelHost): ModelSettingsRuntime => {
         : {
             chatModelId: host.defaults.chatModelId,
             modelReasoningEfforts: { ...host.defaults.reasoningEfforts },
-            roleOverrides: roles((r) => ({ ...host.defaults.roles[r] }))
+            roleOverrides: roles((r) => ({ ...(host.defaults.roles[r] ?? assign()) }))
           }
   }
 }

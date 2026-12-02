@@ -88,6 +88,7 @@ export interface Prefs {
   quickCaptureShortcut: string;
   handCaptureShortcut: string;
   asideChord: AsideChord;
+  asideLanguage: AsideLanguage;
   automaticUpdates: boolean;
   haptics: boolean;
   onboarding: OnboardingStep;
@@ -107,6 +108,14 @@ export const ASIDE_CHORD_LABEL: Readonly<Record<AsideChord, string>> = {
   "both-command": "Both ⌘",
   "ctrl-opt": "⌃⌥"
 };
+
+export const ASIDE_LANGUAGE = {
+  auto: "auto",
+  en: "en",
+  ru: "ru",
+  enRu: "en-ru"
+} as const;
+export type AsideLanguage = (typeof ASIDE_LANGUAGE)[keyof typeof ASIDE_LANGUAGE];
 
 export interface ImageSite {
   readonly host: string;

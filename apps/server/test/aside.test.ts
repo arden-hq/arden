@@ -266,31 +266,32 @@ describe("Aside session lifecycle and async-only toolset", () => {
     })
   })
 
-  it("asks for direct actionable answers instead of recapping when pressing Enter with no prompt", () => {
+  it("uses general-purpose help prompt on blank Enter and supports explicit prompts", () => {
     const audioOnly = formatAsideTurnMessage({
       note: undefined,
-      deltaText: "[01:00] Them: How would you design the runs table?",
-      appLabel: "Dia — CoderPad",
+      deltaText: "[01:00] Them: Should we postpone the launch to Thursday or cut scope?",
+      appLabel: "Zoom — Weekly Sync",
       prompt: "",
       hasImage: false,
       hasTranscriptEver: true
     })
     expect(audioOnly).not.toContain("What just happened")
-    expect(audioOnly).toContain("do not recap")
+    expect(audioOnly).toContain("sharpest takeaway, decision, or next move")
+    expect(audioOnly).toContain("without repeating it")
 
     const withScreen = formatAsideTurnMessage({
       note: undefined,
-      deltaText: "[01:00] Them: Walk through the schema.",
-      appLabel: "Dia — CoderPad",
+      deltaText: "[01:00] Them: Look at the failing test log.",
+      appLabel: "Terminal",
       prompt: "",
       hasImage: true,
       hasTranscriptEver: true
     })
     expect(withScreen).toContain("my screen")
-    expect(withScreen).toContain("do not recap")
+    expect(withScreen).toContain("without repeating it")
   })
 
-  it("flushes stuck partials, reconnects on drop, and rotates sessions before the 60-minute limit", async () => {
+  it("isolates per-item partials across draining sockets, omits languages in auto mode, and passes explicit language hints", async () => {
     const sockets: WebSocket[] = []
     const sessionUpdates: unknown[] = []
     const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" })
@@ -300,7 +301,7 @@ describe("Aside session lifecycle and async-only toolset", () => {
     const url = `ws://127.0.0.1:${addr.port}`
 
     wss.on("connection", (ws) => {
-      sockets.push(ws)
+      const idx = sockets.push(ws)
       ws.on("message", (raw) => {
         const msg = JSON.parse(String(raw)) as { type?: string; session?: unknown }
         if (msg.type === "session.update") {
@@ -310,7 +311,8 @@ describe("Aside session lifecycle and async-only toolset", () => {
           ws.send(
             JSON.stringify({
               type: "conversation.item.input_audio_transcription.completed",
-              transcript: `utterance-${sockets.length}`
+              item_id: `item-sock-${idx}`,
+              transcript: `utterance-${idx}`
             })
           )
         }
@@ -321,6 +323,7 @@ describe("Aside session lifecycle and async-only toolset", () => {
     const active: ActiveListen = {
       mode: ASIDE_AUDIO_MODE.mic,
       note: undefined,
+      languages: undefined,
       transcript: new TranscriptBuffer(clockMs),
       channels: {},
       state: ASIDE_LISTEN_STATE.listening,
@@ -338,12 +341,13 @@ describe("Aside session lifecycle and async-only toolset", () => {
         url
       })
       expect(sockets.length).toBe(1)
-      expect(JSON.stringify(sessionUpdates[0])).toContain('"languages":["en"]')
+      expect(JSON.stringify(sessionUpdates[0])).not.toContain('"languages"')
       expect(JSON.stringify(sessionUpdates[0])).toContain('"near_field"')
 
       sockets[0]?.send(
         JSON.stringify({
           type: "conversation.item.input_audio_transcription.delta",
+          item_id: "item-a",
           delta: "It would be"
         })
       )
@@ -356,14 +360,102 @@ describe("Aside session lifecycle and async-only toolset", () => {
       const linesAfterDrop = active.transcript.snapshotLines()
       expect(linesAfterDrop.some((l) => l.text === "It would be" && !l.partial)).toBe(true)
 
+      active.languages = ["en", "ru"]
       clockMs += 51 * 60 * 1_000
       const rt = active.channels.me
       rt?.stream.appendPcm24k(new Int16Array(2_400))
       rt?.stream.commit()
       await new Promise((r) => setTimeout(r, 150))
       expect(sockets.length).toBe(3)
+      expect(JSON.stringify(sessionUpdates[2])).toContain('"languages":["en","ru"]')
+
+      sockets[2]?.send(
+        JSON.stringify({
+          type: "conversation.item.input_audio_transcription.delta",
+          item_id: "item-new",
+          delta: "Fresh sentence on new socket"
+        })
+      )
+      sockets[1]?.send(
+        JSON.stringify({
+          type: "conversation.item.input_audio_transcription.completed",
+          item_id: "item-old",
+          transcript: "Late final from draining socket"
+        })
+      )
+      await new Promise((r) => setTimeout(r, 40))
+
+      const lines = active.transcript.snapshotLines()
+      expect(lines.some((l) => l.text === "Late final from draining socket" && !l.partial)).toBe(
+        true
+      )
+      expect(lines.some((l) => l.text === "Fresh sentence on new socket" && l.partial)).toBe(true)
     } finally {
       closeListenStreams(active)
+      await new Promise<void>((resolve) => wss.close(() => resolve()))
+    }
+  })
+
+  it("cleans up sibling sockets if one channel fails during startup", async () => {
+    let connections = 0
+    let closedCount = 0
+    const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+    await new Promise<void>((resolve) => wss.once("listening", resolve))
+    const addr = wss.address()
+    if (typeof addr === "string" || addr === null) throw new Error("Expected TCP address")
+    const url = `ws://127.0.0.1:${addr.port}`
+
+    wss.on("connection", (ws) => {
+      connections += 1
+      const currentIdx = connections
+      ws.on("close", () => {
+        closedCount += 1
+      })
+      ws.on("message", (raw) => {
+        const msg = JSON.parse(String(raw)) as { type?: string }
+        if (msg.type === "session.update") {
+          if (currentIdx === 1) {
+            ws.send(JSON.stringify({ type: "session.updated" }))
+          } else {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                error: { code: "invalid_api_key", message: "Invalid API key" }
+              })
+            )
+          }
+        }
+      })
+    })
+
+    const active: ActiveListen = {
+      mode: ASIDE_AUDIO_MODE.both,
+      note: undefined,
+      languages: undefined,
+      transcript: new TranscriptBuffer(1_000),
+      channels: {},
+      state: ASIDE_LISTEN_STATE.listening,
+      stoppedAtMs: undefined,
+      error: undefined
+    }
+
+    try {
+      await expect(
+        openListenStreams({
+          apiKey: "bad-key",
+          active,
+          weights: loadFireRedVadWeights(),
+          now: () => 1_000,
+          emitLive: () => {},
+          url
+        })
+      ).rejects.toThrow("Invalid API key")
+
+      await new Promise((r) => setTimeout(r, 80))
+      expect(active.channels.me).toBeUndefined()
+      expect(active.channels.them).toBeUndefined()
+      expect(closedCount).toBe(2)
+    } finally {
       await new Promise<void>((resolve) => wss.close(() => resolve()))
     }
   })

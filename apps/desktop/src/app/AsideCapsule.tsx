@@ -62,6 +62,7 @@ import { useReduceMotionPref } from "@/hooks/useReduceMotion";
 import { useThemeEffect } from "@/hooks/useThemeEffect";
 import { asideBridge } from "@/lib/desktop/bridge";
 import { haptic } from "@/lib/desktop/haptics";
+import { isImeKey } from "@/lib/dom/keyboard";
 import { focusHolds } from "@/lib/dom/panelFocus";
 import {
   BLUR,
@@ -166,6 +167,7 @@ export function AsideCapsule(): ReactElement {
   const [closing, setClosing] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -416,10 +418,10 @@ export function AsideCapsule(): ReactElement {
 
   const handleStopListen = async () => {
     const ab = asideBridge();
-    if (ab === undefined || busy) return;
-    setBusy(true);
+    if (ab === undefined || stopping) return;
+    setStopping(true);
     await ab.stop().catch(() => undefined);
-    setBusy(false);
+    setStopping(false);
   };
 
   const handleFinishListen = async (action: "save" | "resume" | "discard") => {
@@ -576,7 +578,7 @@ export function AsideCapsule(): ReactElement {
                   iconOnly
                   aria-label="Stop listening"
                   tooltip="Stop listening"
-                  disabled={busy}
+                  disabled={stopping}
                   onClick={() => {
                     haptic("levelChange");
                     void handleStopListen();
@@ -673,13 +675,19 @@ export function AsideCapsule(): ReactElement {
           onFocus={() => setInputFocused(true)}
           onBlur={() => setInputFocused(false)}
           onKeyDown={(event) => {
+            if (isImeKey(event)) return;
             if (event.key === "Enter" && event.metaKey) {
               event.preventDefault();
               submit(true);
             } else if (event.key === "Enter") {
               event.preventDefault();
               submit(false);
-            } else if (event.key === "Tab" && (hasImage || listening)) {
+            } else if (
+              (event.key === "s" || event.key === "S") &&
+              event.metaKey &&
+              event.shiftKey &&
+              (hasImage || listening)
+            ) {
               event.preventDefault();
               dispatch({ type: "toggle-screen" });
             } else if ((event.key === "r" || event.key === "R") && event.metaKey) {
@@ -701,7 +709,7 @@ export function AsideCapsule(): ReactElement {
                   tone={shown.includeScreen ? "accent" : undefined}
                   aria-label={screenTip}
                   tooltip={screenTip}
-                  shortcut="Tab"
+                  shortcut="⇧⌘S"
                   disabled={busy || shown.streaming}
                   onClick={() => dispatch({ type: "toggle-screen" })}
                 >
@@ -875,7 +883,10 @@ export function AsideCapsule(): ReactElement {
             onPointerLeave={() => setHovered(false)}
             onKeyDown={(event) => {
               if (view.kind === "stopped") {
-                if (event.key === "Enter") {
+                if (
+                  event.key === "Enter" &&
+                  !(event.target instanceof HTMLElement && event.target.closest("button") !== null)
+                ) {
                   event.preventDefault();
                   void handleFinishListen("save");
                 } else if (event.key === "r" || event.key === "R") {

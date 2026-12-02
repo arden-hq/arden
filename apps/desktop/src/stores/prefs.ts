@@ -7,11 +7,13 @@ import {
   isReadingWidth,
   isSidebarDock,
   ASIDE_CHORD,
+  ASIDE_LANGUAGE,
   DICTATION_ENGINE,
   LINK_OPEN_BEHAVIOR,
   ONBOARDING_STEP,
   THEME_CHOICE,
   type AsideChord,
+  type AsideLanguage,
   type ImageSite,
   type DictationEngine,
   type LinkOpenBehavior,
@@ -64,6 +66,7 @@ export const DEFAULT_PREFS: Prefs = {
   quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
   handCaptureShortcut: HAND_CAPTURE_BOTH_COMMAND,
   asideChord: ASIDE_CHORD.optCmd,
+  asideLanguage: ASIDE_LANGUAGE.auto,
   automaticUpdates: true,
   haptics: true,
   notificationLevel: "needs_you",
@@ -88,6 +91,7 @@ const LINK_OPEN_BEHAVIORS: ReadonlySet<unknown> = new Set(Object.values(LINK_OPE
 const NOTIFICATION_LEVELS: ReadonlySet<unknown> = new Set(["off", "needs_you", "everything"]);
 const DICTATION_ENGINES: ReadonlySet<unknown> = new Set(Object.values(DICTATION_ENGINE));
 const ASIDE_CHORDS: ReadonlySet<unknown> = new Set(Object.values(ASIDE_CHORD));
+const ASIDE_LANGUAGES: ReadonlySet<unknown> = new Set(Object.values(ASIDE_LANGUAGE));
 
 const isOnboardingStep = (value: unknown): value is OnboardingStep => ONBOARDING_STEPS.has(value);
 
@@ -147,6 +151,7 @@ function decodePrefs(value: unknown): Prefs | undefined {
         ? value.handCaptureShortcut
         : HAND_CAPTURE_BOTH_COMMAND,
     asideChord: isAsideChord(value.asideChord) ? value.asideChord : ASIDE_CHORD.optCmd,
+    asideLanguage: isAsideLanguage(value.asideLanguage) ? value.asideLanguage : ASIDE_LANGUAGE.auto,
     automaticUpdates: value.automaticUpdates !== false,
     haptics: value.haptics !== false,
     notificationLevel: isNotificationLevel(value.notificationLevel)
@@ -177,6 +182,10 @@ function isAsideChord(value: unknown): value is AsideChord {
   return ASIDE_CHORDS.has(value);
 }
 
+function isAsideLanguage(value: unknown): value is AsideLanguage {
+  return ASIDE_LANGUAGES.has(value);
+}
+
 function isBrowserPreviewPosition(value: unknown): value is { x: number; y: number } | null {
   return (
     value === null ||
@@ -198,6 +207,7 @@ export function isValidPrefValue(key: keyof Prefs, value: unknown): boolean {
   if (key === "notificationLevel") return isNotificationLevel(value);
   if (key === "dictationEngine") return isDictationEngine(value);
   if (key === "asideChord") return isAsideChord(value);
+  if (key === "asideLanguage") return isAsideLanguage(value);
   if (key === "approveChordHint") return isApproveChordHint(value);
   if (key === "imageSites") return Array.isArray(value) && value.every(isImageSite);
   if (key === "sidebarDock") return isSidebarDock(value);

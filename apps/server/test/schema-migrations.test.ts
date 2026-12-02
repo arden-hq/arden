@@ -481,4 +481,31 @@ describe("schema migrations", () => {
       session: { visible_message_count: 1 }
     })
   })
+
+  it("migration 218 backfills roleOverrides.aside on existing model_settings rows", () => {
+    const upTo217 = migrations.filter((migration) => migration.version <= 217)
+    const asideOnly = migrations.filter((migration) => migration.version === 218)
+    const stored = withDatabase((database) => {
+      for (const statement of baselineStatements) database.exec(statement)
+      database.exec(`PRAGMA user_version = ${BASELINE_VERSION}`)
+      runMigrations(database, { kind: "pending", from: BASELINE_VERSION }, upTo217)
+      database.exec(`UPDATE model_settings SET settings_json =
+        '{"chatModelId":"openai-codex/gpt-6.2-sol","modelReasoningEfforts":{},"roleOverrides":{"background":{"modelId":null,"reasoningEffort":null},"helper":{"modelId":"openai-codex/luna","reasoningEffort":null}}}'
+        WHERE singleton_id = 1`)
+      runMigrations(database, { kind: "pending", from: 217 }, asideOnly)
+      const row = database
+        .prepare("SELECT settings_json AS text FROM model_settings WHERE singleton_id = 1")
+        .get()
+      return JSON.parse(String(row?.text)) as unknown
+    })
+    expect(stored).toEqual({
+      chatModelId: "openai-codex/gpt-6.2-sol",
+      modelReasoningEfforts: {},
+      roleOverrides: {
+        background: { modelId: null, reasoningEffort: null },
+        helper: { modelId: "openai-codex/luna", reasoningEffort: null },
+        aside: { modelId: null, reasoningEffort: null }
+      }
+    })
+  })
 })

@@ -4,6 +4,9 @@ export const AsideAudioModeSchema = Schema.Literals(["mic", "both"] as const)
 export const AsideChannelSchema = Schema.Literals(["me", "them"] as const)
 export const AsideListenStateSchema = Schema.Literals(["off", "listening", "stopped"] as const)
 export const AsideFinishActionSchema = Schema.Literals(["save", "resume", "discard"] as const)
+export const AsideLanguagesSchema = Schema.Array(
+  Schema.Trim.check(Schema.isMinLength(2), Schema.isMaxLength(16))
+)
 
 export const AsideImageFieldSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("none") }),
@@ -51,7 +54,12 @@ export const AsideAckSchema = Schema.Struct({
 
 export const AsideStartRequestSchema = Schema.Struct({
   mode: AsideAudioModeSchema,
-  note: Schema.String
+  note: Schema.String,
+  languages: AsideLanguagesSchema
+})
+
+export const AsideHoldStartRequestSchema = Schema.Struct({
+  languages: AsideLanguagesSchema
 })
 
 export const AsideAudioChunkRequestSchema = Schema.Struct({
@@ -87,7 +95,8 @@ export const AsideStopResponseSchema = Schema.Struct({
 })
 
 export const AsideFinishRequestSchema = Schema.Struct({
-  action: AsideFinishActionSchema
+  action: AsideFinishActionSchema,
+  languages: AsideLanguagesSchema
 })
 
 export const AsideFinishResponseSchema = Schema.Struct({
@@ -110,7 +119,8 @@ export const AsideVoiceAskRequestSchema = Schema.Struct({
   image: AsideImageFieldSchema,
   app_name: Schema.String,
   window_title: Schema.String,
-  handoff: Schema.Boolean
+  handoff: Schema.Boolean,
+  languages: AsideLanguagesSchema
 })
 
 export const AsideHandoffRequestSchema = Schema.Struct({

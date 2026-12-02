@@ -50,7 +50,7 @@ describe("modelsFor a chat-completions provider", () => {
       defaults: {
         chatModelId: GEMMA,
         reasoningEfforts: {},
-        roles: { background: inherit, helper: inherit }
+        roles: { background: inherit, helper: inherit, aside: inherit }
       }
     })
     expect(Object.keys(route)).toEqual(["provider", "modelHost"])
@@ -135,7 +135,8 @@ describe("modelsFor a chat-completions provider", () => {
         reasoningEfforts: { "deepseek/deepseek-v4.1-flash-1017": "low" },
         roles: {
           background: inherit,
-          helper: { modelId: "anthropic/claude-haiku-5.5", reasoningEffort: null }
+          helper: { modelId: "anthropic/claude-haiku-5.5", reasoningEffort: null },
+          aside: inherit
         }
       }
     })

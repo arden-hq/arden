@@ -78,7 +78,8 @@ const hostOf = (
         helper:
           settings.helperModel === undefined
             ? inherit
-            : { modelId: settings.helperModel, reasoningEffort: null }
+            : { modelId: settings.helperModel, reasoningEffort: null },
+        aside: inherit
       }
     }
   }

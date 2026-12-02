@@ -97,6 +97,10 @@ export const modelSettingsResponse = (
       helper: {
         model: modelSlotOf(role.helper.modelId),
         reasoning: reasoningOf(role.helper.reasoningEffort)
+      },
+      aside: {
+        model: modelSlotOf(role.aside.modelId),
+        reasoning: reasoningOf(role.aside.reasoningEffort)
       }
     }
   }

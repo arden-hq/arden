@@ -218,6 +218,7 @@ export interface DesktopContract {
     readonly setKey: Invoke<1, "main-window">;
     readonly clearKey: Invoke<0, "main-window">;
     readonly setChord: Invoke<1, "main-window">;
+    readonly setLanguage: Invoke<1, "main-window">;
     readonly setMuted: Invoke<1>;
     readonly resize: Invoke<1>;
     readonly captureScreen: Invoke<0>;

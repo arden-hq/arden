@@ -53,19 +53,39 @@ describe("Aside panel reducer", () => {
     }
   });
 
-  it("merges listening, mute, live transcript, and ask on one unified surface", () => {
+  it("defaults listening to audio-only and preserves screen toggle across reopen and Stop -> Resume", () => {
     const s1 = asidePanelReducer(ASIDE_PANEL_START, { type: "listen-started", mode: "both" });
     expect(s1.listen).toBe("listening");
     expect(s1.wellOpen).toBe(true);
     expect(s1.activeTab).toBe("transcript");
     expect(s1.muted).toBe(false);
     expect(s1.surface.kind).toBe("main");
-    if (s1.surface.kind === "main") expect(s1.surface.includeScreen).toBe(true);
+    if (s1.surface.kind === "main") expect(s1.surface.includeScreen).toBe(false);
 
-    const sNoScreen = asidePanelReducer(s1, { type: "toggle-screen" });
-    if (sNoScreen.surface.kind === "main") expect(sNoScreen.surface.includeScreen).toBe(false);
-    const sResumed = asidePanelReducer(sNoScreen, { type: "listen-resumed", mode: "both" });
-    if (sResumed.surface.kind === "main") expect(sResumed.surface.includeScreen).toBe(false);
+    const screen = { image: { media_type: "image/jpeg" as const, data: "AAA" }, app_name: "VS Code" };
+    const sTapped = asidePanelReducer(s1, { type: "tap", screen, listen: "listening" });
+    if (sTapped.surface.kind === "main") expect(sTapped.surface.includeScreen).toBe(false);
+    const sReady = asidePanelReducer(sTapped, { type: "screen-ready", screen });
+    if (sReady.surface.kind === "main") expect(sReady.surface.includeScreen).toBe(false);
+
+    const sWithScreen = asidePanelReducer(s1, { type: "toggle-screen" });
+    if (sWithScreen.surface.kind === "main") expect(sWithScreen.surface.includeScreen).toBe(true);
+    const sPaused = asidePanelReducer(sWithScreen, {
+      type: "listen-stopped",
+      lines: 5,
+      durationSec: 40
+    });
+    const sResumed = asidePanelReducer(sPaused, { type: "listen-resumed", mode: "both" });
+    if (sResumed.surface.kind === "main") expect(sResumed.surface.includeScreen).toBe(true);
+
+    const sOffAgain = asidePanelReducer(sResumed, { type: "toggle-screen" });
+    const sPaused2 = asidePanelReducer(sOffAgain, {
+      type: "listen-stopped",
+      lines: 6,
+      durationSec: 50
+    });
+    const sResumed2 = asidePanelReducer(sPaused2, { type: "listen-resumed", mode: "both" });
+    if (sResumed2.surface.kind === "main") expect(sResumed2.surface.includeScreen).toBe(false);
 
     const sMuted = asidePanelReducer(s1, { type: "muted", muted: true });
     expect(sMuted.muted).toBe(true);

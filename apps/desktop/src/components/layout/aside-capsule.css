@@ -33,10 +33,18 @@
   min-height: 0;
   overflow: hidden;
   border-radius: calc(var(--aside-inner-radius) + var(--aside-inset));
-  background: var(--floating);
+  background: color-mix(in oklab, var(--floating) 76%, transparent);
+  backdrop-filter: blur(14px);
+  outline: 1px solid color-mix(in oklab, var(--line) 80%, transparent);
+  outline-offset: -1px;
   box-shadow: var(--shadow-5);
   color: var(--ink);
+  transition: background-color var(--motion-snap) var(--smooth-out);
   -webkit-app-region: drag;
+}
+.aside-capsule:hover,
+.aside-capsule:focus-within {
+  background: color-mix(in oklab, var(--floating) 88%, transparent);
 }
 .aside-stage[data-sized="manual"] .aside-capsule:not([data-compact]) {
   flex: 1 1 auto;
@@ -163,7 +171,10 @@
 }
 .aside-capsule__well[data-recessed] {
   border-radius: var(--aside-inner-radius);
-  background: light-dark(var(--panel-soft), var(--sunken));
+  background: light-dark(
+    color-mix(in oklab, var(--panel-soft) 66%, transparent),
+    color-mix(in oklab, var(--sunken) 66%, transparent)
+  );
 }
 .aside-capsule__well-body {
   scrollbar-width: none;
@@ -337,7 +348,10 @@
 }
 .aside-capsule__field[data-nested] {
   border-radius: var(--aside-inner-radius);
-  background: light-dark(var(--paper), var(--panel-strong));
+  background: light-dark(
+    color-mix(in oklab, var(--paper) 78%, transparent),
+    color-mix(in oklab, var(--panel-strong) 78%, transparent)
+  );
   outline: 1px solid var(--line);
   outline-offset: -1px;
 }

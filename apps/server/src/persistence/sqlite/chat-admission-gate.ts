@@ -151,7 +151,7 @@ const chatAdmissionInputSchema = Schema.Struct({
   approvalMode: Schema.optionalKey(ApprovalModeSchema),
   outputSchema: Schema.optionalKey(JsonObjectSchema),
   modelId: Schema.optionalKey(Schema.NonEmptyString),
-  modelRole: Schema.optionalKey(Schema.Literals(["background", "helper"] as const)),
+  modelRole: Schema.optionalKey(Schema.Literals(["background", "helper", "aside"] as const)),
   announce: Schema.optionalKey(Schema.Literal(true)),
   automation: Schema.optionalKey(
     Schema.Struct({

@@ -43,6 +43,7 @@ import { storedRefForms } from "./0214_stored_ref_forms.js"
 import { retireReadTimeUpgraders } from "./0215_retire_read_time_upgraders.js"
 import { spaceArchiveApprovalRefs } from "./0216_space_archive_approval_refs.js"
 import { handoffRole } from "./0217_handoff_role.js"
+import { asideModelRole } from "./0218_aside_model_role.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -108,7 +109,8 @@ export const migrations: ReadonlyArray<Migration> = [
   storedRefForms,
   retireReadTimeUpgraders,
   spaceArchiveApprovalRefs,
-  handoffRole
+  handoffRole,
+  asideModelRole
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

@@ -59,6 +59,7 @@ export interface AsidePanelState {
   readonly muted: boolean;
   readonly edge: AsideAnchorEdge;
   readonly manualSize: boolean;
+  readonly listenIncludeScreen: boolean;
   readonly surface: AsideSurface;
   readonly transcript: readonly AsideTranscriptLine[];
   readonly turns: readonly AsideTurn[];
@@ -122,6 +123,7 @@ export const ASIDE_PANEL_START: AsidePanelState = {
   muted: false,
   edge: "bottom",
   manualSize: false,
+  listenIncludeScreen: false,
   surface: NONE,
   transcript: [],
   turns: [],
@@ -192,6 +194,7 @@ function restingSurface(state: AsidePanelState): AsideSurface {
     const base = currentMain(state.surface);
     return {
       ...base,
+      includeScreen: state.listenIncludeScreen,
       thinking: false,
       answer: undefined,
       streaming: false
@@ -204,9 +207,10 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
   switch (event.type) {
     case "tap": {
       const prev = currentMain(state.surface);
-      const nextScreen = event.screen ?? prev.screen;
       const listen = event.listen ?? state.listen;
-      const fresh = state.surface.kind === "none" && listen !== "listening";
+      const isListening = listen === "listening";
+      const nextScreen = isListening ? (event.screen ?? prev.screen) : event.screen;
+      const fresh = state.surface.kind === "none" && !isListening;
       return {
         ...state,
         ...(fresh ? { turns: [], ardenUnread: false } : {}),
@@ -216,39 +220,44 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         surface: {
           ...prev,
           screen: nextScreen,
-          includeScreen: nextScreen?.image !== undefined,
-          screenTouched: false,
+          includeScreen: isListening ? state.listenIncludeScreen : nextScreen?.image !== undefined,
+          screenTouched: isListening ? prev.screenTouched : false,
           thinking: false
         }
       };
     }
-    case "screen-ready":
+    case "screen-ready": {
       if (state.surface.kind !== "main" || event.screen === undefined) return state;
+      let includeScreen = event.screen.image !== undefined;
+      if (state.listen === "listening") includeScreen = state.listenIncludeScreen;
+      else if (state.surface.screenTouched) includeScreen = state.surface.includeScreen;
       return {
         ...state,
         surface: {
           ...state.surface,
           screen: event.screen,
-          includeScreen: state.surface.screenTouched
-            ? state.surface.includeScreen
-            : event.screen.image !== undefined
+          includeScreen
         }
       };
-    case "toggle-screen":
+    }
+    case "toggle-screen": {
       if (
         state.surface.kind !== "main" ||
         (state.surface.screen?.image === undefined && state.listen !== "listening")
       ) {
         return state;
       }
+      const nextInclude = !state.surface.includeScreen;
       return {
         ...state,
+        ...(state.listen === "listening" ? { listenIncludeScreen: nextInclude } : {}),
         surface: {
           ...state.surface,
-          includeScreen: !state.surface.includeScreen,
+          includeScreen: nextInclude,
           screenTouched: true
         }
       };
+    }
     case "select-tab":
       return {
         ...state,
@@ -293,6 +302,7 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         errorId: undefined,
         surface: {
           ...base,
+          ...(state.listen === "listening" ? { includeScreen: state.listenIncludeScreen } : {}),
           thinking: true,
           answer: undefined,
           streaming: false
@@ -301,6 +311,7 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
     }
     case "answer-delta": {
       if (event.delta === "") return state;
+      if (state.listen === "stopped" || state.surface.kind === "stopped") return state;
       const base = currentMain(state.surface);
       if (state.surface.kind === "main" && state.surface.streaming && state.surface.answer) {
         return {
@@ -345,6 +356,7 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
           errorId: undefined,
           surface: {
             ...base,
+            ...(state.listen === "listening" ? { includeScreen: state.listenIncludeScreen } : {}),
             thinking: false,
             streaming: true,
             answer: {
@@ -376,6 +388,14 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
             "",
             true
           );
+      if (state.listen === "stopped" || state.surface.kind === "stopped") {
+        return {
+          ...state,
+          turnSeq: started.turnSeq,
+          turns: replaceLast(started.turns, settle),
+          lastAnswer: event.answer
+        };
+      }
       return {
         ...state,
         turnSeq: started.turnSeq,
@@ -387,6 +407,7 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         lastAnswer: event.answer,
         surface: {
           ...base,
+          ...(state.listen === "listening" ? { includeScreen: state.listenIncludeScreen } : {}),
           thinking: false,
           answer: event.answer,
           streaming: false
@@ -414,12 +435,14 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         listen: "listening",
         mode: event.mode,
         muted: false,
+        listenIncludeScreen: false,
         activeTab: "transcript",
         wellOpen: true,
         errorId: undefined,
         surface: {
           ...base,
-          includeScreen: base.screenTouched ? base.includeScreen : true
+          includeScreen: false,
+          screenTouched: false
         }
       };
     }
@@ -434,7 +457,7 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         errorId: undefined,
         surface: {
           ...base,
-          includeScreen: base.screenTouched ? base.includeScreen : true
+          includeScreen: state.listenIncludeScreen
         }
       };
     }
@@ -451,6 +474,7 @@ export function asidePanelReducer(state: AsidePanelState, event: AsidePanelEvent
         ...state,
         listen: "off",
         muted: false,
+        listenIncludeScreen: false,
         transcript: [],
         turns: [],
         activeTab: "transcript",
