@@ -4,6 +4,7 @@ import {
   type JsonValue,
   type ToolResult
 } from "@arden-hq/loop"
+import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 import { Context, Effect, Layer, Predicate } from "effect"
 
 import { ManagedOutputLifecycleStore } from "../../persistence/managed-output/lifecycle-store.js"
@@ -226,6 +227,29 @@ export const makeManagedOutputWriter = (
     return { status: "localized", content: localizedPreview(text, descriptor), descriptor }
   }
 
+  const parsedJsonContainer = (text: string): unknown => {
+    const trimmed = text.trimStart()
+    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return undefined
+    return parseJsonTextOrUndefined(text)
+  }
+
+  const spillPayload = (
+    content: string,
+    data: ToolResult["data"],
+    oversizedContent: boolean,
+    oversizedData: boolean
+  ): { readonly text: string; readonly format: "text" | "json" } => {
+    const parsedContent = parsedJsonContainer(content)
+    if (oversizedData) {
+      const body = oversizedContent ? { content: parsedContent ?? content, data } : data
+      return { text: JSON.stringify(body, null, 2), format: "json" }
+    }
+    if (parsedContent !== undefined) {
+      return { text: JSON.stringify(parsedContent, null, 2), format: "json" }
+    }
+    return { text: content, format: "text" }
+  }
+
   const localizeToolResult: ManagedOutputWriter["localizeToolResult"] = async (input) => {
     const dataText = input.result.data == null ? null : JSON.stringify(input.result.data)
     const oversizedContent =
@@ -233,17 +257,17 @@ export const makeManagedOutputWriter = (
     const oversizedData =
       dataText !== null && Buffer.byteLength(dataText, "utf8") > MAX_INLINE_DATA_BYTES
     if (!oversizedContent && !oversizedData) return input.result
-    let payload = input.result.content
-    if (oversizedData) {
-      payload = oversizedContent
-        ? JSON.stringify({ content: input.result.content, data: input.result.data })
-        : dataText
-    }
+    const spill = spillPayload(
+      input.result.content,
+      input.result.data,
+      oversizedContent,
+      oversizedData
+    )
     const localized = await localizeText({
       sessionId: input.sessionId,
-      text: payload,
+      text: spill.text,
       source: input.source,
-      format: oversizedData ? "json" : "text",
+      format: spill.format,
       force: true
     })
     if (localized.descriptor === null)
@@ -263,10 +287,7 @@ export const makeManagedOutputWriter = (
       ...input.result,
       content:
         oversizedData && !oversizedContent
-          ? [
-              truncateToolResult(input.result.content, PREVIEW_LIMIT),
-              descriptorText(descriptor)
-            ].join("\n\n")
+          ? [input.result.content, descriptorText(descriptor)].join("\n\n")
           : localized.content,
       preview: truncateToolResult(input.result.preview, LABEL_LIMIT),
       ...(oversizedData

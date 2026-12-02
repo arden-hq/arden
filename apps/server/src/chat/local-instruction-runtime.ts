@@ -331,6 +331,28 @@ export const ownerInstructionsDue = (messages: ReadonlyArray<ChatMessage>): bool
   return false
 }
 
+const OWNER_EXCERPT_MARKER = "\n[… omitted …]\n"
+const OWNER_EXCERPT_HEAD_CHARS = 140
+
+const excerptOwnerText = (
+  text: string,
+  maxChars: number,
+  preferHead: boolean
+): { readonly text: string; readonly truncated: boolean } => {
+  const chars = Array.from(text)
+  if (chars.length <= maxChars) return { text, truncated: false }
+  if (preferHead) {
+    return { text: cutText(text, maxChars, { suffix: " [… cut]" }), truncated: true }
+  }
+  const markerChars = Array.from(OWNER_EXCERPT_MARKER).length
+  const headChars = Math.min(OWNER_EXCERPT_HEAD_CHARS, Math.floor((maxChars - markerChars) / 3))
+  const tailChars = Math.max(0, maxChars - markerChars - headChars)
+  return {
+    text: `${chars.slice(0, headChars).join("")}${OWNER_EXCERPT_MARKER}${chars.slice(chars.length - tailChars).join("")}`,
+    truncated: true
+  }
+}
+
 export const renderOwnerInstructions = (
   messages: ReadonlyArray<ChatMessage>,
   owned: ReadonlySet<string>
@@ -340,22 +362,32 @@ export const renderOwnerInstructions = (
     const text = ownerText(message).trim()
     return text.length === 0
       ? []
-      : [{ at: typeof message.created_at === "string" ? message.created_at : "", text }]
+      : [
+          {
+            at: typeof message.created_at === "string" ? message.created_at : "",
+            text,
+            preferHead: message.question_answer !== undefined
+          }
+        ]
   })
   const kept: Array<{ readonly at: string; readonly text: string }> = []
+  let anyTruncated = false
   let room = MAX_OWNER_TOTAL_CHARS
   for (let index = lines.length - 1; index >= 0 && kept.length < MAX_OWNER_MESSAGES; index -= 1) {
     const line = lines[index]
     if (line === undefined) continue
-    const text = cutText(line.text, MAX_OWNER_MESSAGE_CHARS, { suffix: " [… cut]" })
-    if (text.length > room) break
-    room -= text.length
-    kept.unshift({ at: line.at, text })
+    const excerpt = excerptOwnerText(line.text, MAX_OWNER_MESSAGE_CHARS, line.preferHead)
+    if (excerpt.text.length > room) break
+    room -= excerpt.text.length
+    if (excerpt.truncated) anyTruncated = true
+    kept.unshift({ at: line.at, text: excerpt.text })
   }
-  return kept.length === 0
-    ? undefined
-    : [
-        "The user's latest messages, verbatim, newest last. They decide what you do now: they outrank the handoff summary, your todo list, and any limit, gate, cap or deadline you set for yourself. A limit you set binds only where the user stated it; approval and safety rules still apply. Where your plan differs from them, change the plan. Do not mention this note.",
-        ...kept.map((line) => `- [${utcStamp(line.at)}] ${line.text}`)
-      ].join("\n")
+  if (kept.length === 0) return undefined
+  const lead = anyTruncated
+    ? "Excerpts of the user's latest messages (start and end kept where truncated), newest last."
+    : "The user's latest messages, verbatim, newest last."
+  return [
+    `${lead} They decide what you do now: they outrank the handoff summary, your todo list, and any limit, gate, cap or deadline you set for yourself. A limit you set binds only where the user stated it; approval and safety rules still apply. Where your plan differs from them, change the plan. Do not mention this note.`,
+    ...kept.map((line) => `- [${utcStamp(line.at)}] ${line.text}`)
+  ].join("\n")
 }
