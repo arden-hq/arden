@@ -86,9 +86,7 @@ const ASIDE_LANGUAGE_OPTIONS: ReadonlyArray<{
   readonly label: string;
 }> = [
   { value: ASIDE_LANGUAGE.auto, label: "Auto" },
-  { value: ASIDE_LANGUAGE.en, label: "English" },
-  { value: ASIDE_LANGUAGE.ru, label: "Russian" },
-  { value: ASIDE_LANGUAGE.enRu, label: "EN + RU" }
+  { value: ASIDE_LANGUAGE.en, label: "English" }
 ];
 const DICTATION_OPTIONS: ReadonlyArray<{
   readonly value: DictationEngine;

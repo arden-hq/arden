@@ -270,7 +270,7 @@ interface ArdenDesktopSignatures {
     handoff: (prompt: string) => Promise<unknown>;
     reset: () => Promise<boolean>;
     setChord: (chord: "opt-cmd" | "both-command" | "ctrl-opt") => Promise<boolean>;
-    setLanguage: (language: "auto" | "en" | "ru" | "en-ru") => Promise<boolean>;
+    setLanguage: (language: "auto" | "en") => Promise<boolean>;
     setMuted: (muted: boolean) => Promise<boolean>;
     resize: (contentHeight: number) => Promise<void>;
     captureScreen: () => Promise<unknown>;

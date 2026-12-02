@@ -111,9 +111,7 @@ export const ASIDE_CHORD_LABEL: Readonly<Record<AsideChord, string>> = {
 
 export const ASIDE_LANGUAGE = {
   auto: "auto",
-  en: "en",
-  ru: "ru",
-  enRu: "en-ru"
+  en: "en"
 } as const;
 export type AsideLanguage = (typeof ASIDE_LANGUAGE)[keyof typeof ASIDE_LANGUAGE];
 

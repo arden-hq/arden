@@ -15,14 +15,11 @@ const CHUNK_BYTES = 2_400;
 const DEFAULT_CHORD = "opt-cmd";
 const VALID_CHORDS = new Set(["opt-cmd", "both-command", "ctrl-opt"]);
 const DEFAULT_LANGUAGE = "auto";
-const VALID_LANGUAGES = new Set(["auto", "en", "ru", "en-ru"]);
+const VALID_LANGUAGES = new Set(["auto", "en"]);
 
 /** @param {string} pref @returns {string[]} */
 function languagesForSetting(pref) {
-  if (pref === "en") return ["en"];
-  if (pref === "ru") return ["ru"];
-  if (pref === "en-ru") return ["en", "ru"];
-  return [];
+  return pref === "en" ? ["en"] : [];
 }
 
 /** @param {string} file @param {string[]} args */
