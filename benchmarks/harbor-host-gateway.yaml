@@ -1,0 +1,7 @@
+services:
+  main:
+    # Add only on Linux Docker Engine when reaching a host llama.cpp server
+    # (`profiles/llama-cpp-docker.json`). Do not combine with egress-controlled
+    # tasks (`agent.network_mode = "no-network"`).
+    extra_hosts:
+      - host.docker.internal:host-gateway

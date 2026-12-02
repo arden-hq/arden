@@ -13,6 +13,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from adapters.trace import export_traces
 from datasets import SUITES, case_for, official_prediction, read_rows
 from profile_env import profile_environment
 
@@ -367,6 +368,8 @@ def single(args):
     }
     if getattr(args, "skills", None):
         job["skills"] = str(Path(args.skills).resolve())
+    if getattr(args, "mcp_servers", None):
+        job["mcpServers"] = json.loads(Path(args.mcp_servers).read_text())
     write_json(directory / "job.json", job)
     base = None
     if args.patch:
@@ -467,6 +470,7 @@ def main():
         one.add_argument("--" + field, required=True)
     one.add_argument("--patch", action="store_true")
     one.add_argument("--skills", help="folder of Skills the task ships")
+    one.add_argument("--mcp-servers", help="JSON file of task MCP server entries")
     one.add_argument(
         "--keep-home",
         action="store_true",
@@ -476,6 +480,18 @@ def main():
     harbor = sub.add_parser("harbor-report")
     harbor.add_argument("--jobs-dir", required=True)
     harbor.add_argument("--prices", help="JSON of $ per million input, cached_input, output tokens")
+    traces = sub.add_parser("export-traces")
+    traces.add_argument(
+        "--input",
+        required=True,
+        help="Single trial folder, cli.py run output directory, or Harbor jobs directory",
+    )
+    traces.add_argument(
+        "--output",
+        required=True,
+        help="Output directory (for json) or output file path (for single-trial json or jsonl)",
+    )
+    traces.add_argument("--format", choices=("json", "jsonl"), default="json")
     report = sub.add_parser("report")
     report.add_argument("--output", required=True)
     grader = sub.add_parser("regrade")
@@ -507,6 +523,8 @@ def main():
         return single(args)
     elif args.action == "harbor-report":
         harbor_report(args)
+    elif args.action == "export-traces":
+        print(json.dumps(export_traces(args.input, args.output, fmt=args.format), indent=2))
     elif args.action == "regrade":
         if args.command[:1] == ["--"]:
             args.command = args.command[1:]

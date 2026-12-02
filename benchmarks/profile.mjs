@@ -34,13 +34,22 @@ export const ProfileSchema = Schema.Struct({
   commandSandbox: Schema.optionalKey(Schema.Boolean),
   mcpServers: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({
-        name: Schema.NonEmptyString,
-        command: Schema.NonEmptyString,
-        args: Schema.Array(Schema.String),
-        cwd: Schema.NonEmptyString,
-        environment: Schema.Record(Schema.NonEmptyString, Schema.NonEmptyString)
-      })
+      Schema.Union([
+        Schema.Struct({
+          name: Schema.NonEmptyString,
+          command: Schema.NonEmptyString,
+          args: Schema.Array(Schema.String),
+          cwd: Schema.optionalKey(Schema.NonEmptyString),
+          environment: Schema.optionalKey(
+            Schema.Record(Schema.NonEmptyString, Schema.NonEmptyString)
+          )
+        }),
+        Schema.Struct({
+          name: Schema.NonEmptyString,
+          url: Schema.NonEmptyString,
+          headers: Schema.optionalKey(Schema.Record(Schema.NonEmptyString, Schema.NonEmptyString))
+        })
+      ])
     )
   )
 })

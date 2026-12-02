@@ -43,6 +43,8 @@ def package(destination):
             "datasets.py",
             "profile_env.py",
             "install.sh",
+            "adapters/openclaw_transcript.py",
+            "adapters/trace.py",
         )
     )
     manifest = {

@@ -17,7 +17,8 @@ def profile_environment(config, get):
     ] + [
         (source, f"MCP server {server['name']}")
         for server in config.get("mcpServers", [])
-        for source in server["environment"].values()
+        for key in ("environment", "headers")
+        for source in (server.get(key) or {}).values()
     ]
     values = {}
     for source, reader in named:

@@ -1,11 +1,11 @@
 import { mkdir, readFile, writeFile, realpath, stat } from "node:fs/promises"
+import { createServer, request as httpRequest } from "node:http"
 import { resolve, join, relative, isAbsolute } from "node:path"
 import { Schema } from "effect"
 import { fileURLToPath } from "node:url"
 import { readProfile, modelHost, modelSettings } from "./profile.mjs"
 import { createHeadlessClient, startConfiguredServer } from "../libs/headless/dist/index.js"
 import { automationRoutes } from "../libs/protocol/dist/automations/index.js"
-import { contextRoutes } from "../libs/protocol/dist/context/index.js"
 import { permissionRoutes } from "../libs/protocol/dist/permissions/index.js"
 import { toolRoutes } from "../libs/protocol/dist/tools/index.js"
 import {
@@ -43,12 +43,28 @@ const failureMessage = (run) =>
 
 const SERVER_ENTRY = fileURLToPath(new URL("../apps/server/dist/main.js", import.meta.url))
 
+const McpServerEntry = Schema.Union([
+  Schema.Struct({
+    name: Schema.NonEmptyString,
+    command: Schema.NonEmptyString,
+    args: Schema.Array(Schema.String),
+    cwd: Schema.optionalKey(Schema.NonEmptyString),
+    environment: Schema.optionalKey(Schema.Record(Schema.NonEmptyString, Schema.NonEmptyString))
+  }),
+  Schema.Struct({
+    name: Schema.NonEmptyString,
+    url: Schema.NonEmptyString,
+    headers: Schema.optionalKey(Schema.Record(Schema.NonEmptyString, Schema.NonEmptyString))
+  })
+])
+
 const Job = Schema.Struct({
   id: Schema.NonEmptyString,
   workspace: Schema.NonEmptyString,
   output: Schema.NonEmptyString,
   prompts: Schema.NonEmptyArray(Schema.NonEmptyString),
   skills: Schema.optionalKey(Schema.NonEmptyString),
+  mcpServers: Schema.optionalKey(Schema.Array(McpServerEntry)),
   restartAfter: Schema.optionalKey(Schema.Array(Schema.Natural)),
   history: Schema.optionalKey(
     Schema.Array(
@@ -68,6 +84,58 @@ const within = (child, parent) => {
 }
 const save = (path, value) =>
   writeFile(path, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 })
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
+
+async function proxyHttpMcp(entry) {
+  if (!("url" in entry)) return { entry, close: async () => {} }
+  const target = new URL(entry.url)
+  if (target.protocol !== "http:" || LOOPBACK_HOSTS.has(target.hostname)) {
+    return { entry, close: async () => {} }
+  }
+  const upstreams = new Set()
+  const server = createServer((req, res) => {
+    const upstream = httpRequest(
+      {
+        hostname: target.hostname,
+        port: target.port || 80,
+        path: req.url,
+        method: req.method,
+        headers: { ...req.headers, host: target.host }
+      },
+      (upstreamRes) => {
+        res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers)
+        upstreamRes.pipe(res)
+      }
+    )
+    upstreams.add(upstream)
+    const drop = () => upstreams.delete(upstream)
+    upstream.once("close", drop)
+    upstream.on("error", (error) => {
+      drop()
+      if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" })
+      res.end(errorMessage(error))
+    })
+    res.once("close", () => upstream.destroy())
+    req.pipe(upstream)
+  })
+  await new Promise((resolveListen, rejectListen) => {
+    server.once("error", rejectListen)
+    server.listen(0, "127.0.0.1", resolveListen)
+  })
+  server.unref()
+  const address = server.address()
+  const proxiedUrl = `http://127.0.0.1:${address.port}${target.pathname}${target.search}`
+  return {
+    entry: { ...entry, url: proxiedUrl },
+    close: () =>
+      new Promise((resolveClose) => {
+        for (const upstream of upstreams) upstream.destroy()
+        server.closeAllConnections()
+        server.close(() => resolveClose())
+      })
+  }
+}
 
 async function main() {
   const [profileFile, jobFile] = process.argv.slice(2)
@@ -105,6 +173,10 @@ async function main() {
     : []
   await save(join(output, "history-import.json"), imported)
   const MEMORY_CAPTURE = "builtin-memory-capture"
+  const rawMcpServers = [...(profile.mcpServers ?? []), ...(job.mcpServers ?? [])]
+  const mcpProxies = await Promise.all(rawMcpServers.map(proxyHttpMcp))
+  const resolvedMcpServers = mcpProxies.map((item) => item.entry)
+  const closeProxies = () => Promise.all(mcpProxies.map((item) => item.close()))
   const settings = {
     dataDirectory: stateRoot,
     ...modelSettings(profile),
@@ -115,7 +187,7 @@ async function main() {
     memory: profile.memory,
     automations: false,
     ...(imported.length ? { keepAutomations: [MEMORY_CAPTURE] } : {}),
-    ...(profile.mcpServers ? { mcpServers: profile.mcpServers } : {}),
+    ...(resolvedMcpServers.length ? { mcpServers: resolvedMcpServers } : {}),
     skillRoots: job.skills === undefined ? [] : [job.skills],
     idleCompactionAfterMs: 0,
     ...(profile.commandSandbox === false ? { commandSandbox: false } : {}),
@@ -146,6 +218,7 @@ async function main() {
     }
   }
   let server = await start().catch(async (error) => {
+    await closeProxies().catch(() => undefined)
     await save(join(output, "result.json"), {
       id: job.id,
       status: "error",
@@ -225,7 +298,7 @@ async function main() {
   }
   try {
     const toggle = (id) => request(`/automations/${encodeURIComponent(id)}/toggle`, "POST")
-    if (profile.mcpServers?.length)
+    if (resolvedMcpServers.length)
       await save(join(output, "mcp-servers.json"), (await request("/mcp/servers")).servers)
     await save(join(output, "effective-config.json"), await request("/config"))
     await save(join(output, "tool-catalog.json"), await request(toolRoutes.catalog))
@@ -274,10 +347,6 @@ async function main() {
       const run = await client.getRun(latest.run_id)
       runs.push(run)
       await save(join(output, `run-${index}.json`), run)
-      await save(
-        join(output, `context-${index}.json`),
-        await request(contextRoutes.experiments(sessionId))
-      )
       if (run.status !== RUN_STATUS.completed)
         throw new Error(`Run ended ${run.status}: ${failureMessage(run) ?? run.stop_reason}`)
       if (job.restartAfter?.includes(index)) {
@@ -371,6 +440,7 @@ async function main() {
         process.off("SIGTERM", onSignal)
         process.off("SIGINT", onSignal)
         await server.stop()
+        await closeProxies()
       }
     }
   }

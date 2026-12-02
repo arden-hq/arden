@@ -68,9 +68,10 @@ the container reaches the host as `host.docker.internal`, as
 `llama-cpp-docker.json` does. The server takes plain HTTP to another host only
 from a provider that sends no key, so that profile names no `apiKeyEnv` (the
 server README says why). `run` passes
-`--add-host host.docker.internal:host-gateway` and `harbor-compose.yaml` adds
-the same entry, because Docker Engine on Linux defines that name only then;
-Docker Desktop defines it itself. Checked on 2026-11-16 with Docker Desktop
+`--add-host host.docker.internal:host-gateway`; for Harbor on Linux Engine with a
+host `llama.cpp`, pass `--extra-docker-compose benchmarks/harbor-host-gateway.yaml`
+alongside `harbor-compose.yaml` (Docker Desktop defines `host.docker.internal`
+itself, and Docker rejects `extra_hosts` on tasks with egress-control sidecars). Checked on 2026-11-16 with Docker Desktop
 29.9.2 on macOS and llama.cpp b12359: one `single` trial in the `arden-bench`
 image completed, 4 model requests, `answer.txt` holding `42`. On Docker Desktop
 a `llama-server` on the default `127.0.0.1` is reachable from the container,
@@ -126,8 +127,7 @@ profile's `maxModelRequests`. The evidence is saved next to the result:
   inside the task folder with a path rule, and starts every prompt with one
   sentence that names the folder. The benchmark's prompt follows unchanged.
 - **Memory.** `"memory": false` turns off Memory recall and related chats for
-  the chat (child agents keep the default). `context-N.json` is the server's
-  record of which context parts each run used.
+  the chat (child agents keep the default).
 - **Fixed defaults.** Shared Skills from the home folder are not read. Idle
   compaction is off; compaction happens only when the context fills.
   Automations are off, except Memory Capture while history is imported.
@@ -386,6 +386,20 @@ profile's reasoning setting. It does not apply upstream temperature/max-token
 settings. Judge responses and token usage are saved separately. Using the same
 model for candidate and judge is useful for a smoke run; calibrate the judge
 before treating larger scores as comparative evidence.
+
+## Export traces
+
+Every Harbor trial automatically writes a standard ATIF `trajectory.json` next
+to its logs (`logs/trajectory.json`), including tool calls, tool outputs, token
+totals, and linked child sub-agent trajectories.
+
+To export traces from any single trial, `cli.py run` output folder, or Harbor
+jobs directory into standalone JSON files or one JSONL file:
+
+```bash
+python3 benchmarks/cli.py export-traces --input benchmarks/results/wildclaw --output .arden-tmp/traces
+python3 benchmarks/cli.py export-traces --input benchmarks/results/wildclaw --output .arden-tmp/traces.jsonl --format jsonl
+```
 
 ## Evidence and verification
 

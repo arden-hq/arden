@@ -11,9 +11,10 @@ from pathlib import Path
 
 
 class BaseInstalledAgent:
-    def __init__(self, logs_dir=None, model_name=None):
+    def __init__(self, logs_dir=None, model_name=None, mcp_servers=None):
         self.logs_dir = Path(logs_dir)
         self.model_name = model_name
+        self.mcp_servers = mcp_servers or []
         self.logger = logging.getLogger("arden-harbor-test")
         self.logger.disabled = True
 
@@ -133,12 +134,31 @@ class HarborAdapter(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "run failed"):
                 asyncio.run(agent.run("task", environment, None))
             self.assertIn("upload /tmp/arden-chat.jsonl", environment.commands)
+            trajectory_file = Path(temporary) / "logs/trajectory.json"
+            self.assertTrue(trajectory_file.exists())
+            trajectory = json.loads(trajectory_file.read_text())
+            self.assertEqual(trajectory["schema_version"], "ATIF-v1.8")
+            self.assertEqual(trajectory["steps"][0]["message"], "hi")
+            self.assertEqual(trajectory["final_metrics"]["total_prompt_tokens"], 45)
             context = types.SimpleNamespace()
             agent.populate_context_post_run(context)
             self.assertEqual(
                 (context.n_input_tokens, context.n_cache_tokens, context.n_output_tokens),
                 (45, 30, 7),
             )
+
+    def test_harbor_http_mcp_servers_are_uploaded_and_passed_to_single(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            environment = Environment({})
+            mcp = types.SimpleNamespace(
+                name="company", transport="streamable-http", url="http://company:8000/mcp"
+            )
+            agent = self.agent(Path(temporary), mcp_servers=[mcp])
+            with self.assertRaisesRegex(RuntimeError, "run failed"):
+                asyncio.run(agent.run("task", environment, None))
+            self.assertIn("upload /opt/arden-mcp.json", environment.commands)
+            run = next(c for c in environment.commands if "cli.py single" in c)
+            self.assertIn("--mcp-servers /opt/arden-mcp.json", run)
 
 
 if __name__ == "__main__":

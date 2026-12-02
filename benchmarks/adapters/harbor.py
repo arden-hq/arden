@@ -11,6 +11,7 @@ from harbor.agents.installed.node_install import nvm_node_install_snippet
 
 from ..profile_env import profile_environment
 from .openclaw_transcript import to_jsonl
+from .trace import from_observations
 
 OPENCLAW_TRANSCRIPT = "/root/.openclaw/agents/main/sessions/chat.jsonl"
 
@@ -128,6 +129,7 @@ class Arden(BaseInstalledAgent):
                     self.trial, (self.logs_dir / "arden").resolve()
                 ),
             ),
+            ("write the ATIF trajectory", self._write_trajectory),
             *(
                 [("write the OpenClaw transcript", lambda: self._write_openclaw_transcript(environment))]
                 if self.transcript == "openclaw"
@@ -148,6 +150,13 @@ class Arden(BaseInstalledAgent):
             prompt = Path(temporary) / "prompt.txt"
             prompt.write_text(self.render_instruction(instruction))
             await environment.upload_file(prompt, "/opt/arden-prompt.txt")
+            mcp_arg = ""
+            mcp_servers = self._task_mcp_servers()
+            if mcp_servers:
+                mcp_file = Path(temporary) / "mcp.json"
+                mcp_file.write_text(json.dumps(mcp_servers, indent=2) + "\n")
+                await environment.upload_file(mcp_file, "/opt/arden-mcp.json")
+                mcp_arg = " --mcp-servers /opt/arden-mcp.json"
         # The provider's key (none for a local llama.cpp), a Codex account id,
         # and what benchmark-owned MCP servers read; exec_command never sees them.
         credentials = profile_environment(self.profile, self._get_env)
@@ -170,6 +179,7 @@ class Arden(BaseInstalledAgent):
                     f"--output {self.trial} --id {shlex.quote(self.case_id)} "
                     "--keep-home --allow-model-calls"
                     + skills
+                    + mcp_arg
                     + (" --patch" if self.patch else "")
                 ),
                 env={
@@ -179,6 +189,33 @@ class Arden(BaseInstalledAgent):
             )
         finally:
             await self._collect(environment)
+
+    def _task_mcp_servers(self):
+        configured = getattr(self, "mcp_servers", None) or []
+        entries = []
+        for server in configured:
+            transport = getattr(server, "transport", None)
+            if transport in ("streamable-http", "http") and getattr(server, "url", None):
+                entries.append({"name": server.name, "url": server.url})
+            elif transport == "stdio" and getattr(server, "command", None):
+                entries.append(
+                    {
+                        "name": server.name,
+                        "command": server.command,
+                        "args": list(getattr(server, "args", None) or []),
+                    }
+                )
+        return entries
+
+    async def _write_trajectory(self):
+        """Export Arden observations as Harbor's standard ATIF trajectory.json."""
+        observations = self.logs_dir / "arden/observations"
+        if not (observations / "session.json").exists():
+            return
+        trajectory = from_observations(observations)
+        target = self.logs_dir / "trajectory.json"
+        target.write_text(json.dumps(trajectory, indent=2, ensure_ascii=False) + "\n")
+        target.chmod(0o600)
 
     async def _write_openclaw_transcript(self, environment):
         """Give transcript-reading graders (WildClawBench) the session in OpenClaw's format."""

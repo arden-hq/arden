@@ -36,7 +36,7 @@ for (const mode of modes)
       if (mode === "decline" && outputs.length === 1 && offered("space_archive"))
         call = {
           name: "space_archive",
-          input: { space_id: /"space_id":"([^"]+)"/.exec(outputs[0].output)?.[1] ?? "" }
+          input: { space_ref: /"space_ref":"([^"]+)"/.exec(outputs[0].output)?.[1] ?? "" }
         }
       if (call) {
         res.writeHead(200, { "content-type": "text/event-stream" })
@@ -245,16 +245,10 @@ for (const mode of modes)
             (run) => run.status === "completed"
           )
         )
-      const context = JSON.parse(await readFile(join(directory, "output/context-0.json"), "utf8"))
-      assert.ok(context.runs.length > 0)
-      for (const run of context.runs) {
-        assert.equal(run.selection.memory, withHistory)
-        assert.equal(run.selection.threads, withHistory)
-        const skipped = run.stages
-          .filter((stage) => stage.outcome === "skipped")
-          .map((stage) => stage.part)
-        assert.equal(skipped.includes("memory"), !withHistory, JSON.stringify(run.stages))
-      }
+      const settings = JSON.parse(await readFile(join(directory, "output/settings.json"), "utf8"))
+      assert.equal(settings.memory, withHistory)
+      const serializedRequests = JSON.stringify(requests)
+      assert.equal(serializedRequests.includes("My project is Alpha."), withHistory)
       assert.ok(requests.length > 0)
       assert.ok(
         requests.some((request) => JSON.stringify(request.input).includes("Your working folder is"))

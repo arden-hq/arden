@@ -37,7 +37,7 @@ test("fixture import preserves supplied roles, text, dates and queues real memor
           const captures = yield* MemoryCaptureStore
           return {
             snapshot: yield* sessions.load(imported[0].sessionId),
-            pending: yield* captures.listPending()
+            pending: yield* captures.listWork(false)
           }
         })
       )
@@ -50,7 +50,9 @@ test("fixture import preserves supplied roles, text, dates and queues real memor
           (message) => message.created_at === "2025-01-02T12:00:00.000Z"
         )
       )
-      assert.equal(observed.pending.length, 2)
+      assert.equal(observed.pending.length, 1)
+      assert.equal(observed.pending[0].sessionId, imported[0].sessionId)
+      assert.equal(observed.pending[0].throughSequence, source.messages.length - 1)
     } finally {
       await runtime.dispose()
     }
