@@ -3,6 +3,7 @@ import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { errorMessage } from "@arden-hq/std/errors"
 import { Schema } from "effect"
 import { CODE_MODE_TOOL, NESTED_CALL_MARKERS } from "../../persistence/tools/tool-roles.js"
+import type { ScriptStateOp } from "../../persistence/scripts/saved-store.js"
 import { scriptAgentKey } from "../../persistence/workflows/script-identity.js"
 import { workflowNodeIdentity } from "../identity.js"
 import {
@@ -44,15 +45,28 @@ const SCRIPT_RPC_PHASE = "__script_phase"
 const SCRIPT_RPC_DESCRIBE = "__script_describe"
 const SCRIPT_RPC_TOOL = "__script_tool"
 const SCRIPT_RPC_AGENT = "__script_agent"
+const SCRIPT_RPC_STATE = "__script_state"
+const SCRIPT_RPC_SUBSCRIPT = "__script_subscript"
 
-class ScriptLaunchBudgetError extends Error {}
+const MAX_STATE_KEYS = 2_000
+const MAX_STATE_KEY_LENGTH = 256
+const MAX_STATE_VALUE_BYTES = 512 * 1_024
+
+export class ScriptLaunchBudgetError extends Error {}
 
 export interface ScriptOptions {
   readonly code: string
   readonly args: Readonly<Record<string, Schema.Json>>
   readonly parentToolCallId: string
+  readonly callIdPrefix?: string | undefined
   readonly signal: AbortSignal
   readonly maxAgents?: number
+  readonly sharedLaunchBudget?:
+    | {
+        readonly reserve: () => number
+        readonly spent: () => number
+      }
+    | undefined
   readonly executionProfileHash: string
   readonly timeoutMs?: number
   readonly agent: (
@@ -73,6 +87,19 @@ export interface ScriptOptions {
   readonly describe?: (name: string) => Schema.Json | undefined
   readonly concurrencyGroup?: ((name: string) => string | null) | undefined
   readonly onProgress?: (progress: ScriptProgress) => void
+  readonly state?:
+    | {
+        readonly load: () => Promise<Readonly<Record<string, Schema.Json>>>
+        readonly commit: (ops: ReadonlyArray<ScriptStateOp>) => Promise<void>
+      }
+    | undefined
+  readonly subScript?:
+    | ((request: {
+        readonly ref: string
+        readonly args: Readonly<Record<string, Schema.Json>>
+        readonly signal: AbortSignal
+      }) => Promise<Schema.Json>)
+    | undefined
 }
 
 const optionalBoundedText = (
@@ -268,6 +295,35 @@ const buildScript = (
       });
     };
     const budget = Object.freeze({ total: __limit, spent: () => __state.launches, remaining: () => __limit - __state.launches });
+    const __stateCall = async (op, payload = {}) => {
+      const response = await __rpc("${SCRIPT_RPC_STATE}", { op, ...payload });
+      if (response && response.kind === "script_state_result") {
+        if (response.status === "succeeded") return response.value;
+        throw new Error(response.message);
+      }
+      throw new Error("state returned an invalid host envelope");
+    };
+    const state = Object.freeze({
+      get: (key) => __stateCall("get", { key: String(key) }),
+      put: (key, value) => __stateCall("put", { key: String(key), value: value === undefined ? null : value }),
+      delete: (key) => __stateCall("delete", { key: String(key) }),
+      list: (prefix) => __stateCall("list", prefix === undefined ? {} : { prefix: String(prefix) }),
+      entries: (prefix) => __stateCall("entries", prefix === undefined ? {} : { prefix: String(prefix) })
+    });
+    const scripts = Object.freeze({
+      run: async (ref, callArgs = {}) => {
+        if (typeof ref !== "string" || !ref.trim()) throw new TypeError("scripts.run expects a saved script slug (like 'job-radar' or 'job-radar@v2')");
+        if (callArgs === null || typeof callArgs !== "object" || Array.isArray(callArgs)) {
+          throw new TypeError("scripts.run arguments for " + ref + " must be an object");
+        }
+        const response = await __rpc("${SCRIPT_RPC_SUBSCRIPT}", { ref: ref.trim(), args: callArgs });
+        if (response && response.kind === "script_subscript_result") {
+          if (response.status === "succeeded") return response.value;
+          throw new Error(response.message);
+        }
+        throw new Error("scripts.run returned an invalid host envelope");
+      }
+    });
     try {
       const __value = await (async () => { "use strict"; ${userCode}\n })();
       return { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: __value === undefined ? null : __value, logs: __state.logs, phases: __state.phases };
@@ -290,13 +346,18 @@ const buildScript = (
 export const executeScript = async (options: ScriptOptions): Promise<ScriptOutcome> => {
   const maxAgents = options.maxAgents ?? DEFAULT_MAX_AGENTS
   const argsJson = JSON.stringify(options.args)
-  let launches = 0
+  let localLaunches = 0
   let agentCount = 0
+  const spentLaunches = (): number =>
+    options.sharedLaunchBudget === undefined ? localLaunches : options.sharedLaunchBudget.spent()
   const reserveLaunch = (): number => {
-    if (launches >= maxAgents) {
+    if (options.sharedLaunchBudget !== undefined) {
+      return options.sharedLaunchBudget.reserve()
+    }
+    if (localLaunches >= maxAgents) {
       throw new ScriptLaunchBudgetError("script child-launch budget exhausted")
     }
-    return ++launches
+    return ++localLaunches
   }
   const progressAgents = new Map<number, ScriptProgressAgent>()
   const progressTools = new Map<string, ScriptProgressTool>()
@@ -322,7 +383,10 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       tools
     })
   }
-  const nestedCallId = nestedCallIds(options.parentToolCallId, NESTED_CALL_MARKERS[CODE_MODE_TOOL])
+  const nestedCallId = nestedCallIds(
+    options.parentToolCallId,
+    `${NESTED_CALL_MARKERS[CODE_MODE_TOOL]}${options.callIdPrefix ?? ""}`
+  )
   const toolCalls: string[] = []
   const locks = new Map<string, ReturnType<typeof makeFairReadWriteLock>>()
   const inGroup = async <A>(
@@ -475,11 +539,15 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       occurrence,
       executionProfileHash: options.executionProfileHash
     })
+    const logicalKey =
+      options.callIdPrefix === undefined
+        ? identity.logicalKey
+        : `${options.callIdPrefix}${identity.logicalKey}`
     const agentRequest: ScriptAgentRequest = {
       parentToolCallId: options.parentToolCallId,
       index,
       occurrence,
-      logicalKey: identity.logicalKey,
+      logicalKey,
       specificationHash: identity.specificationHash,
       prompt,
       mode,
@@ -497,7 +565,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     if (phaseId !== null && normalizedPhase !== undefined) registerPhase(phaseId, normalizedPhase)
     let progress: ScriptProgressAgent = {
       reused_tool_call_id: null,
-      key: scriptAgentKey(identity.logicalKey, identity.specificationHash),
+      key: scriptAgentKey(logicalKey, identity.specificationHash),
       phase_id: phaseId,
       child_attempts: [],
       index,
@@ -534,7 +602,12 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       (value) => {
         progressAgents.set(index, { ...progress, status: "completed" })
         emitProgress()
-        return { kind: "script_agent_result", status: "succeeded", launches, value } as const
+        return {
+          kind: "script_agent_result",
+          status: "succeeded",
+          launches: spentLaunches(),
+          value
+        } as const
       },
       (cause: unknown) => {
         progressAgents.set(index, { ...progress, status: "failed" })
@@ -545,7 +618,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         return {
           kind: "script_agent_result",
           status: "failed",
-          launches,
+          launches: spentLaunches(),
           error: {
             code,
             message: errorMessage(cause, "Script agent failed"),
@@ -554,6 +627,174 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         } as const
       }
     )
+  }
+
+  let stateMapPromise: Promise<Map<string, Schema.Json>> | undefined
+  const pendingStateOps = new Map<string, ScriptStateOp>()
+
+  const loadStateMap = (): Promise<Map<string, Schema.Json>> => {
+    if (options.state === undefined) {
+      return Promise.reject(
+        new Error(
+          "state is only available inside saved scripts. Save this script with script_save first, then run it via code_mode({ script: '<slug>' })."
+        )
+      )
+    }
+    if (stateMapPromise === undefined) {
+      stateMapPromise = options.state.load().then(
+        (loaded) => new Map(Object.entries(loaded)),
+        (cause: unknown) => {
+          stateMapPromise = undefined
+          throw cause
+        }
+      )
+    }
+    return stateMapPromise
+  }
+
+  const runStateOp = async (
+    request: Readonly<Record<string, Schema.Json>>
+  ): Promise<Schema.Json> => {
+    try {
+      const map = await loadStateMap()
+      const op = request["op"]
+      if (op === "get") {
+        const key = request["key"]
+        if (typeof key !== "string" || key.length === 0 || key.length > MAX_STATE_KEY_LENGTH) {
+          return {
+            kind: "script_state_result",
+            status: "failed",
+            message: `state key must be 1-${MAX_STATE_KEY_LENGTH} characters`
+          }
+        }
+        return {
+          kind: "script_state_result",
+          status: "succeeded",
+          value: map.get(key) ?? null
+        }
+      }
+      if (op === "put") {
+        const key = request["key"]
+        if (typeof key !== "string" || key.length === 0 || key.length > MAX_STATE_KEY_LENGTH) {
+          return {
+            kind: "script_state_result",
+            status: "failed",
+            message: `state key must be 1-${MAX_STATE_KEY_LENGTH} characters`
+          }
+        }
+        const value = request["value"] ?? null
+        let serialized: string | undefined
+        try {
+          serialized = JSON.stringify(value)
+        } catch {
+          return {
+            kind: "script_state_result",
+            status: "failed",
+            message: `state value for "${key}" must be JSON-serializable`
+          }
+        }
+        if (serialized === undefined) {
+          return {
+            kind: "script_state_result",
+            status: "failed",
+            message: `state value for "${key}" must be JSON-serializable`
+          }
+        }
+        const serializedBytes = Buffer.byteLength(serialized, "utf8")
+        if (serializedBytes > MAX_STATE_VALUE_BYTES) {
+          return {
+            kind: "script_state_result",
+            status: "failed",
+            message: `state value for "${key}" exceeds ${MAX_STATE_VALUE_BYTES} bytes`
+          }
+        }
+        if (!map.has(key) && map.size >= MAX_STATE_KEYS) {
+          return {
+            kind: "script_state_result",
+            status: "failed",
+            message: `script state allows at most ${MAX_STATE_KEYS} keys`
+          }
+        }
+        map.set(key, value)
+        pendingStateOps.set(key, { kind: "put", key, value })
+        return { kind: "script_state_result", status: "succeeded", value: true }
+      }
+      if (op === "delete") {
+        const key = request["key"]
+        if (typeof key !== "string" || key.length === 0) {
+          return {
+            kind: "script_state_result",
+            status: "failed",
+            message: "state key must not be empty"
+          }
+        }
+        const existed = map.delete(key)
+        pendingStateOps.set(key, { kind: "delete", key })
+        return { kind: "script_state_result", status: "succeeded", value: existed }
+      }
+      if (op === "list" || op === "entries") {
+        const prefix = typeof request["prefix"] === "string" ? request["prefix"] : ""
+        const keys = [...map.keys()].filter((k) => k.startsWith(prefix)).sort()
+        if (op === "list") {
+          return { kind: "script_state_result", status: "succeeded", value: keys }
+        }
+        const entries: Record<string, Schema.Json> = {}
+        for (const k of keys) {
+          entries[k] = map.get(k) ?? null
+        }
+        return { kind: "script_state_result", status: "succeeded", value: entries }
+      }
+      return { kind: "script_state_result", status: "failed", message: "Unknown state operation" }
+    } catch (cause: unknown) {
+      return {
+        kind: "script_state_result",
+        status: "failed",
+        message: errorMessage(cause, "State operation failed")
+      }
+    }
+  }
+
+  const runSubScript = async (
+    request: Readonly<Record<string, Schema.Json>>,
+    signal: AbortSignal
+  ): Promise<Schema.Json> => {
+    if (options.subScript === undefined) {
+      return {
+        kind: "script_subscript_result",
+        status: "failed",
+        message: "Saved sub-scripts are not available in this context"
+      }
+    }
+    const ref = request["ref"]
+    const args = request["args"]
+    if (typeof ref !== "string" || ref.trim().length === 0) {
+      return {
+        kind: "script_subscript_result",
+        status: "failed",
+        message: "scripts.run requires a non-empty script ref"
+      }
+    }
+    if (!isJsonObject(args)) {
+      return {
+        kind: "script_subscript_result",
+        status: "failed",
+        message: "scripts.run arguments must be a JSON object"
+      }
+    }
+    try {
+      const value = await options.subScript({ ref: ref.trim(), args, signal })
+      return { kind: "script_subscript_result", status: "succeeded", value }
+    } catch (cause: unknown) {
+      if (cause instanceof PauseRequested) {
+        halted ??= cause
+        halt.abort(cause)
+      }
+      return {
+        kind: "script_subscript_result",
+        status: "failed",
+        message: errorMessage(cause, `Sub-script "${ref}" failed`)
+      }
+    }
   }
 
   const lineMarker = "\u0001"
@@ -591,6 +832,8 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       }
       if (name === SCRIPT_RPC_TOOL) return runTool(args, signal)
       if (name === SCRIPT_RPC_AGENT) return runAgent(agentCount++, args, signal)
+      if (name === SCRIPT_RPC_STATE) return runStateOp(args)
+      if (name === SCRIPT_RPC_SUBSCRIPT) return runSubScript(args, signal)
       return Promise.reject(new Error(`${name} is not available in Code Mode`))
     }
   })
@@ -638,6 +881,24 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       logs: outcome.value.logs,
       phases: [...progressPhases],
       agents
+    }
+  }
+  if (options.state !== undefined && pendingStateOps.size > 0) {
+    try {
+      await options.state.commit([...pendingStateOps.values()])
+    } catch (cause: unknown) {
+      return {
+        status: SCRIPT_OUTCOME_STATUS.failed,
+        error: {
+          code: "internal",
+          message: errorMessage(cause, "Could not commit script state"),
+          retryable: true
+        },
+        calls: toolCalls,
+        logs: outcome.value.logs,
+        phases: [...progressPhases],
+        agents
+      }
     }
   }
   return {

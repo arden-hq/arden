@@ -42,6 +42,7 @@ import type { RunQueries } from "../persistence/runs/queries.js"
 import { storedAnswerSaid, type StoredRunQuestion } from "../persistence/runs/stored-question.js"
 import { sessionLineage } from "../persistence/sessions/lineage.js"
 import type { SessionQueries } from "../persistence/sessions/queries.js"
+import type { SavedScriptStore, SavedScriptSummary } from "../persistence/scripts/saved-store.js"
 import type { SpaceStore } from "../persistence/spaces/store.js"
 import type { TodoStore } from "../persistence/todos/store.js"
 import { latestHumanText } from "../persistence/transcript/content.js"
@@ -101,6 +102,7 @@ import { renderThreadLocations } from "./thread.js"
 export interface TurnContextServices {
   readonly memoryEnabled?: boolean
   readonly sessions: SessionQueries["Service"]
+  readonly savedScripts?: SavedScriptStore["Service"]
   readonly runs: RunQueries["Service"]
   readonly skills: SkillCatalog["Service"]
   readonly memory: Memory["Service"]
@@ -284,7 +286,21 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
           ? Effect.succeed(undefined)
           : services.skills
               .promptCatalog({ omit: new Set(omittedSkills(origin)) })
-              .pipe(warnUndefined("Skill catalog context failed"))
+              .pipe(warnUndefined("Skill catalog context failed")),
+      savedScripts:
+        isAside || toolBlocked("code_mode") || services.savedScripts === undefined
+          ? Effect.succeed(undefined)
+          : services.savedScripts
+              .search({
+                ...(typeof origin.header?.spaceId === "string"
+                  ? { spaceId: origin.header.spaceId }
+                  : {}),
+                limit: 16
+              })
+              .pipe(
+                Effect.map(renderSavedScriptsCatalog),
+                warnUndefined("Saved scripts catalog context failed")
+              )
     },
     { concurrency: 4 }
   )
@@ -379,6 +395,7 @@ const composePreparedTurnContext = Effect.fn("Context.composePreparedTurnContext
       ),
       ...textSection("Effective prerequisites", context.access),
       ...textSection("Skills", context.skills),
+      ...textSection("Saved scripts", context.savedScripts),
       ...preparedSkills,
       ...textSection("Space context authority", space?.authority),
       ...(memoryContext?.space ?? []),
@@ -908,4 +925,34 @@ const effectiveAccessContext = async (
     ...(context.includeBrowser ? [BROWSER_ACCESS_LINE] : [])
   ].join("\n")
   return renderPromptSection("Effective prerequisites", body)
+}
+
+const formatScriptInputs = (inputs: Readonly<Record<string, unknown>>): string => {
+  const entries = Object.entries(inputs)
+  if (entries.length === 0) return ""
+  const rendered = entries
+    .map(([key, val]) => {
+      const encoded = typeof val === "string" ? val : JSON.stringify(val)
+      return `${key}:${clipLine(encoded, 36)}`
+    })
+    .join(", ")
+  return ` args:{${clipLine(rendered, 100)}}`
+}
+
+const renderSavedScriptsCatalog = (
+  scripts: ReadonlyArray<SavedScriptSummary>
+): string | undefined => {
+  if (scripts.length === 0) return undefined
+  const lines = scripts.slice(0, 15).map((script) => {
+    const inputText = formatScriptInputs(script.inputs)
+    return `- \`${script.slug}@v${script.activeVersion}\`${inputText}: ${clipLine(script.description, 120)}`
+  })
+  const more = scripts.length > 15 ? "\nMore scripts exist; call `script_search` to find them." : ""
+  return renderPromptSection(
+    "Saved scripts",
+    [
+      'Reusable Code Mode scripts available via `code_mode({ script: "slug", args })` or `await scripts.run("slug", args)` inside Code Mode. Call `script_search` or `script_get` to inspect or edit.',
+      ...lines
+    ].join("\n") + more
+  )
 }

@@ -23,9 +23,11 @@ import type {
   ScriptJournal,
   ScriptOrigin
 } from "../persistence/scripts/journal.js"
+import type { SavedScriptDetail, SavedScriptStore } from "../persistence/scripts/saved-store.js"
 import type { ScriptSettlement } from "../persistence/scripts/store.js"
 import { scriptAgentKey } from "../persistence/workflows/script-identity.js"
 import { addSourceRefs } from "../persistence/workflows/source-refs.js"
+import { toolRefusal } from "../tools/tool-failure.js"
 import {
   CHILD_ATTEMPT,
   type ScriptAgentChildAttemptEvent,
@@ -40,6 +42,16 @@ import {
   type ScriptOutcome,
   type ScriptProgress
 } from "./runtime/script-outcome.js"
+import {
+  allowedToolFilter,
+  createRunStateLedger,
+  createSharedLaunchBudget,
+  flushStateLedgerOnOutcome,
+  guardAgentCaller,
+  loadSavedScriptDetail,
+  makeSubScriptRunner,
+  recordSavedScriptOutcome
+} from "./saved-script-exec.js"
 
 export interface AdoptedScript {
   readonly adopt: (input: {
@@ -59,6 +71,9 @@ export interface ScriptAttemptOptions {
   readonly profileHash: string
   readonly host: ScriptHost
   readonly journal: ScriptJournal["Service"]
+  readonly savedScripts?: SavedScriptStore["Service"] | undefined
+  readonly savedScriptRef?: string | undefined
+  readonly spaceScope?: { readonly spaceId: string | null } | undefined
   readonly signal: AbortSignal
   readonly adopted: AdoptedScript | undefined
   readonly onProgress: (progress: ScriptProgress) => void
@@ -307,46 +322,114 @@ export const executeScriptAttempt = async (
     return promise
   }
 
-  const tool: ScriptOptions["tool"] = async (request) => {
-    const resolved = await Effect.runPromise(
-      journal.nestedCall({ ...origin, toolCallId: request.toolCallId, attempt: options.attempt })
-    )
-    if (resolved.kind === NESTED_RETRY.refuse) {
-      const error = refusedStepError("call", resolved.effect)
-      needsAttention ??= error
-      throw new ToolExecutionError(error.message, { preview: "Needs review", retryable: false })
+  const makeTool =
+    (
+      allowed: ReadonlySet<string> | undefined,
+      ownerLabel: string | undefined
+    ): ScriptOptions["tool"] =>
+    async (request) => {
+      if (allowed !== undefined && !allowed.has(request.name)) {
+        throw toolRefusal(
+          `Tool "${request.name}" is not allowed by ${ownerLabel ?? "this script"}'s declared allowed_tools`,
+          "Tool not allowed"
+        )
+      }
+      const resolved = await Effect.runPromise(
+        journal.nestedCall({ ...origin, toolCallId: request.toolCallId, attempt: options.attempt })
+      )
+      if (resolved.kind === NESTED_RETRY.refuse) {
+        const error = refusedStepError("call", resolved.effect)
+        needsAttention ??= error
+        throw new ToolExecutionError(error.message, { preview: "Needs review", retryable: false })
+      }
+      request.onResolved(resolved.toolCallId)
+      return options.host.tool({
+        ...request,
+        parent: { toolCallId: request.parentToolCallId, nesting: { kind: NESTING.code } },
+        toolCallId: resolved.toolCallId,
+        detached: true,
+        messages: []
+      })
     }
-    request.onResolved(resolved.toolCallId)
-    return options.host.tool({
-      ...request,
-      parent: { toolCallId: request.parentToolCallId, nesting: { kind: NESTING.code } },
-      toolCallId: resolved.toolCallId,
-      detached: true,
-      messages: []
-    })
-  }
 
   const onProgress = (progress: ScriptProgress): void =>
     options.onProgress(sortedProgress(progress))
   let outcome: ScriptOutcome
+  let loadedSaved: SavedScriptDetail | undefined
   try {
-    outcome =
-      options.adopted === undefined
-        ? await executeScript({
-            code: options.definition?.code ?? "",
-            args: options.definition?.args ?? {},
-            parentToolCallId: origin.originToolCallId,
-            signal: local.signal,
-            maxAgents: options.definition?.maxAgents ?? 0,
-            executionProfileHash: options.profileHash,
-            agent,
-            tool,
-            changesState: options.host.changesState,
-            ...(options.host.describe === undefined ? {} : { describe: options.host.describe }),
-            concurrencyGroup: options.host.concurrencyGroup,
-            onProgress
-          })
-        : await options.adopted.adopt({ agent, signal: local.signal, onProgress })
+    if (options.adopted !== undefined) {
+      outcome = await options.adopted.adopt({ agent, signal: local.signal, onProgress })
+    } else {
+      const savedStore = options.savedScripts
+      const spaceScope = options.spaceScope ?? { spaceId: null }
+      const refToLoad = options.savedScriptRef ?? options.definition?.script
+      if (refToLoad !== undefined) {
+        if (savedStore === undefined) {
+          throw toolRefusal(
+            "Saved scripts are not available to re-run this script",
+            "Scripts unavailable"
+          )
+        }
+        loadedSaved = await loadSavedScriptDetail(savedStore, refToLoad, local.signal, spaceScope)
+      }
+      const topAllowed =
+        loadedSaved === undefined
+          ? undefined
+          : allowedToolFilter(loadedSaved.allowedTools, undefined)
+      const topCallStack: ReadonlyArray<string> =
+        loadedSaved === undefined ? [] : [loadedSaved.slug]
+      const maxAgents = options.definition?.maxAgents ?? 0
+      const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
+      const stateLedger =
+        savedStore === undefined ? undefined : createRunStateLedger(savedStore, local.signal)
+      const topOwnerLabel = loadedSaved === undefined ? undefined : `script "${loadedSaved.slug}"`
+      const rawOutcome = await executeScript({
+        code: loadedSaved !== undefined ? loadedSaved.code : (options.definition?.code ?? ""),
+        args: options.definition?.args ?? {},
+        parentToolCallId: origin.originToolCallId,
+        signal: local.signal,
+        maxAgents,
+        sharedLaunchBudget,
+        executionProfileHash: options.profileHash,
+        agent: guardAgentCaller(topAllowed, topOwnerLabel, agent),
+        tool: makeTool(topAllowed, topOwnerLabel),
+        changesState: options.host.changesState,
+        ...(options.host.describe === undefined ? {} : { describe: options.host.describe }),
+        concurrencyGroup: options.host.concurrencyGroup,
+        ...(loadedSaved !== undefined && stateLedger !== undefined
+          ? { state: stateLedger.bridgeFor(loadedSaved.slug) }
+          : {}),
+        ...(savedStore === undefined || stateLedger === undefined
+          ? {}
+          : {
+              subScript: makeSubScriptRunner({
+                savedScripts: savedStore,
+                callStack: topCallStack,
+                parentAllowed: topAllowed,
+                depth: 0,
+                parentToolCallId: origin.originToolCallId,
+                spaceScope,
+                stateLedger,
+                sharedLaunchBudget,
+                maxAgents,
+                executionProfileHash: options.profileHash,
+                changesState: options.host.changesState,
+                ...(options.host.describe === undefined ? {} : { describe: options.host.describe }),
+                concurrencyGroup: options.host.concurrencyGroup,
+                makeTool,
+                agent
+              })
+            }),
+        onProgress
+      })
+      outcome =
+        stateLedger === undefined
+          ? rawOutcome
+          : await flushStateLedgerOnOutcome(rawOutcome, stateLedger)
+      if (loadedSaved !== undefined && savedStore !== undefined) {
+        await recordSavedScriptOutcome(savedStore, loadedSaved.slug, outcome)
+      }
+    }
   } catch (cause) {
     if (cause instanceof RecordedToolPause) throw cause
     const cancelled = options.signal.aborted

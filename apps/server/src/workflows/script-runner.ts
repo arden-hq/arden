@@ -8,12 +8,14 @@ import {
   type WorkflowStatus
 } from "@arden-hq/protocol/workflows"
 import { sleep } from "@arden-hq/std/sleep"
-import { Cause, Context, Effect, FiberSet, Layer, type Scope } from "effect"
+import { Cause, Context, Effect, FiberSet, Layer, Option, type Scope } from "effect"
 import { ManagedOutputs } from "../artifacts/managed-output/managed-output.js"
 import type { ServerToolRun } from "../chat/runner-contract.js"
 import { RecordedToolPause } from "../execution/recorded-tool-pause.js"
 import { RETRY_VERDICT, ScriptJournal, type RetryVerdict } from "../persistence/scripts/journal.js"
 import { ScriptResults } from "../persistence/scripts/results.js"
+import { SavedScriptStore } from "../persistence/scripts/saved-store.js"
+import { SessionQueries } from "../persistence/sessions/queries.js"
 import {
   ScriptStore,
   ScriptStoreError,
@@ -197,6 +199,8 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
   const journal = yield* ScriptJournal
   const results = yield* ScriptResults
   const outputs = yield* ManagedOutputs
+  const savedScripts = Option.getOrUndefined(yield* Effect.serviceOption(SavedScriptStore))
+  const sessions = Option.getOrUndefined(yield* Effect.serviceOption(SessionQueries))
   const fibers = yield* FiberSet.make<void, never>()
   const live = new Map<string, LiveScript>()
 
@@ -333,6 +337,12 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       adopted === undefined
         ? await Effect.runPromise(journal.definition(origin(record))).catch(() => undefined)
         : undefined
+    const header =
+      adopted === undefined && sessions !== undefined
+        ? await Effect.runPromise(sessions.loadHistoryHeader(record.originSessionId), {
+            signal
+          }).catch(() => null)
+        : null
     return executeScriptAttempt({
       origin: origin(record),
       attempt: record.attempt,
@@ -340,6 +350,9 @@ const makeScriptRunner = Effect.fn("ScriptRunner.make")(function* (): Effect.fn.
       profileHash: record.profileHash,
       host: binding.host,
       journal,
+      savedScripts,
+      savedScriptRef: record.savedScriptRef,
+      spaceScope: { spaceId: header?.spaceId ?? null },
       signal,
       adopted,
       onProgress: hooks.onProgress,

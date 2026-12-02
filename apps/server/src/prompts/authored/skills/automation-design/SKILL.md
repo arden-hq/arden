@@ -17,6 +17,12 @@ Load this Skill before creating or revising an Automation (`automation_create`, 
 - Prefer event triggers over frequent polling when an event exists; set `cooldown_minutes` for bursty sources.
 - Choose `fresh` context for routine scans and briefings; choose `continue` only when the Automation genuinely needs prior chat turns.
 
+## Reusable scripts and state (build the lever)
+
+- Whenever an Automation repeats structured fetching, parsing, deduplication, cursors, or state tracking across runs, save a reusable `code_mode` script with `script_save` instead of asking the model to rewrite scraping logic or cram raw state into a capped Memory page every run.
+- Inside a saved script, store durable state in its built-in `state` KV handle (`state.get/put/delete/list/entries`, committed atomically on success) and compose smaller saved scripts with `scripts.run("slug@vN", args)`.
+- Test the saved script twice via `code_mode({ script: "<slug>" })` before wiring it into an Automation to verify idempotency and zero duplicates, then pin `<slug>@vN` in the Automation prompt so scheduled runs spend zero tokens on plumbing and reserve LLM turns for judgment and reporting.
+
 ## Fan out across sources
 
 - For three or more independent read-only sources or large feeds, instruct the run to load `fan-out` and use `code_mode` (`parallel` with `research` `agent()` workers and a compact `schema`), then merge and write once in the parent.

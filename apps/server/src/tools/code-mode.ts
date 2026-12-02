@@ -5,6 +5,7 @@ import { errorMessage } from "@arden-hq/std/errors"
 import { after } from "@arden-hq/std/timer"
 import { Effect, Schema } from "effect"
 
+import { SavedScriptStore, type SavedScriptDetail } from "../persistence/scripts/saved-store.js"
 import { ScriptStore, type ScriptRecord } from "../persistence/scripts/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { CODE_MODE_TOOL, NESTING } from "../persistence/tools/tool-roles.js"
@@ -17,6 +18,16 @@ import {
   type ScriptProgress
 } from "../workflows/runtime/script-outcome.js"
 import { executeScript } from "../workflows/runtime/script-runtime.js"
+import {
+  allowedToolFilter,
+  createRunStateLedger,
+  createSharedLaunchBudget,
+  flushStateLedgerOnOutcome,
+  guardAgentCaller,
+  loadSavedScriptDetail,
+  makeSubScriptRunner,
+  recordSavedScriptOutcome
+} from "../workflows/saved-script-exec.js"
 import type { AdoptedScript } from "../workflows/script-attempt.js"
 import {
   detachedScriptData,
@@ -26,19 +37,23 @@ import {
 import { defineServerTool, type ServerTool } from "./define.js"
 import type { ServerRunContext } from "./run-context.js"
 import { toolFault, toolRefusal } from "./tool-failure.js"
-import { optDesc, optInt, readToolMeta, runEffect, strField } from "./tool-kit.js"
+import { optDesc, optInt, readToolMeta, runEffect } from "./tool-kit.js"
 
 export interface CodeModeServices {
   readonly store: ScriptStore["Service"]
   readonly runner: ScriptRunner["Service"]
   readonly sessions: SessionQueries["Service"]
+  readonly savedScripts?: SavedScriptStore["Service"]
 }
 
 const ParametersSchema = Schema.Struct({
-  code: strField(
-    "Deterministic JavaScript async-function body (1-80,000 characters). Injected APIs: tools.call, agent, parallel, pipeline, phase, log, args, and budget; return a JSON-safe value. Name parallel branches with an object keyed by what each covers; return the fan-out's result as is so the user sees each branch under its name.",
-    1,
-    80_000
+  code: optDesc(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80_000)),
+    "Deterministic JavaScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: tools.call, agent, parallel, pipeline, phase, log, args, budget, state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
+  ),
+  script: optDesc(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+    "Saved script slug or pinned revision (for example 'job-radar' or 'job-radar@v2') from script_search or script_save. Provide either script or code, not both."
   ),
   args: optDesc(
     Schema.Record(Schema.String, Schema.Json),
@@ -86,7 +101,8 @@ const startScript = async (
   services: CodeModeServices,
   ctx: ToolContext<ServerRunContext>,
   adopted: AdoptedScript,
-  progress: ScriptProgressSnapshot
+  progress: ScriptProgressSnapshot,
+  savedScriptRef?: string
 ): Promise<ScriptRecord> => {
   const session = await runEffect(services.sessions.loadHistoryHeader(ctx.run.sessionId)).catch(
     () => null
@@ -99,7 +115,8 @@ const startScript = async (
       originSessionRef: session.publicRef,
       originRunId: ctx.run.runId,
       originToolCallId: ctx.toolCallId,
-      profileHash: ctx.run.scriptHost.executionProfile.hash
+      profileHash: ctx.run.scriptHost.executionProfile.hash,
+      ...(savedScriptRef === undefined ? {} : { savedScriptRef })
     })
   ).catch((cause: unknown) => {
     throw toolFault(errorMessage(cause, "The script could not be stored"), "Script unavailable")
@@ -129,6 +146,42 @@ export const executeCodeMode = async (
   services: CodeModeServices,
   options: { readonly lifecycle?: "caller" } = {}
 ): Promise<{ readonly result: string; readonly preview: string; readonly data: JsonObject }> => {
+  const hasCode = input.code !== undefined
+  const hasScript = input.script !== undefined
+  if (hasCode === hasScript) {
+    throw toolRefusal(
+      "Provide either code (inline JavaScript) or script (a saved script slug), not both.",
+      "Invalid input"
+    )
+  }
+
+  const header = await runEffect(
+    services.sessions.loadHistoryHeader(ctx.run.sessionId),
+    ctx.signal
+  ).catch(() => null)
+  const spaceScope = { spaceId: header?.spaceId ?? null }
+
+  let loadedTopScript: SavedScriptDetail | undefined
+  if (input.script !== undefined) {
+    if (services.savedScripts === undefined) {
+      throw toolFault("Saved scripts are not available in this server", "Scripts unavailable")
+    }
+    loadedTopScript = await loadSavedScriptDetail(
+      services.savedScripts,
+      input.script,
+      ctx.signal,
+      spaceScope
+    )
+  }
+
+  const codeToRun = loadedTopScript !== undefined ? loadedTopScript.code : (input.code ?? "")
+  const topAllowedTools =
+    loadedTopScript === undefined
+      ? undefined
+      : allowedToolFilter(loadedTopScript.allowedTools, undefined)
+  const topCallStack: ReadonlyArray<string> =
+    loadedTopScript === undefined ? [] : [loadedTopScript.slug]
+
   const script = new AbortController()
   const stopWithTurn = (): void => script.abort(ctx.signal.reason)
   if (ctx.signal.aborted) stopWithTurn()
@@ -162,29 +215,41 @@ export const executeCodeMode = async (
       .catch(() => undefined)
   }
 
-  const outcome = executeScript({
-    code: input.code,
-    args: input.args ?? {},
-    parentToolCallId: ctx.toolCallId,
-    signal: script.signal,
-    maxAgents: input.max_agents ?? 100,
-    executionProfileHash: ctx.run.scriptHost.executionProfile.hash,
-    onProgress: (progress) => {
-      reported = progress
-      progressSink(progress)
-    },
-    changesState: ctx.run.codeMode.changesState,
-    describe: ctx.run.codeMode.describe,
-    concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
-    tool: (request) =>
-      ctx.run.codeMode.call({
+  const makeToolCaller =
+    (allowed: ReadonlySet<string> | undefined, ownerLabel: string | undefined) =>
+    (request: {
+      readonly onResolved: (toolCallId: string) => void
+      readonly onSettled: (facts: {
+        readonly source_refs?: Schema.Json
+        readonly change_evidence?: Schema.Json
+      }) => void
+      readonly parentToolCallId: string
+      readonly toolCallId: string
+      readonly name: string
+      readonly args: Readonly<Record<string, Schema.Json>>
+      readonly phase?: string
+      readonly signal: AbortSignal
+    }): Promise<Schema.Json> => {
+      if (allowed !== undefined && !allowed.has(request.name)) {
+        return Promise.reject(
+          toolRefusal(
+            `Tool "${request.name}" is not allowed by ${ownerLabel ?? "this script"}'s declared allowed_tools`,
+            "Tool not allowed"
+          )
+        )
+      }
+      return ctx.run.codeMode.call({
         ...request,
         parent: { toolCallId: request.parentToolCallId, nesting: { kind: NESTING.code } },
         detached,
         messages: ctx.messages,
         ...(ctx.beforeExecute === undefined ? {} : { beforeExecute: ctx.beforeExecute })
-      }),
-    agent: async (request, observer) => {
+      })
+    }
+
+  const makeAgentCaller =
+    () =>
+    async (request: ScriptAgentRequest, observer: ScriptAgentObserver): Promise<Schema.Json> => {
       if (options.lifecycle === "caller")
         throw toolRefusal("This script cannot start agents", "Agent unavailable")
       requestDetach("agent")
@@ -196,6 +261,65 @@ export const executeCodeMode = async (
         observer
       )
     }
+
+  const topSavedStore = services.savedScripts
+  const maxAgents = input.max_agents ?? 100
+  const sharedLaunchBudget = createSharedLaunchBudget(maxAgents)
+  const stateLedger =
+    topSavedStore === undefined ? undefined : createRunStateLedger(topSavedStore, script.signal)
+  const agentCaller = makeAgentCaller()
+  const topOwnerLabel =
+    loadedTopScript === undefined ? undefined : `script "${loadedTopScript.slug}"`
+  const rawOutcome = executeScript({
+    code: codeToRun,
+    args: input.args ?? {},
+    parentToolCallId: ctx.toolCallId,
+    signal: script.signal,
+    maxAgents,
+    sharedLaunchBudget,
+    executionProfileHash: ctx.run.scriptHost.executionProfile.hash,
+    onProgress: (progress) => {
+      reported = progress
+      progressSink(progress)
+    },
+    changesState: ctx.run.codeMode.changesState,
+    describe: ctx.run.codeMode.describe,
+    concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
+    tool: makeToolCaller(topAllowedTools, topOwnerLabel),
+    agent: guardAgentCaller(topAllowedTools, topOwnerLabel, agentCaller),
+    ...(loadedTopScript !== undefined && stateLedger !== undefined
+      ? { state: stateLedger.bridgeFor(loadedTopScript.slug) }
+      : {}),
+    ...(topSavedStore === undefined || stateLedger === undefined
+      ? {}
+      : {
+          subScript: makeSubScriptRunner({
+            savedScripts: topSavedStore,
+            callStack: topCallStack,
+            parentAllowed: topAllowedTools,
+            depth: 0,
+            parentToolCallId: ctx.toolCallId,
+            spaceScope,
+            stateLedger,
+            sharedLaunchBudget,
+            maxAgents,
+            executionProfileHash: ctx.run.scriptHost.executionProfile.hash,
+            changesState: ctx.run.codeMode.changesState,
+            describe: ctx.run.codeMode.describe,
+            concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
+            makeTool: makeToolCaller,
+            agent: agentCaller
+          })
+        })
+  })
+
+  const outcome = rawOutcome.then(async (settled) => {
+    const flushed =
+      stateLedger === undefined ? settled : await flushStateLedgerOnOutcome(settled, stateLedger)
+    if (loadedTopScript !== undefined && topSavedStore !== undefined) {
+      await recordSavedScriptOutcome(topSavedStore, loadedTopScript.slug, flushed)
+    }
+    return flushed
   })
 
   if (options.lifecycle === "caller") {
@@ -233,9 +357,13 @@ export const executeCodeMode = async (
       return outcome
     }
   }
+  const pinnedScriptRef =
+    loadedTopScript === undefined
+      ? undefined
+      : `${loadedTopScript.slug}@v${loadedTopScript.version}`
   let record: ScriptRecord
   try {
-    record = await startScript(services, ctx, adopted, { ...reported, logs: [] })
+    record = await startScript(services, ctx, adopted, { ...reported, logs: [] }, pinnedScriptRef)
   } catch (cause) {
     script.abort(cause)
     throw cause
@@ -262,22 +390,24 @@ export const codeModeTools = Effect.gen(function* () {
   const services: CodeModeServices = {
     store: yield* ScriptStore,
     runner: yield* ScriptRunner,
-    sessions: yield* SessionQueries
+    sessions: yield* SessionQueries,
+    savedScripts: yield* SavedScriptStore
   }
   return [
     defineServerTool({
       name: CODE_MODE_TOOL,
-      summary: "Runs several steps at once as a short script.",
+      summary: "Runs several steps at once as a short or saved script.",
       discovery: "always_loaded",
       description: [
-        "Run deterministic JavaScript that composes tools and agents. Use a script for three or more calls with logic between them, a fan-out over many items, or cutting a large output down to what matters. For one call whose output you need as is, call the tool directly.",
+        "Run deterministic JavaScript that composes tools, saved scripts, durable state, and agents. Pass either inline `code` or a saved `script` slug (like 'job-radar' or 'job-radar@v2'). Use a script for three or more calls with logic between them, a fan-out over many items, stateful recurring collection/dedup, or cutting large output down to what matters. For one call whose output you need as is, call the tool directly.",
         "tools.call(name, args) resolves to { content, preview, data }. Use the bare tool name, such as tools.call('wiki_read_page', { ... }), never a prefix like functions. or space. content is text for the model and may carry line numbers or footers; never JSON.parse it. data is the structured result; for a text or JSON body, data.text is the raw body (web_fetch, file_read, wiki_read_page, browser_snapshot) and data.json is the parsed value when it is JSON; browser_act's data.page is the page after the action, with its snapshot_ref; session_read gives data.messages. describe(name) returns a tool's input schema.",
+        "Saved scripts have a built-in durable KV `state` handle (`await state.get(key)`, `await state.put(key, value)`, `await state.delete(key)`, `await state.list(prefix?)`, `await state.entries(prefix?)`) committed atomically only when the script succeeds. Both inline and saved scripts can compose saved scripts as sub-scripts with `await scripts.run('slug' or 'slug@vN', args)`, with automatic cycle/depth guards, isolated child state, and permission intersection.",
         "Not callable from a script: tools that start agents (agent_message, spawn_agent; use agent() instead) and tools that end the turn. Every call passes the normal approval gate. A call awaiting approval suspends the script; after the decision, it resumes with completed calls reused from their durable results. Keep writes few and deliberate; hand repetitive or bulk changes to an agent.",
         "agent(prompt, { mode, model, reasoning_effort, label, key, phase, schema }) starts a child agent. Its mode is research (the default, read-only), code (edits and runs commands inside one Local folder, no network) or work (other actions with your own permissions, such as commands that need the network); name code or work only when a child must change something. Give repeated or mutating calls a stable key. Omit model for the Background model, or name an exact ID from model_catalog; reasoning_effort requires model.",
         "parallel(thunks) and pipeline(items, ...stages) return input-ordered { status, value | error } outcomes; a pipeline stage receives (value, index, originalItem). Pass an object instead of an array to name the branches: parallel({ Anthropic: () => agent(...), Meta: () => agent(...) }) returns an object under the same keys, each outcome carrying its name, and the user sees those names on the result. Name each branch by what it covers, in a few words.",
         "Call phase(title) before each step of a multi-step script; the title is what the user sees while it runs. log(message) adds a line to its record.",
         "A script runs in this turn. At its first agent() call, or after 10 seconds of work, it moves to the background: this call returns at once, the script keeps running, and its result arrives here automatically. Do not poll or wait for it.",
-        "Globals: tools, describe, agent, parallel, pipeline, phase, log, args, budget, URL, plus standard JavaScript (JSON, Math, Map, Set, RegExp, Promise). No Date, timers, Math.random, console, network, filesystem, process, or modules. Return only the compact JSON result needed for the next step."
+        "Globals: tools, describe, agent, parallel, pipeline, phase, log, args, budget, state (in saved scripts), scripts, URL, plus standard JavaScript (JSON, Math, Map, Set, RegExp, Promise). No Date, timers, Math.random, console, network, filesystem, process, or modules. Return only the compact JSON result needed for the next step."
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ParametersSchema),
       metadata: readToolMeta({
@@ -286,7 +416,7 @@ export const codeModeTools = Effect.gen(function* () {
         code_mode: false,
         display_name: "Code Mode",
         kind: "code",
-        approval_preview: "Run several steps at once as a short script.",
+        approval_preview: "Run several steps at once as a short or saved script.",
         source: "_code",
         concurrency_group: "code_mode",
         destructive: false,

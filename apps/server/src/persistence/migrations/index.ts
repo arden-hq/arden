@@ -44,6 +44,7 @@ import { retireReadTimeUpgraders } from "./0215_retire_read_time_upgraders.js"
 import { spaceArchiveApprovalRefs } from "./0216_space_archive_approval_refs.js"
 import { handoffRole } from "./0217_handoff_role.js"
 import { asideModelRole } from "./0218_aside_model_role.js"
+import { savedScripts } from "./0219_saved_scripts.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -110,7 +111,8 @@ export const migrations: ReadonlyArray<Migration> = [
   retireReadTimeUpgraders,
   spaceArchiveApprovalRefs,
   handoffRole,
-  asideModelRole
+  asideModelRole,
+  savedScripts
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

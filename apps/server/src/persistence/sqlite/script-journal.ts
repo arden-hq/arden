@@ -348,7 +348,8 @@ type AgentRow =
 
 const AGENT_MODES = ["research", "code", "work"] as const
 const DefinitionSchema = Schema.Struct({
-  code: Schema.String,
+  code: Schema.optionalKey(Schema.String),
+  script: Schema.optionalKey(Schema.String),
   args: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   max_agents: Schema.optionalKey(Schema.Int)
 })
@@ -467,13 +468,15 @@ export const makeScriptJournal = ({
           WHERE run_id = ${origin.originRunId} AND tool_call_id = ${origin.originToolCallId}`
         if (row === undefined) return undefined
         const decoded = yield* decodeJson(DefinitionSchema, row.arguments_json).pipe(Effect.option)
-        return Option.isNone(decoded)
-          ? undefined
-          : {
-              code: decoded.value.code,
-              args: decoded.value.args ?? {},
-              maxAgents: decoded.value.max_agents ?? 100
-            }
+        if (Option.isNone(decoded)) return undefined
+        const { code, script, args, max_agents } = decoded.value
+        if (code === undefined && script === undefined) return undefined
+        return {
+          ...(code === undefined ? {} : { code }),
+          ...(script === undefined ? {} : { script }),
+          args: args ?? {},
+          maxAgents: max_agents ?? 100
+        }
       },
       Effect.mapError(journalError("Could not read the script's code"))
     ),

@@ -111,6 +111,8 @@ import { makeUsageStore } from "./usage.js"
 import { RelayStore } from "../relay/store.js"
 import { makeRelayStore } from "./relay.js"
 import { ScriptStore } from "../scripts/store.js"
+import { SavedScriptStore } from "../scripts/saved-store.js"
+import { makeSavedScriptStore } from "./saved-scripts.js"
 import { makeScriptResults, makeScriptStore } from "./script-store.js"
 import { ScriptResults } from "../scripts/results.js"
 import { ScriptJournal } from "../scripts/journal.js"
@@ -259,6 +261,7 @@ const persistencePorts = (built: BuiltStores) => {
     Context.make(UsageStore, built.usage),
     Context.make(RelayStore, built.relay),
     Context.make(ScriptStore, makeScriptStore(deps)),
+    Context.make(SavedScriptStore, makeSavedScriptStore(deps)),
     Context.make(BrowserProcedureStore, makeBrowserProcedureStore(deps)),
     Context.make(DriveUploadStore, makeDriveUploadStore(deps)),
     Context.make(ScriptResults, makeScriptResults(deps)),

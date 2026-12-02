@@ -492,6 +492,7 @@ interface ScriptRow {
   readonly origin_run_id: string
   readonly origin_tool_call_id: string
   readonly profile_hash: string
+  readonly saved_script_ref: string | null
   readonly status: string
   readonly version: number
   readonly attempt: number
@@ -536,7 +537,8 @@ const cancelledError: WorkflowError = {
 
 const selectScripts = (sql: SqlClient.SqlClient) => sql`
   SELECT script.script_ref, script.origin_session_ref, session.session_id AS origin_session_id,
-         script.origin_run_id, script.origin_tool_call_id, script.profile_hash, script.status,
+         script.origin_run_id, script.origin_tool_call_id, script.profile_hash,
+         script.saved_script_ref, script.status,
          script.version, script.attempt, script.auto_retries, script.error_json,
          script.created_at, script.updated_at, script.ended_at
   FROM code_mode_scripts AS script
@@ -552,6 +554,7 @@ const decodeRecord = Effect.fn("ScriptStore.decode")(function* (row: ScriptRow) 
     originRunId: row.origin_run_id,
     originToolCallId: row.origin_tool_call_id,
     profileHash: row.profile_hash,
+    ...(row.saved_script_ref === null ? {} : { savedScriptRef: row.saved_script_ref }),
     status: yield* Schema.decodeUnknownEffect(StatusSchema)(row.status).pipe(
       Effect.mapError(corrupt)
     ),
@@ -660,9 +663,10 @@ export const makeScriptStore = ({
           const now = DateTime.formatIso(yield* DateTime.now)
           yield* sql`INSERT INTO code_mode_scripts (
               script_ref, origin_session_ref, origin_run_id, origin_tool_call_id, profile_hash,
-              status, version, attempt, auto_retries, created_at, updated_at, progress_json
+              saved_script_ref, status, version, attempt, auto_retries, created_at, updated_at, progress_json
             ) VALUES (${input.ref}, ${input.originSessionRef}, ${input.originRunId},
-              ${input.originToolCallId}, ${input.profileHash}, 'running', 1, 1, 0, ${now}, ${now}, '{}')`
+              ${input.originToolCallId}, ${input.profileHash}, ${input.savedScriptRef ?? null},
+              'running', 1, 1, 0, ${now}, ${now}, '{}')`
           const record = yield* load(input.ref)
           yield* announce(record)
           return record

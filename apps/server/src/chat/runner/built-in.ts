@@ -46,6 +46,7 @@ import { ApprovalPolicyStore } from "../../persistence/permissions/approval-poli
 import { PermissionRules } from "../../persistence/permissions/rules.js"
 import { RunQueries } from "../../persistence/runs/queries.js"
 import { SessionQueries } from "../../persistence/sessions/queries.js"
+import { SavedScriptStore } from "../../persistence/scripts/saved-store.js"
 import { IntelligenceSettingsStore } from "../../persistence/settings/store.js"
 import { SpaceStore } from "../../persistence/spaces/store.js"
 import { TodoStore } from "../../persistence/todos/store.js"
@@ -115,6 +116,7 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
   const rules = yield* PermissionRules
   const services: TurnContextServices = {
     sessions: yield* SessionQueries,
+    savedScripts: yield* SavedScriptStore,
     runs: yield* RunQueries,
     skills: yield* SkillCatalog,
     memory: yield* Memory,

@@ -238,6 +238,13 @@ export const tableTells = {
   chat_upload_refs: { silent: files },
   chat_upload_unlisted: { silent: files },
   code_mode_scripts: { silent: run },
+  saved_scripts: { silent: "Reusable Code Mode scripts are read on demand by tools and prompts." },
+  saved_script_revisions: {
+    silent: "Immutable Code Mode script revisions are read on demand by tools and runs."
+  },
+  saved_script_state: {
+    silent: "Per-script durable KV state is read and committed by saved Code Mode runs."
+  },
   mcp_servers: {
     silent: "A connection: the MCP runtime's change feed (mcp/change-feed.ts) tells its state."
   },

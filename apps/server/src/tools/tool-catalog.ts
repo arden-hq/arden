@@ -91,6 +91,9 @@ const googleAccountSources = inputs(["account_ref", "google_accounts_list"])
 
 const INPUT_SOURCES: Readonly<Record<string, ReadonlyArray<ToolInputSource>>> = {
   run_inspect: inputs(["session_ref", "session_list", "spawn_agent"]),
+  code_mode: inputs(["script", "script_search", "script_save"]),
+  script_get: inputs(["slug", "script_search", "script_save"]),
+  script_manage: inputs(["slug", "script_search", "script_save", "script_get"]),
   workflow_get: inputs(["workflow_ref", "code_mode"]),
   workflow_retry: sameTools(["workflow_ref", "expected_version"], "workflow_get"),
   workflow_cancel: inputs(["workflow_ref", "workflow_get"]),

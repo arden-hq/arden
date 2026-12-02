@@ -16,6 +16,7 @@ export interface ScriptRecord {
   readonly originRunId: string
   readonly originToolCallId: string
   readonly profileHash: string
+  readonly savedScriptRef?: string | undefined
   readonly status: ScriptStatus
   readonly version: number
   readonly attempt: number
@@ -57,6 +58,7 @@ export class ScriptStore extends Context.Service<
       readonly originRunId: string
       readonly originToolCallId: string
       readonly profileHash: string
+      readonly savedScriptRef?: string | undefined
     }) => Effect.Effect<ScriptRecord, ScriptStoreError>
     readonly progress: (input: {
       readonly ref: string
