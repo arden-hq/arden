@@ -99,7 +99,7 @@ export const TINT_GROUNDS = {
   bubble: { light: "#f4f4f6", dark: "#26262b" }
 } as const;
 
-export const TINT_RULES: Record<TintSurface, Record<Theme, TintRule>> = {
+const TINT_RULES: Record<TintSurface, Record<Theme, TintRule>> = {
   wash: {
     light: { lightness: 0.972, ground: TINT_GROUNDS.paper.light, deltaE: 5 },
     dark: { lightness: 0.214, ground: TINT_GROUNDS.paper.dark, deltaE: 5 }
@@ -118,15 +118,15 @@ export const TINT_RULES: Record<TintSurface, Record<Theme, TintRule>> = {
   }
 };
 
-export const NEUTRAL_CHROMA = 0.01;
-export const ASIDE_BUBBLE_ALPHA = 72;
+const NEUTRAL_CHROMA = 0.01;
+const ASIDE_BUBBLE_ALPHA = 72;
 
-export function tintPresence(lightAccent: string): number {
+function tintPresence(lightAccent: string): number {
   const [, chroma] = rgbToOklch(hexToRgb(lightAccent));
   return Math.min(1, Math.max(0.8, chroma / 0.1));
 }
 
-export function tintOf(palette: AccentPalette, surface: TintSurface, theme: Theme): string {
+function tintOf(palette: AccentPalette, surface: TintSurface, theme: Theme): string {
   const [, lightChroma] = rgbToOklch(hexToRgb(palette.light.accent));
   const rule = TINT_RULES[surface][theme];
   const [, , hue] = rgbToOklch(hexToRgb(palette[theme].accent));

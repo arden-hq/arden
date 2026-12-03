@@ -682,7 +682,7 @@ export interface StagedUploadFiles {
 }
 
 const STAGED_UPLOAD_PREFIX = "arden-upload-"
-export const STAGED_UPLOAD_TTL_MS = 30 * 60 * 1_000
+const STAGED_UPLOAD_TTL_MS = 30 * 60 * 1_000
 const retainedUploadFolders = new Map<string, Timer>()
 let exitHookRegistered = false
 let staleSweepStarted = false

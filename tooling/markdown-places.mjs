@@ -4,6 +4,7 @@ import { matchesGlob, resolve } from "node:path"
 const places = [
   "**/README.md",
   "AGENTS.md",
+  "CLAUDE.md",
   "CONTRIBUTING.md",
   "SECURITY.md",
   "docs/**",

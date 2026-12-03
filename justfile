@@ -59,8 +59,8 @@ new name:
 done *args:
     @node tooling/worktree.mjs done "$@"
 
-[private]
-_check-shared:
+# Run fast monorepo-wide checks (markdown places, skills, format, knip).
+check-shared:
     node tooling/markdown-places.mjs
     bun run check:skills
     bun run format:check
@@ -96,23 +96,26 @@ _check-desktop-only:
 
 # Run engine typechecks, lint, dead code, import rules, tests and SQL speed checks.
 check-engine:
-    just _check-shared
+    just check-shared
     just _check-engine-only
 
 # Run desktop typechecks, unit tests, CSS/iPhone/compiler checks, lint, dead code and import rules.
 check-desktop:
-    just _check-shared
+    just check-shared
     just _check-desktop-only
 
 # Run every check across the monorepo (engine + desktop).
 check:
-    just _check-shared
+    just check-shared
     just _check-desktop-only
     just _check-engine-only
 
-# Run the CI checks before every git push from this clone.
-hooks:
-    git config core.hooksPath .githooks
+# Verify clean tree + fast shared checks (format, knip, skills, markdown), then git push.
+[positional-arguments]
+push *args:
+    @if [ -n "$(git status --porcelain)" ]; then echo "Uncommitted or untracked files — commit, stash, or remove them before pushing:" >&2; git status --short >&2; exit 1; fi
+    just check-shared
+    git push "$@"
 
 # Run engine test suites.
 test-engine:

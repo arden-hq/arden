@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { DirectCdpAdapter, handOver } from "../electron/browser-cdp-adapter.ts";
 import { EXTRA_CDP, inProcessRefs, type RefEntry } from "../electron/browser-cdp-dom.ts";
+import { newTabRecord } from "../electron/browser-tab.cjs";
 import { BrowserToolHostError } from "../electron/browser-tool-errors.cjs";
 import { createBrowserToolHost } from "../electron/browser-tool-host.cjs";
 
@@ -269,33 +270,60 @@ describe("createBrowserToolHost upload errors", () => {
     const file = path.join(dir, "cv.pdf");
     await fs.writeFile(file, "pdf");
     try {
-      const tab = {
+      const unexpected = (method: string): never => {
+        throw new Error(`Unexpected browser call: ${method}`);
+      };
+      const tab = newTabRecord({
         id: "tab-1",
         profileId: "default",
-        ownership: "agent",
-        revision: 3,
-        cardShop: null,
-        sleeping: null,
+        sessionId: "sess-1",
+        openerTabId: null,
+        opener: undefined,
+        activeScope: { kind: "home" },
+        localRoot: null,
+        localPdf: false
+      });
+      tab.revision = 3;
+      Object.assign(tab, {
         guest: {
           isDestroyed: () => false,
           getURL: () => "https://jobs.ashbyhq.com/example/application"
         }
-      };
+      });
       const host = createBrowserToolHost({
         manager: {
           requireTab: () => tab,
           hasSessionTab: () => true,
+          listTabs: () => [],
+          applyScope: () => {},
           noteAgentUse: () => {},
+          closeTab: () => unexpected("closeTab"),
+          navigate: () => unexpected("navigate"),
+          selectTab: () => unexpected("selectTab"),
+          createTab: () => unexpected("createTab"),
+          openLocalPage: () => unexpected("openLocalPage"),
+          acquireAgentActivity: () => unexpected("acquireAgentActivity"),
+          reportAgentPointer: () => unexpected("reportAgentPointer"),
+          downloads: null,
           wake: () => undefined,
-          shownTab: () => ({ tab_ref: "tab-1" })
-        } as never,
+          permissions: {
+            answer: () => unexpected("permission"),
+            check: () => unexpected("permission check"),
+            request: () => unexpected("permission request"),
+            pageChanged: () => unexpected("permission page change"),
+            end: () => unexpected("permission end"),
+            forget: () => unexpected("forget permission")
+          }
+        },
         adapter: {
           execute: async () => ({
             success: false,
             error:
               'Target @e15 is not a file input element. Pick the file input ref (usually shown with value="No file chosen" or a filename) instead of its companion button.'
-          })
-        } as never
+          }),
+          release: () => {},
+          endSession: async () => {}
+        }
       });
 
       let caught: unknown;
@@ -316,12 +344,13 @@ describe("createBrowserToolHost upload errors", () => {
         caught = error;
       }
 
-      expect(caught).toBeInstanceOf(BrowserToolHostError);
-      const hostError = caught as BrowserToolHostError;
-      expect(hostError.code).toBe("browser_action_failed");
-      expect(hostError.outcomeUnknown).toBe(false);
-      expect(hostError.message).toContain("Nothing was uploaded");
-      expect(hostError.message).toContain("not a file input element");
+      if (!(caught instanceof BrowserToolHostError)) {
+        throw new Error(`Expected BrowserToolHostError, got ${String(caught)}`);
+      }
+      expect(caught.code).toBe("browser_action_failed");
+      expect(caught.outcomeUnknown).toBe(false);
+      expect(caught.message).toContain("Nothing was uploaded");
+      expect(caught.message).toContain("not a file input element");
     } finally {
       await fs.rm(dir, { recursive: true, force: true });
     }

@@ -15,6 +15,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  shared:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build workspace libraries
+        run: bun run build:libs
+      - name: Format, knip, skills and markdown checks
+        run: just check-shared
+
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -27,7 +40,7 @@ jobs:
           # Exact 24.x patch with SQLite 3.54, which hands subquery JSON on as plain text.
           node-version: "24.22.3"
       - run: just build
-      - run: just check-engine
+      - run: just _check-engine-only
 
   desktop-checks:
     runs-on: ubuntu-latest
@@ -48,8 +61,8 @@ jobs:
       - name: Build workspace libraries
         run: bun run build:libs
 
-      - name: Typecheck, test, lint and format desktop
-        run: just check-desktop
+      - name: Typecheck, test, lint and CSS/compiler checks
+        run: just _check-desktop-only
 
       - name: Save the compiler check's clean files
         if: github.ref == 'refs/heads/main'

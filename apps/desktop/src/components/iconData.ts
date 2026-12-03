@@ -8,7 +8,6 @@ export { default as Archive01Icon } from "@hugeicons/core-free-icons/Archive01Ic
 export { default as ArrowDown02Icon } from "@hugeicons/core-free-icons/ArrowDown02Icon";
 export { default as ArrowLeft } from "@hugeicons/core-free-icons/ArrowLeft01Icon";
 export { default as ArrowLeft02Icon } from "@hugeicons/core-free-icons/ArrowLeft02Icon";
-export { default as ArrowRight } from "@hugeicons/core-free-icons/ArrowRight01Icon";
 export { default as ArrowRight02Icon } from "@hugeicons/core-free-icons/ArrowRight02Icon";
 export { default as ArrowTurnForwardIcon } from "@hugeicons/core-free-icons/ArrowTurnForwardIcon";
 export { default as ArrowUp } from "@hugeicons/core-free-icons/ArrowUp01Icon";

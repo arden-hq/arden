@@ -10,7 +10,7 @@ Rules for contributors and coding agents across the Arden monorepo (`apps/deskto
 - **Database:** every schema or data-shape change is a new numbered migration (`.agents/skills/add-migration/SKILL.md`). Never edit a released migration; heavy row rewrites go in `apps/server/src/persistence/sqlite/backfills/`.
 - **Tool inputs:** models reference pages, tasks, offers, chats and mail by link or slug, never by hash or version code (`tool-contract.ts` rejects hashes at start).
 - **Copy:** user-facing words and model prompts follow `docs/copy.md`.
-- **Checks:** run `just check` (or `just check-desktop` / `just check-engine`) before committing. Stop after 3 failed attempts on the same check instead of skipping or loosening it.
+- **Checks:** run `just check` (or `just check-desktop` / `just check-engine`) before committing, and `just push` (runs `just check-shared` + checks for untracked files) to push. Stop after 3 failed attempts on the same check instead of skipping or loosening it.
 
 ## Skills
 
@@ -28,5 +28,5 @@ Task-specific guides live in `.agents/skills/` (`ts-style`, `verify`, `add-migra
 - One Bun workspace (`libs/*`, `apps/{server,cli,relay,desktop}`). All packages are private; `apps/desktop` imports `@arden-hq/*` via `"workspace:*"`.
 - PRs touching `apps/` or `libs/` need one `release: major|minor|patch|none` label (`.github/workflows/release-label.yml`).
 - Desktop releases tag `vX.Y.Z` via `just release` (`.github/workflows/release-desktop.yml`, `docs/releasing.md`).
-- PR CI (`.github/workflows/ci.yml`) runs `engine` (Node 24.22.3), `desktop-checks` (Node 26), `desktop-build` and `secrets` without secrets.
+- PR CI (`.github/workflows/ci.yml`) runs `shared` (format, knip, skills, markdown), `engine` (Node 24.22.3), `desktop-checks` (Node 26), `desktop-build` and `secrets` without secrets.
 - Never run `apps/desktop/scripts/release/launch-smoke.mjs` locally (CI-only nightly macOS check).

@@ -621,10 +621,15 @@ function createBrowserToolHost({
       }
       tab.revision += 1;
       attempted = true;
-      const reply = await adapter.execute(tab.id, "upload", [operation.nodeRef, ...operation.files], {
-        signal,
-        timeoutMs: UPLOAD_TIMEOUT_MS
-      });
+      const reply = await adapter.execute(
+        tab.id,
+        "upload",
+        [operation.nodeRef, ...operation.files],
+        {
+          signal,
+          timeoutMs: UPLOAD_TIMEOUT_MS
+        }
+      );
       const miss = targetMiss(reply);
       if (miss !== undefined) {
         throw new BrowserToolHostError(
