@@ -19,11 +19,11 @@ function createReloadThrottle() {
   };
 }
 
-const TRAFFIC_LIGHT_INSET = { x: 18, y: 18 };
+const TRAFFIC_LIGHT_INSET = { x: 18, y: 26 };
 const TRAFFIC_LIGHT_SIZE = 14;
 const APP_ICON_PATH = path.join(__dirname, "icons", "arden-icon-composer-1024.png");
-const DARK_BACKGROUND = "#100f0f";
-const LIGHT_BACKGROUND = "#ece9e0";
+const DARK_BACKGROUND = "#0f0f11";
+const LIGHT_BACKGROUND = "#f2f2f4";
 const GESTURE = Object.freeze({ scrollBegin: "gestureScrollBegin", scrollEnd: "gestureScrollEnd" });
 
 /**

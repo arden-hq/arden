@@ -6,5 +6,6 @@ export { InlineChart, InlineSummary } from "./components/InlineFigures";
 export { InlineRows, InlineRowsPlaceholder } from "./components/InlineRows";
 export { addToMessage, composer } from "./lib/composerInsert";
 export { requestDictation } from "./lib/dictationRequest";
+export { selectChatStageCentered } from "./lib/emptyChat";
 export { editMessage, replyToMessage } from "./lib/messageActions";
 export { replyToSelection, selectionReplyTarget } from "./lib/selectionReply";

@@ -21,6 +21,7 @@ import {
   AsideBody,
   AsideErrorRow,
   AsideInputRow,
+  AsideInset,
   AsideJobLine,
   AsideLead,
   AsideMeta,
@@ -113,6 +114,11 @@ const SWAP_EXIT = {
   filter: `blur(${BLUR.subtle}px)`,
   transition: { duration: MOTION.snap, ease: EASE_OUT }
 } as const;
+
+function asideFit(compact: boolean, collapsed: boolean): "compact" | "collapsed" | "open" {
+  if (compact) return "compact";
+  return collapsed ? "collapsed" : "open";
+}
 
 function formatJobLabel(jobs: readonly string[]): string | undefined {
   const first = jobs[0];
@@ -288,14 +294,22 @@ export function AsideCapsule(): ReactElement {
     });
   }, [dismiss, draftRef, listenRef, quietAudio, surfaceRef]);
 
+  const isCompact =
+    view?.kind === "main" &&
+    state.listen !== "listening" &&
+    state.turns.length === 0 &&
+    !view.thinking;
+  const isCollapsed = view?.kind === "main" && state.listen === "listening" && !state.wellOpen;
+  const fit = asideFit(isCompact, isCollapsed);
+
   useResizeObserver(
     capsuleRef,
     () => {
       const el = capsuleRef.current;
       if (el === null) return;
-      void asideBridge()?.resize(Math.ceil(el.offsetHeight));
+      void asideBridge()?.resize({ height: Math.ceil(el.offsetHeight), fit });
     },
-    [view !== undefined],
+    [view !== undefined, fit],
     { beforePaint: true, immediate: true }
   );
 
@@ -591,162 +605,163 @@ export function AsideCapsule(): ReactElement {
           />
         )}
 
-        {listening && (
-          <AsideSwitchRow
-            start={
-              <SwitchTabs
-                value={state.activeTab}
-                onChange={(tab) => dispatch({ type: "select-tab", tab })}
-                variant="segmented"
-                size="sm"
-                label="Aside view"
-              >
-                <SwitchTab value="transcript" aria-label="Transcript">
-                  Transcript
-                  {state.activeTab === "arden" && !state.muted && (
-                    <AsideTabMark tone={speaker === "me" ? "me" : "them"} />
-                  )}
-                </SwitchTab>
-                <SwitchTab value="arden" aria-label="Arden">
-                  Arden
-                  {state.activeTab === "transcript" && ardenActive && <AsideTabMark tone="me" />}
-                </SwitchTab>
-              </SwitchTabs>
-            }
-            end={
-              <Button
-                variant="ghost"
-                size="xs"
-                iconOnly
-                aria-label={state.wellOpen ? "Collapse" : "Expand"}
-                tooltip={state.wellOpen ? "Collapse" : "Expand"}
-                onClick={() => dispatch({ type: "toggle-well" })}
-              >
-                {state.wellOpen ? <ChevronUp size={ICON.SM} /> : <ChevronDown size={ICON.SM} />}
-              </Button>
-            }
-          />
-        )}
+        <AsideInset>
+          {listening && (
+            <AsideSwitchRow
+              start={
+                <SwitchTabs
+                  value={state.activeTab}
+                  onChange={(tab) => dispatch({ type: "select-tab", tab })}
+                  variant="segmented"
+                  size="sm"
+                  label="Aside view"
+                >
+                  <SwitchTab value="transcript" aria-label="Transcript">
+                    Transcript
+                    {state.activeTab === "arden" && !state.muted && (
+                      <AsideTabMark tone={speaker === "me" ? "me" : "them"} />
+                    )}
+                  </SwitchTab>
+                  <SwitchTab value="arden" aria-label="Arden">
+                    Arden
+                    {state.activeTab === "transcript" && ardenActive && <AsideTabMark tone="me" />}
+                  </SwitchTab>
+                </SwitchTabs>
+              }
+              end={
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  iconOnly
+                  aria-label={state.wellOpen ? "Collapse" : "Expand"}
+                  tooltip={state.wellOpen ? "Collapse" : "Expand"}
+                  onClick={() => dispatch({ type: "toggle-well" })}
+                >
+                  {state.wellOpen ? <ChevronUp size={ICON.SM} /> : <ChevronDown size={ICON.SM} />}
+                </Button>
+              }
+            />
+          )}
 
-        {listening && state.wellOpen && (
-          <AsideWell
-            key={state.activeTab}
-            contentKey={
-              state.activeTab === "transcript"
-                ? transcriptKey(state.transcript)
-                : threadKey(state.turns)
-            }
-          >
-            <motion.div
-              className="aside-capsule__view"
-              initial={VIEW_ENTER}
-              animate={VIEW_SETTLED}
-              transition={VIEW_TRANSITION}
+          {listening && state.wellOpen && (
+            <AsideWell
+              key={state.activeTab}
+              contentKey={
+                state.activeTab === "transcript"
+                  ? transcriptKey(state.transcript)
+                  : threadKey(state.turns)
+              }
             >
-              {state.activeTab === "transcript" ? (
-                <AsideTranscript lines={state.transcript} />
-              ) : (
-                <AsideThread
-                  turns={state.turns}
-                  frame="well"
-                  tools={tools}
-                  job={job}
-                  empty="Ask anything about the conversation."
-                />
-              )}
-            </motion.div>
-          </AsideWell>
-        )}
+              <motion.div
+                className="aside-capsule__view"
+                initial={VIEW_ENTER}
+                animate={VIEW_SETTLED}
+                transition={VIEW_TRANSITION}
+              >
+                {state.activeTab === "transcript" ? (
+                  <AsideTranscript lines={state.transcript} />
+                ) : (
+                  <AsideThread
+                    turns={state.turns}
+                    tools={tools}
+                    job={job}
+                    empty="Ask anything about the conversation."
+                  />
+                )}
+              </motion.div>
+            </AsideWell>
+          )}
 
-        {!listening && !compact && (
-          <AsideWell recessed={false} contentKey={threadKey(state.turns)}>
-            <AsideThread turns={state.turns} frame="open" tools={tools} job={job} />
-          </AsideWell>
-        )}
+          {!listening && !compact && (
+            <AsideWell contentKey={threadKey(state.turns)}>
+              <AsideThread turns={state.turns} tools={tools} job={job} />
+            </AsideWell>
+          )}
 
-        <AsideInputRow
-          ref={inputRef}
-          nested={!compact}
-          label="Ask Arden"
-          placeholder={placeholder}
-          value={draft}
-          disabled={busy || shown.streaming}
-          onChange={(event) => setDraft(event.target.value)}
-          onFocus={() => setInputFocused(true)}
-          onBlur={() => setInputFocused(false)}
-          onKeyDown={(event) => {
-            if (isImeKey(event)) return;
-            if (event.key === "Enter" && event.metaKey) {
-              event.preventDefault();
-              submit(true);
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              submit(false);
-            } else if (
-              (event.key === "s" || event.key === "S") &&
-              event.metaKey &&
-              event.shiftKey &&
-              (hasImage || listening)
-            ) {
-              event.preventDefault();
-              dispatch({ type: "toggle-screen" });
-            } else if ((event.key === "r" || event.key === "R") && event.metaKey) {
-              event.preventDefault();
-              void handleReset();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              dismiss();
-            }
-          }}
-          end={
-            <Toolbar label="Ask actions" gap="xs">
-              {(hasImage || listening) && (
+          <AsideInputRow
+            ref={inputRef}
+            nested={!compact}
+            label="Ask Arden"
+            placeholder={placeholder}
+            value={draft}
+            disabled={busy || shown.streaming}
+            onChange={(event) => setDraft(event.target.value)}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setInputFocused(false)}
+            onKeyDown={(event) => {
+              if (isImeKey(event)) return;
+              if (event.key === "Enter" && event.metaKey) {
+                event.preventDefault();
+                submit(true);
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                submit(false);
+              } else if (
+                (event.key === "s" || event.key === "S") &&
+                event.metaKey &&
+                event.shiftKey &&
+                (hasImage || listening)
+              ) {
+                event.preventDefault();
+                dispatch({ type: "toggle-screen" });
+              } else if ((event.key === "r" || event.key === "R") && event.metaKey) {
+                event.preventDefault();
+                void handleReset();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                dismiss();
+              }
+            }}
+            end={
+              <Toolbar label="Ask actions" gap="xs">
+                {(hasImage || listening) && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    active={shown.includeScreen}
+                    tone={shown.includeScreen ? "accent" : undefined}
+                    aria-label={screenTip}
+                    tooltip={screenTip}
+                    shortcut="⇧⌘S"
+                    disabled={busy || shown.streaming}
+                    onClick={() => dispatch({ type: "toggle-screen" })}
+                  >
+                    <Monitor size={ICON.SM} />
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
                   iconOnly
-                  active={shown.includeScreen}
-                  tone={shown.includeScreen ? "accent" : undefined}
-                  aria-label={screenTip}
-                  tooltip={screenTip}
-                  shortcut="⇧⌘S"
-                  disabled={busy || shown.streaming}
-                  onClick={() => dispatch({ type: "toggle-screen" })}
+                  aria-label="Continue in Main"
+                  tooltip="Continue in Main"
+                  shortcut="⌘↩"
+                  disabled={busy || shown.streaming || (!canSubmit && !hasAnswer)}
+                  onClick={() => submit(true)}
                 >
-                  <Monitor size={ICON.SM} />
+                  <ArrowUpRight size={ICON.SM} />
                 </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                aria-label="Continue in Main"
-                tooltip="Continue in Main"
-                shortcut="⌘↩"
-                disabled={busy || shown.streaming || (!canSubmit && !hasAnswer)}
-                onClick={() => submit(true)}
-              >
-                <ArrowUpRight size={ICON.SM} />
-              </Button>
-              <Button
-                size="sm"
-                iconOnly
-                iconTone="primary"
-                shape="circle"
-                aria-label={sendLabel}
-                tooltip={sendLabel}
-                shortcut="↩"
-                disabled={busy || shown.streaming || !canSubmit}
-                onClick={() => {
-                  haptic("generic");
-                  submit(false);
-                }}
-              >
-                <ArrowUp size={ICON.SM} />
-              </Button>
-            </Toolbar>
-          }
-        />
+                <Button
+                  size="sm"
+                  iconOnly
+                  iconTone="primary"
+                  shape="circle"
+                  aria-label={sendLabel}
+                  tooltip={sendLabel}
+                  shortcut="↩"
+                  disabled={busy || shown.streaming || !canSubmit}
+                  onClick={() => {
+                    haptic("generic");
+                    submit(false);
+                  }}
+                >
+                  <ArrowUp size={ICON.SM} />
+                </Button>
+              </Toolbar>
+            }
+          />
+        </AsideInset>
       </AsideBody>
     );
   };
@@ -759,40 +774,44 @@ export function AsideCapsule(): ReactElement {
       case "hold":
         return (
           <AsideBody>
-            {shown.spoken !== "" && <AsideSpoken text={shown.spoken} />}
-            <AsideRow
-              left={<AsideSpeakerMark speaker={speaker} label="Listening" />}
-              center={<AsideWave readLevels={readLevels} readVads={readHoldVads} />}
-              right={
-                <AsideMeta>
-                  Release
-                  <Kbd keys={ASIDE_CHORD_LABEL[chord]} variant="text" />
-                </AsideMeta>
-              }
-            />
+            <AsideInset>
+              {shown.spoken !== "" && <AsideSpoken text={shown.spoken} />}
+              <AsideRow
+                left={<AsideSpeakerMark speaker={speaker} label="Listening" />}
+                center={<AsideWave readLevels={readLevels} readVads={readHoldVads} />}
+                right={
+                  <AsideMeta>
+                    Release
+                    <Kbd keys={ASIDE_CHORD_LABEL[chord]} variant="text" />
+                  </AsideMeta>
+                }
+              />
+            </AsideInset>
           </AsideBody>
         );
 
       case "error":
         return (
           <AsideBody>
-            <AsideErrorRow
-              mark={<StatusMark kind="dot" tone="bad" label="Error" />}
-              message={shown.message}
-              action={
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  iconOnly
-                  aria-label="Dismiss"
-                  tooltip="Dismiss"
-                  shortcut="Esc"
-                  onClick={dismiss}
-                >
-                  <X size={ICON.SM} />
-                </Button>
-              }
-            />
+            <AsideInset>
+              <AsideErrorRow
+                mark={<StatusMark kind="dot" tone="bad" label="Error" />}
+                message={shown.message}
+                action={
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    aria-label="Dismiss"
+                    tooltip="Dismiss"
+                    shortcut="Esc"
+                    onClick={dismiss}
+                  >
+                    <X size={ICON.SM} />
+                  </Button>
+                }
+              />
+            </AsideInset>
           </AsideBody>
         );
 
@@ -800,69 +819,65 @@ export function AsideCapsule(): ReactElement {
         const detail = shown.lines > 0 ? `${shown.lines} lines` : `${shown.durationSec}s`;
         return (
           <AsideBody>
-            <AsideRow
-              left={
-                <>
-                  <AsideLead>Listening paused</AsideLead>
-                  <AsideMeta>{detail}</AsideMeta>
-                </>
-              }
-              right={
-                <Toolbar label="Session actions" gap="xs">
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    iconOnly
-                    aria-label="Resume"
-                    tooltip="Resume"
-                    shortcut="R"
-                    disabled={busy}
-                    onClick={() => void handleFinishListen("resume")}
-                  >
-                    <Play size={ICON.SM} />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    iconOnly
-                    aria-label="Discard"
-                    tooltip="Discard"
-                    shortcut="Esc"
-                    disabled={busy}
-                    onClick={() => void handleFinishListen("discard")}
-                  >
-                    <X size={ICON.SM} />
-                  </Button>
-                  <Button
-                    size="xs"
-                    iconOnly
-                    iconTone="primary"
-                    shape="circle"
-                    aria-label="Save to Main"
-                    tooltip="Save to Main"
-                    shortcut="↩"
-                    disabled={busy}
-                    onClick={() => {
-                      haptic("generic");
-                      void handleFinishListen("save");
-                    }}
-                  >
-                    <Check size={ICON.SM} />
-                  </Button>
-                </Toolbar>
-              }
-            />
+            <AsideInset>
+              <AsideRow
+                left={
+                  <>
+                    <AsideLead>Listening paused</AsideLead>
+                    <AsideMeta>{detail}</AsideMeta>
+                  </>
+                }
+                right={
+                  <Toolbar label="Session actions" gap="xs">
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      iconOnly
+                      aria-label="Resume"
+                      tooltip="Resume"
+                      shortcut="R"
+                      disabled={busy}
+                      onClick={() => void handleFinishListen("resume")}
+                    >
+                      <Play size={ICON.SM} />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      iconOnly
+                      aria-label="Discard"
+                      tooltip="Discard"
+                      shortcut="Esc"
+                      disabled={busy}
+                      onClick={() => void handleFinishListen("discard")}
+                    >
+                      <X size={ICON.SM} />
+                    </Button>
+                    <Button
+                      size="xs"
+                      iconOnly
+                      iconTone="primary"
+                      shape="circle"
+                      aria-label="Save to Main"
+                      tooltip="Save to Main"
+                      shortcut="↩"
+                      disabled={busy}
+                      onClick={() => {
+                        haptic("generic");
+                        void handleFinishListen("save");
+                      }}
+                    >
+                      <Check size={ICON.SM} />
+                    </Button>
+                  </Toolbar>
+                }
+              />
+            </AsideInset>
           </AsideBody>
         );
       }
     }
   };
-
-  const isCompact =
-    view?.kind === "main" &&
-    state.listen !== "listening" &&
-    state.turns.length === 0 &&
-    !view.thinking;
 
   return (
     <MotionPolicy>
@@ -873,6 +888,8 @@ export function AsideCapsule(): ReactElement {
             tabIndex={view.kind === "stopped" || view.kind === "error" ? -1 : undefined}
             className="aside-capsule"
             data-compact={isCompact ? "" : undefined}
+            data-collapsed={isCollapsed ? "" : undefined}
+            data-listening={state.listen === "listening" ? "" : undefined}
             initial={enterPose}
             animate={open ? visiblePose : exitPose}
             transition={open ? SHEET_ENTER_TRANSITION : EXIT_FAST}

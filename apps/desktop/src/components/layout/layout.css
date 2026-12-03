@@ -24,6 +24,16 @@
 .surface-panel.surface-popover[data-popover-inset="tight"] {
   --surface-inset: var(--row-inset);
 }
+.surface-panel.surface-popover[data-popover-inset]:not(.scroll-frame),
+.surface-panel.surface-popover.scroll-frame[data-popover-inset] > .popover-body {
+  padding: var(--surface-inset);
+}
+.surface-panel.surface-popover.scroll-frame > .popover-body {
+  border-radius: inherit;
+}
+.surface-panel.surface-popover.scroll-frame[data-popover-inset] > .popover-body:not(:first-child) {
+  padding-top: 0;
+}
 
 .line.line {
   display: grid;
@@ -186,6 +196,7 @@
 }
 
 [data-surface="dialog"] {
+  --r-stage: max(var(--r-floor), calc(var(--r-shell) - var(--stage-inset)));
   --surface-inset: var(--space-4);
   --text-inset: calc(var(--space-3) + var(--border-width));
   --row-inset: 0px;

@@ -272,7 +272,10 @@ interface ArdenDesktopSignatures {
     setChord: (chord: "opt-cmd" | "both-command" | "ctrl-opt") => Promise<boolean>;
     setLanguage: (language: "auto" | "en") => Promise<boolean>;
     setMuted: (muted: boolean) => Promise<boolean>;
-    resize: (contentHeight: number) => Promise<void>;
+    resize: (input: {
+      readonly height: number;
+      readonly fit: "compact" | "collapsed" | "open";
+    }) => Promise<void>;
     captureScreen: () => Promise<unknown>;
     close: () => Promise<void>;
     openChat: (sessionId: string) => Promise<void>;

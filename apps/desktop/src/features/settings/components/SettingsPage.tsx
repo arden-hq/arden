@@ -337,6 +337,16 @@ export function SettingsFigures({
   );
 }
 
+export function SettingsRowAction(
+  props: Omit<ComponentProps<typeof Button>, "size" | "variant" | "steady" | "className">
+): React.JSX.Element {
+  return (
+    <span className="inline-grid min-w-[var(--row-action-width)]">
+      <Button size="sm" variant="secondary" steady="compact" className="w-full" {...props} />
+    </span>
+  );
+}
+
 export function SettingsLink({
   children,
   onClick

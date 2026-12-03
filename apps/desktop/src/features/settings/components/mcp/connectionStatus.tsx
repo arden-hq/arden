@@ -1,10 +1,5 @@
 import { APP_EVENT, TRIGGER_TYPE, type Automation } from "@arden-hq/protocol/automations";
-import {
-  MCP_NEEDS_SIGN_IN_WORD,
-  MCP_SIGN_IN_ACTION,
-  mcpServersState,
-  type McpServer
-} from "@arden-hq/protocol/mcp";
+import { MCP_NEEDS_SIGN_IN_WORD, mcpServersState, type McpServer } from "@arden-hq/protocol/mcp";
 import { countOf } from "@arden-hq/std/count";
 import { useState, type JSX } from "react";
 import { navigateToAutomations } from "@/actions/navigation";
@@ -18,47 +13,56 @@ import { appEventLabel } from "@/domain/automation/appEvents";
 import {
   SettingsDataRow,
   SettingsLink,
+  SettingsRowAction,
   SettingsSkeleton,
   SettingsStatus,
   SettingsSwitchRow,
   SettingsTableHead
 } from "@/features/settings/components/SettingsPage";
-import {
-  CONNECTION_ACTION_LABEL,
-  connectionFailure,
-  type ConnectionActionLabel
-} from "@/features/settings/lib/mcpSetup";
+import { connectionFailure, type ConnectionActionLabel } from "@/features/settings/lib/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
+import { ICON } from "@/lib/theme/icons";
 import { useAutomations, useMcpServers } from "@/stores/server-lists";
 
-export function ConnectionAction({
-  label,
+export function ConnectionActions({
   title,
+  action,
   disabled,
-  onClick
+  onManage
 }: {
-  label: ConnectionActionLabel;
   title: string;
+  action?: { label: ConnectionActionLabel; run: () => void } | undefined;
   disabled: boolean;
-  onClick: () => void;
+  onManage?: (() => void) | undefined;
 }): JSX.Element {
-  const isNav =
-    label === CONNECTION_ACTION_LABEL.manage || label === CONNECTION_ACTION_LABEL.openSkill;
   return (
-    <Button
-      size="sm"
-      variant={!isNav && label === MCP_SIGN_IN_ACTION ? "primary" : "secondary"}
-      trailingIcon={isNav ? ChevronRight : undefined}
-      disabled={disabled}
-      onClick={onClick}
-      aria-label={
-        label === CONNECTION_ACTION_LABEL.openSkill
-          ? `Open the Skill for ${title}`
-          : `${label} ${title}`
-      }
-    >
-      {label}
-    </Button>
+    <span className="grid grid-cols-[var(--row-action-width)_var(--control-size-sm)] items-center justify-items-end gap-[var(--space-1-5)]">
+      <span>
+        {action !== undefined && (
+          <SettingsRowAction
+            disabled={disabled}
+            onClick={action.run}
+            aria-label={`${action.label} ${title}`}
+          >
+            {action.label}
+          </SettingsRowAction>
+        )}
+      </span>
+      <span>
+        {onManage !== undefined && (
+          <Button
+            iconOnly
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            onClick={onManage}
+            aria-label={`Manage ${title}`}
+          >
+            <ChevronRight size={ICON.SM} />
+          </Button>
+        )}
+      </span>
+    </span>
   );
 }
 

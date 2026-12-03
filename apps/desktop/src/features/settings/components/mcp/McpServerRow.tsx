@@ -5,7 +5,7 @@ import { reconnectMcpServer, startMcpOAuth } from "@/api/mcp";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { resolveBrandSlug } from "@/components/brand/resolveBrandSlug";
 import {
-  ConnectionAction,
+  ConnectionActions,
   ConnectionStatus
 } from "@/features/settings/components/mcp/connectionStatus";
 import { SettingsDataRow } from "@/features/settings/components/SettingsPage";
@@ -38,10 +38,7 @@ export function McpServerRow({
   const { busy, error, run } = useMutationState();
   const oauth = server.transport.type === "http" && server.transport.auth === "oauth";
 
-  let action: { label: ConnectionActionLabel; run: () => void } = {
-    label: "Manage",
-    run: onManage
-  };
+  let action: { label: ConnectionActionLabel; run: () => void } | undefined;
   if (mcpServerNeedsSignIn(server) && oauth) {
     action = {
       label: MCP_SIGN_IN_ACTION,
@@ -86,11 +83,11 @@ export function McpServerRow({
       }
       cell={<ConnectionStatus servers={[server]} />}
       end={
-        <ConnectionAction
-          label={action.label}
+        <ConnectionActions
           title={server.name}
+          action={action}
           disabled={busy}
-          onClick={action.run}
+          onManage={action === undefined ? onManage : undefined}
         />
       }
     />

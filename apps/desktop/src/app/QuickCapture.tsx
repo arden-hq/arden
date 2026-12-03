@@ -208,7 +208,7 @@ export function QuickCapture(): React.JSX.Element {
           animate={exiting ? POSE_SHEET_OUT : POSE_SHEET_VISIBLE}
           transition={exiting ? SHEET_EXIT_TRANSITION : SHEET_ENTER_TRANSITION}
           onAnimationComplete={onCardAnimationComplete}
-          className="quick-capture-card surface-sheet flex flex-col overflow-hidden rounded-panel"
+          className="quick-capture-card surface-sheet flex flex-col overflow-hidden rounded-panel shadow-[var(--shadow-window-sheet)]"
         >
           <div className="flex flex-col">
             <Collapse open={pickerOpen} mode="height">

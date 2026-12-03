@@ -53,7 +53,6 @@ import { useChatWindow } from "@/features/chat/hooks/useChatWindow";
 import type { ProposalPlace } from "@/domain/chat/proposalPlacement";
 import { useScrollEngine } from "@/hooks/useScrollEngine";
 import { selectChatEmpty } from "@/features/chat/lib/emptyChat";
-import { selectAtMainChat } from "@/stores/session-space";
 import { ChatHeadAsks, ChatLanding, ChatProposals } from "./ChatQuestions";
 import { useChatWork } from "@/features/chat/components/chatQuestionHooks";
 import { ContinuityMark } from "@/features/chat/lib/continuityMark";
@@ -102,7 +101,6 @@ export function Messages(): React.JSX.Element {
     currentSessionId === null ||
     (historyLoadedFor === currentSessionId && (!canonicalHistoryRequired || syncFailed));
   const empty = useStore(selectChatEmpty);
-  const centred = useStore((s) => !selectAtMainChat(s));
   const { engine, view, scrollRef, attachScroller } = useScrollEngine();
   useSwipeReply(scrollRef);
   const { attachContent } = engine;
@@ -451,7 +449,7 @@ export function Messages(): React.JSX.Element {
                 )}
               </div>
             )}
-            {empty && centred && <div className="chat-empty" aria-hidden />}
+            {empty && <div className="chat-empty" aria-hidden />}
           </ContinuityMark>
         </ActivityLane>
       </EdgeScroll>

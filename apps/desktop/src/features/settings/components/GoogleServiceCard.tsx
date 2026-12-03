@@ -1,7 +1,7 @@
 import type { GoogleAccount, GoogleServiceId } from "@arden-hq/protocol/google";
 import type { JSX } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
-import { ConnectionAction } from "@/features/settings/components/mcp/connectionStatus";
+import { ConnectionActions } from "@/features/settings/components/mcp/connectionStatus";
 import { SettingsDataRow, SettingsStatus } from "@/features/settings/components/SettingsPage";
 import {
   accountsForGoogleService,
@@ -48,6 +48,15 @@ export function GoogleServiceRow({
       <SettingsStatus word={`${bound.length} ${bound.length === 1 ? "account" : "accounts"}`} />
     );
 
+  const act =
+    action === "Connect"
+      ? () =>
+          void run(async () => {
+            await startAndOpenGoogleOAuth(service);
+            onManage();
+          })
+      : onManage;
+
   return (
     <SettingsDataRow
       columns="connection"
@@ -56,19 +65,11 @@ export function GoogleServiceRow({
       sub={error ?? meta.subtitle}
       cell={status}
       end={
-        <ConnectionAction
-          label={action}
+        <ConnectionActions
           title={meta.label}
           disabled={busy}
-          onClick={
-            action === "Connect"
-              ? () =>
-                  void run(async () => {
-                    await startAndOpenGoogleOAuth(service);
-                    onManage();
-                  })
-              : onManage
-          }
+          action={action === "Manage" ? undefined : { label: action, run: act }}
+          onManage={action === "Manage" ? onManage : undefined}
         />
       }
     />

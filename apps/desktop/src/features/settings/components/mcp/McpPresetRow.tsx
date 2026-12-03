@@ -10,12 +10,11 @@ import {
 import type { JSX } from "react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import {
-  ConnectionAction,
+  ConnectionActions,
   ConnectionStatus
 } from "@/features/settings/components/mcp/connectionStatus";
 import { SettingsDataRow, SettingsStatus } from "@/features/settings/components/SettingsPage";
 import {
-  CONNECTION_ACTION_LABEL,
   connectedGitHub,
   connectionFailure,
   connectionSummary,
@@ -57,10 +56,7 @@ export function McpPresetRow({
       )
     );
   const state = mcpServersState(servers);
-  let action: { label: ConnectionActionLabel; run: () => void } = {
-    label: "Manage",
-    run: onManage
-  };
+  let action: { label: ConnectionActionLabel; run: () => void } | undefined;
   if (servers.length === 0) action = { label: "Connect", run: connect };
   else if (state === "needs_auth") action = { label: MCP_SIGN_IN_ACTION, run: connect };
   else if (state === "failed")
@@ -77,22 +73,12 @@ export function McpPresetRow({
       sub={error ?? connectionSummary(servers, preset.description)}
       cell={<ConnectionStatus servers={servers} />}
       end={
-        <>
-          <ConnectionAction
-            label={action.label}
-            title={preset.title}
-            disabled={busy}
-            onClick={action.run}
-          />
-          {preset.id === "slack" && action.label !== CONNECTION_ACTION_LABEL.manage && (
-            <ConnectionAction
-              label="Manage"
-              title={preset.title}
-              disabled={busy}
-              onClick={onManage}
-            />
-          )}
-        </>
+        <ConnectionActions
+          title={preset.title}
+          action={action}
+          disabled={busy}
+          onManage={action === undefined || preset.id === "slack" ? onManage : undefined}
+        />
       }
     />
   );
@@ -120,6 +106,20 @@ export function GitHubRow({
   const line = [login, method, connection?.readOnly === false ? undefined : "Read-only"]
     .filter((part) => part !== undefined)
     .join(", ");
+  let action: { label: ConnectionActionLabel; run: () => void } | undefined;
+  if (failure !== null)
+    action = {
+      label: "Retry",
+      run: () => void run(() => reconnectEnabledServers(servers, onChanged))
+    };
+  else if (!connected)
+    action = {
+      label: "Connect",
+      run: () =>
+        void run(() =>
+          startPresetOAuth(preset.id, [], "GitHub didn’t install. Try connecting again.", onChanged)
+        )
+    };
 
   return (
     <SettingsDataRow
@@ -131,42 +131,12 @@ export function GitHubRow({
         connected ? <ConnectionStatus servers={servers} /> : <SettingsStatus word="Not connected" />
       }
       end={
-        <>
-          {failure !== null && (
-            <ConnectionAction
-              label="Retry"
-              title={preset.title}
-              disabled={busy}
-              onClick={() => void run(() => reconnectEnabledServers(servers, onChanged))}
-            />
-          )}
-          <ConnectionAction
-            label={connected ? "Manage" : "Connect"}
-            title={preset.title}
-            disabled={busy}
-            onClick={
-              connected
-                ? onManage
-                : () =>
-                    void run(() =>
-                      startPresetOAuth(
-                        preset.id,
-                        [],
-                        "GitHub didn’t install. Try connecting again.",
-                        onChanged
-                      )
-                    )
-            }
-          />
-          {!connected && (
-            <ConnectionAction
-              label="Manage"
-              title={preset.title}
-              disabled={busy}
-              onClick={onManage}
-            />
-          )}
-        </>
+        <ConnectionActions
+          title={preset.title}
+          disabled={busy}
+          action={action}
+          onManage={onManage}
+        />
       }
     />
   );

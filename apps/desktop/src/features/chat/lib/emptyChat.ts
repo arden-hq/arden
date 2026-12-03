@@ -41,3 +41,9 @@ export function selectChatEmpty(state: State): boolean {
     state.sessionView.historyLoadedFor === state.currentSessionId;
   return ready && state.order.length === 0 && !state.running;
 }
+
+export function selectChatStageCentered(state: State): boolean | null {
+  if (state.currentSessionId === null) return state.order.length === 0 && !state.running;
+  if (state.sessionView.historyLoadedFor !== state.currentSessionId) return null;
+  return state.order.length === 0 && !state.running;
+}

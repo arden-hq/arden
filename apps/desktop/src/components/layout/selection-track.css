@@ -95,5 +95,6 @@
 }
 .arden-tab-indicator[data-tab-indicator="sidebar"] {
   border-radius: var(--r-row);
-  background: color-mix(in oklab, var(--ink) 7%, transparent);
+  background: var(--state-selected-bg);
+  box-shadow: none;
 }

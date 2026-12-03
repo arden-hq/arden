@@ -45,6 +45,7 @@ import {
   SettingsError,
   SettingsLink,
   SettingsPageAction,
+  SettingsRowAction,
   SettingsSegmented,
   SettingsSettingRow,
   SettingsSkeleton,
@@ -236,7 +237,7 @@ const SYSTEM_ROWS: ReadonlyArray<{
   title: string;
   reopenId?: "fullDiskAccess" | "screenRecording";
   deniedAsOff?: boolean;
-  notDetermined?: "ask" | "askGhost" | "guide";
+  notDetermined?: "ask" | "guide";
 }> = [
   {
     id: "screenRecording",
@@ -245,7 +246,7 @@ const SYSTEM_ROWS: ReadonlyArray<{
     notDetermined: "ask"
   },
   { id: "notifications", title: "Notifications", notDetermined: "guide" },
-  { id: "microphone", title: "Microphone", notDetermined: "askGhost" }
+  { id: "microphone", title: "Microphone", notDetermined: "ask" }
 ];
 
 function StateMark({ mark }: { mark: Mark }) {
@@ -301,17 +302,15 @@ function SystemPermissionsSection(): React.JSX.Element | null {
     snapshot?.permissions.find((item) => item.id === id)?.status;
   const fullDisk = statusOf("fullDiskAccess") === "granted";
 
-  const guideBtn = (id: SystemPermissionId, label: "Turn on" | "Turn off", strong: boolean) => (
-    <Button
-      size="sm"
-      variant={strong ? "secondary" : "ghost"}
+  const guideBtn = (id: SystemPermissionId, label: "Turn on" | "Turn off") => (
+    <SettingsRowAction
       trailingIcon={ArrowUpRight}
       title="Opens System Settings"
       disabled={locked}
       onClick={() => perform(id, () => bridge.guide(id))}
     >
       {label}
-    </Button>
+    </SettingsRowAction>
   );
 
   const permRow = (
@@ -320,47 +319,44 @@ function SystemPermissionsSection(): React.JSX.Element | null {
     opts?: {
       reopenId?: "fullDiskAccess" | "screenRecording";
       deniedAsOff?: boolean;
-      notDetermined?: "ask" | "askGhost" | "guide";
+      notDetermined?: "ask" | "guide";
     }
   ) => {
     let mark: Mark = "unknown";
-    let control: ReactNode = guideBtn(id, "Turn on", false);
+    let control: ReactNode = guideBtn(id, "Turn on");
     const s = statusOf(id);
     if (s === "granted") {
       mark = "allowed";
-      control = guideBtn(id, "Turn off", false);
+      control = guideBtn(id, "Turn off");
     } else if (s === "denied") {
       if (opts?.reopenId && snapshot?.reopen.includes(opts.reopenId)) {
         mark = "reopen";
         control = (
-          <Button
-            size="sm"
+          <SettingsRowAction
             title="macOS applies this after Arden restarts"
             disabled={locked}
             onClick={() => perform("reopen", () => bridge.reopen())}
           >
             Restart Arden
-          </Button>
+          </SettingsRowAction>
         );
       } else {
         mark = opts?.deniedAsOff ? "off" : "denied";
-        control = guideBtn(id, "Turn on", !opts?.deniedAsOff);
+        control = guideBtn(id, "Turn on");
       }
     } else if (s === "notDetermined" && opts?.notDetermined) {
       mark = "notAsked";
       control =
         opts.notDetermined === "guide" ? (
-          guideBtn(id, "Turn on", false)
+          guideBtn(id, "Turn on")
         ) : (
-          <Button
-            size="sm"
-            variant={opts.notDetermined === "askGhost" ? "ghost" : undefined}
+          <SettingsRowAction
             title="macOS asks you now"
             disabled={locked}
             onClick={() => perform(id, () => bridge.guide(id))}
           >
             Allow…
-          </Button>
+          </SettingsRowAction>
         );
     }
     return (
@@ -378,32 +374,26 @@ function SystemPermissionsSection(): React.JSX.Element | null {
     .map((f) => {
       let mark: Mark = "notAsked";
       let control: ReactNode = (
-        <Button
-          size="sm"
-          variant="ghost"
+        <SettingsRowAction
           title="macOS asks you now"
           disabled={locked}
           onClick={() => perform(f.id, () => bridge.ask(f.id))}
         >
           Allow…
-        </Button>
+        </SettingsRowAction>
       );
       if (fullDisk) {
         mark = "allowed";
         control = null;
       } else if (f.status === "granted") {
         mark = "allowed";
-        control = guideBtn("files", "Turn off", false);
+        control = guideBtn("files", "Turn off");
       } else if (f.status === "denied") {
         mark = "denied";
-        control = guideBtn("files", "Turn on", true);
+        control = guideBtn("files", "Turn on");
       } else if (f.status === "asking") {
         mark = "asking";
-        control = (
-          <Button size="sm" variant="ghost" disabled>
-            Waiting for macOS
-          </Button>
-        );
+        control = <SettingsRowAction disabled>Waiting for macOS</SettingsRowAction>;
       }
       return (
         <SettingsSubRow
@@ -446,7 +436,7 @@ function SystemPermissionsSection(): React.JSX.Element | null {
         <SettingsSettingRow
           title="Location"
           lead={<StateMark mark="unknown" />}
-          control={ready ? guideBtn("location", "Turn on", false) : <SettingsSkeleton width={90} />}
+          control={ready ? guideBtn("location", "Turn on") : <SettingsSkeleton width={90} />}
         />
       </SettingsRows>
     </Section>

@@ -68,7 +68,7 @@ function chartTooltipShell(element, active = true) {
 
 function showTooltipContent(element, content, { anchor, onDisconnect }) {
   tooltipBodies.get(element)?.stop();
-  const body = el("div", { className: "scroll-frame__body" });
+  const body = el("div", { className: "scroll-frame__body popover-body" });
   body.append(content);
   element.classList.add("scroll-frame");
   element.replaceChildren(body);

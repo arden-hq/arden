@@ -4,7 +4,6 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: var(--paper);
   color: var(--ink);
   transition: opacity var(--motion-base) var(--smooth-out);
 }
@@ -56,7 +55,7 @@
   --chat-head-clear: calc(var(--chat-head-h) + var(--chat-head-pad));
   top: calc(-1 * var(--chat-head-h));
   --scroll-edge-start: calc(var(--chat-head-h) * 3);
-  --scroll-edge-end: 0px;
+  --scroll-edge-end: calc(var(--chat-bottom-h, 96px) + var(--space-6));
   padding-top: var(--chat-head-clear);
   scroll-padding-top: var(--chat-scroll-clear, var(--chat-head-clear));
   padding-bottom: calc(var(--chat-bottom-h, 96px) + var(--space-5));
@@ -77,15 +76,6 @@
 .board-chat__lane {
   min-height: 100%;
   --chat-content-gap: var(--chat-block-gap);
-}
-
-.board-chat__bottom-fade {
-  background: linear-gradient(
-    to top in oklab,
-    var(--paper) 34%,
-    color-mix(in oklab, var(--paper) 78%, transparent) 66%,
-    transparent 100%
-  );
 }
 
 .board-chat__jump {
@@ -182,19 +172,17 @@
 .board-user__bubble {
   min-inline-size: 0;
   border-radius: var(--r-shell);
-  background: light-dark(
-    color-mix(in oklab, var(--accent) 8%, var(--bubble-surface, var(--card))),
-    color-mix(in oklab, var(--accent) 20%, var(--bubble-surface, var(--card)))
-  );
-  box-shadow: var(--bubble-shadow, var(--shadow-1));
+  background: var(--user-bubble-bg);
+  box-shadow: inset 0 0 0 1px var(--user-bubble-border);
 }
 .board-assistant__bubble {
-  --assistant-bubble: light-dark(var(--sunken), var(--panel-soft));
-  --typeset-ground: var(--assistant-bubble);
+  --typeset-ground: var(--glass-ground);
   min-inline-size: 0;
+  isolation: isolate;
   border-radius: var(--r-shell);
-  background: var(--assistant-bubble);
-  box-shadow: none;
+  background: var(--glass-fill);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-glass);
 }
 .board-user__bubble,
 .board-user__images {
@@ -419,7 +407,8 @@
     :has(.board-chat__lane > .activity-lane__content > :not(:empty) ~ .chat-empty)
   )
   .board-chat__bottom-stack {
-  translate: 0 calc(-1 * max(0px, 0.5 * var(--chat-stage-h, 0px) - var(--chat-bottom-h, 0px)));
+  translate: 0
+    calc(-1 * max(0px, 0.52 * var(--chat-stage-h, 0px) - 0.5 * var(--chat-bottom-h, 0px)));
   transition: none;
 }
 
@@ -460,7 +449,7 @@
   display: flex;
   flex-direction: column;
   --strip-rim-strength: 42%;
-  --composer-lift: var(--shadow-3);
+  --composer-lift: var(--shadow-4);
   --composer-motion-duration: var(--motion-snap);
   overflow: hidden;
   border-radius: var(--r-panel);
@@ -474,7 +463,7 @@
 }
 
 .board-composer:focus-within {
-  box-shadow: var(--composer-lift), var(--focus-ring);
+  box-shadow: var(--composer-focus), var(--composer-lift);
 }
 
 .board-composer.is-working {
@@ -485,10 +474,10 @@
 }
 .board-composer.is-working:focus-within {
   box-shadow:
+    var(--composer-focus),
     var(--composer-lift),
     inset 0 0 0 var(--border-width)
-      color-mix(in oklab, var(--accent) var(--strip-rim-strength), transparent),
-    var(--focus-ring);
+      color-mix(in oklab, var(--accent) var(--strip-rim-strength), transparent);
 }
 
 .board-composer.is-drop-target {
@@ -579,6 +568,13 @@
     background-color var(--motion-snap) var(--smooth-out),
     transform var(--motion-snap) var(--smooth-out),
     opacity var(--motion-snap) var(--smooth-out);
+}
+
+.board-composer__send:is(:disabled, [aria-disabled="true"]) {
+  color: var(--send-idle-ink);
+  background: transparent;
+  box-shadow: inset 0 0 0 var(--border-width) var(--send-idle-line);
+  opacity: 1;
 }
 
 .board-composer__send:enabled:hover {
@@ -673,8 +669,6 @@
 }
 
 .agent-chat-peek {
-  --bubble-surface: var(--panel-strong);
-  --bubble-shadow: var(--shadow-3);
   --panel-substrate: var(--panel-strong);
 }
 

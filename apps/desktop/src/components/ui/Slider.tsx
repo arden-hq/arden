@@ -353,7 +353,7 @@ export function Slider(props: SliderProps): ReactNode {
     >
       <div
         ref={barRef}
-        className="group/bar absolute inset-0 overflow-hidden [contain:layout_paint] rounded-[inherit] bg-[light-dark(var(--panel-soft),var(--well))] shadow-[inset_0_0_0_1px_light-dark(color-mix(in_oklab,var(--ink)_6%,transparent),transparent)] cursor-default touch-none select-none outline-none focus-visible:shadow-[var(--focus-ring)] group-has-[.arden-slider\_\_number:focus]/slider:shadow-[var(--focus-ring)]"
+        className="group/bar absolute inset-0 overflow-hidden [contain:layout_paint] rounded-[inherit] bg-[var(--segmented-track)] shadow-[var(--segmented-track-shadow)] cursor-default touch-none select-none outline-none focus-visible:shadow-[var(--focus-ring)] group-has-[.arden-slider\_\_number:focus]/slider:shadow-[var(--focus-ring)]"
         role="slider"
         tabIndex={disabled ? -1 : 0}
         aria-label={label}
@@ -370,7 +370,7 @@ export function Slider(props: SliderProps): ReactNode {
         onKeyDown={handleKeyDown}
       >
         <span
-          className="absolute inset-y-0.5 left-0.5 w-[calc(var(--slider-at)+0.8125rem-0.125rem)] bg-[var(--control-selected-bg)] shadow-[inset_0_0_0_1px_light-dark(color-mix(in_oklab,var(--ink)_10%,transparent),transparent)] pointer-events-none transition-[width] duration-[var(--motion-base)] ease-[var(--smooth-out)] group-[.is-dragging]/slider:transition-none group-[.is-instant]/slider:transition-none"
+          className="absolute inset-y-0.5 left-0.5 w-[calc(var(--slider-at)+0.8125rem-0.125rem)] bg-[var(--control-selected-bg)] shadow-[var(--control-selected-shadow)] pointer-events-none transition-[width] duration-[var(--motion-base)] ease-[var(--smooth-out)] group-[.is-dragging]/slider:transition-none group-[.is-instant]/slider:transition-none"
           {...CORNER.fill}
           aria-hidden="true"
         />

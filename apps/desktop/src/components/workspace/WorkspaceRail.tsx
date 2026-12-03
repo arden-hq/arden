@@ -18,7 +18,7 @@ export function WorkspaceRail({
     <aside
       {...CORNER.edge}
       className={classes(
-        "workspace-rail relative flex min-w-0 min-h-0 h-full flex-col overflow-hidden pt-[var(--shell-titlebar-height)] px-[var(--rail-fill-inset)] pb-[var(--row-inset)] text-ink-soft bg-[var(--panel)] [&_svg]:[stroke-width:1.25] [&_button:focus-visible]:outline-none [&_button:focus-visible]:shadow-[var(--focus-ring-inset)]",
+        "workspace-rail relative flex min-w-0 min-h-0 h-full flex-col overflow-hidden pt-[var(--shell-titlebar-height)] px-[var(--rail-fill-inset)] pb-[var(--stage-inset)] text-ink-soft bg-[var(--panel)] [&_svg]:[stroke-width:1.25] [&_button:focus-visible]:outline-none [&_button:focus-visible]:shadow-[var(--focus-ring-inset)]",
         ROW_LIST
       )}
       aria-label={label}

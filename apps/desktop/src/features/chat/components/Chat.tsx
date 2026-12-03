@@ -355,12 +355,6 @@ export function Chat({
           <div className="board-chat__under">
             <div className="board-chat__body">
               <ChatFindBar sessionId={sessionId} />
-              <div
-                aria-hidden
-                {...CHAT_BOTTOM_READER}
-                className="board-chat__bottom-fade absolute left-0 right-0 bottom-0 pointer-events-none z-[var(--z-raised)]"
-                style={{ height: "calc(var(--chat-bottom-h, 96px) + 24px)" }}
-              />
               {sessionId ? (
                 <ChatQuestions key={sessionId} sessionId={sessionId}>
                   <Messages />

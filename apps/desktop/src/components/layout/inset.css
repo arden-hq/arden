@@ -2,7 +2,8 @@
   padding: var(--space-4) var(--memory-review-inline);
 }
 [data-inset="home-page"] {
-  padding: var(--space-6) var(--space-8) var(--space-5);
+  padding: calc(var(--stage-chrome-center) - var(--control-size-sm) / 2) var(--space-8)
+    var(--space-5);
 }
 [data-inset="home-tile"] {
   padding: var(--tile-pad-block) var(--tile-pad-inline) var(--tile-pad-block-end);

@@ -79,9 +79,9 @@ img:is(.site-favicon, .external-link__favicon, .browser-mark) {
   padding-block: var(--space-2);
 }
 
-:where(.surface-popover[data-popover-inset="menu"])
+:where(.surface-popover[data-popover-inset])
   :where(
-    :has(> :is(.menu-row, [role^="menuitem"]), > * > :is(.menu-row, [role^="menuitem"]):only-child)
+    :has(> :is(.list-row, [role^="menuitem"]), > * > :is(.list-row, [role^="menuitem"]):only-child)
   ) {
   display: flex;
   flex-direction: column;

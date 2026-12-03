@@ -53,6 +53,17 @@ function parseFrontWindow(value) {
   };
 }
 
+const ASIDE_FITS = /** @type {const} */ (["compact", "collapsed", "open"]);
+
+/** @param {unknown} value @returns {{ height: number, fit: (typeof ASIDE_FITS)[number] } | undefined} */
+function asideFit(value) {
+  if (!isRecord(value)) return undefined;
+  const height = fieldOf(value, "height");
+  const fit = ASIDE_FITS.find((candidate) => candidate === fieldOf(value, "fit"));
+  if (typeof height !== "number" || !Number.isFinite(height) || fit === undefined) return undefined;
+  return { height, fit };
+}
+
 /**
  * @param {{ ok: boolean, status: number, data: unknown, text?: string }} res
  * @param {string} fallback
@@ -153,7 +164,7 @@ function createOrderedAudioSender(sendBatch) {
  *   asideWindow: {
  *     present: (payload: Record<string, unknown>, options?: { focus?: boolean }) => void,
  *     emit?: (payload: Record<string, unknown>) => void,
- *     resize?: (contentHeight: number) => void,
+ *     resize?: (input: { height: number, fit: "compact" | "collapsed" | "open" }) => void,
  *     isVisible?: () => boolean,
  *     isFocused?: () => boolean,
  *     getWindowId?: () => number | undefined,
@@ -934,8 +945,9 @@ function createAsideHost({ app, systemPreferences, localService, asideWindow, tr
           setChord: (_event, next) => typeof next === "string" && setChord(next),
           setLanguage: (_event, next) => typeof next === "string" && setLanguage(next),
           setMuted: (_event, next) => setMuted(next === true),
-          resize: (_event, height) => {
-            if (typeof height === "number") asideWindow.resize?.(height);
+          resize: (_event, input) => {
+            const fit = asideFit(input);
+            if (fit !== undefined) asideWindow.resize?.(fit);
           },
           captureScreen: () => captureScreen(),
           close: () => {

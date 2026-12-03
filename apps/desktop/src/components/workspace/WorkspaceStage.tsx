@@ -69,7 +69,7 @@ export function WorkspaceStage({
     <motion.div
       ref={ref}
       style={{ x }}
-      className="workspace-stage absolute inset-0 overflow-hidden"
+      className="workspace-stage absolute inset-0 z-[var(--z-raised)] overflow-hidden"
     >
       {children}
     </motion.div>

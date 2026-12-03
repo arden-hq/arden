@@ -62,6 +62,7 @@ const THEME_VARS = [
   "--r-shell",
   "--r-row",
   "--r-floor",
+  "--control-size-sm",
   "--shadow-sm",
   "--shadow-md",
   "--shadow-pop",

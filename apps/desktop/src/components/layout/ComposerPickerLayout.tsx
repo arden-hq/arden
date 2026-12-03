@@ -11,7 +11,7 @@ export function ComposerPickerLayout({
   return (
     <div
       ref={ref}
-      className="surface-panel surface-popover absolute inset-x-[var(--content-gutter)] bottom-full mb-2 overflow-hidden"
+      className="surface-panel surface-popover [--surface-inset:var(--space-1-5)] absolute inset-x-[var(--content-gutter)] bottom-full mb-2 overflow-hidden"
     >
       {children}
     </div>
@@ -26,7 +26,7 @@ export function ComposerPickerSection({
   children: ReactNode;
 }): JSX.Element {
   return (
-    <div className="py-1.5 px-1.5 [&>.list-row]:[--row-pad-inline:var(--space-2)] [&>.list-row]:[--row-lead-size:var(--row-lead-glyph)] [&>.list-row]:[--row-gap:var(--row-gap-regular)]">
+    <div className="flex flex-col gap-y-[var(--list-gap)] p-[var(--surface-inset)] [&>.list-row]:[--row-pad-inline:var(--space-2)] [&>.list-row]:[--row-lead-size:var(--row-lead-glyph)] [&>.list-row]:[--row-gap:var(--row-gap-regular)]">
       {title !== undefined && (
         <Caption
           as="div"
@@ -43,7 +43,7 @@ export function ComposerPickerSection({
 export function ComposerPickerStatus({ children }: { children: ReactNode }): JSX.Element {
   return (
     <div
-      className="py-2 px-[calc(var(--space-1-5)+var(--space-2)+var(--row-lead-glyph)+var(--row-gap-regular))] text-muted text-metadata"
+      className="py-2 px-[calc(var(--surface-inset)+var(--space-2)+var(--row-lead-glyph)+var(--row-gap-regular))] text-muted text-metadata"
       role="status"
     >
       {children}
@@ -53,7 +53,7 @@ export function ComposerPickerStatus({ children }: { children: ReactNode }): JSX
 
 export function ComposerPickerFooter({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <div className="flex items-center gap-3 py-1.5 px-[calc(var(--space-1-5)+var(--space-2)+var(--row-lead-glyph)+var(--row-gap-regular))] bg-[color-mix(in_oklab,var(--panel-soft)_60%,transparent)] text-muted text-[length:var(--text-2xs)] select-none [&>:last-child]:ms-auto [&>:is(:first-child,:last-child)]:shrink-0">
+    <div className="flex items-center gap-3 py-1.5 px-[calc(var(--surface-inset)+var(--space-2)+var(--row-lead-glyph)+var(--row-gap-regular))] bg-[color-mix(in_oklab,var(--panel-soft)_60%,transparent)] text-muted text-[length:var(--text-2xs)] select-none [&>:last-child]:ms-auto [&>:is(:first-child,:last-child)]:shrink-0">
       {children}
     </div>
   );

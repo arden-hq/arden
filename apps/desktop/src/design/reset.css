@@ -9,7 +9,7 @@ body {
 }
 body {
   color: var(--ink);
-  background: var(--paper);
+  background: var(--shell-bg);
   font: var(--text-body)/var(--leading-body) var(--sans);
 }
 button {

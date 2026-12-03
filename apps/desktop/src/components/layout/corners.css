@@ -230,11 +230,16 @@
   --r-6: var(--r-kind);
 }
 
+/* The browser clamps a row radius to half the row height, so a container of rows
+   caps its radius at inset + that half to keep the corner gap equal to the edge gap. */
+:is(.surface-peek, .surface-popover[data-popover-inset]) {
+  --r-row-fit: min(var(--r-row), var(--list-row-height, var(--control-size-sm)) / 2);
+}
 .surface-peek {
-  --r-kind: min(
-    var(--r-panel),
-    calc(var(--surface-inset) + min(var(--r-control), var(--control-size-sm) / 2))
-  );
+  --r-kind: min(var(--r-panel), calc(var(--surface-inset) + var(--r-row-fit)));
+}
+.surface-popover[data-popover-inset] {
+  --r-kind: min(var(--r-menu), calc(var(--surface-inset) + var(--r-row-fit)));
 }
 
 [data-r-kind="control"] {

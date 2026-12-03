@@ -14,6 +14,7 @@ import { Markdown } from "@/components/ui/Markdown";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { PendingText } from "@/components/ui/PendingText";
 import { StatusMark } from "@/components/ui/StatusMark";
+import { StageGrain } from "@/components/workspace/StageGrain";
 import { MOTION } from "@/lib/motion/tokens";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 import { usePresentedPaint } from "@/lib/react/useFrames";
@@ -76,6 +77,15 @@ export function AsideBody({
 }): ReactElement {
   return (
     <div className="aside-capsule__body" data-compact={compact ? "" : undefined}>
+      {children}
+    </div>
+  );
+}
+
+export function AsideInset({ children }: { readonly children: ReactNode }): ReactElement {
+  return (
+    <div className="aside-capsule__inset">
+      <StageGrain centered={false} dimmed />
       {children}
     </div>
   );
@@ -194,16 +204,14 @@ export function AsideSwitchRow({
 
 export function AsideWell({
   contentKey,
-  recessed = true,
   children
 }: {
   readonly contentKey: string;
-  readonly recessed?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
   const { scrollRef, onScroll } = useStickToBottom(contentKey);
   return (
-    <div className="aside-capsule__well scroll-frame" data-recessed={recessed ? "" : undefined}>
+    <div className="aside-capsule__well scroll-frame">
       <EdgeScroll
         ref={scrollRef}
         onScroll={onScroll}
@@ -241,13 +249,11 @@ export function AsideTranscript({
 
 export function AsideThread({
   turns,
-  frame,
   tools,
   job,
   empty
 }: {
   readonly turns: readonly AsideTurnItem[];
-  readonly frame: "well" | "open";
   readonly tools: ReactNode;
   readonly job?: ReactNode;
   readonly empty?: string;
@@ -257,7 +263,7 @@ export function AsideThread({
   }
   const lastIndex = turns.length - 1;
   return (
-    <div className="aside-capsule__thread" data-frame={frame}>
+    <div className="aside-capsule__thread">
       {turns.map((turn, index) => {
         const latest = index === lastIndex;
         return (

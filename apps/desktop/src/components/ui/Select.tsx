@@ -134,7 +134,7 @@ export function Select<T extends string>({
               <BaseSelect.List
                 ref={listRef}
                 aria-label={listName}
-                className="scroll-frame__body outline-none"
+                className="scroll-frame__body popover-body outline-none"
               >
                 {options.map((opt) => (
                   <BaseSelect.Item

@@ -79,10 +79,12 @@
   --radius-menu: var(--r-menu);
   --radius-panel: var(--r-panel);
   --radius-shell: var(--r-shell);
+  --radius-stage: var(--r-stage);
 
   --shadow-sm: var(--shadow-2);
   --shadow-md: var(--shadow-3);
   --shadow-pop: var(--shadow-5);
+  --shadow-window: var(--shadow-window-card);
 
   --animate-roll-in: rollIn var(--motion-base) var(--smooth-out);
   --animate-fade-in: fadeIn var(--motion-base) var(--smooth-out);

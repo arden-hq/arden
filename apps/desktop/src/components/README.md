@@ -16,7 +16,7 @@ Props live in each file. `ui/README.md` has the details per primitive,
 | --- | --- | --- |
 | **Surfaces and layout** | | |
 | Name plate | `layout/NamePlate` (`lead`, name as child) | A muted plate holding a lead mark and an ellipsized name: the orb picker's sidebar-row preview. No className or style. |
-| Pane split | `layout/PaneSplit` (`nav`, `contentRef`, content as children) | A fixed-width sunken navigation column with an edge beside a content pane that fills the rest: the Settings view. Its nav scroller wears `EdgeScroll` look `navigation`. No className or style. |
+| Pane split | `layout/PaneSplit` (`nav`, `ground`, `contentRef`, content as children) | A fixed-width navigation column on the shell ground, with no edge, beside a content pane held in an inset stage card (the chat stage's paper and shadow; inside a dialog its radius is the dialog radius minus the stage inset, floored at the tag radius, so the corners stay concentric); `ground` paints under the content, such as the stage grain: the Settings modal. Its nav scroller wears `EdgeScroll` look `navigation`. No className or style. |
 | Field row | `layout/FieldRow` (`fields` 1 or 2, `ends` 1 or 2) | A row of inputs with trailing buttons: equal-width field tracks, auto-width end tracks, the shared field gap (key and value lists with Replace and Remove). |
 | QR code | `layout/QrCode` (`QrCode` `value`, `label`; `QrPlaceholder` `busy`) | A scannable code at a fixed 184px, always dark on light, or its empty box with an optional message and button inside. |
 | Ended slider | `layout/EndedSlider` (`ends`, a `Slider` as child) | A full-width slider with a start and an end caption beneath it (orb Zoom, Aberration, Focus). No className or style. |

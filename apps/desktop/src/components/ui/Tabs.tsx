@@ -20,7 +20,7 @@ const LIST_CLASS: Record<Variant, string> = {
   plain: "flex",
   sidebar: "flex",
   segmented:
-    "arden-segmented [--surface-radius:var(--r-control)] justify-self-start self-start inline-flex items-center rounded-[var(--surface-radius)] bg-[var(--well)] data-[fill=true]:flex data-[fill=true]:w-full",
+    "arden-segmented [--surface-radius:var(--r-control)] justify-self-start self-start inline-flex items-center rounded-[var(--surface-radius)] bg-[var(--segmented-track)] shadow-[var(--segmented-track-shadow)] data-[fill=true]:flex data-[fill=true]:w-full",
   pill: PILL_TABS_CLASS
 };
 type Size = "sm" | "md" | "lg";
@@ -215,7 +215,7 @@ export function createTabs<T extends string>(): {
       if (variant === "plain") {
         return "arden-tab relative z-[var(--z-raised)]";
       }
-      return "group relative z-[var(--z-raised)] inline-flex items-center justify-center flex-1 min-h-[calc(var(--control-size-sm)-var(--selection-track-padding)*2)] [[data-size=md]_&]:min-h-[calc(var(--control-size-md)-var(--selection-track-padding)*2)] [[data-size=lg]_&]:min-h-[calc(var(--control-size-lg)-var(--selection-track-padding)*2)] px-[var(--tab-inline-padding)] text-muted text-[length:var(--text-label)] font-medium whitespace-nowrap [transition:color_var(--tabs-dur)_var(--smooth-out),transform_var(--motion-snap)_var(--smooth-out)] aria-selected:text-ink [[data-size=lg]_&]:px-3.5 [[data-size=lg]_&]:text-[length:var(--text-body)]";
+      return "group relative z-[var(--z-raised)] inline-flex items-center justify-center flex-1 min-h-[calc(var(--control-size-sm)-var(--selection-track-padding)*2)] [[data-size=md]_&]:min-h-[calc(var(--control-size-md)-var(--selection-track-padding)*2)] [[data-size=lg]_&]:min-h-[calc(var(--control-size-lg)-var(--selection-track-padding)*2)] px-[var(--tab-inline-padding)] text-muted text-[length:var(--text-label)] font-medium whitespace-nowrap [transition:color_var(--tabs-dur)_var(--smooth-out),transform_var(--motion-snap)_var(--smooth-out)] hover:text-ink-soft aria-selected:text-ink [[data-size=lg]_&]:px-3.5 [[data-size=lg]_&]:text-[length:var(--text-body)]";
     }
 
     function tabContentClass(variant: typeof ctx.variant): string {

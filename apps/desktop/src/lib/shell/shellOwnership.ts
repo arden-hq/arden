@@ -34,7 +34,7 @@ export function resolveSidebarCollapsed(
   return prefs.sidebarHidden || (layout.narrow && !narrowExpanded);
 }
 
-const SIDEBAR_CARD_TOP_MIN = 48;
+const SIDEBAR_CARD_TOP_MIN = 52;
 const SIDEBAR_CARD_EDGE = 8;
 
 export function snapSidebarDock(

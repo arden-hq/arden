@@ -20,6 +20,7 @@ import { TabPanels } from "@/components/ui/TabPanels";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { GoogleConnectionManage } from "@/features/settings/components/GoogleConnectionManage";
 import { GoogleServiceRow } from "@/features/settings/components/GoogleServiceCard";
+import { ConnectionActions } from "@/features/settings/components/mcp/connectionStatus";
 import { GitHubManage, McpPresetManage } from "@/features/settings/components/mcp/McpPresetManage";
 import { GitHubRow, McpPresetRow } from "@/features/settings/components/mcp/McpPresetRow";
 import { McpServerRow } from "@/features/settings/components/mcp/McpServerRow";
@@ -212,14 +213,11 @@ export function ConnectionsTab(): React.JSX.Element {
                 columns="connection"
                 title="Google client"
                 end={
-                  <Button
-                    size="sm"
-                    variant="quiet"
-                    aria-label="Google client settings"
-                    onClick={() => setView({ kind: "googleClient" })}
-                  >
-                    Settings
-                  </Button>
+                  <ConnectionActions
+                    title="Google client"
+                    disabled={false}
+                    onManage={() => setView({ kind: "googleClient" })}
+                  />
                 }
               />
             </SettingsRows>
@@ -320,7 +318,7 @@ export function ConnectionsTab(): React.JSX.Element {
     body = (
       <Stack gap="view">
         <SettingsPageAction>
-          <Button size="md" variant="quiet" onClick={() => setView({ kind: "add" })}>
+          <Button size="md" onClick={() => setView({ kind: "add" })}>
             Add a connection
           </Button>
         </SettingsPageAction>

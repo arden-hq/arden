@@ -37,6 +37,7 @@ import { StorageTab } from "@/features/settings/components/StorageTab";
 import { ToolsTab } from "@/features/settings/components/ToolsTab";
 import { UsageTab } from "@/features/settings/components/UsageTab";
 import { VaultTab } from "@/features/settings/components/VaultTab";
+import { StageGrain } from "@/components/workspace/StageGrain";
 import { readStoredText, writeStoredText } from "@/lib/data/storage";
 import { copyLinkEntry } from "@/lib/menu/menuEntries";
 import { isAppSettingsTab } from "@/lib/navigation/appDestination";
@@ -137,6 +138,7 @@ export function SettingsModal(): React.JSX.Element {
     <PageModal open={open} onClose={closeSettings} ariaLabel="Settings" size="xxl" fullHeight>
       <PaneSplit
         contentRef={contentRef}
+        ground={<StageGrain centered={false} dimmed />}
         nav={
           <>
             <SurfaceHead title="Settings" row />

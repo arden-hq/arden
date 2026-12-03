@@ -13,11 +13,12 @@ import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { PreparedRouteView } from "@/components/workspace/PreparedRouteView";
 import { ShellNav } from "@/components/workspace/ShellNav";
 import { SidebarResizeHandle } from "@/components/workspace/SidebarResizeHandle";
+import { StageGrain } from "@/components/workspace/StageGrain";
 import { WorkspaceRouteHost } from "@/components/workspace/WorkspaceRouteHost";
 import { WorkspaceStage } from "@/components/workspace/WorkspaceStage";
 import { LiveUpdatesStatus } from "@/features/automations";
 import { BrowserBackgroundPreview, BrowserPane, BrowserViewPlacer } from "@/features/browser";
-import { Chat } from "@/features/chat";
+import { Chat, selectChatStageCentered } from "@/features/chat";
 import { MainLanding, SpaceRoom } from "@/features/spaces";
 import { ServiceBanner, ServiceUpdating } from "@/features/service-status";
 import { BrowserProcedures } from "@/features/browser-procedures";
@@ -51,6 +52,8 @@ export function WorkspaceShell({
   readonly syncSessionId: string | null;
 }): React.JSX.Element {
   const { route, sidebar, browser } = shell;
+  const chatCentered = useStore(selectChatStageCentered);
+  const isChatWorkspace = route.workspace === "chat" || route.workspace === "space";
   const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
   const liveUpdatesFailed = useStore((s) => s.automationStream.phase === "failed");
@@ -113,6 +116,7 @@ export function WorkspaceShell({
           }
           className="board-shell-content"
         >
+          <StageGrain centered={isChatWorkspace ? chatCentered : false} dimmed={!isChatWorkspace} />
           <WorkspaceStage
             geometryKey={`${sidebar.collapsed}:${sidebarDockSide}:${route.workspace}:${browser.active && !browser.expanded}:${browser.expanded}`}
             routeKey={route.key}

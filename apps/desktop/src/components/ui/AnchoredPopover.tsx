@@ -397,9 +397,7 @@ export function AnchoredPopover({
               "surface-panel surface-popover fixed",
               isContextMenu && "arden-context-menu",
               size !== undefined && POPOVER_SIZE_CLASS[size],
-              capped
-                ? "scroll-frame p-0"
-                : (isMenu || padding !== undefined) && "p-[var(--surface-inset)]",
+              capped && "scroll-frame",
               menuSize !== undefined && MENU_SIZE_CLASS[menuSize],
               className
             )}
@@ -440,15 +438,8 @@ export function AnchoredPopover({
               <div
                 ref={body}
                 className={clsx(
-                  "min-w-0 [overflow-wrap:break-word] [&>*]:min-w-0 [&>*]:max-w-full",
-                  capped
-                    ? "flex-1 min-h-0 overflow-y-auto flex flex-col gap-[inherit]"
-                    : "contents",
-                  capped &&
-                    (isMenu || padding !== undefined) &&
-                    (title !== undefined
-                      ? "pt-0 px-[var(--surface-inset)] pb-[var(--surface-inset)]"
-                      : "p-[var(--surface-inset)]")
+                  "popover-body min-w-0 [overflow-wrap:break-word] [&>*]:min-w-0 [&>*]:max-w-full",
+                  capped ? "flex-1 min-h-0 overflow-y-auto flex flex-col gap-[inherit]" : "contents"
                 )}
               >
                 {children}

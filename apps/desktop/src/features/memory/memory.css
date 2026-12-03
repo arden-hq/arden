@@ -8,13 +8,13 @@
   --memory-compact-chrome-left: 7.375rem;
   isolation: isolate;
   color: var(--ink);
-  background: var(--paper);
+  background: transparent;
 }
 
 .memory-surface .memory-ws {
   --mw-ctx-w: var(--peek-width);
   --mw-head-height: 3rem;
-  --mw-chrome-top: calc((var(--mw-head-height) - var(--document-strip-block-size)) / 2);
+  --mw-chrome-top: calc(var(--stage-chrome-center) - var(--document-strip-block-size) / 2);
   --mw-peek-top: var(--memory-peek-top);
   --mw-space-height: calc(var(--control-size-sm) + 6px);
   position: relative;
@@ -25,7 +25,7 @@
   min-height: 0;
   overflow: hidden;
   color: var(--ink);
-  background: var(--paper);
+  background: transparent;
 }
 
 .memory-surface .memory-ws :focus-visible {
@@ -64,7 +64,7 @@
 .memory-surface .mw-tab-strip {
   position: absolute;
   top: var(--mw-chrome-top);
-  left: max(0px, calc(1.25rem - var(--sidebar-gap)));
+  left: 1.25rem;
   z-index: var(--z-sticky);
   max-width: calc(
     100% - 2.5rem - var(--memory-instrument-current-width) - var(--instrument-layout-gap)
@@ -72,10 +72,6 @@
   height: var(--document-strip-block-size);
   display: flex;
   align-items: center;
-}
-
-.board-shell-content[data-sidebar-hidden="true"] .memory-surface .mw-tab-strip {
-  left: var(--chrome-chat-title-inset);
 }
 
 .mw-tab-menu {
@@ -95,7 +91,7 @@
 
 .memory-surface .mw-instruments {
   position: absolute;
-  top: calc((var(--mw-head-height) - var(--mw-space-height)) / 2);
+  top: calc(var(--stage-chrome-center) - var(--mw-space-height) / 2);
   right: 1.25rem;
   z-index: var(--z-sticky);
   width: var(--memory-instrument-current-width);

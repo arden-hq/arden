@@ -113,7 +113,7 @@ body {
 body {
   min-width: 320px;
   min-height: 0;
-  background: var(--color-bg);
+  background: var(--shell-bg);
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: var(--text-body);
@@ -429,6 +429,7 @@ button,
   .surface-panel {
     --surface-radius: var(--r-panel);
     --typeset-ground: var(--panel-substrate, var(--card));
+    --group-fill: var(--group-fill-panel);
 
     position: relative;
     isolation: isolate;
@@ -460,6 +461,8 @@ button,
   }
   .surface-sheet {
     --typeset-ground: var(--sheet);
+    --group-fill: var(--group-fill-sheet);
+    --sunken: var(--sunken-sheet);
     background: var(--sheet);
     box-shadow: var(--shadow-sheet);
   }
@@ -502,6 +505,7 @@ button,
     --surface-inset: var(--space-2);
     --surface-radius: var(--r-self);
     --typeset-ground: var(--floating);
+    --group-fill: var(--group-fill-peek);
     border-radius: var(--surface-radius);
     background: var(--floating);
     box-shadow: var(--shadow-5);

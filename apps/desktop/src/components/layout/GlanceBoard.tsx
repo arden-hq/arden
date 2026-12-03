@@ -46,7 +46,7 @@ export function GlancePage({
   return (
     <section
       ref={ref}
-      className='w-full max-w-320 h-full box-border overflow-x-hidden overflow-y-auto [.board-shell-content[data-sidebar-hidden="true"]_&]:pt-[var(--shell-titlebar-height)]'
+      className="w-full max-w-320 h-full box-border overflow-x-hidden overflow-y-auto"
       data-inset="home-page"
       aria-label={label}
     >
@@ -57,7 +57,7 @@ export function GlancePage({
 
 export function GlanceBar({ children }: { children: ReactNode }): ReactElement {
   return (
-    <div className="mx-1 mt-0 mb-2.5 type-[400_var(--text-label)/1.4_var(--sans)] text-whisper [&_button]:type-[inherit] [&_button]:text-muted [&_button]:py-0.5 [&_button]:px-0 [&_button]:rounded-mark [&_button]:cursor-default [&_button:hover]:text-ink [&_button:focus-visible]:outline-none [&_button:focus-visible]:shadow-[var(--focus-ring)]">
+    <div className="flex items-center min-h-[var(--control-size-sm)] mx-1 mt-0 mb-2.5 type-[400_var(--text-label)/1.4_var(--sans)] text-whisper [&_button]:type-[inherit] [&_button]:text-muted [&_button]:py-0.5 [&_button]:px-0 [&_button]:rounded-mark [&_button]:cursor-default [&_button:hover]:text-ink [&_button:focus-visible]:outline-none [&_button:focus-visible]:shadow-[var(--focus-ring)]">
       {children}
     </div>
   );

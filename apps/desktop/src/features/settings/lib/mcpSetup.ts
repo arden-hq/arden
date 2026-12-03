@@ -25,7 +25,7 @@ export type McpClientImportReceipt =
 
 export type McpClientApp = "slack" | "github";
 
-export const CONNECTION_ACTION_LABEL = {
+const CONNECTION_ACTION_LABEL = {
   connect: "Connect",
   retry: "Retry",
   manage: "Manage",
