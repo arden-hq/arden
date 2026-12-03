@@ -26,6 +26,7 @@ const EMULATE_SETTLE_MS = 80;
  * @typedef {NativeViewLike & {
  *   webContents: {
  *     isDestroyed: () => boolean,
+ *     getURL?: () => string,
  *     enableDeviceEmulation: (parameters: any) => void,
  *     disableDeviceEmulation: () => void,
  *     close: () => void,
@@ -126,7 +127,8 @@ function createBrowserViews({ View, WebContentsView }) {
       /** @type {ReturnType<typeof layoutFor>} */
       let appliedLayout = null;
       let emulated = false;
-      let committed = false;
+      const initialUrl = typeof contents.getURL === "function" ? contents.getURL() : "";
+      let committed = Boolean(adopted && initialUrl && initialUrl !== "about:blank");
       /** @type {ReturnType<typeof setTimeout> | null} */
       let emulateTimer = null;
 
@@ -163,10 +165,12 @@ function createBrowserViews({ View, WebContentsView }) {
         appliedLayout = layout;
         emulated = true;
       };
-      contents.on("did-navigate", () => {
+      const markCommitted = () => {
         committed = true;
         if (layout !== null) emulate();
-      });
+      };
+      contents.on("did-navigate", markCommitted);
+      contents.on("dom-ready", markCommitted);
 
       const hide = () => {
         if (emulateTimer !== null) emulate();

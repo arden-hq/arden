@@ -266,7 +266,7 @@ function useStill(tabRef: string | null, url: string): string | undefined {
 }
 
 const RESIZE_CAPTURE_MS = 140;
-const SETTLE_CAPTURE_MS = 400;
+const SETTLE_CAPTURE_MS = 150;
 const GEOMETRY = new Set(["left", "right", "top", "bottom", "width", "height"]);
 
 function useBoxGliding(box: RefObject<HTMLElement | null>, mounted: boolean): boolean {

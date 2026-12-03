@@ -360,6 +360,7 @@ export function BrowserPane({
                 aria-expanded={tabsOpen}
                 data-active={tabsOpen || otherWorking || undefined}
                 onPointerEnter={() => warmPaneStill(tab.tab_ref, tab.url)}
+                onPointerDown={() => warmPaneStill(tab.tab_ref, tab.url)}
                 onClick={() => setTabsOpen((was) => !was)}
               >
                 <span className="browser-pane__tabs-stack">

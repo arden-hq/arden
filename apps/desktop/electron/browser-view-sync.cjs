@@ -156,8 +156,7 @@ class BrowserViewSync {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), STILL_TIMEOUT_MS);
     const operation = captureBrowserStill(contents, {
-      signal: controller.signal,
-      viewScale: tab?.viewScale ?? 1
+      signal: controller.signal
     });
     const capture = operation
       .catch(() => null)

@@ -4,6 +4,7 @@ import { castMode, CAST_MODE, createScreencast } from "../electron/browser-scree
 import { wakeTab } from "../electron/browser-residency.ts";
 import type { BrowserTab as MainBrowserTab } from "../electron/browser-tab.cjs";
 import { BrowserViewSync } from "../electron/browser-view-sync.cjs";
+import { captureBrowserStill } from "../electron/browser-capture.cjs";
 import { createBrowserViews } from "../electron/browser-views.cjs";
 import {
   agentInBrowserTab,
@@ -385,5 +386,36 @@ describe("browser perf and residency invariants", () => {
     expect(roundView?.radius).toBe(14);
     expect(webView?.bounds).toEqual({ x: 0, y: 14, width: 520, height: 816 });
     expect(webView?.radius).toBe(0);
+  });
+
+  test("captureBrowserStill returns non-empty capture regardless of zoom rounding and rejects empty images", async () => {
+    const ok = await captureBrowserStill(
+      {
+        capturePage: async () => ({
+          isEmpty: () => false,
+          getSize: () => ({ width: 1600, height: 1400 }),
+          toJPEG: () => Buffer.from("jpeg-bytes")
+        })
+      },
+      { signal: new AbortController().signal }
+    );
+    expect(ok).toEqual({
+      data_url: `data:image/jpeg;base64,${Buffer.from("jpeg-bytes").toString("base64")}`,
+      width: 1600,
+      height: 1400
+    });
+
+    await expect(
+      captureBrowserStill(
+        {
+          capturePage: async () => ({
+            isEmpty: () => true,
+            getSize: () => ({ width: 0, height: 0 }),
+            toJPEG: () => Buffer.alloc(0)
+          })
+        },
+        { signal: new AbortController().signal }
+      )
+    ).rejects.toThrow("Empty browser snapshot");
   });
 });

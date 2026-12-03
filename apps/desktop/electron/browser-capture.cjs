@@ -1,6 +1,5 @@
 const { formatBytes } = require("./vendor/std.cjs");
 const { BLANK_PAGE } = require("./browser-url-policy.cjs");
-const { isRecord } = require("./unknown.cjs");
 const { visiblePanes } = require("./browser-placements.ts");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -70,10 +69,19 @@ async function captureBrowserPane(placements, tabs) {
 }
 
 /**
- * @param {Pick<import("electron").WebContents, "executeJavaScript" | "capturePage">} contents
- * @param {{ signal: AbortSignal, viewScale: number }} options
+ * @param {{
+ *   capturePage: (
+ *     rect?: import("electron").Rectangle,
+ *     opts?: { stayHidden?: boolean, stayAwake?: boolean }
+ *   ) => Promise<{
+ *     isEmpty: () => boolean,
+ *     getSize: () => { width: number, height: number },
+ *     toJPEG: (quality: number) => Buffer,
+ *   }>
+ * }} contents
+ * @param {{ signal: AbortSignal }} options
  */
-function captureBrowserStill(contents, { signal, viewScale }) {
+function captureBrowserStill(contents, { signal }) {
   /** @type {() => void} */
   let abort = () => {};
   /** @type {Promise<never>} */
@@ -84,36 +92,15 @@ function captureBrowserStill(contents, { signal, viewScale }) {
   });
   const work = Promise.resolve().then(async () => {
     signal.throwIfAborted();
-    /** @type {unknown} */
-    const viewport = await contents.executeJavaScript(
-      "({width:innerWidth,height:innerHeight,density:devicePixelRatio})"
-    );
-    signal.throwIfAborted();
-    if (
-      !isRecord(viewport) ||
-      typeof viewport.width !== "number" ||
-      !Number.isFinite(viewport.width) ||
-      viewport.width <= 0 ||
-      typeof viewport.height !== "number" ||
-      !Number.isFinite(viewport.height) ||
-      viewport.height <= 0 ||
-      typeof viewport.density !== "number" ||
-      !Number.isFinite(viewport.density) ||
-      viewport.density <= 0
-    )
-      throw new Error("No browser viewport");
     const image = await contents.capturePage(undefined, { stayHidden: true, stayAwake: true });
     signal.throwIfAborted();
+    if (image.isEmpty()) throw new Error("Empty browser snapshot");
     const bitmap = image.getSize();
-    if (
-      Math.abs(bitmap.width - viewport.width * viewport.density * viewScale) > 1 ||
-      Math.abs(bitmap.height - viewport.height * viewport.density * viewScale) > 1
-    )
-      throw new Error("The browser snapshot did not match its viewport");
+    if (bitmap.width <= 0 || bitmap.height <= 0) throw new Error("Empty browser snapshot");
     return {
       data_url: `data:image/jpeg;base64,${image.toJPEG(80).toString("base64")}`,
-      width: viewport.width,
-      height: viewport.height
+      width: bitmap.width,
+      height: bitmap.height
     };
   });
   return Promise.race([work, cancelled]).finally(() => signal.removeEventListener("abort", abort));
