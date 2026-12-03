@@ -254,6 +254,8 @@ export const contextExecutionSchemaSection = {
       usage_json TEXT CHECK(usage_json IS NULL OR json_valid(usage_json)), admitted_at TEXT, responded_at TEXT,
       PRIMARY KEY (run_id, sample_id)
     )`,
+    "ALTER TABLE run_model_usage ADD COLUMN served_model TEXT",
+    "ALTER TABLE run_model_usage ADD COLUMN stop_reason TEXT",
     `CREATE TABLE execution_budgets (
       budget_id TEXT PRIMARY KEY CHECK(length(budget_id) > 0),
       generation INTEGER NOT NULL DEFAULT 0 CHECK(generation >= 0),

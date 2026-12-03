@@ -346,7 +346,13 @@ const account = Effect.fn("RunUsage.account")(function* (sql: SqlClient.SqlClien
 
 export const recordModelRunUsage = Effect.fn("RunUsage.recordResponse")(function* (
   sql: SqlClient.SqlClient,
-  input: { readonly runId: string; readonly sampleId: string; readonly usage: Usage }
+  input: {
+    readonly runId: string
+    readonly sampleId: string
+    readonly usage: Usage
+    readonly servedModel?: string | undefined
+    readonly stopReason?: string | undefined
+  }
 ) {
   const encoded = JSON.stringify(input.usage)
   const [existing] = yield* sql<{ readonly usage_json: string | null }>`
@@ -362,10 +368,13 @@ export const recordModelRunUsage = Effect.fn("RunUsage.recordResponse")(function
     })
   }
   const respondedAt = DateTime.formatIso(yield* DateTime.now)
-  yield* sql`INSERT INTO run_model_usage (run_id, sample_id, usage_json, responded_at)
-    VALUES (${input.runId}, ${input.sampleId}, ${encoded}, ${respondedAt})
+  const servedModel = input.servedModel ?? null
+  const stopReason = input.stopReason ?? null
+  yield* sql`INSERT INTO run_model_usage (run_id, sample_id, usage_json, responded_at, served_model, stop_reason)
+    VALUES (${input.runId}, ${input.sampleId}, ${encoded}, ${respondedAt}, ${servedModel}, ${stopReason})
     ON CONFLICT (run_id, sample_id) DO UPDATE SET
-      usage_json = excluded.usage_json, responded_at = excluded.responded_at
+      usage_json = excluded.usage_json, responded_at = excluded.responded_at,
+      served_model = excluded.served_model, stop_reason = excluded.stop_reason
       WHERE run_model_usage.usage_json IS NULL`
   yield* account(sql, input.runId)
 })

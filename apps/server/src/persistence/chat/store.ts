@@ -356,6 +356,8 @@ export class ChatWriteStore extends Context.Service<
       readonly runId: string
       readonly sampleId: string
       readonly usage: RunTerminalResult["usage"]
+      readonly servedModel?: string | undefined
+      readonly stopReason?: string | undefined
     }) => Effect.Effect<void, ChatWriteFailure>
     readonly recordLocalInstructions: (input: {
       readonly runId: string

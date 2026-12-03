@@ -72,6 +72,7 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
     onProviderChange,
     onKeepAwake,
     onLoginPath,
+    onComputerCursor,
     onStartupPhase,
     credentialBroker,
     credentialVault,
@@ -171,7 +172,14 @@ export function createServerSupervisor(options?: ServerSupervisorOptions): Serve
         run,
         daemon,
         daemonLog,
-        hooks: { onKeepAwake, onLoginPath, onOperationalEvent, onProviderChange, onStartupPhase },
+        hooks: {
+          onKeepAwake,
+          onLoginPath,
+          onComputerCursor,
+          onOperationalEvent,
+          onProviderChange,
+          onStartupPhase
+        },
         relay,
         googleOAuthClient,
         announcedOperationalKeys,

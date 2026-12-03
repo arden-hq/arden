@@ -677,7 +677,12 @@ export const makeLoopChatRunner = (config: LoopChatRunnerOptions): ChatRunner =>
           onResponse: async (response, messages, change) => {
             seenMessages = messages
             await meter.measure("accounting", () =>
-              input.recordModelUsage({ sampleId: meter.sampleId(), usage: responseUsage(response) })
+              input.recordModelUsage({
+                sampleId: meter.sampleId(),
+                usage: responseUsage(response),
+                servedModel: response.message.origin?.model ?? response.model,
+                stopReason: response.finish_reason ?? undefined
+              })
             )
             const inputTokens = usageInputTokens(response.usage)
             if (inputTokens > 0) {

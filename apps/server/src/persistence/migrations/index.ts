@@ -45,6 +45,7 @@ import { spaceArchiveApprovalRefs } from "./0216_space_archive_approval_refs.js"
 import { handoffRole } from "./0217_handoff_role.js"
 import { asideModelRole } from "./0218_aside_model_role.js"
 import { savedScripts } from "./0219_saved_scripts.js"
+import { runModelUsageServedStop } from "./0220_run_model_usage_served_stop.js"
 
 export const FOREIGN_KEY_CHECK = {
   enforced: "enforced",
@@ -112,7 +113,8 @@ export const migrations: ReadonlyArray<Migration> = [
   spaceArchiveApprovalRefs,
   handoffRole,
   asideModelRole,
-  savedScripts
+  savedScripts,
+  runModelUsageServedStop
 ]
 
 export const checkMigrationOrder = (list: ReadonlyArray<Migration>): number => {

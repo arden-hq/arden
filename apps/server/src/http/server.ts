@@ -176,7 +176,8 @@ const composeServer = (
   const vaultKeys = VaultKeys.layer(options.vaultKeys)
   const computer = ComputerService.layer({
     pauseFile: root.computerPause,
-    installRoot: root.computer
+    installRoot: root.computer,
+    onCursor: options.onComputerCursor
   })
   const completion = StructuredCompletion.layer.pipe(
     Layer.provide(modelProvider),

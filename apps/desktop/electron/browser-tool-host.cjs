@@ -2,6 +2,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { captureBrowserScreenshot } = require("./browser-capture.cjs");
 const { refuseHandedOver } = require("./browser-card-gate.cjs");
+const { createClipboardGuard } = require("./browser-clipboard-guard.cjs");
 const { downloadStartedNote, waitForDownload } = require("./browser-downloads.ts");
 const { answerForAgent } = require("./browser-permissions.ts");
 const { createBrowserPointer } = require("./browser-pointer.cjs");
@@ -242,6 +243,7 @@ function snapshotTargets(value) {
  * @param {{
  *   manager: BrowserToolManager,
  *   adapter: BrowserToolAdapter,
+ *   clipboard?: import("./browser-clipboard-guard.cjs").ClipboardLike | null,
  *   siteSecrets?: () => BrowserSiteSecrets | null,
  *   cardPayments?: () => BrowserCardPayments | null,
  *   onTypedSecret?: (notice: { sessionId: string, origin: string }) => void,
@@ -251,6 +253,7 @@ function snapshotTargets(value) {
 function createBrowserToolHost({
   manager,
   adapter,
+  clipboard = null,
   siteSecrets = () => null,
   cardPayments = () => null,
   onTypedSecret = () => {},
@@ -258,6 +261,7 @@ function createBrowserToolHost({
 }) {
   if (!manager || !adapter) throw new TypeError("Browser manager and adapter are required");
   const pointer = createBrowserPointer();
+  const clipboardGuard = createClipboardGuard(clipboard);
   const secrets = createSiteSecretTools({
     manager,
     adapter,
@@ -686,11 +690,18 @@ function createBrowserToolHost({
       );
     }
     if (typeof tabRef === "string") busyTabs.add(tabRef);
-    try {
-      if (raw?.scope !== undefined) manager.applyScope(parseScopeSnapshot(raw.scope));
-      const out = await learning.capture(raw?.sessionId, record(raw?.operation), () =>
+    const mutatesPage =
+      operation.type === OPERATION_TYPE.act ||
+      operation.type === OPERATION_TYPE.pointer ||
+      operation.type === OPERATION_TYPE.upload ||
+      operation.type === OPERATION_TYPE.cardCheckout;
+    const executeRun = () =>
+      learning.capture(raw?.sessionId, record(raw?.operation), () =>
         secrets.redact(raw?.sessionId, tabRef, () => run(rawRequest, options))
       );
+    try {
+      if (raw?.scope !== undefined) manager.applyScope(parseScopeSnapshot(raw.scope));
+      const out = mutatesPage ? await clipboardGuard.guard(executeRun) : await executeRun();
       return {
         ...out,
         result: truncateText(out.result, MAX_RESULT_CHARS),

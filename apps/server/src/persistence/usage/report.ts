@@ -77,6 +77,8 @@ interface StoredModelCall {
   readonly usage: StoredRunUsage | null
   readonly admitted_at: string | null
   readonly responded_at: string | null
+  readonly served_model: string | null
+  readonly stop_reason: string | null
 }
 
 interface StoredRunTiming {

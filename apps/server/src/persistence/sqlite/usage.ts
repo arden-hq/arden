@@ -354,6 +354,8 @@ interface ModelCallRow {
   readonly cost: number | null
   readonly admitted_at: string | null
   readonly responded_at: string | null
+  readonly served_model: string | null
+  readonly stop_reason: string | null
 }
 
 const withCost = (cost: number | null) => (cost === null ? {} : { cost })
@@ -490,7 +492,8 @@ export const makeUsageStore = Effect.fn("SqliteUsageStore.make")(function* ({
             json_extract(usage_json, '$.cache_read') AS cache_read,
             json_extract(usage_json, '$.cache_write') AS cache_write,
             json_extract(usage_json, '$.total') AS total,
-            json_extract(usage_json, '$.cost') AS cost, admitted_at, responded_at
+            json_extract(usage_json, '$.cost') AS cost, admitted_at, responded_at,
+            served_model, stop_reason
           FROM run_model_usage WHERE run_id IN ${sql.in(runs.map((r) => r.run_id))} ORDER BY rowid`
         const callsByRun = Map.groupBy(calls, (call) => call.run_id)
         return {
@@ -515,7 +518,9 @@ export const makeUsageStore = Effect.fn("SqliteUsageStore.make")(function* ({
             calls: (callsByRun.get(run.run_id) ?? []).map((call) => ({
               usage: callUsage(call),
               admitted_at: call.admitted_at,
-              responded_at: call.responded_at
+              responded_at: call.responded_at,
+              served_model: call.served_model,
+              stop_reason: call.stop_reason
             }))
           }))
         } satisfies StoredSessionUsage

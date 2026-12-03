@@ -54,6 +54,7 @@ export const RunPolicySchema = Schema.Struct({
   approval_mode: Schema.optionalKey(ApprovalModeSchema),
   google_accounts: Schema.NullOr(GoogleAccountGrantsSchema),
   resource_sessions: Schema.optionalKey(Schema.Array(SessionResourceReachSchema)),
+  allowed_apps: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   space: Schema.NullOr(
     Schema.Struct({
       space_id: Schema.NonEmptyString,

@@ -24,15 +24,23 @@ const addResponse = (
 export const meteredModelCall = <A, E, R>(
   usage: UsageStore["Service"],
   call: ModelCallUsage & { readonly modelId: string },
-  run: (onResponse: (response: Pick<CompletionResponse, "usage">) => void) => Effect.Effect<A, E, R>
+  run: (
+    onResponse: (
+      response: Pick<CompletionResponse, "usage"> & {
+        readonly model?: CompletionResponse["model"]
+        readonly message?: CompletionResponse["message"]
+      }
+    ) => void
+  ) => Effect.Effect<A, E, R>
 ): Effect.Effect<A, E, R> =>
   Effect.suspend(() => {
     let tally: UsageTokens | undefined
+    let servedModel: string | undefined
     const record = Effect.suspend(() =>
       tally === undefined
         ? Effect.void
         : usage
-            .recordModelCall({ ...call, usage: tally })
+            .recordModelCall({ ...call, modelId: servedModel ?? call.modelId, usage: tally })
             .pipe(
               Effect.catchCause((cause) =>
                 Effect.logWarning("Could not record model-call usage", { kind: call.kind, cause })
@@ -41,5 +49,7 @@ export const meteredModelCall = <A, E, R>(
     )
     return run((response) => {
       tally = addResponse(tally, response.usage)
+      const actual = response.message?.origin?.model ?? response.model
+      if (actual !== undefined && actual.length > 0) servedModel = actual
     }).pipe(Effect.ensuring(record))
   })

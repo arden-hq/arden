@@ -161,6 +161,8 @@ export interface ChatRunnerInput {
   readonly recordModelUsage: (input: {
     readonly sampleId: string
     readonly usage: RunUsage
+    readonly servedModel?: string | undefined
+    readonly stopReason?: string | undefined
   }) => Promise<void>
   readonly keepStopped: (messages: ReadonlyArray<ChatRunnerMessage>) => void
   readonly tools: ChatRunnerTools

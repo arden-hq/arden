@@ -565,7 +565,9 @@ const makeChatWriteStore = (deps: ChatStoreDeps): ChatWriteStore["Service"] => {
         Schema.Struct({
           runId: Schema.NonEmptyString,
           sampleId: Schema.NonEmptyString,
-          usage: StoredRunUsageSchema
+          usage: StoredRunUsageSchema,
+          servedModel: Schema.optionalKey(Schema.String),
+          stopReason: Schema.optionalKey(Schema.String)
         }),
         input,
         "checkpoint"

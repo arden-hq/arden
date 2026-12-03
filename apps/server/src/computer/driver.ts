@@ -17,7 +17,13 @@ import { McpStdioTransport } from "../mcp/transport.js"
 import { currentMillis } from "../runtime/clock.js"
 import { NATIVE_DRIVER_TOOL, NativeObservations } from "./contract.js"
 import { CUA_RELEASE, verifyCuaApp } from "./install.js"
-import { appBundles, nativeCallRefusal, windowCall, withoutOwnApps } from "./own-windows.js"
+import {
+  appIdentities,
+  nativeCallRefusal,
+  windowCall,
+  withoutOwnApps,
+  type AppIdentity
+} from "./own-windows.js"
 
 const executeFile = promisify(execFile)
 const CUA_OVERLAY_IDLE_HIDE_MS = 1000
@@ -88,7 +94,7 @@ export class NativeDriver {
   #permissions: ComputerSetup["permissions"] = { kind: "idle" }
   #permissionJob: Promise<void> | undefined
   #app: { pid: number; at: number; metadata: ComputerApp } | undefined
-  readonly #bundles = new Map<number, { readonly bundle: string; readonly at: number }>()
+  readonly #bundles = new Map<number, { readonly identity: AppIdentity; readonly at: number }>()
 
   constructor(
     readonly resolveApp: (signal: AbortSignal) => Promise<string>,
@@ -160,7 +166,8 @@ export class NativeDriver {
     signal: AbortSignal,
     operation: (
       call: (name: string, args: Readonly<Record<string, Schema.Json>>) => Promise<CallToolResult>
-    ) => Promise<A>
+    ) => Promise<A>,
+    options?: { readonly allowedApps?: ReadonlyArray<string> | undefined }
   ): Promise<A> {
     const epoch = this.#epoch.signal
     const app = this.#connection?.app ?? (await this.resolveApp(AbortSignal.any([signal, epoch])))
@@ -184,13 +191,13 @@ export class NativeDriver {
         return await operation(async (name, args) => {
           try {
             active.throwIfAborted()
-            const refusal = await this.#ownWindowRefusal(name, args, send)
+            const refusal = await this.#ownWindowRefusal(name, args, send, options?.allowedApps)
             if (refusal !== undefined)
               return { isError: true, content: [{ type: "text", text: refusal }] }
             const result = await windowCall(name, args, this.ownPid, send)
             if (name !== NATIVE_DRIVER_TOOL.listApps) return result
             this.#learnBundles(result)
-            return withoutOwnApps(result, this.ownPid)
+            return withoutOwnApps(result, this.ownPid, options?.allowedApps)
           } catch (cause) {
             this.observations.clear()
             await this.#disconnect()
@@ -205,18 +212,19 @@ export class NativeDriver {
 
   #learnBundles(result: CallToolResult): void {
     const at = currentMillis()
-    for (const [pid, bundle] of appBundles(result.structuredContent))
-      this.#bundles.set(pid, { bundle, at })
+    for (const [pid, identity] of appIdentities(result.structuredContent))
+      this.#bundles.set(pid, { identity, at })
   }
 
   async #ownWindowRefusal(
     name: string,
     args: Readonly<Record<string, Schema.Json>>,
-    send: (name: string, args: Readonly<Record<string, Schema.Json>>) => Promise<CallToolResult>
+    send: (name: string, args: Readonly<Record<string, Schema.Json>>) => Promise<CallToolResult>,
+    allowedApps?: ReadonlyArray<string>
   ): Promise<string | undefined> {
-    const known = (pid: number): string | undefined => {
+    const known = (pid: number): AppIdentity | undefined => {
       const entry = this.#bundles.get(pid)
-      return entry !== undefined && currentMillis() - entry.at < 5_000 ? entry.bundle : undefined
+      return entry !== undefined && currentMillis() - entry.at < 5_000 ? entry.identity : undefined
     }
     if (
       typeof args.pid === "number" &&
@@ -226,7 +234,7 @@ export class NativeDriver {
       const listed = await send(NATIVE_DRIVER_TOOL.listApps, {})
       if (!listed.isError) this.#learnBundles(listed)
     }
-    return nativeCallRefusal(args, this.ownPid, known)
+    return nativeCallRefusal(args, this.ownPid, known, allowedApps)
   }
 
   async stop(): Promise<void> {

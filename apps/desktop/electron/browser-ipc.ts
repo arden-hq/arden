@@ -2,6 +2,7 @@ import path from "node:path";
 import type {
   App,
   BrowserWindow,
+  Clipboard,
   Dialog,
   IpcMain,
   Notification,
@@ -62,6 +63,9 @@ export function createDesktopBrowser({
   WebContentsView: ViewClass,
   dialog,
   shell,
+  clipboard,
+  blockedLoopbackPorts,
+  onCursorTheme,
   getWindow
 }: {
   app: App;
@@ -69,6 +73,9 @@ export function createDesktopBrowser({
   WebContentsView: typeof WebContentsView;
   dialog: Pick<Dialog, "showMessageBox">;
   shell: Pick<Shell, "openExternal">;
+  clipboard?: Clipboard;
+  blockedLoopbackPorts?: () => ReadonlySet<number>;
+  onCursorTheme?: (theme: unknown) => void;
   getWindow: () => BrowserWindow | null;
 }): DesktopBrowser {
   const views = createBrowserViews({ WebContentsView: ViewClass });
@@ -144,7 +151,8 @@ export function createDesktopBrowser({
       }),
       siteGrants: createSiteGrants({
         file: path.join(app.getPath("userData"), "browser-site-permissions.json")
-      })
+      }),
+      ...(blockedLoopbackPorts === undefined ? {} : { blockedLoopbackPorts })
     });
     manager.view.setPresented(presented);
   }
@@ -174,6 +182,7 @@ export function createDesktopBrowser({
       toolHost = createBrowserToolHost({
         manager: agentManager(browserManager),
         adapter: agentAdapter,
+        clipboard: clipboard ?? null,
         siteSecrets: () => siteSecrets,
         cardPayments: () => cardPayments,
         onTypedSecret: noticeTypedSecret,
@@ -215,7 +224,10 @@ export function createDesktopBrowser({
         setPlacements: (event, placements) =>
           manager?.view.setPlacements(placements, event.sender.getZoomFactor()),
         setPreviewTab: (_event, tabRef) => manager?.view.setPreviewTab(tabRef),
-        setCursorTheme: (_event, theme) => cursor.setTheme(theme),
+        setCursorTheme: (_event, theme) => {
+          cursor.setTheme(theme);
+          onCursorTheme?.(theme);
+        },
         setContext: (_event, context) => {
           if (context === null) manager?.clearActiveContext();
           else manager?.setActiveContext(context.sessionId, context.snapshot);

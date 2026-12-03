@@ -98,6 +98,8 @@ function createKeyProxy({
   let started;
   /** @type {http.Server | undefined} */
   let server;
+  /** @type {number | null} */
+  let listeningPort = null;
   const upstreamRoots =
     upstreamCa.length === 0 ? undefined : [...tls.rootCertificates, ...upstreamCa];
 
@@ -133,6 +135,7 @@ function createKeyProxy({
         server = listener;
         const address = listener.address();
         if (address === null || typeof address === "string") return reject(new Error("No port"));
+        listeningPort = address.port;
         resolve({ port: address.port, caFile, caBundleFile });
       });
     });
@@ -480,9 +483,17 @@ function createKeyProxy({
     server?.closeAllConnections();
     started = undefined;
     server = undefined;
+    listeningPort = null;
   }
 
-  return Object.freeze({ session, end, endAll, close, certificate: authority.certificate });
+  return Object.freeze({
+    session,
+    end,
+    endAll,
+    close,
+    port: () => listeningPort,
+    certificate: authority.certificate
+  });
 }
 /** @param {number} status @param {string} message */
 function statusLine(status, message) {

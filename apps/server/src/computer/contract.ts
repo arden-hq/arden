@@ -423,17 +423,24 @@ export function nativeDelivery(action: NativeAction): NativeDelivery {
   return action.delivery
 }
 
+const RectSchema = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+  w: Schema.Number,
+  h: Schema.Number
+})
+
 const Visual = Schema.Struct({
   screenshot_frame_valid: Schema.Literal(true),
   screenshot_width: Schema.Number.check(Schema.isGreaterThan(0)),
   screenshot_height: Schema.Number.check(Schema.isGreaterThan(0)),
+  frame: Schema.optionalKey(RectSchema),
   elements: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
         element_token: Schema.String,
-        screenshot_frame: Schema.optionalKey(
-          Schema.Struct({ x: Schema.Number, y: Schema.Number, w: Schema.Number, h: Schema.Number })
-        )
+        frame: Schema.optionalKey(RectSchema),
+        screenshot_frame: Schema.optionalKey(RectSchema)
       })
     )
   )
@@ -443,17 +450,73 @@ export type NativeVisual = Omit<typeof Visual.Type, "elements"> & {
   readonly elements: NonNullable<(typeof Visual.Type)["elements"]>
 }
 
+export type ComputerCursorEvent =
+  | {
+      readonly kind: "move"
+      readonly x: number
+      readonly y: number
+      readonly label: string
+      readonly click: boolean
+    }
+  | { readonly kind: "hide" }
+
 export function nativeVisual(state: unknown): NativeVisual | undefined {
   if (!isVisual(state)) return undefined
   return {
     screenshot_frame_valid: true,
     screenshot_width: state.screenshot_width,
     screenshot_height: state.screenshot_height,
-    elements: (state.elements ?? []).map(({ element_token, screenshot_frame }) => ({
+    ...(state.frame === undefined ? {} : { frame: state.frame }),
+    elements: (state.elements ?? []).map(({ element_token, frame, screenshot_frame }) => ({
       element_token,
+      ...(frame === undefined ? {} : { frame }),
       ...(screenshot_frame === undefined ? {} : { screenshot_frame })
     }))
   }
+}
+
+export function nativeDesktopPoint({
+  action,
+  visual
+}: {
+  action: NativeAction
+  visual: NativeVisual | undefined
+}): { readonly x: number; readonly y: number } | undefined {
+  if (visual === undefined) return undefined
+  const mapScreenshot = (sx: number, sy: number) => {
+    const win = visual.frame
+    if (win === undefined || win.w <= 0 || win.h <= 0) return undefined
+    return {
+      x: win.x + (sx / visual.screenshot_width) * win.w,
+      y: win.y + (sy / visual.screenshot_height) * win.h
+    }
+  }
+  if (action.action === NATIVE_ACTION.pixel_click) return mapScreenshot(action.x, action.y)
+  if (action.action === NATIVE_ACTION.drag) return mapScreenshot(action.to_x, action.to_y)
+  if (!("element" in action) || action.element === undefined) {
+    const win = visual.frame
+    return win !== undefined && win.w > 0 && win.h > 0
+      ? { x: win.x + win.w / 2, y: win.y + win.h / 2 }
+      : undefined
+  }
+  const entry = visual.elements.find((e) => e.element_token === action.element)
+  if (entry?.frame !== undefined && entry.frame.w > 0 && entry.frame.h > 0) {
+    return {
+      x: entry.frame.x + entry.frame.w / 2,
+      y: entry.frame.y + entry.frame.h / 2
+    }
+  }
+  if (
+    entry?.screenshot_frame !== undefined &&
+    entry.screenshot_frame.w > 0 &&
+    entry.screenshot_frame.h > 0
+  ) {
+    return mapScreenshot(
+      entry.screenshot_frame.x + entry.screenshot_frame.w / 2,
+      entry.screenshot_frame.y + entry.screenshot_frame.h / 2
+    )
+  }
+  return undefined
 }
 
 const UNLOCATED: ComputerFeedback = { kind: "unlocated" }

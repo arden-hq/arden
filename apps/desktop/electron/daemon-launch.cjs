@@ -31,7 +31,7 @@ const LOG_LEVEL_RETAINED = new Set(["WARN", "ERROR"]);
  *   run: { desired: boolean, generation: number, readyAt: number | null, current: import("./server-supervisor-config.ts").RunningDaemon | null, connection: Readonly<import("./server-supervisor-config.ts").ServerConnection> | null, state: Readonly<import("./server-supervisor-config.ts").ServerState> },
  *   daemon: Readonly<{ processes: Pick<typeof import("electron").utilityProcess, "fork">, modulePath: string, databasePath: string, rendererOrigin: string, version: string }>,
  *   daemonLog: ReturnType<typeof import("./daemon-log.cjs").createDaemonLog>,
- *   hooks: Pick<ReturnType<typeof import("./server-supervisor-config.ts").resolveSupervisorOptions>, "onKeepAwake" | "onLoginPath" | "onOperationalEvent" | "onProviderChange" | "onStartupPhase">,
+ *   hooks: Pick<ReturnType<typeof import("./server-supervisor-config.ts").resolveSupervisorOptions>, "onKeepAwake" | "onLoginPath" | "onComputerCursor" | "onOperationalEvent" | "onProviderChange" | "onStartupPhase">,
  *   relay: (message: unknown, context: import("./daemon-request-relay.cjs").RelayContext) => boolean,
  *   googleOAuthClient: unknown,
  *   announcedOperationalKeys: Set<string>,
@@ -84,6 +84,7 @@ function launchDaemon(host, attempt) {
       if (run.current?.generation === launchGeneration) {
         endKeySessions();
         hooks.onKeepAwake(false);
+        hooks.onComputerCursor({ kind: "hide" });
       }
       if (kill) child?.kill();
       const failureDetail = detail ?? lastDiagnostic;
@@ -376,6 +377,7 @@ function launchDaemon(host, attempt) {
         if (run.current?.generation !== launchGeneration) return;
         endKeySessions();
         hooks.onKeepAwake(false);
+        hooks.onComputerCursor({ kind: "hide" });
         brokerAbort.abort();
         run.current = null;
         run.connection = null;

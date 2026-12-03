@@ -52,6 +52,8 @@ export type ModelProviderOptions = Pick<
   | "transcription"
 >
 
+import type { ComputerCursorEvent } from "../computer/contract.js"
+
 export interface PowerHost {
   readonly keepAwake: (hold: boolean) => void
   readonly onSleep: (listener: (asleep: boolean) => void) => () => void
@@ -62,4 +64,5 @@ export interface HostedServerOptions extends ServerOptions {
   readonly browserBroker?: BrowserBroker | undefined
   readonly vaultKeys?: VaultKeyBroker | undefined
   readonly power?: PowerHost | undefined
+  readonly onComputerCursor?: ((event: ComputerCursorEvent) => void) | undefined
 }

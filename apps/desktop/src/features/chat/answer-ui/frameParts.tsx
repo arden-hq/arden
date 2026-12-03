@@ -23,6 +23,7 @@ import {
 } from "@/features/chat/lib/srcdoc";
 import { useMutationState } from "@/hooks/useMutationState";
 import { downloadText } from "@/lib/dom/sessionExport";
+import { buildStaticHtmlSnapshot } from "@/features/chat/lib/staticSnapshot";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
 import { useAfterFrames } from "@/lib/react/useFrames";
 import { useLatest } from "@/lib/react/useLatest";
@@ -193,7 +194,7 @@ export const AppPart: ComponentRenderer<PartProps<"App">> = ({ props }) => {
             title="Export as an HTML file"
             onClick={() =>
               downloadText({
-                content: srcdoc,
+                content: buildStaticHtmlSnapshot(srcdoc),
                 filename: `${exportName}.html`,
                 mediaType: "text/html"
               })

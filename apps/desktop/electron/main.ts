@@ -42,6 +42,7 @@ import {
   RENDERER_ORIGIN
 } from "./renderer-protocol.ts";
 import { createDesktopBrowser } from "./browser-ipc.ts";
+import { createComputerCursorOverlay } from "./computer-cursor-overlay.ts";
 import { createContextMenus } from "./context-menu.ts";
 import { createCredentialVault } from "./credential-vault.cjs";
 import {
@@ -246,6 +247,7 @@ registerRendererScheme(protocol);
 const getMainWindow = () => mainWindow.current();
 const trust = createRendererTrust({ devServerUrl, getMainWindow });
 let keepAwakeBlocker: number | null = null;
+const computerCursor = createComputerCursorOverlay({ BrowserWindow, screen });
 const localService = createLocalService({
   createSupervisor: createServerSupervisor,
   utilityProcess,
@@ -268,6 +270,7 @@ const localService = createLocalService({
     }
   },
   onLoginPath: (loginPath) => userTerminals.setPath(loginPath),
+  onComputerCursor: (signal) => computerCursor.handle(signal),
   onStateChange: () => serviceTray.refresh(),
   onProviderChange: () => {
     for (const window of BrowserWindow.getAllWindows()) {
@@ -276,12 +279,31 @@ const localService = createLocalService({
     }
   }
 });
+const blockedLoopbackPorts = (): ReadonlySet<number> => {
+  const ports = new Set<number>();
+  const servicePort = localService.port();
+  if (servicePort !== null) ports.add(servicePort);
+  const proxyPort = vaultHost?.proxyPort() ?? null;
+  if (proxyPort !== null) ports.add(proxyPort);
+  if (devServerUrl) {
+    try {
+      const parsed = new URL(devServerUrl);
+      const devPort = Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
+      if (Number.isInteger(devPort) && devPort > 0) ports.add(devPort);
+    } catch {}
+  }
+  return ports;
+};
+
 const browser = createDesktopBrowser({
   app,
   session,
   WebContentsView,
   dialog,
   shell,
+  clipboard,
+  blockedLoopbackPorts,
+  onCursorTheme: (theme) => computerCursor.setTheme(theme),
   getWindow: getMainWindow
 });
 const links = createLinkRouter({ shell, browser });
@@ -662,6 +684,7 @@ const appLifecycle = {
     quitPending = (async () => {
       try {
         systemPermissions?.dispose();
+        computerCursor.dispose();
         await localService.stop(reason);
       } catch (error) {
         console.error(`[arden server] graceful stop failed: ${errorMessage(error)}`);

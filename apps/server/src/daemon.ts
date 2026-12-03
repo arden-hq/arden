@@ -311,6 +311,9 @@ const start = async (input: unknown): Promise<void> => {
       browserBroker: browserBridge,
       vaultKeys: credentialVaultBridge.keys,
       power,
+      onComputerCursor: (event) => {
+        postUnlessHostGone({ type: "computer_cursor", event })
+      },
       onModelListChange: () => {
         postUnlessHostGone({ type: "provider_changed", route: providerRoute })
       }

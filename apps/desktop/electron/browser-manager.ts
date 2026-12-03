@@ -59,8 +59,12 @@ const ACTION_LIMIT = 120;
 const FAVICON_URL_LIMIT = 2_048;
 const FAVICON_PROTOCOLS = new Set(["http:", "https:"]);
 
-function navigationUrl(tab: { localRoot: string | null; localPdf: boolean }, value: unknown) {
-  const url = tabUrl(tab, value);
+function navigationUrl(
+  tab: { localRoot: string | null; localPdf: boolean },
+  value: unknown,
+  blockedLoopbackPorts: ReadonlySet<number> | null = null
+) {
+  const url = tabUrl(tab, value, blockedLoopbackPorts);
   if (url.startsWith("file:")) htmlPagePath(url);
   return url;
 }
@@ -77,14 +81,16 @@ async function loadUntilReady(
   {
     signal,
     userAgent,
-    localRoot = null
+    localRoot = null,
+    blockedLoopbackPorts = null
   }: {
     signal?: AbortSignal | undefined;
     userAgent?: string | undefined;
     localRoot?: string | null;
+    blockedLoopbackPorts?: ReadonlySet<number> | null;
   } = {}
 ): Promise<void> {
-  const target = normalizeBrowserUrl(url, localRoot);
+  const target = normalizeBrowserUrl(url, localRoot, blockedLoopbackPorts);
   if (signal?.aborted) throw navigationAbortError();
   await new Promise<void>((resolve, reject) => {
     let settled = false;
@@ -224,7 +230,8 @@ function bindGuest(
     permissions,
     openTab,
     adoptTab,
-    destroyed
+    destroyed,
+    blockedLoopbackPorts
   }: {
     profile: BrowserProfile;
     emit: () => void;
@@ -238,6 +245,7 @@ function bindGuest(
       adopted: WebContents;
     }) => void;
     destroyed: (tab: BrowserTab) => void;
+    blockedLoopbackPorts?: () => ReadonlySet<number>;
   },
   tab: BrowserTab,
   contents: WebContents
@@ -273,7 +281,7 @@ function bindGuest(
   contents.on("render-process-gone", revise);
   const validateNavigation = (event: { preventDefault(): void }, target: string) => {
     try {
-      tabUrl(tab, target);
+      tabUrl(tab, target, blockedLoopbackPorts?.() ?? null);
     } catch {
       event.preventDefault();
     }
@@ -289,7 +297,7 @@ function bindGuest(
   });
   contents.setWindowOpenHandler((details) => {
     try {
-      normalizeBrowserUrl(details.url);
+      normalizeBrowserUrl(details.url, null, blockedLoopbackPorts?.() ?? null);
     } catch {
       return { action: "deny" };
     }
@@ -337,6 +345,7 @@ export interface BrowserManagerOptions {
   onTabClosed?: (tabRef: string) => void;
   siteGrants?: SiteGrants;
   choosePasskey?: PasskeyChooser;
+  blockedLoopbackPorts?: () => ReadonlySet<number>;
 }
 
 export class BrowserManager {
@@ -388,6 +397,9 @@ export class BrowserManager {
     profile = createProfile(this._options.session, profileId, {
       permissions: this.permissions,
       tabOf: (contents) => this._tabOf(contents),
+      ...(this._options.blockedLoopbackPorts === undefined
+        ? {}
+        : { blockedLoopbackPorts: this._options.blockedLoopbackPorts }),
       ...(this._options.choosePasskey === undefined
         ? {}
         : { choosePasskey: this._options.choosePasskey }),
@@ -517,7 +529,10 @@ export class BrowserManager {
         permissions: this.permissions,
         openTab: (options) => this.createTab(options),
         adoptTab: (options) => this._registerTab(options),
-        destroyed: (target) => this._removeTab(target)
+        destroyed: (target) => this._removeTab(target),
+        ...(this._options.blockedLoopbackPorts === undefined
+          ? {}
+          : { blockedLoopbackPorts: this._options.blockedLoopbackPorts })
       },
       tab,
       surface.contents
@@ -593,7 +608,7 @@ export class BrowserManager {
     if (!this._tabs.has(tab.id)) throw new Error(`Unknown browser tab reference: ${tabRef}`);
     tab.lastUsedAt = Date.now();
     if (tab.localPdf) throw new Error("This tab shows a local file and cannot navigate");
-    navigationUrl(tab, url);
+    navigationUrl(tab, url, this._options.blockedLoopbackPorts?.() ?? null);
     if (tab.sleeping) {
       this._mount(tab);
       tab.sleeping = null;
@@ -613,7 +628,10 @@ export class BrowserManager {
   ): Promise<void> {
     tab.loads += 1;
     try {
-      await loadUntilReady(this._liveGuest(tab), url, options);
+      await loadUntilReady(this._liveGuest(tab), url, {
+        ...options,
+        blockedLoopbackPorts: this._options.blockedLoopbackPorts?.() ?? null
+      });
     } finally {
       tab.loads -= 1;
     }
@@ -649,7 +667,11 @@ export class BrowserManager {
     tab.waking = wakeTab(tab, {
       emit: () => this._emit(),
       mount: () => this._mount(tab),
-      load: (guest, url) => loadUntilReady(guest, url, { localRoot: tab.localRoot }),
+      load: (guest, url) =>
+        loadUntilReady(guest, url, {
+          localRoot: tab.localRoot,
+          blockedLoopbackPorts: this._options.blockedLoopbackPorts?.() ?? null
+        }),
       isAlive: () => this._tabs.has(tab.id)
     });
     return tab.waking;

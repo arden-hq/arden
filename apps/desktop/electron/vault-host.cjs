@@ -214,7 +214,8 @@ function createVaultHost({
       endKeySession,
       endAllKeySessions: () => proxy.endAll()
     }),
-    close: () => proxy.close()
+    close: () => proxy.close(),
+    proxyPort: () => proxy.port()
   });
 }
 

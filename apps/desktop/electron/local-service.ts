@@ -2,6 +2,7 @@ import path from "node:path";
 import type { IpcMain, utilityProcess as UtilityProcess } from "electron";
 import { parseApiResponseBody } from "./api-response.cjs";
 import { type CodexAuth } from "./codex-auth.ts";
+import type { ComputerCursorSignal } from "./computer-cursor-overlay.ts";
 import { defineHandlers, ipcContract as ipc } from "./ipc-contract.cjs";
 import type { TrustPolicies } from "./ipc-contract-types.cjs";
 import {
@@ -133,6 +134,7 @@ export interface LocalService {
     host: { version: string; system: () => string; openDownload: () => Promise<void> }
   ) => void;
   readonly state: () => Readonly<ServerState> | undefined;
+  readonly port: () => number | null;
   readonly stop: (reason?: "quit" | "restart") => Promise<void>;
 }
 
@@ -148,6 +150,7 @@ export function createLocalService({
   onProviderChange,
   onKeepAwake = () => {},
   onLoginPath = () => {},
+  onComputerCursor = () => {},
   onStartupPhase = () => {}
 }: {
   createSupervisor: typeof createServerSupervisor;
@@ -161,6 +164,7 @@ export function createLocalService({
   onProviderChange: () => void;
   onKeepAwake?: (hold: boolean) => void;
   onLoginPath?: (loginPath: string) => void;
+  onComputerCursor?: (signal: ComputerCursorSignal) => void;
   onStartupPhase?: (startup: { phase: string; launchedAtMs: number; elapsedMs: number }) => void;
 }): LocalService {
   let supervisor: ReturnType<typeof createServerSupervisor> | null = null;
@@ -266,6 +270,7 @@ export function createLocalService({
       browserBroker,
       onKeepAwake,
       onLoginPath,
+      onComputerCursor,
       onStartupPhase,
       onProviderChange: (change) => {
         if (change.ok) {
@@ -353,6 +358,17 @@ export function createLocalService({
     activeRuns,
     registerIpc,
     state: () => supervisor?.getState(),
+    port: () => {
+      const current = connection();
+      if (!current) return null;
+      try {
+        const parsed = new URL(current.serverUrl);
+        const value = Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
+        return Number.isInteger(value) && value > 0 ? value : null;
+      } catch {
+        return null;
+      }
+    },
     stop: (reason) => Promise.resolve(supervisor?.stop({ reason }))
   };
 }

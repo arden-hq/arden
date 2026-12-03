@@ -42,7 +42,7 @@ const CURSOR_PAGE_URL = `data:text/html;charset=utf-8,${encodeURIComponent(
   `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>${CURSOR_PAGE_CSS}</style></head><body><span id="cursor" aria-hidden="true"><svg id="glyph" viewBox="0 0 18 18"><path d="M2.2 2.2 14.6 7.4A9.5 9.5 0 0 0 7.4 14.6Z"/></svg><span id="tag" hidden></span></span><script>${CURSOR_MOTION_SOURCE}</script><script>${CURSOR_PAGE_SCRIPT}</script></body></html>`
 )}`;
 
-interface CursorTheme {
+export interface CursorTheme {
   readonly accent: string;
   readonly onAccent: string;
   readonly foreground: string;
@@ -79,7 +79,7 @@ function isMouseInputType(value: string, expected: MouseInputType): boolean {
   return value === expected;
 }
 
-function parseCursorTheme(value: unknown): CursorTheme | null {
+export function parseCursorTheme(value: unknown): CursorTheme | null {
   if (!isRecord(value)) return null;
   const accent = value.accent;
   const onAccent = value.onAccent;

@@ -147,10 +147,17 @@ const RunCallMeterSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(CALL_METER.metered), usage: RunUsageSchema })
 ])
 
+const RunStopReasonSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("unrecorded") }),
+  Schema.Struct({ kind: Schema.Literal("recorded"), reason: Schema.NonEmptyString })
+])
+
 const RunModelCallSchema = withExtras({
   usage: RunCallMeterSchema,
   admitted: StampSchema,
-  responded: StampSchema
+  responded: StampSchema,
+  served_model: RunModelSchema,
+  stop_reason: RunStopReasonSchema
 })
 
 const RunTurnPlaceSchema = Schema.Union([

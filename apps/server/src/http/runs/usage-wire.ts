@@ -155,6 +155,11 @@ export const wireSessionRun = (
         ? { kind: CALL_METER.awaiting }
         : { kind: CALL_METER.metered, usage: wireRunUsage(call.usage) },
     admitted: stamp(call.admitted_at),
-    responded: stamp(call.responded_at)
+    responded: stamp(call.responded_at),
+    served_model: runModel(call.served_model ?? null),
+    stop_reason:
+      call.stop_reason === null || call.stop_reason === undefined
+        ? { kind: "unrecorded" as const }
+        : { kind: "recorded" as const, reason: call.stop_reason }
   }))
 })

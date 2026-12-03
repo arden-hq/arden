@@ -112,14 +112,45 @@ function daemonLoginPath(message) {
 
 /**
  * @param {unknown} message
- * @param {{ onKeepAwake: (hold: boolean) => void, onLoginPath: (path: string) => void }} handlers
+ * @returns {import("./computer-cursor-overlay.ts").ComputerCursorSignal | null}
  */
-function deliverHostSignal(message, { onKeepAwake, onLoginPath }) {
+function daemonComputerCursor(message) {
+  if (!isRecord(message) || message.type !== "computer_cursor" || !isRecord(message.event))
+    return null;
+  const { event } = message;
+  if (event.kind === "hide") return { kind: "hide" };
+  if (
+    event.kind === "move" &&
+    typeof event.x === "number" &&
+    Number.isFinite(event.x) &&
+    typeof event.y === "number" &&
+    Number.isFinite(event.y) &&
+    typeof event.label === "string" &&
+    typeof event.click === "boolean"
+  ) {
+    return {
+      kind: "move",
+      x: event.x,
+      y: event.y,
+      label: event.label.slice(0, 120),
+      click: event.click
+    };
+  }
+  return null;
+}
+
+/**
+ * @param {unknown} message
+ * @param {{ onKeepAwake: (hold: boolean) => void, onLoginPath: (path: string) => void, onComputerCursor?: (signal: import("./computer-cursor-overlay.ts").ComputerCursorSignal) => void }} handlers
+ */
+function deliverHostSignal(message, { onKeepAwake, onLoginPath, onComputerCursor }) {
   const hold = daemonKeepAwake(message);
   if (hold !== null) onKeepAwake(hold);
   const loginPath = daemonLoginPath(message);
   if (loginPath !== null) onLoginPath(loginPath);
-  return hold !== null || loginPath !== null;
+  const cursor = daemonComputerCursor(message);
+  if (cursor !== null) onComputerCursor?.(cursor);
+  return hold !== null || loginPath !== null || cursor !== null;
 }
 
 /** @param {unknown} message */

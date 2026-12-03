@@ -12,10 +12,12 @@ import {
   NativeAxActions,
   NativeTargetSchema,
   nativeDelivery,
+  nativeDesktopPoint,
   nativeDriverAction,
   nativeFeedback,
   nativeVisual,
   requireForegroundWindow,
+  type ComputerCursorEvent,
   type NativeAction,
   type NativeAxAction,
   type NativeObservation
@@ -301,26 +303,37 @@ type DriverCall = Parameters<Parameters<NativeDriver["run"]>[1]>[0]
 
 const computerNativeTools = (
   driver: NativeDriver,
-  control: ComputerControl
+  control: ComputerControl,
+  emitCursor: (event: ComputerCursorEvent) => void
 ): ReadonlyArray<ServerTool> => {
   const changed = changedFrames()
   const notOwnWindow = <A extends object>() =>
     Schema.makeFilter<A>((input) => ownWindowIssue(input, driver.ownPid) ?? true)
 
   const withControl = <A>(
-    ctx: { readonly signal: AbortSignal; readonly run: { readonly sessionId: string } },
+    ctx: {
+      readonly signal: AbortSignal
+      readonly run: {
+        readonly sessionId: string
+        readonly policy?: { readonly allowed_apps?: ReadonlyArray<string> | undefined }
+      }
+    },
     info: Pick<BeginArg, "target" | "surface" | "operation" | "activity">,
     fn: (call: DriverCall, signal: AbortSignal) => Promise<A>
   ): Promise<A> => {
     const signal = control.signal(ctx.signal)
-    return driver.run(signal, async (call) => {
-      const finish = control.begin({ ...info, signal, sessionId: ctx.run.sessionId })
-      try {
-        return await fn(call, signal)
-      } finally {
-        finish()
-      }
-    })
+    return driver.run(
+      signal,
+      async (call) => {
+        const finish = control.begin({ ...info, signal, sessionId: ctx.run.sessionId })
+        try {
+          return await fn(call, signal)
+        } finally {
+          finish()
+        }
+      },
+      { allowedApps: ctx.run.policy?.allowed_apps }
+    )
   }
 
   const recordEffect = (result: CallToolResult, effects: CallEffects): CallToolResult => {
@@ -625,66 +638,82 @@ const computerNativeTools = (
       },
       execute: (input, ctx, effects) => {
         const signal = control.signal(ctx.signal)
-        return driver.run(signal, async (call) => {
-          const observation = driver.observations.consume(ctx.run.sessionId, input)
-          const finish = control.begin({
-            target: observation.label,
-            activity: "acting",
-            surface: windowSurface(input.target),
-            operation: labelled(
-              actionLabel(input),
-              nativeDelivery(input),
-              nativeFeedback({ action: input, visual: observation.visual })
-            ),
-            signal,
-            sessionId: ctx.run.sessionId
-          })
-          try {
-            const fg = nativeDelivery(input) === NATIVE_DELIVERY.foreground
-            if (
-              fg &&
-              (ctx.approval?.data?.["grant"] === NATIVE_DELIVERY.foreground ||
-                waivesRequirement(ctx.run.approvalMode, ACT_METADATA))
-            )
-              control.allowForeground(ctx.run.sessionId)
-            if (fg) control.requireForeground(ctx.run.sessionId)
-            const action = nativeDriverAction(input)
-            if (fg && input.action !== NATIVE_ACTION.activate) {
-              const windows = await call("list_windows", { pid: input.target.pid })
-              if (windows.isError) return output(windows)
-              requireForegroundWindow(input.target, windows.structuredContent)
+        return driver.run(
+          signal,
+          async (call) => {
+            const observation = driver.observations.consume(ctx.run.sessionId, input)
+            const finish = control.begin({
+              target: observation.label,
+              activity: "acting",
+              surface: windowSurface(input.target),
+              operation: labelled(
+                actionLabel(input),
+                nativeDelivery(input),
+                nativeFeedback({ action: input, visual: observation.visual })
+              ),
+              signal,
+              sessionId: ctx.run.sessionId
+            })
+            try {
+              const fg = nativeDelivery(input) === NATIVE_DELIVERY.foreground
+              if (
+                fg &&
+                (ctx.approval?.data?.["grant"] === NATIVE_DELIVERY.foreground ||
+                  waivesRequirement(ctx.run.approvalMode, ACT_METADATA))
+              )
+                control.allowForeground(ctx.run.sessionId)
+              if (fg) control.requireForeground(ctx.run.sessionId)
+              const action = nativeDriverAction(input)
+              if (fg && input.action !== NATIVE_ACTION.activate) {
+                const windows = await call("list_windows", { pid: input.target.pid })
+                if (windows.isError) return output(windows)
+                requireForegroundWindow(input.target, windows.structuredContent)
+              }
+              const application = await driver.application(input.target.pid, signal)
+              signal.throwIfAborted()
+              const appName = observation.app ?? appNameOf(application)
+              await effects.target(
+                appTarget({
+                  objectId: `${input.target.pid}:${input.target.window_id}`,
+                  title: pastTitle(input, appName ?? "an app"),
+                  ...(appName === undefined ? {} : { place: appName })
+                })
+              )
+              const desktopPoint = nativeDesktopPoint({ action: input, visual: observation.visual })
+              if (desktopPoint !== undefined) {
+                emitCursor({
+                  kind: "move",
+                  x: desktopPoint.x,
+                  y: desktopPoint.y,
+                  label: actionLabel(input),
+                  click:
+                    input.action === NATIVE_ACTION.click ||
+                    input.action === NATIVE_ACTION.pixel_click
+                })
+              }
+              effects.sent()
+              const result = recordEffect(await call(action.name, action.args), effects)
+              return output(
+                result,
+                undefined,
+                false,
+                actStep(input, application, appName ?? "the app", observation.window)
+              )
+            } finally {
+              finish()
             }
-            const application = await driver.application(input.target.pid, signal)
-            signal.throwIfAborted()
-            const appName = observation.app ?? appNameOf(application)
-            await effects.target(
-              appTarget({
-                objectId: `${input.target.pid}:${input.target.window_id}`,
-                title: pastTitle(input, appName ?? "an app"),
-                ...(appName === undefined ? {} : { place: appName })
-              })
-            )
-            effects.sent()
-            const result = recordEffect(await call(action.name, action.args), effects)
-            return output(
-              result,
-              undefined,
-              false,
-              actStep(input, application, appName ?? "the app", observation.window)
-            )
-          } finally {
-            finish()
-          }
-        })
+          },
+          { allowedApps: ctx.run.policy.allowed_apps }
+        )
       }
     })
   ]
 }
 
 export const computerTools = Effect.gen(function* () {
-  const { driver, control } = yield* ComputerService
+  const { driver, control, emitCursor } = yield* ComputerService
   return [
-    ...computerNativeTools(driver, control),
+    ...computerNativeTools(driver, control, emitCursor),
     defineServerTool({
       name: "computer_reset",
       summary: "Stops controlling your Mac.",
@@ -705,6 +734,7 @@ export const computerTools = Effect.gen(function* () {
         await effects.target(
           appTarget({ objectId: "computer", title: "Stopped controlling the computer" })
         )
+        emitCursor({ kind: "hide" })
         await driver.stop()
         effects.applied()
         return {

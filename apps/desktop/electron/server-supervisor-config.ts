@@ -3,6 +3,7 @@ import path from "node:path";
 import type { UtilityProcess, utilityProcess as UtilityProcessNamespace } from "electron";
 import type { BrowserScopeSnapshot } from "@arden-hq/protocol/browser-scope";
 import type { BrowserOperation } from "./browser-tool-operation.cjs";
+import type { ComputerCursorSignal } from "./computer-cursor-overlay.ts";
 import { requireCredentialVault } from "./credential-vault-broker.cjs";
 import { requireGoogleOAuthClient, type ProviderChange } from "./daemon-messages.cjs";
 import { resolveArdenDir } from "./vendor/std.cjs";
@@ -51,6 +52,7 @@ export interface ServerSupervisorOptions {
   onProviderChange?: (change: Readonly<ProviderChange>) => void;
   onKeepAwake?: (hold: boolean) => void;
   onLoginPath?: (loginPath: string) => void;
+  onComputerCursor?: (signal: ComputerCursorSignal) => void;
   onStartupPhase?: (startup: { phase: string; launchedAtMs: number; elapsedMs: number }) => void;
   credentialBroker?: (request: CredentialBrokerRequest) => Promise<unknown>;
   credentialVault?: unknown;
@@ -117,6 +119,7 @@ export interface ResolvedSupervisorOptions {
   readonly onProviderChange: (change: Readonly<ProviderChange>) => void;
   readonly onKeepAwake: (hold: boolean) => void;
   readonly onLoginPath: (loginPath: string) => void;
+  readonly onComputerCursor: (signal: ComputerCursorSignal) => void;
   readonly onStartupPhase: (startup: {
     phase: string;
     launchedAtMs: number;
@@ -143,6 +146,7 @@ export function resolveSupervisorOptions(
     onProviderChange = () => {},
     onKeepAwake = () => {},
     onLoginPath = () => {},
+    onComputerCursor = () => {},
     onStartupPhase = () => {},
     credentialBroker = async () => null,
     credentialVault = null,
@@ -198,6 +202,7 @@ export function resolveSupervisorOptions(
     onProviderChange,
     onKeepAwake,
     onLoginPath,
+    onComputerCursor,
     onStartupPhase,
     credentialBroker,
     credentialVault,

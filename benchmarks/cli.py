@@ -16,6 +16,7 @@ from pathlib import Path
 from adapters.trace import export_traces
 from datasets import SUITES, case_for, official_prediction, read_rows
 from profile_env import profile_environment
+from stats import check_editable_globs, compare_candidates, load_scores
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -497,6 +498,15 @@ def main():
     grader = sub.add_parser("regrade")
     grader.add_argument("--output", required=True)
     grader.add_argument("command", nargs=argparse.REMAINDER)
+    cmp = sub.add_parser("compare")
+    cmp.add_argument("--baseline", required=True)
+    cmp.add_argument("--candidates", nargs="+", required=True)
+    cmp.add_argument("--alpha", type=float, default=0.05)
+    cmp.add_argument("--seed", type=int, default=0)
+    editable = sub.add_parser("check-editable")
+    editable.add_argument("--repo", default=".")
+    editable.add_argument("--base", default="HEAD")
+    editable.add_argument("--editable", nargs="+", required=True)
     args = parser.parse_args()
     if args.action == "inspect":
         rows = read_rows(args.data)
@@ -529,6 +539,27 @@ def main():
         if args.command[:1] == ["--"]:
             args.command = args.command[1:]
         regrade(args)
+    elif args.action == "compare":
+        baseline_scores = load_scores(Path(args.baseline).resolve())
+        candidate_scores = {
+            str(Path(path).name): load_scores(Path(path).resolve())
+            for path in args.candidates
+        }
+        report_rows = compare_candidates(
+            baseline_scores,
+            candidate_scores,
+            alpha=args.alpha,
+            seed=args.seed,
+        )
+        print(json.dumps({"alpha": args.alpha, "comparisons": report_rows}, indent=2))
+    elif args.action == "check-editable":
+        verdict = check_editable_globs(
+            Path(args.repo).resolve(),
+            args.editable,
+            base_ref=args.base,
+        )
+        print(json.dumps(verdict, indent=2))
+        return 0 if verdict["ok"] else 1
     else:
         receipts = export_predictions(Path(args.output).resolve())
         totals = {

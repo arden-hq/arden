@@ -1,4 +1,4 @@
-const { mayLoadFile } = require("./browser-url-policy.cjs");
+const { isBlockedBrowserRequest, mayLoadFile } = require("./browser-url-policy.cjs");
 const { isOneOf } = require("./unknown.cjs");
 const { isSecureServerUrl } = require("./vendor/std.cjs");
 
@@ -38,7 +38,8 @@ function isSecureBrowserUrl(value) {
  * @param {string} profileId already normalized
  * @param {{
  *   permissions: Pick<ReturnType<typeof import("./browser-permissions.ts").createPermissionSpace>, "check" | "request">,
- *   tabOf: (contents: import("electron").WebContents | undefined) => { localRoot: string | null, localPdf: boolean } | undefined,
+ *   tabOf: (contents: import("electron").WebContents | undefined) => { localRoot: string | null, localPdf: boolean, guest?: import("electron").WebContents | null } | undefined,
+ *   blockedLoopbackPorts?: () => ReadonlySet<number>,
  *   onDownload?: (event: import("electron").Event, item: import("electron").DownloadItem, contents: import("electron").WebContents) => void,
  *   choosePasskey?: PasskeyChooser,
  * }} policy
@@ -47,7 +48,7 @@ function isSecureBrowserUrl(value) {
 function createProfile(
   electronSession,
   profileId,
-  { permissions, tabOf, onDownload, choosePasskey }
+  { permissions, tabOf, blockedLoopbackPorts, onDownload, choosePasskey }
 ) {
   const partition = `persist:arden-browser:${profileId}`;
   const browserSession = electronSession.fromPartition(partition, { cache: true });
@@ -61,8 +62,20 @@ function createProfile(
     if (normalized === headers[key]) return callback({});
     callback({ requestHeaders: { ...headers, [key]: normalized } });
   });
-  browserSession.webRequest.onBeforeRequest({ urls: ["file:///*"] }, (details, callback) => {
-    callback({ cancel: !mayLoadFile(tabOf(details.webContents), details.url) });
+  browserSession.webRequest.onBeforeRequest((details, callback) => {
+    if (details.url.startsWith("file:")) {
+      callback({ cancel: !mayLoadFile(tabOf(details.webContents), details.url) });
+      return;
+    }
+    const tab = tabOf(details.webContents);
+    const initiatorUrl =
+      details.referrer || (tab?.guest && !tab.guest.isDestroyed() ? tab.guest.getURL() : "") || "";
+    const cancel = isBlockedBrowserRequest({
+      url: details.url,
+      initiatorUrl: details.resourceType === "mainFrame" ? "" : initiatorUrl,
+      blockedLoopbackPorts: blockedLoopbackPorts?.()
+    });
+    callback({ cancel });
   });
   browserSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
     const site = permissions.check(webContents, permission, requestingOrigin, details);
