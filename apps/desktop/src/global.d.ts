@@ -72,12 +72,10 @@ interface ArdenDesktopSignatures {
     ) => Promise<{ source: "missing" | "arden" | "custom" }>;
     importClient: (
       preset: "slack" | "github"
-    ) => Promise<import("@/features/settings/lib/mcpSetup").McpClientImportReceipt>;
+    ) => Promise<import("@/actions/mcpSetup").McpClientImportReceipt>;
   };
   google: {
-    importClient: () => Promise<
-      import("@/features/settings/lib/googleSetup").GoogleClientImportReceipt
-    >;
+    importClient: () => Promise<import("@/actions/googleSetup").GoogleClientImportReceipt>;
   };
   update: {
     status: () => Promise<UpdateStatus>;
@@ -102,6 +100,7 @@ interface ArdenDesktopSignatures {
     onTrackpadScrollEnd: (callback: () => void) => () => void;
     syncZoom: () => Promise<number>;
     setZoomLevel: (level: number) => Promise<number>;
+    setOnboardingMode: (active: boolean) => Promise<boolean>;
   };
   dialog: {
     pickDirectory: () => Promise<string | null>;

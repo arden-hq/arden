@@ -123,6 +123,7 @@ export interface DesktopContract {
     readonly onTrackpadScrollEnd: Push;
     readonly syncZoom: Invoke<0>;
     readonly setZoomLevel: Invoke<1>;
+    readonly setOnboardingMode: Invoke<1>;
   };
   readonly dialog: {
     readonly pickDirectory: Invoke<0>;

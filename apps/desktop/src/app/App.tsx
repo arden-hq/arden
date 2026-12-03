@@ -61,7 +61,6 @@ function AppScreens() {
   if (onboarding !== ONBOARDING_STEP.done && onboarding !== ONBOARDING_STEP.kickoff) {
     return (
       <>
-        <div className="window-drag-region" aria-hidden />
         <FirstRun step={onboarding} />
         <ServiceUpdating screen={serviceScreen} />
         <Toaster />

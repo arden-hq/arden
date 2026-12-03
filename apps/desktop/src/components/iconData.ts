@@ -1,5 +1,4 @@
 export { default as Activity01Icon } from "@hugeicons/core-free-icons/Activity01Icon";
-export { default as AiBrain01Icon } from "@hugeicons/core-free-icons/AiBrain01Icon";
 export { default as AiMagicIcon } from "@hugeicons/core-free-icons/AiMagicIcon";
 export { default as AlertCircle } from "@hugeicons/core-free-icons/AlertCircleIcon";
 export { default as AppWindow } from "@hugeicons/core-free-icons/AppWindowIcon";

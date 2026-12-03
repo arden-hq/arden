@@ -9,7 +9,7 @@ import {
   startPresetOAuth,
   type McpClientApp,
   type McpClientImportReceipt
-} from "@/features/settings/lib/mcpSetup";
+} from "@/actions/mcpSetup";
 import { useQuery } from "@tanstack/react-query";
 import { useCopy } from "@/hooks/useCopy";
 import { useMutationState } from "@/hooks/useMutationState";

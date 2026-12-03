@@ -13,7 +13,7 @@ import {
   connectionSummary,
   openPendingAuthorization,
   type ConnectionActionLabel
-} from "@/features/settings/lib/mcpSetup";
+} from "@/actions/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 import { ICON } from "@/lib/theme/icons";
 

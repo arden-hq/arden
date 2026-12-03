@@ -1,7 +1,8 @@
-import { linksBridge, windowBridge } from "@/lib/desktop/bridge";
+import { linksBridge, optionalWindowBridge, windowBridge } from "@/lib/desktop/bridge";
 import { installNativeContextMenu } from "@/lib/menu/nativeContextMenu";
 import { APP_CONTEXT_MENU } from "@/app/contextMenuItems";
 import { useStore } from "@/stores";
+import { ONBOARDING_STEP } from "@/stores/pref-types";
 import { useThemeEffect } from "@/hooks/useThemeEffect";
 import { useCornerProfileEffect } from "@/hooks/useCornerProfileEffect";
 import { useReduceMotionPref } from "@/hooks/useReduceMotion";
@@ -55,7 +56,15 @@ function useDockWidthVars(): void {
 
 export function useWindowChrome(): void {
   const linkOpenBehavior = useStore((s) => s.prefs.linkOpenBehavior);
+  const onboarding = useStore((s) => s.prefs.onboarding);
+  const inOnboarding =
+    onboarding !== ONBOARDING_STEP.done && onboarding !== ONBOARDING_STEP.kickoff;
   useMirror(linkOpenBehavior, (behavior) => void linksBridge().setOpenBehavior(behavior));
+  useMirror(inOnboarding, (active) => {
+    void optionalWindowBridge()
+      ?.setOnboardingMode(active)
+      .then(() => syncWindowZoom());
+  });
   useDockWidthVars();
   useThemeEffect();
   useCornerProfileEffect();

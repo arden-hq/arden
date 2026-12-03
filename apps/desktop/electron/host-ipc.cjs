@@ -89,7 +89,8 @@ async function attachLocalFile(sourcePath, roots) {
  *   dialog: import("electron").Dialog,
  *   shell: import("electron").Shell,
  *   clipboard: import("electron").Clipboard,
- *   trafficLights: { inset: { x: number, y: number }, size: number },
+ *   trafficLights: () => { inset: { x: number, y: number }, size: number },
+ *   setOnboardingMode: (active: boolean) => boolean,
  *   interfaceZoom: { remember: (level: number) => void },
  *   dataRoot: string,
  * }} options
@@ -103,6 +104,7 @@ function registerHostIpc({
   shell,
   clipboard,
   trafficLights,
+  setOnboardingMode,
   interfaceZoom,
   dataRoot
 }) {
@@ -137,12 +139,13 @@ function registerHostIpc({
       },
       syncZoom: (event) => {
         const zoom = event.sender.getZoomFactor();
-        const titlebarHeight = (trafficLights.inset.y + trafficLights.size / 2) * 2;
+        const lights = trafficLights();
+        const titlebarHeight = (lights.inset.y + lights.size / 2) * 2;
         const win = BrowserWindow.fromWebContents(event.sender);
         if (win) {
           win.setWindowButtonPosition({
-            x: trafficLights.inset.x,
-            y: Math.round((titlebarHeight * zoom - trafficLights.size) / 2)
+            x: lights.inset.x,
+            y: Math.round((titlebarHeight * zoom - lights.size) / 2)
           });
         }
         interfaceZoom.remember(event.sender.getZoomLevel());
@@ -154,6 +157,10 @@ function registerHostIpc({
           interfaceZoom.remember(level);
         }
         return event.sender.getZoomFactor();
+      },
+      setOnboardingMode: (_event, active) => {
+        if (typeof active !== "boolean") return false;
+        return setOnboardingMode(active);
       }
     },
     trust

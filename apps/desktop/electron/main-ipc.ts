@@ -167,6 +167,7 @@ export function registerMainIpc(deps: MainIpcDeps): void {
     shell,
     clipboard,
     trafficLights: mainWindow.trafficLights,
+    setOnboardingMode: mainWindow.setOnboardingMode,
     interfaceZoom,
     dataRoot: dataRootPath
   });

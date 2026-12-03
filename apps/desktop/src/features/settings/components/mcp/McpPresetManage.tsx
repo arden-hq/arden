@@ -34,7 +34,7 @@ import {
   reconnectEnabledServers,
   serverAccountIdentity,
   startPresetOAuth
-} from "@/features/settings/lib/mcpSetup";
+} from "@/actions/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_]{20,512}$/;

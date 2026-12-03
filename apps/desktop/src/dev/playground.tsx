@@ -16,12 +16,17 @@ import { installBoardMotion } from "@/lib/motion/boardMotion";
 import { ICON } from "@/lib/theme/icons";
 import { loadPrefs } from "@/stores/prefs";
 import { MATERIALS_SCENE } from "./playground/materialsScene";
+import { ONBOARDING_SCENE } from "./playground/onboardingScene";
 import type { PlaygroundFrame, PlaygroundScene } from "./playground/scenes";
 import { TASKS_SCENE } from "./playground/tasksScene";
 
 installBoardMotion(loadPrefs().reduceMotion);
 
-const SCENES: readonly [PlaygroundScene, ...PlaygroundScene[]] = [TASKS_SCENE, MATERIALS_SCENE];
+const SCENES: readonly [PlaygroundScene, ...PlaygroundScene[]] = [
+  ONBOARDING_SCENE,
+  TASKS_SCENE,
+  MATERIALS_SCENE
+];
 const WIDTHS = [340, 384, 440] as const;
 
 type ThemeMode = "light" | "dark" | "split";
@@ -60,7 +65,7 @@ function FrameCard({
         <span className="text-metadata text-muted">{frame.caption}</span>
       </figcaption>
       <div
-        className="p-6 rounded-card bg-bg border border-line"
+        className={frame.bare ? "p-2" : "p-6 rounded-card bg-bg border border-line"}
         data-theme={scheme}
         style={scheme ? { colorScheme: scheme } : undefined}
       >

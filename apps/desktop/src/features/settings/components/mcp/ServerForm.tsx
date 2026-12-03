@@ -44,7 +44,7 @@ import {
   secretDraftsValid,
   serverDetailText,
   type McpSecretDraft
-} from "@/features/settings/lib/mcpSetup";
+} from "@/actions/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";
 import { ICON } from "@/lib/theme/icons";

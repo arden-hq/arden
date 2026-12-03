@@ -43,7 +43,7 @@ import {
   missingWords,
   unreachableWords,
   type CheckWords
-} from "@/features/settings/lib/endpointCheck";
+} from "@/lib/models/endpointCheck";
 import {
   checkOf,
   draftOf,
@@ -57,7 +57,7 @@ import {
   withEndpointProvider,
   type EndpointForm,
   type EndpointMode
-} from "@/features/settings/lib/endpointForm";
+} from "@/lib/models/endpointForm";
 import {
   downloadOf,
   freeBytesOf,

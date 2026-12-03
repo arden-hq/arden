@@ -19,7 +19,7 @@ import {
   SettingsSwitchRow,
   SettingsTableHead
 } from "@/features/settings/components/SettingsPage";
-import { connectionFailure, type ConnectionActionLabel } from "@/features/settings/lib/mcpSetup";
+import { connectionFailure, type ConnectionActionLabel } from "@/actions/mcpSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 import { ICON } from "@/lib/theme/icons";
 import { useAutomations, useMcpServers } from "@/stores/server-lists";

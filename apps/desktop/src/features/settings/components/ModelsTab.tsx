@@ -50,7 +50,7 @@ import {
   SettingsSkeleton
 } from "@/features/settings/components/SettingsPage";
 import { DIALOG_MODE } from "@/features/settings/lib/dialogMode";
-import { hostOf } from "@/features/settings/lib/endpointCheck";
+import { hostOf } from "@/lib/models/endpointCheck";
 import {
   isAutoDiscoverApi,
   isHostedService,
@@ -65,7 +65,7 @@ import {
   withServerService,
   type ServerForm,
   type ServerHealth
-} from "@/features/settings/lib/modelServers";
+} from "@/lib/models/modelServers";
 import { codexHint, useCodexAccount } from "@/hooks/useCodexAccount";
 import { useModelEndpoints } from "@/hooks/useModelReads";
 import { useMutationState } from "@/hooks/useMutationState";

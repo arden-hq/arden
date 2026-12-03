@@ -1,6 +1,9 @@
+const fs = require("node:fs");
 const path = require("node:path");
+const { parseJsonText } = require("./api-response.cjs");
 const { ardenWindowArguments } = require("./renderer-frames.cjs");
 const { rendererUrl } = require("./renderer-protocol.ts");
+const { writeAtomicSync } = require("./vendor/std.cjs");
 const { watchWindowPresentation } = require("./window-presentation.cjs");
 const { ipcContract: ipc } = require("./ipc-contract.cjs");
 
@@ -20,14 +23,153 @@ function createReloadThrottle() {
 }
 
 const TRAFFIC_LIGHT_INSET = { x: 18, y: 26 };
+const ONBOARDING_TRAFFIC_LIGHT_INSET = { x: 16, y: 16 };
 const TRAFFIC_LIGHT_SIZE = 14;
+const ONBOARDING_SIZE = { width: 792, height: 536 };
 const APP_ICON_PATH = path.join(__dirname, "icons", "arden-icon-composer-1024.png");
 const DARK_BACKGROUND = "#0f0f11";
 const LIGHT_BACKGROUND = "#f2f2f4";
 const GESTURE = Object.freeze({ scrollBegin: "gestureScrollBegin", scrollEnd: "gestureScrollEnd" });
 
 /**
+ * @param {string} file
+ * @param {boolean} fallback
+ */
+function readOnboardingMode(file, fallback) {
+  try {
+    const parsed = parseJsonText(fs.readFileSync(file, "utf8"));
+    if (typeof parsed === "object" && parsed !== null) {
+      const active = Reflect.get(parsed, "active");
+      if (typeof active === "boolean") return active;
+    }
+  } catch {}
+  return fallback;
+}
+
+/**
+ * @typedef {{
+ *   once: (event: "leave-full-screen", listener: () => void) => unknown,
+ *   isDestroyed: () => boolean,
+ *   isMaximized: () => boolean,
+ *   isFullScreen: () => boolean,
+ *   maximize: () => void,
+ *   unmaximize: () => void,
+ *   setFullScreen: (flag: boolean) => void,
+ *   center: () => void,
+ *   setMinimumSize: (width: number, height: number) => void,
+ *   setResizable: (resizable: boolean) => void,
+ *   setMaximizable: (maximizable: boolean) => void,
+ *   setFullScreenable: (fullscreenable: boolean) => void,
+ *   setSize: (width: number, height: number, animate?: boolean) => void,
+ *   setBounds: (bounds: { x: number, y: number, width: number, height: number }, animate?: boolean) => void,
+ *   setWindowButtonPosition: (position: { x: number, y: number } | null) => void,
+ * }} OnboardingWindowTarget
+ */
+
+/**
  * @param {{
+ *   userDataDir: string,
+ *   windowBounds: ReturnType<typeof import("./window-bounds.cjs").createWindowBounds>
+ * }} options
+ */
+function createOnboardingWindowMode({ userDataDir, windowBounds }) {
+  const onboardingFile = path.join(userDataDir, "onboarding-mode.json");
+  const looksFresh =
+    !windowBounds.hasSaved() && !fs.existsSync(path.join(userDataDir, "Local Storage"));
+  let active = readOnboardingMode(onboardingFile, looksFresh);
+  windowBounds.setSuspended(active);
+
+  /** @param {OnboardingWindowTarget} window */
+  function applyCompactBounds(window) {
+    if (!active || window.isDestroyed()) return;
+    if (window.isMaximized()) window.unmaximize();
+    window.setMinimumSize(ONBOARDING_SIZE.width, ONBOARDING_SIZE.height);
+    window.setResizable(false);
+    window.setMaximizable(false);
+    window.setFullScreenable(false);
+    window.setSize(ONBOARDING_SIZE.width, ONBOARDING_SIZE.height, true);
+    window.center();
+    window.setWindowButtonPosition(ONBOARDING_TRAFFIC_LIGHT_INSET);
+  }
+
+  return {
+    isActive: () => active,
+
+    initialWindowOptions() {
+      if (active) {
+        return {
+          width: ONBOARDING_SIZE.width,
+          height: ONBOARDING_SIZE.height,
+          minWidth: ONBOARDING_SIZE.width,
+          minHeight: ONBOARDING_SIZE.height,
+          resizable: false,
+          maximizable: false,
+          fullscreenable: false,
+          trafficLightPosition: ONBOARDING_TRAFFIC_LIGHT_INSET
+        };
+      }
+      const { maximized: _maximized, ...bounds } = windowBounds.initial();
+      return {
+        ...bounds,
+        resizable: true,
+        maximizable: true,
+        fullscreenable: true,
+        trafficLightPosition: TRAFFIC_LIGHT_INSET
+      };
+    },
+
+    trafficLights() {
+      return {
+        inset: active ? ONBOARDING_TRAFFIC_LIGHT_INSET : TRAFFIC_LIGHT_INSET,
+        size: TRAFFIC_LIGHT_SIZE
+      };
+    },
+
+    /**
+     * @param {boolean} next
+     * @param {OnboardingWindowTarget | null} window
+     */
+    set(next, window) {
+      const changed = next !== active;
+      active = next;
+      windowBounds.setSuspended(next);
+      try {
+        writeAtomicSync(onboardingFile, JSON.stringify({ active: next }));
+      } catch {}
+      if (!changed || !window || window.isDestroyed()) return active;
+      if (next) {
+        if (window.isFullScreen()) {
+          window.once("leave-full-screen", () => applyCompactBounds(window));
+          window.setFullScreen(false);
+        } else {
+          applyCompactBounds(window);
+        }
+      } else {
+        const target = windowBounds.initial();
+        window.setResizable(true);
+        window.setMaximizable(true);
+        window.setFullScreenable(true);
+        window.setMinimumSize(target.minWidth, target.minHeight);
+        if (target.x !== undefined && target.y !== undefined) {
+          window.setBounds(
+            { x: target.x, y: target.y, width: target.width, height: target.height },
+            true
+          );
+        } else {
+          window.setSize(target.width, target.height, true);
+          window.center();
+        }
+        if (target.maximized) window.maximize();
+        window.setWindowButtonPosition(TRAFFIC_LIGHT_INSET);
+      }
+      return active;
+    }
+  };
+}
+
+/**
+ * @param {{
+ *   app: Pick<import("electron").App, "getPath">,
  *   BrowserWindow: typeof import("electron").BrowserWindow,
  *   nativeTheme: import("electron").NativeTheme,
  *   devServerUrl: string | undefined,
@@ -45,6 +187,7 @@ const GESTURE = Object.freeze({ scrollBegin: "gestureScrollBegin", scrollEnd: "g
  * }} deps
  */
 function createMainWindow({
+  app,
   BrowserWindow,
   nativeTheme,
   devServerUrl,
@@ -60,6 +203,10 @@ function createMainWindow({
   closeWindow,
   onClosed
 }) {
+  const onboarding = createOnboardingWindowMode({
+    userDataDir: app.getPath("userData"),
+    windowBounds
+  });
   /** @type {import("electron").BrowserWindow | null} */
   let mainWindow = null;
   const pageReloads = createReloadThrottle();
@@ -87,12 +234,11 @@ function createMainWindow({
   function create({ show }) {
     const window = new BrowserWindow({
       show: false,
-      ...windowBounds.initial(),
+      ...onboarding.initialWindowOptions(),
       title: "Arden",
       icon: APP_ICON_PATH,
       backgroundColor: nativeTheme.shouldUseDarkColors ? DARK_BACKGROUND : LIGHT_BACKGROUND,
       titleBarStyle: "hiddenInset",
-      trafficLightPosition: TRAFFIC_LIGHT_INSET,
       webPreferences: {
         preload: path.join(__dirname, "preload.cjs"),
         additionalArguments: ardenWindowArguments("ardenDesktop"),
@@ -103,6 +249,7 @@ function createMainWindow({
         zoomFactor: interfaceZoom.factor()
       }
     });
+    if (onboarding.isActive()) window.center();
     desktopRecords.markWindow(window);
     mainWindow = window;
     windowBounds.attach(window);
@@ -195,15 +342,21 @@ function createMainWindow({
     else sendReportProblem();
   }
 
+  /** @param {boolean} active */
+  function setOnboardingMode(active) {
+    return onboarding.set(active, mainWindow);
+  }
+
   return {
     create,
     current: () => mainWindow,
     reload,
     reportProblem,
     revealIfHidden,
+    setOnboardingMode,
     show,
-    trafficLights: { inset: TRAFFIC_LIGHT_INSET, size: TRAFFIC_LIGHT_SIZE }
+    trafficLights: () => onboarding.trafficLights()
   };
 }
 
-module.exports = { createMainWindow };
+module.exports = { createMainWindow, createOnboardingWindowMode };

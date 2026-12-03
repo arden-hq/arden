@@ -9,7 +9,7 @@ import {
   type ModelEndpointSaveResult,
   type ModelEndpointSlot
 } from "@arden-hq/protocol/model-endpoints";
-import { keyAuth, sameOrigin } from "@/features/settings/lib/endpointCheck";
+import { keyAuth, sameOrigin } from "@/lib/models/endpointCheck";
 
 export const ENDPOINT_PRESETS = {
   openrouter: {

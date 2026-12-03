@@ -320,6 +320,7 @@ const asideWindow = createAsideWindow({
   openLink: links.open
 });
 const mainWindow = createMainWindow({
+  app,
   BrowserWindow,
   nativeTheme,
   devServerUrl,
@@ -675,7 +676,8 @@ const appLifecycle = {
   requestRestart() {
     return appLifecycle.requestQuit({
       complete: () => {
-        app.relaunch();
+        const args = process.argv.slice(1).filter((arg) => arg !== BACKGROUND_FLAG);
+        app.relaunch({ args });
         app.quit();
       },
       reason: "restart"

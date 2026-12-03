@@ -7,7 +7,7 @@ import {
   readServerForm,
   serverKeepsKey,
   withServerService
-} from "@/features/settings/lib/modelServers";
+} from "@/lib/models/modelServers";
 
 const server = (patch: Partial<ChatModelEndpoint>): ChatModelEndpoint => ({
   kind: "chat",

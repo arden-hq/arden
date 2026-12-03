@@ -103,9 +103,12 @@ export interface ImageSite {
 }
 
 export const ONBOARDING_STEP = {
-  privacy: "privacy",
-  chatgpt: "chatgpt",
-  models: "models",
+  intro: "intro",
+  model: "model",
+  mac: "mac",
+  permissions: "permissions",
+  connections: "connections",
+  appearance: "appearance",
   kickoff: "kickoff",
   done: "done"
 } as const;

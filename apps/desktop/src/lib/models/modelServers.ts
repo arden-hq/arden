@@ -18,8 +18,8 @@ import {
   missingWords,
   unreachableWords,
   type CheckWords
-} from "@/features/settings/lib/endpointCheck";
-import { ENDPOINT_PRESETS } from "@/features/settings/lib/endpointForm";
+} from "@/lib/models/endpointCheck";
+import { ENDPOINT_PRESETS } from "@/lib/models/endpointForm";
 
 export const SERVER_SERVICES: ReadonlyArray<ChatEndpointService> = [
   "openai",

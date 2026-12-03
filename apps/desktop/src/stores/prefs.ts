@@ -74,12 +74,21 @@ export const DEFAULT_PREFS: Prefs = {
 
 const FIRST_RUN_PREFS: Prefs = {
   ...DEFAULT_PREFS,
-  onboarding: "privacy"
+  onboarding: "intro"
 };
 
-const LEGACY_PREF_VALUE: { readonly squircle: "squircle"; readonly space: "space" } = {
+const LEGACY_PREF_VALUE: {
+  readonly squircle: "squircle";
+  readonly space: "space";
+  readonly privacy: "privacy";
+  readonly chatgpt: "chatgpt";
+  readonly models: "models";
+} = {
   squircle: "squircle",
-  space: "space"
+  space: "space",
+  privacy: "privacy",
+  chatgpt: "chatgpt",
+  models: "models"
 };
 
 const ONBOARDING_STEPS: ReadonlySet<unknown> = new Set(Object.values(ONBOARDING_STEP));
@@ -96,6 +105,9 @@ const isLinkOpenBehavior = (value: unknown): value is LinkOpenBehavior =>
 
 function onboardingStepOf(value: unknown): OnboardingStep {
   if (value === LEGACY_PREF_VALUE.space) return "kickoff";
+  if (value === LEGACY_PREF_VALUE.privacy) return "intro";
+  if (value === LEGACY_PREF_VALUE.chatgpt) return "model";
+  if (value === LEGACY_PREF_VALUE.models) return "mac";
   return isOnboardingStep(value) ? value : "done";
 }
 

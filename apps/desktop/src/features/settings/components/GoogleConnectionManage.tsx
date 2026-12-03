@@ -25,7 +25,7 @@ import {
   googleSetupError,
   startAndOpenGoogleOAuth,
   type GoogleClientImportReceipt
-} from "@/features/settings/lib/googleSetup";
+} from "@/actions/googleSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 import { googleBridge } from "@/lib/desktop/bridge";
 import { openAuthorization } from "@/lib/desktop/openAuthorization";

@@ -52,51 +52,93 @@ function openingBounds(saved, { workAreas, primary, min }) {
 }
 
 /**
- * @param {{ app: Pick<import("electron").App, "getPath">, screen: Pick<import("electron").Screen, "getAllDisplays" | "getPrimaryDisplay"> }} options
+ * @typedef {{
+ *   once: (event: "ready-to-show", listener: () => void) => unknown,
+ *   on: ((event: "resize", listener: () => void) => unknown)
+ *     & ((event: "move", listener: () => void) => unknown)
+ *     & ((event: "maximize", listener: () => void) => unknown)
+ *     & ((event: "unmaximize", listener: () => void) => unknown)
+ *     & ((event: "close", listener: () => void) => unknown),
+ *   isDestroyed: () => boolean,
+ *   isMinimized: () => boolean,
+ *   isFullScreen: () => boolean,
+ *   isMaximized: () => boolean,
+ *   getNormalBounds: () => Rect,
+ *   maximize: () => void,
+ * }} BoundsWindow
+ */
+
+/**
+ * @param {{
+ *   app: Pick<import("electron").App, "getPath">,
+ *   screen: { getAllDisplays: () => ReadonlyArray<{ workArea: Rect }>, getPrimaryDisplay: () => { workArea: Rect } }
+ * }} options
  */
 function createWindowBounds({ app, screen }) {
   const file = path.join(app.getPath("userData"), "window-bounds.json");
   /** @type {SavedBounds | null} */
   let saved = null;
+  let suspended = false;
   try {
     saved = decodeBounds(parseJsonText(fs.readFileSync(file, "utf8")));
   } catch {}
 
   return {
+    hasSaved() {
+      return saved !== null;
+    },
+
+    /** @param {boolean} next */
+    setSuspended(next) {
+      suspended = next;
+    },
+
     /**
-     * @returns {{ width: number, height: number, minWidth: number, minHeight: number, x?: number, y?: number }}
+     * @returns {{ width: number, height: number, minWidth: number, minHeight: number, x?: number, y?: number, maximized: boolean }}
      */
     initial() {
       const limits = { minWidth: WINDOW_SIZE.minWidth, minHeight: WINDOW_SIZE.minHeight };
       if (saved === null)
-        return { width: WINDOW_SIZE.width, height: WINDOW_SIZE.height, ...limits };
+        return {
+          width: WINDOW_SIZE.width,
+          height: WINDOW_SIZE.height,
+          ...limits,
+          maximized: false
+        };
       return {
         ...openingBounds(saved, {
           workAreas: screen.getAllDisplays().map((display) => display.workArea),
           primary: screen.getPrimaryDisplay().workArea,
           min: { width: WINDOW_SIZE.minWidth, height: WINDOW_SIZE.minHeight }
         }),
-        ...limits
+        ...limits,
+        maximized: saved.maximized
       };
     },
 
     /**
-     * @param {import("electron").BrowserWindow} window
+     * @param {BoundsWindow} window
      */
     attach(window) {
-      if (saved?.maximized) window.once("ready-to-show", () => window.maximize());
+      if (saved?.maximized) {
+        window.once("ready-to-show", () => {
+          if (!suspended && !window.isDestroyed()) window.maximize();
+        });
+      }
       /** @type {ReturnType<typeof setTimeout> | undefined} */
       let timer;
       const save = () => {
         clearTimeout(timer);
         timer = undefined;
-        if (window.isDestroyed() || window.isMinimized() || window.isFullScreen()) return;
+        if (suspended || window.isDestroyed() || window.isMinimized() || window.isFullScreen())
+          return;
         saved = { ...window.getNormalBounds(), maximized: window.isMaximized() };
         try {
           writeAtomicSync(file, JSON.stringify(saved));
         } catch {}
       };
       const later = () => {
+        if (suspended) return;
         clearTimeout(timer);
         timer = setTimeout(save, SAVE_DELAY_MS);
       };

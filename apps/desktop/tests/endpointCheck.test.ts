@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { keyAuth } from "@/features/settings/lib/endpointCheck";
-import { draftOf, openForm } from "@/features/settings/lib/endpointForm";
+import { keyAuth } from "@/lib/models/endpointCheck";
+import { draftOf, openForm } from "@/lib/models/endpointForm";
 
 describe("keyAuth", () => {
   const savedKeyAt = "https://openrouter.ai/api/v1";

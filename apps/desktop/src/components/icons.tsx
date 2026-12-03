@@ -3,7 +3,6 @@ import clsx from "clsx";
 import { HugeiconsIcon, type HugeiconsProps, type IconSvgElement } from "@hugeicons/react";
 import {
   Activity01Icon as Activity01IconData,
-  AiBrain01Icon as AiBrain01IconData,
   AiMagicIcon as AiMagicIconData,
   AlertCircle as AlertCircleData,
   AppWindow as AppWindowData,
@@ -214,7 +213,6 @@ function defineIcon(icon: IconSvgElement, displayName: string): ArdenIcon {
 export const AlertCircle = defineIcon(AlertCircleData, "AlertCircle");
 export const AppWindow = defineIcon(AppWindowData, "AppWindow");
 export const Activity01 = defineIcon(Activity01IconData, "Activity01");
-export const AiBrain01 = defineIcon(AiBrain01IconData, "AiBrain01");
 export const AiMagic = defineIcon(AiMagicIconData, "AiMagic");
 export const Archive = defineIcon(ArchiveData, "Archive");
 export const Archive01 = defineIcon(Archive01IconData, "Archive01");

@@ -1,4 +1,3 @@
-import "@/components/ui/setting-text.css";
 import { DECISION_WORD } from "@arden-hq/protocol/permissions";
 import { attempt } from "@arden-hq/std/attempt";
 import clsx from "clsx";

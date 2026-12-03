@@ -114,6 +114,7 @@ const ipcContract = {
     onFullScreenChange: event("window:fullscreen-changed"),
     syncZoom: invoke("window:sync-zoom", 0),
     setZoomLevel: invoke("window:set-zoom-level", 1),
+    setOnboardingMode: invoke("window:set-onboarding-mode", 1),
     onTrackpadScrollBegin: event("window:trackpad-scroll-begin"),
     onTrackpadScrollEnd: event("window:trackpad-scroll-end")
   },

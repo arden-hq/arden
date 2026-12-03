@@ -33,12 +33,8 @@ import {
   SettingsSkeleton,
   SettingsSkeletonRows
 } from "@/features/settings/components/SettingsPage";
-import { GOOGLE_SERVICE_META, GOOGLE_SERVICES } from "@/features/settings/lib/googleSetup";
-import {
-  isCustomServer,
-  isServerOfPreset,
-  serverDetailText
-} from "@/features/settings/lib/mcpSetup";
+import { GOOGLE_SERVICE_META, GOOGLE_SERVICES } from "@/actions/googleSetup";
+import { isCustomServer, isServerOfPreset, serverDetailText } from "@/actions/mcpSetup";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/data/queryClient";
 import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";

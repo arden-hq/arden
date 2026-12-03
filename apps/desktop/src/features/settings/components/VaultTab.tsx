@@ -23,7 +23,7 @@ import { addressesShown } from "@/domain/vault/vaultKeys";
 import { contactSub } from "@/domain/vault/vaultContacts";
 import { SettingsDataRow, SettingsError, SettingsSkeleton } from "./SettingsPage";
 import { DIALOG_MODE } from "@/features/settings/lib/dialogMode";
-import { savedEndpointOf } from "@/features/settings/lib/endpointForm";
+import { savedEndpointOf } from "@/lib/models/endpointForm";
 
 export function VaultTab(): React.JSX.Element {
   return (

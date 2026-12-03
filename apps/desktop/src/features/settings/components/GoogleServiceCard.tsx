@@ -7,7 +7,7 @@ import {
   accountsForGoogleService,
   GOOGLE_SERVICE_META,
   startAndOpenGoogleOAuth
-} from "@/features/settings/lib/googleSetup";
+} from "@/actions/googleSetup";
 import { useMutationState } from "@/hooks/useMutationState";
 import { ICON } from "@/lib/theme/icons";
 
