@@ -74,124 +74,78 @@
   inherits: true;
   initial-value: 0%;
 }
-@property --stage-grain-strength {
-  syntax: "<percentage>";
-  inherits: true;
-  initial-value: 0%;
-}
-
-.stage-grain,
-.stage-grain::before,
-.stage-grain::after {
-  --stage-field: radial-gradient(
-    ellipse var(--stage-pool-rx) var(--stage-pool-ry) at 50% var(--stage-pool-y),
-    color-mix(in srgb, var(--stage-field-core) 100%, var(--stage-field-rim)) 0%,
-    color-mix(in srgb, var(--stage-field-core) 97.6%, var(--stage-field-rim)) 10%,
-    color-mix(in srgb, var(--stage-field-core) 91.2%, var(--stage-field-rim)) 20%,
-    color-mix(in srgb, var(--stage-field-core) 81.3%, var(--stage-field-rim)) 30%,
-    color-mix(in srgb, var(--stage-field-core) 68.6%, var(--stage-field-rim)) 40%,
-    color-mix(in srgb, var(--stage-field-core) 54.4%, var(--stage-field-rim)) 50%,
-    color-mix(in srgb, var(--stage-field-core) 40%, var(--stage-field-rim)) 60%,
-    color-mix(in srgb, var(--stage-field-core) 26.6%, var(--stage-field-rim)) 70%,
-    color-mix(in srgb, var(--stage-field-core) 15.3%, var(--stage-field-rim)) 80%,
-    color-mix(in srgb, var(--stage-field-core) 6.6%, var(--stage-field-rim)) 90%,
-    var(--stage-field-rim) 100%
-  );
-}
 
 .stage-grain {
-  --stage-field-core: color-mix(
-    in srgb,
-    var(--stage-pool-light) var(--stage-pool-strength),
-    transparent
-  );
-  --stage-field-rim: transparent;
-  /* Populated chats keep a calm wash (half the start-screen glow) spread across the
-     whole stage instead of a bottom spotlight, with the quiet speckle set over it. */
-  --stage-pool-strength: 50%;
-  --stage-grain-strength: 0%;
+  /* --stage-pool-light comes from TINT_RULES in lib/theme/palettes.ts: every palette is
+     solved to the same CIEDE2000 distance from the paper, so Blue and Rose read equally
+     loud and Mono has no pool at all. Populated chats, Memory and Automations get 30% of
+     it (about ΔE00 1.5, just past noticeable); the start screen gets the full glow. */
+  --stage-pool-strength: 30%;
   --stage-pool-y: 85%;
   --stage-pool-rx: 150%;
   --stage-pool-ry: 115%;
-  --stage-grain-lift-blend: normal;
-  --stage-grain-shade-blend: multiply;
+  --stage-grain-strength: var(--stage-grain-opacity);
+  --stage-dim: 1;
+  --stage-field-core: color-mix(
+    in srgb,
+    var(--stage-pool-light) calc(var(--stage-pool-strength) * var(--stage-dim)),
+    transparent
+  );
+  /* No z-index and no opacity here: either would make this a stacking context, and
+     the grain's blend would then see only the translucent wash instead of the stage. */
   position: absolute;
   inset: 0;
-  z-index: var(--z-base);
   pointer-events: none;
-  background: var(--stage-field);
+  background: radial-gradient(
+    ellipse var(--stage-pool-rx) var(--stage-pool-ry) at 50% var(--stage-pool-y),
+    var(--stage-field-core) 0%,
+    color-mix(in srgb, var(--stage-field-core) 97.6%, transparent) 10%,
+    color-mix(in srgb, var(--stage-field-core) 91.2%, transparent) 20%,
+    color-mix(in srgb, var(--stage-field-core) 81.3%, transparent) 30%,
+    color-mix(in srgb, var(--stage-field-core) 68.6%, transparent) 40%,
+    color-mix(in srgb, var(--stage-field-core) 54.4%, transparent) 50%,
+    color-mix(in srgb, var(--stage-field-core) 40%, transparent) 60%,
+    color-mix(in srgb, var(--stage-field-core) 26.6%, transparent) 70%,
+    color-mix(in srgb, var(--stage-field-core) 15.3%, transparent) 80%,
+    color-mix(in srgb, var(--stage-field-core) 6.6%, transparent) 90%,
+    transparent 100%
+  );
   transition:
     --stage-pool-y var(--motion-sheet) var(--smooth-out),
     --stage-pool-rx var(--motion-sheet) var(--smooth-out),
     --stage-pool-ry var(--motion-sheet) var(--smooth-out),
-    --stage-pool-strength var(--motion-sheet) var(--smooth-out),
-    --stage-grain-strength var(--motion-sheet) var(--smooth-out),
-    opacity var(--motion-sheet) var(--smooth-out);
+    --stage-pool-strength var(--motion-sheet) var(--smooth-out);
 }
 
-.stage-grain::before,
-.stage-grain::after {
+/* grain-film.png is baked by scripts/bake-grain.mjs: seamless 512px film grain centred
+   on 128, drawn at 256px so one texel lands on one Retina pixel. soft-light in both
+   themes: it leaves pure white paper untouched and only dithers inside the tint. */
+.stage-grain::before {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  mask-size:
-    256px 256px,
-    100% 100%;
-  mask-repeat: repeat, no-repeat;
-  mask-composite: intersect;
-}
-
-.stage-grain::before {
-  --stage-field-core: color-mix(
-    in srgb,
-    var(--stage-grain-lift-core) var(--stage-grain-strength),
-    var(--stage-grain-lift-core-quiet)
-  );
-  --stage-field-rim: color-mix(
-    in srgb,
-    var(--stage-grain-lift-rim) var(--stage-grain-strength),
-    var(--stage-grain-lift-rim-quiet)
-  );
-  background-color: var(--stage-grain-lift-tint);
-  mask-image: url("./grain-lift.png"), var(--stage-field);
-  mix-blend-mode: var(--stage-grain-lift-blend);
-}
-
-.stage-grain::after {
-  --stage-field-core: color-mix(
-    in srgb,
-    var(--stage-grain-shade-core) var(--stage-grain-strength),
-    var(--stage-grain-shade-core-quiet)
-  );
-  --stage-field-rim: color-mix(
-    in srgb,
-    var(--stage-grain-shade-rim) var(--stage-grain-strength),
-    var(--stage-grain-shade-rim-quiet)
-  );
-  background-color: var(--stage-grain-shade-tint);
-  mask-image: url("./grain-shade.png"), var(--stage-field);
-  mix-blend-mode: var(--stage-grain-shade-blend);
+  background: url("./grain-film.png") 0 0 / 256px 256px;
+  image-rendering: pixelated;
+  mix-blend-mode: soft-light;
+  opacity: calc(var(--stage-grain-strength) * var(--stage-dim));
+  transition: opacity var(--motion-sheet) var(--smooth-out);
 }
 
 .stage-grain[data-centered="true"] {
   --stage-pool-strength: 100%;
-  --stage-grain-strength: 100%;
   --stage-pool-y: 50%;
   --stage-pool-rx: 74%;
   --stage-pool-ry: 72%;
-}
-
-:root[data-theme="dark"] .stage-grain {
-  --stage-grain-lift-blend: soft-light;
-  --stage-grain-shade-blend: soft-light;
+  --stage-grain-strength: var(--stage-grain-opacity-centered);
 }
 
 .stage-grain[data-dimmed="true"] {
-  opacity: 0.45;
+  --stage-dim: 0.45;
 }
 
-:where(:root[data-reduce-motion="true"]) .stage-grain {
+:where(:root[data-reduce-motion="true"]) .stage-grain,
+:where(:root[data-reduce-motion="true"]) .stage-grain::before {
   transition: none;
 }
 

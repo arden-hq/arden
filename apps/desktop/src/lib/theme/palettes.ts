@@ -1,4 +1,5 @@
 import { notifyThemeChange } from "./themeChanges";
+import { chromaForDeltaE, hexToRgb, rgbToOklch } from "./tint";
 
 export interface AccentPalette {
   id: string;
@@ -83,20 +84,115 @@ export const INSPECT_PIN_COLOURS = [
 export const INSPECT_HOVER_COLOUR = "#94a3b8";
 export const REDACTION_FILL = "#171717";
 
-const STYLE_ID = "arden-accent";
-const mix = (hex: string, pct: number) => `color-mix(in srgb, ${hex} ${pct}%, transparent)`;
+type Theme = "light" | "dark";
+type ThemePair = Record<Theme, string>;
+type TintSurface = "wash" | "bubble" | "edge" | "halo";
 
-export function applyAccentPalette(id: string): void {
-  const p =
+interface TintRule {
+  lightness: number;
+  ground: string;
+  deltaE: number;
+}
+
+export const TINT_GROUNDS = {
+  paper: { light: "#ffffff", dark: "#161618" },
+  bubble: { light: "#f4f4f6", dark: "#26262b" }
+} as const;
+
+export const TINT_RULES: Record<TintSurface, Record<Theme, TintRule>> = {
+  wash: {
+    light: { lightness: 0.972, ground: TINT_GROUNDS.paper.light, deltaE: 5 },
+    dark: { lightness: 0.214, ground: TINT_GROUNDS.paper.dark, deltaE: 5 }
+  },
+  bubble: {
+    light: { lightness: 0.952, ground: TINT_GROUNDS.bubble.light, deltaE: 4.5 },
+    dark: { lightness: 0.3, ground: TINT_GROUNDS.bubble.dark, deltaE: 6 }
+  },
+  edge: {
+    light: { lightness: 0.9, ground: TINT_GROUNDS.bubble.light, deltaE: 9 },
+    dark: { lightness: 0.34, ground: TINT_GROUNDS.bubble.dark, deltaE: 9 }
+  },
+  halo: {
+    light: { lightness: 0.93, ground: TINT_GROUNDS.paper.light, deltaE: 9 },
+    dark: { lightness: 0.3, ground: TINT_GROUNDS.paper.dark, deltaE: 10 }
+  }
+};
+
+export const NEUTRAL_CHROMA = 0.01;
+export const ASIDE_BUBBLE_ALPHA = 72;
+
+export function tintPresence(lightAccent: string): number {
+  const [, chroma] = rgbToOklch(hexToRgb(lightAccent));
+  return Math.min(1, Math.max(0.8, chroma / 0.1));
+}
+
+export function tintOf(palette: AccentPalette, surface: TintSurface, theme: Theme): string {
+  const [, lightChroma] = rgbToOklch(hexToRgb(palette.light.accent));
+  const rule = TINT_RULES[surface][theme];
+  const [, , hue] = rgbToOklch(hexToRgb(palette[theme].accent));
+  const chroma =
+    lightChroma < NEUTRAL_CHROMA
+      ? 0
+      : chromaForDeltaE(
+          rule.lightness,
+          hue,
+          hexToRgb(rule.ground),
+          rule.deltaE * tintPresence(palette.light.accent)
+        );
+  return `${rule.lightness} ${Number(chroma.toFixed(4))} ${chroma === 0 ? 0 : Number(hue.toFixed(1))}`;
+}
+
+const mix = (hex: string, pct: number) => `color-mix(in srgb, ${hex} ${pct}%, transparent)`;
+const pair = (of: (theme: Theme) => string): ThemePair => ({
+  light: of("light"),
+  dark: of("dark")
+});
+
+export function accentTokensOf(palette: AccentPalette): Record<string, ThemePair> {
+  const neutral = rgbToOklch(hexToRgb(palette.light.accent))[1] < NEUTRAL_CHROMA;
+  const tint = (surface: TintSurface) =>
+    pair((theme) => `oklch(${tintOf(palette, surface, theme)})`);
+  return {
+    "--accent": pair((theme) => palette[theme].accent),
+    "--accent-soft": { light: mix(palette.light.accent, 13), dark: mix(palette.dark.accent, 16) },
+    "--accent-ink": pair((theme) => palette[theme].strong),
+    "--on-accent": { light: "#ffffff", dark: palette.dark.onAccent ?? "#ffffff" },
+    "--accent-halo": tint("halo"),
+    "--user-bubble-bg": tint("bubble"),
+    "--user-bubble-border": tint("edge"),
+    "--aside-user-bubble-bg": pair(
+      (theme) => `oklch(${tintOf(palette, "bubble", theme)} / ${ASIDE_BUBBLE_ALPHA}%)`
+    ),
+    "--stage-pool-light": neutral ? { light: "transparent", dark: "transparent" } : tint("wash")
+  };
+}
+
+export function accentPaletteOf(id: string): AccentPalette | undefined {
+  return (
     ACCENT_PALETTES.find((x) => x.id === id) ??
     ACCENT_PALETTES.find((x) => x.id === DEFAULT_ACCENT) ??
-    ACCENT_PALETTES[0];
+    ACCENT_PALETTES[0]
+  );
+}
+
+const STYLE_ID = "arden-accent";
+const tokenCache = new Map<string, string>();
+
+function accentCssOf(palette: AccentPalette): string {
+  const cached = tokenCache.get(palette.id);
+  if (cached !== undefined) return cached;
+  const tokens = Object.entries(accentTokensOf(palette));
+  const block = (theme: Theme) =>
+    tokens.map(([name, value]) => `${name}:${value[theme]};`).join("");
+  const css = `:root:root{${block("light")}}:root[data-theme="dark"]:root{${block("dark")}}`;
+  tokenCache.set(palette.id, css);
+  return css;
+}
+
+export function applyAccentPalette(id: string): void {
+  const p = accentPaletteOf(id);
   if (p === undefined) return;
-  const css =
-    `:root:root{--accent:${p.light.accent};--accent-soft:${mix(p.light.accent, 13)};` +
-    `--accent-ink:${p.light.strong};--on-accent:#ffffff;}` +
-    `:root[data-theme="dark"]:root{--accent:${p.dark.accent};--accent-soft:${mix(p.dark.accent, 16)};` +
-    `--accent-ink:${p.dark.strong};--on-accent:${p.dark.onAccent ?? "#ffffff"};}`;
+  const css = accentCssOf(p);
   let el = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
   if (!el) {
     el = document.createElement("style");

@@ -44,8 +44,8 @@
     color-mix(in oklab, var(--paper) 62%, transparent)
   );
   --aside-user-bubble-bg: light-dark(
-    color-mix(in oklab, var(--accent) 10%, transparent),
-    color-mix(in oklab, var(--accent) 18%, transparent)
+    oklch(0.952 0.0127 257.3 / 72%),
+    oklch(0.3 0.0211 256.8 / 72%)
   );
   --shadow-aside-user-bubble:
     inset 0 0 0 1px var(--user-bubble-border), inset 0 1px 0 var(--bubble-rim-top);
@@ -82,30 +82,9 @@
     inset 0 1px 0 light-dark(#ffffff, rgb(255 255 255 / 5%)),
     0 0 0 1px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 60%)), 0 1px 2px var(--shadow-lift-a),
     0 10px 28px -10px var(--shadow-lift-c);
-  --stage-pool-light: light-dark(
-    oklch(from var(--accent) 0.9 min(calc(c * 0.2), 0.028) h / 55%),
-    oklch(from var(--accent) 0.7 min(calc(c * 0.55), 0.09) h / 19%)
-  );
-  /* Grain PNGs are alpha masks; each layer paints its accent tint through the grain
-     and the pool field. Dark runs both layers in soft-light, which lifts and shades
-     less than normal/multiply, so its alphas sit higher. The quiet set is for
-     populated chats. */
-  --stage-grain-lift-tint: light-dark(
-    oklch(from var(--accent) 0.62 min(calc(c * 0.6), 0.12) h),
-    oklch(from var(--accent) 0.86 min(calc(c * 0.5), 0.08) h)
-  );
-  --stage-grain-shade-tint: light-dark(
-    oklch(from var(--accent) 0.32 min(calc(c * 0.35), 0.06) h),
-    oklch(from var(--accent) 0.12 min(calc(c * 0.3), 0.03) h)
-  );
-  --stage-grain-lift-core: light-dark(rgb(0 0 0 / 12%), rgb(0 0 0 / 40%));
-  --stage-grain-lift-rim: light-dark(rgb(0 0 0 / 3%), rgb(0 0 0 / 10%));
-  --stage-grain-shade-core: light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 42%));
-  --stage-grain-shade-rim: light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 20%));
-  --stage-grain-lift-core-quiet: light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 20%));
-  --stage-grain-lift-rim-quiet: light-dark(rgb(0 0 0 / 2%), rgb(0 0 0 / 6%));
-  --stage-grain-shade-core-quiet: light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 22%));
-  --stage-grain-shade-rim-quiet: light-dark(rgb(0 0 0 / 3.5%), rgb(0 0 0 / 11%));
+  --stage-pool-light: light-dark(oklch(0.972 0.0104 257.3), oklch(0.214 0.016 256.8));
+  --stage-grain-opacity: 0.36;
+  --stage-grain-opacity-centered: 0.5;
 }
 
 :root {
@@ -129,12 +108,16 @@
   --ink: light-dark(#18181b, #ededed);
   --ink-soft: light-dark(#3f3f46, #c9c9cd);
   --muted: light-dark(#6e6e76, #9a9aa3);
-  --accent: light-dark(#5b55ee, #918cff);
-  --accent-ink: light-dark(#4a45d0, #b8b5ff);
+  --accent: light-dark(#475569, #94a3b8);
+  --accent-ink: light-dark(#334155, #cbd5e1);
   --whisper: light-dark(#8e8e96, #8c8c96);
   --ink-secondary: light-dark(#62626b, #a7a7b1);
   --placeholder: var(--ink-secondary);
-  --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
+  --accent-soft: light-dark(
+    color-mix(in srgb, #475569 13%, transparent),
+    color-mix(in srgb, #94a3b8 16%, transparent)
+  );
+  --accent-halo: light-dark(oklch(0.93 0.0166 257.3), oklch(0.3 0.0124 256.8));
   --source-focus-tint: color-mix(in oklab, var(--accent-soft) 35%, transparent);
   --glass-fill: light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 6%));
   --glass-ground: light-dark(
@@ -146,14 +129,8 @@
   --bubble-edge: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 7%));
   --bubble-rim-top: light-dark(transparent, rgb(255 255 255 / 5%));
   --shadow-bubble: inset 0 0 0 1px var(--bubble-edge), inset 0 1px 0 var(--bubble-rim-top);
-  --user-bubble-bg: light-dark(
-    color-mix(in oklab, var(--accent) 8%, var(--bubble-fill)),
-    color-mix(in oklab, var(--accent) 16%, var(--bubble-fill))
-  );
-  --user-bubble-border: light-dark(
-    color-mix(in oklab, var(--accent) 12%, transparent),
-    color-mix(in oklab, var(--accent) 22%, transparent)
-  );
+  --user-bubble-bg: light-dark(oklch(0.952 0.0127 257.3), oklch(0.3 0.0211 256.8));
+  --user-bubble-border: light-dark(oklch(0.9 0.0196 257.3), oklch(0.34 0.0224 256.8));
   --shadow-user-bubble:
     inset 0 0 0 1px var(--user-bubble-border), inset 0 1px 0 var(--bubble-rim-top);
   --shadow-glass:
@@ -161,7 +138,7 @@
     inset 0 1px 0 light-dark(rgb(255 255 255 / 100%), rgb(255 255 255 / 12%)),
     0 0 0 1px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 32%)),
     0 4px 14px -6px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 40%));
-  --on-accent: #fff;
+  --on-accent: light-dark(#ffffff, #121214);
   --success: light-dark(#2f7d48, #79c48d);
   --warning: light-dark(#8f6110, #ddab55);
   --danger: light-dark(#b04b4b, #ee9494);
@@ -429,13 +406,7 @@
   --focus-color: light-dark(#595966, #b9bbc7);
   --focus-ring: 0 0 0 2px var(--paper), 0 0 0 4px var(--focus-color);
   --focus-ring-inset: inset 0 0 0 2px var(--focus-color);
-  --composer-focus:
-    0 0 0 1px var(--focus-color),
-    0 0 0 4px
-      light-dark(
-        color-mix(in oklab, var(--accent) 13%, transparent),
-        color-mix(in oklab, var(--accent) 16%, transparent)
-      );
+  --composer-focus: 0 0 0 1px var(--focus-color), 0 0 0 4px var(--accent-halo);
   --send-idle-line: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
   --send-idle-ink: light-dark(#b4b4ba, #5e5c60);
   --inline-edit-fill: var(--well);

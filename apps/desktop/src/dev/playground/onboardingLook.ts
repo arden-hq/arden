@@ -1,6 +1,6 @@
 import type { Transition } from "motion/react";
 import { DISTANCE, EASE_OUT, EXIT_FAST, HOLD, MOTION, SPRING_LAYOUT } from "@/lib/motion/tokens";
-import { ACCENT_PALETTES, DEFAULT_ACCENT } from "@/lib/theme/palettes";
+import { accentPaletteOf, accentTokensOf } from "@/lib/theme/palettes";
 import type { CornerProfile } from "@/stores";
 
 export const WINDOW = { width: 792, height: 536, railWidth: 220 } as const;
@@ -88,21 +88,14 @@ export const ASSISTANT_BUBBLE = {
 };
 
 export function accentVarsOf(accentId: string): Record<string, string> {
-  const palette =
-    ACCENT_PALETTES.find((entry) => entry.id === accentId) ??
-    ACCENT_PALETTES.find((entry) => entry.id === DEFAULT_ACCENT) ??
-    ACCENT_PALETTES[0];
+  const palette = accentPaletteOf(accentId);
   if (palette === undefined) return {};
-  const darkOnAccent = palette.dark.onAccent ?? "#ffffff";
-  return {
-    "--accent": `light-dark(${palette.light.accent}, ${palette.dark.accent})`,
-    "--accent-soft": `light-dark(color-mix(in srgb, ${palette.light.accent} 13%, transparent), color-mix(in srgb, ${palette.dark.accent} 16%, transparent))`,
-    "--accent-ink": `light-dark(${palette.light.strong}, ${palette.dark.strong})`,
-    "--on-accent": `light-dark(#ffffff, ${darkOnAccent})`,
-    "--user-bubble-bg": `light-dark(color-mix(in oklab, ${palette.light.accent} 8%, var(--bubble-fill)), color-mix(in oklab, ${palette.dark.accent} 16%, var(--bubble-fill)))`,
-    "--user-bubble-border": `light-dark(color-mix(in oklab, ${palette.light.accent} 12%, transparent), color-mix(in oklab, ${palette.dark.accent} 22%, transparent))`,
-    "--stage-pool-light": `light-dark(oklch(from ${palette.light.accent} 0.9 min(calc(c * 0.2), 0.028) h / 55%), oklch(from ${palette.dark.accent} 0.7 min(calc(c * 0.55), 0.09) h / 19%))`
-  };
+  return Object.fromEntries(
+    Object.entries(accentTokensOf(palette)).map(([name, value]) => [
+      name,
+      `light-dark(${value.light}, ${value.dark})`
+    ])
+  );
 }
 
 export function cornerVarsOf(profile: CornerProfile): Record<string, string> {
