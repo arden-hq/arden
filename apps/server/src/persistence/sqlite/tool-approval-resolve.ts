@@ -33,7 +33,7 @@ import { loadPendingDecisionRoutes } from "./decision-route-journal.js"
 import type { PersistenceDeps } from "./deps.js"
 import { decodeJson, encodeJson } from "./json.js"
 import { saveRuleInTransaction } from "./permission-rules.js"
-import { approvalPermissionContext, noApprovalForRun } from "./permissions.js"
+import { approvalPermissionContext } from "./permissions.js"
 import { recordCommandResult } from "./relay.js"
 import { detachedWorkflowCalls, requireLiveWorkflowOwner } from "./run-cause.js"
 import { assertRunTaskBinding, readRunAuthority, RUN_AUTHORITY_STATE } from "./run-context.js"
@@ -103,8 +103,6 @@ const rErr = (
   cause?: unknown
 ) => toolError("resolve", reason, msg, id, cause)
 
-const SIDE_CHAT_DENY =
-  "Side chats cannot approve pending tool calls; reject this card or close the Side chat"
 const ASKED_AGAIN = "This card was asked again; answer it as it is now"
 
 const checkSharedDecisionFlags = (
@@ -310,8 +308,6 @@ export const makeDeferredDecisionInTransaction = ({
       { kind: TOOL_APPROVAL_KIND.approval, tool_name: row.tool_name },
       { runId: row.run_id, toolCallId: row.tool_call_id, edits: input.edits ?? null }
     )
-    if (input.approved && (yield* noApprovalForRun(sql, row.run_id)))
-      return yield* fail("conflict", SIDE_CHAT_DENY)
     if (input.approved) {
       yield* assertRunTaskBinding(sql, row.run_id).pipe(
         Effect.mapError((c) =>
@@ -456,26 +452,6 @@ export const makeDeferredToolCalls = ({
         return rows.flatMap((row) => deferredCall(row) ?? [])
       },
       Effect.mapError(mapToolError("recover", "storage", "Could not list approved deferred calls"))
-    ),
-    rejectSidePending: Effect.fn("PendingApprovals.rejectSidePending")(
-      function* () {
-        const rows = yield* sql<{ readonly run_id: string; readonly tool_call_id: string }>`
-          SELECT run_id, tool_call_id FROM pending_approvals
-          WHERE delivery_mode = 'deferred' AND status = 'pending'
-          ORDER BY requested_at, run_id, tool_call_id`
-        for (const row of rows) {
-          if (yield* noApprovalForRun(sql, row.run_id))
-            yield* decide({
-              runId: row.run_id,
-              toolCallId: row.tool_call_id,
-              approved: false,
-              result: ""
-            })
-        }
-      },
-      Effect.mapError(
-        preserveToolError("recover", undefined, "Could not list older Side chat cards")
-      )
     ),
     recordRun: Effect.fn("PendingApprovals.recordRun")(function* (input: {
       readonly runId: string
@@ -663,8 +639,6 @@ export const makeToolApprovalResolveInTransaction = ({
             "conflict",
             "This card's Task no longer lets its run act; it can only be denied"
           )
-        if (yield* noApprovalForRun(sql, decision.runId))
-          return yield* fail("conflict", SIDE_CHAT_DENY)
       }
     }
     const [runRow] = yield* sql<ChatRunRow>`

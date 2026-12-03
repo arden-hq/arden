@@ -15,7 +15,7 @@ import { type Effect, Schema } from "effect"
 
 const boundedString = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024))
 
-export const CONNECTION_PAUSE_REASON = "connection"
+const CONNECTION_PAUSE_REASON = "connection"
 
 export const CONNECTION_PROVIDER = { google: "google", mcp: "mcp" } as const
 export type ConnectionProvider = (typeof CONNECTION_PROVIDER)[keyof typeof CONNECTION_PROVIDER]

@@ -1,10 +1,7 @@
 import { create } from "zustand";
-import { isApprovalMode } from "@arden-hq/protocol/permissions";
-import { isRecord } from "@arden-hq/std/json";
 import type { InboxGroup, InboxItem } from "@/api/inbox";
 import { isAgent } from "@/domain/activity/agent";
 import { isTerminalAgentStatus } from "@/domain/run/agentStatus";
-import { readStored, removeStored, writeStored } from "@/lib/data/storage";
 import { DEFAULT_SHELL_LAYOUT, toggledSidebarPrefs } from "@/lib/shell/shellOwnership";
 import {
   ACTIVITY_ITEM_TASK_STATUS,
@@ -25,7 +22,6 @@ import { createHistoryActions } from "@/stores/history-window";
 import { withMergedActivityItem } from "@/stores/activity-item";
 import { emptyLocalTranscript, withLocalItemPatch } from "@/stores/local-transcript";
 import { UI_ROLE, type UiMessage } from "@/stores/message-types";
-import type { ChildChatDraftState } from "@/stores/peek-types";
 import type { MemoryVaultChange, SequencedMemoryVaultChange } from "@/stores/pref-types";
 import { loadPendingSteers } from "@/stores/pending-steers";
 import { isValidPrefValue, loadPrefs, subscribePrefsPersistence } from "@/stores/prefs";
@@ -75,42 +71,8 @@ import {
   reduceSetPanelCurrent
 } from "@/stores/workspace";
 
-const CHILD_CHAT_DRAFT_KEY = "arden.desktop.childChatDraft.v1";
 const MEMORY_VAULT_CHANGE_CAP = 64;
 const BROWSER_PANE_CLOSED = { browserPaneHidden: true, browserPaneExpanded: false } as const;
-
-function decodeChildChatDraft(value: unknown): ChildChatDraftState | undefined {
-  if (!isRecord(value)) return undefined;
-  const {
-    sourceSessionId,
-    requestId,
-    sessionId,
-    phase,
-    text,
-    clientId,
-    submittedText,
-    approvalMode
-  } = value;
-  if (typeof sourceSessionId !== "string" || typeof requestId !== "string") return undefined;
-  const base = {
-    sourceSessionId,
-    requestId,
-    sessionId: typeof sessionId === "string" ? sessionId : null
-  };
-  if (phase === "closing") return { ...base, phase: "closing" };
-  if (phase === "open" && typeof sessionId === "string")
-    return { ...base, phase: "open", sessionId };
-  if (phase === "editing" && typeof text === "string") return { ...base, phase: "editing", text };
-  if (
-    (phase === "sending" || phase === "retry") &&
-    typeof text === "string" &&
-    typeof clientId === "string" &&
-    typeof submittedText === "string" &&
-    isApprovalMode(approvalMode)
-  )
-    return { ...base, phase: "retry", text, clientId, submittedText, approvalMode };
-  return undefined;
-}
 
 function appendMemoryVaultChange(
   current: readonly SequencedMemoryVaultChange[],
@@ -265,7 +227,6 @@ export const useStore = create<State & Actions>((set) => ({
   editingId: null,
   agentChatPeek: null,
   workPeek: null,
-  childChatDraft: readStored(CHILD_CHAT_DRAFT_KEY, decodeChildChatDraft) ?? null,
   activeActivityId: null,
   currentRunId: null,
   acceptedRunObservation: null,
@@ -310,13 +271,6 @@ export const useStore = create<State & Actions>((set) => ({
   setError: (error) => set({ error }),
   setEditingId: (editingId) => set({ editingId }),
   setAgentChatPeek: (agentChatPeek) => set({ agentChatPeek }),
-  setChildChatDraft: (childChatDraft) => {
-    const ok =
-      childChatDraft === null
-        ? removeStored(CHILD_CHAT_DRAFT_KEY)
-        : writeStored(CHILD_CHAT_DRAFT_KEY, childChatDraft);
-    if (ok) set({ childChatDraft });
-  },
   resetUsage: () =>
     set((state) => ({ usage: { ...initialUsage, contextBudget: state.usage.contextBudget } })),
   accumulateUsage: (usage) =>

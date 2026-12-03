@@ -1,12 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   HISTORY_WINDOW,
   RUNTIME_RUN,
   TRANSCRIPT_ROLE,
   isRunTerminalEvent,
   markdownWords,
-  splitAttachedFiles,
-  type ChatApprovalMode
+  splitAttachedFiles
 } from "@arden-hq/protocol/chat";
 import { RUN_MODEL, RUN_REASONING, type RunLocalInstructionSource } from "@arden-hq/protocol/runs";
 import { SESSION_FORK, SESSION_PARENT } from "@arden-hq/protocol/sessions";
@@ -14,20 +13,17 @@ import { TOOL_DISPLAY_ROW } from "@arden-hq/protocol/tools";
 import { parseCallArgs } from "@arden-hq/protocol/views";
 import { INTERACTION_KIND } from "@arden-hq/std/message-vocabulary";
 import { formatClock } from "@arden-hq/std/time";
-import { dismissChildChat, sendChildChatDraft } from "@/actions/child-chat";
 import { navigateToMessage, navigateToSession } from "@/actions/navigation";
 import { sendSessionChatMessage } from "@/actions/session-chat";
 import { loadTurnWorkPage } from "@/actions/turnWork";
 import { getChatHistoryApi, pageBefore } from "@/api/chat";
 import { agentPeekState } from "@/components/domain/preview/agentPeekState";
-import { usePreview } from "@/components/domain/preview/usePreview";
-import { Maximize2, SlidersHorizontal } from "@/components/icons";
+import { Maximize2 } from "@/components/icons";
 import { ChatSourceContext } from "@/components/layout/ChatSourceContext";
 import { ComposerAttachments, ComposerFoot } from "@/components/layout/ComposerLayout";
 import { SurfaceHead } from "@/components/layout/Layout";
 import { ListState } from "@/components/layout/ListState";
 import { Bubble, MessageContent } from "@/components/layout/MessageContent";
-import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { Button } from "@/components/ui/Button";
 import { ClampedText } from "@/components/ui/ClampedText";
 import { CloseButton } from "@/components/ui/CloseButton";
@@ -75,7 +71,6 @@ import { queryClient } from "@/lib/data/queryClient";
 import { reportActionFailure } from "@/lib/format/actionFailure";
 import { fileName } from "@/lib/navigation/fileLocation";
 import { useAsyncWork } from "@/lib/react/useAsyncWork";
-import { useOnMount } from "@/lib/react/useOnMount";
 import { ICON } from "@/lib/theme/icons";
 import { refreshSessionSync } from "@/session-sync/client";
 import { selectReadingMessage, selectSessionDocument } from "@/session-sync/document";
@@ -84,27 +79,21 @@ import { useStore, type ActivityItem } from "@/stores";
 import { activityItemsOf } from "@/stores/activity-item";
 import { withAddedFiles, type AttachedFile } from "@/stores/composer-draft";
 import { UI_ROLE, type UiMessageImage } from "@/stores/message-types";
-import type { AgentChatPeekState, ChildChatDraftState } from "@/stores/peek-types";
+import type { AgentChatPeekState } from "@/stores/peek-types";
 import { sessionById } from "@/stores/session-sets";
 import { transcriptDisplayMeta } from "@/stores/transcript-display";
 
-type SideDraft = Exclude<ChildChatDraftState, { phase: "closing" }>;
-type PeekTarget =
-  | { readonly kind: "agent"; readonly peek: AgentChatPeekState }
-  | { readonly kind: "side"; readonly draft: SideDraft };
 interface Retry {
   readonly clientId: string;
   readonly displayText: string;
   readonly payload: string;
   readonly images: UiMessageImage[];
-  readonly approvalMode: ChatApprovalMode | undefined;
 }
 
 const PEEK_ATTACHMENT_CHIP =
   "inline-flex items-center gap-1 py-0.5 px-2 border border-edge rounded-full text-metadata text-muted hover:text-danger";
 
-function peekAriaLabel(childChat: boolean, title: string): string {
-  if (childChat) return `Side chat: ${title}`;
+function peekAriaLabel(title: string): string {
   return title === AGENT_FALLBACK_TITLE ? "Agent chat" : `Agent chat: ${title}`;
 }
 
@@ -120,61 +109,33 @@ function loadedSkillNames(items: ReadonlyArray<ActivityItem>): string[] {
 }
 
 export function AgentChatPeek(): React.JSX.Element | null {
-  const [peek, side] = [useStore((s) => s.agentChatPeek), useStore((s) => s.childChatDraft)];
-  useOnMount(() => {
-    if (useStore.getState().childChatDraft?.phase === "closing") dismissChildChat();
-  });
-  if (peek) return <AgentChatPeekContent key={peek.sessionId} target={{ kind: "agent", peek }} />;
-  return side && side.phase !== "closing" ? (
-    <AgentChatPeekContent key={side.requestId} target={{ kind: "side", draft: side }} />
-  ) : null;
+  const peek = useStore((s) => s.agentChatPeek);
+  return peek ? <AgentChatPeekContent key={peek.sessionId} peek={peek} /> : null;
 }
 
-function AgentChatPeekContent({ target }: { target: PeekTarget }) {
+function AgentChatPeekContent({ peek }: { peek: AgentChatPeekState }) {
   const setAgentChatPeek = useStore((s) => s.setAgentChatPeek);
-  const side = target.kind === "side" ? target.draft : undefined;
-  const peek = target.kind === "agent" ? target.peek : undefined;
-  const [disposable, childChat] = [side !== undefined, side?.sourceSessionId !== undefined];
-  const sessionId =
-    target.kind === "agent" ? target.peek.sessionId : (target.draft.sessionId ?? null);
+  const { sessionId } = peek;
   const { engine, attachScroller } = useScrollEngine();
   const { attachContent } = engine;
 
   const [draft, setDraft] = useState("");
-  const [submittedText, setSubmittedText] = useState<string>();
   const [images, setImages] = useState<UiMessageImage[]>([]);
   const [files, setFiles] = useState<AttachedFile[]>([]);
   const sendState = useMutationState();
   const [retry, setRetry] = useState<Retry | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const detailsAnchor = useRef<HTMLButtonElement>(null);
-  const preparing = side !== undefined && side.phase !== "open";
-  const composerText = preparing ? side.text : (retry?.displayText ?? draft);
+  const composerText = retry?.displayText ?? draft;
 
   const send = () => {
-    if (!composerText.trim() || sendState.busy || side?.phase === "sending") return;
+    if (!composerText.trim() || sendState.busy) return;
     engine.follow({ motion: "instant" });
-    if (preparing) {
-      setSubmittedText(composerText.trim());
-      sendState.fail(null);
-      void sendChildChatDraft().catch((error) =>
-        sendState.fail(reportActionFailure("Start side chat", error))
-      );
-      return;
-    }
-    if (sessionId === null) return;
     const text = retry?.payload ?? withAttachedFiles(draft.trim(), files);
     const pendingImages = retry?.images ?? images;
     const clientId = retry?.clientId ?? crypto.randomUUID();
-    const approvalMode: ChatApprovalMode | undefined = childChat ? "ask" : retry?.approvalMode;
-    const sendOptions =
-      approvalMode === undefined
-        ? { clientId, images: pendingImages }
-        : { clientId, approvalMode, images: pendingImages };
     void sendState.run(
       async () => {
         try {
-          await sendSessionChatMessage(sessionId, text, sendOptions);
+          await sendSessionChatMessage(sessionId, text, { clientId, images: pendingImages });
         } catch (error) {
           setRetry(
             (cur) =>
@@ -182,8 +143,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
                 clientId,
                 displayText: draft,
                 payload: text,
-                images: pendingImages,
-                approvalMode
+                images: pendingImages
               }
           );
           throw error;
@@ -210,18 +170,12 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     useStore((s) => s.sessions)
   ];
   const root = useStore((s) =>
-    peek?.anchorMessageId ? s.messages.get(peek.anchorMessageId) : undefined
+    peek.anchorMessageId ? s.messages.get(peek.anchorMessageId) : undefined
   );
-  const close = () => {
-    if (!disposable) setAgentChatPeek(null);
-    else dismissChildChat();
-  };
-  const storedTitle = useStore((s) =>
-    sessionId === null
-      ? "Side chat"
-      : resolveAgentChatPeekTitle(sessionId, s.sessions, s.backgroundAgents.rows)
+  const close = () => setAgentChatPeek(null);
+  const paneTitle = useStore((s) =>
+    resolveAgentChatPeekTitle(sessionId, s.sessions, s.backgroundAgents.rows)
   );
-  const paneTitle = disposable ? "Side chat" : storedTitle;
   const selection = sessionView.kind === LOAD_PHASE.ready ? sessionView.selection : undefined;
   const running = selection?.run.kind === "running";
   const terminalEventKey = useMemo(() => {
@@ -239,14 +193,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
   );
   const lastReply = replies.at(-1);
   const resolvedRun = useMemo(() => agentPeekState(selection, undefined), [selection]);
-  const submitted = side?.phase === "sending" ? side.submittedText : submittedText;
-  const firstSendPending =
-    side?.phase === "sending" ||
-    (side?.phase === "open" &&
-      submittedText !== undefined &&
-      replies.length === 0 &&
-      sessionView.kind !== LOAD_PHASE.failed);
-  const liveStands = firstSendPending || sendState.busy || running;
+  const liveStands = sendState.busy || running;
   const liveSegment =
     liveStands && lastReply?.role === PEEK_ROLE.assistant && !lastReply.content.trim()
       ? lastReply
@@ -313,15 +260,13 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
     readonly prompt: string | null;
   } | null>(null);
   const needsFetchedPrompt =
-    !disposable &&
     !spawnPrompt &&
     sessionView.kind === LOAD_PHASE.ready &&
     replies.length > 0 &&
     replies[0]?.role !== PEEK_ROLE.user;
   useAsyncWork(
     (signal) => {
-      if (!needsFetchedPrompt || sessionId === null || fetchedPrompt?.sessionId === sessionId)
-        return;
+      if (!needsFetchedPrompt || fetchedPrompt?.sessionId === sessionId) return;
       return getChatHistoryApi({
         sessionId,
         window: { kind: HISTORY_WINDOW.aroundSeq, seq: 0 },
@@ -354,7 +299,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
       ? peekSession.parent.session_id
       : undefined;
   const readOnly = peekSession !== undefined && isRunCopy(peekSession);
-  const empty = replies.length === 0 && !liveStands && !preparing;
+  const empty = replies.length === 0 && !liveStands;
 
   const runDetails = (
     <>
@@ -376,66 +321,29 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
       <PeekSurface
         open
         onClose={close}
-        ariaLabel={peekAriaLabel(childChat, paneTitle)}
+        ariaLabel={peekAriaLabel(paneTitle)}
         layer="agent-chat-peek"
         className="agent-chat-peek absolute"
         style={{ width: "var(--peek-width)" }}
       >
         <SurfaceHead
-          title={
-            side?.sourceSessionId !== undefined ? (
-              <SideChatHeading sourceSessionId={side.sourceSessionId} />
-            ) : (
-              paneTitle
-            )
-          }
-          titleText={side?.sourceSessionId !== undefined ? undefined : paneTitle}
+          title={paneTitle}
+          titleText={paneTitle}
           actions={
-            <>
-              {childChat && (
-                <>
-                  <Button
-                    iconOnly
-                    ref={detailsAnchor}
-                    disabled={preparing}
-                    aria-expanded={detailsOpen}
-                    aria-label="Chat details"
-                    title="Chat details"
-                    onClick={() => setDetailsOpen(!detailsOpen)}
-                  >
-                    <SlidersHorizontal size={ICON.SM} />
-                  </Button>
-                  <AnchoredPopover
-                    anchor={detailsAnchor}
-                    open={detailsOpen}
-                    onClose={() => setDetailsOpen(false)}
-                    variant="popover"
-                    ariaLabel="Chat details"
-                    padding="default"
-                  >
-                    {runDetails}
-                  </AnchoredPopover>
-                </>
-              )}
-              {!disposable && sessionId !== null && (
-                <Button
-                  iconOnly
-                  aria-label="Expand agent chat"
-                  title="Expand agent chat"
-                  onClick={() => void navigateToSession(sessionId)}
-                >
-                  <Maximize2 size={ICON.SM} />
-                </Button>
-              )}
-            </>
+            <Button
+              iconOnly
+              aria-label="Expand agent chat"
+              title="Expand agent chat"
+              onClick={() => void navigateToSession(sessionId)}
+            >
+              <Maximize2 size={ICON.SM} />
+            </Button>
           }
           onClose={close}
           closeLabel="Close agent chat"
         />
-        {!childChat && (
-          <div className={`agent-chat-peek__details ${CONTENT_LINE}`}>{runDetails}</div>
-        )}
-        {root && !childChat && (
+        <div className={`agent-chat-peek__details ${CONTENT_LINE}`}>{runDetails}</div>
+        {root && (
           <ChatSourceContext
             placement="peek"
             time={rootStamp ? formatClock(new Date(rootStamp)) : null}
@@ -451,7 +359,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
                   }
             }
             onJump={() => {
-              if (currentSessionId && peek?.anchorMessageId)
+              if (currentSessionId && peek.anchorMessageId)
                 void navigateToMessage(
                   currentSessionId,
                   root.sourceMessageId ?? peek.anchorMessageId
@@ -465,7 +373,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
             className="agent-chat-peek__messages flex flex-col"
             line="surface"
             activity={
-              liveStands && (firstSendPending || sendState.busy || liveActivity.visible) ? (
+              liveStands && (sendState.busy || liveActivity.visible) ? (
                 <LiveTraceRowView
                   connected={sync?.phase === "live"}
                   readout={liveActivity.readout}
@@ -476,9 +384,6 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
               )
             }
           >
-            {firstSendPending && replies.length === 0 && submitted && (
-              <PeekUserRow content={submitted} kind="steer" />
-            )}
             {pinnedPrompt && replies[0]?.role !== PEEK_ROLE.user && (
               <PeekUserRow content={pinnedPrompt} kind="brief" />
             )}
@@ -486,7 +391,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
               .filter((r) => r !== liveSegment)
               .map((reply) => {
                 if (reply.role === PEEK_ROLE.workflow)
-                  return sessionId !== null && reply.workflowRef ? (
+                  return reply.workflowRef ? (
                     <WorkflowDelivery
                       key={`${sessionId}:${reply.id}`}
                       workflowRef={reply.workflowRef}
@@ -516,7 +421,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
                             beingFixed={false}
                           />
                         ))}
-                      {reply.savedTurnId && sessionId !== null && (
+                      {reply.savedTurnId && (
                         <SavedAgentWork
                           key={reply.savedTurnId}
                           sessionId={sessionId}
@@ -532,7 +437,7 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
                     key={reply.id}
                     scrollKey={reply.id}
                     content={reply.content}
-                    kind={!childChat && reply === replies[0] ? "brief" : "steer"}
+                    kind={reply === replies[0] ? "brief" : "steer"}
                   />
                 );
               })}
@@ -581,20 +486,18 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
             )}
             <ComposerField
               layout="inline"
-              value={side?.phase === "sending" ? "" : composerText}
+              value={composerText}
               onChange={(value) => {
-                if (side?.phase === "editing")
-                  useStore.getState().setChildChatDraft({ ...side, text: value });
-                else if (!preparing && retry === null) setDraft(value);
+                if (retry === null) setDraft(value);
               }}
               onSubmit={send}
-              placeholder={childChat ? "Message side chat…" : "Steer agent…"}
-              ariaLabel={childChat ? "Message side chat" : "Steer agent"}
-              busy={sendState.busy || side?.phase === "sending"}
+              placeholder="Steer agent…"
+              ariaLabel="Steer agent"
+              busy={sendState.busy}
               autoFocus
-              submitLabel={side?.phase === "retry" ? "Retry side chat" : "Send"}
+              submitLabel="Send"
               attach={{
-                disabled: preparing || retry !== null,
+                disabled: retry !== null,
                 label: "Attach files",
                 onFiles: (picked: File[]) =>
                   void readAttachments(picked).then((read) => {
@@ -608,28 +511,6 @@ function AgentChatPeekContent({ target }: { target: PeekTarget }) {
         )}
       </PeekSurface>
     </div>
-  );
-}
-
-function SideChatHeading({ sourceSessionId }: { sourceSessionId: string }) {
-  const name = forkedParentName(
-    useStore((state) => state.sessions),
-    sourceSessionId
-  );
-  const preview = usePreview({ kind: "session", ref: sourceSessionId }, { label: name });
-  return (
-    <span className="flex items-baseline gap-1 min-w-0">
-      <span className="shrink-0">Side chat from</span>
-      <Button
-        variant="bare"
-        className="text-accent truncate hover:underline min-w-0"
-        onClick={() => void navigateToSession(sourceSessionId)}
-        {...preview.triggerProps}
-      >
-        {name}
-      </Button>
-      {preview.card}
-    </span>
   );
 }
 

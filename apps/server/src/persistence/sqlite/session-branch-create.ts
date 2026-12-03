@@ -1,6 +1,5 @@
 import { DateTime, Effect, Schema } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { SESSION_FORK_DISPOSITION } from "@arden-hq/protocol/sessions"
 
 import type { BranchOptions, SessionStore } from "../sessions/store.js"
 import { JsonObjectSchema } from "../json.js"
@@ -9,12 +8,9 @@ import { copyIntoOwnerChat } from "./memory.js"
 import { decodeJson, decodeWith, encodeJson } from "./json.js"
 import { friendlySessionRef } from "../public-ref.js"
 import { nextId, type PersistenceDeps } from "./deps.js"
-import { openPendingApprovalSql } from "./status-sets.js"
 import { ownerChatSpace } from "./space-row.js"
 import { rebuildSessionTurns } from "./turns.js"
 import { runAuthorityChatSql } from "./run-cause.js"
-import { sessionBlockingWorkPredicate } from "./session-archive.js"
-import { sessionDescendants } from "./tree-walk.js"
 import {
   type BranchMessageRow,
   decodeTranscriptRow,
@@ -34,9 +30,6 @@ import {
 import { withoutTurnStamp } from "../transcript/model.js"
 
 const BranchOptionsSchema = Schema.Struct({
-  disposition: Schema.optionalKey(
-    Schema.UndefinedOr(Schema.Literals(Object.values(SESSION_FORK_DISPOSITION)))
-  ),
   name: Schema.optionalKey(Schema.UndefinedOr(sessionNameSchema)),
   upToMessageId: Schema.optionalKey(Schema.UndefinedOr(Schema.NonEmptyString)),
   requestId: Schema.optionalKey(Schema.UndefinedOr(Schema.NonEmptyString)),
@@ -48,8 +41,7 @@ const branchRequest = (input: BranchOptions, sourceSessionId: string): string =>
     sourceSessionId,
     name: input.name ?? null,
     upToMessageId: input.upToMessageId ?? null,
-    shareResources: input.shareResources === true,
-    disposition: input.disposition ?? SESSION_FORK_DISPOSITION.retained
+    shareResources: input.shareResources === true
   })
 
 interface BranchSourceRow {
@@ -127,13 +119,9 @@ export const makeBranchCreation = (
           }>`SELECT source_session_id, request_json, child_session_id
             FROM session_fork_requests WHERE request_id = ${requestId}`)[0]
           if (previous !== undefined) {
-            const adopting =
-              valid.disposition === SESSION_FORK_DISPOSITION.disposable &&
-              previous.request_json ===
-                branchRequest({ ...valid, disposition: "retained" }, validSessionId)
             if (
               previous.source_session_id !== validSessionId ||
-              (previous.request_json !== requestJson && !adopting)
+              previous.request_json !== requestJson
             ) {
               return yield* storeError(
                 "branch",
@@ -141,44 +129,6 @@ export const makeBranchCreation = (
                 "This branch was already requested with different settings. Start it again.",
                 validSessionId
               )
-            }
-            if (adopting) {
-              const busy = yield* sql`WITH RECURSIVE ${sessionDescendants(sql, {
-                name: "owned",
-                from: sql`SELECT ${previous.child_session_id} AS session_id`,
-                where: sql`child.session_type = 'agent'`
-              })}
-              SELECT 1 FROM owned JOIN sessions AS s ON s.session_id = owned.session_id
-              WHERE ${sessionBlockingWorkPredicate(sql)}
-                OR EXISTS (SELECT 1 FROM session_queued_messages AS queued WHERE queued.session_id = s.session_id)
-                OR EXISTS (SELECT 1 FROM pending_approvals AS approval
-                  WHERE approval.session_id = s.session_id AND ${openPendingApprovalSql("approval")})
-                OR EXISTS (SELECT 1 FROM tool_calls AS tool_call
-                  WHERE tool_call.session_id = s.session_id
-                    AND tool_call.status = 'uncertain' AND tool_call.changes_state = 1)
-              LIMIT 1`
-              if (busy.length > 0) {
-                return yield* storeError(
-                  "branch",
-                  "conflict",
-                  "This branch still has work running. Let it finish first.",
-                  previous.child_session_id
-                )
-              }
-              const adopted = yield* sql`UPDATE sessions SET parent_session_id = ${validSessionId}
-                WHERE session_id = ${previous.child_session_id} AND session_type = 'chat'
-                  AND parent_session_id IS NULL AND parent_message_id IS NULL
-                  AND archived_at IS NULL RETURNING session_id`
-              if (adopted.length === 0) {
-                return yield* storeError(
-                  "branch",
-                  "conflict",
-                  "This branch cannot be marked as throwaway.",
-                  validSessionId
-                )
-              }
-              yield* sql`UPDATE session_fork_requests SET request_json = ${requestJson}
-                WHERE request_id = ${requestId}`
             }
             return yield* loadBranchedSession(sql, previous.child_session_id)
           }
@@ -308,10 +258,7 @@ export const makeBranchCreation = (
           }
           yield* insertSession({
             sql,
-            session:
-              valid.disposition === SESSION_FORK_DISPOSITION.disposable
-                ? { ...base, type: "chat", parent: { sessionId: validSessionId, messageId: null } }
-                : { ...base, type: "chat", parent: null },
+            session: { ...base, type: "chat", parent: null },
             lifecycle: { kind: "silent", reason: "branch" }
           })
           yield* copyIntoOwnerChat(sql, {

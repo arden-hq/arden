@@ -36,7 +36,6 @@ export const SESSION_LIST_FILTER = {
 } as const
 export const SESSION_LIST_NEXT = { end: "end", more: "more" } as const
 export const SESSION_LIST_PAGE = { first: "first", offset: "offset", after: "after" } as const
-export const SESSION_FORK_DISPOSITION = { retained: "retained", disposable: "disposable" } as const
 export const SESSION_LIST_SCOPE = { primary: "primary", agent: "agent", all: "all" } as const
 export const SESSION_LIST_SORT = { activity: "activity", accessed: "accessed" } as const
 export const CAPTURE_LINE = { none: "none", line: "line" } as const
@@ -202,7 +201,6 @@ const BranchRequestKeySchema = Schema.Union([
 ])
 
 export const BranchSessionRequestSchema = Schema.Struct({
-  disposition: Schema.Literals(Object.values(SESSION_FORK_DISPOSITION)),
   request: BranchRequestKeySchema,
   share_resources: Schema.Boolean,
   name: SessionNameInputSchema,

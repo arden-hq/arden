@@ -309,8 +309,7 @@ export const sessionRoutes = defineRoutes(
           payload.up_to.kind === PARENT_MESSAGE.message ? payload.up_to.message_id : undefined,
         requestId:
           payload.request.kind === BRANCH_REQUEST.keyed ? payload.request.request_id : undefined,
-        shareResources: payload.share_resources,
-        disposition: payload.disposition
+        shareResources: payload.share_resources
       })
       if (branched === undefined) return yield* notFound()
       const ready = yield* forkPreparation

@@ -69,7 +69,6 @@ import {
   setCheckpoint
 } from "./chat-queue.js"
 import { makeChatTerminal } from "./chat-terminal.js"
-import { noApprovalForRun } from "./permissions.js"
 import { parkRunForQuota, runQuotaClass } from "./settings-document.js"
 import { recordMemoryContextInTransaction, recordModelRunUsage } from "./run-authority.js"
 import { runOwnsLiveWork } from "./run-liveness.js"
@@ -325,24 +324,6 @@ const makeChatRecovery = ({
     }).pipe(Effect.mapError(mapFailure("interrupt_stranded")))
   })
 
-  const sideRunsAwaitingApproval = Effect.fn("SqliteChatWriteStore.sideRunsAwaitingApproval")(
-    function* () {
-      return yield* Effect.gen(function* () {
-        const rows = yield* sql<{ readonly run_id: string }>`SELECT DISTINCT run.run_id
-          FROM chat_runs run JOIN pending_approvals approval ON approval.run_id = run.run_id
-          WHERE run.status = 'pending' AND approval.delivery_mode = 'pause'
-            AND approval.status = 'pending' AND approval.kind = 'tool_approval'
-          ORDER BY run.run_id`
-        const scoped = yield* Effect.forEach(rows, (row) =>
-          noApprovalForRun(sql, row.run_id).pipe(
-            Effect.map((noApproval) => (noApproval ? row.run_id : undefined))
-          )
-        )
-        return scoped.filter((runId): runId is string => runId !== undefined)
-      }).pipe(Effect.mapError(mapFailure("interrupt_stranded")))
-    }
-  )
-
   const listResumable = Effect.fn("SqliteChatWriteStore.listResumable")(function* () {
     const now = DateTime.formatIso(yield* DateTime.now)
     const rows = yield* sql<{ readonly run_id: string }>`
@@ -488,7 +469,7 @@ const makeChatRecovery = ({
       .pipe(Effect.mapError(mapFailure("claim_resume", { runId })))
   })
 
-  return { interruptStranded, sideRunsAwaitingApproval, listResumable, claimResume }
+  return { interruptStranded, listResumable, claimResume }
 }
 
 const makeChatAdmission = (storeDeps: ChatStoreDeps) => {

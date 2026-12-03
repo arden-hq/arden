@@ -60,8 +60,6 @@ import {
   saveAllowsInTransaction,
   writeDefaultApprovalMode
 } from "./permission-rules.js"
-import { decisionLineageSql } from "../schema/decision-visibility.js"
-import { disposableForkSql } from "../schema/fork-disposition.js"
 import { eventThreadLiveSql } from "./events.js"
 import { isUserAutomationPurpose } from "../job-classification.js"
 import { mcpSource, parseMcpSource } from "../../mcp/naming.js"
@@ -86,60 +84,6 @@ import {
 } from "../permissions/rules.js"
 import { connectionItemRefToken, connectionItemToken } from "../connections/item-ref.js"
 import { workError } from "./work-records.js"
-
-const noApprovalForAuthority = Effect.fn("ApprovalPolicy.noApprovalForAuthority")(function* (
-  sql: SqlClient.SqlClient,
-  authority: RunAuthority
-) {
-  for (const source of approvalSources(authority.approval.follows)) {
-    if (source.kind !== APPROVAL_SOURCE.chat) continue
-    const [row] = yield* sql<{ readonly disposable: number }>`SELECT EXISTS(
-        SELECT 1 FROM session_fork_requests fork
-        WHERE fork.child_session_id = ${source.session_id}
-          AND ${sql.literal(disposableForkSql("fork"))}
-      ) AS disposable`
-    if (row?.disposable === 1) return true
-  }
-  return false
-})
-
-export const noApprovalForRun = Effect.fn("ApprovalPolicy.noApprovalForRun")(function* (
-  sql: SqlClient.SqlClient,
-  runId: string,
-  currentAuthority?: RunAuthority
-) {
-  const authority = currentAuthority ?? (yield* readRunAuthority(sql, runId))
-  if (authority !== undefined && (yield* noApprovalForAuthority(sql, authority))) return true
-  const [run] = yield* sql<{
-    readonly session_id: string
-    readonly session_type: string
-    readonly disposable: number
-  }>`SELECT run.session_id, session.session_type, EXISTS(
-      SELECT 1 FROM session_fork_requests AS fork
-      WHERE fork.child_session_id = run.session_id AND ${sql.literal(disposableForkSql("fork"))}
-    ) AS disposable FROM chat_runs AS run
-    JOIN sessions AS session ON session.session_id = run.session_id WHERE run.run_id = ${runId}`
-  if (run === undefined) return false
-  if (run.disposable === 1) return true
-  if (run.session_type !== SESSION_TYPE.agent) return false
-  const lineage = yield* sql.unsafe<{
-    readonly session_id: string
-    readonly session_type: string
-    readonly edge_valid: number
-  }>(decisionLineageSql("?"), [run.session_id])
-  if (
-    lineage.length === 0 ||
-    lineage.every((n) => n.session_type === SESSION_TYPE.agent) ||
-    lineage.some((n) => n.edge_valid !== 1)
-  )
-    return false
-  const [row] = yield* sql<{ readonly disposable: number }>`SELECT EXISTS(
-      SELECT 1 FROM session_fork_requests AS fork
-      WHERE fork.child_session_id IN ${sql.in(lineage.map((n) => n.session_id))}
-        AND ${sql.literal(disposableForkSql("fork"))}
-    ) AS disposable`
-  return row?.disposable === 1
-})
 
 const approvalPolicyStorage = (cause: unknown) =>
   cause instanceof ApprovalPolicyError
@@ -207,13 +151,12 @@ export const makeApprovalPolicyStore = ({
       approvalSources(input.authority.approval.follows),
       sourceMode
     )
-    const noApproval = yield* noApprovalForRun(sql, input.runId, input.authority)
     const currentScope =
       owner === undefined ||
       (owner.kind === JOB_SUBJECT_KIND.automation && isUserAutomationPurpose(owner.purpose))
         ? undefined
         : yield* Schema.decodeUnknownEffect(RunCapabilitySchema)(ownerPolicy(owner).toolScope)
-    return { state: row.state, mode: modes.reduce(narrowerApprovalMode), noApproval, currentScope }
+    return { state: row.state, mode: modes.reduce(narrowerApprovalMode), currentScope }
   }, Effect.mapError(approvalPolicyStorage))
 
   const session = Effect.fn("ApprovalPolicy.session")(function* (sessionId: string) {
@@ -222,20 +165,15 @@ export const makeApprovalPolicyStore = ({
       readonly origin_automation_id: string | null
       readonly parent_session_id: string | null
       readonly mode: string | null
-      readonly disposable: number
     }>`SELECT s.session_type, s.origin_automation_id, s.parent_session_id,
       COALESCE(json_extract(s.metadata, '$.approval_mode'), (SELECT COALESCE(
         json_extract(r.metadata_json, '$.run_policy.approval_mode'),
         CASE WHEN json_extract(r.metadata_json, '$.run_policy.auto_approve') = 1 THEN 'allow' ELSE 'ask' END)
         FROM chat_runs r WHERE r.session_id = s.session_id ORDER BY r.started_at DESC, r.run_id DESC LIMIT 1),
-        ${defaultModeSql(sql)}) AS mode,
-      EXISTS(SELECT 1 FROM session_fork_requests fork
-        WHERE fork.child_session_id = s.session_id
-          AND ${sql.literal(disposableForkSql("fork"))}) AS disposable
+        ${defaultModeSql(sql)}) AS mode
       FROM sessions s WHERE s.session_id = ${sessionId}`
     if (!row)
       return yield* new ApprovalPolicyError({ reason: "not_found", message: "Chat not found" })
-    if (row.disposable === 1) return inheritedMode("ask")
     const owner =
       row.origin_automation_id === null
         ? undefined

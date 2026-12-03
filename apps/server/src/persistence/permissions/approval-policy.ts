@@ -15,7 +15,6 @@ export { sessionApprovalMode }
 export interface AuthorityLiveState {
   readonly state: "active" | "settling" | "revoked"
   readonly mode: ApprovalMode
-  readonly noApproval: boolean
   readonly currentScope: RunCapability | undefined
 }
 

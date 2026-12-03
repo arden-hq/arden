@@ -418,7 +418,6 @@ export class ChatWriteStore extends Context.Service<
     readonly interruptStranded: (input: {
       readonly ownedRunIds: ReadonlyArray<string>
     }) => Effect.Effect<ReadonlyArray<string>, ChatWriteFailure>
-    readonly sideRunsAwaitingApproval: () => Effect.Effect<ReadonlyArray<string>, ChatWriteFailure>
     readonly enqueue: (
       input: ChatQueueEnqueueInput
     ) => Effect.Effect<ChatQueuedMessage, ChatWriteFailure>

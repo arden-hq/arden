@@ -22,7 +22,6 @@ import {
 import { buildApprovalActions } from "../tools/approval-actions.js"
 import { decisionLineageSql } from "../schema/decision-visibility.js"
 import { decodeJson } from "./json.js"
-import { disposableForkSql } from "../schema/fork-disposition.js"
 import { grantFolderOf } from "../permissions/grant-folder.js"
 import { makeToolApprovalResolve } from "./tool-approval-resolve.js"
 import { makeToolCoordinatorSuspend } from "./tool-approvals.js"
@@ -164,20 +163,9 @@ const indexedVisibilityReady = Effect.fn("SqliteToolExecutionStore.indexedVisibi
       ), ${sessionAncestors(db, {
         name: "lineage",
         from: db`SELECT session_id FROM sources JOIN sessions USING(session_id)`,
-        where: db`child.session_type = 'agent'`,
-        root: true
+        where: db`child.session_type = 'agent'`
       })}
-      SELECT 1 FROM lineage WHERE session_id = ${viewerSessionId}
-      UNION ALL
-      SELECT 1 FROM lineage
-      JOIN sessions AS session ON session.session_id = lineage.session_id
-      JOIN sources AS source ON source.session_id = lineage.root_session_id
-      JOIN session_fork_requests AS fork ON fork.child_session_id = lineage.session_id
-        AND fork.state = 'ready' AND json_valid(fork.request_json)
-        AND ${db.literal(disposableForkSql("fork"))}
-      JOIN sessions AS owner ON owner.session_id = fork.source_session_id AND owner.session_type = 'chat'
-      WHERE session.session_type = 'chat' AND source.source_kind = 'run'
-        AND source.decision_kind = 'tool_outcome' AND owner.session_id = ${viewerSessionId} LIMIT 1`.pipe(
+      SELECT 1 FROM lineage WHERE session_id = ${viewerSessionId} LIMIT 1`.pipe(
       Effect.mapError(mapToolError(op, "storage", "Could not check unresolved decision ownership"))
     )
     if (unresolved.length > 0)
@@ -301,21 +289,6 @@ const makeToolHistory = ({
       const ids = yield* Schema.decodeUnknownEffect(DescendantSessionIdsSchema)(
         descendantRows.map((r) => r.session_id)
       ).pipe(Effect.mapError(mapToolError(op, "invalid", "Invalid session id")))
-      const sideRows = yield* historySql<ApprovalRow>`
-        WITH RECURSIVE ${sessionDescendants(historySql, {
-          name: "side_tree",
-          from: historySql`SELECT fork.child_session_id AS session_id FROM session_fork_requests AS fork
-            CROSS JOIN sessions AS side ON side.session_id = fork.child_session_id AND side.session_type = 'chat'
-            WHERE fork.source_session_id = ${sessionId} AND fork.state = 'ready'
-              AND json_valid(fork.request_json) AND ${historySql.literal(disposableForkSql("fork"))}`,
-          where: historySql`child.session_type = 'agent'`
-        })}
-        SELECT ${historySql.literal(APPROVAL_COLUMNS)} FROM (${pendingDecisionCards(historySql)})
-        WHERE session_id IN (SELECT session_id FROM side_tree)
-          AND source = 'run' AND kind = 'tool_outcome' AND ${decisionFilterSql(historySql, connection)}
-        ORDER BY requested_at, run_id, tool_call_id`.pipe(
-        Effect.mapError(mapToolError(op, "storage", "Could not load Side outcome recovery"))
-      )
       const rows =
         ids.length === 0
           ? []
@@ -326,9 +299,8 @@ const makeToolHistory = ({
               ORDER BY session_id, requested_at, run_id, tool_call_id`.pipe(
               Effect.mapError(mapToolError(op, "storage", msg))
             )
-      const all = [...rows, ...sideRows]
-      yield* validatePendingLineage(historySql, all, op)
-      return orderedDecisionRows(all)
+      yield* validatePendingLineage(historySql, rows, op)
+      return orderedDecisionRows(rows)
     }
   )
 

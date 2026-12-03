@@ -1,8 +1,7 @@
 import { DECISION_ROUTE_SOURCE, type DecisionRouteSource } from "@arden-hq/protocol/chat"
 import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
-import { APPROVAL_DELIVERY_MODE, TOOL_APPROVAL_KIND } from "./tool-rows.js"
+import { APPROVAL_DELIVERY_MODE } from "./tool-rows.js"
 import { Effect } from "effect"
-import { disposableForkSql } from "../schema/fork-disposition.js"
 import type { SqlClient } from "effect/unstable/sql"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import { decisionLineageSql } from "../schema/decision-visibility.js"
@@ -40,8 +39,8 @@ export const loadPendingDecisionRoutes = Effect.fn("DecisionRoutes.loadPending")
     sourceKind === DECISION_ROUTE_SOURCE.deferred
       ? APPROVAL_DELIVERY_MODE.deferred
       : APPROVAL_DELIVERY_MODE.pause
-  const source = (yield* sql<{ readonly session_id: string; readonly kind: string }>`
-    SELECT session_id, kind FROM pending_approvals
+  const source = (yield* sql<{ readonly session_id: string }>`
+    SELECT session_id FROM pending_approvals
     WHERE run_id = ${runId} AND tool_call_id = ${toolCallId}
       AND delivery_mode = ${mode} AND status = 'pending'`)[0]
   if (source === undefined) return []
@@ -54,7 +53,7 @@ export const loadPendingDecisionRoutes = Effect.fn("DecisionRoutes.loadPending")
     lineage.length > 0 &&
     lineage.every((row) => row.edge_valid === 1) &&
     lineage.some((row) => row.session_type !== SESSION_TYPE.agent)
-  const recipients: DecisionRouteRef[] = (
+  return (
     valid
       ? lineage
       : [
@@ -64,7 +63,7 @@ export const loadPendingDecisionRoutes = Effect.fn("DecisionRoutes.loadPending")
             edge_valid: 1
           }
         ]
-  ).map((row) => ({
+  ).map((row): DecisionRouteRef => ({
     viewer_session_id: row.session_id,
     source_session_id: source.session_id,
     source_kind: sourceKind,
@@ -72,30 +71,6 @@ export const loadPendingDecisionRoutes = Effect.fn("DecisionRoutes.loadPending")
     tool_call_id: toolCallId,
     basis: row.session_id === source.session_id ? "source_v1" : "agent_delegation_v1"
   }))
-  const side =
-    valid && sourceKind === DECISION_ROUTE_SOURCE.run && source.kind === TOOL_APPROVAL_KIND.outcome
-      ? lineage.find((row) => row.session_type === SESSION_TYPE.chat)
-      : undefined
-  if (side !== undefined) {
-    const parent = yield* sql<{ readonly session_id: string }>`
-      SELECT owner.session_id FROM session_fork_requests AS fork
-      JOIN sessions AS owner ON owner.session_id = fork.source_session_id
-        AND owner.session_type = 'chat'
-      WHERE fork.child_session_id = ${side.session_id} AND fork.state = 'ready'
-        AND json_valid(fork.request_json)
-        AND ${sql.literal(disposableForkSql("fork"))}`
-    recipients.push(
-      ...parent.map((row) => ({
-        viewer_session_id: row.session_id,
-        source_session_id: source.session_id,
-        source_kind: sourceKind,
-        run_id: runId,
-        tool_call_id: toolCallId,
-        basis: "side_outcome_recovery_v1" as const
-      }))
-    )
-  }
-  return recipients
 })
 
 const cardKey = (route: Pick<DecisionRouteRef, "source_kind" | "run_id" | "tool_call_id">) =>

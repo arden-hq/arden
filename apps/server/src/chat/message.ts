@@ -377,27 +377,8 @@ export class ChatMessage extends Context.Service<ChatMessage, ChatMessageShape>(
         }
 
         const deliverBootArrivals = makeDeliverBootArrivals({ boot, send })
-        const stopOlderSideApprovals = Effect.gen(function* () {
-          const runIds = yield* store
-            .sideRunsAwaitingApproval()
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Could not find older Side chat approvals", { cause }).pipe(
-                  Effect.andThen(Effect.succeed<ReadonlyArray<string>>([]))
-                )
-              )
-            )
-          for (const runId of runIds) {
-            yield* requestCancellation({ runId }).pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Could not stop older Side chat approval", { runId, cause })
-              )
-            )
-          }
-        })
         yield* serverLifecycle.background(
           Effect.gen(function* () {
-            yield* stopOlderSideApprovals
             yield* deliverBootArrivals
             yield* startRunRecovery({
               beforeResume: deliverBootArrivals,

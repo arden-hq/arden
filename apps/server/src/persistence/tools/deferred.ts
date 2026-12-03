@@ -60,7 +60,6 @@ export class DeferredToolCalls extends Context.Service<
       ReadonlyArray<DeferredToolCall>,
       ToolExecutionStoreError
     >
-    readonly rejectSidePending: () => Effect.Effect<void, ToolExecutionStoreError>
     readonly recordRun: (input: {
       readonly runId: string
       readonly toolCallId: string

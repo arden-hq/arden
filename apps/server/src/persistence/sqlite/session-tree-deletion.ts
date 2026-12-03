@@ -6,7 +6,6 @@ import { deleteStreamInTransaction } from "@arden-hq/journal/effect"
 import type { SessionLifecycleEvents } from "../sessions/events.js"
 import { SESSION_OWNED_TABLES, SESSION_RUN_TABLE } from "../sessions/ownership.js"
 import { deleteRunSidecarsBySessionInTransaction } from "./run-authority.js"
-import { disposableForkSql } from "../schema/fork-disposition.js"
 import { haltAutomation } from "./automation-authority.js"
 import { sessionActiveWorkSql } from "./work-retention.js"
 import { sessionDescendants } from "./tree-walk.js"
@@ -89,10 +88,7 @@ export const sessionDeletionTree = (
 ): Statement.Fragment =>
   sessionDescendants(sql, {
     ...walk,
-    where: sql`child.session_type = 'agent' OR EXISTS (
-        SELECT 1 FROM session_fork_requests AS fork
-        WHERE fork.child_session_id = child.session_id
-          AND ${sql.literal(disposableForkSql("fork"))})`,
+    where: sql`child.session_type = 'agent'`,
     depth: { max: 64 }
   })
 

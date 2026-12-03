@@ -50,7 +50,6 @@ import {
 } from "@/actions/navigation";
 import { openBrowserOnNewTab } from "@/actions/browserPane";
 import { stopRun } from "@/actions/stop-run";
-import { openChildChatDraft } from "@/actions/child-chat";
 import { runBuiltinCommand } from "@/actions/builtins";
 import { compactSessionApi } from "@/api/core";
 import { formatRelativePast } from "@/lib/format/format";
@@ -144,14 +143,6 @@ export function useEntries(): CommandEntry[] {
       search: "sidebar panel toggle hide show"
     });
     if (currentSessionId) {
-      entries.push({
-        id: "suggested:side-chat",
-        section: "suggested",
-        label: "Open side chat",
-        icon: GitBranch,
-        run: openChildChatDraft,
-        search: "side chat aside fork branch parallel conversation"
-      });
       entries.push({
         id: "suggested:compact",
         section: "suggested",

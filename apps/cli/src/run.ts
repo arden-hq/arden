@@ -147,7 +147,6 @@ export const newChat = (input: {
 })
 
 export const wholeFork: BranchSessionRequest = {
-  disposition: "retained",
   request: { kind: BRANCH_REQUEST.once },
   share_resources: false,
   name: { kind: SESSION_NAME.unnamed },

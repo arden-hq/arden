@@ -12,7 +12,7 @@ import {
   type StorageSettingsWire,
   type StorageSpaceLimit
 } from "@arden-hq/protocol/storage";
-import { countOf, formatBytes, listWords } from "@arden-hq/std/count";
+import { countOf, formatBytes } from "@arden-hq/std/count";
 import { Fragment, useCallback, useMemo, useRef, useState, type Ref } from "react";
 import { revealLocalPath } from "@/actions/localFiles";
 import { fetchArchivedSessions } from "@/actions/session-archive";
@@ -104,12 +104,8 @@ function parseMaxSpace(text: string): StorageSpaceLimit | undefined {
 }
 
 function actionLine(action: StorageCleanupActionWire): string {
-  const parts = [
-    ...(action.agents > 0 ? [countOf(action.agents, "agent")] : []),
-    ...(action.side_chats > 0 ? [countOf(action.side_chats, "side chat")] : [])
-  ];
   const prefix = action.kind === "delete_archived_session" ? "Archived chat" : "Unused chat";
-  const suffix = parts.length === 0 ? "" : ` with ${listWords(parts)}`;
+  const suffix = action.agents > 0 ? ` with ${countOf(action.agents, "agent")}` : "";
   return `${prefix}${suffix}, ${formatBytes(action.size_bytes)}`;
 }
 

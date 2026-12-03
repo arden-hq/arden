@@ -211,14 +211,12 @@ export const gatePolicy = (
     readonly overrides?: Readonly<Record<string, "approve" | "ask" | "deny">>
     readonly deferred?: Array<string>
     readonly offered?: Array<string>
-    readonly noApproval?: boolean
     readonly words?: ReadonlyArray<string>
   } = {}
 ): ApprovalGatePolicy => ({
   live: async () => ({
     state: "active",
     mode,
-    noApproval: options.noApproval ?? false,
     currentScope: undefined,
     rules: {
       own: undefined,

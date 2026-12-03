@@ -11,7 +11,6 @@ import type { Backfill } from "./backfills/backfill.js"
 import type { PersistenceDeps } from "./deps.js"
 import { SessionTurnQueries, SessionTurnQueryError } from "../turns/queries.js"
 import { agentResultMessagePredicate } from "./agent-result-presentation.js"
-import { disposableForkSql } from "../schema/fork-disposition.js"
 import { failedRunStatusList, restartCutRunSql } from "./status-sets.js"
 import { inArdenWords } from "../restart-notice.js"
 import { type TranscriptMessageRecord, TranscriptPageQuerySchema } from "../transcript/model.js"
@@ -109,15 +108,7 @@ export const communicationToldSql = (sql: SqlClient.SqlClient): Statement<Row> =
     AND json_extract(m.message_json, '$.communication.arrival.event') IS NOT 'needs_you')`
 
 export const ownMessagePredicate = (sql: SqlClient.SqlClient): Statement<Row> => sql`
-  json_type(m.message_json, '$.forked_from') IS NOT 'text'
-  AND NOT EXISTS (
-    SELECT 1 FROM session_fork_requests AS fork
-    JOIN sessions AS child ON child.session_id = fork.child_session_id
-    JOIN session_messages AS boundary ON boundary.session_id = child.session_id
-      AND boundary.message_id = json_extract(child.metadata, '$.fork_origin.sourceMessageId')
-    WHERE fork.child_session_id = m.session_id
-      AND ${sql.literal(disposableForkSql("fork"))} AND m.seq <= boundary.seq
-  )`
+  json_type(m.message_json, '$.forked_from') IS NOT 'text'`
 
 export const conversationMessagePredicate = (sql: SqlClient.SqlClient): Statement<Row> => sql`
   ${ownMessagePredicate(sql)} AND (

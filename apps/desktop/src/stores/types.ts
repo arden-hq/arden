@@ -53,11 +53,7 @@ import {
   type UiMessage,
   type UiMessageImage
 } from "@/stores/message-types";
-import {
-  type AgentChatPeekState,
-  type ChildChatDraftState,
-  type WorkPeekState
-} from "@/stores/peek-types";
+import { type AgentChatPeekState, type WorkPeekState } from "@/stores/peek-types";
 
 export type StoreSet = StoreApi<State & Actions>["setState"];
 
@@ -149,7 +145,6 @@ export interface State {
   editingId: string | null;
   agentChatPeek: AgentChatPeekState | null;
   workPeek: WorkPeekState | null;
-  childChatDraft: ChildChatDraftState | null;
   activeActivityId: string | null;
   currentRunId: string | null;
   acceptedRunObservation: {
@@ -247,7 +242,6 @@ export interface Actions {
   setReplyTo: (replyTo: ReadonlyArray<ChatReplyContext> | null) => void;
   setAgentChatPeek: (peek: AgentChatPeekState | null) => void;
   setWorkPeek: (peek: WorkPeekState | null) => void;
-  setChildChatDraft: (draft: ChildChatDraftState | null) => void;
   resetUsage: () => void;
   accumulateUsage: (usage: UsageReading) => void;
   updateLiveUsage: (usage: UsageReading) => void;

@@ -81,7 +81,6 @@ interface CandidateRow {
   readonly last_activity: string
   readonly tree_bytes: number
   readonly tree_agents: number
-  readonly tree_side_chats: number
   readonly tree_session_ids: string
   readonly has_active_work: number
   readonly has_automation_or_task: number
@@ -143,7 +142,6 @@ const loadRows = (
   tree AS MATERIALIZED (
     SELECT member.root_session_id AS session_id, SUM(own.logical_bytes) AS bytes,
       SUM(member.session_id <> member.root_session_id AND own.session_type = 'agent') AS agents,
-      SUM(member.session_id <> member.root_session_id AND own.session_type <> 'agent') AS side_chats,
       json_group_array(member.session_id) FILTER (WHERE member.session_id <> member.root_session_id) AS session_ids,
       MAX(own.last_activity) AS last_activity, MAX(own.has_active_work) AS has_active_work,
       MAX(own.has_automation_or_task) AS has_automation_or_task,
@@ -153,7 +151,7 @@ const loadRows = (
   )
   SELECT s.session_id, s.name, CASE WHEN s.archived_at IS NULL THEN 0 ELSE 1 END AS archived,
     tree.last_activity, tree.bytes AS tree_bytes, tree.agents AS tree_agents,
-    tree.side_chats AS tree_side_chats, tree.session_ids AS tree_session_ids,
+    tree.session_ids AS tree_session_ids,
     tree.has_active_work, tree.has_automation_or_task,
     CASE WHEN s.space_id IS NULL THEN 0
       WHEN EXISTS (SELECT 1 FROM space_conversations AS bound WHERE bound.session_id = s.session_id) THEN 1
@@ -200,7 +198,6 @@ const candidateFromRow = (row: CandidateRow): StorageSessionCandidate => {
     sizeBytes: row.tree_bytes,
     deletesWith: {
       agents: row.tree_agents,
-      sideChats: row.tree_side_chats,
       sessionIds: ids.toSorted()
     },
     protections

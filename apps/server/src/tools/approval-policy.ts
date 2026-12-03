@@ -27,7 +27,6 @@ import { toolAvailableInScopes, toolRunsUnattended } from "./tool-scopes.js"
 export interface LiveRead {
   readonly state: "active" | "settling" | "revoked"
   readonly mode: ApprovalMode
-  readonly noApproval: boolean
   readonly currentScope: ToolScopeKey | undefined
   readonly rules: RunRules
 }
@@ -81,7 +80,6 @@ export interface ToolApprovalPolicy {
       rules: RunRules
       state: "active" | "settling" | "revoked"
       mode: ApprovalMode
-      noApproval: boolean
       currentScope: RunCapability | undefined
     },
     ApprovalPolicyError | PermissionRulesError

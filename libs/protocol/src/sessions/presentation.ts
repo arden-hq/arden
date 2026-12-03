@@ -10,7 +10,6 @@ export type SessionPresentationRole =
 export const SESSION_EXECUTION_LABEL = {
   taskWorker: "Task worker",
   agent: "Agent",
-  sideChat: "Side chat",
   automation: "Automation",
   system: "System"
 } as const

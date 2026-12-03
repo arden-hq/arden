@@ -21,17 +21,8 @@ import {
 import { appendError, appendStatus } from "@/actions/_shared";
 import { formatUsd } from "@/lib/format/usage";
 import { userErrorText } from "@/lib/format/userErrorText";
-import { openChildChatDraft } from "@/actions/child-chat";
 
-type BuiltinCommandName =
-  | "clear"
-  | "compact"
-  | "revert"
-  | "branch"
-  | "side"
-  | "rename"
-  | "cost"
-  | "goal";
+type BuiltinCommandName = "clear" | "compact" | "revert" | "branch" | "rename" | "cost" | "goal";
 
 export interface BuiltinCommand {
   name: BuiltinCommandName;
@@ -44,7 +35,6 @@ export const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { name: "compact", description: "Compact context window" },
   { name: "revert", description: "Revert one turn" },
   { name: "branch", description: "Branch into a new Chat" },
-  { name: "side", description: "Open a side chat from this Chat" },
   { name: "rename", description: "Rename this Chat", hidden: true },
   { name: "cost", description: "Show usage so far" },
   {
@@ -74,10 +64,6 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
     if (ownsView()) appendError(message);
   };
   switch (name) {
-    case "side": {
-      openChildChatDraft();
-      return;
-    }
     case "cost": {
       const u = s.usage;
       status(
@@ -169,7 +155,6 @@ export async function runBuiltinCommand(name: string, args: string): Promise<voi
         const branched = await branchSessionApi(s.currentSessionId, {
           request: { kind: BRANCH_REQUEST.keyed, request_id: crypto.randomUUID() },
           share_resources: false,
-          disposition: "retained",
           name: name ? { kind: SESSION_NAME.named, name } : { kind: SESSION_NAME.unnamed },
           up_to: { kind: PARENT_MESSAGE.whole }
         });

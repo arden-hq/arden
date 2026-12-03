@@ -104,7 +104,6 @@ export const toolsetFor = (options: {
   readonly userOnly?: boolean
   readonly unattended?: boolean
   readonly live?: boolean
-  readonly noApproval?: boolean
   readonly pausesConnection?: boolean
 }): {
   readonly toolset: Toolset
@@ -139,7 +138,6 @@ export const toolsetFor = (options: {
         policy: gatePolicy(options.mode, {
           deferred,
           offered,
-          ...(options.noApproval === undefined ? {} : { noApproval: options.noApproval }),
           ...(options.decision === undefined ? {} : { overrides: { workspace: options.decision } })
         })
       })

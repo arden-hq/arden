@@ -239,7 +239,6 @@ export async function branchAtMessage(messageId: string): Promise<void> {
   const branched = await branchSessionApi(s.currentSessionId, {
     request: { kind: BRANCH_REQUEST.keyed, request_id: crypto.randomUUID() },
     share_resources: false,
-    disposition: "retained",
     name: { kind: SESSION_NAME.unnamed },
     up_to: { kind: PARENT_MESSAGE.message, message_id: sourceMessageId }
   });

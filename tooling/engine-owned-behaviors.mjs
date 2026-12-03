@@ -210,13 +210,6 @@ const ownedBehaviors = [
     serverOnly: true
   },
   {
-    selector: "TemplateElement[value.raw=/'\\$\\.disposition'\\)\\s*=\\s*'disposable'/]",
-    message:
-      "A disposable Side chat's fork row is disposableForkSql(alias) (persistence/schema/fork-disposition.ts).",
-    owners: ["apps/server/src/persistence/schema/fork-disposition.ts"],
-    serverOnly: true
-  },
-  {
     pattern: [
       String.raw`\bRECURSIVE\s+[a-z0-9_]+\b[\s\S]*\bparent_(?:session|run)_id\b`,
       String.raw`\b(?<cte>[a-z0-9_]+)\s*(?:\([a-z0-9_,\s]*\)\s*)?AS\s*\((?=[\s\S]*\bUNION\b[\s\S]*\b\k<cte>\b)(?=[\s\S]*\bUNION\b[\s\S]*\bparent_(?:session|run)_id\b)`
@@ -268,7 +261,7 @@ const ownedBehaviors = [
   {
     pattern: String.raw`\bDELETE\s+FROM\s+["\x60]?sessions["\x60]?(?![a-z0-9_])`,
     message:
-      "Delete a session with deleteSessionTree (persistence/sqlite/session-tree-deletion.ts): it takes the agents and Side chats that go with it and refuses while any of them has active work.",
+      "Delete a session with deleteSessionTree (persistence/sqlite/session-tree-deletion.ts): it takes the agents that go with it and refuses while any of them has active work.",
     owners: ["apps/server/src/persistence/sqlite/session-tree-deletion.ts"]
   },
   {

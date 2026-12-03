@@ -149,7 +149,6 @@ export interface OwnChatMove {
 }
 
 export interface BranchOptions {
-  readonly disposition?: "retained" | "disposable" | undefined
   readonly name?: string | undefined
   readonly upToMessageId?: string | undefined
   readonly requestId?: string | undefined

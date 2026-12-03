@@ -2,7 +2,6 @@ import type { ChatProjectionEvent } from "@arden-hq/protocol"
 import { ACTIVE_RUN_STATUSES } from "@arden-hq/protocol/runs"
 import { DateTime, Effect } from "effect"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { SESSION_TYPE } from "@arden-hq/protocol/sessions"
 import { SqlClient, type Statement } from "effect/unstable/sql"
 
 import type { EventDraft } from "../events/model.js"
@@ -28,9 +27,7 @@ import {
   ensurePendingToolApprovalInTransaction,
   type PendingToolApprovalInput
 } from "./tool-approvals.js"
-import { decisionLineageSql } from "../schema/decision-visibility.js"
 import { decodeJson } from "./json.js"
-import { disposableForkSql } from "../schema/fork-disposition.js"
 import { executionBudgetExpired } from "./execution-budgets.js"
 import { keyMessageJson } from "./chat-transcript.js"
 import { loadActiveContext } from "./session-rows.js"
@@ -535,39 +532,13 @@ export const interruptActiveChatRunsAfterRestart = Effect.fn(
   const sql = deps.writer.sql
   yield* deps.writer
     .transact(
-      Effect.gen(function* () {
-        const stale = yield* sql<{
-          readonly run_id: string
-          readonly session_id: string
-          readonly tool_call_id: string
-        }>`SELECT approval.run_id, approval.session_id, approval.tool_call_id
-          FROM pending_approvals AS approval
-          JOIN chat_runs AS run ON run.run_id = approval.run_id
-          WHERE approval.delivery_mode = 'pause' AND approval.kind = 'tool_outcome'
-            AND approval.status = 'pending' AND run.status IN ${terminalRunStatusList}`
-        for (const source of stale) {
-          const lineage = yield* sql.unsafe<{
-            readonly session_id: string
-            readonly session_type: string
-            readonly edge_valid: number
-          }>(decisionLineageSql("?"), [source.session_id])
-          const valid =
-            lineage.length > 0 &&
-            lineage.every((r) => r.edge_valid === 1) &&
-            lineage.some((r) => r.session_type !== SESSION_TYPE.agent)
-          const side = valid ? lineage.find((r) => r.session_type === SESSION_TYPE.chat) : undefined
-          if (side !== undefined) {
-            const retained = yield* sql`SELECT 1 FROM session_fork_requests AS fork
-              JOIN sessions AS parent ON parent.session_id = fork.source_session_id AND parent.session_type = 'chat'
-              WHERE fork.child_session_id = ${side.session_id} AND fork.state = 'ready'
-                AND json_valid(fork.request_json) AND ${sql.literal(disposableForkSql("fork"))} LIMIT 1`
-            if (retained.length > 0) continue
-          }
-          yield* sql`DELETE FROM pending_approvals
-            WHERE run_id = ${source.run_id} AND tool_call_id = ${source.tool_call_id}
-              AND delivery_mode = 'pause' AND kind = 'tool_outcome' AND status = 'pending'`
-        }
-      })
+      sql`DELETE FROM pending_approvals
+        WHERE delivery_mode = 'pause' AND kind = 'tool_outcome' AND status = 'pending'
+          AND EXISTS (
+            SELECT 1 FROM chat_runs AS run
+            WHERE run.run_id = pending_approvals.run_id
+              AND run.status IN ${terminalRunStatusList}
+          )`
     )
     .pipe(Effect.mapError(recoveryError))
   yield* recoverEachChatRun(

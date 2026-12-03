@@ -1,5 +1,4 @@
 import {
-  PAUSE_REASON,
   PauseRequested,
   TOOL_APPROVAL_DECISION,
   ToolExecutionError,
@@ -32,8 +31,7 @@ import {
   type CallFacts,
   type DenyRule
 } from "../execution/decide.js"
-import { CONNECTION_PAUSE_REASON } from "../connections/recovery.js"
-import { APPROVAL_MODE, narrowerApprovalMode } from "@arden-hq/protocol/permissions"
+import { APPROVAL_MODE } from "@arden-hq/protocol/permissions"
 import { isRefusal, refusalError, withBreaker } from "./refusal.js"
 import { cardGrantSubject, commandFacts, toolFacts } from "./approval-decision.js"
 import { TOOL_GRANT, toolGrantData } from "../persistence/permissions/tool-grant.js"
@@ -107,22 +105,12 @@ export const makeApprovalGate =
   async (call, execute) => {
     const { definition, input } = call
     const live = await services.policy.live(call.ctx.run)
-    const mode = live.noApproval ? narrowerApprovalMode(live.mode, "ask") : live.mode
+    const mode = live.mode
     const ctx = withAdoptedReads({ ...call.ctx, run: { ...call.ctx.run, approvalMode: mode } })
     const refused = async (cause: unknown): Promise<never> => {
-      const result =
-        live.noApproval &&
-        cause instanceof PauseRequested &&
-        (cause.reason === PAUSE_REASON.approval || cause.reason === CONNECTION_PAUSE_REASON)
-          ? refusalError({
-              what: `${definition.name} needs attention and cannot run in a Side chat`,
-              rule: "floor",
-              instead: []
-            })
-          : cause
-      if (!isRefusal(result)) throw result
+      if (!isRefusal(cause)) throw cause
       throw withBreaker(
-        result,
+        cause,
         await services.policy.refusals({ run: ctx.run, name: definition.name })
       )
     }
@@ -159,14 +147,6 @@ export const makeApprovalGate =
         approved: ctx.approval !== undefined
       }
     )
-    if (live.noApproval && (decision.kind === VERDICT.ask || ctx.approval !== undefined))
-      return refused(
-        refusalError({
-          what: `${definition.name} needs approval and cannot run in a Side chat`,
-          rule: "floor",
-          instead: []
-        })
-      )
     if (decision.kind === VERDICT.deny)
       return refused(
         refusalError({

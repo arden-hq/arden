@@ -24,18 +24,6 @@ const addChild = (
           VALUES (${child.id}, ${child.id}, ${at}, ${at}, 'agent', ${child.parent}, ${run}, 'spawn')`
       })
 
-const addFork = (
-  sql: SqlClient.SqlClient,
-  fork: { readonly id: string; readonly source: string; readonly disposition: string }
-) =>
-  Effect.gen(function* () {
-    yield* addChild(sql, { id: fork.id, parent: fork.source, type: "chat" })
-    yield* sql`INSERT INTO session_fork_requests
-      (request_id, source_session_id, request_json, child_session_id, state)
-      VALUES (${`${fork.id}-request`}, ${fork.source},
-        ${JSON.stringify({ disposition: fork.disposition })}, ${fork.id}, 'ready')`
-  })
-
 const candidateOf = (storage: StorageSessionStore["Service"], sessionId: string) =>
   Effect.map(storage.candidates(), (snapshot) =>
     snapshot.candidates.find((candidate) => candidate.sessionId === sessionId)
@@ -47,7 +35,7 @@ const present = (sql: SqlClient.SqlClient) =>
     (rows) => rows.map((row) => row.session_id)
   )
 
-it("deletes a chat with its agents and Side chats at any depth", async () => {
+it("deletes a chat with its agents at any depth", async () => {
   const outcome = await withTempDatabase(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
@@ -55,7 +43,6 @@ it("deletes a chat with its agents and Side chats at any depth", async () => {
       const chat = yield* (yield* SessionStore).create({ name: "Trip" })
       yield* addChild(sql, { id: "agent", parent: chat.sessionId, type: "agent" })
       yield* addChild(sql, { id: "agent-agent", parent: "agent", type: "agent" })
-      yield* addFork(sql, { id: "side", source: chat.sessionId, disposition: "disposable" })
       const candidate = yield* candidateOf(storage, chat.sessionId)
       if (candidate === undefined) return yield* Effect.die("no candidate")
       yield* storage.deleteCandidate(candidate)
@@ -65,20 +52,19 @@ it("deletes a chat with its agents and Side chats at any depth", async () => {
   expect(outcome.candidate.protections).toEqual([])
   expect(outcome.candidate.deletesWith).toEqual({
     agents: 2,
-    sideChats: 1,
-    sessionIds: ["agent", "agent-agent", "side"]
+    sessionIds: ["agent", "agent-agent"]
   })
   expect(outcome.left).toEqual([])
 })
 
-it("keeps a chat with a retained fork protected", async () => {
+it("keeps a chat with a linked child chat protected", async () => {
   const outcome = await withTempDatabase(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const storage = yield* StorageSessionStore
       const chat = yield* (yield* SessionStore).create({ name: "Trip" })
       yield* addChild(sql, { id: "agent", parent: chat.sessionId, type: "agent" })
-      yield* addFork(sql, { id: "fork", source: chat.sessionId, disposition: "retained" })
+      yield* addChild(sql, { id: "fork", parent: chat.sessionId, type: "chat" })
       const candidate = yield* candidateOf(storage, chat.sessionId)
       if (candidate === undefined) return yield* Effect.die("no candidate")
       const refused = yield* storage.deleteCandidate(candidate).pipe(Effect.flip)
@@ -104,7 +90,7 @@ it("refuses a preview taken before an agent joined the chat", async () => {
       return { previewed, refused, left: yield* present(sql), chatId: chat.sessionId }
     })
   )
-  expect(outcome.previewed.deletesWith).toEqual({ agents: 1, sideChats: 0, sessionIds: ["agent"] })
+  expect(outcome.previewed.deletesWith).toEqual({ agents: 1, sessionIds: ["agent"] })
   expect(outcome.refused.reason).toBe("conflict")
   expect(outcome.left).toEqual(["agent", outcome.chatId, "late-agent"].sort())
 })

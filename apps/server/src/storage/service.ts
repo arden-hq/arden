@@ -364,7 +364,6 @@ const make = Effect.fn("StorageMaintenance.make")(function* (options: StorageMai
             name: session.name,
             sizeBytes: estimatedPhysicalBytes,
             agents: session.deletesWith.agents,
-            sideChats: session.deletesWith.sideChats,
             description:
               kind === STORAGE_CLEANUP_ACTION.delete_archived_session
                 ? "Permanently delete archived Chat."

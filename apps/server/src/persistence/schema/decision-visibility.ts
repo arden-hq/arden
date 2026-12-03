@@ -1,5 +1,4 @@
 import { sessionAncestorsText } from "../sqlite/tree-walk.js"
-import { disposableForkSql } from "./fork-disposition.js"
 
 export const decisionLineageSql = (sourceId: "NEW.session_id" | "?"): string => `
   WITH RECURSIVE ${sessionAncestorsText({
@@ -43,7 +42,7 @@ const sideOutcome = `UNION ALL
       JOIN session_fork_requests AS fork ON fork.child_session_id = lineage.session_id
         AND fork.state = 'ready'
         AND json_valid(fork.request_json)
-        AND ${disposableForkSql("fork")}
+        AND json_extract(fork.request_json, '$.disposition') = 'disposable'
       JOIN sessions AS parent ON parent.session_id = fork.source_session_id
         AND parent.session_type = 'chat'
       WHERE lineage.session_type = 'chat' AND NEW.delivery_mode = 'pause' AND NEW.kind = 'tool_outcome'`

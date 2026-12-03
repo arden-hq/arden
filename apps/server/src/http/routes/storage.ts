@@ -75,7 +75,6 @@ const cleanupPlanResponse = (id: string, plan: StorageCleanupPlan) => ({
     name: action.name,
     size_bytes: action.sizeBytes,
     agents: action.agents,
-    side_chats: action.sideChats,
     description: action.description
   })),
   blockers: plan.blockers,

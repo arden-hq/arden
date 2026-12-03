@@ -424,13 +424,6 @@ const presentation = (row: PresentationRow): SessionPresentation => {
   ) {
     return { kind: "conversation", role: row.conversation_space_id === null ? "topic" : "space" }
   }
-  if (
-    row.session_type === SESSION_TYPE.chat &&
-    row.parent_session_id !== null &&
-    row.parent_message_id === null
-  ) {
-    return execution("Side chat", row.name?.trim() || "Side chat", sessionOwner(row))
-  }
   if (row.session_type === SESSION_TYPE.agent) {
     return execution("Agent", row.name?.trim() || "Agent", sessionOwner(row))
   }

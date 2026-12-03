@@ -411,7 +411,7 @@ const ownedBehaviors = [
   {
     pattern: String.raw`\bDELETE\s+FROM\s+["\x60]?sessions["\x60]?(?![a-z0-9_])`,
     message:
-      "Delete a session with deleteSessionTree (persistence/sqlite/session-tree-deletion.ts): it takes the agents and Side chats that go with it and refuses while any of them has active work.",
+      "Delete a session with deleteSessionTree (persistence/sqlite/session-tree-deletion.ts): it takes the agents that go with it and refuses while any of them has active work.",
     owners: [],
     nodeOnly: true
   },

@@ -356,7 +356,6 @@ describe("an offer from the person's words in any mode", () => {
         Promise.resolve({
           state: "active",
           mode: "safe",
-          noApproval: false,
           currentScope: undefined,
           rules: { own: undefined, rules: [] }
         }),

@@ -117,13 +117,6 @@ export class DeferredCalls extends Context.Service<
 
       yield* lifecycle.background(
         Effect.gen(function* () {
-          yield* store
-            .rejectSidePending()
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Could not reject older Side chat approval cards", { cause })
-              )
-            )
           const unrun = yield* store
             .approvedUnrun()
             .pipe(

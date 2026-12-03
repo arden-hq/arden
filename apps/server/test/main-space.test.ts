@@ -78,13 +78,9 @@ it("a chat made, moved or branched with no Space lands in Main and sees every Sp
       yield* sql`INSERT INTO sessions (session_id, public_ref, started_at, last_activity,
           session_type, origin_automation_id, context_from_seq)
         VALUES ('automation-chat', 'automation-chat', ${AT}, ${AT}, 'channel', 'daily', 0)`
-      const kept = yield* sessions.branch("automation-chat", { disposition: "retained" })
-      const side = yield* sessions.branch("automation-chat", { disposition: "disposable" })
-      expect([
-        yield* spaceOf(kept?.sessionId ?? ""),
-        yield* spaceOf(side?.sessionId ?? "")
-      ]).toEqual([main.space_id, main.space_id])
-      expect([kept?.spaceId, side?.spaceId]).toEqual([main.space_id, main.space_id])
+      const kept = yield* sessions.branch("automation-chat", {})
+      expect(yield* spaceOf(kept?.sessionId ?? "")).toBe(main.space_id)
+      expect(kept?.spaceId).toBe(main.space_id)
 
       const inMain = yield* queries.loadHistoryHeader(loose.sessionId)
       const inWork = yield* queries.loadHistoryHeader(

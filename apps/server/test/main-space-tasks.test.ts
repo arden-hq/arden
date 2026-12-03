@@ -156,10 +156,10 @@ it("a branch of a chat in no Space cannot share its resources", async () => {
           session_type, origin_automation_id, context_from_seq)
         VALUES ('automation-chat', 'automation-chat', ${AT}, ${AT}, 'channel', 'daily', 0)`
       const refused = yield* sessions
-        .branch("automation-chat", { disposition: "retained", shareResources: true })
+        .branch("automation-chat", { shareResources: true })
         .pipe(Effect.flip)
       expect(refused).toMatchObject({ operation: "branch", reason: "invalid" })
-      expect(yield* sessions.branch("automation-chat", { disposition: "retained" })).toMatchObject({
+      expect(yield* sessions.branch("automation-chat", {})).toMatchObject({
         spaceId: (yield* mainSpace).space_id
       })
     })
@@ -250,20 +250,6 @@ it("continuing an Automation copy moves its agents too, and waits while one of t
       expect(yield* sessions.continueRun("copy")).toBe(true)
       const main = (yield* mainSpace).space_id
       expect([yield* spaceOf("copy"), yield* spaceOf("agent")]).toEqual([main, main])
-    })
-  )
-})
-
-it("a Task filed by the id of a side chat is refused", async () => {
-  await withTempDatabase(
-    Effect.gen(function* () {
-      const sessions = yield* SessionStore
-      const chat = yield* sessions.create({ name: "Main chat" })
-      const side = yield* sessions.branch(chat.sessionId, { disposition: "disposable" })
-      const refused = yield* (yield* WorkStore)
-        .create({ kind: "chat", sessionId: side?.sessionId ?? "" }, { key: "reply", text: "Reply" })
-        .pipe(Effect.flip)
-      expect(refused).toMatchObject({ reason: "invalid", message: "This chat cannot hold a Task." })
     })
   )
 })

@@ -18,49 +18,6 @@ describe("tool approval gate", () => {
     expect(interactionsAgree).toBe(true)
   })
 
-  it("lets Side chats work without a new approval and refuses asks and old card replays", async () => {
-    const side = toolsetFor({ mode: "allow", bypass: true, noApproval: true })
-    await expect(
-      side.toolset.execute({ name: "workspace", args: {}, toolCallId: "free" })
-    ).resolves.toMatchObject({ content: "used:default:ask" })
-    await expect(
-      side.toolset.execute({
-        name: "workspace",
-        args: { path: "/outside" },
-        toolCallId: "ask"
-      })
-    ).rejects.toMatchObject({ host: { refusal: { rule: "floor" } } })
-    await expect(
-      side.toolset.execute({
-        name: "workspace",
-        args: { path: "/outside" },
-        toolCallId: "replay",
-        approval: {
-          approved: true,
-          feedback: null,
-          data: { sandbox_root: "/outside" }
-        }
-      })
-    ).rejects.toMatchObject({ host: { refusal: { rule: "floor" } } })
-    expect([side.reviewed, side.deferred, side.offered]).toEqual([[], [], []])
-  })
-
-  it("refuses a Side connection pause raised while checking a tool requirement", async () => {
-    const side = toolsetFor({
-      mode: "ask",
-      noApproval: true,
-      pausesConnection: true
-    })
-    await expect(
-      side.toolset.execute({
-        name: "workspace",
-        args: {},
-        toolCallId: "connection"
-      })
-    ).rejects.toMatchObject({ host: { refusal: { rule: "floor" } } })
-    expect([side.reviewed, side.deferred, side.offered]).toEqual([[], [], []])
-  })
-
   it("lets a Helper-allowed call run in safe mode with the card's data and records the reason", async () => {
     const { toolset, reviewed } = toolsetFor({
       mode: "safe",

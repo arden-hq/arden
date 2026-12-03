@@ -111,7 +111,6 @@ const StorageCleanupActionSchema = Schema.Struct({
   name: Schema.String,
   size_bytes: Schema.Number,
   agents: Schema.Number,
-  side_chats: Schema.Number,
   description: Schema.String
 })
 
@@ -196,7 +195,6 @@ export interface StorageCleanupAction {
   readonly name: string
   readonly sizeBytes: number
   readonly agents: number
-  readonly sideChats: number
   readonly description: string
 }
 

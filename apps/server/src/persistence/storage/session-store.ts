@@ -16,7 +16,6 @@ export interface StorageSessionCandidate {
   readonly sizeBytes: number
   readonly deletesWith: {
     readonly agents: number
-    readonly sideChats: number
     readonly sessionIds: ReadonlyArray<string>
   }
   readonly protections: ReadonlyArray<StorageSessionProtection>

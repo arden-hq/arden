@@ -53,7 +53,6 @@ const runCase = (options: { readonly userFacing: boolean; readonly blockSkillToo
       const live: LiveRead = {
         state: "active",
         mode: "allow",
-        noApproval: true,
         currentScope: "all",
         rules: {
           own: undefined,
