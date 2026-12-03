@@ -115,11 +115,21 @@ export function createScrollFadeRuntime({
       attributeFilter: ["hidden"]
     });
     measure();
+    const onWheel = (event: WheelEvent) => {
+      if (!reach.x || event.ctrlKey) return;
+      if (scroller.scrollWidth <= scroller.clientWidth + 1) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.deltaY === 0) return;
+      const before = scroller.scrollLeft;
+      scroller.scrollLeft += event.deltaY;
+      if (scroller.scrollLeft !== before) event.preventDefault();
+    };
     scroller.addEventListener("scroll", write, { passive: true });
     scroller.addEventListener("input", measure);
+    if (reach.x) scroller.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       scroller.removeEventListener("scroll", write);
       scroller.removeEventListener("input", measure);
+      if (reach.x) scroller.removeEventListener("wheel", onWheel);
       resize.disconnect();
       rows.disconnect();
       scroller.style.removeProperty("--sf-top");

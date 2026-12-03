@@ -12,7 +12,7 @@ const { BLANK_PAGE, pageLabel } = require("./browser-url-policy.cjs");
  *   lastAgentSessionId: string | null,
  *   directScope: import("@arden-hq/protocol/browser-scope").BrowserScope,
  *   guest: WebContents | null,
- *   surface: import("./browser-views.cjs").BrowserSurface | null,
+ *   surface: Pick<import("./browser-views.cjs").BrowserSurface, "place" | "park" | "destroy"> | null,
  *   selected: boolean,
  *   ownership: "agent" | "user",
  *   revision: number,
@@ -22,6 +22,7 @@ const { BLANK_PAGE, pageLabel } = require("./browser-url-policy.cjs");
  *   agentAction: string | null,
  *   agentActivitySequence: number,
  *   agentActivityAt: number,
+ *   agentReleasedAt: number,
  *   agentPointer: AgentPointer | null,
  *   agentPointerSequence: number,
  *   viewScale: number,
@@ -32,6 +33,7 @@ const { BLANK_PAGE, pageLabel } = require("./browser-url-policy.cjs");
  *   waking: Promise<void> | null,
  *   lastUsedAt: number,
  *   loads: number,
+ *   loadError: string | null,
  *   permissionRequest: import("./browser-permissions.ts").PermissionRequest | null,
  *   onceGrant: import("./browser-permissions.ts").PermissionTab["onceGrant"],
  *   cardShop: string | null,
@@ -92,6 +94,15 @@ function publicTab(tab) {
     url: page.url,
     loading: !sleeping && (!live || contents.isLoading()),
     sleeping: sleeping !== null,
+    load_error: tab.loadError,
+    can_go_back:
+      !sleeping && live
+        ? Boolean(contents.navigationHistory?.canGoBack?.() ?? contents.canGoBack?.())
+        : false,
+    can_go_forward:
+      !sleeping && live
+        ? Boolean(contents.navigationHistory?.canGoForward?.() ?? contents.canGoForward?.())
+        : false,
     favicon_url: tab.faviconUrl,
     selected: tab.selected,
     ownership: tab.ownership,
@@ -101,6 +112,7 @@ function publicTab(tab) {
     agent_action: tab.agentAction,
     agent_activity_sequence: tab.agentActivitySequence,
     agent_activity_at: tab.agentActivityAt,
+    agent_released_at: tab.agentReleasedAt,
     agent_pointer: tab.agentPointer ? { ...tab.agentPointer } : null,
     permission_request: permissionView(tab.permissionRequest)
   };
@@ -137,6 +149,7 @@ function newTabRecord({
     agentAction: null,
     agentActivitySequence: 0,
     agentActivityAt: 0,
+    agentReleasedAt: 0,
     agentPointer: null,
     agentPointerSequence: 0,
     viewScale: 1,
@@ -147,6 +160,7 @@ function newTabRecord({
     waking: null,
     lastUsedAt: Date.now(),
     loads: 0,
+    loadError: null,
     permissionRequest: null,
     onceGrant: null,
     cardShop: opener?.cardShop ?? null

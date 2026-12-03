@@ -5,7 +5,6 @@ import { showNotice } from "@/lib/toast/toast";
 import { fetchBrowserScope } from "@/api/browser-scope";
 import type { BrowserScopeInput } from "@arden-hq/protocol/browser-scope";
 import { useBrowserState } from "@/hooks/useBrowserState";
-import { useRunEngaged, useTrackRunEngagement } from "@/hooks/useRunEngagement";
 import { browserBridge } from "@/lib/desktop/bridge";
 import type { ShellWorkspace } from "@/lib/shell/shellOwnership";
 import { useStore } from "@/stores";
@@ -18,7 +17,6 @@ export type UseBrowserShellResult = {
   setExpanded: (expanded: boolean) => void;
   available: boolean;
   active: boolean;
-  turnEngaged: boolean;
 };
 
 export function useBrowserShell({
@@ -33,40 +31,24 @@ export function useBrowserShell({
   const currentSessionId = useStore((s) => s.currentSessionId);
   const fallbackSpaceId = useStore((s) => s.pendingNewChatSpaceId ?? selectMainSpaceId(s));
   const connected = useStore((s) => s.connected);
-  const membership = useStore((s) =>
-    JSON.stringify([
-      s.sessions
-        .map((row) => [row.session_id, spaceIdOf(row.space)])
-        .sort(([a], [b]) => (a ?? "").localeCompare(b ?? "")),
-      Object.values(s.backgroundAgents.rows)
-        .map((row) => [row.childSessionId, row.spaceId])
-        .sort(([a], [b]) => (a ?? "").localeCompare(b ?? ""))
-    ])
+  const sessions = useStore((s) => s.sessions);
+  const backgroundAgents = useStore((s) => s.backgroundAgents.rows);
+  const membership = useMemo(
+    () =>
+      JSON.stringify([
+        sessions
+          .map((row) => [row.session_id, spaceIdOf(row.space)])
+          .sort(([a], [b]) => (a ?? "").localeCompare(b ?? "")),
+        Object.values(backgroundAgents)
+          .map((row) => [row.childSessionId, row.spaceId])
+          .sort(([a], [b]) => (a ?? "").localeCompare(b ?? ""))
+      ]),
+    [sessions, backgroundAgents]
   );
   const state = useBrowserState();
   const hidden = useStore((s) => s.browserPaneHidden);
   const expanded = useStore((s) => s.browserPaneExpanded);
   const setExpanded = useStore((s) => s.setBrowserPaneExpanded);
-  const marks = useMemo(
-    () =>
-      new Map(
-        state.tabs
-          .filter((tab) => tab.agent_activity_sequence > 0)
-          .map((tab) => [tab.tab_ref, tab.agent_activity_sequence])
-      ),
-    [state.tabs]
-  );
-  const driving = useMemo(
-    () => state.tabs.filter((tab) => tab.agent_active).map((tab) => tab.tab_ref),
-    [state.tabs]
-  );
-  useTrackRunEngagement("browser", {
-    sessionId: state.active_session_ref,
-    marks,
-    active: driving,
-    newSessionIsUse: false
-  });
-  const engaged = useRunEngaged("browser");
 
   const input = useMemo(
     () => browserScopeInput(currentSessionId, workspace, spaceKey, fallbackSpaceId),
@@ -134,8 +116,7 @@ export function useBrowserShell({
     expanded,
     setExpanded,
     available,
-    active: available && !hidden,
-    turnEngaged: engaged.size > 0
+    active: available && !hidden
   };
 }
 

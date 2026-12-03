@@ -148,21 +148,27 @@ export function MenuRowWithClose({
   closeLabel,
   onClose,
   onKeyDown,
+  selected,
+  className,
   ...rest
 }: Omit<MenuItemProps, "leading" | "trailing"> & {
   closeLabel: string;
   onClose: () => void;
+  selected?: boolean | undefined;
 }): JSX.Element {
   return (
     <div
-      className="flex flex-row items-center gap-1 [&>.menu-row]:flex-1 [&>.menu-row]:min-w-0"
+      className="relative flex items-center [&:hover>.menu-row]:[--row-rest-bg:var(--state-hover-bg)] [&:hover>.menu-row]:text-ink"
       role="none"
       data-reveal-scope
     >
-      <ContextMenuItem
+      <MenuItem
         rich
+        gutter={false}
         tabIndex={-1}
         aria-keyshortcuts="Delete"
+        data-selected={selected ? "true" : undefined}
+        className={clsx("w-full pe-8", className)}
         {...rest}
         onKeyDown={(event) => {
           onKeyDown?.(event);
@@ -175,18 +181,19 @@ export function MenuRowWithClose({
           onClose();
         }}
       />
-      <Button
-        iconOnly
-        size="2xs"
-        iconTone="faint"
-        data-reveal
-        tabIndex={-1}
-        aria-label={closeLabel}
-        title={closeLabel}
-        onClick={onClose}
-      >
-        <X size={ICON.XS} aria-hidden />
-      </Button>
+      <span className="absolute end-1.5 top-1/2 flex -translate-y-1/2 items-center" data-reveal>
+        <Button
+          iconOnly
+          size="2xs"
+          iconTone="faint"
+          tooltipDisabled
+          tabIndex={-1}
+          aria-label={closeLabel}
+          onClick={onClose}
+        >
+          <X size={ICON.XS} aria-hidden />
+        </Button>
+      </span>
     </div>
   );
 }

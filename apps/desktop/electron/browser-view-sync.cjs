@@ -35,17 +35,25 @@ class BrowserViewSync {
   /** @param {unknown} placements @param {number} [zoom] the renderer's page zoom factor */
   setPlacements(placements, zoom = 1) {
     const before = this.paneState();
-    this._placements = resolvePlacements(parsePlacements(placements), zoom);
-    for (const tab of this._tabs.values()) {
+    const previous = this._placements;
+    const next = resolvePlacements(parsePlacements(placements), zoom);
+    this._placements = next;
+    const touched = new Set([...previous.keys(), ...next.keys()]);
+    for (const tabId of touched) {
+      const tab = this._tabs.get(tabId);
+      if (!tab) continue;
+      const prev = previous.get(tabId);
+      const curr = next.get(tabId);
+      if (samePlacement(prev, curr)) continue;
       this._placeTab(tab);
       this.syncStream(tab);
-      if (tab.sleeping && this._placements.get(tab.id)?.visible) {
+      if (tab.sleeping && curr?.visible) {
         void this._wake(tab.id)?.catch(() => undefined);
       }
     }
     const after = this.paneState();
     this.syncCursor();
-    if (JSON.stringify(before) !== JSON.stringify(after)) this._emit();
+    if (before.visible !== after.visible) this._emit();
   }
 
   hidePlacements() {
@@ -196,10 +204,27 @@ class BrowserViewSync {
       tab.viewScale = 1;
       tab.surface?.park();
     } else {
-      tab.viewScale = 1;
       tab.surface?.place(placement);
     }
   }
+}
+
+/**
+ * @param {import("./browser-placements.ts").ViewPlacement | undefined} a
+ * @param {import("./browser-placements.ts").ViewPlacement | undefined} b
+ */
+function samePlacement(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.visible === b.visible &&
+    a.radius === b.radius &&
+    a.scale === b.scale &&
+    a.bounds.x === b.bounds.x &&
+    a.bounds.y === b.bounds.y &&
+    a.bounds.width === b.bounds.width &&
+    a.bounds.height === b.bounds.height
+  );
 }
 
 module.exports = { BrowserViewSync };

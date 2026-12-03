@@ -2,49 +2,63 @@ import { useOncePerFrame } from "@/lib/react/useFrames";
 import type { MenuEntry } from "@/lib/menu/model";
 import { Toolbar } from "@/components/ui/Toolbar";
 import { browserBridge, linksBridge } from "@/lib/desktop/bridge";
-import { useCallback, useRef, useState, type ReactNode, type FormEvent } from "react";
+import { useRef, useState, type ReactNode, type FormEvent } from "react";
 import clsx from "clsx";
 import {
-  ArrowLeft,
-  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   Maximize2,
   Minimize2,
-  Monitor,
   MoreHorizontal,
   Plus,
   RefreshCw,
-  UserAdd01,
-  Zap
+  X
 } from "@/components/icons";
 import { ContextMenu, type ContextMenuPosition } from "@/components/ui/ContextMenu";
 import { menuUnder, type MenuAt } from "@/components/ui/menuAt";
 import { copyText } from "@/lib/desktop/clipboard";
-import { DocumentTabs } from "@/components/ui/DocumentTabs";
-import { StatusMark } from "@/components/ui/StatusMark";
 import { Button } from "@/components/ui/Button";
 import { CloseButton } from "@/components/ui/CloseButton";
 import { IconSwap } from "@/components/ui/IconSwap";
+import { MotionMark } from "@/components/ui/MotionMark";
+import { SiteMark, SiteMarkStack } from "@/components/ui/SiteMark";
 import { RightPanelResizeHandle } from "@/components/workspace/RightPanelResizeHandle";
-import { addressTarget, publishViewportRect, usePaneStill } from "../lib/browserSurface";
+import {
+  addressTarget,
+  publishViewportRect,
+  usePaneStill,
+  warmPaneStill
+} from "../lib/browserSurface";
 import {
   clearAddressFocus,
   openTabForTyping,
   usePendingAddressFocus
 } from "@/lib/browser/addressFocus";
-import { shownAddress } from "@/lib/browser/siteHost";
-import { SiteMark } from "@/components/ui/SiteMark";
+import { shownAddress, siteHost } from "@/lib/browser/siteHost";
 import { ICON } from "@/lib/theme/icons";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
 import { SitePermissionPrompt } from "./SitePermissionPrompt";
-import { agentUsesTab } from "@/domain/browser/openPages";
-import { useRunEngaged } from "@/hooks/useRunEngagement";
+import { BrowserTabMark, BrowserTabMenu, HostLabel } from "@/components/domain/BrowserTabMenu";
+import { tabStatus } from "@/domain/browser/openPages";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout, useMutationObserver, useResizeObserver } from "@/lib/react/observeLayout";
 import { useOnMount } from "@/lib/react/useOnMount";
 import { useFocusWhen } from "@/lib/react/useFocusWhen";
 
+const STACKED_MARKS = 3;
+
 function selectedTab(state: BrowserState): BrowserTab | null {
   return state.tabs.find((tab) => tab.selected) ?? state.tabs[0] ?? null;
+}
+
+function ownershipLabel(tab: BrowserTab): string {
+  if (tab.ownership === "agent") return "Take control";
+  if (tab.agent_activity_sequence > 0) return "Resume agent";
+  return "Give to Arden";
+}
+
+function isBlankUrl(url: string): boolean {
+  return !url || url === "about:blank";
 }
 
 export function BrowserPane({
@@ -69,44 +83,57 @@ export function BrowserPane({
   onClose: () => void;
 }): React.JSX.Element | null {
   const tab = selectedTab(state);
-  const engaged = useRunEngaged("browser");
   const paneRef = useRef<HTMLElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
-  const [address, setAddress] = useState(shownAddress(tab?.url ?? ""));
+  const locationRef = useRef<HTMLDivElement>(null);
   const addressRef = useRef<HTMLInputElement>(null);
+  const tabsButtonRef = useRef<HTMLButtonElement>(null);
+  const [address, setAddress] = useState(shownAddress(tab?.url ?? ""));
+  const [editing, setEditing] = useState(false);
   const pendingFocus = usePendingAddressFocus();
   const [proceduresOpen, setProceduresOpen] = useState(false);
+  const [tabsOpen, setTabsOpen] = useState(false);
   const [tabMenu, setTabMenu] = useState<(ContextMenuPosition & { tabRef: string }) | null>(null);
   const [actionsMenu, setActionsMenu] = useState<MenuAt | null>(null);
-  const tabChanged = useDepsChanged([tab?.tab_ref, tab?.url]);
-  if (tabChanged) setAddress(shownAddress(tab?.url ?? ""));
+
+  const tabIdChanged = useDepsChanged([tab?.tab_ref]);
+  const urlChanged = useDepsChanged([tab?.url]);
+  if (tabIdChanged) {
+    setAddress(shownAddress(tab?.url ?? ""));
+    setEditing(false);
+  } else if (urlChanged && !editing) {
+    setAddress(shownAddress(tab?.url ?? ""));
+  }
 
   const tabRef = tab?.tab_ref ?? null;
+  const status = tab ? tabStatus(tab) : undefined;
+  const showingFallback = status?.kind === "sleeping" || status?.kind === "error";
   const still = usePaneStill({
     box: paneRef,
     tabRef,
-    hidden,
+    hidden: hidden || showingFallback,
     loading: tab?.loading ?? false,
     url: tab?.url ?? ""
   });
-  const syncSurface = useCallback(() => {
+
+  const syncSurface = () => {
     const node = pageRef.current;
     const rect = node?.getBoundingClientRect();
     if (!node || !rect || rect.width < 1 || rect.height < 1) return;
     if (tabRef) {
-      const radius = Number.parseFloat(getComputedStyle(node).borderTopLeftRadius);
+      const radius = Number.parseFloat(getComputedStyle(node).borderBottomLeftRadius);
       publishViewportRect("pane", {
         tabRef,
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         radius: Number.isFinite(radius) ? radius : 0
       });
     }
-  }, [tabRef]);
+  };
 
   const surfaceFrame = useOncePerFrame(syncSurface);
   const scheduleSurface = surfaceFrame.request;
-  const placing = !hidden && tabRef !== null;
-  const surfaceDeps = [expanded, hidden, syncSurface, tabRef];
+  const placing = !hidden && !showingFallback && tabRef !== null;
+  const surfaceDeps = [expanded, hidden, showingFallback, tabRef];
   useAfterLayout(() => {
     if (!placing) publishViewportRect("pane", null);
     if (!placing || !pageRef.current) return;
@@ -130,46 +157,97 @@ export function BrowserPane({
   });
   useOnMount(() => () => publishViewportRect("pane", null));
 
+  const wantsAddressFocus = !hidden && pendingFocus !== undefined && pendingFocus === tab?.tab_ref;
+  if (wantsAddressFocus && !editing) setEditing(true);
+
   useFocusWhen(
-    !hidden && pendingFocus !== undefined && pendingFocus === tab?.tab_ref,
+    !hidden && (editing || wantsAddressFocus),
     () => {
       const input = addressRef.current;
       if (!input) return;
-      clearAddressFocus();
+      if (wantsAddressFocus) clearAddressFocus();
       input.focus();
       input.select();
     },
-    { restartOn: [pendingFocus] }
+    { restartOn: [editing, pendingFocus, tab?.tab_ref] }
+  );
+
+  useEventListener(
+    addressRef,
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setAddress(shownAddress(tab?.url ?? ""));
+      setEditing(false);
+    },
+    { enabled: !hidden && (editing || isBlankUrl(tab?.url ?? "")) }
   );
 
   const navigate = (event: FormEvent) => {
     event.preventDefault();
     const target = addressTarget(address);
+    setEditing(false);
     if (!tab || target === undefined) return;
     void browserBridge().navigate(tab.tab_ref, target);
   };
 
-  const toggleOwnership = () => {
-    if (!tab) return;
-    void browserBridge().setOwnership(tab.tab_ref, tab.ownership === "agent" ? "user" : "agent");
-  };
+  if (!tab || !status) return null;
 
-  if (!tab) return null;
-  const takeoverLabel = tab.ownership === "user" ? "Resume agent" : "Take control";
+  const blank = isBlankUrl(tab.url);
+  const showInput = editing || blank;
+  const hostLabel = siteHost(tab.url) || tab.title || "Search or enter URL";
+  const showResume = tab.ownership === "user" && tab.agent_activity_sequence > 0;
+  const otherWorking = state.tabs.some(
+    (item) => item.tab_ref !== tab.tab_ref && tabStatus(item).kind === "working"
+  );
   const fitPage = () => onAutoScaleChange(!autoScale);
   const showProcedures = () => setProceduresOpen(true);
   const newTab = () => void openTabForTyping({ profile_ref: tab.profile_ref });
   const toggleExpanded = () => onExpandedChange(!expanded);
+  const resumeAgent = () => void browserBridge().setOwnership(tab.tab_ref, "agent");
+  const toggleOwnership = () =>
+    void browserBridge().setOwnership(tab.tab_ref, tab.ownership === "agent" ? "user" : "agent");
+  const ownershipActionLabel = ownershipLabel(tab);
+  const reloadOrStop = () =>
+    void browserBridge().command(tab.tab_ref, tab.loading ? "stop" : "reload");
+
+  const webAddress = /^https?:/i.test(tab.url);
   const actions: MenuEntry[] = [
-    { id: "fit", label: "Fit page to pane", run: fitPage },
+    { id: "ownership", label: ownershipActionLabel, run: toggleOwnership },
+    { id: "fit", label: "Fit page to pane", checked: autoScale, run: fitPage },
     { id: "procedures", label: "Browser procedures", run: showProcedures },
+    ...(webAddress
+      ? [
+          { id: "sep-web", type: "separator" as const },
+          {
+            id: "open-external",
+            label: "Open in default browser",
+            run: () => void linksBridge().openExternal(tab.url)
+          },
+          { id: "copy-url", label: "Copy URL", run: () => void copyText(tab.url) }
+        ]
+      : []),
+    { id: "sep-tabs", type: "separator" },
+    {
+      id: "duplicate",
+      label: "Duplicate tab",
+      run: () =>
+        void browserBridge().open({
+          url: tab.url,
+          profile_ref: tab.profile_ref,
+          from_tab_ref: tab.tab_ref
+        })
+    },
     { id: "new-tab", label: "New tab", run: newTab },
     {
       id: "expand",
       label: expanded ? "Restore browser pane" : "Expand browser",
       run: toggleExpanded
     },
-    { id: "hide", label: "Hide browser pane", run: onClose }
+    { id: "hide", label: "Hide browser pane", run: onClose },
+    { id: "sep-close", type: "separator" },
+    { id: "close-tab", label: "Close tab", run: () => void browserBridge().close(tab.tab_ref) }
   ];
 
   return (
@@ -177,7 +255,7 @@ export function BrowserPane({
       <aside
         ref={paneRef}
         className={clsx(
-          "browser-pane surface-panel",
+          "browser-pane",
           expanded && "browser-pane--expanded",
           hidden && "browser-pane--hidden",
           sidebarHidden && "browser-pane--sidebar-hidden"
@@ -186,120 +264,139 @@ export function BrowserPane({
         data-ownership={tab.ownership}
       >
         <Toolbar label="Browser" chrome="browser" arrows>
-          <div className="arden-icon-row flex-none">
+          <div className="browser-pane__side-left arden-icon-row">
             <Button
               iconOnly
-              size="xs"
+              size="sm"
               iconTone="faint"
               title="Back"
+              tooltipDisabled
+              disabled={tab.can_go_back === false}
               onClick={() => void browserBridge().command(tab.tab_ref, "back")}
             >
-              <ArrowLeft aria-hidden size={ICON.SM} />
+              <ChevronLeft aria-hidden size={ICON.SM} />
             </Button>
             <Button
               iconOnly
-              size="xs"
+              size="sm"
               iconTone="faint"
               title="Forward"
+              tooltipDisabled
+              disabled={tab.can_go_forward === false}
               onClick={() => void browserBridge().command(tab.tab_ref, "forward")}
             >
-              <ArrowRight aria-hidden size={ICON.SM} />
-            </Button>
-            <Button
-              iconOnly
-              size="xs"
-              iconTone="faint"
-              title="Reload"
-              onClick={() => void browserBridge().command(tab.tab_ref, "reload")}
-            >
-              <RefreshCw aria-hidden size={ICON.SM} />
+              <ChevronRight aria-hidden size={ICON.SM} />
             </Button>
           </div>
-          <div className="browser-pane__tab-group">
-            <DocumentTabs
-              label="Browser tabs"
-              tabs={state.tabs.map((item) => ({
-                id: item.tab_ref,
-                label: item.title || "New tab",
-                title: item.title || "New tab",
-                lead: (
-                  <SiteMark
-                    url={item.url}
-                    favicon={item.favicon_url}
-                    agent={agentUsesTab(item, engaged)}
+
+          <div ref={locationRef} className="browser-pane__location" data-reveal-scope="">
+            {showInput ? (
+              <form className="browser-pane__address" onSubmit={navigate}>
+                <input
+                  ref={addressRef}
+                  aria-label="Browser address"
+                  inputMode="url"
+                  placeholder="Search or enter URL"
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                  onBlur={() => setEditing(false)}
+                  spellCheck={false}
+                />
+              </form>
+            ) : (
+              <div
+                className="browser-pane__host-row"
+                data-loading={tab.loading ? "true" : undefined}
+              >
+                <Button
+                  variant="bare"
+                  className="browser-pane__host"
+                  aria-label={tab.title || hostLabel}
+                  onClick={() => {
+                    setAddress(shownAddress(tab.url));
+                    setEditing(true);
+                  }}
+                >
+                  <BrowserTabMark tab={tab} />
+                  <HostLabel
+                    host={hostLabel}
+                    muted={status.kind === "sleeping"}
+                    working={status.kind === "working"}
                   />
-                ),
-                trail: item.loading ? (
-                  <StatusMark kind="dot" tone="accent" live label="Loading" />
-                ) : undefined,
-                closeLabel: `Close ${item.title || "tab"}`,
-                field:
-                  item.tab_ref === tab.tab_ref ? (
-                    <form onSubmit={navigate}>
-                      <input
-                        ref={addressRef}
-                        aria-label="Browser address"
-                        inputMode="url"
-                        value={address}
-                        onChange={(event) => setAddress(event.target.value)}
-                        onFocus={(event) => event.currentTarget.select()}
-                        spellCheck={false}
-                      />
-                    </form>
-                  ) : undefined
-              }))}
-              selectedId={tab.tab_ref}
-              onSelect={(target) => void browserBridge().select(target)}
-              onClose={(target) => void browserBridge().close(target)}
-              onMenu={(target, at) => setTabMenu({ ...at, tabRef: target })}
-              after={
-                <Button iconOnly size="2xs" iconTone="faint" title="New tab" onClick={newTab}>
-                  <Plus aria-hidden size={ICON.XS} />
                 </Button>
-              }
-            />
+                <Button
+                  iconOnly
+                  size="2xs"
+                  iconTone="faint"
+                  data-reveal={tab.loading ? undefined : true}
+                  title={tab.loading ? "Stop" : "Reload"}
+                  tooltipDisabled
+                  onClick={reloadOrStop}
+                >
+                  {tab.loading ? (
+                    <X aria-hidden size={ICON.XS} />
+                  ) : (
+                    <RefreshCw aria-hidden size={ICON.XS} />
+                  )}
+                </Button>
+              </div>
+            )}
+            <SitePermissionPrompt tab={tab} anchor={locationRef} hidden={hidden} />
           </div>
-          <div className="arden-icon-row flex-none">
-            <Button
-              variant="ghost"
-              size="sm"
-              textRole="toolbar"
-              leadingIcon={<UserAdd01 aria-hidden size={ICON.XS} />}
-              active={tab.ownership === "user"}
-              aria-label={takeoverLabel}
-              title={takeoverLabel}
-              onClick={toggleOwnership}
-            >
-              {takeoverLabel}
-            </Button>
-            <div className="browser-pane__secondary arden-icon-row flex-none">
-              <Button
-                iconOnly
-                size="2xs"
-                iconTone="faint"
-                title="Fit page to pane"
-                aria-pressed={autoScale}
-                onClick={fitPage}
-              >
-                <Monitor aria-hidden size={ICON.XS} />
+
+          <div className="browser-pane__side-right arden-icon-row">
+            {showResume && (
+              <Button variant="outline" size="xs" onClick={resumeAgent}>
+                Resume
               </Button>
+            )}
+            {state.tabs.length > 1 && (
               <Button
-                iconOnly
-                size="2xs"
-                iconTone="faint"
-                tooltipSide="top"
-                title="Browser procedures"
-                aria-pressed={proceduresOpen}
-                onClick={showProcedures}
+                ref={tabsButtonRef}
+                variant="bare"
+                className="browser-pane__tabs-trigger"
+                aria-label={`${state.tabs.length} open pages`}
+                aria-haspopup="menu"
+                aria-expanded={tabsOpen}
+                data-active={tabsOpen || otherWorking || undefined}
+                onPointerEnter={() => warmPaneStill(tab.tab_ref, tab.url)}
+                onClick={() => setTabsOpen((was) => !was)}
               >
-                <Zap aria-hidden size={ICON.XS} />
+                <span className="browser-pane__tabs-stack">
+                  {otherWorking ? (
+                    <MotionMark motion="relay" size={ICON.XS} />
+                  ) : (
+                    <SiteMarkStack>
+                      {state.tabs.slice(0, STACKED_MARKS).map((item) => (
+                        <SiteMark key={item.tab_ref} url={item.url} favicon={item.favicon_url} />
+                      ))}
+                    </SiteMarkStack>
+                  )}
+                </span>
+                <span className="tabular-nums">{state.tabs.length}</span>
               </Button>
+            )}
+            <div className="browser-pane__secondary arden-icon-row">
+              {!expanded && (
+                <Button
+                  iconOnly
+                  size="sm"
+                  iconTone="faint"
+                  title="New tab"
+                  tooltipDisabled
+                  onClick={newTab}
+                >
+                  <Plus aria-hidden size={ICON.SM} />
+                </Button>
+              )}
               <Button
                 iconOnly
-                size="2xs"
+                size="sm"
                 iconTone="faint"
-                tooltipSide="top"
+                active={expanded}
                 title={expanded ? "Restore browser pane" : "Expand browser"}
+                tooltipDisabled
+                onPointerEnter={() => warmPaneStill(tab.tab_ref, tab.url)}
                 onClick={toggleExpanded}
               >
                 <IconSwap
@@ -308,29 +405,46 @@ export function BrowserPane({
                   iconB={<Minimize2 size={ICON.XS} />}
                 />
               </Button>
-              <CloseButton
-                iconOnly
-                size="2xs"
-                iconTone="faint"
-                title="Hide browser pane"
-                onClick={onClose}
-              />
             </div>
-            <span className="browser-pane__more">
-              <Button
-                iconOnly
-                size="2xs"
-                iconTone="faint"
-                title="Browser actions"
-                aria-expanded={actionsMenu !== null}
-                onClick={(event) => setActionsMenu(menuUnder(event, "end"))}
-              >
-                <MoreHorizontal aria-hidden size={ICON.XS} />
-              </Button>
-            </span>
+            <Button
+              iconOnly
+              size="sm"
+              iconTone="faint"
+              title="Browser actions"
+              tooltipDisabled
+              aria-expanded={actionsMenu !== null}
+              onPointerEnter={() => warmPaneStill(tab.tab_ref, tab.url)}
+              onClick={(event) => setActionsMenu(menuUnder(event, "end"))}
+            >
+              <MoreHorizontal aria-hidden size={ICON.SM} />
+            </Button>
+            <CloseButton
+              iconOnly
+              size="sm"
+              iconTone="faint"
+              title="Hide browser pane"
+              tooltipDisabled
+              onClick={onClose}
+            />
           </div>
         </Toolbar>
-        <SitePermissionPrompt tab={tab} anchor={addressRef} hidden={hidden} />
+
+        <BrowserTabMenu
+          open={tabsOpen && !hidden && state.tabs.length > 1}
+          onClose={() => setTabsOpen(false)}
+          anchor={tabsButtonRef}
+          tabs={state.tabs}
+          selectedTabRef={tab.tab_ref}
+          onSelect={(target) => void browserBridge().select(target)}
+          onCloseTabs={(refs) => {
+            for (const ref of refs) void browserBridge().close(ref);
+          }}
+          onNewTab={newTab}
+          onTabContextMenu={(target, at) => {
+            setTabsOpen(false);
+            setTabMenu({ ...at, tabRef: target });
+          }}
+        />
 
         <ContextMenu
           state={tabMenu}
@@ -347,10 +461,35 @@ export function BrowserPane({
 
         {proceduresOpen && renderProcedures({ onClose: () => setProceduresOpen(false) })}
 
-        <div className="browser-pane__viewport" data-plate="stage" aria-hidden>
+        <div className="browser-pane__viewport" aria-hidden={!showingFallback}>
           <div ref={pageRef} className="browser-pane__page">
-            {still !== null && (
-              <img className="browser-pane__still" src={still} alt="" draggable={false} />
+            {still !== null && !showingFallback && (
+              <img
+                className="browser-pane__still"
+                src={still}
+                alt=""
+                decoding="sync"
+                draggable={false}
+              />
+            )}
+            {status.kind === "sleeping" && (
+              <div className="browser-pane__status">
+                <MotionMark motion="relay" size={ICON.LG} />
+                <span className="text-muted text-label">Restoring…</span>
+              </div>
+            )}
+            {status.kind === "error" && (
+              <div className="browser-pane__status">
+                <span className="text-ink text-body">Couldn’t load page</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leadingIcon={RefreshCw}
+                  onClick={() => void browserBridge().command(tab.tab_ref, "reload")}
+                >
+                  Reload
+                </Button>
+              </div>
             )}
           </div>
         </div>

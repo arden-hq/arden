@@ -153,8 +153,8 @@ export function useDragWidth({
       const element = target();
       if (!element) return;
       const startX = event.clientX;
-      const startWidth = widthNow(element);
       const maxWidth = maxNow();
+      const startWidth = clamp(widthNow(element), min, maxWidth);
       document.body.style.cursor = "ew-resize";
       document.body.style.userSelect = "none";
       startPaneResize();

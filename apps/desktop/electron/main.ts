@@ -8,6 +8,7 @@ import {
   Menu,
   MenuItem,
   Tray,
+  View,
   WebContentsView,
   clipboard,
   crashReporter,
@@ -298,6 +299,7 @@ const blockedLoopbackPorts = (): ReadonlySet<number> => {
 const browser = createDesktopBrowser({
   app,
   session,
+  View,
   WebContentsView,
   dialog,
   shell,

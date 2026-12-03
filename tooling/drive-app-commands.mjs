@@ -183,7 +183,11 @@ export const appCommands = {
       ready = await evaluate(cdp, paneShowsScene, { host, sessionId })
       if (ready) break
       const open = await evaluate(cdp, (label) => {
-        const button = [...document.querySelectorAll("button")].find((item) => item.innerText.trim() === label && item.getBoundingClientRect().width > 0)
+        const button = [...document.querySelectorAll("button")].find(
+          (item) =>
+            (item.innerText.trim() === label || item.getAttribute("aria-label") === "Open browser") &&
+            item.getBoundingClientRect().width > 0
+        )
         if (button === undefined) return undefined
         const rect = button.getBoundingClientRect()
         return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }

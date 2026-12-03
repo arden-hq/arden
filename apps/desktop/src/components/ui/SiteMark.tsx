@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { File01, Globe02 } from "@/components/icons";
 import { StatusMark } from "@/components/ui/StatusMark";
 import { ICON } from "@/lib/theme/icons";
@@ -31,6 +31,7 @@ export function SiteMark({
 }
 
 function SiteGlyph({ url, favicon }: { url: string; favicon: string | null }) {
+  const [failedFavicon, setFailedFavicon] = useState<string | null>(null);
   let host = "";
   let local = false;
   try {
@@ -40,8 +41,12 @@ function SiteGlyph({ url, favicon }: { url: string; favicon: string | null }) {
   } catch {
     host = "";
   }
-  if (favicon) {
-    return <img className="browser-mark" src={favicon} alt="" draggable={false} />;
+  if (favicon && failedFavicon !== favicon) {
+    return (
+      <span className="browser-mark browser-mark--icon">
+        <img src={favicon} alt="" draggable={false} onError={() => setFailedFavicon(favicon)} />
+      </span>
+    );
   }
   if (local) {
     return (

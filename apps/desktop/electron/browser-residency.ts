@@ -2,6 +2,7 @@ import type { NavigationEntry, WebContents } from "electron";
 import type { BrowserTab } from "./browser-tab.cjs";
 import { hostError } from "./browser-tool-errors.cjs";
 import { pageLabel } from "./browser-url-policy.cjs";
+import { errorMessage } from "./unknown.cjs";
 
 const RESIDENCY_LIMITS = Object.freeze({
   maxIdleLive: 8,
@@ -89,8 +90,13 @@ export function sleepTab(tab: BrowserTab): WebContents | undefined {
   return guest;
 }
 
+export interface WakeGuest {
+  isDestroyed(): boolean;
+  readonly navigationHistory: Pick<WebContents["navigationHistory"], "restore">;
+}
+
 async function restorePage(
-  guest: WebContents,
+  guest: WakeGuest,
   page: SleepingPage,
   load: (url: string) => Promise<void>,
   isAlive: () => boolean
@@ -105,34 +111,44 @@ async function restorePage(
   await load(page.url);
 }
 
-export async function wakeTab(
+export async function wakeTab<G extends WakeGuest>(
   tab: BrowserTab,
   {
     emit,
     mount,
+    unmount,
     load,
     isAlive
   }: {
     emit: () => void;
-    mount: () => WebContents;
-    load: (guest: WebContents, url: string) => Promise<void>;
+    mount: () => G;
+    unmount?: () => void;
+    load: (guest: G, url: string) => Promise<void>;
     isAlive: () => boolean;
   }
 ): Promise<void> {
   const page = tab.sleeping;
   if (!page) return;
   tab.sleeping = null;
+  tab.loadError = null;
   emit();
   await Promise.resolve();
   if (!isAlive()) {
     tab.waking = null;
     return;
   }
+  let mounted = false;
   try {
     const guest = mount();
-    await restorePage(guest, page, (url) => load(guest, url), isAlive).catch(() => undefined);
+    mounted = true;
+    await restorePage(guest, page, (url) => load(guest, url), isAlive);
   } catch (error) {
+    if (mounted) {
+      tab.guest = null;
+      unmount?.();
+    }
     tab.sleeping = page;
+    tab.loadError = String(errorMessage(error));
     throw error;
   } finally {
     tab.waking = null;

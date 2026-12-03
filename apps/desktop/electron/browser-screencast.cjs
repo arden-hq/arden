@@ -1,7 +1,8 @@
-const EVERY_NTH_FRAME = 3;
+const EVERY_NTH_FRAME = 6;
 const MAX_WIDTH = 640;
 const MAX_HEIGHT = 360;
 const QUALITY = 50;
+const MIN_FRAME_INTERVAL_MS = 100;
 const KEEPALIVE = { format: "jpeg", quality: 10, maxWidth: 64, maxHeight: 36, everyNthFrame: 60 };
 
 const CAST_MODE = Object.freeze({ card: "card", keepalive: "keepalive", none: "none" });
@@ -16,18 +17,31 @@ const CAST_MODE = Object.freeze({ card: "card", keepalive: "keepalive", none: "n
  */
 function castMode({ hasPage, presented, isPreviewTab, agentActive, visibleInPane }) {
   if (!hasPage) return CAST_MODE.none;
-  if (presented && isPreviewTab) return CAST_MODE.card;
+  if (presented && isPreviewTab && !visibleInPane) return CAST_MODE.card;
   if (agentActive && (!presented || !visibleInPane)) return CAST_MODE.keepalive;
   return CAST_MODE.none;
 }
 
 /**
+ * @typedef {{
+ *   isAttached: () => boolean,
+ *   attach: (version: string) => void,
+ *   sendCommand: (method: string, params?: Record<string, unknown>) => Promise<any>,
+ *   on: (event: string, listener: (...args: any[]) => void) => unknown,
+ *   off: (event: string, listener: (...args: any[]) => void) => unknown,
+ * }} ScreencastDebugger
+ * @typedef {import("electron").WebContents | {
+ *   isDestroyed: () => boolean,
+ *   debugger: ScreencastDebugger,
+ *   on: (event: string, listener: (...args: any[]) => void) => unknown,
+ *   off: (event: string, listener: (...args: any[]) => void) => unknown,
+ * }} ScreencastContents
  * @typedef {{ tab_ref: string, data: string, width: number, height: number }} PreviewFrame
  */
 
 /** @param {{ onFrame: (frame: PreviewFrame) => void }} options */
 function createScreencast({ onFrame }) {
-  /** @type {Map<string, { contents: import("electron").WebContents, mode: "card" | "keepalive", stop: () => void }>} */
+  /** @type {Map<string, { contents: ScreencastContents, mode: "card" | "keepalive", stop: () => void }>} */
   const running = new Map();
 
   /** @param {string} tabRef */
@@ -39,7 +53,7 @@ function createScreencast({ onFrame }) {
   }
 
   /**
-   * @param {string} tabRef @param {import("electron").WebContents} contents
+   * @param {string} tabRef @param {ScreencastContents} contents
    * @param {"card" | "keepalive"} [mode] keepalive: frames are acked and dropped
    */
   function start(tabRef, contents, mode = "card") {
@@ -49,6 +63,26 @@ function createScreencast({ onFrame }) {
     if (contents.isDestroyed()) return;
     const cdp = contents.debugger;
     let live = true;
+    let liveFrames = 0;
+    let lastDeliveredAt = 0;
+    /** @type {PreviewFrame | null} */
+    let pendingFrame = null;
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let deliverTimer = null;
+
+    const ackNow = (/** @type {number} */ sessionId) => {
+      if (!live || contents.isDestroyed() || !cdp.isAttached()) return;
+      void cdp.sendCommand("Page.screencastFrameAck", { sessionId }).catch(() => {});
+    };
+
+    const flushPending = () => {
+      deliverTimer = null;
+      if (!live || pendingFrame === null) return;
+      const frame = pendingFrame;
+      pendingFrame = null;
+      lastDeliveredAt = Date.now();
+      onFrame(frame);
+    };
 
     const begin = async () => {
       if (!live || contents.isDestroyed()) return;
@@ -71,29 +105,44 @@ function createScreencast({ onFrame }) {
     /** @param {unknown} _event @param {string} method @param {{ sessionId?: number, data?: string, metadata?: { deviceWidth?: number, deviceHeight?: number } }} params @param {string} [sessionId] */
     const onMessage = (_event, method, params, sessionId) => {
       if (method !== "Page.screencastFrame" || sessionId) return;
-      if (typeof params.sessionId === "number") {
-        void cdp
-          .sendCommand("Page.screencastFrameAck", { sessionId: params.sessionId })
-          .catch(() => {});
-      }
+      if (typeof params.sessionId === "number") ackNow(params.sessionId);
       if (mode === CAST_MODE.keepalive || typeof params.data !== "string") return;
-      onFrame({
+      liveFrames += 1;
+      const frame = {
         tab_ref: tabRef,
         data: params.data,
         width: params.metadata?.deviceWidth ?? 1280,
         height: params.metadata?.deviceHeight ?? 720
-      });
+      };
+      const wait = Math.max(0, MIN_FRAME_INTERVAL_MS - (Date.now() - lastDeliveredAt));
+      if (wait === 0 && deliverTimer === null) {
+        lastDeliveredAt = Date.now();
+        onFrame(frame);
+        return;
+      }
+      pendingFrame = frame;
+      if (deliverTimer === null) deliverTimer = setTimeout(flushPending, wait);
     };
-    const seed = async () => {
+    const seed = async (initial = false) => {
       if (mode === CAST_MODE.keepalive || !live || contents.isDestroyed() || !cdp.isAttached())
         return;
+      if (initial && liveFrames > 0) return;
+      const beforeSeed = liveFrames;
       try {
         const { cssLayoutViewport: viewport } = await cdp.sendCommand("Page.getLayoutMetrics");
+        const scale = viewport.clientWidth > 0 ? Math.min(1, MAX_WIDTH / viewport.clientWidth) : 1;
         const shot = await cdp.sendCommand("Page.captureScreenshot", {
           format: "jpeg",
-          quality: QUALITY
+          quality: QUALITY,
+          clip: {
+            x: 0,
+            y: 0,
+            width: Math.max(1, viewport.clientWidth),
+            height: Math.max(1, viewport.clientHeight),
+            scale
+          }
         });
-        if (!live) return;
+        if (!live || liveFrames > beforeSeed) return;
         onFrame({
           tab_ref: tabRef,
           data: shot.data,
@@ -104,7 +153,7 @@ function createScreencast({ onFrame }) {
         if (process.env["ARDEN_SCREENCAST_DEBUG"]) console.warn("[screencast seed]", error);
       }
     };
-    const onLoaded = () => void seed();
+    const onLoaded = () => void seed(false);
     const onDetach = () => {
       if (live && !contents.isDestroyed()) queueMicrotask(() => void begin());
     };
@@ -116,6 +165,11 @@ function createScreencast({ onFrame }) {
       mode,
       stop: () => {
         live = false;
+        pendingFrame = null;
+        if (deliverTimer !== null) {
+          clearTimeout(deliverTimer);
+          deliverTimer = null;
+        }
         cdp.off("message", onMessage);
         cdp.off("detach", onDetach);
         contents.off("did-stop-loading", onLoaded);
@@ -124,7 +178,7 @@ function createScreencast({ onFrame }) {
         }
       }
     });
-    void begin().then(seed);
+    void begin().then(() => seed(true));
   }
 
   /** @param {string} tabRef @returns {CastMode} */

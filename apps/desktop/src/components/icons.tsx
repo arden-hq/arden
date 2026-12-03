@@ -11,7 +11,6 @@ import {
   ArrowDown02Icon as ArrowDown02IconData,
   ArrowLeft as ArrowLeftData,
   ArrowLeft02Icon as ArrowLeft02IconData,
-  ArrowRight as ArrowRightData,
   ArrowRight02Icon as ArrowRight02IconData,
   ArrowTurnForwardIcon as ArrowTurnForwardIconData,
   ArrowUp as ArrowUpData,
@@ -219,7 +218,6 @@ export const Archive01 = defineIcon(Archive01IconData, "Archive01");
 export const ArrowDown02 = defineIcon(ArrowDown02IconData, "ArrowDown02");
 export const ArrowLeft = defineIcon(ArrowLeftData, "ArrowLeft");
 export const ArrowLeft02 = defineIcon(ArrowLeft02IconData, "ArrowLeft02");
-export const ArrowRight = defineIcon(ArrowRightData, "ArrowRight");
 export const ArrowRight02 = defineIcon(ArrowRight02IconData, "ArrowRight02");
 export const ArrowTurnForward = defineIcon(ArrowTurnForwardIconData, "ArrowTurnForward");
 export const ArrowUp = defineIcon(ArrowUpData, "ArrowUp");

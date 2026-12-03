@@ -1,21 +1,14 @@
 import { useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { AnchoredPopover } from "@/components/ui/AnchoredPopover";
 import { HeadTrigger, TriggerText } from "@/components/ui/HeadTrigger";
-import {
-  ContextMenuItem,
-  MenuItemDetail,
-  MenuItemTitle,
-  MenuRowWithClose
-} from "@/components/ui/MenuItem";
-import { MenuList } from "@/components/ui/MenuList";
+import { MotionMark } from "@/components/ui/MotionMark";
 import { SiteMark, SiteMarkStack } from "@/components/ui/SiteMark";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { agentUsesTab, openPages, type OpenPages } from "@/domain/browser/openPages";
-import { useRunEngaged } from "@/hooks/useRunEngagement";
+import { openPages, type OpenPages } from "@/domain/browser/openPages";
 import { closeBrowserPages, openBrowserOnNewTab, openBrowserPage } from "@/actions/browserPane";
+import { BrowserTabMenu, HostLabel } from "@/components/domain/BrowserTabMenu";
 import { useBrowserState } from "@/hooks/useBrowserState";
-import { siteHost } from "@/lib/browser/siteHost";
+import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores/index";
 
 const STACKED_MARKS = 3;
@@ -26,23 +19,20 @@ export function BrowserPagesControl({
   sessionId: string | null;
 }): React.JSX.Element | null {
   const browser = useBrowserState();
-  const engaged = useRunEngaged("browser");
   const open = useMemo(
-    () => (browser.active_session_ref === sessionId ? openPages(browser.tabs, engaged) : undefined),
-    [browser, sessionId, engaged]
+    () => (browser.active_session_ref === sessionId ? openPages(browser.tabs) : undefined),
+    [browser, sessionId]
   );
   const paneHidden = useStore((state) => state.browserPaneHidden);
   const hideBrowserPane = useStore((state) => state.hideBrowserPane);
   if (open === undefined) return null;
+  const selected = open.pages.find((tab) => tab.selected);
   const paneOpen =
-    browser.available &&
-    browser.tabs.length > 0 &&
-    !paneHidden &&
-    open.pages.some((tab) => tab.selected);
+    browser.available && browser.tabs.length > 0 && !paneHidden && selected !== undefined;
   return (
     <PagesPill
       open={open}
-      engaged={engaged}
+      selectedTabRef={selected?.tab_ref}
       paneOpen={paneOpen}
       onToggleSingle={() => (paneOpen ? hideBrowserPane() : openBrowserPage(open.pages[0].tab_ref))}
     />
@@ -51,12 +41,12 @@ export function BrowserPagesControl({
 
 function PagesPill({
   open,
-  engaged,
+  selectedTabRef,
   paneOpen,
   onToggleSingle
 }: {
   open: OpenPages;
-  engaged: ReadonlySet<string>;
+  selectedTabRef: string | undefined;
   paneOpen: boolean;
   onToggleSingle: () => void;
 }) {
@@ -77,76 +67,43 @@ function PagesPill({
           active={many ? menuOpen : paneOpen}
           onClick={many ? () => setMenuOpen((was) => !was) : onToggleSingle}
           lead={
-            <SiteMarkStack>
-              {open.pages.slice(0, STACKED_MARKS).map((tab) => (
-                <SiteMark key={tab.tab_ref} url={tab.url} favicon={tab.favicon_url} />
-              ))}
-            </SiteMarkStack>
+            open.browsing ? (
+              <MotionMark motion="relay" size={ICON.XS} />
+            ) : (
+              <SiteMarkStack>
+                {open.pages.slice(0, STACKED_MARKS).map((tab) => (
+                  <SiteMark key={tab.tab_ref} url={tab.url} favicon={tab.favicon_url} />
+                ))}
+              </SiteMarkStack>
+            )
           }
         >
           <TriggerText swapKey={open.label}>
-            <span className={clsx("truncate", open.browsing && "dp-running-text")}>
-              {open.label}
-            </span>
+            {many ? (
+              <span
+                className={clsx(
+                  "truncate tabular-nums",
+                  open.browsing ? "dp-running-text text-ink" : "text-muted"
+                )}
+              >
+                {open.label}
+              </span>
+            ) : (
+              <HostLabel host={open.label} working={open.browsing} />
+            )}
           </TriggerText>
         </HeadTrigger>
       </Tooltip>
-      <AnchoredPopover
+      <BrowserTabMenu
         open={menuOpen}
         onClose={closeMenu}
         anchor={anchor}
-        align="end"
-        variant="menu"
-        ariaLabel="Open pages"
-        menuSize="wide"
-      >
-        <MenuList
-          foot={
-            <>
-              <ContextMenuItem
-                rich
-                tabIndex={-1}
-                onClick={() => {
-                  void openBrowserOnNewTab();
-                  closeMenu();
-                }}
-              >
-                New tab
-              </ContextMenuItem>
-              <ContextMenuItem
-                rich
-                tabIndex={-1}
-                onClick={() => {
-                  closeBrowserPages(open.pages.map((tab) => tab.tab_ref));
-                  closeMenu();
-                }}
-              >
-                Close all
-              </ContextMenuItem>
-            </>
-          }
-        >
-          {open.pages.map((tab) => (
-            <MenuRowWithClose
-              key={tab.tab_ref}
-              closeLabel={`Close ${tab.title || "page"}`}
-              onClose={() => closeBrowserPages([tab.tab_ref])}
-              onClick={() => {
-                openBrowserPage(tab.tab_ref);
-                closeMenu();
-              }}
-            >
-              <SiteMark
-                url={tab.url}
-                favicon={tab.favicon_url}
-                agent={agentUsesTab(tab, engaged)}
-              />
-              <MenuItemTitle>{tab.title || "New tab"}</MenuItemTitle>
-              <MenuItemDetail>{siteHost(tab.url)}</MenuItemDetail>
-            </MenuRowWithClose>
-          ))}
-        </MenuList>
-      </AnchoredPopover>
+        tabs={open.pages}
+        selectedTabRef={selectedTabRef}
+        onSelect={(tabRef) => openBrowserPage(tabRef)}
+        onCloseTabs={(refs) => closeBrowserPages([...refs])}
+        onNewTab={() => void openBrowserOnNewTab()}
+      />
     </>
   );
 }

@@ -301,16 +301,26 @@ function createBrowserToolHost({
           : null;
       let tab;
       if (current) {
-        tab = await manager.navigate(current.id, operation.url, { signal });
-        manager.selectTab(current.id);
+        const release = manager.acquireAgentActivity(current.id, "Opening page");
+        try {
+          tab = await manager.navigate(current.id, operation.url, { signal });
+          manager.selectTab(current.id);
+        } finally {
+          release();
+        }
       } else if (/^file:/i.test(operation.url)) {
-        tab = await manager.openLocalPage(htmlPagePath(operation.url), { sessionId, signal });
+        tab = await manager.openLocalPage(htmlPagePath(operation.url), {
+          sessionId,
+          signal,
+          agentAction: "Opening page"
+        });
       } else {
         tab = await manager.createTab({
           profile_ref: operation.profileRef,
           session_ref: sessionId,
           url: operation.url,
           select: true,
+          agentAction: "Opening page",
           signal
         });
       }

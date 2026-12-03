@@ -1,66 +1,76 @@
+import { useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
+import { ArrowUpRight } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
-import { after } from "@/lib/dom/schedule";
+import { CloseButton } from "@/components/ui/CloseButton";
+import { AgentCursor } from "@/components/ui/AgentCursor";
+import { MotionMark } from "@/components/ui/MotionMark";
+import { SiteMark } from "@/components/ui/SiteMark";
 import { usePreviewPosition, type PreviewPosition } from "@/hooks/usePreviewPosition";
-import {
-  ActivityPreviewGlow,
-  ActivityPreviewShell,
-  ActivityPreviewTray,
-  ActivityPreviewWaiting
-} from "@/components/ui/ActivityPreviewShell";
-import { ActivityPreviewChip } from "@/components/ui/ActivityPreviewChip";
-import { PREVIEW_CARD, PREVIEW_EXIT_DELAY_MS } from "@/lib/shell/previewCard";
-import { isWindowPresented, subscribeWindowPresentation } from "@/lib/dom/windowPresentation";
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import { useAfterLayout } from "@/lib/react/observeLayout";
+import { useBrowserPreview } from "@/hooks/useBrowserPreview";
+import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
+import { after } from "@/lib/dom/schedule";
+import { browserBridge } from "@/lib/desktop/bridge";
+import { siteHost } from "@/lib/browser/siteHost";
+import { EXIT_FAST, MOTION, POPOVER_ENTER_TRANSITION } from "@/lib/motion/tokens";
+import { PREVIEW_EXIT_DELAY_MS } from "@/lib/shell/previewCard";
+import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores";
-import { selectWorkingSessionIds } from "@/stores/session-sets";
-import { EdgeScroll } from "@/components/ui/EdgeScroll";
-import { readCssLength } from "@/lib/motion/boardMotion";
-import { StatusMark } from "@/components/ui/StatusMark";
-import { createTabs } from "@/components/ui/Tabs";
+import { tabStatus } from "@/domain/browser/openPages";
+import { BrowserTabMark, HostLabel } from "@/components/domain/BrowserTabMenu";
 import {
   browserPreviewGroups,
   reconcilePreviewSelection,
   previewTarget,
   EMPTY_PREVIEW_SELECTION
 } from "../lib/previewSelection";
-import { AnimatePresence } from "motion/react";
-import { SiteMark } from "@/components/ui/SiteMark";
-import { AgentCursor } from "@/components/ui/AgentCursor";
-import { useBrowserPreview, previewOwnerPresent } from "@/hooks/useBrowserPreview";
-import { siteHost } from "@/lib/browser/siteHost";
-import { shrinkImage } from "../lib/browserSurface";
-import { agentUsesTab } from "@/domain/browser/openPages";
-import { useRunEngaged } from "@/hooks/useRunEngagement";
-import { useThrottledRun } from "@/lib/react/useTimeout";
 
-const { Tabs: TaskTabs, Tab: TaskTab } = createTabs<string>();
+const EXPANDED_WIDTH = 292;
+const CAPSULE_HEIGHT = 38;
+const STAGE_HEIGHT = 168;
+const STAGE_WIDTH = EXPANDED_WIDTH - 12;
+const HOVER_OPEN_MS = 120;
+const HOVER_CLOSE_MS = 220;
 
-const PREVIEW_WIDTH = PREVIEW_CARD.width;
-const PREVIEW_HEIGHT = PREVIEW_CARD.height;
-const GLOW_REFRESH_MS = 2_000;
-const GLOW_WIDTH = 96;
+let dismissedEpisode: string | null = null;
 
 export type BrowserPreviewPosition = PreviewPosition;
 
+function coverPoint({
+  x,
+  y,
+  pageWidth,
+  pageHeight,
+  frameWidth,
+  frameHeight
+}: {
+  x: number;
+  y: number;
+  pageWidth: number;
+  pageHeight: number;
+  frameWidth: number;
+  frameHeight: number;
+}): { x: number; y: number } {
+  if (pageWidth <= 0 || pageHeight <= 0) return { x: 0, y: 0 };
+  const scale = Math.max(frameWidth / pageWidth, frameHeight / pageHeight);
+  const offsetX = (frameWidth - pageWidth * scale) / 2;
+  const offsetY = (frameHeight - pageHeight * scale) / 2;
+  return { x: x * scale + offsetX, y: y * scale + offsetY };
+}
+
 export function BrowserBackgroundPreview({
   tabs,
-  turnActive,
-  turnBrowserEngaged,
   position,
   onPositionChange,
   onOpen
 }: {
   tabs: BrowserTab[];
-  turnActive: boolean;
-  turnBrowserEngaged: boolean;
   position: BrowserPreviewPosition | null;
   onPositionChange: (position: BrowserPreviewPosition | null) => void;
   onOpen: (tabRef: string) => void;
 }): React.JSX.Element | null {
-  const presented = useSyncExternalStore(subscribeWindowPresentation, isWindowPresented);
+  const reducedMotion = useReducedMotionConfig();
   const sessions = useStore((state) => state.sessions);
-  const workingSessionIds = useStore(selectWorkingSessionIds);
   const agents = useStore((state) => state.backgroundAgents.rows);
   const agentSessionIds = useMemo(
     () =>
@@ -72,8 +82,8 @@ export function BrowserBackgroundPreview({
     [agents]
   );
   const groups = useMemo(
-    () => browserPreviewGroups({ tabs, sessions, workingSessionIds, agentSessionIds }),
-    [tabs, sessions, workingSessionIds, agentSessionIds]
+    () => browserPreviewGroups({ tabs, sessions, agentSessionIds }),
+    [tabs, sessions, agentSessionIds]
   );
   const [selection, setSelection] = useState(EMPTY_PREVIEW_SELECTION);
   const reconciled = reconcilePreviewSelection({ selection, groups });
@@ -90,231 +100,319 @@ export function BrowserBackgroundPreview({
     const first = group.tabs.find((item) => item.tab_ref === page.order[0]);
     return [{ ...group, name: group.name || first?.title || siteHost(first?.url ?? "") }];
   });
-  const engaged = useRunEngaged("browser");
+
   const [visible, setVisible] = useState(false);
-  const [topOverflow, setTopOverflow] = useState(0);
-  const taskStrip = useCallback((strip: HTMLDivElement | null) => {
-    if (strip === null) return;
-    const measure = () => setTopOverflow(strip.offsetHeight + readCssLength("--space-2"));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(strip);
-    return () => {
-      observer.disconnect();
-      setTopOverflow(0);
-    };
-  }, []);
-  const [dismissedActivity, setDismissedActivity] = useState<string | null>(null);
+  const [lingering, setLingering] = useState(false);
+  const [dismissed, setDismissed] = useState<string | null>(() => dismissedEpisode);
+  const [hovered, setHovered] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const capsuleRef = useRef<HTMLDivElement>(null);
+  const [measuredHeight, setMeasuredHeight] = useState(CAPSULE_HEIGHT);
+  const hoverTimer = useRef<(() => void) | null>(null);
+
+  const expanded = hovered || pinned;
+  const hasFooter = pages.length > 1 || orderedGroups.length > 1;
+  const estimatedExpandedHeight = CAPSULE_HEIGHT + STAGE_HEIGHT + 16 + (hasFooter ? 28 : 0);
   const { currentPosition, dragging, handlers } = usePreviewPosition({
     position,
     onPositionChange,
-    width: PREVIEW_WIDTH,
-    height: PREVIEW_HEIGHT,
-    topOverflow
+    width: EXPANDED_WIDTH,
+    height: CAPSULE_HEIGHT
   });
+  const flipUp =
+    expanded &&
+    currentPosition.y + Math.max(measuredHeight, estimatedExpandedHeight) + 12 > window.innerHeight;
+  const topPosition = flipUp
+    ? Math.max(
+        64,
+        currentPosition.y + CAPSULE_HEIGHT - Math.max(measuredHeight, estimatedExpandedHeight)
+      )
+    : currentPosition.y;
+
+  useResizeObserver(
+    capsuleRef,
+    () => {
+      const next = capsuleRef.current?.offsetHeight;
+      if (next && next > 0) setMeasuredHeight(next);
+    },
+    [expanded, hasFooter],
+    { enabled: visible && expanded }
+  );
+
   const activityKey =
     tabs
       .filter((page) => page.agent_activity_sequence > 0)
       .map((page) => `${page.tab_ref}:${page.agent_activity_sequence}`)
       .sort()
       .join("|") || null;
+
   const agentActive = groups.some((group) => group.lifecycle === "active");
-  const activityAt = Math.max(...tabs.map((page) => page.agent_activity_at));
+  const releasedAt = tabs.reduce((latest, page) => {
+    if (page.agent_activity_sequence === 0) return latest;
+    const at = page.agent_released_at > 0 ? page.agent_released_at : page.agent_activity_at;
+    return Math.max(latest, at);
+  }, 0);
+
   useAfterLayout(() => {
-    if (activityKey === null || activityAt === undefined || dismissedActivity === activityKey) {
+    if (activityKey === null || dismissed === activityKey) {
       setVisible(false);
+      setLingering(false);
       return;
     }
-    if (agentActive || (turnBrowserEngaged && turnActive)) {
+    if (agentActive) {
       setVisible(true);
+      setLingering(false);
       return;
     }
-    const remaining = turnBrowserEngaged
-      ? PREVIEW_EXIT_DELAY_MS
-      : PREVIEW_EXIT_DELAY_MS - (Date.now() - activityAt);
+    const remaining = releasedAt > 0 ? PREVIEW_EXIT_DELAY_MS - (Date.now() - releasedAt) : 0;
     if (remaining <= 0) {
       setVisible(false);
+      setLingering(false);
       return;
     }
     setVisible(true);
-    return after(remaining, () => setVisible(false));
-  }, [activityKey, activityAt, agentActive, dismissedActivity, turnActive, turnBrowserEngaged]);
+    setLingering(true);
+    return after(remaining, () => {
+      setVisible(false);
+      setLingering(false);
+    });
+  }, [activityKey, releasedAt, agentActive, dismissed]);
 
-  const showing = target !== undefined && visible;
-  const { display, pointer, revoked } = useBrowserPreview({ tab: target, tabs, enabled: showing });
-  const tab = display?.tab ?? target;
-  const frame = display?.frame;
-  const tabRef = tab?.tab_ref ?? null;
-  const liveTab = tabs.find((page) => page.tab_ref === tabRef);
-  const currentGroup = groups.find((group) => group.tabs.some((page) => page.tab_ref === tabRef));
-  const working = liveTab?.agent_active === true;
-  let doing: string | undefined;
-  if (liveTab?.ownership === "user") doing = "You have control";
-  else if (working) doing = liveTab.agent_action ?? "Working";
-  else if (currentGroup?.lifecycle === "active") doing = "Working";
-
-  const [glow, setGlow] = useState<
-    { owner: Pick<BrowserTab, "tab_ref" | "session_ref">; image: string } | undefined
-  >(undefined);
-  const frameSrc = frame?.src;
-  const sessionRef = tab?.session_ref ?? null;
-  useThrottledRun(
-    (signal) => {
-      if (!tabRef || !frameSrc) return;
-      void shrinkImage(frameSrc, GLOW_WIDTH).then((image) => {
-        if (!signal.aborted && image !== null)
-          setGlow({ owner: { tab_ref: tabRef, session_ref: sessionRef }, image });
-      });
+  useAfterLayout(
+    () => () => {
+      hoverTimer.current?.();
+      hoverTimer.current = null;
     },
-    presented && showing && tabRef && frameSrc ? GLOW_REFRESH_MS : null,
-    [tabRef, sessionRef, frameSrc]
+    []
   );
 
+  const showing = target !== undefined && visible;
+  const { display, pointer } = useBrowserPreview({
+    tab: target,
+    tabs,
+    enabled: showing && expanded
+  });
+  const tab = target;
+  const frame =
+    display !== undefined && tab !== undefined && display.tab.tab_ref === tab.tab_ref
+      ? display.frame
+      : undefined;
+
   const open = tab !== undefined && visible && activityKey !== null;
+  const status = tab ? tabStatus(tab) : undefined;
+  const working = status?.kind === "working";
+  const userControl = tab?.ownership === "user";
+  const pageIndex = tab
+    ? Math.max(1, pages.findIndex((item) => item.tab_ref === tab.tab_ref) + 1)
+    : 1;
 
-  const permittedGlow =
-    glow !== undefined && previewOwnerPresent(tabs, glow.owner) ? glow : undefined;
-
-  if (revoked) return null;
+  const enterHover = () => {
+    hoverTimer.current?.();
+    hoverTimer.current = after(HOVER_OPEN_MS, () => setHovered(true));
+  };
+  const leaveHover = () => {
+    hoverTimer.current?.();
+    hoverTimer.current = after(HOVER_CLOSE_MS, () => setHovered(false));
+  };
+  const dismiss = () => {
+    dismissedEpisode = activityKey;
+    setDismissed(activityKey);
+    setVisible(false);
+    setPinned(false);
+    setHovered(false);
+  };
 
   return (
-    <>
-      {permittedGlow !== undefined && (
-        <AnimatePresence initial={false}>
-          {open && (
-            <ActivityPreviewGlow
-              key="browser-glow"
-              src={permittedGlow.image}
-              active={working}
-              style={{
-                left: currentPosition.x,
-                top: currentPosition.y,
-                width: PREVIEW_WIDTH,
-                height: PREVIEW_HEIGHT
-              }}
-            />
-          )}
-        </AnimatePresence>
-      )}
-      <AnimatePresence initial={false}>
-        {open && tab && activityKey ? (
-          <ActivityPreviewShell
-            ariaLabel="Background browser activity"
-            key="browser-preview"
-            style={{
-              left: currentPosition.x,
-              top: currentPosition.y,
-              width: PREVIEW_WIDTH,
-              height: PREVIEW_HEIGHT
-            }}
-            active={working}
-            dragging={dragging}
-            dragHandlers={handlers}
-            owner={tab.ownership}
-          >
-            {orderedGroups.length > 1 && (
-              <div
-                ref={taskStrip}
-                className="browser-preview__tasks"
-                data-plate="tray"
-                data-tone="floating"
-              >
-                <EdgeScroll horizontal look="tabStrip">
-                  <TaskTabs
-                    label="Browser tasks"
-                    variant="pill"
-                    overflow="scroll-capped"
-                    value={selectedGroup?.id ?? ""}
-                    onChange={(id) =>
-                      setSelection({ ...reconciled, owner: { id, mode: "chosen" } })
-                    }
-                  >
-                    {orderedGroups.map((group) => (
-                      <TaskTab
-                        key={group.id}
-                        value={group.id}
-                        title={group.name}
-                        label={group.name}
-                        lead={
-                          <StatusMark
-                            kind="dot"
-                            tone={group.lifecycle === "active" ? "ink" : "quiet"}
-                          />
-                        }
-                      />
-                    ))}
-                  </TaskTabs>
-                </EdgeScroll>
-              </div>
-            )}
-            <div className="browser-preview__page" aria-hidden>
-              {frame && <img src={frame.src} alt="" draggable={false} />}
-              {frame && pointer && (
-                <AgentCursor
-                  key={tab.tab_ref}
-                  x={(pointer.x * PREVIEW_WIDTH) / frame.pageWidth}
-                  y={(pointer.y * PREVIEW_WIDTH) / frame.pageWidth}
-                  frame={{ width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT }}
-                />
-              )}
-            </div>
-
-            <ActivityPreviewTray
-              dismissLabel="Hide the preview"
-              onDismiss={() => {
-                setDismissedActivity(activityKey);
-                setVisible(false);
-              }}
+    <AnimatePresence initial={false}>
+      {open && tab && activityKey ? (
+        <motion.div
+          ref={capsuleRef}
+          key="browser-capsule"
+          className="browser-capsule"
+          style={{
+            left: currentPosition.x,
+            top: topPosition,
+            width: expanded ? EXPANDED_WIDTH : undefined
+          }}
+          data-expanded={expanded ? "true" : undefined}
+          data-flip={flipUp ? "up" : undefined}
+          data-lingering={lingering ? "true" : undefined}
+          data-dragging={dragging ? "true" : undefined}
+          data-owner={tab.ownership}
+          role="group"
+          tabIndex={0}
+          aria-label="Background browser activity"
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+          {...handlers}
+          onPointerEnter={enterHover}
+          onPointerLeave={leaveHover}
+          initial={{ opacity: 0, y: -4 }}
+          animate={{ opacity: lingering ? 0.55 : 1, y: 0 }}
+          exit={{
+            opacity: 0,
+            transition: reducedMotion ? { duration: MOTION.reduced } : EXIT_FAST
+          }}
+          transition={reducedMotion ? { duration: MOTION.reduced } : POPOVER_ENTER_TRANSITION}
+        >
+          <div className="browser-capsule__bar">
+            <Button
+              variant="bare"
+              data-drag-surface="true"
+              className="browser-capsule__summary"
+              aria-label={tab.title || siteHost(tab.url)}
+              aria-expanded={expanded}
+              onClick={() => setPinned((was) => !was)}
             >
-              <div className="browser-preview__tray" data-plate="tray" data-tone="glass">
-                <EdgeScroll horizontal look="tabStrip" role="group" aria-label="Task pages">
-                  {pages.map((item) => {
-                    const page = item.title || siteHost(item.url);
-                    const agent =
-                      selectedGroup?.lifecycle === "active" && agentUsesTab(item, engaged);
+              {lingering ? (
+                <SiteMark url={tab.url} favicon={tab.favicon_url} />
+              ) : (
+                <BrowserTabMark tab={tab} />
+              )}
+              <HostLabel
+                host={siteHost(tab.url) || tab.title || "Browser"}
+                working={working && !lingering}
+                className="browser-capsule__host"
+              />
+            </Button>
+            {pages.length > 1 && !userControl && (
+              <span className="browser-capsule__count tabular-nums">
+                {pageIndex}/{pages.length}
+              </span>
+            )}
+            {userControl && (
+              <Button
+                variant="primary"
+                size="2xs"
+                onClick={() => void browserBridge().setOwnership(tab.tab_ref, "agent")}
+              >
+                Resume
+              </Button>
+            )}
+            <Button
+              iconOnly
+              size="xs"
+              shape="circle"
+              iconTone="faint"
+              title="Open browser"
+              tooltipDisabled
+              onClick={() => onOpen(tab.tab_ref)}
+            >
+              <ArrowUpRight aria-hidden size={ICON.XS} />
+            </Button>
+            {expanded && (
+              <CloseButton
+                iconOnly
+                size="xs"
+                shape="circle"
+                iconTone="faint"
+                title="Hide preview"
+                tooltipDisabled
+                onClick={dismiss}
+              />
+            )}
+          </div>
+
+          {expanded && (
+            <>
+              <Button
+                variant="bare"
+                data-drag-surface="true"
+                className="browser-capsule__stage"
+                aria-label={`Open ${tab.title || siteHost(tab.url)}`}
+                onClick={() => onOpen(tab.tab_ref)}
+              >
+                {frame ? (
+                  <img src={frame.src} alt="" draggable={false} />
+                ) : (
+                  <span className="browser-capsule__pending" aria-hidden>
+                    <span className="browser-capsule__skeleton-title" />
+                    <span className="browser-capsule__skeleton-line" />
+                    <span className="browser-capsule__skeleton-line browser-capsule__skeleton-line--short" />
+                  </span>
+                )}
+                {frame &&
+                  pointer &&
+                  (() => {
+                    const mapped = coverPoint({
+                      x: pointer.x,
+                      y: pointer.y,
+                      pageWidth: frame.pageWidth,
+                      pageHeight: frame.pageHeight,
+                      frameWidth: STAGE_WIDTH,
+                      frameHeight: STAGE_HEIGHT
+                    });
                     return (
-                      <Button
-                        variant="bare"
-                        key={item.tab_ref}
-                        className="browser-preview__tab"
-                        data-hit="24"
-                        aria-current={item.tab_ref === tab.tab_ref ? "true" : undefined}
-                        title={page}
-                        aria-label={agent ? `${page}, Arden is using this tab` : page}
-                        onClick={() =>
-                          setSelection({
-                            owner:
-                              selectedGroup === undefined
-                                ? reconciled.owner
-                                : { id: selectedGroup.id, mode: "chosen" },
-                            pages: reconciled.pages.map((page) =>
-                              page.ownerId === selectedGroup?.id
-                                ? { ...page, selectedTabRef: item.tab_ref }
-                                : page
-                            )
-                          })
-                        }
-                      >
-                        <SiteMark url={item.url} favicon={item.favicon_url} agent={agent} />
-                      </Button>
+                      <AgentCursor
+                        key={tab.tab_ref}
+                        x={mapped.x}
+                        y={mapped.y}
+                        frame={{ width: STAGE_WIDTH, height: STAGE_HEIGHT }}
+                      />
                     );
-                  })}
-                </EdgeScroll>
-              </div>
-            </ActivityPreviewTray>
+                  })()}
+              </Button>
 
-            {frame === undefined && <ActivityPreviewWaiting />}
-
-            <ActivityPreviewChip
-              mark={<SiteMark url={tab.url} favicon={tab.favicon_url} />}
-              name={siteHost(tab.url)}
-              doing={doing}
-              title={tab.title || undefined}
-              actions={[{ label: "Open", onClick: () => onOpen(tab.tab_ref) }]}
-            />
-          </ActivityPreviewShell>
-        ) : null}
-      </AnimatePresence>
-    </>
+              {hasFooter && (
+                <div className="browser-capsule__foot">
+                  {orderedGroups.length > 1 ? (
+                    <div
+                      className="browser-capsule__sessions"
+                      role="group"
+                      aria-label="Browser tasks"
+                    >
+                      {orderedGroups.map((group) => (
+                        <Button
+                          key={group.id}
+                          variant="bare"
+                          aria-pressed={group.id === selectedGroup?.id}
+                          className="browser-capsule__task"
+                          onClick={() =>
+                            setSelection({ ...reconciled, owner: { id: group.id, mode: "chosen" } })
+                          }
+                        >
+                          {group.lifecycle === "active" && (
+                            <MotionMark motion="relay" size={ICON.XS} />
+                          )}
+                          <span className="truncate">{group.name}</span>
+                        </Button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="browser-capsule__pages" role="group" aria-label="Task pages">
+                      {pages.map((item) => {
+                        const page = item.title || siteHost(item.url);
+                        const active = tabStatus(item).kind === "working";
+                        return (
+                          <Button
+                            variant="bare"
+                            key={item.tab_ref}
+                            className="browser-capsule__page"
+                            aria-current={item.tab_ref === tab.tab_ref ? "true" : undefined}
+                            aria-label={active ? `${page}, Arden is using this tab` : page}
+                            onClick={() =>
+                              setSelection({
+                                owner:
+                                  selectedGroup === undefined
+                                    ? reconciled.owner
+                                    : { id: selectedGroup.id, mode: "chosen" },
+                                pages: reconciled.pages.map((entry) =>
+                                  entry.ownerId === selectedGroup?.id
+                                    ? { ...entry, selectedTabRef: item.tab_ref }
+                                    : entry
+                                )
+                              })
+                            }
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }

@@ -32,7 +32,6 @@ function hold(): () => void {
     if (holders > 0) return;
     release?.();
     release = null;
-    useBrowserStore.setState({ state: EMPTY_BROWSER_STATE });
   };
 }
 

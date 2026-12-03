@@ -7,6 +7,7 @@ import type {
   IpcMain,
   Notification,
   Shell,
+  View,
   WebContents,
   WebContentsView,
   session as SessionNamespace
@@ -60,6 +61,7 @@ export interface DesktopBrowser {
 export function createDesktopBrowser({
   app,
   session,
+  View: BaseViewClass,
   WebContentsView: ViewClass,
   dialog,
   shell,
@@ -70,6 +72,7 @@ export function createDesktopBrowser({
 }: {
   app: App;
   session: typeof SessionNamespace;
+  View?: typeof View;
   WebContentsView: typeof WebContentsView;
   dialog: Pick<Dialog, "showMessageBox">;
   shell: Pick<Shell, "openExternal">;
@@ -78,7 +81,7 @@ export function createDesktopBrowser({
   onCursorTheme?: (theme: unknown) => void;
   getWindow: () => BrowserWindow | null;
 }): DesktopBrowser {
-  const views = createBrowserViews({ WebContentsView: ViewClass });
+  const views = createBrowserViews({ View: BaseViewClass, WebContentsView: ViewClass });
   const cursor = createCursorOverlay({
     WebContentsView: ViewClass,
     views,
@@ -108,14 +111,22 @@ export function createDesktopBrowser({
     }
   });
 
+  const stateBatch = coalesceOncePerFrame({
+    send: (states: BrowserState[]) => {
+      const latest = states.at(-1);
+      const contents = liveContents();
+      if (!latest || !contents) return;
+      pointerBatch.flush();
+      contents.send(ipc.browser.onState.channel, {
+        ...latest,
+        available: ready
+      });
+    }
+  });
+
   function broadcastState(state: BrowserState | undefined = manager?.state()): void {
-    pointerBatch.flush();
-    const contents = liveContents();
-    if (!state || !contents) return;
-    contents.send(ipc.browser.onState.channel, {
-      ...state,
-      available: ready
-    });
+    if (!state) return;
+    stateBatch.push(state);
   }
 
   function forwardChord(chord: AppChord): void {
@@ -239,6 +250,7 @@ export function createDesktopBrowser({
             profile_ref: value?.profile_ref ?? "default",
             url: value?.url ?? BLANK_PAGE,
             select: true,
+            ownership: "user",
             ...(typeof value?.from_tab_ref === "string" ? { openerTabId: value.from_tab_ref } : {})
           });
         },

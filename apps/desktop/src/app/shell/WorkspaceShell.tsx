@@ -54,7 +54,6 @@ export function WorkspaceShell({
   const { route, sidebar, browser } = shell;
   const chatCentered = useStore(selectChatStageCentered);
   const isChatWorkspace = route.workspace === "chat" || route.workspace === "space";
-  const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
   const liveUpdatesFailed = useStore((s) => s.automationStream.phase === "failed");
   const browserAutoScale = useStore((s) => s.prefs.browserAutoScale);
@@ -113,7 +112,7 @@ export function WorkspaceShell({
           }
           className="board-shell-content"
         >
-          <StageGrain centered={isChatWorkspace ? chatCentered : false} dimmed={!isChatWorkspace} />
+          <StageGrain centered={isChatWorkspace ? chatCentered : false} />
           <WorkspaceStage
             geometryKey={`${sidebar.collapsed}:${route.workspace}:${browser.active && !browser.expanded}:${browser.expanded}`}
             routeKey={route.key}
@@ -141,8 +140,6 @@ export function WorkspaceShell({
       {browser.available && browser.hidden && !native.active && (
         <BrowserBackgroundPreview
           tabs={browser.state.tabs}
-          turnActive={running}
-          turnBrowserEngaged={browser.turnEngaged}
           position={browserPreviewPosition}
           onPositionChange={(position) => setPref("browserPreviewPosition", position)}
           onOpen={openBrowserPage}

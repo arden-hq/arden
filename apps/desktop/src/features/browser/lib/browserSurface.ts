@@ -5,7 +5,6 @@ import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useMirror } from "@/lib/react/useMirror";
 import { useTimeout } from "@/lib/react/useTimeout";
-import { useVisibilityPoll } from "@/lib/react/useVisibilityPoll";
 
 const KNOWN_SCHEME = /^(https?|file|about):/i;
 const LOCAL_HOST = /^(localhost|[^.]+(\.[^.]+)*\.localhost)$/i;
@@ -71,24 +70,6 @@ export const sameCursorTheme = (a: BrowserCursorTheme | null, b: BrowserCursorTh
   a.foreground === b.foreground &&
   a.font === b.font &&
   a.padding === b.padding;
-
-export async function shrinkImage(src: string, width: number): Promise<string | null> {
-  const image = new Image();
-  image.src = src;
-  try {
-    await image.decode();
-  } catch {
-    return null;
-  }
-  if (image.naturalWidth === 0) return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = Math.max(1, Math.round((width * image.naturalHeight) / image.naturalWidth));
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.5);
-}
 
 interface ViewportRect {
   x: number;
@@ -223,39 +204,69 @@ export function usePaneFrozen(): boolean {
   );
 }
 
+const MAX_STILLS = 12;
 const stills = new Map<string, string>();
+const stillsByTab = new Map<string, string>();
 const stillInFlight = new Set<string>();
 const stillListeners = new Set<() => void>();
 
-function refreshStill(tabRef: string): void {
-  if (stillInFlight.has(tabRef)) return;
-  stillInFlight.add(tabRef);
+function stillKey(tabRef: string, url: string): string {
+  return `${tabRef}\0${url}`;
+}
+
+function decodeStill(src: string): Promise<void> {
+  if (typeof Image === "undefined") return Promise.resolve();
+  const image = new Image();
+  image.src = src;
+  return image.decode().catch(() => undefined);
+}
+
+function refreshStill(tabRef: string, url: string): void {
+  const key = stillKey(tabRef, url);
+  if (stillInFlight.has(key)) return;
+  stillInFlight.add(key);
   void browserBridge()
     .captureStill(tabRef)
-    .then((still) => {
+    .then(async (still) => {
       if (!still) return;
-      stills.set(tabRef, still.data_url);
+      await decodeStill(still.data_url);
+      stills.delete(key);
+      stills.set(key, still.data_url);
+      stillsByTab.delete(tabRef);
+      stillsByTab.set(tabRef, still.data_url);
+      if (stills.size > MAX_STILLS) {
+        const oldest = stills.keys().next().value;
+        if (oldest !== undefined) stills.delete(oldest);
+      }
+      if (stillsByTab.size > MAX_STILLS) {
+        const oldestTab = stillsByTab.keys().next().value;
+        if (oldestTab !== undefined) stillsByTab.delete(oldestTab);
+      }
       for (const listener of stillListeners) listener();
     })
     .catch(() => undefined)
-    .finally(() => stillInFlight.delete(tabRef));
+    .finally(() => stillInFlight.delete(key));
 }
 
-function useStill(tabRef: string | null): string | undefined {
+export function warmPaneStill(tabRef: string | null, url: string): void {
+  if (tabRef === null || paneFrozen) return;
+  refreshStill(tabRef, url);
+}
+
+function useStill(tabRef: string | null, url: string): string | undefined {
   return useSyncExternalStore(
     (listener) => {
       stillListeners.add(listener);
       return () => stillListeners.delete(listener);
     },
-    () => (tabRef === null ? undefined : stills.get(tabRef)),
+    () =>
+      tabRef === null ? undefined : (stills.get(stillKey(tabRef, url)) ?? stillsByTab.get(tabRef)),
     () => undefined
   );
 }
 
-const STILL_RELEASE_MS = 100;
-const SETTLE_MS = 140;
-const SETTLE_CAPTURE_MS = 500;
-const REFRESH_MS = 2_000;
+const RESIZE_CAPTURE_MS = 140;
+const SETTLE_CAPTURE_MS = 400;
 const GEOMETRY = new Set(["left", "right", "top", "bottom", "width", "height"]);
 
 function useBoxGliding(box: RefObject<HTMLElement | null>, mounted: boolean): boolean {
@@ -288,19 +299,17 @@ export function usePaneStill({
   box,
   tabRef,
   hidden,
-  loading,
+  loading = false,
   url
 }: {
   box: RefObject<HTMLElement | null>;
   tabRef: string | null;
   hidden: boolean;
-  loading: boolean;
+  loading?: boolean;
   url: string;
 }): string | null {
   const placed = useViewportPlacements().find((item) => item.surface === "pane");
   const rect = placed?.rect;
-  const frameWidth = rect?.width;
-  const frameHeight = rect?.height;
   const area = useMemo<OverlayRect | null>(
     () =>
       rect
@@ -317,34 +326,33 @@ export function usePaneStill({
     return () => setPaneFrozen(false);
   }, [frozen]);
 
-  const latest = useStill(tabRef);
-  const refreshShown = () => {
-    if (tabRef !== null) refreshStill(tabRef);
-  };
-  useTimeout(refreshShown, tabRef === null || loading ? null : SETTLE_CAPTURE_MS, {
-    restartOn: [tabRef, url, hidden]
-  });
+  const latest = useStill(tabRef, url);
+  const frameWidth = rect?.width;
+  const frameHeight = rect?.height;
   useTimeout(
-    refreshShown,
-    tabRef === null || hidden || frozen || frameWidth === undefined ? null : SETTLE_MS,
+    () => {
+      if (tabRef !== null) refreshStill(tabRef, url);
+    },
+    tabRef === null || hidden || loading || frozen ? null : SETTLE_CAPTURE_MS,
+    { restartOn: [tabRef, url, loading, hidden] }
+  );
+  useTimeout(
+    () => {
+      if (tabRef !== null) refreshStill(tabRef, url);
+    },
+    tabRef === null || hidden || loading || frozen || frameWidth === undefined
+      ? null
+      : RESIZE_CAPTURE_MS,
     { restartOn: [tabRef, frameWidth, frameHeight] }
   );
-  useVisibilityPoll(refreshShown, tabRef === null || hidden || frozen ? null : REFRESH_MS, {
-    runNow: false,
-    restartOn: [tabRef]
-  });
-  useMirror(frozen ? tabRef : null, (stillRef) => {
-    if (stillRef !== null) refreshStill(stillRef);
-  });
+  useMirror(
+    frozen ? tabRef : null,
+    (stillRef) => {
+      if (stillRef !== null) refreshStill(stillRef, url);
+    },
+    { restartOn: [url] }
+  );
 
-  const [holding, setHolding] = useState(false);
-  const [wasFrozen, setWasFrozen] = useState(false);
-  if (frozen !== wasFrozen) {
-    setWasFrozen(frozen);
-    if (frozen) setHolding(true);
-  }
-  useTimeout(() => setHolding(false), frozen ? null : STILL_RELEASE_MS);
-
-  if (tabRef === null || hidden || !(frozen || holding)) return null;
+  if (tabRef === null || hidden) return null;
   return latest ?? null;
 }

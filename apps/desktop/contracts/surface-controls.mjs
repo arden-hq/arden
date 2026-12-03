@@ -335,7 +335,8 @@ export default [
       "src/features/memory/components/MemoryInstruments.tsx",
       "src/features/automations/components/AutomationRail.tsx",
       "src/features/memory/components/NotebookRail.tsx",
-      "src/features/settings/components/mcp/connectionStatus.tsx"
+      "src/features/settings/components/mcp/connectionStatus.tsx",
+      "src/features/browser/components/BrowserPane.tsx"
     ],
     forbid:
       "JSXElement[openingElement.name.name=/^(button|Button)$/] JSXOpeningElement[name.name='ChevronRight'], JSXAttribute[name.name='trailingIcon'] > JSXExpressionContainer > Identifier[name='ChevronRight']",

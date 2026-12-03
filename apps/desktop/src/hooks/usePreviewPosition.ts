@@ -3,14 +3,16 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent
 } from "react";
+import { after } from "@/lib/dom/schedule";
 import { useEventListener } from "@/lib/react/useEventListener";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { useLatest } from "@/lib/react/useLatest";
 
 const PREVIEW_MARGIN = 12;
-const PREVIEW_TOP_INSET = 44;
+const PREVIEW_TOP_INSET = 64;
 const DRAG_THRESHOLD = 4;
 
 export type PreviewPosition = { x: number; y: number };
@@ -26,6 +28,7 @@ export type UsePreviewPositionResult = {
     onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => void;
     onLostPointerCapture: (event: ReactPointerEvent<HTMLElement>) => void;
     onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
+    onClickCapture: (event: ReactMouseEvent<HTMLElement>) => void;
   };
 };
 
@@ -54,6 +57,7 @@ export function usePreviewPosition({
     origin: PreviewPosition;
     moved: boolean;
   } | null>(null);
+  const swallowClick = useRef(false);
   const [dragging, setDragging] = useState(false);
   const [pointerActive, setPointerActive] = useState(false);
   const onPositionChangeRef = useLatest(onPositionChange);
@@ -86,6 +90,10 @@ export function usePreviewPosition({
       dragRef.current = null;
       setPointerActive(false);
       if (!drag.moved) return;
+      swallowClick.current = true;
+      after(0, () => {
+        swallowClick.current = false;
+      });
       setDragging(false);
       onPositionChangeRef.current(positionRef.current);
     },
@@ -93,10 +101,11 @@ export function usePreviewPosition({
   );
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    const button = event.target instanceof Element ? event.target.closest("button") : null;
     if (
       !event.isPrimary ||
       event.button !== 0 ||
-      (event.target instanceof Element && event.target.closest("button"))
+      (button !== null && button.getAttribute("data-drag-surface") !== "true")
     )
       return;
     dragRef.current = {
@@ -166,6 +175,13 @@ export function usePreviewPosition({
     onPositionChangeRef.current(next);
   };
 
+  const onClickCapture = (event: ReactMouseEvent<HTMLElement>) => {
+    if (!swallowClick.current) return;
+    swallowClick.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   return {
     currentPosition,
     dragging,
@@ -175,7 +191,8 @@ export function usePreviewPosition({
       onPointerUp: finish,
       onPointerCancel: finish,
       onLostPointerCapture: finish,
-      onKeyDown
+      onKeyDown,
+      onClickCapture
     }
   };
 }

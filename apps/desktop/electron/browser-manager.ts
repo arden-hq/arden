@@ -57,7 +57,7 @@ import { cutText } from "./vendor/std.cjs";
 const DEFAULT_ACTION = "Working in browser";
 const ACTION_LIMIT = 120;
 const FAVICON_URL_LIMIT = 2_048;
-const FAVICON_PROTOCOLS = new Set(["http:", "https:"]);
+const FAVICON_PROTOCOLS = new Set(["https:"]);
 
 function navigationUrl(
   tab: { localRoot: string | null; localPdf: boolean },
@@ -178,6 +178,7 @@ function createAgentActivity({
       if (next === 0) {
         holds.delete(tab.id);
         tab.agentActive = false;
+        tab.agentReleasedAt = Date.now();
         syncMenuShortcuts(tab);
         tab.agentAction = null;
         tab.agentPointer = null;
@@ -262,23 +263,35 @@ function bindGuest(
     tab.faviconUrl = favicons.find(usableFavicon) ?? null;
     emit();
   });
-  contents.on("did-start-loading", emit);
-  contents.on("did-stop-loading", revise);
-  contents.once("did-stop-loading", () => {
-    tab.loadedOnce = true;
+  contents.on("did-start-loading", () => {
+    tab.loadError = null;
+    emit();
   });
-  contents.on("did-stop-loading", () => syncThrottling(tab));
-  contents.on("did-navigate", () => syncThrottling(tab));
-  contents.on("did-navigate", revise);
+  contents.on("did-stop-loading", () => {
+    tab.loadedOnce = true;
+    syncThrottling(tab);
+    revise();
+  });
+  contents.on("did-fail-load", (_event, errorCode, errorDescription, _url, isMainFrame) => {
+    if (isMainFrame === false || errorCode === -3) return;
+    tab.loadError = errorDescription || `Error ${errorCode}`;
+    revise();
+  });
   contents.on("did-navigate", (_event, url) => {
+    tab.loadError = null;
     if (!url.startsWith("file:")) tab.localRoot = null;
+    syncThrottling(tab);
     permissions.pageChanged(tab, url);
+    revise();
   });
   contents.on("will-frame-navigate", (event) => {
     if (event.url.startsWith("file:") && !mayLoadFile(tab, event.url)) event.preventDefault();
   });
   contents.on("did-navigate-in-page", revise);
-  contents.on("render-process-gone", revise);
+  contents.on("render-process-gone", () => {
+    tab.loadError = "Page stopped responding";
+    revise();
+  });
   const validateNavigation = (event: { preventDefault(): void }, target: string) => {
     try {
       tabUrl(tab, target, blockedLoopbackPorts?.() ?? null);
@@ -325,7 +338,7 @@ function bindGuest(
 
 export type BrowserState = ReturnType<BrowserManager["state"]>;
 
-type TabCommand = "back" | "forward" | "reload";
+type TabCommand = "back" | "forward" | "reload" | "stop";
 
 function isTabCommand(value: unknown, expected: TabCommand): boolean {
   return value === expected;
@@ -420,6 +433,8 @@ export class BrowserManager {
     select = true,
     session_ref,
     openerTabId,
+    ownership,
+    agentAction,
     signal
   }: {
     profile_ref?: unknown;
@@ -427,6 +442,8 @@ export class BrowserManager {
     select?: boolean;
     session_ref?: unknown;
     openerTabId?: string;
+    ownership?: "agent" | "user";
+    agentAction?: string;
     signal?: AbortSignal;
   } = {}): Promise<ReturnType<typeof publicTab>> {
     if (session_ref === undefined && openerTabId === undefined && !this._contextReady)
@@ -438,14 +455,19 @@ export class BrowserManager {
       profile,
       sessionId: typeof session_ref === "string" && session_ref ? session_ref : sessionId,
       ...(openerTabId === undefined ? {} : { openerTabId }),
+      ...(ownership === undefined ? {} : { ownership }),
       select
     });
-    return this._loadNewTab(tab, url, signal);
+    return this._loadNewTab(tab, url, signal, agentAction);
   }
 
   async openLocalPage(
     filePath: string,
-    { sessionId, signal }: { sessionId?: string | null; signal?: AbortSignal } = {}
+    {
+      sessionId,
+      signal,
+      agentAction
+    }: { sessionId?: string | null; signal?: AbortSignal; agentAction?: string } = {}
   ): Promise<ReturnType<typeof publicTab>> {
     if (sessionId === undefined && !this._contextReady)
       throw new Error("Browser context is loading");
@@ -457,14 +479,17 @@ export class BrowserManager {
       localRoot: page.localRoot,
       localPdf: page.localPdf
     });
-    return this._loadNewTab(tab, page.url, signal);
+    return this._loadNewTab(tab, page.url, signal, agentAction);
   }
 
   async _loadNewTab(
     tab: BrowserTab,
     url: unknown,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    agentAction?: string
   ): Promise<ReturnType<typeof publicTab>> {
+    const release =
+      agentAction === undefined ? undefined : this._activity.acquire(tab, agentAction);
     try {
       await this._loadTab(tab, url, {
         ...(signal === undefined ? {} : { signal }),
@@ -472,9 +497,11 @@ export class BrowserManager {
         localRoot: tab.localRoot
       });
     } catch (error) {
+      release?.();
       this.closeTab(tab.id);
       throw error;
     }
+    release?.();
     this._emit();
     return publicTab(tab);
   }
@@ -484,6 +511,7 @@ export class BrowserManager {
     sessionId = null,
     select = true,
     openerTabId = null,
+    ownership,
     localRoot = null,
     localPdf = false,
     adopted
@@ -492,6 +520,7 @@ export class BrowserManager {
     sessionId?: string | null;
     select?: boolean;
     openerTabId?: string | null;
+    ownership?: "agent" | "user";
     localRoot?: string | null;
     localPdf?: boolean;
     adopted?: WebContents;
@@ -507,6 +536,7 @@ export class BrowserManager {
       localRoot,
       localPdf
     });
+    if (ownership !== undefined) tab.ownership = ownership;
     this._tabs.set(id, tab);
     this._mount(tab, adopted);
     if (select) this.selectTab(id);
@@ -667,6 +697,7 @@ export class BrowserManager {
     tab.waking = wakeTab(tab, {
       emit: () => this._emit(),
       mount: () => this._mount(tab),
+      unmount: () => this._unmount(tab),
       load: (guest, url) =>
         loadUntilReady(guest, url, {
           localRoot: tab.localRoot,
@@ -685,6 +716,7 @@ export class BrowserManager {
     if (isTabCommand(action, "back") && contents.canGoBack()) contents.goBack();
     else if (isTabCommand(action, "forward") && contents.canGoForward()) contents.goForward();
     else if (isTabCommand(action, "reload")) contents.reload();
+    else if (isTabCommand(action, "stop")) contents.stop();
     else if (!isTabCommand(action, "back") && !isTabCommand(action, "forward"))
       throw new Error("Invalid browser command");
     return publicTab(tab);

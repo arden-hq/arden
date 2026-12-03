@@ -45,13 +45,6 @@ export default [
     message: "No utility type stack around Markdown: typeset.css sets the prose."
   },
   {
-    files: ["src/app/shell/WorkspaceShell.tsx"],
-    require:
-      "JSXOpeningElement[name.name='BrowserBackgroundPreview'] > JSXAttribute[name.name='turnBrowserEngaged'] MemberExpression[property.name='turnEngaged']",
-    message:
-      "The corner preview's turnBrowserEngaged reads the turn's browser engagement (browser.turnEngaged)."
-  },
-  {
     files: ["src/app/main.tsx", "src/app/quick-capture-main.tsx"],
     require:
       "JSXAttribute[name.name='value'] Property[key.name='strokeWidth'][value.name='ICON_STROKE']",

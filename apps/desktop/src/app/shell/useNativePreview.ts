@@ -13,7 +13,9 @@ export function useNativePreview(): {
   sessionId: string | null;
 } {
   const control = useComputerControl();
-  const browserState = useBrowserState();
+  const latestBrowserActivityAt = useBrowserState((state) =>
+    Math.max(0, ...state.tabs.map((tab) => tab.agent_activity_at))
+  );
   const currentSessionId = useStore((s) => s.currentSessionId);
   const status = control.status;
   const claimed = status?.session.kind === COMPUTER_SESSION.claimed ? status.session : undefined;
@@ -40,7 +42,6 @@ export function useNativePreview(): {
       status?.mode === "paused" ||
       (engaged &&
         (claimed.preview.kind !== COMPUTER_PREVIEW.captured ||
-          claimed.preview.captured_at >
-            Math.max(0, ...browserState.tabs.map((tab) => tab.agent_activity_at)))));
+          claimed.preview.captured_at > latestBrowserActivityAt)));
   return { control, active, sessionId: currentSessionId };
 }

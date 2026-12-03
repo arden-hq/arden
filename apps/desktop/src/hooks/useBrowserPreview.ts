@@ -56,26 +56,42 @@ export function useBrowserPreview({
     if (!enabled || !presented || tabRef === undefined) return;
     const bridge = browserBridge();
     let disposed = false;
-    let received = 0;
-    let decoded = 0;
-    const stopFrames = bridge.onPreviewFrame((next) => {
+    let decoding = false;
+    let pending: { data: string; width: number; height: number } | null = null;
+    const decodeNext = () => {
+      if (disposed || decoding || pending === null) return;
       const source = currentTab.current;
-      if (next.tab_ref !== tabRef || source?.tab_ref !== tabRef) return;
-      received = received + 1;
-      const sequence = received;
+      if (source?.tab_ref !== tabRef) {
+        pending = null;
+        return;
+      }
+      const next = pending;
+      pending = null;
+      decoding = true;
       const image = new Image();
       image.src = `data:image/jpeg;base64,${next.data}`;
       void image.decode().then(
         () => {
-          if (disposed || sequence <= decoded || image.naturalWidth === 0) return;
-          decoded = sequence;
-          setDisplay({
-            tab: source,
-            frame: { src: image.src, pageWidth: next.width, pageHeight: next.height }
-          });
+          decoding = false;
+          if (disposed) return;
+          if (image.naturalWidth > 0) {
+            setDisplay({
+              tab: source,
+              frame: { src: image.src, pageWidth: next.width, pageHeight: next.height }
+            });
+          }
+          decodeNext();
         },
-        () => undefined
+        () => {
+          decoding = false;
+          decodeNext();
+        }
       );
+    };
+    const stopFrames = bridge.onPreviewFrame((next) => {
+      if (next.tab_ref !== tabRef || currentTab.current?.tab_ref !== tabRef) return;
+      pending = { data: next.data, width: next.width, height: next.height };
+      decodeNext();
     });
     const stopPointer = bridge.onPointer((updates) => {
       for (const update of updates) {
@@ -103,7 +119,7 @@ export function useBrowserPreview({
   return { display: retained, pointer: pointerVisible ? current : undefined, revoked };
 }
 
-export function previewOwnerPresent(
+function previewOwnerPresent(
   tabs: readonly BrowserTab[],
   owner: Pick<BrowserTab, "tab_ref" | "session_ref">
 ): boolean {

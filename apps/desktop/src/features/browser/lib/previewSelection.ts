@@ -26,12 +26,10 @@ export const EMPTY_PREVIEW_SELECTION: BrowserPreviewSelection = { owner: undefin
 export function browserPreviewGroups({
   tabs,
   sessions,
-  workingSessionIds,
   agentSessionIds
 }: {
   tabs: readonly BrowserTab[];
   sessions: readonly SessionListItem[];
-  workingSessionIds: ReadonlySet<string>;
   agentSessionIds: ReadonlySet<string>;
 }): BrowserPreviewGroup[] {
   const owners = new Map<string, BrowserTab[]>();
@@ -46,9 +44,7 @@ export function browserPreviewGroups({
     const session = sessionById(sessions, sessionId);
     const owner = session?.presentation?.kind === "execution" ? session.presentation.owner : null;
     const name = owner?.kind === "task" || owner?.kind === "automation" ? owner.name : undefined;
-    const active =
-      pages.some((tab) => tab.agent_active) ||
-      (sessionId !== undefined && workingSessionIds.has(sessionId));
+    const active = pages.some((tab) => tab.agent_active);
     return {
       id,
       name,
@@ -72,6 +68,7 @@ export function reconcilePreviewSelection({
     groups.some((group) => group.id === page.ownerId)
   );
   const added = groups.filter((group) => !surviving.some((page) => page.ownerId === group.id));
+  const following = selection.owner?.mode !== "chosen";
   const pages = [
     ...surviving,
     ...added.map((group) => ({ ownerId: group.id, order: [], selectedTabRef: undefined }))
@@ -82,13 +79,20 @@ export function reconcilePreviewSelection({
       ...page.order.filter((ref) => refs.includes(ref)),
       ...refs.filter((ref) => !page.order.includes(ref))
     ];
+    const activeTab = group?.tabs.find((tab) => tab.agent_active);
+    const keepChosen =
+      (!following || activeTab === undefined) &&
+      page.selectedTabRef !== undefined &&
+      refs.includes(page.selectedTabRef);
     return {
       ...page,
       order,
-      selectedTabRef:
-        page.selectedTabRef !== undefined && refs.includes(page.selectedTabRef)
-          ? page.selectedTabRef
-          : latestTab(group?.tabs.filter((tab) => tab.agent_activity_sequence > 0) ?? [])?.tab_ref
+      selectedTabRef: keepChosen
+        ? page.selectedTabRef
+        : (
+            activeTab ??
+            latestTab(group?.tabs.filter((tab) => tab.agent_activity_sequence > 0) ?? [])
+          )?.tab_ref
     };
   });
   const current = groups.find((group) => group.id === selection.owner?.id);

@@ -29,10 +29,6 @@ export function measureCssLength(name: string, element: Element): number {
   return result;
 }
 
-export function readCssLength(name: string): number {
-  return measureCssLength(name, document.documentElement);
-}
-
 export function installBoardMotion(reduceMotionPref: ReduceMotionPref): void {
   const root = document.documentElement.style;
   for (const [name, value] of Object.entries(MOTION_CSS_VARIABLES)) root.setProperty(name, value);

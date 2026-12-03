@@ -91,7 +91,7 @@ export function DocumentTabs({
       const list = scroller.current;
       return list ? [list, ...documentTabShells({ list })] : [];
     },
-    () => keepSelectedVisible(false),
+    () => focusFrame.request(),
     visibleDeps,
     { beforePaint: true }
   );

@@ -148,7 +148,10 @@ interface ArdenDesktopSignatures {
     }) => Promise<BrowserTab>;
     select: (tabRef: string) => Promise<BrowserTab>;
     close: (tabRef: string) => Promise<boolean>;
-    command: (tabRef: string, command: "back" | "forward" | "reload") => Promise<BrowserTab>;
+    command: (
+      tabRef: string,
+      command: "back" | "forward" | "reload" | "stop"
+    ) => Promise<BrowserTab>;
     navigate: (tabRef: string, url: string) => Promise<BrowserTab>;
     setOwnership: (tabRef: string, ownership: "agent" | "user") => Promise<BrowserTab>;
     answerPermission: (
@@ -404,6 +407,9 @@ interface BrowserTab {
   url: string;
   loading: boolean;
   sleeping: boolean;
+  load_error?: string | null;
+  can_go_back?: boolean;
+  can_go_forward?: boolean;
   favicon_url: string | null;
   selected: boolean;
   ownership: "agent" | "user";
@@ -413,6 +419,7 @@ interface BrowserTab {
   agent_action: string | null;
   agent_activity_sequence: number;
   agent_activity_at: number;
+  agent_released_at: number;
   agent_pointer: BrowserAgentPointer | null;
   permission_request: BrowserPermissionRequest | null;
 }

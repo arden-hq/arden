@@ -11,7 +11,7 @@ export function MenuList({
   return (
     <>
       <div className="relative">
-        <EdgeScroll className="max-h-[calc(8*var(--control-size-sm))] overflow-y-auto scroll-thin">
+        <EdgeScroll className="flex max-h-[22rem] flex-col gap-1 overflow-y-auto scroll-thin">
           {children}
         </EdgeScroll>
       </div>

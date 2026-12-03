@@ -31,7 +31,6 @@ export type UseShellStateResult = {
     setExpanded: (expanded: boolean) => void;
     available: boolean;
     active: boolean;
-    turnEngaged: boolean;
   };
   browserFullBleed: boolean;
 };

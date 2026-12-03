@@ -1,5 +1,6 @@
 import { useRef, type ComponentPropsWithRef } from "react";
 import { useElementBinding } from "@/lib/react/observeLayout";
+import { useLatest } from "@/lib/react/useLatest";
 import { useMergedRef } from "@/hooks/useMergedRef";
 import { SCROLL_FADE, watchFade } from "@/components/ui/scrollFade";
 import { CHAT_BOTTOM_READER } from "@/components/ui/chatBottomReader";
@@ -43,10 +44,18 @@ export function EdgeScroll({
 }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement | null>(null);
   const attach = useMergedRef(scroller, ref);
+  const protectRef = useLatest(protect);
+  const hasProtect = protect !== undefined;
   useElementBinding(
     scroller,
-    () => (scroller.current ? watchFade(scroller.current, { x: horizontal, protect }) : undefined),
-    [horizontal, protect],
+    () =>
+      scroller.current
+        ? watchFade(scroller.current, {
+            x: horizontal,
+            protect: hasProtect ? () => protectRef.current?.() : undefined
+          })
+        : undefined,
+    [horizontal, hasProtect],
     { beforePaint: true }
   );
   const lookClass = [LOOK_CLASS[look], className].filter(Boolean).join(" ");
