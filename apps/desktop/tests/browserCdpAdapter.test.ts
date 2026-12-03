@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { DirectCdpAdapter, handOver } from "../electron/browser-cdp-adapter.ts";
 import { EXTRA_CDP, inProcessRefs, type RefEntry } from "../electron/browser-cdp-dom.ts";
+import { BrowserToolHostError } from "../electron/browser-tool-errors.cjs";
+import { createBrowserToolHost } from "../electron/browser-tool-host.cjs";
 
 function createFakePage(
   onCall: (method: string, params: Record<string, unknown> | undefined) => void = () => {}
@@ -233,6 +235,96 @@ describe("DirectCdpAdapter", () => {
     });
     await expect(adapter.execute("tab-1", "snapshot", ["-i"])).rejects.toThrow();
     adapter.dispose();
+  });
+
+  test("uploading to a non-file-input element returns a clear target miss without closing the CDP session", async () => {
+    const page = createFakePage();
+    const base = page.guest.debugger.sendCommand;
+    page.guest.debugger.sendCommand = async (method: string, params?: Record<string, unknown>) => {
+      if (method === EXTRA_CDP.setFileInputFiles) {
+        throw new Error("Node is not a file input element");
+      }
+      return base(method, params);
+    };
+    const tab = { id: "tab-1", ownership: "agent", viewScale: 1, guest: page.guest };
+    const adapter = new DirectCdpAdapter({
+      browserManager: { requireTab: () => tab, acquireAgentActivity: () => () => {} }
+    });
+    await adapter.execute("tab-1", "snapshot", ["-i", "-c"]);
+
+    const rejected = await adapter.execute("tab-1", "upload", ["@e1", "/tmp/cv.pdf"]);
+    expect(rejected).toEqual({
+      success: false,
+      error:
+        'Target @e1 is not a file input element. Pick the file input ref (usually shown with value="No file chosen" or a filename) instead of its companion button.'
+    });
+    expect(page.guest.debugger.isAttached()).toBe(true);
+    adapter.dispose();
+  });
+});
+
+describe("createBrowserToolHost upload errors", () => {
+  test("upload target miss surfaces browser_action_failed with outcomeUnknown false instead of masking the error", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "arden-host-upload-"));
+    const file = path.join(dir, "cv.pdf");
+    await fs.writeFile(file, "pdf");
+    try {
+      const tab = {
+        id: "tab-1",
+        profileId: "default",
+        ownership: "agent",
+        revision: 3,
+        cardShop: null,
+        sleeping: null,
+        guest: {
+          isDestroyed: () => false,
+          getURL: () => "https://jobs.ashbyhq.com/example/application"
+        }
+      };
+      const host = createBrowserToolHost({
+        manager: {
+          requireTab: () => tab,
+          hasSessionTab: () => true,
+          noteAgentUse: () => {},
+          wake: () => undefined,
+          shownTab: () => ({ tab_ref: "tab-1" })
+        } as never,
+        adapter: {
+          execute: async () => ({
+            success: false,
+            error:
+              'Target @e15 is not a file input element. Pick the file input ref (usually shown with value="No file chosen" or a filename) instead of its companion button.'
+          })
+        } as never
+      });
+
+      let caught: unknown;
+      try {
+        await host.execute({
+          sessionId: "sess-1",
+          operation: {
+            type: "upload",
+            tabRef: "tab-1",
+            profileRef: "default",
+            origin: "https://jobs.ashbyhq.com",
+            expectedRevision: 3,
+            nodeRef: "@e15",
+            files: [file]
+          }
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(BrowserToolHostError);
+      const hostError = caught as BrowserToolHostError;
+      expect(hostError.code).toBe("browser_action_failed");
+      expect(hostError.outcomeUnknown).toBe(false);
+      expect(hostError.message).toContain("Nothing was uploaded");
+      expect(hostError.message).toContain("not a file input element");
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

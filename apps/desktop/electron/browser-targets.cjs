@@ -29,7 +29,8 @@ function targetArgs(target, action, values = []) {
   return { command: "find", args };
 }
 
-const TARGET_MISS = /^(?:No element found\b|Unknown ref:|\d+ elements have role\b)/u;
+const TARGET_MISS =
+  /^(?:No element found\b|Unknown ref:|\d+ elements have role\b|Target \S+ is not a file input element\b)/u;
 
 /**
  * @param {unknown} reply an adapter result before agentData()

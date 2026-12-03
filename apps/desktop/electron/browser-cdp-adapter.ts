@@ -373,13 +373,23 @@ export class DirectCdpAdapter {
       const nodeRef = args[0] ?? "";
       const entry = this.#refs.get(tabRef)?.get(nodeRef);
       if (!entry) return { success: false, error: `Unknown ref: ${nodeRef}` };
-      const data = await dispatchElementAction(
-        elementTarget(session.debuggerApi, entry),
-        elementAction,
-        args.slice(1),
-        { viewScale: tab.viewScale, onInput }
-      );
-      return { success: true, data };
+      try {
+        const data = await dispatchElementAction(
+          elementTarget(session.debuggerApi, entry),
+          elementAction,
+          args.slice(1),
+          { viewScale: tab.viewScale, onInput }
+        );
+        return { success: true, data };
+      } catch (error) {
+        if (elementAction === "upload" && /not a file input/iu.test(errorText(error, ""))) {
+          return {
+            success: false,
+            error: `Target ${nodeRef} is not a file input element. Pick the file input ref (usually shown with value="No file chosen" or a filename) instead of its companion button.`
+          };
+        }
+        throw error;
+      }
     }
     return { success: false, error: `Unsupported browser command: ${command}` };
   }

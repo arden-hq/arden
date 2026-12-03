@@ -1,8 +1,10 @@
 import { APPROVAL_FIELD_LABEL } from "@arden-hq/protocol/chat"
 import { countOf, formatBytes } from "@arden-hq/std/count"
+import { after, type Timer } from "@arden-hq/std/timer"
 import { ToolExecutionError, type ToolContext, type ToolResultOutput } from "@arden-hq/loop"
 import { Effect, Option, Predicate, Schema } from "effect"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { rmSync } from "node:fs"
+import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -23,6 +25,7 @@ import { sharedResourceSessions, type RunAuthority } from "../execution/authorit
 import type { CallEffects } from "../execution/tool-effect.js"
 import { learningMark, PAGE_TEXT_MAX_CHARS } from "../persistence/browser-procedures/model.js"
 import { isJsonObject, type JsonObject } from "../persistence/json.js"
+import { currentMillis } from "../runtime/clock.js"
 import { browserTarget, hostOf, pageLink, type BrowserElement } from "./action-targets.js"
 import {
   atNodeRef,
@@ -100,12 +103,13 @@ export const tabInUse = (): ToolExecutionError =>
   )
 
 const STALE_PREVIEW = "Page changed"
+const OUTCOME_UNKNOWN_PREVIEW =
+  "A step in the browser didn't confirm it finished — Arden checks the page before continuing"
 const isStaleRead = (cause: unknown): boolean =>
   cause instanceof ToolExecutionError && cause.preview === STALE_PREVIEW
 
 const failurePreview = (error: BrowserClientError): string => {
-  if (error.outcomeUnknown)
-    return "A step in the browser didn't confirm it finished — Arden checks the page before continuing"
+  if (error.outcomeUnknown) return OUTCOME_UNKNOWN_PREVIEW
   if (error.code === BROWSER_ERROR_CODE.snapshotRequired) return "Fresh snapshot required"
   if (error.code === BROWSER_ERROR_CODE.staleSnapshot) return STALE_PREVIEW
   if (error.code === BROWSER_ERROR_CODE.unavailable) return "Browser unavailable"
@@ -616,7 +620,7 @@ const UploadParametersSchema = Schema.Struct({
     description: "Exact current HTTP(S) origin of the tab, such as https://example.com."
   }),
   node_ref: nodeRefSchema(
-    "The @eN ref of the file field (or its upload button) from that snapshot."
+    'The @eN ref of the file input field from that snapshot (usually shown with value="No file chosen" or a filename, not a companion Upload/Replace button).'
   ),
   files: Schema.Array(FileRefSchema)
     .check(Schema.isMinLength(1), Schema.isMaxLength(MAX_UPLOAD_FILES))
@@ -671,21 +675,112 @@ const resolveUploadRevision = (input: UploadInput, ctx: UploadCtx): number => {
   return approved.expected_revision
 }
 
-const stageUploadFiles = async (files: ReadonlyArray<ResolvedFile>) => {
+export interface StagedUploadFiles {
+  readonly paths: ReadonlyArray<string>
+  readonly cleanup: () => Promise<void>
+  readonly retain: () => void
+}
+
+const STAGED_UPLOAD_PREFIX = "arden-upload-"
+export const STAGED_UPLOAD_TTL_MS = 30 * 60 * 1_000
+const retainedUploadFolders = new Map<string, Timer>()
+let exitHookRegistered = false
+let staleSweepStarted = false
+
+const removeStagedFolderSync = (folder: string): void => {
+  try {
+    rmSync(folder, { recursive: true, force: true })
+  } catch {
+    return
+  }
+}
+
+const registerUploadExitCleanup = (): void => {
+  if (exitHookRegistered) return
+  exitHookRegistered = true
+  process.once("exit", () => {
+    for (const [folder, timer] of retainedUploadFolders) {
+      timer.cancel()
+      removeStagedFolderSync(folder)
+    }
+    retainedUploadFolders.clear()
+  })
+}
+
+const sweepStaleUploadFolders = async (rootDir: string, ttlMs: number): Promise<void> => {
+  try {
+    const entries = await readdir(rootDir, { withFileTypes: true })
+    const cutoff = currentMillis() - ttlMs
+    await Promise.all(
+      entries
+        .filter((entry) => entry.isDirectory() && entry.name.startsWith(STAGED_UPLOAD_PREFIX))
+        .map(async (entry) => {
+          const full = path.join(rootDir, entry.name)
+          if (retainedUploadFolders.has(full)) return
+          const info = await stat(full).catch(() => undefined)
+          if (info !== undefined && info.mtimeMs < cutoff) {
+            await rm(full, { recursive: true, force: true }).catch(() => undefined)
+          }
+        })
+    )
+  } catch {
+    return
+  }
+}
+
+export const disposeRetainedUploadFolders = async (): Promise<void> => {
+  const folders = [...retainedUploadFolders.keys()]
+  for (const timer of retainedUploadFolders.values()) timer.cancel()
+  retainedUploadFolders.clear()
+  await Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true })))
+}
+
+export const stageUploadFiles = async (
+  files: ReadonlyArray<ResolvedFile>,
+  options: { readonly rootDir?: string; readonly ttlMs?: number } = {}
+): Promise<StagedUploadFiles> => {
+  const rootDir = options.rootDir ?? tmpdir()
+  const ttlMs = options.ttlMs ?? STAGED_UPLOAD_TTL_MS
+  if (options.rootDir === undefined && !staleSweepStarted) {
+    staleSweepStarted = true
+    void sweepStaleUploadFolders(rootDir, ttlMs)
+  }
   const folders: Array<string> = []
-  const cleanup = async () => {
+  const cleanup = async (): Promise<void> => {
+    for (const folder of folders) {
+      const timer = retainedUploadFolders.get(folder)
+      if (timer !== undefined) {
+        timer.cancel()
+        retainedUploadFolders.delete(folder)
+      }
+    }
     await Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true })))
+  }
+  const retain = (): void => {
+    registerUploadExitCleanup()
+    for (const folder of folders) {
+      if (retainedUploadFolders.has(folder)) continue
+      const timer = after(
+        ttlMs,
+        () => {
+          retainedUploadFolders.delete(folder)
+          void rm(folder, { recursive: true, force: true }).catch(() => undefined)
+        },
+        { unref: true }
+      )
+      retainedUploadFolders.set(folder, timer)
+    }
   }
   try {
     const paths: Array<string> = []
     for (const file of files) {
-      const folder = await mkdtemp(path.join(tmpdir(), "arden-upload-"))
+      const folder = await mkdtemp(path.join(rootDir, STAGED_UPLOAD_PREFIX))
       folders.push(folder)
       const target = path.join(folder, file.filename)
       await writeFile(target, file.bytes, { mode: 0o600 })
       paths.push(target)
     }
-    return { paths, cleanup }
+    return { paths, cleanup, retain }
   } catch (cause) {
     await cleanup()
     throw cause
@@ -784,6 +879,7 @@ export const browserUploadTools = Effect.gen(function* () {
           intent: uploadIntent(input)
         })
         const staged = await stageUploadFiles(approvedFiles)
+        let keepStaged = false
         try {
           const uploaded = await runBrowserForRun(
             services.browser,
@@ -800,6 +896,8 @@ export const browserUploadTools = Effect.gen(function* () {
             ctx.signal,
             { effects }
           )
+          keepStaged = true
+          staged.retain()
           return browserOutput(
             await withPageAfter(services.browser, ctx, uploaded, {
               tabRef: input.tab_ref,
@@ -807,8 +905,17 @@ export const browserUploadTools = Effect.gen(function* () {
               navigates: false
             })
           )
+        } catch (cause) {
+          if (
+            (cause instanceof BrowserClientError && cause.outcomeUnknown) ||
+            (cause instanceof ToolExecutionError && cause.preview === OUTCOME_UNKNOWN_PREVIEW)
+          ) {
+            keepStaged = true
+            staged.retain()
+          }
+          throw cause
         } finally {
-          await staged.cleanup()
+          if (!keepStaged) await staged.cleanup()
         }
       }
     })

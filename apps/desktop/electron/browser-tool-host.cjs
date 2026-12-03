@@ -621,12 +621,18 @@ function createBrowserToolHost({
       }
       tab.revision += 1;
       attempted = true;
-      const result = agentData(
-        await adapter.execute(tab.id, "upload", [operation.nodeRef, ...operation.files], {
-          signal,
-          timeoutMs: UPLOAD_TIMEOUT_MS
-        })
-      );
+      const reply = await adapter.execute(tab.id, "upload", [operation.nodeRef, ...operation.files], {
+        signal,
+        timeoutMs: UPLOAD_TIMEOUT_MS
+      });
+      const miss = targetMiss(reply);
+      if (miss !== undefined) {
+        throw new BrowserToolHostError(
+          "browser_action_failed",
+          `Nothing was uploaded: ${cutText(safeDetail(miss, "no file input matched the target"), MISS_DETAIL_LIMIT)} Take a fresh interactive snapshot and target the file input ref.`
+        );
+      }
+      const result = agentData(reply);
       const names = operation.files.map((file) => path.basename(file));
       return {
         result: `Put ${names.join(", ")} into the file field. Nothing is submitted until the form is sent; some sites start uploading as soon as a file is chosen.\n\nTab: ${tab.id}`,
@@ -634,10 +640,11 @@ function createBrowserToolHost({
         data: { tab: shownTab(manager, sessionId, tab.id), files: names, result }
       };
     } catch (cause) {
+      if (cause instanceof BrowserToolHostError) throw cause;
       if (attempted) {
         throw new BrowserToolHostError(
           "browser_action_outcome_unknown",
-          "The upload was started but Arden couldn't confirm it. Take a fresh interactive snapshot to see whether the file is in the field; do not repeat it blindly.",
+          `The upload was started but Arden couldn't confirm it (${cutText(safeDetail(cause, "no reply"), MISS_DETAIL_LIMIT)}). Take a fresh interactive snapshot to see whether the file is in the field; do not repeat it blindly.`,
           { outcomeUnknown: true }
         );
       }
