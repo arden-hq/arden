@@ -10,6 +10,11 @@ user_invocable: true
 
 Load this Skill before creating or revising an Automation (`automation_create`, `automation_update`).
 
+## Ship working levers, not endless audits
+
+- When the user asks to build, fix, or upgrade an Automation, ship a working script and prompt, test it live once or twice, and wire it up. Do not stall in multi-pass shadow audits, comparison reports, or "recommend no switch" loops.
+- Stop to ask only at a real risk or permission boundary (for example, enabling automatic external submissions or granting a new standing permission rule).
+
 ## Scope and triggers
 
 - Give each Automation one clear job that finishes its full scope in a single run. Never design a recurring sync that permanently leaves leftovers to accumulate run after run.
@@ -21,6 +26,8 @@ Load this Skill before creating or revising an Automation (`automation_create`, 
 
 - Whenever an Automation repeats structured fetching, parsing, deduplication, cursors, or state tracking across runs, save a reusable `code_mode` script with `script_save` instead of asking the model to rewrite scraping logic or cram raw state into a capped Memory page every run.
 - Inside a saved script, store durable state in its built-in `state` KV handle (`state.get/put/delete/list/entries`, committed atomically on success) and compose smaller saved scripts with `scripts.run("slug@vN", args)`.
+- Keep each `code_mode` call fast enough to finish inline (under ~10 s) so Automation runs do not detach before `report`. Split large multi-source syncs into small sequential `scope` calls (never invoke the same stateful script concurrently, since state optimistic locking rejects overlapping writes).
+- Prefer compact list endpoints and fetch full detail pages lazily only for selected items, keeping every `web_fetch` response well under its 2 MB limit.
 - Test the saved script twice via `code_mode({ script: "<slug>" })` before wiring it into an Automation to verify idempotency and zero duplicates, then pin `<slug>@vN` in the Automation prompt so scheduled runs spend zero tokens on plumbing and reserve LLM turns for judgment and reporting.
 
 ## Fan out across sources
@@ -38,6 +45,7 @@ Load this Skill before creating or revising an Automation (`automation_create`, 
 ## Prompt hygiene and permissions
 
 - Keep the saved prompt self-contained: exact sources, filter criteria, output destination, and reporting threshold. Verify required connectors, accounts, and permissions before enabling; for unattended writes or actions, offer the needed rule upfront with `permission_offer` or specify a safe draft-only fallback.
+- For browser or external-submission workflows (such as web forms or job applications), prove the flow interactively on 1 real item first using `browser_task` / `browser_upload`, stop before final submit unless the user explicitly authorized recurring submissions, and offer any needed host-scoped rule upfront with `permission_offer` (for example `browser_act`) so unattended runs do not fail on missing approval.
 - When revising an Automation, rewrite the prompt cleanly into one coherent instruction set instead of appending contradictory addenda.
 
 ## Verdicts
