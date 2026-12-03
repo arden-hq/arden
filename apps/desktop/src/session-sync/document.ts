@@ -135,6 +135,10 @@ export function selectSessionDocument(
 export const selectReadingMessage = (selection: SessionDocumentSelection): boolean =>
   selection.readingMessage;
 
+export const canRetainSessionDocument = (
+  document: SessionDocument<SessionDocumentContent>
+): boolean => !document.content.hasUnresolvedLiveTurnShell;
+
 export function createSessionDocument({
   history,
   activeEvents,
@@ -167,6 +171,7 @@ export function createSessionDocument({
       readingRunId: null,
       semanticEvents: [],
       sessionUpdated: undefined,
+      hasUnresolvedLiveTurnShell: false,
       throughSequence: checkpoint,
       limits: {
         maxTransientBytes: limits.maxTransientBytes ?? defaultLimits.maxTransientBytes,
@@ -334,6 +339,11 @@ export function applySessionDocumentEvent(
   )
     compacting = false;
 
+  const startedRow = event.type === "RUN_STARTED" ? live.messages.get(event.turn_id) : undefined;
+  const hasUnresolvedLiveTurnShell =
+    content.hasUnresolvedLiveTurnShell ||
+    (startedRow?.role === UI_ROLE.user && startedRow.turnShell === true);
+
   return {
     kind: "applied",
     content: {
@@ -353,6 +363,7 @@ export function applySessionDocumentEvent(
         }) ?? null,
       semanticEvents: nextSemanticEvents(content.semanticEvents, event),
       sessionUpdated: event.type === "session_updated" ? event : content.sessionUpdated,
+      hasUnresolvedLiveTurnShell,
       throughSequence: event.seq
     }
   };

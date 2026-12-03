@@ -1,9 +1,11 @@
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
 import {
   AUTOMATION_PROMPT,
+  FORWARDED_FROM,
   MESSAGE_CLOSURE,
   RUN_CAUSE,
   RUN_FAILURE_TEXT,
+  SENT_FROM,
   TOOL_ICON,
   TOOL_NOUN,
   TOOL_PARENT,
@@ -235,6 +237,8 @@ function startedTurnRow(
   continues: boolean,
   sender: InteractionSender | null
 ): UiMessage {
+  const userMessage = causeOf(event.causes, RUN_CAUSE.userMessage);
+  const questionAnswer = causeOf(event.causes, RUN_CAUSE.questionAnswer);
   const reported = causeOf(event.causes, RUN_CAUSE.agentResult)?.agent_result;
   const interaction = causeOf(event.causes, RUN_CAUSE.interaction)?.interaction;
   const update = causeOf(event.causes, RUN_CAUSE.update)?.update;
@@ -263,6 +267,43 @@ function startedTurnRow(
         prompt: promptText,
         contextMode: automation.context_mode
       }
+    });
+  }
+  if (userMessage !== undefined) {
+    return userRow({
+      ...opened,
+      sourceMessageId: event.turn_id,
+      continuesWork: continues,
+      content: userMessage.content,
+      replyTo:
+        userMessage.reply_to.length === 0
+          ? null
+          : userMessage.reply_to.map((quoted) => ({
+              messageId: quoted.message_id,
+              role: quoted.role,
+              content: quoted.content
+            })),
+      sentFrom:
+        userMessage.sent_from.kind === SENT_FROM.surface ? userMessage.sent_from.surface : null,
+      forwardedFrom:
+        userMessage.forwarded_from.kind === FORWARDED_FROM.forwarded
+          ? {
+              sessionId: userMessage.forwarded_from.session_id,
+              sessionRef: userMessage.forwarded_from.session_ref,
+              messageId: userMessage.forwarded_from.message_id
+            }
+          : null,
+      turnShell: false
+    });
+  }
+  if (questionAnswer !== undefined) {
+    return userRow({
+      ...opened,
+      sourceMessageId: event.turn_id,
+      continuesWork: continues,
+      content: "",
+      questionAnswerId: questionAnswer.question_id,
+      turnShell: false
     });
   }
   const content = awaiting
@@ -556,6 +597,10 @@ export function applyLiveTranscriptEvent(
     });
     if (existing === undefined) {
       insertRow(startedTurnRow(event, continues, sender), undefined);
+    } else if (existing.role === UI_ROLE.user && existing.turnShell) {
+      const hydrated = startedTurnRow(event, continues, sender);
+      const turn = { ...(existing.turn ?? openTurn(ts)), endedAt: null, durationMs: null };
+      setMsg(hydrated.role === UI_ROLE.user ? { ...hydrated, turn } : hydrated);
     } else if (existing.role === UI_ROLE.user || existing.role === UI_ROLE.automation) {
       const turn = { ...(existing.turn ?? openTurn(ts)), endedAt: null, durationMs: null };
       setMsg(

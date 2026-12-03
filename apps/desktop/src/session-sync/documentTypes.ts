@@ -24,6 +24,7 @@ export interface SessionDocumentContent {
   readonly readingRunId: string | null;
   readonly semanticEvents: ReadonlyArray<FramedChatProjectionEvent>;
   readonly sessionUpdated: SessionUpdatedEvent | undefined;
+  readonly hasUnresolvedLiveTurnShell: boolean;
   readonly throughSequence: number;
   readonly limits: SessionDocumentLimits;
 }

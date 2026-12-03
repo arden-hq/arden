@@ -657,6 +657,8 @@ export const admissionStart = Effect.fn("SqliteChatWriteStore.admissionStart")(f
     })
   }
 
+  const userHasImages =
+    acceptedMessage.role === ROLE.user && userContent(acceptedMessage.content).images.length > 0
   const committed = yield* chatEvents.appendInTransaction({
     sessionId: valid.sessionId,
     events: [
@@ -667,6 +669,10 @@ export const admissionStart = Effect.fn("SqliteChatWriteStore.admissionStart")(f
           session_id: valid.sessionId,
           turn_id: acceptedMessage.message_id,
           causes: runCauses({
+            userMessage:
+              acceptedMessage.role === ROLE.user && questionAnswer === undefined && !userHasImages
+                ? acceptedMessage
+                : undefined,
             questionAnswer,
             agentResult,
             sender: interactionSender,
@@ -679,6 +685,7 @@ export const admissionStart = Effect.fn("SqliteChatWriteStore.admissionStart")(f
       },
       { event: assistantTextStart(valid.assistantMessageId), runId },
       ...(valid.announce === true ||
+      userHasImages ||
       delivery?.kind === RUN_DELIVERY_KIND.connection ||
       (interactionSender?.kind === INTERACTION_KIND.message &&
         interactionSender.from.source === INTERACTION_SOURCE.agent)

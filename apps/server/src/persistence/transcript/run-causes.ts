@@ -6,12 +6,15 @@ import {
   type RunCause
 } from "@arden-hq/protocol/chat"
 import type { AutomationContextMode } from "@arden-hq/protocol/automations"
+import { contentText } from "../../lib/text.js"
 import {
   startedBy,
   wireAgentResult,
   type StoredAgentResult,
   type StoredInteractionSender
 } from "./interaction.js"
+import type { StoredMessageEnvelope } from "./model.js"
+import { storedForwardedFrom, storedReplyQuotes, storedSentFrom } from "./user-content.js"
 
 interface CauseAutomation {
   readonly automationId: string
@@ -39,6 +42,7 @@ export const delegatedCauses = (
     : [automationCause(automation, contextMode, { kind: AUTOMATION_PROMPT.delegated })]
 
 export const runCauses = (input: {
+  readonly userMessage?: StoredMessageEnvelope | undefined
   readonly questionAnswer: { readonly question_id: string } | undefined
   readonly agentResult: StoredAgentResult | undefined
   readonly sender: StoredInteractionSender | undefined
@@ -48,6 +52,17 @@ export const runCauses = (input: {
     | (CauseAutomation & { readonly prompt: string; readonly contextMode: AutomationContextMode })
     | undefined
 }): ReadonlyArray<RunCause> => [
+  ...(input.userMessage === undefined
+    ? []
+    : [
+        {
+          kind: RUN_CAUSE.userMessage,
+          content: contentText(input.userMessage.content),
+          reply_to: storedReplyQuotes(input.userMessage.replyTo),
+          sent_from: storedSentFrom(input.userMessage.sent_from),
+          forwarded_from: storedForwardedFrom(input.userMessage.forwarded_from)
+        }
+      ]),
   ...(input.questionAnswer === undefined
     ? []
     : [{ kind: RUN_CAUSE.questionAnswer, question_id: input.questionAnswer.question_id }]),

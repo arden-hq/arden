@@ -6,7 +6,6 @@ import {
   CONNECTION_ROW,
   CONTEXT_BLOCK,
   CONTEXT_TEXT,
-  FORWARDED_FROM,
   FROM_CHAT,
   GMAIL_SEND,
   INTERACTION_REFERENCE,
@@ -16,7 +15,6 @@ import {
   QUESTION_ANSWER_ROW,
   REASONING_ROW,
   RUNTIME_RUN,
-  SENT_FROM,
   STEER_STAMP,
   TEXT_PHASE,
   TOOL_CALL_RESULT,
@@ -36,7 +34,6 @@ import {
   toolRetry,
   UPDATE_ROW,
   type AutomationRow,
-  type ForwardedFrom,
   type GmailSend,
   type HistoryAssistantMessage,
   type HistoryAssistantOutputPart,
@@ -54,10 +51,8 @@ import {
 } from "@arden-hq/protocol/chat"
 import { parseJsonTextOrUndefined } from "@arden-hq/protocol/common"
 import {
-  ChatForwardedSourceSchema,
   ChatHandoffSourceSchema,
   ChatImageSchema,
-  ChatSentFromSchema,
   ChatUpdateSchema,
   CommunicationEnvelopeSchema,
   ConnectionArrivalSchema,
@@ -90,6 +85,11 @@ import {
   type TranscriptPage
 } from "../persistence/transcript/model.js"
 import { previewLine } from "../persistence/transcript/preview-line.js"
+import {
+  storedForwardedFrom,
+  storedReplyQuotes,
+  storedSentFrom
+} from "../persistence/transcript/user-content.js"
 import { ChatHistoryError } from "./history-errors.js"
 
 type Surface = "conversation" | "work"
@@ -496,17 +496,6 @@ export const historyToolCallIds = (records: ReadonlyArray<TranscriptMessageRecor
   )
 ]
 
-const ReplyContextSchema = Schema.Struct({
-  messageId: Schema.NonEmptyString,
-  role: Schema.Literals(["user", "assistant"] as const),
-  content: Schema.String
-})
-
-const StoredReplySchema = Schema.Union([
-  ReplyContextSchema,
-  Schema.NonEmptyArray(ReplyContextSchema)
-])
-
 interface ProjectedMessage {
   readonly message: HistoryMessage
   readonly warnings: ReadonlyArray<string>
@@ -529,13 +518,6 @@ const automationRow = (value: unknown): AutomationRow => {
   return automation === undefined
     ? { kind: AUTOMATION_ROW.none }
     : { kind: AUTOMATION_ROW.automation, ...automation }
-}
-
-const forwardedRow = (value: unknown): ForwardedFrom => {
-  const forwarded = decoded(ChatForwardedSourceSchema, value)
-  return forwarded === undefined
-    ? { kind: FORWARDED_FROM.original }
-    : { kind: FORWARDED_FROM.forwarded, ...forwarded }
 }
 
 const toolStatus = (
@@ -577,7 +559,6 @@ export const projectMessage = (
   const contentValue = envelope.content
   const storedContent = contentText(contentValue)
   const conversation = surface === "conversation"
-  const replyTo = decoded(StoredReplySchema, envelope.replyTo)
   const base = {
     message_id: record.messageId,
     turn_id: record.envelope.turn_id,
@@ -593,14 +574,7 @@ export const projectMessage = (
         ? { kind: STEER_STAMP.stamped, at: envelope.applied_at }
         : { kind: STEER_STAMP.unstamped },
     context: conversation ? contentContext(contentValue) : [],
-    reply_to:
-      replyTo === undefined
-        ? []
-        : ("messageId" in replyTo ? [replyTo] : replyTo).map((quoted) => ({
-            message_id: quoted.messageId,
-            role: quoted.role,
-            content: quoted.content
-          })),
+    reply_to: storedReplyQuotes(envelope.replyTo),
     compact: envelope.compact === true
   } as const
   if (record.role === ROLE.assistant) {
@@ -639,7 +613,6 @@ export const projectMessage = (
   }
   if (record.role === ROLE.user) {
     const questionAnswer = decoded(QuestionAnswerSchema, envelope.question_answer)
-    const sentFrom = decoded(ChatSentFromSchema, envelope.sent_from)
     return {
       message: {
         ...base,
@@ -649,11 +622,8 @@ export const projectMessage = (
           questionAnswer === undefined
             ? { kind: QUESTION_ANSWER_ROW.none }
             : { kind: QUESTION_ANSWER_ROW.answer, question_id: questionAnswer.question_id },
-        sent_from:
-          sentFrom === undefined
-            ? { kind: SENT_FROM.typed }
-            : { kind: SENT_FROM.surface, surface: sentFrom },
-        forwarded_from: forwardedRow(envelope.forwarded_from)
+        sent_from: storedSentFrom(envelope.sent_from),
+        forwarded_from: storedForwardedFrom(envelope.forwarded_from)
       },
       warnings: []
     }
@@ -719,7 +689,7 @@ const projectInteraction = (
       ...sender,
       role: ROLE.interaction,
       content: assignmentTask ?? base.content,
-      forwarded_from: forwardedRow(envelope.forwarded_from),
+      forwarded_from: storedForwardedFrom(envelope.forwarded_from),
       from_chat:
         fromChat === undefined
           ? { kind: FROM_CHAT.direct }

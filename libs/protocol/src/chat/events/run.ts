@@ -4,11 +4,17 @@ import { Schema } from "effect"
 import { event, eventUsage, sessionEvent } from "../../common/schema.js"
 import { InteractionSchema, AgentResultSchema } from "../interaction.js"
 import { ChatUpdateSchema } from "../communication-schema.js"
+import {
+  ForwardedFromSchema,
+  ReplyContextSchema,
+  SentFromSchema
+} from "../history-message-schema.js"
 import type { ChatServerEvent } from "../schema.js"
 import { MESSAGE_CLOSURE } from "./text.js"
 import { PROVIDER_COST, type EventUsage } from "../../common/event-fields.js"
 
 export const RUN_CAUSE = {
+  userMessage: "user_message",
   questionAnswer: "question_answer",
   agentResult: "agent_result",
   interaction: "interaction",
@@ -65,6 +71,13 @@ const ContextSizeSchema = Schema.Union([
 ])
 
 const RunCauseSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal(RUN_CAUSE.userMessage),
+    content: Schema.String,
+    reply_to: Schema.Array(ReplyContextSchema),
+    sent_from: SentFromSchema,
+    forwarded_from: ForwardedFromSchema
+  }),
   Schema.Struct({
     kind: Schema.Literal(RUN_CAUSE.questionAnswer),
     question_id: QuestionAnswerSchema.fields.question_id

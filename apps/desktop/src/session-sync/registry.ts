@@ -25,6 +25,7 @@ export interface SessionSyncLease<Content, Event> {
 export interface SessionSyncRegistryOptions<Content, Event> {
   readonly reducer: SessionSyncReducer<Content, Event>;
   readonly onError?: ((error: Error) => void) | undefined;
+  readonly canRetain?: ((document: SessionDocument<Content>) => boolean) | undefined;
   readonly execute: (command: SessionSyncCommand, sync: SessionSync<Content, Event>) => void;
 }
 
@@ -45,15 +46,18 @@ export class SessionSyncRegistry<Content, Event> {
   readonly #retained = new Map<string, RetainedSession<Content>>();
   readonly #reducer: SessionSyncReducer<Content, Event>;
   readonly #execute: SessionSyncRegistryOptions<Content, Event>["execute"];
+  readonly #canRetain: (document: SessionDocument<Content>) => boolean;
   readonly #onError: (error: Error) => void;
 
   constructor({
     reducer,
     execute,
+    canRetain = () => true,
     onError = (error) => console.error("[arden] Session sync subscriber failed", error)
   }: SessionSyncRegistryOptions<Content, Event>) {
     this.#reducer = reducer;
     this.#execute = execute;
+    this.#canRetain = canRetain;
     this.#onError = onError;
   }
 
@@ -92,7 +96,11 @@ export class SessionSyncRegistry<Content, Event> {
         if (state.phase !== "closed" || state.observerCount !== 0) return;
         if (this.#entries.get(sessionId) !== entry) return;
         this.#lastGenerationBySession.set(sessionId, state.generation);
-        if (state.projection.kind === "authoritative" && state.appliedSequence > 0) {
+        if (
+          state.projection.kind === "authoritative" &&
+          state.appliedSequence > 0 &&
+          this.#canRetain(state.projection.document)
+        ) {
           this.#rememberRetained(sessionId, {
             document: state.projection.document,
             appliedSequence: state.appliedSequence

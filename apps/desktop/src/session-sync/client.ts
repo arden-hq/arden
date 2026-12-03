@@ -3,7 +3,7 @@ import { moduleState } from "@/lib/data/moduleState";
 import { after, type Cancel } from "@/lib/dom/schedule";
 import { serviceLifecycle, type ServiceLifecycle } from "@/lib/desktop/serviceLifecycle";
 import type { FramedChatProjectionEvent } from "@arden-hq/protocol";
-import { applySessionDocumentEvent } from "@/session-sync/document";
+import { applySessionDocumentEvent, canRetainSessionDocument } from "@/session-sync/document";
 import { type SessionDocumentContent } from "@/session-sync/documentTypes";
 import {
   SessionSyncRegistry,
@@ -79,6 +79,7 @@ function createSessionSyncClient<Connection, TimerHandle>({
   const registry = new SessionSyncRegistry({
     reducer: createSessionSyncReducer({ applyEvent: applySessionDocumentEvent }),
     execute: runtime.execute,
+    canRetain: canRetainSessionDocument,
     onError
   });
   const temporaryRetryReleases = new Set<() => void>();

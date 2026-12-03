@@ -123,7 +123,7 @@ const HistoryAssistantOutputPartSchema = Schema.Union([
   })
 ])
 
-const ForwardedFromSchema = Schema.Union([
+export const ForwardedFromSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(FORWARDED_FROM.original) }),
   Schema.Struct({
     kind: Schema.Literal(FORWARDED_FROM.forwarded),
