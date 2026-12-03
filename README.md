@@ -6,7 +6,7 @@ Personal agent for Mac and iPhone. Desktop app, SwiftUI iPhone app, local server
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/arden-product-dark.png">
-  <img src="docs/media/arden-product-light.png" alt="Arden desktop app showing a CI regression investigation with timing table and diff, and a tracked Task with saved files and completion criteria">
+  <img src="docs/media/arden-product-light.png" alt="Arden desktop app showing a CI regression investigation with root causes and diff, and a tracked Task with saved files and completion criteria">
 </picture>
 
 - Keep each project or area in its own Space with its own chats, instructions, and Memory. Tasks keep running across restarts until their completion criteria are met. Automations run on a schedule or when mail, calendar, or notifications change.
@@ -16,7 +16,7 @@ Personal agent for Mac and iPhone. Desktop app, SwiftUI iPhone app, local server
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/arden-aside-dark.gif">
-  <img src="docs/media/arden-aside-light.gif" alt="Aside listening to a call with dual-speaker transcript, answering in place on Option-Command, and handing off to Main">
+  <img src="docs/media/arden-aside-light.gif" alt="Aside transcribing both sides of a call live, answering why CI slowed down after ⌥⌘, and offering ⌘↩ to continue in Main">
 </picture>
 
 ## Where it runs
