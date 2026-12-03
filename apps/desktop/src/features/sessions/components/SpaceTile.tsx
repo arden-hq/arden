@@ -5,7 +5,6 @@ import { SPACE_ROW_MARK_SIZE, SpaceMark } from "@/components/domain/space-mark/S
 import { CORNER } from "@/components/layout/corners";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { Button, type ButtonProps } from "@/components/ui/Button";
-import { StatusMark } from "@/components/ui/StatusMark";
 import type { SpaceItem } from "@/features/sessions/lib/useSpaces";
 import { useSessionLiveStatus } from "@/hooks/useSessionLiveStatus";
 import { useWorkingStripText } from "@/stores/working-strip-text";
@@ -35,19 +34,12 @@ export function SpaceDetail({
 
 export function SpaceTile({
   space: item,
-  tipSide,
-  markSize = SPACE_ROW_MARK_SIZE,
-  dot = false,
   ...rest
 }: {
   readonly space: SpaceItem;
-  readonly tipSide?: ButtonProps["tooltipSide"];
-  readonly markSize?: number;
-  readonly dot?: boolean;
 } & Omit<ButtonProps, "children" | "size" | "iconOnly" | "onClick">): React.JSX.Element {
-  const { space, ask, state, active, unread } = item;
-  const blocked = state === SPACE_MARK_STATE.blocked;
-  const said = [space.title, ask, dot && unread ? "unread" : undefined].filter(Boolean);
+  const { space, ask, state, active } = item;
+  const said = [space.title, ask].filter(Boolean);
   return (
     <Button
       iconOnly
@@ -60,7 +52,6 @@ export function SpaceTile({
           </span>
         </span>
       }
-      tooltipSide={tipSide}
       className="space-tile"
       {...CORNER.row}
       aria-label={said.join(", ")}
@@ -70,15 +61,7 @@ export function SpaceTile({
       onClick={() => void navigateToSpace(space.key)}
       {...rest}
     >
-      <SpaceMark spaceKey={space.key} state={state} size={markSize} />
-      {dot && (blocked || unread) && (
-        <StatusMark
-          kind="dot"
-          tone={blocked ? "warn" : "ink"}
-          ringed
-          className="absolute top-0.75 right-0.75"
-        />
-      )}
+      <SpaceMark spaceKey={space.key} state={state} size={SPACE_ROW_MARK_SIZE} />
     </Button>
   );
 }

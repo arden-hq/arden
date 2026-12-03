@@ -324,15 +324,12 @@
     calc(var(--shell-light-center-y) - var(--stage-inset))
   );
   --shell-toggle-size: var(--control-size-2xs);
-  --sidebar-card-width: calc(var(--control-size-lg) + var(--space-1) * 2 + var(--border-width) * 2);
-  --sidebar-card-lane: calc(var(--sidebar-card-width) + var(--stage-inset) * 2);
   --shell-control-size: var(--control-size-2xs);
   --z-base: 0;
   --z-raised: 1;
   --z-sticky: 10;
   --z-shell: 20;
   --z-popover: 30;
-  --z-shell-rail: 30;
   --z-peek: 40;
   --z-shell-toggle: 45;
   --z-panel-overlay: 45;

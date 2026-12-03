@@ -169,7 +169,7 @@ function TourStep({
       Number.parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0,
       { width: pop.current.offsetWidth, height: chrome + content.current.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight },
-      target.closest(".workspace-rail, .sidebar-card")?.getBoundingClientRect().right
+      target.closest(".workspace-rail")?.getBoundingClientRect().right
     );
   }, [stop]);
 

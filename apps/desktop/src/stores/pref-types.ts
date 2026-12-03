@@ -49,23 +49,6 @@ export function isReduceMotion(value: unknown): value is ReduceMotion {
   return typeof value === "string" && (REDUCE_MOTION_IDS as readonly string[]).includes(value);
 }
 
-const SIDEBAR_SIDES: ReadonlySet<unknown> = new Set(["left", "right"]);
-
-export interface SidebarDock {
-  readonly side: SidebarDockSide;
-  readonly y: number;
-}
-
-export const SIDEBAR_DOCK_SIDE = { left: "left", right: "right" } as const;
-type SidebarDockSide = (typeof SIDEBAR_DOCK_SIDE)[keyof typeof SIDEBAR_DOCK_SIDE];
-
-export function isSidebarDock(value: unknown): value is SidebarDock {
-  if (typeof value !== "object" || value === null) return false;
-  const side: unknown = Reflect.get(value, "side");
-  const y: unknown = Reflect.get(value, "y");
-  return SIDEBAR_SIDES.has(side) && typeof y === "number" && Number.isFinite(y);
-}
-
 export interface Prefs {
   theme: ThemeChoice;
   accent: string;
@@ -77,7 +60,6 @@ export interface Prefs {
   lastSpaceKey: string | null;
   collapsedGroupKeys: string[];
   sidebarHidden: boolean;
-  sidebarDock: SidebarDock;
   sidebarWidth: number;
   browserPaneWidth: number;
   browserAutoScale: boolean;

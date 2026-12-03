@@ -5,7 +5,6 @@ import {
   isReadingTextSize,
   isReduceMotion,
   isReadingWidth,
-  isSidebarDock,
   ASIDE_CHORD,
   ASIDE_LANGUAGE,
   DICTATION_ENGINE,
@@ -18,8 +17,7 @@ import {
   type DictationEngine,
   type LinkOpenBehavior,
   type OnboardingStep,
-  type Prefs,
-  type SidebarDock
+  type Prefs
 } from "@/stores/pref-types";
 import { type NotificationLevel } from "@/stores/pref-types";
 import { DEFAULT_ACCENT } from "@/lib/theme/palettes";
@@ -31,7 +29,6 @@ export const SIDEBAR_MIN_WIDTH = 200;
 export const SIDEBAR_MAX_WIDTH = 380;
 export const SIDEBAR_SNAP_POINTS = [220, 244, 288, 320] as const;
 export const SIDEBAR_SNAP_THRESHOLD_PX = 12;
-const DEFAULT_SIDEBAR_DOCK: SidebarDock = { side: "left", y: 48 };
 
 export const RIGHT_PANEL_SNAP_THRESHOLD_PX = 12;
 
@@ -57,7 +54,6 @@ export const DEFAULT_PREFS: Prefs = {
   lastSpaceKey: null,
   collapsedGroupKeys: [],
   sidebarHidden: false,
-  sidebarDock: DEFAULT_SIDEBAR_DOCK,
   sidebarWidth: 288,
   browserPaneWidth: BROWSER_PANE_DEFAULT_WIDTH,
   browserAutoScale: false,
@@ -139,7 +135,6 @@ function decodePrefs(value: unknown): Prefs | undefined {
       ? value.collapsedGroupKeys.filter((key): key is string => typeof key === "string")
       : [],
     sidebarHidden: value.sidebarHidden,
-    sidebarDock: isSidebarDock(value.sidebarDock) ? value.sidebarDock : DEFAULT_SIDEBAR_DOCK,
     sidebarWidth: value.sidebarWidth,
     browserPaneWidth: value.browserPaneWidth,
     browserAutoScale: value.browserAutoScale,
@@ -210,7 +205,6 @@ export function isValidPrefValue(key: keyof Prefs, value: unknown): boolean {
   if (key === "asideLanguage") return isAsideLanguage(value);
   if (key === "approveChordHint") return isApproveChordHint(value);
   if (key === "imageSites") return Array.isArray(value) && value.every(isImageSite);
-  if (key === "sidebarDock") return isSidebarDock(value);
   if (key === "lastSpaceKey") return value === null || typeof value === "string";
   if (key === "collapsedGroupKeys")
     return Array.isArray(value) && value.every((key) => typeof key === "string");

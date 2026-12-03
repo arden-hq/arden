@@ -1,5 +1,5 @@
 import { WORKSPACE_ROUTES } from "@/lib/navigation/workspaceRoutes";
-import type { Prefs, SidebarDock } from "@/stores/pref-types";
+import type { Prefs } from "@/stores/pref-types";
 import type { RoutePanel } from "@/stores/workspace";
 
 export const COMPACT_SHELL_QUERY = "(max-width: 46.25rem)";
@@ -32,30 +32,6 @@ export function resolveSidebarCollapsed(
 ): boolean {
   if (workspaceOwnsRail(layout.workspace)) return true;
   return prefs.sidebarHidden || (layout.narrow && !narrowExpanded);
-}
-
-const SIDEBAR_CARD_TOP_MIN = 52;
-const SIDEBAR_CARD_EDGE = 8;
-
-export function snapSidebarDock(
-  card: {
-    readonly left: number;
-    readonly top: number;
-    readonly width: number;
-    readonly height: number;
-  },
-  view: { readonly width: number; readonly height: number }
-): SidebarDock {
-  return {
-    side: card.left + card.width / 2 > view.width / 2 ? "right" : "left",
-    y: clampSidebarDockY(card.top, card.height, view.height)
-  };
-}
-
-export function clampSidebarDockY(y: number, cardHeight: number, viewHeight: number): number {
-  return Math.round(
-    Math.max(SIDEBAR_CARD_TOP_MIN, Math.min(y, viewHeight - cardHeight - SIDEBAR_CARD_EDGE))
-  );
 }
 
 export function toggledSidebarPrefs(prefs: Prefs): Prefs {

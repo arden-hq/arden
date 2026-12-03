@@ -53,7 +53,6 @@ export function BrowserPane({
   expanded,
   hidden,
   sidebarHidden,
-  sidebarDock,
   autoScale,
   onAutoScaleChange,
   onExpandedChange,
@@ -64,7 +63,6 @@ export function BrowserPane({
   expanded: boolean;
   hidden: boolean;
   sidebarHidden: boolean;
-  sidebarDock: "left" | "right";
   autoScale: boolean;
   onAutoScaleChange: (enabled: boolean) => void;
   onExpandedChange: (expanded: boolean) => void;
@@ -185,7 +183,6 @@ export function BrowserPane({
           sidebarHidden && "browser-pane--sidebar-hidden"
         )}
         aria-label="Browser"
-        data-sidebar-dock={sidebarDock}
         data-ownership={tab.ownership}
       >
         <Toolbar label="Browser" chrome="browser" arrows>

@@ -16,7 +16,6 @@ import { DEFAULT_LOOK } from "./spaceLook";
 import { useSpaceLook } from "./spaceStates";
 
 export const SPACE_ROW_MARK_SIZE = 32;
-export const SPACE_CARD_MARK_SIZE = 24;
 
 export function SpaceMark({
   spaceKey,

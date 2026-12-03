@@ -44,17 +44,10 @@
 .browser-pane--expanded.browser-pane--sidebar-hidden {
   left: 0;
 }
-.browser-pane--expanded.browser-pane--sidebar-hidden[data-sidebar-dock="left"] {
-  left: var(--sidebar-card-lane);
-}
 
 .browser-pane--expanded.browser-pane--sidebar-hidden .browser-pane__chrome {
   padding-left: var(--chrome-chat-title-inset);
   -webkit-app-region: drag;
-}
-.browser-pane--expanded.browser-pane--sidebar-hidden[data-sidebar-dock="left"]
-  .browser-pane__chrome {
-  padding-left: calc(var(--chrome-chat-title-inset) - var(--sidebar-card-lane));
 }
 
 .browser-pane__chrome {
@@ -232,16 +225,9 @@
   .browser-pane__resize-handle {
     display: none;
   }
-  .browser-pane--sidebar-hidden[data-sidebar-dock="left"] {
-    left: var(--sidebar-card-lane);
-  }
   .browser-pane:not(.browser-pane--expanded) .browser-pane__chrome {
     padding-left: calc(var(--chrome-chat-title-inset) - var(--space-2));
     -webkit-app-region: drag;
-  }
-  .browser-pane:not(.browser-pane--expanded).browser-pane--sidebar-hidden[data-sidebar-dock="left"]
-    .browser-pane__chrome {
-    padding-left: calc(var(--chrome-chat-title-inset) - var(--sidebar-card-lane));
   }
 }
 

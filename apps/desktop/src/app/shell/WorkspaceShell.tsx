@@ -3,7 +3,7 @@ import { useRef, type ReactNode } from "react";
 import { useAfterLayout } from "@/lib/react/observeLayout";
 import { AnimatePresence } from "motion/react";
 import { openBrowserPage } from "@/actions/browserPane";
-import { AppSidebar, AppSidebarCard } from "@/app/AppSidebar";
+import { AppSidebar } from "@/app/AppSidebar";
 import { RailDock } from "@/components/layout/RailDock";
 import { SIDEBAR_TRANSITION } from "@/lib/motion/tokens";
 import type { useNativePreview } from "@/app/shell/useNativePreview";
@@ -57,7 +57,6 @@ export function WorkspaceShell({
   const running = useStore((s) => s.running);
   const connected = useStore((s) => s.connected);
   const liveUpdatesFailed = useStore((s) => s.automationStream.phase === "failed");
-  const sidebarDockSide = useStore((s) => s.prefs.sidebarDock.side);
   const browserAutoScale = useStore((s) => s.prefs.browserAutoScale);
   const browserPreviewPosition = useStore((s) => s.prefs.browserPreviewPosition);
   const setPref = useStore((s) => s.setPref);
@@ -86,7 +85,6 @@ export function WorkspaceShell({
         <AppSidebar collapsed={sidebar.collapsed} settled={sidebar.drawerSettled} />
         <SidebarResizeHandle />
       </RailDock>
-      <AppSidebarCard collapsed={sidebar.collapsed} />
       <SidebarToggle
         visible={!shell.ownsRail}
         hidden={sidebar.collapsed}
@@ -106,7 +104,6 @@ export function WorkspaceShell({
           tabIndex={-1}
           data-workspace={route.workspace}
           data-sidebar-hidden={sidebar.collapsed ? "true" : "false"}
-          data-sidebar-dock={sidebarDockSide}
           data-browser-open={browser.active && !browser.expanded ? "true" : "false"}
           data-service-banner={
             serviceScreen.kind === SERVICE_SCREEN_KIND.outage ||
@@ -118,9 +115,9 @@ export function WorkspaceShell({
         >
           <StageGrain centered={isChatWorkspace ? chatCentered : false} dimmed={!isChatWorkspace} />
           <WorkspaceStage
-            geometryKey={`${sidebar.collapsed}:${sidebarDockSide}:${route.workspace}:${browser.active && !browser.expanded}:${browser.expanded}`}
+            geometryKey={`${sidebar.collapsed}:${route.workspace}:${browser.active && !browser.expanded}:${browser.expanded}`}
             routeKey={route.key}
-            drawerKey={`${sidebar.collapsed}:${sidebarDockSide}`}
+            drawerKey={String(sidebar.collapsed)}
             drawerTransition={SIDEBAR_TRANSITION}
           >
             <WorkspaceRouteHost routeKey={route.key}>{workspacePage(route)}</WorkspaceRouteHost>
@@ -134,7 +131,6 @@ export function WorkspaceShell({
           expanded={browser.expanded}
           hidden={browser.hidden}
           sidebarHidden={sidebar.collapsed}
-          sidebarDock={sidebarDockSide}
           autoScale={browserAutoScale}
           onAutoScaleChange={(enabled) => setPref("browserAutoScale", enabled)}
           onExpandedChange={browser.setExpanded}

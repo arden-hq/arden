@@ -5,7 +5,6 @@
   --tab-overflow-min-width: 8rem;
   --instrument-layout-gap: var(--space-4);
   --memory-peek-top: 6.375rem;
-  --memory-compact-chrome-left: 7.375rem;
   isolation: isolate;
   color: var(--ink);
   background: transparent;
@@ -62,12 +61,14 @@
 }
 
 .memory-surface .mw-tab-strip {
+  --mw-tab-left: max(1.25rem, var(--stage-lead-clear, 0px));
   position: absolute;
   top: var(--mw-chrome-top);
-  left: 1.25rem;
+  left: var(--mw-tab-left);
   z-index: var(--z-sticky);
   max-width: calc(
-    100% - 2.5rem - var(--memory-instrument-current-width) - var(--instrument-layout-gap)
+    100% - var(--mw-tab-left) - 1.25rem - var(--memory-instrument-current-width) -
+      var(--instrument-layout-gap)
   );
   height: var(--document-strip-block-size);
   display: flex;
@@ -235,13 +236,12 @@
   }
 
   .memory-surface .mw-tab-strip {
-    left: var(--memory-compact-chrome-left);
     max-width: min(
       26rem,
       max(
         var(--tab-overflow-min-width),
         calc(
-          100% - var(--memory-compact-chrome-left) - var(--mw-content-inset) -
+          100% - var(--mw-tab-left) - var(--mw-content-inset) -
             var(--memory-instrument-current-width) - var(--instrument-layout-gap)
         )
       )

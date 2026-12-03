@@ -89,8 +89,7 @@ export const BLUR = {
 } as const;
 
 export const SCALE = {
-  iconSwapStart: 0.25,
-  sidebarCard: 0.96
+  iconSwapStart: 0.25
 } as const;
 
 export const STAGGER = {

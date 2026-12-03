@@ -18,8 +18,6 @@ const LOOK_CLASS: Record<EdgeScrollLook, string | undefined> = {
     "flex-1 py-2 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
   rail: `sidebar-place__scroll flex-1 min-h-0 overflow-y-auto pt-1 pb-4 [scrollbar-width:none] ${ROW_REACH}`,
   memoryRail: `sidebar-place__scroll flex-1 min-h-0 overflow-y-auto pt-1 pb-4 [scrollbar-width:none] memory-place__scroll ${ROW_REACH}`,
-  sidebarCard:
-    "flex min-h-0 flex-col items-center gap-0.5 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
   logBody:
     "py-2.5 px-3 overflow-x-auto type-[11.5px/1.55_var(--mono)] text-ink-soft whitespace-pre select-text scroll-frame__body",
   events:
@@ -79,7 +77,6 @@ export type EdgeScrollLook =
   | "navigation"
   | "rail"
   | "memoryRail"
-  | "sidebarCard"
   | "logBody"
   | "events"
   | "dockPage"

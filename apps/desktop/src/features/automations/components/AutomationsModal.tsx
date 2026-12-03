@@ -357,7 +357,7 @@ export function AutomationsModal({
       </SidebarPlacePortal>
 
       <ViewFill as="main" place="pane">
-        <div className="hidden max-[46.25rem]:block max-[46.25rem]:absolute max-[46.25rem]:z-[var(--z-sticky)] max-[46.25rem]:top-[var(--chrome-control-inset)] max-[46.25rem]:left-[var(--chrome-sidebar-toggle-left)] max-[46.25rem]:pl-3.5">
+        <div className="hidden max-[46.25rem]:block max-[46.25rem]:absolute max-[46.25rem]:z-[var(--z-sticky)] max-[46.25rem]:top-[calc(var(--stage-chrome-center)-var(--control-size-md)/2)] max-[46.25rem]:left-[var(--stage-lead-clear)]">
           <Button
             variant="quiet"
             leadingIcon={ArrowLeft02}

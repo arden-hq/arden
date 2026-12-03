@@ -22,7 +22,6 @@ import { RailRow } from "@/components/workspace/RailRow";
 import { Spinner } from "@/components/ui/Spinner";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { CORNER } from "@/components/layout/corners";
-import { Button } from "@/components/ui/Button";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { ROW_LIST_HAIRLINES } from "@/components/ui/ListRow";
 import { Meter, MeterField } from "@/components/ui/Meter";
@@ -36,8 +35,7 @@ import { usePlanLimitsStore } from "@/stores/plan-limits";
 import { BlurSwap } from "@/components/ui/BlurSwap";
 import { actOnUpdate, useUpdateState } from "@/lib/desktop/appUpdate";
 import { useReleaseHistory } from "@/lib/desktop/releaseHistory";
-import { StatusMark } from "@/components/ui/StatusMark";
-import { SIDEBAR_DOCK_SIDE, THEME_CHOICE } from "@/stores/pref-types";
+import { THEME_CHOICE } from "@/stores/pref-types";
 
 const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = {
   dark: THEME_CHOICE.light,
@@ -56,72 +54,37 @@ const UPDATE_ICON = {
   alert: AlertCircle
 } as const satisfies Record<UpdateStatus["row"]["icon"], unknown>;
 
-export function AppMenu({
-  compact = false
-}: { readonly compact?: boolean } = {}): React.JSX.Element {
+export function AppMenu(): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [changelog, setChangelog] = useState(false);
   if (!open && changelog) setChangelog(false);
   const history = useReleaseHistory();
   const versionLine = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLDivElement>(null);
-  const mark = useRef<HTMLButtonElement>(null);
   const openPanel = useStore((s) => s.openPanel);
   const theme = useStore((s) => s.prefs.theme);
-  const dockSide = useStore((s) => s.prefs.sidebarDock.side);
   const setPref = useStore((s) => s.setPref);
   const isDark = useIsDark();
-  const { state: updateState, row: update } = useUpdateState();
-  const readyLine =
-    updateState.kind === "ready"
-      ? `Arden ${updateState.version} is ready. Restart to update`
-      : undefined;
+  const { row: update } = useUpdateState();
 
   return (
-    <div
-      ref={anchor}
-      className={compact ? "sidebar-card__app contents" : "flex min-w-0 flex-1 items-center gap-1"}
-      data-tour={compact ? undefined : MENU_TOUR}
-    >
-      {compact ? (
-        <Button
-          iconOnly
-          size="lg"
-          ref={mark}
-          className="sidebar-card__button cursor-[inherit]"
-          data-tour={MENU_TOUR}
-          title={readyLine ?? "Arden"}
-          tooltipSide={dockSide === SIDEBAR_DOCK_SIDE.left ? "right" : "left"}
-          tooltipDisabled={open}
-          aria-expanded={open}
-          active={open}
-          onClick={() => setOpen((current) => !current)}
-        >
-          <ArdenMark size={ICON.LG} />
-          {readyLine !== undefined && (
-            <StatusMark kind="dot" tone="accent" ringed className="absolute top-0.75 right-0.75" />
-          )}
-        </Button>
-      ) : (
-        <>
-          <RailRow
-            kind="nav"
-            className="flex-1"
-            mark={<ArdenMark size={ICON.MD} />}
-            label="Arden"
-            active={open}
-            onClick={() => setOpen((current) => !current)}
-          />
-          <UpdatePill />
-        </>
-      )}
+    <div ref={anchor} className="flex min-w-0 flex-1 items-center gap-1" data-tour={MENU_TOUR}>
+      <RailRow
+        kind="nav"
+        className="flex-1"
+        mark={<ArdenMark size={ICON.MD} />}
+        label="Arden"
+        active={open}
+        onClick={() => setOpen((current) => !current)}
+      />
+      <UpdatePill />
       <AnchoredPopover
         open={open}
         onClose={() => setOpen(false)}
-        anchor={compact ? mark : anchor}
+        anchor={anchor}
         align="start"
-        side={compact ? "inline" : "block"}
-        matchAnchorWidth={!compact}
+        side="block"
+        matchAnchorWidth
         variant="menu"
         ariaLabel="Arden"
         className="w-62 min-w-45"
