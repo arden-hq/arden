@@ -11,10 +11,15 @@
   max-inline-size: var(--assistant-bubble-measure);
 }
 .board-assistant > .board-message:has(.md-table--wide, .board-visualization--wide) {
-  max-inline-size: min(100%, calc(var(--chat-text-width) + 2 * var(--chat-line)));
+  max-inline-size: min(
+    calc(100% - var(--bubble-side-reserve)),
+    calc(var(--chat-text-width) + 2 * var(--chat-line))
+  );
 }
 
-.layout-message-box:has(> .layout-message-box__above:hover):not(:has(> * > [data-reveal]:hover))
+.layout-message-box:has(> .layout-message-box__above:hover):not(
+    :has(> * > [data-reveal]:is(:hover, :focus-within))
+  )
   > *
   > [data-reveal] {
   --reveal: 0;

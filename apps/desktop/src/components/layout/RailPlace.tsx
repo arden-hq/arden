@@ -132,7 +132,7 @@ export function RailContent({
 
 export function RailActions({ children }: { children: ReactNode }): ReactNode {
   return (
-    <div className="rail-actions [--row-rest-bg:var(--control-bg)] [--row-hover-bg:var(--control-hover-bg)] [--row-rest-shadow:var(--control-shadow)] [--row-ink:var(--muted)] [--row-hover-ink:var(--ink-soft)] relative flex flex-none items-center gap-1.5 pb-2 [&>:first-child]:flex-1 [&>:first-child]:min-w-0 [&>:first-child]:w-auto [&>:last-child]:flex-none">
+    <div className="rail-actions [--row-rest-bg:var(--control-bg)] [--row-hover-bg:var(--control-hover-bg)] [--row-rest-shadow:var(--control-shadow)] [--row-ink:var(--muted)] [--row-hover-ink:var(--ink-soft)] relative flex flex-none items-center gap-2 pb-2 [&>:first-child]:flex-1 [&>:first-child]:min-w-0 [&>:first-child]:w-auto [&>:last-child]:flex-none">
       {children}
     </div>
   );

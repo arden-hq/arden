@@ -347,7 +347,7 @@ export function Slider(props: SliderProps): ReactNode {
       ref={rootRef}
       {...CORNER.control}
       className={clsx(
-        "arden-slider group/slider relative @container flex-none h-[var(--control-size-md)] rounded-control",
+        "arden-slider group/slider relative @container flex-none h-[var(--control-size-sm)] rounded-control",
         disabled && "is-disabled opacity-[var(--opacity-disabled)] pointer-events-none"
       )}
     >
@@ -370,7 +370,7 @@ export function Slider(props: SliderProps): ReactNode {
         onKeyDown={handleKeyDown}
       >
         <span
-          className="absolute inset-y-0.5 left-0.5 w-[calc(var(--slider-at)+0.8125rem-0.125rem)] bg-[var(--control-selected-bg)] shadow-[var(--control-selected-shadow)] pointer-events-none transition-[width] duration-[var(--motion-base)] ease-[var(--smooth-out)] group-[.is-dragging]/slider:transition-none group-[.is-instant]/slider:transition-none"
+          className="absolute inset-y-0.5 left-0.5 w-[calc(var(--slider-at)+var(--slider-travel-inset)-0.25rem)] bg-[var(--control-selected-bg)] shadow-[var(--control-selected-shadow)] pointer-events-none transition-[width] duration-[var(--motion-base)] ease-[var(--smooth-out)] group-[.is-dragging]/slider:transition-none group-[.is-instant]/slider:transition-none"
           {...CORNER.fill}
           aria-hidden="true"
         />
@@ -408,7 +408,7 @@ const DRAG_THRESHOLD_PX = 3;
 
 export function SliderSkeleton(): ReactNode {
   return (
-    <SkeletonGroup className="inline-block align-middle flex-none w-[var(--bar-width)] max-w-full h-[var(--control-size-md)] rounded-control overflow-hidden">
+    <SkeletonGroup className="inline-block align-middle flex-none w-[var(--bar-width)] max-w-full h-[var(--control-size-sm)] rounded-control overflow-hidden">
       <span className="skeleton block size-full" />
     </SkeletonGroup>
   );

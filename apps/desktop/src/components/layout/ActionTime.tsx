@@ -1,21 +1,8 @@
 import type { ReactNode } from "react";
-import clsx from "clsx";
-import { type InlineEdge } from "@/lib/dom/placement";
 
-export function ActionTime({
-  side = "end",
-  children
-}: {
-  readonly side?: InlineEdge;
-  readonly children: ReactNode;
-}): ReactNode {
+export function ActionTime({ children }: { readonly children: ReactNode }): ReactNode {
   return (
-    <span
-      className={clsx(
-        "board-message-actions__time type-meta px-1 text-muted tracking-[var(--tracking-title)] select-none",
-        side === "start" && "order-first"
-      )}
-    >
+    <span className="board-message-actions__time type-meta tabular-nums px-0.5 text-muted tracking-[var(--tracking-title)] select-none">
       {children}
     </span>
   );

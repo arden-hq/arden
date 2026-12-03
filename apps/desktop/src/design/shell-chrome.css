@@ -3,16 +3,16 @@
   --chrome-light-width: calc(14px / var(--window-zoom, 1));
   --chrome-light-gap: calc(6px / var(--window-zoom, 1));
   --chrome-control-gap: var(--space-3);
+  --chrome-nav-gap: var(--space-1-5);
   --chrome-sidebar-toggle-left: calc(
     var(--chrome-light-left) + var(--chrome-light-width) * 3 + var(--chrome-light-gap) * 2 +
       var(--chrome-control-gap)
   );
   --chrome-sidebar-toggle-resolved-left: 1.4375rem;
   --chrome-back-control-resolved-left: calc(
-    var(--chrome-sidebar-toggle-resolved-left) + var(--shell-control-size) +
-      var(--chrome-control-gap)
+    var(--chrome-sidebar-toggle-resolved-left) + var(--shell-toggle-size) + var(--chrome-nav-gap)
   );
-  --chrome-shell-nav-width: calc(var(--shell-control-size) * 3 + var(--icon-row-gap) * 2);
+  --chrome-shell-nav-width: calc(var(--shell-control-size) * 3 + var(--chrome-nav-gap) * 2);
   --chrome-chat-title-inset: calc(
     var(--chrome-back-control-resolved-left) + var(--chrome-shell-nav-width) + var(--space-2)
   );
@@ -69,6 +69,16 @@
   inherits: true;
   initial-value: 50%;
 }
+@property --stage-pool-strength {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+@property --stage-grain-strength {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
 
 .stage-grain,
 .stage-grain::before,
@@ -90,11 +100,21 @@
 }
 
 .stage-grain {
-  --stage-field-core: var(--stage-pool-light);
+  --stage-field-core: color-mix(
+    in srgb,
+    var(--stage-pool-light) var(--stage-pool-strength),
+    transparent
+  );
   --stage-field-rim: transparent;
-  --stage-pool-y: calc(100% + 40px);
-  --stage-pool-rx: 130%;
-  --stage-pool-ry: 68%;
+  /* Populated chats keep a calm wash (half the start-screen glow) spread across the
+     whole stage instead of a bottom spotlight, with the quiet speckle set over it. */
+  --stage-pool-strength: 50%;
+  --stage-grain-strength: 0%;
+  --stage-pool-y: 85%;
+  --stage-pool-rx: 150%;
+  --stage-pool-ry: 115%;
+  --stage-grain-lift-blend: normal;
+  --stage-grain-shade-blend: multiply;
   position: absolute;
   inset: 0;
   z-index: var(--z-base);
@@ -104,6 +124,8 @@
     --stage-pool-y var(--motion-sheet) var(--smooth-out),
     --stage-pool-rx var(--motion-sheet) var(--smooth-out),
     --stage-pool-ry var(--motion-sheet) var(--smooth-out),
+    --stage-pool-strength var(--motion-sheet) var(--smooth-out),
+    --stage-grain-strength var(--motion-sheet) var(--smooth-out),
     opacity var(--motion-sheet) var(--smooth-out);
 }
 
@@ -113,26 +135,56 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-size: 256px 256px;
-  mask-image: var(--stage-field);
+  mask-size:
+    256px 256px,
+    100% 100%;
+  mask-repeat: repeat, no-repeat;
+  mask-composite: intersect;
 }
 
 .stage-grain::before {
-  --stage-field-core: var(--stage-grain-lift-core);
-  --stage-field-rim: var(--stage-grain-lift-rim);
-  background-image: url("./grain-lift.png");
+  --stage-field-core: color-mix(
+    in srgb,
+    var(--stage-grain-lift-core) var(--stage-grain-strength),
+    var(--stage-grain-lift-core-quiet)
+  );
+  --stage-field-rim: color-mix(
+    in srgb,
+    var(--stage-grain-lift-rim) var(--stage-grain-strength),
+    var(--stage-grain-lift-rim-quiet)
+  );
+  background-color: var(--stage-grain-lift-tint);
+  mask-image: url("./grain-lift.png"), var(--stage-field);
+  mix-blend-mode: var(--stage-grain-lift-blend);
 }
 
 .stage-grain::after {
-  --stage-field-core: var(--stage-grain-shade-core);
-  --stage-field-rim: var(--stage-grain-shade-rim);
-  background-image: url("./grain-shade.png");
+  --stage-field-core: color-mix(
+    in srgb,
+    var(--stage-grain-shade-core) var(--stage-grain-strength),
+    var(--stage-grain-shade-core-quiet)
+  );
+  --stage-field-rim: color-mix(
+    in srgb,
+    var(--stage-grain-shade-rim) var(--stage-grain-strength),
+    var(--stage-grain-shade-rim-quiet)
+  );
+  background-color: var(--stage-grain-shade-tint);
+  mask-image: url("./grain-shade.png"), var(--stage-field);
+  mix-blend-mode: var(--stage-grain-shade-blend);
 }
 
 .stage-grain[data-centered="true"] {
+  --stage-pool-strength: 100%;
+  --stage-grain-strength: 100%;
   --stage-pool-y: 50%;
   --stage-pool-rx: 74%;
   --stage-pool-ry: 72%;
+}
+
+:root[data-theme="dark"] .stage-grain {
+  --stage-grain-lift-blend: soft-light;
+  --stage-grain-shade-blend: soft-light;
 }
 
 .stage-grain[data-dimmed="true"] {

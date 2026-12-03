@@ -77,15 +77,14 @@ export const SERIF_ITALIC = {
 
 export const USER_BUBBLE = {
   background: "var(--user-bubble-bg)",
-  boxShadow: "inset 0 0 0 1px var(--user-bubble-border)",
-  borderRadius: "var(--r-shell)"
+  boxShadow: "var(--shadow-user-bubble)",
+  borderRadius: "var(--r-bubble)"
 };
 
 export const ASSISTANT_BUBBLE = {
-  background: "var(--glass-fill)",
-  backdropFilter: "var(--glass-blur)",
-  boxShadow: "var(--shadow-glass)",
-  borderRadius: "var(--r-shell)"
+  background: "var(--bubble-fill)",
+  boxShadow: "var(--shadow-bubble)",
+  borderRadius: "var(--r-bubble)"
 };
 
 export function accentVarsOf(accentId: string): Record<string, string> {
@@ -100,9 +99,9 @@ export function accentVarsOf(accentId: string): Record<string, string> {
     "--accent-soft": `light-dark(color-mix(in srgb, ${palette.light.accent} 13%, transparent), color-mix(in srgb, ${palette.dark.accent} 16%, transparent))`,
     "--accent-ink": `light-dark(${palette.light.strong}, ${palette.dark.strong})`,
     "--on-accent": `light-dark(#ffffff, ${darkOnAccent})`,
-    "--user-bubble-bg": `light-dark(color-mix(in oklab, ${palette.light.accent} 8%, transparent), color-mix(in oklab, ${palette.dark.accent} 20%, transparent))`,
+    "--user-bubble-bg": `light-dark(color-mix(in oklab, ${palette.light.accent} 8%, var(--bubble-fill)), color-mix(in oklab, ${palette.dark.accent} 16%, var(--bubble-fill)))`,
     "--user-bubble-border": `light-dark(color-mix(in oklab, ${palette.light.accent} 12%, transparent), color-mix(in oklab, ${palette.dark.accent} 22%, transparent))`,
-    "--stage-pool-light": `light-dark(oklch(from ${palette.light.accent} 0.9 min(calc(c * 0.2), 0.028) h), oklch(from ${palette.dark.accent} 0.7 min(calc(c * 0.55), 0.09) h / 19%))`
+    "--stage-pool-light": `light-dark(oklch(from ${palette.light.accent} 0.9 min(calc(c * 0.2), 0.028) h / 55%), oklch(from ${palette.dark.accent} 0.7 min(calc(c * 0.55), 0.09) h / 19%))`
   };
 }
 
@@ -111,6 +110,8 @@ export function cornerVarsOf(profile: CornerProfile): Record<string, string> {
     return {
       "--r-control": "var(--r-control-square)",
       "--r-shell": "var(--r-shell-square)",
+      "--r-bubble": "var(--r-shell-square)",
+      "--bubble-pad-block": "var(--bubble-pad-square)",
       "--r-stage": "var(--r-shell-square)",
       "--r-menu": "var(--r-menu-square)",
       "--kbd-radius": "var(--r-tag)",
@@ -120,6 +121,8 @@ export function cornerVarsOf(profile: CornerProfile): Record<string, string> {
   return {
     "--r-control": "var(--r-control-round)",
     "--r-shell": "var(--r-shell-round)",
+    "--r-bubble": "var(--r-bubble-round)",
+    "--bubble-pad-block": "var(--bubble-pad-round)",
     "--r-stage": "14px",
     "--r-menu": "var(--r-menu-round)",
     "--kbd-radius": "var(--r-control)",

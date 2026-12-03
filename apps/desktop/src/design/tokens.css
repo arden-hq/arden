@@ -38,6 +38,7 @@
   --color-muted: var(--muted);
   --color-faint: var(--muted);
   --color-whisper: var(--whisper);
+  --color-ink-secondary: var(--ink-secondary);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-accent-strong: var(--accent-ink);

@@ -88,18 +88,15 @@
   flex-direction: column;
   gap: var(--chat-group-gap);
 }
-:is(.board-phase, .activity-lane__content) > .board-work-outcome + .board-user {
-  margin-block-start: var(--chat-block-gap);
+.board-phase > .board-work-outcome + .board-user,
+.board-phase > .ask-timeline + * {
+  margin-block-start: calc(var(--chat-block-gap) - var(--phase-gap));
 }
 .ask-timeline,
 .chat-proposals {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.chat-head-asks > .ask-timeline,
-.board-phase > .ask-timeline {
-  margin-block-end: var(--space-5);
 }
 .activity-lane__content > .chat-proposals {
   margin-block: var(--space-2);

@@ -38,8 +38,13 @@
   opacity: 0.35;
 }
 .workspace-rail .spaces__row {
-  --row-selected-bg: var(--state-selected-bg);
-  --row-selected-shadow: none;
+  --row-selected-bg: var(--control-selected-bg);
+  --row-selected-shadow:
+    inset 0 0 0 var(--border-width) var(--line), inset 0 1px 0 var(--rim-top),
+    0 1px 2px var(--shadow-lift-a);
+}
+.workspace-rail .spaces__row[aria-current="page"] [data-rail-label] {
+  font-weight: var(--weight-medium);
 }
 .workspace-rail .sidebar-place__scroll:has(> .row-list > .spaces__row) {
   --row-reach: var(--border-width);

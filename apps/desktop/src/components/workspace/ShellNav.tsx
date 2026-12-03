@@ -37,9 +37,8 @@ export function ShellNav(): React.JSX.Element {
     >
       <Button
         iconOnly
-        size="2xs"
+        size="xs"
         shape="circle"
-        className="shell-control"
         onClick={() => void goBack()}
         disabled={!canBack}
         aria-label="Back"
@@ -50,9 +49,8 @@ export function ShellNav(): React.JSX.Element {
       </Button>
       <Button
         iconOnly
-        size="2xs"
+        size="xs"
         shape="circle"
-        className="shell-control"
         onClick={() => void goForward()}
         disabled={!canForward}
         aria-label="Forward"
@@ -63,9 +61,8 @@ export function ShellNav(): React.JSX.Element {
       </Button>
       <Button
         iconOnly
-        size="2xs"
+        size="xs"
         shape="circle"
-        className="shell-control"
         onClick={() => void navigateHome()}
         disabled={atMain}
         aria-label="Main"

@@ -16,7 +16,8 @@ img:is(.site-favicon, .external-link__favicon, .browser-mark) {
 }
 
 .arden-slider {
-  --slider-travel-inset: 0.9375rem;
+  /* Half of --control-size-sm, so the marker sits at the centre of the fill end cap. Literal: measureSlider reads it. */
+  --slider-travel-inset: 0.875rem;
   --slider-text-inset: 0.75rem;
   --slider-text-clearance: 0.5rem;
   --surface-radius: var(--r-control);
@@ -242,11 +243,9 @@ img:is(.site-favicon, .external-link__favicon, .browser-mark) {
   inset-inline: var(--hit-inset-inline, var(--hit-inset, calc((1.5rem - 100%) / -2)));
 }
 
-.shell-control {
-  --hit-inset: -0.3125rem;
-}
 .shell-nav {
-  --hit-inset-inline: calc(var(--icon-row-gap) / -2);
+  --icon-row-gap: var(--chrome-nav-gap);
+  --opacity-disabled: 0.55;
 }
 
 .quick-capture-card textarea:focus-visible {

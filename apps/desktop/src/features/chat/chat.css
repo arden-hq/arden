@@ -59,7 +59,10 @@
   padding-top: var(--chat-head-clear);
   scroll-padding-top: var(--chat-scroll-clear, var(--chat-head-clear));
   padding-bottom: calc(var(--chat-bottom-h, 96px) + var(--space-5));
-  --hover-actions-top: 0px;
+  /* Sticky insets count from the content edge, which the bottom padding already lifts
+     chat-bottom-h + space-5 off the scroller bottom: this parks sticky message actions
+     chat-bottom-h + space-4 off the bottom, just above the composer. */
+  --hover-actions-bottom: calc(var(--space-4) - var(--space-5));
 }
 .board-chat__body > .find-bar ~ * .board-chat__scroll {
   scroll-padding-top: calc(var(--find-bar-top) + var(--control-size-md) + var(--space-3));
@@ -76,6 +79,18 @@
 .board-chat__lane {
   min-height: 100%;
   --chat-content-gap: var(--chat-block-gap);
+}
+
+/* Message actions sit outside a bubble's outer edge, in the --bubble-side-reserve every bubble
+   leaves free. The icons always fit there; the time needs more. The worst case is a full 35rem
+   bubble in the Narrow reading width: below 54rem the time drops and the icons stay. */
+.board-chat__messages {
+  container-name: chat-messages;
+}
+@container chat-messages (max-width: 54rem) {
+  .layout-message-box > .hover-actions-track .board-message-actions__time {
+    display: none;
+  }
 }
 
 .board-chat__jump {
@@ -170,28 +185,43 @@
 }
 
 .board-user__bubble {
+  --typeset-ground: var(--user-bubble-bg);
   min-inline-size: 0;
-  border-radius: var(--r-shell);
+  border-radius: var(--r-bubble);
   background: var(--user-bubble-bg);
-  box-shadow: inset 0 0 0 1px var(--user-bubble-border);
+  box-shadow: var(--shadow-user-bubble);
 }
 .board-assistant__bubble {
-  --typeset-ground: var(--glass-ground);
+  --typeset-ground: var(--bubble-fill);
   min-inline-size: 0;
   isolation: isolate;
-  border-radius: var(--r-shell);
-  background: var(--glass-fill);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--shadow-glass);
+  border-radius: var(--r-bubble);
+  background: var(--bubble-fill);
+  box-shadow: var(--shadow-bubble);
+}
+:is(.board-user__bubble, .board-assistant__bubble) .md.typeset {
+  --typeset-flow: var(--bubble-pad-block);
+  --typeset-block-flow: var(--bubble-pad-block);
 }
 .board-user__bubble,
 .board-user__images {
-  border-start-end-radius: var(--chat-join-start, var(--r-shell));
-  border-end-end-radius: var(--chat-join-end, var(--r-shell));
+  border-start-end-radius: min(var(--chat-join-start, var(--r-bubble)), var(--r-bubble));
+  border-end-end-radius: min(var(--chat-join-end, var(--r-bubble)), var(--r-bubble));
 }
 .board-assistant__bubble {
-  border-start-start-radius: var(--chat-join-start, var(--r-shell));
-  border-end-start-radius: var(--chat-join-end, var(--r-shell));
+  border-start-start-radius: min(var(--chat-join-start, var(--r-bubble)), var(--r-bubble));
+  border-end-start-radius: min(var(--chat-join-end, var(--r-bubble)), var(--r-bubble));
+}
+
+.board-message:is(:hover, :focus-within) .board-user__bubble {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--user-bubble-border), var(--accent) 4%),
+    inset 0 1px 0 var(--bubble-rim-top);
+}
+.board-message:is(:hover, :focus-within) .board-assistant__bubble {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--bubble-edge), var(--ink) 4%),
+    inset 0 1px 0 var(--bubble-rim-top);
 }
 
 .board-message :is(.board-user__bubble, .board-assistant__bubble)::after {
@@ -230,8 +260,8 @@
   max-inline-size: var(--bubble-measure);
   gap: var(--chat-group-gap);
   overflow: hidden;
-  border-start-start-radius: var(--r-shell);
-  border-end-start-radius: var(--r-shell);
+  border-start-start-radius: var(--r-bubble);
+  border-end-start-radius: var(--r-bubble);
 }
 .board-user__images > button {
   position: relative;
@@ -549,6 +579,9 @@
   translate: 0 1px;
 }
 
+.board-composer .composer-toolbar-control {
+  color: var(--ink-secondary);
+}
 .board-composer
   .composer-toolbar-control:is(:hover, :focus-visible, [aria-expanded="true"], [data-popup-open]) {
   color: var(--ink);
@@ -615,7 +648,6 @@
 @media (max-width: 38.75rem) {
   .board-chat__scroll {
     --chat-head-pad: 18px;
-    --bubble-measure: 90%;
   }
 }
 

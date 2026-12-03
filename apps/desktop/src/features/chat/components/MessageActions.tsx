@@ -64,7 +64,9 @@ export function MessageFrame({
               side={role === UI_ROLE.user ? "start" : "end"}
               data-message-actions-for={id}
               data-message-actions-role={role}
-            />
+            >
+              <MessageCopyButton id={id} role={role} />
+            </MessageActionTray>
             <span className="layout-message-box__swipe-cue" aria-hidden>
               <Reply size={ICON.SM} />
             </span>
@@ -84,13 +86,12 @@ export function MessageActionTray({
 }: ComponentPropsWithoutRef<"div"> & { side?: "start" | "end" }): React.JSX.Element {
   return (
     <HoverActions
-      placement="edge"
+      placement="side"
       side={side}
-      tabIndex={0}
       role="group"
       aria-label="Message actions"
       {...attributes}
-      className="board-message-actions focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+      className="board-message-actions"
     >
       {children}
     </HoverActions>
@@ -137,6 +138,21 @@ export function MessageActionsHost({
   );
 }
 
+function MessageCopyButton({ id, role }: { id: string; role: MessageRole }) {
+  return (
+    <CopyButton
+      size="sm"
+      tone="faint"
+      label={role === UI_ROLE.user ? "Copy message" : "Copy"}
+      text={async () => {
+        const message = useStore.getState().messages.get(id);
+        if (!message) return "";
+        return messageCopyText(useStore.getState().currentSessionId, id, message.content);
+      }}
+    />
+  );
+}
+
 function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
   const startedAt = useStore((s) => {
     const message = s.messages.get(id);
@@ -150,16 +166,6 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
 
   return (
     <>
-      <CopyButton
-        size="sm"
-        tone="faint"
-        label={role === UI_ROLE.user ? "Copy message" : "Copy"}
-        text={async () => {
-          const message = useStore.getState().messages.get(id);
-          if (!message) return "";
-          return messageCopyText(useStore.getState().currentSessionId, id, message.content);
-        }}
-      />
       <Button
         iconOnly
         size="sm"
@@ -196,22 +202,14 @@ function MessageActionButtons({ id, role }: { id: string; role: MessageRole }) {
           <LeftToRightListBullet size={ICON.SM} />
         </Button>
       )}
-      {startedAt !== undefined && <MessageTimestamp at={startedAt} role={role} />}
+      {startedAt !== undefined && <MessageTimestamp at={startedAt} />}
     </>
   );
 }
 
-export function MessageTimestamp({
-  at,
-  role = "assistant"
-}: {
-  at: number;
-  role?: MessageRole;
-}): React.JSX.Element | null {
+export function MessageTimestamp({ at }: { at: number }): React.JSX.Element | null {
   if (!Number.isFinite(at) || at <= 0) return null;
-  return (
-    <ActionTime side={role === UI_ROLE.user ? "start" : "end"}>{formatMessageTime(at)}</ActionTime>
-  );
+  return <ActionTime>{formatMessageTime(at)}</ActionTime>;
 }
 
 export function NewLineFor({

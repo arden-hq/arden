@@ -133,7 +133,7 @@ export function RailRow({
       </div>
     );
   const nav = kind === "nav";
-  let detailToneClass = "text-whisper";
+  let detailToneClass = "text-ink-secondary";
   if (detailTone === "live") detailToneClass = "text-[color:var(--accent-ink)]";
   else if (detailTone === "need") detailToneClass = "text-warn";
   let title: ReactNode;
@@ -142,7 +142,9 @@ export function RailRow({
   else
     title = (
       <span className="grid grid-cols-[minmax(0,1fr)] min-w-0 transition-[translate] duration-[var(--motion-sheet)] ease-[var(--motion-text-swap-ease)] motion-reduce:transition-none has-[>small:empty]:[translate:0_calc(var(--text-metadata)*var(--leading-metadata)/2)]">
-        <span className="min-w-0 truncate">{label}</span>
+        <span className="min-w-0 truncate" data-rail-label>
+          {label}
+        </span>
         <small
           className={clsx(
             "min-h-[calc(var(--text-metadata)*var(--leading-metadata))] truncate text-[length:var(--text-metadata)] leading-[var(--leading-metadata)] not-empty:[animation:sidebarFlyoutSwap_var(--motion-sheet)_var(--motion-text-swap-ease)_backwards] motion-reduce:animate-none",

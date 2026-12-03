@@ -1,0 +1,34 @@
+/* Side tray: a full-height track outside the anchor's outer edge, inset 2px inside the bubble's
+   block padding (8px Round, 6px Soft square), holds a bottom-sticky borderless icon row. The row
+   rests on the last line, rides above the composer (--hover-actions-bottom) through a tall
+   message and stops on the first line; a one-line bubble's track is one row tall, so the row is
+   centered on it. The empty track takes no pointer; the row's anchor-facing padding bridges the
+   gap so the pointer keeps hover on its way to the icons. Sticky needs every ancestor up to the
+   scroller to stay unclipped. */
+.hover-actions-track {
+  --side-actions-inset: calc(var(--bubble-pad-block) - var(--space-0-5));
+  position: absolute;
+  z-index: 10;
+  inset-block: var(--side-actions-inset);
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+.hover-actions-track[data-side="end"] {
+  inset-inline-start: 100%;
+}
+.hover-actions-track[data-side="start"] {
+  inset-inline-end: 100%;
+}
+.hover-actions-side {
+  position: sticky;
+  inset-block-end: var(--hover-actions-bottom, var(--space-3));
+  pointer-events: var(--reveal-events, auto);
+}
+.hover-actions-side[data-side="end"] {
+  padding-inline-start: var(--space-2);
+}
+.hover-actions-side[data-side="start"] {
+  flex-direction: row-reverse;
+  padding-inline-end: var(--space-2);
+}

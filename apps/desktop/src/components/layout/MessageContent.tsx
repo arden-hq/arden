@@ -46,7 +46,7 @@ export function Bubble({
         "px-0 text-pretty [&>[data-bubble-label=task]+*]:mt-1",
         compact
           ? "relative py-1.5 max-w-full text-label leading-[var(--leading-body)] [overflow-wrap:anywhere]"
-          : "py-2 surface-panel text-left break-words",
+          : "py-[var(--bubble-pad-block)] surface-panel text-left break-words",
         sideClass,
         !compact && kind !== "assistant" && "text-ink"
       )}

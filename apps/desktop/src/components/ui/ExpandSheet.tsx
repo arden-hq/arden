@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { SystemSheet } from "@/components/ui/SystemSheet";
 import { withCssVars } from "@/lib/dom/cssVars";
 import { type InlineEdge } from "@/lib/dom/placement";
+import "./hover-actions.css";
 
 export function ExpandSheet({
   open,
@@ -42,19 +43,15 @@ export function HoverActions({
     <div
       {...rest}
       data-reveal
+      data-side={placement === "side" ? side : undefined}
       style={
         pinned ? { ...style, ...withCssVars({ "--reveal": 1, "--reveal-events": "auto" }) } : style
       }
       className={clsx(
-        "absolute z-10 arden-icon-row rounded-control bg-[var(--card)] p-0.5 shadow-[var(--control-shadow)] empty:p-0 empty:shadow-none",
+        "arden-icon-row",
         placement === "inset"
-          ? "top-1.5"
-          : "-top-3.5 min-h-[calc(var(--space-6)+var(--space-1))] whitespace-nowrap [--control-size-sm:var(--space-6)] [--icon-size:var(--trail-glyph)] type-trail",
-        side === "end" ? "end-2" : "start-2",
-        placement === "edge" &&
-          (side === "end"
-            ? "translate-x-[max(0px,calc(100%-100cqw+--spacing(4)))]"
-            : "translate-x-[min(0px,calc(100cqw-100%-(--spacing(4))))]"),
+          ? INSET_TRAY[side]
+          : "hover-actions-side whitespace-nowrap [--control-size-sm:var(--space-6)] [--icon-size:var(--trail-glyph)] type-trail",
         className
       )}
     >
@@ -63,10 +60,16 @@ export function HoverActions({
   );
   if (placement === "inset") return tray;
   return (
-    <div className="sticky top-[var(--hover-actions-top,--spacing(3.5))] z-10 h-0 @container">
+    <div className="hover-actions-track" data-side={side}>
       {tray}
     </div>
   );
 }
 
-type HoverActionsPlacement = "inset" | "edge";
+type HoverActionsPlacement = "inset" | "side";
+
+const INSET_TRAY: Record<InlineEdge, string> = {
+  end: "absolute z-10 top-1.5 end-2 rounded-control bg-[var(--card)] p-0.5 shadow-[var(--control-shadow)] empty:p-0 empty:shadow-none",
+  start:
+    "absolute z-10 top-1.5 start-2 rounded-control bg-[var(--card)] p-0.5 shadow-[var(--control-shadow)] empty:p-0 empty:shadow-none"
+};

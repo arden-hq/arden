@@ -24,19 +24,19 @@ export const ACCENT_PALETTES: AccentPalette[] = [
     id: "blue",
     name: "Blue",
     light: { accent: "#0070f3", strong: "#0060d1" },
-    dark: { accent: "#3291ff", strong: "#5aa9ff" }
+    dark: { accent: "#3291ff", strong: "#5aa9ff", onAccent: "#121214" }
   },
   {
     id: "indigo",
     name: "Indigo",
     light: { accent: "#4f46e5", strong: "#3730a3" },
-    dark: { accent: "#818cf8", strong: "#a5b4fc" }
+    dark: { accent: "#818cf8", strong: "#a5b4fc", onAccent: "#121214" }
   },
   {
     id: "ocean",
     name: "Ocean",
     light: { accent: "#006494", strong: "#003554" },
-    dark: { accent: "#00a6fb", strong: "#5cc2ff" }
+    dark: { accent: "#00a6fb", strong: "#5cc2ff", onAccent: "#121214" }
   },
   {
     id: "teal",
@@ -53,7 +53,7 @@ export const ACCENT_PALETTES: AccentPalette[] = [
   {
     id: "sage",
     name: "Sage",
-    light: { accent: "#718355", strong: "#5f6f45" },
+    light: { accent: "#5f6f45", strong: "#4b5837" },
     dark: { accent: "#a7b98a", strong: "#cfe1b9", onAccent: "#121214" }
   },
   {

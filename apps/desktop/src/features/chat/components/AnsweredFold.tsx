@@ -150,7 +150,7 @@ export function AnsweredFold({
       <Fragment key={question.question_id}>
         <NewLineFor recordKey={keys} />
         <ChatGroupSource mark={mark}>
-          <div className="w-fit max-w-full" data-reveal-scope>
+          <div className="relative w-fit max-w-full" data-reveal-scope>
             {at !== undefined && (
               <MessageActionTray aria-label="Message time">
                 <MessageTimestamp at={Date.parse(at)} />

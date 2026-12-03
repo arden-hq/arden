@@ -53,13 +53,12 @@ export const SERIF_STEP = {
 
 export const USER_BUBBLE = {
   background: "var(--user-bubble-bg)",
-  boxShadow: "inset 0 0 0 1px var(--user-bubble-border)",
-  borderRadius: "var(--r-shell)"
+  boxShadow: "var(--shadow-user-bubble)",
+  borderRadius: "var(--r-bubble)"
 };
 
 export const ASSISTANT_BUBBLE = {
-  background: "var(--glass-fill)",
-  backdropFilter: "var(--glass-blur)",
-  boxShadow: "var(--shadow-glass)",
-  borderRadius: "var(--r-shell)"
+  background: "var(--bubble-fill)",
+  boxShadow: "var(--shadow-bubble)",
+  borderRadius: "var(--r-bubble)"
 };

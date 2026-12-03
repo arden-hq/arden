@@ -46,21 +46,26 @@ export default [
   {
     files: ["src/features/chat/components/MessageActions.tsx"],
     require:
-      "JSXOpeningElement[name.name='HoverActions']:has(JSXAttribute[name.name='placement'][value.value='edge'])",
+      "JSXOpeningElement[name.name='HoverActions']:has(JSXAttribute[name.name='placement'][value.value='side'])",
     message:
-      "Message actions stay on HoverActions' zero-height sticky top-edge tray. Never beside the message or measured into a gutter."
+      "Message actions use HoverActions' side tray: a full-height track outside the bubble's outer edge with a bottom-sticky row, so a tall message keeps its actions just above the composer. It is the only placement: --bubble-measure leaves --bubble-side-reserve free beside every bubble, so there is no fallback."
   },
   {
     files: ["src/features/chat/components/MessageActions.tsx"],
     forbid:
       "Identifier[name='fitTray'], JSXAttribute[name.name='data-fit'], Literal[value='beside']",
-    message: "Message actions never use a separate gutter placement or fit measurement."
+    message: "Message actions never measure fit in JS. The bubble width reserves their room."
   },
   {
     files: ["src/components/ui/ExpandSheet.tsx"],
-    require: "Literal[value=/(^| )sticky .*h-0/]",
+    require: "Literal[value=/(^| )hover-actions-side( |$)/]",
+    message: "HoverActions side placement takes its geometry from ui/hover-actions.css."
+  },
+  {
+    files: ["src/components/ui/ExpandSheet.tsx"],
+    require: "Literal[value='hover-actions-track']",
     message:
-      "HoverActions edge placement uses its zero-height sticky wrapper so a long message retains its actions at the scroll boundary."
+      "HoverActions side placement wraps its row in the full-height hover-actions-track so the row can stick along a tall message."
   },
   {
     files: ["src/features/chat/components/MessageActions.tsx"],
