@@ -49,7 +49,7 @@ export const extractSubScriptRefs = (code: string): ReadonlyArray<ParsedScriptRe
   return [...bySlug.values()]
 }
 
-export interface SavedScriptRevision {
+interface SavedScriptRevision {
   readonly slug: string
   readonly version: number
   readonly code: string

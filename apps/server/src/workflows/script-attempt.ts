@@ -27,7 +27,6 @@ import type { SavedScriptDetail, SavedScriptStore } from "../persistence/scripts
 import type { ScriptSettlement } from "../persistence/scripts/store.js"
 import { scriptAgentKey } from "../persistence/workflows/script-identity.js"
 import { addSourceRefs } from "../persistence/workflows/source-refs.js"
-import { toolRefusal } from "../tools/tool-failure.js"
 import {
   CHILD_ATTEMPT,
   type ScriptAgentChildAttemptEvent,
@@ -52,6 +51,12 @@ import {
   makeSubScriptRunner,
   recordSavedScriptOutcome
 } from "./saved-script-exec.js"
+
+const toolRefusal = (message: string, preview?: string): ToolExecutionError =>
+  new ToolExecutionError(
+    message,
+    preview === undefined ? { retryable: false } : { preview, retryable: false }
+  )
 
 export interface AdoptedScript {
   readonly adopt: (input: {

@@ -9,7 +9,7 @@ import {
   type ScriptStateBatchEntry,
   type ScriptStateOp
 } from "../persistence/scripts/saved-store.js"
-import { toolFault, toolRefusal } from "../tools/tool-failure.js"
+import { ToolExecutionError } from "@arden-hq/loop"
 import type { ScriptAgentObserver, ScriptAgentRequest } from "./runtime/contract.js"
 import { SCRIPT_OUTCOME_STATUS, type ScriptOutcome } from "./runtime/script-outcome.js"
 import {
@@ -18,7 +18,16 @@ import {
   type ScriptOptions
 } from "./runtime/script-runtime.js"
 
-export const MAX_SUBSCRIPT_DEPTH = 3
+const MAX_SUBSCRIPT_DEPTH = 3
+
+const toolFault = (message: string, preview: string): ToolExecutionError =>
+  new ToolExecutionError(message, { preview, retryable: true })
+
+const toolRefusal = (message: string, preview?: string): ToolExecutionError =>
+  new ToolExecutionError(
+    message,
+    preview === undefined ? { retryable: false } : { preview, retryable: false }
+  )
 
 export interface SharedLaunchBudget {
   readonly reserve: () => number
