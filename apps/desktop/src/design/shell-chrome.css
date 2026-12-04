@@ -76,7 +76,7 @@
 }
 
 .stage-grain__pool[data-pool="default"] {
-  opacity: calc(0.3 * var(--stage-dim));
+  opacity: 0;
   background: radial-gradient(
     ellipse 150% 115% at 50% 85%,
     var(--stage-pool-light) 0%,
@@ -135,7 +135,7 @@
 }
 
 .stage-grain[data-centered="true"] > .stage-grain__pool[data-pool="centered"] {
-  opacity: var(--stage-dim);
+  opacity: calc(1 * var(--stage-dim));
 }
 
 .stage-grain[data-dimmed="true"] {

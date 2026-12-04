@@ -96,21 +96,21 @@ interface TintRule {
 
 export const TINT_GROUNDS = {
   paper: { light: "#ffffff", dark: "#161618" },
-  bubble: { light: "#f4f4f6", dark: "#26262b" }
+  bubble: { light: "#f4f4f6", dark: "#212125" }
 } as const;
 
 const TINT_RULES: Record<TintSurface, Record<Theme, TintRule>> = {
   wash: {
     light: { lightness: 0.972, ground: TINT_GROUNDS.paper.light, deltaE: 5 },
-    dark: { lightness: 0.214, ground: TINT_GROUNDS.paper.dark, deltaE: 5 }
+    dark: { lightness: 0.206, ground: TINT_GROUNDS.paper.dark, deltaE: 6.8 }
   },
   bubble: {
     light: { lightness: 0.952, ground: TINT_GROUNDS.bubble.light, deltaE: 4.5 },
-    dark: { lightness: 0.3, ground: TINT_GROUNDS.bubble.dark, deltaE: 6 }
+    dark: { lightness: 0.28, ground: TINT_GROUNDS.bubble.dark, deltaE: 6.5 }
   },
   edge: {
     light: { lightness: 0.9, ground: TINT_GROUNDS.bubble.light, deltaE: 9 },
-    dark: { lightness: 0.34, ground: TINT_GROUNDS.bubble.dark, deltaE: 9 }
+    dark: { lightness: 0.32, ground: TINT_GROUNDS.bubble.dark, deltaE: 7.5 }
   },
   halo: {
     light: { lightness: 0.93, ground: TINT_GROUNDS.paper.light, deltaE: 9 },

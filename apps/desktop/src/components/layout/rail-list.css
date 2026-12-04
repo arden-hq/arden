@@ -38,7 +38,7 @@
   opacity: 0.35;
 }
 .workspace-rail .spaces__row {
-  --row-selected-bg: var(--control-selected-bg);
+  --row-selected-bg: var(--rail-selected-bg);
   --row-selected-shadow:
     inset 0 0 0 var(--border-width) var(--line), inset 0 1px 0 var(--rim-top),
     0 1px 2px var(--shadow-lift-a);
