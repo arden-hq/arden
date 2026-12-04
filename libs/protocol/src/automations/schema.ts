@@ -32,6 +32,7 @@ export const AutomationToolScopeSchema = Schema.Literals([
   "browser",
   "all",
   "space",
+  "prep",
   "memory_capture",
   "chat_summary"
 ] as const)

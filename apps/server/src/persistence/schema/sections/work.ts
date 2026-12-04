@@ -1,6 +1,10 @@
 import type { OperationalSchemaSection } from "../section.js"
 import { TASK_JOB_KEY_TRIGGER } from "../../migrations/0190_space_job_keys.js"
 import { TASK_JOB_KEYS_TABLE } from "../../migrations/0221_retire_task_proposals.js"
+import {
+  SPACE_REVOKE_TASK_ATTEMPTS_TRIGGER,
+  TASK_WORK_MODE_COLUMN
+} from "../../migrations/0222_proactive_prep.js"
 import { TASK_REF_COLUMN, TASK_REF_INDEX } from "../../migrations/0211_space_task_refs.js"
 import { TASK_REVOKE_ATTEMPTS_TRIGGER } from "../../migrations/0205_pending_approvals.js"
 import {
@@ -89,18 +93,7 @@ export const workSchemaSection = {
       CHECK(runs_in = 'background' OR home_session_id IS NOT NULL)
     )`,
     TASK_REVOKE_ATTEMPTS_TRIGGER,
-    `CREATE TRIGGER space_revoke_task_attempts AFTER UPDATE OF archived_at, inference_policy ON spaces
-      WHEN (NEW.archived_at IS NOT NULL AND OLD.archived_at IS NULL)
-        OR (json_extract(OLD.inference_policy, '$.enabled') = 1 AND json_extract(NEW.inference_policy, '$.enabled') = 0)
-      BEGIN
-        UPDATE spaces SET policy_generation = policy_generation + 1 WHERE space_id = NEW.space_id;
-        UPDATE space_tasks SET generation = generation + 1 WHERE space_id = NEW.space_id;
-        UPDATE automation_deliveries SET status = 'discarded',
-          payload = json_set(payload, '$.withdrawal', json_object('at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'reason', 'space_policy_changed'))
-          WHERE status = 'pending' AND json_extract(payload, '$.kind') = 'answer'
-            AND json_extract(payload, '$.context.task.item_id') IN
-              (SELECT item_id FROM space_tasks WHERE space_id = NEW.space_id);
-      END`,
+    SPACE_REVOKE_TASK_ATTEMPTS_TRIGGER,
     `CREATE INDEX idx_space_tasks_space_status
       ON space_tasks(space_id, status, updated_at DESC)`,
     `CREATE INDEX idx_space_tasks_follow_up
@@ -221,6 +214,7 @@ export const workSchemaSection = {
       WHERE status = 'open' AND owner = 'worker' AND next_attempt_at IS NULL`,
     TASK_REF_COLUMN,
     TASK_REF_INDEX,
+    TASK_WORK_MODE_COLUMN,
     TASK_JOB_KEYS_TABLE,
     TASK_JOB_KEY_TRIGGER,
     ...RUN_QUESTIONS_SIDE_INDEXES

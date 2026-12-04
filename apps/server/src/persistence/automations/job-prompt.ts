@@ -1,3 +1,4 @@
+import type { SpaceTaskWorkMode } from "@arden-hq/protocol/spaces/work"
 import type { TaskContract } from "../work/contract.js"
 import type { TaskStateView } from "../work/task-state.js"
 
@@ -55,6 +56,7 @@ export interface TaskWorkerSnapshot {
   readonly blockReason: string | undefined
   readonly status: string
   readonly owner: string
+  readonly workMode: SpaceTaskWorkMode
   readonly blocked: boolean
   readonly waitingOn: string | undefined
   readonly updatedAt: string

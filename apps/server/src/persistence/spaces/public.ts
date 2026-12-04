@@ -39,6 +39,7 @@ export const publicPage = (pagePath: string | null): SpacePage =>
 
 export const publicSpace = (space: SpaceRecord): Space => ({
   inference: space.inference,
+  proactivity: space.proactivity,
   space_id: space.space_id,
   space_ref: space.space_ref,
   kind: space.kind,
@@ -80,6 +81,7 @@ export const publicDetail = (detail: SpaceDetailRecord): SpaceDetail => ({
       ? { kind: SPACE_CONVERSATION.unopened }
       : { kind: SPACE_CONVERSATION.opened, session_id: detail.conversation_session_id },
   inference: detail.space.inference,
+  proactivity: detail.space.proactivity,
   key: detail.space.space_id,
   space_ref: detail.space.space_ref,
   title: detail.space.name,

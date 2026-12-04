@@ -96,6 +96,7 @@ import { seedSystemAutomations } from "./system-automations.js"
 import {
   type BatchedEvent,
   type EventBatch,
+  eventBatchCount,
   eventItemIds,
   screenedBatch
 } from "../automations/event-batch.js"
@@ -485,6 +486,7 @@ const makeEventScreens = (
                   kind: AUTOMATION_EVENT_SCREEN_KIND.run,
                   triggerContext,
                   itemIds: eventItemIds(screened),
+                  eventCount: eventBatchCount(screened),
                   rules
                 } as const)
           })

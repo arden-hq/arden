@@ -46,6 +46,9 @@ export const eventItemIds = (batch: EventBatch | undefined): ReadonlyArray<strin
         .filter((e) => isItemEventType(e.event_type))
         .map((e) => e.event_key)
 
+export const eventBatchCount = (batch: EventBatch | undefined): number =>
+  batch === undefined ? 0 : batch.events.length + batch.overflow.length
+
 const identityOf = (e: BatchedEvent): string => {
   const chat = e.context["chat"]
   return e.event_type === AUTOMATION_EVENT_TYPE.chat_quiet &&

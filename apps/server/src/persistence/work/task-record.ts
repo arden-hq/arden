@@ -17,7 +17,8 @@ import {
   TaskCommentKindSchema,
   TaskOwnerSchema,
   TaskRunsInSchema,
-  TaskWaitingOnSchema
+  TaskWaitingOnSchema,
+  TaskWorkModeSchema
 } from "@arden-hq/protocol/effect/spaces/work"
 import { WikiPageIdSchema } from "@arden-hq/protocol/effect/wiki"
 import {
@@ -104,6 +105,7 @@ export const TaskRecordSchema = withExtras({
   stop_kind: Null(S.Literals(["restart", "cancelled", "stalled", "failed"])),
   owner: TaskOwnerSchema,
   runs_in: TaskRunsInSchema,
+  work_mode: TaskWorkModeSchema,
   token_budget: Null(Pos),
   blocked: S.Boolean,
   waiting_on: Null(TaskWaitingOnSchema),

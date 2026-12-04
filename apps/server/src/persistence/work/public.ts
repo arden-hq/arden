@@ -193,6 +193,7 @@ export const publicTask = (t: TaskRecord): SpaceTask => {
     hold: tag(t.hold, TASK_HOLD.none, TASK_HOLD.held, (h) => h),
     owner: t.owner,
     runs_in: t.runs_in,
+    work_mode: t.work_mode,
     token_budget: tag(t.token_budget, TOKEN_CAP.uncapped, TOKEN_CAP.capped, (tokens) => ({
       tokens
     })),

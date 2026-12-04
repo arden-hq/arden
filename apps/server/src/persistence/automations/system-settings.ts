@@ -6,7 +6,7 @@ import {
   type AutomationTriggerSpec
 } from "@arden-hq/protocol/automations"
 import {
-  isItemEventType,
+  isProactiveEventType,
   SYSTEM_PROMPT_EDIT,
   SYSTEM_TRIGGER_SCOPE,
   TRIGGERS_SOURCE,
@@ -99,7 +99,7 @@ export const systemTakesTrigger = (
     case SYSTEM_TRIGGER_SCOPE.any:
       return true
     case SYSTEM_TRIGGER_SCOPE.item_events:
-      return trigger.type === TRIGGER_TYPE.event && isItemEventType(trigger.event_type)
+      return trigger.type === TRIGGER_TYPE.event && isProactiveEventType(trigger.event_type)
   }
 }
 

@@ -5,6 +5,7 @@ import { TOOL_DISPLAY_TITLE } from "../../execution/tool-call-presentation.js"
 import { mergeToolsets, withoutTools } from "../../execution/toolset-middleware.js"
 import type { Memory } from "../../memory/service.js"
 import type { HandlerItemDataOf } from "../../persistence/automations/handler-item.js"
+import { AUTOMATION_EVENT_TYPE } from "@arden-hq/protocol/automations"
 import {
   AutomationId,
   EVENTS_AUTOMATION_ID,
@@ -60,6 +61,9 @@ const WIKI_MAINTENANCE_AUTOMATION_ID = AutomationId.make("builtin-wiki-maintenan
 
 const DEFAULT_EVENTS_RULE =
   "Something I'd want to know about or act on. Not newsletters, receipts or routine notices."
+
+const DEFAULT_APPROACHING_RULE =
+  "A meeting, deadline or event coming up where preparing context, notes or follow-ups would help. Not solo blocks, reminders or routine holds."
 
 const TIDY_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "session_read",
@@ -241,7 +245,8 @@ type PostItemResolution =
 const resolvePostItemIds = (
   itemRefs: ReadonlyArray<string> | undefined,
   batchItemIds: ReadonlyArray<string>,
-  postCount: number
+  postCount: number,
+  hasNonItemEvents: boolean
 ): PostItemResolution => {
   if (itemRefs !== undefined) {
     if (itemRefs.length === 0)
@@ -262,11 +267,13 @@ const resolvePostItemIds = (
       }
     return { ok: true, itemIds: [...matched] }
   }
-  if (postCount > 1)
+  if (postCount > 1) {
+    if (batchItemIds.length === 0 || hasNonItemEvents) return { ok: true, itemIds: [] }
     return {
       ok: false,
       error: "Multiple post_message calls in one run must each include item_refs from the batch"
     }
+  }
   return { ok: true, itemIds: batchItemIds }
 }
 
@@ -278,7 +285,10 @@ export const makeEventsRunner = (services: {
 }): AutomationRunner =>
   Effect.fn("EventsRunner")(function* (job) {
     const itemIds = job.payload.handler === SYSTEM_HANDLER.events ? job.payload.itemIds : []
-    if (itemIds.length === 0) return jobResult.withoutRun("no_input", "Nothing arrived to check")
+    const eventCount = job.payload.handler === SYSTEM_HANDLER.events ? job.payload.eventCount : 0
+    if (itemIds.length === 0 && eventCount === 0)
+      return jobResult.withoutRun("no_input", "Nothing arrived to check")
+    const hasNonItemEvents = eventCount > itemIds.length
     const sessionId =
       job.payload.chatRun?.sessionId ?? (yield* services.queue.prepareRunSession(job))
     const rules = job.payload.handler === SYSTEM_HANDLER.events ? job.payload.rules : []
@@ -318,7 +328,12 @@ export const makeEventsRunner = (services: {
       readonly itemIds: ReadonlyArray<string>
     }> = []
     for (const entry of decoded) {
-      const resolved = resolvePostItemIds(entry.post.item_refs, itemIds, decoded.length)
+      const resolved = resolvePostItemIds(
+        entry.post.item_refs,
+        itemIds,
+        decoded.length,
+        hasNonItemEvents
+      )
       if (!resolved.ok) return jobResult.failed(resolved.error, observed.result, run)
       attributed.push({ ...entry, itemIds: resolved.itemIds })
     }
@@ -344,15 +359,24 @@ export const eventsHandler: SystemAutomationHandler<"events"> = {
     automationId: EVENTS_AUTOMATION_ID,
     name: "Events",
     description:
-      "Post in the right Space when a mail, a notification or a calendar change matters to you.",
+      "Post in the right Space when an email, notification, calendar change or upcoming event matters to you.",
     prompt: PROMPTS.events,
     handler: "events",
-    triggers: ITEM_EVENTS.map((event_type) => ({
-      type: "event" as const,
-      event_type,
-      run_only_if: { kind: "sentence" as const, sentence: DEFAULT_EVENTS_RULE },
-      condition: { kind: "none" as const }
-    })),
+    triggers: [
+      ...ITEM_EVENTS.map((event_type) => ({
+        type: "event" as const,
+        event_type,
+        run_only_if: { kind: "sentence" as const, sentence: DEFAULT_EVENTS_RULE },
+        condition: { kind: "none" as const }
+      })),
+      {
+        type: "event" as const,
+        event_type: AUTOMATION_EVENT_TYPE.event_approaching,
+        lead: { kind: "default" as const },
+        run_only_if: { kind: "sentence" as const, sentence: DEFAULT_APPROACHING_RULE },
+        condition: { kind: "none" as const }
+      }
+    ],
     enabled: true,
     cooldownMinutes: 2,
     toolScope: "read_only",

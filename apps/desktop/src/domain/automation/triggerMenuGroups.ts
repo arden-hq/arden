@@ -1,8 +1,8 @@
 import {
   AUTOMATION_EVENTS,
-  ITEM_EVENTS,
+  PROACTIVE_EVENTS,
   SYSTEM_TRIGGER_SCOPE,
-  isItemEventType,
+  isProactiveEventType,
   type AutomationEventType,
   type SystemTriggerScope
 } from "@arden-hq/protocol/automations";
@@ -45,10 +45,10 @@ export function triggerChoicesForScope(
   scope: SystemTriggerScope
 ): TriggerScopeChoices {
   if (scope === SYSTEM_TRIGGER_SCOPE.item_events) {
-    const offered = catalog.filter(isItemEventType);
+    const offered = catalog.filter(isProactiveEventType);
     return {
       includeTimeAndActivity: false,
-      offered: offered.length > 0 ? offered : [...ITEM_EVENTS],
+      offered: offered.length > 0 ? offered : [...PROACTIVE_EVENTS],
       internal: [],
       includeMcpEvents: false
     };

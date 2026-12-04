@@ -6,6 +6,7 @@ import type {
   CreateSpaceInput,
   SpaceArchiveResponse,
   SpaceKind,
+  SpaceProactivity,
   SpacesOverview,
   TaskInferencePolicy,
   UpdateSpaceInput
@@ -20,6 +21,7 @@ export type SpaceInstructionsSource = (typeof INSTRUCTIONS_SOURCE)[keyof typeof 
 
 export interface SpaceRecord {
   readonly inference: TaskInferencePolicy
+  readonly proactivity: SpaceProactivity
   readonly space_id: string
   readonly space_ref: string
   readonly kind: SpaceKind

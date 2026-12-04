@@ -95,6 +95,7 @@ import {
   useTaskStore
 } from "@/stores/tasks";
 import { SpaceLoadState } from "./SpaceRoom";
+import { SpaceProactivitySetting } from "./SpaceProactivitySetting";
 import { useSpacePanelPlaceMoved } from "@/features/spaces/hooks/useSpacePanelPlaceMoved";
 
 const SPACE_TABS: readonly SpacePanelTab[] = ["general", "chats", "tasks", "automations"];
@@ -265,6 +266,11 @@ function SpaceTabBody({
   return (
     <SurfaceBody>
       <SpaceInstructions key={detail.key} spaceKey={detail.key} />
+      <SpaceProactivitySetting
+        key={`proactivity:${detail.key}`}
+        detail={detail}
+        mutable={mutable}
+      />
       <SpaceLinks detail={detail} onOpenRules={onOpenRules} />
     </SurfaceBody>
   );

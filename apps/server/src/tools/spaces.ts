@@ -1,6 +1,10 @@
 import { countOf, quoted } from "@arden-hq/std/count"
 import type { ToolContext, ToolExecutionError } from "@arden-hq/loop"
-import { SpaceInstructionsTextSchema, SpaceNameSchema } from "@arden-hq/protocol/effect/spaces"
+import {
+  SpaceInstructionsTextSchema,
+  SpaceNameSchema,
+  SpaceProactivitySchema
+} from "@arden-hq/protocol/effect/spaces"
 import {
   SPACE_CHANGE,
   SPACE_EXPECTED,
@@ -163,7 +167,8 @@ const publicSpace = (space: PersistedSpace) => ({
   name: space.name,
   instructions: space.instructions,
   page_path: space.page_path,
-  inference: space.inference
+  inference: space.inference,
+  proactivity: space.proactivity
 })
 const indented = (text: string) =>
   text
@@ -183,7 +188,7 @@ const spaceInstructionsText = (
 }
 
 const spaceListEntry = (space: ReturnType<typeof publicSpace>, limit: number | undefined): string =>
-  `- ${namedLink(space.name, spaceUrl(space))}${space.page_path === null ? "" : ` — ${namedLink("Memory", `arden:memory/${space.page_path.split("/").map(encodeURIComponent).join("/")}`)}`} · space_ref ${space.space_ref}\n${spaceInstructionsText(space, limit)}`
+  `- ${namedLink(space.name, spaceUrl(space))}${space.page_path === null ? "" : ` — ${namedLink("Memory", `arden:memory/${space.page_path.split("/").map(encodeURIComponent).join("/")}`)}`} · space_ref ${space.space_ref} · proactivity ${space.proactivity}\n${spaceInstructionsText(space, limit)}`
 
 const makeSpaceTools = (services: SpaceToolServices): ReadonlyArray<ServerTool> => [
   defineServerTool({
@@ -432,6 +437,10 @@ const patchSchema = Schema.Struct({
   instructions: optDesc(
     Schema.NullOr(SpaceInstructionsTextSchema),
     "Complete replacement of the Space instructions, or null to clear them. Start from the current instructions space_list shows and keep every part the user did not ask to change."
+  ),
+  proactivity: optDesc(
+    SpaceProactivitySchema,
+    "How proactive Arden should be for incoming events in this Space: notify (post alerts only), prepare (post and run read-only prep homework), or act (post and run full Space Tasks). Omit to keep current."
   )
 }).annotate({
   description: "Only changed settings; preserve settings the user did not ask to change."
@@ -449,7 +458,10 @@ const patchChanges = (patch: typeof patchSchema.Type): ReadonlyArray<SpaceChange
               ? { kind: SPACE_INSTRUCTIONS_INPUT.cleared }
               : { kind: SPACE_INSTRUCTIONS_INPUT.written, text: patch.instructions }
         }
-      ])
+      ]),
+  ...(patch.proactivity === undefined
+    ? []
+    : [{ kind: SPACE_CHANGE.proactivity, proactivity: patch.proactivity }])
 ]
 
 const spaceResult = (space: PersistedSpace, preview: string) => {

@@ -13,6 +13,7 @@ import {
   type SpaceTaskEventType,
   SPACE_TASK_CAPTURE_BASIS,
   SPACE_TASK_RUNS_IN,
+  SPACE_TASK_WORK_MODE,
   type SpaceTaskActor
 } from "@arden-hq/protocol/spaces/work"
 import { SpaceTaskCaptureInputSchema } from "@arden-hq/protocol/effect/spaces/work"
@@ -189,6 +190,7 @@ export const makeWorkCaptureSql = ({
       if (runId) yield* assertRunTaskAuthority(sql, runId)
       yield* requireScope(scope)
       const runsIn = validInput.runs_in ?? "background"
+      const workMode = validInput.work_mode ?? SPACE_TASK_WORK_MODE.full
       const filedFrom =
         fromChat !== undefined && (yield* isOrdinaryChat(sql, fromChat)) ? fromChat : undefined
       const home = scope.kind === TASK_SCOPE.chat ? scope.sessionId : filedFrom
@@ -212,14 +214,14 @@ export const makeWorkCaptureSql = ({
       const [row] = yield* sql<WorkItemRow>`
         INSERT INTO space_tasks (
           item_id, task_ref, space_id, home_session_id, stable_key, text, body, status, owner,
-          runs_in, token_budget, blocked, waiting_on, due_at, next_attempt_at, created_at,
+          runs_in, work_mode, token_budget, blocked, waiting_on, due_at, next_attempt_at, created_at,
           updated_at, completed_at, created_by, seq, block_count, capture,
           origin_message_id, original_body
         ) VALUES (
           ${itemId}, ${taskRef}, ${scope.kind === TASK_SCOPE.space ? scope.spaceId : null},
           ${home ?? null}, ${validInput.key}, ${validInput.text},
           ${validInput.body ?? null}, 'open', ${validInput.owner ?? "worker"},
-          ${runsIn}, ${validInput.token_budget ?? null},
+          ${runsIn}, ${workMode}, ${validInput.token_budget ?? null},
           0, NULL, NULL, NULL, ${now}, ${now}, NULL, ${actor},
           (SELECT COALESCE(MAX(item.seq), 0) + 1 FROM space_tasks AS item WHERE ${taskScopeSql(sql, scope)}),
           0, ${JSON.stringify(validCapture)}, ${originMessageId ?? null}, ${originalBody}

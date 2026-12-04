@@ -1,3 +1,4 @@
+import { SPACE_CHANGE, SPACE_EXPECTED, SPACE_PROACTIVITY } from "@arden-hq/protocol/spaces"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { ConnectionItemStore } from "../src/persistence/connections/store.js"
@@ -79,8 +80,10 @@ it("a post to a Space whose inference is off arrives without its Task", async ()
     Effect.gen(function* () {
       const { sql, spaces, post, drain, message } = yield* setup
       const quiet = yield* spaces.create({ name: "Quiet", instructions: { kind: "unwritten" } })
-      yield* sql`UPDATE spaces SET inference_policy = json_set(inference_policy, '$.enabled', json('false'))
-        WHERE space_id = ${quiet.space_id}`
+      yield* spaces.update(quiet.space_id, {
+        expected: { kind: SPACE_EXPECTED.at, updated_at: quiet.updated_at },
+        changes: [{ kind: SPACE_CHANGE.proactivity, proactivity: SPACE_PROACTIVITY.notify }]
+      })
       const posted = yield* post(1, {
         spaceId: quiet.space_id,
         text: "The bank wrote back.",

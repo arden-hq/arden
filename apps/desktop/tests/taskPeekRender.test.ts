@@ -38,6 +38,7 @@ const taskWithSource: SpaceTask = {
   status: "open",
   owner: "worker",
   runs_in: "background",
+  work_mode: "full",
   home_chat: { kind: HOME_CHAT.chat, session_id: "chat-1" },
   token_budget: { kind: "capped", tokens: 250_000 },
   block: { kind: TASK_BLOCK.unblocked },

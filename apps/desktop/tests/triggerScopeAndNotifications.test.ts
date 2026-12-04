@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   AUTOMATION_EVENT_TYPE,
-  ITEM_EVENTS,
+  PROACTIVE_EVENTS,
   SYSTEM_TRIGGER_SCOPE,
   type AutomationEventType
 } from "@arden-hq/protocol/automations";
@@ -17,11 +17,12 @@ import { triggerChoicesForScope } from "@/domain/automation/triggerMenuGroups";
 const ALL_EVENTS: readonly AutomationEventType[] = Object.values(AUTOMATION_EVENT_TYPE);
 
 describe("triggerChoicesForScope", () => {
-  test("item_events scope restricts Events trigger picker to email, github, and calendar items", () => {
+  test("item_events scope restricts Events trigger picker to proactive email, github, and calendar events", () => {
     const scoped = triggerChoicesForScope(ALL_EVENTS, SYSTEM_TRIGGER_SCOPE.item_events);
     expect(scoped).toEqual({
       includeTimeAndActivity: false,
       offered: [
+        AUTOMATION_EVENT_TYPE.event_approaching,
         AUTOMATION_EVENT_TYPE.calendar_changed,
         AUTOMATION_EVENT_TYPE.email_received,
         AUTOMATION_EVENT_TYPE.github_received
@@ -31,7 +32,7 @@ describe("triggerChoicesForScope", () => {
     });
     expect(triggerChoicesForScope([], SYSTEM_TRIGGER_SCOPE.item_events)).toEqual({
       includeTimeAndActivity: false,
-      offered: [...ITEM_EVENTS],
+      offered: [...PROACTIVE_EVENTS],
       internal: [],
       includeMcpEvents: false
     });

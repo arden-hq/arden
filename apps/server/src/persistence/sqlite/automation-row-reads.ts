@@ -317,6 +317,7 @@ const SCOPE_LABELS: Record<AutomationToolScope, string> = {
   browser: "Browser on this Mac",
   all: "All tools",
   space: "Space tools",
+  prep: "Prepare",
   memory_capture: "Memory capture",
   chat_summary: "Chat summary"
 }

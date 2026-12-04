@@ -2,7 +2,9 @@ import { STORE_REASON } from "../errors.js"
 import { ROLE } from "@arden-hq/std/message-vocabulary"
 import { sha256Hex } from "@arden-hq/std/hash"
 import type { ChatProjectionEvent } from "@arden-hq/protocol"
-import { TaskInferencePolicySchema } from "@arden-hq/protocol/effect/spaces"
+import { SpaceProactivitySchema } from "@arden-hq/protocol/effect/spaces"
+import { SPACE_PROACTIVITY } from "@arden-hq/protocol/spaces"
+import { SPACE_TASK_WORK_MODE } from "@arden-hq/protocol/spaces/work"
 import { Clock, Effect, Option, Schema } from "effect"
 import { nextOutboxRetry, OUTBOX_RETRY_DECISION } from "../../runtime/outbox.js"
 import { DELIVERY_OUTBOX, notifyDeliveryAfterCommit } from "../../runtime/delivery-scheduler.js"
@@ -28,7 +30,6 @@ import { mainSpaceId } from "./space-row.js"
 import { messageQuote } from "./turns.js"
 import { chatHasActiveWork } from "./session-archive.js"
 import { eventThreadLiveSql } from "./events.js"
-import { decodeJson } from "./json.js"
 import { liftChat } from "./session-rows.js"
 import { ensureSpaceConversationInTransaction } from "./space-jobs.js"
 import { makeWorkCaptureSql } from "./work-capture.js"
@@ -51,6 +52,7 @@ export const postDeliveryId = (attemptId: number, toolCallId?: string): string =
   sha256Hex(toolCallId === undefined ? `post:${attemptId}` : `post:${attemptId}:${toolCallId}`)
 
 const POST_ATTEMPTS = 10
+const DEFAULT_PREP_TASK_TOKEN_BUDGET = 120_000
 
 const postMessageId = (deliveryId: string): string => `post:${deliveryId}`
 
@@ -291,12 +293,12 @@ export const makePostStore = ({
           json_object('at', ${at}, 'reason', ${reason}))
       WHERE delivery_id = ${deliveryId} AND status = 'pending'`
 
-  const inferenceOn = Effect.fn("PostStore.inferenceOn")(function* (spaceId: string) {
-    const row = (yield* sql<{ readonly inference_policy: string }>`
-      SELECT inference_policy FROM spaces WHERE space_id = ${spaceId}`)[0]
-    if (row === undefined) return false
-    const policy = yield* Effect.option(decodeJson(TaskInferencePolicySchema, row.inference_policy))
-    return Option.isSome(policy) && policy.value.enabled
+  const spaceProactivity = Effect.fn("PostStore.spaceProactivity")(function* (spaceId: string) {
+    const row = (yield* sql<{ readonly proactivity: string }>`
+      SELECT proactivity FROM spaces WHERE space_id = ${spaceId}`)[0]
+    if (row === undefined) return SPACE_PROACTIVITY.notify
+    const decoded = Schema.decodeUnknownOption(SpaceProactivitySchema)(row.proactivity)
+    return Option.isSome(decoded) ? decoded.value : SPACE_PROACTIVITY.notify
   })
 
   const createTask = Effect.fn("PostStore.createTask")(function* (
@@ -305,13 +307,20 @@ export const makePostStore = ({
   ) {
     const task = payload.task
     if (task === undefined) return
-    if (!(yield* inferenceOn(spaceId))) return
-    if (yield* threadTaken(sql, payload.itemIds)) return
+    const proactivity = yield* spaceProactivity(spaceId)
+    if (proactivity === SPACE_PROACTIVITY.notify) return
+    if (payload.itemIds.length > 0 && (yield* threadTaken(sql, payload.itemIds))) return
     const scope = { kind: "space", spaceId } as const
     const parts = postTaskParts(payload, task)
+    const isPrep = proactivity === SPACE_PROACTIVITY.prepare
     yield* work.createInTransaction({
       scope,
-      input: { ...parts.input, key: yield* work.freeKey(scope, task.title) },
+      input: {
+        ...parts.input,
+        key: yield* work.freeKey(scope, task.title),
+        work_mode: isPrep ? SPACE_TASK_WORK_MODE.prep : SPACE_TASK_WORK_MODE.full,
+        ...(isPrep ? { token_budget: DEFAULT_PREP_TASK_TOKEN_BUDGET } : {})
+      },
       actor: "worker",
       taskSources: parts.taskSources,
       capture: parts.capture,

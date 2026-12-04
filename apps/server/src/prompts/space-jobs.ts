@@ -6,6 +6,7 @@ import {
 import { STUCK_AFTER_WAKES } from "../persistence/automations/retry-ladders.js"
 import { signalSourceLabel } from "@arden-hq/protocol/signals"
 import {
+  SPACE_TASK_WORK_MODE,
   WORK_COMMENT_BODY_MAX_CHARS,
   WORK_TASK_BODY_MAX_CHARS
 } from "@arden-hq/protocol/spaces/work"
@@ -102,9 +103,22 @@ export const renderSpaceJobPrompt = ({ task }: SpaceJobPromptContext): string =>
         `Detail: ${jsonLine(task.body, WORK_TASK_BODY_MAX_CHARS)}`,
         `Deadline: ${jsonLine(task.dueAt, STATE_FIELD_LIMIT)}; next check: ${jsonLine(task.nextAttemptAt, STATE_FIELD_LIMIT)}.`,
         `Block reason: ${jsonLine(task.blockReason, 200)}.`,
-        `State: ${jsonLine(task.status, STATE_FIELD_LIMIT)}; owner ${jsonLine(task.owner, STATE_FIELD_LIMIT)}; blocked ${blocked}; updated ${jsonLine(task.updatedAt, STATE_FIELD_LIMIT)}.`
+        `State: ${jsonLine(task.status, STATE_FIELD_LIMIT)}; owner ${jsonLine(task.owner, STATE_FIELD_LIMIT)}; mode ${jsonLine(task.workMode, STATE_FIELD_LIMIT)}; blocked ${blocked}; updated ${jsonLine(task.updatedAt, STATE_FIELD_LIMIT)}.`
       ].join("\n")
     ),
+    task.workMode !== SPACE_TASK_WORK_MODE.prep
+      ? undefined
+      : renderPromptSection(
+          "Homework mode (prep)",
+          [
+            "This Task runs in proactive prep mode: gather context and prepare helpful materials without taking external write actions or nagging the user.",
+            "- Your tool scope is read-only plus Task brief tools (`task_save_result`, `task_finish`, `task_update`, `task_wait`, `task_comment`) and `email_draft` (saves a Gmail draft silently without sending).",
+            "- Use Core Memory, Space Memory, prior threads/docs/items, and read-only tools to assemble concise, concrete context (decisions, open questions, relevant links, and suggested next steps).",
+            "- Save the complete brief with `task_save_result`, and optionally save a reply draft with `email_draft` when replying is clearly helpful (if Gmail draft access is unavailable, put the suggested draft in your brief instead).",
+            "- Finish the Task with `task_finish` (citing the saved brief or draft as evidence) and keep your final message to one crisp sentence with a direct link to the saved brief.",
+            '- If checking the sources turns up nothing useful beyond what the user already saw, cancel the Task with `task_finish(status="cancelled")` or call `report(no_change)` instead of posting filler. Do not ask the user questions unless genuinely blocked.'
+          ].join("\n")
+        ),
     task.sources.length === 0
       ? undefined
       : renderPromptSection(

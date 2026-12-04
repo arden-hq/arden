@@ -65,6 +65,15 @@ export type ItemEventType = (typeof ITEM_EVENTS)[number]
 export const isItemEventType = (value: string): value is ItemEventType =>
   ITEM_EVENTS.some((type) => type === value)
 
+export const PROACTIVE_EVENTS = [
+  ...ITEM_EVENTS,
+  AUTOMATION_EVENT_TYPE.event_approaching
+] as const satisfies ReadonlyArray<AutomationEventType>
+export type ProactiveEventType = (typeof PROACTIVE_EVENTS)[number]
+
+export const isProactiveEventType = (value: string): value is ProactiveEventType =>
+  PROACTIVE_EVENTS.some((type) => type === value)
+
 export const AUTOMATION_EVENT_AUDIENCE = { user: "user", internal: "internal" } as const
 export type AutomationEventAudience =
   (typeof AUTOMATION_EVENT_AUDIENCE)[keyof typeof AUTOMATION_EVENT_AUDIENCE]

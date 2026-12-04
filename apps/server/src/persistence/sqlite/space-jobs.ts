@@ -257,6 +257,7 @@ export const readTaskWorkerContext = Effect.fn("SpaceJobSql.taskWorkerContext")(
     blockReason: task.blocked === 1 ? (task.block_reason ?? undefined) : undefined,
     status: task.status,
     owner: task.owner,
+    workMode: task.work_mode,
     blocked: task.blocked === 1,
     waitingOn: task.waiting_on ?? undefined,
     updatedAt: task.updated_at,

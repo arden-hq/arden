@@ -4,6 +4,12 @@ import { APPROVAL_MODES } from "../permissions/modes.js"
 import { ChatRunningWorkSchema } from "../sessions/schema.js"
 import { SpaceSnapshotSchema, SpaceTaskStatusSchema, TaskOwnerSchema } from "./work/schema.js"
 export const DEFAULT_TASK_INFERENCE_POLICY = { enabled: true } as const
+export const SPACE_PROACTIVITY = {
+  notify: "notify",
+  prepare: "prepare",
+  act: "act"
+} as const
+export const DEFAULT_SPACE_PROACTIVITY = SPACE_PROACTIVITY.prepare
 export const LOCAL_FOLDER_LIMITS = { count: 32, length: 1_000 } as const
 
 export const SPACE_MARK_COLOUR = {
@@ -37,7 +43,8 @@ export const SPACE_CHANGE = {
   name: "name",
   instructions: "instructions",
   mark: "mark",
-  inference: "inference"
+  inference: "inference",
+  proactivity: "proactivity"
 } as const
 export const SPACE_EXPECTED = { latest: "latest", at: "at" } as const
 export const SPACE_UNSEEN = { caught_up: "caught_up", unseen: "unseen" } as const
@@ -50,6 +57,7 @@ export const SpaceNameSchema = Schema.Trim.check(Schema.isMinLength(1), Schema.i
 export const SpaceInstructionsTextSchema = Schema.String.check(Schema.isMaxLength(20_000))
 export const SpaceApprovalModeSchema = Schema.Literals(APPROVAL_MODES)
 export const TaskInferencePolicySchema = Schema.Struct({ enabled: Schema.Boolean })
+export const SpaceProactivitySchema = Schema.Literals(Object.values(SPACE_PROACTIVITY))
 
 const unit = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
 
@@ -98,6 +106,7 @@ const SpaceStateSchema = Schema.Union([
 
 export const SpaceSchema = withExtras({
   inference: TaskInferencePolicySchema,
+  proactivity: SpaceProactivitySchema,
   space_id: Schema.NonEmptyString,
   space_ref: Schema.NonEmptyString,
   kind: SpaceKindSchema,
@@ -145,6 +154,10 @@ const SpaceChangeSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(SPACE_CHANGE.inference),
     inference: TaskInferencePolicySchema
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(SPACE_CHANGE.proactivity),
+    proactivity: SpaceProactivitySchema
   })
 ]).pipe(Schema.toTaggedUnion("kind"))
 
@@ -271,6 +284,7 @@ const SpaceConversationSchema = Schema.Union([
 export const SpaceDetailSchema = Schema.Struct({
   conversation: SpaceConversationSchema,
   inference: TaskInferencePolicySchema,
+  proactivity: SpaceProactivitySchema,
   key: Schema.String,
   space_ref: Schema.String,
   title: Schema.String,
@@ -293,6 +307,7 @@ export type SpaceDetail = typeof SpaceDetailSchema.Type
 export type SpaceConversationResponse = typeof SpaceConversationResponseSchema.Type
 
 export type TaskInferencePolicy = typeof TaskInferencePolicySchema.Type
+export type SpaceProactivity = typeof SpaceProactivitySchema.Type
 export type SpaceMarkColour = (typeof SPACE_MARK_COLOUR)[keyof typeof SPACE_MARK_COLOUR]
 export type SpaceMarkMedium = (typeof SPACE_MARK_MEDIUM)[keyof typeof SPACE_MARK_MEDIUM]
 export type SpaceMarkColourChoice = typeof SpaceMarkColourChoiceSchema.Type

@@ -1,5 +1,6 @@
 import type { OperationalSchemaSection } from "../section.js"
 import { AUTOMATION_CONFIG_REVISIONS_TRIGGERS } from "../../migrations/0221_retire_task_proposals.js"
+import { SPACE_REVISIONS_TRIGGERS } from "../../migrations/0222_proactive_prep.js"
 
 export const contextHistorySchemaSection = {
   name: "context.history",
@@ -76,16 +77,7 @@ export const contextHistorySchemaSection = {
       recorded_at TEXT NOT NULL,
       PRIMARY KEY (space_id, version)
     )`,
-    `CREATE TRIGGER space_revisions_insert AFTER INSERT ON spaces WHEN 1
-      BEGIN
-        INSERT INTO space_revisions (space_id, version, kind, state_json, recorded_at) SELECT NEW.space_id, COALESCE((SELECT MAX(version) FROM space_revisions WHERE space_id = NEW.space_id), 0) + 1, 'created', json_object('name', NEW.name, 'instructions', NEW.instructions, 'instructions_source', NEW.instructions_source, 'page_path', NEW.page_path, 'page_id', NEW.page_id, 'inference_policy', NEW.inference_policy, 'archived_at', NEW.archived_at), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE 1;
-      END`,
-    `CREATE TRIGGER space_revisions_update BEFORE UPDATE OF name, instructions, instructions_source, page_path, page_id, inference_policy, archived_at ON spaces
-      WHEN (1) AND json_object('name', OLD.name, 'instructions', OLD.instructions, 'instructions_source', OLD.instructions_source, 'page_path', OLD.page_path, 'page_id', OLD.page_id, 'inference_policy', OLD.inference_policy, 'archived_at', OLD.archived_at) IS NOT json_object('name', NEW.name, 'instructions', NEW.instructions, 'instructions_source', NEW.instructions_source, 'page_path', NEW.page_path, 'page_id', NEW.page_id, 'inference_policy', NEW.inference_policy, 'archived_at', NEW.archived_at)
-      BEGIN
-        INSERT INTO space_revisions (space_id, version, kind, state_json, recorded_at) SELECT OLD.space_id, COALESCE((SELECT MAX(version) FROM space_revisions WHERE space_id = OLD.space_id), 0) + 1, 'baseline', json_object('name', OLD.name, 'instructions', OLD.instructions, 'instructions_source', OLD.instructions_source, 'page_path', OLD.page_path, 'page_id', OLD.page_id, 'inference_policy', OLD.inference_policy, 'archived_at', OLD.archived_at), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE NOT EXISTS (SELECT 1 FROM space_revisions WHERE space_id = OLD.space_id);
-        INSERT INTO space_revisions (space_id, version, kind, state_json, recorded_at) SELECT NEW.space_id, COALESCE((SELECT MAX(version) FROM space_revisions WHERE space_id = NEW.space_id), 0) + 1, 'changed', json_object('name', NEW.name, 'instructions', NEW.instructions, 'instructions_source', NEW.instructions_source, 'page_path', NEW.page_path, 'page_id', NEW.page_id, 'inference_policy', NEW.inference_policy, 'archived_at', NEW.archived_at), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE 1;
-      END`,
+    ...SPACE_REVISIONS_TRIGGERS,
     `CREATE TRIGGER space_revisions_immutable_update BEFORE UPDATE ON space_revisions
       BEGIN SELECT RAISE(ABORT, 'Context history versions are immutable'); END`,
     `CREATE TABLE session_revisions (

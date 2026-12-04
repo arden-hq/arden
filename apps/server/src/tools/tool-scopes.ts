@@ -37,6 +37,7 @@ const WORKER_EXCLUDED_SOURCES = new Set([
 
 const OUTCOME_SCOPES: ReadonlySet<ToolScopeKey> = new Set([
   "worker",
+  "prep",
   "read_only",
   "reports",
   "browser",
@@ -59,6 +60,7 @@ const SCOPE_RULES: Record<
     matches: (metadata) => readsOnly(metadata) || !WORKER_EXCLUDED_SOURCES.has(metadata.source)
   },
   read_only: { internal: false, matches: readsOnly },
+  prep: { internal: false, matches: readsOnly },
   reports: { internal: false, matches: readsOnly },
   browser: {
     internal: false,
@@ -111,6 +113,7 @@ export const scopedToolNames = (
     browser: scopeNames("browser"),
     all: scopeNames("all"),
     space: scopeNames("space"),
+    prep: scopeNames("prep"),
     memory_capture: scopeNames("memory_capture"),
     chat_summary: scopeNames("chat_summary"),
     agent_research: scopeNames("agent_research"),

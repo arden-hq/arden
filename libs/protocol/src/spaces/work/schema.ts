@@ -63,6 +63,7 @@ export const EVENT_CONTENT = { summary: "summary", result: "result" } as const
 export const SPACE_TASK_WAITING_ON = { you: "you", external: "external" } as const
 export const SPACE_TASK_OWNER = { worker: "worker", user: "user", external: "external" } as const
 export const SPACE_TASK_RUNS_IN = { chat: "chat", background: "background" } as const
+export const SPACE_TASK_WORK_MODE = { full: "full", prep: "prep" } as const
 export const SPACE_TASK_CAPTURE_BASIS = {
   explicit: "explicit",
   long_horizon: "long_horizon",
@@ -131,6 +132,7 @@ export const SpaceTaskActivitySchema = Schema.Literals(Object.values(TASK_ACTIVI
 export const TaskWaitingOnSchema = Schema.Literals(Object.values(SPACE_TASK_WAITING_ON))
 export const TaskOwnerSchema = Schema.Literals(Object.values(SPACE_TASK_OWNER))
 export const TaskRunsInSchema = Schema.Literals(Object.values(SPACE_TASK_RUNS_IN))
+export const TaskWorkModeSchema = Schema.Literals(Object.values(SPACE_TASK_WORK_MODE))
 export const SpaceTaskEventTypeSchema = Schema.Literals(Object.values(SPACE_TASK_EVENT_TYPE))
 export const isSpaceTaskEventType = Schema.is(SpaceTaskEventTypeSchema)
 export const SpaceTaskEventContentKindSchema = Schema.Literals(Object.values(EVENT_CONTENT))
@@ -437,6 +439,7 @@ const spaceTaskFields = {
   ]).pipe(Schema.toTaggedUnion("kind")),
   owner: TaskOwnerSchema,
   runs_in: TaskRunsInSchema,
+  work_mode: TaskWorkModeSchema,
   token_budget: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("uncapped") }),
     Schema.Struct({ kind: Schema.Literal("capped"), tokens: Schema.Number })
@@ -655,6 +658,7 @@ export type SpaceTaskActor = typeof SpaceTaskCreatedBySchema.Type
 export type SpaceTaskStopKind = typeof SpaceTaskStopKindSchema.Type
 export type SpaceTaskWaitingOn = typeof TaskWaitingOnSchema.Type
 export type SpaceTaskRunsIn = typeof TaskRunsInSchema.Type
+export type SpaceTaskWorkMode = typeof TaskWorkModeSchema.Type
 export type SpaceTaskCaptureInput = typeof SpaceTaskCaptureInputSchema.Type
 export type SourceRevision = typeof SourceRevisionSchema.Type
 export type SpaceTaskSource = typeof SpaceTaskSourceSchema.Type

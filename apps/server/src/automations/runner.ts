@@ -580,6 +580,7 @@ export const withScreenedEvents = (
   screened: {
     readonly triggerContext: string
     readonly itemIds: ReadonlyArray<string>
+    readonly eventCount: number
     readonly rules: ReadonlyArray<string>
   }
 ): ClaimedAutomationJobLease => {
@@ -592,7 +593,12 @@ export const withScreenedEvents = (
     ...job,
     payload:
       payload.handler === SYSTEM_HANDLER.events
-        ? { ...payload, itemIds: screened.itemIds, rules: screened.rules }
+        ? {
+            ...payload,
+            itemIds: screened.itemIds,
+            eventCount: screened.eventCount,
+            rules: screened.rules
+          }
         : payload
   }
 }

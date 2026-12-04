@@ -76,6 +76,7 @@ export type AutomationEventScreenOutcome =
       readonly kind: typeof AUTOMATION_EVENT_SCREEN_KIND.run
       readonly triggerContext: string
       readonly itemIds: ReadonlyArray<string>
+      readonly eventCount: number
       readonly rules: ReadonlyArray<string>
     }
 
@@ -97,6 +98,7 @@ export type AutomationJobHandler =
   | {
       readonly handler: "events"
       readonly itemIds: ReadonlyArray<string>
+      readonly eventCount: number
       readonly rules: ReadonlyArray<string>
     }
 

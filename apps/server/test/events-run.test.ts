@@ -514,7 +514,13 @@ it("a job with no item to check ends without starting a run", async () => {
       const lease = yield* arrive("mail-1")
       const empty = {
         ...lease,
-        payload: { ...lease.payload, handler: "events" as const, itemIds: [], rules: [] }
+        payload: {
+          ...lease.payload,
+          handler: "events" as const,
+          itemIds: [],
+          eventCount: 0,
+          rules: []
+        }
       }
       const { result, runs } = yield* runEvents(empty, [])
       expect(result).toMatchObject({

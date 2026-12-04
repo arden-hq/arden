@@ -16,6 +16,7 @@ import {
   ITEM_EVENTS,
   SYSTEM_TRIGGER_SCOPE,
   isItemEventType,
+  isProactiveEventType,
   type SystemTriggerScope
 } from "@arden-hq/protocol/automations"
 import { Context, type Effect, Schema } from "effect"
@@ -42,7 +43,13 @@ export type AutomationId = typeof AutomationId.Type
 export const DAILY_SUMMARY_AUTOMATION_ID = AutomationId.make("builtin-daily-summary")
 export const EVENTS_AUTOMATION_ID = AutomationId.make("builtin-urgent-events")
 
-export { ITEM_EVENTS, SYSTEM_TRIGGER_SCOPE, isItemEventType, type SystemTriggerScope }
+export {
+  ITEM_EVENTS,
+  SYSTEM_TRIGGER_SCOPE,
+  isItemEventType,
+  isProactiveEventType,
+  type SystemTriggerScope
+}
 
 export const SYSTEM_PROMPT_EDIT = { owner: "owner", fixed: "fixed" } as const
 export type SystemPromptEdit = (typeof SYSTEM_PROMPT_EDIT)[keyof typeof SYSTEM_PROMPT_EDIT]

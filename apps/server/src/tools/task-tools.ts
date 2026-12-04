@@ -463,7 +463,7 @@ const taskExecution = (
 export const taskWriteMetadata = (displayName: string, preview: string): ServerToolMetadataInput =>
   writeToolMeta({
     effect: "arden_db",
-    scopes: ["worker", "agent_research", "agent_code"],
+    scopes: ["worker", "prep", "agent_research", "agent_code"],
     display_name: displayName,
     approval_preview: preview,
     source: "_spaces",
