@@ -169,3 +169,28 @@ describe("modelsFor a chat-completions provider", () => {
     ).rejects.toThrow(SettingsError)
   })
 })
+
+describe("modelsFor a responses provider", () => {
+  it("declares client tool search alongside hosted web search", async () => {
+    const route = await modelsFor(
+      settings({
+        provider: {
+          kind: "responses",
+          baseUrl: "https://api.openai.com/v1",
+          apiKeyEnv: "OPENAI_API_KEY"
+        },
+        model: "gpt-6.2-sol",
+        contextLimit: 128_000
+      }),
+      { env: { OPENAI_API_KEY: "sk-test" }, fetch: serving({}) }
+    )
+    const provider = route.provider
+    if (provider === undefined) throw new Error("no provider")
+    expect(await resolveModelCapabilities({ provider, model: "gpt-6.2-sol" })).toMatchObject({
+      hostedTools: ["web_search"],
+      structuredOutput: "native",
+      toolSearch: "client",
+      imageInput: { limits: undefined }
+    })
+  })
+})

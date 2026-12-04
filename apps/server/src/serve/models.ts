@@ -1,3 +1,4 @@
+import { STRUCTURED_OUTPUT_SUPPORT } from "@arden-hq/loop"
 import type { ModelProviderOptions } from "../config/options.js"
 import type { ModelDefinition, ModelHost } from "../models/host.js"
 import {
@@ -287,7 +288,15 @@ export const modelsFor = async (
     return {
       provider: makeOpenAiResponsesProvider({
         baseUrl: provider.baseUrl,
-        credentials: { get: async () => credential }
+        credentials: { get: async () => credential },
+        capabilities: () => ({
+          hostedTools: ["web_search"],
+          structuredOutput: STRUCTURED_OUTPUT_SUPPORT.native,
+          asyncTools: "message",
+          steering: "boundary",
+          toolSearch: "client",
+          imageInput: { limits: undefined }
+        })
       }),
       modelHost: hostOf(
         settings,
