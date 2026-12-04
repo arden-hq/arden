@@ -52,7 +52,6 @@ export const postDeliveryId = (attemptId: number, toolCallId?: string): string =
   sha256Hex(toolCallId === undefined ? `post:${attemptId}` : `post:${attemptId}:${toolCallId}`)
 
 const POST_ATTEMPTS = 10
-const DEFAULT_PREP_TASK_TOKEN_BUDGET = 750_000
 
 const postMessageId = (deliveryId: string): string => `post:${deliveryId}`
 
@@ -318,8 +317,7 @@ export const makePostStore = ({
       input: {
         ...parts.input,
         key: yield* work.freeKey(scope, task.title),
-        work_mode: isPrep ? SPACE_TASK_WORK_MODE.prep : SPACE_TASK_WORK_MODE.full,
-        ...(isPrep ? { token_budget: DEFAULT_PREP_TASK_TOKEN_BUDGET } : {})
+        work_mode: isPrep ? SPACE_TASK_WORK_MODE.prep : SPACE_TASK_WORK_MODE.full
       },
       actor: "worker",
       taskSources: parts.taskSources,
