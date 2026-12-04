@@ -1,4 +1,11 @@
-import type { AutomationEventType } from "@arden-hq/protocol/automations";
+import {
+  AUTOMATION_EVENTS,
+  ITEM_EVENTS,
+  SYSTEM_TRIGGER_SCOPE,
+  isItemEventType,
+  type AutomationEventType,
+  type SystemTriggerScope
+} from "@arden-hq/protocol/automations";
 
 interface TriggerMenuGroup {
   readonly id: string;
@@ -25,6 +32,35 @@ const GROUPS: readonly TriggerMenuGroup[] = [
     ]
   }
 ];
+
+export interface TriggerScopeChoices {
+  readonly includeTimeAndActivity: boolean;
+  readonly offered: readonly AutomationEventType[];
+  readonly internal: readonly AutomationEventType[];
+  readonly includeMcpEvents: boolean;
+}
+
+export function triggerChoicesForScope(
+  catalog: readonly AutomationEventType[],
+  scope: SystemTriggerScope
+): TriggerScopeChoices {
+  if (scope === SYSTEM_TRIGGER_SCOPE.item_events) {
+    const offered = catalog.filter(isItemEventType);
+    return {
+      includeTimeAndActivity: false,
+      offered: offered.length > 0 ? offered : [...ITEM_EVENTS],
+      internal: [],
+      includeMcpEvents: false
+    };
+  }
+  const offered = catalog.filter((event) => AUTOMATION_EVENTS[event].audience === "user");
+  return {
+    includeTimeAndActivity: true,
+    offered,
+    internal: catalog.filter((event) => AUTOMATION_EVENTS[event].audience === "internal"),
+    includeMcpEvents: offered.includes("mcp.event")
+  };
+}
 
 export function triggerMenuGroups(offered: readonly AutomationEventType[]): {
   readonly groups: readonly TriggerMenuGroup[];

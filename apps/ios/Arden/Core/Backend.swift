@@ -27,6 +27,7 @@ protocol Backend: AnyObject {
     func capture(text: String, target: CaptureTarget, photos: [Photo], clientId: String) async throws
     func startChat(text: String, spaceId: String?, photos: [Photo], clientId: String) async throws -> String
     func setKeepAwake(_ on: Bool) async throws
+    func setMutedSpaces(_ spaceIds: [String]) async throws
     func registerPush(token: String, environment: String) async throws
 }
 

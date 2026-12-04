@@ -30,6 +30,7 @@ export interface Notice {
   readonly title: string
   readonly text: string
   readonly chatSessionId: string | null
+  readonly spaceId: string | null
   readonly automationId: string | null
   readonly itemId: string | null
   readonly unread: boolean
@@ -80,7 +81,9 @@ interface EndingRow {
   readonly own_name: string | null
   readonly own_type: SessionType | null
   readonly own_parent: string | null
+  readonly own_space_id: string | null
   readonly own_unread: number
+  readonly place_space_id: string | null
   readonly place_unread: number | null
   readonly automation_id: string | null
   readonly automation_name: string | null
@@ -93,8 +96,8 @@ const endingRows = (sql: SqlClient.SqlClient, filter: Statement.Fragment) =>
   sql<EndingRow>`SELECT ending.run_id, ending.purpose, ending.status, ending.text, ending.place,
       ending.place_kind, ending.occurred_at, ending.shown,
       chat.session_id AS own_session, own.name AS own_name, own.session_type AS own_type,
-      own.parent_session_id AS own_parent, own.has_unread AS own_unread,
-      placed.has_unread AS place_unread,
+      own.parent_session_id AS own_parent, own.space_id AS own_space_id, own.has_unread AS own_unread,
+      placed.space_id AS place_space_id, placed.has_unread AS place_unread,
       json_extract(chat.metadata_json, '$.run_context.origin.automation_id') AS automation_id,
       (SELECT name FROM scheduled_tasks WHERE task_id =
         json_extract(chat.metadata_json, '$.run_context.origin.automation_id')) AS automation_name,
@@ -128,6 +131,8 @@ const noticeOfEnding = (row: EndingRow): Notice => {
     title: row.automation_name ?? row.task_name ?? row.own_name ?? "",
     text: row.text,
     chatSessionId: placed && !isUserAutomationPurpose(row.purpose) ? row.place : row.own_session,
+    spaceId:
+      placed && !isUserAutomationPurpose(row.purpose) ? row.place_space_id : row.own_space_id,
     automationId: row.automation_id,
     itemId: row.item_id,
     unread: (placed ? row.place_unread : row.own_unread) === 1,
@@ -146,6 +151,7 @@ interface EntityRow {
   readonly occurred_at: string
   readonly shown: number
   readonly place_unread: number | null
+  readonly place_space_id: string | null
   readonly automation_name: string | null
   readonly task_name: string | null
   readonly place_space_name: string | null
@@ -154,6 +160,7 @@ interface EntityRow {
 const entityRows = (sql: SqlClient.SqlClient, filter: Statement.Fragment) =>
   sql<EntityRow>`SELECT event.key, event.entity, event.entity_id, event.event, event.text,
       event.place, event.occurred_at, event.shown, placed.has_unread AS place_unread,
+      placed.space_id AS place_space_id,
       (SELECT name FROM scheduled_tasks WHERE task_id = event.entity_id) AS automation_name,
       (SELECT text FROM space_tasks WHERE item_id = event.entity_id) AS task_name,
       (SELECT name FROM spaces WHERE space_id = placed.space_id) AS place_space_name
@@ -174,6 +181,7 @@ const noticeOfEntity = (row: EntityRow): Notice => ({
   title: entityTitle(row),
   text: row.text,
   chatSessionId: row.place,
+  spaceId: row.place_space_id,
   automationId: row.entity === "automation" ? row.entity_id : null,
   itemId: row.entity === "task" ? row.entity_id : null,
   unread: row.place_unread === null || row.place_unread === 1,

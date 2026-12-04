@@ -1,6 +1,7 @@
 import { RECORD_TOLD_STATUS } from "@arden-hq/protocol"
 import { previewLine } from "@arden-hq/protocol/chat"
-import { MOBILE_ASK } from "@arden-hq/protocol/mobile"
+import { MobileFilingSchema } from "@arden-hq/protocol/effect/mobile"
+import { MOBILE_ASK, MOBILE_FILING } from "@arden-hq/protocol/mobile"
 import {
   NOTICE_RECORD,
   NOTICE_TIER,
@@ -29,6 +30,7 @@ export interface PushNotice {
   readonly title: string
   readonly body: string
   readonly sessionId: string
+  readonly spaceId?: string | undefined
   readonly collapseId: string
   readonly askId: string | undefined
   readonly runId?: string
@@ -43,6 +45,7 @@ const HomeAsks = Schema.Struct({
         kind: Schema.Literal(MOBILE_ASK.question),
         question_id: Schema.String,
         session_id: Schema.String,
+        space: Schema.optionalKey(MobileFilingSchema),
         place: Schema.String,
         prompt: Schema.String
       }),
@@ -51,6 +54,7 @@ const HomeAsks = Schema.Struct({
         tool_id: Schema.String,
         run_id: Schema.String,
         session_id: Schema.String,
+        space: Schema.optionalKey(MobileFilingSchema),
         place: Schema.String,
         title: Schema.String,
         asked_at: Schema.String
@@ -161,14 +165,16 @@ const unnotified = Effect.fn("Push.unnotified")(function* (state: PushState, now
   const home = yield* readHomeAsks(state.loopback)
   const recorded = yield* state.notices({ since: iso(now - 60 * 60_000), limit: 50 })
   const candidates: PushNotice[] = [
-    ...home.asks.map((ask): PushNotice =>
-      ask.kind === MOBILE_ASK.question
+    ...home.asks.map((ask): PushNotice => {
+      const spaceId = ask.space?.kind === MOBILE_FILING.space ? ask.space.space_id : undefined
+      return ask.kind === MOBILE_ASK.question
         ? {
             key: `ask:question:${ask.question_id}`,
             kind: MOBILE_ASK.question,
             title: ask.place,
             body: ask.prompt,
             sessionId: ask.session_id,
+            spaceId,
             collapseId: ask.question_id,
             askId: ask.question_id
           }
@@ -178,12 +184,13 @@ const unnotified = Effect.fn("Push.unnotified")(function* (state: PushState, now
             title: ask.place,
             body: ask.title,
             sessionId: ask.session_id,
+            spaceId,
             collapseId: sha256Hex(JSON.stringify([ask.run_id, ask.tool_id])),
             askId: ask.tool_id,
             runId: ask.run_id,
             askedAt: ask.asked_at
           }
-    ),
+    }),
     ...recorded.flatMap((notice): ReadonlyArray<PushNotice> => {
       const record: NoticeRecord = {
         kind: notice.record,
@@ -209,6 +216,7 @@ const unnotified = Effect.fn("Push.unnotified")(function* (state: PushState, now
           title: notice.title === "" ? "Arden" : notice.title,
           body: previewLine(notice.text) ?? "Finished",
           sessionId: notice.chatSessionId,
+          spaceId: notice.spaceId ?? undefined,
           collapseId:
             notice.status === RECORD_TOLD_STATUS.posted ? notice.key : notice.chatSessionId,
           askId: undefined,
@@ -223,6 +231,7 @@ const unnotified = Effect.fn("Push.unnotified")(function* (state: PushState, now
 
 export interface PushRoute {
   readonly devices: ReadonlyArray<string>
+  readonly isMuted?: (dev: string, spaceId: string) => boolean
   readonly send: (notice: PushNotice, dev: string) => boolean
 }
 
@@ -253,6 +262,10 @@ export const deliverPushes = Effect.fn("Push.deliver")(function* (
     let everyPhone = true
     for (const dev of route.devices) {
       const key = `${notice.key}|${dev}`
+      if (notice.spaceId !== undefined && route.isMuted?.(dev, notice.spaceId) === true) {
+        yield* delivery.claim(key)
+        continue
+      }
       if (!(yield* delivery.claim(key))) continue
       const accepted = yield* Effect.try({
         try: () => route.send(notice, dev),

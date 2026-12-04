@@ -1,5 +1,5 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { noticeTier } from "@arden-hq/protocol/notifications"
+import { noticeTier, notifyOwner } from "@arden-hq/protocol/notifications"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
@@ -9,6 +9,7 @@ import { SpaceStore } from "../src/persistence/spaces/store.js"
 import { loadActiveContext } from "../src/persistence/sqlite/session-rows.js"
 import { recentNotices } from "../src/persistence/sqlite/notices.js"
 import { postDeliveryId } from "../src/persistence/sqlite/run-post.js"
+import { publicPage } from "../src/persistence/work/public.js"
 import { WorkStore } from "../src/persistence/work/store.js"
 import { withTempDatabase } from "./fixtures/temp-database.js"
 import { AT, automationId, setup } from "./post-delivery-kit.js"
@@ -46,9 +47,16 @@ it("a post lands in its Space chat as an unread assistant message, with a notice
           chatSessionId: posted.sessionId
         }
       ])
-      expect(
-        noticeTier({ kind: "entity", key: "k", status: "posted", shown: true, unread: true })
-      ).toBe("needs_you")
+      const postedRecord = {
+        kind: "entity",
+        key: "k",
+        status: "posted",
+        shown: true,
+        unread: true
+      } as const
+      expect(noticeTier(postedRecord)).toBe("everything")
+      expect(notifyOwner({ record: postedRecord, level: "needs_you", inFront: false })).toBe(false)
+      expect(notifyOwner({ record: postedRecord, level: "everything", inFront: false })).toBe(true)
       expect(yield* drain).toBe(0)
     })
   )
@@ -336,6 +344,56 @@ it("a reply waits for the reply queued before it, even while that one is retried
       yield* posts.defer({ deliveryId: postDeliveryId(2), attempt: 0 }, "failed once")
       expect(yield* drain).toBe(0)
       expect(yield* delivery(3)).toMatchObject({ status: "pending" })
+    })
+  )
+})
+
+it("a Task created from a connection_item surfaces its title, source, sender, and GitHub link", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, main, post, drain } = yield* setup
+      const work = yield* WorkStore
+      yield* sql`INSERT INTO connection_items (
+          item_id, source, account, external_id, thread_key, title, sender,
+          received_at, snippet, fetched_at, detail
+        ) VALUES (
+          'gh-1', 'github', 'octocat', 'ext-gh-1', 'acme/arden#42',
+          'Fix flaky mobile build', 'octocat', ${AT}, 'Build failed on iOS', ${AT}, '{}'
+        )`
+      yield* sql`INSERT INTO connection_item_threads (item_id, source, account, thread_key)
+        VALUES ('gh-1', 'github', 'octocat', 'acme/arden#42')`
+      const posted = yield* post(1, {
+        itemIds: ["gh-1"],
+        task: { title: "Check mobile build failure", brief: "Inspect the PR check output." }
+      })
+      expect(yield* drain).toBe(1)
+      const raw = yield* work.page({
+        scope: { kind: "space", space_id: main.space_id },
+        start: { kind: "first" },
+        limit: 50
+      })
+      const page = publicPage(raw)
+      expect(page.items).toHaveLength(1)
+      expect(page.items[0]?.sources).toEqual([
+        {
+          kind: "chat",
+          session_id: posted.sessionId,
+          turn: { kind: "turn", turn_id: posted.messageId },
+          revision: { kind: "recorded", revision: posted.messageId }
+        },
+        {
+          kind: "connection_item",
+          item_id: "gh-1",
+          revision: "gh-1",
+          item: {
+            kind: "recorded",
+            source: "github",
+            title: "Fix flaky mobile build",
+            sender: { kind: "named", name: "octocat" },
+            link: { kind: "linked", url: "https://github.com/acme/arden/issues/42" }
+          }
+        }
+      ])
     })
   )
 })

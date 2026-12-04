@@ -129,10 +129,43 @@ enum Wire {
                 }
             }
 
+            struct SpaceActivity: Decodable {
+                private enum Keys: String, CodingKey { case kind, at }
+                private enum Kind: String, Decodable { case none, at }
+
+                let at: String?
+
+                init(from decoder: Decoder) throws {
+                    let c = try decoder.container(keyedBy: Keys.self)
+                    switch try c.decode(Kind.self, forKey: .kind) {
+                    case .none: at = nil
+                    case .at: at = try c.decode(String.self, forKey: .at)
+                    }
+                }
+            }
+
+            struct SpacePreview: Decodable {
+                private enum Keys: String, CodingKey { case kind, text }
+                private enum Kind: String, Decodable { case none, line }
+
+                let text: String?
+
+                init(from decoder: Decoder) throws {
+                    let c = try decoder.container(keyedBy: Keys.self)
+                    switch try c.decode(Kind.self, forKey: .kind) {
+                    case .none: text = nil
+                    case .line: text = try c.decode(String.self, forKey: .text)
+                    }
+                }
+            }
+
             let id: String
             let name: String
             let conversation: HomeChat
             let state_line: StateLine
+            let has_unread: Bool?
+            let updated_at: SpaceActivity?
+            let preview: SpacePreview?
         }
 
         struct Loose: Decodable {
@@ -377,7 +410,16 @@ enum Wire {
                 case "asks": .asks(line.more > 0 ? "\(line.text) and \(line.more) more" : line.text)
                 default: .quiet
                 }
-                return SpaceSummary(id: space.id, name: space.name, conversationId: space.conversation.sessionId, state: state, preview: line.text.isEmpty ? nil : line.text)
+                let preview = line.text.isEmpty ? space.preview?.text : line.text
+                return SpaceSummary(
+                    id: space.id,
+                    name: space.name,
+                    conversationId: space.conversation.sessionId,
+                    state: state,
+                    preview: preview,
+                    updatedAt: space.updated_at?.at.map(date),
+                    unread: space.has_unread ?? false
+                )
             },
             loose: spaces.loose.map { LooseChat(id: $0.session_id, title: $0.title, unread: $0.has_unread, working: $0.working, updatedAt: date($0.updated_at)) }
         )

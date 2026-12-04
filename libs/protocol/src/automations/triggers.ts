@@ -55,6 +55,16 @@ export const AUTOMATION_EVENT_TYPE = {
 } as const
 export type AutomationEventType = (typeof AUTOMATION_EVENT_TYPE)[keyof typeof AUTOMATION_EVENT_TYPE]
 
+export const ITEM_EVENTS = [
+  AUTOMATION_EVENT_TYPE.email_received,
+  AUTOMATION_EVENT_TYPE.github_received,
+  AUTOMATION_EVENT_TYPE.calendar_changed
+] as const satisfies ReadonlyArray<AutomationEventType>
+export type ItemEventType = (typeof ITEM_EVENTS)[number]
+
+export const isItemEventType = (value: string): value is ItemEventType =>
+  ITEM_EVENTS.some((type) => type === value)
+
 export const AUTOMATION_EVENT_AUDIENCE = { user: "user", internal: "internal" } as const
 export type AutomationEventAudience =
   (typeof AUTOMATION_EVENT_AUDIENCE)[keyof typeof AUTOMATION_EVENT_AUDIENCE]

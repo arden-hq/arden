@@ -78,6 +78,9 @@ export const SOURCE_KIND = {
 } as const
 export const SOURCE_REVISION = { unrecorded: "unrecorded", recorded: "recorded" } as const
 export const SOURCE_TURN = { whole_chat: "whole_chat", turn: "turn" } as const
+export const SOURCE_ITEM = { unrecorded: "unrecorded", recorded: "recorded" } as const
+export const SOURCE_SENDER = { none: "none", named: "named" } as const
+export const SOURCE_LINK = { unlinked: "unlinked", linked: "linked" } as const
 export const TASK_HISTORY = { unrecorded: "unrecorded", recorded: "recorded" } as const
 export const TASK_SPACE = { loose: "loose", space: "space" } as const
 export const HOME_CHAT = { none: "none", chat: "chat" } as const
@@ -234,6 +237,23 @@ const SourceTurnSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(SOURCE_TURN.turn), turn_id: sourceIdentitySchema })
 ]).pipe(Schema.toTaggedUnion("kind"))
 
+const SourceItemSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(SOURCE_ITEM.unrecorded) }),
+  Schema.Struct({
+    kind: Schema.Literal(SOURCE_ITEM.recorded),
+    source: Schema.String,
+    title: Schema.String,
+    sender: Schema.Union([
+      Schema.Struct({ kind: Schema.Literal(SOURCE_SENDER.none) }),
+      Schema.Struct({ kind: Schema.Literal(SOURCE_SENDER.named), name: Schema.String })
+    ]).pipe(Schema.toTaggedUnion("kind")),
+    link: Schema.Union([
+      Schema.Struct({ kind: Schema.Literal(SOURCE_LINK.unlinked) }),
+      Schema.Struct({ kind: Schema.Literal(SOURCE_LINK.linked), url: Schema.String })
+    ]).pipe(Schema.toTaggedUnion("kind"))
+  })
+]).pipe(Schema.toTaggedUnion("kind"))
+
 export const SpaceTaskSourceSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(SOURCE_KIND.chat),
@@ -259,7 +279,10 @@ export const SpaceTaskSourceSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(SOURCE_KIND.connection_item),
     item_id: sourceIdentitySchema,
-    revision: sourceIdentitySchema
+    revision: sourceIdentitySchema,
+    item: SourceItemSchema.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({ kind: SOURCE_ITEM.unrecorded }))
+    )
   })
 ]).pipe(Schema.toTaggedUnion("kind"))
 

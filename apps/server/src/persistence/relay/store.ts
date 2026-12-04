@@ -1,5 +1,5 @@
 import { COMMAND_ACK_STATE, type CommandAckState, type CommandKind } from "@arden-hq/relay-protocol"
-import { Context, type Effect, Schema } from "effect"
+import { Context, Effect, Schema } from "effect"
 import { storeErrorFields } from "../errors.js"
 import type { Notice } from "../sqlite/notices.js"
 
@@ -46,17 +46,23 @@ export interface RelayCommandRecord {
   readonly createdAt: string
 }
 
+const MutedSpacesByDeviceSchema = Schema.Record(Schema.String, Schema.Array(Schema.String))
+
 export const RelaySettingsSchema = Schema.Struct({
   enabled: Schema.Boolean,
   relayUrl: Schema.String.check(Schema.isPattern(/^wss?:\/\/[^\s]+$/)),
-  keepAwake: Schema.Boolean
+  keepAwake: Schema.Boolean,
+  mutedSpacesByDevice: MutedSpacesByDeviceSchema.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({}))
+  )
 })
 export type RelaySettings = typeof RelaySettingsSchema.Type
 
 export const RelaySettingsPatchSchema = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
   relayUrl: Schema.optionalKey(RelaySettingsSchema.fields.relayUrl),
-  keepAwake: Schema.optionalKey(Schema.Boolean)
+  keepAwake: Schema.optionalKey(Schema.Boolean),
+  mutedSpacesByDevice: Schema.optionalKey(MutedSpacesByDeviceSchema)
 })
 export type RelaySettingsPatch = typeof RelaySettingsPatchSchema.Type
 
@@ -72,7 +78,8 @@ const isRelayUrl = (url: string, expected: RelayUrl): boolean => url === expecte
 export const DEFAULT_RELAY_SETTINGS: RelaySettings = {
   enabled: true,
   relayUrl: RELAY_URLS.hosted,
-  keepAwake: true
+  keepAwake: true,
+  mutedSpacesByDevice: {}
 }
 
 export class RelayStore extends Context.Service<
@@ -88,6 +95,10 @@ export class RelayStore extends Context.Service<
     readonly setPush: (
       dev: string,
       push: PushTarget | undefined
+    ) => Effect.Effect<void, RelayStoreError>
+    readonly setMutedSpaces: (
+      dev: string,
+      spaceIds: ReadonlyArray<string>
     ) => Effect.Effect<void, RelayStoreError>
     readonly personPresent: () => Effect.Effect<boolean, RelayStoreError>
     readonly command: (

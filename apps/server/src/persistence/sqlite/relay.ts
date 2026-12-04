@@ -179,6 +179,15 @@ export const makeRelayStore = Effect.fn("SqliteRelayStore.make")(function* ({
             failure("device_write", "Could not save where the phone gets notifications")
           )
         ),
+    setMutedSpaces: (dev, spaceIds) =>
+      document
+        .update((current) => ({
+          mutedSpacesByDevice: {
+            ...current.mutedSpacesByDevice,
+            [dev]: [...new Set(spaceIds)]
+          }
+        }))
+        .pipe(Effect.asVoid),
     personPresent: Effect.fn("SqliteRelayStore.personPresent")(
       function* () {
         const at = yield* now

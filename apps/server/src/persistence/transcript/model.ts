@@ -38,11 +38,10 @@ const StoredTimestampSchema = NE.check(
   })
 )
 
-export const StoredPostOriginSchema = S.Struct({
+const StoredPostOriginSchema = S.Struct({
   automation_id: NE,
   run_id: NE
 })
-export type StoredPostOrigin = (typeof StoredPostOriginSchema)["Type"]
 
 export const StoredMessageEnvelopeSchema = S.StructWithRest(
   S.Struct({

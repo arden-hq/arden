@@ -13,8 +13,11 @@ import {
   RESULT_SUMMARY,
   RUN_REF,
   RUN_RESULT,
+  SOURCE_ITEM,
   SOURCE_KIND,
+  SOURCE_LINK,
   SOURCE_REVISION,
+  SOURCE_SENDER,
   SOURCE_TURN,
   TASK_ACTIVITY,
   TASK_BLOCK,
@@ -91,8 +94,25 @@ export const publicSource = (s: TaskSourceRecord): SpaceTaskSource => {
     case SOURCE_KIND.space:
       return { ...s, revision: sourceRevision(s.revision) }
     case SOURCE_KIND.memory:
-    case SOURCE_KIND.connection_item:
       return s
+    case SOURCE_KIND.connection_item:
+      return {
+        kind: s.kind,
+        item_id: s.item_id,
+        revision: s.revision,
+        item:
+          s.item === undefined
+            ? { kind: SOURCE_ITEM.unrecorded }
+            : {
+                kind: SOURCE_ITEM.recorded,
+                source: s.item.source,
+                title: s.item.title,
+                sender: tag(s.item.sender, SOURCE_SENDER.none, SOURCE_SENDER.named, (name) => ({
+                  name
+                })),
+                link: tag(s.item.url, SOURCE_LINK.unlinked, SOURCE_LINK.linked, (url) => ({ url }))
+              }
+      }
   }
 }
 

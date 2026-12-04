@@ -18,6 +18,8 @@ export const SYSTEM_AUTOMATION_SETTING = {
   prompt: "prompt",
   enabled: "enabled"
 } as const
+export const SYSTEM_TRIGGER_SCOPE = { any: "any", item_events: "item_events" } as const
+export type SystemTriggerScope = (typeof SYSTEM_TRIGGER_SCOPE)[keyof typeof SYSTEM_TRIGGER_SCOPE]
 
 const TrimmedTextSchema = Schema.Trim.check(Schema.isMinLength(1))
 const DescriptionSchema = TrimmedTextSchema.check(Schema.isMaxLength(220))
@@ -112,11 +114,13 @@ export const AutomationRunStatusSchema = Schema.Literals(Object.values(AUTOMATIO
 export const SystemAutomationSettingSchema = Schema.Literals(
   Object.values(SYSTEM_AUTOMATION_SETTING)
 )
+export const SystemTriggerScopeSchema = Schema.Literals(Object.values(SYSTEM_TRIGGER_SCOPE))
 
 export const SystemAutomationSettingsSchema = withExtras({
   default_triggers: Schema.Array(AutomationTriggerSpecSchema),
   settable: Schema.Array(SystemAutomationSettingSchema),
-  changed: Schema.Array(SystemAutomationSettingSchema)
+  changed: Schema.Array(SystemAutomationSettingSchema),
+  trigger_scope: SystemTriggerScopeSchema
 })
 
 export const ResetAutomationSettingInputSchema = Schema.Struct({

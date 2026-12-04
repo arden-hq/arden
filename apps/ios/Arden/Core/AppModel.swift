@@ -116,6 +116,7 @@ final class AppModel: ObservableObject {
 
     private var pushToken: String?
     private var sentPushToken: String?
+    private var sentMutedSpaces: Set<String>?
 
     private func sendPushToken() {
         guard let token = pushToken, token != sentPushToken, presence?.isReachable == true else { return }
@@ -125,6 +126,12 @@ final class AppModel: ObservableObject {
                 sentPushToken = token
             } catch {}
         }
+    }
+
+    private func sendMutedSpaces() {
+        let silenced = NotificationChoice.silenced(UserDefaults.standard.string(forKey: NotificationChoice.key) ?? "")
+        guard silenced != sentMutedSpaces, presence?.isReachable == true else { return }
+        Task { await setMutedSpaces(silenced) }
     }
 
     func refresh() async {
@@ -293,6 +300,7 @@ final class AppModel: ObservableObject {
             if presence.isReachable {
                 sendPushToken()
                 sendKeepAwakeChoice()
+                sendMutedSpaces()
             }
         case .home(let home):
             self.home = home
@@ -324,6 +332,19 @@ final class AppModel: ObservableObject {
 
     func setKeepAwake(_ on: Bool) async {
         do { try await backend.setKeepAwake(on) } catch { notice = "Couldn't reach your Mac." }
+    }
+
+    func setMutedSpaces(_ spaceIds: Set<String>) async {
+        guard presence?.isReachable == true else {
+            sentMutedSpaces = nil
+            return
+        }
+        do {
+            try await backend.setMutedSpaces(spaceIds.sorted())
+            sentMutedSpaces = spaceIds
+        } catch {
+            sentMutedSpaces = nil
+        }
     }
 
     private static func confirmOwner(reason: String) async -> Bool {

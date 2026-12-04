@@ -1,6 +1,11 @@
 import { proposalSpaceId } from "@/domain/task/proposalFacts";
 import { nameText, type SessionName } from "@arden-hq/protocol/sessions";
-import { SOURCE_REVISION, SOURCE_TURN } from "@arden-hq/protocol/spaces/work";
+import {
+  SOURCE_ITEM,
+  SOURCE_LINK,
+  SOURCE_REVISION,
+  SOURCE_TURN
+} from "@arden-hq/protocol/spaces/work";
 import { sessionById } from "@/stores/session-sets";
 import { useState } from "react";
 import type { TaskProposal, TaskProposalRetirementEvidence } from "@arden-hq/protocol/proposals";
@@ -343,7 +348,18 @@ function SourceName({ source }: { source: SpaceTaskSource }) {
       );
     case "space":
       return <>this Space</>;
-    case "connection_item":
-      return <>an item from your connections</>;
+    case "connection_item": {
+      if (source.item.kind !== SOURCE_ITEM.recorded) return <>an item from your connections</>;
+      const service = signalSourceLabel(source.item.source);
+      const title = source.item.title.trim();
+      const label = title !== "" ? `${service}: ${title}` : service;
+      if (source.item.link.kind !== SOURCE_LINK.linked) return <>{label}</>;
+      const url = source.item.link.url;
+      return (
+        <SourceButton target={undefined} onClick={() => void linksBridge().openExternal(url)}>
+          {label}
+        </SourceButton>
+      );
+    }
   }
 }

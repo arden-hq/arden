@@ -367,7 +367,8 @@ const projectionOf = Effect.fn("SqliteAutomationStore.projectionOf")(function* (
       settings: {
         default_triggers: spec.triggers,
         settable: systemSettable({ contextMode: row.context_mode, promptEdit: spec.promptEdit }),
-        changed: changedSystemSettings(row, spec)
+        changed: changedSystemSettings(row, spec),
+        trigger_scope: spec.triggerScope
       }
     } satisfies SystemAutomation
   }

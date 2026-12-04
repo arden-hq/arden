@@ -55,6 +55,37 @@ struct SpaceSummary: Identifiable, Equatable, Sendable, Codable {
     let state: State
     var preview: String? = nil
     var updatedAt: Date? = nil
+    var unread: Bool = false
+
+    init(
+        id: String,
+        name: String,
+        conversationId: String?,
+        state: State,
+        preview: String? = nil,
+        updatedAt: Date? = nil,
+        unread: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.conversationId = conversationId
+        self.state = state
+        self.preview = preview
+        self.updatedAt = updatedAt
+        self.unread = unread
+    }
+
+    init(from decoder: Decoder) throws {
+        enum Keys: String, CodingKey { case id, name, conversationId, state, preview, updatedAt, unread }
+        let c = try decoder.container(keyedBy: Keys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        conversationId = try c.decodeIfPresent(String.self, forKey: .conversationId)
+        state = try c.decode(State.self, forKey: .state)
+        preview = try c.decodeIfPresent(String.self, forKey: .preview)
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
+        unread = try c.decodeIfPresent(Bool.self, forKey: .unread) ?? false
+    }
 }
 
 struct LooseChat: Identifiable, Equatable, Sendable, Codable {

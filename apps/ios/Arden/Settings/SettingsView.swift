@@ -165,5 +165,8 @@ private struct NotificationsSettings: View {
         }
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: off) { _, next in
+            Task { await model.setMutedSpaces(NotificationChoice.silenced(next)) }
+        }
     }
 }

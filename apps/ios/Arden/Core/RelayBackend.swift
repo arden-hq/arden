@@ -106,6 +106,10 @@ final class RelayBackend: Backend {
         try await command("set_keep_awake", AppModel.newId(), ["on": on])
     }
 
+    func setMutedSpaces(_ spaceIds: [String]) async throws {
+        try await command("set_muted_spaces", AppModel.newId(), ["space_ids": spaceIds])
+    }
+
     func registerPush(token: String, environment: String) async throws {
         try await command("register_push", "push-\(token.prefix(16))", ["token": token, "environment": environment, "topic": "com.arden.ios"])
     }

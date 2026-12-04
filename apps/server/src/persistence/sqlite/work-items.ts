@@ -1,6 +1,7 @@
 import type { Row } from "effect/unstable/sql/SqlConnection"
 import type { SqlClient, Statement } from "effect/unstable/sql"
 import { CHAT_RUN_ERROR_CODE, inTaskWords } from "@arden-hq/protocol/chat"
+import { SIGNAL_SOURCE } from "@arden-hq/protocol/signals"
 import { DateTime, Effect, Schema } from "effect"
 import {
   SOURCE_KIND,
@@ -46,6 +47,7 @@ import {
   TaskSourceRecordSchema
 } from "../work/task-record.js"
 import { userChatSql } from "./chat-ownership.js"
+import { githubItemUrl } from "../connections/item-url.js"
 
 export const workStorage =
   (message: string): ((cause: unknown) => WorkStoreError) =>
@@ -504,11 +506,52 @@ export const makeWorkSourceSql = (sql: SqlClient.SqlClient): WorkSourceSql => ({
       const rows = yield* sql<{ readonly item_id: string; readonly source: string }>`
         SELECT item_id, source FROM space_task_sources
         WHERE ${sql.in("item_id", itemIds)} ORDER BY created_at, source_key`
+      const decoded: Array<{ readonly itemId: string; readonly source: TaskSourceRecord }> = []
+      const connectionItemIds = new Set<string>()
       for (const row of rows) {
         const source = yield* decodeJson(TaskSourceRecordSchema, row.source)
-        const list = result.get(row.item_id) ?? []
-        list.push(source)
-        result.set(row.item_id, list)
+        decoded.push({ itemId: row.item_id, source })
+        if (source.kind === SOURCE_KIND.connection_item) connectionItemIds.add(source.item_id)
+      }
+      const itemMap = new Map<
+        string,
+        {
+          readonly source: string
+          readonly title: string
+          readonly sender: string | null
+          readonly url: string | null
+        }
+      >()
+      if (connectionItemIds.size > 0) {
+        const items = yield* sql<{
+          readonly item_id: string
+          readonly source: string
+          readonly title: string
+          readonly sender: string | null
+          readonly thread_key: string
+        }>`SELECT item_id, source, title, sender, thread_key FROM connection_items
+          WHERE ${sql.in("item_id", [...connectionItemIds])}`
+        for (const item of items) {
+          itemMap.set(item.item_id, {
+            source: item.source,
+            title: item.title,
+            sender: item.sender,
+            url:
+              item.source === SIGNAL_SOURCE.github ? (githubItemUrl(item.thread_key) ?? null) : null
+          })
+        }
+      }
+      for (const { itemId, source } of decoded) {
+        const enriched =
+          source.kind === SOURCE_KIND.connection_item
+            ? (() => {
+                const detail = itemMap.get(source.item_id)
+                return detail === undefined ? source : { ...source, item: detail }
+              })()
+            : source
+        const list = result.get(itemId) ?? []
+        list.push(enriched)
+        result.set(itemId, list)
       }
       return result
     },

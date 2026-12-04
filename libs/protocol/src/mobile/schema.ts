@@ -117,7 +117,16 @@ export const MobileSpacesSchema = Schema.Struct({
         Schema.Struct({ kind: Schema.Literal("unopened") }),
         Schema.Struct({ kind: Schema.Literal("opened"), session_id: Id })
       ]),
-      state_line: MobileStateLineSchema
+      state_line: MobileStateLineSchema,
+      has_unread: Schema.Boolean,
+      updated_at: Schema.Union([
+        Schema.Struct({ kind: Schema.Literal("none") }),
+        Schema.Struct({ kind: Schema.Literal("at"), at: At })
+      ]).pipe(Schema.toTaggedUnion("kind")),
+      preview: Schema.Union([
+        Schema.Struct({ kind: Schema.Literal("none") }),
+        Schema.Struct({ kind: Schema.Literal("line"), text: Schema.String })
+      ]).pipe(Schema.toTaggedUnion("kind"))
     })
   ),
   loose: Schema.Array(

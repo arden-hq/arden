@@ -42,12 +42,24 @@ const NonNeg = NonNegativeIntSchema
 const SrcId = S.Trim.check(S.isMinLength(1), S.isMaxLength(4096))
 const SrcRev = Null(SrcId)
 
+const ConnectionItemDetailSchema = S.Struct({
+  source: S.String,
+  title: S.String,
+  sender: Null(S.String),
+  url: Null(S.String)
+})
+
 export const TaskSourceRecordSchema = S.Union([
   S.Struct({ kind: Lit("chat"), session_id: SrcId, turn_id: Null(SrcId), revision: SrcRev }),
   S.Struct({ kind: Lit("memory"), page_ref: WikiPageIdSchema, revision: SrcId }),
   S.Struct({ kind: Lit("task"), item_id: SrcId, revision: SrcRev }),
   S.Struct({ kind: Lit("space"), space_id: SrcId, revision: SrcRev }),
-  S.Struct({ kind: Lit("connection_item"), item_id: SrcId, revision: SrcId })
+  S.Struct({
+    kind: Lit("connection_item"),
+    item_id: SrcId,
+    revision: SrcId,
+    item: Opt(ConnectionItemDetailSchema)
+  })
 ])
 
 const TaskEvidenceRecordSchema = S.Union([

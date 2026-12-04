@@ -40,7 +40,6 @@ import { TaskResultContent } from "@/components/domain/TaskResultContent";
 import { TaskStateGlyph } from "@/components/domain/TaskStateGlyph";
 import { WikiLinks } from "@/components/domain/WikiLinks";
 import { ChevronLeft, ChevronRight, UserAdd01 } from "@/components/icons";
-import { DatedEntries } from "@/components/layout/DatedEntries";
 import { Section, SurfaceBody, SurfaceHead } from "@/components/layout/Layout";
 import { TaskNoteBody, TaskStep, TaskSteps } from "@/components/layout/TaskNote";
 import {
@@ -51,7 +50,6 @@ import {
   TaskCollapseSlot,
   TaskEvidencePill,
   TaskHero,
-  TaskHistorySection,
   TaskLiveCard,
   TaskNoticeCard,
   TaskPeekStack,
@@ -115,11 +113,11 @@ import {
   taskBodyText,
   taskHistoryRows,
   taskHomeName,
+  taskOrigin,
   taskRecord,
   taskRunChatId,
   taskRunning,
   taskRunResultText,
-  taskSourceName,
   taskStatusSummary,
   taskStepLabel,
   taskWaitDescription,
@@ -131,6 +129,7 @@ import {
 } from "../lib/taskPeek";
 import { ActivityStepRow, TaskActivityBody, type TaskActivitySubView } from "./TaskActivityView";
 import { TaskEvidence, TaskFilesSection, type TaskEvidenceHandle } from "./TaskEvidence";
+import { TaskPeekHistory } from "./TaskPeekHistory";
 import { TaskPeekMenu } from "./TaskPeekMenus";
 
 type PeekView = { readonly kind: "main" } | TaskActivitySubView;
@@ -238,7 +237,7 @@ function TaskPeekContent({
   onRetry: () => void;
 }) {
   const mutable = truth.mutable;
-  const sourceName = useStore((state) => taskSourceName(item, state.sessions));
+  const sourceOrigin = useStore((state) => taskOrigin(item, state.sessions));
   const {
     questions,
     phase: questionPhase,
@@ -369,28 +368,9 @@ function TaskPeekContent({
 
   useAfterLayout(() => bodyRef.current?.scrollTo({ top: 0 }), [item.item_id, view.kind]);
 
-  const history = taskHistoryRows(item, events, page.comments, questions, sourceName);
-  const earlier = useFold(history);
+  const history = taskHistoryRows(item, events, page.comments, questions, sourceOrigin);
   const foldedSteps = useFold(note.steps);
   const foldedCriteria = useFold(criteria);
-  const recentHistory = earlier.shown.map((row) => ({
-    id: row.id,
-    at: row.at,
-    verb: row.verb,
-    content:
-      row.sourceChat !== undefined && origin ? (
-        <span>
-          {row.text}{" "}
-          <Button textRole="inline" onClick={openSource}>
-            {row.sourceChat}
-          </Button>
-        </span>
-      ) : (
-        <WikiLinks>
-          <Markdown content={row.text} className="typeset-compact" />
-        </WikiLinks>
-      )
-  }));
 
   const stopReason = stopReasonOf(item);
   const stopKind = stopKindOf(item);
@@ -996,22 +976,11 @@ function TaskPeekContent({
               </Section>
             )}
 
-            {history.length > 0 && (
-              <>
-                <TaskRule />
-                <TaskHistorySection label="History" meta={String(history.length)}>
-                  <DatedEntries
-                    label="Task history"
-                    entries={recentHistory}
-                    more={
-                      earlier.hidden > 0
-                        ? { hidden: earlier.hidden, onShow: earlier.unfold }
-                        : undefined
-                    }
-                  />
-                </TaskHistorySection>
-              </>
-            )}
+            <TaskPeekHistory
+              rows={history}
+              hasChatOrigin={origin !== undefined}
+              onOpenChatOrigin={openSource}
+            />
 
             {!unfinished && error && (
               <TaskNoticeCard tone="danger">
