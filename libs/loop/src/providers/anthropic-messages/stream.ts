@@ -117,6 +117,28 @@ const mapStopReason = (raw: string | undefined, label: string): FinishReason => 
   }
 }
 
+export interface AnthropicThinkingDrop {
+  readonly path: string
+  readonly reason: string
+}
+
+const thinkingDropsOf = (raw: unknown): ReadonlyArray<AnthropicThinkingDrop> => {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((entry): ReadonlyArray<AnthropicThinkingDrop> => {
+    if (
+      isRecord(entry) &&
+      entry.type === "thinking_dropped" &&
+      typeof entry.path === "string" &&
+      entry.path.length > 0 &&
+      typeof entry.reason === "string" &&
+      entry.reason.length > 0
+    ) {
+      return [{ path: entry.path, reason: entry.reason }]
+    }
+    return []
+  })
+}
+
 export const makeAnthropicStreamMapper = (options: {
   readonly requestedModel: string
   readonly providerId: string
@@ -124,6 +146,7 @@ export const makeAnthropicStreamMapper = (options: {
   readonly generateId: () => string
   readonly toolSearch: ToolSearch | undefined
   readonly callsAllowed: boolean
+  readonly onThinkingDropped?: (drops: ReadonlyArray<AnthropicThinkingDrop>) => void
 }): OpenAiStreamMapper<ProviderSseEvent> => {
   let text = ""
   let reasoning = ""
@@ -144,6 +167,18 @@ export const makeAnthropicStreamMapper = (options: {
     readonly search: boolean
   }> = []
   const thinkingBlocks: Array<JsonObject> = []
+  const seenDrops = new Set<string>()
+
+  const reportThinkingDrops = (raw: unknown): void => {
+    if (options.onThinkingDropped === undefined) return
+    const fresh = thinkingDropsOf(raw).filter((drop) => {
+      const key = `${drop.path}\0${drop.reason}`
+      if (seenDrops.has(key)) return false
+      seenDrops.add(key)
+      return true
+    })
+    if (fresh.length > 0) options.onThinkingDropped(fresh)
+  }
 
   const see = (part: ReadablePartType | number): void => {
     if (!parts.includes(part)) parts.push(part)
@@ -252,6 +287,7 @@ export const makeAnthropicStreamMapper = (options: {
         const msg = isRecord(payload.message) ? payload.message : undefined
         if (typeof msg?.model === "string" && msg.model.length > 0) answeredBy = msg.model
         readUsage(msg?.usage)
+        reportThinkingDrops(msg?.input_transformations)
         return []
       }
       if (eventType === "content_block_start") {
@@ -376,6 +412,7 @@ export const makeAnthropicStreamMapper = (options: {
         const delta = isRecord(payload.delta) ? payload.delta : undefined
         if (typeof delta?.stop_reason === "string") stopReason = delta.stop_reason
         readUsage(payload.usage)
+        reportThinkingDrops(payload.input_transformations)
         return []
       }
       if (eventType === "message_stop") return finalize()

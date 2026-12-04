@@ -4,6 +4,7 @@ import { ROLE } from "@arden-hq/std/message-vocabulary"
 import {
   CONTENT_BLOCK_TYPE,
   MODEL_PROVIDER_PROTOCOL,
+  MODEL_STREAM_ITEM_TAG,
   STRUCTURED_OUTPUT_SUPPORT,
   ToolChoice,
   type AssistantMessage,
@@ -12,6 +13,7 @@ import {
   type ModelCapabilities,
   type ModelProvider,
   type ModelProviderRequest,
+  type ModelStreamItem,
   type ProviderToolCall,
   type ToolDeclaration
 } from "../../contracts/index.js"
@@ -36,9 +38,25 @@ import {
   type ToolHistoryBatch,
   type ToolHistoryWire
 } from "../kit/index.js"
-import { API, makeAnthropicStreamMapper, statusFailureCode } from "./stream.js"
+import {
+  ADVANCED_TOOL_USE_BETA,
+  isInvalidThinkingSignatureError,
+  isUnsupportedBlockBindingError,
+  isUnsupportedToolReferenceError,
+  supportsThinkingBlockBinding,
+  supportsToolReference,
+  THINKING_BINDING_BETA,
+  withBetaHeaders
+} from "./capabilities.js"
+import {
+  API,
+  makeAnthropicStreamMapper,
+  statusFailureCode,
+  type AnthropicThinkingDrop
+} from "./stream.js"
 
-export { API, errorFrameFailure, statusFailureCode } from "./stream.js"
+export { supportsThinkingBlockBinding, supportsToolReference } from "./capabilities.js"
+export { API, errorFrameFailure, statusFailureCode, type AnthropicThinkingDrop } from "./stream.js"
 export type { ProviderAuth, ProviderAuthHeadersOptions } from "../kit/index.js"
 
 export const ANTHROPIC_THINKING_MODE = {
@@ -59,6 +77,10 @@ export class AnthropicMessagesProviderError extends ProviderError {
 interface CacheControl {
   readonly type: "ephemeral"
 }
+
+type AnthropicToolResultPart =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "tool_reference"; readonly tool_name: string }
 
 type AnthropicContentBlock =
   | { readonly type: "text"; readonly text: string; readonly cache_control?: CacheControl }
@@ -81,7 +103,7 @@ type AnthropicContentBlock =
   | {
       readonly type: "tool_result"
       readonly tool_use_id: string
-      readonly content: string
+      readonly content: string | ReadonlyArray<AnthropicToolResultPart>
       readonly cache_control?: CacheControl
     }
   | {
@@ -103,6 +125,7 @@ interface AnthropicTool {
   readonly name: string
   readonly description: string
   readonly input_schema: Readonly<Record<string, unknown>>
+  readonly defer_loading?: true
   readonly cache_control?: CacheControl
 }
 
@@ -192,8 +215,83 @@ const userBlocks = (
   })
 }
 
+interface RequestProfile {
+  readonly toolLoading: "deferred" | "inline"
+  readonly blockBinding: boolean
+  readonly stripThinking: boolean
+}
+
+const DEFAULT_PROFILE: RequestProfile = {
+  toolLoading: "deferred",
+  blockBinding: true,
+  stripThinking: false
+}
+
+const hasThinkingBlocks = (messages: ReadonlyArray<AnthropicMessage>): boolean =>
+  messages.some((message) =>
+    message.content.some((block) => block.type === "thinking" || block.type === "redacted_thinking")
+  )
+
+const usesBlockBinding = (payload: AnthropicMessagesPayload): boolean =>
+  isRecord(payload.thinking) && payload.thinking.block_binding !== undefined
+
+const inActiveToolLoop = (messages: ReadonlyArray<AnthropicMessage>): boolean => {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i]
+    if (message === undefined) continue
+    if (message.role === ROLE.assistant) return true
+    if (!message.content.some((block) => block.type === "tool_result")) return false
+  }
+  return false
+}
+
 const searchesOf = (message: AssistantMessage): ReadonlyArray<ProviderToolCall> =>
   (message.provider_tool_calls ?? []).filter(isToolSearchCall)
+
+const preloadedToolNames = (
+  messages: ReadonlyArray<ChatMessage>,
+  activeLoaded: ReadonlySet<string>,
+  core: ReadonlySet<string>
+): ReadonlySet<string> => {
+  const preloaded = new Set<string>()
+  for (const message of messages) {
+    if (message.role !== ROLE.developer) continue
+    for (const name of message.loaded_tools ?? []) {
+      if (activeLoaded.has(name) && !core.has(name)) preloaded.add(name)
+    }
+  }
+  return preloaded
+}
+
+const searchResultContent = (
+  call: ProviderToolCall,
+  deferredNames: ReadonlySet<string>
+): string | ReadonlyArray<AnthropicToolResultPart> => {
+  const refs = [
+    ...new Set((call.loaded_tool_names ?? []).filter((name) => deferredNames.has(name)))
+  ]
+  if (refs.length === 0)
+    return call.result === undefined || call.result.length === 0 ? MISSING_TOOL_OUTPUT : call.result
+  return [
+    ...(call.result === undefined || call.result.length === 0
+      ? []
+      : [{ type: "text" as const, text: call.result }]),
+    ...refs.map((tool_name) => ({ type: "tool_reference" as const, tool_name }))
+  ]
+}
+
+const requestBetas = (
+  request: ModelProviderRequest,
+  payload: AnthropicMessagesPayload,
+  profile: RequestProfile
+): ReadonlyArray<string> => [
+  ...(profile.toolLoading === "deferred" &&
+  request.toolSearch !== undefined &&
+  supportsToolReference(request.model)
+    ? [ADVANCED_TOOL_USE_BETA]
+    : []),
+  ...(usesBlockBinding(payload) ? [THINKING_BINDING_BETA] : [])
+]
 
 const replayThinkingBlocks = (
   message: AssistantMessage,
@@ -227,9 +325,10 @@ const replayThinkingBlocks = (
 const assistantMessage = (
   message: AssistantMessage,
   route: MessageRoute,
-  label: string
+  label: string,
+  options: { readonly stripThinking?: boolean } = {}
 ): AnthropicMessage | undefined => {
-  const thinking = replayThinkingBlocks(message, route)
+  const thinking = options.stripThinking === true ? [] : replayThinkingBlocks(message, route)
   const text = textContent(message, label)
   const written = new Map<string, AnthropicContentBlock>([
     ...searchesOf(message).map((call): [string, AnthropicContentBlock] => [
@@ -318,7 +417,8 @@ const reasoningConfig = (input: {
 
 const buildPayload = (
   request: ModelProviderRequest,
-  context: PayloadContext
+  context: PayloadContext,
+  profile: RequestProfile = DEFAULT_PROFILE
 ): AnthropicMessagesPayload => {
   const { label } = context
   const fail = (message: string) => new AnthropicMessagesProviderError(`${label} ${message}`)
@@ -327,29 +427,52 @@ const buildPayload = (
     throw fail("route does not constrain output to a JSON schema")
 
   const search = request.toolSearch
-  let declared: ReadonlyArray<ToolDeclaration> = request.tools
+  const useDeferredToolSearch =
+    search !== undefined &&
+    profile.toolLoading === "deferred" &&
+    supportsToolReference(request.model)
+  let nonDeferred: ReadonlyArray<ToolDeclaration> = request.tools
+  let deferred: ReadonlyArray<ToolDeclaration> = []
   if (search !== undefined) {
     const core = new Set(request.tools.map((tool) => tool.name))
-    const loaded = [...loadedToolNames(request.messages)].filter((name) => !core.has(name))
-    declared = [
-      ...request.tools,
-      {
-        name: TOOL_SEARCH_TOOL_NAME,
-        description: search.description,
-        parameters: search.parameters
-      },
-      ...search.lookup(loaded)
-    ]
+    const activeLoaded = loadedToolNames(request.messages)
+    const searchTool: ToolDeclaration = {
+      name: TOOL_SEARCH_TOOL_NAME,
+      description: search.description,
+      parameters: search.parameters
+    }
+    if (useDeferredToolSearch) {
+      const preloaded = preloadedToolNames(request.messages, activeLoaded, core)
+      const deferredNames = [...activeLoaded].filter(
+        (name) => !core.has(name) && !preloaded.has(name)
+      )
+      nonDeferred = [...request.tools, searchTool, ...search.lookup([...preloaded])]
+      deferred = search.lookup(deferredNames)
+    } else {
+      const loaded = [...activeLoaded].filter((name) => !core.has(name))
+      nonDeferred = [...request.tools, searchTool, ...search.lookup(loaded)]
+    }
   }
-  const tools: AnthropicTool[] = declared.map((tool, index, all) => {
+  const toTool = (
+    tool: ToolDeclaration,
+    options: { readonly cache: boolean; readonly defer: boolean }
+  ): AnthropicTool => {
     if (tool.hosted === true) throw fail(`has no hosted tool ${tool.name}`)
     return {
       name: tool.name,
       description: tool.description,
       input_schema: tool.parameters,
-      ...(index === all.length - 1 ? { cache_control: EPHEMERAL } : {})
+      ...(options.defer ? { defer_loading: true } : {}),
+      ...(options.cache ? { cache_control: EPHEMERAL } : {})
     }
-  })
+  }
+  const tools: AnthropicTool[] = [
+    ...nonDeferred.map((tool, index, all) =>
+      toTool(tool, { cache: index === all.length - 1, defer: false })
+    ),
+    ...deferred.map((tool) => toTool(tool, { cache: false, defer: true }))
+  ]
+  const deferredDeclaredNames = new Set(deferred.map((tool) => tool.name))
   const names = tools.map((tool) => tool.name)
   const repeated = names.find((name, index) => names.indexOf(name) !== index)
   if (repeated !== undefined) throw fail(`declares the tool ${repeated} twice`)
@@ -432,7 +555,9 @@ const buildPayload = (
               ]
         }
         case ROLE.assistant: {
-          const item = assistantMessage(message, route, label)
+          const item = assistantMessage(message, route, label, {
+            stripThinking: profile.stripThinking
+          })
           if (item === undefined) return []
           return [
             {
@@ -444,10 +569,7 @@ const buildPayload = (
                     {
                       type: "tool_result",
                       tool_use_id: call.id,
-                      content:
-                        call.result === undefined || call.result.length === 0
-                          ? MISSING_TOOL_OUTPUT
-                          : call.result
+                      content: searchResultContent(call, deferredDeclaredNames)
                     }
                   ]
                 }))
@@ -485,12 +607,25 @@ const buildPayload = (
     idx === ordered.length - 1 ? { ...msg, content: markCacheBlock(msg.content) } : msg
   )
   const maxTokens = request.maxOutputTokens ?? context.defaultMaxTokens
-  const reasoning = reasoningConfig({
-    effort: request.reasoningEffort,
-    mode: context.thinkingMode,
-    maxTokens,
-    forcedTool: request.toolChoice === ToolChoice.REQUIRED
-  })
+  const reasoning =
+    profile.stripThinking && inActiveToolLoop(ordered)
+      ? {}
+      : reasoningConfig({
+          effort: request.reasoningEffort,
+          mode: context.thinkingMode,
+          maxTokens,
+          forcedTool: request.toolChoice === ToolChoice.REQUIRED
+        })
+  const thinking =
+    reasoning.thinking !== undefined &&
+    reasoning.thinking.type === "adaptive" &&
+    profile.blockBinding &&
+    supportsThinkingBlockBinding(request.model)
+      ? {
+          ...reasoning.thinking,
+          block_binding: { prefix_mismatch_behavior: "drop_block" }
+        }
+      : reasoning.thinking
   const outputConfig: Record<string, unknown> = {
     ...(reasoning.effort === undefined ? {} : { effort: reasoning.effort }),
     ...(request.responseFormat === undefined
@@ -514,17 +649,18 @@ const buildPayload = (
     messages,
     ...(tools.length === 0 ? {} : { tools }),
     ...(toolChoice === undefined ? {} : { tool_choice: toolChoice }),
-    ...(reasoning.thinking === undefined ? {} : { thinking: reasoning.thinking }),
+    ...(thinking === undefined ? {} : { thinking }),
     ...(Object.keys(outputConfig).length === 0 ? {} : { output_config: outputConfig })
   }
 }
 
 export const makePayload = (
   request: ModelProviderRequest,
-  context: PayloadContext
+  context: PayloadContext,
+  options: Partial<RequestProfile> = {}
 ): AnthropicMessagesPayload => {
   try {
-    return buildPayload(request, context)
+    return buildPayload(request, context, { ...DEFAULT_PROFILE, ...options })
   } catch (error) {
     if (
       error instanceof AnthropicMessagesProviderError &&
@@ -533,6 +669,84 @@ export const makePayload = (
       throw new AnthropicMessagesProviderError(error.message, PROVIDER_ERROR_CODE.requestInvalid)
     }
     throw error
+  }
+}
+
+const nextRecovery = (input: {
+  readonly error: unknown
+  readonly profile: RequestProfile
+  readonly payload: AnthropicMessagesPayload
+  readonly betas: ReadonlyArray<string>
+}): { readonly profile: RequestProfile; readonly reason: string } | undefined => {
+  if (
+    input.profile.toolLoading === "deferred" &&
+    input.betas.includes(ADVANCED_TOOL_USE_BETA) &&
+    isUnsupportedToolReferenceError(input.error)
+  ) {
+    return {
+      profile: { ...input.profile, toolLoading: "inline" },
+      reason: "unsupported tool reference"
+    }
+  }
+  if (
+    input.profile.blockBinding &&
+    usesBlockBinding(input.payload) &&
+    isUnsupportedBlockBindingError(input.error)
+  ) {
+    return {
+      profile: { ...input.profile, blockBinding: false },
+      reason: "unsupported thinking block binding"
+    }
+  }
+  if (
+    !input.profile.stripThinking &&
+    hasThinkingBlocks(input.payload.messages) &&
+    isInvalidThinkingSignatureError(input.error)
+  ) {
+    return {
+      profile: { ...input.profile, stripThinking: true },
+      reason: "invalid thinking signature"
+    }
+  }
+  return undefined
+}
+
+const streamWithRecovery = async function* (input: {
+  readonly request: ModelProviderRequest
+  readonly context: PayloadContext
+  readonly initialPayload: AnthropicMessagesPayload
+  readonly baseHeaders: Readonly<Record<string, string>>
+  readonly open: (
+    payload: AnthropicMessagesPayload,
+    headers: Readonly<Record<string, string>>
+  ) => AsyncGenerator<ModelStreamItem>
+}): AsyncGenerator<ModelStreamItem> {
+  let emitted = false
+  let profile: RequestProfile = DEFAULT_PROFILE
+  let payload = input.initialPayload
+  while (true) {
+    const betas = requestBetas(input.request, payload, profile)
+    try {
+      const headers = withBetaHeaders(input.baseHeaders, betas)
+      for await (const item of input.open(payload, headers)) {
+        if (item._tag !== MODEL_STREAM_ITEM_TAG.providerStreamRetry) emitted = true
+        yield item
+      }
+      return
+    } catch (error) {
+      if (emitted || input.request.signal?.aborted === true) throw error
+      const recovery = nextRecovery({ error, profile, payload, betas })
+      if (recovery === undefined) throw error
+      profile = recovery.profile
+      yield {
+        _tag: "ProviderStreamRetry",
+        attempt: 1,
+        maxAttempts: 2,
+        delayMs: 0,
+        reason: recovery.reason
+      }
+      payload = makePayload(input.request, input.context, profile)
+    }
   }
 }
 
@@ -551,6 +765,7 @@ export interface AnthropicMessagesProviderOptions {
   readonly defaultMaxTokens?: number
   readonly generateId?: () => string
   readonly capabilities?: ModelProvider["capabilities"]
+  readonly onThinkingDropped?: (drops: ReadonlyArray<AnthropicThinkingDrop>) => void
 }
 
 export const makeAnthropicMessagesProvider = (
@@ -577,16 +792,17 @@ export const makeAnthropicMessagesProvider = (
     imageInput,
     defaultMaxTokens: options.defaultMaxTokens ?? DEFAULT_MAX_TOKENS
   })
-  const capabilities: ModelCapabilities = Object.freeze({
-    hostedTools: Object.freeze([]),
-    structuredOutput: structuredOutput
-      ? STRUCTURED_OUTPUT_SUPPORT.native
-      : STRUCTURED_OUTPUT_SUPPORT.none,
-    asyncTools: "message",
-    steering: "boundary",
-    toolSearch: "client",
-    ...(imageInput ? { imageInput: { limits: undefined } } : {})
-  })
+  const capabilitiesFor = (model: string): ModelCapabilities =>
+    Object.freeze({
+      hostedTools: Object.freeze([]),
+      structuredOutput: structuredOutput
+        ? STRUCTURED_OUTPUT_SUPPORT.native
+        : STRUCTURED_OUTPUT_SUPPORT.none,
+      asyncTools: "message",
+      steering: "boundary",
+      toolSearch: supportsToolReference(model) ? "client" : "none",
+      ...(imageInput ? { imageInput: { limits: undefined } } : {})
+    })
   const fetch = options.fetch ?? globalThis.fetch
   const generateId = options.generateId ?? (() => `toolu_${globalThis.crypto.randomUUID()}`)
   const baseHeaders: Record<string, string> = {
@@ -595,29 +811,39 @@ export const makeAnthropicMessagesProvider = (
   }
   return Object.freeze({
     protocolVersion: MODEL_PROVIDER_PROTOCOL,
-    capabilities: options.capabilities ?? (() => capabilities),
+    capabilities: options.capabilities ?? capabilitiesFor,
     stream: (request: ModelProviderRequest) => {
-      const payload = makePayload(request, context)
-      return streamSse({
-        url,
-        body: payload,
-        fetch,
-        auth: options.auth,
-        headers: baseHeaders,
-        idleTimeoutMs: options.idleTimeoutMs ?? 120_000,
-        maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
-        signal: request.signal,
-        label: providerId,
-        errorClass: AnthropicMessagesProviderError,
-        classifyStatus: statusFailureCode,
-        mapper: () =>
-          makeAnthropicStreamMapper({
-            requestedModel: request.model,
-            providerId,
+      const initialPayload = makePayload(request, context)
+      return streamWithRecovery({
+        request,
+        context,
+        initialPayload,
+        baseHeaders,
+        open: (payload, headers) =>
+          streamSse({
+            url,
+            body: payload,
+            fetch,
+            auth: options.auth,
+            headers,
+            idleTimeoutMs: options.idleTimeoutMs ?? 120_000,
+            maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
+            signal: request.signal,
             label: providerId,
-            generateId,
-            toolSearch: request.toolSearch,
-            callsAllowed: request.toolChoice !== ToolChoice.NONE
+            errorClass: AnthropicMessagesProviderError,
+            classifyStatus: statusFailureCode,
+            mapper: () =>
+              makeAnthropicStreamMapper({
+                requestedModel: request.model,
+                providerId,
+                label: providerId,
+                generateId,
+                toolSearch: request.toolSearch,
+                callsAllowed: request.toolChoice !== ToolChoice.NONE,
+                ...(options.onThinkingDropped === undefined
+                  ? {}
+                  : { onThinkingDropped: options.onThinkingDropped })
+              })
           })
       })
     }
