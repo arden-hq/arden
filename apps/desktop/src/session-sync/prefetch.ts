@@ -1,6 +1,11 @@
 import { moduleState } from "@/lib/data/moduleState";
 import { after, type Cancel } from "@/lib/dom/schedule";
-import { acquireSessionSync, getSessionSync, hasRetainedSessionSync } from "@/session-sync/client";
+import {
+  acquireSessionSync,
+  activeSessionSyncCount,
+  getSessionSync,
+  hasRetainedSessionSync
+} from "@/session-sync/client";
 import type { SessionSyncLease } from "@/session-sync/registry";
 import type { SessionSyncState } from "@/session-sync/stateMachineTypes";
 import { getState } from "@/stores";
@@ -8,6 +13,7 @@ import { getState } from "@/stores";
 const DEFAULT_HOVER_DELAY_MS = 60;
 const DEFAULT_TIMEOUT_MS = 2_000;
 const DEFAULT_MAX_CONCURRENT = 2;
+const DEFAULT_MAX_TOTAL_LEASES = 3;
 
 const noop: Cancel = () => {};
 
@@ -16,16 +22,19 @@ export interface SessionPrefetcherOptions<Content, Event> {
   readonly getActiveSessionId: () => string | null;
   readonly isLeased: (sessionId: string) => boolean;
   readonly isRetained: (sessionId: string) => boolean;
+  readonly getActiveLeaseCount?: () => number;
   readonly schedule?: (ms: number, run: () => void) => Cancel;
   readonly hoverDelayMs?: number;
   readonly timeoutMs?: number;
   readonly maxConcurrent?: number;
+  readonly maxTotalLeases?: number;
 }
 
 export interface SessionPrefetcher {
   readonly prefetch: (sessionId: string | null | undefined) => boolean;
   readonly schedule: (sessionId: string | null | undefined) => Cancel;
   readonly cancelScheduled: (sessionId?: string) => void;
+  readonly cancelAll: (exceptSessionId?: string) => void;
   readonly activeCount: () => number;
   readonly dispose: () => void;
 }
@@ -40,10 +49,12 @@ export function createSessionPrefetcher<Content, Event>({
   getActiveSessionId,
   isLeased,
   isRetained,
+  getActiveLeaseCount,
   schedule = after,
   hoverDelayMs = DEFAULT_HOVER_DELAY_MS,
   timeoutMs = DEFAULT_TIMEOUT_MS,
-  maxConcurrent = DEFAULT_MAX_CONCURRENT
+  maxConcurrent = DEFAULT_MAX_CONCURRENT,
+  maxTotalLeases = DEFAULT_MAX_TOTAL_LEASES
 }: SessionPrefetcherOptions<Content, Event>): SessionPrefetcher {
   const inFlight = new Map<string, Cancel>();
   let scheduled: ScheduledPrefetch | undefined;
@@ -54,6 +65,10 @@ export function createSessionPrefetcher<Content, Event>({
     isRetained(sessionId) ||
     isLeased(sessionId);
 
+  const hasCapacity = (): boolean =>
+    inFlight.size < maxConcurrent &&
+    (getActiveLeaseCount === undefined || getActiveLeaseCount() < maxTotalLeases);
+
   const cancelScheduled = (sessionId?: string): void => {
     if (scheduled === undefined) return;
     if (sessionId !== undefined && scheduled.sessionId !== sessionId) return;
@@ -63,7 +78,7 @@ export function createSessionPrefetcher<Content, Event>({
   const prefetch = (sessionId: string | null | undefined): boolean => {
     if (!sessionId) return false;
     if (scheduled?.sessionId === sessionId) cancelScheduled(sessionId);
-    if (isSkippable(sessionId) || inFlight.size >= maxConcurrent) return false;
+    if (isSkippable(sessionId) || !hasCapacity()) return false;
 
     const lease = acquire(sessionId);
     let finished = false;
@@ -122,15 +137,23 @@ export function createSessionPrefetcher<Content, Event>({
     return entry.cancel;
   };
 
-  const dispose = (): void => {
+  const cancelAll = (exceptSessionId?: string): void => {
     cancelScheduled();
-    for (const cancel of [...inFlight.values()]) cancel();
+    for (const [id, cancel] of [...inFlight.entries()]) {
+      if (exceptSessionId !== undefined && id === exceptSessionId) continue;
+      cancel();
+    }
+  };
+
+  const dispose = (): void => {
+    cancelAll();
   };
 
   return {
     prefetch,
     schedule: scheduleHover,
     cancelScheduled,
+    cancelAll,
     activeCount: () => inFlight.size,
     dispose
   };
@@ -146,7 +169,8 @@ const prefetcher = moduleState(
       acquire: (sessionId) => acquireSessionSync({ sessionId }),
       getActiveSessionId: () => getState().currentSessionId,
       isLeased: (sessionId) => getSessionSync({ sessionId }) !== undefined,
-      isRetained: (sessionId) => hasRetainedSessionSync({ sessionId })
+      isRetained: (sessionId) => hasRetainedSessionSync({ sessionId }),
+      getActiveLeaseCount: activeSessionSyncCount
     });
     if (typeof window !== "undefined")
       window.addEventListener("beforeunload", instance.dispose, { once: true });
@@ -168,4 +192,8 @@ export function schedulePrefetchSession(sessionId: string | null | undefined): C
 
 export function cancelScheduledPrefetch(sessionId?: string): void {
   prefetcher().cancelScheduled(sessionId);
+}
+
+export function cancelPrefetches(exceptSessionId?: string): void {
+  prefetcher().cancelAll(exceptSessionId);
 }

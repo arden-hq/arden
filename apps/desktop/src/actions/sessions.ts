@@ -40,6 +40,7 @@ import {
   hasRetainedSessionSyncState,
   materializeSessionSyncState
 } from "@/session-sync/materializer";
+import { cancelPrefetches } from "@/session-sync/prefetch";
 import { beginChatOpen, failChatOpen, markChatOpen } from "@/lib/dom/chatOpenPerformance";
 import {
   holdSessionRow,
@@ -65,6 +66,7 @@ export async function switchSession(
   }
   const s = getState();
   const switched = s.currentSessionId !== sessionId;
+  cancelPrefetches(sessionId);
   const lease = acquireSessionSync({ sessionId });
   const initialSnapshot = lease.sync.getSnapshot();
   const retained = hasRetainedSessionSyncState(initialSnapshot);

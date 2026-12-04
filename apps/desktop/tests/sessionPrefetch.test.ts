@@ -338,3 +338,40 @@ test("background prefetched session transitions do not disturb the active chat s
     await GlobalRegistrator.unregister();
   }
 });
+
+test("prefetch reserves stream slots for foreground opens and cancelAll releases unrelated leases", () => {
+  const harness = createHarness("active-chat");
+  const guarded = createSessionPrefetcher({
+    acquire: (sessionId) => harness.registry.acquire({ sessionId, initialMode: "incremental" }),
+    getActiveSessionId: () => "active-chat",
+    isLeased: (sessionId) => harness.registry.get({ sessionId }) !== undefined,
+    isRetained: (sessionId) => harness.registry.hasRetained(sessionId),
+    getActiveLeaseCount: () => harness.registry.size,
+    schedule: harness.scheduler.schedule
+  });
+
+  const activeLease = harness.registry.acquire({
+    sessionId: "active-chat",
+    initialMode: "incremental"
+  });
+  const peekLease = harness.registry.acquire({
+    sessionId: "peek-chat",
+    initialMode: "incremental"
+  });
+
+  expect(guarded.prefetch("hover-1")).toBe(true);
+  expect(harness.registry.size).toBe(3);
+  expect(guarded.prefetch("hover-2")).toBe(false);
+
+  guarded.cancelAll("hover-2");
+  expect(guarded.activeCount()).toBe(0);
+  expect(harness.registry.size).toBe(2);
+
+  expect(guarded.prefetch("hover-2")).toBe(true);
+  guarded.cancelAll("hover-2");
+  expect(guarded.activeCount()).toBe(1);
+
+  guarded.dispose();
+  peekLease.release();
+  activeLease.release();
+});
