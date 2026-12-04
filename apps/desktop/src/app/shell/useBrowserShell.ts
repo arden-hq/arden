@@ -5,6 +5,7 @@ import { showNotice } from "@/lib/toast/toast";
 import { fetchBrowserScope } from "@/api/browser-scope";
 import type { BrowserScopeInput } from "@arden-hq/protocol/browser-scope";
 import { useBrowserState } from "@/hooks/useBrowserState";
+import { useTrackRunEngagement } from "@/hooks/useRunEngagement";
 import { browserBridge } from "@/lib/desktop/bridge";
 import type { ShellWorkspace } from "@/lib/shell/shellOwnership";
 import { useStore } from "@/stores";
@@ -46,6 +47,28 @@ export function useBrowserShell({
     [sessions, backgroundAgents]
   );
   const state = useBrowserState();
+  const browserMarks = useMemo(
+    () =>
+      new Map(
+        state.tabs
+          .filter((tab) => tab.ownership === "agent" && tab.agent_activity_sequence > 0)
+          .map((tab) => [tab.tab_ref, tab.agent_activity_sequence])
+      ),
+    [state.tabs]
+  );
+  const activeBrowserTabs = useMemo(
+    () =>
+      state.tabs
+        .filter((tab) => tab.ownership === "agent" && tab.agent_active)
+        .map((tab) => tab.tab_ref),
+    [state.tabs]
+  );
+  useTrackRunEngagement("browser", {
+    sessionId: state.active_session_ref,
+    marks: browserMarks,
+    active: activeBrowserTabs,
+    newSessionIsUse: false
+  });
   const hidden = useStore((s) => s.browserPaneHidden);
   const expanded = useStore((s) => s.browserPaneExpanded);
   const setExpanded = useStore((s) => s.setBrowserPaneExpanded);

@@ -7,16 +7,18 @@ export interface OpenPages {
   readonly label: string;
 }
 
-export function openPages(tabs: readonly BrowserTab[]): OpenPages | undefined {
+export function openPages(
+  tabs: readonly BrowserTab[],
+  engagedTabs?: ReadonlySet<string>
+): OpenPages | undefined {
+  const isUsed = (tab: BrowserTab) => agentUsesTab(tab, engagedTabs?.has(tab.tab_ref) === true);
   const [lead, ...rest] = tabs
     .filter((tab) => !isEmptyNewTab(tab))
     .toSorted(
-      (a, b) =>
-        Number(agentUsesTab(b)) - Number(agentUsesTab(a)) ||
-        b.agent_activity_at - a.agent_activity_at
+      (a, b) => Number(isUsed(b)) - Number(isUsed(a)) || b.agent_activity_at - a.agent_activity_at
     );
   if (lead === undefined) return undefined;
-  const browsing = agentUsesTab(lead);
+  const browsing = isUsed(lead);
   return { pages: [lead, ...rest], browsing, label: pagesLabel(browsing, lead, rest.length + 1) };
 }
 
@@ -40,11 +42,11 @@ export type BrowserTabStatus =
   | { readonly kind: "user" }
   | { readonly kind: "idle" };
 
-export function tabStatus(tab: BrowserTab): BrowserTabStatus {
+export function tabStatus(tab: BrowserTab, engaged = false): BrowserTabStatus {
   if (tab.load_error) return { kind: "error", message: tab.load_error };
   if (tab.sleeping) return { kind: "sleeping" };
-  if (tab.ownership === "agent" && tab.agent_active) {
-    return { kind: "working", action: tab.agent_action };
+  if (tab.ownership === "agent" && (tab.agent_active || engaged)) {
+    return { kind: "working", action: tab.agent_active ? tab.agent_action : "Working" };
   }
   if (tab.loading) return { kind: "loading" };
   if (tab.ownership === "user") return { kind: "user" };
@@ -62,6 +64,6 @@ export function agentInBrowserTab(
   return releasedAt > 0 && now - releasedAt < lingerMs;
 }
 
-export function agentUsesTab(tab: BrowserTab): boolean {
-  return tab.ownership === "agent" && tab.agent_active;
+export function agentUsesTab(tab: BrowserTab, engaged = false): boolean {
+  return tab.ownership === "agent" && (tab.agent_active || engaged);
 }

@@ -10,6 +10,7 @@ export interface Placement {
   readonly radius: number;
   readonly scale: number;
   readonly visible: boolean;
+  readonly agentWorking?: boolean;
 }
 
 export interface ViewPlacement {
@@ -18,6 +19,7 @@ export interface ViewPlacement {
   readonly radius: number;
   readonly scale: number;
   readonly visible: boolean;
+  readonly agentWorking?: boolean;
 }
 
 const MAX_PLACEMENTS = 16;
@@ -34,7 +36,15 @@ export function parsePlacements(value: unknown): Placement[] {
   const placements: Placement[] = [];
   for (const item of value.slice(0, MAX_PLACEMENTS)) {
     if (!isRecord(item)) continue;
-    const { surface, tab_ref: tabRef, rect, radius, scale, visible } = item;
+    const {
+      surface,
+      tab_ref: tabRef,
+      rect,
+      radius,
+      scale,
+      visible,
+      agent_working: agentWorking
+    } = item;
     if (surface !== PLACEMENT_SURFACE.pane) continue;
     if (typeof tabRef !== "string" || tabRef.length === 0) continue;
     const x = finite(fieldOf(rect, "x"));
@@ -48,7 +58,8 @@ export function parsePlacements(value: unknown): Placement[] {
       rect: { x, y, width, height },
       radius: Math.max(0, finite(radius) ?? 0),
       scale: Math.min(MAX_SCALE, Math.max(MIN_SCALE, finite(scale) ?? 1)),
-      visible: visible === true
+      visible: visible === true,
+      agentWorking: agentWorking === true
     });
   }
   return placements;
@@ -76,7 +87,10 @@ export function resolvePlacements(
       radius: Math.round(placement.radius * factor),
       scale: placement.scale,
       visible:
-        placement.visible && placement.rect.width >= MIN_FRAME && placement.rect.height >= MIN_FRAME
+        placement.visible &&
+        placement.rect.width >= MIN_FRAME &&
+        placement.rect.height >= MIN_FRAME,
+      agentWorking: placement.agentWorking === true
     };
     const current = views.get(placement.tabRef);
     if (!current || beats(next, current)) views.set(placement.tabRef, next);

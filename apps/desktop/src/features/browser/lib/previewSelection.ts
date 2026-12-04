@@ -26,11 +26,13 @@ export const EMPTY_PREVIEW_SELECTION: BrowserPreviewSelection = { owner: undefin
 export function browserPreviewGroups({
   tabs,
   sessions,
-  agentSessionIds
+  agentSessionIds,
+  engagedTabRefs
 }: {
   tabs: readonly BrowserTab[];
   sessions: readonly SessionListItem[];
   agentSessionIds: ReadonlySet<string>;
+  engagedTabRefs?: ReadonlySet<string> | undefined;
 }): BrowserPreviewGroup[] {
   const owners = new Map<string, BrowserTab[]>();
   for (const tab of tabs) {
@@ -44,7 +46,10 @@ export function browserPreviewGroups({
     const session = sessionById(sessions, sessionId);
     const owner = session?.presentation?.kind === "execution" ? session.presentation.owner : null;
     const name = owner?.kind === "task" || owner?.kind === "automation" ? owner.name : undefined;
-    const active = pages.some((tab) => tab.agent_active);
+    const active = pages.some(
+      (tab) =>
+        tab.ownership === "agent" && (tab.agent_active || engagedTabRefs?.has(tab.tab_ref) === true)
+    );
     return {
       id,
       name,

@@ -387,6 +387,7 @@ interface BrowserPlacement {
   radius: number;
   scale: number;
   visible: boolean;
+  agent_working?: boolean;
 }
 
 interface BrowserStill {

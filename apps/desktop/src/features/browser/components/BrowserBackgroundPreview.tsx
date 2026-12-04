@@ -8,6 +8,7 @@ import { MotionMark } from "@/components/ui/MotionMark";
 import { SiteMark } from "@/components/ui/SiteMark";
 import { usePreviewPosition, type PreviewPosition } from "@/hooks/usePreviewPosition";
 import { useBrowserPreview } from "@/hooks/useBrowserPreview";
+import { useRunEngaged } from "@/hooks/useRunEngagement";
 import { useAfterLayout, useResizeObserver } from "@/lib/react/observeLayout";
 import { after } from "@/lib/dom/schedule";
 import { browserBridge } from "@/lib/desktop/bridge";
@@ -72,6 +73,10 @@ export function BrowserBackgroundPreview({
   const reducedMotion = useReducedMotionConfig();
   const sessions = useStore((state) => state.sessions);
   const agents = useStore((state) => state.backgroundAgents.rows);
+  const running = useStore((state) => state.running);
+  const currentRunId = useStore((state) => state.currentRunId);
+  const engagedTabs = useRunEngaged("browser");
+  const liveEngaged = running ? engagedTabs : undefined;
   const agentSessionIds = useMemo(
     () =>
       new Set(
@@ -82,8 +87,8 @@ export function BrowserBackgroundPreview({
     [agents]
   );
   const groups = useMemo(
-    () => browserPreviewGroups({ tabs, sessions, agentSessionIds }),
-    [tabs, sessions, agentSessionIds]
+    () => browserPreviewGroups({ tabs, sessions, agentSessionIds, engagedTabRefs: liveEngaged }),
+    [tabs, sessions, agentSessionIds, liveEngaged]
   );
   const [selection, setSelection] = useState(EMPTY_PREVIEW_SELECTION);
   const reconciled = reconcilePreviewSelection({ selection, groups });
@@ -139,14 +144,17 @@ export function BrowserBackgroundPreview({
     { enabled: visible && expanded }
   );
 
-  const activityKey =
-    tabs
+  const episodeKey =
+    currentRunId ??
+    (tabs
       .filter((page) => page.agent_activity_sequence > 0)
       .map((page) => `${page.tab_ref}:${page.agent_activity_sequence}`)
       .sort()
-      .join("|") || null;
+      .join("|") ||
+      null);
 
   const agentActive = groups.some((group) => group.lifecycle === "active");
+  const postRunEngaged = !running && engagedTabs.size > 0;
   const releasedAt = tabs.reduce((latest, page) => {
     if (page.agent_activity_sequence === 0) return latest;
     const at = page.agent_released_at > 0 ? page.agent_released_at : page.agent_activity_at;
@@ -154,7 +162,7 @@ export function BrowserBackgroundPreview({
   }, 0);
 
   useAfterLayout(() => {
-    if (activityKey === null || dismissed === activityKey) {
+    if (episodeKey === null || dismissed === episodeKey) {
       setVisible(false);
       setLingering(false);
       return;
@@ -162,6 +170,11 @@ export function BrowserBackgroundPreview({
     if (agentActive) {
       setVisible(true);
       setLingering(false);
+      return;
+    }
+    if (postRunEngaged) {
+      setVisible(true);
+      setLingering(true);
       return;
     }
     const remaining = releasedAt > 0 ? PREVIEW_EXIT_DELAY_MS - (Date.now() - releasedAt) : 0;
@@ -176,7 +189,7 @@ export function BrowserBackgroundPreview({
       setVisible(false);
       setLingering(false);
     });
-  }, [activityKey, releasedAt, agentActive, dismissed]);
+  }, [episodeKey, releasedAt, agentActive, postRunEngaged, dismissed]);
 
   useAfterLayout(
     () => () => {
@@ -198,8 +211,9 @@ export function BrowserBackgroundPreview({
       ? display.frame
       : undefined;
 
-  const open = tab !== undefined && visible && activityKey !== null;
-  const status = tab ? tabStatus(tab) : undefined;
+  const open = tab !== undefined && visible && episodeKey !== null;
+  const tabEngaged = tab !== undefined && liveEngaged?.has(tab.tab_ref) === true;
+  const status = tab ? tabStatus(tab, tabEngaged) : undefined;
   const working = status?.kind === "working";
   const userControl = tab?.ownership === "user";
   const pageIndex = tab
@@ -215,8 +229,8 @@ export function BrowserBackgroundPreview({
     hoverTimer.current = after(HOVER_CLOSE_MS, () => setHovered(false));
   };
   const dismiss = () => {
-    dismissedEpisode = activityKey;
-    setDismissed(activityKey);
+    dismissedEpisode = episodeKey;
+    setDismissed(episodeKey);
     setVisible(false);
     setPinned(false);
     setHovered(false);
@@ -224,7 +238,7 @@ export function BrowserBackgroundPreview({
 
   return (
     <AnimatePresence initial={false}>
-      {open && tab && activityKey ? (
+      {open && tab && episodeKey ? (
         <motion.div
           ref={capsuleRef}
           key="browser-capsule"
@@ -266,7 +280,7 @@ export function BrowserBackgroundPreview({
               {lingering ? (
                 <SiteMark url={tab.url} favicon={tab.favicon_url} />
               ) : (
-                <BrowserTabMark tab={tab} />
+                <BrowserTabMark tab={tab} engaged={tabEngaged} />
               )}
               <HostLabel
                 host={siteHost(tab.url) || tab.title || "Browser"}

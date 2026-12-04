@@ -127,13 +127,14 @@ class BrowserViewSync {
       const tab = this._tabs.get(tabRef);
       if (!tab?.surface || tab.sleeping || tab.ownership !== "agent") continue;
       overlay.prepareForDrive();
-      if (!tab.agentActive || !tab.agentPointer) continue;
+      if (!tab.agentActive && placement.agentWorking !== true) continue;
       overlay.show({
         tabRef,
         bounds: placement.bounds,
         scale: placement.scale,
-        pointer: tab.agentPointer,
-        label: tab.agentAction ?? ""
+        radius: placement.radius,
+        pointer: tab.agentActive ? tab.agentPointer : null,
+        label: tab.agentAction ?? "Working"
       });
       return;
     }
@@ -217,6 +218,7 @@ function samePlacement(a, b) {
   if (!a || !b) return false;
   return (
     a.visible === b.visible &&
+    Boolean(a.agentWorking) === Boolean(b.agentWorking) &&
     a.radius === b.radius &&
     a.scale === b.scale &&
     a.bounds.x === b.bounds.x &&

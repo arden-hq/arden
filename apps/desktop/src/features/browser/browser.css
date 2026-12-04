@@ -20,6 +20,12 @@
     width var(--motion-sheet) var(--smooth-out);
 }
 
+.browser-pane[data-agent-working="true"] {
+  box-shadow:
+    var(--stage-shadow),
+    0 0 0 var(--border-width) color-mix(in oklab, var(--accent) 45%, transparent);
+}
+
 .browser-pane--hidden {
   opacity: 0;
   visibility: hidden;

@@ -44,8 +44,14 @@ export function HostLabel({
   );
 }
 
-export function BrowserTabMark({ tab }: { readonly tab: BrowserTab }): React.JSX.Element {
-  const status = tabStatus(tab);
+export function BrowserTabMark({
+  tab,
+  engaged = false
+}: {
+  readonly tab: BrowserTab;
+  readonly engaged?: boolean | undefined;
+}): React.JSX.Element {
+  const status = tabStatus(tab, engaged);
   switch (status.kind) {
     case "working":
       return <MotionMark motion="relay" size={ICON.XS} />;
@@ -70,6 +76,7 @@ export function BrowserTabMenu({
   anchor,
   tabs,
   selectedTabRef,
+  engagedTabRefs,
   onSelect,
   onCloseTabs,
   onNewTab,
@@ -80,6 +87,7 @@ export function BrowserTabMenu({
   readonly anchor: RefObject<HTMLElement | null>;
   readonly tabs: readonly BrowserTab[];
   readonly selectedTabRef?: string | undefined;
+  readonly engagedTabRefs?: ReadonlySet<string> | undefined;
   readonly onSelect: (tabRef: string) => void;
   readonly onCloseTabs: (tabRefs: readonly string[]) => void;
   readonly onNewTab: () => void;
@@ -98,7 +106,7 @@ export function BrowserTabMenu({
     });
   }, [tabs, showFilter, trimmed]);
   const closableRefs = tabs
-    .filter((tab) => tabStatus(tab).kind !== "working")
+    .filter((tab) => tabStatus(tab, engagedTabRefs?.has(tab.tab_ref) === true).kind !== "working")
     .map((tab) => tab.tab_ref);
 
   const closeMenu = () => {
@@ -161,7 +169,8 @@ export function BrowserTabMenu({
           <EmptyLine>No matching pages</EmptyLine>
         ) : (
           visible.map((tab) => {
-            const status = tabStatus(tab);
+            const engaged = engagedTabRefs?.has(tab.tab_ref) === true;
+            const status = tabStatus(tab, engaged);
             const working = status.kind === "working";
             const sleeping = status.kind === "sleeping";
             const selected = tab.tab_ref === selectedTabRef;
@@ -187,7 +196,7 @@ export function BrowserTabMenu({
                   closeMenu();
                 }}
               >
-                <BrowserTabMark tab={tab} />
+                <BrowserTabMark tab={tab} engaged={engaged} />
                 <span className="flex min-w-0 flex-1 flex-col leading-tight">
                   <MenuItemTitle>
                     <span className={clsx(working && "dp-running-text", blank && "text-muted")}>

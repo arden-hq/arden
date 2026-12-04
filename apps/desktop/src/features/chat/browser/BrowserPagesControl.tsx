@@ -8,6 +8,7 @@ import { openPages, type OpenPages } from "@/domain/browser/openPages";
 import { closeBrowserPages, openBrowserOnNewTab, openBrowserPage } from "@/actions/browserPane";
 import { BrowserTabMenu, HostLabel } from "@/components/domain/BrowserTabMenu";
 import { useBrowserState } from "@/hooks/useBrowserState";
+import { useRunEngaged } from "@/hooks/useRunEngagement";
 import { ICON } from "@/lib/theme/icons";
 import { useStore } from "@/stores/index";
 
@@ -19,9 +20,13 @@ export function BrowserPagesControl({
   sessionId: string | null;
 }): React.JSX.Element | null {
   const browser = useBrowserState();
+  const engagedTabs = useRunEngaged("browser");
+  const running = useStore((state) => state.running);
+  const liveEngaged = running ? engagedTabs : undefined;
   const open = useMemo(
-    () => (browser.active_session_ref === sessionId ? openPages(browser.tabs) : undefined),
-    [browser, sessionId]
+    () =>
+      browser.active_session_ref === sessionId ? openPages(browser.tabs, liveEngaged) : undefined,
+    [browser, sessionId, liveEngaged]
   );
   const paneHidden = useStore((state) => state.browserPaneHidden);
   const hideBrowserPane = useStore((state) => state.hideBrowserPane);
@@ -33,6 +38,7 @@ export function BrowserPagesControl({
     <PagesPill
       open={open}
       selectedTabRef={selected?.tab_ref}
+      engagedTabRefs={liveEngaged}
       paneOpen={paneOpen}
       onToggleSingle={() => (paneOpen ? hideBrowserPane() : openBrowserPage(open.pages[0].tab_ref))}
     />
@@ -42,11 +48,13 @@ export function BrowserPagesControl({
 function PagesPill({
   open,
   selectedTabRef,
+  engagedTabRefs,
   paneOpen,
   onToggleSingle
 }: {
   open: OpenPages;
   selectedTabRef: string | undefined;
+  engagedTabRefs: ReadonlySet<string> | undefined;
   paneOpen: boolean;
   onToggleSingle: () => void;
 }) {
@@ -100,6 +108,7 @@ function PagesPill({
         anchor={anchor}
         tabs={open.pages}
         selectedTabRef={selectedTabRef}
+        engagedTabRefs={engagedTabRefs}
         onSelect={(tabRef) => openBrowserPage(tabRef)}
         onCloseTabs={(refs) => closeBrowserPages([...refs])}
         onNewTab={() => void openBrowserOnNewTab()}

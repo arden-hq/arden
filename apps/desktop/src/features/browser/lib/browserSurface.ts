@@ -85,6 +85,7 @@ export interface Placement {
   rect: ViewportRect;
   radius?: number;
   scale?: number;
+  agentWorking?: boolean;
 }
 
 export interface Placed {
@@ -93,6 +94,7 @@ export interface Placed {
   rect: ViewportRect;
   radius: number;
   scale: number;
+  agentWorking: boolean;
 }
 
 const placements = new Map<ViewportSurface, Placement>();
@@ -105,7 +107,8 @@ function publishPlacements(): void {
     tabRef: placement.tabRef,
     rect: placement.rect,
     radius: placement.radius ?? 0,
-    scale: placement.scale ?? 1
+    scale: placement.scale ?? 1,
+    agentWorking: placement.agentWorking === true
   }));
   for (const listener of placementListeners) listener();
 }
@@ -123,6 +126,7 @@ export function publishViewportRect(surface: ViewportSurface, placement: Placeme
     current.tabRef === placement.tabRef &&
     (current.radius ?? 0) === (placement.radius ?? 0) &&
     (current.scale ?? 1) === (placement.scale ?? 1) &&
+    Boolean(current.agentWorking) === Boolean(placement.agentWorking) &&
     current.rect.x === placement.rect.x &&
     current.rect.y === placement.rect.y &&
     current.rect.width === placement.rect.width &&
@@ -164,7 +168,8 @@ export function toBrowserPlacements(
       rect: { x: item.rect.x, y: item.rect.y, width, height: item.rect.height * item.scale },
       radius: item.radius,
       scale: item.scale * fit,
-      visible: true
+      visible: true,
+      agent_working: item.agentWorking
     };
   });
 }

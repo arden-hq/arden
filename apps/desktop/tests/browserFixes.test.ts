@@ -418,4 +418,79 @@ describe("browser perf and residency invariants", () => {
       )
     ).rejects.toThrow("Empty browser snapshot");
   });
+
+  test("run-scoped engagement keeps browser status and viewport overlay active between tool calls", () => {
+    const idleTab = makePublicTab({
+      tab_ref: "t-engaged",
+      session_ref: "s1",
+      ownership: "agent",
+      agent_active: false,
+      agent_activity_sequence: 2
+    });
+    expect(tabStatus(idleTab, false)).toEqual({ kind: "idle" });
+    expect(tabStatus(idleTab, true)).toEqual({ kind: "working", action: "Working" });
+
+    const groups = browserPreviewGroups({
+      tabs: [idleTab],
+      sessions: [],
+      agentSessionIds: new Set(["s1"]),
+      engagedTabRefs: new Set(["t-engaged"])
+    });
+    expect(groups[0]?.lifecycle).toBe("active");
+
+    const shown: Array<{ tabRef: string; pointer: unknown; label: string }> = [];
+    let hides = 0;
+    const mainTab = makeMainTab({
+      id: "t-engaged",
+      ownership: "agent",
+      agentActive: false,
+      agentPointer: null,
+      agentAction: null,
+      surface: {
+        place: () => undefined,
+        park: () => undefined,
+        destroy: () => undefined
+      }
+    });
+    const sync = new BrowserViewSync({
+      tabs: new Map([["t-engaged", mainTab]]),
+      emit: () => undefined,
+      wake: () => undefined,
+      onPreviewFrame: () => undefined,
+      cursorOverlay: {
+        prepareForDrive: () => undefined,
+        show: (target) =>
+          shown.push({ tabRef: target.tabRef, pointer: target.pointer, label: target.label }),
+        hide: () => {
+          hides += 1;
+        }
+      }
+    });
+
+    sync.setPlacements([
+      {
+        surface: "pane",
+        tab_ref: "t-engaged",
+        rect: { x: 100, y: 56, width: 600, height: 700 },
+        radius: 14,
+        scale: 1,
+        visible: true,
+        agent_working: true
+      }
+    ]);
+    expect(shown).toEqual([{ tabRef: "t-engaged", pointer: null, label: "Working" }]);
+
+    sync.setPlacements([
+      {
+        surface: "pane",
+        tab_ref: "t-engaged",
+        rect: { x: 100, y: 56, width: 600, height: 700 },
+        radius: 14,
+        scale: 1,
+        visible: true,
+        agent_working: false
+      }
+    ]);
+    expect(hides).toBeGreaterThan(0);
+  });
 });

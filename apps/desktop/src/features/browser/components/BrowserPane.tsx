@@ -37,6 +37,8 @@ import {
 import { shownAddress, siteHost } from "@/lib/browser/siteHost";
 import { ICON } from "@/lib/theme/icons";
 import { useDepsChanged } from "@/hooks/useDepsChanged";
+import { useRunEngaged } from "@/hooks/useRunEngagement";
+import { useStore } from "@/stores";
 import { SitePermissionPrompt } from "./SitePermissionPrompt";
 import { BrowserTabMark, BrowserTabMenu, HostLabel } from "@/components/domain/BrowserTabMenu";
 import { tabStatus } from "@/domain/browser/openPages";
@@ -105,8 +107,12 @@ export function BrowserPane({
     setAddress(shownAddress(tab?.url ?? ""));
   }
 
+  const engagedTabs = useRunEngaged("browser");
+  const running = useStore((s) => s.running);
   const tabRef = tab?.tab_ref ?? null;
-  const status = tab ? tabStatus(tab) : undefined;
+  const engaged = running && tabRef !== null && engagedTabs.has(tabRef);
+  const status = tab ? tabStatus(tab, engaged) : undefined;
+  const agentWorking = status?.kind === "working";
   const showingFallback = status?.kind === "sleeping" || status?.kind === "error";
   const still = usePaneStill({
     box: paneRef,
@@ -125,7 +131,8 @@ export function BrowserPane({
       publishViewportRect("pane", {
         tabRef,
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-        radius: Number.isFinite(radius) ? radius : 0
+        radius: Number.isFinite(radius) ? radius : 0,
+        agentWorking
       });
     }
   };
@@ -133,7 +140,7 @@ export function BrowserPane({
   const surfaceFrame = useOncePerFrame(syncSurface);
   const scheduleSurface = surfaceFrame.request;
   const placing = !hidden && !showingFallback && tabRef !== null;
-  const surfaceDeps = [expanded, hidden, showingFallback, tabRef];
+  const surfaceDeps = [expanded, hidden, showingFallback, tabRef, agentWorking];
   useAfterLayout(() => {
     if (!placing) publishViewportRect("pane", null);
     if (!placing || !pageRef.current) return;
@@ -199,7 +206,9 @@ export function BrowserPane({
   const hostLabel = siteHost(tab.url) || tab.title || "Search or enter URL";
   const showResume = tab.ownership === "user" && tab.agent_activity_sequence > 0;
   const otherWorking = state.tabs.some(
-    (item) => item.tab_ref !== tab.tab_ref && tabStatus(item).kind === "working"
+    (item) =>
+      item.tab_ref !== tab.tab_ref &&
+      tabStatus(item, running && engagedTabs.has(item.tab_ref)).kind === "working"
   );
   const fitPage = () => onAutoScaleChange(!autoScale);
   const showProcedures = () => setProceduresOpen(true);
@@ -262,6 +271,7 @@ export function BrowserPane({
         )}
         aria-label="Browser"
         data-ownership={tab.ownership}
+        data-agent-working={agentWorking ? "true" : undefined}
       >
         <Toolbar label="Browser" chrome="browser" arrows>
           <div className="browser-pane__side-left arden-icon-row">
@@ -317,7 +327,7 @@ export function BrowserPane({
                     setEditing(true);
                   }}
                 >
-                  <BrowserTabMark tab={tab} />
+                  <BrowserTabMark tab={tab} engaged={engaged} />
                   <HostLabel
                     host={hostLabel}
                     muted={status.kind === "sleeping"}
@@ -436,6 +446,7 @@ export function BrowserPane({
           anchor={tabsButtonRef}
           tabs={state.tabs}
           selectedTabRef={tab.tab_ref}
+          engagedTabRefs={running ? engagedTabs : undefined}
           onSelect={(target) => void browserBridge().select(target)}
           onCloseTabs={(refs) => {
             for (const ref of refs) void browserBridge().close(ref);
