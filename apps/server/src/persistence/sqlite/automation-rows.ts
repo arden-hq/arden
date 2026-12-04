@@ -609,6 +609,7 @@ export const QueueContextSchema = Schema.Struct({
   trigger_context: Schema.optionalKey(Schema.String),
   triggering_change: Schema.optionalKey(Schema.String),
   run_only_if: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+  screened_rules: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
   event_batch: Schema.optionalKey(
     Schema.Struct({
       events: Schema.NonEmptyArray(BatchedEventSchema),

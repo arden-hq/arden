@@ -25,6 +25,11 @@ export const isAutomationBlockedKind = Schema.is(AutomationBlockedKindSchema)
 export const HANDLER_TOOL_NAMES = ["post_message"] as const
 export type HandlerToolName = (typeof HANDLER_TOOL_NAMES)[number]
 
+export interface HandlerToolCallResult {
+  readonly toolCallId: string
+  readonly content: string
+}
+
 export interface AutomationBlockedReport {
   readonly kind: AutomationBlockedKind
   readonly reason: string
@@ -111,10 +116,10 @@ export class AutomationQueue extends Context.Service<
     readonly observeChatRun: (
       chatRunId: string
     ) => Effect.Effect<ObservedAutomationChatRun | null, AutomationStoreError>
-    readonly handlerToolResult: (input: {
+    readonly handlerToolResults: (input: {
       readonly runId: string
       readonly tool: HandlerToolName
-    }) => Effect.Effect<string | undefined, AutomationStoreError>
+    }) => Effect.Effect<ReadonlyArray<HandlerToolCallResult>, AutomationStoreError>
     readonly observeOccurrence: (
       attemptId: number
     ) => Effect.Effect<ObservedAutomationOccurrence | null, AutomationStoreError>

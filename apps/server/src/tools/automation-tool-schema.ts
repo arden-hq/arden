@@ -8,6 +8,7 @@ import {
   AutomationDescriptionTextSchema,
   AutomationHistorySchema,
   AutomationTextSchema,
+  EventLeadMinutesSchema,
   SystemAutomationSettingSchema,
   TriggerIdSchema
 } from "@arden-hq/protocol/effect/automations"
@@ -54,7 +55,7 @@ export const ToolEventTriggerSchema = Schema.Struct({
   id: triggerId,
   type: Schema.Literal("event"),
   event_type: Schema.Literals(Object.values(AUTOMATION_EVENT_TYPE)),
-  lead_minutes: opt(Schema.NullOr(NonNegativeIntSchema)),
+  lead_minutes: opt(Schema.NullOr(EventLeadMinutesSchema)),
   mcp_event: opt(Schema.NullOr(McpEventSelectorSchema)),
   condition: opt(Schema.Null),
   run_only_if: opt(Schema.NullOr(TrimmedTextSchema.check(Schema.isMaxLength(300))))

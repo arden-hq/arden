@@ -75,6 +75,7 @@ import {
   RUN_SETTLED_STATUS
 } from "../persistence/sessions/internal-events.js"
 import type { SessionStore } from "../persistence/sessions/store.js"
+import type { SpaceStore } from "../persistence/spaces/store.js"
 import { ITEM_GIVE_UP } from "../persistence/sqlite/automation-auto-pause.js"
 import { RUN_AUTHORITY_STATE } from "../persistence/sqlite/run-context.js"
 import type { StoragePolicyStore } from "../persistence/storage/store.js"
@@ -154,10 +155,14 @@ export const handlerItemText = <K extends HandlerItemKind>(
   text: (data) => (isItemKind(kind, data) ? text(data) : undefined)
 })
 
+export interface SystemHandlerToolServices {
+  readonly spaces: Pick<SpaceStore["Service"], "getByRef" | "list">
+}
+
 export interface SystemAutomationHandler<Id extends SystemHandlerId = SystemHandlerId> {
   readonly spec: SystemAutomationSpec & { readonly handler: Id }
   readonly item?: Id extends HandlerItemOwnerId ? HandlerItemText : never
-  readonly tools?: (base: Toolset) => Toolset
+  readonly tools?: (base: Toolset, services?: SystemHandlerToolServices) => Toolset
   readonly extraCapabilities?: ReadonlyArray<RunCapability>
   readonly run: (services: SystemHandlerServices) => AutomationRunner
 }
@@ -571,17 +576,30 @@ const renderAutomationJobPrompt = (prompt: AutomationJobPrompt): string => {
 
 export const withScreenedEvents = (
   job: ClaimedAutomationJobLease,
-  screened: { readonly triggerContext: string; readonly itemIds: ReadonlyArray<string> }
+  screened: {
+    readonly triggerContext: string
+    readonly itemIds: ReadonlyArray<string>
+    readonly passedKeys: ReadonlyArray<string>
+    readonly rules: ReadonlyArray<string>
+  }
 ): ClaimedAutomationJobLease => {
+  const passed = new Set(screened.passedKeys)
+  const keptPrefilter = job.payload.prefilter?.events.filter((event) => passed.has(event.key)) ?? []
+  const [first, ...rest] = keptPrefilter
+  const prefilter =
+    first !== undefined && [first, ...rest].some((event) => event.sentences !== null)
+      ? { events: [first, ...rest] as const }
+      : null
   const payload = {
     ...job.payload,
+    prefilter,
     prompt: { ...job.payload.prompt, triggerContext: screened.triggerContext }
   }
   return {
     ...job,
     payload:
       payload.handler === SYSTEM_HANDLER.events
-        ? { ...payload, itemIds: screened.itemIds }
+        ? { ...payload, itemIds: screened.itemIds, rules: screened.rules }
         : payload
   }
 }

@@ -98,7 +98,7 @@ export const armChatQuiet = Effect.fn("SqliteAutomationStore.armChatQuiet")(func
   readonly writer: QueueWriter
   readonly rules: AutomationRules["Service"]
   readonly automationId: string
-  readonly trigger: EventAutomationTrigger
+  readonly triggers: ReadonlyArray<EventAutomationTrigger>
   readonly chat: QuietChat
   readonly atMs: number
   readonly nowMs: number
@@ -106,7 +106,11 @@ export const armChatQuiet = Effect.fn("SqliteAutomationStore.armChatQuiet")(func
   const { sql } = input.writer
   const pendingKey = `chat.quiet:${input.chat.sessionId}`
   const event = input.rules.chatQuietEvent(input.chat)
-  if (event === undefined || !input.rules.eventMatches(input.trigger, event)) {
+  const matched =
+    event === undefined
+      ? []
+      : input.triggers.filter((trigger) => input.rules.eventMatches(trigger, event))
+  if (event === undefined || matched.length === 0) {
     yield* sql`
       DELETE FROM automation_event_queue
       WHERE task_id = ${input.automationId} AND source = 'event' AND event_key = ${pendingKey}
@@ -121,7 +125,7 @@ export const armChatQuiet = Effect.fn("SqliteAutomationStore.armChatQuiet")(func
     produced_by: event.producedBy,
     context: event.context
   }
-  const runOnlyIf = runOnlyIfSentences([input.trigger])
+  const runOnlyIf = runOnlyIfSentences(matched)
   yield* enqueue(input.writer, {
     automationId: input.automationId,
     source: "event",
@@ -305,7 +309,7 @@ interface ListeningAutomation {
   readonly automationId: string
   readonly idle: number | null
   readonly count: number | null
-  readonly chatQuiet: EventAutomationTrigger | null
+  readonly chatQuiet: ReadonlyArray<EventAutomationTrigger>
 }
 
 export interface TriggerArming {
@@ -362,17 +366,17 @@ export const makeTriggerArming = ({
       if (triggers === undefined) continue
       const idle = triggers.find((trigger) => trigger.type === TRIGGER_TYPE.idle)
       const count = triggers.find((trigger) => trigger.type === TRIGGER_TYPE.count)
-      const chatQuiet = triggers.find(
+      const chatQuiet = triggers.filter(
         (trigger): trigger is EventAutomationTrigger =>
           trigger.type === TRIGGER_TYPE.event &&
           trigger.event_type === AUTOMATION_EVENT_TYPE.chat_quiet
       )
-      if (idle === undefined && count === undefined && chatQuiet === undefined) continue
+      if (idle === undefined && count === undefined && chatQuiet.length === 0) continue
       tasks.push({
         automationId: row.task_id,
         idle: idle?.type === TRIGGER_TYPE.idle ? idle.idle_minutes : null,
         count: count?.type === TRIGGER_TYPE.count ? count.every_n : null,
-        chatQuiet: chatQuiet ?? null
+        chatQuiet
       })
     }
     return tasks

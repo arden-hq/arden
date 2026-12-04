@@ -1,7 +1,11 @@
 import { Schema } from "effect"
 import type { JsonValue } from "../common/json.js"
 import { NonNegativeIntSchema, PositiveIntSchema, withExtras } from "../common/schema.js"
-import { AUTOMATION_EVENT_TYPE, type AutomationEventType } from "./triggers.js"
+import {
+  AUTOMATION_EVENT_TYPE,
+  MAX_EVENT_LEAD_MINUTES,
+  type AutomationEventType
+} from "./triggers.js"
 
 export const CONDITION_OPERATOR = {
   eq: "eq",
@@ -188,9 +192,13 @@ const TimeTriggerScheduleSchema = Schema.Union([
   })
 ])
 
+export const EventLeadMinutesSchema = NonNegativeIntSchema.check(
+  Schema.isLessThanOrEqualTo(MAX_EVENT_LEAD_MINUTES)
+)
+
 const EventLeadSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal(TRIGGER_STATE.default) }),
-  Schema.Struct({ kind: Schema.Literal(TRIGGER_STATE.minutes), minutes: NonNegativeIntSchema })
+  Schema.Struct({ kind: Schema.Literal(TRIGGER_STATE.minutes), minutes: EventLeadMinutesSchema })
 ])
 
 const RunOnlyIfSchema = Schema.Union([

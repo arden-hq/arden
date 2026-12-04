@@ -401,7 +401,7 @@ export const makeFencedOccurrences = ({
           automationId: fenced.queue.task_id,
           idle: schedule.idle?.idle_minutes ?? null,
           count: schedule.count?.every_n ?? null,
-          chatQuiet: null
+          chatQuiet: []
         },
         settledAt
       )

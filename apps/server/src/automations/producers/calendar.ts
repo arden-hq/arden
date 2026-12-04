@@ -1,6 +1,7 @@
 import {
   DEFAULT_EVENT_LEAD_MINUTES,
   LEAD_EVENT,
+  MAX_EVENT_LEAD_MINUTES,
   TRIGGER_STATE,
   type EventAutomationTrigger
 } from "@arden-hq/protocol/automations"
@@ -13,10 +14,12 @@ import type { JsonValue } from "@arden-hq/protocol"
 import { machineTimeZone, parseCalendarDay } from "@arden-hq/std/time"
 import { DateTime, Effect, Option, Schema } from "effect"
 import {
+  calendarAttachmentSummaries,
   calendarEventListUrl,
   CalendarEventListSchema,
   calendarListUrl,
   CalendarListSchema,
+  calendarMeetingLink,
   isCancelledStatus,
   isWatchedCalendar,
   PRIMARY_CALENDAR,
@@ -98,6 +101,10 @@ const calendarEventContext = (
   const { event } = input
   const organizer = event.organizer?.email?.trim()
   const response = event.attendees?.find((attendee) => attendee.self === true)?.responseStatus
+  const description = event.description?.trim().slice(0, 2_000)
+  const meetingLink = calendarMeetingLink(event)
+  const htmlLink = event.htmlLink?.trim()
+  const attachments = calendarAttachmentSummaries(event.attachments)
   return {
     event_id: event.id,
     account: input.account.email,
@@ -105,6 +112,18 @@ const calendarEventContext = (
     summary: event.summary?.trim() || "Busy",
     ...fields,
     location: event.location?.trim() || null,
+    ...(description === undefined || description === "" ? {} : { description }),
+    ...(meetingLink === undefined ? {} : { meeting_link: meetingLink }),
+    ...(htmlLink === undefined || htmlLink === "" ? {} : { html_link: htmlLink }),
+    ...(attachments.length === 0
+      ? {}
+      : {
+          attachments: attachments.map((attachment) => ({
+            title: attachment.title,
+            url: attachment.url,
+            ...(attachment.mime_type === undefined ? {} : { mime_type: attachment.mime_type })
+          }))
+        }),
     attendees: (event.attendees ?? []).flatMap((attendee) => {
       const email = attendee.email?.trim()
       return email === undefined || email.length === 0 ? [] : [email]
@@ -133,6 +152,7 @@ const approachingEvents = (
     const startMs = DateTime.toEpochMillis(timed)
     if (startMs < nowMs || startMs > input.horizonMs) return []
     const start = DateTime.formatIso(timed)
+    const ended = timedInstant(event.end?.dateTime)
     return [
       {
         eventType: "event_approaching",
@@ -142,7 +162,8 @@ const approachingEvents = (
         context: {
           event: calendarEventContext(input, {
             start,
-            minutes_until: Math.max(0, Math.ceil((startMs - nowMs) / 60_000))
+            ...(ended === undefined ? {} : { end: DateTime.formatIso(ended) }),
+            minutes_until: Math.max(0, Math.floor((startMs - nowMs) / 60_000))
           })
         }
       }
@@ -290,15 +311,13 @@ const pollCalendarEvents = Effect.fn("AutomationTriggerProducers.pollCalendarEve
   }
 )
 
+const triggerLeadMinutes = (trigger: EventAutomationTrigger): number =>
+  trigger.event_type === LEAD_EVENT && trigger.lead.kind === TRIGGER_STATE.minutes
+    ? Math.min(MAX_EVENT_LEAD_MINUTES, trigger.lead.minutes)
+    : DEFAULT_EVENT_LEAD_MINUTES
+
 const horizonMinutes = (triggers: ReadonlyArray<EventAutomationTrigger>): number =>
-  Math.max(
-    0,
-    ...triggers.map((trigger) =>
-      trigger.event_type === LEAD_EVENT && trigger.lead.kind === TRIGGER_STATE.minutes
-        ? trigger.lead.minutes
-        : DEFAULT_EVENT_LEAD_MINUTES
-    )
-  )
+  Math.max(1, ...triggers.map(triggerLeadMinutes))
 
 const pollApproaching = Effect.fn("AutomationTriggerProducers.pollCalendar")(function* (
   triggers: ReadonlyArray<EventAutomationTrigger>
@@ -330,8 +349,7 @@ export const calendarEventProducer: AutomationEventProducer<
   eventType: "event_approaching",
   available: ({ googleAccounts }) => googleAccounts.some(hasReadyCalendar),
   accepts: (trigger, event) => {
-    if (trigger.event_type !== LEAD_EVENT || trigger.lead.kind !== TRIGGER_STATE.minutes)
-      return true
+    if (trigger.event_type !== LEAD_EVENT) return true
     const entry = event.context["event"]
     const minutes =
       typeof entry === "object" &&
@@ -340,7 +358,7 @@ export const calendarEventProducer: AutomationEventProducer<
       "minutes_until" in entry
         ? entry.minutes_until
         : undefined
-    return typeof minutes === "number" && minutes <= trigger.lead.minutes
+    return typeof minutes === "number" && minutes <= triggerLeadMinutes(trigger)
   },
   source: { kind: "on_demand", poll: pollApproaching },
   failureMessage: "Google Calendar Automation trigger producer failed"

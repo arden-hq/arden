@@ -259,7 +259,11 @@ export const makeBuiltInChatRunners = Effect.fn("Chat.builtInRunners")(function*
                 return onlyTools(scoped, ASIDE_TOOLS)
               if (origin.source === SESSION_ORIGIN_SOURCE.scheduledTask && origin.fork)
                 return scoped
-              return systemHandlerForAutomation(run.automationId)?.tools?.(scoped) ?? scoped
+              return (
+                systemHandlerForAutomation(run.automationId)?.tools?.(scoped, {
+                  spaces: services.spaces
+                }) ?? scoped
+              )
             })
           ),
         preloadTools: ({ sessionId, runId, automationId }) =>

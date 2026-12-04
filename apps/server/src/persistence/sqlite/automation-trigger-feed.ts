@@ -2,6 +2,8 @@ import type { SqlClient } from "effect/unstable/sql"
 import { Clock, Effect, Schema } from "effect"
 import { readHeadSequence } from "@arden-hq/journal/effect"
 import { type EventAutomationTrigger, TRIGGER_TYPE } from "@arden-hq/protocol/automations"
+import { machineTimeZone, parseCalendarDay } from "@arden-hq/std/time"
+import { nextWallDay, wallInstant } from "../../google/zoned-time.js"
 
 import type { PersistenceDeps } from "./deps.js"
 import type { WikiEventOutbox } from "../automations/wiki-event-outbox.js"
@@ -136,6 +138,46 @@ export const dropClosedAsks = Effect.fnUntraced(function* (sql: SqlClient.SqlCli
   for (const row of due) {
     const ask = askOfKey(row.ask_key)
     if (ask === undefined || (yield* readOpenAsk(sql, ask)) === undefined)
+      yield* sql`DELETE FROM automation_event_queue WHERE id = ${row.id}`
+  }
+})
+
+const isApproachingEventStale = (
+  start: string,
+  allDay: boolean,
+  nowMs: number,
+  timeZone: string
+): boolean => {
+  if (allDay) {
+    const day = parseCalendarDay(start)
+    return day !== undefined && nowMs >= wallInstant(nextWallDay(day), 0, timeZone)
+  }
+  const startMs = Date.parse(start)
+  return Number.isFinite(startMs) && startMs < nowMs
+}
+
+export const dropStaleApproachingEvents = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  nowMs: number
+) {
+  const rows = yield* sql<{
+    readonly id: number
+    readonly start: string | null
+    readonly all_day: number | null
+  }>`
+    SELECT id,
+      json_extract(context, '$.trigger_context_snapshot.context.event.start') AS start,
+      json_extract(context, '$.trigger_context_snapshot.context.event.all_day') AS all_day
+    FROM automation_event_queue
+    WHERE source = 'event' AND ${freshRow(sql)}
+      AND ${queuedEventType(sql)} = 'event_approaching'`
+  if (rows.length === 0) return
+  const timeZone = machineTimeZone()
+  for (const row of rows) {
+    if (
+      row.start !== null &&
+      isApproachingEventStale(row.start, row.all_day === 1, nowMs, timeZone)
+    )
       yield* sql`DELETE FROM automation_event_queue WHERE id = ${row.id}`
   }
 })
@@ -406,14 +448,14 @@ export const makeAutomationTriggerFeed = ({
                 const sessionId = record.sessionId
                 let quietChat: QuietChat | null | undefined
                 for (const task of yield* listeningAutomations("trigger_feed")) {
-                  if (task.chatQuiet !== null && record.kind !== TRIGGER_FEED_KIND.runCompleted) {
+                  if (task.chatQuiet.length > 0 && record.kind !== TRIGGER_FEED_KIND.runCompleted) {
                     quietChat ??= yield* loadQuietChat(sql, sessionId)
                     if (quietChat !== null)
                       yield* armChatQuiet({
                         writer: { sql, sessionEvents },
                         rules,
                         automationId: task.automationId,
-                        trigger: task.chatQuiet,
+                        triggers: task.chatQuiet,
                         chat: quietChat,
                         atMs: record.atMs,
                         nowMs

@@ -93,11 +93,23 @@ export const CalendarAttachmentSchema = Schema.Struct({
   mimeType: optS,
   iconLink: optS
 })
+const CalendarConferenceEntryPointSchema = Schema.Struct({
+  entryPointType: optS,
+  uri: optS,
+  label: optS
+})
+const CalendarConferenceDataSchema = Schema.Struct({
+  entryPoints: opt(Schema.Array(CalendarConferenceEntryPointSchema))
+})
 const CalendarEventCommonFields = {
   id: Schema.NonEmptyString,
   attachments: opt(Schema.Array(CalendarAttachmentSchema)),
   summary: optS,
+  description: optS,
   location: optS,
+  htmlLink: optS,
+  hangoutLink: optS,
+  conferenceData: opt(CalendarConferenceDataSchema),
   end: opt(CalendarEventStartSchema),
   organizer: opt(Schema.Struct({ email: optS, self: optB })),
   attendees: opt(Schema.Array(Schema.Struct({ email: optS, responseStatus: optS, self: optB }))),
@@ -108,6 +120,34 @@ const CalendarEventSchema = Schema.Struct({
   start: CalendarEventStartSchema
 })
 export type CalendarListedEvent = (typeof CalendarEventSchema)["Type"]
+
+export const calendarMeetingLink = (
+  event: Pick<CalendarListedEvent, "hangoutLink" | "conferenceData">
+): string | undefined => {
+  const direct = event.hangoutLink?.trim()
+  if (direct !== undefined && direct !== "") return direct
+  const video = event.conferenceData?.entryPoints?.find(
+    (entry) => entry.entryPointType === "video" && (entry.uri?.trim() ?? "") !== ""
+  )
+  return video?.uri?.trim() || undefined
+}
+
+export interface CalendarAttachmentSummary {
+  readonly title: string
+  readonly url: string
+  readonly mime_type?: string
+}
+
+export const calendarAttachmentSummaries = (
+  attachments: CalendarListedEvent["attachments"]
+): ReadonlyArray<CalendarAttachmentSummary> =>
+  (attachments ?? []).slice(0, 10).map((attachment) => ({
+    title: attachment.title?.trim() || attachment.fileUrl,
+    url: attachment.fileUrl,
+    ...(attachment.mimeType === undefined || attachment.mimeType.trim() === ""
+      ? {}
+      : { mime_type: attachment.mimeType.trim() })
+  }))
 
 export const CALENDAR_EVENT_STATUS = {
   confirmed: "confirmed",

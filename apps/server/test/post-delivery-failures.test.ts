@@ -120,3 +120,52 @@ it("a thread counts as owned for its sent mail only while its post is live, like
     })
   )
 })
+
+it("a Task creation failure does not roll back Space chat delivery or head-of-line block later posts", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, post, drain, message, delivery } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      yield* sql`CREATE TRIGGER fail_task_insert BEFORE INSERT ON space_tasks
+        BEGIN SELECT RAISE(ABORT, 'simulated task failure'); END`
+      const first = yield* post(1, {
+        spaceId: taxes.space_id,
+        text: "First update.",
+        task: { title: "Will fail", brief: "Simulated DB failure during Task creation." }
+      })
+      const second = yield* post(2, {
+        spaceId: taxes.space_id,
+        text: "Second update."
+      })
+      expect(yield* drain).toBe(1)
+      expect(yield* delivery(1)).toMatchObject({ status: "delivered" })
+      expect(yield* message(first.sessionId, first.messageId)).toMatchObject({
+        content: "First update."
+      })
+      expect(yield* sql`SELECT 1 FROM space_tasks WHERE space_id = ${taxes.space_id}`).toEqual([])
+      expect(yield* drain).toBe(1)
+      expect(yield* delivery(2)).toMatchObject({ status: "delivered" })
+      expect(yield* message(second.sessionId, second.messageId)).toMatchObject({
+        content: "Second update."
+      })
+    })
+  )
+})
+
+it("a queued post is withdrawn without delivering if Events was disabled before delivery", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, post, drain, message, delivery } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const queued = yield* post(1, { spaceId: taxes.space_id, text: "Queued before disable." })
+      yield* sql`UPDATE scheduled_tasks SET enabled = 0 WHERE task_id = ${automationId}`
+      expect(yield* drain).toBe(0)
+      expect(yield* delivery(1)).toEqual({
+        status: "discarded",
+        attempt_count: 0,
+        reason: "automation_paused"
+      })
+      expect(yield* message(queued.sessionId, queued.messageId)).toBeUndefined()
+    })
+  )
+})

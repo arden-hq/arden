@@ -46,7 +46,8 @@ type Withdrawal = (typeof POST_WITHDRAWAL_REASONS)[number]
 const encodePayload = Schema.encodeEffect(Schema.fromJsonString(PostDeliveryPayloadSchema))
 const decodePayload = Schema.decodeUnknownOption(Schema.fromJsonString(PostDeliveryPayloadSchema))
 
-export const postDeliveryId = (attemptId: number): string => sha256Hex(`post:${attemptId}`)
+export const postDeliveryId = (attemptId: number, toolCallId?: string): string =>
+  sha256Hex(toolCallId === undefined ? `post:${attemptId}` : `post:${attemptId}:${toolCallId}`)
 
 const POST_ATTEMPTS = 10
 
@@ -189,7 +190,7 @@ export const makePostStore = ({
   })
 
   const post = Effect.fn("PostStore.post")(function* (input: PostInput) {
-    const deliveryId = postDeliveryId(input.attemptId)
+    const deliveryId = postDeliveryId(input.attemptId, input.toolCallId)
     const messageId = postMessageId(deliveryId)
     return yield* writer
       .transact(
@@ -320,14 +321,20 @@ export const makePostStore = ({
     const row = (yield* sql<DeliveryRow>`
       SELECT payload FROM automation_deliveries
       WHERE delivery_id = ${deliveryId} AND status = 'pending'`)[0]
-    if (row === undefined) return false
+    if (row === undefined) return { delivered: false } as const
     const now = iso(yield* Clock.currentTimeMillis)
     const decoded = decodePayload(row.payload)
     if (Option.isNone(decoded)) {
       yield* withdraw(deliveryId, "undecodable", now)
-      return false
+      return { delivered: false } as const
     }
     const payload = decoded.value
+    const [automation] = yield* sql<{ readonly enabled: number }>`
+      SELECT enabled FROM scheduled_tasks WHERE task_id = ${payload.automationId}`
+    if (automation === undefined || automation.enabled !== 1) {
+      yield* withdraw(deliveryId, "automation_paused", now)
+      return { delivered: false } as const
+    }
     const chat = (yield* sql<{
       readonly archived_at: string | null
       readonly space_id: string | null
@@ -337,13 +344,13 @@ export const makePostStore = ({
       FROM sessions AS chat WHERE chat.session_id = ${payload.sessionId}`)[0]
     if (chat === undefined) {
       yield* withdraw(deliveryId, "destination_deleted", now)
-      return false
+      return { delivered: false } as const
     }
     if (chat.archived_at !== null) {
       yield* withdraw(deliveryId, "destination_archived", now)
-      return false
+      return { delivered: false } as const
     }
-    if (chat.busy === 1) return false
+    if (chat.busy === 1) return { delivered: false } as const
     const threads = yield* threadsOf(payload.itemIds)
     const parent = yield* parentOf(threads, payload)
     const quote =
@@ -388,16 +395,28 @@ export const makePostStore = ({
       text: payload.text,
       occurredAt: now
     })
-    if (chat.space_id !== null) yield* createTask(payload, chat.space_id)
-    return true
+    return { delivered: true, payload, spaceId: chat.space_id } as const
   })
 
   const deliver = Effect.fn("PostStore.deliver")(function* (delivery: {
     readonly deliveryId: string
   }) {
-    return yield* writer
+    const outcome = yield* writer
       .transact(deliverInTransaction(delivery.deliveryId))
       .pipe(Effect.mapError(storage("Could not deliver the post")))
+    if (!outcome.delivered) return false
+    if (outcome.spaceId !== null && outcome.payload.task !== undefined) {
+      yield* writer.transact(createTask(outcome.payload, outcome.spaceId)).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not create Task from delivered post", {
+            deliveryId: delivery.deliveryId,
+            spaceId: outcome.spaceId,
+            cause
+          })
+        )
+      )
+    }
+    return true
   })
 
   const defer = Effect.fn("PostStore.defer")(function* (

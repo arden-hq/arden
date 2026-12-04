@@ -168,15 +168,6 @@ export const enqueue = Effect.fn("AutomationQueue.enqueue")(function* (
 ) {
   const nowMs = yield* Clock.currentTimeMillis
   const now = iso(nowMs)
-  if (entry.once !== undefined) {
-    yield* sql`DELETE FROM automation_event_dedupe WHERE seen_at < ${iso(nowMs - DEDUPE_KEEP_MS)}`
-    const claimed = yield* sql<{ readonly task_id: string }>`
-      INSERT INTO automation_event_dedupe (task_id, event_key, seen_at)
-      VALUES (${entry.automationId}, ${entry.once}, ${now})
-      ON CONFLICT (task_id, event_key) DO NOTHING
-      RETURNING task_id`
-    if (claimed.length === 0) return false
-  }
   const cooldown = firedByTrigger(entry.source)
     ? yield* cooldownEnd(sql, entry.automationId)
     : undefined
@@ -184,6 +175,15 @@ export const enqueue = Effect.fn("AutomationQueue.enqueue")(function* (
   const dueMs = Math.max(asked, cooldown ?? asked)
   const due = dueMs > nowMs || entry.dueAt !== undefined ? iso(dueMs) : null
   const written = entry.pending === "add" ? undefined : yield* replacePending(sql, entry, due)
+  if (entry.once !== undefined) {
+    yield* sql`DELETE FROM automation_event_dedupe WHERE seen_at < ${iso(nowMs - DEDUPE_KEEP_MS)}`
+    const claimed = yield* sql<{ readonly task_id: string }>`
+      INSERT INTO automation_event_dedupe (task_id, event_key, seen_at)
+      VALUES (${entry.automationId}, ${entry.once}, ${now})
+      ON CONFLICT (task_id, event_key) DO NOTHING
+      RETURNING task_id`
+    if (written === undefined && claimed.length === 0) return false
+  }
   if (written === undefined) {
     const context = yield* encodeJson(QueueContextSchema, entry.context)
     yield* sql`

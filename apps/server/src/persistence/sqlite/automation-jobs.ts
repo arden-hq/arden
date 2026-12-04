@@ -65,7 +65,7 @@ import {
   resumeDueAutomations,
   unknownHandlerMessage
 } from "./automation-auto-pause.js"
-import { dropClosedAsks } from "./automation-trigger-feed.js"
+import { dropClosedAsks, dropStaleApproachingEvents } from "./automation-trigger-feed.js"
 import { encodeJson } from "./json.js"
 import { enqueue, holdForCooldown, parseLease, type QueueWriter } from "./automation-enqueue.js"
 import { iso } from "../../runtime/clock.js"
@@ -218,6 +218,7 @@ const makeAutomationJobClaim = ({
           yield* materializeDue(nowText)
           yield* spaceJobs.materializeDue(nowText)
           yield* dropClosedAsks(sql, nowText)
+          yield* dropStaleApproachingEvents(sql, input.now)
           const leases: Array<ClaimedAutomationJobLease> = []
           while (leases.length < input.limit) {
             const [candidate] = yield* sql<

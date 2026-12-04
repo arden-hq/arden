@@ -83,6 +83,8 @@ import {
   wordsRuleText
 } from "../permissions/rules.js"
 import { connectionItemRefToken, connectionItemToken } from "../connections/item-ref.js"
+import { threadBlockingProposalStatusList } from "./status-sets.js"
+import { taskUnfinishedSql } from "./task-status-sql.js"
 import { workError } from "./work-records.js"
 
 const approvalPolicyStorage = (cause: unknown) =>
@@ -340,6 +342,7 @@ export const threadTaken = (
     )
     SELECT 1 FROM task_proposals AS proposal
     WHERE proposal.proposal_id != ${options.exceptProposal ?? ""}
+      AND proposal.status IN ${threadBlockingProposalStatusList}
       AND proposal.settlement_client_id IS NOT 'item_move'
       AND (EXISTS (SELECT 1 FROM json_each(proposal.sources_json) AS cited
           WHERE json_extract(cited.value, '$.kind') = 'connection_item'
@@ -350,7 +353,7 @@ export const threadTaken = (
             AND thread.thread_key = json_extract(proposal.signal_json, '$.thread_key')))
     UNION ALL
     SELECT 1 FROM space_task_sources AS cited JOIN space_tasks AS task ON task.item_id = cited.item_id
-    WHERE task.status != 'cancelled'
+    WHERE ${taskUnfinishedSql("task")}
       AND json_extract(cited.source, '$.kind') = 'connection_item'
       AND json_extract(cited.source, '$.item_id') IN (SELECT item_id FROM thread_items)
     LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0))

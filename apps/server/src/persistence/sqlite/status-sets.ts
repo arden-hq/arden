@@ -81,6 +81,7 @@ export const openPendingApprovalSql = (alias?: string): Statement.Fragment =>
 export const followUpRecordableStatusList = statusList(["approved", "rejected"])
 export const answeredApprovalStatusList = statusList(["approved", "rejected"])
 export const openProposalStatusList = statusList(["offered", "held"])
+export const threadBlockingProposalStatusList = statusList(["held", "offered", "rejected"])
 const REFUSED_PROPOSAL_STATUSES = ["rejected", "expired"] as const
 export const refusedProposalStatusList = statusList(REFUSED_PROPOSAL_STATUSES)
 export const answeredProposalStatusList = statusList(["accepted", "rejected"])

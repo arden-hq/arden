@@ -1,5 +1,5 @@
 import { ROLE } from "@arden-hq/std/message-vocabulary"
-import { createToolset } from "@arden-hq/loop"
+import { createToolset, ToolExecutionError } from "@arden-hq/loop"
 import { Effect, Schema } from "effect"
 import { SqlClient } from "effect/unstable/sql"
 import { expect, it } from "vitest"
@@ -8,7 +8,7 @@ import { eventsHandler, makeEventsRunner } from "../src/automations/handlers/sys
 import { renderAutomationJob, withScreenedEvents } from "../src/automations/runner.js"
 import { screenEventWake } from "../src/automations/runtime.js"
 import type { PostMessageInput } from "../src/automations/handlers/system-handlers.js"
-import type { AwaitAutomationRun } from "../src/automations/runner.js"
+import type { AwaitAutomationRun, SystemHandlerToolServices } from "../src/automations/runner.js"
 import { AutomationCatalog } from "../src/persistence/automations/catalog.js"
 import {
   AutomationQueue,
@@ -20,8 +20,10 @@ import type {
 } from "../src/persistence/automations/store.js"
 import { AutomationTriggers } from "../src/persistence/automations/triggers.js"
 import { ChatWriteStore } from "../src/persistence/chat/store.js"
+import { connectionItemRef } from "../src/persistence/connections/item-ref.js"
 import { PostStore } from "../src/persistence/posts/store.js"
 import { SpaceStore } from "../src/persistence/spaces/store.js"
+import { changes, newTriggers, sentenceTrigger } from "./fixtures/automation-input.js"
 import { claimAll, startChat } from "./fixtures/job-runs.js"
 import {
   runTestDatabase,
@@ -49,8 +51,10 @@ const fakeModel = (calls: ReadonlyArray<FakeCall>, ending: FakeEnding = {}) =>
     const sql = yield* SqlClient.SqlClient
     const chat = yield* ChatWriteStore
     const runs: Array<string> = []
+    const prompts: Array<string> = []
     const startAutomation: ChatMessage["Service"]["startAutomation"] = (input) =>
       Effect.gen(function* () {
+        prompts.push(input.prompt)
         const started = yield* startChat(input.sessionId, input.clientId, {
           automation: {
             automationId: input.automation.automationId,
@@ -95,23 +99,33 @@ const fakeModel = (calls: ReadonlyArray<FakeCall>, ending: FakeEnding = {}) =>
         noChange: ending.noChange ?? null,
         wrote: false
       })
-    return { chat: { startAutomation }, awaitRun, runs }
+    return { chat: { startAutomation }, awaitRun, runs, prompts }
   })
 
-const eventsTools = (eventsHandler.tools ?? ((base) => base))(
-  createToolset([], {
-    toJsonSchema: (schema: Schema.Constraint) => Schema.toJsonSchemaDocument(schema).schema
-  })(undefined)
-)
+const makeEventsTools = (services?: SystemHandlerToolServices) =>
+  (eventsHandler.tools ?? ((base) => base))(
+    createToolset([], {
+      toJsonSchema: (schema: Schema.Constraint) => Schema.toJsonSchemaDocument(schema).schema
+    })(undefined),
+    services
+  )
 
-const posting = (input: PostMessageInput) =>
+const eventsTools = makeEventsTools()
+
+const posting = (input: PostMessageInput, services?: SystemHandlerToolServices) =>
   Effect.promise(async () => {
-    const result = await eventsTools.execute({
+    const tools = services === undefined ? eventsTools : makeEventsTools(services)
+    const result = await tools.execute({
       name: "post_message",
       args: input,
       toolCallId: "post"
     })
-    return { tool: "post_message", args: input, content: result.content } satisfies FakeCall
+    return {
+      tool: "post_message",
+      args: input,
+      content: result.content,
+      isError: result.is_error
+    } satisfies FakeCall
   })
 
 const mail = (itemId: string) => ({
@@ -149,18 +163,6 @@ const setup = Effect.gen(function* () {
         cursor: itemIds.join(","),
         events: itemIds.map(mail)
       })
-      const fresh = sql`claimed_at IS NULL AND source = 'event'
-        AND task_id = ${eventsHandler.spec.automationId}`
-      yield* sql`UPDATE automation_event_queue SET context = json_set(context, '$.event_batch',
-          json_object('omitted', 0, 'events', json((SELECT json_group_array(json(json_patch(json_set(
-            json_remove(json_extract(waiting.context, '$.trigger_context_snapshot'), '$.source'),
-            '$.produced_by',
-            json_extract(waiting.context, '$.trigger_context_snapshot.produced_by.automation_id')),
-            json_object('run_only_if', json_extract(waiting.context, '$.run_only_if')))))
-            FROM automation_event_queue AS waiting WHERE ${fresh}))))
-        WHERE id = (SELECT MIN(id) FROM automation_event_queue WHERE ${fresh})`
-      yield* sql`DELETE FROM automation_event_queue
-        WHERE ${fresh} AND id <> (SELECT MIN(id) FROM automation_event_queue WHERE ${fresh})`
       claimNow += 5 * 60_000
       const lease = (yield* claimAll(`events-${itemIds.join("-")}`, claimNow)).find(
         (entry) => entry.payload.automationId === eventsHandler.spec.automationId
@@ -176,7 +178,7 @@ const setup = Effect.gen(function* () {
     Effect.gen(function* () {
       const model = yield* fakeModel(calls, ending)
       const result = yield* makeEventsRunner({ ...model, queue, posts })(renderAutomationJob(lease))
-      return { result, runs: model.runs }
+      return { result, runs: model.runs, prompts: model.prompts }
     })
   const settle = (lease: ClaimedAutomationJobLease, result: AutomationJobResult) =>
     Effect.promise(async () =>
@@ -509,6 +511,318 @@ it("a job with no item to check ends without starting a run", async () => {
         chatSessionId: null
       })
       expect(runs).toEqual([])
+    })
+  )
+})
+
+it("Events coalesces waiting burst events at claim after cooldown without manual SQL batching", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, arrive, runEvents, settle } = yield* setup
+      const triggers = yield* AutomationTriggers
+      const firstLease = yield* arrive("seed-mail")
+      const firstRun = yield* runEvents(firstLease, [yield* posting({ text: "Initial notice." })])
+      yield* settle(firstLease, firstRun.result)
+      const [ended] = yield* sql<{ readonly ended_at: string }>`
+        SELECT ended_at FROM automation_runs
+        WHERE task_id = ${eventsHandler.spec.automationId}
+        ORDER BY id DESC LIMIT 1`
+      if (ended === undefined) return yield* Effect.die("no completed run")
+      const endedMs = Date.parse(ended.ended_at)
+      for (const itemId of ["burst-1", "burst-2", "burst-3"])
+        yield* sql`INSERT OR IGNORE INTO connection_item_threads (item_id, source, account, thread_key)
+          VALUES (${itemId}, 'gmail', 'me@example.com', ${`thread-of-${itemId}`})`
+      yield* triggers.publishSourceEvents({
+        eventType: "email.received",
+        source: "burst",
+        cursor: "b1",
+        events: ["burst-1", "burst-2", "burst-3"].map(mail)
+      })
+      expect(yield* claimAll("too-early", endedMs + 60_000)).toEqual([])
+      const afterCooldown = yield* claimAll("after-cooldown", endedMs + 3 * 60_000)
+      expect(afterCooldown).toHaveLength(1)
+      const [batched] = afterCooldown
+      if (batched === undefined) return yield* Effect.die("Events batch was not claimed")
+      expect(
+        batched.payload.handler === "events" ? [...batched.payload.itemIds].sort() : []
+      ).toEqual(["burst-1", "burst-2", "burst-3"])
+      expect(
+        yield* sql`SELECT id FROM automation_event_queue WHERE task_id = ${eventsHandler.spec.automationId}`
+      ).toHaveLength(1)
+    })
+  )
+})
+
+it("withScreenedEvents filters prefilter rules to kept events and reclaimed runs preserve them", async () => {
+  const emailRule = "Only urgent emails from Alice."
+  const githubRule = "Only production CI failures."
+  await withTempDatabaseFile(async (filename) => {
+    const first = await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const { sql, queue } = yield* setup
+        const catalog = yield* AutomationCatalog
+        const triggers = yield* AutomationTriggers
+        yield* catalog.update(
+          eventsHandler.spec.automationId,
+          changes({
+            kind: "triggers",
+            triggers: newTriggers(
+              sentenceTrigger("email.received", emailRule),
+              sentenceTrigger("github.received", githubRule)
+            )
+          }),
+          "owner"
+        )
+        for (const [id, source] of [
+          ["mail-keep", "gmail"],
+          ["gh-skip", "github"]
+        ] as const)
+          yield* sql`INSERT OR IGNORE INTO connection_item_threads (item_id, source, account, thread_key)
+            VALUES (${id}, ${source}, 'me@example.com', ${`thread-${id}`})`
+        yield* triggers.publishSourceEvents({
+          eventType: "email.received",
+          source: "mixed-rules",
+          cursor: "m1",
+          events: [
+            mail("mail-keep"),
+            {
+              eventType: "github.received",
+              eventKey: "gh-skip",
+              producedBy: null,
+              chainDepth: 0,
+              context: {
+                item: {
+                  item_id: "gh-skip",
+                  title: "PR check noise",
+                  sender: "org/repo",
+                  received_at: AT,
+                  snippet: "Routine lint"
+                }
+              }
+            }
+          ]
+        })
+        const [lease] = yield* claimAll("mixed-rules", Date.now() + 60 * 60_000)
+        if (lease === undefined) return yield* Effect.die("Events was not claimed")
+        const completion: Parameters<typeof screenEventWake>[0] = {
+          run: (request) =>
+            Schema.decodeUnknownEffect(request.output)({
+              matches: request.user.includes("Mail mail-keep")
+            }).pipe(Effect.orDie)
+        }
+        const { screen: verdict } = yield* screenEventWake(completion)(lease)
+        if (verdict === undefined) return yield* Effect.die("the wake was not screened")
+        const outcome = yield* queue.recordEventScreen({
+          lease,
+          screen: verdict,
+          now: lease.expiresAt - 1_000
+        })
+        if (outcome.kind !== "run") return yield* Effect.die("the batch was skipped")
+        const screened = withScreenedEvents(lease, outcome)
+        expect(screened.payload.prefilter?.events.map((entry) => entry.key)).toEqual([
+          "email.received:mail-keep"
+        ])
+        expect(
+          screened.payload.prefilter?.events.flatMap((entry) => entry.sentences ?? [])
+        ).toEqual([emailRule])
+        expect(screened.payload.handler === "events" ? screened.payload.rules : []).toEqual([
+          emailRule
+        ])
+        return { lease }
+      })
+    )
+
+    await runTestDatabase(
+      filename,
+      Effect.gen(function* () {
+        const { queue, runEvents } = yield* setup
+        yield* Effect.promise(async () => queue.jobs.recoverExpired(Date.now()))
+        const [reclaimed] = yield* Effect.promise(async () =>
+          queue.jobs.claim({
+            workerId: "reclaimed-after-screen",
+            now: first.lease.expiresAt,
+            limit: 1,
+            leaseDurationMs: 60_000
+          })
+        )
+        if (reclaimed === undefined) return yield* Effect.die("reclaimed job missing")
+        expect(reclaimed.payload.prefilter).toBeNull()
+        expect(reclaimed.payload.handler === "events" ? reclaimed.payload.rules : []).toEqual([
+          emailRule
+        ])
+        const { prompts } = yield* runEvents(reclaimed, [
+          yield* posting({ text: "Urgent mail from Alice." })
+        ])
+        expect(prompts).toHaveLength(1)
+        expect(prompts[0]).toContain(emailRule)
+        expect(prompts[0]).not.toContain(githubRule)
+      })
+    )
+  })
+})
+
+it("post_message rejects unknown and archived space_ref with a retryable error", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { spaces } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const gone = yield* spaces.create({ name: "Archived", instructions: { kind: "unwritten" } })
+      yield* spaces.archive(gone.space_id)
+      const tools = makeEventsTools({ spaces })
+      const unknownResult = yield* Effect.tryPromise({
+        try: () =>
+          tools.execute({
+            name: "post_message",
+            args: { space_ref: "no-such-space", text: "Hello." },
+            toolCallId: "bad-1"
+          }),
+        catch: (cause) => cause
+      }).pipe(Effect.flip)
+      expect(unknownResult).toBeInstanceOf(ToolExecutionError)
+      if (unknownResult instanceof ToolExecutionError) {
+        expect(unknownResult.retryable).toBe(true)
+        expect(unknownResult.message).toContain(taxes.space_ref)
+      }
+      const archivedResult = yield* Effect.tryPromise({
+        try: () =>
+          tools.execute({
+            name: "post_message",
+            args: { space_ref: gone.space_ref, text: "Hello." },
+            toolCallId: "bad-2"
+          }),
+        catch: (cause) => cause
+      }).pipe(Effect.flip)
+      expect(archivedResult).toBeInstanceOf(ToolExecutionError)
+      if (archivedResult instanceof ToolExecutionError) {
+        expect(archivedResult.retryable).toBe(true)
+      }
+      const okResult = yield* Effect.promise(() =>
+        tools.execute({
+          name: "post_message",
+          args: { space_ref: taxes.space_ref, text: "Taxes update." },
+          toolCallId: "ok-1"
+        })
+      )
+      expect(okResult.is_error).toBe(false)
+      expect(JSON.parse(okResult.content)).toMatchObject({
+        space_id: taxes.space_id,
+        space_ref: taxes.space_ref,
+        text: "Taxes update."
+      })
+    })
+  )
+})
+
+it("Events delivers multiple post_message calls in one batched run with scoped threads and Tasks", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, arrive, runEvents, drain } = yield* setup
+      const taxes = yield* spaces.create({ name: "Taxes", instructions: { kind: "unwritten" } })
+      const travel = yield* spaces.create({ name: "Travel", instructions: { kind: "unwritten" } })
+      const lease = yield* arrive("mail-tax", "mail-trip")
+      const taxCall = yield* posting(
+        {
+          space_ref: taxes.space_ref,
+          text: "Tax filing due Friday.",
+          item_refs: [connectionItemRef("Mail mail-tax", "mail-tax")],
+          task: { title: "File taxes", brief: "Prepare tax return." }
+        },
+        { spaces }
+      )
+      const tripCall = yield* posting(
+        {
+          space_ref: travel.space_ref,
+          text: "Flight gate changed.",
+          item_refs: [connectionItemRef("Mail mail-trip", "mail-trip")],
+          task: { title: "Check flight", brief: "Confirm new boarding gate." }
+        },
+        { spaces }
+      )
+      const { result } = yield* runEvents(lease, [taxCall, tripCall])
+      expect(result).toMatchObject({
+        status: "ended",
+        outcome: "finished",
+        result: "Tax filing due Friday.\n\nFlight gate changed."
+      })
+      yield* drain
+      const deliveries = yield* sql<{ readonly delivery_id: string; readonly status: string }>`
+        SELECT delivery_id, status FROM automation_deliveries
+        WHERE task_id = ${eventsHandler.spec.automationId}
+        ORDER BY rowid`
+      expect(deliveries).toHaveLength(2)
+      expect(deliveries.every((entry) => entry.status === "delivered")).toBe(true)
+      const threadSpaces = yield* sql<{
+        readonly thread_key: string
+        readonly space_id: string | null
+      }>`
+        SELECT thread.thread_key, chat.space_id
+        FROM event_threads AS thread
+        JOIN sessions AS chat ON chat.session_id = thread.session_id
+        ORDER BY thread.thread_key`
+      expect(threadSpaces).toEqual([
+        { thread_key: "thread-of-mail-tax", space_id: taxes.space_id },
+        { thread_key: "thread-of-mail-trip", space_id: travel.space_id }
+      ])
+      const tasks = yield* sql<{
+        readonly space_id: string
+        readonly text: string
+        readonly item_id: string
+      }>`
+        SELECT task.space_id, task.text, json_extract(source.source, '$.item_id') AS item_id
+        FROM space_tasks AS task
+        JOIN space_task_sources AS source ON source.item_id = task.item_id
+        WHERE json_extract(source.source, '$.kind') = 'connection_item'
+        ORDER BY task.text`
+      expect(tasks).toEqual([
+        { space_id: travel.space_id, text: "Check flight", item_id: "mail-trip" },
+        { space_id: taxes.space_id, text: "File taxes", item_id: "mail-tax" }
+      ])
+    })
+  )
+})
+
+it("a completed done Task no longer blocks a follow-up Task on the same thread", async () => {
+  await withTempDatabase(
+    Effect.gen(function* () {
+      const { sql, spaces, arrive, runEvents, settle, drain } = yield* setup
+      const home = yield* spaces.create({ name: "Home", instructions: { kind: "unwritten" } })
+      const firstLease = yield* arrive("mail-1")
+      const first = yield* runEvents(firstLease, [
+        yield* posting(
+          {
+            space_ref: home.space_ref,
+            text: "First request from bank.",
+            task: { title: "Send form A", brief: "Send form A to the bank." }
+          },
+          { spaces }
+        )
+      ])
+      yield* settle(firstLease, first.result)
+      yield* drain
+      yield* sql`UPDATE space_tasks SET status = 'done' WHERE space_id = ${home.space_id}`
+      yield* sql`INSERT INTO connection_item_threads (item_id, source, account, thread_key)
+        VALUES ('mail-2', 'gmail', 'me@example.com', 'thread-of-mail-1')`
+      const secondLease = yield* arrive("mail-2")
+      const second = yield* runEvents(secondLease, [
+        yield* posting(
+          {
+            space_ref: home.space_ref,
+            text: "Follow-up request from bank.",
+            task: { title: "Send form B", brief: "Send form B to the bank." }
+          },
+          { spaces }
+        )
+      ])
+      yield* settle(secondLease, second.result)
+      yield* drain
+      expect(
+        yield* sql<{ readonly text: string; readonly status: string }>`
+          SELECT text, status FROM space_tasks WHERE space_id = ${home.space_id} ORDER BY created_at, item_id`
+      ).toEqual([
+        { text: "Send form A", status: "done" },
+        { text: "Send form B", status: "open" }
+      ])
     })
   )
 })

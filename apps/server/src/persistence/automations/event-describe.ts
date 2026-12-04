@@ -1,3 +1,4 @@
+import { Predicate } from "effect"
 import { AUTOMATION_EVENT_TYPE, isAutomationEventType } from "@arden-hq/protocol/automations"
 import { readChangeArgs } from "../../lib/memory-link.js"
 import { iso } from "../../runtime/clock.js"
@@ -51,6 +52,18 @@ const calSlotCall = (
   return [call("calendar_search", args)]
 }
 
+const calAttachments = (e: BatchedEvent): ReadonlyArray<string> => {
+  const raw = readField(e.context, "event.attachments")
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((entry) => {
+    if (!Predicate.isObject(entry) || Array.isArray(entry)) return []
+    const url = typeof entry["url"] === "string" ? entry["url"].trim() : ""
+    const title = typeof entry["title"] === "string" ? entry["title"].trim() : ""
+    if (url === "" && title === "") return []
+    return [title !== "" && url !== "" && title !== url ? `${title} (${url})` : url || title]
+  })
+}
+
 const calExcerpt = (
   e: BatchedEvent,
   title: string,
@@ -58,13 +71,22 @@ const calExcerpt = (
 ): ReadonlyArray<string> => {
   const t = (p: string) => readText(e.context, p)
   const atts = readTexts(e.context, "event.attendees")
+  const changed = readTexts(e.context, "event.changed_fields")
+  const attachments = calAttachments(e)
   return [
     `Title: ${title}`,
     ...extra,
+    ...(changed.length === 0 ? [] : [`Changed: ${changed.join(", ")}`]),
     ...(t("event.location") === undefined ? [] : [`Location: ${t("event.location")}`]),
+    ...(t("event.meeting_link") === undefined ? [] : [`Meeting link: ${t("event.meeting_link")}`]),
+    ...(t("event.html_link") === undefined ? [] : [`Calendar link: ${t("event.html_link")}`]),
     ...(atts.length === 0 ? [] : [`Attendees: ${atts.slice(0, LISTED_VALUES).join(", ")}`]),
     ...(t("event.organizer") === undefined ? [] : [`Organizer: ${t("event.organizer")}`]),
-    ...(t("event.my_response") === undefined ? [] : [`Your answer: ${t("event.my_response")}`])
+    ...(t("event.my_response") === undefined ? [] : [`Your answer: ${t("event.my_response")}`]),
+    ...(t("event.description") === undefined ? [] : [`Description: ${t("event.description")}`]),
+    ...(attachments.length === 0
+      ? []
+      : [`Attachments: ${attachments.slice(0, LISTED_VALUES).join(", ")}`])
   ]
 }
 
@@ -205,10 +227,15 @@ export const describe = (event: BatchedEvent): EventLines => {
             )
           ]
       }
-      let extra: ReadonlyArray<string> = readFlag(ctx, "event.all_day") ? ["An all-day event"] : []
+      const end = text("event.end")
+      let extra: ReadonlyArray<string> = [
+        ...(readFlag(ctx, "event.all_day") ? ["An all-day event"] : []),
+        ...(!changed && !ended && end !== undefined ? [`Ends: ${end}`] : [])
+      ]
       if (changed)
         extra = [
           ...(start === undefined ? [] : [`Starts: ${start}`]),
+          ...(end === undefined ? [] : [`Ends: ${end}`]),
           ...(readFlag(ctx, "event.recurring") ? ["A recurring series"] : [])
         ]
       let atRaw = ended ? text("event.end") : start

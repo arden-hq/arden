@@ -422,7 +422,14 @@ const makeEventScreens = (
                 "Only a screened event wake records skips",
                 fenced.queue.task_id
               )
-            const ran = screenedBatch(batch, new Set(input.screen.passed), eventKeyOf)
+            const passedSet = new Set(input.screen.passed)
+            const kept = batch.events.filter((event) => passedSet.has(eventKeyOf(event)))
+            const keptEvents = kept.length > 0 ? kept : batch.overflow
+            const rules = [...new Set(keptEvents.flatMap((event) => event.run_only_if ?? []))]
+            const [firstRule, ...moreRules] = rules
+            const screenedRules =
+              firstRule === undefined ? undefined : ([firstRule, ...moreRules] as const)
+            const ran = screenedBatch(batch, passedSet, eventKeyOf)
             const allSkipped = ran === undefined
             const byKey = new Map(batch.events.map((event) => [eventKeyOf(event), event]))
             for (const skipped of allSkipped ? later : input.screen.skipped) {
@@ -454,7 +461,7 @@ const makeEventScreens = (
                 "A screened event wake kept no event",
                 fenced.queue.task_id
               )
-            const { run_only_if: _top, ...context } = fenced.context
+            const { run_only_if: _top, screened_rules: _priorRules, ...context } = fenced.context
             const triggerContext = renderEvents(
               screened,
               textOptions(
@@ -464,7 +471,12 @@ const makeEventScreens = (
               )
             )
             const encoded = yield* encodeQueueContext(
-              { ...context, event_batch: screened, trigger_context: triggerContext },
+              {
+                ...context,
+                ...(screenedRules === undefined ? {} : { screened_rules: screenedRules }),
+                event_batch: screened,
+                trigger_context: triggerContext
+              },
               "record_skips",
               fenced.queue.task_id
             )
@@ -474,7 +486,9 @@ const makeEventScreens = (
               : ({
                   kind: AUTOMATION_EVENT_SCREEN_KIND.run,
                   triggerContext,
-                  itemIds: eventItemIds(screened)
+                  itemIds: eventItemIds(screened),
+                  passedKeys: screened.events.map(eventKeyOf),
+                  rules
                 } as const)
           })
         )
@@ -671,18 +685,26 @@ export const makeAutomationStores = (
     }),
     queue: AutomationQueue.of({
       ...makeAutomationRunRequests(deps),
-      handlerToolResult: (input: { readonly runId: string; readonly tool: HandlerToolName }) =>
+      handlerToolResults: (input: { readonly runId: string; readonly tool: HandlerToolName }) =>
         writer
           .withToolResults(
             Effect.gen(function* () {
-              const [row] = yield* writer.sql<{ readonly result_json: string }>`
-                SELECT result_json FROM tool_calls
+              const rows = yield* writer.sql<{
+                readonly tool_call_id: string
+                readonly result_json: string
+              }>`
+                SELECT tool_call_id, result_json FROM tool_calls
                 WHERE run_id = ${input.runId} AND tool_name = ${input.tool} AND status = 'completed'
                   AND COALESCE(json_extract(result_json, '$.is_error'), 0) = 0
-                ORDER BY ended_at DESC, tool_call_id DESC LIMIT 1`
-              return row === undefined
-                ? undefined
-                : (yield* loadFullResult(row.result_json)).content
+                ORDER BY started_at ASC, ended_at ASC, tool_call_id ASC`
+              return yield* Effect.forEach(rows, (row) =>
+                loadFullResult(row.result_json).pipe(
+                  Effect.map((loaded) => ({
+                    toolCallId: row.tool_call_id,
+                    content: loaded.content
+                  }))
+                )
+              )
             })
           )
           .pipe(

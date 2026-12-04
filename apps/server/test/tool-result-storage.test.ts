@@ -466,7 +466,7 @@ it("a handler reads its whole result back from a slim row", async () => {
         })
         return {
           slim: JSON.parse(yield* storedRow("post")).stored_result !== undefined,
-          read: yield* (yield* AutomationQueue).handlerToolResult({
+          read: yield* (yield* AutomationQueue).handlerToolResults({
             runId: run.runId,
             tool: "post_message"
           })
@@ -474,7 +474,7 @@ it("a handler reads its whole result back from a slim row", async () => {
       }).pipe(Effect.provide(storage(rig, { slim: true })))
     )
     expect(Buffer.byteLength(content, "utf8")).toBeGreaterThan(16 * 1024)
-    expect(out).toEqual({ slim: true, read: content })
+    expect(out).toEqual({ slim: true, read: [{ toolCallId: "post", content }] })
   })
 })
 
@@ -499,7 +499,7 @@ it("a handler refuses a slim row whose digest does not name its saved object", a
         yield* sql`UPDATE tool_calls SET result_json = json_set(result_json, '$.stored_result.sha256',
           ${"0".repeat(64)}) WHERE tool_call_id = 'post'`
         const failure = yield* (yield* AutomationQueue)
-          .handlerToolResult({ runId: run.runId, tool: "post_message" })
+          .handlerToolResults({ runId: run.runId, tool: "post_message" })
           .pipe(Effect.flip)
         return Reflect.get(failure, "reason")
       }).pipe(Effect.provide(storage(rig, { slim: true })))
