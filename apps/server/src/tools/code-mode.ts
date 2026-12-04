@@ -5,10 +5,12 @@ import { errorMessage } from "@arden-hq/std/errors"
 import { after } from "@arden-hq/std/timer"
 import { Effect, Schema } from "effect"
 
+import { ScriptJournal } from "../persistence/scripts/journal.js"
 import { SavedScriptStore, type SavedScriptDetail } from "../persistence/scripts/saved-store.js"
 import { ScriptStore, type ScriptRecord } from "../persistence/scripts/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { CODE_MODE_TOOL, NESTING } from "../persistence/tools/tool-roles.js"
+import { currentMillis } from "../runtime/clock.js"
 import { scriptReference } from "../workflows/identity.js"
 import { validateQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
 import type { ScriptAgentObserver, ScriptAgentRequest } from "../workflows/runtime/contract.js"
@@ -20,6 +22,10 @@ import {
   type ScriptProgress
 } from "../workflows/runtime/script-outcome.js"
 import { executeScript } from "../workflows/runtime/script-runtime.js"
+import {
+  createSessionScratchStore,
+  type SessionScratchStore
+} from "../workflows/runtime/session-scratch.js"
 import {
   allowedToolFilter,
   createRunStateLedger,
@@ -46,12 +52,14 @@ export interface CodeModeServices {
   readonly runner: ScriptRunner["Service"]
   readonly sessions: SessionQueries["Service"]
   readonly savedScripts?: SavedScriptStore["Service"]
+  readonly journal?: ScriptJournal["Service"]
+  readonly scratch?: SessionScratchStore
 }
 
 const ParametersSchema = Schema.Struct({
   code: optDesc(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80_000)),
-    "Deterministic JavaScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: tools.call, agent, parallel, pipeline, phase, log, args, budget, state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
+    "Deterministic JavaScript or TypeScript async-function body (1-80,000 characters). Provide either code or script, not both. Injected APIs: tools.call, tools.<name>(args), tools.search, tools.list, tools.describe, agent, parallel, pipeline, phase, log, console, Date (fixed to script start time), args, budget, scratch (in inline scripts), state (inside saved scripts), and scripts.run; return a JSON-safe value. Name parallel branches with an object keyed by what each covers."
   ),
   script: optDesc(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
@@ -285,6 +293,17 @@ export const executeCodeMode = async (
   const agentCaller = makeAgentCaller()
   const topOwnerLabel =
     loadedTopScript === undefined ? undefined : `script "${loadedTopScript.slug}"`
+  const journalDefinition =
+    services.journal === undefined
+      ? undefined
+      : await runEffect(
+          services.journal.definition({
+            originRunId: ctx.run.runId,
+            originToolCallId: ctx.toolCallId
+          }),
+          ctx.signal
+        ).catch(() => undefined)
+  const startedAtMs = journalDefinition?.startedAtMs ?? currentMillis()
   const rawOutcome = executeScript({
     code: codeToRun,
     args: input.args ?? {},
@@ -293,12 +312,18 @@ export const executeCodeMode = async (
     maxAgents,
     sharedLaunchBudget,
     executionProfileHash: ctx.run.scriptHost.executionProfile.hash,
+    startedAtMs,
     onProgress: (progress) => {
       reported = progress
       progressSink(progress)
     },
     changesState: ctx.run.codeMode.changesState,
     describe: ctx.run.codeMode.describe,
+    ...(ctx.run.codeMode.search === undefined ? {} : { search: ctx.run.codeMode.search }),
+    ...(ctx.run.codeMode.list === undefined ? {} : { list: ctx.run.codeMode.list }),
+    ...(loadedTopScript === undefined && services.scratch !== undefined
+      ? { scratch: services.scratch.forSession(ctx.run.sessionId) }
+      : {}),
     concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
     tool: makeToolCaller(topAllowedTools, topOwnerLabel),
     agent: guardAgentCaller(topAllowedTools, topOwnerLabel, agentCaller),
@@ -319,8 +344,11 @@ export const executeCodeMode = async (
             sharedLaunchBudget,
             maxAgents,
             executionProfileHash: ctx.run.scriptHost.executionProfile.hash,
+            startedAtMs,
             changesState: ctx.run.codeMode.changesState,
             describe: ctx.run.codeMode.describe,
+            ...(ctx.run.codeMode.search === undefined ? {} : { search: ctx.run.codeMode.search }),
+            ...(ctx.run.codeMode.list === undefined ? {} : { list: ctx.run.codeMode.list }),
             concurrencyGroup: ctx.run.codeMode.concurrencyGroup,
             makeTool: makeToolCaller,
             agent: agentCaller
@@ -406,7 +434,9 @@ export const codeModeTools = Effect.gen(function* () {
     store: yield* ScriptStore,
     runner: yield* ScriptRunner,
     sessions: yield* SessionQueries,
-    savedScripts: yield* SavedScriptStore
+    savedScripts: yield* SavedScriptStore,
+    journal: yield* ScriptJournal,
+    scratch: createSessionScratchStore()
   }
   return [
     defineServerTool({
@@ -414,15 +444,15 @@ export const codeModeTools = Effect.gen(function* () {
       summary: "Runs several steps at once as a short or saved script.",
       discovery: "always_loaded",
       description: [
-        "Run deterministic JavaScript that composes tools, saved scripts, durable state, and agents. Pass either inline `code` or a saved `script` slug (like 'job-radar' or 'job-radar@v2'). Use a script for three or more calls with logic between them, a fan-out over many items, stateful recurring collection/dedup, or cutting large output down to what matters. For one call whose output you need as is, call the tool directly.",
-        "tools.call(name, args) resolves to { content, preview, data }. Use the bare tool name, such as tools.call('wiki_read_page', { ... }), never a prefix like functions. or space. Both tools.call and describe work directly on any in-scope deferred tool without loading it via tool_search first. content is text for the model and may carry line numbers or footers; never JSON.parse it. data is the structured result; for a text or JSON body, data.text is the raw body (web_fetch, file_read, wiki_read_page, browser_snapshot) and data.json is the parsed value when it is JSON; browser_act's data.page is the page after the action, with its snapshot_ref; session_read gives data.messages. describe(name) returns a tool's input schema.",
-        "Saved scripts have a built-in durable KV `state` handle (`await state.get(key)`, `await state.put(key, value)`, `await state.delete(key)`, `await state.list(prefix?)`, `await state.entries(prefix?)`) committed atomically only when the script succeeds. Both inline and saved scripts can compose saved scripts as sub-scripts with `await scripts.run('slug' or 'slug@vN', args)`, with automatic cycle/depth guards, isolated child state, and permission intersection.",
+        "Run deterministic JavaScript or TypeScript that composes tools, saved scripts, durable state, and agents. Pass either inline `code` or a saved `script` slug (like 'job-radar' or 'job-radar@v2'). TypeScript type annotations are stripped automatically while preserving line numbers. Use a script for three or more calls with logic between them, a fan-out over many items, stateful recurring collection/dedup, or cutting large output down to what matters. For one call whose output you need as is, call the tool directly.",
+        "Call tools with `await tools.call(name, args)` or shorthand `await tools.<name>(args)` (for example `await tools.wiki_read_page({ ... })`), which resolve to `{ content, preview, data }`. Use the bare tool name, never a prefix like functions. or space. Discover in-scope tools directly inside scripts with `await tools.search(query, limit?)`, `await tools.list(group?)`, and `await tools.describe(name)` (or `describe(name)`), without loading them via tool_search first. content is text for the model and may carry line numbers or footers; never JSON.parse it. data is the structured result; for a text or JSON body, data.text is the raw body (web_fetch, file_read, wiki_read_page, browser_snapshot) and data.json is the parsed value when it is JSON; browser_act's data.page is the page after the action, with its snapshot_ref; session_read gives data.messages.",
+        "Inline scripts share an ephemeral per-session KV `scratch` store across turns in the same chat (`await scratch.get(key)`, `await scratch.put(key, value)`, `await scratch.delete(key)`, `await scratch.list(prefix?)`). Saved scripts have a built-in durable KV `state` handle (`await state.get(key)`, `await state.put(key, value)`, `await state.delete(key)`, `await state.list(prefix?)`, `await state.entries(prefix?)`) committed atomically only when the script succeeds. Both inline and saved scripts can compose saved scripts as sub-scripts with `await scripts.run('slug' or 'slug@vN', args)`, with automatic cycle/depth guards, isolated child state, and permission intersection.",
         "Not callable from a script: tools that start agents (agent_message, spawn_agent; use agent() instead) and tools that end the turn. Every call passes the normal approval gate. A call awaiting approval suspends the script; after the decision, it resumes with completed calls reused from their durable results. Keep writes few and deliberate; hand repetitive or bulk changes to an agent.",
         "agent(prompt, { mode, model, reasoning_effort, label, key, phase, schema }) starts a child agent. Its mode is research (the default, read-only), code (edits and runs commands inside one Local folder, no network) or work (other actions with your own permissions, such as commands that need the network); name code or work only when a child must change something. Give repeated or mutating calls a stable key. Omit model for the Background model, or name an exact ID from model_catalog; reasoning_effort requires model.",
         "parallel(thunks) and pipeline(items, ...stages) return input-ordered { status, value | error } outcomes; a pipeline stage receives (value, index, originalItem). Pass an object instead of an array to name the branches: parallel({ Anthropic: () => agent(...), Meta: () => agent(...) }) returns an object under the same keys, each outcome carrying its name, and the user sees those names on the result. Name each branch by what it covers, in a few words.",
-        "Call phase(title) before each step of a multi-step script; the title is what the user sees while it runs. log(message) adds a line to its record.",
+        "Call phase(title) before each step of a multi-step script; the title is what the user sees while it runs. log(message) and console.log/info/warn/error/debug add lines to its record.",
         "A script runs in this turn. At its first agent() call, or after 10 seconds of work, it moves to the background: this call returns at once, the script keeps running, and its result arrives here automatically. Do not poll or wait for it.",
-        "Globals: tools, describe, agent, parallel, pipeline, phase, log, args, budget, state (in saved scripts), scripts, URL, plus standard JavaScript (JSON, Math, Map, Set, RegExp, Promise). No Date, timers, Math.random, console, network, filesystem, process, or modules. Return only the compact JSON result needed for the next step."
+        "Globals: tools, describe, agent, parallel, pipeline, phase, log, console, Date (deterministic, fixed to script start time), args, budget, scratch (in inline scripts), state (in saved scripts), scripts, URL, URLSearchParams, plus standard JavaScript (JSON, Math, Map, Set, RegExp, Promise). No timers, Math.random, fetch, network, filesystem, process, or modules. Return only the compact JSON result needed for the next step."
       ].join(" "),
       parameters: Schema.toStandardSchemaV1(ParametersSchema),
       metadata: readToolMeta({

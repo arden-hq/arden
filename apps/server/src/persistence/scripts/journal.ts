@@ -53,6 +53,7 @@ export interface ScriptDefinition {
   readonly script?: string
   readonly args: Readonly<Record<string, Schema.Json>>
   readonly maxAgents: number
+  readonly startedAtMs?: number
 }
 
 export class ScriptJournalError extends Schema.TaggedError<ScriptJournalError>()(

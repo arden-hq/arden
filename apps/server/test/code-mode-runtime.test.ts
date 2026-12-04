@@ -65,14 +65,18 @@ it("bounds concurrent calls while supporting Promise.all", async () => {
 })
 
 it("rejects unavailable host powers and non-JSON results", async () => {
+  const fixedNow = Date.UTC(2026, 4, 15, 12, 30, 0)
   const isolated = await executeCodeMode({
     code: `return {
       process: typeof process,
       require: typeof require,
       fetch: typeof fetch,
       date: typeof Date,
+      now: Date.now(),
+      mathRandom: typeof Math.random,
       console: typeof console
     }`,
+    nowMs: fixedNow,
     signal: signal(),
     call: async () => null
   })
@@ -88,7 +92,9 @@ it("rejects unavailable host powers and non-JSON results", async () => {
       process: "undefined",
       require: "undefined",
       fetch: "undefined",
-      date: "undefined",
+      date: "function",
+      now: fixedNow,
+      mathRandom: "undefined",
       console: "undefined"
     }
   })

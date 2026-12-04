@@ -5,6 +5,7 @@ import { Schema } from "effect"
 import { CODE_MODE_TOOL, NESTED_CALL_MARKERS } from "../../persistence/tools/tool-roles.js"
 import type { ScriptStateOp } from "../../persistence/scripts/saved-store.js"
 import { scriptAgentKey } from "../../persistence/workflows/script-identity.js"
+import { currentMillis } from "../../runtime/clock.js"
 import { workflowNodeIdentity } from "../identity.js"
 import {
   CODE_MODE_RUNTIME_NAME,
@@ -18,7 +19,7 @@ import {
   type AbortableReadWriteLock
 } from "./concurrency.js"
 import type { NestedCallFacts, ScriptAgentObserver, ScriptAgentRequest } from "./contract.js"
-import { LOG_MAX_LINE_CHARS, LOG_MAX_LINES, createLogCollector } from "./log-collector.js"
+import { createLogCollector } from "./log-collector.js"
 import {
   PREVIEW_CHARS,
   SCRIPT_PROGRESS_STATUS,
@@ -29,6 +30,21 @@ import {
   type ScriptProgressTool
 } from "./nested-trace.js"
 import {
+  CONTROL_RPCS,
+  MAX_PARALLEL_ITEMS,
+  SCRIPT_RPC_AGENT,
+  SCRIPT_RPC_DESCRIBE,
+  SCRIPT_RPC_LIST,
+  SCRIPT_RPC_LOG,
+  SCRIPT_RPC_PHASE,
+  SCRIPT_RPC_SCRATCH,
+  SCRIPT_RPC_SEARCH,
+  SCRIPT_RPC_STATE,
+  SCRIPT_RPC_SUBSCRIPT,
+  SCRIPT_RPC_TOOL,
+  buildScript
+} from "./script-harness.js"
+import {
   SCRIPT_ENVELOPE_STATUS,
   SCRIPT_OUTCOME_STATUS,
   isScriptEnvelope,
@@ -37,31 +53,16 @@ import {
   type ScriptProgress,
   type ScriptProgressAgent
 } from "./script-outcome.js"
+import type { ScriptScratchBridge } from "./session-scratch.js"
+import { stripScriptTypeScript } from "./ts-strip.js"
 
 const DEFAULT_MAX_AGENTS = 100
 const MAX_TOOL_CALLS = 1_000
 const MAX_CONTROL_CALLS = 20_000
 const MAX_TOOL_CONCURRENCY = 4
-const MAX_PARALLEL_ITEMS = 4_096
-const MAX_BRANCH_NAME = 60
 const SCRIPT_TIMEOUT_MS = 30 * 60 * 1_000
 const SCRIPT_OUTPUT_BYTES = 8 * 1_024 * 1_024
 const MAX_NOT_UNDONE_NAMES = 12
-
-const SCRIPT_RPC_PHASE = "__script_phase"
-const SCRIPT_RPC_DESCRIBE = "__script_describe"
-const SCRIPT_RPC_TOOL = "__script_tool"
-const SCRIPT_RPC_AGENT = "__script_agent"
-const SCRIPT_RPC_STATE = "__script_state"
-const SCRIPT_RPC_SUBSCRIPT = "__script_subscript"
-const SCRIPT_RPC_LOG = "__script_log"
-
-const CONTROL_RPCS: ReadonlySet<string> = new Set([
-  SCRIPT_RPC_PHASE,
-  SCRIPT_RPC_DESCRIBE,
-  SCRIPT_RPC_STATE,
-  SCRIPT_RPC_LOG
-])
 
 const MAX_STATE_KEYS = 2_000
 const MAX_STATE_KEY_LENGTH = 256
@@ -83,6 +84,7 @@ export interface ScriptOptions {
       }
     | undefined
   readonly executionProfileHash: string
+  readonly startedAtMs?: number | undefined
   readonly timeoutMs?: number
   readonly maxSyncSliceMs?: number
   readonly maxTotalCpuMs?: number
@@ -104,6 +106,14 @@ export interface ScriptOptions {
   }) => Promise<Schema.Json>
   readonly changesState?: (name: string) => boolean
   readonly describe?: (name: string) => Promise<Schema.Json | undefined> | Schema.Json | undefined
+  readonly search?: (
+    query: string,
+    limit?: number
+  ) => Promise<ReadonlyArray<Schema.Json>> | ReadonlyArray<Schema.Json>
+  readonly list?: (
+    group?: string
+  ) => Promise<ReadonlyArray<Schema.Json>> | ReadonlyArray<Schema.Json>
+  readonly scratch?: ScriptScratchBridge | undefined
   readonly concurrencyGroup?: ((name: string) => string | null) | undefined
   readonly onProgress?: (progress: ScriptProgress) => void
   readonly state?:
@@ -180,230 +190,22 @@ const failureMessage = (
   return `${message}${where}. Already done before the failure and not undone: ${names}${more}.`
 }
 
-const buildScript = (userCode: string, maxAgents: number, argsJson: string): string => `
-    const __rpc = globalThis.tools.call;
-    delete globalThis.tools;
-    const __AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-    const __userCode = ${JSON.stringify(userCode)};
-    const __state = { phase: undefined, phaseId: null, phaseCount: 0, logCount: 0, logsDone: false, phases: [], calls: 0, launches: 0, occurrences: new Map() };
-    const __limit = ${maxAgents};
-    const __maxItems = ${MAX_PARALLEL_ITEMS};
-    const __maxBranchName = ${MAX_BRANCH_NAME};
-    const args = Object.freeze(JSON.parse(${JSON.stringify(argsJson)}));
-    const phase = (title) => {
-      const value = String(title).trim();
-      if (!value) throw new TypeError("phase title must not be empty");
-      __state.phase = value;
-      __state.phaseId = "phase:" + __state.phaseCount++;
-      if (__state.phases[__state.phases.length - 1] !== value) __state.phases.push(value);
-      __rpc("${SCRIPT_RPC_PHASE}", { title: value, id: __state.phaseId }).catch(() => undefined);
-    };
-    const log = (message) => {
-      if (__state.logsDone) return;
-      const text = String(message).slice(0, ${LOG_MAX_LINE_CHARS});
-      __state.logCount += 1;
-      if (__state.logCount > ${LOG_MAX_LINES}) __state.logsDone = true;
-      __rpc("${SCRIPT_RPC_LOG}", { message: text })
-        .then((res) => { if (res && res.truncated) __state.logsDone = true; })
-        .catch(() => undefined);
-    };
-    const describe = (name) => __rpc("${SCRIPT_RPC_DESCRIBE}", { name: String(name) });
-    const __show = (value) => {
-      if (typeof value === "string") return value;
-      if (typeof value === "function") return "[function " + (value.name || "anonymous") + "]";
-      try { const json = JSON.stringify(value); if (json !== undefined) return json; } catch (_) {}
-      try { return String(value); } catch (_) { return "[unprintable " + typeof value + "]"; }
-    };
-    const tools = Object.freeze({
-      describe,
-      call: async (name, callArgs = {}) => {
-        if (typeof name !== "string") throw new TypeError("tools.call expects the tool name as a string, got " + __show(name).slice(0, 200));
-        if (callArgs === null || typeof callArgs !== "object" || Array.isArray(callArgs)) {
-          throw new TypeError("tools.call arguments for " + name + " must be an object, got " + __show(callArgs).slice(0, 200));
-        }
-        const response = await __rpc("${SCRIPT_RPC_TOOL}", {
-          phase_id: __state.phaseId,
-          name: String(name),
-          args: callArgs,
-          phase: __state.phase === undefined ? null : __state.phase
-        });
-        if (response && response.kind === "script_tool_result") {
-          if (response.status === "succeeded") return response.value;
-          const error = new Error(response.message);
-          if (typeof response.preview === "string") error.preview = response.preview;
-          throw error;
-        }
-        throw new Error("the tool returned an invalid host envelope");
-      }
-    });
-    const agent = async (prompt, options = {}) => {
-      if (__state.calls >= __limit) throw new Error("script agent-call budget exhausted");
-      __state.calls += 1;
-      const request = {
-        prompt: String(prompt),
-        mode: options.mode === "code" || options.mode === "work" ? options.mode : "research",
-        model: options.model === undefined ? undefined : String(options.model),
-        reasoningEffort: options.reasoning_effort === undefined ? undefined : String(options.reasoning_effort),
-        label: options.label === undefined ? undefined : String(options.label),
-        key: options.key === undefined ? undefined : String(options.key),
-        phase: options.phase === undefined ? __state.phase : String(options.phase),
-        schema: options.schema
-      };
-      const fp = JSON.stringify(request);
-      const occ = __state.occurrences.get(fp) || 0;
-      __state.occurrences.set(fp, occ + 1);
-      request.occurrence = occ;
-      request.phase_id = options.phase === undefined ? __state.phaseId : "override:" + String(options.phase);
-      const response = await __rpc("${SCRIPT_RPC_AGENT}", request);
-      if (!response || response.kind !== "script_agent_result") throw new Error("the agent returned an invalid host envelope");
-      __state.launches = response.launches;
-      if (response.status === "succeeded") return response.value;
-      const error = new Error(response.error.message);
-      error.code = response.error.code;
-      error.retryable = response.error.retryable;
-      throw error;
-    };
-    const __describe = (error) => {
-      if (error !== null && typeof error === "object" && typeof error.message === "string") {
-        const name = typeof error.name === "string" && error.name !== "" && error.name !== "Error" ? error.name + ": " : "";
-        return name + error.message;
-      }
-      return "script threw " + __show(error);
-    };
-    const __firstInputLine = (stack) => {
-      if (typeof stack !== "string") return undefined;
-      const match = /<input>:(\\d+)/.exec(stack);
-      return match ? Number(match[1]) : undefined;
-    };
-    const __probeStack = await new __AsyncFunction(${JSON.stringify('"use strict";\nreturn new Error().stack;')})();
-    const __probeLine = __firstInputLine(__probeStack);
-    const __lineBase = __probeLine === undefined ? 3 : __probeLine - 1;
-    const __lineOf = (error) => {
-      if (!error || typeof error.stack !== "string") return undefined;
-      for (const match of error.stack.matchAll(/<input>:(\\d+)/g)) {
-        const line = Number(match[1]) - __lineBase;
-        if (line >= 1) return line;
-      }
-      return undefined;
-    };
-    const __named = (name) => name === undefined ? {} : { name };
-    const __branchSucceeded = (value, name) => ({ kind: "workflow_branch", ...__named(name), status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value });
-    const __branchFailed = (error, name) => ({
-      kind: "workflow_branch",
-      ...__named(name),
-      status: "${SCRIPT_ENVELOPE_STATUS.failed}",
-      error: { code: "branch_failed", message: __describe(error).slice(0, 2000), retryable: Boolean(error && error.retryable === true) }
-    });
-    const __isBranchOutcome = (v) => v !== null && typeof v === "object" && v.kind === "workflow_branch" && (v.status === "succeeded" || v.status === "failed");
-    const __entries = (input, api) => {
-      if (Array.isArray(input)) {
-        if (input.length > __maxItems) throw new TypeError(api + " accepts at most " + __maxItems + " entries");
-        return { names: undefined, values: input };
-      }
-      if (input === null || typeof input !== "object") throw new TypeError(api + " expects an array or an object of named entries");
-      const names = Object.keys(input);
-      if (names.length > __maxItems) throw new TypeError(api + " accepts at most " + __maxItems + " entries");
-      for (const name of names) {
-        if (name.trim() === "") throw new TypeError(api + " branch names must not be empty");
-        if (name !== name.trim()) throw new TypeError(api + " branch name " + JSON.stringify(name) + " must not start or end with spaces");
-        if (name.length > __maxBranchName) throw new TypeError(api + " branch name " + JSON.stringify(name) + " must be at most " + __maxBranchName + " characters");
-      }
-      return { names, values: names.map((name) => input[name]) };
-    };
-    const __fanOut = async ({ names, values }, run) => {
-      const outcomes = await Promise.all(values.map((v, i) => run(v, i, names && names[i])));
-      return names === undefined ? outcomes : Object.fromEntries(names.map((n, i) => [n, outcomes[i]]));
-    };
-    const parallel = async (thunks) => {
-      const entries = __entries(thunks, "parallel");
-      const bad = entries.values.findIndex((t) => typeof t !== "function");
-      if (bad !== -1) {
-        const label = entries.names ? entries.names[bad] : "#" + bad;
-        throw new TypeError("parallel entries must be functions that start the work, like () => tools.call(...); entry " + label + " is " + __show(entries.values[bad]).slice(0, 120) + ". Wrap it in () => ...");
-      }
-      return __fanOut(entries, async (thunk, _i, name) => {
-        try { return __branchSucceeded(await thunk(), name); }
-        catch (error) { return __branchFailed(error, name); }
-      });
-    };
-    const pipeline = async (items, ...stages) => {
-      const entries = __entries(items, "pipeline");
-      if (stages.some((s) => typeof s !== "function")) throw new TypeError("pipeline stages must be functions");
-      return __fanOut(entries, async (item, index, key) => {
-        const outcome = __isBranchOutcome(item);
-        const name = key !== undefined ? key : (outcome && typeof item.name === "string" ? item.name : undefined);
-        if (outcome && item.status === "failed") return { ...item, ...__named(name) };
-        try {
-          let value = outcome ? item.value : item;
-          for (const stage of stages) value = await stage(value, index, item);
-          return __branchSucceeded(value, name);
-        } catch (error) { return __branchFailed(error, name); }
-      });
-    };
-    const budget = Object.freeze({ total: __limit, spent: () => __state.launches, remaining: () => __limit - __state.launches });
-    const __stateCall = async (op, payload = {}) => {
-      const response = await __rpc("${SCRIPT_RPC_STATE}", { op, ...payload });
-      if (response && response.kind === "script_state_result") {
-        if (response.status === "succeeded") return response.value;
-        throw new Error(response.message);
-      }
-      throw new Error("state returned an invalid host envelope");
-    };
-    const state = Object.freeze({
-      get: (key) => __stateCall("get", { key: String(key) }),
-      put: (key, value) => __stateCall("put", { key: String(key), value: value === undefined ? null : value }),
-      delete: (key) => __stateCall("delete", { key: String(key) }),
-      list: (prefix) => __stateCall("list", prefix === undefined ? {} : { prefix: String(prefix) }),
-      entries: (prefix) => __stateCall("entries", prefix === undefined ? {} : { prefix: String(prefix) })
-    });
-    const scripts = Object.freeze({
-      run: async (ref, callArgs = {}) => {
-        if (typeof ref !== "string" || !ref.trim()) throw new TypeError("scripts.run expects a saved script slug (like 'job-radar' or 'job-radar@v2')");
-        if (callArgs === null || typeof callArgs !== "object" || Array.isArray(callArgs)) {
-          throw new TypeError("scripts.run arguments for " + ref + " must be an object");
-        }
-        const response = await __rpc("${SCRIPT_RPC_SUBSCRIPT}", { ref: ref.trim(), args: callArgs });
-        if (response && response.kind === "script_subscript_result") {
-          if (response.status === "succeeded") return response.value;
-          throw new Error(response.message);
-        }
-        throw new Error("scripts.run returned an invalid host envelope");
-      }
-    });
-    Object.assign(globalThis, {
-      tools,
-      describe,
-      agent,
-      parallel,
-      pipeline,
-      phase,
-      log,
-      args,
-      budget,
-      state,
-      scripts
-    });
-    try {
-      const __userFn = new __AsyncFunction(${JSON.stringify('"use strict";\n')} + __userCode);
-      const __value = await __userFn();
-      return { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: __value === undefined ? null : __value, logs: [], phases: __state.phases };
-    } catch (error) {
-      return {
-        status: "${SCRIPT_ENVELOPE_STATUS.failed}",
-        error: {
-          code: error && typeof error.code === "string" ? error.code : "coordinator_failed",
-          message: __describe(error).slice(0, 2000),
-          retryable: Boolean(error && error.retryable === true),
-          ...(__lineOf(error) === undefined ? {} : { line: __lineOf(error) }),
-          ...(error && typeof error.preview === "string" ? { preview: error.preview.slice(0, 300) } : {})
-        },
-        logs: [],
-        phases: __state.phases
-      };
-    }
-  `
-
 export const executeScript = async (options: ScriptOptions): Promise<ScriptOutcome> => {
+  const stripped = stripScriptTypeScript(options.code)
+  if (!stripped.ok) {
+    return {
+      status: SCRIPT_OUTCOME_STATUS.failed,
+      error: {
+        code: "coordinator_failed",
+        message: stripped.message,
+        retryable: false
+      },
+      calls: [],
+      logs: [],
+      phases: [],
+      agents: []
+    }
+  }
   const maxAgents = options.maxAgents ?? DEFAULT_MAX_AGENTS
   const maxToolCalls = options.maxToolCalls ?? MAX_TOOL_CALLS
   const argsJson = JSON.stringify(options.args)
@@ -497,6 +299,25 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       throw new Error(`${String(toolName)} is not a tool Code Mode can call`)
     }
     return description
+  }
+
+  const runSearch = async (args: Readonly<Record<string, Schema.Json>>): Promise<Schema.Json> => {
+    if (options.search === undefined) return []
+    const rawQuery = args["query"]
+    const query = typeof rawQuery === "string" ? rawQuery : ""
+    const rawLimit = args["limit"]
+    const limit =
+      typeof rawLimit === "number" && Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : undefined
+    const results = await options.search(query, limit)
+    return [...results]
+  }
+
+  const runList = async (args: Readonly<Record<string, Schema.Json>>): Promise<Schema.Json> => {
+    if (options.list === undefined) return []
+    const rawGroup = args["group"]
+    const group = typeof rawGroup === "string" && rawGroup.length > 0 ? rawGroup : undefined
+    const results = await options.list(group)
+    return [...results]
   }
 
   const runTool = (
@@ -881,9 +702,87 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     }
   }
 
-  const harness = buildScript(options.code, maxAgents, argsJson)
+  const runScratchOp = (request: Readonly<Record<string, Schema.Json>>): Promise<Schema.Json> => {
+    if (options.scratch === undefined) {
+      return Promise.resolve({
+        kind: "script_scratch_result",
+        status: "failed",
+        message: "scratch is only available in inline Code Mode scripts; use state in saved scripts"
+      })
+    }
+    try {
+      const op = request["op"]
+      if (op === "get") {
+        const key = request["key"]
+        if (typeof key !== "string") {
+          return Promise.resolve({
+            kind: "script_scratch_result",
+            status: "failed",
+            message: "scratch key must be a string"
+          })
+        }
+        return Promise.resolve({
+          kind: "script_scratch_result",
+          status: "succeeded",
+          value: options.scratch.get(key)
+        })
+      }
+      if (op === "put") {
+        const key = request["key"]
+        if (typeof key !== "string") {
+          return Promise.resolve({
+            kind: "script_scratch_result",
+            status: "failed",
+            message: "scratch key must be a string"
+          })
+        }
+        return Promise.resolve({
+          kind: "script_scratch_result",
+          status: "succeeded",
+          value: options.scratch.put(key, request["value"] ?? null)
+        })
+      }
+      if (op === "delete") {
+        const key = request["key"]
+        if (typeof key !== "string") {
+          return Promise.resolve({
+            kind: "script_scratch_result",
+            status: "failed",
+            message: "scratch key must be a string"
+          })
+        }
+        return Promise.resolve({
+          kind: "script_scratch_result",
+          status: "succeeded",
+          value: options.scratch.delete(key)
+        })
+      }
+      if (op === "list") {
+        const prefix = typeof request["prefix"] === "string" ? request["prefix"] : undefined
+        return Promise.resolve({
+          kind: "script_scratch_result",
+          status: "succeeded",
+          value: [...options.scratch.list(prefix)]
+        })
+      }
+      return Promise.resolve({
+        kind: "script_scratch_result",
+        status: "failed",
+        message: "Unknown scratch operation"
+      })
+    } catch (cause: unknown) {
+      return Promise.resolve({
+        kind: "script_scratch_result",
+        status: "failed",
+        message: errorMessage(cause, "Scratch operation failed")
+      })
+    }
+  }
+
+  const harness = buildScript(stripped.code, maxAgents, argsJson)
   const outcome = await executeCodeMode({
     harness,
+    nowMs: options.startedAtMs ?? currentMillis(),
     signal: AbortSignal.any([options.signal, halt.signal]),
     timeoutMs: options.timeoutMs ?? SCRIPT_TIMEOUT_MS,
     ...(options.maxSyncSliceMs === undefined ? {} : { maxSyncSliceMs: options.maxSyncSliceMs }),
@@ -909,9 +808,12 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         return Promise.resolve({ truncated: logCollector.isTruncated() })
       }
       if (name === SCRIPT_RPC_DESCRIBE) return runDescribe(args)
+      if (name === SCRIPT_RPC_SEARCH) return runSearch(args)
+      if (name === SCRIPT_RPC_LIST) return runList(args)
       if (name === SCRIPT_RPC_TOOL) return runTool(args, signal)
       if (name === SCRIPT_RPC_AGENT) return runAgent(agentCount++, args, signal)
       if (name === SCRIPT_RPC_STATE) return runStateOp(args)
+      if (name === SCRIPT_RPC_SCRATCH) return runScratchOp(args)
       if (name === SCRIPT_RPC_SUBSCRIPT) return runSubScript(args, signal)
       return Promise.reject(new Error(`${name} is not available in Code Mode`))
     }

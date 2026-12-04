@@ -48,6 +48,7 @@ const makeLayer = (filename: string) =>
 const withSavedEnv = async <A>(
   use: (env: {
     readonly store: SavedScriptStore["Service"]
+    readonly journal: ScriptJournal["Service"]
     readonly sql: SqlClient.SqlClient
   }) => Promise<A>
 ): Promise<A> => {
@@ -57,8 +58,9 @@ const withSavedEnv = async <A>(
     return await Effect.runPromise(
       Effect.gen(function* () {
         const store = yield* SavedScriptStore
+        const journal = yield* ScriptJournal
         const sql = yield* SqlClient.SqlClient
-        return yield* Effect.promise(() => use({ store, sql }))
+        return yield* Effect.promise(() => use({ store, journal, sql }))
       }).pipe(Effect.provide(makeLayer(filename)))
     )
   } finally {
@@ -726,6 +728,21 @@ describe("saved Code Mode scripts", () => {
             )
 
             await saveTool.execute(
+              {
+                slug: "ts-console-date",
+                description: "accepts TypeScript annotations, console.log, and deterministic Date",
+                code: [
+                  "interface Entry { readonly ts: number; readonly iso: string }",
+                  "const now: number = Date.now();",
+                  "const entry: Entry = { ts: now, iso: new Date().toISOString() };",
+                  "console.log('saved', entry);",
+                  "return entry;"
+                ].join("\n")
+              },
+              personCtx
+            )
+
+            await saveTool.execute(
               { slug: "child-lib", description: "Child library", code: "return { ok: true }" },
               personCtx
             )
@@ -756,5 +773,100 @@ describe("saved Code Mode scripts", () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+
+  it("reads startedAtMs from tool_calls.started_at in ScriptJournal.definition and forwards it through replay and sub-scripts", async () => {
+    await withSavedEnv(async ({ store, journal, sql }) => {
+      const startedAtIso = "2026-07-19T08:15:30.250Z"
+      const expectedMs = Date.parse(startedAtIso)
+
+      await Effect.runPromise(
+        sql`INSERT INTO sessions (session_id, public_ref, started_at, last_activity, session_type)
+            VALUES ('sess-ts', 'chat~sess-ts', ${startedAtIso}, ${startedAtIso}, 'chat')`
+      )
+      await Effect.runPromise(
+        sql`INSERT INTO chat_runs (run_id, session_id, status, started_at, updated_at, metadata_json, assistant_message_id)
+            VALUES ('run-ts', 'sess-ts', 'running', ${startedAtIso}, ${startedAtIso}, '{}', 'asst-ts')`
+      )
+      await Effect.runPromise(
+        sql`INSERT INTO tool_calls (run_id, session_id, tool_call_id, tool_name, arguments_json, changes_state, status, started_at)
+            VALUES (
+              'run-ts',
+              'sess-ts',
+              'tc-ts',
+              'code_mode',
+              ${JSON.stringify({
+                code: 'const child = await scripts.run("child-clock@v1", {}); return { parent: Date.now(), child };',
+                args: { seed: 1 },
+                max_agents: 2
+              })},
+              0,
+              'running',
+              ${startedAtIso}
+            )`
+      )
+      await Effect.runPromise(
+        store.save({
+          slug: "child-clock",
+          description: "Returns deterministic Date and discovered tools",
+          code: `
+            const hits = await tools.search("clock", 3);
+            const listed = await tools.list("time");
+            return { now: Date.now(), iso: new Date().toISOString(), hits, listed };
+          `
+        })
+      )
+
+      const definition = await Effect.runPromise(
+        journal.definition({ originRunId: "run-ts", originToolCallId: "tc-ts" })
+      )
+      expect(definition).toEqual({
+        code: 'const child = await scripts.run("child-clock@v1", {}); return { parent: Date.now(), child };',
+        args: { seed: 1 },
+        maxAgents: 2,
+        startedAtMs: expectedMs
+      })
+
+      const settlement = await executeScriptAttempt({
+        origin: { originRunId: "run-ts", originToolCallId: "tc-ts" },
+        attempt: 2,
+        definition,
+        profileHash: "profile-ts",
+        host: {
+          executionProfile: {
+            hash: "profile-ts",
+            modes: {
+              research: { changesState: false },
+              code: { changesState: true },
+              work: { changesState: true }
+            }
+          },
+          tool: () => Promise.resolve({ ok: true }),
+          agent: () => Promise.resolve({}),
+          changesState: () => false,
+          search: async (query, limit) => [{ query, limit: limit ?? null }],
+          list: async (group) => [{ group: group ?? null }],
+          concurrencyGroup: () => null
+        },
+        journal,
+        savedScripts: store,
+        spaceScope: { spaceId: null },
+        signal: new AbortController().signal,
+        adopted: undefined,
+        onProgress: () => undefined,
+        onOutcome: () => undefined
+      })
+
+      expect(settlement.status).toBe("succeeded")
+      expect(settlement.value).toEqual({
+        parent: expectedMs,
+        child: {
+          now: expectedMs,
+          iso: startedAtIso,
+          hits: [{ query: "clock", limit: 3 }],
+          listed: [{ group: "time" }]
+        }
+      })
+    })
   })
 })
