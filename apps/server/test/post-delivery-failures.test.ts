@@ -121,7 +121,7 @@ it("a thread counts as owned for its sent mail only while its post is live, like
   )
 })
 
-it("a Task creation failure does not roll back Space chat delivery or head-of-line block later posts", async () => {
+it("a transient Task storage failure rolls back delivery so retry delivers both message and Task atomically", async () => {
   await withTempDatabase(
     Effect.gen(function* () {
       const { sql, spaces, post, drain, message, delivery } = yield* setup
@@ -131,18 +131,29 @@ it("a Task creation failure does not roll back Space chat delivery or head-of-li
       const first = yield* post(1, {
         spaceId: taxes.space_id,
         text: "First update.",
-        task: { title: "Will fail", brief: "Simulated DB failure during Task creation." }
+        task: { title: "Will retry", brief: "Simulated transient DB failure during Task creation." }
       })
       const second = yield* post(2, {
         spaceId: taxes.space_id,
         text: "Second update."
       })
+      const failed = yield* Effect.exit(drain)
+      expect(failed._tag).toBe("Failure")
+      expect(yield* delivery(1)).toMatchObject({ status: "pending" })
+      expect(yield* message(first.sessionId, first.messageId)).toBeUndefined()
+      expect(yield* sql`SELECT 1 FROM space_tasks WHERE space_id = ${taxes.space_id}`).toEqual([])
+
+      yield* sql`DROP TRIGGER fail_task_insert`
       expect(yield* drain).toBe(1)
       expect(yield* delivery(1)).toMatchObject({ status: "delivered" })
       expect(yield* message(first.sessionId, first.messageId)).toMatchObject({
         content: "First update."
       })
-      expect(yield* sql`SELECT 1 FROM space_tasks WHERE space_id = ${taxes.space_id}`).toEqual([])
+      expect(
+        yield* sql<{
+          readonly text: string
+        }>`SELECT text FROM space_tasks WHERE space_id = ${taxes.space_id}`
+      ).toEqual([{ text: "Will retry" }])
       expect(yield* drain).toBe(1)
       expect(yield* delivery(2)).toMatchObject({ status: "delivered" })
       expect(yield* message(second.sessionId, second.messageId)).toMatchObject({
