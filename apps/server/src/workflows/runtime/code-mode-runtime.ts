@@ -5,20 +5,44 @@ import { after, type Timer } from "@arden-hq/std/timer"
 import { Predicate, Schema } from "effect"
 import { getQuickJS, type QuickJSDeferredPromise, type QuickJSHandle } from "quickjs-emscripten"
 import { isJsonObject } from "../../persistence/json.js"
-import { currentMillis } from "../../runtime/clock.js"
+import { makeAbortableSemaphore } from "./concurrency.js"
 
 const MEGABYTE = 1024 * 1024
 const MIN_MEMORY_LIMIT_BYTES = 64 * MEGABYTE
 const MEMORY_LIMIT_BYTES = 256 * MEGABYTE
 const SHARED_HEAP_BUDGET_BYTES = 1024 * MEGABYTE
+const VALIDATION_MEMORY_LIMIT_BYTES = 32 * MEGABYTE
+const VALIDATION_TIMEOUT_MS = 2_000
 const STACK_LIMIT_BYTES = MEGABYTE
 const DRAIN_BUDGET_MS = 50
+const DEFAULT_MAX_SYNC_SLICE_MS = 2_000
+const DEFAULT_MAX_TOTAL_CPU_MS = 15_000
+const DEFAULT_MAX_CONTROL_CALLS = 10_000
+const CPU_LIMIT_MESSAGE = "Code Mode exceeded CPU limit (tight synchronous loop)"
+
+export const MAX_CONCURRENT_RUNTIMES = Math.floor(SHARED_HEAP_BUDGET_BYTES / MIN_MEMORY_LIMIT_BYTES)
+
+export const SCRIPT_BINDING_NAMES = [
+  "tools",
+  "describe",
+  "agent",
+  "parallel",
+  "pipeline",
+  "phase",
+  "log",
+  "args",
+  "budget",
+  "state",
+  "scripts"
+] as const
+
+const runtimeSlots = makeAbortableSemaphore(MAX_CONCURRENT_RUNTIMES)
 let liveRuntimes = 0
 
 export const CODE_MODE_RUNTIME_NAME = "Code Mode"
 
-type CodeModeFailure = "cancelled" | "timed_out" | "runtime"
-type CodeModeInterrupt = "aborted" | "timed_out"
+type CodeModeFailure = "cancelled" | "timed_out" | "cpu_limit" | "limit_exceeded" | "runtime"
+type CodeModeInterrupt = "aborted" | "timed_out" | "cpu_limit" | "sticky_limit"
 
 export type CodeModeOutcome =
   | {
@@ -33,8 +57,11 @@ export type CodeModeOutcome =
       readonly calls: ReadonlyArray<string>
     }
 
-export interface CodeModeOptions {
-  readonly code: string
+type CodeModeProgram =
+  | { readonly code: string; readonly harness?: undefined }
+  | { readonly harness: string; readonly code?: undefined }
+
+export type CodeModeOptions = CodeModeProgram & {
   readonly signal: AbortSignal
   readonly call: (request: {
     readonly index: number
@@ -42,7 +69,11 @@ export interface CodeModeOptions {
     readonly args: Readonly<Record<string, Schema.Json>>
     readonly signal: AbortSignal
   }) => Promise<Schema.Json>
+  readonly isControlCall?: (name: string) => boolean
+  readonly maxControlCalls?: number
   readonly timeoutMs?: number
+  readonly maxSyncSliceMs?: number
+  readonly maxTotalCpuMs?: number
   readonly maxCalls?: number
   readonly maxConcurrency?: number
   readonly maxOutputBytes?: number
@@ -59,8 +90,19 @@ type ResultHandles =
   | { readonly value: QuickJSHandle; readonly error: undefined }
   | { readonly value?: undefined; readonly error: QuickJSHandle }
 
-const failureReason = (interrupted: CodeModeInterrupt | undefined): CodeModeFailure =>
-  interrupted === "aborted" ? "cancelled" : (interrupted ?? "runtime")
+const failureReason = (interrupted: CodeModeInterrupt | undefined): CodeModeFailure => {
+  switch (interrupted) {
+    case "aborted":
+      return "cancelled"
+    case "timed_out":
+    case "cpu_limit":
+      return interrupted
+    case "sticky_limit":
+      return "limit_exceeded"
+    case undefined:
+      return "runtime"
+  }
+}
 
 const safeJson = (value: unknown): string => {
   const json = JSON.stringify(value)
@@ -95,34 +137,61 @@ const isGuestEnvelope = Schema.is(
 const interruptedMessage = (
   interrupted: CodeModeInterrupt | undefined,
   fallback: string,
-  timeoutMs: number
+  timeoutMs: number,
+  stickyLimitError: string | undefined
 ): string => {
-  if (interrupted === "aborted") return "Code Mode was cancelled"
-  if (interrupted === "timed_out") return `Code Mode timed out after ${timeoutMs}ms`
-  return fallback
+  switch (interrupted) {
+    case "aborted":
+      return "Code Mode was cancelled"
+    case "timed_out":
+      return `Code Mode timed out after ${timeoutMs}ms`
+    case "cpu_limit":
+      return CPU_LIMIT_MESSAGE
+    case "sticky_limit":
+      return stickyLimitError ?? fallback
+    case undefined:
+      return fallback
+  }
 }
 
-const guestProgram = (code: string): string => `
-      (async () => {
-        try {
-          const value = await (async () => { "use strict"; ${code}\n })();
-          if (JSON.stringify(value) === undefined) throw new TypeError("Code Mode result must be JSON-serializable");
-          return JSON.stringify({ ok: true, value });
-        } catch (error) {
-          return JSON.stringify({
-            ok: false,
-            error: {
-              message: error && typeof error.message === "string"
-                ? error.message
-                : (typeof error === "object" && error !== null ? JSON.stringify(error) : String(error))
-            }
-          });
-        }
-      })()
-    `
+const userProgram = (code: string): string => `
+  (async () => {
+    try {
+      const __AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+      const __run = new __AsyncFunction(${JSON.stringify('"use strict";\n')} + ${JSON.stringify(code)});
+      const value = await __run();
+      if (JSON.stringify(value) === undefined) throw new TypeError("Code Mode result must be JSON-serializable");
+      return JSON.stringify({ ok: true, value });
+    } catch (error) {
+      const isSyntax = error && error.name === "SyntaxError" && typeof error.message === "string";
+      const message = isSyntax
+        ? "SyntaxError: " + error.message
+        : (error && typeof error.message === "string"
+            ? error.message
+            : (typeof error === "object" && error !== null ? JSON.stringify(error) : String(error)));
+      return JSON.stringify({ ok: false, error: { message } });
+    }
+  })()
+`
 
-export const CODE_MODE_FRAME_LINES =
-  guestProgram("\u0001").split("\u0001")[0]?.match(/\n/g)?.length ?? 0
+const harnessProgram = (harness: string): string => `
+  (async () => {
+    try {
+      const value = await (async () => { "use strict"; ${harness}\n })();
+      if (JSON.stringify(value) === undefined) throw new TypeError("Code Mode result must be JSON-serializable");
+      return JSON.stringify({ ok: true, value });
+    } catch (error) {
+      return JSON.stringify({
+        ok: false,
+        error: {
+          message: error && typeof error.message === "string"
+            ? error.message
+            : (typeof error === "object" && error !== null ? JSON.stringify(error) : String(error))
+        }
+      });
+    }
+  })()
+`
 
 const GUEST_BOOTSTRAP = `
 (() => {
@@ -130,16 +199,21 @@ const GUEST_BOOTSTRAP = `
   const parseUrl = globalThis.__ardenParseUrl;
   delete globalThis.__ardenCall;
   delete globalThis.__ardenParseUrl;
-  globalThis.tools = Object.freeze({
-    call: async (name, args = {}) => {
-      let encoded;
-      try { encoded = JSON.stringify(args); }
-      catch { throw new TypeError("Tool arguments must be JSON-serializable"); }
-      if (encoded === undefined) throw new TypeError("Tool arguments must be JSON-serializable");
-      const response = JSON.parse(await call(String(name), encoded));
-      if (response.ok) return response.result;
-      throw new Error(response.error?.message || "Tool call failed");
-    }
+  Object.defineProperty(globalThis, "tools", {
+    value: Object.freeze({
+      call: async (name, args = {}) => {
+        let encoded;
+        try { encoded = JSON.stringify(args); }
+        catch { throw new TypeError("Tool arguments must be JSON-serializable"); }
+        if (encoded === undefined) throw new TypeError("Tool arguments must be JSON-serializable");
+        const response = JSON.parse(await call(String(name), encoded));
+        if (response.ok) return response.result;
+        throw new Error(response.error?.message || "Tool call failed");
+      }
+    }),
+    configurable: true,
+    writable: true,
+    enumerable: true
   });
   const form = (t) => encodeURIComponent(t).replace(/%20/g, "+").replace(/[!'()~]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
   const dec = (s) => { try { return decodeURIComponent(s.replace(/\\+/g, " ")); } catch { return s; } };
@@ -203,19 +277,78 @@ const GUEST_BOOTSTRAP = `
 })()
 `
 
+const VALIDATION_PARAMS = SCRIPT_BINDING_NAMES.map((name) => JSON.stringify(name)).join(", ")
+
+export async function validateQuickJsAsyncBody(code: string): Promise<string | undefined> {
+  const quickJs = await getQuickJS()
+  const waitController = new AbortController()
+  const waitTimer = after(VALIDATION_TIMEOUT_MS, () => waitController.abort())
+  let releaseSlot: (() => void) | undefined
+  try {
+    releaseSlot = await runtimeSlots.acquire(waitController.signal)
+  } catch {
+    return "Code Mode runtime is busy; could not validate syntax in time"
+  } finally {
+    waitTimer.cancel()
+  }
+
+  liveRuntimes += 1
+  const runtime = quickJs.newRuntime()
+  const context = runtime.newContext()
+  try {
+    runtime.setMemoryLimit(VALIDATION_MEMORY_LIMIT_BYTES)
+    runtime.setMaxStackSize(STACK_LIMIT_BYTES)
+    const deadline = performance.now() + VALIDATION_TIMEOUT_MS
+    let timedOut = false
+    runtime.setInterruptHandler(() => {
+      if (performance.now() >= deadline) {
+        timedOut = true
+        return true
+      }
+      return false
+    })
+    const checkSource = `(() => {
+      const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+      new AsyncFunction(${VALIDATION_PARAMS}, ${JSON.stringify('"use strict";\n')} + ${JSON.stringify(code)});
+    })()`
+    const evaluated = context.evalCode(checkSource, "validate.js")
+    if (evaluated.error !== undefined) {
+      const message = guestErrorMessage(context.dump(evaluated.error))
+      evaluated.error.dispose()
+      return timedOut ? CPU_LIMIT_MESSAGE : readableRuntimeError(message)
+    }
+    evaluated.value.dispose()
+    return undefined
+  } finally {
+    runtime.removeInterruptHandler()
+    context.dispose()
+    runtime.dispose()
+    liveRuntimes -= 1
+    releaseSlot()
+  }
+}
+
 export async function executeCodeMode(options: CodeModeOptions): Promise<CodeModeOutcome> {
   const runtimeName = options.runtimeName ?? CODE_MODE_RUNTIME_NAME
   const timeoutMs = options.timeoutMs ?? 30_000
+  const maxSyncSliceMs = options.maxSyncSliceMs ?? DEFAULT_MAX_SYNC_SLICE_MS
+  const maxTotalCpuMs = options.maxTotalCpuMs ?? DEFAULT_MAX_TOTAL_CPU_MS
   const maxCalls = options.maxCalls ?? 12
-  const maxConcurrency = options.maxConcurrency ?? 4
+  const maxControlCalls = options.maxControlCalls ?? DEFAULT_MAX_CONTROL_CALLS
+  const maxConcurrency = Math.max(1, options.maxConcurrency ?? 4)
   const maxOutputBytes = options.maxOutputBytes ?? MEGABYTE
-  const deadline = currentMillis() + timeoutMs
+  const isControlCall = options.isControlCall ?? (() => false)
+  const deadline = performance.now() + timeoutMs
   const calls: string[] = []
-  let activeCalls = 0
-  const waitingCalls: Array<() => void> = []
   let totalOutputBytes = 0
   let callIndex = 0
+  let controlCallCount = 0
   let finished = false
+  let stickyLimitError: string | undefined
+  let interrupted: CodeModeInterrupt | undefined
+  let sliceStartedAt: number | undefined
+  let cumulativeCpuMs = 0
+
   const failed = (error: string, reason: CodeModeFailure = "runtime"): CodeModeOutcome => ({
     status: "failed",
     error: readableRuntimeError(error),
@@ -225,49 +358,111 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
   const errEnv = (message: string): string =>
     safeJson({ ok: false, error: { message } } satisfies HostEnvelope)
 
-  const hostCall = async (name: string, argsJson: string): Promise<string> => {
-    const index = callIndex++
-    if (index >= maxCalls) {
-      return errEnv(
-        runtimeName === CODE_MODE_RUNTIME_NAME
-          ? `Code Mode allows at most ${maxCalls} tool calls`
-          : `${runtimeName} allows at most ${maxCalls} calls`
+  const quickJs = await getQuickJS()
+  const slotController = new AbortController()
+  const slotTimer = after(Math.max(0, deadline - performance.now()), () => slotController.abort())
+  let releaseRuntimeSlot: (() => void) | undefined
+  try {
+    releaseRuntimeSlot = await runtimeSlots.acquire(
+      AbortSignal.any([options.signal, slotController.signal])
+    )
+  } catch {
+    const reason: CodeModeInterrupt = options.signal.aborted ? "aborted" : "timed_out"
+    return failed(
+      interruptedMessage(reason, "Code Mode failed", timeoutMs, undefined),
+      failureReason(reason)
+    )
+  } finally {
+    slotTimer.cancel()
+  }
+
+  const internalHalt = new AbortController()
+  const effectiveSignal = AbortSignal.any([options.signal, internalHalt.signal])
+  const callSemaphore = makeAbortableSemaphore(maxConcurrency)
+  const interruptSignal = Promise.withResolvers<CodeModeInterrupt>()
+  let interruptSignaled = false
+  const signalInterrupt = (reason: CodeModeInterrupt): void => {
+    if (interruptSignaled) return
+    interruptSignaled = true
+    interruptSignal.resolve(reason)
+  }
+  const tripStickyLimit = (message: string): void => {
+    if (stickyLimitError !== undefined) return
+    stickyLimitError = message
+    interrupted = "sticky_limit"
+    internalHalt.abort(new Error(message))
+    signalInterrupt("sticky_limit")
+  }
+
+  const encodeResult = (result: Schema.Json): string => {
+    const json = safeJson({ ok: true, result } satisfies HostEnvelope)
+    const jsonBytes = Buffer.byteLength(json, "utf8")
+    if (jsonBytes > MIN_MEMORY_LIMIT_BYTES) {
+      throw new Error(
+        `Result too large: a tool returned ${formatBytes(jsonBytes)}, more than the ${formatBytes(MIN_MEMORY_LIMIT_BYTES)} a script can hold. Ask for less data.`
       )
     }
+    totalOutputBytes += jsonBytes
+    if (totalOutputBytes > maxOutputBytes) {
+      const message = `${runtimeName} output exceeded ${maxOutputBytes} bytes`
+      tripStickyLimit(message)
+      return errEnv(message)
+    }
+    return json
+  }
+
+  const hostCall = async (name: string, argsJson: string): Promise<string> => {
+    if (stickyLimitError !== undefined) return errEnv(stickyLimitError)
     const args = parseJsonTextOrUndefined(argsJson)
     if (args === undefined) return errEnv("Tool arguments must be valid JSON")
     if (!isJsonObject(args)) return errEnv("Tool arguments must be a JSON object")
+    if (isControlCall(name)) {
+      controlCallCount += 1
+      if (controlCallCount > maxControlCalls) {
+        const message = `${runtimeName} exceeded internal control call limit (${maxControlCalls})`
+        tripStickyLimit(message)
+        return errEnv(message)
+      }
+      try {
+        const result = await options.call({
+          index: controlCallCount - 1,
+          name,
+          args,
+          signal: effectiveSignal
+        })
+        return encodeResult(result)
+      } catch (cause) {
+        return errEnv(errorMessage(cause, guestErrorMessage(cause)))
+      }
+    }
+    const index = callIndex++
+    if (index >= maxCalls) {
+      const message =
+        runtimeName === CODE_MODE_RUNTIME_NAME
+          ? `Code Mode allows at most ${maxCalls} tool calls`
+          : `${runtimeName} allows at most ${maxCalls} calls`
+      tripStickyLimit(message)
+      return errEnv(message)
+    }
     calls.push(name)
-    if (activeCalls >= maxConcurrency) await new Promise<void>((r) => waitingCalls.push(r))
-    activeCalls += 1
+    let releaseCallSlot: (() => void) | undefined
     try {
-      const result = await options.call({ index, name, args, signal: options.signal })
-      const json = safeJson({ ok: true, result } satisfies HostEnvelope)
-      const jsonBytes = Buffer.byteLength(json, "utf8")
-      if (jsonBytes > MIN_MEMORY_LIMIT_BYTES) {
-        throw new Error(
-          `Result too large: a tool returned ${formatBytes(jsonBytes)}, more than the ${formatBytes(MIN_MEMORY_LIMIT_BYTES)} a script can hold. Ask for less data.`
-        )
-      }
-      totalOutputBytes += jsonBytes
-      if (totalOutputBytes > maxOutputBytes) {
-        throw new Error(`${runtimeName} output exceeded ${maxOutputBytes} bytes`)
-      }
-      return json
+      releaseCallSlot = await callSemaphore.acquire(effectiveSignal)
+      const result = await options.call({ index, name, args, signal: effectiveSignal })
+      return encodeResult(result)
     } catch (cause) {
       return errEnv(errorMessage(cause, guestErrorMessage(cause)))
     } finally {
-      activeCalls -= 1
-      waitingCalls.shift()?.()
+      releaseCallSlot?.()
     }
   }
 
-  const quickJs = await getQuickJS()
+  liveRuntimes += 1
   const runtime = quickJs.newRuntime()
   runtime.setMemoryLimit(
     Math.max(
       MIN_MEMORY_LIMIT_BYTES,
-      Math.min(MEMORY_LIMIT_BYTES, Math.floor(SHARED_HEAP_BUDGET_BYTES / (liveRuntimes + 1)))
+      Math.min(MEMORY_LIMIT_BYTES, Math.floor(SHARED_HEAP_BUDGET_BYTES / liveRuntimes))
     )
   )
   runtime.setMaxStackSize(STACK_LIMIT_BYTES)
@@ -275,28 +470,58 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
   const deferreds = new Set<QuickJSDeferredPromise>()
   let abandoned: ResultHandles | undefined
 
-  const pumpJobs = (): void => {
-    if (!finished) runtime.executePendingJobs().error?.dispose()
+  const runSync = <T>(step: () => T): T => {
+    sliceStartedAt = performance.now()
+    try {
+      return step()
+    } finally {
+      if (sliceStartedAt !== undefined) {
+        cumulativeCpuMs += Math.max(0, performance.now() - sliceStartedAt)
+        sliceStartedAt = undefined
+      }
+    }
   }
 
-  let interrupted: CodeModeInterrupt | undefined
+  const pumpJobs = (): void => {
+    if (finished || interrupted !== undefined || stickyLimitError !== undefined) return
+    const jobs = runSync(() => runtime.executePendingJobs())
+    jobs.error?.dispose()
+    if (stickyLimitError !== undefined) signalInterrupt("sticky_limit")
+    else if (interrupted !== undefined) signalInterrupt(interrupted)
+  }
+
   runtime.setInterruptHandler(() => {
+    if (stickyLimitError !== undefined) {
+      interrupted = "sticky_limit"
+      return true
+    }
     if (options.signal.aborted) {
       interrupted = "aborted"
       return true
     }
-    if (currentMillis() >= deadline) {
+    const now = performance.now()
+    if (now >= deadline) {
       interrupted = "timed_out"
       return true
+    }
+    if (sliceStartedAt !== undefined) {
+      const sliceElapsed = Math.max(0, now - sliceStartedAt)
+      if (sliceElapsed >= maxSyncSliceMs || cumulativeCpuMs + sliceElapsed >= maxTotalCpuMs) {
+        interrupted = "cpu_limit"
+        return true
+      }
     }
     return false
   })
 
   let timer: Timer | undefined
   let abortListener: (() => void) | undefined
-  liveRuntimes += 1
+  let disposed = false
   try {
     const rpc = context.newFunction("__ardenCall", (nameHandle, argsHandle) => {
+      if (finished || stickyLimitError !== undefined || interrupted !== undefined) {
+        return context.undefined
+      }
       const deferred = context.newPromise()
       deferreds.add(deferred)
       void hostCall(context.getString(nameHandle), context.getString(argsHandle)).then((json) => {
@@ -352,20 +577,28 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     context.setProp(context.global, "__ardenParseUrl", parseUrlFn)
     parseUrlFn.dispose()
 
-    const bootstrap = context.evalCode(GUEST_BOOTSTRAP)
+    const bootstrap = runSync(() => context.evalCode(GUEST_BOOTSTRAP, "bootstrap.js"))
     if (bootstrap.error !== undefined) {
       const message = guestErrorMessage(context.dump(bootstrap.error))
       bootstrap.error.dispose()
-      return failed(message)
+      return failed(
+        interruptedMessage(interrupted, message, timeoutMs, stickyLimitError),
+        failureReason(interrupted)
+      )
     }
     bootstrap.value.dispose()
 
-    const evaluated = context.evalCode(guestProgram(options.code))
+    const evaluated = runSync(() =>
+      options.harness !== undefined
+        ? context.evalCode(harnessProgram(options.harness), "script-harness.js")
+        : context.evalCode(userProgram(options.code), "arden-runtime.js")
+    )
     if (evaluated.error !== undefined) {
       const message = interruptedMessage(
         interrupted,
         guestErrorMessage(context.dump(evaluated.error)),
-        timeoutMs
+        timeoutMs,
+        stickyLimitError
       )
       evaluated.error.dispose()
       return failed(message, failureReason(interrupted))
@@ -379,13 +612,24 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
       if (result.error !== undefined) result.error.dispose()
     }
     void guestPromise.then((result) => {
+      if (disposed) return
       if (finished) disposeResult(result)
       else abandoned = result
     })
     pumpJobs()
 
+    if (stickyLimitError !== undefined) {
+      return failed(stickyLimitError, "limit_exceeded")
+    }
+    if (interrupted !== undefined) {
+      return failed(
+        interruptedMessage(interrupted, "Code Mode failed", timeoutMs, stickyLimitError),
+        failureReason(interrupted)
+      )
+    }
+
     const timeout = new Promise<"timed_out">((resolve) => {
-      timer = after(Math.max(0, deadline - currentMillis()), () => resolve("timed_out"))
+      timer = after(Math.max(0, deadline - performance.now()), () => resolve("timed_out"))
     })
     const aborted = new Promise<"aborted">((resolve) => {
       if (options.signal.aborted) {
@@ -398,20 +642,35 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     const outcome = await Promise.race([
       guestPromise.then((result) => ({ status: "settled" as const, result })),
       timeout.then((status) => ({ status, result: undefined })),
-      aborted.then((status) => ({ status, result: undefined }))
+      aborted.then((status) => ({ status, result: undefined })),
+      interruptSignal.promise.then((status) => ({ status, result: undefined }))
     ])
     if (outcome.status !== "settled") {
       return failed(
-        interruptedMessage(outcome.status, "Code Mode failed", timeoutMs),
+        interruptedMessage(outcome.status, "Code Mode failed", timeoutMs, stickyLimitError),
         failureReason(outcome.status)
       )
     }
 
     abandoned = undefined
+    if (stickyLimitError !== undefined) {
+      disposeResult(outcome.result)
+      return failed(stickyLimitError, "limit_exceeded")
+    }
+    if (interrupted !== undefined) {
+      disposeResult(outcome.result)
+      return failed(
+        interruptedMessage(interrupted, "Code Mode failed", timeoutMs, stickyLimitError),
+        failureReason(interrupted)
+      )
+    }
     if (outcome.result.error !== undefined) {
       const message = guestErrorMessage(context.dump(outcome.result.error))
       outcome.result.error.dispose()
-      return failed(interruptedMessage(interrupted, message, timeoutMs), failureReason(interrupted))
+      return failed(
+        interruptedMessage(interrupted, message, timeoutMs, stickyLimitError),
+        failureReason(interrupted)
+      )
     }
     const envelope = parseJsonText(context.getString(outcome.result.value))
     outcome.result.value.dispose()
@@ -419,40 +678,54 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     if (!envelope.ok) {
       let terminal: CodeModeInterrupt | undefined = interrupted
       if (options.signal.aborted) terminal = "aborted"
-      else if (currentMillis() >= deadline) terminal = "timed_out"
+      else if (performance.now() >= deadline) terminal = "timed_out"
       return failed(
-        interruptedMessage(terminal, envelope.error?.message ?? "Code Mode failed", timeoutMs),
+        interruptedMessage(
+          terminal,
+          envelope.error?.message ?? "Code Mode failed",
+          timeoutMs,
+          stickyLimitError
+        ),
         failureReason(terminal)
       )
     }
     const resultJson = safeJson(envelope.value ?? null)
     if (Buffer.byteLength(resultJson, "utf8") > maxOutputBytes) {
-      return failed(`Code Mode result exceeded ${maxOutputBytes} bytes`)
+      return failed(`Code Mode result exceeded ${maxOutputBytes} bytes`, "limit_exceeded")
     }
     return { status: "completed", value: envelope.value ?? null, calls }
   } finally {
     timer?.cancel()
     if (abortListener !== undefined) options.signal.removeEventListener("abort", abortListener)
+    internalHalt.abort()
     runtime.removeInterruptHandler()
     if (!finished) {
       finished = true
-      for (const deferred of deferreds) deferred.dispose()
-      deferreds.clear()
-      const drainDeadline = currentMillis() + DRAIN_BUDGET_MS
-      runtime.setInterruptHandler(() => currentMillis() >= drainDeadline)
-      while (currentMillis() < drainDeadline) {
-        const jobs = runtime.executePendingJobs()
-        jobs.error?.dispose()
-        if (jobs.error === undefined && jobs.value === 0) break
+      try {
+        for (const deferred of deferreds) deferred.dispose()
+        deferreds.clear()
+        const drainDeadline = performance.now() + DRAIN_BUDGET_MS
+        runtime.setInterruptHandler(() => performance.now() >= drainDeadline)
+        while (performance.now() < drainDeadline) {
+          const jobs = runtime.executePendingJobs()
+          jobs.error?.dispose()
+          if (jobs.error === undefined && jobs.value === 0) break
+        }
+        runtime.removeInterruptHandler()
+        for (const deferred of deferreds) deferred.dispose()
+        deferreds.clear()
+        await Promise.resolve()
+        await Promise.resolve()
+        abandoned?.value?.dispose()
+        abandoned?.error?.dispose()
+        abandoned = undefined
+        disposed = true
+        context.dispose()
+        runtime.dispose()
+      } finally {
+        liveRuntimes -= 1
+        releaseRuntimeSlot()
       }
-      runtime.removeInterruptHandler()
-      await Promise.resolve()
-      abandoned?.value?.dispose()
-      abandoned?.error?.dispose()
-      abandoned = undefined
-      context.dispose()
-      runtime.dispose()
-      liveRuntimes -= 1
     }
   }
 }

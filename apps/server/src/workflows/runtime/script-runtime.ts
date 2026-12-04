@@ -1,4 +1,4 @@
-import { makeFairReadWriteLock, PauseRequested, ToolExecutionError } from "@arden-hq/loop"
+import { PauseRequested, ToolExecutionError } from "@arden-hq/loop"
 import { AGENT_MODE } from "@arden-hq/protocol/chat"
 import { errorMessage } from "@arden-hq/std/errors"
 import { Schema } from "effect"
@@ -7,12 +7,19 @@ import type { ScriptStateOp } from "../../persistence/scripts/saved-store.js"
 import { scriptAgentKey } from "../../persistence/workflows/script-identity.js"
 import { workflowNodeIdentity } from "../identity.js"
 import {
-  CODE_MODE_FRAME_LINES,
   CODE_MODE_RUNTIME_NAME,
+  SCRIPT_BINDING_NAMES,
   executeCodeMode,
-  readableRuntimeError
+  readableRuntimeError,
+  type CodeModeOutcome
 } from "./code-mode-runtime.js"
+import {
+  makeAbortableReadWriteLock,
+  makeAbortableSemaphore,
+  type AbortableReadWriteLock
+} from "./concurrency.js"
 import type { NestedCallFacts, ScriptAgentObserver, ScriptAgentRequest } from "./contract.js"
+import { LOG_MAX_LINE_CHARS, LOG_MAX_LINES, createLogCollector } from "./log-collector.js"
 import {
   PREVIEW_CHARS,
   SCRIPT_PROGRESS_STATUS,
@@ -34,6 +41,7 @@ import {
 
 const DEFAULT_MAX_AGENTS = 100
 const MAX_TOOL_CALLS = 1_000
+const MAX_CONTROL_CALLS = 20_000
 const MAX_TOOL_CONCURRENCY = 4
 const MAX_PARALLEL_ITEMS = 4_096
 const MAX_BRANCH_NAME = 60
@@ -47,6 +55,14 @@ const SCRIPT_RPC_TOOL = "__script_tool"
 const SCRIPT_RPC_AGENT = "__script_agent"
 const SCRIPT_RPC_STATE = "__script_state"
 const SCRIPT_RPC_SUBSCRIPT = "__script_subscript"
+const SCRIPT_RPC_LOG = "__script_log"
+
+const CONTROL_RPCS: ReadonlySet<string> = new Set([
+  SCRIPT_RPC_PHASE,
+  SCRIPT_RPC_DESCRIBE,
+  SCRIPT_RPC_STATE,
+  SCRIPT_RPC_LOG
+])
 
 const MAX_STATE_KEYS = 2_000
 const MAX_STATE_KEY_LENGTH = 256
@@ -69,6 +85,10 @@ export interface ScriptOptions {
     | undefined
   readonly executionProfileHash: string
   readonly timeoutMs?: number
+  readonly maxSyncSliceMs?: number
+  readonly maxTotalCpuMs?: number
+  readonly maxToolCalls?: number
+  readonly maxOutputBytes?: number
   readonly agent: (
     request: ScriptAgentRequest,
     observer: ScriptAgentObserver
@@ -84,7 +104,7 @@ export interface ScriptOptions {
     readonly signal: AbortSignal
   }) => Promise<Schema.Json>
   readonly changesState?: (name: string) => boolean
-  readonly describe?: (name: string) => Schema.Json | undefined
+  readonly describe?: (name: string) => Promise<Schema.Json | undefined> | Schema.Json | undefined
   readonly concurrencyGroup?: ((name: string) => string | null) | undefined
   readonly onProgress?: (progress: ScriptProgress) => void
   readonly state?:
@@ -125,6 +145,23 @@ const toolFailure = (message: string, preview?: string) =>
     ...(preview === undefined ? {} : { preview })
   }) as const
 
+const scriptFailure = (
+  reason: Extract<CodeModeOutcome, { readonly status: "failed" }>["reason"]
+): { readonly code: ScriptError["code"]; readonly retryable: boolean } => {
+  switch (reason) {
+    case "cancelled":
+      return { code: "cancelled", retryable: false }
+    case "timed_out":
+      return { code: "timed_out", retryable: true }
+    case "cpu_limit":
+      return { code: "timed_out", retryable: false }
+    case "limit_exceeded":
+      return { code: "budget_exhausted", retryable: false }
+    case "runtime":
+      return { code: "internal", retryable: true }
+  }
+}
+
 const failureMessage = (
   message: string,
   line: number | undefined,
@@ -144,15 +181,14 @@ const failureMessage = (
   return `${message}${where}. Already done before the failure and not undone: ${names}${more}.`
 }
 
-const buildScript = (
-  userCode: string,
-  lineBase: number,
-  maxAgents: number,
-  argsJson: string
-): string => `
+const USER_BINDING_PARAMS = SCRIPT_BINDING_NAMES.map((name) => JSON.stringify(name)).join(", ")
+
+const buildScript = (userCode: string, maxAgents: number, argsJson: string): string => `
     const __rpc = globalThis.tools.call;
-    const __state = { phase: undefined, phaseId: null, phaseCount: 0, logs: [], phases: [], calls: 0, launches: 0, occurrences: new Map() };
-    const __lineBase = ${lineBase};
+    delete globalThis.tools;
+    const __AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    const __userCode = ${JSON.stringify(userCode)};
+    const __state = { phase: undefined, phaseId: null, phaseCount: 0, logCount: 0, logsDone: false, phases: [], calls: 0, launches: 0, occurrences: new Map() };
     const __limit = ${maxAgents};
     const __maxItems = ${MAX_PARALLEL_ITEMS};
     const __maxBranchName = ${MAX_BRANCH_NAME};
@@ -163,11 +199,16 @@ const buildScript = (
       __state.phase = value;
       __state.phaseId = "phase:" + __state.phaseCount++;
       if (__state.phases[__state.phases.length - 1] !== value) __state.phases.push(value);
-      __rpc("${SCRIPT_RPC_PHASE}", { title: value, id: __state.phaseId });
+      __rpc("${SCRIPT_RPC_PHASE}", { title: value, id: __state.phaseId }).catch(() => undefined);
     };
     const log = (message) => {
-      if (__state.logs.length >= 200) throw new Error("scripts allow at most 200 log entries");
-      __state.logs.push(String(message).slice(0, 2000));
+      if (__state.logsDone) return;
+      const text = String(message).slice(0, ${LOG_MAX_LINE_CHARS});
+      __state.logCount += 1;
+      if (__state.logCount > ${LOG_MAX_LINES}) __state.logsDone = true;
+      __rpc("${SCRIPT_RPC_LOG}", { message: text })
+        .then((res) => { if (res && res.truncated) __state.logsDone = true; })
+        .catch(() => undefined);
     };
     const describe = (name) => __rpc("${SCRIPT_RPC_DESCRIBE}", { name: String(name) });
     const __show = (value) => {
@@ -232,9 +273,17 @@ const buildScript = (
       }
       return "script threw " + __show(error);
     };
+    const __firstInputLine = (stack) => {
+      if (typeof stack !== "string") return undefined;
+      const match = /<input>:(\\d+)/.exec(stack);
+      return match ? Number(match[1]) : undefined;
+    };
+    const __probeStack = await new __AsyncFunction(${JSON.stringify('"use strict";\nreturn new Error().stack;')})();
+    const __probeLine = __firstInputLine(__probeStack);
+    const __lineBase = __probeLine === undefined ? 3 : __probeLine - 1;
     const __lineOf = (error) => {
       if (!error || typeof error.stack !== "string") return undefined;
-      for (const match of error.stack.matchAll(/eval\\.js:(\\d+)/g)) {
+      for (const match of error.stack.matchAll(/<input>:(\\d+)/g)) {
         const line = Number(match[1]) - __lineBase;
         if (line >= 1) return line;
       }
@@ -325,8 +374,9 @@ const buildScript = (
       }
     });
     try {
-      const __value = await (async () => { "use strict"; ${userCode}\n })();
-      return { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: __value === undefined ? null : __value, logs: __state.logs, phases: __state.phases };
+      const __userFn = new __AsyncFunction(${USER_BINDING_PARAMS}, ${JSON.stringify('"use strict";\n')} + __userCode);
+      const __value = await __userFn(tools, describe, agent, parallel, pipeline, phase, log, args, budget, state, scripts);
+      return { status: "${SCRIPT_ENVELOPE_STATUS.succeeded}", value: __value === undefined ? null : __value, logs: [], phases: __state.phases };
     } catch (error) {
       return {
         status: "${SCRIPT_ENVELOPE_STATUS.failed}",
@@ -337,7 +387,7 @@ const buildScript = (
           ...(__lineOf(error) === undefined ? {} : { line: __lineOf(error) }),
           ...(error && typeof error.preview === "string" ? { preview: error.preview.slice(0, 300) } : {})
         },
-        logs: __state.logs,
+        logs: [],
         phases: __state.phases
       };
     }
@@ -345,7 +395,9 @@ const buildScript = (
 
 export const executeScript = async (options: ScriptOptions): Promise<ScriptOutcome> => {
   const maxAgents = options.maxAgents ?? DEFAULT_MAX_AGENTS
+  const maxToolCalls = options.maxToolCalls ?? MAX_TOOL_CALLS
   const argsJson = JSON.stringify(options.args)
+  const logCollector = createLogCollector()
   let localLaunches = 0
   let agentCount = 0
   const spentLaunches = (): number =>
@@ -388,16 +440,19 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     `${NESTED_CALL_MARKERS[CODE_MODE_TOOL]}${options.callIdPrefix ?? ""}`
   )
   const toolCalls: string[] = []
-  const locks = new Map<string, ReturnType<typeof makeFairReadWriteLock>>()
+  const locks = new Map<string, AbortableReadWriteLock>()
   const inGroup = async <A>(
     group: string | null,
     lockOptions: { readonly write: boolean; readonly signal: AbortSignal },
     effect: () => Promise<A>
   ): Promise<A> => {
     if (group === null) return effect()
-    const lock = locks.get(group) ?? makeFairReadWriteLock()
-    locks.set(group, lock)
-    const unlock = await lock.acquire(lockOptions.write)
+    let lock = locks.get(group)
+    if (lock === undefined) {
+      lock = makeAbortableReadWriteLock()
+      locks.set(group, lock)
+    }
+    const unlock = await lock.acquire(lockOptions.write, lockOptions.signal)
     try {
       lockOptions.signal.throwIfAborted()
       return await effect()
@@ -405,20 +460,34 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       unlock()
     }
   }
-  let activeTools = 0
-  const waitingTools: Array<() => void> = []
-  const limitTools = async <A>(effect: () => Promise<A>): Promise<A> => {
-    if (activeTools >= MAX_TOOL_CONCURRENCY) await new Promise<void>((r) => waitingTools.push(r))
-    activeTools += 1
+  const toolConcurrency = makeAbortableSemaphore(MAX_TOOL_CONCURRENCY)
+  const limitTools = async <A>(signal: AbortSignal, effect: () => Promise<A>): Promise<A> => {
+    const release = await toolConcurrency.acquire(signal)
     try {
+      signal.throwIfAborted()
       return await effect()
     } finally {
-      activeTools -= 1
-      waitingTools.shift()?.()
+      release()
     }
   }
   const halt = new AbortController()
   let halted: PauseRequested | undefined
+  let stickyLimitError: string | undefined
+  const tripStickyLimit = (message: string): void => {
+    if (stickyLimitError !== undefined) return
+    stickyLimitError = message
+    halt.abort(new Error(message))
+  }
+
+  const runDescribe = async (args: Readonly<Record<string, Schema.Json>>): Promise<Schema.Json> => {
+    const toolName = args["name"]
+    const description =
+      typeof toolName === "string" ? await options.describe?.(toolName) : undefined
+    if (description === undefined) {
+      throw new Error(`${String(toolName)} is not a tool Code Mode can call`)
+    }
+    return description
+  }
 
   const runTool = (
     request: Readonly<Record<string, Schema.Json>>,
@@ -429,8 +498,13 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       return Promise.resolve(toolFailure("Tool name must not be empty"))
     if (!isJsonObject(args))
       return Promise.resolve(toolFailure("Tool arguments must be a JSON object"))
-    if (toolCalls.length >= MAX_TOOL_CALLS)
-      return Promise.resolve(toolFailure(`Code Mode allows at most ${MAX_TOOL_CALLS} tool calls`))
+    if (stickyLimitError !== undefined) return Promise.resolve(toolFailure(stickyLimitError))
+    if (signal.aborted) return Promise.resolve(toolFailure("Code Mode was cancelled"))
+    if (toolCalls.length >= maxToolCalls) {
+      const message = `Code Mode allows at most ${maxToolCalls} tool calls`
+      tripStickyLimit(message)
+      return Promise.resolve(toolFailure(message))
+    }
     const toolCallId = nestedCallId(name, args)
     let entry: ScriptProgressTool = {
       phase_id: typeof request["phase_id"] === "string" ? request["phase_id"] : null,
@@ -450,7 +524,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
       options.concurrencyGroup?.(name) ?? null,
       { write: entry.changes_state, signal },
       () =>
-        limitTools(() =>
+        limitTools(signal, () =>
           options.tool({
             onResolved: (resolvedId) => {
               entry = { ...entry, tool_call_id: resolvedId }
@@ -797,22 +871,18 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     }
   }
 
-  const lineMarker = "\u0001"
-  const newlinesBefore =
-    buildScript(lineMarker, 0, maxAgents, argsJson).split(lineMarker)[0]?.match(/\n/g)?.length ?? 0
-  const code = buildScript(
-    options.code,
-    newlinesBefore + CODE_MODE_FRAME_LINES,
-    maxAgents,
-    argsJson
-  )
+  const harness = buildScript(options.code, maxAgents, argsJson)
   const outcome = await executeCodeMode({
-    code,
+    harness,
     signal: AbortSignal.any([options.signal, halt.signal]),
     timeoutMs: options.timeoutMs ?? SCRIPT_TIMEOUT_MS,
-    maxCalls: maxAgents + MAX_TOOL_CALLS + MAX_PARALLEL_ITEMS,
-    maxConcurrency: maxAgents + MAX_TOOL_CALLS + MAX_PARALLEL_ITEMS,
-    maxOutputBytes: SCRIPT_OUTPUT_BYTES,
+    ...(options.maxSyncSliceMs === undefined ? {} : { maxSyncSliceMs: options.maxSyncSliceMs }),
+    ...(options.maxTotalCpuMs === undefined ? {} : { maxTotalCpuMs: options.maxTotalCpuMs }),
+    maxCalls: maxAgents + maxToolCalls + MAX_PARALLEL_ITEMS,
+    maxControlCalls: MAX_CONTROL_CALLS,
+    isControlCall: (name) => CONTROL_RPCS.has(name),
+    maxConcurrency: maxAgents + maxToolCalls + MAX_PARALLEL_ITEMS,
+    maxOutputBytes: options.maxOutputBytes ?? SCRIPT_OUTPUT_BYTES,
     runtimeName: CODE_MODE_RUNTIME_NAME,
     call: ({ name, args, signal }) => {
       if (name === SCRIPT_RPC_PHASE) {
@@ -823,13 +893,12 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         }
         return Promise.resolve(null)
       }
-      if (name === SCRIPT_RPC_DESCRIBE) {
-        const toolName = args["name"]
-        const description = typeof toolName === "string" ? options.describe?.(toolName) : undefined
-        return description === undefined
-          ? Promise.reject(new Error(`${String(toolName)} is not a tool Code Mode can call`))
-          : Promise.resolve(description)
+      if (name === SCRIPT_RPC_LOG) {
+        const message = args["message"]
+        if (typeof message === "string") logCollector.add(message)
+        return Promise.resolve({ truncated: logCollector.isTruncated() })
       }
+      if (name === SCRIPT_RPC_DESCRIBE) return runDescribe(args)
       if (name === SCRIPT_RPC_TOOL) return runTool(args, signal)
       if (name === SCRIPT_RPC_AGENT) return runAgent(agentCount++, args, signal)
       if (name === SCRIPT_RPC_STATE) return runStateOp(args)
@@ -840,15 +909,32 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
 
   if (halted !== undefined) throw halted
   const agents = [...progressAgents.values()]
-  if (outcome.status === "failed") {
-    let code: ScriptError["code"] = "internal"
-    if (outcome.reason === "cancelled") code = "cancelled"
-    else if (outcome.reason === "timed_out") code = "timed_out"
+  const logs = logCollector.snapshot()
+  if (stickyLimitError !== undefined) {
     return {
       status: SCRIPT_OUTCOME_STATUS.failed,
-      error: { code, message: outcome.error, retryable: outcome.reason !== "cancelled" },
+      error: {
+        code: "budget_exhausted",
+        message: stickyLimitError,
+        retryable: false
+      },
       calls: toolCalls,
-      logs: [],
+      logs,
+      phases: [...progressPhases],
+      agents
+    }
+  }
+  if (outcome.status === "failed") {
+    const failure = scriptFailure(outcome.reason)
+    return {
+      status: SCRIPT_OUTCOME_STATUS.failed,
+      error: {
+        code: failure.code,
+        message: outcome.error,
+        retryable: failure.retryable
+      },
+      calls: toolCalls,
+      logs,
       phases: [...progressPhases],
       agents
     }
@@ -862,7 +948,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         retryable: true
       },
       calls: toolCalls,
-      logs: [],
+      logs,
       phases: [...progressPhases],
       agents
     }
@@ -878,7 +964,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
         ])
       },
       calls: toolCalls,
-      logs: outcome.value.logs,
+      logs,
       phases: [...progressPhases],
       agents
     }
@@ -895,7 +981,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
           retryable: true
         },
         calls: toolCalls,
-        logs: outcome.value.logs,
+        logs,
         phases: [...progressPhases],
         agents
       }
@@ -907,7 +993,7 @@ export const executeScript = async (options: ScriptOptions): Promise<ScriptOutco
     value: outcome.value.value,
     calls: toolCalls,
     tools: [...progressTools.values()],
-    logs: outcome.value.logs,
+    logs,
     phases: [...progressPhases]
   }
 }

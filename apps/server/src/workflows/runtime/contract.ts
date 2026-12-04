@@ -30,7 +30,7 @@ export type ScriptFields = Readonly<Record<string, Schema.Json>>
 export interface CodeModeHost {
   readonly call: (request: CodeModeCallRequest) => Promise<Schema.Json>
   readonly changesState: (name: string) => boolean
-  readonly describe: (name: string) => Schema.Json | undefined
+  readonly describe: (name: string) => Promise<Schema.Json | undefined> | Schema.Json | undefined
   readonly scriptFields: (toolCallId: string, fields: () => ScriptFields) => void
   readonly concurrencyGroup?: (name: string) => string | null
 }

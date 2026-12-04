@@ -10,7 +10,9 @@ import { ScriptStore, type ScriptRecord } from "../persistence/scripts/store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
 import { CODE_MODE_TOOL, NESTING } from "../persistence/tools/tool-roles.js"
 import { scriptReference } from "../workflows/identity.js"
+import { validateQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
 import type { ScriptAgentObserver, ScriptAgentRequest } from "../workflows/runtime/contract.js"
+import { formatLogSection } from "../workflows/runtime/log-collector.js"
 import { SCRIPT_PROGRESS_STATUS } from "../workflows/runtime/nested-trace.js"
 import {
   SCRIPT_OUTCOME_STATUS,
@@ -79,10 +81,17 @@ const withoutCallFacts = ({
 }: ScriptProgress["tools"][number]) => tool
 
 const inlineResult = (outcome: ScriptOutcome) => {
-  if (outcome.status === SCRIPT_OUTCOME_STATUS.failed)
-    throw toolRefusal(outcome.error.message, "Code Mode failed")
+  const formattedLogs = formatLogSection(outcome.logs)
+  if (outcome.status === SCRIPT_OUTCOME_STATUS.failed) {
+    const message =
+      formattedLogs === undefined
+        ? outcome.error.message
+        : `${outcome.error.message}\n\nLogs:\n${formattedLogs}`
+    throw toolRefusal(message, "Code Mode failed")
+  }
+  const json = JSON.stringify(outcome.value, null, 2)
   return {
-    result: JSON.stringify(outcome.value, null, 2),
+    result: formattedLogs === undefined ? json : `${json}\n\nLogs:\n${formattedLogs}`,
     preview: countOf(outcome.calls.length, "nested call"),
     data: {
       value: outcome.value,
@@ -153,6 +162,12 @@ export const executeCodeMode = async (
       "Provide either code (inline JavaScript) or script (a saved script slug), not both.",
       "Invalid input"
     )
+  }
+  if (input.code !== undefined) {
+    const syntaxError = await validateQuickJsAsyncBody(input.code)
+    if (syntaxError !== undefined) {
+      throw toolRefusal(`JavaScript syntax error: ${syntaxError}`, "Syntax error")
+    }
   }
 
   const header = await runEffect(

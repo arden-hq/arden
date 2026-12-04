@@ -1,10 +1,24 @@
 import { expect, it } from "vitest"
 
-import { ToolExecutionError } from "@arden-hq/loop"
-import type { Schema } from "effect"
+import { PauseRequested, ToolExecutionError } from "@arden-hq/loop"
+import { Effect, type Schema } from "effect"
 
-import { executeCodeMode } from "../src/workflows/runtime/code-mode-runtime.js"
+import type { ScriptStore } from "../src/persistence/scripts/store.js"
+import type { SessionQueries } from "../src/persistence/sessions/queries.js"
+import { executeCodeMode as executeCodeModeTool } from "../src/tools/code-mode.js"
+import type { ScriptRunner } from "../src/workflows/script-runner.js"
+import {
+  MAX_CONCURRENT_RUNTIMES,
+  executeCodeMode,
+  validateQuickJsAsyncBody
+} from "../src/workflows/runtime/code-mode-runtime.js"
+import {
+  LOG_MAX_LINES,
+  LOG_TRUNCATED_MARKER,
+  createLogCollector
+} from "../src/workflows/runtime/log-collector.js"
 import { executeScript } from "../src/workflows/runtime/script-runtime.js"
+import { partialService, serverRunContext, sessionHeader } from "./kit.js"
 
 const signal = (): AbortSignal => new AbortController().signal
 
@@ -310,4 +324,562 @@ it("disposes cleanly when a host tool call settles after abort", async () => {
   expect(outcome).toMatchObject({ status: "failed", reason: "cancelled" })
   finishCall?.({ ok: true })
   await new Promise((resolve) => setTimeout(resolve, 10))
+})
+
+it("kills tight synchronous loops within maxSyncSliceMs without waiting for timeoutMs", async () => {
+  const startedAt = performance.now()
+  const immediate = await executeCodeMode({
+    code: "while (true) {}",
+    signal: signal(),
+    timeoutMs: 30_000,
+    maxSyncSliceMs: 80,
+    call: async () => null
+  })
+  const immediateElapsed = performance.now() - startedAt
+
+  expect(immediate).toEqual({
+    status: "failed",
+    error: "Code Mode exceeded CPU limit (tight synchronous loop)",
+    reason: "cpu_limit",
+    calls: []
+  })
+  expect(immediateElapsed).toBeLessThan(500)
+
+  const afterAwaitStart = performance.now()
+  const afterAwait = await executeScript({
+    code: `
+      log("before spin");
+      await tools.call("ping", {});
+      while (true) {}
+    `,
+    args: {},
+    parentToolCallId: "call-cpu",
+    signal: signal(),
+    executionProfileHash: "profile",
+    timeoutMs: 30_000,
+    maxSyncSliceMs: 80,
+    agent: async () => null,
+    tool: async () => ({ ok: true })
+  })
+  const afterAwaitElapsed = performance.now() - afterAwaitStart
+
+  expect(afterAwaitElapsed).toBeLessThan(500)
+  expect(afterAwait.status).toBe("failed")
+  if (afterAwait.status !== "failed") return
+  expect(afterAwait.error).toEqual({
+    code: "timed_out",
+    message: "Code Mode exceeded CPU limit (tight synchronous loop)",
+    retryable: false
+  })
+  expect(afterAwait.logs).toEqual(["before spin"])
+})
+
+it("enforces cumulative maxTotalCpuMs across awaited tool calls", async () => {
+  const outcome = await executeCodeMode({
+    code: `
+      for (let round = 0; round < 30; round += 1) {
+        await tools.call("tick", { round });
+        let acc = 0;
+        for (let i = 0; i < 400_000; i += 1) acc = (acc + i) | 0;
+      }
+      return "done";
+    `,
+    signal: signal(),
+    timeoutMs: 30_000,
+    maxCalls: 40,
+    maxSyncSliceMs: 500,
+    maxTotalCpuMs: 60,
+    call: async () => null
+  })
+
+  expect(outcome).toMatchObject({
+    status: "failed",
+    error: "Code Mode exceeded CPU limit (tight synchronous loop)",
+    reason: "cpu_limit"
+  })
+})
+
+it("rejects IIFE breakout attempts and syntax errors consistently via validateQuickJsAsyncBody", async () => {
+  const breakout = `})(); return "pwned"; (async () => {`
+  const validationError = await validateQuickJsAsyncBody(breakout)
+  expect(validationError).toBeDefined()
+  expect(validationError).toContain("SyntaxError")
+
+  expect(await validateQuickJsAsyncBody("const x = ;")).toContain("SyntaxError")
+  expect(await validateQuickJsAsyncBody("const x = await tools.call('a', {}); return x;")).toBe(
+    undefined
+  )
+  expect(await validateQuickJsAsyncBody("while (true) {}")).toBe(undefined)
+
+  const directOutcome = await executeCodeMode({
+    code: breakout,
+    signal: signal(),
+    call: async () => null
+  })
+  expect(directOutcome.status).toBe("failed")
+  if (directOutcome.status === "failed") {
+    expect(directOutcome.error).toContain("SyntaxError")
+  }
+
+  const scriptOutcome = await executeScript({
+    code: breakout,
+    args: {},
+    parentToolCallId: "call-breakout",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async () => null,
+    tool: async () => null
+  })
+  expect(scriptOutcome.status).toBe("failed")
+  if (scriptOutcome.status === "failed") {
+    expect(scriptOutcome.error.message).toContain("SyntaxError")
+  }
+
+  const services = {
+    store: partialService<ScriptStore["Service"]>("ScriptStore", {}),
+    runner: partialService<ScriptRunner["Service"]>("ScriptRunner", {}),
+    sessions: partialService<SessionQueries["Service"]>("SessionQueries", {
+      loadHistoryHeader: () => Effect.succeed(sessionHeader())
+    })
+  }
+  const ctx = {
+    toolCallId: "tc-inline-breakout",
+    signal: signal(),
+    messages: [],
+    run: serverRunContext()
+  }
+  await expect(
+    executeCodeModeTool({ code: breakout }, ctx, services, { lifecycle: "caller" })
+  ).rejects.toThrow("JavaScript syntax error:")
+})
+
+it("isolates user code from globalThis.tools and internal host RPCs", async () => {
+  const toolCalls: string[] = []
+  const agentCalls: string[] = []
+  const outcome = await executeScript({
+    code: `
+      const hasGlobalTools = "tools" in globalThis;
+      const globalToolsType = typeof globalThis.tools;
+      const rpcType = typeof __rpc;
+      const stateType = typeof __state;
+      let directAgentError = null;
+      try {
+        await tools.call("__script_agent", { prompt: "hi", mode: "research", occurrence: 0 });
+      } catch (e) {
+        directAgentError = e.message;
+      }
+      let directToolError = null;
+      try {
+        await tools.call("__script_tool", { name: "ok", args: {} });
+      } catch (e) {
+        directToolError = e.message;
+      }
+      return { hasGlobalTools, globalToolsType, rpcType, stateType, directAgentError, directToolError };
+    `,
+    args: {},
+    parentToolCallId: "call-iso",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async (request) => {
+      agentCalls.push(request.prompt)
+      return "should-not-run"
+    },
+    tool: async ({ name }) => {
+      toolCalls.push(name)
+      throw new Error(`Unknown tool ${name}`)
+    }
+  })
+
+  expect(outcome.status).toBe("completed")
+  if (outcome.status !== "completed") return
+  expect(outcome.value).toEqual({
+    hasGlobalTools: false,
+    globalToolsType: "undefined",
+    rpcType: "undefined",
+    stateType: "undefined",
+    directAgentError: "Unknown tool __script_agent",
+    directToolError: "Unknown tool __script_tool"
+  })
+  expect(agentCalls).toEqual([])
+  expect(toolCalls).toEqual(["__script_agent", "__script_tool"])
+})
+
+it("maps AsyncFunction stack frames accurately to (script line N) and omits lines for host tool failures", async () => {
+  const direct = await executeScript({
+    code: "const a = 1;\nconst b = 2;\nthrow new Error('boom here');",
+    args: {},
+    parentToolCallId: "call-line-1",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async () => null,
+    tool: async () => null
+  })
+  expect(direct.status).toBe("failed")
+  if (direct.status === "failed") {
+    expect(direct.error.message).toBe("boom here (script line 3)")
+  }
+
+  const nested = await executeScript({
+    code: "const run = () => {\n  const x = 1;\n  const y = 2;\n  throw new TypeError('inner fail');\n};\nrun();",
+    args: {},
+    parentToolCallId: "call-line-2",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async () => null,
+    tool: async () => null
+  })
+  expect(nested.status).toBe("failed")
+  if (nested.status === "failed") {
+    expect(nested.error.message).toBe("TypeError: inner fail (script line 4)")
+  }
+
+  const syncArgErr = await executeScript({
+    code: "const x = 1;\nawait tools.call(123, {});",
+    args: {},
+    parentToolCallId: "call-line-3",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async () => null,
+    tool: async () => null
+  })
+  expect(syncArgErr.status).toBe("failed")
+  if (syncArgErr.status === "failed") {
+    expect(syncArgErr.error.message).toContain("(script line 2)")
+  }
+
+  const hostToolErr = await executeScript({
+    code: "const x = 1;\nawait tools.call('broken', {});",
+    args: {},
+    parentToolCallId: "call-line-4",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async () => null,
+    tool: async () => {
+      throw new Error("remote failure")
+    }
+  })
+  expect(hostToolErr.status).toBe("failed")
+  if (hostToolErr.status === "failed") {
+    expect(hostToolErr.error.message).toBe("remote failure")
+  }
+})
+
+it("truncates logs cleanly without throwing and formats inlineResult logs on success and failure", async () => {
+  const emptyCollector = createLogCollector({ maxLines: 100, maxBytes: 3 })
+  expect(emptyCollector.add("")).toBe(true)
+  expect(emptyCollector.add("")).toBe(true)
+  expect(emptyCollector.add("")).toBe(true)
+  expect(emptyCollector.add("")).toBe(false)
+  expect(emptyCollector.snapshot()).toEqual(["", "", "", LOG_TRUNCATED_MARKER])
+
+  const noisyOutcome = await executeScript({
+    code: `
+      for (let i = 0; i < 250; i += 1) log("entry-" + i);
+      return { count: 250 };
+    `,
+    args: {},
+    parentToolCallId: "call-logs",
+    signal: signal(),
+    executionProfileHash: "profile",
+    agent: async () => null,
+    tool: async () => null
+  })
+  expect(noisyOutcome.status).toBe("completed")
+  if (noisyOutcome.status !== "completed") return
+  expect(noisyOutcome.value).toEqual({ count: 250 })
+  expect(noisyOutcome.logs.length).toBe(LOG_MAX_LINES + 1)
+  expect(noisyOutcome.logs[0]).toBe("entry-0")
+  expect(noisyOutcome.logs[LOG_MAX_LINES - 1]).toBe(`entry-${LOG_MAX_LINES - 1}`)
+  expect(noisyOutcome.logs.at(-1)).toBe(LOG_TRUNCATED_MARKER)
+
+  const services = {
+    store: partialService<ScriptStore["Service"]>("ScriptStore", {}),
+    runner: partialService<ScriptRunner["Service"]>("ScriptRunner", {}),
+    sessions: partialService<SessionQueries["Service"]>("SessionQueries", {
+      loadHistoryHeader: () => Effect.succeed(sessionHeader())
+    })
+  }
+  const makeCtx = () => ({
+    toolCallId: "tc-inline-logs",
+    signal: signal(),
+    messages: [],
+    run: serverRunContext()
+  })
+
+  const cleanSuccess = await executeCodeModeTool(
+    { code: "return { ok: true, n: 1 };" },
+    makeCtx(),
+    services,
+    { lifecycle: "caller" }
+  )
+  expect(cleanSuccess.result).toBe(JSON.stringify({ ok: true, n: 1 }, null, 2))
+  expect(cleanSuccess.result).not.toContain("Logs:")
+
+  const loggedSuccess = await executeCodeModeTool(
+    { code: 'log("step A"); log("step B"); return { ok: true };' },
+    makeCtx(),
+    services,
+    { lifecycle: "caller" }
+  )
+  expect(loggedSuccess.result).toBe(
+    `${JSON.stringify({ ok: true }, null, 2)}\n\nLogs:\nstep A\nstep B`
+  )
+
+  await expect(
+    executeCodeModeTool(
+      { code: 'log("before crash"); throw new Error("kaboom");' },
+      makeCtx(),
+      services,
+      { lifecycle: "caller" }
+    )
+  ).rejects.toThrow("kaboom (script line 1)\n\nLogs:\nbefore crash")
+})
+
+it("keeps internal control RPCs separate from tool call limits and supports async describe", async () => {
+  const kv = new Map<string, Schema.Json>()
+  const outcome = await executeScript({
+    code: `
+      for (let i = 0; i < 6; i += 1) {
+        phase("step-" + i);
+        log("log-" + i);
+        await state.put("k" + i, i);
+      }
+      const schema = await describe("echo");
+      const a = await tools.call("echo", { n: 1 });
+      const b = await tools.call("echo", { n: 2 });
+      const saved = await state.get("k5");
+      return { schema, a, b, saved };
+    `,
+    args: {},
+    parentToolCallId: "call-ctrl",
+    signal: signal(),
+    executionProfileHash: "profile",
+    maxToolCalls: 2,
+    describe: async (name) => {
+      await Promise.resolve()
+      return name === "echo" ? { name: "echo", input: { n: "number" } } : undefined
+    },
+    state: {
+      load: async () => Object.fromEntries(kv),
+      commit: async (ops) => {
+        for (const op of ops) {
+          if (op.kind === "put") kv.set(op.key, op.value)
+          else kv.delete(op.key)
+        }
+      }
+    },
+    agent: async () => null,
+    tool: async ({ args }) => ({ echoed: args["n"] ?? null })
+  })
+
+  expect(outcome.status).toBe("completed")
+  if (outcome.status !== "completed") return
+  expect(outcome.calls).toEqual(["echo", "echo"])
+  expect(outcome.value).toEqual({
+    schema: { name: "echo", input: { n: "number" } },
+    a: { echoed: 1 },
+    b: { echoed: 2 },
+    saved: 5
+  })
+})
+
+it("makes MAX_TOOL_CALLS and maxOutputBytes sticky even when caught by try/catch or parallel", async () => {
+  const tryCatchCalls = await executeScript({
+    code: `
+      for (let i = 0; i < 6; i += 1) {
+        try { await tools.call("echo", { i }); } catch {}
+      }
+      return "swallowed";
+    `,
+    args: {},
+    parentToolCallId: "call-sticky-1",
+    signal: signal(),
+    executionProfileHash: "profile",
+    maxToolCalls: 2,
+    agent: async () => null,
+    tool: async () => ({ ok: true })
+  })
+  expect(tryCatchCalls.status).toBe("failed")
+  if (tryCatchCalls.status === "failed") {
+    expect(tryCatchCalls.error).toEqual({
+      code: "budget_exhausted",
+      message: "Code Mode allows at most 2 tool calls",
+      retryable: false
+    })
+  }
+
+  const parallelCalls = await executeScript({
+    code: `
+      const out = await parallel([
+        () => tools.call("echo", { i: 0 }),
+        () => tools.call("echo", { i: 1 }),
+        () => tools.call("echo", { i: 2 }),
+        () => tools.call("echo", { i: 3 })
+      ]);
+      return out;
+    `,
+    args: {},
+    parentToolCallId: "call-sticky-2",
+    signal: signal(),
+    executionProfileHash: "profile",
+    maxToolCalls: 2,
+    agent: async () => null,
+    tool: async () => ({ ok: true })
+  })
+  expect(parallelCalls.status).toBe("failed")
+  if (parallelCalls.status === "failed") {
+    expect(parallelCalls.error).toEqual({
+      code: "budget_exhausted",
+      message: "Code Mode allows at most 2 tool calls",
+      retryable: false
+    })
+  }
+
+  const tryCatchOutput = await executeScript({
+    code: `
+      try { await tools.call("big", {}); } catch {}
+      return "swallowed";
+    `,
+    args: {},
+    parentToolCallId: "call-sticky-3",
+    signal: signal(),
+    executionProfileHash: "profile",
+    maxOutputBytes: 120,
+    agent: async () => null,
+    tool: async () => ({ blob: "x".repeat(500) })
+  })
+  expect(tryCatchOutput.status).toBe("failed")
+  if (tryCatchOutput.status === "failed") {
+    expect(tryCatchOutput.error).toEqual({
+      code: "budget_exhausted",
+      message: "Code Mode output exceeded 120 bytes",
+      retryable: false
+    })
+  }
+})
+
+it("aborts queued limitTools and inGroup waiters immediately on AbortSignal and PauseRequested", async () => {
+  const controller = new AbortController()
+  const releaseBlockers = Promise.withResolvers<void>()
+  let startedCount = 0
+  const fourStarted = Promise.withResolvers<void>()
+
+  const running = executeScript({
+    code: `
+      return await parallel(
+        Array.from({ length: 8 }, (_, i) => () => tools.call("slow", { i }))
+      );
+    `,
+    args: {},
+    parentToolCallId: "call-abort-queue",
+    signal: controller.signal,
+    executionProfileHash: "profile",
+    concurrencyGroup: () => "shared",
+    changesState: () => false,
+    agent: async () => null,
+    tool: async ({ signal: toolSignal }) => {
+      startedCount += 1
+      if (startedCount === 4) fourStarted.resolve()
+      await Promise.race([
+        releaseBlockers.promise,
+        new Promise<void>((resolve) => {
+          if (toolSignal.aborted) resolve()
+          else toolSignal.addEventListener("abort", () => resolve(), { once: true })
+        })
+      ])
+      return { ok: true }
+    }
+  })
+
+  await fourStarted.promise
+  const abortStart = performance.now()
+  controller.abort()
+  const outcome = await running
+  const abortElapsed = performance.now() - abortStart
+  releaseBlockers.resolve()
+
+  expect(abortElapsed).toBeLessThan(300)
+  expect(outcome.status).toBe("failed")
+  if (outcome.status === "failed") {
+    expect(outcome.error.code).toBe("cancelled")
+  }
+  expect(startedCount).toBe(4)
+
+  const pauseBlocker = Promise.withResolvers<void>()
+  const pauseStarted = Promise.withResolvers<void>()
+  let writerStarted = 0
+
+  const pauseRun = executeScript({
+    code: `
+      return await parallel([
+        () => tools.call("pause_first", {}),
+        () => tools.call("queued_write", {})
+      ]);
+    `,
+    args: {},
+    parentToolCallId: "call-pause-queue",
+    signal: signal(),
+    executionProfileHash: "profile",
+    concurrencyGroup: () => "exclusive",
+    changesState: () => true,
+    agent: async () => null,
+    tool: async ({ name }) => {
+      writerStarted += 1
+      if (name === "pause_first") {
+        pauseStarted.resolve()
+        await pauseBlocker.promise
+        throw new PauseRequested("approval", "Approve write?")
+      }
+      return { ok: true }
+    }
+  })
+
+  await pauseStarted.promise
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  const pauseWakeStart = performance.now()
+  pauseBlocker.resolve()
+  await expect(pauseRun).rejects.toBeInstanceOf(PauseRequested)
+  expect(performance.now() - pauseWakeStart).toBeLessThan(300)
+  expect(writerStarted).toBe(1)
+})
+
+it("caps concurrent live QuickJS runtimes and aborts queued runtime waiters cleanly", async () => {
+  const releaseAll = Promise.withResolvers<void>()
+  let active = 0
+  const allEntered = Promise.withResolvers<void>()
+
+  const holders = Array.from({ length: MAX_CONCURRENT_RUNTIMES }, (_, idx) =>
+    executeCodeMode({
+      code: `return await tools.call("hold", { idx: ${idx} });`,
+      signal: signal(),
+      call: async () => {
+        active += 1
+        if (active === MAX_CONCURRENT_RUNTIMES) allEntered.resolve()
+        await releaseAll.promise
+        return idx
+      }
+    })
+  )
+
+  await allEntered.promise
+  const queuedController = new AbortController()
+  const queuedPromise = executeCodeMode({
+    code: `return "queued";`,
+    signal: queuedController.signal,
+    call: async () => null
+  })
+  const startAbort = performance.now()
+  queuedController.abort()
+  const queuedOutcome = await queuedPromise
+  expect(performance.now() - startAbort).toBeLessThan(300)
+  expect(queuedOutcome).toEqual({
+    status: "failed",
+    error: "Code Mode was cancelled",
+    reason: "cancelled",
+    calls: []
+  })
+
+  releaseAll.resolve()
+  const results = await Promise.all(holders)
+  expect(results.every((r) => r.status === "completed")).toBe(true)
 })

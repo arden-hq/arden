@@ -11,6 +11,7 @@ import {
   type SavedScriptSummary
 } from "../persistence/scripts/saved-store.js"
 import { SessionQueries } from "../persistence/sessions/queries.js"
+import { validateQuickJsAsyncBody } from "../workflows/runtime/code-mode-runtime.js"
 import { defineServerTool, type ServerTool } from "./define.js"
 import { toolFault, toolRefusal } from "./tool-failure.js"
 import {
@@ -102,15 +103,6 @@ const ManageParametersSchema = Schema.Struct({
     10_000
   )
 })
-
-const validateAsyncBodySyntax = (code: string): string | undefined => {
-  try {
-    new Function(`return (async () => {\n${code}\n})`)
-    return undefined
-  } catch (cause: unknown) {
-    return errorMessage(cause, "Invalid JavaScript syntax")
-  }
-}
 
 const stripQuotedLiterals = (code: string): string =>
   code.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/gu, '""')
@@ -205,7 +197,7 @@ export const savedScriptTools = Effect.gen(function* () {
             "Invalid slug"
           )
         }
-        const syntaxError = validateAsyncBodySyntax(input.code)
+        const syntaxError = await validateQuickJsAsyncBody(input.code)
         if (syntaxError !== undefined) {
           throw toolRefusal(`JavaScript syntax error: ${syntaxError}`, "Syntax error")
         }

@@ -694,6 +694,37 @@ describe("saved Code Mode scripts", () => {
               )
             ).rejects.toThrow("no global fetch()")
 
+            await expect(
+              saveTool.execute(
+                {
+                  slug: "bad-breakout",
+                  description: "tries IIFE breakout",
+                  code: '})(); return "pwned"; (async () => {'
+                },
+                personCtx
+              )
+            ).rejects.toThrow("JavaScript syntax error:")
+
+            await expect(
+              saveTool.execute(
+                {
+                  slug: "bad-syntax",
+                  description: "invalid syntax",
+                  code: "const broken = ;"
+                },
+                personCtx
+              )
+            ).rejects.toThrow("JavaScript syntax error:")
+
+            await saveTool.execute(
+              {
+                slug: "non-executing-syntax",
+                description: "valid syntax is compiled without execution",
+                code: "while (true) {}"
+              },
+              personCtx
+            )
+
             await saveTool.execute(
               { slug: "child-lib", description: "Child library", code: "return { ok: true }" },
               personCtx
