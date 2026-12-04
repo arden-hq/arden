@@ -5,7 +5,9 @@ import { after, type Timer } from "@arden-hq/std/timer"
 import { Predicate, Schema } from "effect"
 import { getQuickJS, type QuickJSDeferredPromise, type QuickJSHandle } from "quickjs-emscripten"
 import { isJsonObject } from "../../persistence/json.js"
+import { currentMillis } from "../../runtime/clock.js"
 import { makeAbortableSemaphore } from "./concurrency.js"
+import { stripScriptTypeScript } from "./ts-strip.js"
 
 const MEGABYTE = 1024 * 1024
 const MIN_MEMORY_LIMIT_BYTES = 16 * MEGABYTE
@@ -62,6 +64,7 @@ export type CodeModeOptions = CodeModeProgram & {
   readonly maxConcurrency?: number
   readonly maxOutputBytes?: number
   readonly runtimeName?: string
+  readonly nowMs?: number
 }
 
 type HostEnvelope = {
@@ -181,8 +184,10 @@ const GUEST_BOOTSTRAP = `
 (() => {
   const call = globalThis.__ardenCall;
   const parseUrl = globalThis.__ardenParseUrl;
+  const nowMs = globalThis.__ardenNowMs;
   delete globalThis.__ardenCall;
   delete globalThis.__ardenParseUrl;
+  delete globalThis.__ardenNowMs;
   Object.defineProperty(globalThis, "tools", {
     value: Object.freeze({
       call: async (name, args = {}) => {
@@ -256,12 +261,30 @@ const GUEST_BOOTSTRAP = `
   globalThis.URL = URL;
   globalThis.URLSearchParams = URLSearchParams;
   globalThis.console = undefined;
-  globalThis.Date = undefined;
+  const NativeDate = globalThis.Date;
+  function DeterministicDate(...dateArgs) {
+    if (!new.target) return new NativeDate(nowMs).toString();
+    return Reflect.construct(NativeDate, dateArgs.length === 0 ? [nowMs] : dateArgs, new.target);
+  }
+  DeterministicDate.prototype = NativeDate.prototype;
+  Object.defineProperty(NativeDate.prototype, "constructor", {
+    value: DeterministicDate,
+    writable: true,
+    configurable: true
+  });
+  DeterministicDate.now = () => nowMs;
+  DeterministicDate.parse = NativeDate.parse;
+  DeterministicDate.UTC = NativeDate.UTC;
+  Object.defineProperty(DeterministicDate, "name", { value: "Date" });
+  Object.defineProperty(DeterministicDate, "length", { value: 7 });
+  globalThis.Date = DeterministicDate;
   Math.random = undefined;
 })()
 `
 
 export async function validateQuickJsAsyncBody(code: string): Promise<string | undefined> {
+  const stripped = stripScriptTypeScript(code)
+  if (!stripped.ok) return stripped.message
   const quickJs = await getQuickJS()
   const runtime = quickJs.newRuntime()
   const context = runtime.newContext()
@@ -279,7 +302,7 @@ export async function validateQuickJsAsyncBody(code: string): Promise<string | u
     })
     const checkSource = `(() => {
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-      new AsyncFunction(${JSON.stringify('"use strict";\n')} + ${JSON.stringify(code)});
+      new AsyncFunction(${JSON.stringify('"use strict";\n')} + ${JSON.stringify(stripped.code)});
     })()`
     const evaluated = context.evalCode(checkSource, "validate.js")
     if (evaluated.error !== undefined) {
@@ -325,6 +348,13 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
   })
   const errEnv = (message: string): string =>
     safeJson({ ok: false, error: { message } } satisfies HostEnvelope)
+
+  let strippedCode: string | undefined
+  if (options.code !== undefined) {
+    const stripped = stripScriptTypeScript(options.code)
+    if (!stripped.ok) return failed(stripped.message, "runtime")
+    strippedCode = stripped.code
+  }
 
   const quickJs = await getQuickJS()
 
@@ -529,6 +559,14 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     context.setProp(context.global, "__ardenParseUrl", parseUrlFn)
     parseUrlFn.dispose()
 
+    const nowMs =
+      typeof options.nowMs === "number" && Number.isFinite(options.nowMs)
+        ? options.nowMs
+        : currentMillis()
+    const nowHandle = context.newNumber(nowMs)
+    context.setProp(context.global, "__ardenNowMs", nowHandle)
+    nowHandle.dispose()
+
     const bootstrap = runSync(() => context.evalCode(GUEST_BOOTSTRAP, "bootstrap.js"))
     if (bootstrap.error !== undefined) {
       const message = guestErrorMessage(context.dump(bootstrap.error))
@@ -543,7 +581,7 @@ export async function executeCodeMode(options: CodeModeOptions): Promise<CodeMod
     const evaluated = runSync(() =>
       options.harness !== undefined
         ? context.evalCode(harnessProgram(options.harness), "script-harness.js")
-        : context.evalCode(userProgram(options.code), "arden-runtime.js")
+        : context.evalCode(userProgram(strippedCode ?? ""), "arden-runtime.js")
     )
     if (evaluated.error !== undefined) {
       const message = interruptedMessage(

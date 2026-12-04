@@ -463,19 +463,24 @@ export const makeScriptJournal = ({
     ),
     definition: Effect.fn("ScriptJournal.definition")(
       function* (origin) {
-        const [row] = yield* reader<{ readonly arguments_json: string }>`
-          SELECT arguments_json FROM tool_calls
+        const [row] = yield* reader<{
+          readonly arguments_json: string
+          readonly started_at: string | null
+        }>`
+          SELECT arguments_json, started_at FROM tool_calls
           WHERE run_id = ${origin.originRunId} AND tool_call_id = ${origin.originToolCallId}`
         if (row === undefined) return undefined
         const decoded = yield* decodeJson(DefinitionSchema, row.arguments_json).pipe(Effect.option)
         if (Option.isNone(decoded)) return undefined
         const { code, script, args, max_agents } = decoded.value
         if (code === undefined && script === undefined) return undefined
+        const parsedStartedAt = row.started_at === null ? Number.NaN : Date.parse(row.started_at)
         return {
           ...(code === undefined ? {} : { code }),
           ...(script === undefined ? {} : { script }),
           args: args ?? {},
-          maxAgents: max_agents ?? 100
+          maxAgents: max_agents ?? 100,
+          ...(Number.isFinite(parsedStartedAt) ? { startedAtMs: parsedStartedAt } : {})
         }
       },
       Effect.mapError(journalError("Could not read the script's code"))

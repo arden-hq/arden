@@ -237,8 +237,11 @@ export const makeSubScriptRunner = (input: {
   readonly sharedLaunchBudget: SharedLaunchBudget
   readonly maxAgents: number
   readonly executionProfileHash: string
+  readonly startedAtMs?: number | undefined
   readonly changesState?: ScriptOptions["changesState"]
   readonly describe?: ScriptOptions["describe"]
+  readonly search?: ScriptOptions["search"]
+  readonly list?: ScriptOptions["list"]
   readonly concurrencyGroup?: ScriptOptions["concurrencyGroup"]
   readonly makeTool: (
     allowed: ReadonlySet<string> | undefined,
@@ -278,8 +281,11 @@ export const makeSubScriptRunner = (input: {
         maxAgents: input.maxAgents,
         sharedLaunchBudget: input.sharedLaunchBudget,
         executionProfileHash: input.executionProfileHash,
+        ...(input.startedAtMs === undefined ? {} : { startedAtMs: input.startedAtMs }),
         ...(input.changesState === undefined ? {} : { changesState: input.changesState }),
         ...(input.describe === undefined ? {} : { describe: input.describe }),
+        ...(input.search === undefined ? {} : { search: input.search }),
+        ...(input.list === undefined ? {} : { list: input.list }),
         ...(input.concurrencyGroup === undefined
           ? {}
           : { concurrencyGroup: input.concurrencyGroup }),

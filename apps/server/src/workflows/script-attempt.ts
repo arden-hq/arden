@@ -396,10 +396,15 @@ export const executeScriptAttempt = async (
         maxAgents,
         sharedLaunchBudget,
         executionProfileHash: options.profileHash,
+        ...(options.definition?.startedAtMs === undefined
+          ? {}
+          : { startedAtMs: options.definition.startedAtMs }),
         agent: guardAgentCaller(topAllowed, topOwnerLabel, agent),
         tool: makeTool(topAllowed, topOwnerLabel),
         changesState: options.host.changesState,
         ...(options.host.describe === undefined ? {} : { describe: options.host.describe }),
+        ...(options.host.search === undefined ? {} : { search: options.host.search }),
+        ...(options.host.list === undefined ? {} : { list: options.host.list }),
         concurrencyGroup: options.host.concurrencyGroup,
         ...(loadedSaved !== undefined && stateLedger !== undefined
           ? { state: stateLedger.bridgeFor(loadedSaved.slug) }
@@ -418,8 +423,13 @@ export const executeScriptAttempt = async (
                 sharedLaunchBudget,
                 maxAgents,
                 executionProfileHash: options.profileHash,
+                ...(options.definition?.startedAtMs === undefined
+                  ? {}
+                  : { startedAtMs: options.definition.startedAtMs }),
                 changesState: options.host.changesState,
                 ...(options.host.describe === undefined ? {} : { describe: options.host.describe }),
+                ...(options.host.search === undefined ? {} : { search: options.host.search }),
+                ...(options.host.list === undefined ? {} : { list: options.host.list }),
                 concurrencyGroup: options.host.concurrencyGroup,
                 makeTool,
                 agent
